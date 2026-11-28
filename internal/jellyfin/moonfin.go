@@ -52,6 +52,7 @@ func (h *Handler) moonfinRoutes(rt *router) {
 	route(http.MethodDelete, "/Moonfin/Settings/Profile/{profile}", h.deleteMoonfinProfile)
 	route(http.MethodGet, "/Moonfin/Settings/Stream", h.moonfinStream)
 	route(http.MethodGet, "/Moonfin/Themes", h.moonfinThemes)
+	route(http.MethodGet, "/Moonfin/Games/Libraries", h.moonfinGameLibraries)
 	route(http.MethodPost, "/Moonfin/ClientLog/Document", h.clientLog)
 	admin := func(method, pattern string, handler http.HandlerFunc) {
 		rt.handle(method, pattern, h.authenticated(h.moonfinAdministrator(handler)))
@@ -363,6 +364,13 @@ func (h *Handler) moonfinStream(w http.ResponseWriter, r *http.Request) {
 // moonfinThemes lists the custom themes the administrator uploaded for
 // Moonfin's apps: Polyfin keeps none.
 func (h *Handler) moonfinThemes(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, []any{})
+}
+
+// moonfinGameLibraries lists the libraries Moonfin's apps open as retro
+// games: Polyfin serves none. Without this answer the apps guess game
+// libraries from their names, and take ordinary ones for games.
+func (h *Handler) moonfinGameLibraries(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, []any{})
 }
 

@@ -276,7 +276,7 @@ func TestMoonfinStreamTellsOfChanges(t *testing.T) {
 // does.
 func TestMoonfinThemesAndAppLogs(t *testing.T) {
 	t.Parallel()
-	s, _ := moonfinServer(t)
+	s, users := moonfinServer(t)
 	alice := app("phone", s.signIn("alice", "phone"))
 	if status, body := s.call(http.MethodGet, "/Moonfin/Themes", alice, nil); status != http.StatusOK || strings.TrimSpace(string(body)) != "[]" {
 		t.Errorf("themes: %d %s", status, body)
@@ -284,5 +284,17 @@ func TestMoonfinThemesAndAppLogs(t *testing.T) {
 	status, body := s.call(http.MethodPost, "/Moonfin/ClientLog/Document", alice, "a log")
 	if status != http.StatusOK || !strings.Contains(string(body), "FileName") {
 		t.Errorf("log: %d %s", status, body)
+	}
+	// The apps guess game libraries by name without this answer.
+	if status, body := s.call(http.MethodGet, "/Moonfin/Games/Libraries", alice, nil); status != http.StatusOK || strings.TrimSpace(string(body)) != "[]" {
+		t.Errorf("game libraries: %d %s", status, body)
+	}
+	off := accounts.MoonfinOff
+	if _, err := s.store.UpdateUser(t.Context(), users["bob"].ID, accounts.UserChanges{Moonfin: &off}, nil); err != nil {
+		t.Fatal(err)
+	}
+	bob := app("bob-phone", s.signIn("bob", "bob-phone"))
+	if status, _ := s.call(http.MethodGet, "/Moonfin/Games/Libraries", bob, nil); status != http.StatusNotFound {
+		t.Errorf("game libraries for a user without the companion: %d", status)
 	}
 }

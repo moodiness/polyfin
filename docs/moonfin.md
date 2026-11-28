@@ -36,20 +36,30 @@ Moonfin's setup offers to install Moonbase on a Jellyfin server. That offer can'
 | App reports | **Send report to server** works on the Silo address too, as on the Jellyfin address |
 | Sign-in PINs | The PIN that locks a user's profile on the apps' user picker, kept on the server for all their devices (see [Sign-in PINs](#sign-in-pins)) |
 | Custom themes | None: the list is empty, and the apps keep their own themes |
+| Everything else | Libraries, playback, Watch together and the rest of the apps go through the Jellyfin API, as on any Jellyfin server. After Hours mini-game boards stay on each device. |
 
 The server's MDBList and TMDB keys stay on the server: Polyfin asks MDBList and TMDB itself. A feature without its key is hidden in the apps. A user who enters their own key in Moonfin keeps it for the features the app runs itself.
 
 ### What Moonfin does without
 
-Polyfin tells the apps these features are not served, and the apps hide them:
+Polyfin does not serve these Moonfin features:
 
-- the request service and its calendar, download queue and notifications;
+- retro games: not planned. Polyfin lists no game libraries, so the apps hide their games pages;
+- the request service, with its calendar, reminders and download queue;
 - phone notifications;
 - smart search, the seasonal row, custom rows and chart rows;
-- anime filler markers, poster labels and retro games;
-- watch parties, which Watch together replaces;
+- anime filler markers and poster labels;
+- recordings left incomplete and their later airings;
+- watch parties, which Watch together replaces, and the Watch together relay for TV apps that can't hold a live connection;
+- studio logos;
+- sorting by the user's own rating, and a user's own order inside a collection;
+- audiobook bookmarks and notes on the server: the apps keep them on the device;
+- conversion progress for the user's devices;
+- themes uploaded by the administrator;
 - Moonfin's own similar titles: the apps take Polyfin's, which follow each user's taste (see [Movie recommendations](jellyfin-compatibility.md#movie-recommendations));
 - Moonfin's web app at `/Moonfin/Web/`: Polyfin serves the web player only.
+
+The Ping answer tells the apps that the request service, its calendar, reminders and download queue, phone notifications, smart search, custom and chart rows, incomplete recordings and Moonfin's similar titles are off, and the apps hide them. For the others, the apps learn it from a 404 on the feature's route, and hide or skip the feature. Saving a collection's order then fails in the apps.
 
 ## Settings synced across devices
 
