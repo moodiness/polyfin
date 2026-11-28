@@ -233,6 +233,32 @@ func TestSetupIgnoresLanguagesTheServerDoesNotSpeak(t *testing.T) {
 	}
 }
 
+// The setup signs the first administrator in, which the activity log
+// records as any other sign-in, with the address it came from.
+func TestSetupRecordsTheFirstAdministratorsSignIn(t *testing.T) {
+	t.Parallel()
+	api := newTestAPI(t, 10)
+	b := api.browser()
+	account := map[string]string{"name": "admin", "password": "correct horse", "setupCode": setupCode, "language": "en"}
+	status, body, _ := b.call(http.MethodPost, "/setup", account)
+	if status != http.StatusCreated {
+		t.Fatalf("setup: %d %v", status, body)
+	}
+	id, _ := body["user"].(map[string]any)["id"].(string)
+	var page struct {
+		Items []activityEntryJSON `json:"items"`
+	}
+	b.raw(http.MethodGet, "/activity?limit=10", "", &page)
+	if len(page.Items) != 1 {
+		t.Fatalf("activity after the setup: %+v", page.Items)
+	}
+	entry := page.Items[0]
+	if entry.Type != "AuthenticationSucceeded" || entry.Name != "admin signed in" || entry.UserID == nil || *entry.UserID != id ||
+		entry.ShortOverview == nil || *entry.ShortOverview != "Address: 127.0.0.1" {
+		t.Errorf("entry of the setup's sign-in: %+v", entry)
+	}
+}
+
 func TestSettingsLanguage(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 10)
