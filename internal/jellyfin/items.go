@@ -645,6 +645,20 @@ func (h *Handler) describeEdited(dto *BaseItemDto, item library.Item, fields fie
 	}
 }
 
+// posterRatio is the aspect ratio of a poster of the shape an addon
+// declares (see library.Item.PosterShape): 16:9 for a landscape one, 1:1
+// for a square one, else 2:3, as the addon protocol takes a poster that
+// declares none.
+func posterRatio(shape string) float64 {
+	switch shape {
+	case stremio.ShapeLandscape:
+		return 16.0 / 9.0
+	case stremio.ShapeSquare:
+		return 1
+	}
+	return 2.0 / 3.0
+}
+
 // setImages sets the tags of an item's images on its DTO: its Primary
 // image's is the badged one (see badgedTag) when badges holds what its
 // badges show. Artwork found dead is left out (see withoutDead). A movie
@@ -675,12 +689,13 @@ func (h *Handler) setImages(dto *BaseItemDto, item library.Item, badges map[acco
 		default:
 			// A title's or collection's poster has the shape its addon
 			// declares.
-			switch item.PosterShape {
-			case stremio.ShapeLandscape:
-				ratio = 16.0 / 9.0
-			case stremio.ShapeSquare:
-				ratio = 1
-			}
+			ratio = posterRatio(item.PosterShape)
+		}
+		if item.Kind == library.KindVideo && item.FolderID == (accounts.ID{}) && library.AddonVideo(item) {
+			// A title of the other or channel type without videos is a
+			// video whose poster is the title's, of the shape its addon
+			// declares. A folder's videos keep their thumbnails' 16:9.
+			ratio = posterRatio(item.PosterShape)
 		}
 		if item.WidePrimary {
 			// A library's generated image, or the backdrop it found.
