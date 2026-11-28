@@ -9,6 +9,7 @@ import {
   LinkBreakIcon,
   LinkIcon,
   MagnifyingGlassIcon,
+  MusicNoteIcon,
   PasswordIcon,
   PlayIcon,
   PuzzlePieceIcon,
@@ -63,7 +64,15 @@ const filters = {
   signIns: {
     types: ['AuthenticationSucceeded', 'AuthenticationFailed', 'UserRecoveryCodeUsed'],
   },
-  playback: { types: ['VideoPlayback', 'VideoPlaybackStopped', 'SharedLinkPlayback'] },
+  playback: {
+    types: [
+      'VideoPlayback',
+      'VideoPlaybackStopped',
+      'AudioPlayback',
+      'AudioPlaybackStopped',
+      'SharedLinkPlayback',
+    ],
+  },
   users: {
     types: [
       'UserCreated',
@@ -115,6 +124,8 @@ const typeIcons: Record<string, Icon> = {
   AuthenticationFailed: SignInIcon,
   VideoPlayback: PlayIcon,
   VideoPlaybackStopped: StopIcon,
+  AudioPlayback: MusicNoteIcon,
+  AudioPlaybackStopped: StopIcon,
   UserCreated: UserIcon,
   UserDeleted: UserIcon,
   UserPolicyUpdated: UserIcon,
