@@ -15,13 +15,16 @@ import (
 
 // shapedAddon serves a movie catalog, Top, of four movies whose posters
 // declare each shape: Wide (landscape), Square, Tall (poster) and Plain
-// (none); and a collection catalog, Sets, of one wide collection, Wide set,
-// which groups Top.
+// (none); a collection catalog, Sets, of one wide collection, Wide set,
+// which groups Top; and a catalog of type other, Clips, of four titles
+// without videos, declaring the same shapes (Wide clip, Square clip, Tall
+// clip and Plain clip), and of a title, Uploads, whose one video, Upload,
+// has a thumbnail.
 func shapedAddon(t *testing.T) string {
 	t.Helper()
 	// The titles are made once the server, which their posters name, runs:
 	// no request comes before.
-	var top []stremio.Meta
+	var top, clips []stremio.Meta
 	metas := map[string]stremio.Meta{}
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -30,10 +33,13 @@ func shapedAddon(t *testing.T) string {
 		switch {
 		case path == "/manifest":
 			_ = json.NewEncoder(w).Encode(stremio.Manifest{ID: "shaped", Name: "Shaped", Version: "1",
-				Types: []string{"movie", "collection"}, Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta"}},
-				Catalogs: []stremio.Catalog{{Type: "movie", ID: "top", Name: "Top"}, {Type: "collection", ID: "sets", Name: "Sets"}}})
+				Types: []string{"movie", "collection", "other"}, Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta"}},
+				Catalogs: []stremio.Catalog{{Type: "movie", ID: "top", Name: "Top"}, {Type: "collection", ID: "sets", Name: "Sets"},
+					{Type: "other", ID: "clips", Name: "Clips"}}})
 		case strings.HasPrefix(path, "/catalog/movie/top"):
 			_ = json.NewEncoder(w).Encode(map[string]any{"metas": top})
+		case strings.HasPrefix(path, "/catalog/other/clips"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"metas": clips})
 		case strings.HasPrefix(path, "/catalog/collection/sets"):
 			_ = json.NewEncoder(w).Encode(map[string]any{"metas": []stremio.Meta{set}})
 		case path == "/meta/collection/col:wide" || path == "/meta/collection/col%3Awide":
@@ -59,6 +65,16 @@ func shapedAddon(t *testing.T) string {
 		meta := stremio.Meta{ID: m.id, Type: "movie", Name: m.name, Poster: server.URL + "/poster/" + m.id + ".jpg", PosterShape: m.shape}
 		top, metas["movie/"+m.id] = append(top, meta), meta
 	}
+	for _, m := range []struct{ id, name, shape string }{
+		{"cl1", "Wide clip", "landscape"}, {"cl2", "Square clip", "square"}, {"cl3", "Tall clip", "poster"}, {"cl4", "Plain clip", ""},
+	} {
+		meta := stremio.Meta{ID: m.id, Type: "other", Name: m.name, Poster: server.URL + "/poster/" + m.id + ".jpg", PosterShape: m.shape}
+		clips, metas["other/"+m.id] = append(clips, meta), meta
+	}
+	uploads := stremio.Meta{ID: "cl5", Type: "other", Name: "Uploads", Poster: server.URL + "/poster/cl5.jpg"}
+	clips = append(clips, uploads)
+	uploads.Videos = []stremio.Video{{ID: "cl5:1", Title: "Upload", Thumbnail: server.URL + "/poster/cl5-1.jpg", Released: "2024-08-02T10:00:00.000Z"}}
+	metas["other/cl5"] = uploads
 	t.Cleanup(server.Close)
 	return server.URL + "/manifest.json"
 }
@@ -73,8 +89,10 @@ func aspectRatio(item BaseItemDto) float64 {
 
 // A title or collection whose addon declares a landscape poster gets a
 // PrimaryImageAspectRatio of 16:9, a square one 1:1, and a poster, or none,
-// 2:3, in listings and details, within collections too. A poster uploaded
-// in its place drops the shape.
+// 2:3, in listings and details, within collections too. So does a title of
+// the other type, a video when it has no videos of its own, a folder of
+// them when it has, whose videos keep 16:9. A poster uploaded in its place
+// drops the shape.
 func TestAddonPosterShapesGiveTheirAspectRatio(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t, 10)
@@ -88,6 +106,7 @@ func TestAddonPosterShapesGiveTheirAspectRatio(t *testing.T) {
 	if _, err := s.addons.SetLibraries(t.Context(), addons.Shared(), []addons.LibraryChoice{
 		{AddonID: addon.ID, CatalogType: "movie", CatalogID: "top"},
 		{AddonID: addon.ID, CatalogType: "collection", CatalogID: "sets"},
+		{AddonID: addon.ID, CatalogType: "other", CatalogID: "clips"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +149,15 @@ func TestAddonPosterShapesGiveTheirAspectRatio(t *testing.T) {
 	boxSet := s.createCollection(t, token, "name=Picks&ids="+ids["Wide"]+","+ids["Square"]+","+ids["Tall"])
 	check("a collection of the user's", "/Items?ParentId="+boxSet+"&Fields=PrimaryImageAspectRatio",
 		map[string]float64{"Wide": wide, "Square": square, "Tall": tall})
+
+	// Titles of the other type, in a home videos library.
+	clips := map[string]float64{"Wide clip": wide, "Square clip": square, "Tall clip": tall, "Plain clip": tall, "Uploads": tall}
+	check("the other library", "/Items?ParentId="+views["Clips"]+"&Fields=PrimaryImageAspectRatio", clips)
+	for name, ratio := range clips {
+		details("the other library's details", name, ratio)
+	}
+	check("the folder's videos", "/Items?ParentId="+ids["Uploads"]+"&Fields=PrimaryImageAspectRatio", map[string]float64{"Upload": wide})
+	details("the folder video's details", "Upload", wide)
 
 	// A poster uploaded in place of the addon's has no shape of the addon's.
 	for _, name := range []string{"Wide", "Square", "Wide set"} {
