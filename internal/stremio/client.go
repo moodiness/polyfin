@@ -76,7 +76,7 @@ func NewClient(version string) *Client {
 		trusted:       newHTTPClient(false),
 		confined:      newHTTPClient(true),
 		local:         newLocalClient(),
-		health:        healthRecords{byAddon: map[string]*addonRecord{}},
+		health:        healthRecords{byAddon: map[healthKey]*addonRecord{}, now: time.Now},
 		timeout:       requestTimeout,
 		streamTimeout: StreamTimeout,
 		bound:         context.WithTimeout,
@@ -268,7 +268,7 @@ func (c *Client) get(ctx context.Context, manifestURL, target string, confined b
 	response, err := c.do(request, confined)
 	if err != nil {
 		if !offNetwork(ctx, err) {
-			c.health.record(ctx, manifestURL, target, started, failureOf(ctx, err))
+			c.health.record(ctx, manifestURL, target, confined, started, failureOf(ctx, err))
 		}
 		return nil, limitEnded(parent, ctx, timeout, err)
 	}
@@ -282,7 +282,7 @@ func (c *Client) get(ctx context.Context, manifestURL, target string, confined b
 		if waits {
 			failure = FailureRateLimited
 		}
-		c.health.record(ctx, manifestURL, target, started, failure)
+		c.health.record(ctx, manifestURL, target, confined, started, failure)
 		answer := answered{status: httpStatus(response.StatusCode), wait: wait, waits: waits}
 		if answer.refused() {
 			answer.reason = refusalReason(response)
@@ -291,14 +291,14 @@ func (c *Client) get(ctx context.Context, manifestURL, target string, confined b
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
-		c.health.record(ctx, manifestURL, target, started, failureOf(ctx, err))
+		c.health.record(ctx, manifestURL, target, confined, started, failureOf(ctx, err))
 		return nil, limitEnded(parent, ctx, timeout, fmt.Errorf("%w: %w", ErrUnreachable, err))
 	}
 	if len(body) > maxResponseBytes {
-		c.health.record(ctx, manifestURL, target, started, FailureInvalidResponse)
+		c.health.record(ctx, manifestURL, target, confined, started, FailureInvalidResponse)
 		return nil, fmt.Errorf("%w: response larger than %d bytes", ErrInvalidResponse, maxResponseBytes)
 	}
-	c.health.record(ctx, manifestURL, target, started, "")
+	c.health.record(ctx, manifestURL, target, confined, started, "")
 	return body, nil
 }
 

@@ -285,7 +285,7 @@ func (s *Service) readThrough(ctx context.Context, v view, src source) {
 	if !due() {
 		return
 	}
-	if health, ok := s.client.Health(src.addon.addon.ManifestURL); ok && health.Failure != "" {
+	if health, ok := s.client.Health(src.addon.addon.ManifestURL, src.addon.confined); ok && health.Failure != "" {
 		return
 	}
 	s.background(withYielding(ctx), fmt.Sprintf("read through %v %d", src.key(0), limit), due, func(ctx context.Context) error {

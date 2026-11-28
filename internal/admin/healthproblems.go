@@ -164,14 +164,15 @@ const (
 // or for the NVIDIA driver version NVENC needs, with Failure, the
 // failure's code, for an addon or a local folder, or why a local folder
 // is not watched, and Share, the kind of network share a folder is
-// ("smb", "webdav"); Until, for an addon whose server's background
-// requests pause as it did not answer requests for streams in time, when
-// the pause ends, To its page for the server's; Host for paused
-// thumbnails, and with At for a host answering an error file since then;
-// Address
-// for an address that sends forwarded headers without being a known
-// proxy, or for a container's address discovery announces; Port for the
-// UDP port discovery cannot listen on, or the TCP port HTTPS cannot; Task,
+// ("smb", "webdav"); Copies, for an addon, the other copies told with it,
+// those of its address whose requests it shares (see addonGroup); Until,
+// for an addon whose server's background requests pause as it did not
+// answer requests for streams in time, when the pause ends, To its page
+// for the server's; Host for paused thumbnails, and with At for a host
+// answering an error file since then; Address for an address that sends
+// forwarded headers without being a known proxy, or for a container's
+// address discovery announces; Port for the UDP port discovery cannot
+// listen on, or the TCP port HTTPS cannot; Task,
 // in the language asked, for a task; Secrets for those the key cannot
 // decrypt; Kind ("app" or "tracking"), Name, the app or service as the API
 // names it, and Owner, its user, for a stopped connection; Failure
@@ -200,6 +201,7 @@ type healthProblemJSON struct {
 	Free      *int64           `json:"free,omitempty"`
 	Name      string           `json:"name,omitempty"`
 	Owner     *ownerJSON       `json:"owner,omitempty"`
+	Copies    int              `json:"copies,omitempty"`
 	Failure   string           `json:"failure,omitempty"`
 	Addon     string           `json:"addon,omitempty"`
 	Share     string           `json:"share,omitempty"`
@@ -266,7 +268,7 @@ func (h *handler) healthProblemsRoute(w http.ResponseWriter, r *http.Request) {
 	if language == "" {
 		language = h.Accounts.Settings().Language
 	}
-	problems, err := h.healthProblems(r.Context(), language)
+	problems, err := h.healthProblems(r.Context(), language, false)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -280,8 +282,10 @@ func (h *handler) healthProblemsRoute(w http.ResponseWriter, r *http.Request) {
 // from what the server's parts record: nothing is requested outside the
 // server, but for the SOCKS5 proxy of torrents, checked as their kill
 // switch checks it. With the database down, that alone is told: the rest
-// is read from it.
-func (h *handler) healthProblems(ctx context.Context, language string) ([]healthProblemJSON, error) {
+// is read from it. hold keeps the addons that failed past failureTold
+// whose failures went on since they were told (see addonHeld), for
+// notifications.
+func (h *handler) healthProblems(ctx context.Context, language string, hold bool) ([]healthProblemJSON, error) {
 	problems := []healthProblemJSON{}
 	add := func(p healthProblemJSON) { problems = append(problems, p) }
 	warning := func(key, code, anchor string) healthProblemJSON {
@@ -344,6 +348,9 @@ func (h *handler) healthProblems(ctx context.Context, language string) ([]health
 		return nil, err
 	}
 	var sources, guides []healthProblemJSON
+	// The problem told of each group of addon copies, by its index in
+	// problems: the copies after the first are counted in it.
+	told := map[addonGroup]int{}
 	for _, scope := range scopes {
 		list, err := h.Addons.Addons(ctx, scope.Scope)
 		if err != nil {
@@ -360,26 +367,18 @@ func (h *handler) healthProblems(ctx context.Context, language string) ([]health
 			}
 			if addon.Stremio() || addon.Eclipse() {
 				if h.Health.Addons != nil {
-					failure := ""
-					if health, ok := h.Health.Addons.Health(addon.ManifestURL); ok {
-						failure = health.Failure
-					}
-					// While its server's background requests pause for its
-					// timeouts, the addon did not answer in time, whatever
-					// it answered since but streams.
-					var until *time.Time
-					if h.Health.StreamsTimingOut != nil {
-						if end, ok := h.Health.StreamsTimingOut(addon); ok {
-							failure, until = stremio.FailureTimeout, &end
+					confined := addon.Confined(scope.Member)
+					if p, ok := h.addonProblem(addon, scope, confined, hold); ok {
+						group := addonGroup{base: stremio.BaseURL(addon.ManifestURL), confined: confined}
+						if p.Until != nil {
+							group.until = p.Until.UnixNano()
 						}
-					}
-					if failure != "" {
-						p := warning("addon:"+addon.ID.String(), problemAddon, "addons")
-						p.Name, p.Owner, p.Failure, p.Until = addon.Name(), scope.Owner, failure, until
-						if until != nil && scope.Owner == nil {
-							p.To = "/sources/shared/" + addon.ID.String()
+						if i, ok := told[group]; ok {
+							problems[i].Copies++
+						} else {
+							told[group] = len(problems)
+							add(p)
 						}
-						add(p)
 					}
 				}
 				if h.Health.SearchesLeaveOut != nil && h.Health.SearchesLeaveOut(addon.ID) {
@@ -689,6 +688,87 @@ func (h *handler) healthProblems(ctx context.Context, language string) ([]health
 	return problems, nil
 }
 
+// addonGroup is the copies of an addon told as one problem: those that
+// share the record of their requests (see stremio.Client.Health), its base
+// URL and whether they are confined to public addresses, the server's and
+// users' own copies that reach the same networks, and whose background
+// requests pause alike: until, in Unix nanoseconds, is when the pause for
+// their timeouts ends, 0 when none runs.
+type addonGroup struct {
+	base     string
+	confined bool
+	until    int64
+}
+
+const (
+	// failuresToTell is how many requests in a row an addon fails before
+	// Health tells it: a single failure, a passing refusal or a title the
+	// addon cannot give, is not told, unless it came of a check by hand.
+	failuresToTell = 2
+	// failureTold is how long after its last failure an addon that no
+	// request answered since is told: the hour over which Health counts
+	// recent failures, and two failures make a run (see
+	// stremio.FailureRun).
+	failureTold = stremio.FailureRun
+)
+
+// addonProblem is the problem of addon, of scope, whose requests are
+// confined to public addresses or not: its failure as addonFailing tells
+// it, or as addonHeld does too when hold is set, or, while its server's
+// background requests pause for its timeouts, that it did not answer in
+// time, whatever it answered since but streams.
+func (h *handler) addonProblem(addon addons.Addon, scope ownedScope, confined, hold bool) (healthProblemJSON, bool) {
+	failure := ""
+	if health, ok := h.Health.Addons.Health(addon.ManifestURL, confined); ok {
+		failure = addonFailing(health, h.now())
+		if failure == "" && hold && addonHeld(health) {
+			failure = health.Failure
+		}
+	}
+	var until *time.Time
+	if h.Health.StreamsTimingOut != nil {
+		if end, ok := h.Health.StreamsTimingOut(addon); ok {
+			failure, until = stremio.FailureTimeout, &end
+		}
+	}
+	if failure == "" {
+		return healthProblemJSON{}, false
+	}
+	p := healthProblemJSON{Key: "addon:" + addon.ID.String(), Code: problemAddon, Tone: notifications.SeverityWarning,
+		To: "/system/health#addons", Name: addon.Name(), Owner: scope.Owner, Failure: failure, Until: until}
+	if until != nil && scope.Owner == nil {
+		p.To = "/sources/shared/" + addon.ID.String()
+	}
+	return p, true
+}
+
+// addonFailing is the failure of an addon Health tells at now, from the
+// record of its requests, empty when none: that of its last request once
+// failuresToTell failed in a row, or a check by hand did, for failureTold
+// after it, and the wait its server asked for, as long as it runs.
+func addonFailing(health stremio.Health, now time.Time) string {
+	switch {
+	case health.Failure == "":
+		return ""
+	case !health.CatalogsWaitUntil.IsZero():
+		return health.Failure
+	case health.FailuresInRow < failuresToTell && !health.ByHand:
+		return ""
+	case now.Sub(health.LastFailure) > failureTold:
+		return ""
+	}
+	return health.Failure
+}
+
+// addonHeld reports whether an addon that addonFailing no longer tells,
+// as it failed past failureTold, still fails as when it was told: no
+// request went through since a run of failuresToTell failures, or a check
+// by hand, told it. Notifications keep telling it, so that it is not told
+// solved, then found again at its next failures, while nothing changed.
+func addonHeld(health stremio.Health) bool {
+	return health.Failure != "" && (health.MostInRow >= failuresToTell || health.CheckFailed)
+}
+
 // toneRank orders errors before warnings.
 func toneRank(tone string) int {
 	if tone == notifications.SeverityError {
@@ -759,7 +839,8 @@ func (h *handler) stoppedConnections(ctx context.Context) ([]healthProblemJSON, 
 // HealthProblems returns what finds, for notifications, the problems System
 // › Health shows, named in the server language, but for the transient ones:
 // those that come and go with the load, and the stopped connections, which
-// their own event tells.
+// their own event tells. An addon Health no longer tells an hour after its
+// last failure is kept while its failures go on (see addonHeld).
 func HealthProblems(options Options) func(context.Context) ([]notifications.Problem, error) {
 	h := &handler{Options: options, now: time.Now}
 	if options.Now != nil {
@@ -767,7 +848,7 @@ func HealthProblems(options Options) func(context.Context) ([]notifications.Prob
 	}
 	return func(ctx context.Context) ([]notifications.Problem, error) {
 		language := h.Accounts.Settings().Language
-		found, err := h.healthProblems(ctx, language)
+		found, err := h.healthProblems(ctx, language, true)
 		if err != nil {
 			return nil, err
 		}
@@ -851,6 +932,14 @@ func (p healthProblemJSON) text(language string) string {
 			"Wenig Speicherplatz für %s: %s frei.", "Queda poco espacio para %s: %s libres.", "Poco spazio rimasto per %s: %s liberi.", "Pouco espaço restante para %s: %s livres."},
 			diskFolders[p.Folder].In(language), gigabytes(*p.Free, language))
 	case problemAddon:
+		// The other copies of its address are counted after its name, apart
+		// from the sentence, whose subject stays the addon.
+		if p.Copies == 1 {
+			name = say(i18n.Text{"%s (and 1 other copy)", "%s (et 1 autre copie)", "%s (und 1 weitere Kopie)", "%s (y 1 copia más)", "%s (e 1 altra copia)", "%s (e mais 1 cópia)"}, name)
+		} else if p.Copies > 1 {
+			name = say(i18n.Text{"%s (and %d other copies)", "%s (et %d autres copies)", "%s (und %d weitere Kopien)", "%s (y %d copias más)", "%s (e altre %d copie)", "%s (e mais %d cópias)"},
+				name, p.Copies)
+		}
 		if p.Until != nil {
 			return say(i18n.Text{"%s does not answer in time when asked for versions: Polyfin’s background requests to its server pause until %s. Plays still ask it. " +
 				"If it gathers other addons’ versions, turn off the one that no longer answers there, or shorten how long it waits for them; otherwise turn it off.",

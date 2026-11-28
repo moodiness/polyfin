@@ -682,7 +682,8 @@ async function enrich(stage, { addon, iptv, users, title }) {
     }
   }
 
-  // More sources, then the one whose server fails is read again.
+  // More sources, then the one whose server fails is read again, twice: Health tells an addon
+  // once two requests in a row failed.
   const added = {}
   for (const source of sources) {
     const installed = await api.post('/admin/api/scopes/shared/addons', {
@@ -692,7 +693,8 @@ async function enrich(stage, { addon, iptv, users, title }) {
   }
   for (const source of sources.filter((each) => each.fails)) {
     demo.fail(source.slug)
-    await api.post(`/admin/api/scopes/shared/addons/${added[source.slug]}/refresh`).catch(() => {})
+    const refresh = `/admin/api/scopes/shared/addons/${added[source.slug]}/refresh`
+    for (let i = 0; i < 2; i++) await api.post(refresh).catch(() => {})
   }
 
   // A folder of home videos, and one of movies whose folder is gone since.

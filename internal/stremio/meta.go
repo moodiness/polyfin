@@ -736,7 +736,7 @@ func (c *Client) Meta(ctx context.Context, manifestURL, metaType, id string, con
 		return Meta{}, ErrNotFound
 	}
 	noticed := func() {
-		c.health.noticed(ctx, manifestURL, []string{keptNotice(joinTexts(response.Meta.Name, response.Meta.Description))})
+		c.health.noticed(ctx, manifestURL, confined, []string{keptNotice(joinTexts(response.Meta.Name, response.Meta.Description))})
 	}
 	if response.Meta.ID != id && SaysRateLimited(response.Meta.Name, response.Meta.Description) {
 		noticed()

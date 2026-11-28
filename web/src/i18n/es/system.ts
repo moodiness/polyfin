@@ -190,6 +190,8 @@ const system: typeof en = {
         disk: (folder: string, free: string) =>
           `Queda poco espacio para la carpeta ${folder}: ${free} libres.`,
         addon: (name: string, failure: string) => `${name}: ${failure}`,
+        addonCopies: (name: string, copies: number) =>
+          copies === 1 ? `${name} (y 1 copia más)` : `${name} (y ${copies} copias más)`,
         addonTimingOut: (name: string, until: string) =>
           `${name} no responde a tiempo cuando se le piden versiones: las solicitudes en segundo plano de Polyfin a su servidor se pausan hasta las ${until}. Las reproducciones siguen consultándola. Si reúne las versiones de otras extensiones, desactive allí la que ya no responde o acorte el tiempo que las espera; si no, desactívela.`,
         iptv: (name: string) => `${name}: ha fallado la última descarga de la lista de canales.`,

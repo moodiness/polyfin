@@ -37,6 +37,11 @@ const (
 // traffic) and noticesKept notices.
 const healthLimit = 1000
 
+// FailureRun is the longest time between two failures of a run: a failure
+// that comes longer after the one before starts a run anew (see
+// Health.FailuresInRow).
+const FailureRun = time.Hour
+
 // Health is how the requests Polyfin made to an addon went since the
 // server started, for apps and in the background: nothing is requested to
 // learn it. An answer the addon gave, even "not found", is a success.
@@ -53,6 +58,17 @@ type Health struct {
 	// Requests and Failures count the requests and those that failed.
 	Requests int
 	Failures int
+	// FailuresInRow counts the failures of the current run: the requests
+	// that failed since the last success, each within FailureRun of the
+	// one before. MostInRow is the most a run counted since the last
+	// success.
+	FailuresInRow int
+	MostInRow     int
+	// ByHand tells that the last request was an administrator's check
+	// (see ByHand), and CheckFailed that one failed since the last
+	// success.
+	ByHand      bool
+	CheckFailed bool
 	// CatalogsWaitUntil is when the wait an addon on the same host asked
 	// for ends, its catalog pages not asked for meanwhile (see
 	// Client.CatalogsWait); zero when none runs. Failure is then
@@ -66,13 +82,24 @@ type Health struct {
 	Notices []Notice
 }
 
-// healthRecords keeps the record of each addon, by base URL: the address
+// healthRecords keeps the record of each addon, by healthKey: the address
 // is a key only, never shown; and waits, the end of the wait each host
-// asked for.
+// asked for. now tells the time requests are recorded at.
 type healthRecords struct {
 	mu      sync.Mutex
-	byAddon map[string]*addonRecord
+	byAddon map[healthKey]*addonRecord
 	waits   map[string]time.Time
+	now     func() time.Time
+}
+
+// healthKey is what an addon's record is kept by: its base URL (see
+// BaseURL), and whether its requests are confined to public addresses. A
+// copy of an address confined, as a member's own, may fail where the
+// server's copy, reaching the local network, is answered: each keeps its
+// own record.
+type healthKey struct {
+	base     string
+	confined bool
 }
 
 // addonRecord is what is kept of an addon's requests: its Health but for
@@ -85,16 +112,18 @@ type addonRecord struct {
 }
 
 // record accounts for a request for target to the addon manifestURL
-// installs, started at started, which failed with the code failure, or
-// succeeded when it is empty, and counts it in the metrics. A request the
-// caller gave up on tells nothing of the addon.
-func (h *healthRecords) record(ctx context.Context, manifestURL, target string, started time.Time, failure string) {
+// installs, confined to public addresses or not, started at started, which
+// failed with the code failure, or succeeded when it is empty, and counts
+// it in the metrics. A request the caller gave up on tells nothing of the
+// addon.
+func (h *healthRecords) record(ctx context.Context, manifestURL, target string, confined bool, started time.Time, failure string) {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
-	now := time.Now()
-	key := BaseURL(manifestURL)
-	metrics.AddonRequest(key, resourceOf(manifestURL, target), now.Sub(started), failure == "")
+	now, took := h.now(), time.Since(started)
+	base := BaseURL(manifestURL)
+	metrics.AddonRequest(base, resourceOf(manifestURL, target), took, failure == "")
+	key := healthKey{base, confined}
 	h.mu.Lock()
 	record := h.byAddon[key]
 	if record == nil {
@@ -106,27 +135,35 @@ func (h *healthRecords) record(ctx context.Context, manifestURL, target string, 
 	}
 	health := &record.health
 	health.Requests++
-	health.Failure = failure
+	health.Failure, health.ByHand = failure, byHand(ctx)
 	if failure != "" {
+		if health.FailuresInRow > 0 && now.Sub(health.LastFailure) > FailureRun {
+			health.FailuresInRow = 0
+		}
 		health.Failures++
+		health.FailuresInRow++
+		health.MostInRow = max(health.MostInRow, health.FailuresInRow)
+		health.CheckFailed = health.CheckFailed || health.ByHand
 		health.LastFailure = now
 	} else {
+		health.FailuresInRow, health.MostInRow, health.CheckFailed = 0, 0, false
 		health.LastSuccess = now
-		health.ResponseTime = now.Sub(started)
+		health.ResponseTime = took
 	}
 	h.mu.Unlock()
 	record.traffic.count(now, originOf(ctx), failure != "")
 }
 
-// noticed records the notices an answer of the addon manifestURL installs
-// carried, as kept (see noticesOf), to a request on ctx.
-func (h *healthRecords) noticed(ctx context.Context, manifestURL string, texts []string) {
+// noticed records the notices an answer of the addon manifestURL installs,
+// confined to public addresses or not, carried, as kept (see noticesOf),
+// to a request on ctx.
+func (h *healthRecords) noticed(ctx context.Context, manifestURL string, confined bool, texts []string) {
 	if len(texts) == 0 {
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if record := h.byAddon[BaseURL(manifestURL)]; record != nil {
+	if record := h.byAddon[healthKey{BaseURL(manifestURL), confined}]; record != nil {
 		record.notices = note(record.notices, texts, originOf(ctx), time.Now())
 	}
 }
@@ -152,27 +189,29 @@ func resourceOf(manifestURL, target string) string {
 
 // forgetOldest drops the addon asked least recently; h.mu is held.
 func (h *healthRecords) forgetOldest() {
-	var oldest string
+	var oldest healthKey
 	var at time.Time
+	found := false
 	for key, record := range h.byAddon {
 		health := &record.health
 		last := health.LastSuccess
 		if health.LastFailure.After(last) {
 			last = health.LastFailure
 		}
-		if oldest == "" || last.Before(at) {
-			oldest, at = key, last
+		if !found || last.Before(at) {
+			oldest, at, found = key, last, true
 		}
 	}
 	delete(h.byAddon, oldest)
 }
 
-// Health tells how the requests to the addon manifestURL installs went;
-// false when none was made since the server started.
-func (c *Client) Health(manifestURL string) (Health, bool) {
+// Health tells how the requests to the addon manifestURL installs went,
+// those confined to public addresses or the others, as confined tells (see
+// healthKey); false when none was made since the server started.
+func (c *Client) Health(manifestURL string, confined bool) (Health, bool) {
 	c.health.mu.Lock()
 	defer c.health.mu.Unlock()
-	record, ok := c.health.byAddon[BaseURL(manifestURL)]
+	record, ok := c.health.byAddon[healthKey{BaseURL(manifestURL), confined}]
 	if !ok {
 		return Health{}, false
 	}
@@ -191,11 +230,26 @@ func (c *Client) Health(manifestURL string) (Health, bool) {
 func (c *Client) KeepHealth(keep func(base string) bool) {
 	c.health.mu.Lock()
 	defer c.health.mu.Unlock()
-	for base := range c.health.byAddon {
-		if !keep(base) {
-			delete(c.health.byAddon, base)
+	for key := range c.health.byAddon {
+		if !keep(key.base) {
+			delete(c.health.byAddon, key)
 		}
 	}
+}
+
+type byHandKey struct{}
+
+// ByHand marks ctx's requests as an administrator's check of an addon, the
+// Check button's: Health tells its failure at once, where it waits for a
+// second failure in a row of other requests (see Health.ByHand).
+func ByHand(ctx context.Context) context.Context {
+	return context.WithValue(ctx, byHandKey{}, true)
+}
+
+// byHand reports whether ctx's requests are marked by ByHand.
+func byHand(ctx context.Context) bool {
+	marked, _ := ctx.Value(byHandKey{}).(bool)
+	return marked
 }
 
 // CatalogsWait records that the catalog pages of the addons on the host of

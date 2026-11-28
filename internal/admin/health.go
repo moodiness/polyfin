@@ -914,7 +914,7 @@ func (h *handler) health(w http.ResponseWriter, r *http.Request) {
 			if !addon.Stremio() && !addon.Eclipse() {
 				continue
 			}
-			result.Addons = append(result.Addons, h.addonHealth(addon, scope.Owner))
+			result.Addons = append(result.Addons, h.addonHealth(addon, scope))
 		}
 	}
 	result.Secrets = h.secretsHealth(r.Context())
@@ -941,8 +941,10 @@ func (h *handler) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-func (h *handler) addonHealth(addon addons.Addon, owner *ownerJSON) addonHealthJSON {
-	result := addonHealthJSON{ID: addon.ID.String(), Owner: owner, Name: addon.Name(), Enabled: addon.Enabled,
+// addonHealth tells how the requests to addon, of scope, went: those that
+// reach where its own requests may (see addons.Addon.Confined).
+func (h *handler) addonHealth(addon addons.Addon, scope ownedScope) addonHealthJSON {
+	result := addonHealthJSON{ID: addon.ID.String(), Owner: scope.Owner, Name: addon.Name(), Enabled: addon.Enabled,
 		RefreshedAt: addon.RefreshedAt, Hour: originCounts(stremio.Counts{}), Day: originCounts(stremio.Counts{}),
 		Notices: []noticeJSON{}}
 	if h.Health.BackgroundPause != nil {
@@ -953,7 +955,7 @@ func (h *handler) addonHealth(addon addons.Addon, owner *ownerJSON) addonHealthJ
 	if h.Health.Addons == nil {
 		return result
 	}
-	health, ok := h.Health.Addons.Health(addon.ManifestURL)
+	health, ok := h.Health.Addons.Health(addon.ManifestURL, addon.Confined(scope.Member))
 	if !ok {
 		return result
 	}
@@ -1044,9 +1046,10 @@ func (h *handler) checkAddon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The request reaches what the addon's own requests may (see
-	// addons.Addon.Confined). The answer is recorded whatever it is.
-	_, _ = h.Health.Addons.Manifest(r.Context(), found.ManifestURL, found.Confined(owner.Member))
-	writeJSON(w, http.StatusOK, h.addonHealth(*found, owner.Owner))
+	// addons.Addon.Confined). The answer is recorded whatever it is, as
+	// made by hand: a failure is told at once (see addonFailing).
+	_, _ = h.Health.Addons.Manifest(stremio.ByHand(r.Context()), found.ManifestURL, found.Confined(owner.Member))
+	writeJSON(w, http.StatusOK, h.addonHealth(*found, owner))
 }
 
 // ownerJSON is the user whose own addon, source or guide a row is.

@@ -1255,6 +1255,7 @@ The admin app reads and saves the settings at `/admin/api/settings`, and the hea
 
 `GET /admin/api/health/problems` lists:
 
+- an addon whose requests failed as `addon`, with `name`, `owner` for a user's own, `failure`, `until` while the background requests to its server pause for its timeouts, and `copies`, the other copies of its address whose requests it shares, left out when none (see [Addon failing](health.md#addon-failing));
 - a data folder in the system's temporary folder as `data_folder_temporary`, with `path`, the folder, and `moveTo`, the default folder its files are to be moved to;
 - a data folder that another account of the system can change as `data_folder_shared`, with `path`, `failure` (`owner` or `mode`) and `command`, the command that mends it;
 - a picture subtitle language as `subtitle_ocr_language`, with `name`, `file`, `download` true when it can be downloaded, and `error`;

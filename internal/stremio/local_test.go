@@ -182,7 +182,7 @@ func TestLocatingASourceCountsNoFailureForTheNetworkItIsNotOn(t *testing.T) {
 	if _, err := client.Manifest(stremio.Locating(t.Context()), manifest, false); !errors.Is(err, stremio.ErrPublicNetwork) {
 		t.Fatalf("read from the local network: %v", err)
 	}
-	if health, ok := client.Health(manifest); ok {
+	if health, ok := client.Health(manifest, false); ok {
 		t.Errorf("the refusal was counted: %+v", health)
 	}
 	if _, err := client.Manifest(stremio.Locating(t.Context()), manifest, true); err != nil {
@@ -191,7 +191,10 @@ func TestLocatingASourceCountsNoFailureForTheNetworkItIsNotOn(t *testing.T) {
 	if _, err := client.Manifest(t.Context(), manifest, false); !errors.Is(err, stremio.ErrPublicNetwork) || !errors.Is(err, stremio.ErrUnreachable) {
 		t.Fatalf("a request of a source that is no longer local: %v", err)
 	}
-	if health, _ := client.Health(manifest); health.Requests != 2 || health.Failures != 1 || health.Failure != stremio.FailureUnreachable {
+	if health, _ := client.Health(manifest, true); health.Requests != 1 || health.Failures != 0 {
+		t.Errorf("health of the reads confined: %+v", health)
+	}
+	if health, _ := client.Health(manifest, false); health.Requests != 1 || health.Failures != 1 || health.Failure != stremio.FailureUnreachable {
 		t.Errorf("health: %+v", health)
 	}
 }

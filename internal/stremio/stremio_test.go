@@ -391,7 +391,7 @@ func TestAManifestURLsQueryFollowsEachResource(t *testing.T) {
 	if !slices.Equal(asked, want) {
 		t.Errorf("asked %q", asked)
 	}
-	if health, _ := client.Health(manifest); health.Requests != 4 || health.Failures != 0 {
+	if health, _ := client.Health(manifest, false); health.Requests != 4 || health.Failures != 0 {
 		t.Errorf("health: %+v", health)
 	}
 }

@@ -1042,6 +1042,7 @@
       "tuners-in-use": "Tuners in use"
     },
     "health": {
+      "addon-failing": "Addon failing",
       "artwork-and-people": "Artwork and people",
       "clearing-the-image-cache": "Clearing the image cache",
       "failed-searches-in-a-local-folder": "Failed searches in a local folder",

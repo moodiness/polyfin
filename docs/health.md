@@ -112,6 +112,19 @@ An NVIDIA GPU's driver is older than the version FFmpeg needs for NVENC. This is
 
 A local folder's files are left unmatched because the search of their titles failed. This is a warning naming the addon that failed most of them and why, with a link to the folder's page. It goes away once the searches go through, which Polyfin retries on its own (see [Failed searches](unmatched-files.md#failed-searches)).
 
+### Addon failing
+
+An addon failed two requests in a row, or a check by hand, within the last hour. This is a warning naming the addon and how its last request failed, such as `Cinemeta: refused the request`, with a link to **Addons**. A user's own addon is marked with its owner. What each failure means is in [What the log and Health say](addons.md#what-the-log-and-health-say).
+
+- **Any request counts:** a catalog page, a description, streams, subtitles, a search or the manifest, for apps or in the background. An addon whose catalogs all fail is told once, not once per catalog.
+- **Two in a row:** a single failure is not told, as the next request often goes through: a refusal that passes, or a title the addon cannot give. The second failure in a row, within an hour of the first, tells it. A failure more than an hour after the one before starts the count again. A failed **Check**, in the addon's details, tells it at once: it is the answer the administrator asked for.
+- **Cleared:** by the addon's next request that goes through, of any kind: an app's, background work's, **Check**, or **Refresh** on its page.
+- **An hour at most:** an addon that nothing asked since its last failure is no longer shown an hour after it, as **Recent failures** on the **Addons** tile ends then too. Its details still show its last failure. Two more failures within the hour show it again.
+- **One per address:** the copies of an address share their requests, and are one warning, naming the first, the server's when it has one, with the other copies counted: `Cinemeta (and 2 other copies): refused the request`. A member's own copy of an addon on the local network is apart: its requests may reach public addresses only, so they fare otherwise (see [What an addon may reach](addons.md#what-an-addon-may-reach)). So is a copy whose server's background requests pause for its timeouts, with when the pause ends (see [Addon not answering in time](#addon-not-answering-in-time)).
+- **While its server asks to wait:** an addon whose server asked to wait for its catalog pages is told "asked to slow down (too many requests)" until the wait ends, from the first refusal (see [Addons that ask to wait](addons.md#addons-that-ask-to-wait)).
+- **Sent:** as a health problem once two checks five minutes apart found it (see [Health problems](notifications.md#health-problems)). It is told solved once a request of the address goes through: an addon Health no longer shows an hour after its last failure is not told solved while its requests still fail, nor found again when they show it again.
+- **What to do:** open the addon in **Addons**. **Requests by origin** tells which work failed, and **Check** asks the addon again at once. A refusal by a site in front of several addons, such as one that blocks the server's address for a while, shows on each of them (see [When an addon refuses Polyfin](addons.md#when-an-addon-refuses-polyfin)).
+
 ### Search catalog too slow
 
 An addon's search catalog held a search for 3 seconds or more without answering, or its search request timed out. This is a warning, with a link to **Addons** (see [Catalog pages](addons-and-libraries.md#catalog-pages)).
