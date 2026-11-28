@@ -143,7 +143,7 @@ A member's **Home** greets them too, then shows what they play now, as a wide ti
 **Now playing** shows each playback under way as a tile on its poster. A playback leaves it when its app reports nothing for five minutes, as when a tab closes while it plays (see [Playbacks](statistics.md#playbacks)). For each playback you see:
 
 - the user, the device and the app, the title and the position;
-- **How it plays**: **Direct play**, **Remux** (repackaged without conversion) or **Conversion**;
+- **How it plays**: **Direct play**, **Remux** (repackaged without conversion), **Conversion**, or **Streaming** while Polyfin streams with its encoding stopped, as when the app pauses: how it plays shows again once the app asks for more;
 - what the play moves now, and since when it plays.
 
 Each tile shows its buttons at its top right, dimmed until the tile is under the keyboard or the mouse, which also opens it wide; the arrow keys move between tiles:
@@ -184,7 +184,7 @@ Each tile of **Now playing** tells, under its progress, what the play moves now.
 - what Polyfin sends the app;
 - what the version's source sends Polyfin.
 
-Below, it tells where the version is read from:
+Above the progress bar, the wide tile tells where the version is read from:
 
 - an addon, by its name as installed;
 - a torrent, with its addon and the peers connected;
@@ -206,7 +206,7 @@ Other plays count this way:
 
 **The rate from the source** counts what the source cache and the relays read from the source. Several plays of the same version share it.
 
-Beside the title of **Now playing**, Home shows the server's totals, refreshed every 3 seconds while something plays, every 15 seconds otherwise:
+The **Bandwidth** block, on the right of Home, shows the server's totals, refreshed every 3 seconds while something plays, every 15 seconds otherwise:
 
 - what every play sends to apps;
 - what Polyfin receives from sources, a version played on several devices counted once.
@@ -232,7 +232,8 @@ An administrator whose **Can control other users' apps** permission was taken aw
 
 **Recent activity** on Home shows the last entries of the activity log, and Jellyfin apps can read it. It keeps 30 days, and records:
 
-- sign-ins and failed sign-ins, wrong codes of two-step sign-in included, and sign-ins with a recovery code;
+- sign-ins, with the address they came from: in a Jellyfin app or one of Silo's apps, with a password or Quick Connect; in the admin app, with a password, two-step sign-in, the identity provider, an invite, from the web player, and the first administrator's at setup. An app that stays signed in records no new sign-in when it is opened again, and sign-outs are not recorded;
+- failed sign-ins: a wrong name, password or two-step code, a disabled account's password, and a sign-in from outside the local network by an account that may not connect from there; and sign-ins with a recovery code;
 - two-step sign-in turned on or off, and by which administrator for another user;
 - playback start and stop;
 - users created, changed or deleted, and accounts that reach their end date (see [Ending an account](users.md#ending-an-account));
