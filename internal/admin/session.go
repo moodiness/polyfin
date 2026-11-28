@@ -204,6 +204,8 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 	}
 	attempt.Succeed()
 	h.Logger.Info("First administrator created", "user", user.Name)
+	// The setup signs the administrator in, recorded as any other sign-in.
+	h.Activity.SignedIn(r.Context(), user, forwarded.Client(r))
 	h.startSession(w, r, http.StatusCreated, user)
 }
 
