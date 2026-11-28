@@ -212,6 +212,7 @@ Every five minutes, Polyfin looks at the problems **System › Health** shows un
 
 - A problem is told once two checks in a row found it, so that a brief failure sends nothing.
 - It is told solved once two checks in a row no longer find it.
+- An addon is a problem only once two of its requests in a row failed within an hour, so that a single refusal sends nothing even when no request follows it. It is told solved once one of its requests goes through, not when **System › Health** stops showing it an hour after its last failure (see [Addon failing](health.md#addon-failing)).
 - What was told is kept in the database: a restart neither tells a problem again nor forgets to tell when it is solved.
 - Each problem told is kept for the weekly summary and the month in review too.
 - A problem that is an error is urgent.

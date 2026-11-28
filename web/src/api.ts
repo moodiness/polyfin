@@ -5883,13 +5883,16 @@ export type HealthProblem = {
   | { code: 'database' }
   | { code: 'disk'; folder: WorkFolderName | 'recordings' | 'backups'; free: number }
   /**
-   * An addon whose last request failed. `until` is set while the background requests to its server
-   * pause, as it did not answer requests for versions in time: when the pause ends.
+   * An addon whose requests failed: two in a row, or a check by hand, within the last hour.
+   * `copies` counts the other copies of its address whose requests it shares, the server's and
+   * users' own. `until` is set while the background requests to its server pause, as it did not
+   * answer requests for versions in time: when the pause ends.
    */
   | {
       code: 'addon'
       name: string
       owner?: NonNullable<Owner>
+      copies?: number
       failure: string
       until?: string
     }

@@ -1767,7 +1767,7 @@ func (s *Service) prefetch(ctx context.Context, v view, addon installed, read fu
 	if !s.readAhead || v.restricted() || keptOnly(ctx) || whole(ctx) || own(addon.addon) {
 		return
 	}
-	if health, ok := s.client.Health(addon.addon.ManifestURL); ok && health.Failure != "" {
+	if health, ok := s.client.Health(addon.addon.ManifestURL, addon.confined); ok && health.Failure != "" {
 		return
 	}
 	select {

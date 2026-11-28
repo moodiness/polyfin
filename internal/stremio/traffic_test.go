@@ -44,7 +44,7 @@ func TestTrafficCountsTheRequestsByOrigin(t *testing.T) {
 	ask(InBackground(t.Context()), "tt5")
 	ask(WithOrigin(t.Context(), OriginWatchlists), "fail/tt6")
 
-	health, _ := client.Health(manifest)
+	health, _ := client.Health(manifest, false)
 	want := Counts{}
 	want.Requests[OriginApps], want.Requests[OriginPreload], want.Requests[OriginOther] = 2, 4, 1
 	want.Requests[OriginWatchlists], want.Failures[OriginWatchlists] = 1, 1
@@ -159,7 +159,7 @@ func TestStreamsRecordTheNoticesOfTheirAnswers(t *testing.T) {
 	if _, err := client.Streams(t.Context(), manifest, "movie", "tt1", false); err != nil {
 		t.Fatal(err)
 	}
-	health, _ := client.Health(manifest)
+	health, _ := client.Health(manifest, false)
 	if len(health.Notices) != 2 {
 		t.Fatalf("notices: %+v", health.Notices)
 	}
@@ -190,7 +190,7 @@ func TestADescriptionOfANoticeIsRecorded(t *testing.T) {
 	if _, err := client.Meta(t.Context(), manifest, "movie", "tt1", false); err == nil {
 		t.Fatal("a notice described as a title was taken")
 	}
-	health, _ := client.Health(manifest)
+	health, _ := client.Health(manifest, false)
 	if len(health.Notices) != 1 || health.Notices[0].Text != "Rate limit reached: Try again in a minute" || !health.Notices[0].RateLimited {
 		t.Errorf("notices: %+v", health.Notices)
 	}

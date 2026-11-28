@@ -180,6 +180,9 @@ const system = {
         disk: (folder: string, free: string) =>
           `Little space left for the ${folder}: ${free} free.`,
         addon: (name: string, failure: string) => `${name}: ${failure}`,
+        /** An addon's name with the other copies of its address, whose requests it shares. */
+        addonCopies: (name: string, copies: number) =>
+          copies === 1 ? `${name} (and 1 other copy)` : `${name} (and ${copies} other copies)`,
         addonTimingOut: (name: string, until: string) =>
           `${name} does not answer in time when asked for versions: Polyfin’s background requests to its server pause until ${until}. Plays still ask it. If it gathers other addons’ versions, turn off the one that no longer answers there, or shorten how long it waits for them; otherwise turn it off.`,
         iptv: (name: string) => `${name}: the last channel list download failed.`,

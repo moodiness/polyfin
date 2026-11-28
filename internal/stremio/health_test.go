@@ -24,14 +24,14 @@ func TestHealthFollowsTheRequestsMadeToAnAddon(t *testing.T) {
 	defer addon.Close()
 	manifest := addon.URL + "/secret-config/manifest.json"
 	client := NewClient("test")
-	if _, known := client.Health(manifest); known {
+	if _, known := client.Health(manifest, false); known {
 		t.Fatal("health of an addon never asked")
 	}
 
 	if _, err := client.Catalog(t.Context(), manifest, "movie", "top", nil, false); err != nil {
 		t.Fatal(err)
 	}
-	health, known := client.Health(manifest)
+	health, known := client.Health(manifest, false)
 	if !known || health.LastSuccess.IsZero() || health.Failure != "" || health.Requests != 1 || health.ResponseTime <= 0 {
 		t.Fatalf("after a success: %+v", health)
 	}
@@ -39,14 +39,14 @@ func TestHealthFollowsTheRequestsMadeToAnAddon(t *testing.T) {
 	// "Not found" is an answer: the addon is up.
 	status.Store(http.StatusNotFound)
 	_, _ = client.Meta(t.Context(), manifest, "movie", "tt1", false)
-	if health, _ := client.Health(manifest); health.Failure != "" || health.Failures != 0 {
+	if health, _ := client.Health(manifest, false); health.Failure != "" || health.Failures != 0 {
 		t.Errorf("after a 404: %+v", health)
 	}
 
 	status.Store(http.StatusTooManyRequests)
 	_, _ = client.Streams(t.Context(), manifest, "movie", "tt1", false)
-	health, _ = client.Health(manifest)
-	if health.Failure != FailureRateLimited || health.Failures != 1 || health.LastFailure.IsZero() || health.Requests != 3 {
+	health, _ = client.Health(manifest, false)
+	if health.Failure != FailureRateLimited || health.Failures != 1 || health.FailuresInRow != 1 || health.LastFailure.IsZero() || health.Requests != 3 {
 		t.Errorf("after a 429: %+v", health)
 	}
 
@@ -54,15 +54,110 @@ func TestHealthFollowsTheRequestsMadeToAnAddon(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, _ = client.Catalog(ctx, manifest, "movie", "top", nil, false)
-	if after, _ := client.Health(manifest); after.Requests != 3 {
+	if after, _ := client.Health(manifest, false); after.Requests != 3 {
 		t.Errorf("a cancelled request was counted: %+v", after)
 	}
 
 	addon.Close()
 	_, _ = client.Catalog(t.Context(), manifest, "movie", "top", nil, false)
-	if health, _ := client.Health(manifest); health.Failure != FailureUnreachable {
+	if health, _ := client.Health(manifest, false); health.Failure != FailureUnreachable || health.FailuresInRow != 2 {
 		t.Errorf("after the addon went away: %+v", health)
 	}
+}
+
+// The failures in a row since the last success are counted, and a success
+// clears them. The requests confined to public addresses keep a record
+// apart from the others of the same address: a member's copy of an addon
+// on the local network, refused there, leaves the server's copy answering.
+// A check by hand is told as such.
+func TestHealthKeepsTheFailuresInARowOfEachReach(t *testing.T) {
+	t.Parallel()
+	var status atomic.Int32
+	status.Store(http.StatusForbidden)
+	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write([]byte(`{"metas":[]}`))
+	}))
+	defer addon.Close()
+	manifest := addon.URL + "/config/manifest.json"
+	client := NewClient("test")
+
+	for range 2 {
+		_, _ = client.Catalog(t.Context(), manifest, "movie", "top", nil, false)
+	}
+	if health, _ := client.Health(manifest, false); health.Failure != FailureHTTPError || health.FailuresInRow != 2 || health.ByHand {
+		t.Errorf("after two refusals: %+v", health)
+	}
+	status.Store(http.StatusOK)
+	if _, err := client.Catalog(t.Context(), manifest, "movie", "top", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if health, _ := client.Health(manifest, false); health.Failure != "" || health.FailuresInRow != 0 || health.Failures != 2 {
+		t.Errorf("after a success: %+v", health)
+	}
+
+	// Confined, the addon on the local network is not reached.
+	_, _ = client.Catalog(ByHand(t.Context()), manifest, "movie", "top", nil, true)
+	confined, ok := client.Health(manifest, true)
+	if !ok || confined.Failure != FailurePrivateNetwork || confined.FailuresInRow != 1 || !confined.ByHand || !confined.CheckFailed || confined.Requests != 1 {
+		t.Errorf("confined: %+v", confined)
+	}
+	if health, _ := client.Health(manifest, false); health.Failure != "" || health.Requests != 3 {
+		t.Errorf("the unconfined record after a confined refusal: %+v", health)
+	}
+	if _, err := client.Catalog(t.Context(), manifest, "movie", "top", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if confined, _ := client.Health(manifest, true); confined.Failure != FailurePrivateNetwork {
+		t.Errorf("the confined record after an unconfined success: %+v", confined)
+	}
+
+	client.KeepHealth(func(string) bool { return false })
+	for _, reach := range []bool{false, true} {
+		if _, ok := client.Health(manifest, reach); ok {
+			t.Errorf("the record confined=%t was kept", reach)
+		}
+	}
+}
+
+// A failure that comes more than FailureRun after the one before starts a
+// run anew, the longest run since the last success kept; a success ends
+// them both.
+func TestAFailureLongAfterTheLastStartsARunAnew(t *testing.T) {
+	t.Parallel()
+	var status atomic.Int32
+	status.Store(http.StatusForbidden)
+	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write([]byte(`{"metas":[]}`))
+	}))
+	defer addon.Close()
+	manifest := addon.URL + "/manifest.json"
+	client := NewClient("test")
+	at := time.Now()
+	client.health.now = func() time.Time { return at }
+	ask := func() { _, _ = client.Catalog(t.Context(), manifest, "movie", "top", nil, false) }
+	expect := func(when string, inRow, most, failures int) {
+		t.Helper()
+		if health, _ := client.Health(manifest, false); health.FailuresInRow != inRow || health.MostInRow != most || health.Failures != failures {
+			t.Errorf("%s: %+v", when, health)
+		}
+	}
+
+	ask()
+	at = at.Add(FailureRun)
+	ask()
+	expect("two failures an hour apart", 2, 2, 2)
+	at = at.Add(FailureRun + time.Second)
+	ask()
+	expect("a failure more than an hour after", 1, 2, 3)
+	at = at.Add(time.Minute)
+	ask()
+	ask()
+	expect("the new run", 3, 3, 5)
+	status.Store(http.StatusOK)
+	ask()
+	expect("after a success", 0, 0, 5)
 }
 
 // A 503 that says how long to wait asks to wait, as a 429 does; one that
@@ -94,7 +189,7 @@ func TestA503WithRetryAfterAsksToWait(t *testing.T) {
 	if wait, waits := RetryAfter(err); !waits || wait != 7*time.Second || FailureOf(err) != FailureRateLimited || StatusOf(err) != 503 {
 		t.Errorf("a 503 with Retry-After: %v, %s", err, FailureOf(err))
 	}
-	if health, _ := client.Health(manifest); health.Failure != FailureRateLimited {
+	if health, _ := client.Health(manifest, false); health.Failure != FailureRateLimited {
 		t.Errorf("health after a 503 with Retry-After: %+v", health)
 	}
 
@@ -108,7 +203,7 @@ func TestA503WithRetryAfterAsksToWait(t *testing.T) {
 	other := addon.URL + "/other/manifest.json"
 	_, _ = client.Meta(t.Context(), other, "movie", "tt1", false)
 	for _, m := range []string{manifest, other} {
-		if health, _ := client.Health(m); health.Failure != FailureRateLimited || !health.CatalogsWaitUntil.Equal(until) {
+		if health, _ := client.Health(m, false); health.Failure != FailureRateLimited || !health.CatalogsWaitUntil.Equal(until) {
 			t.Errorf("health of %s during the wait: %+v", m, health)
 		}
 	}

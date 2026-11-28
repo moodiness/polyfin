@@ -278,7 +278,7 @@ func (c *Client) Streams(ctx context.Context, manifestURL, streamType, id string
 	if err != nil {
 		return nil, fmt.Errorf("%w: streams: %v", ErrInvalidResponse, err)
 	}
-	c.health.noticed(ctx, manifestURL, noticesOf(streams))
+	c.health.noticed(ctx, manifestURL, confined, noticesOf(streams))
 	return streams, nil
 }
 

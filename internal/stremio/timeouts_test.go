@@ -49,7 +49,7 @@ func TestARequestForStreamsWaitsLongerThanTheOthers(t *testing.T) {
 	if FailureOf(err) != FailureTimeout {
 		t.Fatalf("the description: %v, want a timeout", err)
 	}
-	if health, _ := client.Health(manifest); health.Failure != FailureTimeout || health.Failures != 1 || health.Requests != 2 {
+	if health, _ := client.Health(manifest, false); health.Failure != FailureTimeout || health.Failures != 1 || health.Requests != 2 {
 		t.Errorf("health: %+v", health)
 	}
 }

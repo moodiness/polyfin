@@ -74,7 +74,7 @@ The plain demo is what the shots show. The rich demo, which the sweep runs and `
 - **More sources,** _rich:_ Demo Catalog's logo, and nine more Stremio addons, enough for the list to scroll:
   - **Logos:** most have one served over https, with transparent parts: round, a wide wordmark, a dark one, a white one, a square one and an SVG. The admin app only shows `https` logos, so the tool serves them over TLS, with a certificate of its own that its Chrome is told to accept; Night Owl Picks has one over http, which the admin app does not try, and Festival Reels none.
   - **Shapes:** Archive Shelf has 161 catalogs, a description of 318 characters and an address of 207, as the largest seen. One name is too long for a row, and Kinoklassikersammlungsarchiv has no space.
-  - **Failures:** Harbor Classics' server fails once it is added, a Health problem. Night Owl Picks also has a Live TV catalog.
+  - **Failures:** Harbor Classics' server fails once it is added, and the tool refreshes it twice, a Health problem: Health tells an addon once two requests in a row failed. Night Owl Picks also has a Live TV catalog.
   - **Own source:** Morgan has Festival Reels as their own, configurable as Demo Catalog is. A member's own source may not be on the local network, as the demo's are.
 - **Libraries,** _rich:_ eight, hidden in Jellyfin apps' menus but those of Live TV, which cannot be.
 - **IPTV:** "Demo TV" is an M3U list of five channels with logos and a programme guide: Summit, Deep Blue, Arena, Cinema One and Harbor.

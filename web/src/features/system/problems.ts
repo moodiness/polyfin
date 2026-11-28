@@ -155,17 +155,17 @@ export function problemText(t: Messages, language: string, problem: HealthProble
       return text.database
     case 'disk':
       return text.disk(health.folders[problem.folder], formatBytes(problem.free, language))
-    case 'addon':
+    case 'addon': {
+      const owned = ownedName(t, problem.name, problem.owner ?? null)
+      const name = problem.copies === undefined ? owned : text.addonCopies(owned, problem.copies)
       if (problem.until !== undefined) {
         return text.addonTimingOut(
-          ownedName(t, problem.name, problem.owner ?? null),
+          name,
           new Intl.DateTimeFormat(language, { timeStyle: 'short' }).format(new Date(problem.until)),
         )
       }
-      return text.addon(
-        ownedName(t, problem.name, problem.owner ?? null),
-        health.failures[problem.failure] ?? problem.failure,
-      )
+      return text.addon(name, health.failures[problem.failure] ?? problem.failure)
+    }
     case 'conversions_full':
       return text.conversionsFull
     case 'thumbnails_paused':

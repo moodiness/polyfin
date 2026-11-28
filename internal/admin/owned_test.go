@@ -54,9 +54,11 @@ func TestDashboardShowsUsersOwnAddonsAndGuides(t *testing.T) {
 	if _, err := store.SetGuide(t.Context(), scope, key, "https://guides.example/sam/secret.xml"); err != nil {
 		t.Fatal(err)
 	}
-	// Installing it read its manifest; a request made for Sam's apps is
-	// recorded like any other.
-	_, _ = client.Catalog(t.Context(), addon.URL+"/manifest.json", "tv", "channels", nil, false)
+	// A request made for Sam's apps is recorded like any other, as Sam's
+	// addon's requests go: confined to public addresses, so refused on the
+	// local network, where this one is. Installing it here read its
+	// manifest from the local network: another record.
+	_, _ = client.Catalog(t.Context(), addon.URL+"/manifest.json", "tv", "channels", nil, true)
 
 	var sources struct {
 		Addons []struct {
@@ -84,15 +86,15 @@ func TestDashboardShowsUsersOwnAddonsAndGuides(t *testing.T) {
 
 	var health healthJSON
 	admin.raw(http.MethodGet, "/health", "", &health)
-	if len(health.Addons) != 2 || health.Addons[0].Owner != nil || health.Addons[1].Owner == nil ||
-		health.Addons[1].Owner.Name != "sam" || health.Addons[1].Requests != 2 || health.Addons[1].LastSuccessAt == nil {
+	if len(health.Addons) != 2 || health.Addons[0].Owner != nil || health.Addons[1].Owner == nil || health.Addons[1].Owner.Name != "sam" ||
+		health.Addons[1].Requests != 1 || health.Addons[1].Failure != stremio.FailurePrivateNetwork || health.Addons[1].LastSuccessAt != nil {
 		t.Fatalf("health: %+v", health.Addons)
 	}
 	// Checking Sam's addon follows Sam's rules: a member's addon may not
-	// reach the local network, where this one is.
+	// reach the local network.
 	var checked addonHealthJSON
 	if status := admin.raw(http.MethodPost, "/health/addons/"+own.ID.String()+"/check", "", &checked); status != http.StatusOK ||
-		checked.Owner == nil || checked.Failure != stremio.FailurePrivateNetwork || checked.Requests != 3 {
+		checked.Owner == nil || checked.Failure != stremio.FailurePrivateNetwork || checked.Requests != 2 {
 		t.Errorf("check: %d %+v", status, checked)
 	}
 	if status := admin.raw(http.MethodPost, "/health/addons/"+own.ID.String()+"/check", "", nil); status != http.StatusTooManyRequests {
