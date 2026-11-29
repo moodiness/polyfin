@@ -117,9 +117,8 @@ func newServiceOn(t *testing.T, pool *pgxpool.Pool, opener source.Opener, ffprob
 	t.Cleanup(func() { _ = s.Close() })
 	// A warm Plan started reads its version into the cache in the
 	// background (see warm): it is stopped, and waited for, before the
-	// cache closes. Left running, it would open the version's source again
-	// in the closed cache and write its blocks into the test's folder as
-	// it is removed.
+	// cache closes. Left running, it could wait for blocks the closed
+	// cache no longer fetches, until its own bound.
 	t.Cleanup(func() {
 		for {
 			s.warmMu.Lock()

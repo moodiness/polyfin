@@ -302,8 +302,10 @@ type Cache struct {
 	// others gives the bytes kept beside the cache within its limit, as
 	// the pieces of torrents (see Share); nil for none.
 	others func() int64
-	// stop ends the sweep of the chunks kept too long (see sweep).
-	stop chan struct{}
+	// stop ends the sweep of the chunks kept too long (see sweep), and
+	// closed tells that the cache closed: no source reads any more.
+	stop   chan struct{}
+	closed bool
 
 	// hits and misses count the bytes readers read: misses those fetched
 	// since the start that no reader had read yet, waited for, read ahead
@@ -404,14 +406,19 @@ func (c *Cache) Count(meters *bandwidth.Meters) {
 // the same one keeps where it redirected to (see Source.target). A
 // location the source left for one of its mirrors (see Location.Mirrors)
 // leaves the source on that mirror: the next playback, or the next request
-// of a relayed app, does not wait for the copy that failed again.
+// of a relayed app, does not wait for the copy that failed again. A source
+// opened once the cache closed reads nothing (see Close).
 func (c *Cache) Open(id accounts.ID, location Location, renew Renewer) *Source {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.sources[id]
 	if s == nil {
 		s = c.newSource(id)
-		c.sources[id] = s
+		if c.closed {
+			s.cancel()
+		} else {
+			c.sources[id] = s
+		}
 	}
 	s.mu.Lock()
 	if !s.left[location.URL] {
@@ -430,13 +437,13 @@ func (c *Cache) Open(id accounts.ID, location Location, renew Renewer) *Source {
 }
 
 // newSource returns the source of id, with nothing read yet, counting
-// what it receives when the cache counts (see Count).
+// what it receives when the cache counts (see Count) and is open.
 func (c *Cache) newSource(id accounts.ID) *Source {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Source{cache: c, id: id, dir: filepath.Join(c.dir, id.String()+".blocks"), ctx: ctx, cancel: cancel,
 		size: -1, wanted: map[int64]*want{}, wake: make(chan struct{}, 1), progress: make(chan struct{}),
 		failed: make(chan struct{}), learned: make(chan struct{}), unsynced: map[int64]bool{}}
-	if c.received != nil {
+	if c.received != nil && !c.closed {
 		s.received = c.received.Hold(id.String())
 	}
 	return s
@@ -593,12 +600,16 @@ func (c *Cache) othersUsed() int64 {
 	return c.others()
 }
 
-// Close stops reading every source. Their blocks are kept for the next
-// start when the policy keeps them, but those of transient sources and of
-// sources of an unknown size; the others are removed.
+// Close stops reading every source, and has those opened after it read
+// nothing, their reads failing as those of the sources it stopped: once it
+// returns, nothing writes in the cache's folder, not even background work
+// still under way. The blocks of the sources it stopped are kept for the
+// next start when the policy keeps them, but those of transient sources and
+// of sources of an unknown size; the others are removed.
 func (c *Cache) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.closed = true
 	if c.stop != nil {
 		close(c.stop)
 		c.stop = nil
