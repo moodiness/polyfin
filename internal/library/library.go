@@ -197,6 +197,11 @@ type Service struct {
 	catalogWaits    catalogWaits
 	catalogSlots    *addonSlots[string]
 	failedRefreshes *cache.Cache[pageKey, time.Time]
+	// tooLarge are the live TV catalogs whose whole list was too large or
+	// too slow lately, read by section meanwhile, and tooLargeMu notes
+	// each once (see livesections.go).
+	tooLarge   *cache.Cache[catalogRef, time.Time]
+	tooLargeMu sync.Mutex
 	// pace paces the background requests for streams and descriptions
 	// to each addon's server (see pacing.go).
 	pace *pacing
@@ -508,6 +513,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 	s.catalogIndexes = cache.NewLasting[indexKey, *catalogIndex](1000, s.keptCatalogLife, clock).Sized(indexBytes, indexSize)
 	s.catalogSlots = newAddonSlots[string](catalogHostFetches)
 	s.failedRefreshes = cache.NewLasting[pageKey, time.Time](4000, func() time.Duration { return failedRefreshWait }, clock)
+	s.tooLarge = cache.NewLasting[catalogRef, time.Time](1000, func() time.Duration { return tooLargeWait }, clock)
 	s.absent = cache.NewLasting[metaKey, absence](maxAbsent, func() time.Duration { return absentFor }, clock)
 	s.pace = newPacing(clock)
 	s.rowAhead = newRowAhead(s)
@@ -1036,6 +1042,12 @@ type source struct {
 	// first reads the catalog's first page only, as Stremio apps show
 	// searches and home rows.
 	first bool
+	// stepwise reads the catalog a page at a time, none ahead, and ends it
+	// at a page shorter than the longest it read, whatever page size
+	// Polyfin remembers of the catalog: a section of a live TV catalog read
+	// by section, whose pages may be shorter than its whole list's (see
+	// livesections.go).
+	stepwise bool
 	// max is the most items of the catalog the library it lists for
 	// shows, in place of the catalog limit; 0 for that limit (see
 	// view.limit).
@@ -1128,7 +1140,7 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 	seen := map[string]bool{}
 	received := 0
 	size := 0
-	if src.paged() && !src.first {
+	if src.paged() && !src.first && !src.stepwise {
 		size = s.pageSize(ctx, src)
 	}
 	remembered, trusted, filled := size, size > 0, 0
@@ -1153,6 +1165,9 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 	skipped := 0
 	var failed error
 	loaded := false
+	// last is the length of the last page read, which ends a catalog read
+	// stepwise when shorter than the page size.
+	last := 0
 	for listed < start+count {
 		if received-skipped >= reach {
 			more = received-skipped < limit
@@ -1163,7 +1178,7 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 		}
 		offsets := []int{received}
 		needed := start + count - listed
-		if !src.first && size > 0 && (trusted || size >= shortPage) {
+		if !src.first && !src.stepwise && size > 0 && (trusted || size >= shortPage) {
 			bound := min(received+needed, limit+skipped)
 			if !loaded {
 				loaded = true
@@ -1245,6 +1260,7 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 			}
 			received += len(metas)
 			size = max(size, len(metas))
+			last = len(metas)
 			if len(metas) > 0 {
 				filled++
 			}
@@ -1276,8 +1292,12 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 			more = more && src.paged()
 			break
 		}
+		if src.stepwise && last < size {
+			more = false
+			break
+		}
 	}
-	if trusted && size > remembered {
+	if trusted && size > remembered && !src.stepwise {
 		s.learnPageSize(ctx, src, size)
 	}
 	if built != nil && ctx.Err() == nil {

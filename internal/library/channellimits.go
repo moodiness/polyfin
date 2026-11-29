@@ -27,7 +27,9 @@ import (
 // source, the key of the line-up category the channel shows in, which its
 // refreshes keep too (a provider group's title, a country, or the
 // administrator's own category); for an addon's catalog, by the first
-// genre the addon gives the channel, or by the catalog alone.
+// genre the addon gives the channel, else by the section that lists it in
+// a catalog read by section (see livesections.go), else by the catalog
+// alone.
 
 // channelGroup returns the key of a channel's group and its name.
 func channelGroup(src source, meta stremio.Meta) (key, name string) {

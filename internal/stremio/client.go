@@ -49,6 +49,9 @@ var (
 	ErrInvalidResponse = errors.New("invalid addon response")
 	// ErrNotFound reports a resource the addon does not have.
 	ErrNotFound = errors.New("not found by the addon")
+	// ErrTooLarge reports an answer larger than Polyfin reads
+	// (maxResponseBytes); it is ErrInvalidResponse too.
+	ErrTooLarge = fmt.Errorf("response larger than %d bytes", maxResponseBytes)
 )
 
 // Client fetches addon resources. Requests made on behalf of untrusted users
@@ -296,7 +299,7 @@ func (c *Client) get(ctx context.Context, manifestURL, target string, confined b
 	}
 	if len(body) > maxResponseBytes {
 		c.health.record(ctx, manifestURL, target, confined, started, FailureInvalidResponse)
-		return nil, fmt.Errorf("%w: response larger than %d bytes", ErrInvalidResponse, maxResponseBytes)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidResponse, ErrTooLarge)
 	}
 	c.health.record(ctx, manifestURL, target, confined, started, "")
 	return body, nil
