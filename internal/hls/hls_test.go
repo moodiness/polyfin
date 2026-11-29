@@ -246,7 +246,7 @@ func TestRemuxedSegmentsJoinIntoTheSource(t *testing.T) {
 		encode         bool
 		gpu            string
 	}{{"aac", "", false, ""}, {"eac3", "", false, ""}, {"eac3", "aac", false, ""}, {"aac", "", true, ""}, {"aac", "", true, "nvenc"}, {"aac", "", true, "vaapi"},
-		{"aac", "", true, "videotoolbox"}} {
+		{"aac", "", true, "videotoolbox"}, {"aac", "", true, "qsv"}, {"aac", "", true, "amf"}} {
 		input, keyframes := source(t, ffmpeg, ffprobe, c.codec)
 		for _, format := range []Format{FMP4, TS} {
 			name := c.codec + " in " + format.Extension()
@@ -404,9 +404,10 @@ func TestHDRIsConvertedToSDR(t *testing.T) {
 		t.Fatalf("make the source: %v: %s", err, out)
 	}
 	plan := NewPlan(seconds(0, 6), 8*time.Second)
-	// On the processor, then on an NVIDIA GPU or VideoToolbox that tone
-	// maps, if there is one.
-	for _, gpu := range []string{"", "nvenc", "videotoolbox"} {
+	// On the processor, then on an NVIDIA GPU, VideoToolbox or Intel's QSV
+	// that tone maps, if there is one. AMD's AMF never tone maps (see
+	// Hardware.ToneMapping).
+	for _, gpu := range []string{"", "nvenc", "videotoolbox", "qsv"} {
 		name := gpu
 		if name == "" {
 			name = "processor"
@@ -427,8 +428,21 @@ func TestHDRIsConvertedToSDR(t *testing.T) {
 			case gpu != "":
 				encoding.Encoder, encoding.Hardware = hw.Encoders[0], &hw
 			}
+			// Intel's GPUs tone map only HDR10 whose frames carry their
+			// mastering display, and playback tone maps the rest on the
+			// processor (see Hardware.NeedsMasteringDisplay): theirs is
+			// written by x265, as for the timings.
+			video := input
+			if encoding.Hardware.NeedsMasteringDisplay() {
+				video = filepath.Join(t.TempDir(), "hdr10.mkv")
+				if out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24", "-t", "8",
+					"-vf", "format=yuv420p10le,"+hdrTags, "-c:v", "libx265", "-x265-params", hdr10Params, "-force_key_frames", "0,6",
+					video).CombinedOutput(); err != nil {
+					t.Fatalf("make the HDR10 source: %v: %s", err, out)
+				}
+			}
 			open := func(context.Context) (Remux, func(), error) {
-				return Remux{Input: input, Video: 0, Audio: -1, Format: TS, Plan: plan, Encode: encoding}, func() {}, nil
+				return Remux{Input: video, Video: 0, Audio: -1, Format: TS, Plan: plan, Encode: encoding}, func() {}, nil
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
@@ -471,7 +485,7 @@ func TestConvertedVideoKeepsTheSourcesColors(t *testing.T) {
 	}
 	plan := NewPlan(seconds(0, 6), 8*time.Second)
 	bt709 := Colors{Range: "tv", Matrix: "bt709", Transfer: "bt709", Primaries: "bt709"}
-	for _, gpu := range []string{"", "nvenc", "vaapi", "videotoolbox"} {
+	for _, gpu := range []string{"", "nvenc", "vaapi", "videotoolbox", "qsv", "amf"} {
 		name := gpu
 		if name == "" {
 			name = "processor"

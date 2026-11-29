@@ -36,14 +36,18 @@ func TestImageSubtitlesAreBurnedIn(t *testing.T) {
 		t.Fatalf("add the subtitles: %v: %s", err, out)
 	}
 	// In software, then on each GPU found, which takes larger pictures, and
-	// on an NVIDIA GPU or VideoToolbox that tone maps, the subtitles laid
-	// over the frames libplacebo returns, or scale_vt brought down to
-	// memory.
+	// on an NVIDIA GPU, VideoToolbox or Intel's QSV that tone maps, the
+	// subtitles laid over the frames libplacebo returns, or scale_vt or
+	// vpp_qsv brought down to memory. AMD's AMF never tone maps (see
+	// Hardware.ToneMapping). vpp_qsv leaves frames without an HDR10
+	// mastering display as they are, as this source's: the QSV variant
+	// checks the subtitles go through its tone mapping chain.
 	for _, variant := range []struct {
 		name, gpu string
 		toneMap   bool
 	}{{"software", "", false}, {"nvenc", "nvenc", false}, {"vaapi", "vaapi", false}, {"videotoolbox", "videotoolbox", false},
-		{"nvenc tone mapped", "nvenc", true}, {"videotoolbox tone mapped", "videotoolbox", true}} {
+		{"qsv", "qsv", false}, {"amf", "amf", false},
+		{"nvenc tone mapped", "nvenc", true}, {"videotoolbox tone mapped", "videotoolbox", true}, {"qsv tone mapped", "qsv", true}} {
 		t.Run(variant.name, func(t *testing.T) {
 			t.Parallel()
 			m, err := NewManager(ffmpeg, t.TempDir(), slog.New(slog.DiscardHandler))
