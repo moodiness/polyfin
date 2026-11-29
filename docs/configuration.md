@@ -136,6 +136,7 @@ At the `info` level, Polyfin logs each Jellyfin endpoint an app calls that it do
 | `anime` | Lists that map anime between identifiers (see [Anime](tracking.md#anime)) | Yes |
 | `themes` | The copy of a web player theme's files, when one is kept (see [Keeping a copy of a theme](themes-and-custom-code.md#keeping-a-copy-of-a-theme)) | Yes |
 | `tools` | The FFmpeg for NVIDIA drivers older than 610, when NVENC needs it (see [NVIDIA driver](gpus-and-hdr.md#nvidia-driver)) | Yes |
+| `cuda-cache` | In the Docker image, the code NVIDIA's driver compiles for FFmpeg's CUDA filters (see [Giving the container an NVIDIA GPU](gpus-and-hdr.md#giving-the-container-an-nvidia-gpu)) | Yes |
 | `recordings` | Live TV recordings | Yes |
 | `backups` | Database backups | Yes |
 | `postgresql` | The database, when `POLYFIN_DATABASE` is `embedded` | Yes |

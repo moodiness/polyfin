@@ -304,9 +304,14 @@ VOLUME /data
 # a shader cache in a home directory the read-only image does not have.
 # Tesseract reads its own data, and the .traineddata files of other
 # languages from the folder tessdata of the volume. Polyfin finds
-# PostgreSQL's server programs in PATH.
+# PostgreSQL's server programs in PATH. The CUDA driver keeps the kernels
+# it compiles for the GPU, such as scale_cuda's, in CUDA_CACHE_PATH, else
+# in a home directory the image's user does not have: every FFmpeg process
+# using a CUDA filter then compiled them again, about 25 seconds on an RTX
+# 2000E. In the volume, the cache survives restarts and updates; the
+# driver creates the folder at first use, and Polyfin never empties it.
 ENV POLYFIN_LISTEN=:8096 POLYFIN_DATA_DIR=/data NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,video,utility,graphics \
-	MESA_SHADER_CACHE_DISABLE=true \
+	MESA_SHADER_CACHE_DISABLE=true CUDA_CACHE_PATH=/data/cuda-cache \
 	POLYFIN_TESSERACT=/usr/bin/tesseract TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata POLYFIN_TESSDATA_DIR=/data/tessdata \
 	PATH=/usr/lib/postgresql/18/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 EXPOSE 8096

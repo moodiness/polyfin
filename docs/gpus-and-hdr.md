@@ -118,6 +118,7 @@ A server busy with other conversions at startup times its GPU and processor too 
 - This needs the NVIDIA Container Toolkit, or Unraid's Nvidia Driver plugin.
 - The host's NVIDIA driver must be 610.00 or newer for the image's FFmpeg. From 570 to 609, Polyfin downloads an FFmpeg built for it (see [NVIDIA driver](#nvidia-driver)).
 - HDR is also tone mapped on the NVIDIA GPU, through Vulkan. This needs `graphics` among `NVIDIA_DRIVER_CAPABILITIES`; the image sets it.
+- The driver compiles the code of FFmpeg's CUDA filters, such as `scale_cuda`, for the GPU at their first use: about 25 seconds on an RTX 2000E. The image keeps it in `cuda-cache`, in the data volume (`CUDA_CACHE_PATH`), so that it is compiled once, not for every conversion, and kept across restarts and updates.
 
 ### Giving the container an AMD or Intel GPU
 
