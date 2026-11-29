@@ -160,7 +160,7 @@ func (s *Service) AnalyzeLive(ctx context.Context, version library.Version) (med
 		s.analyses.Put(version.ID, analysis)
 		return analysis, nil
 	}
-	if failure, failed := s.failures.Get(version.ID); failed {
+	if failure, failed := s.failedLately(version.ID); failed {
 		return media.Analysis{}, failure.err
 	}
 	shared := <-s.doShared("live "+version.ID.String(), func() (any, error) {

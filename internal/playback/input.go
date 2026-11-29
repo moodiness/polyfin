@@ -131,7 +131,7 @@ func (s *Service) inputKeyframes(ctx context.Context, version library.Version) (
 // for a while. A disc on the server's disk stands in for nothing, whatever
 // its length (see ErrStandIn).
 func (s *Service) analyzeInput(ctx context.Context, version library.Version) (media.Analysis, error) {
-	if failure, failed := s.failures.Get(version.ID); failed {
+	if failure, failed := s.failedLately(version.ID); failed {
 		return media.Analysis{}, failure.err
 	}
 	result, err, _ := s.flight.Do("analyze "+version.ID.String(), func() (any, error) {

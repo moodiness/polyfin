@@ -121,8 +121,11 @@ var errWrongRange = errors.New("unexpected range")
 // naming another file. Its body is not read as the file's.
 var errOtherFile = errors.New("an answer of another size than the file")
 
-// errNoAnswer reports a source that sent no headers in time.
-var errNoAnswer = fmt.Errorf("no headers in time: %w", context.DeadlineExceeded)
+// ErrNoAnswer reports a source that sent no headers in time: a host that
+// is slow, as one that prepares the file before it answers, or that
+// accepts connections and says nothing. It is an ErrUnavailable once the
+// cache reports it.
+var ErrNoAnswer = fmt.Errorf("no headers in time: %w", context.DeadlineExceeded)
 
 // ErrStalled reports a connection that sent no bytes for a while, past its
 // tries. A source that only playbacks read, as a torrent's file, is tried
@@ -383,6 +386,11 @@ func New(dir string, policy func() Policy, opener Opener, logger *slog.Logger) (
 func aheadBudget(limit int64) int64 {
 	return max(32, min(256<<20, limit/8)/blockSize)
 }
+
+// SetHeaderTimeout replaces, before the cache is used, how long a
+// source's headers are waited for (see headerTimeout). Tests shorten it;
+// the server keeps headerTimeout.
+func (c *Cache) SetHeaderTimeout(timeout time.Duration) { c.headerTimeout = timeout }
 
 // Count has the bytes each source receives from its origin, its mirrors,
 // its swarm or its storage counted in meters, by the source's identifier,

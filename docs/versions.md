@@ -38,6 +38,7 @@ flowchart TD
    - Up to 3 later links to the file from other addons become hidden mirrors. They are listed nowhere and carry a play on when the source fails (see [Carrying a play on](reading-the-sources.md#carrying-a-play-on)). Torrents have and are no mirrors.
    - A user's version holds only links and mirrors from their own step 1 sources, even when asked for by identifier (see [Personal addons](addons.md#personal-addons)).
 6. **Failed lately:** a source that could not be read or analyzed is left out for 15 minutes (see [Sources that fail](reading-the-sources.md#sources-that-fail)).
+   - A link that never answered and sent no headers in time is left out for a minute, as is one whose analysis ran out of **Maximum time to analyze a version** first. A host that answered, then stopped sending headers, is left out 15 minutes (see [Sources that fail](reading-the-sources.md#sources-that-fail)).
    - A torrent that did not start in time stays listed. Plays picking no version skip it for 15 minutes; picking it in the version menu retries at once (see [When torrents do not start](torrents.md#when-torrents-do-not-start)).
    - Stalled peers, a route that was down, the torrent limit or a host asking to slow down are not failures.
    - A restart forgets failures; changing a local folder's address or credentials forgets its files'.
@@ -285,7 +286,7 @@ Three more settings change how Polyfin picks a version; two more, about converte
 
 - A torrent's analysis is not bounded: it waits for its pieces, as its play does (see [Torrents](torrents.md#deadlines)).
 - A channel is analyzed for 8 seconds at most.
-- A source that does not answer in time is given up for 15 minutes, so Polyfin moves on sooner.
+- A link that never answered and sends no headers within 15 seconds is given up for that play, and left out for a minute, so Polyfin moves on sooner. At 15 seconds or less, this setting runs out before that wait, and the link is left out for a minute the same way.
 - Versions tried counts titles and channels alike.
 - A title's versions are analyzed one after another, so that a first play reads only the version it plays when that one works. The next starts when the one before cannot be read or does not play, or when it stays silent for 3 seconds: the silent one is read on alongside it (`A version is slow to analyze`, at Info).
 - A version that plays after a silent one is taken as soon as it is ready, the silent one passed over: it already had its 3 seconds. A source that never answers thus delays a play by 3 seconds plus the next version's analysis, as when both were read at once.

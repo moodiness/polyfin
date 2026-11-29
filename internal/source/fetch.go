@@ -985,7 +985,7 @@ func (s *Source) connect(c *conn, block int64, skip int) error {
 			if err == nil {
 				response.Body.Close()
 			}
-			err = errNoAnswer
+			err = ErrNoAnswer
 		}
 		if err != nil {
 			cancel()
@@ -993,7 +993,7 @@ func (s *Source) connect(c *conn, block int64, skip int) error {
 			switch {
 			case c.slot.ctx.Err() != nil:
 				return fmt.Errorf("%w: %v", ErrUnavailable, c.slot.ctx.Err())
-			case !alone || errors.Is(err, errNoAnswer) || errors.As(err, new(*finalError)) || attempt >= attempts:
+			case !alone || errors.Is(err, ErrNoAnswer) || errors.As(err, new(*finalError)) || attempt >= attempts:
 				return fmt.Errorf("%w: %w", ErrUnavailable, withoutURL(err))
 			}
 			_ = pause(c.slot.ctx, backoff(attempt, ""))
