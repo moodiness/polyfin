@@ -390,6 +390,12 @@ func New(options Options) *Handler {
 		}
 	})
 	options.Accounts.OnSignOut(h.signedOut)
+	// The activity log records sign-outs once their sessions ended above,
+	// and apps back online.
+	if options.Activity != nil {
+		options.Accounts.OnSignOut(options.Activity.SignedOut)
+		options.Accounts.OnBackOnline(options.Activity.BackOnline)
+	}
 	// What a user approved in Quick Connect ends with their devices when
 	// their account is signed out everywhere.
 	options.Accounts.OnSignOutEverywhere(options.QuickConnect.Withdraw)

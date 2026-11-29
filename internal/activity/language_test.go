@@ -31,9 +31,17 @@ func TestEntriesAreNamedInTheReadersLanguage(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO activity_log (name, type, name_phrase) VALUES ('Later entry', 'Later', '{"key": "later"}')`); err != nil {
 		t.Fatal(err)
 	}
+	// A sign-in written before 0.96.0, which named no device: it keeps its
+	// text, in each language.
+	if _, err := pool.Exec(ctx, `INSERT INTO activity_log (name, short_overview, type, name_phrase, short_overview_phrase)
+		VALUES ('Connexion de Sam', 'Adresse : 192.0.2.8', 'AuthenticationSucceeded', '{"key": "signedIn", "args": [{"text": "Sam"}]}',
+			'{"key": "address", "args": [{"text": "192.0.2.8"}]}')`); err != nil {
+		t.Fatal(err)
+	}
 	sam, root := accounts.User{ID: accounts.ID{1}, Name: "Sam"}, accounts.User{ID: accounts.ID{2}, Name: "Root"}
 	item := accounts.ID{3}
-	store.SignedIn(ctx, sam, "192.0.2.1")
+	store.SignedIn(ctx, sam, accounts.DeviceInfo{DeviceName: "Living room TV", Client: "Jellyfin Android TV", RemoteAddress: "192.0.2.1"})
+	store.SignedIn(ctx, root, accounts.DeviceInfo{Client: accounts.AdminApp, RemoteAddress: "192.0.2.2"})
 	store.GroupChanged(ctx, accounts.Group{Name: "Kids"}, []string{accounts.SectionHours, accounts.SectionLibraries, "unknown"})
 	store.SecretRevealed(ctx, root, "tmdbKey", false)
 	store.LibraryOrderApplied(ctx, root.Name, 3)
@@ -46,21 +54,27 @@ func TestEntriesAreNamedInTheReadersLanguage(t *testing.T) {
 			{"Root applied the order of the libraries to every user (3 with an order of their own)", "", ""},
 			{"Root revealed the TMDB key", "", ""},
 			{"Group Kids was changed: Allowed hours, Visible libraries, unknown", "", ""},
-			{"Sam signed in", "Address: 192.0.2.1", ""},
+			{"Root signed in from the admin app", "Address: 192.0.2.2", ""},
+			{"Sam signed in from Living room TV (Jellyfin Android TV)", "Address: 192.0.2.1", ""},
+			{"Sam signed in", "Address: 192.0.2.8", ""},
 		},
 		"fr": {
 			{"Sam regarde Amélie sur TV", "", "Amélie"},
 			{"Root a appliqué l’ordre des bibliothèques à tous les utilisateurs (3 avec un ordre à eux)", "", ""},
 			{"Root a affiché la clé TMDB", "", ""},
 			{"Groupe Kids modifié\u202f: Horaires autorisés, Bibliothèques visibles, unknown", "", ""},
-			{"Connexion de Sam", "Adresse\u202f: 192.0.2.1", ""},
+			{"Connexion de Root depuis l’appli d’administration", "Adresse\u202f: 192.0.2.2", ""},
+			{"Connexion de Sam depuis Living room TV (Jellyfin Android TV)", "Adresse\u202f: 192.0.2.1", ""},
+			{"Connexion de Sam", "Adresse\u202f: 192.0.2.8", ""},
 		},
 		"de": {
 			{"Sam schaut Amélie auf TV", "", "Amélie"},
 			{"Root hat die Reihenfolge der Bibliotheken auf alle Benutzer angewendet (3 mit eigener Reihenfolge)", "", ""},
 			{"Root hat den TMDB-Schlüssel angezeigt", "", ""},
 			{"Gruppe Kids wurde geändert: Erlaubte Zeiten, Sichtbare Bibliotheken, unknown", "", ""},
-			{"Sam hat sich angemeldet", "Adresse: 192.0.2.1", ""},
+			{"Root hat sich von der Admin-App aus angemeldet", "Adresse: 192.0.2.2", ""},
+			{"Sam hat sich von Living room TV (Jellyfin Android TV) aus angemeldet", "Adresse: 192.0.2.1", ""},
+			{"Sam hat sich angemeldet", "Adresse: 192.0.2.8", ""},
 		},
 	}
 	// Written before, and by a later version: as written, in any language.

@@ -70,10 +70,10 @@ func TestTheTotalFollowsTheEntries(t *testing.T) {
 
 	total("empty", 0)
 	store.now = func() time.Time { return now.Add(-Retention - time.Hour) }
-	store.SignInFailed(ctx, "sam", "192.0.2.1")
+	store.SignInFailed(ctx, "sam", accounts.DeviceInfo{RemoteAddress: "192.0.2.1"})
 	store.now = func() time.Time { return now }
-	store.SignedIn(ctx, user, "192.0.2.1")
-	store.SignedIn(ctx, user, "192.0.2.2")
+	store.SignedIn(ctx, user, accounts.DeviceInfo{Client: accounts.AdminApp, RemoteAddress: "192.0.2.1"})
+	store.SignedIn(ctx, user, accounts.DeviceInfo{Client: accounts.AdminApp, RemoteAddress: "192.0.2.2"})
 	total("after 3 entries", 3)
 	listed("all the entries", Query{Limit: 10}, 1)
 	listed("by type", Query{Limit: 10, Types: []string{"AuthenticationSucceeded"}}, 2)

@@ -23,13 +23,17 @@ import (
 // them; the tests of the package against the real Jellyfin API are in
 // package jellyfin (silo_test.go).
 
-// fakeAccounts are the accounts of one user signed in on one device.
+// fakeAccounts are the accounts of one user signed in on one device. back
+// tells that the device was found back online and not told yet, as the
+// real store remembers it; told counts the tells of it.
 type fakeAccounts struct {
 	mu       sync.Mutex
 	user     accounts.User
 	device   accounts.Device
 	tokens   map[string]bool
 	notFound bool
+	back     bool
+	told     int
 }
 
 func (f *fakeAccounts) Settings() accounts.Settings {
@@ -43,6 +47,21 @@ func (f *fakeAccounts) DeviceByToken(_ context.Context, token, _ string) (accoun
 		return accounts.Device{}, accounts.User{}, accounts.ErrNotFound
 	}
 	return f.device, f.user, nil
+}
+
+func (f *fakeAccounts) TellBackOnline(accounts.User, accounts.Device) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.back {
+		f.back, f.told = false, f.told+1
+	}
+}
+
+// tells is how many times the device was told back online.
+func (f *fakeAccounts) tells() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.told
 }
 
 func (f *fakeAccounts) SetupRequired(context.Context) (bool, error) { return false, nil }
@@ -495,6 +514,71 @@ func TestOutsideTheLocalNetworkAppsAreRefusedButSignOut(t *testing.T) {
 	}
 	if w := from("203.0.113.9:50000", http.MethodPost, "/api/v2/auth/logout"); w.Code != http.StatusNoContent {
 		t.Errorf("logout from the internet: %d %s", w.Code, w.Body)
+	}
+}
+
+// An app back online is told once a request of it is served, from where
+// and when its user may use it: requests refused from outside the local
+// network, or outside the user's hours, tell nothing, nor does a sign-out
+// served at any hour from there or then; the next request served tells it
+// once.
+func TestAppsBackOnlineAreToldOnceServed(t *testing.T) {
+	t.Parallel()
+	from := func(h *harness, address, method, path string) int {
+		t.Helper()
+		r := httptest.NewRequestWithContext(t.Context(), method, path, http.NoBody)
+		r.RemoteAddr = address
+		r.Header.Set("Authorization", "Bearer "+testToken)
+		r.Header.Set("X-Profile-Id", h.profile)
+		w := httptest.NewRecorder()
+		h.server.ServeHTTP(w, r)
+		return w.Code
+	}
+	me := func(h *harness, address string) int {
+		t.Helper()
+		return from(h, address, http.MethodGet, "/api/v2/account/me")
+	}
+	remote := func() *harness {
+		h := newHarness(t, playable)
+		h.accounts.user.RemoteAccess = false
+		h.accounts.back = true
+		return h
+	}
+	hours := func() *harness {
+		h := newHarness(t, playable)
+		h.accounts.user.AccessSchedules = []accounts.AccessSchedule{{Day: "Sunday", StartHour: 9, EndHour: 17}}
+		h.accounts.back = true
+		return h
+	}
+
+	h := remote()
+	if code := me(h, "203.0.113.9:50000"); code != http.StatusForbidden || h.accounts.tells() != 0 {
+		t.Errorf("from the internet: %d, told %d times", code, h.accounts.tells())
+	}
+	for range 2 {
+		if code := me(h, "192.168.1.20:50000"); code != http.StatusOK || h.accounts.tells() != 1 {
+			t.Errorf("from the local network: %d, told %d times", code, h.accounts.tells())
+		}
+	}
+	h = remote()
+	if code := from(h, "203.0.113.9:50000", http.MethodPost, "/api/v2/auth/logout"); code != http.StatusNoContent || h.accounts.tells() != 0 {
+		t.Errorf("signing out from the internet: %d, told %d times", code, h.accounts.tells())
+	}
+
+	h = hours()
+	if code := me(h, "192.168.1.20:50000"); code != http.StatusForbidden || h.accounts.tells() != 0 {
+		t.Errorf("outside the hours: %d, told %d times", code, h.accounts.tells())
+	}
+	// The next Sunday at ten.
+	*h.clock = time.Date(2026, 10, 25, 10, 0, 0, 0, time.Local)
+	for range 2 {
+		if code := me(h, "192.168.1.20:50000"); code != http.StatusOK || h.accounts.tells() != 1 {
+			t.Errorf("within the hours: %d, told %d times", code, h.accounts.tells())
+		}
+	}
+	h = hours()
+	if code := from(h, "192.168.1.20:50000", http.MethodPost, "/api/v2/auth/logout"); code != http.StatusNoContent || h.accounts.tells() != 0 {
+		t.Errorf("signing out outside the hours: %d, told %d times", code, h.accounts.tells())
 	}
 }
 

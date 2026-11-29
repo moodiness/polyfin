@@ -146,13 +146,13 @@ func TestEveryChangeIsSeenFromTheNextRequest(t *testing.T) {
 	refused("signed out", s.token)
 
 	s = newSigned()
-	if err := store.RevokeDevice(ctx, s.user.ID, s.device.ID); err != nil {
+	if err := store.RevokeDevice(ctx, s.user.ID, s.device.ID, s.user); err != nil {
 		t.Fatal(err)
 	}
 	refused("revoked", s.token)
 
 	s = newSigned()
-	if _, err := store.SignOutDeviceID(ctx, s.device.DeviceID); err != nil {
+	if _, err := store.SignOutDeviceID(ctx, s.device.DeviceID, s.user); err != nil {
 		t.Fatal(err)
 	}
 	refused("signed out by device identifier", s.token)
@@ -384,7 +384,7 @@ func TestDevicesFoundSignedInAreKeptBriefly(t *testing.T) {
 	if found(phone.ID) || !found(tablet.ID) || !found(laptop.ID) {
 		t.Errorf("after the phone signed out: phone %v, tablet %v, laptop %v", found(phone.ID), found(tablet.ID), found(laptop.ID))
 	}
-	if err := store.RevokeDevice(ctx, alice.ID, tablet.ID); err != nil {
+	if err := store.RevokeDevice(ctx, alice.ID, tablet.ID, alice); err != nil {
 		t.Fatal(err)
 	}
 	if found(tablet.ID) || !found(laptop.ID) {

@@ -109,7 +109,7 @@ func TestASignInPastAUsersBoundSignsOutTheDeviceUsedLongestAgo(t *testing.T) {
 	store := newStore(t)
 	ctx := t.Context()
 	var told []ID
-	store.OnSignOut(func(devices []ID) { told = append(told, devices...) })
+	store.OnSignOut(limited(SignedOutLimit, func(devices []ID) { told = append(told, devices...) }))
 	alice := mustCreate(t, store, NewUser{Name: "alice", Password: "correct horse"})
 	bob := mustCreate(t, store, NewUser{Name: "bob", Password: "correct horse"})
 	bobs, _, err := store.SignInDevice(ctx, bob.ID, device("device-000"))
@@ -184,7 +184,7 @@ func TestAUserPastTheBoundIsBroughtToItAtTheirNextSignIn(t *testing.T) {
 	store := newStore(t)
 	ctx := t.Context()
 	var told []ID
-	store.OnSignOut(func(devices []ID) { told = append(told, devices...) })
+	store.OnSignOut(limited(SignedOutLimit, func(devices []ID) { told = append(told, devices...) }))
 	alice := mustCreate(t, store, NewUser{Name: "alice", Password: "correct horse"})
 	const before = MaxUserDevices + 50
 	if _, err := store.db.Exec(ctx, `INSERT INTO devices (user_id, token_hash, device_id, device_name, client, client_version, remote_address, last_activity_at)

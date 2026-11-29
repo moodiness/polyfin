@@ -127,7 +127,7 @@ func TestAGrantEndsWithItsDevicesSignIn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := p.store.RevokeDevice(t.Context(), p.user.ID, device.ID); err != nil {
+			if err := p.store.RevokeDevice(t.Context(), p.user.ID, device.ID, accounts.User{Name: "root"}); err != nil {
 				t.Fatal(err)
 			}
 		},

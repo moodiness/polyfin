@@ -216,6 +216,11 @@ func (h *Handler) authorized(next http.HandlerFunc, hours bool) http.Handler {
 		case hours && h.outsideHours(c.User):
 			w.WriteHeader(http.StatusForbidden)
 		default:
+			// An app back online is told once served, within its hours:
+			// checked above already when the endpoint keeps to them.
+			if c.APIKey == nil && (hours || !h.outsideHours(c.User)) {
+				h.Accounts.TellBackOnline(c.User, c.Device)
+			}
 			next(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
 		}
 	})

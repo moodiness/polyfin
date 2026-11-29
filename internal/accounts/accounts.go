@@ -321,8 +321,14 @@ type UserChanges struct {
 type Store struct {
 	db       *pgxpool.Pool
 	settings atomic.Pointer[Settings]
-	// signedOut is told of the devices signed out.
-	signedOut atomic.Pointer[func(devices []ID)]
+	// signOuts are told of each sign-out (see OnSignOut); signOutsMu
+	// guards them.
+	signOutsMu sync.Mutex
+	signOuts   []func(SignOut)
+	// backOnline is told of each device back online (see OnBackOnline);
+	// backs holds those found back that no served request told yet.
+	backOnline atomic.Pointer[func(User, Device)]
+	backs      backs
 	// now is the clock blocks and unused devices are measured by.
 	now func() time.Time
 	// verifying, when a test sets it, is told the hash each sign-in's
@@ -361,17 +367,30 @@ func Sealing(box *secrets.Box) Option {
 	return func(s *Store) { s.box = box }
 }
 
-// OnSignOut has f told of the devices signed out, once their tokens no
-// longer work: signed out by their app, revoked by an administrator, or
-// signed out with the rest of their account by a password change, or by
-// the account being disabled or deleted.
-func (s *Store) OnSignOut(f func(devices []ID)) {
-	s.signedOut.Store(&f)
+// OnSignOut adds f to those told of each sign-out, once the devices'
+// tokens no longer work: signed out by their app, by their user or an
+// administrator, by the device limit or for being unused, or with the
+// rest of their account by a password change, or by the account being
+// disabled or deleted. Each is told in the order it was added, so that
+// what ends the devices' sessions is added first. f must not wait.
+func (s *Store) OnSignOut(f func(SignOut)) {
+	s.signOutsMu.Lock()
+	defer s.signOutsMu.Unlock()
+	s.signOuts = append(s.signOuts, f)
 }
 
-func (s *Store) notifySignOut(devices []ID) {
-	if f := s.signedOut.Load(); f != nil && len(devices) > 0 {
-		(*f)(devices)
+func (s *Store) notifySignOut(out SignOut) {
+	if len(out.Devices) == 0 {
+		return
+	}
+	for _, d := range out.Devices {
+		s.backs.forget(d.ID)
+	}
+	s.signOutsMu.Lock()
+	told := slices.Clone(s.signOuts)
+	s.signOutsMu.Unlock()
+	for _, f := range told {
+		f(out)
 	}
 }
 
@@ -835,7 +854,7 @@ func (s *Store) updateUser(ctx context.Context, id ID, changes UserChanges, keep
 		return User{}, err
 	}
 	var updated User
-	var signedOut []ID
+	var signedOut *SignOut
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var err error
 		updated, signedOut, err = applyUserChanges(ctx, tx, id, changes, u, keep)
@@ -845,10 +864,10 @@ func (s *Store) updateUser(ctx context.Context, id ID, changes UserChanges, keep
 	// the user's next request.
 	s.forgetSignIns()
 	if err == nil {
-		s.notifySignOut(signedOut)
-		// A list, even empty, is an account signed out everywhere (see
-		// applyUserChanges).
+		// A sign-out, even of no device, is an account signed out
+		// everywhere (see applyUserChanges).
 		if signedOut != nil {
+			s.notifySignOut(*signedOut)
 			s.notifySignOutEverywhere(id)
 		}
 	}
@@ -856,11 +875,11 @@ func (s *Store) updateUser(ctx context.Context, id ID, changes UserChanges, keep
 }
 
 // applyUserChanges applies changes, prepared as u, to the account id in tx,
-// and returns it with the devices it signed out: nil unless it signed the
-// account out everywhere, and then a list, empty when no device was signed
-// in. It takes the administrators' lock first, which also serializes the
-// changes to groups.
-func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges, u userUpdate, keep signIn) (User, []ID, error) {
+// and returns it with the sign-out it made: nil unless it signed the
+// account out everywhere, for a new password or for being disabled, and
+// then of no device when none was signed in. It takes the administrators'
+// lock first, which also serializes the changes to groups.
+func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges, u userUpdate, keep signIn) (User, *SignOut, error) {
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", administratorsLock); err != nil {
 		return User{}, nil, err
 	}
@@ -981,10 +1000,15 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 			return User{}, nil, err
 		}
 	}
-	var signedOut []ID
-	if u.hash != nil || (updated.IsDisabled && !current.IsDisabled) {
-		if signedOut, err = signOutEverywhere(ctx, tx, id, keep); err != nil {
+	var signedOut *SignOut
+	if disabled := updated.IsDisabled && !current.IsDisabled; u.hash != nil || disabled {
+		devices, err := signOutEverywhere(ctx, tx, id, keep)
+		if err != nil {
 			return User{}, nil, err
+		}
+		signedOut = &SignOut{Reason: SignedOutPassword, Devices: devices}
+		if disabled {
+			signedOut.Reason = SignedOutDisabled
 		}
 	}
 	// A user who may no longer share, or is disabled, loses their links.
@@ -1061,7 +1085,7 @@ func (s *Store) DeleteUser(ctx context.Context, id ID) error {
 	s.leaversMu.Lock()
 	leavers := slices.Clone(s.leavers)
 	s.leaversMu.Unlock()
-	var signedOut []ID
+	var signedOut []SignedOutDevice
 	var leave []func()
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", administratorsLock); err != nil {
@@ -1088,7 +1112,7 @@ func (s *Store) DeleteUser(ctx context.Context, id ID) error {
 		}
 		// The devices would go with the account; they are listed first, to
 		// be told signed out.
-		if signedOut, err = deletedDevices(tx.Query(ctx, "DELETE FROM devices WHERE user_id = $1 RETURNING id", id)); err != nil {
+		if signedOut, err = deletedDevices(tx.Query(ctx, "DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.user_id = $1 RETURNING "+signedOutColumns, id)); err != nil {
 			return err
 		}
 		// Before the account goes, so that an invite being accepted either
@@ -1101,7 +1125,7 @@ func (s *Store) DeleteUser(ctx context.Context, id ID) error {
 	})
 	s.forgetSignIns()
 	if err == nil {
-		s.notifySignOut(signedOut)
+		s.notifySignOut(SignOut{Reason: SignedOutDeleted, Devices: signedOut})
 		for _, after := range leave {
 			after()
 		}
@@ -1124,21 +1148,18 @@ func requireAnotherAdministrator(ctx context.Context, tx pgx.Tx, except ID) erro
 }
 
 // signOutEverywhere ends the devices and admin sessions of user, but the
-// one kept, and returns the devices signed out: a list, never nil.
-func signOutEverywhere(ctx context.Context, tx pgx.Tx, user ID, keep signIn) ([]ID, error) {
+// one kept, and returns the devices signed out.
+func signOutEverywhere(ctx context.Context, tx pgx.Tx, user ID, keep signIn) ([]SignedOutDevice, error) {
 	// The admin session kept keeps the web client's sign-in it was taken
 	// from, whose end would end it (see CreateDeviceAdminSession), as Jellyfin
 	// keeps the token that changed the password.
-	devices, err := deletedDevices(tx.Query(ctx, `DELETE FROM devices WHERE user_id = $1 AND id IS DISTINCT FROM $2
-		AND id IS DISTINCT FROM (SELECT device FROM admin_sessions WHERE token_hash = $3)
-		RETURNING id`, user, keep.device, keep.adminSession))
+	devices, err := deletedDevices(tx.Query(ctx, `DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.user_id = $1
+		AND d.id IS DISTINCT FROM $2 AND d.id IS DISTINCT FROM (SELECT device FROM admin_sessions WHERE token_hash = $3)
+		RETURNING `+signedOutColumns, user, keep.device, keep.adminSession))
 	if err != nil {
 		return nil, err
 	}
 	_, err = tx.Exec(ctx,
 		"DELETE FROM admin_sessions WHERE user_id = $1 AND token_hash IS DISTINCT FROM $2", user, keep.adminSession)
-	if devices == nil {
-		devices = []ID{}
-	}
 	return devices, err
 }

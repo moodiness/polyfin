@@ -1275,7 +1275,7 @@ func (h *handler) revokeDevice(w http.ResponseWriter, r *http.Request, user acco
 	if !ok {
 		return
 	}
-	err := h.Accounts.RevokeDevice(r.Context(), user, device)
+	err := h.Accounts.RevokeDevice(r.Context(), user, device, sessionFrom(r.Context()).User)
 	if accountError(w, err) {
 		return
 	}
