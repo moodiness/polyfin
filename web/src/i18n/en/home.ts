@@ -357,7 +357,10 @@ const home = {
       filters: {
         all: 'All',
         problems: 'Problems',
+        /** Sign-ins, failed sign-ins and sign-outs. */
         signIns: 'Sign-ins',
+        /** Apps that stayed signed in, back after an hour unused or from another address. */
+        backOnline: 'Back online',
         playback: 'Playback',
         users: 'Users',
         server: 'Server and addons',

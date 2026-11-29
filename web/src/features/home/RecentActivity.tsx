@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import {
   ArrowClockwiseIcon,
   CaretDownIcon,
+  ClockCounterClockwiseIcon,
   CloudArrowDownIcon,
   GearIcon,
   InfoIcon,
@@ -12,12 +13,14 @@ import {
   MusicNoteIcon,
   PasswordIcon,
   PlayIcon,
+  PlugsConnectedIcon,
   PuzzlePieceIcon,
   RecordIcon,
   ShareNetworkIcon,
   ShieldCheckIcon,
   ShieldSlashIcon,
   SignInIcon,
+  SignOutIcon,
   StopIcon,
   UserIcon,
   UsersThreeIcon,
@@ -62,8 +65,15 @@ const filters = {
   all: {},
   problems: { severities: ['Warning', 'Error'] },
   signIns: {
-    types: ['AuthenticationSucceeded', 'AuthenticationFailed', 'UserRecoveryCodeUsed'],
+    types: [
+      'AuthenticationSucceeded',
+      'AuthenticationFailed',
+      'UserRecoveryCodeUsed',
+      'SessionEnded',
+    ],
   },
+  /** Apps that stayed signed in and came back: apart, so that Sign-ins stays readable. */
+  backOnline: { types: ['SessionStarted'] },
   playback: {
     types: [
       'VideoPlayback',
@@ -104,6 +114,7 @@ const filters = {
       'SecretRevealed',
       'ServerRestarted',
       'ServerUpdateStarted',
+      'BackupRestored',
     ],
   },
   recordings: { types: ['RecordingScheduled', 'RecordingDeleted'] },
@@ -113,7 +124,7 @@ type Filter = keyof typeof filters
 
 /** The filters always offered while they hold an entry, and those behind More. */
 const mainFilters = ['all', 'problems', 'playback', 'signIns'] satisfies Filter[]
-const moreFilters = ['users', 'server', 'recordings'] satisfies Filter[]
+const moreFilters = ['backOnline', 'users', 'server', 'recordings'] satisfies Filter[]
 const countedFilters = [...mainFilters.slice(1), ...moreFilters] as Filter[]
 
 /** How often the filters' counts, which hide a filter with no entry, are read again. */
@@ -153,6 +164,9 @@ const typeIcons: Record<string, Icon> = {
   SecretRevealed: KeyIcon,
   ServerRestarted: ArrowClockwiseIcon,
   ServerUpdateStarted: CloudArrowDownIcon,
+  BackupRestored: ClockCounterClockwiseIcon,
+  SessionStarted: PlugsConnectedIcon,
+  SessionEnded: SignOutIcon,
   RecordingScheduled: RecordIcon,
   RecordingDeleted: RecordIcon,
 }
