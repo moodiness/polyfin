@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/bandwidth"
+	"github.com/moodiness/polyfin/internal/forwarded"
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/jellyfin"
 	"github.com/moodiness/polyfin/internal/library"
@@ -26,6 +30,9 @@ type Sessions interface {
 	// Bandwidth is what every playback moves now, in bytes per second:
 	// sent to apps, and received from sources.
 	Bandwidth() (sent, received float64)
+	// BandwidthHistory is what every playback moved over the span before
+	// now, step by step: sent to apps, and received from sources.
+	BandwidthHistory(span time.Duration, now time.Time) (sent, received bandwidth.History)
 }
 
 // How a playback reaches its app, as liveSessionJSON.Delivery tells it.
@@ -93,10 +100,19 @@ type bandwidthJSON struct {
 // originJSON is where a play's version is read from: Kind is addon,
 // torrent, localFolder, networkShare or iptv; Name the addon, folder or
 // IPTV source as installed; Peers, for a torrent, the peers connected.
+// Host is the host name the version is read from, with no port, path or
+// query, empty for a torrent, a local folder and when not known; Route,
+// for a torrent, how its sockets go out, interface, proxy or wireguard,
+// and RouteName the interface's name, the SOCKS5 proxy's or the WireGuard
+// server's address, both empty for no route. Host, Route and RouteName
+// are the administrators' (see liveSessions).
 type originJSON struct {
-	Kind  string `json:"kind"`
-	Name  string `json:"name"`
-	Peers int    `json:"peers"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Peers     int    `json:"peers"`
+	Host      string `json:"host"`
+	Route     string `json:"route"`
+	RouteName string `json:"routeName"`
 }
 
 type liveUserJSON struct {
@@ -107,11 +123,16 @@ type liveUserJSON struct {
 	QualityGroup int `json:"qualityGroup"`
 }
 
+// liveDeviceJSON is the device playing. Address is the address its app
+// last reached Polyfin from, as Known proxies resolve it, and Local tells
+// that it is on the local network: the administrators' (see
+// liveSessions).
 type liveDeviceJSON struct {
 	Name       string `json:"name"`
 	App        string `json:"app"`
 	AppVersion string `json:"appVersion"`
 	Address    string `json:"address"`
+	Local      bool   `json:"local"`
 }
 
 type liveItemJSON struct {
@@ -189,7 +210,9 @@ type audioConversionJSON struct {
 // administrator, and to a member only their own. A guest playing through a
 // member's share link shows under the member, but its device is the
 // guest's: it is left out too. Stopping and messaging stay the
-// administrators' (stopSession, messageSession).
+// administrators' (stopSession, messageSession), and so do the addresses:
+// the app's, and the source's host and torrent route, which a member is
+// not told (see the Owners only of Send apps to the source).
 func (h *handler) liveSessions(w http.ResponseWriter, r *http.Request) {
 	result := []liveSessionJSON{}
 	if h.Sessions == nil {
@@ -202,11 +225,29 @@ func (h *handler) liveSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := sessionFrom(r.Context()).User
+	// A reverse proxy missing from Known proxies stands for every app
+	// behind it: its address is no app's, and tells nothing of the local
+	// network, as forwarded.InLocalNetwork judges it.
+	var unknown []netip.Addr
+	if user.IsAdministrator && h.Health.Proxies != nil {
+		unknown = h.Health.Proxies.Unknown()
+	}
 	for _, s := range sessions {
 		if !user.IsAdministrator && (s.User.ID != user.ID || s.Shared) {
 			continue
 		}
-		result = append(result, newLiveSessionJSON(s))
+		play := newLiveSessionJSON(s)
+		if !user.IsAdministrator {
+			play.Device.Address, play.Device.Local = "", false
+			if play.Origin != nil {
+				play.Origin.Host, play.Origin.Route, play.Origin.RouteName = "", "", ""
+			}
+		}
+		if address, err := netip.ParseAddr(play.Device.Address); err == nil && play.Device.Local &&
+			slices.ContainsFunc(unknown, func(proxy netip.Addr) bool { return proxy.Unmap() == address.Unmap() }) {
+			play.Device.Local = false
+		}
+		result = append(result, play)
 	}
 	h.linkTitles(r.Context(), user, result)
 	writeJSON(w, http.StatusOK, result)
@@ -214,9 +255,10 @@ func (h *handler) liveSessions(w http.ResponseWriter, r *http.Request) {
 
 func newLiveSessionJSON(s jellyfin.LiveSession) liveSessionJSON {
 	result := liveSessionJSON{
-		ID:           s.Device.ID.String(),
-		User:         liveUserJSON{ID: s.User.ID.String(), Name: s.User.Name, ImageTag: imageTag(s.User), QualityGroup: s.User.QualityGroup},
-		Device:       liveDeviceJSON{Name: s.Device.DeviceName, App: s.Device.Client, AppVersion: s.Device.ClientVersion, Address: s.Device.RemoteAddress},
+		ID:   s.Device.ID.String(),
+		User: liveUserJSON{ID: s.User.ID.String(), Name: s.User.Name, ImageTag: imageTag(s.User), QualityGroup: s.User.QualityGroup},
+		Device: liveDeviceJSON{Name: s.Device.DeviceName, App: s.Device.Client, AppVersion: s.Device.ClientVersion, Address: s.Device.RemoteAddress,
+			Local: forwarded.LocalAddress(s.Device.RemoteAddress)},
 		Controllable: s.Controllable,
 		Shared:       s.Shared,
 		Download:     s.Download,
@@ -422,7 +464,8 @@ func playBandwidth(s jellyfin.LiveSession) (bandwidthJSON, *originJSON) {
 	if s.Origin.Kind == "" {
 		return moved, nil
 	}
-	return moved, &originJSON{Kind: s.Origin.Kind, Name: s.Origin.Name, Peers: s.Origin.Peers}
+	return moved, &originJSON{Kind: s.Origin.Kind, Name: s.Origin.Name, Peers: s.Origin.Peers, Host: s.Origin.Host,
+		Route: s.Origin.Route, RouteName: s.Origin.RouteName}
 }
 
 // totalBandwidthJSON is what every play moves now, in bytes per second
@@ -440,4 +483,69 @@ func (h *handler) bandwidth(w http.ResponseWriter, _ *http.Request) {
 		total.Sent, total.Received = h.Sessions.Bandwidth()
 	}
 	writeJSON(w, http.StatusOK, total)
+}
+
+// historySpans are the spans of the bandwidth history, by the range that
+// asks for them.
+var historySpans = map[string]time.Duration{
+	"15m": 15 * time.Minute,
+	"1h":  time.Hour,
+	"6h":  6 * time.Hour,
+	"24h": 24 * time.Hour,
+}
+
+// bandwidthHistoryJSON is what every play moved over a span, step by step,
+// the oldest first: Sent to apps and Received from sources, in bytes
+// during each Step, in seconds, null for a step not recorded (before the
+// server started, or while it was asleep); End is when the last step
+// ended.
+type bandwidthHistoryJSON struct {
+	Step     int           `json:"step"`
+	End      time.Time     `json:"end"`
+	Sent     historyPoints `json:"sent"`
+	Received historyPoints `json:"received"`
+}
+
+// historyPoints are the bytes of each step, -1 for a step not recorded,
+// written null.
+type historyPoints []int64
+
+func (p historyPoints) MarshalJSON() ([]byte, error) {
+	text := make([]byte, 0, 2+len(p)*8)
+	text = append(text, '[')
+	for i, bytes := range p {
+		if i > 0 {
+			text = append(text, ',')
+		}
+		if bytes < 0 {
+			text = append(text, "null"...)
+		} else {
+			text = strconv.AppendInt(text, bytes, 10)
+		}
+	}
+	return append(text, ']'), nil
+}
+
+// bandwidthHistory answers what every play moved over the range asked,
+// 15m, 1h (the default), 6h or 24h, in MaxPoints steps at most.
+func (h *handler) bandwidthHistory(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("range")
+	if name == "" {
+		name = "1h"
+	}
+	span, ok := historySpans[name]
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_range")
+		return
+	}
+	var sent, received bandwidth.History
+	if h.Sessions != nil {
+		sent, received = h.Sessions.BandwidthHistory(span, h.now())
+	} else {
+		var none *bandwidth.Meters
+		sent = none.History(span, h.now())
+		received = sent
+	}
+	writeJSON(w, http.StatusOK, bandwidthHistoryJSON{Step: int(sent.Step / time.Second), End: sent.End.UTC(),
+		Sent: sent.Bytes, Received: received.Bytes})
 }

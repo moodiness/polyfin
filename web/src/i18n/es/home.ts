@@ -73,6 +73,30 @@ const home: typeof en = {
       bandwidth: 'Ancho de banda',
       sentToApps: 'enviados a las aplicaciones',
       receivedFromSources: 'recibidos de las fuentes',
+      /** The Bandwidth chart: what every play moved over the period chosen. */
+      history: {
+        period: 'Periodo',
+        /** The choices of the period, short, as buttons; `periods` names them in full. */
+        ranges: {
+          '15m': '15 min',
+          '1h': '1 h',
+          '6h': '6 h',
+          '24h': '24 h',
+        } as Record<string, string>,
+        periods: {
+          '15m': 'Últimos 15 minutos',
+          '1h': 'Última hora',
+          '6h': 'Últimas 6 horas',
+          '24h': 'Últimas 24 horas',
+        } as Record<string, string>,
+        chart: 'Ancho de banda en el periodo',
+        /** Read by screen readers with the chart. */
+        chartHelp: 'Las flechas izquierda y derecha leen cada momento.',
+        sentTotal: 'Enviados a las aplicaciones en el periodo:',
+        receivedTotal: 'Recibidos de las fuentes en el periodo:',
+        /** A moment the server was not running, or was asleep. */
+        notRecorded: 'Sin registrar',
+      },
       uptime: 'En funcionamiento desde hace',
       problems: 'Para revisar',
       problemsEmpty: 'Nada que revisar',
@@ -263,6 +287,21 @@ const home: typeof en = {
         sent: (rate: string) => `${rate} a la aplicación`,
         received: (rate: string) => `${rate} desde la fuente`,
         redirected: 'La aplicación lee la fuente directamente',
+        /** In Details: where the play goes, as the source sees it. */
+        appAddress: 'Dirección de la aplicación',
+        addressOn: (address: string, local: boolean) =>
+          `${address}, ${local ? 'red local' : 'internet'}`,
+        path: 'Recorrido',
+        throughPolyfin: 'A través de Polyfin',
+        sourceHost: 'Host de la fuente',
+        sourceSees: 'La fuente ve',
+        polyfinNetwork: 'La red de Polyfin',
+        appNetwork: 'La red de la aplicación',
+        routes: {
+          interface: (name: string) => `Interfaz de red ${name}`,
+          proxy: (address: string) => `Proxy SOCKS5 ${address}`,
+          wireguard: (server: string) => `Servidor WireGuard ${server}`,
+        } as Record<string, (name: string) => string>,
       },
       origins: {
         addon: 'Extensión',

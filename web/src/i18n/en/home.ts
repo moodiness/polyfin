@@ -72,6 +72,30 @@ const home = {
       bandwidth: 'Bandwidth',
       sentToApps: 'sent to apps',
       receivedFromSources: 'received from sources',
+      /** The Bandwidth chart: what every play moved over the period chosen. */
+      history: {
+        period: 'Period',
+        /** The choices of the period, short, as buttons; `periods` names them in full. */
+        ranges: {
+          '15m': '15 min',
+          '1h': '1 h',
+          '6h': '6 h',
+          '24h': '24 h',
+        } as Record<string, string>,
+        periods: {
+          '15m': 'Last 15 minutes',
+          '1h': 'Last hour',
+          '6h': 'Last 6 hours',
+          '24h': 'Last 24 hours',
+        } as Record<string, string>,
+        chart: 'Bandwidth over the period',
+        /** Read by screen readers with the chart. */
+        chartHelp: 'The left and right arrow keys read each moment.',
+        sentTotal: 'Sent to apps over the period:',
+        receivedTotal: 'Received from sources over the period:',
+        /** A moment the server was not running, or was asleep. */
+        notRecorded: 'Not recorded',
+      },
       uptime: 'Running for',
       problems: 'To look at',
       problemsEmpty: 'Nothing to look at',
@@ -267,6 +291,21 @@ const home = {
         sent: (rate: string) => `${rate} to the app`,
         received: (rate: string) => `${rate} from the source`,
         redirected: 'The app reads the source itself',
+        /** In Details: where the play goes, as the source sees it. */
+        appAddress: 'App’s address',
+        addressOn: (address: string, local: boolean) =>
+          `${address}, ${local ? 'local network' : 'internet'}`,
+        path: 'Path',
+        throughPolyfin: 'Through Polyfin',
+        sourceHost: 'Source’s host',
+        sourceSees: 'The source sees',
+        polyfinNetwork: 'Polyfin’s network',
+        appNetwork: 'The app’s network',
+        routes: {
+          interface: (name: string) => `Network interface ${name}`,
+          proxy: (address: string) => `SOCKS5 proxy ${address}`,
+          wireguard: (server: string) => `WireGuard server ${server}`,
+        } as Record<string, (name: string) => string>,
       },
       origins: {
         addon: 'Addon',

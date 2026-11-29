@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -11,10 +12,13 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/bandwidth"
 	"github.com/moodiness/polyfin/internal/forwarded"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/metrics"
+	"github.com/moodiness/polyfin/internal/playback"
+	"github.com/moodiness/polyfin/internal/torrent"
 )
 
 // The kinds of source a playback reads, as Origin.Kind tells them.
@@ -37,10 +41,23 @@ const (
 // constants, empty when not known, as for a recording of the server's;
 // Name, the addon, folder or IPTV source as installed; and for a torrent
 // the peers it is connected to.
+//
+// Host is the host name the version is read from, without its port, path,
+// query or credentials: an addon's link, an IPTV stream, a network share;
+// empty for a torrent, a local folder, an S3 bucket and when not known.
+// While Polyfin relays the play, it is the host the source cache reads,
+// where a link that redirects sent it; while the app reads the source
+// itself, the host of the version's link.
+// For a torrent, Route is how its sockets go out, torrent.RouteInterface,
+// RouteProxy or RouteWireGuard, and RouteName the network interface's
+// name, the SOCKS5 proxy's address or the WireGuard server's, as Health
+// names them; both empty when no route is set.
 type Origin struct {
-	Kind  string
-	Name  string
-	Peers int
+	Kind             string
+	Name             string
+	Peers            int
+	Host             string
+	Route, RouteName string
 }
 
 // meteredFile counts what a route serving files as they are sends, and
@@ -279,29 +296,63 @@ func (h *Handler) origin(ctx context.Context, s *LiveSession, id accounts.ID) Or
 		}
 		return Origin{}
 	}
-	origin := Origin{Kind: OriginAddon, Name: version.Addon}
 	addon, err := h.Library.VersionAddon(ctx, version)
-	if err == nil {
+	origin := originOf(version, addon, err == nil, live, func() torrent.Settings { return playback.TorrentSettings(h.Accounts.Settings()) })
+	if origin.Kind == OriginTorrent {
+		if progress, running := h.Playback.TorrentProgress(version); running {
+			origin.Peers = progress.Connected
+		}
+	}
+	// Relayed, the bytes come from the host the source cache reads, where
+	// a link that redirects sent it; an app sent to the source reads the
+	// link itself.
+	if origin.Host != "" && !s.Redirected {
+		if cached, ok := h.Playback.CachedSource(version); ok {
+			origin.Host = cmp.Or(cached.Host(), origin.Host)
+		}
+	}
+	return origin
+}
+
+// originOf tells where version is read from: its addon, when found, the
+// host of its link, and for a torrent the route the settings set, read
+// only then.
+func originOf(version library.Version, addon addons.Addon, found, live bool, settings func() torrent.Settings) Origin {
+	origin := Origin{Kind: OriginAddon, Name: version.Addon, Host: hostName(version.URL)}
+	if found {
 		origin.Name = cmp.Or(addon.Name(), origin.Name)
 	}
 	switch {
 	case version.Torrent != nil:
-		origin.Kind = OriginTorrent
-		if progress, running := h.Playback.TorrentProgress(version); running {
-			origin.Peers = progress.Connected
-		}
-	case live, err == nil && addon.IPTV():
+		// A torrent's address is its magnet link; its peers are many.
+		origin.Kind, origin.Host = OriginTorrent, ""
+		origin.Route, origin.RouteName = settings().RouteName()
+	case live, found && addon.IPTV():
 		origin.Kind = OriginIPTV
-	case err == nil && addon.Local() && version.LocalFolder:
+	case found && addon.Local() && version.LocalFolder:
 		// A local folder's location is a path; a share's, an address with
-		// its scheme (smb://, https://, s3://, sftp:// or rclone://). The
+		// its scheme (smb://, https://, s3://, sftp:// or rclone://), whose
+		// host is the share's server, but for an S3 bucket's, its name. The
 		// address a .strm file names is read as an addon's link is.
-		origin.Kind = OriginLocalFolder
+		origin.Kind, origin.Host = OriginLocalFolder, ""
 		if strings.Contains(addon.ManifestURL, "://") {
 			origin.Kind = OriginNetworkShare
+			if !strings.HasPrefix(addon.ManifestURL, "s3://") {
+				origin.Host = hostName(addon.ManifestURL)
+			}
 		}
 	}
 	return origin
+}
+
+// hostName is the host name of address, with no port: empty for a path,
+// or an address that does not read.
+func hostName(address string) string {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	return parsed.Hostname()
 }
 
 // sentSoFar is the bytes the meter of key counted, for the playbacks
@@ -324,4 +375,15 @@ func (h *Handler) Bandwidth() (sent, received float64) {
 		received = h.Playback.ReceivedTotal()
 	}
 	return sent, received
+}
+
+// BandwidthHistory is what every playback moved over the span before now,
+// step by step (see bandwidth.Meters.History): sent to apps, and received
+// from sources.
+func (h *Handler) BandwidthHistory(span time.Duration, now time.Time) (sent, received bandwidth.History) {
+	var fromSources *bandwidth.Meters
+	if h.Playback != nil {
+		fromSources = h.Playback.Received()
+	}
+	return h.Sent.History(span, now), fromSources.History(span, now)
 }

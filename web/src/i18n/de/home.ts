@@ -71,6 +71,30 @@ const home: typeof en = {
       bandwidth: 'Bandbreite',
       sentToApps: 'an Apps gesendet',
       receivedFromSources: 'von Quellen empfangen',
+      /** The Bandwidth chart: what every play moved over the period chosen. */
+      history: {
+        period: 'Zeitraum',
+        /** The choices of the period, short, as buttons; `periods` names them in full. */
+        ranges: {
+          '15m': '15 Min.',
+          '1h': '1 Std.',
+          '6h': '6 Std.',
+          '24h': '24 Std.',
+        } as Record<string, string>,
+        periods: {
+          '15m': 'Letzte 15 Minuten',
+          '1h': 'Letzte Stunde',
+          '6h': 'Letzte 6 Stunden',
+          '24h': 'Letzte 24 Stunden',
+        } as Record<string, string>,
+        chart: 'Bandbreite im Zeitraum',
+        /** Read by screen readers with the chart. */
+        chartHelp: 'Die Pfeiltasten links und rechts lesen jeden Moment vor.',
+        sentTotal: 'An Apps gesendet im Zeitraum:',
+        receivedTotal: 'Von Quellen empfangen im Zeitraum:',
+        /** A moment the server was not running, or was asleep. */
+        notRecorded: 'Nicht aufgezeichnet',
+      },
       uptime: 'Läuft seit',
       problems: 'Zu prüfen',
       problemsEmpty: 'Nichts zu prüfen',
@@ -258,6 +282,21 @@ const home: typeof en = {
         sent: (rate: string) => `${rate} an die App`,
         received: (rate: string) => `${rate} von der Quelle`,
         redirected: 'Die App liest die Quelle selbst',
+        /** In Details: where the play goes, as the source sees it. */
+        appAddress: 'Adresse der App',
+        addressOn: (address: string, local: boolean) =>
+          `${address}, ${local ? 'lokales Netzwerk' : 'Internet'}`,
+        path: 'Weg',
+        throughPolyfin: 'Über Polyfin',
+        sourceHost: 'Host der Quelle',
+        sourceSees: 'Die Quelle sieht',
+        polyfinNetwork: 'Das Netzwerk von Polyfin',
+        appNetwork: 'Das Netzwerk der App',
+        routes: {
+          interface: (name: string) => `Netzwerkschnittstelle ${name}`,
+          proxy: (address: string) => `SOCKS5-Proxy ${address}`,
+          wireguard: (server: string) => `WireGuard-Server ${server}`,
+        } as Record<string, (name: string) => string>,
       },
       origins: {
         addon: 'Add-on',

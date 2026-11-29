@@ -61,6 +61,7 @@ import {
   Textarea,
   useToast,
 } from '@/ui'
+import { BandwidthChart } from './BandwidthChart'
 import { idlePoll, playingPoll, titleOf, useLiveSessions } from './liveSessions'
 
 /** How long a message shows on the device, in seconds. */
@@ -103,15 +104,19 @@ function rateParts(bytesPerSecond: number, language: string): { value: string; u
 
 /**
  * Home's Bandwidth panel: what every play moves now, sent to apps and received from sources, as
- * two big figures refreshed with Playing now, then the video conversions under way.
+ * two big figures refreshed with Playing now, whose arrows in the series colors name the lines of
+ * the history under them; then the video conversions under way.
  */
 export function Bandwidth({
   playing,
+  onScreen,
   conversions,
   ref,
 }: {
   /** Whether some playback is under way: the figures move only then. */
   playing: boolean
+  /** Whether the panel is on screen: the history is read again only then. */
+  onScreen: boolean
   /** The conversions under way and their limit, once Health tells them. */
   conversions?: { count: number; limit: number }
   ref?: Ref<HTMLElement>
@@ -139,7 +144,7 @@ export function Bandwidth({
               unit={sent.unit}
               label={
                 <span className="flex items-center gap-1.5">
-                  <ArrowUpIcon size="1rem" aria-hidden="true" className="shrink-0" />
+                  <ArrowUpIcon size="1rem" aria-hidden="true" className="shrink-0 text-series-1" />
                   {text.sentToApps}
                 </span>
               }
@@ -149,7 +154,11 @@ export function Bandwidth({
               unit={received.unit}
               label={
                 <span className="flex items-center gap-1.5">
-                  <ArrowDownIcon size="1rem" aria-hidden="true" className="shrink-0" />
+                  <ArrowDownIcon
+                    size="1rem"
+                    aria-hidden="true"
+                    className="shrink-0 text-series-2"
+                  />
                   {text.receivedFromSources}
                 </span>
               }
@@ -165,6 +174,7 @@ export function Bandwidth({
             ))}
           </div>
         )}
+        <BandwidthChart onScreen={onScreen} />
         {conversions && (
           <div className="mt-4 pt-1.5 shadow-[inset_0_1px_0] shadow-line-2">
             <RowList aria-label={text.conversions}>
@@ -626,7 +636,11 @@ function sizeLimitText(
   return reason
 }
 
-/** Everything about how the file reaches the app: source, what is sent, encoder, reasons. */
+/**
+ * Everything about how the file reaches the app: source, what is sent, encoder, reasons; then the
+ * way the play goes, as the source sees it: the app's address, the path, the source's host, and
+ * who the source sees reading it.
+ */
 function HowItPlays({ session }: { session: LiveSession }) {
   const { language, t } = useI18n()
   const live = t.dashboard.live
@@ -661,6 +675,33 @@ function HowItPlays({ session }: { session: LiveSession }) {
       value: session.user.qualityGroup > 0 ? `${session.user.qualityGroup}p` : live.original,
     },
   ]
+  const way = live.bandwidth
+  const origin = session.origin
+  const redirected = session.bandwidth.redirected
+  /** Who the source sees: a torrent's route, else the network that reads it. A folder sees no one. */
+  const seen =
+    origin === null || origin.kind === 'localFolder'
+      ? null
+      : origin.kind === 'torrent' && origin.route !== ''
+        ? (way.routes[origin.route]?.(origin.routeName) ?? null)
+        : redirected
+          ? way.appNetwork
+          : way.polyfinNetwork
+  const network = [
+    ...(session.device.address === ''
+      ? []
+      : [
+          {
+            label: way.appAddress,
+            value: way.addressOn(session.device.address, session.device.local),
+          },
+        ]),
+    { label: way.path, value: redirected ? way.redirected : way.throughPolyfin },
+    ...(origin === null || origin.host === ''
+      ? []
+      : [{ label: way.sourceHost, value: origin.host }]),
+    ...(seen === null ? [] : [{ label: way.sourceSees, value: seen }]),
+  ]
 
   return (
     // Under the tile's rates, past a soft line: no box inside the tile.
@@ -690,6 +731,17 @@ function HowItPlays({ session }: { session: LiveSession }) {
             </dd>
           </div>
         )}
+        {/* A step apart from how it plays: the way it goes. */}
+        {network.map((row, index) => (
+          <div key={row.label} className="contents">
+            <dt className={cx('text-ink-3', index === 0 && 'mt-2')}>{row.label}</dt>
+            <dd
+              className={cx('figures break-words text-ink max-sm:mb-1', index === 0 && 'sm:mt-2')}
+            >
+              {row.value}
+            </dd>
+          </div>
+        ))}
       </dl>
     </div>
   )

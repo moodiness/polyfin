@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/bandwidth"
 	"github.com/moodiness/polyfin/internal/config"
 	"github.com/moodiness/polyfin/internal/database"
 	"github.com/moodiness/polyfin/internal/hls"
@@ -45,12 +46,23 @@ type fakeSessions struct {
 	err      error
 	stopped  []accounts.ID
 	messages []string
-	// sent and received are what Bandwidth answers.
-	sent, received float64
+	// sent and received are what Bandwidth answers; sentHistory and
+	// receivedHistory, what BandwidthHistory reads, and asked the spans
+	// it was asked for.
+	sent, received               float64
+	sentHistory, receivedHistory *bandwidth.Meters
+	asked                        []time.Duration
 }
 
 func (f *fakeSessions) Bandwidth() (sent, received float64) {
 	return f.sent, f.received
+}
+
+func (f *fakeSessions) BandwidthHistory(span time.Duration, now time.Time) (sent, received bandwidth.History) {
+	f.mu.Lock()
+	f.asked = append(f.asked, span)
+	f.mu.Unlock()
+	return f.sentHistory.History(span, now), f.receivedHistory.History(span, now)
 }
 
 func (f *fakeSessions) LiveSessions(context.Context) ([]jellyfin.LiveSession, error) {

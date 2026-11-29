@@ -106,12 +106,19 @@ func InLocalNetwork(r *http.Request) bool {
 	} else if carries(r, "X-Forwarded-For") || carries(r, "X-Real-IP") || carries(r, "Forwarded") {
 		return false
 	}
-	address, err := netip.ParseAddr(Client(r))
+	return LocalAddress(Client(r))
+}
+
+// LocalAddress reports whether address, a client's as Client tells it, is
+// on the local network: a loopback, private or link-local address. An
+// address that cannot be read is not.
+func LocalAddress(address string) bool {
+	parsed, err := netip.ParseAddr(address)
 	if err != nil {
 		return false
 	}
-	address = address.Unmap()
-	return address.IsLoopback() || address.IsPrivate() || address.IsLinkLocalUnicast()
+	parsed = parsed.Unmap()
+	return parsed.IsLoopback() || parsed.IsPrivate() || parsed.IsLinkLocalUnicast()
 }
 
 // carries reports whether r has the header name, even empty.

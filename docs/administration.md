@@ -124,7 +124,7 @@ A page of the admin app that runs into an error shows **This page could not be s
 - **Now playing**, updated every 3 seconds while something plays, every 15 seconds otherwise (see [Now playing](#now-playing)). The playback under the keyboard or the mouse tints the top of the page with a little of its poster's colour, held toward the room's indigo.
 - Then two columns:
   - on the left, **To look at**: a new version, when one is out, with **Release notes**, and **Update now** while an update tool is set (see [New versions](updates-and-restarts.md#new-versions)), then each problem [Health](health.md) found, with a button named after the page that fixes it, as on Health: **Open the source**, **Open the settings**, **Show the details**. Under it, **Recent activity**: the [activity log](#activity-log), which you can filter by kind and search. **All**, **Problems**, **Playback** and **Sign-ins** show as filters, the other kinds under **More**; a kind with no entry is not offered, and an empty log shows neither filters nor search. Its list scrolls in its own box, and loads older events as you reach its end.
-  - on the right, **Bandwidth**: what every playback sends to apps and receives from sources, then the video conversions under way, such as "0 under way · no limit". Then **Get started**, until each step of a good setup is done or you dismiss it (see [The Get started card](getting-started.md#the-get-started-card)). Then **Server state**: the graphics card, with **HDR supported** when it converts HDR, the cache and the database, each opening Health, how long Polyfin has run and its version, with **Restart** as a quiet button, and **Update now** while an update tool is set (see [Restart and updates](updates-and-restarts.md#restart-and-updates)). The graphics card's encoders and the server's ID are in Health's details (see [Health](health.md)).
+  - on the right, **Bandwidth**: what every playback sends to apps and receives from sources, now and over the last 15 minutes to 24 hours, then the video conversions under way, such as "0 under way · no limit". Then **Get started**, until each step of a good setup is done or you dismiss it (see [The Get started card](getting-started.md#the-get-started-card)). Then **Server state**: the graphics card, with **HDR supported** when it converts HDR, the cache and the database, each opening Health, how long Polyfin has run and its version, with **Restart** as a quiet button, and **Update now** while an update tool is set (see [Restart and updates](updates-and-restarts.md#restart-and-updates)). The graphics card's encoders and the server's ID are in Health's details (see [Health](health.md)).
 
 When none of Home's loads answers, as when Polyfin does not answer, one message takes the place of its blocks and says why, with one **Try again** for all of them.
 
@@ -148,11 +148,18 @@ A member's **Home** greets them too, then shows what they play now, as a wide ti
 
 Each tile shows its buttons at its top right, dimmed until the tile is under the keyboard or the mouse, which also opens it wide; the arrow keys move between tiles:
 
-- **Details**: Jellyfin's reasons, the user's quality group, the resolution and bitrate sent, and whether the GPU or the CPU encodes, inside the tile;
+- **Details**: Jellyfin's reasons, the user's quality group, the resolution and bitrate sent, whether the GPU or the CPU encodes, and the way the play goes, inside the tile;
 - **Send a message**, shown on the device for 10 seconds;
 - **Stop**, after you confirm it.
 
 Apps that take no remote control show no message or stop button, and the wide tile tells why.
+
+**Details** ends with the way the play goes, as its source sees it. Only administrators see these rows; a member's own tile shows none of them.
+
+- **App’s address**: where the app last reached Polyfin from, as [Known proxies](reverse-proxy.md#known-proxies) resolve it, with **local network** or **internet**. A loopback, private or link-local address is the local network; any other, a carrier-grade NAT or VPN address among them, is the internet. A reverse proxy missing from Known proxies shows its own address for every app, and Health says so; that address is then not told as the local network, since it stands for apps anywhere.
+- **Path**: **Through Polyfin**, or **The app reads the source itself** when Polyfin sent the app to the source (see [Who is sent to the source](playback.md#who-is-sent-to-the-source)).
+- **Source’s host**: the host name the version is read from, never its port, path or query: an addon's link, an IPTV stream, a network share's server. While Polyfin relays the play, it is the host the [source cache](reading-the-sources.md) reads from, which differs from the link's for a link that redirects; while the app reads the source itself, it is the host of the version's link, which may redirect the app elsewhere. A torrent, a local folder, an S3 bucket and a recording show none.
+- **The source sees**: **Polyfin’s network** when the bytes pass through Polyfin, **The app’s network** when the app reads the source itself, and for a torrent the route its connections take, as [Health](health.md) names it: the network interface, the SOCKS5 proxy or the WireGuard server. Polyfin never asks an outside service for its own public address, so it names the network rather than an address.
 
 The poster and the title open the title's page in the web player, as the titles of [Recent activity](#activity-log) do: in a new tab, or in place when you came from the web player or a Jellyfin app. An episode opens its own page, and a channel its channel's page. They stay plain text:
 
@@ -210,6 +217,12 @@ The **Bandwidth** block, on the right of Home, shows the server's totals, refres
 
 - what every play sends to apps;
 - what Polyfin receives from sources, a version played on several devices counted once.
+
+Under the totals, a chart shows them over the period chosen at its top left: **15 min**, **1 h**, the default, **6 h** or **24 h**. One line is what is sent to apps, the other what is received from sources, each in the colour of its total's arrow. At its top right are the period's totals, in bytes.
+
+- Point at the chart or touch it, or reach it with **Tab** and press the arrow keys, to read a moment: its time and both rates. **Home** and **End** go to its first and last moment, and **Escape** hides the reading. A touch keeps its reading until you touch elsewhere. Screen readers read the chart as a slider whose value is the moment read.
+- The chart is read again every 10 seconds, every minute for the last 6 hours and every 4 minutes for the last 24 hours, while the block is on screen.
+- Polyfin keeps this history in memory: the last hour in steps of 10 seconds, the last day in steps of a minute. It starts empty again when Polyfin restarts, and a time Polyfin was not running or was asleep shows as a gap, read as "Not recorded".
 
 The bytes sent for each playback are kept in its history (see [Statistics](statistics.md#the-history)).
 
