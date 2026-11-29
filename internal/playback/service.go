@@ -32,6 +32,7 @@ import (
 	"github.com/moodiness/polyfin/internal/cache"
 	"github.com/moodiness/polyfin/internal/container"
 	"github.com/moodiness/polyfin/internal/database"
+	"github.com/moodiness/polyfin/internal/episodename"
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
@@ -362,9 +363,18 @@ func locationOf(version library.Version, analyzed int64) source.Location {
 // announcerOf names, for the source cache's record of whose sizes prove
 // right, the addon that listed version by its ID: a rename keeps its
 // record, and two installs of one addon keep one each. Empty for a
-// version no addon listed, whose size is never trusted.
+// version no addon listed, whose size is never trusted, and for an addon's
+// stream whose filename names no video, as a release's name does: the
+// size it announces may be the whole release's, recovery and small files
+// included, which its file answers less than. Such an answer is neither
+// refused nor counted against the addon; the size still tells the host's
+// error file and sides with the file's analysis (see source.Location). A
+// file of the server's own folders, named by its path, keeps its record.
 func announcerOf(version library.Version) string {
 	if version.Origin.Addon == (accounts.ID{}) {
+		return ""
+	}
+	if version.Filename != "" && !version.LocalFolder && !episodename.Video(version.Filename) {
 		return ""
 	}
 	return version.Origin.Addon.String()
