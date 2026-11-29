@@ -292,11 +292,11 @@ API details: [Wrong password blocking](jellyfin-api.md#wrong-password-blocking-f
 
 ### Signing out unused devices
 
-Polyfin signs out Jellyfin apps unused for that many days, at startup and hourly. It closes their connections and removes them from SyncPlay groups, as any sign-out does. Admin app sessions are not affected.
+Polyfin signs out Jellyfin apps unused for that many days, at startup and hourly. It closes their connections and removes them from SyncPlay groups, as any sign-out does. Admin app sessions are not affected. The [activity log](administration.md#activity-log) records each app signed out, as "sam was signed out of Pixel (Findroid), unused for 30 days".
 
 ### Signed-in devices per user
 
-A user keeps up to 100 Jellyfin apps signed in at once. When one more signs in, Polyfin signs out the one used longest ago, by its last activity, as any sign-out does. An app that is playing reports its progress, so it is not the one chosen while another was left unused.
+A user keeps up to 100 Jellyfin apps signed in at once. When one more signs in, Polyfin signs out the one used longest ago, by its last activity, as any sign-out does, and the [activity log](administration.md#activity-log) records it. An app that is playing reports its progress, so it is not the one chosen while another was left unused.
 
 A browser in a private window, or one that clears its storage, signs in as a new device each time: such devices are the first the limit signs out. To sign out a device before that, use **Devices** on the user's page under **Users**, or **My account › Devices**.
 

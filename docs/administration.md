@@ -232,8 +232,16 @@ An administrator whose **Can control other users' apps** permission was taken aw
 
 **Recent activity** on Home shows the last entries of the activity log, and Jellyfin apps can read it. It keeps 30 days, and records:
 
-- sign-ins, with the address they came from: in a Jellyfin app or one of Silo's apps, with a password or Quick Connect; in the admin app, with a password, two-step sign-in, the identity provider, an invite, from the web player, and the first administrator's at setup. An app that stays signed in records no new sign-in when it is opened again, and sign-outs are not recorded;
-- failed sign-ins: a wrong name, password or two-step code, a disabled account's password, and a sign-in from outside the local network by an account that may not connect from there; and sign-ins with a recovery code;
+- sign-ins, naming the device and app, as "sam signed in from Living room TV (Jellyfin Android TV)", or the admin app, with the address they came from: in a Jellyfin app or one of Silo's apps, with a password or Quick Connect; in the admin app, with a password, two-step sign-in, the identity provider, an invite, from the web player, and the first administrator's at setup. Entries written before Polyfin 0.96.0 name no device;
+- failed sign-ins: a wrong name, password or two-step code, a disabled account's password, and a sign-in from outside the local network by an account that may not connect from there; and sign-ins with a recovery code. A wrong name, password or code, or a disabled account's password, names the device and app when Polyfin knows them: in a Jellyfin app and the admin app, not in the web player's sign-in with the identity provider. A sign-in refused outside the local network names the address only;
+- apps that stay signed in, back online: an app left unused for an hour that asks for anything, or one that comes back from another address after two minutes unused, as "sam is back online on Living room TV (Jellyfin Android TV)", with its address. It is recorded once a request of the app is served: a request refused, from outside the local network or outside the user's allowed hours, records nothing until one is served. An app in use that changes networks, such as a phone moving from Wi-Fi to mobile data, records nothing, nor does an app opened again within the hour;
+- sign-outs, naming the device and app and the address the device was last used from:
+  - an app that signs out, as "sam signed out of Pixel (Findroid)", and a device a user signs out under **Devices**;
+  - a device an administrator signs out, as "alex signed sam out of Pixel (Findroid)";
+  - a device unused for the days of **Sign out devices unused for (days)**, as "sam was signed out of Pixel (Findroid), unused for 30 days" (see [Signing out unused devices](sign-in-and-security.md#signing-out-unused-devices));
+  - a device signed out by the account's 100-device limit;
+  - one entry for an account a new password or disabling signed out, listing its devices, as "The new password of sam signed their devices out";
+  - not recorded: an account that reaches its end keeps its devices, refused until a later end date, so only its end is; a deleted account records its deletion only; an app that only closes its connection records nothing;
 - two-step sign-in turned on or off, and by which administrator for another user;
 - playback start and stop;
 - users created, changed or deleted, and accounts that reach their end date (see [Ending an account](users.md#ending-an-account));
@@ -243,12 +251,14 @@ An administrator whose **Can control other users' apps** permission was taken aw
 - settings saved, and the order of the libraries applied to every user (see [The order of libraries](addons-and-libraries.md#the-order-of-libraries));
 - addons installed or removed;
 - share links made, revoked or expired, and each guest playback through one, as "A guest played Example Movie (2008) through the link shared by alex" (see [Share links](invite-and-share-links.md#share-links));
-- restarts and updates asked for, with who asked (see [Restart and updates](updates-and-restarts.md#restart-and-updates));
+- restarts and updates asked for, with who asked (see [Restart and updates](updates-and-restarts.md#restart-and-updates)), and database backups restored (see [What a restore does](backups.md#what-a-restore-does));
 - saved keys shown, and metrics tokens made, with who did it, never the key (see [Showing a saved key](#showing-a-saved-key)).
+
+In **Recent activity**, **Sign-ins** shows sign-ins, failed sign-ins and sign-outs. **Back online**, under **More**, shows the apps back online, kept apart so that sign-ins stay easy to read. **Server and addons** shows restored backups too. Jellyfin apps read the apps back online as `SessionStarted` and the sign-outs as `SessionEnded`, Jellyfin's types for a session that starts and ends.
 
 In **Recent activity**, the title an entry names (the movie, episode or track of a playback, or the title of a share link) opens its page in the web player, while Polyfin serves it: in a new tab, or in place when you came from the web player or a Jellyfin app. A title removed since, or one your own view does not hold, such as a member's own source, stays plain text, and so do the entries written before Polyfin kept where their title is.
 
-**Recent activity** reads each entry in the language you chose for the admin app, whichever language the server used when it was written: "Connexion de sam" for an administrator reading in French, "sam hat sich angemeldet" for one reading in German. Jellyfin apps read it in the server's language, **Language of generated names** in **Settings › General**. Entries written before Polyfin kept them this way stay in the language they were written in.
+**Recent activity** reads each entry in the language you chose for the admin app, whichever language the server used when it was written: "Connexion de sam depuis Pixel (Findroid)" for an administrator reading in French, "sam hat sich von Pixel (Findroid) aus angemeldet" for one reading in German. Jellyfin apps read it in the server's language, **Language of generated names** in **Settings › General**. Entries written before Polyfin kept them this way stay in the language they were written in.
 
 ## Statistics
 

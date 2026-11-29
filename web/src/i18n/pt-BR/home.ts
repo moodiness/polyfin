@@ -350,6 +350,7 @@ const home: typeof en = {
         all: 'Tudo',
         problems: 'Problemas',
         signIns: 'Logins',
+        backOnline: 'De volta online',
         playback: 'Reprodução',
         users: 'Usuários',
         server: 'Servidor e complementos',

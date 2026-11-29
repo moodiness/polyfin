@@ -355,6 +355,7 @@ const home: typeof en = {
         all: 'Tout',
         problems: 'Problèmes',
         signIns: 'Connexions',
+        backOnline: 'Retours en ligne',
         playback: 'Lectures',
         users: 'Utilisateurs',
         server: 'Serveur et addons',

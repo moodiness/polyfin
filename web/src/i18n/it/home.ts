@@ -352,6 +352,7 @@ const home: typeof en = {
         all: 'Tutto',
         problems: 'Problemi',
         signIns: 'Accessi',
+        backOnline: 'Di nuovo online',
         playback: 'Riproduzione',
         users: 'Utenti',
         server: 'Server e add-on',
