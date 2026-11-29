@@ -44,6 +44,13 @@ const (
 	// failureTTL is how long a version that could not be analyzed or
 	// reached is not tried again.
 	failureTTL = 15 * time.Minute
+	// slowFailureTTL is how long a version whose source sent no headers in
+	// time is not tried again (see slow): long enough that an app trying
+	// again at once, as a player does on an error, or a user pressing Play
+	// again, does not wait as long once more for nothing; short enough that
+	// a host that prepares the file on the first request, as an addon's
+	// service fetching it, plays once it is ready, within a minute or two.
+	slowFailureTTL = time.Minute
 	// liveTTL is how long a source that answered is redirected to without
 	// checking it again.
 	liveTTL      = 2 * time.Minute
@@ -83,8 +90,10 @@ type Service struct {
 	flight   singleflight.Group
 	analyses *cache.Cache[accounts.ID, media.Analysis]
 	// failures are why versions could not be analyzed or reached, kept
-	// for failureTTL (see fail).
+	// for failureTTL, or slowFailureTTL (see fail), dated by now, which
+	// tests set.
 	failures *cache.Cache[accounts.ID, versionFailure]
+	now      func() time.Time
 	// unmastered are the versions whose first HDR frame could not be read
 	// (see LearnMasteringDisplay).
 	unmastered *cache.Cache[accounts.ID, error]
@@ -219,6 +228,7 @@ func New(db *pgxpool.Pool, opener source.Opener, ffprobePath string, signer Sign
 		logger:      logger,
 		analyses:    cache.New[accounts.ID, media.Analysis](2000, time.Hour),
 		failures:    cache.New[accounts.ID, versionFailure](2000, failureTTL),
+		now:         time.Now,
 		unmastered:  cache.New[accounts.ID, error](2000, failureTTL),
 		live:        cache.New[accounts.ID, struct{}](2000, liveTTL),
 		hashes:      cache.New[accounts.ID, hashedVideo](4000, 24*time.Hour),
@@ -589,7 +599,7 @@ func TorrentUnstarted(err error) bool {
 // Unstarted reports whether a version is kept as failed for a torrent
 // that could not start (see TorrentUnstarted).
 func (s *Service) Unstarted(version accounts.ID) bool {
-	failure, failed := s.failures.Get(version)
+	failure, failed := s.failedLately(version)
 	return failed && TorrentUnstarted(failure.err)
 }
 
@@ -805,7 +815,7 @@ func (s *Service) Analyze(ctx context.Context, version library.Version) (media.A
 		defer src.Release()
 		defer src.Urge()()
 	}
-	if _, failed := s.failures.Get(version.ID); !failed {
+	if _, failed := s.failedLately(version.ID); !failed {
 		s.indexAhead(version)
 	}
 	analysis, err := s.analyze(ctx, version, media.Prober.Probe)
@@ -832,7 +842,7 @@ func (s *Service) analyze(ctx context.Context, version library.Version, probe fu
 		s.alone(ctx, func(ctx context.Context) { _, _ = s.analyze(ctx, version, probe) })
 		return media.Analysis{}, err
 	}
-	if failure, failed := s.failures.Get(version.ID); failed {
+	if failure, failed := s.failedLately(version.ID); failed {
 		return media.Analysis{}, failure.err
 	}
 	if s.idleTorrent(ctx, version) {
@@ -944,6 +954,12 @@ func (s *Service) analyze(ctx context.Context, version library.Version, probe fu
 				err = cause
 			} else if errors.Is(err, media.ErrUnreadable) && version.Torrent == nil {
 				err = answeredWith(ctx, src, err)
+			} else if errors.Is(err, context.DeadlineExceeded) && version.Torrent == nil && s.sources.Answered(version.ID, version.URL).IsZero() {
+				// The analysis's own time, which may be shorter than the
+				// wait for the source's headers, ran out before a link that
+				// never answered sent them: slow, as if they had not come in
+				// time (see slow). The error stays ffprobe's for rateLimited.
+				err = fmt.Errorf("%w: %w", err, source.ErrNoAnswer)
 			}
 		}
 		if err == nil && standIn(analysis, version) {
@@ -1259,14 +1275,14 @@ func standInError(analysis media.Analysis, version library.Version) error {
 // Failed reports whether a version recently failed to be analyzed or
 // reached.
 func (s *Service) Failed(version accounts.ID) bool {
-	_, failed := s.failures.Get(version)
+	_, failed := s.failedLately(version)
 	return failed
 }
 
 // Failure is why a version recently failed to be analyzed or reached, nil
 // when it did not (see Failed).
 func (s *Service) Failure(version accounts.ID) error {
-	failure, failed := s.failures.Get(version)
+	failure, failed := s.failedLately(version)
 	if !failed {
 		return nil
 	}
@@ -1274,21 +1290,61 @@ func (s *Service) Failure(version accounts.ID) error {
 }
 
 // versionFailure is why a version could not be analyzed or reached, the
-// addon that listed it and its item.
+// addon that listed it and its item, and until when it is kept, zero for
+// failureTTL (see fail).
 type versionFailure struct {
 	addon, item accounts.ID
 	err         error
+	until       time.Time
+}
+
+// failedLately is why a version recently failed to be analyzed or
+// reached, while it is kept (see fail).
+func (s *Service) failedLately(version accounts.ID) (versionFailure, bool) {
+	failure, failed := s.failures.Get(version)
+	if !failed || !failure.until.IsZero() && !s.now().Before(failure.until) {
+		return versionFailure{}, false
+	}
+	return failure, true
 }
 
 // fail keeps err as why a version could not be analyzed or reached: it is
-// not tried again for failureTTL, unless its addon changes or its item is
-// tried again (see Retry and RetryItem), or its host answered an error
-// file for it and answers its files again (see retryRefused).
+// not tried again for failureTTL, or slowFailureTTL when its source only
+// sent no headers in time and never answered (see slow), unless its addon
+// changes or its item is tried again (see Retry and RetryItem), or its
+// host answered an error file for it and answers its files again (see
+// retryRefused).
 func (s *Service) fail(version library.Version, err error) {
 	if passing(version, err) {
 		return
 	}
-	s.failures.Put(version.ID, versionFailure{addon: version.Origin.Addon, item: version.Item, err: err})
+	failure := versionFailure{addon: version.Origin.Addon, item: version.Item, err: err}
+	if slow(err) && s.sources.Answered(version.ID, version.URL).IsZero() {
+		failure.until = s.now().Add(slowFailureTTL)
+	}
+	s.failures.Put(version.ID, failure)
+}
+
+// slow reports whether err, met reading a version, tells of a source that
+// sent no headers in time: its host is slow, not the version broken, when
+// that was its first answer awaited. Some hosts answer only once a remote
+// service prepared the file, which the first request has it start, as an
+// addon resolving a link through a service that fetches the file does:
+// half a minute to a minute and a half later, the file plays. Such a
+// failure of a link that never answered is kept for slowFailureTTL only
+// (see fail). A host that answered the file, then stopped answering as it
+// was read, as after a stall, is not preparing it: kept for failureTTL,
+// as a host that refuses the file, answers an error file or another size,
+// or sends what is no video.
+func slow(err error) bool {
+	return errors.Is(err, source.ErrNoAnswer)
+}
+
+// dialFailed reports whether err tells of a connection to the host that
+// could not be made, as before any request is sent.
+func dialFailed(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }
 
 // retryRefused forgets the failures of the versions whose sources were
@@ -1347,7 +1403,7 @@ func (s *Service) RetryItem(addon, item accounts.ID) {
 // again at once, its source's cooldown included: an administrator asked to
 // analyze it now.
 func (s *Service) RetryVersion(version library.Version) {
-	if _, failed := s.failures.Get(version.ID); !failed {
+	if _, failed := s.failedLately(version.ID); !failed {
 		return
 	}
 	s.failures.Delete(version.ID)
@@ -1480,6 +1536,8 @@ func tokenByte(c byte) bool {
 // that link lately, as PlaybackInfo's analysis, is not asked again. A
 // link that could not be renewed, or a host asking to slow down (429,
 // 503), is not kept as the file's failure: that tells nothing of the file.
+// Nor is, for long, a host that sent no headers within checkTimeout (see
+// slow).
 func (s *Service) check(ctx context.Context, version library.Version) (library.Version, error) {
 	if _, ok := s.live.Get(version.ID); ok {
 		return version, nil
@@ -1503,6 +1561,11 @@ func (s *Service) check(ctx context.Context, version library.Version) (library.V
 		if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
 			return library.Version{}, err
 		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil && !dialFailed(err) {
+		// The request was sent, and no headers came within the check's
+		// time. A host that could not be reached is no slow one.
+		err = fmt.Errorf("%w: %w", ErrSourceUnavailable, source.ErrNoAnswer)
 	}
 	if err != nil {
 		s.fail(version, err)
