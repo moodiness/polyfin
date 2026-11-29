@@ -110,3 +110,34 @@ func TestAReadOfAClosedSourceFails(t *testing.T) {
 		t.Errorf("a read of a closed source: %v", err)
 	}
 }
+
+// A source opened once the cache closed reads nothing either, as background
+// work still under way when a server stops, or when a test's cleanup runs,
+// opens one: its reads fail at once, as those of the sources Close stopped,
+// its host is not asked, and nothing is written in the cache's folder,
+// which a test's temporary folder removed after Close would find not empty.
+func TestASourceOpenedOnceTheCacheClosedReadsNothing(t *testing.T) {
+	t.Parallel()
+	o, server := newOrigin(t, 3*blockSize)
+	cache := newCache(t, 1<<30)
+	if err := cache.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s := cache.Open(accounts.ID{10}, Location{URL: server.URL + "/file"}, nil)
+	defer s.Release()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := s.Size(ctx); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("the size of a source opened once the cache closed: %v", err)
+	}
+	if _, err := s.ReadAt(ctx, make([]byte, 10), 0); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("a read of a source opened once the cache closed: %v", err)
+	}
+	if requests := o.requests.Load(); requests != 0 {
+		t.Errorf("its host was asked %d times", requests)
+	}
+	entries, err := os.ReadDir(cache.dir)
+	if err != nil || len(entries) != 0 {
+		t.Errorf("the cache's folder: %d entries, %v", len(entries), err)
+	}
+}
