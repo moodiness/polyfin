@@ -1247,9 +1247,14 @@ The admin app reads and saves the settings at `/admin/api/settings`, and the hea
 
 ### Playback bandwidth in the admin API
 
-- Each playback of `GET /admin/api/sessions` has `device`, with its `name`, `app`, `appVersion` and `address`, the client address of the device or of the guest playing through a share link; `bandwidth`, with `sent` and `received` in bytes per second, and `redirected`; and `origin`, with `kind` (`addon`, `torrent`, `localFolder`, `networkShare` or `iptv`), `name` and, for a torrent, `peers`, or null when not known.
-- `GET /admin/api/sessions` answers an administrator every playback, and a member only their own, without the guests playing through their share links. Stopping a playback and sending it a message stay the administrators'.
+- Each playback of `GET /admin/api/sessions` has `device`, with its `name`, `app`, `appVersion`, `address`, the client address the device or the guest playing through a share link last reached Polyfin from, as [Known proxies](reverse-proxy.md#known-proxies) resolve it, and `local`, true when that address is on the local network (loopback, private or link-local) and is not a reverse proxy missing from Known proxies; `bandwidth`, with `sent` and `received` in bytes per second, and `redirected`; and `origin`, or null when not known, with:
+  - `kind` (`addon`, `torrent`, `localFolder`, `networkShare` or `iptv`) and `name`;
+  - for a torrent, `peers`;
+  - `host`, the host name the version is read from, with no port, path, query or credentials: an addon's link, an IPTV stream or a network share's server. While Polyfin relays the play, it is the host the source cache reads from, where a link that redirects sent it; while `redirected`, the host of the version's link. It is empty for a torrent, a local folder and an S3 bucket;
+  - for a torrent, `route`, how its connections go out (`interface`, `proxy` or `wireguard`, empty when none is set), and `routeName`, the network interface's name, the SOCKS5 proxy's address or the WireGuard server's, as Health names them.
+- `GET /admin/api/sessions` answers an administrator every playback, and a member only their own, without the guests playing through their share links. A member is told no address: `device.address` and `origin.host`, `route` and `routeName` are empty, and `device.local` false. Stopping a playback and sending it a message stay the administrators'.
 - `GET /admin/api/bandwidth`, for administrators, answers the server's totals: `sent` and `received`, in bytes per second.
+- `GET /admin/api/bandwidth/history?range=15m|1h|6h|24h`, for administrators, answers what every playback moved over the range, `1h` when none is given: `step`, in seconds (10 for `15m` and `1h`, 60 for `6h`, 240 for `24h`), `end`, when the last step ended (the step under way is left out), and `sent` and `received`, the bytes of each step, the oldest first, at most 360 of them. A step Polyfin did not record, before it started or while it was asleep, is null. Polyfin keeps this history in memory, the last hour in steps of 10 seconds and the last day in steps of a minute, and loses it when it stops. Another range answers `400 invalid_range`.
 
 ### Health problems in the admin API
 

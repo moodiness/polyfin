@@ -2,7 +2,8 @@
 // those it sends to apps, and those it receives from sources. A Meter
 // counts with atomic additions, with no lock and no allocation per write;
 // Meters samples every meter it holds once a second, and tells a meter's
-// rate as the moving average of its last Window.
+// rate as the moving average of its last Window. The total of a Meters
+// keeps its history over the last day (see History).
 package bandwidth
 
 import (
@@ -107,6 +108,8 @@ type Meters struct {
 	mu     sync.Mutex
 	meters map[string]*Meter
 	total  Meter
+	// history is what total counted, step by step.
+	history history
 }
 
 // New returns meters, sampled by Run.
@@ -193,13 +196,14 @@ func (ms *Meters) TotalRate() float64 {
 	return ms.total.rate()
 }
 
-// Sample records each meter's total now, and forgets the meters nothing
-// holds that counted nothing for idleFor.
+// Sample records each meter's total now, and the total's history, and
+// forgets the meters nothing holds that counted nothing for idleFor.
 func (ms *Meters) Sample() {
 	ms.mu.Lock()
 	defer ms.mu.Unlock()
 	now := ms.now()
 	ms.total.take(now)
+	ms.history.record(now, ms.total.Total())
 	for key, m := range ms.meters {
 		m.take(now)
 		if m.refs == 0 && now.Sub(m.changed) >= idleFor {

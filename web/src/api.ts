@@ -5297,7 +5297,11 @@ type SizeLimit =
 export type LiveSession = {
   id: string
   user: { id: string; name: string; imageTag: string | null; qualityGroup: number }
-  device: { name: string; app: string; appVersion: string; address: string }
+  /**
+   * `address` is where the app last reached Polyfin from, as Known proxies resolve it, and
+   * `local` whether that is on the local network: a member is told neither (empty and false).
+   */
+  device: { name: string; app: string; appVersion: string; address: string; local: boolean }
   /** Whether the app takes commands: stopping and messages. */
   controllable: boolean
   /**
@@ -5376,14 +5380,45 @@ type PlayBandwidth = { sent: number; received: number; redirected: boolean }
 /** The kinds of source a play reads from. */
 type OriginKind = 'addon' | 'torrent' | 'localFolder' | 'networkShare' | 'iptv'
 
-/** Where a play's version is read from: its addon, folder or IPTV source by name, and a torrent's peers. */
-type PlayOrigin = { kind: OriginKind; name: string; peers: number }
+/**
+ * Where a play's version is read from: its addon, folder or IPTV source by name, and a torrent's
+ * peers. For administrators, `host` is the source's host name, empty for a torrent, a local folder
+ * or an S3 bucket; a torrent's `route` (interface, proxy or wireguard) and `routeName` tell how
+ * its sockets go out, both empty when no route is set.
+ */
+type PlayOrigin = {
+  kind: OriginKind
+  name: string
+  peers: number
+  host: string
+  route: '' | 'interface' | 'proxy' | 'wireguard'
+  routeName: string
+}
 
 /** What every play moves now, in bytes per second: sent to apps, and received from sources. */
 export type ServerBandwidth = { sent: number; received: number }
 
 export const fetchBandwidth = (signal?: AbortSignal) =>
   request<ServerBandwidth>('GET', '/bandwidth', undefined, signal)
+
+/** The ranges the bandwidth history tells. */
+export const bandwidthRanges = ['15m', '1h', '6h', '24h'] as const
+export type BandwidthRange = (typeof bandwidthRanges)[number]
+
+/**
+ * What every play moved over a range, step by step, the oldest first: the bytes sent to apps and
+ * received from sources during each `step` seconds, null for a step not recorded (before Polyfin
+ * started, or while it was asleep). `end` is when the last step ended.
+ */
+export type BandwidthHistory = {
+  step: number
+  end: string
+  sent: (number | null)[]
+  received: (number | null)[]
+}
+
+export const fetchBandwidthHistory = (range: BandwidthRange, signal?: AbortSignal) =>
+  request<BandwidthHistory>('GET', `/bandwidth/history?range=${range}`, undefined, signal)
 
 export const fetchLiveSessions = (signal?: AbortSignal) =>
   request<LiveSession[]>('GET', '/sessions', undefined, signal)
@@ -6693,6 +6728,7 @@ export const queryKeys = {
     ['catalog-guides', scope, target.addonId, target.catalogType, target.catalogId] as const,
   liveSessions: ['live-sessions'] as const,
   bandwidth: ['bandwidth'] as const,
+  bandwidthHistory: (range: BandwidthRange) => ['bandwidth', 'history', range] as const,
   tasks: (language: Language) => ['tasks', language] as const,
   timers: ['timers'] as const,
   ownChannels: ['live-tv', 'channels'] as const,

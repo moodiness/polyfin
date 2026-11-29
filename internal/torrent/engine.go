@@ -126,6 +126,32 @@ func RouteOf(s Settings, logger *slog.Logger) (Route, error) {
 	return nil, ErrNoRoute
 }
 
+// The kinds of route, as RouteName tells them.
+const (
+	RouteInterface = "interface"
+	RouteProxy     = "proxy"
+	RouteWireGuard = "wireguard"
+)
+
+// RouteName tells the route settings describe without opening it, as
+// RouteOf picks it: its kind, one of the Route constants, and the network
+// interface's name, the SOCKS5 proxy's address or the WireGuard server's,
+// host:port, never a user, password or key. Both are empty for no route,
+// or a WireGuard configuration that does not read.
+func (s Settings) RouteName() (kind, name string) {
+	switch {
+	case s.Interface != "":
+		return RouteInterface, s.Interface
+	case s.Proxy != "":
+		return RouteProxy, s.Proxy
+	case s.WireGuard != "":
+		if config, err := ParseWireGuardConfig(s.WireGuard); err == nil {
+			return RouteWireGuard, config.Endpoint
+		}
+	}
+	return "", ""
+}
+
 // Config is what an engine needs.
 type Config struct {
 	// Settings returns the settings, read as they apply.

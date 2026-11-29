@@ -135,8 +135,8 @@ func TestDirectPlaysCountWhatTheyMoveForTheirDevice(t *testing.T) {
 	if tv.Sent <= 0 || tv.Received <= 0 || tv.Redirected {
 		t.Errorf("the play moves %v B/s to the app and %v B/s from the source, redirected %v: want both above 0", tv.Sent, tv.Received, tv.Redirected)
 	}
-	if tv.Origin != (Origin{Kind: OriginAddon, Name: "Streams"}) {
-		t.Errorf("origin %+v, want the addon Streams", tv.Origin)
+	if tv.Origin != (Origin{Kind: OriginAddon, Name: "Streams", Host: "127.0.0.1"}) {
+		t.Errorf("origin %+v, want the addon Streams at 127.0.0.1", tv.Origin)
 	}
 	if total := sent.Total(device); total != int64(len(file)) {
 		t.Errorf("the device was sent %d bytes, want %d", total, len(file))

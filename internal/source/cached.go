@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -40,6 +41,16 @@ func (s *Source) Cached() Cached {
 // KnownSize returns the size of the source, once it answered.
 func (c Cached) KnownSize() (int64, bool) {
 	return c.s.knownSize()
+}
+
+// Host is the host name the source is read from now, without its port:
+// the one its origin redirected it to once that is pinned, else its
+// origin's.
+func (c Cached) Host() string {
+	c.s.mu.Lock()
+	host := c.s.host()
+	c.s.mu.Unlock()
+	return (&url.URL{Host: host}).Hostname()
 }
 
 // ReadAt reads len(p) bytes at off from the blocks cached, failing with

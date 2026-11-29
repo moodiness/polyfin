@@ -123,6 +123,7 @@ function Overview({ name }: { name: string }) {
                 <Bandwidth
                   ref={bandwidthRef}
                   playing={playing.length > 0}
+                  onScreen={bandwidthOnScreen}
                   conversions={
                     transcoder
                       ? { count: transcoder.conversions, limit: transcoder.limit }

@@ -35,6 +35,12 @@ func (s *Service) ReceivedTotal() float64 {
 	return s.received.TotalRate()
 }
 
+// Received is the meters the sources' bytes are counted in, nil when
+// nothing is counted.
+func (s *Service) Received() *bandwidth.Meters {
+	return s.received
+}
+
 // countReceived counts what is read of body under version, until it is
 // closed; body as it is when nothing is counted.
 func (s *Service) countReceived(version accounts.ID, body io.ReadCloser) io.ReadCloser {
