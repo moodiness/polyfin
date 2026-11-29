@@ -67,7 +67,8 @@ func (s *Service) ChannelPage(ctx context.Context, user accounts.User) ([]Item, 
 }
 
 // channels lists the channels of a view, with the records that find them
-// again. A catalog that cannot be read is left out, as from a collection.
+// again. A catalog that cannot be read is left out, as from a collection,
+// and so is a section of one read by section (see livesections.go).
 // The channels the user's channel rule hides are left out too, but keep
 // their place in the numbering, so that a channel shows the same number
 // to every user. The channels Polyfin airs follow those of the catalogs,
@@ -79,7 +80,7 @@ func (s *Service) channels(ctx context.Context, v view) ([]Item, []record) {
 	group.SetLimit(catalogFetches)
 	for i, src := range v.channels {
 		group.Go(func() error {
-			metas, _, err := s.window(ctx, v, src, 0, v.limit(src))
+			metas, _, err := s.liveChannels(ctx, v, src)
 			if err != nil && ctx.Err() == nil {
 				s.logger.Warn("A live TV catalog could not be listed", "addon", src.addon.addon.LogName(), "catalog", src.catalog.ID, "error", err)
 			}

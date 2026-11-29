@@ -45,29 +45,32 @@ type AutomapResult struct {
 	Channels, Mapped, Changed int
 }
 
-// catalogChannels lists a live TV catalog's channels: an IPTV source's
-// whole line-up, or what a Stremio catalog lists now.
-func (s *Service) catalogChannels(ctx context.Context, c addons.LiveCatalog) ([]stremio.Meta, error) {
+// catalogChannels lists a live TV catalog's channels, and whether they
+// are all it lists: an IPTV source's whole line-up, or what a Stremio
+// catalog lists now, by section for one too large to be read whole (see
+// livesections.go), which may lack the sections that could not be read.
+func (s *Service) catalogChannels(ctx context.Context, c addons.LiveCatalog) ([]stremio.Meta, bool, error) {
 	if c.Addon.IPTV() {
 		if s.iptv == nil {
-			return nil, nil
+			return nil, true, nil
 		}
-		return s.iptv.MappingChannels(ctx, c.Addon.ID)
+		metas, err := s.iptv.MappingChannels(ctx, c.Addon.ID)
+		return metas, err == nil, err
 	}
 	settings := s.settings()
 	v := view{deadline: s.now(), lookups: new(atomic.Int32), held: new(atomic.Bool),
 		catalogLimit: settings.CatalogLimit, channelLimit: settings.ChannelLimit, country: settings.RatingCountry}
 	src := source{addon: installed{addon: c.Addon, confined: c.Confined, shared: c.Scope.Owner == nil}, catalog: c.Catalog}
-	metas, _, err := s.window(ctx, v, src, 0, v.limit(src))
+	metas, complete, err := s.liveChannels(ctx, v, src)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	seen := map[string]bool{}
 	return slices.DeleteFunc(metas, func(m stremio.Meta) bool {
 		duplicate := m.ID == "" || seen[m.ID]
 		seen[m.ID] = true
 		return duplicate
-	}), nil
+	}), complete, nil
 }
 
 type guideMap struct {
@@ -92,7 +95,7 @@ func (s *Service) catalogMaps(ctx context.Context, key addons.LibraryKey) (map[a
 // automap maps a catalog's channels to the channels of its guides (see
 // xmltv.Matcher), every channel or those of only, in mode.
 func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string, only map[accounts.ID]bool) (AutomapResult, error) {
-	metas, err := s.catalogChannels(ctx, c)
+	metas, complete, err := s.catalogChannels(ctx, c)
 	if err != nil {
 		if ctx.Err() != nil {
 			return AutomapResult{}, ctx.Err()
@@ -179,8 +182,10 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 			c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, setChannels, setGuides, setIDs); err != nil {
 			return err
 		}
-		if only == nil && !c.Addon.IPTV() {
-			// Channels the catalog no longer lists lose their automatic mappings.
+		if only == nil && !c.Addon.IPTV() && complete {
+			// Channels the catalog no longer lists lose their automatic
+			// mappings; a list lacking sections that could not be read
+			// does not tell which those are.
 			if _, err := tx.Exec(ctx, `DELETE FROM live_guide_maps WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3
 				AND NOT manual AND NOT (channel_id = ANY($4))`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, ids); err != nil {
 				return err
@@ -425,7 +430,7 @@ func (s *Service) Mappings(ctx context.Context, scope addons.Scope, key addons.L
 	if err != nil {
 		return 0, nil, err
 	}
-	metas, err := s.catalogChannels(ctx, c)
+	metas, _, err := s.catalogChannels(ctx, c)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -471,7 +476,7 @@ func (s *Service) Mappings(ctx context.Context, scope addons.Scope, key addons.L
 
 // catalogChannel finds a channel of a catalog by its item identifier.
 func (s *Service) catalogChannel(ctx context.Context, c addons.LiveCatalog, channel accounts.ID) (ChannelMapping, error) {
-	metas, err := s.catalogChannels(ctx, c)
+	metas, _, err := s.catalogChannels(ctx, c)
 	if err != nil {
 		return ChannelMapping{}, err
 	}
