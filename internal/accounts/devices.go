@@ -7,6 +7,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -152,7 +154,7 @@ func (s *Store) SignInDevice(ctx context.Context, user ID, info DeviceInfo) (str
 	defer s.forgetSignIns()
 	token, hash := newToken()
 	var device Device
-	var signedOut []ID
+	var signedOut []SignedOutDevice
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var err error
 		device, err = scanDevice(tx.QueryRow(ctx, `INSERT INTO devices AS d
@@ -180,10 +182,10 @@ func (s *Store) SignInDevice(ctx context.Context, user ID, info DeviceInfo) (str
 		// The activity of a device is written once a minute while it asks
 		// for anything, as one that is playing does with its progress: it
 		// is among the latest, and goes after every device left unused.
-		signedOut, err = deletedDevices(tx.Query(ctx, `DELETE FROM devices WHERE id IN (
+		signedOut, err = deletedDevices(tx.Query(ctx, `DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.id IN (
 				SELECT id FROM devices WHERE user_id = $1 AND id <> $2
 				ORDER BY last_activity_at DESC, created_at DESC, id OFFSET $3)
-			RETURNING id`, user, device.ID, MaxUserDevices-1))
+			RETURNING `+signedOutColumns, user, device.ID, MaxUserDevices-1))
 		if err != nil {
 			return err
 		}
@@ -210,7 +212,9 @@ func (s *Store) SignInDevice(ctx context.Context, user ID, info DeviceInfo) (str
 	if err != nil {
 		return "", Device{}, err
 	}
-	s.notifySignOut(signedOut)
+	// The device signs in anew: its sign-in is recorded, not its return.
+	s.backs.forget(device.ID)
+	s.notifySignOut(SignOut{Reason: SignedOutLimit, Devices: signedOut})
 	return token, device, nil
 }
 
@@ -219,7 +223,9 @@ func (s *Store) SignInDevice(ctx context.Context, user ID, info DeviceInfo) (str
 // changes, never moving it backwards. A token resolved less than signInLife
 // ago is not looked up again, and its user is remembered as User reads one.
 // The device of an account that ended is refused, as one of a disabled
-// account is, and kept: a later end date brings it back.
+// account is, and kept: a later end date brings it back. A device found
+// back online (see backOnline) is told once a request of it is served (see
+// TellBackOnline).
 func (s *Store) DeviceByToken(ctx context.Context, token, remoteAddress string) (Device, User, error) {
 	hash := string(hashToken(token))
 	now := s.now()
@@ -239,15 +245,13 @@ func (s *Store) DeviceByToken(ctx context.Context, token, remoteAddress string) 
 	if entry.user.Ended(now) {
 		return Device{}, User{}, ErrNotFound
 	}
-	if now.Sub(entry.device.LastActivityAt) >= activityResolution || entry.device.RemoteAddress != remoteAddress {
-		// The user's app moves with the time only. The device's activity,
-		// its address with it, and the user's do not wait for the disk
-		// (see unsynced.Exec).
-		_, err := unsynced.Exec(ctx, s.db, `WITH touched AS (
-				UPDATE devices SET last_activity_at = greatest(last_activity_at, $3), remote_address = $2 WHERE id = $1 RETURNING user_id, client
-			) UPDATE users u SET last_activity_at = $3, last_activity_app = t.client FROM touched t
-			WHERE u.id = t.user_id AND (u.last_activity_at IS NULL OR u.last_activity_at < $3)`,
-			entry.device.ID, remoteAddress, now)
+	if idle, moved := now.Sub(entry.device.LastActivityAt), entry.device.RemoteAddress != remoteAddress; idle >= activityResolution || moved {
+		var err error
+		if s.backOnline.Load() != nil && backOnline(idle, moved) {
+			err = s.touchBack(ctx, entry.device.ID, remoteAddress, now)
+		} else {
+			err = s.touch(ctx, entry.device.ID, remoteAddress, now)
+		}
 		if err != nil {
 			return Device{}, User{}, err
 		}
@@ -258,19 +262,156 @@ func (s *Store) DeviceByToken(ctx context.Context, token, remoteAddress string) 
 	return entry.device, entry.user, nil
 }
 
-// SignOutDevice revokes an access token.
-func (s *Store) SignOutDevice(ctx context.Context, token string) error {
-	devices, err := deletedDevices(s.db.Query(ctx, "DELETE FROM devices WHERE token_hash = $1 RETURNING id", hashToken(token)))
-	s.forgetSignIns()
-	if err == nil {
-		s.notifySignOut(devices)
+// touched writes a device's activity at $3 from the address $2, the
+// device's identifier $1, and its user's: the user's app moves with the
+// time only.
+const touched = `WITH touched AS (
+		UPDATE devices SET last_activity_at = greatest(last_activity_at, $3), remote_address = $2 WHERE id = $1 RETURNING user_id, client
+	) UPDATE users u SET last_activity_at = $3, last_activity_app = t.client FROM touched t
+	WHERE u.id = t.user_id AND (u.last_activity_at IS NULL OR u.last_activity_at < $3)`
+
+// touch writes the activity of device, from address at now, and its
+// user's. They do not wait for the disk (see unsynced.Exec).
+func (s *Store) touch(ctx context.Context, device ID, address string, now time.Time) error {
+	_, err := unsynced.Exec(ctx, s.db, touched, device, address, now)
+	return err
+}
+
+// touchBack writes the activity of a device that may be back online, as
+// touch does, and remembers it back (see TellBackOnline) by the activity
+// and address the device held: its row is locked first, so that of the
+// requests that come back together, only the first finds it back. It is
+// remembered before the commit, while the row is held: a sign-in or a
+// sign-out of the device, which waits for the row, forgets it after.
+func (s *Store) touchBack(ctx context.Context, device ID, address string, now time.Time) error {
+	back := false
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// The activity does not wait for the disk, as touch's does not
+		// (see unsynced.Exec): the transaction writes nothing else.
+		if _, err := tx.Exec(ctx, "SELECT set_config('synchronous_commit', 'off', true)"); err != nil {
+			return err
+		}
+		var before time.Time
+		var was string
+		err := tx.QueryRow(ctx, "SELECT last_activity_at, remote_address FROM devices WHERE id = $1 FOR UPDATE", device).Scan(&before, &was)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Signed out meanwhile.
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, touched, device, address, now); err != nil {
+			return err
+		}
+		if back = backOnline(now.Sub(before), was != address); back {
+			s.backs.add(device)
+		}
+		return nil
+	})
+	if err != nil && back {
+		// Not committed: the device's return is not either.
+		s.backs.take(device)
 	}
 	return err
 }
 
-// RevokeDevice signs a user's device out.
-func (s *Store) RevokeDevice(ctx context.Context, user, device ID) error {
-	devices, err := deletedDevices(s.db.Query(ctx, "DELETE FROM devices WHERE id = $1 AND user_id = $2 RETURNING id", device, user))
+// BackOnlineAfter is how long a device stays unused before its next
+// request finds it back online. Apps in use ask for something at least
+// every minute, and report playback every few seconds: an hour passes the
+// pauses of an evening, and finds an app opened again the next day.
+const BackOnlineAfter = time.Hour
+
+// backOnline tells whether a device unused for idle, its address moved or
+// not, is back online: after BackOnlineAfter, or from another address
+// after a quiet minute, so that a phone switching networks while in use,
+// or an app whose requests come from two addresses at once, is not. The
+// activity is written at most once a minute: only two minutes since the
+// last write make sure that no request came for a minute.
+func backOnline(idle time.Duration, moved bool) bool {
+	return idle >= BackOnlineAfter || moved && idle >= 2*activityResolution
+}
+
+// OnBackOnline has f told of each device back online, with its user: a
+// device unused for BackOnlineAfter, or from another address after a quiet
+// minute (see backOnline), once a request of it is served (see
+// TellBackOnline). f is told on the request's path: it must not wait.
+func (s *Store) OnBackOnline(f func(User, Device)) {
+	s.backOnline.Store(&f)
+}
+
+// TellBackOnline tells OnBackOnline's function that device, which a
+// request of user's is served for, is back online, when DeviceByToken found
+// it back and no served request told it yet. Callers tell it once their
+// own checks let the request through: a request refused, for the user's
+// network or hours, tells nothing, and the device stays to be told by the
+// next one served. With no device found back, it reads one counter.
+func (s *Store) TellBackOnline(user User, device Device) {
+	if s.backs.pending.Load() == 0 || !s.backs.take(device.ID) {
+		return
+	}
+	if f := s.backOnline.Load(); f != nil {
+		(*f)(user, device)
+	}
+}
+
+// backs are the devices found back online that no served request told
+// yet (see TellBackOnline): pending counts them, so that a request finds
+// none without the lock. They are as many as the devices resolved at most,
+// and forgotten with their sign-out.
+type backs struct {
+	pending atomic.Int64
+	mu      sync.Mutex
+	devices map[ID]struct{}
+}
+
+func (b *backs) add(device ID) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.devices == nil || len(b.devices) >= maxSignIns {
+		b.devices = map[ID]struct{}{}
+	}
+	b.devices[device] = struct{}{}
+	b.pending.Store(int64(len(b.devices)))
+}
+
+// take reports whether device was found back and not told yet, and
+// forgets it.
+func (b *backs) take(device ID) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, ok := b.devices[device]; !ok {
+		return false
+	}
+	delete(b.devices, device)
+	b.pending.Store(int64(len(b.devices)))
+	return true
+}
+
+// forget forgets device, signed in anew or signed out.
+func (b *backs) forget(device ID) {
+	if b.pending.Load() == 0 {
+		return
+	}
+	b.take(device)
+}
+
+// SignOutDevice revokes an access token, as its app signs out.
+func (s *Store) SignOutDevice(ctx context.Context, token string) error {
+	devices, err := deletedDevices(s.db.Query(ctx, "DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.token_hash = $1 RETURNING "+signedOutColumns,
+		hashToken(token)))
+	s.forgetSignIns()
+	if err == nil {
+		s.notifySignOut(SignOut{Reason: SignedOutByApp, Devices: devices})
+	}
+	return err
+}
+
+// RevokeDevice signs a user's device out, by the user themselves or the
+// administrator by.
+func (s *Store) RevokeDevice(ctx context.Context, user, device ID, by User) error {
+	devices, err := deletedDevices(s.db.Query(ctx, "DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.id = $1 AND d.user_id = $2 RETURNING "+signedOutColumns,
+		device, user))
 	s.forgetSignIns()
 	switch {
 	case err != nil:
@@ -278,17 +419,25 @@ func (s *Store) RevokeDevice(ctx context.Context, user, device ID) error {
 	case len(devices) == 0:
 		return ErrNotFound
 	}
-	s.notifySignOut(devices)
+	s.notifySignOut(SignOut{Reason: SignedOutBy, By: by, Devices: devices})
 	return nil
 }
 
-// deletedDevices collects the identifiers of the devices a deletion
-// returns.
-func deletedDevices(rows pgx.Rows, err error) ([]ID, error) {
+// signedOutColumns are what a deletion of devices d, joined with their
+// users u, returns for deletedDevices.
+const signedOutColumns = "d.id, d.user_id, u.name, d.device_id, d.device_name, d.client, d.client_version, d.remote_address"
+
+// deletedDevices collects the devices a deletion returns, by
+// signedOutColumns.
+func deletedDevices(rows pgx.Rows, err error) ([]SignedOutDevice, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[ID])
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SignedOutDevice, error) {
+		var d SignedOutDevice
+		err := row.Scan(&d.ID, &d.UserID, &d.UserName, &d.DeviceID, &d.DeviceName, &d.Client, &d.ClientVersion, &d.RemoteAddress)
+		return d, err
+	})
 }
 
 // Devices lists a user's signed-in devices, most recently active first.
@@ -419,14 +568,16 @@ func (s *Store) DeviceApps(ctx context.Context) ([]string, error) {
 }
 
 // SignOutDeviceID signs out every user signed in on a device identifier,
-// through the same path as any other sign-out, and returns how many.
-func (s *Store) SignOutDeviceID(ctx context.Context, deviceID string) (int, error) {
-	devices, err := deletedDevices(s.db.Query(ctx, "DELETE FROM devices WHERE device_id = $1 RETURNING id", deviceID))
+// by the administrator by, through the same path as any other sign-out,
+// and returns how many.
+func (s *Store) SignOutDeviceID(ctx context.Context, deviceID string, by User) (int, error) {
+	devices, err := deletedDevices(s.db.Query(ctx, "DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.device_id = $1 RETURNING "+signedOutColumns,
+		deviceID))
 	s.forgetSignIns()
 	if err != nil {
 		return 0, err
 	}
-	s.notifySignOut(devices)
+	s.notifySignOut(SignOut{Reason: SignedOutBy, By: by, Devices: devices})
 	return len(devices), nil
 }
 

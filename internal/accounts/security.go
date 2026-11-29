@@ -212,13 +212,13 @@ func (s *Store) SignOutInactiveDevices(ctx context.Context) (int, error) {
 	if days == 0 {
 		return 0, nil
 	}
-	devices, err := deletedDevices(s.db.Query(ctx, "DELETE FROM devices WHERE last_activity_at < $1 RETURNING id",
+	devices, err := deletedDevices(s.db.Query(ctx, "DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.last_activity_at < $1 RETURNING "+signedOutColumns,
 		s.now().AddDate(0, 0, -days)))
 	s.forgetSignIns()
 	if err != nil {
 		return 0, err
 	}
-	s.notifySignOut(devices)
+	s.notifySignOut(SignOut{Reason: SignedOutUnused, Days: days, Devices: devices})
 	return len(devices), nil
 }
 

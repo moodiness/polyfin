@@ -196,8 +196,14 @@ func (h *Handler) deleteDevices(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The activity log names who signed them out: an API key by its app.
+	c := callerFrom(r.Context())
+	by := c.User
+	if c.APIKey != nil {
+		by.Name = c.APIKey.App
+	}
 	for _, id := range ids {
-		if _, err := h.Accounts.SignOutDeviceID(r.Context(), id); err != nil {
+		if _, err := h.Accounts.SignOutDeviceID(r.Context(), id, by); err != nil {
 			h.internalError(w, r, err)
 			return
 		}

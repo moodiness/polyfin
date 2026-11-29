@@ -44,6 +44,9 @@ type Accounts interface {
 	// user; accounts.ErrNotFound for none, or one of a disabled or ended
 	// account.
 	DeviceByToken(ctx context.Context, token, remoteAddress string) (accounts.Device, accounts.User, error)
+	// TellBackOnline tells that the device of a request served, which
+	// DeviceByToken may have found back online, is back.
+	TellBackOnline(user accounts.User, device accounts.Device)
 	// SetupRequired reports whether no administrator exists yet.
 	SetupRequired(ctx context.Context) (bool, error)
 	// SignOutDevice signs out the device of an access token.
@@ -212,13 +215,20 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, limited bool) (
 		s.internalError(w, r, err)
 		return viewer{}, false
 	}
-	if limited && !user.AllowedFrom(forwarded.InLocalNetwork(r)) {
+	local := user.AllowedFrom(forwarded.InLocalNetwork(r))
+	if limited && !local {
 		problem(w, http.StatusForbidden, "permission_denied", "This account may not be used from outside the local network.")
 		return viewer{}, false
 	}
-	if limited && !user.IsAdministrator && !user.AllowedAt(s.options.now()) {
+	inHours := user.IsAdministrator || user.AllowedAt(s.options.now())
+	if limited && !inHours {
 		problem(w, http.StatusForbidden, "permission_denied", "This account may not be used at this hour.")
 		return viewer{}, false
+	}
+	// An app back online is told once served, from where and when its user
+	// may use it, even on a request served at any hour.
+	if local && inHours {
+		s.options.Accounts.TellBackOnline(user, device)
 	}
 	return viewer{user: user, device: device, token: token}, true
 }

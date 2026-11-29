@@ -422,6 +422,10 @@ func TestActivityLogIsWrittenAndPaged(t *testing.T) {
 	if all.TotalRecordCount != 3 || all.Items[0].Type != "AuthenticationFailed" || all.Items[0].Severity != "Error" || all.Items[0].UserId != zeroID {
 		t.Fatalf("entries: %+v", all)
 	}
+	// Each names the app and device that signed in, or tried to.
+	if all.Items[0].Name != "Failed sign-in as alice from tv (Test App)" || all.Items[1].Name != "alice signed in from tv (Test App)" {
+		t.Errorf("names: %q, %q", all.Items[0].Name, all.Items[1].Name)
+	}
 	if page := entries("?startIndex=1&limit=1"); len(page.Items) != 1 || page.Items[0].Id != all.Items[1].Id || page.TotalRecordCount != 3 || page.StartIndex != 1 {
 		t.Errorf("second page: %+v", page)
 	}

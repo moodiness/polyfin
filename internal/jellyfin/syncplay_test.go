@@ -861,7 +861,7 @@ func TestSyncPlayMembersLeaveWithTheirSession(t *testing.T) {
 	// A device an administrator revokes.
 	dave := join("dave")
 	daveUser, _ := p.store.Authenticate(t.Context(), "dave", "correct horse")
-	if err := p.store.RevokeDevice(t.Context(), daveUser.ID, device(daveUser)); err != nil {
+	if err := p.store.RevokeDevice(t.Context(), daveUser.ID, device(daveUser), accounts.User{Name: "root"}); err != nil {
 		t.Fatal(err)
 	}
 	dave.ended(t)

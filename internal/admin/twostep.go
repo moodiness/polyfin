@@ -221,7 +221,7 @@ func (h *handler) signInSecondStep(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, accounts.ErrInvalidCode) {
 		attempt.Fail()
-		h.Activity.SignInFailed(r.Context(), user.Name, key)
+		h.Activity.SignInFailed(r.Context(), user.Name, accounts.DeviceInfo{Client: accounts.AdminApp, RemoteAddress: key})
 	}
 	if errors.Is(err, accounts.ErrTwoStepOn) || errors.Is(err, accounts.ErrTwoStepOff) || errors.Is(err, accounts.ErrTwoStepNotStarted) {
 		// Changed meanwhile, by an administrator or another browser: the
@@ -248,7 +248,7 @@ func (h *handler) signInSecondStep(w http.ResponseWriter, r *http.Request) {
 	if recovery {
 		h.Activity.RecoveryCodeUsed(r.Context(), user, key)
 	}
-	h.Activity.SignedIn(r.Context(), user, key)
+	h.Activity.SignedIn(r.Context(), user, accounts.DeviceInfo{Client: accounts.AdminApp, RemoteAddress: key})
 	token, expires, err := h.Accounts.CreateAdminSession(r.Context(), user.ID)
 	if err != nil {
 		h.internalError(w, r, err)

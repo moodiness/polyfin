@@ -85,10 +85,12 @@ func (h *Handler) authenticateByName(w http.ResponseWriter, r *http.Request) {
 	}
 	defer attempt.Cancel()
 	user, err := h.Accounts.AuthenticateFrom(r.Context(), body.Username, body.Pw, accounts.DeviceInfo{DeviceID: c.DeviceID, RemoteAddress: key})
+	// The app and device signing in, as the activity log and the block's
+	// notification name them.
+	from := accounts.DeviceInfo{DeviceID: c.DeviceID, DeviceName: c.Device, Client: c.Client, ClientVersion: c.Version, RemoteAddress: key}
 	var blocked *accounts.BlockError
 	if errors.As(err, &blocked) && h.AccountBlocked != nil {
-		h.AccountBlocked(blocked.User, accounts.DeviceInfo{DeviceID: c.DeviceID, DeviceName: c.Device, Client: c.Client,
-			ClientVersion: c.Version, RemoteAddress: key})
+		h.AccountBlocked(blocked.User, from)
 	}
 	switch {
 	// A client blocked for wrong passwords answers as a wrong password
@@ -96,11 +98,11 @@ func (h *Handler) authenticateByName(w http.ResponseWriter, r *http.Request) {
 	// account instead, answers 403 to its right password.
 	case errors.Is(err, accounts.ErrInvalidCredentials):
 		attempt.Fail()
-		h.Activity.SignInFailed(r.Context(), body.Username, forwarded.Client(r))
+		h.Activity.SignInFailed(r.Context(), body.Username, from)
 		processingError(w, http.StatusUnauthorized)
 		return
 	case errors.Is(err, accounts.ErrDisabled):
-		h.Activity.SignInFailed(r.Context(), body.Username, forwarded.Client(r))
+		h.Activity.SignInFailed(r.Context(), body.Username, from)
 		processingError(w, http.StatusForbidden)
 		return
 	case err != nil:
@@ -114,7 +116,7 @@ func (h *Handler) authenticateByName(w http.ResponseWriter, r *http.Request) {
 	// client's attempts, so that the answer tells nothing of the password.
 	if user.NeedsTwoStep(h.Accounts.Settings()) {
 		attempt.Fail()
-		h.Activity.SignInFailed(r.Context(), body.Username, forwarded.Client(r))
+		h.Activity.SignInFailed(r.Context(), body.Username, from)
 		processingError(w, http.StatusUnauthorized)
 		return
 	}
@@ -176,7 +178,7 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request, user accounts.U
 		h.internalError(w, r, err)
 		return
 	}
-	h.Activity.SignedIn(r.Context(), user, forwarded.Client(r))
+	h.Activity.SignedIn(r.Context(), user, device.DeviceInfo)
 	writeJSON(w, http.StatusOK, AuthenticationResult{
 		User:        dto,
 		SessionInfo: newSessionInfo(device, user, h.ServerID, h.controllable(device)),

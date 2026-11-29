@@ -62,7 +62,7 @@ func TestJellyfinSignInOpensTheAdminAppForAdministrators(t *testing.T) {
 		Items []activityEntryJSON `json:"items"`
 	}
 	b.raw(http.MethodGet, "/activity?limit=1", "", &page)
-	if len(page.Items) != 1 || page.Items[0].Type != "AuthenticationSucceeded" || page.Items[0].Name != "root signed in" {
+	if len(page.Items) != 1 || page.Items[0].Type != "AuthenticationSucceeded" || page.Items[0].Name != "root signed in from the admin app" {
 		t.Errorf("activity: %+v", page.Items)
 	}
 }
@@ -94,7 +94,7 @@ func TestJellyfinSignInOpensTheAdminAppForMembers(t *testing.T) {
 	}
 	admin.raw(http.MethodGet, "/activity?limit=10", "", &page)
 	if !slices.ContainsFunc(page.Items, func(entry activityEntryJSON) bool {
-		return entry.Type == "AuthenticationSucceeded" && entry.Name == "alice signed in"
+		return entry.Type == "AuthenticationSucceeded" && entry.Name == "alice signed in from the admin app"
 	}) {
 		t.Errorf("activity: %+v", page.Items)
 	}

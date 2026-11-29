@@ -253,7 +253,7 @@ func TestSetupRecordsTheFirstAdministratorsSignIn(t *testing.T) {
 		t.Fatalf("activity after the setup: %+v", page.Items)
 	}
 	entry := page.Items[0]
-	if entry.Type != "AuthenticationSucceeded" || entry.Name != "admin signed in" || entry.UserID == nil || *entry.UserID != id ||
+	if entry.Type != "AuthenticationSucceeded" || entry.Name != "admin signed in from the admin app" || entry.UserID == nil || *entry.UserID != id ||
 		entry.ShortOverview == nil || *entry.ShortOverview != "Address: 127.0.0.1" {
 		t.Errorf("entry of the setup's sign-in: %+v", entry)
 	}

@@ -17,6 +17,9 @@ func TestActivityTimesAreWrittenWithoutWaitingForTheDisk(t *testing.T) {
 	store := newStore(t)
 	ctx := t.Context()
 	modes := testdb.WatchCommitModes(t, store.db, "users", "devices")
+	// Apps back online are told, as in the server: their activity is
+	// written in a transaction of its own, which waits for no disk either.
+	store.OnBackOnline(func(User, Device) {})
 	// noted returns the commit modes noted of table since the last call.
 	seen := map[string]int{}
 	noted := func(table string) []string {
@@ -54,6 +57,17 @@ func TestActivityTimesAreWrittenWithoutWaitingForTheDisk(t *testing.T) {
 	}
 	only("the device's activity", "devices", "off")
 	only("the device's activity", "users", "off")
+	later = later.Add(activityResolution)
+	if _, _, err := store.DeviceByToken(ctx, token, "192.0.2.2"); err != nil {
+		t.Fatal(err)
+	}
+	only("the device's activity a minute later", "devices", "off")
+	later = later.Add(2 * BackOnlineAfter)
+	if _, _, err := store.DeviceByToken(ctx, token, "192.0.2.2"); err != nil {
+		t.Fatal(err)
+	}
+	only("the device's activity back online", "devices", "off")
+	only("the device's activity back online", "users", "off")
 	later = later.Add(2 * time.Minute)
 	if _, err := store.AdminSession(ctx, adminToken); err != nil {
 		t.Fatal(err)

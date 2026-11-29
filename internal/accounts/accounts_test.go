@@ -47,6 +47,21 @@ func device(id string) DeviceInfo {
 	return DeviceInfo{DeviceID: id, DeviceName: "TV", Client: "Test", ClientVersion: "1.0", RemoteAddress: "192.0.2.1"}
 }
 
+// limited is told the devices signed out for reason by the sign-outs out
+// tells of: told to OnSignOut, it calls f with them.
+func limited(reason SignOutReason, f func([]ID)) func(SignOut) {
+	return func(out SignOut) {
+		if out.Reason != reason {
+			return
+		}
+		ids := make([]ID, len(out.Devices))
+		for i, d := range out.Devices {
+			ids[i] = d.ID
+		}
+		f(ids)
+	}
+}
+
 func signedIn(ctx context.Context, store *Store, token string) bool {
 	_, _, err := store.DeviceByToken(ctx, token, "192.0.2.1")
 	return err == nil
@@ -440,32 +455,45 @@ func TestNewPasswordSignsOutEverywhereExceptTheCurrentSession(t *testing.T) {
 	}
 }
 
-// Every way a device can be signed out tells of it, once, with the
-// devices it signed out only.
+// Every way a device can be signed out tells of it, once, to everyone who
+// asked, with the devices it signed out only, as they were, and why.
 func TestSignedOutDevicesAreToldOf(t *testing.T) {
 	t.Parallel()
 	store := newStore(t)
 	ctx := t.Context()
-	var told [][]ID
-	store.OnSignOut(func(devices []ID) { told = append(told, devices) })
-	expect := func(what string, want ...Device) {
+	var told, also []SignOut
+	store.OnSignOut(func(out SignOut) { told = append(told, out) })
+	store.OnSignOut(func(out SignOut) { also = append(also, out) })
+	expect := func(what string, reason SignOutReason, by User, want ...Device) {
 		t.Helper()
 		ids := make([]ID, 0, len(want))
 		for _, d := range want {
 			ids = append(ids, d.ID)
 		}
 		slices.SortFunc(ids, func(a, b ID) int { return bytes.Compare(a[:], b[:]) })
-		if len(told) != 1 {
-			t.Fatalf("%s: told %d times", what, len(told))
+		if len(told) != 1 || len(also) != 1 {
+			t.Fatalf("%s: told %d and %d times", what, len(told), len(also))
 		}
-		got := slices.SortedFunc(slices.Values(told[0]), func(a, b ID) int { return bytes.Compare(a[:], b[:]) })
+		out := told[0]
+		var got []ID
+		for _, d := range out.Devices {
+			got = append(got, d.ID)
+			if d.UserName == "" || d.DeviceName != "TV" || d.Client != "Test" || d.RemoteAddress != "192.0.2.1" || d.DeviceID == "" {
+				t.Errorf("%s: told of %+v, want the device as it was", what, d)
+			}
+		}
+		slices.SortFunc(got, func(a, b ID) int { return bytes.Compare(a[:], b[:]) })
 		if !slices.Equal(got, ids) {
 			t.Errorf("%s: told of %v, want %v", what, got, ids)
 		}
-		told = nil
+		if out.Reason != reason || out.By.ID != by.ID || out.By.Name != by.Name {
+			t.Errorf("%s: told %v by %q, want %v by %q", what, out.Reason, out.By.Name, reason, by.Name)
+		}
+		told, also = nil, nil
 	}
 	alice := mustCreate(t, store, NewUser{Name: "alice", Password: "correct horse"})
 	bob := mustCreate(t, store, NewUser{Name: "bob", Password: "correct horse"})
+	root := mustCreate(t, store, NewUser{Name: "root", Password: "correct horse", IsAdministrator: true})
 	tvToken, tv, _ := store.SignInDevice(ctx, alice.ID, device("tv"))
 	_, phone, _ := store.SignInDevice(ctx, alice.ID, device("phone"))
 	_, tablet, _ := store.SignInDevice(ctx, alice.ID, device("tablet"))
@@ -474,30 +502,41 @@ func TestSignedOutDevicesAreToldOf(t *testing.T) {
 	if err := store.SignOutDevice(ctx, tvToken); err != nil {
 		t.Fatal(err)
 	}
-	expect("signing out", tv)
-	if err := store.RevokeDevice(ctx, bob.ID, phone.ID); !errors.Is(err, ErrNotFound) || told != nil {
+	expect("signing out", SignedOutByApp, User{}, tv)
+	if err := store.RevokeDevice(ctx, bob.ID, phone.ID, bob); !errors.Is(err, ErrNotFound) || told != nil {
 		t.Fatalf("revoking another user's device: %v, told of %v", err, told)
 	}
-	if err := store.RevokeDevice(ctx, alice.ID, phone.ID); err != nil {
+	if err := store.RevokeDevice(ctx, alice.ID, phone.ID, alice); err != nil {
 		t.Fatal(err)
 	}
-	expect("revoking", phone)
+	expect("revoking", SignedOutBy, alice, phone)
 	_, phone, _ = store.SignInDevice(ctx, alice.ID, device("phone"))
+	if err := store.RevokeDevice(ctx, alice.ID, phone.ID, root); err != nil {
+		t.Fatal(err)
+	}
+	expect("revoking by an administrator", SignedOutBy, root, phone)
+	_, phone, _ = store.SignInDevice(ctx, alice.ID, device("phone"))
+	_, tv, _ = store.SignInDevice(ctx, alice.ID, device("tv"))
+	if n, err := store.SignOutDeviceID(ctx, "tv", root); err != nil || n != 2 {
+		t.Fatalf("signing out a device identifier: %d, %v", n, err)
+	}
+	expect("signing out a device identifier", SignedOutBy, root, tv, bobTV)
+	_, bobTV, _ = store.SignInDevice(ctx, bob.ID, device("tv"))
 	if err := store.ChangePasswordFromDevice(ctx, alice.ID, "correct horse", "battery staple", phone.ID); err != nil {
 		t.Fatal(err)
 	}
-	expect("changing the password from the phone", tablet)
+	expect("changing the password from the phone", SignedOutPassword, User{}, tablet)
 	if _, err := store.UpdateUser(ctx, alice.ID, UserChanges{IsHidden: new(true)}, nil); err != nil || told != nil {
 		t.Fatalf("hiding: %v, told of %v", err, told)
 	}
 	if _, err := store.UpdateUser(ctx, alice.ID, UserChanges{IsDisabled: new(true)}, nil); err != nil {
 		t.Fatal(err)
 	}
-	expect("disabling", phone)
+	expect("disabling", SignedOutDisabled, User{}, phone)
 	if err := store.DeleteUser(ctx, bob.ID); err != nil {
 		t.Fatal(err)
 	}
-	expect("deleting", bobTV)
+	expect("deleting", SignedOutDeleted, User{}, bobTV)
 }
 
 // An account signed out everywhere, by a new password, whoever set it, or

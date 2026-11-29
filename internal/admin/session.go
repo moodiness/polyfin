@@ -205,7 +205,7 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 	attempt.Succeed()
 	h.Logger.Info("First administrator created", "user", user.Name)
 	// The setup signs the administrator in, recorded as any other sign-in.
-	h.Activity.SignedIn(r.Context(), user, forwarded.Client(r))
+	h.Activity.SignedIn(r.Context(), user, adminApp(r))
 	h.startSession(w, r, http.StatusCreated, user)
 }
 
@@ -232,7 +232,7 @@ func (h *handler) signIn(w http.ResponseWriter, r *http.Request) {
 		h.Notifications.AccountBlocked(blocked.User, accounts.DeviceInfo{Client: accounts.AdminApp, RemoteAddress: key})
 	}
 	if errors.Is(err, accounts.ErrInvalidCredentials) || errors.Is(err, accounts.ErrDisabled) {
-		h.Activity.SignInFailed(r.Context(), body.Name, forwarded.Client(r))
+		h.Activity.SignInFailed(r.Context(), body.Name, adminApp(r))
 	}
 	if accountError(w, err) {
 		return
@@ -257,8 +257,14 @@ func (h *handler) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	attempt.Succeed()
-	h.Activity.SignedIn(r.Context(), user, forwarded.Client(r))
+	h.Activity.SignedIn(r.Context(), user, adminApp(r))
 	h.startSession(w, r, http.StatusOK, user)
+}
+
+// adminApp is the admin app signing in from the client of r, as the
+// activity log names it.
+func adminApp(r *http.Request) accounts.DeviceInfo {
+	return accounts.DeviceInfo{Client: accounts.AdminApp, RemoteAddress: forwarded.Client(r)}
 }
 
 // remoteRefused reports whether a sign-in of user, with the right
@@ -355,7 +361,8 @@ func (h *handler) signInWithJellyfin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	attempt.Succeed()
-	h.Activity.SignedIn(r.Context(), user, forwarded.Client(r))
+	h.Accounts.TellBackOnline(user, device)
+	h.Activity.SignedIn(r.Context(), user, adminApp(r))
 	sendSession(w, r, http.StatusOK, user, sessionToken, expires)
 }
 

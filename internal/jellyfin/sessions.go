@@ -190,11 +190,11 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 // Jellyfin does: their sockets close, and they leave their SyncPlay group.
 // Their last PlaybackInfo profile is forgotten, in memory: the database
 // forgets it with the device.
-func (h *Handler) signedOut(devices []accounts.ID) {
-	for _, device := range devices {
-		h.sockets.close(device)
-		h.syncPlay.sessionLeft(device)
-		h.plays.Delete(device)
+func (h *Handler) signedOut(out accounts.SignOut) {
+	for _, device := range out.Devices {
+		h.sockets.close(device.ID)
+		h.syncPlay.sessionLeft(device.ID)
+		h.plays.Delete(device.ID)
 	}
 }
 

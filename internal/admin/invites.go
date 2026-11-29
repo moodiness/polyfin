@@ -279,7 +279,7 @@ func (h *handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
-	h.Activity.SignedIn(r.Context(), user, forwarded.Client(r))
+	h.Activity.SignedIn(r.Context(), user, adminApp(r))
 	setCookie(w, r, token, expires)
 	writeJSON(w, http.StatusCreated, map[string]any{"user": newSessionUser(user), "webClient": false})
 }

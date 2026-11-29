@@ -34,7 +34,7 @@ func TestEntriesTellWhereTheirTitleIs(t *testing.T) {
 	language.Store("en")
 	store.ShareLinkRevokedBy(ctx, link, accounts.User{ID: accounts.ID{3}, Name: "root"})
 	store.AudioStarted(ctx, user, "", item.String(), "TV")
-	store.SignedIn(ctx, user, "192.0.2.1")
+	store.SignedIn(ctx, user, accounts.DeviceInfo{DeviceName: "TV", Client: "Jellyfin Android TV", RemoteAddress: "192.0.2.1"})
 	store.PlaybackStarted(ctx, user, strings.Repeat("Long ", 300), item.String(), "TV")
 
 	want := []string{"", "", "", "Amélie (2001)", "Amélie (2001)", "Amélie", "Glass Garden, season 1, episode 4, In Bloom"}

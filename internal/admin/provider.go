@@ -402,9 +402,14 @@ func (h *handler) providerCallback(w http.ResponseWriter, r *http.Request) {
 		shown = identity.Email
 	}
 	user, created, err := h.Accounts.ProviderUser(r.Context(), identity, settings.ProviderCreateAccounts)
+	// The web player's device is known once it signs in, past the checks.
+	from := accounts.DeviceInfo{RemoteAddress: client}
+	if app == providerAdminApp {
+		from.Client = accounts.AdminApp
+	}
 	switch {
 	case errors.Is(err, accounts.ErrNoProviderAccount), errors.Is(err, accounts.ErrInvalidName), errors.Is(err, accounts.ErrNameTaken):
-		h.Activity.SignInFailed(r.Context(), shown, client)
+		h.Activity.SignInFailed(r.Context(), shown, from)
 		providerBack(w, r, app, "provider_no_account")
 		return
 	case err != nil:
@@ -417,7 +422,7 @@ func (h *handler) providerCallback(w http.ResponseWriter, r *http.Request) {
 		h.Activity.UserCreated(r.Context(), user)
 	}
 	if user.Refused(now) {
-		h.Activity.SignInFailed(r.Context(), user.Name, client)
+		h.Activity.SignInFailed(r.Context(), user.Name, from)
 		providerBack(w, r, app, "account_disabled")
 		return
 	}
@@ -451,7 +456,7 @@ func (h *handler) providerCallback(w http.ResponseWriter, r *http.Request) {
 		providerBack(w, r, app, "internal")
 		return
 	}
-	h.Activity.SignedIn(r.Context(), user, client)
+	h.Activity.SignedIn(r.Context(), user, from)
 	setCookie(w, r, token, expires)
 	http.Redirect(w, r, "/admin/", http.StatusSeeOther)
 }
@@ -544,7 +549,7 @@ func (h *handler) providerWebSignIn(w http.ResponseWriter, r *http.Request) {
 	if device.Unfamiliar && h.Notifications != nil {
 		h.Notifications.NewDevice(user, device)
 	}
-	h.Activity.SignedIn(r.Context(), user, client)
+	h.Activity.SignedIn(r.Context(), user, device.DeviceInfo)
 	writeJSON(w, http.StatusOK, map[string]string{
 		"accessToken": token,
 		"userId":      user.ID.String(),

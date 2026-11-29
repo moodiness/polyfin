@@ -28,12 +28,13 @@ func TestActivityIsNamedInTheLanguageAsked(t *testing.T) {
 		name, address string
 		start, end    int
 	}
-	english := []entry{{"Zoé 🎬 is playing Amélie on TV", "", 18, 24}, {"root signed in", "Address: ", 0, 0}}
+	english := []entry{{"Zoé 🎬 is playing Amélie on TV", "", 18, 24}, {"root signed in from the admin app", "Address: ", 0, 0}}
+	german := []entry{{"Zoé 🎬 schaut Amélie auf TV", "", 14, 20}, {"root hat sich von der Admin-App aus angemeldet", "Adresse: ", 0, 0}}
 	for language, want := range map[string][]entry{
 		"en":    english,
-		"fr":    {{"Zoé 🎬 regarde Amélie sur TV", "", 15, 21}, {"Connexion de root", "Adresse\u202f: ", 0, 0}},
-		"de":    {{"Zoé 🎬 schaut Amélie auf TV", "", 14, 20}, {"root hat sich angemeldet", "Adresse: ", 0, 0}},
-		"de-AT": {{"Zoé 🎬 schaut Amélie auf TV", "", 14, 20}, {"root hat sich angemeldet", "Adresse: ", 0, 0}},
+		"fr":    {{"Zoé 🎬 regarde Amélie sur TV", "", 15, 21}, {"Connexion de root depuis l’appli d’administration", "Adresse\u202f: ", 0, 0}},
+		"de":    german,
+		"de-AT": german,
 		"":      english,
 		"nl":    english,
 	} {

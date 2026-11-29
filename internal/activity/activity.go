@@ -374,9 +374,19 @@ var phrases = map[string]i18n.Text{
 	"address": {"Address: %s", "Adresse\u202f: %s", "Adresse: %s", "Dirección: %s", "Indirizzo: %s", "Endereço: %s"},
 	"version": {"Version %s", "Version %s", "Version %s", "Versión %s", "Versione %s", "Versão %s"},
 
-	// Sign-ins.
+	// Sign-ins. The phrases without a device name the entries written
+	// before 0.96.0, and the failed sign-ins of no known app.
 	"signedIn":     {"%s signed in", "Connexion de %s", "%s hat sich angemeldet", "%s ha iniciado sesión", "%s ha effettuato l’accesso", "%s entrou"},
 	"signInFailed": {"Failed sign-in as %s", "Échec de connexion en tant que %s", "Fehlgeschlagene Anmeldung als %s", "Inicio de sesión fallido como %s", "Accesso non riuscito come %s", "Falha no login como %s"},
+	"signedInFrom": {"%s signed in from %s", "Connexion de %s depuis %s", "%s hat sich von %s aus angemeldet", "%s ha iniciado sesión desde %s", "%s ha effettuato l’accesso con %s", "%s entrou usando %s"},
+	"signInFailedFrom": {
+		"Failed sign-in as %s from %s",
+		"Échec de connexion en tant que %s depuis %s",
+		"Fehlgeschlagene Anmeldung als %s von %s aus",
+		"Inicio de sesión fallido como %s desde %s",
+		"Accesso non riuscito come %s con %s",
+		"Falha no login como %s usando %s",
+	},
 	"signInRefusedRemote": {
 		"%s may not sign in from outside the local network",
 		"%s ne peut pas se connecter depuis l’extérieur du réseau local",
@@ -386,6 +396,74 @@ var phrases = map[string]i18n.Text{
 		"%s não pode entrar de fora da rede local",
 	},
 	"recoveryCodeUsed": {"%s signed in with a recovery code", "%s s’est connecté avec un code de secours", "%s hat sich mit einem Wiederherstellungscode angemeldet", "%s ha iniciado sesión con un código de recuperación", "%s ha effettuato l’accesso con un codice di recupero", "%s entrou com um código de recuperação"},
+
+	// The apps a device phrase names by a phrase (see on), after a
+	// preposition, as German declines them, then in a list of devices.
+	"app.admin":         {"the admin app", "l’appli d’administration", "der Admin-App", "la aplicación de administración", "l’applicazione di amministrazione", "o aplicativo de administração"},
+	"app.unnamed":       {"an unnamed app", "une appli sans nom", "einer unbenannten App", "una aplicación sin nombre", "un’applicazione senza nome", "um aplicativo sem nome"},
+	"app.unnamedListed": {"an unnamed app", "une appli sans nom", "eine unbenannte App", "una aplicación sin nombre", "un’applicazione senza nome", "um aplicativo sem nome"},
+
+	// Apps back online, and sign-outs: a device's, then an account's from
+	// all of its devices, which the short overview lists.
+	"backOnline": {"%s is back online on %s", "%s est de retour en ligne sur %s", "%s ist auf %s wieder online", "%s vuelve a estar en línea en %s", "%s è di nuovo online su %s", "%s está online de novo em %s"},
+	"signedOut":  {"%s signed out of %s", "Déconnexion de %s sur %s", "%s hat sich auf %s abgemeldet", "%s ha cerrado sesión en %s", "%s si è disconnesso da %s", "%s saiu da conta em %s"},
+	"signedOutBy": {
+		"%s signed %s out of %s",
+		"%s a déconnecté %s sur %s",
+		"%s hat %s auf %s abgemeldet",
+		"%s ha cerrado la sesión de %s en %s",
+		"%s ha disconnesso %s da %s",
+		"%s desconectou %s em %s",
+	},
+	"signedOutByAdministrator": {
+		"%s was signed out of %s by an administrator",
+		"%s a été déconnecté sur %s par un administrateur",
+		"%s wurde auf %s von einem Administrator abgemeldet",
+		"Un administrador ha cerrado la sesión de %s en %s",
+		"%s è stato disconnesso da %s da un amministratore",
+		"%s foi desconectado em %s por um administrador",
+	},
+	"signedOutUnused": {
+		"%s was signed out of %s, unused for %d days",
+		"%s a été déconnecté sur %s, inutilisé depuis %d jours",
+		"%s wurde auf %s abgemeldet, seit %d Tagen ungenutzt",
+		"Se ha cerrado la sesión de %s en %s, sin usar desde hace %d días",
+		"%s è stato disconnesso da %s, inutilizzato da %d giorni",
+		"%s foi desconectado em %s, sem uso há %d dias",
+	},
+	"signedOutUnusedDay": {
+		"%s was signed out of %s, unused for a day",
+		"%s a été déconnecté sur %s, inutilisé depuis un jour",
+		"%s wurde auf %s abgemeldet, seit einem Tag ungenutzt",
+		"Se ha cerrado la sesión de %s en %s, sin usar desde hace un día",
+		"%s è stato disconnesso da %s, inutilizzato da un giorno",
+		"%s foi desconectado em %s, sem uso há um dia",
+	},
+	"signedOutLimit": {
+		"%s was signed out of %s, past the limit of %d devices",
+		"%s a été déconnecté sur %s, au-delà de la limite de %d appareils",
+		"%s wurde auf %s abgemeldet, über der Grenze von %d Geräten",
+		"Se ha cerrado la sesión de %s en %s, por encima del límite de %d dispositivos",
+		"%s è stato disconnesso da %s, oltre il limite di %d dispositivi",
+		"%s foi desconectado em %s, além do limite de %d dispositivos",
+	},
+	"signedOutPassword": {
+		"The new password of %s signed their devices out",
+		"Le nouveau mot de passe de %s a déconnecté ses appareils",
+		"Das neue Passwort von %s hat die Geräte abgemeldet",
+		"La nueva contraseña de %s ha cerrado la sesión de sus dispositivos",
+		"La nuova password di %s ha disconnesso i suoi dispositivi",
+		"A nova senha de %s desconectou os dispositivos",
+	},
+	"signedOutDisabled": {
+		"%s was disabled and signed out of their devices",
+		"%s a été désactivé et déconnecté de ses appareils",
+		"%s wurde deaktiviert und auf den Geräten abgemeldet",
+		"Se ha desactivado a %s y se ha cerrado la sesión de sus dispositivos",
+		"%s è stato disattivato e disconnesso dai suoi dispositivi",
+		"%s foi desativado e desconectado dos dispositivos",
+	},
+	"devices": {"Devices: %s", "Appareils\u202f: %s", "Geräte: %s", "Dispositivos: %s", "Dispositivi: %s", "Dispositivos: %s"},
 
 	// Playback.
 	"videoStarted": {"%s is playing %s on %s", "%s regarde %s sur %s", "%s schaut %s auf %s", "%s está viendo %s en %s", "%s sta guardando %s su %s", "%s está assistindo %s em %s"},
@@ -487,15 +565,107 @@ func cameFrom(address string) *phrase {
 	return say("address", words(address))
 }
 
-// SignedIn records that user signed in from address, from a Jellyfin app
-// or the admin interface.
-func (s *Store) SignedIn(ctx context.Context, user accounts.User, address string) {
-	s.record(ctx, Entry{name: say("signedIn", words(user.Name)), Type: "AuthenticationSucceeded", UserID: &user.ID, shortOverview: cameFrom(address)})
+// on names the device and app of info: the device, then its app in
+// parentheses, either alone, or the admin app. ok is false when info
+// names neither, and the argument names an unnamed app.
+func on(info accounts.DeviceInfo) (device arg, ok bool) {
+	switch {
+	case info.Client == accounts.AdminApp:
+		return arg{Phrase: "app.admin"}, true
+	case info.DeviceName == "" && info.Client == "":
+		return arg{Phrase: "app.unnamed"}, false
+	case info.DeviceName == "":
+		return words(info.Client), true
+	case info.Client == "":
+		return words(info.DeviceName), true
+	}
+	return words(info.DeviceName + " (" + info.Client + ")"), true
 }
 
-// SignInFailed records a sign-in refused for name from address.
-func (s *Store) SignInFailed(ctx context.Context, name, address string) {
-	s.record(ctx, Entry{name: say("signInFailed", words(name)), Type: "AuthenticationFailed", shortOverview: cameFrom(address), Severity: Error})
+// SignedIn records that user signed in with info, the app and device of a
+// Jellyfin app, or accounts.AdminApp, from its RemoteAddress.
+func (s *Store) SignedIn(ctx context.Context, user accounts.User, info accounts.DeviceInfo) {
+	name := say("signedIn", words(user.Name))
+	if device, ok := on(info); ok {
+		name = say("signedInFrom", words(user.Name), device)
+	}
+	s.record(ctx, Entry{name: name, Type: "AuthenticationSucceeded", UserID: &user.ID, shortOverview: cameFrom(info.RemoteAddress)})
+}
+
+// SignInFailed records a sign-in refused for name with info, from its
+// RemoteAddress, naming its app and device when known.
+func (s *Store) SignInFailed(ctx context.Context, name string, info accounts.DeviceInfo) {
+	phrase := say("signInFailed", words(name))
+	if device, ok := on(info); ok {
+		phrase = say("signInFailedFrom", words(name), device)
+	}
+	s.record(ctx, Entry{name: phrase, Type: "AuthenticationFailed", shortOverview: cameFrom(info.RemoteAddress), Severity: Error})
+}
+
+// BackOnline records that user's device, which stayed signed in, is back
+// online (see accounts.Store.OnBackOnline), as Jellyfin's SessionStarted.
+func (s *Store) BackOnline(user accounts.User, device accounts.Device) {
+	app, _ := on(device.DeviceInfo)
+	s.record(context.Background(), Entry{name: say("backOnline", words(user.Name), app), Type: "SessionStarted", UserID: &user.ID,
+		shortOverview: cameFrom(device.RemoteAddress)})
+}
+
+// SignedOut records a sign-out (see accounts.Store.OnSignOut), as
+// Jellyfin's SessionEnded: an entry per device, naming the address it was
+// last used from, or one per account signed out everywhere, listing its
+// devices. The devices of a deleted account have none: the account's
+// deletion is recorded.
+func (s *Store) SignedOut(out accounts.SignOut) {
+	ctx := context.Background()
+	switch out.Reason {
+	case accounts.SignedOutDeleted:
+		return
+	case accounts.SignedOutPassword, accounts.SignedOutDisabled:
+		key := "signedOutPassword"
+		if out.Reason == accounts.SignedOutDisabled {
+			key = "signedOutDisabled"
+		}
+		var users []accounts.ID
+		byUser := map[accounts.ID][]accounts.SignedOutDevice{}
+		for _, d := range out.Devices {
+			if _, ok := byUser[d.UserID]; !ok {
+				users = append(users, d.UserID)
+			}
+			byUser[d.UserID] = append(byUser[d.UserID], d)
+		}
+		for _, user := range users {
+			devices := byUser[user]
+			list := make([]arg, len(devices))
+			for i, d := range devices {
+				if device, ok := on(d.DeviceInfo); ok {
+					list[i] = device
+				} else {
+					list[i] = arg{Phrase: "app.unnamedListed"}
+				}
+			}
+			s.record(ctx, Entry{name: say(key, words(devices[0].UserName)), Type: "SessionEnded", UserID: &user,
+				shortOverview: say("devices", arg{List: list})})
+		}
+		return
+	}
+	for _, d := range out.Devices {
+		device, _ := on(d.DeviceInfo)
+		name := say("signedOut", words(d.UserName), device)
+		switch {
+		case out.Reason == accounts.SignedOutUnused && out.Days == 1:
+			name = say("signedOutUnusedDay", words(d.UserName), device)
+		case out.Reason == accounts.SignedOutUnused:
+			name = say("signedOutUnused", words(d.UserName), device, number(out.Days))
+		case out.Reason == accounts.SignedOutLimit:
+			name = say("signedOutLimit", words(d.UserName), device, number(accounts.MaxUserDevices))
+		case out.Reason == accounts.SignedOutBy && out.By.ID == d.UserID:
+		case out.Reason == accounts.SignedOutBy && out.By.Name == "":
+			name = say("signedOutByAdministrator", words(d.UserName), device)
+		case out.Reason == accounts.SignedOutBy:
+			name = say("signedOutBy", words(out.By.Name), words(d.UserName), device)
+		}
+		s.record(ctx, Entry{name: name, Type: "SessionEnded", UserID: &d.UserID, shortOverview: cameFrom(d.RemoteAddress)})
+	}
 }
 
 // SignInRefusedRemote records that user, who proved who they are, was

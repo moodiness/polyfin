@@ -224,7 +224,12 @@ func TestUnusedDevicesAreSignedOut(t *testing.T) {
 	store := newStore(t)
 	ctx := t.Context()
 	told := make(chan []ID, 10)
-	store.OnSignOut(func(devices []ID) { told <- devices })
+	store.OnSignOut(limited(SignedOutUnused, func(devices []ID) { told <- devices }))
+	store.OnSignOut(func(out SignOut) {
+		if out.Reason != SignedOutUnused || out.Days != 30 {
+			t.Errorf("told of a sign-out %v after %d days, want unused for 30", out.Reason, out.Days)
+		}
+	})
 	alice := mustCreate(t, store, NewUser{Name: "alice", Password: "correct horse"})
 	tvToken, _, _ := store.SignInDevice(ctx, alice.ID, device("tv"))
 	phoneToken, phone, _ := store.SignInDevice(ctx, alice.ID, device("phone"))
