@@ -259,7 +259,9 @@ func (h *Handler) liveTvViewDescription(r *http.Request, user accounts.User, fie
 
 // channelListing answers listings of channels: the Live TV view's, which
 // Jellyfin leaves empty, and listings of TvChannel items across the
-// server. It reports whether it answered.
+// server, narrowed to what the user did with them when the request asks,
+// as the Favorites page asks for the favorite channels. It reports
+// whether it answered.
 func (h *Handler) channelListing(w http.ResponseWriter, r *http.Request, user accounts.User, parent accounts.ID, hasParent bool, start, limit int) bool {
 	if hasParent && parent == liveTvViewID {
 		writeJSON(w, http.StatusOK, QueryResult{Items: []BaseItemDto{}, StartIndex: start})
@@ -273,6 +275,14 @@ func (h *Handler) channelListing(w http.ResponseWriter, r *http.Request, user ac
 	if err != nil {
 		h.browseError(w, r, err)
 		return true
+	}
+	if filter, ok := stateFilterOf(r); ok {
+		state, err := h.userState(r.Context(), user, channels)
+		if err != nil {
+			h.internalError(w, r, err)
+			return true
+		}
+		channels = slices.DeleteFunc(channels, func(c library.Item) bool { return !filter.keeps(c, state) })
 	}
 	from, to := bounds(len(channels), start, limit)
 	dtos, err := h.dtos(r, user, channels[from:to], requestedFields(r), nil)
