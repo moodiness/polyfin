@@ -46,11 +46,13 @@ const (
 	// reached is not tried again.
 	failureTTL = 15 * time.Minute
 	// slowFailureTTL is how long a version whose source sent no headers in
-	// time is not tried again (see slow): long enough that an app trying
-	// again at once, as a player does on an error, or a user pressing Play
-	// again, does not wait as long once more for nothing; short enough that
-	// a host that prepares the file on the first request, as an addon's
-	// service fetching it, plays once it is ready, within a minute or two.
+	// time (see slow), or answered an error file (see
+	// source.ErrErrorFile), is not tried again: long enough that an app
+	// trying again at once, as a player does on an error, or a user
+	// pressing Play again, does not wait as long once more for nothing;
+	// short enough that a host that prepares the file on the first
+	// request, as an addon's service fetching it, plays once it is ready,
+	// within a minute or two.
 	slowFailureTTL = time.Minute
 	// liveTTL is how long a source that answered is redirected to without
 	// checking it again.
@@ -1320,17 +1322,23 @@ func (s *Service) failedLately(version accounts.ID) (versionFailure, bool) {
 
 // fail keeps err as why a version could not be analyzed or reached: it is
 // not tried again for failureTTL, or slowFailureTTL when its source only
-// sent no headers in time and never answered (see slow), unless its addon
-// changes or its item is tried again (see Retry and RetryItem), or its
-// host answered an error file for it and answers its files again (see
-// retryRefused).
+// sent no headers in time and never answered (see slow), or answered an
+// error file (see source.ErrErrorFile), unless its addon changes or its
+// item is tried again (see Retry and RetryItem), or its host answered an
+// error file for it and answers its files again (see retryRefused). The
+// short clip a link answered in place of the title (see ErrStandIn) is
+// not kept either: tried again, the version asks its host anew, rather
+// than reading the clip from the source cache.
 func (s *Service) fail(version library.Version, err error) {
 	if passing(version, err) {
 		return
 	}
 	failure := versionFailure{addon: version.Origin.Addon, item: version.Item, err: err}
-	if slow(err) && s.sources.Answered(version.ID, version.URL).IsZero() {
+	if slow(err) && s.sources.Answered(version.ID, version.URL).IsZero() || errors.Is(err, source.ErrErrorFile) {
 		failure.until = s.now().Add(slowFailureTTL)
+	}
+	if errors.Is(err, ErrStandIn) && version.Torrent == nil {
+		s.sources.Forget(version.ID)
 	}
 	s.failures.Put(version.ID, failure)
 }
@@ -1344,8 +1352,10 @@ func (s *Service) fail(version library.Version, err error) {
 // failure of a link that never answered is kept for slowFailureTTL only
 // (see fail). A host that answered the file, then stopped answering as it
 // was read, as after a stall, is not preparing it: kept for failureTTL,
-// as a host that refuses the file, answers an error file or another size,
-// or sends what is no video.
+// as a host that refuses the file, answers another size, or sends what is
+// no video. An error file, too small for a video, is kept for
+// slowFailureTTL, as a host that prepares the file may answer one
+// meanwhile (see source.ErrErrorFile).
 func slow(err error) bool {
 	return errors.Is(err, source.ErrNoAnswer)
 }
