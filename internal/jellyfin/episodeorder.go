@@ -82,6 +82,11 @@ func (h *Handler) episodeOrderListing(w http.ResponseWriter, r *http.Request, us
 			h.internalError(w, r, err)
 			return true
 		}
+		// A later DateCreated key orders ties by the dates the answer
+		// tells (see sortListed).
+		if slices.ContainsFunc(listQuery(r, "sortBy"), func(key string) bool { return strings.EqualFold(key, "DateCreated") }) {
+			sorted.items = h.withFirstSeen(r.Context(), user, sorted.items)
+		}
 		sortByDates(r, sorted.items, dates)
 		switch pool := min(max(reach, library.RandomPool), library.WholeListing); {
 		case !settled:

@@ -95,7 +95,7 @@ func (h *Handler) titleNameListing(w http.ResponseWriter, r *http.Request, user 
 			h.internalError(w, r, err)
 			return true
 		}
-		sortItems(r, kept, state)
+		kept = h.sortListed(r, user, kept, state)
 	}
 	items, err := h.dtos(r, user, kept[min(start, len(kept)):min(end, len(kept))], fields, keep)
 	if err != nil {

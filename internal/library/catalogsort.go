@@ -3,9 +3,6 @@ package library
 import (
 	"context"
 	"strconv"
-	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 )
@@ -18,8 +15,8 @@ import (
 // library lists (see view.limit), without asking the addon. Asking for
 // them reads the rest of the catalog in the background (see readThrough),
 // so that the next listings sort more of it, then all of it. A title's
-// date added is when Polyfin first saw it in the catalog (see
-// arrivals.go).
+// date added is the one every listing and its details tell: when Polyfin
+// first saw it in one of the user's catalogs, the earliest (see FirstSeen).
 
 // catalogLibrary returns the library parent of v and its catalog, narrowed
 // to genre, when parent is one of v's libraries of an addon's catalog of
@@ -69,13 +66,13 @@ func (s *Service) catalogVersion(src source) string {
 // the background (see readThrough). The first need titles of the catalog
 // are read first as a listing of them in the catalog's order reads them,
 // asking the addon for the pages not kept, so that a library sorted before
-// it was ever listed sorts at least those. Each title holds when it was
-// first seen in the catalog (see Item.Added). More tells that the catalog
-// was read neither to its end nor up to the most titles the library
-// lists. version is the catalog's (see CatalogVersion) as it was before
-// its pages were read. ok is false when parent is not one of the user's
-// libraries of an addon's catalog of titles: a library Polyfin stores,
-// one of collections or of music, or another folder.
+// it was ever listed sorts at least those. Each title holds its date
+// added, the one every listing tells (see FirstSeen). More tells that the
+// catalog was read neither to its end nor up to the most titles the
+// library lists. version is the catalog's (see CatalogVersion) as it was
+// before its pages were read. ok is false when parent is not one of the
+// user's libraries of an addon's catalog of titles: a library Polyfin
+// stores, one of collections or of music, or another folder.
 func (s *Service) CatalogPool(ctx context.Context, user accounts.User, parent accounts.ID, genre string, need int) (
 	page Page, version string, ok bool, err error) {
 	v, err := s.view(ctx, user)
@@ -104,34 +101,8 @@ func (s *Service) CatalogPool(ctx context.Context, user accounts.User, parent ac
 	// A pool that holds as many titles as the library lists is whole,
 	// though the catalog may list more.
 	page.More = page.More && len(page.Items) < most
-	if err := s.addedTitles(ctx, src, page.Items); err != nil {
+	if err := s.FirstSeen(ctx, user, page.Items); err != nil {
 		return Page{}, "", true, err
 	}
 	return page, version, true, nil
-}
-
-// addedTitles gives items, titles of src's catalog, when they were first
-// seen in it (see recordArrivals), in one statement.
-func (s *Service) addedTitles(ctx context.Context, src source, items []Item) error {
-	if len(items) == 0 {
-		return nil
-	}
-	rows, _ := s.db.Query(ctx, `SELECT item_id, first_seen FROM catalog_arrivals
-		WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3 AND genre = $4`,
-		src.addon.addon.ID, src.catalog.Type, src.catalog.ID, src.genre)
-	seen := make(map[accounts.ID]time.Time, len(items))
-	var id accounts.ID
-	var first time.Time
-	if _, err := pgx.ForEachRow(rows, []any{&id, &first}, func() error {
-		seen[id] = first
-		return nil
-	}); err != nil {
-		return err
-	}
-	for i := range items {
-		if first, ok := seen[items[i].ID]; ok {
-			items[i].Added = &first
-		}
-	}
-	return nil
 }

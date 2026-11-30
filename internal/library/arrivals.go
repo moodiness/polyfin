@@ -176,15 +176,7 @@ func (s *Service) Arrivals(ctx context.Context, user accounts.User, start, count
 	if err != nil {
 		return Page{}, err
 	}
-	var addonIDs []accounts.ID
-	var types, catalogs, genres []string
-	for _, l := range v.libraries {
-		if l.addon.addon.HasMusic() || own(l.addon.addon) || l.catalog.Type == "collection" || LiveCatalog(l.catalog.Type) {
-			continue
-		}
-		addonIDs, types, catalogs, genres = append(addonIDs, l.addon.addon.ID), append(types, l.catalog.Type),
-			append(catalogs, l.catalog.ID), append(genres, l.genre)
-	}
+	addonIDs, types, catalogs, genres := followedCatalogs(v)
 	if len(addonIDs) == 0 {
 		return Page{}, nil
 	}
@@ -207,6 +199,110 @@ func (s *Service) Arrivals(ctx context.Context, user accounts.User, start, count
 		return Page{}, err
 	}
 	return s.describedPage(ctx, v, ids, arrivalKinds, start, count, first)
+}
+
+// followedCatalogs are the catalogs of v's libraries whose titles
+// Polyfin follows (see the top of this file), as columns: addon,
+// catalog type, catalog and genre.
+func followedCatalogs(v view) (addonIDs []accounts.ID, types, catalogs, genres []string) {
+	for _, l := range v.libraries {
+		if l.addon.addon.HasMusic() || own(l.addon.addon) || l.catalog.Type == "collection" || LiveCatalog(l.catalog.Type) {
+			continue
+		}
+		addonIDs, types, catalogs, genres = append(addonIDs, l.addon.addon.ID), append(types, l.catalog.Type),
+			append(catalogs, l.catalog.ID), append(genres, l.genre)
+	}
+	return addonIDs, types, catalogs, genres
+}
+
+// FirstSeen gives each of items that tells no date added the date Polyfin
+// first saw it in one of the catalogs of the user's libraries, the
+// earliest of them, as its date added (Item.Added, see AddedOn), as a
+// library's listing sorted by date added gives its titles theirs (see
+// CatalogPool). Titles none of these catalogs holds keep their own: those
+// of IPTV sources and local folders, which tell when they were added. It
+// changes items in place, in one statement.
+func (s *Service) FirstSeen(ctx context.Context, user accounts.User, items []Item) error {
+	if len(items) == 0 {
+		return nil
+	}
+	v, err := s.view(ctx, user)
+	if err != nil {
+		return err
+	}
+	addonIDs, types, catalogs, genres := followedCatalogs(v)
+	if len(addonIDs) == 0 {
+		return nil
+	}
+	ids := make([]accounts.ID, len(items))
+	for i, item := range items {
+		ids[i] = item.ID
+	}
+	rows, _ := s.db.Query(ctx, `SELECT a.item_id, min(a.first_seen) FROM catalog_arrivals a
+		JOIN unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) AS l(addon_id, catalog_type, catalog_id, genre)
+			USING (addon_id, catalog_type, catalog_id, genre)
+		WHERE a.item_id = ANY($5)
+		GROUP BY a.item_id`, addonIDs, types, catalogs, genres, ids)
+	seen := make(map[accounts.ID]time.Time, len(items))
+	var id accounts.ID
+	var first time.Time
+	if _, err := pgx.ForEachRow(rows, []any{&id, &first}, func() error {
+		seen[id] = first
+		return nil
+	}); err != nil {
+		return err
+	}
+	now := s.now()
+	for i := range items {
+		if first, ok := seen[items[i].ID]; ok && items[i].Added == nil {
+			added := AddedOn(first, items[i].PremiereDate, now)
+			items[i].Added = &added
+		}
+	}
+	return nil
+}
+
+// AddedOn is the date added a catalog title first seen at first tells:
+// that day, in UTC, the day Polyfin first saw it, and within it a time
+// around noon that follows the title's release date (see releaseSecond).
+// Titles first seen the same day, as those of the catalogs' first read,
+// seconds or minutes apart page after page, then sort by that date
+// alone, as apps sort a row of the titles added last themselves, by
+// release date: the newest release latest in the day. The time of day
+// only orders; around noon, it shows the same local date as the UTC day
+// from UTC-10:00 to UTC+10:00.
+func AddedOn(first time.Time, released *time.Time, now time.Time) time.Time {
+	return first.UTC().Truncate(24 * time.Hour).Add(time.Duration(releaseSecond(released, now)) * time.Second)
+}
+
+// releaseEpoch is the first release week releaseSecond tells apart.
+var releaseEpoch = time.Date(1900, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+const (
+	// releaseWeeks are the weeks from 1900-01-01 to 2137-01-01, each of
+	// which takes a second of its own (see releaseSecond).
+	releaseWeeks = 12367
+	// releaseFirstSecond is the second of the day the first release week
+	// takes: the weeks are centered on noon, from 10:16:57 to 13:43:03, a
+	// title of no release date at 10:16:56.
+	releaseFirstSecond = 12*60*60 - releaseWeeks/2
+)
+
+// releaseSecond is the second of its first-seen day a title released on
+// released takes (see AddedOn): one second for each week from 1900-01-01
+// to its release, in UTC, from releaseFirstSecond, so that a later release
+// week takes a later second and the titles of one week share it. A
+// release before 1900 takes the first week's, one after 2136 the last
+// week's. A title without a release date, or one released after now,
+// takes the second before the first week's: sorted newest first, it comes
+// after the titles of its day that are out, as Jellyfin puts an item
+// without a date last.
+func releaseSecond(released *time.Time, now time.Time) int {
+	if released == nil || released.After(now) {
+		return releaseFirstSecond - 1
+	}
+	weeks := int(released.UTC().Sub(releaseEpoch) / (7 * 24 * time.Hour))
+	return releaseFirstSecond + min(max(weeks, 0), releaseWeeks-1)
 }
 
 // describedPage describes the titles ids from start, in order, those the

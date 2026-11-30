@@ -160,12 +160,17 @@ func versionFields(fields fieldSet) bool {
 // listingAtOnce at a time, once what their versions read from the
 // database is read for them all (see library.Service.ListingAhead and
 // analyzedAhead). A panic while describing one is raised again here, in
-// the request, as it was when they were described one by one.
+// the request, as it was when they were described one by one. Asked for
+// DateCreated, the catalog titles tell the date Polyfin first saw them in
+// their catalog (see withFirstSeen).
 func (h *Handler) listDtos(r *http.Request, user accounts.User, items []library.Item, fields fieldSet, state userState) []BaseItemDto {
 	if fields.has("ChildCount") || fields.has("RecursiveItemCount") {
 		// A series listed from its catalog counts its seasons and episodes
 		// once Polyfin knows its description.
 		items = h.Library.KnownContents(r.Context(), user, items)
+	}
+	if fields.has("DateCreated") {
+		items = h.withFirstSeen(r.Context(), user, items)
 	}
 	result := make([]BaseItemDto, len(items))
 	if len(items) < 2 || !versionFields(fields) {
@@ -201,6 +206,40 @@ func (h *Handler) listDtos(r *http.Request, user accounts.User, items []library.
 		panic(panicked)
 	}
 	return result
+}
+
+// withFirstSeen is items, the catalog titles among them, movies, series
+// and videos, telling the date Polyfin first saw them in a catalog of the
+// user's libraries as their date added (see library.Service.FirstSeen and
+// library.AddedOn), so that a title tells one date added in every
+// listing and in its details. Those that tell one already, given by a
+// listing sorted by date added or their IPTV source or local folder, keep
+// it. It reads them in one statement, and changes a copy of items. When
+// they cannot be read, items keep their dates.
+func (h *Handler) withFirstSeen(ctx context.Context, user accounts.User, items []library.Item) []library.Item {
+	if !slices.ContainsFunc(items, func(item library.Item) bool {
+		return item.Added == nil && (item.Kind == library.KindMovie || item.Kind == library.KindSeries || item.Kind == library.KindVideo)
+	}) {
+		return items
+	}
+	dated := slices.Clone(items)
+	if err := h.Library.FirstSeen(ctx, user, dated); err != nil {
+		h.Logger.Debug("The dates titles were first seen could not be read", "error", err)
+		return items
+	}
+	return dated
+}
+
+// sortListed sorts items as the request asks (see sortItems), a sort by
+// DateCreated by the dates added the answer tells (see withFirstSeen), so
+// that the dates a listing tells follow its order. It returns the sorted
+// items, dated when the sort asked for it.
+func (h *Handler) sortListed(r *http.Request, user accounts.User, items []library.Item, state userState) []library.Item {
+	if slices.ContainsFunc(listQuery(r, "sortBy"), func(key string) bool { return strings.EqualFold(key, "DateCreated") }) {
+		items = h.withFirstSeen(r.Context(), user, items)
+	}
+	sortItems(r, items, state)
+	return items
 }
 
 // analyzedAhead reads, under ctx, the analyses of the versions known of
@@ -644,13 +683,12 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 			h.narrowedListing(w, r, user, names, start, limit)
 			return
 		}
-		if randomTitles(r) {
-			h.randomListing(w, r, user, start, limit)
-			return
-		}
 		// Other listings without a folder are whole-server listings,
-		// which remote catalogs cannot answer.
-		writeJSON(w, http.StatusOK, QueryResult{Items: []BaseItemDto{}, StartIndex: start})
+		// which remote catalogs cannot answer: some are answered from the
+		// user's libraries (see parentlessListing), the others with none.
+		if !h.parentlessListing(w, r, user, stateFilter{}, start, limit) {
+			writeJSON(w, http.StatusOK, QueryResult{Items: []BaseItemDto{}, StartIndex: start})
+		}
 		return
 	}
 	genre, ok := h.genreFilter(r, user, parent)
@@ -728,7 +766,7 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 			h.internalError(w, r, err)
 			return
 		}
-		sortItems(r, page.Items, state)
+		page.Items = h.sortListed(r, user, page.Items, state)
 	}
 	items, err := h.dtos(r, user, page.Items, fields, keep)
 	if err != nil {
@@ -833,12 +871,32 @@ func (h *Handler) latest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !hasParent || limit == 0 {
+	if limit == 0 {
 		writeJSON(w, http.StatusOK, []BaseItemDto{})
 		return
 	}
+	configuration, err := h.userConfiguration(r.Context(), user.ID)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
 	var items []library.Item
-	if folder, err := h.Library.MusicFolder(r.Context(), user, parent); err != nil {
+	// lists are the libraries' latest, for a listing without a library.
+	var lists [][]library.Item
+	if !hasParent {
+		// Without a library, the latest of each in turn (see
+		// latestAcross); without types, titles only, as Jellyfin leaves
+		// folders out then.
+		keep := itemTypeFilter(r)
+		if len(listQuery(r, "includeItemTypes")) == 0 {
+			keep = func(item library.Item) bool { return titleKind(item.Kind) }
+		}
+		if lists, err = h.latestAcross(r.Context(), user, configuration.LatestItemsExcludes, keep, limit); err != nil {
+			h.browseError(w, r, err)
+			return
+		}
+		items = slices.Concat(lists...)
+	} else if folder, err := h.Library.MusicFolder(r.Context(), user, parent); err != nil {
 		h.internalError(w, r, err)
 		return
 	} else if folder {
@@ -875,11 +933,6 @@ func (h *Handler) latest(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
-	configuration, err := h.userConfiguration(r.Context(), user.ID)
-	if err != nil {
-		h.internalError(w, r, err)
-		return
-	}
 	// Like Jellyfin, a user who hides played titles among the latest (a new
 	// user does) only sees the unplayed ones, unless isPlayed asks.
 	played, explicit := boolQuery(r, "isPlayed")
@@ -888,7 +941,14 @@ func (h *Handler) latest(w http.ResponseWriter, r *http.Request) {
 	}
 	if explicit {
 		items = slices.DeleteFunc(items, func(item library.Item) bool { return state.of(item).Played != played })
+		for i := range lists {
+			lists[i] = slices.DeleteFunc(lists[i], func(item library.Item) bool { return state.of(item).Played != played })
+		}
 	}
+	if !hasParent {
+		items = distinct(interleaved(lists))
+	}
+	items = items[:min(len(items), limit)]
 	writeJSON(w, http.StatusOK, h.listDtos(r, user, items, requestedFields(r), state))
 	h.listRowAhead(r.Context(), user, items)
 }
@@ -990,6 +1050,8 @@ func (h *Handler) item(w http.ResponseWriter, r *http.Request) {
 	// The cast shows the photos Polyfin keeps of the people the title
 	// gives none of, and has those without one looked up on TMDB.
 	item.People = h.Library.CastPhotos(r.Context(), user, item.People)
+	// A catalog title tells the date added its listings tell.
+	item = h.withFirstSeen(r.Context(), user, []library.Item{item})[0]
 	dto := h.newItemDto(item, requestedFields(r), true, state)
 	h.addTasteTagline(r.Context(), user, &dto, item)
 	h.addMediaSources(r, user, &dto, item, id, true)

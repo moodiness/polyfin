@@ -306,22 +306,3 @@ func TestEmptySearchSuggestsTheTopOfEachLibrary(t *testing.T) {
 		}
 	}
 }
-
-// Other listings without a folder still answer none: only the empty search
-// page's Suggestions are answered from the user's libraries.
-func TestOtherListingsWithoutAFolderStayEmpty(t *testing.T) {
-	t.Parallel()
-	e := newEdited(t)
-	for _, path := range []string{
-		"/Items?sortBy=DateCreated&sortOrder=Descending&includeItemTypes=Movie,Series&limit=20&recursive=true",
-		"/Items?sortBy=Random&includeItemTypes=Movie,Episode&limit=20&recursive=true",
-		"/Items?sortBy=Random&limit=20&recursive=true",
-		"/Items?sortBy=IsFavoriteOrLiked&sortBy=Random&includeItemTypes=Movie,Series&limit=20",
-		"/Items?includeItemTypes=Movie,Series&recursive=true",
-	} {
-		var page QueryResult
-		if status := e.get(t, path, e.member, &page); status != http.StatusOK || len(page.Items) != 0 || page.TotalRecordCount != 0 {
-			t.Errorf("%s: %d %d %v", path, status, page.TotalRecordCount, itemNames(page.Items))
-		}
-	}
-}

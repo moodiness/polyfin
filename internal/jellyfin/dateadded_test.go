@@ -20,6 +20,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/localfiles"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -48,16 +49,19 @@ func checkAdded(t *testing.T, where string, items []BaseItemDto, added map[strin
 // provider gives, the one its library sorts by date added by: in the
 // library's default listing, its listing sorted by date added, its latest
 // and on its page. A movie the provider gives no date tells its premiere
-// date, and sorts by it; one without a year either has no date.
+// date, and sorts by it, once it is out: one to come, as one without a
+// year either, tells no date and sorts last in descending order.
 func TestStoredTitlesTellTheDateTheySortBy(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t, 10)
 	member := s.user("member", nil)
 	token := s.signIn("member", "tv")
 	on, off := true, false
-	movies := []sortedMovie{{"Alpha", "1700000300", "2001", "7"}, {"Bravo", "1700000100", "2002", "7"}, {"Charlie", "", "2030", "7"},
-		{"Delta", "1700000200", "2004", "7"}, {"Echo", "", "", "7"}}
-	added := map[string]time.Time{"Charlie": time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)}
+	// Charlie's only date is a premiere a few years to come, whatever the
+	// year the test runs in.
+	movies := []sortedMovie{{"Alpha", "1700000300", "2001", "7"}, {"Bravo", "1700000100", "2002", "7"},
+		{"Charlie", "", strconv.Itoa(time.Now().Year() + 4), "7"}, {"Delta", "1700000200", "2004", "7"}, {"Echo", "", "", "7"}}
+	added := map[string]time.Time{}
 	for _, m := range movies {
 		if seconds, err := strconv.ParseInt(m.added, 10, 64); err == nil {
 			added[m.name] = time.Unix(seconds, 0)
@@ -88,8 +92,9 @@ func TestStoredTitlesTellTheDateTheySortBy(t *testing.T) {
 	checkAdded(t, "default listing", listed, added)
 	sorted := listing(url.Values{"SortBy": {"DateCreated,SortName"}, "SortOrder": {"Descending"}})
 	checkAdded(t, "sorted by date added", sorted, added)
-	if got, want := itemNames(sorted), []string{"Charlie", "Alpha", "Delta", "Bravo", "Echo"}; !slices.Equal(got, want) {
-		t.Errorf("sorted by date added: %v, want %v", got, want)
+	if got := itemNames(sorted); len(got) != 5 || !slices.Equal(got[:3], []string{"Alpha", "Delta", "Bravo"}) ||
+		!slices.Contains(got[3:], "Charlie") || !slices.Contains(got[3:], "Echo") {
+		t.Errorf("sorted by date added: %v, want Alpha, Delta, Bravo, then Charlie and Echo", got)
 	}
 	var latest []BaseItemDto
 	if status := s.get(t, "/Items/Latest?"+url.Values{"ParentId": {library}, "Fields": {"DateCreated"}}.Encode(), token, &latest); status != http.StatusOK {
@@ -241,7 +246,8 @@ func TestStoredSeriesShareTheirDateAdded(t *testing.T) {
 
 // An addon's library sorted by date added shows, as each title's
 // DateCreated, when Polyfin first saw it in the catalog, the date it
-// sorts by, rather than its premiere date.
+// sorts by, rather than its premiere date: that day, at a time that
+// follows the title's release date (see library.AddedOn).
 func TestAddonTitlesTellTheDateTheySortBy(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t, 10)
@@ -288,13 +294,18 @@ func TestAddonTitlesTellTheDateTheySortBy(t *testing.T) {
 		t.Fatalf("%d titles", len(page.Items))
 	}
 	for i, item := range page.Items {
-		want, ok := seen[mustID(t, item.Id)]
+		first, ok := seen[mustID(t, item.Id)]
+		var premiere *time.Time
+		if item.PremiereDate != nil {
+			premiere = new(time.Time(*item.PremiereDate))
+		}
+		want := library.AddedOn(first, premiere, time.Now())
 		if !ok || item.DateCreated == nil || !time.Time(*item.DateCreated).Equal(want) {
-			t.Errorf("%s added %v, first seen %v", item.Name, item.DateCreated, want)
+			t.Errorf("%s added %v, first seen %v, want %v", item.Name, item.DateCreated, first, want)
 			continue
 		}
 		if i > 0 && want.After(time.Time(*page.Items[i-1].DateCreated)) {
-			t.Errorf("%s, first seen %v, after %s", item.Name, want, page.Items[i-1].Name)
+			t.Errorf("%s, added %v, after %s", item.Name, want, page.Items[i-1].Name)
 		}
 	}
 }
