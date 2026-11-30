@@ -105,11 +105,15 @@ func playsAsVOD(key string) bool {
 	return strings.HasPrefix(key, "vod:") || strings.HasPrefix(key, "ep:") || strings.HasPrefix(key, "gep:")
 }
 
+// groupedAway joins, as m, the members of a source's groups other than
+// their face: the titles catalogs and counts leave out.
+const groupedAway = `iptv_title_members m JOIN iptv_title_groups g
+	ON g.addon_id = m.addon_id AND g.type = m.type AND g.tmdb = m.tmdb AND g.face <> m.key`
+
 // notGroupedAway selects, for t, the titles a catalog lists: all but the
-// members of a group other than its face.
-const notGroupedAway = `NOT EXISTS (SELECT 1 FROM iptv_title_members m JOIN iptv_title_groups g
-	ON g.addon_id = m.addon_id AND g.type = m.type AND g.tmdb = m.tmdb
-	WHERE m.addon_id = t.addon_id AND m.type = t.type AND m.key = t.key AND g.face <> t.key)`
+// members of a group other than its face (see groupedAway).
+const notGroupedAway = `NOT EXISTS (SELECT 1 FROM ` + groupedAway + `
+	WHERE m.addon_id = t.addon_id AND m.type = t.type AND m.key = t.key)`
 
 // groupOfFace joins, as g, the group t is the face of, if any.
 const groupOfFace = ` LEFT JOIN iptv_title_groups g ON g.addon_id = t.addon_id AND g.type = t.type AND g.tmdb = t.tmdb AND g.face = t.key`
