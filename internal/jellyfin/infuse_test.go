@@ -219,12 +219,18 @@ func TestInfuseDirectPlaysTheFileWithItsSubtitlesEmbedded(t *testing.T) {
 
 	// Limits decide Infuse's play as another app's: converted down to the
 	// bitrate limit, or with the sound converted; a version taller than
-	// the quality group is not offered.
+	// the quality group is not offered. Converting the video down needs
+	// FFmpeg's encoders: a run without FFmpeg, as the macOS job is, has
+	// none, and every app is then told no stream plays.
+	converted := "/master.m3u8"
+	if os.Getenv("POLYFIN_TEST_FFMPEG") == "" {
+		converted = "none: NoCompatibleStream"
+	}
 	for _, limit := range []struct {
 		name, want string
 		change     func(*accounts.UserChanges)
 	}{
-		{"above the user's bitrate limit", "/master.m3u8", func(c *accounts.UserChanges) { c.MaxBitrate = new(2_000_000) }},
+		{"above the user's bitrate limit", converted, func(c *accounts.UserChanges) { c.MaxBitrate = new(2_000_000) }},
 		{"above the user's quality group", "none: NoCompatibleStream", func(c *accounts.UserChanges) { c.MaxBitrate, c.QualityGroup = new(0), new(720) }},
 		{"sound converted", "/master.m3u8", func(c *accounts.UserChanges) { c.QualityGroup, c.ConvertSound = new(0), new(true) }},
 	} {
