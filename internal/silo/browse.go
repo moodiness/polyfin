@@ -1161,6 +1161,19 @@ type itemDetail struct {
 	TvdbID        string         `json:"tvdb_id,omitempty"`
 	UserData      *rollup        `json:"user_data,omitempty"`
 	UserRating    *int64         `json:"user_rating,omitempty"`
+	EpisodeOrder  *episodeOrder  `json:"episode_order,omitempty"`
+}
+
+// episodeOrder is the contract's SeriesEpisodeOrder: the order of episodes
+// an administrator chose for a series, which Silo's apps may name on its
+// page.
+type episodeOrder struct {
+	Provider          string `json:"provider"`
+	OrderID           string `json:"order_id"`
+	OrderName         string `json:"order_name"`
+	Layout            string `json:"layout"`
+	FileOrder         string `json:"file_order"`
+	CustomArrangement bool   `json:"custom_arrangement"`
 }
 
 type rating struct {
@@ -1232,8 +1245,34 @@ func (s *Server) catalogItem(w http.ResponseWriter, r *http.Request, v viewer) {
 	}
 	if i.Type == "Series" {
 		detail.SeasonCount, detail.EpisodeCount = i.ChildCount, i.RecursiveItemCount
+		detail.EpisodeOrder = s.episodeOrderOf(r, v, i)
 	}
 	writeJSON(w, http.StatusOK, detail)
+}
+
+// episodeOrderOf names the order of episodes of the series i: the TMDB
+// episode group it shows in (see library's episodeorder.go), by TMDB's
+// identifier and name of it, with the group's own seasons. Addons find
+// the episodes' streams by their numbers as aired, the provider's default
+// order, and nothing is arranged by hand. It is nil for a series shown as
+// aired, and when its order cannot be read, which leaves only its name
+// out of the page.
+func (s *Server) episodeOrderOf(r *http.Request, v viewer, i item) *episodeOrder {
+	if s.options.EpisodeGroups == nil {
+		return nil
+	}
+	id, err := accounts.ParseID(i.Id)
+	if err != nil {
+		return nil
+	}
+	group, err := s.options.EpisodeGroups(r.Context(), v.user, id)
+	if err != nil && r.Context().Err() == nil {
+		s.options.Logger.Warn("The episode order of a series could not be read", "series", i.Id, "error", err)
+	}
+	if group == nil {
+		return nil
+	}
+	return &episodeOrder{Provider: "tmdb", OrderID: group.ID, OrderName: group.Name, Layout: "seasons"}
 }
 
 // catalogVersions lists a title's versions.

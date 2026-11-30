@@ -566,6 +566,24 @@ type EpisodeOrder struct {
 	Lookup string
 }
 
+// ShownEpisodeGroup returns the TMDB episode group the series the user
+// sees as id shows in, as its listings take it and as long as they wait
+// for it (see layoutOf); nil while it shows as aired.
+func (s *Service) ShownEpisodeGroup(ctx context.Context, user accounts.User, id accounts.ID) (*tmdb.EpisodeGroup, error) {
+	// Without a TMDB key every series shows as aired.
+	o := s.Overrides(id)
+	groupType, ok := displayOrders[valueOf(o.DisplayOrder)]
+	if !ok || !s.tmdb.Enabled() {
+		return nil, nil
+	}
+	_, meta, err := s.orderedSeries(ctx, user, id)
+	if err != nil {
+		return nil, err
+	}
+	group, _ := s.episodeGroup(ctx, meta, groupType, valueOf(o.EpisodeGroup))
+	return group, nil
+}
+
 // orderOf returns the order the overrides o set.
 func orderOf(o Overrides) EpisodeOrder {
 	return EpisodeOrder{DisplayOrder: valueOf(o.DisplayOrder), Group: valueOf(o.EpisodeGroup),

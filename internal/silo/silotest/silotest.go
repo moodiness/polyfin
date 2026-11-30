@@ -117,7 +117,8 @@ func CheckCapabilities(data []byte) error {
 }
 
 // sessionID is a session identifier as the Apple app takes one: a UUID
-// in lower case (PlaybackSessionBridge.playbackSessionSuffix).
+// in lower case (APIv2Client.playbackSessionSuffix,
+// Networking/APIv2/APIv2Client+Playback.swift).
 var sessionID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // The deliveries the Apple app plays (PlaybackProtocolV3Models.swift,
@@ -215,6 +216,12 @@ func checkPlan(c *checker, p object, session string, files []string) {
 		"available_qualities": "a"})
 	if p["protocol_version"] != float64(3) {
 		c.fail("plan protocol_version %v", p["protocol_version"])
+	}
+	// The contract requires the transport of the plan's media (PlaybackPlan
+	// media_transport): regular, the address the app saved, or direct, a
+	// path the app opens to Silo's own engine. Neither app reads it yet.
+	if t := p["media_transport"]; t != "regular" && t != "direct" {
+		c.fail("plan media_transport %v is neither regular nor direct", t)
 	}
 	if id, _ := p["plan_id"].(string); id == "" {
 		c.fail("no plan_id")

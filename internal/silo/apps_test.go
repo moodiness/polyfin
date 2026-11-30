@@ -561,8 +561,9 @@ func TestEpisodeCardsCarryTheirParentsArtwork(t *testing.T) {
 // keys the contract requires: no reset of an Apple push installation, no
 // Discover rows of requests, no box sets in a library or a search, and
 // the members the contract added since, all off or empty: no notification
-// channels of plugins and no stable sign-in callback among them. The
-// rating sources are not shown.
+// channels of plugins, no stable sign-in callback, no lists of an MDBList
+// account and no accounts that lose their way in without passwords among
+// them. The rating sources are not shown.
 func TestDocumentsSayWhatPolyfinDoesNotOffer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, browsing)
@@ -574,7 +575,9 @@ func TestDocumentsSayWhatPolyfinDoesNotOffer(t *testing.T) {
 		{"/api/v2/settings/contract/capabilities", "supports_overlay_images"}, {"/api/v2/settings/overlay-config", "images"},
 		{"/api/v2/settings/overlay-config", "image_uploads_available"}, {"/api/v2/notifications/capabilities", "series.bulk_mute"},
 		{"/api/v2/capabilities/ratings", "sources"}, {"/api/v2/notifications/capabilities", "plugin_destinations.available"},
-		{"/api/v2/auth/oauth/capabilities", "stable_callback"}} {
+		{"/api/v2/auth/oauth/capabilities", "stable_callback"}, {"/api/v2/collections/capabilities", "mdblist_account_lists"},
+		{"/api/v2/collections/capabilities", "mdblist_account_lists_connectable"},
+		{"/api/v2/auth/external-sign-in/capabilities", "local_password_off_accounts"}} {
 		var doc map[string]any
 		w := h.do(http.MethodGet, tc.path, nil)
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &doc) != nil {

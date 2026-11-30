@@ -190,7 +190,8 @@ func (s *Server) personalCollections(w http.ResponseWriter, _ *http.Request, _ v
 }
 
 // collectionCapabilities tells the apps personal collections are not
-// supported.
+// supported, nor the lists of an MDBList account a profile connects:
+// Polyfin connects none.
 func (s *Server) collectionCapabilities(w http.ResponseWriter, _ *http.Request, _ viewer) {
 	type timeZone struct {
 		Abbreviation string `json:"abbreviation"`
@@ -217,6 +218,8 @@ func (s *Server) collectionCapabilities(w http.ResponseWriter, _ *http.Request, 
 		Imports                   bool     `json:"imports"`
 		ItemReorder               bool     `json:"item_reorder"`
 		LoginSharing              bool     `json:"login_sharing"`
+		AccountLists              bool     `json:"mdblist_account_lists"`
+		AccountListsConnectable   bool     `json:"mdblist_account_lists_connectable"`
 		ListSearch                bool     `json:"mdblist_search"`
 		PosterCollages            bool     `json:"poster_collages"`
 		PreviewPosters            bool     `json:"preview_posters"`

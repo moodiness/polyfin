@@ -635,6 +635,7 @@ type (
 		Claims                 claimsPlan     `json:"claims"`
 		Subtitle               subtitlePlan   `json:"subtitle"`
 		SubtitleFidelityPolicy string         `json:"subtitle_fidelity_policy"`
+		MediaTransport         string         `json:"media_transport"`
 		Transformations        []struct{}     `json:"transformations"`
 		AppliedQuirks          []struct{}     `json:"applied_quirks"`
 		RuntimeCorrections     []string       `json:"runtime_corrections"`
@@ -842,7 +843,11 @@ func (s *Server) decide(ctx context.Context, found *session, info playbackInfo, 
 		Timeline: timelinePlan{PlayerStart: found.position, CanSeekAnywhere: true, SeekRestoration: "player_position"},
 		Subtitle: subtitlePlan{Mode: "off", Inventory: []subtitleRow{}}, SubtitleFidelityPolicy: "compatible", ExpiresAt: instant(found.expires),
 		Transformations: []struct{}{}, AppliedQuirks: []struct{}{}, RuntimeCorrections: []string{}, AvailableQualities: []qualityRung{},
-		DegradationWarnings: []struct{}{}, RequestedMediaFileID: found.file, EffectiveMediaFileID: found.file}
+		DegradationWarnings: []struct{}{}, RequestedMediaFileID: found.file, EffectiveMediaFileID: found.file,
+		// The media comes from the address the app saved: Polyfin has no
+		// direct path, and answers an app asking for it (media_transport
+		// direct) as Silo answers a device not enrolled in one.
+		MediaTransport: "regular"}
 	if id, err := accounts.ParseID(source.Id); err == nil {
 		number, err := s.numbers.number(ctx, id)
 		if err != nil {
@@ -1466,7 +1471,9 @@ func (s *Server) original(w http.ResponseWriter, r *http.Request, v viewer) {
 // repackaged plan under the names Silo gives them (see renditions.go):
 // master.m3u8, which with silo_rendition answers the video playlist or a
 // subtitle rendition's, and segment/{name}, the Jellyfin API's segments of
-// the play session's stream.
+// the play session's stream. Polyfin's addresses carry no silo_transport:
+// one the app sends anyway is served as if absent, as Silo serves it for
+// a session without a recorded transport.
 func (s *Server) converted(w http.ResponseWriter, r *http.Request, v viewer) {
 	found, ok := s.media(w, r, v)
 	if !ok {

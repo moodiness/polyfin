@@ -311,3 +311,52 @@ func TestTheAppleAppFetchesOnlyTheStreamsAddresses(t *testing.T) {
 		}
 	}
 }
+
+// Polyfin has no direct path to its media: a plan's media comes from the
+// address the app saved (media_transport regular), even to an app that
+// asks for the direct path or offers transport markers, and its addresses
+// carry no silo_transport. One an app sends anyway is served as if absent.
+func TestMediaComesFromTheSavedAddress(t *testing.T) {
+	t.Parallel()
+	h := renditionVersion(t)
+	file := h.file()
+	markers := map[string]any{"deliveries": map[string]any{"hls": map[string]any{"enabled": true, "features": []string{"hls_transport_marker_v1"}}}}
+	w := h.startAnswer(map[string]any{"client_features": renditionFeatures, "quality_preference": "720p", "subtitle_track_index": 2,
+		"media_transport": "direct", "client_playback_context": markers})
+	d := decided(t, "the start", w, http.StatusCreated, file)
+	transport := func(label string, w *httptest.ResponseRecorder) {
+		t.Helper()
+		var plan struct {
+			Plan struct {
+				MediaTransport string `json:"media_transport"`
+				Stream         struct {
+					URL string `json:"url"`
+				} `json:"stream"`
+			} `json:"playback_plan"`
+		}
+		if json.Unmarshal(w.Body.Bytes(), &plan) != nil || plan.Plan.MediaTransport != "regular" ||
+			strings.Contains(plan.Plan.Stream.URL, "silo_transport") {
+			t.Errorf("%s: %s", label, w.Body)
+		}
+	}
+	transport("the start", w)
+	if d.Plan.Delivery != converted {
+		t.Fatalf("plan: %s", w.Body)
+	}
+	base := d.Plan.Stream.URL[:strings.LastIndex(d.Plan.Stream.URL, "/")+1]
+	for _, path := range []string{"master.m3u8", "master.m3u8?silo_rendition=video", "master.m3u8?silo_rendition=subtitles&silo_track=5",
+		"segment/0.mp4", "segment/sub_5_1.vtt"} {
+		marked := path + "?silo_transport=gen-1"
+		if strings.Contains(path, "?") {
+			marked = path + "&silo_transport=gen-1"
+		}
+		plain, got := h.get(t, base+path), h.get(t, base+marked)
+		if plain.Code != http.StatusOK || got.Code != plain.Code || got.Body.String() != plain.Body.String() {
+			t.Errorf("%s: %d %q, without the marker %d %q", marked, got.Code, got.Body, plain.Code, plain.Body)
+		}
+	}
+	replanned := h.replanWith(d.SessionID, "direct-1", map[string]any{"quality_preference": "1080p", "media_transport": "direct",
+		"client_playback_context": markers})
+	decided(t, "the replan", replanned, http.StatusOK, file)
+	transport("the replan", replanned)
+}
