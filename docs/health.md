@@ -224,7 +224,7 @@ A host answers the same small file, such as an error video, for several differen
 It then says what to check: "This often means the account at that service needs attention (a password change, a subscription, a limit reached), or that the service is down: check it on its site". A changed password, an expired subscription or a daily limit makes some services answer every link with such a video.
 
 - It shows from the third file answered with that size within 10 minutes. One file answered with another size is no problem.
-- It goes as soon as the host answers a file of its own size, and the versions refused meanwhile are tried again at once.
+- It goes as soon as the host answers a file of its own size, and the versions refused meanwhile are tried again at once. Until then, each is left out for a minute after it was refused, then asked at its next play, preparation or preload, and plays if the host answers its file by then, as a host in front of several services does once a file is ready. Nothing asks the host on its own.
 - **Content › Versions** shows it too, on the versions from that host.
 
 ### Collation version changed

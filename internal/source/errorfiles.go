@@ -75,9 +75,11 @@ type misfit struct {
 // errorRepeat different files within errorWindow. An answer that is not,
 // to the first answer of a file whose addon announced its size, counts as
 // a size announced wrong in that addon's record (see noteSize), unless
-// announcer is empty; one that is takes back what the earlier ones of the
-// same size counted, so that an outage never makes an addon's sizes
-// untrusted. The host is told from errorFiles files on.
+// announcer is empty or the file already counted so, whichever source
+// object answered it then, as one forgotten since (see Forget); one that
+// is takes back what the earlier ones of the same size counted, so that
+// an outage never makes an addon's sizes untrusted. The host is told from
+// errorFiles files on.
 func (c *Cache) noteMisfit(host string, id accounts.ID, link string, size int64, announcer string) bool {
 	now := c.now()
 	c.learned.Lock()
@@ -97,7 +99,8 @@ func (c *Cache) noteMisfit(host string, id accounts.ID, link string, size int64,
 		m.files[id] = misfit{at: now, link: link}
 	}
 	if len(m.files) < errorRepeat {
-		if announcer != "" {
+		if announcer != "" && !c.misfitCounted[id] {
+			c.misfitCounted[id] = true
 			f := m.files[id]
 			f.counted = announcer
 			m.files[id] = f

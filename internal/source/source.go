@@ -121,6 +121,14 @@ var errWrongRange = errors.New("unexpected range")
 // naming another file. Its body is not read as the file's.
 var errOtherFile = errors.New("an answer of another size than the file")
 
+// ErrErrorFile reports an answer of another size than the file that is too
+// small for a video and far under the file's own size: the short video a
+// host answers while a file is not ready or its service is down, whether
+// or not it answers it for other files too (see ErrorFiles). It tells the
+// host's state of the moment, not the link: once ready, the link may
+// answer its file.
+var ErrErrorFile = fmt.Errorf("%w, too small for a video", errOtherFile)
+
 // ErrNoAnswer reports a source that sent no headers in time: a host that
 // is slow, as one that prepares the file before it answers, or that
 // accepts connections and says nothing. It is an ErrUnavailable once the
@@ -324,11 +332,14 @@ type Cache struct {
 	// hosts and sizes are what the cache learned of hosts and of the sizes
 	// addons announce, under their own lock, taken with a source's or
 	// slotsMu; uncounted the sources whose answer counted in an addon's
-	// record was taken back, as a host's error file (see noteMisfit).
-	learned   sync.Mutex
-	hosts     map[string]*hostState
-	sizes     map[string]*sizeRecord
-	uncounted map[accounts.ID]bool
+	// record was taken back, as a host's error file, and misfitCounted
+	// those whose misfit counted once in an addon's record, whichever
+	// source object answered it (see noteMisfit).
+	learned       sync.Mutex
+	hosts         map[string]*hostState
+	sizes         map[string]*sizeRecord
+	uncounted     map[accounts.ID]bool
+	misfitCounted map[accounts.ID]bool
 	// recovered is told the sources refused for a host's error file once
 	// the host answers its files again (see OnRecovered).
 	recoveredMu sync.Mutex
@@ -368,8 +379,8 @@ func New(dir string, policy func() Policy, opener Opener, logger *slog.Logger) (
 		headerTimeout: headerTimeout, stallTimeout: stallTimeout, recoveryTimeout: recoveryTimeout, starveAfter: starveAfter,
 		linger: lingerDelay, attachedLinger: attachedLinger, connections: maxConnections, hostConnections: hostConnections,
 		sources: map[accounts.ID]*Source{}, chunks: map[chunkKey]*chunkUse{},
-		hosts: map[string]*hostState{}, sizes: map[string]*sizeRecord{}, uncounted: map[accounts.ID]bool{}, slots: map[string]*hostSlots{},
-		stop: make(chan struct{}), sleep: pause}
+		hosts: map[string]*hostState{}, sizes: map[string]*sizeRecord{}, uncounted: map[accounts.ID]bool{}, misfitCounted: map[accounts.ID]bool{},
+		slots: map[string]*hostSlots{}, stop: make(chan struct{}), sleep: pause}
 	c.free = func() (int64, bool) {
 		free, _, _, ok := diskspace.Measure(c.dir)
 		return free, ok
@@ -539,6 +550,19 @@ func (c *Cache) Discard(id accounts.ID) bool {
 	}
 	c.discardLocked(s)
 	return true
+}
+
+// Forget removes what the cache holds of the source of id now, or once
+// its last reader releases it, as a short clip its host answered in place
+// of the file: the next Open after them asks the host again, which may
+// answer the file by then.
+func (c *Cache) Forget(id accounts.ID) {
+	c.mu.Lock()
+	s := c.sources[id]
+	c.mu.Unlock()
+	if s != nil {
+		c.forget(s)
+	}
 }
 
 // discardLocked removes what the cache holds of source s, which no reader
@@ -1616,24 +1640,26 @@ func (s *Source) learnLocked(host string, status int, total int64, contentType s
 	announced := total >= 0 && s.size < 0 && s.origin.Size > 0 && s.origin.Announcer != "" && !s.sizeChecked
 	// Trusted as before this answer counts.
 	trusted := announced && s.cache.sizeTrusted(s.origin.Announcer)
+	// other is the error an answer is refused with (see noteAnswer).
+	other := errOtherFile
 	if total >= 0 {
 		var errorFile bool
-		if errorFile, recovered = s.noteAnswer(cmp.Or(host, s.host()), total); errorFile {
-			return nil, recovered, fmt.Errorf("%w: %d bytes, the error file its host answers for other files", errOtherFile, total)
+		if errorFile, recovered, other = s.noteAnswer(cmp.Or(host, s.host()), total); errorFile {
+			return nil, recovered, fmt.Errorf("%w: %d bytes, the error file its host answers for other files", other, total)
 		}
 	}
 	if total >= 0 && s.size >= 0 && total != s.size {
-		return nil, recovered, fmt.Errorf("%w: %d bytes, not %d", errOtherFile, total, s.size)
+		return nil, recovered, fmt.Errorf("%w: %d bytes, not %d", other, total, s.size)
 	}
 	if analyzed := s.origin.Analyzed; total >= 0 && s.size < 0 && analyzed > 0 && !nearSize(total, analyzed) {
-		return nil, recovered, fmt.Errorf("%w: %d bytes, not the %d analyzed", errOtherFile, total, analyzed)
+		return nil, recovered, fmt.Errorf("%w: %d bytes, not the %d analyzed", other, total, analyzed)
 	}
 	otherThanKept := total >= 0 && s.size < 0 && s.pending != nil && total != s.kept.Size
 	if otherThanKept && s.origin.Size > 0 && nearSize(s.kept.Size, s.origin.Size) && !nearSize(total, s.origin.Size) {
-		return nil, recovered, fmt.Errorf("%w: %d bytes, not the %d kept, which its addon announced", errOtherFile, total, s.kept.Size)
+		return nil, recovered, fmt.Errorf("%w: %d bytes, not the %d kept, which its addon announced", other, total, s.kept.Size)
 	}
 	if announced {
-		if err := s.checkAnnounced(total, trusted); err != nil {
+		if err := s.checkAnnounced(total, trusted, other); err != nil {
 			return nil, recovered, err
 		}
 	}
@@ -1660,20 +1686,21 @@ func (s *Source) learnLocked(host string, status int, total int64, contentType s
 	return dropped, recovered, nil
 }
 
-// noteAnswer tells the cache what size host answered for the source, and
+// noteAnswer tells the cache what size host answered for the source,
 // reports whether it is the error file the host answers for other files
-// (see noteMisfit): an answer too small for a video (errorMost), far
-// under the size the file is known or expected to have (errorShare), its
-// analyzed, announced or kept one, that the addon does not announce, is
-// noted as a misfit, and one of that size as the file's (see noteFit). A
-// misfit that is not the host's error file counts against the addon's
-// announced sizes as a first answer would. The
-// source's lock is held.
-func (s *Source) noteAnswer(host string, total int64) (bool, recovery) {
+// (see noteMisfit), and tells the error to refuse it with: ErrErrorFile
+// for an answer shaped as an error file, errOtherFile otherwise. An
+// answer too small for a video (errorMost), far under the size the file
+// is known or expected to have (errorShare), its analyzed, announced or
+// kept one, that the addon does not announce, is noted as a misfit, and
+// one of that size as the file's (see noteFit). A misfit that is not the
+// host's error file counts against the addon's announced sizes as a first
+// answer would. The source's lock is held.
+func (s *Source) noteAnswer(host string, total int64) (bool, recovery, error) {
 	expected := s.expectedSize()
 	switch {
 	case expected <= 0:
-		return false, recovery{}
+		return false, recovery{}, errOtherFile
 	case total <= errorMost && total < expected/errorShare && (s.origin.Size <= 0 || !nearSize(total, s.origin.Size)):
 		announcer := ""
 		if s.size < 0 && s.origin.Size > 0 && s.origin.Announcer != "" && !s.sizeNoted {
@@ -1683,11 +1710,11 @@ func (s *Source) noteAnswer(host string, total int64) (bool, recovery) {
 		if announcer != "" && !errorFile {
 			s.sizeNoted = true
 		}
-		return errorFile, recovery{}
+		return errorFile, recovery{}, ErrErrorFile
 	case total == s.size || s.size < 0 && nearSize(total, expected):
-		return false, s.cache.noteFit(host, total)
+		return false, s.cache.noteFit(host, total), errOtherFile
 	}
-	return false, recovery{}
+	return false, recovery{}, errOtherFile
 }
 
 // expectedSize is the size the source's file is known to have, else the
@@ -1715,19 +1742,20 @@ func (s *Source) Learned() <-chan struct{} {
 }
 
 // checkAnnounced compares the first size the source tells with the one
-// its addon announced, and refuses one more than 1% off while the
-// addon's sizes are trusted, trusted telling whether they were before
+// its addon announced, and refuses one more than 1% off with other while
+// the addon's sizes are trusted, trusted telling whether they were before
 // this answer. Within 1%, the size told is the file's. Each file counts
 // once in the addon's record, again when what it counted was taken back
-// (see noteMisfit). The source's lock is held.
-func (s *Source) checkAnnounced(total int64, trusted bool) error {
+// (see noteMisfit) and its own size is answered: an error file answered
+// again never counts against the addon. The source's lock is held.
+func (s *Source) checkAnnounced(total int64, trusted bool, other error) error {
 	agrees := nearSize(total, s.origin.Size)
-	if !s.sizeNoted || s.cache.recount(s.id) {
+	if !s.sizeNoted || agrees && s.cache.recount(s.id) {
 		s.sizeNoted = true
 		s.cache.noteSize(s.origin.Announcer, agrees)
 	}
 	if !agrees && trusted {
-		return fmt.Errorf("%w: %d bytes, not the %d its addon announced", errOtherFile, total, s.origin.Size)
+		return fmt.Errorf("%w: %d bytes, not the %d its addon announced", other, total, s.origin.Size)
 	}
 	s.sizeChecked = true
 	return nil

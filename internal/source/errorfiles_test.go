@@ -249,6 +249,92 @@ func TestAnErrorFileLeavesTheAnnouncedSizesOn(t *testing.T) {
 	}
 }
 
+// A host in front of several services answers an error file for some
+// links while it serves others, as when a file is not ready yet: each file
+// of its own answered has the files refused tried again, which answer the
+// error file again, round after round. However many rounds, the error
+// file never counts against the sizes the addon announces, which stay
+// trusted.
+func TestAnErrorFileAnsweredRoundAfterRoundLeavesTheAnnouncedSizesOn(t *testing.T) {
+	t.Parallel()
+	const size = 32 * blockSize
+	host := &outageHost{size: size, errorSize: 185_308}
+	cache := hostCache(t, t.TempDir(), host)
+	if err := readFirst(t, cache, 1, size); err != nil {
+		t.Fatal(err)
+	}
+	for round := range 6 {
+		host.down.Store(true)
+		// In another order each round, as plays and preloads ask them.
+		for i := range 3 {
+			id := byte(2 + (round+i)%3)
+			if err := readFirst(t, cache, id, size); !refused(err) {
+				t.Fatalf("round %d, the file %d: %v", round, id, err)
+			}
+		}
+		host.down.Store(false)
+		// Another file, whose addon announces no size, answers its own.
+		good := cache.Open(accounts.ID{byte(20 + round)}, Location{URL: fileLink(byte(20 + round)), Size: size}, nil)
+		_, err := good.ReadAt(t.Context(), make([]byte, 10), 0)
+		good.Release()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if record := cache.sizes["addon"]; record.agreed != 1 || record.disagreed != 0 || !cache.sizeTrusted("addon") {
+		t.Errorf("the addon's record: %+v", *record)
+	}
+}
+
+// An answer too small for a video and far under the file's size is
+// refused as an error file, whether or not its host is found answering
+// it for other files: the first one, refused by the sizes the addon
+// announces, as the next ones. An answer of another size that could be a
+// video is refused as another file.
+func TestAnErrorFileIsRefusedAsSuch(t *testing.T) {
+	t.Parallel()
+	const size = 32 * blockSize
+	host := &outageHost{size: size, errorSize: 1_822_520}
+	cache := hostCache(t, t.TempDir(), host)
+	if err := readFirst(t, cache, 1, size); err != nil {
+		t.Fatal(err)
+	}
+	host.down.Store(true)
+	for id := byte(2); id <= 4; id++ {
+		if err := readFirst(t, cache, id, size); !refused(err) || !errors.Is(err, ErrErrorFile) {
+			t.Errorf("the file %d: %v", id, err)
+		}
+	}
+	host.down.Store(false)
+	if err := readFirst(t, cache, 5, 48*blockSize); !refused(err) || errors.Is(err, ErrErrorFile) {
+		t.Errorf("another file: %v", err)
+	}
+}
+
+// A link answering an error clip before its addon's sizes proved right
+// has it taken for the file; forgotten after each try, as a clip standing
+// in for the title is, and asked again 15 minutes later, it counts once
+// against the addon, whichever source object answers it.
+func TestAForgottenErrorFileCountsOnceAgainstItsAddon(t *testing.T) {
+	t.Parallel()
+	const size = 32 * blockSize
+	host := &outageHost{size: size, errorSize: 1_822_520}
+	host.down.Store(true)
+	cache := hostCache(t, t.TempDir(), host)
+	clock := time.Now()
+	cache.now = func() time.Time { return clock }
+	for try := range 4 {
+		if err := readFirst(t, cache, 1, size); err != nil {
+			t.Fatalf("try %d: %v", try, err)
+		}
+		cache.Forget(accounts.ID{1})
+		clock = clock.Add(15 * time.Minute)
+	}
+	if record := cache.sizes["addon"]; record.disagreed != 1 {
+		t.Errorf("the addon's record: %+v", *record)
+	}
+}
+
 // With the size its analysis found, a source refuses an error file at its
 // first byte, before its host is found answering one, and keeps the
 // blocks a previous run kept of its file, as it does when its addon
