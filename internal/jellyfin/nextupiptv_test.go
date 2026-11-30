@@ -327,7 +327,10 @@ func TestIPTVNextUpStatementsAfterARestart(t *testing.T) {
 			restarted := x
 			restarted.url = server.URL
 			details := regexp.MustCompile(`\biptv_details\b`)
-			checks := regexp.MustCompile(`\bFROM iptv_sources WHERE addon_id\b`)
+			// The check reads the source's state (sourceState); a title's
+			// statement reads the source's excluded keys in a subquery,
+			// which checks nothing.
+			checks := regexp.MustCompile(`\btitle_versions\s+FROM iptv_sources WHERE addon_id\b`)
 			for _, when := range []string{"after the restart", "again"} {
 				counter.reset()
 				if got, _ := restarted.list(t, path); !slices.Equal(got, want) {
