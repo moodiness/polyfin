@@ -817,6 +817,16 @@ func liveInitName(start int, restart bool) string {
 	return liveInit
 }
 
+// hlsPlaylistPath is the path of the playlist name in dir as FFmpeg's HLS
+// muxer is given it: with slashes, which FFmpeg takes on Windows too. The
+// muxer writes the initialization segment of fragmented MP4 beside its
+// playlist only when the playlist's path holds a slash, and else in the
+// folder FFmpeg runs in (hls_init, libavformat/hlsenc.c), where no request
+// looks for it: Windows paths hold backslashes.
+func hlsPlaylistPath(dir, name string) string {
+	return filepath.ToSlash(filepath.Join(dir, name))
+}
+
 // liveArgs is FFmpeg's command line for the first run of a live encoding
 // writing into dir, its first segment numbered start (see runArgs).
 func (r Remux) liveArgs(dir string, start int) []string {
@@ -865,7 +875,7 @@ func (r Remux) runArgs(dir string, start int, restart bool) []string {
 	} else {
 		args = append(args, "-hls_segment_type", "mpegts")
 	}
-	return append(args, "-hls_segment_filename", filepath.Join(dir, "%d."+r.Format.Extension()), filepath.Join(dir, livePlaylist))
+	return append(args, "-hls_segment_filename", filepath.Join(dir, "%d."+r.Format.Extension()), hlsPlaylistPath(dir, livePlaylist))
 }
 
 // decoderArgs are FFmpeg's input options for the decoder of the converted
