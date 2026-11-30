@@ -72,7 +72,7 @@ func entryIDs(entries []userdata.Entry) []accounts.ID {
 
 // window returns items[start:start+limit], all of them from start when
 // limit is negative.
-func window(items []library.Item, start, limit int) []library.Item {
+func window[T any](items []T, start, limit int) []T {
 	from := min(max(start, 0), len(items))
 	if limit < 0 {
 		return items[from:]
@@ -840,9 +840,18 @@ func (h *Handler) stateListing(w http.ResponseWriter, r *http.Request, user acco
 		h.excludingListing(w, r, user, f, parent, hasParent, start, limit)
 		return
 	}
+	h.writeUserListing(w, r, user, items, f.keeps, parent, hasParent, start, limit)
+}
+
+// writeUserListing answers a listing of items, listed from the user's
+// data, as stateListing does: those of the request's types and letters,
+// ratings and parent, that keeps keeps given the user's state, sorted as
+// asked and paged; TotalRecordCount counts them all.
+func (h *Handler) writeUserListing(w http.ResponseWriter, r *http.Request, user accounts.User, items []library.Item,
+	keeps func(library.Item, userState) bool, parent accounts.ID, hasParent bool, start, limit int) {
 	keep, inRange := itemTypeFilter(r), letterRange(r)
 	items = slices.DeleteFunc(items, func(item library.Item) bool { return !keep(item) || !inRange(sortName(item)) })
-	items, err = h.Library.RatingFiltered(r.Context(), user, items)
+	items, err := h.Library.RatingFiltered(r.Context(), user, items)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -852,11 +861,11 @@ func (h *Handler) stateListing(w http.ResponseWriter, r *http.Request, user acco
 		h.internalError(w, r, err)
 		return
 	}
-	items = slices.DeleteFunc(items, func(item library.Item) bool { return !f.keeps(item, state) })
+	items = slices.DeleteFunc(items, func(item library.Item) bool { return !keeps(item, state) })
 	if hasParent {
 		items = h.keepWithin(r.Context(), user, items, parent, itself)
 	}
-	sortItems(r, items, state)
+	items = h.sortListed(r, user, items, state)
 	page := window(items, start, limit)
 	writeJSON(w, http.StatusOK, QueryResult{Items: h.listDtos(r, user, page, requestedFields(r), state), TotalRecordCount: len(items), StartIndex: start})
 }
@@ -871,9 +880,12 @@ const scanLimit = 2000
 // where the previous one ended. It reads what the listing of the folder
 // would, narrowed as the request asks (see listingContext): a recursive
 // listing of a collection library's titles reads those of its collections.
+// Without a folder, it lists what parentlessListing can, and none else.
 func (h *Handler) excludingListing(w http.ResponseWriter, r *http.Request, user accounts.User, f stateFilter, parent accounts.ID, hasParent bool, start, limit int) {
 	if !hasParent {
-		writeJSON(w, http.StatusOK, QueryResult{Items: []BaseItemDto{}, StartIndex: start})
+		if !h.parentlessListing(w, r, user, f, start, limit) {
+			writeJSON(w, http.StatusOK, QueryResult{Items: []BaseItemDto{}, StartIndex: start})
+		}
 		return
 	}
 	genre, ok := h.genreFilter(r, user, parent)
@@ -913,9 +925,13 @@ func (h *Handler) excludingListing(w http.ResponseWriter, r *http.Request, user 
 	}
 	from := min(max(start, 0), len(kept))
 	to := min(from+limit, len(kept))
-	dtos := make([]BaseItemDto, 0, to-from)
-	for i := from; i < to; i++ {
-		dtos = append(dtos, h.listDto(r, user, kept[i], requestedFields(r), states[i]))
+	page := kept[from:to]
+	if requestedFields(r).has("DateCreated") {
+		page = h.withFirstSeen(r.Context(), user, page)
+	}
+	dtos := make([]BaseItemDto, 0, len(page))
+	for i, item := range page {
+		dtos = append(dtos, h.listDto(r, user, item, requestedFields(r), states[from+i]))
 	}
 	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: max(total-excluded, len(kept)), StartIndex: start})
 }
@@ -945,21 +961,27 @@ func sortedOrder(r *http.Request, items []library.Item, state userState) []int {
 	}
 	slices.SortStableFunc(order, func(x, y int) int {
 		a, b := items[x], items[y]
-		for i, key := range keys {
-			result := compareBy(key, a, b, state)
-			if descendingAt(orders, i) {
-				result = -result
-			}
-			if result != 0 {
-				return result
-			}
-		}
-		return compareBy("SortName", a, b, state)
+		return cmp.Or(compareKeys(keys, orders, a, b, state), compareBy("SortName", a, b, state))
 	})
 	if slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, "Random") }) {
 		rand.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
 	}
 	return order
+}
+
+// compareKeys orders a and b by the sort keys, in turn, each ascending
+// unless its sort order says Descending (see descendingAt).
+func compareKeys(keys, orders []string, a, b library.Item, state userState) int {
+	for i, key := range keys {
+		result := compareBy(key, a, b, state)
+		if descendingAt(orders, i) {
+			result = -result
+		}
+		if result != 0 {
+			return result
+		}
+	}
+	return 0
 }
 
 // descendingAt reports whether the sortOrder values orders sort the i-th
@@ -1010,6 +1032,12 @@ func compareBy(key string, a, b library.Item, state userState) int {
 		case before(b.PremiereDate, a.PremiereDate):
 			return 1
 		}
+	case "datecreated":
+		// The date a title tells as added (see dateAdded): a catalog
+		// title's first-seen day, then its release (see library.AddedOn),
+		// an IPTV source's or local folder's own date, a title to come
+		// none. A listing dates its titles before (see sortListed).
+		return compareDates(dateAdded(&a), dateAdded(&b))
 	case "communityrating":
 		return cmp.Compare(a.CommunityRating, b.CommunityRating)
 	case "criticrating":

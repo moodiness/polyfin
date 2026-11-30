@@ -188,12 +188,28 @@ func compareDates(a, b *time.Time) int {
 }
 
 // dateAdded is the date a title tells as added (DateCreated), and sorts
-// by: when it was added (see library.Item.Added), else, as a title is
-// added once out, a catalog title's premiere date; nil when neither is
-// known.
+// by: when it was added (see library.Item.Added, which a catalog title
+// Polyfin saw in a catalog tells as library.AddedOn sets it), else, as a
+// title is added once out, a catalog title's release date (see released);
+// nil when neither is known. A title to come, whatever its source, then
+// tells no date added and sorts as one without: a title released next
+// year leads no listing of the titles added last.
 func dateAdded(item *library.Item) *time.Time {
 	if item.Added != nil || !catalogTitle(item.Kind) {
 		return item.Added
+	}
+	return released(item)
+}
+
+// released is the release date of item as dates added take it (see
+// dateAdded): a movie, series or video to come counts as of no date; an
+// episode keeps its air date.
+func released(item *library.Item) *time.Time {
+	switch item.Kind {
+	case library.KindMovie, library.KindSeries, library.KindVideo:
+		if item.PremiereDate != nil && item.PremiereDate.After(time.Now()) {
+			return nil
+		}
 	}
 	return item.PremiereDate
 }

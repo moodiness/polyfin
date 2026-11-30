@@ -68,18 +68,7 @@ func (h *Handler) topPicksRow(ctx context.Context, user accounts.User, start, co
 	if err != nil {
 		return library.Page{}, err
 	}
-	var pool []library.Item
-	for rank := 0; ; rank++ {
-		added := false
-		for _, titles := range libraries {
-			if rank < len(titles) {
-				pool, added = append(pool, titles[rank]), true
-			}
-		}
-		if !added {
-			break
-		}
-	}
+	pool := interleaved(libraries)
 	state, err := h.userState(ctx, user, pool)
 	if err != nil {
 		return library.Page{}, err

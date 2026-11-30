@@ -237,7 +237,7 @@ func (h *Handler) personListing(w http.ResponseWriter, r *http.Request, user acc
 	if f, ok := stateFilterOf(r); ok {
 		items = slices.DeleteFunc(items, func(item library.Item) bool { return !f.keeps(item, state) })
 	}
-	sortItems(r, items, state)
+	items = h.sortListed(r, user, items, state)
 	total := len(items)
 	if more {
 		total++

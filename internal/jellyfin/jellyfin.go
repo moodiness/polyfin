@@ -305,7 +305,8 @@ type Handler struct {
 	// chose, for the admin app's Versions page (see playdecisions.go).
 	decisions *playDecisions
 	// draws are the orders listings of libraries' titles at random drew,
-	// kept for drawLife (see randomLibraryListing).
+	// and listings without a folder at random (see writePool), kept for
+	// drawLife (see randomLibraryListing).
 	draws *cache.Cache[drawKey, draw]
 	// nameOrders are the orders of libraries' titles by name for Silo's
 	// apps, kept orderIdle after their last read (see nameorder.go).
@@ -357,9 +358,10 @@ func New(options Options) *Handler {
 	h.sessions = playback.NewSessions(func() time.Time { return h.now() })
 	// So does the memory of the grants in use.
 	h.grantUses = cache.NewLasting[string, struct{}](2000, func() time.Duration { return grantIdle }, func() time.Time { return h.now() })
-	// So do the draws of listings at random, which hold the titles drawn.
+	// So do the draws of listings at random, which hold the titles drawn,
+	// or their identifiers (see drawSize).
 	h.draws = cache.NewLasting[drawKey, draw](1000, func() time.Duration { return drawLife }, func() time.Time { return h.now() }).
-		Sized(64<<20, func(d draw) int { return cache.JSONSize(d.items) })
+		Sized(64<<20, drawSize)
 	// Orders by name hold whole stored libraries: their size is reckoned
 	// from a measure of a title's (see nameOrderTitleSize), rather than
 	// measured at each order, which would encode every title. Each read

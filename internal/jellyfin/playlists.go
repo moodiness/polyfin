@@ -514,6 +514,11 @@ func (h *Handler) writePlaylistEntries(w http.ResponseWriter, r *http.Request, u
 			h.internalError(w, r, err)
 			return
 		}
+		// Sorted by date added, the titles are dated as the answer dates
+		// them (see sortListed).
+		if slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, "DateCreated") }) {
+			all = h.withFirstSeen(r.Context(), user, all)
+		}
 		order := sortedOrder(r, all, state)
 		ordered := make([]playlists.Entry, len(entries))
 		for i, k := range order {

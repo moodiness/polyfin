@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/cache"
 	"github.com/moodiness/polyfin/internal/library"
 )
 
@@ -20,7 +21,8 @@ const drawLife = 2 * time.Minute
 // drawKey names a draw: the user, with what limits what they see, the
 // library, the genre it is narrowed to and the kinds of items the listing
 // keeps. order is the sort of a listing of series by their episodes (see
-// episodeOrderListing), empty for a draw at random.
+// episodeOrderListing), empty for a draw at random, and what a listing
+// without a folder asks for (see poolDraw).
 type drawKey struct {
 	user   accounts.ID
 	limits string
@@ -34,10 +36,19 @@ type drawKey struct {
 // the library listed them, so that its pages need no addon to describe
 // them again, and how many it asked for: a new listing, from its start,
 // that asks for more draws again; the next pages of a listing keep its
-// draw, past whose end they are empty.
+// draw, past whose end they are empty. A listing without a folder keeps
+// the identifiers it drew alone (see writePool): its titles are read
+// again from the libraries' first pages, which Polyfin keeps.
 type draw struct {
 	items []library.Item
+	ids   []accounts.ID
 	asked int
+}
+
+// drawSize is what a draw is reckoned to take: its titles encoded, and
+// its identifiers.
+func drawSize(d draw) int {
+	return cache.JSONSize(d.items) + len(d.ids)*len(accounts.ID{})
 }
 
 // randomOrder reports whether a listing asks a folder for its titles at

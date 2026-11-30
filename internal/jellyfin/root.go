@@ -334,36 +334,3 @@ func randomTitles(r *http.Request) bool {
 	return recursive && slices.ContainsFunc(sorts, oneOf("Random")) && !slices.ContainsFunc(sorts, isNot("Random", "IsFavoriteOrLiked")) &&
 		len(include) > 0 && !slices.ContainsFunc(include, isNot("Movie", "Series", "MusicArtist"))
 }
-
-// randomListing answers a listing of titles at random (see randomTitles)
-// with the top titles of the user's libraries (see topPicks), the user's
-// favorite and liked ones first when it sorts by them. Jellyfin picks at
-// random among everything, which a remote catalog cannot list: its first
-// titles are those it puts forward.
-func (h *Handler) randomListing(w http.ResponseWriter, r *http.Request, user accounts.User, start, limit int) {
-	libraries, err := h.suggestionCandidates(r.Context(), user, itemTypeFilter(r))
-	if err != nil {
-		h.browseError(w, r, err)
-		return
-	}
-	pool := topPicks(libraries)
-	from := min(max(start, 0), len(pool))
-	to := min(from+limit, len(pool))
-	// Sorting by favorites needs the state of every title, a page only
-	// that of its own.
-	liked := slices.ContainsFunc(listQuery(r, "sortBy"), func(key string) bool { return strings.EqualFold(key, "IsFavoriteOrLiked") })
-	described := pool[from:to]
-	if liked {
-		described = pool
-	}
-	state, err := h.userState(r.Context(), user, described)
-	if err != nil {
-		h.internalError(w, r, err)
-		return
-	}
-	if liked {
-		slices.SortStableFunc(pool, func(a, b library.Item) int { return compareBy("IsFavoriteOrLiked", b, a, state) })
-	}
-	items := h.listDtos(r, user, pool[from:to], requestedFields(r), state)
-	writeJSON(w, http.StatusOK, QueryResult{Items: items, TotalRecordCount: len(pool), StartIndex: start})
-}
