@@ -168,9 +168,15 @@ func syncManifest(ctx context.Context, tx pgx.Tx, source accounts.ID, kind, name
 	return addons.SyncCatalogs(ctx, tx, source, manifest(source, kind, name, o, categories))
 }
 
-// shownTitle selects, for t joined with its source as i, the titles a
-// source shows: of a type turned on, in a category not excluded.
-const shownTitle = `(t.type = 'movie' AND i.movies OR t.type = 'series' AND i.series) AND NOT (t.type || ':' || t.category = ANY(i.vod_excluded))`
+// shownTitle selects, for t of source $1 joined with that source as i, the
+// titles it shows: of a type turned on, in a category not excluded. The
+// keys excluded are read once for the statement, as a set each title is
+// looked up in: the array holds up to 5,000 keys, stored compressed and
+// out of line, which searching it for each title would read whole each
+// time. NOT IN answers as NOT (key = ANY(i.vod_excluded)) does, NULL for
+// a key it lacks once it holds a NULL.
+const shownTitle = `(t.type = 'movie' AND i.movies OR t.type = 'series' AND i.series)
+	AND t.type || ':' || t.category NOT IN (SELECT unnest(vod_excluded) FROM iptv_sources WHERE addon_id = $1)`
 
 const titleColumns = `t.type, t.key, t.name, t.category, t.poster, coalesce(t.year, 0), t.rating, t.added, t.tmdb, t.imdb, t.listing, t.version,
 	t.extension, t.quality, t.url, t.headers`
@@ -272,6 +278,16 @@ func (s *Service) CatalogWindow(ctx context.Context, source accounts.ID, catalog
 	return s.catalogWindow(ctx, source, catalogType, catalog, genre, search, start, count, true)
 }
 
+// inHashedCategory selects, for t of source $1 and type $2, the titles of
+// the category whose identifier holds parameter number n (see
+// categoryCatalogID). The type's categories are read first, from their
+// index, and each one is hashed once, not each title's: the inner array
+// keeps the planner from moving the comparison back onto every title.
+func inHashedCategory(n string) string {
+	return `t.category = ANY(ARRAY(SELECT c FROM unnest(ARRAY(SELECT DISTINCT category FROM iptv_titles WHERE addon_id = $1 AND type = $2)) c
+		WHERE left(encode(sha256(convert_to(c, 'UTF8')), 'hex'), 16) = $` + n + `))`
+}
+
 func (s *Service) catalogWindow(ctx context.Context, source accounts.ID, catalogType, catalog, genre, search string, skip, limit int,
 	counted bool) ([]stremio.Meta, int, error) {
 	if catalogType != typeMovie && catalogType != typeSeries {
@@ -290,7 +306,7 @@ func (s *Service) catalogWindow(ctx context.Context, source accounts.ID, catalog
 			return nil, 0, nil
 		}
 		args = append(args, hash)
-		filter += " AND left(encode(sha256(convert_to(t.category, 'UTF8')), 'hex'), 16) = $" + strconv.Itoa(len(args))
+		filter += " AND " + inHashedCategory(strconv.Itoa(len(args)))
 	}
 	// rank lists first, in a search, the titles whose name shown starts
 	// with the term.
@@ -896,16 +912,22 @@ type VODCounts struct {
 	MovieCategories, SeriesCategories int
 }
 
+// vodCounts counts by category first: how many titles each holds, and
+// how many of them a group lists as another (see groupedAway), so that
+// whether a category is shown is asked once for it, not for each title.
 func (s *Service) vodCounts(ctx context.Context, source accounts.ID) (VODCounts, error) {
 	var c VODCounts
 	err := s.db.QueryRow(ctx, `SELECT
+		coalesce(sum(t.titles) FILTER (WHERE t.type = 'movie'), 0)::bigint, coalesce(sum(t.titles) FILTER (WHERE t.type = 'series'), 0)::bigint,
+		coalesce(sum(t.titles - t.away) FILTER (WHERE t.type = 'movie' AND `+shownTitle+`), 0)::bigint,
+		coalesce(sum(t.titles - t.away) FILTER (WHERE t.type = 'series' AND `+shownTitle+`), 0)::bigint,
 		count(*) FILTER (WHERE t.type = 'movie'), count(*) FILTER (WHERE t.type = 'series'),
-		count(*) FILTER (WHERE t.type = 'movie' AND `+shownTitle+` AND `+notGroupedAway+`),
-		count(*) FILTER (WHERE t.type = 'series' AND `+shownTitle+` AND `+notGroupedAway+`),
-		count(DISTINCT t.category) FILTER (WHERE t.type = 'movie'), count(DISTINCT t.category) FILTER (WHERE t.type = 'series'),
 		(SELECT count(*) FROM iptv_episodes WHERE addon_id = $1) +
 			(SELECT coalesce(sum(jsonb_array_length(coalesce(details->'episodes', '[]'))), 0) FROM iptv_details WHERE addon_id = $1 AND type = 'series')
-		FROM iptv_sources i LEFT JOIN iptv_titles t ON t.addon_id = i.addon_id WHERE i.addon_id = $1`, source).
+		FROM iptv_sources i LEFT JOIN (SELECT t.type, t.category, count(*) AS titles, count(m.key) AS away
+			FROM iptv_titles t LEFT JOIN (`+groupedAway+`) ON m.addon_id = t.addon_id AND m.type = t.type AND m.key = t.key
+			WHERE t.addon_id = $1 GROUP BY t.type, t.category) t ON true
+		WHERE i.addon_id = $1`, source).
 		Scan(&c.Movies, &c.Series, &c.ShownMovies, &c.ShownSeries, &c.MovieCategories, &c.SeriesCategories, &c.Episodes)
 	return c, err
 }
