@@ -130,7 +130,7 @@ type shown struct {
 // then one from the start, and checks a pixel inside the rectangle, at 80,
 // 70 of a 160×90 picture, at each time of want. A request answered that
 // the encoding made no progress is asked again, as an app does: FFmpeg
-// 9.0.2 at times deadlocks on a subtitle file burned in, and the request
+// 9.0 at times deadlocks on a subtitle file burned in, and the request
 // asking again starts another (see encoding.waitProgress).
 func checkBurned(t *testing.T, ffmpeg string, m *Manager, remux Remux, first int, want []shown) {
 	t.Helper()

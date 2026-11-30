@@ -1933,8 +1933,9 @@ func (e *encoding) wait(ctx context.Context) error {
 // the running job made no progress for the stall timeout, counted from
 // since at the earliest: when the request began waiting. That job is
 // stopped, and the next request starts another: FFmpeg may never go on,
-// as FFmpeg 9.0.2 at times deadlocks when a subtitle file burned in ends
-// before the first frame of the video is decoded.
+// as FFmpeg 9.0, which polyfin serve may run, at times deadlocks when a
+// subtitle file burned in ends before the first frame of the video is
+// decoded.
 func (e *encoding) waitProgress(ctx context.Context, since time.Time) error {
 	j := e.job
 	last := since

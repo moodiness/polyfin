@@ -22,9 +22,11 @@ import (
 // FFmpeg 9.0 drops the end of a subtitle file burned in when it reads the
 // whole file before its filter graph is set up, which a short file and a
 // slow first video frame allow; overlay then waits for that end forever
-// once the video passes the file's last picture. FFmpeg is given a copy of
-// the file instead, a blank picture, the sentinel, appended past the end of
-// the video: overlay always has a later picture queued and never needs the
+// once the video passes the file's last picture. FFmpeg 9.1, which the
+// image and Polyfin Desktop ship, keeps it, but polyfin serve runs the
+// FFmpeg it is given, 9.0 as well. So FFmpeg is given a copy of the file
+// instead, a blank picture, the sentinel, appended past the end of the
+// video: overlay always has a later picture queued and never needs the
 // end, and the end of the video still ends the run.
 const (
 	// sentinelMargin is how far past the version's duration the sentinel
