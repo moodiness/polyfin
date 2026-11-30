@@ -129,7 +129,7 @@ func TestBurnIndexIsAlwaysACopy(t *testing.T) {
 
 // FFmpeg burns in a copy of an .idx file with the pair's .sub file read
 // where it is, by path or http URL. The pair has its sentinel, as the copy
-// of an encoding has (see writeBurnCopy): FFmpeg 9.0.2 drops the end of a
+// of an encoding has (see writeBurnCopy): FFmpeg 9.0 drops the end of a
 // subtitle file that reaches its filter graph before the first frame of
 // the video, and overlay then waits forever for what ends the last
 // picture, which the frame at 16 s needs.

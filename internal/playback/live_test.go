@@ -55,7 +55,7 @@ func TestPlaylistsNamingAddressesPolyfinCannotRelayAreRefused(t *testing.T) {
 type ffmpegAttribute struct{ key, value string }
 
 // ffmpegAttributes reads the attribute list of a tag as FFmpeg does: a
-// port of ff_parse_key_value (libavformat/utils.c, FFmpeg 9.0), whose keys
+// port of ff_parse_key_value (libavformat/utils.c, FFmpeg 9.1), whose keys
 // run to their equal sign, included.
 func ffmpegAttributes(list string) []ffmpegAttribute {
 	space := func(c byte) bool { return strings.IndexByte(" \f\n\r\t\v", c) >= 0 }
