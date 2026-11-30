@@ -838,7 +838,7 @@ func TestTheShortProbeFindsLateAudio(t *testing.T) {
 	}
 	args := append([]string{"-v", "error"}, shortProbe...)
 	args = append(args, "-i", input, "-map", "0:0", "-map", "0:1", "-c", "copy", "-bsf:a", "aac_adtstoasc", "-f", "hls",
-		"-hls_segment_type", "fmp4", "-hls_segment_filename", filepath.Join(dir, "%d.mp4"), filepath.Join(dir, "live.m3u8"))
+		"-hls_segment_type", "fmp4", "-hls_segment_filename", filepath.Join(dir, "%d.mp4"), filepath.ToSlash(filepath.Join(dir, "live.m3u8")))
 	if output, err := exec.Command(ffmpeg, args...).CombinedOutput(); err != nil {
 		t.Errorf("a stream whose audio comes late, read with the short probe: %v %s", err, output)
 	}

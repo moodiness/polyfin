@@ -333,7 +333,7 @@ func (e *audioEncoding) run(ctx context.Context, j *audioJob) {
 	} else {
 		args = append(args, "-hls_segment_type", "mpegts")
 	}
-	args = append(args, filepath.Join(e.dir, "ffmpeg.m3u8"))
+	args = append(args, hlsPlaylistPath(e.dir, "ffmpeg.m3u8"))
 	cmd := exec.CommandContext(ctx, e.m.ffmpegPath(), args...)
 	cmd.WaitDelay = 5 * time.Second
 	stderr := &tail{limit: 4096}
