@@ -83,6 +83,17 @@ The Jellyfin app for Android plays videos with its integrated player, or with th
 
 API details: [Android integrated player for apps](jellyfin-api.md#android-integrated-player-for-apps).
 
+## Infuse
+
+At its Original quality, Infuse plays a version's file as it is (direct play), whatever the server answers, and shows the subtitle tracks inside the file itself, ASS styling included, in its default mode and in Library Mode alike. Polyfin answers it so in both modes: the version plays as it is, each subtitle track inside the file stays in it for Infuse, and subtitle files, those beside a local file and an addon's included, are offered as files, as before. Polyfin reads no subtitle track out of the file for it, and prepares no conversion when the version plays as it is.
+
+- **Picture subtitle files:** a PGS or VobSub file beside a local file, which the user's subtitle preferences pick, is left out of the answer for Infuse rather than burned into a conversion: the version still plays as it is, and Infuse 8.5.11 fetched the PGS file and showed it itself.
+- **Transcoding:** a request for a lower quality than Original, with a lower bitrate or with direct play turned off, is answered as for other apps, with a conversion.
+- **Limits:** a version above the user's bitrate limit or taller than their quality group (see [Playback and access limits](user-limits.md#playback-and-access-limits) and [Quality groups](user-limits.md#quality-groups)), a disc read from its input, and every version of a user who has their sound converted (see [Louder sound for one user](loudness.md#louder-sound-for-one-user)) are answered as for other apps, with a conversion. If Infuse asks for the file anyway, it is refused above the user's bitrate limit or quality group, as for every app, and a user who has their sound converted hears it as the file has it.
+- **Downloads:** Infuse's downloads are answered as other apps are.
+
+API details: [Infuse for apps](jellyfin-api.md#infuse-for-apps).
+
 ## What apps get
 
 Jellyfin apps get the rest of what they ask a movie, series and Live TV server for.

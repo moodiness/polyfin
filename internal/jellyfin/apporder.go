@@ -135,7 +135,7 @@ func (h *Handler) mediaContext(r *http.Request, route mediaRoute, user accounts.
 	if err != nil {
 		return ctx
 	}
-	return context.WithValue(ctx, callerKey{}, caller{User: user, Device: device, Token: token})
+	return context.WithValue(ctx, callerKey{}, caller{User: user, Device: device, Token: token, Client: readCredentials(r, true).Client})
 }
 
 // appPlay is how the app plays a version, as far as Polyfin knows it: at

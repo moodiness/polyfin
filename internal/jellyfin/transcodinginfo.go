@@ -125,12 +125,19 @@ func accelerationType(hardware *hls.Hardware) string {
 // logPlay tells on the detailed log how the version an app is about to
 // play reaches it, as Jellyfin logs its StreamBuilder's decision
 // (StreamBuilder.cs L833-L841 at v12.4): as it is, or streamed with its
-// video and audio copied or converted, and why. It names no address.
+// video and audio copied or converted, and why. It names no address. The
+// app is the one the decision went by, the request's own (see
+// caller.Client), else the one its device signed in with.
 func (h *Handler) logPlay(r *http.Request, item accounts.ID, version library.Version, decision playback.Decision, streamed bool) {
 	if !h.Logger.Enabled(r.Context(), slog.LevelDebug) {
 		return
 	}
-	attrs := []any{"app", callerFrom(r.Context()).Device.Client, "item", item, "addon", version.AddonLog}
+	c := callerFrom(r.Context())
+	client := c.Client
+	if client == "" {
+		client = c.Device.Client
+	}
+	attrs := []any{"app", client, "item", item, "addon", version.AddonLog}
 	switch {
 	case decision.DirectPlay:
 		h.Logger.Debug("A version plays as it is", attrs...)

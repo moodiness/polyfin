@@ -55,7 +55,8 @@ func (h *Handler) endIdlePlayback(ctx context.Context) {
 			c.User = user
 		}
 		if found, err := h.Accounts.Device(ctx, device); err == nil {
-			c.Device = found
+			// With no request, the app the device signed in as.
+			c.Device, c.Client = found, found.Client
 		}
 		// A report that came meanwhile keeps the playback.
 		if !h.sessions.StopIdle(device, playing.CheckedIn) {

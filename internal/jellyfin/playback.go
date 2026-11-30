@@ -367,6 +367,10 @@ type playbackInfoRequest struct {
 	// evened, the video copied where it would play as it is (see
 	// soundConverted).
 	convertSound bool
+	// filePlayer is set for an app that plays a version's file as it is
+	// whatever the answer, reading its subtitle tracks itself (see
+	// playsFiles).
+	filePlayer bool
 }
 
 // playbackInfo answers what an app needs to play an item: its version's
@@ -415,6 +419,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	if iosNativePlayer(r, request.DeviceProfile) {
 		request.DeviceProfile = iosNativeOverHLS(request.DeviceProfile)
 	}
+	request.filePlayer = playsFiles(callerFrom(r.Context()), request)
 	user, ok := h.viewer(w, r, b, notFoundProblem)
 	if !ok {
 		return
@@ -1017,6 +1022,28 @@ func (h *Handler) decideTracks(p playable, version library.Version, streams []pl
 			decision.SubtitleStreamIndex = *options.SubtitleStreamIndex
 		}
 		return decision, options, described
+	}
+	// An app that plays files as they are, whatever the answer, is told so
+	// (see playsFiles): the version plays as it is, its subtitle tracks
+	// embedded, and none is read into a file for it. A subtitle file it
+	// cannot take, as a picture file beside a local file, is left out
+	// rather than refusing it, as below for other apps. Above the user's
+	// bitrate limit or quality group, for a disc read from its input, for
+	// a user who has their sound converted, or with direct play turned off
+	// by the app, it is decided as for other apps.
+	if request.filePlayer && !request.convertSound {
+		profile := filePlayed(request.DeviceProfile, streams)
+		decision := playback.Decide(profile, described, options)
+		if selected := options.SubtitleStreamIndex; !decision.DirectPlay && selected != nil && *selected >= 0 {
+			without := options
+			without.SubtitleStreamIndex = new(-1)
+			if retry := playback.Decide(profile, described, without); retry.DirectPlay {
+				decision, options = retry, without
+			}
+		}
+		if decision.DirectPlay {
+			return decision, options, described
+		}
 	}
 	decision := playback.Decide(request.DeviceProfile, described, options)
 	// With no track asked, a picture subtitle the app would need burned in
