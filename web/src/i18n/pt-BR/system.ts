@@ -242,7 +242,7 @@ const system: typeof en = {
         hostErrorFile: (host: string, since: string) =>
           `O host ${host} responde com um arquivo de erro em vez dos vídeos, desde as ${since}.`,
         hostErrorFileHint:
-          'Isso costuma significar que a conta nesse serviço precisa de atenção (uma troca de senha, uma assinatura, um limite atingido) ou que o serviço está fora do ar: verifique no site dele.',
+          'Isso costuma significar que a conta nesse serviço precisa de atenção (uma troca de senha, uma assinatura, um limite atingido), que os arquivos pedidos não estão disponíveis nele no momento ou que o serviço está fora do ar: verifique no site dele.',
         unknownProxy: (address: string) =>
           `${address} encaminha requisições (X-Forwarded-For), mas não é um proxy conhecido, então as requisições que passam por ele contam como vindas de fora da rede local. Os usuários que só podem se conectar da rede local são recusados por meio dele, e os clientes dele compartilham um único limite de falhas de login. Se for o seu proxy reverso, adicione-o em Proxies conhecidos, em Configurações › Segurança.`,
         discoveryPort: (port: number) =>
