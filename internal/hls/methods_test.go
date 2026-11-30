@@ -371,7 +371,7 @@ func TestEachEncoderFamilyTakesItsOptions(t *testing.T) {
 	}
 }
 
-// Each encoder takes a level under the names FFmpeg 9.0.2 gives it:
+// Each encoder takes a level under the names FFmpeg 9.1 gives it:
 // VideoToolbox's H.264 encoder and AMF's only "5.0" for a whole level
 // (videotoolboxenc.c, amfenc_h264.c, amfenc_hevc.c), VAAPI's only "5"
 // (vaapi_encode_h264.c, vaapi_encode_h265.c), and x264, x265 and NVENC
