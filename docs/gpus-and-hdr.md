@@ -44,16 +44,16 @@ At startup, Polyfin encodes a few frames with each encoder of the system's metho
 
 ### NVIDIA driver
 
-The FFmpeg 9.0 of the Docker image and of Polyfin Desktop is built for NVENC's API 13.1. That API needs NVIDIA driver 610.00 or newer, on Linux and on Windows. In Docker, this is the host's driver.
+The FFmpeg 9.1 of the Docker image and of Polyfin Desktop is built for NVENC's API 13.1. That API needs NVIDIA driver 610.00 or newer, on Linux and on Windows. In Docker, this is the host's driver.
 
 NVIDIA's R580 drivers are the last for Maxwell, Pascal and Volta cards, which never reach 610. These include the GeForce GTX 900 and 10 series, the Quadro M and P series and the Titan V.
 
-For drivers 570 to 609, R570 and R580 among them, Polyfin uses a second FFmpeg. It is the same FFmpeg 9.0, built for NVENC's API 13.0, which takes drivers from 570. API 13.1 adds nothing Polyfin uses.
+For drivers 570 to 609, R570 and R580 among them, Polyfin uses a second FFmpeg. It is the same FFmpeg 9.1, built for NVENC's API 13.0, which takes drivers from 570. API 13.1 adds nothing Polyfin uses.
 
 | Case | What happens |
 |---|---|
 | When | NVENC's test encode at startup fails with `Driver does not support the required nvenc API version. Required: 13.1 Found: 13.0`, as it does with such a driver. |
-| Download | Polyfin downloads that FFmpeg into the data folder, in `tools/nvenc13`: 64 MB on Linux amd64, 50 MB on arm64, 86 MB on Windows. It checks it against the checksum pinned in Polyfin, and keeps it. Video converts on the processor meanwhile, a few seconds to a minute. |
+| Download | Polyfin downloads that FFmpeg into the data folder, in `tools/nvenc13`: 66 MB on Linux amd64, 54 MB on arm64, 92 MB on Windows. It checks it against the checksum pinned in Polyfin, and keeps it. Video converts on the processor meanwhile, a few seconds to a minute. |
 | Use | NVENC is tested again with it. When it encodes, Polyfin runs that FFmpeg for every conversion while the NVIDIA card is the one chosen, and its own FFmpeg otherwise. |
 | What tells it | **Detected on this server**, in **Settings › Conversion (transcoding) › Graphics card**, and **System › Health › Transcoder** name the FFmpeg used: **The one Polyfin ships** or **For NVIDIA drivers older than 610**. |
 | Download failed | **System › Health** warns, with why. Polyfin tries again at its next start, or when the conversion settings are saved. A server without internet converts on the processor until it has downloaded it once. |
@@ -63,7 +63,7 @@ For drivers 570 to 609, R570 and R580 among them, Polyfin uses a second FFmpeg. 
 
 Turing cards (GeForce GTX 16 and RTX 20 series) and newer ones get drivers from 610 on. They convert with the FFmpeg Polyfin ships once their driver is updated.
 
-**License and source code:** this FFmpeg is free software under the GNU General Public License, version 3, a separate program from Polyfin. Its license is `LICENSE.txt` in its folder. It is built by `scripts/ffmpeg-nvenc13.sh` with the workflow `ffmpeg-nvenc13`. It is published with its complete source code as the release `ffmpeg-nvenc13.0-autobuild-2026-09-30-13-08` of Polyfin's repository (see [`third_party/ffmpeg-nvenc13`](../third_party/ffmpeg-nvenc13)).
+**License and source code:** this FFmpeg is free software under the GNU General Public License, version 3, a separate program from Polyfin. Its license is `LICENSE.txt` in its folder. It is built by `scripts/ffmpeg-nvenc13.sh` with the workflow `ffmpeg-nvenc13`. It is published with its complete source code as the release `ffmpeg-nvenc13.0-autobuild-2026-11-30-12-45` of Polyfin's repository (see [`third_party/ffmpeg-nvenc13`](../third_party/ffmpeg-nvenc13)).
 
 **Compared with Jellyfin**
 

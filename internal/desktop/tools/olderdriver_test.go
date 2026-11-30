@@ -15,19 +15,19 @@ import (
 // refused.
 func TestTheFFmpegForOlderDriversKeepsToItsFolder(t *testing.T) {
 	t.Parallel()
-	main := tarXZOf(t, []entry{{name: "ffmpeg-n9.0.2-linux64-gpl-shared-9.0/bin/ffmpeg", content: "the FFmpeg for API 13.1"},
-		{name: "ffmpeg-n9.0.2-linux64-gpl-shared-9.0/bin/ffprobe", content: "ffprobe"}})
-	older := tarXZOf(t, []entry{{name: "ffmpeg-n9.0.2-linux64-gpl-shared-9.0-nvenc13.0/bin/ffmpeg", content: "the FFmpeg for API 13.0"},
-		{name: "ffmpeg-n9.0.2-linux64-gpl-shared-9.0-nvenc13.0/bin/ffprobe", content: "ffprobe"},
-		{name: "ffmpeg-n9.0.2-linux64-gpl-shared-9.0-nvenc13.0/lib/libavcodec.so.63", content: "libavcodec"}})
+	main := tarXZOf(t, []entry{{name: "ffmpeg-n9.1-linux64-gpl-shared-9.1/bin/ffmpeg", content: "the FFmpeg for API 13.1"},
+		{name: "ffmpeg-n9.1-linux64-gpl-shared-9.1/bin/ffprobe", content: "ffprobe"}})
+	older := tarXZOf(t, []entry{{name: "ffmpeg-n9.1-linux64-gpl-shared-9.1-nvenc13.0/bin/ffmpeg", content: "the FFmpeg for API 13.0"},
+		{name: "ffmpeg-n9.1-linux64-gpl-shared-9.1-nvenc13.0/bin/ffprobe", content: "ffprobe"},
+		{name: "ffmpeg-n9.1-linux64-gpl-shared-9.1-nvenc13.0/lib/libavcodec.so.63", content: "libavcodec"}})
 	server := newFake(t, map[string][]byte{"/main.tar.xz": main, "/older.tar.xz": older})
 	dir := t.TempDir()
 	mainFile := pin(server.URL+"/main.tar.xz", main, "tar.xz")
 	mainFile.Strip = 1
-	desktop := Tools{Dir: dir, Manifest: Manifest{Version: "9.0.2", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{mainFile}}}
+	desktop := Tools{Dir: dir, Manifest: Manifest{Version: "9.1", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{mainFile}}}
 	olderFile := pin(server.URL+"/older.tar.xz", older, "tar.xz")
 	olderFile.Strip = 1
-	manifest := Manifest{Version: "9.0.2-nvenc13.0", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{olderFile}}
+	manifest := Manifest{Version: "9.1-nvenc13.0", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{olderFile}}
 	nvenc13 := OlderDriver(dir, manifest)
 
 	if _, ok := nvenc13.FFmpegReady(); ok {
@@ -46,11 +46,11 @@ func TestTheFFmpegForOlderDriversKeepsToItsFolder(t *testing.T) {
 	if ready, ok := nvenc13.FFmpegReady(); !ok || ready != path {
 		t.Errorf("ready: %s %v", ready, ok)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "nvenc13", "ffmpeg-9.0.2-nvenc13.0", "lib", "libavcodec.so.63")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "nvenc13", "ffmpeg-9.1-nvenc13.0", "lib", "libavcodec.so.63")); err != nil {
 		t.Errorf("its libraries: %v", err)
 	}
 	// Polyfin Desktop's FFmpeg, downloaded again, leaves it in place.
-	if err := os.RemoveAll(filepath.Join(dir, "ffmpeg-9.0.2")); err != nil {
+	if err := os.RemoveAll(filepath.Join(dir, "ffmpeg-9.1")); err != nil {
 		t.Fatal(err)
 	}
 	if paths, err := desktop.Ensure(t.Context(), nil); err != nil || read(t, paths.FFmpeg) != "the FFmpeg for API 13.1" {
@@ -76,13 +76,13 @@ func TestTheFFmpegForOlderDriversKeepsToItsFolder(t *testing.T) {
 // downloads, as for tests against a local fake.
 func TestTheVariableReplacesTheOlderDriverPins(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "nvenc13.json")
-	if err := os.WriteFile(file, []byte(`{"version":"9.0.2-nvenc13.0","ffmpeg":"bin/ffmpeg","ffprobe":"bin/ffprobe",
+	if err := os.WriteFile(file, []byte(`{"version":"9.1-nvenc13.0","ffmpeg":"bin/ffmpeg","ffprobe":"bin/ffprobe",
 		"files":[{"url":"http://127.0.0.1:1/older.tar.xz","sha256":"`+fill("b")+`","size":3,"format":"tar.xz","strip":1}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(OlderDriverVariable, file)
 	m, ok, err := OlderDriverManifest("darwin", "arm64")
-	if err != nil || !ok || m.Version != "9.0.2-nvenc13.0" || m.Files[0].Strip != 1 {
+	if err != nil || !ok || m.Version != "9.1-nvenc13.0" || m.Files[0].Strip != 1 {
 		t.Errorf("OlderDriverManifest = %+v %v %v", m, ok, err)
 	}
 }
@@ -113,7 +113,7 @@ func TestTheFFmpegForOlderDriversIsPinnedWithTheImagesBuild(t *testing.T) {
 		}
 		want := "https://github.com/moodiness/polyfin/releases/download/ffmpeg-nvenc13.0-" + tag + "/" + rest
 		for _, f := range m.Files {
-			if !strings.HasPrefix(f.URL, want) || !strings.HasSuffix(strings.TrimSuffix(strings.TrimSuffix(f.URL, ".zip"), ".tar.xz"), "-9.0-nvenc13.0") ||
+			if !strings.HasPrefix(f.URL, want) || !strings.HasSuffix(strings.TrimSuffix(strings.TrimSuffix(f.URL, ".zip"), ".tar.xz"), "-9.1-nvenc13.0") ||
 				f.Size <= 0 || f.Strip != 1 {
 				t.Errorf("%s: %+v, want a build of %s", system, f, want)
 			}
