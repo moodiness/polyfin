@@ -7,7 +7,7 @@ This page is for contributors who change Polyfin's code or its documentation. It
 - Go 1.27.4.
 - Node.js 24.
 - A PostgreSQL 18 server.
-- FFmpeg 9.0 (`ffmpeg` and `ffprobe`), to play titles: the version the image ships and the tests run with.
+- FFmpeg 9.1 (`ffmpeg` and `ffprobe`), to play titles: the version the image ships and the tests run with.
 
 With `POSTGRES_PASSWORD` set in `.env`, this starts a PostgreSQL server on `127.0.0.1:5432`:
 

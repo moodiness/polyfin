@@ -145,7 +145,7 @@ Limits of the one pass:
 | **None (full range)** | Leaves it out (`-drc_scale 0`) |
 | **Night (quiet passages louder)** | Lifts quiet passages twice as much as encoded, and lowers loud ones as encoded (`-drc_scale 2`) |
 
-Night lowers loud passages only as encoded, because FFmpeg's decoder applies a scale above 1 to lifts alone ([`ac3dec.c`, lines 988 to 995](https://github.com/FFmpeg/FFmpeg/blob/n9.0.2/libavcodec/ac3dec.c#L988-L995)). It is a decoder option:
+Night lowers loud passages only as encoded, because FFmpeg's decoder applies a scale above 1 to lifts alone ([`ac3dec.c`, lines 1041 to 1048](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavcodec/ac3dec.c#L1041-L1048)). It is a decoder option:
 
 - It never touches direct play or copied audio, nor other codecs.
 - It comes before the mix and the normalizer.

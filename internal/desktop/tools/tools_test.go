@@ -134,7 +134,7 @@ func TestEnsureDownloadsChecksAndUnpacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools := Tools{Dir: dir, Client: server.Client(),
-		Manifest: Manifest{Version: "9.0.2", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{first, second}}}
+		Manifest: Manifest{Version: "9.1", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{first, second}}}
 
 	var seen []int64
 	var total int64
@@ -153,7 +153,7 @@ func TestEnsureDownloadsChecksAndUnpacks(t *testing.T) {
 			t.Fatalf("progress went back: %v", seen)
 		}
 	}
-	if paths.FFmpeg != filepath.Join(dir, "ffmpeg-9.0.2", "bin", "ffmpeg") || read(t, paths.FFmpeg) != "fake ffmpeg" || read(t, paths.FFprobe) != "fake ffprobe" {
+	if paths.FFmpeg != filepath.Join(dir, "ffmpeg-9.1", "bin", "ffmpeg") || read(t, paths.FFmpeg) != "fake ffmpeg" || read(t, paths.FFprobe) != "fake ffprobe" {
 		t.Errorf("paths = %+v", paths)
 	}
 	if runtime.GOOS != "windows" {
@@ -161,7 +161,7 @@ func TestEnsureDownloadsChecksAndUnpacks(t *testing.T) {
 			t.Errorf("ffmpeg is not executable: %v, %v", info, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, "ffmpeg-9.0.2", "bin", "README")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "ffmpeg-9.1", "bin", "README")); !os.IsNotExist(err) {
 		t.Errorf("a member left out was unpacked: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ffmpeg-8.1")); !os.IsNotExist(err) {
@@ -196,7 +196,7 @@ func TestEnsureRefusesAWrongChecksum(t *testing.T) {
 			file.Into = "bin"
 			dir := t.TempDir()
 			tools := Tools{Dir: dir, Client: server.Client(),
-				Manifest: Manifest{Version: "9.0.2", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{file}}}
+				Manifest: Manifest{Version: "9.1", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{file}}}
 			_, err := tools.Ensure(context.Background(), nil)
 			if !errors.Is(err, ErrChecksum) {
 				t.Fatalf("Ensure = %v, want ErrChecksum", err)
@@ -245,7 +245,7 @@ func TestEnsureRetriesPassingFailures(t *testing.T) {
 			file.Into = "bin"
 			tools := Tools{Dir: t.TempDir(), Client: server.Client(),
 				retryDelays: []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond},
-				Manifest:    Manifest{Version: "9.0.2", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{file}}}
+				Manifest:    Manifest{Version: "9.1", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{file}}}
 			_, err := tools.Ensure(context.Background(), nil)
 			switch {
 			case c.wantErr == "" && err != nil:
@@ -280,12 +280,12 @@ func TestEnsureUnpacksTarXZWithLinks(t *testing.T) {
 	file.Strip, file.Keep = 1, []string{"bin/ffmpeg", "bin/ffprobe", "lib/"}
 	dir := t.TempDir()
 	tools := Tools{Dir: dir, Client: server.Client(),
-		Manifest: Manifest{Version: "9.0.2", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{file}}}
+		Manifest: Manifest{Version: "9.1", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{file}}}
 	paths, err := tools.Ensure(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Join(dir, "ffmpeg-9.0.2")
+	root := filepath.Join(dir, "ffmpeg-9.1")
 	if read(t, paths.FFprobe) != "ffprobe" || read(t, filepath.Join(root, "lib", "libavcodec.so.62")) != "library" {
 		t.Error("the programs or the linked library are not unpacked")
 	}
@@ -333,7 +333,7 @@ func TestEverySystemIsPinned(t *testing.T) {
 		}
 	}
 	manifest := filepath.Join(t.TempDir(), "tools.json")
-	if err := os.WriteFile(manifest, []byte(`{"version":"9.0.2","ffmpeg":"bin/ffmpeg","ffprobe":"bin/ffprobe",
+	if err := os.WriteFile(manifest, []byte(`{"version":"9.1","ffmpeg":"bin/ffmpeg","ffprobe":"bin/ffprobe",
 		"files":[{"url":"http://127.0.0.1:1/a.zip","sha256":"`+strings.Repeat("a", 64)+`","size":3,"format":"zip","into":"bin"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
