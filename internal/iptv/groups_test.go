@@ -1,15 +1,20 @@
 package iptv
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
@@ -288,4 +293,365 @@ func must3[T, U, V any](t T, u U, v V, err error) (T, U, V) {
 		panic(err)
 	}
 	return t, u, v
+}
+
+// groupReads counts the reads of a source's groups (see readGroups) and
+// steers them: while held (see hold), one waits to start until released
+// or its context ends; while failing, one fails, as a canceled statement;
+// the one told to wait at its end (see holdEnd) waits there, its rows
+// read, telling atEnd. failed tells each read that ended with an error.
+type groupReads struct {
+	reads   atomic.Int32
+	failing atomic.Bool
+	failed  chan struct{}
+	atEnd   chan struct{}
+	mu      sync.Mutex
+	start   chan struct{}
+	held    chan struct{}
+	end     chan struct{}
+}
+
+// groupsRead marks the context of a read of groups.
+type groupsRead struct{}
+
+func (g *groupReads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if !strings.Contains(data.SQL, "FROM iptv_sources i LEFT JOIN iptv_title_groups g") {
+		return ctx
+	}
+	g.reads.Add(1)
+	g.mu.Lock()
+	start, held := g.start, g.held
+	g.mu.Unlock()
+	if start != nil {
+		select {
+		case held <- struct{}{}:
+		default:
+		}
+		select {
+		case <-start:
+		case <-ctx.Done():
+		}
+	}
+	ctx = context.WithValue(ctx, groupsRead{}, true)
+	if g.failing.Load() {
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		return canceled
+	}
+	return ctx
+}
+
+func (g *groupReads) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	if ctx.Value(groupsRead{}) == nil {
+		return
+	}
+	g.mu.Lock()
+	end := g.end
+	g.end = nil
+	g.mu.Unlock()
+	if end != nil {
+		g.atEnd <- struct{}{}
+		<-end
+	}
+	if data.Err != nil {
+		select {
+		case g.failed <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// hold makes the reads starting wait until release, or the test's end;
+// the channel it returns tells each read that waits.
+func (g *groupReads) hold(t *testing.T) <-chan struct{} {
+	held := make(chan struct{}, 64)
+	g.mu.Lock()
+	g.start, g.held = make(chan struct{}), held
+	g.mu.Unlock()
+	t.Cleanup(g.release)
+	return held
+}
+
+func (g *groupReads) release() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.start != nil {
+		close(g.start)
+		g.start = nil
+	}
+}
+
+// holdEnd makes the next read wait once its rows are read until the
+// function it returns, or the test's end, releases it.
+func (g *groupReads) holdEnd(t *testing.T) func() {
+	end := make(chan struct{})
+	g.mu.Lock()
+	g.end = end
+	g.mu.Unlock()
+	release := sync.OnceFunc(func() { close(end) })
+	t.Cleanup(release)
+	return release
+}
+
+// forgetFailed forgets the reads that failed so far.
+func (g *groupReads) forgetFailed() {
+	for len(g.failed) > 0 {
+		<-g.failed
+	}
+}
+
+// groupedMovies is a source whose movies 71, 72 and 73 are versions of
+// one title, its groups not kept yet, and its state, on an env whose
+// reads of groups the groupReads returned steers.
+func groupedMovies(t *testing.T) (env, *groupReads, accounts.ID, sourceState) {
+	t.Helper()
+	reads := &groupReads{failed: make(chan struct{}, 64), atEnd: make(chan struct{}, 1)}
+	e := tracedEnv(t, reads)
+	ctx := t.Context()
+	p := newGroupsProvider(t)
+	p.set("71", "EN - Orb Tale 4K", "A", "77")
+	p.set("72", "EN - Orb Tale FHD", "B", "77")
+	p.set("73", "EN - Orb Tale HD", "B", "77")
+	on := true
+	source := must(e.service.Add(ctx, addons.Shared(), NewSource{Name: "Box", Account: Account{Kind: addons.KindXtream, Server: p.url,
+		Username: "user", Password: "secret"}, Options: &OptionsPatch{Movies: &on, TitleVersions: &on}}, false)).ID
+	e.service.mu.Lock()
+	delete(e.service.groups, source)
+	e.service.mu.Unlock()
+	reads.reads.Store(0)
+	reads.forgetFailed()
+	return e, reads, source, must(e.service.readSourceState(ctx, source))
+}
+
+// asking is a caller's context that closes asked once the caller first
+// asks whether it ended: as it waits for a read of groups, or reads them.
+type asking struct {
+	context.Context
+	once  sync.Once
+	asked chan struct{}
+}
+
+func (a *asking) Done() <-chan struct{} {
+	a.once.Do(func() { close(a.asked) })
+	return a.Context.Done()
+}
+
+// groupAnswer is what a caller of groupOf got: the group's leader and
+// members, "none" for no group, or an error.
+type groupAnswer struct {
+	group string
+	err   error
+}
+
+func described(g *titleGroup) string {
+	if g == nil {
+		return "none"
+	}
+	return g.leader + " " + strings.Join(g.members, ",")
+}
+
+// askGroups asks groupOf, at once for each of ctxs, the group of the
+// source's movie 72 at state, and returns once each caller waits for a
+// read of groups, reads them or got its answer; the function it returns
+// waits for the answers.
+func askGroups(t *testing.T, e env, source accounts.ID, state sourceState, ctxs ...context.Context) func() []groupAnswer {
+	t.Helper()
+	answers := make([]groupAnswer, len(ctxs))
+	callers := make([]*asking, len(ctxs))
+	returned := make([]chan struct{}, len(ctxs))
+	var wg sync.WaitGroup
+	for i, ctx := range ctxs {
+		callers[i], returned[i] = &asking{Context: ctx, asked: make(chan struct{})}, make(chan struct{})
+		wg.Go(func() {
+			defer close(returned[i])
+			g, err := e.service.groupOf(callers[i], state, source, typeMovie, "72")
+			answers[i] = groupAnswer{described(g), err}
+		})
+	}
+	for i := range ctxs {
+		select {
+		case <-callers[i].asked:
+		case <-returned[i]:
+		case <-time.After(time.Minute):
+			t.Fatalf("caller %d neither waits for a read of groups nor reads them after a minute", i)
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	return func() []groupAnswer {
+		t.Helper()
+		within(t, "the callers' answers", done)
+		return answers
+	}
+}
+
+// within waits for ch to tell, failing the test after a minute.
+func within[T any](t *testing.T, what string, ch <-chan T) T {
+	t.Helper()
+	var value T
+	select {
+	case value = <-ch:
+	case <-time.After(time.Minute):
+		t.Fatalf("%s: still waiting after a minute", what)
+	}
+	return value
+}
+
+// answered checks that each caller got the group want.
+func answered(t *testing.T, answers []groupAnswer, want string) {
+	t.Helper()
+	for i, a := range answers {
+		if a.err != nil || a.group != want {
+			t.Errorf("caller %d got %q, %v; want %q", i, a.group, a.err, want)
+		}
+	}
+}
+
+// readsAre checks that the groups were read want times.
+func readsAre(t *testing.T, reads *groupReads, when string, want int32) {
+	t.Helper()
+	if n := reads.reads.Load(); n != want {
+		t.Errorf("%s: the groups were read %d times, want %d", when, n, want)
+	}
+}
+
+// Callers that find no groups kept for their source share one read of
+// them, which keeps them for the next callers.
+func TestGroupsAreReadOnceForTheCallersAtOnce(t *testing.T) {
+	t.Parallel()
+	e, reads, source, state := groupedMovies(t)
+	ctx := t.Context()
+	reads.hold(t)
+	answers := askGroups(t, e, source, state, ctx, ctx, ctx, ctx)
+	reads.release()
+	answered(t, answers(), "71 71,72,73")
+	readsAre(t, reads, "4 callers at once", 1)
+	answered(t, askGroups(t, e, source, state, ctx)(), "71 71,72,73")
+	readsAre(t, reads, "a caller once they were read", 1)
+}
+
+// Callers that find the groups kept read nothing.
+func TestKeptGroupsAreNotReadAgain(t *testing.T) {
+	t.Parallel()
+	e, reads, source, state := groupedMovies(t)
+	ctx := t.Context()
+	answered(t, askGroups(t, e, source, state, ctx)(), "71 71,72,73")
+	answered(t, askGroups(t, e, source, state, ctx, ctx, ctx, ctx)(), "71 71,72,73")
+	readsAre(t, reads, "a caller, then 4 at once", 1)
+}
+
+// Callers that find the groups kept at another version of their source
+// share one read of them.
+func TestGroupsOfANewVersionAreReadOnce(t *testing.T) {
+	t.Parallel()
+	e, reads, source, state := groupedMovies(t)
+	ctx := t.Context()
+	answered(t, askGroups(t, e, source, state, ctx)(), "71 71,72,73")
+	if err := e.service.KeepApart(ctx, source, typeMovie, "73", true); err != nil {
+		t.Fatal(err)
+	}
+	newer := must(e.service.readSourceState(ctx, source))
+	if newer.version == state.version {
+		t.Fatal("keeping a title apart kept the source's version")
+	}
+	reads.hold(t)
+	answers := askGroups(t, e, source, newer, ctx, ctx, ctx, ctx)
+	reads.release()
+	answered(t, answers(), "71 71,72")
+	readsAre(t, reads, "4 callers at once of the new version", 2)
+	answered(t, askGroups(t, e, source, newer, ctx)(), "71 71,72")
+	readsAre(t, reads, "a caller once they were read again", 2)
+}
+
+// A read that failed fails its callers and keeps nothing: the next caller
+// reads the groups again.
+func TestGroupsThatFailedAreReadAgain(t *testing.T) {
+	t.Parallel()
+	e, reads, source, state := groupedMovies(t)
+	ctx := t.Context()
+	reads.hold(t)
+	reads.failing.Store(true)
+	answers := askGroups(t, e, source, state, ctx, ctx, ctx, ctx)
+	reads.release()
+	for i, a := range answers() {
+		if a.err == nil {
+			t.Errorf("caller %d got %q from a read that failed", i, a.group)
+		}
+	}
+	readsAre(t, reads, "4 callers at once of a read that fails", 1)
+	reads.failing.Store(false)
+	answered(t, askGroups(t, e, source, state, ctx)(), "71 71,72,73")
+	readsAre(t, reads, "the next caller", 2)
+	answered(t, askGroups(t, e, source, state, ctx)(), "71 71,72,73")
+	readsAre(t, reads, "a caller once they were read again", 2)
+}
+
+// A caller whose context ends stops waiting for the groups, the read going
+// on for the others, even the caller that started it; once none waits,
+// the read ends, and the next caller reads them again.
+func TestGroupsReadGoesOnWhileCallersWait(t *testing.T) {
+	t.Parallel()
+	e, reads, source, state := groupedMovies(t)
+	ctx := t.Context()
+	reads.hold(t)
+	first, leave := context.WithCancel(ctx)
+	firstAnswer := askGroups(t, e, source, state, first)
+	others := askGroups(t, e, source, state, ctx, ctx, ctx)
+	leave()
+	if a := firstAnswer()[0]; !errors.Is(a.err, context.Canceled) {
+		t.Errorf("the caller that left got %q, %v", a.group, a.err)
+	}
+	reads.release()
+	answered(t, others(), "71 71,72,73")
+	readsAre(t, reads, "4 callers at once, the first leaving", 1)
+
+	if err := e.service.KeepApart(ctx, source, typeMovie, "73", true); err != nil {
+		t.Fatal(err)
+	}
+	newer := must(e.service.readSourceState(ctx, source))
+	reads.forgetFailed()
+	held := reads.hold(t)
+	release := reads.holdEnd(t)
+	one, leaveOne := context.WithCancel(ctx)
+	two, leaveTwo := context.WithCancel(ctx)
+	left := askGroups(t, e, source, newer, one, two)
+	within(t, "the read of the callers that leave", held)
+	leaveOne()
+	leaveTwo()
+	for i, a := range left() {
+		if !errors.Is(a.err, context.Canceled) {
+			t.Errorf("caller %d that left got %q, %v", i, a.group, a.err)
+		}
+	}
+	within(t, "the read no caller waits for to end", reads.atEnd)
+	reads.release()
+	answered(t, askGroups(t, e, source, newer, ctx)(), "71 71,72")
+	release()
+	within(t, "the read no caller waits for to fail", reads.failed)
+	readsAre(t, reads, "2 callers at once that left, then the next caller", 3)
+}
+
+// A read of an older version of the source keeps nothing once a caller of
+// a newer version started one: its callers get what it read, and the
+// groups the newer read kept stay.
+func TestGroupsOfAnOlderVersionAreNotKept(t *testing.T) {
+	t.Parallel()
+	e, reads, source, state := groupedMovies(t)
+	ctx := t.Context()
+	release := reads.holdEnd(t)
+	older := askGroups(t, e, source, state, ctx, ctx)
+	within(t, "the read of the older version", reads.atEnd)
+	if err := e.service.KeepApart(ctx, source, typeMovie, "73", true); err != nil {
+		t.Fatal(err)
+	}
+	newer := must(e.service.readSourceState(ctx, source))
+	answered(t, askGroups(t, e, source, newer, ctx)(), "71 71,72")
+	release()
+	answered(t, older(), "71 71,72,73")
+	readsAre(t, reads, "2 callers of the older version, then 1 of the newer", 2)
+	answered(t, askGroups(t, e, source, newer, ctx)(), "71 71,72")
+	readsAre(t, reads, "a caller of the newer version", 2)
 }
