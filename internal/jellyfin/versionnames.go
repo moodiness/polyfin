@@ -276,6 +276,7 @@ func (h *Handler) knownPlay(ctx context.Context, user accounts.User) (playbackIn
 		return playbackInfoRequest{}, accounts.ID{}, false
 	}
 	request := playbackInfoRequest{DeviceProfile: play.profile, MaxStreamingBitrate: play.bitrate}
+	request.filePlayer = playsFiles(c, request)
 	limitBitrate(&request, user)
 	h.limitHeight(&request, user)
 	request.convertSound = user.ConvertSound

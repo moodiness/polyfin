@@ -129,6 +129,11 @@ type caller struct {
 	// serves with administrator rights and no user: User is then keyUser,
 	// and Device the server itself, under the key's app name.
 	APIKey *accounts.APIKey
+	// Client is the app the request's own Authorization or
+	// X-Emby-Authorization header names, whatever the token signed in
+	// as: an app updated or set up again keeps its token. Empty when the
+	// headers name none.
+	Client string
 }
 
 type callerKey struct{}
@@ -161,7 +166,7 @@ func (h *Handler) signedInCaller(r *http.Request) (c caller, ok bool, err error)
 	if err != nil {
 		return caller{}, false, err
 	}
-	return caller{User: user, Device: device, Token: credentials.Token}, true, nil
+	return caller{User: user, Device: device, Token: credentials.Token, Client: readCredentials(r, true).Client}, true, nil
 }
 
 // keyCaller resolves an API key. Like Jellyfin, the request comes from the
@@ -185,7 +190,7 @@ func (h *Handler) keyCaller(r *http.Request, c credentials) (caller, bool, error
 		},
 		Capabilities: accounts.DefaultCapabilities(),
 	}
-	return caller{User: keyUser, Device: device, Token: c.Token, APIKey: &key}, true, nil
+	return caller{User: keyUser, Device: device, Token: c.Token, APIKey: &key, Client: readCredentials(r, true).Client}, true, nil
 }
 
 // authenticated serves next only for a valid access token of an enabled
