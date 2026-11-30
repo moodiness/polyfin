@@ -135,31 +135,89 @@ type sourceGroups struct {
 	byKey   map[typedKey]*titleGroup
 }
 
+// groupRead is a read of a source's groups under way, which the callers
+// that find none kept at version share (see groupOf): waiting counts the
+// callers still waiting for it, and cancel ends it once none does. groups
+// and err hold its result once done is closed.
+type groupRead struct {
+	version string
+	waiting int
+	cancel  context.CancelFunc
+	done    chan struct{}
+	groups  *sourceGroups
+	err     error
+}
+
 // groupOf returns the group of a source's title of a type, nil when the
 // source, of state, groups none or the title is in none. The groups are
 // read once for each version of the source: every change of them updates
-// the source's row (see reconcile and KeepApart).
+// the source's row (see reconcile and KeepApart). The callers that find
+// none kept at their version share the source's read under way for it,
+// mu not held while it reads: a caller whose ctx ends stops waiting, the
+// read going on for the others until none waits. A caller of another
+// version starts the source's read anew, the one it replaces then keeping
+// nothing; a read that failed keeps nothing either, and the next caller
+// reads again.
 func (s *Service) groupOf(ctx context.Context, state sourceState, source accounts.ID, typ, key string) (*titleGroup, error) {
 	if !state.titleVersions {
 		return nil, nil
 	}
 	s.mu.Lock()
-	kept := s.groups[source]
-	s.mu.Unlock()
-	if kept == nil || kept.version != state.version {
-		read, err := s.readGroups(ctx, source)
-		if err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		if s.groups == nil {
-			s.groups = map[accounts.ID]*sourceGroups{}
-		}
-		s.groups[source] = read
+	if kept := s.groups[source]; kept != nil && kept.version == state.version {
 		s.mu.Unlock()
-		kept = read
+		return kept.byKey[typedKey{typ, key}], nil
 	}
-	return kept.byKey[typedKey{typ, key}], nil
+	read := s.groupReads[source]
+	if read == nil || read.version != state.version {
+		read = &groupRead{version: state.version, done: make(chan struct{})}
+		var readCtx context.Context
+		readCtx, read.cancel = context.WithCancel(context.WithoutCancel(ctx))
+		if s.groupReads == nil {
+			s.groupReads = map[accounts.ID]*groupRead{}
+		}
+		s.groupReads[source] = read
+		go s.shareGroups(readCtx, source, read)
+	}
+	read.waiting++
+	s.mu.Unlock()
+	select {
+	case <-read.done:
+		if read.err != nil {
+			return nil, read.err
+		}
+		return read.groups.byKey[typedKey{typ, key}], nil
+	case <-ctx.Done():
+		s.mu.Lock()
+		read.waiting--
+		if read.waiting == 0 {
+			read.cancel()
+			if s.groupReads[source] == read {
+				delete(s.groupReads, source)
+			}
+		}
+		s.mu.Unlock()
+		return nil, ctx.Err()
+	}
+}
+
+// shareGroups reads a source's groups for the callers waiting for read,
+// and keeps them while read is still the source's.
+func (s *Service) shareGroups(ctx context.Context, source accounts.ID, read *groupRead) {
+	groups, err := s.readGroups(ctx, source)
+	read.cancel()
+	s.mu.Lock()
+	if s.groupReads[source] == read {
+		delete(s.groupReads, source)
+		if err == nil {
+			if s.groups == nil {
+				s.groups = map[accounts.ID]*sourceGroups{}
+			}
+			s.groups[source] = groups
+		}
+	}
+	s.mu.Unlock()
+	read.groups, read.err = groups, err
+	close(read.done)
 }
 
 // titleGroup returns the group of a source's title of a type, as groupOf

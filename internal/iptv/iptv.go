@@ -107,8 +107,10 @@ type Service struct {
 	// descriptions.go).
 	descriptions descriptions
 	// groups keeps each source's groups of titles, under mu, while its
-	// version stays the same (see groupOf).
-	groups map[accounts.ID]*sourceGroups
+	// version stays the same, and groupReads the read of them under way
+	// for each source, while one is (see groupOf).
+	groups     map[accounts.ID]*sourceGroups
+	groupReads map[accounts.ID]*groupRead
 
 	// scans are the tuners' channel scans under way, followed every
 	// scanPoll (see Scan); tunerPort and tunerAddresses are where
