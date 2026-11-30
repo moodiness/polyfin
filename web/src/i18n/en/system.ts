@@ -232,7 +232,7 @@ const system = {
         hostErrorFile: (host: string, since: string) =>
           `The host ${host} answers an error file instead of the videos, since ${since}.`,
         hostErrorFileHint:
-          'This often means the account at that service needs attention (a password change, a subscription, a limit reached), or that the service is down: check it on its site.',
+          'This often means the account at that service needs attention (a password change, a subscription, a limit reached), that the files asked are not available on it right now, or that the service is down: check it on its site.',
         unknownProxy: (address: string) =>
           `${address} forwards requests (X-Forwarded-For) but is not a known proxy, so requests through it count as coming from outside the local network. Users who may only connect from the local network are refused through it, and its clients share one limit of failed sign-ins. If it is your reverse proxy, add it to Known proxies under Settings › Security.`,
         discoveryPort: (port: number) =>

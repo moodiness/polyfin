@@ -244,7 +244,7 @@ const system: typeof en = {
         hostErrorFile: (host: string, since: string) =>
           `L’host ${host} risponde con un file di errore invece dei video, dalle ${since}.`,
         hostErrorFileHint:
-          'Spesso significa che l’account presso quel servizio richiede attenzione (un cambio di password, un abbonamento, un limite raggiunto) o che il servizio non funziona: verificalo sul suo sito.',
+          'Spesso significa che l’account presso quel servizio richiede attenzione (un cambio di password, un abbonamento, un limite raggiunto), che i file richiesti non vi sono disponibili al momento o che il servizio non funziona: verificalo sul suo sito.',
         unknownProxy: (address: string) =>
           `${address} inoltra richieste (X-Forwarded-For) ma non è un proxy noto, quindi le richieste che passano da lì vengono considerate provenienti dall’esterno della rete locale. Gli utenti che possono connettersi solo dalla rete locale vengono rifiutati attraverso di esso, e i suoi client condividono un unico limite di accessi non riusciti. Se è il tuo reverse proxy, aggiungilo a Proxy noti in Impostazioni › Sicurezza.`,
         discoveryPort: (port: number) =>

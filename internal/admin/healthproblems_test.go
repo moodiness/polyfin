@@ -242,9 +242,9 @@ func TestHostErrorFileText(t *testing.T) {
 	p := healthProblemJSON{Code: problemHostErrorFile, Host: "files.example", At: &at}
 	for language, want := range map[string]string{
 		"en": "The host files.example answers an error file instead of the videos, since 20:40. " +
-			"This often means the account at that service needs attention (a password change, a subscription, a limit reached), or that the service is down: check it on its site.",
+			"This often means the account at that service needs attention (a password change, a subscription, a limit reached), that the files asked are not available on it right now, or that the service is down: check it on its site.",
 		"fr": "L’hôte files.example répond par un fichier d’erreur au lieu des vidéos, depuis 20:40. " +
-			"Cela signifie souvent que le compte auprès de ce service demande votre attention (un changement de mot de passe, un abonnement, une limite atteinte), ou que le service est en panne\u202f: vérifiez-le sur son site.",
+			"Cela signifie souvent que le compte auprès de ce service demande votre attention (un changement de mot de passe, un abonnement, une limite atteinte), que les fichiers demandés n’y sont pas disponibles pour l’instant, ou que le service est en panne\u202f: vérifiez-le sur son site.",
 	} {
 		if got := p.text(language); got != want {
 			t.Errorf("in %s:\n%s\nwant\n%s", language, got, want)
