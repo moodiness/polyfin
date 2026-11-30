@@ -290,7 +290,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     manifest = os.path.join(work, "tools.json")
     with open(manifest, "w") as f:
-        json.dump({"version": "9.0.2", "ffmpeg": "bin/ffmpeg" + suffix, "ffprobe": "bin/ffprobe" + suffix,
+        json.dump({"version": "9.1", "ffmpeg": "bin/ffmpeg" + suffix, "ffprobe": "bin/ffprobe" + suffix,
                    "files": [{"url": "http://127.0.0.1:%d/tools.zip" % fake_port, "format": "zip", "into": "bin",
                               "sha256": hashlib.sha256(Fake.tools).hexdigest(), "size": len(Fake.tools)}]}, f)
 

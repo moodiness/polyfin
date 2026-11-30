@@ -9,7 +9,7 @@ An icon in the system tray starts Polyfin in the background and stops it. On mac
 Everything the Docker image brings comes with the app, or is set up at its first start:
 
 - a PostgreSQL 18 database of its own;
-- FFmpeg and ffprobe 9.0;
+- FFmpeg and ffprobe 9.1;
 - pg_dump and pg_restore, for backups;
 - jellyfin-web, the web player;
 - the secret key that encrypts the stored keys and tokens.
@@ -58,7 +58,7 @@ At its first start, Polyfin Desktop:
 
 1. makes a secret key and keeps it in the system's key store (see [The secret key](#the-secret-key));
 2. creates its database cluster in the data folder, with a random password, listening on `127.0.0.1` only;
-3. downloads FFmpeg and ffprobe 9.0 for the system into the data folder, 60 to 90 MB depending on the system, with the progress in the menu;
+3. downloads FFmpeg and ffprobe 9.1 for the system into the data folder, 45 to 95 MB depending on the system, with the progress in the menu;
 4. starts Polyfin, which creates its tables as in Docker;
 5. opens the admin app in the browser, at `http://localhost:8096/admin/`.
 
@@ -91,7 +91,7 @@ On Windows and Linux, Polyfin converts video on an NVIDIA GPU through NVENC. Whi
 
 | NVIDIA driver | What converts the video |
 | --- | --- |
-| 610.00 or newer | The downloaded FFmpeg 9.0, on the GPU |
+| 610.00 or newer | The downloaded FFmpeg 9.1, on the GPU |
 | 570 to 609 | An FFmpeg built for these drivers, on the GPU. Polyfin downloads it into the data folder's `tools/nvenc13` the first time it needs it. |
 | Older than 570 | Another GPU of the computer, if one encodes, or else the processor |
 

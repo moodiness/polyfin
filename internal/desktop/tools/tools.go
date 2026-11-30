@@ -1,4 +1,4 @@
-// Package tools downloads FFmpeg and ffprobe 9.0 into the data folder of
+// Package tools downloads FFmpeg and ffprobe 9.1 into the data folder of
 // Polyfin Desktop at its first start: the builds of the Docker image for
 // Windows and Linux, and a build made for macOS, each archive checked
 // against the checksum pinned here before anything in it is used. The
@@ -73,7 +73,7 @@ type Progress func(done, total int64)
 
 // btbn is the release of the builds the Docker image takes (Dockerfile):
 // the shared builds, whose ffmpeg and ffprobe load the same libraries.
-const btbn = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n9.0.2-17-g2a571b6068-"
+const btbn = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-"
 
 // macOS has no build there: these are static builds made for macOS, with
 // VideoToolbox, one archive per program.
@@ -81,37 +81,37 @@ const macos = "https://ffmpeg.martin-riedl.de/download/macos/"
 
 // pinned are the downloads of each system, GOOS/GOARCH.
 var pinned = map[string]Manifest{
-	"linux/amd64": {Version: "9.0.2", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{{
-		URL: btbn + "linux64-gpl-shared-9.0.tar.xz", Size: 68653636, Format: "tar.xz", Strip: 1,
-		SHA256: "01a9764d0b5364b66cfeb4617557c64321b0e232e172ec73f0a701c5f7694326",
+	"linux/amd64": {Version: "9.1", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{{
+		URL: btbn + "linux64-gpl-shared-9.1.tar.xz", Size: 54834744, Format: "tar.xz", Strip: 1,
+		SHA256: "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5",
 		Keep:   []string{"bin/ffmpeg", "bin/ffprobe", "lib/"},
 	}}},
-	"linux/arm64": {Version: "9.0.2", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{{
-		URL: btbn + "linuxarm64-gpl-shared-9.0.tar.xz", Size: 57679524, Format: "tar.xz", Strip: 1,
-		SHA256: "706ccdbc8b0537646345532713a9b6750c0a6258cc001ec1c0379754f0ae730a",
+	"linux/arm64": {Version: "9.1", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{{
+		URL: btbn + "linuxarm64-gpl-shared-9.1.tar.xz", Size: 46654896, Format: "tar.xz", Strip: 1,
+		SHA256: "f7eafbd3f87f37ebf07e4185c1e69132476eb9f9640d36873f999307ad0be32a",
 		Keep:   []string{"bin/ffmpeg", "bin/ffprobe", "lib/"},
 	}}},
-	"windows/amd64": {Version: "9.0.2", FFmpeg: "bin/ffmpeg.exe", FFprobe: "bin/ffprobe.exe", Files: []File{{
-		URL: btbn + "win64-gpl-shared-9.0.zip", Size: 86321582, Format: "zip", Strip: 1,
-		SHA256: "3da6c7b60bb9ccd73ec5b5e815ba804a0879eb362ba0e3beebce50174c022696",
+	"windows/amd64": {Version: "9.1", FFmpeg: "bin/ffmpeg.exe", FFprobe: "bin/ffprobe.exe", Files: []File{{
+		URL: btbn + "win64-gpl-shared-9.1.zip", Size: 92165160, Format: "zip", Strip: 1,
+		SHA256: "65b78c3dd8e2885e1ac98f8ff39ae04fde4d88e9373fe30f24b87a4644ff3df4",
 		Keep:   []string{"bin/"},
 	}}},
-	"windows/arm64": {Version: "9.0.2", FFmpeg: "bin/ffmpeg.exe", FFprobe: "bin/ffprobe.exe", Files: []File{{
-		URL: btbn + "winarm64-gpl-shared-9.0.zip", Size: 60050693, Format: "zip", Strip: 1,
-		SHA256: "92460cf103340012d41413b557669902538f040e0c953abc1d719750dcd5f8a8",
+	"windows/arm64": {Version: "9.1", FFmpeg: "bin/ffmpeg.exe", FFprobe: "bin/ffprobe.exe", Files: []File{{
+		URL: btbn + "winarm64-gpl-shared-9.1.zip", Size: 66153767, Format: "zip", Strip: 1,
+		SHA256: "5345e39b2db418beea68b6a89786510136075ab01c2ac4907d2fca0a5279197a",
 		Keep:   []string{"bin/"},
 	}}},
-	"darwin/arm64": {Version: "9.0.2", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{
-		{URL: macos + "arm64/1789931890_9.0.2/ffmpeg.zip", Size: 28395699, Format: "zip", Into: "bin", Keep: []string{"ffmpeg"},
-			SHA256: "c8ed4c4e6978a03c485edbfe4e0a5dc2380f8a30bba5150531b31b094492d924"},
-		{URL: macos + "arm64/1789931890_9.0.2/ffprobe.zip", Size: 28317701, Format: "zip", Into: "bin", Keep: []string{"ffprobe"},
-			SHA256: "fcbe839537485eaee7a7a8bc5cbc0f90d53617e80943e8a5b2e31cb851197ea6"},
+	"darwin/arm64": {Version: "9.1", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{
+		{URL: macos + "arm64/1795207104_9.1/ffmpeg.zip", Size: 28623086, Format: "zip", Into: "bin", Keep: []string{"ffmpeg"},
+			SHA256: "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1"},
+		{URL: macos + "arm64/1795207104_9.1/ffprobe.zip", Size: 28541295, Format: "zip", Into: "bin", Keep: []string{"ffprobe"},
+			SHA256: "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd"},
 	}},
-	"darwin/amd64": {Version: "9.0.2", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{
-		{URL: macos + "amd64/1789931006_9.0.2/ffmpeg.zip", Size: 33816391, Format: "zip", Into: "bin", Keep: []string{"ffmpeg"},
-			SHA256: "7c6b4125b191cbf773832dc51f424cf2b6bb7da43007d1e066f95909e47cacd4"},
-		{URL: macos + "amd64/1789931006_9.0.2/ffprobe.zip", Size: 33719233, Format: "zip", Into: "bin", Keep: []string{"ffprobe"},
-			SHA256: "2322438ed2f6319a691291b247d09c69dcaa3a982460d1f269a7e1af335cfdfd"},
+	"darwin/amd64": {Version: "9.1", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{
+		{URL: macos + "amd64/1795212433_9.1/ffmpeg.zip", Size: 34064287, Format: "zip", Into: "bin", Keep: []string{"ffmpeg"},
+			SHA256: "35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e"},
+		{URL: macos + "amd64/1795212433_9.1/ffprobe.zip", Size: 33959464, Format: "zip", Into: "bin", Keep: []string{"ffprobe"},
+			SHA256: "41ca7b7cba7992e33f1da3f1bf54db8ec103a4d387b1bfac3162062e8b1074ad"},
 	}},
 }
 

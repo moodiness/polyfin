@@ -155,7 +155,7 @@ func waitFor(t *testing.T, a *App, what string, done func(Status) bool) Status {
 // first start, and returns their manifest and folder.
 func readyTools(t *testing.T, data string) (tools.Manifest, string) {
 	t.Helper()
-	toolsDir := filepath.Join(data, "tools", "ffmpeg-9.0.2")
+	toolsDir := filepath.Join(data, "tools", "ffmpeg-9.1")
 	for _, p := range []string{"bin/ffmpeg", "bin/ffprobe"} {
 		if err := os.MkdirAll(filepath.Join(toolsDir, "bin"), 0o700); err != nil {
 			t.Fatal(err)
@@ -164,7 +164,7 @@ func readyTools(t *testing.T, data string) (tools.Manifest, string) {
 			t.Fatal(err)
 		}
 	}
-	manifest := tools.Manifest{Version: "9.0.2", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe",
+	manifest := tools.Manifest{Version: "9.1", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe",
 		Files: []tools.File{{URL: "http://127.0.0.1:1/never", SHA256: strings.Repeat("a", 64), Size: 1, Format: "zip"}}}
 	if err := os.WriteFile(filepath.Join(toolsDir, ".polyfin-tools"), []byte(strings.Repeat("a", 64)+"\n"), 0o600); err != nil {
 		t.Fatal(err)

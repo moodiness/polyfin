@@ -44,12 +44,12 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-recipe_repo=https://github.com/BtbN/FFmpeg-Builds.git
+recipe_repo=https://github.com/FFmpeg-Builds/FFmpeg-Builds.git
 # The recipe's tag and commit, as recorded: KEY=value lines.
 pin_file="$root/scripts/ffmpeg-nvenc13.pin"
 ctng_repo=https://github.com/crosstool-ng/crosstool-ng.git
 variant=gpl-shared
-addin=9.0
+addin=9.1
 # The suffix telling this build apart, in its file names and in
 # `ffmpeg -version`.
 suffix=nvenc13.0
@@ -63,8 +63,8 @@ export GITHUB_REPOSITORY="${NVENC13_IMAGES:-local/polyfin-ffmpeg-nvenc13}"
 # from releases/download on: the recipe's release tag, and the build's name.
 shipped() {
 	local build
-	build=$(grep -o 'releases/download/autobuild-[0-9-]*/ffmpeg-[^ ]*-linux64-gpl-shared-9.0.tar.xz' "$root/Dockerfile" | head -n 1)
-	[[ -n $build ]] || die "the Dockerfile names no linux64 gpl-shared 9.0 build"
+	build=$(grep -o "releases/download/autobuild-[0-9-]*/ffmpeg-[^ ]*-linux64-$variant-$addin.tar.xz" "$root/Dockerfile" | head -n 1)
+	[[ -n $build ]] || die "the Dockerfile names no linux64 $variant $addin build"
 	echo "$build"
 }
 
@@ -104,7 +104,7 @@ pins() {
 	local tag describe
 	tag=$(shipped)
 	describe=${tag#*/ffmpeg-}
-	describe=${describe%-linux64-gpl-shared-9.0.tar.xz}
+	describe=${describe%-linux64-"$variant"-"$addin".tar.xz}
 	tag=${tag#releases/download/}
 	tag=${tag%%/*}
 	local commit now
@@ -134,7 +134,7 @@ recipe_commit() {
 
 # recipe clones the recipe at its pinned commit into dir/recipe, and
 # adjusts it, each change checked to apply:
-# - FFmpeg 9.0 is built against the headers the recipe uses for 8.1, its
+# - FFmpeg 9.1 is built against the headers the recipe uses for 8.1, its
 #   pinned sdk/13.0 commit;
 # - FFmpeg is checked out at the commit the Dockerfile's build names, and
 #   says the suffix in its version, where the recipe takes the release
@@ -171,7 +171,7 @@ recipe() {
 	} >>"$dir/pins.env"
 
 	local r=$dir/recipe
-	edit "$r/scripts.d/50-ffnvcodec.sh" 'elif (( $FFVER <= 801 )); then' 'elif (( $FFVER <= 900 )); then'
+	edit "$r/scripts.d/50-ffnvcodec.sh" 'elif (( $FFVER <= 801 )); then' 'elif (( $FFVER <= 901 )); then'
 	edit "$r/build.sh" '    cd ffmpeg' "    cd ffmpeg
     git -c advice.detachedHead=false checkout --detach '\${FFMPEG_COMMIT}'"
 	edit "$r/build.sh" '--extra-version="\$(date +%Y%m%d)"' "--extra-version='\${FFMPEG_EXTRA_VERSION}'"
@@ -275,7 +275,7 @@ quick_image() {
 	source "$dir/pins.env"
 	local headers published local_image
 	headers=$(sed -n 's/^SCRIPT_COMMIT2="\(.*\)"$/\1/p' "$dir/recipe/scripts.d/50-ffnvcodec.sh")
-	published="ghcr.io/btbn/ffmpeg-builds/$target-$variant-$addin:latest"
+	published="ghcr.io/ffmpeg-builds/ffmpeg-builds/$target-$variant-$addin:latest"
 	local_image="$(image_repo)/$target-$variant-$addin:latest"
 	docker pull --quiet "$published" >/dev/null
 	docker buildx build --load --tag "$local_image" - <<-EOF
@@ -294,7 +294,7 @@ image_repo() {
 }
 
 # ffmpeg builds FFmpeg for target with its dependency image, into
-# dir/out, as ffmpeg-<describe>-<target>-gpl-shared-9.0-nvenc13.0 with its
+# dir/out, as ffmpeg-<describe>-<target>-gpl-shared-9.1-nvenc13.0 with its
 # SHA-256 file, and checks that it asks NVENC for driver 570.0.
 ffmpeg() {
 	local dir=$1 target=$2
