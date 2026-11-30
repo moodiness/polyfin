@@ -93,7 +93,7 @@ var unsupportedDocuments = map[string]map[string]any{
 		"remove_failed_supported": false},
 	"/api/v2/auth/external-sign-in/capabilities": {"available": false, "identities": false, "admin_identities": false, "break_glass": false,
 		"connection_test": false, "live_provider_changes": false, "provider_recheck": false, "credentials_linking": false,
-		"network_sign_in": false, "network_link_keeps_password": false},
+		"network_sign_in": false, "network_link_keeps_password": false, "local_password_off_accounts": false},
 	"/api/v2/auth/oauth/capabilities": {"available": false, "native": false, "linking": false, "provider_logout": false, "stable_callback": false,
 		"select_account": false},
 	"/api/v2/invitations/capabilities": {"default_profile": false, "profileless": false},

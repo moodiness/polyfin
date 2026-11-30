@@ -45,7 +45,7 @@ func servingSilo(t *testing.T, s testServer) siloApps {
 	api := silo.New(silo.Options{ServerID: testServerID, Version: "test", Accounts: s.store, Jellyfin: s.handler, Genres: s.handler.CatalogGenres, DB: s.pool,
 		QuickConnect: s.handler.QuickConnect, SignIns: s.handler.SignIns, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ContainerTracks: s.handler.ContainerTracks, TrackChoices: s.handler, Tiles: s.handler.Thumbnails.Tile,
-		Signer: playback.NewSigner([]byte("silo test"))})
+		Signer: playback.NewSigner([]byte("silo test")), EpisodeGroups: s.handler.Library.ShownEpisodeGroup})
 	site := httptest.NewServer(api)
 	t.Cleanup(site.Close)
 	return siloApps{testServer: s, site: site.URL}

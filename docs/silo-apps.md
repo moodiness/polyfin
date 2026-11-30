@@ -162,6 +162,8 @@ Title pages show details, cast and crew, versions, a series' seasons and episode
 
 An episode's card also carries its series' poster and backdrop, and its season's poster when the season has one. The apps show these in place of the episode's still.
 
+A series shown in another order than as aired gives that order with its page: the TMDB episode group its seasons come from, by name (see [Episode orders](artwork-and-editing.md#episode-orders)). Silo's apps do not show it yet.
+
 Tapping someone in a cast opens their page, with their titles that the user may see.
 
 - A search finds people credited in such titles.
@@ -245,14 +247,18 @@ During and after a playback:
   - The app is told each is not supported, and hides it.
   - The account tells the apps downloads are not allowed, whatever the user's permission to download in Jellyfin apps.
 - **The apps' own collections:** the app lists none, and making or changing one is refused as not supported. Make collections in Jellyfin apps or the web player.
+  - A title's page shows no row of the collections it is in.
+  - Lists of a user's own MDBList account are not offered.
+- **Customizing rows in the Apple apps:** the Customize Home button, and Customize Rows on a library's page or in the Apple TV app's settings, open an editor that does not load, as Polyfin does not serve the rows a profile chose. Home shows the rows the administrator sets (see [Home layout](#home-layout)).
 - **Taking a series off Next Up:** refused as not supported. Playing the series moves it on.
 - **Hiding watches from the history:** mark a title unplayed instead.
-- **Other features:** refreshing a person's details, and trending or popular titles.
+- **Other features:** refreshing a person's details, trending or popular titles, and episodes labeled by their air date instead of their numbers, as Silo labels a sports league's episodes.
 - **Playback features the apps can use but Polyfin does not offer, and so does not announce:**
   - the app's own player showing the file's subtitles, when it plays the file as it is;
   - quality adapting itself to buffering and to the measured speed during a playback;
   - a playback moving to another screen or output without a new plan;
-  - the apps' device fixes chosen by the server.
+  - the apps' device fixes chosen by the server;
+  - a direct path to the server: the media comes from the address the app saved.
 
   Their plans still play: the app keeps to what Polyfin announces.
 - **Music, audiobooks, books and Live TV:** Silo's apps have no Live TV, and Polyfin lists its libraries of movies and series only.

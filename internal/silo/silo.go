@@ -35,6 +35,7 @@ import (
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/quickconnect"
 	"github.com/moodiness/polyfin/internal/throttle"
+	"github.com/moodiness/polyfin/internal/tmdb"
 )
 
 // Accounts is what the API reads and does of the accounts.
@@ -95,6 +96,11 @@ type Options struct {
 	// (see trickplay.go).
 	Tiles  func(ctx context.Context, version accounts.ID, width, index int) ([]byte, error)
 	Signer playback.Signer
+	// EpisodeGroups returns the TMDB episode group a series the user sees
+	// shows in, nil while it shows as aired (see
+	// library.Service.ShownEpisodeGroup): its page names it (see
+	// episodeOrderOf). Without it, no page names an order.
+	EpisodeGroups func(ctx context.Context, user accounts.User, series accounts.ID) (*tmdb.EpisodeGroup, error)
 
 	// now is the clock; time.Now by default.
 	now func() time.Time
