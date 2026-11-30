@@ -18,26 +18,26 @@ const OlderDriverVariable = "POLYFIN_NVENC13_TOOLS"
 // its sources, as this repository's release ffmpeg-nvenc13.0-<the
 // Dockerfile's build tag>. Its license, LICENSE.txt, is kept beside it.
 var pinnedOlderDriver = map[string]Manifest{
-	"linux/amd64": {Version: "9.0.2-nvenc13.0", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{{
-		URL: nvenc13 + "linux64-gpl-shared-9.0-nvenc13.0.tar.xz", Size: 63833132, Format: "tar.xz", Strip: 1,
-		SHA256: "6d19ebd3843fd3fff4fcbc1a0e98ba0cb1604ac67a7bedbfe83953075608f35b",
+	"linux/amd64": {Version: "9.1-nvenc13.0", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{{
+		URL: nvenc13 + "linux64-gpl-shared-9.1-nvenc13.0.tar.xz", Size: 66300148, Format: "tar.xz", Strip: 1,
+		SHA256: "a2407c1446517bc21eea206948008f3b6138defff05897dd385b549a79b05a95",
 		Keep:   []string{"bin/ffmpeg", "bin/ffprobe", "lib/", "LICENSE.txt"},
 	}}},
-	"linux/arm64": {Version: "9.0.2-nvenc13.0", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{{
-		URL: nvenc13 + "linuxarm64-gpl-shared-9.0-nvenc13.0.tar.xz", Size: 50479544, Format: "tar.xz", Strip: 1,
-		SHA256: "9e2a8027cf642fc820a3f0b5ef1b1579133121c446b5f12ad312a3a4275ddb2a",
+	"linux/arm64": {Version: "9.1-nvenc13.0", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{{
+		URL: nvenc13 + "linuxarm64-gpl-shared-9.1-nvenc13.0.tar.xz", Size: 53766620, Format: "tar.xz", Strip: 1,
+		SHA256: "1fb4c6ae96eab8fa3e58b82e47842623f7a384b020620bc773d5f88ec92b565f",
 		Keep:   []string{"bin/ffmpeg", "bin/ffprobe", "lib/", "LICENSE.txt"},
 	}}},
-	"windows/amd64": {Version: "9.0.2-nvenc13.0", FFmpeg: "bin/ffmpeg.exe", FFprobe: "bin/ffprobe.exe", Files: []File{{
-		URL: nvenc13 + "win64-gpl-shared-9.0-nvenc13.0.zip", Size: 86266769, Format: "zip", Strip: 1,
-		SHA256: "71ae114fa98a55533f8b530a3d15c652c7b884a222d261db191b9685cfb0d98e",
+	"windows/amd64": {Version: "9.1-nvenc13.0", FFmpeg: "bin/ffmpeg.exe", FFprobe: "bin/ffprobe.exe", Files: []File{{
+		URL: nvenc13 + "win64-gpl-shared-9.1-nvenc13.0.zip", Size: 92156958, Format: "zip", Strip: 1,
+		SHA256: "37a953892c769d66867378611025a1d4869d6da958045fb2cbf5253d1beded6f",
 		Keep:   []string{"bin/", "LICENSE.txt"},
 	}}},
 }
 
 // nvenc13 is where the release of the builds for older NVIDIA drivers of
 // the Dockerfile's FFmpeg keeps them.
-const nvenc13 = "https://github.com/moodiness/polyfin/releases/download/ffmpeg-nvenc13.0-autobuild-2026-09-30-13-08/ffmpeg-n9.0.2-17-g2a571b6068-"
+const nvenc13 = "https://github.com/moodiness/polyfin/releases/download/ffmpeg-nvenc13.0-autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-"
 
 // OlderDriverManifest is what to download of the FFmpeg for NVIDIA
 // drivers older than 610 on goos/goarch: the manifest file the variable
