@@ -143,7 +143,9 @@ recipe_commit() {
 #   release before the recipe's commit, and install Ubuntu's packages as
 #   Ubuntu's snapshot of that commit has them, and crosstool-ng at its
 #   last commit before the recipe's, where the recipe takes the latest of
-#   all three.
+#   all three;
+# - apt retries each failed download 10 times in the build images, as
+#   the snapshot's host answers 500 and 503 at times.
 recipe() {
 	local dir=$1
 	mkdir -p "$dir"
@@ -178,9 +180,12 @@ recipe() {
 	edit "$r/images/base/Dockerfile" "FROM ubuntu:$release" "FROM $ubuntu"
 	# The image has no certificates yet: apt fetches the snapshot without
 	# checking its host's, as it checks the archive's signatures anyway.
+	# The retries go in a file of their own, which the images built on
+	# this one keep, as they keep the snapshot.
 	edit "$r/images/base/Dockerfile" 'ENV DEBIAN_FRONTEND=noninteractive' "ENV DEBIAN_FRONTEND=noninteractive
 RUN echo 'APT::Snapshot \"$snapshot\";' > /etc/apt/apt.conf.d/50snapshot && \\
-    echo 'Acquire::https::snapshot.ubuntu.com::Verify-Peer \"false\";' >> /etc/apt/apt.conf.d/50snapshot"
+    echo 'Acquire::https::snapshot.ubuntu.com::Verify-Peer \"false\";' >> /etc/apt/apt.conf.d/50snapshot && \\
+    echo 'Acquire::Retries \"10\";' > /etc/apt/apt.conf.d/50retries"
 	local target
 	for target in linux64 linuxarm64 win64; do
 		edit "$r/images/base-$target/Dockerfile" 'git clone --filter=blob:none https://github.com/crosstool-ng/crosstool-ng.git /ct-ng && cd /ct-ng && \' \

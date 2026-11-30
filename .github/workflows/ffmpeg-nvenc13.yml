@@ -74,7 +74,9 @@ jobs:
     needs: pins
     if: needs.pins.outputs.build == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # apt fetches some 560 MB from Ubuntu's snapshot, which sends them at
+    # about 100 kB/s at times: an hour is not always enough.
+    timeout-minutes: 120
     permissions:
       contents: read
       packages: write
