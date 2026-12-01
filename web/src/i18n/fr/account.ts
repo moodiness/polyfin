@@ -138,12 +138,12 @@ const account: typeof en = {
         },
         safari: {
           name: 'Safari sur Mac, iPhone et iPad',
-          how: 'L’app Userscripts, sur l’App Store. Activez-la dans les extensions de Safari et autorisez-la sur les cinq sites.',
+          how: 'L’app Userscripts, sur l’App Store. Activez-la dans les extensions de Safari et autorisez-la sur les cinq sites et, pour installer le script, sur l’adresse de ce serveur. Avec un serveur en http://, elle ne met pas le script à jour\u202f: réinstallez-le après chaque mise à jour de Polyfin, ou passez en HTTPS avec un certificat auquel vos appareils font confiance.',
         },
       },
       install: 'Installer le script de navigateur',
       installHelp:
-        'Votre gestionnaire affiche le script et vous demande de confirmer. Il le tient à jour avec ce serveur.',
+        'Votre gestionnaire affiche le script et vous demande de confirmer. Il le tient ensuite à jour avec ce serveur\u202f; dans Safari, seulement en HTTPS.',
       signIn:
         'Ouvrez ensuite la page d’un titre sur l’un des cinq sites et connectez-vous depuis le bouton Polyfin avec Quick Connect\u202f: votre mot de passe n’y est jamais saisi.',
       docs: 'Comment ça marche',

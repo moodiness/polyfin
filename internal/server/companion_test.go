@@ -25,7 +25,26 @@ const testScript = "(function() {\n\tconsole.log('companion')\n})();\n"
 // scriptRequest("192.168.1.10:8096"): its metadata block and its values.
 // The browser script's tests run it with the built script after it, as a
 // manager runs the script (web/companion/test/served.test.ts).
-const companionHeadFile = "testdata/companion-head.user.js"
+// companionSafariHeadFile is the same start as Safari gets it, without
+// the update lines.
+const (
+	companionHeadFile       = "testdata/companion-head.user.js"
+	companionSafariHeadFile = "testdata/companion-head-safari.user.js"
+)
+
+// User-Agent headers of the browsers the script's route tells apart.
+const (
+	safariMac     = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15"
+	safariIPhone  = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1"
+	chromeMac     = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36"
+	edgeWindows   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36 Edg/153.0.0.0"
+	firefoxMac    = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0"
+	chromeIPhone  = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/153.0.0.0 Mobile/15E148 Safari/604.1"
+	firefoxIPhone = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/140.0 Mobile/15E148 Safari/605.1.15"
+	edgeIPhone    = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 EdgiOS/153.0.0.0 Mobile/15E148 Safari/605.1.15"
+	operaWindows  = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36 OPR/120.0.0.0"
+	chromium      = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chromium/153.0.0.0 Safari/537.36"
+)
 
 // companionHandler serves Polyfin with the built script, at version and
 // public address, behind the known proxies of proxies when not nil.
@@ -147,27 +166,80 @@ func TestCompanionScriptIsServedWithItsMetadata(t *testing.T) {
 }
 
 // The script starts as testdata/companion-head.user.js keeps it, which the
-// browser script's tests run (go test -run TestCompanionScriptHead -update
-// writes it again).
+// browser script's tests run, and as testdata/companion-head-safari.user.js
+// keeps it for Safari (go test -run TestCompanionScriptHead -update writes
+// them again).
 func TestCompanionScriptHead(t *testing.T) {
 	t.Parallel()
-	response := serve(companionHandler("0.95.0", "", nil), scriptRequest("192.168.1.10:8096", nil))
-	head, found := strings.CutSuffix(response.Body.String(), testScript)
-	if response.Code != http.StatusOK || !found {
-		t.Fatalf("status %d, body %q", response.Code, response.Body)
-	}
-	if *updateScript {
-		if err := os.WriteFile(companionHeadFile, []byte(head), 0o644); err != nil {
+	for file, agent := range map[string]string{companionHeadFile: "", companionSafariHeadFile: safariMac} {
+		response := serve(companionHandler("0.95.0", "", nil), scriptRequest("192.168.1.10:8096", map[string]string{"User-Agent": agent}))
+		head, found := strings.CutSuffix(response.Body.String(), testScript)
+		if response.Code != http.StatusOK || !found {
+			t.Fatalf("%s: status %d, body %q", file, response.Code, response.Body)
+		}
+		if *updateScript {
+			if err := os.WriteFile(file, []byte(head), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		want, err := os.ReadFile(file)
+		if err != nil {
 			t.Fatal(err)
 		}
-		return
+		if head != string(want) {
+			t.Errorf("the script starts\n%s\nwant, as %s keeps it\n%s", head, file, want)
+		}
 	}
-	want, err := os.ReadFile(companionHeadFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if head != string(want) {
-		t.Errorf("the script starts\n%s\nwant, as %s keeps it\n%s", head, companionHeadFile, want)
+}
+
+// Safari's manager fetches an http update address over https and gives
+// up its whole update check at the first fetch that fails: Safari, asking
+// for a script whose address is http, gets one without update lines.
+// Every other browser, and Safari at an https address, gets them.
+func TestCompanionScriptUpdatesExceptSafariOverHTTP(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, agent, public, address string
+		updates                      bool
+	}{
+		{"Safari over http", safariMac, "", "http://192.168.1.10:8096", false},
+		{"Safari on the iPhone over http", safariIPhone, "", "http://192.168.1.10:8096", false},
+		{"Safari over https", safariMac, "https://media.example.com", "https://media.example.com", true},
+		{"Chrome", chromeMac, "", "http://192.168.1.10:8096", true},
+		{"Edge", edgeWindows, "", "http://192.168.1.10:8096", true},
+		{"Firefox", firefoxMac, "", "http://192.168.1.10:8096", true},
+		{"Chrome on the iPhone", chromeIPhone, "", "http://192.168.1.10:8096", true},
+		{"Firefox on the iPhone", firefoxIPhone, "", "http://192.168.1.10:8096", true},
+		{"Edge on the iPhone", edgeIPhone, "", "http://192.168.1.10:8096", true},
+		{"Opera", operaWindows, "", "http://192.168.1.10:8096", true},
+		{"Chromium", chromium, "", "http://192.168.1.10:8096", true},
+		{"no User-Agent", "", "", "http://192.168.1.10:8096", true},
+	} {
+		request := scriptRequest("192.168.1.10:8096", map[string]string{"User-Agent": tc.agent})
+		response := serve(companionHandler("0.95.0", tc.public, nil), request)
+		if response.Code != http.StatusOK {
+			t.Errorf("%s: status %d", tc.name, response.Code)
+			continue
+		}
+		values := metadata(t, response.Body.String())
+		var want []string
+		if tc.updates {
+			want = []string{tc.address + companionScriptPath}
+		}
+		for _, key := range []string{"updateURL", "downloadURL"} {
+			if strings.Join(values[key], "|") != strings.Join(want, "|") {
+				t.Errorf("%s: @%s %q, want %q", tc.name, key, values[key], want)
+			}
+		}
+		if got := len(values); got != 13+2*len(want) {
+			t.Errorf("%s: %d metadata keys %v", tc.name, got, values)
+		}
+		// A cache keeps one answer per browser when the answer depends on it.
+		vary := strings.Join(response.Header().Values("Vary"), ", ")
+		if strings.HasPrefix(tc.address, "http:") != strings.Contains(vary, "User-Agent") {
+			t.Errorf("%s: Vary %q", tc.name, vary)
+		}
 	}
 }
 

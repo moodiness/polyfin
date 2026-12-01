@@ -1276,11 +1276,11 @@ Polyfin serves the browser script itself, and the script calls the Jellyfin API 
 | `@inject-into`, `@sandbox` | `content` and `DOM`: the script runs apart from the page's own scripts. Where the manager's `GM_info` tells it runs in the page's world (Tampermonkey's `sandboxMode` other than `dom`, `raw` as its default settings give, Violentmonkey's `injectInto` `page`, or a manager the script does not know), the script reads neither its sign-in nor the server's values below, and sends no request. |
 | `@noframes`, `@run-at` | The top page only, once it is loaded (`document-idle`) |
 | `@icon` | `/admin/polyfin.png` at the address below |
-| `@updateURL`, `@downloadURL` | This route, at the address below |
+| `@updateURL`, `@downloadURL` | This route, at the address below. Left out for Safari when the address is `http`: a `User-Agent` with `Safari/` and none of `Chrome/`, `Chromium/`, `CriOS/`, `FxiOS/`, `EdgiOS/`, `Edg/` or `OPR/`. The Userscripts app fetches an `http` update address over `https`, and stops its whole update check when that fails. |
 
 - **The address** is the **Public address** of **Settings › Notifications** when set, else the request's: `https` on a TLS connection, or when a known proxy sends `X-Forwarded-Proto: https`, and the `Host` header's host and port. An address the block cannot hold as it is, anything but `http` or `https` with a plain host, a port and a plain path, is answered `400`.
 - After the block comes one statement, `const polyfinServer = {"address", "id", "version"};`, its values as JSON, then the built script. The semicolon ends the statement: the built script starts with `(`.
-- The answer has `Cache-Control: no-cache` and an `ETag`, so that managers see a newer version at once. `If-None-Match` answers `304`.
+- The answer has `Cache-Control: no-cache` and an `ETag`, so that managers see a newer version at once. `If-None-Match` answers `304`. For an `http` address it also has `Vary: User-Agent`, as Safari's answer differs.
 - The built file is not served elsewhere: `/admin/companion/` answers `404`.
 
 ### Browser script requests

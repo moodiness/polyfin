@@ -16,7 +16,7 @@ import (
 	"github.com/evanw/esbuild/pkg/api"
 )
 
-var updateScript = flag.Bool("update", false, "write the generated files again: webclient.min.js from the files of webclient/, and testdata/companion-head.user.js")
+var updateScript = flag.Bool("update", false, "write the generated files again: webclient.min.js from the files of webclient/, and testdata/companion-head.user.js and companion-head-safari.user.js")
 
 // webScriptFolder holds the script's source: a file for each part and the
 // core the parts share (see docs/development.md).

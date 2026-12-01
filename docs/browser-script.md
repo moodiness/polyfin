@@ -48,7 +48,7 @@ The script runs in a userscript manager: a browser extension that runs small scr
 |---|---|---|
 | Chrome, Edge, Brave | Violentmonkey | On the browser's extensions page, open the manager's **Details** and turn on **Allow User Scripts**, then reload the sites' tabs already open. |
 | Firefox | Violentmonkey | Nothing more. |
-| Safari on Mac, iPhone and iPad | The Userscripts app, from the App Store | Turn its extension on in Safari's settings, and allow it on the five sites. |
+| Safari on Mac, iPhone and iPad | The Userscripts app, from the App Store | Turn its extension on in Safari's settings, and allow it on the five sites, and on your server's address when Safari asks, to install the script. |
 
 - **Tampermonkey:** in its default settings, it runs the script inside the site's page, in the page's own JavaScript, where the page's scripts could reach the script's sign-in and its menu. The script then stays off: in place of the button, it shows **Polyfin is off here: use Violentmonkey**, whose tooltip says why, reads neither its sign-in nor your server's address, and sends nothing. Install it with Violentmonkey instead.
 - **Other managers:** the script runs only under a manager that says it keeps the script apart from the page (Violentmonkey, the Userscripts app, Greasemonkey, Tampermonkey in its DOM sandbox); under any other, it stays off the same way.
@@ -66,6 +66,8 @@ The script runs in a userscript manager: a browser extension that runs small scr
 ### Updates
 
 The manager asks the script's address for a newer version, about once a day, and installs it. The script's version is Polyfin's, so the script changes with each Polyfin update. A server built from source, whose version is `dev`, gives a newer version at each start.
+
+- **Safari with a server on `http://`:** the script does not update itself there, as the Userscripts app checks updates over HTTPS only, and stops checking the user's other scripts when that fails. Polyfin gives Safari the script without an update address in that case. After updating Polyfin, install the script again from **My account › Browser script**, or reach your server over HTTPS with a certificate your devices trust.
 
 API details: [Browser script route](jellyfin-api.md#browser-script-route).
 
