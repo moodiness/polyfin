@@ -103,8 +103,9 @@ func scriptVersion(version string, started time.Time) string {
 // companionHeader writes the script's metadata block, for the address it
 // is installed from. Every value is one the block can hold: the address
 // and the server's identifier are checked first, the version comes from
-// scriptVersion, the rest are constants.
-func companionHeader(address *url.URL, serverID, version string) []byte {
+// scriptVersion, the rest are constants. Without selfUpdate, the block
+// names no update address (see companionScript).
+func companionHeader(address *url.URL, serverID, version string, selfUpdate bool) []byte {
 	base := address.String()
 	var b bytes.Buffer
 	line := func(key, value string) {
@@ -139,8 +140,10 @@ func companionHeader(address *url.URL, serverID, version string) []byte {
 	line("noframes", "")
 	line("run-at", "document-idle")
 	line("icon", base+adminPrefix+"polyfin.png")
-	line("updateURL", base+companionScriptPath)
-	line("downloadURL", base+companionScriptPath)
+	if selfUpdate {
+		line("updateURL", base+companionScriptPath)
+		line("downloadURL", base+companionScriptPath)
+	}
 	b.WriteString("// ==/UserScript==\n\n")
 	return b.Bytes()
 }
@@ -153,6 +156,15 @@ func companionHeader(address *url.URL, serverID, version string) []byte {
 // with "(", which would otherwise call the object.
 // Managers check updateURL for a newer version: the answer is checked
 // again at each request, by its ETag.
+//
+// Safari's manager, the Userscripts app, fetches an http update address
+// over https instead, and gives up its whole update check, the user's
+// other scripts included, at the first fetch that fails
+// (getRemoteFileContents and checkForRemoteUpdates in its
+// xcode/Ext-Safari/Functions.swift, 4.8.6). So Safari, asking for a
+// script whose address is http, gets one that names no update address:
+// the manager never checks it, and the user installs it again after
+// updating Polyfin (see docs/browser-script.md).
 func companionScript(files fs.FS, serverID string, version string, publicAddress func() string, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		public := ""
@@ -185,17 +197,37 @@ func companionScript(files fs.FS, serverID string, version string, publicAddress
 			http.Error(w, "The browser script is not available.", http.StatusInternalServerError)
 			return
 		}
+		// The block depends on the browser for an http address only.
+		selfUpdate := address.Scheme != "http" || !safari(r.UserAgent())
 		var body bytes.Buffer
-		body.Write(companionHeader(address, serverID, version))
+		body.Write(companionHeader(address, serverID, version, selfUpdate))
 		body.WriteString("const polyfinServer = ")
 		body.Write(values)
 		body.WriteString(";\n\n")
 		body.Write(script)
 		sum := sha256.Sum256(body.Bytes())
 		header := w.Header()
+		if address.Scheme == "http" {
+			header.Add("Vary", "User-Agent")
+		}
 		header.Set("Content-Type", "text/javascript; charset=utf-8")
 		header.Set("Cache-Control", "no-cache")
 		header.Set("ETag", `"`+hex.EncodeToString(sum[:16])+`"`)
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body.Bytes()))
 	})
+}
+
+// safari reports whether userAgent is Safari's, on the Mac, the iPhone or
+// the iPad: it names Safari/, as every browser built on WebKit or
+// Chromium does, and none of the others' own names.
+func safari(userAgent string) bool {
+	if !strings.Contains(userAgent, "Safari/") {
+		return false
+	}
+	for _, other := range []string{"Chrome/", "Chromium/", "CriOS/", "FxiOS/", "EdgiOS/", "Edg/", "OPR/"} {
+		if strings.Contains(userAgent, other) {
+			return false
+		}
+	}
+	return true
 }
