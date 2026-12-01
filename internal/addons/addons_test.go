@@ -338,3 +338,91 @@ func TestInstallEnablesLiveTVCatalogsPastTheDefault(t *testing.T) {
 		t.Errorf("libraries after a movie addon: %d %v", len(ids), ids)
 	}
 }
+
+// libraryStates lists the scope's catalogs as "id on", "id off", "id new"
+// or "id on and new", in order.
+func libraryStates(t *testing.T, store *Store, scope Scope) []string {
+	t.Helper()
+	libraries, err := store.Libraries(t.Context(), scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var states []string
+	for _, library := range libraries {
+		state := "off"
+		switch {
+		case library.Enabled && library.New:
+			state = "on and new"
+		case library.Enabled:
+			state = "on"
+		case library.New:
+			state = "new"
+		}
+		states = append(states, library.Catalog.ID+" "+state)
+	}
+	return states
+}
+
+// A live TV catalog an addon adds after it was installed does not become
+// a library on its own: it is told new, and stays so through refreshes
+// and a rename, until a save of the libraries that showed it. A catalog
+// a refresh marked after the page was read stays new through the save. A
+// catalog of another type added is not told new, nor one that cannot be
+// listed, nor an off catalog that was not new when its addon renames it.
+func TestARefreshTellsNewLiveTVCatalogsUntilTheLibrariesAreSaved(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	tv := stremio.Catalog{Type: "tv", ID: "fr", Name: "French"}
+	addon := newFakeAddon(t, []stremio.Catalog{tv})
+	installed, err := store.Install(t.Context(), Shared(), addon.url("a"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := libraryStates(t, store, Shared()), []string{"fr on"}; !slices.Equal(got, want) {
+		t.Fatalf("after install: %q, want %q", got, want)
+	}
+	added := stremio.Catalog{Type: "tv", ID: "nouveau", Name: "New channels"}
+	search := stremio.Catalog{Type: "tv", ID: "search", Extra: []stremio.Extra{{Name: "search", IsRequired: true}}}
+	addon.catalogs.Store([]stremio.Catalog{tv, added, search, {Type: "movie", ID: "top", Name: "Top"}})
+	for range 2 {
+		if _, _, err := store.Refresh(t.Context(), Shared(), installed.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := libraryStates(t, store, Shared()), []string{"fr on", "nouveau new", "search off", "top off"}; !slices.Equal(got, want) {
+			t.Fatalf("after refresh: %q, want %q", got, want)
+		}
+	}
+	// Renamed, it is still new.
+	addon.catalogs.Store([]stremio.Catalog{tv, {Type: "tv", ID: "nouveau-v2", Name: "New channels"}, {Type: "movie", ID: "top", Name: "Top"}})
+	if _, _, err := store.Refresh(t.Context(), Shared(), installed.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := libraryStates(t, store, Shared()), []string{"fr on", "nouveau-v2 new", "top off"}; !slices.Equal(got, want) {
+		t.Fatalf("after a rename: %q, want %q", got, want)
+	}
+	// The page showed nouveau-v2 new; a refresh then marks late.
+	addon.catalogs.Store([]stremio.Catalog{tv, {Type: "tv", ID: "nouveau-v2", Name: "New channels"}, {Type: "movie", ID: "top", Name: "Top"},
+		{Type: "tv", ID: "late", Name: "Late"}})
+	if _, _, err := store.Refresh(t.Context(), Shared(), installed.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetLibraries(t.Context(), Shared(), []LibraryChoice{{AddonID: installed.ID, CatalogType: "tv", CatalogID: "fr"}},
+		LibraryKey{AddonID: installed.ID, CatalogType: "tv", CatalogID: "nouveau-v2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := libraryStates(t, store, Shared()), []string{"fr on", "nouveau-v2 off", "top off", "late new"}; !slices.Equal(got, want) {
+		t.Errorf("after saving: %q, want %q", got, want)
+	}
+	if _, err := store.SetLibraries(t.Context(), Shared(), nil, LibraryKey{AddonID: installed.ID, CatalogType: "tv", CatalogID: "late"}); err != nil {
+		t.Fatal(err)
+	}
+	// fr, now off and not new, is renamed: it stays off, not new.
+	addon.catalogs.Store([]stremio.Catalog{{Type: "tv", ID: "fr-v2", Name: "French"}, {Type: "tv", ID: "nouveau-v2", Name: "New channels"},
+		{Type: "movie", ID: "top", Name: "Top"}, {Type: "tv", ID: "late", Name: "Late"}})
+	if _, _, err := store.Refresh(t.Context(), Shared(), installed.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := libraryStates(t, store, Shared()), []string{"fr-v2 off", "nouveau-v2 off", "top off", "late off"}; !slices.Equal(got, want) {
+		t.Errorf("after renaming an off catalog: %q, want %q", got, want)
+	}
+}

@@ -1456,6 +1456,7 @@ Administrators add addons to the server's scope, and users to their own, under `
 ### Addons added to a scope for apps
 
 - The answer to `POST /admin/api/scopes/{scope}/addons` tells `enabledLibraries`, how many of the addon's catalogs became libraries, and `libraryLimit`, 20 when some of its catalogs did not become libraries because the scope had that many libraries already that add a home row, absent otherwise. TV catalogs are not counted and always become libraries. An Eclipse addon's `music.rows` counts its catalog rows: with none, "My music" is its library (see [My music](music.md#my-music)).
+- A catalog of `GET /admin/api/scopes/{scope}/libraries` has `new`: true for a TV catalog that is not a library, which its addon added after it was installed (see [Catalogs added later](addons.md#catalogs-added-later)). `PUT` takes `shownNew`, the catalogs the saving page showed as new (`addonId`, `catalogType`, `catalogId`), and sets `new` to false for those only.
 - An addon's JSON, from `GET /admin/api/scopes/{scope}/addons` and every answer about an addon or an IPTV source, has `network`: `local` or `public`, where Polyfin found the source when it last read it, empty while that is not told; a local folder is `local` (see [What an addon may reach](addons.md#what-an-addon-may-reach)).
 
 ### Used by in the admin API

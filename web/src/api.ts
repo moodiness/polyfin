@@ -1923,6 +1923,8 @@ export type Library = {
   refreshable: boolean
   /** How the last refresh of its descriptions since the server started stands; null for none. */
   refresh: LibraryRefresh | null
+  /** A live TV catalog that is not a library, which its addon added after it was installed. */
+  new: boolean
 }
 
 /**
@@ -4947,9 +4949,15 @@ export const orderAddons = (scope: Scope, ids: string[]) =>
 export const fetchLibraries = (scope: Scope, signal?: AbortSignal) =>
   request<Library[]>('GET', `${scopePath(scope)}/libraries`, undefined, signal)
 
-/** Replaces the scope's enabled libraries with `libraries`, in this order. */
-export const saveLibraries = (scope: Scope, libraries: LibrarySelection[]) =>
-  request<Library[]>('PUT', `${scopePath(scope)}/libraries`, { libraries })
+/**
+ * Replaces the scope's enabled libraries with `libraries`, in this order. The catalogs of `shownNew`,
+ * those the page showed as new, are no longer; one a refresh marked since stays new.
+ */
+export const saveLibraries = (
+  scope: Scope,
+  libraries: LibrarySelection[],
+  shownNew: Pick<Library, 'addonId' | 'catalogType' | 'catalogId'>[],
+) => request<Library[]>('PUT', `${scopePath(scope)}/libraries`, { libraries, shownNew })
 
 /** Chooses one library's image at once, answering the scope's libraries. */
 export const saveLibraryImage = (scope: Scope, body: LibraryImageRequest) =>

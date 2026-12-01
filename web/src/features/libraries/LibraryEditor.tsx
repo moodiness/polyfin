@@ -325,6 +325,9 @@ function LibraryForm({
           skipLocal,
           showAs,
         })),
+        catalogs
+          .filter((library) => library.new)
+          .map(({ addonId, catalogType, catalogId }) => ({ addonId, catalogType, catalogId })),
       ),
     onSuccess: (saved, entries) => {
       queryClient.setQueryData(queryKeys.libraries(scope), saved)
@@ -384,6 +387,8 @@ function LibraryForm({
   }
   // A filter shows every match; otherwise a long list opens each addon on demand.
   const onDemand = notShown.length > collapseAbove && needle === '' && type === ''
+  // TV catalogs their addon added after it was installed, which never become libraries on their own.
+  const fresh = notShown.filter((library) => library.new && library.browsable)
 
   const ids = {
     remove: (key: string) => `${baseId}-remove-${key}`,
@@ -441,6 +446,20 @@ function LibraryForm({
     setAnnouncement(t.libraries.removedLive(displayName(removed)))
   }
 
+  /** A catalog's entry as it is added, with no options. */
+  function newEntry(library: Library): Entry {
+    return {
+      key: catalogKey(library),
+      library,
+      name: '',
+      genre: null,
+      maxItems: null,
+      hideInMenus: false,
+      skipLocal: false,
+      showAs: null,
+    }
+  }
+
   function add(library: Library) {
     const key = catalogKey(library)
     const index = available.indexOf(library)
@@ -454,20 +473,19 @@ function LibraryForm({
       // The last catalog added: the filter is gone with the list, so go to its new row.
       ids.remove(key),
     ]
-    edit([
-      ...entries,
-      {
-        key,
-        library,
-        name: '',
-        genre: null,
-        maxItems: null,
-        hideInMenus: false,
-        skipLocal: false,
-        showAs: null,
-      },
-    ])
+    edit([...entries, newEntry(library)])
     setAnnouncement(t.libraries.addedLive(library.catalogName, entries.length + 1))
+  }
+
+  /** Adds the new TV catalogs at the end of the list, and goes to the last one's row. */
+  function addNew(libraries: Library[]) {
+    focusAfterRender.current = [ids.remove(catalogKey(libraries[libraries.length - 1]))]
+    edit([...entries, ...libraries.map(newEntry)])
+    setAnnouncement(
+      libraries.length === 1
+        ? t.libraries.addedLive(libraries[0].catalogName, entries.length + 1)
+        : t.libraries.newAddedLive(libraries.length),
+    )
   }
 
   if (catalogs.length === 0 && entries.length === 0) {
@@ -521,6 +539,23 @@ function LibraryForm({
         {entries.filter((entry) => !isTvCatalog(entry.library)).length > recommendedLibraries && (
           <Notice tone="warn" className="mb-3">
             {t.libraries.manyWarning}
+          </Notice>
+        )}
+        {fresh.length > 0 && (
+          <Notice
+            className="mb-3"
+            action={
+              <Button size="sm" icon={PlusIcon} onClick={() => addNew(fresh)}>
+                {t.libraries.newCatalogsAdd(fresh.length)}
+              </Button>
+            }
+          >
+            {t.libraries.newCatalogs(
+              fresh.length,
+              new Intl.ListFormat(language, { type: 'conjunction' }).format(
+                fresh.map((library) => `${library.catalogName} (${library.addonName})`),
+              ),
+            )}
           </Notice>
         )}
         {entries.length === 0 ? (
@@ -1110,7 +1145,12 @@ function AvailableRow({
     <Row
       title={library.catalogName}
       muted={!library.browsable}
-      titleAside={<MusicKind content={content} />}
+      titleAside={
+        <>
+          {library.new && <Badge tone="accent">{t.libraries.newBadge}</Badge>}
+          <MusicKind content={content} />
+        </>
+      }
       meta={
         <span className="break-words">
           {catalogTypeLabel(t, library.catalogType)}

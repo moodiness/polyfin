@@ -35,6 +35,14 @@ Only administrators can add an addon hosted on a local network address (see [Wha
 
 API details: [Addons added to a scope](jellyfin-api.md#addons-added-to-a-scope-for-apps).
 
+### Catalogs added later
+
+An addon may list more catalogs later. Polyfin reads them when it downloads the manifest again: **Refresh** on the addon's page, a new address, or the scheduled refresh of sources. Such a catalog never becomes a library on its own, whatever its type, and the libraries you chose stay as they are.
+
+A TV catalog added later is marked **New** under **Available catalogs** in **Content › Libraries**, or **My sources** for a user's own addon. A notice at the top of the page names it with its addon, and **Add** (**Add all** for several) adds it at the end of the libraries: save, and its channels appear in Live TV. A catalog stays marked new until you save the libraries from a page that showed it, added or not; one a refresh marks after the page was opened keeps its mark. A new catalog the addon renames keeps its mark. Catalogs of other types added later are listed under **Available catalogs** without a mark.
+
+When a server updates to the version with these marks, every TV catalog of an addon that is not a library, and that can be listed, is marked **New** once: one its addon added before, one left off at install once the server had 20 libraries, and one turned off on purpose. Save the libraries to clear the marks, with or without them.
+
 ## What an addon may reach
 
 Polyfin asks an addon for its catalogs and streams, then downloads what its answers name: posters, logos, videos and subtitle files. Where the addon is decides where those may be. The same holds for an [IPTV source](iptv.md) and what its list names.

@@ -15,6 +15,7 @@ Enable a Stremio TV catalog (the `tv` type) under **Content › Libraries**, and
 - **Hidden channels:** a hidden channel does not play. It is left out of the channel lists, the guide, searches, Replay, timers, reminders and the recordings shown.
 - **IPTV channels:** a channel of an IPTV source plays by its identifier, the one its line-up gives in the admin app. It does so as soon as the source is added, before any app listed the channels.
 - **TV catalogs of a new addon:** installing an addon turns its TV catalogs on, even once the server has 20 libraries: they add no home row (see [Server addons](addons.md#server-addons)).
+- **TV catalogs added later:** a TV catalog an addon adds after it was installed stays off, marked **New** under **Content › Libraries** until the libraries are next saved (see [Catalogs added later](addons.md#catalogs-added-later)).
 
 ### TV catalogs with sections
 

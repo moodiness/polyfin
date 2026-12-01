@@ -276,3 +276,31 @@ func followLibraries(ctx context.Context, tx pgx.Tx, scope Scope, addon Addon, m
 	}
 	return changes, nil
 }
+
+// settleNew returns an addon's NewCatalogs for manifest, in its order,
+// from the addon before it, and moved, the catalogs renamed, by their new
+// key, with the key they had (see settleKeys): those it had that manifest
+// still lists, a catalog moved under its new key, and manifest's browsable
+// live TV catalogs the addon did not list before. Polyfin makes no
+// library of a catalog an addon adds after it was installed.
+func settleNew(old Addon, manifest stremio.Manifest, moved map[CatalogKey]CatalogKey) []CatalogKey {
+	settled := []CatalogKey{}
+	for _, c := range manifest.Catalogs {
+		key := CatalogKey{Type: c.Type, ID: c.ID}
+		from, isMoved := moved[key]
+		_, existed := old.Manifest.Catalog(c.Type, c.ID)
+		switch {
+		case isMoved:
+			if slices.Contains(old.NewCatalogs, from) {
+				settled = append(settled, key)
+			}
+		case existed:
+			if slices.Contains(old.NewCatalogs, key) {
+				settled = append(settled, key)
+			}
+		case c.Type == "tv" && c.Browsable():
+			settled = append(settled, key)
+		}
+	}
+	return settled
+}

@@ -11,7 +11,7 @@ const libraries: typeof en = {
     shownHelpMine:
       'As bibliotecas aparecem nesta ordem, depois das bibliotecas do servidor, se você as usar. Deixe um nome vazio para usar o nome do catálogo. Bibliotecas com o mesmo nome recebem o tipo nos aplicativos, por exemplo “Populares (Filmes)”.',
     defaultHelp:
-      'Quando um complemento é instalado, seus catálogos de coleções se tornam bibliotecas: cada uma exibe suas coleções (por exemplo, gêneros ou décadas), que abrem seus filmes e séries. Um complemento sem coleções tem seus catálogos de filmes, séries e TV transformados em bibliotecas. O Polyfin faz isso só até o servidor ter 20 bibliotecas no total, contando as de todos os complementos, exceto os catálogos de TV, que sempre se tornam bibliotecas. Isso é apenas um ponto de partida: ative quantos catálogos quiser. Cada biblioteca adiciona uma linha à tela inicial dos aplicativos Jellyfin, exceto os catálogos de TV, cujos canais aparecem na TV ao Vivo.',
+      'Quando um complemento é instalado, seus catálogos de coleções se tornam bibliotecas: cada uma exibe suas coleções (por exemplo, gêneros ou décadas), que abrem seus filmes e séries. Um complemento sem coleções tem seus catálogos de filmes, séries e TV transformados em bibliotecas. O Polyfin faz isso só até o servidor ter 20 bibliotecas no total, contando as de todos os complementos, exceto os catálogos de TV, que sempre se tornam bibliotecas. Um catálogo que um complemento adiciona depois nunca vira uma biblioteca sozinho: um novo catálogo de TV fica marcado como novo em Catálogos disponíveis. Isso é apenas um ponto de partida: ative quantos catálogos quiser. Cada biblioteca adiciona uma linha à tela inicial dos aplicativos Jellyfin, exceto os catálogos de TV, cujos canais aparecem na TV ao Vivo.',
     manyWarning:
       'Mais de 20 bibliotecas podem deixar a tela inicial dos aplicativos Jellyfin pesada.',
     noAddons: 'Adicione uma fonte primeiro: os catálogos dela serão listados aqui.',
@@ -114,6 +114,13 @@ const libraries: typeof en = {
     type: 'Tipo',
     allTypes: 'Todos os tipos',
     add: 'Adicionar',
+    newBadge: 'Novo',
+    newCatalogs: (count: number, names: string) =>
+      count === 1
+        ? `Novo catálogo de TV: ${names}. O complemento dele o adicionou depois de instalado, e o Polyfin não o adiciona sozinho: adicione-o para exibir os canais dele na TV ao Vivo. Ele fica marcado como novo até as bibliotecas serem salvas.`
+        : `Novos catálogos de TV: ${names}. Os complementos deles os adicionaram depois de instalados, e o Polyfin não os adiciona sozinho: adicione-os para exibir os canais deles na TV ao Vivo. Eles ficam marcados como novos até as bibliotecas serem salvas.`,
+    newCatalogsAdd: (count: number) => (count === 1 ? 'Adicionar' : 'Adicionar todos'),
+    newAddedLive: (count: number) => `${count} novos catálogos de TV adicionados às bibliotecas.`,
     addLabel: (name: string) => `Adicionar ${name}`,
     addedLive: (name: string, position: number) =>
       `${name} adicionado como biblioteca ${position}.`,

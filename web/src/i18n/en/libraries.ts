@@ -10,7 +10,7 @@ const libraries = {
     shownHelpMine:
       'Libraries appear in this order, after the server’s libraries if you use them. Leave a name empty to use the catalog name. Libraries that share a name get their type added in apps, for example “Popular (Movies)”.',
     defaultHelp:
-      'When an addon is installed, its collection catalogs become libraries: each one shows its collections (for example genres or decades), which open on their movies and series. An addon without collections gets its movie, series and TV catalogs as libraries. Polyfin does this only until the server has 20 libraries in all, counting those of every addon but TV catalogs, which always become libraries. This is only a starting point: enable as many catalogs as you like. Each library adds a row to the home screen of Jellyfin apps, except TV catalogs, whose channels appear in Live TV.',
+      'When an addon is installed, its collection catalogs become libraries: each one shows its collections (for example genres or decades), which open on their movies and series. An addon without collections gets its movie, series and TV catalogs as libraries. Polyfin does this only until the server has 20 libraries in all, counting those of every addon but TV catalogs, which always become libraries. A catalog an addon adds later never becomes one on its own: a new TV catalog is marked new under Available catalogs. This is only a starting point: enable as many catalogs as you like. Each library adds a row to the home screen of Jellyfin apps, except TV catalogs, whose channels appear in Live TV.',
     manyWarning: 'More than 20 libraries can make the home screen of Jellyfin apps heavy.',
     noAddons: 'Add a source first: its catalogs will be listed here.',
     noCatalogsYet:
@@ -112,6 +112,13 @@ const libraries = {
     type: 'Type',
     allTypes: 'All types',
     add: 'Add',
+    newBadge: 'New',
+    newCatalogs: (count: number, names: string) =>
+      count === 1
+        ? `New TV catalog: ${names}. Its addon added it after it was installed, and Polyfin does not add it on its own: add it to show its channels in Live TV. It is marked new until the libraries are saved.`
+        : `New TV catalogs: ${names}. Their addons added them after they were installed, and Polyfin does not add them on its own: add them to show their channels in Live TV. They are marked new until the libraries are saved.`,
+    newCatalogsAdd: (count: number): string => (count === 1 ? 'Add' : 'Add all'),
+    newAddedLive: (count: number) => `${count} new TV catalogs added to the libraries.`,
     addLabel: (name: string) => `Add ${name}`,
     addedLive: (name: string, position: number) => `${name} added as library ${position}.`,
     notBrowsable: 'Unavailable',
