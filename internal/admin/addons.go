@@ -68,9 +68,10 @@ type addonJSON struct {
 	// many of its catalogs that made libraries of.
 	EnabledLibraries *int `json:"enabledLibraries,omitempty"`
 	// LibraryLimit is, in the answer to adding the addon only,
-	// addons.DefaultLibraries when none of its catalogs became a library
-	// because the scope had that many already, though some would have
-	// (see addons.Addon.EnabledByDefault); 0 otherwise.
+	// addons.DefaultLibraries when some of its catalogs did not become
+	// libraries because the scope had that many already that add a home
+	// row, though they would have (see addons.Addon.EnabledByDefault and
+	// addons.RowLibrary); 0 otherwise. Its live TV catalogs always do.
 	LibraryLimit int `json:"libraryLimit,omitempty"`
 	// Libraries tells, in the answer to Refresh, Refresh everything or a
 	// new address only, which libraries followed their catalog's new
@@ -881,18 +882,23 @@ func (h *handler) installAddon(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
-	enabled, total := 0, 0
+	enabled, rows, held := 0, 0, false
 	for _, l := range libraries {
-		if !l.Enabled {
-			continue
-		}
-		total++
-		if l.AddonID == addon.ID {
+		switch {
+		case l.AddonID == addon.ID && !l.Enabled:
+			held = held || addons.RowLibrary(l.Catalog.Type) && addon.EnabledByDefault(l.Catalog)
+		case !l.Enabled:
+		case l.AddonID == addon.ID:
 			enabled++
+			fallthrough
+		default:
+			if addons.RowLibrary(l.Catalog.Type) {
+				rows++
+			}
 		}
 	}
 	result.EnabledLibraries = &enabled
-	if enabled == 0 && total >= addons.DefaultLibraries && slices.ContainsFunc(addon.Manifest.Catalogs, addon.EnabledByDefault) {
+	if held && rows >= addons.DefaultLibraries {
 		result.LibraryLimit = addons.DefaultLibraries
 	}
 	writeJSON(w, http.StatusCreated, result)

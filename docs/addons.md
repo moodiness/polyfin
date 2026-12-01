@@ -22,11 +22,11 @@ Polyfin turns some catalogs on for you:
 
 - **Collection catalogs** first, when the addon has some.
 - **Otherwise, movie, series and TV catalogs.** Catalogs of other types stay off, such as a cloud store's `other` catalog or a sports addon's `sport` catalogs. Turn them on in **Content › Libraries** (see [What catalogs list](addons-and-libraries.md#what-catalogs-list)).
-- **Up to 20 libraries in all**, counting every addon, so that home screens do not fill up. A user's own addons count the user's own libraries under **My sources** the same way.
+- **Up to 20 libraries in all**, counting every addon, so that home screens do not fill up. A user's own addons count the user's own libraries under **My sources** the same way. TV catalogs are not counted: their channels go to Live TV and add no home row, so an addon's TV catalogs always become libraries, even when the server has 20 libraries already.
 
-These are a starting point: you can turn on any number of catalogs. The message that confirms the addon was added says when it got no library:
+These are a starting point: you can turn on any number of catalogs. The message that confirms the addon was added says when it got fewer libraries than it would have:
 
-- the server already has 20 libraries;
+- the server already has 20 libraries, or reached 20 with this addon's catalogs: those left over stay off, its TV catalogs being on;
 - or none of its catalogs was turned on, as for an addon whose catalogs are all of other types.
 
 The message then says that its catalogs can be turned on in **Content › Libraries**. For a user's own addon, it says **My sources**.

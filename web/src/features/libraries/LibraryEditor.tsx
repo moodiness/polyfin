@@ -73,7 +73,10 @@ import { LibraryImageEditor, LibraryThumb, LiveTvThumb } from './LibraryImage'
 import { movesOnLit, useRowDrag } from './useRowDrag'
 import UserLibraryOrders from './UserLibraryOrders'
 
-/** Above this many libraries the home screen of Jellyfin apps gets heavy; the server default. */
+/**
+ * Above this many libraries adding a home row the home screen of Jellyfin apps gets heavy; the
+ * server default. TV catalogs add none: their channels go to Live TV.
+ */
 const recommendedLibraries = 20
 
 /** The longest library name the server accepts. */
@@ -515,7 +518,7 @@ function LibraryForm({
         <p className="mb-3 max-w-measure text-small text-ink-2">
           {scope === 'shared' ? t.libraries.shownHelp : t.libraries.shownHelpMine}
         </p>
-        {entries.length > recommendedLibraries && (
+        {entries.filter((entry) => !isTvCatalog(entry.library)).length > recommendedLibraries && (
           <Notice tone="warn" className="mb-3">
             {t.libraries.manyWarning}
           </Notice>

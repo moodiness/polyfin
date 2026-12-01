@@ -143,15 +143,21 @@ const noteToast: ToastOptions = { tone: 'info', duration: 12000 }
 /**
  * Why adding an addon leaves the apps without anything new, null when it does not. When none of its
  * catalogs became a library: where to enable them, and why when the libraries made automatically
- * reached their limit. A music addon without catalogs of its own has My music as its library, which
- * starts empty: say so, and how it fills.
+ * reached their limit. When only some did, its TV catalogs not counting toward that limit: that some
+ * stayed off, and where to enable them. A music addon without catalogs of its own has My music
+ * as its library, which starts empty: say so, and how it fills.
  */
 function installedNote(text: Messages['sourceAdd'], scope: Scope, added: Addon): string | null {
   const shared = scope === 'shared'
-  if (added.enabledLibraries === 0 && added.libraryLimit) {
+  if (added.libraryLimit) {
+    if (added.enabledLibraries === 0) {
+      return shared
+        ? text.installedLibraryLimit(added.name, added.libraryLimit)
+        : text.installedLibraryLimitMine(added.name, added.libraryLimit)
+    }
     return shared
-      ? text.installedLibraryLimit(added.name, added.libraryLimit)
-      : text.installedLibraryLimitMine(added.name, added.libraryLimit)
+      ? text.installedLibraryLimitSome(added.name, added.libraryLimit)
+      : text.installedLibraryLimitSomeMine(added.name, added.libraryLimit)
   }
   if (added.enabledLibraries === 0 && added.catalogCount > 0) {
     return shared

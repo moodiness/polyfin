@@ -188,6 +188,10 @@ const sources: typeof en = {
       `${name} foi instalado. Nenhum dos catálogos dele é uma biblioteca ainda: ative-os em Minhas fontes.`,
     installedLibraryLimit: (name: string, limit: number) =>
       `${name} foi instalado. O servidor já tem ${limit} bibliotecas, o máximo que o Polyfin cria automaticamente, então nenhum dos catálogos dele virou uma: ative-os em Conteúdo › Bibliotecas.`,
+    installedLibraryLimitSome: (name: string, limit: number) =>
+      `${name} foi instalado. O servidor chegou a ${limit} bibliotecas, o máximo que o Polyfin cria automaticamente, então alguns dos catálogos dele não viraram uma: ative-os em Conteúdo › Bibliotecas. Os catálogos de TV não contam.`,
+    installedLibraryLimitSomeMine: (name: string, limit: number) =>
+      `${name} foi instalado. Você chegou a ${limit} bibliotecas, o máximo que o Polyfin cria automaticamente, então alguns dos catálogos dele não viraram uma: ative-os em Minhas fontes. Os catálogos de TV não contam.`,
     installedLibraryLimitMine: (name: string, limit: number) =>
       `${name} foi instalado. Você já tem ${limit} bibliotecas, o máximo que o Polyfin cria automaticamente, então nenhum dos catálogos dele virou uma: ative-os em Minhas fontes.`,
     installedMyMusic: (name: string) =>

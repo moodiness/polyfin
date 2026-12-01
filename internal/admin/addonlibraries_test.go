@@ -39,8 +39,10 @@ func TestAddingAnAddonTellsItsLibraries(t *testing.T) {
 // Adding a music addon tells how many catalog rows of its own it has: none
 // leaves My music, which starts empty, as its library. Once the scope has
 // the libraries made automatically, an addon whose catalogs would have
-// become libraries gets none, and the answer tells the limit; an addon
-// none of whose catalogs would have become one is not told it.
+// become libraries gets none, or only some, and the answer tells the
+// limit; an addon none of whose catalogs would have become one is not
+// told it. Live TV catalogs, which add no home row, are not counted and
+// always become libraries.
 func TestAddingAnAddonTellsMyMusicAndTheLibraryLimit(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 10)
@@ -64,6 +66,9 @@ func TestAddingAnAddonTellsMyMusicAndTheLibraryLimit(t *testing.T) {
 		"/late/manifest.json": music("late", false),
 		"/sports/manifest.json": `{"id": "org.example.sports", "name": "Sports", "version": "1.0.0", "resources": ["catalog"],
 			"catalogs": [{"type": "sport", "id": "live", "name": "Live Now"}]}`,
+		"/tv/manifest.json": `{"id": "org.example.tv", "name": "TV", "version": "1.0.0", "resources": ["catalog"],
+			"catalogs": [{"type": "tv", "id": "fr", "name": "French"}, {"type": "movie", "id": "top", "name": "Top"},
+				{"type": "tv", "id": "multi", "name": "Multi"}]}`,
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(manifests[r.URL.Path]))
@@ -79,9 +84,11 @@ func TestAddingAnAddonTellsMyMusicAndTheLibraryLimit(t *testing.T) {
 		{"/searching/manifest.json", 1, 0, 0},
 		{"/rows/manifest.json", 2, 2, 0},
 		// 17 of its 20 catalogs reach the 20 libraries.
-		{"/movies/manifest.json", 17, -1, 0},
+		{"/movies/manifest.json", 17, -1, 20},
 		{"/late/manifest.json", 0, 0, 20},
 		{"/sports/manifest.json", 0, -1, 0},
+		// Its TV catalogs past the 20 libraries, not its movie catalog.
+		{"/tv/manifest.json", 2, -1, 20},
 	} {
 		status, body, _ := administrator.call(http.MethodPost, "/scopes/shared/addons", map[string]string{"manifestUrl": server.URL + want.path})
 		rows := float64(-1)

@@ -189,6 +189,10 @@ const sources: typeof en = {
       `${name} wurde installiert. Noch keiner seiner Kataloge ist eine Bibliothek: Aktiviere sie unter Meine Quellen.`,
     installedLibraryLimit: (name: string, limit: number) =>
       `${name} wurde installiert. Der Server hat bereits ${limit} Bibliotheken, so viele, wie Polyfin automatisch anlegt, daher wurde keiner seiner Kataloge zu einer: Aktiviere sie unter Inhalte › Bibliotheken.`,
+    installedLibraryLimitSome: (name: string, limit: number) =>
+      `${name} wurde installiert. Der Server hat ${limit} Bibliotheken erreicht, so viele, wie Polyfin automatisch anlegt, daher wurden einige seiner Kataloge nicht zu einer: Aktiviere sie unter Inhalte › Bibliotheken. TV-Kataloge zählen nicht mit.`,
+    installedLibraryLimitSomeMine: (name: string, limit: number) =>
+      `${name} wurde installiert. Du hast ${limit} Bibliotheken erreicht, so viele, wie Polyfin automatisch anlegt, daher wurden einige seiner Kataloge nicht zu einer: Aktiviere sie unter Meine Quellen. TV-Kataloge zählen nicht mit.`,
     installedLibraryLimitMine: (name: string, limit: number) =>
       `${name} wurde installiert. Du hast bereits ${limit} Bibliotheken, so viele, wie Polyfin automatisch anlegt, daher wurde keiner seiner Kataloge zu einer: Aktiviere sie unter Meine Quellen.`,
     installedMyMusic: (name: string) =>

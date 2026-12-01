@@ -307,3 +307,34 @@ func TestAddonNames(t *testing.T) {
 		}
 	}
 }
+
+// A live TV catalog adds no home row: an addon installed once the scope
+// has its default libraries still gets its TV catalogs as libraries, not
+// its other catalogs, and they leave room for the others.
+func TestInstallEnablesLiveTVCatalogsPastTheDefault(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	movieAddon := newFakeAddon(t, catalogs("movie", DefaultLibraries))
+	if _, err := store.Install(t.Context(), Shared(), movieAddon.url("movies"), false); err != nil {
+		t.Fatal(err)
+	}
+	tvAddon := newFakeAddon(t, append(catalogs("tv", 3), catalogs("series", 1)...))
+	if _, err := store.Install(t.Context(), Shared(), tvAddon.url("tv"), false); err != nil {
+		t.Fatal(err)
+	}
+	ids := enabled(t, store, Shared())
+	if want := []string{"tv-0", "tv-1", "tv-2"}; len(ids) != DefaultLibraries+3 || !slices.Equal(ids[DefaultLibraries:], want) {
+		t.Fatalf("libraries after a TV addon past the default: %v", ids)
+	}
+
+	store, _ = newStore(t)
+	if _, err := store.Install(t.Context(), Shared(), tvAddon.url("tv"), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Install(t.Context(), Shared(), movieAddon.url("movies"), false); err != nil {
+		t.Fatal(err)
+	}
+	if ids := enabled(t, store, Shared()); len(ids) != 4+DefaultLibraries-1 {
+		t.Errorf("libraries after a movie addon: %d %v", len(ids), ids)
+	}
+}

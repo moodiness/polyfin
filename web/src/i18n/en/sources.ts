@@ -184,6 +184,10 @@ const sources = {
       `${name} was installed. None of its catalogs is a library yet: enable them under My sources.`,
     installedLibraryLimit: (name: string, limit: number) =>
       `${name} was installed. The server already has ${limit} libraries, the most Polyfin makes automatically, so none of its catalogs became one: enable them under Content › Libraries.`,
+    installedLibraryLimitSome: (name: string, limit: number) =>
+      `${name} was installed. The server reached ${limit} libraries, the most Polyfin makes automatically, so some of its catalogs did not become one: enable them under Content › Libraries. TV catalogs are not counted.`,
+    installedLibraryLimitSomeMine: (name: string, limit: number) =>
+      `${name} was installed. You reached ${limit} libraries, the most Polyfin makes automatically, so some of its catalogs did not become one: enable them under My sources. TV catalogs are not counted.`,
     installedLibraryLimitMine: (name: string, limit: number) =>
       `${name} was installed. You already have ${limit} libraries, the most Polyfin makes automatically, so none of its catalogs became one: enable them under My sources.`,
     installedMyMusic: (name: string) =>
