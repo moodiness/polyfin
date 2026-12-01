@@ -17,6 +17,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -204,7 +205,7 @@ func (c *searches) canSearch(ctx context.Context, titles Titles, kind library.Ki
 // per scan. Like library.RemoteSearch, it may answer the titles some
 // addons found with the *library.SearchError of the others.
 func (c *searches) find(ctx context.Context, titles Titles, kind library.Kind, title string) ([]library.RemoteResult, error) {
-	key := string(kind) + "|" + fold(title)
+	key := string(kind) + "|" + iptv.FoldName(title)
 	c.mu.Lock()
 	found, ok := c.results[key]
 	if !ok {
@@ -427,9 +428,12 @@ func chooseResult(kind string, n name, results []library.RemoteResult, exact boo
 // before or after (byYear), or named alike once numerals are read
 // (byNumerals, see numerals), and only then the one both rules leave
 // (byYearNumerals). Several titles at the first of those steps that finds
-// any leave none, as several of the very name and year do. Else it
-// answers why there is none: reasonNotFound, reasonOtherYear or
-// reasonAmbiguous.
+// any leave none, as several of the very name and year do, but when they
+// are all of the name and only one of them is it the stricter way of
+// strictFold, or failing that spelled as title, letter case and spaces
+// aside (see sameTitle): the same title listed twice, once with
+// punctuation that FoldName reads as a space. Else it answers why there
+// is none: reasonNotFound, reasonOtherYear or reasonAmbiguous.
 //
 // Jellyfin's TMDb ranking scores a year one off as the very year
 // (MediaBrowser.Providers/Plugins/Tmdb/TmdbUtils.cs, ScoreYear, lines
@@ -437,7 +441,7 @@ func chooseResult(kind string, n name, results []library.RemoteResult, exact boo
 // score; here a title of the very year always wins, and a title is kept
 // only when it is the only one left.
 func chooseItem(kind library.Kind, title string, year int, results []library.RemoteResult, exact bool) (item library.Item, by, reason string) {
-	want := fold(title)
+	want := iptv.FoldName(title)
 	wantNumerals := numerals(want)
 	// The titles each step finds: the very name and year, one looser
 	// rule, both.
@@ -450,7 +454,7 @@ func chooseItem(kind library.Kind, title string, year int, results []library.Rem
 		if item.Kind != kind || item.StremioID == "" {
 			continue
 		}
-		folded := fold(item.Name)
+		folded := iptv.FoldName(item.Name)
 		sameName := folded == want
 		alike := !exact && !sameName && numerals(folded) == wantNumerals
 		if !sameName && !alike {
@@ -490,9 +494,41 @@ func chooseItem(kind library.Kind, title string, year int, results []library.Rem
 		case 1:
 			return found[0], stepBy[i], ""
 		}
+		if kept, ok := sameTitle(title, want, found); ok {
+			return kept, stepBy[i], ""
+		}
 		return library.Item{}, "", reasonAmbiguous
 	}
 	return library.Item{}, "", reasonOtherYear
+}
+
+// sameTitle picks among found, titles that one step of chooseItem keeps,
+// the one title is the name of, when they all fold to want (see
+// iptv.FoldName): the one that folds as title the stricter way of
+// strictFold, as matching folded titles before, else the one spelled as
+// title, letter case and spaces aside. Several or none pick none.
+func sameTitle(title, want string, found []library.Item) (library.Item, bool) {
+	if slices.ContainsFunc(found, func(item library.Item) bool { return iptv.FoldName(item.Name) != want }) {
+		return library.Item{}, false
+	}
+	strict, spelled := strictFold(title), strings.Join(strings.Fields(title), " ")
+	for _, same := range []func(item library.Item) bool{
+		func(item library.Item) bool { return strictFold(item.Name) == strict },
+		func(item library.Item) bool {
+			return strings.EqualFold(strings.Join(strings.Fields(item.Name), " "), spelled)
+		},
+	} {
+		var kept []library.Item
+		for _, item := range found {
+			if same(item) {
+				kept = append(kept, item)
+			}
+		}
+		if len(kept) == 1 {
+			return kept[0], true
+		}
+	}
+	return library.Item{}, false
 }
 
 // romanNumerals reads the Roman numerals of titles, from I to XXXIX: those
@@ -572,7 +608,7 @@ func otherNumerals(title string) string {
 		}
 	}
 	searched := strings.Join(other, " ")
-	if fold(searched) == fold(title) || numerals(fold(searched)) != numerals(fold(title)) {
+	if iptv.FoldName(searched) == iptv.FoldName(title) || numerals(iptv.FoldName(searched)) != numerals(iptv.FoldName(title)) {
 		return ""
 	}
 	return searched

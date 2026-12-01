@@ -256,9 +256,12 @@ func cleanTitle(text string) string {
 	return strings.Trim(text, " -–_,([")
 }
 
-// fold is a title as matching compares it: lower case, without accents
-// nor punctuation, "&" read as "and".
-func fold(title string) string {
+// strictFold is a title as matching folded it before iptv.FoldName: lower
+// case, without accents nor ASCII punctuation, "&" read as "and", but any
+// other character kept as a letter, such as a dash outside ASCII or a
+// no-break space. Two listings of one title FoldName reads alike may
+// differ so (see sameTitle).
+func strictFold(title string) string {
 	folded := iptv.Fold(strings.ReplaceAll(title, "&", " and "))
 	var b strings.Builder
 	space := false
