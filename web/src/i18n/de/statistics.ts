@@ -37,6 +37,8 @@ const statistics: typeof en = {
       direct_play: 'Direktes Abspielen',
       direct_stream: 'Remux',
       conversion: 'Konvertierung',
+      video_conversion: 'Videokonvertierung',
+      audio_conversion: 'Audiokonvertierung',
       '': 'Unbekannt',
     },
     hours: 'Stoßzeiten',

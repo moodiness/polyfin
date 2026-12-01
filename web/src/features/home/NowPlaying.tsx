@@ -533,11 +533,11 @@ function SessionTile({
       <p className="flex flex-col gap-0.5">
         <strong className="flex items-center gap-1.5 text-body font-semibold text-ink">
           <DeliveryIcon size="1rem" aria-hidden="true" className="shrink-0" />
-          {live.delivery[session.delivery] ?? session.delivery}
+          {live.delivery[deliveryName(session)] ?? session.delivery}
         </strong>
         <span className="max-w-[46ch]">
           {session.delivery === 'directPlay' || session.sent === null
-            ? live.deliveryHelp[session.delivery]
+            ? live.deliveryHelp[deliveryName(session)]
             : `${streamText(session.source, language, live.unknown)} → ${streamText(session.sent, language, live.unknown)}`}
         </span>
       </p>
@@ -708,7 +708,7 @@ function HowItPlays({ session }: { session: LiveSession }) {
     <div className="pt-3.5 text-small shadow-[inset_0_1px_0] shadow-line-2 max-md:pt-3 max-md:text-micro">
       {/* The tile tells this help already when it shows no streams in its place. */}
       {session.delivery !== 'directPlay' && session.sent !== null && (
-        <p className="mb-2 text-ink-2">{live.deliveryHelp[session.delivery]}</p>
+        <p className="mb-2 text-ink-2">{live.deliveryHelp[deliveryName(session)]}</p>
       )}
       <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)]">
         {rows.map((row) => (
@@ -745,6 +745,16 @@ function HowItPlays({ session }: { session: LiveSession }) {
       </dl>
     </div>
   )
+}
+
+/**
+ * How a tile names a playback's delivery: a conversion by what it converts, as Statistics name it
+ * and as the Bandwidth panel counts video conversions.
+ */
+function deliveryName(session: LiveSession): string {
+  if (session.delivery !== 'conversion') return session.delivery
+  if (session.video !== null) return 'videoConversion'
+  return session.audio !== null ? 'audioConversion' : 'conversion'
 }
 
 function MessageForm({

@@ -3,6 +3,7 @@ package plays
 import (
 	"bytes"
 	"encoding/csv"
+	"slices"
 	"testing"
 	"time"
 )
@@ -117,8 +118,11 @@ func TestHistoryKeepsTheBytesSent(t *testing.T) {
 	if err != nil || len(rows) != 4 {
 		t.Fatalf("CSV: %v %v", rows, err)
 	}
-	last := len(rows[0]) - 1
-	if rows[0][last] != "sent_bytes" || rows[1][last] != "" || rows[2][last] != "1500000000" || rows[3][last] != "700000000" {
-		t.Errorf("sent_bytes column: %q %q %q %q", rows[0][last], rows[1][last], rows[2][last], rows[3][last])
+	last := slices.Index(rows[0], "sent_bytes")
+	if last < 0 {
+		t.Fatalf("CSV columns %v, want sent_bytes", rows[0])
+	}
+	if rows[1][last] != "" || rows[2][last] != "1500000000" || rows[3][last] != "700000000" {
+		t.Errorf("sent_bytes column: %q %q %q", rows[1][last], rows[2][last], rows[3][last])
 	}
 }

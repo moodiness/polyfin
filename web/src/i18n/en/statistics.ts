@@ -30,6 +30,8 @@ const statistics = {
       direct_play: 'Direct play',
       direct_stream: 'Remux',
       conversion: 'Conversion',
+      video_conversion: 'Video conversion',
+      audio_conversion: 'Audio conversion',
       '': 'Not known',
     },
     hours: 'Busiest hours',

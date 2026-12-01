@@ -69,6 +69,18 @@ func heavier(a, b string) string {
 	return a
 }
 
+// Converted tells what a Conversion converts: its video, its audio, or
+// both. A playback converted for a while counts what was converted at any
+// time.
+type Converted struct {
+	Video, Audio bool
+}
+
+// Or is what c and d convert together.
+func (c Converted) Or(d Converted) Converted {
+	return Converted{Video: c.Video || d.Video, Audio: c.Audio || d.Audio}
+}
+
 // Title is what is played, as it was called when it played: its item, its
 // kind (see Movie and the others), its name, its series, season and number
 // for an episode, its channel for a channel, a Replay programme or a
@@ -113,8 +125,9 @@ type Report struct {
 	PositionKnown bool
 	Paused        bool
 	// Method is how the playback reaches the app, empty when the report
-	// does not tell.
-	Method string
+	// does not tell; Converted, for a Conversion, what it converts.
+	Method    string
+	Converted Converted
 	// Shared is set for a guest playing through a share link of User's:
 	// Device is then the guest's playback.
 	Shared bool
@@ -146,8 +159,10 @@ type Playback struct {
 	Position time.Duration
 	Paused   bool
 	// Method is the method that converted most while it played (see
-	// Methods), empty when no report told.
-	Method string
+	// Methods), empty when no report told; Converted is what a Conversion
+	// converted at any time while it played.
+	Method    string
+	Converted Converted
 	// Shared is set for a guest's playback through a share link.
 	Shared bool
 	// Sent is the bytes Polyfin sent the app for it: those the device was
@@ -273,13 +288,15 @@ func (t *Tracker) Report(r Report) {
 }
 
 // apply takes what a report tells of a playback: its position, its method
-// and the bytes sent. A meter started again, as one forgotten while a
-// playback paused long, counts on from what was sent before.
+// and what it converts, and the bytes sent. A meter started again, as one
+// forgotten while a playback paused long, counts on from what was sent
+// before.
 func (p *Playback) apply(r Report) {
 	if r.PositionKnown {
 		p.Position = max(r.Position, 0)
 	}
 	p.Method = heavier(p.Method, r.Method)
+	p.Converted = p.Converted.Or(r.Converted)
 	if r.Sent < p.sentFrom+p.Sent {
 		p.sentFrom = r.Sent - p.Sent
 	}

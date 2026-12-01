@@ -27,10 +27,13 @@ A playback keeps how it reached its app:
 |---|---|
 | **Direct play** | The app reads the file as it is. |
 | **Remux** | Polyfin repackages it without converting anything. |
-| **Conversion** | Polyfin converts the video or the audio. |
+| **Video conversion** | Polyfin converts the video, and the audio too when the app needs it. |
+| **Audio conversion** | Polyfin converts only the audio. The video is sent as it is. |
 
-- Apps report Polyfin's streams as converted even when Polyfin only repackages them. While the stream runs, Polyfin tells the two apart from what it actually does.
-- A playback that was converted for a while counts as converted.
+- Apps report Polyfin's streams as converted even when Polyfin only repackages them. While the stream runs, Polyfin tells the two apart from what it actually does, and what a conversion converts.
+- A playback that was converted for a while counts as converted, with what was converted at any time.
+- DLNA devices report nothing: their playbacks keep how Polyfin serves them.
+- Playbacks kept before Polyfin told the video and the audio apart stay **Conversion**, with no detail.
 
 The history keeps movies, episodes, home videos, Live TV channels, recordings and Replay programmes. Songs and audiobooks are not kept: they only send [notifications](notifications.md#playbacks).
 
@@ -42,7 +45,7 @@ Each video that played for at least 10 seconds is kept once it stops, with:
 - the item, and what it was called then: its name, plus its series, season and episode numbers for an episode;
 - for a channel, a Replay programme or a recording, its channel;
 - the app and the device;
-- when it started and ended, how long it played, its last position, and how it reached the app;
+- when it started and ended, how long it played, its last position, and how it reached the app: for a conversion, whether the video and whether the audio were converted;
 - the bytes Polyfin sent the app for it (see [Bandwidth](administration.md#bandwidth)).
 
 The bytes sent count from the end of the device's previous playback. So what the app read before it reported the start, its first range requests or segments, counts with it.
@@ -70,7 +73,7 @@ The "Clean the playback history" task, under **System › Schedule**, deletes th
 | **Hours watched per user** | Each user's hours. |
 | **Most played movies**, **Most played series**, **Most played channels** | Ten each, by hours watched. A channel counts its live playbacks and its Replay programmes. |
 | **Apps**, **Devices** | The apps and devices played on. |
-| **How videos play** | The share of **Direct play**, **Remux** (repackaged) and **Conversion**. |
+| **How videos play** | The share of **Direct play**, **Remux** (repackaged), **Video conversion** and **Audio conversion**, and **Conversion** for the playbacks kept before Polyfin told them apart. |
 | **Busiest hours** | The hours watched at each hour of the week, in the browser's time zone. Each playback is spread over the hours it lasted. |
 | **Recent playbacks** | The history itself, with the data sent for each playback. |
 

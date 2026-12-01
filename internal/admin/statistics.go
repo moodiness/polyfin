@@ -93,8 +93,10 @@ type statDeviceJSON struct {
 	Played int64 `json:"played"`
 }
 
-// statMethodJSON is a play method: "direct_play", "direct_stream",
-// "conversion", or "" when no report told.
+// statMethodJSON is a play method: "direct_play", "direct_stream", a
+// conversion as "video_conversion" (the video converted, the audio too
+// or not) or "audio_conversion" (the audio alone), "conversion" for those
+// kept before Polyfin told them apart, or "" when no report told.
 type statMethodJSON struct {
 	Method string `json:"method"`
 	Plays  int    `json:"plays"`
@@ -113,11 +115,19 @@ type historyEntryJSON struct {
 	Played    int64           `json:"played"`
 	Position  int64           `json:"position"`
 	Method    string          `json:"method"`
+	// Converted tells what a conversion converted, null for a playback
+	// not converted and for those kept before Polyfin told it.
+	Converted *historyConvertedJSON `json:"converted"`
 	// Shared is true for a guest's playback through a share link.
 	Shared bool `json:"shared"`
 	// Sent is the bytes sent to the app, 0 when none passed through
 	// Polyfin or they were not counted.
 	Sent int64 `json:"sent"`
+}
+
+type historyConvertedJSON struct {
+	Video bool `json:"video"`
+	Audio bool `json:"audio"`
 }
 
 type historyUserJSON struct {
@@ -298,9 +308,13 @@ func (s statisticsRoutes) history(w http.ResponseWriter, r *http.Request) {
 		if e.Title.ChannelName != "" {
 			item.ChannelName = &e.Title.ChannelName
 		}
-		items = append(items, historyEntryJSON{ID: e.ID, User: historyUserJSON{ID: e.User.String(), Name: e.UserName}, Item: item, App: e.App,
+		entry := historyEntryJSON{ID: e.ID, User: historyUserJSON{ID: e.User.String(), Name: e.UserName}, Item: item, App: e.App,
 			Device: e.Device, StartedAt: e.Started.UTC(), EndedAt: e.Ended.UTC(), Played: secondsOf(e.Played),
-			Position: secondsOf(e.Position), Method: e.Method, Shared: e.Shared, Sent: e.Sent})
+			Position: secondsOf(e.Position), Method: e.Method, Shared: e.Shared, Sent: e.Sent}
+		if c := e.Converted; c != nil {
+			entry.Converted = &historyConvertedJSON{Video: c.Video, Audio: c.Audio}
+		}
+		items = append(items, entry)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }

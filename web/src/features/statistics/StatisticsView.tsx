@@ -9,6 +9,7 @@ import {
   queryKeys,
   statisticsPeriods,
   type HistoryEntry,
+  type MethodGroup,
   type PlaybacksQuery,
   type RankedTitle,
   type Statistics,
@@ -352,7 +353,7 @@ function History({
                         entry.shared
                           ? text.sharedLink
                           : text.appOn(entry.app, entry.device) || text.unknownDevice,
-                        text.methodNames[entry.method],
+                        text.methodNames[entryMethod(entry)],
                       ]
                         .filter((said) => said !== null)
                         .join(' · ')}
@@ -409,4 +410,11 @@ function entryTitle(entry: HistoryEntry): [string, string | null] {
   }
   if (item.kind !== 'channel' && item.channelName) return [item.name, item.channelName]
   return [item.name, null]
+}
+
+/** How a playback is named: by its method, a conversion by what it converted when it was told. */
+function entryMethod(entry: HistoryEntry): MethodGroup {
+  if (entry.method !== 'conversion' || entry.converted === null) return entry.method
+  if (entry.converted.video) return 'video_conversion'
+  return entry.converted.audio ? 'audio_conversion' : 'conversion'
 }

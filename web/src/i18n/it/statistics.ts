@@ -38,6 +38,8 @@ const statistics: typeof en = {
       direct_play: 'Riproduzione diretta',
       direct_stream: 'Remux',
       conversion: 'Conversione',
+      video_conversion: 'Conversione video',
+      audio_conversion: 'Conversione audio',
       '': 'Sconosciuto',
     },
     hours: 'Orari di maggiore attività',

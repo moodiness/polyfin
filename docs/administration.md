@@ -143,7 +143,7 @@ A member's **Home** greets them too, then shows what they play now, as a wide ti
 **Now playing** shows each playback under way as a tile on its poster. A playback leaves it when its app reports nothing for five minutes, as when a tab closes while it plays (see [Playbacks](statistics.md#playbacks)). For each playback you see:
 
 - the user, the device and the app, the title and the position;
-- **How it plays**: **Direct play**, **Remux** (repackaged without conversion), **Conversion**, or **Streaming** while Polyfin streams with its encoding stopped, as when the app pauses: how it plays shows again once the app asks for more;
+- **How it plays**: **Direct play**, **Remux** (repackaged without conversion), **Video conversion** (the video converted, the audio too or not), **Audio conversion** (the audio alone, which the **Video conversions** under **Bandwidth** leave out), or **Streaming** while Polyfin streams with its encoding stopped, as when the app pauses: how it plays shows again once the app asks for more;
 - what the play moves now, and since when it plays.
 
 Each tile shows its buttons at its top right, dimmed until the tile is under the keyboard or the mouse, which also opens it wide; the arrow keys move between tiles:

@@ -6503,6 +6503,13 @@ export type StatisticsPeriod = (typeof statisticsPeriods)[number]
 /** How a playback reached its app; empty when no report told. */
 export type PlayMethod = 'direct_play' | 'direct_stream' | 'conversion' | ''
 
+/**
+ * How the statistics group playbacks: by their method, a conversion by what it converted, the
+ * video (the audio too or not) or the audio alone; `conversion` for those kept before Polyfin told
+ * them apart.
+ */
+export type MethodGroup = PlayMethod | 'video_conversion' | 'audio_conversion'
+
 /** A movie, a series or a channel of the statistics, by its latest name. Times are in seconds. */
 export type RankedTitle = { id: string; name: string; plays: number; users: number; played: number }
 
@@ -6527,7 +6534,7 @@ export type Statistics = {
   /** shared marks the app and device of guests' playbacks through share links. */
   apps: { name: string; shared: boolean; plays: number; played: number }[]
   devices: { name: string; app: string; shared: boolean; plays: number; played: number }[]
-  methods: { method: PlayMethod; plays: number; played: number }[]
+  methods: { method: MethodGroup; plays: number; played: number }[]
   hours: number[]
   /** Whether the history is kept, and for how many days. */
   historyEnabled: boolean
@@ -6554,6 +6561,8 @@ export type HistoryEntry = {
   played: number
   position: number
   method: PlayMethod
+  /** What a conversion converted; null when not converted, or kept before Polyfin told it. */
+  converted: { video: boolean; audio: boolean } | null
   /** Whether a guest played it through the user's share link. */
   shared: boolean
   /** Bytes sent to the app; 0 when none passed through Polyfin, or they were not counted. */

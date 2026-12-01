@@ -49,9 +49,12 @@ type dlnaPlay struct {
 	user    accounts.User
 	item    library.Item
 	version accounts.ID
-	method  string
-	started time.Time
-	seen    time.Time
+	// method is how it is served (see plays.Methods), converted what a
+	// conversion converts.
+	method    string
+	converted plays.Converted
+	started   time.Time
+	seen      time.Time
 	// position is how far the device read, by the bytes of the file sent
 	// for a file, by time for a conversion; runtime the title's length.
 	position time.Duration
@@ -128,7 +131,7 @@ func (h *Handler) followDLNA(play dlnaPlay, kind int) {
 	}
 	h.Plays.Report(plays.Report{Kind: kind, Device: play.device.ID, User: play.user.ID, UserName: play.user.Name, App: dlnaApp,
 		DeviceName: play.device.DisplayName(), Title: playedTitle(play.item), Position: play.position, PositionKnown: true,
-		Method: play.method, Sent: h.sentSoFar(play.device.ID.String())})
+		Method: play.method, Converted: play.converted, Sent: h.sentSoFar(play.device.ID.String())})
 }
 
 // errDLNALimit reports a playback refused for the user's limit of
@@ -137,7 +140,10 @@ var errDLNALimit = errors.New("playbacks at once")
 
 // beginDLNA starts or continues the playback of a request, unless its user
 // already plays on as many devices as they may; done ends the request.
-func (h *Handler) beginDLNA(ctx context.Context, play dlna.Play, version accounts.ID, method string, runtime time.Duration) (*dlnaPlay, func(), error) {
+// method is how the request is served (see plays.Methods), and converted
+// what a conversion converts.
+func (h *Handler) beginDLNA(ctx context.Context, play dlna.Play, version accounts.ID, method string, converted plays.Converted,
+	runtime time.Duration) (*dlnaPlay, func(), error) {
 	key := dlnaKey(play.Device.ID, play.Item.ID)
 	h.endStaleDLNA(play.Device.ID, key)
 	h.dlna.mu.Lock()
@@ -156,7 +162,7 @@ func (h *Handler) beginDLNA(ctx context.Context, play dlna.Play, version account
 		}
 		now := h.now()
 		current = &dlnaPlay{id: "dlna" + randomHex(16), device: play.Device, user: play.User, item: play.Item, version: version, method: method,
-			started: now, seen: now, runtime: runtime}
+			converted: converted, started: now, seen: now, runtime: runtime}
 		h.dlna.mu.Lock()
 		if existing, raced := h.dlna.plays[key]; raced {
 			current = existing
@@ -175,7 +181,7 @@ func (h *Handler) beginDLNA(ctx context.Context, play dlna.Play, version account
 	if current.version != version {
 		current.sent = nil
 	}
-	current.version, current.method = version, method
+	current.version, current.method, current.converted = version, method, converted
 	h.dlna.mu.Unlock()
 	return current, func() {
 		h.dlna.mu.Lock()
@@ -426,15 +432,11 @@ func (h *Handler) playDLNAVideo(w http.ResponseWriter, r *http.Request, play dln
 		return
 	}
 	chosen := choice.chosen
-	method := "DirectPlay"
-	if !chosen.decision.DirectPlay {
-		method = "DirectStream"
-		if chosen.decision.Video != nil || chosen.decision.Audio != nil {
-			method = "Transcode"
-		}
-	}
+	// The decision tells how the version is served, before any encoding
+	// runs: the reports' play session is not one an app opened.
+	method, converted := dlnaMethod(chosen.decision)
 	runtime := cmpDuration(chosen.analysis.Duration, play.Item.Runtime)
-	current, done, err := h.beginDLNA(r.Context(), play, chosen.version.ID, h.playMethod(playback.PlayState{PlayMethod: method}), runtime)
+	current, done, err := h.beginDLNA(r.Context(), play, chosen.version.ID, method, converted, runtime)
 	if errors.Is(err, errDLNALimit) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -472,6 +474,11 @@ func (h *Handler) playDLNAVideo(w http.ResponseWriter, r *http.Request, play dln
 			return
 		}
 		choice, chosen = retry, retry.chosen
+		// The start was reported as the first decision served it: the
+		// progress reports carry what the time seek serves.
+		h.dlna.mu.Lock()
+		current.method, current.converted = dlnaMethod(chosen.decision)
+		h.dlna.mu.Unlock()
 	}
 	source := h.decidedSource(r, choice.p, chosen, choice.request, current.id)
 	_, params, found := strings.Cut(source.TranscodingUrl, "?")
@@ -659,15 +666,15 @@ func (h *Handler) playDLNASong(w http.ResponseWriter, r *http.Request, play dlna
 	}
 	version := versions[0]
 	asIs := !play.Converted && version.Audio != nil && play.Profile.TakesAudio(version.Audio.Container, version.Audio.Codec)
-	method := "DirectPlay"
+	method, converted := plays.DirectPlay, plays.Converted{}
 	if !asIs {
 		if !h.Accounts.Conversions(play.User).Audio {
 			w.WriteHeader(http.StatusUnsupportedMediaType)
 			return
 		}
-		method = "Transcode"
+		method, converted = plays.Conversion, plays.Converted{Audio: true}
 	}
-	current, done, err := h.beginDLNA(ctx, play, version.ID, h.playMethod(playback.PlayState{PlayMethod: method}), play.Item.Runtime)
+	current, done, err := h.beginDLNA(ctx, play, version.ID, method, converted, play.Item.Runtime)
 	if errors.Is(err, errDLNALimit) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -725,7 +732,7 @@ func (h *Handler) playDLNAChannel(w http.ResponseWriter, r *http.Request, play d
 		w.WriteHeader(http.StatusUnsupportedMediaType)
 		return
 	}
-	current, done, err := h.beginDLNA(ctx, play, version.ID, plays.DirectStream, 0)
+	current, done, err := h.beginDLNA(ctx, play, version.ID, plays.DirectStream, plays.Converted{}, 0)
 	if errors.Is(err, errDLNALimit) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -860,6 +867,18 @@ func (h *Handler) dlnaSessions(ctx context.Context, encodings map[string][]hls.R
 		sessions = append(sessions, session)
 	}
 	return sessions
+}
+
+// dlnaMethod is how decision serves a DLNA device's video (see
+// plays.Methods), and what it converts.
+func dlnaMethod(decision playback.Decision) (string, plays.Converted) {
+	switch {
+	case decision.DirectPlay:
+		return plays.DirectPlay, plays.Converted{}
+	case decision.Video != nil || decision.Audio != nil:
+		return plays.Conversion, plays.Converted{Video: decision.Video != nil, Audio: decision.Audio != nil}
+	}
+	return plays.DirectStream, plays.Converted{}
 }
 
 // dlnaPlayMethod is how a session says a DLNA playback reaches its device.

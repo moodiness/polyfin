@@ -260,12 +260,16 @@ const home = {
         directPlay: 'Direct play',
         remux: 'Remux',
         conversion: 'Conversion',
+        videoConversion: 'Video conversion',
+        audioConversion: 'Audio conversion',
         stream: 'Streaming',
       } as Record<string, string>,
       deliveryHelp: {
         directPlay: 'The app reads the file as it is.',
         remux: 'Polyfin repackages the file for the app, without re-encoding it.',
         conversion: 'Polyfin re-encodes what the app cannot play.',
+        videoConversion: 'Polyfin converts the video, and the audio too when the app needs it.',
+        audioConversion: 'Polyfin converts only the audio. The video is sent as it is.',
         stream:
           'Polyfin streams the file to the app. Details show again once the app asks for more.',
       } as Record<string, string>,
