@@ -516,18 +516,20 @@ func (r *stallReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// guidePrograms lists the programmes the XMLTV guides of the view's live
-// TV catalogs give the channels that overlap [q.From, q.To) and that keep
-// accepts, by start time then channel number, but those of skip, which
-// have Native EPG programmes: those of the guide channel each channel is
-// mapped to. A channel two catalogs list takes the programmes of the first
-// one's mapping; a channel has one programme from each start. With a limit,
-// the guide is read a window at a time from q.From until enough are kept.
-// A listing marked by WithProgrammeNames reads only the programmes whose
-// folded title holds its text (see guidesearch.go). Every programme read
-// is remembered by its identifier (see unsavedProgram).
-func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string]Item, skip map[string]bool, q GuideQuery,
-	keep func(Item) bool) ([]Item, error) {
+// guideMapping is the guide channel a channel takes its XMLTV programmes
+// from, and the place among the view's catalogs of the catalog whose
+// mapping it is.
+type guideMapping struct {
+	guide   accounts.ID
+	xmltvID string
+	catalog int
+}
+
+// guideMappings returns the mapping of each of channels that has one, but
+// those of skip, by item, with the channels mapped, by item: that of the
+// first of its catalogs, for a channel two catalogs list.
+func (s *Service) guideMappings(ctx context.Context, v view, channels map[string]Item, skip map[string]bool) (map[accounts.ID]guideMapping,
+	map[accounts.ID]Item, error) {
 	order := map[addons.LibraryKey]int{}
 	for i, src := range v.channels {
 		if src.guide {
@@ -538,7 +540,7 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 		}
 	}
 	if len(order) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	byID := map[accounts.ID]Item{}
 	ids := make([]accounts.ID, 0, len(channels))
@@ -549,35 +551,44 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 		}
 	}
 	if len(ids) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	// Each channel's mapping: that of the first of its catalogs.
 	rows, err := s.db.Query(ctx, `SELECT channel_id, addon_id, catalog_type, catalog_id, guide_id, xmltv_id FROM live_guide_maps
 		WHERE channel_id = ANY($1::uuid[]) AND guide_id IS NOT NULL`, ids)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	type mapping struct {
-		guide   accounts.ID
-		xmltvID string
-		catalog int
-	}
-	mapped := map[accounts.ID]mapping{}
+	mapped := map[accounts.ID]guideMapping{}
 	var channel accounts.ID
 	var key addons.LibraryKey
-	var m mapping
-	if _, err := pgx.ForEachRow(rows, []any{&channel, &key.AddonID, &key.CatalogType, &key.CatalogID, &m.guide, &m.xmltvID}, func() error {
+	var m guideMapping
+	_, err = pgx.ForEachRow(rows, []any{&channel, &key.AddonID, &key.CatalogType, &key.CatalogID, &m.guide, &m.xmltvID}, func() error {
 		index, ok := order[key]
 		if current, seen := mapped[channel]; ok && (!seen || index < current.catalog) {
 			m.catalog = index
 			mapped[channel] = m
 		}
 		return nil
-	}); err != nil {
+	})
+	return mapped, byID, err
+}
+
+// guidePrograms lists the programmes the XMLTV guides of the view's live
+// TV catalogs give the channels that overlap [q.From, q.To) and that keep
+// accepts, by start time then channel number, but those of skip, which
+// have Native EPG programmes or leave theirs to a twin (see livetwins.go):
+// those of the guide channel each channel is mapped to (see
+// guideMappings). A channel has one programme from each start. With a
+// limit, the guide is read a window at a time from q.From until enough
+// are kept. A listing marked by WithProgrammeNames reads only the
+// programmes whose folded title holds its text (see guidesearch.go).
+// Every programme read is remembered by its identifier (see
+// unsavedProgram).
+func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string]Item, skip map[string]bool, q GuideQuery,
+	keep func(Item) bool) ([]Item, error) {
+	mapped, byID, err := s.guideMappings(ctx, v, channels, skip)
+	if err != nil || len(mapped) == 0 {
 		return nil, err
-	}
-	if len(mapped) == 0 {
-		return nil, nil
 	}
 	// The channels in the order of their numbers ("104.5" after "104"),
 	// which programmes of the same start follow: each one's rank.
