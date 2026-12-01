@@ -296,7 +296,7 @@ A `.strm` file is a text file holding the address of a stream, as Jellyfin and K
 
 ```
 /media/movies/Night of the Living Dead (1968).strm
-/media/shows/The Lone Ranger (1949)/Season 01/The Lone Ranger - S01E02.strm
+/media/shows/The Prairie Ranger (1949)/Season 01/The Prairie Ranger - S01E02.strm
 ```
 
 ```

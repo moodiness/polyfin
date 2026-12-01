@@ -17,9 +17,9 @@ Files Polyfin could not match, Identify, failed searches and plain videos are on
 **Shows:** a folder per show, with the season and episode in each file's name. A show may also be on discs copied as they are (see [Shows on discs](discs.md#shows-on-discs)).
 
 ```
-/media/shows/The Lone Ranger (1949)/Season 01/The Lone Ranger - S01E02.mkv
-/media/shows/The Lone Ranger (1949)/The.Lone.Ranger.S02E10.720p.mkv
-/media/shows/The Lone Ranger (1949)/Season 01/The Lone Ranger - S01E03-E04.mkv
+/media/shows/The Prairie Ranger (1949)/Season 01/The Prairie Ranger - S01E02.mkv
+/media/shows/The Prairie Ranger (1949)/The.Prairie.Ranger.S02E10.720p.mkv
+/media/shows/The Prairie Ranger (1949)/Season 01/The Prairie Ranger - S01E03-E04.mkv
 ```
 
 Polyfin reads these episode names:
@@ -94,8 +94,8 @@ A movie in a folder of its own, a show's folder and a season's folder may hold e
 /media/movies/Nosferatu (1922)/Nosferatu (1922)-featurette.mkv
 /media/movies/Nosferatu (1922)/trailer.mp4
 /media/movies/Nosferatu (1922)/backdrops/intro.mkv
-/media/shows/The Lone Ranger (1949)/theme.mp3
-/media/shows/The Lone Ranger (1949)/Season 01/Deleted Scenes/Ambush.mkv
+/media/shows/The Prairie Ranger (1949)/theme.mp3
+/media/shows/The Prairie Ranger (1949)/Season 01/Deleted Scenes/Ambush.mkv
 ```
 
 | Kind | Read from |
@@ -147,7 +147,7 @@ Folders organized by Jellyfin or a media manager often hold NFO files, which giv
 ```
 /media/movies/Nosferatu (1922)/Nosferatu (1922) - 1080p.mkv
 /media/movies/Nosferatu (1922)/movie.nfo
-/media/shows/The Lone Ranger (1949)/tvshow.nfo
+/media/shows/The Prairie Ranger (1949)/tvshow.nfo
 ```
 
 In XML NFO files, Polyfin reads:
@@ -173,7 +173,7 @@ Subtitle files beside a video are offered as subtitles of its version, as Jellyf
 /media/movies/Nosferatu (1922)/Nosferatu (1922) - 1080p.fr.srt
 /media/movies/Nosferatu (1922)/Nosferatu (1922) - 1080p.en.forced.srt
 /media/movies/Nosferatu (1922)/Nosferatu (1922) - 1080p.en.sdh.ass
-/media/shows/The Lone Ranger (1949)/Season 01/The Lone Ranger - S01E02.fre.srt
+/media/shows/The Prairie Ranger (1949)/Season 01/The Prairie Ranger - S01E02.fre.srt
 ```
 
 The words after the video's name, separated by dots, are read in any order and letter case:
@@ -280,7 +280,7 @@ Matching files by name needs a metadata addon among the server's addons, under *
 
 How Polyfin searches:
 
-- It sends each file's title as its name gives it, without the year, such as `The Matrix` for `The Matrix (1999).mkv`.
+- It sends each file's title as its name gives it, without the year, such as `The Mainsail` for `The Mainsail (1999).mkv`.
 - It reads the first page of each such catalog, as Stremio apps do, then compares the year with the titles found.
 - A name with a numeral this search does not find is searched once more (see [Looser matches](#looser-matches)).
 - Catalogs that search the people credited in titles are not searched, nor are Polyfin's own sources (IPTV sources, local folders).
@@ -313,11 +313,11 @@ Folders organized by Jellyfin or a media manager often hold posters, backdrops a
 /media/movies/Nosferatu (1922)/fanart.jpg
 /media/movies/The General (1926).mkv
 /media/movies/The General (1926)-poster.jpg
-/media/shows/The Lone Ranger (1949)/poster.jpg
-/media/shows/The Lone Ranger (1949)/season01-poster.jpg
-/media/shows/The Lone Ranger (1949)/Season 02/folder.jpg
-/media/shows/The Lone Ranger (1949)/Season 02/The Lone Ranger - S02E01.mkv
-/media/shows/The Lone Ranger (1949)/Season 02/The Lone Ranger - S02E01-thumb.jpg
+/media/shows/The Prairie Ranger (1949)/poster.jpg
+/media/shows/The Prairie Ranger (1949)/season01-poster.jpg
+/media/shows/The Prairie Ranger (1949)/Season 02/folder.jpg
+/media/shows/The Prairie Ranger (1949)/Season 02/The Prairie Ranger - S02E01.mkv
+/media/shows/The Prairie Ranger (1949)/Season 02/The Prairie Ranger - S02E01-thumb.jpg
 ```
 
 **A movie's images:** they are named after its file, `<file name>-<name>`, such as `The General (1926)-poster.jpg`. Its poster may also be `<file name>.jpg`.
@@ -351,8 +351,8 @@ The names after the file's name come before the names alone, and `.jpg` before `
 
 **An episode's image:** it is beside its file, named after it, with the names Jellyfin reads for episodes, in this order:
 
-1. `<file name>-thumb`, such as `The Lone Ranger - S02E01-thumb.jpg`;
-2. `<file name>` alone, such as `The Lone Ranger - S02E01.jpg`;
+1. `<file name>-thumb`, such as `The Prairie Ranger - S02E01-thumb.jpg`;
+2. `<file name>` alone, such as `The Prairie Ranger - S02E01.jpg`;
 3. the same two names in a `metadata` folder beside the file.
 
 - It replaces the metadata addon's still, for each episode the file holds (both episodes of `S01E03-E04`).

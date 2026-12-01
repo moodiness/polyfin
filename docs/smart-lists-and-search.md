@@ -140,7 +140,7 @@ Polyfin understands these words:
 
 - **Languages:** Polyfin reads searches in English, French, German, Spanish, Italian and Portuguese, without regard to letter case or accents. All the words of a search are in one language, apart from its numbers.
 - **Every word counts:** every word must be understood.
-- **Two things at least:** "Drama", "1917" or "short" alone stay searches of titles. So does "80s westerns" when none of your libraries has westerns.
+- **Two things at least:** "Drama", "1907" or "short" alone stay searches of titles. So does "80s westerns" when none of your libraries has westerns.
 - **Once each:** a search names each thing once, except genres: "comedy drama movies" are movies of both genres.
 - **Privacy:** searches are read on the server, from word tables built into Polyfin. Nothing is sent to any other service.
 

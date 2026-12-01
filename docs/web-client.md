@@ -51,7 +51,7 @@ A search is kept when you leave its results:
 Which searches are kept:
 
 - Only a search that found something is kept.
-- Typing on, as from "the" to "the matrix", keeps the longer search only.
+- Typing on, as from "the" to "the matchbox", keeps the longer search only.
 - A search made again moves to the top. The same words in other capitals count as one.
 
 The list works with the keyboard, as the rest of the page does. Tab, or the arrows in the TV layout, move to the searches and their buttons, and Enter chooses. After a search is chosen, the field has the focus. After one is removed, the next ✕ has it. The list's words follow the web player's language, as the script's other words do (see [Dashboard links and single sign-on](#dashboard-links-and-single-sign-on)).
