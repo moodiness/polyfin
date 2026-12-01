@@ -16,7 +16,7 @@ Each user chooses an audio language, a subtitle language and a subtitle mode in 
 - Without any language, a user gets the file's flagged audio track, and the subtitles their mode gives, in any language.
 - Both list the web player's languages, from `/Localization/Cultures`.
 - A user's own choice always wins: each default fills only an empty audio or subtitle language.
-- Defaults apply in every app: a title's details, `PlaybackInfo`, and the [version order](versions.md#version-order)'s **Preferred audio language**.
+- Defaults apply in every app: a title's details, `PlaybackInfo`, Live TV channels (see [Audio tracks](live-tv.md#audio-tracks)), and the [version order](versions.md#version-order)'s **Preferred audio language**.
 - `/Users/Me` and `/Users/{userId}` keep showing the user's empty language, so an app saving its configuration never adopts the default, and a changed default applies at the next play.
 
 The subtitle mode (`SubtitleMode`) stays the user's:
@@ -81,7 +81,7 @@ With an **Audio region**, in the user's audio language:
 
 ## Remembered track choices
 
-When a user picks audio or subtitles other than the default, Polyfin remembers it for the series (all episodes) or movie, on later plays in every app.
+When a user picks audio or subtitles other than the default, Polyfin remembers it for the series (all episodes) or movie, on later plays in every app. Live TV channels remember none.
 
 | Setting | Where | Default | What it does |
 |---|---|---|---|

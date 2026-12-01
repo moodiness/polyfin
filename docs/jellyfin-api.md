@@ -1062,6 +1062,13 @@ The stream checks the track its `AudioStreamIndex` names as `PlaybackInfo` does,
 
 **Why the audio stays inside the segments:** HLS can carry audio tracks as renditions of their own, which a player switches between without reloading the stream. Jellyfin's master playlists list subtitle renditions only, and its apps never switch audio inside a converted stream: they ask for a new one, as above. Separate audio renditions would go unused, and players that take only the main playlist's segments would play no sound. Keeping each segment whole, its audio joined as it is served, works with every app as it is.
 
+**Live TV channels** switch the same way, without the kept video:
+
+- `PlaybackInfo` of a channel plays the `AudioStreamIndex` the app names, when the source tried has that audio track: the source named by `MediaSourceId`, or, without one, as Swiftfin plays a channel again, each source in turn. jellyfin-web posts both in the body; the Android apps and Android TV too. A track the source lacks leaves the user's.
+- When the app names no track, the user's audio language chooses, then the server's **Default audio language**, then the flagged track, then the first, as for videos; while the user's `PlayDefaultAudioTrack` is on, as for new users, the flagged track comes before their own language. Remembered track choices do not apply to channels. A track so chosen that would need a conversion the user or the server may not make gives way to the stream's own; a track the app names does not.
+- The answer's `DefaultAudioStreamIndex` is the track played. Its `TranscodingUrl` carries it as `AudioStreamIndex`, and its HLS stream is a new FFmpeg run of the channel with that track, from the live edge: each channel's live stream and pause buffer are kept by audio track, and a new play session's playlist starts at the newest segments (see [Audio tracks](live-tv.md#audio-tracks)).
+- jellyfin-web's Chrome and Firefox profiles take no secondary audio track as it is (`IsSecondaryAudio`): a channel they played as it is, asked for another track, is answered over HLS with it.
+
 ### Streamed play information for apps
 
 - `GET /Sessions` fills `TranscodingInfo` once the play session's first encoding opened its source, from the play session the app reported in `/Sessions/Playing`; nothing for a play reported as `DirectPlay`.
@@ -1106,7 +1113,7 @@ Channels, the programme guide, recordings and HDHomeRun tuners use Jellyfin's Li
 
 ### Channel start and PlaybackInfo timing
 
-- The 20 seconds, with the analysis, stay within what the Android apps' client gives PlaybackInfo: 30 seconds in all.
+- The 20 seconds, with the analysis, stay within what the Android apps' client gives PlaybackInfo: 30 seconds in all. An HLS stream whose files keep coming is analyzed past 8 seconds, but never past 28 seconds from the request (see [Starting a channel](live-tv.md#starting-a-channel)).
 - While it waits, PlaybackInfo sends its answer's status after 5 seconds, then a space every 5 seconds, which JSON allows before the answer. Swiftfin gives up on an answer after 20 seconds without a byte.
 
 ### Programme guide fields for apps
