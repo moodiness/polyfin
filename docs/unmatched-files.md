@@ -46,7 +46,7 @@ A file unlinked from a looser match (see [Looser matches](naming-and-matching.md
 
 While the folder is scanned, the list follows the scan. Files found are added as they come, and an identifier being typed stays, so files can be linked before the scan ends.
 
-**Titles of shows' discs** are listed with their disc, number and length, such as `Blu-ray disc: The Lone Ranger (1949)/Season 01/Disc 2 · title 1`. Give them their episodes there: see [Shows on discs](discs.md#shows-on-discs).
+**Titles of shows' discs** are listed with their disc, number and length, such as `Blu-ray disc: The Prairie Ranger (1949)/Season 01/Disc 2 · title 1`. Give them their episodes there: see [Shows on discs](discs.md#shows-on-discs).
 
 **Find the title:** to find a title without leaving Polyfin, choose **Find the title** beside a file.
 
@@ -146,7 +146,7 @@ A folder whose files failed searches left unmatched is scanned again 5 minutes a
 **When searches keep failing:** check the addon under **System › Health › Addons**, and that the computer running Polyfin reaches it. Meanwhile:
 
 - link files by hand, or give them an NFO file;
-- or add their title's IMDb identifier to the name of a show's folder or a movie's file, such as `Victorious (2010) [imdbid-tt1604099]`. An identifier in a name is matched without any search (see [Matching](naming-and-matching.md#matching)). The folder's page says so beside the failed searches;
+- or add their title's IMDb identifier to the name of a show's folder or a movie's file, such as `Vicarious (2010) [imdbid-tt1600000]`. An identifier in a name is matched without any search (see [Matching](naming-and-matching.md#matching)). The folder's page says so beside the failed searches;
 - or add a second metadata addon with a search catalog under **Content › Sources**: a title either finds is matched.
 
 ### Through TMDB when every addon fails

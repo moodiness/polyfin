@@ -239,7 +239,7 @@ A show's seasons and episodes are those its metadata addon describes, and those 
 - an episode a file holds that the addon does not list, as when it numbers the seasons or the specials otherwise than the files;
 - the episodes of a show the addon describes without any episode.
 
-Such an episode is named after its file, without its extension, as `The Lone Ranger S02E07`. It has no description, and plays its files as the other episodes do. A file holding two episodes is both.
+Such an episode is named after its file, without its extension, as `The Prairie Ranger S02E07`. It has no description, and plays its files as the other episodes do. A file holding two episodes is both.
 
 - Only enabled shows folders give them, matched to that show by a scan or a link.
 - The folder's page says how many there are, as the shows were last described. A show no one opened since its files were added is counted once it is described: when someone opens it, or its library's descriptions are read again.

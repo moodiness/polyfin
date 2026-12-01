@@ -161,9 +161,9 @@ Blu-ray discs, DVDs and disc images on a [network share](network-shares.md) are 
 A show kept on discs, as box sets are, may be copied as it is into the show's folder or one of its season folders. That may be a Blu-ray disc's folder, a DVD's folder or a disc image.
 
 ```
-/media/shows/The Lone Ranger (1949)/Season 01/Disc 1/VIDEO_TS/VIDEO_TS.IFO
-/media/shows/The Lone Ranger (1949)/Season 01/Disc 2/BDMV/PLAYLIST/00001.mpls
-/media/shows/The Lone Ranger (1949)/Season 02/The Lone Ranger S02E01-E04.iso
+/media/shows/The Prairie Ranger (1949)/Season 01/Disc 1/VIDEO_TS/VIDEO_TS.IFO
+/media/shows/The Prairie Ranger (1949)/Season 01/Disc 2/BDMV/PLAYLIST/00001.mpls
+/media/shows/The Prairie Ranger (1949)/Season 02/The Prairie Ranger S02E01-E04.iso
 ```
 
 The show is matched by its folder, as for its files: its name, its `tvshow.nfo` or a link (see [Matching](naming-and-matching.md#matching)). A disc's episodes are its titles: a Blu-ray disc's playlists or a DVD's titles.
@@ -180,8 +180,8 @@ The show is matched by its folder, as for its files: its name, its `tvshow.nfo` 
 
 **A title's episodes:** they come from:
 
-1. **Given by hand:** The unmatched files list each title without episodes, with its length, such as `DVD: The Lone Ranger (1949)/Season 01/Disc 1 · title 3`. Type its episode beside it as a file's name gives it, `S01E05`, or `S01E05-E06` for a title holding two, and choose **Save**.
-2. **Else from the disc's name:** as `The Lone Ranger S02E01-E04.iso` or a disc folder named `S01E05-E08` gives. Its titles are numbered in order without asking, when the disc has as many titles as the name gives episodes.
+1. **Given by hand:** The unmatched files list each title without episodes, with its length, such as `DVD: The Prairie Ranger (1949)/Season 01/Disc 1 · title 3`. Type its episode beside it as a file's name gives it, `S01E05`, or `S01E05-E06` for a title holding two, and choose **Save**.
+2. **Else from the disc's name:** as `The Prairie Ranger S02E01-E04.iso` or a disc folder named `S01E05-E08` gives. Its titles are numbered in order without asking, when the disc has as many titles as the name gives episodes.
 
 **Suggestions:** Polyfin suggests each disc's episodes. They are its titles in order, after the episodes the season's earlier discs hold: from episode 1 for a season's first disc, or from the first its name gives.
 
@@ -197,7 +197,7 @@ The show is matched by its folder, as for its files: its name, its `tvshow.nfo` 
 - A Blu-ray disc's playlist plays through its Blu-ray reader, its video copied when the app takes it.
 - An image's title plays from the image.
 - On a share, it plays as on a local folder (see [Discs on shares](#discs-on-shares)).
-- Through the Jellyfin API, its version is named after the disc and its title, such as `Season 01 - Disc 2 - title 1.m2ts` or `The Lone Ranger S02E01-E04 - title 2.iso`.
+- Through the Jellyfin API, its version is named after the disc and its title, such as `Season 01 - Disc 2 - title 1.m2ts` or `The Prairie Ranger S02E01-E04 - title 2.iso`.
 
 **Limits:**
 

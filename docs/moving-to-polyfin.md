@@ -491,10 +491,10 @@ Each row shows the title's name, or the identifiers the source names it by when 
 
 **What the field takes:**
 
-- an IMDb id, such as `tt0903747`;
-- a TMDB id, such as `1396` or `tmdb:1396`;
-- the address of an IMDb title, such as `https://www.imdb.com/title/tt0903747/`;
-- the address of a TMDB movie or series, such as `https://www.themoviedb.org/tv/1396`.
+- an IMDb id, such as `tt0910000`;
+- a TMDB id, such as `1366` or `tmdb:1366`;
+- the address of an IMDb title, such as `https://www.imdb.com/title/tt0910000/`;
+- the address of a TMDB movie or series, such as `https://www.themoviedb.org/tv/1366`.
 
 **Link**, or Enter in the field, links the title. The kind must match: a movie to a movie, and a series, or an episode, to a series. Otherwise:
 

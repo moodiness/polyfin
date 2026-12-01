@@ -119,7 +119,7 @@ Gathering addons sometimes list another episode's release, or another movie of t
   - A pack whose file names another episode is left out: `Some.Show.S01.1080p` with `Some.Show.S01E06.mkv`.
 - **A movie:** a line naming the movie, as its addon does, whose next word is a year more than one year off.
   - For Some Movie (2008): `Some.Movie.1985.1080p` is left out; `Some.Movie.2007`, `Some Movie (2009)`, `Some.Movie.Remastered.2020` stay.
-  - A name may hold a year: for 1917 (2019), `1917.2019.1080p` stays.
+  - A name may hold a year: for 1907 (2019), `1907.2019.1080p` stays.
   - A line not naming the movie, such as a translated title, tells no year.
 
 Names without markers stay: `Some Show Complete Series`, an addon's `4K` line, `Some Show - 25` numbered from the series' start.
