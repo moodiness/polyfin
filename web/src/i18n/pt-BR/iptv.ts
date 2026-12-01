@@ -100,6 +100,40 @@ const iptv: typeof en = {
       hidden: 'Oculto',
       noGuide: 'Sem guia',
     },
+    descriptions: {
+      title: 'Descrições dos metadados',
+      counts: (described: string, titles: string, notFound: string, noId: string) =>
+        `${described} de ${titles} títulos com id do TMDB ou IMDb descritos, ${notFound} não encontrados pelos complementos de metadados, ${noId} sem id`,
+      failing: (count: number, figure: string) =>
+        count === 1
+          ? '1 título falhou: ele será tentado de novo em uma descrição posterior, passada a sua espera.'
+          : `${figure} títulos falharam: eles serão tentados de novo em uma descrição posterior, passada a sua espera.`,
+      start: 'Descrever os títulos agora',
+      stop: 'Parar de descrever',
+      started: 'Os títulos estão sendo descritos em segundo plano.',
+      ended: 'A descrição dos títulos terminou.',
+      memberHelp:
+        'Os títulos são descritos pelos complementos de metadados quando são abertos. Só os administradores descrevem títulos em segundo plano.',
+      help: 'Descreve em segundo plano, com os complementos de metadados, os títulos cujo id do TMDB ou IMDb a lista do provedor informa e que ainda não foram descritos, como abri-los faria. Um título que os complementos não encontram mantém o nome do provedor.',
+      nothingWaiting:
+        'Todo título com id do TMDB ou IMDb está descrito, ou aguarda antes de ser tentado de novo.',
+      enrichmentOff:
+        'Os títulos não são descritos pelos complementos de metadados: ative isso em Opções de importação.',
+      confirmTitle: (count: number, figure: string) =>
+        count === 1
+          ? 'Descrever 1 título com os complementos de metadados?'
+          : `Descrever ${figure} títulos com os complementos de metadados?`,
+      confirmBody: (pace: string, span: string, named: boolean) =>
+        `Um título a cada ${pace} segundos: cerca de ${span} neste ritmo.` +
+        (named
+          ? ' Os títulos encontrados recebem o nome do complemento em todos os aplicativos.'
+          : ''),
+      queued: 'Aguardando para descrever os títulos',
+      running: (done: string, titles: string) => `Descrevendo títulos: ${done} de ${titles}`,
+      progress: 'Progresso das descrições',
+      stopped: (done: string, titles: string) => `Parado em ${done} de ${titles}`,
+      failed: 'Não foi possível descrever os títulos',
+    },
     tuner: {
       title: 'Sintonizador',
       help: 'O sintonizador reproduz tantos canais ao mesmo tempo quanto o número de sintonizadores que possui. Vários espectadores de um mesmo canal compartilham um sintonizador; uma gravação ocupa o sintonizador de um canal que só está sendo assistido.',
@@ -176,6 +210,9 @@ const iptv: typeof en = {
       metadataNames: 'Nomear títulos pelos complementos de metadados',
       metadataNamesHelp:
         'Depois de aberto, um filme ou série descrito pelo complemento de metadados recebe o nome dele, e os episódios, os títulos dele; a busca o encontra por qualquer um dos nomes. Títulos ainda não abertos mantêm o nome do provedor, então as listas misturam os dois até serem abertos. Um nome definido em Editar metadados continua tendo prioridade. Se desativado, os nomes do provedor voltam, e os nomes aprendidos ficam guardados para quando for reativado. Só funciona enquanto os títulos são descritos com os complementos de metadados.',
+      describeAfterDownload: 'Descrever os títulos novos após cada download',
+      describeAfterDownloadHelp:
+        'Após cada download, os títulos novos, ou cujo id do TMDB ou IMDb mudou, são descritos em segundo plano pelos complementos de metadados, um a cada 2 segundos, e recebem o nome deles enquanto Nomear títulos pelos complementos de metadados estiver ativado. Na primeira vez, são todos os títulos ainda não descritos, o que leva horas para uma lista grande. Os títulos sem id na lista do provedor ficam como estão. Só funciona enquanto os títulos são descritos pelos complementos de metadados.',
       titleVersions: 'Agrupar cópias de um título como versões',
       titleVersionsHelp:
         'Um filme ou série que o provedor lista mais de uma vez com o mesmo ID do TMDB vira um só título, cujas versões são o arquivo de cada cópia, identificadas por qualidade e categoria. Os episódios de uma série são associados pelo número da temporada e do episódio; um episódio que só uma cópia tem é mantido. Abrir um título assim pede ao provedor os detalhes de cada cópia, cerca de uma solicitação por segundo. O que os usuários fizeram com cada cópia (assistido, ponto de retomada, favorito, avaliação) passa para o título. Se desativado, as cópias voltam a ser títulos próprios, cada uma com seus dados, e os do grupo ficam no título da primeira cópia. Uma cópia associada por um ID do TMDB errado pode ser mantida à parte em Conteúdo › Versões.',

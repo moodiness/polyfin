@@ -98,6 +98,38 @@ const iptv = {
       hidden: 'Hidden',
       noGuide: 'No guide',
     },
+    descriptions: {
+      title: 'Metadata descriptions',
+      counts: (described: string, titles: string, notFound: string, noId: string) =>
+        `${described} of ${titles} titles with a TMDB or IMDb id described, ${notFound} not found by the metadata addons, ${noId} without an id`,
+      failing: (count: number, figure: string) =>
+        count === 1
+          ? '1 title failed: it is tried again at a later description, once its wait has passed.'
+          : `${figure} titles failed: they are tried again at a later description, once their wait has passed.`,
+      start: 'Describe titles now',
+      stop: 'Stop describing',
+      started: 'The titles are being described in the background.',
+      ended: 'Describing the titles ended.',
+      memberHelp:
+        'Titles are described with the metadata addons as they are opened. Only administrators describe titles in the background.',
+      help: 'Describes in the background, with the metadata addons, the titles whose TMDB or IMDb id the provider’s list gives and that were not described yet, as opening them would. A title the addons do not find keeps the provider’s name.',
+      nothingWaiting:
+        'Every title with a TMDB or IMDb id is described, or waits before it is tried again.',
+      enrichmentOff:
+        'Titles are not described with the metadata addons: turn it on in Import options.',
+      confirmTitle: (count: number, figure: string) =>
+        count === 1
+          ? 'Describe 1 title with the metadata addons?'
+          : `Describe ${figure} titles with the metadata addons?`,
+      confirmBody: (pace: string, span: string, named: boolean) =>
+        `One title every ${pace} seconds: about ${span} at this pace.` +
+        (named ? ' Titles found take the addon’s name in every app.' : ''),
+      queued: 'Waiting to describe the titles',
+      running: (done: string, titles: string) => `Describing titles: ${done} of ${titles}`,
+      progress: 'Progress of the descriptions',
+      stopped: (done: string, titles: string) => `Stopped at ${done} of ${titles}`,
+      failed: 'The titles could not be described',
+    },
     tuner: {
       title: 'Tuner',
       help: 'The tuner plays as many channels at once as it has tuners. Several viewers of one channel share a tuner; a recording takes the tuner of a channel only watched.',
@@ -172,6 +204,9 @@ const iptv = {
       metadataNames: 'Name titles after the metadata addons',
       metadataNamesHelp:
         'Once opened, a movie or series the metadata addon describes takes its name, and its episodes their titles; searches find it by either name. Titles not opened yet keep the provider’s name, so lists mix both until they are opened. A name set with Edit metadata still wins. Off, the provider’s names show again, and the names learned are kept for when it is turned back on. Works only while titles are described with the metadata addons.',
+      describeAfterDownload: 'Describe new titles after each download',
+      describeAfterDownloadHelp:
+        'After each download, the titles that are new, or whose TMDB or IMDb id changed, are described with the metadata addons in the background, one every 2 seconds, and named after them while Name titles after the metadata addons is on. The first time, that is every title not described yet, which takes hours for a large list. Titles without an id in the provider’s list are left as they are. Works only while titles are described with the metadata addons.',
       titleVersions: 'Group copies of a title as versions',
       titleVersionsHelp:
         'A movie or series the provider lists more than once with the same TMDB id becomes one title, whose versions are each copy’s file, labelled by quality and category. A series’ episodes are matched by season and episode number; an episode only one copy has is kept. Opening such a title asks the provider for each copy’s details, about one request a second. What users did with each copy (played, resume point, favorite, rating) moves to the title. Off, the copies are titles of their own again, each keeping its own data, and the group’s stays with the first copy’s title. A copy matched by a wrong TMDB id can be kept apart in Content › Versions.',

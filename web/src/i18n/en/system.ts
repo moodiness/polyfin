@@ -186,6 +186,10 @@ const system = {
         addonTimingOut: (name: string, until: string) =>
           `${name} does not answer in time when asked for versions: Polyfin’s background requests to its server pause until ${until}. Plays still ask it. If it gathers other addons’ versions, turn off the one that no longer answers there, or shorten how long it waits for them; otherwise turn it off.`,
         iptv: (name: string) => `${name}: the last channel list download failed.`,
+        iptvDescriptions: (name: string, count: number) =>
+          count === 1
+            ? `${name}: 1 title could not be described with the metadata addons, several times in a row. It is tried again at a later description, once its wait has passed.`
+            : `${name}: ${count} titles could not be described with the metadata addons, several times in a row. They are tried again at a later description, once their wait has passed.`,
         tuner: (name: string) => `${name}: the tuner failed to play a channel.`,
         tunerUnreachable: (name: string) => `${name}: the tuner does not answer.`,
         folder: (name: string) =>
@@ -411,6 +415,7 @@ const system = {
         ratings: 'Ratings',
         refresh: 'Source refreshes',
         imports: 'Imports',
+        descriptions: 'Descriptions read',
         other: 'Other background work',
       },
       trafficFailed: (count: number) => `${count} failed`,

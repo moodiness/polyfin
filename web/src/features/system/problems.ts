@@ -213,6 +213,11 @@ export function problemText(t: Messages, language: string, problem: HealthProble
       return text.backupDestinationStale(problem.name)
     case 'iptv':
       return text.iptv(ownedName(t, problem.name, problem.owner ?? null))
+    case 'iptv_descriptions':
+      return text.iptvDescriptions(
+        ownedName(t, problem.name, problem.owner ?? null),
+        problem.titles,
+      )
     case 'tuner':
       return problem.failure === 'unreachable'
         ? text.tunerUnreachable(problem.name)
