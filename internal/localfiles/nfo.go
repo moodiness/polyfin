@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/iptv"
 )
 
 // NFO files, which Jellyfin and media managers write beside a title's
@@ -199,7 +200,7 @@ func unitNFOs(kind string, entries map[string]entry, sides map[string]found) map
 			if e.unit != rel {
 				continue
 			}
-			dir, title := path.Dir(rel), fold(e.title.title)+"|"+strconv.Itoa(e.title.year)
+			dir, title := path.Dir(rel), iptv.FoldName(e.title.title)+"|"+strconv.Itoa(e.title.year)
 			if first, ok := titles[dir]; !ok {
 				titles[dir], own[dir] = title, true
 			} else if first != title {

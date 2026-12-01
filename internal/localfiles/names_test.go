@@ -1,6 +1,10 @@
 package localfiles
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/moodiness/polyfin/internal/iptv"
+)
 
 // The folders of system files are left out of every kind of folder: those
 // of a NAS, Linux's, and those Windows makes at a drive's root, which a
@@ -147,9 +151,9 @@ func TestEpisodeNamesAreRead(t *testing.T) {
 // Titles compare without case, accents nor punctuation.
 func TestTitlesFold(t *testing.T) {
 	t.Parallel()
-	if fold("Les Misérables") != fold("les miserables") || fold("Sherlock Jr.") != fold("Sherlock Jr") || fold("Mr. & Mrs.") != "mr and mrs" ||
-		fold("Night of the Living Dead") == fold("Dawn of the Dead") {
-		t.Errorf("folded: %q %q", fold("Les Misérables"), fold("Mr. & Mrs."))
+	if iptv.FoldName("Les Misérables") != iptv.FoldName("les miserables") || iptv.FoldName("Sherlock Jr.") != iptv.FoldName("Sherlock Jr") || iptv.FoldName("Mr. & Mrs.") != "mr and mrs" ||
+		iptv.FoldName("Night of the Living Dead") == iptv.FoldName("Dawn of the Dead") {
+		t.Errorf("folded: %q %q", iptv.FoldName("Les Misérables"), iptv.FoldName("Mr. & Mrs."))
 	}
 }
 

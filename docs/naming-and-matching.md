@@ -229,7 +229,7 @@ When the addons find no title of the exact name and year a file's name gives, tw
 **An exact title always wins:**
 
 - A looser rule never chooses among titles when one matches exactly.
-- Several titles of the exact name and year leave the file unmatched, as **Several titles have this name**.
+- Several titles of the exact name and year leave the file unmatched, as **Several titles have this name**. When they are the same title listed twice, once with punctuation such as « », a dash or a no-break space between its words, the one written as the file is chosen: first the one that differs from the file's name by case, accents and ASCII punctuation only, as files were matched before, else the one spelled as it, case and spaces aside. So "Velmor Bay (2019)" matches "Velmor - Bay" rather than staying unmatched beside another listing of it written with a long dash.
 - A name without a year is matched by its numerals only.
 - While a metadata addon's search fails, a looser match waits, as the file would wait when nothing is found (see [Failed searches](unmatched-files.md#failed-searches)). The addon that failed may know the title of the exact name and year.
 

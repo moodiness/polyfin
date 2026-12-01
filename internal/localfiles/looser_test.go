@@ -65,6 +65,39 @@ func TestYearOffByOne(t *testing.T) {
 	}
 }
 
+// Of two titles of the name, the one named as the file the stricter way
+// matching had before punctuation outside ASCII parted words is kept,
+// else the one spelled as the file, letter case and spaces aside: the
+// same title listed twice, once with punctuation the fold reads as a
+// space. Two spelled alike keep none. A file name's no-break spaces read
+// as spaces.
+func TestTheTitleSpelledAsTheFileWinsATie(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		file   string
+		titles []candidate
+		want   string
+	}{
+		{"Velmor Bay", []candidate{{"Velmor \u2013 Bay", 2019}, {"Velmor Bay", 2019}}, "tt0000002 by search"},
+		{"velmor bay", []candidate{{"VELMOR BAY", 2019}, {"Velmor « Bay »", 2019}}, "tt0000001 by search"},
+		{"Velmor Bay", []candidate{{"Velmor - Bay", 2019}, {"Velmor \u2013 Bay", 2019}}, "tt0000001 by search"},
+		{"Velmor Bay", []candidate{{"Velmor - Bay", 2018}, {"Velmor \u2013 Bay", 2018}}, "tt0000001 by year"},
+		{"Velmor Bay", []candidate{{"Velmor\u00a0Bay", 2019}, {"Velmor\u00a0\u2013\u00a0Bay", 2019}}, "tt0000001 by search"},
+		{"Velmor Bay", []candidate{{"Velmor\u00a0\u2013\u00a0Bay", 2019}, {"Velmor\u00a0Bay", 2019}}, "tt0000002 by search"},
+		{"Velmor Bay", []candidate{{"Velmor Bay", 2019}, {"Velmor Bay", 2019}}, reasonAmbiguous},
+		{"Velmor Bay", []candidate{{"Velmor \u2013 Bay", 2019}, {"Velmor · Bay", 2019}}, reasonAmbiguous},
+	} {
+		if got := chosen(tc.file, 2019, false, tc.titles...); got != tc.want {
+			t.Errorf("%q among %v: %s, want %s", tc.file, tc.titles, got, tc.want)
+		}
+	}
+	for _, file := range []string{"Velmor\u00a0Bay (2019)", "Velmor\u202fBay.2019.1080p"} {
+		if n := parseName(file); n.title != "Velmor Bay" || n.year != 2019 {
+			t.Errorf("%q reads as %q of %d", file, n.title, n.year)
+		}
+	}
+}
+
 // Roman and Arabic numerals, and numbers written in words after "Part",
 // are read alike in the file's name and in the titles found, both ways,
 // and with a year one off too.
