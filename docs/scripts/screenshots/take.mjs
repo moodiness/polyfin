@@ -201,6 +201,16 @@ async function main() {
     return clipAround(page, [rows], 24)
   })
 
+  await shot('browser-script', async () => {
+    // Without the section's address, which would light it as a search jump does.
+    await open(page, server.url, '/me/account')
+    const section = await waitForSection(page, 'Browser script')
+    await section.scrollIntoView()
+    await restMouse(page)
+    await sleep(300)
+    return clipAround(page, [section], 24)
+  })
+
   await shot('iptv-source', async () => {
     await open(page, server.url, `/sources/shared/${seeded.iptv}`)
     await page.waitForNetworkIdle({ idleTime: 500 })

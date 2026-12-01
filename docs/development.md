@@ -45,6 +45,15 @@ make check                    # formatting, vet and tests
 
   Files named after the folder, such as `02-versions.js`, are checked alone. `TestWebClientFilesListTheirAnchors` reads every list, and checks them too when `POLYFIN_TEST_JELLYFIN_WEB` names such a folder.
 
+### The browser script
+
+`web/companion/` holds the browser script Polyfin serves at `/companion/polyfin-companion.user.js` (see [Browser script](browser-script.md)). It shares the admin app's package, TypeScript and formatting, without React: one classic script, with no remote code.
+
+- **Its parts:** `src/sites/` reads each site's pages, `badge.ts` draws the button and its menu, `polyfin.ts` signs in and acts through `api.ts`, and `gm.ts` calls the userscript manager's functions and reads, from its `GM_info`, whether it runs the script apart from the page (`main.ts` stays off otherwise). `src/i18n/` holds its English and French texts.
+- **The build:** `npm --prefix web run build` builds it after the admin app, into `web/dist/companion/`, which the server embeds with the admin app. The server writes its metadata block and its address in front of it for each request (`internal/server/companion.go`).
+- **The tests:** `npm --prefix web test` runs them, with Node's own test runner: the site adapters on small pages in the shape of the five sites' (`test/fixtures/`, see its `README.md`: only what the adapters read, the rest made up), the service against a stand-in server, and the manager's functions. When a site changes its pages, its adapter and its fixtures change together.
+- **The script as served:** `served.test.ts` builds the script and runs it after the head the route writes, which `internal/server/testdata/companion-head.user.js` keeps (`go test ./internal/server -run TestCompanionScriptHead -update` writes it again), as a manager runs it: under Violentmonkey's content world it looks its title up, and in the page's world Tampermonkey gives by default it only shows its line. `browser.test.ts` runs it in Chrome, as a manager's content world, while the page's own scripts try to reach its menu, time its lookups, search its texts and hide or cover its menu. It needs Chrome (`CHROME_PATH`, else the usual install): without one it is skipped, but on CI, where it fails. Chrome resolves no name there, so a page the tests do not serve fails at once, and each DevTools call has 15 seconds.
+
 ### French punctuation
 
 French texts set `:`, `;`, `?`, `!` and the inside of `« »` apart with a narrow no-break space (U+202F), written `\u202f`, so that a line never breaks before the sign. After a change of French texts, run from `web/`:
@@ -53,7 +62,7 @@ French texts set `:`, `;`, `?`, `!` and the inside of `« »` apart with a narro
 npx --yes --package=typescript@5.9.3 -- node scripts/french-spacing.mjs
 ```
 
-- **What it rewrites:** a plain or no-break space before these signs, or after `«`, in the strings of the admin app's French messages (`web/src/i18n/fr`), of the French words of the web player's script (`internal/server/webclient/`), and of the French of each `i18n.Text` and each Go map by language, never code. It then regenerates `webclient.min.js` when the script changed.
+- **What it rewrites:** a plain or no-break space before these signs, or after `«`, in the strings of the admin app's French messages (`web/src/i18n/fr`) and of the browser script's (`web/companion/src/i18n/fr.ts`), of the French words of the web player's script (`internal/server/webclient/`), and of the French of each `i18n.Text` and each Go map by language, never code. It then regenerates `webclient.min.js` when the script changed.
 - **What it keeps:** a sign with no space before it (`10:30`, `http://`), and a sign a letter or a digit follows, which is syntax rather than punctuation (`Ajoutez :port`).
 - **Again:** a second run changes nothing.
 - **The checks:** the i18n check (`scripts/i18n-check.mjs`) fails on a French message or a word of the script with a plain or no-break space there, and `TestFrenchSpacing` (in `internal/i18n`) on a Go text; `go generate ./internal/i18n` rewrites the Go texts alone.
@@ -284,6 +293,7 @@ How the jobs are set up:
 - **Polyfin Desktop's packages:** `.github/workflows/desktop-package.yml` builds each package, then installs and smokes it. The CI workflow calls it for each package, so that each test waits for its own package only. Every package embeds the admin app one Linux job builds, through the scripts' `SKIP_WEB=1`: `npm ci` alone takes about a minute and a half on Windows on Arm.
 - **The web player script's anchors:** the job that takes Polyfin Desktop's files from the image checks them in its jellyfin-web, in about 2 seconds (see [The web player script](#the-web-player-script)).
 - **The admin app's bundle:** after the build, `npm --prefix web run check:bundle` fails when the JavaScript the first page loads, the entry file with the files it imports, passes its gzip budget, or when one file holds the messages of more than one language. The budget is in `web/scripts/check-bundle.mjs`; raise it on purpose, in the change that needs it.
+- **The browser script:** `npm --prefix web test` runs its tests (see [The browser script](#the-browser-script)).
 - **Updates from older releases:** `.github/workflows/upgrade.yml` builds the native image and runs `make upgrade-check` (see [Updates from older releases](#updates-from-older-releases)). It runs on pull requests that change a migration or the check itself, on each push to `main` but of documentation, and when run by hand, which may name the releases to update from. Drafts skip it, as they skip CI.
 
 ## Following Silo

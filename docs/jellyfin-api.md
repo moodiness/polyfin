@@ -15,8 +15,9 @@ Apps sign in with a name and password, or with Quick Connect, as on Jellyfin. Th
 - `/Users/AuthenticateByName` answers 401 for such an account, as for a wrong password; `/Users/AuthenticateWithQuickConnect` signs it in once a request is approved.
 - `/Users/AuthenticateWithQuickConnect` signs in the `DeviceId` of its own `Authorization` header, whichever `DeviceId` asked for the request: the secret is what signs in. The first `DeviceId` to sign in with an approved secret keeps it until the request expires, and another one then gets 404, as an unknown secret does; of devices that send the secret at once, one signs in. Every secret the account approved, used or not, gets 404 too once a new password, or its being disabled, signed it out everywhere: the request then stands as not approved.
 - `POST /QuickConnect/Initiate` keeps the client address of the request. An address holds 5 requests, an IPv6 address counted by its /64, and a `DeviceId` one, a new request taking the place of the device's last one, or of the address's oldest; of 1,000 requests in all, the oldest gives way to a new one. It no longer answers 503.
+- `POST /QuickConnect/Initiate` also keeps the web page that asked, from its `Origin` header: an `http` or `https` origin, or `null`, other than Polyfin's own, which is the `Host` the request reached or the **Public address**'s. `X-Forwarded-Host` does not count, even from a known proxy, as a page's own request can carry it. A request without `Origin`, from a browser extension (`chrome-extension://…` and the like) or from Polyfin's own pages keeps none. A web page's request whose `Client` holds `polyfin`, compared on its letters and digits after NFKC and case folding (so that spaces, format characters such as a zero-width space, punctuation and full-width letters make no difference), answers 403: the browser script asks through its userscript manager, never from a page.
 - `POST /QuickConnect/Authorize` counts a code no request waits with as a failed sign-in of its user and of the client address: 429 with `Retry-After` once too many, as `/Users/AuthenticateByName` answers, and a pending request stays pending. The admin app's routes and Silo's count the same codes with it.
-- `GET /admin/api/quick-connect/{code}` answers the pending request: `deviceName`, `appName`, `appVersion`, `requestedAt`, the `address` it was opened from, `network` (`own` for the caller's address, `local` when both are on the local network, else `other`) and `identity`, true when the approval asks who the caller is. 404 `unknown_code` for a code no request waits with, 429 `too_many_attempts` once too many.
+- `GET /admin/api/quick-connect/{code}` answers the pending request: `deviceName`, `appName`, `appVersion`, `requestedAt`, the `address` it was opened from, `network` (`own` for the caller's address, `local` when both are on the local network, else `other`), `site`, the web page that asked (empty for an app), and `identity`, true when the approval asks who the caller is. 404 `unknown_code` for a code no request waits with, 429 `too_many_attempts` once too many.
 - `POST /admin/api/quick-connect` takes `{"code", "confirmation"}`, the code a second time as the person typed it: 400 `unconfirmed_code` without it, or with another. For an account with two-step sign-in it also takes `"identity": {"code"}` or `{"password"}`: 403 `identity_required` without, 400 `invalid_code` or 403 `wrong_password`. 204 once approved.
 
 ### Two-step sign-in for apps
@@ -1239,6 +1240,42 @@ Moonfin's apps call routes of their own, under `/Moonfin/`, for the companion Po
 - `GET /admin/api/moonfin/defaults` answers the defaults by profile, `profiles`, and the users with synced settings, `users`, each with `id`, `name` and `sync`. `PUT /admin/api/moonfin/defaults/{profile}` replaces one profile's defaults with a JSON object of 256 KB at most (`400 invalid_moonfin_defaults` otherwise), and `POST /admin/api/moonfin/defaults/{profile}/copy` with `{"userId", "profile"}` takes them from that user's profile (`404 moonfin_settings_not_found` when it holds none). Both leave out a user's own API keys and hidden titles, and answer as the `GET` does.
 - `POST /admin/api/moonfin/apply` with `{"reset"}` writes the defaults into every synced user's settings, merged or replacing them, and answers `{"users"}`, how many.
 - `GET /admin/api/moonfin/messages` answers `{"messages": [...]}`, every message in order, each with `id`, `title`, `body`, `color`, `delivery`, `audience` (`all`, `users` or `admins`), `users` (identifiers, for `users`), `start` and `end` (RFC 3339, empty for no bound), `linkLabel`, `linkUrl`, `createdAt`, `updatedAt`, and `state`, `scheduled`, `shown` or `ended` at the time. `POST` with those fields adds one first (201), `PATCH /admin/api/moonfin/messages/{id}` changes one in its place, and `DELETE` deletes it (204). A title or a body is needed, within 120 and 2,000 characters, `users` needs one user at least, `end` comes after `start`, and a link button has a label of 60 characters at most and an `http` or `https` address: `400 invalid_moonfin_message` otherwise. A 51st message answers `409 too_many_moonfin_messages`. `PUT /admin/api/moonfin/messages/order` with `{"ids"}` puts them in that order, the others after, and answers as the `GET` does. These routes are for administrators.
+
+## Browser script
+
+Polyfin serves the browser script itself, and the script calls the Jellyfin API as an app does (see [Browser script](browser-script.md)).
+
+### Browser script route
+
+- `GET /companion/polyfin-companion.user.js`, at the root only, without signing in, answers the script as `text/javascript`. `HEAD` answers its headers alone.
+- The script starts with a metadata block, written for each request:
+
+| Key | Value |
+|---|---|
+| `@name` | `Polyfin Companion` |
+| `@namespace` | `polyfin-` and the server's identifier, as `/System/Info/Public` gives it |
+| `@version` | Polyfin's version, without a leading `v` or build metadata. A build of no release, such as `dev`, gives `0.0.0-dev.` and the UTC time the server started, `YYYYMMDDHHMMSS`. |
+| `@description`, `@description:fr` | What the script does, in English and French |
+| `@match` | `https://www.imdb.com/*`, `https://www.themoviedb.org/movie/*` and `/tv/*`, `https://app.trakt.tv/*`, `https://letterboxd.com/film/*`, `https://thetvdb.com/series/*` and `/movies/*`: IMDb and Trakt whole, as they open a title from any of their pages without loading a page |
+| `@connect` | The host of the address below |
+| `@grant` | `GM.xmlHttpRequest`, `GM_xmlhttpRequest`, `GM.getValue`, `GM.setValue` and `GM.deleteValue` |
+| `@inject-into`, `@sandbox` | `content` and `DOM`: the script runs apart from the page's own scripts. Where the manager's `GM_info` tells it runs in the page's world (Tampermonkey's `sandboxMode` other than `dom`, `raw` as its default settings give, Violentmonkey's `injectInto` `page`, or a manager the script does not know), the script reads neither its sign-in nor the server's values below, and sends no request. |
+| `@noframes`, `@run-at` | The top page only, once it is loaded (`document-idle`) |
+| `@icon` | `/admin/polyfin.png` at the address below |
+| `@updateURL`, `@downloadURL` | This route, at the address below |
+
+- **The address** is the **Public address** of **Settings › Notifications** when set, else the request's: `https` on a TLS connection, or when a known proxy sends `X-Forwarded-Proto: https`, and the `Host` header's host and port. An address the block cannot hold as it is, anything but `http` or `https` with a plain host, a port and a plain path, is answered `400`.
+- After the block comes one statement, `const polyfinServer = {"address", "id", "version"};`, its values as JSON, then the built script. The semicolon ends the statement: the built script starts with `(`.
+- The answer has `Cache-Control: no-cache` and an `ETag`, so that managers see a newer version at once. `If-None-Match` answers `304`.
+- The built file is not served elsewhere: `/admin/companion/` answers `404`.
+
+### Browser script requests
+
+- Every request goes through the userscript manager, so no CORS applies, with `anonymous` set: Tampermonkey and Violentmonkey then send no cookie of the browser's. The Userscripts app has no such option and leaves cookies to Safari; Polyfin's sign-in cookie, kept for `/admin`, is never among them. The `Authorization` header names `Polyfin Companion` as the client, the browser as the device, a random identifier the script keeps as the device's, and the script's version.
+- Sign-in is Quick Connect's: `GET /QuickConnect/Enabled`, `POST /QuickConnect/Initiate`, `GET /QuickConnect/Connect?secret=` every 3 seconds, then `POST /Users/AuthenticateWithQuickConnect`. The code itself is never sent. The approval link is `/admin/me/quick-connect?code=`, which shows the request and approves nothing until the code is typed. `POST /Sessions/Logout` signs out.
+- A title is looked up, while signed in, with `GET /Users/{userId}/Items` and `AnyProviderIdEquals`, its kind in `IncludeItemTypes`: for the first title of a page load, then, when the site changes the page without loading one, only after the user's own press or key, or the browser's back and forward; otherwise when the menu opens. `"TraktLookup": false` in the answer tells a server without a Trakt app; the script then says it cannot identify Trakt pages.
+- The menu's actions call `/UserFavoriteItems/{itemId}`, `/Polyfin/UserItems/Watchlist` and `/Polyfin/UserItems/{itemId}/Watchlist`, `/Playlists`, `/Polyfin/Items/{itemId}/Prepare`, `/Sessions?ControllableByUserId=` and `/Sessions/{sessionId}/Playing`. A series plays its `/Shows/NextUp` episode, else its first.
+- A `401` ends the script's sign-in.
 
 ## Server administration from Jellyfin apps
 
