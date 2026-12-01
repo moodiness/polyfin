@@ -53,6 +53,11 @@ const (
 	problemDestinationFailed = "backup_destination_failed"
 	problemDestinationStale  = "backup_destination_stale"
 	problemIPTV              = "iptv"
+	// The metadata addons failed to describe Titles of an IPTV source's
+	// movies and series more than once in a row, while it describes its
+	// titles (see iptv.Service.FailingDescriptions): they are tried again
+	// at a later description, once their wait passed.
+	problemIPTVDescriptions = "iptv_descriptions"
 	// A tuner does not answer, or refused a stream for another reason
 	// than its tuners being in use.
 	problemTuner             = "tuner"
@@ -225,6 +230,9 @@ type healthProblemJSON struct {
 	Files    int    `json:"files,omitempty"`
 	Previous string `json:"previous,omitempty"`
 	Version  string `json:"version,omitempty"`
+	// Titles counts the titles of an IPTV source the metadata addons keep
+	// failing to describe.
+	Titles int `json:"titles,omitempty"`
 	// MoveTo, for a data folder in the system's temporary folder, is the
 	// folder its files are to be moved to.
 	MoveTo string `json:"moveTo,omitempty"`
@@ -435,6 +443,24 @@ func (h *handler) healthProblems(ctx context.Context, language string, hold bool
 			case source.Error != "":
 				p := warning("iptv:"+addon.ID.String(), problemIPTV, "iptv")
 				p.Name, p.Owner = addon.Name(), scope.Owner
+				sources = append(sources, p)
+			}
+			// Titles the metadata addons failed to describe more than once
+			// in a row, while the source describes its titles: they are
+			// tried again at a later description, once their wait passed.
+			if addon.Kind != addons.KindXtream || !source.Options.Movies && !source.Options.Series {
+				continue
+			}
+			failing, err := h.IPTV.FailingDescriptions(ctx, addon.ID)
+			if err != nil {
+				return nil, err
+			}
+			if failing > 0 {
+				p := warning("iptv_descriptions:"+addon.ID.String(), problemIPTVDescriptions, "iptv")
+				if scope.Owner == nil {
+					p.To = "/sources/shared/" + addon.ID.String()
+				}
+				p.Name, p.Owner, p.Titles = addon.Name(), scope.Owner, failing
 				sources = append(sources, p)
 			}
 		}
@@ -965,6 +991,22 @@ func (p healthProblemJSON) text(language string) string {
 		return say(i18n.Text{"%s: %s", "%s\u202f: %s", "%s: %s", "%s: %s", "%s: %s", "%s: %s"}, name, failure.In(language))
 	case problemIPTV:
 		return say(i18n.Text{"%s: the last channel list download failed.", "%s\u202f: le dernier téléchargement de la liste a échoué.", "%s: Der letzte Download der Kanalliste ist fehlgeschlagen.", "%s: ha fallado la última descarga de la lista de canales.", "%s: l’ultimo download dell’elenco canali non è riuscito.", "%s: o último download da lista de canais falhou."}, name)
+	case problemIPTVDescriptions:
+		if p.Titles == 1 {
+			return say(i18n.Text{"%s: 1 title could not be described with the metadata addons, several times in a row. It is tried again at a later description, once its wait has passed.",
+				"%s\u202f: 1 titre n’a pas pu être décrit par les addons de métadonnées, plusieurs fois de suite. Il est réessayé à une prochaine description, une fois son délai passé.",
+				"%s: 1 Titel konnte mehrmals hintereinander nicht mit den Metadaten-Add-ons beschrieben werden. Er wird bei einer späteren Beschreibung erneut versucht, sobald seine Wartezeit abgelaufen ist.",
+				"%s: 1 título no se ha podido describir con las extensiones de metadatos, varias veces seguidas. Se volverá a intentar en una descripción posterior, una vez pasada su espera.",
+				"%s: 1 titolo non è stato descritto dagli add-on dei metadati, più volte di seguito. Verrà riprovato in una descrizione successiva, trascorsa la sua attesa.",
+				"%s: 1 título não pôde ser descrito pelos complementos de metadados, várias vezes seguidas. Ele será tentado de novo em uma descrição posterior, passada a sua espera."}, name)
+		}
+		return say(i18n.Text{"%s: %d titles could not be described with the metadata addons, several times in a row. They are tried again at a later description, once their wait has passed.",
+			"%s\u202f: %d titres n’ont pas pu être décrits par les addons de métadonnées, plusieurs fois de suite. Ils sont réessayés à une prochaine description, une fois leur délai passé.",
+			"%s: %d Titel konnten mehrmals hintereinander nicht mit den Metadaten-Add-ons beschrieben werden. Sie werden bei einer späteren Beschreibung erneut versucht, sobald ihre Wartezeit abgelaufen ist.",
+			"%s: %d títulos no se han podido describir con las extensiones de metadatos, varias veces seguidas. Se volverán a intentar en una descripción posterior, una vez pasada su espera.",
+			"%s: %d titoli non sono stati descritti dagli add-on dei metadati, più volte di seguito. Verranno riprovati in una descrizione successiva, trascorsa la loro attesa.",
+			"%s: %d títulos não puderam ser descritos pelos complementos de metadados, várias vezes seguidas. Eles serão tentados de novo em uma descrição posterior, passada a sua espera."},
+			name, p.Titles)
 	case problemTuner:
 		if p.Failure == "unreachable" {
 			return say(i18n.Text{"%s: the tuner does not answer.", "%s\u202f: le tuner ne répond pas.", "%s: Der Tuner antwortet nicht.", "%s: el sintonizador no responde.", "%s: il sintonizzatore non risponde.", "%s: o sintonizador não responde."}, name)

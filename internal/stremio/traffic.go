@@ -38,6 +38,10 @@ const (
 	OriginRefresh
 	// OriginImports: the titles of imports and tracking services found.
 	OriginImports
+	// OriginDescriptions: the descriptions of a library's titles read
+	// again, and those of an IPTV source's titles read with the metadata
+	// addons.
+	OriginDescriptions
 	// OriginOther: any other background work, such as the follow-ups of
 	// an answer, the scheduled tasks not above, and the links renewed for
 	// trickplay images.
@@ -46,7 +50,7 @@ const (
 )
 
 // originNames name the origins, as the admin API tells them.
-var originNames = [origins]string{"apps", "preload", "watchlists", "catalogs", "ratings", "refresh", "imports", "other"}
+var originNames = [origins]string{"apps", "preload", "watchlists", "catalogs", "ratings", "refresh", "imports", "descriptions", "other"}
 
 func (o Origin) String() string { return originNames[o] }
 

@@ -86,6 +86,10 @@ type Service struct {
 	// retry is told of a channel whose streams an administrator asked to
 	// try again (see UseRetry), nil until set.
 	retry func(source, channel accounts.ID)
+	// describe is told of a source whose titles are to be described with
+	// the metadata addons once it changed (see UseDescribe), nil until
+	// set.
+	describe func(source accounts.ID)
 
 	mu sync.Mutex
 	// shown holds the channels each source shows, until its line-up
@@ -98,6 +102,9 @@ type Service struct {
 	// listCache, so that previewing again or adding the source does not
 	// download the list again.
 	lists map[string]cachedList
+	// described holds each source's counts of its titles described, for
+	// DescribedLately, until its titles or options change.
+	described map[accounts.ID]countedDescriptions
 
 	// pacer spaces the requests to each provider host: lists and
 	// details (see Pacer).
@@ -183,7 +190,8 @@ func (s *Service) fetchCached(ctx context.Context, account Account, confined boo
 // whenever lists due are looked for.
 func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *slog.Logger, settings func() accounts.Settings) *Service {
 	return &Service{db: db, addons: store, client: client, logger: logger, settings: settings, now: time.Now,
-		shown: map[accounts.ID][]stremio.Meta{}, archives: map[accounts.ID]map[string]int{}, lists: map[string]cachedList{}, pacer: Hosts}
+		shown: map[accounts.ID][]stremio.Meta{}, archives: map[accounts.ID]map[string]int{}, lists: map[string]cachedList{}, pacer: Hosts,
+		described: map[accounts.ID]countedDescriptions{}}
 }
 
 // OnChange sets what is told, after the change, that a source's line-up
@@ -200,6 +208,14 @@ func (s *Service) OnChange(changed func(ctx context.Context, source accounts.ID)
 // at once (see playback.Service.RetryItem). It is called before the
 // service is used.
 func (s *Service) UseRetry(retry func(source, channel accounts.ID)) { s.retry = retry }
+
+// UseDescribe sets what is told of a source that describes its titles
+// with the metadata addons after each download (see
+// Options.DescribeAfterDownload), once its list was downloaded, or its
+// options or groups changed: the library describes those that need it,
+// in the background (see library.Service.QueueTitleDescriptions). It is
+// called before the service is used.
+func (s *Service) UseDescribe(describe func(source accounts.ID)) { s.describe = describe }
 
 // NewSource is an IPTV source to add: its name, its account, the XMLTV
 // guide of its catalog (empty for none), its import options (nil for the
@@ -228,6 +244,10 @@ type OptionsPatch struct {
 	// MetadataNames names the titles after the metadata addons that
 	// describe them (see titlenames.go).
 	MetadataNames *bool `json:"metadataNames"`
+	// DescribeAfterDownload describes, after each successful download,
+	// the titles that need it with the metadata addons, in the background
+	// (see titledescriptions.go).
+	DescribeAfterDownload *bool `json:"describeAfterDownload"`
 	// TitleVersions groups an Xtream account's titles of the same TMDB id
 	// (see groups.go).
 	TitleVersions *bool `json:"titleVersions"`
@@ -264,6 +284,7 @@ func (o Options) apply(patch *OptionsPatch) (Options, error) {
 		turn(&o.Series, patch.Series)
 		turn(&o.Enrichment, patch.Enrichment)
 		turn(&o.MetadataNames, patch.MetadataNames)
+		turn(&o.DescribeAfterDownload, patch.DescribeAfterDownload)
 		turn(&o.TitleVersions, patch.TitleVersions)
 		turn(&o.FavoritesOnly, patch.FavoritesOnly)
 	}
@@ -370,7 +391,7 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 	addon, err := s.addons.Create(ctx, scope, source.Account.Kind, address,
 		func(id accounts.ID) stremio.Manifest { return manifest(id, source.Account.Kind, name, options, nil) },
 		func(tx pgx.Tx, addon addons.Addon) error {
-			if _, err := tx.Exec(ctx, "INSERT INTO iptv_sources (addon_id, "+optionColumns+", user_agent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+			if _, err := tx.Exec(ctx, "INSERT INTO iptv_sources (addon_id, "+optionColumns+", user_agent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
 				append(append([]any{addon.ID}, options.values()...), agent)...); err != nil {
 				return err
 			}
@@ -397,6 +418,9 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 	addon.UsedBy, addon.Network = usedBy, list.network
 	s.analyzeTitles(ctx)
 	s.forget(addon.ID)
+	// Its titles are known: a source that describes them after each
+	// download describes them now.
+	s.describeChanged(ctx, addon.ID)
 	return addon, nil
 }
 
@@ -491,7 +515,7 @@ func (s *Service) Update(ctx context.Context, scope addons.Scope, id accounts.ID
 	}
 	at := s.now()
 	_, err = s.addons.Update(ctx, scope, id, addon.Kind, address, renamed(addon.Manifest, name), func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE iptv_sources SET ("+optionColumns+", user_agent) = ($2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) WHERE addon_id = $1",
+		if _, err := tx.Exec(ctx, "UPDATE iptv_sources SET ("+optionColumns+", user_agent) = ($2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) WHERE addon_id = $1",
 			append(append([]any{id}, options.values()...), agent)...); err != nil {
 			return err
 		}
@@ -513,10 +537,11 @@ func (s *Service) Update(ctx context.Context, scope addons.Scope, id accounts.ID
 
 // checkKind checks options against the kind of source they are of: a tuner
 // has live channels only, only a tuner keeps its favorites alone, and only
-// an Xtream account's titles give the TMDB ids versions are grouped by.
+// an Xtream account's titles give the TMDB ids versions are grouped by,
+// and the TMDB or IMDb ids its titles are described by in the background.
 func (o Options) checkKind(kind string) error {
 	tuner := kind == addons.KindHDHomeRun
-	if tuner && (o.Movies || o.Series || !o.LiveTv) || !tuner && o.FavoritesOnly || kind != addons.KindXtream && o.TitleVersions {
+	if tuner && (o.Movies || o.Series || !o.LiveTv) || !tuner && o.FavoritesOnly || kind != addons.KindXtream && (o.TitleVersions || o.DescribeAfterDownload) {
 		return ErrInvalidOptions
 	}
 	return nil
@@ -558,12 +583,15 @@ func Due(checked, retry *time.Time, interval time.Duration, now time.Time) bool 
 	return true
 }
 
-// lineupChanged forgets a source's shown channels and tells OnChange.
+// lineupChanged forgets a source's shown channels and tells OnChange,
+// then UseDescribe while the source describes its titles after each
+// download.
 func (s *Service) lineupChanged(ctx context.Context, source accounts.ID) {
 	s.forget(source)
 	if s.changed != nil {
 		s.changed(ctx, source)
 	}
+	s.describeChanged(ctx, source)
 }
 
 // Refresh fetches a source's list again now and reconciles its line-up.
@@ -883,12 +911,14 @@ func (s *Service) source(ctx context.Context, scope addons.Scope, id accounts.ID
 	return source, err
 }
 
-// forget drops what is remembered of a source's channels.
+// forget drops what is remembered of a source's channels, and the counts
+// of its titles described (see DescribedLately).
 func (s *Service) forget(source accounts.ID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.shown, source)
 	delete(s.archives, source)
+	delete(s.described, source)
 }
 
 // channelColumns are what a channel's meta is made of, from l joined with

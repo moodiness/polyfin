@@ -78,6 +78,8 @@ func newTestAPI(t *testing.T, failures int, configure ...func(*Options, testDeps
 	addonStore.SetCarry(lib.CarryRenamed)
 	lib.UseIPTV(channels)
 	channels.OnChange(lib.LineupChanged)
+	channels.UseDescribe(lib.QueueTitleDescriptions)
+	lib.UseUsers(store.User)
 	options := Options{
 		Version:      "1.2.3",
 		ServerID:     "0123456789abcdef0123456789abcdef",
@@ -95,17 +97,18 @@ func newTestAPI(t *testing.T, failures int, configure ...func(*Options, testDeps
 			}
 			return time.Now()
 		},
-		Guides:           lib,
-		IPTV:             channels,
-		LibraryImages:    lib,
-		Leftovers:        lib,
-		LibraryRefreshes: lib,
-		ShownTitles:      lib,
-		SmartLists:       smartlists.New(pool),
-		SmartPreviews:    lib,
-		DataDir:          t.TempDir(),
-		ChannelChoices:   lib,
-		AddonCaches:      lib,
+		Guides:            lib,
+		IPTV:              channels,
+		LibraryImages:     lib,
+		Leftovers:         lib,
+		LibraryRefreshes:  lib,
+		TitleDescriptions: lib,
+		ShownTitles:       lib,
+		SmartLists:        smartlists.New(pool),
+		SmartPreviews:     lib,
+		DataDir:           t.TempDir(),
+		ChannelChoices:    lib,
+		AddonCaches:       lib,
 	}
 	for _, c := range configure {
 		c(&options, testDeps{pool: pool, client: client, addons: addonStore})

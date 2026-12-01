@@ -62,7 +62,7 @@ func TestHealthTellsAnAddonsTrafficAndNotices(t *testing.T) {
 	for _, c := range addon.Hour {
 		counts[c.Origin] = c.Requests
 	}
-	if len(addon.Hour) != 8 || len(addon.Day) != 8 || counts["apps"] != 2 || counts["preload"] != 3 || counts["watchlists"] != 0 ||
+	if len(addon.Hour) != 9 || len(addon.Day) != 9 || counts["apps"] != 2 || counts["preload"] != 3 || counts["watchlists"] != 0 ||
 		addon.Day[1].Origin != "preload" || addon.Day[1].Requests != 3 {
 		t.Errorf("traffic: hour %+v, day %+v", addon.Hour, addon.Day)
 	}

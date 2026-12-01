@@ -63,6 +63,9 @@ func (h *handler) addSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
+	if describeAfterDownloadRefused(w, r, body.Options) {
+		return
+	}
 	if body.Kind == addons.KindHDHomeRun && tunerRefused(w, r, scope) {
 		return
 	}
@@ -120,6 +123,9 @@ func (h *handler) updateSource(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Groups != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	if describeAfterDownloadRefused(w, r, body.Options) {
 		return
 	}
 	changes := iptv.Changes{Name: body.Name, UserAgent: body.UserAgent, Options: body.Options}

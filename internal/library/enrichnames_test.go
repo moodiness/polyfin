@@ -7,23 +7,36 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
 // namingIPTV is an IPTV source whose movies and series the other addons
-// complete and name, recording the names it learns by identifier.
+// complete and name, recording the names it learns by identifier, and
+// how describing them went.
 type namingIPTV struct {
 	IPTV
-	mu      sync.Mutex
-	learned map[string]string
+	mu       sync.Mutex
+	learned  map[string]string
+	outcomes map[string]string
 }
 
 func (*namingIPTV) Enrichment(context.Context, accounts.ID) (enriched, named bool) { return true, true }
 
-func (n *namingIPTV) LearnName(_ context.Context, _ accounts.ID, id, name string) error {
+func (n *namingIPTV) LearnName(_ context.Context, _ accounts.ID, id, name string, _ *iptv.ListedIDs) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.learned[id] = name
+	return nil
+}
+
+func (n *namingIPTV) RecordDescription(_ context.Context, _ accounts.ID, id string, _ *iptv.ListedIDs, outcome string, _ bool) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.outcomes == nil {
+		n.outcomes = map[string]string{}
+	}
+	n.outcomes[id] = outcome
 	return nil
 }
 
@@ -31,6 +44,12 @@ func (n *namingIPTV) name(id string) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.learned[id]
+}
+
+func (n *namingIPTV) outcome(id string) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.outcomes[id]
 }
 
 // An IPTV source's titles, whose names every user of the source sees, are
@@ -65,8 +84,9 @@ func TestWhoNamesAnIPTVSourcesTitles(t *testing.T) {
 
 // A server's IPTV movie that names its titles after the metadata addons
 // takes the name of the server's metadata addon that everyone uses, and
-// the source learns it; one that Used by limits describes it without
-// naming it.
+// the source learns it, and keeps that it was described, so that it is
+// not described again in the background; one that Used by limits
+// describes it without naming it, and keeps nothing.
 func TestIPTVTitlesTakeTheServersMetadataNames(t *testing.T) {
 	t.Parallel()
 	described := stremio.Meta{ID: "tt100", Type: "movie", Name: "Canonical Movie", Logo: "https://images.example/logo.png"}
@@ -90,12 +110,12 @@ func TestIPTVTitlesTakeTheServersMetadataNames(t *testing.T) {
 			t.Fatal(err)
 		}
 		meta, ok := e.service.enrich(t.Context(), v, source, own, false, fromAddons)
-		wantName, wantLearned := "Canonical Movie", "Canonical Movie"
+		wantName, wantLearned, wantOutcome := "Canonical Movie", "Canonical Movie", "described"
 		if limited {
-			wantName, wantLearned = own.Name, ""
+			wantName, wantLearned, wantOutcome = own.Name, "", ""
 		}
-		if !ok || meta.Logo == "" || meta.Name != wantName || naming.name(own.ID) != wantLearned {
-			t.Errorf("limited by Used by %v: %q %v, learned %q", limited, meta.Name, ok, naming.name(own.ID))
+		if !ok || meta.Logo == "" || meta.Name != wantName || naming.name(own.ID) != wantLearned || naming.outcome(own.ID) != wantOutcome {
+			t.Errorf("limited by Used by %v: %q %v, learned %q, outcome %q", limited, meta.Name, ok, naming.name(own.ID), naming.outcome(own.ID))
 		}
 	}
 }

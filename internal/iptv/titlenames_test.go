@@ -44,7 +44,7 @@ func TestSearchesListPrefixMatchesFirstWithLearnedNames(t *testing.T) {
 		t.Fatalf("the movie to name: %+v", orb)
 	}
 	// Learned while the option is off: nothing kept.
-	if err := e.service.LearnName(ctx, source, orb[0].ID, "Zebra Days"); err != nil {
+	if err := e.service.LearnName(ctx, source, orb[0].ID, "Zebra Days", nil); err != nil {
 		t.Fatal(err)
 	}
 	check("learned while off", "zebra", nil)
@@ -52,7 +52,7 @@ func TestSearchesListPrefixMatchesFirstWithLearnedNames(t *testing.T) {
 	if err := e.service.Update(ctx, shared, source, Changes{Options: &OptionsPatch{MetadataNames: &on}}, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.service.LearnName(ctx, source, orb[0].ID, "Zebra Days"); err != nil {
+	if err := e.service.LearnName(ctx, source, orb[0].ID, "Zebra Days", nil); err != nil {
 		t.Fatal(err)
 	}
 	check("a name learned", "zeb", []string{"Zeb Quest", "Zebra Days", "The Zeb Tale"})

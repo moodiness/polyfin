@@ -34,7 +34,7 @@ import (
 // lists mix both until their titles are opened. Turned off, or with
 // enrichment off, the provider's names show again; the names learned are
 // kept for when it is turned back on, and go with their titles, or once
-// their titles have other identifiers (see forgetGoneNames).
+// their titles have other identifiers (see forgetGoneLearned).
 
 // namesShown selects, for its source i, the titles that show the names
 // they learned: those of a source that enriches its titles and names them
@@ -71,10 +71,12 @@ func learnedMatch(pattern string) string {
 // Stremio identifier id, a group's under its leader's, the metadata
 // addon's that described it, while the source names its titles so, with
 // the identifiers the provider's list gives the title, or the group's
-// TMDB id: its listings and descriptions show it from then on. A name it
-// already has writes nothing. What it keeps may be learned again, so its
-// write does not wait for the disk (see unsynced.Exec).
-func (s *Service) LearnName(ctx context.Context, source accounts.ID, id, name string) error {
+// TMDB id: its listings and descriptions show it from then on. listed,
+// when set, are the identifiers the title was described by: a title whose
+// list no longer gives them keeps nothing. A name it already has writes
+// nothing. What it keeps may be learned again, so its write does not wait
+// for the disk (see unsynced.Exec).
+func (s *Service) LearnName(ctx context.Context, source accounts.ID, id, name string, listed *ListedIDs) error {
 	of, typ, key, ok := titleOfID(id)
 	name = strings.TrimSpace(name)
 	if !ok || of != source || name == "" {
@@ -88,14 +90,15 @@ func (s *Service) LearnName(ctx context.Context, source accounts.ID, id, name st
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
+	tmdb, imdb := listedArgs(listed)
 	tag, err := unsynced.Exec(ctx, s.db, `INSERT INTO iptv_title_names (addon_id, type, key, name, search, tmdb, imdb)
 		SELECT i.addon_id, $2::text, $3::text, $4::text, $5::text, coalesce(t.tmdb, g.tmdb), coalesce(t.imdb, '')
 		FROM iptv_sources i
 		LEFT JOIN iptv_titles t ON t.addon_id = i.addon_id AND t.type = $2 AND t.key = $3
 		LEFT JOIN iptv_title_groups g ON g.addon_id = i.addon_id AND g.type = $2 AND g.leader = $3
-		WHERE i.addon_id = $1 AND `+namesShown+` AND (t.key IS NOT NULL OR g.leader IS NOT NULL)
+		WHERE i.addon_id = $1 AND `+namesShown+` AND (t.key IS NOT NULL OR g.leader IS NOT NULL) AND `+stillListed("6", "7")+`
 		ON CONFLICT (addon_id, type, key) DO UPDATE SET name = excluded.name, search = excluded.search, tmdb = excluded.tmdb, imdb = excluded.imdb
-		WHERE iptv_title_names.name <> excluded.name`, source, typ, key, name, Fold(name))
+		WHERE iptv_title_names.name <> excluded.name`, source, typ, key, name, Fold(name), tmdb, imdb)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
@@ -111,15 +114,21 @@ func (s *Service) LearnName(ctx context.Context, source accounts.ID, id, name st
 	return nil
 }
 
-// forgetGoneNames forgets, in tx, the names of a source's titles its
-// lists no longer give, but for the leaders of its groups, which keep the
-// group's, and those of titles whose list, or whose group, gives other
-// identifiers than when they learned them.
-func forgetGoneNames(ctx context.Context, tx pgx.Tx, source accounts.ID) error {
-	_, err := tx.Exec(ctx, `DELETE FROM iptv_title_names n WHERE n.addon_id = $1
-		AND NOT EXISTS (SELECT 1 FROM iptv_titles t WHERE t.addon_id = n.addon_id AND t.type = n.type AND t.key = n.key
-			AND t.tmdb = n.tmdb AND t.imdb = n.imdb)
-		AND NOT EXISTS (SELECT 1 FROM iptv_title_groups g WHERE g.addon_id = n.addon_id AND g.type = n.type AND g.leader = n.key
-			AND g.tmdb = n.tmdb)`, source)
-	return err
+// forgetGoneLearned forgets, in tx, what a source's titles learned from
+// the metadata addons, their names and how describing them went (see
+// titledescriptions.go), for the titles its lists no longer give, but for
+// the leaders of its groups, which keep the group's, and for those whose
+// list, or whose group, gives other identifiers than when they learned
+// it.
+func forgetGoneLearned(ctx context.Context, tx pgx.Tx, source accounts.ID) error {
+	for _, table := range []string{"iptv_title_names", "iptv_title_descriptions"} {
+		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` n WHERE n.addon_id = $1
+			AND NOT EXISTS (SELECT 1 FROM iptv_titles t WHERE t.addon_id = n.addon_id AND t.type = n.type AND t.key = n.key
+				AND t.tmdb = n.tmdb AND t.imdb = n.imdb)
+			AND NOT EXISTS (SELECT 1 FROM iptv_title_groups g WHERE g.addon_id = n.addon_id AND g.type = n.type AND g.leader = n.key
+				AND g.tmdb = n.tmdb)`, source); err != nil {
+			return err
+		}
+	}
+	return nil
 }
