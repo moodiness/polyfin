@@ -829,6 +829,13 @@ func singleContainer(source string, matched *DirectPlayProfile, profiles []Direc
 	return source
 }
 
+// PlayedAsIs is how stream reaches an app that plays its source, of
+// container, as it is, for profile: as Decide tells it for a source it
+// plays so.
+func PlayedAsIs(profile *DeviceProfile, stream *MediaStream, container string) SubtitleDelivery {
+	return subtitleDelivery(profile.SubtitleProfiles, stream, false, container, "")
+}
+
 // subtitleDelivery is how stream reaches the app, when direct playing
 // container or when transcoding to container over protocol:
 //   - embedded in the stream, in its own format, then in another text

@@ -706,11 +706,18 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		case j == chosen.index:
 			sources = append(sources, chosenSource)
 		case !passed[j] && !unreadable[j]:
-			described := h.describedSource(r, p, other, sourceID(opened, other, j == at), namer)
+			id := sourceID(opened, other, j == at)
+			described := h.describedSource(r, p, other, id, namer)
 			// A version known to be above the user's limit, or taller than
 			// their quality group, is not offered as it is.
 			if described.Bitrate != nil && overUserLimit(request.userLimit, *described.Bitrate) || !user.FitsGroup(h.versionHeight(r.Context(), other)) {
 				described.SupportsDirectPlay, described.SupportsDirectStream = false, false
+			}
+			// An app may play a version it picks from this list as it is,
+			// as Findroid does, fetching its subtitle files at the
+			// DeliveryUrl given here.
+			if described.SupportsDirectPlay {
+				deliverSubtitles(r, p.item.ID, id, described.MediaStreams, playedAsIs(request.DeviceProfile, described.MediaStreams, described.Container))
 			}
 			if asFile {
 				h.asFile(r.Context(), &described, other)
@@ -1018,7 +1025,8 @@ func (h *Handler) decideTracks(p playable, version library.Version, streams []pl
 	container := playback.Container(analysis)
 	described := playback.MediaSource{Container: container, Bitrate: analysis.Bitrate, Streams: streams}
 	if request.DeviceProfile == nil {
-		decision := playback.Decision{DirectPlay: true, Container: container, AudioStreamIndex: -1, SubtitleStreamIndex: -1}
+		decision := playback.Decision{DirectPlay: true, Container: container, AudioStreamIndex: -1, SubtitleStreamIndex: -1,
+			Subtitles: playedAsIs(nil, streams, container)}
 		if audio != nil {
 			decision.AudioStreamIndex = *audio
 		}
@@ -1169,24 +1177,77 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 	if slices.ContainsFunc(streams, func(stream playback.MediaStream) bool { return stream.Type == "Subtitle" }) {
 		source.DefaultSubtitleStreamIndex = new(decision.SubtitleStreamIndex)
 	}
-	for i := range source.MediaStreams {
-		stream := &source.MediaStreams[i]
-		delivery, ok := decision.Subtitles[stream.Index]
-		if stream.Type != "Subtitle" || !ok {
-			continue
-		}
-		stream.DeliveryMethod = delivery.Method
-		if delivery.Method == "External" {
-			stream.DeliveryUrl = subtitleURL(r, p.item.ID, id, stream.Index, delivery.Format)
-			stream.IsExternalUrl = new(false)
-		}
-	}
+	deliverSubtitles(r, p.item.ID, id, source.MediaStreams, decision.Subtitles)
 	h.markSynced(r.Context(), version.ID, h.versionFiles(r.Context(), p.subtitles, version), source.MediaStreams, decision.SubtitleStreamIndex)
 	for i := range source.MediaAttachments {
 		attachment := &source.MediaAttachments[i]
 		attachment.DeliveryUrl = attachmentURL(r, p.item.ID, id, attachment.Index)
 	}
 	return source
+}
+
+// deliverSubtitles tells on streams, of the version that the media source
+// id of item describes, how each subtitle deliveries names reaches the
+// app: an External one at its DeliveryUrl.
+func deliverSubtitles(r *http.Request, item, id accounts.ID, streams []playback.MediaStream, deliveries map[int]playback.SubtitleDelivery) {
+	for i := range streams {
+		stream := &streams[i]
+		delivery, ok := deliveries[stream.Index]
+		if stream.Type != "Subtitle" || !ok {
+			continue
+		}
+		stream.DeliveryMethod = delivery.Method
+		if delivery.Method == "External" {
+			stream.DeliveryUrl = subtitleURL(r, item, id, stream.Index, delivery.Format)
+			stream.IsExternalUrl = new(false)
+		}
+	}
+}
+
+// playedAsIs is how the subtitles of streams, a version's of container,
+// reach an app that plays the version as it is, by index, as far as no
+// read of the version is needed: the files the app's profile takes as
+// files, and the tracks inside the version it takes embedded. A track it
+// would take only as a file, read out of the version (see deliverable),
+// or burned in, is left out. An app that sent no profile, which Polyfin
+// answers as playing every version as it is, takes the files in their own
+// format and the tracks inside embedded, as jellyfin-web reads a subtitle
+// without a delivery; a VobSub pair, which is not one file, is left out.
+func playedAsIs(profile *playback.DeviceProfile, streams []playback.MediaStream, container string) map[int]playback.SubtitleDelivery {
+	deliveries := map[int]playback.SubtitleDelivery{}
+	for i := range streams {
+		stream := &streams[i]
+		if stream.Type != "Subtitle" {
+			continue
+		}
+		if profile != nil {
+			delivery := playback.PlayedAsIs(profile, stream, container)
+			if delivery.Method == "External" && stream.IsExternal || delivery.Method == "Embed" && !stream.IsExternal {
+				deliveries[stream.Index] = delivery
+			}
+			continue
+		}
+		if !stream.IsExternal {
+			deliveries[stream.Index] = playback.SubtitleDelivery{Method: "Embed", Format: stream.Codec}
+		} else if format, ok := fileFormat(stream.Codec); ok {
+			deliveries[stream.Index] = playback.SubtitleDelivery{Method: "External", Format: format}
+		}
+	}
+	return deliveries
+}
+
+// fileFormat is the format a subtitle file of codec is served in as it
+// is: a text file's, or a PGS file's (see subtitleCodecs and pictureCodecs).
+func fileFormat(codec string) (string, bool) {
+	for format, named := range subtitleCodecs {
+		if strings.EqualFold(named, codec) {
+			return format, true
+		}
+	}
+	if strings.EqualFold(codec, pictureCodecs["sup"]) {
+		return "sup", true
+	}
+	return "", false
 }
 
 // playURL is the TranscodingUrl of a play of d over HLS, or streamed as
@@ -1307,7 +1368,12 @@ func (h *Handler) queueTextCopies(ctx context.Context, p playable, decision play
 func (h *Handler) prefetchSubtitle(ctx context.Context, decision playback.Decision, streams []playback.MediaStream, version library.Version, analysis media.Analysis) {
 	files := subtitleFiles(streams)
 	delivery, ok := decision.Subtitles[decision.SubtitleStreamIndex]
-	if !ok || delivery.Method != "External" || decision.SubtitleStreamIndex < files {
+	// Only a track inside the version is read ahead: a file, or the text
+	// copy of a picture subtitle, is not in it.
+	shown := slices.IndexFunc(streams, func(s playback.MediaStream) bool {
+		return s.Type == "Subtitle" && s.Index == decision.SubtitleStreamIndex
+	})
+	if !ok || delivery.Method != "External" || shown < 0 || streams[shown].IsExternal {
 		return
 	}
 	// Remuxes extract text tracks whole, never PGS ones.
