@@ -30,6 +30,7 @@ const account: typeof en = {
       appearance: 'Darstellung',
       languages: 'Sprachen',
       moonfin: 'Moonfin',
+      browserScript: 'Browser-Skript',
       sound: 'Ton',
       sharedLinks: 'Freigabelinks',
       reminders: 'Erinnerungen',
@@ -118,6 +119,32 @@ const account: typeof en = {
         saved: 'PIN gespeichert.',
         removed: 'PIN entfernt.',
       },
+    },
+    browserScript: {
+      sectionHelp:
+        'Ein Polyfin-Button auf den Titelseiten von IMDb, TMDB, Trakt, Letterboxd und TheTVDB. Er findet den Titel auf diesem Server, spielt ihn auf einem deiner Geräte ab, bereitet ihn vor oder fügt ihn deinen Favoriten, deiner Merkliste oder deinen Playlists hinzu. Er spricht nur mit diesem Server.',
+      managers:
+        'Es läuft in einem Userscript-Manager, den du einmal in jedem Browser installierst:',
+      browsers: {
+        chromium: {
+          name: 'Chrome, Edge und Brave',
+          how: 'Violentmonkey. Öffne dann auf der Erweiterungsseite des Browsers die Details des Managers und schalte die Option ein, die Nutzerskripte erlaubt. Tampermonkey führt das Skript in der Seite aus, wo es abgeschaltet bleibt.',
+        },
+        firefox: {
+          name: 'Firefox',
+          how: 'Violentmonkey. Tampermonkey führt das Skript in der Seite aus, wo es abgeschaltet bleibt.',
+        },
+        safari: {
+          name: 'Safari auf Mac, iPhone und iPad',
+          how: 'Die App Userscripts aus dem App Store. Schalte sie in den Erweiterungen von Safari ein und erlaube sie auf den fünf Seiten.',
+        },
+      },
+      install: 'Browser-Skript installieren',
+      installHelp:
+        'Dein Manager zeigt das Skript und bittet dich, es zu bestätigen. Er hält es mit diesem Server aktuell.',
+      signIn:
+        'Öffne dann eine Titelseite auf einer der fünf Seiten und melde dich über den Polyfin-Button mit Quick Connect an: Dein Passwort wird dort nie eingegeben.',
+      docs: 'So funktioniert es',
     },
     audioRegion: {
       help: 'Die Synchronfassung, die du bevorzugst, wenn eine Sprache für eine Region eigens synchronisiert wird: Französisch für Frankreich oder für Québec, Spanisch für Spanien oder für Lateinamerika, Portugiesisch für Brasilien oder für Portugal. Sie gilt für die Audiosprache, die du in deinen Apps gewählt hast, sonst die des Servers, wenn es die Sprache der Region ist, und legt sie fest, wenn keine gewählt ist. In dieser Sprache werden die Audiospuren der Region zuerst abgespielt, und ihre Versionen kommen zuerst, wenn der Server Versionen nach Sprache sortiert.',

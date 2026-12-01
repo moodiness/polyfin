@@ -38,6 +38,7 @@ import { OwnWebTheme } from './WebTheme'
 import { OwnAudioRegion } from './AudioRegion'
 import { OwnInterfaceSize } from './InterfaceSize'
 import { OwnMoonfin } from './Moonfin'
+import { OwnBrowserScript } from './BrowserScript'
 import { OwnSoundOptions } from './Sound'
 import ResetPreferences from './ResetPreferences'
 import TasteProfile from './TasteProfile'
@@ -69,6 +70,7 @@ type SectionId =
   | 'tracking'
   | 'notifications'
   | 'moonfin'
+  | 'browser-script'
   | 'import'
   | 'app-import'
 
@@ -94,7 +96,7 @@ const sectionGroups: readonly { id: GroupId; sections: readonly SectionId[] }[] 
     ],
   },
   { id: 'language-sound', sections: ['languages', 'track-choices', 'sound'] },
-  { id: 'services', sections: ['tracking', 'notifications', 'moonfin'] },
+  { id: 'services', sections: ['tracking', 'notifications', 'moonfin', 'browser-script'] },
   { id: 'import', sections: ['import', 'app-import'] },
 ]
 
@@ -114,9 +116,9 @@ const anchorMargin =
  * permission), the taste profile, shared links (while the user may share or has links) and
  * programme reminders (with the Live TV permission). Languages
  * and sound: the metadata language with the audio region, track choices and sound. Services:
- * tracking (for a member, while the server is set up with one), notifications and Moonfin's
- * companion. Import: from another server and from an app (unless the server turns it off). Every
- * setting saves as it changes, so the page has no unsaved dock.
+ * tracking (for a member, while the server is set up with one), notifications, Moonfin's companion
+ * and the browser script. Import: from another server and from an app (unless the server turns it
+ * off). Every setting saves as it changes, so the page has no unsaved dock.
  */
 export default function AccountRoute() {
   const { t } = useI18n()
@@ -202,6 +204,7 @@ export default function AccountRoute() {
     tracking: trackingShown,
     notifications: true,
     moonfin: true,
+    'browser-script': true,
     import: ownImport.data !== undefined && importing,
     'app-import': ownAppImport.data !== undefined && appImportShown,
   }
@@ -226,6 +229,7 @@ export default function AccountRoute() {
     tracking: text.sections.tracking,
     notifications: text.sections.notifications,
     moonfin: text.sections.moonfin,
+    'browser-script': text.sections.browserScript,
     import: text.sections.import,
     'app-import': text.sections.appImport,
   }
@@ -362,6 +366,13 @@ export default function AccountRoute() {
       </AccountSection>
       <AccountSection id="moonfin" title={labels.moonfin} help={text.moonfin.sectionHelp}>
         <OwnMoonfin />
+      </AccountSection>
+      <AccountSection
+        id="browser-script"
+        title={labels['browser-script']}
+        help={text.browserScript.sectionHelp}
+      >
+        <OwnBrowserScript />
       </AccountSection>
       {ownImport.data !== undefined && importing && (
         <AccountSection id="import" title={labels.import} help={text.serverImport.description}>
