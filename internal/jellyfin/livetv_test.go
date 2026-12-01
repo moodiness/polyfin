@@ -3,6 +3,7 @@ package jellyfin
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -742,5 +743,230 @@ func TestChannelPlaysThroughFFmpeg(t *testing.T) {
 	}
 	if status, _ := get(base + first); status != http.StatusNotFound {
 		t.Errorf("a segment after the app left: %d", status)
+	}
+}
+
+// twoLanguageChannel installs the TV addon, lists its channels and seeds
+// the analysis of the first one's stream with two AAC tracks, French
+// (index 1) then English (index 2), neither flagged default, as MPEG-TS
+// flags none; english, when set, changes the English track.
+func twoLanguageChannel(t *testing.T, english func(*media.Stream)) (testServer, string) {
+	t.Helper()
+	s, token, user := tuned(t, newTVAddon(t, false, ""))
+	var channels QueryResult
+	s.get(t, "/LiveTv/Channels", token, &channels)
+	channel := channels.Items[0].Id
+	id, _ := accounts.ParseID(channel)
+	versions, err := s.library.Versions(t.Context(), user, id)
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("channel streams: %v %v", versions, err)
+	}
+	probe, err := os.ReadFile(filepath.Join(playbackFixtures, "probes", "h264-aac-mp4.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, err := media.Parse(probe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis.Format, analysis.Duration, analysis.Remote = "hls", 0, true
+	i := slices.IndexFunc(analysis.Streams, func(s media.Stream) bool { return s.Type == "audio" })
+	french := analysis.Streams[i]
+	french.Language, french.Default = "fre", false
+	second := french
+	second.Index, second.Language = len(analysis.Streams), "eng"
+	if english != nil {
+		english(&second)
+	}
+	analysis.Streams[i] = french
+	analysis.Streams = append(analysis.Streams, second)
+	data, _ := json.Marshal(analysis)
+	if _, err := s.pool.Exec(t.Context(), "INSERT INTO media_analyses (version_id, analysis) VALUES ($1, $2)", versions[0].ID, data); err != nil {
+		t.Fatal(err)
+	}
+	return s, channel
+}
+
+// channelAsker signs user in with client and returns what PlaybackInfo
+// of channel answers it with profile and the body's other fields, as the
+// app posts them.
+func channelAsker(t *testing.T, s testServer, user, client, channel, profile string) func(fields map[string]any) MediaSourceInfo {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(playbackFixtures, "profiles", profile+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := strings.ReplaceAll(strings.ToLower(user+" "+client), " ", "-")
+	as := func(token string) string {
+		return strings.Replace(app(device, token), `Client="Test App"`, `Client="`+client+`"`, 1)
+	}
+	status, body := s.call(http.MethodPost, "/Users/AuthenticateByName", as(""), map[string]string{"Username": user, "Pw": "correct horse"})
+	var signedIn AuthenticationResult
+	if status != http.StatusOK || json.Unmarshal(body, &signedIn) != nil {
+		t.Fatalf("sign-in of %s with %s: %d %s", user, client, status, body)
+	}
+	return func(fields map[string]any) MediaSourceInfo {
+		t.Helper()
+		request := map[string]any{"DeviceProfile": json.RawMessage(data), "IsPlayback": true, "AutoOpenLiveStream": true}
+		maps.Copy(request, fields)
+		status, body := s.call(http.MethodPost, "/Items/"+channel+"/PlaybackInfo", as(signedIn.AccessToken), request)
+		var answer playbackInfoResponse
+		if status != http.StatusOK || json.Unmarshal(body, &answer) != nil || len(answer.MediaSources) != 1 {
+			t.Fatalf("PlaybackInfo of a channel for %s: %d %s", client, status, body)
+		}
+		return answer.MediaSources[0]
+	}
+}
+
+// copiedTrack is the audio track a source's HLS copy carries, "" when the
+// source plays as it is.
+func copiedTrack(source MediaSourceInfo) string {
+	if source.SupportsDirectPlay || source.TranscodingUrl == "" {
+		return ""
+	}
+	parsed, err := url.Parse(source.TranscodingUrl)
+	if err != nil {
+		return ""
+	}
+	return parsed.Query().Get("AudioStreamIndex")
+}
+
+func defaultTrack(source MediaSourceInfo) int {
+	if source.DefaultAudioStreamIndex == nil {
+		return -1
+	}
+	return *source.DefaultAudioStreamIndex
+}
+
+// With the pause buffer on, the apps that cannot switch a channel's
+// audio track in their player ask PlaybackInfo again with the track:
+// the new answer's copy carries it, and the HLS requests of its URL make
+// a new copy of that track (see playback.Remux), at the live edge.
+func TestChannelAudioSwitchCopiesTheNewTrack(t *testing.T) {
+	t.Parallel()
+	s, channel := twoLanguageChannel(t, nil)
+	s.setting(t, func(settings *accounts.Settings) { settings.LiveTvBufferMinutes = 30 })
+	for _, app := range []struct{ client, profile string }{
+		{"Jellyfin Web", "jellyfin-web-chrome"},
+		{"Android TV", "androidtv"},
+		{"Jellyfin Android", "jellyfin-android-integrated"},
+	} {
+		ask := channelAsker(t, s, "member", app.client, channel, app.profile)
+		start := ask(nil)
+		if copiedTrack(start) != "1" || defaultTrack(start) != 1 {
+			t.Fatalf("%s starts: %+v", app.client, start)
+		}
+		// jellyfin-web, Android and Android TV name the source played.
+		switched := ask(map[string]any{"AudioStreamIndex": 2, "MediaSourceId": start.Id})
+		if copiedTrack(switched) != "2" || defaultTrack(switched) != 2 {
+			t.Errorf("%s switched to English: %+v", app.client, switched)
+		}
+	}
+	ask := channelAsker(t, s, "member", "Jellyfin Web", channel, "jellyfin-web-chrome")
+	// Swiftfin names no source when it plays a channel again.
+	if source := ask(map[string]any{"AudioStreamIndex": 2}); copiedTrack(source) != "2" {
+		t.Errorf("a switch naming no source: %+v", source)
+	}
+	// A track the stream does not have leaves the user's.
+	if source := ask(map[string]any{"AudioStreamIndex": 7}); copiedTrack(source) != "1" {
+		t.Errorf("a switch to a track the stream lacks: %+v", source)
+	}
+}
+
+// With the pause buffer off, jellyfin-web in Chrome plays an HLS channel
+// as it is, and cannot switch its audio track: Chrome has no
+// HTMLMediaElement.audioTracks, and its profile takes no secondary audio
+// as it is. Asked for the second track, PlaybackInfo has the channel
+// copied with it.
+func TestChannelPlayedAsItIsSwitchesIntoACopy(t *testing.T) {
+	t.Parallel()
+	s, channel := twoLanguageChannel(t, nil)
+	s.setting(t, func(settings *accounts.Settings) { settings.LiveTvBufferMinutes = 0 })
+	ask := channelAsker(t, s, "member", "Jellyfin Web", channel, "jellyfin-web-chrome")
+	start := ask(nil)
+	if !start.SupportsDirectPlay || defaultTrack(start) != 1 {
+		t.Fatalf("jellyfin-web starts: %+v", start)
+	}
+	if switched := ask(map[string]any{"AudioStreamIndex": 2, "MediaSourceId": start.Id}); copiedTrack(switched) != "2" || defaultTrack(switched) != 2 {
+		t.Errorf("jellyfin-web switched to English: %+v", switched)
+	}
+}
+
+// A channel starts in the user's audio language, else the server's
+// default one, else on the track flagged default, else on the first, as a
+// video does. While the user's PlayDefaultAudioTrack is on, as it is for
+// new users, the flagged track comes before their own language.
+func TestChannelStartsInTheUsersAudioLanguage(t *testing.T) {
+	t.Parallel()
+	start := func(s testServer, user, channel string) int {
+		t.Helper()
+		return defaultTrack(channelAsker(t, s, user, "Test App", channel, "jellyfin-web-chrome")(nil))
+	}
+	configured := func(s testServer, name string, configuration map[string]any) {
+		t.Helper()
+		s.user(name, nil)
+		if status := s.configure(t, "/Users/Configuration", s.signIn(name, "phone"), configuration); status != http.StatusNoContent {
+			t.Fatalf("configuration of %s: %d", name, status)
+		}
+	}
+	s, channel := twoLanguageChannel(t, nil)
+	if track := start(s, "member", channel); track != 1 {
+		t.Errorf("no language, no track flagged: %d", track)
+	}
+	configured(s, "english", map[string]any{"AudioLanguagePreference": "eng"})
+	configured(s, "french", map[string]any{"AudioLanguagePreference": "fre"})
+	if track := start(s, "english", channel); track != 2 {
+		t.Errorf("the user's language, English: %d", track)
+	}
+	s.setting(t, func(settings *accounts.Settings) { settings.DefaultAudioLanguage = "eng" })
+	if track := start(s, "member", channel); track != 2 {
+		t.Errorf("the server's language, English: %d", track)
+	}
+	if track := start(s, "french", channel); track != 1 {
+		t.Errorf("the user's language, French, over the server's: %d", track)
+	}
+
+	flagged, channel := twoLanguageChannel(t, func(english *media.Stream) { english.Default = true })
+	if track := start(flagged, "member", channel); track != 2 {
+		t.Errorf("the track flagged default, English: %d", track)
+	}
+	configured(flagged, "french", map[string]any{"AudioLanguagePreference": "fre"})
+	configured(flagged, "strict", map[string]any{"AudioLanguagePreference": "fre", "PlayDefaultAudioTrack": false})
+	if track := start(flagged, "french", channel); track != 2 {
+		t.Errorf("the flagged track, English, over the user's French while PlayDefaultAudioTrack is on: %d", track)
+	}
+	if track := start(flagged, "strict", channel); track != 1 {
+		t.Errorf("the user's language, French, with PlayDefaultAudioTrack off: %d", track)
+	}
+	flagged.setting(t, func(settings *accounts.Settings) { settings.DefaultAudioLanguage = "fre" })
+	if track := start(flagged, "member", channel); track != 1 {
+		t.Errorf("the server's language, French, over the flagged track: %d", track)
+	}
+}
+
+// A track the preferences chose that would need a conversion the server
+// does not make gives way to the stream's own: the channel plays, as it
+// did before. A track the app names is the app's choice, and is refused.
+func TestChannelPreferredTrackGivesWayWhenItCannotPlay(t *testing.T) {
+	t.Parallel()
+	s, channel := twoLanguageChannel(t, func(english *media.Stream) { english.Codec, english.Channels = "ac3", 6 })
+	s.setting(t, func(settings *accounts.Settings) { settings.Transcoding, settings.DefaultAudioLanguage = false, "eng" })
+	ask := channelAsker(t, s, "member", "Jellyfin Web", channel, "jellyfin-web-chrome")
+	for _, buffer := range []int{30, 0} {
+		s.setting(t, func(settings *accounts.Settings) { settings.LiveTvBufferMinutes = buffer })
+		if source := ask(nil); defaultTrack(source) != 1 {
+			t.Errorf("buffer %d: English AC-3 preferred, conversions off: %+v", buffer, source)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(playbackFixtures, "profiles", "jellyfin-web-chrome.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := s.signIn("member", "named")
+	status, body := s.call(http.MethodPost, "/Items/"+channel+"/PlaybackInfo", app("named", token),
+		map[string]any{"DeviceProfile": json.RawMessage(data), "IsPlayback": true, "AudioStreamIndex": 2})
+	var answer playbackInfoResponse
+	if status != http.StatusOK || json.Unmarshal(body, &answer) != nil || len(answer.MediaSources) != 0 {
+		t.Errorf("English AC-3 named by the app, conversions off: %d %s", status, body)
 	}
 }

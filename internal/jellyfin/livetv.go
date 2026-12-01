@@ -1096,16 +1096,39 @@ func (h *Handler) liveSource(r *http.Request, channel library.Item, version libr
 		ConversionHeight:    request.conversionHeight,
 		Can:                 h.Playback.Capabilities(),
 	}
-	// No app names a channel's audio track: when none is flagged default,
-	// the one that plays is passed for the decision to check it (see
-	// flaggedAudio).
-	if !flaggedAudio(streams) {
-		options.AudioStreamIndex = defaultAudio(streams)
+	// The audio track the app names plays, as for videos (see
+	// decideTracks). An app that cannot switch tracks in its player asks
+	// PlaybackInfo again with the track, and plays the new answer: the
+	// channel's copy, kept by track (see playback.Remux), starts again at
+	// the live edge with it, and so does the rewind window (see
+	// hls.live.window). PlaybackInfo tries the source the app names, or
+	// each in turn when it names none: the track counts for a source that
+	// has it. Otherwise the user's preferences choose it, as for videos,
+	// without the choices remembered on titles; the track that plays is
+	// passed for the decision to check it, unless it is the one flagged
+	// default (see flaggedAudio).
+	audio := h.trackPreferences(r.Context(), request.viewer).audio(streams)
+	preferred := false
+	if asked := int(request.AudioStreamIndex.value); request.AudioStreamIndex.set &&
+		slices.ContainsFunc(streams, func(s playback.MediaStream) bool { return s.Type == "Audio" && s.Index == asked }) {
+		options.AudioStreamIndex = new(asked)
+	} else if audio != nil && (*audio != *defaultAudio(streams) || !flaggedAudio(streams)) {
+		options.AudioStreamIndex, preferred = audio, *audio != *defaultAudio(streams)
 	}
 	described := playback.MediaSource{Container: container, Bitrate: analysis.Bitrate, Streams: streams}
 	decision := playback.Decision{DirectPlay: true, Container: container, AudioStreamIndex: -1, SubtitleStreamIndex: -1}
 	if request.DeviceProfile != nil {
 		decision = playback.Decide(request.DeviceProfile, described, options)
+		// A track the preferences chose, which would need a conversion
+		// the user or the server may not make, gives way to the stream's
+		// own: the channel plays, as it did before preferences chose.
+		if preferred && decision.HLS && !permitted(allowed, decision) {
+			options.AudioStreamIndex = nil
+			if !flaggedAudio(streams) {
+				options.AudioStreamIndex = defaultAudio(streams)
+			}
+			decision = playback.Decide(request.DeviceProfile, described, options)
+		}
 		// A user who has their sound converted gets it for channels too,
 		// as for videos (see soundConverted); a live stream is never cut
 		// on a grid.
