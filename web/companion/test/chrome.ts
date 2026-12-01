@@ -25,6 +25,35 @@ function within<T>(promise: Promise<T>, what: string): Promise<T> {
   return Promise.race([promise, late.promise]).finally(() => clearTimeout(timer))
 }
 
+/** How long Chrome may take to exit once asked, then once killed. */
+const exitWait = 5_000
+
+/** Ends Chrome and waits, bounded, until it exits: asked to quit, then killed if it lingers. */
+async function stop(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  const exited = Promise.withResolvers<void>()
+  child.once('exit', () => exited.resolve())
+  child.kill()
+  const killer = setTimeout(() => child.kill('SIGKILL'), exitWait)
+  const limit = setTimeout(() => exited.resolve(), 2 * exitWait)
+  await exited.promise
+  clearTimeout(killer)
+  clearTimeout(limit)
+}
+
+/**
+ * Removes Chrome's temporary profile. Chrome's helper processes may still write into it for a
+ * moment after the browser exits, so the removal retries; a folder that stays anyway is only a
+ * temporary one, and does not fail the tests.
+ */
+async function removeProfile(profile: string): Promise<void> {
+  try {
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  } catch (error) {
+    console.warn(`Chrome's temporary profile stays at ${profile}:`, error)
+  }
+}
+
 /** Chrome: CHROME_PATH, else the usual install; undefined when there is none. */
 export function chromePath(): string | undefined {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH
@@ -97,8 +126,8 @@ export class Chrome {
     let lines: string[] = []
     for (let waited = 0; lines.length < 2 || !lines[1]; waited += 50) {
       if (waited > 20_000 || child.exitCode !== null) {
-        child.kill()
-        await rm(profile, { recursive: true, force: true })
+        await stop(child)
+        await removeProfile(profile)
         throw new Error(`Chrome did not start: ${path}`)
       }
       await sleep(50)
@@ -164,11 +193,8 @@ export class Chrome {
 
   async close(): Promise<void> {
     this.#socket.close()
-    const exited = Promise.withResolvers<unknown>()
-    this.#child.once('exit', exited.resolve)
-    this.#child.kill()
-    await exited.promise
-    await rm(this.#profile, { recursive: true, force: true })
+    await stop(this.#child)
+    await removeProfile(this.#profile)
   }
 }
 
