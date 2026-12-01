@@ -3,6 +3,7 @@ package playback
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -50,7 +51,9 @@ const liveBandwidth = 10_000_000
 const (
 	// liveProbeCap bounds the analysis of a live stream, within the
 	// settings' AnalysisTimeout: a stream that answered its first bytes
-	// (see sniff) shows what it holds within a second or two.
+	// (see sniff) shows what it holds within a second or two. An HLS
+	// playlist's analysis goes on past it while its files keep coming
+	// (see probeLive).
 	liveProbeCap = 8 * time.Second
 	// shapeLife is how long what a channel's stream holds is trusted, and
 	// shapeRefresh how old it is when a start analyzes it again on the
@@ -147,11 +150,12 @@ func Endless(analysis media.Analysis) bool {
 // the database for shapeLife; else as ffprobe finds it, reading the
 // stream's shared feed (see openFeed) for a second, or an HLS playlist
 // through the loopback relay, within liveProbeCap once the source
-// answered. A stream that does not answer with a live stream fails at once
-// with ErrLiveDead, ErrLiveRefused or ErrLiveTimeout. A source that sent
-// nothing in time, or refused, is asked again at the next start; one that
-// answered no live stream, or whose analysis outlasted its time, is not for
-// a while. How it answered is told to LiveSources' health.
+// answered, or longer for a playlist whose files keep coming (see
+// probeLive). A stream that does not answer with a live stream fails at
+// once with ErrLiveDead, ErrLiveRefused or ErrLiveTimeout. A source that
+// sent nothing in time, or refused, is asked again at the next start; one
+// that answered no live stream, or whose analysis outlasted its time, is
+// not for a while. How it answered is told to LiveSources' health.
 func (s *Service) AnalyzeLive(ctx context.Context, version library.Version) (media.Analysis, error) {
 	if analysis, ok := s.Analyzed(ctx, version.ID); ok {
 		return analysis, nil
@@ -175,11 +179,18 @@ func (s *Service) AnalyzeLive(ctx context.Context, version library.Version) (med
 
 // probeLive analyzes a live stream (see AnalyzeLive) and keeps what it
 // found. The source has its feed's times to answer (see sniff), and the
-// analysis liveProbeCap from then on. A stream whose list names a licence
-// Polyfin cannot have fails before the source is asked, with ErrLiveDRM; a
-// DASH stream is read with its ClearKey keys, then checked (see
-// checkDASH).
+// analysis liveProbeCap from then on. An HLS playlist is read a file at a
+// time: its variants' and audio renditions' playlists, then their first
+// segments, a stream offering its languages as renditions holding more
+// of them. Its analysis goes on while they come, until none came for
+// liveProbeCap, within the time the source had to answer and
+// liveProbeCap together, counted from the request, which apps wait for
+// PlaybackInfo (see defaultLiveTimes), and within the settings'
+// AnalysisTimeout. A stream whose list names a licence Polyfin cannot
+// have fails before the source is asked, with ErrLiveDRM; a DASH stream is
+// read with its ClearKey keys, then checked (see checkDASH).
 func (s *Service) probeLive(ctx context.Context, version library.Version) (media.Analysis, error) {
+	started := time.Now()
 	if version.Protection.Unsupported() {
 		err := drmFailure(version.Protection)
 		s.liveFailed(ctx, version, err, true)
@@ -204,9 +215,9 @@ func (s *Service) probeLive(ctx context.Context, version library.Version) (media
 		}
 	}
 	prober := s.ffprobe()
-	prober.Timeout = min(prober.Timeout, liveProbeCap)
-	probeCtx, cancel := context.WithTimeout(ctx, prober.Timeout)
-	defer cancel()
+	most, times := prober.Timeout, s.feeds.timing()
+	idle := cmp.Or(times.probe, liveProbeCap)
+	prober.Timeout = min(most, idle)
 	live := s.loopback.registerLiveFor(version, userOf(ctx))
 	defer live.release()
 	// ffprobe reads a playlist or a manifest as one only where the feed
@@ -216,9 +227,22 @@ func (s *Service) probeLive(ctx context.Context, version library.Version) (media
 		prober.Reads = s.loopback.manifestAt(live.target)
 	case errors.Is(err, errManifest):
 		prober.Reads = media.Playlist
+		prober.Timeout = max(prober.Timeout, min(most, times.answer+idle-time.Since(started)))
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, prober.Timeout)
+	defer cancel()
+	if prober.Reads == media.Playlist {
+		var stop context.CancelFunc
+		probeCtx, stop = whileServed(probeCtx, min(most, idle), live.served)
+		defer stop()
 	}
 	analysis, err := prober.ProbeLive(probeCtx, live.target, options...)
 	timedOut := probeCtx.Err() != nil
+	// A playlist given up as none of its files came is timed out, as at
+	// its bound (see whileServed), never stopped by its caller.
+	if err != nil && errors.Is(context.Cause(probeCtx), context.DeadlineExceeded) && !errors.Is(err, context.DeadlineExceeded) {
+		err = fmt.Errorf("ffprobe: %w", context.DeadlineExceeded)
+	}
 	if err == nil && dash {
 		// The check reads the stream again: it has its own time.
 		checkCtx, cancel := context.WithTimeout(ctx, prober.Timeout)
@@ -258,6 +282,37 @@ func (s *Service) probeLive(ctx context.Context, version library.Version) (media
 	s.saveShape(ctx, version.ID, analysis)
 	s.report(ctx, version, nil)
 	return analysis, nil
+}
+
+// whileServed returns ctx, also ended once no file of a live stream was
+// served for idle (see liveRegistration.served), counted from its start
+// or from the last file served, with context.DeadlineExceeded as its
+// cause.
+func whileServed(ctx context.Context, idle time.Duration, served func() time.Time) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	started := time.Now()
+	go func() {
+		timer := time.NewTimer(idle)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
+			last := served()
+			if last.Before(started) {
+				last = started
+			}
+			if wait := idle - time.Since(last); wait > 0 {
+				timer.Reset(wait)
+				continue
+			}
+			cancel(context.DeadlineExceeded)
+			return
+		}
+	}()
+	return ctx, func() { cancel(context.Canceled) }
 }
 
 // liveFailed records a live stream's failure: told to LiveSources' health
@@ -890,7 +945,13 @@ type liveRegistration struct {
 	// since a time (see fileAnswer), nil for none: an encoding asks for
 	// those since it last made a segment, an analysis for any.
 	answered func(since time.Time) error
-	release  func()
+	// served tells when the last new file of the stream was served whole,
+	// zero before the first: an analysis goes on while files come (see
+	// probeLive). A playlist counts the first time only: one reloaded, as
+	// ffprobe reloads a media playlist while its segments fail, brings
+	// nothing new.
+	served  func() time.Time
+	release func()
 }
 
 // liveTarget is a live stream registered on the loopback interface.
@@ -898,13 +959,22 @@ type liveTarget struct {
 	version library.Version
 	// refused is the refusal of the source the last request was answered
 	// with, nil for none; answered the last file that answered no media,
-	// at answeredAt; manifest whether FFmpeg reads the stream as a DASH
-	// manifest (see manifestAt). They are guarded by the loopback's mu.
+	// at answeredAt; servedAt when the last new file was served whole, and
+	// playlists the playlists served whole, by address, maxNewPlaylists at
+	// most; manifest whether FFmpeg reads the stream as a DASH manifest
+	// (see manifestAt). They are guarded by the loopback's mu.
 	refused    error
 	answered   error
 	answeredAt time.Time
+	servedAt   time.Time
+	playlists  map[string]bool
 	manifest   bool
 }
+
+// maxNewPlaylists is how many playlists of a live stream count as new
+// files (see liveTarget.servedAt): a source naming a new address at each
+// reload cannot keep an analysis going past them.
+const maxNewPlaylists = 64
 
 func (l *loopback) registerKey(version library.Version, key string) liveRegistration {
 	t := &liveTarget{version: version}
@@ -928,6 +998,11 @@ func (l *loopback) registerKey(version library.Version, key string) liveRegistra
 				return nil
 			}
 			return t.answered
+		},
+		served: func() time.Time {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			return t.servedAt
 		},
 		release: func() {
 			l.mu.Lock()
@@ -1008,6 +1083,8 @@ func (l *loopback) serveLive(w http.ResponseWriter, r *http.Request, rest string
 	live.refused = nil
 	l.mu.Unlock()
 	err := l.live(w, r, live.version, target, relay)
+	served := err == nil
+	playlist := served && w.Header().Get("Content-Type") == "application/vnd.apple.mpegurl"
 	var answered fileAnswer
 	odd := errors.As(err, &answered)
 	if !errors.Is(err, ErrLiveRefused) {
@@ -1017,6 +1094,16 @@ func (l *loopback) serveLive(w http.ResponseWriter, r *http.Request, rest string
 	live.refused = err
 	if odd {
 		live.answered, live.answeredAt = answered, time.Now()
+	}
+	switch {
+	case playlist && !live.playlists[target] && len(live.playlists) < maxNewPlaylists:
+		if live.playlists == nil {
+			live.playlists = map[string]bool{}
+		}
+		live.playlists[target] = true
+		live.servedAt = time.Now()
+	case served && !playlist:
+		live.servedAt = time.Now()
 	}
 	l.mu.Unlock()
 }

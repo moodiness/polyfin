@@ -139,7 +139,8 @@ The 20 seconds leave time for:
 
 The analysis and FFmpeg's start:
 
-- **Analysis time:** at most **Maximum time to analyze a version**, in **Settings › Playback**, and never more than 8 seconds.
+- **Analysis time:** at most **Maximum time to analyze a version**, in **Settings › Playback**, and 8 seconds, but for HLS streams whose files keep coming.
+- **HLS streams:** an HLS stream is read a file at a time: its playlists, then their first segments. One that offers its languages as separate audio playlists has more of them, which a slow source takes longer than 8 seconds to answer. Its analysis goes on while new files keep coming, and fails once none came for 8 seconds. A playlist counts once: one reloaded while its segments are refused, or answer a page, brings nothing new. It still ends within 28 seconds of the request, the 20 seconds a source has to answer and the 8 seconds together, and within **Maximum time to analyze a version**.
 - **Kept analysis:** later starts of the channel skip the analysis for a week, even after a restart. Once the kept analysis is an hour old, Polyfin analyzes the stream again on the way, from the stream already read.
 - **FFmpeg's probe:** at most a second and a half. That is enough for audio that comes a second after the video, as in streams FFmpeg itself muxed. FFmpeg keeps what it probed as the start of what it writes.
 - **FFmpeg failing early:** if FFmpeg fails within 10 seconds, the stream is analyzed again in full.
@@ -156,7 +157,7 @@ sequenceDiagram
         Polyfin->>Connection: Opens the channel's connection, or joins it
         Connection->>Source: Requests the stream
         Source-->>Connection: First bytes, checked within 20 seconds
-        Polyfin->>Connection: Analyzes about a second, 8 seconds at most
+        Polyfin->>Connection: Analyzes about a second, 8 seconds at most, longer for slow HLS
     end
     Polyfin-->>App: The stream's format
     App->>Polyfin: Asks for the stream
@@ -169,14 +170,33 @@ sequenceDiagram
     Note over Polyfin,Source: A connection not open yet opens here, and its first bytes are checked
 ```
 
+### Audio tracks
+
+A channel whose stream carries several audio tracks, such as one per language, lists them all in the player's audio menu.
+
+- **Starting language:** the user's audio language, else the server's **Default audio language**, else the track the stream flags default, else the first, as for a video (see [Audio and subtitle tracks](audio-and-subtitle-tracks.md#default-audio-and-subtitle-languages)). While the user's **Play default audio track** (`PlayDefaultAudioTrack`) is on, as it is for new users, the flagged track comes before their own language. HLS streams offering their languages as separate audio playlists flag one; MPEG-TS streams flag none, so without a language the first one plays.
+- **A language that cannot play:** when the track the languages chose would need a conversion the user may not have, or the server does not make, the stream's own track plays instead. A track the user picks in the player is played as asked, or refused.
+- **No memory per channel:** the track picked on a channel is not remembered for its next play.
+
+How the player changes the track:
+
+| App | What happens |
+|---|---|
+| A player that switches tracks itself, on a stream it plays as it is (Swiftfin, Android TV and the Android apps playing it as it is, Safari) | The player switches at once. Polyfin is not asked. |
+| An app playing the channel over HLS from FFmpeg (jellyfin-web, Android TV and the Android apps with the pause buffer on) | The app plays the channel again with the new track. FFmpeg makes a new HLS stream with it, from the live edge. |
+| jellyfin-web in Chrome or Firefox, on a channel it plays as it is | These browsers cannot switch tracks themselves: the channel plays again over HLS from FFmpeg, with the new track. |
+
+- **After a switch:** the new stream starts at the live edge. Its rewind window starts there too: the minutes watched before the switch can no longer be reached (see [Pause and rewind](#pause-and-rewind)).
+- **One stream per track:** viewers of the same channel in different languages each have their own FFmpeg and buffer. Over MPEG-TS they still share the channel's one connection to its source.
+
 ### Pause and rewind
 
 Each channel played through FFmpeg keeps its last minutes on disk. A user can pause it and play on from where they paused, or go back.
 
 - **Length:** **Pause and rewind buffer per channel (minutes)**, in **Settings › Live TV**: 30 minutes by default, 240 at most. 0 turns it off. A channel then keeps its last 30 seconds, as before.
-- **How far back:** to when the user started watching the channel, as far as the buffer goes. A play starts near the newest segment, as it always did.
+- **How far back:** to when the user started watching the channel, or last changed its audio track, as far as the buffer goes. A play starts near the newest segment, as it always did.
 - **Pause:** the buffer goes on growing while the user is paused. Playing on within the buffer's length picks up where they paused. After a longer pause, the player goes on from the oldest segment kept or from live, as it chooses.
-- **Shared:** users who watch the same channel, converted alike, share one FFmpeg and one buffer. Each one's playlist starts where they joined. A second user joining costs the server nothing more, so the limits on live streams and on conversions do not refuse them.
+- **Shared:** users who watch the same channel, converted alike and in the same audio track, share one FFmpeg and one buffer. Each one's playlist starts where they joined. A second user joining costs the server nothing more, so the limits on live streams and on conversions do not refuse them.
 
 | App | What it does with the buffer |
 |---|---|
@@ -214,7 +234,7 @@ A live stream has no end. FFmpeg reads it again, and the playlist goes on with a
 Polyfin keeps streams that fail away from the next start:
 
 - **IPTV sources:** how each stream answered is kept (see [Stream health](iptv.md#stream-health)). A stream found dead is left out of its channel for a while, so the next start goes to one that works.
-- **Any live stream:** a stream that failed to play in the last 15 minutes is left out of PlaybackInfo meanwhile. That holds for IPTV sources, addon channels and live videos. The log says `A channel's stream is left out: it failed lately`, with why it failed.
+- **Any live stream:** a stream that failed to play in the last 15 minutes is left out of PlaybackInfo meanwhile. That holds for IPTV sources, addon channels and live videos. The log says `A channel's stream is left out: it failed lately`, with why it failed. The channel stays in the channel list, the guide and **On now**: only its play fails, as the app says it cannot play it.
 
 While the stream is analyzed, a file of an HLS stream (a playlist, a key or a segment) may answer no media: an error, a web page, JSON, text or nothing. The failure then says which file, and what it answered.
 

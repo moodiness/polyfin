@@ -285,7 +285,7 @@ Three more settings change how Polyfin picks a version; two more, about converte
 | **Prefer versions the app plays without conversion** | **Settings › Playback** | On | Lists first, in each app's version menu, the versions cheapest for it to play: as they are, then repackaged, then with their audio converted, then with their video converted. |
 
 - A torrent's analysis is not bounded: it waits for its pieces, as its play does (see [Torrents](torrents.md#deadlines)).
-- A channel is analyzed for 8 seconds at most.
+- A channel is analyzed for 8 seconds at most, or, for an HLS stream whose files keep coming, until none came for 8 seconds, within 28 seconds of the request (see [Starting a channel](live-tv.md#starting-a-channel)).
 - A link that never answered and sends no headers within 15 seconds is given up for that play, and left out for a minute, so Polyfin moves on sooner. At 15 seconds or less, this setting runs out before that wait, and the link is left out for a minute the same way.
 - Versions tried counts titles and channels alike.
 - A title's versions are analyzed one after another, so that a first play reads only the version it plays when that one works. The next starts when the one before cannot be read or does not play, or when it stays silent for 3 seconds: the silent one is read on alongside it (`A version is slow to analyze`, at Info).

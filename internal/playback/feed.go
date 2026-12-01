@@ -62,6 +62,9 @@ type liveTimes struct {
 	// another stream of the same source is tried again: providers count a
 	// connection a few seconds after it closed.
 	slotWait time.Duration
+	// probe is how long a live stream's analysis goes on while nothing of
+	// the stream comes, liveProbeCap when zero (see probeLive).
+	probe time.Duration
 }
 
 // defaultLiveTimes are the times of live streams; tests shorten them.
@@ -70,11 +73,13 @@ type liveTimes struct {
 // once they hold a buffer of it, which a low bitrate channel fills in ten
 // seconds or more, or once they gave up a silent stream for the next one.
 // answer is as long as apps wait for PlaybackInfo, which waits for the
-// first bytes then analyzes them (liveProbeCap at most): the Android apps'
-// client gives a request 30 seconds in all, and Swiftfin gives up after 20
-// seconds without a byte, which PlaybackInfo's spaces keep from happening.
+// first bytes then analyzes them (liveProbeCap, or an HLS playlist whose
+// files keep coming within answer and liveProbeCap together from the
+// request: see probeLive): the Android apps' client gives a request 30
+// seconds in all, and Swiftfin gives up after 20 seconds without a byte,
+// which PlaybackInfo's spaces keep from happening.
 var defaultLiveTimes = liveTimes{grace: 20 * time.Second, stall: 10 * time.Second, answer: 20 * time.Second, body: 3 * time.Second,
-	slotWait: 5 * time.Second}
+	slotWait: 5 * time.Second, probe: liveProbeCap}
 
 // timingLocked returns the times of the service's live streams. The
 // caller holds st.mu.
@@ -83,6 +88,13 @@ func (st *liveState) timingLocked() liveTimes {
 		return defaultLiveTimes
 	}
 	return st.times
+}
+
+// timing returns the times of the service's live streams.
+func (st *liveState) timing() liveTimes {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.timingLocked()
 }
 
 // Codes of the ways a live stream failed, as iptv.ReportStream records
