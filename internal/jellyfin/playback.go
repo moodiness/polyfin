@@ -371,6 +371,9 @@ type playbackInfoRequest struct {
 	// whatever the answer, reading its subtitle tracks itself (see
 	// playsFiles).
 	filePlayer bool
+	// viewer is the user the play is for, whose track preferences choose
+	// a channel's audio track (see liveSource).
+	viewer accounts.User
 }
 
 // playbackInfo answers what an app needs to play an item: its version's
@@ -443,6 +446,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	limitBitrate(&request, user)
 	h.limitHeight(&request, user)
 	request.convertSound = user.ConvertSound
+	request.viewer = user
 	request.progressive = h.downloadsConverted(user)
 	item, err := h.played(r.Context(), user, opened)
 	// Jellyfin cannot process the request for an item without media
