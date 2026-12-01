@@ -480,16 +480,17 @@ The web player's [type filter on collection pages](web-client.md#type-filter-on-
 
 Search hints answer from the same search as the main item search, in this order:
 
-1. the movies and series the addons find;
+1. the movies and series the addons find, and those Polyfin keeps (see [Titles Polyfin keeps](addons-and-libraries.md#titles-polyfin-keeps));
 2. the other videos and folders they find, such as those of addons of videos;
 3. the episodes Polyfin knows by name from series already opened (addons search titles, not episodes);
 4. what the music addons find;
 5. the people credited in titles the user reaches.
 
-All results stay within the user's libraries, parental control and blocked genres. Channels and programmes, which the item search also finds (see [Searching](live-tv.md#searching)), are left out of search hints.
+All results stay within the user's libraries, parental control and blocked genres. Channels and programmes, which the item search also finds (see [Searching](live-tv.md#searching)), are left out of search hints. Within each of the groups above, titles and music are ranked by how their name matches the term (see [Order of results](addons-and-libraries.md#order-of-results)).
 
 - `/Search/Hints` answers from the same search as `/Items`, without its channels and programmes. Its searches run together: it takes the time of the slowest.
-- `/Artists?searchTerm=` lists the artists the music addons find in their order, the name searched first, then the names that start with it, as Jellyfin ranks a search, unless `sortBy` asks another order.
+- `/Items?searchTerm=` lists the titles, then the music, each ranked so.
+- `/Artists?searchTerm=` lists the artists the music addons find ranked so, the name searched first, then the names that start with it, then the others, unless `sortBy` asks another order.
 - `/Studios?searchTerm=` reads only the catalog pages Polyfin keeps, and asks no addon.
 
 **Compared with Jellyfin**

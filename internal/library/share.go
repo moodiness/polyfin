@@ -2,14 +2,10 @@ package library
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 )
@@ -40,78 +36,22 @@ func (s *Service) Shareable(ctx context.Context, user accounts.User, id accounts
 	return item, nil
 }
 
-// ShareTitles finds up to limit movies and series whose name contains
-// term, for user to share: those the search catalogs of their addons
-// find (see Search), then those Polyfin already knows from the catalogs
-// of their addons, as their libraries and home rows listed them. These
-// are read from what Polyfin recorded, asking no addon: a catalog without
-// a search extra is found so, as far as it was listed. Titles their
-// parental control, blocked genres or the addons they do not use (see
-// addons.UsedBy) keep from them are left out, and so are the known titles
-// they hid; the caller leaves out those Search found that they hid.
+// ShareTitles finds up to limit movies and series for user to share, as
+// Search finds them for term: those the search catalogs of their addons
+// find, and those Polyfin keeps from the catalogs of their addons, as
+// their libraries and home rows listed them (see storedTitles), so that a
+// catalog without a search extra is found as far as it was listed, and a
+// kept title holding a long word of the term within a compound too.
+// Titles their parental control, blocked genres or the addons they do not
+// use (see addons.UsedBy) keep from them are left out, and so are the
+// kept titles they hid; the caller leaves out those the addons found that
+// they hid.
 func (s *Service) ShareTitles(ctx context.Context, user accounts.User, term string, limit int) ([]Item, error) {
 	term = strings.TrimSpace(term)
 	if term == "" || limit <= 0 {
 		return nil, nil
 	}
-	kinds := []Kind{KindMovie, KindSeries}
-	items, err := s.Search(ctx, user, term, kinds, limit)
-	if err != nil || len(items) >= limit {
-		return items, err
-	}
-	v, err := s.view(ctx, user)
-	if err != nil {
-		return nil, err
-	}
-	known, err := s.recordedTitles(ctx, v, term, items, limit-len(items))
-	if err != nil {
-		return nil, err
-	}
-	return append(items, s.overridden(known)...), nil
-}
-
-// recordedTitles lists up to count movies and series whose name contains
-// term, without regard to case, among those Polyfin recorded from a
-// catalog of one of the user's addons, and not among found: those whose
-// name starts so first, then the most recently listed. Titles the user
-// does not reach are left out (see described).
-func (s *Service) recordedTitles(ctx context.Context, v view, term string, found []Item, count int) ([]Item, error) {
-	if count <= 0 || len(v.addons) == 0 {
-		return nil, nil
-	}
-	// A record keeps its addon as JSON (see record).
-	addonIDs := make([]string, 0, len(v.addons))
-	for _, entry := range v.addons {
-		data, err := json.Marshal(entry.addon.ID)
-		if err != nil {
-			return nil, err
-		}
-		addonIDs = append(addonIDs, string(data))
-	}
-	skipped := make([]accounts.ID, 0, len(found))
-	for _, item := range found {
-		skipped = append(skipped, item.ID)
-	}
-	// Twice as many as wanted leaves room for those the user cannot reach.
-	// The kinds are written out, for prepared plans to use the index of
-	// the titles' names.
-	rows, err := s.db.Query(ctx, `SELECT id FROM items WHERE kind IN ('movie', 'series') AND data->'addon' = ANY($1::text[]::jsonb[])
-		AND NOT id = ANY($2::uuid[]) AND lower(data->'meta'->>'name') LIKE lower($3::text)
-		ORDER BY starts_with(lower(data->'meta'->>'name'), lower($4::text)) DESC, updated_at DESC, id LIMIT $5`,
-		addonIDs, skipped, containing(term), term, 2*count)
-	if err != nil {
-		return nil, err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
-	if err != nil {
-		return nil, err
-	}
-	items, err := s.itemsOf(ctx, v, ids, []Kind{KindMovie, KindSeries})
-	if err != nil {
-		return nil, err
-	}
-	items = slices.DeleteFunc(items, func(item Item) bool { return v.hidden[item.ID] })
-	return items[:min(count, len(items))], nil
+	return s.searchFor(ctx, user, term, []Kind{KindMovie, KindSeries}, limit, true)
 }
 
 // ShareTitle names a title as share links list it: a movie with its year,

@@ -110,15 +110,16 @@ func TestSearchHintsListMoviesBeforeOtherVideos(t *testing.T) {
 	}
 }
 
-// Artists found by a search keep the music addon's order, ranked as
-// Jellyfin ranks a search: the name searched first, then the names that
-// start with it, then the others; listed, artists are sorted by name.
+// Artists found by a search keep the music addon's order, ranked by how
+// their name matches the term: the name searched first, then the names
+// that start with it, then the others; listed, artists are sorted by
+// name.
 func TestFoundArtistsKeepTheAddonsOrder(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t, 10)
 	installServed(t, s, musicManifest("tunes"), func(w http.ResponseWriter, r *http.Request) {
-		// Lantern, Lantern Way and Lanterns Fall each rank before the names
-		// the addon lists ahead of them.
+		// Lantern, Lanterns Fall and Lantern Way each rank before the
+		// names the addon lists ahead of them.
 		artists := []map[string]string{{"id": "z", "name": "Zed Lantern"}, {"id": "f", "name": "Lanterns Fall"},
 			{"id": "w", "name": "Lantern Way"}, {"id": "l", "name": "Lantern"}, {"id": "a", "name": "Alpha Lantern"}}
 		_ = json.NewEncoder(w).Encode(map[string]any{"artists": artists})
@@ -133,7 +134,7 @@ func TestFoundArtistsKeepTheAddonsOrder(t *testing.T) {
 	for _, item := range found.Items {
 		names = append(names, item.Name)
 	}
-	if want := []string{"Lantern", "Lantern Way", "Lanterns Fall", "Zed Lantern", "Alpha Lantern"}; !slices.Equal(names, want) {
+	if want := []string{"Lantern", "Lanterns Fall", "Lantern Way", "Zed Lantern", "Alpha Lantern"}; !slices.Equal(names, want) {
 		t.Errorf("artists %v, want %v", names, want)
 	}
 }

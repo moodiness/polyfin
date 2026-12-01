@@ -350,7 +350,7 @@ Polyfin checks that a description is the title's:
 
 #### Searches
 
-A search reads the first page of the search catalogs, as Stremio apps do. Those are the catalogs that take the `search` property and require no other. It lists up to 100 titles.
+A search reads the first page of the search catalogs, as Stremio apps do. Those are the catalogs that take the `search` property and require no other. Meanwhile, it looks among the movies and shows Polyfin keeps (see [Titles Polyfin keeps](#titles-polyfin-keeps)). It lists up to 100 titles, ranked by how their name matches the search (see [Order of results](#order-of-results)).
 
 | Step | Time |
 |---|---|
@@ -364,12 +364,43 @@ A search reads the first page of the search catalogs, as Stremio apps do. Those 
 
 - A later answer is kept for the next search of the same term: a slower addon's titles show at the next search, which apps send anyway as you type.
 - An answer that finds nothing doesn't start the 0.3 seconds: a fast addon that finds nothing doesn't end the search before a slower one that finds titles. Once every source before it has answered, it starts the 1 second instead, and a search that ends at that second leaves no addon out: an addon merely slower than another isn't told in **System › Health**. Behind a source that hasn't answered, it starts the 3 seconds, so a slower addon placed first is still waited for.
-- The titles of people-search catalogs come after those of the other search catalogs: they find titles by the name of someone in them, not by the title.
+- Within each rank (see [Order of results](#order-of-results)), the titles of people-search catalogs come after those of the other search catalogs: they find titles by the name of someone in them, not by the title.
 - The order is [the order of sources](addons.md#the-order-of-sources): the source first in it gives the time. An addon that usually answers fast, placed first, keeps searches quick.
 - A search catalog that held a search for 3 or 10 seconds without answering, or whose request timed out, is left out of searches for 5 minutes, unless one of its pages comes in meanwhile. So an addon that never answers delays one search at most, not each of them. **System › Health** tells it meanwhile, and the log names the addon. An addon that answers after the 0.3 seconds held no search, and isn't left out.
 - Music addons' searches follow the same times (see [Searching music](music.md#searching-music)).
 - With **Wait for the digital release** on, a movie not out at home yet isn't found by searches either (see [Movies waiting for their digital release](smart-lists-and-search.md#movies-waiting-for-their-digital-release)).
 - Matching a local folder's files, and **Identify**, still wait for every addon (see [Failed searches](unmatched-files.md#failed-searches)).
+
+##### Order of results
+
+A search ranks what it found by how each name matches the words typed, whichever source found it:
+
+1. the name itself;
+2. names that start with it, such as "Lantern Bay Nights" or "Lantern Baying" for "lantern bay";
+3. names that hold every word of it, such as "Bay of Lanterns";
+4. names that hold some words of it;
+5. the others.
+
+- **Ties:** within a rank, the sources take turns in [the order of sources](addons.md#the-order-of-sources), each giving its titles in its own order. A name that starts with the search as a whole word doesn't rank above one that starts with it otherwise: a recent "Starfall" your addons rank first keeps that place among the many "Star" titles of a search for "star".
+- **How names compare:** without regard to letter case, accents, punctuation in any script, such as « » or ¡ !, or full-width letters, "ß", "æ" and "œ" read as "ss", "ae" and "oe", "&" read as "and". A word of Chinese, Japanese or Korean is found within a name.
+- **Never left out for its name:** a title whose name holds no word of the search comes last but stays. An addon may find it by another name, a translation or a name in another script.
+- **Your language:** a title ranks by the best of the name it was found by and the one shown in your language.
+- **Music:** music addons' results are ranked the same way (see [Searching music](music.md#searching-music)).
+- **Limits:** a compound typed as one word doesn't find its parts, such as "velmorbay" for "Velmor-Bay". A word of Thai, Lao, Khmer or Burmese, written without spaces too, isn't found within a name, only at its start.
+
+##### Titles Polyfin keeps
+
+A search also finds the movies and shows Polyfin keeps from the catalogs of your addons, as libraries, home rows and earlier searches listed them, for any user. It asks no addon for them.
+
+- **What it finds:** a title of a catalog that has no search, such as a "Popular" catalog you browsed, or one that a slow addon's search would find. A title no one listed yet is not found this way.
+- **Words:** the names that hold every word of the search of 3 characters or more, without regard to letter case, the search read both as typed and with full-width letters as letters, so that "9½" finds "9½ Velmor". A search without such a word, such as "up" or "Q7", finds the names with a word starting with it: "Q7" finds "Agent Q7". A search without any letter or digit, such as "!!!", finds no kept title. Accents count here: "ete a velmor" doesn't find "Été à Velmor" this way.
+- **Left out:** a kept title whose name holds no word of the search, such as "Training" for "rain", "Heart" for "art" or "Mother" for "other". The share search of a share link keeps one holding a word of 5 characters or more within a longer one, as compounds are written in German, Dutch or the Nordic languages: "krieg" finds "Velmorkrieg" there, last (see [Making a link](invite-and-share-links.md#making-a-link)).
+- **Which ones:** the title named as the search is always read. Past 1,000 names holding its words, such as for "the", only 1,000 of them are read. Among those read, the names starting with the search come first, then those with the most words starting as the search's do, then those listed last.
+- **Once:** a title shows once: the same title, or one with the same IMDb identifier, or the same TMDB or TheTVDB identifier of the same kind, whether an addon's search found it too, as it shows then, or Polyfin keeps two copies of it. Two copies sharing no identifier, such as one known by IMDb only and the other by TMDB only, show twice, as when two addons find them.
+- **Its place:** within a rank, after the titles the addons' searches found.
+- **Timing:** it answers at once, as one more source last in the order. When it finds titles, the search waits 3 seconds at most for the sources before it, as for any source that answered: a slow addon then holds a search 3 seconds at most, not 10. When only the kept titles answered, an addon whose search failed counting for none, the slower addons aren't left out: their answer is kept for the next search.
+- **Bounds:** it reads its titles within half a second, or finds none. It starts no rating or release lookup and waits for none, nor asks again about a release known days ago: those are left to the addons' titles of the same search and to listings.
+- **Who sees what:** parental control, blocked genres, hidden titles, the addons you don't use and **Wait for the digital release** apply, as on any listing, by what is known of a title. A kept title whose rating, genres or release isn't known yet shows once a listing or a description learned it: for a user blocking genres, a kept title shows once its genres are known. Local folders and IPTV sources are left to their own search catalogs, which read the same lists.
 
 <a id="refreshing-a-library-s-descriptions"></a><a id="refreshing-a-librarys-descriptions"></a>
 

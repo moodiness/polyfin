@@ -73,8 +73,9 @@ A user loses their links at once on losing **Can share titles**, being disabled 
 
 Under **My account › Shared links**, **Share a title** searches the libraries the user sees.
 
-- It finds what the search catalogs of the user's sources find (see [Catalog pages](addons-and-libraries.md#catalog-pages)), then the titles Polyfin already knows from their catalogs, whose name holds the words typed.
-- Those known titles are the ones a library, a home row or a search listed before, for any user. So a catalog without a search, such as an addon's catalog that takes no `search` property, is found too. Polyfin asks no source for them.
+- It finds what a search of movies and shows finds (see [Searches](addons-and-libraries.md#searches)): what the search catalogs of the user's sources find, and the titles Polyfin keeps from their catalogs whose name holds the words typed of 3 characters or more, or has a word starting with what is typed when it has no such word, as "Q7" finds "Agent Q7". A word typed of 5 characters or more also finds a kept title holding it within a longer word, a compound, last: "krieg" finds "Velmorkrieg" (see [Titles Polyfin keeps](addons-and-libraries.md#titles-polyfin-keeps)).
+- A kept title whose rating, genres or release the user's parental control, blocked genres or the wait for the digital release need, and which isn't known yet, is found once a listing or a description learned it.
+- Those kept titles are the ones a library, a home row or a search listed before, for any user. So a catalog without a search, such as an addon's catalog that takes no `search` property, is found too. Polyfin asks no source for them.
 - A title of such a catalog that no one listed yet is not found until its page is opened, and neither is one found by its name in another language only.
 - A movie is shared as is; a series opens its episodes, and one episode is shared.
 - A series, channel or recording is never shared.

@@ -41,6 +41,9 @@ func newSearchEnv(t *testing.T) searchEnv {
 		movie("tt2", "50 Off", "Ana 100 Actor", "Ben axb Actor"),
 		movie("tt3", "Snake_Case", `Cleo Back\slash`),
 		movie("tt4", "SnakeXCase", "Cleo Backslash"),
+		// Names shorter than a word the index of names serves.
+		movie("tt5", "0% Down"), movie("tt6", "0_ Up"), movie("tt7", "0X Down"),
+		movie("tt8", "Ix"), movie("tt10", "Q7"), movie("tt11", "Q"), movie("tt12", "Agent Q7"),
 	}
 	video := func(episode int, title string) stremio.Video {
 		return stremio.Video{ID: "tt9:1:" + strconv.Itoa(episode), Title: title, Season: 1, Episode: stremio.Number(episode), Released: "2020-01-01T00:00:00Z"}
@@ -118,7 +121,11 @@ func TestNameSearchesMatchWildcardsLiterally(t *testing.T) {
 			t.Errorf("episodes containing %q: %v, want %v", term, got, want)
 		}
 	}
-	for term, want := range map[string][]string{"0%": {"50% Off"}, "e_c": {"Snake_Case"}} {
+	// A term without a word of 3 characters finds the names starting with
+	// it.
+	for term, want := range map[string][]string{
+		"50%": {"50% Off"}, "0%": {"0% Down"}, "0_": {"0_ Up"}, "Ix": {"Ix"}, "Q7": {"Q7", "Agent Q7"}, "Q": {"Q", "Q7", "Agent Q7"},
+	} {
 		found, err := e.service.ShareTitles(ctx, e.admin, term, 10)
 		if err != nil {
 			t.Fatal(err)
@@ -151,8 +158,9 @@ func TestNameSearchesReadItemsThroughIndexes(t *testing.T) {
 		"people starting with": func() {
 			_, _, _ = e.service.People(ctx, e.admin, PeopleQuery{NameStartsWith: "ana", Limit: 10})
 		},
-		"episodes": func() { _, _ = e.service.SearchEpisodes(ctx, e.admin, "part", 10) },
-		"titles":   func() { _, _ = e.service.ShareTitles(ctx, e.admin, "off", 10) },
+		"episodes":     func() { _, _ = e.service.SearchEpisodes(ctx, e.admin, "part", 10) },
+		"titles":       func() { _, _ = e.service.ShareTitles(ctx, e.admin, "off", 10) },
+		"short titles": func() { _, _ = e.service.ShareTitles(ctx, e.admin, "q", 10) },
 	}
 	for name, search := range searches {
 		var checked int
@@ -207,6 +215,30 @@ func explained(t *testing.T, db *pgxpool.Pool, explain string, args []any) strin
 		t.Fatalf("%s: %v", explain, err)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// A term without a letter or a digit reads no kept title: the index of
+// names could not serve it, and the read would go through every title.
+func TestATermWithoutLettersReadsNoKeptTitle(t *testing.T) {
+	t.Parallel()
+	e := newSearchEnv(t)
+	for _, term := range []string{"!!!", "-", "★"} {
+		var found []Item
+		ran := e.traced.run(func() {
+			var err error
+			if found, err = e.service.ShareTitles(t.Context(), e.admin, term, 10); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if len(found) != 0 {
+			t.Errorf("%q: %v", term, names(found))
+		}
+		for _, s := range ran {
+			if strings.Contains(s.sql, "->>'name'") {
+				t.Errorf("%q read the kept titles: %s", term, s.sql)
+			}
+		}
+	}
 }
 
 // The episodes a search finds are described from their series, read

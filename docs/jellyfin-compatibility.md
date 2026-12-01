@@ -176,7 +176,8 @@ API details: [Profile pictures for apps](jellyfin-api.md#profile-pictures-for-ap
 Search, suggestions and some sorts answer from the addons' catalogs, so they differ a little from a Jellyfin server's:
 
 - **Search hints:** they come in a fixed order. Movies and series the addons find come first, then other videos, then episodes known by name, then music, then people.
-- **Found artists:** artists a search finds come in the music addons' order, the name searched first, then the names that start with it, as Jellyfin ranks a search.
+- **Ranking:** within each kind, titles and music come by how their name matches the search, the name itself first, then the names that start with it, whichever addon found them (see [Order of results](addons-and-libraries.md#order-of-results)). Found artists come so too. Jellyfin also ranks a name that starts with the search as a whole word before one that starts with it otherwise; Polyfin keeps the addons' order there.
+- **Titles kept:** a search also finds the movies and shows Polyfin keeps from the addons' catalogs, as libraries and home rows listed them, without asking any addon (see [Titles Polyfin keeps](addons-and-libraries.md#titles-polyfin-keeps)).
 - **Late addons:** Polyfin answers within a few seconds without waiting for a late addon, music addons included, so the same search may find more a moment later. An addon that held a search is left out of searches for 5 minutes (see [Searching music](music.md#searching-music)).
 - **Movies not out yet:** with **Wait for the digital release** on, a search doesn't find a movie that isn't out at home yet (see [Movies waiting for their digital release](smart-lists-and-search.md#movies-waiting-for-their-digital-release)).
 - **The web player's search page** shows its results once every search it sent has answered, the music artists' search first: a slow music addon delays the movies too, by 3 seconds at most while another one answers.

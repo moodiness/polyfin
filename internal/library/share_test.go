@@ -77,8 +77,12 @@ func TestShareTitlesFindsKnownTitlesOfCatalogsWithoutSearch(t *testing.T) {
 	if got := shared(e.member, "Owl"); len(got) != 0 {
 		t.Errorf("a title of an addon the member does not use: %v", got)
 	}
-	// Parental control leaves out the R movie.
+	// Parental control leaves out the R movie. The kept titles count once
+	// their ratings are known, as the child's listings learn them.
 	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(13)})
+	for _, name := range []string{"Top", "Shows"} {
+		e.children(child, name, 0, 100)
+	}
 	if got := shared(child, "night"); !slices.Equal(got, []string{"Family Night", "Night Shift"}) {
 		t.Errorf("the child's titles: %v", got)
 	}
