@@ -480,12 +480,16 @@ The web player's [type filter on collection pages](web-client.md#type-filter-on-
 Search hints answer from the same search as the main item search, in this order:
 
 1. the movies and series the addons find;
-2. the episodes Polyfin knows by name from series already opened (addons search titles, not episodes);
-3. the people credited in titles the user reaches.
+2. the other videos and folders they find, such as those of addons of videos;
+3. the episodes Polyfin knows by name from series already opened (addons search titles, not episodes);
+4. what the music addons find;
+5. the people credited in titles the user reaches.
 
 All results stay within the user's libraries, parental control and blocked genres. Channels and programmes, which the item search also finds (see [Searching](live-tv.md#searching)), are left out of search hints.
 
-- `/Search/Hints` answers from the same search as `/Items`, without its channels and programmes.
+- `/Search/Hints` answers from the same search as `/Items`, without its channels and programmes. Its searches run together: it takes the time of the slowest.
+- `/Artists?searchTerm=` lists the artists the music addons find in their order, the name searched first, then the names that start with it, as Jellyfin ranks a search, unless `sortBy` asks another order.
+- `/Studios?searchTerm=` reads only the catalog pages Polyfin keeps, and asks no addon.
 
 **Compared with Jellyfin**
 

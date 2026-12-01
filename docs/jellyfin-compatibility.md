@@ -174,8 +174,11 @@ API details: [Profile pictures for apps](jellyfin-api.md#profile-pictures-for-ap
 
 Search, suggestions and some sorts answer from the addons' catalogs, so they differ a little from a Jellyfin server's:
 
-- **Search:** results come in a fixed order. Movies and series the addons find come first, then episodes known by name, then people.
-- **Late addons:** Polyfin answers within a few seconds without waiting for a late addon, so the same search may find more a moment later.
+- **Search hints:** they come in a fixed order. Movies and series the addons find come first, then other videos, then episodes known by name, then music, then people.
+- **Found artists:** artists a search finds come in the music addons' order, the name searched first, then the names that start with it, as Jellyfin ranks a search.
+- **Late addons:** Polyfin answers within a few seconds without waiting for a late addon, music addons included, so the same search may find more a moment later. An addon that held a search is left out of searches for 5 minutes (see [Searching music](music.md#searching-music)).
+- **Movies not out yet:** with **Wait for the digital release** on, a search doesn't find a movie that isn't out at home yet (see [Movies waiting for their digital release](smart-lists-and-search.md#movies-waiting-for-their-digital-release)).
+- **The web player's search page** shows its results once every search it sent has answered, the music artists' search first: a slow music addon delays the movies too, by 3 seconds at most while another one answers.
 - **Suggestions:** before anything is typed, the web player suggests the user's favorite and liked titles, then titles from the top of each library.
 - **At random:** a library listed at random draws among its first 100 titles, or up to 500 when an app asks for more. Each draw is kept for 2 minutes.
 - **Rows across libraries:** home rows that list the whole server, such as Odin's rows, Swiftfin's Recently Added and the top of Streamyfin's home, show the titles of the first page of each library, narrowed and sorted as the app asks. Sorted by date added, the titles that came into a catalog's first page lately come first. A grid of the whole server sorted by name, such as the Movies and TV Shows tabs of Swiftfin's Apple TV app, stays empty: the top of each library would pass for the whole catalog.
