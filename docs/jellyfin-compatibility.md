@@ -60,6 +60,20 @@ Polyfin bounds what Quick Connect takes:
 
 API details: [Quick Connect for two-step accounts](jellyfin-api.md#quick-connect-for-two-step-accounts).
 
+### When a device keeps showing its code
+
+A device that keeps showing its code once approved, such as Jellyfin for Android TV with "Unable to connect to server" under it, had its sign-in refused, or got no answer within the 30 seconds it waits. Polyfin logs each refusal at the `info` level, at most once a minute for one reason and address, an IPv6 /64 counted as one address, as `A Quick Connect sign-in was refused`, with a `reason`:
+
+- `expired or unknown`: Polyfin no longer holds the request. It lasts 10 minutes, gives way to a newer one of its device or address (see the bounds above), and ends when Polyfin restarts or when **Allow Quick Connect** is turned off.
+- `not approved yet`: the device signed in before anyone approved its code.
+- `denied or taken back`: the approver's password changed or their account was disabled since, or one of Silo's TV apps had its code turned down.
+- `canceled by the app` or `already used`: the request of one of Silo's TV apps, canceled, or used once already.
+- `approved for another device`: another device signed in with the secret first.
+- `account removed`, `account refused` (disabled, or past its end date) or `network refused` (no remote access, from outside the local network).
+- `Quick Connect is off`: **Allow Quick Connect** is off.
+
+A poll of a request Polyfin no longer holds logs `A Quick Connect poll was refused`, with `expired or unknown`, and a poll while **Allow Quick Connect** is off logs it with `Quick Connect is off`. A sign-in that takes longer than 30 seconds is not refused: the device is listed as signed in while the app still shows its code. Start Quick Connect again on the device once the server answers quickly.
+
 ## Finding servers on the local network
 
 Jellyfin apps that look for servers on the local network list Polyfin, so its address does not have to be typed: see [Local network discovery](https-and-networking.md#local-network-discovery), and for Docker [Let apps find Polyfin on the local network](installation.md#let-apps-find-polyfin-on-the-local-network).

@@ -105,7 +105,7 @@ type Request struct {
 	// the only one that signs in with it again (see Redeem).
 	SignedIn string
 
-	// client is the client the request counts toward (see clientOf), and
+	// client is the client the request counts toward (see ClientOf), and
 	// order its rank among the requests opened: the lowest is the oldest.
 	client string
 	order  uint64
@@ -137,9 +137,10 @@ func NewAt(now func() time.Time) *Store {
 	return &Store{now: now, bySecret: map[string]*Request{}, byCode: map[string]*Request{}}
 }
 
-// clientOf is what the requests of one client are counted by: its address,
-// or the /64 of an IPv6 address, which one client holds whole.
-func clientOf(address string) string {
+// ClientOf is what the requests of one client are counted by: its address,
+// or the /64 of an IPv6 address, which one client holds whole. The log of
+// refused sign-ins counts its clients by it too.
+func ClientOf(address string) string {
 	parsed, err := netip.ParseAddr(address)
 	if err != nil {
 		return address
@@ -156,7 +157,7 @@ func clientOf(address string) string {
 // SameClient reports whether two addresses are one client's, as the store
 // counts clients. An address not known is no one's.
 func SameClient(a, b string) bool {
-	return a != "" && b != "" && clientOf(a) == clientOf(b)
+	return a != "" && b != "" && ClientOf(a) == ClientOf(b)
 }
 
 // AttemptKey is the key the codes a user tries are counted by in the
@@ -194,7 +195,7 @@ func (s *Store) initiate(request Request) (Request, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
-	request.client = clientOf(request.Origin.Address)
+	request.client = ClientOf(request.Origin.Address)
 	held := 0
 	for _, other := range s.bySecret {
 		switch {

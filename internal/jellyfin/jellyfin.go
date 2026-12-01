@@ -320,6 +320,9 @@ type Handler struct {
 	// requests counts the apps' requests under way, for the work that
 	// lets them go first (see sortAhead).
 	requests appRequests
+	// quickConnectRefusals logs why Quick Connect sign-ins and polls were
+	// refused.
+	quickConnectRefusals *quickConnectRefusals
 }
 
 // New returns the Jellyfin API handler.
@@ -372,6 +375,7 @@ func New(options Options) *Handler {
 	h.requests.ended = time.Now()
 	h.syncPlay = newSyncPlay(h.canPlay, h.writeSyncPlay, h.syncPlayConnected, func() time.Time { return h.now() }, options.Logger)
 	h.syncPlay.ended = h.groupEnded
+	h.quickConnectRefusals = newQuickConnectRefusals(options.Logger, func() time.Time { return h.now() })
 	h.listings = newListings(h.listVersions)
 	// The tags of the images that changed behind their address are given
 	// from the first listing (see imageStamps).
