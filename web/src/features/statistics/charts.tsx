@@ -1,4 +1,5 @@
-import { useRef } from 'react'
+import { useId, useRef, useState } from 'react'
+import { CaretDownIcon } from '@phosphor-icons/react'
 import type { MethodGroup } from '@/api'
 import { formatHour, formatSpan } from '@/format'
 import { useI18n } from '@/i18n'
@@ -33,7 +34,20 @@ const methodIndex: Record<MethodGroup, number> = {
 /** A chart's ground: a tile with no border. */
 const tile = 'rounded-panel bg-s1 px-5 py-4.5 max-md:px-4 max-md:py-4'
 
-export type BarItem = { key: string; label: string; detail: string; value: number }
+/** A line of a bar's panel: a name, and what it did. */
+export type BarLine = { key: string; label: string; detail: string }
+
+/**
+ * A thing compared: a label, a detail, its value; `lines`, when given, are listed in a panel under
+ * its bar, which its label opens and closes.
+ */
+export type BarItem = {
+  key: string
+  label: string
+  detail: string
+  value: number
+  lines?: readonly BarLine[]
+}
 
 /** Things compared by a value: a label and a detail above a bar as long as its share of the largest. */
 export function BarList({ items, label }: { items: readonly BarItem[]; label: string }) {
@@ -41,20 +55,61 @@ export function BarList({ items, label }: { items: readonly BarItem[]; label: st
   return (
     <ol aria-label={label} className="space-y-4">
       {items.map((item) => (
-        <li key={item.key}>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-            <span className="min-w-0 truncate text-control font-medium text-ink">{item.label}</span>
-            <span className="figures shrink-0 text-small text-ink-2">{item.detail}</span>
-          </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-s3" aria-hidden="true">
-            <div
-              className="h-full rounded-full"
-              style={{ width: `${(item.value / largest) * 100}%`, backgroundColor: seriesColor(0) }}
-            />
-          </div>
-        </li>
+        <BarRow key={item.key} item={item} share={item.value / largest} />
       ))}
     </ol>
+  )
+}
+
+/** A row of BarList; its label opens and closes the panel of its lines, when it has some. */
+function BarRow({ item, share }: { item: BarItem; share: number }) {
+  const [open, setOpen] = useState(false)
+  const panelId = useId()
+  const lines = item.lines ?? []
+  return (
+    <li>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        {lines.length > 0 ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={panelId}
+            onClick={() => setOpen(!open)}
+            className="focus-lit -mx-1 flex min-w-0 cursor-pointer items-center gap-1.5 rounded-control px-1 text-left text-control font-medium text-ink hover:text-link aria-expanded:[&>svg]:rotate-180"
+          >
+            <span className="min-w-0 truncate">{item.label}</span>
+            <CaretDownIcon
+              size="0.875rem"
+              aria-hidden="true"
+              className="shrink-0 text-ink-3 transition-transform duration-200 ease-nuit"
+            />
+          </button>
+        ) : (
+          <span className="min-w-0 truncate text-control font-medium text-ink">{item.label}</span>
+        )}
+        <span className="figures shrink-0 text-small text-ink-2">{item.detail}</span>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-s3" aria-hidden="true">
+        <div
+          className="h-full rounded-full"
+          style={{ width: `${share * 100}%`, backgroundColor: seriesColor(0) }}
+        />
+      </div>
+      {open && (
+        <ul
+          id={panelId}
+          aria-label={item.label}
+          className="mt-2 grid gap-x-6 gap-y-1 rounded-row bg-s1 px-3 py-2 text-small sm:grid-cols-2"
+        >
+          {lines.map((line) => (
+            <li key={line.key} className="flex min-w-0 items-baseline justify-between gap-x-3">
+              <span className="min-w-0 truncate text-ink">{line.label}</span>
+              <span className="figures shrink-0 text-ink-2">{line.detail}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
   )
 }
 

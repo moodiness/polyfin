@@ -1396,7 +1396,7 @@ The admin API serves the statistics, the history and the CSV, everyone's to admi
 - The statistics take `timeZone`, an IANA name such as `Europe/Paris`, UTC by default, which days, months and hours of the week are counted in. They answer `period`, `since` (null for all), `unit` (`day` or `month`), `plays`, `played`, `sent` (the bytes sent to the apps), and:
   - `users`: `id`, `name`, `plays`, `played`;
   - `buckets`: each day or month with playbacks, `start` as `YYYY-MM-DD`, `played`, and `users` (`id`, `played`);
-  - `movies`, `series`, `channels`: `id`, the latest `name`, `plays`, `users` (how many played it), `played`;
+  - `movies`, `series`, `channels`: `id`, the latest `name`, `plays`, `users` (how many played it), `played`, and, in everyone's statistics only, `byUser`: who played it, the one who played longest first, each with `id`, `name`, `shared`, `plays` and `played`. The guests of share links come as one line, `shared` true with an empty `id` and `name`;
   - `apps` (`name`, `shared`), `devices` (`name`, `app`, `shared`) and `methods` (`method`: `direct_play`, `direct_stream`, `video_conversion` for a conversion of the video, the audio too or not, `audio_conversion` for a conversion of the audio alone, `conversion` for the conversions kept before Polyfin told them apart, or empty when no report told), each with `plays` and `played`. `shared` is true for the app and device of guests' playbacks through share links, which the admin app names "Shared link" and "Web browser" in its language;
   - `hours`: 168 numbers, the seconds watched in each hour of the week from Monday 0:00;
   - `historyEnabled` and `historyDays`, the settings.

@@ -71,7 +71,7 @@ The "Clean the playback history" task, under **System › Schedule**, deletes th
 | Totals | **Hours watched**, **Playbacks**, **Users**, and the **Data sent** to the apps. |
 | **Hours watched per day** | Each day's column, split by user. For **All**, it becomes **Hours watched per month**, one column per month. |
 | **Hours watched per user** | Each user's hours. |
-| **Most played movies**, **Most played series**, **Most played channels** | Ten each, by hours watched. A channel counts its live playbacks and its Replay programmes. |
+| **Most played movies**, **Most played series**, **Most played channels** | Ten each, by hours watched. A channel counts its live playbacks and its Replay programmes. For everyone, click a title to list who played it and how many times; click again to close the list. The guests of share links show together as **Shared link**. |
 | **Apps**, **Devices** | The apps and devices played on. |
 | **How videos play** | The share of **Direct play**, **Remux** (repackaged), **Video conversion** and **Audio conversion**, and **Conversion** for the playbacks kept before Polyfin told them apart. |
 | **Busiest hours** | The hours watched at each hour of the week, in the browser's time zone. Each playback is spread over the hours it lasted. |
