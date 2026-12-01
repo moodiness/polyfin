@@ -80,6 +80,7 @@ The admin app is in English, French, German, Spanish, Italian and Brazilian Port
 | **Services** | **Tracking** | Your tracking services (see [Tracking services](tracking.md)) |
 | | **Notifications** | Your notification targets, with **Remind me before** and **Also show reminders on my apps** under them (see [Notifications](notifications.md)) |
 | | **Moonfin** | Moonfin's companion and the settings Moonfin's apps synced (see [Moonfin](moonfin.md)) |
+| | **Browser script** | The Polyfin button on IMDb, TMDB, Trakt, Letterboxd and TheTVDB, with **Install the browser script** (see [Browser script](browser-script.md)) |
 | **Import** | **Import from another server** | Your watch history from a Jellyfin, Emby or Plex server, or Letterboxd (see [Importing your own watch history](moving-to-polyfin.md#importing-your-own-watch-history)) |
 | | **Import from an app** | Your watch history from an app such as Stremio or Nuvio (see [Importing from an app](moving-to-polyfin.md#importing-from-an-app)) |
 
