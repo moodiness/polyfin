@@ -123,6 +123,10 @@ type historyEntryJSON struct {
 	// Sent is the bytes sent to the app, 0 when none passed through
 	// Polyfin or they were not counted.
 	Sent int64 `json:"sent"`
+	// Linked is true when the item's page opens in the web player for
+	// the user reading: the web player is served and the user reaches the
+	// item, as for the titles of Recent activity (see reachedTitles).
+	Linked bool `json:"linked"`
 }
 
 type historyConvertedJSON struct {
@@ -299,6 +303,11 @@ func (s statisticsRoutes) history(w http.ResponseWriter, r *http.Request) {
 		s.h.internalError(w, r, err)
 		return
 	}
+	ids := make([]accounts.ID, 0, len(entries))
+	for _, e := range entries {
+		ids = append(ids, e.Title.Item)
+	}
+	reached := s.h.reachedItems(r.Context(), sessionFrom(r.Context()).User, ids, "The titles of the playback history could not be found")
 	items := make([]historyEntryJSON, 0, len(entries))
 	for _, e := range entries {
 		item := historyItemJSON{ID: e.Title.Item.String(), Kind: e.Title.Kind, Name: e.Title.Name}
@@ -310,7 +319,7 @@ func (s statisticsRoutes) history(w http.ResponseWriter, r *http.Request) {
 		}
 		entry := historyEntryJSON{ID: e.ID, User: historyUserJSON{ID: e.User.String(), Name: e.UserName}, Item: item, App: e.App,
 			Device: e.Device, StartedAt: e.Started.UTC(), EndedAt: e.Ended.UTC(), Played: secondsOf(e.Played),
-			Position: secondsOf(e.Position), Method: e.Method, Shared: e.Shared, Sent: e.Sent}
+			Position: secondsOf(e.Position), Method: e.Method, Shared: e.Shared, Sent: e.Sent, Linked: reached[e.Title.Item]}
 		if c := e.Converted; c != nil {
 			entry.Converted = &historyConvertedJSON{Video: c.Video, Audio: c.Audio}
 		}

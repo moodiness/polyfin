@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import {
   fetchHistory,
   fetchStatistics,
+  fetchStatus,
   fetchUsers,
   historyExportUrl,
   queryKeys,
@@ -26,6 +27,7 @@ import {
   formatSpan,
 } from '@/format'
 import { useI18n } from '@/i18n'
+import { webPlayerInPlace, webPlayerLink, webPlayerPath } from '@/jellyfinApps'
 import {
   Badge,
   Block,
@@ -316,6 +318,12 @@ function History({
       return loaded < last.total ? loaded : undefined
     },
   })
+  const status = useQuery({
+    queryKey: queryKeys.status,
+    queryFn: ({ signal }) => fetchStatus(signal),
+  })
+  // The web player's links name the server; the API tells which titles the reader reaches.
+  const serverId = status.data?.serverId ?? null
   const entries = history.data?.pages.flatMap((page) => page.items) ?? []
   if (hideEmpty && !history.isError && entries.length === 0) return null
   return (
@@ -336,7 +344,19 @@ function History({
               return (
                 <Row
                   key={entry.id}
-                  title={name}
+                  title={
+                    entry.linked && serverId !== null ? (
+                      <a
+                        {...webPlayerLink(webPlayerInPlace())}
+                        href={`${webPlayerPath}#/details?${new URLSearchParams({ id: entry.item.id, serverId })}`}
+                        className="focus-lit rounded-control text-link underline decoration-link/40 underline-offset-4 hover:decoration-link"
+                      >
+                        {name}
+                      </a>
+                    ) : (
+                      name
+                    )
+                  }
                   titleAside={
                     entry.shared ? (
                       <span title={text.sharedHelp}>

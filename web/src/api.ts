@@ -6567,6 +6567,8 @@ export type HistoryEntry = {
   shared: boolean
   /** Bytes sent to the app; 0 when none passed through Polyfin, or they were not counted. */
   sent: number
+  /** Whether its title opens in the web player for the reader: served, and the title reached. */
+  linked: boolean
 }
 
 export type HistoryPage = { items: HistoryEntry[]; total: number }
