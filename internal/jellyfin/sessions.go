@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"net/url"
@@ -120,13 +121,18 @@ func (h *Handler) quickConnectInitiate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, newQuickConnectResult(request))
 }
 
+// quickConnectConnect answers an app's poll of its request. One that waits
+// for its approval is no refusal; an unknown secret, or a poll while Quick
+// Connect is off, is, and is logged (see quickConnectRefusals).
 func (h *Handler) quickConnectConnect(w http.ResponseWriter, r *http.Request) {
 	if !h.Accounts.Settings().QuickConnectEnabled {
+		h.quickConnectRefusals.poll(r, refusedOff)
 		writeJSON(w, http.StatusUnauthorized, quickConnectDisabled)
 		return
 	}
 	request, err := h.QuickConnect.BySecret(query(r, "secret"))
 	if err != nil {
+		h.quickConnectRefusals.poll(r, refusedExpired)
 		writeJSON(w, http.StatusNotFound, "Unknown secret")
 		return
 	}
@@ -199,7 +205,8 @@ func (h *Handler) quickConnectAuthorize(w http.ResponseWriter, r *http.Request) 
 // network error is not refused; that of one of Silo's apps signs in once
 // (see quickconnect.Store.Redeem). And no device signs in once the
 // approver's account was signed out everywhere (see
-// quickconnect.Store.Withdraw).
+// quickconnect.Store.Withdraw). Each refusal is logged with its reason
+// (see quickConnectRefusals).
 func (h *Handler) authenticateWithQuickConnect(w http.ResponseWriter, r *http.Request) {
 	c := readCredentials(r, h.Accounts.Settings().LegacyAuthorization)
 	var body struct{ Secret string }
@@ -208,16 +215,19 @@ func (h *Handler) authenticateWithQuickConnect(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if !h.Accounts.Settings().QuickConnectEnabled {
+		h.quickConnectRefusals.signIn(r, c, refusedOff, "")
 		writeJSON(w, http.StatusUnauthorized, quickConnectDisabled)
 		return
 	}
 	request, err := h.QuickConnect.BySecret(body.Secret)
-	if err != nil || request.State != quickconnect.Approved || request.SignedIn != "" && request.SignedIn != c.DeviceID {
+	if reason := signInRefusal(request, err, c.DeviceID); reason != "" {
+		h.quickConnectRefusals.signIn(r, c, reason, "")
 		processingError(w, http.StatusNotFound)
 		return
 	}
 	user, err := h.Accounts.User(r.Context(), *request.User)
 	if errors.Is(err, accounts.ErrNotFound) {
+		h.quickConnectRefusals.signIn(r, c, refusedRemoved, "")
 		processingError(w, http.StatusNotFound)
 		return
 	}
@@ -226,17 +236,22 @@ func (h *Handler) authenticateWithQuickConnect(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if user.Refused(h.now()) {
+		h.quickConnectRefusals.signIn(r, c, refusedAccount, user.Name)
 		processingError(w, http.StatusForbidden)
 		return
 	}
 	// The approval came from where the approver may connect (see
 	// authorized); the app signing in must be too.
 	if h.signInRefusedRemote(w, r, user) {
+		h.quickConnectRefusals.signIn(r, c, refusedNetwork, user.Name)
 		return
 	}
 	// Redeemed last, so that a refused account leaves it as it was; it
-	// decides between devices that race with one secret.
+	// decides between devices that race with one secret, and the request
+	// is read again to tell why one lost.
 	if _, err := h.QuickConnect.Redeem(body.Secret, c.DeviceID); err != nil {
+		request, err := h.QuickConnect.BySecret(body.Secret)
+		h.quickConnectRefusals.signIn(r, c, cmp.Or(signInRefusal(request, err, c.DeviceID), refusedDevice), user.Name)
 		processingError(w, http.StatusNotFound)
 		return
 	}

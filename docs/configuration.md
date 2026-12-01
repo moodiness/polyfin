@@ -124,6 +124,12 @@ At the `info` level, Polyfin logs each Jellyfin endpoint an app calls that it do
 - at most once an hour per endpoint;
 - without the request's identifiers, query or token.
 
+It also logs each Quick Connect sign-in it refuses, and each poll it refuses, of a request it no longer holds or while Quick Connect is off, as `A Quick Connect sign-in was refused` or `A Quick Connect poll was refused` (see [When a device keeps showing its code](jellyfin-compatibility.md#when-a-device-keeps-showing-its-code)):
+
+- with the reason, the app's and device's names, the address and, once known, the user;
+- at most once a minute per reason and address, an IPv6 /64 counted as one address;
+- without the secret or the code.
+
 ### Data folder
 
 `POLYFIN_DATA_DIR` holds these folders:
