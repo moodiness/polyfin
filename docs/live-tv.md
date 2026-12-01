@@ -483,6 +483,17 @@ Many guides list the same channel for several countries, so the candidates are r
 4. **Programmes:** within a guide, the guide channel with the most distinct programme titles in the window kept wins. A placeholder repeating one title ("No Data", or "Name 4K" advertising itself) loses to a real guide.
 5. **List order:** the first one listed wins.
 
+#### Channels that share a guide channel
+
+Several channels can take their programmes from one guide channel, such as a list's quality variants that share a `tvg-id` in categories by quality, which **Merge quality variants** keeps apart (see [Merged channels](iptv.md#merged-channels)), or a channel two catalogs, or two sections of one, list under identifiers of their own.
+
+- **Guide:** each of these channels shows the programmes on its own row.
+- **On Now and the other recommended programmes:** jellyfin-web shows them as cards without a channel name, on its home and its Live TV page, and apps play the card's channel. So a programme is listed once, on the first of these channels that plays: in On Now a favorite one first, then by number. It is the same programme the guide shows on that channel's row.
+- **Channels passed over:** an IPTV channel whose streams were all found dead or silent, while they are left out (see [Stream health](iptv.md#stream-health)). Also a channel whose last play found no stream that plays, for 6 hours or until it plays. A refusal by the provider, a silence, a start another stream replaced or the server converting as many videos as it may does not count, as for stream health. A play that failed only for what one user may play, such as a conversion, their quality group, or a server addon listing the channel's streams that they do not use, passes the channel over for that user alone.
+- **Before any play:** a channel counts as playing. The first play of a dead one fails once, then the programme moves to the next one. What plays found is kept in memory: after a restart, only IPTV stream health is known.
+- **None plays:** the first one keeps the programme.
+- **Hidden channels:** a channel the user's channel rule hides, or one turned off, never carries it.
+
 #### Logos from the guide
 
 A channel whose catalog or line-up gives no logo, such as a tuner's, shows the icon of the guide channel it is mapped to. Polyfin keeps the logo the source, or the administrator, gives.
@@ -505,7 +516,7 @@ The **Guide mapping** page lists the catalog's channels with their mapping: all,
 XMLTV programmes appear wherever Native EPG programmes do, with the same filters: the programme listings, recommended programmes, searches, a programme's details, and the programme each channel airs now.
 
 - **Categories:** a guide category such as "Movie", "News" or "Sports" marks programmes as a Native EPG genre does.
-- **Recommended programmes:** those airing now are listed by channel number, those to come by start time.
+- **Recommended programmes:** those airing now are listed by channel number, those to come by start time. A programme of channels that share a guide channel is listed once (see [Channels that share a guide channel](#channels-that-share-a-guide-channel)).
 - **Reading:** XMLTV programmes are read from the guide when asked. A guide page reads only its channels' programmes. A listing by start time, such as the upcoming rows of the Live TV page, reads no further than it shows.
 - **Storage:** XMLTV programmes are not stored apart from the guide. A programme opened by its identifier, by an app that listed it before a restart, is found in an index of the guides' programmes kept in memory, about 5 MB for 170,000 programmes on mapped channels. The first lookup that needs it builds it, and the first after a guide download or a mapping change builds it again. An identifier of no programme is answered from it too.
 - **Images:** a programme's image, its guide's `icon`, is relayed for the programmes listed in the last day, as images are served without signing in.
@@ -528,6 +539,7 @@ So what airs now never waits for an addon:
 - **What it lacks:** a catalog never read yet, a day's Native EPG guide not read yet, or a catalog whose addon does not answer. Polyfin reads them in the background, and they show from the next load of the page, once read.
 - **Other pages:** the guide, the list of channels and the Live TV page's other rows still wait for a catalog or a guide day not read yet, as before.
 - **How much it reads:** the programmes airing now on the first channels by number only, favorite channels first: 200 of them, or four times as many as the section shows when that is more. Only the channels shown are recorded.
+- **Shared guide channels:** a programme of channels that share a guide channel shows once, on one that plays, a favorite one first (see [Channels that share a guide channel](#channels-that-share-a-guide-channel)).
 
 Which channels it lists, and in what order:
 

@@ -295,6 +295,11 @@ type GuideQuery struct {
 	// now on the home screen, which jellyfin-web waits for before it
 	// fills any of its rows, answers at once however slow an addon is.
 	Kept bool
+	// OneTwin lists an XMLTV programme once among the channels mapped to
+	// its guide channel: on the first one that plays, those of First
+	// first, then by number (see livetwins.go). Apps show recommended
+	// programmes as cards without a channel name, and play their channel.
+	OneTwin bool
 }
 
 // Guide lists the programmes of the user's channels that q asks for, by
@@ -397,6 +402,15 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 		})
 	}
 	_ = group.Wait()
+	// The twins of a listing of each programme once (see livetwins.go):
+	// which of them carries its guide channel's programmes is decided for
+	// the channels a part of the listing reads only.
+	var shared *twins
+	if q.OneTwin {
+		if shared, err = s.twinsOf(ctx, v, user, byStremioID, native, q.First); err != nil {
+			return nil, err
+		}
+	}
 	// The channels Polyfin airs have programmes over the days the guides
 	// span.
 	airsFrom, airsTo := from, to
@@ -408,7 +422,9 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 	}
 	// listed lists the programmes of channels, a part of byStremioID: their
 	// Native EPG programmes, then those of their XMLTV guides, then those of
-	// the channels Polyfin airs.
+	// the channels Polyfin airs. The XMLTV programmes of the channels with
+	// Native EPG programmes, and of twins that leave theirs to another,
+	// are not listed.
 	listed := func(channels map[string]Item, guideQuery GuideQuery) ([]Item, error) {
 		var programs []Item
 		for _, program := range natives {
@@ -416,12 +432,15 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 				programs = append(programs, program)
 			}
 		}
+		skip, err := shared.skip(ctx, channels, native)
+		if err != nil {
+			return nil, err
+		}
 		var guided []Item
-		var err error
 		if guideQuery.Limit <= 0 && to.Sub(from) <= airingSpan {
-			guided, err = s.airingGuidePrograms(ctx, v, channels, native, from, to, keep)
+			guided, err = s.airingGuidePrograms(ctx, v, channels, skip, from, to, keep)
 		} else {
-			guided, err = s.guidePrograms(ctx, v, channels, native, guideQuery, keep)
+			guided, err = s.guidePrograms(ctx, v, channels, skip, guideQuery, keep)
 		}
 		if err != nil {
 			return nil, err

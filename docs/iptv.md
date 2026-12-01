@@ -174,6 +174,7 @@ With **Merge quality variants**, entries of a category with the same name become
 - Streams are ordered best quality first: 4K, UHD, FHD, HD, SD, then the others.
 - A merged channel's details offer one version per turned-on stream, best first.
 - Playing it tries them in order, past those that fail, up to **Versions tried when one does not work**. Only streams that fit the user's quality group are tried (see [Playback](playback.md)).
+- Variants in different categories, such as groups by quality, stay apart. On Now lists their programme once, on one that plays (see [Channels that share a guide channel](live-tv.md#channels-that-share-a-guide-channel)).
 
 **Compared with Jellyfin**
 

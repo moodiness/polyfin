@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"strings"
 	"time"
 
@@ -152,6 +153,34 @@ func streamHealth(address, checked string, h health, now time.Time) StreamHealth
 		}
 	}
 	return result
+}
+
+// DeadChannels reports which of the channels items, by item identifier,
+// play nothing now: those of a line-up with turned-on streams that are all
+// left out of them as found dead or silent (see Streams), until their
+// backoff ends.
+func (s *Service) DeadChannels(ctx context.Context, items []accounts.ID) (map[accounts.ID]bool, error) {
+	rows, err := s.db.Query(ctx, `SELECT l.item_id, coalesce(s.custom_url, e.url), coalesce(s.health_url, ''), s.failure, s.failed_at, s.failures
+		FROM iptv_lineup l JOIN iptv_streams s ON s.addon_id = l.addon_id AND s.channel_id = l.id
+		LEFT JOIN iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
+		WHERE l.item_id = ANY($1::uuid[]) AND s.enabled AND (s.custom_url IS NOT NULL OR e.url IS NOT NULL)`, items)
+	if err != nil {
+		return nil, err
+	}
+	dead, playing := map[accounts.ID]bool{}, map[accounts.ID]bool{}
+	now := s.now()
+	var item accounts.ID
+	var address, checked string
+	var h health
+	_, err = pgx.ForEachRow(rows, []any{&item, &address, &checked, &h.failure, &h.failedAt, &h.failures}, func() error {
+		if checked != addressHash(address) || !h.hidden(now) {
+			playing[item] = true
+		}
+		dead[item] = true
+		return nil
+	})
+	maps.DeleteFunc(dead, func(item accounts.ID, _ bool) bool { return playing[item] })
+	return dead, err
 }
 
 // ForgetStreamHealth clears what is known of the health of the streams of
