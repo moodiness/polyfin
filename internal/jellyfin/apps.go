@@ -1,11 +1,13 @@
 package jellyfin
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
@@ -83,13 +85,15 @@ type SearchHintResult struct {
 const hintLimit = 50
 
 // searchHints answers Jellyfin's search hints from the search /Items
-// answers: the movies and series the user's addons find, then the
-// episodes Polyfin knows by name (see library.Service.SearchEpisodes),
-// then the people credited in titles the user reaches, each within the
-// user's view and restrictions. Jellyfin ranks every kind together by how
-// well it matches; addons rank their own results. parentId, and the
-// isMovie, isSeries, isNews, isKids and isSports filters, which are about
-// programmes, are read and left unused.
+// answers: the movies and series the user's addons find, then the other
+// videos and folders they find, then the episodes Polyfin knows by name
+// (see library.Service.SearchEpisodes), then music, then the people
+// credited in titles the user reaches, each within the user's view and
+// restrictions. The searches run together, so that the hints take the
+// time of the slowest, not of all of them. Jellyfin ranks every kind
+// together by how well it matches; addons rank their own results.
+// parentId, and the isMovie, isSeries, isNews, isKids and isSports
+// filters, which are about programmes, are read and left unused.
 func (h *Handler) searchHints(w http.ResponseWriter, r *http.Request) {
 	b := bindErrors{}
 	start, _ := b.int32(r, "startIndex")
@@ -115,41 +119,56 @@ func (h *Handler) searchHints(w http.ResponseWriter, r *http.Request) {
 		count = max(start, 0) + limit
 	}
 	keep := itemTypeFilter(r)
-	var found []library.Item
+	ctx := r.Context()
+	var titles, episodes, music, credited []library.Item
+	var titlesErr, episodesErr, musicErr, creditedErr error
+	var searches sync.WaitGroup
 	if media {
 		if kinds := searchKinds(keep); len(kinds) > 0 {
-			titles, err := h.Library.Search(r.Context(), user, term, kinds, count)
-			if err != nil {
-				h.browseError(w, r, err)
-				return
-			}
-			found = append(found, titles...)
+			searches.Go(func() {
+				defer recoverInto(h.Logger, &titlesErr, "A title search ended on a panic")
+				titles, titlesErr = h.Library.Search(ctx, user, term, kinds, count)
+				// Movies and series come before the other videos and
+				// folders, those of addons of videos found by the same
+				// words.
+				slices.SortStableFunc(titles, func(a, b library.Item) int { return cmp.Compare(otherHint(a), otherHint(b)) })
+			})
 		}
 		if keep(library.Item{Kind: library.KindEpisode}) {
-			episodes, err := h.Library.SearchEpisodes(r.Context(), user, term, count)
-			if err != nil {
-				h.internalError(w, r, err)
-				return
-			}
-			found = append(found, episodes...)
+			searches.Go(func() {
+				defer recoverInto(h.Logger, &episodesErr, "An episode search ended on a panic")
+				episodes, episodesErr = h.Library.SearchEpisodes(ctx, user, term, count)
+			})
 		}
 		if kinds := musicSearchKinds(keep); len(kinds) > 0 {
-			music, err := h.Library.SearchMusic(r.Context(), user, term, kinds, count)
-			if err != nil {
-				h.browseError(w, r, err)
-				return
-			}
-			found = append(found, music...)
+			searches.Go(func() {
+				defer recoverInto(h.Logger, &musicErr, "A music search ended on a panic")
+				music, musicErr = h.Library.SearchMusic(ctx, user, term, kinds, count)
+			})
 		}
 	}
 	if people && keep(library.Item{Kind: library.KindPerson}) {
-		credited, _, err := h.Library.People(r.Context(), user, library.PeopleQuery{NameContains: term, Limit: count})
-		if err != nil {
-			h.internalError(w, r, err)
-			return
-		}
-		found = append(found, credited...)
+		searches.Go(func() {
+			defer recoverInto(h.Logger, &creditedErr, "A people search ended on a panic")
+			credited, _, creditedErr = h.Library.People(ctx, user, library.PeopleQuery{NameContains: term, Limit: count})
+		})
 	}
+	searches.Wait()
+	switch {
+	case titlesErr != nil:
+		h.browseError(w, r, titlesErr)
+		return
+	case episodesErr != nil:
+		h.internalError(w, r, episodesErr)
+		return
+	case musicErr != nil:
+		h.browseError(w, r, musicErr)
+		return
+	case creditedErr != nil:
+		h.internalError(w, r, creditedErr)
+		return
+	}
+	found := slices.Concat(titles, episodes, music, credited)
 	found = slices.DeleteFunc(found, func(item library.Item) bool { return !keep(item) })
 	hints := make([]SearchHint, 0, len(found))
 	badges := h.posterBadges(r.Context(), found)
@@ -162,6 +181,15 @@ func (h *Handler) searchHints(w http.ResponseWriter, r *http.Request) {
 		hints = hints[:min(limit, len(hints))]
 	}
 	writeJSON(w, http.StatusOK, SearchHintResult{SearchHints: hints, TotalRecordCount: total})
+}
+
+// otherHint is 1 for an item a search hint lists after the movies and
+// series: another video or a folder, as addons of videos list, else 0.
+func otherHint(item library.Item) int {
+	if item.Kind == library.KindMovie || item.Kind == library.KindSeries {
+		return 0
+	}
+	return 1
 }
 
 // searchHint describes an item as a search hint, with the artwork its

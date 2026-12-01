@@ -133,7 +133,9 @@ func (h *Handler) studioImageTags(ctx context.Context, name string) map[string]s
 // user's favorites only, or none of them, with isFavorite, in pages of
 // startIndex and limit, all of them without a limit. Each is described as
 // Jellyfin describes a studio, with the counts of its movies and series
-// among those titles, and the tags of its logo's images.
+// among those titles, and the tags of its logo's images. A search, which
+// jellyfin-web's search page sends with every term and waits for, reads
+// only the catalog pages kept (see library.WithKeptOnly), asking no addon.
 func (h *Handler) studios(w http.ResponseWriter, r *http.Request) {
 	b := bindErrors{}
 	start, limit := b.paging(r, -1)
@@ -143,12 +145,16 @@ func (h *Handler) studios(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	studios, err := h.Library.Studios(r.Context(), user, parent)
+	term := strings.ToLower(strings.TrimSpace(query(r, "searchTerm")))
+	ctx := r.Context()
+	if term != "" {
+		ctx = library.WithKeptOnly(ctx)
+	}
+	studios, err := h.Library.Studios(ctx, user, parent)
 	if err != nil {
 		h.browseError(w, r, err)
 		return
 	}
-	term := strings.ToLower(strings.TrimSpace(query(r, "searchTerm")))
 	inRange := letterRange(r)
 	studios = slices.DeleteFunc(studios, func(s library.Studio) bool {
 		name := strings.ToLower(s.Name)

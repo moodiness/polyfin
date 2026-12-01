@@ -179,7 +179,7 @@ A movie is out at home:
 
 ### Until it is out
 
-- **Hidden:** the movie is left out of libraries, home rows, searches, similar titles and person pages, as a title the user hid is.
+- **Hidden:** the movie is left out of libraries, home rows, searches, similar titles and person pages, as a title the user hid is. A search for its name finds nothing of it.
 - **Smart lists:** those with a **Home release** rule of upcoming titles list it (see [Home release rule](#home-release-rule)). The day it is out is its premiere date, and comes first in its overview: "Out at home on 2026-11-20.".
 - **Opening it:** it still opens by its identifier, from such a list or a link, with that day in its overview.
 - **Playing it:** it has no version, and its addons are not asked for streams. It does not play: jellyfin-web says "Playback of this media is not allowed.".
