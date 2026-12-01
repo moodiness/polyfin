@@ -191,6 +191,22 @@ Each source has its own page, titled with the source's name and kind: **M3U play
 - While **Live TV channels** is off, the four Live TV sections are hidden: **Categories**, **Channels**, **Guides** and **Guide mapping**.
 - **Content › Live TV** also lists each IPTV source's channel counts; its row opens the source's **Channels**.
 
+### Editing the address or the account
+
+**Edit the address** (an M3U playlist) and **Edit the account** (an Xtream Codes account) change the source's name, its list or account, and its user agent. A list's or an account's address may hold your login. Polyfin never sends it to the browser whole: the page and the form only get its scheme and host, such as `https://lists.example/…`.
+
+| Field | What it shows | Left empty |
+|---|---|---|
+| **Playlist address** (**Playlist address or file** for administrators) | The current address, as `https://lists.example/…`, as the field's placeholder and under it | Keeps the current address |
+| **Server address** | The current server, as `https://tv.example:8080/…`, as the field's placeholder and under it | Keeps the current server |
+| **Username** | Nothing, as it is never shown | Keeps the current username |
+| **Password** | Nothing, as it is never shown | Keeps the current password |
+
+- **Typing replaces:** a new address, server, username or password replaces the current one. Polyfin reads the list or the account with it first, and keeps it only if it can be read.
+- **Each Xtream field on its own:** a new password alone, after the provider changed it, keeps the server and the username.
+- **Shown whole:** a list that is a file of the server, and an [HDHomeRun tuner](#hdhomerun-tuners)'s **Tuner address**, hold no login. Their field holds the whole path or address, to change as it is.
+- **Not given back:** the admin app never shows a saved address in full. Keep the one your provider gave you if you need it elsewhere.
+
 ### Summary
 
 The **Summary** shows the counts, movies and series included, and the last and next download.
@@ -290,7 +306,7 @@ A source behaves as an installed addon with one TV catalog:
 - Its channels play, record, and follow the **Live TV** permission, quality groups, parental control and allowed hours as any channel (see [Users](users.md) and [Live TV](live-tv.md)).
 - Its streams always reach apps through Polyfin: their addresses hold the account, so no app is sent to them, unless **Send apps to the source** is **Everyone** in **Settings › Playback** (see [Who is sent to the source](playback.md#who-is-sent-to-the-source)). **No one** relays the addons' plays too, administrators' included: a provider account that may only be used from one address then sees only the server's, for every play, at the cost of the server's bandwidth.
 - **Edit the account** renames it, and changes its address, login or user agent.
-- A new address or user agent is fetched first. A password left empty keeps the current one.
+- A new address or user agent is fetched first. What an edit leaves empty, the address, the server, the username or the password, keeps the current one (see [Editing the address or the account](#editing-the-address-or-the-account)).
 
 ## Refreshing
 

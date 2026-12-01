@@ -43,11 +43,12 @@ const languages = ['en', 'de']
 const stepLanguages = ['en', 'de', 'fr', 'es', 'it', 'pt-BR']
 const stepWidths = [1440, 1024, 768, 390]
 /**
- * The states a visit never reaches, each a page and what to do on it once it has settled. `act`
- * returns findings when it cannot reach the state; `check`, run in the page once it has settled
- * again, findings of its own. The page's usual checks follow, on the state. `widths`, when set,
- * the only widths of `stepWidths` the step is taken at; `expected`, when set, tells the console
- * errors the step causes on purpose.
+ * The states a visit never reaches, each a page and what to do on it once it has settled. `act`,
+ * given the page and the stage, returns findings when it cannot reach the state; `check`, run in
+ * the page once it has settled again, findings of its own. The page's usual checks follow, on the
+ * state. `widths` and `languages`, when set, the only widths of `stepWidths` and languages of
+ * `stepLanguages` the step is taken at; `expected`, when set, tells the console errors the step
+ * causes on purpose.
  */
 const steps = [
   {
@@ -146,6 +147,76 @@ const steps = [
     },
     check: updatedPageShown,
     expected: (error) => goneFile.test(error.source) && /\b404\b/.test(error.text),
+  },
+  {
+    // Edit the account on an Xtream account with its password alone, as its hint invites: it
+    // saves, the server and the username kept. The demo account's own password, so that its lists
+    // stay readable for the other pages; once is enough.
+    name: 'Xtream password alone',
+    url: '/sources',
+    widths: [1440],
+    languages: ['en'],
+    async act(page, stage) {
+      const opened = await page.evaluate(() => {
+        const row = [...document.querySelectorAll('main a[href*="/sources/shared/"]')].find(
+          (link) => link.textContent.includes('Coastline Plus'),
+        )
+        row?.click()
+        return row !== undefined
+      })
+      if (!opened) return [{ kind: 'step', detail: 'no row for the Xtream account Coastline Plus' }]
+      const more = await page.waitForSelector(
+        'main button[aria-haspopup="menu"][aria-label*="Coastline Plus"]',
+        { timeout: 5000 },
+      )
+      await more.click()
+      // Its menu, the one the button controls (every menu of the page is there, hidden while
+      // closed), starts with Edit. The menu and the dialog still move as they open: their buttons
+      // are clicked in the page, which does not wait for them to settle.
+      const menu = await more.evaluate((button) => button.getAttribute('aria-controls'))
+      const edit = await page.waitForSelector(`[id="${menu}"]:not([hidden]) [role^="menuitem"]`, {
+        timeout: 3000,
+      })
+      await edit.evaluate((item) => item.click())
+      const password = await page.waitForSelector('dialog[open] input[type="password"]', {
+        timeout: 3000,
+      })
+      await password.type(stage.demo.xtream.password)
+      // The edit sends the name and the password alone: the server keeps the server and the
+      // username.
+      const saving = page.waitForRequest(
+        (request) =>
+          request.method() === 'PATCH' &&
+          /\/admin\/api\/scopes\/shared\/iptv\/[^/]+$/.test(request.url()),
+        { timeout: 5000 },
+      )
+      await page.$eval('dialog[open] button[type="submit"]', (save) => save.click())
+      const body = JSON.parse((await saving).postData() ?? '{}')
+      if (
+        Object.keys(body).sort().join() !== 'name,password' ||
+        body.password !== stage.demo.xtream.password
+      ) {
+        return [
+          {
+            kind: 'step',
+            detail: `the edit sent ${Object.keys(body).sort().join(', ')}, not the name and the password alone`,
+          },
+        ]
+      }
+      // Saved, the dialog closes once the account is read again; refused, it stays with the error.
+      await page.waitForFunction(
+        () =>
+          !document.querySelector('dialog[open]') ||
+          document.querySelector('dialog[open] [role="alert"]'),
+        { timeout: 20000 },
+      )
+      const refused = await page.evaluate(
+        () => document.querySelector('dialog[open] [role="alert"]')?.textContent ?? null,
+      )
+      if (refused !== null) {
+        return [{ kind: 'step', detail: `the password alone was not saved: ${refused}` }]
+      }
+    },
   },
 ]
 /** Statistics' own file, which the step `page file gone` answers with a 404. */
@@ -398,6 +469,7 @@ class Sweep {
       page.on('dialog', (dialog) => dialog.accept())
       for (const step of steps) {
         if (step.widths && !step.widths.includes(width)) continue
+        if (step.languages && !step.languages.includes(language)) continue
         await this.visit(page, { role: role.name, width, language }, step.url, step)
       }
     } finally {
@@ -444,8 +516,11 @@ class Sweep {
     // The admin API's GETs of the page loaded, not of the one before, until it settles.
     const sent = new Map()
     let counting = false
+    // Only the page's own load counts: a step's navigations within the app, and what its changes
+    // fetch again, come after the page settled.
+    let settled = false
     const onNavigated = (frame) => {
-      if (frame === page.mainFrame()) counting = true
+      if (frame === page.mainFrame() && !settled) counting = true
     }
     const onRequest = (request) => {
       if (!['eventsource', 'websocket'].includes(request.resourceType())) pending.add(request)
@@ -477,9 +552,10 @@ class Sweep {
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       counting = false
+      settled = true
       await rest(page)
       if (step) {
-        const failed = await step.act(page)
+        const failed = await step.act(page, this.stage)
         if (failed) found.push(...failed)
         // A moment for the change to start its transitions, which rest then waits for.
         await new Promise((resolve) => setTimeout(resolve, 100))

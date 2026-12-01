@@ -379,6 +379,8 @@ const iptv = {
       addressOrFile: 'Guide address or file',
       addressOrFileHint:
         'Plain or compressed (.gz) XMLTV file, by its address or its path on the server. At most 10 guides.',
+      keptHint:
+        'A saved guide keeps its address: to change it, add the new address, then remove the old guide. Channels mapped to the old guide by hand go back to automatic mapping.',
       tooMany: 'This catalog has 10 guides: remove one to add another.',
       add: 'Add',
       remove: 'Remove',

@@ -101,6 +101,8 @@ const sources = {
       `${name}: the manifest was downloaded again, and the rest is asked for again as it is needed.`,
     replace: 'Replace the address',
     newManifestUrl: 'New manifest address',
+    savedManifest: (shown: string) =>
+      `The current address, ${shown}, is kept until you replace it.`,
     replaceHint:
       'Use this after reconfiguring the addon on its configure page. Its libraries are kept, and its version lists are forgotten, so that each title asks it again.',
     replaceSubmit: 'Replace',
@@ -211,7 +213,11 @@ const sources = {
     serverHint: 'For example https://server:8080, as your provider gives it.',
     username: 'Username',
     password: 'Password',
-    keepHint: 'Leave empty to keep the current one.',
+    savedAddress: (shown: string) =>
+      `The current address, ${shown}, may contain your login, so it is never shown in full. Leave this field empty to keep it, or type a new one to replace it.`,
+    savedServer: (shown: string) =>
+      `The current server, ${shown}, is never shown in full, as the account’s address holds its login. Leave this field empty to keep it, or type a new one to replace it.`,
+    usernameKeepHint: 'Leave empty to keep the current username, which is never shown.',
     passwordKeepHint: 'Leave empty to keep the current password.',
     userAgent: 'User agent (optional)',
     userAgentHint:

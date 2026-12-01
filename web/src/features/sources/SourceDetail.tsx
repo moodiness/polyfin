@@ -815,7 +815,8 @@ function libraryChangesNote(
 /**
  * A new manifest address for a Stremio or music addon, keeping its libraries: Replace the address,
  * and the new install link of Once configured, which gives its own label and help, the actions
- * beside Replace, their failure, and the label of the button that closes it.
+ * beside Replace, their failure, and the label of the button that closes it. The field names the
+ * current address as the server shows it, shortened, kept until a new one is typed.
  */
 function ReplaceForm({
   scope,
@@ -857,7 +858,7 @@ function ReplaceForm({
     <form onSubmit={submit} noValidate className="flex flex-col gap-5">
       <Field
         label={label ?? text.newManifestUrl}
-        help={help ?? `${text.replaceHint} ${t.sourceAdd.manifestUrlHint}`}
+        help={`${text.savedManifest(addon.manifestUrl)} ${help ?? `${text.replaceHint} ${t.sourceAdd.manifestUrlHint}`}`}
         error={replace.isError ? errorMessage(t, replace.error) : undefined}
       >
         <TextInput
@@ -868,7 +869,7 @@ function ReplaceForm({
             replace.reset()
             setManifestUrl(value)
           }}
-          placeholder={t.sourceAdd.manifestUrlPlaceholder}
+          placeholder={addon.manifestUrl}
           autoComplete="off"
           spellCheck={false}
           autoFocus
@@ -877,7 +878,12 @@ function ReplaceForm({
         />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary" loading={replace.isPending}>
+        <Button
+          type="submit"
+          variant="primary"
+          loading={replace.isPending}
+          disabled={manifestUrl.trim() === ''}
+        >
           {text.replaceSubmit}
         </Button>
         {actions}

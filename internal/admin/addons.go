@@ -216,12 +216,17 @@ func (h *handler) usedByChanged(ctx context.Context, addon addons.Addon) {
 // credentials; how many entries its list has, how it was last fetched and
 // when it is fetched again; its import options and its line-up's counts.
 type sourceJSON struct {
-	Address   string     `json:"address"`
-	Channels  int        `json:"channels"`
-	CheckedAt *time.Time `json:"checkedAt"`
-	FetchedAt *time.Time `json:"fetchedAt"`
-	NextAt    *time.Time `json:"nextAt"`
-	Error     string     `json:"error"`
+	Address string `json:"address"`
+	// AddressWhole tells an Address shown as it is stored, which holds no
+	// credential: a tuner's address, or the path of a list that is a file
+	// of the server. Other addresses show their scheme and host only (see
+	// iptv.Redact).
+	AddressWhole bool       `json:"addressWhole"`
+	Channels     int        `json:"channels"`
+	CheckedAt    *time.Time `json:"checkedAt"`
+	FetchedAt    *time.Time `json:"fetchedAt"`
+	NextAt       *time.Time `json:"nextAt"`
+	Error        string     `json:"error"`
 	// UserAgent is the one its administrator set for its list and
 	// streams, empty for the default.
 	UserAgent string      `json:"userAgent"`
@@ -362,7 +367,8 @@ func (h *handler) addonJSON(r *http.Request, scope addons.Scope, addon addons.Ad
 		return addonJSON{}, err
 	}
 	o, n, vod := source.Options, source.Lineup, source.VOD
-	result.Source = &sourceJSON{Address: result.ManifestURL, Channels: source.Channels, CheckedAt: source.CheckedAt, FetchedAt: source.FetchedAt,
+	_, file := serverfile.Path(addon.ManifestURL)
+	result.Source = &sourceJSON{Address: result.ManifestURL, AddressWhole: addon.Tuner() || file, Channels: source.Channels, CheckedAt: source.CheckedAt, FetchedAt: source.FetchedAt,
 		NextAt: source.NextAt, Error: source.Error, UserAgent: source.UserAgent,
 		Options: optionsJSON{Categories: o.Categories, Channels: o.Channels, Excluded: o.Excluded, NewChannels: o.NewChannels, Numbering: o.Numbering,
 			LiveTv: o.LiveTv, Movies: o.Movies, Series: o.Series, VODExcluded: o.VODExcluded, VODLibraries: o.VODLibraries, Enrichment: o.Enrichment,

@@ -103,6 +103,8 @@ const sources: typeof en = {
       `${name}: o manifesto foi baixado novamente, e o resto será pedido de novo à medida que for necessário.`,
     replace: 'Substituir o endereço',
     newManifestUrl: 'Novo endereço do manifesto',
+    savedManifest: (shown: string) =>
+      `O endereço atual, ${shown}, é mantido até você substituí-lo.`,
     replaceHint:
       'Use isto depois de reconfigurar o complemento na página de configuração dele. As bibliotecas dele são mantidas, e as listas de versões dele são esquecidas, para que cada título o consulte de novo.',
     replaceSubmit: 'Substituir',
@@ -215,7 +217,11 @@ const sources: typeof en = {
     serverHint: 'Por exemplo https://servidor:8080, como fornecido pelo seu provedor.',
     username: 'Nome de usuário',
     password: 'Senha',
-    keepHint: 'Deixe em branco para manter o atual.',
+    savedAddress: (shown: string) =>
+      `O endereço atual, ${shown}, pode conter seus dados de login, por isso nunca é exibido por completo. Deixe o campo em branco para mantê-lo, ou digite outro para substituí-lo.`,
+    savedServer: (shown: string) =>
+      `O servidor atual, ${shown}, nunca é exibido por completo, porque o endereço da conta contém seus dados de login. Deixe o campo em branco para mantê-lo, ou digite outro para substituí-lo.`,
+    usernameKeepHint: 'Deixe em branco para manter o nome de usuário atual, que nunca é exibido.',
     passwordKeepHint: 'Deixe em branco para manter a senha atual.',
     userAgent: 'User agent (opcional)',
     userAgentHint:

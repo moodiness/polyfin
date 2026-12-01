@@ -1528,8 +1528,13 @@ export type AddonMusic = {
 
 /** An IPTV source's channel list, how it was last fetched, and its line-up. */
 export type IptvSource = {
-  /** Redacted: the credentials it holds are never returned. */
+  /**
+   * As the server shows it: its scheme and host only, `https://host/…`, as it may hold the
+   * account's login; whole when `addressWhole`.
+   */
   address: string
+  /** Whether `address` is whole: a tuner's address, or a list that is a file of the server. */
+  addressWhole: boolean
   /** Entries of the provider's list, before exclusions and merging. */
   channels: number
   options: IptvOptions

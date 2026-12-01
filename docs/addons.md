@@ -260,6 +260,10 @@ So when Polyfin asks for an episode by its series' IMDb or TMDB identifier, it p
 
 Manifest addresses usually hold your addon settings or keys. Polyfin never shows them in full. To change one, use **Replace the address** in the source's more-actions menu, or the new install link of **Once configured** (see [Configuring an addon](#configuring-an-addon)). The libraries follow the new manifest as they do at a refresh (see [Refreshing an addon](#refreshing-an-addon)). It also forgets the addon's version lists, so that each title asks it again (see [Forgetting the version lists](versions.md#forgetting-the-version-lists)).
 
+- **What the page shows:** the address's scheme and host only, such as `https://addon.example/…/manifest.json`, as **Manifest address** under **Details**.
+- **In Replace the address and Once configured:** the field names that address as the current one, kept while the field is empty. **Replace** turns on once a new address is pasted.
+- **Not given back:** the admin app never shows a saved address in full. A configurable addon's configure page, which **Configure** opens, usually gives its install link again.
+
 With `POLYFIN_SECRET_KEY` set, Polyfin stores them encrypted, and the addresses of IPTV sources and guides too (see [Addon and source addresses](configuration.md#addon-and-source-addresses)).
 
 ### The list of sources
