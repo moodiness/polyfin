@@ -173,21 +173,39 @@ function Unknown() {
   return <Help>{t.system.health.checks.unknown}</Help>
 }
 
+/** How long after its last failure an addon is shown failing, as Health's problems show it. */
+const failureShown = 60 * 60 * 1000
+
+/**
+ * Whether the addon is failing, by the rule of Health's problems: two of its requests failed in a
+ * row, the last within the hour, or a check by hand failed; or its server asked to wait, refusing
+ * it, and the wait runs. A single failure is an addon answering, with when it failed.
+ */
+function addonFailing(addon: AddonHealth, now: number): boolean {
+  if (addon.failure === '') return false
+  if (addon.failure === 'rate_limited' && addon.catalogsWaitUntil !== null) return true
+  if (addon.failuresInRow < 2 && !addon.byHand) return false
+  return addon.lastFailureAt !== null && now - Date.parse(addon.lastFailureAt) <= failureShown
+}
+
 export function addonTone(
   addon: AddonHealth,
+  now = Date.now(),
 ): [StatusTone, keyof Messages['system']['health']['addonStatus']] {
   if (!addon.enabled) return ['muted', 'off']
   if (addon.requests === 0) return ['muted', 'unknown']
-  return addon.failure === '' ? ['ok', 'ok'] : ['warn', 'failing']
+  return addonFailing(addon, now) ? ['warn', 'failing'] : ['ok', 'ok']
 }
 
 function Addons({ health, sources }: { health: Health; sources: Sources | undefined }) {
   const { language, t } = useI18n()
   const text = t.system.health
+  const time = new Intl.DateTimeFormat(language, { timeStyle: 'short' })
   const check = useMutation({
     mutationFn: checkAddon,
     onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.health }),
   })
+  const now = Date.now()
   // Eclipse addons' answers are recorded like the others': their row carries the kind's badge.
   const eclipse = new Set(
     (sources?.addons ?? []).filter((addon) => addon.music !== null).map((addon) => addon.id),
@@ -204,7 +222,7 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
       ) : (
         <RowList aria-label={text.addonsTitle}>
           {health.addons.map((addon) => {
-            const [tone, status] = addonTone(addon)
+            const [tone, status] = addonTone(addon, now)
             const isEclipse = eclipse.has(addon.id)
             const checking = check.isPending && check.variables === addon.id
             return (
@@ -221,8 +239,22 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
                 meta={
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <StatusPill tone={tone}>{text.addonStatus[status]}</StatusPill>
-                    {addon.failure !== '' && addon.enabled && (
-                      <span>{text.failures[addon.failure] ?? addon.failure}</span>
+                    {addon.failure !== '' &&
+                      addon.enabled &&
+                      (tone === 'warn' ? (
+                        <span>{text.failures[addon.failure] ?? addon.failure}</span>
+                      ) : (
+                        addon.lastFailureAt && (
+                          <span title={text.failures[addon.failure] ?? addon.failure}>
+                            {text.failuresAgo(Math.max(addon.failuresInRow, 1))}{' '}
+                            <RelativeTime iso={addon.lastFailureAt} />
+                          </span>
+                        )
+                      ))}
+                    {addon.catalogsWaitUntil && addon.enabled && (
+                      <span>
+                        {text.serverWaits(time.format(new Date(addon.catalogsWaitUntil)))}
+                      </span>
                     )}
                     {reportsRateLimits(addon) && (
                       <StatusPill tone="warn">{text.addonRateLimited}</StatusPill>

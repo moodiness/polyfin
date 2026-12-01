@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -36,7 +37,9 @@ type addonProblemsAPI struct {
 	pauses   *sync.Map
 }
 
-func newAddonProblemsAPI(t *testing.T) addonProblemsAPI {
+// newAddonProblemsAPI serves the admin API with Health's addons;
+// configure, if any, completes its options.
+func newAddonProblemsAPI(t *testing.T, configure ...func(*Options)) addonProblemsAPI {
 	t.Helper()
 	status := new(atomic.Int32)
 	status.Store(http.StatusOK)
@@ -56,6 +59,9 @@ func newAddonProblemsAPI(t *testing.T) addonProblemsAPI {
 			return until.(time.Time), true
 		}}
 		a.options, a.pool, a.sources, a.client = o, deps.pool, deps.addons, deps.client
+		for _, c := range configure {
+			c(o)
+		}
 	})
 	a.admin = a.signedIn("root", true)
 	return a
@@ -155,9 +161,12 @@ func TestAnAddonIsToldFailingAfterTwoFailuresInARow(t *testing.T) {
 	if got := a.told(t); !slices.Equal(got, heldTold) {
 		t.Errorf("told an hour after the last failure:\n%+v\nwant\n%+v", got, heldTold)
 	}
+	// The tile tells the run of two an hour old, which the admin app no
+	// longer shows failing, as Health's problems do.
 	var tile healthJSON
 	a.admin.raw(http.MethodGet, "/health", "", &tile)
-	if len(tile.Addons) != 1 || tile.Addons[0].Failure != stremio.FailureServerError {
+	if len(tile.Addons) != 1 || tile.Addons[0].Failure != stremio.FailureServerError || tile.Addons[0].FailuresInRow != 2 ||
+		tile.Addons[0].ByHand || tile.Addons[0].LastFailureAt == nil || !tile.Addons[0].LastFailureAt.Equal(health.LastFailure) {
 		t.Errorf("the tile an hour after: %+v", tile.Addons)
 	}
 	a.ask(t, http.StatusBadGateway, false, 1)
@@ -166,6 +175,103 @@ func TestAnAddonIsToldFailingAfterTwoFailuresInARow(t *testing.T) {
 	a.ask(t, http.StatusOK, false, 1)
 	if got := a.told(t); len(got) != 0 {
 		t.Errorf("told after a success: %+v", got)
+	}
+}
+
+// The tile and the rows of Health's addons tell the failures in a row of
+// an addon and whether a check by hand failed, so that the admin app
+// shows an addon failing by Health's problems' rule: a single failure is
+// an addon answering, with when it failed.
+func TestTheAddonsTileTellsTheFailuresInARow(t *testing.T) {
+	t.Parallel()
+	a := newAddonProblemsAPI(t)
+	addon, err := a.sources.Install(t.Context(), addons.Shared(), a.manifest, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tile := func(when string, failure string, inRow int, byHand bool) {
+		t.Helper()
+		var health healthJSON
+		a.admin.raw(http.MethodGet, "/health", "", &health)
+		if len(health.Addons) != 1 || health.Addons[0].Failure != failure || health.Addons[0].FailuresInRow != inRow ||
+			health.Addons[0].ByHand != byHand {
+			t.Errorf("%s: %+v", when, health.Addons)
+		}
+	}
+	a.ask(t, http.StatusForbidden, false, 1)
+	tile("after one failure", stremio.FailureHTTPError, 1, false)
+	a.ask(t, http.StatusForbidden, false, 1)
+	tile("after two failures", stremio.FailureHTTPError, 2, false)
+	a.ask(t, http.StatusOK, false, 1)
+	tile("after a success", "", 0, false)
+	a.status.Store(http.StatusBadGateway)
+	if status := a.admin.raw(http.MethodPost, "/health/addons/"+addon.ID.String()+"/check", "", nil); status != http.StatusOK {
+		t.Fatalf("check: %d", status)
+	}
+	tile("after a failed check", stremio.FailureServerError, 1, true)
+}
+
+// While the wait an addon's server asked for runs, the addon refused is
+// told, and the other addons of that server are not: they wait, as their
+// details tell, and keep their own state, which background work's
+// refusals for the rate leave as it was.
+func TestAWaitTellsTheAddonRefusedAlone(t *testing.T) {
+	t.Parallel()
+	a := newAddonProblemsAPI(t)
+	refused, err := a.sources.Install(t.Context(), addons.Shared(), a.manifest, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sibling := strings.TrimSuffix(a.manifest, "/manifest.json") + "/sibling/manifest.json"
+	if _, err := a.sources.Install(t.Context(), addons.Shared(), sibling, false); err != nil {
+		t.Fatal(err)
+	}
+	a.ask(t, http.StatusTooManyRequests, false, 1)
+	a.status.Store(http.StatusTooManyRequests)
+	_, _ = a.client.Catalog(stremio.InBackground(t.Context()), sibling, "movie", "top", nil, false)
+	until := time.Now().Add(time.Minute)
+	a.client.CatalogsWait(a.manifest, until)
+	want := []healthProblemJSON{{Key: "addon:" + refused.ID.String(), Code: problemAddon, Tone: notifications.SeverityWarning,
+		To: "/system/health#addons", Name: "Local", Failure: stremio.FailureRateLimited}}
+	if got := a.problems(t); !reflect.DeepEqual(got, want) {
+		t.Errorf("during the wait:\n%+v\nwant\n%+v", got, want)
+	}
+	var health healthJSON
+	a.admin.raw(http.MethodGet, "/health", "", &health)
+	if len(health.Addons) != 2 {
+		t.Fatalf("addons: %+v", health.Addons)
+	}
+	for _, addon := range health.Addons {
+		wantFailure := ""
+		if addon.ID == refused.ID.String() {
+			wantFailure = stremio.FailureRateLimited
+		}
+		if addon.Failure != wantFailure || addon.CatalogsWaitUntil == nil || !addon.CatalogsWaitUntil.Equal(until) {
+			t.Errorf("%s during the wait: %+v", addon.ID, addon)
+		}
+	}
+}
+
+// While its server's wait runs, an addon whose last request failed
+// otherwise than for its rate is told by the rule of any failure: not at
+// the first, at the second in a row.
+func TestAWaitTellsNoOtherFailureAtOnce(t *testing.T) {
+	t.Parallel()
+	a := newAddonProblemsAPI(t)
+	addon, err := a.sources.Install(t.Context(), addons.Shared(), a.manifest, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.client.CatalogsWait(a.manifest, time.Now().Add(time.Minute))
+	a.ask(t, http.StatusForbidden, false, 1)
+	if got := a.problems(t); len(got) != 0 {
+		t.Errorf("one refusal during the wait: %+v", got)
+	}
+	a.ask(t, http.StatusForbidden, false, 1)
+	want := []healthProblemJSON{{Key: "addon:" + addon.ID.String(), Code: problemAddon, Tone: notifications.SeverityWarning,
+		To: "/system/health#addons", Name: "Local", Failure: stremio.FailureHTTPError}}
+	if got := a.problems(t); !reflect.DeepEqual(got, want) {
+		t.Errorf("two refusals during the wait:\n%+v\nwant\n%+v", got, want)
 	}
 }
 

@@ -440,6 +440,8 @@ const system: typeof en = {
       check: 'Comprobar',
       checkLabel: (name: string) => `Comprobar ${name} ahora`,
       checking: 'Comprobando…',
+      failuresAgo: (count: number) => (count === 1 ? '1 fallo' : `${count} fallos seguidos`),
+      serverWaits: (until: string) => `Su servidor pidió esperar hasta las ${until}`,
       downloadLanguage: 'Descargar',
       downloadLanguageLabel: (name: string) => `Descargar los datos de Tesseract para ${name}`,
       downloadingLanguage: 'Descargando…',

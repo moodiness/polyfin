@@ -443,6 +443,8 @@ const system: typeof en = {
       check: 'Vérifier',
       checkLabel: (name: string) => `Vérifier ${name} maintenant`,
       checking: 'Vérification…',
+      failuresAgo: (count: number) => (count === 1 ? '1 échec' : `${count} échecs de suite`),
+      serverWaits: (until: string) => `Son serveur a demandé d’attendre jusqu’à ${until}`,
       downloadLanguage: 'Télécharger',
       downloadLanguageLabel: (name: string) => `Télécharger les données de Tesseract en ${name}`,
       downloadingLanguage: 'Téléchargement…',

@@ -272,7 +272,7 @@ func (s *Service) keepIndex(src source, limit int, index *catalogIndex, end *pag
 // request waits for (see withYielding), and a request that needs one of
 // them meanwhile waits for it rather than asking again (see pageFlight).
 // It reads only a catalog indexed for the user (see indexes), not yet
-// read to its end, and nothing from an addon whose last request failed.
+// read to its end, and nothing from an addon held back (see heldBack).
 func (s *Service) readThrough(ctx context.Context, v view, src source) {
 	if !s.readAhead || !opening(ctx) || keptOnly(ctx) || whole(ctx) || !s.indexes(v, src) {
 		return
@@ -285,7 +285,7 @@ func (s *Service) readThrough(ctx context.Context, v view, src source) {
 	if !due() {
 		return
 	}
-	if health, ok := s.client.Health(src.addon.addon.ManifestURL, src.addon.confined); ok && health.Failure != "" {
+	if s.heldBack(src.addon) {
 		return
 	}
 	s.background(withYielding(ctx), fmt.Sprintf("read through %v %d", src.key(0), limit), due, func(ctx context.Context) error {

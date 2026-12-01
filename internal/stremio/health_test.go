@@ -3,6 +3,8 @@ package stremio
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -193,8 +195,9 @@ func TestA503WithRetryAfterAsksToWait(t *testing.T) {
 		t.Errorf("health after a 503 with Retry-After: %+v", health)
 	}
 
-	// Another addon of the same server waits too; a description answered
-	// meanwhile leaves the wait told.
+	// Another addon of the same server waits too, and so does the one
+	// refused: each keeps what its own requests tell, a description
+	// answered meanwhile a success.
 	until := time.Now().Add(time.Minute)
 	client.CatalogsWait(manifest, until)
 	if _, err := client.Meta(t.Context(), manifest, "movie", "tt1", false); err != nil {
@@ -203,7 +206,7 @@ func TestA503WithRetryAfterAsksToWait(t *testing.T) {
 	other := addon.URL + "/other/manifest.json"
 	_, _ = client.Meta(t.Context(), other, "movie", "tt1", false)
 	for _, m := range []string{manifest, other} {
-		if health, _ := client.Health(m, false); health.Failure != FailureRateLimited || !health.CatalogsWaitUntil.Equal(until) {
+		if health, _ := client.Health(m, false); health.Failure != "" || !health.CatalogsWaitUntil.Equal(until) {
 			t.Errorf("health of %s during the wait: %+v", m, health)
 		}
 	}
@@ -211,6 +214,157 @@ func TestA503WithRetryAfterAsksToWait(t *testing.T) {
 		t.Error("a request not sent during a wait is not told as one")
 	}
 }
+
+// A refusal for its rate of background work's request paces that work: it
+// is counted, but leaves the addon's state as the requests users wait for
+// left it. A user's request refused is a failure.
+func TestABackgroundRefusalForItsRateLeavesTheAddonsState(t *testing.T) {
+	t.Parallel()
+	var status atomic.Int32
+	var retryAfter atomic.Bool
+	status.Store(http.StatusOK)
+	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if retryAfter.Load() {
+			w.Header().Set("Retry-After", "5")
+		}
+		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write([]byte(`{"metas":[]}`))
+	}))
+	defer addon.Close()
+	manifest := addon.URL + "/manifest.json"
+	client := NewClient("test")
+	ask := func(ctx context.Context, answer int, waits bool) {
+		status.Store(int32(answer))
+		retryAfter.Store(waits)
+		_, _ = client.Catalog(ctx, manifest, "movie", "top", nil, false)
+	}
+	ask(t.Context(), http.StatusOK, false)
+	ask(InBackground(t.Context()), http.StatusTooManyRequests, false)
+	ask(WithOrigin(t.Context(), OriginPreload), http.StatusServiceUnavailable, true)
+	health, _ := client.Health(manifest, false)
+	if health.Failure != "" || health.FailuresInRow != 0 || health.Failures != 2 || !health.LastFailure.IsZero() ||
+		health.Traffic.Hour.Failures[OriginOther] != 1 || health.Traffic.Hour.Failures[OriginPreload] != 1 {
+		t.Errorf("after background refusals for the rate: %+v", health)
+	}
+	// A background request refused otherwise is a failure.
+	ask(InBackground(t.Context()), http.StatusServiceUnavailable, false)
+	if health, _ := client.Health(manifest, false); health.Failure != FailureServerError || health.FailuresInRow != 1 {
+		t.Errorf("after a background server error: %+v", health)
+	}
+	ask(t.Context(), http.StatusTooManyRequests, false)
+	if health, _ := client.Health(manifest, false); health.Failure != FailureRateLimited || health.FailuresInRow != 2 {
+		t.Errorf("after a user's request refused for the rate: %+v", health)
+	}
+}
+
+// A refusal for its rate of background work's request leaves the time of
+// the addon's last failure as it was: that time tells how long a run, or
+// a failed check by hand, is told (an hour), and whether the next failure
+// continues the run. Such a refusal neither tells an old run or check
+// again, nor joins two failures hours apart into a run.
+func TestABackgroundRefusalForItsRateKeepsTheRunsTime(t *testing.T) {
+	t.Parallel()
+	var status atomic.Int32
+	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write([]byte(`{"metas":[]}`))
+	}))
+	defer addon.Close()
+	start := time.Now()
+	for _, c := range []struct {
+		name string
+		run  func(ask func(ctx context.Context, answer int, after time.Duration))
+		// lastFailure is how long after start the last failure stays,
+		// and inRow and byHand what the run stays.
+		lastFailure time.Duration
+		inRow       int
+		byHand      bool
+	}{
+		{"an old run", func(ask func(context.Context, int, time.Duration)) {
+			ask(t.Context(), http.StatusBadGateway, 0)
+			ask(t.Context(), http.StatusBadGateway, time.Minute)
+			ask(InBackground(t.Context()), http.StatusTooManyRequests, 2*time.Hour)
+		}, time.Minute, 2, false},
+		{"a failed check by hand", func(ask func(context.Context, int, time.Duration)) {
+			ask(ByHand(t.Context()), http.StatusForbidden, 0)
+			ask(InBackground(t.Context()), http.StatusTooManyRequests, 2*time.Hour)
+		}, 0, 1, true},
+		{"two failures 100 minutes apart", func(ask func(context.Context, int, time.Duration)) {
+			ask(t.Context(), http.StatusForbidden, 0)
+			ask(InBackground(t.Context()), http.StatusTooManyRequests, 50*time.Minute)
+			ask(t.Context(), http.StatusForbidden, 100*time.Minute)
+		}, 100 * time.Minute, 1, false},
+	} {
+		manifest := addon.URL + "/" + strings.ReplaceAll(c.name, " ", "-") + "/manifest.json"
+		client := NewClient("test")
+		at := start
+		client.health.now = func() time.Time { return at }
+		c.run(func(ctx context.Context, answer int, after time.Duration) {
+			at = start.Add(after)
+			status.Store(int32(answer))
+			_, _ = client.Catalog(ctx, manifest, "movie", "top", nil, false)
+		})
+		health, _ := client.Health(manifest, false)
+		if !health.LastFailure.Equal(start.Add(c.lastFailure)) || health.FailuresInRow != c.inRow || health.ByHand != c.byHand {
+			t.Errorf("%s: last failure %v after start, %+v", c.name, health.LastFailure.Sub(start), health)
+		}
+	}
+}
+
+// A server that accepts the connection but does not finish its TLS
+// handshake is an addon that did not answer in time, and is given the
+// request's whole time: net/http's own limit, 10 seconds, ended it as
+// unreachable before a request's 15.
+func TestAHandshakeNotFinishedIsATimeoutAtTheRequestsLimit(t *testing.T) {
+	t.Parallel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+		}
+	}()
+	client := NewClient("test")
+	limit := 10*time.Second + 500*time.Millisecond
+	client.SetTimeouts(limit, limit)
+	manifest := "https://" + listener.Addr().String() + "/manifest.json"
+	started := time.Now()
+	_, err = client.Manifest(t.Context(), manifest, false)
+	if took := time.Since(started); took < limit || FailureOf(err) != FailureTimeout {
+		t.Errorf("after %v: %v, %s", took, err, FailureOf(err))
+	}
+	if health, _ := client.Health(manifest, false); health.Failure != FailureTimeout {
+		t.Errorf("health: %+v", health)
+	}
+}
+
+// An error that tells by its Timeout method alone that a limit ended it,
+// as net/http's TLS handshake's does, is a timeout.
+func TestAnErrorTellingATimeoutIsATimeout(t *testing.T) {
+	t.Parallel()
+	err := fmt.Errorf("%w: %w", ErrUnreachable, limitError{})
+	if got := failureOf(t.Context(), err); got != FailureTimeout {
+		t.Errorf("failureOf: %s", got)
+	}
+	if got := FailureOf(err); got != FailureTimeout {
+		t.Errorf("FailureOf: %s", got)
+	}
+	if got := failureOf(t.Context(), fmt.Errorf("%w: %w", ErrUnreachable, errors.New("connection reset"))); got != FailureUnreachable {
+		t.Errorf("a reset: %s", got)
+	}
+}
+
+type limitError struct{}
+
+func (limitError) Error() string { return "limit reached" }
+func (limitError) Timeout() bool { return true }
 
 // An addon that answers with an error status was reached: its error tells
 // what it answered, a refusal as such, and is still ErrUnreachable to the

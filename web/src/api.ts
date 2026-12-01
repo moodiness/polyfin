@@ -5660,10 +5660,21 @@ export type AddonHealth = {
   lastFailureAt: string | null
   /** Code of the last failure; empty after a success. */
   failure: string
+  /**
+   * The failures in a row the last one ends, and whether it came of a check by hand: the addon is
+   * failing once two failed in a row within the hour, or a check by hand failed (see addonFailing).
+   */
+  failuresInRow: number
+  byHand: boolean
   /** Milliseconds, of the last answer. */
   responseTime: number
   requests: number
   failures: number
+  /**
+   * When the wait its server asked for ends, its catalog pages not asked for meanwhile; null when
+   * none runs. The server's addons that were not refused wait too, `failure` their own.
+   */
+  catalogsWaitUntil: string | null
   /**
    * The requests of the last hour and of the last 24 hours, by origin, each origin once: `apps`
    * for those users wait for, the others for background work.

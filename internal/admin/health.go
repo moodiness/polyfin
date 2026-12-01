@@ -669,14 +669,21 @@ type addonHealthJSON struct {
 	LastSuccessAt *time.Time `json:"lastSuccessAt"`
 	LastFailureAt *time.Time `json:"lastFailureAt"`
 	// Failure is the code of the last failure, empty after a success.
-	Failure string `json:"failure"`
+	// FailuresInRow counts the failures in a row it ends, ByHand tells
+	// that it came of a check by hand: the addon is told failing, as
+	// Health's problems tell it (see addonFailing), once two failed in a
+	// row within the hour, or a check by hand failed.
+	Failure       string `json:"failure"`
+	FailuresInRow int    `json:"failuresInRow"`
+	ByHand        bool   `json:"byHand"`
 	// ResponseTime is in milliseconds, of the last answer.
 	ResponseTime int64 `json:"responseTime"`
 	Requests     int   `json:"requests"`
 	Failures     int   `json:"failures"`
 	// CatalogsWaitUntil is when the wait the addon's server asked for ends,
-	// its catalog pages not asked for until then; nil when none runs.
-	// Failure is rate_limited meanwhile.
+	// its catalog pages not asked for until then; nil when none runs. The
+	// wait is the server's: an addon it serves that was not refused waits
+	// too, its Failure its own.
 	CatalogsWaitUntil *time.Time `json:"catalogsWaitUntil"`
 	// Hour and Day count the requests of the last hour and of the last 24
 	// hours by origin, each origin once, in the order of stremio.Origin.
@@ -966,6 +973,7 @@ func (h *handler) addonHealth(addon addons.Addon, scope ownedScope) addonHealthJ
 		result.LastFailureAt = new(health.LastFailure)
 	}
 	result.Failure, result.ResponseTime = health.Failure, health.ResponseTime.Milliseconds()
+	result.FailuresInRow, result.ByHand = health.FailuresInRow, health.ByHand
 	result.Requests, result.Failures = health.Requests, health.Failures
 	if !health.CatalogsWaitUntil.IsZero() {
 		result.CatalogsWaitUntil = new(health.CatalogsWaitUntil)
@@ -993,6 +1001,12 @@ type spacing struct {
 // allow reports whether the request of id may be allowed at now, and
 // records it, or how long until it may.
 func (c *spacing) allow(id string, now time.Time) (bool, time.Duration) {
+	return c.allowAll([]string{id}, now)
+}
+
+// allowAll reports whether the requests of every one of ids may be
+// allowed at now, and then records them all, or how long until all may.
+func (c *spacing) allowAll(ids []string, now time.Time) (bool, time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.last == nil {
@@ -1003,10 +1017,18 @@ func (c *spacing) allow(id string, now time.Time) (bool, time.Duration) {
 			delete(c.last, key)
 		}
 	}
-	if at, ok := c.last[id]; ok {
-		return false, checkInterval - now.Sub(at)
+	var wait time.Duration
+	for _, id := range ids {
+		if at, ok := c.last[id]; ok {
+			wait = max(wait, checkInterval-now.Sub(at))
+		}
 	}
-	c.last[id] = now
+	if wait > 0 {
+		return false, wait
+	}
+	for _, id := range ids {
+		c.last[id] = now
+	}
 	return true, 0
 }
 
