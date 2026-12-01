@@ -195,6 +195,10 @@ const system: typeof en = {
         addonTimingOut: (name: string, until: string) =>
           `${name} no responde a tiempo cuando se le piden versiones: las solicitudes en segundo plano de Polyfin a su servidor se pausan hasta las ${until}. Las reproducciones siguen consultándola. Si reúne las versiones de otras extensiones, desactive allí la que ya no responde o acorte el tiempo que las espera; si no, desactívela.`,
         iptv: (name: string) => `${name}: ha fallado la última descarga de la lista de canales.`,
+        iptvDescriptions: (name: string, count: number) =>
+          count === 1
+            ? `${name}: 1 título no se ha podido describir con las extensiones de metadatos, varias veces seguidas. Se volverá a intentar en una descripción posterior, una vez pasada su espera.`
+            : `${name}: ${count} títulos no se han podido describir con las extensiones de metadatos, varias veces seguidas. Se volverán a intentar en una descripción posterior, una vez pasada su espera.`,
         tuner: (name: string) => `${name}: el sintonizador no ha podido reproducir un canal.`,
         tunerUnreachable: (name: string) => `${name}: el sintonizador no responde.`,
         folder: (name: string) =>
@@ -428,6 +432,7 @@ const system: typeof en = {
         ratings: 'Clasificaciones',
         refresh: 'Actualización de las fuentes',
         imports: 'Importaciones',
+        descriptions: 'Descripciones leídas',
         other: 'Otro trabajo en segundo plano',
       },
       trafficFailed: (count: number) => `${count} ${count === 1 ? 'fallida' : 'fallidas'}`,

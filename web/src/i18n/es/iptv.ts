@@ -101,6 +101,40 @@ const iptv: typeof en = {
       hidden: 'Oculto',
       noGuide: 'Sin guía',
     },
+    descriptions: {
+      title: 'Descripciones de metadatos',
+      counts: (described: string, titles: string, notFound: string, noId: string) =>
+        `${described} de ${titles} títulos con id de TMDB o IMDb descritos, ${notFound} no encontrados por las extensiones de metadatos, ${noId} sin id`,
+      failing: (count: number, figure: string) =>
+        count === 1
+          ? '1 título falló: se volverá a intentar en una descripción posterior, una vez pasada su espera.'
+          : `${figure} títulos fallaron: se volverán a intentar en una descripción posterior, una vez pasada su espera.`,
+      start: 'Describir los títulos ahora',
+      stop: 'Dejar de describir',
+      started: 'Los títulos se están describiendo en segundo plano.',
+      ended: 'La descripción de los títulos ha terminado.',
+      memberHelp:
+        'Los títulos se describen con las extensiones de metadatos al abrirlos. Solo los administradores describen títulos en segundo plano.',
+      help: 'Describe en segundo plano, con las extensiones de metadatos, los títulos cuyo id de TMDB o IMDb da la lista del proveedor y que aún no se han descrito, como lo haría abrirlos. Un título que las extensiones no encuentran conserva el nombre del proveedor.',
+      nothingWaiting:
+        'Todos los títulos con id de TMDB o IMDb están descritos, o esperan antes de volver a intentarse.',
+      enrichmentOff:
+        'Los títulos no se describen con las extensiones de metadatos: actívelo en Opciones de importación.',
+      confirmTitle: (count: number, figure: string) =>
+        count === 1
+          ? '¿Describir 1 título con las extensiones de metadatos?'
+          : `¿Describir ${figure} títulos con las extensiones de metadatos?`,
+      confirmBody: (pace: string, span: string, named: boolean) =>
+        `Un título cada ${pace} segundos: unos ${span} a este ritmo.` +
+        (named
+          ? ' Los títulos encontrados toman el nombre de la extensión en todas las aplicaciones.'
+          : ''),
+      queued: 'Esperando para describir los títulos',
+      running: (done: string, titles: string) => `Describiendo títulos: ${done} de ${titles}`,
+      progress: 'Progreso de las descripciones',
+      stopped: (done: string, titles: string) => `Detenido en ${done} de ${titles}`,
+      failed: 'No se han podido describir los títulos',
+    },
     tuner: {
       title: 'Sintonizador',
       help: 'El sintonizador reproduce a la vez tantos canales como sintonizadores tiene. Varios espectadores de un mismo canal comparten un sintonizador; una grabación ocupa el sintonizador de un canal que solo se está viendo.',
@@ -178,6 +212,9 @@ const iptv: typeof en = {
       metadataNames: 'Nombrar los títulos según las extensiones de metadatos',
       metadataNamesHelp:
         'Una vez abierta, una película o serie que describe la extensión de metadatos toma su nombre, y sus episodios sus títulos; las búsquedas la encuentran por cualquiera de los dos nombres. Los títulos aún no abiertos conservan el nombre del proveedor, así que las listas mezclan ambos hasta que se abren. Un nombre puesto con Editar metadatos sigue teniendo prioridad. Si está desactivado, vuelven los nombres del proveedor, y los nombres aprendidos se conservan para cuando se vuelva a activar. Solo funciona mientras los títulos se describen con las extensiones de metadatos.',
+      describeAfterDownload: 'Describir los títulos nuevos tras cada descarga',
+      describeAfterDownloadHelp:
+        'Tras cada descarga, los títulos nuevos, o cuyo id de TMDB o IMDb cambió, se describen en segundo plano con las extensiones de metadatos, uno cada 2 segundos, y toman su nombre mientras Nombrar los títulos según las extensiones de metadatos esté activado. La primera vez son todos los títulos aún no descritos, lo que lleva horas en una lista grande. Los títulos sin id en la lista del proveedor quedan como están. Solo funciona mientras los títulos se describen con las extensiones de metadatos.',
       titleVersions: 'Agrupar las copias de un título como versiones',
       titleVersionsHelp:
         'Una película o serie que el proveedor lista más de una vez con el mismo id de TMDB se convierte en un solo título, cuyas versiones son el archivo de cada copia, con su calidad y su categoría como nombre. Los episodios de una serie se emparejan por número de temporada y de episodio; un episodio que solo tiene una copia se conserva. Al abrir un título así se piden al proveedor los detalles de cada copia, alrededor de una solicitud por segundo. Lo que los usuarios hicieron con cada copia (visto, punto de reanudación, favorito, valoración) pasa al título. Si está desactivado, las copias vuelven a ser títulos propios, cada una con sus datos, y los del grupo quedan en el título de la primera copia. Una copia emparejada con un id de TMDB erróneo puede mantenerse aparte en Contenido › Versiones.',

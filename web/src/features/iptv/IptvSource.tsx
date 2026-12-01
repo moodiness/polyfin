@@ -1,16 +1,20 @@
-import { BroadcastIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
+import { BroadcastIcon, MagnifyingGlassIcon, SparkleIcon, StopIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
+  describeIptvTitles,
   fetchAddons,
+  fetchIptvDescriptions,
   fetchLineupChannels,
   previewSource,
   queryClient,
   queryKeys,
   scanTuner,
+  stopDescribingIptvTitles,
   updateIptvSource,
   type Addon,
+  type DescriptionRun,
   type IptvOptions,
   type IptvSource as Source,
   type IptvTuner,
@@ -19,12 +23,13 @@ import {
 import { useSessionUser } from '@/app/session'
 import { invalidateLineup, iptvCatalog, lineupPath } from '@/features/iptv/lineup'
 import { Fact, Facts, Group } from '@/features/sources/parts'
-import { errorMessage } from '@/format'
-import { useI18n } from '@/i18n'
+import { errorMessage, formatSpan } from '@/format'
+import { useI18n, type Messages } from '@/i18n'
 import {
   AlertTile,
   Button,
   ButtonLink,
+  ConfirmDialog,
   cx,
   EmptyState,
   FieldError,
@@ -300,6 +305,14 @@ function Summary({
               </>
             )}
           </div>
+          {addon.kind === 'xtream' && (
+            <DescriptionsPart
+              scope={scope}
+              id={addon.id}
+              options={source.options}
+              administrator={administrator}
+            />
+          )}
         </Group>
       )}
       {forWhom}
@@ -323,6 +336,203 @@ function Summary({
       </Group>
     </div>
   )
+}
+
+/** Whether the description of a source's titles is waiting or running. */
+function describing(run: DescriptionRun | null): boolean {
+  return run !== null && (run.state === 'queued' || run.state === 'running')
+}
+
+/**
+ * Metadata descriptions: how describing an Xtream account's titles with the metadata addons
+ * stands, followed until a run under way ends, its last run since the server started while it
+ * waits or runs, or once stopped or failed, and for an administrator one button, Describe titles
+ * now, after a confirmation telling how many titles and about how long, or Stop describing, which
+ * keeps the focus as its label changes. A member sees the counts of their own source only. The
+ * start and the end of a run are announced, its progress is not.
+ */
+function DescriptionsPart({
+  scope,
+  id,
+  options,
+  administrator,
+}: {
+  scope: Scope
+  id: string
+  options: IptvOptions
+  administrator: boolean
+}) {
+  const { t, language } = useI18n()
+  const toast = useToast()
+  const number = useNumber()
+  const text = t.lineup.descriptions
+  const [confirming, setConfirming] = useState(false)
+  const query = useQuery({
+    queryKey: queryKeys.iptvDescriptions(scope, id),
+    queryFn: ({ signal }) => fetchIptvDescriptions(scope, id, signal),
+    refetchInterval: (query) => (describing(query.state.data?.run ?? null) ? 2000 : false),
+  })
+  const run = query.data?.run ?? null
+  // Announced as the run's state changes once read, not at each count.
+  const state = query.data === undefined ? undefined : (run?.state ?? null)
+  const [seen, setSeen] = useState(state)
+  const [announced, setAnnounced] = useState('')
+  if (seen !== state) {
+    setSeen(state)
+    if (seen !== undefined) setAnnounced(announcement(text, run, number))
+  }
+  const invalidate = () =>
+    void queryClient.invalidateQueries({ queryKey: queryKeys.iptvDescriptions(scope, id) })
+  const start = useMutation({
+    mutationFn: () => describeIptvTitles(scope, id),
+    onSuccess: () => setConfirming(false),
+    onSettled: invalidate,
+  })
+  const stop = useMutation({
+    mutationFn: () => stopDescribingIptvTitles(scope, id),
+    onError: (error) => toast(errorMessage(t, error), { tone: 'danger' }),
+    onSettled: invalidate,
+  })
+  if (query.isError) {
+    return (
+      <div className="mt-3">
+        <FieldError>{errorMessage(t, query.error)}</FieldError>
+      </div>
+    )
+  }
+  const descriptions = query.data
+  if (descriptions === undefined) return null
+  const running = describing(run)
+  // Rounded up to the minute, at the pace: only the titles that ask an addon take a turn, those described
+  // from the database, or that no addon serves, take none; a refresh sharing the pace, or an addon's pause, lengthens it.
+  const span = formatSpan(Math.ceil((descriptions.waiting * descriptions.pace) / 60) * 60, language)
+  return (
+    <div className="mt-3 rounded-row bg-s1 px-4 py-3.5 max-md:px-3.5">
+      <p role="status" className="sr-only">
+        {announced}
+      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h4 className="text-control font-semibold text-ink">{text.title}</h4>
+          <p className="figures mt-0.5 text-small text-ink-2">
+            {text.counts(
+              number(descriptions.described),
+              number(descriptions.titles),
+              number(descriptions.notFound),
+              number(descriptions.noId),
+            )}
+          </p>
+          {descriptions.failed > 0 && (
+            <p className="figures mt-0.5 text-small text-ink-2">
+              {text.failing(descriptions.failed, number(descriptions.failed))}
+            </p>
+          )}
+          <RunStatus run={run} />
+        </div>
+        {administrator && (
+          <Button
+            icon={running ? StopIcon : SparkleIcon}
+            loading={stop.isPending}
+            disabled={!running && (!options.enrichment || descriptions.waiting === 0)}
+            onClick={() => {
+              if (running) {
+                stop.mutate()
+                return
+              }
+              start.reset()
+              setConfirming(true)
+            }}
+          >
+            {running ? text.stop : text.start}
+          </Button>
+        )}
+      </div>
+      <p className="mt-2 max-w-measure text-small text-ink-3">
+        {!options.enrichment
+          ? text.enrichmentOff
+          : !administrator
+            ? text.memberHelp
+            : descriptions.waiting === 0
+              ? text.nothingWaiting
+              : text.help}
+      </p>
+      {administrator && (
+        <ConfirmDialog
+          open={confirming}
+          onClose={() => setConfirming(false)}
+          onConfirm={() => start.mutate()}
+          title={text.confirmTitle(descriptions.waiting, number(descriptions.waiting))}
+          confirmLabel={text.start}
+          tone="primary"
+          busy={start.isPending}
+          error={start.isError ? errorMessage(t, start.error) : undefined}
+        >
+          {text.confirmBody(number(descriptions.pace), span, options.metadataNames)}
+        </ConfirmDialog>
+      )}
+    </div>
+  )
+}
+
+/** What a run's state is announced as: its start, or how it ended. */
+function announcement(
+  text: Messages['lineup']['descriptions'],
+  run: DescriptionRun | null,
+  number: (value: number) => string,
+): string {
+  switch (run?.state) {
+    case 'queued':
+    case 'running':
+      return text.started
+    case 'done':
+      return text.ended
+    case 'stopped':
+      return text.stopped(number(run.done + run.notFound + run.failed), number(run.titles))
+    case 'failed':
+      return text.failed
+    default:
+      return ''
+  }
+}
+
+/**
+ * How the last description of a source's titles stands: waiting, running, stopped or failed. A run
+ * that ended shows nothing: the counts above tell its result.
+ */
+function RunStatus({ run }: { run: DescriptionRun | null }) {
+  const { t } = useI18n()
+  const number = useNumber()
+  const text = t.lineup.descriptions
+  if (run === null) return null
+  const handled = run.done + run.notFound + run.failed
+  switch (run.state) {
+    case 'queued':
+      return <p className="mt-1 text-small text-ink-3">{text.queued}</p>
+    case 'running':
+      return (
+        <div className="mt-1.5 max-w-[20rem]">
+          <p className="figures text-small text-ink-3">
+            {text.running(number(handled), number(run.titles))}
+          </p>
+          <ProgressBar
+            className="mt-1"
+            size="sm"
+            label={text.progress}
+            value={run.titles === 0 ? 0 : handled / run.titles}
+          />
+        </div>
+      )
+    case 'done':
+      return null
+    case 'stopped':
+      return (
+        <p className="figures mt-1 text-small text-ink-3">
+          {text.stopped(number(handled), number(run.titles))}
+        </p>
+      )
+    case 'failed':
+      return <p className="mt-1 text-small text-danger">{text.failed}</p>
+  }
 }
 
 /**

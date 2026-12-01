@@ -27,9 +27,9 @@ import {
   saveLibraries,
   stopLibraryRefresh,
   type Addon,
+  type DescriptionRun,
   type Library,
   type LibraryShowAs,
-  type LibraryRefresh,
   type MusicContent,
   type Scope,
 } from '@/api'
@@ -194,12 +194,12 @@ export default function LibraryEditor({ scope }: { scope: Scope }) {
 }
 
 /** Whether a refresh of a library's descriptions is waiting or running. */
-function refreshing(refresh: LibraryRefresh | null): boolean {
+function refreshing(refresh: DescriptionRun | null): boolean {
   return refresh !== null && (refresh.state === 'queued' || refresh.state === 'running')
 }
 
 /** How the last refresh of a library's descriptions stands, under its name. */
-function RefreshStatus({ refresh, name }: { refresh: LibraryRefresh | null; name: string }) {
+function RefreshStatus({ refresh, name }: { refresh: DescriptionRun | null; name: string }) {
   const { t, language } = useI18n()
   const text = t.libraries.refresh
   if (refresh === null) return null

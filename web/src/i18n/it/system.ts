@@ -196,6 +196,10 @@ const system: typeof en = {
         addonTimingOut: (name: string, until: string) =>
           `${name} non risponde in tempo quando gli si chiedono le versioni: le richieste in background di Polyfin al suo server sono in pausa fino alle ${until}. Le riproduzioni lo interrogano comunque. Se raccoglie le versioni di altri add-on, disattiva lì quello che non risponde più o accorcia il tempo che li attende; altrimenti disattivalo.`,
         iptv: (name: string) => `${name}: l’ultimo download dell’elenco canali non è riuscito.`,
+        iptvDescriptions: (name: string, count: number) =>
+          count === 1
+            ? `${name}: 1 titolo non è stato descritto dagli add-on dei metadati, più volte di seguito. Verrà riprovato in una descrizione successiva, trascorsa la sua attesa.`
+            : `${name}: ${count} titoli non sono stati descritti dagli add-on dei metadati, più volte di seguito. Verranno riprovati in una descrizione successiva, trascorsa la loro attesa.`,
         tuner: (name: string) =>
           `${name}: il sintonizzatore non è riuscito a riprodurre un canale.`,
         tunerUnreachable: (name: string) => `${name}: il sintonizzatore non risponde.`,
@@ -434,6 +438,7 @@ const system: typeof en = {
         ratings: 'Classificazioni',
         refresh: 'Aggiornamento delle origini',
         imports: 'Importazioni',
+        descriptions: 'Descrizioni lette',
         other: 'Altro lavoro in background',
       },
       trafficFailed: (count: number) => `${count} non ${count === 1 ? 'riuscita' : 'riuscite'}`,

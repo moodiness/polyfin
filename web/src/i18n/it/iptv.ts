@@ -100,6 +100,38 @@ const iptv: typeof en = {
       hidden: 'Nascosto',
       noGuide: 'Senza guida',
     },
+    descriptions: {
+      title: 'Descrizioni dai metadati',
+      counts: (described: string, titles: string, notFound: string, noId: string) =>
+        `${described} titoli descritti su ${titles} con id TMDB o IMDb, ${notFound} non trovati dagli add-on dei metadati, ${noId} senza id`,
+      failing: (count: number, figure: string) =>
+        count === 1
+          ? '1 titolo non è riuscito: verrà riprovato in una descrizione successiva, trascorsa la sua attesa.'
+          : `${figure} titoli non sono riusciti: verranno riprovati in una descrizione successiva, trascorsa la loro attesa.`,
+      start: 'Descrivi i titoli ora',
+      stop: 'Interrompi le descrizioni',
+      started: 'I titoli vengono descritti in background.',
+      ended: 'La descrizione dei titoli è terminata.',
+      memberHelp:
+        'I titoli vengono descritti dagli add-on dei metadati quando vengono aperti. Solo gli amministratori descrivono i titoli in background.',
+      help: 'Descrive in background, con gli add-on dei metadati, i titoli di cui l’elenco del provider dà l’id TMDB o IMDb e che non sono ancora descritti, come farebbe aprirli. Un titolo che gli add-on non trovano mantiene il nome del provider.',
+      nothingWaiting:
+        'Ogni titolo con id TMDB o IMDb è descritto, o attende prima di essere riprovato.',
+      enrichmentOff:
+        'I titoli non sono descritti dagli add-on dei metadati: attivalo in Opzioni di importazione.',
+      confirmTitle: (count: number, figure: string) =>
+        count === 1
+          ? 'Descrivere 1 titolo con gli add-on dei metadati?'
+          : `Descrivere ${figure} titoli con gli add-on dei metadati?`,
+      confirmBody: (pace: string, span: string, named: boolean) =>
+        `Un titolo ogni ${pace} secondi: circa ${span} a questo ritmo.` +
+        (named ? ' I titoli trovati prendono il nome dell’add-on in ogni app.' : ''),
+      queued: 'In attesa di descrivere i titoli',
+      running: (done: string, titles: string) => `Descrizione dei titoli: ${done} su ${titles}`,
+      progress: 'Avanzamento delle descrizioni',
+      stopped: (done: string, titles: string) => `Interrotto a ${done} su ${titles}`,
+      failed: 'Non è stato possibile descrivere i titoli',
+    },
     tuner: {
       title: 'Tuner',
       help: 'Il tuner riproduce tanti canali contemporaneamente quanti sono i suoi tuner. Più spettatori dello stesso canale condividono un tuner; una registrazione prende il tuner di un canale che è solo guardato.',
@@ -177,6 +209,9 @@ const iptv: typeof en = {
       metadataNames: 'Usa per i titoli i nomi degli add-on dei metadati',
       metadataNamesHelp:
         'Una volta aperto, un film o una serie TV descritti dall’add-on dei metadati ne prendono il nome, e gli episodi i titoli; la ricerca li trova con entrambi i nomi. I titoli non ancora aperti mantengono il nome del provider, quindi gli elenchi mescolano i due finché non vengono aperti. Un nome impostato con Modifica metadati ha sempre la precedenza. Se disattivato, tornano i nomi del provider, e i nomi appresi restano per quando viene riattivato. Funziona solo mentre i titoli sono descritti con gli add-on dei metadati.',
+      describeAfterDownload: 'Descrivi i nuovi titoli dopo ogni download',
+      describeAfterDownloadHelp:
+        'Dopo ogni download, i titoli nuovi, o il cui id TMDB o IMDb è cambiato, vengono descritti in background dagli add-on dei metadati, uno ogni 2 secondi, e ne prendono il nome finché Usa per i titoli i nomi degli add-on dei metadati è attivo. La prima volta sono tutti i titoli non ancora descritti, il che richiede ore per un elenco grande. I titoli senza id nell’elenco del provider restano come sono. Funziona solo mentre i titoli sono descritti dagli add-on dei metadati.',
       titleVersions: 'Raggruppa le copie di un titolo come versioni',
       titleVersionsHelp:
         'Un film o una serie TV che il provider elenca più volte con lo stesso ID TMDB diventa un solo titolo, le cui versioni sono il file di ciascuna copia, indicate per qualità e categoria. Gli episodi di una serie sono abbinati per numero di stagione ed episodio; un episodio che ha una sola copia viene mantenuto. Aprire un titolo così chiede al provider i dettagli di ciascuna copia, circa una richiesta al secondo. Ciò che gli utenti hanno fatto con ciascuna copia (visto, punto di ripresa, preferito, valutazione) passa al titolo. Se disattivato, le copie tornano titoli a sé, ognuna con i propri dati, e quelli del gruppo restano al titolo della prima copia. Una copia abbinata a un ID TMDB sbagliato può essere tenuta separata in Contenuti › Versioni.',

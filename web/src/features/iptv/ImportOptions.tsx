@@ -2,6 +2,7 @@ import { MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { useId, useState, type ReactNode } from 'react'
 import { useQuery, type QueryKey } from '@tanstack/react-query'
 import { excludedKeysLimit, type IptvOptions, type Preview, type PreviewBy } from '@/api'
+import { useSessionUser } from '@/app/session'
 import { errorMessage } from '@/format'
 import { useI18n, type Messages } from '@/i18n'
 import {
@@ -180,9 +181,11 @@ function ContentFields({
 
 /**
  * How movies and series become libraries, whether they are described by metadata addons and then
- * named after them, and for an Xtream account whether the copies of a title become its versions.
- * The names need the description: while it is off, their row is inactive, shows Off and keeps no
- * "was …", which the dock does not count either.
+ * named after them, and for an Xtream account whether the titles that need it are described after
+ * each download (administrators only: they run the descriptions) and whether the copies of a title
+ * become its versions. The names and the descriptions after each download need the description:
+ * while it is off, their rows are inactive, show Off and keep no "was …", which the dock does not
+ * count either.
  */
 function VodFields({
   value,
@@ -197,6 +200,7 @@ function VodFields({
 }) {
   const { t } = useI18n()
   const text = t.lineup.vod
+  const administrator = useSessionUser().isAdministrator
   return (
     <div className={rows}>
       <SettingRow
@@ -228,6 +232,17 @@ function VodFields({
         disabled={!value.enrichment}
         onChange={(metadataNames) => onChange({ metadataNames })}
       />
+      {xtream && administrator && (
+        <SettingRow
+          kind="switch"
+          label={text.describeAfterDownload}
+          help={text.describeAfterDownloadHelp}
+          checked={value.enrichment && value.describeAfterDownload}
+          saved={saved && (value.enrichment ? saved.describeAfterDownload : false)}
+          disabled={!value.enrichment}
+          onChange={(describeAfterDownload) => onChange({ describeAfterDownload })}
+        />
+      )}
       {xtream && (
         <SettingRow
           kind="switch"

@@ -100,6 +100,41 @@ const iptv: typeof en = {
       hidden: 'Masquée',
       noGuide: 'Sans guide',
     },
+    descriptions: {
+      title: 'Descriptions par les métadonnées',
+      counts: (described: string, titles: string, notFound: string, noId: string) =>
+        `${described} titres décrits sur ${titles} avec un identifiant TMDB ou IMDb, ${notFound} introuvables par les addons de métadonnées, ${noId} sans identifiant`,
+      failing: (count: number, figure: string) =>
+        count === 1
+          ? '1 titre a échoué\u202f: il est réessayé à une prochaine description, une fois son délai passé.'
+          : `${figure} titres ont échoué\u202f: ils sont réessayés à une prochaine description, une fois leur délai passé.`,
+      start: 'Décrire les titres maintenant',
+      stop: 'Arrêter les descriptions',
+      started: 'Les titres sont décrits en arrière-plan.',
+      ended: 'La description des titres est terminée.',
+      memberHelp:
+        'Les titres sont décrits par les addons de métadonnées quand ils sont ouverts. Seuls les administrateurs décrivent les titres en arrière-plan.',
+      help: 'Décrit en arrière-plan, avec les addons de métadonnées, les titres dont la liste du fournisseur donne l’identifiant TMDB ou IMDb et qui ne sont pas encore décrits, comme le ferait leur ouverture. Un titre que les addons ne trouvent pas garde le nom du fournisseur.',
+      nothingWaiting:
+        'Chaque titre avec un identifiant TMDB ou IMDb est décrit, ou attend avant d’être réessayé.',
+      enrichmentOff:
+        'Les titres ne sont pas décrits par les addons de métadonnées\u202f: activez-le dans Options d’import.',
+      confirmTitle: (count: number, figure: string) =>
+        count === 1
+          ? 'Décrire 1 titre avec les addons de métadonnées\u202f?'
+          : `Décrire ${figure} titres avec les addons de métadonnées\u202f?`,
+      confirmBody: (pace: string, span: string, named: boolean) =>
+        `Un titre toutes les ${pace} secondes\u202f: environ ${span} à ce rythme.` +
+        (named
+          ? ' Les titres trouvés prennent le nom de l’addon dans toutes les applications.'
+          : ''),
+      queued: 'En attente de décrire les titres',
+      running: (done: string, titles: string) =>
+        `Description des titres\u202f: ${done} sur ${titles}`,
+      progress: 'Avancement des descriptions',
+      stopped: (done: string, titles: string) => `Arrêté à ${done} sur ${titles}`,
+      failed: 'Les titres n’ont pas pu être décrits',
+    },
     tuner: {
       title: 'Tuner',
       help: 'Le tuner lit autant de chaînes à la fois qu’il a de tuners. Plusieurs spectateurs d’une même chaîne partagent un tuner\u202f; un enregistrement prend le tuner d’une chaîne seulement regardée.',
@@ -178,6 +213,9 @@ const iptv: typeof en = {
       metadataNames: 'Nommer les titres d’après les addons de métadonnées',
       metadataNamesHelp:
         'Une fois ouvert, un film ou une série que décrit l’addon de métadonnées prend son nom, et ses épisodes leurs titres\u202f; une recherche le trouve par l’un ou l’autre nom. Les titres pas encore ouverts gardent le nom du fournisseur\u202f: les listes mêlent les deux tant qu’ils ne sont pas ouverts. Un nom donné avec Modifier les métadonnées reste prioritaire. Sinon, les noms du fournisseur reviennent, et les noms appris sont gardés pour quand l’option est réactivée. Ne fonctionne que tant que les titres sont décrits avec les addons de métadonnées.',
+      describeAfterDownload: 'Décrire les nouveaux titres après chaque téléchargement',
+      describeAfterDownloadHelp:
+        'Après chaque téléchargement, les titres nouveaux, ou dont l’identifiant TMDB ou IMDb a changé, sont décrits en arrière-plan par les addons de métadonnées, un toutes les 2 secondes, et prennent leur nom tant que Nommer les titres d’après les addons de métadonnées est activé. La première fois, ce sont tous les titres pas encore décrits, ce qui prend des heures pour une grande liste. Les titres sans identifiant dans la liste du fournisseur restent tels quels. Ne fonctionne que si les titres sont décrits par les addons de métadonnées.',
       titleVersions: 'Regrouper les copies d’un titre en versions',
       titleVersionsHelp:
         'Un film ou une série que le fournisseur liste plusieurs fois avec le même identifiant TMDB devient un seul titre, dont les versions sont le fichier de chaque copie, nommées par qualité et catégorie. Les épisodes d’une série sont associés par numéro de saison et d’épisode\u202f; un épisode qu’une seule copie a est gardé. Ouvrir un tel titre demande au fournisseur les détails de chaque copie, environ une requête par seconde. Ce que les utilisateurs ont fait de chaque copie (vu, point de reprise, favori, note) passe au titre. Sinon, les copies redeviennent des titres à part entière, chacun gardant ses données, et celles du groupe restent au titre de la première copie. Une copie associée par un mauvais identifiant TMDB peut être tenue à part dans Contenu › Versions.',

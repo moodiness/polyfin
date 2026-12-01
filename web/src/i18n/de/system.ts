@@ -195,6 +195,10 @@ const system: typeof en = {
         addonTimingOut: (name: string, until: string) =>
           `${name} antwortet nicht rechtzeitig auf Anfragen nach Versionen: Polyfins Hintergrundanfragen an seinen Server pausieren bis ${until}. Wiedergaben fragen es weiterhin. Wenn es die Versionen anderer Add-ons sammelt, schalte dort das ab, das nicht mehr antwortet, oder verkürze, wie lange es auf sie wartet; sonst schalte es ab.`,
         iptv: (name: string) => `${name}: Der letzte Download der Kanalliste ist fehlgeschlagen.`,
+        iptvDescriptions: (name: string, count: number) =>
+          count === 1
+            ? `${name}: 1 Titel konnte mehrmals hintereinander nicht mit den Metadaten-Add-ons beschrieben werden. Er wird bei einer späteren Beschreibung erneut versucht, sobald seine Wartezeit abgelaufen ist.`
+            : `${name}: ${count} Titel konnten mehrmals hintereinander nicht mit den Metadaten-Add-ons beschrieben werden. Sie werden bei einer späteren Beschreibung erneut versucht, sobald ihre Wartezeit abgelaufen ist.`,
         tuner: (name: string) => `${name}: Der Tuner konnte einen Kanal nicht abspielen.`,
         tunerUnreachable: (name: string) => `${name}: Der Tuner antwortet nicht.`,
         folder: (name: string) =>
@@ -433,6 +437,7 @@ const system: typeof en = {
         ratings: 'Altersfreigaben',
         refresh: 'Aktualisieren der Quellen',
         imports: 'Importe',
+        descriptions: 'Gelesene Beschreibungen',
         other: 'Andere Hintergrundarbeit',
       },
       trafficFailed: (count: number) => `${count} fehlgeschlagen`,

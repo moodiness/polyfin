@@ -101,6 +101,38 @@ const iptv: typeof en = {
       hidden: 'Ausgeblendet',
       noGuide: 'Ohne Fernsehprogramm',
     },
+    descriptions: {
+      title: 'Beschreibungen aus den Metadaten',
+      counts: (described: string, titles: string, notFound: string, noId: string) =>
+        `${described} von ${titles} Titeln mit TMDB- oder IMDb-ID beschrieben, ${notFound} von den Metadaten-Add-ons nicht gefunden, ${noId} ohne ID`,
+      failing: (count: number, figure: string) =>
+        count === 1
+          ? '1 Titel ist fehlgeschlagen: Er wird bei einer späteren Beschreibung erneut versucht, sobald seine Wartezeit abgelaufen ist.'
+          : `${figure} Titel sind fehlgeschlagen: Sie werden bei einer späteren Beschreibung erneut versucht, sobald ihre Wartezeit abgelaufen ist.`,
+      start: 'Titel jetzt beschreiben',
+      stop: 'Beschreiben beenden',
+      started: 'Die Titel werden im Hintergrund beschrieben.',
+      ended: 'Das Beschreiben der Titel ist beendet.',
+      memberHelp:
+        'Titel werden mit den Metadaten-Add-ons beschrieben, sobald sie geöffnet werden. Nur Administratoren beschreiben Titel im Hintergrund.',
+      help: 'Beschreibt im Hintergrund mit den Metadaten-Add-ons die Titel, deren TMDB- oder IMDb-ID die Liste des Anbieters angibt und die noch nicht beschrieben sind, wie es ihr Öffnen täte. Ein Titel, den die Add-ons nicht finden, behält den Namen des Anbieters.',
+      nothingWaiting:
+        'Jeder Titel mit TMDB- oder IMDb-ID ist beschrieben oder wartet auf den nächsten Versuch.',
+      enrichmentOff:
+        'Titel werden nicht mit den Metadaten-Add-ons beschrieben: Schalte es unter Importoptionen ein.',
+      confirmTitle: (count: number, figure: string) =>
+        count === 1
+          ? '1 Titel mit den Metadaten-Add-ons beschreiben?'
+          : `${figure} Titel mit den Metadaten-Add-ons beschreiben?`,
+      confirmBody: (pace: string, span: string, named: boolean) =>
+        `Ein Titel alle ${pace} Sekunden: etwa ${span} bei diesem Tempo.` +
+        (named ? ' Gefundene Titel tragen in allen Apps den Namen des Add-ons.' : ''),
+      queued: 'Wartet darauf, die Titel zu beschreiben',
+      running: (done: string, titles: string) => `Titel werden beschrieben: ${done} von ${titles}`,
+      progress: 'Fortschritt der Beschreibungen',
+      stopped: (done: string, titles: string) => `Beendet bei ${done} von ${titles}`,
+      failed: 'Die Titel konnten nicht beschrieben werden',
+    },
     tuner: {
       title: 'Tuner',
       help: 'Der Tuner spielt so viele Kanäle gleichzeitig ab, wie er Tuner hat. Mehrere Zuschauer desselben Kanals teilen sich einen Tuner; eine Aufnahme übernimmt den Tuner eines Kanals, der nur angesehen wird.',
@@ -178,6 +210,9 @@ const iptv: typeof en = {
       metadataNames: 'Titel nach den Metadaten-Add-ons benennen',
       metadataNamesHelp:
         'Nach dem Öffnen erhält ein Film oder eine Serie, die das Metadaten-Add-on beschreibt, dessen Namen und die Folgen dessen Titel; die Suche findet den Titel unter beiden Namen. Noch nicht geöffnete Titel behalten den Namen des Anbieters, Listen mischen also beide, bis die Titel geöffnet wurden. Ein mit Metadaten bearbeiten gesetzter Name hat weiterhin Vorrang. Wenn aus, erscheinen wieder die Namen des Anbieters, und die gelernten Namen bleiben für das erneute Einschalten erhalten. Wirkt nur, solange Titel mit den Metadaten-Add-ons beschrieben werden.',
+      describeAfterDownload: 'Neue Titel nach jedem Download beschreiben',
+      describeAfterDownloadHelp:
+        'Nach jedem Download werden die neuen Titel, oder die mit geänderter TMDB- oder IMDb-ID, im Hintergrund mit den Metadaten-Add-ons beschrieben, einer alle 2 Sekunden, und tragen deren Namen, solange Titel nach den Metadaten-Add-ons benennen an ist. Beim ersten Mal sind das alle noch nicht beschriebenen Titel, was bei einer großen Liste Stunden dauert. Titel ohne ID in der Liste des Anbieters bleiben, wie sie sind. Funktioniert nur, solange Titel mit den Metadaten-Add-ons beschrieben werden.',
       titleVersions: 'Kopien eines Titels als Versionen zusammenfassen',
       titleVersionsHelp:
         'Ein Film oder eine Serie, die der Anbieter mehrmals mit derselben TMDB-ID listet, wird ein Titel, dessen Versionen die Dateien der einzelnen Kopien sind, benannt nach Qualität und Kategorie. Die Folgen einer Serie werden nach Staffel- und Folgennummer zugeordnet; eine Folge, die nur eine Kopie hat, bleibt erhalten. Das Öffnen eines solchen Titels fragt beim Anbieter die Angaben jeder Kopie ab, etwa eine Anfrage pro Sekunde. Was Benutzer mit jeder Kopie getan haben (gesehen, Fortsetzungspunkt, Favorit, Bewertung), geht auf den Titel über. Wenn aus, sind die Kopien wieder eigene Titel, jede mit ihren eigenen Daten, und die der Gruppe bleiben beim Titel der ersten Kopie. Eine Kopie mit falscher TMDB-ID kann unter Inhalte › Versionen getrennt gehalten werden.',

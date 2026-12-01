@@ -198,6 +198,10 @@ const system: typeof en = {
         addonTimingOut: (name: string, until: string) =>
           `${name} ne répond pas à temps quand on lui demande des versions\u202f: les requêtes de Polyfin en arrière-plan vers son serveur sont suspendues jusqu’à ${until}. Les lectures l’interrogent toujours. S’il rassemble les versions d’autres addons, désactivez-y celui qui ne répond plus, ou raccourcissez le temps qu’il leur accorde\u202f; sinon, désactivez-le.`,
         iptv: (name: string) => `${name}\u202f: le dernier téléchargement de la liste a échoué.`,
+        iptvDescriptions: (name: string, count: number) =>
+          count === 1
+            ? `${name}\u202f: 1 titre n’a pas pu être décrit par les addons de métadonnées, plusieurs fois de suite. Il est réessayé à une prochaine description, une fois son délai passé.`
+            : `${name}\u202f: ${count} titres n’ont pas pu être décrits par les addons de métadonnées, plusieurs fois de suite. Ils sont réessayés à une prochaine description, une fois leur délai passé.`,
         tuner: (name: string) => `${name}\u202f: le tuner n’a pas pu lire une chaîne.`,
         tunerUnreachable: (name: string) => `${name}\u202f: le tuner ne répond pas.`,
         folder: (name: string) =>
@@ -431,6 +435,7 @@ const system: typeof en = {
         ratings: 'Classifications',
         refresh: 'Actualisation des sources',
         imports: 'Imports',
+        descriptions: 'Descriptions lues',
         other: 'Autre travail en arrière-plan',
       },
       trafficFailed: (count: number) => `${count} en échec`,

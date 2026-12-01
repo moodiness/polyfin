@@ -1609,6 +1609,11 @@ export type IptvOptions = {
    */
   metadataNames: boolean
   /**
+   * Xtream accounts only: whether, after each successful download, the titles that need it are
+   * described with the metadata addons in the background. It works only while `enrichment` is on.
+   */
+  describeAfterDownload: boolean
+  /**
    * Xtream accounts only: whether the titles of one type listed more than once with the same TMDB
    * id become one title, each copy a version of it.
    */
@@ -1630,6 +1635,24 @@ type VodCounts = {
   seriesCategories: number
 }
 
+/**
+ * How describing an Xtream account's movies and series with the metadata addons stands, a group of
+ * copies counting once: `titles` whose list gives a TMDB or IMDb id, how many were `described`,
+ * `notFound` by any addon, or `failed` (tried again at a later description), `noId` whose list
+ * gives none, and `waiting` to be described now. `pace` is the seconds between two titles
+ * described; `run` the last description since the server started, null for none.
+ */
+export type IptvDescriptions = {
+  titles: number
+  described: number
+  notFound: number
+  failed: number
+  noId: number
+  waiting: number
+  pace: number
+  run: DescriptionRun | null
+}
+
 export const defaultIptvOptions: IptvOptions = {
   categories: 'original',
   channels: 'original',
@@ -1643,6 +1666,7 @@ export const defaultIptvOptions: IptvOptions = {
   vodLibraries: 'type',
   enrichment: true,
   metadataNames: false,
+  describeAfterDownload: false,
   titleVersions: false,
   favoritesOnly: false,
 }
@@ -1929,19 +1953,22 @@ export type Library = {
    */
   refreshable: boolean
   /** How the last refresh of its descriptions since the server started stands; null for none. */
-  refresh: LibraryRefresh | null
+  refresh: DescriptionRun | null
   /** A live TV catalog that is not a library, which its addon added after it was installed. */
   new: boolean
 }
 
 /**
- * The refresh of a library's descriptions: `titles` to describe again, `done` described,
- * `failed` that no addon described; `startedAt` and `endedAt` null until it starts and ends.
+ * A run describing titles in the background, the refresh of a library's descriptions or the
+ * description of an IPTV source's titles: `titles` to describe, `done` described, `notFound` that no
+ * addon has (always 0 for a library refresh, which counts them failed), `failed` that no addon
+ * described; `startedAt` and `endedAt` null until it starts and ends.
  */
-export type LibraryRefresh = {
+export type DescriptionRun = {
   state: 'queued' | 'running' | 'done' | 'stopped' | 'failed'
   titles: number
   done: number
+  notFound: number
   failed: number
   startedAt: string | null
   endedAt: string | null
@@ -1952,7 +1979,7 @@ export type LibraryKey = { addonId: string; catalogType: string; catalogId: stri
 
 /** Has the descriptions of one of the server's libraries read again, paced, in the background. */
 export const refreshLibrary = (library: LibraryKey) =>
-  request<LibraryRefresh>('POST', '/scopes/shared/libraries/refresh', library)
+  request<DescriptionRun>('POST', '/scopes/shared/libraries/refresh', library)
 
 /** Stops the refresh of one of the server's libraries, running or waiting. */
 export const stopLibraryRefresh = (library: LibraryKey) =>
@@ -4776,6 +4803,29 @@ export const addIptvSource = (scope: Scope, source: NewIptvSource) =>
 export const updateIptvSource = (scope: Scope, id: string, patch: IptvSourcePatch) =>
   request<Addon>('PATCH', `${scopePath(scope)}/iptv/${seg(id)}`, patch)
 
+/**
+ * How describing an Xtream account's movies and series stands, for its page; a member reads their
+ * own sources'.
+ */
+export const fetchIptvDescriptions = (scope: Scope, id: string, signal?: AbortSignal) =>
+  request<IptvDescriptions>(
+    'GET',
+    `${scopePath(scope)}/iptv/${seg(id)}/descriptions`,
+    undefined,
+    signal,
+  )
+
+/**
+ * Has an Xtream account's titles that need it described with the metadata addons, paced, in the
+ * background, after the runs queued before it; administrators only.
+ */
+export const describeIptvTitles = (scope: Scope, id: string) =>
+  request<DescriptionRun>('POST', `${scopePath(scope)}/iptv/${seg(id)}/descriptions`)
+
+/** Stops the description of a source's titles, running or waiting; administrators only. */
+export const stopDescribingIptvTitles = (scope: Scope, id: string) =>
+  request<void>('POST', `${scopePath(scope)}/iptv/${seg(id)}/descriptions/stop`)
+
 /** Asks the local network for HDHomeRun tuners; administrators only. Takes a few seconds. */
 export const findTuners = (signal?: AbortSignal) =>
   request<{ items: FoundTuner[] }>('GET', '/tuners', undefined, signal)
@@ -5696,7 +5746,15 @@ export type AddonHealth = {
 
 /** What a request to an addon was made for: `apps` when a user waits, else background work. */
 export type AddonOrigin =
-  'apps' | 'preload' | 'watchlists' | 'catalogs' | 'ratings' | 'refresh' | 'imports' | 'other'
+  | 'apps'
+  | 'preload'
+  | 'watchlists'
+  | 'catalogs'
+  | 'ratings'
+  | 'refresh'
+  | 'imports'
+  | 'descriptions'
+  | 'other'
 
 export type AddonOriginCount = { origin: AddonOrigin; requests: number; failures: number }
 
@@ -6046,6 +6104,11 @@ export type HealthProblem = {
   | { code: 'backup_stale' }
   | { code: 'backup_destination_failed' | 'backup_destination_stale'; name: string }
   | { code: 'iptv' | 'guide'; name: string; owner?: NonNullable<Owner> }
+  /**
+   * The metadata addons failed to describe `titles` of an IPTV source's movies and series more than
+   * once in a row, while it describes its titles: they are tried again at a later description.
+   */
+  | { code: 'iptv_descriptions'; name: string; owner?: NonNullable<Owner>; titles: number }
   /** A tuner of the server: 'unreachable' when it does not answer, else a stream failure code. */
   | { code: 'tuner'; name: string; failure: string }
   | { code: 'folder'; name: string; failure: string; share?: Exclude<FolderShare, ''> }
@@ -6830,6 +6893,8 @@ export const queryKeys = {
   activity: (query: ActivityQuery) => ['activity', query] as const,
   /** Everything a source's line-up shows: invalidated after any change to it. */
   lineup: (scope: Scope, id: string) => ['lineup', scope, id] as const,
+  /** How describing a source's titles stands, part of its line-up. */
+  iptvDescriptions: (scope: Scope, id: string) => ['lineup', scope, id, 'descriptions'] as const,
   /** Everything a Live TV catalog's guides show. */
   catalogGuides: (scope: Scope, target: CatalogTarget) =>
     ['catalog-guides', scope, target.addonId, target.catalogType, target.catalogId] as const,
