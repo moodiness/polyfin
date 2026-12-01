@@ -106,6 +106,10 @@ type preparations struct {
 	// early are the plays started early, one per user and device (see
 	// startEarly).
 	early map[earlyOwner]*earlyPlay
+	// asked is, for a preparation waiting or running, the request of the
+	// device an app asked last to start its play early for once it ends
+	// (see addAsked).
+	asked map[preparationKey]*http.Request
 }
 
 // spentBytes is what a user's first segments read ahead spent since a
@@ -117,7 +121,8 @@ type spentBytes struct {
 
 func newPreparations(logger *slog.Logger) *preparations {
 	return &preparations{now: time.Now, logger: logger, after: time.After, running: map[preparationKey]bool{},
-		prepared: map[preparationKey]time.Time{}, spent: map[accounts.ID]spentBytes{}, early: map[earlyOwner]*earlyPlay{}}
+		prepared: map[preparationKey]time.Time{}, spent: map[accounts.ID]spentBytes{}, early: map[earlyOwner]*earlyPlay{},
+		asked: map[preparationKey]*http.Request{}}
 }
 
 // spend reports whether a user's first segments read ahead may read n
@@ -144,6 +149,38 @@ func (p *preparations) spend(user accounts.ID, n int64) bool {
 func (p *preparations) add(key preparationKey, work func(ctx context.Context) bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.addLocked(key, work)
+}
+
+// addAsked is add, which also keeps from, when set, as the request of the
+// device whose play the preparation of key starts early once it ends, in
+// place of the one asked before, whether it was queued now or waits or
+// runs already: the work takes it (see takeAsked). It is forgotten once
+// the preparation ends or is dropped.
+func (p *preparations) addAsked(key preparationKey, from *http.Request, work func(ctx context.Context) bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.recentlyPrepared(key, p.now()) {
+		return
+	}
+	if from != nil {
+		p.asked[key] = from
+	}
+	p.addLocked(key, work)
+}
+
+// takeAsked returns, and forgets, the request of the device asked last
+// for the preparation of key (see addAsked); nil when there is none.
+func (p *preparations) takeAsked(key preparationKey) *http.Request {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	from := p.asked[key]
+	delete(p.asked, key)
+	return from
+}
+
+// addLocked is add, for a caller that holds p.mu.
+func (p *preparations) addLocked(key preparationKey, work func(ctx context.Context) bool) {
 	if p.recentlyPrepared(key, p.now()) || p.running[key] {
 		return
 	}
@@ -151,6 +188,9 @@ func (p *preparations) add(key preparationKey, work func(ctx context.Context) bo
 	if len(p.queue) > maxQueued {
 		if p.logger != nil {
 			p.logger.Debug("A preparation waiting was dropped for a newer one", "dropped", len(p.queue)-maxQueued)
+		}
+		for _, dropped := range p.queue[maxQueued:] {
+			delete(p.asked, dropped.key)
 		}
 		clear(p.queue[maxQueued:])
 		p.queue = p.queue[:maxQueued]
@@ -183,6 +223,7 @@ func (p *preparations) work() {
 		cancel()
 		p.mu.Lock()
 		delete(p.running, next.key)
+		delete(p.asked, next.key)
 		if done {
 			now := p.now()
 			p.prepared[next.key] = now
@@ -301,9 +342,7 @@ func (h *Handler) prepareTitle(ctx context.Context, from *http.Request, user acc
 	if !settings.PrepareAhead || len(versions) == 0 {
 		return
 	}
-	at := openedIndex(opened, versions)
-	order := append([]library.Version{versions[at]}, slices.Delete(slices.Clone(versions), at, at+1)...)
-	order = order[:min(len(order), preparedVersions, max(settings.VersionAttempts, 1))]
+	order := preparedOrder(settings, versions, opened)
 	var then func()
 	if from != nil {
 		first := order[0]
@@ -327,9 +366,7 @@ func (h *Handler) prepareVersions(ctx context.Context, key preparationKey, versi
 // analyzed already, else once the preparation queued analyzed one. A
 // preparation of key under way or done lately runs no other then.
 func (h *Handler) prepareVersionsThen(ctx context.Context, key preparationKey, versions []library.Version, then func()) {
-	versions = slices.DeleteFunc(slices.Clone(versions), func(v library.Version) bool {
-		return h.Playback.Failed(v.ID) || h.idleTorrent(v)
-	})
+	versions = h.preparable(versions)
 	if len(versions) == 0 {
 		return
 	}
@@ -345,6 +382,25 @@ func (h *Handler) prepareVersionsThen(ctx context.Context, key preparationKey, v
 			go then()
 		}
 		return analyzed
+	})
+}
+
+// preparedOrder is the order in which a preparation of a title opened as
+// opened analyzes its versions, which are not empty: the version it was
+// opened as first, then the others, as many as a play reads at once,
+// preparedVersions at most.
+func preparedOrder(settings accounts.Settings, versions []library.Version, opened accounts.ID) []library.Version {
+	at := openedIndex(opened, versions)
+	order := append([]library.Version{versions[at]}, slices.Delete(slices.Clone(versions), at, at+1)...)
+	return order[:min(len(order), preparedVersions, max(settings.VersionAttempts, 1))]
+}
+
+// preparable is versions without those a preparation leaves out: those
+// that recently failed, and the torrents no playback runs (see
+// prepareVersions).
+func (h *Handler) preparable(versions []library.Version) []library.Version {
+	return slices.DeleteFunc(slices.Clone(versions), func(v library.Version) bool {
+		return h.Playback.Failed(v.ID) || h.idleTorrent(v)
 	})
 }
 

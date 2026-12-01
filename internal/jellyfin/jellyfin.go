@@ -473,6 +473,7 @@ func New(options Options) *Handler {
 	h.boxSetImageRoutes(rt)
 	signedIn(http.MethodGet, "/Videos/{itemId}/Trickplay/{width}/{file}", h.trickplayFile)
 	signedIn(http.MethodGet, "/Polyfin/Items/{itemId}/Share", h.mayShare)
+	signedIn(http.MethodPost, "/Polyfin/Items/{itemId}/Prepare", h.prepareAsked)
 	h.soundRoutes(signedIn)
 	h.moonfinRoutes(rt)
 

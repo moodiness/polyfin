@@ -11,6 +11,7 @@ For administrators: preparing playback, reading and keeping addon and remote sto
 Playback then starts at once, not after a second or two. Polyfin prepares:
 
 - **A title opened in an app:** it analyzes the version a play would read first, again if a later addon answer puts another first. The next one, up to 3, only when the one before fails, or has no analysis after 3 seconds.
+- **A title an app asks for:** an app that shows a title without opening it, such as a browser extension, can ask for it to be prepared as if it were opened: a series as its Next Up episode. The listing of its versions counts as part of the preparation, within the limits below. The app can also name one of the user's devices, whose play then starts as below.
 - **The play of the title a device opened last:** once that version is analyzed, when the device plays it repackaged or converted, FFmpeg starts, reads the first segment's bytes from the source and nothing past them, makes that segment, then ends; with **Start remote plays faster**, that segment is the first 2-second fast one. Otherwise the first segment's bytes are read (64 MiB at most). Pressing Play goes on from there instead of starting over, also while FFmpeg is still starting. A play over HLS from the start that finds none started for it, as when Play is pressed before the version's analysis ended, has FFmpeg start as `PlaybackInfo` answers, the same way, rather than at the app's first segment request: FFmpeg starts once. A play with another audio track, quality or start position starts its own, and stops it; a title with a resume point has only the bytes where it resumes read. A device that never played on Polyfin is taken to play as its user's last device of the same app and name, such as another Chrome in jellyfin-web.
 - **Each prepared version:** its keyframe index and subtitle track positions, which HLS playback needs. Only what the analysis and the index read is fetched: the file's head and its index (see [How reads are served](#how-reads-are-served)).
 - **The next episode:** with its versions and subtitles, once the episode playing has 9 minutes left, and its first segment's bytes within the user's budget below.
@@ -43,6 +44,8 @@ The other home rows ask each stream addon within bounds of its own. Every user o
 | Order | The first title of every row first, then the second, behind every other background request |
 | Titles skipped | A list kept younger than **Keep version lists for (minutes)**, in memory or in the database, even after a restart; a title the addon failed for or had nothing for lately, or is asked for already |
 | After a refusal for its rate | The titles waiting are dropped at once; none is asked until the pause of its server ends, as **System › Health** marks it **Too many requests** |
+
+API details: [Preparing a title for apps](jellyfin-api.md#preparing-a-title-for-apps).
 
 ## The source cache
 

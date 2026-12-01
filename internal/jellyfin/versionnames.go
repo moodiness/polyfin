@@ -127,13 +127,29 @@ func sizeName(size int64, language string) string {
 // session's capabilities carried, which fromCapabilities tells. sum is the
 // SHA-256 of the profile as kept in the database, which tells a profile
 // changed, and length the length of that JSON. A devicePlay without a
-// profile stands for a device that told none.
+// profile stands for a device that told none. via is how that
+// PlaybackInfo reached Polyfin, kept in memory only.
 type devicePlay struct {
 	profile          *playback.DeviceProfile
 	bitrate          looseInt
 	fromCapabilities bool
 	sum              [sha256.Size]byte
 	length           int
+	via              connection
+}
+
+// connection is how a device's request reached Polyfin, as far as what it
+// is served depends on it (see mustRelay): its scheme, "http" or "https",
+// empty when unknown, and its User-Agent, accounts.MaxDeviceTextBytes at
+// most, enough to tell the players it names.
+type connection struct {
+	scheme, agent string
+}
+
+// connectionOf is how r reached Polyfin.
+func connectionOf(r *http.Request) connection {
+	agent := r.Header.Get("User-Agent")
+	return connection{scheme: requestScheme(r), agent: strings.Clone(agent[:min(len(agent), accounts.MaxDeviceTextBytes)])}
 }
 
 // playsBytes bounds the device profiles kept in memory, as devicePlay.size
@@ -142,11 +158,11 @@ type devicePlay struct {
 const playsBytes = 32 << 20
 
 // size is about what play takes in memory, as the cache of plays counts
-// it: three times its profile's length in JSON. Parsed, the profiles apps
-// send take 0.9 to 1.6 times their length, lists of empty entries up to
-// 2.7 times.
+// it: three times its profile's length in JSON, and its User-Agent.
+// Parsed, the profiles apps send take 0.9 to 1.6 times their length,
+// lists of empty entries up to 2.7 times.
 func (play devicePlay) size() int {
-	return 3 * play.length
+	return 3*play.length + len(play.via.agent)
 }
 
 // keepPlayTimeout bounds the write of what a device told of how it plays,
@@ -154,13 +170,14 @@ func (play devicePlay) size() int {
 const keepPlayTimeout = 5 * time.Second
 
 // rememberPlay keeps the device profile and the bitrate of a PlaybackInfo
-// for the device asking, as the app sent them.
-func (h *Handler) rememberPlay(ctx context.Context, request playbackInfoRequest) {
-	c := callerFrom(ctx)
+// r for the device asking, as the app sent them, and how r reached
+// Polyfin.
+func (h *Handler) rememberPlay(r *http.Request, request playbackInfoRequest) {
+	c := callerFrom(r.Context())
 	if request.DeviceProfile == nil || c.APIKey != nil || c.Device.ID == (accounts.ID{}) {
 		return
 	}
-	h.keepPlay(ctx, c.Device.ID, devicePlay{profile: request.DeviceProfile, bitrate: request.MaxStreamingBitrate})
+	h.keepPlay(r.Context(), c.Device.ID, devicePlay{profile: request.DeviceProfile, bitrate: request.MaxStreamingBitrate, via: connectionOf(r)})
 }
 
 // rememberCapabilities keeps the device profile a session's capabilities

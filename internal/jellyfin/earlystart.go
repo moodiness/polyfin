@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -292,6 +293,12 @@ func (h *Handler) startEarly(from *http.Request, user accounts.User, item librar
 func (h *Handler) encodeEarly(ctx context.Context, from *http.Request, owner earlyOwner, play *earlyPlay, user accounts.User, item library.Item,
 	version library.Version, analysis media.Analysis, opened accounts.ID,
 ) bool {
+	// Whether an https source is relayed to a device named by another app
+	// depends on how the device reaches Polyfin (see mustRelay): unknown,
+	// its PlaybackInfo could not go on from the play.
+	if connectionUnknown(from.Context()) && strings.HasPrefix(version.URL, "https:") {
+		return false
+	}
 	request, known := h.earlyRequest(ctx, user)
 	if !known {
 		return false
