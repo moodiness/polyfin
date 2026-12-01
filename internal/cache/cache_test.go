@@ -230,6 +230,44 @@ func TestAValueLargerThanTheBytesIsNotKept(t *testing.T) {
 	}
 }
 
+// PutIfRoom keeps a value only where it evicts nothing, by bytes or by
+// count, and never replaces a value kept; expired entries leave room.
+func TestPutIfRoomEvictsNothing(t *testing.T) {
+	t.Parallel()
+	k := newClock(time.Hour)
+	c := k.sized(10)
+	c.Put("a", "aaaa")
+	if !c.PutIfRoom("b", "bbbb") {
+		t.Error("a value that fits was not kept")
+	}
+	if c.PutIfRoom("c", "ccc") {
+		t.Error("a value past the bytes was kept")
+	}
+	if c.PutIfRoom("a", "x") {
+		t.Error("a kept value was replaced")
+	}
+	if got := keeps(c, "a", "b", "c"); !slices.Equal(got, []string{"a", "b"}) || c.Bytes() != 8 {
+		t.Errorf("%v kept, %d bytes", got, c.Bytes())
+	}
+	if v, _ := c.Get("a"); v != "aaaa" {
+		t.Errorf("a: %q", v)
+	}
+	k.now = k.now.Add(2 * time.Hour)
+	if !c.PutIfRoom("c", "ccc") || c.Bytes() != 3 {
+		t.Errorf("past the lifetime, no room: %d bytes", c.Bytes())
+	}
+
+	counted := NewLasting[string, string](2, func() time.Duration { return time.Hour }, time.Now)
+	counted.Put("a", "a")
+	counted.Put("b", "b")
+	if counted.PutIfRoom("c", "c") {
+		t.Error("a value past the count was kept")
+	}
+	if got := keeps(counted, "a", "b", "c"); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("by count: %v kept", got)
+	}
+}
+
 func TestAReplacedValueCountsForItsNewSize(t *testing.T) {
 	t.Parallel()
 	c := newClock(time.Hour).sized(10)

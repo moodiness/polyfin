@@ -259,6 +259,39 @@ func (c *Cache[K, V]) Put(key K, value V) {
 	c.put(key, value, size)
 }
 
+// PutIfRoom keeps value for key, as Put does, only when it fits beside the
+// entries kept without evicting any of them, the expired ones aside, and
+// tells whether it did. A key already kept keeps its value. What a reader
+// that reads many values ahead keeps this way never pushes out what
+// others read.
+func (c *Cache[K, V]) PutIfRoom(key K, value V) bool {
+	if !c.hasRoom(key) {
+		return false
+	}
+	size := c.sizeOf(value)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.roomFor(key, size) && c.put(key, value, size)
+}
+
+// hasRoom reports whether a value for key may be kept without evicting
+// any entry, as far as the count of entries and the bytes already kept
+// tell: the value's own size is not known yet.
+func (c *Cache[K, V]) hasRoom(key K) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.roomFor(key, 0)
+}
+
+// roomFor is hasRoom, with c.mu held; it drops the expired entries.
+func (c *Cache[K, V]) roomFor(key K, size int) bool {
+	c.dropExpired(c.now())
+	if _, kept := c.entries[key]; kept {
+		return false
+	}
+	return len(c.entries) < c.capacity && (c.size == nil || c.bytes+size <= c.maxBytes)
+}
+
 // sizeOf is the size of value, 0 for a cache without a size.
 func (c *Cache[K, V]) sizeOf(value V) int {
 	if c.size == nil {
