@@ -11,7 +11,7 @@ const libraries: typeof en = {
     shownHelpMine:
       'Les bibliothèques apparaissent dans cet ordre, après celles du serveur si vous les utilisez. Laissez un nom vide pour utiliser celui du catalogue. Les bibliothèques de même nom reçoivent leur type dans les applications, par exemple «\u202fPopulaires (Films)\u202f».',
     defaultHelp:
-      'À l’installation d’un addon, ses catalogues de collections deviennent des bibliothèques\u202f: chacune affiche ses collections (par exemple des genres ou des décennies), qui s’ouvrent sur leurs films et séries. Un addon sans collections voit ses catalogues de films, de séries et de TV devenir des bibliothèques. Polyfin ne le fait que jusqu’à ce que le serveur compte 20 bibliothèques en tout, celles de tous les addons comprises, hors catalogues TV, qui deviennent toujours des bibliothèques. Ce n’est qu’un point de départ\u202f: activez autant de catalogues que vous voulez. Chaque bibliothèque ajoute une rangée à l’écran d’accueil des applications Jellyfin, sauf les catalogues TV, dont les chaînes apparaissent dans la TV en direct.',
+      'À l’installation d’un addon, ses catalogues de collections deviennent des bibliothèques\u202f: chacune affiche ses collections (par exemple des genres ou des décennies), qui s’ouvrent sur leurs films et séries. Un addon sans collections voit ses catalogues de films, de séries et de TV devenir des bibliothèques. Polyfin ne le fait que jusqu’à ce que le serveur compte 20 bibliothèques en tout, celles de tous les addons comprises, hors catalogues TV, qui deviennent toujours des bibliothèques. Un catalogue qu’un addon ajoute plus tard n’en devient jamais une de lui-même\u202f: un nouveau catalogue TV est marqué nouveau sous Catalogues disponibles. Ce n’est qu’un point de départ\u202f: activez autant de catalogues que vous voulez. Chaque bibliothèque ajoute une rangée à l’écran d’accueil des applications Jellyfin, sauf les catalogues TV, dont les chaînes apparaissent dans la TV en direct.',
     manyWarning:
       'Plus de 20 bibliothèques peuvent alourdir l’écran d’accueil des applications Jellyfin.',
     noAddons: 'Ajoutez d’abord une source\u202f: ses catalogues s’afficheront ici.',
@@ -117,6 +117,13 @@ const libraries: typeof en = {
     type: 'Type',
     allTypes: 'Tous les types',
     add: 'Ajouter',
+    newBadge: 'Nouveau',
+    newCatalogs: (count: number, names: string) =>
+      count === 1
+        ? `Nouveau catalogue TV\u202f: ${names}. Son addon l’a ajouté après son installation, et Polyfin ne l’ajoute pas de lui-même\u202f: ajoutez-le pour afficher ses chaînes dans la TV en direct. Il reste marqué nouveau jusqu’à l’enregistrement des bibliothèques.`
+        : `Nouveaux catalogues TV\u202f: ${names}. Leurs addons les ont ajoutés après leur installation, et Polyfin ne les ajoute pas de lui-même\u202f: ajoutez-les pour afficher leurs chaînes dans la TV en direct. Ils restent marqués nouveaux jusqu’à l’enregistrement des bibliothèques.`,
+    newCatalogsAdd: (count: number) => (count === 1 ? 'Ajouter' : 'Tout ajouter'),
+    newAddedLive: (count: number) => `${count} nouveaux catalogues TV ajoutés aux bibliothèques.`,
     addLabel: (name: string) => `Ajouter ${name}`,
     addedLive: (name: string, position: number) =>
       `${name} a été ajouté comme bibliothèque n° ${position}.`,

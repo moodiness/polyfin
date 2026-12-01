@@ -439,6 +439,9 @@ type libraryJSON struct {
 	// refresh since the server started stands, null for none.
 	Refreshable bool                `json:"refreshable"`
 	Refresh     *libraryRefreshJSON `json:"refresh"`
+	// New tells a live TV catalog that is not a library, which its addon
+	// added after it was installed (see addons.Library.New).
+	New bool `json:"new"`
 }
 
 // libraryGuideJSON describes a live TV catalog's first XMLTV guide, as
@@ -602,6 +605,7 @@ func (h *handler) writeLibraries(w http.ResponseWriter, r *http.Request, scope a
 			AppName:     appNames[i],
 			Enabled:     l.Enabled,
 			Browsable:   l.Catalog.Browsable(),
+			New:         l.New,
 			Genres:      []string{},
 			Filterable:  l.Filterable,
 			HideInMenus: l.HideInMenus,
@@ -1156,8 +1160,15 @@ func (h *handler) saveLibraries(w http.ResponseWriter, r *http.Request) {
 			// the one the library has, which may not be chosen yet.
 			ShowAs *string `json:"showAs"`
 		} `json:"libraries"`
+		// ShownNew are the catalogs the saving page showed as new: they
+		// are no longer, and one a refresh marked since stays new.
+		ShownNew []struct {
+			AddonID     string `json:"addonId"`
+			CatalogType string `json:"catalogType"`
+			CatalogID   string `json:"catalogId"`
+		} `json:"shownNew"`
 	}
-	if !decode(w, r, &body) {
+	if !decodeUpTo(w, r, &body, maxLibrariesBody) {
 		return
 	}
 	choices := make([]addons.LibraryChoice, 0, len(body.Libraries))
@@ -1181,6 +1192,15 @@ func (h *handler) saveLibraries(w http.ResponseWriter, r *http.Request) {
 		}
 		choices = append(choices, choice)
 	}
+	shown := make([]addons.LibraryKey, 0, len(body.ShownNew))
+	for _, key := range body.ShownNew {
+		id, err := accounts.ParseID(key.AddonID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_library")
+			return
+		}
+		shown = append(shown, addons.LibraryKey{AddonID: id, CatalogType: key.CatalogType, CatalogID: key.CatalogID})
+	}
 	// The libraries that switch between home videos and movies and shows
 	// give their users' data to the items their titles become.
 	before, err := h.Addons.Libraries(r.Context(), scope)
@@ -1188,7 +1208,7 @@ func (h *handler) saveLibraries(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
-	libraries, err := h.Addons.SetLibraries(r.Context(), scope, choices)
+	libraries, err := h.Addons.SetLibraries(r.Context(), scope, choices, shown...)
 	if addonError(w, err) {
 		return
 	}

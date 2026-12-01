@@ -61,7 +61,17 @@ const (
 	// their largest, each character written as JSON's longest escape
 	// (\u003c), plus the other settings.
 	maxSettingsBody = 6*(2*accounts.MaxCustomCodeBytes+accounts.MaxLoginDisclaimerBytes) + maxBody
-	readyWait       = 2 * time.Second
+	// maxLibrariesBody fits a save of a scope's libraries, up to
+	// maxSavedLibraries of them, each with its longest name in JSON's
+	// longest escapes, with the catalogs its page showed as new, up to
+	// maxShownNew (the update marks every TV catalog off at once).
+	maxLibrariesBody = maxSavedLibraries*(6*addons.MaxNameLength+maxCatalogEntryBytes) + maxShownNew*maxCatalogEntryBytes + maxBody
+	// maxCatalogEntryBytes bounds an entry naming a catalog: its addon's
+	// identifier, its type, identifier and genre, and their JSON keys.
+	maxCatalogEntryBytes = 512
+	maxSavedLibraries    = 1000
+	maxShownNew          = 2000
+	readyWait            = 2 * time.Second
 )
 
 // Pinger reports whether the database answers.

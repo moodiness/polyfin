@@ -11,7 +11,7 @@ const libraries: typeof en = {
     shownHelpMine:
       'Bibliotheken erscheinen in dieser Reihenfolge, nach den Bibliotheken des Servers, falls du sie verwendest. Lass einen Namen leer, um den Katalognamen zu verwenden. Bei Bibliotheken mit gleichem Namen wird in den Apps der Typ ergänzt, zum Beispiel „Beliebt (Filme)“.',
     defaultHelp:
-      'Wenn ein Add-on installiert wird, werden seine Sammlungskataloge zu Bibliotheken: Jede zeigt ihre Sammlungen (zum Beispiel Genres oder Jahrzehnte), die sich mit ihren Filmen und Serien öffnen. Bei einem Add-on ohne Sammlungen werden seine Film-, Serien- und TV-Kataloge zu Bibliotheken. Polyfin macht das nur, bis der Server insgesamt 20 Bibliotheken hat, die aller Add-ons zusammen, TV-Kataloge ausgenommen, die immer zu Bibliotheken werden. Das ist nur ein Ausgangspunkt: Aktiviere so viele Kataloge, wie du möchtest. Jede Bibliothek fügt dem Startbildschirm der Jellyfin-Apps eine Zeile hinzu, außer TV-Kataloge, deren Kanäle unter Live-TV erscheinen.',
+      'Wenn ein Add-on installiert wird, werden seine Sammlungskataloge zu Bibliotheken: Jede zeigt ihre Sammlungen (zum Beispiel Genres oder Jahrzehnte), die sich mit ihren Filmen und Serien öffnen. Bei einem Add-on ohne Sammlungen werden seine Film-, Serien- und TV-Kataloge zu Bibliotheken. Polyfin macht das nur, bis der Server insgesamt 20 Bibliotheken hat, die aller Add-ons zusammen, TV-Kataloge ausgenommen, die immer zu Bibliotheken werden. Ein Katalog, den ein Add-on später hinzufügt, wird nie von selbst zu einer: Ein neuer TV-Katalog wird unter Verfügbare Kataloge als neu markiert. Das ist nur ein Ausgangspunkt: Aktiviere so viele Kataloge, wie du möchtest. Jede Bibliothek fügt dem Startbildschirm der Jellyfin-Apps eine Zeile hinzu, außer TV-Kataloge, deren Kanäle unter Live-TV erscheinen.',
     manyWarning: 'Mehr als 20 Bibliotheken können den Startbildschirm der Jellyfin-Apps überladen.',
     noAddons: 'Füge zuerst eine Quelle hinzu: Ihre Kataloge werden dann hier aufgelistet.',
     noCatalogsYet:
@@ -116,6 +116,13 @@ const libraries: typeof en = {
     type: 'Typ',
     allTypes: 'Alle Typen',
     add: 'Hinzufügen',
+    newBadge: 'Neu',
+    newCatalogs: (count: number, names: string) =>
+      count === 1
+        ? `Neuer TV-Katalog: ${names}. Sein Add-on hat ihn nach der Installation hinzugefügt, und Polyfin fügt ihn nicht von selbst hinzu: Füge ihn hinzu, um seine Kanäle unter Live-TV zu zeigen. Er bleibt als neu markiert, bis die Bibliotheken gespeichert werden.`
+        : `Neue TV-Kataloge: ${names}. Ihre Add-ons haben sie nach der Installation hinzugefügt, und Polyfin fügt sie nicht von selbst hinzu: Füge sie hinzu, um ihre Kanäle unter Live-TV zu zeigen. Sie bleiben als neu markiert, bis die Bibliotheken gespeichert werden.`,
+    newCatalogsAdd: (count: number) => (count === 1 ? 'Hinzufügen' : 'Alle hinzufügen'),
+    newAddedLive: (count: number) => `${count} neue TV-Kataloge zu den Bibliotheken hinzugefügt.`,
     addLabel: (name: string) => `${name} hinzufügen`,
     addedLive: (name: string, position: number) =>
       `${name} als Bibliothek ${position} hinzugefügt.`,

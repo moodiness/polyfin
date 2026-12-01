@@ -137,6 +137,13 @@ type Addon struct {
 	// catalog had when the library was made, before its type or its
 	// identifier changed (see Library.Key and LibraryKey).
 	LibraryKeys []KeptKey
+	// NewCatalogs are the live TV catalogs a manifest downloaded again
+	// added after the addon was installed, still in its manifest, and
+	// those that were off when the server took up the mark (migration
+	// new_catalogs): Polyfin makes no library of them on its own, and
+	// Library.New tells them until a save of the libraries that showed
+	// them (see store and SetLibraries).
+	NewCatalogs []CatalogKey
 	// Language is the language of the descriptions of a server addon, as
 	// its manifest address configures it, empty for none: it describes
 	// titles for the users who chose that language only, not for others
@@ -302,6 +309,10 @@ type Library struct {
 	// others as listed.
 	ShowAs        string
 	ShowAsChoices []string
+	// New tells a live TV catalog that is not a library, which a manifest
+	// downloaded again added after the addon was installed (see
+	// Addon.NewCatalogs).
+	New bool
 	// Image is how an enabled library finds the image apps show on its
 	// tile: LibraryImageNone, LibraryImageAutomatic or
 	// LibraryImageGenerated. An image uploaded for the library's item wins
@@ -629,7 +640,8 @@ func (s *Store) scanAddon(row pgx.Row, extra ...any) (Addon, error) {
 	var addon Addon
 	var manifest []byte
 	err := row.Scan(append([]any{&addon.ID, &addon.Kind, &addon.ManifestURL, &manifest, &addon.Settings, &addon.Enabled, &addon.RefreshedAt,
-		&addon.ChosenName, &addon.LibraryKeys, &addon.Language, &addon.UsedBy.Listed, &addon.UsedBy.Groups, &addon.UsedBy.Users, &addon.Network}, extra...)...)
+		&addon.ChosenName, &addon.LibraryKeys, &addon.NewCatalogs, &addon.Language, &addon.UsedBy.Listed, &addon.UsedBy.Groups, &addon.UsedBy.Users,
+		&addon.Network}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return addon, ErrNotFound
 	}
@@ -675,7 +687,7 @@ func localMusic(m stremio.Manifest) *eclipse.Manifest {
 
 // addonColumns are the columns scanAddon reads, of the addons table, named
 // addons in the query.
-const addonColumns = `id, kind, manifest_url, manifest, settings, enabled, refreshed_at, coalesce(name, ''), library_keys, language, used_by = 'listed',
+const addonColumns = `id, kind, manifest_url, manifest, settings, enabled, refreshed_at, coalesce(name, ''), library_keys, new_catalogs, language, used_by = 'listed',
 	ARRAY(SELECT u.group_id FROM addon_users u WHERE u.addon_id = addons.id AND u.group_id IS NOT NULL ORDER BY u.group_id),
 	ARRAY(SELECT u.user_id FROM addon_users u WHERE u.addon_id = addons.id AND u.user_id IS NOT NULL ORDER BY u.user_id),
 	coalesce(network, '')`
@@ -1533,9 +1545,9 @@ func (s *Store) store(ctx context.Context, scope Scope, id accounts.ID, f fetche
 		// read of it is left to make (see HintsUnread).
 		stored, fingerprint := s.storedAddress(old.Kind, manifestURL)
 		addon, err = s.scanAddon(tx.QueryRow(ctx, `UPDATE addons SET `+storeAddress+`, manifest = $4, library_keys = $5, refreshed_at = now(),
-			hints_read = true, network = $7
+			hints_read = true, network = $7, new_catalogs = $8
 			WHERE id = $1 AND owner_id IS NOT DISTINCT FROM $2 RETURNING `+addonColumns, id, scope.Owner, stored, encoded,
-			settleKeys(old.LibraryKeys, manifest, moved), fingerprint, f.network.stored()))
+			settleKeys(old.LibraryKeys, manifest, moved), fingerprint, f.network.stored(), settleNew(old, manifest, moved)))
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			return ErrExists
@@ -1789,7 +1801,8 @@ func listLibraries(installed []Addon, rows []libraryRow, guides []guideRow) []Li
 			}
 			result = append(result, Library{AddonID: addon.ID, AddonName: addon.Name(), Catalog: catalog,
 				Key: addon.LibraryKey(catalog.Type, catalog.ID), AddonActive: addon.Enabled, Filterable: Filterable(addon, catalog),
-				Skippable: Skippable(addon, catalog), ShowAsChoices: ShowAsChoices(addon, catalog), Image: NewLibraryImage(catalog.Type)})
+				Skippable: Skippable(addon, catalog), ShowAsChoices: ShowAsChoices(addon, catalog), Image: NewLibraryImage(catalog.Type),
+				New: slices.Contains(addon.NewCatalogs, CatalogKey{Type: catalog.Type, ID: catalog.ID})})
 		}
 	}
 	return result
@@ -1802,8 +1815,10 @@ func listLibraries(installed []Addon, rows []libraryRow, guides []guideRow) []Li
 // Skippable catalog may leave out the titles local folders hold, and a
 // library shows its titles as one of its ShowAsChoices. A library given
 // no ShowAs keeps the one it had, which Polyfin may have decided (see
-// DecideShowAs).
-func (s *Store) SetLibraries(ctx context.Context, scope Scope, choices []LibraryChoice) ([]Library, error) {
+// DecideShowAs). Saved, the libraries no longer tell as new the catalogs
+// of shown, those the saving page showed as new; a catalog a refresh
+// marked since keeps its mark (see Addon.NewCatalogs).
+func (s *Store) SetLibraries(ctx context.Context, scope Scope, choices []LibraryChoice, shown ...LibraryKey) ([]Library, error) {
 	defer s.changed()
 	for i, choice := range choices {
 		if choice.Genre != nil && *choice.Genre == "" {
@@ -1889,6 +1904,29 @@ func (s *Store) SetLibraries(ctx context.Context, scope Scope, choices []Library
 				hide_in_menus = excluded.hide_in_menus, skip_local = excluded.skip_local, show_as = coalesce(excluded.show_as, libraries.show_as)`,
 				choice.AddonID, choice.CatalogType, choice.CatalogID, choice.Name, position+1, choice.Genre, choice.MaxItems,
 				choice.HideInMenus, choice.SkipLocal, choice.ShowAs, NewLibraryImage(choice.CatalogType)); err != nil {
+				return err
+			}
+		}
+		// The marks the page showed of the scope's addons that have some,
+		// cleared in one statement, however many keys the save names.
+		marked := map[accounts.ID]bool{}
+		for _, a := range installed {
+			marked[a.ID] = len(a.NewCatalogs) > 0
+		}
+		var addonIDs []accounts.ID
+		var types, ids []string
+		for _, key := range shown {
+			if marked[key.AddonID] {
+				addonIDs, types, ids = append(addonIDs, key.AddonID), append(types, key.CatalogType), append(ids, key.CatalogID)
+			}
+		}
+		if len(addonIDs) > 0 {
+			if _, err := tx.Exec(ctx, `UPDATE addons a SET new_catalogs = (SELECT coalesce(jsonb_agg(k ORDER BY n), '[]')
+				FROM jsonb_array_elements(a.new_catalogs) WITH ORDINALITY AS m(k, n)
+				WHERE NOT EXISTS (SELECT 1 FROM unnest($2::uuid[], $3::text[], $4::text[]) AS s(addon, type, id)
+					WHERE s.addon = a.id AND s.type = k->>'type' AND s.id = k->>'id'))
+				WHERE a.id = ANY($2) AND a.owner_id IS NOT DISTINCT FROM $1 AND a.new_catalogs <> '[]'`,
+				scope.Owner, addonIDs, types, ids); err != nil {
 				return err
 			}
 		}

@@ -11,7 +11,7 @@ const libraries: typeof en = {
     shownHelpMine:
       'Le librerie compaiono in questo ordine, dopo le librerie del server se le usi. Lascia un nome vuoto per usare il nome del catalogo. Alle librerie con lo stesso nome viene aggiunto il tipo nelle applicazioni, per esempio «Popolari (Film)».',
     defaultHelp:
-      'Quando installi un add-on, i suoi cataloghi di collezioni diventano librerie: ognuna mostra le sue collezioni (per esempio generi o decenni), che si aprono sui rispettivi film e serie TV. Un add-on senza collezioni ottiene come librerie i suoi cataloghi di film, serie TV e TV. Polyfin lo fa solo finché il server non ha 20 librerie in tutto, contando quelle di ogni add-on tranne i cataloghi TV, che diventano sempre librerie. È solo un punto di partenza: abilita tutti i cataloghi che vuoi. Ogni libreria aggiunge una riga alla schermata iniziale delle applicazioni Jellyfin, tranne i cataloghi TV, i cui canali compaiono in Diretta TV.',
+      'Quando installi un add-on, i suoi cataloghi di collezioni diventano librerie: ognuna mostra le sue collezioni (per esempio generi o decenni), che si aprono sui rispettivi film e serie TV. Un add-on senza collezioni ottiene come librerie i suoi cataloghi di film, serie TV e TV. Polyfin lo fa solo finché il server non ha 20 librerie in tutto, contando quelle di ogni add-on tranne i cataloghi TV, che diventano sempre librerie. Un catalogo che un add-on aggiunge in seguito non diventa mai una libreria da solo: un nuovo catalogo TV viene segnato come nuovo in Cataloghi disponibili. È solo un punto di partenza: abilita tutti i cataloghi che vuoi. Ogni libreria aggiunge una riga alla schermata iniziale delle applicazioni Jellyfin, tranne i cataloghi TV, i cui canali compaiono in Diretta TV.',
     manyWarning:
       'Più di 20 librerie possono appesantire la schermata iniziale delle applicazioni Jellyfin.',
     noAddons: 'Aggiungi prima un’origine: i suoi cataloghi verranno elencati qui.',
@@ -116,6 +116,13 @@ const libraries: typeof en = {
     type: 'Tipo',
     allTypes: 'Tutti i tipi',
     add: 'Aggiungi',
+    newBadge: 'Nuovo',
+    newCatalogs: (count: number, names: string) =>
+      count === 1
+        ? `Nuovo catalogo TV: ${names}. Il suo add-on lo ha aggiunto dopo l’installazione e Polyfin non lo aggiunge da solo: aggiungilo per mostrare i suoi canali in Diretta TV. Resta segnato come nuovo finché le librerie non vengono salvate.`
+        : `Nuovi cataloghi TV: ${names}. I loro add-on li hanno aggiunti dopo l’installazione e Polyfin non li aggiunge da solo: aggiungili per mostrare i loro canali in Diretta TV. Restano segnati come nuovi finché le librerie non vengono salvate.`,
+    newCatalogsAdd: (count: number) => (count === 1 ? 'Aggiungi' : 'Aggiungi tutti'),
+    newAddedLive: (count: number) => `${count} nuovi cataloghi TV aggiunti alle librerie.`,
     addLabel: (name: string) => `Aggiungi ${name}`,
     addedLive: (name: string, position: number) => `${name} aggiunto come libreria ${position}.`,
     notBrowsable: 'Non disponibile',
