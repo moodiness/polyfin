@@ -327,6 +327,12 @@ func (s *Service) liveFailed(ctx context.Context, version library.Version, err e
 	}
 	s.logger.Info("A channel's stream failed", "addon", version.AddonLog, "stream", version.Name, "failure", LiveFailure(err), "error", err)
 	s.report(ctx, version, err)
+	// A source that sent nothing in time or refused the stream is asked
+	// again at the next start, after the channel's other streams (see
+	// TallestFirst).
+	if failure := LiveFailure(err); failure == LiveTimeout || failure == LiveRefused {
+		s.unanswered.Put(version.ID, struct{}{})
+	}
 	if kept && LiveFailure(err) != LiveRefused {
 		s.fail(version, err)
 	}
@@ -803,7 +809,8 @@ func FileName(target string) string {
 	return "stream"
 }
 
-// LiveVariant describes a live remux in a master playlist.
+// LiveVariant describes a live remux in a master playlist: its video's,
+// with the audio track the remux names.
 func (s *Service) LiveVariant(ctx context.Context, remux Remux) (hls.Variant, error) {
 	analysis, err := s.AnalyzeLive(ctx, remux.Version)
 	if err != nil {
@@ -862,7 +869,9 @@ func (s *Service) KeepWatching(session string) {
 
 // liveOpener reads the live stream through the loopback relay, so that
 // FFmpeg sends the headers it needs, stays within its confinement and, for
-// MPEG-TS, shares the stream's feed. An MPEG-TS stream whose tracks are
+// MPEG-TS, shares the stream's feed. Of an HLS master playlist, it reads
+// the largest video (see LiveVideo), with the audio track the remux names
+// (see PlayedAudio). An MPEG-TS stream whose tracks are
 // known is read with a short probe; opened again, after a run that failed
 // quickly, it is analyzed again and read with FFmpeg's full probe. A DASH
 // stream is read with its keys (see dashInput).

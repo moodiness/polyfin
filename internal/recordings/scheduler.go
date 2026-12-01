@@ -62,12 +62,14 @@ type Guide interface {
 	Versions(ctx context.Context, user accounts.User, id accounts.ID) ([]library.Version, error)
 }
 
-// Recorder writes streams into files; playback.Service is one.
+// Recorder writes streams into files, and orders a channel's streams as
+// live playback tries them; playback.Service is one.
 type Recorder interface {
 	Record(ctx context.Context, user accounts.ID, version library.Version, session, path string) error
 	FinishRecording(ctx context.Context, parts []string, path string) error
 	Failed(version accounts.ID) bool
 	ForgetFile(id accounts.ID)
+	TallestFirst(ctx context.Context, versions []library.Version) []library.Version
 }
 
 // Users are the accounts and settings; accounts.Store is one.
@@ -421,7 +423,7 @@ func (s *Service) record(ctx context.Context, t Timer, a *active) {
 }
 
 // recordPart records t's channel into path with the first of its streams
-// that plays, as live playback picks one.
+// that plays, tried as live playback tries them: from the tallest down.
 func (s *Service) recordPart(ctx context.Context, t Timer, recording accounts.ID, path string) error {
 	user, err := s.users.User(ctx, t.User)
 	if err != nil {
@@ -434,6 +436,7 @@ func (s *Service) recordPart(ctx context.Context, t Timer, recording accounts.ID
 	if err != nil {
 		return err
 	}
+	versions = s.recorder.TallestFirst(ctx, versions)
 	tries := s.users.Settings().VersionAttempts
 	err = errors.New("the channel has no stream")
 	for _, version := range versions {

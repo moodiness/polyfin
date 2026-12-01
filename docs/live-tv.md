@@ -101,6 +101,24 @@ The keyframe a reader starts at is the first of these that comes, always with 1 
 1. the oldest keyframe kept within 6 seconds of the latest one, by the stream's own times;
 2. for a stream whose times are not told, the first keyframe within the last 3 MB.
 
+#### Which stream plays
+
+A channel's addon may give it several streams, such as one in 720p and one in 1080p. Polyfin tries them from the tallest down:
+
+- **Height:** the stream's own, once Polyfin analyzed it (its analysis is kept a week, see [Starting a channel](#starting-a-channel)), else the one its name or description tells: 2160p, 4K or UHD; 1440p; 1080p, FHD or Full HD; 720p or HD; 576p, 480p or SD.
+- **Ties:** streams of the same height keep the addon's order. Those of unknown height come after the others, in the addon's order.
+- **How many:** up to **Versions tried when one does not work**, in **Settings › Playback**. A stream that failed in the last 15 minutes is left out (see [When a live stream fails](#when-a-live-stream-fails)). One whose source sent nothing in time or refused it in the last 15 minutes is still tried, after the others.
+- **Quality groups:** a user with a quality group gets the tallest stream that fits it, or, when none fits, the closest, converted down (see [Quality groups](user-limits.md#quality-groups)).
+- **Recordings** try the streams in the same order.
+- **IPTV channels:** a merged channel keeps its own order: the one you gave its streams, else best quality first by the names of its entries (see [Merged channels](iptv.md#merged-channels)).
+- **Versions:** apps get one source for an addon's channel, the stream that plays. Its other streams are not offered as versions, as a merged IPTV channel's are.
+
+A stream that is an HLS master playlist holds several variants, such as 720p and 1080p, behind one address:
+
+- **Relayed:** to an app that plays the stream as it is, and to jellyfin-web with the pause buffer off, the playlist is relayed whole, and the app's player picks the variant. jellyfin-web starts with the lowest, then moves up once it measured enough bandwidth: about 1.4 times the next variant's bitrate. On a link slower than that, it stays on the lower variant.
+- **Through FFmpeg:** the pause buffer, a conversion and a recording read the tallest variant. When the playlist tells which variant each audio track belongs to, they read that variant's own audio in the language asked, and FFmpeg reads the other variants' playlists and first segments only as it opens the stream. A play takes that audio when the app takes its codec and channels, or when the user may have audio converted, which converts it; otherwise the audio asked stays, and FFmpeg reads its variant too. When the playlist does not tell, as with an audio group the variants share, the audio asked stays as well. Whether a channel plays as it is is decided on the audio asked, as the app's player picks the variant.
+- **Badges:** the web player's version badges tell the variant FFmpeg reads, the tallest (see [Version badges](web-client.md#version-badges)). With the pause buffer off, they tell that variant too, which jellyfin-web reaches on a link fast enough for it.
+
 #### Connection limits
 
 An Xtream account tells at its login how many streams it plays at once, and Polyfin keeps within that number. When every connection is taken, opening a channel:

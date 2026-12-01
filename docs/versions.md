@@ -470,7 +470,7 @@ Item details and `PlaybackInfo`, so version menus, list this order.
 - A version pinned on the title's [Versions](#versions-of-a-title) page comes first anyway.
 - Hidden versions are listed nowhere: details, `PlaybackInfo`, downloads, trickplay. `PlaybackInfo` and downloads refuse one named by identifier, as if it were gone.
 - Media URLs naming a hidden version still serve it: streams, HLS segments, subtitles and thumbnails. A play started before a rule hid its version fetches them again as it seeks, and goes on. Hide rules choose what is offered; unlike [blocks](#versions-of-a-title) and quality groups, they forbid no version.
-- Merged Live TV channels keep their own order (see [IPTV](iptv.md)).
+- Live TV channels do not follow these rules: an addon's channel tries its streams from the tallest down, and a merged IPTV channel keeps its own order (see [Which stream plays](live-tv.md#which-stream-plays)).
 
 While Polyfin follows an open title page (see [Title pages](#title-pages)), its versions keep their places while the rules, source order, quality group, **Play local files first** and app stay the same.
 
@@ -600,4 +600,5 @@ Badges tell what a version holds in a few words. Polyfin builds them from the ve
 
 - Labels are read in their usual spellings: DV, Dolby Vision or DoVi; HDR10+ or HDR10Plus; DD+, DDP or E-AC-3. DTS-HD MA is told from plain DTS-HD; Atmos and DTS:X are kept apart from the TrueHD or DTS-HD track carrying them.
 - Full words follow the language asked, such as "Version longue" for Extended in French.
+- A live stream that is an HLS master playlist gets the badges of the variant Polyfin reads, its tallest, whichever variant the playlist lists first (see [Which stream plays](live-tv.md#which-stream-plays)).
 - The web player shows them as a row under **Version badges** (see [Version badges](web-client.md#version-badges)). Apps read them through [Version badges for apps](jellyfin-api.md#version-badges-for-apps).

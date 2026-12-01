@@ -97,6 +97,10 @@ type Service struct {
 	// tests set.
 	failures *cache.Cache[accounts.ID, versionFailure]
 	now      func() time.Time
+	// unanswered are the channels' streams whose source sent nothing in
+	// time or refused them lately, which starts try after the others
+	// (see TallestFirst).
+	unanswered *cache.Cache[accounts.ID, struct{}]
 	// unmastered are the versions whose first HDR frame could not be read
 	// (see LearnMasteringDisplay).
 	unmastered *cache.Cache[accounts.ID, error]
@@ -231,6 +235,7 @@ func New(db *pgxpool.Pool, opener source.Opener, ffprobePath string, signer Sign
 		logger:      logger,
 		analyses:    cache.New[accounts.ID, media.Analysis](2000, time.Hour),
 		failures:    cache.New[accounts.ID, versionFailure](2000, failureTTL),
+		unanswered:  cache.New[accounts.ID, struct{}](2000, failureTTL),
 		now:         time.Now,
 		unmastered:  cache.New[accounts.ID, error](2000, failureTTL),
 		live:        cache.New[accounts.ID, struct{}](2000, liveTTL),
