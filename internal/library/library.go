@@ -1784,13 +1784,13 @@ const prefetchLimit = 2
 // prefetch reads the next window of a listing ahead, in the background, so
 // that the app's next page answers at once: read fills the pages kept. It
 // reads none when prefetchLimit listings are being read ahead already,
-// for a user whose listings wait for ratings, nor from an addon whose last
-// request failed, which would only be asked more.
+// for a user whose listings wait for ratings, nor from an addon held back
+// (see heldBack).
 func (s *Service) prefetch(ctx context.Context, v view, addon installed, read func(context.Context)) {
 	if !s.readAhead || v.restricted() || keptOnly(ctx) || whole(ctx) || own(addon.addon) {
 		return
 	}
-	if health, ok := s.client.Health(addon.addon.ManifestURL, addon.confined); ok && health.Failure != "" {
+	if s.heldBack(addon) {
 		return
 	}
 	select {
@@ -1806,6 +1806,20 @@ func (s *Service) prefetch(ctx context.Context, v view, addon installed, read fu
 		defer done()
 		read(detached)
 	}()
+}
+
+// heldBack reports whether reads ahead leave addon alone, as they would
+// only ask it more: its last request failed, or its server asked to wait,
+// for its catalog pages, or by refusing background work's requests for
+// their rate, which leave its last request's state as it was (see
+// stremio.Health), or by leaving its requests for streams unanswered.
+func (s *Service) heldBack(addon installed) bool {
+	if health, ok := s.client.Health(addon.addon.ManifestURL, addon.confined); ok && health.Failure != "" {
+		return true
+	}
+	host := stremio.HostOf(addon.addon.ManifestURL)
+	_, waits := s.catalogWaitLeft(host)
+	return waits || s.pace.paused(host)
 }
 
 // titlesThroughKey marks the context of a listing of the titles under a

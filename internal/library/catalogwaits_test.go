@@ -184,7 +184,9 @@ func TestAnAddonAskingToWaitIsAskedForNoCatalogPageUntilTheWaitEnds(t *testing.T
 	if lines := strings.Count(e.log.String(), "An addon asked to wait"); lines != 1 || !strings.Contains(e.log.String(), "skip=") {
 		t.Errorf("the wait told %d times:\n%s", lines, e.log.String())
 	}
-	if health, _ := e.service.client.Health(e.manifest, false); health.Failure != stremio.FailureRateLimited || health.CatalogsWaitUntil.IsZero() {
+	// The refusals were the background refreshes': they pace them, and
+	// leave the addon answering, its server's wait told.
+	if health, _ := e.service.client.Health(e.manifest, false); health.Failure != "" || health.Failures == 0 || health.CatalogsWaitUntil.IsZero() {
 		t.Errorf("health during the wait: %+v", health)
 	}
 

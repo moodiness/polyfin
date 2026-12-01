@@ -745,12 +745,14 @@ func (h *handler) addonProblem(addon addons.Addon, scope ownedScope, confined, h
 // addonFailing is the failure of an addon Health tells at now, from the
 // record of its requests, empty when none: that of its last request once
 // failuresToTell failed in a row, or a check by hand did, for failureTold
-// after it, and the wait its server asked for, as long as it runs.
+// after it, and its refusal for its rate as long as the wait its server
+// asked for runs. The other addons of that server wait too, untold: their
+// details say until when (see addonHealthJSON.CatalogsWaitUntil).
 func addonFailing(health stremio.Health, now time.Time) string {
 	switch {
 	case health.Failure == "":
 		return ""
-	case !health.CatalogsWaitUntil.IsZero():
+	case health.Failure == stremio.FailureRateLimited && !health.CatalogsWaitUntil.IsZero():
 		return health.Failure
 	case health.FailuresInRow < failuresToTell && !health.ByHand:
 		return ""

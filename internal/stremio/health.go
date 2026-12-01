@@ -51,7 +51,8 @@ type Health struct {
 	LastSuccess time.Time
 	LastFailure time.Time
 	// Failure is the code of the last failure, one of the Failure
-	// constants; empty when the last request succeeded.
+	// constants; empty when the last request succeeded. A refusal for its
+	// rate of a background request leaves it as it was (see record).
 	Failure string
 	// ResponseTime is how long the last answer took to arrive whole.
 	ResponseTime time.Duration
@@ -65,14 +66,15 @@ type Health struct {
 	FailuresInRow int
 	MostInRow     int
 	// ByHand tells that the last request was an administrator's check
-	// (see ByHand), and CheckFailed that one failed since the last
-	// success.
+	// (see ByHand) whose failure is told at once, and CheckFailed that
+	// one failed since the last success.
 	ByHand      bool
 	CheckFailed bool
-	// CatalogsWaitUntil is when the wait an addon on the same host asked
-	// for ends, its catalog pages not asked for meanwhile (see
-	// Client.CatalogsWait); zero when none runs. Failure is then
-	// FailureRateLimited, whatever answered since.
+	// CatalogsWaitUntil is when the wait the addon's host asked for ends,
+	// its catalog pages not asked for meanwhile (see
+	// Client.CatalogsWait); zero when none runs. The wait is the host's:
+	// the addons it serves that were not refused wait too, and keep the
+	// Failure of their own requests.
 	CatalogsWaitUntil time.Time
 	// Traffic counts the requests of the last hour and day by origin (see
 	// WithOrigin).
@@ -115,7 +117,11 @@ type addonRecord struct {
 // installs, confined to public addresses or not, started at started, which
 // failed with the code failure, or succeeded when it is empty, and counts
 // it in the metrics. A request the caller gave up on tells nothing of the
-// addon.
+// addon. Nor does a refusal for its rate of background work's request, a
+// follow-up's included: it paces that work (see library's pacing), the
+// addon answering all the same. It is counted, as a failure of its origin,
+// and leaves the addon's Failure, its run and the time of its last
+// failure, which tells the run's, as they were.
 func (h *healthRecords) record(ctx context.Context, manifestURL, target string, confined bool, started time.Time, failure string) {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return
@@ -135,8 +141,11 @@ func (h *healthRecords) record(ctx context.Context, manifestURL, target string, 
 	}
 	health := &record.health
 	health.Requests++
-	health.Failure, health.ByHand = failure, byHand(ctx)
-	if failure != "" {
+	switch {
+	case failure == FailureRateLimited && originOf(ctx) != OriginApps:
+		health.Failures++
+	case failure != "":
+		health.Failure, health.ByHand = failure, byHand(ctx)
 		if health.FailuresInRow > 0 && now.Sub(health.LastFailure) > FailureRun {
 			health.FailuresInRow = 0
 		}
@@ -145,7 +154,8 @@ func (h *healthRecords) record(ctx context.Context, manifestURL, target string, 
 		health.MostInRow = max(health.MostInRow, health.FailuresInRow)
 		health.CheckFailed = health.CheckFailed || health.ByHand
 		health.LastFailure = now
-	} else {
+	default:
+		health.Failure, health.ByHand = "", byHand(ctx)
 		health.FailuresInRow, health.MostInRow, health.CheckFailed = 0, 0, false
 		health.LastSuccess = now
 		health.ResponseTime = took
@@ -219,7 +229,7 @@ func (c *Client) Health(manifestURL string, confined bool) (Health, bool) {
 	result := record.health
 	result.Traffic, result.Notices = record.traffic.totals(now), recent(record.notices, now)
 	if until := c.health.waits[HostOf(manifestURL)]; now.Before(until) {
-		result.CatalogsWaitUntil, result.Failure = until, FailureRateLimited
+		result.CatalogsWaitUntil = until
 	}
 	return result, true
 }
@@ -287,11 +297,19 @@ func failureOf(ctx context.Context, err error) string {
 	switch {
 	case errors.Is(err, ErrPrivateNetwork):
 		return FailurePrivateNetwork
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case notInTime(err), errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return FailureTimeout
 	default:
 		return FailureUnreachable
 	}
+}
+
+// notInTime reports whether err tells that no answer came within a
+// limit: a deadline, or a limit of the connection's own, as that of its
+// TLS handshake, which net/http tells by its Timeout method alone.
+func notInTime(err error) bool {
+	var limited interface{ Timeout() bool }
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &limited) && limited.Timeout()
 }
 
 // FailureOf names the failure of a request to an addon that returned err,
@@ -311,7 +329,7 @@ func FailureOf(err error) string {
 		return FailureInvalidResponse
 	case errors.Is(err, ErrPrivateNetwork):
 		return FailurePrivateNetwork
-	case errors.Is(err, context.DeadlineExceeded):
+	case notInTime(err):
 		return FailureTimeout
 	case errors.Is(err, ErrUnreachable):
 		return FailureUnreachable

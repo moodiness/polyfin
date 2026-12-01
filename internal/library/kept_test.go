@@ -132,6 +132,30 @@ func TestNextPagesAreReadAhead(t *testing.T) {
 	}
 }
 
+// Reads ahead leave alone an addon whose server asked to wait by refusing
+// background work's requests for their rate: such refusals leave the
+// addon's last request a success, and its catalog pages would only be
+// asked more of the server.
+func TestNoPageIsReadAheadFromAServerThatAskedToWait(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.readAhead = true
+	addon := pagedAddon(100, 20)
+	e.install(addons.Shared(), addon)
+	installed, err := e.addons.Addons(t.Context(), addons.Shared())
+	if err != nil || len(installed) != 1 {
+		t.Fatalf("installed: %v, %v", installed, err)
+	}
+	e.service.pace.refused(stremio.HostOf(installed[0].ManifestURL), time.Minute)
+	if page := e.children(e.member, "Top", 0, 20); len(page.Items) != 20 || !page.More {
+		t.Fatalf("first page: %v", names(page.Items))
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got := requestsTo(addon, "catalog/movie/top/skip=20"); got != 0 {
+		t.Errorf("the next page was read ahead: %d requests", got)
+	}
+}
+
 func TestReadsAskForTheMissingPagesAtOnce(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

@@ -32,6 +32,15 @@ const (
 	// 15 seconds itself.
 	requestTimeout = 15 * time.Second
 	StreamTimeout  = 30 * time.Second
+	// handshakeLimit bounds the TLS handshake of a request for an addon's
+	// resources (see get): no sooner than the longest of them, so that
+	// each request's own limit ends it, and it fails as that request not
+	// answered in time (see timedOut). net/http's own limit, 10 seconds,
+	// cut handshakes short of a request's 15. The other requests keep
+	// net/http's 10 seconds: relays, licences and artwork (see Open, Post
+	// and ImageSince), which no limit of their own bounds, and other
+	// features' (see HTTPClient).
+	handshakeLimit = StreamTimeout
 	// Large configurations list hundreds of catalogs with their options.
 	maxResponseBytes = 8 << 20
 	maxRedirects     = 5
@@ -64,7 +73,11 @@ type Client struct {
 	trusted   *http.Client
 	confined  *http.Client
 	local     *http.Client
-	health    healthRecords
+	// resourcesConfined and resourcesLocal are confined and local, for
+	// the requests for an addon's resources, given handshakeLimit.
+	resourcesConfined *http.Client
+	resourcesLocal    *http.Client
+	health            healthRecords
 	// timeout and streamTimeout are requestTimeout and StreamTimeout but
 	// in tests (see SetTimeouts), and bound bounds a request by them,
 	// context.WithTimeout but in tests (see SetTimeoutBound).
@@ -75,14 +88,16 @@ type Client struct {
 // NewClient returns a client identifying itself with the Polyfin version.
 func NewClient(version string) *Client {
 	return &Client{
-		userAgent:     "Polyfin/" + version,
-		trusted:       newHTTPClient(false),
-		confined:      newHTTPClient(true),
-		local:         newLocalClient(),
-		health:        healthRecords{byAddon: map[healthKey]*addonRecord{}, now: time.Now},
-		timeout:       requestTimeout,
-		streamTimeout: StreamTimeout,
-		bound:         context.WithTimeout,
+		userAgent:         "Polyfin/" + version,
+		trusted:           newHTTPClient(false, 0),
+		confined:          newHTTPClient(true, 0),
+		local:             newLocalClient(0),
+		resourcesConfined: newHTTPClient(true, handshakeLimit),
+		resourcesLocal:    newLocalClient(handshakeLimit),
+		health:            healthRecords{byAddon: map[healthKey]*addonRecord{}, now: time.Now},
+		timeout:           requestTimeout,
+		streamTimeout:     StreamTimeout,
+		bound:             context.WithTimeout,
 	}
 }
 
@@ -113,13 +128,18 @@ const idleConnsPerHost = 32
 // that DNS answers and redirects cannot point it at the local network.
 // Other features sending requests on behalf of users use it.
 func HTTPClient(confined bool) *http.Client {
-	return newHTTPClient(confined)
+	return newHTTPClient(confined, 0)
 }
 
-func newHTTPClient(confined bool) *http.Client {
+// newHTTPClient returns a client confined to public addresses or not,
+// whose TLS handshakes are given handshake, net/http's own limit when 0.
+func newHTTPClient(confined bool, handshake time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = idleConnsPerHost
+	if handshake > 0 {
+		transport.TLSHandshakeTimeout = handshake
+	}
 	if confined {
 		dialer.Control = func(_, address string, _ syscall.RawConn) error {
 			host, _, err := net.SplitHostPort(address)
@@ -238,6 +258,12 @@ func (c *Client) do(request *http.Request, confined bool) (*http.Response, error
 	} else if isToSource(request.Context()) {
 		client = c.local
 	}
+	return send(client, request)
+}
+
+// send sends a request with client. Errors never contain the URL, which
+// usually carries credentials.
+func send(client *http.Client, request *http.Request) (*http.Response, error) {
 	response, err := client.Do(request)
 	if err != nil {
 		var urlErr *url.Error
@@ -255,7 +281,8 @@ func (c *Client) do(request *http.Request, confined bool) (*http.Response, error
 // get downloads a resource of the addon manifestURL installs, within
 // timeout, and records how its answer went (see Health). The request is
 // one to the source itself: not confined, it reaches local addresses only.
-// A request timeout ended fails as the addon not answering within it (see
+// Its TLS handshake is given the whole timeout (see handshakeLimit). A
+// request timeout ended fails as the addon not answering within it (see
 // timedOut).
 func (c *Client) get(ctx context.Context, manifestURL, target string, confined bool, timeout time.Duration) ([]byte, error) {
 	parent := toSource(ctx)
@@ -268,7 +295,11 @@ func (c *Client) get(ctx context.Context, manifestURL, target string, confined b
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", c.userAgent)
 	started := time.Now()
-	response, err := c.do(request, confined)
+	client := c.resourcesLocal
+	if confined {
+		client = c.resourcesConfined
+	}
+	response, err := send(client, request)
 	if err != nil {
 		if !offNetwork(ctx, err) {
 			c.health.record(ctx, manifestURL, target, confined, started, failureOf(ctx, err))

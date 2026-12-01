@@ -423,6 +423,9 @@ const system = {
       check: 'Check',
       checkLabel: (name: string) => `Check ${name} now`,
       checking: 'Checking…',
+      /** An addon answering whose last requests failed, before when they did. */
+      failuresAgo: (count: number) => (count === 1 ? '1 failure' : `${count} failures in a row`),
+      serverWaits: (until: string) => `Its server asked to wait until ${until}`,
       downloadLanguage: 'Download',
       downloadLanguageLabel: (name: string) => `Download Tesseract’s data for ${name}`,
       downloadingLanguage: 'Downloading…',

@@ -37,8 +37,9 @@ func localOnly(ip netip.Addr) error {
 // Public refuses, checked when connecting, so that neither a DNS answer
 // nor a redirect leads a source's own requests from the local network to
 // the internet. Its transport is its own: it shares no connection with
-// the confined client, nor with the one that reaches any address.
-func newLocalClient() *http.Client {
+// the confined client, nor with the one that reaches any address. Its
+// TLS handshakes are given handshake, net/http's own limit when 0.
+func newLocalClient(handshake time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	dialer.Control = func(_, address string, _ syscall.RawConn) error {
 		host, _, err := net.SplitHostPort(address)
@@ -53,6 +54,9 @@ func newLocalClient() *http.Client {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = idleConnsPerHost
+	if handshake > 0 {
+		transport.TLSHandshakeTimeout = handshake
+	}
 	// A proxy would be the address checked instead of the source.
 	transport.Proxy = nil
 	transport.DialContext = dialer.DialContext
@@ -125,6 +129,8 @@ func (c *Client) WrapDials(wrap func(allowed func(netip.Addr) error, dial Dial) 
 		{c.trusted, func(netip.Addr) error { return nil }},
 		{c.confined, publicOnly},
 		{c.local, localOnly},
+		{c.resourcesConfined, publicOnly},
+		{c.resourcesLocal, localOnly},
 	} {
 		transport := client.http.Transport.(*http.Transport)
 		transport.Proxy = nil
