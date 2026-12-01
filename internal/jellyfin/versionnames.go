@@ -41,7 +41,7 @@ func (h *Handler) versionNames(ctx context.Context, item library.Item, versions 
 	names := make(map[accounts.ID]string, len(versions))
 	taken := make(map[string]bool, len(versions))
 	for _, version := range versions {
-		known := h.knownAnalyses(ctx, version)
+		known := h.playedAnalyses(ctx, version)
 		size := version.Size
 		if len(known) > 0 && known[0].Size > 0 {
 			size = known[0].Size

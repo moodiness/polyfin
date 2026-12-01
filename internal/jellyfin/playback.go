@@ -1516,6 +1516,9 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	if !chosen {
 		if wanted == item.ID && versioned(item.Kind) {
 			wanted = h.firstWorkingVersion(h.mediaContext(r, servedToAnyone, user), user, item)
+		} else if wanted == item.ID && item.Kind == library.KindChannel {
+			// As PlaybackInfo lists it (see channelStream).
+			wanted = h.channelStream(r.Context(), user, grant.Device, item)
 		}
 		version, err = h.version(r.Context(), user, item, wanted)
 		if err != nil {

@@ -16,15 +16,19 @@ import (
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
 )
 
-// guide answers the programmes it holds.
-type guide struct{ programs []library.Item }
+// guide answers the programmes it holds, and the streams it holds for any
+// channel.
+type guide struct {
+	programs []library.Item
+	versions []library.Version
+}
 
 func (g *guide) Programs(context.Context, accounts.User, time.Time, time.Time) ([]library.Item, error) {
 	return g.programs, nil
 }
 
 func (g *guide) Versions(context.Context, accounts.User, accounts.ID) ([]library.Version, error) {
-	return nil, nil
+	return g.versions, nil
 }
 
 // recorder joins parts by concatenating them.
@@ -35,6 +39,32 @@ func (recorder) Record(context.Context, accounts.ID, library.Version, string, st
 }
 func (recorder) Failed(accounts.ID) bool { return false }
 func (recorder) ForgetFile(accounts.ID)  {}
+func (recorder) TallestFirst(_ context.Context, versions []library.Version) []library.Version {
+	return versions
+}
+
+// reversing is a recorder that tries a channel's streams in the reverse of
+// the order given, telling the stream a recording reads first on read; its
+// recordings last until stopped.
+type reversing struct {
+	recorder
+	read chan library.Version
+}
+
+func (r reversing) Record(ctx context.Context, _ accounts.ID, version library.Version, _, _ string) error {
+	select {
+	case r.read <- version:
+	default:
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (reversing) TallestFirst(_ context.Context, versions []library.Version) []library.Version {
+	reversed := slices.Clone(versions)
+	slices.Reverse(reversed)
+	return reversed
+}
 func (recorder) FinishRecording(_ context.Context, parts []string, path string) error {
 	var joined []byte
 	for _, part := range parts {
@@ -563,5 +593,34 @@ func TestAllowsJudgesByTheRatingCountry(t *testing.T) {
 	user.Parental.MaxRating = &fourteen
 	if !Allows(user, "IT", ProgramKind, "VM14", nil) {
 		t.Error("VM14 refused under Italy for a limit of 14")
+	}
+}
+
+// A recording reads a channel's streams in the order its recorder gives
+// them, the tallest first (see playback.Service.TallestFirst), not in the
+// order the channel lists them.
+func TestARecordingReadsTheStreamsInItsRecordersOrder(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	listed := []library.Version{{ID: id(t, "0a000000000000000000000000000000"), Name: "720p"}, {ID: id(t, "0b000000000000000000000000000000"), Name: "1080p"}}
+	f.guide.versions = listed
+	rec := reversing{read: make(chan library.Version, 1)}
+	f.service = New(Config{DB: f.service.db, Folder: func() string { return f.dir }, Guide: f.guide, Recorder: rec, Users: f.store,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Ended: func(context.Context, Ended) {}})
+	airing := program(t, "01000000000000000000000000000000", "Airing", id(t, channelX), time.Now().Add(-10*time.Minute))
+	timer, err := f.service.CreateTimer(ctx, f.user.ID, ProgrammeOf(airing), Options{KeepUntil: KeepUntil[0]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.service.stopAndWait(timer.ID)
+	f.service.start(ctx, timer, f.dir)
+	select {
+	case read := <-rec.read:
+		if read.ID != listed[1].ID {
+			t.Errorf("the recording read the %s stream first, want the 1080p one, first in its recorder's order", read.Name)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the recording read no stream")
 	}
 }

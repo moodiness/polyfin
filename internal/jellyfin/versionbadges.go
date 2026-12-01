@@ -7,6 +7,8 @@ import (
 
 	"github.com/moodiness/polyfin/internal/i18n"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/media"
+	"github.com/moodiness/polyfin/internal/playback"
 )
 
 // Polyfin's jellyfin-web script shows the badges of a version (see
@@ -100,12 +102,23 @@ func (h *Handler) playingBadges(w http.ResponseWriter, r *http.Request) {
 }
 
 // versionBadges are a version's badges in language, from what describes
-// its file (see knownAnalyses), never nil.
+// its file as it plays (see playedAnalyses), never nil.
 func (h *Handler) versionBadges(ctx context.Context, version library.Version, language string) []library.Badge {
-	if badges := library.VersionBadges(version, language, h.knownAnalyses(ctx, version)...); badges != nil {
+	if badges := library.VersionBadges(version, language, h.playedAnalyses(ctx, version)...); badges != nil {
 		return badges
 	}
 	return []library.Badge{}
+}
+
+// playedAnalyses are what describes a version's file (see knownAnalyses)
+// as it plays: a live stream's analysis tells the variant a live encoding
+// reads of an HLS master playlist (see playback.PlayedVariant).
+func (h *Handler) playedAnalyses(ctx context.Context, version library.Version) []media.Analysis {
+	known := h.knownAnalyses(ctx, version)
+	for i := range known {
+		known[i] = playback.PlayedVariant(known[i])
+	}
+	return known
 }
 
 // badgeLanguage is the language badges are asked in (?language=, as

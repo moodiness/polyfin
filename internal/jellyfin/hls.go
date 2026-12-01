@@ -351,6 +351,15 @@ func (h *Handler) remuxFor(w http.ResponseWriter, r *http.Request, user accounts
 		remux.ConvertAudio = playback.ConvertAudio(query(r, "audioCodec"), query(r, "transcodingMaxAudioChannels"), source,
 			limits.Bitrate, tuning)
 	}
+	// Of a live HLS master playlist, FFmpeg reads the largest video's
+	// variant, with its own audio track (see playback.PlayedAudio) when that
+	// one can be copied for the app or the user may have audio converted;
+	// else the track named, whose variant it then reads as well.
+	if live {
+		if played := playback.PlayedAudio(analysis, remux.Audio); played != remux.Audio && (allowed.Audio || h.audioCopyable(r, analysis, files, played)) {
+			remux.Audio = played
+		}
+	}
 	switch {
 	case strings.EqualFold(query(r, "allowAudioStreamCopy"), "false"):
 		convertAudio()

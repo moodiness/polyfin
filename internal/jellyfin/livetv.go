@@ -922,6 +922,8 @@ func windowApp(r *http.Request) bool {
 // channel's source needs no opening (RequiresOpening is false): Polyfin
 // keeps nothing open for it until a player asks for its stream. A source
 // slow to send its first bytes keeps the app waiting (see patientWriter).
+// Its streams are tried from the tallest down (see
+// playback.Service.TallestFirst).
 func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user accounts.User, channel library.Item, opened accounts.ID, request playbackInfoRequest) {
 	versions, err := h.Library.Versions(r.Context(), user, channel.ID)
 	if err != nil {
@@ -930,14 +932,15 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 	}
 	// A stream that failed lately is left out until its failure is
 	// forgotten (see playback.Service.Failed): the log says so, as an app
-	// left with none tells only that nothing plays.
-	versions = h.inGroup(r.Context(), user, slices.DeleteFunc(versions, func(v library.Version) bool {
+	// left with none tells only that nothing plays. The others are tried
+	// from the tallest down, among those of the user's quality group.
+	versions = h.inGroup(r.Context(), user, h.Playback.TallestFirst(r.Context(), slices.DeleteFunc(versions, func(v library.Version) bool {
 		failure := h.Playback.Failure(v.ID)
 		if failure != nil {
 			h.Logger.Info("A channel's stream is left out: it failed lately", "addon", v.AddonLog, "error", failure)
 		}
 		return failure != nil
-	}))
+	})))
 	// Every answer from here on is a 200.
 	patient := newPatientWriter(w, playbackInfoPatience)
 	defer patient.stop()
@@ -972,6 +975,10 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 			}
 			continue
 		}
+		// jellyfin-web playing the stream as it is reports the channel as
+		// its source and no play session: the device's choice tells which
+		// stream it plays (see playedVersion).
+		h.choseVersion(callerFrom(r.Context()).Device.ID, channel.ID, version.ID)
 		writeJSON(w, http.StatusOK, playbackInfoResponse{MediaSources: []MediaSourceInfo{source}, PlaySessionId: session})
 		return
 	}
@@ -1380,4 +1387,27 @@ func (h *Handler) liveSegment(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentType)
 	http.ServeContent(w, r, "", time.Time{}, file)
+}
+
+// channelStream is the stream a channel's own identifier stands for at
+// the stream route, as PlaybackInfo lists it: the one the device's last
+// PlaybackInfo chose for the channel (see choseVersion), else the first a
+// start tries (see livePlaybackInfo). It is the channel's identifier,
+// which names the addon's first stream, when the streams cannot be listed.
+func (h *Handler) channelStream(ctx context.Context, user accounts.User, device accounts.ID, channel library.Item) accounts.ID {
+	h.chosen.mu.Lock()
+	chosen, ok := h.chosen.chosen[device]
+	h.chosen.mu.Unlock()
+	if ok && chosen.title == channel.ID {
+		return chosen.version
+	}
+	versions, err := h.Library.Versions(ctx, user, channel.ID)
+	if err != nil {
+		return channel.ID
+	}
+	versions = slices.DeleteFunc(versions, func(v library.Version) bool { return h.Playback.Failed(v.ID) })
+	if versions = h.inGroup(ctx, user, h.Playback.TallestFirst(ctx, versions)); len(versions) > 0 {
+		return versions[0].ID
+	}
+	return channel.ID
 }

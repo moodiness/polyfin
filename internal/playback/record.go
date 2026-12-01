@@ -20,7 +20,8 @@ import (
 // Record copies a channel's live stream into the MPEG-TS file at path as it
 // comes, for user, until ctx ends or the stream does. The stream is read as
 // live playback reads it, through the loopback relay, so that the headers
-// it needs are sent and it stays within its confinement; the recording
+// it needs are sent and it stays within its confinement, and of an HLS
+// master playlist one variant only (see liveOpener); the recording
 // counts toward the user's and the server's live encodings (see
 // hls.Manager.Record). session names the recording among them. The
 // recording joins the stream's feed first, and holds it while it runs: on
@@ -46,7 +47,7 @@ func (s *Service) Record(ctx context.Context, user accounts.ID, version library.
 			return hls.Remux{}, nil, ErrNotRemuxable
 		}
 		target, release := s.loopback.registerRecording(version)
-		r := hls.Remux{Input: target, Video: video.Index, Audio: liveAudio(analysis)}
+		r := hls.Remux{Input: target, Video: video.Index, Audio: variantAudio(analysis, video, liveAudio(analysis))}
 		switch {
 		case DASH(analysis):
 			if r.InputOptions, _, err = s.dashOptions(ctx, version); err != nil {
@@ -63,7 +64,9 @@ func (s *Service) Record(ctx context.Context, user accounts.ID, version library.
 }
 
 // liveAudio is the FFmpeg index of the audio track a recording keeps: the
-// stream's default one, else its first; -1 for none.
+// stream's default one, else its first; -1 for none. Of an HLS master
+// playlist, Record then takes its match in its video's variant (see
+// variantAudio).
 func liveAudio(analysis media.Analysis) int {
 	first := -1
 	for _, stream := range analysis.Streams {
