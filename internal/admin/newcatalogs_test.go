@@ -104,8 +104,10 @@ func TestSavingTheLibrariesTakesThousandsOfNewCatalogs(t *testing.T) {
 	if status, body, _ := member.call(http.MethodPut, "/scopes/me/libraries", json.RawMessage(encoded)); status != http.StatusOK {
 		t.Fatalf("save of %d bytes: %d %v", len(encoded), status, body)
 	}
-	// One statement per addon named took several seconds for 15,000.
-	if took := time.Since(start); took > 1500*time.Millisecond {
+	// One statement per addon named took 7.6 s for 15,000 here, without the
+	// race detector. Read in one statement, the save took 2.1 s on CI under
+	// the race detector, mostly decoding the body: the bound sits between.
+	if took := time.Since(start); took > 6*time.Second {
 		t.Errorf("a save naming %d addons the scope does not hold took %v", len(shown), took)
 	}
 	padded, _ := json.Marshal(map[string]any{"libraries": []any{}, "shownNew": []any{}, "padding": strings.Repeat("x", maxLibrariesBody)})
