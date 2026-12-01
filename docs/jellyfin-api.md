@@ -502,6 +502,22 @@ Before anything is typed, the web player's search page shows Suggestions: the us
 
 - Jellyfin picks suggestions at random among everything; Polyfin picks among the first page of each library, from its top, as a remote catalog puts its titles forward.
 
+### Titles by provider identifiers for apps
+
+An app finds a movie, a series or an episode by the identifiers other services give it, as a browser extension does on a title's page on another site.
+
+- `/Items?AnyProviderIdEquals=` (or `/Users/{userId}/Items`) takes up to 50 comma-separated `provider.id` values, the provider in any letter case: `imdb.tt0111161`, `tmdb.278`, `tvdb.81189`. Values that do not parse are skipped; more than 50 answer `400`, a validation problem on `AnyProviderIdEquals`.
+- `imdb.` and `tmdb.` name a movie or a series, `tvdb.` a series: Polyfin keeps no TVDB identifier of movies. TMDB numbers movies and series apart, so `IncludeItemTypes=Movie` or `Series` tells which; with both or neither, both are tried.
+- `<provider>.<series>:<season>:<episode>` names an episode of that series, such as `tmdb.1396:1:2`: by TMDB's numbers for `tmdb.`, as TMDB's pages give them, and by the addon's for `imdb.` and `tvdb.`.
+- With `IncludeItemTypes` naming `Episode`, `imdb.` and `tvdb.` values without numbers also name an episode by its own identifier. A TVDB one is found among the episodes Polyfin listed; otherwise, and for an IMDb one, through TMDB when the server has a [TMDB key](collections-people-and-ratings.md#tmdb-key). An app sends every identifier a page gives in one request: each title comes once.
+- The answer is a `QueryResult` of the titles the user reaches: those their libraries list, or that one of their addons describes, within parental control and blocked genres, and without the titles they hid. A title only other users' own addons list is, to this user, as unknown as any. `IncludeItemTypes`, `Fields`, `EnableUserData`, `StartIndex` and `Limit` apply. `ParentId` and `SearchTerm` are not read: the user's whole reach is searched. An empty list means that none of the values names a title of theirs.
+- A title Polyfin has no record of yet is found when one of the user's addons describes it, an episode among the episodes of its series. Polyfin then records it, with the description's name, and `/Items/{id}` opens it. A title only one of the user's own addons describes is recorded as held by that addon: other users find and open it only as their own addons describe it, and their lookups leave its record as it is. A value that names nothing leaves nothing behind.
+- Finding the titles waits 3 seconds in all for the addons, asked as imports ask them, TMDB and the numbering of a series' episodes: a title or an episode a slow source gives is found by the next lookup. The titles found are then described as item details describe them: one a catalog listed, whose description is not kept, waits for its addon as `/Items/{id}` does.
+
+**Compared with Jellyfin**
+
+- Jellyfin 12.4 has no `AnyProviderIdEquals` ([ItemsController.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/ItemsController.cs)); Emby takes it, and apps send it `imdb.` and `tmdb.` values. Polyfin also finds titles none of the user's libraries list, and episodes.
+
 ### Titles at random
 
 An app that lists a library's titles at random, as the home carousel of the [LumaaGlaass](themes-and-custom-code.md#lumaaglaass) theme picks its slides, and as the web player's shuffle of a library plays, gets them drawn among the library's first 100 titles, in their catalog's order, rather than its first catalog page alone. The carousel's picks reach well past a library's first titles, and change from one page load to the next.

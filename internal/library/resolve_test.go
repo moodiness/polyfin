@@ -634,7 +634,8 @@ func TestResolveFindsTitlesByEachKindOfIdentifier(t *testing.T) {
 }
 
 // knownTitles and knownEpisodes look their titles and episodes up through
-// indexes, generic plans included: with sequential scans disabled, no plan
+// indexes, generic plans included, and LookUp the episodes of TVDB
+// identifiers of their own: with sequential scans disabled, no plan
 // reads items whole, nor reads a whole index of it.
 func TestKnownLookupsReadItemsThroughIndexes(t *testing.T) {
 	t.Parallel()
@@ -654,7 +655,8 @@ func TestKnownLookupsReadItemsThroughIndexes(t *testing.T) {
 			UNION ALL
 			SELECT 'episode|tt' || (1000000 + s) || ':1:' || n, 'episode', jsonb_build_object('kind', 'episode',
 				'seriesId', 'tt' || (1000000 + s), 'video', jsonb_build_object('id', 'tt' || (1000000 + s) || ':1:' || n,
-					'season', 1, 'episode', n, 'overview', (SELECT string_agg(md5(s || ':' || n || ':' || o), ' ') FROM generate_series(1, 12) o)))
+					'season', 1, 'episode', n, 'tvdb_id', 500000 + s * 10 + n,
+					'overview', (SELECT string_agg(md5(s || ':' || n || ':' || o), ' ') FROM generate_series(1, 12) o)))
 			FROM generate_series(3, 5000, 3) s, generate_series(1, 5) n) listed
 		ORDER BY md5(key)`); err != nil {
 		t.Fatal(err)
@@ -691,6 +693,9 @@ func TestKnownLookupsReadItemsThroughIndexes(t *testing.T) {
 		{"knownEpisodes, a few identifiers", knownEpisodesQuery, []any{[]string{"tt1000003"}}},
 		{"knownEpisodes, an import batch", knownEpisodesQuery, []any{ids("tt%d", 1000000, 150)}},
 		{"knownEpisodes, the generic plan", knownEpisodesQuery, nil},
+		{"LookUp's episodes by TVDB, a few identifiers", episodesByTVDBQuery, []any{[]string{"500031", "500032"}}},
+		{"LookUp's episodes by TVDB, the most a lookup asks", episodesByTVDBQuery, []any{ids("%d", 500030, 50)}},
+		{"LookUp's episodes by TVDB, the generic plan", episodesByTVDBQuery, nil},
 	} {
 		tx, err := e.service.db.Begin(ctx)
 		if err != nil {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -166,18 +167,29 @@ func (s *Service) Resolve(ctx context.Context, refs []TitleRef) ([][]TitleTarget
 // them.
 func (s *Service) ResolveFromSource(ctx context.Context, refs []TitleRef) ([][]TitleTarget, []bool, error) {
 	ctx = stremio.WithOrigin(ctx, stremio.OriginImports)
+	result, unplaced, unlisted, err := s.resolve(ctx, refs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result, unplaced, s.saveNew(ctx, unlisted)
+}
+
+// resolve is ResolveFromSource, which records nothing: it returns the
+// records of the items it names that Polyfin had none of, for the caller
+// to record.
+func (s *Service) resolve(ctx context.Context, refs []TitleRef) ([][]TitleTarget, []bool, []record, error) {
 	unplaced := make([]bool, len(refs))
 	titles, err := s.knownTitles(ctx, refs)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	refs, titles, described, err := s.describeUnlisted(ctx, refs, titles)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	refs, titles, err = s.imdbFromTMDB(ctx, refs, titles, described)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// The Stremio identifiers of the series each episode ref belongs to,
 	// and of those an anime catalog listed under its AnimeRef, and the
@@ -248,15 +260,24 @@ func (s *Service) ResolveFromSource(ctx context.Context, refs []TitleRef) ([][]T
 		}
 	}
 	if len(seriesIDs) == 0 {
-		return result, unplaced, s.saveNew(ctx, unlisted)
+		return result, unplaced, unlisted, nil
 	}
 	known, err := s.knownEpisodes(ctx, seriesIDs)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	numberings, err := s.numberings(ctx, tmdbNumbered, known)
-	if err != nil {
-		return nil, nil, err
+	// A lookup waits for the numberings until its deadline (see bounded):
+	// one that comes later is kept for the next lookup, and this one finds
+	// no episode by TMDB's numbers rather than guess.
+	var numberings map[string]EpisodeNumbering
+	var numbered map[string]EpisodeNumbering
+	var numberingErr error
+	late := !s.bounded(ctx, func(ctx context.Context) { numbered, numberingErr = s.numberings(ctx, tmdbNumbered, known) })
+	if !late {
+		if numberingErr != nil {
+			return nil, nil, nil, numberingErr
+		}
+		numberings = numbered
 	}
 	var sourced []string
 	for i, ref := range refs {
@@ -272,7 +293,7 @@ func (s *Service) ResolveFromSource(ctx context.Context, refs []TitleRef) ([][]T
 	var lists map[string]addonList
 	if len(sourced) > 0 {
 		if lists, err = s.addonLists(ctx, sourced, known, videos); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	placements := map[sourceKey]placement{}
@@ -289,6 +310,9 @@ func (s *Service) ResolveFromSource(ctx context.Context, refs []TitleRef) ([][]T
 				season, number = episode.season, episode.number
 			case ref.TMDBNumbered:
 				var ok bool
+				if late {
+					continue
+				}
 				if season, number, ok = numberings[series].FromTMDB(season, number); !ok {
 					continue
 				}
@@ -351,7 +375,7 @@ func (s *Service) ResolveFromSource(ctx context.Context, refs []TitleRef) ([][]T
 		// A ref another series it belongs to places is found.
 		unplaced[i] = unplaced[i] && len(result[i]) == 0
 	}
-	return result, unplaced, s.saveNew(ctx, unlisted)
+	return result, unplaced, unlisted, nil
 }
 
 // listedAmong finds among titles the movies or series r names: found by
@@ -441,11 +465,14 @@ func (s *Service) describeUnlisted(ctx context.Context, refs []TitleRef, titles 
 		return nil, nil, nil, err
 	}
 	descriptions := make([]*description, len(asked))
+	// A lookup waits for the addons a while only (see LookUp).
+	waiting, stop := describing(ctx)
+	defer stop()
 	var group errgroup.Group
 	group.SetLimit(describedFetches)
 	for j, title := range asked {
 		group.Go(func() error {
-			if meta, ok := s.serverMeta(ctx, v, string(title.kind), title.id); ok {
+			if meta, ok := s.serverMeta(waiting, v, string(title.kind), title.id); ok {
 				descriptions[j] = &description{id: title.id, meta: meta}
 			}
 			return nil
@@ -499,7 +526,9 @@ func withTitles(titles, more []knownTitle) []knownTitle {
 // learntIMDb), else TMDB's, asked a few at a time and kept (see
 // lookUpIMDb). It returns the refs completed, and titles with those
 // Polyfin listed under the IMDb identifiers found. A lookup that fails
-// leaves its ref as it is, for the next time.
+// leaves its ref as it is, for the next time. A lookup's (see LookUp)
+// waits for TMDB as long as for the addons: the answers that come later
+// are kept for the next one.
 func (s *Service) imdbFromTMDB(ctx context.Context, refs []TitleRef, titles []knownTitle, described []*description) ([]TitleRef, []knownTitle, error) {
 	if !s.tmdb.Enabled() {
 		return refs, titles, nil
@@ -531,19 +560,28 @@ func (s *Service) imdbFromTMDB(ctx context.Context, refs []TitleRef, titles []kn
 	}
 	unknown := slices.DeleteFunc(slices.Clone(asked), func(c personCredit) bool { return hasKey(known, c.title()) })
 	if len(unknown) > 0 {
-		failures := make([]error, len(unknown))
-		var group errgroup.Group
-		group.SetLimit(describedFetches)
-		for j, c := range unknown {
-			group.Go(func() error {
-				failures[j] = s.lookUpIMDb(ctx, c.title())
-				return nil
-			})
-		}
-		_ = group.Wait()
-		if err := errors.Join(failures...); err != nil && ctx.Err() == nil {
-			s.logger.Warn("TMDB did not give the IMDb identifiers of titles known by their TMDB one: they are asked again the next time",
-				"error", err)
+		var mu sync.Mutex
+		var failures []error
+		finished := s.bounded(ctx, func(ctx context.Context) {
+			var group errgroup.Group
+			group.SetLimit(describedFetches)
+			for _, c := range unknown {
+				group.Go(func() error {
+					if err := s.lookUpIMDb(ctx, c.title()); err != nil {
+						mu.Lock()
+						failures = append(failures, err)
+						mu.Unlock()
+					}
+					return nil
+				})
+			}
+			_ = group.Wait()
+		})
+		if finished {
+			if err := errors.Join(failures...); err != nil && ctx.Err() == nil {
+				s.logger.Warn("TMDB did not give the IMDb identifiers of titles known by their TMDB one: they are asked again the next time",
+					"error", err)
+			}
 		}
 		if known, err = s.learntIMDb(ctx, asked); err != nil {
 			return nil, nil, err
@@ -590,6 +628,7 @@ func unlistedTitle(kind Kind, id string, ref TitleRef) record {
 
 // knownTitle is a movie or series Polyfin listed.
 type knownTitle struct {
+	id               accounts.ID
 	kind             Kind
 	stremioID        string
 	imdb, tmdb, tvdb string
@@ -640,7 +679,7 @@ func (t knownTitle) matches(ref TitleRef) bool {
 func knownTitlesQuery(keys, imdbs, tmdbs, tvdbs []string, edited []accounts.ID) (string, []any) {
 	var query strings.Builder
 	query.Grow(256)
-	query.WriteString(`SELECT id, kind, key, data->'meta' FROM items WHERE kind IN ('movie', 'series') AND (key = ANY($1)`)
+	query.WriteString(`SELECT id, kind, key, data->'meta', data->'addon' FROM items WHERE kind IN ('movie', 'series') AND (key = ANY($1)`)
 	args := make([]any, 1, 5)
 	args[0] = keys
 	for _, by := range [...]struct {
@@ -667,6 +706,8 @@ func knownTitlesQuery(keys, imdbs, tmdbs, tvdbs []string, edited []accounts.ID) 
 // identifiers of refs, or that an anime catalog listed under their
 // AnimeRef. A title whose TMDB or TVDB identifier an administrator set is
 // known by that one, and no longer by its source's (see providerIDs).
+// Under a lookup (see reachingOnly), the titles its user does not reach
+// are left out: they are as unknown to them as any.
 func (s *Service) knownTitles(ctx context.Context, refs []TitleRef) ([]knownTitle, error) {
 	set := s.overridesNow()
 	var keys, imdbs, tmdbs, tvdbs []string
@@ -698,24 +739,49 @@ func (s *Service) knownTitles(ctx context.Context, refs []TitleRef) ([]knownTitl
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (knownTitle, error) {
+	reaches, _ := ctx.Value(reachingOnlyKey{}).(func(record) bool)
+	var unreached []accounts.ID
+	titles, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (knownTitle, error) {
 		var id accounts.ID
 		var kind, key string
-		var raw []byte
-		if err := row.Scan(&id, &kind, &key, &raw); err != nil {
+		var raw, addon []byte
+		if err := row.Scan(&id, &kind, &key, &raw, &addon); err != nil {
 			return knownTitle{}, err
 		}
-		title := knownTitle{kind: Kind(kind), stremioID: strings.TrimPrefix(key, kind+"|")}
+		title := knownTitle{id: id, kind: Kind(kind), stremioID: strings.TrimPrefix(key, kind+"|")}
 		var meta stremio.Meta
 		if len(raw) > 0 && json.Unmarshal(raw, &meta) == nil {
 			title.imdb, title.runtime = meta.ImdbID, parseRuntime(string(meta.Runtime))
 		}
 		// The identifiers set win, as wherever titles' identifiers are read.
 		meta.ID = title.stremioID
+		if reaches != nil {
+			r := record{ID: id, Kind: Kind(kind), Meta: &meta}
+			if len(addon) > 0 && string(addon) != "null" {
+				r.Addon = new(accounts.ID)
+				if err := json.Unmarshal(addon, r.Addon); err != nil {
+					return knownTitle{}, err
+				}
+			}
+			if !reaches(r) {
+				unreached = append(unreached, id)
+			}
+		}
 		ids := set.fields[id].identifiers(meta)
 		title.tmdb, title.tvdb = strings.TrimSpace(ids["Tmdb"]), strings.TrimSpace(ids["Tvdb"])
 		return title, nil
 	})
+	return slices.DeleteFunc(titles, func(t knownTitle) bool { return slices.Contains(unreached, t.id) }), err
+}
+
+type reachingOnlyKey struct{}
+
+// reachingOnly marks ctx as a lookup's for the user of v: knownTitles
+// leaves out the titles v does not reach (see view.reaches), whatever
+// lists them, so that a title only another user's own addon lists is
+// found, or not, as one no catalog listed.
+func reachingOnly(ctx context.Context, v view) context.Context {
+	return context.WithValue(ctx, reachingOnlyKey{}, v.reaches)
 }
 
 // knownEpisode is an episode Polyfin listed: day is the day it aired, in

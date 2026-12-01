@@ -570,7 +570,8 @@ func (h *Handler) virtualFolders(w http.ResponseWriter, r *http.Request) {
 }
 
 // items lists a folder's children, the titles of a genre, studio or year,
-// the results of a search, or items by identifier.
+// the results of a search, or items by identifier, theirs or another
+// service's.
 func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 	begun := time.Now()
 	b := bindErrors{}
@@ -594,6 +595,17 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 	}
 	fields := requestedFields(r)
 	keep := itemTypeFilter(r)
+
+	// Titles by the identifiers other services give them (see
+	// providerids.go), across the user's reach.
+	if values, asked := providerValues(r, b); asked {
+		if len(b) > 0 {
+			validationProblem(w, b)
+			return
+		}
+		h.providerListing(w, r, user, values, fields, keep, start, limit)
+		return
+	}
 
 	if ids := listQuery(r, "ids"); len(ids) > 0 {
 		var wanted []accounts.ID

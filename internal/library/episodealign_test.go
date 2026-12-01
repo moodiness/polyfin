@@ -620,3 +620,65 @@ func TestTMDBVideoIdentifiersTellTMDBsNumbers(t *testing.T) {
 		t.Error("an IMDb video identifier told TMDB's numbers")
 	}
 }
+
+// An episode an import recorded bare, with neither a day nor a name, of a
+// series whose other episodes an app listed, keeps its place in the
+// series' numbering, though the addon does not list it: TMDB numbers its
+// 4 episodes as the addon does its 3 and the episode recorded beside them.
+// A series of which only bare episodes are recorded is numbered from its
+// description, as one of which none is.
+func TestBareEpisodesKeepTheirPlaceBesideListedOnes(t *testing.T) {
+	t.Parallel()
+	four := weekly(1, 4, "2021-02-07")
+	videos := func(fixture []airedFixture, bare bool) []stremio.Video {
+		var videos []stremio.Video
+		for _, f := range fixture {
+			v := stremio.Video{ID: fmt.Sprintf("tt0000901:%d:%d", f.addonSeason, f.addonNumber), Season: stremio.Number(f.addonSeason),
+				Episode: stremio.Number(f.addonNumber)}
+			if !bare {
+				v.Name, v.Released = f.name, addonDate(f.day)
+			}
+			videos = append(videos, v)
+		}
+		return videos
+	}
+	for _, c := range []struct {
+		name               string
+		described, records []stremio.Video
+	}{
+		{"three listed and a fourth imported", videos(four[:3], false), append(videos(four[:3], false), videos(four[3:], true)...)},
+		{"only the fourth imported", videos(four, false), videos(four[3:], true)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			f := newAlignedTMDB(t, map[int][]airedFixture{901: four})
+			e.service.UseTMDB(tmdb.New(f.URL+"/3", f.URL+"/img/", "test", e.users.Settings))
+			e.setting(func(s *accounts.Settings) { s.TMDBKey = "k3y" })
+			e.install(addons.Shared(), &fakeAddon{
+				manifest: stremio.Manifest{ID: "describer", Name: "Describer", Version: "1", Types: []string{"series"},
+					Resources: []stremio.Resource{{Name: "meta"}}, IDPrefixes: []string{"tt"}},
+				metas: map[string]stremio.Meta{"series/tt0000901": {ID: "tt0000901", Type: "series", Name: "Series 901", Videos: c.described}},
+			})
+			meta := stremio.Meta{ID: "tt0000901", Type: "series", Name: "Series 901", ImdbID: "tt0000901", TmdbID: "901"}
+			series := itemID(titleKey(KindSeries, "tt0000901"))
+			records := []record{{ID: series, Key: titleKey(KindSeries, "tt0000901"), Kind: KindSeries, Meta: &meta}}
+			for i := range c.records {
+				video := c.records[i]
+				records = append(records, record{ID: itemID(episodeKey(video.ID)), Key: episodeKey(video.ID), Kind: KindEpisode,
+					SeriesID: "tt0000901", Season: int(video.Season), Video: &video})
+			}
+			if err := e.service.save(t.Context(), records); err != nil {
+				t.Fatal(err)
+			}
+			n, err := e.service.TMDBNumbering(t.Context(), series)
+			if s, number, ok := n.ToTMDB(1, 4); err != nil || !ok || s != 1 || number != 4 {
+				t.Errorf("the fourth episode to TMDB: S%dE%d %v, %v", s, number, ok, err)
+			}
+			found, err := e.service.Resolve(t.Context(), []TitleRef{tmdbEpisodeRef(901, 1, 4)})
+			if err != nil || len(found[0]) != 1 || found[0][0].SeasonNumber != 1 || found[0][0].Number != 4 {
+				t.Errorf("an import of TMDB's fourth episode: %+v, %v", found, err)
+			}
+		})
+	}
+}

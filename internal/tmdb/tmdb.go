@@ -238,9 +238,16 @@ func (c *Client) FindByTVDB(ctx context.Context, kind Kind, tvdb string) (string
 
 // Found is what TMDB's find gives for an identifier of another source: the
 // TMDB identifier of the first movie and of the first series, each 0 for
-// none.
+// none, and the first episode, zero for none.
 type Found struct {
 	Movie, TV int
+	Episode   FoundEpisode
+}
+
+// FoundEpisode is an episode TMDB's find gives: the TMDB identifier of its
+// series, and TMDB's season and episode numbers of it.
+type FoundEpisode struct {
+	Series, Season, Number int
 }
 
 // Of is the identifier found of kind, 0 for none.
@@ -251,10 +258,17 @@ func (f Found) Of(kind Kind) int {
 	return f.Movie
 }
 
-// FoundByIMDb returns the movie and the series TMDB's find gives for an
-// IMDb identifier: one answer holds both kinds, which FindByIMDb shares.
+// FoundByIMDb returns the movie, the series and the episode TMDB's find
+// gives for an IMDb identifier: one answer holds every kind, which
+// FindByIMDb shares.
 func (c *Client) FoundByIMDb(ctx context.Context, imdb string) (Found, error) {
 	return c.found(ctx, imdb, "imdb_id")
+}
+
+// FoundByTVDB returns what TMDB's find gives for a TVDB identifier, of a
+// series or of an episode: TVDB numbers each kind apart.
+func (c *Client) FoundByTVDB(ctx context.Context, tvdb string) (Found, error) {
+	return c.found(ctx, tvdb, "tvdb_id")
 }
 
 // find returns the TMDB identifier of the title of kind TMDB's find gives
@@ -277,8 +291,13 @@ func (c *Client) found(ctx context.Context, id, source string) (Found, error) {
 		return Found{}, ErrNotFound
 	}
 	var answer struct {
-		Movies []struct{ ID int } `json:"movie_results"`
-		Series []struct{ ID int } `json:"tv_results"`
+		Movies   []struct{ ID int } `json:"movie_results"`
+		Series   []struct{ ID int } `json:"tv_results"`
+		Episodes []struct {
+			Show    int `json:"show_id"`
+			Season  int `json:"season_number"`
+			Episode int `json:"episode_number"`
+		} `json:"tv_episode_results"`
 	}
 	if err := c.get(ctx, "/find/"+url.PathEscape(id), url.Values{"external_source": {source}}, &answer); err != nil {
 		return Found{}, err
@@ -289,6 +308,11 @@ func (c *Client) found(ctx context.Context, id, source string) (Found, error) {
 	}
 	if len(answer.Series) > 0 && answer.Series[0].ID > 0 {
 		found.TV = answer.Series[0].ID
+	}
+	if len(answer.Episodes) > 0 {
+		if e := answer.Episodes[0]; e.Show > 0 && e.Season >= 0 && e.Episode > 0 {
+			found.Episode = FoundEpisode{Series: e.Show, Season: e.Season, Number: e.Episode}
+		}
 	}
 	return found, nil
 }
