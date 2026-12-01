@@ -31,6 +31,10 @@ const home: typeof en = {
       'Seinen Namen und seine App gibt das Gerät selbst an. Die Adresse ist die, von der Polyfin die Anfrage erhalten hat.',
     otherNetwork:
       'Dieses Gerät fragt aus einem anderen Netzwerk an als deinem. Gib es nur frei, wenn du diese Anmeldung selbst gestartet hast, auf einem Gerät, das du vor dir hast.',
+    site: 'Webseite',
+    hiddenSite: 'Eine Seite, die ihre Adresse verbirgt',
+    fromWebPage:
+      'Eine Webseite hat diese Anmeldung angefragt, keine App auf einem Gerät. Das Browser-Skript von Polyfin fragt nie von einer Webseite aus: Wenn du dich über sein Menü anmeldest, ist das nicht sein Code. Gib sie nicht frei, außer du weißt sicher, wer gefragt hat.',
     linked:
       'Du bist über einen Link oder einen QR-Code hierhergekommen. Um dieses Gerät freizugeben, gib den Code ein, den sein Bildschirm anzeigt.',
     linkedHint: 'Gib den Code ein, den das Gerät anzeigt. Codes laufen nach 10 Minuten ab.',

@@ -31,6 +31,10 @@ const home: typeof en = {
       'L’appareil donne lui-même son nom et son application. L’adresse est celle d’où Polyfin a reçu sa demande.',
     otherNetwork:
       'Cet appareil fait sa demande depuis un autre réseau que le vôtre. Ne l’autorisez que si vous avez lancé cette connexion vous-même, sur un appareil que vous avez sous les yeux.',
+    site: 'Page web',
+    hiddenSite: 'Une page qui cache son adresse',
+    fromWebPage:
+      'Une page web a demandé cette connexion, pas une application sur un appareil. Le script de navigateur de Polyfin ne la demande jamais depuis une page web\u202f: si vous vous connectez depuis son menu, ce n’est pas son code. Ne l’autorisez pas, sauf si vous savez avec certitude qui l’a demandée.',
     linked:
       'Vous arrivez ici par un lien ou un code QR. Pour autoriser cet appareil, saisissez le code affiché sur son écran.',
     linkedHint:

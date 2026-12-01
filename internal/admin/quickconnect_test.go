@@ -152,7 +152,8 @@ func TestQuickConnectApprovalAsksATwoStepAccountWhoTheyAre(t *testing.T) {
 
 // The lookup answers where the server saw the device ask from, beside the
 // names the device gave, and how that place stands to the approver's: their
-// own address, the local network with them, or another network.
+// own address, the local network with them, or another network; and the web
+// page that asked, when one did.
 func TestQuickConnectLookupTellsWhereARequestCameFrom(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 10)
@@ -166,14 +167,15 @@ func TestQuickConnectLookupTellsWhereARequestCameFrom(t *testing.T) {
 		"the local network":          {fromHome, "local"},
 		"another network":            {quickconnect.Origin{Address: "203.0.113.9"}, "other"},
 		"an IPv6 address elsewhere":  {quickconnect.Origin{Address: "2001:db8::1"}, "other"},
+		"a web page":                 {quickconnect.Origin{Address: "127.0.0.1", Local: true, Site: "https://www.imdb.com"}, "own"},
 	} {
 		request, err := api.quickConnect.Initiate(tc.from, "tv-"+name, "Living room TV", "Jellyfin Android TV", "0.19.0")
 		if err != nil {
 			t.Fatal(err)
 		}
 		status, shown, _ := member.call(http.MethodGet, "/quick-connect/"+request.Code, nil)
-		if status != http.StatusOK || shown["address"] != tc.from.Address || shown["network"] != tc.network {
-			t.Errorf("%s: %d %v, want address %s and network %s", name, status, shown, tc.from.Address, tc.network)
+		if status != http.StatusOK || shown["address"] != tc.from.Address || shown["network"] != tc.network || shown["site"] != tc.from.Site {
+			t.Errorf("%s: %d %v, want address %s, network %s and site %q", name, status, shown, tc.from.Address, tc.network, tc.from.Site)
 		}
 		if shown["deviceName"] != "Living room TV" || shown["appName"] != "Jellyfin Android TV" || shown["appVersion"] != "0.19.0" || shown["requestedAt"] == nil {
 			t.Errorf("%s: the device as it named itself: %v", name, shown)

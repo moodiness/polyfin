@@ -76,6 +76,11 @@ type Origin struct {
 	// Local reports whether that address is on the local network, as
 	// forwarded.InLocalNetwork tells it.
 	Local bool
+	// Site is the web page the request came from, as its Origin header
+	// names it, such as https://www.imdb.com, or "null" for a page that
+	// hides its address; empty for an app, a browser extension or
+	// Polyfin's own pages.
+	Site string
 }
 
 // Request is a pending or decided sign-in.

@@ -3,8 +3,13 @@ package jellyfin
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/forwarded"
@@ -14,6 +19,58 @@ import (
 )
 
 const quickConnectDisabled = "Quick connect is disabled"
+
+// polyfinName is what an app's name holds, folded (see foldAppName), when it
+// names Polyfin: the browser script names itself Polyfin Companion
+// (web/companion/src/api.ts).
+const polyfinName = "polyfin"
+
+// foldAppName keeps the letters and digits of an app's name, in NFKC and
+// case folded, so that names that read alike fold alike: spaces of any
+// kind, format characters such as a zero-width space, punctuation and
+// full-width letters make no difference.
+func foldAppName(name string) string {
+	var b strings.Builder
+	for _, r := range norm.NFKC.String(name) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return cases.Fold().String(b.String())
+}
+
+// webPage is the web page a request came from, as its Origin header names
+// it: a site's origin, such as https://www.imdb.com, or "null" for a page
+// that hides it, as a sandboxed frame does. It is empty for a request
+// without Origin, as apps send them and as the userscript managers send
+// the browser script's, for a browser extension's origin, and for
+// Polyfin's own pages (see ownHost).
+func (h *Handler) webPage(r *http.Request) string {
+	origin := r.Header.Get("Origin")
+	if origin == "null" {
+		return origin
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Scheme != "http" && parsed.Scheme != "https" || parsed.Host == "" ||
+		ownHost(r, parsed.Host, h.Accounts.Settings().PublicAddress) {
+		return ""
+	}
+	return parsed.Scheme + "://" + parsed.Host
+}
+
+// ownHost reports whether host, an origin's, is where Polyfin's own pages
+// are served: the Host the request reached, or the public address's,
+// neither of which a page can set. X-Forwarded-Host does not count, even
+// from a known proxy: a page's own request may carry it, and a proxy that
+// does not set it passes the page's on. Behind a proxy that rewrites Host,
+// the public address names Polyfin's pages (see docs/reverse-proxy.md).
+func ownHost(r *http.Request, host, publicAddress string) bool {
+	if strings.EqualFold(host, r.Host) {
+		return true
+	}
+	public, err := url.Parse(publicAddress)
+	return publicAddress != "" && err == nil && public.Host != "" && strings.EqualFold(host, public.Host)
+}
 
 func newQuickConnectResult(request quickconnect.Request) QuickConnectResult {
 	return QuickConnectResult{
@@ -42,10 +99,20 @@ func (h *Handler) quickConnectInitiate(w http.ResponseWriter, r *http.Request) {
 		processingError(w, http.StatusBadRequest)
 		return
 	}
+	site := h.webPage(r)
+	// The browser script asks through its userscript manager, never from a
+	// web page: a page that names it, or any Polyfin app, poses as it, so
+	// that the user approves the page's own sign-in for the script's. The
+	// name is folded, as one that reads the same, with a zero-width space
+	// or a no-break space, would show the same on the approval page.
+	if site != "" && strings.Contains(foldAppName(c.Client), polyfinName) {
+		processingError(w, http.StatusForbidden)
+		return
+	}
 	// The request keeps where it was asked from, which the approver is
 	// shown, and which bounds the requests one client holds.
-	request, err := h.QuickConnect.Initiate(quickconnect.Origin{Address: forwarded.Client(r), Local: forwarded.InLocalNetwork(r)},
-		c.DeviceID, c.Device, c.Client, c.Version)
+	from := quickconnect.Origin{Address: forwarded.Client(r), Local: forwarded.InLocalNetwork(r), Site: site}
+	request, err := h.QuickConnect.Initiate(from, c.DeviceID, c.Device, c.Client, c.Version)
 	if err != nil {
 		h.internalError(w, r, err)
 		return

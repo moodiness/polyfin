@@ -4,11 +4,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/forwarded"
 )
 
 // initiated opens a Quick Connect request as device through call.
@@ -245,5 +249,74 @@ func TestAPasswordChangeEndsApprovedQuickConnectRequests(t *testing.T) {
 	}
 	if status, token := signIn("tv", again); status != http.StatusOK || keys(token) != http.StatusOK {
 		t.Errorf("a request approved after the password change: %d", status)
+	}
+}
+
+// A web page's request keeps the page it came from, for the approver to
+// see; an app, a browser extension and Polyfin's own pages keep none. A web
+// page that names itself Polyfin Companion is refused: the browser script
+// asks through its userscript manager, never from a page, and a page that
+// poses as it would have the user approve the page's own sign-in.
+func TestQuickConnectKeepsTheWebPageThatAsked(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, 10)
+	s.setting(t, func(settings *accounts.Settings) {
+		settings.PublicAddress = "https://media.example.org"
+		settings.KnownProxies = []netip.Prefix{netip.MustParsePrefix("172.18.0.2/32")}
+	})
+	handler := forwarded.New(s.store.KnownProxies, nil).Handler(s.handler)
+	companion := `MediaBrowser Client="Polyfin Companion", Device="Chrome", DeviceId="0123456789abcdef0123456789abcdef", Version="0.95.0"`
+	named := func(client string) string { return strings.Replace(companion, "Polyfin Companion", client, 1) }
+	const page, proxy = "192.168.1.20:50000", "172.18.0.2:50000"
+	for _, tc := range []struct {
+		name, origin, authorization, remote, forwardedHost string
+		status                                             int
+		site                                               string
+	}{
+		{"an app", "", app("tv", ""), page, "", http.StatusOK, ""},
+		{"the browser script through Violentmonkey", "", companion, page, "", http.StatusOK, ""},
+		{"the browser script through an extension", "chrome-extension://abcdefghijklmnopabcdefghijklmnop", companion, page, "", http.StatusOK, ""},
+		{"Polyfin's own pages", "http://Polyfin.lan:8096", app("web", ""), page, "", http.StatusOK, ""},
+		{"Polyfin's own pages at the public address", "https://Media.example.org", app("web", ""), page, "", http.StatusOK, ""},
+		{"Polyfin's own pages behind a proxy that rewrites Host, at the public address", "https://media.example.org", app("web", ""), proxy, "media.example.org", http.StatusOK, ""},
+		{"a page's own X-Forwarded-Host through a known proxy is kept as a web page", "https://www.imdb.com", app("web", ""), proxy, "www.imdb.com", http.StatusOK, "https://www.imdb.com"},
+		{"a page's own X-Forwarded-Host from anywhere else", "https://www.imdb.com", app("web", ""), page, "www.imdb.com", http.StatusOK, "https://www.imdb.com"},
+		{"a page posing as the browser script with its own X-Forwarded-Host", "https://www.imdb.com", companion, proxy, "www.imdb.com", http.StatusForbidden, ""},
+		{"a web app elsewhere", "https://www.imdb.com", app("web", ""), page, "", http.StatusOK, "https://www.imdb.com"},
+		{"a page that hides its address", "null", app("web", ""), page, "", http.StatusOK, "null"},
+		{"a page posing as the browser script", "https://www.imdb.com", companion, page, "", http.StatusForbidden, ""},
+		{"a hidden page posing as it", "null", named("polyfin companion "), page, "", http.StatusForbidden, ""},
+		{"a zero-width space in the name", "https://www.imdb.com", named("Polyfin%20Companion%E2%80%8B"), page, "", http.StatusForbidden, ""},
+		{"a no-break space in the name", "https://www.imdb.com", named("Polyfin%C2%A0Companion"), page, "", http.StatusForbidden, ""},
+		{"a soft hyphen and full-width letters", "https://www.imdb.com", named("%EF%BC%B0oly%C2%ADfin-COMPANION"), page, "", http.StatusForbidden, ""},
+		{"another Polyfin name", "https://www.imdb.com", named("Polyfin Helper"), page, "", http.StatusForbidden, ""},
+	} {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/QuickConnect/Initiate", http.NoBody)
+		request.Host = "polyfin.lan:8096"
+		request.RemoteAddr = tc.remote
+		request.Header.Set("Authorization", tc.authorization)
+		if tc.origin != "" {
+			request.Header.Set("Origin", tc.origin)
+		}
+		if tc.forwardedHost != "" {
+			request.Header.Set("X-Forwarded-Host", tc.forwardedHost)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != tc.status {
+			t.Errorf("%s: %d %s, want %d", tc.name, recorder.Code, recorder.Body, tc.status)
+			continue
+		}
+		if tc.status != http.StatusOK {
+			continue
+		}
+		var result QuickConnectResult
+		if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		kept, err := s.handler.QuickConnect.BySecret(result.Secret)
+		if err != nil || kept.Origin.Site != tc.site {
+			t.Errorf("%s: kept site %q (%v), want %q", tc.name, kept.Origin.Site, err, tc.site)
+		}
 	}
 }

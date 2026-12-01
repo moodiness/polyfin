@@ -31,6 +31,11 @@ const home = {
       'The device gives its name and its app itself. The address is where Polyfin saw it ask from.',
     otherNetwork:
       'This device asks from another network than yours. Approve it only if you started this sign-in yourself, on a device in front of you.',
+    /** The web page that asked, when one did rather than an app. */
+    site: 'Web page',
+    hiddenSite: 'A page that hides its address',
+    fromWebPage:
+      'A web page asked for this sign-in, not an app on a device. Polyfin’s browser script never asks from a web page: if you are signing in from its menu, this is not its code. Do not approve it unless you are sure who asked.',
     linked:
       'You came here from a link or a QR code. To approve this device, type the code its screen shows.',
     linkedHint: 'Type the code the device shows. Codes expire after 10 minutes.',
