@@ -8,9 +8,9 @@ import (
 )
 
 // An administrator adds an M3U list and its XMLTV guide that are files of
-// the server, by their paths, shown whole; a path where there is no file
-// is refused with why. A member is refused any file of the server, as a
-// list or as a guide, whether it exists or not.
+// the server, by their paths, shown whole, the list's marked so; a path
+// where there is no file is refused with why. A member is refused any file
+// of the server, as a list or as a guide, whether it exists or not.
 func TestIPTVSourcesFromFilesOfTheServer(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 10)
@@ -26,7 +26,8 @@ func TestIPTVSourcesFromFilesOfTheServer(t *testing.T) {
 	}
 
 	status, body, _ := administrator.call(http.MethodPost, "/scopes/shared/iptv", map[string]any{"name": "Files", "kind": "m3u", "url": list, "guideUrl": guide})
-	if source, _ := body["source"].(map[string]any); status != http.StatusCreated || body["manifestUrl"] != list || source["channels"] != 1.0 {
+	if source, _ := body["source"].(map[string]any); status != http.StatusCreated || body["manifestUrl"] != list || source["address"] != list ||
+		source["addressWhole"] != true || source["channels"] != 1.0 {
 		t.Fatalf("an administrator's list file: %d %v", status, body)
 	}
 	missing := filepath.Join(dir, "missing.m3u")

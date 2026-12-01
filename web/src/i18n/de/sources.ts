@@ -104,6 +104,7 @@ const sources: typeof en = {
       `${name}: Das Manifest wurde erneut heruntergeladen, der Rest wird erneut abgefragt, sobald er gebraucht wird.`,
     replace: 'Adresse ersetzen',
     newManifestUrl: 'Neue Manifest-Adresse',
+    savedManifest: (shown: string) => `Die aktuelle Adresse, ${shown}, bleibt, bis du sie ersetzt.`,
     replaceHint:
       'Verwende dies, nachdem du das Add-on auf seiner Konfigurationsseite neu eingerichtet hast. Seine Bibliotheken bleiben erhalten, und seine Versionslisten werden vergessen, damit jeder Titel es erneut fragt.',
     replaceSubmit: 'Ersetzen',
@@ -216,7 +217,12 @@ const sources: typeof en = {
     serverHint: 'Zum Beispiel https://server:8080, so wie dein Anbieter sie angibt.',
     username: 'Benutzername',
     password: 'Passwort',
-    keepHint: 'Leer lassen, um die aktuelle beizubehalten.',
+    savedAddress: (shown: string) =>
+      `Die aktuelle Adresse, ${shown}, kann deine Zugangsdaten enthalten und wird daher nie vollständig angezeigt. Lass das Feld leer, um sie beizubehalten, oder gib eine neue ein, um sie zu ersetzen.`,
+    savedServer: (shown: string) =>
+      `Der aktuelle Server, ${shown}, wird nie vollständig angezeigt, da die Adresse des Kontos seine Zugangsdaten enthält. Lass das Feld leer, um ihn beizubehalten, oder gib einen neuen ein, um ihn zu ersetzen.`,
+    usernameKeepHint:
+      'Leer lassen, um den aktuellen Benutzernamen beizubehalten. Er wird nie angezeigt.',
     passwordKeepHint: 'Leer lassen, um das aktuelle Passwort beizubehalten.',
     userAgent: 'User-Agent (optional)',
     userAgentHint:

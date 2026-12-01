@@ -103,6 +103,8 @@ const sources: typeof en = {
       `${name}: il manifest è stato scaricato di nuovo, e il resto verrà richiesto di nuovo man mano che serve.`,
     replace: 'Sostituisci l’indirizzo',
     newManifestUrl: 'Nuovo indirizzo del manifest',
+    savedManifest: (shown: string) =>
+      `L’indirizzo attuale, ${shown}, resta finché non lo sostituisci.`,
     replaceHint:
       'Usalo dopo aver riconfigurato l’add-on nella sua pagina di configurazione. Le sue librerie vengono mantenute, e i suoi elenchi delle versioni vengono dimenticati, così ogni titolo lo interpella di nuovo.',
     replaceSubmit: 'Sostituisci',
@@ -215,7 +217,12 @@ const sources: typeof en = {
     serverHint: 'Ad esempio https://server:8080, come te lo fornisce il tuo provider.',
     username: 'Nome utente',
     password: 'Password',
-    keepHint: 'Lascia vuoto per mantenere quello attuale.',
+    savedAddress: (shown: string) =>
+      `L’indirizzo attuale, ${shown}, può contenere i tuoi dati di accesso, perciò non viene mai mostrato per intero. Lascia vuoto il campo per mantenerlo, o scrivine uno nuovo per sostituirlo.`,
+    savedServer: (shown: string) =>
+      `Il server attuale, ${shown}, non viene mai mostrato per intero, perché l’indirizzo dell’account contiene i suoi dati di accesso. Lascia vuoto il campo per mantenerlo, o scrivine uno nuovo per sostituirlo.`,
+    usernameKeepHint:
+      'Lascia vuoto per mantenere il nome utente attuale, che non viene mai mostrato.',
     passwordKeepHint: 'Lascia vuoto per mantenere la password attuale.',
     userAgent: 'User agent (facoltativo)',
     userAgentHint:

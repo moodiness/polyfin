@@ -445,9 +445,24 @@ func (s *Service) Update(ctx context.Context, scope addons.Scope, id accounts.ID
 		if changes.Account != nil {
 			account = *changes.Account
 			account.Kind = addon.Kind
-			// A password left out keeps the current one.
-			if account.Kind == addons.KindXtream && strings.TrimSpace(account.Password) == "" {
-				account.Password = accountOf(addon.Kind, addon.ManifestURL).Password
+			// What an Xtream account's edit leaves out keeps its current
+			// value: the server, the username and the password, each. An
+			// address alone is a playlist's, and gives an account nothing.
+			if account.Kind == addons.KindXtream {
+				left := func(value string) bool { return strings.TrimSpace(value) == "" }
+				if left(account.Server) && left(account.Username) && left(account.Password) {
+					return ErrInvalidAddress
+				}
+				kept := accountOf(addon.Kind, addon.ManifestURL)
+				if left(account.Server) {
+					account.Server = kept.Server
+				}
+				if left(account.Username) {
+					account.Username = kept.Username
+				}
+				if left(account.Password) {
+					account.Password = kept.Password
+				}
 			}
 			if address, err = account.address(); err != nil {
 				return err

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -92,8 +93,8 @@ func TestIPTVSources(t *testing.T) {
 	}
 	source, _ := body["source"].(map[string]any)
 	options, _ := source["options"].(map[string]any)
-	if body["kind"] != "m3u" || body["manifestUrl"] != provider+"/…" || source == nil || source["channels"] != 2.0 ||
-		source["error"] != "" || source["nextAt"] == nil || options["categories"] != "original" || options["newChannels"] != true {
+	if body["kind"] != "m3u" || body["manifestUrl"] != provider+"/…" || source == nil || source["address"] != provider+"/…" || source["addressWhole"] != false ||
+		source["channels"] != 2.0 || source["error"] != "" || source["nextAt"] == nil || options["categories"] != "original" || options["newChannels"] != true {
 		t.Errorf("source: %v", body)
 	}
 	id := body["id"].(string)
@@ -195,6 +196,101 @@ func TestIPTVSourcesTakeAUserAgent(t *testing.T) {
 	status, body, _ = administrator.call(http.MethodPatch, "/scopes/shared/iptv/"+id, map[string]any{"name": "Renamed"})
 	if source, _ := body["source"].(map[string]any); status != http.StatusOK || source["userAgent"] != "Panel/1" {
 		t.Errorf("renamed, the user agent kept: %d %v", status, body)
+	}
+}
+
+// An Xtream account's edit keeps what it leaves empty, the server, the
+// username or the password, each, as the edit form's hints say. A new
+// password alone, as a provider changes an account's, is saved with the
+// server and the username kept, and the provider is asked with all three.
+// Nothing of the account but its server's host is in an answer.
+// A server typed that is no web address, and an address alone, which is a
+// playlist's, are refused, and change nothing.
+func TestAnXtreamAccountKeepsWhatAnEditLeavesEmpty(t *testing.T) {
+	t.Parallel()
+	api := newTestAPI(t, 10)
+	administrator := api.signedIn("administrator", true)
+	// The provider takes the usernames user-one and user-two with the
+	// password it accepts now, and remembers the last login it was asked,
+	// by which of its two addresses.
+	var mu sync.Mutex
+	accepted := "old-pw"
+	var last [3]string // the address asked, its username and its password
+	provider := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		mu.Lock()
+		known := (query.Get("username") == "user-one" || query.Get("username") == "user-two") && query.Get("password") == accepted
+		if r.URL.Path == "/player_api.php" && query.Get("action") == "" {
+			last = [3]string{"http://" + r.Host, query.Get("username"), query.Get("password")}
+		}
+		mu.Unlock()
+		switch {
+		case r.URL.Path != "/player_api.php":
+			http.NotFound(w, r)
+		case !known:
+			_, _ = io.WriteString(w, `{"user_info": {"auth": 0}}`)
+		case query.Get("action") == "":
+			_, _ = io.WriteString(w, `{"user_info": {"auth": 1}}`)
+		case query.Get("action") == "get_live_categories":
+			_, _ = io.WriteString(w, `[{"category_id": "1", "category_name": "News"}]`)
+		case query.Get("action") == "get_live_streams":
+			_, _ = io.WriteString(w, `[{"num": 1, "name": "Zeb One", "stream_id": 7, "category_id": "1"}]`)
+		default:
+			_, _ = io.WriteString(w, `[]`)
+		}
+	})
+	first, second := httptest.NewServer(provider), httptest.NewServer(provider)
+	t.Cleanup(first.Close)
+	t.Cleanup(second.Close)
+	lastLogin := func() [3]string {
+		mu.Lock()
+		defer mu.Unlock()
+		return last
+	}
+
+	status, body, _ := administrator.call(http.MethodPost, "/scopes/shared/iptv", map[string]any{"name": "Account", "kind": "xtream",
+		"server": first.URL, "username": "user-one", "password": "old-pw"})
+	if status != http.StatusCreated {
+		t.Fatalf("adding the account: %d %v", status, body)
+	}
+	id := body["id"].(string)
+	mu.Lock()
+	accepted = "new-pw"
+	mu.Unlock()
+
+	for _, tc := range []struct {
+		name   string
+		change map[string]any
+		want   [3]string
+	}{
+		{"a new password alone", map[string]any{"password": "new-pw"}, [3]string{first.URL, "user-one", "new-pw"}},
+		{"a new password with the server and the username empty", map[string]any{"server": "", "username": "", "password": "new-pw"},
+			[3]string{first.URL, "user-one", "new-pw"}},
+		{"a new username alone", map[string]any{"username": "user-two"}, [3]string{first.URL, "user-two", "new-pw"}},
+		{"a new server alone", map[string]any{"server": second.URL}, [3]string{second.URL, "user-two", "new-pw"}},
+	} {
+		tc.change["name"] = "Account"
+		status, body, _ := administrator.call(http.MethodPatch, "/scopes/shared/iptv/"+id, tc.change)
+		encoded, _ := json.Marshal(body)
+		source, _ := body["source"].(map[string]any)
+		if status != http.StatusOK || lastLogin() != tc.want || body["manifestUrl"] != tc.want[0]+"/…" || source == nil || source["addressWhole"] != false ||
+			strings.Contains(string(encoded), "-pw") || strings.Contains(string(encoded), "user-") {
+			t.Errorf("%s: %d %s, provider asked %v", tc.name, status, encoded, lastLogin())
+		}
+	}
+	for name, change := range map[string]map[string]any{
+		"an ftp server alone": {"server": "ftp://" + strings.TrimPrefix(second.URL, "http://")},
+		"an address alone":    {"url": second.URL + "/get.php"},
+	} {
+		change["name"] = "Account"
+		if status, body, _ := administrator.call(http.MethodPatch, "/scopes/shared/iptv/"+id, change); status != http.StatusBadRequest || body["error"] != "invalid_source_address" {
+			t.Errorf("%s: %d %v", name, status, body)
+		}
+	}
+	// The stored account is the one changed: a refresh asks with it.
+	if status, body, _ := administrator.call(http.MethodPost, "/scopes/shared/addons/"+id+"/refresh", nil); status != http.StatusOK ||
+		lastLogin() != [3]string{second.URL, "user-two", "new-pw"} {
+		t.Errorf("refreshed: %d %v, provider asked %v", status, body, lastLogin())
 	}
 }
 

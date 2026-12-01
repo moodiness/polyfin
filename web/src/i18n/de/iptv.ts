@@ -389,6 +389,8 @@ const iptv: typeof en = {
       addressOrFile: 'Adresse oder Datei des Fernsehprogramms',
       addressOrFileHint:
         'Unkomprimierte oder komprimierte (.gz) XMLTV-Datei, über ihre Adresse oder ihren Pfad auf dem Server. Höchstens 10 Fernsehprogramme.',
+      keptHint:
+        'Ein gespeichertes Fernsehprogramm behält seine Adresse: Um sie zu ändern, füge die neue Adresse hinzu und entferne dann das alte Fernsehprogramm. Manuell dem alten Fernsehprogramm zugeordnete Kanäle kehren zur automatischen Zuordnung zurück.',
       tooMany:
         'Dieser Katalog hat 10 Fernsehprogramme: Entferne eines, um ein weiteres hinzuzufügen.',
       add: 'Hinzufügen',

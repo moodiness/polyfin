@@ -35,38 +35,52 @@ type Account = {
 
 const emptyAccount: Account = { url: '', server: '', username: '', password: '', userAgent: '' }
 
+/** A source's address as the server sends it, and whether it is whole (see IptvSource). */
+type Saved = { address: string; whole: boolean }
+
 /**
  * The account fields of a source: a playlist address, or an Xtream server and its login; then
- * the user agent its list and channels are requested with.
+ * the user agent its list and channels are requested with. Editing a source, `saved` is its
+ * address: one the server shortens, as it may hold a login, stays out of its field, which names
+ * it as the one kept while the field is empty; a whole one is in the field (see IptvEditForm).
  */
 function AccountFields({
   kind,
   values,
   onChange,
-  editing,
+  saved,
 }: {
   kind: Kind
   values: Account
   onChange: (patch: Partial<Account>) => void
-  editing: boolean
+  /** The source's address while editing it; none while adding one. */
+  saved?: Saved
 }) {
   const { t } = useI18n()
   const text = t.sourceAdd
   // An administrator may give a file of the server instead of an address.
   const files = useSessionUser().isAdministrator
+  const editing = saved !== undefined
+  const shortened = saved !== undefined && !saved.whole ? saved.address : undefined
   return (
     <>
       {kind === 'm3u' ? (
         <Field
           label={files ? text.playlistUrlOrFile : text.playlistUrl}
-          help={editing ? text.keepHint : files ? text.playlistUrlOrFileHint : text.playlistUrlHint}
+          help={
+            shortened !== undefined
+              ? text.savedAddress(shortened)
+              : files
+                ? text.playlistUrlOrFileHint
+                : text.playlistUrlHint
+          }
         >
           <TextInput
             type={files ? 'text' : 'url'}
             inputMode="url"
             value={values.url}
             onValue={(url) => onChange({ url })}
-            placeholder="https://…/playlist.m3u"
+            placeholder={shortened ?? 'https://…/playlist.m3u'}
             autoComplete="off"
             spellCheck={false}
             required={!editing}
@@ -75,20 +89,23 @@ function AccountFields({
         </Field>
       ) : (
         <>
-          <Field label={text.server} help={editing ? text.keepHint : text.serverHint}>
+          <Field
+            label={text.server}
+            help={shortened !== undefined ? text.savedServer(shortened) : text.serverHint}
+          >
             <TextInput
               type="url"
               inputMode="url"
               value={values.server}
               onValue={(server) => onChange({ server })}
-              placeholder="https://…:8080"
+              placeholder={shortened ?? 'https://…:8080'}
               autoComplete="off"
               spellCheck={false}
               required={!editing}
               mono
             />
           </Field>
-          <Field label={text.username}>
+          <Field label={text.username} help={editing ? text.usernameKeepHint : undefined}>
             <TextInput
               value={values.username}
               onValue={(username) => onChange({ username })}
@@ -255,7 +272,6 @@ export function IptvAddFlow({
             onChange={(patch) =>
               changeAccount(() => setAccount((current) => ({ ...current, ...patch })))
             }
-            editing={false}
           />
           {kind === 'xtream' && (
             <Checkbox
@@ -354,7 +370,18 @@ export function IptvEditForm({
   const kind = addon.kind as Kind | 'hdhomerun'
   const [name, setName] = useState(addon.name)
   const currentAgent = addon.source?.userAgent ?? ''
-  const [account, setAccount] = useState({ ...emptyAccount, userAgent: currentAgent })
+  const saved: Saved = {
+    address: addon.source?.address ?? addon.manifestUrl,
+    whole: addon.source?.addressWhole ?? false,
+  }
+  // A tuner's address and a list that is a file of the server hold no login: the server sends
+  // them whole, and their field starts with them. Another address stays out of the browser.
+  const currentUrl = saved.whole ? saved.address : ''
+  const [account, setAccount] = useState({
+    ...emptyAccount,
+    url: currentUrl,
+    userAgent: currentAgent,
+  })
   const mutation = useMutation({
     mutationFn: (patch: IptvSourcePatch) => updateIptvSource(scope, addon.id, patch),
     onSuccess: onSaved,
@@ -364,18 +391,16 @@ export function IptvEditForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const patch: IptvSourcePatch = { name: name.trim() }
-    if ((kind === 'm3u' || kind === 'hdhomerun') && account.url.trim() !== '') {
-      patch.url = account.url.trim()
+    const url = account.url.trim()
+    if ((kind === 'm3u' || kind === 'hdhomerun') && url !== '' && url !== currentUrl) {
+      patch.url = url
     }
-    if (
-      kind === 'xtream' &&
-      (account.server.trim() !== '' || account.username !== '' || account.password !== '')
-    ) {
-      Object.assign(patch, {
-        server: account.server.trim(),
-        username: account.username,
-        password: account.password,
-      })
+    // Only what is typed: the server keeps an Xtream account's server, username or password left
+    // empty, each.
+    if (kind === 'xtream') {
+      if (account.server.trim() !== '') patch.server = account.server.trim()
+      if (account.username !== '') patch.username = account.username
+      if (account.password !== '') patch.password = account.password
     }
     if (kind !== 'hdhomerun' && account.userAgent.trim() !== currentAgent) {
       patch.userAgent = account.userAgent.trim()
@@ -396,7 +421,7 @@ export function IptvEditForm({
         />
       </Field>
       {kind === 'hdhomerun' ? (
-        <Field label={t.sourceAdd.tunerAddress} help={t.sourceAdd.keepHint}>
+        <Field label={t.sourceAdd.tunerAddress} help={t.sourceAdd.tunerAddressHint}>
           <TextInput
             inputMode="url"
             value={account.url}
@@ -412,7 +437,7 @@ export function IptvEditForm({
           kind={kind}
           values={account}
           onChange={(patch) => setAccount((current) => ({ ...current, ...patch }))}
-          editing
+          saved={saved}
         />
       )}
       <p className="text-small text-ink-3">{t.sources.iptvHint}</p>

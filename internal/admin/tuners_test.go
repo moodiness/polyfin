@@ -10,7 +10,7 @@ import (
 
 // A tuner is the server's: only an administrator finds and adds one, to
 // the server's sources, and has it scan for channels; its page shows its
-// model and tuner count.
+// model and tuner count, and its address whole.
 func TestOnlyAdministratorsAddTuners(t *testing.T) {
 	t.Parallel()
 	tuner := tunertest.Start(t, tunertest.Options{DeviceID: 0x1234ABCD, Name: "Attic Tuner", Model: "HDTC-2US", Tuners: 2,
@@ -40,7 +40,8 @@ func TestOnlyAdministratorsAddTuners(t *testing.T) {
 	id := added["id"].(string)
 	source, _ := added["source"].(map[string]any)
 	state, _ := source["tuner"].(map[string]any)
-	if state["device"] != "1234ABCD" || state["model"] != "HDTC-2US" || state["tuners"] != float64(2) || source["channels"] != float64(1) {
+	if state["device"] != "1234ABCD" || state["model"] != "HDTC-2US" || state["tuners"] != float64(2) || source["channels"] != float64(1) ||
+		source["address"] != added["manifestUrl"] || source["addressWhole"] != true {
 		t.Errorf("the tuner's source: %v", added)
 	}
 	if status, answer, _ := administrator.call(http.MethodPost, "/scopes/shared/iptv", body); status != http.StatusConflict || answer["error"] != "tuner_added" {

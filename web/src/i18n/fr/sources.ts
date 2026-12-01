@@ -103,6 +103,8 @@ const sources: typeof en = {
       `${name}\u202f: le manifeste a été téléchargé à nouveau, et le reste sera redemandé au fur et à mesure des besoins.`,
     replace: 'Remplacer l’adresse',
     newManifestUrl: 'Nouvelle adresse du manifeste',
+    savedManifest: (shown: string) =>
+      `L’adresse actuelle, ${shown}, est gardée tant que vous ne la remplacez pas.`,
     replaceHint:
       'À utiliser après avoir reconfiguré l’addon sur sa page de configuration. Ses bibliothèques sont conservées, et ses listes de versions sont oubliées, pour que chaque titre lui redemande.',
     replaceSubmit: 'Remplacer',
@@ -217,7 +219,11 @@ const sources: typeof en = {
     serverHint: 'Par exemple https://serveur:8080, telle que votre fournisseur la donne.',
     username: 'Identifiant',
     password: 'Mot de passe',
-    keepHint: 'Laissez vide pour garder l’actuelle.',
+    savedAddress: (shown: string) =>
+      `L’adresse actuelle, ${shown}, peut contenir vos identifiants, elle n’est donc jamais affichée en entier. Laissez le champ vide pour la garder, ou saisissez-en une autre pour la remplacer.`,
+    savedServer: (shown: string) =>
+      `Le serveur actuel, ${shown}, n’est jamais affiché en entier, car l’adresse du compte contient ses identifiants. Laissez le champ vide pour le garder, ou saisissez-en un autre pour le remplacer.`,
+    usernameKeepHint: 'Laissez vide pour garder l’identifiant actuel, qui n’est jamais affiché.',
     passwordKeepHint: 'Laissez vide pour garder le mot de passe actuel.',
     userAgent: 'Agent utilisateur (facultatif)',
     userAgentHint:

@@ -395,6 +395,8 @@ const iptv: typeof en = {
       addressOrFile: 'Dirección o archivo de la guía',
       addressOrFileHint:
         'Archivo XMLTV sin comprimir o comprimido (.gz), por su dirección o su ruta en el servidor. Como máximo 10 guías.',
+      keptHint:
+        'Una guía guardada conserva su dirección: para cambiarla, añada la nueva dirección y luego elimine la guía anterior. Los canales asignados manualmente a la guía anterior vuelven a la asignación automática.',
       tooMany: 'Este catálogo tiene 10 guías: elimine una para añadir otra.',
       add: 'Añadir',
       remove: 'Eliminar',

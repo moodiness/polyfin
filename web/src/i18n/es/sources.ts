@@ -104,6 +104,8 @@ const sources: typeof en = {
       `${name}: se ha vuelto a descargar el manifiesto, y el resto se volverá a pedir a medida que se necesite.`,
     replace: 'Reemplazar la dirección',
     newManifestUrl: 'Nueva dirección del manifiesto',
+    savedManifest: (shown: string) =>
+      `La dirección actual, ${shown}, se conserva hasta que la reemplace.`,
     replaceHint:
       'Úselo después de volver a configurar la extensión en su página de configuración. Sus bibliotecas se conservan, y sus listas de versiones se olvidan para que cada título vuelva a consultarla.',
     replaceSubmit: 'Reemplazar',
@@ -216,7 +218,12 @@ const sources: typeof en = {
     serverHint: 'Por ejemplo https://servidor:8080, tal como se la da su proveedor.',
     username: 'Nombre de usuario',
     password: 'Contraseña',
-    keepHint: 'Déjelo vacío para conservar el valor actual.',
+    savedAddress: (shown: string) =>
+      `La dirección actual, ${shown}, puede contener sus credenciales, por eso nunca se muestra completa. Deje el campo vacío para conservarla, o escriba otra para reemplazarla.`,
+    savedServer: (shown: string) =>
+      `El servidor actual, ${shown}, nunca se muestra completo, porque la dirección de la cuenta contiene sus credenciales. Deje el campo vacío para conservarlo, o escriba otro para reemplazarlo.`,
+    usernameKeepHint:
+      'Déjelo vacío para conservar el nombre de usuario actual, que nunca se muestra.',
     passwordKeepHint: 'Déjelo vacío para conservar la contraseña actual.',
     userAgent: 'Agente de usuario (opcional)',
     userAgentHint:

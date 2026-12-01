@@ -346,7 +346,8 @@ func TestListsAreRefreshedOnSchedule(t *testing.T) {
 }
 
 // A new password replaces the stored one, keeping the channels'
-// identities; one left out keeps the current one.
+// identities; what a change leaves out, the server, the username or the
+// password, keeps the current one.
 func TestXtreamAccountsChange(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -365,11 +366,15 @@ func TestXtreamAccountsChange(t *testing.T) {
 	if err := e.service.Update(t.Context(), addons.Shared(), addon.ID, Changes{Account: &Account{Server: x.url, Username: "user"}}, false); err != nil {
 		t.Errorf("a password left out: %v", err)
 	}
+	if err := e.service.Update(t.Context(), addons.Shared(), addon.ID, Changes{Account: &Account{Password: "p@ss word"}}, false); err != nil {
+		t.Errorf("a password alone: %v", err)
+	}
 	after, _ := e.service.Channels(t.Context(), addon.ID)
 	if len(before) != 2 || !slices.Equal(names(before), names(after)) || before[0].ID != after[0].ID {
 		t.Errorf("channels: %q, then %q", names(before), names(after))
 	}
-	if found, _ := e.addons.Find(t.Context(), addon.ID); accountOf(found.Kind, found.ManifestURL).Password != "p@ss word" {
-		t.Errorf("the password changed")
+	found, _ := e.addons.Find(t.Context(), addon.ID)
+	if kept := accountOf(found.Kind, found.ManifestURL); kept.Server != x.url || kept.Username != "user" || kept.Password != "p@ss word" {
+		t.Errorf("the account changed: %+v", kept)
 	}
 }

@@ -172,6 +172,12 @@ function GuideList({
   })
   const busy = save.isPending || refresh.isPending
   const full = entries.length >= maxGuides
+  // A saved guide's row shows its address as the server sends it, shortened when it may hold a
+  // login, and the address stays as it is: changing it is adding a new guide.
+  const addressHint = [
+    files ? text.addressOrFileHint : text.addressHint,
+    ...(entries.some((entry) => entry.kind === 'kept') ? [text.keptHint] : []),
+  ].join(' ')
 
   function add() {
     if (url.trim() === '' || full) return
@@ -268,7 +274,7 @@ function GuideList({
         <div className="mt-4 flex flex-wrap items-start gap-x-2 gap-y-2.5">
           <Field
             label={files ? text.addressOrFile : text.address}
-            help={full ? text.tooMany : files ? text.addressOrFileHint : text.addressHint}
+            help={full ? text.tooMany : addressHint}
             className="min-w-56 flex-1 max-sm:basis-full"
           >
             <TextInput

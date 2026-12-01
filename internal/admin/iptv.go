@@ -102,8 +102,9 @@ func (h *handler) addSource(w http.ResponseWriter, r *http.Request) {
 }
 
 // updateSource changes an IPTV source of the scope: its name, its account,
-// fetched first, its User-Agent, or its import options. A password left
-// empty keeps the current one.
+// fetched first, its User-Agent, or its import options. What an Xtream
+// account's change leaves empty, its server, username or password, keeps
+// the current one.
 func (h *handler) updateSource(w http.ResponseWriter, r *http.Request) {
 	scope, ok := h.scope(w, r)
 	if !ok || h.personalAddonsRefused(w, r, scope) {

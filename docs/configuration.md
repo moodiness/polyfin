@@ -354,7 +354,7 @@ Set again the key they were encrypted with, or enter them again:
 | The keys of the Let's Encrypt certificate | None: they are obtained again by themselves, with a new account |
 | A backup destination's password or key | **Settings › Backups** |
 | An addon's address | **Replace the address**, in its more-actions menu (see [Manifest addresses](addons.md#manifest-addresses)) |
-| An IPTV source's address or password | **Edit the account**, on its page (see [The source page](iptv.md#the-source-page)) |
+| An IPTV source's address or password | **Edit the address** or **Edit the account**, on its page (see [Editing the address or the account](iptv.md#editing-the-address-or-the-account)) |
 | A programme guide's address | The catalog's guides, under **Content › Live TV**, or on the source's page (see [XMLTV guides](live-tv.md#xmltv-guides)) |
 | A user's connection | **My account › Tracking** |
 | An app connection | Sign in again in **My account › Import from an app** |
