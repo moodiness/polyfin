@@ -32,9 +32,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/anime"
+	"github.com/moodiness/polyfin/internal/cache"
 	"github.com/moodiness/polyfin/internal/importlinks"
 	"github.com/moodiness/polyfin/internal/pace"
 	"github.com/moodiness/polyfin/internal/redirect"
@@ -417,6 +419,13 @@ type Service struct {
 	// links keeps the titles the imports do not find and applies the
 	// links made of them; nil keeps none.
 	links *importlinks.Store
+	// traktTitles keeps what Trakt answered of the titles apps look up
+	// by their slug, traktFailures the slugs it failed to answer for,
+	// and traktFlight asks once for the callers of a slug at once (see
+	// TraktTitle).
+	traktTitles   *cache.Cache[traktSlug, traktTitle]
+	traktFailures *cache.Cache[traktSlug, struct{}]
+	traktFlight   singleflight.Group
 }
 
 // New returns a service keeping connections and queued changes in the
@@ -475,6 +484,8 @@ func New(options Options) *Service {
 		stopped:           options.Stopped,
 		watchlist:         cmp.Or(options.Watchlist, watchlist.New(options.DB)),
 		links:             options.Links,
+		traktTitles:       cache.New[traktSlug, traktTitle](traktTitlesKept, traktTitleLife),
+		traktFailures:     cache.New[traktSlug, struct{}](traktTitlesKept, traktFailureLife),
 	}
 }
 

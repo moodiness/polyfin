@@ -272,6 +272,7 @@ Free Trakt accounts connect one community app at a time. A user who already conn
 
 - Polyfin signs users in on `auth.trakt.tv`, the host Trakt's API specification names for its OAuth calls. Trakt requires it from February 1, 2027.
 - It calls the rest of Trakt's API on `api.trakt.tv`.
+- An app that looks a title up by its Trakt slug, as a browser extension does on Trakt's pages, has Polyfin ask Trakt for the title's identifiers with this app's client ID alone, and no user's token (see [Titles by provider identifiers for apps](jellyfin-api.md#titles-by-provider-identifiers-for-apps)).
 - When it refreshes a user's token, it names the redirect URI the app was registered with, as Trakt's specification asks: `urn:ietf:wg:oauth:2.0:oob` with a client secret, `http://localhost` without. Register exactly `http://localhost` on a new app.
 - A saved secret that `POLYFIN_SECRET_KEY` cannot decrypt keeps Trakt off, until the key or the secret is corrected.
 
