@@ -91,7 +91,13 @@ func (s *Service) searchedMusic(ctx context.Context, entries []installed, term s
 		stop()
 	}()
 	_, late := s.awaitSearches(ctx, len(asked), answers)
+	// Once the search answered, the watch on ctx is undone, so that the
+	// searches under way go on. Undoing it may come before the watch ran
+	// for an app that gave up: that app stops them all the same.
 	unwatch()
+	if ctx.Err() != nil {
+		stop()
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if late && ctx.Err() == nil {
