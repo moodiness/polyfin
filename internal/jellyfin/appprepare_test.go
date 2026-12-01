@@ -156,6 +156,8 @@ func TestAnAppAsksForAMovieToBePrepared(t *testing.T) {
 // An app asking again and again for a title whose addon has not answered
 // yet queues one preparation, which lists the title once: the asks
 // waiting or running are merged, and no work is left per ask.
+//
+//nolint:paralleltest // counts the goroutines the whole test binary runs
 func TestAnAppAskingAgainQueuesOnePreparation(t *testing.T) {
 	probe := newFakeProbe(t, true)
 	p := playingOn(t, newProbingServer(t, 10, probe.path))
