@@ -388,7 +388,7 @@ const system: typeof en = {
       },
       addonsTitle: 'Add-ons',
       addonsHelp:
-        'Basierend auf den Anfragen an jedes Add-on seit dem Serverstart, für Apps und im Hintergrund. „Prüfen“ fragt ein Add-on einmalig nach seinem Manifest, höchstens einmal pro Minute.',
+        'Basierend auf den Anfragen an jedes Add-on seit dem Serverstart, für Apps und im Hintergrund. „Prüfen“ fragt ein Add-on einmalig nach seinem Manifest, höchstens einmal pro Minute. „Alle prüfen“ tut das für jedes Add-on, die Add-ons eines Servers nacheinander.',
       noAddons: 'Der Server hat kein Add-on.',
       addonStatus: {
         ok: 'Antwortet',
@@ -445,6 +445,13 @@ const system: typeof en = {
       check: 'Prüfen',
       checkLabel: (name: string) => `${name} jetzt prüfen`,
       checking: 'Wird geprüft…',
+      checkAll: 'Alle prüfen',
+      checkingAll: (checked: number, total: number) => `Prüfe ${checked} von ${total}`,
+      checkedAll: (checked: number, total: number) => `${checked} von ${total} geprüft`,
+      checkSkipped: {
+        checked_lately: 'Vor weniger als einer Minute geprüft',
+        out_of_time: 'Nicht rechtzeitig geprüft',
+      },
       failuresAgo: (count: number) => (count === 1 ? '1 Fehler' : `${count} Fehler in Folge`),
       serverWaits: (until: string) => `Sein Server bat, bis ${until} zu warten`,
       downloadLanguage: 'Herunterladen',

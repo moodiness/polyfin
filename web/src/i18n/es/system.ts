@@ -383,7 +383,7 @@ const system: typeof en = {
       },
       addonsTitle: 'Extensiones',
       addonsHelp:
-        'Según las solicitudes hechas a cada extensión desde que se inició el servidor, para las aplicaciones y en segundo plano. «Comprobar» pide su manifiesto a una extensión una vez, como máximo una vez por minuto.',
+        'Según las solicitudes hechas a cada extensión desde que se inició el servidor, para las aplicaciones y en segundo plano. «Comprobar» pide su manifiesto a una extensión una vez, como máximo una vez por minuto. «Comprobar todo» lo hace con cada extensión, las de un mismo servidor una tras otra.',
       noAddons: 'El servidor no tiene ninguna extensión.',
       addonStatus: {
         ok: 'Responde',
@@ -440,6 +440,14 @@ const system: typeof en = {
       check: 'Comprobar',
       checkLabel: (name: string) => `Comprobar ${name} ahora`,
       checking: 'Comprobando…',
+      checkAll: 'Comprobar todo',
+      checkingAll: (checked: number, total: number) => `Comprobando ${checked} de ${total}`,
+      checkedAll: (checked: number, total: number) =>
+        `${checked} de ${total} ${checked === 1 ? 'comprobada' : 'comprobadas'}`,
+      checkSkipped: {
+        checked_lately: 'Comprobada hace menos de un minuto',
+        out_of_time: 'No comprobada a tiempo',
+      },
       failuresAgo: (count: number) => (count === 1 ? '1 fallo' : `${count} fallos seguidos`),
       serverWaits: (until: string) => `Su servidor pidió esperar hasta las ${until}`,
       downloadLanguage: 'Descargar',

@@ -209,6 +209,9 @@ func TestA503WithRetryAfterAsksToWait(t *testing.T) {
 		if health, _ := client.Health(m, false); health.Failure != "" || !health.CatalogsWaitUntil.Equal(until) {
 			t.Errorf("health of %s during the wait: %+v", m, health)
 		}
+		if at, waits := client.CatalogsWaitUntil(m); !waits || !at.Equal(until) {
+			t.Errorf("the wait of %s: %v, %t", m, at, waits)
+		}
 	}
 	if !errors.Is(AskedToWait(time.Second), ErrAskedToWait) || FailureOf(AskedToWait(time.Second)) != FailureRateLimited {
 		t.Error("a request not sent during a wait is not told as one")
@@ -308,6 +311,37 @@ func TestABackgroundRefusalForItsRateKeepsTheRunsTime(t *testing.T) {
 		if !health.LastFailure.Equal(start.Add(c.lastFailure)) || health.FailuresInRow != c.inRow || health.ByHand != c.byHand {
 			t.Errorf("%s: last failure %v after start, %+v", c.name, health.LastFailure.Sub(start), health)
 		}
+	}
+}
+
+// Check all's refusal for its rate is not one told at once, as a check by
+// hand's failure is; any other failure of it is.
+func TestCheckAllsRefusalForItsRateIsNotToldAtOnce(t *testing.T) {
+	t.Parallel()
+	var status atomic.Int32
+	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(status.Load()))
+	}))
+	defer addon.Close()
+	manifest := addon.URL + "/manifest.json"
+	client := NewClient("test")
+	for _, c := range []struct {
+		name   string
+		ctx    context.Context
+		status int
+		told   bool
+	}{
+		{"a check refused for its rate", ByHand(t.Context()), http.StatusTooManyRequests, true},
+		{"Check all refused for its rate", CheckingAll(t.Context()), http.StatusTooManyRequests, false},
+		{"Check all refused otherwise", CheckingAll(t.Context()), http.StatusForbidden, true},
+	} {
+		status.Store(int32(c.status))
+		_, _ = client.Manifest(c.ctx, manifest, false)
+		if health, _ := client.Health(manifest, false); health.ByHand != c.told || health.CheckFailed != c.told {
+			t.Errorf("%s: %+v", c.name, health)
+		}
+		status.Store(http.StatusOK)
+		_, _ = client.Manifest(t.Context(), manifest, false)
 	}
 }
 

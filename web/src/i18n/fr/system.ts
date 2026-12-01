@@ -386,7 +386,7 @@ const system: typeof en = {
       },
       addonsTitle: 'Addons',
       addonsHelp:
-        'D’après les requêtes faites à chaque addon depuis le démarrage du serveur, pour les applis comme en arrière-plan. «\u202fVérifier\u202f» demande une fois son manifeste à l’addon, au plus une fois par minute.',
+        'D’après les requêtes faites à chaque addon depuis le démarrage du serveur, pour les applis comme en arrière-plan. «\u202fVérifier\u202f» demande une fois son manifeste à l’addon, au plus une fois par minute. «\u202fTout vérifier\u202f» le fait pour chaque addon, ceux d’un même serveur l’un après l’autre.',
       noAddons: 'Le serveur n’a aucun addon.',
       addonStatus: {
         ok: 'Répond',
@@ -443,6 +443,14 @@ const system: typeof en = {
       check: 'Vérifier',
       checkLabel: (name: string) => `Vérifier ${name} maintenant`,
       checking: 'Vérification…',
+      checkAll: 'Tout vérifier',
+      checkingAll: (checked: number, total: number) => `Vérification ${checked} sur ${total}`,
+      checkedAll: (checked: number, total: number) =>
+        `${checked} ${checked <= 1 ? 'vérifié' : 'vérifiés'} sur ${total}`,
+      checkSkipped: {
+        checked_lately: 'Vérifié il y a moins d’une minute',
+        out_of_time: 'Pas vérifié à temps',
+      },
       failuresAgo: (count: number) => (count === 1 ? '1 échec' : `${count} échecs de suite`),
       serverWaits: (until: string) => `Son serveur a demandé d’attendre jusqu’à ${until}`,
       downloadLanguage: 'Télécharger',

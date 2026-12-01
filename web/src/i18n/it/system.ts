@@ -389,7 +389,7 @@ const system: typeof en = {
       },
       addonsTitle: 'Add-on',
       addonsHelp:
-        'In base alle richieste fatte a ogni add-on dall’avvio del server, per le applicazioni e in background. «Verifica» chiede una volta il manifest a un add-on, al massimo una volta al minuto.',
+        'In base alle richieste fatte a ogni add-on dall’avvio del server, per le applicazioni e in background. «Verifica» chiede una volta il manifest a un add-on, al massimo una volta al minuto. «Verifica tutti» lo fa per ogni add-on, quelli di uno stesso server uno dopo l’altro.',
       noAddons: 'Il server non ha alcun add-on.',
       addonStatus: {
         ok: 'Risponde',
@@ -446,6 +446,14 @@ const system: typeof en = {
       check: 'Verifica',
       checkLabel: (name: string) => `Verifica ${name} ora`,
       checking: 'Verifica in corso…',
+      checkAll: 'Verifica tutti',
+      checkingAll: (checked: number, total: number) => `Verifica ${checked} di ${total}`,
+      checkedAll: (checked: number, total: number) =>
+        `${checked} di ${total} ${checked === 1 ? 'verificato' : 'verificati'}`,
+      checkSkipped: {
+        checked_lately: 'Verificato meno di un minuto fa',
+        out_of_time: 'Non verificato in tempo',
+      },
       failuresAgo: (count: number) => (count === 1 ? '1 errore' : `${count} errori di fila`),
       serverWaits: (until: string) => `Il suo server ha chiesto di attendere fino alle ${until}`,
       downloadLanguage: 'Scarica',

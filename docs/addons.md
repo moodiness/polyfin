@@ -476,7 +476,7 @@ Other places that tell of a failure:
 
 - **Libraries:** a library whose addon fails shows nothing in the apps. The log tells each such request as `Browsing failed`, with the addon's name, the catalog and the error: `addon=Songs catalog=top error="addon refused the request: HTTP 403 (Unavailable)"`.
 - **Music search:** a music addon whose search fails logs `A music addon could not search`, with its name. The apps get the other addons' results.
-- **The Check button:** **Check**, in **System › Health**, asks for the manifest only. An addon that answers its manifest but refuses its catalogs or searches shows as answering, until the apps ask it for them again. A failed check is a warning at once, where other requests need two failures in a row (see [Addon failing](health.md#addon-failing)).
+- **The Check button:** **Check**, in **System › Health**, asks for the manifest only. An addon that answers its manifest but refuses its catalogs or searches shows as answering, until the apps ask it for them again. A failed check is a warning at once, where other requests need two failures in a row (see [Addon failing](health.md#addon-failing)). **Check all** asks every addon for its manifest in the same way, a server's addons one after the other (see [Health](health.md)).
 
 ### When an addon refuses Polyfin
 
