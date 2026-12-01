@@ -7,11 +7,12 @@
 //
 // It rewrites only the contents of strings, never code: the string literals
 // and the text of the template literals of the admin app's French messages
-// (src/i18n/fr), the strings of the French dictionaries (the fr properties)
-// of the web player's script (the files of internal/server/webclient), then the
-// French texts of the Go code, through go generate ./internal/i18n (see
-// TestFrenchSpacing), and the minified script through go generate
-// ./internal/server. Running it again changes nothing.
+// (src/i18n/fr) and of the browser script's (companion/src/i18n/fr.ts), the
+// strings of the French dictionaries (the fr properties) of the web player's
+// script (the files of internal/server/webclient), then the French texts of
+// the Go code, through go generate ./internal/i18n (see TestFrenchSpacing),
+// and the minified script through go generate ./internal/server. Running it
+// again changes nothing.
 //
 // It needs the compiler API of TypeScript 5, as i18n-check.mjs does. Run it
 // from web/, after a change of French messages, as
@@ -28,6 +29,7 @@ import { fileURLToPath } from 'node:url'
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const root = path.resolve(web, '..')
 const french = path.join(web, 'src', 'i18n', 'fr')
+const companionFrench = path.join(web, 'companion', 'src', 'i18n', 'fr.ts')
 const webClient = path.join(root, 'internal', 'server', 'webclient')
 
 // typescript is TypeScript 5's compiler API, from the tsc first on PATH, as
@@ -139,6 +141,7 @@ const frenchFiles = () => [
     .filter((f) => f.endsWith('.ts') && f !== 'index.ts')
     .sort()
     .map((f) => path.join(french, f)),
+  companionFrench,
   ...readdirSync(webClient, { recursive: true })
     .filter((f) => f.endsWith('.js'))
     .sort()
