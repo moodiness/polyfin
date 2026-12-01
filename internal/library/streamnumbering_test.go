@@ -149,12 +149,12 @@ func TestStreamAddonsAreAskedForEpisodesAsTheirIdentifiersNumberThem(t *testing.
 		season, number, wantSeason, wantNumber int
 	}{
 		{"a split season", splitSeason, 1, 15, 2, 5},
-		{"a special", familyGuyEighthSeason, 8, 21, 0, 28},
+		{"a special", porchFamilyEighthSeason, 8, 21, 0, 28},
 		{"an absolute numbering", absoluteRun, 1, 25, 3, 5},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			e := newNumberedEnv(t, c.fixture(), 81189, 1396, "tt0903747", true)
+			e := newNumberedEnv(t, c.fixture(), 81818, 1366, "tt0910000", true)
 			e.prime()
 			if got, want := e.askedAs(c.season, c.number), e.wantAsked(c.wantSeason, c.wantNumber); !maps.Equal(got, want) {
 				t.Errorf("asked %v, want %v", got, want)
@@ -182,7 +182,7 @@ func TestStreamAddonsAreAskedForEpisodesByTheirOwnNumbersWithoutPairs(t *testing
 		t.Parallel()
 		// No addon describes the series by IMDb's or TMDB's identifier,
 		// and the server has no TMDB key.
-		e := newNumberedEnv(t, splitSeason(), 81189, 1396, "tt0903747", false)
+		e := newNumberedEnv(t, splitSeason(), 81818, 1366, "tt0910000", false)
 		if got, want := e.askedAs(1, 15), e.wantAsked(1, 15); !maps.Equal(got, want) {
 			t.Errorf("asked %v, want %v", got, want)
 		}
@@ -197,7 +197,7 @@ func TestStreamAddonsAreAskedForEpisodesByTheirOwnNumbersWithoutPairs(t *testing
 	})
 	t.Run("the other side numbers it alike", func(t *testing.T) {
 		t.Parallel()
-		e := newNumberedEnv(t, weekly(1, 8, "2021-02-07"), 81189, 1396, "tt0903747", true)
+		e := newNumberedEnv(t, weekly(1, 8, "2021-02-07"), 81818, 1366, "tt0910000", true)
 		e.prime()
 		if got, want := e.askedAs(1, 5), e.wantAsked(1, 5); !maps.Equal(got, want) {
 			t.Errorf("asked %v, want %v", got, want)
@@ -210,7 +210,7 @@ func TestStreamAddonsAreAskedForEpisodesByTheirOwnNumbersWithoutPairs(t *testing
 // background asked for.
 func TestStreamNumberingIsPinnedPerSeries(t *testing.T) {
 	t.Parallel()
-	e := newNumberedEnv(t, splitSeason(), 81189, 1396, "tt0903747", true)
+	e := newNumberedEnv(t, splitSeason(), 81818, 1366, "tt0910000", true)
 	e.prime()
 	want := e.wantAsked(2, 5)
 	if got := e.askedAs(1, 15); !maps.Equal(got, want) {
@@ -236,7 +236,7 @@ func TestStreamNumberingIsPinnedPerSeries(t *testing.T) {
 	// the episode keeps its numbers while both are asked again in the
 	// background.
 	e.service.SetClock(func() time.Time { return time.Now().Add(streamPinned + time.Minute) })
-	if got, want := e.askedAs(1, 15), (map[string]string{"imdb": e.imdb + ":1:15", "tmdb": "tmdb:1396:1:15"}); !maps.Equal(got, want) {
+	if got, want := e.askedAs(1, 15), (map[string]string{"imdb": e.imdb + ":1:15", "tmdb": "tmdb:1366:1:15"}); !maps.Equal(got, want) {
 		t.Errorf("nothing kept, asked %v, want %v", got, want)
 	}
 	for range 2 {

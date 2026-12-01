@@ -17,12 +17,12 @@ import (
 )
 
 // failingSearch is a metadata addon whose search catalog answers status
-// to its first failures searches, then finds The Lone Ranger; searches
+// to its first failures searches, then finds The Prairie Ranger; searches
 // counts them.
 func failingSearch(t *testing.T, status, failures int) (manifest string, searches *atomic.Int32) {
 	t.Helper()
 	searches = &atomic.Int32{}
-	show := stremio.Meta{ID: "tt0041038", Type: "series", Name: "The Lone Ranger", Year: "1949–1957"}
+	show := stremio.Meta{ID: "tt0040000", Type: "series", Name: "The Prairie Ranger", Year: "1949–1957"}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.EscapedPath()
 		switch {
@@ -36,7 +36,7 @@ func failingSearch(t *testing.T, status, failures int) (manifest string, searche
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"metas": []stremio.Meta{show}})
-		case path == "/meta/series/tt0041038.json":
+		case path == "/meta/series/tt0040000.json":
 			_ = json.NewEncoder(w).Encode(map[string]any{"meta": show})
 		default:
 			http.NotFound(w, r)
@@ -52,9 +52,9 @@ func TestSearchesAnAddonFailedAreTriedAgain(t *testing.T) {
 	t.Parallel()
 	manifest, searches := failingSearch(t, http.StatusGatewayTimeout, 1)
 	e := newEnvWith(t, manifest)
-	rel := "The Lone Ranger (1949)/Season 01/The Lone Ranger S01E01.mkv"
+	rel := "The Prairie Ranger (1949)/Season 01/The Prairie Ranger S01E01.mkv"
 	addon, _ := e.folder(KindShows, map[string]int{rel: 10})
-	if got := e.files(addon.ID)[rel]; got != "tt0041038" {
+	if got := e.files(addon.ID)[rel]; got != "tt0040000" {
 		t.Errorf("the file once the addon answers: %s", got)
 	}
 	if got := searches.Load(); got != 2 {
@@ -76,7 +76,7 @@ func TestSearchesTriedAgainAtMostTwice(t *testing.T) {
 	}{{http.StatusBadGateway, 3}, {http.StatusNotFound, 1}} {
 		manifest, searches := failingSearch(t, tc.status, 100)
 		e := newEnvWith(t, manifest)
-		rel := "The Lone Ranger (1949)/Season 01/The Lone Ranger S01E01.mkv"
+		rel := "The Prairie Ranger (1949)/Season 01/The Prairie Ranger S01E01.mkv"
 		addon, _ := e.folder(KindShows, map[string]int{rel: 10})
 		if got := e.files(addon.ID)[rel]; got != "unmatched: "+reasonSearchFailed {
 			t.Errorf("HTTP %d: the file: %s", tc.status, got)

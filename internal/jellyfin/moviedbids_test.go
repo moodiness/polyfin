@@ -19,7 +19,7 @@ import (
 
 // describedIDsAddon serves, for "tt" identifiers only, descriptions
 // trimmed from a metadata addon's, which give TMDB's and TVDB's
-// identifiers as moviedb_id and tvdb_id: a movie, a series, "IT" (1990),
+// identifiers as moviedb_id and tvdb_id: a movie, a series, "VEX" (1990),
 // whose moviedb_id is its TVDB identifier copied, and a series another
 // addon describes with _tmdbId.
 func describedIDsAddon(t *testing.T) string {
@@ -29,13 +29,13 @@ func describedIDsAddon(t *testing.T) string {
 			{"id":"%[1]s:1:2","title":"%[1]s two","season":1,"episode":2,"released":"2001-01-08T00:00:00.000Z"}]`, id)
 	}
 	metas := map[string]string{
-		"movie/tt0111161": `{"id":"tt0111161","imdb_id":"tt0111161","type":"movie","name":"The Shawshank Redemption","moviedb_id":278}`,
-		"series/tt0239195": `{"id":"tt0239195","imdb_id":"tt0239195","type":"series","name":"Survivor","moviedb_id":14658,"tvdb_id":76733,
-			"videos":` + videos("tt0239195") + `}`,
-		"series/tt0099864": `{"id":"tt0099864","imdb_id":"tt0099864","type":"series","name":"IT","moviedb_id":113981,"tvdb_id":"113981",
-			"videos":` + videos("tt0099864") + `}`,
-		"series/tt0386676": `{"id":"tt0386676","imdb_id":"tt0386676","type":"series","name":"Described","_tmdbId":"2316","moviedb_id":9,
-			"videos":` + videos("tt0386676") + `}`,
+		"movie/tt0120000": `{"id":"tt0120000","imdb_id":"tt0120000","type":"movie","name":"The Quarry Letters","moviedb_id":313}`,
+		"series/tt0300000": `{"id":"tt0300000","imdb_id":"tt0300000","type":"series","name":"Reef Camp","moviedb_id":14141,"tvdb_id":76767,
+			"videos":` + videos("tt0300000") + `}`,
+		"series/tt0100000": `{"id":"tt0100000","imdb_id":"tt0100000","type":"series","name":"VEX","moviedb_id":113311,"tvdb_id":"113311",
+			"videos":` + videos("tt0100000") + `}`,
+		"series/tt0400000": `{"id":"tt0400000","imdb_id":"tt0400000","type":"series","name":"Described","_tmdbId":"2323","moviedb_id":9,
+			"videos":` + videos("tt0400000") + `}`,
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.EscapedPath()
@@ -45,10 +45,10 @@ func describedIDsAddon(t *testing.T) string {
 				"resources":["catalog","meta"],"catalogs":[{"type":"movie","id":"top","name":"Top"},{"type":"series","id":"shows","name":"Shows"}]}`)
 			return
 		case "/catalog/movie/top.json":
-			_, _ = io.WriteString(w, `{"metas":[`+metas["movie/tt0111161"]+`]}`)
+			_, _ = io.WriteString(w, `{"metas":[`+metas["movie/tt0120000"]+`]}`)
 			return
 		case "/catalog/series/shows.json":
-			_, _ = io.WriteString(w, `{"metas":[`+metas["series/tt0239195"]+`,`+metas["series/tt0099864"]+`,`+metas["series/tt0386676"]+`]}`)
+			_, _ = io.WriteString(w, `{"metas":[`+metas["series/tt0300000"]+`,`+metas["series/tt0100000"]+`,`+metas["series/tt0400000"]+`]}`)
 			return
 		}
 		if meta, ok := metas[strings.TrimSuffix(strings.TrimPrefix(path, "/meta/"), ".json")]; ok {
@@ -117,7 +117,7 @@ func describingIDs(t *testing.T, s testServer) describedIDs {
 }
 
 // Apps see the TMDB and TVDB identifiers a description gives as
-// moviedb_id and tvdb_id, and their links; "IT" (1990), whose moviedb_id
+// moviedb_id and tvdb_id, and their links; "VEX" (1990), whose moviedb_id
 // is its TVDB identifier copied, shows its TVDB identifier only.
 func TestAppsSeeDescribedTMDBAndTVDBIdentifiers(t *testing.T) {
 	t.Parallel()
@@ -126,14 +126,14 @@ func TestAppsSeeDescribedTMDBAndTVDBIdentifiers(t *testing.T) {
 		ids  map[string]string
 		urls []string
 	}{
-		"The Shawshank Redemption": {map[string]string{"Imdb": "tt0111161", "Tmdb": "278"},
-			[]string{"https://www.imdb.com/title/tt0111161", "https://www.themoviedb.org/movie/278"}},
-		"Survivor": {map[string]string{"Imdb": "tt0239195", "Tmdb": "14658", "Tvdb": "76733"},
-			[]string{"https://www.imdb.com/title/tt0239195", "https://www.themoviedb.org/tv/14658", "https://thetvdb.com/?tab=series&id=76733"}},
-		"IT": {map[string]string{"Imdb": "tt0099864", "Tvdb": "113981"},
-			[]string{"https://www.imdb.com/title/tt0099864", "https://thetvdb.com/?tab=series&id=113981"}},
-		"Described": {map[string]string{"Imdb": "tt0386676", "Tmdb": "2316"},
-			[]string{"https://www.imdb.com/title/tt0386676", "https://www.themoviedb.org/tv/2316"}},
+		"The Quarry Letters": {map[string]string{"Imdb": "tt0120000", "Tmdb": "313"},
+			[]string{"https://www.imdb.com/title/tt0120000", "https://www.themoviedb.org/movie/313"}},
+		"Reef Camp": {map[string]string{"Imdb": "tt0300000", "Tmdb": "14141", "Tvdb": "76767"},
+			[]string{"https://www.imdb.com/title/tt0300000", "https://www.themoviedb.org/tv/14141", "https://thetvdb.com/?tab=series&id=76767"}},
+		"VEX": {map[string]string{"Imdb": "tt0100000", "Tvdb": "113311"},
+			[]string{"https://www.imdb.com/title/tt0100000", "https://thetvdb.com/?tab=series&id=113311"}},
+		"Described": {map[string]string{"Imdb": "tt0400000", "Tmdb": "2323"},
+			[]string{"https://www.imdb.com/title/tt0400000", "https://www.themoviedb.org/tv/2323"}},
 	} {
 		var item BaseItemDto
 		if status := d.get(t, "/Items/"+d.titles[name], d.token, &item); status != http.StatusOK || item.ProviderIds == nil ||
@@ -177,7 +177,7 @@ func TestPublicMetaDBIsNotAskedForEpisodesNumberedByAGuess(t *testing.T) {
 		}
 		return title
 	}
-	if movie := title(d.titles["The Shawshank Redemption"]); movie.TMDB != "278" || movie.IMDb != "tt0111161" {
+	if movie := title(d.titles["The Quarry Letters"]); movie.TMDB != "313" || movie.IMDb != "tt0120000" {
 		t.Errorf("the movie: %+v", movie)
 	}
 	numbers := func(name string) string {
@@ -185,26 +185,26 @@ func TestPublicMetaDBIsNotAskedForEpisodesNumberedByAGuess(t *testing.T) {
 		episode := title(d.episodes[name])
 		return fmt.Sprintf("%s S%dE%d [%d %d]", episode.TMDB, episode.Season, episode.Episode, episode.TMDBSeason, episode.TMDBEpisode)
 	}
-	if got := numbers("Survivor"); got != "14658 S1E2 [0 -1]" {
+	if got := numbers("Reef Camp"); got != "14141 S1E2 [0 -1]" {
 		t.Errorf("by moviedb_id, unnumbered: %s", got)
 	}
-	if got := numbers("Described"); got != "2316 S1E2 [0 0]" {
+	if got := numbers("Described"); got != "2323 S1E2 [0 0]" {
 		t.Errorf("by _tmdbId: %s", got)
 	}
 	// TMDB's numbering kept for the series: the addon's S1E2 is TMDB's
 	// S1E3.
 	if _, err := d.pool.Exec(t.Context(), `INSERT INTO episode_alignments (series, tmdb_id, episodes, places, asked_at)
-		VALUES ('tt0239195', 14658, 2, '[[1,1,1,1],[1,3,1,2]]', now())`); err != nil {
+		VALUES ('tt0300000', 14141, 2, '[[1,1,1,1],[1,3,1,2]]', now())`); err != nil {
 		t.Fatal(err)
 	}
-	if got := numbers("Survivor"); got != "14658 S1E2 [1 3]" {
+	if got := numbers("Reef Camp"); got != "14141 S1E2 [1 3]" {
 		t.Errorf("by moviedb_id, numbered: %s", got)
 	}
 }
 
 // The tracking services hear of a title by the TMDB and TVDB identifiers
 // its description gives as moviedb_id and tvdb_id: PublicMetaDB by the
-// TMDB one, without looking it up by IMDb's. "IT" (1990), whose
+// TMDB one, without looking it up by IMDb's. "VEX" (1990), whose
 // moviedb_id is left out, is looked up as before.
 func TestTrackingServicesHearOfDescribedIdentifiers(t *testing.T) {
 	t.Parallel()
@@ -222,7 +222,7 @@ func TestTrackingServicesHearOfDescribedIdentifiers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, id := range []string{d.titles["The Shawshank Redemption"], d.episodes["Survivor"], d.episodes["IT"]} {
+	for _, id := range []string{d.titles["The Quarry Letters"], d.episodes["Reef Camp"], d.episodes["VEX"]} {
 		if status, body := d.call(http.MethodPost, "/UserPlayedItems/"+id, app("tv", d.token), nil); status != http.StatusOK {
 			t.Fatalf("marking %s played: %d %s", id, status, body)
 		}
@@ -233,13 +233,13 @@ func TestTrackingServicesHearOfDescribedIdentifiers(t *testing.T) {
 	}
 	slices.Sort(got)
 	want := []string{
-		`POST /mdblist/sync/watched {"movies":[{"ids":{"imdb":"tt0111161","tmdb":278}}]}`,
-		`POST /mdblist/sync/watched {"shows":[{"ids":{"imdb":"tt0099864","tvdb":113981},"seasons":[{"episodes":[{"number":2}],"number":1}]}]}`,
-		`POST /mdblist/sync/watched {"shows":[{"ids":{"imdb":"tt0239195","tmdb":14658,"tvdb":76733},"seasons":[{"episodes":[{"number":2}],"number":1}]}]}`,
+		`POST /mdblist/sync/watched {"movies":[{"ids":{"imdb":"tt0120000","tmdb":313}}]}`,
+		`POST /mdblist/sync/watched {"shows":[{"ids":{"imdb":"tt0100000","tvdb":113311},"seasons":[{"episodes":[{"number":2}],"number":1}]}]}`,
+		`POST /mdblist/sync/watched {"shows":[{"ids":{"imdb":"tt0300000","tmdb":14141,"tvdb":76767},"seasons":[{"episodes":[{"number":2}],"number":1}]}]}`,
 		// The fake looks every title up as TMDB's series 30.
-		`POST /publicmetadb/api/external/watched {"episode":2,"media_type":"tv","season":1,"tmdb_id":14658}`,
+		`POST /publicmetadb/api/external/watched {"episode":2,"media_type":"tv","season":1,"tmdb_id":14141}`,
 		`POST /publicmetadb/api/external/watched {"episode":2,"media_type":"tv","season":1,"tmdb_id":30}`,
-		`POST /publicmetadb/api/external/watched {"media_type":"movie","tmdb_id":278}`,
+		`POST /publicmetadb/api/external/watched {"media_type":"movie","tmdb_id":313}`,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("sent:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

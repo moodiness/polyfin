@@ -21,8 +21,8 @@ func TestResolveFindsTitlesByAnyOfTheirIdentifiers(t *testing.T) {
 	// too; another listed a series by its TVDB identifier, with two of its
 	// episodes; a third listed a series by an identifier of its own, with
 	// an episode named its own way.
-	movie := stremio.Meta{ID: "tmdb:550", Type: "movie", Name: "Listed by TMDB", ImdbID: "tt0137523", Runtime: "2h 19min"}
-	tvdbShow := stremio.Meta{ID: "tvdb:81189", Type: "series", Name: "Listed by TVDB", Runtime: "47min"}
+	movie := stremio.Meta{ID: "tmdb:515", Type: "movie", Name: "Listed by TMDB", ImdbID: "tt0140000", Runtime: "2h 19min"}
+	tvdbShow := stremio.Meta{ID: "tvdb:81818", Type: "series", Name: "Listed by TVDB", Runtime: "47min"}
 	ownShow := stremio.Meta{ID: "kitsu:1", Type: "series", Name: "Own identifiers", TmdbID: "30"}
 	records := []record{
 		{ID: itemID(titleKey(KindMovie, movie.ID)), Key: titleKey(KindMovie, movie.ID), Kind: KindMovie, Meta: &movie},
@@ -31,8 +31,8 @@ func TestResolveFindsTitlesByAnyOfTheirIdentifiers(t *testing.T) {
 	}
 	// The TVDB-listed series' first season has two episodes, its second
 	// one; a special is listed too.
-	for _, video := range []stremio.Video{{ID: "tvdb:81189:1:1", Season: 1, Episode: 1, Runtime: "58min"}, {ID: "tvdb:81189:1:2", Season: 1, Episode: 2},
-		{ID: "tvdb:81189:2:1", Season: 2, Episode: 1}, {ID: "tvdb:81189:0:1", Season: 0, Episode: 1}} {
+	for _, video := range []stremio.Video{{ID: "tvdb:81818:1:1", Season: 1, Episode: 1, Runtime: "58min"}, {ID: "tvdb:81818:1:2", Season: 1, Episode: 2},
+		{ID: "tvdb:81818:2:1", Season: 2, Episode: 1}, {ID: "tvdb:81818:0:1", Season: 0, Episode: 1}} {
 		records = append(records, record{ID: itemID(episodeKey(video.ID)), Key: episodeKey(video.ID), Kind: KindEpisode,
 			SeriesID: tvdbShow.ID, Season: int(video.Season), Video: &video})
 	}
@@ -43,47 +43,47 @@ func TestResolveFindsTitlesByAnyOfTheirIdentifiers(t *testing.T) {
 	}
 
 	refs := []TitleRef{
-		{IMDb: "tt0137523"},            // the TMDB-listed movie, by IMDb
-		{TMDB: 550},                    // the same, by TMDB
-		{IMDb: "tt0111161", TMDB: 278}, // a movie never listed: by IMDb
-		{TMDB: 278},                    // never listed, TMDB only: not found
-		{Episode: true, TVDB: 81189, Season: 1, Number: 1}, // a listed episode
-		{Episode: true, TVDB: 81189, Season: 3, Number: 4}, // named as the listed ones are
-		{Episode: true, IMDb: "tt0903747", Season: 2, Number: 5},
+		{IMDb: "tt0140000"},            // the TMDB-listed movie, by IMDb
+		{TMDB: 515},                    // the same, by TMDB
+		{IMDb: "tt0120000", TMDB: 313}, // a movie never listed: by IMDb
+		{TMDB: 313},                    // never listed, TMDB only: not found
+		{Episode: true, TVDB: 81818, Season: 1, Number: 1}, // a listed episode
+		{Episode: true, TVDB: 81818, Season: 3, Number: 4}, // named as the listed ones are
+		{Episode: true, IMDb: "tt0910000", Season: 2, Number: 5},
 		{Episode: true, TMDB: 30, Season: 1, Number: 7}, // listed under its own name
 		{Episode: true, TMDB: 30, Season: 1, Number: 8}, // not listed, named an unknown way
-		{TVDB: 81189},                     // movies are not looked up by TVDB
-		{Series: true, TVDB: 81189},       // a listed series, by TVDB
-		{Series: true, IMDb: "tt0903747"}, // a series never listed: by IMDb
-		{Series: true, TMDB: 278},         // never listed, TMDB only: not found
+		{TVDB: 81818},                     // movies are not looked up by TVDB
+		{Series: true, TVDB: 81818},       // a listed series, by TVDB
+		{Series: true, IMDb: "tt0910000"}, // a series never listed: by IMDb
+		{Series: true, TMDB: 313},         // never listed, TMDB only: not found
 		// Numbered absolutely: the third regular episode listed, the
 		// second season's first; a fourth is not listed; nor is a series
 		// only IMDb names.
-		{Episode: true, TVDB: 81189, Number: 3, Absolute: true},
-		{Episode: true, TVDB: 81189, Number: 4, Absolute: true},
-		{Episode: true, IMDb: "tt0903747", Number: 1, Absolute: true},
+		{Episode: true, TVDB: 81818, Number: 3, Absolute: true},
+		{Episode: true, TVDB: 81818, Number: 4, Absolute: true},
+		{Episode: true, IMDb: "tt0910000", Number: 1, Absolute: true},
 	}
 	got, err := e.service.Resolve(t.Context(), refs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := [][]TitleTarget{
-		{{ID: itemID("movie|tmdb:550"), Runtime: 139 * time.Minute}},
-		{{ID: itemID("movie|tmdb:550"), Runtime: 139 * time.Minute}},
-		{{ID: itemID("movie|tt0111161")}},
+		{{ID: itemID("movie|tmdb:515"), Runtime: 139 * time.Minute}},
+		{{ID: itemID("movie|tmdb:515"), Runtime: 139 * time.Minute}},
+		{{ID: itemID("movie|tt0120000")}},
 		nil,
-		{{ID: itemID("episode|tvdb:81189:1:1"), Series: itemID("series|tvdb:81189"), Season: itemID("season|tvdb:81189|1"), SeasonNumber: 1, Number: 1,
+		{{ID: itemID("episode|tvdb:81818:1:1"), Series: itemID("series|tvdb:81818"), Season: itemID("season|tvdb:81818|1"), SeasonNumber: 1, Number: 1,
 			Runtime: 58 * time.Minute}},
-		{{ID: itemID("episode|tvdb:81189:3:4"), Series: itemID("series|tvdb:81189"), Season: itemID("season|tvdb:81189|3"), SeasonNumber: 3, Number: 4,
+		{{ID: itemID("episode|tvdb:81818:3:4"), Series: itemID("series|tvdb:81818"), Season: itemID("season|tvdb:81818|3"), SeasonNumber: 3, Number: 4,
 			Runtime: 47 * time.Minute}},
-		{{ID: itemID("episode|tt0903747:2:5"), Series: itemID("series|tt0903747"), Season: itemID("season|tt0903747|2"), SeasonNumber: 2, Number: 5}},
+		{{ID: itemID("episode|tt0910000:2:5"), Series: itemID("series|tt0910000"), Season: itemID("season|tt0910000|2"), SeasonNumber: 2, Number: 5}},
 		{{ID: itemID("episode|kitsu:1-ep-7"), Series: itemID("series|kitsu:1"), Season: itemID("season|kitsu:1|1"), SeasonNumber: 1, Number: 7}},
 		nil,
 		nil,
-		{{ID: itemID("series|tvdb:81189"), Runtime: 47 * time.Minute}},
-		{{ID: itemID("series|tt0903747")}},
+		{{ID: itemID("series|tvdb:81818"), Runtime: 47 * time.Minute}},
+		{{ID: itemID("series|tt0910000")}},
 		nil,
-		{{ID: itemID("episode|tvdb:81189:2:1"), Series: itemID("series|tvdb:81189"), Season: itemID("season|tvdb:81189|2"), SeasonNumber: 2, Number: 1,
+		{{ID: itemID("episode|tvdb:81818:2:1"), Series: itemID("series|tvdb:81818"), Season: itemID("season|tvdb:81818|2"), SeasonNumber: 2, Number: 1,
 			Runtime: 47 * time.Minute}},
 		nil,
 		nil,
@@ -158,15 +158,15 @@ func TestResolveRecordsTheTitlesNoCatalogListed(t *testing.T) {
 		manifest: stremio.Manifest{ID: "described", Name: "Described", Version: "1", Types: []string{"movie", "series"},
 			Resources: []stremio.Resource{{Name: "meta"}}},
 		metas: map[string]stremio.Meta{
-			"movie/tt1727587": {ID: "tt1727587", Type: "movie", Name: "A short movie", Description: "Described by the addon"},
-			"series/tt0944947": {ID: "tt0944947", Type: "series", Name: "A long series",
-				Videos: []stremio.Video{{ID: "tt0944947:1:2", Name: "The second one", Season: 1, Episode: 2}}},
+			"movie/tt1700000": {ID: "tt1700000", Type: "movie", Name: "A short movie", Description: "Described by the addon"},
+			"series/tt0940000": {ID: "tt0940000", Type: "series", Name: "A long series",
+				Videos: []stremio.Video{{ID: "tt0940000:1:2", Name: "The second one", Season: 1, Episode: 2}}},
 		},
 	})
 	// A catalog listed another series by its TVDB identifier, with its
 	// first season, which has artwork of its own, and first episode.
-	listed := stremio.Meta{ID: "tvdb:81189", Type: "series", Name: "Listed by TVDB"}
-	pilot := stremio.Video{ID: "tvdb:81189:1:1", Season: 1, Episode: 1}
+	listed := stremio.Meta{ID: "tvdb:81818", Type: "series", Name: "Listed by TVDB"}
+	pilot := stremio.Video{ID: "tvdb:81818:1:1", Season: 1, Episode: 1}
 	seriesItem, seasonItem := itemID(titleKey(KindSeries, listed.ID)), itemID(seasonKey(listed.ID, 1))
 	if err := e.service.save(t.Context(), []record{
 		{ID: seriesItem, Key: titleKey(KindSeries, listed.ID), Kind: KindSeries, Meta: &listed},
@@ -177,9 +177,9 @@ func TestResolveRecordsTheTitlesNoCatalogListed(t *testing.T) {
 	}
 
 	got, err := e.service.Resolve(t.Context(), []TitleRef{
-		{IMDb: "tt1727587", Name: "Its name elsewhere"},
-		{Episode: true, IMDb: "tt0944947", Season: 1, Number: 2, Name: "A long series"},
-		{Episode: true, TVDB: 81189, Season: 1, Number: 3, Name: "Listed by TVDB"},
+		{IMDb: "tt1700000", Name: "Its name elsewhere"},
+		{Episode: true, IMDb: "tt0940000", Season: 1, Number: 2, Name: "A long series"},
+		{Episode: true, TVDB: 81818, Season: 1, Number: 3, Name: "Listed by TVDB"},
 	})
 	if err != nil || len(got[0]) != 1 || len(got[1]) != 1 || len(got[2]) != 1 {
 		t.Fatalf("%+v %v", got, err)
@@ -218,22 +218,22 @@ func TestResolveAsksTheAddonsForTitlesKnownByTMDBOnly(t *testing.T) {
 		manifest: stremio.Manifest{ID: "tmdb", Name: "By TMDB", Version: "1", Types: []string{"movie", "series"},
 			Resources: []stremio.Resource{{Name: "meta"}}, IDPrefixes: []string{"tt", "tmdb:"}},
 		metas: map[string]stremio.Meta{
-			"movie/tmdb:1685070": {ID: "tmdb:1685070", Type: "movie", Name: "Described by TMDB", ImdbID: "tt1727587", Runtime: "1h 30min"},
-			"movie/tmdb:1483614": {ID: "tmdb:1483614", Type: "movie", Name: "Described without IMDb"},
+			"movie/tmdb:1616161": {ID: "tmdb:1616161", Type: "movie", Name: "Described by TMDB", ImdbID: "tt1700000", Runtime: "1h 30min"},
+			"movie/tmdb:1414141": {ID: "tmdb:1414141", Type: "movie", Name: "Described without IMDb"},
 			"series/tmdb:2000": {ID: "tmdb:2000", Type: "series", Name: "A TMDB series",
 				Videos: []stremio.Video{{ID: "tmdb:2000:1:3", Name: "The third one", Season: 1, Episode: 3, Runtime: "25min"}}},
-			"series/tmdb:3000": {ID: "tmdb:3000", Type: "series", Name: "Known by TVDB", TvdbID: "81189"},
+			"series/tmdb:3000": {ID: "tmdb:3000", Type: "series", Name: "Known by TVDB", TvdbID: "81818"},
 			"series/tmdb:4000": {ID: "tmdb:4000", Type: "series", Name: "Numbered absolutely"},
-			"movie/tmdb:550":   {ID: "tmdb:550", Type: "movie", Name: "Listed"},
+			"movie/tmdb:515":   {ID: "tmdb:515", Type: "movie", Name: "Listed"},
 			"movie/tmdb:9":     {ID: "tmdb:9", Type: "movie", Name: "Known by IMDb"},
 		},
 	}
 	e.install(addons.Shared(), addon)
 	// A catalog listed a movie by its TMDB identifier, and a series by its
 	// TVDB identifier, with its first episode.
-	movie := stremio.Meta{ID: "tmdb:550", Type: "movie", Name: "Listed"}
-	listed := stremio.Meta{ID: "tvdb:81189", Type: "series", Name: "Listed by TVDB"}
-	pilot := stremio.Video{ID: "tvdb:81189:1:1", Season: 1, Episode: 1}
+	movie := stremio.Meta{ID: "tmdb:515", Type: "movie", Name: "Listed"}
+	listed := stremio.Meta{ID: "tvdb:81818", Type: "series", Name: "Listed by TVDB"}
+	pilot := stremio.Video{ID: "tvdb:81818:1:1", Season: 1, Episode: 1}
 	seriesItem, seasonItem := itemID(titleKey(KindSeries, listed.ID)), itemID(seasonKey(listed.ID, 1))
 	if err := e.service.save(t.Context(), []record{
 		{ID: itemID(titleKey(KindMovie, movie.ID)), Key: titleKey(KindMovie, movie.ID), Kind: KindMovie, Meta: &movie},
@@ -245,14 +245,14 @@ func TestResolveAsksTheAddonsForTitlesKnownByTMDBOnly(t *testing.T) {
 	}
 
 	refs := []TitleRef{
-		{TMDB: 1685070, Name: "Its name elsewhere"}, // described with an IMDb identifier
-		{TMDB: 1483614}, // described without one
+		{TMDB: 1616161, Name: "Its name elsewhere"}, // described with an IMDb identifier
+		{TMDB: 1414141}, // described without one
 		{Episode: true, TMDB: 2000, Season: 1, Number: 3}, // placed with the description's videos
 		{Series: true, TMDB: 3000},                        // the series listed by the TVDB identifier described
 		{Episode: true, TMDB: 3000, Season: 1, Number: 1}, // and its listed episode
-		{TMDB: 550}, // listed: not asked
+		{TMDB: 515}, // listed: not asked
 		{IMDb: "tt0000009", TMDB: 9, Name: "Known by IMDb"}, // has an IMDb identifier: not asked
-		{TMDB: 1685070}, // asked once
+		{TMDB: 1616161}, // asked once
 		{Episode: true, TMDB: 4000, Number: 5, Absolute: true}, // placed among those listed only
 	}
 	got, err := e.service.Resolve(t.Context(), refs)
@@ -260,15 +260,15 @@ func TestResolveAsksTheAddonsForTitlesKnownByTMDBOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := [][]TitleTarget{
-		{{ID: itemID("movie|tt1727587"), Runtime: 90 * time.Minute}},
-		{{ID: itemID("movie|tmdb:1483614")}},
+		{{ID: itemID("movie|tt1700000"), Runtime: 90 * time.Minute}},
+		{{ID: itemID("movie|tmdb:1414141")}},
 		{{ID: itemID("episode|tmdb:2000:1:3"), Series: itemID("series|tmdb:2000"), Season: itemID("season|tmdb:2000|1"), SeasonNumber: 1, Number: 3,
 			Runtime: 25 * time.Minute}},
 		{{ID: seriesItem}},
 		{{ID: itemID(episodeKey(pilot.ID)), Series: seriesItem, Season: seasonItem, SeasonNumber: 1, Number: 1}},
-		{{ID: itemID("movie|tmdb:550")}},
+		{{ID: itemID("movie|tmdb:515")}},
 		{{ID: itemID("movie|tt0000009")}},
-		{{ID: itemID("movie|tt1727587"), Runtime: 90 * time.Minute}},
+		{{ID: itemID("movie|tt1700000"), Runtime: 90 * time.Minute}},
 		nil,
 	}
 	for i := range want {
@@ -276,7 +276,7 @@ func TestResolveAsksTheAddonsForTitlesKnownByTMDBOnly(t *testing.T) {
 			t.Errorf("%+v: %+v, want %+v", refs[i], got[i], want[i])
 		}
 	}
-	asked := map[string]int{"movie/tmdb:1685070": 1, "movie/tmdb:1483614": 1, "series/tmdb:2000": 1, "series/tmdb:3000": 1, "series/tmdb:4000": 1}
+	asked := map[string]int{"movie/tmdb:1616161": 1, "movie/tmdb:1414141": 1, "series/tmdb:2000": 1, "series/tmdb:3000": 1, "series/tmdb:4000": 1}
 	for title, want := range asked {
 		metaType, id, _ := strings.Cut(title, "/")
 		if got := metaAsked(addon, metaType, id); got != want {
@@ -290,8 +290,8 @@ func TestResolveAsksTheAddonsForTitlesKnownByTMDBOnly(t *testing.T) {
 	// The titles are recorded under the identifier found, with the
 	// description's name.
 	for id, want := range map[accounts.ID]stremio.Meta{
-		itemID("movie|tt1727587"):    {ID: "tt1727587", Type: "movie", Name: "Described by TMDB", ImdbID: "tt1727587", TmdbID: "1685070"},
-		itemID("movie|tmdb:1483614"): {ID: "tmdb:1483614", Type: "movie", Name: "Described without IMDb", TmdbID: "1483614"},
+		itemID("movie|tt1700000"):    {ID: "tt1700000", Type: "movie", Name: "Described by TMDB", ImdbID: "tt1700000", TmdbID: "1616161"},
+		itemID("movie|tmdb:1414141"): {ID: "tmdb:1414141", Type: "movie", Name: "Described without IMDb", TmdbID: "1414141"},
 		itemID("series|tmdb:2000"):   {ID: "tmdb:2000", Type: "series", Name: "A TMDB series", TmdbID: "2000"},
 	} {
 		r, err := e.service.load(t.Context(), id)
@@ -421,22 +421,22 @@ func TestResolveLeavesUnfoundWhatNoAddonDescribes(t *testing.T) {
 	imdbOnly := &fakeAddon{
 		manifest: stremio.Manifest{ID: "imdb", Name: "By IMDb", Version: "1", Types: []string{"movie", "series"},
 			Resources: []stremio.Resource{{Name: "meta"}}, IDPrefixes: []string{"tt"}},
-		metas: map[string]stremio.Meta{"movie/tmdb:1483614": {ID: "tmdb:1483614", Type: "movie", Name: "Not asked", ImdbID: "tt1727587"}},
+		metas: map[string]stremio.Meta{"movie/tmdb:1414141": {ID: "tmdb:1414141", Type: "movie", Name: "Not asked", ImdbID: "tt1700000"}},
 	}
 	e.install(addons.Shared(), failing)
 	e.install(addons.Shared(), imdbOnly)
 
-	got, err := e.service.Resolve(t.Context(), []TitleRef{{TMDB: 1483614}, {Episode: true, TMDB: 2000, Season: 1, Number: 3}})
+	got, err := e.service.Resolve(t.Context(), []TitleRef{{TMDB: 1414141}, {Episode: true, TMDB: 2000, Season: 1, Number: 3}})
 	if err != nil || len(got) != 2 || got[0] != nil || got[1] != nil {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if metaAsked(failing, "movie", "tmdb:1483614") == 0 || metaAsked(failing, "series", "tmdb:2000") == 0 {
+	if metaAsked(failing, "movie", "tmdb:1414141") == 0 || metaAsked(failing, "series", "tmdb:2000") == 0 {
 		t.Error("the failing addon was not asked")
 	}
 	if got := requestsTo(imdbOnly, "meta/"); got != 0 {
 		t.Errorf("the addon serving IMDb identifiers only was asked %d times", got)
 	}
-	if _, err := e.service.load(t.Context(), itemID("movie|tmdb:1483614")); err == nil {
+	if _, err := e.service.load(t.Context(), itemID("movie|tmdb:1414141")); err == nil {
 		t.Error("an undescribed title was recorded")
 	}
 }
@@ -446,7 +446,7 @@ func TestResolveLeavesUnfoundWhatNoAddonDescribes(t *testing.T) {
 // series 800, none for movie 701, and that of movie 702, which a catalog
 // listed by its IMDb identifier only. An addon describes the movie
 // "tmdb:703", without an IMDb identifier, and a catalog listed the movie
-// "tmdb:550".
+// "tmdb:515".
 func tmdbFallbackEnv(t *testing.T, key string) (env, *fakeCreditsTMDB) {
 	t.Helper()
 	e := newEnv(t)
@@ -462,7 +462,7 @@ func tmdbFallbackEnv(t *testing.T, key string) (env, *fakeCreditsTMDB) {
 			Resources: []stremio.Resource{{Name: "meta"}}, IDPrefixes: []string{"tmdb:"}},
 		metas: map[string]stremio.Meta{"movie/tmdb:703": {ID: "tmdb:703", Type: "movie", Name: "Described by an addon"}},
 	})
-	listed := []stremio.Meta{{ID: "tt0702000", Type: "movie", Name: "Listed by IMDb"}, {ID: "tmdb:550", Type: "movie", Name: "Listed by TMDB"}}
+	listed := []stremio.Meta{{ID: "tt0702000", Type: "movie", Name: "Listed by IMDb"}, {ID: "tmdb:515", Type: "movie", Name: "Listed by TMDB"}}
 	for _, meta := range listed {
 		if err := e.service.save(t.Context(), []record{{ID: itemID(titleKey(KindMovie, meta.ID)), Key: titleKey(KindMovie, meta.ID), Kind: KindMovie,
 			Meta: &meta}}); err != nil {
@@ -478,7 +478,7 @@ var tmdbFallbackRefs = []TitleRef{
 	{Episode: true, TMDB: 800, Season: 1, Number: 2}, // and its series'
 	{TMDB: 701}, // TMDB gives none
 	{TMDB: 702}, // listed by the IMDb identifier TMDB gives
-	{TMDB: 550}, // listed: TMDB is not asked
+	{TMDB: 515}, // listed: TMDB is not asked
 	{TMDB: 703}, // described by an addon: TMDB is not asked
 	{TMDB: 700}, // asked once
 }
@@ -491,7 +491,7 @@ func TestResolveAsksTMDBForTheIMDbIdentifierOfTitlesNothingElseFinds(t *testing.
 		{{ID: itemID("episode|tt0800000:1:2"), Series: itemID("series|tt0800000"), Season: itemID("season|tt0800000|1"), SeasonNumber: 1, Number: 2}},
 		nil,
 		{{ID: itemID("movie|tt0702000")}},
-		{{ID: itemID("movie|tmdb:550")}},
+		{{ID: itemID("movie|tmdb:515")}},
 		{{ID: itemID("movie|tmdb:703")}},
 		{{ID: itemID("movie|tt0700000")}},
 	}
@@ -571,7 +571,7 @@ func TestResolveAsksTMDBNothingWithoutAKey(t *testing.T) {
 	}
 	for i, ref := range tmdbFallbackRefs {
 		// Only the listed and the described titles are found.
-		if found := len(got[i]) > 0; found != (ref.TMDB == 550 || ref.TMDB == 703) {
+		if found := len(got[i]) > 0; found != (ref.TMDB == 515 || ref.TMDB == 703) {
 			t.Errorf("%+v: %+v", ref, got[i])
 		}
 	}

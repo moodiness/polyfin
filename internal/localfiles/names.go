@@ -221,8 +221,8 @@ func titleAndYear(text string) (string, int) {
 		}
 	}
 	words := strings.Fields(separate(text))
-	// The last year after the first word is the title's: "1917 2019" is
-	// 1917 of 2019, "2001 A Space Odyssey 1968" is of 1968.
+	// The last year after the first word is the title's: "1907 2019" is
+	// 1907 of 2019, "2001 A Harbor Voyage 1968" is of 1968.
 	for i := len(words) - 1; i > 0; i-- {
 		if yearToken.MatchString(strings.Trim(words[i], "()")) {
 			year, _ := strconv.Atoi(strings.Trim(words[i], "()"))

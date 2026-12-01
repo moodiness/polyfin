@@ -69,8 +69,8 @@ func TestTitlesSortAndFileByName(t *testing.T) {
 		return Item{ID: accounts.ID{n}, Name: name, SortName: sortName}
 	}
 	items := []Item{
-		title(1, "Zulu", ""), title(2, "The Hobbit", ""), title(3, "The Matrix", "Matrix, The"), title(4, "Éclair", ""),
-		title(5, "apple", ""), title(6, "1917", ""), title(7, "Ωmega", ""), title(8, "Echo", ""), title(9, "'Salem's Lot", ""),
+		title(1, "Zulu", ""), title(2, "The Hollow", ""), title(3, "The Mainsail", "Mainsail, The"), title(4, "Éclair", ""),
+		title(5, "apple", ""), title(6, "1907", ""), title(7, "Ωmega", ""), title(8, "Echo", ""), title(9, "'Gull's Rest", ""),
 		title(10, "Ångström", ""),
 	}
 	SortByName(items, false)
@@ -79,7 +79,7 @@ func TestTitlesSortAndFileByName(t *testing.T) {
 		names = append(names, item.Name)
 		keys = append(keys, NameKey(item))
 	}
-	want := []string{"'Salem's Lot", "1917", "Ångström", "apple", "Echo", "Éclair", "The Matrix", "The Hobbit", "Zulu", "Ωmega"}
+	want := []string{"'Gull's Rest", "1907", "Ångström", "apple", "Echo", "Éclair", "The Mainsail", "The Hollow", "Zulu", "Ωmega"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("by name: %q, want %q", names, want)
 	}
@@ -93,7 +93,7 @@ func TestTitlesSortAndFileByName(t *testing.T) {
 		t.Errorf("runs: %+v, want %+v", runs, wantRuns)
 	}
 	SortByName(items, true)
-	if items[0].Name != "Ωmega" || items[len(items)-1].Name != "'Salem's Lot" {
+	if items[0].Name != "Ωmega" || items[len(items)-1].Name != "'Gull's Rest" {
 		t.Errorf("descending: %s ... %s", items[0].Name, items[len(items)-1].Name)
 	}
 	if letters, runs := Letters(nil); letters == nil || runs == nil || len(letters)+len(runs) != 0 {

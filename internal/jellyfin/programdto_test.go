@@ -165,7 +165,7 @@ func guideProgramme(i int, channel *library.Item) library.Item {
 	critic := 81.5
 	return library.Item{
 		ID: accounts.ID{byte(i >> 8), byte(i), 1}, Kind: library.KindProgram, ParentID: channel.ID, Channel: channel,
-		Name: "Tom & Jerry <live> \"quoted\" \\ \u2028 é \xff", OriginalTitle: "Original", SortName: "Tom",
+		Name: "Pip & Tock <live> \"quoted\" \\ \u2028 é \xff", OriginalTitle: "Original", SortName: "Pip",
 		Overview: "Line\nnext\ttab", Genres: []string{"Movie", "Kids"}, OfficialRating: "TV-PG", CustomRating: "Custom",
 		CommunityRating: 7.25, CriticRating: &critic, ProductionYear: 2001, PremiereDate: &premiere,
 		IndexNumber: 3, ParentIndexNumber: 2, Repeat: true, EpisodeTitle: "Episode </script>",
@@ -233,7 +233,7 @@ func TestLeanProgrammesGiveJellyfinsMembers(t *testing.T) {
 			"LocalTrailerCount", "SpecialFeatureCount", "Tags", "PrimaryImageAspectRatio", "ImageBlurHashes", "Chapters", "MediaType",
 			"EndDate", "LockedFields", "LockData", "ChannelNumber", "ChannelPrimaryImageTag", "StartDate", "IsMovie", "IsKids",
 			"IsRepeat", "EpisodeTitle"},
-			map[string]string{"OriginalTitle": `"Original"`, "ForcedSortName": `"Tom"`, "ExternalUrls": `[{"Url":"https://www.imdb.com/title/tt0000001","Name":"IMDb"}]`,
+			map[string]string{"OriginalTitle": `"Original"`, "ForcedSortName": `"Pip"`, "ExternalUrls": `[{"Url":"https://www.imdb.com/title/tt0000001","Name":"IMDb"}]`,
 				"EnableMediaSourceDisplay": "true", "PlayAccess": `"Full"`, "RemoteTrailers": `[{"Url":"https://example.com/t","Name":"Trailer"}]`,
 				"GenreItems": "", "LocalTrailerCount": "0", "SpecialFeatureCount": "0", "LockedFields": "[]", "LockData": "false",
 				"ChannelPrimaryImageTag": `"` + library.ImageTag(channel.Images.Primary) + `"`}},
@@ -371,7 +371,7 @@ func TestLeanListingsStopWhenTheAppLeaves(t *testing.T) {
 // The stream's encoders write what encoding/json writes.
 func TestStreamEncodersWriteAsEncodingJSON(t *testing.T) {
 	t.Parallel()
-	for _, s := range []string{"", "plain", "Tom & Jerry <b>", "\"\\/", "\b\f\n\r\t\x00\x01\x1f\x7f", "é ü 日本 😀",
+	for _, s := range []string{"", "plain", "Pip & Tock <b>", "\"\\/", "\b\f\n\r\t\x00\x01\x1f\x7f", "é ü 日本 😀",
 		"\u2028\u2029", "bad \xff\xfe utf8 \xc3", "\xed\xa0\x80", "\u00e9\u0301"} {
 		want, _ := json.Marshal(s)
 		if got := appendJSONString(nil, s); !bytes.Equal(got, want) {

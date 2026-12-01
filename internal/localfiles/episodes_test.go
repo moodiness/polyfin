@@ -101,7 +101,7 @@ func TestPlaceOfDiscs(t *testing.T) {
 	}
 }
 
-// showDisc writes in dir a shows folder holding The Lone Ranger's discs:
+// showDisc writes in dir a shows folder holding The Prairie Ranger's discs:
 // Season 01's Disc 1, a DVD whose play all title 1 chains episodes 2, 3
 // and 4, beside a short extra, title 5, and Disc 2, a Blu-ray disc whose
 // playlist 00000 chains episodes 00001 and 00002, beside a short extra; and
@@ -110,7 +110,7 @@ func TestPlaceOfDiscs(t *testing.T) {
 func writeShowDiscs(t *testing.T, dir string) {
 	t.Helper()
 	cells := func(first uint32) []ifoCell { return []ifoCell{{first: first, last: first + 999, seconds: 1320}} }
-	dvd := filepath.Join(dir, "The Lone Ranger", "Season 01", "Disc 1", "VIDEO_TS")
+	dvd := filepath.Join(dir, "The Prairie Ranger", "Season 01", "Disc 1", "VIDEO_TS")
 	writeIFOs(t, dvd,
 		ifoTitle{set: 1, seconds: 3960, cells: slices.Concat(cells(1000), cells(2000), cells(3000))},
 		ifoTitle{set: 1, seconds: 1320, cells: cells(1000)},
@@ -139,8 +139,8 @@ func writeShowDiscs(t *testing.T, dir string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	writeFiles(t, filepath.Join(dir, "The Lone Ranger", "Season 01", "Disc 2"), files)
-	writeUDF(t, filepath.Join(dir, "The Lone Ranger", "Season 02", "The Lone Ranger S02E01-E02.iso"), files, udfLayout{metadata: true})
+	writeFiles(t, filepath.Join(dir, "The Prairie Ranger", "Season 01", "Disc 2"), files)
+	writeUDF(t, filepath.Join(dir, "The Prairie Ranger", "Season 02", "The Prairie Ranger S02E01-E02.iso"), files, udfLayout{metadata: true})
 	writeUDF(t, filepath.Join(dir, "Loose.iso"), files, udfLayout{metadata: true})
 }
 
@@ -162,9 +162,9 @@ func TestShowDiscsAreEpisodes(t *testing.T) {
 	}
 	e.idle(addon.ID)
 	const (
-		dvd    = "The Lone Ranger/Season 01/Disc 1"
-		bluray = "The Lone Ranger/Season 01/Disc 2"
-		image  = "The Lone Ranger/Season 02/The Lone Ranger S02E01-E02.iso"
+		dvd    = "The Prairie Ranger/Season 01/Disc 1"
+		bluray = "The Prairie Ranger/Season 01/Disc 2"
+		image  = "The Prairie Ranger/Season 02/The Prairie Ranger S02E01-E02.iso"
 	)
 	want := map[string]string{
 		dvd + "/VIDEO_TS/VTS_01_1.VOB#2":     "unmatched: disc_episode",
@@ -172,14 +172,14 @@ func TestShowDiscsAreEpisodes(t *testing.T) {
 		dvd + "/VIDEO_TS/VTS_01_1.VOB#4":     "unmatched: disc_episode",
 		bluray + "/BDMV/PLAYLIST/00001.mpls": "unmatched: disc_episode",
 		bluray + "/BDMV/PLAYLIST/00002.mpls": "unmatched: disc_episode",
-		image + "#1":                         "tt0041038",
-		image + "#2":                         "tt0041038",
+		image + "#1":                         "tt0040000",
+		image + "#2":                         "tt0040000",
 	}
 	if got := e.files(addon.ID); !maps.Equal(got, want) {
 		t.Fatalf("files: %v", got)
 	}
 	for rel, r := range e.reads(addon.ID) {
-		if r != (read{unit: "The Lone Ranger", title: "The Lone Ranger"}) {
+		if r != (read{unit: "The Prairie Ranger", title: "The Prairie Ranger"}) {
 			t.Errorf("%s: %+v", rel, r)
 		}
 	}
@@ -205,11 +205,11 @@ func TestShowDiscsAreEpisodes(t *testing.T) {
 	}
 	episode := 22 * time.Minute
 	if got, want := unmatched(), []row{
-		{dvd + "/VIDEO_TS/VTS_01_1.VOB#2", "The Lone Ranger", DiscDVD, 1000 * ifoSector, DiscTitle{dvd, 2, episode, "", "S01E01"}},
-		{dvd + "/VIDEO_TS/VTS_01_1.VOB#3", "The Lone Ranger", DiscDVD, 1000 * ifoSector, DiscTitle{dvd, 3, episode, "", "S01E02"}},
-		{dvd + "/VIDEO_TS/VTS_01_1.VOB#4", "The Lone Ranger", DiscDVD, 1000 * ifoSector, DiscTitle{dvd, 4, episode, "", "S01E03"}},
-		{bluray + "/BDMV/PLAYLIST/00001.mpls", "The Lone Ranger", DiscBluRay, 300, DiscTitle{bluray, 1, episode, "", "S01E04"}},
-		{bluray + "/BDMV/PLAYLIST/00002.mpls", "The Lone Ranger", DiscBluRay, 400, DiscTitle{bluray, 2, episode, "", "S01E05"}},
+		{dvd + "/VIDEO_TS/VTS_01_1.VOB#2", "The Prairie Ranger", DiscDVD, 1000 * ifoSector, DiscTitle{dvd, 2, episode, "", "S01E01"}},
+		{dvd + "/VIDEO_TS/VTS_01_1.VOB#3", "The Prairie Ranger", DiscDVD, 1000 * ifoSector, DiscTitle{dvd, 3, episode, "", "S01E02"}},
+		{dvd + "/VIDEO_TS/VTS_01_1.VOB#4", "The Prairie Ranger", DiscDVD, 1000 * ifoSector, DiscTitle{dvd, 4, episode, "", "S01E03"}},
+		{bluray + "/BDMV/PLAYLIST/00001.mpls", "The Prairie Ranger", DiscBluRay, 300, DiscTitle{bluray, 1, episode, "", "S01E04"}},
+		{bluray + "/BDMV/PLAYLIST/00002.mpls", "The Prairie Ranger", DiscBluRay, 400, DiscTitle{bluray, 2, episode, "", "S01E05"}},
 	}; !slices.Equal(got, want) {
 		t.Errorf("unmatched:\n%+v\nwant\n%+v", got, want)
 	}
@@ -228,7 +228,7 @@ func TestShowDiscsAreEpisodes(t *testing.T) {
 			t.Errorf("%q: %v", bad.Episode, err)
 		}
 	}
-	for _, other := range []string{image, "The Lone Ranger", "nowhere.VOB#2"} {
+	for _, other := range []string{image, "The Prairie Ranger", "nowhere.VOB#2"} {
 		if err := e.service.SetEpisodes(t.Context(), addon.ID, []EpisodeChange{{other, "S01E09"}}); !errors.Is(err, addons.ErrNotFound) {
 			t.Errorf("%s: %v", other, err)
 		}
@@ -250,7 +250,7 @@ func TestShowDiscsAreEpisodes(t *testing.T) {
 		}
 	}
 	for _, n := range []string{"2", "3", "4"} {
-		want[dvd+"/VIDEO_TS/VTS_01_1.VOB#"+n] = "tt0041038"
+		want[dvd+"/VIDEO_TS/VTS_01_1.VOB#"+n] = "tt0040000"
 	}
 	if got := e.files(addon.ID); !maps.Equal(got, want) {
 		t.Errorf("files once numbered: %v", got)
@@ -270,23 +270,23 @@ func TestShowDiscsAreEpisodes(t *testing.T) {
 			t.Errorf("%s's input: %+v %v", id, in, err)
 		}
 	}
-	play("tt0041038:1:4", "Season 01 - Disc 1 - title 4.VOB", 1000*ifoSector, []string{"-f", "dvdvideo", "-title", "4"}, dvd+"/VIDEO_TS")
+	play("tt0040000:1:4", "Season 01 - Disc 1 - title 4.VOB", 1000*ifoSector, []string{"-f", "dvdvideo", "-title", "4"}, dvd+"/VIDEO_TS")
 	info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(image)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	play("tt0041038:2:2", "The Lone Ranger S02E01-E02 - title 2.iso", info.Size(), []string{"-playlist", "2"}, image)
+	play("tt0040000:2:2", "The Prairie Ranger S02E01-E02 - title 2.iso", info.Size(), []string{"-playlist", "2"}, image)
 	if err := e.service.SetEpisodes(t.Context(), addon.ID, []EpisodeChange{{bluray + "/BDMV/PLAYLIST/00001.mpls", "S01E05"}}); err != nil {
 		t.Fatal(err)
 	}
-	play("tt0041038:1:5", "Season 01 - Disc 2 - title 1.m2ts", 300, []string{"-playlist", "1"}, bluray)
-	meta, err := e.service.Meta(t.Context(), addon.ID, "tt0041038")
+	play("tt0040000:1:5", "Season 01 - Disc 2 - title 1.m2ts", 300, []string{"-playlist", "1"}, bluray)
+	meta, err := e.service.Meta(t.Context(), addon.ID, "tt0040000")
 	var videos []string
 	for _, v := range meta.Videos {
 		videos = append(videos, v.ID)
 	}
-	if err != nil || !slices.Equal(videos, []string{"tt0041038:1:1", "tt0041038:1:2", "tt0041038:1:3", "tt0041038:1:4", "tt0041038:1:5",
-		"tt0041038:2:1", "tt0041038:2:2"}) {
+	if err != nil || !slices.Equal(videos, []string{"tt0040000:1:1", "tt0040000:1:2", "tt0040000:1:3", "tt0040000:1:4", "tt0040000:1:5",
+		"tt0040000:2:1", "tt0040000:2:2"}) {
 		t.Errorf("the show's episodes: %v %v", videos, err)
 	}
 
@@ -318,10 +318,10 @@ func TestShareShowDiscsAreEpisodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.idle(share.ID)
-	image := "The Lone Ranger/Season 02/The Lone Ranger S02E01-E02.iso"
-	if got := e.files(share.ID); len(got) != 7 || got[image+"#1"] != "tt0041038" || got[image+"#2"] != "tt0041038" ||
-		got["The Lone Ranger/Season 01/Disc 1/VIDEO_TS/VTS_01_1.VOB#3"] != "unmatched: disc_episode" ||
-		got["The Lone Ranger/Season 01/Disc 2/BDMV/PLAYLIST/00002.mpls"] != "unmatched: disc_episode" {
+	image := "The Prairie Ranger/Season 02/The Prairie Ranger S02E01-E02.iso"
+	if got := e.files(share.ID); len(got) != 7 || got[image+"#1"] != "tt0040000" || got[image+"#2"] != "tt0040000" ||
+		got["The Prairie Ranger/Season 01/Disc 1/VIDEO_TS/VTS_01_1.VOB#3"] != "unmatched: disc_episode" ||
+		got["The Prairie Ranger/Season 01/Disc 2/BDMV/PLAYLIST/00002.mpls"] != "unmatched: disc_episode" {
 		t.Errorf("files: %v", got)
 	}
 }

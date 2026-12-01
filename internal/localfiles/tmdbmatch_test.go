@@ -56,7 +56,7 @@ func newTitlesTMDB(t *testing.T) *titlesTMDB {
 		"tv|Vicarious|2010": {{"id": 9001, "name": "Vicarious", "original_name": "Vicarious", "first_air_date": "2010-03-27",
 			"poster_path": "/vicarious.jpg"}},
 	}
-	imdb := map[string]string{"movie/7001": "tt0100001", "tv/9001": "tt1604099", "movie/7101": "tt0100101", "movie/7102": "tt0100102"}
+	imdb := map[string]string{"movie/7001": "tt0100001", "tv/9001": "tt1600000", "movie/7101": "tt0100101", "movie/7102": "tt0100102"}
 	f := &titlesTMDB{}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -123,7 +123,7 @@ func TestFilesAreMatchedThroughTMDBWhenEveryAddonFails(t *testing.T) {
 		t.Errorf("movies: %v, want %v", got, want)
 	}
 	shows, _ := e.folder(KindShows, map[string]int{"Vicarious (2010)/Season 01/Vicarious S01E01 Pilot.mkv": 1})
-	if got := e.files(shows.ID); got["Vicarious (2010)/Season 01/Vicarious S01E01 Pilot.mkv"] != "tt1604099" {
+	if got := e.files(shows.ID); got["Vicarious (2010)/Season 01/Vicarious S01E01 Pilot.mkv"] != "tt1600000" {
 		t.Errorf("shows: %v", got)
 	}
 

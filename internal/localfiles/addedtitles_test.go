@@ -66,12 +66,12 @@ func TestNewEpisodesOfLocalShowsAreTold(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	told := toldAdded(e.service)
-	addon, dir := e.folder(KindShows, map[string]int{"The Cisco Kid/Season 1/The Cisco Kid S01E01.mkv": 10})
-	write(t, filepath.Join(dir, "The Cisco Kid/Season 1/The Cisco Kid S01E02.mkv"), 10)
+	addon, dir := e.folder(KindShows, map[string]int{"The Canyon Kid/Season 1/The Canyon Kid S01E01.mkv": 10})
+	write(t, filepath.Join(dir, "The Canyon Kid/Season 1/The Canyon Kid S01E02.mkv"), 10)
 	if err := e.service.Scan(t.Context(), addon.ID); err != nil {
 		t.Fatal(err)
 	}
-	want := [][]accounts.ID{{library.EpisodeItemID("tt0042084:1:2")}}
+	want := [][]accounts.ID{{library.EpisodeItemID("tt0050000:1:2")}}
 	if got := told(); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("told %v, want the second episode %v", got, want)
 	}

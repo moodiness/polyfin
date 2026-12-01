@@ -153,10 +153,10 @@ func TestServerEpisodesArePlacedByIDsThenDaysAndNames(t *testing.T) {
 	bare := &SourceEpisodes{Episodes: []SourceEpisode{{Season: 1, Number: 3}}}
 	together := releasedTogether(1, 1, 8, "2020-03-20")
 	for imdb, videos := range map[string][]stremio.Video{
-		"tt2531336": describedVideos("tt2531336", lupin(), true),
-		"tt2531337": describedVideos("tt2531337", lupin(), false),
-		"tt2531338": describedVideos("tt2531338", lupin(), false),
-		"tt0239195": describedVideos("tt0239195", survivorSecondSeason(), true),
+		"tt2500000": describedVideos("tt2500000", corvin(), true),
+		"tt2530000": describedVideos("tt2530000", corvin(), false),
+		"tt2600000": describedVideos("tt2600000", corvin(), false),
+		"tt0300000": describedVideos("tt0300000", reefCampSecondSeason(), true),
 		"tt0000600": describedVideos("tt0000600", dvd, false),
 		"tt0000400": describedVideos("tt0000400", weekly(1, 8, "2021-02-07"), false),
 		"tt0000700": describedVideos("tt0000700", byID, true),
@@ -171,9 +171,9 @@ func TestServerEpisodesArePlacedByIDsThenDaysAndNames(t *testing.T) {
 	listSeries(t, e, "tt0001200", splitSeason())
 	e.install(addons.Shared(), described)
 
-	lupinIDs, lupinDays := serverSource(lupin(), true), serverSource(lupin(), false)
+	corvinIDs, corvinDays := serverSource(corvin(), true), serverSource(corvin(), false)
 	split := serverSource(splitSeason(), false)
-	survivor := serverSource(survivorSecondSeason(), false)
+	reefCamp := serverSource(reefCampSecondSeason(), false)
 	alike := serverSource(weekly(1, 8, "2021-02-07"), false)
 	ref := func(imdb string, source *SourceEpisodes, season, number int) TitleRef {
 		return TitleRef{Episode: true, IMDb: imdb, Season: season, Number: number, Source: source}
@@ -184,15 +184,15 @@ func TestServerEpisodesArePlacedByIDsThenDaysAndNames(t *testing.T) {
 		// want is the addon's season and number, none when refused.
 		want []int
 	}{
-		{"Lupin by ids, S1E8", ref("tt2531336", lupinIDs, 1, 8), []int{2, 3}},
-		{"Lupin by ids, S2E1", ref("tt2531336", lupinIDs, 2, 1), []int{3, 1}},
-		{"Lupin by days, S1E8", ref("tt2531337", lupinDays, 1, 8), []int{2, 3}},
-		{"Lupin by days, S2E1", ref("tt2531337", lupinDays, 2, 1), []int{3, 1}},
-		{"Lupin, the file S1E8 alone", ref("tt2531338", heldOnly(lupinDays, [2]int{1, 8}), 1, 8), nil},
+		{"Corvin by ids, S1E8", ref("tt2500000", corvinIDs, 1, 8), []int{2, 3}},
+		{"Corvin by ids, S2E1", ref("tt2500000", corvinIDs, 2, 1), []int{3, 1}},
+		{"Corvin by days, S1E8", ref("tt2530000", corvinDays, 1, 8), []int{2, 3}},
+		{"Corvin by days, S2E1", ref("tt2530000", corvinDays, 2, 1), []int{3, 1}},
+		{"Corvin, the file S1E8 alone", ref("tt2600000", heldOnly(corvinDays, [2]int{1, 8}), 1, 8), nil},
 		{"split season, S2E3", ref("tt0001200", split, 2, 3), []int{1, 13}},
 		{"split season, S3E1", ref("tt0001200", split, 3, 1), []int{2, 1}},
-		{"Survivor S2E10", ref("tt0239195", survivor, 2, 10), []int{2, 9}},
-		{"Survivor's S2E8, which the addon leaves out", ref("tt0239195", survivor, 2, 8), nil},
+		{"Reef Camp S2E10", ref("tt0300000", reefCamp, 2, 10), []int{2, 9}},
+		{"Reef Camp's S2E8, which the addon leaves out", ref("tt0300000", reefCamp, 2, 8), nil},
 		{"DVD order S1E2", ref("tt0000600", dvdSource, 1, 2), []int{1, 3}},
 		{"DVD order S1E3", ref("tt0000600", dvdSource, 1, 3), []int{1, 2}},
 		{"DVD order, an episode undated", ref("tt0000600", dvdSource, 1, 5), nil},
@@ -226,16 +226,16 @@ func TestServerEpisodesArePlacedByIDsThenDaysAndNames(t *testing.T) {
 		}
 	}
 	// No episode the addon does not list was recorded: the split season
-	// keeps the 28 Polyfin listed, and Lupin's S1E8 none.
+	// keeps the 28 Polyfin listed, and Corvin's S1E8 none.
 	if n := countEpisodes(t, e, "tt0001200"); n != 28 {
 		t.Errorf("the split season has %d episodes, want 28", n)
 	}
-	if n := countEpisodes(t, e, "tt2531338"); n != 0 {
-		t.Errorf("Lupin's lone S1E8 recorded %d episodes", n)
+	if n := countEpisodes(t, e, "tt2600000"); n != 0 {
+		t.Errorf("Corvin's lone S1E8 recorded %d episodes", n)
 	}
 	// Each series' description was asked once.
-	if asked := metaAsked(described, "series", "tt2531336"); asked != 1 {
-		t.Errorf("Lupin's description asked %d times", asked)
+	if asked := metaAsked(described, "series", "tt2500000"); asked != 1 {
+		t.Errorf("Corvin's description asked %d times", asked)
 	}
 }
 
@@ -244,23 +244,23 @@ func TestServerEpisodesArePlacedByIDsThenDaysAndNames(t *testing.T) {
 func TestListedEpisodesKeepTheirOwnIdentifiers(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	videos := describedVideos("tt2531336", lupin(), true)
-	records := []record{unlistedTitle(KindSeries, "tt2531336", TitleRef{Series: true, IMDb: "tt2531336"})}
+	videos := describedVideos("tt2500000", corvin(), true)
+	records := []record{unlistedTitle(KindSeries, "tt2500000", TitleRef{Series: true, IMDb: "tt2500000"})}
 	for _, video := range videos {
 		records = append(records, record{ID: itemID(episodeKey(video.ID)), Key: episodeKey(video.ID), Kind: KindEpisode,
-			SeriesID: "tt2531336", Season: int(video.Season), Video: &video})
+			SeriesID: "tt2500000", Season: int(video.Season), Video: &video})
 	}
 	if err := e.service.save(t.Context(), records); err != nil {
 		t.Fatal(err)
 	}
 	// Undated, only the identifiers place it.
-	source := serverSource(lupin(), true)
+	source := serverSource(corvin(), true)
 	for i := range source.Episodes {
 		source.Episodes[i].Aired = time.Time{}
 	}
 	got, unplaced, err := e.service.ResolveFromSource(t.Context(),
-		[]TitleRef{{Episode: true, IMDb: "tt2531336", Season: 1, Number: 8, Source: source}})
+		[]TitleRef{{Episode: true, IMDb: "tt2500000", Season: 1, Number: 8, Source: source}})
 	if err != nil || unplaced[0] || len(got[0]) != 1 || got[0][0].SeasonNumber != 2 || got[0][0].Number != 3 {
-		t.Errorf("Lupin's S1E8 by its listed identifier: %+v %v %v", got, unplaced, err)
+		t.Errorf("Corvin's S1E8 by its listed identifier: %+v %v %v", got, unplaced, err)
 	}
 }

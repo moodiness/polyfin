@@ -27,33 +27,33 @@ import (
 // The titles of the lookup tests: two movies and a series listed, and a
 // movie and a series only described, each also as "tmdb:<id>"; a movie
 // only described, which another user's own addon lists in the tests of
-// reach; and Breaking Bad as TMDB numbers it, its second episode the
-// first of a second season (the addon describes "tmdb:1396" so, as
+// reach; and Ashen Lane as TMDB numbers it, its second episode the
+// first of a second season (the addon describes "tmdb:1366" so, as
 // metadata addons number TMDB's titles).
 var (
-	lookupShawshank = stremio.Meta{ID: "tt0111161", Type: "movie", Name: "The Shawshank Redemption", ImdbID: "tt0111161", TmdbID: "278",
+	lookupQuarry = stremio.Meta{ID: "tt0120000", Type: "movie", Name: "The Quarry Letters", ImdbID: "tt0120000", TmdbID: "313",
 		Extras: &stremio.Extras{Certification: "R"}}
 	lookupFamily = stremio.Meta{ID: "tt0000010", Type: "movie", Name: "Family Movie", ImdbID: "tt0000010", TmdbID: "10",
 		Extras: &stremio.Extras{Certification: "PG"}}
-	lookupBreaking = stremio.Meta{ID: "tt0903747", Type: "series", Name: "Breaking Bad", ImdbID: "tt0903747", TmdbID: "1396", TvdbID: "81189",
+	lookupAshen = stremio.Meta{ID: "tt0910000", Type: "series", Name: "Ashen Lane", ImdbID: "tt0910000", TmdbID: "1366", TvdbID: "81818",
 		Extras: &stremio.Extras{Certification: "PG"},
 		Videos: []stremio.Video{
-			{ID: "tt0903747:1:1", Title: "Pilot", Season: 1, Episode: 1, TvdbID: "349232", Released: "2008-01-20T00:00:00.000Z"},
-			{ID: "tt0903747:1:2", Title: "Cat's in the Bag", Season: 1, Episode: 2, TvdbID: "349233", Released: "2008-01-27T00:00:00.000Z"},
+			{ID: "tt0910000:1:1", Title: "Pilot", Season: 1, Episode: 1, TvdbID: "343434", Released: "2008-01-20T00:00:00.000Z"},
+			{ID: "tt0910000:1:2", Title: "Dog's in the Yard", Season: 1, Episode: 2, TvdbID: "343435", Released: "2008-01-27T00:00:00.000Z"},
 		}}
-	lookupGodfather = stremio.Meta{ID: "tt0068646", Type: "movie", Name: "The Godfather", ImdbID: "tt0068646", TmdbID: "238",
+	lookupCaptain = stremio.Meta{ID: "tt0070000", Type: "movie", Name: "The Old Captain", ImdbID: "tt0070000", TmdbID: "232",
 		Extras: &stremio.Extras{Certification: "PG"}}
-	lookupThrones = stremio.Meta{ID: "tt0944947", Type: "series", Name: "Game of Thrones", ImdbID: "tt0944947", TmdbID: "1399", TvdbID: "121361",
+	lookupEmbers = stremio.Meta{ID: "tt0940000", Type: "series", Name: "Crown of Embers", ImdbID: "tt0940000", TmdbID: "1377", TvdbID: "121212",
 		Extras: &stremio.Extras{Certification: "PG"},
 		Videos: []stremio.Video{
-			{ID: "tt0944947:1:1", Title: "Winter Is Coming", Season: 1, Episode: 1, TvdbID: "3254641", Released: "2011-04-17T00:00:00.000Z"},
+			{ID: "tt0940000:1:1", Title: "The First Frost", Season: 1, Episode: 1, TvdbID: "3232323", Released: "2011-04-17T00:00:00.000Z"},
 		}}
 	lookupShadowed = stremio.Meta{ID: "tt0000777", Type: "movie", Name: "Shown Elsewhere", ImdbID: "tt0000777",
 		Extras: &stremio.Extras{Certification: "PG"}}
-	lookupBreakingTMDB = stremio.Meta{ID: "tmdb:1396", Type: "series", Name: "Breaking Bad", TmdbID: "1396",
+	lookupAshenTMDB = stremio.Meta{ID: "tmdb:1366", Type: "series", Name: "Ashen Lane", TmdbID: "1366",
 		Videos: []stremio.Video{
-			{ID: "tmdb:1396:1:1", Title: "Pilot", Season: 1, Episode: 1, Released: "2008-01-20T00:00:00.000Z"},
-			{ID: "tmdb:1396:2:1", Title: "Cat's in the Bag", Season: 2, Episode: 1, Released: "2008-01-27T00:00:00.000Z"},
+			{ID: "tmdb:1366:1:1", Title: "Pilot", Season: 1, Episode: 1, Released: "2008-01-20T00:00:00.000Z"},
+			{ID: "tmdb:1366:2:1", Title: "Dog's in the Yard", Season: 2, Episode: 1, Released: "2008-01-27T00:00:00.000Z"},
 		}}
 )
 
@@ -111,9 +111,9 @@ func lookupAddon(t *testing.T, id string, prefixes []string, listed, described [
 	return server.URL + "/manifest.json"
 }
 
-// lookups is a server whose shared addon lists Shawshank, Family Movie and
-// Breaking Bad, and describes The Godfather, Game of Thrones, Shown
-// Elsewhere and Breaking Bad as TMDB numbers it, and a member signed in.
+// lookups is a server whose shared addon lists Quarry, Family Movie and
+// Ashen Lane, and describes The Old Captain, Crown of Embers, Shown
+// Elsewhere and Ashen Lane as TMDB numbers it, and a member signed in.
 // asked counts the requests for the shared addon's descriptions.
 type lookups struct {
 	testServer
@@ -127,8 +127,8 @@ func newLookups(t *testing.T, configure ...func(*Options, *pgxpool.Pool)) lookup
 	s := newProbingServer(t, 10, "ffprobe-not-installed", configure...)
 	asked := &sync.Map{}
 	installed, err := s.addons.Install(t.Context(), addons.Shared(), lookupAddon(t, "lookup", []string{"tt", "tmdb:"},
-		[]stremio.Meta{lookupShawshank, lookupFamily, lookupBreaking},
-		[]stremio.Meta{lookupGodfather, lookupThrones, lookupShadowed, lookupBreakingTMDB}, asked), false)
+		[]stremio.Meta{lookupQuarry, lookupFamily, lookupAshen},
+		[]stremio.Meta{lookupCaptain, lookupEmbers, lookupShadowed, lookupAshenTMDB}, asked), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func titleItemID(kind library.Kind, id string) string {
 func TestProviderIDsFindListedTitles(t *testing.T) {
 	t.Parallel()
 	l := newLookups(t)
-	shawshank, breaking := titleItemID(library.KindMovie, "tt0111161"), titleItemID(library.KindSeries, "tt0903747")
+	quarry, ashen := titleItemID(library.KindMovie, "tt0120000"), titleItemID(library.KindSeries, "tt0910000")
 	ids := func(items []BaseItemDto) []string {
 		result := make([]string, len(items))
 		for i, item := range items {
@@ -208,14 +208,14 @@ func TestProviderIDsFindListedTitles(t *testing.T) {
 		name, values, query string
 		want                []string
 	}{
-		{"a movie by IMDb", "imdb.tt0111161", "IncludeItemTypes=Movie", []string{shawshank}},
-		{"a provider in capitals", "IMDB.tt0111161", "", []string{shawshank}},
-		{"a series by TMDB", "tmdb.1396", "IncludeItemTypes=Series", []string{breaking}},
-		{"a series' TMDB identifier asked as a movie's", "tmdb.1396", "IncludeItemTypes=Movie", []string{}},
-		{"a series by the TVDB identifier its description gives", "tvdb.81189", "IncludeItemTypes=Series", []string{breaking}},
-		{"each title once, in order", "imdb.tt0903747,tmdb.278,imdb.tt0111161,tvdb.81189", "IncludeItemTypes=Movie,Series",
-			[]string{breaking, shawshank}},
-		{"values that do not parse skipped", "imdb.nope,tmdb.x,tvdb.-3,other.1,tt0111161,imdb.tt0111161", "", []string{shawshank}},
+		{"a movie by IMDb", "imdb.tt0120000", "IncludeItemTypes=Movie", []string{quarry}},
+		{"a provider in capitals", "IMDB.tt0120000", "", []string{quarry}},
+		{"a series by TMDB", "tmdb.1366", "IncludeItemTypes=Series", []string{ashen}},
+		{"a series' TMDB identifier asked as a movie's", "tmdb.1366", "IncludeItemTypes=Movie", []string{}},
+		{"a series by the TVDB identifier its description gives", "tvdb.81818", "IncludeItemTypes=Series", []string{ashen}},
+		{"each title once, in order", "imdb.tt0910000,tmdb.313,imdb.tt0120000,tvdb.81818", "IncludeItemTypes=Movie,Series",
+			[]string{ashen, quarry}},
+		{"values that do not parse skipped", "imdb.nope,tmdb.x,tvdb.-3,other.1,tt0120000,imdb.tt0120000", "", []string{quarry}},
 		{"none that parse", "imdb.nope,other.1", "", []string{}},
 		{"nothing asked", "", "", []string{}},
 	} {
@@ -225,35 +225,35 @@ func TestProviderIDsFindListedTitles(t *testing.T) {
 	}
 	// Without a tracking service, a Trakt value tells that the server
 	// cannot look Trakt up; other lookups tell nothing of it.
-	if got := l.traktLookupField(t, "trakt.breaking-bad,imdb.tt0111161"); got != "false" {
+	if got := l.traktLookupField(t, "trakt.ashen-lane,imdb.tt0120000"); got != "false" {
 		t.Errorf("TraktLookup with a Trakt value and no tracking service: %s", got)
 	}
-	if got := l.traktLookupField(t, "imdb.tt0111161"); got != "" {
+	if got := l.traktLookupField(t, "imdb.tt0120000"); got != "" {
 		t.Errorf("TraktLookup without a Trakt value: %s", got)
 	}
 
 	// The user's route answers the same, with the fields and user data
 	// asked.
-	if status, _ := l.call(http.MethodPost, "/UserFavoriteItems/"+shawshank, app("tv", l.token), nil); status != http.StatusOK {
+	if status, _ := l.call(http.MethodPost, "/UserFavoriteItems/"+quarry, app("tv", l.token), nil); status != http.StatusOK {
 		t.Fatalf("favorite: %d", status)
 	}
 	var result QueryResult
-	l.get(t, "/Users/"+l.member.ID.String()+"/Items?AnyProviderIdEquals=imdb.tt0111161&Fields=ProviderIds&EnableUserData=true", l.token, &result)
+	l.get(t, "/Users/"+l.member.ID.String()+"/Items?AnyProviderIdEquals=imdb.tt0120000&Fields=ProviderIds&EnableUserData=true", l.token, &result)
 	if len(result.Items) != 1 || result.Items[0].Type != "Movie" || !result.Items[0].UserData.IsFavorite ||
-		result.Items[0].ProviderIds == nil || (*result.Items[0].ProviderIds)["Tmdb"] != "278" {
+		result.Items[0].ProviderIds == nil || (*result.Items[0].ProviderIds)["Tmdb"] != "313" {
 		t.Errorf("the user's route: %+v", result.Items)
 	}
 
 	// Values that are skipped count too.
 	values := slices.Repeat([]string{"imdb.nope"}, 50)
-	values = append(values, "imdb.tt0111161")
+	values = append(values, "imdb.tt0120000")
 	status, body := l.call(http.MethodGet, "/Items?AnyProviderIdEquals="+strings.Join(values, ","), app("tv", l.token), nil)
 	var problem problemDetails
 	_ = json.Unmarshal(body, &problem)
 	if status != http.StatusBadRequest || len(problem.Errors["AnyProviderIdEquals"]) != 1 {
 		t.Errorf("51 values: %d %s", status, body)
 	}
-	if got := l.lookUp(t, l.token, strings.Join(values[1:], ","), ""); len(got) != 1 || got[0].Id != shawshank {
+	if got := l.lookUp(t, l.token, strings.Join(values[1:], ","), ""); len(got) != 1 || got[0].Id != quarry {
 		t.Errorf("50 values: %+v", got)
 	}
 }
@@ -263,31 +263,31 @@ func TestProviderIDsFindListedTitles(t *testing.T) {
 func TestProviderIDsFindDescribedTitles(t *testing.T) {
 	t.Parallel()
 	l := newLookups(t)
-	godfather := titleItemID(library.KindMovie, "tt0068646")
-	if status := l.get(t, "/Items/"+godfather, l.token, nil); status != http.StatusNotFound {
+	captain := titleItemID(library.KindMovie, "tt0070000")
+	if status := l.get(t, "/Items/"+captain, l.token, nil); status != http.StatusNotFound {
 		t.Fatalf("before the lookup, the movie answers %d", status)
 	}
-	if got := l.lookUp(t, l.token, "imdb.tt0068646", "IncludeItemTypes=Movie,Series"); len(got) != 1 || got[0].Id != godfather ||
-		got[0].Name != "The Godfather" {
+	if got := l.lookUp(t, l.token, "imdb.tt0070000", "IncludeItemTypes=Movie,Series"); len(got) != 1 || got[0].Id != captain ||
+		got[0].Name != "The Old Captain" {
 		t.Errorf("by IMDb: %+v", got)
 	}
 	var item BaseItemDto
-	if status := l.get(t, "/Items/"+godfather, l.token, &item); status != http.StatusOK || item.Name != "The Godfather" {
+	if status := l.get(t, "/Items/"+captain, l.token, &item); status != http.StatusOK || item.Name != "The Old Captain" {
 		t.Errorf("the movie found: %d %+v", status, item)
 	}
 	var name string
-	if err := l.pool.QueryRow(t.Context(), "SELECT data->'meta'->>'name' FROM items WHERE id = $1", godfather).Scan(&name); err != nil ||
-		name != "The Godfather" {
+	if err := l.pool.QueryRow(t.Context(), "SELECT data->'meta'->>'name' FROM items WHERE id = $1", captain).Scan(&name); err != nil ||
+		name != "The Old Captain" {
 		t.Errorf("the record of the movie found through a shared addon: %q, %v", name, err)
 	}
-	// By TMDB, the addon describing "tmdb:1399" as the series of its IMDb
+	// By TMDB, the addon describing "tmdb:1377" as the series of its IMDb
 	// identifier.
-	if got := l.lookUp(t, l.token, "tmdb.1399", "IncludeItemTypes=Series"); len(got) != 1 ||
-		got[0].Id != titleItemID(library.KindSeries, "tt0944947") {
+	if got := l.lookUp(t, l.token, "tmdb.1377", "IncludeItemTypes=Series"); len(got) != 1 ||
+		got[0].Id != titleItemID(library.KindSeries, "tt0940000") {
 		t.Errorf("by TMDB: %+v", got)
 	}
 	// The movie is no series, and an identifier nothing describes no title.
-	if got := l.lookUp(t, l.token, "imdb.tt0068646,imdb.tt0000404", "IncludeItemTypes=Series"); len(got) != 0 {
+	if got := l.lookUp(t, l.token, "imdb.tt0070000,imdb.tt0000404", "IncludeItemTypes=Series"); len(got) != 0 {
 		t.Errorf("as a series: %+v", got)
 	}
 	if got := l.lookUp(t, l.token, "imdb.tt0000404", ""); len(got) != 0 {
@@ -310,10 +310,10 @@ func TestProviderIDsFindDescribedTitles(t *testing.T) {
 func TestProviderIDsFindEpisodes(t *testing.T) {
 	t.Parallel()
 	l := newLookups(t)
-	pilot, second := library.EpisodeItemID("tt0903747:1:1").String(), library.EpisodeItemID("tt0903747:1:2").String()
-	winter := library.EpisodeItemID("tt0944947:1:1").String()
+	pilot, second := library.EpisodeItemID("tt0910000:1:1").String(), library.EpisodeItemID("tt0910000:1:2").String()
+	winter := library.EpisodeItemID("tt0940000:1:1").String()
 	var episodes QueryResult
-	l.get(t, "/Shows/"+titleItemID(library.KindSeries, "tt0903747")+"/Episodes", l.token, &episodes)
+	l.get(t, "/Shows/"+titleItemID(library.KindSeries, "tt0910000")+"/Episodes", l.token, &episodes)
 	if len(episodes.Items) != 2 {
 		t.Fatalf("the listed series' episodes: %+v", episodes.Items)
 	}
@@ -328,28 +328,28 @@ func TestProviderIDsFindEpisodes(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, ids, want)
 		}
 	}
-	check("by the series' IMDb identifier and numbers", "imdb.tt0903747:1:2", "IncludeItemTypes=Episode", second)
-	check("by the series' TVDB identifier and numbers", "tvdb.81189:1:1", "", pilot)
-	check("by numbers no episode has", "imdb.tt0903747:9:9", "IncludeItemTypes=Episode")
-	check("numbers with episodes left out", "imdb.tt0903747:1:2", "IncludeItemTypes=Series")
-	check("by its own TVDB identifier, listed", "tvdb.349233", "IncludeItemTypes=Episode", second)
-	check("a TVDB identifier without episodes asked by name", "tvdb.349233", "")
-	check("an unlisted series' episode by its numbers", "imdb.tt0944947:1:1", "IncludeItemTypes=Episode", winter)
-	check("by its own IMDb identifier, without TMDB", "imdb.tt0959621", "IncludeItemTypes=Episode")
+	check("by the series' IMDb identifier and numbers", "imdb.tt0910000:1:2", "IncludeItemTypes=Episode", second)
+	check("by the series' TVDB identifier and numbers", "tvdb.81818:1:1", "", pilot)
+	check("by numbers no episode has", "imdb.tt0910000:9:9", "IncludeItemTypes=Episode")
+	check("numbers with episodes left out", "imdb.tt0910000:1:2", "IncludeItemTypes=Series")
+	check("by its own TVDB identifier, listed", "tvdb.343435", "IncludeItemTypes=Episode", second)
+	check("a TVDB identifier without episodes asked by name", "tvdb.343435", "")
+	check("an unlisted series' episode by its numbers", "imdb.tt0940000:1:1", "IncludeItemTypes=Episode", winter)
+	check("by its own IMDb identifier, without TMDB", "imdb.tt0960000", "IncludeItemTypes=Episode")
 
 	// TMDB finds the episodes of the IMDb and TVDB identifiers, and gives
 	// TMDB's numbers, which differ from the addon's from the second
-	// episode of Breaking Bad (see lookupBreakingTMDB).
+	// episode of Ashen Lane (see lookupAshenTMDB).
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		episode := func(show, season, number int) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"movie_results": []any{}, "tv_results": []any{},
 				"tv_episode_results": []any{map[string]any{"show_id": show, "season_number": season, "episode_number": number}}})
 		}
 		switch r.URL.Path + "?" + r.URL.Query().Get("external_source") {
-		case "/3/find/tt0959621?imdb_id":
-			episode(1396, 1, 1)
-		case "/3/find/3254641?tvdb_id":
-			episode(1399, 1, 1)
+		case "/3/find/tt0960000?imdb_id":
+			episode(1366, 1, 1)
+		case "/3/find/3232323?tvdb_id":
+			episode(1377, 1, 1)
 		default:
 			http.NotFound(w, r)
 		}
@@ -357,15 +357,15 @@ func TestProviderIDsFindEpisodes(t *testing.T) {
 	t.Cleanup(fake.Close)
 	l.library.UseTMDB(tmdb.New(fake.URL+"/3", fake.URL+"/img/", "test", l.store.Settings))
 	l.setting(t, func(settings *accounts.Settings) { settings.TMDBKey = "k3y" })
-	check("by its own IMDb identifier, through TMDB", "imdb.tt0959621", "IncludeItemTypes=Episode", pilot)
-	check("by its own TVDB identifier, unlisted, through TMDB", "tvdb.3254641", "IncludeItemTypes=Episode", winter)
-	check("by the series' TMDB identifier and TMDB's numbers", "tmdb.1396:2:1", "IncludeItemTypes=Episode", second)
-	check("by the addon's numbers of a TMDB identifier", "tmdb.1396:1:2", "IncludeItemTypes=Episode")
-	check("all of a page's identifiers at once", "imdb.tt0959621,imdb.tt0903747:1:1,tvdb.349232,tmdb.1396:1:1",
+	check("by its own IMDb identifier, through TMDB", "imdb.tt0960000", "IncludeItemTypes=Episode", pilot)
+	check("by its own TVDB identifier, unlisted, through TMDB", "tvdb.3232323", "IncludeItemTypes=Episode", winter)
+	check("by the series' TMDB identifier and TMDB's numbers", "tmdb.1366:2:1", "IncludeItemTypes=Episode", second)
+	check("by the addon's numbers of a TMDB identifier", "tmdb.1366:1:2", "IncludeItemTypes=Episode")
+	check("all of a page's identifiers at once", "imdb.tt0960000,imdb.tt0910000:1:1,tvdb.343434,tmdb.1366:1:1",
 		"IncludeItemTypes=Episode", pilot)
 
-	got := l.lookUp(t, l.token, "imdb.tt0903747:1:2", "IncludeItemTypes=Episode")
-	if len(got) != 1 || got[0].Type != "Episode" || got[0].SeriesId != titleItemID(library.KindSeries, "tt0903747") ||
+	got := l.lookUp(t, l.token, "imdb.tt0910000:1:2", "IncludeItemTypes=Episode")
+	if len(got) != 1 || got[0].Type != "Episode" || got[0].SeriesId != titleItemID(library.KindSeries, "tt0910000") ||
 		got[0].ParentIndexNumber == nil || *got[0].ParentIndexNumber != 1 ||
 		got[0].IndexNumber == nil || *got[0].IndexNumber != 2 {
 		t.Errorf("the episode found: %+v", got)
@@ -385,7 +385,7 @@ func TestProviderIDsFindEpisodes(t *testing.T) {
 func TestProviderIDsStayWithinReach(t *testing.T) {
 	t.Parallel()
 	l := newLookups(t)
-	shawshank, family := titleItemID(library.KindMovie, "tt0111161"), titleItemID(library.KindMovie, "tt0000010")
+	quarry, family := titleItemID(library.KindMovie, "tt0120000"), titleItemID(library.KindMovie, "tt0000010")
 	ownTitle := stremio.Meta{ID: "own:1", Type: "movie", Name: "Home Movie", ImdbID: "tt0000777"}
 	private := stremio.Meta{ID: "tt0000888", Type: "movie", Name: "Private Find", ImdbID: "tt0000888"}
 	held := stremio.Meta{ID: "tt0000774", Type: "movie", Name: "Held By Owner", ImdbID: "tt0000774"}
@@ -497,23 +497,23 @@ func TestProviderIDsStayWithinReach(t *testing.T) {
 	// Rated R is above PG-13.
 	l.user("child", func(c *accounts.UserChanges) { c.Parental = &accounts.ParentalControl{MaxRating: new(13)} })
 	child := l.signIn("child", "tablet")
-	if got := l.lookUp(t, l.token, "imdb.tt0111161,imdb.tt0000010", "IncludeItemTypes=Movie"); len(got) != 2 ||
-		got[0].Id != shawshank || got[1].Id != family {
+	if got := l.lookUp(t, l.token, "imdb.tt0120000,imdb.tt0000010", "IncludeItemTypes=Movie"); len(got) != 2 ||
+		got[0].Id != quarry || got[1].Id != family {
 		t.Errorf("the member's: %+v", got)
 	}
-	if got := l.lookUp(t, child, "imdb.tt0111161,imdb.tt0000010", "IncludeItemTypes=Movie"); len(got) != 1 || got[0].Id != family {
+	if got := l.lookUp(t, child, "imdb.tt0120000,imdb.tt0000010", "IncludeItemTypes=Movie"); len(got) != 1 || got[0].Id != family {
 		t.Errorf("the child's: %+v", got)
 	}
 
 	// A title the member hid, and its episodes.
-	breaking := titleItemID(library.KindSeries, "tt0903747")
-	if status, _ := l.call(http.MethodPost, "/Polyfin/UserItems/"+breaking+"/Hidden", app("tv", l.token), nil); status != http.StatusNoContent {
+	ashen := titleItemID(library.KindSeries, "tt0910000")
+	if status, _ := l.call(http.MethodPost, "/Polyfin/UserItems/"+ashen+"/Hidden", app("tv", l.token), nil); status != http.StatusNoContent {
 		t.Fatalf("hiding: %d", status)
 	}
-	if got := l.lookUp(t, l.token, "tvdb.81189,tvdb.81189:1:1,imdb.tt0000010", ""); len(got) != 1 || got[0].Id != family {
+	if got := l.lookUp(t, l.token, "tvdb.81818,tvdb.81818:1:1,imdb.tt0000010", ""); len(got) != 1 || got[0].Id != family {
 		t.Errorf("with a series hidden: %+v", got)
 	}
-	if got := l.lookUp(t, child, "tvdb.81189,tvdb.81189:1:1", ""); len(got) != 2 || got[0].Id != breaking {
+	if got := l.lookUp(t, child, "tvdb.81818,tvdb.81818:1:1", ""); len(got) != 2 || got[0].Id != ashen {
 		t.Errorf("another user's, with the series hidden by the member: %+v", got)
 	}
 }
@@ -533,10 +533,10 @@ func TestProviderIDsFindTraktSlugs(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
-		case "/movies/the-shawshank-redemption-1994":
-			_, _ = w.Write([]byte(`{"title":"The Shawshank Redemption","year":1994,"ids":{"trakt":234,"slug":"the-shawshank-redemption-1994","imdb":"tt0111161","tmdb":278}}`))
-		case "/shows/breaking-bad":
-			_, _ = w.Write([]byte(`{"title":"Breaking Bad","year":2008,"ids":{"trakt":1388,"slug":"breaking-bad","tvdb":81189,"imdb":null,"tmdb":null}}`))
+		case "/movies/the-quarry-letters-1994":
+			_, _ = w.Write([]byte(`{"title":"The Quarry Letters","year":1994,"ids":{"trakt":212,"slug":"the-quarry-letters-1994","imdb":"tt0120000","tmdb":313}}`))
+		case "/shows/ashen-lane":
+			_, _ = w.Write([]byte(`{"title":"Ashen Lane","year":2008,"ids":{"trakt":1313,"slug":"ashen-lane","tvdb":81818,"imdb":null,"tmdb":null}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -556,8 +556,8 @@ func TestProviderIDsFindTraktSlugs(t *testing.T) {
 		options.Trackers = tracker
 	})
 	t.Cleanup(tracker.Close)
-	shawshank, breaking := titleItemID(library.KindMovie, "tt0111161"), titleItemID(library.KindSeries, "tt0903747")
-	second := library.EpisodeItemID("tt0903747:1:2").String()
+	quarry, ashen := titleItemID(library.KindMovie, "tt0120000"), titleItemID(library.KindSeries, "tt0910000")
+	second := library.EpisodeItemID("tt0910000:1:2").String()
 	check := func(name, values, query string, want ...string) {
 		t.Helper()
 		got := l.lookUp(t, l.token, values, query)
@@ -569,25 +569,25 @@ func TestProviderIDsFindTraktSlugs(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, ids, want)
 		}
 	}
-	check("without a Trakt app", "trakt.the-shawshank-redemption-1994", "IncludeItemTypes=Movie")
-	if n := times("/movies/the-shawshank-redemption-1994"); n != 0 {
+	check("without a Trakt app", "trakt.the-quarry-letters-1994", "IncludeItemTypes=Movie")
+	if n := times("/movies/the-quarry-letters-1994"); n != 0 {
 		t.Errorf("without a Trakt app, Trakt was asked %d times", n)
 	}
-	if got := l.traktLookupField(t, "trakt.the-shawshank-redemption-1994"); got != "false" {
+	if got := l.traktLookupField(t, "trakt.the-quarry-letters-1994"); got != "false" {
 		t.Errorf("TraktLookup without a Trakt app: %s", got)
 	}
 	l.setting(t, func(settings *accounts.Settings) { settings.TraktClientID = "trakt-app" })
-	if got := l.traktLookupField(t, "trakt.the-shawshank-redemption-1994"); got != "" {
+	if got := l.traktLookupField(t, "trakt.the-quarry-letters-1994"); got != "" {
 		t.Errorf("TraktLookup with a Trakt app: %s", got)
 	}
-	check("a movie", "trakt.the-shawshank-redemption-1994", "IncludeItemTypes=Movie", shawshank)
-	check("a show, by its TVDB identifier", "trakt.breaking-bad", "IncludeItemTypes=Series", breaking)
-	check("a show's episode, by TMDB's numbers", "trakt.breaking-bad:2:1", "IncludeItemTypes=Episode", second)
-	check("a show's episode, by the addon's numbers", "trakt.breaking-bad:1:2", "IncludeItemTypes=Episode")
+	check("a movie", "trakt.the-quarry-letters-1994", "IncludeItemTypes=Movie", quarry)
+	check("a show, by its TVDB identifier", "trakt.ashen-lane", "IncludeItemTypes=Series", ashen)
+	check("a show's episode, by TMDB's numbers", "trakt.ashen-lane:2:1", "IncludeItemTypes=Episode", second)
+	check("a show's episode, by the addon's numbers", "trakt.ashen-lane:1:2", "IncludeItemTypes=Episode")
 	check("a slug Trakt does not know", "trakt.no-such-title", "IncludeItemTypes=Movie,Series")
 	check("a slug that does not parse", "trakt.Not A Slug", "IncludeItemTypes=Movie")
-	check("again", "trakt.the-shawshank-redemption-1994,trakt.no-such-title", "IncludeItemTypes=Movie", shawshank)
-	for path, want := range map[string]int32{"/movies/the-shawshank-redemption-1994": 1, "/shows/breaking-bad": 1, "/movies/no-such-title": 1,
+	check("again", "trakt.the-quarry-letters-1994,trakt.no-such-title", "IncludeItemTypes=Movie", quarry)
+	for path, want := range map[string]int32{"/movies/the-quarry-letters-1994": 1, "/shows/ashen-lane": 1, "/movies/no-such-title": 1,
 		"/shows/no-such-title": 1} {
 		if n := times(path); n != want {
 			t.Errorf("%s asked %d times, want %d", path, n, want)
@@ -652,7 +652,7 @@ func TestProviderIDsWaitForTraktAWhile(t *testing.T) {
 	if took := timed(strings.Join(values, ",")); took > 2*time.Second || most.Load() < 2 {
 		t.Errorf("8 slugs took %v, %d asked at most at once", took, most.Load())
 	}
-	if took := timed("trakt.stuck,imdb.tt0111161"); took < 2500*time.Millisecond || took > 4*time.Second {
+	if took := timed("trakt.stuck,imdb.tt0120000"); took < 2500*time.Millisecond || took > 4*time.Second {
 		t.Errorf("a slug Trakt does not answer for held the lookup %v", took)
 	}
 	timed("trakt.broken")
@@ -707,8 +707,8 @@ func TestProviderIDsKeepNothingOfUnknownTMDBValues(t *testing.T) {
 	t.Cleanup(fake.Close)
 	l.library.UseTMDB(tmdb.New(fake.URL+"/3", fake.URL+"/img/", "test", l.store.Settings))
 	l.setting(t, func(settings *accounts.Settings) { settings.TMDBKey = "k3y" })
-	if got := l.lookUp(t, l.token, "tmdb.278,tmdb.99999999999,tmdb.900001,tmdb.900002", ""); len(got) != 1 ||
-		got[0].Id != titleItemID(library.KindMovie, "tt0111161") {
+	if got := l.lookUp(t, l.token, "tmdb.313,tmdb.99999999999,tmdb.900001,tmdb.900002", ""); len(got) != 1 ||
+		got[0].Id != titleItemID(library.KindMovie, "tt0120000") {
 		t.Errorf("found %+v", got)
 	}
 	var titles, answers int
@@ -762,7 +762,7 @@ func TestProviderIDsWaitForTheAddonsAWhile(t *testing.T) {
 func TestProviderIDsKeepTheNumberingOfASeries(t *testing.T) {
 	t.Parallel()
 	l := newLookups(t)
-	pilot, second := library.EpisodeItemID("tt0903747:1:1").String(), library.EpisodeItemID("tt0903747:1:2").String()
+	pilot, second := library.EpisodeItemID("tt0910000:1:1").String(), library.EpisodeItemID("tt0910000:1:2").String()
 	check := func(name, value string, want ...string) {
 		t.Helper()
 		got := l.lookUp(t, l.token, value, "IncludeItemTypes=Episode")
@@ -776,7 +776,7 @@ func TestProviderIDsKeepTheNumberingOfASeries(t *testing.T) {
 	}
 	imported := func(season, number int) []library.TitleTarget {
 		t.Helper()
-		found, err := l.library.Resolve(t.Context(), []library.TitleRef{{Episode: true, TMDB: 1396, Season: season, Number: number,
+		found, err := l.library.Resolve(t.Context(), []library.TitleRef{{Episode: true, TMDB: 1366, Season: season, Number: number,
 			TMDBNumbered: true}})
 		if err != nil {
 			t.Fatal(err)
@@ -789,15 +789,15 @@ func TestProviderIDsKeepTheNumberingOfASeries(t *testing.T) {
 	if found := imported(2, 1); len(found) != 1 || found[0].ID.String() != second {
 		t.Errorf("the next import, after one recorded the pilot alone: %+v", found)
 	}
-	check("a lookup", "tmdb.1396:2:1", second)
-	check("the same lookup again", "tmdb.1396:2:1", second)
-	check("another episode", "tmdb.1396:1:1", pilot)
+	check("a lookup", "tmdb.1366:2:1", second)
+	check("the same lookup again", "tmdb.1366:2:1", second)
+	check("another episode", "tmdb.1366:1:1", pilot)
 	var episodes QueryResult
-	l.get(t, "/Shows/"+titleItemID(library.KindSeries, "tt0903747")+"/Episodes", l.token, &episodes)
-	if len(episodes.Items) != 2 || episodes.Items[1].Name != "Cat's in the Bag" {
+	l.get(t, "/Shows/"+titleItemID(library.KindSeries, "tt0910000")+"/Episodes", l.token, &episodes)
+	if len(episodes.Items) != 2 || episodes.Items[1].Name != "Dog's in the Yard" {
 		t.Errorf("the series' episodes: %+v", episodes.Items)
 	}
-	check("once the episodes were listed", "tmdb.1396:2:1", second)
+	check("once the episodes were listed", "tmdb.1366:2:1", second)
 }
 
 // TMDB answering in a second leaves the lookup within its 3 seconds, by

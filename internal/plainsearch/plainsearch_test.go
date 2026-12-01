@@ -60,7 +60,7 @@ func TestParseUnderstandsPlainWords(t *testing.T) {
 		{"action movies of the '80s", "type=movie genre=Action|Action & Adventure year=1980-1989"},
 		{"movies under an hour", "type=movie runtime<=59"},
 		{"Kids", ""},
-		{"1917", ""},
+		{"1907", ""},
 		{"Horror", ""},
 		{"The Thing", ""},
 		{"2001 a space odyssey", ""},

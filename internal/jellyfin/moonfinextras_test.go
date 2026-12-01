@@ -17,8 +17,8 @@ import (
 )
 
 // newExtrasTMDB serves TMDB's API as it answers the extras, for the key
-// k3y: the movie 550 (also found by tt0137523), with its reviews in
-// English only, its images and videos; the person 287; the series 1399,
+// k3y: the movie 515 (also found by tt0140000), with its reviews in
+// English only, its images and videos; the person 298; the series 1377,
 // its season 2 and next episode; the series 1400 with nothing scheduled;
 // and the IMDb identifiers of the movie 10 (tt0000) and the series 20
 // (tt0100), which the fake MDBList knows. Anything else is unknown.
@@ -28,19 +28,19 @@ func newExtrasTMDB(t *testing.T) string {
 		return map[string]any{"file_path": path, "iso_639_1": language, "vote_average": rating}
 	}
 	answers := map[string]any{
-		"/3/find/tt0137523":        map[string]any{"movie_results": []any{map[string]any{"id": 550}}, "tv_results": []any{}},
+		"/3/find/tt0140000":        map[string]any{"movie_results": []any{map[string]any{"id": 515}}, "tv_results": []any{}},
 		"/3/movie/10/external_ids": map[string]any{"imdb_id": "tt0000"},
 		"/3/tv/20/external_ids":    map[string]any{"imdb_id": "tt0100"},
-		"/3/movie/550": map[string]any{"overview": "A story.", "vote_average": 8.4, "genres": []any{map[string]any{"id": 18, "name": "Drama"}},
+		"/3/movie/515": map[string]any{"overview": "A story.", "vote_average": 8.4, "genres": []any{map[string]any{"id": 18, "name": "Drama"}},
 			"runtime": 139, "backdrop_path": "/main.jpg",
 			"images": map[string]any{"backdrops": []any{image("/titled.jpg", "en", 5), image("/plain.jpg", nil, 4)},
 				"logos": []any{image("/logo.svg", "en", 5)}},
 			"videos": map[string]any{"results": []any{map[string]any{"key": "key1", "site": "YouTube", "type": "Trailer", "official": true, "iso_639_1": "en"}}}},
-		"/3/person/287": map[string]any{"homepage": "https://person.example", "external_ids": map[string]any{"imdb_id": "nm0000093",
+		"/3/person/298": map[string]any{"homepage": "https://person.example", "external_ids": map[string]any{"imdb_id": "nm9000093",
 			"instagram_id": "insta", "twitter_id": "", "facebook_id": nil, "tiktok_id": "tok", "youtube_id": "tube"}},
-		"/3/tv/1399/season/2": map[string]any{"episodes": []any{map[string]any{"episode_number": 1, "vote_average": 8.2},
+		"/3/tv/1377/season/2": map[string]any{"episodes": []any{map[string]any{"episode_number": 1, "vote_average": 8.2},
 			map[string]any{"episode_number": 2, "vote_average": 7.5}}},
-		"/3/tv/1399": map[string]any{"next_episode_to_air": map[string]any{"air_date": "2026-12-01", "season_number": 3, "episode_number": 4, "name": "The Return"}},
+		"/3/tv/1377": map[string]any{"next_episode_to_air": map[string]any{"air_date": "2026-12-01", "season_number": 3, "episode_number": 4, "name": "The Return"}},
 		"/3/tv/1400": map[string]any{"next_episode_to_air": nil},
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +48,7 @@ func newExtrasTMDB(t *testing.T) string {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if r.URL.Path == "/3/movie/550/reviews" {
+		if r.URL.Path == "/3/movie/515/reviews" {
 			results := []any{}
 			if r.URL.Query().Get("language") == "en-US" {
 				results = append(results, map[string]any{"author": "ghost", "author_details": map[string]any{"name": "Ghost", "avatar_path": "/a.jpg", "rating": 8},
@@ -131,25 +131,25 @@ func TestMoonfinTMDBExtrasAnswerAsTheAppsReadThem(t *testing.T) {
 			t.Errorf("%s: %d %s, want %s", path, status, got, expected)
 		}
 	}
-	check("/Moonfin/Tmdb/Reviews?tmdbId=550&type=movie&language=fr-FR", map[string]any{"success": true, "reviews": []any{
+	check("/Moonfin/Tmdb/Reviews?tmdbId=515&type=movie&language=fr-FR", map[string]any{"success": true, "reviews": []any{
 		map[string]any{"author": "Ghost", "rating": 8, "content": "A **great** story.\n\nSee [this](https://example.com).\nYes",
 			"createdAt": "2024-01-02T03:04:05.000Z", "avatarUrl": "https://image.example/t/p/w185/a.jpg", "url": "https://tmdb.example/r/1"},
 		map[string]any{"author": "far", "content": "Plain text.", "avatarUrl": "https://avatars.example/far.png"},
 	}})
-	check("/Moonfin/Tmdb/PersonLinks?tmdbId=287", map[string]any{"success": true, "imdbId": "nm0000093", "homepage": "https://person.example",
+	check("/Moonfin/Tmdb/PersonLinks?tmdbId=298", map[string]any{"success": true, "imdbId": "nm9000093", "homepage": "https://person.example",
 		"instagram": "insta", "tiktok": "tok", "youtube": "tube"})
-	check("/Moonfin/Tmdb/Details?type=movie&imdbId=tt0137523", map[string]any{"success": true, "overview": "A story.", "rating": 8.4,
+	check("/Moonfin/Tmdb/Details?type=movie&imdbId=tt0140000", map[string]any{"success": true, "overview": "A story.", "rating": 8.4,
 		"genres": []string{"Drama"}, "runTimeTicks": int64(139) * 60 * 10_000_000, "backdropPath": "/plain.jpg", "logoPath": "/logo.png",
 		"trailerUrl": "https://www.youtube.com/watch?v=key1"})
-	check("/Moonfin/Tmdb/SeasonRatings?tmdbId=1399&season=2", map[string]any{"success": true, "episodes": []any{
+	check("/Moonfin/Tmdb/SeasonRatings?tmdbId=1377&season=2", map[string]any{"success": true, "episodes": []any{
 		map[string]any{"episodeNumber": 1, "voteAverage": 8.2}, map[string]any{"episodeNumber": 2, "voteAverage": 7.5}}})
-	check("/Moonfin/Tmdb/EpisodeRating?tmdbId=1399&season=2&episode=2", map[string]any{"success": true, "voteAverage": 7.5})
-	check("/Moonfin/Tmdb/NextEpisode?tmdbId=1399", map[string]any{"success": true, "airDate": "2026-12-01", "seasonNumber": 3,
+	check("/Moonfin/Tmdb/EpisodeRating?tmdbId=1377&season=2&episode=2", map[string]any{"success": true, "voteAverage": 7.5})
+	check("/Moonfin/Tmdb/NextEpisode?tmdbId=1377", map[string]any{"success": true, "airDate": "2026-12-01", "seasonNumber": 3,
 		"episodeNumber": 4, "name": "The Return"})
-	if status, location := s.extraThumb(t, "type=movie&tmdbId=550", token); status != http.StatusFound || location != "https://image.example/t/p/w780/titled.jpg" {
+	if status, location := s.extraThumb(t, "type=movie&tmdbId=515", token); status != http.StatusFound || location != "https://image.example/t/p/w780/titled.jpg" {
 		t.Errorf("thumb: %d %q", status, location)
 	}
-	if status, location := s.extraThumb(t, "type=movie&imdbId=tt0137523&scheme=http", token); status != http.StatusFound ||
+	if status, location := s.extraThumb(t, "type=movie&imdbId=tt0140000&scheme=http", token); status != http.StatusFound ||
 		location != "http://image.example/t/p/w780/titled.jpg" {
 		t.Errorf("thumb over http: %d %q", status, location)
 	}
@@ -161,15 +161,15 @@ func TestMoonfinTMDBExtrasWithoutAKey(t *testing.T) {
 	t.Parallel()
 	s, token := newExtrasServer(t, false)
 	for _, path := range []string{
-		"/Moonfin/Tmdb/Reviews?tmdbId=550&type=movie", "/Moonfin/Tmdb/PersonLinks?tmdbId=287", "/Moonfin/Tmdb/Details?type=movie&tmdbId=550",
-		"/Moonfin/Tmdb/EpisodeRating?tmdbId=1399&season=2&episode=1", "/Moonfin/Tmdb/SeasonRatings?tmdbId=1399&season=2",
-		"/Moonfin/Tmdb/NextEpisode?tmdbId=1399",
+		"/Moonfin/Tmdb/Reviews?tmdbId=515&type=movie", "/Moonfin/Tmdb/PersonLinks?tmdbId=298", "/Moonfin/Tmdb/Details?type=movie&tmdbId=515",
+		"/Moonfin/Tmdb/EpisodeRating?tmdbId=1377&season=2&episode=1", "/Moonfin/Tmdb/SeasonRatings?tmdbId=1377&season=2",
+		"/Moonfin/Tmdb/NextEpisode?tmdbId=1377",
 	} {
 		if status, answer := s.extraGet(t, path, token); status != http.StatusOK || answer["success"] != false || answer["error"] != noTMDBKey {
 			t.Errorf("%s: %d %v", path, status, answer)
 		}
 	}
-	if status, _ := s.extraThumb(t, "type=movie&tmdbId=550", token); status != http.StatusNotFound {
+	if status, _ := s.extraThumb(t, "type=movie&tmdbId=515", token); status != http.StatusNotFound {
 		t.Errorf("thumb: %d", status)
 	}
 }
@@ -182,8 +182,8 @@ func TestMoonfinTMDBExtrasOfUnknownTitles(t *testing.T) {
 	s, token := newExtrasServer(t, true)
 	for _, path := range []string{
 		"/Moonfin/Tmdb/Reviews?tmdbId=404&type=tv", "/Moonfin/Tmdb/PersonLinks?tmdbId=404", "/Moonfin/Tmdb/Details?type=movie&tmdbId=404",
-		"/Moonfin/Tmdb/Details?type=tv&imdbId=tt0137523", "/Moonfin/Tmdb/EpisodeRating?tmdbId=1399&season=2&episode=9",
-		"/Moonfin/Tmdb/SeasonRatings?tmdbId=1399&season=9", "/Moonfin/Tmdb/NextEpisode?tmdbId=1400", "/Moonfin/Tmdb/NextEpisode?tmdbId=404",
+		"/Moonfin/Tmdb/Details?type=tv&imdbId=tt0140000", "/Moonfin/Tmdb/EpisodeRating?tmdbId=1377&season=2&episode=9",
+		"/Moonfin/Tmdb/SeasonRatings?tmdbId=1377&season=9", "/Moonfin/Tmdb/NextEpisode?tmdbId=1400", "/Moonfin/Tmdb/NextEpisode?tmdbId=404",
 	} {
 		if status, answer := s.extraGet(t, path, token); status != http.StatusOK || answer["success"] != false || answer["error"] == nil {
 			t.Errorf("%s: %d %v", path, status, answer)
@@ -201,16 +201,16 @@ func TestMoonfinExtrasRefuseBadParameters(t *testing.T) {
 	t.Parallel()
 	s, token := newExtrasServer(t, true)
 	for _, path := range []string{
-		"/Moonfin/Tmdb/Reviews?tmdbId=550&type=show", "/Moonfin/Tmdb/Reviews?tmdbId=0&type=movie", "/Moonfin/Tmdb/PersonLinks?tmdbId=x",
-		"/Moonfin/Tmdb/Details?type=movie", "/Moonfin/Tmdb/Details?type=movie&imdbId=nm0000093", "/Moonfin/Tmdb/Details?tmdbId=550",
-		"/Moonfin/Tmdb/EpisodeRating?tmdbId=1399&season=2", "/Moonfin/Tmdb/SeasonRatings?tmdbId=1399&season=-1",
+		"/Moonfin/Tmdb/Reviews?tmdbId=515&type=show", "/Moonfin/Tmdb/Reviews?tmdbId=0&type=movie", "/Moonfin/Tmdb/PersonLinks?tmdbId=x",
+		"/Moonfin/Tmdb/Details?type=movie", "/Moonfin/Tmdb/Details?type=movie&imdbId=nm9000093", "/Moonfin/Tmdb/Details?tmdbId=515",
+		"/Moonfin/Tmdb/EpisodeRating?tmdbId=1377&season=2", "/Moonfin/Tmdb/SeasonRatings?tmdbId=1377&season=-1",
 		"/Moonfin/Tmdb/NextEpisode", "/Moonfin/MdbList/Ratings?type=tv&tmdbId=10", "/Moonfin/MdbList/Ratings?type=movie&tmdbId=tt0000",
 	} {
 		if status, _ := s.extraGet(t, path, token); status != http.StatusBadRequest {
 			t.Errorf("%s: %d", path, status)
 		}
 	}
-	if status, _ := s.extraThumb(t, "tmdbId=550", token); status != http.StatusBadRequest {
+	if status, _ := s.extraThumb(t, "tmdbId=515", token); status != http.StatusBadRequest {
 		t.Errorf("thumb without a type: %d", status)
 	}
 }

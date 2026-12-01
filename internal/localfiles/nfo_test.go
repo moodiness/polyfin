@@ -25,27 +25,27 @@ func TestReadNFO(t *testing.T) {
   <uniqueid type="tmdb">10331</uniqueid>
 </movie>`, "tt0063350", "10331"},
 		{"older elements", "<movie><imdbid>tt0063350</imdbid><tmdbid>10331</tmdbid></movie>", "tt0063350", "10331"},
-		{"unique identifiers first", `<movie><imdbid>tt0100258</imdbid><uniqueid type="imdb">tt0063350</uniqueid></movie>`, "tt0063350", ""},
+		{"unique identifiers first", `<movie><imdbid>tt0110000</imdbid><uniqueid type="imdb">tt0063350</uniqueid></movie>`, "tt0063350", ""},
 		{"a show's", `<tvshow><uniqueid type="TMDB"> 962 </uniqueid></tvshow>`, "", "962"},
 		// Jellyfin's NFO saver writes a show's IMDb identifier as <imdb_id>,
 		// its TVDB one as <id>, and no <uniqueid>.
 		{"a show's, as Jellyfin writes it", `<?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <tvshow>
-  <title>The Lone Ranger</title>
+  <title>The Prairie Ranger</title>
   <id>71166</id>
-  <imdb_id>tt0041038</imdb_id>
+  <imdb_id>tt0040000</imdb_id>
   <tmdbid>1914</tmdbid>
   <tvdbid>71166</tvdbid>
-</tvshow>`, "tt0041038", "1914"},
+</tvshow>`, "tt0040000", "1914"},
 		{"another encoding and a mark", "\xef\xbb\xbf<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<movie><title>Caf\xe9</title>" +
 			"<uniqueid type=\"imdb\">TT0063350</uniqueid></movie>", "tt0063350", ""},
-		{"not the root's", `<movie><actor><uniqueid type="imdb">tt0100258</uniqueid></actor><set><tmdbid>5</tmdbid></set></movie>`, "", ""},
+		{"not the root's", `<movie><actor><uniqueid type="imdb">tt0110000</uniqueid></actor><set><tmdbid>5</tmdbid></set></movie>`, "", ""},
 		{"not identifiers", `<movie><uniqueid type="imdb">nm0001</uniqueid><tmdbid>none</tmdbid></movie>`, "", ""},
 		{"broken after", `<movie><uniqueid type="imdb">tt0063350</uniqueid><plot>a < b && c</movie>`, "tt0063350", ""},
 		{"an address", "https://titles.example/title/tt0063350/\n", "tt0063350", ""},
 		{"an address in a language", "Night of the Living Dead\nhttps://titles.example/fr/title/tt0063350/?ref=nv", "tt0063350", ""},
 		{"no address", "Night of the Living Dead (1968)\n", "", ""},
-		{"no address in XML", "<movie><trailer>https://titles.example/title/tt0100258/</trailer></movie>", "", ""},
+		{"no address in XML", "<movie><trailer>https://titles.example/title/tt0110000/</trailer></movie>", "", ""},
 	} {
 		info, err := readNFO(strings.NewReader(tc.text))
 		if err != nil || info.imdb != tc.imdb || info.tmdb != tc.tmdb {
@@ -163,7 +163,7 @@ func TestNFOFilesMatchTheirUnits(t *testing.T) {
 		"Disc Thing/movie.nfo":                       uniqueIDs("movie", "tt0017925", ""),
 		"Shared/movie.nfo":                           uniqueIDs("movie", "tt0017925", ""),
 		"Nosferatu (1922) {imdb-tt0017925}.nfo":      uniqueIDs("movie", "tt0063350", ""),
-		"Night of the Living Dead (1968).nfo":        uniqueIDs("movie", "tt0100258", ""),
+		"Night of the Living Dead (1968).nfo":        uniqueIDs("movie", "tt0110000", ""),
 		"Linked Reel.nfo":                            uniqueIDs("movie", "tt0063350", ""),
 		"Night of the Living Dead (1968) - copy.nfo": "not an identifier",
 	} {
@@ -188,7 +188,7 @@ func TestNFOFilesMatchTheirUnits(t *testing.T) {
 		// The name's identifier wins over the NFO file's, which wins over
 		// the search.
 		"Nosferatu (1922) {imdb-tt0017925}.mkv": "tt0017925 by name",
-		"Night of the Living Dead (1968).mkv":   "tt0100258 by nfo",
+		"Night of the Living Dead (1968).mkv":   "tt0110000 by nfo",
 		"Linked Reel.mkv":                       "tt0063350 by nfo",
 		// An NFO file giving no identifier leaves the search.
 		"Night of the Living Dead (1968) - copy.mkv": "tt0063350 by search",
@@ -203,13 +203,13 @@ func TestNFOFilesMatchTheirUnits(t *testing.T) {
 
 	// A link wins over the NFO file; without it, the NFO file matches
 	// again.
-	if err := e.service.Link(t.Context(), addon.ID, "Linked Reel.mkv", "tt0100258"); err != nil {
+	if err := e.service.Link(t.Context(), addon.ID, "Linked Reel.mkv", "tt0110000"); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.service.Scan(t.Context(), addon.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.matches(addon.ID)["Linked Reel.mkv"]; got != "tt0100258 by link" {
+	if got := e.matches(addon.ID)["Linked Reel.mkv"]; got != "tt0110000 by link" {
 		t.Errorf("linked: %s", got)
 	}
 	if err := e.service.Unlink(t.Context(), addon.ID, "Linked Reel.mkv"); err != nil {
@@ -224,15 +224,15 @@ func TestNFOFilesMatchTheirUnits(t *testing.T) {
 		"Ranger Tales/Ranger Tales - S01E02.mkv":           10,
 		"Other Tales/Other Tales - S01E01.mkv":             10,
 	})
-	writeText(t, filepath.Join(showDir, "Ranger Tales", "tvshow.nfo"), uniqueIDs("tvshow", "tt0041038", ""), at)
+	writeText(t, filepath.Join(showDir, "Ranger Tales", "tvshow.nfo"), uniqueIDs("tvshow", "tt0040000", ""), at)
 	// An episode's NFO file is not its show's.
-	writeText(t, filepath.Join(showDir, "Other Tales", "Other Tales - S01E01.nfo"), uniqueIDs("episodedetails", "tt0041038", ""), at)
+	writeText(t, filepath.Join(showDir, "Other Tales", "Other Tales - S01E01.nfo"), uniqueIDs("episodedetails", "tt0040000", ""), at)
 	if err := e.service.Scan(t.Context(), shows.ID); err != nil {
 		t.Fatal(err)
 	}
 	want = map[string]string{
-		"Ranger Tales/Season 01/Ranger Tales - S01E01.mkv": "tt0041038 by nfo",
-		"Ranger Tales/Ranger Tales - S01E02.mkv":           "tt0041038 by nfo",
+		"Ranger Tales/Season 01/Ranger Tales - S01E01.mkv": "tt0040000 by nfo",
+		"Ranger Tales/Ranger Tales - S01E02.mkv":           "tt0040000 by nfo",
 		"Other Tales/Other Tales - S01E01.mkv":             "unmatched: not_found",
 	}
 	if got := e.matches(shows.ID); !maps.Equal(got, want) {
@@ -271,10 +271,10 @@ func TestNFOChangesMatchAgain(t *testing.T) {
 		"Solo/Solo Reel.mkv":   "tt0015864 by nfo",
 	})
 	before := e.titles.searches.Load()
-	writeText(t, nfo, uniqueIDs("movie", "tt0100258", ""), at.Add(time.Minute))
+	writeText(t, nfo, uniqueIDs("movie", "tt0110000", ""), at.Add(time.Minute))
 	write(t, filepath.Join(dir, "Solo", "Other Reel (1950).mkv"), 10)
 	scan(map[string]string{
-		"Mystery Reel.mkv":           "tt0100258 by nfo",
+		"Mystery Reel.mkv":           "tt0110000 by nfo",
 		"Nosferatu (1922).mkv":       "tt0017925 by nfo",
 		"Solo/Solo Reel.mkv":         "unmatched: not_found",
 		"Solo/Other Reel (1950).mkv": "unmatched: not_found",
@@ -333,7 +333,7 @@ func TestShareNFOFiles(t *testing.T) {
 	if got := e.matches(addon.ID); !maps.Equal(got, want) {
 		t.Errorf("files: %v", got)
 	}
-	writeText(t, filepath.Join(dir, "movies", "Mystery Reel.nfo"), uniqueIDs("movie", "tt0100258", ""), at.Add(time.Minute))
+	writeText(t, filepath.Join(dir, "movies", "Mystery Reel.nfo"), uniqueIDs("movie", "tt0110000", ""), at.Add(time.Minute))
 	if err := os.Remove(filepath.Join(dir, "movies", "Old Reel", "movie.nfo")); err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +341,7 @@ func TestShareNFOFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = map[string]string{
-		"Mystery Reel.mkv":      "tt0100258 by nfo",
+		"Mystery Reel.mkv":      "tt0110000 by nfo",
 		"Old Reel/Old Reel.mkv": "unmatched: not_found",
 	}
 	if got := e.matches(addon.ID); !maps.Equal(got, want) {

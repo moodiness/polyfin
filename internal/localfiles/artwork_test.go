@@ -293,10 +293,10 @@ func TestMovieArtworkIsKeptAndServed(t *testing.T) {
 	}
 
 	// A link gives the unit's artwork to its title at once.
-	if err := e.service.Link(t.Context(), addon.ID, "Unknown/An Unknown Picture (1950).mkv", "tt0100258"); err != nil {
+	if err := e.service.Link(t.Context(), addon.ID, "Unknown/An Unknown Picture (1950).mkv", "tt0110000"); err != nil {
 		t.Fatal(err)
 	}
-	if linked := e.artworkOf(library.TitleItemID(library.KindMovie, "tt0100258")); e.pictured(linked.Primary) != "unknown" {
+	if linked := e.artworkOf(library.TitleItemID(library.KindMovie, "tt0110000")); e.pictured(linked.Primary) != "unknown" {
 		t.Errorf("linked: %+v", linked)
 	}
 
@@ -322,19 +322,19 @@ func TestShowArtworkIsKept(t *testing.T) {
 	e := newEnv(t)
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, "The Lone Ranger (1949)", "Season 01", "The Lone Ranger - S01E02.mkv"), 10)
-	writeImage(t, filepath.Join(dir, "The Lone Ranger (1949)", "poster.jpg"), []byte("show"), at)
-	writeImage(t, filepath.Join(dir, "The Lone Ranger (1949)", "season02-poster.jpg"), []byte("season 2"), at)
-	writeImage(t, filepath.Join(dir, "The Lone Ranger (1949)", "Season 01", "folder.jpg"), []byte("season 1"), at)
+	write(t, filepath.Join(dir, "The Prairie Ranger (1949)", "Season 01", "The Prairie Ranger - S01E02.mkv"), 10)
+	writeImage(t, filepath.Join(dir, "The Prairie Ranger (1949)", "poster.jpg"), []byte("show"), at)
+	writeImage(t, filepath.Join(dir, "The Prairie Ranger (1949)", "season02-poster.jpg"), []byte("season 2"), at)
+	writeImage(t, filepath.Join(dir, "The Prairie Ranger (1949)", "Season 01", "folder.jpg"), []byte("season 1"), at)
 	addon, err := e.service.Add(t.Context(), NewFolder{Name: "Shows", Path: dir, Kind: KindShows})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.idle(addon.ID)
 	for item, want := range map[accounts.ID]string{
-		library.TitleItemID(library.KindSeries, "tt0041038"): "show",
-		library.SeasonItemID("tt0041038", 1):                 "season 1",
-		library.SeasonItemID("tt0041038", 2):                 "season 2",
+		library.TitleItemID(library.KindSeries, "tt0040000"): "show",
+		library.SeasonItemID("tt0040000", 1):                 "season 1",
+		library.SeasonItemID("tt0040000", 2):                 "season 2",
 	} {
 		if images := e.artworkOf(item); images.Primary == "" || e.pictured(images.Primary) != want {
 			t.Errorf("%s: %+v", want, images)
@@ -350,22 +350,22 @@ func TestEpisodeArtworkIsKept(t *testing.T) {
 	e := newEnv(t)
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	dir := t.TempDir()
-	season := filepath.Join(dir, "The Lone Ranger (1949)", "Season 01")
-	write(t, filepath.Join(season, "The Lone Ranger - S01E01.mkv"), 10)
-	write(t, filepath.Join(season, "The Lone Ranger - S01E02.mkv"), 10)
-	write(t, filepath.Join(season, "The Lone Ranger - S01E03-E04.mkv"), 10)
-	writeImage(t, filepath.Join(season, "The Lone Ranger - S01E01-thumb.jpg"), []byte("still 1"), at)
-	writeImage(t, filepath.Join(season, "The Lone Ranger - S01E03-E04.png"), []byte("still 3"), at)
-	writeImage(t, filepath.Join(season, "The Lone Ranger - S01E02-poster.jpg"), []byte("unrelated"), at)
-	writeImage(t, filepath.Join(season, "The Lone Ranger - S01E2-thumb.jpg"), []byte("unrelated"), at)
+	season := filepath.Join(dir, "The Prairie Ranger (1949)", "Season 01")
+	write(t, filepath.Join(season, "The Prairie Ranger - S01E01.mkv"), 10)
+	write(t, filepath.Join(season, "The Prairie Ranger - S01E02.mkv"), 10)
+	write(t, filepath.Join(season, "The Prairie Ranger - S01E03-E04.mkv"), 10)
+	writeImage(t, filepath.Join(season, "The Prairie Ranger - S01E01-thumb.jpg"), []byte("still 1"), at)
+	writeImage(t, filepath.Join(season, "The Prairie Ranger - S01E03-E04.png"), []byte("still 3"), at)
+	writeImage(t, filepath.Join(season, "The Prairie Ranger - S01E02-poster.jpg"), []byte("unrelated"), at)
+	writeImage(t, filepath.Join(season, "The Prairie Ranger - S01E2-thumb.jpg"), []byte("unrelated"), at)
 	addon, err := e.service.Add(t.Context(), NewFolder{Name: "Shows", Path: dir, Kind: KindShows})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.idle(addon.ID)
-	pilot, second := library.EpisodeItemID("tt0041038:1:1"), library.EpisodeItemID("tt0041038:1:2")
-	for item, want := range map[accounts.ID]string{pilot: "still 1", library.EpisodeItemID("tt0041038:1:3"): "still 3",
-		library.EpisodeItemID("tt0041038:1:4"): "still 3"} {
+	pilot, second := library.EpisodeItemID("tt0040000:1:1"), library.EpisodeItemID("tt0040000:1:2")
+	for item, want := range map[accounts.ID]string{pilot: "still 1", library.EpisodeItemID("tt0040000:1:3"): "still 3",
+		library.EpisodeItemID("tt0040000:1:4"): "still 3"} {
 		if images := e.artworkOf(item); images.Primary == "" || e.pictured(images.Primary) != want {
 			t.Errorf("%s: %+v", want, images)
 		}
@@ -377,8 +377,8 @@ func TestEpisodeArtworkIsKept(t *testing.T) {
 	}
 
 	// Added, replaced, then removed.
-	writeImage(t, filepath.Join(season, "The Lone Ranger - S01E02.jpg"), []byte("still 2"), at)
-	writeImage(t, filepath.Join(season, "The Lone Ranger - S01E01-thumb.jpg"), []byte("still 1, again"), at)
+	writeImage(t, filepath.Join(season, "The Prairie Ranger - S01E02.jpg"), []byte("still 2"), at)
+	writeImage(t, filepath.Join(season, "The Prairie Ranger - S01E01-thumb.jpg"), []byte("still 1, again"), at)
 	before := e.artworkOf(pilot).Primary
 	if err := e.service.Scan(t.Context(), addon.ID); err != nil {
 		t.Fatal(err)
@@ -390,7 +390,7 @@ func TestEpisodeArtworkIsKept(t *testing.T) {
 	if replaced == before || e.pictured(replaced) != "still 1, again" {
 		t.Errorf("an image replaced: %q, was %q", replaced, before)
 	}
-	if err := os.Remove(filepath.Join(season, "The Lone Ranger - S01E01-thumb.jpg")); err != nil {
+	if err := os.Remove(filepath.Join(season, "The Prairie Ranger - S01E01-thumb.jpg")); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.service.Scan(t.Context(), addon.ID); err != nil {
@@ -427,10 +427,10 @@ func TestShareEpisodeArtwork(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	dir := t.TempDir()
-	season := filepath.Join(dir, "shows", "The Lone Ranger (1949)", "Season 01")
-	write(t, filepath.Join(season, "The Lone Ranger - S01E01.mkv"), 10)
+	season := filepath.Join(dir, "shows", "The Prairie Ranger (1949)", "Season 01")
+	write(t, filepath.Join(season, "The Prairie Ranger - S01E01.mkv"), 10)
 	still := content(50_000)
-	writeImage(t, filepath.Join(season, "The Lone Ranger - S01E01-thumb.webp"), still, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+	writeImage(t, filepath.Join(season, "The Prairie Ranger - S01E01-thumb.webp"), still, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 	server := serveWebDAV(t, dir, "reader", "pass")
 	addon, err := e.service.Add(t.Context(), NewFolder{Name: "NAS", Path: server.URL + "/shows/", Kind: KindShows, User: "reader",
 		Password: "pass"})
@@ -438,7 +438,7 @@ func TestShareEpisodeArtwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.idle(addon.ID)
-	images := e.artworkOf(library.EpisodeItemID("tt0041038:1:1"))
+	images := e.artworkOf(library.EpisodeItemID("tt0040000:1:1"))
 	key, ok := library.LocalArtworkKey(images.Primary)
 	if !ok || !strings.HasSuffix(key, ".webp") {
 		t.Fatalf("artwork: %+v", images)

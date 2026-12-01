@@ -56,30 +56,30 @@ func weekly(season, count int, first string) []airedFixture {
 	return episodes
 }
 
-// survivorSecondSeason is the report's Survivor S2: 17 episodes on TMDB,
-// 16 for the addon, which leaves out "Back from the Outback", TMDB's
+// reefCampSecondSeason is the report's Reef Camp S2: 17 episodes on TMDB,
+// 16 for the addon, which leaves out "Back from the Reef", TMDB's
 // eighth; its first season agrees.
-func survivorSecondSeason() []airedFixture {
+func reefCampSecondSeason() []airedFixture {
 	episodes := weekly(1, 13, "2000-05-31")
 	second := weekly(2, 17, "2001-01-28")
 	for i := range second {
 		switch e := &second[i]; {
 		case e.number == 8:
-			e.name, e.addonSeason, e.addonNumber = "Back from the Outback", 0, 0
+			e.name, e.addonSeason, e.addonNumber = "Back from the Reef", 0, 0
 		case e.number > 8:
 			e.addonNumber--
 		}
 	}
-	second[2].name, second[2].addonName = "Trial by Fire", "Trial By Fire!"
+	second[2].name, second[2].addonName = "Trial by Water", "Trial By Water!"
 	return append(episodes, second...)
 }
 
-// familyGuyEighthSeason is the report's Family Guy S8: 21 episodes for the
+// porchFamilyEighthSeason is the report's Porch Family S8: 21 episodes for the
 // addon, 20 on TMDB, which counts the last among the specials, aired a
 // year later.
-func familyGuyEighthSeason() []airedFixture {
+func porchFamilyEighthSeason() []airedFixture {
 	episodes := weekly(8, 20, "2009-09-27")
-	return append(episodes, airedFixture{season: 0, number: 28, addonSeason: 8, addonNumber: 21, name: "Partial Terms of Endearment",
+	return append(episodes, airedFixture{season: 0, number: 28, addonSeason: 8, addonNumber: 21, name: "Partial Terms of Tenancy",
 		day: "2010-06-20"})
 }
 
@@ -136,13 +136,13 @@ func renumbered(episodes []airedFixture, season, first int) []airedFixture {
 	return episodes
 }
 
-// moneyHeist is the reporter's Money Heist (TMDB 71446, tt6468322). TMDB
+// vaultRun is the reporter's Vault Run (TMDB 71411, tt6000000). TMDB
 // numbers the TV cut: S1, 15 weekly episodes in two runs, 2017-05-02 to
 // 2017-11-23; S2, 16 released 8 on 2019-07-19 and 8 on 2020-04-03; S3, 10
 // released 5 on 2021-09-03 and 5 on 2021-12-03. The addon numbers the
 // streaming recut: S1, 13 on 2017-12-20; S2, 9 on 2018-04-06; S3, 8 on
 // 2019-07-19; S4, 8 on 2020-04-03; S5, 10, on TMDB's S3 days.
-func moneyHeist() []airedFixture {
+func vaultRun() []airedFixture {
 	first := slices.Concat(weekly(1, 9, "2017-05-02"), weekly(1, 6, "2017-10-19"))
 	for i := range first {
 		first[i].number = i + 1
@@ -152,11 +152,11 @@ func moneyHeist() []airedFixture {
 		renumbered(releasedTogether(3, 1, 5, "2021-09-03"), 5, 1), renumbered(releasedTogether(3, 6, 5, "2021-12-03"), 5, 6))
 }
 
-// lupin is the reporter's Lupin (TMDB 96677, tt2531336). TMDB numbers S1,
+// corvin is the reporter's Corvin (TMDB 96969, tt2500000). TMDB numbers S1,
 // 10, released 5 on 2021-01-08 and 5 on 2021-06-11; S2, 7 on 2023-10-05;
 // S3, 8 on 2026-10-23. The addon numbers S1, 5; S2, 5; S3, 7; S4, 8, on
 // those days.
-func lupin() []airedFixture {
+func corvin() []airedFixture {
 	return slices.Concat(releasedTogether(1, 1, 5, "2021-01-08"), renumbered(releasedTogether(1, 6, 5, "2021-06-11"), 2, 1),
 		renumbered(releasedTogether(2, 1, 7, "2023-10-05"), 3, 1), renumbered(releasedTogether(3, 1, 8, "2026-10-23"), 4, 1))
 }
@@ -223,16 +223,16 @@ func checkNumbering(t *testing.T, name string, n EpisodeNumbering, fixture []air
 func TestEpisodesArePairedByTheirDayAndName(t *testing.T) {
 	t.Parallel()
 	for name, fixture := range map[string][]airedFixture{
-		"a TMDB-only episode":           survivorSecondSeason(),
-		"an episode among the specials": familyGuyEighthSeason(),
+		"a TMDB-only episode":           reefCampSecondSeason(),
+		"an episode among the specials": porchFamilyEighthSeason(),
 		"a split season":                splitSeason(),
-		"Money Heist":                   moneyHeist(),
-		"Lupin":                         lupin(),
+		"Vault Run":                     vaultRun(),
+		"Corvin":                        corvin(),
 	} {
 		checkNumbering(t, name, numberingOf(alignEpisodes(addonSide(fixture), tmdbSide(fixture))), fixture)
 	}
 	// The reporter's cases, as TMDB numbers them, and the addon's
-	// episodes, none for Money Heist's S1E14, which no episode of the
+	// episodes, none for Vault Run's S1E14, which no episode of the
 	// addon's recut aired with.
 	for _, c := range []struct {
 		name                     string
@@ -240,8 +240,8 @@ func TestEpisodesArePairedByTheirDayAndName(t *testing.T) {
 		season, number           int
 		addonSeason, addonNumber int
 	}{
-		{"Money Heist", moneyHeist(), 2, 3, 3, 3}, {"Money Heist", moneyHeist(), 2, 9, 4, 1}, {"Money Heist", moneyHeist(), 1, 14, 0, 0},
-		{"Lupin", lupin(), 1, 6, 2, 1}, {"Lupin", lupin(), 2, 7, 3, 7}, {"Lupin", lupin(), 3, 6, 4, 6},
+		{"Vault Run", vaultRun(), 2, 3, 3, 3}, {"Vault Run", vaultRun(), 2, 9, 4, 1}, {"Vault Run", vaultRun(), 1, 14, 0, 0},
+		{"Corvin", corvin(), 1, 6, 2, 1}, {"Corvin", corvin(), 2, 7, 3, 7}, {"Corvin", corvin(), 3, 6, 4, 6},
 	} {
 		n := numberingOf(alignEpisodes(addonSide(c.fixture), tmdbSide(c.fixture)))
 		season, number, ok := n.FromTMDB(c.season, c.number)
@@ -268,7 +268,7 @@ func TestEpisodeDaysAreReadInUTC(t *testing.T) {
 			t.Errorf("%q: near %v, want %v", text, got, near)
 		}
 	}
-	if got := airedName("Trial By Fire!"); got != airedName("trial by fire") {
+	if got := airedName("Trial By Water!"); got != airedName("trial by water") {
 		t.Errorf("names: %q", got)
 	}
 }
@@ -407,35 +407,35 @@ func tmdbEpisodeRef(id, season, number int) TitleRef {
 
 // The fixtures' series, by their TMDB identifiers and IMDb ones.
 const (
-	survivorTMDB, familyGuyTMDB, agreeingTMDB = 14658, 1434, 900
-	survivorIMDb, familyGuyIMDb, agreeingIMDb = "tt0239195", "tt0182576", "tt0000900"
+	reefCampTMDB, porchFamilyTMDB, agreeingTMDB = 14141, 1444, 900
+	reefCampIMDb, porchFamilyIMDb, agreeingIMDb = "tt0300000", "tt0200000", "tt0000900"
 )
 
 func TestResolveFindsEpisodesTMDBNumbers(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	survivor, familyGuy, agreeing := survivorSecondSeason(), familyGuyEighthSeason(), weekly(1, 8, "2021-02-07")
-	f := newAlignedTMDB(t, map[int][]airedFixture{survivorTMDB: survivor, familyGuyTMDB: familyGuy, agreeingTMDB: agreeing})
+	reefCamp, porchFamily, agreeing := reefCampSecondSeason(), porchFamilyEighthSeason(), weekly(1, 8, "2021-02-07")
+	f := newAlignedTMDB(t, map[int][]airedFixture{reefCampTMDB: reefCamp, porchFamilyTMDB: porchFamily, agreeingTMDB: agreeing})
 	e.service.UseTMDB(tmdb.New(f.URL+"/3", f.URL+"/img/", "test", e.users.Settings))
 	e.setting(func(s *accounts.Settings) { s.TMDBKey = "k3y" })
 	// The series are listed by their IMDb identifiers only, which TMDB's
 	// external identifiers give.
-	for imdb, fixture := range map[string][]airedFixture{survivorIMDb: survivor, familyGuyIMDb: familyGuy, agreeingIMDb: agreeing} {
+	for imdb, fixture := range map[string][]airedFixture{reefCampIMDb: reefCamp, porchFamilyIMDb: porchFamily, agreeingIMDb: agreeing} {
 		listSeries(t, e, imdb, fixture)
 	}
 	f.mu.Lock()
-	f.imdb = map[int]string{survivorTMDB: survivorIMDb, familyGuyTMDB: familyGuyIMDb, agreeingTMDB: agreeingIMDb}
+	f.imdb = map[int]string{reefCampTMDB: reefCampIMDb, porchFamilyTMDB: porchFamilyIMDb, agreeingTMDB: agreeingIMDb}
 	f.mu.Unlock()
 	refs := []TitleRef{
-		{Episode: true, IMDb: survivorIMDb, TMDB: survivorTMDB, Season: 2, Number: 9, TMDBNumbered: true},
-		tmdbEpisodeRef(survivorTMDB, 2, 8),
-		tmdbEpisodeRef(survivorTMDB, 2, 17),
-		tmdbEpisodeRef(survivorTMDB, 1, 13),
-		tmdbEpisodeRef(familyGuyTMDB, 0, 28),
-		tmdbEpisodeRef(familyGuyTMDB, 8, 20),
+		{Episode: true, IMDb: reefCampIMDb, TMDB: reefCampTMDB, Season: 2, Number: 9, TMDBNumbered: true},
+		tmdbEpisodeRef(reefCampTMDB, 2, 8),
+		tmdbEpisodeRef(reefCampTMDB, 2, 17),
+		tmdbEpisodeRef(reefCampTMDB, 1, 13),
+		tmdbEpisodeRef(porchFamilyTMDB, 0, 28),
+		tmdbEpisodeRef(porchFamilyTMDB, 8, 20),
 		tmdbEpisodeRef(agreeingTMDB, 1, 3),
 		// As the addon numbers it, as other services do.
-		{Episode: true, IMDb: survivorIMDb, Season: 2, Number: 9},
+		{Episode: true, IMDb: reefCampIMDb, Season: 2, Number: 9},
 	}
 	episode := func(imdb string, season, number int) []TitleTarget {
 		videoID := fmt.Sprintf("%s:%d:%d", imdb, season, number)
@@ -443,14 +443,14 @@ func TestResolveFindsEpisodesTMDBNumbers(t *testing.T) {
 			Season: itemID(seasonKey(imdb, season)), SeasonNumber: season, Number: number}}
 	}
 	want := [][]TitleTarget{
-		episode(survivorIMDb, 2, 8),
+		episode(reefCampIMDb, 2, 8),
 		nil,
-		episode(survivorIMDb, 2, 16),
-		episode(survivorIMDb, 1, 13),
-		episode(familyGuyIMDb, 8, 21),
-		episode(familyGuyIMDb, 8, 20),
+		episode(reefCampIMDb, 2, 16),
+		episode(reefCampIMDb, 1, 13),
+		episode(porchFamilyIMDb, 8, 21),
+		episode(porchFamilyIMDb, 8, 20),
 		episode(agreeingIMDb, 1, 3),
-		episode(survivorIMDb, 2, 9),
+		episode(reefCampIMDb, 2, 9),
 	}
 	check := func(when string) {
 		t.Helper()
@@ -468,9 +468,9 @@ func TestResolveFindsEpisodesTMDBNumbers(t *testing.T) {
 	// The series that agree is asked its seasons, not their episodes; the
 	// others, their episodes in one request.
 	for id, wanted := range map[int][]string{
-		agreeingTMDB:  {"/3/tv/900?"},
-		survivorTMDB:  {"/3/tv/14658?", "/3/tv/14658?season/1,season/2"},
-		familyGuyTMDB: {"/3/tv/1434?", "/3/tv/1434?season/8,season/0"},
+		agreeingTMDB:    {"/3/tv/900?"},
+		reefCampTMDB:    {"/3/tv/14141?", "/3/tv/14141?season/1,season/2"},
+		porchFamilyTMDB: {"/3/tv/1444?", "/3/tv/1444?season/8,season/0"},
 	} {
 		if got := f.requests(id); !slices.Equal(got, wanted) {
 			t.Errorf("series %d: asked %v, want %v", id, got, wanted)
@@ -481,23 +481,23 @@ func TestResolveFindsEpisodesTMDBNumbers(t *testing.T) {
 	restarted.service.UseTMDB(tmdb.New(f.URL+"/3", f.URL+"/img/", "test", e.users.Settings))
 	e = restarted
 	check("after a restart")
-	if got := len(f.requests(survivorTMDB)) + len(f.requests(familyGuyTMDB)) + len(f.requests(agreeingTMDB)); got != 5 {
+	if got := len(f.requests(reefCampTMDB)) + len(f.requests(porchFamilyTMDB)) + len(f.requests(agreeingTMDB)); got != 5 {
 		t.Errorf("TMDB asked %d times, want 5", got)
 	}
 	// A week later, or once the addon lists another episode, they are
 	// made again, with TMDB's answers of the day.
 	reunion := airedFixture{season: 2, number: 18, addonSeason: 2, addonNumber: 17, name: "Reunion", day: "2001-05-24"}
 	f.mu.Lock()
-	f.series[survivorTMDB] = append(slices.Clone(survivor), reunion)
+	f.series[reefCampTMDB] = append(slices.Clone(reefCamp), reunion)
 	f.mu.Unlock()
-	listSeries(t, e, survivorIMDb, append(slices.Clone(survivor), reunion))
+	listSeries(t, e, reefCampIMDb, append(slices.Clone(reefCamp), reunion))
 	e.service.SetClock(func() time.Time { return time.Now().Add(alignmentFresh + time.Hour) })
 	e.service.UseTMDB(tmdb.New(f.URL+"/3", f.URL+"/img/", "test", e.users.Settings))
-	refs = append(refs, tmdbEpisodeRef(survivorTMDB, 2, 18))
-	want = append(want, episode(survivorIMDb, 2, 17))
+	refs = append(refs, tmdbEpisodeRef(reefCampTMDB, 2, 18))
+	want = append(want, episode(reefCampIMDb, 2, 17))
 	check("a week later")
-	if got := len(f.requests(survivorTMDB)); got != 4 {
-		t.Errorf("a week later, Survivor asked %v, want 4 requests", f.requests(survivorTMDB))
+	if got := len(f.requests(reefCampTMDB)); got != 4 {
+		t.Errorf("a week later, Reef Camp asked %v, want 4 requests", f.requests(reefCampTMDB))
 	}
 }
 
@@ -513,7 +513,7 @@ func TestEpisodesSentAndImportedAsTMDBNumbersThemAreTheSame(t *testing.T) {
 		tmdb    int
 		imdb    string
 		fixture []airedFixture
-	}{{1200, "tt0001200", splitSeason()}, {71446, "tt6468322", moneyHeist()}, {96677, "tt2531336", lupin()}}
+	}{{1200, "tt0001200", splitSeason()}, {71411, "tt6000000", vaultRun()}, {96969, "tt2500000", corvin()}}
 	byTMDB := &fakeAddon{
 		manifest: stremio.Manifest{ID: "tmdb", Name: "By TMDB", Version: "1", Types: []string{"series"},
 			Resources: []stremio.Resource{{Name: "meta"}}, IDPrefixes: []string{"tmdb:"}},
@@ -562,9 +562,9 @@ func TestEpisodesSentAndImportedAsTMDBNumbersThemAreTheSame(t *testing.T) {
 			t.Errorf("%s: the description asked %d times", s.imdb, asked)
 		}
 	}
-	// Money Heist's S1E14, of the TV cut, marks none of the recut.
-	if got, err := e.service.Resolve(t.Context(), []TitleRef{tmdbEpisodeRef(71446, 1, 14)}); err != nil || len(got[0]) != 0 {
-		t.Errorf("Money Heist's S1E14: %+v %v", got, err)
+	// Vault Run's S1E14, of the TV cut, marks none of the recut.
+	if got, err := e.service.Resolve(t.Context(), []TitleRef{tmdbEpisodeRef(71411, 1, 14)}); err != nil || len(got[0]) != 0 {
+		t.Errorf("Vault Run's S1E14: %+v %v", got, err)
 	}
 }
 
@@ -573,16 +573,16 @@ func TestEpisodesSentAndImportedAsTMDBNumbersThemAreTheSame(t *testing.T) {
 func TestResolveKeepsTMDBNumbersWithoutASource(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	fixture := survivorSecondSeason()
-	f := newAlignedTMDB(t, map[int][]airedFixture{survivorTMDB: fixture})
+	fixture := reefCampSecondSeason()
+	f := newAlignedTMDB(t, map[int][]airedFixture{reefCampTMDB: fixture})
 	e.service.UseTMDB(tmdb.New(f.URL+"/3", f.URL+"/img/", "test", e.users.Settings))
-	listSeries(t, e, survivorIMDb, fixture)
+	listSeries(t, e, reefCampIMDb, fixture)
 	imdbOnly := &fakeAddon{
 		manifest: stremio.Manifest{ID: "imdb", Name: "By IMDb", Version: "1", Types: []string{"series"},
 			Resources: []stremio.Resource{{Name: "meta"}}, IDPrefixes: []string{"tt"}},
 	}
 	e.install(addons.Shared(), imdbOnly)
-	refs := []TitleRef{{Episode: true, IMDb: survivorIMDb, TMDB: survivorTMDB, Season: 2, Number: 9}}
+	refs := []TitleRef{{Episode: true, IMDb: reefCampIMDb, TMDB: reefCampTMDB, Season: 2, Number: 9}}
 	flagged := slices.Clone(refs)
 	flagged[0].TMDBNumbered = true
 	without, err := e.service.Resolve(t.Context(), refs)
@@ -593,14 +593,14 @@ func TestResolveKeepsTMDBNumbersWithoutASource(t *testing.T) {
 	if err != nil || !slices.Equal(with[0], without[0]) || len(with[0]) != 1 || with[0][0].Number != 9 {
 		t.Errorf("TMDB's numbers without a source: %+v %v, want %+v", with, err, without)
 	}
-	if len(f.requests(survivorTMDB)) != 0 || requestsTo(imdbOnly, "meta/") != 0 {
-		t.Errorf("asked TMDB %v, the addon %d times", f.requests(survivorTMDB), requestsTo(imdbOnly, "meta/"))
+	if len(f.requests(reefCampTMDB)) != 0 || requestsTo(imdbOnly, "meta/") != 0 {
+		t.Errorf("asked TMDB %v, the addon %d times", f.requests(reefCampTMDB), requestsTo(imdbOnly, "meta/"))
 	}
 	var kept int
 	if err := e.service.db.QueryRow(t.Context(), `SELECT count(*) FROM episode_alignments`).Scan(&kept); err != nil || kept != 0 {
 		t.Errorf("%d alignments kept %v", kept, err)
 	}
-	if numbering, err := e.service.TMDBNumbering(t.Context(), itemID(titleKey(KindSeries, survivorIMDb))); err != nil ||
+	if numbering, err := e.service.TMDBNumbering(t.Context(), itemID(titleKey(KindSeries, reefCampIMDb))); err != nil ||
 		numbering.toAddon != nil {
 		t.Errorf("numbering without a source: %+v %v", numbering, err)
 	}

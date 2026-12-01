@@ -129,10 +129,10 @@ func TestTheRingKeepsWhatAdministratorsRead(t *testing.T) {
 		},
 		"API key made": func(l *slog.Logger) { l.Info("An API key was made", "app", "Requests", "by", "root") },
 		"identifiers": func(l *slog.Logger) {
-			l.Warn("A stream could not be served", "addon", "Example", "title", "tt0111161", "item", "0123456789abcdef0123456789abcdef", "took", "1.25s")
+			l.Warn("A stream could not be served", "addon", "Example", "title", "tt0120000", "item", "0123456789abcdef0123456789abcdef", "took", "1.25s")
 		},
 		"file": func(l *slog.Logger) {
-			l.Error("A file could not be read", "file", "/media/Movies/Heat (1995)/Heat.mkv", "error", "open /media/Movies/Heat (1995)/Heat.mkv: no such file or directory")
+			l.Error("A file could not be read", "file", "/media/Movies/Kiln (1995)/Kiln.mkv", "error", "open /media/Movies/Kiln (1995)/Kiln.mkv: no such file or directory")
 		},
 		"network share": func(l *slog.Logger) { l.Warn("A folder is away", "folder", "/mnt/share/tv", "address", "//nas/media") },
 		"refused connection": func(l *slog.Logger) {

@@ -155,7 +155,7 @@ func useSettings(s *Service, settings accounts.Settings) {
 	s.settings = func() accounts.Settings { return settings }
 }
 
-var episode = Title{Item: accounts.ID{1}, IMDb: "tt0903747", TMDB: "1396", Season: 1, Episode: 2, Runtime: time.Hour}
+var episode = Title{Item: accounts.ID{1}, IMDb: "tt0910000", TMDB: "1366", Season: 1, Episode: 2, Runtime: time.Hour}
 
 func at(seconds float64) time.Duration { return time.Duration(seconds * float64(time.Second)) }
 
@@ -177,14 +177,14 @@ func TestSegmentsMergeTheDatabasesByPreference(t *testing.T) {
 	d := newDatabases(t)
 	// TheIntroDB has an intro from the start, credits to the end, and
 	// says there is no recap and no preview.
-	d.reply("/media", http.StatusOK, `{"tmdb_id":1396,"type":"tv","season":1,"episode":2,
+	d.reply("/media", http.StatusOK, `{"tmdb_id":1366,"type":"tv","season":1,"episode":2,
 		"intro":[{"start_ms":null,"end_ms":30500}],
 		"recap":[{"start_ms":null,"end_ms":0}],
 		"credits":[{"start_ms":3431000,"end_ms":null}],
 		"preview":[{"start_ms":0,"end_ms":null}]}`)
 	// IntroDB has a recap, an intro and an outro of its own, and a scene
 	// after the credits.
-	d.reply("/segments", http.StatusOK, `{"imdb_id":"tt0903747","media_type":"tv","is_movie":false,"season":1,"episode":2,
+	d.reply("/segments", http.StatusOK, `{"imdb_id":"tt0910000","media_type":"tv","is_movie":false,"season":1,"episode":2,
 		"intro":{"start_ms":40000,"end_ms":70000,"start_sec":40,"end_sec":70,"confidence":1,"submission_count":3},
 		"recap":{"start_ms":0,"end_ms":25000,"start_sec":0,"end_sec":25,"confidence":1,"submission_count":1},
 		"outro":{"start_ms":3400000,"end_ms":3500000,"start_sec":3400,"end_sec":3500,"confidence":1,"submission_count":1},
@@ -202,11 +202,11 @@ func TestSegmentsMergeTheDatabasesByPreference(t *testing.T) {
 	}
 	// An episode is asked by its series' identifiers and its numbers;
 	// TheIntroDB by TMDB identifier, which it prefers, and runtime.
-	if q := d.last("/media"); q.Get("tmdb_id") != "1396" || q.Has("imdb_id") || q.Get("season") != "1" || q.Get("episode") != "2" ||
+	if q := d.last("/media"); q.Get("tmdb_id") != "1366" || q.Has("imdb_id") || q.Get("season") != "1" || q.Get("episode") != "2" ||
 		q.Get("duration_ms") != "3600000" {
 		t.Errorf("TheIntroDB was asked %v", q)
 	}
-	if q := d.last("/segments"); q.Get("imdb_id") != "tt0903747" || q.Get("season") != "1" || q.Get("episode") != "2" || q.Has("is_movie") {
+	if q := d.last("/segments"); q.Get("imdb_id") != "tt0910000" || q.Get("season") != "1" || q.Get("episode") != "2" || q.Has("is_movie") {
 		t.Errorf("IntroDB was asked %v", q)
 	}
 
@@ -227,13 +227,13 @@ func TestMoviesAreAskedAsMovies(t *testing.T) {
 	d := newDatabases(t)
 	d.reply("/media", http.StatusOK, `{"tmdb_id":1,"type":"movie","credits":[{"start_ms":6000000,"end_ms":null}],
 		"preview":[{"start_ms":100000,"end_ms":160000}]}`)
-	d.reply("/segments", http.StatusOK, `{"imdb_id":"tt0111161","media_type":"movie","is_movie":true,"season":0,"episode":0,
+	d.reply("/segments", http.StatusOK, `{"imdb_id":"tt0120000","media_type":"movie","is_movie":true,"season":0,"episode":0,
 		"intro":null,"recap":null,"outro":{"start_ms":5900000,"end_ms":6100000},"post_credits":null}`)
 	s, _ := service(t, d, TheIntroDB, IntroDB)
 	// Without a TMDB identifier, TheIntroDB is asked by IMDb identifier.
 	// The runtime is unknown: the credits lasting until the end cannot be
 	// placed, and IntroDB's outro, which ends, takes their place.
-	movie := Title{Item: accounts.ID{2}, IMDb: "tt0111161"}
+	movie := Title{Item: accounts.ID{2}, IMDb: "tt0120000"}
 	want := []Segment{
 		{Type: Preview, Start: at(100), End: at(160)},
 		{Type: Outro, Start: at(5900), End: at(6100)},
@@ -241,10 +241,10 @@ func TestMoviesAreAskedAsMovies(t *testing.T) {
 	if got := spans(s.Segments(t.Context(), movie)); !slices.Equal(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
-	if q := d.last("/media"); q.Get("imdb_id") != "tt0111161" || q.Has("tmdb_id") || q.Has("season") || q.Has("duration_ms") {
+	if q := d.last("/media"); q.Get("imdb_id") != "tt0120000" || q.Has("tmdb_id") || q.Has("season") || q.Has("duration_ms") {
 		t.Errorf("TheIntroDB was asked %v", q)
 	}
-	if q := d.last("/segments"); q.Get("imdb_id") != "tt0111161" || q.Get("is_movie") != "true" || q.Has("season") {
+	if q := d.last("/segments"); q.Get("imdb_id") != "tt0120000" || q.Get("is_movie") != "true" || q.Has("season") {
 		t.Errorf("IntroDB was asked %v", q)
 	}
 }
@@ -252,7 +252,7 @@ func TestMoviesAreAskedAsMovies(t *testing.T) {
 func TestAnswersAreKeptUntilTheyExpire(t *testing.T) {
 	t.Parallel()
 	d := newDatabases(t)
-	d.reply("/media", http.StatusOK, `{"tmdb_id":1396,"type":"tv","season":1,"episode":2,"intro":[{"start_ms":1000,"end_ms":31000}]}`)
+	d.reply("/media", http.StatusOK, `{"tmdb_id":1366,"type":"tv","season":1,"episode":2,"intro":[{"start_ms":1000,"end_ms":31000}]}`)
 	s, c := service(t, d, TheIntroDB, IntroDB)
 	first := spans(s.Segments(t.Context(), episode))
 	if len(first) != 1 {
@@ -286,7 +286,7 @@ func TestEmptyAnswersCountAsNothingFound(t *testing.T) {
 	t.Parallel()
 	d := newDatabases(t)
 	// IntroDB answers null segments for titles it has no data on.
-	d.reply("/segments", http.StatusOK, `{"imdb_id":"tt0903747","media_type":"tv","is_movie":false,"season":1,"episode":2,
+	d.reply("/segments", http.StatusOK, `{"imdb_id":"tt0910000","media_type":"tv","is_movie":false,"season":1,"episode":2,
 		"intro":null,"recap":null,"outro":null,"post_credits":null}`)
 	s, c := service(t, d, TheIntroDB, IntroDB)
 	if got := spans(s.Segments(t.Context(), episode)); len(got) != 0 {
@@ -303,7 +303,7 @@ func TestAFailingDatabaseLeavesTheOtherAnswering(t *testing.T) {
 	t.Parallel()
 	d := newDatabases(t)
 	d.reply("/media", http.StatusTooManyRequests, `{"error":"Too Many Requests"}`)
-	d.reply("/segments", http.StatusOK, `{"imdb_id":"tt0903747","intro":{"start_ms":40000,"end_ms":70000},"recap":null,"outro":null}`)
+	d.reply("/segments", http.StatusOK, `{"imdb_id":"tt0910000","intro":{"start_ms":40000,"end_ms":70000},"recap":null,"outro":null}`)
 	s, c := service(t, d, TheIntroDB, IntroDB)
 	want := []Segment{{Type: Intro, Start: at(40), End: at(70)}}
 	if got := spans(s.Segments(t.Context(), episode)); !slices.Equal(got, want) {
@@ -351,14 +351,14 @@ func TestNothingIsAskedWithoutDatabasesOrIdentifiers(t *testing.T) {
 	s, _ = service(t, d, TheIntroDB, IntroDB)
 	for _, title := range []Title{
 		{Item: accounts.ID{3}, IMDb: "tt12", TMDB: "abc"},
-		{Item: accounts.ID{4}, IMDb: "tt0903747", Season: 0, Episode: 3},
+		{Item: accounts.ID{4}, IMDb: "tt0910000", Season: 0, Episode: 3},
 	} {
 		if got := spans(s.Segments(t.Context(), title)); got != nil {
 			t.Errorf("%+v: %+v", title, got)
 		}
 	}
 	// IntroDB knows titles by IMDb identifier only.
-	spans(s.Segments(t.Context(), Title{Item: accounts.ID{5}, TMDB: "550"}))
+	spans(s.Segments(t.Context(), Title{Item: accounts.ID{5}, TMDB: "515"}))
 	if a, b := d.calls(); a != 1 || b != 0 {
 		t.Errorf("asked %d and %d times", a, b)
 	}
@@ -370,19 +370,19 @@ const goodKey = "pm-Good4mN2pQrS7tUvWx3yZaB4cD5eF6gH7iJ8kL9mN0oP1qR2sT3uV4wXyZ5a
 // and release. The physical release's gives every segment; of the streaming
 // releases', s2 and s1 give three (s2 the more recent), s3 one, and s0 none.
 var episodeRecords = []string{
-	`{"id":"p1","tmdb_id":1396,"media_type":"tv","season":1,"episode":2,"source":"physical","created":"2026-01-01T00:00:00Z",
+	`{"id":"p1","tmdb_id":1366,"media_type":"tv","season":1,"episode":2,"source":"physical","created":"2026-01-01T00:00:00Z",
 		"intro_start_ms":1000,"intro_end_ms":2000,"credits_start_ms":3000000,"credits_end_ms":3100000,
 		"recap_start_ms":0,"recap_end_ms":500,"preview_start_ms":3500000,"preview_end_ms":3550000}`,
-	`{"id":"s2","tmdb_id":1396,"media_type":"tv","season":1,"episode":2,"source":"streaming","created":"2025-06-01T00:00:00Z",
+	`{"id":"s2","tmdb_id":1366,"media_type":"tv","season":1,"episode":2,"source":"streaming","created":"2025-06-01T00:00:00Z",
 		"intro_start_ms":15000,"intro_end_ms":62000,"credits_start_ms":null,"credits_end_ms":null,
 		"recap_start_ms":0,"recap_end_ms":15000,"preview_start_ms":3540000,"preview_end_ms":3570000}`,
-	`{"id":"s3","tmdb_id":1396,"media_type":"tv","season":1,"episode":2,"source":"streaming","created":"2026-02-01T00:00:00Z",
+	`{"id":"s3","tmdb_id":1366,"media_type":"tv","season":1,"episode":2,"source":"streaming","created":"2026-02-01T00:00:00Z",
 		"intro_start_ms":20000,"intro_end_ms":50000,"credits_start_ms":null,"credits_end_ms":null,
 		"recap_start_ms":null,"recap_end_ms":null,"preview_start_ms":null,"preview_end_ms":null}`,
-	`{"id":"s1","tmdb_id":1396,"media_type":"tv","season":1,"episode":2,"source":"streaming","created":"2024-01-01T00:00:00Z",
+	`{"id":"s1","tmdb_id":1366,"media_type":"tv","season":1,"episode":2,"source":"streaming","created":"2024-01-01T00:00:00Z",
 		"intro_start_ms":10000,"intro_end_ms":40000,"credits_start_ms":null,"credits_end_ms":null,
 		"recap_start_ms":0,"recap_end_ms":10000,"preview_start_ms":3500000,"preview_end_ms":3560000}`,
-	`{"id":"s0","tmdb_id":1396,"media_type":"tv","season":1,"episode":2,"source":"streaming","created":"2026-09-01T00:00:00Z",
+	`{"id":"s0","tmdb_id":1366,"media_type":"tv","season":1,"episode":2,"source":"streaming","created":"2026-09-01T00:00:00Z",
 		"intro_start_ms":null,"intro_end_ms":null,"credits_start_ms":null,"credits_end_ms":null,
 		"recap_start_ms":null,"recap_end_ms":null,"preview_start_ms":null,"preview_end_ms":null}`,
 }
@@ -395,7 +395,7 @@ func skipPage(records ...string) string {
 func TestPublicMetaDBJoinsTheOtherDatabasesByPreference(t *testing.T) {
 	t.Parallel()
 	d := newDatabases(t)
-	d.reply(theIntroDBPath, http.StatusOK, `{"tmdb_id":1396,"type":"tv","season":1,"episode":2,
+	d.reply(theIntroDBPath, http.StatusOK, `{"tmdb_id":1366,"type":"tv","season":1,"episode":2,
 		"intro":[{"start_ms":null,"end_ms":30500}],"recap":[{"start_ms":null,"end_ms":0}],
 		"credits":[{"start_ms":3431000,"end_ms":null}],"preview":[{"start_ms":0,"end_ms":null}]}`)
 	d.reply(publicMetaDBPath, http.StatusOK, skipPage(episodeRecords...))
@@ -414,7 +414,7 @@ func TestPublicMetaDBJoinsTheOtherDatabasesByPreference(t *testing.T) {
 	if got := spans(s.Segments(t.Context(), episode)); !slices.Equal(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
-	if q := d.last(publicMetaDBPath); q.Get("tmdb_id") != "1396" || q.Get("media_type") != "tv" || q.Get("season") != "1" || q.Get("episode") != "2" {
+	if q := d.last(publicMetaDBPath); q.Get("tmdb_id") != "1366" || q.Get("media_type") != "tv" || q.Get("season") != "1" || q.Get("episode") != "2" {
 		t.Errorf("PublicMetaDB was asked %v", q)
 	}
 	if auth := d.publicMetaDB(); !slices.Equal(auth, []string{"Bearer " + goodKey}) {
@@ -484,21 +484,21 @@ func TestPublicMetaDBIsAskedOnlyWithAKey(t *testing.T) {
 func TestPublicMetaDBKnowsTitlesByTMDBIdentifier(t *testing.T) {
 	t.Parallel()
 	d := newDatabases(t)
-	d.reply(publicMetaDBPath, http.StatusOK, skipPage(`{"id":"m1","tmdb_id":550,"media_type":"movie","source":"streaming",
+	d.reply(publicMetaDBPath, http.StatusOK, skipPage(`{"id":"m1","tmdb_id":515,"media_type":"movie","source":"streaming",
 		"created":"2025-01-01T00:00:00Z","intro_start_ms":null,"intro_end_ms":null,
 		"credits_start_ms":7900000,"credits_end_ms":8300000,"recap_start_ms":null,"recap_end_ms":null,
 		"preview_start_ms":null,"preview_end_ms":null}`))
 	s, _ := service(t, d, IntroDB, PublicMetaDB)
 	useKey(s, goodKey)
-	movie := Title{Item: accounts.ID{2}, IMDb: "tt0137523", TMDB: "550"}
+	movie := Title{Item: accounts.ID{2}, IMDb: "tt0140000", TMDB: "515"}
 	if got, want := spans(s.Segments(t.Context(), movie)), []Segment{{Type: Outro, Start: at(7900), End: at(8300)}}; !slices.Equal(got, want) {
 		t.Errorf("movie: got %+v, want %+v", got, want)
 	}
-	if q := d.last(publicMetaDBPath); q.Get("tmdb_id") != "550" || q.Get("media_type") != "movie" || q.Has("season") || q.Has("episode") {
+	if q := d.last(publicMetaDBPath); q.Get("tmdb_id") != "515" || q.Get("media_type") != "movie" || q.Has("season") || q.Has("episode") {
 		t.Errorf("PublicMetaDB was asked %v", q)
 	}
 	// Without a TMDB identifier, only IntroDB is asked.
-	spans(s.Segments(t.Context(), Title{Item: accounts.ID{3}, IMDb: "tt0903747", Season: 1, Episode: 1}))
+	spans(s.Segments(t.Context(), Title{Item: accounts.ID{3}, IMDb: "tt0910000", Season: 1, Episode: 1}))
 	if _, b := d.calls(); b != 2 || len(d.publicMetaDB()) != 1 {
 		t.Errorf("asked IntroDB %d times and PublicMetaDB %d times", b, len(d.publicMetaDB()))
 	}
@@ -510,11 +510,11 @@ func TestTheLatestRecordWinsWithDatesWrittenWithASpace(t *testing.T) {
 	// time. The two records give as many segments: the newer one, m2,
 	// wins although m1 has the smaller identifier.
 	record := func(id, created string, creditsStart int) string {
-		return `{"id":"` + id + `","tmdb_id":550,"media_type":"movie","source":"streaming","created":"` + created + `",
+		return `{"id":"` + id + `","tmdb_id":515,"media_type":"movie","source":"streaming","created":"` + created + `",
 			"intro_start_ms":null,"intro_end_ms":null,"credits_start_ms":` + strconv.Itoa(creditsStart) + `,
 			"credits_end_ms":8300000,"recap_start_ms":null,"recap_end_ms":null,"preview_start_ms":null,"preview_end_ms":null}`
 	}
-	movie := Title{Item: accounts.ID{2}, IMDb: "tt0137523", TMDB: "550"}
+	movie := Title{Item: accounts.ID{2}, IMDb: "tt0140000", TMDB: "515"}
 	want := []Segment{{Type: Outro, Start: at(7950), End: at(8300)}}
 	for _, records := range [][]string{
 		{record("m1", "2025-01-01 00:00:00.000Z", 7900000), record("m2", "2026-03-04 05:06:07.890Z", 7950000)},
@@ -541,8 +541,8 @@ func TestARefusedKeyIsNotAskedWithAgain(t *testing.T) {
 	useKey(s, refused)
 	titles := []Title{
 		episode,
-		{Item: accounts.ID{2}, TMDB: "550"},
-		{Item: accounts.ID{3}, TMDB: "1396", Season: 1, Episode: 3},
+		{Item: accounts.ID{2}, TMDB: "515"},
+		{Item: accounts.ID{3}, TMDB: "1366", Season: 1, Episode: 3},
 	}
 	for _, title := range titles {
 		spans(s.Segments(t.Context(), title))
@@ -599,7 +599,7 @@ func TestARateLimitHoldsForEveryTitle(t *testing.T) {
 	d.limit(publicMetaDBPath, "120")
 	s, c := service(t, d, TheIntroDB, PublicMetaDB)
 	useKey(s, goodKey)
-	movie := Title{Item: accounts.ID{2}, TMDB: "550"}
+	movie := Title{Item: accounts.ID{2}, TMDB: "515"}
 	spans(s.Segments(t.Context(), episode))
 	spans(s.Segments(t.Context(), movie))
 	if asked := len(d.publicMetaDB()); asked != 1 {
@@ -624,10 +624,10 @@ func TestARateLimitHoldsForEveryTitle(t *testing.T) {
 	}
 	// Retry-After may be a date.
 	d.limit(publicMetaDBPath, c.now.Add(10*time.Minute).Format(http.TimeFormat))
-	spans(s.Segments(t.Context(), Title{Item: accounts.ID{3}, TMDB: "1396", Season: 2, Episode: 1}))
-	spans(s.Segments(t.Context(), Title{Item: accounts.ID{4}, TMDB: "1396", Season: 2, Episode: 2}))
+	spans(s.Segments(t.Context(), Title{Item: accounts.ID{3}, TMDB: "1366", Season: 2, Episode: 1}))
+	spans(s.Segments(t.Context(), Title{Item: accounts.ID{4}, TMDB: "1366", Season: 2, Episode: 2}))
 	c.advance(11 * time.Minute)
-	spans(s.Segments(t.Context(), Title{Item: accounts.ID{4}, TMDB: "1396", Season: 2, Episode: 2}))
+	spans(s.Segments(t.Context(), Title{Item: accounts.ID{4}, TMDB: "1366", Season: 2, Episode: 2}))
 	if asked := len(d.publicMetaDB()); asked != 5 {
 		t.Errorf("with a date: asked %d times", asked)
 	}
@@ -638,7 +638,7 @@ func TestTheSavedOrderChangesWhichDatabaseWins(t *testing.T) {
 	d := newDatabases(t)
 	// Each database has an intro of its own; PublicMetaDB also a recap.
 	d.reply(theIntroDBPath, http.StatusOK, `{"intro":[{"start_ms":null,"end_ms":30500}]}`)
-	d.reply(introDBPath, http.StatusOK, `{"imdb_id":"tt0903747","intro":{"start_ms":40000,"end_ms":70000},"recap":null,"outro":null}`)
+	d.reply(introDBPath, http.StatusOK, `{"imdb_id":"tt0910000","intro":{"start_ms":40000,"end_ms":70000},"recap":null,"outro":null}`)
 	d.reply(publicMetaDBPath, http.StatusOK, skipPage(episodeRecords...))
 	s, _ := service(t, d, TheIntroDB, IntroDB, PublicMetaDB)
 	intro := func(order ...string) Segment {
@@ -685,7 +685,7 @@ func TestOnlyTheDatabasesTurnedOnAreAsked(t *testing.T) {
 	t.Parallel()
 	d := newDatabases(t)
 	d.reply(theIntroDBPath, http.StatusOK, `{"intro":[{"start_ms":null,"end_ms":30500}]}`)
-	d.reply(introDBPath, http.StatusOK, `{"imdb_id":"tt0903747","intro":{"start_ms":40000,"end_ms":70000},"recap":null,"outro":null}`)
+	d.reply(introDBPath, http.StatusOK, `{"imdb_id":"tt0910000","intro":{"start_ms":40000,"end_ms":70000},"recap":null,"outro":null}`)
 	d.reply(publicMetaDBPath, http.StatusOK, skipPage(episodeRecords...))
 	s, _ := service(t, d, TheIntroDB, IntroDB, PublicMetaDB)
 	order := []string{PublicMetaDB, TheIntroDB, IntroDB}
@@ -713,7 +713,7 @@ func TestOnlyTheDatabasesTurnedOnAreAsked(t *testing.T) {
 	if s.Asks() {
 		t.Error("asks with every database off")
 	}
-	if got := spans(s.Segments(t.Context(), Title{Item: accounts.ID{9}, IMDb: "tt0111161"})); got != nil {
+	if got := spans(s.Segments(t.Context(), Title{Item: accounts.ID{9}, IMDb: "tt0120000"})); got != nil {
 		t.Errorf("every database off: %+v", got)
 	}
 	if a, b := d.calls(); a != 1 || b != 1 || len(d.publicMetaDB()) != 1 {
@@ -732,7 +732,7 @@ func TestTheIntroDBKeyIsUsedUntilRefused(t *testing.T) {
 	var log strings.Builder
 	s.logger = slog.New(slog.NewTextHandler(&log, nil))
 	want := []Segment{{Type: Intro, Start: 0, End: at(30.5)}}
-	title := func(n byte) Title { return Title{Item: accounts.ID{n}, TMDB: "1396", Season: 1, Episode: int(n)} }
+	title := func(n byte) Title { return Title{Item: accounts.ID{n}, TMDB: "1366", Season: 1, Episode: int(n)} }
 
 	spans(s.Segments(t.Context(), title(1)))
 	const key = "tidb-Accepted"
@@ -838,7 +838,7 @@ func TestTheIntroDBKeyIsCheckedBySubmittingNothing(t *testing.T) {
 // duration asked with, credits shifted to it, a recap never submitted, a
 // preview timed on a release too far from it, and a type Polyfin does not
 // know.
-const skipDBEpisode = `{"imdb_id":"tt0903747","season":1,"episode":2,"segments":{
+const skipDBEpisode = `{"imdb_id":"tt0910000","season":1,"episode":2,"segments":{
 	"intro":{"start_ms":61000,"end_ms":91000,"adjusted":false,"offset_ms":0,"match":"exact","confidence":0.93},
 	"recap":null,
 	"outro":{"start_ms":3420000.4,"end_ms":3540000,"adjusted":true,"offset_ms":-3000,"match":"shifted","confidence":0.8},
@@ -860,7 +860,7 @@ func TestSkipDBGivesItsSegmentsButThoseOutOfRange(t *testing.T) {
 	}
 	// An episode is asked by its series' IMDb identifier, its numbers and
 	// the runtime in seconds, without a key.
-	if q := d.last(skipDBPath); q.Get("imdb_id") != "tt0903747" || q.Get("season") != "1" || q.Get("episode") != "2" ||
+	if q := d.last(skipDBPath); q.Get("imdb_id") != "tt0910000" || q.Get("season") != "1" || q.Get("episode") != "2" ||
 		q.Get("duration") != "3600" || q.Has("tmdb_id") || len(q) != 4 {
 		t.Errorf("SkipDB was asked %v", q)
 	}
@@ -871,15 +871,15 @@ func TestSkipDBGivesItsSegmentsButThoseOutOfRange(t *testing.T) {
 	// A movie is asked without numbers, and without a duration when its
 	// runtime is unknown. Credits without an end last until the end, which
 	// is unknown here; a type confirmed missing (0 to 0) gives nothing.
-	d.reply(skipDBPath, http.StatusOK, `{"imdb_id":"tt0111161","season":null,"episode":null,"segments":{
+	d.reply(skipDBPath, http.StatusOK, `{"imdb_id":"tt0120000","season":null,"episode":null,"segments":{
 		"intro":{"start_ms":0,"end_ms":0,"match":"agnostic","confidence":1},"recap":null,
 		"outro":{"start_ms":6000000,"end_ms":null,"match":"agnostic","confidence":1},
 		"preview":{"start_ms":100000,"end_ms":160000,"match":"agnostic","confidence":0.5}}}`)
-	movie := Title{Item: accounts.ID{2}, IMDb: "tt0111161"}
+	movie := Title{Item: accounts.ID{2}, IMDb: "tt0120000"}
 	if got := spans(s.Segments(t.Context(), movie)); !slices.Equal(got, []Segment{{Type: Preview, Start: at(100), End: at(160)}}) {
 		t.Errorf("movie: %+v", got)
 	}
-	if q := d.last(skipDBPath); q.Get("imdb_id") != "tt0111161" || len(q) != 1 {
+	if q := d.last(skipDBPath); q.Get("imdb_id") != "tt0120000" || len(q) != 1 {
 		t.Errorf("SkipDB was asked %v", q)
 	}
 	movie.Item, movie.Runtime = accounts.ID{3}, 6100*time.Second
@@ -891,7 +891,7 @@ func TestSkipDBGivesItsSegmentsButThoseOutOfRange(t *testing.T) {
 
 	// A title known by its TMDB identifier only is not asked about.
 	before := len(d.authorizations(skipDBPath))
-	if got := spans(s.Segments(t.Context(), Title{Item: accounts.ID{4}, TMDB: "1396", Season: 1, Episode: 2})); got != nil {
+	if got := spans(s.Segments(t.Context(), Title{Item: accounts.ID{4}, TMDB: "1366", Season: 1, Episode: 2})); got != nil {
 		t.Errorf("TMDB only: %+v", got)
 	}
 	if asked := len(d.authorizations(skipDBPath)); asked != before {
@@ -922,7 +922,7 @@ func TestSkipDBTakesItsPlaceInTheOrder(t *testing.T) {
 	if got := spans(s.Segments(t.Context(), episode)); !slices.Equal(got, []Segment{theIntroDB}) {
 		t.Errorf("off: %+v", got)
 	}
-	s.Segments(t.Context(), Title{Item: accounts.ID{5}, IMDb: "tt0903747", Season: 1, Episode: 3})
+	s.Segments(t.Context(), Title{Item: accounts.ID{5}, IMDb: "tt0910000", Season: 1, Episode: 3})
 	if asked := len(d.authorizations(skipDBPath)); asked != 1 {
 		t.Errorf("SkipDB asked %d times", asked)
 	}
@@ -935,7 +935,7 @@ func TestSegmentsTellWhereTheyComeFrom(t *testing.T) {
 	t.Parallel()
 	d := newDatabases(t)
 	d.reply(theIntroDBPath, http.StatusOK, `{"intro":[{"start_ms":null,"end_ms":30500}]}`)
-	d.reply(skipDBPath, http.StatusOK, `{"imdb_id":"tt0903747","season":1,"episode":2,"segments":{
+	d.reply(skipDBPath, http.StatusOK, `{"imdb_id":"tt0910000","season":1,"episode":2,"segments":{
 		"intro":{"start_ms":61000,"end_ms":91000,"match":"exact","confidence":0.93},
 		"outro":{"start_ms":3420000,"end_ms":3540000,"match":"shifted","confidence":0.8},
 		"recap":{"start_ms":0,"end_ms":20000,"match":"exact","confidence":7}}}`)
@@ -980,7 +980,7 @@ func TestSkipDBRateLimitIsWaitedOut(t *testing.T) {
 	d.reply(theIntroDBPath, http.StatusOK, `{"intro":[{"start_ms":null,"end_ms":30500}]}`)
 	d.limit(skipDBPath, "60")
 	s, c := service(t, d, SkipDB, TheIntroDB)
-	other := Title{Item: accounts.ID{6}, IMDb: "tt0903747", Season: 1, Episode: 3}
+	other := Title{Item: accounts.ID{6}, IMDb: "tt0910000", Season: 1, Episode: 3}
 	// Limited, SkipDB leaves TheIntroDB's intro, and is asked about no
 	// other title until Retry-After ends; TheIntroDB is not held back.
 	if got := spans(s.Segments(t.Context(), episode)); !slices.Equal(got, []Segment{{Type: Intro, Start: 0, End: at(30.5)}}) {
@@ -1016,7 +1016,7 @@ func TestSkipDBRateLimitIsWaitedOut(t *testing.T) {
 // introSkips is PublicMetaDB's answer of one record, timed on a streaming
 // release, giving an intro ending at seconds.
 func introSkips(seconds int) string {
-	return skipPage(`{"id":"r1","tmdb_id":1396,"media_type":"tv","source":"streaming","created":"2026-01-01T00:00:00Z",
+	return skipPage(`{"id":"r1","tmdb_id":1366,"media_type":"tv","source":"streaming","created":"2026-01-01T00:00:00Z",
 		"intro_start_ms":0,"intro_end_ms":` + strconv.Itoa(seconds*1000) + `,"credits_start_ms":null,"credits_end_ms":null,
 		"recap_start_ms":null,"recap_end_ms":null,"preview_start_ms":null,"preview_end_ms":null}`)
 }
@@ -1034,7 +1034,7 @@ func TestTMDBsNumbersAreSetOnlyWhenTheyDiffer(t *testing.T) {
 			t.Errorf("TMDB's S%dE%d %v: %v, want %v", c.season, c.number, c.ok, got, c.want)
 		}
 	}
-	movie := Title{Item: accounts.ID{2}, TMDB: "550"}
+	movie := Title{Item: accounts.ID{2}, TMDB: "515"}
 	if movie.SetTMDBNumbers(0, 0, false); movie.TMDBEpisode != 0 {
 		t.Errorf("a movie got TMDB's number %d", movie.TMDBEpisode)
 	}
@@ -1100,7 +1100,7 @@ func TestPublicMetaDBAnswersNeverMixTwoEpisodes(t *testing.T) {
 
 	// Answers kept before the numbers asked with were written were asked
 	// with the episode's own: they are given for those only.
-	legacy := Title{Item: accounts.ID{9}, IMDb: "tt0903747", TMDB: "1396", Season: 1, Episode: 4, Runtime: time.Hour}
+	legacy := Title{Item: accounts.ID{9}, IMDb: "tt0910000", TMDB: "1366", Season: 1, Episode: 4, Runtime: time.Hour}
 	if _, err := s.db.Exec(t.Context(), `INSERT INTO media_segments (item_id, answers) VALUES ($1, $2)`, legacy.Item,
 		`{"publicmetadb":{"marks":[{"type":"Intro","start_ms":0,"end_ms":14000}],"expires":"`+
 			c.now.Add(24*time.Hour).Format(time.RFC3339)+`"}}`); err != nil {

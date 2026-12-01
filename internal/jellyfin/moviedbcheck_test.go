@@ -22,8 +22,8 @@ import (
 )
 
 // checkedTMDB is a fake TMDB whose find gives the series of two IMDb
-// identifiers: "The Last of Us" (tt3581920) is its series 100088, "IT"
-// (1990, tt0099864) its series 19614. It answers 404 to anything else,
+// identifiers: "The Far Meadow" (tt3600000) is its series 100100, "VEX"
+// (1990, tt0100000) its series 19191. It answers 404 to anything else,
 // and records the paths asked.
 type checkedTMDB struct {
 	*httptest.Server
@@ -33,7 +33,7 @@ type checkedTMDB struct {
 
 func newCheckedTMDB(t *testing.T) *checkedTMDB {
 	t.Helper()
-	series := map[string]int{"tt3581920": 100088, "tt0099864": 19614}
+	series := map[string]int{"tt3600000": 100100, "tt0100000": 19191}
 	f := &checkedTMDB{}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -62,9 +62,9 @@ func (f *checkedTMDB) requests() []string {
 }
 
 // checkedAddon serves, for "tt" identifiers only, descriptions trimmed
-// from a metadata addon's, whose moviedb_id is wrong: "The Last of Us"
-// gives 502119, which TMDB does not know as its series, and "IT" (1990)
-// gives 113981, another show's.
+// from a metadata addon's, whose moviedb_id is wrong: "The Far Meadow"
+// gives 505050, which TMDB does not know as its series, and "VEX" (1990)
+// gives 113311, another show's.
 func checkedAddon(t *testing.T) string {
 	t.Helper()
 	videos := func(id string) string {
@@ -72,10 +72,10 @@ func checkedAddon(t *testing.T) string {
 			{"id":"%[1]s:1:2","title":"%[1]s two","season":1,"episode":2,"released":"2001-01-08T00:00:00.000Z"}]`, id)
 	}
 	metas := map[string]string{
-		"series/tt3581920": `{"id":"tt3581920","imdb_id":"tt3581920","type":"series","name":"The Last of Us","releaseInfo":"2023-",
-			"moviedb_id":502119,"videos":` + videos("tt3581920") + `}`,
-		"series/tt0099864": `{"id":"tt0099864","imdb_id":"tt0099864","type":"series","name":"IT","releaseInfo":"1990",
-			"moviedb_id":113981,"videos":` + videos("tt0099864") + `}`,
+		"series/tt3600000": `{"id":"tt3600000","imdb_id":"tt3600000","type":"series","name":"The Far Meadow","releaseInfo":"2023-",
+			"moviedb_id":505050,"videos":` + videos("tt3600000") + `}`,
+		"series/tt0100000": `{"id":"tt0100000","imdb_id":"tt0100000","type":"series","name":"VEX","releaseInfo":"1990",
+			"moviedb_id":113311,"videos":` + videos("tt0100000") + `}`,
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.EscapedPath()
@@ -85,7 +85,7 @@ func checkedAddon(t *testing.T) string {
 				"resources":["catalog","meta"],"catalogs":[{"type":"series","id":"shows","name":"Shows"}]}`)
 			return
 		case "/catalog/series/shows.json":
-			_, _ = io.WriteString(w, `{"metas":[`+metas["series/tt3581920"]+`,`+metas["series/tt0099864"]+`]}`)
+			_, _ = io.WriteString(w, `{"metas":[`+metas["series/tt3600000"]+`,`+metas["series/tt0100000"]+`]}`)
 			return
 		}
 		if meta, ok := metas[strings.TrimSuffix(strings.TrimPrefix(path, "/meta/"), ".json")]; ok {
@@ -193,9 +193,9 @@ func (e checkedEnv) page(t *testing.T, name string) (map[string]string, []string
 
 // While a TMDB key is saved, a series whose description gives a wrong
 // TMDB identifier as moviedb_id shows TMDB's once checked, on its page
-// and in its link: "The Last of Us", whose 502119 TMDB does not know as
-// its series, shows 100088, and "IT" (1990), whose 113981 is another
-// show's, shows 19614. Each was checked by one request to TMDB's find.
+// and in its link: "The Far Meadow", whose 505050 TMDB does not know as
+// its series, shows 100100, and "VEX" (1990), whose 113311 is another
+// show's, shows 19191. Each was checked by one request to TMDB's find.
 func TestAppsSeeCheckedMoviedbIdentifiers(t *testing.T) {
 	t.Parallel()
 	e := newCheckedEnv(t, "k3y")
@@ -204,10 +204,10 @@ func TestAppsSeeCheckedMoviedbIdentifiers(t *testing.T) {
 		ids  map[string]string
 		urls []string
 	}{
-		"The Last of Us": {map[string]string{"Imdb": "tt3581920", "Tmdb": "100088"},
-			[]string{"https://www.imdb.com/title/tt3581920", "https://www.themoviedb.org/tv/100088"}},
-		"IT": {map[string]string{"Imdb": "tt0099864", "Tmdb": "19614"},
-			[]string{"https://www.imdb.com/title/tt0099864", "https://www.themoviedb.org/tv/19614"}},
+		"The Far Meadow": {map[string]string{"Imdb": "tt3600000", "Tmdb": "100100"},
+			[]string{"https://www.imdb.com/title/tt3600000", "https://www.themoviedb.org/tv/100100"}},
+		"VEX": {map[string]string{"Imdb": "tt0100000", "Tmdb": "19191"},
+			[]string{"https://www.imdb.com/title/tt0100000", "https://www.themoviedb.org/tv/19191"}},
 	} {
 		ids, urls := e.page(t, name)
 		if fmt.Sprint(ids) != fmt.Sprint(want.ids) {
@@ -219,14 +219,14 @@ func TestAppsSeeCheckedMoviedbIdentifiers(t *testing.T) {
 	}
 	finds := slices.DeleteFunc(e.tmdb.requests(), func(path string) bool { return !strings.HasPrefix(path, "/3/find/") })
 	slices.Sort(finds)
-	if !slices.Equal(finds, []string{"/3/find/tt0099864", "/3/find/tt3581920"}) {
+	if !slices.Equal(finds, []string{"/3/find/tt0100000", "/3/find/tt3600000"}) {
 		t.Errorf("TMDB's find was asked %v", finds)
 	}
 }
 
 // The tracking services hear of a series whose moviedb_id was wrong by
 // TMDB's identifier once checked: PublicMetaDB is told of an episode of
-// "The Last of Us" as one of TMDB's series 100088, not 502119.
+// "The Far Meadow" as one of TMDB's series 100100, not 505050.
 func TestTrackingServicesHearOfCheckedMoviedbIdentifiers(t *testing.T) {
 	t.Parallel()
 	fakes := newTrackerFakes(t)
@@ -243,7 +243,7 @@ func TestTrackingServicesHearOfCheckedMoviedbIdentifiers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	id := e.episodes["The Last of Us"]
+	id := e.episodes["The Far Meadow"]
 	if status, body := e.call(http.MethodPost, "/UserPlayedItems/"+id, app("tv", e.token), nil); status != http.StatusOK {
 		t.Fatalf("marking %s played: %d %s", id, status, body)
 	}
@@ -253,8 +253,8 @@ func TestTrackingServicesHearOfCheckedMoviedbIdentifiers(t *testing.T) {
 	}
 	slices.Sort(got)
 	want := []string{
-		`POST /mdblist/sync/watched {"shows":[{"ids":{"imdb":"tt3581920","tmdb":100088},"seasons":[{"episodes":[{"number":2}],"number":1}]}]}`,
-		`POST /publicmetadb/api/external/watched {"episode":2,"media_type":"tv","season":1,"tmdb_id":100088}`,
+		`POST /mdblist/sync/watched {"shows":[{"ids":{"imdb":"tt3600000","tmdb":100100},"seasons":[{"episodes":[{"number":2}],"number":1}]}]}`,
+		`POST /publicmetadb/api/external/watched {"episode":2,"media_type":"tv","season":1,"tmdb_id":100100}`,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("sent:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -267,7 +267,7 @@ func TestTrackingServicesHearOfCheckedMoviedbIdentifiers(t *testing.T) {
 func TestMoviedbIdentifiersWithoutAKeyAreNotChecked(t *testing.T) {
 	t.Parallel()
 	e := newCheckedEnv(t, "")
-	for name, want := range map[string]string{"The Last of Us": "502119", "IT": "113981"} {
+	for name, want := range map[string]string{"The Far Meadow": "505050", "VEX": "113311"} {
 		ids, urls := e.page(t, name)
 		if ids["Tmdb"] != want || !slices.Contains(urls, "https://www.themoviedb.org/tv/"+want) {
 			t.Errorf("%s: provider identifiers %v, links %v, want the TMDB identifier %s", name, ids, urls, want)

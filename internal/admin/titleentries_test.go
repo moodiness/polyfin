@@ -83,7 +83,7 @@ func (v *entriesVersions) AskVersionsAgain(_ context.Context, _, _ accounts.User
 func newEntriesProvider(t *testing.T) string {
 	t.Helper()
 	episode := func(id string, number int) map[string]any {
-		return map[string]any{"id": id, "episode_num": number, "season": 1, "title": "Severance - Episode", "container_extension": "mkv"}
+		return map[string]any{"id": id, "episode_num": number, "season": 1, "title": "Quiet Floor - Episode", "container_extension": "mkv"}
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
@@ -99,8 +99,8 @@ func newEntriesProvider(t *testing.T) string {
 			answer = []any{map[string]any{"category_id": "3", "category_name": "4K Series"}, map[string]any{"category_id": "4", "category_name": "Series"}}
 		case "get_series":
 			answer = []any{
-				map[string]any{"name": "Severance 4K", "series_id": "81", "category_id": "3", "tmdb": "95396", "last_modified": "1"},
-				map[string]any{"name": "Severance", "series_id": "82", "category_id": "4", "tmdb": "95396", "last_modified": "1"}}
+				map[string]any{"name": "Quiet Floor 4K", "series_id": "81", "category_id": "3", "tmdb": "95959", "last_modified": "1"},
+				map[string]any{"name": "Quiet Floor", "series_id": "82", "category_id": "4", "tmdb": "95959", "last_modified": "1"}}
 		case "get_series_info":
 			episodes := []any{episode("8101", 1), episode("8102", 2)}
 			if query.Get("series_id") == "82" {

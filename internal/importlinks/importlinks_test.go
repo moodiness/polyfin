@@ -19,24 +19,24 @@ import (
 func TestParseReadsIdentifiersAndAddresses(t *testing.T) {
 	t.Parallel()
 	for input, want := range map[string]Target{
-		"tt0111161":                             {IMDb: "tt0111161"},
-		" TT0111161 ":                           {IMDb: "tt0111161"},
-		"tmdb:278":                              {TMDB: 278},
-		"278":                                   {TMDB: 278},
-		"https://www.imdb.com/title/tt0903747/": {IMDb: "tt0903747"},
-		"imdb.com/title/tt0903747/episodes/?season=2":             {IMDb: "tt0903747"},
-		"https://m.imdb.com/fr/title/tt0111161/?ref_=nv_sr":       {IMDb: "tt0111161"},
-		"https://www.themoviedb.org/movie/278-harbor-lights":      {TMDB: 278, Kind: KindMovie},
-		"https://www.themoviedb.org/tv/1396-night-shift/season/2": {TMDB: 1396, Kind: KindSeries},
-		"http://themoviedb.org/tv/1396?language=fr":               {TMDB: 1396, Kind: KindSeries},
-		"www.themoviedb.org/movie/550":                            {TMDB: 550, Kind: KindMovie},
+		"tt0120000":                             {IMDb: "tt0120000"},
+		" TT0120000 ":                           {IMDb: "tt0120000"},
+		"tmdb:313":                              {TMDB: 313},
+		"313":                                   {TMDB: 313},
+		"https://www.imdb.com/title/tt0910000/": {IMDb: "tt0910000"},
+		"imdb.com/title/tt0910000/episodes/?season=2":             {IMDb: "tt0910000"},
+		"https://m.imdb.com/fr/title/tt0120000/?ref_=nv_sr":       {IMDb: "tt0120000"},
+		"https://www.themoviedb.org/movie/313-harbor-lights":      {TMDB: 313, Kind: KindMovie},
+		"https://www.themoviedb.org/tv/1366-night-shift/season/2": {TMDB: 1366, Kind: KindSeries},
+		"http://themoviedb.org/tv/1366?language=fr":               {TMDB: 1366, Kind: KindSeries},
+		"www.themoviedb.org/movie/515":                            {TMDB: 515, Kind: KindMovie},
 	} {
 		if got, err := Parse(input); err != nil || got != want {
 			t.Errorf("%q: %+v %v, want %+v", input, got, err, want)
 		}
 	}
-	for _, input := range []string{"", "tt", "0", "tmdb:", "tmdb:-3", "kitsu:12", "https://www.imdb.com/name/nm0000151/",
-		"https://www.themoviedb.org/person/287", "https://example.com/title/tt0111161/", "ftp://imdb.com/title/tt0111161/",
+	for _, input := range []string{"", "tt", "0", "tmdb:", "tmdb:-3", "kitsu:12", "https://www.imdb.com/name/nm9000151/",
+		"https://www.themoviedb.org/person/298", "https://example.com/title/tt0120000/", "ftp://imdb.com/title/tt0120000/",
 		"https://www.themoviedb.org/collection/10"} {
 		if got, err := Parse(input); !errors.Is(err, ErrInvalidTarget) {
 			t.Errorf("%q: %+v %v", input, got, err)
@@ -139,9 +139,9 @@ func setup(t *testing.T) harness {
 		t.Fatal(err)
 	}
 	f := &titles{
-		kinds: map[string]library.Kind{"tt0111161": library.KindMovie, "tt0903747": library.KindSeries},
-		tmdb:  map[string]string{"movie:278": "tt0111161", "series:1396": "tt0903747"},
-		names: map[string]string{"tt0111161": "Harbor Lights", "tt0903747": "Night Shift"},
+		kinds: map[string]library.Kind{"tt0120000": library.KindMovie, "tt0910000": library.KindSeries},
+		tmdb:  map[string]string{"movie:313": "tt0120000", "series:1366": "tt0910000"},
+		names: map[string]string{"tt0120000": "Harbor Lights", "tt0910000": "Night Shift"},
 	}
 	data := userdata.New(pool)
 	store := New(Options{DB: pool, Settings: users.Settings, Titles: f, UserData: data, Watchlist: watchlisttest.Store(pool)})
@@ -185,7 +185,7 @@ func TestALinkAppliesWhatWasKeptAtOnce(t *testing.T) {
 	}
 
 	// A series for a movie, a movie for an episode's series: refused.
-	for key, input := range map[string]string{"tmdb:9999": "https://www.themoviedb.org/tv/1396", "kitsu:1": "tt0111161"} {
+	for key, input := range map[string]string{"tmdb:9999": "https://www.themoviedb.org/tv/1366", "kitsu:1": "tt0120000"} {
 		if _, err := h.Link(t.Context(), h.user, h.user, "nuvio", key, input); !errors.Is(err, ErrKindMismatch) {
 			t.Errorf("%s to %s: %v", key, input, err)
 		}
@@ -196,40 +196,40 @@ func TestALinkAppliesWhatWasKeptAtOnce(t *testing.T) {
 	if _, err := h.Link(t.Context(), h.user, h.user, "nuvio", "tmdb:9999", "not an id"); !errors.Is(err, ErrInvalidTarget) {
 		t.Errorf("invalid: %v", err)
 	}
-	if _, err := h.Link(t.Context(), h.user, h.user, "stremio", "tmdb:9999", "tt0111161"); !errors.Is(err, ErrUnknownEntry) {
+	if _, err := h.Link(t.Context(), h.user, h.user, "stremio", "tmdb:9999", "tt0120000"); !errors.Is(err, ErrUnknownEntry) {
 		t.Errorf("another source: %v", err)
 	}
-	if d := h.data1(t, "tt0111161"); d.Played {
+	if d := h.data1(t, "tt0120000"); d.Played {
 		t.Fatalf("a refused link applied: %+v", d)
 	}
 
-	link, err := h.Link(t.Context(), h.user, h.user, "nuvio", "tmdb:9999", "278")
-	if err != nil || link.IMDb != "tt0111161" || link.TMDB != 278 || link.Name != "Harbor Lights" || link.Year != 1994 ||
+	link, err := h.Link(t.Context(), h.user, h.user, "nuvio", "tmdb:9999", "313")
+	if err != nil || link.IMDb != "tt0120000" || link.TMDB != 313 || link.Name != "Harbor Lights" || link.Year != 1994 ||
 		link.LinkedBy == nil || *link.LinkedBy != h.user || link.LinkedByName != "alice" {
 		t.Fatalf("movie link: %+v %v", link, err)
 	}
-	if d := h.data1(t, "tt0111161"); !d.Played || d.PlayCount != 3 || d.LastPlayed == nil || !d.LastPlayed.Equal(played) ||
+	if d := h.data1(t, "tt0120000"); !d.Played || d.PlayCount != 3 || d.LastPlayed == nil || !d.LastPlayed.Equal(played) ||
 		d.Rating == nil || *d.Rating != 8 {
 		t.Errorf("movie data: %+v", d)
 	}
-	if _, err := h.Link(t.Context(), h.user, h.user, "nuvio", "kitsu:1", "https://www.imdb.com/title/tt0903747/"); err != nil {
+	if _, err := h.Link(t.Context(), h.user, h.user, "nuvio", "kitsu:1", "https://www.imdb.com/title/tt0910000/"); err != nil {
 		t.Fatal(err)
 	}
-	if d := h.data1(t, "tt0903747:2:4"); !d.Played {
+	if d := h.data1(t, "tt0910000:2:4"); !d.Played {
 		t.Errorf("episode 4: %+v", d)
 	}
-	if d := h.data1(t, "tt0903747:2:5"); d.Played || d.Position != 20*time.Minute || d.Runtime != 40*time.Minute {
+	if d := h.data1(t, "tt0910000:2:5"); d.Played || d.Position != 20*time.Minute || d.Runtime != 40*time.Minute {
 		t.Errorf("episode 5: %+v", d)
 	}
 	// The series is on the watchlist, which shows it once its episodes
 	// are no longer started.
 	var lists []string
 	if err := h.db.QueryRow(t.Context(), `SELECT array_agg(list) FROM watchlist WHERE user_id = $1 AND item_id = $2`, h.user,
-		itemID("tt0903747")).Scan(&lists); err != nil || len(lists) != 1 || lists[0] != watchlist.Import {
+		itemID("tt0910000")).Scan(&lists); err != nil || len(lists) != 1 || lists[0] != watchlist.Import {
 		t.Errorf("watchlist: %v %v", lists, err)
 	}
 	// The peer's entry of the same key is theirs: nothing of it applied.
-	if got, err := h.data.Get(t.Context(), h.peer, []accounts.ID{itemID("tt0111161")}); err != nil || got[itemID("tt0111161")].Played {
+	if got, err := h.data.Get(t.Context(), h.peer, []accounts.ID{itemID("tt0120000")}); err != nil || got[itemID("tt0120000")].Played {
 		t.Errorf("peer: %+v %v", got, err)
 	}
 
@@ -242,7 +242,7 @@ func TestALinkAppliesWhatWasKeptAtOnce(t *testing.T) {
 		t.Fatalf("linked: %+v %v", linked, err)
 	}
 	if ref, ok := linked.Ref("kitsu:1", Label{Kind: KindEpisode, Season: 3, Episode: 1}); !ok ||
-		ref != (library.TitleRef{Episode: true, IMDb: "tt0903747", Season: 3, Number: 1, Name: "Night Shift"}) {
+		ref != (library.TitleRef{Episode: true, IMDb: "tt0910000", Season: 3, Number: 1, Name: "Night Shift"}) {
 		t.Errorf("episode ref: %+v %v", ref, ok)
 	}
 	if _, ok := linked.Ref("kitsu:1", Label{Kind: KindMovie}); ok {
@@ -268,7 +268,7 @@ func TestALinkAppliesWhatWasKeptAtOnce(t *testing.T) {
 	if linked, err := h.Linked(t.Context(), h.user, "nuvio"); err != nil || len(linked) != 1 {
 		t.Errorf("linked after removal: %+v %v", linked, err)
 	}
-	if d := h.data1(t, "tt0111161"); !d.Played {
+	if d := h.data1(t, "tt0120000"); !d.Played {
 		t.Errorf("unlinking took back: %+v", d)
 	}
 	if err := h.Save(t.Context(), h.user, "nuvio", nil, true); err != nil {

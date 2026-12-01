@@ -67,17 +67,17 @@ func TestGroupEpisodesAreMatchedByNumber(t *testing.T) {
 func TestGroupVersionsAreLabelledApart(t *testing.T) {
 	t.Parallel()
 	versions := []groupVersion{
-		{title: Title{Key: "1", Name: "Dune", Category: "4K"}, quality: "4K"},
-		{title: Title{Key: "2", Name: "Dune", Category: "Movies"}, quality: "FHD"},
-		{title: Title{Key: "3", Name: "Dune Part One", Category: "Movies"}, quality: "FHD"},
-		{title: Title{Key: "4", Name: "Dune", Category: ""}, quality: ""},
-		{title: Title{Key: "5", Name: "Dune", Category: ""}, quality: ""},
+		{title: Title{Key: "1", Name: "Mesa", Category: "4K"}, quality: "4K"},
+		{title: Title{Key: "2", Name: "Mesa", Category: "Movies"}, quality: "FHD"},
+		{title: Title{Key: "3", Name: "Mesa Part One", Category: "Movies"}, quality: "FHD"},
+		{title: Title{Key: "4", Name: "Mesa", Category: ""}, quality: ""},
+		{title: Title{Key: "5", Name: "Mesa", Category: ""}, quality: ""},
 	}
 	var got []string
 	for _, s := range labelled(versions) {
 		got = append(got, s.Description)
 	}
-	want := []string{"4K · 4K", "FHD · Movies · Dune", "FHD · Movies · Dune Part One", "#4", "#5"}
+	want := []string{"4K · 4K", "FHD · Movies · Mesa", "FHD · Movies · Mesa Part One", "#4", "#5"}
 	if !slices.Equal(got, want) {
 		t.Errorf("labels %q, want %q", got, want)
 	}
@@ -140,10 +140,10 @@ func TestTitleGroupsFollowTheListAndTheAdministrator(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
 	p := newGroupsProvider(t)
-	p.set("51", "EN - Dune (2021) 4K", "A", "438631")
-	p.set("52", "EN - Dune (2021) FHD", "B", "438631")
-	p.set("53", "EN - Dune (2021) HD", "B", "438631")
-	p.set("54", "EN - Arrival (2016)", "B", "329865")
+	p.set("51", "EN - Mesa (2021) 4K", "A", "434343")
+	p.set("52", "EN - Mesa (2021) FHD", "B", "434343")
+	p.set("53", "EN - Mesa (2021) HD", "B", "434343")
+	p.set("54", "EN - Landfall (2016)", "B", "323232")
 	on := true
 	source := must(e.service.Add(ctx, addons.Shared(), NewSource{Name: "Box", Account: Account{Kind: addons.KindXtream, Server: p.url,
 		Username: "user", Password: "secret"}, Options: &OptionsPatch{Movies: &on, TitleVersions: &on, VODLibraries: new(LibrariesByGroup)}},
@@ -157,7 +157,7 @@ func TestTitleGroupsFollowTheListAndTheAdministrator(t *testing.T) {
 		}
 		return ids
 	}
-	if a, b := listed("4K Movies"), listed("Movies"); !slices.Equal(a, []string{"vod:51 Dune"}) || !slices.Equal(b, []string{"vod:54 Arrival"}) {
+	if a, b := listed("4K Movies"), listed("Movies"); !slices.Equal(a, []string{"vod:51 Mesa"}) || !slices.Equal(b, []string{"vod:54 Landfall"}) {
 		t.Errorf("catalogs: %q and %q", a, b)
 	}
 	if c := must(e.service.vodCounts(ctx, source)); c.Movies != 4 || c.ShownMovies != 2 {
@@ -192,7 +192,7 @@ func TestTitleGroupsFollowTheListAndTheAdministrator(t *testing.T) {
 	if err := e.service.KeepApart(ctx, source, typeMovie, "51", true); err != nil {
 		t.Fatal(err)
 	}
-	if a, b := listed("4K Movies"), listed("Movies"); !slices.Equal(a, []string{"vod:51 Dune"}) || !slices.Equal(b, []string{"vod:52 Dune", "vod:54 Arrival"}) {
+	if a, b := listed("4K Movies"), listed("Movies"); !slices.Equal(a, []string{"vod:51 Mesa"}) || !slices.Equal(b, []string{"vod:52 Mesa", "vod:54 Landfall"}) {
 		t.Errorf("catalogs once the leader is kept apart: %q and %q", a, b)
 	}
 	data := must(store.Get(ctx, member.ID, []accounts.ID{item("51"), item("52")}))
@@ -210,11 +210,11 @@ func TestTitleGroupsFollowTheListAndTheAdministrator(t *testing.T) {
 
 	// Another TMDB id: the title leaves its group, which lasts with its
 	// leader alone.
-	p.set("53", "EN - Dune (2021) HD", "B", "1")
+	p.set("53", "EN - Mesa (2021) HD", "B", "1")
 	if err := e.service.Refresh(ctx, addons.Shared(), source, false); err != nil {
 		t.Fatal(err)
 	}
-	if b := listed("Movies"); !slices.Equal(b, []string{"vod:52 Dune", "vod:53 Dune", "vod:54 Arrival"}) {
+	if b := listed("Movies"); !slices.Equal(b, []string{"vod:52 Mesa", "vod:53 Mesa", "vod:54 Landfall"}) {
 		t.Errorf("catalog once a TMDB id changed: %q", b)
 	}
 	if s := must(e.service.Streams(ctx, source, titleID(source, typeMovie, "52"))); len(s) != 1 {

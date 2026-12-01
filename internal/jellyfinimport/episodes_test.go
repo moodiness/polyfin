@@ -56,12 +56,12 @@ func releasedTogether(season, first, count int, day string, addonSeason int) []p
 	return episodes
 }
 
-// The report's series: Lupin as TMDB numbers it, against the addon's
+// The report's series: Corvin as TMDB numbers it, against the addon's
 // parts; a season the source splits as TheTVDB does, the addon not;
-// Survivor's second season, of which the addon leaves out the eighth; a
+// Reef Camp's second season, of which the addon leaves out the eighth; a
 // series the source shows in DVD order, where the second and third
 // swap; and one numbered alike.
-func lupinEpisodes() []placedEpisode {
+func corvinEpisodes() []placedEpisode {
 	return slices.Concat(releasedTogether(1, 1, 5, "2021-01-08", 1), releasedTogether(1, 6, 5, "2021-06-11", 2),
 		releasedTogether(2, 1, 7, "2023-10-05", 3), releasedTogether(3, 1, 8, "2026-10-23", 4))
 }
@@ -71,12 +71,12 @@ func splitEpisodes() []placedEpisode {
 		weeklyEpisodes(3, 8, "2016-09-04", 2, 1))
 }
 
-func survivorEpisodes() []placedEpisode {
+func reefCampEpisodes() []placedEpisode {
 	second := weeklyEpisodes(2, 17, "2001-01-28", 2, 1)
 	for i := range second {
 		switch e := &second[i]; {
 		case e.number == 8:
-			e.addonSeason, e.addonNumber, e.name = 0, 0, "Back from the Outback"
+			e.addonSeason, e.addonNumber, e.name = 0, 0, "Back from the Reef"
 		case e.number > 8:
 			e.addonNumber--
 		}
@@ -99,9 +99,9 @@ type placedSeries struct {
 
 func placedFixtures() []placedSeries {
 	return []placedSeries{
-		{"s-lupin", "tt2531336", "Lupin", lupinEpisodes()},
+		{"s-corvin", "tt2500000", "Corvin", corvinEpisodes()},
 		{"s-split", "tt0001200", "Split", splitEpisodes()},
-		{"s-survivor", "tt0239195", "Survivor", survivorEpisodes()},
+		{"s-reef-camp", "tt0300000", "Reef Camp", reefCampEpisodes()},
 		{"s-dvd", "tt0000600", "On DVD", dvdEpisodes()},
 		{"s-alike", "tt0000400", "Alike", weeklyEpisodes(1, 8, "2021-02-07", 1, 1)},
 	}
@@ -183,9 +183,9 @@ type placedPlay struct {
 }
 
 var placedPlays = []placedPlay{
-	{"s-lupin", 1, 8, 2, 3}, {"s-lupin", 2, 1, 3, 1},
+	{"s-corvin", 1, 8, 2, 3}, {"s-corvin", 2, 1, 3, 1},
 	{"s-split", 2, 3, 1, 13}, {"s-split", 3, 1, 2, 1},
-	{"s-survivor", 2, 10, 2, 9}, {"s-survivor", 2, 8, 0, 0},
+	{"s-reef-camp", 2, 10, 2, 9}, {"s-reef-camp", 2, 8, 0, 0},
 	{"s-dvd", 1, 2, 1, 3},
 	{"s-alike", 1, 4, 1, 4},
 }
@@ -193,7 +193,7 @@ var placedPlays = []placedPlay{
 // A Jellyfin or Emby server's episodes are placed among the addon's: by
 // their own TMDB identifiers, else by the day they aired, rounded, and
 // their names, against the episodes the server holds of each series,
-// read once per series. Survivor's episode the addon leaves out is kept
+// read once per series. Reef Camp's episode the addon leaves out is kept
 // not found, never marked on another, and no episode the addon does not
 // list is made up.
 func TestServerEpisodesArePlacedAmongTheAddons(t *testing.T) {
@@ -231,7 +231,7 @@ func TestServerEpisodesArePlacedAmongTheAddons(t *testing.T) {
 			if got := status.Users[0]; status.State != StateDone || got.Played != 7 || got.UnmatchedCount != 1 {
 				t.Errorf("import: %+v", status)
 			}
-			if reasons := h.keptReasons(t, alice.ID, kind); len(reasons) != 1 || reasons["Survivor s2e8"] != ReasonEpisodeNotPlaced {
+			if reasons := h.keptReasons(t, alice.ID, kind); len(reasons) != 1 || reasons["Reef Camp s2e8"] != ReasonEpisodeNotPlaced {
 				t.Errorf("kept: %+v", reasons)
 			}
 			checkPlaced(t, h, alice.ID, fixtures)
@@ -312,19 +312,19 @@ func TestALinkPlacesEpisodesAsTheImportDoes(t *testing.T) {
 	alice := h.user(t, "alice")
 	fixtures := placedFixtures()
 	serveDescriptions(t, h, fixtures)
-	lupin, survivor := fixtures[0], fixtures[2]
-	// The source knows Lupin by a TVDB identifier only, which no addon
+	corvin, reefCamp := fixtures[0], fixtures[2]
+	// The source knows Corvin by a TVDB identifier only, which no addon
 	// describes.
-	lupin.id = "s-lupin-tvdb"
-	h.f.series = map[string]map[string]string{lupin.id: {"Tvdb": "999999"}, survivor.id: {"Imdb": survivor.imdb}}
+	corvin.id = "s-corvin-tvdb"
+	h.f.series = map[string]map[string]string{corvin.id: {"Tvdb": "999999"}, reefCamp.id: {"Imdb": reefCamp.imdb}}
 	var played []map[string]any
-	for _, s := range []placedSeries{lupin, survivor} {
+	for _, s := range []placedSeries{corvin, reefCamp} {
 		for _, e := range s.episodes {
 			h.f.children[s.id] = append(h.f.children[s.id], jellyfinEpisode(s, e, nil))
 		}
 	}
 	userData := map[string]any{"Played": true, "PlayCount": 1, "LastPlayedDate": "2026-09-01T20:00:00.0000000Z"}
-	played = append(played, jellyfinEpisode(lupin, lupin.episodes[7], userData), jellyfinEpisode(survivor, survivor.episodes[13+7], userData))
+	played = append(played, jellyfinEpisode(corvin, corvin.episodes[7], userData), jellyfinEpisode(reefCamp, reefCamp.episodes[13+7], userData))
 	h.f.items["jf-alice"] = map[string][]map[string]any{"IsPlayed": played}
 	if got := h.imported(t, Target{JellyfinID: "jf-alice", User: alice.ID, UserName: "alice"}).Users[0]; got.Played != 0 || got.UnmatchedCount != 2 {
 		t.Fatalf("import: %+v", got)
@@ -332,22 +332,22 @@ func TestALinkPlacesEpisodesAsTheImportDoes(t *testing.T) {
 	keys := map[string]string{}
 	for _, row := range h.kept(t, alice.ID, Jellyfin) {
 		keys[row.Name] = row.Key
-		if row.Held == nil || row.Name == "Lupin" && (row.Held.TMDB != lupin.episodes[7].tmdb || row.Held.Otherwise) ||
-			row.Name == "Survivor" && (!row.Held.Otherwise || row.Reason != ReasonEpisodeNotPlaced) {
+		if row.Held == nil || row.Name == "Corvin" && (row.Held.TMDB != corvin.episodes[7].tmdb || row.Held.Otherwise) ||
+			row.Name == "Reef Camp" && (!row.Held.Otherwise || row.Reason != ReasonEpisodeNotPlaced) {
 			t.Errorf("kept: %+v %+v", row, row.Held)
 		}
 	}
-	for name, imdb := range map[string]string{"Lupin": lupin.imdb, "Survivor": survivor.imdb} {
+	for name, imdb := range map[string]string{"Corvin": corvin.imdb, "Reef Camp": reefCamp.imdb} {
 		if _, err := h.links.Link(t.Context(), alice.ID, alice.ID, string(Jellyfin), keys[name], imdb); err != nil {
 			t.Fatal(err)
 		}
 	}
 	marks := func(ref library.TitleRef) bool { t.Helper(); return h.dataOf(t, alice.ID, ref).Played }
-	if !marks(library.TitleRef{Episode: true, IMDb: lupin.imdb, Season: 2, Number: 3}) {
-		t.Error("Lupin's S1E8, linked, is not the addon's S2E3")
+	if !marks(library.TitleRef{Episode: true, IMDb: corvin.imdb, Season: 2, Number: 3}) {
+		t.Error("Corvin's S1E8, linked, is not the addon's S2E3")
 	}
-	if n := countRecorded(t, h, survivor.imdb); n != 0 {
-		t.Errorf("Survivor's S2E8, linked, recorded %d episodes", n)
+	if n := countRecorded(t, h, reefCamp.imdb); n != 0 {
+		t.Errorf("Reef Camp's S2E8, linked, recorded %d episodes", n)
 	}
 	// The next import places the linked series' episodes against the
 	// server's list, as the link did.
@@ -379,12 +379,12 @@ func TestPlexEpisodesArePlacedByTheirGuidsAndDays(t *testing.T) {
 	owner, carol := h.user(t, "owner"), h.user(t, "carol")
 	fixtures := placedFixtures()
 	serveDescriptions(t, h, fixtures)
-	lupin, survivor := fixtures[0], fixtures[2]
+	corvin, reefCamp := fixtures[0], fixtures[2]
 	shows := []map[string]any{}
 	var episodes []map[string]any
 	key := func(s placedSeries, e placedEpisode) string { return fmt.Sprintf("%s-%d-%d", s.id, e.season, e.number) }
-	watched := map[string]bool{key(lupin, lupin.episodes[7]): true, key(survivor, survivor.episodes[13+9]): true}
-	for _, s := range []placedSeries{lupin, survivor} {
+	watched := map[string]bool{key(corvin, corvin.episodes[7]): true, key(reefCamp, reefCamp.episodes[13+9]): true}
+	for _, s := range []placedSeries{corvin, reefCamp} {
 		shows = append(shows, map[string]any{"ratingKey": s.id, "type": "show", "title": s.name, "Guid": guids("imdb://" + s.imdb)})
 		for _, e := range s.episodes {
 			episode := map[string]any{"ratingKey": key(s, e), "type": "episode", "title": e.name, "grandparentRatingKey": s.id,
@@ -400,8 +400,8 @@ func TestPlexEpisodesArePlacedByTheirGuidsAndDays(t *testing.T) {
 	}
 	p.items["2"] = map[string][]map[string]any{"2": shows, "4": episodes}
 	p.history["5"] = []map[string]any{
-		{"ratingKey": key(lupin, lupin.episodes[10]), "type": "episode", "title": "Episodio 1", "grandparentKey": "/library/metadata/" + lupin.id,
-			"grandparentTitle": "Lupin", "parentIndex": 2, "index": 1, "viewedAt": at("2026-09-07T20:00:00Z").Unix(), "accountID": 5},
+		{"ratingKey": key(corvin, corvin.episodes[10]), "type": "episode", "title": "Episodio 1", "grandparentKey": "/library/metadata/" + corvin.id,
+			"grandparentTitle": "Corvin", "parentIndex": 2, "index": 1, "viewedAt": at("2026-09-07T20:00:00Z").Unix(), "accountID": 5},
 	}
 	if _, err := h.Start(t.Context(), Connection{Kind: Plex, Address: p.url, Credentials: Credentials{Key: plexToken}}, accounts.User{},
 		func(Server, []User, SignIn) ([]Target, error) {
@@ -416,16 +416,16 @@ func TestPlexEpisodesArePlacedByTheirGuidsAndDays(t *testing.T) {
 		user accounts.ID
 		ref  library.TitleRef
 	}{
-		"the owner's Lupin S1E8":     {owner.ID, library.TitleRef{Episode: true, IMDb: lupin.imdb, Season: 2, Number: 3}},
-		"the owner's Survivor S2E10": {owner.ID, library.TitleRef{Episode: true, IMDb: survivor.imdb, Season: 2, Number: 9}},
-		"Carol's Lupin S2E1":         {carol.ID, library.TitleRef{Episode: true, IMDb: lupin.imdb, Season: 3, Number: 1}},
+		"the owner's Corvin S1E8":     {owner.ID, library.TitleRef{Episode: true, IMDb: corvin.imdb, Season: 2, Number: 3}},
+		"the owner's Reef Camp S2E10": {owner.ID, library.TitleRef{Episode: true, IMDb: reefCamp.imdb, Season: 2, Number: 9}},
+		"Carol's Corvin S2E1":         {carol.ID, library.TitleRef{Episode: true, IMDb: corvin.imdb, Season: 3, Number: 1}},
 	} {
 		if d := h.dataOf(t, c.user, c.ref); !d.Played {
 			t.Errorf("%s: %+v", name, d)
 		}
 	}
-	if n := countRecorded(t, h, lupin.imdb); n != 2 {
-		t.Errorf("Lupin: %d episodes recorded, want 2", n)
+	if n := countRecorded(t, h, corvin.imdb); n != 2 {
+		t.Errorf("Corvin: %d episodes recorded, want 2", n)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -453,7 +453,7 @@ func TestServerEpisodeFieldsAreRead(t *testing.T) {
 	}
 	// An older agent's episode guid names its show: no identifier of the
 	// episode's own.
-	older := plexItemJSON{Type: "episode", ParentIndex: new(1), Index: new(2), PlexGUID: "com.plexapp.agents.thetvdb://81189/1/2?lang=en"}
+	older := plexItemJSON{Type: "episode", ParentIndex: new(1), Index: new(2), PlexGUID: "com.plexapp.agents.thetvdb://81818/1/2?lang=en"}
 	if held := older.held(); len(held) != 1 || held[0].TVDB != 0 || held[0].TMDB != 0 {
 		t.Errorf("older agent's episode: %+v", held)
 	}

@@ -32,8 +32,8 @@ func TestMoviedbIDChecksMigrationKeepsOnlyKnownIMDbIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO title_imdb_ids (kind, tmdb_id, imdb_id, asked_at) VALUES
-		('tv', 19614, 'tt0099864', now()), ('tv', 100088, 'tt3581920', now()),
-		('tv', 113981, NULL, now()), ('tv', 502119, NULL, now())`); err != nil {
+		('tv', 19191, 'tt0100000', now()), ('tv', 100100, 'tt3600000', now()),
+		('tv', 113311, NULL, now()), ('tv', 505050, NULL, now())`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate(ctx, pool, migrations); err != nil {
@@ -60,19 +60,19 @@ func TestMoviedbIDChecksMigrationKeepsOnlyKnownIMDbIDs(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"tt0099864", "tt3581920"}; !slices.Equal(got, want) {
+	if want := []string{"tt0100000", "tt3600000"}; !slices.Equal(got, want) {
 		t.Errorf("kept %v, want %v", got, want)
 	}
 	for _, tc := range []struct {
 		name, sql string
 		ok        bool
 	}{
-		{"not found with an IMDb id", `INSERT INTO title_imdb_ids (kind, tmdb_id, imdb_id, found, asked_at) VALUES ('tv', 502119, 'tt3581920', false, now())`, false},
-		{"not found without an IMDb id", `INSERT INTO title_imdb_ids (kind, tmdb_id, imdb_id, found, asked_at) VALUES ('tv', 502119, NULL, false, now())`, true},
-		{"right and replaced", `INSERT INTO moviedb_id_checks VALUES ('tv', 19614, 'tt0099864', 0, false, 1, now())`, false},
-		{"right", `INSERT INTO moviedb_id_checks VALUES ('tv', 19614, 'tt0099864', 0, false, NULL, now())`, true},
-		{"wrong and replaced", `INSERT INTO moviedb_id_checks VALUES ('tv', 113981, 'tt0099864', 0, true, 19614, now())`, true},
-		{"wrong and dropped", `INSERT INTO moviedb_id_checks VALUES ('tv', 502119, 'tt3581920', 0, true, NULL, now())`, true},
+		{"not found with an IMDb id", `INSERT INTO title_imdb_ids (kind, tmdb_id, imdb_id, found, asked_at) VALUES ('tv', 505050, 'tt3600000', false, now())`, false},
+		{"not found without an IMDb id", `INSERT INTO title_imdb_ids (kind, tmdb_id, imdb_id, found, asked_at) VALUES ('tv', 505050, NULL, false, now())`, true},
+		{"right and replaced", `INSERT INTO moviedb_id_checks VALUES ('tv', 19191, 'tt0100000', 0, false, 1, now())`, false},
+		{"right", `INSERT INTO moviedb_id_checks VALUES ('tv', 19191, 'tt0100000', 0, false, NULL, now())`, true},
+		{"wrong and replaced", `INSERT INTO moviedb_id_checks VALUES ('tv', 113311, 'tt0100000', 0, true, 19191, now())`, true},
+		{"wrong and dropped", `INSERT INTO moviedb_id_checks VALUES ('tv', 505050, 'tt3600000', 0, true, NULL, now())`, true},
 	} {
 		_, err := pool.Exec(ctx, tc.sql)
 		if (err == nil) != tc.ok {

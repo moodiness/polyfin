@@ -280,14 +280,14 @@ func TestDiscImagesAreMovies(t *testing.T) {
 	}
 
 	shows := t.TempDir()
-	unpackImage(t, "dvd", filepath.Join(shows, "The Lone Ranger", "Season 01", "The Lone Ranger - S01E01.iso"))
-	write(t, filepath.Join(shows, "The Lone Ranger", "Season 01", "The Lone Ranger - S01E02.mkv"), 10)
+	unpackImage(t, "dvd", filepath.Join(shows, "The Prairie Ranger", "Season 01", "The Prairie Ranger - S01E01.iso"))
+	write(t, filepath.Join(shows, "The Prairie Ranger", "Season 01", "The Prairie Ranger - S01E02.mkv"), 10)
 	showsFolder, err := e.service.Add(t.Context(), NewFolder{Name: "Shows", Path: shows, Kind: KindShows})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.idle(showsFolder.ID)
-	if got := e.files(showsFolder.ID); !maps.Equal(got, map[string]string{"The Lone Ranger/Season 01/The Lone Ranger - S01E02.mkv": "tt0041038"}) {
+	if got := e.files(showsFolder.ID); !maps.Equal(got, map[string]string{"The Prairie Ranger/Season 01/The Prairie Ranger - S01E02.mkv": "tt0040000"}) {
 		t.Errorf("shows: %v", got)
 	}
 
