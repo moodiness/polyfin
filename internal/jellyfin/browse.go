@@ -162,7 +162,8 @@ func versionFields(fields fieldSet) bool {
 // analyzedAhead). A panic while describing one is raised again here, in
 // the request, as it was when they were described one by one. Asked for
 // DateCreated, the catalog titles tell the date Polyfin first saw them in
-// their catalog (see withFirstSeen).
+// their catalog (see withFirstSeen); asked for their trailers or extras
+// counts, the titles tell those of their details (see addListedExtras).
 func (h *Handler) listDtos(r *http.Request, user accounts.User, items []library.Item, fields fieldSet, state userState) []BaseItemDto {
 	if fields.has("ChildCount") || fields.has("RecursiveItemCount") {
 		// A series listed from its catalog counts its seasons and episodes
@@ -177,6 +178,7 @@ func (h *Handler) listDtos(r *http.Request, user accounts.User, items []library.
 		for i, item := range items {
 			result[i] = h.listDto(r, user, item, fields, state)
 		}
+		h.addListedExtras(r.Context(), user, items, result, fields)
 		return result
 	}
 	r = r.WithContext(h.analyzedAhead(h.Library.ListingAhead(r.Context(), user, items), user, items))
@@ -205,7 +207,42 @@ func (h *Handler) listDtos(r *http.Request, user accounts.User, items []library.
 	if panicked != nil {
 		panic(panicked)
 	}
+	h.addListedExtras(r.Context(), user, items, result, fields)
 	return result
+}
+
+// addListedExtras gives the listed titles of dtos, described from items,
+// the remote trailers and the counts of local trailers and special
+// features their details give (see setExtraCounts), when fields ask for
+// them: from the descriptions kept of them and the extras of the user's
+// local folders, read for the whole listing at once (see
+// library.Service.ExtrasOfListed). A listing asks no addon: the trailers
+// of a title no description is kept of are those its listing tells.
+func (h *Handler) addListedExtras(ctx context.Context, user accounts.User, items []library.Item, dtos []BaseItemDto, fields fieldSet) {
+	counts := fields.has("LocalTrailerCount") || fields.has("SpecialFeatureCount")
+	if !counts && !fields.has("RemoteTrailers") {
+		return
+	}
+	extras, err := h.Library.ExtrasOfListed(iptv.CheckOnce(ctx), user, items, counts)
+	if err != nil && ctx.Err() == nil {
+		h.Logger.Warn("The extras of listed titles could not be counted", "error", err)
+	}
+	for i, item := range items {
+		e, ok := extras[item.ID]
+		if !ok {
+			continue
+		}
+		dto := &dtos[i]
+		if dto.RemoteTrailers != nil && e.Described {
+			dto.RemoteTrailers = new(trailers(e.Trailers))
+		}
+		if dto.LocalTrailerCount != nil {
+			*dto.LocalTrailerCount = e.LocalTrailers
+		}
+		if dto.SpecialFeatureCount != nil {
+			*dto.SpecialFeatureCount = e.SpecialFeatures
+		}
+	}
 }
 
 // withFirstSeen is items, the catalog titles among them, movies, series

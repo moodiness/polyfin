@@ -3,6 +3,7 @@ package library
 import (
 	"bytes"
 	"context"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/database"
+	"github.com/moodiness/polyfin/internal/stremio"
 )
 
 // A listing that shows its titles' versions (see CachedVersions) reads,
@@ -29,9 +31,9 @@ const aheadAtOnce = 4
 // the movies, videos and episodes and of their series and folders, the
 // descriptions kept of them, and the stream lists saved for them. It
 // returns the context to ask for their versions under, which holds the
-// records read and the descriptions found missing; the stream lists and
-// the descriptions found are kept as each title's own read keeps them.
-// Nothing is read twice: a failure leaves each title to read its own.
+// records and the descriptions read (see metasAhead); the stream lists
+// are kept as each title's own read keeps them. Nothing is read twice: a
+// failure leaves each title to read its own.
 func (s *Service) ListingAhead(ctx context.Context, user accounts.User, items []Item) context.Context {
 	if s.db == nil {
 		return ctx
@@ -68,7 +70,13 @@ func (s *Service) ListingAhead(ctx context.Context, user accounts.User, items []
 	if err != nil {
 		return ahead
 	}
-	ahead = s.metasAhead(ahead, v, ids)
+	records := make([]record, 0, len(ids))
+	for _, id := range ids {
+		if r, ok, err := preloaded(ahead, id); ok && err == nil {
+			records = append(records, r)
+		}
+	}
+	ahead = s.metasAhead(ahead, describedAhead(v, records))
 	var (
 		g    errgroup.Group
 		mu   sync.Mutex
@@ -97,15 +105,23 @@ func (s *Service) ListingAhead(ctx context.Context, user accounts.User, items []
 	return ahead
 }
 
-// missingAheadKey holds the descriptions a listing found missing from the
-// database (see metasAhead).
-type missingAheadKey struct{}
+// metasAheadKey holds the descriptions a listing read ahead (see
+// metasAhead).
+type metasAheadKey struct{}
 
-// missingAhead reports whether metasAhead found the description of key
-// missing from the database, under ctx.
-func missingAhead(ctx context.Context, key metaKey) bool {
-	missing, _ := ctx.Value(missingAheadKey{}).(map[metaKey]bool)
-	return missing[key]
+// readAhead holds the descriptions a listing read ahead from the
+// database, by key: those found, and nil for those it found missing.
+type readAhead map[metaKey]*fetched[stremio.Meta]
+
+// keptAhead returns the description of key metasAhead read under ctx,
+// whether it read it, and whether it found it kept.
+func keptAhead(ctx context.Context, key metaKey) (fetched[stremio.Meta], bool, bool) {
+	ahead, _ := ctx.Value(metasAheadKey{}).(readAhead)
+	kept, read := ahead[key]
+	if kept == nil {
+		return fetched[stremio.Meta]{}, read, false
+	}
+	return *kept, true, true
 }
 
 // keptMetasOf reads the descriptions kept of the titles of keys, by
@@ -115,24 +131,18 @@ var keptMetasOf = database.Listing(`SELECT k.n, m.meta, m.fetched_at
 	JOIN metas m ON m.addon_id = k.addon_id AND m.meta_type = k.meta_type AND m.meta_id = k.meta_id
 	WHERE m.config = k.config AND m.fetched_at > $5`)
 
-// metasAhead reads, in one statement, the descriptions the addons of v
-// keep in the database of the titles of ids that ctx holds the records of
-// (see withPreloaded), as describedMeta would read each of them when none
-// is kept in memory: those found are kept in memory, as loadMeta keeps
-// them; the context returned holds those missing, which loadMeta then
-// does not look for again.
-func (s *Service) metasAhead(ctx context.Context, v view, ids []accounts.ID) context.Context {
-	type wanted struct {
-		addon installed
-		key   metaKey
-	}
-	var want []wanted
-	seen := map[metaKey]bool{}
-	for _, id := range ids {
-		r, ok, err := preloaded(ctx, id)
-		if !ok || err != nil || r.Meta == nil {
-			continue
-		}
+// wantedMeta is a description a listing reads ahead: that of key, kept
+// for addon.
+type wantedMeta struct {
+	addon installed
+	key   metaKey
+}
+
+// describedAhead lists the descriptions the addons of v may keep of the
+// titles of records, as describedMeta looks for them.
+func describedAhead(v view, records []record) []wantedMeta {
+	var want []wantedMeta
+	for _, r := range records {
 		for _, candidate := range describers(v, r, false) {
 			if own(candidate.addon) {
 				if r.Addon != nil && candidate.addon.ID == *r.Addon {
@@ -140,16 +150,58 @@ func (s *Service) metasAhead(ctx context.Context, v view, ids []accounts.ID) con
 				}
 				continue
 			}
-			key := metaKey{candidate.addon.ID, r.Meta.Type, r.Meta.ID}
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			if _, kept := s.metas.Get(key); !kept {
-				want = append(want, wanted{candidate, key})
-			}
+			want = append(want, wantedMeta{candidate, metaKey{candidate.addon.ID, r.Meta.Type, r.Meta.ID}})
 		}
 	}
+	return want
+}
+
+// enrichedAhead lists the descriptions the addons of v may keep of the
+// movies and series of records an IPTV source lists, which complete the
+// source's (see enrich).
+func (s *Service) enrichedAhead(ctx context.Context, v view, records []record) []wantedMeta {
+	if s.iptv == nil {
+		return nil
+	}
+	var want []wantedMeta
+	for _, r := range records {
+		if r.Meta == nil || r.Addon == nil || r.Meta.Type != "movie" && r.Meta.Type != "series" {
+			continue
+		}
+		if source, ok := v.addon(*r.Addon); !ok || !source.addon.IPTV() {
+			continue
+		}
+		if enriching, _ := s.iptv.Enrichment(ctx, *r.Addon); !enriching {
+			continue
+		}
+		for candidate, id := range enrichers(v, *r.Meta, false) {
+			want = append(want, wantedMeta{candidate, metaKey{candidate.addon.ID, r.Meta.Type, id}})
+		}
+	}
+	return want
+}
+
+// metasAhead reads, in one statement, the descriptions of want kept in
+// the database, as keptDescription would read each of them when none is
+// kept in memory. The context returned holds them, found or missing, for
+// this request (see keptAhead): loadMeta and keptMeta find them there
+// rather than reading each again. Those that fit in the memory cache
+// beside what it holds are kept there too, as loadMeta keeps a
+// description, but none pushes another out (see cache.PutIfRoom): a
+// listing of any length reads each description once, keeps the following
+// listings warm while they fit, and leaves the descriptions the title
+// pages read where they are.
+func (s *Service) metasAhead(ctx context.Context, want []wantedMeta) context.Context {
+	earlier, _ := ctx.Value(metasAheadKey{}).(readAhead)
+	seen := make(map[metaKey]bool, len(want))
+	want = slices.DeleteFunc(want, func(w wantedMeta) bool {
+		if _, read := earlier[w.key]; read || seen[w.key] {
+			return true
+		}
+		seen[w.key] = true
+		_, kept := s.metas.Get(w.key)
+		return kept
+	})
 	if len(want) == 0 {
 		return ctx
 	}
@@ -167,7 +219,11 @@ func (s *Service) metasAhead(ctx context.Context, v view, ids []accounts.ID) con
 		}
 		return ctx
 	}
-	found := make([]bool, len(want))
+	ahead := make(readAhead, len(earlier)+len(want))
+	maps.Copy(ahead, earlier)
+	for _, w := range want {
+		ahead[w.key] = nil
+	}
 	var (
 		n    int
 		data []byte
@@ -175,7 +231,11 @@ func (s *Service) metasAhead(ctx context.Context, v view, ids []accounts.ID) con
 	)
 	if _, err := pgx.ForEachRow(rows, []any{&n, &data, &at}, func() error {
 		w := want[n-1]
-		_, found[n-1] = s.loadedMeta(ctx, w.addon, w.key, data, at)
+		if kept, ok := s.decodedMeta(w.key, data, at); ok {
+			ahead[w.key] = &kept
+			s.absent.Delete(w.key)
+			s.metas.PutIfRoom(w.key, kept)
+		}
 		return nil
 	}); err != nil {
 		if ctx.Err() == nil {
@@ -183,11 +243,5 @@ func (s *Service) metasAhead(ctx context.Context, v view, ids []accounts.ID) con
 		}
 		return ctx
 	}
-	missing := make(map[metaKey]bool, len(want))
-	for i, w := range want {
-		if !found[i] {
-			missing[w.key] = true
-		}
-	}
-	return context.WithValue(ctx, missingAheadKey{}, missing)
+	return context.WithValue(ctx, metasAheadKey{}, ahead)
 }

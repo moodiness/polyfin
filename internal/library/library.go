@@ -390,8 +390,11 @@ type Local interface {
 	HeldVideos(ctx context.Context, ids []string) (map[string]bool, error)
 	// Extras lists the extras of folders that belong to owner, and Extra
 	// describes one by its item, ErrNotFound when no folder holds it (see
-	// extras.go).
+	// extras.go). ExtraCounts counts the trailers and special features
+	// Extras would list for each of owners, at the same places, in one
+	// statement.
 	Extras(ctx context.Context, folders []accounts.ID, owner ExtraOwner) ([]Extra, error)
+	ExtraCounts(ctx context.Context, folders []accounts.ID, owners []ExtraOwner) ([]ExtraCount, error)
 	Extra(ctx context.Context, id accounts.ID) (Extra, error)
 	// LinkPlain links the unit of a plain video still listed, by its
 	// Stremio identifier, to an IMDb identifier, as the folder's page
@@ -2473,11 +2476,23 @@ func describers(v view, r record, shared bool) []installed {
 // local folder gives nothing. It returns the addon that described the
 // title. how is inMemory or inDatabase: describedMeta never asks an addon.
 func (s *Service) describedMeta(ctx context.Context, v view, r record, shared bool, how reach) (stremio.Meta, installed, bool) {
+	meta, by, ok := s.keptDescribed(ctx, v, r, shared, how)
+	if ok && !own(by.addon) {
+		meta = shownMeta(r, s.withFileEpisodes(ctx, v, r, by, meta))
+	}
+	return meta, by, ok
+}
+
+// keptDescribed is describedMeta without the episodes local folders hold
+// and the numbers of the videos of a title shown as a series, which only
+// change its videos: the description its trailers are read from (see
+// ExtrasOfListed), without reading local folders.
+func (s *Service) keptDescribed(ctx context.Context, v view, r record, shared bool, how reach) (stremio.Meta, installed, bool) {
 	for _, candidate := range describers(v, r, shared) {
 		switch {
 		case !own(candidate.addon):
 			if meta, ok := s.keptDescription(ctx, candidate, metaKey{candidate.addon.ID, r.Meta.Type, r.Meta.ID}, how); ok {
-				return shownMeta(r, s.withFileEpisodes(ctx, v, r, candidate, meta)), candidate, true
+				return meta, candidate, true
 			}
 		case r.Addon != nil && candidate.addon.ID == *r.Addon:
 			if candidate.addon.IPTV() {

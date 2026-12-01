@@ -439,6 +439,48 @@ func (s *Service) Extras(ctx context.Context, folders []accounts.ID, owner libra
 	})
 }
 
+// ExtraCounts counts, for each of owners, the trailers and the special
+// features, extras other than trailers and theme media, among the extras
+// Extras lists of it, in one statement. Its work follows the owners' files
+// and the folders' extras, once each, not their product: the owners'
+// units are found by their titles (local_files_titles), and the extras,
+// one row per unit, are paired with them by a hash join on the unit.
+func (s *Service) ExtraCounts(ctx context.Context, folders []accounts.ID, owners []library.ExtraOwner) ([]library.ExtraCount, error) {
+	counts := make([]library.ExtraCount, len(owners))
+	if len(folders) == 0 || len(owners) == 0 {
+		return counts, nil
+	}
+	kinds := make([]string, len(owners))
+	ids := make([]string, len(owners))
+	seasons := make([]*int, len(owners))
+	for i, owner := range owners {
+		// An owner of another kind has no folder's extras.
+		kinds[i], ids[i], seasons[i] = folderKinds[owner.Kind], owner.StremioID, owner.Season
+	}
+	rows, err := s.db.Query(ctx, `WITH o AS MATERIALIZED (SELECT DISTINCT k.n, k.season, f.addon_id, f.unit
+			FROM unnest($2::text[], $3::text[], $4::int[]) WITH ORDINALITY AS k(kind, stremio_id, season, n)
+			JOIN local_files f ON f.stremio_id = k.stremio_id AND f.addon_id = ANY($1)
+			JOIN local_folders l ON l.addon_id = f.addon_id AND l.kind = k.kind),
+		x AS MATERIALIZED (SELECT e.id, e.addon_id, e.extra_type, e.season, u.unit
+			FROM local_extras e CROSS JOIN LATERAL unnest(e.units) AS u(unit)
+			WHERE e.addon_id = ANY($1))
+		SELECT o.n, count(DISTINCT x.id) FILTER (WHERE x.extra_type = $5), count(DISTINCT x.id) FILTER (WHERE x.extra_type <> ALL($6))
+		FROM o JOIN x ON x.addon_id = o.addon_id AND x.unit = o.unit AND x.season IS NOT DISTINCT FROM o.season
+		GROUP BY o.n`, folders, kinds, ids, seasons, library.ExtraTrailer,
+		[]string{library.ExtraTrailer, library.ExtraThemeSong, library.ExtraThemeVideo})
+	if err != nil {
+		return nil, err
+	}
+	var n, trailers, features int
+	if _, err := pgx.ForEachRow(rows, []any{&n, &trailers, &features}, func() error {
+		counts[n-1] = library.ExtraCount{Trailers: trailers, Features: features}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return counts, nil
+}
+
 // Extra describes an extra by its item, with the titles it belongs to;
 // library.ErrNotFound when no folder holds it.
 func (s *Service) Extra(ctx context.Context, id accounts.ID) (library.Extra, error) {

@@ -568,15 +568,25 @@ func (h *Handler) newItemDto(item library.Item, fields fieldSet, detail bool, st
 		dto.ParentId = rootFolderID.String()
 	}
 	dto.ExtraType = item.ExtraType
+	// A listing's titles take their counts and the trailers their details
+	// give in listDtos (see addListedExtras).
+	if detail || fields.has("RemoteTrailers") {
+		dto.RemoteTrailers = new(trailers(item.Trailers))
+	}
+	if detail || fields.has("LocalTrailerCount") {
+		dto.LocalTrailerCount = new(0)
+	}
+	if detail || fields.has("SpecialFeatureCount") {
+		dto.SpecialFeatureCount = new(0)
+	}
+	if detail || fields.has("ExternalUrls") {
+		dto.ExternalUrls = new(externalURLs(item.ProviderIDs, item.Kind))
+	}
 	if detail {
 		dto.Etag = nameID("etag", item.ID.String())
-		dto.ExternalUrls = new(externalURLs(item.ProviderIDs, item.Kind))
 		dto.EnableMediaSourceDisplay = new(true)
 		dto.PlayAccess = "Full"
-		dto.RemoteTrailers = new(trailers(item.Trailers))
 		dto.GenreItems = new(h.namedPairs(state.reader, genresOf(item.Kind), item.Genres))
-		dto.LocalTrailerCount = new(0)
-		dto.SpecialFeatureCount = new(0)
 		dto.DisplayPreferencesId = item.ID.String()
 		dto.LockedFields = &[]string{}
 		dto.LockData = new(false)
@@ -625,7 +635,7 @@ func (h *Handler) describeEdited(dto *BaseItemDto, item library.Item, fields fie
 			dto.ForcedSortName = item.SortName
 		}
 	}
-	if detail && item.OriginalTitle != "" {
+	if (detail || fields.has("OriginalTitle")) && item.OriginalTitle != "" {
 		dto.OriginalTitle = item.OriginalTitle
 	}
 	if item.CriticRating != nil {

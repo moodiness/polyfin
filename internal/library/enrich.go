@@ -3,6 +3,7 @@ package library
 import (
 	"cmp"
 	"context"
+	"iter"
 	"slices"
 	"strings"
 
@@ -43,41 +44,56 @@ func (s *Service) enrichBy(ctx context.Context, v view, source installed, meta s
 	if !enriching {
 		return meta, installed{}, false
 	}
-	var ids []string
-	if meta.ImdbID != "" {
-		ids = append(ids, meta.ImdbID)
-	}
-	if meta.TmdbID != "" {
-		ids = append(ids, "tmdb:"+string(meta.TmdbID))
-	}
-	for _, id := range ids {
-		for _, candidate := range v.addons {
-			if own(candidate.addon) || !v.factual(candidate, meta.Type, id, shared) || shared && !candidate.shared || !candidate.addon.Manifest.Serves("meta", meta.Type, id) {
+	for candidate, id := range enrichers(v, meta, shared) {
+		var described stremio.Meta
+		if how == fromAddons {
+			var err error
+			if described, err = s.meta(ctx, candidate, meta.Type, id); err != nil {
+				s.logger.Debug("An addon could not describe an IPTV title", "addon", candidate.addon.LogName(), "error", err)
 				continue
 			}
-			var described stremio.Meta
-			if how == fromAddons {
-				var err error
-				if described, err = s.meta(ctx, candidate, meta.Type, id); err != nil {
-					s.logger.Debug("An addon could not describe an IPTV title", "addon", candidate.addon.LogName(), "error", err)
-					continue
-				}
-			} else if kept, ok := s.keptDescription(ctx, candidate, metaKey{candidate.addon.ID, meta.Type, id}, how); ok {
-				described = kept
-			} else {
-				continue
-			}
-			described.Name = strings.TrimSpace(described.Name)
-			named := naming && namesFor(source, candidate) && described.Name != ""
-			if named && described.Name != meta.Name {
-				if err := s.iptv.LearnName(ctx, source.addon.ID, meta.ID, described.Name); err != nil {
-					s.logger.Warn("An IPTV title's name could not be kept", "source", source.addon.LogName(), "error", err)
-				}
-			}
-			return enriched(meta, described, named), candidate, true
+		} else if kept, ok := s.keptDescription(ctx, candidate, metaKey{candidate.addon.ID, meta.Type, id}, how); ok {
+			described = kept
+		} else {
+			continue
 		}
+		described.Name = strings.TrimSpace(described.Name)
+		named := naming && namesFor(source, candidate) && described.Name != ""
+		if named && described.Name != meta.Name {
+			if err := s.iptv.LearnName(ctx, source.addon.ID, meta.ID, described.Name); err != nil {
+				s.logger.Warn("An IPTV title's name could not be kept", "source", source.addon.LogName(), "error", err)
+			}
+		}
+		return enriched(meta, described, named), candidate, true
 	}
 	return meta, installed{}, false
+}
+
+// enrichers lists the addons whose descriptions enrich looks for, for an
+// IPTV source's movie or series described as meta, in its order, each with
+// the identifier it describes the title by: its IMDb identifier, then its
+// TMDB one.
+func enrichers(v view, meta stremio.Meta, shared bool) iter.Seq2[installed, string] {
+	return func(yield func(installed, string) bool) {
+		var ids []string
+		if meta.ImdbID != "" {
+			ids = append(ids, meta.ImdbID)
+		}
+		if meta.TmdbID != "" {
+			ids = append(ids, "tmdb:"+string(meta.TmdbID))
+		}
+		for _, id := range ids {
+			for _, candidate := range v.addons {
+				if own(candidate.addon) || !v.factual(candidate, meta.Type, id, shared) || shared && !candidate.shared ||
+					!candidate.addon.Manifest.Serves("meta", meta.Type, id) {
+					continue
+				}
+				if !yield(candidate, id) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // namesFor reports whether candidate's descriptions may name the titles
