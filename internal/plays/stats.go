@@ -29,7 +29,9 @@ type Statistics struct {
 	// count Live TV channels and the Replay programmes of each.
 	Movies, Series, Channels []Ranked
 	// Apps, Devices and Methods group the playbacks by app, by device
-	// (with its app), and by play method ("" when none was told).
+	// (with its app), and by play method ("" when none was told), a
+	// conversion as VideoConversion or AudioConversion once Polyfin told
+	// them apart, as Conversion before.
 	Apps, Devices, Methods []Group
 	// Hours spread each playback over the hours of the week it lasted,
 	// by the time zone of the query: Hours[0] is Monday from 0:00 to 1:00,
@@ -62,6 +64,19 @@ type Ranked struct {
 	Users  int
 	Played time.Duration
 }
+
+// The kinds of conversion the statistics group conversions by, as
+// Statistics.Methods names them: a conversion of the video, whether or
+// not it converted the audio too, and of the audio alone.
+const (
+	VideoConversion = "video_conversion"
+	AudioConversion = "audio_conversion"
+)
+
+// methodGroup is how Statistics.Methods groups a playback: by its method,
+// a conversion by what it converted when it was told.
+const methodGroup = `CASE WHEN h.method = '` + Conversion + `' AND h.video_converted THEN '` + VideoConversion + `'
+	WHEN h.method = '` + Conversion + `' AND h.audio_converted THEN '` + AudioConversion + `' ELSE h.method END`
 
 // Group is an app, a device or a play method.
 type Group struct {
@@ -166,7 +181,7 @@ func (h *History) Statistics(ctx context.Context, f Filter, unit string, zone *t
 	if st.Devices, err = grouped("h.device, h.app, h.shared"); err != nil {
 		return st, err
 	}
-	if st.Methods, err = grouped("h.method"); err != nil {
+	if st.Methods, err = grouped(methodGroup); err != nil {
 		return st, err
 	}
 

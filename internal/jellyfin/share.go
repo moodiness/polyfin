@@ -290,9 +290,10 @@ func (h *Handler) followGuest(play guestPlay, kind int) {
 	if h.Plays == nil {
 		return
 	}
+	method, converted := h.playMethod(playback.PlayState{PlayMethod: play.method, PlaySessionID: play.id})
 	h.Plays.Report(plays.Report{Kind: kind, Device: play.device, User: play.user, UserName: play.link.User.Name, App: guestApp,
 		DeviceName: guestDevice, Title: playedTitle(play.item), Position: play.position, PositionKnown: true, Paused: play.paused,
-		Method: h.playMethod(playback.PlayState{PlayMethod: play.method, PlaySessionID: play.id}), Shared: true, Sent: h.sentSoFar(play.id)})
+		Method: method, Converted: converted, Shared: true, Sent: h.sentSoFar(play.id)})
 }
 
 // Share serves the share links' routes, under /share/.

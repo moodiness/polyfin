@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import type { PlayMethod } from '@/api'
+import type { MethodGroup } from '@/api'
 import { formatHour, formatSpan } from '@/format'
 import { useI18n } from '@/i18n'
 import { useScrollFade } from '@/ui'
@@ -21,10 +21,12 @@ const otherColor = 'var(--color-ink-3)'
 /** The color of the series at `index`, as a CSS color. */
 export const seriesColor = (index: number) => seriesColors[index] ?? otherColor
 
-const methodIndex: Record<PlayMethod, number> = {
+const methodIndex: Record<MethodGroup, number> = {
   direct_play: 0,
   direct_stream: 1,
-  conversion: 2,
+  video_conversion: 2,
+  audio_conversion: 3,
+  conversion: 4,
   '': -1,
 }
 
@@ -111,7 +113,7 @@ export function TimeChart({ columns, label }: { columns: readonly TimeColumn[]; 
 export function MethodShare({
   methods,
 }: {
-  methods: readonly { method: PlayMethod; plays: number; played: number }[]
+  methods: readonly { method: MethodGroup; plays: number; played: number }[]
 }) {
   const { language, t } = useI18n()
   const text = t.statistics

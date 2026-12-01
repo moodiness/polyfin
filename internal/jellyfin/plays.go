@@ -72,6 +72,7 @@ func (h *Handler) followPlayback(user accounts.User, device accounts.Device, eve
 		state.PlayMethod = cmp.Or(state.PlayMethod, playing.PlayMethod)
 		state.PlaySessionID = cmp.Or(state.PlaySessionID, playing.PlaySessionID)
 	}
+	method, converted := h.playMethod(state)
 	h.Plays.Report(plays.Report{
 		Kind:          playsReports[event],
 		Device:        device.ID,
@@ -84,7 +85,8 @@ func (h *Handler) followPlayback(user accounts.User, device accounts.Device, eve
 		Position:      state.Position,
 		PositionKnown: positionKnown,
 		Paused:        state.Paused,
-		Method:        h.playMethod(state),
+		Method:        method,
+		Converted:     converted,
 		Sent:          h.sentSoFar(device.ID.String()),
 	})
 }
@@ -92,31 +94,36 @@ func (h *Handler) followPlayback(user accounts.User, device accounts.Device, eve
 // playMethod tells how a playback reaches its app: as the app reports it,
 // except that apps report the streams Polyfin sends over HLS as converted,
 // even those it only remuxes: the encodings of the play session tell
-// which, while they run. It is empty when neither tells.
-func (h *Handler) playMethod(state playback.PlayState) string {
+// which, while they run, and what a conversion converts. It is empty when
+// neither tells.
+func (h *Handler) playMethod(state playback.PlayState) (string, plays.Converted) {
 	switch state.PlayMethod {
 	case "DirectPlay":
-		return plays.DirectPlay
+		return plays.DirectPlay, plays.Converted{}
 	case "DirectStream":
-		return plays.DirectStream
+		return plays.DirectStream, plays.Converted{}
 	case "Transcode":
 	default:
-		return ""
+		return "", plays.Converted{}
 	}
 	if state.PlaySessionID == "" || h.Playback == nil {
-		return ""
+		return "", plays.Converted{}
 	}
-	method := ""
+	method, converted := "", plays.Converted{}
 	for _, running := range h.Playback.Encodings() {
 		if running.Key.Session != state.PlaySessionID || !running.Opened {
 			continue
 		}
 		if running.Video != nil || running.AudioCodec != "" {
-			return plays.Conversion
+			// An app switching audio track runs two encodings a moment:
+			// what either converts counts.
+			method = plays.Conversion
+			converted = converted.Or(plays.Converted{Video: running.Video != nil, Audio: running.AudioCodec != ""})
+		} else if method == "" {
+			method = plays.DirectStream
 		}
-		method = plays.DirectStream
 	}
-	return method
+	return method, converted
 }
 
 // playedTitle describes item for the playbacks Polyfin follows.

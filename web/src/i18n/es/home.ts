@@ -259,12 +259,17 @@ const home: typeof en = {
         directPlay: 'Reproducción directa',
         remux: 'Remux',
         conversion: 'Conversión',
+        videoConversion: 'Conversión de vídeo',
+        audioConversion: 'Conversión de audio',
         stream: 'Transmisión',
       } as Record<string, string>,
       deliveryHelp: {
         directPlay: 'La aplicación lee el archivo tal cual.',
         remux: 'Polyfin reempaqueta el archivo para la aplicación, sin volver a codificarlo.',
         conversion: 'Polyfin vuelve a codificar lo que la aplicación no puede reproducir.',
+        videoConversion:
+          'Polyfin convierte el vídeo, y también el audio si la aplicación lo necesita.',
+        audioConversion: 'Polyfin convierte solo el audio. El vídeo se envía tal cual.',
         stream:
           'Polyfin transmite el archivo a la aplicación. Los detalles vuelven a mostrarse en cuanto la aplicación pide más.',
       } as Record<string, string>,
