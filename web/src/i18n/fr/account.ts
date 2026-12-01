@@ -30,6 +30,7 @@ const account: typeof en = {
       appearance: 'Apparence',
       languages: 'Langues',
       moonfin: 'Moonfin',
+      browserScript: 'Script de navigateur',
       sound: 'Son',
       sharedLinks: 'Liens partagés',
       reminders: 'Rappels',
@@ -120,6 +121,32 @@ const account: typeof en = {
         saved: 'Code PIN enregistré.',
         removed: 'Code PIN retiré.',
       },
+    },
+    browserScript: {
+      sectionHelp:
+        'Un bouton Polyfin sur les pages de titres d’IMDb, TMDB, Trakt, Letterboxd et TheTVDB. Il retrouve le titre sur ce serveur, le lit sur l’un de vos appareils, le prépare, ou l’ajoute à vos favoris, à «\u202fÀ regarder\u202f» ou à vos listes de lecture. Il ne communique qu’avec ce serveur.',
+      managers:
+        'Il fonctionne dans un gestionnaire de scripts, à installer une fois dans chaque navigateur\u202f:',
+      browsers: {
+        chromium: {
+          name: 'Chrome, Edge et Brave',
+          how: 'Violentmonkey. Puis, sur la page Extensions du navigateur, ouvrez les détails du gestionnaire et activez «\u202fAutoriser les scripts utilisateur\u202f». Tampermonkey exécute le script dans la page, où il reste désactivé.',
+        },
+        firefox: {
+          name: 'Firefox',
+          how: 'Violentmonkey. Tampermonkey exécute le script dans la page, où il reste désactivé.',
+        },
+        safari: {
+          name: 'Safari sur Mac, iPhone et iPad',
+          how: 'L’app Userscripts, sur l’App Store. Activez-la dans les extensions de Safari et autorisez-la sur les cinq sites.',
+        },
+      },
+      install: 'Installer le script de navigateur',
+      installHelp:
+        'Votre gestionnaire affiche le script et vous demande de confirmer. Il le tient à jour avec ce serveur.',
+      signIn:
+        'Ouvrez ensuite la page d’un titre sur l’un des cinq sites et connectez-vous depuis le bouton Polyfin avec Quick Connect\u202f: votre mot de passe n’y est jamais saisi.',
+      docs: 'Comment ça marche',
     },
     audioRegion: {
       help: 'Le doublage que vous préférez quand une langue est doublée à part pour une région\u202f: le français de France ou du Québec, l’espagnol d’Espagne ou d’Amérique latine, le portugais du Brésil ou du Portugal. Elle s’applique à la langue audio choisie dans vos applis, sinon celle du serveur, quand c’est la langue de la région, et la choisit quand aucune ne l’est. Dans cette langue, les pistes audio de la région sont lues en premier, et ses versions passent en premier quand le serveur trie les versions par langue.',

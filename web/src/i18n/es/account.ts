@@ -30,6 +30,7 @@ const account: typeof en = {
       appearance: 'Apariencia',
       languages: 'Idiomas',
       moonfin: 'Moonfin',
+      browserScript: 'Script del navegador',
       sound: 'Sonido',
       sharedLinks: 'Enlaces compartidos',
       reminders: 'Recordatorios',
@@ -118,6 +119,32 @@ const account: typeof en = {
         saved: 'PIN guardado.',
         removed: 'PIN quitado.',
       },
+    },
+    browserScript: {
+      sectionHelp:
+        'Un botón de Polyfin en las páginas de títulos de IMDb, TMDB, Trakt, Letterboxd y TheTVDB. Encuentra el título en este servidor, lo reproduce en uno de sus dispositivos, lo prepara o lo añade a sus favoritos, a «Para ver» o a sus listas de reproducción. Solo se comunica con este servidor.',
+      managers:
+        'Funciona en un gestor de scripts de usuario, que se instala una vez en cada navegador:',
+      browsers: {
+        chromium: {
+          name: 'Chrome, Edge y Brave',
+          how: 'Violentmonkey. Después, en la página de extensiones del navegador, abra los detalles del gestor y active la opción que permite los scripts de usuario. Tampermonkey ejecuta el script dentro de la página, donde queda desactivado.',
+        },
+        firefox: {
+          name: 'Firefox',
+          how: 'Violentmonkey. Tampermonkey ejecuta el script dentro de la página, donde queda desactivado.',
+        },
+        safari: {
+          name: 'Safari en Mac, iPhone y iPad',
+          how: 'La aplicación Userscripts, de la App Store. Actívela en las extensiones de Safari y permítala en los cinco sitios.',
+        },
+      },
+      install: 'Instalar el script del navegador',
+      installHelp:
+        'Su gestor muestra el script y le pide que lo confirme. Lo mantiene al día con este servidor.',
+      signIn:
+        'Después abra la página de un título en uno de los cinco sitios e inicie sesión desde el botón de Polyfin con Quick Connect: su contraseña nunca se escribe allí.',
+      docs: 'Cómo funciona',
     },
     audioRegion: {
       help: 'El doblaje que prefiere cuando un idioma se dobla aparte para una región: el francés de Francia o de Quebec, el español de España o de Latinoamérica, el portugués de Brasil o de Portugal. Se aplica al idioma de audio que eligió en sus aplicaciones, o si no al del servidor, cuando es el idioma de la región, y lo elige cuando no hay ninguno. En ese idioma, las pistas de audio de la región se reproducen primero, y sus versiones van primero cuando el servidor ordena las versiones por idioma.',

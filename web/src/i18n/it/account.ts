@@ -30,6 +30,7 @@ const account: typeof en = {
       appearance: 'Aspetto',
       languages: 'Lingue',
       moonfin: 'Moonfin',
+      browserScript: 'Script del browser',
       sound: 'Audio',
       sharedLinks: 'Link condivisi',
       reminders: 'Promemoria',
@@ -118,6 +119,31 @@ const account: typeof en = {
         saved: 'PIN salvato.',
         removed: 'PIN rimosso.',
       },
+    },
+    browserScript: {
+      sectionHelp:
+        'Un pulsante Polyfin nelle pagine dei titoli di IMDb, TMDB, Trakt, Letterboxd e TheTVDB. Trova il titolo su questo server, lo riproduce su uno dei tuoi dispositivi, lo prepara o lo aggiunge ai tuoi preferiti, a «Da guardare» o alle tue playlist. Comunica solo con questo server.',
+      managers: 'Funziona in un gestore di userscript, da installare una volta in ogni browser:',
+      browsers: {
+        chromium: {
+          name: 'Chrome, Edge e Brave',
+          how: 'Violentmonkey. Poi, nella pagina delle estensioni del browser, apri i dettagli del gestore e attiva l’opzione che consente gli script utente. Tampermonkey esegue lo script dentro la pagina, dove resta disattivato.',
+        },
+        firefox: {
+          name: 'Firefox',
+          how: 'Violentmonkey. Tampermonkey esegue lo script dentro la pagina, dove resta disattivato.',
+        },
+        safari: {
+          name: 'Safari su Mac, iPhone e iPad',
+          how: 'L’app Userscripts, dall’App Store. Attivala nelle estensioni di Safari e consentila sui cinque siti.',
+        },
+      },
+      install: 'Installa lo script del browser',
+      installHelp:
+        'Il tuo gestore mostra lo script e ti chiede di confermare. Lo mantiene aggiornato con questo server.',
+      signIn:
+        'Poi apri la pagina di un titolo su uno dei cinque siti e accedi dal pulsante Polyfin con Quick Connect: la tua password non viene mai digitata lì.',
+      docs: 'Come funziona',
     },
     audioRegion: {
       help: 'Il doppiaggio che preferisci quando una lingua viene doppiata a parte per una regione: il francese di Francia o del Québec, lo spagnolo di Spagna o dell’America Latina, il portoghese del Brasile o del Portogallo. Si applica alla lingua audio scelta nelle tue applicazioni, altrimenti a quella del server, quando è la lingua della regione, e la sceglie quando non ce n’è nessuna. In quella lingua, le tracce audio della regione vengono riprodotte per prime, e le sue versioni vengono prima quando il server ordina le versioni per lingua.',

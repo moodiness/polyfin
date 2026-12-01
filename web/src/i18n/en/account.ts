@@ -29,6 +29,7 @@ const account = {
       appearance: 'Appearance',
       languages: 'Languages',
       moonfin: 'Moonfin',
+      browserScript: 'Browser script',
       sound: 'Sound',
       sharedLinks: 'Shared links',
       reminders: 'Reminders',
@@ -114,6 +115,32 @@ const account = {
         saved: 'PIN saved.',
         removed: 'PIN removed.',
       },
+    },
+    /** My account › Browser script: the script Polyfin serves for the five sites, and its install. */
+    browserScript: {
+      sectionHelp:
+        'A Polyfin button on the title pages of IMDb, TMDB, Trakt, Letterboxd and TheTVDB. It finds the title on this server, plays it on one of your devices, prepares it, or adds it to your favorites, Watchlist or playlists. It talks to this server only.',
+      managers: 'It runs in a userscript manager, which you install once in each browser:',
+      browsers: {
+        chromium: {
+          name: 'Chrome, Edge and Brave',
+          how: 'Violentmonkey. Then, on the browser’s Extensions page, open the manager’s Details and turn on Allow User Scripts. Tampermonkey runs the script inside the page, where it stays off.',
+        },
+        firefox: {
+          name: 'Firefox',
+          how: 'Violentmonkey. Tampermonkey runs the script inside the page, where it stays off.',
+        },
+        safari: {
+          name: 'Safari on Mac, iPhone and iPad',
+          how: 'The Userscripts app, from the App Store. Turn it on in Safari’s extensions, and allow it on the five sites.',
+        },
+      },
+      install: 'Install the browser script',
+      installHelp:
+        'Your manager shows the script and asks you to confirm. It keeps the script up to date with this server.',
+      signIn:
+        'Then open a title page on one of the five sites, and sign in from the Polyfin button with Quick Connect: your password is never typed there.',
+      docs: 'How it works',
     },
     /** My account › Audio region, and the names of the regions offered there and on a user's page. */
     audioRegion: {
