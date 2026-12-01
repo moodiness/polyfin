@@ -1079,7 +1079,31 @@ type sizeKey struct {
 type pageSizes struct {
 	mu        sync.Mutex
 	loaded    bool
-	byCatalog map[sizeKey]int
+	byCatalog map[sizeKey]catalogPaging
+}
+
+// catalogPaging is what is learned of a catalog's pages, whatever their
+// genre: their size, the longest page seen, kept in the database; and, in
+// memory only, whether its addon pages it by number, and whether a read
+// asked a page to tell (see window).
+//
+// An addon that pages a catalog by number answers a skip with the page
+// that holds that position, rounded up to the next page: page
+// ceil(skip / 20 + 1) for pages of 20. It may leave out of a page the
+// titles it cannot list, so its pages are often shorter than 20, but the
+// next page still starts 20 positions further. Asked at the count of
+// titles listed, as Stremio apps ask, it answers the next page until the
+// titles left out add up to a page, then a page whose titles were listed
+// already, which ends the catalog. byNumber is learned when the page asked
+// at the count of titles past a short page brings titles not listed yet,
+// and is the page at the next multiple of the size: read ahead, or asked
+// with it to tell by a read that asks the addon. probed is set once such
+// a page came back and was compared, which a catalog pays once until a
+// restart; a page the addon could not give is asked again later.
+type catalogPaging struct {
+	size     int
+	byNumber bool
+	probed   bool
 }
 
 // pageSize returns the page size remembered for src's catalog, 0 when none
@@ -1096,7 +1120,28 @@ func (s *Service) pageSize(ctx context.Context, src source) int {
 		}
 		s.sizes.loaded = true
 	}
+	return s.sizes.byCatalog[sizeKey{src.addon.addon.ID, src.catalog.Type, src.catalog.ID}].size
+}
+
+// pagingOf returns what is learned of how src's catalog is paged.
+func (s *Service) pagingOf(src source) catalogPaging {
+	s.sizes.mu.Lock()
+	defer s.sizes.mu.Unlock()
 	return s.sizes.byCatalog[sizeKey{src.addon.addon.ID, src.catalog.Type, src.catalog.ID}]
+}
+
+// learnPaging records in memory what a read learned of how src's catalog
+// is paged, once the page sizes kept are read (see pageSize).
+func (s *Service) learnPaging(src source, learn func(*catalogPaging)) {
+	key := sizeKey{src.addon.addon.ID, src.catalog.Type, src.catalog.ID}
+	s.sizes.mu.Lock()
+	defer s.sizes.mu.Unlock()
+	if !s.sizes.loaded {
+		return
+	}
+	paging := s.sizes.byCatalog[key]
+	learn(&paging)
+	s.sizes.byCatalog[key] = paging
 }
 
 // loadPageSizes reads the page sizes kept in the database; s.sizes.mu is
@@ -1106,11 +1151,11 @@ func (s *Service) loadPageSizes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	sizes := map[sizeKey]int{}
+	sizes := map[sizeKey]catalogPaging{}
 	var key sizeKey
 	var size int
 	if _, err := pgx.ForEachRow(rows, []any{&key.addon, &key.catalogType, &key.catalogID, &size}, func() error {
-		sizes[key] = size
+		sizes[key] = catalogPaging{size: size}
 		return nil
 	}); err != nil {
 		return err
@@ -1125,11 +1170,13 @@ func (s *Service) loadPageSizes(ctx context.Context) error {
 func (s *Service) learnPageSize(ctx context.Context, src source, size int) {
 	key := sizeKey{src.addon.addon.ID, src.catalog.Type, src.catalog.ID}
 	s.sizes.mu.Lock()
-	if size <= s.sizes.byCatalog[key] || !s.sizes.loaded {
+	paging := s.sizes.byCatalog[key]
+	if size <= paging.size || !s.sizes.loaded {
 		s.sizes.mu.Unlock()
 		return
 	}
-	s.sizes.byCatalog[key] = size
+	paging.size = size
+	s.sizes.byCatalog[key] = paging
 	s.sizes.mu.Unlock()
 	if _, err := unsynced.Exec(context.WithoutCancel(ctx), s.db, `INSERT INTO catalog_sizes (addon_id, catalog_type, catalog_id, page_size) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (addon_id, catalog_type, catalog_id) DO UPDATE SET page_size = greatest(catalog_sizes.page_size, excluded.page_size)`,

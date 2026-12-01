@@ -43,6 +43,17 @@ type fakeAddon struct {
 	// short shortens the page at a skip by that many items, as addons that
 	// filter their catalogs do.
 	short map[int]int
+	// byNumber answers a skip with the page that holds it, rounded up to
+	// the next page, as an addon that maps skip to a numbered page does
+	// (page ceil(skip / size + 1)): short then shortens the page that
+	// starts at a multiple of the size.
+	byNumber bool
+	// ignoresSkip names a genre whose pages are all its first one, as an
+	// addon that ignores skip answers them.
+	ignoresSkip string
+	// failOnce answers the first request for the page at each of its skips
+	// with a server error; it is read under mu.
+	failOnce map[int]bool
 	// metaGate, when set, holds every meta request until it is closed, or
 	// those of metaGateType only, when set.
 	metaGate     chan struct{}
@@ -133,9 +144,23 @@ func (a *fakeAddon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		skip, _ := strconv.Atoi(extra.Get("skip"))
+		a.mu.Lock()
+		fails := a.failOnce[skip]
+		delete(a.failOnce, skip)
+		a.mu.Unlock()
+		if fails {
+			http.Error(w, "unavailable", http.StatusInternalServerError)
+			return
+		}
 		size := a.pageSize
 		if size == 0 {
 			size = len(items)
+		}
+		if a.byNumber && size > 0 {
+			skip = (skip + size - 1) / size * size
+		}
+		if a.ignoresSkip != "" && extra.Get("genre") == a.ignoresSkip {
+			skip = 0
 		}
 		from, to := min(skip, len(items)), min(skip+size, len(items))
 		to = max(from, to-a.short[skip])

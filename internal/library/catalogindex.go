@@ -48,8 +48,9 @@ type catalogIndex struct {
 	// version is the catalog's version the pages were read at.
 	version uint64
 	pages   []indexedPage
-	// received is the position in the catalog past the last page indexed,
-	// listed the titles listed up to there, and size the longest page.
+	// received is the skip of the page after the last page indexed (see
+	// window), listed the titles listed up to there, and size the longest
+	// page.
 	received, listed, size int
 	// ended is set when the catalog ends past the last page indexed: a
 	// page empty or holding only titles listed before, its last page, or
@@ -223,11 +224,12 @@ func (s *Service) resumeIndex(index *catalogIndex, src source, seen map[string]b
 }
 
 // add indexes the page of metas at skip, which listed added titles and
-// dropped those at the positions dropped.
-func (index *catalogIndex) add(skip int, metas []stremio.Meta, dropped []int) {
+// dropped those at the positions dropped, and after which the next page is
+// asked at next.
+func (index *catalogIndex) add(skip, next int, metas []stremio.Meta, dropped []int) {
 	index.pages = append(index.pages, indexedPage{skip: skip, length: len(metas), print: printOf(metas), before: index.listed,
 		dropped: dropped})
-	index.received = skip + len(metas)
+	index.received = next
 	index.listed += len(metas) - len(dropped)
 	index.size = max(index.size, len(metas))
 }
