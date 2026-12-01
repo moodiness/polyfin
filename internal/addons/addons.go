@@ -31,7 +31,9 @@ import (
 
 // DefaultLibraries bounds how many libraries a scope gets automatically when
 // addons are installed; it is not a limit on the libraries an administrator
-// enables. Each library adds a row to the home screen of Jellyfin apps.
+// enables. Each library adds a row to the home screen of Jellyfin apps, but
+// a live TV catalog, whose channels go to Live TV: those are not counted,
+// and always become libraries (see RowLibrary).
 const DefaultLibraries = 20
 
 // MaxLibraryItems bounds the titles a library may be set to list at most,
@@ -1277,23 +1279,26 @@ func SyncCatalogs(ctx context.Context, tx pgx.Tx, id accounts.ID, manifest strem
 }
 
 // enableDefaults makes libraries of a new addon's catalogs, those
-// EnabledByDefault, until the scope has DefaultLibraries.
+// EnabledByDefault: its live TV catalogs, and the others until the scope
+// has DefaultLibraries that are RowLibrary.
 func enableDefaults(ctx context.Context, tx pgx.Tx, scope Scope, addon Addon) error {
 	var count, last int
-	err := tx.QueryRow(ctx, `SELECT count(*), coalesce(max(l.position), 0) FROM libraries l
+	err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE l.catalog_type <> 'tv'), coalesce(max(l.position), 0) FROM libraries l
 		JOIN addons a ON a.id = l.addon_id WHERE a.owner_id IS NOT DISTINCT FROM $1`, scope.Owner).Scan(&count, &last)
 	if err != nil {
 		return err
 	}
 	for _, catalog := range addon.Manifest.Catalogs {
-		if count >= DefaultLibraries {
-			break
-		}
 		if !addon.EnabledByDefault(catalog) {
 			continue
 		}
+		if RowLibrary(catalog.Type) {
+			if count >= DefaultLibraries {
+				continue
+			}
+			count++
+		}
 		last++
-		count++
 		if _, err := tx.Exec(ctx, "INSERT INTO libraries (addon_id, catalog_type, catalog_id, position, image) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
 			addon.ID, catalog.Type, catalog.ID, last, NewLibraryImage(catalog.Type)); err != nil {
 			return err
@@ -1302,8 +1307,15 @@ func enableDefaults(ctx context.Context, tx pgx.Tx, scope Scope, addon Addon) er
 	return nil
 }
 
+// RowLibrary reports whether a library of a catalog of catalogType adds a
+// row to the home screen of Jellyfin apps, and so counts toward
+// DefaultLibraries: any but a live TV catalog, whose channels go to Live
+// TV.
+func RowLibrary(catalogType string) bool { return catalogType != "tv" }
+
 // EnabledByDefault reports whether installing the addon makes a library of
-// catalog while its scope has fewer than DefaultLibraries. An addon that
+// catalog: a live TV catalog always, another while its scope has fewer
+// than DefaultLibraries (see enableDefaults). An addon that
 // groups its catalogs into collections already says how to organize them:
 // its browsable collection catalogs become the libraries. Otherwise its
 // browsable movie, series and live TV catalogs do, or an Eclipse addon's

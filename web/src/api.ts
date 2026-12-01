@@ -1109,8 +1109,9 @@ export type Addon = {
   /** In the answer to adding the addon only: how many of its catalogs became libraries. */
   enabledLibraries?: number
   /**
-   * In the answer to adding the addon only: the number of libraries the server, or the user, gets
-   * automatically, when none of its catalogs became a library because there were that many already.
+   * In the answer to adding the addon only: the number of libraries adding a home row the server,
+   * or the user, gets automatically, when some of its catalogs did not become libraries because
+   * there were that many already. Live TV catalogs are not counted and always become libraries.
    */
   libraryLimit?: number
   /**

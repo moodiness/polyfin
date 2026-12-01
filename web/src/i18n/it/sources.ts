@@ -188,6 +188,10 @@ const sources: typeof en = {
       `${name} è stato installato. Nessuno dei suoi cataloghi è ancora una libreria: attivali in Le mie origini.`,
     installedLibraryLimit: (name: string, limit: number) =>
       `${name} è stato installato. Il server ha già ${limit} librerie, il massimo che Polyfin crea automaticamente, quindi nessuno dei suoi cataloghi lo è diventato: attivali in Contenuti › Librerie.`,
+    installedLibraryLimitSome: (name: string, limit: number) =>
+      `${name} è stato installato. Il server ha raggiunto ${limit} librerie, il massimo che Polyfin crea automaticamente, quindi alcuni dei suoi cataloghi non lo sono diventati: attivali in Contenuti › Librerie. I cataloghi TV non contano.`,
+    installedLibraryLimitSomeMine: (name: string, limit: number) =>
+      `${name} è stato installato. Hai raggiunto ${limit} librerie, il massimo che Polyfin crea automaticamente, quindi alcuni dei suoi cataloghi non lo sono diventati: attivali in Le mie origini. I cataloghi TV non contano.`,
     installedLibraryLimitMine: (name: string, limit: number) =>
       `${name} è stato installato. Hai già ${limit} librerie, il massimo che Polyfin crea automaticamente, quindi nessuno dei suoi cataloghi lo è diventato: attivali in Le mie origini.`,
     installedMyMusic: (name: string) =>
