@@ -1049,8 +1049,10 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 				settings := store.Settings()
 				return server.WebThemes{Theme: settings.WebTheme, CustomCss: settings.CustomCss, CustomJs: settings.CustomJs}
 			},
-			ServerID:    serverID,
-			SavedThemes: themesDir,
+			ServerID:      serverID,
+			Version:       version,
+			PublicAddress: func() string { return store.Settings().PublicAddress },
+			SavedThemes:   themesDir,
 			// A file of the copy kept that is missing goes to where it
 			// came from.
 			SavedThemeOriginal: themeCopier.Original,

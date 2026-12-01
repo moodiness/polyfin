@@ -75,6 +75,13 @@ type Options struct {
 	// ServerID names the cookie the web client's page tells the server the
 	// theme it shows in (see webtheme.Cookie).
 	ServerID string
+	// Version is Polyfin's version, which the browser script gives as its
+	// own (see companionScript).
+	Version string
+	// PublicAddress returns the address people open Polyfin at, from the
+	// settings, empty when unset: the browser script calls Polyfin there,
+	// else at the address it was installed from. nil is unset.
+	PublicAddress func() string
 	// SavedThemes is the folder of the copy of a theme's files Polyfin
 	// keeps (see themecopy), served under /web/polyfin/themes/saved/;
 	// empty serves none.
@@ -144,6 +151,10 @@ func New(options Options) http.Handler {
 	// address of their QR code: the admin app's Quick Connect page
 	// approves it (see package silo).
 	mux.Handle("GET /activate", rootOnly(http.HandlerFunc(activate), options.Jellyfin))
+	// The browser script, its header written for the address it is
+	// installed from (see companionScript).
+	mux.Handle("GET "+companionScriptPath, rootOnly(companionScript(options.Admin, options.ServerID,
+		scriptVersion(options.Version, time.Now()), options.PublicAddress, options.Logger), options.Jellyfin))
 	if options.Share != nil {
 		mux.Handle("/share/", rootOnly(options.Share, options.Jellyfin))
 	}
@@ -286,6 +297,12 @@ func adminApp(files fs.FS, turn chan struct{}, logger *slog.Logger) http.Handler
 		name := strings.TrimPrefix(r.URL.Path, adminPrefix)
 		if name == "" || name == "index.html" {
 			serveIndex(w, r, static, logger)
+			return
+		}
+		// The browser script goes out with its header only, at
+		// companionScriptPath.
+		if strings.HasPrefix(name, path.Dir(companionScriptFile)+"/") {
+			http.NotFound(w, r)
 			return
 		}
 		if info, err := fs.Stat(files, name); err == nil && !info.IsDir() {

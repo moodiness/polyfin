@@ -110,11 +110,7 @@ func verificationBase(r *http.Request, settings accounts.Settings) string {
 	if address := strings.TrimRight(settings.PublicAddress, "/"); address != "" {
 		return address
 	}
-	scheme := "http"
-	if r.TLS != nil || forwarded.ViaProxy(r) && strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host
+	return forwarded.Origin(r)
 }
 
 // deviceStart opens a TV's request, with the name and platform it gives,
