@@ -286,7 +286,8 @@ func TestPlaybackInfoListsEveryVersionUnlessOneIsAsked(t *testing.T) {
 		t.Fatalf("versions: %+v", all.MediaSources)
 	}
 	// The first is decided for the app: AC3 is not direct played by
-	// Chrome. The other is described as item details describe it.
+	// Chrome. The other is described as item details describe it, with
+	// how its subtitle file reaches an app playing it as it is.
 	if decided := all.MediaSources[0]; decided.Container != "mkv" || decided.SupportsDirectPlay {
 		t.Errorf("decided version: %s direct play %v", decided.Container, decided.SupportsDirectPlay)
 	}
@@ -295,6 +296,13 @@ func TestPlaybackInfoListsEveryVersionUnlessOneIsAsked(t *testing.T) {
 	described, listed := (*movie.MediaSources)[1], all.MediaSources[1]
 	// Each answer signs its own media URLs.
 	described.Path, listed.Path = "", ""
+	for i := range listed.MediaStreams {
+		stream := &listed.MediaStreams[i]
+		if stream.Type == "Subtitle" && stream.IsExternal && (stream.DeliveryMethod != "External" || stream.DeliveryUrl == "") {
+			t.Errorf("other version's subtitle file %d: %q %q", stream.Index, stream.DeliveryMethod, stream.DeliveryUrl)
+		}
+		stream.DeliveryMethod, stream.DeliveryUrl, stream.IsExternalUrl = "", "", nil
+	}
 	if !reflect.DeepEqual(listed, described) {
 		t.Errorf("other version:\n got %+v\nwant %+v", listed, described)
 	}

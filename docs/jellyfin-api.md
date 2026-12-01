@@ -1088,6 +1088,20 @@ Subtitles come from addons, from files beside local videos and from tracks insid
 - Add: `POST /Videos/{id}/Subtitles`.
 - Delete: `DELETE /Videos/{id}/Subtitles/{index}`; addon subtitles and embedded tracks answer 400.
 
+### Subtitle deliveries in PlaybackInfo for apps
+
+- `PlaybackInfo` tells how each subtitle of the version it chose reaches the app, for its device profile: `DeliveryMethod` `External` with a `DeliveryUrl`, `Embed`, `Hls`, `Encode`, or `Drop` for one the app does not get.
+- Without a device profile, the version plays as it is: its subtitle files are `External`, at a `DeliveryUrl` in their own format (`.srt`, `.vtt`, `.ass`, `.ssa`, or `.sup` for a PGS file), and the tracks inside the file are `Embed`. A VobSub pair gets neither.
+- The other versions listed when no `MediaSourceId` is named, and offered as they are (`SupportsDirectPlay`), tell the same for the profile sent: a subtitle file the profile takes as a file is `External` with its `DeliveryUrl`, and a track inside the file it takes embedded is `Embed`. A track the profile takes only read out of the file, or burned in, gets its delivery once `PlaybackInfo` names that version.
+- A `DeliveryUrl` is `/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/0/Stream.{format}?ApiKey=...`. The same address without the start position, `/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/Stream.{format}`, serves the same file. Either is served for a user's access token, as `ApiKey`, as `api_key` or in the `Authorization` header, or for the answer's play session as `playSessionId`, and answers 404 without (see [Who a media URL plays for](#who-a-media-url-plays-for)). An API key is not such a token: an address carrying one answers 404.
+- Item details list the subtitle files the subtitle addons gave so far, asking the others in the background, and the tracks inside a version once it is analyzed. `PlaybackInfo` waits at most a second for the subtitle addons, and lists every track of the version it plays: an app building its subtitle menu from the `PlaybackInfo` answer lists them all.
+
+**Compared with Jellyfin**
+
+- Without a device profile in the request, Polyfin answers as for an app playing the version as it is: files `External`, tracks inside `Embed`, as jellyfin-web reads a subtitle without a delivery. Polyfin never falls back to the profile of the device's capabilities. Jellyfin 12.4 decides with that profile instead, and with none tells no delivery ([MediaInfoController.cs, lines 140 to 217](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/MediaInfoController.cs#L140-L217)).
+- Polyfin fully decides only the version it chose, for the profile sent, and tells the other versions listed as played as they are. Jellyfin 12.4 decides every listed media source for the profile ([MediaInfoHelper.cs, lines 493 to 516](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Helpers/MediaInfoHelper.cs#L493-L516)).
+- Jellyfin serves subtitles to anyone ([SubtitleController.cs, line 208](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/SubtitleController.cs#L208)); Polyfin needs the caller.
+
 ### PGS subtitle files for apps
 
 - `GET /Videos/{id}/{mediaSourceId}/Subtitles/{index}/0/Stream.pgssub` (or `.sup`) answers `application/octet-stream` and supports `Range`.
