@@ -29,9 +29,12 @@ import (
 // waited for as long as it asks, refreshRateWait doubled at each try when
 // it does not say, at most maxRefreshWait, and asked again, refreshTries
 // times at most. Libraries asked to be refreshed meanwhile wait their
-// turn: one refresh runs at a time on the server, so the pace bounds them
-// all. A title read again since its library's refresh was asked, by the
-// refresh of a library before it that lists it too, is not asked again.
+// turn: one refresh runs at a time on the server. The descriptions of
+// IPTV sources' titles run beside it (see titledescriptions.go), and
+// share its pace: their titles and the refresh's take turns, one every
+// LibraryRefreshPace on the server (see titleTurns). A title read again
+// since its library's refresh was asked, by the refresh of a library
+// before it that lists it too, is not asked again.
 // Each title is described as Refresh describes it (see describeAgain), a
 // collection by its addon: an addon that fails leaves its description as
 // it was.
@@ -50,7 +53,7 @@ const (
 // refreshed: a live TV, music or IPTV source's library.
 var ErrNotRefreshable = errors.New("this library's descriptions are not refreshed")
 
-// The states of a library refresh.
+// The states of a run describing titles (see DescriptionRun).
 const (
 	RefreshQueued  = "queued"
 	RefreshRunning = "running"
@@ -59,37 +62,137 @@ const (
 	RefreshFailed  = "failed"
 )
 
-// LibraryRefresh is how the refresh of a library's descriptions stands:
-// queued, running, or ended done, stopped, or failed when its titles
-// could not be read. Titles counts the titles to describe again, a
-// collection library's collections included, Done those described, or
-// read again since it was asked, Failed those no addon described.
-// Started and Ended are zero until it starts and ends.
-type LibraryRefresh struct {
-	Library        accounts.ID
-	State          string
-	Titles         int
-	Done, Failed   int
-	Started, Ended time.Time
-	// asked is when it was asked for.
+// DescriptionRun is how a run describing titles in the background
+// stands: the refresh of a library's descriptions, or the description of
+// an IPTV source's titles with the metadata addons (see
+// titledescriptions.go). It is queued, running, or ended done, stopped,
+// or failed when its titles could not be read. Titles counts the titles
+// to describe, a collection library's collections included, Done those
+// described, or read again since it was asked, NotFound those no addon
+// has a description of, which a library refresh counts as Failed, and
+// Failed those no addon described. Started and Ended are zero until it
+// starts and ends.
+type DescriptionRun struct {
+	State                  string
+	Titles                 int
+	Done, NotFound, Failed int
+	Started, Ended         time.Time
+	// asked is when it was asked for; name names what it describes in
+	// the log of its end, and noID counts an IPTV source's titles whose
+	// list gives no id, which it does not describe.
 	asked time.Time
+	name  string
+	noID  int
 }
 
-// libraryRefreshes holds the refreshes asked for since the server
-// started, the last one of each library, the queue of those waiting, and
-// how to stop the one running.
-type libraryRefreshes struct {
+// descriptionRuns holds the runs of a kind asked for since the server
+// started, the last one of each library or source, in the kind's queue
+// (see runQueue), whose lock guards them. run describes the titles of
+// one, ended logs its end. again, when set, is called once a run ends
+// for one asked for again while it ran (see queueRun); askedAgain holds
+// those.
+type descriptionRuns struct {
+	*runQueue
+	states     map[accounts.ID]*DescriptionRun
+	askedAgain map[accounts.ID]bool
+	run        func(ctx context.Context, id accounts.ID, state *DescriptionRun) error
+	ended      func(id accounts.ID, state DescriptionRun, err error)
+	again      func(ctx context.Context, id accounts.ID)
+	// wait waits for d or ctx, batch is how many titles a run reads at a
+	// time, describedBatch for IPTV sources (tests replace them).
+	wait  func(ctx context.Context, d time.Duration) error
+	batch int
+}
+
+// runQueue is the queue of the runs of a kind, the refreshes of
+// libraries' descriptions or the descriptions of IPTV sources' titles,
+// in the order they were asked for, and how to stop the one running: one
+// of each kind runs at a time.
+type runQueue struct {
 	mu      sync.Mutex
-	states  map[accounts.ID]*LibraryRefresh
-	queue   []accounts.ID
+	queued  []queuedRun
 	running bool
 	stop    context.CancelFunc
-	current accounts.ID
-	// pace is LibraryRefreshPace, wait waits for d or ctx (tests replace
-	// them).
-	pace time.Duration
-	wait func(ctx context.Context, d time.Duration) error
+	current queuedRun
 }
+
+// queuedRun is the run of id among runs'.
+type queuedRun struct {
+	runs *descriptionRuns
+	id   accounts.ID
+}
+
+// titleTurns spaces the titles the runs describing titles in the
+// background ask the addons for, whatever their kind: one every pace on
+// the server, so that a metadata addon gets one of their titles at most
+// every LibraryRefreshPace. The runs waiting for a turn take it in the
+// order they asked: a library refresh and a source's descriptions
+// running at once take every other title, and a run that starts takes
+// the next turn, not the end of the others. now is the clock (tests
+// replace it).
+type titleTurns struct {
+	pace time.Duration
+	now  func() time.Time
+
+	mu sync.Mutex
+	// queue holds the runs waiting for a turn, the first one's closed:
+	// it waits for pace to pass since last, the last turn taken.
+	queue []chan struct{}
+	last  time.Time
+}
+
+// take waits for a run's turn to describe a title, with wait once its
+// turn came, until pace passed since the last turn taken, and returns
+// ctx's error when it ends first.
+func (t *titleTurns) take(ctx context.Context, wait func(ctx context.Context, d time.Duration) error) error {
+	ready := make(chan struct{})
+	t.mu.Lock()
+	t.queue = append(t.queue, ready)
+	if len(t.queue) == 1 {
+		close(ready)
+	}
+	t.mu.Unlock()
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.leave(ready)
+		return ctx.Err()
+	}
+	defer t.leave(ready)
+	t.mu.Lock()
+	last := t.last
+	t.mu.Unlock()
+	if !last.IsZero() {
+		if d := last.Add(t.pace).Sub(t.now()); d > 0 {
+			if err := wait(ctx, d); err != nil {
+				return err
+			}
+		}
+	}
+	t.mu.Lock()
+	t.last = t.now()
+	t.mu.Unlock()
+	return nil
+}
+
+// leave takes ready out of the queue, and gives the next run its turn
+// when ready had it.
+func (t *titleTurns) leave(ready chan struct{}) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	i := slices.Index(t.queue, ready)
+	if i < 0 {
+		return
+	}
+	t.queue = slices.Delete(t.queue, i, i+1)
+	if i == 0 && len(t.queue) > 0 {
+		close(t.queue[0])
+	}
+}
+
+// errStopped ends a run as stopped, not failed: what it describes is no
+// longer described in the background.
+var errStopped = errors.New("the run stopped")
 
 func waitFor(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(d)
@@ -121,60 +224,77 @@ func Refreshable(addon addons.Addon, catalog stremio.Catalog) bool {
 // for before it. A library being refreshed, or waiting to be, is left as
 // it is. It returns ErrNotFound for an item that is not one of the
 // server's libraries, ErrNotRefreshable for one not refreshed.
-func (s *Service) RefreshLibrary(ctx context.Context, id accounts.ID) (LibraryRefresh, error) {
+func (s *Service) RefreshLibrary(ctx context.Context, id accounts.ID) (DescriptionRun, error) {
 	v, err := s.view(ctx, accounts.User{})
 	if err != nil {
-		return LibraryRefresh{}, err
+		return DescriptionRun{}, err
 	}
 	l, ok := v.library(id)
 	if !ok {
-		return LibraryRefresh{}, ErrNotFound
+		return DescriptionRun{}, ErrNotFound
 	}
 	if !Refreshable(l.addon.addon, l.catalog) {
-		return LibraryRefresh{}, ErrNotRefreshable
+		return DescriptionRun{}, ErrNotRefreshable
 	}
-	r := &s.refreshes
+	return s.queueRun(ctx, &s.refreshes, id), nil
+}
+
+// queueRun queues the run of id among r's, after the runs queued before
+// it, unless one runs or waits already, and returns it. One that runs is
+// queued again once it ends when r says so (see descriptionRuns.again).
+func (s *Service) queueRun(ctx context.Context, r *descriptionRuns, id accounts.ID) DescriptionRun {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.states == nil {
-		r.states = map[accounts.ID]*LibraryRefresh{}
+		r.states, r.askedAgain = map[accounts.ID]*DescriptionRun{}, map[accounts.ID]bool{}
 	}
 	if state, ok := r.states[id]; ok && (state.State == RefreshQueued || state.State == RefreshRunning) {
-		return *state, nil
+		if state.State == RefreshRunning && r.again != nil {
+			r.askedAgain[id] = true
+		}
+		return *state
 	}
-	state := &LibraryRefresh{Library: id, State: RefreshQueued, asked: s.now()}
+	state := &DescriptionRun{State: RefreshQueued, asked: s.now()}
 	r.states[id] = state
-	r.queue = append(r.queue, id)
+	r.queued = append(r.queued, queuedRun{runs: r, id: id})
 	if !r.running {
 		r.running = true
-		// The request ending does not stop the refreshes, the server
-		// stopping does (see detached).
+		// The request ending does not stop the runs, the server stopping
+		// does (see detached).
 		detached, done := s.detached(ctx)
+		queue := r.runQueue
 		go func() {
 			defer done()
-			s.runRefreshes(detached)
+			s.runQueued(detached, queue)
 		}()
 	}
-	return *state, nil
+	return *state
 }
 
 // StopLibraryRefresh stops a library's refresh, running or waiting, and
 // reports whether there was one. The titles described stay so.
 func (s *Service) StopLibraryRefresh(id accounts.ID) bool {
-	r := &s.refreshes
+	return s.stopRun(&s.refreshes, id)
+}
+
+// stopRun stops the run of id among r's, running or waiting, and reports
+// whether there was one. It is not queued again.
+func (s *Service) stopRun(r *descriptionRuns, id accounts.ID) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	state, ok := r.states[id]
 	if !ok {
 		return false
 	}
+	delete(r.askedAgain, id)
+	this := queuedRun{runs: r, id: id}
 	switch state.State {
 	case RefreshQueued:
-		r.queue = slices.DeleteFunc(r.queue, func(queued accounts.ID) bool { return queued == id })
+		r.queued = slices.DeleteFunc(r.queued, func(queued queuedRun) bool { return queued == this })
 		state.State, state.Ended = RefreshStopped, s.now()
 		return true
 	case RefreshRunning:
-		if r.current == id && r.stop != nil {
+		if r.current == this && r.stop != nil {
 			r.stop()
 		}
 		return true
@@ -184,58 +304,75 @@ func (s *Service) StopLibraryRefresh(id accounts.ID) bool {
 
 // LibraryRefreshes tells how the refreshes asked for since the server
 // started stand, the last one of each library.
-func (s *Service) LibraryRefreshes() map[accounts.ID]LibraryRefresh {
-	r := &s.refreshes
+func (s *Service) LibraryRefreshes() map[accounts.ID]DescriptionRun {
+	return s.refreshes.snapshot()
+}
+
+// snapshot tells how r's runs stand, the last one of each.
+func (r *descriptionRuns) snapshot() map[accounts.ID]DescriptionRun {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	result := make(map[accounts.ID]LibraryRefresh, len(r.states))
+	result := make(map[accounts.ID]DescriptionRun, len(r.states))
 	for id, state := range r.states {
 		result[id] = *state
 	}
 	return result
 }
 
-// runRefreshes refreshes the libraries queued, one after the other, until
-// none is left.
-func (s *Service) runRefreshes(ctx context.Context) {
-	r := &s.refreshes
+// runQueued runs the runs queued, one after the other, until none is
+// left.
+func (s *Service) runQueued(ctx context.Context, q *runQueue) {
 	for {
-		r.mu.Lock()
-		if len(r.queue) == 0 {
-			r.running, r.stop, r.current = false, nil, accounts.ID{}
-			r.mu.Unlock()
+		q.mu.Lock()
+		if len(q.queued) == 0 {
+			q.running, q.stop, q.current = false, nil, queuedRun{}
+			q.mu.Unlock()
 			return
 		}
-		id := r.queue[0]
-		r.queue = r.queue[1:]
+		next := q.queued[0]
+		q.queued = q.queued[1:]
+		r, id := next.runs, next.id
 		state := r.states[id]
 		run, stop := context.WithCancel(ctx)
-		r.current, r.stop = id, stop
+		q.current, q.stop = next, stop
 		state.State, state.Started = RefreshRunning, s.now()
-		r.mu.Unlock()
-		err := s.refreshLibrary(run, id, state)
-		stopped := run.Err() != nil
+		q.mu.Unlock()
+		err := r.run(run, id, state)
+		stopped := run.Err() != nil || errors.Is(err, errStopped)
 		stop()
-		r.mu.Lock()
+		q.mu.Lock()
 		switch {
 		case stopped:
-			state.State = RefreshStopped
+			state.State, err = RefreshStopped, nil
 		case err != nil:
 			state.State = RefreshFailed
-			s.logger.Warn("A library's descriptions could not be refreshed", "library", id, "error", err)
 		default:
 			state.State = RefreshDone
 		}
 		state.Ended = s.now()
-		s.logger.Info("The refresh of a library's descriptions ended", "library", id, "state", state.State, "titles", state.Titles,
-			"described", state.Done, "failed", state.Failed, "took", state.Ended.Sub(state.Started).Round(time.Second))
-		r.mu.Unlock()
+		ended, again := *state, r.askedAgain[id]
+		delete(r.askedAgain, id)
+		q.mu.Unlock()
+		r.ended(id, ended, err)
+		if again && ctx.Err() == nil {
+			r.again(ctx, id)
+		}
 	}
 }
 
+// libraryRefreshEnded logs the end of a library's refresh.
+func (s *Service) libraryRefreshEnded(id accounts.ID, state DescriptionRun, err error) {
+	if state.State == RefreshFailed {
+		s.logger.Warn("A library's descriptions could not be refreshed", "library", id, "error", err)
+	}
+	s.logger.Info("The refresh of a library's descriptions ended", "library", id, "state", state.State, "titles", state.Titles,
+		"described", state.Done, "failed", state.Failed, "took", state.Ended.Sub(state.Started).Round(time.Second))
+}
+
 // refreshLibrary describes again the titles of a library, counting them
-// in state.
-func (s *Service) refreshLibrary(ctx context.Context, id accounts.ID, state *LibraryRefresh) error {
+// in state. Health counts its requests as descriptions read again.
+func (s *Service) refreshLibrary(ctx context.Context, id accounts.ID, state *DescriptionRun) error {
+	ctx = stremio.WithOrigin(ctx, stremio.OriginDescriptions)
 	v, err := s.view(ctx, accounts.User{})
 	if err != nil {
 		return err
@@ -251,9 +388,8 @@ func (s *Service) refreshLibrary(ctx context.Context, id accounts.ID, state *Lib
 	r := &s.refreshes
 	r.mu.Lock()
 	state.Titles = len(titles)
-	pace, wait, since := r.pace, r.wait, state.asked
+	wait, since := r.wait, state.asked
 	r.mu.Unlock()
-	paced := false
 	for _, title := range titles {
 		if at, ok := s.describedAt(ctx, v, l, title); ok && at.After(since) {
 			r.mu.Lock()
@@ -261,37 +397,20 @@ func (s *Service) refreshLibrary(ctx context.Context, id accounts.ID, state *Lib
 			r.mu.Unlock()
 			continue
 		}
-		if paced {
-			if err := wait(ctx, pace); err != nil {
-				return nil
-			}
+		if err := s.titleTurns.take(ctx, wait); err != nil {
+			return nil
 		}
-		paced = true
-		described := false
-		for try := 0; ; try++ {
-			ok, keptBy, err := s.redescribeRefreshed(ctx, v, l, title)
-			if ctx.Err() != nil {
-				return nil
-			}
-			if ok || try+1 == refreshTries || stremio.StatusOf(err) != 429 {
-				described = ok
-				if !ok {
-					s.keptBefore(title, keptBy, err)
-				}
-				break
-			}
-			delay, asked := stremio.RetryAfter(err)
-			if !asked {
-				delay = refreshRateWait << try
-			}
-			delay = min(delay, maxRefreshWait)
-			// Waited out, the title may well be described: only a title
-			// still failing after its last try is a warning.
-			s.logger.Info("An addon asked to wait: the title is asked again after the wait", "item", title.ID, "wait", delay,
-				"try", try+1)
-			if err := wait(ctx, delay); err != nil {
-				return nil
-			}
+		var keptBy string
+		described, stopped, err := s.waitingOutRateLimits(ctx, wait, title.ID, func() (bool, error) {
+			ok, by, err := s.redescribeRefreshed(ctx, v, l, title)
+			keptBy = by
+			return ok, err
+		})
+		if stopped {
+			return nil
+		}
+		if !described {
+			s.keptBefore(title, keptBy, err)
 		}
 		r.mu.Lock()
 		if described {
@@ -302,6 +421,36 @@ func (s *Service) refreshLibrary(ctx context.Context, id accounts.ID, state *Lib
 		r.mu.Unlock()
 	}
 	return nil
+}
+
+// waitingOutRateLimits asks for a title's description with ask, which
+// reports whether the title is settled, described or known to have no
+// description: an addon that answers "too many requests" (429) is waited
+// for as long as it asks, refreshRateWait doubled at each try when it does
+// not say, at most maxRefreshWait, and asked again, refreshTries times at
+// most. It returns ask's last answer, and whether ctx ended meanwhile.
+func (s *Service) waitingOutRateLimits(ctx context.Context, wait func(ctx context.Context, d time.Duration) error, item any,
+	ask func() (bool, error)) (settled, stopped bool, err error) {
+	for try := 0; ; try++ {
+		settled, err = ask()
+		if ctx.Err() != nil {
+			return false, true, err
+		}
+		if settled || try+1 == refreshTries || stremio.StatusOf(err) != 429 {
+			return settled, false, err
+		}
+		delay, asked := stremio.RetryAfter(err)
+		if !asked {
+			delay = refreshRateWait << try
+		}
+		delay = min(delay, maxRefreshWait)
+		// Waited out, the title may well be described: only a title still
+		// failing after its last try is a warning.
+		s.logger.Info("An addon asked to wait: the title is asked again after the wait", "item", item, "wait", delay, "try", try+1)
+		if err := wait(ctx, delay); err != nil {
+			return false, true, err
+		}
+	}
 }
 
 // redescribeRefreshed asks for the description of a title of library l

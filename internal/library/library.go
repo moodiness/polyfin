@@ -252,8 +252,14 @@ type Service struct {
 	// UseVirtual).
 	virtual Virtual
 	// refreshes are the refreshes of libraries' descriptions (see
-	// libraryrefresh.go).
-	refreshes libraryRefreshes
+	// libraryrefresh.go), titleDescriptions the descriptions of IPTV
+	// sources' titles (see titledescriptions.go), each in a queue of its
+	// own; titleTurns gives their titles turns at one pace.
+	refreshes, titleDescriptions descriptionRuns
+	titleTurns                   *titleTurns
+	// users finds a user, the owner of an IPTV source whose titles are
+	// described (see UseUsers).
+	users func(ctx context.Context, id accounts.ID) (accounts.User, error)
 	// watchlist holds the users' watchlists, playlists of theirs (see
 	// watchlist.go).
 	watchlist *watchlist.Store
@@ -342,14 +348,24 @@ type Service struct {
 // stream requests addons answer over HTTP (see package iptv), which
 // channels have an archive of past programmes (see replay.go), which
 // title a movie, series or episode is a version of now (Grouped, see
-// RelinkedTitle), and keeps the names its titles learn from the metadata
-// addons (LearnName, see enrich.go).
+// RelinkedTitle), keeps the names its titles learn from the metadata
+// addons (LearnName, see enrich.go) and how describing them went, and
+// lists those to describe (see titledescriptions.go).
 type IPTV interface {
 	Channels(ctx context.Context, source accounts.ID) ([]stremio.Meta, error)
 	Catalog(ctx context.Context, source accounts.ID, catalogType, catalogID string, skip int, genre, search string) ([]stremio.Meta, error)
 	CatalogWindow(ctx context.Context, source accounts.ID, catalogType, catalogID, genre, search string, start, count int) ([]stremio.Meta, int, error)
 	Enrichment(ctx context.Context, source accounts.ID) (enriched, named bool)
-	LearnName(ctx context.Context, source accounts.ID, id, name string) error
+	LearnName(ctx context.Context, source accounts.ID, id, name string, listed *iptv.ListedIDs) error
+	PendingTitles(ctx context.Context, source accounts.ID, after *iptv.PendingTitle, limit int) ([]iptv.PendingTitle, error)
+	Described(ctx context.Context, source accounts.ID) (iptv.DescriptionCounts, error)
+	RecordDescription(ctx context.Context, source accounts.ID, id string, listed *iptv.ListedIDs, outcome string, named bool) error
+	RecordUnserved(ctx context.Context, source accounts.ID, id string, listed *iptv.ListedIDs, named bool, generation int64) error
+	AddonsGeneration(ctx context.Context) (int64, error)
+	StillListed(ctx context.Context, source accounts.ID, id string, listed iptv.ListedIDs) (bool, error)
+	RequestDescriptions(ctx context.Context, source accounts.ID, requested bool) error
+	DescriptionsEnded(ctx context.Context, source accounts.ID, started time.Time) error
+	DescriptionSources(ctx context.Context) ([]accounts.ID, error)
 	Meta(ctx context.Context, source accounts.ID, id string) (stremio.Meta, error)
 	Streams(ctx context.Context, source accounts.ID, id string) ([]stremio.Stream, error)
 	MappingChannels(ctx context.Context, source accounts.ID) ([]stremio.Meta, error)
@@ -542,7 +558,17 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 	s.musicCache = newMusicCaches(s)
 	s.warmed.opened = cache.New[accounts.ID, struct{}](openedLibraries, openedFor)
 	s.releaseStatuses = cache.NewLasting[string, ReleaseStatus](20000, func() time.Duration { return releaseStatusLife }, clock)
-	s.refreshes.pace, s.refreshes.wait = LibraryRefreshPace, waitFor
+	s.refreshes.runQueue, s.titleDescriptions.runQueue = new(runQueue), new(runQueue)
+	s.titleTurns = &titleTurns{pace: LibraryRefreshPace, now: time.Now}
+	s.refreshes.wait = waitFor
+	s.refreshes.run, s.refreshes.ended = s.refreshLibrary, s.libraryRefreshEnded
+	s.titleDescriptions.wait, s.titleDescriptions.batch = waitFor, describedBatch
+	s.titleDescriptions.run, s.titleDescriptions.ended = s.describeTitles, s.titleDescriptionsEnded
+	// A source asked for again while its titles are described, by a
+	// download, its options or an administrator, is described again once
+	// that ends, when titles are left; an administrator's request with
+	// none left is forgotten.
+	s.titleDescriptions.again = func(ctx context.Context, source accounts.ID) { s.queuePending(ctx, source, true) }
 	s.streamLogs.notices = cache.NewLasting[noticeLine, noticeLogged](2000, func() time.Duration { return noticeLogLife }, clock)
 	return s
 }

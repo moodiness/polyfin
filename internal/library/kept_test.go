@@ -14,6 +14,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
@@ -960,6 +961,10 @@ type enrichingIPTV struct{ IPTV }
 
 func (enrichingIPTV) Enrichment(context.Context, accounts.ID) (enriched, named bool) {
 	return true, false
+}
+
+func (enrichingIPTV) RecordDescription(context.Context, accounts.ID, string, *iptv.ListedIDs, string, bool) error {
+	return nil
 }
 
 // After a restart, an IPTV movie is completed from the metadata addon's

@@ -119,9 +119,34 @@ func (p *pacer) recorded() []time.Duration {
 	return slices.Clone(p.waits)
 }
 
+// releaseAll releases every wait from now on, until ctx ends.
+func (p *pacer) releaseAll(ctx context.Context) {
+	go func() {
+		for {
+			select {
+			case <-p.waiting:
+				select {
+				case p.release <- struct{}{}:
+				case <-ctx.Done():
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+}
+
+// stillClock is a clock that does not move: each turn a run takes after
+// another then waits LibraryRefreshPace whole (see titleTurns).
+func stillClock() func() time.Time {
+	at := time.Now()
+	return func() time.Time { return at }
+}
+
 func newRefreshEnv(t *testing.T, addon *refreshAddon, p *pacer) (env, accounts.ID) {
 	e := newEnv(t)
-	e.service.refreshes.wait = p.wait
+	e.service.refreshes.wait, e.service.titleTurns.now = p.wait, stillClock()
 	server := httptest.NewServer(addon)
 	t.Cleanup(server.Close)
 	if _, err := e.addons.Install(t.Context(), addons.Shared(), server.URL+"/manifest.json", false); err != nil {
@@ -131,9 +156,9 @@ func newRefreshEnv(t *testing.T, addon *refreshAddon, p *pacer) (env, accounts.I
 }
 
 // refreshEnded waits for a library's refresh to end, and returns it.
-func refreshEnded(t *testing.T, e env, id accounts.ID) LibraryRefresh {
+func refreshEnded(t *testing.T, e env, id accounts.ID) DescriptionRun {
 	t.Helper()
-	var state LibraryRefresh
+	var state DescriptionRun
 	eventually(t, "the refresh's end", func() bool {
 		state = e.service.LibraryRefreshes()[id]
 		return state.State != RefreshQueued && state.State != RefreshRunning
@@ -144,7 +169,8 @@ func refreshEnded(t *testing.T, e env, id accounts.ID) LibraryRefresh {
 // A library's refresh describes again the titles of its catalog pages
 // Polyfin keeps, one at a time, LibraryRefreshPace apart, and asks for no
 // page, nor for the titles of pages no one read: the apps then show the
-// new descriptions.
+// new descriptions. Health counts its requests as descriptions read
+// again.
 func TestLibraryRefreshesDescribeTheirKeptTitlesAtTheirPace(t *testing.T) {
 	t.Parallel()
 	addon := newRefreshAddon("Before.")
@@ -175,6 +201,14 @@ func TestLibraryRefreshesDescribeTheirKeptTitlesAtTheirPace(t *testing.T) {
 	}
 	if waits := p.recorded(); len(waits) != 19 || slices.ContainsFunc(waits, func(d time.Duration) bool { return d != LibraryRefreshPace }) {
 		t.Errorf("waits between titles: %v", waits)
+	}
+	installed, err := e.addons.Addons(t.Context(), addons.Shared())
+	if err != nil || len(installed) != 1 {
+		t.Fatalf("addons: %v %v", installed, err)
+	}
+	if health, ok := e.service.client.Health(installed[0].ManifestURL, false); !ok ||
+		health.Traffic.Hour.Requests[stremio.OriginDescriptions] != 20 {
+		t.Errorf("requests by origin: %v %v", health.Traffic.Hour.Requests, ok)
 	}
 	if item, err := e.service.Item(t.Context(), e.member, first.ID); err != nil || item.Overview != "After." {
 		t.Errorf("after: %q %v", item.Overview, err)

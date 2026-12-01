@@ -15,9 +15,9 @@ import (
 // LibraryRefreshes reads the descriptions of the server's libraries again,
 // paced (see library.Service.RefreshLibrary).
 type LibraryRefreshes interface {
-	RefreshLibrary(ctx context.Context, id accounts.ID) (library.LibraryRefresh, error)
+	RefreshLibrary(ctx context.Context, id accounts.ID) (library.DescriptionRun, error)
 	StopLibraryRefresh(id accounts.ID) bool
-	LibraryRefreshes() map[accounts.ID]library.LibraryRefresh
+	LibraryRefreshes() map[accounts.ID]library.DescriptionRun
 }
 
 // ShownTitles gives what users did with the titles of the libraries that
@@ -30,22 +30,26 @@ type ShownTitles interface {
 	DecideShowAs(ctx context.Context, scope addons.Scope) error
 }
 
-// libraryRefreshJSON is how the refresh of a library's descriptions
-// stands: State is "queued", "running", "done", "stopped" or "failed";
-// Titles counts the titles it describes again, Done those described,
+// descriptionRunJSON is how a run describing titles in the background
+// stands, the refresh of a library's descriptions or the description of
+// an IPTV source's titles (see library.DescriptionRun): State is
+// "queued", "running", "done", "stopped" or "failed"; Titles counts the
+// titles it describes, Done those described, NotFound those no addon has
+// a description of (0 for a library refresh, which counts them failed),
 // Failed those no addon described; StartedAt and EndedAt are null until
 // it starts and ends.
-type libraryRefreshJSON struct {
+type descriptionRunJSON struct {
 	State     string     `json:"state"`
 	Titles    int        `json:"titles"`
 	Done      int        `json:"done"`
+	NotFound  int        `json:"notFound"`
 	Failed    int        `json:"failed"`
 	StartedAt *time.Time `json:"startedAt"`
 	EndedAt   *time.Time `json:"endedAt"`
 }
 
-func newLibraryRefreshJSON(r library.LibraryRefresh) *libraryRefreshJSON {
-	result := &libraryRefreshJSON{State: r.State, Titles: r.Titles, Done: r.Done, Failed: r.Failed}
+func newDescriptionRunJSON(r library.DescriptionRun) *descriptionRunJSON {
+	result := &descriptionRunJSON{State: r.State, Titles: r.Titles, Done: r.Done, NotFound: r.NotFound, Failed: r.Failed}
 	if !r.Started.IsZero() {
 		result.StartedAt = new(r.Started)
 	}
@@ -106,7 +110,7 @@ func (h *handler) refreshLibrary(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		h.internalError(w, r, err)
 	default:
-		writeJSON(w, http.StatusAccepted, newLibraryRefreshJSON(state))
+		writeJSON(w, http.StatusAccepted, newDescriptionRunJSON(state))
 	}
 }
 

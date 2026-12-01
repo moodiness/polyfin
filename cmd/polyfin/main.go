@@ -472,6 +472,11 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	defer animeMapping.Close()
 	lib.UseAnime(animeMapping)
 	channels.OnChange(lib.LineupChanged)
+	// A source that describes its titles after each download has those
+	// that need it described in the background, a user's own source with
+	// that user's addons.
+	channels.UseDescribe(lib.QueueTitleDescriptions)
+	lib.UseUsers(store.User)
 	// Find tuners asks the local networks for HDHomeRun tuners on their
 	// port, or only the addresses POLYFIN_HDHOMERUN_ADDRESSES gives.
 	channels.UseTunerDiscovery(cfg.HDHomeRunPort, cfg.HDHomeRunAddresses...)
@@ -886,10 +891,12 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		Leftovers:     lib,
 		// Refreshing a library's descriptions, paced.
 		LibraryRefreshes: lib,
-		ShownTitles:      lib,
-		SmartLists:       smartlists.New(pool),
-		SmartPreviews:    lib,
-		ActivityTitles:   lib,
+		// Describing IPTV sources' titles with the metadata addons, paced.
+		TitleDescriptions: lib,
+		ShownTitles:       lib,
+		SmartLists:        smartlists.New(pool),
+		SmartPreviews:     lib,
+		ActivityTitles:    lib,
 		// The channels Polyfin airs, built from what the Jellyfin API lists.
 		VirtualChannels: ownChannels,
 		ChannelBuilder:  jellyfinAPI,
@@ -1101,6 +1108,14 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	// The addons stored before Polyfin kept their configure hint have it
 	// read, one at a time, so that Configure shows on their page.
 	go lib.ReadConfigureHints(ctx)
+	// The descriptions of IPTV sources' titles an administrator asked for
+	// go on, and so do those of the sources that describe their titles
+	// after each download.
+	go func() {
+		if err := lib.ResumeTitleDescriptions(ctx); err != nil && ctx.Err() == nil {
+			logger.Warn("The descriptions of IPTV sources' titles could not be resumed", "error", err)
+		}
+	}()
 	served := make(chan error, 1)
 	go func() { served <- httpServer.Serve(listener) }()
 	secure.Start(ctx, httpServer.Handler)

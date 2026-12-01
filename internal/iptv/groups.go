@@ -1072,8 +1072,8 @@ func titleOfID(id string) (accounts.ID, string, string, bool) {
 
 // KeepApart keeps a source's movie or series of key apart from the others
 // of its TMDB id, or lets it be grouped again, and regroups the source's
-// titles at once, forgetting the names of the leaders of groups that end
-// whose titles are gone (see titlenames.go), in one transaction that
+// titles at once, forgetting what the leaders of groups that end whose
+// titles are gone learned (see titlenames.go), in one transaction that
 // updates the source's row (see CatalogVersion), then tells OnChange, as
 // new options do.
 // addons.ErrNotFound reports a source of no row.
@@ -1103,7 +1103,7 @@ func (s *Service) KeepApart(ctx context.Context, source accounts.ID, typ, key st
 		if err := s.reconcileGroups(ctx, tx, source, options); err != nil {
 			return err
 		}
-		return forgetGoneNames(ctx, tx, source)
+		return forgetGoneLearned(ctx, tx, source)
 	})
 	if err == nil {
 		s.lineupChanged(ctx, source)

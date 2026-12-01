@@ -269,6 +269,10 @@ type optionsJSON struct {
 	// MetadataNames names the titles after the metadata addons that
 	// describe them, while Enrichment is on.
 	MetadataNames bool `json:"metadataNames"`
+	// DescribeAfterDownload describes, after each successful download, the
+	// titles that need it with the metadata addons, in the background,
+	// while Enrichment is on.
+	DescribeAfterDownload bool `json:"describeAfterDownload"`
 	// TitleVersions makes an Xtream account's titles of the same TMDB id
 	// versions of one title.
 	TitleVersions bool `json:"titleVersions"`
@@ -372,7 +376,7 @@ func (h *handler) addonJSON(r *http.Request, scope addons.Scope, addon addons.Ad
 		NextAt: source.NextAt, Error: source.Error, UserAgent: source.UserAgent,
 		Options: optionsJSON{Categories: o.Categories, Channels: o.Channels, Excluded: o.Excluded, NewChannels: o.NewChannels, Numbering: o.Numbering,
 			LiveTv: o.LiveTv, Movies: o.Movies, Series: o.Series, VODExcluded: o.VODExcluded, VODLibraries: o.VODLibraries, Enrichment: o.Enrichment,
-			MetadataNames: o.MetadataNames, TitleVersions: o.TitleVersions, FavoritesOnly: o.FavoritesOnly},
+			MetadataNames: o.MetadataNames, DescribeAfterDownload: o.DescribeAfterDownload, TitleVersions: o.TitleVersions, FavoritesOnly: o.FavoritesOnly},
 		Lineup: lineupJSON{Categories: n.Categories, EnabledCategories: n.EnabledCategories, Channels: n.Channels, EnabledChannels: n.EnabledChannels,
 			ShownChannels: n.ShownChannels, Mapped: n.Mapped, Unmapped: n.Unmapped, Archived: n.Archived},
 		VOD: vodJSON(vod)}
@@ -444,7 +448,7 @@ type libraryJSON struct {
 	// descriptions read again on request, and Refresh how its last
 	// refresh since the server started stands, null for none.
 	Refreshable bool                `json:"refreshable"`
-	Refresh     *libraryRefreshJSON `json:"refresh"`
+	Refresh     *descriptionRunJSON `json:"refresh"`
 	// New tells a live TV catalog that is not a library, which its addon
 	// added after it was installed (see addons.Library.New).
 	New bool `json:"new"`
@@ -586,7 +590,7 @@ func (h *handler) writeLibraries(w http.ResponseWriter, r *http.Request, scope a
 			return
 		}
 	}
-	var refreshes map[accounts.ID]library.LibraryRefresh
+	var refreshes map[accounts.ID]library.DescriptionRun
 	kinds := map[accounts.ID]addons.Addon{}
 	if scope.Owner == nil && h.LibraryRefreshes != nil {
 		refreshes = h.LibraryRefreshes.LibraryRefreshes()
@@ -640,7 +644,7 @@ func (h *handler) writeLibraries(w http.ResponseWriter, r *http.Request, scope a
 		if addon, ok := kinds[l.AddonID]; ok && l.Enabled {
 			entry.Refreshable = library.Refreshable(addon, l.Catalog)
 			if state, ok := refreshes[library.LibraryID(l)]; ok && entry.Refreshable {
-				entry.Refresh = newLibraryRefreshJSON(state)
+				entry.Refresh = newDescriptionRunJSON(state)
 			}
 		}
 		if images != nil && images[i].ID != (accounts.ID{}) {

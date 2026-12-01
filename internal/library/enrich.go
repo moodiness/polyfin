@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
@@ -27,7 +28,9 @@ import (
 // the addons are asked (fromAddons) for a request opening the title (see
 // iptv.Opening), once, as descriptions are kept; else only the kept ones
 // count, in memory or in the database too. ok reports whether an addon's
-// description completed the source's.
+// description completed the source's. A title an addon that may name it
+// described, as it was opened, is not described again in the background
+// (see titledescriptions.go).
 func (s *Service) enrich(ctx context.Context, v view, source installed, meta stremio.Meta, shared bool, how reach) (_ stremio.Meta, ok bool) {
 	meta, _, ok = s.enrichBy(ctx, v, source, meta, shared, how)
 	return meta, ok
@@ -57,16 +60,41 @@ func (s *Service) enrichBy(ctx context.Context, v view, source installed, meta s
 		} else {
 			continue
 		}
-		described.Name = strings.TrimSpace(described.Name)
-		named := naming && namesFor(source, candidate) && described.Name != ""
-		if named && described.Name != meta.Name {
-			if err := s.iptv.LearnName(ctx, source.addon.ID, meta.ID, described.Name); err != nil {
-				s.logger.Warn("An IPTV title's name could not be kept", "source", source.addon.LogName(), "error", err)
-			}
+		named := s.nameAfter(ctx, source, candidate, meta, nil, &described, naming)
+		if how == fromAddons && namesFor(source, candidate) {
+			s.recordDescription(ctx, source, meta.ID, nil, iptv.DescriptionDescribed, naming)
 		}
 		return enriched(meta, described, named), candidate, true
 	}
 	return meta, installed{}, false
+}
+
+// nameAfter trims the name of the description candidate gave of an IPTV
+// source's title described as meta, and reports whether the title takes
+// it: while the source names its titles so (naming), when candidate may
+// name them (see namesFor). The source learns a name it takes (see
+// iptv.Service.LearnName), while its list gives the title listed, when
+// set.
+func (s *Service) nameAfter(ctx context.Context, source, candidate installed, meta stremio.Meta, listed *iptv.ListedIDs, described *stremio.Meta,
+	naming bool) bool {
+	described.Name = strings.TrimSpace(described.Name)
+	named := naming && namesFor(source, candidate) && described.Name != ""
+	if named && described.Name != meta.Name {
+		if err := s.iptv.LearnName(ctx, source.addon.ID, meta.ID, described.Name, listed); err != nil {
+			s.logger.Warn("An IPTV title's name could not be kept", "source", source.addon.LogName(), "error", err)
+		}
+	}
+	return named
+}
+
+// recordDescription keeps how describing an IPTV source's title went,
+// and whether the source named its titles then, while its list gives
+// the title listed, when set (see iptv.Service.RecordDescription); a
+// failure to keep it is logged.
+func (s *Service) recordDescription(ctx context.Context, source installed, id string, listed *iptv.ListedIDs, outcome string, named bool) {
+	if err := s.iptv.RecordDescription(ctx, source.addon.ID, id, listed, outcome, named); err != nil && ctx.Err() == nil {
+		s.logger.Warn("How describing an IPTV title went could not be kept", "source", source.addon.LogName(), "error", err)
+	}
 }
 
 // enrichers lists the addons whose descriptions enrich looks for, for an

@@ -37,25 +37,29 @@ var ErrInvalidOptions = errors.New("invalid import options")
 // by category (VODLibraries); Enrichment describes titles with a provider
 // TMDB or IMDb id through the server's metadata addons; MetadataNames
 // then names them after those addons once opened (see titlenames.go),
-// off by default; TitleVersions makes an Xtream account's titles of a
-// type that share a TMDB id one title, whose versions are each one's
-// file (see groups.go), off by default. FavoritesOnly keeps only the
-// channels a tuner marks favorite, off by default.
+// off by default; DescribeAfterDownload describes, after each successful
+// download, the titles that need it, in the background (see
+// titledescriptions.go), off by default; TitleVersions makes an Xtream
+// account's titles of a type that share a TMDB id one title, whose
+// versions are each one's file (see groups.go), off by default.
+// FavoritesOnly keeps only the channels a tuner marks favorite, off by
+// default.
 type Options struct {
-	Categories    string
-	Channels      string
-	Excluded      []string
-	NewChannels   bool
-	Numbering     string
-	LiveTv        bool
-	Movies        bool
-	Series        bool
-	VODExcluded   []string
-	VODLibraries  string
-	Enrichment    bool
-	MetadataNames bool
-	TitleVersions bool
-	FavoritesOnly bool
+	Categories            string
+	Channels              string
+	Excluded              []string
+	NewChannels           bool
+	Numbering             string
+	LiveTv                bool
+	Movies                bool
+	Series                bool
+	VODExcluded           []string
+	VODLibraries          string
+	Enrichment            bool
+	MetadataNames         bool
+	DescribeAfterDownload bool
+	TitleVersions         bool
+	FavoritesOnly         bool
 }
 
 // DefaultOptions are today's: live channels only, in provider groups, one

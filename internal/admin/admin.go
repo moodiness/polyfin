@@ -155,6 +155,9 @@ type Options struct {
 	// LibraryRefreshes reads the descriptions of the server's libraries
 	// again; nil offers it for none.
 	LibraryRefreshes LibraryRefreshes
+	// TitleDescriptions describes IPTV sources' titles with the metadata
+	// addons in the background; nil offers it for none.
+	TitleDescriptions TitleDescriptions
 	// ShownTitles gives users' data to the items the titles of libraries
 	// become as they switch between home videos and movies and shows, and
 	// decides how libraries of other videos show their titles while none
@@ -680,6 +683,9 @@ func New(options Options) http.Handler {
 	mux.Handle("POST /admin/api/scopes/{scope}/iptv", h.signedIn(h.addSource))
 	mux.Handle("PATCH /admin/api/scopes/{scope}/iptv/{id}", h.signedIn(h.updateSource))
 	mux.Handle("POST /admin/api/scopes/{scope}/iptv/{id}/scan", h.signedIn(h.scanTuner))
+	mux.Handle("GET /admin/api/scopes/{scope}/iptv/{id}/descriptions", h.signedIn(h.titleDescriptions))
+	mux.Handle("POST /admin/api/scopes/{scope}/iptv/{id}/descriptions", h.administrator(h.describeTitles))
+	mux.Handle("POST /admin/api/scopes/{scope}/iptv/{id}/descriptions/stop", h.administrator(h.stopDescribingTitles))
 	mux.Handle("GET /admin/api/tuners", h.administrator(h.findTuners))
 	mux.Handle("POST /admin/api/scopes/{scope}/folders", h.signedIn(h.addFolder))
 	mux.Handle("POST /admin/api/scopes/{scope}/folders/rclone-remotes", h.signedIn(h.rcloneRemotes))
