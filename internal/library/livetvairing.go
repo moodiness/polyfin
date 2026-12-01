@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/moodiness/polyfin/internal/accounts"
-	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/xmltv"
 )
 
@@ -92,57 +91,9 @@ func (s *Service) longestProgrammes(ctx context.Context, guides []accounts.ID) (
 // channel's programmes since yesterday, to find the one airing now.
 func (s *Service) airingGuidePrograms(ctx context.Context, v view, channels map[string]Item, skip map[string]bool, from, to time.Time,
 	keep func(Item) bool) ([]Item, error) {
-	order := map[addons.LibraryKey]int{}
-	for i, src := range v.channels {
-		if src.guide {
-			key := addons.LibraryKey{AddonID: src.addon.addon.ID, CatalogType: src.catalog.Type, CatalogID: src.catalog.ID}
-			if _, ok := order[key]; !ok {
-				order[key] = i
-			}
-		}
-	}
-	if len(order) == 0 {
-		return nil, nil
-	}
-	byID := map[accounts.ID]Item{}
-	ids := make([]accounts.ID, 0, len(channels))
-	for stremioID, channel := range channels {
-		if !skip[stremioID] {
-			byID[channel.ID] = channel
-			ids = append(ids, channel.ID)
-		}
-	}
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	// Each channel's mapping: that of the first of its catalogs, as
-	// guidePrograms maps it.
-	rows, err := s.db.Query(ctx, `SELECT channel_id, addon_id, catalog_type, catalog_id, guide_id, xmltv_id FROM live_guide_maps
-		WHERE channel_id = ANY($1::uuid[]) AND guide_id IS NOT NULL`, ids)
-	if err != nil {
+	mapped, byID, err := s.guideMappings(ctx, v, channels, skip)
+	if err != nil || len(mapped) == 0 {
 		return nil, err
-	}
-	type mapping struct {
-		guide   accounts.ID
-		xmltvID string
-		catalog int
-	}
-	mapped := map[accounts.ID]mapping{}
-	var channel accounts.ID
-	var key addons.LibraryKey
-	var m mapping
-	if _, err := pgx.ForEachRow(rows, []any{&channel, &key.AddonID, &key.CatalogType, &key.CatalogID, &m.guide, &m.xmltvID}, func() error {
-		index, ok := order[key]
-		if current, seen := mapped[channel]; ok && (!seen || index < current.catalog) {
-			m.catalog = index
-			mapped[channel] = m
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	if len(mapped) == 0 {
-		return nil, nil
 	}
 	channelIDs := slices.Collect(maps.Keys(mapped))
 	slices.SortFunc(channelIDs, func(a, b accounts.ID) int {
@@ -172,7 +123,7 @@ func (s *Service) airingGuidePrograms(ctx context.Context, v view, channels map[
 	}
 	// Each channel's programmes are read by the guide's index, from the
 	// earliest start that may still air in the window.
-	rows, err = s.db.Query(ctx, `SELECT c.channel_id, c.guide_id, c.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description,
+	rows, err := s.db.Query(ctx, `SELECT c.channel_id, c.guide_id, c.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description,
 		p.categories, coalesce(p.season, 0), coalesce(p.episode, 0), p.icon, p.is_new, p.previously_shown
 		FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::int[], $5::int[], $6::timestamptz[])
 			AS c (channel_id, guide_id, xmltv_id, rank, generation, since)
@@ -191,7 +142,7 @@ func (s *Service) airingGuidePrograms(ctx context.Context, v view, channels map[
 	starts := map[start]bool{}
 	var items []Item
 	var p xmltv.Programme
-	var guide accounts.ID
+	var channel, guide accounts.ID
 	var xmltvID string
 	_, err = pgx.ForEachRow(rows, []any{&channel, &guide, &xmltvID, &p.Start, &p.Stop, &p.Title, &p.SubTitle, &p.Description, &p.Categories,
 		&p.Season, &p.Episode, &p.Icon, &p.New, &p.PreviouslyShown}, func() error {
