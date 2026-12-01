@@ -21,6 +21,7 @@ import (
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/tmdb"
+	"github.com/moodiness/polyfin/internal/trackers"
 )
 
 // The titles of the lookup tests: two movies and a series listed, and a
@@ -222,6 +223,15 @@ func TestProviderIDsFindListedTitles(t *testing.T) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
+	// Without a tracking service, a Trakt value tells that the server
+	// cannot look Trakt up; other lookups tell nothing of it.
+	if got := l.traktLookupField(t, "trakt.breaking-bad,imdb.tt0111161"); got != "false" {
+		t.Errorf("TraktLookup with a Trakt value and no tracking service: %s", got)
+	}
+	if got := l.traktLookupField(t, "imdb.tt0111161"); got != "" {
+		t.Errorf("TraktLookup without a Trakt value: %s", got)
+	}
+
 	// The user's route answers the same, with the fields and user data
 	// asked.
 	if status, _ := l.call(http.MethodPost, "/UserFavoriteItems/"+shawshank, app("tv", l.token), nil); status != http.StatusOK {
@@ -506,6 +516,186 @@ func TestProviderIDsStayWithinReach(t *testing.T) {
 	if got := l.lookUp(t, child, "tvdb.81189,tvdb.81189:1:1", ""); len(got) != 2 || got[0].Id != breaking {
 		t.Errorf("another user's, with the series hidden by the member: %+v", got)
 	}
+}
+
+// Trakt slugs name the movies, shows and episodes whose identifiers the
+// server's Trakt app gives, an episode by TMDB's numbers, as Trakt numbers
+// them; each slug is asked once a day; without a Trakt app they are
+// skipped, and a slug Trakt does not know names nothing.
+func TestProviderIDsFindTraktSlugs(t *testing.T) {
+	t.Parallel()
+	var asked sync.Map
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count, _ := asked.LoadOrStore(r.URL.Path, new(atomic.Int32))
+		count.(*atomic.Int32).Add(1)
+		if r.Header.Get("trakt-api-key") != "trakt-app" || r.Header.Get("trakt-api-version") != "2" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/movies/the-shawshank-redemption-1994":
+			_, _ = w.Write([]byte(`{"title":"The Shawshank Redemption","year":1994,"ids":{"trakt":234,"slug":"the-shawshank-redemption-1994","imdb":"tt0111161","tmdb":278}}`))
+		case "/shows/breaking-bad":
+			_, _ = w.Write([]byte(`{"title":"Breaking Bad","year":2008,"ids":{"trakt":1388,"slug":"breaking-bad","tvdb":81189,"imdb":null,"tmdb":null}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(fake.Close)
+	times := func(path string) int32 {
+		count, ok := asked.Load(path)
+		if !ok {
+			return 0
+		}
+		return count.(*atomic.Int32).Load()
+	}
+	var tracker *trackers.Service
+	l := newLookups(t, func(options *Options, pool *pgxpool.Pool) {
+		tracker = trackers.New(trackers.Options{DB: pool, Settings: options.Accounts.Settings, Version: "test", Logger: options.Logger,
+			URLs: map[string]string{trackers.Trakt: fake.URL}})
+		options.Trackers = tracker
+	})
+	t.Cleanup(tracker.Close)
+	shawshank, breaking := titleItemID(library.KindMovie, "tt0111161"), titleItemID(library.KindSeries, "tt0903747")
+	second := library.EpisodeItemID("tt0903747:1:2").String()
+	check := func(name, values, query string, want ...string) {
+		t.Helper()
+		got := l.lookUp(t, l.token, values, query)
+		ids := make([]string, len(got))
+		for i, item := range got {
+			ids[i] = item.Id
+		}
+		if !slices.Equal(ids, want) {
+			t.Errorf("%s: %v, want %v", name, ids, want)
+		}
+	}
+	check("without a Trakt app", "trakt.the-shawshank-redemption-1994", "IncludeItemTypes=Movie")
+	if n := times("/movies/the-shawshank-redemption-1994"); n != 0 {
+		t.Errorf("without a Trakt app, Trakt was asked %d times", n)
+	}
+	if got := l.traktLookupField(t, "trakt.the-shawshank-redemption-1994"); got != "false" {
+		t.Errorf("TraktLookup without a Trakt app: %s", got)
+	}
+	l.setting(t, func(settings *accounts.Settings) { settings.TraktClientID = "trakt-app" })
+	if got := l.traktLookupField(t, "trakt.the-shawshank-redemption-1994"); got != "" {
+		t.Errorf("TraktLookup with a Trakt app: %s", got)
+	}
+	check("a movie", "trakt.the-shawshank-redemption-1994", "IncludeItemTypes=Movie", shawshank)
+	check("a show, by its TVDB identifier", "trakt.breaking-bad", "IncludeItemTypes=Series", breaking)
+	check("a show's episode, by TMDB's numbers", "trakt.breaking-bad:2:1", "IncludeItemTypes=Episode", second)
+	check("a show's episode, by the addon's numbers", "trakt.breaking-bad:1:2", "IncludeItemTypes=Episode")
+	check("a slug Trakt does not know", "trakt.no-such-title", "IncludeItemTypes=Movie,Series")
+	check("a slug that does not parse", "trakt.Not A Slug", "IncludeItemTypes=Movie")
+	check("again", "trakt.the-shawshank-redemption-1994,trakt.no-such-title", "IncludeItemTypes=Movie", shawshank)
+	for path, want := range map[string]int32{"/movies/the-shawshank-redemption-1994": 1, "/shows/breaking-bad": 1, "/movies/no-such-title": 1,
+		"/shows/no-such-title": 1} {
+		if n := times(path); n != want {
+			t.Errorf("%s asked %d times, want %d", path, n, want)
+		}
+	}
+	if !tracker.TraktLookup() {
+		t.Error("TraktLookup is false with a Trakt app")
+	}
+}
+
+// Trakt slugs are asked a few at a time, the lookup waiting 3 seconds at
+// most for Trakt, the addons and TMDB in all; a slug Trakt failed to
+// answer for is not asked again for a while.
+func TestProviderIDsWaitForTraktAWhile(t *testing.T) {
+	t.Parallel()
+	var inFlight, most atomic.Int32
+	var asked sync.Map
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count, _ := asked.LoadOrStore(r.URL.Path, new(atomic.Int32))
+		count.(*atomic.Int32).Add(1)
+		n := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/stuck"):
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+			}
+			http.NotFound(w, r)
+		case strings.HasSuffix(r.URL.Path, "/broken"):
+			w.WriteHeader(http.StatusBadGateway)
+		case strings.Contains(r.URL.Path, "/late-"):
+			time.Sleep(2 * time.Second)
+			http.NotFound(w, r)
+		default:
+			time.Sleep(250 * time.Millisecond)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(fake.Close)
+	var tracker *trackers.Service
+	l := newLookups(t, func(options *Options, pool *pgxpool.Pool) {
+		tracker = trackers.New(trackers.Options{DB: pool, Settings: options.Accounts.Settings, Version: "test", Logger: options.Logger,
+			URLs: map[string]string{trackers.Trakt: fake.URL}})
+		options.Trackers = tracker
+	})
+	t.Cleanup(tracker.Close)
+	l.setting(t, func(settings *accounts.Settings) { settings.TraktClientID = "trakt-app" })
+	timed := func(values string) time.Duration {
+		t.Helper()
+		start := time.Now()
+		l.lookUp(t, l.token, values, "")
+		return time.Since(start)
+	}
+	// 8 slugs, each as a movie and a show: 16 requests of 250 ms.
+	values := make([]string, 8)
+	for i := range values {
+		values[i] = fmt.Sprintf("trakt.slug-%d", i)
+	}
+	if took := timed(strings.Join(values, ",")); took > 2*time.Second || most.Load() < 2 {
+		t.Errorf("8 slugs took %v, %d asked at most at once", took, most.Load())
+	}
+	if took := timed("trakt.stuck,imdb.tt0111161"); took < 2500*time.Millisecond || took > 4*time.Second {
+		t.Errorf("a slug Trakt does not answer for held the lookup %v", took)
+	}
+	timed("trakt.broken")
+	timed("trakt.broken")
+	for _, path := range []string{"/movies/broken", "/shows/broken"} {
+		if count, _ := asked.Load(path); count == nil || count.(*atomic.Int32).Load() != 1 {
+			t.Errorf("%s asked %v times, want once", path, count)
+		}
+	}
+	// 20 slugs of 2 seconds, 40 requests: 4 at a time until the lookup's
+	// 3 seconds, and none started after them. The stuck slug's request
+	// ends first.
+	time.Sleep(2100 * time.Millisecond)
+	asked.Clear()
+	most.Store(0)
+	values = make([]string, 20)
+	for i := range values {
+		values[i] = fmt.Sprintf("trakt.late-%d", i)
+	}
+	if took := timed(strings.Join(values, ",")); took > 3500*time.Millisecond {
+		t.Errorf("20 slugs of 2 seconds took %v", took)
+	}
+	time.Sleep(2500 * time.Millisecond)
+	var started int32
+	asked.Range(func(_, count any) bool {
+		started += count.(*atomic.Int32).Load()
+		return true
+	})
+	if started > 8 || most.Load() > traktFetches {
+		t.Errorf("20 slugs of 2 seconds started %d requests, %d at most at once", started, most.Load())
+	}
+}
+
+// traktLookupField is the TraktLookup of the lookup of values, as the
+// member: its JSON, empty when the answer has none.
+func (l lookups) traktLookupField(t *testing.T, values string) string {
+	t.Helper()
+	var answer map[string]json.RawMessage
+	status, body := l.call(http.MethodGet, "/Items?AnyProviderIdEquals="+url.QueryEscape(values), app("tv", l.token), nil)
+	if status != http.StatusOK || json.Unmarshal(body, &answer) != nil {
+		t.Fatalf("%s: %d %s", values, status, body)
+	}
+	return string(answer["TraktLookup"])
 }
 
 // A TMDB value too large for an identifier is skipped; one TMDB does not
