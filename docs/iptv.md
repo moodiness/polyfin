@@ -140,7 +140,7 @@ The step then previews the **Categories to import**, to include or leave out:
 - With movies or series on, their categories for each type, with title counts and search, and **Include all** and **Exclude all**.
 - The preview downloads the list once, and reuses it for 5 minutes.
 
-The step also shows the [import options](#import-options). For movies and series, it shows the libraries choice, whether the metadata addons describe titles, and whether titles take those addons' names once opened (see [Movies and series libraries](iptv-movies-and-series.md#movies-and-series-libraries) and [Names from the metadata addons](iptv-movies-and-series.md#names-from-the-metadata-addons)).
+The step also shows the [import options](#import-options). For movies and series, it shows the libraries choice, whether the metadata addons describe titles, and whether titles take those addons' names once opened (see [Movies and series libraries](iptv-movies-and-series.md#movies-and-series-libraries) and [Names from the metadata addons](iptv-movies-and-series.md#names-from-the-metadata-addons)). For an Xtream account, an administrator also sees **Describe new titles after each download** (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)).
 
 ## Import options
 
@@ -212,6 +212,7 @@ Each source has its own page, titled with the source's name and kind: **M3U play
 
 The **Summary** shows the counts, movies and series included, and the last and next download.
 
+- For an Xtream account that imports movies or series, **Metadata descriptions** counts its titles described with the metadata addons, those not found, those without a TMDB or IMDb id, and those that failed. For an administrator, **Describe titles now** describes the others in the background, one every 2 seconds, after a confirmation with their count and about how long it takes; **Stop describing** stops it (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)). A member sees the counts of their own source only.
 - When channels keep their past programmes, a notice counts those apps show.
 - Its **See them** lists them under **Channels**.
 
@@ -219,7 +220,7 @@ The **Summary** shows the counts, movies and series included, and the last and n
 
 ### Import options on the source page
 
-The same choices as when adding the source, applied to the list already downloaded. They include **What to import**, the libraries choice, enrichment, **Name titles after the metadata addons** (see [Names from the metadata addons](iptv-movies-and-series.md#names-from-the-metadata-addons)) and, for an Xtream account, **Group copies of a title as versions** (see [Versions of the same title](iptv-movies-and-series.md#versions-of-the-same-title)).
+The same choices as when adding the source, applied to the list already downloaded. They include **What to import**, the libraries choice, enrichment, **Name titles after the metadata addons** (see [Names from the metadata addons](iptv-movies-and-series.md#names-from-the-metadata-addons)) and, for an Xtream account, **Describe new titles after each download** (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)) and **Group copies of a title as versions** (see [Versions of the same title](iptv-movies-and-series.md#versions-of-the-same-title)).
 
 ### Categories
 
@@ -325,6 +326,7 @@ The list is downloaded:
 - A download that fails keeps the previous channels, and tells why.
 - It is tried again as a guide is (see [When guides are fetched](live-tv.md#when-guides-are-fetched)).
 - After every list refresh and change of options, channels are mapped to the guides again.
+- After every successful download and change of options, an Xtream account with **Describe new titles after each download** on describes its titles that need it (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)).
 
 ## Past programmes, movies and series
 

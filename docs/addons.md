@@ -559,6 +559,7 @@ Besides what users open, Polyfin asks addons for streams and descriptions on its
 - the next episodes, prepared or preloaded;
 - the Watchlist checks;
 - descriptions read again, or in a user's language;
+- the titles of an Xtream account described in the background (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background));
 - links renewed for scrubbing images;
 - the second and third requests that follow each stream answer (see [Title pages](versions.md#title-pages)).
 
