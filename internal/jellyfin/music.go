@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
-	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/lyrics"
 )
@@ -406,8 +405,8 @@ func compareFlags(a, b bool) int {
 // searchTerm: /Artists and /Artists/AlbumArtists alike, as music addons
 // tell no album artist apart from the artists of the tracks. Listed, they
 // are sorted by name unless sortBy asks otherwise; found, they keep the
-// addons' order, ranked by how their name matches the term as Jellyfin
-// ranks a search (see searchRank).
+// order of the search, ranked by how their name matches the term (see
+// library.Service.SearchMusic).
 func (h *Handler) artists(w http.ResponseWriter, r *http.Request) {
 	b := bindErrors{}
 	start, limit := b.paging(r, defaultPageSize)
@@ -441,31 +440,7 @@ func (h *Handler) artists(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items = slices.DeleteFunc(items, func(item library.Item) bool { return item.Kind != library.KindArtist })
-	if term != "" {
-		folded := iptv.Fold(term)
-		slices.SortStableFunc(items, func(a, b library.Item) int {
-			return cmp.Compare(searchRank(a.Name, folded), searchRank(b.Name, folded))
-		})
-	}
 	h.writeMusic(w, r, user, items, start, limit, sorting)
-}
-
-// searchRank ranks a name found by a search for folded, a term folded
-// (see iptv.Fold), as Jellyfin ranks search results before any order
-// asked: the name itself first, then names starting with the term as a
-// word, then names starting with it, then the others, without regard to
-// case or accents.
-func searchRank(name, folded string) int {
-	name = iptv.Fold(strings.TrimSpace(name))
-	switch {
-	case name == folded:
-		return 0
-	case strings.HasPrefix(name, folded+" "):
-		return 1
-	case strings.HasPrefix(name, folded):
-		return 2
-	}
-	return 3
 }
 
 // artistByName describes the artist of a name, which Jellyfin apps open

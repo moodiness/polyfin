@@ -1478,8 +1478,12 @@ func cmpOr[T comparable](values ...T) T {
 }
 
 // SearchMusic looks a term up in the searches of the user's music addons,
-// for items of the given kinds, interleaving the addons' results, as
-// they found them by the search's deadline (see searchedMusic).
+// for items of the given kinds, as they found them by the search's
+// deadline (see searchedMusic): ranked by how they match the term, the
+// addons taking turns within a match (see searchrank.go). A song that
+// matches no word of the term in its title, artists or album is left
+// out, once another song matches one, but a song whose title is written
+// in a script the term is not, which the addon found under another name.
 func (s *Service) SearchMusic(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int) ([]Item, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
@@ -1533,6 +1537,21 @@ func (s *Service) SearchMusic(ctx context.Context, user accounts.User, term stri
 		if !more {
 			break
 		}
+	}
+	t := newSearchTerm(term)
+	matches := ranked(records, func(r record) match { return t.musicMatch(r.Music) })
+	matched := false
+	for i, r := range records {
+		matched = matched || r.Kind == KindTrack && matches[i] < matchNone
+	}
+	if matched {
+		kept := records[:0]
+		for i, r := range records {
+			if r.Kind != KindTrack || matches[i] < matchNone || t.otherScript(r.Music.Title) {
+				kept = append(kept, r)
+			}
+		}
+		records = kept
 	}
 	// Search results keep the folder they were last listed in.
 	items, err := s.musicItems(ctx, v, records, named)

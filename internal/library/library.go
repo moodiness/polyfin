@@ -3530,14 +3530,22 @@ func listEpisodes(series Item, shown, meta stremio.Meta, recorded seriesRecords,
 	return result, records, nil
 }
 
-// Search looks a term up in the search catalogs of the user's addons, for
-// titles of the given kinds, then among the titles administrators renamed.
+// Search looks a term up in the search catalogs of the user's addons and
+// among the titles Polyfin keeps (see search), for titles of the given
+// kinds, then among the titles administrators renamed.
 func (s *Service) Search(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int) ([]Item, error) {
+	return s.searchFor(ctx, user, term, kinds, limit, false)
+}
+
+// searchFor is Search; within keeps the kept titles holding a long word
+// of the term within one of their words, which the share search finds
+// (see storedTitles).
+func (s *Service) searchFor(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int, within bool) ([]Item, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.search(ctx, v, term, kinds, limit)
+	items, err := s.search(ctx, v, term, kinds, limit, within)
 	if err != nil {
 		return nil, err
 	}
@@ -3587,8 +3595,20 @@ const peopleGrace = 300 * time.Millisecond
 // those given a language (see languages.go), the user's translators only,
 // whose results show the user's language, unless no addon without a
 // language searches titles of a kind: then every translator searches
-// them, for every user.
-func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind, limit int) ([]Item, error) {
+// them, for every user. Meanwhile, it looks the term up among the titles
+// Polyfin keeps (see storedTitles). What both found is ranked by how its
+// name matches the term (see searchrank.go), the addons' titles before
+// the kept ones of the same match, and limit at most are kept; within
+// is passed on to storedTitles.
+func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind, limit int, within bool) ([]Item, error) {
+	limit = min(limit, searchLimit)
+	var stored []record
+	var storedErr error
+	storing := make(chan struct{})
+	go func() {
+		defer close(storing)
+		stored, storedErr = s.storedTitles(ctx, v, term, kinds, limit, within)
+	}()
 	// The catalogs of folders are those of videos (see titleKind).
 	catalogKinds := kinds
 	if slices.Contains(kinds, KindFolder) && !slices.Contains(kinds, KindVideo) {
@@ -3597,14 +3617,21 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 	sources := standInCatalogs(v, catalogKinds, true, func(entry installed, catalog stremio.Catalog) (source, bool) {
 		return source{addon: entry, catalog: catalog, search: term, first: true}, searchable(catalog)
 	})
-	if len(sources) == 0 {
-		return nil, nil
-	}
-	titles := s.searched(ctx, v, sources, min(limit, searchLimit))
+	titles := s.searched(ctx, v, sources, limit, func() bool {
+		<-storing
+		return len(stored) > 0
+	})
+	<-storing
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	titles = titles[:min(len(titles), limit, searchLimit)]
+	if storedErr != nil {
+		return nil, storedErr
+	}
+	t := newSearchTerm(term)
+	// Those named least like the term are the ones left out.
+	ranked(titles, func(l listed) match { return t.match(l.meta.Name) })
+	titles = titles[:min(len(titles), limit)]
 	found := make([]Item, 0, len(titles))
 	listed := make([]record, 0, len(titles))
 	var translators []bool
@@ -3619,12 +3646,15 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 	}
 	s.shapeOthers(ctx, v, found, listed)
 	var items []Item
+	// matches are how the names the addons listed match the term: a
+	// title keeps its rank when the user's language names it otherwise.
+	var matches []match
 	var records, translated []record
 	for i, r := range listed {
 		if r.shapedTitle() && !slices.Contains(kinds, found[i].Kind) {
 			continue
 		}
-		items = append(items, found[i])
+		items, matches = append(items, found[i]), append(matches, t.match(r.Meta.Name))
 		if translators[i] {
 			// What a translator found is described in its language: it
 			// stands for the title only until another addon lists it, and
@@ -3637,8 +3667,25 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 			records = append(records, r)
 		}
 	}
+	items = s.withStored(ctx, v, items, stored, kinds)
+	// A kept title keeps the rank of the name it was found by too.
+	for _, item := range items[len(matches):] {
+		matches = append(matches, t.match(item.Name, item.OriginalTitle))
+	}
 	s.translate(ctx, v, items)
-	return items, errors.Join(s.save(ctx, records), s.saveNew(ctx, translated))
+	for i, item := range items {
+		matches[i] = min(matches[i], t.match(item.Name, item.OriginalTitle))
+	}
+	order := make([]int, len(items))
+	for i := range order {
+		order[i] = i
+	}
+	ranked(order, func(i int) match { return matches[i] })
+	result := make([]Item, 0, min(len(items), limit))
+	for _, i := range order[:min(len(order), limit)] {
+		result = append(result, items[i])
+	}
+	return result, errors.Join(s.save(ctx, records), s.saveNew(ctx, translated))
 }
 
 // searched reads the first page of each search catalog, together, and
@@ -3651,11 +3698,18 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 // running then answer for the next request: their pages are kept (see
 // page). The title searches that held it past its patience or its bound
 // are left out of the searches for a while (see lateSearch); those still
-// running past the grace held nothing, and are not.
-func (s *Service) searched(ctx context.Context, v view, sources []source, need int) []listed {
+// running past the grace held nothing, and are not. The search of the
+// titles Polyfin keeps, which stored tells whether it found any, counts
+// as one more source, last in the order: one that found titles starts
+// the deadline as an addon's search would, one that found none starts
+// none. A search that only the kept titles answered before its patience
+// leaves no addon out: the addons are merely slower than the database.
+func (s *Service) searched(ctx context.Context, v view, sources []source, need int, stored func() bool) []listed {
 	sources = slices.DeleteFunc(slices.Clone(sources), s.skipsSearch)
 	lists := make([][]stremio.Meta, len(sources))
 	asked, answered := make([]bool, len(sources)), make([]bool, len(sources))
+	// succeeded are the sources that answered without an error.
+	succeeded := make([]bool, len(sources))
 	var mu sync.Mutex
 	var all sync.WaitGroup
 	fetches := make(chan struct{}, catalogFetches)
@@ -3678,7 +3732,17 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 		}
 		waited = len(sources)
 	}
-	answers := make(chan searchAnswer, len(sources))
+	answers := make(chan searchAnswer, len(sources)+1)
+	storedAt := waited
+	waited++
+	var storedHit bool
+	go func() {
+		hit := stored()
+		mu.Lock()
+		storedHit = hit
+		mu.Unlock()
+		answers <- searchAnswer{at: storedAt, answered: hit, hit: hit}
+	}()
 	for i, src := range sources {
 		all.Go(func() {
 			fetches <- struct{}{}
@@ -3692,7 +3756,7 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 				s.logger.Warn("A search catalog could not be read", "addon", src.addon.addon.LogName(), "catalog", src.catalog.ID, "error", err)
 			}
 			mu.Lock()
-			lists[i], answered[i] = metas, true
+			lists[i], answered[i], succeeded[i] = metas, true, err == nil
 			mu.Unlock()
 			switch {
 			case titles == 0:
@@ -3712,7 +3776,10 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if late && ctx.Err() == nil {
+	// A search that ended at the patience the kept titles alone started,
+	// no addon having answered but with an error, leaves no addon out: an
+	// addon slower than they are is not late.
+	if late && ctx.Err() == nil && (!storedHit || slices.Contains(succeeded, true)) {
 		for i, src := range sources {
 			if asked[i] && !answered[i] && !searchesPeople(src.catalog) && !own(src.addon.addon) {
 				s.lateSearch(src)

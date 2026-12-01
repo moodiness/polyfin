@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -33,16 +32,16 @@ import (
 const minMusicTerm = 2
 
 // shortTerm reports whether term is too short to ask music addons: fewer
-// than minMusicTerm characters, but a single Han, Kana or Hangul
-// character, which is often a whole word or name, not the first
-// keystroke of one.
+// than minMusicTerm characters, but a single character of a script
+// written without spaces (see unspaced), which is often a whole word or
+// name, not the first keystroke of one.
 func shortTerm(term string) bool {
 	term = strings.TrimSpace(term)
 	if utf8.RuneCountInString(term) >= minMusicTerm {
 		return false
 	}
 	r, _ := utf8.DecodeRuneInString(term)
-	return !unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+	return !unspaced(r)
 }
 
 // searchedMusic searches term with the music addons of entries, together,

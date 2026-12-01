@@ -12,16 +12,18 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/eclipse"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
-// fakeMusic is an Eclipse music addon whose search finds the artists
-// named, whatever the term. gate, when set, holds its searches until it is
-// closed. asked counts the searches, ended those whose request ended
+// fakeMusic is an Eclipse music addon whose search finds the artists and
+// songs named, whatever the term. gate, when set, holds its searches until
+// it is closed. asked counts the searches, ended those whose request ended
 // before they answered.
 type fakeMusic struct {
 	id      string
 	artists []string
+	tracks  []eclipse.Track
 	gate    chan struct{}
 	asked   atomic.Int32
 	ended   atomic.Int32
@@ -46,7 +48,7 @@ func (f *fakeMusic) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for i, name := range f.artists {
 			artists[i] = map[string]string{"id": f.id + string(rune('a'+i)), "name": name}
 		}
-		answer(map[string]any{"artists": artists})
+		answer(map[string]any{"artists": artists, "tracks": f.tracks})
 	default:
 		http.NotFound(w, r)
 	}

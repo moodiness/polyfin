@@ -706,7 +706,13 @@ func (s *Service) loadAll(ctx context.Context, ids []accounts.ID) ([]record, err
 // loadWhere returns the records of the items condition, on the items
 // table, selects with args, in no particular order.
 func (s *Service) loadWhere(ctx context.Context, condition string, args ...any) ([]record, error) {
-	rows, err := s.db.Query(ctx, "SELECT id, key, data FROM items WHERE "+condition, args...)
+	return s.loadRows(ctx, "SELECT id, key, data FROM items WHERE "+condition, args...)
+}
+
+// loadRows returns the records query reads with args, as the id, key and
+// data of items, in its order.
+func (s *Service) loadRows(ctx context.Context, query string, args ...any) ([]record, error) {
+	rows, err := s.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
