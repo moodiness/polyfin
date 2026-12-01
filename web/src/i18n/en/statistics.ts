@@ -16,7 +16,15 @@ const statistics = {
     openSettings: 'Open Settings › Playback',
     empty: 'No playback in this period',
     emptyHint: 'Videos played for at least 10 seconds in a Jellyfin app show here once they stop.',
-    figures: { played: 'Hours watched', plays: 'Playbacks', users: 'Users', sent: 'Data sent' },
+    figures: {
+      played: 'Hours watched',
+      plays: 'Playbacks',
+      users: 'Users',
+      sent: 'Data sent',
+      received: 'Data received',
+    },
+    receivedHelp:
+      'Data received is what the whole server read from its sources over the days of the period. Reads the source cache answered are not counted.',
     perDay: 'Hours watched per day',
     perMonth: 'Hours watched per month',
     perUser: 'Hours watched per user',

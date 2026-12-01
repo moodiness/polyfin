@@ -25,7 +25,9 @@ const (
 // the 168 hours of the week, from Monday 0:00, by the time zone asked.
 // HistoryEnabled and HistoryDays tell whether the history is kept, and
 // for how many days. Sent is the bytes sent to the apps for the
-// playbacks, those Polyfin did not relay or count left out.
+// playbacks, those Polyfin did not relay or count left out. Received is
+// the bytes the whole server read from sources on the days of the period,
+// reads its source cache answered left out; null for one user's.
 type statisticsJSON struct {
 	Period         string           `json:"period"`
 	Since          *time.Time       `json:"since"`
@@ -33,6 +35,7 @@ type statisticsJSON struct {
 	Plays          int              `json:"plays"`
 	Played         int64            `json:"played"`
 	Sent           int64            `json:"sent"`
+	Received       *int64           `json:"received"`
 	Users          []statUserJSON   `json:"users"`
 	Buckets        []statBucketJSON `json:"buckets"`
 	Movies         []statRankedJSON `json:"movies"`
@@ -238,7 +241,7 @@ func (s statisticsRoutes) statistics(w http.ResponseWriter, r *http.Request) {
 	result := statisticsJSON{Period: period, Unit: unit, Plays: st.Plays, Played: secondsOf(st.Played), Sent: st.Sent, Users: []statUserJSON{},
 		Buckets: []statBucketJSON{}, Movies: ranked(st.Movies), Series: ranked(st.Series), Channels: ranked(st.Channels),
 		Apps: []statGroupJSON{}, Devices: []statDeviceJSON{}, Methods: []statMethodJSON{}, Hours: make([]int64, len(st.Hours)),
-		HistoryEnabled: settings.PlaybackHistory, HistoryDays: settings.PlaybackHistoryDays}
+		HistoryEnabled: settings.PlaybackHistory, HistoryDays: settings.PlaybackHistoryDays, Received: st.Received}
 	if !f.Since.IsZero() {
 		result.Since = new(f.Since.UTC().Truncate(time.Second))
 	}

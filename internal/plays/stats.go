@@ -20,6 +20,10 @@ type Statistics struct {
 	// Sent is the bytes Polyfin sent the apps for the playbacks, those
 	// before it counted them, or that it did not relay, left out.
 	Sent int64
+	// Received is the bytes the whole server received from sources on the
+	// days of the period (see ReceivedDays), nil for one user's
+	// statistics.
+	Received *int64
 	// Users are the users who played, the one who played longest first.
 	Users []UserFigures
 	// Buckets are the days, or months, with playbacks, in order, by the
@@ -123,6 +127,13 @@ func (h *History) Statistics(ctx context.Context, f Filter, unit string, zone *t
 		return st, err
 	}
 	st.Played = seconds(played)
+	if f.User == nil {
+		received, err := h.received(ctx, f)
+		if err != nil {
+			return st, err
+		}
+		st.Received = &received
+	}
 
 	rows, err := h.db.Query(ctx, `SELECT h.user_id, u.name, count(*), sum(h.played_seconds)
 		FROM playback_history h JOIN users u ON u.id = h.user_id WHERE `+filterWhere+`

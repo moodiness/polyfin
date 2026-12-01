@@ -92,6 +92,8 @@ const home: typeof en = {
         chartHelp: 'As setas esquerda e direita leem cada momento.',
         sentTotal: 'Enviados aos apps no período:',
         receivedTotal: 'Recebidos das fontes no período:',
+        /** Shown before the period's totals. */
+        periodTotal: 'Total do período',
         /** A moment the server was not running, or was asleep. */
         notRecorded: 'Não registrado',
       },

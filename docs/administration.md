@@ -218,7 +218,7 @@ The **Bandwidth** block, on the right of Home, shows the server's totals, refres
 - what every play sends to apps;
 - what Polyfin receives from sources, a version played on several devices counted once.
 
-Under the totals, a chart shows them over the period chosen at its top left: **15 min**, **1 h**, the default, **6 h** or **24 h**. One line is what is sent to apps, the other what is received from sources, each in the colour of its total's arrow. At its top right are the period's totals, in bytes.
+Under the totals, a chart shows them over the period chosen at its top left: **15 min**, **1 h**, the default, **6 h** or **24 h**. One line is what is sent to apps, the other what is received from sources, each in the colour of its total's arrow. At its top right, after **Total over the period**, are the period's totals, in bytes, since Polyfin started at most. The figures at the top are what moves now.
 
 - Point at the chart or touch it, or reach it with **Tab** and press the arrow keys, to read a moment: its time and both rates. **Home** and **End** go to its first and last moment, and **Escape** hides the reading. A touch keeps its reading until you touch elsewhere. Screen readers read the chart as a slider whose value is the moment read.
 - The chart is read again every 10 seconds, every minute for the last 6 hours and every 4 minutes for the last 24 hours, while the block is on screen.

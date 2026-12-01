@@ -751,6 +751,11 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		history.Record(context.Background(), c)
 		notifier.Playback(c)
 	})
+	// What the server receives from sources is kept by day for the
+	// statistics, once more as Polyfin stops.
+	receivedDays := plays.NewReceivedDays(pool, received.Counted, store.Settings, logger)
+	go receivedDays.Run(ctx)
+	defer receivedDays.Flush(context.WithoutCancel(ctx))
 	// The daily check for a new version tells administrators through the
 	// notifications, made below.
 	updateCheck := updates.New(updates.Options{DB: pool, Version: version, Logger: logger,

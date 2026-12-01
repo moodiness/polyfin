@@ -93,6 +93,8 @@ const home = {
         chartHelp: 'The left and right arrow keys read each moment.',
         sentTotal: 'Sent to apps over the period:',
         receivedTotal: 'Received from sources over the period:',
+        /** Shown before the period's totals. */
+        periodTotal: 'Total over the period',
         /** A moment the server was not running, or was asleep. */
         notRecorded: 'Not recorded',
       },

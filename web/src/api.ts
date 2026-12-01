@@ -6548,6 +6548,11 @@ export type Statistics = {
   played: number
   /** Bytes sent to the apps; playbacks Polyfin did not relay, or did not count, are left out. */
   sent: number
+  /**
+   * Bytes the whole server read from sources on the days of the period, reads its source cache
+   * answered left out; null for one user's statistics.
+   */
+  received: number | null
   users: { id: string; name: string; plays: number; played: number }[]
   buckets: { start: string; played: number; users: { id: string; played: number }[] }[]
   movies: RankedTitle[]

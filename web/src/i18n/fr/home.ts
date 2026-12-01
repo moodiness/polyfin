@@ -94,6 +94,8 @@ const home: typeof en = {
         chartHelp: 'Les flèches gauche et droite lisent chaque moment.',
         sentTotal: 'Envoyés aux applis sur la période\u202f:',
         receivedTotal: 'Reçus des sources sur la période\u202f:',
+        /** Shown before the period's totals. */
+        periodTotal: 'Total sur la période',
         /** A moment the server was not running, or was asleep. */
         notRecorded: 'Non enregistré',
       },

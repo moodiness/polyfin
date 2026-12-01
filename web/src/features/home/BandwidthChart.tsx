@@ -165,7 +165,11 @@ export function BandwidthChart({ onScreen }: { onScreen: boolean }) {
           }}
         />
         {data && (
-          <p className="figures ml-auto flex items-center gap-3 text-small font-semibold text-ink">
+          <p className="figures ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-small font-semibold text-ink">
+            {/* Screen readers read each total's own label. */}
+            <span aria-hidden="true" className="font-normal text-ink-2">
+              {words.periodTotal}
+            </span>
             <span className="flex items-center gap-1">
               <ArrowUpIcon size="0.9375rem" aria-hidden="true" className="shrink-0 text-series-1" />
               <span className="sr-only">{words.sentTotal} </span>

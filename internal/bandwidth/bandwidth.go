@@ -196,6 +196,12 @@ func (ms *Meters) TotalRate() float64 {
 	return ms.total.rate()
 }
 
+// Counted is the bytes every meter counted together since the meters were
+// made: a total that only grows.
+func (ms *Meters) Counted() int64 {
+	return ms.total.Total()
+}
+
 // Sample records each meter's total now, and the total's history, and
 // forgets the meters nothing holds that counted nothing for idleFor.
 func (ms *Meters) Sample() {
