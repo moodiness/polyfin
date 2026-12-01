@@ -415,3 +415,63 @@ func TestASectionIsReadPastAFirstPageShorterThanTheWholeListsPages(t *testing.T)
 		t.Fatalf("section requests: %v, want %v", asked, want)
 	}
 }
+
+// requiredGenreAddon serves a live TV catalog that requires one of
+// sections as its genre, one per language, each listing its own channels.
+func requiredGenreAddon(sections ...string) *sectionsAddon {
+	pages := map[string][]stremio.Meta{}
+	for _, section := range sections {
+		pages[wholeLive+"/genre="+section] = []stremio.Meta{tvChannel("ch-"+section, "Channel "+section)}
+	}
+	addon := newSectionsAddon(sections, false, pages)
+	addon.manifest.Catalogs[0].Extra[0].IsRequired = true
+	return addon
+}
+
+// A catalog that requires a genre answers its first genre's channels
+// when asked for it as Stremio requires: it is read by section, every
+// genre's channels listed in their genre's group.
+func TestALiveTVCatalogThatRequiresAGenreIsReadByGenre(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	addon := requiredGenreAddon("French", "Multi")
+	e.installServing(addons.Shared(), addon)
+
+	want := []string{"1 Channel French", "2 Channel Multi"}
+	for range 2 {
+		if got := channelsOf(t, e, e.member); !slices.Equal(got, want) {
+			t.Fatalf("channels: %q, want %q", got, want)
+		}
+	}
+	if got, want := addon.asked(), map[string]int{wholeLive + "/genre=French": 1, wholeLive + "/genre=Multi": 1}; !maps.Equal(got, want) {
+		t.Fatalf("catalog requests: %v, want %v", got, want)
+	}
+	groups, channels := groupsOf(t, e)
+	if want := []string{"French (1)", "Multi (1)"}; !slices.Equal(groups, want) {
+		t.Errorf("groups: %q, want %q", groups, want)
+	}
+	if want := []string{"Channel French: French", "Channel Multi: Multi"}; !slices.Equal(channels, want) {
+		t.Errorf("channels' groups: %q, want %q", channels, want)
+	}
+}
+
+// A catalog that requires a genre among more than liveSectionsMost is
+// read by its first liveSectionsMost.
+func TestALiveTVCatalogThatRequiresAGenreIsReadByItsFirstGenres(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	var sections []string
+	for i := range liveSectionsMost + 2 {
+		sections = append(sections, fmt.Sprintf("S%02d", i))
+	}
+	addon := requiredGenreAddon(sections...)
+	e.installServing(addons.Shared(), addon)
+
+	got := channelsOf(t, e, e.member)
+	if len(got) != liveSectionsMost || got[len(got)-1] != fmt.Sprintf("%d Channel S%02d", liveSectionsMost, liveSectionsMost-1) {
+		t.Fatalf("channels: %d %q", len(got), got)
+	}
+	if asked := addon.asked(); len(asked) != liveSectionsMost || asked[wholeLive+"/genre=S00"] != 1 {
+		t.Fatalf("catalog requests: %v", asked)
+	}
+}

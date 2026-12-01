@@ -229,7 +229,9 @@ API details: [Live TV access](jellyfin-api.md#live-tv-access-for-apps).
 
 With **All except these**, **Hide channels from groups added later** also hides groups a source adds after saving. They show ticked and marked **New**; saving again with them unticked shows them.
 
-A group is a category of an IPTV line-up, or the first genre an addon's TV catalog gives a channel; else, for a catalog too large to read whole, the first section that lists the channel, or else the catalog itself (see [TV catalogs with sections](live-tv.md#tv-catalogs-with-sections)). Groups show their source and channel count. A filter finds groups, and a search finds channels by name or number, in line-ups of tens of thousands.
+A group is a category of an IPTV line-up, or the first genre an addon's TV catalog gives a channel; else, for a catalog read by section (one that requires a genre, or one too large to read whole), the first section that lists the channel, or else the catalog itself (see [TV catalogs with sections](live-tv.md#tv-catalogs-with-sections)). Groups show their source and channel count. A filter finds groups, and a search finds channels by name or number, in line-ups of tens of thousands.
+
+A catalog that requires a genre was read whole before, its channels without a genre in the catalog's own group. It is now read by genre, so those channels move to their genre's group: a rule that ticks the catalog's group no longer covers them. Tick the catalog's genre groups instead. With **All except these** and **Hide channels from groups added later**, the genre groups count as new, so untick them and save to show their channels. Rules that tick single channels keep them.
 
 Rules name groups and channels by keys kept across refreshes (see [How the line-up is kept](iptv.md#how-the-line-up-is-kept)). A channel the administrator renumbers, renames or recategorizes stays ticked. An M3U entry the provider moves to another group or renames becomes a new channel.
 

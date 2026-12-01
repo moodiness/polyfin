@@ -30,6 +30,11 @@ import (
 // and the catalog is read whole again once it answers. Any other failure
 // of the whole list is that of any catalog, the sections left unread.
 //
+// A catalog that requires a genre and offers several, often one per
+// language or country, has no whole list: asked for one, it answers its
+// first genre's channels only. Such a catalog is always read by section,
+// its first liveSectionsMost genres, each section a request per refresh.
+//
 // Read by section, a channel several sections list is kept once, in the
 // first of them, and channels are numbered in the order the manifest
 // offers the sections. A channel takes its section as its group (see
@@ -53,7 +58,9 @@ const (
 )
 
 // liveSections returns the sections src's live TV catalog may be read
-// by, in the order its manifest offers them, or none.
+// by, in the order its manifest offers them, or none: from 1 to
+// liveSectionsMost of them, or the first liveSectionsMost of a catalog
+// that requires a genre (see genreRequired).
 func liveSections(src source) []string {
 	if src.genre != "" || own(src.addon.addon) {
 		return nil
@@ -65,22 +72,40 @@ func liveSections(src source) []string {
 		}
 	}
 	if len(sections) > liveSectionsMost {
-		return nil
+		if !genreRequired(src.catalog) {
+			return nil
+		}
+		sections = sections[:liveSectionsMost]
 	}
 	return sections
 }
 
+// genreRequired reports whether a live TV catalog requires a genre and
+// offers several: its whole list, asked for with its first genre as
+// Stremio requires, holds that genre's channels only, so it is always
+// read by section. A catalog that requires its only genre is read whole,
+// with that genre.
+func genreRequired(catalog stremio.Catalog) bool {
+	for _, extra := range catalog.Extra {
+		if extra.Name == "genre" {
+			return extra.IsRequired && len(extra.Options) > 1
+		}
+	}
+	return false
+}
+
 // liveChannels lists the channels of src's live TV catalog, at most the
 // view's channel limit, and whether they are all it lists: read whole,
-// or by section once the whole list was too large or too slow before any
-// of it could be read. A catalog read whole fails as any catalog, with
-// the channels before its failure, which a whole list failing past its
-// first pages keeps; read by section, it fails only when no section could
-// be read, and logs the sections that could not be.
+// or by section when it requires a genre or once the whole list was too
+// large or too slow before any of it could be read. A catalog read whole
+// fails as any catalog, with the channels before its failure, which a
+// whole list failing past its first pages keeps; read by section, it
+// fails only when no section could be read, and logs the sections that
+// could not be.
 func (s *Service) liveChannels(ctx context.Context, v view, src source) ([]stremio.Meta, bool, error) {
 	limit := v.limit(src)
 	sections := liveSections(src)
-	if len(sections) == 0 || !s.readsBySection(src) {
+	if len(sections) == 0 || !genreRequired(src.catalog) && !s.readsBySection(src) {
 		metas, _, err := s.window(ctx, v, src, 0, limit)
 		if err == nil || len(metas) > 0 || len(sections) == 0 || ctx.Err() != nil || !tooLargeOrSlow(err) {
 			return metas, err == nil, err
