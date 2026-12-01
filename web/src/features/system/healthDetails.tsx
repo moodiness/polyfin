@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ArrowsClockwiseIcon,
@@ -13,7 +13,9 @@ import {
 import {
   checkAddon,
   clearImageCache,
+  fetchCheckAll,
   fetchStatus,
+  startCheckAll,
   goroutinesDownloadUrl,
   queryClient,
   queryKeys,
@@ -197,6 +199,9 @@ export function addonTone(
   return addonFailing(addon, now) ? ['warn', 'failing'] : ['ok', 'ok']
 }
 
+/** How long the reasons of a Check all that ended show on the rows it left: its minute. */
+const checkAllShown = 60 * 1000
+
 function Addons({ health, sources }: { health: Health; sources: Sources | undefined }) {
   const { language, t } = useI18n()
   const text = t.system.health
@@ -205,7 +210,31 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
     mutationFn: checkAddon,
     onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.health }),
   })
+  const run = useQuery({
+    queryKey: queryKeys.checkAll,
+    queryFn: fetchCheckAll,
+    refetchInterval: (query) => (query.state.data?.running ? 1000 : false),
+  })
+  const start = useMutation({
+    mutationFn: startCheckAll,
+    onSuccess: (state) => queryClient.setQueryData(queryKeys.checkAll, state),
+  })
+  const state = run.data
+  const running = state?.running === true
+  // The addons' health follows each check of the run, and its end.
+  const progress = state ? `${state.checked} ${state.running}` : undefined
+  const seen = useRef(progress)
+  useEffect(() => {
+    if (seen.current === progress) return
+    const first = seen.current === undefined
+    seen.current = progress
+    if (!first) void queryClient.invalidateQueries({ queryKey: queryKeys.health, exact: true })
+  }, [progress])
   const now = Date.now()
+  const shown =
+    state !== undefined &&
+    (running || (state.finishedAt !== null && now - Date.parse(state.finishedAt) < checkAllShown))
+  const rows = new Map(shown ? state.addons.map((row) => [row.id, row]) : [])
   // Eclipse addons' answers are recorded like the others': their row carries the kind's badge.
   const eclipse = new Set(
     (sources?.addons ?? []).filter((addon) => addon.music !== null).map((addon) => addon.id),
@@ -214,6 +243,26 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
   return (
     <div className="space-y-5">
       <Help>{text.addonsHelp}</Help>
+      {health.addons.some((addon) => addon.enabled) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Button
+            icon={ArrowsClockwiseIcon}
+            loading={running || start.isPending}
+            disabled={running}
+            onClick={() => start.mutate()}
+          >
+            {running
+              ? text.checkingAll(Math.min(state.checked + 1, state.total), state.total)
+              : text.checkAll}
+          </Button>
+          {shown && !running && state.total > 0 && (
+            <span className="text-small text-ink-3">
+              {text.checkedAll(state.checked, state.total)}
+            </span>
+          )}
+        </div>
+      )}
+      {start.isError && <InlineError>{errorMessage(t, start.error)}</InlineError>}
       {check.isError && <InlineError>{errorMessage(t, check.error)}</InlineError>}
       {health.addons.length === 0 ? (
         <EmptyState icon={PuzzlePieceIcon} title={text.noAddons}>
@@ -224,7 +273,19 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
           {health.addons.map((addon) => {
             const [tone, status] = addonTone(addon, now)
             const isEclipse = eclipse.has(addon.id)
-            const checking = check.isPending && check.variables === addon.id
+            const row = rows.get(addon.id)
+            const inRun = running && (row?.state === 'queued' || row?.state === 'checking')
+            const checking =
+              (check.isPending && check.variables === addon.id) || row?.state === 'checking'
+            // A server waiting for its catalog pages says so already (see catalogsWaitUntil).
+            const skipped =
+              row?.reason === 'server_waits' && row.until
+                ? addon.catalogsWaitUntil === null
+                  ? text.serverWaits(time.format(new Date(row.until)))
+                  : undefined
+                : row?.reason === 'checked_lately' || row?.reason === 'out_of_time'
+                  ? text.checkSkipped[row.reason]
+                  : undefined
             return (
               <Row
                 key={addon.id}
@@ -259,6 +320,7 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
                     {reportsRateLimits(addon) && (
                       <StatusPill tone="warn">{text.addonRateLimited}</StatusPill>
                     )}
+                    {skipped && addon.enabled && <span className="text-ink-3">{skipped}</span>}
                   </span>
                 }
                 trailing={
@@ -266,7 +328,7 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
                     size="sm"
                     icon={ArrowsClockwiseIcon}
                     aria-label={text.checkLabel(addon.name)}
-                    disabled={!addon.enabled}
+                    disabled={!addon.enabled || inRun}
                     loading={checking}
                     onClick={() => check.mutate(addon.id)}
                   >

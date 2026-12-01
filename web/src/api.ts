@@ -6460,6 +6460,35 @@ export const checkAddon = (id: string) =>
   request<AddonHealth>('POST', `/health/addons/${seg(id)}/check`)
 
 /**
+ * An addon of a Check all: queued, being checked, checked, or skipped, as it was checked by hand
+ * less than a minute ago, its server asked to wait until `until`, or the run's time ran out.
+ */
+export type CheckAllAddon = {
+  id: string
+  state: 'queued' | 'checking' | 'checked' | 'skipped'
+  reason?: 'checked_lately' | 'server_waits' | 'out_of_time'
+  until?: string
+}
+
+/**
+ * The last Check all, or the one under way: `total` counts the addresses it checks, each once for
+ * all its copies, and `checked` those checked so far.
+ */
+export type CheckAll = {
+  running: boolean
+  startedAt: string | null
+  finishedAt: string | null
+  total: number
+  checked: number
+  addons: CheckAllAddon[]
+}
+
+export const fetchCheckAll = () => request<CheckAll>('GET', '/health/addons/check-all')
+
+/** Starts a Check all, unless one runs: either way, answers it. */
+export const startCheckAll = () => request<CheckAll>('POST', '/health/addons/check-all')
+
+/**
  * What starts Polyfin again once it exits: Polyfin Desktop, a restart policy or service manager an
  * administrator confirmed, or nothing Polyfin knows of.
  */
@@ -6810,6 +6839,7 @@ export const queryKeys = {
   serverActions: ['server', 'actions'] as const,
   /** Under the health's key: refreshing the health refreshes them too. */
   healthProblems: (language: Language) => ['health', 'problems', language] as const,
+  checkAll: ['health', 'check-all'] as const,
   backup: ['backup'] as const,
   backupDestinations: ['backup', 'destinations'] as const,
   backupFiles: ['backup', 'files'] as const,

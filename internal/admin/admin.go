@@ -289,6 +289,11 @@ type Options struct {
 	// with the process that signed it (see signConfigure); empty has New
 	// draw one. Tests that sign links of their own set it.
 	configureRun string
+	// checkAllGap is the time between two checks of a server's addons in
+	// a Check all, checkAllTime how long one starts checks (see
+	// startCheckAll); zero is defaultCheckAllGap and defaultCheckAllTime.
+	// Tests shorten them.
+	checkAllGap, checkAllTime time.Duration
 }
 
 type handler struct {
@@ -296,6 +301,8 @@ type handler struct {
 	now func() time.Time
 	// checks spaces the checks of addons asked by hand.
 	checks spacing
+	// checkAll is the last Check all, or the one under way.
+	checkAll checkAllRun
 	// actions spaces the server's actions: a restart, an update.
 	actions spacing
 	// steps are the sign-ins waiting for their second step.
@@ -331,6 +338,12 @@ func New(options Options) http.Handler {
 	}
 	if h.renderNodesPattern == "" {
 		h.renderNodesPattern = defaultRenderNodes
+	}
+	if h.checkAllGap == 0 {
+		h.checkAllGap = defaultCheckAllGap
+	}
+	if h.checkAllTime == 0 {
+		h.checkAllTime = defaultCheckAllTime
 	}
 	if h.configureRun == "" {
 		h.configureRun = newConfigureRun()
@@ -585,6 +598,8 @@ func New(options Options) http.Handler {
 	mux.Handle("POST /admin/api/server/update-tool", h.administrator(h.askUpdateTool))
 	mux.Handle("POST /admin/api/server/signing-secret", h.administrator(h.replaceSigningSecret))
 	mux.Handle("POST /admin/api/health/addons/{id}/check", h.administrator(h.checkAddon))
+	mux.Handle("POST /admin/api/health/addons/check-all", h.administrator(h.startCheckAll))
+	mux.Handle("GET /admin/api/health/addons/check-all", h.administrator(h.checkAllState))
 	mux.Handle("GET /admin/api/health/goroutines", h.administrator(h.downloadGoroutines))
 	mux.Handle("POST /admin/api/health/images/clear", h.administrator(h.clearImageCache))
 	mux.Handle("POST /admin/api/health/languages/{language}/download", h.administrator(h.downloadLanguage))

@@ -145,7 +145,10 @@ func (h *healthRecords) record(ctx context.Context, manifestURL, target string, 
 	case failure == FailureRateLimited && originOf(ctx) != OriginApps:
 		health.Failures++
 	case failure != "":
-		health.Failure, health.ByHand = failure, byHand(ctx)
+		// Check all's refusal for its rate is told as any request's, at
+		// the second failure in a row: the checks of the addons a host
+		// serves may be refused together.
+		health.Failure, health.ByHand = failure, byHand(ctx) && (failure != FailureRateLimited || !checkingAll(ctx))
 		if health.FailuresInRow > 0 && now.Sub(health.LastFailure) > FailureRun {
 			health.FailuresInRow = 0
 		}
@@ -234,6 +237,16 @@ func (c *Client) Health(manifestURL string, confined bool) (Health, bool) {
 	return result, true
 }
 
+// CatalogsWaitUntil tells when the wait the host of the addon manifestURL
+// installs asked for ends (see CatalogsWait); false when none runs, the
+// addon asked or not since the server started.
+func (c *Client) CatalogsWaitUntil(manifestURL string) (time.Time, bool) {
+	c.health.mu.Lock()
+	defer c.health.mu.Unlock()
+	until := c.health.waits[HostOf(manifestURL)]
+	return until, time.Now().Before(until)
+}
+
 // KeepHealth forgets the health of the addons whose base URL (see BaseURL)
 // keep does not keep, as once they are removed: an address installed
 // again starts anew.
@@ -259,6 +272,22 @@ func ByHand(ctx context.Context) context.Context {
 // byHand reports whether ctx's requests are marked by ByHand.
 func byHand(ctx context.Context) bool {
 	marked, _ := ctx.Value(byHandKey{}).(bool)
+	return marked
+}
+
+type checkingAllKey struct{}
+
+// CheckingAll marks ctx's requests as an administrator's check of every
+// addon at once, Check all's: they are ByHand's, but for a refusal for
+// their rate, which Health tells at a second failure in a row as any
+// other request's.
+func CheckingAll(ctx context.Context) context.Context {
+	return context.WithValue(ByHand(ctx), checkingAllKey{}, true)
+}
+
+// checkingAll reports whether ctx's requests are marked by CheckingAll.
+func checkingAll(ctx context.Context) bool {
+	marked, _ := ctx.Value(checkingAllKey{}).(bool)
 	return marked
 }
 

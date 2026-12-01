@@ -365,7 +365,7 @@ const system = {
       },
       addonsTitle: 'Addons',
       addonsHelp:
-        'From the requests Polyfin made to each addon since the server started, for apps and in the background. “Check” asks an addon for its manifest once, at most once a minute.',
+        'From the requests Polyfin made to each addon since the server started, for apps and in the background. “Check” asks an addon for its manifest once, at most once a minute. “Check all” does so for every addon, a server’s addons one after the other.',
       noAddons: 'The server has no addon.',
       addonStatus: {
         ok: 'Answering',
@@ -423,6 +423,13 @@ const system = {
       check: 'Check',
       checkLabel: (name: string) => `Check ${name} now`,
       checking: 'Checking…',
+      checkAll: 'Check all',
+      checkingAll: (checked: number, total: number) => `Checking ${checked} of ${total}`,
+      checkedAll: (checked: number, total: number) => `${checked} of ${total} checked`,
+      checkSkipped: {
+        checked_lately: 'Checked less than a minute ago',
+        out_of_time: 'Not checked in time',
+      },
       /** An addon answering whose last requests failed, before when they did. */
       failuresAgo: (count: number) => (count === 1 ? '1 failure' : `${count} failures in a row`),
       serverWaits: (until: string) => `Its server asked to wait until ${until}`,

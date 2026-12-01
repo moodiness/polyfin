@@ -380,7 +380,7 @@ const system: typeof en = {
       },
       addonsTitle: 'Complementos',
       addonsHelp:
-        'Com base nas requisições feitas a cada complemento desde que o servidor foi iniciado, para os aplicativos e em segundo plano. “Verificar” solicita o manifesto a um complemento uma vez, no máximo uma vez por minuto.',
+        'Com base nas requisições feitas a cada complemento desde que o servidor foi iniciado, para os aplicativos e em segundo plano. “Verificar” solicita o manifesto a um complemento uma vez, no máximo uma vez por minuto. “Verificar tudo” faz isso com cada complemento, os de um mesmo servidor um após o outro.',
       noAddons: 'O servidor não tem nenhum complemento.',
       addonStatus: {
         ok: 'Respondendo',
@@ -437,6 +437,14 @@ const system: typeof en = {
       check: 'Verificar',
       checkLabel: (name: string) => `Verificar ${name} agora`,
       checking: 'Verificando…',
+      checkAll: 'Verificar tudo',
+      checkingAll: (checked: number, total: number) => `Verificando ${checked} de ${total}`,
+      checkedAll: (checked: number, total: number) =>
+        `${checked} de ${total} ${checked === 1 ? 'verificado' : 'verificados'}`,
+      checkSkipped: {
+        checked_lately: 'Verificado há menos de um minuto',
+        out_of_time: 'Não verificado a tempo',
+      },
       failuresAgo: (count: number) => (count === 1 ? '1 falha' : `${count} falhas seguidas`),
       serverWaits: (until: string) => `Seu servidor pediu para aguardar até ${until}`,
       downloadLanguage: 'Baixar',
