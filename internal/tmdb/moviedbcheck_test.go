@@ -93,3 +93,20 @@ func TestFoundByIMDbGivesBothKindsFromOneAnswer(t *testing.T) {
 		t.Errorf("find asked %d times, want once", n)
 	}
 }
+
+// TMDB's find gives the episode an IMDb or TVDB identifier of its own
+// names: its series' TMDB identifier and TMDB's numbers of it.
+func TestFoundGivesTheEpisodeOfItsOwnIdentifier(t *testing.T) {
+	t.Parallel()
+	episode := map[string]any{"movie_results": []any{}, "tv_results": []any{},
+		"tv_episode_results": []any{map[string]any{"id": 62085, "show_id": 1396, "season_number": 1, "episode_number": 1}}}
+	fake := newFakeTMDB(t, map[string]any{"/3/find/tt0959621": episode, "/3/find/349232": episode})
+	c := New(fake.URL+"/3", Images, "test", keyed("k3y"))
+	want := Found{Episode: FoundEpisode{Series: 1396, Season: 1, Number: 1}}
+	if found, err := c.FoundByIMDb(t.Context(), "tt0959621"); err != nil || found != want {
+		t.Errorf("by IMDb: %+v, %v; want %+v", found, err, want)
+	}
+	if found, err := c.FoundByTVDB(t.Context(), "349232"); err != nil || found != want {
+		t.Errorf("by TVDB: %+v, %v; want %+v", found, err, want)
+	}
+}

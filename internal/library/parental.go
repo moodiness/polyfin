@@ -285,8 +285,12 @@ func (v view) ratingCountry() string {
 // without asking again, the rating picked for country, the server's
 // rating country. at is when the addon gave the description: a
 // description kept past its refresh age dates the traits as old as it
-// is, so that they are asked again (see meta).
+// is, so that they are asked again (see meta). A lookup's description
+// keeps nothing (see describingOnly).
 func (s *Service) learnTraits(ctx context.Context, r record, meta stremio.Meta, at time.Time, country string) {
+	if !keepsTraits(ctx) {
+		return
+	}
 	rating, genres := certification(meta, country), []string(meta.Genres)
 	if genres == nil {
 		genres = []string{}

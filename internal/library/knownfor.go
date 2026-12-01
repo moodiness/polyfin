@@ -369,7 +369,9 @@ func (s *Service) learntIMDb(ctx context.Context, credits []personCredit) (map[t
 // lookUpIMDb asks TMDB for the IMDb identifier of a title, unless it is
 // known (see learntIMDb), and keeps the answer. A lookup that fails keeps
 // nothing, and fails with tmdb.RateLimited when TMDB refused it for its
-// rate.
+// rate. An app's lookup (see LookUp) keeps no title TMDB does not know:
+// any value an app sends would leave a row, and the TMDB client keeps
+// that answer for a day already.
 func (s *Service) lookUpIMDb(ctx context.Context, t tmdbTitle) error {
 	if !s.tmdb.Enabled() {
 		return nil
@@ -385,6 +387,9 @@ func (s *Service) lookUpIMDb(ctx context.Context, t tmdbTitle) error {
 		found = false
 	case err != nil:
 		return err
+	}
+	if !found && lookingUp(ctx) {
+		return nil
 	}
 	return s.keepIMDb(ctx, t, imdb, found)
 }

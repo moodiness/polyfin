@@ -169,8 +169,18 @@ func videoEpisodes(videos []stremio.Video, tmdb bool) []airedEpisode {
 	return episodes
 }
 
-// listedEpisodes are the episodes Polyfin listed, as videoEpisodes are.
+// listedEpisodes are the episodes Polyfin listed, as videoEpisodes are;
+// none when none of them has a day or a name. An import or an app's
+// lookup records the episode it names so (see Resolve), and the episodes
+// recorded of a series no app listed may be only such ones: they tell
+// nothing to pair them by, and taken as the addon's, they would stand
+// for the whole series, and the numbering made against them would pair no
+// episode. Beside listed episodes, such an episode keeps its place: one
+// the addon does not list keeps the TMDB numbers of its own.
 func listedEpisodes(listed episodeList) []airedEpisode {
+	if !slices.ContainsFunc(listed, func(e knownEpisode) bool { return !e.day.IsZero() || e.name != "" }) {
+		return []airedEpisode{}
+	}
 	episodes := make([]airedEpisode, 0, len(listed))
 	for _, e := range listed {
 		place := episodePlace{e.season, e.number}
