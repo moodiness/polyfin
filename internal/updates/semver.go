@@ -118,6 +118,13 @@ func Newer(version, current string) bool {
 	return newer(version, current)
 }
 
+// Valid reports whether version is a release's, as releases are numbered,
+// such as 1.4.0 or 1.5.0-rc.1; a development build's "dev" is not.
+func Valid(version string) bool {
+	_, ok := parseVersion(version)
+	return ok
+}
+
 // newer reports whether version comes after current, both versions
 // parseVersion reads; anything else is never newer.
 func newer(version, current string) bool {

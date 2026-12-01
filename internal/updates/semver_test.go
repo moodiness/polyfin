@@ -40,3 +40,16 @@ func TestVersionsAreComparedInSemanticOrder(t *testing.T) {
 		}
 	}
 }
+
+// A release's version is valid, a development build's is not.
+func TestValidTellsReleasesFromDevelopmentBuilds(t *testing.T) {
+	t.Parallel()
+	for version, want := range map[string]bool{
+		"0.95.0": true, "v0.95.0": true, "0.96.0-rc.1": true,
+		"dev": false, "": false, "0.95": false, "0.95.0\n": false,
+	} {
+		if got := Valid(version); got != want {
+			t.Errorf("Valid(%q) = %v, want %v", version, got, want)
+		}
+	}
+}

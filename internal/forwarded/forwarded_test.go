@@ -208,6 +208,36 @@ func TestOnlyLocalConnectionsCountAsLocal(t *testing.T) {
 	}
 }
 
+// Origin is https on a TLS connection, or when a known proxy says so; a
+// client's own X-Forwarded-Proto changes nothing.
+func TestOriginBelievesKnownProxiesOnly(t *testing.T) {
+	t.Parallel()
+	var origin string
+	handler := New(func() []netip.Prefix { return networks("10.0.0.1/32") }, nil).Handler(
+		http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { origin = Origin(r) }))
+	for _, tc := range []struct {
+		name, remote, proto string
+		tls                 bool
+		want                string
+	}{
+		{"plain HTTP", "192.168.1.5:1", "", false, "http://example.com"},
+		{"TLS", "192.168.1.5:1", "", true, "https://example.com"},
+		{"a known proxy's https", "10.0.0.1:1", "https", false, "https://example.com"},
+		{"a known proxy's http", "10.0.0.1:1", "http", false, "http://example.com"},
+		{"a client's own header", "192.168.1.5:1", "https", false, "http://example.com"},
+	} {
+		r := request(tc.remote, "X-Forwarded-Proto", tc.proto)
+		if tc.tls {
+			r = httptest.NewRequest(http.MethodGet, "https://example.com/", nil)
+			r.RemoteAddr = tc.remote
+		}
+		handler.ServeHTTP(httptest.NewRecorder(), r)
+		if origin != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, origin, tc.want)
+		}
+	}
+}
+
 // The handler has Client read the address Resolve finds, under the
 // setting of the moment.
 func TestHandlerFollowsTheSetting(t *testing.T) {

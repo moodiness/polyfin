@@ -87,6 +87,19 @@ func ViaProxy(r *http.Request) bool {
 	return ok
 }
 
+// Origin is the scheme and host r reached Polyfin at, such as
+// "https://media.example.com:8920", for the absolute links Polyfin gives
+// when no public address is set: https when the connection is TLS, or when
+// a known proxy says so with X-Forwarded-Proto, from a known proxy only;
+// the host and port of the Host header as they are.
+func Origin(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil || ViaProxy(r) && strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
 // InLocalNetwork reports whether r's client, as Client tells it, is on the
 // local network: a loopback, private or link-local address, as Jellyfin
 // counts its local network by default. An address that cannot be read is
