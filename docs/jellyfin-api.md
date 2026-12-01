@@ -952,6 +952,21 @@ Sources need no opening. A title's file download serves its first working versio
 
 - Jellyfin does not ask for these permissions for its own files.
 
+### Preparing a title for apps
+
+- `POST /Polyfin/Items/{id}/Prepare` does what opening a title's details does with **Prepare playback in advance** on, for an app that shows the title without opening it, such as a browser extension (see [Preparing playback in advance](reading-the-sources.md#preparing-playback-in-advance)). One preparation is queued, which lists the title's versions, analyzes the first, and reads its keyframe index and where its subtitle tracks sit. Its limits are those of any preparation, the listing included: 2 at once, 4 waiting, once per title and user per 10 minutes. Asking again while it waits or runs queues nothing more.
+- **What is prepared:** a movie or an episode as itself, from a version when the identifier is a version's. A series as its Next Up episode, else its first aired episode of a regular season. A season as the series' Next Up episode when it is one of the season's, else the season's first aired episode.
+- **`DeviceId`:** optional, one of the user's devices, by the `DeviceId` that `/Sessions` gives it. Once the version is analyzed, its play is also started for that device, as when the device opens the title's details: under the app the device signed in as, with the device profile of its last `PlaybackInfo`, and the play it had started for another title stops.
+  - Whether an `https` source is relayed to the device depends on how the device reaches Polyfin (see [Direct play redirects for apps](#direct-play-redirects-for-apps)): that is taken from the device's last `PlaybackInfo` since the server started, not from the app asking. A device that sent none since then has only the first segment's bytes of an `https` source read, and FFmpeg does not start.
+  - Without `DeviceId`, nothing starts for any device, the caller's included.
+- **Answers:**
+  - `202` once the preparation is queued, or waits or runs already; the device named last while it waits or runs is the one whose play starts once it ends;
+  - `204` with nothing to do: the setting off, a series without an aired episode, a title whose first version is analyzed already, as the version lists Polyfin keeps tell without asking any addon, or a title prepared for the user within the last 10 minutes. With `DeviceId`, the play of a title analyzed already still starts for that device;
+  - `400` for an item Polyfin does not prepare, such as a folder, a channel, a replay or a song;
+  - `403` for a `DeviceId` that is not one of the user's devices;
+  - `404` for an item the user does not reach, or a request made with an API key that names no user.
+- Jellyfin 12.4 has no such route.
+
 ### First segment reads for apps
 
 - `PlaybackInfo` for a version played over HLS starts reading the bytes of its first segment; with `StartTimeTicks`, those of the segment the app resumes at.

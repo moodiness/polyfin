@@ -439,7 +439,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// Whether the device's profile was known before this request: item
 	// details then listed the versions for it (see appOrder).
 	_, _, profileKnown := h.knownPlay(r.Context(), user)
-	h.rememberPlay(r.Context(), request)
+	h.rememberPlay(r, request)
 	limitBitrate(&request, user)
 	h.limitHeight(&request, user)
 	request.convertSound = user.ConvertSound
