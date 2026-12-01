@@ -63,6 +63,7 @@ Addon catalogs rarely carry ratings. For a limited user, Polyfin asks the metada
 - It is asked again after a week, or a few hours if there was none.
 - A listing waits a few seconds, then stops at titles still unknown; they appear in later listings.
 - A listing reads at most a few times as far into a catalog as for an unlimited user.
+- A smart list fills in the same way: once ratings a listing looked up are learned, the next listing reads again the catalogs it stopped in, and goes further. Ratings the addon refused or could not give are not asked again then.
 
 ## Blocked genres, visible libraries and allowed hours
 

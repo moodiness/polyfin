@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -333,5 +334,195 @@ func TestASmartListOfTenThousandStoredTitlesIsAFewQueries(t *testing.T) {
 	}
 	if windows, pages := e.shelf.windows.Load(), e.shelf.pages.Load(); windows != 1 || pages != 0 {
 		t.Errorf("Shelf read in %d windows and %d pages, want 1 window", windows, pages)
+	}
+}
+
+// A user under parental control has a smart list's local folder read page
+// by page, its titles judged as they come. Polyfin keeps no page of a local
+// folder or an IPTV source, so none is looked for, in memory or in the
+// database. A list reads such a catalog to no limit (see view.limit):
+// looking for its pages, once their size was known, went through every
+// page up to the 2,147,483,647th title, millions of lookups for each read,
+// past the 3 seconds a listing waits for its catalogs, so that every
+// listing read them again (#1649).
+func TestAListUnderParentalControlReadsALocalFolderAsItStoresIt(t *testing.T) {
+	t.Parallel()
+	const stored = 250
+	shelf := make([]stremio.Meta, 0, stored)
+	for i := range stored {
+		// No addon describes these: unrated, the child sees them.
+		shelf = append(shelf, stremio.Meta{ID: fmt.Sprintf("shelf:%03d", i), Type: "movie", Name: fmt.Sprintf("Shelf %03d", i)})
+	}
+	ridge := xtreamMovie(1, "Ridge", 0, "1")
+	ridge["imdb"] = "tt31"
+	var counter *statements
+	e := newScopeEnv(t, []map[string]any{ridge}, shelf, &counter)
+	e.service.smartWait = smartWait
+	e.service.SetRatingWaitEnd(everyLookup)
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(13)})
+	want := 2 + stored + 1
+	// The first read learns the size of the folder's pages; another list
+	// of the same catalogs reads them again knowing it.
+	if total := e.listing(child, e.list("First", group(smartlists.MatchAll), smartlists.SortName)).Total; total != want {
+		t.Fatalf("first listing: %d titles, want %d", total, want)
+	}
+	again := e.list("Again", group(smartlists.MatchAll), smartlists.SortName)
+	total := 0
+	seen := counter.run(func() { total = e.listing(child, again).Total })
+	folder := e.catalogs[1].AddonID
+	for _, s := range seen {
+		if strings.Contains(s.sql, "FROM catalog_pages") && slices.Contains(s.args, any(folder)) {
+			t.Errorf("the folder's pages looked for in the database: %s", strings.Join(strings.Fields(s.sql), " "))
+		}
+	}
+	if entry := e.keptEntry(child, again); total != want || slices.Contains(entry.missing, true) {
+		t.Errorf("second listing: %d titles, want %d, catalogs not read in time %v", total, want, entry.missing)
+	}
+}
+
+// The same holds for an IPTV source: once both page sizes are known, no
+// page of the local folder or of the IPTV source is looked for.
+func TestAListUnderParentalControlReadsAnIPTVSourceAsItStoresIt(t *testing.T) {
+	t.Parallel()
+	const stored = 250
+	shelf := make([]stremio.Meta, 0, stored)
+	for i := range stored {
+		shelf = append(shelf, stremio.Meta{ID: fmt.Sprintf("shelf:%03d", i), Type: "movie", Name: fmt.Sprintf("Shelf %03d", i)})
+	}
+	var counter *statements
+	e := newScopeEnv(t, []map[string]any{xtreamMovie(1, "Box 000", 0, "1")}, shelf, &counter)
+	box := e.catalogs[2].AddonID
+	if _, err := e.service.db.Exec(t.Context(), `INSERT INTO iptv_titles (addon_id, type, key, position, name, category, added, search)
+		SELECT $1, 'movie', 'seeded' || i, 1 + i, 'Box ' || lpad(i::text, 3, '0'), c.category, to_timestamp(1700000000 + i),
+			'box ' || lpad(i::text, 3, '0')
+		FROM generate_series(1, $2::integer - 1) AS i, (SELECT category FROM iptv_titles WHERE addon_id = $1 LIMIT 1) AS c`,
+		box, stored); err != nil {
+		t.Fatal(err)
+	}
+	e.service.smartWait = smartWait
+	e.service.SetRatingWaitEnd(everyLookup)
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(13)})
+	want := 2 + 2*stored
+	// The IPTV titles' ratings are learned over a few listings, then a read
+	// of every page learns its page size.
+	warm := e.list("First", group(smartlists.MatchAll), smartlists.SortName)
+	for range 6 {
+		if e.listing(child, warm).Total == want {
+			break
+		}
+	}
+	e.listing(child, e.list("Second", group(smartlists.MatchAll), smartlists.SortName))
+	again := e.list("Again", group(smartlists.MatchAll), smartlists.SortName)
+	total := 0
+	seen := counter.run(func() { total = e.listing(child, again).Total })
+	folder := e.catalogs[1].AddonID
+	for _, s := range seen {
+		if strings.Contains(s.sql, "FROM catalog_pages") && (slices.Contains(s.args, any(folder)) || slices.Contains(s.args, any(box))) {
+			t.Errorf("own pages looked for in the database: %s", strings.Join(strings.Fields(s.sql), " "))
+		}
+	}
+	if entry := e.keptEntry(child, again); total != want || slices.Contains(entry.missing, true) {
+		t.Errorf("%d titles, want %d, catalogs not read in time %v", total, want, entry.missing)
+	}
+}
+
+// An IPTV source a user under parental control has read page by page keeps
+// the version of what it stores: once its lists changed, the next listing
+// reads it again, and the one after takes what that read kept.
+func TestAListUnderParentalControlReadsAnIPTVSourceAgainOnlyOnceItChanged(t *testing.T) {
+	t.Parallel()
+	shelf := []stremio.Meta{{ID: "tt21", Type: "movie", Name: "Quarry", Year: "1999"}}
+	ridge := xtreamMovie(1, "Ridge", 0, "1")
+	ridge["imdb"] = "tt31"
+	e := newScopeEnv(t, []map[string]any{ridge}, shelf, nil)
+	e.service.SetRatingWaitEnd(everyLookup)
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(13)})
+	list := e.list("Everything", group(smartlists.MatchAll), smartlists.SortName)
+	e.service.storedChanges.Add(1)
+	if total := e.listing(child, list).Total; total != 4 {
+		t.Fatalf("first listing: %d titles, want 4", total)
+	}
+	read := e.keptEntry(child, list)
+	e.listing(child, list)
+	if !sameRead(e.keptEntry(child, list).lists[2], read.lists[2]) {
+		t.Error("the IPTV source read again, its lists unchanged")
+	}
+	e.service.storedChanges.Add(1)
+	e.listing(child, list)
+	if sameRead(e.keptEntry(child, list).lists[2], read.lists[2]) {
+		t.Error("the IPTV source not read again once its lists changed")
+	}
+}
+
+// changingFolder is Shelf, which counts its changes, and whose catalog page
+// at skip holds, once armed, until released.
+type changingFolder struct {
+	*shelfLocal
+	changes          atomic.Uint64
+	mu               sync.Mutex
+	armed            atomic.Bool
+	skip             int
+	reached, release chan struct{}
+}
+
+func (l *changingFolder) Catalog(ctx context.Context, id accounts.ID, kind, catalog string, skip int, search string) ([]stremio.Meta, error) {
+	if skip == l.skip && l.armed.CompareAndSwap(true, false) {
+		close(l.reached)
+		<-l.release
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.shelfLocal.Catalog(ctx, id, kind, catalog, skip, search)
+}
+
+func (l *changingFolder) CatalogWindow(ctx context.Context, id accounts.ID, kind, catalog string, start, count int) ([]stremio.Meta, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.shelfLocal.CatalogWindow(ctx, id, kind, catalog, start, count)
+}
+
+func (l *changingFolder) HeldTitles(ctx context.Context, folders []accounts.ID, ids []string) (map[string]bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.shelfLocal.HeldTitles(ctx, folders, ids)
+}
+
+func (l *changingFolder) Changes() uint64 { return l.changes.Load() }
+
+// A local folder that changes while a user under parental control has it
+// read page by page shows the change at the next listing: the read keeps
+// the version taken before it, not the one the change made.
+func TestAListUnderParentalControlSeesAFolderChangedDuringItsRead(t *testing.T) {
+	t.Parallel()
+	const stored = 250
+	shelf := make([]stremio.Meta, 0, stored)
+	for i := range stored {
+		shelf = append(shelf, stremio.Meta{ID: fmt.Sprintf("shelf:%03d", i), Type: "movie", Name: fmt.Sprintf("Shelf %03d", i)})
+	}
+	e := newScopeEnv(t, []map[string]any{xtreamMovie(1, "Ridge", 0, "1")}, shelf, nil)
+	folder := &changingFolder{shelfLocal: e.shelf, skip: 100, reached: make(chan struct{}), release: make(chan struct{})}
+	e.service.UseLocal(folder)
+	e.service.SetRatingWaitEnd(everyLookup)
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(13)})
+	list := e.list("Everything", group(smartlists.MatchAll), smartlists.SortName)
+	folder.armed.Store(true)
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.service.Children(t.Context(), child, SmartListItemID(list.ID), 0, 100, "")
+		done <- err
+	}()
+	// While the read waits at the second page, a title comes first, which
+	// the first page, read already, lacks.
+	<-folder.reached
+	folder.mu.Lock()
+	folder.titles = append([]stremio.Meta{{ID: "shelf:new", Type: "movie", Name: "Shelf new"}}, folder.titles...)
+	folder.mu.Unlock()
+	folder.changes.Add(1)
+	close(folder.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if total, want := e.listing(child, list).Total, 2+stored+1+1; total != want {
+		t.Errorf("next listing: %d titles, want %d, the folder's new one among them", total, want)
 	}
 }

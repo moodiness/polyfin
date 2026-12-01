@@ -1,7 +1,11 @@
 package library
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -219,5 +223,162 @@ func TestASmartListReadsAgainOnlyTheCatalogItLacks(t *testing.T) {
 	}
 	if kept := e.keptEntry(e.member, list); !sameRead(kept.lists[0], read.lists[0]) || slices.Contains(kept.missing, true) {
 		t.Errorf("once Late answers: the movies read again, or a catalog still lacking: %v", kept.missing)
+	}
+}
+
+// A smart list a user under parental control opens reads its catalogs as
+// far as the ratings looked up for them let it: a listing starts 100
+// lookups at most. Once those lookups ended, the next listing reads the
+// catalogs again, and goes on from where the ratings are known, so that
+// the list fills in as they are learned, rather than keeping the first
+// read's few titles until the catalogs' pages change (#1649). Each title
+// is still looked up once.
+func TestASmartListUnderParentalControlFillsInAsRatingsAreLearned(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.smartWait = time.Minute
+	e.service.SetRatingWaitEnd(everyLookup)
+	const count = maxRatingLookups + 50
+	addon := ratedInDescriptions(count, 0)
+	e.install(addons.Shared(), addon)
+	installed, err := e.addons.Addons(t.Context(), addons.Shared())
+	if err != nil || len(installed) != 1 {
+		t.Fatalf("addons: %v %v", installed, err)
+	}
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(0), BlockUnrated: []string{"Movie"}})
+	list := e.makeList(nil, "Picks", installed[0].ID, []string{"movie/top"}, group(smartlists.MatchAll), smartlists.SortCatalog, 0)
+
+	if total := e.listing(child, list).Total; total != maxRatingLookups {
+		t.Fatalf("first listing: %d titles, want the %d whose ratings it looked up", total, maxRatingLookups)
+	}
+	if total := e.listing(child, list).Total; total != count {
+		t.Errorf("once the lookups ended: %d titles, want %d", total, count)
+	}
+	if asked := addon.metaRequests(); asked != count {
+		t.Errorf("%d descriptions asked, want one per title", asked)
+	}
+	read := e.keptEntry(child, list)
+	if total := e.listing(child, list).Total; total != count || !sameRead(e.keptEntry(child, list).lists[0], read.lists[0]) {
+		t.Errorf("every rating known: %d titles, or the catalog read again", total)
+	}
+}
+
+// ratedInDescriptions serves n movies in pages of 50, the first listed of
+// them rated G in the catalog itself, every one rated G in its
+// description.
+func ratedInDescriptions(n, listed int) *fakeAddon {
+	addon := &fakeAddon{
+		manifest: stremio.Manifest{ID: "rated", Name: "Rated", Version: "1", Types: []string{"movie"}, IDPrefixes: []string{"tt"},
+			Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta"}},
+			Catalogs:  []stremio.Catalog{{Type: "movie", ID: "top", Name: "Top", Extra: []stremio.Extra{{Name: "skip"}}}}},
+		catalogs: map[string][]stremio.Meta{"movie/top": titles("movie", n)},
+		metas:    map[string]stremio.Meta{},
+		pageSize: 50,
+	}
+	for i, meta := range addon.catalogs["movie/top"] {
+		meta.Extras = &stremio.Extras{Certification: "G"}
+		addon.metas["movie/"+meta.ID] = meta
+		if i < listed {
+			addon.catalogs["movie/top"][i].Extras = &stremio.Extras{Certification: "G"}
+		}
+	}
+	return addon
+}
+
+// While the lookups a smart list's read started for a user under parental
+// control are under way, the next listing takes the titles kept; once they
+// ended, the next one reads the catalog again and goes further.
+func TestASmartListIsNotReadAgainWhileItsLookupsRun(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.smartWait = time.Minute
+	e.service.SetRatingWaitEnd(func(time.Duration) <-chan time.Time { return time.After(300 * time.Millisecond) })
+	addon := ratedInDescriptions(150, 10)
+	addon.metaGate = make(chan struct{})
+	e.install(addons.Shared(), addon)
+	installed, err := e.addons.Addons(t.Context(), addons.Shared())
+	if err != nil || len(installed) != 1 {
+		t.Fatalf("addons: %v %v", installed, err)
+	}
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(0), BlockUnrated: []string{"Movie"}})
+	list := e.makeList(nil, "Picks", installed[0].ID, []string{"movie/top"}, group(smartlists.MatchAll), smartlists.SortCatalog, 0)
+	first := e.listing(child, list).Total
+	kept := e.keptEntry(child, list)
+	e.listing(child, list)
+	if !sameRead(e.keptEntry(child, list).lists[0], kept.lists[0]) {
+		t.Error("read again while its lookups were under way")
+	}
+	close(addon.metaGate)
+	for deadline := time.Now().Add(30 * time.Second); kept.lookups[0].running.Load() > 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if total := e.listing(child, list).Total; total <= first {
+		t.Errorf("once the lookups ended: %d titles, then %d", first, total)
+	}
+}
+
+// Descriptions the addon refuses are not asked again at the next listing
+// of a smart list a user under parental control opens: the read learned
+// nothing to go further with, and asking again would keep the addon's
+// limit reached for everyone.
+func TestASmartListIsNotReadAgainForRefusedRatings(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.smartWait = time.Minute
+	e.service.SetRatingWaitEnd(everyLookup)
+	addon := ratedInDescriptions(150, 10)
+	var refused atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/meta/") {
+			refused.Add(1)
+			w.Header().Set("Retry-After", "120")
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			return
+		}
+		addon.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	if _, err := e.addons.Install(t.Context(), addons.Shared(), server.URL+"/manifest.json", false); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := e.addons.Addons(t.Context(), addons.Shared())
+	if err != nil || len(installed) != 1 {
+		t.Fatalf("addons: %v %v", installed, err)
+	}
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(0), BlockUnrated: []string{"Movie"}})
+	list := e.makeList(nil, "Picks", installed[0].ID, []string{"movie/top"}, group(smartlists.MatchAll), smartlists.SortCatalog, 0)
+	e.listing(child, list)
+	asked := refused.Load()
+	if asked == 0 {
+		t.Fatal("no description asked at the first listing")
+	}
+	if total := e.listing(child, list).Total; total != 10 || refused.Load() != asked {
+		t.Errorf("next listing: %d titles, %d descriptions asked again", total, refused.Load()-asked)
+	}
+}
+
+// A smart list shown as a collection is judged, then listed, in one
+// request: the listing takes the judgement's read, which started the
+// request's lookups, rather than reading again with none left.
+func TestASmartCollectionIsReadOncePerRequest(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.smartWait = time.Minute
+	e.service.SetRatingWaitEnd(everyLookup)
+	addon := ratedInDescriptions(300, 10)
+	e.install(addons.Shared(), addon)
+	installed, err := e.addons.Addons(t.Context(), addons.Shared())
+	if err != nil || len(installed) != 1 {
+		t.Fatalf("addons: %v %v", installed, err)
+	}
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(0), BlockUnrated: []string{"Movie"}})
+	list, err := e.service.smart.Create(t.Context(), smartlists.List{Name: "Shelf", ShownAs: smartlists.ShownAsCollection, Rules: group(smartlists.MatchAll),
+		Sort: smartlists.SortCatalog, Catalogs: []smartlists.Catalog{{AddonID: installed[0].ID, Type: "movie", ID: "top"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.listing(child, list)
+	if kept := e.keptEntry(child, list).lookups[0]; kept == nil || kept.started.Load() == 0 {
+		t.Error("the request read the list again with its lookups spent")
 	}
 }

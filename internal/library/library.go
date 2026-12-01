@@ -661,12 +661,15 @@ type view struct {
 	// block, which hide titles (see visible). The ratings and genres of the
 	// titles a request lists are looked up until deadline, lookups counting
 	// how many it started; held is set once a listing of the request
-	// stopped short for them.
-	parental accounts.ParentalControl
-	genres   []string
-	deadline time.Time
-	lookups  *atomic.Int32
-	held     *atomic.Bool
+	// stopped short for them. lookingUp, when set, counts the lookups a
+	// smart list's read of a catalog started (see readLookups), which
+	// outlive the request.
+	parental  accounts.ParentalControl
+	genres    []string
+	deadline  time.Time
+	lookups   *atomic.Int32
+	held      *atomic.Bool
+	lookingUp *readLookups
 	// hidden are the titles the user hid, which listings leave out (see
 	// hidden.go).
 	hidden HiddenTitles
@@ -1137,8 +1140,8 @@ func (src source) extras(skip int) ([]stremio.ExtraValue, bool) {
 // the page just read. Each read asks for up to pageFetches pages at once,
 // the pages kept not counting, and none past a page kept empty, which ends
 // the catalog; the pages it needs that memory lacks are read from the database
-// together first (see loadPages). When the catalog's page size is
-// remembered (see pageSize), the
+// together first (see loadPages), but for Polyfin's own sources, which keep
+// none. When the catalog's page size is remembered (see pageSize), the
 // first read asks for every page it needs at once; a size learned from a
 // short first page is only trusted once a second page confirms it, so
 // that a small catalog is not asked for many empty pages. Titles the
@@ -1235,7 +1238,9 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 		needed := start + count - listed
 		if !src.first && !src.stepwise && size > 0 && (trusted || size >= shortPage) {
 			bound := min(received+needed, limit+skipped)
-			if !loaded {
+			// Polyfin's own sources keep no pages (see readPage), and are read
+			// to no limit (see view.limit): their pages are not looked for.
+			if !loaded && !own(src.addon.addon) {
 				loaded = true
 				var wanted []int
 				for next := received; next < bound; next += size {

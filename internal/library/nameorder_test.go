@@ -11,9 +11,10 @@ import (
 // unprintedViewFields are the fields of a view that its listing print
 // leaves out (see view.listingPrint): who the user is, the titles they
 // hid and a request's rating filter, which orders of titles are kept by
-// apart, what a request's lookups count, and what lists no titles of a
-// library: channels, smart lists and people's biographies.
-var unprintedViewFields = []string{"user", "channels", "virtual", "channelFilter", "smart", "deadline", "lookups", "held", "hidden",
+// apart, what a request's lookups count and those still under way, and
+// what lists no titles of a library: channels, smart lists and people's
+// biographies.
+var unprintedViewFields = []string{"user", "channels", "virtual", "channelFilter", "smart", "deadline", "lookups", "held", "lookingUp", "hidden",
 	"query", "channelLimit", "peopleLanguage"}
 
 // printedViewFields are the fields of a view that its listing print names.
