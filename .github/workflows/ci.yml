@@ -265,6 +265,14 @@ jobs:
         # On the build above: the entry's JavaScript under its gzip budget,
         # and each language in files of its own.
         run: npm --prefix web run check:bundle
+      - name: Test the browser script
+        # The site adapters on the saved pages, the service against a
+        # stand-in server, the manager's functions, and the script as
+        # served, in Node and in the runner's Chrome, which the image
+        # ships: without it the Chrome tests fail rather than skip.
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: npm --prefix web test
       - name: Test the torrents' network interface route
         # A dummy interface with an address, which the tests set down and
         # up (NET_ADMIN, so as root); the build cache of root's run is its
