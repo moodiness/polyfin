@@ -6510,8 +6510,30 @@ export type PlayMethod = 'direct_play' | 'direct_stream' | 'conversion' | ''
  */
 export type MethodGroup = PlayMethod | 'video_conversion' | 'audio_conversion'
 
-/** A movie, a series or a channel of the statistics, by its latest name. Times are in seconds. */
-export type RankedTitle = { id: string; name: string; plays: number; users: number; played: number }
+/**
+ * Who played a ranked title, the one who played longest first; `shared`, with no id nor name,
+ * the guests of share links together. Times are in seconds.
+ */
+export type RankedUser = {
+  id: string
+  name: string
+  shared: boolean
+  plays: number
+  played: number
+}
+
+/**
+ * A movie, a series or a channel of the statistics, by its latest name. Times are in seconds.
+ * `byUser`, in everyone's statistics only, tells who played it.
+ */
+export type RankedTitle = {
+  id: string
+  name: string
+  plays: number
+  users: number
+  played: number
+  byUser?: RankedUser[]
+}
 
 /**
  * The playbacks of a period, summed. Times are played times in seconds, pauses left out. Buckets

@@ -67,12 +67,25 @@ type statUserTimeJSON struct {
 }
 
 // statRankedJSON is a movie, a series or a channel, by its latest name,
-// with how many times and by how many users it played.
+// with how many times and by how many users it played. ByUser, in
+// everyone's statistics only, tells who played it.
 type statRankedJSON struct {
+	ID     string               `json:"id"`
+	Name   string               `json:"name"`
+	Plays  int                  `json:"plays"`
+	Users  int                  `json:"users"`
+	Played int64                `json:"played"`
+	ByUser []statRankedUserJSON `json:"byUser,omitempty"`
+}
+
+// statRankedUserJSON is what a user played of a ranked title, the one who
+// played longest first; Shared, with no id nor name, the guests of share
+// links together.
+type statRankedUserJSON struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
+	Shared bool   `json:"shared"`
 	Plays  int    `json:"plays"`
-	Users  int    `json:"users"`
 	Played int64  `json:"played"`
 }
 
@@ -260,7 +273,15 @@ func (s statisticsRoutes) statistics(w http.ResponseWriter, r *http.Request) {
 func ranked(list []plays.Ranked) []statRankedJSON {
 	result := make([]statRankedJSON, 0, len(list))
 	for _, r := range list {
-		result = append(result, statRankedJSON{ID: r.ID.String(), Name: r.Name, Plays: r.Plays, Users: r.Users, Played: secondsOf(r.Played)})
+		title := statRankedJSON{ID: r.ID.String(), Name: r.Name, Plays: r.Plays, Users: r.Users, Played: secondsOf(r.Played)}
+		for _, u := range r.ByUser {
+			user := statRankedUserJSON{Shared: u.Shared, Plays: u.Plays, Played: secondsOf(u.Played)}
+			if !u.Shared {
+				user.ID, user.Name = u.User.String(), u.Name
+			}
+			title.ByUser = append(title.ByUser, user)
+		}
+		result = append(result, title)
 	}
 	return result
 }

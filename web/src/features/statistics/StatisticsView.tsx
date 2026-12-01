@@ -151,12 +151,18 @@ function Figures({ scope, statistics }: { scope: StatisticsScope; statistics: St
   const text = t.statistics
   const number = new Intl.NumberFormat(language)
   const colors = new Map(statistics.users.map((u, index) => [u.id, index]))
+  // Everyone's statistics tell who played each title, the guests of share links together.
   const ranked = (titles: RankedTitle[]) =>
     titles.map((title) => ({
       key: title.id,
       label: title.name,
       detail: `${formatSpan(title.played, language)} · ${text.plays(title.plays)}`,
       value: title.played,
+      lines: title.byUser?.map((user) => ({
+        key: user.shared ? 'shared' : user.id,
+        label: user.shared ? text.sharedLink : user.name,
+        detail: text.plays(user.plays),
+      })),
     }))
   const lists = [
     { title: text.movies, items: ranked(statistics.movies) },

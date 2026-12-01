@@ -26,7 +26,8 @@ type Statistics struct {
 	// time zone of the query: when they started.
 	Buckets []Bucket
 	// Movies, Series and Channels rank what played longest; Channels
-	// count Live TV channels and the Replay programmes of each.
+	// count Live TV channels and the Replay programmes of each. For
+	// everyone's statistics, each tells who played it (see Ranked.ByUser).
 	Movies, Series, Channels []Ranked
 	// Apps, Devices and Methods group the playbacks by app, by device
 	// (with its app), and by play method ("" when none was told), a
@@ -62,6 +63,21 @@ type Ranked struct {
 	Name   string
 	Plays  int
 	Users  int
+	Played time.Duration
+	// ByUser is who played it, in everyone's statistics only: each user,
+	// the one who played longest first, and the guests of share links
+	// together, as one Shared line.
+	ByUser []RankedUser
+}
+
+// RankedUser is what a user, or the guests of share links, played of a
+// ranked title.
+type RankedUser struct {
+	// User is zero for the guests.
+	User   accounts.ID
+	Name   string
+	Shared bool
+	Plays  int
 	Played time.Duration
 }
 
@@ -145,14 +161,18 @@ func (h *History) Statistics(ctx context.Context, f Filter, unit string, zone *t
 		return st, err
 	}
 
-	if st.Movies, err = h.rank(ctx, f, movieRanking, topCount); err != nil {
-		return st, err
-	}
-	if st.Series, err = h.rank(ctx, f, seriesRanking, topCount); err != nil {
-		return st, err
-	}
-	if st.Channels, err = h.rank(ctx, f, channelRanking, topCount); err != nil {
-		return st, err
+	for _, r := range []struct {
+		into    *[]Ranked
+		ranking ranking
+	}{{&st.Movies, movieRanking}, {&st.Series, seriesRanking}, {&st.Channels, channelRanking}} {
+		if *r.into, err = h.rank(ctx, f, r.ranking, topCount); err != nil {
+			return st, err
+		}
+		if f.User == nil {
+			if err := h.rankUsers(ctx, f, r.ranking, *r.into); err != nil {
+				return st, err
+			}
+		}
 	}
 
 	grouped := func(columns string) ([]Group, error) {
@@ -211,27 +231,27 @@ func (h *History) Statistics(ctx context.Context, f Filter, unit string, zone *t
 	return st, nil
 }
 
-// rankQuery ranks what id groups, among the playbacks where selects, by
-// time played: its last name, how many played it, by how many users, and
-// how long, the $4 first.
-func rankQuery(id, name, where string) string {
-	return `SELECT ` + id + `, (array_agg(` + name + ` ORDER BY h.ended_at DESC))[1], count(*), count(DISTINCT h.user_id),
-		sum(h.played_seconds) FROM playback_history h WHERE ` + filterWhere + ` AND ` + where + `
-		GROUP BY ` + id + ` ORDER BY sum(h.played_seconds) DESC, count(*) DESC LIMIT $4`
+// ranking ranks what id groups among the playbacks where selects, by its
+// last name.
+type ranking struct {
+	id, name, where string
 }
 
 // The rankings of movies, series, and Live TV channels with their Replay
 // programmes.
 var (
-	movieRanking   = rankQuery("h.item_id", "h.name", "h.kind = 'movie'")
-	seriesRanking  = rankQuery("h.series_id", "h.series_name", "h.kind = 'episode' AND h.series_id IS NOT NULL")
-	channelRanking = rankQuery("h.channel_id", "h.channel_name", "h.kind IN ('channel', 'replay') AND h.channel_id IS NOT NULL")
+	movieRanking   = ranking{"h.item_id", "h.name", "h.kind = 'movie'"}
+	seriesRanking  = ranking{"h.series_id", "h.series_name", "h.kind = 'episode' AND h.series_id IS NOT NULL"}
+	channelRanking = ranking{"h.channel_id", "h.channel_name", "h.kind IN ('channel', 'replay') AND h.channel_id IS NOT NULL"}
 )
 
-// rank runs a ranking over the playbacks f selects, keeping the limit
-// first.
-func (h *History) rank(ctx context.Context, f Filter, query string, limit int) ([]Ranked, error) {
-	rows, err := h.db.Query(ctx, query, append(f.args(), limit)...)
+// rank runs a ranking over the playbacks f selects, by time played: its
+// last name, how many played it, by how many users, and how long, the
+// limit first.
+func (h *History) rank(ctx context.Context, f Filter, r ranking, limit int) ([]Ranked, error) {
+	rows, err := h.db.Query(ctx, `SELECT `+r.id+`, (array_agg(`+r.name+` ORDER BY h.ended_at DESC))[1], count(*), count(DISTINCT h.user_id),
+		sum(h.played_seconds) FROM playback_history h WHERE `+filterWhere+` AND `+r.where+`
+		GROUP BY `+r.id+` ORDER BY sum(h.played_seconds) DESC, count(*) DESC LIMIT $4`, append(f.args(), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -242,6 +262,39 @@ func (h *History) rank(ctx context.Context, f Filter, query string, limit int) (
 		r.Played = seconds(played)
 		return r, err
 	})
+}
+
+// rankUsers tells who played each of ranked, among the playbacks f
+// selects (see Ranked.ByUser): a guest's playback through a share link,
+// kept as its sharer's, counts with the other guests'.
+func (h *History) rankUsers(ctx context.Context, f Filter, r ranking, ranked []Ranked) error {
+	if len(ranked) == 0 {
+		return nil
+	}
+	ids := make([]accounts.ID, len(ranked))
+	at := make(map[accounts.ID]int, len(ranked))
+	for i, title := range ranked {
+		ids[i], at[title.ID] = title.ID, i
+	}
+	rows, err := h.db.Query(ctx, `SELECT `+r.id+`, h.shared, CASE WHEN h.shared THEN '00000000-0000-0000-0000-000000000000' ELSE h.user_id END AS who,
+			coalesce(max(u.name), ''), count(*), sum(h.played_seconds)
+		FROM playback_history h LEFT JOIN users u ON u.id = h.user_id AND NOT h.shared
+		WHERE `+filterWhere+` AND `+r.where+` AND `+r.id+` = ANY($4)
+		GROUP BY `+r.id+`, h.shared, who ORDER BY sum(h.played_seconds) DESC, count(*) DESC, h.shared, 4`, append(f.args(), ids)...)
+	if err != nil {
+		return err
+	}
+	var id accounts.ID
+	var user RankedUser
+	var played int64
+	_, err = pgx.ForEachRow(rows, []any{&id, &user.Shared, &user.User, &user.Name, &user.Plays, &played}, func() error {
+		user.Played = seconds(played)
+		if i, ok := at[id]; ok {
+			ranked[i].ByUser = append(ranked[i].ByUser, user)
+		}
+		return nil
+	})
+	return err
 }
 
 // Summary is what a weekly summary, or a month or year in review, tells of
