@@ -54,3 +54,35 @@ func TestHealthTellsASearchLeftOut(t *testing.T) {
 		t.Errorf("notifications: %+v %v", told, err)
 	}
 }
+
+// A music addon whose search the searches leave out is told the same way,
+// by its name.
+func TestHealthTellsAMusicSearchLeftOut(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"id": "tunes", "name": "Tunes", "version": "1.0.0", "contentType": "music", "resources": ["search", "stream"]}`)
+	}))
+	t.Cleanup(server.Close)
+	var late atomic.Value
+	late.Store(accounts.ID{})
+	var store *addons.Store
+	api := newTestAPI(t, 10, func(o *Options, deps testDeps) {
+		o.Health = HealthSources{SearchesLeaveOut: func(id accounts.ID) bool { return id == late.Load().(accounts.ID) }}
+		store = deps.addons
+	})
+	addon, err := store.Install(t.Context(), addons.Shared(), server.URL+"/manifest.json", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !addon.Eclipse() {
+		t.Fatalf("not installed as a music addon: %+v", addon.Manifest)
+	}
+	administrator := api.signedIn("administrator", true)
+	late.Store(addon.ID)
+	_, body, _ := administrator.call(http.MethodGet, "/health/problems?language=en", nil)
+	found, _ := body["problems"].([]any)
+	if len(found) != 1 || !reflect.DeepEqual(found[0], map[string]any{"key": "search_late:" + addon.ID.String(),
+		"code": "search_late", "tone": "warning", "to": "/system/health#addons", "transient": true, "name": "Tunes"}) {
+		t.Fatalf("problems: %v", found)
+	}
+}

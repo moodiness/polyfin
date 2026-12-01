@@ -40,8 +40,9 @@ type HealthSources struct {
 	// Addons tells how the requests to the addons went (stremio.Client).
 	Addons *stremio.Client
 	// SearchesLeaveOut tells whether the searches leave out a search
-	// catalog of an addon for now, as it did not answer a search in time
-	// (library.Service.SearchesLeaveOut); nil tells none.
+	// catalog of an addon, or a music addon's search, for now, as it did
+	// not answer a search in time (library.Service.SearchesLeaveOut); nil
+	// tells none.
 	SearchesLeaveOut func(addon accounts.ID) bool
 	// StreamsTimingOut tells, while the background requests to an
 	// addon's server pause as it did not answer requests for streams in

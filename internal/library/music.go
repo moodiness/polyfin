@@ -625,16 +625,6 @@ func (s *Service) playlistPage(ctx context.Context, entry installed, id string) 
 	})
 }
 
-func (s *Service) musicSearch(ctx context.Context, entry installed, term string) (eclipse.Results, error) {
-	if s.localMusic(entry) {
-		return s.local.MusicSearch(ctx, entry.addon.ID, term)
-	}
-	return remember(ctx, s, s.musicCache.searches, entry.musicKey("search", musicName(term), 0), func(ctx context.Context) (eclipse.Results, error) {
-		results, err := s.music.Search(ctx, entry.eclipseAddon(), term)
-		return results, failedAt(entry, "", err)
-	})
-}
-
 // musicStream resolves where an addon's track plays from.
 func (s *Service) musicStream(ctx context.Context, entry installed, id string) (eclipse.Stream, error) {
 	if s.localMusic(entry) {
@@ -1488,7 +1478,8 @@ func cmpOr[T comparable](values ...T) T {
 }
 
 // SearchMusic looks a term up in the searches of the user's music addons,
-// for items of the given kinds, interleaving the addons' results.
+// for items of the given kinds, interleaving the addons' results, as
+// they found them by the search's deadline (see searchedMusic).
 func (s *Service) SearchMusic(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int) ([]Item, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
@@ -1500,43 +1491,34 @@ func (s *Service) SearchMusic(ctx context.Context, user accounts.User, term stri
 			entries = append(entries, entry)
 		}
 	}
+	found := s.searchedMusic(ctx, entries, term)
 	lists := make([][]record, len(entries))
-	var wg sync.WaitGroup
 	for i, entry := range entries {
-		wg.Go(func() {
-			results, err := s.musicSearch(ctx, entry, term)
-			if err != nil {
-				if ctx.Err() == nil {
-					s.logger.Warn("A music addon could not search", "addon", entry.addon.LogName(), "error", err)
-				}
-				return
-			}
-			content := entry.content()
-			for _, kind := range kinds {
-				switch kind {
-				case KindTrack, KindAudiobook:
-					for _, t := range results.Tracks {
-						if r := musicRecord(entry, trackEntry(t, 0, content), nil); r.Kind == kind {
-							lists[i] = append(lists[i], r)
-						}
-					}
-				case KindAlbum:
-					for _, a := range results.Albums {
-						lists[i] = append(lists[i], musicRecord(entry, albumEntry(a, content), nil))
-					}
-				case KindArtist:
-					for _, a := range results.Artists {
-						lists[i] = append(lists[i], musicRecord(entry, artistEntry(a, content), nil))
-					}
-				case KindMusicPlaylist:
-					for _, p := range results.Playlists {
-						lists[i] = append(lists[i], musicRecord(entry, playlistEntry(p, content), nil))
+		results := found[i]
+		content := entry.content()
+		for _, kind := range kinds {
+			switch kind {
+			case KindTrack, KindAudiobook:
+				for _, t := range results.Tracks {
+					if r := musicRecord(entry, trackEntry(t, 0, content), nil); r.Kind == kind {
+						lists[i] = append(lists[i], r)
 					}
 				}
+			case KindAlbum:
+				for _, a := range results.Albums {
+					lists[i] = append(lists[i], musicRecord(entry, albumEntry(a, content), nil))
+				}
+			case KindArtist:
+				for _, a := range results.Artists {
+					lists[i] = append(lists[i], musicRecord(entry, artistEntry(a, content), nil))
+				}
+			case KindMusicPlaylist:
+				for _, p := range results.Playlists {
+					lists[i] = append(lists[i], musicRecord(entry, playlistEntry(p, content), nil))
+				}
 			}
-		})
+		}
 	}
-	wg.Wait()
 	var records, named []record
 	for i, list := range lists {
 		named = append(named, stubs(entries[i], list)...)
