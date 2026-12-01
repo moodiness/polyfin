@@ -130,6 +130,90 @@ func (s *Service) ExtraCounts(ctx context.Context, user accounts.User, item Item
 	return trailers, features, err
 }
 
+// ExtraCount counts the local trailers and the special features of a
+// title, or season, that the extras of local folders give it.
+type ExtraCount struct{ Trailers, Features int }
+
+// ListedExtras is what the details of a listed movie, series or season
+// tell of its trailers and special features (see ExtraCounts).
+type ListedExtras struct {
+	// Trailers are a movie's or a series' trailers on video sites, as the
+	// description of an addon kept of it gives them, when Described: then
+	// they are those of its details, which listings take from other
+	// descriptions, such as a catalog's.
+	Trailers  []Trailer
+	Described bool
+	// LocalTrailers counts its local trailers, addon trailers included,
+	// and SpecialFeatures its special features.
+	LocalTrailers, SpecialFeatures int
+}
+
+// ExtrasOfListed tells what the details of the movies, series and seasons
+// among items, a listing's, tell of their trailers and special features,
+// by item; other items have none. It asks no addon: what their details
+// read title by title, their records, the descriptions kept of them and,
+// when counts is set, the extras of the user's local folders, it reads
+// for them all, in one statement each. It returns what it could tell
+// when a read fails.
+func (s *Service) ExtrasOfListed(ctx context.Context, user accounts.User, items []Item, counts bool) (map[accounts.ID]ListedExtras, error) {
+	var owners []ExtraOwner
+	var titles []accounts.ID
+	for _, item := range items {
+		if owner, ok := extraOwner(item); ok {
+			owners = append(owners, owner)
+			if item.Kind == KindMovie || item.Kind == KindSeries {
+				titles = append(titles, item.ID)
+			}
+		}
+	}
+	if len(owners) == 0 {
+		return nil, nil
+	}
+	v, err := s.view(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[accounts.ID]ListedExtras, len(owners))
+	if folders := localFolders(v); counts && s.local != nil && len(folders) > 0 {
+		local, err := s.local.ExtraCounts(ctx, folders, owners)
+		if err != nil {
+			return result, err
+		}
+		for i, owner := range owners {
+			result[owner.Item] = ListedExtras{LocalTrailers: local[i].Trailers, SpecialFeatures: local[i].Features}
+		}
+	}
+	// Addon trailers, as addonTrailers finds them.
+	records, err := s.loadAll(ctx, titles)
+	if err != nil {
+		return result, err
+	}
+	ctx = s.metasAhead(ctx, append(describedAhead(v, records), s.enrichedAhead(ctx, v, records)...))
+	for _, r := range records {
+		if r.Meta == nil {
+			continue
+		}
+		meta, by, ok := s.keptDescribed(ctx, v, r, false, inDatabase)
+		if !ok {
+			continue
+		}
+		extras := result[r.ID]
+		extras.LocalTrailers += len(trailerStreams(meta))
+		switch trailers := siteTrailers(meta); {
+		case !own(by.addon):
+			extras.Trailers, extras.Described = trailers, true
+		case !slices.Equal(trailers, siteTrailers(*r.Meta)):
+			// The trailers of the addon whose description completed an
+			// IPTV title's, which replace the source's (see enriched),
+			// as in its details. The source's own trailers stay those
+			// the listed item tells: its details may have more of them.
+			extras.Trailers, extras.Described = trailers, true
+		}
+		result[r.ID] = extras
+	}
+	return result, nil
+}
+
 // ExtraOwner is what extras belong to: the item of a movie, a series or a
 // season, with the kind of its title, its Stremio identifier, and the
 // season's number.

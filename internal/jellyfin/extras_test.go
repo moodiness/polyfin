@@ -17,6 +17,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/localfiles"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -117,6 +118,13 @@ func TestLocalMovieExtras(t *testing.T) {
 	}
 	if movie.LocalTrailerCount == nil || *movie.LocalTrailerCount != 1 || movie.SpecialFeatureCount == nil || *movie.SpecialFeatureCount != 2 {
 		t.Errorf("counts: %v %v", movie.LocalTrailerCount, movie.SpecialFeatureCount)
+	}
+	// A listing by identifier, as Odin opens a title's page, counts them
+	// as the details do.
+	var listed QueryResult
+	p.get(t, "/Items?Ids="+p.movie+"&Fields="+trailersAsked, p.token, &listed)
+	if len(listed.Items) != 1 || !trailersOf(listed.Items[0]).equal(trailersOf(movie)) {
+		t.Errorf("the movie listed: %+v, its details %+v", listed.Items, trailersOf(movie))
 	}
 	folder, err := x.folders.Folder(t.Context(), x.folder.ID)
 	if err != nil || folder.Files != 1 || folder.Unmatched != 0 || folder.Extras != 4 || !folder.ReadExtras {
@@ -228,6 +236,58 @@ func TestLocalMovieExtras(t *testing.T) {
 	}
 	if status, _ := p.call(http.MethodGet, "/Users/"+user+"/Items/"+making.Id, app("tv", p.token), nil); status != http.StatusNotFound {
 		t.Errorf("an extra gone: %d", status)
+	}
+}
+
+// A series' and a season's local trailers and special features, in their
+// folders, are counted in listings asked for them, as in their details.
+// A listing asked for the remote trailers alone, as Odin asks, counts no
+// extra.
+func TestLocalExtrasCountedInListings(t *testing.T) {
+	t.Parallel()
+	x := newExtrasSetup(t, localfiles.KindShows, map[string]int{
+		"Show/Season 01/Show S01E01.mkv":            6,
+		"Show/Season 01/trailers/Season teaser.mkv": 3,
+		"Show/trailers/Show teaser.mkv":             4,
+		"Show/Extras/Making of.mkv":                 5,
+	}, "Show", "tt3000")
+	p := x.playbackSetup
+	user := p.user.ID.String()
+	views := p.viewIDs(t, p.token)
+	var shows QueryResult
+	if p.get(t, "/Items?ParentId="+views["Shelf"]+"&Fields="+trailersAsked, p.token, &shows); len(shows.Items) != 1 {
+		t.Fatalf("the shows: %+v", shows.Items)
+	}
+	series := shows.Items[0]
+	var details BaseItemDto
+	p.get(t, "/Users/"+user+"/Items/"+series.Id, p.token, &details)
+	if want := trailersOf(details); want.local != 1 || want.features != 1 || !trailersOf(series).equal(want) {
+		t.Errorf("the series listed: %+v, its details %+v", trailersOf(series), want)
+	}
+	var seasons QueryResult
+	if p.get(t, "/Shows/"+series.Id+"/Seasons?userId="+user+"&Fields="+trailersAsked, p.token, &seasons); len(seasons.Items) != 1 {
+		t.Fatalf("the seasons: %+v", seasons.Items)
+	}
+	var season BaseItemDto
+	p.get(t, "/Users/"+user+"/Items/"+seasons.Items[0].Id, p.token, &season)
+	if want := trailersOf(season); want.local != 1 || want.features != 0 || !trailersOf(seasons.Items[0]).equal(want) {
+		t.Errorf("the season listed: %+v, its details %+v", trailersOf(seasons.Items[0]), want)
+	}
+
+	// The folder's extras are read on the counted pool too.
+	restarted, counter := restartCounting(t, p.testServer, func(lib *library.Service, pool *pgxpool.Pool) {
+		folders := localfiles.New(pool, addons.New(pool, stremio.NewClient("test")), lib, slog.New(slog.NewTextHandler(io.Discard, nil)),
+			p.store.Settings, nil)
+		t.Cleanup(folders.Close)
+		lib.UseLocal(folders)
+	})
+	for fields, counted := range map[string]bool{"RemoteTrailers": false, trailersAsked: true} {
+		counter.reset()
+		var listed QueryResult
+		restarted.get(t, "/Items?Ids="+series.Id+"&Fields="+fields, p.token, &listed)
+		if read := sentWith(counter, "local_extras"); len(listed.Items) != 1 || (read > 0) != counted {
+			t.Errorf("listed with %s: %d items, %d statements on the extras", fields, len(listed.Items), read)
+		}
 	}
 }
 

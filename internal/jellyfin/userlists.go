@@ -926,13 +926,15 @@ func (h *Handler) excludingListing(w http.ResponseWriter, r *http.Request, user 
 	from := min(max(start, 0), len(kept))
 	to := min(from+limit, len(kept))
 	page := kept[from:to]
-	if requestedFields(r).has("DateCreated") {
+	fields := requestedFields(r)
+	if fields.has("DateCreated") {
 		page = h.withFirstSeen(r.Context(), user, page)
 	}
 	dtos := make([]BaseItemDto, 0, len(page))
 	for i, item := range page {
-		dtos = append(dtos, h.listDto(r, user, item, requestedFields(r), states[from+i]))
+		dtos = append(dtos, h.listDto(r, user, item, fields, states[from+i]))
 	}
+	h.addListedExtras(r.Context(), user, page, dtos, fields)
 	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: max(total-excluded, len(kept)), StartIndex: start})
 }
 

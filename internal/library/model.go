@@ -546,14 +546,22 @@ func (s *Service) fromMeta(item *Item, meta stremio.Meta, country string) {
 	item.Images = Images{Primary: meta.Poster, Backdrop: meta.Background, Logo: meta.Logo, Thumb: meta.LandscapePoster}
 	item.PosterShape = meta.Shape()
 	item.People = people(meta)
-	// A trailer that links to the video itself is an addon trailer, an
-	// extra of its own (see addontrailers.go).
+	item.Trailers = append(item.Trailers, siteTrailers(meta)...)
+	item.StremioType, item.StremioID = meta.Type, meta.ID
+}
+
+// siteTrailers lists the trailers of a description on a video site, which
+// apps get as its title's remote trailers. A trailer that links to the
+// video itself is an addon trailer, an extra of its own (see
+// addontrailers.go).
+func siteTrailers(meta stremio.Meta) []Trailer {
+	var trailers []Trailer
 	for _, trailer := range meta.TrailerLinks() {
 		if trailer.Page != "" {
-			item.Trailers = append(item.Trailers, Trailer{Name: trailer.Name, URL: trailer.Page})
+			trailers = append(trailers, Trailer{Name: trailer.Name, URL: trailer.Page})
 		}
 	}
-	item.StremioType, item.StremioID = meta.Type, meta.ID
+	return trailers
 }
 
 // withFacts fills an item with what a title's metadata tells of its run

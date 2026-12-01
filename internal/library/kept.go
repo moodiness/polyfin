@@ -747,6 +747,13 @@ func (s *Service) keptMeta(ctx context.Context, addon installed, metaType, id st
 		}
 		return kept, nil
 	}
+	// One a listing read ahead (see metasAhead).
+	if kept, _, found := keptAhead(ctx, key); found {
+		if s.metaStale(ctx, kept) {
+			s.refreshMeta(ctx, addon, key, kept.at)
+		}
+		return kept, nil
+	}
 	// An addon that had no description of the title lately is not asked
 	// again: the next addon is, at once.
 	if s.absentFrom(addon, key) {
@@ -928,11 +935,11 @@ func (s *Service) refreshMeta(ctx context.Context, addon installed, key metaKey,
 // memory. An addon's notice kept as the title's description, before such
 // answers were refused (see stremio.Meta.Describes), is not read: the
 // title is described again. Nor is a description too large for memory,
-// as loadPage tells of a page. One a listing found missing ahead is not
-// read again (see metasAhead).
+// as loadPage tells of a page. One a listing read ahead is taken from
+// ctx, found or missing, and not kept in memory (see metasAhead).
 func (s *Service) loadMeta(ctx context.Context, addon installed, key metaKey) (fetched[stremio.Meta], bool) {
-	if missingAhead(ctx, key) {
-		return fetched[stremio.Meta]{}, false
+	if kept, read, found := keptAhead(ctx, key); read {
+		return kept, found
 	}
 	var data []byte
 	var at time.Time
@@ -945,12 +952,6 @@ func (s *Service) loadMeta(ctx context.Context, addon installed, key metaKey) (f
 		}
 		return fetched[stremio.Meta]{}, false
 	}
-	return s.loadedMeta(ctx, addon, key, data, at)
-}
-
-// loadedMeta keeps in memory the description of key read from the
-// database as data, kept at, as loadMeta tells.
-func (s *Service) loadedMeta(ctx context.Context, addon installed, key metaKey, data []byte, at time.Time) (fetched[stremio.Meta], bool) {
 	kept := fetched[stremio.Meta]{at: at}
 	if err := json.Unmarshal(data, &kept.value); err != nil || !kept.value.Describes(key.metaType, key.id) {
 		return kept, false
@@ -959,6 +960,27 @@ func (s *Service) loadedMeta(ctx context.Context, addon installed, key metaKey, 
 	kept = s.keepMeta(ctx, addon, key, kept, false)
 	_, held := s.metas.Get(key)
 	return kept, held
+}
+
+// decodedMeta decodes the description of key read from the database as
+// data, kept at, as loadMeta reads it, but without keeping it in memory:
+// false for an addon's notice, which loadMeta does not read either. One
+// too large for memory serves the listing that read it, which keeps it no
+// longer. The check of its TMDB identifier is queued, or its verdict
+// applied, as keepMeta does.
+func (s *Service) decodedMeta(key metaKey, data []byte, at time.Time) (fetched[stremio.Meta], bool) {
+	kept := fetched[stremio.Meta]{at: at}
+	if err := json.Unmarshal(data, &kept.value); err != nil || !kept.value.Describes(key.metaType, key.id) {
+		return kept, false
+	}
+	s.correctMeta(&kept.value, key.metaType)
+	checked := kept.value
+	if lookup, ok := s.checkedMeta(&checked, key.metaType, true); ok {
+		s.lookups.Add([]tmdb.Lookup{lookup}, false)
+	} else if checked.TmdbID != kept.value.TmdbID {
+		kept.value = checked
+	}
+	return kept, true
 }
 
 // keepMeta keeps a description of key, which the verdicts known corrected

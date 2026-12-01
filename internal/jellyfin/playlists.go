@@ -1513,16 +1513,25 @@ func (h *Handler) playlistDtos(r *http.Request, user accounts.User, lists []play
 		if detail || fields.has("RecursiveItemCount") {
 			dto.RecursiveItemCount = new(len(entries))
 		}
+		// A playlist has no trailer nor extra, as in Jellyfin.
+		if detail || fields.has("RemoteTrailers") {
+			dto.RemoteTrailers = &[]MediaUrl{}
+		}
+		if detail || fields.has("LocalTrailerCount") {
+			dto.LocalTrailerCount = new(0)
+		}
+		if detail || fields.has("SpecialFeatureCount") {
+			dto.SpecialFeatureCount = new(0)
+		}
+		if detail || fields.has("ExternalUrls") {
+			dto.ExternalUrls = &[]MediaUrl{}
+		}
 		if detail {
 			dto.Etag = nameID("etag", p.ID.String())
-			dto.ExternalUrls = &[]MediaUrl{}
 			dto.EnableMediaSourceDisplay = new(true)
 			dto.PlayAccess = "Full"
-			dto.RemoteTrailers = &[]MediaUrl{}
 			dto.People = &[]BaseItemPerson{}
 			dto.GenreItems = new(h.namedPairs(user.ID, genreNamed, genres))
-			dto.LocalTrailerCount = new(0)
-			dto.SpecialFeatureCount = new(0)
 			dto.DisplayPreferencesId = p.ID.String()
 			dto.LockedFields = &[]string{}
 			dto.LockData = new(false)
