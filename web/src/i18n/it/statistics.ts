@@ -24,7 +24,10 @@ const statistics: typeof en = {
       plays: 'Riproduzioni',
       users: 'Utenti',
       sent: 'Dati inviati',
+      received: 'Dati ricevuti',
     },
+    receivedHelp:
+      'I dati ricevuti sono ciò che l’intero server ha letto dalle sue fonti nei giorni del periodo. Le letture servite dalla cache delle origini non sono contate.',
     perDay: 'Ore guardate al giorno',
     perMonth: 'Ore guardate al mese',
     perUser: 'Ore guardate per utente',

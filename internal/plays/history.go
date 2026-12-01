@@ -94,10 +94,15 @@ func clip(s string) string {
 }
 
 // Sweep deletes the playbacks that started more days ago than the settings
-// keep, and reports how many.
+// keep, and the days of bytes received as old (see ReceivedDays), and
+// reports how many playbacks.
 func (h *History) Sweep(ctx context.Context) (int64, error) {
-	days := h.settings().PlaybackHistoryDays
-	tag, err := h.db.Exec(ctx, "DELETE FROM playback_history WHERE started_at < $1", h.now().AddDate(0, 0, -days))
+	oldest := h.now().AddDate(0, 0, -h.settings().PlaybackHistoryDays)
+	tag, err := h.db.Exec(ctx, "DELETE FROM playback_history WHERE started_at < $1", oldest)
+	if err != nil {
+		return 0, err
+	}
+	_, err = h.db.Exec(ctx, "DELETE FROM received_days WHERE day < ($1::timestamptz AT TIME ZONE 'UTC')::date", oldest)
 	return tag.RowsAffected(), err
 }
 

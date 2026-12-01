@@ -189,20 +189,30 @@ function Figures({ scope, statistics }: { scope: StatisticsScope; statistics: St
       })),
     },
   ]
+  const received = statistics.received
+  const tiles = 3 + (scope === 'server' ? 1 : 0) + (received !== null ? 1 : 0)
   return (
     <>
-      <div
-        className={cx(
-          'grid grid-cols-2 gap-2.5',
-          scope === 'server' ? 'xl:grid-cols-4' : 'xl:grid-cols-3',
+      <div>
+        <div
+          className={cx(
+            'grid grid-cols-2 gap-2.5',
+            tiles === 5 ? 'xl:grid-cols-5' : tiles === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-3',
+          )}
+        >
+          <FigureTile label={text.figures.played} value={formatSpan(statistics.played, language)} />
+          <FigureTile label={text.figures.plays} value={number.format(statistics.plays)} />
+          {scope === 'server' && (
+            <FigureTile label={text.figures.users} value={number.format(statistics.users.length)} />
+          )}
+          <FigureTile label={text.figures.sent} value={formatBytes(statistics.sent, language)} />
+          {received !== null && (
+            <FigureTile label={text.figures.received} value={formatBytes(received, language)} />
+          )}
+        </div>
+        {received !== null && (
+          <p className="mt-2.5 max-w-measure text-small text-ink-2">{text.receivedHelp}</p>
         )}
-      >
-        <FigureTile label={text.figures.played} value={formatSpan(statistics.played, language)} />
-        <FigureTile label={text.figures.plays} value={number.format(statistics.plays)} />
-        {scope === 'server' && (
-          <FigureTile label={text.figures.users} value={number.format(statistics.users.length)} />
-        )}
-        <FigureTile label={text.figures.sent} value={formatBytes(statistics.sent, language)} />
       </div>
       <Block title={statistics.unit === 'month' ? text.perMonth : text.perDay}>
         <TimeChart

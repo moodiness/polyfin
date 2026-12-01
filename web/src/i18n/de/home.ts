@@ -92,6 +92,8 @@ const home: typeof en = {
         chartHelp: 'Die Pfeiltasten links und rechts lesen jeden Moment vor.',
         sentTotal: 'An Apps gesendet im Zeitraum:',
         receivedTotal: 'Von Quellen empfangen im Zeitraum:',
+        /** Shown before the period's totals. */
+        periodTotal: 'Summe im Zeitraum',
         /** A moment the server was not running, or was asleep. */
         notRecorded: 'Nicht aufgezeichnet',
       },
