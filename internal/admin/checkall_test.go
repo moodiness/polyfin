@@ -126,7 +126,9 @@ func (c checkAllAPI) run(t *testing.T) checkAllJSON {
 	if status := c.admin.raw(http.MethodPost, "/health/addons/check-all", "", &state); status != http.StatusOK {
 		t.Fatalf("check all: %d", status)
 	}
-	if !state.Running || state.StartedAt == nil {
+	// A run with nothing to wait for can end before the POST's answer is
+	// written, so the answer may already show it ended.
+	if state.StartedAt == nil || (!state.Running && state.FinishedAt == nil) {
 		t.Errorf("a Check all started: %+v", state)
 	}
 	for deadline := time.Now().Add(20 * time.Second); state.Running; time.Sleep(10 * time.Millisecond) {
