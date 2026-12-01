@@ -206,6 +206,7 @@ An administrator can put a user's or group's limits back to a new user's setting
 - every **Home rows** row shows again (see [Home rows](home-rows.md#home-rows));
 - track choices on series and movies are forgotten (see [Track choices](watch-state.md#track-choices));
 - **Remove from Continue Watching also takes the series off Next Up** turns off (see [Continue Watching and Next Up](watch-state.md#continue-watching-and-next-up));
+- **Favorite channels only** turns off: On Now lists every channel again, the favorites first (see [On Now](live-tv.md#on-now));
 - preferences Jellyfin apps saved in the account are forgotten: audio and subtitle languages, subtitle mode, home screen (library order, hidden libraries and the sections of jellyfin-web's "Settings › Home"), display preferences such as each library's sorting and view, and LumaaGlaass's own settings;
 - the settings jellyfin-web keeps in each browser are forgotten the next time the web player loads there: its "Settings › Display" choices, such as the display theme, the user's custom CSS, the screensaver and the backdrops, its subtitle appearance, and its copies of the account's preferences. When the browser had some, the page loads again, once.
 

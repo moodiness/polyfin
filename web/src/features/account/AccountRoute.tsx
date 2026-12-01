@@ -42,6 +42,7 @@ import { OwnSoundOptions } from './Sound'
 import ResetPreferences from './ResetPreferences'
 import TasteProfile from './TasteProfile'
 import { HiddenList, HomeRowList, NextUpList, ResumeList } from './WatchingLists'
+import { OwnOnNow, useOwnOnNow } from './OnNow'
 import OwnTrackChoices from './TrackChoices'
 import TwoStep from './TwoStep'
 import ProviderLink from './ProviderLink'
@@ -58,6 +59,7 @@ type SectionId =
   | 'next-up'
   | 'hidden'
   | 'home-rows'
+  | 'live-tv'
   | 'taste'
   | 'shared-links'
   | 'reminders'
@@ -85,6 +87,7 @@ const sectionGroups: readonly { id: GroupId; sections: readonly SectionId[] }[] 
       'next-up',
       'hidden',
       'home-rows',
+      'live-tv',
       'taste',
       'shared-links',
       'reminders',
@@ -107,8 +110,9 @@ const anchorMargin =
  * Reset my preferences, then the sections as words on the left, in groups, and their content
  * beside them. Account: password, two-step sign-in, the identity provider (while the server offers
  * one), devices, and the interface size with the web player theme. What I watch: statistics,
- * Continue Watching, Next Up, hidden titles, home rows, the taste profile, shared links (while the
- * user may share or has links) and programme reminders (with the Live TV permission). Languages
+ * Continue Watching, Next Up, hidden titles, home rows, what On Now lists (with the Live TV
+ * permission), the taste profile, shared links (while the user may share or has links) and
+ * programme reminders (with the Live TV permission). Languages
  * and sound: the metadata language with the audio region, track choices and sound. Services:
  * tracking (for a member, while the server is set up with one), notifications and Moonfin's
  * companion. Import: from another server and from an app (unless the server turns it off). Every
@@ -155,6 +159,8 @@ export default function AccountRoute() {
     queryFn: ({ signal }) => fetchOwnReminders(signal),
   })
   const reminding = reminders.data?.available === true
+  // On Now's choice is shown to a user with the Live TV permission.
+  const onNowShown = useOwnOnNow().data?.available === true
   const appImportShown = importingFromApps || appConnections.length > 0
   // A member sees the tracking services the server is set up with, and no section without one.
   const tracking = useQuery({
@@ -173,7 +179,7 @@ export default function AccountRoute() {
   // Sections drawn once their answer comes: a #section address scrolls once it is there.
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
-  }, [hash, sharing, reminding, provider, trackingShown, importing, appImportShown])
+  }, [hash, sharing, reminding, onNowShown, provider, trackingShown, importing, appImportShown])
 
   const shown: Record<SectionId, boolean> = {
     password: true,
@@ -186,6 +192,7 @@ export default function AccountRoute() {
     'next-up': true,
     hidden: true,
     'home-rows': true,
+    'live-tv': onNowShown,
     taste: true,
     'shared-links': sharing,
     reminders: reminding,
@@ -209,6 +216,7 @@ export default function AccountRoute() {
     'next-up': text.sections.nextUp,
     hidden: text.sections.hidden,
     'home-rows': text.sections.homeRows,
+    'live-tv': text.sections.liveTv,
     taste: text.sections.taste,
     'shared-links': text.sections.sharedLinks,
     reminders: text.sections.reminders,
@@ -299,6 +307,11 @@ export default function AccountRoute() {
       <AccountSection id="home-rows" title={labels['home-rows']} help={text.homeRows.help}>
         <HomeRowList />
       </AccountSection>
+      {onNowShown && (
+        <AccountSection id="live-tv" title={labels['live-tv']} help={text.onNow.help}>
+          <OwnOnNow />
+        </AccountSection>
+      )}
       <AccountSection id="taste" title={labels.taste} help={text.taste.help}>
         <TasteProfile />
       </AccountSection>

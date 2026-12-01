@@ -281,6 +281,10 @@ type GuideQuery struct {
 	// time, as On Now lists what airs: with a Limit, only the first
 	// channels' programmes are read, as many as it takes.
 	ByChannel bool
+	// First, with ByChannel, lists the programmes of these channels
+	// before the others', each group by channel number: On Now lists a
+	// user's favorite channels first. Other identifiers count for nothing.
+	First map[accounts.ID]bool
 	// Shown, when set, is the part of the listing an answer shows, which
 	// apps find again: only its programmes and channels are recorded. A
 	// listing counted further than its page records its page.
@@ -439,7 +443,7 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 	if err != nil {
 		return nil, err
 	}
-	sortPrograms(programs, q.ByChannel)
+	sortPrograms(programs, q.ByChannel, q.First)
 	if q.Limit > 0 && len(programs) > q.Limit {
 		programs = programs[:q.Limit]
 	}

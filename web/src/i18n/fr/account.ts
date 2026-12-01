@@ -33,6 +33,7 @@ const account: typeof en = {
       sound: 'Son',
       sharedLinks: 'Liens partagés',
       reminders: 'Rappels',
+      liveTv: 'TV en direct',
       import: 'Importer depuis un autre serveur',
       appImport: 'Importer depuis une appli',
       notifications: 'Notifications',
@@ -151,6 +152,14 @@ const account: typeof en = {
         'Le serveur convertit le son de vos vidéos et de vos chaînes et l’égalise à -16 LUFS, l’image copiée, pour que chaque application le lise plus fort et de façon égale. Le prix\u202f: rien n’est lu directement, chaque lecture prend un peu du processeur du serveur, et le son multicanal arrive à un ampli converti plutôt que dans sa piste d’origine.',
       saved: 'Son enregistré.',
       group: 'Votre groupe les définit\u202f: un administrateur les change sur la page du groupe.',
+    },
+    onNow: {
+      help: 'Ce que la rangée «\u202fEn ce moment\u202f» affiche, sur l’écran d’accueil et la page TV en direct du lecteur web et des applications Jellyfin. Vos chaînes favorites viennent en premier.',
+      favoritesOnly: 'Chaînes favorites seulement',
+      favoritesOnlyHelp:
+        '«\u202fEn ce moment\u202f» n’affiche que vos chaînes favorites. Quand aucune d’elles ne diffuse rien, toutes les chaînes s’affichent.',
+      on: '«\u202fEn ce moment\u202f» n’affiche plus que vos chaînes favorites.',
+      off: '«\u202fEn ce moment\u202f» affiche toutes les chaînes, vos favorites en premier.',
     },
     taste: {
       help: 'Ce que Polyfin a appris de vos goûts à partir des films et des séries que vous avez terminés, revus, arrêtés tôt, aimés, pas aimés, mis en favoris et masqués, les plus récents comptant le plus. Une fois qu’il vous connaît assez, il classe Sélection pour vous et ordonne les titres similaires et les suggestions. Il reste sur le serveur\u202f: vous seul le voyez.',
@@ -866,6 +875,8 @@ const account: typeof en = {
     homeRows: 'Rangées d’accueil\u202f: toutes les rangées s’affichent de nouveau',
     nextUpWithResume:
       'Retirer de «\u202fContinuer de regarder\u202f»\u202f: laisse «\u202fÀ suivre\u202f» tel quel',
+    onNowFavoritesOnly:
+      'Chaînes favorites seulement\u202f: désactivé, «\u202fEn ce moment\u202f» affiche toutes les chaînes, vos favorites en premier',
     trackChoices: 'Choix des pistes\u202f: oubliés pour chaque série et chaque film',
     appPreferences:
       'Les préférences que les applications Jellyfin ont enregistrées dans votre compte\u202f: langues et mode de l’audio et des sous-titres, préférences de l’écran d’accueil et d’affichage',

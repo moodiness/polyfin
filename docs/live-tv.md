@@ -505,11 +505,24 @@ So what airs now never waits for an addon:
 - **What it lists:** the programmes of the channels and guide days Polyfin keeps, and those of IPTV sources and of channels of your titles.
 - **What it lacks:** a catalog never read yet, a day's Native EPG guide not read yet, or a catalog whose addon does not answer. Polyfin reads them in the background, and they show from the next load of the page, once read.
 - **Other pages:** the guide, the list of channels and the Live TV page's other rows still wait for a catalog or a guide day not read yet, as before.
-- **How much it reads:** the programmes airing now on the first channels by number only: 200 of them, or four times as many as the section shows when that is more. Only the channels shown are recorded.
+- **How much it reads:** the programmes airing now on the first channels by number only, favorite channels first: 200 of them, or four times as many as the section shows when that is more. Only the channels shown are recorded.
+
+Which channels it lists, and in what order:
+
+- **Favorite channels first:** the programmes of the channels the user marked as favorites come first, by channel number, then those of the other channels, by channel number.
+- **Favorite channels only:** with this choice on, On Now lists only the favorite channels. When none of them airs anything, such as a channel without a guide, it lists every channel, so that the home page keeps its Live TV section.
+- **When a change shows:** the web player keeps what it listed for up to a minute, also across a reload, so a change of this choice or of a favorite shows there within a minute (see [Rows that stay up to date](web-client.md#rows-that-stay-up-to-date)).
+- **Live TV pages:** the On Now row of the Live TV page sends the same request as the home page, in jellyfin-web and in the apps, so it follows the same rule.
+- **Every app:** the order comes from the server, so it is the same in the web player, the Jellyfin apps for Android and iOS, Android TV, Swiftfin and Moonfin. A channel becomes a favorite with its ♥ in the apps.
+
+| Setting | Where | Default | What it does |
+|---|---|---|---|
+| **Favorite channels only** | **My account › Live TV**, for users with the **Live TV** permission | Off | On Now lists only the user's favorite channels, or every channel when none of them airs anything. **Reset my preferences** turns it off. |
 
 **Compared with Jellyfin**
 
-- Jellyfin reads the same number of programmes airing now, and counts only those ([LiveTvManager.cs, lines 289 to 301](https://github.com/jellyfin/jellyfin/blob/v12.4/src/Jellyfin.LiveTv/LiveTvManager.cs#L289-L301)). It picks them by start date and a score of the user's channels; Polyfin lists them by channel number.
+- Jellyfin reads the same number of programmes airing now, and counts only those ([LiveTvManager.cs, lines 289 to 301](https://github.com/jellyfin/jellyfin/blob/v12.4/src/Jellyfin.LiveTv/LiveTvManager.cs#L289-L301)). It orders them by start date, then by a score: for their channel, 3 if the user marked it as a favorite, 2 if they liked it (minus 2 if they disliked it) and 1 for each time they played it; for the programme, 1 if it is live and 1 if it is a new episode ([LiveTvManager.cs, lines 341 to 382](https://github.com/jellyfin/jellyfin/blob/v12.4/src/Jellyfin.LiveTv/LiveTvManager.cs#L341-L382)). So a channel played often can come before a favorite. Polyfin lists the favorite channels first, then the others, each by channel number.
+- Jellyfin has no **Favorite channels only**.
 
 ## Programme reminders
 

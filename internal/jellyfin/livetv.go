@@ -700,7 +700,13 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 		case limit >= 0 && !counted && !byName && !descending:
 			guide.Limit = max(start, 0) + limit
 		}
-		programs, err := h.Library.Guide(r.Context(), user, guide)
+		// What airs now, listed by channel, lists the user's favorite
+		// channels first (see onNow).
+		listing := h.Library.Guide
+		if guide.ByChannel {
+			listing = h.onNow
+		}
+		programs, err := listing(r.Context(), user, guide)
 		if err != nil {
 			h.browseError(w, r, err)
 			return
@@ -758,6 +764,46 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: len(programs), StartIndex: start})
 	}
+}
+
+// onNow lists what airs now as On Now and the Live TV pages ask for it,
+// which send the same request: the programmes of the user's favorite
+// channels first, then the others', each group by channel number. With
+// the user's Favorite channels only (accounts.User.OnNowFavoritesOnly),
+// the favorites' programmes alone, or every channel's when the favorites
+// air nothing: jellyfin-web draws its home's Live TV section only when
+// the first programme it asks for comes, so the section never goes for a
+// favorite that airs nothing. The listing is one reading of the guide, so
+// pages and the count follow it as without favorites.
+func (h *Handler) onNow(ctx context.Context, user accounts.User, guide library.GuideQuery) ([]library.Item, error) {
+	entries, err := h.UserData.Favorites(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return h.Library.Guide(ctx, user, guide)
+	}
+	favorites := make(map[accounts.ID]bool, len(entries))
+	for _, entry := range entries {
+		favorites[entry.Item] = true
+	}
+	if user.OnNowFavoritesOnly {
+		only := guide
+		only.Channels = nil
+		for id := range favorites {
+			if guide.Channels == nil || slices.Contains(guide.Channels, id) {
+				only.Channels = append(only.Channels, id)
+			}
+		}
+		if len(only.Channels) > 0 {
+			programs, err := h.Library.Guide(ctx, user, only)
+			if err != nil || len(programs) > 0 {
+				return programs, err
+			}
+		}
+	}
+	guide.First = favorites
+	return h.Library.Guide(ctx, user, guide)
 }
 
 // imagelessProgram is a programme's DTO without images: its image tags

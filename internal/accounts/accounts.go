@@ -192,6 +192,11 @@ type User struct {
 	// take its series off Next Up, as Remove from Next Up does. The
 	// user's own choice, off until they turn it on.
 	NextUpWithResume bool
+	// OnNowFavoritesOnly has On Now, and the Live TV pages' programmes on
+	// now, list only the user's favorite channels, or every channel when
+	// those air nothing; without it, the favorites come first. The user's
+	// own choice, off until they turn it on.
+	OnNowFavoritesOnly bool
 	// BoostVolume makes jellyfin-web's player louder for the user, in the
 	// browser itself: Polyfin's script there sends the sound of videos
 	// through a gain and a compressor. Nothing changes on the server.
@@ -311,6 +316,8 @@ type UserChanges struct {
 	LocalFirst *bool
 	// NextUpWithResume, see User.
 	NextUpWithResume *bool
+	// OnNowFavoritesOnly, see User.
+	OnNowFavoritesOnly *bool
 	// BoostVolume and ConvertSound, see User.
 	BoostVolume, ConvertSound *bool
 	// InterfaceSize, see User: one of InterfaceSizes.
@@ -454,7 +461,7 @@ const userColumns = "id, name, is_administrator, is_hidden, is_disabled, created
 	"subtitle_management, image_tag, live_tv_management, quality_group, ends_on, ends_at, can_share, group_id, own_sections, metadata_language, two_step, torrent_streams, " +
 	"provider_issuer, provider_link_allowed, " +
 	"provider_only, web_theme, web_theme_locked, audio_region, remote_access, live_tv_channels, local_first, next_up_with_resume, " +
-	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked"
+	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked, on_now_favorites_only"
 
 // fields lists where the userColumns of a row go.
 func (user *User) fields() []any {
@@ -470,7 +477,7 @@ func (user *User) fields() []any {
 		(*zeronull.Text)(&user.ProviderIssuer), &user.ProviderLinkAllowed,
 		&user.ProviderOnly, &user.WebTheme, &user.WebThemeLocked, &user.AudioRegion, &user.RemoteAccess, &user.LiveTvChannels, &user.LocalFirst,
 		&user.NextUpWithResume, &user.BoostVolume, &user.ConvertSound, &user.InterfaceSize, &user.PreferencesResetAt,
-		&user.Moonfin, &user.MoonfinLocked}
+		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly}
 }
 
 func scanUser(row pgx.Row) (User, error) {
@@ -967,6 +974,7 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 			live_tv_channels = coalesce($39::jsonb, live_tv_channels),
 			local_first = coalesce($40, local_first),
 			next_up_with_resume = coalesce($41, next_up_with_resume),
+			on_now_favorites_only = coalesce($48, on_now_favorites_only),
 			boost_volume = coalesce($42, boost_volume),
 			convert_sound = coalesce($43, convert_sound),
 			interface_size = coalesce($44, interface_size),
@@ -983,7 +991,7 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 		membership.group, membership.own, changes.MetadataLanguage, changes.TorrentStreams, changes.ProviderOnly,
 		changes.WebTheme, changes.WebThemeLocked, changes.AudioRegion, changes.RemoteAccess, u.channels, changes.LocalFirst,
 		changes.NextUpWithResume, changes.BoostVolume, changes.ConvertSound, changes.InterfaceSize, endsAt,
-		changes.Moonfin, changes.MoonfinLocked))
+		changes.Moonfin, changes.MoonfinLocked, changes.OnNowFavoritesOnly))
 	if uniqueViolation(err) {
 		return User{}, nil, ErrNameTaken
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -159,14 +160,14 @@ func TestFirstChannelsListWhatEveryChannelLists(t *testing.T) {
 		return found, nil
 	}
 	every, _ := listed(channels, GuideQuery{})
-	sortPrograms(every, true)
+	sortPrograms(every, true, nil)
 	for limit := 1; limit <= len(every)+1; limit++ {
 		reads = nil
 		first, err := firstChannelsPrograms(channels, GuideQuery{Limit: limit}, 2, listed)
 		if err != nil {
 			t.Fatal(err)
 		}
-		sortPrograms(first, true)
+		sortPrograms(first, true, nil)
 		first = first[:min(limit, len(first))]
 		if got, want := programKeys(first), programKeys(every[:min(limit, len(every))]); !slices.Equal(got, want) {
 			t.Errorf("first %d: %q, want %q (read %q)", limit, got, want, reads)
@@ -182,5 +183,24 @@ func TestFirstChannelsListWhatEveryChannelLists(t *testing.T) {
 	reads = nil
 	if _, err := firstChannelsPrograms(channels, GuideQuery{Limit: 1}, 2, listed); err != nil || len(reads) != 1 {
 		t.Errorf("one programme read %q (%v)", reads, err)
+	}
+	// Channels listed first, as On Now lists a user's favorites: one of
+	// the two channels numbered 10, and the one numbered 12, before the
+	// others, whatever the limit.
+	favorites := map[accounts.ID]bool{channels["tv:7"].ID: true, channels["tv:10"].ID: true}
+	sortPrograms(every, true, favorites)
+	if got := every[0].Channel.StremioID; got != "tv:7" {
+		t.Fatalf("favorites first: %q first", got)
+	}
+	for limit := 1; limit <= len(every)+1; limit++ {
+		first, err := firstChannelsPrograms(channels, GuideQuery{Limit: limit, First: favorites}, 2, listed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sortPrograms(first, true, favorites)
+		first = first[:min(limit, len(first))]
+		if got, want := programKeys(first), programKeys(every[:min(limit, len(every))]); !slices.Equal(got, want) {
+			t.Errorf("favorites first, first %d: %q, want %q", limit, got, want)
+		}
 	}
 }

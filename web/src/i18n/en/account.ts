@@ -32,6 +32,7 @@ const account = {
       sound: 'Sound',
       sharedLinks: 'Shared links',
       reminders: 'Reminders',
+      liveTv: 'Live TV',
       import: 'Import from another server',
       appImport: 'Import from an app',
       notifications: 'Notifications',
@@ -148,6 +149,15 @@ const account = {
         'The server converts the audio of your videos and channels and evens it at -16 LUFS, the picture copied, so that every app plays it louder and evenly. The cost: nothing plays directly, each play takes a little of the server’s processor, and surround sound reaches a receiver converted rather than as the original track.',
       saved: 'Sound saved.',
       group: 'Your group sets these: an administrator changes them on the group’s page.',
+    },
+    /** My account › Live TV: what On Now lists. */
+    onNow: {
+      help: 'What the On Now row lists, on the home screen and the Live TV page of the web player and the Jellyfin apps. Your favorite channels come first.',
+      favoritesOnly: 'Favorite channels only',
+      favoritesOnlyHelp:
+        'On Now lists only your favorite channels. When none of them airs anything, it lists every channel.',
+      on: 'On Now lists only your favorite channels.',
+      off: 'On Now lists every channel, your favorites first.',
     },
     /** My account › Taste profile. */
     taste: {
@@ -844,6 +854,8 @@ const account = {
     audioRegion: 'Audio region: None',
     homeRows: 'Home rows: every row is shown again',
     nextUpWithResume: 'Remove from Continue Watching: leaves Next Up as it is',
+    onNowFavoritesOnly:
+      'Favorite channels only: off, On Now lists every channel, your favorites first',
     trackChoices: 'Track choices: forgotten for every series and movie',
     appPreferences:
       'The preferences Jellyfin apps saved in your account: audio and subtitle languages and mode, home screen and display preferences',

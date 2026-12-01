@@ -217,21 +217,22 @@ func (s *Service) airingGuidePrograms(ctx context.Context, v view, channels map[
 const firstChannels = 100
 
 // firstChannelsPrograms lists, for a listing by channel number with a
-// limit, the programmes of the first of channels by number, a slice of
-// them at a time, first of at least first channels, twice as many each
-// time, until q.Limit are kept. A slice ends with every channel of its
-// last one's number: the channels left all have higher numbers, so the
-// first q.Limit programmes are those a listing of every channel would
-// list first.
+// limit, the programmes of the first of channels by number, those of
+// q.First before the others, a slice of them at a time, first of at least
+// first channels, twice as many each time, until q.Limit are kept. A slice
+// ends with every channel of its last one's number and group: the channels
+// left all come after, so the first q.Limit programmes are those a listing
+// of every channel would list first.
 func firstChannelsPrograms(channels map[string]Item, q GuideQuery, first int,
 	listed func(map[string]Item, GuideQuery) ([]Item, error)) ([]Item, error) {
 	ordered := slices.SortedFunc(maps.Values(channels), func(a, b Item) int {
-		return cmp.Or(CompareChannelNumbers(a.Number, b.Number), bytes.Compare(a.ID[:], b.ID[:]))
+		return cmp.Or(compareFirst(q.First, a.ID, b.ID), CompareChannelNumbers(a.Number, b.Number), bytes.Compare(a.ID[:], b.ID[:]))
 	})
 	var programs []Item
 	for start, size := 0, max(q.Limit, first); start < len(ordered); size *= 2 {
 		end := min(start+size, len(ordered))
-		for end < len(ordered) && CompareChannelNumbers(ordered[end].Number, ordered[end-1].Number) == 0 {
+		for end < len(ordered) && q.First[ordered[end].ID] == q.First[ordered[end-1].ID] &&
+			CompareChannelNumbers(ordered[end].Number, ordered[end-1].Number) == 0 {
 			end++
 		}
 		part := make(map[string]Item, end-start)
@@ -250,10 +251,22 @@ func firstChannelsPrograms(channels map[string]Item, q GuideQuery, first int,
 	return programs, nil
 }
 
+// compareFirst orders the channels first holds before the others.
+func compareFirst(first map[accounts.ID]bool, a, b accounts.ID) int {
+	switch inA, inB := first[a], first[b]; {
+	case inA == inB:
+		return 0
+	case inA:
+		return -1
+	}
+	return 1
+}
+
 // sortPrograms orders programmes by start time then channel number, or,
-// byChannel, by channel number then start time. Listings mostly read them
-// in order already.
-func sortPrograms(programs []Item, byChannel bool) {
+// byChannel, by channel number then start time, the programmes of the
+// channels first holds before the others. Listings mostly read them in
+// order already.
+func sortPrograms(programs []Item, byChannel bool, first map[accounts.ID]bool) {
 	compare := func(a, b Item) int {
 		if c := a.StartDate.Compare(*b.StartDate); c != 0 {
 			return c
@@ -262,10 +275,8 @@ func sortPrograms(programs []Item, byChannel bool) {
 	}
 	if byChannel {
 		compare = func(a, b Item) int {
-			if c := CompareChannelNumbers(a.Channel.Number, b.Channel.Number); c != 0 {
-				return c
-			}
-			return a.StartDate.Compare(*b.StartDate)
+			return cmp.Or(compareFirst(first, a.Channel.ID, b.Channel.ID), CompareChannelNumbers(a.Channel.Number, b.Channel.Number),
+				a.StartDate.Compare(*b.StartDate))
 		}
 	}
 	if !slices.IsSortedFunc(programs, compare) {

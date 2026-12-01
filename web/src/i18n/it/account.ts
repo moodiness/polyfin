@@ -33,6 +33,7 @@ const account: typeof en = {
       sound: 'Audio',
       sharedLinks: 'Link condivisi',
       reminders: 'Promemoria',
+      liveTv: 'Diretta TV',
       import: 'Importa da un altro server',
       appImport: 'Importa da un’applicazione',
       notifications: 'Notifiche',
@@ -149,6 +150,14 @@ const account: typeof en = {
         'Il server converte l’audio dei tuoi video e canali e lo uniforma a -16 LUFS, con l’immagine copiata, così ogni app lo riproduce più forte e in modo uniforme. Il costo: nulla viene riprodotto direttamente, ogni riproduzione usa un po’ del processore del server, e l’audio surround arriva a un amplificatore convertito invece che come traccia originale.',
       saved: 'Audio salvato.',
       group: 'Li imposta il tuo gruppo: un amministratore li cambia nella sua pagina.',
+    },
+    onNow: {
+      help: 'Cosa mostra la fila «In onda ora», nella schermata iniziale e nella pagina Diretta TV del player web e delle app Jellyfin. I tuoi canali preferiti vengono per primi.',
+      favoritesOnly: 'Solo canali preferiti',
+      favoritesOnlyHelp:
+        '«In onda ora» mostra solo i tuoi canali preferiti. Quando nessuno di essi trasmette qualcosa, mostra tutti i canali.',
+      on: '«In onda ora» adesso mostra solo i tuoi canali preferiti.',
+      off: '«In onda ora» mostra tutti i canali, prima i tuoi preferiti.',
     },
     taste: {
       help: 'Ciò che Polyfin ha imparato dei tuoi gusti dai film e dalle serie che hai finito, rivisto, interrotto presto, apprezzato, non apprezzato, messo tra i preferiti e nascosto, i più recenti contano di più. Quando ti conosce abbastanza, ordina Scelti per te, i titoli simili e i suggerimenti. Resta sul server: lo vedi solo tu.',
@@ -854,6 +863,8 @@ const account: typeof en = {
     audioRegion: 'Regione audio: Nessuna',
     homeRows: 'Righe della Home: tutte le righe tornano visibili',
     nextUpWithResume: 'Rimuovi da «Continua a guardare»: lascia «Prossimo» com’è',
+    onNowFavoritesOnly:
+      'Solo canali preferiti: disattivato, «In onda ora» mostra tutti i canali, prima i tuoi preferiti',
     trackChoices: 'Scelta delle tracce: dimenticata per ogni serie e film',
     appPreferences:
       'Le preferenze che le app Jellyfin hanno salvato nel tuo account: lingue e modalità di audio e sottotitoli, preferenze della schermata Home e di visualizzazione',
