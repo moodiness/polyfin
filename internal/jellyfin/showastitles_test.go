@@ -149,7 +149,8 @@ func (a *vaultAddon) streamAsks(id string) int {
 }
 
 // vaultLibrary is a server with the vault addon's catalog as a library,
-// shown as movies and shows when titles is set, and a member browsing it.
+// shown as its choice (see addons.Library.ShowAs), and a member browsing
+// it.
 type vaultLibrary struct {
 	tracking
 	vault  *vaultAddon
@@ -158,7 +159,7 @@ type vaultLibrary struct {
 	file   []byte
 }
 
-func newVaultLibrary(t *testing.T, titles bool) vaultLibrary {
+func newVaultLibrary(t *testing.T, showAs string) vaultLibrary {
 	t.Helper()
 	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
 	if ffmpeg == "" {
@@ -184,7 +185,7 @@ func newVaultLibrary(t *testing.T, titles bool) vaultLibrary {
 	catalog := addon.Manifest.Catalogs[0]
 	p := vaultLibrary{tracking: tracking{testServer: s, token: s.signIn("member", "tv"), user: member.ID.String()}, vault: vault, file: file,
 		choice: addons.LibraryChoice{AddonID: addon.ID, CatalogType: catalog.Type, CatalogID: catalog.ID}}
-	p.show(t, titles)
+	p.show(t, showAs)
 	var views QueryResult
 	s.get(t, "/UserViews", p.token, &views)
 	for _, view := range views.Items {
@@ -198,19 +199,16 @@ func newVaultLibrary(t *testing.T, titles bool) vaultLibrary {
 	return p
 }
 
-// show switches the library to movies and shows, or to home videos, as
-// the administration's page saves it.
-func (p vaultLibrary) show(t *testing.T, titles bool) {
+// show switches the library to showAs, as the administration's page
+// saves it.
+func (p vaultLibrary) show(t *testing.T, showAs string) {
 	t.Helper()
 	before, err := p.addons.Libraries(t.Context(), addons.Shared())
 	if err != nil {
 		t.Fatal(err)
 	}
 	choice := p.choice
-	choice.ShowAs = addons.ShowAsHomeVideos
-	if titles {
-		choice.ShowAs = addons.ShowAsMoviesAndShows
-	}
+	choice.ShowAs = showAs
 	after, err := p.addons.SetLibraries(t.Context(), addons.Shared(), []addons.LibraryChoice{choice})
 	if err != nil {
 		t.Fatal(err)
@@ -264,7 +262,7 @@ func (p vaultLibrary) episodes(t *testing.T, series, query string) ([]string, []
 // Continue Watching, played marks, search and the type filters see them.
 func TestTitlesShownAsMoviesAndShows(t *testing.T) {
 	t.Parallel()
-	p := newVaultLibrary(t, true)
+	p := newVaultLibrary(t, addons.ShowAsMoviesAndShows)
 	var views QueryResult
 	p.get(t, "/UserViews", p.token, &views)
 	for _, view := range views.Items {
@@ -375,7 +373,7 @@ func TestTitlesShownAsMoviesAndShows(t *testing.T) {
 // end, as Jellyfin counts a mixed library's items of the types asked for.
 func TestShownLibraryCountsTheKindsAsked(t *testing.T) {
 	t.Parallel()
-	p := newVaultLibrary(t, true)
+	p := newVaultLibrary(t, addons.ShowAsMoviesAndShows)
 	checkNarrowedListings(t, p.testServer, p.token, p.view, "Movie,Series", map[string][]string{
 		"Series":       {"Ridge Show", "Loose Files", "Episode Only"},
 		"Movie":        {"Lone Clip", "Single Movie"},
@@ -389,7 +387,7 @@ func TestShownLibraryCountsTheKindsAsked(t *testing.T) {
 // found.
 func TestShowingTitlesKeepsWatchState(t *testing.T) {
 	t.Parallel()
-	p := newVaultLibrary(t, false)
+	p := newVaultLibrary(t, addons.ShowAsHomeVideos)
 	var page QueryResult
 	p.get(t, "/Items?ParentId="+p.view, p.token, &page)
 	folders := map[string]BaseItemDto{}
@@ -418,7 +416,7 @@ func TestShowingTitlesKeepsWatchState(t *testing.T) {
 	}
 	p.mark(t, http.MethodPost, "/UserPlayedItems/"+singleVideo[0])
 
-	p.show(t, true)
+	p.show(t, addons.ShowAsMoviesAndShows)
 	titles := p.titles(t)
 	show, movie := titles["Ridge Show"], titles["Lone Clip"]
 	single := titles["Single Movie"]
@@ -448,7 +446,7 @@ func TestShowingTitlesKeepsWatchState(t *testing.T) {
 
 	// Back to home videos, with the extras video played meanwhile.
 	p.mark(t, http.MethodPost, "/UserPlayedItems/"+episodes[2])
-	p.show(t, false)
+	p.show(t, addons.ShowAsHomeVideos)
 	if data := p.userData(t, videos[2]); !data.Played {
 		t.Errorf("the extras video: %+v", data)
 	}
@@ -464,5 +462,139 @@ func TestShowingTitlesKeepsWatchState(t *testing.T) {
 	var item BaseItemDto
 	if status := p.get(t, "/Users/"+p.user+"/Items/"+show.Id, p.token, &item); status != http.StatusNotFound {
 		t.Errorf("the former series: %d", status)
+	}
+}
+
+// A library of other videos shown as movies is a movies library of the
+// movies and series movies and shows makes of its titles, of the same
+// items: apps that ask it for movies, as jellyfin-web's movies tab does,
+// get its movies alone, counted alone, and its latest titles are movies
+// and series, which apps draw as posters. Polyfin's hourly decision from
+// the catalog's first page never replaces the choice.
+func TestOtherVideosShownAsMovies(t *testing.T) {
+	t.Parallel()
+	p := newVaultLibrary(t, addons.ShowAsMovies)
+	var views QueryResult
+	p.get(t, "/UserViews", p.token, &views)
+	for _, view := range views.Items {
+		if view.Id == p.view && view.CollectionType != "movies" {
+			t.Errorf("the library's type: %q", view.CollectionType)
+		}
+	}
+	titles := p.titles(t)
+	show, lone, single := titles["Ridge Show"], titles["Lone Clip"], titles["Single Movie"]
+	if len(titles) != 5 || show.Type != "Series" || lone.Type != "Movie" || single.Type != "Movie" {
+		t.Fatalf("the titles: %+v", titles)
+	}
+	var movies QueryResult
+	p.get(t, "/Items?ParentId="+p.view+"&Recursive=true&IncludeItemTypes=Movie&SortBy=SortName&SortOrder=Ascending", p.token, &movies)
+	if got := itemIDs(movies.Items); !slices.Equal(got, []string{lone.Id, single.Id}) || movies.TotalRecordCount != 2 {
+		t.Errorf("the movies tab: %v of %d, want %v", got, movies.TotalRecordCount, []string{lone.Id, single.Id})
+	}
+	var latest []BaseItemDto
+	p.get(t, "/Items/Latest?ParentId="+p.view+"&Limit=16", p.token, &latest)
+	kinds := map[string]int{}
+	for _, item := range latest {
+		kinds[item.Type]++
+	}
+	if kinds["Movie"] != 2 || kinds["Series"] != 3 || len(latest) != 5 {
+		t.Errorf("the latest titles: %v", kinds)
+	}
+
+	// Polyfin's decision from the catalog's first page keeps the choice.
+	key := addons.LibraryKey{AddonID: p.choice.AddonID, CatalogType: p.choice.CatalogType, CatalogID: p.choice.CatalogID}
+	if decided, err := p.addons.DecideShowAs(t.Context(), key, addons.ShowAsHomeVideos); err != nil || decided {
+		t.Errorf("deciding home videos: %t %v", decided, err)
+	}
+
+	// Movies and shows lists the same items.
+	p.show(t, addons.ShowAsMoviesAndShows)
+	for name, item := range p.titles(t) {
+		if titles[name].Id != item.Id || titles[name].Type != item.Type {
+			t.Errorf("%s as movies and shows: %s %s, as movies: %s %s", name, item.Type, item.Id, titles[name].Type, titles[name].Id)
+		}
+	}
+}
+
+// Switching a library of other videos between home videos and movies
+// gives users' played marks, resume points and favorites to the items its
+// titles and videos become, both ways, as movies and shows does; between
+// movies and movies and shows, nothing follows: the items stay the same,
+// and what users took back from them stays taken back. A listing sorted
+// by name before the switch lists the new items after it.
+func TestShowingTitlesAsMoviesKeepsWatchState(t *testing.T) {
+	t.Parallel()
+	p := newVaultLibrary(t, addons.ShowAsHomeVideos)
+	sorted := "/Items?ParentId=" + p.view + "&SortBy=SortName&SortOrder=Ascending"
+	var page QueryResult
+	p.get(t, sorted, p.token, &page)
+	folders := map[string]BaseItemDto{}
+	for _, item := range page.Items {
+		folders[item.Name] = item
+	}
+	folder, lone, singleFolder := folders["Ridge Show"], folders["Lone Clip"], folders["Single Movie"]
+	if folder.Type != "Folder" || lone.Type != "Video" || singleFolder.Type != "Folder" {
+		t.Fatalf("the home videos: %+v", page.Items)
+	}
+	videos := p.list(t, "/Items?ParentId="+folder.Id)
+	singleVideo := p.list(t, "/Items?ParentId="+singleFolder.Id)
+	if len(videos) != len(vaultShowVideos) || len(singleVideo) != 1 {
+		t.Fatalf("the videos: %v %v", videos, singleVideo)
+	}
+	// S01E01's video played, S01E02's stopped halfway, the file alone a
+	// favorite, the one-file download's video played.
+	p.mark(t, http.MethodPost, "/UserPlayedItems/"+videos[1])
+	p.report(t, "/Sessions/Playing", map[string]any{"ItemId": videos[0], "PositionTicks": 0})
+	p.report(t, "/Sessions/Playing/Stopped", map[string]any{"ItemId": videos[0], "PositionTicks": 1_800_000_000})
+	p.mark(t, http.MethodPost, "/UserFavoriteItems/"+lone.Id)
+	p.mark(t, http.MethodPost, "/UserPlayedItems/"+singleVideo[0])
+
+	p.show(t, addons.ShowAsMovies)
+	var shown QueryResult
+	p.get(t, sorted, p.token, &shown)
+	byName := map[string]BaseItemDto{}
+	for _, item := range shown.Items {
+		byName[item.Name] = item
+	}
+	show, movie, single := byName["Ridge Show"], byName["Lone Clip"], byName["Single Movie"]
+	if show.Type != "Series" || movie.Type != "Movie" || single.Type != "Movie" || !movie.UserData.IsFavorite || !single.UserData.Played {
+		t.Fatalf("the titles once shown as movies, sorted by name: %+v", shown.Items)
+	}
+	_, episodes := p.episodes(t, show.Id, "")
+	if data := p.userData(t, episodes[0]); !data.Played {
+		t.Errorf("S01E01: %+v", data)
+	}
+	if got := p.list(t, "/UserItems/Resume?MediaTypes=Video"); !slices.Equal(got, episodes[1:2]) {
+		t.Errorf("Continue Watching: %v", got)
+	}
+	var former BaseItemDto
+	if status := p.get(t, "/Users/"+p.user+"/Items/"+lone.Id, p.token, &former); status != http.StatusNotFound {
+		t.Errorf("the former video: %d %+v", status, former)
+	}
+
+	// Movies and shows keeps the same items and their data: a favorite
+	// and a played mark taken back while shown as movies, which the former
+	// home videos still hold, do not come back.
+	p.mark(t, http.MethodPost, "/UserFavoriteItems/"+show.Id)
+	p.mark(t, http.MethodDelete, "/UserFavoriteItems/"+movie.Id)
+	p.mark(t, http.MethodDelete, "/UserPlayedItems/"+single.Id)
+	p.show(t, addons.ShowAsMoviesAndShows)
+	if titles := p.titles(t); titles["Ridge Show"].Id != show.Id || !titles["Ridge Show"].UserData.IsFavorite ||
+		titles["Lone Clip"].Id != movie.Id || titles["Lone Clip"].UserData.IsFavorite ||
+		titles["Single Movie"].Id != single.Id || titles["Single Movie"].UserData.Played {
+		t.Errorf("the titles as movies and shows: %+v", titles)
+	}
+
+	// Back to home videos through movies.
+	p.show(t, addons.ShowAsMovies)
+	p.show(t, addons.ShowAsHomeVideos)
+	if data := p.userData(t, lone.Id); !data.IsFavorite {
+		t.Errorf("the file alone: %+v", data)
+	}
+	if data := p.userData(t, folder.Id); !data.IsFavorite {
+		t.Errorf("the folder: %+v", data)
+	}
+	if got := p.list(t, "/UserItems/Resume?MediaTypes=Video"); !slices.Equal(got, videos[:1]) {
+		t.Errorf("Continue Watching: %v", got)
 	}
 }

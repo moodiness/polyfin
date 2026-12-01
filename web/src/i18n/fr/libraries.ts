@@ -64,6 +64,8 @@ const libraries: typeof en = {
           'Une bibliothèque de séries\u202f: les apps n’en remplissent les onglets que de séries, donc les films du catalogue comptent dans son total mais aucun onglet ne les montre, et les apps qui copient les bibliothèques dans la leur n’en prennent aucun. La recherche les trouve toujours.',
         movies:
           'Une bibliothèque de films\u202f: les apps n’en remplissent les onglets que de films, donc les séries du catalogue comptent dans son total mais aucun onglet ne les montre, et les apps qui copient les bibliothèques dans la leur n’en prennent aucune. La recherche les trouve toujours.',
+        titlesMovies:
+          'Une bibliothèque de films, pour que la plupart des apps en montrent les titres en affiches\u202f: un titre sans vidéo, ou avec un seul fichier, devient un film\u202f; un titre avec plusieurs vidéos, ou une seule numérotée comme épisode, une série, qui compte dans le total mais qu’aucun onglet ne montre. La recherche la trouve toujours. Adaptée à un catalogue de films\u202f: la plupart des apps dessinent alors des cartes verticales, qui rognent les images carrées ou larges\u202f; la grille de la bibliothèque du lecteur web garde la forme des affiches. Les vidéos vues, les reprises et les favoris suivent les titres à l’enregistrement.',
         anime:
           'Une bibliothèque sans type\u202f: chaque app liste chaque titre comme le film ou la série qu’il est, avec des totaux exacts.',
         mixed:

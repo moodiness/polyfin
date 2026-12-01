@@ -1908,10 +1908,10 @@ export type Library = {
    */
   showAs: LibraryShowAs | null
   /**
-   * The ways the library may show its titles, the default first: `home_videos` or
-   * `movies_and_shows` for a catalog of other videos, `listed` or `movies_and_shows` for a catalog of
-   * movies or series of an addon, `movies_and_shows`, `shows` or `movies` for an anime catalog of an
-   * addon. Empty for any other catalog.
+   * The ways the library may show its titles, the default first: `home_videos`,
+   * `movies_and_shows` or `movies` for a catalog of other videos, `listed` or `movies_and_shows` for
+   * a catalog of movies or series of an addon, `movies_and_shows`, `shows` or `movies` for an anime
+   * catalog of an addon. Empty for any other catalog.
    */
   showAsChoices: LibraryShowAs[]
   /**

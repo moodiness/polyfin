@@ -62,6 +62,8 @@ const libraries: typeof en = {
           'Eine Serienbibliothek: Apps füllen ihre Tabs nur mit Serien, die Filme des Katalogs zählen also zur Gesamtzahl, aber kein Tab zeigt sie, und Apps, die Bibliotheken in ihre eigene übernehmen, übernehmen keinen davon. Die Suche findet sie weiterhin.',
         movies:
           'Eine Filmbibliothek: Apps füllen ihre Tabs nur mit Filmen, die Serien des Katalogs zählen also zur Gesamtzahl, aber kein Tab zeigt sie, und Apps, die Bibliotheken in ihre eigene übernehmen, übernehmen keine davon. Die Suche findet sie weiterhin.',
+        titlesMovies:
+          'Eine Filmbibliothek aus den Titeln, damit die meisten Apps sie als Poster zeigen: Ein Titel ohne Videos oder mit einer Datei wird zum Film; ein Titel mit mehreren Videos oder einem als Episode nummerierten zur Serie, die zur Gesamtzahl zählt, aber in keinem Tab erscheint. Die Suche findet sie weiterhin. Geeignet für einen Katalog von Filmen: Die meisten Apps zeigen dann Karten im Hochformat und beschneiden quadratische oder breite Bilder; das Raster der Bibliothek im Web-Player behält die Form der Poster. Gesehen-Markierungen, Fortsetzungspunkte und Favoriten gehen beim Speichern mit.',
         anime:
           'Eine Bibliothek ohne Typ: Jede App listet jeden Titel als den Film oder die Serie, die er ist, mit genauen Anzahlen.',
         mixed:

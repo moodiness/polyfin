@@ -64,6 +64,8 @@ const libraries: typeof en = {
           'Una biblioteca de series: las apps llenan sus pestañas solo con series, así que las películas del catálogo cuentan en su total pero ninguna pestaña las muestra, y las apps que copian las bibliotecas en la suya no toman ninguna. La búsqueda las sigue encontrando.',
         movies:
           'Una biblioteca de películas: las apps llenan sus pestañas solo con películas, así que las series del catálogo cuentan en su total pero ninguna pestaña las muestra, y las apps que copian las bibliotecas en la suya no toman ninguna. La búsqueda las sigue encontrando.',
+        titlesMovies:
+          'Una biblioteca de películas con los títulos, para que la mayoría de las apps los muestren como pósteres: un título sin vídeos, o con un solo archivo, pasa a ser una película; un título con varios vídeos, o con uno numerado como episodio, una serie, que cuenta en el total pero que ninguna pestaña muestra. La búsqueda la sigue encontrando. Pensada para un catálogo de películas: la mayoría de las apps muestran entonces tarjetas verticales, que recortan las imágenes cuadradas o anchas; la cuadrícula de la biblioteca del reproductor web conserva la forma de los pósteres. Las marcas de visto, los puntos de reanudación y los favoritos siguen a los títulos al guardar.',
         anime:
           'Una biblioteca sin tipo: cada app lista cada título como la película o la serie que es, con totales exactos.',
         mixed:

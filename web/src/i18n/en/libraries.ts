@@ -61,6 +61,8 @@ const libraries = {
           'A shows library: apps fill its tabs with shows only, so the catalog’s movies count in its total but no tab shows them, and apps that copy libraries into their own take none of them. Search still finds them.',
         movies:
           'A movies library: apps fill its tabs with movies only, so the catalog’s shows count in its total but no tab shows them, and apps that copy libraries into their own take none of them. Search still finds them.',
+        titlesMovies:
+          'A movies library of the titles, so that most apps draw them as posters: a title without videos, or with one file, becomes a movie; a title with several videos, or one numbered as an episode, a show, which counts in the total but which no tab lists. Search still finds it. Suited to a catalog of movies: most apps then draw portrait cards, cropping square or wide images; the web player’s library grid keeps the posters’ shape. Played marks, resume points and favorites follow the titles when you save.',
         anime:
           'A library without a type: every app lists each title as the movie or show it is, with exact counts.',
         mixed:

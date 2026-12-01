@@ -309,7 +309,10 @@ export function SettingHelp({
   // More shows only while the clamp cuts the caption, which a narrower window, or the lede's
   // clamp changing at 768 px, may do: the observer measures again at each change of size. It
   // measures without More beside the words, which narrows them, so that a caption that fits
-  // the whole width never keeps a More it once needed.
+  // the whole width never keeps a More it once needed. A caption swapped for a longer one, as a
+  // choice's help is when the choice changes, keeps its clamped height, which the observer does
+  // not see: its text changing measures it again.
+  const caption = typeof children === 'string' ? children : null
   useLayoutEffect(() => {
     const node = text.current
     if (!node || open) return
@@ -323,7 +326,7 @@ export function SettingHelp({
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [open])
+  }, [open, caption])
 
   return (
     <div className={cx('flex items-end gap-2', className, dimmed && 'inactive')}>
