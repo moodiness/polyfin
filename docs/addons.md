@@ -343,7 +343,7 @@ An addon's page, in **Content › Sources** or **My sources**, reads the addon a
 
 - **Catalog pages:** they count as old. Each still shows at once and is read again in the background when shown. The hourly task "Read the libraries' first pages" reads every first page again within the hour (see [Catalog pages](addons-and-libraries.md#catalog-pages)).
 - **Descriptions:** they count as old. Each is read again in the background when its title is shown. The titles the addon had no description of lately are asked of it again (see [Titles an addon doesn't describe](addons-and-libraries.md#catalog-pages)).
-- **Page sizes:** the page lengths Polyfin learned from the addon are forgotten, and learned again from its next pages.
+- **Page sizes:** the page lengths Polyfin learned from the addon, and which of its catalogs it pages by number, are forgotten, and learned again from its next pages.
 - **Version lists:** they are forgotten, as the task "Forget the version lists" does for every addon. Each title asks the addon again when opened or played. Pins and blocks stay.
 
 Deep pages and titles no one opens stay as they are kept until someone opens them.

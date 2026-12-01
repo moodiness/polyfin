@@ -1105,9 +1105,12 @@ func (src source) extras(skip int) ([]stremio.ExtraValue, bool) {
 // Pages may be shorter than the first when the addon filters them, so the
 // pages fetched ahead together, on the guess that they are as long as the
 // first, only count while the guess holds; reading then goes on from the
-// actual position. Each read asks for up to pageFetches pages at once, the
-// pages kept not counting, and none past a page kept empty, which ends the
-// catalog; the pages it needs that memory lacks are read from the database
+// actual position, unless the addon pages the catalog by number (see
+// catalogPaging): its pages are then asked a page size apart, as read
+// ahead, whatever their lengths, and once more past a step that lands on
+// the page just read. Each read asks for up to pageFetches pages at once,
+// the pages kept not counting, and none past a page kept empty, which ends
+// the catalog; the pages it needs that memory lacks are read from the database
 // together first (see loadPages). When the catalog's page size is
 // remembered (see pageSize), the
 // first read asks for every page it needs at once; a size learned from a
@@ -1157,6 +1160,15 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 		size = s.pageSize(ctx, src)
 	}
 	remembered, trusted, filled := size, size > 0, 0
+	// byNumber is set once the addon is found to page the catalog by number
+	// (see catalogPaging): each page is then asked a page size after the
+	// one before, whatever its length. probed is set once a read asked a
+	// page to tell.
+	paging := s.pagingOf(src)
+	byNumber, probed := size > 0 && paging.byNumber, paging.probed
+	// fellShort is set when a step by number landed on the page just read,
+	// and lastPrint is that of the last page read by number.
+	fellShort, lastPrint := false, uint64(0)
 	// built is the index the read makes, from the one it reads on from,
 	// and end the page that ended the catalog.
 	var built *catalogIndex
@@ -1167,6 +1179,10 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 			built, collected = resumed, listedBefore
 			received, listed, filled = resumed.received, resumed.listed, len(resumed.pages)
 			size = max(size, resumed.size)
+			byNumber = size > 0 && paging.byNumber
+			if n := len(resumed.pages); n > 0 {
+				lastPrint = resumed.pages[n-1].print
+			}
 		}
 	}
 	more := true
@@ -1221,9 +1237,49 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 				offsets = append(offsets, next)
 			}
 		}
+		// Past a short page, a read that has not told yet whether the addon
+		// pages the catalog by number asks, with the round, the page at the
+		// next multiple of the page size, unless memory holds it: the page
+		// at received is compared with it below. A read that asks no addon
+		// asks no such page. The page counts as asked for the catalog once
+		// it came back and was compared, so that a catalog whose addon
+		// honors skip costs one page more at most, and a page the addon
+		// could not give is asked again by a later read.
+		probe := -1
+		if !byNumber && !probed && !keptOnly(ctx) && !readyOnly(ctx) && !src.first && !src.stepwise && size > 0 &&
+			(trusted || size >= shortPage) && received%size != 0 {
+			if next := (received/size + 1) * size; next < limit+skipped && !slices.Contains(offsets, next) {
+				if _, ok := s.cachedPage(src.key(next)); !ok {
+					probe = len(offsets)
+					offsets = append(offsets, next)
+				}
+			}
+		}
 		pages, missing, errs := s.pagesAt(ctx, src, offsets)
 		if ctx.Err() != nil {
 			return nil, 0, ctx.Err()
+		}
+		// A page asked past a short page, at the count of titles listed,
+		// that brings titles not listed yet and is the page at the next
+		// multiple of the page size tells an addon that pages the catalog
+		// by number: the page stands at that multiple, and the read goes on
+		// from there. A page repeated past the catalog's end, or by an
+		// addon that ignores skip, brings no new title and tells nothing.
+		if !byNumber && size > 0 && (trusted || size >= shortPage) && received%size != 0 && !src.first && !src.stepwise &&
+			errs[0] == nil && !missing[0] && len(pages[0]) > 0 && slices.ContainsFunc(pages[0], func(m stremio.Meta) bool { return !seen[m.ID] }) {
+			next := (received/size + 1) * size
+			ahead, ok := s.cachedPage(src.key(next))
+			if j := slices.Index(offsets, next); j > 0 {
+				ahead, ok = pages[j], errs[j] == nil && !missing[j]
+			}
+			if ok && probe >= 0 {
+				probed = true
+				s.learnPaging(src, func(p *catalogPaging) { p.probed = true })
+			}
+			if ok && len(ahead) == len(pages[0]) && printOf(ahead) == printOf(pages[0]) {
+				byNumber = true
+				s.learnPaging(src, func(p *catalogPaging) { p.byNumber = true })
+			}
 		}
 		var fresh []stremio.Meta
 		// passed counts the titles an indexed read lists before start,
@@ -1264,14 +1320,34 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 			}
 			// An addon that ignores skip sends the same items again.
 			if added == 0 {
+				// By number, steps of a page size learned shorter than the
+				// addon's, from pages none of which was full, land now and
+				// then on the page just read: the next step reaches the
+				// next page.
+				if byNumber && !fellShort && len(metas) > 0 && printOf(metas) == lastPrint {
+					fellShort = true
+					received = (offsets[i]+size-1)/size*size + size
+					if built != nil {
+						built.add(offsets[i], received, metas, dropped)
+					}
+					continue
+				}
 				repeated = true
 				end = &pageCheck{offsets[i], len(metas), printOf(metas)}
 				break
 			}
-			if built != nil {
-				built.add(offsets[i], metas, dropped)
+			fellShort = false
+			if byNumber {
+				// The page stands at the multiple of the page size its skip
+				// rounds up to, and the next one a page size further.
+				received = (offsets[i]+size-1)/size*size + size
+				lastPrint = printOf(metas)
+			} else {
+				received += len(metas)
 			}
-			received += len(metas)
+			if built != nil {
+				built.add(offsets[i], received, metas, dropped)
+			}
 			size = max(size, len(metas))
 			last = len(metas)
 			if len(metas) > 0 {
