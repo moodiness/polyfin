@@ -134,10 +134,10 @@ func TestLinksSurviveRescans(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	addon, dir := e.folder(KindMovies, map[string]int{"Night of the Living Dead.mkv": 10})
-	if err := e.service.Link(t.Context(), addon.ID, "Night of the Living Dead.mkv", " TT0100258 "); err != nil {
+	if err := e.service.Link(t.Context(), addon.ID, "Night of the Living Dead.mkv", " TT0110000 "); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.files(addon.ID)["Night of the Living Dead.mkv"]; got != "tt0100258" {
+	if got := e.files(addon.ID)["Night of the Living Dead.mkv"]; got != "tt0110000" {
 		t.Fatalf("linked: %s", got)
 	}
 	write(t, filepath.Join(dir, "Night of the Living Dead.mkv"), 30)
@@ -148,7 +148,7 @@ func TestLinksSurviveRescans(t *testing.T) {
 	if err := e.service.Scan(t.Context(), addon.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.files(addon.ID)["Night of the Living Dead.mkv"]; got != "tt0100258" {
+	if got := e.files(addon.ID)["Night of the Living Dead.mkv"]; got != "tt0110000" {
 		t.Errorf("after a rescan: %s", got)
 	}
 	// Moved away and back, it is still linked.
@@ -162,7 +162,7 @@ func TestLinksSurviveRescans(t *testing.T) {
 	if err := e.service.Scan(t.Context(), addon.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.files(addon.ID)["Night of the Living Dead.mkv"]; got != "tt0100258" {
+	if got := e.files(addon.ID)["Night of the Living Dead.mkv"]; got != "tt0110000" {
 		t.Errorf("back in the folder: %s", got)
 	}
 	if err := e.service.Link(t.Context(), addon.ID, "Night of the Living Dead.mkv", "0100258"); err != ErrInvalidIMDb {
@@ -173,7 +173,7 @@ func TestLinksSurviveRescans(t *testing.T) {
 		"Ranger Tales/Season 01/Ranger Tales - S01E01.mkv": 10,
 		"Ranger Tales/Season 01/Ranger Tales - S01E02.mkv": 10,
 	})
-	if err := e.service.Link(t.Context(), shows.ID, "Ranger Tales/Season 01/Ranger Tales - S01E02.mkv", "tt0041038"); err != nil {
+	if err := e.service.Link(t.Context(), shows.ID, "Ranger Tales/Season 01/Ranger Tales - S01E02.mkv", "tt0040000"); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(showDir, "Ranger Tales/Season 01/Ranger Tales - S01E03.mkv"), 10)
@@ -181,12 +181,12 @@ func TestLinksSurviveRescans(t *testing.T) {
 		t.Fatal(err)
 	}
 	for rel, title := range e.files(shows.ID) {
-		if title != "tt0041038" {
+		if title != "tt0040000" {
 			t.Errorf("%s: %s", rel, title)
 		}
 	}
 	folder, _ := e.service.Folder(t.Context(), shows.ID)
-	if len(folder.Links) != 1 || folder.Links[0].Unit != "Ranger Tales" || folder.Links[0].IMDb != "tt0041038" {
+	if len(folder.Links) != 1 || folder.Links[0].Unit != "Ranger Tales" || folder.Links[0].IMDb != "tt0040000" {
 		t.Errorf("links: %+v", folder.Links)
 	}
 }
@@ -243,32 +243,32 @@ func TestEpisodesAreStreams(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	addon, _ := e.folder(KindShows, map[string]int{
-		"The Lone Ranger (1949)/Season 01/The Lone Ranger - S01E01-E02 - 720p.mkv": 1_500_000,
-		"The Lone Ranger (1949)/Season 01/The Lone Ranger - S01E03.mp4":            10,
-		"The Lone Ranger (1949)/Season 01/Bonus.mkv":                               10,
+		"The Prairie Ranger (1949)/Season 01/The Prairie Ranger - S01E01-E02 - 720p.mkv": 1_500_000,
+		"The Prairie Ranger (1949)/Season 01/The Prairie Ranger - S01E03.mp4":            10,
+		"The Prairie Ranger (1949)/Season 01/Bonus.mkv":                                  10,
 	})
 	files := e.files(addon.ID)
-	if files["The Lone Ranger (1949)/Season 01/Bonus.mkv"] != "unmatched: unreadable_name" ||
-		files["The Lone Ranger (1949)/Season 01/The Lone Ranger - S01E03.mp4"] != "tt0041038" {
+	if files["The Prairie Ranger (1949)/Season 01/Bonus.mkv"] != "unmatched: unreadable_name" ||
+		files["The Prairie Ranger (1949)/Season 01/The Prairie Ranger - S01E03.mp4"] != "tt0040000" {
 		t.Errorf("files: %v", files)
 	}
-	for _, id := range []string{"tt0041038:1:1", "tt0041038:1:2"} {
+	for _, id := range []string{"tt0040000:1:1", "tt0040000:1:2"} {
 		streams, err := e.service.Streams(t.Context(), addon.ID, id)
 		if err != nil || len(streams) != 1 || streams[0].Name != "Shelf" || streams[0].Description != "720p · 2 MB" ||
-			streams[0].BehaviorHints.Filename != "The Lone Ranger - S01E01-E02 - 720p.mkv" || !streams[0].Playable() ||
+			streams[0].BehaviorHints.Filename != "The Prairie Ranger - S01E01-E02 - 720p.mkv" || !streams[0].Playable() ||
 			filepath.Ext(streams[0].URL) != ".mkv" {
 			t.Errorf("%s: %+v %v", id, streams, err)
 		}
 	}
-	if streams, _ := e.service.Streams(t.Context(), addon.ID, "tt0041038:1:4"); len(streams) != 0 {
+	if streams, _ := e.service.Streams(t.Context(), addon.ID, "tt0040000:1:4"); len(streams) != 0 {
 		t.Errorf("an episode without file: %+v", streams)
 	}
-	meta, err := e.service.Meta(t.Context(), addon.ID, "tt0041038")
+	meta, err := e.service.Meta(t.Context(), addon.ID, "tt0040000")
 	var ids []string
 	for _, video := range meta.Videos {
 		ids = append(ids, video.ID)
 	}
-	if err != nil || !slices.Equal(ids, []string{"tt0041038:1:1", "tt0041038:1:2", "tt0041038:1:3"}) {
+	if err != nil || !slices.Equal(ids, []string{"tt0040000:1:1", "tt0040000:1:2", "tt0040000:1:3"}) {
 		t.Errorf("episodes: %v %v", ids, err)
 	}
 	if _, err := e.service.Meta(t.Context(), addon.ID, "tt0000001"); err != stremio.ErrNotFound {
@@ -282,13 +282,13 @@ func TestEpisodesAreStreams(t *testing.T) {
 func TestScansForgetTheAudioOfFilesGoneOrChanged(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	season := "The Lone Ranger (1949)/Season 01/"
+	season := "The Prairie Ranger (1949)/Season 01/"
 	addon, dir := e.folder(KindShows, map[string]int{
-		season + "The Lone Ranger - S01E01.mkv": 10,
-		season + "The Lone Ranger - S01E02.mkv": 10,
-		season + "The Lone Ranger - S01E03.mkv": 10,
+		season + "The Prairie Ranger - S01E01.mkv": 10,
+		season + "The Prairie Ranger - S01E02.mkv": 10,
+		season + "The Prairie Ranger - S01E03.mkv": 10,
 	})
-	streams, err := e.service.Streams(t.Context(), addon.ID, "tt0041038:1:1")
+	streams, err := e.service.Streams(t.Context(), addon.ID, "tt0040000:1:1")
 	if err != nil || len(streams) != 1 {
 		t.Fatalf("streams: %+v %v", streams, err)
 	}
@@ -311,10 +311,10 @@ func TestScansForgetTheAudioOfFilesGoneOrChanged(t *testing.T) {
 		}
 	}
 
-	if err := os.Rename(filepath.Join(dir, season+"The Lone Ranger - S01E02.mkv"), filepath.Join(dir, season+"The Lone Ranger - S01E02 - 720p.mkv")); err != nil {
+	if err := os.Rename(filepath.Join(dir, season+"The Prairie Ranger - S01E02.mkv"), filepath.Join(dir, season+"The Prairie Ranger - S01E02 - 720p.mkv")); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(dir, season+"The Lone Ranger - S01E03.mkv"), 20)
+	write(t, filepath.Join(dir, season+"The Prairie Ranger - S01E03.mkv"), 20)
 	if err := e.service.Scan(t.Context(), addon.ID); err != nil {
 		t.Fatal(err)
 	}

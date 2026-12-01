@@ -325,7 +325,7 @@ func retryAfter(value string, now time.Time) (time.Time, bool) {
 
 // titlePattern matches the identifiers RemuxDB knows titles by: a movie's
 // IMDb identifier, or an episode's, its series' followed by its season and
-// episode numbers ("tt0903747:1:1"), as addons are asked for streams.
+// episode numbers ("tt0910000:1:1"), as addons are asked for streams.
 var titlePattern = regexp.MustCompile(`^tt[0-9]{1,10}(:[0-9]{1,4}:[0-9]{1,4})?$`)
 
 // mediaID is the identifier RemuxDB knows the title addons were asked

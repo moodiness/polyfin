@@ -287,7 +287,7 @@ func TestCastMembersTellTheirTMDBIdentifier(t *testing.T) {
 	t.Parallel()
 	var extras Extras
 	if err := unmarshal([]byte(`{"cast": [{"name": "A", "tmdb_id": 11, "id": 99}, {"name": "B", "id": "12"},
-		{"name": "C", "id": "nm0000001"}, {"name": "D"}]}`), &extras); err != nil {
+		{"name": "C", "id": "nm9000001"}, {"name": "D"}]}`), &extras); err != nil {
 		t.Fatal(err)
 	}
 	var got []string

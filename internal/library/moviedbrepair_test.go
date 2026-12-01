@@ -12,23 +12,23 @@ import (
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
-// The titles the checks of moviedb_id correct here: "The Last of Us"
-// (tt3581920), which a metadata addon gives moviedb_id 502119, a series
-// TMDB does not know, and which TMDB knows as 100088; and "IT" (1990,
-// tt0099864), which it gives moviedb_id 113981, another real show, and
-// which TMDB knows as 19614.
+// The titles the checks of moviedb_id correct here: "The Far Meadow"
+// (tt3600000), which a metadata addon gives moviedb_id 505050, a series
+// TMDB does not know, and which TMDB knows as 100100; and "VEX" (1990,
+// tt0100000), which it gives moviedb_id 113311, another show, and
+// which TMDB knows as 19191.
 const (
-	repairLastOfUs                                  = "tt3581920"
-	repairLastOfUsMoviedb, repairLastOfUsTMDB       = 502119, 100088
-	repairIT                                        = "tt0099864"
-	repairITMoviedb, repairITTMDB                   = 113981, 19614
-	repairLastOfUsPreview                           = `{"id":"tt3581920","imdb_id":"tt3581920","type":"series","name":"The Last of Us","releaseInfo":"2023-","moviedb_id":502119}`
-	repairLastOfUsDescribed                         = `{"id":"tt3581920","imdb_id":"tt3581920","type":"series","name":"The Last of Us","releaseInfo":"2023-","moviedb_id":502119,"videos":[{"id":"tt3581920:1:1","title":"Pilot","season":1,"episode":1,"released":"2023-01-15T00:00:00.000Z"}]}`
-	repairCatalog, repairAddon, repairLastOfUsTitle = "Checked", "checked", "The Last of Us"
+	repairFarMeadow                                  = "tt3600000"
+	repairFarMeadowMoviedb, repairFarMeadowTMDB      = 505050, 100100
+	repairVEX                                        = "tt0100000"
+	repairVEXMoviedb, repairVEXTMDB                  = 113311, 19191
+	repairFarMeadowPreview                           = `{"id":"tt3600000","imdb_id":"tt3600000","type":"series","name":"The Far Meadow","releaseInfo":"2023-","moviedb_id":505050}`
+	repairFarMeadowDescribed                         = `{"id":"tt3600000","imdb_id":"tt3600000","type":"series","name":"The Far Meadow","releaseInfo":"2023-","moviedb_id":505050,"videos":[{"id":"tt3600000:1:1","title":"Pilot","season":1,"episode":1,"released":"2023-01-15T00:00:00.000Z"}]}`
+	repairCatalog, repairAddon, repairFarMeadowTitle = "Checked", "checked", "The Far Meadow"
 )
 
-// repairEnv is a creditsEnv whose server also lists The Last of Us, as a
-// metadata addon describes it, with moviedb_id 502119, in a library of
+// repairEnv is a creditsEnv whose server also lists The Far Meadow, as a
+// metadata addon describes it, with moviedb_id 505050, in a library of
 // series, "Checked". It is listed before the queue of TMDB's lookups is
 // set (see UseTitleCredits), so that no check is made until a test sets
 // it.
@@ -39,14 +39,14 @@ func repairEnv(t *testing.T) creditsEnv {
 		manifest: stremio.Manifest{ID: repairAddon, Name: "Checked", Version: "1", Types: []string{"series"},
 			Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta", IDPrefixes: []string{"tt"}}},
 			Catalogs:  []stremio.Catalog{{Type: "series", ID: "checked", Name: repairCatalog}}},
-		rawCatalogs: map[string]string{"series/checked": "[" + repairLastOfUsPreview + "]"},
-		rawMetas:    map[string]string{"series/" + repairLastOfUs: repairLastOfUsDescribed},
+		rawCatalogs: map[string]string{"series/checked": "[" + repairFarMeadowPreview + "]"},
+		rawMetas:    map[string]string{"series/" + repairFarMeadow: repairFarMeadowDescribed},
 	})
 	listed := e.children(e.admin, repairCatalog, 0, 20).Items
-	if len(listed) != 1 || listed[0].ProviderIDs["Tmdb"] != fmt.Sprint(repairLastOfUsMoviedb) {
+	if len(listed) != 1 || listed[0].ProviderIDs["Tmdb"] != fmt.Sprint(repairFarMeadowMoviedb) {
 		t.Fatalf("the listed series: %+v", listed)
 	}
-	e.titles[repairLastOfUsTitle] = listed[0].ID
+	e.titles[repairFarMeadowTitle] = listed[0].ID
 	return e
 }
 
@@ -156,11 +156,11 @@ func TestAWrongMoviedbIdentifierDropsWhatWasLearntByIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := repairEnv(t)
-			series := e.titles[repairLastOfUsTitle]
-			episodes := repairEpisodes(t, e.env, repairLastOfUs, 2)
-			repairLearnt(t, e.env, repairLastOfUs, repairLastOfUsMoviedb, series, episodes)
+			series := e.titles[repairFarMeadowTitle]
+			episodes := repairEpisodes(t, e.env, repairFarMeadow, 2)
+			repairLearnt(t, e.env, repairFarMeadow, repairFarMeadowMoviedb, series, episodes)
 			if found {
-				repairFound(e, repairLastOfUs, repairLastOfUsTMDB, "Tess Actor")
+				repairFound(e, repairFarMeadow, repairFarMeadowTMDB, "Tess Actor")
 			}
 			numbered := func() bool {
 				t.Helper()
@@ -177,17 +177,17 @@ func TestAWrongMoviedbIdentifierDropsWhatWasLearntByIt(t *testing.T) {
 			e.service.UseTitleCredits(e.queue)
 			repairCheck(e)
 
-			if n := e.count("SELECT count(*) FROM episode_alignments WHERE series = $1 AND tmdb_id = $2", repairLastOfUs, repairLastOfUsMoviedb); n != 0 {
+			if n := e.count("SELECT count(*) FROM episode_alignments WHERE series = $1 AND tmdb_id = $2", repairFarMeadow, repairFarMeadowMoviedb); n != 0 {
 				t.Errorf("the alignment by the wrong identifier is kept")
 			}
 			if n := e.count("SELECT count(*) FROM media_segments WHERE item_id = ANY($1::uuid[])", episodes); n != 0 {
 				t.Errorf("%d answers of the segment databases are kept", n)
 			}
-			if titles := repairCreditsTitles(e.env, repairLastOfUsMoviedb); slices.Contains(titles, series) {
+			if titles := repairCreditsTitles(e.env, repairFarMeadowMoviedb); slices.Contains(titles, series) {
 				t.Errorf("the series is kept on the wrong identifier's credits: %v", titles)
 			}
 			if !found {
-				if id := repairStoredTMDB(e.env, repairLastOfUs); id != "" {
+				if id := repairStoredTMDB(e.env, repairFarMeadow); id != "" {
 					t.Errorf("the stored TMDB identifier: %q, want none", id)
 				}
 				if numbered() {
@@ -195,13 +195,13 @@ func TestAWrongMoviedbIdentifierDropsWhatWasLearntByIt(t *testing.T) {
 				}
 				return
 			}
-			if id := repairStoredTMDB(e.env, repairLastOfUs); id != fmt.Sprint(repairLastOfUsTMDB) {
+			if id := repairStoredTMDB(e.env, repairFarMeadow); id != fmt.Sprint(repairFarMeadowTMDB) {
 				t.Errorf("the stored TMDB identifier: %q", id)
 			}
-			if asked := e.tmdb.requests(fmt.Sprintf("/3/tv/%d?", repairLastOfUsTMDB)); len(asked) != 1 {
+			if asked := e.tmdb.requests(fmt.Sprintf("/3/tv/%d?", repairFarMeadowTMDB)); len(asked) != 1 {
 				t.Errorf("the credits under TMDB's identifier were asked %v", asked)
 			}
-			if titles := repairCreditsTitles(e.env, repairLastOfUsTMDB); !slices.Contains(titles, series) {
+			if titles := repairCreditsTitles(e.env, repairFarMeadowTMDB); !slices.Contains(titles, series) {
 				t.Errorf("the series is not on TMDB's identifier's credits: %v", titles)
 			}
 		})
@@ -209,60 +209,60 @@ func TestAWrongMoviedbIdentifierDropsWhatWasLearntByIt(t *testing.T) {
 }
 
 // A title's page has its moviedb_id checked first, and waits for it: The
-// Last of Us opens with TMDB's identifier, and the credits read by it,
+// Far Meadow opens with TMDB's identifier, and the credits read by it,
 // TMDB being asked nothing by the wrong one.
 func TestATitlePageWaitsForItsMoviedbCheck(t *testing.T) {
 	t.Parallel()
 	e := repairEnv(t)
-	repairFound(e, repairLastOfUs, repairLastOfUsTMDB, "Tess Actor", "Bill Actor")
+	repairFound(e, repairFarMeadow, repairFarMeadowTMDB, "Tess Actor", "Bill Actor")
 	e.service.UseTitleCredits(e.queue)
-	item := e.open(e.admin, repairLastOfUsTitle)
-	if got := item.ProviderIDs["Tmdb"]; got != fmt.Sprint(repairLastOfUsTMDB) {
+	item := e.open(e.admin, repairFarMeadowTitle)
+	if got := item.ProviderIDs["Tmdb"]; got != fmt.Sprint(repairFarMeadowTMDB) {
 		t.Errorf("the page's TMDB identifier: %q", got)
 	}
 	if got := cast(item.People, "Actor"); !slices.Equal(got, []string{"Tess Actor", "Bill Actor"}) {
 		t.Errorf("the page's actors: %v", got)
 	}
-	if asked := e.tmdb.requests(fmt.Sprintf("/3/tv/%d", repairLastOfUsMoviedb)); len(asked) != 0 {
+	if asked := e.tmdb.requests(fmt.Sprintf("/3/tv/%d", repairFarMeadowMoviedb)); len(asked) != 0 {
 		t.Errorf("TMDB was asked by the wrong identifier: %v", asked)
 	}
 }
 
 // The daily pass checks the titles stored whose TMDB identifier is their
-// moviedb_id, never described again: IT is replaced by TMDB's identifier.
+// moviedb_id, never described again: VEX is replaced by TMDB's identifier.
 // It corrects a title a kept verdict found wrong, still showing the wrong
 // identifier, asking TMDB nothing about it. A second pass asks nothing.
 func TestTheDailyPassChecksTheStoredMoviedbIdentifiers(t *testing.T) {
 	t.Parallel()
 	e := newCreditsEnv(t, "k3y", time.Hour)
-	repairFound(e, repairIT, repairITTMDB)
-	// TMDB knows The Last of Us by its right identifier: its credits come
+	repairFound(e, repairVEX, repairVEXTMDB)
+	// TMDB knows The Far Meadow by its right identifier: its credits come
 	// without finding it again by its IMDb identifier.
-	e.tmdb.answers[fmt.Sprintf("/tv/%d", repairLastOfUsTMDB)] = map[string]any{"id": repairLastOfUsTMDB}
+	e.tmdb.answers[fmt.Sprintf("/tv/%d", repairFarMeadowTMDB)] = map[string]any{"id": repairFarMeadowTMDB}
 	savedTitles(t, e.env,
-		stremio.Meta{ID: repairIT, Type: "series", Name: "IT", ImdbID: repairIT, ReleaseInfo: "1990", TmdbID: stremio.Text(fmt.Sprint(repairITMoviedb)),
+		stremio.Meta{ID: repairVEX, Type: "series", Name: "VEX", ImdbID: repairVEX, ReleaseInfo: "1990", TmdbID: stremio.Text(fmt.Sprint(repairVEXMoviedb)),
 			TmdbFromMoviedb: true},
-		stremio.Meta{ID: repairLastOfUs, Type: "series", Name: "The Last of Us", ImdbID: repairLastOfUs, ReleaseInfo: "2023-",
-			TmdbID: stremio.Text(fmt.Sprint(repairLastOfUsMoviedb)), TmdbFromMoviedb: true})
-	// A check found The Last of Us' moviedb_id wrong, and TMDB's right,
+		stremio.Meta{ID: repairFarMeadow, Type: "series", Name: "The Far Meadow", ImdbID: repairFarMeadow, ReleaseInfo: "2023-",
+			TmdbID: stremio.Text(fmt.Sprint(repairFarMeadowMoviedb)), TmdbFromMoviedb: true})
+	// A check found The Far Meadow' moviedb_id wrong, and TMDB's right,
 	// before its preview was corrected.
 	e.exec([]any{`INSERT INTO moviedb_id_checks (kind, tmdb_id, imdb_id, year, wrong, replaced_by, checked_at)
-		VALUES ('tv', $1, $3, 0, true, $2, now()), ('tv', $2, $3, 0, false, NULL, now())`, repairLastOfUsMoviedb, repairLastOfUsTMDB, repairLastOfUs})
+		VALUES ('tv', $1, $3, 0, true, $2, now()), ('tv', $2, $3, 0, false, NULL, now())`, repairFarMeadowMoviedb, repairFarMeadowTMDB, repairFarMeadow})
 	repairForgetVerdicts(e.env)
 	e.service.UseTitleCredits(e.queue)
 	repairCheck(e)
-	if id := repairStoredTMDB(e.env, repairIT); id != fmt.Sprint(repairITTMDB) {
-		t.Errorf("IT's stored TMDB identifier: %q", id)
+	if id := repairStoredTMDB(e.env, repairVEX); id != fmt.Sprint(repairVEXTMDB) {
+		t.Errorf("VEX's stored TMDB identifier: %q", id)
 	}
-	if asked := e.tmdb.requests("/3/find/" + repairIT); len(asked) != 1 {
-		t.Errorf("TMDB was asked IT %v", asked)
+	if asked := e.tmdb.requests("/3/find/" + repairVEX); len(asked) != 1 {
+		t.Errorf("TMDB was asked VEX %v", asked)
 	}
-	if id := repairStoredTMDB(e.env, repairLastOfUs); id != fmt.Sprint(repairLastOfUsTMDB) {
-		t.Errorf("The Last of Us' stored TMDB identifier: %q", id)
+	if id := repairStoredTMDB(e.env, repairFarMeadow); id != fmt.Sprint(repairFarMeadowTMDB) {
+		t.Errorf("The Far Meadow' stored TMDB identifier: %q", id)
 	}
-	for _, prefix := range []string{"/3/find/" + repairLastOfUs, fmt.Sprintf("/3/tv/%d", repairLastOfUsMoviedb)} {
+	for _, prefix := range []string{"/3/find/" + repairFarMeadow, fmt.Sprintf("/3/tv/%d", repairFarMeadowMoviedb)} {
 		if asked := e.tmdb.requests(prefix); len(asked) != 0 {
-			t.Errorf("TMDB was asked The Last of Us' check: %v", asked)
+			t.Errorf("TMDB was asked The Far Meadow' check: %v", asked)
 		}
 	}
 	before := e.tmdb.requests("/")
@@ -272,53 +272,53 @@ func TestTheDailyPassChecksTheStoredMoviedbIdentifiers(t *testing.T) {
 	}
 }
 
-// The IMDb check of imports no longer refuses The Last of Us for TMDB's
+// The IMDb check of imports no longer refuses The Far Meadow for TMDB's
 // identifier once the check of its moviedb_id corrected it.
 func TestACheckedMoviedbIdentifierNoLongerContradictsItsIMDbIdentifier(t *testing.T) {
 	t.Parallel()
 	e := newCreditsEnv(t, "k3y", time.Hour)
-	repairFound(e, repairLastOfUs, repairLastOfUsTMDB)
-	savedTitles(t, e.env, stremio.Meta{ID: repairLastOfUs, Type: "series", Name: "The Last of Us", ImdbID: repairLastOfUs,
-		TmdbID: stremio.Text(fmt.Sprint(repairLastOfUsMoviedb)), TmdbFromMoviedb: true})
-	ref := TitleRef{Episode: true, TMDB: repairLastOfUsTMDB, Season: 1, Number: 1}
-	got, err := e.service.ContradictedIMDb(t.Context(), ref, []string{repairLastOfUs})
-	if want := map[string]bool{repairLastOfUs: true}; err != nil || !maps.Equal(got, want) {
+	repairFound(e, repairFarMeadow, repairFarMeadowTMDB)
+	savedTitles(t, e.env, stremio.Meta{ID: repairFarMeadow, Type: "series", Name: "The Far Meadow", ImdbID: repairFarMeadow,
+		TmdbID: stremio.Text(fmt.Sprint(repairFarMeadowMoviedb)), TmdbFromMoviedb: true})
+	ref := TitleRef{Episode: true, TMDB: repairFarMeadowTMDB, Season: 1, Number: 1}
+	got, err := e.service.ContradictedIMDb(t.Context(), ref, []string{repairFarMeadow})
+	if want := map[string]bool{repairFarMeadow: true}; err != nil || !maps.Equal(got, want) {
 		t.Errorf("before the check: %v %v, want %v", got, err, want)
 	}
 	e.service.UseTitleCredits(e.queue)
 	repairCheck(e)
-	got, err = e.service.ContradictedIMDb(t.Context(), ref, []string{repairLastOfUs})
+	got, err = e.service.ContradictedIMDb(t.Context(), ref, []string{repairFarMeadow})
 	if err != nil || len(got) != 0 {
 		t.Errorf("after the check: %v %v, want none", got, err)
 	}
 }
 
 // A verdict outlives the key: once the key is removed, the addon's
-// descriptions of The Last of Us, read anew, and its catalog's still show
+// descriptions of The Far Meadow, read anew, and its catalog's still show
 // TMDB's identifier, read from the verdicts kept, TMDB being asked
 // nothing.
 func TestAMoviedbVerdictOutlivesTheKey(t *testing.T) {
 	t.Parallel()
 	e := repairEnv(t)
-	repairFound(e, repairLastOfUs, repairLastOfUsTMDB)
+	repairFound(e, repairFarMeadow, repairFarMeadowTMDB)
 	e.service.UseTitleCredits(e.queue)
 	repairCheck(e)
-	if id := repairStoredTMDB(e.env, repairLastOfUs); id != fmt.Sprint(repairLastOfUsTMDB) {
+	if id := repairStoredTMDB(e.env, repairFarMeadow); id != fmt.Sprint(repairFarMeadowTMDB) {
 		t.Fatalf("the stored TMDB identifier after the check: %q", id)
 	}
 	e.setting(func(s *accounts.Settings) { s.TMDBKey = "" })
 	repairForgetVerdicts(e.env)
 	asked := e.tmdb.requests("/")
 	addon := e.installedAddon(repairAddon)
-	if err := e.service.forgetMeta(t.Context(), metaKey{addon.ID, "series", repairLastOfUs}); err != nil {
+	if err := e.service.forgetMeta(t.Context(), metaKey{addon.ID, "series", repairFarMeadow}); err != nil {
 		t.Fatal(err)
 	}
-	meta, err := e.service.meta(t.Context(), installed{addon: addon}, "series", repairLastOfUs)
-	if err != nil || meta.TmdbID != stremio.Text(fmt.Sprint(repairLastOfUsTMDB)) || !meta.TmdbFromMoviedb {
+	meta, err := e.service.meta(t.Context(), installed{addon: addon}, "series", repairFarMeadow)
+	if err != nil || meta.TmdbID != stremio.Text(fmt.Sprint(repairFarMeadowTMDB)) || !meta.TmdbFromMoviedb {
 		t.Errorf("the description read anew: %q %v %v", meta.TmdbID, meta.TmdbFromMoviedb, err)
 	}
 	listed := e.children(e.admin, repairCatalog, 0, 20).Items
-	if len(listed) != 1 || listed[0].ProviderIDs["Tmdb"] != fmt.Sprint(repairLastOfUsTMDB) {
+	if len(listed) != 1 || listed[0].ProviderIDs["Tmdb"] != fmt.Sprint(repairFarMeadowTMDB) {
 		t.Errorf("the listed series: %+v", listed)
 	}
 	if after := e.tmdb.requests("/"); len(after) != len(asked) {

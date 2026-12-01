@@ -26,7 +26,7 @@ import (
 
 // shelfNames are the titles of a library whose initials are mixed: an
 // article, accents, a digit, a symbol, another alphabet.
-var shelfNames = []string{"Zulu", "The Hobbit", "Éclair", "apple", "123 Go", "Ωmega", "Echo", "'Salem's Lot", "Ångström"}
+var shelfNames = []string{"Zulu", "The Hollow", "Éclair", "apple", "123 Go", "Ωmega", "Echo", "'Gull's Rest", "Ångström"}
 
 // letterProvider is an Xtream account (user / secret) of movies of names,
 // in category Action.
@@ -263,7 +263,7 @@ func TestSiloAppsLettersOfAStoredLibrary(t *testing.T) {
 		t.Errorf("letters: %d %v", letters.Total, got)
 	}
 	titles := x.agree(t, x.library, "asc", silotest.Facets{})
-	if !slices.Equal(titles[:7], []string{"'Salem's Lot", "123 Go", "Ångström", "apple", "Echo", "Éclair", "Filler 00"}) ||
+	if !slices.Equal(titles[:7], []string{"'Gull's Rest", "123 Go", "Ångström", "apple", "Echo", "Éclair", "Filler 00"}) ||
 		titles[len(titles)-1] != "Ωmega" {
 		t.Errorf("by title: %v", titles)
 	}

@@ -83,7 +83,7 @@ func TestStrmFilesAreRemoteStreams(t *testing.T) {
 	writeStrm(t, dir, "The General (1926).strm", "ftp://cdn.example/general.mp4", at)
 	writeStrm(t, dir, "The Gold Rush (1925).strm", "movies/gold rush.mp4", at)
 	writeStrm(t, dir, "Night of the Living Dead (1968).strm", "", at)
-	writeStrm(t, dir, "Night of the Living Dead (1990).strm", "https://cdn.example/"+strings.Repeat("a", maxStrm), at)
+	writeStrm(t, dir, "Night of the Living Dead (1991).strm", "https://cdn.example/"+strings.Repeat("a", maxStrm), at)
 	writeStrm(t, dir, "An Unknown Picture (1950).strm", "https://cdn.example/unknown", at)
 	addon, err := e.service.Add(t.Context(), NewFolder{Name: "Shelf", Path: dir, Kind: KindMovies})
 	if err != nil {
@@ -105,7 +105,7 @@ func TestStrmFilesAreRemoteStreams(t *testing.T) {
 		reasons[attrs["path"]] = attrs["reason"]
 	}
 	if !maps.Equal(reasons, map[string]string{"The General (1926).strm": strmNotHTTP, "The Gold Rush (1925).strm": strmNotHTTP,
-		"Night of the Living Dead (1968).strm": strmEmpty, "Night of the Living Dead (1990).strm": strmTooLarge}) {
+		"Night of the Living Dead (1968).strm": strmEmpty, "Night of the Living Dead (1991).strm": strmTooLarge}) {
 		t.Errorf("logged: %v", reasons)
 	}
 	// What the file holds is never served as a file of the folder.
@@ -150,15 +150,15 @@ func TestStrmFilesInShowsAndHomeVideos(t *testing.T) {
 	e := newEnv(t)
 	at := time.Now().Add(-time.Hour)
 	shows := t.TempDir()
-	writeStrm(t, shows, "The Lone Ranger (1949)/Season 01/The Lone Ranger - S01E02 - 720p.strm", "https://cdn.example/ranger/1x02", at)
+	writeStrm(t, shows, "The Prairie Ranger (1949)/Season 01/The Prairie Ranger - S01E02 - 720p.strm", "https://cdn.example/ranger/1x02", at)
 	addon, err := e.service.Add(t.Context(), NewFolder{Name: "Shows", Path: shows, Kind: KindShows})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.idle(addon.ID)
-	streams, err := e.service.Streams(t.Context(), addon.ID, "tt0041038:1:2")
+	streams, err := e.service.Streams(t.Context(), addon.ID, "tt0040000:1:2")
 	if err != nil || len(streams) != 1 || streams[0].URL != "https://cdn.example/ranger/1x02" || !streams[0].Remote ||
-		streams[0].Description != "720p" || streams[0].BehaviorHints.Filename != "The Lone Ranger - S01E02 - 720p" {
+		streams[0].Description != "720p" || streams[0].BehaviorHints.Filename != "The Prairie Ranger - S01E02 - 720p" {
 		t.Errorf("streams: %+v %v", streams, err)
 	}
 	home := t.TempDir()

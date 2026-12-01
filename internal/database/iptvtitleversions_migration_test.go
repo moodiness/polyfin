@@ -47,7 +47,7 @@ func TestIPTVTitleVersionsMigrationGroupsNothingAtFirst(t *testing.T) {
 		_, err := pool.Exec(ctx, statement, args...)
 		return err
 	}
-	if err := exec("INSERT INTO iptv_title_groups (addon_id, type, tmdb, leader, face) VALUES ($1, 'movie', '438631', '51', '52')", source); err != nil {
+	if err := exec("INSERT INTO iptv_title_groups (addon_id, type, tmdb, leader, face) VALUES ($1, 'movie', '434343', '51', '52')", source); err != nil {
 		t.Fatal(err)
 	}
 	for _, refused := range []string{
@@ -61,7 +61,7 @@ func TestIPTVTitleVersionsMigrationGroupsNothingAtFirst(t *testing.T) {
 		}
 	}
 	if err := exec(`INSERT INTO iptv_title_members (addon_id, type, key, tmdb, position, listed)
-		VALUES ($1, 'movie', '51', '438631', 0, false), ($1, 'movie', '52', '438631', 1, true)`, source); err != nil {
+		VALUES ($1, 'movie', '51', '434343', 0, false), ($1, 'movie', '52', '434343', 1, true)`, source); err != nil {
 		t.Fatal(err)
 	}
 	if err := exec("INSERT INTO iptv_titles_apart (addon_id, type, key) VALUES ($1, 'movie', '53')", source); err != nil {

@@ -20,13 +20,13 @@ import (
 // sharedTitles is a server whose addon lists, describes and streams
 // R-rated movies and a TV-MA series, with posters 60 pixels wide:
 //
-//	Top Movies   tt0111161 The Real Movie, tt0000002 The Unopened Movie
-//	Top Shows    tt0903747 The Real Show
+//	Top Movies   tt0120000 The Real Movie, tt0000002 The Unopened Movie
+//	Top Shows    tt0910000 The Real Show
 //	Late Movies  tt0000003 The Late Movie, a library no one lists at first
 //
 // and a user's own addon that names the same identifiers with other
 // names, texts, genres and posters (30 pixels wide): its search catalogs
-// answer tt0111161, tt0000002 and tt0903747, and its catalog Mine lists
+// answer tt0120000, tt0000002 and tt0910000, and its catalog Mine lists
 // tt0000003. It gives them the types the test chooses: "movie" and
 // "series", or the anime types, which make the same items.
 //
@@ -59,12 +59,12 @@ func newSharedTitles(t *testing.T, movieType, seriesType string) *sharedTitles {
 			Poster: real.URL + poster, Extras: &stremio.Extras{Certification: "R"}}
 	}
 	described := map[string]stremio.Meta{
-		"tt0111161": movie("tt0111161", "The Real Movie", "/movie.png"),
+		"tt0120000": movie("tt0120000", "The Real Movie", "/movie.png"),
 		"tt0000002": movie("tt0000002", "The Unopened Movie", "/unopened.png"),
 		"tt0000003": movie("tt0000003", "The Late Movie", "/late.png"),
-		"tt0903747": {ID: "tt0903747", Type: "series", Name: "The Real Show", Description: "The real overview.", Year: "2008",
+		"tt0910000": {ID: "tt0910000", Type: "series", Name: "The Real Show", Description: "The real overview.", Year: "2008",
 			Genres: []string{"Crime"}, Poster: real.URL + "/show.png", Extras: &stremio.Extras{Certification: "TV-MA"},
-			Videos: []stremio.Video{{ID: "tt0903747:1:1", Title: "Pilot", Season: 1, Episode: 1, Released: "2008-01-20T00:00:00.000Z"}}},
+			Videos: []stremio.Video{{ID: "tt0910000:1:1", Title: "Pilot", Season: 1, Episode: 1, Released: "2008-01-20T00:00:00.000Z"}}},
 	}
 	rows := func(ids ...string) map[string]any {
 		var metas []stremio.Meta
@@ -86,11 +86,11 @@ func newSharedTitles(t *testing.T, movieType, seriesType string) *sharedTitles {
 				Catalogs: []stremio.Catalog{{Type: "movie", ID: "top", Name: "Top Movies"}, {Type: "series", ID: "shows", Name: "Top Shows"},
 					{Type: "movie", ID: "late", Name: "Late Movies"}}})
 		case strings.HasPrefix(path, "/catalog/movie/top"):
-			_ = json.NewEncoder(w).Encode(rows("tt0111161", "tt0000002"))
+			_ = json.NewEncoder(w).Encode(rows("tt0120000", "tt0000002"))
 		case strings.HasPrefix(path, "/catalog/movie/late"):
 			_ = json.NewEncoder(w).Encode(rows("tt0000003"))
 		case strings.HasPrefix(path, "/catalog/series/shows"):
-			_ = json.NewEncoder(w).Encode(rows("tt0903747"))
+			_ = json.NewEncoder(w).Encode(rows("tt0910000"))
 		case strings.HasPrefix(path, "/meta/"):
 			meta, ok := described[id]
 			if !ok || !strings.HasPrefix(path, "/meta/"+meta.Type+"/") {
@@ -125,9 +125,9 @@ func newSharedTitles(t *testing.T, movieType, seriesType string) *sharedTitles {
 					{Type: "movie", ID: "mine", Name: "Mine"}}})
 		case strings.HasPrefix(path, "/catalog/movie/find/search="):
 			_ = json.NewEncoder(w).Encode(map[string]any{"metas": []stremio.Meta{
-				answer("tt0111161", movieType, "Changed Movie"), answer("tt0000002", movieType, "Changed Unopened")}})
+				answer("tt0120000", movieType, "Changed Movie"), answer("tt0000002", movieType, "Changed Unopened")}})
 		case strings.HasPrefix(path, "/catalog/series/find/search="):
-			_ = json.NewEncoder(w).Encode(map[string]any{"metas": []stremio.Meta{answer("tt0903747", seriesType, "Changed Show")}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"metas": []stremio.Meta{answer("tt0910000", seriesType, "Changed Show")}})
 		case strings.HasPrefix(path, "/catalog/movie/mine"):
 			_ = json.NewEncoder(w).Encode(map[string]any{"metas": []stremio.Meta{answer("tt0000003", movieType, "Changed Late")}})
 		default:
@@ -284,7 +284,7 @@ func TestAUsersOwnAddonLeavesTheServersTitlesAsTheyAre(t *testing.T) {
 	t.Parallel()
 	a := newSharedTitles(t, "anime.movie", "anime.series")
 	movie, show := a.ids["The Real Movie"], a.ids["The Real Show"]
-	if movie != library.TitleItemID(library.KindMovie, "tt0111161").String() || show != library.TitleItemID(library.KindSeries, "tt0903747").String() {
+	if movie != library.TitleItemID(library.KindMovie, "tt0120000").String() || show != library.TitleItemID(library.KindSeries, "tt0910000").String() {
 		t.Fatalf("items %s and %s are not derived from their identifiers", movie, show)
 	}
 	_, before := a.details(t, a.other, movie)

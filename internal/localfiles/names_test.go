@@ -39,10 +39,10 @@ func TestMovieNamesAreRead(t *testing.T) {
 		// The folder gives the year a file's name lacks.
 		{"The General (1926)/the.general.2160p.remux.mkv", "The General", 1926, 2160, "", ""},
 		// A title that is a year keeps it; the last year is the release's.
-		{"1917.1917.mkv", "1917", 1917, 0, "", ""},
+		{"1907.1907.mkv", "1907", 1907, 0, "", ""},
 		{"Metropolis.mkv", "Metropolis", 0, 0, "", ""},
 		{"Metropolis.1080p.WEB-DL.mkv", "Metropolis", 0, 1080, "", ""},
-		{"Mr. Smith Goes to Washington (1939).mkv", "Mr. Smith Goes to Washington", 1939, 0, "", ""},
+		{"Mr. Pell Goes to the Harbor (1939).mkv", "Mr. Pell Goes to the Harbor", 1939, 0, "", ""},
 		{"The Kid (1921) {imdb-tt0012349}.mkv", "The Kid", 1921, 0, "tt0012349", ""},
 		{"The Kid (1921) [imdbid-tt0012349]/The Kid.mkv", "The Kid", 1921, 0, "tt0012349", ""},
 		{"Sherlock Jr. (1924) {tmdb-992}.mkv", "Sherlock Jr.", 1924, 0, "", "992"},
@@ -118,27 +118,27 @@ func TestEpisodeNamesAreRead(t *testing.T) {
 		season, episode, lastEpisode int
 		episodic                     bool
 	}{
-		{"The Lone Ranger (1949)/Season 01/The Lone Ranger - S01E02.mkv", "The Lone Ranger", 1949, "", "The Lone Ranger (1949)", 1, 2, 2, true},
-		{"The Lone Ranger/The.Lone.Ranger.S02E10.720p.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 2, 10, 10, true},
-		{"The Lone Ranger/Season 1/The Lone Ranger - s01e01-e03.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 1, 1, 3, true},
-		{"The Lone Ranger/Show S01E01E02.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 1, 1, 2, true},
-		{"The Lone Ranger/Show S01E05-06 Title.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 1, 5, 6, true},
-		{"The Lone Ranger/Show 3x04.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 3, 4, 4, true},
+		{"The Prairie Ranger (1949)/Season 01/The Prairie Ranger - S01E02.mkv", "The Prairie Ranger", 1949, "", "The Prairie Ranger (1949)", 1, 2, 2, true},
+		{"The Prairie Ranger/The.Prairie.Ranger.S02E10.720p.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 2, 10, 10, true},
+		{"The Prairie Ranger/Season 1/The Prairie Ranger - s01e01-e03.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 1, 1, 3, true},
+		{"The Prairie Ranger/Show S01E01E02.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 1, 1, 2, true},
+		{"The Prairie Ranger/Show S01E05-06 Title.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 1, 5, 6, true},
+		{"The Prairie Ranger/Show 3x04.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 3, 4, 4, true},
 		// A number after the episode is not another episode.
-		{"The Lone Ranger/Show - S01E01 - 1949 Pilot 1080p.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 1, 1, 1, true},
-		{"The Lone Ranger {imdb-tt0041038}/Season 02/Episode 7.mkv", "The Lone Ranger", 0, "tt0041038", "The Lone Ranger {imdb-tt0041038}", 2, 7, 7, true},
+		{"The Prairie Ranger/Show - S01E01 - 1949 Pilot 1080p.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 1, 1, 1, true},
+		{"The Prairie Ranger {imdb-tt0040000}/Season 02/Episode 7.mkv", "The Prairie Ranger", 0, "tt0040000", "The Prairie Ranger {imdb-tt0040000}", 2, 7, 7, true},
 		{"Specials/S00E01.mkv", "", 0, "", "Specials/S00E01.mkv", 0, 1, 1, true},
 		// At the folder's top, the file names its show and is its unit.
-		{"The.Cisco.Kid.1950.S01E03.mkv", "The Cisco Kid", 1950, "", "The.Cisco.Kid.1950.S01E03.mkv", 1, 3, 3, true},
-		{"The Lone Ranger/Bonus.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 0, 0, 0, false},
+		{"The.Canyon.Kid.1950.S01E03.mkv", "The Canyon Kid", 1950, "", "The.Canyon.Kid.1950.S01E03.mkv", 1, 3, 3, true},
+		{"The Prairie Ranger/Bonus.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 0, 0, 0, false},
 		// A year or a resolution glued to the episode ends no range, as
 		// Jellyfin reads them; a range of 3-digit episodes does.
 		{"All of Us Are Dead/All.of.Us.Are.Dead.S01E01-2022.mkv", "All of Us Are Dead", 0, "", "All of Us Are Dead", 1, 1, 1, true},
-		{"The Lone Ranger/Show.S09E14-1080p.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 9, 14, 14, true},
-		{"The Lone Ranger/Show S01E01-E02.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 1, 1, 2, true},
-		{"The Lone Ranger/Show S01E01-02.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 1, 1, 2, true},
-		{"The Lone Ranger/Show S02E10E11.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 2, 10, 11, true},
-		{"The Lone Ranger/Show S01E99-E101.mkv", "The Lone Ranger", 0, "", "The Lone Ranger", 1, 99, 101, true},
+		{"The Prairie Ranger/Show.S09E14-1080p.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 9, 14, 14, true},
+		{"The Prairie Ranger/Show S01E01-E02.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 1, 1, 2, true},
+		{"The Prairie Ranger/Show S01E01-02.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 1, 1, 2, true},
+		{"The Prairie Ranger/Show S02E10E11.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 2, 10, 11, true},
+		{"The Prairie Ranger/Show S01E99-E101.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 1, 99, 101, true},
 	} {
 		show, episode, unit := episodeName(tc.path)
 		if show.title != tc.show || show.year != tc.year || show.imdb != tc.imdb || unit != tc.unit || episode.episodic != tc.episodic ||
@@ -164,7 +164,7 @@ func TestScansReadStoredEpisodesAgain(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	ctx := t.Context()
-	rel := "The Lone Ranger (1949)/Season 01/The Lone Ranger S01E01-2022.mkv"
+	rel := "The Prairie Ranger (1949)/Season 01/The Prairie Ranger S01E01-2022.mkv"
 	addon, _ := e.folder(KindShows, map[string]int{rel: 10})
 	// As an earlier version stored it, its numbers copied as those its name
 	// told on upgrading.
@@ -180,10 +180,10 @@ func TestScansReadStoredEpisodesAgain(t *testing.T) {
 		Scan(&first, &last); err != nil || first != 1 || last != 1 {
 		t.Errorf("the stored episodes: %d to %d, %v", first, last, err)
 	}
-	if got := e.files(addon.ID)[rel]; got != "tt0041038" {
+	if got := e.files(addon.ID)[rel]; got != "tt0040000" {
 		t.Fatalf("the file's title: %s", got)
 	}
-	for episode, want := range map[string]int{"tt0041038:1:1": 1, "tt0041038:1:2": 0} {
+	for episode, want := range map[string]int{"tt0040000:1:1": 1, "tt0040000:1:2": 0} {
 		if streams, err := e.service.Streams(ctx, addon.ID, episode); err != nil || len(streams) != want {
 			t.Errorf("the streams of %s: %+v %v", episode, streams, err)
 		}

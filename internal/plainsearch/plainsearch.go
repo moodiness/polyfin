@@ -8,7 +8,7 @@
 // only links the others ("of", "the"). All its words are of one language,
 // but numbers. It then stands for the rules of a smart list (see package
 // smartlists), and names at least two of these: one word alone, such as
-// "Drama" or "1917", is more often a title. Any other search is not
+// "Drama" or "1907", is more often a title. Any other search is not
 // understood.
 //
 // The words are those of the tables of words.go, compared without regard

@@ -70,18 +70,18 @@ func TestReviewsFallBackToEnglishWhenNoneAreInTheLanguage(t *testing.T) {
 // asked in one request; a person TMDB does not know is ErrNotFound.
 func TestPersonLinksAreReadWithTheExternalIdentifiers(t *testing.T) {
 	t.Parallel()
-	client, asked := creditsServer(t, map[string]any{"/3/person/287": map[string]any{"homepage": " https://person.example ",
-		"external_ids": map[string]any{"imdb_id": "nm0000093", "instagram_id": "bradpitt", "twitter_id": "", "facebook_id": nil,
-			"tiktok_id": "brad", "youtube_id": "UC1"}}})
-	links, err := client.PersonLinks(t.Context(), 287)
+	client, asked := creditsServer(t, map[string]any{"/3/person/298": map[string]any{"homepage": " https://person.example ",
+		"external_ids": map[string]any{"imdb_id": "nm9000093", "instagram_id": "harborwalker", "twitter_id": "", "facebook_id": nil,
+			"tiktok_id": "walker", "youtube_id": "UC1"}}})
+	links, err := client.PersonLinks(t.Context(), 298)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := PersonLinks{IMDb: "nm0000093", Homepage: "https://person.example", Instagram: "bradpitt", TikTok: "brad", YouTube: "UC1"}
+	want := PersonLinks{IMDb: "nm9000093", Homepage: "https://person.example", Instagram: "harborwalker", TikTok: "walker", YouTube: "UC1"}
 	if links != want {
 		t.Errorf("links %+v", links)
 	}
-	if got := asked(); !slices.Equal(got, []string{"/3/person/287?append_to_response=external_ids"}) {
+	if got := asked(); !slices.Equal(got, []string{"/3/person/298?append_to_response=external_ids"}) {
 		t.Errorf("asked %q", got)
 	}
 	if _, err := client.PersonLinks(t.Context(), 1); !errors.Is(err, ErrNotFound) {

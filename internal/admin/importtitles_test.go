@@ -14,8 +14,8 @@ import (
 	"github.com/moodiness/polyfin/internal/watchlist"
 )
 
-// importTitlesTitles describes the movie tt0111161 and the series
-// tt0903747, and finds the items of neither: a link is kept, and applies
+// importTitlesTitles describes the movie tt0120000 and the series
+// tt0910000, and finds the items of neither: a link is kept, and applies
 // nothing.
 type importTitlesTitles struct{}
 
@@ -25,11 +25,11 @@ func (importTitlesTitles) Resolve(_ context.Context, refs []library.TitleRef) ([
 
 func (importTitlesTitles) RemoteLookup(_ context.Context, kind library.Kind, id string) (library.RemoteResult, bool, error) {
 	known := map[string]library.RemoteResult{
-		"tt0111161": {Item: library.Item{Name: "The Shawshank Redemption", ProductionYear: 1994,
-			ProviderIDs: map[string]string{"Tmdb": "278"}}},
-		"tt0903747": {Item: library.Item{Name: "Breaking Bad", ProductionYear: 2008, ProviderIDs: map[string]string{"Tmdb": "1396"}}},
+		"tt0120000": {Item: library.Item{Name: "The Quarry Letters", ProductionYear: 1994,
+			ProviderIDs: map[string]string{"Tmdb": "313"}}},
+		"tt0910000": {Item: library.Item{Name: "Ashen Lane", ProductionYear: 2008, ProviderIDs: map[string]string{"Tmdb": "1366"}}},
 	}
-	kinds := map[string]library.Kind{"tt0111161": library.KindMovie, "tt0903747": library.KindSeries}
+	kinds := map[string]library.Kind{"tt0120000": library.KindMovie, "tt0910000": library.KindSeries}
 	if kinds[id] != kind {
 		return library.RemoteResult{}, false, nil
 	}
@@ -128,10 +128,10 @@ func checkImportTitles(t *testing.T, b browser, prefix string, by accounts.User)
 	}
 
 	status, body, _ = b.call(http.MethodPut, prefix+"/import-titles/nuvio/links",
-		map[string]string{"key": "tmdb:123", "target": "https://www.imdb.com/title/tt0903747/"})
+		map[string]string{"key": "tmdb:123", "target": "https://www.imdb.com/title/tt0910000/"})
 	link, _ := body["link"].(map[string]any)
-	if status != http.StatusOK || link["kind"] != "series" || link["imdb"] != "tt0903747" || link["tmdb"] != 1396.0 ||
-		link["name"] != "Breaking Bad" || link["year"] != 2008.0 || link["linkedAt"] == nil {
+	if status != http.StatusOK || link["kind"] != "series" || link["imdb"] != "tt0910000" || link["tmdb"] != 1366.0 ||
+		link["name"] != "Ashen Lane" || link["year"] != 2008.0 || link["linkedAt"] == nil {
 		t.Fatalf("link: %d %v", status, body)
 	}
 	if linkedBy, _ := link["linkedBy"].(map[string]any); linkedBy["id"] != by.ID.String() || linkedBy["name"] != by.Name {
@@ -142,7 +142,7 @@ func checkImportTitles(t *testing.T, b browser, prefix string, by accounts.User)
 		t.Errorf("source once linked: %v", s)
 	}
 	_, body, _ = b.call(http.MethodGet, prefix+"/import-titles/nuvio", nil)
-	if l, _ := importTitleNamed(t, body, "tmdb:123")["link"].(map[string]any); l["imdb"] != "tt0903747" {
+	if l, _ := importTitleNamed(t, body, "tmdb:123")["link"].(map[string]any); l["imdb"] != "tt0910000" {
 		t.Errorf("listed link: %v", l)
 	}
 
@@ -152,10 +152,10 @@ func checkImportTitles(t *testing.T, b browser, prefix string, by accounts.User)
 		code        string
 	}{
 		{"tmdb:9", "not an identifier", http.StatusBadRequest, "invalid_target"},
-		{"tmdb:9", "tt0903747", http.StatusBadRequest, "kind_mismatch"},
-		{"tmdb:9", "https://www.themoviedb.org/tv/1396", http.StatusBadRequest, "kind_mismatch"},
+		{"tmdb:9", "tt0910000", http.StatusBadRequest, "kind_mismatch"},
+		{"tmdb:9", "https://www.themoviedb.org/tv/1366", http.StatusBadRequest, "kind_mismatch"},
 		{"tmdb:9", "https://www.themoviedb.org/movie/424242", http.StatusNotFound, "target_not_found"},
-		{"tmdb:404", "tt0111161", http.StatusNotFound, "not_found"},
+		{"tmdb:404", "tt0120000", http.StatusNotFound, "not_found"},
 	} {
 		status, body, _ := b.call(http.MethodPut, prefix+"/import-titles/nuvio/links", map[string]string{"key": c.key, "target": c.target})
 		if status != c.status || body["error"] != c.code {
@@ -204,7 +204,7 @@ func TestImportTitlesOfTheOwnAccount(t *testing.T) {
 	}{
 		{http.MethodGet, "/users/" + otherID + "/import-titles", nil},
 		{http.MethodGet, "/users/" + otherID + "/import-titles/nuvio", nil},
-		{http.MethodPut, "/users/" + otherID + "/import-titles/nuvio/links", map[string]string{"key": "tmdb:9", "target": "tt0111161"}},
+		{http.MethodPut, "/users/" + otherID + "/import-titles/nuvio/links", map[string]string{"key": "tmdb:9", "target": "tt0120000"}},
 		{http.MethodDelete, "/users/" + otherID + "/import-titles/nuvio/links", map[string]string{"key": "tmdb:9"}},
 	} {
 		if status, body, _ := member.call(c.method, c.path, c.body); status != http.StatusForbidden {

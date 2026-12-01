@@ -56,21 +56,21 @@ func TestPolyfinsDataContradictsIMDbIdentifiersOfAnotherTitle(t *testing.T) {
 	}
 }
 
-// TestAMovieIdentifierContradictsASeries checks tt2967286, a movie of
-// series 42509 (TMDB's 225745), against the series: TMDB finding it a
+// TestAMovieIdentifierContradictsASeries checks tt3000000, a movie of
+// series 42424 (TMDB's 225225), against the series: TMDB finding it a
 // movie, or a movie listed under it, contradicts it, whatever its TMDB
 // identifier; with neither, nothing does.
 func TestAMovieIdentifierContradictsASeries(t *testing.T) {
 	t.Parallel()
-	series := TitleRef{Episode: true, TMDB: 42509, Season: 1, Number: 1}
-	candidates := []string{"tt1910272", "tt2967286"}
+	series := TitleRef{Episode: true, TMDB: 42424, Season: 1, Number: 1}
+	candidates := []string{"tt1900000", "tt3000000"}
 	for _, variant := range []struct {
 		name          string
 		found, listed bool
 		want          map[string]bool
 	}{
-		{name: "found a movie", found: true, want: map[string]bool{"tt2967286": true}},
-		{name: "listed as a movie", listed: true, want: map[string]bool{"tt2967286": true}},
+		{name: "found a movie", found: true, want: map[string]bool{"tt3000000": true}},
+		{name: "listed as a movie", listed: true, want: map[string]bool{"tt3000000": true}},
 		{name: "known of nothing", want: map[string]bool{}},
 	} {
 		t.Run(variant.name, func(t *testing.T) {
@@ -80,10 +80,10 @@ func TestAMovieIdentifierContradictsASeries(t *testing.T) {
 				key = "k3y"
 			}
 			e, f := tmdbFallbackEnv(t, key)
-			f.finds["tt1910272"] = map[string]any{"tv_results": []any{map[string]any{"id": 42509}}}
-			f.finds["tt2967286"] = map[string]any{"movie_results": []any{map[string]any{"id": 225745}}}
+			f.finds["tt1900000"] = map[string]any{"tv_results": []any{map[string]any{"id": 42424}}}
+			f.finds["tt3000000"] = map[string]any{"movie_results": []any{map[string]any{"id": 225225}}}
 			if variant.listed {
-				meta := stremio.Meta{ID: "tt2967286", Type: "movie", Name: "The movie", TmdbID: "225745"}
+				meta := stremio.Meta{ID: "tt3000000", Type: "movie", Name: "The movie", TmdbID: "225225"}
 				if err := e.service.save(t.Context(), []record{{ID: itemID(titleKey(KindMovie, meta.ID)), Key: titleKey(KindMovie, meta.ID), Kind: KindMovie,
 					Meta: &meta}}); err != nil {
 					t.Fatal(err)

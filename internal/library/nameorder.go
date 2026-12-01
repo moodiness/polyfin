@@ -23,7 +23,7 @@ import (
 // Titles sort by their sort name, the one an administrator set or else
 // their name, without regard to case or accents, as playlists sort (see
 // foldName in package jellyfin): "Élan" sorts among the E. Articles count:
-// "The Hobbit" sorts under T unless its sort name is "Hobbit, The".
+// "The Hollow" sorts under T unless its sort name is "Hollow, The".
 
 // FoldName is what a title's sort name sorts by: lower case, without
 // accents or the spaces around it.

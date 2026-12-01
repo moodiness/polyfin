@@ -969,7 +969,7 @@ export default function UiGallery() {
               <ProgressBar
                 value={0.3677}
                 variant="playback"
-                label="Dune"
+                label="Mesa"
                 valueText="57 minutes of 2 hours 35"
               />
               <ProgressBar value={0.6} label="Task" />

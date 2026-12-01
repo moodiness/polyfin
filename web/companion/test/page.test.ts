@@ -64,8 +64,8 @@ describe('textOf', () => {
 
 describe('decodeText', () => {
   test('decodes named and numeric entities', () => {
-    assert.equal(decodeText('Schindler&apos;s List'), "Schindler's List")
-    assert.equal(decodeText('Tom &amp; Jerry &#38; &#x26; &quot;x&quot;'), 'Tom & Jerry & & "x"')
+    assert.equal(decodeText('Keeper&apos;s List'), "Keeper's List")
+    assert.equal(decodeText('Pip &amp; Tock &#38; &#x26; &quot;x&quot;'), 'Pip & Tock & & "x"')
     assert.equal(decodeText('&unknown; &#0;'), '&unknown; &#0;')
   })
 

@@ -20,19 +20,19 @@ func TestDescriptionsGiveTMDBAndTVDBIdentifiers(t *testing.T) {
 		name, meta, tmdb, tvdb string
 		fromMoviedb            bool
 	}{
-		{"a movie", `{"id":"tt0111161","imdb_id":"tt0111161","type":"movie","name":"The Shawshank Redemption","moviedb_id":278}`,
-			"278", "", true},
-		{"a series", `{"id":"tt0239195","imdb_id":"tt0239195","type":"series","name":"Survivor","moviedb_id":14658,"tvdb_id":76733,
-			"videos":[{"id":"tt0239195:0:1","season":0,"number":1,"episode":1,"tvdb_id":5582324}]}`, "14658", "76733", true},
-		{"identifiers as strings", `{"id":"tt0092455","type":"series","moviedb_id":"655","tvdb_id":"71470"}`, "655", "71470", true},
-		{"a TVDB identifier of null", `{"id":"tt6468322","type":"series","name":"Money Heist","moviedb_id":71446,"tvdb_id":null,
-			"videos":[{"id":"tt6468322:1:1","season":1,"episode":1,"number":1,"moviedb_id":2264480}]}`, "71446", "", true},
-		{"no TVDB identifier", `{"id":"tt0386676","type":"series","moviedb_id":2316}`, "2316", "", true},
-		{"a movie's TVDB identifier", `{"id":"tt10794054","type":"movie","moviedb_id":10,"tvdb_id":364390}`, "10", "", true},
-		// IT (1990): its TVDB identifier copied, which names another
+		{"a movie", `{"id":"tt0120000","imdb_id":"tt0120000","type":"movie","name":"The Quarry Letters","moviedb_id":313}`,
+			"313", "", true},
+		{"a series", `{"id":"tt0300000","imdb_id":"tt0300000","type":"series","name":"Reef Camp","moviedb_id":14141,"tvdb_id":76767,
+			"videos":[{"id":"tt0300000:0:1","season":0,"number":1,"episode":1,"tvdb_id":5555555}]}`, "14141", "76767", true},
+		{"identifiers as strings", `{"id":"tt0090000","type":"series","moviedb_id":"616","tvdb_id":"71477"}`, "616", "71477", true},
+		{"a TVDB identifier of null", `{"id":"tt6000000","type":"series","name":"Vault Run","moviedb_id":71411,"tvdb_id":null,
+			"videos":[{"id":"tt6000000:1:1","season":1,"episode":1,"number":1,"moviedb_id":2626262}]}`, "71411", "", true},
+		{"no TVDB identifier", `{"id":"tt0400000","type":"series","moviedb_id":2323}`, "2323", "", true},
+		{"a movie's TVDB identifier", `{"id":"tt11000000","type":"movie","moviedb_id":10,"tvdb_id":363636}`, "10", "", true},
+		// VEX (1990): its TVDB identifier copied, which names another
 		// series on TMDB.
-		{"a TVDB identifier copied", `{"id":"tt0099864","imdb_id":"tt0099864","type":"series","name":"IT","moviedb_id":113981,"tvdb_id":113981}`,
-			"", "113981", false},
+		{"a TVDB identifier copied", `{"id":"tt0100000","imdb_id":"tt0100000","type":"series","name":"VEX","moviedb_id":113311,"tvdb_id":113311}`,
+			"", "113311", false},
 		{"a TVDB identifier copied from _tvdbId", `{"id":"tt1","type":"series","moviedb_id":"7","_tvdbId":7}`, "", "7", false},
 		{"a TVDB identifier copied from the Stremio one", `{"id":"tvdb:8","type":"series","moviedb_id":8,"tvdb_id":9}`, "", "", false},
 		{"_tmdbId and _tvdbId win", `{"id":"tt2","type":"series","_tmdbId":"20","_tvdbId":21,"moviedb_id":22,"tvdb_id":23}`,
@@ -64,10 +64,10 @@ func TestDescribedIdentifiersAreKept(t *testing.T) {
 	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/catalog/movie/top.json":
-			_, _ = w.Write([]byte(`{"metas":[{"imdb_id":"tt37287335","id":"tt37287335","name":"Obsession","type":"movie","moviedb_id":1339713}]}`))
-		case "/meta/series/tt0239195.json":
-			_, _ = w.Write([]byte(`{"meta":{"id":"tt0239195","imdb_id":"tt0239195","type":"series","name":"Survivor","moviedb_id":14658,
-				"tvdb_id":76733}}`))
+			_, _ = w.Write([]byte(`{"metas":[{"imdb_id":"tt40000000","id":"tt40000000","name":"Fixation","type":"movie","moviedb_id":1313131}]}`))
+		case "/meta/series/tt0300000.json":
+			_, _ = w.Write([]byte(`{"meta":{"id":"tt0300000","imdb_id":"tt0300000","type":"series","name":"Reef Camp","moviedb_id":14141,
+				"tvdb_id":76767}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -76,24 +76,24 @@ func TestDescribedIdentifiersAreKept(t *testing.T) {
 	client := NewClient("test")
 	manifestURL := addon.URL + "/manifest.json"
 	metas, err := client.Catalog(t.Context(), manifestURL, "movie", "top", nil, false)
-	if err != nil || len(metas) != 1 || metas[0].TmdbID != "1339713" || !metas[0].TmdbFromMoviedb {
+	if err != nil || len(metas) != 1 || metas[0].TmdbID != "1313131" || !metas[0].TmdbFromMoviedb {
 		t.Fatalf("catalog: %v %+v", err, metas)
 	}
-	meta, err := client.Meta(t.Context(), manifestURL, "series", "tt0239195", false)
-	if err != nil || meta.TmdbID != "14658" || meta.TvdbID != "76733" || !meta.TmdbFromMoviedb {
+	meta, err := client.Meta(t.Context(), manifestURL, "series", "tt0300000", false)
+	if err != nil || meta.TmdbID != "14141" || meta.TvdbID != "76767" || !meta.TmdbFromMoviedb {
 		t.Fatalf("meta: %v %+v", err, meta)
 	}
 	encoded, err := json.Marshal(meta)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{`"_tmdbId":"14658"`, `"_tvdbId":"76733"`, `"_tmdbIdFromMoviedb":true`} {
+	for _, field := range []string{`"_tmdbId":"14141"`, `"_tvdbId":"76767"`, `"_tmdbIdFromMoviedb":true`} {
 		if !strings.Contains(string(encoded), field) {
 			t.Errorf("kept as %s, without %s", encoded, field)
 		}
 	}
 	var kept Meta
-	if err := json.Unmarshal(encoded, &kept); err != nil || kept.TmdbID != "14658" || kept.TvdbID != "76733" || !kept.TmdbFromMoviedb {
+	if err := json.Unmarshal(encoded, &kept); err != nil || kept.TmdbID != "14141" || kept.TvdbID != "76767" || !kept.TmdbFromMoviedb {
 		t.Errorf("read back: %v %+v", err, kept)
 	}
 }

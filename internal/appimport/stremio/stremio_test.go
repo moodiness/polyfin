@@ -292,7 +292,7 @@ func TestStremioFailingOrAnsweringOtherwiseIsTold(t *testing.T) {
 
 // The documented example of stremio-core's watched field: the episodes 1
 // to 5 of the first season, the fifth watched last.
-const documented = "tt2934286:1:5:5:eJyTZwAAAEAAIA=="
+const documented = "tt2900000:1:5:5:eJyTZwAAAEAAIA=="
 
 // season lists the videos of a series' episodes 1 to count of season.
 func season(series string, number, count int) []addon.Video {
@@ -307,7 +307,7 @@ func season(series string, number, count int) []addon.Video {
 func TestTheWatchedFieldIsReadAgainstTheEpisodesListedNow(t *testing.T) {
 	t.Parallel()
 	field, ok := parseWatched(documented)
-	if !ok || field.anchor != "tt2934286:1:5" || field.length != 5 || !slices.Equal(field.bits, []byte{0x1f, 0x00}) || !field.any() {
+	if !ok || field.anchor != "tt2900000:1:5" || field.length != 5 || !slices.Equal(field.bits, []byte{0x1f, 0x00}) || !field.any() {
 		t.Fatalf("%+v %v", field, ok)
 	}
 	if empty, ok := parseWatched("undefined:1:eJwDAAAAAAE="); !ok || empty.any() {
@@ -332,18 +332,18 @@ func TestTheWatchedFieldIsReadAgainstTheEpisodesListedNow(t *testing.T) {
 		}
 		return watched
 	}
-	first := season("tt2934286", 1, 8)
-	want := map[string]bool{"tt2934286:1:1": true, "tt2934286:1:2": true, "tt2934286:1:3": true, "tt2934286:1:4": true, "tt2934286:1:5": true}
+	first := season("tt2900000", 1, 8)
+	want := map[string]bool{"tt2900000:1:1": true, "tt2900000:1:2": true, "tt2900000:1:3": true, "tt2900000:1:4": true, "tt2900000:1:5": true}
 	if got := read(first); len(got) != 5 || !mapsEqual(got, want) {
 		t.Errorf("as written: %v", got)
 	}
 	// A special listed since, before the anchor: the bits move with it.
-	special := append([]addon.Video{{ID: "tt2934286:0:1", Season: 0, Episode: 1}}, first...)
+	special := append([]addon.Video{{ID: "tt2900000:0:1", Season: 0, Episode: 1}}, first...)
 	if got := read(special); !mapsEqual(got, want) {
 		t.Errorf("with a special: %v", got)
 	}
 	// An episode listed since after the anchor changes nothing before.
-	if got := read(append(slices.Clone(first), addon.Video{ID: "tt2934286:2:1", Season: 2, Episode: 1})); !mapsEqual(got, want) {
+	if got := read(append(slices.Clone(first), addon.Video{ID: "tt2900000:2:1", Season: 2, Episode: 1})); !mapsEqual(got, want) {
 		t.Errorf("with a new season: %v", got)
 	}
 	// Without the anchor, nothing can be read.
@@ -371,17 +371,17 @@ func TestAccountEpisodesFollowTheirAnchor(t *testing.T) {
 	f := stremiotest.New(t)
 	f.Set(func(f *stremiotest.Fake) {
 		f.Library = []any{
-			map[string]any{"_id": "tt2934286", "type": "series", "name": "Shifted", "removed": true, "temp": true,
+			map[string]any{"_id": "tt2900000", "type": "series", "name": "Shifted", "removed": true, "temp": true,
 				"state": map[string]any{"lastWatched": "2026-09-01T20:00:00.000Z", "watched": documented}},
 			map[string]any{"_id": "tt0300", "type": "series", "name": "Gone", "removed": false, "temp": false,
 				"state": map[string]any{"lastWatched": "2026-09-01T20:00:00.000Z", "watched": stremiotest.Watched("tt0300:1:2", 2, 0, 1)}},
 		}
 		f.Addons = []any{}
 	})
-	videos := append([]addon.Video{{ID: "tt2934286:1:0", Season: 1, Episode: 0, Released: "2025-01-01T00:00:00Z"}},
-		season("tt2934286", 1, 6)...)
+	videos := append([]addon.Video{{ID: "tt2900000:1:0", Season: 1, Episode: 0, Released: "2025-01-01T00:00:00Z"}},
+		season("tt2900000", 1, 6)...)
 	metas := stremiotest.Metas{
-		"tt2934286": {ID: "tt2934286", Type: "series", Videos: append(videos, videos[3])},
+		"tt2900000": {ID: "tt2900000", Type: "series", Videos: append(videos, videos[3])},
 		"tt0300":    {ID: "tt0300", Type: "series", Videos: season("tt0300", 1, 1)},
 	}
 	r := New(Options{Metas: metas, API: f.API, Link: f.Link})
@@ -392,7 +392,7 @@ func TestAccountEpisodesFollowTheirAnchor(t *testing.T) {
 	var played []int
 	byLabel := entries(t, account)
 	for label, e := range byLabel {
-		if label.ID == "tt2934286" && label.Kind == "episode" && e.Played {
+		if label.ID == "tt2900000" && label.Kind == "episode" && e.Played {
 			played = append(played, label.Episode)
 		}
 	}

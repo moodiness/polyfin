@@ -161,8 +161,8 @@ func TestOtherTitleReadsSeasonsEpisodesAndYears(t *testing.T) {
 		{"Some Movie", 0, 0, 2008, []string{"Server", "Some Movie (2019) [1080p]"}, "2019"},
 		// A year that is the title's, or after other words, or in a line not
 		// naming the movie, tells nothing.
-		{"1917", 0, 0, 2019, []string{"1917.2019.1080p.mkv"}, ""},
-		{"Space Odyssey 2001", 0, 0, 1968, []string{"Space.Odyssey.2001.1968.mkv"}, ""},
+		{"1907", 0, 0, 2019, []string{"1907.2019.1080p.mkv"}, ""},
+		{"Harbor Voyage 2001", 0, 0, 1968, []string{"Harbor.Voyage.2001.1968.mkv"}, ""},
 		{"Some Movie", 0, 0, 2008, []string{"Some.Movie.Remastered.2020.mkv"}, ""},
 		{"Some Movie", 0, 0, 2008, []string{"Un Film Traduit 1990 1080p"}, ""},
 		{"Some Movie", 0, 0, 0, []string{"Some.Movie.1985.mkv"}, ""},

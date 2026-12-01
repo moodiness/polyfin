@@ -26,7 +26,7 @@ export function ProgressBar({
 }: {
   /** From 0 to 1; clamped. */
   value: number
-  /** What progresses, for screen readers: "Dune, progress". */
+  /** What progresses, for screen readers: "Mesa, progress". */
   label: string
   /** The value in words: "57 minutes of 2 hours 35". Defaults to a percentage. */
   valueText?: string

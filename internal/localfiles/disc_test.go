@@ -216,12 +216,12 @@ func TestDiscsAtTheRootAndInShows(t *testing.T) {
 	}
 
 	shows, _ := e.folder(KindShows, map[string]int{
-		"The Lone Ranger/Season 01/The Lone Ranger - S01E01.mkv": 10,
-		"The Lone Ranger/Season 01/BDMV/STREAM/00000.m2ts":       100,
-		"The Lone Ranger/Season 01/BDMV/STREAM/00001.m2ts":       10,
-		"The Lone Ranger Disc 2/BDMV/STREAM/00000.m2ts":          100,
+		"The Prairie Ranger/Season 01/The Prairie Ranger - S01E01.mkv": 10,
+		"The Prairie Ranger/Season 01/BDMV/STREAM/00000.m2ts":          100,
+		"The Prairie Ranger/Season 01/BDMV/STREAM/00001.m2ts":          10,
+		"The Prairie Ranger Disc 2/BDMV/STREAM/00000.m2ts":             100,
 	})
-	if got := e.files(shows.ID); !maps.Equal(got, map[string]string{"The Lone Ranger/Season 01/The Lone Ranger - S01E01.mkv": "tt0041038"}) {
+	if got := e.files(shows.ID); !maps.Equal(got, map[string]string{"The Prairie Ranger/Season 01/The Prairie Ranger - S01E01.mkv": "tt0040000"}) {
 		t.Errorf("shows: %v", got)
 	}
 	if unmatched, total, err := e.service.Unmatched(t.Context(), shows.ID); err != nil || total != 0 {
@@ -269,7 +269,7 @@ func TestDiscsReplaceTheirStreamsOnUpgrade(t *testing.T) {
 	old("Movie (2001)/BDMV/STREAM/00000.m2ts", "", "", reasonUnreadableName)
 	old("Movie (2001)/BDMV/STREAM/00001.m2ts", "", "", reasonNotFound)
 	old("Movie (2001)/BDMV/STREAM/00002.m2ts", "tt0063350", byLink, "")
-	old("Nosferatu (1922)/BDMV/STREAM/00000.m2ts", "tt0100258", bySearch, "")
+	old("Nosferatu (1922)/BDMV/STREAM/00000.m2ts", "tt0110000", bySearch, "")
 	old("Nosferatu (1922)/BDMV/STREAM/00001.m2ts", "", "", reasonNotFound)
 	old("The General (1926)/BDMV/STREAM/00000.m2ts", "", "", reasonNotFound)
 	old("The General (1926)/BDMV/STREAM/00001.m2ts", "", "", reasonUnreadableName)

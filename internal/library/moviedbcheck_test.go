@@ -33,15 +33,15 @@ func describedSeries(id, name, released string, moviedb int) string {
 	return fmt.Sprintf(`{"id":%q,%s"type":"series","name":%q,"releaseInfo":%q,"moviedb_id":%d}`, id, imdb, name, released, moviedb)
 }
 
-// "IT" (1990), which a metadata addon describes with another show's TMDB
-// identifier (113981), and "The Last of Us", which it describes with one
-// TMDB does not know (502119); TMDB's are 19614 and 100088.
+// "VEX" (1990), which a metadata addon describes with another show's TMDB
+// identifier (113311), and "The Far Meadow", which it describes with one
+// TMDB does not know (505050); TMDB's are 19191 and 100100.
 var (
-	itMoviedb        = describedSeries("tt0099864", "IT", "1990", 113981)
-	lastOfUsUnknown  = describedSeries("tt3581920", "The Last of Us", "2023-", 502119)
-	lastOfUsRight    = describedSeries("tt3581920", "The Last of Us", "2023-", 100088)
-	itFoundOnTMDB    = map[string]any{"tv_results": []any{map[string]any{"id": 19614}}}
-	lastOfUsOnTMDB   = map[string]any{"tv_results": []any{map[string]any{"id": 100088}}}
+	vexMoviedb       = describedSeries("tt0100000", "VEX", "1990", 113311)
+	farMeadowUnknown = describedSeries("tt3600000", "The Far Meadow", "2023-", 505050)
+	farMeadowRight   = describedSeries("tt3600000", "The Far Meadow", "2023-", 100100)
+	vexFoundOnTMDB   = map[string]any{"tv_results": []any{map[string]any{"id": 19191}}}
+	farMeadowOnTMDB  = map[string]any{"tv_results": []any{map[string]any{"id": 100100}}}
 	moviedbCheckWait = time.Minute
 )
 
@@ -207,36 +207,36 @@ func (e moviedbEnv) holdMetaWrite(stremioID string) *testdb.Hold {
 		VALUES ($1, 'series', $2, '', '{}', now())`, installed[0].ID, stremioID)
 }
 
-// A moviedb_id that names another title on TMDB, as IT's names another
-// show, or none TMDB knows, as The Last of Us', is replaced by the one
+// A moviedb_id that names another title on TMDB, as VEX's names another
+// show, or none TMDB knows, as The Far Meadow', is replaced by the one
 // TMDB's find gives for the title's IMDb identifier, once the queue made
 // the check: on the title's page, in listings and in its stored preview,
 // which keeps its mark of moviedb_id. The verdict is kept, and the
 // replacement known right; each check costs one request.
 func TestWrongMoviedbIdentifiersAreReplacedByTMDBs(t *testing.T) {
 	t.Parallel()
-	e := newMoviedbEnv(t, "k3y", itMoviedb, lastOfUsUnknown)
-	e.tmdb.finds["tt0099864"] = itFoundOnTMDB
-	e.tmdb.finds["tt3581920"] = lastOfUsOnTMDB
+	e := newMoviedbEnv(t, "k3y", vexMoviedb, farMeadowUnknown)
+	e.tmdb.finds["tt0100000"] = vexFoundOnTMDB
+	e.tmdb.finds["tt3600000"] = farMeadowOnTMDB
 	e.listed()
 	e.settle()
 	// Each title is found once, and no external identifiers are asked; a
 	// corrected title's credits are asked by its new identifier, which
 	// this test does not count.
-	for _, imdb := range []string{"tt0099864", "tt3581920"} {
+	for _, imdb := range []string{"tt0100000", "tt3600000"} {
 		if got := e.tmdb.requests("/3/find/" + imdb); len(got) != 1 {
 			t.Errorf("TMDB was asked %v, want one find of %s", got, imdb)
 		}
 	}
 	for _, asked := range e.tmdb.requests("/3/tv/") {
-		if strings.Contains(asked, "/external_ids") || strings.HasPrefix(asked, "/3/tv/113981") || strings.HasPrefix(asked, "/3/tv/502119") {
+		if strings.Contains(asked, "/external_ids") || strings.HasPrefix(asked, "/3/tv/113311") || strings.HasPrefix(asked, "/3/tv/505050") {
 			t.Errorf("TMDB was asked %s, want nothing of the wrong identifiers", asked)
 		}
 	}
 	for _, title := range []struct {
 		id, name    string
 		addons, now int
-	}{{"tt0099864", "IT", 113981, 19614}, {"tt3581920", "The Last of Us", 502119, 100088}} {
+	}{{"tt0100000", "VEX", 113311, 19191}, {"tt3600000", "The Far Meadow", 505050, 100100}} {
 		now := fmt.Sprint(title.now)
 		e.shows(title.id, title.name, now)
 		if id, mark := e.stored(title.id); id != now || mark != "true" {
@@ -255,19 +255,19 @@ func TestWrongMoviedbIdentifiersAreReplacedByTMDBs(t *testing.T) {
 // known right.
 func TestARightMoviedbIdentifierIsKeptAfterOneRequest(t *testing.T) {
 	t.Parallel()
-	e := newMoviedbEnv(t, "k3y", lastOfUsRight)
-	e.tmdb.finds["tt3581920"] = lastOfUsOnTMDB
+	e := newMoviedbEnv(t, "k3y", farMeadowRight)
+	e.tmdb.finds["tt3600000"] = farMeadowOnTMDB
 	e.listed()
 	e.settle()
-	if got := e.tmdb.requests("/3/"); len(got) != 1 || !strings.HasPrefix(got[0], "/3/find/tt3581920?") {
+	if got := e.tmdb.requests("/3/"); len(got) != 1 || !strings.HasPrefix(got[0], "/3/find/tt3600000?") {
 		t.Errorf("TMDB was asked %v, want one find", got)
 	}
-	if got := e.verdict(100088, "tt3581920", 0); got != "right" {
+	if got := e.verdict(100100, "tt3600000", 0); got != "right" {
 		t.Errorf("verdict: %s, want right", got)
 	}
-	e.shows("tt3581920", "The Last of Us", "100088")
-	if id, mark := e.stored("tt3581920"); id != "100088" || mark != "true" {
-		t.Errorf("the preview stores TMDB %q (from moviedb_id %q), want 100088 (true)", id, mark)
+	e.shows("tt3600000", "The Far Meadow", "100100")
+	if id, mark := e.stored("tt3600000"); id != "100100" || mark != "true" {
+		t.Errorf("the preview stores TMDB %q (from moviedb_id %q), want 100100 (true)", id, mark)
 	}
 }
 
@@ -279,34 +279,34 @@ func TestMoviedbIdentifiersFindHasNoneOfAreJudgedByTheirIMDbIdentifier(t *testin
 	t.Parallel()
 	for _, test := range []struct {
 		name     string
-		external any // TMDB's external identifiers of 502119, nil for a 404
+		external any // TMDB's external identifiers of 505050, nil for a 404
 		verdict  string
 		shown    string
 	}{
 		{"unknown to TMDB", nil, "wrong", ""},
-		{"without an IMDb identifier", map[string]any{"id": 502119, "imdb_id": nil}, "right", "502119"},
-		{"of another IMDb identifier", map[string]any{"id": 502119, "imdb_id": "tt0000001"}, "wrong", ""},
+		{"without an IMDb identifier", map[string]any{"id": 505050, "imdb_id": nil}, "right", "505050"},
+		{"of another IMDb identifier", map[string]any{"id": 505050, "imdb_id": "tt0000001"}, "wrong", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			e := newMoviedbEnv(t, "k3y", lastOfUsUnknown)
+			e := newMoviedbEnv(t, "k3y", farMeadowUnknown)
 			if test.external != nil {
-				e.tmdb.answers["/tv/502119/external_ids"] = test.external
+				e.tmdb.answers["/tv/505050/external_ids"] = test.external
 			}
 			e.listed()
 			e.settle()
-			if got := e.verdict(502119, "tt3581920", 0); got != test.verdict {
+			if got := e.verdict(505050, "tt3600000", 0); got != test.verdict {
 				t.Errorf("verdict: %s, want %s", got, test.verdict)
 			}
-			e.shows("tt3581920", "The Last of Us", test.shown)
+			e.shows("tt3600000", "The Far Meadow", test.shown)
 			wantMark := "true"
 			if test.shown == "" {
 				wantMark = ""
 			}
-			if id, mark := e.stored("tt3581920"); id != test.shown || mark != wantMark {
+			if id, mark := e.stored("tt3600000"); id != test.shown || mark != wantMark {
 				t.Errorf("the preview stores TMDB %q (from moviedb_id %q), want %q (%q)", id, mark, test.shown, wantMark)
 			}
-			if find, external := e.tmdb.requests("/3/find/"), e.tmdb.requests("/3/tv/502119/external_ids"); len(find) != 1 || len(external) != 1 {
+			if find, external := e.tmdb.requests("/3/find/"), e.tmdb.requests("/3/tv/505050/external_ids"); len(find) != 1 || len(external) != 1 {
 				t.Errorf("TMDB was asked find %v and external identifiers %v, want each once", find, external)
 			}
 		})
@@ -354,43 +354,43 @@ func TestMoviedbIdentifiersOfTitlesWithoutIMDbAreJudgedByTheirYear(t *testing.T)
 // description, which the next page described again shows.
 func TestAnotherMoviedbIdentifierIsCheckedAnew(t *testing.T) {
 	t.Parallel()
-	e := newMoviedbEnv(t, "k3y", itMoviedb)
-	e.tmdb.finds["tt0099864"] = itFoundOnTMDB
+	e := newMoviedbEnv(t, "k3y", vexMoviedb)
+	e.tmdb.finds["tt0100000"] = vexFoundOnTMDB
 	e.listed()
 	e.settle()
-	if got := e.verdict(113981, "tt0099864", 0); got != "wrong, replaced by 19614" {
-		t.Errorf("the first moviedb_id 113981: %s, want wrong, replaced by 19614", got)
+	if got := e.verdict(113311, "tt0100000", 0); got != "wrong, replaced by 19191" {
+		t.Errorf("the first moviedb_id 113311: %s, want wrong, replaced by 19191", got)
 	}
 
-	e.describe(describedSeries("tt0099864", "IT", "1990", 1000))
-	if got := e.item("tt0099864").ProviderIDs["Tmdb"]; got != "1000" {
-		t.Errorf("IT's page shows TMDB %q before 1000 is checked, want 1000", got)
+	e.describe(describedSeries("tt0100000", "VEX", "1990", 1000))
+	if got := e.item("tt0100000").ProviderIDs["Tmdb"]; got != "1000" {
+		t.Errorf("VEX's page shows TMDB %q before 1000 is checked, want 1000", got)
 	}
 	e.settle()
-	if got := e.verdict(1000, "tt0099864", 0); got != "wrong, replaced by 19614" {
-		t.Errorf("the later moviedb_id 1000: %s, want wrong, replaced by 19614", got)
+	if got := e.verdict(1000, "tt0100000", 0); got != "wrong, replaced by 19191" {
+		t.Errorf("the later moviedb_id 1000: %s, want wrong, replaced by 19191", got)
 	}
 
 	asked := len(e.tmdb.requests("/3/"))
-	e.describe(describedSeries("tt0099864", "IT", "1990", 19614))
-	e.shows("tt0099864", "IT", "19614")
+	e.describe(describedSeries("tt0100000", "VEX", "1990", 19191))
+	e.shows("tt0100000", "VEX", "19191")
 	e.settle()
 	if got := e.tmdb.requests("/3/"); len(got) != asked {
 		t.Errorf("TMDB was asked %v, want nothing more after the first %d", got[asked:], asked)
 	}
 	if got := e.checks(); got != 3 {
-		t.Errorf("%d verdicts kept, want 3 (113981, 1000 and 19614)", got)
+		t.Errorf("%d verdicts kept, want 3 (113311, 1000 and 19191)", got)
 	}
 	described := 0
 	e.addon.mu.Lock()
 	defer e.addon.mu.Unlock()
 	for _, asked := range e.addon.requests {
-		if asked == "meta/series/tt0099864" {
+		if asked == "meta/series/tt0100000" {
 			described++
 		}
 	}
 	if described != 2 {
-		t.Errorf("the addon described IT %d times, want twice (with 1000, then 19614)", described)
+		t.Errorf("the addon described VEX %d times, want twice (with 1000, then 19191)", described)
 	}
 }
 
@@ -404,25 +404,25 @@ func TestAnotherMoviedbIdentifierIsCheckedAnew(t *testing.T) {
 // kept with the wrong identifier.
 func TestAVerdictReachesADescriptionKeptSlowly(t *testing.T) {
 	t.Parallel()
-	it := itemID(titleKey(KindSeries, "tt0099864"))
+	it := itemID(titleKey(KindSeries, "tt0100000"))
 	for _, test := range []struct {
 		name      string
 		meanwhile bool   // whether a page checks 1000 while the description waits
 		shown     string // the TMDB identifier the page opened then shows
-		described int    // how many times the addon describes IT
+		described int    // how many times the addon describes VEX
 	}{
 		{"checked once kept", false, "1000", 2},
-		{"checked meanwhile", true, "19614", 1},
+		{"checked meanwhile", true, "19191", 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			e := newMoviedbEnv(t, "k3y", itMoviedb)
-			e.tmdb.finds["tt0099864"] = itFoundOnTMDB
+			e := newMoviedbEnv(t, "k3y", vexMoviedb)
+			e.tmdb.finds["tt0100000"] = vexFoundOnTMDB
 			e.listed()
 			e.settle()
-			e.describe(describedSeries("tt0099864", "IT", "1990", 1000))
+			e.describe(describedSeries("tt0100000", "VEX", "1990", 1000))
 
-			hold := e.holdMetaWrite("tt0099864")
+			hold := e.holdMetaWrite("tt0100000")
 			var page Item
 			opened := make(chan error, 1)
 			go func() {
@@ -430,12 +430,12 @@ func TestAVerdictReachesADescriptionKeptSlowly(t *testing.T) {
 				page, err = e.service.Item(t.Context(), e.admin, it)
 				opened <- err
 			}()
-			// IT's description waits for the database, unless the page
+			// VEX's description waits for the database, unless the page
 			// answered without keeping one.
 			hold.AwaitWaiting(func(waiting int) bool { return waiting > 0 || len(opened) > 0 })
 			if test.meanwhile {
 				e.service.AwaitTitleCredits(t.Context(), Item{ID: it, Kind: KindSeries, TMDBFromMoviedb: true,
-					ProviderIDs: map[string]string{"Imdb": "tt0099864", "Tmdb": "1000"}})
+					ProviderIDs: map[string]string{"Imdb": "tt0100000", "Tmdb": "1000"}})
 			}
 			// What was queued until now ends while the description waits.
 			e.settle()
@@ -444,17 +444,17 @@ func TestAVerdictReachesADescriptionKeptSlowly(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got := page.ProviderIDs["Tmdb"]; got != test.shown {
-				t.Errorf("IT's page shows TMDB %q, want %s", got, test.shown)
+				t.Errorf("VEX's page shows TMDB %q, want %s", got, test.shown)
 			}
 			e.settle()
-			if got := e.verdict(1000, "tt0099864", 0); got != "wrong, replaced by 19614" {
-				t.Errorf("moviedb_id 1000: %s, want wrong, replaced by 19614", got)
+			if got := e.verdict(1000, "tt0100000", 0); got != "wrong, replaced by 19191" {
+				t.Errorf("moviedb_id 1000: %s, want wrong, replaced by 19191", got)
 			}
 
-			e.describe(describedSeries("tt0099864", "IT", "1990", 19614))
-			e.shows("tt0099864", "IT", "19614")
-			if got := requestsTo(e.addon, "meta/series/tt0099864"); got != test.described {
-				t.Errorf("the addon described IT %d times, want %d", got, test.described)
+			e.describe(describedSeries("tt0100000", "VEX", "1990", 19191))
+			e.shows("tt0100000", "VEX", "19191")
+			if got := requestsTo(e.addon, "meta/series/tt0100000"); got != test.described {
+				t.Errorf("the addon described VEX %d times, want %d", got, test.described)
 			}
 		})
 	}
@@ -465,10 +465,10 @@ func TestAVerdictReachesADescriptionKeptSlowly(t *testing.T) {
 // addon's identifier.
 func TestMoviedbIdentifiersAreNotCheckedWithoutAKey(t *testing.T) {
 	t.Parallel()
-	e := newMoviedbEnv(t, "", itMoviedb)
-	e.tmdb.finds["tt0099864"] = itFoundOnTMDB
+	e := newMoviedbEnv(t, "", vexMoviedb)
+	e.tmdb.finds["tt0100000"] = vexFoundOnTMDB
 	e.listed()
-	e.service.AwaitTitleCredits(e.t.Context(), e.item("tt0099864"))
+	e.service.AwaitTitleCredits(e.t.Context(), e.item("tt0100000"))
 	e.settle()
 	if got := e.tmdb.requests("/"); len(got) != 0 {
 		t.Errorf("TMDB was asked %v, want nothing", got)
@@ -476,9 +476,9 @@ func TestMoviedbIdentifiersAreNotCheckedWithoutAKey(t *testing.T) {
 	if got := e.checks(); got != 0 {
 		t.Errorf("%d verdicts kept, want none", got)
 	}
-	e.shows("tt0099864", "IT", "113981")
-	if id, mark := e.stored("tt0099864"); id != "113981" || mark != "true" {
-		t.Errorf("the preview stores TMDB %q (from moviedb_id %q), want 113981 (true)", id, mark)
+	e.shows("tt0100000", "VEX", "113311")
+	if id, mark := e.stored("tt0100000"); id != "113311" || mark != "true" {
+		t.Errorf("the preview stores TMDB %q (from moviedb_id %q), want 113311 (true)", id, mark)
 	}
 }
 
@@ -486,23 +486,23 @@ func TestMoviedbIdentifiersAreNotCheckedWithoutAKey(t *testing.T) {
 // shows the identifier set, while the others are checked.
 func TestAnEditedTMDBIdentifierIsNotChecked(t *testing.T) {
 	t.Parallel()
-	e := newMoviedbEnv(t, "k3y", itMoviedb, lastOfUsUnknown)
-	e.tmdb.finds["tt0099864"] = itFoundOnTMDB
-	e.tmdb.finds["tt3581920"] = lastOfUsOnTMDB
-	editIDs(t, e.service, KindSeries, described(t, itMoviedb)[0], new("1234"), nil)
+	e := newMoviedbEnv(t, "k3y", vexMoviedb, farMeadowUnknown)
+	e.tmdb.finds["tt0100000"] = vexFoundOnTMDB
+	e.tmdb.finds["tt3600000"] = farMeadowOnTMDB
+	editIDs(t, e.service, KindSeries, described(t, vexMoviedb)[0], new("1234"), nil)
 	e.listed()
-	e.service.AwaitTitleCredits(e.t.Context(), e.item("tt0099864"))
+	e.service.AwaitTitleCredits(e.t.Context(), e.item("tt0100000"))
 	e.settle()
 	for _, asked := range e.tmdb.requests("/") {
-		if strings.Contains(asked, "tt0099864") || strings.Contains(asked, "113981") {
+		if strings.Contains(asked, "tt0100000") || strings.Contains(asked, "113311") {
 			t.Errorf("TMDB was asked %s about the edited title", asked)
 		}
 	}
-	if got := e.verdict(113981, "tt0099864", 0); got != "none" {
-		t.Errorf("IT's moviedb_id: %s, want none", got)
+	if got := e.verdict(113311, "tt0100000", 0); got != "none" {
+		t.Errorf("VEX's moviedb_id: %s, want none", got)
 	}
-	e.shows("tt0099864", "IT", "1234")
-	e.shows("tt3581920", "The Last of Us", "100088")
+	e.shows("tt0100000", "VEX", "1234")
+	e.shows("tt3600000", "The Far Meadow", "100100")
 }
 
 // The pass reads the overrides before its rows hold a connection: on a

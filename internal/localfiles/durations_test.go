@@ -44,7 +44,7 @@ func TestScansProbeLengths(t *testing.T) {
 	movie(t, ffmpeg, filepath.Join(movies, "Nosferatu (1922)/Nosferatu (1922).mkv"), 3)
 	movie(t, ffmpeg, filepath.Join(movies, "Some Movie (2019)/Some Movie (2019).mkv"), 3)
 	write(t, filepath.Join(movies, "Broken (2020)/Broken (2020).mkv"), 1000)
-	movie(t, ffmpeg, filepath.Join(shows, "The Cisco Kid/Season 01/The Cisco Kid S01E02.mkv"), 3)
+	movie(t, ffmpeg, filepath.Join(shows, "The Canyon Kid/Season 01/The Canyon Kid S01E02.mkv"), 3)
 	movie(t, ffmpeg, filepath.Join(shows, "Paper Lanterns/Season 01/Paper Lanterns S01E01.mkv"), 3)
 	add := func(kind, dir string) accounts.ID {
 		t.Helper()
@@ -59,7 +59,7 @@ func TestScansProbeLengths(t *testing.T) {
 	if got := e.files(moviesID)["Nosferatu (1922)/Nosferatu (1922).mkv"]; got != "tt0013442" {
 		t.Fatalf("the movie: %s", got)
 	}
-	if got := e.files(showsID)["The Cisco Kid/Season 01/The Cisco Kid S01E02.mkv"]; got != "tt0042084" {
+	if got := e.files(showsID)["The Canyon Kid/Season 01/The Canyon Kid S01E02.mkv"]; got != "tt0050000" {
 		t.Fatalf("the show: %s", got)
 	}
 	plainOf := func(id accounts.ID, rel string) string {
@@ -75,11 +75,11 @@ func TestScansProbeLengths(t *testing.T) {
 	lanterns := plainOf(showsID, "Paper Lanterns/Season 01/Paper Lanterns S01E01.mkv")
 	check := func(when string, someLength int) {
 		t.Helper()
-		titles, err := e.service.TitleDurations(t.Context(), []string{"tt0013442", someMovie, broken, "tt0042084", lanterns, "tt0063350"})
+		titles, err := e.service.TitleDurations(t.Context(), []string{"tt0013442", someMovie, broken, "tt0050000", lanterns, "tt0063350"})
 		if err != nil || len(titles) != 2 || !about(titles["tt0013442"], 3) || !about(titles[someMovie], someLength) {
 			t.Fatalf("%s: the movies' lengths: %v %v", when, titles, err)
 		}
-		for show, episode := range map[string][2]int{"tt0042084": {1, 2}, lanterns: {1, 1}} {
+		for show, episode := range map[string][2]int{"tt0050000": {1, 2}, lanterns: {1, 1}} {
 			episodes, err := e.service.EpisodeDurations(t.Context(), show)
 			if err != nil || len(episodes) != 1 || !about(episodes[episode], 3) {
 				t.Fatalf("%s: the episodes' lengths of %s: %v %v", when, show, episodes, err)

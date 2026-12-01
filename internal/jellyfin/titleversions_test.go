@@ -65,7 +65,7 @@ func newVersionsProvider(t *testing.T) *versionsProvider {
 		return result
 	}
 	episode := func(id string, number any, title string) map[string]any {
-		return map[string]any{"id": id, "episode_num": number, "season": 1, "title": "Severance - " + title, "container_extension": "mkv"}
+		return map[string]any{"id": id, "episode_num": number, "season": 1, "title": "Quiet Floor - " + title, "container_extension": "mkv"}
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
@@ -83,19 +83,19 @@ func newVersionsProvider(t *testing.T) *versionsProvider {
 			answer = []any{map[string]any{"category_id": "3", "category_name": "4K Series"}, map[string]any{"category_id": "4", "category_name": "Series"}}
 		case "get_vod_streams":
 			answer = listed(
-				map[string]any{"name": "EN - Dune (2021) 4K", "stream_id": "51", "category_id": "1", "container_extension": "mkv", "added": "1700000300",
-					"tmdb": "438631"},
-				map[string]any{"name": "EN - Dune (2021) FHD", "stream_id": "52", "category_id": "2", "container_extension": "mp4", "added": "1700000200",
-					"tmdb": "438631"},
-				map[string]any{"name": "EN - Arrival (2016)", "stream_id": "53", "category_id": "2", "container_extension": "mkv", "added": "1700000100",
-					"tmdb": "329865"},
-				map[string]any{"name": "EN - Dune (2021) HD", "stream_id": "54", "category_id": "2", "container_extension": "mkv", "added": "1700000050",
-					"tmdb": "438631"})
+				map[string]any{"name": "EN - Mesa (2021) 4K", "stream_id": "51", "category_id": "1", "container_extension": "mkv", "added": "1700000300",
+					"tmdb": "434343"},
+				map[string]any{"name": "EN - Mesa (2021) FHD", "stream_id": "52", "category_id": "2", "container_extension": "mp4", "added": "1700000200",
+					"tmdb": "434343"},
+				map[string]any{"name": "EN - Landfall (2016)", "stream_id": "53", "category_id": "2", "container_extension": "mkv", "added": "1700000100",
+					"tmdb": "323232"},
+				map[string]any{"name": "EN - Mesa (2021) HD", "stream_id": "54", "category_id": "2", "container_extension": "mkv", "added": "1700000050",
+					"tmdb": "434343"})
 		case "get_series":
 			answer = listed(
-				map[string]any{"name": "Severance 4K", "series_id": "81", "category_id": "3", "tmdb": "95396", "last_modified": "1"},
-				map[string]any{"name": "Severance", "series_id": "82", "category_id": "4", "tmdb": "95396", "last_modified": "1"},
-				map[string]any{"name": "Severance HD", "series_id": "83", "category_id": "4", "tmdb": "95396", "last_modified": "1"})
+				map[string]any{"name": "Quiet Floor 4K", "series_id": "81", "category_id": "3", "tmdb": "95959", "last_modified": "1"},
+				map[string]any{"name": "Quiet Floor", "series_id": "82", "category_id": "4", "tmdb": "95959", "last_modified": "1"},
+				map[string]any{"name": "Quiet Floor HD", "series_id": "83", "category_id": "4", "tmdb": "95959", "last_modified": "1"})
 		case "get_series_info":
 			episodes := []any{episode("8101", 1, "S01E01 - Good News"), episode("8102", 2, "S01E02 - Half Loop")}
 			switch query.Get("series_id") {
@@ -245,7 +245,7 @@ func TestIPTVTitlesOfOneTMDBIDAreVersionsOfOneTitle(t *testing.T) {
 		stremioIDs[id] = "polyfin-iptv:" + v.source.String() + ":" + id
 	}
 	dune4K := library.TitleItemID(library.KindMovie, stremioIDs["vod:51"]).String()
-	duneFHD := library.TitleItemID(library.KindMovie, stremioIDs["vod:52"]).String()
+	mesaFHD := library.TitleItemID(library.KindMovie, stremioIDs["vod:52"]).String()
 	show4K := library.TitleItemID(library.KindSeries, stremioIDs["series:81"]).String()
 	show := library.TitleItemID(library.KindSeries, stremioIDs["series:82"]).String()
 	firstEpisodes, secondEpisodes := v.episodes(t, show4K), v.episodes(t, show)
@@ -253,7 +253,7 @@ func TestIPTVTitlesOfOneTMDBIDAreVersionsOfOneTitle(t *testing.T) {
 		t.Fatalf("episodes before: %d and %d", len(firstEpisodes), len(secondEpisodes))
 	}
 	at := time.Date(2026, 11, 20, 20, 0, 0, 0, time.UTC)
-	v.change(t, duneFHD, func(d *userdata.Data) { d.MarkPlayed(&at, at); d.Favorite = true; d.Rating = new(8.0) })
+	v.change(t, mesaFHD, func(d *userdata.Data) { d.MarkPlayed(&at, at); d.Favorite = true; d.Rating = new(8.0) })
 	v.change(t, show, func(d *userdata.Data) { d.Favorite = true })
 	v.change(t, firstEpisodes["1x1"].Id, func(d *userdata.Data) { d.MarkPlayed(&at, at) })
 	v.change(t, secondEpisodes["1x2"].Id, func(d *userdata.Data) { d.Position, d.Runtime, d.LastPlayed = 10*time.Minute, time.Hour, &at })
@@ -261,11 +261,11 @@ func TestIPTVTitlesOfOneTMDBIDAreVersionsOfOneTitle(t *testing.T) {
 
 	v.group(t, true)
 	movies, total = v.list(t, "movies")
-	if _, ok := movies[dune4K]; total != 2 || len(movies) != 2 || !ok || movies[dune4K].Name != "Dune" {
+	if _, ok := movies[dune4K]; total != 2 || len(movies) != 2 || !ok || movies[dune4K].Name != "Mesa" {
 		t.Fatalf("movies grouped: %d %+v", total, movies)
 	}
 	var found QueryResult
-	v.s.get(t, "/Items?Recursive=true&IncludeItemTypes=Movie&searchTerm=dune", v.token, &found)
+	v.s.get(t, "/Items?Recursive=true&IncludeItemTypes=Movie&searchTerm=mesa", v.token, &found)
 	if len(found.Items) != 1 || found.Items[0].Id != dune4K {
 		t.Errorf("search: %+v", found.Items)
 	}
@@ -277,7 +277,7 @@ func TestIPTVTitlesOfOneTMDBIDAreVersionsOfOneTitle(t *testing.T) {
 		!strings.Contains(names[0], "4K · 4K Movies") || !strings.Contains(names[1], "FHD · Movies") {
 		t.Errorf("the movie's versions: %q %q", addresses, names)
 	}
-	if opened := v.open(t, duneFHD); opened.Id != dune4K {
+	if opened := v.open(t, mesaFHD); opened.Id != dune4K {
 		t.Errorf("the former entry opens as %s %q, not the title", opened.Id, opened.Name)
 	}
 
@@ -323,8 +323,8 @@ func TestIPTVTitleVersionsOutliveTheirFirstEntry(t *testing.T) {
 	v.provider.restore("54", "83")
 	stremio := func(id string) string { return "polyfin-iptv:" + v.source.String() + ":" + id }
 	dune4K := library.TitleItemID(library.KindMovie, stremio("vod:51")).String()
-	duneFHD := library.TitleItemID(library.KindMovie, stremio("vod:52")).String()
-	duneHD := library.TitleItemID(library.KindMovie, stremio("vod:54")).String()
+	mesaFHD := library.TitleItemID(library.KindMovie, stremio("vod:52")).String()
+	mesaHD := library.TitleItemID(library.KindMovie, stremio("vod:54")).String()
 	show4K := library.TitleItemID(library.KindSeries, stremio("series:81")).String()
 	show := library.TitleItemID(library.KindSeries, stremio("series:82")).String()
 	if err := v.s.iptv.Refresh(t.Context(), addons.Shared(), v.source, false); err != nil {
@@ -348,7 +348,7 @@ func TestIPTVTitleVersionsOutliveTheirFirstEntry(t *testing.T) {
 		t.Errorf("split: %+v %+v %+v", first["1x2"].UserData, second["1x3"].UserData, second["1x2"].UserData)
 	}
 	movies, total := v.list(t, "movies")
-	if _, ok := movies[duneFHD]; total != 4 || !ok || !movies[dune4K].UserData.Played {
+	if _, ok := movies[mesaFHD]; total != 4 || !ok || !movies[dune4K].UserData.Played {
 		t.Errorf("movies split: %d %+v", total, movies)
 	}
 
@@ -383,7 +383,7 @@ func TestIPTVTitleVersionsOutliveTheirFirstEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	movies, total = v.list(t, "movies")
-	if _, grouped := movies[dune4K]; grouped || total != 3 || !movies[duneFHD].UserData.Played || movies[duneHD].UserData.Played {
+	if _, grouped := movies[dune4K]; grouped || total != 3 || !movies[mesaFHD].UserData.Played || movies[mesaHD].UserData.Played {
 		t.Errorf("the entry kept apart: %d %+v", total, movies)
 	}
 	_, _, entries, err = v.s.iptv.TitleEntries(t.Context(), stremio("vod:52"))
@@ -393,7 +393,7 @@ func TestIPTVTitleVersionsOutliveTheirFirstEntry(t *testing.T) {
 	if err := v.s.iptv.KeepApart(t.Context(), v.source, "movie", "52", false); err != nil {
 		t.Fatal(err)
 	}
-	if movies, _ = v.list(t, "movies"); len(movies) != 2 || movies[duneFHD].Name != "Dune" || !movies[duneFHD].UserData.Played {
+	if movies, _ = v.list(t, "movies"); len(movies) != 2 || movies[mesaFHD].Name != "Mesa" || !movies[mesaFHD].UserData.Played {
 		t.Errorf("the two entries left grouped again: %+v", movies)
 	}
 	if opened := v.open(t, show); opened.Id != show4K {

@@ -30,9 +30,9 @@ func editIDs(t *testing.T, s *Service, kind Kind, meta stremio.Meta, tmdbID, tvd
 func TestEditedIdentifiersWinOverEverySource(t *testing.T) {
 	t.Parallel()
 	metas := map[Kind][]stremio.Meta{
-		KindMovie: {{ID: "tt0111161", Type: "movie", ImdbID: "tt0111161", TmdbID: "278", TmdbFromMoviedb: true}},
-		KindSeries: {{ID: "tt0239195", Type: "series", ImdbID: "tt0239195", TmdbID: "14658", TvdbID: "76733"},
-			{ID: "tmdb:1399", Type: "series", TvdbID: "121361"}, {ID: "tvdb:81189", Type: "series", TmdbID: "1396"}},
+		KindMovie: {{ID: "tt0120000", Type: "movie", ImdbID: "tt0120000", TmdbID: "313", TmdbFromMoviedb: true}},
+		KindSeries: {{ID: "tt0300000", Type: "series", ImdbID: "tt0300000", TmdbID: "14141", TvdbID: "76767"},
+			{ID: "tmdb:1377", Type: "series", TvdbID: "121212"}, {ID: "tvdb:81818", Type: "series", TmdbID: "1366"}},
 	}
 	edits := map[Kind]Overrides{KindMovie: {TmdbID: new("680")}, KindSeries: {TmdbID: new("1400"), TvdbID: new("900")}}
 	set := &overrideSet{fields: map[accounts.ID]Overrides{}}
@@ -44,10 +44,10 @@ func TestEditedIdentifiersWinOverEverySource(t *testing.T) {
 	s := &Service{}
 	s.overrides.Store(set)
 	want := map[string]string{
-		"tt0111161":  "map[Imdb:tt0111161 Tmdb:680]",
-		"tt0239195":  "map[Imdb:tt0239195 Tmdb:1400 Tvdb:900]",
-		"tmdb:1399":  "map[Tmdb:1399 Tvdb:900]",
-		"tvdb:81189": "map[Tmdb:1400 Tvdb:81189]",
+		"tt0120000":  "map[Imdb:tt0120000 Tmdb:680]",
+		"tt0300000":  "map[Imdb:tt0300000 Tmdb:1400 Tvdb:900]",
+		"tmdb:1377":  "map[Tmdb:1377 Tvdb:900]",
+		"tvdb:81818": "map[Tmdb:1400 Tvdb:81818]",
 	}
 	for kind, list := range metas {
 		for _, meta := range list {
@@ -78,12 +78,12 @@ func TestEditedIdentifiersWinOverEverySource(t *testing.T) {
 // a "tmdb:" or "tvdb:" title and an episode's identifiers change nothing.
 func TestEditsKeepOnlyIdentifiersOtherThanTheSources(t *testing.T) {
 	t.Parallel()
-	movie := Item{Kind: KindMovie, StremioID: "tt0111161", ProviderIDs: map[string]string{"Imdb": "tt0111161", "Tmdb": "278"}}
-	series := Item{Kind: KindSeries, StremioID: "tt0239195", ProviderIDs: map[string]string{"Tmdb": "1400", "Tvdb": "900"},
-		sourceIDs: map[string]string{"Tmdb": "14658", "Tvdb": "76733"}}
-	byTMDB := Item{Kind: KindSeries, StremioID: "tmdb:1399", ProviderIDs: map[string]string{"Tmdb": "1399"}}
-	byTVDB := Item{Kind: KindSeries, StremioID: "tvdb:81189", ProviderIDs: map[string]string{"Tvdb": "81189"}}
-	episode := Item{Kind: KindEpisode, StremioID: "tt0239195:1:1"}
+	movie := Item{Kind: KindMovie, StremioID: "tt0120000", ProviderIDs: map[string]string{"Imdb": "tt0120000", "Tmdb": "313"}}
+	series := Item{Kind: KindSeries, StremioID: "tt0300000", ProviderIDs: map[string]string{"Tmdb": "1400", "Tvdb": "900"},
+		sourceIDs: map[string]string{"Tmdb": "14141", "Tvdb": "76767"}}
+	byTMDB := Item{Kind: KindSeries, StremioID: "tmdb:1377", ProviderIDs: map[string]string{"Tmdb": "1377"}}
+	byTVDB := Item{Kind: KindSeries, StremioID: "tvdb:81818", ProviderIDs: map[string]string{"Tvdb": "81818"}}
+	episode := Item{Kind: KindEpisode, StremioID: "tt0300000:1:1"}
 	current := Overrides{TmdbID: new("1400"), TvdbID: new("900")}
 	show := func(value *string) string {
 		if value == nil {
@@ -98,9 +98,9 @@ func TestEditsKeepOnlyIdentifiersOtherThanTheSources(t *testing.T) {
 		want       string
 	}{
 		{"typed", movie, new(" 0680 "), nil, "680 -"},
-		{"the source's", movie, new("278"), nil, "- -"},
+		{"the source's", movie, new("313"), nil, "- -"},
 		{"empty", series, new(""), new(" "), "- -"},
-		{"the source's of an edited series", series, new("14658"), new("76733"), "- -"},
+		{"the source's of an edited series", series, new("14141"), new("76767"), "- -"},
 		{"not sent", series, nil, nil, "1400 900"},
 		{"the shown edit", series, new("1400"), new("900"), "1400 900"},
 		{"changed", series, new("1401"), new("901"), "1401 901"},
@@ -117,7 +117,7 @@ func TestEditsKeepOnlyIdentifiersOtherThanTheSources(t *testing.T) {
 		if c.base.Kind == KindMovie {
 			kept.TvdbID = nil
 		}
-		if c.base.Kind != KindSeries || c.base.StremioID != "tt0239195" {
+		if c.base.Kind != KindSeries || c.base.StremioID != "tt0300000" {
 			kept = Overrides{}
 		}
 		got := (Overrides{TmdbID: c.tmdb, TvdbID: c.tvdb}).against(c.base, kept)
@@ -132,9 +132,9 @@ func TestEditsKeepOnlyIdentifiersOtherThanTheSources(t *testing.T) {
 func TestImportsFindTitlesByTheirEditedIdentifiers(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	metas := described(t, shawshankDescribed, survivorDescribed)
+	metas := described(t, quarryDescribed, reefCampDescribed)
 	savedTitles(t, e, metas...)
-	shawshank, survivor := "movie|tt0111161", "series|tt0239195"
+	quarry, reefCamp := "movie|tt0120000", "series|tt0300000"
 	resolved := func(refs ...TitleRef) []string {
 		t.Helper()
 		got, err := e.service.Resolve(t.Context(), refs)
@@ -145,7 +145,7 @@ func TestImportsFindTitlesByTheirEditedIdentifiers(t *testing.T) {
 		for i, targets := range got {
 			key := ""
 			for _, target := range targets {
-				for _, k := range []string{shawshank, survivor} {
+				for _, k := range []string{quarry, reefCamp} {
 					if target.ID == itemID(k) {
 						key = k
 					}
@@ -158,26 +158,26 @@ func TestImportsFindTitlesByTheirEditedIdentifiers(t *testing.T) {
 		}
 		return keys
 	}
-	refs := []TitleRef{{TMDB: 680}, {TMDB: 278}, {Series: true, TMDB: 1400}, {Series: true, TMDB: 14658}, {Series: true, TVDB: 900},
-		{Series: true, TVDB: 76733}}
-	if got := resolved(refs...); !slices.Equal(got, []string{"", shawshank, "", survivor, "", survivor}) {
+	refs := []TitleRef{{TMDB: 680}, {TMDB: 313}, {Series: true, TMDB: 1400}, {Series: true, TMDB: 14141}, {Series: true, TVDB: 900},
+		{Series: true, TVDB: 76767}}
+	if got := resolved(refs...); !slices.Equal(got, []string{"", quarry, "", reefCamp, "", reefCamp}) {
 		t.Fatalf("before the edits: %q", got)
 	}
 	editIDs(t, e.service, KindMovie, metas[0], new("680"), nil)
 	editIDs(t, e.service, KindSeries, metas[1], new("1400"), new("900"))
 	titles, err := e.service.knownTitles(t.Context(), refs[:1])
-	if err != nil || len(titles) != 1 || titles[0].stremioID != "tt0111161" || titles[0].tmdb != "680" {
+	if err != nil || len(titles) != 1 || titles[0].stremioID != "tt0120000" || titles[0].tmdb != "680" {
 		t.Errorf("known by the edited TMDB identifier: %+v %v", titles, err)
 	}
-	if got := resolved(refs...); !slices.Equal(got, []string{shawshank, "", survivor, "", survivor, ""}) {
+	if got := resolved(refs...); !slices.Equal(got, []string{quarry, "", reefCamp, "", reefCamp, ""}) {
 		t.Errorf("after the edits: %q", got)
 	}
 	// By its IMDb identifier, the title is found whatever the others.
-	if got := resolved(TitleRef{IMDb: "tt0111161", TMDB: 278}); !slices.Equal(got, []string{shawshank}) {
+	if got := resolved(TitleRef{IMDb: "tt0120000", TMDB: 313}); !slices.Equal(got, []string{quarry}) {
 		t.Errorf("by IMDb: %q", got)
 	}
 	editIDs(t, e.service, KindMovie, metas[0], new(""), nil)
-	if got := resolved(refs[:2]...); !slices.Equal(got, []string{"", shawshank}) {
+	if got := resolved(refs[:2]...); !slices.Equal(got, []string{"", quarry}) {
 		t.Errorf("after clearing: %q", got)
 	}
 }
@@ -189,17 +189,17 @@ func TestImportsFindTitlesByTheirEditedIdentifiers(t *testing.T) {
 func TestAnEditedTMDBIdentifierRealignsEpisodes(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	survivor := survivorSecondSeason()
-	f := newAlignedTMDB(t, map[int][]airedFixture{survivorTMDB: survivor})
+	reefCamp := reefCampSecondSeason()
+	f := newAlignedTMDB(t, map[int][]airedFixture{reefCampTMDB: reefCamp})
 	e.service.UseTMDB(tmdb.New(f.URL+"/3", f.URL+"/img/", "test", e.users.Settings))
 	e.setting(func(s *accounts.Settings) { s.TMDBKey = "k3y" })
-	listSeries(t, e, survivorIMDb, survivor)
-	series := itemID(titleKey(KindSeries, survivorIMDb))
-	meta := stremio.Meta{ID: survivorIMDb, Type: "series", Name: "Series " + survivorIMDb}
+	listSeries(t, e, reefCampIMDb, reefCamp)
+	series := itemID(titleKey(KindSeries, reefCampIMDb))
+	meta := stremio.Meta{ID: reefCampIMDb, Type: "series", Name: "Series " + reefCampIMDb}
 	// An alignment made with another series' identifier, which a series
 	// of no TMDB identifier keeps.
 	if _, err := e.service.db.Exec(t.Context(), `INSERT INTO episode_alignments (series, tmdb_id, episodes, places, asked_at)
-		VALUES ($1, 1434, 29, '[[1,1,1,2]]', now())`, survivorIMDb); err != nil {
+		VALUES ($1, 1444, 29, '[[1,1,1,2]]', now())`, reefCampIMDb); err != nil {
 		t.Fatal(err)
 	}
 	numbering := func() EpisodeNumbering {
@@ -216,20 +216,20 @@ func TestAnEditedTMDBIdentifierRealignsEpisodes(t *testing.T) {
 	kept := func() int {
 		t.Helper()
 		var id int
-		if err := e.service.db.QueryRow(t.Context(), "SELECT tmdb_id FROM episode_alignments WHERE series = $1", survivorIMDb).Scan(&id); err != nil {
+		if err := e.service.db.QueryRow(t.Context(), "SELECT tmdb_id FROM episode_alignments WHERE series = $1", reefCampIMDb).Scan(&id); err != nil {
 			return 0
 		}
 		return id
 	}
-	editIDs(t, e.service, KindSeries, meta, new(fmt.Sprint(survivorTMDB)), nil)
+	editIDs(t, e.service, KindSeries, meta, new(fmt.Sprint(reefCampTMDB)), nil)
 	if id := kept(); id != 0 {
 		t.Errorf("the alignment is kept after the edit, of %d", id)
 	}
-	checkNumbering(t, "edited", numbering(), survivor)
-	if id := kept(); id != survivorTMDB {
+	checkNumbering(t, "edited", numbering(), reefCamp)
+	if id := kept(); id != reefCampTMDB {
 		t.Errorf("the alignment made again is of %d", id)
 	}
-	if asked := f.requests(survivorTMDB); len(asked) == 0 {
+	if asked := f.requests(reefCampTMDB); len(asked) == 0 {
 		t.Error("TMDB was not asked the edited series")
 	}
 	editIDs(t, e.service, KindSeries, meta, new(""), nil)
@@ -245,7 +245,7 @@ func TestAnEditedTMDBIdentifierRealignsEpisodes(t *testing.T) {
 func TestEditedIdentifiersOutliveRefreshesAndRestarts(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	metas := described(t, survivorDescribed)
+	metas := described(t, reefCampDescribed)
 	savedTitles(t, e, metas...)
 	editIDs(t, e.service, KindSeries, metas[0], new("1400"), new("900"))
 	id := itemID(titleKey(KindSeries, metas[0].ID))
@@ -255,7 +255,7 @@ func TestEditedIdentifiersOutliveRefreshesAndRestarts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := fmt.Sprint(s.providerIDs(id, *r.Meta)); got != "map[Imdb:tt0239195 Tmdb:1400 Tvdb:900]" {
+		if got := fmt.Sprint(s.providerIDs(id, *r.Meta)); got != "map[Imdb:tt0300000 Tmdb:1400 Tvdb:900]" {
 			t.Errorf("%s: %s", when, got)
 		}
 		titles, err := s.knownTitles(t.Context(), []TitleRef{{Series: true, TVDB: 900}})

@@ -61,17 +61,17 @@ func (d describedIDs) shownIDs(t *testing.T, token, id string) (string, string, 
 func TestEditedTMDBAndTVDBIdentifiersShowForEveryUser(t *testing.T) {
 	t.Parallel()
 	d, admin := editingIDs(t, newTestServer(t, 10))
-	movie, series := d.titles["The Shawshank Redemption"], d.titles["Survivor"]
-	d.editIDs(t, admin, movie, map[string]string{"Imdb": "tt0111161", "Tmdb": "680", "Tvdb": ""}, nil)
-	d.editIDs(t, admin, series, map[string]string{"Imdb": "tt0239195", "Tmdb": "1400", "Tvdb": "900"}, nil)
+	movie, series := d.titles["The Quarry Letters"], d.titles["Reef Camp"]
+	d.editIDs(t, admin, movie, map[string]string{"Imdb": "tt0120000", "Tmdb": "680", "Tvdb": ""}, nil)
+	d.editIDs(t, admin, series, map[string]string{"Imdb": "tt0300000", "Tmdb": "1400", "Tvdb": "900"}, nil)
 	edited := map[string]struct {
 		ids  string
 		urls []string
 	}{
-		movie: {fmt.Sprint(map[string]string{"Imdb": "tt0111161", "Tmdb": "680"}),
-			[]string{"https://www.imdb.com/title/tt0111161", "https://www.themoviedb.org/movie/680"}},
-		series: {fmt.Sprint(map[string]string{"Imdb": "tt0239195", "Tmdb": "1400", "Tvdb": "900"}),
-			[]string{"https://www.imdb.com/title/tt0239195", "https://www.themoviedb.org/tv/1400", "https://thetvdb.com/?tab=series&id=900"}},
+		movie: {fmt.Sprint(map[string]string{"Imdb": "tt0120000", "Tmdb": "680"}),
+			[]string{"https://www.imdb.com/title/tt0120000", "https://www.themoviedb.org/movie/680"}},
+		series: {fmt.Sprint(map[string]string{"Imdb": "tt0300000", "Tmdb": "1400", "Tvdb": "900"}),
+			[]string{"https://www.imdb.com/title/tt0300000", "https://www.themoviedb.org/tv/1400", "https://thetvdb.com/?tab=series&id=900"}},
 	}
 	for _, token := range []string{admin, d.token} {
 		for id, want := range edited {
@@ -84,7 +84,7 @@ func TestEditedTMDBAndTVDBIdentifiersShowForEveryUser(t *testing.T) {
 	// Values that are no identifier, and a movie's TVDB identifier, are
 	// left out; the name is kept.
 	for _, bad := range []map[string]string{{"Tmdb": "abc"}, {"Tmdb": "0"}, {"Tmdb": "-680"}, {"Tmdb": "2147483648"}, {"Tmdb": "680", "Tvdb": "12"}} {
-		bad["Imdb"] = "tt0111161"
+		bad["Imdb"] = "tt0120000"
 		d.editIDs(t, admin, movie, bad, map[string]any{"Name": "Renamed"})
 		if o := d.library.Overrides(mustID(t, movie)); o.TmdbID == nil || *o.TmdbID != "680" || o.TvdbID != nil || o.Name == nil || *o.Name != "Renamed" {
 			t.Errorf("after %v: %+v", bad, o)
@@ -94,24 +94,24 @@ func TestEditedTMDBAndTVDBIdentifiersShowForEveryUser(t *testing.T) {
 		t.Errorf("after values that are no identifier: %s %s", name, ids)
 	}
 	// A save without the identifiers keeps them.
-	d.editIDs(t, admin, series, map[string]string{"Imdb": "tt0239195"}, nil)
+	d.editIDs(t, admin, series, map[string]string{"Imdb": "tt0300000"}, nil)
 	if _, ids, _ := d.shownIDs(t, d.token, series); ids != edited[series].ids {
 		t.Errorf("after a save without them: %s", ids)
 	}
 
 	// An episode's identifiers stay its source's.
-	episode := d.episodes["Survivor"]
+	episode := d.episodes["Reef Camp"]
 	d.editIDs(t, admin, episode, map[string]string{"Tmdb": "5", "Tvdb": "6"}, nil)
 	if o := d.library.Overrides(mustID(t, episode)); o.TmdbID != nil || o.TvdbID != nil {
 		t.Errorf("episode: %+v", o)
 	}
 
 	// The source's values, or none, follow the source again.
-	d.editIDs(t, admin, movie, map[string]string{"Imdb": "tt0111161", "Tmdb": "278"}, nil)
-	d.editIDs(t, admin, series, map[string]string{"Imdb": "tt0239195", "Tmdb": "", "Tvdb": "76733"}, nil)
+	d.editIDs(t, admin, movie, map[string]string{"Imdb": "tt0120000", "Tmdb": "313"}, nil)
+	d.editIDs(t, admin, series, map[string]string{"Imdb": "tt0300000", "Tmdb": "", "Tvdb": "76767"}, nil)
 	for id, want := range map[string]string{
-		movie:  fmt.Sprint(map[string]string{"Imdb": "tt0111161", "Tmdb": "278"}),
-		series: fmt.Sprint(map[string]string{"Imdb": "tt0239195", "Tmdb": "14658", "Tvdb": "76733"}),
+		movie:  fmt.Sprint(map[string]string{"Imdb": "tt0120000", "Tmdb": "313"}),
+		series: fmt.Sprint(map[string]string{"Imdb": "tt0300000", "Tmdb": "14141", "Tvdb": "76767"}),
 	} {
 		if o := d.library.Overrides(mustID(t, id)); o.TmdbID != nil || o.TvdbID != nil {
 			t.Errorf("%s kept: %+v", id, o)
@@ -146,26 +146,26 @@ func TestEditedTMDBIdentifiersAskTheSegmentDatabasesAgain(t *testing.T) {
 		}
 		return fmt.Sprintf("%s S%dE%d [%d %d]", title.TMDB, title.Season, title.Episode, title.TMDBSeason, title.TMDBEpisode)
 	}
-	movie, series := d.titles["The Shawshank Redemption"], d.titles["Survivor"]
-	if got := title(d.episodes["Survivor"]); got != "14658 S1E2 [0 -1]" {
+	movie, series := d.titles["The Quarry Letters"], d.titles["Reef Camp"]
+	if got := title(d.episodes["Reef Camp"]); got != "14141 S1E2 [0 -1]" {
 		t.Fatalf("by moviedb_id: %s", got)
 	}
-	for _, id := range []string{movie, d.episodes["Survivor"], d.episodes["IT"]} {
+	for _, id := range []string{movie, d.episodes["Reef Camp"], d.episodes["VEX"]} {
 		if _, err := d.pool.Exec(t.Context(), "INSERT INTO media_segments (item_id, answers) VALUES ($1, '{}')", mustID(t, id)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := d.pool.Exec(t.Context(), `INSERT INTO episode_alignments (series, tmdb_id, episodes, places, asked_at)
-		VALUES ('tt0239195', 14658, 2, '[[1,1,1,1],[1,3,1,2]]', now()), ('tt0099864', 113981, 2, '[[1,1,1,1],[1,2,1,2]]', now())`); err != nil {
+		VALUES ('tt0300000', 14141, 2, '[[1,1,1,1],[1,3,1,2]]', now()), ('tt0100000', 113311, 2, '[[1,1,1,1],[1,2,1,2]]', now())`); err != nil {
 		t.Fatal(err)
 	}
 
-	d.editIDs(t, admin, movie, map[string]string{"Imdb": "tt0111161", "Tmdb": "680"}, nil)
-	d.editIDs(t, admin, series, map[string]string{"Imdb": "tt0239195", "Tmdb": "1400", "Tvdb": "76733"}, nil)
+	d.editIDs(t, admin, movie, map[string]string{"Imdb": "tt0120000", "Tmdb": "680"}, nil)
+	d.editIDs(t, admin, series, map[string]string{"Imdb": "tt0300000", "Tmdb": "1400", "Tvdb": "76767"}, nil)
 	if got := title(movie); got != "680 S0E0 [0 0]" {
 		t.Errorf("the movie: %s", got)
 	}
-	if got := title(d.episodes["Survivor"]); got != "1400 S1E2 [0 0]" {
+	if got := title(d.episodes["Reef Camp"]); got != "1400 S1E2 [0 0]" {
 		t.Errorf("by the identifier set: %s", got)
 	}
 	var segments []string
@@ -183,7 +183,7 @@ func TestEditedTMDBIdentifiersAskTheSegmentDatabasesAgain(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{strings.ReplaceAll(mustID(t, d.episodes["IT"]).String(), "-", "")}; !slices.Equal(segments, want) {
+	if want := []string{strings.ReplaceAll(mustID(t, d.episodes["VEX"]).String(), "-", "")}; !slices.Equal(segments, want) {
 		t.Errorf("segments kept: %v, want %v", segments, want)
 	}
 	var aligned []string
@@ -201,7 +201,7 @@ func TestEditedTMDBIdentifiersAskTheSegmentDatabasesAgain(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(aligned, []string{"tt0099864"}) {
+	if !slices.Equal(aligned, []string{"tt0100000"}) {
 		t.Errorf("alignments kept: %v", aligned)
 	}
 }
@@ -224,9 +224,9 @@ func TestTrackingServicesHearOfEditedIdentifiers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d.editIDs(t, admin, d.titles["The Shawshank Redemption"], map[string]string{"Imdb": "tt0111161", "Tmdb": "680"}, nil)
-	d.editIDs(t, admin, d.titles["Survivor"], map[string]string{"Imdb": "tt0239195", "Tmdb": "1400", "Tvdb": "900"}, nil)
-	for _, id := range []string{d.titles["The Shawshank Redemption"], d.episodes["Survivor"]} {
+	d.editIDs(t, admin, d.titles["The Quarry Letters"], map[string]string{"Imdb": "tt0120000", "Tmdb": "680"}, nil)
+	d.editIDs(t, admin, d.titles["Reef Camp"], map[string]string{"Imdb": "tt0300000", "Tmdb": "1400", "Tvdb": "900"}, nil)
+	for _, id := range []string{d.titles["The Quarry Letters"], d.episodes["Reef Camp"]} {
 		if status, body := d.call(http.MethodPost, "/UserPlayedItems/"+id, app("tv", d.token), nil); status != http.StatusOK {
 			t.Fatalf("marking %s played: %d %s", id, status, body)
 		}
@@ -237,8 +237,8 @@ func TestTrackingServicesHearOfEditedIdentifiers(t *testing.T) {
 	}
 	slices.Sort(got)
 	want := []string{
-		`POST /mdblist/sync/watched {"movies":[{"ids":{"imdb":"tt0111161","tmdb":680}}]}`,
-		`POST /mdblist/sync/watched {"shows":[{"ids":{"imdb":"tt0239195","tmdb":1400,"tvdb":900},"seasons":[{"episodes":[{"number":2}],"number":1}]}]}`,
+		`POST /mdblist/sync/watched {"movies":[{"ids":{"imdb":"tt0120000","tmdb":680}}]}`,
+		`POST /mdblist/sync/watched {"shows":[{"ids":{"imdb":"tt0300000","tmdb":1400,"tvdb":900},"seasons":[{"episodes":[{"number":2}],"number":1}]}]}`,
 		`POST /publicmetadb/api/external/watched {"episode":2,"media_type":"tv","season":1,"tmdb_id":1400}`,
 		`POST /publicmetadb/api/external/watched {"media_type":"movie","tmdb_id":680}`,
 	}

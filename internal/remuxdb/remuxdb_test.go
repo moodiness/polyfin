@@ -98,9 +98,9 @@ func newRemuxDB(t *testing.T) *remuxDB {
 			return
 		}
 		switch r.URL.Path {
-		case "/api/media/tt0133093/versions":
+		case "/api/media/tt0130000/versions":
 			_, _ = io.WriteString(w, movieAnswer)
-		case "/api/media/tt0903747:1:2/versions":
+		case "/api/media/tt0910000:1:2/versions":
 			_, _ = io.WriteString(w, episodeAnswer)
 		default:
 			http.NotFound(w, r)
@@ -206,8 +206,8 @@ func TestDescriptionsReadAsTheFilesAnalyses(t *testing.T) {
 	t.Parallel()
 	db := newRemuxDB(t)
 	s := service(db, &accounts.Settings{})
-	dolbyVision := version(1, "tt0133093", "The.Movie.2160p.mkv", 10_000_000_000)
-	hlg := version(2, "tt0133093", "The.Movie.1080p.HLG.mp4", 2_500_000_000)
+	dolbyVision := version(1, "tt0130000", "The.Movie.2160p.mkv", 10_000_000_000)
+	hlg := version(2, "tt0130000", "The.Movie.1080p.HLG.mp4", 2_500_000_000)
 	s.Describe(t.Context(), []library.Version{dolbyVision, hlg})
 
 	analysis, ok := s.Described(dolbyVision)
@@ -252,13 +252,13 @@ func TestDescribeAsksRemuxDBOncePerTitle(t *testing.T) {
 	db := newRemuxDB(t)
 	settings := &accounts.Settings{}
 	s := service(db, settings)
-	movie := version(1, "tt0133093", "The.Movie.2160p.mkv", 10_000_000_000)
-	unknown := version(2, "tt0133093", "The.Movie.720p.mkv", 0)
-	episode := version(3, "tt0903747:1:2", "Show.S01E02.1080p.mkv", 0)
+	movie := version(1, "tt0130000", "The.Movie.2160p.mkv", 10_000_000_000)
+	unknown := version(2, "tt0130000", "The.Movie.720p.mkv", 0)
+	episode := version(3, "tt0910000:1:2", "Show.S01E02.1080p.mkv", 0)
 	otherIDs := version(4, "kitsu:1:2", "Show.S01E02.1080p.mkv", 0)
 	s.Describe(t.Context(), []library.Version{movie, unknown, episode, otherIDs})
 	asked := db.counts()
-	if asked["/api/media/tt0133093/versions"] != 1 || asked["/api/media/tt0903747:1:2/versions"] != 1 || len(asked) != 2 {
+	if asked["/api/media/tt0130000/versions"] != 1 || asked["/api/media/tt0910000:1:2/versions"] != 1 || len(asked) != 2 {
 		t.Fatalf("asked %v", asked)
 	}
 	clientIDs, agents := db.names()
@@ -282,14 +282,14 @@ func TestDescribeAsksRemuxDBOncePerTitle(t *testing.T) {
 	if db.requests() != 2 {
 		t.Errorf("asked again: %v", db.counts())
 	}
-	s.Describe(t.Context(), []library.Version{movie, version(5, "tt0133093", "The.Movie.1080p.HLG.mp4", 0)})
-	if asked := db.counts(); asked["/api/media/tt0133093/versions"] != 2 || db.requests() != 3 {
+	s.Describe(t.Context(), []library.Version{movie, version(5, "tt0130000", "The.Movie.1080p.HLG.mp4", 0)})
+	if asked := db.counts(); asked["/api/media/tt0130000/versions"] != 2 || db.requests() != 3 {
 		t.Errorf("a new version: %v", asked)
 	}
 
 	// Turned off, RemuxDB is not asked, and its descriptions are not used.
 	settings.RemuxDB = false
-	s.Describe(t.Context(), []library.Version{version(6, "tt0133093", "The.Movie.2160p.mkv", 0)})
+	s.Describe(t.Context(), []library.Version{version(6, "tt0130000", "The.Movie.2160p.mkv", 0)})
 	if _, ok := s.Described(movie); ok || db.requests() != 3 {
 		t.Errorf("off: described %v, asked %v", ok, db.counts())
 	}
@@ -308,14 +308,14 @@ func TestDescribeLeavesRemuxDBAloneAfterItFails(t *testing.T) {
 			s := service(db, &accounts.Settings{})
 			now := time.Now()
 			s.now = func() time.Time { return now }
-			movie := version(1, "tt0133093", "The.Movie.2160p.mkv", 10_000_000_000)
+			movie := version(1, "tt0130000", "The.Movie.2160p.mkv", 10_000_000_000)
 			s.Describe(t.Context(), []library.Version{movie})
 			if _, ok := s.Described(movie); ok || db.requests() != 1 {
 				t.Fatalf("described %v after %d requests", ok, db.requests())
 			}
 			// No title is asked about while the pause lasts.
 			now = now.Add(test.pause - time.Second)
-			s.Describe(t.Context(), []library.Version{movie, version(2, "tt0903747:1:2", "Show.S01E02.1080p.mkv", 0)})
+			s.Describe(t.Context(), []library.Version{movie, version(2, "tt0910000:1:2", "Show.S01E02.1080p.mkv", 0)})
 			if db.requests() != 1 {
 				t.Errorf("asked during the pause: %v", db.counts())
 			}
@@ -336,8 +336,8 @@ func TestDescribeKeepsAnAnswerThatCameLate(t *testing.T) {
 	db.set(0, hold)
 	s := service(db, &accounts.Settings{})
 	s.wait = 20 * time.Millisecond
-	first := version(1, "tt0133093", "The.Movie.2160p.mkv", 10_000_000_000)
-	second := version(2, "tt0133093", "The.Movie.1080p.HLG.mp4", 2_500_000_000)
+	first := version(1, "tt0130000", "The.Movie.2160p.mkv", 10_000_000_000)
+	second := version(2, "tt0130000", "The.Movie.1080p.HLG.mp4", 2_500_000_000)
 	s.Describe(t.Context(), []library.Version{first})
 	// Another page listing another version joins the request under way.
 	s.Describe(t.Context(), []library.Version{first, second})
@@ -345,7 +345,7 @@ func TestDescribeKeepsAnAnswerThatCameLate(t *testing.T) {
 		t.Fatal("described before RemuxDB answered")
 	}
 	s.mu.Lock()
-	asking := s.asking["tt0133093"]
+	asking := s.asking["tt0130000"]
 	s.mu.Unlock()
 	if asking == nil {
 		t.Fatal("no request under way")
@@ -377,7 +377,7 @@ func TestAFileListedWithoutAudioDescribesNothing(t *testing.T) {
 		listed("Movie.Radio.mka", `[{"kind":"audio","idx":0,"codec":"flac"}]`),
 	}
 	for name, want := range map[string]bool{"Movie.Silent.mkv": false, "Movie.Sound.mkv": true, "Movie.Radio.mka": true} {
-		if got := describe(files, version(1, "tt0133093", name, 3_000_000_000)).Found; got != want {
+		if got := describe(files, version(1, "tt0130000", name, 3_000_000_000)).Found; got != want {
 			t.Errorf("%s described: %v", name, got)
 		}
 	}
@@ -414,8 +414,8 @@ func TestALateAnswerIsTold(t *testing.T) {
 		slices.SortFunc(ids, func(a, b accounts.ID) int { return slices.Compare(a[:], b[:]) })
 		return ids
 	}
-	known := version(1, "tt0133093", "The.Movie.2160p.mkv", 10_000_000_000)
-	unknown := version(2, "tt0133093", "Another.Movie.mkv", 1_000)
+	known := version(1, "tt0130000", "The.Movie.2160p.mkv", 10_000_000_000)
+	unknown := version(2, "tt0130000", "Another.Movie.mkv", 1_000)
 	// Within the wait: the hook runs before Describe hears the answer.
 	s.wait = time.Minute
 	s.Describe(t.Context(), []library.Version{known})
@@ -423,14 +423,14 @@ func TestALateAnswerIsTold(t *testing.T) {
 		t.Fatalf("an answer in time told %v", ids)
 	}
 
-	other := version(3, "tt0903747:1:2", "Show.S01E02.mkv", 1_000)
+	other := version(3, "tt0910000:1:2", "Show.S01E02.mkv", 1_000)
 	hold := make(chan struct{})
 	db.set(0, hold)
 	s.descriptions.Delete(known.ID)
 	s.wait = 20 * time.Millisecond
 	s.Describe(t.Context(), []library.Version{known, unknown, other})
 	s.mu.Lock()
-	asking := []*lookup{s.asking["tt0133093"], s.asking["tt0903747:1:2"]}
+	asking := []*lookup{s.asking["tt0130000"], s.asking["tt0910000:1:2"]}
 	s.mu.Unlock()
 	close(hold)
 	// The late answer about the movie tells its known version: wait for

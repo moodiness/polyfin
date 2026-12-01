@@ -63,7 +63,7 @@ func TestSkipSegmentsAreAskedWithTMDBsNumbers(t *testing.T) {
 		tmdb    int
 		imdb    string
 		fixture []airedFixture
-	}{{71446, "tt6468322", moneyHeist()}, {96677, "tt2531336", lupin()}, {agreeingTMDB, agreeingIMDb, weekly(1, 8, "2021-02-07")}}
+	}{{71411, "tt6000000", vaultRun()}, {96969, "tt2500000", corvin()}, {agreeingTMDB, agreeingIMDb, weekly(1, 8, "2021-02-07")}}
 	byTMDB := map[int][]airedFixture{}
 	for _, s := range series {
 		byTMDB[s.tmdb] = s.fixture
@@ -92,11 +92,11 @@ func TestSkipSegmentsAreAskedWithTMDBsNumbers(t *testing.T) {
 		// with; 0 when it is not asked.
 		season, number int
 	}{
-		{"Money Heist S3E3", 71446, "tt6468322", 3, 3, 2, 3},
-		{"Money Heist S4E1", 71446, "tt6468322", 4, 1, 2, 9},
-		{"Money Heist S1E5, of the recut", 71446, "tt6468322", 1, 5, 0, 0},
-		{"Lupin S2E1", 96677, "tt2531336", 2, 1, 1, 6},
-		{"Lupin S4E6", 96677, "tt2531336", 4, 6, 3, 6},
+		{"Vault Run S3E3", 71411, "tt6000000", 3, 3, 2, 3},
+		{"Vault Run S4E1", 71411, "tt6000000", 4, 1, 2, 9},
+		{"Vault Run S1E5, of the recut", 71411, "tt6000000", 1, 5, 0, 0},
+		{"Corvin S2E1", 96969, "tt2500000", 2, 1, 1, 6},
+		{"Corvin S4E6", 96969, "tt2500000", 4, 6, 3, 6},
 		{"a series that agrees", agreeingTMDB, agreeingIMDb, 1, 3, 1, 3},
 	}
 	// Each episode is played twice, as segments are asked at each
@@ -133,7 +133,7 @@ func TestSkipSegmentsAreAskedWithTMDBsNumbers(t *testing.T) {
 	}
 	// TMDB was asked once for each series' seasons, and once more for the
 	// episodes of those numbered otherwise, however many playbacks.
-	for id, wanted := range map[int]int{71446: 2, 96677: 2, agreeingTMDB: 1} {
+	for id, wanted := range map[int]int{71411: 2, 96969: 2, agreeingTMDB: 1} {
 		if got := f.requests(id); len(got) != wanted {
 			t.Errorf("series %d: TMDB asked %v, want %d requests", id, got, wanted)
 		}
