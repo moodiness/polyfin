@@ -431,7 +431,7 @@ For an Eclipse addon, a setting replaces a parameter of the address with the sam
 - **No answer in time:** the request fails, and Health says "did not answer in time" (see below).
 - **A play** does not wait that long for an addon once another gave a version to play (see [How Play waits for addons](versions.md#how-play-waits-for-addons)).
 - **Repeated timeouts:** an addon that leaves 3 stream requests in a row unanswered has Polyfin's background requests paused (see [Addons that do not answer in time](#addons-that-do-not-answer-in-time)).
-- **TV catalogs too large or too slow:** a TV catalog whose whole list is larger than 8 MiB or slower than 15 seconds, and that offers from 1 to 30 genres, its sections, is read one section at a time instead, for a day, each answer smaller and quicker. One that offers more than 30 genres is read whole only (see [TV catalogs with sections](live-tv.md#tv-catalogs-with-sections)).
+- **TV catalogs too large or too slow:** a TV catalog whose whole list is larger than 8 MiB or slower than 15 seconds, and that offers from 1 to 30 genres, its sections, is read one section at a time instead, for a day, each answer smaller and quicker. One that offers more than 30 genres is read whole only, unless it requires a genre: that one is always read by its first 30 genres (see [TV catalogs with sections](live-tv.md#tv-catalogs-with-sections)).
 
 ### How much of an answer Polyfin reads
 
