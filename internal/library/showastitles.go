@@ -16,16 +16,18 @@ import (
 // movies and shows (addons.ShowAsMoviesAndShows), for the Jellyfin apps
 // that keep only libraries of movies and shows, and list only Movie and
 // Series items. The library then has no content type, as Jellyfin's mixed
-// libraries. A title whose description has two videos or more, or one its
-// description gives an episode number, is a series: each video is an
-// episode, of the season its description numbers, season 1 when it gives
-// none, numbered as its description numbers it, or after the season's
-// numbered episodes in the description's order when it gives no number
-// (see numberVideos). A title without videos, or with one video without
-// an episode number, the file of a movie, is a movie (see shownKind). The
-// episodes play as a folder's videos do: the streams the description
-// embeds for them, then those the stream resource lists for their
-// identifiers.
+// libraries. Shown as movies (addons.ShowAsMovies), the same titles are in
+// a library of movies, whose tabs apps fill with its movies only, and
+// whose cards they draw as posters. A title whose description has two
+// videos or more, or one its description gives an episode number, is a
+// series: each video is an episode, of the season its description
+// numbers, season 1 when it gives none, numbered as its description
+// numbers it, or after the season's numbered episodes in the
+// description's order when it gives no number (see numberVideos). A title
+// without videos, or with one video without an episode number, the file
+// of a movie, is a movie (see shownKind). The episodes play as a folder's
+// videos do: the streams the description embeds for them, then those the
+// stream resource lists for their identifiers.
 //
 // A title keeps the identifier of a series whichever it is (see
 // catalogTitleKind), so that it stays the same item when its description
@@ -241,20 +243,22 @@ func numberVideos(meta stremio.Meta) stremio.Meta {
 }
 
 // FollowTitles gives, for each library of other videos that switched
-// between showing its titles as home videos and as movies and shows from
-// before to after, the libraries of a scope before and after a change,
-// what users did with its titles and their videos to the items they
-// become: the series or movie a folder or a video becomes, the episode a
-// folder's video becomes, and back. Played marks and favorites are given,
-// resume points move, by an import's rules (see userdata.Store.Follow). A
-// library turned off or on switches as well: its titles are found again as
-// home videos while it is off. A library of movies or series shown as
-// movies and shows keeps its items, so it has nothing to follow.
+// between showing its titles as home videos and as movies and shows, or
+// as movies, from before to after, the libraries of a scope before and
+// after a change, what users did with its titles and their videos to the
+// items they become: the series or movie a folder or a video becomes, the
+// episode a folder's video becomes, and back. Played marks and favorites
+// are given, resume points move, by an import's rules (see
+// userdata.Store.Follow). A library turned off or on switches as well: its
+// titles are found again as home videos while it is off. Movies and shows
+// and movies list the same items (see addons.ShowsTitles), so switching
+// between them has nothing to follow, nor has a library of movies or
+// series shown as movies and shows, which keeps its items.
 func (s *Service) FollowTitles(ctx context.Context, before, after []addons.Library) error {
 	shows := func(libraries []addons.Library) map[addons.LibraryKey]bool {
 		result := map[addons.LibraryKey]bool{}
 		for _, l := range libraries {
-			if l.Enabled && l.ShowAs == addons.ShowAsMoviesAndShows && otherType(l.Catalog.Type) {
+			if l.Enabled && addons.ShowsTitles(l.ShowAs) && otherType(l.Catalog.Type) {
 				result[addons.LibraryKey{AddonID: l.AddonID, CatalogType: l.Catalog.Type, CatalogID: l.Catalog.ID}] = true
 			}
 		}

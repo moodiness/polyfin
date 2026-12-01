@@ -130,10 +130,11 @@ func (s *Store) load(ctx context.Context) (*snapshot, error) {
 	}
 	owner := func(id *accounts.ID) accounts.ID { return ownerOf(Scope{Owner: id}) }
 	// An addon tells which of its catalogs of other videos' libraries show
-	// their titles as movies and shows, wherever they are listed or found.
+	// their titles as movies and shows, or as movies, wherever they are
+	// listed or found. An anime library shown as movies is left out below.
 	titled := map[accounts.ID][]catalogRef{}
 	for _, row := range rows {
-		if row.showAs != nil && *row.showAs == ShowAsMoviesAndShows {
+		if row.showAs != nil && ShowsTitles(*row.showAs) {
 			titled[row.key.AddonID] = append(titled[row.key.AddonID], catalogRef{row.key.CatalogType, row.key.CatalogID})
 		}
 	}

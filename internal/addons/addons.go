@@ -148,7 +148,8 @@ type Addon struct {
 	// Network and Confined).
 	Network Network
 	// titleCatalogs are its catalogs of other videos whose enabled library
-	// shows their titles as movies and shows (see Library.ShowAs).
+	// shows their titles as movies and shows, or as movies (see
+	// Library.ShowAs and ShowsTitles).
 	titleCatalogs []catalogRef
 }
 
@@ -158,8 +159,9 @@ type catalogRef struct {
 }
 
 // ShowsAsTitles reports whether the enabled library of the addon's catalog
-// of other videos of catalogType and catalogID shows its titles as movies
-// and shows (see Library.ShowAs), wherever they are listed or found.
+// of other videos of catalogType and catalogID shows its titles as the
+// movies and series they make (see ShowsTitles), wherever they are listed
+// or found.
 func (a Addon) ShowsAsTitles(catalogType, catalogID string) bool {
 	return slices.Contains(a.titleCatalogs, catalogRef{catalogType, catalogID})
 }
@@ -287,14 +289,15 @@ type Library struct {
 	SkipLocal bool
 	Skippable bool
 	// ShowAs is how an enabled library shows its catalog's titles, one of
-	// ShowAsChoices: ShowAsHomeVideos or ShowAsMoviesAndShows for a
-	// catalog of other videos, ShowAsListed or ShowAsMoviesAndShows for a
-	// catalog of movies or series, ShowAsMoviesAndShows, ShowAsShows or
-	// ShowAsMovies for an anime catalog. Empty while none is chosen, or
-	// for a catalog that takes none: a catalog of other videos is then
-	// shown as home videos until Polyfin decides from its first page (see
-	// DecidedShowAs and Store.DecideShowAs), an anime catalog as movies
-	// and shows, the others as listed.
+	// ShowAsChoices: ShowAsHomeVideos, ShowAsMoviesAndShows or
+	// ShowAsMovies for a catalog of other videos, ShowAsListed or
+	// ShowAsMoviesAndShows for a catalog of movies or series,
+	// ShowAsMoviesAndShows, ShowAsShows or ShowAsMovies for an anime
+	// catalog. Empty while none is chosen, or for a catalog that takes
+	// none: a catalog of other videos is then shown as home videos until
+	// Polyfin decides from its first page (see DecidedShowAs and
+	// Store.DecideShowAs), an anime catalog as movies and shows, the
+	// others as listed.
 	ShowAs        string
 	ShowAsChoices []string
 	// Image is how an enabled library finds the image apps show on its
@@ -335,7 +338,10 @@ func Skippable(addon Addon, catalog stremio.Catalog) bool {
 // library.shownTitle), a catalog of movies or series as each title's own
 // kind. ShowAsShows and ShowAsMovies show those of an anime catalog, each
 // as its own kind, in a library of shows or of movies, whose tabs apps
-// fill with series only or movies only.
+// fill with series only or movies only; ShowAsMovies shows those of a
+// catalog of other videos as the movies and series ShowAsMoviesAndShows
+// makes of them, in a library of movies, for the apps that draw only
+// movies' and shows' cards as posters.
 const (
 	ShowAsHomeVideos     = "home_videos"
 	ShowAsListed         = "listed"
@@ -345,16 +351,16 @@ const (
 )
 
 // ShowAsChoices lists the ways a library of a catalog of addon may show
-// its titles, the default first: home videos or movies and shows for a
-// catalog of OtherVideos; as listed or movies and shows for a catalog of
-// movies or series, and movies and shows, shows or movies for an anime
-// catalog, of an addon, not of a local folder, an IPTV source or a music
-// addon, which have their own; none for any other.
+// its titles, the default first: home videos, movies and shows or movies
+// for a catalog of OtherVideos; as listed or movies and shows for a
+// catalog of movies or series, and movies and shows, shows or movies for
+// an anime catalog, of an addon, not of a local folder, an IPTV source or
+// a music addon, which have their own; none for any other.
 func ShowAsChoices(addon Addon, catalog stremio.Catalog) []string {
 	stremioAddon := !addon.Local() && !addon.IPTV() && !addon.HasMusic()
 	switch {
 	case OtherVideos(addon, catalog):
-		return []string{ShowAsHomeVideos, ShowAsMoviesAndShows}
+		return []string{ShowAsHomeVideos, ShowAsMoviesAndShows, ShowAsMovies}
 	case stremioAddon && slices.Contains([]string{"movie", "anime.movie", "series", "anime.series"}, catalog.Type):
 		return []string{ShowAsListed, ShowAsMoviesAndShows}
 	case stremioAddon && catalog.Type == "anime":
@@ -363,10 +369,19 @@ func ShowAsChoices(addon Addon, catalog stremio.Catalog) []string {
 	return nil
 }
 
+// ShowsTitles reports whether a library of a catalog of other videos shown
+// as showAs shows its titles as the movies and series their videos make
+// (see library.shownTitle), rather than as folders and videos: as movies
+// and shows, or as movies. Both list the same items.
+func ShowsTitles(showAs string) bool {
+	return showAs == ShowAsMoviesAndShows || showAs == ShowAsMovies
+}
+
 // OtherVideos reports whether a catalog of addon lists other videos, which
 // its library shows as home videos unless it shows them as movies and
-// shows (see Library.ShowAs): a catalog of a type Polyfin has no use of
-// its own for (see OtherType), of an addon that is not a music addon.
+// shows, or as movies (see Library.ShowAs): a catalog of a type Polyfin
+// has no use of its own for (see OtherType), of an addon that is not a
+// music addon.
 func OtherVideos(addon Addon, catalog stremio.Catalog) bool {
 	return !addon.HasMusic() && OtherType(catalog.Type)
 }
@@ -1881,7 +1896,7 @@ func (s *Store) DecideShowAs(ctx context.Context, key LibraryKey, showAs string)
 		return false, ErrInvalidLibrary
 	}
 	tag, err := s.db.Exec(ctx, `UPDATE libraries SET show_as = $4 WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3
-		AND (show_as IS NULL OR show_as NOT IN ('home_videos', 'movies_and_shows'))`, key.AddonID, key.CatalogType, key.CatalogID, showAs)
+		AND (show_as IS NULL OR show_as NOT IN ('home_videos', 'movies_and_shows', 'movies'))`, key.AddonID, key.CatalogType, key.CatalogID, showAs)
 	if err != nil {
 		return false, err
 	}

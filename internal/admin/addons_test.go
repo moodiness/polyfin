@@ -352,12 +352,12 @@ func TestLibrariesSkipLocal(t *testing.T) {
 }
 
 // An administrator chooses how libraries show their titles, among the
-// choices of their catalog's type: home videos or movies and shows for a
-// catalog of other videos, of the other type or a type of the addon's
-// own; as listed or movies and shows for a catalog of movies or series.
-// The choice reads back, and a library saved without one keeps it.
-// Anime and live TV catalogs offer none, and a choice a catalog does not
-// offer is refused.
+// choices of their catalog's type: home videos, movies and shows or movies
+// for a catalog of other videos, of the other type or a type of the
+// addon's own; as listed or movies and shows for a catalog of movies or
+// series; movies and shows, shows or movies for an anime catalog. The
+// choice reads back, and a library saved without one keeps it. Live TV
+// catalogs offer none, and a choice a catalog does not offer is refused.
 func TestLibrariesShowAs(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 10)
@@ -377,13 +377,13 @@ func TestLibrariesShowAs(t *testing.T) {
 	library := func(catalogType, catalogID string, showAs any) map[string]any {
 		return map[string]any{"addonId": addonID, "catalogType": catalogType, "catalogId": catalogID, "name": nil, "showAs": showAs}
 	}
-	others, titles := []string{"home_videos", "movies_and_shows"}, []string{"listed", "movies_and_shows"}
+	others, titles := []string{"home_videos", "movies_and_shows", "movies"}, []string{"listed", "movies_and_shows"}
 	anime := []string{"movies_and_shows", "shows", "movies"}
 	want := map[string]struct {
 		showAs  string
 		choices []string
 	}{
-		"library/store": {"movies_and_shows", others}, "other/clips": {"home_videos", others},
+		"library/store": {"movies_and_shows", others}, "other/clips": {"movies", others},
 		"movie/top": {"listed", titles}, "series/shows": {"movies_and_shows", titles},
 		"anime/mixed": {"shows", anime}, "tv/channels": {"", []string{}},
 	}
@@ -398,7 +398,7 @@ func TestLibrariesShowAs(t *testing.T) {
 		}
 	}
 	status, saved, code := administrator.saveLibraries("shared", library("library", "store", "movies_and_shows"),
-		library("other", "clips", "home_videos"), library("movie", "top", "listed"), library("series", "shows", "movies_and_shows"),
+		library("other", "clips", "movies"), library("movie", "top", "listed"), library("series", "shows", "movies_and_shows"),
 		library("anime", "mixed", "shows"), library("tv", "channels", nil))
 	if status != http.StatusOK {
 		t.Fatalf("saving: %d %s", status, code)

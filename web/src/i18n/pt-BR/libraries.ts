@@ -63,6 +63,8 @@ const libraries: typeof en = {
           'Uma biblioteca de séries: os apps preenchem suas abas só com séries, então os filmes do catálogo contam no total mas nenhuma aba os mostra, e os apps que copiam as bibliotecas para a sua não levam nenhum. A busca ainda os encontra.',
         movies:
           'Uma biblioteca de filmes: os apps preenchem suas abas só com filmes, então as séries do catálogo contam no total mas nenhuma aba as mostra, e os apps que copiam as bibliotecas para a sua não levam nenhuma. A busca ainda as encontra.',
+        titlesMovies:
+          'Uma biblioteca de filmes com os títulos, para que a maioria dos apps os mostre como pôsteres: um título sem vídeos, ou com um só arquivo, vira um filme; um título com vários vídeos, ou com um numerado como episódio, uma série, que conta no total mas que nenhuma aba mostra. A busca ainda a encontra. Indicada para um catálogo de filmes: a maioria dos apps mostra então cartões verticais, que cortam imagens quadradas ou largas; a grade da biblioteca do player web mantém o formato dos pôsteres. As marcações de assistido, os pontos de retomada e os favoritos acompanham os títulos ao salvar.',
         anime:
           'Uma biblioteca sem tipo: cada app lista cada título como o filme ou a série que é, com totais exatos.',
         mixed:

@@ -780,7 +780,9 @@ function LibraryForm({
                                     : library.showAsChoices.includes('shows')
                                       ? t.libraries.showAs.help.anime
                                       : t.libraries.showAs.help.mixed
-                                  : t.libraries.showAs.help[shown]) +
+                                  : shown === 'movies' && otherVideos
+                                    ? t.libraries.showAs.help.titlesMovies
+                                    : t.libraries.showAs.help[shown]) +
                                 (otherVideos && entry.showAs === null
                                   ? ' ' + t.libraries.showAs.undecided
                                   : '')

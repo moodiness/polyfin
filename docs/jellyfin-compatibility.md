@@ -122,7 +122,7 @@ API details: [Library menu visibility for apps](jellyfin-api.md#library-menu-vis
 
 ### Libraries shown as movies and shows
 
-Apps that list only movies and series, or open a folder as a series, see a library of other videos as movies and series with **Show as** **Movies and shows** in **Content › Libraries**: see [Other videos as movies and shows](addons-and-libraries.md#other-videos-as-movies-and-shows) and [Show as](addons-and-libraries.md#show-as).
+Apps that list only movies and series, or open a folder as a series, see a library of other videos as movies and series with **Show as** **Movies and shows** in **Content › Libraries**, or as a movies library with **Movies**: see [Other videos as movies and shows](addons-and-libraries.md#other-videos-as-movies-and-shows) and [Show as](addons-and-libraries.md#show-as).
 
 **Compared with Jellyfin**
 

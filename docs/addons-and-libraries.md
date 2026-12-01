@@ -59,11 +59,11 @@ An addon gives each catalog, and each title, a Stremio type. The type decides wh
 | `movie`, `anime.movie` | Movies; or each title as its own type tells (see [Show as](#show-as)) | `movies`; none (mixed) when shown as movies and shows |
 | `series`, `anime.series` | Shows, with their seasons and episodes; or each title as its own type tells | `tvshows`; none (mixed) when shown as movies and shows |
 | `anime` | Each title as its own type tells: movies for its `movie` and `anime.movie` titles, shows for the others | none (mixed); `tvshows` or `movies` when shown as shows or as movies (see [Show as](#show-as)) |
-| `other`, `channel` | Folders of videos, or videos; or shows and movies (see [Show as](#show-as)) | `homevideos`; none (mixed) when shown as movies and shows |
+| `other`, `channel` | Folders of videos, or videos; or shows and movies (see [Show as](#show-as)) | `homevideos`; none (mixed) when shown as movies and shows; `movies` when shown as movies |
 | `collection` | Collections (see [Collections from addons](collections-people-and-ratings.md#collections-from-addons)) | none (mixed) |
 | `tv` | Live TV channels, not a library (see [Live TV](live-tv.md)) | |
 | `track`, `album`, `artist`, `playlist` of a music addon | Music (see [Music addons](music.md#music-addons)) | `music` |
-| Any other type, such as `sport` or `events` | Folders of videos, or videos, as for `other`; or shows and movies, as when its titles are typed movies and series | `homevideos`; none (mixed) when shown as movies and shows |
+| Any other type, such as `sport` or `events` | Folders of videos, or videos, as for `other`; or shows and movies, as when its titles are typed movies and series | `homevideos`; none (mixed) when shown as movies and shows; `movies` when shown as movies |
 
 - **Other types:** a type Polyfin has no particular use for is listed as `other` is, as Stremio apps do. A sports addon's `sport` catalogs, for instance, become libraries of matches and recaps. Each is a video, or a folder when its details list videos.
 - **No type:** a title without a type, in a catalog without one, is left out.
@@ -83,7 +83,7 @@ API details: [Libraries of mixed kinds](jellyfin-api.md#libraries-of-mixed-kinds
 
 | Catalog | Choices | Unless chosen |
 | --- | --- | --- |
-| `other`, `channel` and any type Polyfin has no particular use for | **Home videos** or **Movies and shows** | **Movies and shows** when the catalog's first titles are all movies and series, else **Home videos** |
+| `other`, `channel` and any type Polyfin has no particular use for | **Home videos**, **Movies and shows** or **Movies** | **Movies and shows** when the catalog's first titles are all movies and series, else **Home videos** |
 | `movie`, `anime.movie`, `series`, `anime.series` | **As listed** or **Movies and shows** | **As listed** |
 | `anime` | **Movies and shows**, **Shows** or **Movies** | **Movies and shows** |
 | `collection`, `tv`, a music addon's, a local folder's, an IPTV source's | None | |
@@ -97,8 +97,9 @@ What each choice shows:
 - **Movies and shows, for anime:** the library has no type, as it had before the choice existed. Every app lists each title as the movie or show it is, and apps that copy libraries into their own take both kinds.
 - **Shows, for anime:** a shows library. Apps ask it for shows only, so the catalog's movies are in no tab, genre or filter of the library, though its count includes them. Apps that copy libraries into their own take none of its movies. Search, Continue Watching and the home screen's latest titles still show them. Suited to a catalog of series.
 - **Movies, for anime:** a movies library. Apps ask it for movies only, so the catalog's shows are in no tab, genre or filter of the library, though its count includes them. Apps that copy libraries into their own take none of its shows. Search, Continue Watching and the home screen's latest titles still show them. Suited to a catalog of movies.
+- **Movies, for other videos:** the movies and shows of **Movies and shows**, in a movies library. Most apps draw a movies library's titles as posters, where some draw other videos as squares: jellyfin-web's home row of a library's latest titles has square cards for a home videos library and wide ones for a library without a type, and Streamyfin draws every title that is not a movie or a show as a square. Apps ask a movies library for movies only, so the titles that become shows are in no tab, genre or filter of the library, though its count includes them. Search, Continue Watching and the home screen's latest titles still show them. Suited to a catalog of movies. Most apps then draw portrait cards whatever the addon's posters, cropping square or wide images; jellyfin-web's library grid, search and title pages keep the shape the addon declares (see [Poster shapes](artwork-and-editing.md#poster-shapes)).
 
-The titles are the same items in every choice. Switching changes nothing of what users watched, rated or hid.
+For a catalog of other videos, **Home videos** lists folders and videos, and the two other choices the movies and shows they make: switching between **Home videos** and either of them gives users' played marks, resume points, favorites and ratings to the items the titles become (see [Other videos as movies and shows](#other-videos-as-movies-and-shows)). **Movies and shows** and **Movies** list the same items. For every other catalog, the titles are the same items in every choice: switching changes nothing of what users watched, rated or hid.
 
 #### When no one chose
 
@@ -115,7 +116,7 @@ Polyfin decides once, rather than at each listing, so that a library keeps its t
 
 #### Choices not offered
 
-- **Movies only, or shows only, for other videos:** a season's download would become many unrelated movies, or a movie's download a show of one episode. **Movies and shows** already makes each title the movie or show its videos make.
+- **Shows only, for other videos:** a movie's download would become a show of one episode. **Movies and shows** already makes each title the movie or show its videos make, and **Movies** keeps those movies in a movies library.
 - **Turning movies into series, or the reverse:** addons describe and stream a title by its type. A title typed `movie`, asked as a series, finds nothing, unless another addon describes it so. A title typed wrongly is an error in its addon, to report to its author. **Movies and shows** lists each title as its own type tells.
 - **Each title as a collection:** it would lose its seasons and Next Up. Apps that leave collection libraries out of their home screen would leave it out.
 - **Music, books, photos or music videos for a video catalog:** such libraries list audio, books, images, or artists and albums. A video catalog has none, so their views would stay empty.
@@ -139,7 +140,7 @@ API details: [Show as](jellyfin-api.md#show-as-for-apps).
 
 What the library does:
 
-- **Its views:** it is a home videos library, as Jellyfin's for videos that are neither movies nor shows. jellyfin-web shows its **Folders** view, the titles, and its **Videos** view. **Videos** lists every video through the folders, for the first 500 titles, or the **Maximum titles** when lower (see [Genre and maximum](#genre-and-maximum)). It can show them as movies and shows instead (see [Other videos as movies and shows](#other-videos-as-movies-and-shows)).
+- **Its views:** it is a home videos library, as Jellyfin's for videos that are neither movies nor shows. jellyfin-web shows its **Folders** view, the titles, and its **Videos** view. **Videos** lists every video through the folders, for the first 500 titles, or the **Maximum titles** when lower (see [Genre and maximum](#genre-and-maximum)). It can show them as movies and shows, or as movies, instead (see [Other videos as movies and shows](#other-videos-as-movies-and-shows)).
 - **Watch state:** a folder shows how many of its videos are left to watch, and is played once all are. Marking it played or unplayed marks its videos. Removing it from Continue Watching removes their resume points.
 - **Playback:** videos play as movies do: directly, repackaged or converted, with their resume point and in Continue Watching. A video whose stream has no end, such as a match on now, plays live (see [Live videos](versions.md#live-videos)).
 - **Tracking:** the tracking services hear nothing of them.
@@ -158,9 +159,9 @@ API details: [Folders of videos](jellyfin-api.md#folders-of-videos-for-apps).
 
 ### Other videos as movies and shows
 
-Some Jellyfin apps list only movies and shows. They leave out every library that is not of movies, shows, collections or mixed, and ask libraries for movies and series only. Others open a folder as a show and ask for its episodes. **Show as** **Movies and shows**, in the row of a library of other videos, shows its titles as such apps expect (see [Show as](#show-as)).
+Some Jellyfin apps list only movies and shows. They leave out every library that is not of movies, shows, collections or mixed, and ask libraries for movies and series only. Others open a folder as a show and ask for its episodes. **Show as** **Movies and shows**, in the row of a library of other videos, shows its titles as such apps expect (see [Show as](#show-as)). **Show as** **Movies** shows the same movies and shows in a movies library, whose titles apps draw as posters.
 
-- **The library** has no content type, as Jellyfin's libraries of mixed movies and shows, so these apps keep it. jellyfin-web lists its titles in a plain list.
+- **The library** has no content type, as Jellyfin's libraries of mixed movies and shows, so these apps keep it. jellyfin-web lists its titles in a plain list. Shown as movies, it is a movies library: apps fill its tabs with its movies only.
 - **Shows:** a title whose details list two videos or more is a show. So is a single video numbered as an episode (`S35E01`, a show of one episode).
 - **Episodes:** a show's videos are its episodes, in the seasons and with the numbers the addon gives them. A video with neither is in season 1. A video without a number comes after its season's numbered episodes, in the addon's order. A video of season 0 with a number is a special. Addons of a store's downloads number the videos from their file names, when these tell one.
 - **Movies:** a title without videos is a movie, which plays the streams the addon lists for the title. So is a title of one video that its details number as no episode, a movie's file. It plays that video's streams, as Stremio apps play a title's only video.

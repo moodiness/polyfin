@@ -63,6 +63,8 @@ const libraries: typeof en = {
           'Una libreria di serie: le app ne riempiono le schede solo di serie, quindi i film del catalogo contano nel totale ma nessuna scheda li mostra, e le app che copiano le librerie nella propria non ne prendono nessuno. La ricerca li trova comunque.',
         movies:
           'Una libreria di film: le app ne riempiono le schede solo di film, quindi le serie del catalogo contano nel totale ma nessuna scheda le mostra, e le app che copiano le librerie nella propria non ne prendono nessuna. La ricerca le trova comunque.',
+        titlesMovies:
+          'Una libreria di film fatta dei titoli, perché la maggior parte delle app li mostri come locandine: un titolo senza video, o con un solo file, diventa un film; un titolo con più video, o con uno numerato come episodio, una serie, che conta nel totale ma che nessuna scheda mostra. La ricerca la trova comunque. Adatta a un catalogo di film: la maggior parte delle app mostra allora schede verticali, che ritagliano le immagini quadrate o larghe; la griglia della libreria del lettore web mantiene la forma delle locandine. Gli stati di visione, i punti di ripresa e i preferiti seguono i titoli al salvataggio.',
         anime:
           'Una libreria senza tipo: ogni app elenca ogni titolo come il film o la serie che è, con totali esatti.',
         mixed:
