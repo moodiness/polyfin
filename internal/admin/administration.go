@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -166,26 +167,36 @@ func (h *handler) recentActivity(w http.ResponseWriter, r *http.Request) {
 }
 
 // reachedTitles tells which of the titles the entries' names hold user
-// still reaches, while the web player they open in is served. When they
-// cannot be told, none is linked: the entries are still listed.
+// still reaches (see reachedItems).
 func (h *handler) reachedTitles(ctx context.Context, user accounts.User, entries []activity.Entry) map[accounts.ID]bool {
+	var ids []accounts.ID
+	for _, e := range entries {
+		if id, ok := entryTitle(e); ok {
+			ids = append(ids, id)
+		}
+	}
+	return h.reachedItems(ctx, user, ids, "The titles of the activity log could not be found")
+}
+
+// reachedItems tells which of the items of ids user still reaches, while
+// the web player their pages open in is served: a link to an item removed
+// or out of user's view would open nothing. When they cannot be told,
+// failing is logged as failure says, and none is reached: what names them
+// is still listed.
+func (h *handler) reachedItems(ctx context.Context, user accounts.User, ids []accounts.ID, failure string) map[accounts.ID]bool {
 	reached := map[accounts.ID]bool{}
 	if h.ActivityTitles == nil || !h.WebClient {
 		return reached
 	}
-	var ids []accounts.ID
-	for _, e := range entries {
-		if id, ok := entryTitle(e); ok && !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
-	}
+	slices.SortFunc(ids, func(a, b accounts.ID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
 	if len(ids) == 0 {
 		return reached
 	}
 	items, err := h.ActivityTitles.Items(ctx, user, ids)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
-			h.Logger.Warn("The titles of the activity log could not be found", "error", err)
+			h.Logger.Warn(failure, "error", err)
 		}
 		return reached
 	}

@@ -75,7 +75,7 @@ The "Clean the playback history" task, under **System › Schedule**, deletes th
 | **Apps**, **Devices** | The apps and devices played on. |
 | **How videos play** | The share of **Direct play**, **Remux** (repackaged), **Video conversion** and **Audio conversion**, and **Conversion** for the playbacks kept before Polyfin told them apart. |
 | **Busiest hours** | The hours watched at each hour of the week, in the browser's time zone. Each playback is spread over the hours it lasted. |
-| **Recent playbacks** | The history itself, with the data sent for each playback. |
+| **Recent playbacks** | The history itself, with the data sent for each playback. A title opens its page in the web player, while the web player is served and you can still reach the title: a channel since removed, or a title out of your libraries, stays plain text. |
 
 **Export CSV** downloads the playbacks of the period, for everyone or for the user chosen. A period without playbacks shows only that it has none, and **Export CSV** is off.
 
