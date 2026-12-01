@@ -184,13 +184,17 @@ type Service struct {
 	// context.WithTimeout, which tests replace (see SetCreditsWaitBound).
 	creditsWait  time.Duration
 	creditsBound func(ctx context.Context, wait time.Duration) (context.Context, context.CancelFunc)
-	// searchGrace, searchPatience and searchBound bound how long a search
-	// waits for its title searches, and lateSearches are the search
-	// catalogs it leaves out, as they were late (see searchdeadline.go).
-	searchGrace    time.Duration
-	searchPatience time.Duration
-	searchBound    time.Duration
-	lateSearches   lateSearches
+	// searchGrace, searchPatience, searchEmptyWait and searchBound bound
+	// how long a search waits for its title and music searches, and
+	// lateSearches are the search catalogs and music addons it leaves out,
+	// as they were late (see searchdeadline.go). musicSearches are the
+	// music searches under way (see musicsearch.go).
+	searchGrace     time.Duration
+	searchPatience  time.Duration
+	searchEmptyWait time.Duration
+	searchBound     time.Duration
+	lateSearches    lateSearches
+	musicSearches   musicSearchFlights
 	// catalogWaits are the waits hosts asked for, catalogSlots bound the
 	// catalog pages asked of each host at once, and failedRefreshes are
 	// the pages whose refresh failed lately (see catalogwaits.go).
@@ -475,37 +479,38 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 		settings: settings,
 		metas: cache.NewLasting[metaKey, fetched[stremio.Meta]](4000, func() time.Duration { return metaKept }, time.Now).
 			Sized(keptBytes, fetchedSize[stremio.Meta]),
-		versions:       cache.New[accounts.ID, Version](20000, versionsTTL),
-		asked:          cache.New[askedKey, *asked](maxAsked, askedFor),
-		followUps:      followUps{running: map[followKey]*followUp{}},
-		followUpDelays: followUpDelays,
-		playGrace:      defaultPlayGrace,
-		ratingLookups:  make(chan struct{}, ratingFetches),
-		ratingWait:     ratingWait,
-		ratingEnd:      time.After,
-		wholeWait:      wholeListingWait,
-		keptWait:       keptListingWait,
-		wholeBound:     context.WithTimeout,
-		narrowedWait:   narrowedWait,
-		narrowedEnd:    time.After,
-		lifetime:       context.Background(),
-		creditsWait:    titleCreditsWait,
-		creditsBound:   context.WithTimeout,
-		searchGrace:    searchGrace,
-		searchPatience: searchPatience,
-		searchBound:    searchBound,
-		music:          eclipse.NewClient(client),
-		watchlist:      watchlist.New(db),
-		smart:          smartlists.New(db),
-		userData:       userdata.New(db),
-		smartFetches:   make(chan struct{}, smartFetches),
-		smartWait:      smartWait,
-		pageReads:      make(chan struct{}, pageReadsAtOnce),
-		saveLater:      func(wait time.Duration, save func()) { time.AfterFunc(wait, save) },
-		hintSpacing:    hintSpacing,
-		personLookups:  personLookups{slots: make(chan struct{}, personLookupsAtOnce)},
-		programs:       newProgramIndex(),
-		programRefs:    cache.New[accounts.ID, programRef](200_000, 24*time.Hour),
+		versions:        cache.New[accounts.ID, Version](20000, versionsTTL),
+		asked:           cache.New[askedKey, *asked](maxAsked, askedFor),
+		followUps:       followUps{running: map[followKey]*followUp{}},
+		followUpDelays:  followUpDelays,
+		playGrace:       defaultPlayGrace,
+		ratingLookups:   make(chan struct{}, ratingFetches),
+		ratingWait:      ratingWait,
+		ratingEnd:       time.After,
+		wholeWait:       wholeListingWait,
+		keptWait:        keptListingWait,
+		wholeBound:      context.WithTimeout,
+		narrowedWait:    narrowedWait,
+		narrowedEnd:     time.After,
+		lifetime:        context.Background(),
+		creditsWait:     titleCreditsWait,
+		creditsBound:    context.WithTimeout,
+		searchGrace:     searchGrace,
+		searchPatience:  searchPatience,
+		searchEmptyWait: searchEmptyWait,
+		searchBound:     searchBound,
+		music:           eclipse.NewClient(client),
+		watchlist:       watchlist.New(db),
+		smart:           smartlists.New(db),
+		userData:        userdata.New(db),
+		smartFetches:    make(chan struct{}, smartFetches),
+		smartWait:       smartWait,
+		pageReads:       make(chan struct{}, pageReadsAtOnce),
+		saveLater:       func(wait time.Duration, save func()) { time.AfterFunc(wait, save) },
+		hintSpacing:     hintSpacing,
+		personLookups:   personLookups{slots: make(chan struct{}, personLookupsAtOnce)},
+		programs:        newProgramIndex(),
+		programRefs:     cache.New[accounts.ID, programRef](200_000, 24*time.Hour),
 	}
 	clock := func() time.Time { return s.now() }
 	s.pages = cache.NewLasting[pageKey, fetched[[]stremio.Meta]](4000, s.keptCatalogLife, clock).Sized(keptBytes, fetchedSize[[]stremio.Meta])
@@ -3530,11 +3535,10 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 }
 
 // searched reads the first page of each search catalog, together, and
-// interleaves their titles as merged does. It answers once the title
-// searches did, or at its deadline: searchGrace after the first title
-// search in the sources' order found its page, those before it having
-// answered; searchPatience after any title search found its page, while
-// one before it has not answered; searchBound at most. It then waits
+// interleaves their titles as merged does, those of the title searches
+// first, then those of the people searches: they find titles by the name
+// of someone credited in them, not by theirs. It answers once the title
+// searches did, or at their deadline (see awaitSearches). It then waits
 // peopleGrace more for the people searches, and only for them, within
 // searchBound, when there are only people searches. Searches still
 // running then answer for the next request: their pages are kept (see
@@ -3544,26 +3548,32 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 func (s *Service) searched(ctx context.Context, v view, sources []source, need int) []listed {
 	sources = slices.DeleteFunc(slices.Clone(sources), s.skipsSearch)
 	lists := make([][]stremio.Meta, len(sources))
-	asked, answered, found := make([]bool, len(sources)), make([]bool, len(sources)), make([]bool, len(sources))
+	asked, answered := make([]bool, len(sources)), make([]bool, len(sources))
 	var mu sync.Mutex
-	var titleSearches, all sync.WaitGroup
+	var all sync.WaitGroup
 	fetches := make(chan struct{}, catalogFetches)
-	// titleAnswers tells each title search's answer.
-	titleAnswers := make(chan struct{}, len(sources))
-	people, titles := false, 0
+	// at is each title search's place among them, those the search waits
+	// for; -1 for a people search, but when there are only those: the
+	// search then waits for them, which start no deadline.
+	at := make([]int, len(sources))
+	titles := 0
 	for i, src := range sources {
-		byPeople := searchesPeople(src.catalog)
-		people = people || byPeople
-		all.Add(1)
-		if !byPeople {
-			titleSearches.Add(1)
+		at[i] = -1
+		if !searchesPeople(src.catalog) {
+			at[i] = titles
 			titles++
 		}
-		go func() {
-			defer all.Done()
-			if !byPeople {
-				defer titleSearches.Done()
-			}
+	}
+	waited := titles
+	if titles == 0 {
+		for i := range at {
+			at[i] = i
+		}
+		waited = len(sources)
+	}
+	answers := make(chan searchAnswer, len(sources))
+	for i, src := range sources {
+		all.Go(func() {
 			fetches <- struct{}{}
 			defer func() { <-fetches }()
 			mu.Lock()
@@ -3575,64 +3585,20 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 				s.logger.Warn("A search catalog could not be read", "addon", src.addon.addon.LogName(), "catalog", src.catalog.ID, "error", err)
 			}
 			mu.Lock()
-			lists[i], answered[i], found[i] = metas, true, err == nil
+			lists[i], answered[i] = metas, true
 			mu.Unlock()
-			if !byPeople {
-				titleAnswers <- struct{}{}
+			switch {
+			case titles == 0:
+				answers <- searchAnswer{at: at[i]}
+			case at[i] >= 0:
+				answers <- searchAnswer{at: at[i], answered: err == nil, hit: err == nil && len(metas) > 0}
 			}
-		}()
+		})
 	}
-	// leading reports whether the first title search in the sources'
-	// order to find its page did, all those before it having answered,
-	// and whether any title search found its page.
-	leading := func() (first, some bool) {
-		mu.Lock()
-		defer mu.Unlock()
-		waiting := false
-		for i, src := range sources {
-			if searchesPeople(src.catalog) {
-				continue
-			}
-			if found[i] {
-				first, some = first || !waiting, true
-			}
-			waiting = waiting || !answered[i]
-		}
-		return first, some
-	}
-	everything := done(&all)
-	titlesDone := everything
-	if titles > 0 {
-		titlesDone = done(&titleSearches)
-	}
-	bound := time.NewTimer(s.searchBound)
-	defer bound.Stop()
-	var grace, patience <-chan time.Time
-	finished, ended, late := false, false, false
-	for !finished && !ended && ctx.Err() == nil {
+	finished, late := s.awaitSearches(ctx, waited, answers)
+	if finished && titles > 0 && titles < len(sources) {
 		select {
-		case <-titlesDone:
-			finished = true
-		case <-titleAnswers:
-			first, some := leading()
-			if first && grace == nil {
-				grace = time.After(s.searchGrace)
-			}
-			if some && patience == nil {
-				patience = time.After(s.searchPatience)
-			}
-		case <-grace:
-			ended = true
-		case <-patience:
-			ended, late = true, true
-		case <-bound.C:
-			ended, late = true, true
-		case <-ctx.Done():
-		}
-	}
-	if finished && people && titles > 0 {
-		select {
-		case <-everything:
+		case <-done(&all):
 		case <-time.After(peopleGrace):
 		case <-ctx.Done():
 		}
@@ -3646,7 +3612,26 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 			}
 		}
 	}
-	return interleave(sources, slices.Clone(lists))
+	var bySearch, byPeople []source
+	var titleLists, peopleLists [][]stremio.Meta
+	for i, src := range sources {
+		if searchesPeople(src.catalog) {
+			byPeople, peopleLists = append(byPeople, src), append(peopleLists, lists[i])
+		} else {
+			bySearch, titleLists = append(bySearch, src), append(titleLists, lists[i])
+		}
+	}
+	result := interleave(bySearch, titleLists)
+	seen := make(map[string]bool, len(result))
+	for _, l := range result {
+		seen[l.meta.ID] = true
+	}
+	for _, l := range interleave(byPeople, peopleLists) {
+		if !seen[l.meta.ID] {
+			result = append(result, l)
+		}
+	}
+	return result
 }
 
 // done is closed once group is done.

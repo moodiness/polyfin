@@ -103,9 +103,10 @@ const (
 	// empty for another failure, and Failure tells why (see
 	// searchFailureJSON).
 	problemFolderSearch = "folder_search"
-	// The searches leave out an addon's search catalog for a few minutes,
-	// as it did not answer a search in time: Name and Owner are the
-	// addon's. It comes and goes with the searches: transient.
+	// The searches leave out an addon's search catalog, or a music addon's
+	// search, for a few minutes, as it did not answer a search in time:
+	// Name and Owner are the addon's. It comes and goes with the searches:
+	// transient.
 	problemSearchLate = "search_late"
 	// A local folder's files are left unmatched as no addon of the server
 	// describes and searches titles of its kind: one is to be added under

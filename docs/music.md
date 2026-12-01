@@ -54,6 +54,25 @@ An album or artist that a song only names is found again through the addon's sea
 - A page due to be read again is still served at once, for up to 24 more hours, while Polyfin asks the addon again in the background.
 - At most 8 requests for pages go to one addon at a time.
 
+### Searching music
+
+A search asks every music addon of yours at once, with the words typed. It answers with what they found by the same times as a search of movies and shows (see [Searches](addons-and-libraries.md#searches)), not after the slowest of them:
+
+| Step | Time |
+|---|---|
+| Every music addon has answered | At once |
+| The first addon in the order found something, those before it having answered | 0.3 seconds after its answer |
+| An addon earlier in the order hasn't answered, and a later one answered | 3 seconds after that answer, at most |
+| Every addon before one that found nothing has answered | 1 second after that answer, at most, whatever is found meanwhile |
+| No addon has answered | 10 seconds at most |
+
+- **Later answers:** an addon's answer that comes later is kept for 10 minutes. The same search finds it at once the next time.
+- **An addon that doesn't answer:** one that held a search for 3 or 10 seconds without answering, or didn't answer within 15 seconds, is left out of searches for 5 minutes, unless it answers meanwhile. **System › Health** names it, and the log too (see [Search catalog too slow](health.md#search-catalog-too-slow)). A search that ended at its 0.3 seconds or its 1 second leaves no addon out.
+- **One letter:** a search of a single letter asks no music addon. Music folders still answer it. A single Chinese, Japanese or Korean character, often a whole word, is asked.
+- **Searches given up:** a search the app no longer waits for, as when you type further, is stopped. A search Polyfin stopped waiting for at the times above goes on, and its answer is kept.
+- **Order:** songs, albums and playlists come in the addons' order, the first of each addon in turn.
+- **The web player** shows its search results once every search it sent has answered, the artists' first. A music addon that doesn't answer holds them 3 seconds at most when another music addon answers, 10 when none does, then not at all while it is left out.
+
 ### My music
 
 Every music addon with a search also offers "My music", a catalog Polyfin makes. It is listed with the addon's rows under **Content › Libraries** and **My sources**. It is turned on, named and ordered like any library. Without a name of its own, apps show it as "My music" in the server's language, such as "Ma musique" in French.
