@@ -681,6 +681,10 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 		// of its rows. It is listed by channel.
 		guide.Kept = recommended && airing
 		guide.ByChannel = recommended && airing
+		// Apps show recommended programmes as cards without a channel
+		// name and play their channel: a programme channels share with
+		// their guide channel is listed once, on one that plays.
+		guide.OneTwin = recommended
 		if len(q.ChannelIds) > 0 {
 			guide.Channels = slices.Collect(maps.Keys(q.channels))
 		}
@@ -934,13 +938,18 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 	// forgotten (see playback.Service.Failed): the log says so, as an app
 	// left with none tells only that nothing plays. The others are tried
 	// from the tallest down, among those of the user's quality group.
-	versions = h.inGroup(r.Context(), user, h.Playback.TallestFirst(r.Context(), slices.DeleteFunc(versions, func(v library.Version) bool {
+	// passing tells a stream left out, or tried, that failed for the moment
+	// only (see passingFailure), or that the server may not convert now.
+	passing := false
+	kept := h.Playback.TallestFirst(r.Context(), slices.DeleteFunc(versions, func(v library.Version) bool {
 		failure := h.Playback.Failure(v.ID)
 		if failure != nil {
 			h.Logger.Info("A channel's stream is left out: it failed lately", "addon", v.AddonLog, "error", failure)
+			passing = passing || passingFailure(failure)
 		}
 		return failure != nil
-	})))
+	}))
+	versions = h.inGroup(r.Context(), user, kept)
 	// Every answer from here on is a 200.
 	patient := newPatientWriter(w, playbackInfoPatience)
 	defer patient.stop()
@@ -949,6 +958,9 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 	allowed := h.Accounts.Conversions(user)
 	attempts, tries := 0, h.Accounts.Settings().VersionAttempts
 	at := openedIndex(opened, versions)
+	// refused tells a stream the user may not play as it is, or one their
+	// quality group left out: the channel plays nothing for them alone.
+	refused := len(versions) < len(kept)
 	for i, version := range versions {
 		id := sourceID(opened, version, i == at)
 		if asked && id != requested || attempts >= tries {
@@ -959,6 +971,9 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 		// next one is tried at once.
 		analysis, err := h.Playback.AnalyzeLive(playback.ForUser(r.Context(), user.ID), version)
 		if err != nil {
+			if passingFailure(err) {
+				passing = true
+			}
 			h.Logger.Info("A channel's stream could not be analyzed", "addon", version.AddonLog, "channel", channel.Name, "failure", playback.LiveFailure(err), "error", err)
 			continue
 		}
@@ -969,8 +984,10 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 		source, ok := h.liveSource(r, channel, version, id, analysis, request, session, relay, permits)
 		if !ok {
 			if permits != allowed {
+				passing = true
 				h.Logger.Info("A channel's stream would need its video converted while the server converts as many as it may", "addon", version.AddonLog)
 			} else {
+				refused = true
 				h.Logger.Info("A channel's stream would need a conversion the user may not have, or is above their bitrate limit or quality group", "addon", version.AddonLog)
 			}
 			continue
@@ -979,10 +996,35 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 		// its source and no play session: the device's choice tells which
 		// stream it plays (see playedVersion).
 		h.choseVersion(callerFrom(r.Context()).Device.ID, channel.ID, version.ID)
+		h.Library.ChannelPlayed(user.ID, channel.ID)
 		writeJSON(w, http.StatusOK, playbackInfoResponse{MediaSources: []MediaSourceInfo{source}, PlaySessionId: session})
 		return
 	}
+	// A channel that plays nothing leaves the programmes of its guide
+	// channel to a twin that plays (see library.ChannelUnplayable); one of
+	// its streams the app asked for tells nothing of the others, nor does
+	// a failure of the moment. A user who does not use one of the
+	// server's addons that list its streams notes it for themselves.
+	if !asked && !passing {
+		everyone := !refused
+		if everyone {
+			withheld, err := h.Library.StreamsWithheld(r.Context(), user, channel.ID)
+			everyone = err == nil && !withheld
+		}
+		h.Library.ChannelUnplayable(user.ID, channel.ID, everyone)
+	}
 	h.refusePlay(w, r, user, channel, "NoCompatibleStream", plays.FailedNoStream)
+}
+
+// passingFailure reports whether a channel's stream failed for the moment
+// only: the source refused it (a 429, its connections in use), sent
+// nothing in time, or another start took it over. Stream health holds
+// none of these against a stream, and neither does a play's note (see
+// library.ChannelUnplayable), whether the stream failed now or is left
+// out as it failed lately.
+func passingFailure(err error) bool {
+	failure := playback.LiveFailure(err)
+	return failure == playback.LiveRefused || failure == playback.LiveTimeout || errors.Is(err, context.Canceled)
 }
 
 // playbackInfoPatience is how long PlaybackInfo of a channel waits before

@@ -230,6 +230,9 @@ type Service struct {
 	// name are this service's: another service in the process, as tests
 	// run, lists the same identifiers in guides of its own.
 	programRefs *cache.Cache[accounts.ID, programRef]
+	// unplayable remembers the channels whose last play found no stream
+	// that plays (see livetwins.go).
+	unplayable *cache.Cache[unplayableKey, struct{}]
 	// iptv answers for Polyfin's own IPTV sources (see UseIPTV).
 	iptv IPTV
 	// studioIndex remembers what Studios read of the stored lists of IPTV
@@ -355,6 +358,7 @@ type IPTV interface {
 	Archives(ctx context.Context, source accounts.ID) (map[string]int, error)
 	GuideArchives(ctx context.Context, guide accounts.ID) (map[string]int, error)
 	Grouped(ctx context.Context, source accounts.ID, id string) (string, error)
+	DeadChannels(ctx context.Context, items []accounts.ID) (map[accounts.ID]bool, error)
 }
 
 // UseIPTV sets what answers for IPTV sources; it is called before the
@@ -522,6 +526,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 	s.catalogSlots = newAddonSlots[string](catalogHostFetches)
 	s.failedRefreshes = cache.NewLasting[pageKey, time.Time](4000, func() time.Duration { return failedRefreshWait }, clock)
 	s.tooLarge = cache.NewLasting[catalogRef, time.Time](1000, func() time.Duration { return tooLargeWait }, clock)
+	s.unplayable = cache.NewLasting[unplayableKey, struct{}](10_000, func() time.Duration { return unplayableFor }, clock)
 	s.absent = cache.NewLasting[metaKey, absence](maxAbsent, func() time.Duration { return absentFor }, clock)
 	s.pace = newPacing(clock)
 	s.rowAhead = newRowAhead(s)
