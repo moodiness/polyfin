@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -329,13 +330,16 @@ func (s *Service) smartMatches(ctx context.Context, v view, list smartlists.List
 // smartEntry is what a list's catalogs gave, kept for its next listings
 // (see smartCandidates): each catalog's titles as read, at which version
 // of its pages (see catalogVersions), and whether pages it lacked left it
-// short; at is when every catalog was last read. The titles are merged
-// from them again at each listing, which takes a fraction of reading
-// them, and keeps an administrator's edits current.
+// short; at is when every catalog was last read. lookups, set for a
+// catalog whose read stopped at titles whose rating or genres it looked up,
+// counts those lookups (see readLookups). The titles are merged from them
+// again at each listing, which takes a fraction of reading them, and keeps
+// an administrator's edits current.
 type smartEntry struct {
 	lists    [][]stremio.Meta
 	versions []uint64
 	missing  []bool
+	lookups  []*readLookups
 	at       time.Time
 }
 
@@ -368,9 +372,12 @@ func (s *Service) newSmartCache(maxBytes int) *cache.Cache[smartKey, smartEntry]
 // are past their refresh age: the list's rules edited, or a catalog
 // added, removed or read to another maximum, make another key. A catalog
 // whose pages changed since, or which lacked pages, is read again alone,
-// and the titles merged again. Past the refresh age, every catalog is
-// read again, which refreshes their pages in the background. A list whose
-// catalogs lacked pages is not complete. A read that takes kept pages
+// and the titles merged again; so is one whose read stopped at titles
+// whose rating was looked up, once those lookups ended, so that a list a
+// user under parental control opens fills in as ratings are learned.
+// Past the refresh age, every catalog is read again, which refreshes their
+// pages in the background. A list whose catalogs lacked pages is not
+// complete. A read that takes kept pages
 // only (see withKeptOnly) takes the titles kept whatever their age, and
 // keeps none; one that refreshes neither takes nor keeps any. The
 // descriptions of the titles not described then are looked for again at
@@ -391,7 +398,10 @@ func (s *Service) smartCandidates(ctx context.Context, v view, list smartlists.L
 	read := make([]bool, len(sources))
 	whole := !found || s.now().Sub(kept.at) >= s.catalogLife()
 	for i, src := range sources {
-		read[i] = whole || kept.missing[i] || kept.versions[i] != s.smartVersion(src)
+		// A catalog whose read stopped at titles being looked up is read
+		// again once that helps: the lookups taught something, and this
+		// listing may start more.
+		read[i] = whole || kept.missing[i] || kept.versions[i] != s.smartVersion(src) || kept.lookups[i].due() && v.lookups.Load() < maxRatingLookups
 	}
 	if found && !slices.Contains(read, true) {
 		titles := s.smartFacts(sources, kept.lists, v.country)
@@ -402,7 +412,7 @@ func (s *Service) smartCandidates(ctx context.Context, v view, list smartlists.L
 	// Movies waiting for their digital release are read too: each listing
 	// tells whether the list keeps them (see smartMatches).
 	reader.upcoming = true
-	lists, versions, missing := s.smartRead(ctx, reader, sources, read)
+	lists, versions, missing, lookups := s.smartRead(ctx, reader, sources, read)
 	if ctx.Err() != nil {
 		return nil, false, ctx.Err()
 	}
@@ -411,7 +421,7 @@ func (s *Service) smartCandidates(ctx context.Context, v view, list smartlists.L
 		at = kept.at
 		for i := range sources {
 			if !read[i] {
-				lists[i], versions[i] = kept.lists[i], kept.versions[i]
+				lists[i], versions[i], lookups[i] = kept.lists[i], kept.versions[i], kept.lookups[i]
 			}
 		}
 	}
@@ -420,7 +430,7 @@ func (s *Service) smartCandidates(ctx context.Context, v view, list smartlists.L
 		return nil, false, err
 	}
 	if saved && !keptOnly(ctx) {
-		s.smartCache.Put(key, smartEntry{lists: lists, versions: versions, missing: missing, at: at})
+		s.smartCache.Put(key, smartEntry{lists: lists, versions: versions, missing: missing, lookups: lookups, at: at})
 	}
 	return titles, !slices.Contains(missing, true), nil
 }
@@ -507,13 +517,19 @@ func (s *Service) smartStored(ctx context.Context, v view, src source) (metas []
 // changes later has the next listing read it again. The others' lists
 // stay nil. A listing waits smartWait at most, then takes the pages kept
 // of the catalogs that did not answer in time, and reads them on in the
-// background: missing marks them. A read that refreshes (see
+// background: missing marks them. lookups marks, with its lookups (see
+// readLookups), a catalog whose read stopped at titles whose rating or
+// genres it looked up (see lookUpTraits). A read that refreshes (see
 // ReadCollections) waits for every page. Polyfin's own sources are read
-// in one query each (see smartStored).
-func (s *Service) smartRead(ctx context.Context, v view, sources []source, read []bool) (lists [][]stremio.Meta, versions []uint64, missing []bool) {
+// in one query each (see smartStored), but for a view that narrows its
+// listings, which reads them page by page: their version is then taken
+// before the read, as smartVersion tells it.
+func (s *Service) smartRead(ctx context.Context, v view, sources []source, read []bool) (lists [][]stremio.Meta, versions []uint64, missing []bool,
+	lookups []*readLookups) {
 	lists = make([][]stremio.Meta, len(sources))
 	versions = make([]uint64, len(sources))
 	missing = make([]bool, len(sources))
+	lookups = make([]*readLookups, len(sources))
 	waiting, cancel := ctx, context.CancelFunc(func() {})
 	if !keptOnly(ctx) && !refreshing(ctx) {
 		waiting, cancel = context.WithTimeout(ctx, s.smartWait)
@@ -539,7 +555,9 @@ func (s *Service) smartRead(ctx context.Context, v view, sources []source, read 
 				return nil
 			}
 			limit := v.limit(src)
-			metas, _, err = s.window(waiting, v, src, 0, limit)
+			judged := v
+			judged.held, judged.lookingUp = new(atomic.Bool), new(readLookups)
+			metas, _, err = s.window(waiting, judged, src, 0, limit)
 			if err != nil || waiting.Err() != nil {
 				if ctx.Err() != nil {
 					return nil
@@ -550,13 +568,20 @@ func (s *Service) smartRead(ctx context.Context, v view, sources []source, read 
 				metas, _, _ = s.window(withKeptOnly(ctx), v, src, 0, limit)
 				missing[i] = true
 				s.smartReadLater(ctx, v, src)
+			} else if judged.held.Load() {
+				lookups[i] = judged.lookingUp
 			}
-			lists[i], versions[i] = metas, s.catalogVersions.of(src)
+			// Polyfin's own sources keep no pages: their version is that of
+			// what they store, taken before the read.
+			if !own(src.addon.addon) {
+				version = s.catalogVersions.of(src)
+			}
+			lists[i], versions[i] = metas, version
 			return nil
 		})
 	}
 	_ = group.Wait()
-	return lists, versions, missing
+	return lists, versions, missing, lookups
 }
 
 // smartReadLater reads a catalog of a list up to its maximum in the

@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -368,8 +369,10 @@ func (s *Service) visible(ctx context.Context, v view, records []record) (kept [
 		held = held || pending[i]
 	}
 	// Traits kept long ago are asked again for the next listings; this one
-	// uses them.
-	s.lookUpTraits(ctx, v.withoutWait(), titles, stale)
+	// uses them. They do not count as the read's own (see readLookups).
+	refresh := v.withoutWait()
+	refresh.lookingUp = nil
+	s.lookUpTraits(ctx, refresh, titles, stale)
 	kept = records[:0:0]
 	for i, r := range records {
 		if allowed[i] {
@@ -481,7 +484,7 @@ func (s *Service) storedTraits(ctx context.Context, records []record) {
 // the request's deadline, nil for the others. pending marks the titles
 // whose lookup did not answer in time, or did not start because the
 // request started its share. Lookups outlive the request, so that a later
-// one knows them.
+// one knows them; v.lookingUp, when set, counts them (see readLookups).
 func (s *Service) lookUpTraits(ctx context.Context, v view, titles []record, indexes []int) (found []*traits, pending []bool) {
 	found, pending = make([]*traits, len(indexes)), make([]bool, len(indexes))
 	if len(indexes) == 0 {
@@ -503,9 +506,16 @@ func (s *Service) lookUpTraits(ctx context.Context, v view, titles []record, ind
 			continue
 		}
 		started++
+		if v.lookingUp != nil {
+			v.lookingUp.started.Add(1)
+			v.lookingUp.running.Add(1)
+		}
 		go func() {
 			r := result{at: at}
 			defer func() { done <- r }()
+			if v.lookingUp != nil {
+				defer v.lookingUp.running.Add(-1)
+			}
 			// The request ending does not stop the lookup, the server
 			// stopping does (see detached).
 			detached, release := s.detached(ctx)
@@ -521,6 +531,9 @@ func (s *Service) lookUpTraits(ctx context.Context, v view, titles []record, ind
 			// describe keeps the rating and genres it finds.
 			if meta, ok := s.describe(lookup, v, title, true); ok {
 				r.traits = new(describedTraits(meta, v.country))
+				if v.lookingUp != nil {
+					v.lookingUp.learned.Add(1)
+				}
 			}
 		}()
 	}
@@ -539,6 +552,19 @@ func (s *Service) lookUpTraits(ctx context.Context, v view, titles []record, ind
 		}
 	}
 	return found, pending
+}
+
+// readLookups counts the rating lookups a smart list's read of a catalog
+// started (see lookUpTraits), those still under way, and those that
+// learned a title's rating and genres.
+type readLookups struct{ started, running, learned atomic.Int32 }
+
+// due reports whether a read that stopped at titles being looked up may go
+// further now: its lookups ended and learned something, or none could
+// start, the request's share being spent. Lookups the addon refused or
+// could not answer teach nothing: reading again would only ask them again.
+func (l *readLookups) due() bool {
+	return l != nil && l.running.Load() == 0 && (l.started.Load() == 0 || l.learned.Load() > 0)
 }
 
 // SetRatingWaitEnd replaces, before the service is used, what ends a
