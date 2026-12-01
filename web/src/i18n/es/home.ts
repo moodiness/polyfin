@@ -31,6 +31,10 @@ const home: typeof en = {
       'El propio dispositivo indica su nombre y su aplicación. La dirección es aquella desde la que Polyfin recibió la solicitud.',
     otherNetwork:
       'Este dispositivo hace la solicitud desde una red distinta de la suya. Apruébelo solo si este inicio de sesión lo ha empezado usted mismo, en un dispositivo que tiene delante.',
+    site: 'Página web',
+    hiddenSite: 'Una página que oculta su dirección',
+    fromWebPage:
+      'Una página web ha pedido este inicio de sesión, no una aplicación en un dispositivo. El script del navegador de Polyfin nunca lo pide desde una página web: si está iniciando sesión desde su menú, este no es su código. No lo apruebe a menos que esté seguro de quién lo pidió.',
     linked:
       'Ha llegado aquí desde un enlace o un código QR. Para aprobar este dispositivo, escriba el código que se muestra en su pantalla.',
     linkedHint:

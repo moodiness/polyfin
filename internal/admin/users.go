@@ -1324,8 +1324,10 @@ func (h *handler) quickConnectPending(w http.ResponseWriter, r *http.Request, co
 // signed-in user about to approve it. The names are the device's own
 // words; address is where the server saw it ask from, and network tells
 // that place from the user's: "own", their own address, "local", both on
-// the local network, or "other". identity tells whether the approval asks
-// who they are (see quickConnectApprove).
+// the local network, or "other". site is the web page that asked, when a
+// web page did (see quickconnect.Origin): a website's sign-in, not an
+// app's. identity tells whether the approval asks who they are (see
+// quickConnectApprove).
 func (h *handler) quickConnectRequest(w http.ResponseWriter, r *http.Request) {
 	request, ok := h.quickConnectPending(w, r, r.PathValue("code"))
 	if !ok {
@@ -1345,6 +1347,7 @@ func (h *handler) quickConnectRequest(w http.ResponseWriter, r *http.Request) {
 		"requestedAt": request.CreatedAt,
 		"address":     request.Origin.Address,
 		"network":     network,
+		"site":        request.Origin.Site,
 		"identity":    sessionFrom(r.Context()).User.TwoStep,
 	})
 }

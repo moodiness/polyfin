@@ -31,6 +31,10 @@ const home: typeof en = {
       'O próprio dispositivo informa seu nome e seu aplicativo. O endereço é aquele de onde o Polyfin recebeu a solicitação.',
     otherNetwork:
       'Este dispositivo faz a solicitação a partir de uma rede diferente da sua. Aprove-o somente se você mesmo iniciou este login, em um dispositivo que está à sua frente.',
+    site: 'Página da web',
+    hiddenSite: 'Uma página que oculta o próprio endereço',
+    fromWebPage:
+      'Uma página da web pediu este login, não um app em um dispositivo. O script do navegador do Polyfin nunca pede de uma página da web: se você está entrando pelo menu dele, este não é o código dele. Não o aprove, a menos que tenha certeza de quem pediu.',
     linked:
       'Você chegou aqui por um link ou um código QR. Para aprovar este dispositivo, digite o código exibido na tela dele.',
     linkedHint: 'Digite o código que o dispositivo exibe. Os códigos expiram após 10 minutos.',

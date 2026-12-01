@@ -327,8 +327,9 @@ export type Device = {
 /**
  * The device waiting behind a Quick Connect code. Its names are its own words; `address` is where
  * the server saw it ask from, and `network` tells that place from the approver's: their own
- * address, the local network with them, or another network. `identity`: the approval asks who
- * they are, as their account has two-step sign-in.
+ * address, the local network with them, or another network. `site`: the web page that asked, as
+ * https://www.imdb.com, or `null` for one that hides its address; empty for an app. `identity`:
+ * the approval asks who they are, as their account has two-step sign-in.
  */
 export type QuickConnectRequest = {
   deviceName: string
@@ -337,6 +338,7 @@ export type QuickConnectRequest = {
   requestedAt: string
   address: string
   network: 'own' | 'local' | 'other'
+  site: string
   identity: boolean
 }
 

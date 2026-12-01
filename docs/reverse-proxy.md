@@ -19,7 +19,7 @@ The proxy passes these headers on to Polyfin:
 
 | Header | What Polyfin does with it |
 |---|---|
-| `Host`, or `X-Forwarded-Host` | Starts the stream addresses Polyfin gives apps, so that they use the address the app reached. Keep the original `Host`, or pass it as `X-Forwarded-Host`. |
+| `Host`, or `X-Forwarded-Host` | Starts the stream addresses Polyfin gives apps, so that they use the address the app reached. Keep the original `Host`, or pass it as `X-Forwarded-Host`. A proxy that rewrites `Host` also needs the **Public address** set (see [HTTPS and the public address](#https-and-the-public-address)). |
 | `X-Forwarded-Proto` | `https` makes those stream addresses start with `https://`, and marks the admin app's session cookie secure. |
 | `X-Forwarded-For` | Names the client, when the request comes from a known proxy (see [Known proxies](#known-proxies)). |
 | `X-Real-IP` | Names the client when `X-Forwarded-For` is missing, from a known proxy too. Sent with `X-Forwarded-For`, it must name the same client (see [Known proxies](#known-proxies)). |
@@ -83,6 +83,7 @@ Then set **Public address**, in **Settings › Notifications**, to the address p
 
 - Links in notifications and invite links start with it.
 - Apps do not need it: stream addresses come from the headers above.
+- A proxy that rewrites `Host` needs it: the Quick Connect page then knows the web player as Polyfin's own, at this address, rather than as a web page, which it marks with a warning (see [Approving a device](jellyfin-compatibility.md#approving-a-device)). `X-Forwarded-Host` cannot stand for it there, as a web page's request can carry that header too.
 
 ## Known proxies
 

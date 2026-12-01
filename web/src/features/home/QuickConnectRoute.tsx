@@ -216,6 +216,14 @@ export default function QuickConnectRoute() {
                       {text.network[request.network]}
                     </StatusPill>
                   </dd>
+                  {request.site !== '' && (
+                    <>
+                      <dt className="text-ink-3">{text.site}</dt>
+                      <dd className="break-all text-ink">
+                        {request.site === 'null' ? text.hiddenSite : request.site}
+                      </dd>
+                    </>
+                  )}
                   <dt className="text-ink-3">{text.requested}</dt>
                   <dd className="text-ink">
                     <time
@@ -227,6 +235,11 @@ export default function QuickConnectRoute() {
                   </dd>
                 </dl>
                 <p className="mt-3 text-small text-ink-2">{text.claims}</p>
+                {request.site !== '' && (
+                  <Notice tone="warn" className="mt-3.5">
+                    {text.fromWebPage}
+                  </Notice>
+                )}
                 {request.network === 'other' && (
                   <Notice tone="warn" className="mt-3.5">
                     {text.otherNetwork}
