@@ -33,6 +33,7 @@ const account: typeof en = {
       sound: 'Som',
       sharedLinks: 'Links compartilhados',
       reminders: 'Lembretes',
+      liveTv: 'TV ao Vivo',
       import: 'Importar de outro servidor',
       appImport: 'Importar de um aplicativo',
       notifications: 'Notificações',
@@ -149,6 +150,14 @@ const account: typeof en = {
         'O servidor converte o áudio dos seus vídeos e canais e o equaliza em -16 LUFS, com a imagem copiada, para que todo aplicativo o reproduza mais alto e uniforme. O custo: nada é reproduzido diretamente, cada reprodução usa um pouco do processador do servidor, e o som surround chega a um receiver convertido em vez de como a faixa original.',
       saved: 'Som salvo.',
       group: 'Seu grupo define estas opções: um administrador as altera na página dele.',
+    },
+    onNow: {
+      help: 'O que a fileira Em Exibição mostra, na tela inicial e na página TV ao Vivo do player web e dos aplicativos Jellyfin. Seus canais favoritos vêm primeiro.',
+      favoritesOnly: 'Somente canais favoritos',
+      favoritesOnlyHelp:
+        'Em Exibição mostra somente seus canais favoritos. Quando nenhum deles está transmitindo algo, mostra todos os canais.',
+      on: 'Em Exibição agora mostra somente seus canais favoritos.',
+      off: 'Em Exibição mostra todos os canais, seus favoritos primeiro.',
     },
     taste: {
       help: 'O que o Polyfin aprendeu do seu gosto a partir dos filmes e séries que você terminou, reviu, largou cedo, curtiu, não curtiu, marcou como favoritos e ocultou, os mais recentes contando mais. Quando conhece você o suficiente, ele ordena Escolhas para você, os títulos semelhantes e as sugestões. Ele fica no servidor: só você o vê.',
@@ -856,6 +865,8 @@ const account: typeof en = {
     audioRegion: 'Região do áudio: Nenhuma',
     homeRows: 'Fileiras do início: todas as fileiras voltam a aparecer',
     nextUpWithResume: 'Remover de Continuar assistindo: deixa A seguir como está',
+    onNowFavoritesOnly:
+      'Somente canais favoritos: desativado, Em Exibição mostra todos os canais, seus favoritos primeiro',
     trackChoices: 'Escolha de faixas: esquecida para cada série e filme',
     appPreferences:
       'As preferências que os apps Jellyfin salvaram na sua conta: idiomas e modo do áudio e das legendas, preferências da tela inicial e de exibição',

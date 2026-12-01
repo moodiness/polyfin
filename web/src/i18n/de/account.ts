@@ -33,6 +33,7 @@ const account: typeof en = {
       sound: 'Ton',
       sharedLinks: 'Freigabelinks',
       reminders: 'Erinnerungen',
+      liveTv: 'Live-TV',
       import: 'Von einem anderen Server importieren',
       appImport: 'Aus einer App importieren',
       notifications: 'Benachrichtigungen',
@@ -149,6 +150,14 @@ const account: typeof en = {
         'Der Server konvertiert den Ton Ihrer Videos und Sender und gleicht ihn auf -16 LUFS an, das Bild wird kopiert, sodass jede App ihn lauter und gleichmäßig abspielt. Der Preis: Nichts wird direkt abgespielt, jede Wiedergabe beansprucht etwas vom Prozessor des Servers, und Surround-Ton erreicht einen Receiver konvertiert statt als Originalspur.',
       saved: 'Ton gespeichert.',
       group: 'Ihre Gruppe legt diese fest: Ein Administrator ändert sie auf ihrer Seite.',
+    },
+    onNow: {
+      help: 'Was die Reihe „Gerade läuft“ zeigt, auf dem Startbildschirm und der Live-TV-Seite des Web-Players und der Jellyfin-Apps. Ihre Lieblingssender stehen zuerst.',
+      favoritesOnly: 'Nur Lieblingssender',
+      favoritesOnlyHelp:
+        '„Gerade läuft“ zeigt nur Ihre Lieblingssender. Wenn keiner von ihnen etwas sendet, zeigt es alle Sender.',
+      on: '„Gerade läuft“ zeigt jetzt nur Ihre Lieblingssender.',
+      off: '„Gerade läuft“ zeigt jetzt alle Sender, Ihre Lieblingssender zuerst.',
     },
     taste: {
       help: 'Was Polyfin über deinen Geschmack gelernt hat, aus den Filmen und Serien, die du zu Ende gesehen, erneut gesehen, früh abgebrochen, gemocht, nicht gemocht, zu Favoriten gemacht und ausgeblendet hast, die neuesten zählen am meisten. Sobald es dich gut genug kennt, ordnet es Top-Tipps für dich sowie ähnliche Titel und Vorschläge. Es bleibt auf dem Server: Nur du siehst es.',
@@ -855,6 +864,8 @@ const account: typeof en = {
     audioRegion: 'Audioregion: Keine',
     homeRows: 'Startseitenzeilen: Alle Zeilen werden wieder angezeigt',
     nextUpWithResume: 'Aus Weiterschauen entfernen: lässt „Als Nächstes“ unverändert',
+    onNowFavoritesOnly:
+      'Nur Lieblingssender: aus, „Gerade läuft“ zeigt alle Sender, Ihre Lieblingssender zuerst',
     trackChoices: 'Spurauswahl: für alle Serien und Filme vergessen',
     appPreferences:
       'Die Einstellungen, die Jellyfin-Apps in Ihrem Konto gespeichert haben: Audio- und Untertitelsprachen und -modus, Startbildschirm- und Anzeigeeinstellungen',

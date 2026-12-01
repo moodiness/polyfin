@@ -33,6 +33,7 @@ const account: typeof en = {
       sound: 'Sonido',
       sharedLinks: 'Enlaces compartidos',
       reminders: 'Recordatorios',
+      liveTv: 'Televisión en vivo',
       import: 'Importar desde otro servidor',
       appImport: 'Importar desde una aplicación',
       notifications: 'Notificaciones',
@@ -149,6 +150,14 @@ const account: typeof en = {
         'El servidor convierte el audio de sus vídeos y canales y lo iguala a -16 LUFS, con la imagen copiada, para que todas las aplicaciones lo reproduzcan más fuerte y parejo. El coste: nada se reproduce directamente, cada reproducción usa un poco del procesador del servidor, y el sonido envolvente llega a un receptor convertido en lugar de como la pista original.',
       saved: 'Sonido guardado.',
       group: 'Su grupo los define: un administrador los cambia en la página del grupo.',
+    },
+    onNow: {
+      help: 'Lo que muestra la fila «Transmitiendo ahora», en la pantalla de inicio y la página de Televisión en vivo del reproductor web y de las aplicaciones de Jellyfin. Sus canales favoritos van primero.',
+      favoritesOnly: 'Solo canales favoritos',
+      favoritesOnlyHelp:
+        '«Transmitiendo ahora» muestra solo sus canales favoritos. Cuando ninguno de ellos emite nada, muestra todos los canales.',
+      on: '«Transmitiendo ahora» muestra ahora solo sus canales favoritos.',
+      off: '«Transmitiendo ahora» muestra todos los canales, sus favoritos primero.',
     },
     taste: {
       help: 'Lo que Polyfin ha aprendido de sus gustos a partir de las películas y series que terminó, volvió a ver, dejó pronto, le gustaron, no le gustaron, marcó como favoritas y ocultó, contando más las más recientes. Cuando lo conoce lo suficiente, ordena Recomendados para usted, los títulos similares y las sugerencias. Se queda en el servidor: solo usted lo ve.',
@@ -859,6 +868,8 @@ const account: typeof en = {
     audioRegion: 'Región de audio: Ninguna',
     homeRows: 'Filas de inicio: todas las filas vuelven a mostrarse',
     nextUpWithResume: 'Eliminar de «Seguir viendo»: deja «A continuación» como está',
+    onNowFavoritesOnly:
+      'Solo canales favoritos: desactivado, «Transmitiendo ahora» muestra todos los canales, sus favoritos primero',
     trackChoices: 'Elección de pistas: olvidada para cada serie y película',
     appPreferences:
       'Las preferencias que las aplicaciones de Jellyfin guardaron en tu cuenta: idiomas y modo del audio y los subtítulos, preferencias de la pantalla de inicio y de visualización',

@@ -2925,6 +2925,18 @@ export const putBackOwnNextUp = (id: string) =>
 export const setOwnNextUpWithResume = (withResume: boolean) =>
   request<{ withResume: boolean }>('PUT', '/account/next-up/settings', { withResume })
 
+/**
+ * Whether On Now lists only the user's favorite channels, falling back to every channel when those
+ * air nothing, and whether they have Live TV, which the choice is shown for.
+ */
+export type OwnOnNow = { favoritesOnly: boolean; available: boolean }
+
+export const fetchOwnOnNow = (signal?: AbortSignal) =>
+  request<OwnOnNow>('GET', '/account/on-now', undefined, signal)
+
+export const saveOwnOnNow = (favoritesOnly: boolean) =>
+  request<OwnOnNow>('PUT', '/account/on-now', { favoritesOnly })
+
 /** A reminder of one programme, set from the web player. */
 type ProgrammeReminder = {
   id: string
@@ -6666,6 +6678,7 @@ export const queryKeys = {
   ownResume: ['account', 'resume'] as const,
   ownHidden: ['account', 'hidden'] as const,
   ownNextUp: ['account', 'next-up'] as const,
+  ownOnNow: ['account', 'on-now'] as const,
   ownHomeRows: ['account', 'home-rows'] as const,
   ownTrackChoices: ['account', 'track-choices'] as const,
   ownTaste: ['account', 'taste'] as const,
