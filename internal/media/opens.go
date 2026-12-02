@@ -15,6 +15,9 @@ const (
 	Playlist
 	// Manifest is a DASH manifest, rewritten likewise.
 	Manifest
+	// Pictures is a picture subtitle file: a PGS file, or a VobSub pair's
+	// .idx file (see PictureDemuxers).
+	Pictures
 )
 
 // loopback starts the addresses of Polyfin's loopback interface, which
@@ -52,6 +55,12 @@ const oneFile = "3dostr,3g2,3gp,4xm,aa,aac,aax,ac3,ac4,ace,acm,act,adf,adp,ads,a
 	"webp_pipe,webvtt,wsaud,wsd,wsvqa,wtv,wv,wve,xa,xbin,xbm_pipe,xmd,xmv,xpm_pipe,xvag,xwd_pipe,xwma,yop," +
 	"yuv4mpegpipe"
 
+// PictureDemuxers are FFmpeg's demuxers of a picture subtitle file, those
+// it is read with whatever its bytes: PGS's, VobSub's, and the MPEG
+// program stream demuxer that reads a VobSub pair's .sub file, which the
+// VobSub demuxer gives the demuxers it was given.
+const PictureDemuxers = "sup,vobsub,mpeg"
+
 // Opens are the options, before its -i, that name what FFmpeg or ffprobe
 // may open for the input at address, found to be reads; none for an input
 // that is not on Polyfin's loopback interface, a path or a disc Polyfin
@@ -63,7 +72,8 @@ const oneFile = "3dostr,3g2,3gp,4xm,aa,aac,aax,ac3,ac4,ace,acm,act,adf,adp,ads,a
 //   - the demuxers of one file (see oneFile), which FFmpeg chooses among
 //     by the bytes, and the playlist's or the manifest's demuxer only
 //     where Polyfin found one, and rewrote it: the bytes of a file never
-//     choose a demuxer that opens what they name;
+//     choose a demuxer that opens what they name; a picture subtitle
+//     file's alone for one (see PictureDemuxers);
 //   - the loopback interface as the HTTP proxy, which refuses a request
 //     for another host than its own: an address the rewriting left in a
 //     playlist or a manifest is asked there, not fetched by FFmpeg.
@@ -82,6 +92,8 @@ func Opens(address string, reads Reading) []string {
 		protocols, demuxers = "http,tcp,crypto,data", "hls,"+oneFile
 	case Manifest:
 		demuxers = "dash," + oneFile
+	case Pictures:
+		demuxers = PictureDemuxers
 	}
 	return []string{"-protocol_whitelist", protocols, "-format_whitelist", demuxers, "-http_proxy", loopback + port}
 }
