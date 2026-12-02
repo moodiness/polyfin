@@ -56,6 +56,25 @@ An album or artist that a song only names is found again through the addon's sea
 - A page due to be read again is still served at once, for up to 24 more hours, while Polyfin asks the addon again in the background.
 - At most 8 requests for pages go to one addon at a time.
 
+### Artwork
+
+Artwork comes from the addons: Polyfin relays the images they give. Where an addon gives none, an item borrows the artwork of its songs:
+
+| Item | Without artwork from the addon, it shows |
+|---|---|
+| Song | Its album's artwork, as on Jellyfin: apps draw the album's image for a song without its own. None when the user may not see the album. |
+| Album | The artwork of the first song listed with one that names it. Once opened, its page's own, else its page's first song's. |
+| Artist | The artwork of the first song or album listed with one that names them. Once opened, their picture at the addon, else their page's first album's, else their first song's. |
+| Playlist | Once opened, its page's own, else its first song's. |
+
+- **Kept:** lists show what an album, artist or playlist borrowed last, so that they show the same. Opening one borrows again from its page, so that it follows its songs when the addon changes their artwork.
+- **Dead images:** artwork its host no longer has is not borrowed, and an album or artist that borrowed it borrows another song's at the next list. A song does not name a dead album image: apps show their placeholder.
+- **Explicit songs and albums** lend no artwork. Users under parental control or blocking genres see only the artwork the addon gives each item, never borrowed artwork, as with generated images (see [Generated images](artwork-and-editing.md#generated-images)).
+- **Music folders** borrow nothing: their albums, artists and playlists show the artwork their scans find (see [Albums and artists](#albums-and-artists)).
+- **Shown as given:** an addon's image is shown as it is, even when it is no cover, such as the sound wave some archives draw for an upload without one.
+- **None at all:** songs whose addon gives no artwork, on no album, show the app's placeholder. So do the albums, artists and playlists whose songs have none, such as the books of an audiobook addon that gives no covers.
+- **No other source:** Polyfin looks music artwork up nowhere else. TMDB and TVDB hold no music.
+
 ### Searching music
 
 A search asks every music addon of yours at once, with the words typed. It answers with what they found by the same times as a search of movies and shows (see [Searches](addons-and-libraries.md#searches)), but for the wait after the first addon in the order found something, 1 second instead of 0.3. It doesn't wait for the slowest of them:

@@ -2775,9 +2775,9 @@ func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds 
 	if err != nil {
 		return nil, err
 	}
-	// Seasons and episodes are described from their series, read together
-	// rather than one by one.
-	if ctx, err = s.withPreloaded(ctx, unloadedSeries(ctx, records)); err != nil {
+	// Seasons and episodes are described from their series, and tracks
+	// show their albums' artwork, read together rather than one by one.
+	if ctx, err = s.withPreloaded(ctx, unloadedParents(ctx, records)); err != nil {
 		return nil, err
 	}
 	found := make([]*Item, len(ids))
@@ -2833,21 +2833,38 @@ func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds 
 	return items, nil
 }
 
-// unloadedSeries returns the series of the seasons and episodes of
-// records, each once, but those already read ahead in ctx.
-func unloadedSeries(ctx context.Context, records []record) []accounts.ID {
-	var series []accounts.ID
+// unloadedParents returns the series of the seasons and episodes of
+// records, and the albums of their tracks, each once, but those already
+// read ahead in ctx, and albums among records: an album described with
+// its songs may be stored anew as it is (see musicDetails), which a row
+// read ahead would hide.
+func unloadedParents(ctx context.Context, records []record) []accounts.ID {
+	var parents []accounts.ID
 	seen := map[accounts.ID]bool{}
+	listed := make(map[accounts.ID]bool, len(records))
 	for _, r := range records {
-		if r.Kind != KindSeason && r.Kind != KindEpisode {
+		listed[r.ID] = true
+	}
+	for _, r := range records {
+		var id accounts.ID
+		switch {
+		case r.Kind == KindSeason || r.Kind == KindEpisode:
+			id = r.seriesItemID()
+		case AudioKind(r.Kind) && r.Music != nil && r.Addon != nil:
+			ref := r.Music.albumRef(*r.Addon)
+			if ref == "" || listed[itemID(ref)] {
+				continue
+			}
+			id = itemID(ref)
+		default:
 			continue
 		}
-		if id := r.seriesItemID(); !seen[id] && !isPreloaded(ctx, id) {
+		if !seen[id] && !isPreloaded(ctx, id) {
 			seen[id] = true
-			series = append(series, id)
+			parents = append(parents, id)
 		}
 	}
-	return series
+	return parents
 }
 
 // goneVideos are the items of records that are home videos no folder
@@ -4017,7 +4034,11 @@ func (s *Service) Artwork(ctx context.Context, id accounts.ID, imageType string)
 		}
 		images.Primary = r.Poster
 	case r.Music != nil:
+		// Its own, else what it borrowed (see Service.musicArtwork).
 		images.Primary = r.Music.Artwork
+		if s.lacking(images.Primary) && r.Music.Borrowed != "" {
+			images.Primary = r.Music.Borrowed
+		}
 	case r.Kind == KindSeason:
 		series, err := s.load(ctx, r.seriesItemID())
 		if err != nil || series.Meta == nil {
