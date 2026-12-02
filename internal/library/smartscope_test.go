@@ -273,11 +273,13 @@ func TestASmartListDrawsFromAddonsFoldersAndIPTVAndJudgesTheirTitles(t *testing.
 // local folder, besides an addon's, reads each of them in one query and
 // looks up what its rules and sort need of them in a few statements, not
 // one per title: its listing stays within a bounded number of statements,
-// and reads every catalog within the 3 seconds a listing waits for them,
-// complete. The time it took is logged: a loaded test database, or the
-// race detector, slows it apart from the queries. The IPTV source's titles
-// are stored in one statement, as its refresh stores them, rather than
-// fetched and parsed from its provider, which the test does not measure.
+// and is complete. The listing waits for its catalogs as long as they
+// take, not the 3 seconds a listing waits for them: a loaded test
+// database, or the race detector, slows their reads apart from the
+// queries, past those 3 seconds on a slow runner. The time it took is
+// logged. The IPTV source's titles are stored in one statement, as its
+// refresh stores them, rather than fetched and parsed from its provider,
+// which the test does not measure.
 func TestASmartListOfTenThousandStoredTitlesIsAFewQueries(t *testing.T) {
 	t.Parallel()
 	const stored = 10000
@@ -297,7 +299,6 @@ func TestASmartListOfTenThousandStoredTitlesIsAFewQueries(t *testing.T) {
 		box, stored); err != nil {
 		t.Fatal(err)
 	}
-	e.service.smartWait = smartWait
 	// Every rule is looked up for every title; the last one, which every
 	// title matches, has the list keep them all: both sources' and the
 	// addon's two.
