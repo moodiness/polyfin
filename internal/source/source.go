@@ -242,6 +242,11 @@ type Location struct {
 	// as a torrent's file, whose pieces are removed as it stops: the
 	// cache removes them as it closes (see Policy.Keep).
 	Transient bool
+	// CountsItself marks a source whose bytes are counted where they
+	// arrive, as a torrent's are as its peers send them (see Cache.Count):
+	// the cache leaves out what it reads of it, which pieces kept on disk
+	// may answer, or which its swarm sent earlier.
+	CountsItself bool
 }
 
 // Mirror is another copy of a source's file, where it is and how its link
