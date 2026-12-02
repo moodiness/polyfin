@@ -2317,8 +2317,18 @@ export type AddonPreferences = {
 /** Signing in with `pin` as the password, before `expiresAt`, makes it the user's new password. */
 type PasswordResetPin = { pin: string; expiresAt: string }
 
-/** A key tools and apps use to call the Jellyfin API with administrator rights. */
-export type ApiKey = { id: string; app: string; createdAt: string; lastUsedAt: string | null }
+/**
+ * A key tools and apps use to call the Jellyfin API with administrator rights. `madeBy` is the
+ * name of the administrator who made it, whose account it stands with; null for a key made before
+ * keys had an owner.
+ */
+export type ApiKey = {
+  id: string
+  app: string
+  createdAt: string
+  lastUsedAt: string | null
+  madeBy: string | null
+}
 
 /** A key just created: `key` is the secret, returned this one time only. */
 export type NewApiKey = ApiKey & { key: string }
