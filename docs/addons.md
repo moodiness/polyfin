@@ -172,6 +172,16 @@ A stream's address often holds the key the addon was configured with. So Polyfin
 
 Every rule from an addon's streams to a title's versions, in the order Polyfin applies them, is in [Which streams become versions](versions.md#which-streams-become-versions).
 
+### Stremio addons that list music
+
+A Stremio addon's catalogs are video libraries, whatever they list: songs, radio stations or concerts. A catalog of `movie` lists its songs as movies, and one of another type, such as `music`, lists them as videos once turned on (see [What catalogs list](addons-and-libraries.md#what-catalogs-list)).
+
+- **Streams with sound only** do not play there: Polyfin plays an addon's streams as videos, and a stream without a video track is not one. Apps say the title cannot be played.
+- **Music apps** do not find them: they ask for songs, albums and artists, and these libraries have none.
+- **Why:** a Stremio manifest does not tell songs from other titles, as addons type them `movie`, `music` or a type of their own, and Stremio's format has no fields for a song's artist or album.
+
+Music comes from [Eclipse music addons](music.md#music-addons) and [local music folders](music.md#music-folders), with albums, artists and search.
+
 ## Identifiers addons accept
 
 A stream addon's manifest says which identifiers it lists streams for (`idPrefixes`, for each resource and type):
