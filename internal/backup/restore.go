@@ -781,6 +781,15 @@ func (s *Service) Restore(ctx context.Context, plan Plan) error {
 		if secretErr := database.ReplaceSecret(ctx, pool); secretErr != nil {
 			return fmt.Errorf("the backup was restored, but its signing secret could not be replaced: %w", secretErr)
 		}
+		// A backup is a file anyone may have written: its pictures are
+		// kept only as Polyfin keeps them, JPEG or PNG.
+		dropped, picturesErr := keepPictures(ctx, pool)
+		if picturesErr != nil {
+			return fmt.Errorf("the backup was restored, but its pictures could not be checked: %w", picturesErr)
+		}
+		if dropped > 0 {
+			s.cfg.Logger.Warn("Pictures of the backup that are no JPEG or PNG picture were left out", "count", dropped)
+		}
 	}
 	message := ""
 	if err != nil {
