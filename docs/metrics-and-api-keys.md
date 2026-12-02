@@ -70,6 +70,7 @@ Tools and Jellyfin apps reach Polyfin's administration through the Jellyfin API.
 - A key has administrator rights and no user.
 - Requests that name a user act for that user. That user's parental control, blocked genres, visible libraries and allowed hours apply.
 - Requests that name no user see the server's libraries.
+- A key plays streams and fetches subtitles under the same rules: for the user the request names, else for the server. Its streams go through Polyfin, never straight from the source. Revoking a key ends the plays it started.
 - Polyfin stores only a hash of each key, with its app name, creation date and last use. The admin app shows a key once.
 - A key cannot open a WebSocket.
 
