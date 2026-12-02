@@ -1549,7 +1549,7 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		processingError(w, status)
 		return
 	}
-	// The version: the one the app names by its ETag or media source id,
+	// The version: the one the app names by its tag or media source id,
 	// else the grant's, else the item's first. The app's choice wins over
 	// the play session's: PlaybackInfo lists every version under one
 	// session, and apps play the one the user picks with it, as Jellyfin
@@ -1559,27 +1559,31 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	if wanted == (accounts.ID{}) {
 		wanted = opened
 	}
-	named := false
-	for _, name := range []string{"mediaSourceId", "tag"} {
-		if id, ok := parseGUID(query(r, name)); ok {
-			wanted, named = id, true
-		}
+	version, title, err := h.namedVersion(r, user, item)
+	if err != nil {
+		processingError(w, http.StatusBadRequest)
+		return
 	}
-	// The title alone, in a request without a play session or a media
-	// source, as Infuse and external players ask for it, stands for the
-	// version the device's last PlaybackInfo chose for the title (see
-	// lastChosen). Else the title's own identifier stands for the version
-	// PlaybackInfo and item details name after it: the first they offer,
-	// those that failed lately left out, and those the version rules or
-	// the user's quality group hide (see firstWorkingVersion).
-	version, chosen := library.Version{}, false
+	named := version.ID != (accounts.ID{})
+	if title {
+		wanted = item.ID
+	}
+	// The title alone, in a request without a play session, as Infuse and
+	// external players ask for it, and as apps that build the address
+	// from item details name it, stands for the version the device's last
+	// PlaybackInfo chose for the title, or the version its play started
+	// with (see lastChosen). Else the title's own identifier stands for
+	// the version PlaybackInfo and item details name after it: the first
+	// they offer, those that failed lately left out, and those the version
+	// rules or the user's quality group hide (see firstWorkingVersion).
+	chosen := false
 	if !named {
-		version, chosen = h.lastChosen(r.Context(), user, grant, item, wanted)
+		version, chosen = h.lastChosen(r.Context(), user, grant, item, wanted, fromStart(r))
 	}
 	// Whether the title stands for the version, which another may then
 	// stand in for (see analyzedFirst).
-	standsIn := chosen || wanted == item.ID && versioned(item.Kind)
-	if !chosen {
+	standsIn := chosen || !named && wanted == item.ID && versioned(item.Kind)
+	if !named && !chosen {
 		if wanted == item.ID && versioned(item.Kind) {
 			wanted = h.firstWorkingVersion(h.mediaContext(r, servedToAnyone, user), user, item)
 		} else if wanted == item.ID && item.Kind == library.KindChannel {
@@ -1613,6 +1617,12 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		kept, relay = relayed(version)
+	}
+	// A play of the title with no play session keeps, past its start, the
+	// version it started with (see lastChosen): its requests further into
+	// the file, as it seeks, read the same file.
+	if standsIn && grant.Version == (accounts.ID{}) && fromStart(r) {
+		h.choseVersion(grant.Device, item.ID, version.ID)
 	}
 	grant.Relay = grant.Relay || kept
 	if h.playsLive(r.Context(), item, version) {
@@ -1660,27 +1670,80 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// namedVersion is the version a stream request names: by its tag, where
+// Polyfin's own addresses name it, else by its media source id. title
+// reports that one of them names the title itself, which stands for no
+// version in particular (see lastChosen). Jellyfin reads mediaSourceId
+// alone and takes tag for a cache tag: apps that build the address from
+// item details send the item's Etag there, or a value of their own. A
+// name that is neither the title nor one of its versions is passed over,
+// as Jellyfin passes over such a tag. A version of another title, or one
+// the user may not play, is refused: err is then set.
+func (h *Handler) namedVersion(r *http.Request, user accounts.User, item library.Item) (version library.Version, title bool, err error) {
+	for _, name := range []string{"tag", "mediaSourceId"} {
+		id, ok := parseGUID(query(r, name))
+		if !ok {
+			continue
+		}
+		if id == item.ID {
+			title = true
+			continue
+		}
+		known, listed := h.Library.KnownVersion(id)
+		if listed && known.Item != item.ID {
+			return library.Version{}, false, library.ErrNotFound
+		}
+		version, err = h.version(r.Context(), user, item, id)
+		if err == nil || listed || !errors.Is(err, library.ErrNotFound) {
+			return version, false, err
+		}
+	}
+	return library.Version{}, title, nil
+}
+
 // lastChosen is the version a stream request for the title alone plays,
-// wanted being the title opened, when it names no media source and
-// carries no play session: the one its device's last PlaybackInfo chose
-// for the title, while it is still one of the title's versions. Infuse
-// and external players send such requests, and would otherwise get the
-// title's first version, which PlaybackInfo may have passed over, as a
-// host that failed or asked to slow down. A media source named, the
-// title's own identifier included, keeps what it names: PlaybackInfo
-// lists a version chosen under its own identifier unless it is the
-// first. ok is false when no such choice stands.
-func (h *Handler) lastChosen(ctx context.Context, user accounts.User, grant playback.Grant, item library.Item, wanted accounts.ID) (library.Version, bool) {
+// wanted being the title opened, when it names no version (see
+// namedVersion) and carries no play session: the one its device's last
+// PlaybackInfo chose for the title, or that the device's last play of the
+// title with no play session started with. Infuse and external players
+// send such requests, and apps that build the address from item details
+// name the title's own identifier, which item details give the title's
+// first version: they would otherwise get that first version, which
+// PlaybackInfo may have passed over, as a host that failed or asked to
+// slow down. PlaybackInfo names the version it chose after the title
+// only when it is that first version, which stays the choice. A request
+// from the start (starting) keeps the choice only while the title still
+// offers it to the user (see offered), not once it failed, or a rule or
+// the user's quality group hides it, nor a torrent that did not start
+// lately, which a play picking no version passes over, nor a version
+// above the user's bitrate limit: the play then starts on another, which
+// becomes the choice. A request further into the file keeps the choice
+// whatever its state, so that a play keeps, as it seeks, the version it
+// started with. ok is false when no such choice stands.
+func (h *Handler) lastChosen(ctx context.Context, user accounts.User, grant playback.Grant, item library.Item, wanted accounts.ID, starting bool) (library.Version, bool) {
 	if wanted != item.ID || !versioned(item.Kind) || grant.Version != (accounts.ID{}) || grant.Device == (accounts.ID{}) {
 		return library.Version{}, false
 	}
-	h.chosen.mu.Lock()
-	chosen, ok := h.chosen.chosen[grant.Device]
-	h.chosen.mu.Unlock()
-	if !ok || chosen.title != item.ID {
+	chosen, ok := h.chosenFor(grant.Device, item.ID)
+	if !ok {
 		return library.Version{}, false
 	}
-	version, err := h.version(ctx, user, item, chosen.version)
+	if starting {
+		versions, err := h.Library.Versions(ctx, user, item.ID)
+		if err != nil || !slices.ContainsFunc(h.offered(ctx, user, item, versions), func(v library.Version) bool {
+			if v.ID != chosen || h.didNotStart(v) {
+				return false
+			}
+			// A version above the user's bitrate limit, as one set since
+			// the choice, is refused (see stream): the play starts on
+			// another.
+			analysis, known := h.Playback.Analyzed(ctx, v.ID)
+			return !known || !overUserLimit(int64(user.MaxBitrate), analysis.Bitrate)
+		}) {
+			return library.Version{}, false
+		}
+	}
+	version, err := h.version(ctx, user, item, chosen)
 	return version, err == nil
 }
 

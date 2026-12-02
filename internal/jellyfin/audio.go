@@ -338,14 +338,10 @@ func (h *Handler) audioOf(w http.ResponseWriter, r *http.Request, converted bool
 		processingError(w, http.StatusNotFound)
 		return audioRequest{}, false
 	}
-	wanted := item.ID
-	for _, name := range []string{"mediaSourceId", "tag"} {
-		if id, ok := parseGUID(query(r, name)); ok {
-			wanted = id
-		}
-	}
-	version, err := h.version(r.Context(), user, item, wanted)
-	if errors.Is(err, library.ErrNotFound) && wanted != item.ID {
+	// The version named (see namedVersion), else the track's own; a
+	// version no longer listed falls back on it too.
+	version, _, err := h.namedVersion(r, user, item)
+	if errors.Is(err, library.ErrNotFound) || err == nil && version.ID == (accounts.ID{}) {
 		version, err = h.version(r.Context(), user, item, item.ID)
 	}
 	if err != nil {
