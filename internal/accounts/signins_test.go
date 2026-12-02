@@ -236,7 +236,7 @@ func TestRevokedAPIKeysStopAtOnce(t *testing.T) {
 		func(key APIKey, _ string) error { return store.RevokeAPIKey(ctx, key.ID) },
 		func(_ APIKey, token string) error { return store.RevokeAPIKeyByToken(ctx, token) },
 	} {
-		key, token, err := store.CreateAPIKey(ctx, "Tool")
+		key, token, err := store.CreateAPIKey(ctx, "Tool", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -251,7 +251,7 @@ func TestRevokedAPIKeysStopAtOnce(t *testing.T) {
 		}
 	}
 	// A key in use is remembered, and its use written once a minute.
-	key, token, err := store.CreateAPIKey(ctx, "Tool")
+	key, token, err := store.CreateAPIKey(ctx, "Tool", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestAPIKeysFoundByIdentifierStopAtOnce(t *testing.T) {
 		"by identifier": func(key APIKey, _ string) error { return store.RevokeAPIKey(ctx, key.ID) },
 		"by token":      func(_ APIKey, token string) error { return store.RevokeAPIKeyByToken(ctx, token) },
 	} {
-		key, token, err := store.CreateAPIKey(ctx, "Tool")
+		key, token, err := store.CreateAPIKey(ctx, "Tool", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -304,7 +304,7 @@ func TestAPIKeysFoundByIdentifierStopAtOnce(t *testing.T) {
 			t.Errorf("%s, once revoked: %v %v", name, found, err)
 		}
 	}
-	key, _, err := store.CreateAPIKey(ctx, "Tool")
+	key, _, err := store.CreateAPIKey(ctx, "Tool", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

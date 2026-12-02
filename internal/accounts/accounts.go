@@ -1028,6 +1028,13 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 			signedOut.Reason = SignedOutDisabled
 		}
 	}
+	// An administrator no longer one loses the API keys they made, as a
+	// new password or being disabled takes them (see signOutEverywhere).
+	if current.IsAdministrator && !updated.IsAdministrator {
+		if err := revokeMadeKeys(ctx, tx, id); err != nil {
+			return User{}, nil, err
+		}
+	}
 	// A user who may no longer share, or is disabled, loses their links.
 	if !updated.CanShare || updated.IsDisabled {
 		if err := revokeShareLinks(ctx, tx, id); err != nil {
@@ -1165,7 +1172,8 @@ func requireAnotherAdministrator(ctx context.Context, tx pgx.Tx, except ID) erro
 }
 
 // signOutEverywhere ends the devices and admin sessions of user, but the
-// one kept, and returns the devices signed out.
+// one kept, and the API keys they made, and returns the devices signed
+// out.
 func signOutEverywhere(ctx context.Context, tx pgx.Tx, user ID, keep signIn) ([]SignedOutDevice, error) {
 	// The admin session kept keeps the web client's sign-in it was taken
 	// from, whose end would end it (see CreateDeviceAdminSession), as Jellyfin
@@ -1176,7 +1184,9 @@ func signOutEverywhere(ctx context.Context, tx pgx.Tx, user ID, keep signIn) ([]
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx,
-		"DELETE FROM admin_sessions WHERE user_id = $1 AND token_hash IS DISTINCT FROM $2", user, keep.adminSession)
-	return devices, err
+	if _, err = tx.Exec(ctx,
+		"DELETE FROM admin_sessions WHERE user_id = $1 AND token_hash IS DISTINCT FROM $2", user, keep.adminSession); err != nil {
+		return nil, err
+	}
+	return devices, revokeMadeKeys(ctx, tx, user)
 }

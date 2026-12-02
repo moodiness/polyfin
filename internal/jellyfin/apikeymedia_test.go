@@ -76,7 +76,7 @@ func TestAPIKeysPlayMediaAddresses(t *testing.T) {
 	t.Parallel()
 	p := playing(t)
 	p.remuxable(t)
-	_, key, err := p.store.CreateAPIKey(t.Context(), "Script")
+	_, key, err := p.store.CreateAPIKey(t.Context(), "Script", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestAPIKeysPlayMediaAddresses(t *testing.T) {
 		t.Errorf("the stream for the server, from the internet: %d, want 206", got)
 	}
 
-	_, other, err := p.store.CreateAPIKey(t.Context(), "Other")
+	_, other, err := p.store.CreateAPIKey(t.Context(), "Other", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestAPIKeysPlayMediaAddresses(t *testing.T) {
 func TestAPIKeysPlayTheFilesOfARelayedPlaylist(t *testing.T) {
 	t.Parallel()
 	c := tunedToARelayedChannel(t)
-	_, key, err := c.store.CreateAPIKey(t.Context(), "Script")
+	_, key, err := c.store.CreateAPIKey(t.Context(), "Script", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestAPIKeyStreamsAreRelayed(t *testing.T) {
 	s.get(t, "/Items?ParentId="+views.Items[0].Id, token, &page)
 	movie := page.Items[0].Id
 	s.listed(t, member, movie)
-	created, key, err := s.store.CreateAPIKey(t.Context(), "Script")
+	created, key, err := s.store.CreateAPIKey(t.Context(), "Script", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

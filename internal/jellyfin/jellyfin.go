@@ -476,7 +476,8 @@ func New(options Options) *Handler {
 	h.metadataRoutes(rt)
 	h.rootRoutes(rt)
 	h.boxSetImageRoutes(rt)
-	signedIn(http.MethodGet, "/Videos/{itemId}/Trickplay/{width}/{file}", h.trickplayFile)
+	// Players load the thumbnails with a token or a grant in the address.
+	rt.handle(http.MethodGet, "/Videos/{itemId}/Trickplay/{width}/{file}", tokensInQuery(h.trickplayAccess(h.trickplayFile)))
 	signedIn(http.MethodGet, "/Polyfin/Items/{itemId}/Share", h.mayShare)
 	signedIn(http.MethodPost, "/Polyfin/Items/{itemId}/Prepare", h.prepareAsked)
 	h.soundRoutes(signedIn)
@@ -488,7 +489,8 @@ func New(options Options) *Handler {
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if isSocket(r) {
-		h.socket(w, r)
+		// Apps open their WebSocket with the token in its address.
+		tokensInQuery(http.HandlerFunc(h.socket)).ServeHTTP(w, r)
 		return
 	}
 	h.requests.begin()

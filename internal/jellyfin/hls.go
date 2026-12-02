@@ -104,9 +104,6 @@ func transcodingURL(r *http.Request, item, sourceID accounts.ID, version library
 		}
 	}
 	q.add("PlaySessionId", session)
-	if token := addressToken(r); token != "" {
-		q.add("ApiKey", token)
-	}
 	if t.MaxAudioChannels != "" {
 		q.add("TranscodingMaxAudioChannels", t.MaxAudioChannels)
 	}
