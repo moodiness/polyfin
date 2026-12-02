@@ -409,15 +409,13 @@ func (v *VideoEncoding) Burns() bool {
 // they name. A picture subtitle file is a local folder's, served on
 // Polyfin's loopback interface (see localfiles' subtitles), and read as
 // media.Opens tells for one there; the encoding's copy of it is a file,
-// and BurnSub, the .sub file of a pair the copy is not beside, is read
-// where it is, which the VobSub demuxer opens with the protocols allowed
-// to the copy: file, and plain HTTP for one on the loopback interface.
+// read as media.Opens tells for a path, and BurnSub, the .sub file of a
+// pair the copy is not beside, is read where it is, which the VobSub
+// demuxer opens with the protocols allowed to the copy: file, and plain
+// HTTP for one on the loopback interface.
 func (v *VideoEncoding) burnFileArgs() []string {
-	if options := media.Opens(v.BurnFile, media.Pictures); options != nil {
-		return append(options, "-i", v.BurnFile)
-	}
 	if v.BurnSub == "" {
-		return []string{"-protocol_whitelist", "file", "-format_whitelist", media.PictureDemuxers, "-i", v.BurnFile}
+		return append(media.Opens(v.BurnFile, media.Pictures), "-i", v.BurnFile)
 	}
 	protocols := "file"
 	if strings.HasPrefix(v.BurnSub, "http://") {

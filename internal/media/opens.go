@@ -1,6 +1,9 @@
 package media
 
-import "strings"
+import (
+	"path/filepath"
+	"strings"
+)
 
 // Reading is what Polyfin found an input to be that FFmpeg or ffprobe
 // reads on its loopback interface, before they read it: they are given
@@ -62,9 +65,8 @@ const oneFile = "3dostr,3g2,3gp,4xm,aa,aac,aax,ac3,ac4,ace,acm,act,adf,adp,ads,a
 const PictureDemuxers = "sup,vobsub,mpeg"
 
 // Opens are the options, before its -i, that name what FFmpeg or ffprobe
-// may open for the input at address, found to be reads; none for an input
-// that is not on Polyfin's loopback interface, a path or a disc Polyfin
-// chose itself:
+// may open for the input at address, found to be reads. For an input on
+// Polyfin's loopback interface:
 //
 //   - the protocols the input needs, HTTP over TCP, and for a playlist
 //     what its encrypted segments and inline keys are read with, so that
@@ -80,20 +82,45 @@ const PictureDemuxers = "sup,vobsub,mpeg"
 //
 // FFmpeg skips its proxy for the hosts the server's no_proxy environment
 // variable names: for those the first two alone hold.
+//
+// A path, a file on the server's disk, is read with the file protocol
+// alone, by the demuxers of one file, or of a picture subtitle file: a
+// playlist or a manifest is only found on the loopback interface. A disc
+// read by its own protocol, such as bluray:, or another address gets no
+// option; so does a disc read by a demuxer Polyfin chose (see
+// Input.Opens).
 func Opens(address string, reads Reading) []string {
+	demuxers := oneFile
+	if reads == Pictures {
+		demuxers = PictureDemuxers
+	}
 	rest, found := strings.CutPrefix(address, loopback)
 	if !found {
+		if filePath(address) {
+			return []string{"-protocol_whitelist", "file", "-format_whitelist", demuxers}
+		}
 		return nil
 	}
 	port, _, _ := strings.Cut(rest, "/")
-	protocols, demuxers := "http,tcp", oneFile
+	protocols := "http,tcp"
 	switch reads {
 	case Playlist:
 		protocols, demuxers = "http,tcp,crypto,data", "hls,"+oneFile
 	case Manifest:
 		demuxers = "dash," + oneFile
-	case Pictures:
-		demuxers = PictureDemuxers
 	}
 	return []string{"-protocol_whitelist", protocols, "-format_whitelist", demuxers, "-http_proxy", loopback + port}
+}
+
+// filePath reports whether FFmpeg reads address with its file protocol,
+// as it tells: a path, which no protocol's name and a colon start, or one
+// a drive starts on Windows.
+func filePath(address string) bool {
+	if filepath.VolumeName(address) != "" {
+		return true
+	}
+	scheme := strings.IndexFunc(address, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '+' && r != '-' && r != '.'
+	})
+	return scheme < 0 || address[scheme] != ':'
 }
