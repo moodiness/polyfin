@@ -86,6 +86,27 @@ func (s *Store) APIKeyByToken(ctx context.Context, token string) (APIKey, error)
 	return key, nil
 }
 
+// APIKeyExists reports whether the key of identifier id was not revoked:
+// what was given to a key's caller stands while the key does. A key found
+// less than signInLife ago is not looked up again. A lookup records the
+// key's use, as APIKeyByToken does, at most once a minute: plays made
+// with what was given to its caller use it.
+func (s *Store) APIKeyExists(ctx context.Context, id ID) (bool, error) {
+	now := s.now()
+	if s.signIns.keyFound(id, now) {
+		return true, nil
+	}
+	generation := s.signIns.current()
+	var found bool
+	if err := s.db.QueryRow(ctx, `WITH used AS (
+		UPDATE api_keys SET last_used_at = $2 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at <= $3) RETURNING id)
+		SELECT EXISTS (SELECT FROM api_keys WHERE id = $1)`, id, now, now.Add(-activityResolution)).Scan(&found); err != nil || !found {
+		return false, err
+	}
+	s.signIns.keepKeyFound(id, now, generation)
+	return true, nil
+}
+
 // RevokeAPIKey deletes a key by its identifier.
 func (s *Store) RevokeAPIKey(ctx context.Context, id ID) error {
 	tag, err := s.db.Exec(ctx, "DELETE FROM api_keys WHERE id = $1", id)

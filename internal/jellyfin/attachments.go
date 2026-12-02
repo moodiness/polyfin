@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path"
 	"slices"
 	"strconv"
@@ -51,14 +50,10 @@ func mediaAttachments(analysis media.Analysis) []MediaAttachment {
 }
 
 // attachmentURL is an attached file's DeliveryUrl: Jellyfin's, with the
-// caller's token, as Polyfin signs every media URL it hands out where
-// Jellyfin serves attached files to anyone.
-func attachmentURL(r *http.Request, item, sourceID accounts.ID, index int) string {
-	target := "/Videos/" + hyphenated(item) + "/" + sourceID.String() + "/Attachments/" + strconv.Itoa(index)
-	if token := callerFrom(r.Context()).Token; token != "" {
-		target += "?ApiKey=" + url.QueryEscape(token)
-	}
-	return target
+// caller's token (see deliveryQuery), as Polyfin signs every media URL it
+// hands out where Jellyfin serves attached files to anyone.
+func (h *Handler) attachmentURL(r *http.Request, item, sourceID accounts.ID, index int) string {
+	return "/Videos/" + hyphenated(item) + "/" + sourceID.String() + "/Attachments/" + strconv.Itoa(index) + h.deliveryQuery(r)
 }
 
 // fontMimeTypes are the MIME types jellyfin-web loads attached fonts by.
