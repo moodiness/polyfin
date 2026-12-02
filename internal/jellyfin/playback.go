@@ -649,8 +649,8 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// 2.6.3, it fetches that file with its play session alone, which then
 	// asks Polyfin to relay it.
 	asFile, tokenless := integratedPlayer(r, request)
-	grant := playback.Grant{Version: chosen.version.ID, User: user.ID, Device: callerFrom(r.Context()).Device.ID,
-		Relay: tokenless || mustRelay(r, chosen.version)}
+	grant := playback.Grant{Version: chosen.version.ID, User: user.ID, Device: callerFrom(r.Context()).Device.ID, Key: apiKeyOf(r),
+		Relay: keyedRelay(r, tokenless || mustRelay(r, chosen.version))}
 	// A play over HLS from the start goes on from what was started for it
 	// as the title opened, in that play session (see startEarly); else its
 	// FFmpeg starts as the app reads the answer (see startWithPlay).
@@ -716,7 +716,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 			// as Findroid does, fetching its subtitle files at the
 			// DeliveryUrl given here.
 			if described.SupportsDirectPlay {
-				deliverSubtitles(r, p.item.ID, id, other.ID, described.MediaStreams, playedAsIs(request.DeviceProfile, described.MediaStreams, described.Container))
+				h.deliverSubtitles(r, p.item.ID, id, other.ID, described.MediaStreams, playedAsIs(request.DeviceProfile, described.MediaStreams, described.Container))
 			}
 			if asFile {
 				h.asFile(r.Context(), &described, other)
@@ -1175,11 +1175,11 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 	if slices.ContainsFunc(streams, func(stream playback.MediaStream) bool { return stream.Type == "Subtitle" }) {
 		source.DefaultSubtitleStreamIndex = new(decision.SubtitleStreamIndex)
 	}
-	deliverSubtitles(r, p.item.ID, id, version.ID, source.MediaStreams, decision.Subtitles)
+	h.deliverSubtitles(r, p.item.ID, id, version.ID, source.MediaStreams, decision.Subtitles)
 	h.markSynced(r.Context(), version.ID, h.versionFiles(r.Context(), p.subtitles, version), source.MediaStreams, decision.SubtitleStreamIndex)
 	for i := range source.MediaAttachments {
 		attachment := &source.MediaAttachments[i]
-		attachment.DeliveryUrl = attachmentURL(r, p.item.ID, id, attachment.Index)
+		attachment.DeliveryUrl = h.attachmentURL(r, p.item.ID, id, attachment.Index)
 	}
 	return source
 }
@@ -1190,7 +1190,7 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 // tracks, a file of the title listed later or a text copy, names the
 // version by its own identifier: its index is the version's alone, and the
 // title's identifier may come to name another version.
-func deliverSubtitles(r *http.Request, item, id, version accounts.ID, streams []playback.MediaStream, deliveries map[int]playback.SubtitleDelivery) {
+func (h *Handler) deliverSubtitles(r *http.Request, item, id, version accounts.ID, streams []playback.MediaStream, deliveries map[int]playback.SubtitleDelivery) {
 	for i := range streams {
 		stream := &streams[i]
 		delivery, ok := deliveries[stream.Index]
@@ -1203,7 +1203,7 @@ func deliverSubtitles(r *http.Request, item, id, version accounts.ID, streams []
 			if stream.Later != nil || stream.CopyOf != nil {
 				source = version
 			}
-			stream.DeliveryUrl = subtitleURL(r, item, source, stream.Index, delivery.Format)
+			stream.DeliveryUrl = h.subtitleURL(r, item, source, stream.Index, delivery.Format)
 			stream.IsExternalUrl = new(false)
 		}
 	}
@@ -1476,7 +1476,13 @@ const (
 // servedToAnyone, the token may come as the api_key query parameter even
 // without legacy authorization (see mediaToken). The grant returned for a
 // token names the token's device and nothing else: what the request
-// signs in turn is given to that device (see filesGrant).
+// signs in turn is given to that device (see filesGrant). An API key, as
+// the token, plays as other requests made with it are served (see
+// keyedUser): the grant returned names the key, so that what the request
+// signs in turn stands while the key does, and it is relayed. A player
+// sent on to a source with an address that carries a key could pass it
+// on, as Go's HTTP client does in the Referer of the redirected request,
+// to a host that is no concern of the key's, which opens the whole API.
 func (h *Handler) streamAccess(r *http.Request, route mediaRoute) (accounts.User, playback.Grant, bool) {
 	for _, name := range []string{grantParameter, "playSessionId"} {
 		token := query(r, name)
@@ -1487,14 +1493,92 @@ func (h *Handler) streamAccess(r *http.Request, route mediaRoute) (accounts.User
 			return user, grant, true
 		}
 	}
-	if token := h.mediaToken(r, route); token != "" {
-		if device, user, err := h.Accounts.DeviceByToken(r.Context(), token, forwarded.Client(r)); err == nil && !h.outsideHours(user) &&
-			!remoteRefused(r, user) {
-			h.Accounts.TellBackOnline(user, device)
-			return user, playback.Grant{Device: device.ID}, true
+	token := h.mediaToken(r, route)
+	if token == "" {
+		return accounts.User{}, playback.Grant{}, false
+	}
+	device, user, err := h.Accounts.DeviceByToken(r.Context(), token, forwarded.Client(r))
+	switch {
+	case err == nil && !h.outsideHours(user) && !remoteRefused(r, user):
+		h.Accounts.TellBackOnline(user, device)
+		return user, playback.Grant{Device: device.ID}, true
+	case errors.Is(err, accounts.ErrNotFound):
+		if user, key, ok := h.keyedUser(r, token); ok {
+			return user, playback.Grant{Key: key, Relay: true}, true
 		}
 	}
 	return accounts.User{}, playback.Grant{}, false
+}
+
+// keyedUser is the user a media request made with the API key token plays
+// for, and the key's identifier, as other requests made with an API key
+// act (see keyCaller and targetUser): the user it names by userId, whose
+// rules apply, else the server itself (keyUser). ok is false for a token
+// that is no API key, and for a user named who is unknown, disabled, past
+// their end date, outside their allowed hours, or outside the local
+// network they may only connect from, as a grant for them is refused (see
+// granted). The server is served from outside the local network, as
+// every request made with an API key is.
+func (h *Handler) keyedUser(r *http.Request, token string) (accounts.User, accounts.ID, bool) {
+	key, err := h.Accounts.APIKeyByToken(r.Context(), token)
+	if err != nil {
+		return accounts.User{}, accounts.ID{}, false
+	}
+	b := bindErrors{}
+	id, set := b.userID(r)
+	switch {
+	case len(b) > 0:
+		return accounts.User{}, accounts.ID{}, false
+	case !set:
+		return keyUser, key.ID, true
+	}
+	user, err := h.Accounts.User(r.Context(), id)
+	if err != nil || user.Refused(h.now()) || h.outsideHours(user) || remoteRefused(r, user) {
+		return accounts.User{}, accounts.ID{}, false
+	}
+	return user, key.ID, true
+}
+
+// keyedGrant is a grant of version given to r's caller: for the caller
+// and its device, or, for a request made with an API key, for the user it
+// names by userId, as it acts for that user (see targetUser), or for no
+// user when it names none, the server (see keyedUser), naming the key and
+// relayed (see keyedRelay).
+func keyedGrant(r *http.Request, version accounts.ID, relay bool) playback.Grant {
+	c := callerFrom(r.Context())
+	if c.APIKey == nil {
+		return playback.Grant{Version: version, User: c.User.ID, Device: c.Device.ID, Relay: relay}
+	}
+	user, _ := bindErrors{}.userID(r)
+	return playback.Grant{Version: version, User: user, Key: c.APIKey.ID, Relay: true}
+}
+
+// keyedRelay is relay for a grant given to r's caller, and true for an API
+// key's: what a key's caller plays goes through Polyfin, as granted reads
+// any grant naming a key.
+func keyedRelay(r *http.Request, relay bool) bool {
+	return relay || callerFrom(r.Context()).APIKey != nil
+}
+
+// apiKeyOf is the API key r's caller signed with, zero for any other
+// caller. The grants and play sessions given to a key's caller name it,
+// and stand while it does (see granted): the addresses they are in never
+// carry the key itself (see addressToken).
+func apiKeyOf(r *http.Request) accounts.ID {
+	if key := callerFrom(r.Context()).APIKey; key != nil {
+		return key.ID
+	}
+	return accounts.ID{}
+}
+
+// addressToken is the token the media addresses Polyfin gives r's caller
+// carry, as Jellyfin writes them: the caller's access token, and nothing
+// for an API key's caller, whose play session or grant names the key.
+func addressToken(r *http.Request) string {
+	if c := callerFrom(r.Context()); c.APIKey == nil {
+		return c.Token
+	}
+	return ""
 }
 
 // mediaToken is the access token a media request carries, as any request

@@ -524,19 +524,17 @@ func textCopyOf(streams []playback.MediaStream, index int) int {
 
 // streamURL is the address players fetch a version from when they use a
 // media source's Path. Players send no credentials with it, so it carries a
-// grant signed for the caller, which tells whether Polyfin must relay the
-// source rather than redirect the player to it; a relayed one also says
-// so in relayParameter, for Polyfin's script (see boostRelay). The grant
-// names the caller's device: the bytes of the address are that device's
-// playback's (see mediaDevice).
+// grant signed for the caller (see keyedGrant), which tells whether Polyfin
+// must relay the source rather than redirect the player to it; a relayed
+// one also says so in relayParameter, for Polyfin's script (see
+// boostRelay). The grant names the caller's device: the bytes of the
+// address are that device's playback's (see mediaDevice).
 func (h *Handler) streamURL(r *http.Request, item, sourceID accounts.ID, version library.Version, container string, relay bool) string {
-	caller := callerFrom(r.Context())
-	grant := h.grant(playback.Grant{Version: version.ID, User: caller.User.ID, Device: caller.Device.ID, Relay: relay})
 	query := url.Values{
 		"static":        {"true"},
 		"mediaSourceId": {sourceID.String()},
 		"Tag":           {version.ID.String()},
-		grantParameter:  {grant},
+		grantParameter:  {h.grant(keyedGrant(r, version.ID, relay))},
 	}
 	if relay {
 		query.Set(relayParameter, "1")
@@ -645,11 +643,21 @@ func containerOfName(filename string) string {
 }
 
 // subtitleURL is a subtitle's DeliveryUrl: relative, with the caller's
-// token, as Jellyfin writes it.
-func subtitleURL(r *http.Request, item, sourceID accounts.ID, index int, format string) string {
-	target := "/Videos/" + hyphenated(item) + "/" + sourceID.String() + "/Subtitles/" + strconv.Itoa(index) + "/0/Stream." + format
-	if token := callerFrom(r.Context()).Token; token != "" {
-		target += "?ApiKey=" + url.QueryEscape(token)
+// token, as Jellyfin writes it (see deliveryQuery).
+func (h *Handler) subtitleURL(r *http.Request, item, sourceID accounts.ID, index int, format string) string {
+	return "/Videos/" + hyphenated(item) + "/" + sourceID.String() + "/Subtitles/" + strconv.Itoa(index) + "/0/Stream." + format + h.deliveryQuery(r)
+}
+
+// deliveryQuery is the query of a DeliveryUrl made for r's caller: the
+// caller's access token, as Jellyfin writes it, or for an API key's
+// caller a grant naming the key, for the user it named (see keyedGrant).
+// Empty for a caller without either.
+func (h *Handler) deliveryQuery(r *http.Request) string {
+	if apiKeyOf(r) != (accounts.ID{}) {
+		return "?" + grantParameter + "=" + h.grant(keyedGrant(r, accounts.ID{}, false))
 	}
-	return target
+	if token := addressToken(r); token != "" {
+		return "?ApiKey=" + url.QueryEscape(token)
+	}
+	return ""
 }

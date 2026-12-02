@@ -183,11 +183,10 @@ func relayTrack(r *http.Request, version library.Version) bool {
 }
 
 // audioURL is the address players fetch a track from as it is, with a
-// grant signed for the caller (see streamURL).
+// grant signed for the caller (see keyedGrant).
 func (h *Handler) audioURL(r *http.Request, item accounts.ID, version library.Version, container string, relay bool) string {
-	caller := callerFrom(r.Context())
-	grant := h.grant(playback.Grant{Version: version.ID, User: caller.User.ID, Device: caller.Device.ID, Relay: relay})
-	query := url.Values{"static": {"true"}, "mediaSourceId": {item.String()}, "Tag": {version.ID.String()}, grantParameter: {grant}}
+	query := url.Values{"static": {"true"}, "mediaSourceId": {item.String()}, "Tag": {version.ID.String()},
+		grantParameter: {h.grant(keyedGrant(r, version.ID, relay))}}
 	extension := container
 	if extension == "" || strings.Contains(extension, ",") {
 		extension = "audio"
@@ -223,7 +222,8 @@ func (h *Handler) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, user
 		h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedNoStream)
 		return
 	}
-	session := h.grant(playback.Grant{Version: version.ID, User: user.ID, Device: callerFrom(r.Context()).Device.ID, Relay: relayTrack(r, version)})
+	session := h.grant(playback.Grant{Version: version.ID, User: user.ID, Device: callerFrom(r.Context()).Device.ID, Key: apiKeyOf(r),
+		Relay: keyedRelay(r, relayTrack(r, version))})
 	source := h.audioSource(r, item, version, d)
 	// Jellyfin names the default track in a song's details, not here.
 	source.DefaultAudioStreamIndex = nil
@@ -287,7 +287,7 @@ func audioTranscodingURL(r *http.Request, item accounts.ID, version library.Vers
 		}
 	}
 	q.add("PlaySessionId", session)
-	if token := callerFrom(r.Context()).Token; token != "" {
+	if token := addressToken(r); token != "" {
 		q.add("ApiKey", token)
 	}
 	if t.MaxAudioChannels != "" {
