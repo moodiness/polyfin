@@ -46,11 +46,32 @@ Apps sign in with a name and password, or with Quick Connect, as on Jellyfin. Th
 
 ### API keys in the Jellyfin API
 
-- Keys are managed through `/Auth/Keys`.
-- Send the key as the token of the `Authorization` header, or as the `ApiKey` query parameter. `api_key` and `X-Emby-Token` work only with legacy authorization.
+- Keys are managed through `/Auth/Keys`. A key made there is made by the administrator who asks, and a key made with another key by that key's maker. Each key's `UserId` stays empty, as in Jellyfin: a key acts for no user.
+- Send the key as the token of the `Authorization` header. `X-Emby-Token` works only with legacy authorization. The `ApiKey` query parameter, and `api_key`, count on the routes that take a token in the address only (see [Tokens in addresses](#tokens-in-addresses)).
 - A user is named with `userId` or `/Users/{id}/…`. Without one, `/Users/Me` answers 400, as in Jellyfin.
-- The streams, subtitles, attachments and downloads take the key as they take an access token, `api_key` included where they take it without legacy authorization. They play for the user `userId` names, else for the server. HLS playlists and segments read the play session PlaybackInfo gave the key's caller (see [Who a media URL plays for](#who-a-media-url-plays-for)).
+- The streams, subtitles, attachments and downloads take the key as they take an access token, as `ApiKey` or `api_key` in the address too. They play for the user `userId` names, else for the server. HLS playlists and segments read the play session PlaybackInfo gave the key's caller (see [Who a media URL plays for](#who-a-media-url-plays-for)).
 - `/Auth/Keys` lists a key made from a Jellyfin app in full only on the next listing, then its identifier. `DELETE /Auth/Keys/{key}` accepts the identifier as well as the key.
+- A key stands with the administrator who made it (see [API keys](metrics-and-api-keys.md#api-keys)). Once it is revoked, the key, the keys made with it and the play sessions and grants given to their callers answer as an unknown token: 401, and 404 on subtitles. In the admin API, `GET /admin/api/api-keys` gives each key's `madeBy`, the maker's name, `null` for a key made before Polyfin recorded makers.
+
+### Tokens in addresses
+
+A token in the address, as `ApiKey` or `api_key` in any letter case, with legacy authorization or without, is read only on the routes apps load without their own headers:
+
+- the streams of videos and audio tracks, their HLS playlists and segments, live channels and recordings under way: `/Videos/{itemId}/{file}`, `/Videos/{itemId}/hls1/…`, `/Videos/{itemId}/live/…`, `/Videos/{itemId}/hls/…`, `/Audio/{itemId}/{file}`, `/Audio/{itemId}/universal`, `/Audio/{itemId}/hls1/…` and `/LiveTv/LiveRecordings/{recordingId}/stream`;
+- subtitles and attachments: `/Videos/{itemId}/{mediaSourceId}/Subtitles/…` and `/Videos/{itemId}/{mediaSourceId}/Attachments/{index}`;
+- downloads: `/Items/{itemId}/Download` and `/Items/{itemId}/File`;
+- scrubbing thumbnails, `/Videos/{itemId}/Trickplay/{width}/{file}`, which jellyfin-web and Streamyfin load with `ApiKey`, and the subtitle fonts, `/FallbackFont/Fonts` and `/FallbackFont/Fonts/{name}`, which jellyfin-web's subtitle renderer loads with it;
+- images: `/Items/{itemId}/Images/…`, `/Users/{userId}/Images/…` and `/UserImage`, and Moonfin's TMDB thumbs, `/Moonfin/Tmdb/Thumb`, which it loads as images with `ApiKey`;
+- the WebSocket, `/socket`, which jellyfin-web, Streamyfin and Moonfin open with `ApiKey` in its address, and Odin with `api_key`;
+- `POST /Sessions/Playing/Stopped`, which Moonfin's web app sends as its page closes, with the browser's beacon, which carries no header.
+
+Every other route reads the `Authorization` header, and the legacy headers with legacy authorization, and answers a token in the address as a request without a token: 401. An address seen in a log, a browser's history or a `Referer` then opens no account, session, setting or administration route.
+
+The media addresses Polyfin gives carry no token, for a user's access token as for an API key: the `Path` and the subtitle and attachment `DeliveryUrl`s carry a grant, the `TranscodingUrl` the play session, and the tile addresses of `tiles.m3u8` a grant. They play media alone, and end as [Who a media URL plays for](#who-a-media-url-plays-for) tells.
+
+**Compared with Jellyfin**
+
+- Jellyfin 12.4 reads `ApiKey` on every route, and `api_key` with legacy authorization only, and writes the caller's token into `DeliveryUrl`s, `TranscodingUrl`s and tile addresses. A tool that sends its key in the address to another route, such as `/Sessions`, sends it in the `Authorization` header instead.
 
 ### Device bounds for apps
 
@@ -936,7 +957,7 @@ A title's versions are the streams its addons and folders list. PlaybackInfo pic
 - Apps get images as Jellyfin gives them: the item's `Trickplay` field, by media source and width.
 - During a first play, a version's set lists the thumbnails made so far: its `ThumbnailCount` covers the start of the version, and grows. Tiles past it are not found.
 - `Trickplay` is keyed as the item's `MediaSources` name the versions (the first under the title's own identifier), and limited to the versions the user is offered under their quality group.
-- Tiles are served at `/Videos/{itemId}/Trickplay/{width}/tiles.m3u8` and `{index}.jpg`, which follow parental control, blocked genres and allowed hours.
+- Tiles are served at `/Videos/{itemId}/Trickplay/{width}/tiles.m3u8` and `{index}.jpg`, which follow parental control, blocked genres and allowed hours. They take the token in the header or as `ApiKey`. The tile addresses of `tiles.m3u8` carry a grant, `PolyfinGrant`, where Jellyfin's carry the caller's token: it serves the tiles for the user it was given for alone (403 for another `userId`), and ends as other grants do (see [Who a media URL plays for](#who-a-media-url-plays-for)).
 - `/Library/VirtualFolders` gives a local folder's library of videos `EnableTrickplayImageExtraction` while **Thumbnails when moving through a title** is on, as its files get thumbnails before any play; every other library has it false.
 - Chapters carry an `ImageTag`, served by `/Items/{itemId}/Images/Chapter/{index}` without credentials, like all images.
 
@@ -953,14 +974,14 @@ A play session or grant stands for a time, and for the device it was given to:
 - **Two days:** it stands 48 hours after PlaybackInfo or the item's details gave it. Apps ask PlaybackInfo for each play, so each play has its own: a movie paused one evening goes on the next.
 - **While its play goes on:** past the two days, it stands as long as the app keeps asking with it, with never an hour between two requests. A channel left on is not cut. After an hour without a request, it is over.
 - **While its device is signed in:** the play sessions and grants given to a device end when it signs out, when it is signed out under **Devices** or as an unused device, and when a password change signs it out. The user's other devices play on. The files a relayed HLS playlist names end with the device of the request that asked for the playlist.
-- **With an API key:** the play session and grants an API key's caller is given name the key and no device, so no sign-out ends them: revoking the key does, at once. They stand two days and no longer, in use or not, and so do the files of a playlist asked with one. A play of more than two days asks PlaybackInfo again.
+- **With an API key:** the play session and grants an API key's caller is given name the key and no device, so no sign-out ends them: revoking the key does, at once, whether an administrator revokes it or its maker's account takes it back (see [API keys](metrics-and-api-keys.md#api-keys)). They stand two days and no longer, in use or not, and so do the files of a playlist asked with one. A play of more than two days asks PlaybackInfo again.
 - **Once it is over:** the address answers 401, and the app asks PlaybackInfo, or the item, again. An address that also carries a valid access token or API key is served for it, as one whose play session Polyfin did not sign. HLS playlists and segments read the play session alone.
 - **Upgrading:** the play sessions and grants given by earlier versions tell no time, and are refused. An app playing while the server is upgraded asks PlaybackInfo again; an address saved in an external player is read again from the item.
 - The addresses given to DLNA devices are signed apart, and play on the DLNA routes only (see [Playing](dlna.md#playing)).
 
-The token is read as on any request: from the `Authorization` header or the `ApiKey` query parameter, and with legacy authorization from the legacy headers and `api_key`. On the routes Jellyfin serves to anyone, `api_key` counts even without legacy authorization, as some apps sign the addresses they build themselves with it: the streams of videos and audio tracks, subtitles, attachments and recordings under way.
+The token is read as on any request: from the `Authorization` header, from the `ApiKey` or `api_key` query parameter, which the media routes take with legacy authorization or without (see [Tokens in addresses](#tokens-in-addresses)), and with legacy authorization from the legacy headers. Some apps sign the addresses they build themselves with `api_key`.
 
-- Prefer the `ApiKey` query parameter, which Polyfin's own media URLs use.
+- Polyfin's own media URLs carry no token: a grant or the play session, which play media alone. An app that builds its own media URLs adds its token as `ApiKey`.
 - A token in an address never reaches the log: request paths are logged without their query, and the values of `api_key`, `ApiKey` and other tokens are hidden in log lines.
 
 An API key in the place of the token plays as other requests made with it (see [API keys in the Jellyfin API](#api-keys-in-the-jellyfin-api)):
@@ -968,13 +989,12 @@ An API key in the place of the token plays as other requests made with it (see [
 - **Naming a user:** with `userId`, the address plays for that user, under their rules. A user who does not exist, is disabled, is past their end date, is outside their allowed hours, or may not connect from outside the local network and is asked for from there, gets nothing: a stream answers 401, a subtitle 404.
 - **Naming none:** the address plays for the server, which sees the server's libraries, without the users' own sources.
 - **Relayed:** a stream a key's caller plays is relayed, never sent on to its source: asked with the key, or with the play session or `Path` given to the key's caller, with or without the key beside it. A player sent on could pass the address, and the key or grant in it, to the source's host in the `Referer` of the next request. Plays made with what was given to a key's caller count as the key's use.
-- **The addresses Polyfin gives:** an API key's caller gets addresses that never carry the key, but for the tile playlist of scrubbing thumbnails (`tiles.m3u8`), whose tile addresses carry the caller's token, as Jellyfin's do: Polyfin serves those tiles itself. Its play session, its `Path` and its subtitle and attachment addresses carry a grant for the user it named, or for no user, naming the key. Revoking the key ends them at once, and another key does not stand for them.
+- **The addresses Polyfin gives:** an API key's caller gets addresses that never carry the key, as a device's never carry its token. Its play session, its `Path`, its subtitle and attachment addresses and the tile addresses of `tiles.m3u8` carry a grant for the user it named, or for no user, naming the key. Revoking the key ends them at once, and another key does not stand for them.
 - An unknown or revoked key gets what a request without a token gets.
 
 **Compared with Jellyfin**
 
-- Jellyfin 12.4 reads `api_key` only with legacy authorization ([`AuthorizationContext.cs`, lines 108 to 110](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Security/AuthorizationContext.cs#L108-L110)), but serves those routes without checking who asks, for example the subtitle streams ([`SubtitleController.cs`, lines 208 and 294](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/SubtitleController.cs#L208)). Polyfin needs to know who plays, and refuses them to a caller it does not know.
-- The routes Jellyfin serves to signed-in callers only keep its rule, and refuse `api_key` without legacy authorization: `/Items/{id}/Download` and `/Items/{id}/File`, `/Audio/{id}/universal`, and the HLS playlists and segments of audio tracks.
+- Jellyfin 12.4 reads `api_key` only with legacy authorization ([`AuthorizationContext.cs`, lines 108 to 110](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Security/AuthorizationContext.cs#L108-L110)), but serves the streams, subtitles and attachments without checking who asks, for example the subtitle streams ([`SubtitleController.cs`, lines 208 and 294](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/SubtitleController.cs#L208)). Polyfin needs to know who plays, and refuses them to a caller it does not know. It reads `api_key` on every route that takes a token in the address.
 
 ### Opening streams and downloading files
 
@@ -1106,7 +1126,7 @@ Subtitles come from addons, from files beside local videos and from tracks insid
 - `PlaybackInfo` tells how each subtitle of the version it chose reaches the app, for its device profile: `DeliveryMethod` `External` with a `DeliveryUrl`, `Embed`, `Hls`, `Encode`, or `Drop` for one the app does not get.
 - Without a device profile, the version plays as it is: its subtitle files are `External`, at a `DeliveryUrl` in their own format (`.srt`, `.vtt`, `.ass`, `.ssa`, or `.sup` for a PGS file), and the tracks inside the file are `Embed`. A VobSub pair gets neither.
 - The other versions listed when no `MediaSourceId` is named, and offered as they are (`SupportsDirectPlay`), tell the same for the profile sent: a subtitle file the profile takes as a file is `External` with its `DeliveryUrl`, and a track inside the file it takes embedded is `Embed`. A track the profile takes only read out of the file, or burned in, gets its delivery once `PlaybackInfo` names that version.
-- A `DeliveryUrl` is `/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/0/Stream.{format}?ApiKey=...`. The same address without the start position, `/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/Stream.{format}`, serves the same file. Either is served for a user's access token or an API key, as `ApiKey`, as `api_key` or in the `Authorization` header, or for the answer's play session as `playSessionId`, and answers 404 without (see [Who a media URL plays for](#who-a-media-url-plays-for)). An API key's caller gets a grant naming its key in place of `ApiKey`.
+- A `DeliveryUrl` is `/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/0/Stream.{format}?PolyfinGrant=...`, with a grant given to the caller where Jellyfin writes the caller's token as `ApiKey`. The same address without the start position, `/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/Stream.{format}`, serves the same file. Either is served for the grant, for a user's access token or an API key, as `ApiKey`, as `api_key` or in the `Authorization` header, or for the answer's play session as `playSessionId`, and answers 404 without (see [Who a media URL plays for](#who-a-media-url-plays-for)). An API key's caller gets a grant naming its key.
 - Item details list the subtitle files the subtitle addons gave so far, asking the others in the background, and the tracks inside a version once it is analyzed. `PlaybackInfo` waits at most a second for the subtitle addons, and lists every track of the version it plays: an app building its subtitle menu from the `PlaybackInfo` answer lists them all.
 - A version's `MediaStreams` are numbered 0, 1, 2 and so on in their order, as Jellyfin numbers them, for a file whose tracks are numbered in order: jellyfin-web reads the subtitle a play starts with at the place `DefaultSubtitleStreamIndex` gives. A stream Polyfin does not list between two tracks, such as an attachment, leaves its number unused, where Jellyfin numbers the streams again. They list the subtitle files first, then the tracks: the title's files, those users added then the addons', followed by the version's own.
 - Once the user's list of a title's subtitle files is kept, a file the subtitle addons give for the title later comes after the tracks, among the text copies of picture subtitles, each in the order it was first listed (see [Text copies of picture subtitles for apps](#text-copies-of-picture-subtitles-for-apps)). The list is kept by the user's first `PlaybackInfo`, by item details that had every addon's answer, and by what Polyfin prepares ahead for the user: a title's details opened, the next episode, a preload or an early start (see [Preparing playback in advance](reading-the-sources.md#preparing-playback-in-advance)). A first play may thus already list a file past the tracks.

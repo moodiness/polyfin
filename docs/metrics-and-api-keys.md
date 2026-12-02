@@ -71,8 +71,22 @@ Tools and Jellyfin apps reach Polyfin's administration through the Jellyfin API.
 - Requests that name a user act for that user. That user's parental control, blocked genres, visible libraries and allowed hours apply.
 - Requests that name no user see the server's libraries.
 - A key plays streams and fetches subtitles under the same rules: for the user the request names, else for the server. Its streams go through Polyfin, never straight from the source. Revoking a key ends the plays it started.
-- Polyfin stores only a hash of each key, with its app name, creation date and last use. The admin app shows a key once.
+- Polyfin stores only a hash of each key, with its app name, creation date, last use and the administrator who made it. The admin app shows a key once, and lists who made each.
 - A key cannot open a WebSocket.
+- Send the key in the `Authorization` header. A key in the address, as `ApiKey`, counts on media, image and download routes only: a tool that reads sessions, users or settings with it there gets 401 (see [Tokens in addresses](jellyfin-api.md#tokens-in-addresses)).
+
+#### Who a key belongs to
+
+A key stands with the administrator who made it, in the admin app or in jellyfin-web's dashboard. A key made with another key has that key's maker. Polyfin revokes a key, with the plays it started, once its maker:
+
+- changes their password, or an administrator sets a new one, as a new password signs the account out everywhere;
+- is disabled;
+- is no longer an administrator;
+- is deleted.
+
+A key made by someone else stays. After changing your password, make new keys for the tools that used yours.
+
+Keys made before Polyfin recorded who made them show **Made before keys had an owner**. They stand until they are revoked, and cannot make keys: `POST /Auth/Keys` with one answers 403. Revoke them, and make new ones, to give each a maker.
 
 API details: [API keys](jellyfin-api.md#api-keys-in-the-jellyfin-api).
 
