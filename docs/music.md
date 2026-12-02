@@ -14,6 +14,8 @@ Eclipse music addons install like Stremio addons (see [Server addons](addons.md#
 - Eclipse addon addresses are redacted like manifest addresses (see [Manifest addresses](addons.md#manifest-addresses)).
 - The sources list names their kind **Eclipse**, in its filter and on their badge. **System › Health** marks their row with the same badge, in the details of **Addons**.
 
+Stremio addons that list songs are not music addons: their catalogs are video libraries, and their streams with sound only do not play (see [Stremio addons that list music](addons.md#stremio-addons-that-list-music)).
+
 ### Music addon settings
 
 Change the settings an addon declares in **Addon settings**, on the addon's page under **Content › Sources** or **My sources**. They can be pickers, switches, texts and numbers.
