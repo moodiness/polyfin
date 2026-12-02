@@ -92,10 +92,10 @@ type userJSON struct {
 	// reads it from providerIssuer, the issuer of the account's link.
 	ProviderLinked bool `json:"providerLinked"`
 	providerIssuer string
-	// ProviderLinkAllowed tells whether an administrator allowed the
-	// account to be linked at the next sign-in through the provider of
-	// the person it is named after; the link turns it off.
-	ProviderLinkAllowed bool `json:"providerLinkAllowed"`
+	// ProviderLinkEmail is an administrator's permission to link the
+	// account at the next sign-in through the provider of the person
+	// whose verified email it is, empty for none; the link uses it up.
+	ProviderLinkEmail string `json:"providerLinkEmail"`
 }
 
 // limitsJSON are the settings a group holds, as a user's JSON and a
@@ -373,7 +373,7 @@ func newUserJSON(user accounts.User) userJSON {
 		TwoStep:      user.TwoStep,
 		ProviderOnly: user.ProviderOnly,
 	}
-	result.providerIssuer, result.ProviderLinkAllowed = user.ProviderIssuer, user.ProviderLinkAllowed
+	result.providerIssuer, result.ProviderLinkEmail = user.ProviderIssuer, user.ProviderLinkEmail
 	if user.GroupID != nil {
 		result.GroupID = new(user.GroupID.String())
 	}
@@ -887,11 +887,13 @@ type settingsJSON struct {
 	// whether one is saved, and a PUT ignores it; empty removes it.
 	// ProviderRedirectURI, the address the provider sends browsers back
 	// to, built from the public address, empty without one, is to be
-	// registered at the provider; a PUT ignores it.
+	// registered at the provider; a PUT ignores it. ProviderAllowHTTP
+	// accepts an http:// issuer off this machine.
 	ProviderIssuer          *string `json:"providerIssuer"`
 	ProviderName            *string `json:"providerName"`
 	ProviderClientID        *string `json:"providerClientId"`
 	ProviderClientSecret    *string `json:"providerClientSecret,omitempty"`
+	ProviderAllowHTTP       *bool   `json:"providerAllowHttp"`
 	ProviderClientSecretSet bool    `json:"providerClientSecretSet"`
 	ProviderUserClaim       *string `json:"providerUserClaim"`
 	ProviderCreateAccounts  *bool   `json:"providerCreateAccounts"`
@@ -1161,6 +1163,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		ProviderName:            &settings.ProviderName,
 		ProviderClientID:        &settings.ProviderClientID,
 		ProviderClientSecretSet: settings.ProviderClientSecret != "",
+		ProviderAllowHTTP:       &settings.ProviderAllowHTTP,
 		ProviderUserClaim:       &settings.ProviderUserClaim,
 		ProviderCreateAccounts:  &settings.ProviderCreateAccounts,
 		ProviderAdminClaim:      &settings.ProviderAdminClaim,
@@ -1555,9 +1558,12 @@ func (h *handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		AudioRegion *string `json:"audioRegion"`
 		// ProviderOnly, see userJSON.
 		ProviderOnly *bool `json:"providerOnly"`
-		// ProviderLinkAllowed, see userJSON: 409 provider_link_refused
-		// for an administrator or an account with two-step sign-in.
-		ProviderLinkAllowed *bool `json:"providerLinkAllowed"`
+		// ProviderLinkEmail, see userJSON: empty takes the permission
+		// back; 409 provider_link_refused for an administrator or an
+		// account with two-step sign-in, 400 invalid_provider_link_email
+		// for no email address, 409 provider_link_email_taken for an
+		// email another account waits for.
+		ProviderLinkEmail *string `json:"providerLinkEmail"`
 		// WebTheme and WebThemeLocked, see userJSON.
 		WebTheme       *string `json:"webTheme"`
 		WebThemeLocked *bool   `json:"webThemeLocked"`
@@ -1605,7 +1611,7 @@ func (h *handler) updateUser(w http.ResponseWriter, r *http.Request) {
 	changes.IsDisabled = body.IsDisabled
 	changes.OwnSections = body.OwnSections
 	changes.ProviderOnly = body.ProviderOnly
-	changes.ProviderLinkAllowed = body.ProviderLinkAllowed
+	changes.ProviderLinkEmail = body.ProviderLinkEmail
 	if changes.Group, ok = groupParam(w, body.GroupID); !ok {
 		return
 	}
@@ -2097,6 +2103,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		ProviderName:           valueOr(body.ProviderName, current.ProviderName),
 		ProviderClientID:       valueOr(body.ProviderClientID, current.ProviderClientID),
 		ProviderClientSecret:   valueOr(body.ProviderClientSecret, current.ProviderClientSecret),
+		ProviderAllowHTTP:      valueOr(body.ProviderAllowHTTP, current.ProviderAllowHTTP),
 		ProviderUserClaim:      valueOr(body.ProviderUserClaim, current.ProviderUserClaim),
 		ProviderCreateAccounts: valueOr(body.ProviderCreateAccounts, current.ProviderCreateAccounts),
 		ProviderAdminClaim:     valueOr(body.ProviderAdminClaim, current.ProviderAdminClaim),
