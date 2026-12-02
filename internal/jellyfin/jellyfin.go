@@ -293,8 +293,9 @@ type Handler struct {
 	served *servedPlays
 	// torrents are the torrents devices last played (see torrentswitch.go).
 	torrents *torrentPlays
-	// chosen is the version each device's last PlaybackInfo chose.
-	chosen *chosenVersions
+	// chosen is each device's choice for each title it played (see
+	// choseVersion).
+	chosen *cache.Cache[chosenKey, accounts.ID]
 	// titles are the play sessions devices reported for the title they
 	// play (see leftplayback.go).
 	titles *titleSessions

@@ -1437,11 +1437,8 @@ func (h *Handler) liveSegment(w http.ResponseWriter, r *http.Request) {
 // start tries (see livePlaybackInfo). It is the channel's identifier,
 // which names the addon's first stream, when the streams cannot be listed.
 func (h *Handler) channelStream(ctx context.Context, user accounts.User, device accounts.ID, channel library.Item) accounts.ID {
-	h.chosen.mu.Lock()
-	chosen, ok := h.chosen.chosen[device]
-	h.chosen.mu.Unlock()
-	if ok && chosen.title == channel.ID {
-		return chosen.version
+	if chosen, ok := h.chosenFor(device, channel.ID); ok {
+		return chosen
 	}
 	versions, err := h.Library.Versions(ctx, user, channel.ID)
 	if err != nil {
