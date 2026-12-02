@@ -184,12 +184,13 @@ type Service struct {
 	// context.WithTimeout, which tests replace (see SetCreditsWaitBound).
 	creditsWait  time.Duration
 	creditsBound func(ctx context.Context, wait time.Duration) (context.Context, context.CancelFunc)
-	// searchGrace, searchPatience, searchEmptyWait and searchBound bound
-	// how long a search waits for its title and music searches, and
-	// lateSearches are the search catalogs and music addons it leaves out,
-	// as they were late (see searchdeadline.go). musicSearches are the
-	// music searches under way (see musicsearch.go).
+	// searchGrace, musicGrace, searchPatience, searchEmptyWait and
+	// searchBound bound how long a search waits for its title and music
+	// searches, and lateSearches are the search catalogs and music addons
+	// it leaves out, as they were late (see searchdeadline.go).
+	// musicSearches are the music searches under way (see musicsearch.go).
 	searchGrace     time.Duration
+	musicGrace      time.Duration
 	searchPatience  time.Duration
 	searchEmptyWait time.Duration
 	searchBound     time.Duration
@@ -516,6 +517,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 		creditsWait:     titleCreditsWait,
 		creditsBound:    context.WithTimeout,
 		searchGrace:     searchGrace,
+		musicGrace:      musicSearchGrace,
 		searchPatience:  searchPatience,
 		searchEmptyWait: searchEmptyWait,
 		searchBound:     searchBound,
@@ -3771,7 +3773,7 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 			}
 		})
 	}
-	finished, late := s.awaitSearches(ctx, waited, answers)
+	finished, late := s.awaitSearches(ctx, waited, answers, s.searchGrace)
 	if finished && titles > 0 && titles < len(sources) {
 		select {
 		case <-done(&all):

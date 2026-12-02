@@ -56,22 +56,24 @@ An album or artist that a song only names is found again through the addon's sea
 
 ### Searching music
 
-A search asks every music addon of yours at once, with the words typed. It answers with what they found by the same times as a search of movies and shows (see [Searches](addons-and-libraries.md#searches)), not after the slowest of them:
+A search asks every music addon of yours at once, with the words typed. It answers with what they found by the same times as a search of movies and shows (see [Searches](addons-and-libraries.md#searches)), but for the wait after the first addon in the order found something, 1 second instead of 0.3. It doesn't wait for the slowest of them:
 
 | Step | Time |
 |---|---|
 | Every music addon has answered | At once |
-| The first addon in the order found something, those before it having answered | 0.3 seconds after its answer |
+| The first addon in the order found something, those before it having answered | Once the others answered, or 1 second after its answer at most |
 | An addon earlier in the order hasn't answered, and a later one answered | 3 seconds after that answer, at most |
 | Every addon before one that found nothing has answered | 1 second after that answer, at most, whatever is found meanwhile |
 | No addon has answered | 10 seconds at most |
 
 - **Later answers:** an addon's answer that comes later is kept for 10 minutes. The same search finds it at once the next time.
-- **An addon that doesn't answer:** one that held a search for 3 or 10 seconds without answering, or didn't answer within 15 seconds, is left out of searches for 5 minutes, unless it answers meanwhile. **System › Health** names it, and the log too (see [Search catalog too slow](health.md#search-catalog-too-slow)). A search that ended at its 0.3 seconds or its 1 second leaves no addon out.
+- **An addon that doesn't answer:** one that held a search for 3 or 10 seconds without answering, or didn't answer within 15 seconds, is left out of searches for 5 minutes, unless it answers meanwhile. **System › Health** names it, and the log too (see [Search catalog too slow](health.md#search-catalog-too-slow)). A search that ended at one of its 1 second waits leaves no addon out.
+- **Why 1 second:** music addons take from half a second to two to search, and find different songs. With 0.3 seconds, the same search showed only the fastest addon's songs the first time, and every addon's songs the second time, once their answers were kept.
 - **One letter:** a search of a single letter asks no music addon. Music folders still answer it. A single Chinese, Japanese or Korean character, often a whole word, is asked.
 - **Searches given up:** a search the app no longer waits for, as when you type further, is stopped. A search Polyfin stopped waiting for at the times above goes on, and its answer is kept.
 - **Order:** results are ranked by how they match the search, as titles are (see [Order of results](addons-and-libraries.md#order-of-results)). A song ranks by its title, its words counted across its artists and album too: "artist song" finds the song. An album or a playlist ranks by its title, with its artists or creator; an artist by name. Within a rank, the addons take turns in their order.
-- **Songs left out:** a song that holds no word of the search in its title, artists or album is left out, once another song holds one. A song whose title is written in another script than the search, such as Japanese for a search in Latin letters, stays: the addon may have found it under another name. So a search without letters, such as "1999", leaves no song with letters out. When no song holds a word of the search, the addons' songs all stay.
+- **Artists and albums searched:** the songs, albums and playlists of the artist named by the search come right after those named as the search, before those whose name only starts with it: a search of an artist lists the artist's songs before uploads named after the artist. So do the songs of an album named as the search. An artist counts when their name is the search, or when several artists are named together, with "&", ",", "/", "x", "feat." or the like, and one of them, or a run of them, is the search: "Velmor & Amber Club" and "Amber Club feat. Velmor" for "velmor", "Velmor & Amber, Tide" for "velmor & amber". A longer name, such as "Velmor Quartet" or "Velmors", doesn't count. A band whose name holds such a word counts for each of its parts too: "Echo & the Waves" for "echo" and for "the waves", "Velmor & Friends" for "friends".
+- **Songs left out:** a song that holds no word of the search in its title, artists or album is left out, once another song holds one. A word misspelt by a letter counts, so the songs an addon found by correcting the spelling stay (see [Order of results](addons-and-libraries.md#order-of-results)). A song whose title is written in another script than the search, such as Japanese for a search in Latin letters, stays: the addon may have found it under another name. So a search without letters, such as "1999", leaves no song with letters out. When no song holds a word of the search, the addons' songs all stay.
 - **The web player** shows its search results once every search it sent has answered, the artists' first. A music addon that doesn't answer holds them 3 seconds at most when another music addon answers, 10 when none does, then not at all while it is left out.
 
 ### My music
