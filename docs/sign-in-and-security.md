@@ -309,3 +309,13 @@ A browser in a private window, or one that clears its storage, signs in as a new
 Apps name themselves and their device when they sign in. Polyfin refuses a sign-in whose app name, device name or version is longer than 256 bytes, or whose device identifier is longer than 1,024.
 
 API details: [Device bounds for apps](jellyfin-api.md#device-bounds-for-apps).
+
+## Tokens in addresses
+
+Jellyfin apps send their sign-in token with each request, in a header. For what a player or a browser loads on its own, without that header, some put the token in the address: streams, subtitles, images, downloads and the WebSocket. Polyfin reads a token in an address on those routes only. Anywhere else it counts for nothing, so an address seen in a log, a browser's history or another site's `Referer` opens no account, session, setting or administration page.
+
+The media addresses Polyfin gives apps carry no token at all, but a grant: it plays that user's media and nothing else, and ends when the device signs out, when the password changes, or two days after it was given once nothing plays with it (see [Who a media URL plays for](jellyfin-api.md#who-a-media-url-plays-for)).
+
+An API key also stands with the administrator who made it: a new password, being disabled, no longer being an administrator or a deleted account revokes the keys they made (see [Who a key belongs to](metrics-and-api-keys.md#who-a-key-belongs-to)).
+
+API details: [Tokens in addresses](jellyfin-api.md#tokens-in-addresses).
