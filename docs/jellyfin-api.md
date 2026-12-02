@@ -800,7 +800,8 @@ Music libraries come from music addons and local folders. Jellyfin music apps br
 
 - Music libraries have CollectionType `music`. Audiobook tracks are `AudioBook` items; podcast episodes are `Audio` items.
 - Jellyfin music apps browse `/Artists`, `/Artists/AlbumArtists`, and `/Items` by `parentId`, `artistIds` or `albumIds`, with Jellyfin's sorting and paging.
-- The latest albums, search and search hints go through the addons' `/search`. Artwork comes from the addons.
+- The latest albums, search and search hints go through the addons' `/search`. Artwork comes from the addons (see [Artwork](music.md#artwork)).
+- A song's or audiobook's `AlbumPrimaryImageTag` is the tag of its album's Primary image, as on Jellyfin, which apps draw for a song without its own.
 
 ### Music playback for apps
 
