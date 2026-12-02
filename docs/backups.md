@@ -244,6 +244,7 @@ What a restore takes from a backup:
 - **Polyfin's own schema:** the tables, indexes, constraints, functions and triggers are made by Polyfin's migrations, never from the file.
 - **Nothing else:** a backup that holds rows of a table Polyfin does not have, or anything other than rows in its data, is refused as not being a backup of Polyfin's database. Nothing is restored from it.
 - A table, an index or a view added to Polyfin's database by hand is therefore not restored. A backup that holds such a table is refused: restore it by hand (see [Restoring a backup by hand](#restoring-a-backup-by-hand)).
+- **Pictures:** images uploaded for items and profile pictures are kept only when they are JPEG or PNG pictures, as Polyfin keeps them. Any other is left out, as if it had never been uploaded, and the log tells how many were.
 
 What the restore needs from PostgreSQL:
 
