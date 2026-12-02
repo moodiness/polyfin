@@ -408,6 +408,11 @@ func aheadBudget(limit int64) int64 {
 // the server keeps headerTimeout.
 func (c *Cache) SetHeaderTimeout(timeout time.Duration) { c.headerTimeout = timeout }
 
+// HeaderTimeout is how long a source's headers are waited for (see
+// headerTimeout), for the requests of the source's own that the cache
+// does not make, as a relay's.
+func (c *Cache) HeaderTimeout() time.Duration { return c.headerTimeout }
+
 // Count has the bytes each source receives from its origin, its mirrors,
 // its swarm or its storage counted in meters, by the source's identifier,
 // those kept from a previous run, which the cache made as it opened,
