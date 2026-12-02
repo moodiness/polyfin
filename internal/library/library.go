@@ -97,7 +97,7 @@ type Service struct {
 	metas       *cache.Cache[metaKey, fetched[stremio.Meta]]
 	// absent remembers briefly the titles addons had no description of
 	// (see noDescription).
-	absent *cache.Cache[metaKey, absence]
+	absent *cache.Cache[metaKey, metaAbsence]
 	flight singleflight.Group
 	// joined, when tests set it, is called with the key of each call to
 	// shared once it waits on the key's fetch: the one it started, or the
@@ -545,7 +545,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 	s.failedRefreshes = cache.NewLasting[pageKey, time.Time](4000, func() time.Duration { return failedRefreshWait }, clock)
 	s.tooLarge = cache.NewLasting[catalogRef, time.Time](1000, func() time.Duration { return tooLargeWait }, clock)
 	s.unplayable = cache.NewLasting[unplayableKey, struct{}](10_000, func() time.Duration { return unplayableFor }, clock)
-	s.absent = cache.NewLasting[metaKey, absence](maxAbsent, func() time.Duration { return absentFor }, clock)
+	s.absent = cache.NewLasting[metaKey, metaAbsence](maxAbsent, func() time.Duration { return absentFor }, clock)
 	s.pace = newPacing(clock)
 	s.rowAhead = newRowAhead(s)
 	s.prefetches = make(chan struct{}, prefetchLimit)
