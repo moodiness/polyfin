@@ -13,7 +13,7 @@
     "format": "prettier --write src scripts index.html vite.config.ts companion/src companion/test/*.ts companion/vite.config.ts",
     "format:check": "prettier --check src scripts index.html vite.config.ts companion/src companion/test/*.ts companion/vite.config.ts",
     "check:bundle": "node scripts/check-bundle.mjs",
-    "test": "node --test \"companion/test/*.test.ts\""
+    "test": "node --test \"companion/test/*.test.ts\" \"src/**/*.test.ts\""
   },
   "prettier": {
     "singleQuote": true,

@@ -1300,7 +1300,8 @@ func (h *handler) revokeOwnDevice(w http.ResponseWriter, r *http.Request) {
 // with, already decided or withdrawn ones included, or 429. Such a code
 // counts as a wrong password does, toward the attempts of the user and of
 // their client's address, in the Jellyfin API and Silo's apps too (see
-// quickconnect.AttemptKey); a known one counts for nothing.
+// quickconnect.AttemptKey); a known one counts for nothing. It is logged
+// with why (see quickConnectRefused).
 func (h *handler) quickConnectPending(w http.ResponseWriter, r *http.Request, code string) (quickconnect.Request, bool) {
 	if !h.Accounts.Settings().QuickConnectEnabled {
 		writeError(w, http.StatusConflict, "quick_connect_disabled")
@@ -1314,10 +1315,21 @@ func (h *handler) quickConnectPending(w http.ResponseWriter, r *http.Request, co
 	request, err := h.QuickConnect.ByCode(code)
 	if err != nil || request.State != quickconnect.Pending {
 		attempt.Fail()
+		h.quickConnectRefused(r, quickconnect.Refusal(request, err))
 		writeError(w, http.StatusNotFound, "unknown_code")
 		return quickconnect.Request{}, false
 	}
 	return request, true
+}
+
+// quickConnectRefused logs a code refused to the signed-in user, with
+// why, as the Jellyfin API logs the codes and sign-ins it refuses: never
+// the code. A code the lookup refuses counts as a failed attempt of the
+// user and their address (see quickConnectPending), which bounds how many
+// are logged; so does each approval, which looks the code up first.
+func (h *handler) quickConnectRefused(r *http.Request, reason string) {
+	h.Logger.Info("A Quick Connect code was refused", "reason", reason, "user", sessionFrom(r.Context()).User.Name,
+		"address", forwarded.Client(r))
 }
 
 // quickConnectRequest describes the device waiting behind a code to the
@@ -1387,7 +1399,10 @@ func (h *handler) quickConnectApprove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Another approver may have decided it meanwhile.
 	if err := h.QuickConnect.Authorize(request.Code, user.ID); err != nil {
+		request, err := h.QuickConnect.ByCode(request.Code)
+		h.quickConnectRefused(r, quickconnect.Refusal(request, err))
 		writeError(w, http.StatusNotFound, "unknown_code")
 		return
 	}
