@@ -1481,9 +1481,10 @@ func cmpOr[T comparable](values ...T) T {
 // for items of the given kinds, as they found them by the search's
 // deadline (see searchedMusic): ranked by how they match the term, the
 // addons taking turns within a match (see searchrank.go). A song that
-// matches no word of the term in its title, artists or album is left
-// out, once another song matches one, but a song whose title is written
-// in a script the term is not, which the addon found under another name.
+// matches no word of the term, as typed or nearly, in its title, artists
+// or album is left out, once another song matches one, but a song whose
+// title is written in a script the term is not, which the addon found
+// under another name.
 func (s *Service) SearchMusic(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int) ([]Item, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
