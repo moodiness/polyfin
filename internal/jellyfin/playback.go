@@ -22,7 +22,6 @@ import (
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/plays"
 	"github.com/moodiness/polyfin/internal/relayed"
-	"github.com/moodiness/polyfin/internal/subtitles"
 )
 
 func (h *Handler) playbackRoutes(rt *router) {
@@ -717,7 +716,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 			// as Findroid does, fetching its subtitle files at the
 			// DeliveryUrl given here.
 			if described.SupportsDirectPlay {
-				deliverSubtitles(r, p.item.ID, id, described.MediaStreams, playedAsIs(request.DeviceProfile, described.MediaStreams, described.Container))
+				deliverSubtitles(r, p.item.ID, id, other.ID, described.MediaStreams, playedAsIs(request.DeviceProfile, described.MediaStreams, described.Container))
 			}
 			if asFile {
 				h.asFile(r.Context(), &described, other)
@@ -890,8 +889,7 @@ func (h *Handler) decide(r *http.Request, p playable, index int, version library
 	if h.Playback.ReadsInput(version) && request.DeviceProfile == nil {
 		return decided{}, false
 	}
-	source := h.baseSource(r, p, version, id, analysis, true)
-	source.MediaStreams = h.withTextCopies(r.Context(), p, version, analysis, source.MediaStreams)
+	source := h.baseSource(r, p, version, id, analysis, true, true)
 	decision, options, described := h.trackDecision(p, version, source.MediaStreams, analysis, request, allowed, named)
 	// Over HLS, a version is cut into segments: on its keyframes, or,
 	// for a file without an index such as MPEG-TS, every few seconds,
@@ -1177,7 +1175,7 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 	if slices.ContainsFunc(streams, func(stream playback.MediaStream) bool { return stream.Type == "Subtitle" }) {
 		source.DefaultSubtitleStreamIndex = new(decision.SubtitleStreamIndex)
 	}
-	deliverSubtitles(r, p.item.ID, id, source.MediaStreams, decision.Subtitles)
+	deliverSubtitles(r, p.item.ID, id, version.ID, source.MediaStreams, decision.Subtitles)
 	h.markSynced(r.Context(), version.ID, h.versionFiles(r.Context(), p.subtitles, version), source.MediaStreams, decision.SubtitleStreamIndex)
 	for i := range source.MediaAttachments {
 		attachment := &source.MediaAttachments[i]
@@ -1186,10 +1184,13 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 	return source
 }
 
-// deliverSubtitles tells on streams, of the version that the media source
-// id of item describes, how each subtitle deliveries names reaches the
-// app: an External one at its DeliveryUrl.
-func deliverSubtitles(r *http.Request, item, id accounts.ID, streams []playback.MediaStream, deliveries map[int]playback.SubtitleDelivery) {
+// deliverSubtitles tells on streams, of version, which the media source id
+// of item describes, how each subtitle deliveries names reaches the app:
+// an External one at its DeliveryUrl. What the version lists after its
+// tracks, a file of the title listed later or a text copy, names the
+// version by its own identifier: its index is the version's alone, and the
+// title's identifier may come to name another version.
+func deliverSubtitles(r *http.Request, item, id, version accounts.ID, streams []playback.MediaStream, deliveries map[int]playback.SubtitleDelivery) {
 	for i := range streams {
 		stream := &streams[i]
 		delivery, ok := deliveries[stream.Index]
@@ -1198,7 +1199,11 @@ func deliverSubtitles(r *http.Request, item, id accounts.ID, streams []playback.
 		}
 		stream.DeliveryMethod = delivery.Method
 		if delivery.Method == "External" {
-			stream.DeliveryUrl = subtitleURL(r, item, id, stream.Index, delivery.Format)
+			source := id
+			if stream.Later != nil || stream.CopyOf != nil {
+				source = version
+			}
+			stream.DeliveryUrl = subtitleURL(r, item, source, stream.Index, delivery.Format)
 			stream.IsExternalUrl = new(false)
 		}
 	}
@@ -1329,12 +1334,13 @@ func (h *Handler) deliverable(ctx context.Context, decision playback.Decision, s
 	return awaited
 }
 
-// subtitleFiles counts a version's subtitle files, which come first among
-// its streams; the text copies of its picture subtitles, last, are not.
+// subtitleFiles counts the subtitle files that come first among a
+// version's streams: its title's files listed later, after its tracks, are
+// not, nor the text copies of its picture subtitles (see versionFiles).
 func subtitleFiles(streams []playback.MediaStream) int {
 	files := 0
 	for _, stream := range streams {
-		if stream.Type == "Subtitle" && stream.IsExternal && stream.CopyOf == nil {
+		if stream.Type == "Subtitle" && stream.IsExternal && stream.CopyOf == nil && stream.Later == nil {
 			files++
 		}
 	}
@@ -1359,7 +1365,7 @@ func (h *Handler) queueTextCopies(ctx context.Context, p playable, decision play
 	if !cannot {
 		return
 	}
-	h.Playback.QueueTextCopies(ctx, version, analysis, h.versionFiles(ctx, p.subtitles, version), decision.SubtitleStreamIndex)
+	h.Playback.QueueTextCopies(ctx, version, analysis, h.versionFiles(ctx, p.subtitles, version).front, decision.SubtitleStreamIndex)
 }
 
 // prefetchSubtitle starts reading whole the embedded track the app shows
@@ -1397,7 +1403,7 @@ func (h *Handler) prefetchTorrentSubtitle(ctx context.Context, p playable, decis
 	if version.Torrent == nil {
 		return
 	}
-	files := h.versionFiles(ctx, p.subtitles, version)
+	files := h.versionFiles(ctx, p.subtitles, version).front
 	if shown := decision.SubtitleStreamIndex; shown >= 0 && shown < len(files) && files[shown].Torrent != nil {
 		h.Playback.PrefetchTorrentSubtitle(files[shown])
 		return
@@ -1868,7 +1874,7 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 		processingError(w, http.StatusNotFound)
 		return
 	}
-	files, ok := h.keptSubtitles(user, item)
+	titles, ok := h.keptSubtitles(user, item)
 	if !ok {
 		// Not described for the caller since the server started: describe
 		// the item again for them.
@@ -1878,35 +1884,50 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p, _ := h.playable(r.Context(), user, title)
-		files = p.subtitles
+		titles = p.subtitles
 	}
-	// External subtitles come first among a version's streams, its title's
-	// then its own; embedded tracks follow, served whole (see embeddedTrack
-	// and pgsTrack). The version is looked for past its title's files only.
+	// A version's streams list first the subtitle files of its title first
+	// described, then its own; its tracks follow, served whole (see
+	// embeddedTrack and pgsTrack), then the text copies of its picture
+	// subtitles and its title's files listed since (see tailItems). The
+	// version is looked for past its title's first files only.
 	var version library.Version
-	if index >= len(files) {
+	files := versionSubtitles{front: titles.files[:titles.first], titles: titles.first, user: titles.user}
+	var tail playback.TailItem
+	var inTail bool
+	if index >= titles.first {
 		if found, ok := h.sourceVersion(r, item); ok {
-			version, files = found, h.versionFiles(r.Context(), files, found)
+			version, files = found, h.versionFiles(r.Context(), titles, found)
+			if index >= len(files.front) {
+				tail, inTail = h.tailAt(r.Context(), item, found, files, index)
+			}
 		}
 	}
-	var text subtitleText
-	var copied, isCopy bool
-	if index >= len(files) {
-		text.cues, isCopy, copied = h.textCopy(r, item, files, index)
+	front := len(files.front)
+	var file library.ExternalSubtitle
+	isFile := index >= 0 && index < front
+	switch {
+	case isFile:
+		file = files.front[index]
+	case inTail && tail.Copy == nil:
+		file, isFile = files.later[tail.Later], true
 	}
+	var text subtitleText
 	switch {
 	case index < 0:
 		processingError(w, http.StatusInternalServerError)
 		return
-	case isCopy:
+	case inTail && tail.Copy != nil:
 		// A picture subtitle's text copy, served as other text subtitles
 		// are, in the format asked.
-		if !copied {
+		analysis, _ := h.Playback.Analyzed(r.Context(), version.ID)
+		var found bool
+		if text.cues, found = h.Playback.TextCopyCues(r.Context(), version, analysis, files.front, tail.Copy.Slot); !found {
 			processingError(w, http.StatusInternalServerError)
 			return
 		}
-	case index >= len(files) && pgsFormat(format):
-		data, found := h.pgsTrack(r, item, index-len(files))
+	case !isFile && pgsFormat(format):
+		data, found := h.pgsTrack(r, item, index-front)
 		if !found {
 			processingError(w, http.StatusInternalServerError)
 			return
@@ -1916,38 +1937,38 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 		return
-	case index >= len(files):
+	case !isFile:
 		var found bool
 		// Jellyfin answers 500 for a subtitle it cannot serve.
-		if text, found = h.embeddedTrack(r, item, index-len(files)); !found {
+		if text, found = h.embeddedTrack(r, item, index-front); !found {
 			processingError(w, http.StatusInternalServerError)
 			return
 		}
-	case pictureFile(files[index]):
+	case pictureFile(file):
 		// A PGS file goes out as it is, as Jellyfin 12.2 serves one; a
 		// VobSub pair is not one file, and pictures are not text.
-		if files[index].Format != "sup" || !pgsFormat(format) {
+		if file.Format != "sup" || !pgsFormat(format) {
 			processingError(w, http.StatusInternalServerError)
 			return
 		}
-		h.pgsFile(w, r, files[index])
+		h.pgsFile(w, r, file)
 		return
 	default:
-		file, err := h.currentFile(r.Context(), version, files, index)
+		current, err := h.currentFile(r.Context(), version, file)
 		if err == nil {
-			text, err = h.subtitleFile(r.Context(), file)
+			text, err = h.subtitleFile(r.Context(), current)
 		}
 		if err != nil {
 			if r.Context().Err() == nil {
-				h.Logger.Warn("A subtitle could not be read", "addon", files[index].Addon, "error", err)
+				h.Logger.Warn("A subtitle could not be read", "addon", file.Addon, "error", err)
 			}
 			processingError(w, http.StatusInternalServerError)
 			return
 		}
 		// An addon's subtitle is synced to the version it is served for.
-		if addonSubtitle(file) {
+		if addonSubtitle(current) {
 			if played, ok := h.subtitleVersion(r, item); ok {
-				text = h.syncedSubtitle(r.Context(), played, file, text)
+				text = h.syncedSubtitle(r.Context(), played, current, text)
 			}
 		}
 	}
@@ -1958,23 +1979,6 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentType)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
-}
-
-// textCopy returns the cues of the text copy a subtitle URL names, of
-// Jellyfin index index past the version's files and tracks (see
-// playback.Service.TextCopies). isCopy reports an index past them, and
-// found whether its text is kept.
-func (h *Handler) textCopy(r *http.Request, item accounts.ID, files []library.ExternalSubtitle, index int) (cues []subtitles.Cue, isCopy, found bool) {
-	version, ok := h.sourceVersion(r, item)
-	if !ok {
-		return nil, false, false
-	}
-	analysis, ok := h.Playback.Analyzed(r.Context(), version.ID)
-	if !ok || !playback.IsTextCopy(analysis, files, index) {
-		return nil, false, false
-	}
-	cues, found = h.Playback.TextCopyCues(r.Context(), version, analysis, files, index)
-	return cues, true, found
 }
 
 // trackWait bounds how long a subtitle request waits for its track to be
