@@ -124,7 +124,7 @@ The PIN resets the password only. An account with [two-step sign-in](sign-in-and
 
 - Wrong PINs count as failed sign-ins.
 - Asked from outside the local network, the answer is the same and no PIN is made, as in Jellyfin.
-- Behind a reverse proxy, list it under **Known proxies**. Otherwise every request through it counts as coming from outside the local network, and no PIN is made (see [Known proxies](reverse-proxy.md#known-proxies)).
+- Behind a reverse proxy, list it under **Known proxies**. Otherwise every request through it counts as coming from outside the local network, and no PIN is made. The proxy must also set `X-Forwarded-For` or `X-Real-IP` itself: through a known proxy that sets neither and passes on what its client sent, a client on the internet could count as local (see [Known proxies](reverse-proxy.md#known-proxies)).
 
 ### Activity log and logs for apps
 

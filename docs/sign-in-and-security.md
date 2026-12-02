@@ -71,7 +71,7 @@ A user who lost their phone and recovery codes asks an administrator. **Turn off
 - The user then signs in with their password alone, and sets it up again from **My account**, or right after their password if required.
 - An administrator turns their own off from **My account**.
 
-A forgotten-password reset by PIN from a Jellyfin app changes the password only: two-step sign-in stays on (see [Forgotten password](metrics-and-api-keys.md#forgotten-password)).
+A forgotten-password reset by PIN from a Jellyfin app changes the password only: two-step sign-in stays on (see [Forgotten password](metrics-and-api-keys.md#forgotten-password)). A PIN is made only for a client on the local network, as its connection or a known proxy tells it, and the app's answer never holds it: an administrator reads it in the log or on the user's page under **Users**. Behind a reverse proxy, the proxy must be listed under **Known proxies** and set `X-Forwarded-For` or `X-Real-IP` itself (see [Known proxies](reverse-proxy.md#known-proxies)).
 
 A database restored under another `POLYFIN_SECRET_KEY` holds keys the current key cannot read. Their users still sign in with a recovery code, and **My account** says so. An administrator can turn theirs off, and **System › Health** names them (see [Stored keys and tokens](configuration.md#stored-keys-and-tokens)).
 
@@ -265,7 +265,7 @@ Polyfin counts each client's failed attempts by its address: wrong passwords, co
 - **Reset PINs:** a PIN names no account, so every client guesses at the same PINs, and wrong ones count for the whole server. A PIN refused past the limit stays valid for its 30 minutes: enter it again later. An administrator can also set a new password on the user's page under **Users** (see [Forgotten password](metrics-and-api-keys.md#forgotten-password)).
 - **Other sites' pages:** the Jellyfin API answers pages of any site, for the web apps served elsewhere. Wrong passwords and PINs that a page of another site has the browser send there (`Sec-Fetch-Site: cross-site`) count apart, with the same limit: past it, such attempts from the address are refused (429), and the address's own sign-ins, in apps and in the admin app, are not. They still count toward the block of the account (see [Blocking after wrong passwords](#blocking-after-wrong-passwords)) and toward the server's wrong PINs. A web app served on another site than Polyfin's counts its failures there too.
 - **Many addresses:** Polyfin counts the failures of 100,000 addresses at most. Past that, the address whose last failure is the oldest is forgotten first, so that nobody is refused because many others failed.
-- **Behind a reverse proxy:** list the proxy under **Known proxies**, in **Settings › Security**. Otherwise every client counts as the proxy (see [Known proxies](reverse-proxy.md#known-proxies)).
+- **Behind a reverse proxy:** list the proxy under **Known proxies**, in **Settings › Security**. Otherwise every client counts as the proxy (see [Known proxies](reverse-proxy.md#known-proxies)). The proxy must set `X-Forwarded-For` or `X-Real-IP` itself: through a known proxy that sets neither and passes on what its client sent, each client names the address its attempts count at.
 
 ### Blocking after wrong passwords
 
