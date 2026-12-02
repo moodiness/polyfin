@@ -155,18 +155,11 @@ func (h *Handler) appPlays(ctx context.Context, a *appOrder, user accounts.User,
 	p.subtitles, _ = h.keptSubtitles(user, item.ID)
 	result := make(map[accounts.ID]appPlay, len(versions))
 	for _, version := range versions {
-		analysis, analyzed := h.Playback.Analyzed(ctx, version.ID)
-		known := analyzed
-		if !known {
-			analysis, known = h.RemuxDB.Described(version)
-		}
+		analysis, known, analyzed := h.knownAnalysis(ctx, version)
 		if !known {
 			continue
 		}
-		streams := h.sourceStreams(ctx, p, version, analysis, true)
-		if analyzed {
-			streams = h.withTextCopies(ctx, p, version, analysis, streams)
-		}
+		streams := h.sourceStreams(ctx, p, version, analysis, true, analyzed)
 		decision, plays := h.listedDecision(p, version, streams, analysis, a.request, a.allowed)
 		cost := costOverCap
 		if plays {

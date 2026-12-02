@@ -277,7 +277,7 @@ func TestAPictureTrackOfAStalledTorrentIsReadOnceItSends(t *testing.T) {
 				t.Fatal("the reads did not end")
 			}
 		}
-		return p.TextCopies(t.Context(), p.version, p.analysis, nil)
+		return p.textCopiesOf(t, p.version, p.analysis, nil)
 	}
 	if copies := read(); len(copies) != 0 {
 		t.Fatalf("read into text from a peer sending nothing: %+v", copies)
