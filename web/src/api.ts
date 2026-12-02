@@ -5473,8 +5473,11 @@ type PlayOrigin = {
   routeName: string
 }
 
-/** What every play moves now, in bytes per second: sent to apps, and received from sources. */
-export type ServerBandwidth = { sent: number; received: number }
+/**
+ * What every play moves now, in bytes per second: sent to apps, and received from sources; and
+ * `redirected`, the plays whose app reads the source itself, which neither counts.
+ */
+export type ServerBandwidth = { sent: number; received: number; redirected: number }
 
 export const fetchBandwidth = (signal?: AbortSignal) =>
   request<ServerBandwidth>('GET', '/bandwidth', undefined, signal)
