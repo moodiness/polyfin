@@ -706,8 +706,8 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 				backups.PgRestore())
 		}
 	}
-	// Backups downloaded, sent or decrypted to be restored, and never
-	// restored, go.
+	// Backups downloaded, sent or decrypted to be restored, and the lists
+	// of entries written for a restore, that a stop left behind, go.
 	backups.RemoveRestoreLeftovers()
 	registerBackupTask(registry, backups)
 	webClient := server.WebClientFiles(cfg.WebDir)
