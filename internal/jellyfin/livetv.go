@@ -56,9 +56,10 @@ func (h *Handler) liveTvRoutes(rt *router) {
 	// Polyfin's programme reminders.
 	h.reminderRoutes(rt, signedIn)
 	// Players fetch these without credentials: see liveFile and
-	// liveSegment.
-	rt.handle(http.MethodGet, "/Videos/{itemId}/live/{file}", h.meteredStream(h.liveFile))
-	rt.handle(http.MethodGet, "/Videos/{itemId}/hls/{playlistId}/{file}", h.meteredStream(h.liveSegment))
+	// liveSegment. They may carry a token in the query string (see
+	// tokensInQuery).
+	rt.handle(http.MethodGet, "/Videos/{itemId}/live/{file}", tokensInQuery(h.meteredStream(h.liveFile)))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/hls/{playlistId}/{file}", tokensInQuery(h.meteredStream(h.liveSegment)))
 }
 
 type LiveTvServiceInfo struct {

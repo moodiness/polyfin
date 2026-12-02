@@ -33,19 +33,22 @@ func (h *Handler) playbackRoutes(rt *router) {
 	signedIn(http.MethodGet, "/Polyfin/Playback/Starting", h.playbackStarting)
 	signedIn(http.MethodGet, "/Polyfin/Playback/Badges", h.playingBadges)
 	// Players fetch media, subtitles and the fonts they use without
-	// credentials, as Jellyfin allows: see streamAccess. What the media
+	// credentials, as Jellyfin allows: see streamAccess. They may carry a
+	// token in the query string (see tokensInQuery). What the media
 	// routes send is counted (see metered).
-	rt.handle(http.MethodGet, "/Videos/{itemId}/{file}", h.meteredFile(h.stream))
-	rt.handle(http.MethodGet, "/Videos/{itemId}/hls1/{playlistId}/{file}", h.meteredStream(h.hlsSegment))
-	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/{file}", http.HandlerFunc(h.subtitle))
-	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/{startTicks}/{file}", http.HandlerFunc(h.subtitle))
-	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Attachments/{index}", http.HandlerFunc(h.attachment))
-	rt.handle(http.MethodGet, "/Items/{itemId}/Download", h.meteredFile(h.download))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/{file}", tokensInQuery(h.meteredFile(h.stream)))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/hls1/{playlistId}/{file}", tokensInQuery(h.meteredStream(h.hlsSegment)))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/{file}", tokensInQuery(http.HandlerFunc(h.subtitle)))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/{startTicks}/{file}", tokensInQuery(http.HandlerFunc(h.subtitle)))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Attachments/{index}", tokensInQuery(http.HandlerFunc(h.attachment)))
+	rt.handle(http.MethodGet, "/Items/{itemId}/Download", tokensInQuery(h.meteredFile(h.download)))
 	signedIn(http.MethodDelete, "/Videos/ActiveEncodings", h.stopEncodings)
 
 	signedIn(http.MethodPost, "/Sessions/Playing", h.reportPlayback("playbackStartInfo", playbackStarted))
 	signedIn(http.MethodPost, "/Sessions/Playing/Progress", h.reportPlayback("playbackProgressInfo", playbackProgressed))
-	signedIn(http.MethodPost, "/Sessions/Playing/Stopped", h.reportPlayback("playbackStopInfo", playbackStopped))
+	// Moonfin's web app reports a play's stop as its page closes, with a
+	// beacon, which carries no header: its token is in the query string.
+	rt.handle(http.MethodPost, "/Sessions/Playing/Stopped", tokensInQuery(h.authenticated(h.reportPlayback("playbackStopInfo", playbackStopped))))
 	signedIn(http.MethodPost, "/Sessions/Playing/Ping", h.pingPlayback)
 	signedIn(http.MethodGet, "/Sessions", h.listSessions)
 	for _, prefix := range []string{"/PlayingItems/{itemId}", "/Users/{userId}/PlayingItems/{itemId}"} {
@@ -1453,18 +1456,6 @@ func (h *Handler) convertible(allowed accounts.Conversions, user accounts.User, 
 	return allowed
 }
 
-// mediaRoute tells how Jellyfin guards a media route: servedToAnyone for
-// those it serves without checking who asks, the streams of videos, audio
-// tracks, subtitles, attachments and recordings; servedSignedIn for those
-// it serves only to a signed-in caller ([Authorize]), as downloads, the
-// universal audio stream and its HLS playlists and segments.
-type mediaRoute bool
-
-const (
-	servedToAnyone mediaRoute = true
-	servedSignedIn mediaRoute = false
-)
-
 // streamAccess finds who a media request plays for. Players send no
 // credentials with media URLs: a signed grant in Path URLs, a signed play
 // session, or the caller's token stands for the user. A grant stands as
@@ -1472,18 +1463,18 @@ const (
 // play session Polyfin did not sign does. A user outside their allowed
 // hours, or outside the local network without remote access, gets
 // nothing: Jellyfin serves direct streams without checking who asks, but
-// Polyfin knows, and keeps to the hours and the network. On a route
-// servedToAnyone, the token may come as the api_key query parameter even
-// without legacy authorization (see mediaToken). The grant returned for a
-// token names the token's device and nothing else: what the request
-// signs in turn is given to that device (see filesGrant). An API key, as
-// the token, plays as other requests made with it are served (see
-// keyedUser): the grant returned names the key, so that what the request
-// signs in turn stands while the key does, and it is relayed. A player
-// sent on to a source with an address that carries a key could pass it
-// on, as Go's HTTP client does in the Referer of the redirected request,
-// to a host that is no concern of the key's, which opens the whole API.
-func (h *Handler) streamAccess(r *http.Request, route mediaRoute) (accounts.User, playback.Grant, bool) {
+// Polyfin knows, and keeps to the hours and the network. The token may
+// come as ApiKey or api_key in the address, as on every media route (see
+// tokensInQuery). The grant returned for a token names the token's device
+// and nothing else: what the request signs in turn is given to that
+// device (see filesGrant). An API key, as the token, plays as other
+// requests made with it are served (see keyedUser): the grant returned
+// names the key, so that what the request signs in turn stands while the
+// key does, and it is relayed. A player sent on to a source with an
+// address that carries a key could pass it on, as Go's HTTP client does
+// in the Referer of the redirected request, to a host that is no concern
+// of the key's, which opens the whole API.
+func (h *Handler) streamAccess(r *http.Request) (accounts.User, playback.Grant, bool) {
 	for _, name := range []string{grantParameter, "playSessionId"} {
 		token := query(r, name)
 		if token == "" {
@@ -1493,7 +1484,7 @@ func (h *Handler) streamAccess(r *http.Request, route mediaRoute) (accounts.User
 			return user, grant, true
 		}
 	}
-	token := h.mediaToken(r, route)
+	token := readCredentials(r, h.Accounts.Settings().LegacyAuthorization).Token
 	if token == "" {
 		return accounts.User{}, playback.Grant{}, false
 	}
@@ -1562,39 +1553,14 @@ func keyedRelay(r *http.Request, relay bool) bool {
 
 // apiKeyOf is the API key r's caller signed with, zero for any other
 // caller. The grants and play sessions given to a key's caller name it,
-// and stand while it does (see granted): the addresses they are in never
-// carry the key itself (see addressToken).
+// and stand while it does (see granted). The media addresses Polyfin
+// gives any caller carry its play session or a grant, never its token or
+// key.
 func apiKeyOf(r *http.Request) accounts.ID {
 	if key := callerFrom(r.Context()).APIKey; key != nil {
 		return key.ID
 	}
 	return accounts.ID{}
-}
-
-// addressToken is the token the media addresses Polyfin gives r's caller
-// carry, as Jellyfin writes them: the caller's access token, and nothing
-// for an API key's caller, whose play session or grant names the key.
-func addressToken(r *http.Request) string {
-	if c := callerFrom(r.Context()); c.APIKey == nil {
-		return c.Token
-	}
-	return ""
-}
-
-// mediaToken is the access token a media request carries, as any request
-// carries it (see readCredentials), or on a route servedToAnyone as the
-// api_key query parameter. Jellyfin 12.4 reads api_key only with legacy
-// authorization (AuthorizationContext.cs, lines 108 to 110), but serves
-// those routes to anyone: there the token only tells Polyfin who plays,
-// for the subtitle sync and the user's rules, and apps that sign their
-// own media URLs with api_key would otherwise be refused, or get what no
-// one in particular gets.
-func (h *Handler) mediaToken(r *http.Request, route mediaRoute) string {
-	token := readCredentials(r, h.Accounts.Settings().LegacyAuthorization).Token
-	if token == "" && route == servedToAnyone {
-		token = query(r, "api_key")
-	}
-	return token
 }
 
 // stream serves a version's bytes: /Videos/{itemId}/stream, with an
@@ -1619,7 +1585,7 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		validationProblem(w, map[string][]string{"itemId": {notValid(r.PathValue("itemId"))}})
 		return
 	}
-	user, grant, ok := h.streamAccess(r, servedToAnyone)
+	user, grant, ok := h.streamAccess(r)
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -1675,7 +1641,7 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	standsIn := chosen || !named && wanted == item.ID && versioned(item.Kind)
 	if !named && !chosen {
 		if wanted == item.ID && versioned(item.Kind) {
-			wanted = h.firstWorkingVersion(h.mediaContext(r, servedToAnyone, user), user, item)
+			wanted = h.firstWorkingVersion(h.mediaContext(r, user), user, item)
 		} else if wanted == item.ID && item.Kind == library.KindChannel {
 			// As PlaybackInfo lists it (see channelStream).
 			wanted = h.channelStream(r.Context(), user, grant.Device, item)
@@ -1892,7 +1858,7 @@ func (h *Handler) analyzedFirst(r *http.Request, user accounts.User, item librar
 		return version, false
 	}
 	tries := h.Accounts.Settings().VersionAttempts - 1
-	for _, next := range h.offered(h.mediaContext(r, servedToAnyone, user), user, item, versions) {
+	for _, next := range h.offered(h.mediaContext(r, user), user, item, versions) {
 		switch {
 		case next.ID == version.ID || h.didNotStart(next):
 			continue
@@ -1953,7 +1919,7 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 	// different sources, and so different files (see keptSubtitles).
 	// A caller Polyfin does not know gets nothing, and the answer of a
 	// title nobody opened whether or not this one was described lately.
-	user, _, signedIn := h.streamAccess(r, servedToAnyone)
+	user, _, signedIn := h.streamAccess(r)
 	if !signedIn {
 		processingError(w, http.StatusNotFound)
 		return
@@ -2070,13 +2036,14 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 // host slows Polyfin down.
 const trackWait = 2 * time.Minute
 
-// sourceVersion is the version a subtitle URL names, for a signed-in
-// caller: the URL carries the caller's token, as Jellyfin writes
-// DeliveryUrls. The title's own identifier stands for the version its
-// first media source describes (see firstWorkingVersion), as the app
-// asking is offered them, with the user's track choices on the title.
+// sourceVersion is the version a subtitle URL names, for the caller it
+// plays for: the URL carries a grant given to the caller, or an app's own
+// token (see streamAccess). The title's own identifier stands for the
+// version its first media source describes (see firstWorkingVersion), as
+// the app asking is offered them, with the user's track choices on the
+// title.
 func (h *Handler) sourceVersion(r *http.Request, item accounts.ID) (library.Version, bool) {
-	user, _, signedIn := h.streamAccess(r, servedToAnyone)
+	user, _, signedIn := h.streamAccess(r)
 	wanted, ok := parseGUID(r.PathValue("mediaSourceId"))
 	if !signedIn || !ok {
 		return library.Version{}, false
@@ -2086,7 +2053,7 @@ func (h *Handler) sourceVersion(r *http.Request, item accounts.ID) (library.Vers
 		if err != nil {
 			return library.Version{}, false
 		}
-		wanted = h.firstWorkingVersion(h.mediaContext(r, servedToAnyone, user), user, title)
+		wanted = h.firstWorkingVersion(h.mediaContext(r, user), user, title)
 	}
 	version, err := h.Library.Version(r.Context(), user, item, wanted)
 	return version, err == nil

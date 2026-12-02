@@ -356,8 +356,9 @@ func TestAVersionsOwnStreamsKeepTheirIndexesWhenATitlesFileComesLater(t *testing
 			t.Errorf("stream %d (%s %s) is gone", stream.Index, stream.Type, stream.DisplayTitle)
 			continue
 		}
+		// The address names the same file; its grant is signed anew.
 		if now := second.MediaStreams[i]; now.Type != stream.Type || now.Codec != stream.Codec || now.Language != stream.Language ||
-			now.IsExternal != stream.IsExternal || now.DisplayTitle != stream.DisplayTitle || now.DeliveryUrl != stream.DeliveryUrl {
+			now.IsExternal != stream.IsExternal || now.DisplayTitle != stream.DisplayTitle || addressPath(now.DeliveryUrl) != addressPath(stream.DeliveryUrl) {
 			t.Errorf("stream %d was %s %q %s, now %s %q %s", stream.Index, stream.Type, stream.DisplayTitle, stream.DeliveryUrl,
 				now.Type, now.DisplayTitle, now.DeliveryUrl)
 		}

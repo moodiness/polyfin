@@ -642,22 +642,21 @@ func containerOfName(filename string) string {
 	}
 }
 
-// subtitleURL is a subtitle's DeliveryUrl: relative, with the caller's
-// token, as Jellyfin writes it (see deliveryQuery).
+// subtitleURL is a subtitle's DeliveryUrl: relative, as Jellyfin writes
+// it, with a grant for the caller (see deliveryQuery).
 func (h *Handler) subtitleURL(r *http.Request, item, sourceID accounts.ID, index int, format string) string {
 	return "/Videos/" + hyphenated(item) + "/" + sourceID.String() + "/Subtitles/" + strconv.Itoa(index) + "/0/Stream." + format + h.deliveryQuery(r)
 }
 
-// deliveryQuery is the query of a DeliveryUrl made for r's caller: the
-// caller's access token, as Jellyfin writes it, or for an API key's
-// caller a grant naming the key, for the user it named (see keyedGrant).
-// Empty for a caller without either.
+// deliveryQuery is the query of a DeliveryUrl made for r's caller: a
+// grant given to the caller (see keyedGrant), for its device, or for an
+// API key's caller naming the key, for the user it named. Jellyfin writes
+// the caller's token there, which would open the whole API to whoever
+// reads the address; a grant plays media alone, and ends with the device's
+// sign-in or the key. Empty for a request made with neither.
 func (h *Handler) deliveryQuery(r *http.Request) string {
-	if apiKeyOf(r) != (accounts.ID{}) {
-		return "?" + grantParameter + "=" + h.grant(keyedGrant(r, accounts.ID{}, false))
+	if callerFrom(r.Context()).Token == "" {
+		return ""
 	}
-	if token := addressToken(r); token != "" {
-		return "?ApiKey=" + url.QueryEscape(token)
-	}
-	return ""
+	return "?" + grantParameter + "=" + h.grant(keyedGrant(r, accounts.ID{}, false))
 }
