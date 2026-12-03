@@ -89,10 +89,10 @@ A recording reads its channel's stream from before FFmpeg starts until it ends. 
 
 | Source | A recording due |
 |---|---|
-| HDHomeRun tuner | Takes a tuner no one uses any more, else the tuner of the oldest channel only watched, whoever watches it. That channel stops for its viewers. It never takes another recording's tuner. |
+| HDHomeRun tuner, or a tuner box that tells its tuners (see [Tuner boxes on the local network (RTSP)](iptv.md#tuner-boxes-on-the-local-network-rtsp)) | Takes a tuner no one uses any more, else the tuner of the oldest channel only watched, whoever watches it. That channel stops for its viewers. It never takes another recording's tuner. |
 | IPTV account | Keeps the account's rule: it takes a connection no one uses any more, never another user's channel, and is refused when they all play. |
 
-On an HDHomeRun tuner:
+On an HDHomeRun tuner, or such a tuner box:
 
 - **Viewers:** a viewer's app that asks for the channel again gets `503` while the tuners are in use, as for a channel an IPTV account's connections refuse. The log tells it at INFO, saying the tuners are in use.
   - That holds for an app playing the channel through FFmpeg, as jellyfin-web does.

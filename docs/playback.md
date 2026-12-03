@@ -74,6 +74,7 @@ ffprobe and FFmpeg read a stream at an address of Polyfin's own, on the server's
 - **Picture subtitles burned in:** a PGS file or a VobSub pair is read with FFmpeg's PGS and VobSub readers alone, whatever its bytes: a file of another kind, such as a manifest or a playlist, fails the conversion. FFmpeg reads Polyfin's copy of it from the disk, or the file at Polyfin's address when it could not be copied, and a pair's `.sub` file not copied at Polyfin's address too.
 - **Files on the server's disk**, those of local folders that scans read (videos, songs, their covers and frames) and recordings, are read by their path with the file protocol alone, and by the containers of one file, as above: a file whose bytes are a playlist or a list of files to join is not read as one, and the files it names are not read in its place.
 - **Discs** are read by their path, with FFmpeg's own disc readers.
+- **Channels of tuner boxes over RTSP** are read by Polyfin itself. FFmpeg reads them from Polyfin's address too, never over RTSP.
 
 ### Which version plays
 

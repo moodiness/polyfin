@@ -33,13 +33,15 @@ Network addresses and ports:
 | `POLYFIN_DLNA_PORT` | `1900` | UDP port of SSDP, which [DLNA](dlna.md) devices search for servers on. |
 | `POLYFIN_HDHOMERUN_PORT` | `65001` | UDP port **Find tuners** asks [HDHomeRun tuners](iptv.md#hdhomerun-tuners) to answer on. |
 | `POLYFIN_HDHOMERUN_ADDRESSES` | (unset) | Addresses **Find tuners** asks instead of broadcasting on the local networks, separated by commas, such as `192.168.1.20,192.168.1.21`. |
+| `POLYFIN_RTSP_PORTS` | (unset) | UDP ports, such as `40000-40019`, that the channels of [tuner boxes read over RTSP](iptv.md#tuner-boxes-on-the-local-network-rtsp) are received on, so that a container's network can publish them (see [Tuner boxes that stream over UDP](installation.md#tuner-boxes-that-stream-over-udp)). Unset, each channel takes any free pair of ports. |
 
 - **HTTPS:** when served, it listens on the same host as `POLYFIN_LISTEN`, on the **HTTPS port** of **Settings › Security**, 8920 by default (see [HTTPS](https-and-networking.md#https)).
 - **The three UDP ports:** Jellyfin apps only send to 7359, devices only use 1900, and tuners only answer on 65001. Another port serves tests.
 - **Tuner addresses:** they suit a container whose broadcasts do not reach the tuners (see [Find HDHomeRun tuners](installation.md#find-hdhomerun-tuners)).
   - An address without a port is asked on `POLYFIN_HDHOMERUN_PORT`.
   - A value that is not a host or host:port stops Polyfin from starting.
-- **Values that stop Polyfin from starting:** a `POLYFIN_LISTEN` that is not host:port with a port from 1 to 65535, and a port variable that is not a port from 1 to 65535.
+- **RTSP ports:** a range from an even port to an odd one, within 1024 to 65535. Each channel takes an even port and the next one.
+- **Values that stop Polyfin from starting:** a `POLYFIN_LISTEN` that is not host:port with a port from 1 to 65535, a port variable that is not a port from 1 to 65535, and a `POLYFIN_RTSP_PORTS` that is not such a range.
 
 Programs Polyfin runs:
 

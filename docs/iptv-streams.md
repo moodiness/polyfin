@@ -22,6 +22,7 @@ A playlist gives a channel's headers in four ways:
 - Among those lines, a later line replaces an earlier one.
 - The `|` pairs replace a header from any of them.
 - Headers that shape the request itself are skipped: `Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Range` and `If-Range`.
+- A channel at an `rtsp://` address, a tuner's on the local network, is requested with Polyfin's user agent alone: the list's headers are not sent over RTSP (see [Tuner boxes on the local network (RTSP)](iptv.md#tuner-boxes-on-the-local-network-rtsp)). The other `#EXTVLCOPT` options, such as `network-caching`, are ignored for every channel.
 
 Set **User agent (optional)** when you add the source, or later with **Edit the account**.
 
