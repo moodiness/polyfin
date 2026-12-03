@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -861,6 +862,148 @@ func (s *Service) vodStreams(ctx context.Context, source accounts.ID, id string)
 		}
 	}
 	return []stremio.Stream{t.vodStream(e.Quality, accountOf(t.kind, t.manifestAddress).vodURL("series", key, e.Extension), nil)}, nil
+}
+
+// StreamsAhead answers, for the movies of ids a source shows, a listing's
+// page, what Streams answers for each, in a statement for them all, which
+// reads the details kept that tell an Xtream file's container too, and
+// one more for the members of the groups they lead. A movie whose
+// container only its details asked again would tell, and the other
+// identifiers, are left out, for Streams to answer one by one.
+func (s *Service) StreamsAhead(ctx context.Context, source accounts.ID, ids []string) (map[string][]stremio.Stream, error) {
+	movies := map[string]string{}
+	for _, id := range ids {
+		if key, ok := strings.CutPrefix(id, prefix(source)+"vod:"); ok {
+			movies[key] = id
+		}
+	}
+	if len(movies) == 0 {
+		return nil, nil
+	}
+	titles, err := s.aheadTitles(ctx, source, slices.Collect(maps.Keys(movies)))
+	if err != nil {
+		return nil, err
+	}
+	var state *sourceState
+	groupOf := func(key string) (*titleGroup, error) {
+		if state == nil {
+			read, err := s.sourceState(ctx, source)
+			if err != nil && !errors.Is(err, stremio.ErrNotFound) {
+				return nil, err
+			}
+			state = &read
+		}
+		return s.groupOf(ctx, *state, source, typeMovie, key)
+	}
+	result := make(map[string][]stremio.Stream, len(movies))
+	led := map[string]*titleGroup{}
+	var members []string
+	for key, id := range movies {
+		t, found := titles[key]
+		if found && !t.titleVersions {
+			if stream, ok := t.stream(); ok {
+				result[id] = []stremio.Stream{stream}
+			}
+			continue
+		}
+		// As vodStreams: a group's leader may be listed no more, the group
+		// lasts.
+		group, err := groupOf(key)
+		switch {
+		case err != nil:
+			return nil, err
+		case group != nil && group.leader == key:
+			led[id] = group
+			for _, member := range group.listed {
+				if _, read := titles[member]; !read {
+					members = append(members, member)
+				}
+			}
+		case group != nil || !found:
+			result[id] = nil
+		default:
+			if stream, ok := t.stream(); ok {
+				result[id] = []stremio.Stream{stream}
+			}
+		}
+	}
+	if len(members) > 0 {
+		read, err := s.aheadTitles(ctx, source, members)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(titles, read)
+	}
+	// As groupMovieStreams: the file of each listed member.
+	for id, group := range led {
+		versions := make([]groupVersion, 0, len(group.listed))
+		for _, key := range group.listed {
+			t, found := titles[key]
+			if !found {
+				continue
+			}
+			stream, ok := t.stream()
+			if !ok {
+				versions = nil
+				break
+			}
+			versions = append(versions, groupVersion{stream: stream, title: t.Title, quality: t.Quality})
+		}
+		if versions != nil {
+			result[id] = labelled(versions)
+		}
+	}
+	return result, nil
+}
+
+// aheadTitle is a movie StreamsAhead reads: as title reads it, with the
+// container the details kept of it tell, and whether they are fresh (see
+// details).
+type aheadTitle struct {
+	storedTitle
+	extension string
+	fresh     bool
+}
+
+// aheadTitles reads the movies of keys a source shows, by key, as title
+// reads each, in one statement.
+func (s *Service) aheadTitles(ctx context.Context, source accounts.ID, keys []string) (map[string]aheadTitle, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+titleColumns+`, a.kind, a.manifest_url, a.manifest->>'name',
+		`+addons.ConfinedSQL("a")+`, i.user_agent, i.title_versions, d.version, d.fetched_at, coalesce(d.details->>'extension', '')
+		FROM iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id JOIN addons a ON a.id = t.addon_id
+		LEFT JOIN iptv_details d ON d.addon_id = t.addon_id AND d.type = t.type AND d.key = t.key
+		WHERE t.addon_id = $1 AND t.type = $2 AND t.key = ANY($3) AND `+shownTitle, source, typeMovie, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	titles := make(map[string]aheadTitle, len(keys))
+	now := s.now()
+	for rows.Next() {
+		var t aheadTitle
+		var version *string
+		var at *time.Time
+		if err := scanTitle(rows, &t.storedTitle, &t.kind, &t.manifestAddress, &t.manifest, &t.confined, &t.userAgent, &t.titleVersions,
+			&version, &at, &t.extension); err != nil {
+			return nil, err
+		}
+		t.manifestAddress = s.addons.OpenAddress(t.manifestAddress)
+		t.fresh = version != nil && *version == t.Version && now.Sub(*at) < detailTTL
+		titles[t.Key] = t
+	}
+	return titles, rows.Err()
+}
+
+// stream is the stream movieStream gives t, unless only its details
+// asked again would tell its container.
+func (t aheadTitle) stream() (stremio.Stream, bool) {
+	switch {
+	case t.kind != addons.KindXtream:
+		return t.vodStream(t.Quality, t.URL, t.Headers), true
+	case t.Extension == "" && !t.fresh:
+		return stremio.Stream{}, false
+	}
+	return t.vodStream(t.Quality, accountOf(t.kind, t.manifestAddress).vodURL("movie", t.Key, cmp.Or(t.Extension, t.extension)), nil), true
 }
 
 // movieStream is the stream of movie t: an M3U entry's address, or an

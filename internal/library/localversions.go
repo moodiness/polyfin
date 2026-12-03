@@ -34,7 +34,7 @@ func (s *Service) LocalVersions(ctx context.Context, parent accounts.ID, each fu
 	}
 	for _, l := range libraries {
 		if l.Kind == KindLibrary && l.LocalFolder && (parent == accounts.ID{} || parent == l.ID) {
-			if err := s.walkLocal(ctx, l, each); err != nil {
+			if err := s.walkLocal(ctx, l, false, each); err != nil {
 				return err
 			}
 		}
@@ -49,13 +49,35 @@ func (s *Service) LocalVersions(ctx context.Context, parent accounts.ID, each fu
 	if err != nil {
 		return err
 	}
-	return s.walkLocal(ctx, item, each)
+	return s.walkLocal(ctx, item, false, each)
+}
+
+// LocalMovieVersions calls each with every version the server's local
+// folders hold of their movies, as LocalVersions does, walking into no
+// series, season or folder of videos.
+func (s *Service) LocalMovieVersions(ctx context.Context, each func(Item, Version) error) error {
+	libraries, err := s.Libraries(ctx, serverUser)
+	if err != nil {
+		return err
+	}
+	for _, l := range libraries {
+		if l.Kind == KindLibrary && l.LocalFolder {
+			if err := s.walkLocal(ctx, l, true, each); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // walkLocal calls each with the local versions of item, or of the items
 // under it: a video standing for a folder of videos has those of its
-// videos.
-func (s *Service) walkLocal(ctx context.Context, item Item, each func(Item, Version) error) error {
+// videos. With movies set, only movies count, and only a library is
+// walked into.
+func (s *Service) walkLocal(ctx context.Context, item Item, movies bool, each func(Item, Version) error) error {
+	if movies && item.Kind != KindMovie && item.Kind != KindLibrary {
+		return nil
+	}
 	switch item.Kind {
 	case KindMovie, KindEpisode, KindVideo:
 		versions, err := s.localVersionsOf(ctx, item.ID)
@@ -83,7 +105,7 @@ func (s *Service) walkLocal(ctx context.Context, item Item, each func(Item, Vers
 			return err
 		}
 		for _, child := range page.Items {
-			if err := s.walkLocal(ctx, child, each); err != nil {
+			if err := s.walkLocal(ctx, child, movies, each); err != nil {
 				return err
 			}
 		}

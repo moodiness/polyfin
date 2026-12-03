@@ -259,7 +259,7 @@ func TestPosterPreviewsDrawBadgesWhileOff(t *testing.T) {
 	t.Parallel()
 	b := newBadged(t)
 	b.tags(t)
-	previews, err := b.handler.PosterPreviews(t.Context(), b.member, "small", 12)
+	previews, err := b.handler.PosterPreviews(t.Context(), b.member, PosterLook{Size: "small"}, 12)
 	if err != nil {
 		t.Fatal(err)
 	}

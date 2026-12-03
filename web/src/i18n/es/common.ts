@@ -357,6 +357,9 @@ const common: typeof en = {
     invalid_poster_badge_size: 'Elija en la lista el tamaño de las insignias.',
     invalid_poster_template:
       'La plantilla de dirección de pósteres debe ser una dirección web que empiece por http:// o https:// y nombre {imdb_id} o {tmdb_id}, sin espacios, nombre de usuario ni fragmento.',
+    invalid_poster_quality: 'Elija en la lista las insignias de calidad, cada una una vez.',
+    invalid_poster_quality_place: 'Elija en la lista la posición de las insignias de calidad.',
+    invalid_poster_quality_style: 'Elija en la lista el estilo de las insignias de calidad.',
     invalid_measure_loudness: 'Elija en la lista en qué canciones se mide el volumen.',
     invalid_segment_order:
       'El orden de las fuentes de marcadores de salto debe incluir cada fuente una sola vez. Recargue la página.',

@@ -948,21 +948,43 @@ const settings: typeof en = {
     },
     posterBadges: 'Insignias en los pósteres',
     posterBadgesHelp:
-      'Dibuja sobre el póster de una película o una serie su valoración con estrella, con el nombre de IMDb cuando es la valoración de IMDb de MDBList, las puntuaciones de la crítica y del público mientras haya una clave API de MDBList para valoraciones, y en una serie un episodio nuevo o una temporada nueva de los últimos 30 días. Todas las aplicaciones las muestran, ya que forman parte del póster, solo con iconos y números, para cualquier idioma. Mientras está activado, el reproductor web no muestra valoraciones al pasar el puntero. Si está desactivado, las aplicaciones reciben los pósteres tal cual.',
+      'Dibuja sobre el póster de una película o una serie su valoración con estrella, con el nombre de IMDb cuando es la valoración de IMDb de MDBList, las puntuaciones de la crítica y del público mientras haya una clave API de MDBList para valoraciones, en una serie un episodio nuevo o una temporada nueva de los últimos 30 días, y en una película las insignias de calidad elegidas más abajo. Todas las aplicaciones las muestran, ya que forman parte del póster, solo con iconos, números y siglas de formatos, para cualquier idioma. Mientras está activado, el reproductor web no muestra valoraciones al pasar el puntero. Si está desactivado, las aplicaciones reciben los pósteres tal cual.',
     posterBadgeSize: 'Tamaño de las insignias',
     posterBadgeSizeHelp:
       'Qué tamaño tienen las insignias según el ancho del póster. En las tarjetas pequeñas conservan un tamaño mínimo, y caben menos.',
     posterBadgeSizeChoices: { medium: 'Mediano', small: 'Pequeño', large: 'Grande' },
+    posterQuality: 'Insignias de calidad',
+    posterQualityHelp:
+      'Dibuja en la parte inferior del póster de una película lo que Polyfin comprobó en una versión que el usuario puede reproducir: 4K o 1080p, su HDR, y Dolby Atmos o DTS:X. Solo cuenta una versión que Polyfin analizó, nunca lo que dice su nombre, y solo tal como la recibe el usuario, dentro de su grupo de calidad y su calidad máxima. Cada usuario ve las insignias de su mejor versión. No se dibuja nada mientras Insignias en los pósteres esté desactivado, y las series no muestran ninguna.',
+    posterQualityChoices: {
+      '4k': '4K',
+      '1080p': '1080p',
+      hdr: 'HDR10, HDR10+ y HLG',
+      dolbyvision: 'Dolby Vision',
+      atmos: 'Dolby Atmos',
+      dtsx: 'DTS:X',
+    },
+    posterQualityPlace: 'Posición de las insignias de calidad',
+    posterQualityPlaceHelp: 'Dónde se colocan en la parte inferior del póster.',
+    posterQualityPlaceChoices: {
+      'bottom-left': 'Abajo a la izquierda',
+      'bottom-center': 'Abajo en el centro',
+      'bottom-right': 'Abajo a la derecha',
+    },
+    posterQualityStyle: 'Estilo de las insignias de calidad',
+    posterQualityStyleHelp:
+      'Una pastilla oscura para cada una, como las valoraciones, o una banda oscura en la parte inferior del póster que las reúne todas.',
+    posterQualityStyleChoices: { pills: 'Pastillas', band: 'Banda' },
     posterPreview: {
       title: 'Vista previa',
-      help: 'Títulos de sus bibliotecas como los muestran las aplicaciones, con el tamaño elegido, antes de guardarlo, estén las insignias activadas o no.',
+      help: 'Títulos de sus bibliotecas como los muestran las aplicaciones, con las insignias elegidas, antes de guardarlas, estén las insignias activadas o no. Las insignias de calidad son las de las versiones que usted puede reproducir.',
       original: 'Tal cual',
       badged: 'Con insignias',
       card: 'En una tarjeta pequeña',
       another: 'Otro título',
       none: 'Aún no se conoce ninguna película ni serie de sus bibliotecas: abra primero una biblioteca en el reproductor web.',
       nothing:
-        'Este título no tiene valoración ni episodio nuevo: su póster no muestra ninguna insignia.',
+        'Este título no tiene valoración, ni episodio nuevo, ni insignia de calidad: su póster no muestra ninguna insignia.',
     },
     posterTemplate: 'Plantilla de dirección de pósteres',
     posterTemplateHelp:

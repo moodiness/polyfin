@@ -949,21 +949,43 @@ const settings: typeof en = {
     criticRatingChoices: { critics: 'Kritikerwertung', audience: 'Publikumswertung' },
     posterBadges: 'Abzeichen auf Postern',
     posterBadgesHelp:
-      'Zeichnet auf das Poster eines Films oder einer Serie die Sternbewertung, mit dem Namen IMDb, wenn sie die IMDb-Bewertung von MDBList ist, die Kritiker- und Publikumswertung, solange ein MDBList-API-Schlüssel für Bewertungen gesetzt ist, und bei einer Serie eine neue Folge oder neue Staffel der letzten 30 Tage. Jede App zeigt sie, da sie Teil des Posters sind, nur mit Symbolen und Zahlen, für jede Sprache. Solange es an ist, zeigt der Web-Player keine Bewertungen beim Überfahren. Wenn aus, erhalten die Apps die Poster, wie sie sind.',
+      'Zeichnet auf das Poster eines Films oder einer Serie die Sternbewertung, mit dem Namen IMDb, wenn sie die IMDb-Bewertung von MDBList ist, die Kritiker- und Publikumswertung, solange ein MDBList-API-Schlüssel für Bewertungen gesetzt ist, bei einer Serie eine neue Folge oder neue Staffel der letzten 30 Tage und bei einem Film die unten gewählten Qualitätsabzeichen. Jede App zeigt sie, da sie Teil des Posters sind, nur mit Symbolen, Zahlen und Formatkürzeln, für jede Sprache. Solange es an ist, zeigt der Web-Player keine Bewertungen beim Überfahren. Wenn aus, erhalten die Apps die Poster, wie sie sind.',
     posterBadgeSize: 'Größe der Abzeichen',
     posterBadgeSizeHelp:
       'Wie groß die Abzeichen im Verhältnis zur Breite des Posters sind. Auf kleinen Karten behalten sie eine Mindestgröße, dort passen weniger davon.',
     posterBadgeSizeChoices: { medium: 'Mittel', small: 'Klein', large: 'Groß' },
+    posterQuality: 'Qualitätsabzeichen',
+    posterQualityHelp:
+      'Zeichnet am unteren Rand des Posters eines Films, was Polyfin in einer Version geprüft hat, die der Benutzer abspielen darf: 4K oder 1080p, ihr HDR und Dolby Atmos oder DTS:X. Nur eine von Polyfin analysierte Version zählt, nie was ihr Name sagt, und nur so, wie der Benutzer sie erhält, innerhalb seiner Qualitätsgruppe und maximalen Qualität. Jeder Benutzer sieht die Abzeichen seiner besten Version. Solange Abzeichen auf Postern aus ist, wird nichts gezeichnet, und Serien zeigen keine.',
+    posterQualityChoices: {
+      '4k': '4K',
+      '1080p': '1080p',
+      hdr: 'HDR10, HDR10+ und HLG',
+      dolbyvision: 'Dolby Vision',
+      atmos: 'Dolby Atmos',
+      dtsx: 'DTS:X',
+    },
+    posterQualityPlace: 'Position der Qualitätsabzeichen',
+    posterQualityPlaceHelp: 'Wo sie am unteren Rand des Posters sitzen.',
+    posterQualityPlaceChoices: {
+      'bottom-left': 'Unten links',
+      'bottom-center': 'Unten mittig',
+      'bottom-right': 'Unten rechts',
+    },
+    posterQualityStyle: 'Stil der Qualitätsabzeichen',
+    posterQualityStyleHelp:
+      'Eine dunkle Pille für jedes, wie bei den Bewertungen, oder ein dunkles Band am unteren Rand des Posters, das alle enthält.',
+    posterQualityStyleChoices: { pills: 'Pillen', band: 'Band' },
     posterPreview: {
       title: 'Vorschau',
-      help: 'Titel deiner Bibliotheken, wie Apps sie zeigen, in der gewählten Größe, schon vor dem Speichern, ob die Abzeichen an sind oder nicht.',
+      help: 'Titel deiner Bibliotheken, wie Apps sie zeigen, mit den gewählten Abzeichen, schon vor dem Speichern, ob die Abzeichen an sind oder nicht. Die Qualitätsabzeichen sind die der Versionen, die du abspielen darfst.',
       original: 'Wie es ist',
       badged: 'Mit Abzeichen',
       card: 'Auf einer kleinen Karte',
       another: 'Anderer Titel',
       none: 'Noch ist kein Film und keine Serie deiner Bibliotheken bekannt: Öffne zuerst eine Bibliothek im Web-Player.',
       nothing:
-        'Dieser Titel hat keine Bewertung und keine neue Folge: Sein Poster zeigt kein Abzeichen.',
+        'Dieser Titel hat keine Bewertung, keine neue Folge und kein Qualitätsabzeichen: Sein Poster zeigt kein Abzeichen.',
     },
     posterTemplate: 'Vorlage für Poster-Adressen',
     posterTemplateHelp:

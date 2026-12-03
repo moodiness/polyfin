@@ -311,7 +311,8 @@ While at least one version fits the group or has an unknown height:
 
 - taller versions are left out of what the user is offered and of the versions tried for playback;
 - they are not analyzed;
-- the others keep their order: the addons', or the [version order](versions.md#version-order) settings'.
+- the others keep their order: the addons', or the [version order](versions.md#version-order) settings';
+- the quality badges over posters count the fitting versions alone (see [Quality badges](artwork-and-editing.md#quality-badges)).
 
 When every version is taller, all are kept, closest to the group first (720p, then 1080p, then 4K), so the least is read and decoded. Same-height versions keep their order, or the version order settings'.
 

@@ -27,13 +27,16 @@ func samplePoster(width int) *image.RGBA {
 	return canvas
 }
 
-// Each size preset draws the ratings and the status where the golden
-// image shows them, at a poster's full width and at a small card's.
+// Each size preset draws the ratings, the status and the quality badges
+// where the golden image shows them, at a poster's full width and at a
+// small card's, the quality badges at each place and in each style, those
+// that do not fit across left out from the last.
 // Run with -update to draw the golden images again after a change of the
 // badges' look, and look at them before committing.
 func TestBadgesMatchTheGoldenImages(t *testing.T) {
 	t.Parallel()
 	full := Badges{Star: 7.84, IMDb: true, Critics: 91, Audience: 85, Status: NewSeason}
+	quality := []string{"4K", "DV", "Atmos"}
 	cases := []struct {
 		name   string
 		size   BadgeSize
@@ -48,6 +51,12 @@ func TestBadgesMatchTheGoldenImages(t *testing.T) {
 		{"large-card", BadgesLarge, 160, full},
 		{"addon-star-new-episode", BadgesMedium, 400, Badges{Star: 6.5, Critics: -1, Audience: -1, Status: NewEpisode}},
 		{"scores-only", BadgesMedium, 400, Badges{Critics: 100, Audience: 7}},
+		{"quality-pills-left", BadgesMedium, 400, Badges{Star: 7.84, IMDb: true, Critics: -1, Audience: -1, Quality: quality}},
+		{"quality-pills-right-card", BadgesMedium, 160, Badges{Critics: -1, Audience: -1, Quality: quality, QualityPlace: BottomRight}},
+		{"quality-band-center", BadgesLarge, 400, Badges{Critics: -1, Audience: -1, Quality: []string{"1080p", "HDR10+", "DTS:X"},
+			QualityPlace: BottomCenter, QualityStyle: QualityBand}},
+		{"quality-band-left-card", BadgesSmall, 160, Badges{Critics: -1, Audience: -1, Quality: quality, QualityStyle: QualityBand}},
+		{"quality-pills-narrow", BadgesLarge, 100, Badges{Critics: -1, Audience: -1, Quality: quality}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -138,7 +138,7 @@ Each badge is a short text in a thin border, in the page's font, such as "4K", "
 6. edition;
 7. audio languages.
 
-Polyfin writes them from the version's analysis once it has one, else from the addon's labels. A badge's tooltip, which screen readers read too, says it in full words, in the web player's language: "Dolby Vision", "7.1 surround", "Audio: French".
+Polyfin writes them from the version's analysis once it has one, else from the addon's labels. A badge's tooltip, which screen readers read too, says it in full words, in the web player's language: "Dolby Vision", "7.1 surround", "Audio: French". The quality badges over posters, in every app, come from the analysis alone, never from the labels (see [Quality badges](artwork-and-editing.md#quality-badges)).
 
 On a movie's or an episode's page:
 

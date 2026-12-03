@@ -16,6 +16,8 @@ import {
   type WebTheme,
   webThemes,
   posterBadgeSizes,
+  posterQualityPlaces,
+  posterQualityStyles,
 } from '@/api'
 import type { SettingsSectionId } from '@/app/navigation'
 import { countryOptions, formatHour } from '@/format'
@@ -40,6 +42,7 @@ import CollectionLibraryApps from './CollectionLibraryApps'
 import BackupDestinations from './BackupDestinations'
 import HomeRows from './HomeRows'
 import PosterPreviewPanel from './PosterPreview'
+import PosterQuality from './PosterQuality'
 import ConversionSection from './ConversionSection'
 import { LastBackup, Variables } from './Diagnostics'
 import DlnaSection from './DlnaSection'
@@ -904,10 +907,50 @@ function Content({ form, update, error, number, range, limits, saved, minMax }: 
           onChange={(posterBadgeSize) => update({ posterBadgeSize })}
           saved={saved.posterBadgeSize}
         />
+        <PosterQuality
+          chosen={form.posterQuality}
+          onChange={(posterQuality) => update({ posterQuality })}
+          error={error('poster-quality')}
+        />
+        <SettingRow
+          kind="choice"
+          anchor="poster-quality-place"
+          label={s.posterQualityPlace}
+          help={s.posterQualityPlaceHelp}
+          error={error('poster-quality-place')}
+          value={form.posterQualityPlace}
+          options={posterQualityPlaces.map((value) => ({
+            value,
+            label: s.posterQualityPlaceChoices[value],
+          }))}
+          onChange={(posterQualityPlace) => update({ posterQualityPlace })}
+          saved={saved.posterQualityPlace}
+        />
+        <SettingRow
+          kind="choice"
+          anchor="poster-quality-style"
+          label={s.posterQualityStyle}
+          help={s.posterQualityStyleHelp}
+          error={error('poster-quality-style')}
+          value={form.posterQualityStyle}
+          options={posterQualityStyles.map((value) => ({
+            value,
+            label: s.posterQualityStyleChoices[value],
+          }))}
+          onChange={(posterQualityStyle) => update({ posterQualityStyle })}
+          saved={saved.posterQualityStyle}
+        />
         <PlainRow anchor="poster-preview">
           <p className="text-h3 text-ink max-md:text-group">{s.posterPreview.title}</p>
           <p className="mt-2 mb-5 max-w-measure text-small text-ink-2">{s.posterPreview.help}</p>
-          <PosterPreviewPanel size={form.posterBadgeSize} />
+          <PosterPreviewPanel
+            look={{
+              size: form.posterBadgeSize,
+              quality: form.posterQuality,
+              qualityPlace: form.posterQualityPlace,
+              qualityStyle: form.posterQualityStyle,
+            }}
+          />
         </PlainRow>
         <SettingRow
           kind="text"

@@ -67,8 +67,9 @@ type Player interface {
 	// Captions serves the text subtitle offered beside a play's video, as
 	// SubRip.
 	Captions(w http.ResponseWriter, r *http.Request, play Play)
-	// Art serves an item's poster as a JPEG at most width wide.
-	Art(w http.ResponseWriter, r *http.Request, id accounts.ID, width int)
+	// Art serves an item's poster as a JPEG at most width wide, with the
+	// badges user is shown over it.
+	Art(w http.ResponseWriter, r *http.Request, user accounts.User, id accounts.ID, width int)
 }
 
 // Resource is what a device is offered for a movie, an episode, a song or

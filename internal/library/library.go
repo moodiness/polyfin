@@ -385,6 +385,11 @@ type IPTV interface {
 	DescriptionSources(ctx context.Context) ([]accounts.ID, error)
 	Meta(ctx context.Context, source accounts.ID, id string) (stremio.Meta, error)
 	Streams(ctx context.Context, source accounts.ID, id string) ([]stremio.Stream, error)
+	// StreamsAhead answers what Streams answers for many of a source's
+	// identifiers at once, for a listing's page (see ListingAhead): a
+	// fixed number of statements, whatever their number; those it leaves
+	// out of its map, Streams answers one by one.
+	StreamsAhead(ctx context.Context, source accounts.ID, ids []string) (map[string][]stremio.Stream, error)
 	MappingChannels(ctx context.Context, source accounts.ID) ([]stremio.Meta, error)
 	Logo(ctx context.Context, item accounts.ID) (string, bool, error)
 	ChannelSource(ctx context.Context, item accounts.ID) (accounts.ID, error)
@@ -415,6 +420,9 @@ type Local interface {
 	CatalogWindow(ctx context.Context, source accounts.ID, catalogType, catalogID string, start, count int) ([]stremio.Meta, error)
 	Meta(ctx context.Context, source accounts.ID, id string) (stremio.Meta, error)
 	Streams(ctx context.Context, source accounts.ID, id string) ([]stremio.Stream, error)
+	// StreamsAhead answers what Streams answers for many of a folder's
+	// identifiers at once, as IPTV's does.
+	StreamsAhead(ctx context.Context, source accounts.ID, ids []string) (map[string][]stremio.Stream, error)
 	MusicCatalog(ctx context.Context, source accounts.ID, catalog eclipse.Catalog, skip int) ([]eclipse.Item, int, error)
 	MusicAlbum(ctx context.Context, source accounts.ID, id string) (eclipse.Album, error)
 	MusicArtist(ctx context.Context, source accounts.ID, id string) (eclipse.Artist, error)

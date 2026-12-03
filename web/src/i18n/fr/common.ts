@@ -360,6 +360,9 @@ const common: typeof en = {
     invalid_poster_badge_size: 'Choisissez dans la liste la taille des badges.',
     invalid_poster_template:
       'Le modèle d’adresse des affiches doit être une adresse web commençant par http:// ou https://, nommant {imdb_id} ou {tmdb_id}, sans espace, nom d’utilisateur ni fragment.',
+    invalid_poster_quality: 'Choisissez dans la liste les badges de qualité, chacun une fois.',
+    invalid_poster_quality_place: 'Choisissez dans la liste la position des badges de qualité.',
+    invalid_poster_quality_style: 'Choisissez dans la liste le style des badges de qualité.',
     invalid_measure_loudness: 'Choisissez dans la liste les chansons dont le volume est mesuré.',
     invalid_segment_order:
       'L’ordre des sources de repères doit citer chaque source une fois. Rechargez la page.',

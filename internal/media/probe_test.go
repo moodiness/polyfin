@@ -226,8 +226,9 @@ func TestLiveAnalysesNeverReconnect(t *testing.T) {
 }
 
 // A PQ track's mastering display is read from its container when it tells
-// it. Otherwise an analysis leaves it unknown, and MasteringDisplay reads
-// it from the track's first frame; other tracks never need it.
+// it, else from the first frame of the first video track, which an
+// analysis reads; MasteringDisplay reads it for the analyses made before,
+// and other tracks never need it.
 func TestTheMasteringDisplayComesFromTheContainerOrTheFirstFrame(t *testing.T) {
 	t.Parallel()
 	analysis, err := Parse([]byte(`{"format": {"format_name": "matroska,webm"}, "streams": [
@@ -264,12 +265,16 @@ func TestTheMasteringDisplayComesFromTheContainerOrTheFirstFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The video is the second track: the first packets are audio's. An
-	// analysis reads no frame.
-	if video := analysis.Streams[1]; video.MasteringDisplay != nil || !NeedsMasteringProbe(video) {
+	// The video is the second track: the first packets are audio's.
+	if video := analysis.Streams[1]; video.MasteringDisplay == nil || *video.MasteringDisplay || video.HDR10Plus || NeedsMasteringProbe(video) {
 		t.Errorf("a bare HDR10 track's analysis: %+v", video)
 	}
-	if analysis, err := prober.Probe(t.Context(), server.URL+"/sdr.mkv"); err != nil || NeedsMasteringProbe(analysis.Streams[1]) {
+	if analysis, err := prober.ProbeInput(t.Context(), Input{Path: server.URL + "/mastered.mkv"}); err != nil ||
+		analysis.Streams[1].MasteringDisplay == nil || !*analysis.Streams[1].MasteringDisplay || analysis.Streams[1].HDR10Plus {
+		t.Errorf("a mastered HDR10 track's analysis: %+v, %v", analysis, err)
+	}
+	if analysis, err := prober.Probe(t.Context(), server.URL+"/sdr.mkv"); err != nil || NeedsMasteringProbe(analysis.Streams[1]) ||
+		analysis.Streams[1].MasteringDisplay != nil {
 		t.Errorf("an SDR track's analysis: %+v, %v", analysis, err)
 	}
 	for name, want := range map[string]bool{"mastered.mkv": true, "bare.mkv": false} {
@@ -279,5 +284,46 @@ func TestTheMasteringDisplayComesFromTheContainerOrTheFirstFrame(t *testing.T) {
 	}
 	if _, err := prober.MasteringDisplay(t.Context(), Input{Path: server.URL + "/mastered.mkv"}, 5); err == nil {
 		t.Error("a track that does not exist has a mastering display")
+	}
+}
+
+// FFmpeg 9.1 tells HDR10+ in a track's frames only: an analysis reads it
+// from the first frame of a PQ track. testdata/hdr10plus.mkv is half a
+// second of AAC then 64 by 64 HEVC with HDR10+ in each frame, made by
+// x265 4.1 built with ENABLE_HDR10_PLUS, from testdata/hdr10plus.json:
+//
+//	ffmpeg -f lavfi -i testsrc2=size=64x64:rate=10:duration=0.5 -pix_fmt yuv420p10le -strict -1 clip.y4m
+//	x265 --input clip.y4m --output hdr10plus.hevc --bframes 0 --colorprim bt2020 --transfer smpte2084 \
+//	  --colormatrix bt2020nc --master-display 'G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1)' \
+//	  --max-cll 1000,400 --dhdr10-info hdr10plus.json
+//	ffmpeg -f lavfi -i sine=duration=0.5 -f hevc -framerate 10 -i hdr10plus.hevc -map 0:a -map 1:v -c:a aac -c:v copy hdr10plus.mkv
+func TestHDR10PlusComesFromTheFirstFrame(t *testing.T) {
+	t.Parallel()
+	prober := testProber(t)
+	server := httptest.NewServer(http.FileServer(http.Dir("testdata")))
+	defer server.Close()
+	for name, probe := range map[string]func() (Analysis, error){
+		"a file over HTTP": func() (Analysis, error) { return prober.Probe(t.Context(), server.URL+"/hdr10plus.mkv") },
+		"an input": func() (Analysis, error) {
+			return prober.ProbeInput(t.Context(), Input{Path: filepath.Join("testdata", "hdr10plus.mkv")})
+		},
+	} {
+		analysis, err := probe()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		video := analysis.Streams[1]
+		if video.Type != "video" || video.ColorTransfer != "smpte2084" || !video.HDR10Plus || video.MasteringDisplay == nil ||
+			!*video.MasteringDisplay {
+			t.Errorf("%s: %+v", name, video)
+		}
+	}
+	// Without the frame, the container tells nothing of it.
+	data, err := prober.run(t.Context(), Input{Path: filepath.Join("testdata", "hdr10plus.mkv")}, false, analysisSections...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if analysis, err := Parse(data); err != nil || analysis.Streams[1].HDR10Plus {
+		t.Errorf("the container alone: %+v, %v", analysis, err)
 	}
 }

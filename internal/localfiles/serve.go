@@ -188,9 +188,7 @@ func (s *Service) Streams(ctx context.Context, source accounts.ID, id string) ([
 	if s.files == "" {
 		return nil, nil
 	}
-	var kind, folderName, location string
-	err := s.db.QueryRow(ctx, `SELECT f.kind, a.manifest->>'name', a.manifest_url FROM local_folders f JOIN addons a ON a.id = f.addon_id
-		WHERE f.addon_id = $1`, source).Scan(&kind, &folderName, &location)
+	folder, err := s.folderOfStreams(ctx, source)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -198,7 +196,7 @@ func (s *Service) Streams(ctx context.Context, source accounts.ID, id string) ([
 		return nil, err
 	}
 	if strings.HasPrefix(id, library.ExtraIDPrefix) {
-		return s.extraStreams(ctx, source, id, folderName)
+		return s.extraStreams(ctx, source, id, folder.name)
 	}
 	var rows pgx.Rows
 	// A plain video's files are those of its unit while it is listed.
@@ -208,9 +206,9 @@ func (s *Service) Streams(ctx context.Context, source accounts.ID, id string) ([
 		}
 		return "f.stremio_id = $2"
 	}
-	const fileRows = `SELECT f.id, f.path, f.unit, f.size, f.height, f.stream_url FROM local_files f JOIN local_folders l ON l.addon_id = f.addon_id
+	const fileRows = `SELECT ` + fileColumns + ` FROM local_files f JOIN local_folders l ON l.addon_id = f.addon_id
 		WHERE f.addon_id = $1 AND `
-	if kind == KindShows {
+	if folder.kind == KindShows {
 		m := episodeVideo.FindStringSubmatch(id)
 		if m == nil {
 			return nil, nil
@@ -227,71 +225,17 @@ func (s *Service) Streams(ctx context.Context, source accounts.ID, id string) ([
 	}
 	var files []accounts.ID
 	streams, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (stremio.Stream, error) {
-		var file accounts.ID
-		var rel, unit string
-		var size int64
-		var height *int
-		var address *string
-		if err := row.Scan(&file, &rel, &unit, &size, &height, &address); err != nil {
+		var f streamFile
+		if err := row.Scan(f.fields()...); err != nil {
 			return stremio.Stream{}, err
 		}
-		files = append(files, file)
-		if address != nil {
-			// An address the key cannot open plays for no one, until a
-			// scan reads it again from its file.
-			opened := s.openStream(*address)
-			if opened == "" {
-				return stremio.Stream{}, nil
-			}
-			var details string
-			if height != nil {
-				details = strconv.Itoa(*height) + "p"
-			}
-			return stremio.Stream{Name: folderName, Description: details, URL: opened, Remote: true,
-				BehaviorHints: stremio.StreamBehavior{Filename: strmFilename(rel, opened)}}, nil
-		}
-		details := []string{formatSize(size)}
-		if height != nil {
-			details = append([]string{strconv.Itoa(*height) + "p"}, details...)
-		}
-		base, number, titled := titleOf(rel)
-		if !titled {
-			base = rel
-		}
-		filename := path.Base(rel)
-		if _, folder, ok := discEntry(rel); ok {
-			label := discLabel(folder, locationName(location))
-			if titled {
-				label += " - title " + strconv.Itoa(number)
-			}
-			filename = label + path.Ext(base)
-			if _, number, playlist := discPlaylist(rel); playlist {
-				if unit != discUnit(folder) {
-					label += " - title " + strconv.Itoa(number)
-				}
-				// The bluray protocol answers an MPEG-TS stream, as a disc's
-				// streams are.
-				filename = label + ".m2ts"
-			}
-		}
-		if imageFile(base) && titled {
-			ext := path.Ext(base)
-			filename = strings.TrimSuffix(path.Base(base), ext) + " - title " + strconv.Itoa(number) + ext
-		}
-		return stremio.Stream{Name: folderName, Description: strings.Join(details, " · "), URL: s.address(file, rel),
-			BehaviorHints: stremio.StreamBehavior{Filename: filename, VideoSize: stremio.Number64(size)}}, nil
+		files = append(files, f.id)
+		return s.fileStream(folder, f), nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	kept := 0
-	for i := range streams {
-		if streams[i].URL != "" {
-			streams[kept], files[kept] = streams[i], files[i]
-			kept++
-		}
-	}
-	streams, files = streams[:kept], files[:kept]
+	streams, files = playable(streams, files)
 	if len(files) == 0 {
 		return streams, nil
 	}
@@ -303,6 +247,173 @@ func (s *Service) Streams(ctx context.Context, source accounts.ID, id string) ([
 		streams[i].Subtitles = subtitles[files[i]]
 	}
 	return streams, nil
+}
+
+// StreamsAhead answers, for the titles of ids of a movies or home videos
+// folder, a listing's page, what Streams answers for each, in two
+// statements whatever their number: the files of them all, with their
+// folder, and their subtitle files. A shows folder lists none of them but
+// its episodes', which are left out, for Streams to answer one by one, as
+// are extras.
+func (s *Service) StreamsAhead(ctx context.Context, source accounts.ID, ids []string) (map[string][]stremio.Stream, error) {
+	if s.files == "" {
+		return nil, nil
+	}
+	result := make(map[string][]stremio.Stream, len(ids))
+	var plain, matched []string
+	for _, id := range ids {
+		switch {
+		case strings.HasPrefix(id, library.ExtraIDPrefix) || episodeVideo.MatchString(id):
+			continue
+		case strings.HasPrefix(id, library.PlainIDPrefix):
+			plain = append(plain, id)
+		default:
+			matched = append(matched, id)
+		}
+		result[id] = nil
+	}
+	if len(result) == 0 {
+		return nil, nil
+	}
+	// As Streams reads each: a plain video's files are those of its unit
+	// while it is listed.
+	const folder = `JOIN local_folders l ON l.addon_id = f.addon_id AND l.kind <> '` + KindShows + `' JOIN addons a ON a.id = f.addon_id`
+	rows, err := s.db.Query(ctx, `SELECT f.stremio_id, a.manifest->>'name', a.manifest_url, `+fileColumns+` FROM unnest($2::text[]) AS k(id)
+			JOIN local_files f ON f.addon_id = $1 AND f.stremio_id = k.id `+folder+`
+		UNION ALL
+		SELECT f.plain_id, a.manifest->>'name', a.manifest_url, `+fileColumns+` FROM unnest($3::text[]) AS k(id)
+			JOIN local_files f ON f.addon_id = $1 AND f.plain_id = k.id `+folder+`
+			WHERE `+plainListed+`
+		ORDER BY 1, 7 DESC, 5`, source, matched, plain)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		title string
+		in    streamFolder
+		f     streamFile
+		files []accounts.ID
+	)
+	byTitle := map[string][]accounts.ID{}
+	if _, err := pgx.ForEachRow(rows, append([]any{&title, &in.name, &in.location}, f.fields()...), func() error {
+		if stream := s.fileStream(in, f); stream.URL != "" {
+			result[title] = append(result[title], stream)
+			byTitle[title] = append(byTitle[title], f.id)
+			files = append(files, f.id)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return result, nil
+	}
+	subtitles, err := s.fileSubtitles(ctx, files)
+	if err != nil {
+		return nil, err
+	}
+	for title, streams := range result {
+		for i := range streams {
+			streams[i].Subtitles = subtitles[byTitle[title][i]]
+		}
+	}
+	return result, nil
+}
+
+// streamFolder is what the streams of a folder are named after: its
+// kind, its name and its location.
+type streamFolder struct {
+	kind, name, location string
+}
+
+// folderOfStreams reads the folder of source as its streams name it;
+// pgx.ErrNoRows when there is none.
+func (s *Service) folderOfStreams(ctx context.Context, source accounts.ID) (streamFolder, error) {
+	var folder streamFolder
+	err := s.db.QueryRow(ctx, `SELECT f.kind, a.manifest->>'name', a.manifest_url FROM local_folders f JOIN addons a ON a.id = f.addon_id
+		WHERE f.addon_id = $1`, source).Scan(&folder.kind, &folder.name, &folder.location)
+	return folder, err
+}
+
+// fileColumns are the columns of a file of alias f a stream is made of
+// (see streamFile).
+const fileColumns = `f.id, f.path, f.unit, f.size, f.height, f.stream_url`
+
+// streamFile is a file as fileColumns read it: its identifier, its path
+// within its folder, its unit, its size, its height when known, and the
+// address a .strm file names.
+type streamFile struct {
+	id        accounts.ID
+	rel, unit string
+	size      int64
+	height    *int
+	address   *string
+}
+
+// fields are where a row of fileColumns is scanned to.
+func (f *streamFile) fields() []any {
+	return []any{&f.id, &f.rel, &f.unit, &f.size, &f.height, &f.address}
+}
+
+// fileStream is the stream of file f of folder, as Streams describes it;
+// without an address for a .strm file's the key cannot open.
+func (s *Service) fileStream(folder streamFolder, f streamFile) stremio.Stream {
+	if f.address != nil {
+		// An address the key cannot open plays for no one, until a scan
+		// reads it again from its file.
+		opened := s.openStream(*f.address)
+		if opened == "" {
+			return stremio.Stream{}
+		}
+		var details string
+		if f.height != nil {
+			details = strconv.Itoa(*f.height) + "p"
+		}
+		return stremio.Stream{Name: folder.name, Description: details, URL: opened, Remote: true,
+			BehaviorHints: stremio.StreamBehavior{Filename: strmFilename(f.rel, opened)}}
+	}
+	details := []string{formatSize(f.size)}
+	if f.height != nil {
+		details = append([]string{strconv.Itoa(*f.height) + "p"}, details...)
+	}
+	base, number, titled := titleOf(f.rel)
+	if !titled {
+		base = f.rel
+	}
+	filename := path.Base(f.rel)
+	if _, disc, ok := discEntry(f.rel); ok {
+		label := discLabel(disc, locationName(folder.location))
+		if titled {
+			label += " - title " + strconv.Itoa(number)
+		}
+		filename = label + path.Ext(base)
+		if _, number, playlist := discPlaylist(f.rel); playlist {
+			if f.unit != discUnit(disc) {
+				label += " - title " + strconv.Itoa(number)
+			}
+			// The bluray protocol answers an MPEG-TS stream, as a disc's
+			// streams are.
+			filename = label + ".m2ts"
+		}
+	}
+	if imageFile(base) && titled {
+		ext := path.Ext(base)
+		filename = strings.TrimSuffix(path.Base(base), ext) + " - title " + strconv.Itoa(number) + ext
+	}
+	return stremio.Stream{Name: folder.name, Description: strings.Join(details, " · "), URL: s.address(f.id, f.rel),
+		BehaviorHints: stremio.StreamBehavior{Filename: filename, VideoSize: stremio.Number64(f.size)}}
+}
+
+// playable keeps the streams that have an address, and their files.
+func playable(streams []stremio.Stream, files []accounts.ID) ([]stremio.Stream, []accounts.ID) {
+	kept := 0
+	for i := range streams {
+		if streams[i].URL != "" {
+			streams[kept], files[kept] = streams[i], files[i]
+			kept++
+		}
+	}
+	return streams[:kept], files[:kept]
 }
 
 // formatSize writes a file's size in decimal units, as players show them.

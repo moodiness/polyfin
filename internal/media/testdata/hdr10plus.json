@@ -1,0 +1,23 @@
+{
+  "JSONInfo": { "HDR10plusProfile": "B", "Version": "1.0" },
+  "SceneInfo": [
+    {
+      "BezierCurveData": { "Anchors": [102, 205, 307, 410, 512, 614, 717, 819, 922], "KneePointX": 0, "KneePointY": 0 },
+      "LuminanceParameters": {
+        "AverageRGB": 1000,
+        "LuminanceDistributions": {
+          "DistributionIndex": [1, 5, 10, 25, 50, 75, 90, 95, 99],
+          "DistributionValues": [0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "MaxScl": [1000, 1000, 1000]
+      },
+      "NumberOfWindows": 1,
+      "TargetedSystemDisplayMaximumLuminance": 400,
+      "SceneFrameIndex": 0,
+      "SceneId": 0,
+      "SequenceFrameIndex": 0
+    }
+  ],
+  "SceneInfoSummary": { "SceneFirstFrameIndex": [0], "SceneFrameNumbers": [1] },
+  "ToolInfo": { "Tool": "Polyfin test", "Version": "1.0" }
+}

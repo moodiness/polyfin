@@ -349,6 +349,9 @@ const common: typeof en = {
     invalid_poster_badge_size: 'Scegli dall’elenco la dimensione dei badge.',
     invalid_poster_template:
       'Il modello di indirizzo delle locandine deve essere un indirizzo web che inizia con http:// o https:// e indica {imdb_id} o {tmdb_id}, senza spazi, nome utente né frammento.',
+    invalid_poster_quality: 'Scegli dall’elenco i badge di qualità, ciascuno una volta.',
+    invalid_poster_quality_place: 'Scegli dall’elenco la posizione dei badge di qualità.',
+    invalid_poster_quality_style: 'Scegli dall’elenco lo stile dei badge di qualità.',
     invalid_measure_loudness: 'Scegli dall’elenco di quali brani misurare il volume.',
     invalid_segment_order:
       'L’ordine delle origini dei marcatori di salto deve elencare ogni origine una sola volta. Ricarica la pagina.',

@@ -105,7 +105,7 @@ A server busy with other conversions at startup times its GPU and processor too 
 - **No kept timing:** at the first start, with a new GPU, driver, FFmpeg build or processor, or after 7 days without a timing, the timings run at startup and apply whatever they find, as before.
 - **A busy timing:** one where a chain converts under 60 % of its best of the last 7 days, or fails where its best converted. The log says `Timed while the server was busy: kept the best recent timings`, with `timed=gpu` or `timed=processor` and the chains in `below`. It is neither kept nor applied, and the best stays in force. Polyfin times again 30 to 60 minutes later, once quiet, until a timing is not busy: the log says `Timing again once the server is quiet`, with the wait in `after`.
 - **A timing not busy:** it is kept, and the best of the last 7 days applies. A timing a little lower than the best thus changes nothing.
-- **Quiet:** for 10 minutes, Polyfin itself did none of this: convert video (playbacks, channels, conversions streamed as one file), convert a file whole, record, air a channel it makes, or run a heavy scheduled task (Make thumbnails, Find commercials in recordings, Scan local folders, Back up the database). Only Polyfin's own work counts, not other programs.
+- **Quiet:** for 10 minutes, Polyfin itself did none of this: convert video (playbacks, channels, conversions streamed as one file), convert a file whole, record, air a channel it makes, or run a heavy scheduled task (Make thumbnails, Analyze local movies, Find commercials in recordings, Scan local folders, Back up the database). Only Polyfin's own work counts, not other programs.
 - **The scheduled task:** "Time the graphics card", under Maintenance, every 24 hours by default. It waits for quiet, then times the GPU chosen, if any, and the processor's HDR tone mapping again. Started by hand, it times as soon as none of that work runs, without the 10 minutes (see [Scheduled tasks](administration.md#scheduled-tasks)).
 - **Work that starts during a timing:** it stops the timing, and the log says `Work started during the timing: it is tried again when the server is quiet`. The timing waits for the next quiet window.
 - **Playbacks:** new timings apply to playbacks starting afterwards. Those under way keep their way to the end.
@@ -181,8 +181,8 @@ On Windows, FFmpeg's AMF filter converts colors but does not tone map.
 
 **Checks for Intel and VideoToolbox:** These tone map only once a short HDR10 sample converted on them at startup. The check needs FFmpeg's x265 encoder to make that sample.
 
-- Whether an HDR10 file carries its mastering display information comes from its container, when Polyfin analyzes it.
-- Otherwise, the first time an Intel GPU would tone map the file, Polyfin reads its first frame once and keeps the answer.
+- Whether an HDR10 file carries its mastering display information comes from its container, else from the first frame of its first video track, both read when Polyfin analyzes it. The same frame tells whether it carries HDR10+, which FFmpeg tells nowhere else.
+- For a Dolby Vision track, whose frame the analysis does not read, another video track, or a file analyzed before Polyfin read that frame, the first time an Intel GPU would tone map it, Polyfin reads its first frame once and keeps the answer.
 - Other GPUs and the processor never need it.
 
 **If HDR looks wrong:** when the GPU tone maps it, turn off **Tone map HDR on the graphics card**. The processor then tone maps it, on every GPU alike. You can also turn tone mapping off, or pick the method, under [HDR settings](#hdr-settings).

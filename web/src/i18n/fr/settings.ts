@@ -957,20 +957,43 @@ const settings: typeof en = {
     criticRatingChoices: { critics: 'Score des critiques', audience: 'Score du public' },
     posterBadges: 'Badges sur les affiches',
     posterBadgesHelp:
-      'Dessine sur l’affiche d’un film ou d’une série sa note en étoiles, en nommant IMDb quand c’est la note IMDb de MDBList, les scores des critiques et du public tant qu’une clé d’API MDBList des notes est définie, et pour une série un nouvel épisode ou une nouvelle saison des 30 derniers jours. Toutes les applications les affichent, puisqu’ils font partie de l’affiche, avec des icônes et des chiffres seulement, pour toutes les langues. Activé, le lecteur web n’affiche pas les notes au survol. Désactivé, les applications reçoivent les affiches telles quelles.',
+      'Dessine sur l’affiche d’un film ou d’une série sa note en étoiles, en nommant IMDb quand c’est la note IMDb de MDBList, les scores des critiques et du public tant qu’une clé d’API MDBList des notes est définie, pour une série un nouvel épisode ou une nouvelle saison des 30 derniers jours, et pour un film les badges de qualité choisis plus bas. Toutes les applications les affichent, puisqu’ils font partie de l’affiche, avec des icônes, des chiffres et des sigles de formats seulement, pour toutes les langues. Activé, le lecteur web n’affiche pas les notes au survol. Désactivé, les applications reçoivent les affiches telles quelles.',
     posterBadgeSize: 'Taille des badges',
     posterBadgeSizeHelp:
       'La taille des badges selon la largeur de l’affiche. Sur les petites cartes, ils gardent une taille minimale, et moins d’entre eux y tiennent.',
     posterBadgeSizeChoices: { medium: 'Moyenne', small: 'Petite', large: 'Grande' },
+    posterQuality: 'Badges de qualité',
+    posterQualityHelp:
+      'Dessine le long du bas de l’affiche d’un film ce que Polyfin a vérifié dans une version que l’utilisateur peut lire\u202f: 4K ou 1080p, son HDR, et Dolby Atmos ou DTS:X. Seule compte une version que Polyfin a analysée, jamais ce que dit son nom, et seulement telle que l’utilisateur la reçoit, dans son groupe de qualité et sa qualité maximale. Chaque utilisateur voit les badges de sa meilleure version. Rien n’est dessiné tant que Badges sur les affiches est désactivé, et les séries n’en montrent aucun.',
+    posterQualityChoices: {
+      '4k': '4K',
+      '1080p': '1080p',
+      hdr: 'HDR10, HDR10+ et HLG',
+      dolbyvision: 'Dolby Vision',
+      atmos: 'Dolby Atmos',
+      dtsx: 'DTS:X',
+    },
+    posterQualityPlace: 'Position des badges de qualité',
+    posterQualityPlaceHelp: 'Où ils se placent le long du bas de l’affiche.',
+    posterQualityPlaceChoices: {
+      'bottom-left': 'En bas à gauche',
+      'bottom-center': 'En bas au centre',
+      'bottom-right': 'En bas à droite',
+    },
+    posterQualityStyle: 'Style des badges de qualité',
+    posterQualityStyleHelp:
+      'Une pastille sombre pour chacun, comme les notes, ou une bande sombre en bas de l’affiche qui les réunit tous.',
+    posterQualityStyleChoices: { pills: 'Pastilles', band: 'Bande' },
     posterPreview: {
       title: 'Aperçu',
-      help: 'Des titres de vos bibliothèques tels que les applications les affichent, à la taille choisie, avant de l’enregistrer, que les badges soient activés ou non.',
+      help: 'Des titres de vos bibliothèques tels que les applications les affichent, avec les badges choisis, avant de les enregistrer, que les badges soient activés ou non. Les badges de qualité sont ceux des versions que vous pouvez lire.',
       original: 'Telle quelle',
       badged: 'Avec les badges',
       card: 'Sur une petite carte',
       another: 'Un autre titre',
       none: 'Aucun film ni aucune série de vos bibliothèques n’est encore connu\u202f: ouvrez d’abord une bibliothèque dans le lecteur web.',
-      nothing: 'Ce titre n’a ni note ni nouvel épisode\u202f: son affiche ne montre aucun badge.',
+      nothing:
+        'Ce titre n’a ni note, ni nouvel épisode, ni badge de qualité\u202f: son affiche ne montre aucun badge.',
     },
     posterTemplate: 'Modèle d’adresse des affiches',
     posterTemplateHelp:

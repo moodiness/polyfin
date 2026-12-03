@@ -677,6 +677,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	})
 	defer images.Close()
 	registerThumbnailsTask(registry, images, lib, player)
+	registry.Register(localAnalysisTask(lib, player, store.Settings))
 	// Recording and backups follow the settings, which turn them on and
 	// choose their folders. Recordings that end are told to the
 	// notifications, made below, before any recording starts, and have
@@ -1433,6 +1434,67 @@ func registerLocalFoldersTask(registry *tasks.Registry, folders *localfiles.Serv
 		Run:      func(ctx context.Context) error { return folders.ScanDue(ctx, tasks.ByHand(ctx)) },
 	})
 }
+
+// localAnalyzer analyzes versions, as playback.Service does.
+type localAnalyzer interface {
+	ReadsInput(version library.Version) bool
+	Analyzed(ctx context.Context, version accounts.ID) (media.Analysis, bool)
+	Analyze(ctx context.Context, version library.Version) (media.Analysis, error)
+}
+
+// localAnalysisTask analyzes the files of local folders' movies not
+// analyzed yet, hourly and by hand, while quality badges are drawn over
+// posters, which tell only what an analysis verifies. A disc, read from
+// its input, is analyzed by its plays.
+func localAnalysisTask(lib *library.Service, player localAnalyzer, settings func() accounts.Settings) tasks.Task {
+	drawn := func() bool {
+		s := settings()
+		return s.PosterBadges && len(s.PosterQuality) > 0
+	}
+	return tasks.Task{
+		Key:      "AnalyzeLocalMovies",
+		Category: tasks.CategoryLibrary,
+		Text: map[string]tasks.Text{
+			"en":    {Name: "Analyze local movies", Description: "Analyzes the files of local folders' movies never analyzed, one at a time, while quality badges are drawn over posters under Settings › Content › Posters, so that their posters show them. Other versions are analyzed when they are played."},
+			"fr":    {Name: "Analyser les pistes des films locaux", Description: "Analyse les fichiers des films des dossiers locaux jamais analysés, un à la fois, tant que des badges de qualité sont dessinés sur les affiches dans Paramètres › Contenu › Affiches, pour que leurs affiches les montrent. Les autres versions sont analysées quand elles sont lues."},
+			"de":    {Name: "Lokale Filme analysieren", Description: "Analysiert die Dateien der Filme lokaler Ordner, die nie analysiert wurden, eine nach der anderen, solange unter Einstellungen › Inhalte › Poster Qualitätsabzeichen auf Poster gezeichnet werden, damit ihre Poster sie zeigen. Andere Versionen werden analysiert, wenn sie abgespielt werden."},
+			"es":    {Name: "Analizar las películas locales", Description: "Analiza los archivos de las películas de las carpetas locales nunca analizadas, uno a la vez, mientras se dibujen insignias de calidad en los pósteres en Ajustes › Contenido › Pósteres, para que sus pósteres las muestren. Las demás versiones se analizan al reproducirse."},
+			"it":    {Name: "Analizza i film locali", Description: "Analizza i file dei film delle cartelle locali mai analizzati, uno alla volta, finché i badge di qualità sono disegnati sulle locandine in Impostazioni › Contenuti › Locandine, perché le loro locandine li mostrino. Le altre versioni vengono analizzate quando vengono riprodotte."},
+			"pt-BR": {Name: "Analisar os filmes locais", Description: "Analisa os arquivos dos filmes das pastas locais nunca analisados, um por vez, enquanto selos de qualidade forem desenhados nos pôsteres em Configurações › Conteúdo › Pôsteres, para que seus pôsteres os mostrem. As demais versões são analisadas quando são reproduzidas."},
+		},
+		Triggers: []tasks.Trigger{tasks.Every(time.Hour)},
+		Limits:   tasks.Limits{Types: []tasks.TriggerType{tasks.DailyTrigger, tasks.WeeklyTrigger, tasks.IntervalTrigger}, MinInterval: time.Hour},
+		Heavy:    true,
+		Run: func(ctx context.Context) error {
+			if !drawn() {
+				return nil
+			}
+			err := lib.LocalMovieVersions(ctx, func(_ library.Item, version library.Version) error {
+				if !drawn() {
+					return errBadgesOff
+				}
+				if player.ReadsInput(version) {
+					return nil
+				}
+				if _, analyzed := player.Analyzed(ctx, version.ID); analyzed {
+					return nil
+				}
+				if _, err := player.Analyze(playback.Background(ctx), version); err != nil && ctx.Err() != nil {
+					return ctx.Err()
+				}
+				return nil
+			})
+			if errors.Is(err, errBadgesOff) {
+				return nil
+			}
+			return err
+		},
+	}
+}
+
+// errBadgesOff stops the analysis of local movies once the quality badges
+// are no longer drawn.
+var errBadgesOff = errors.New("quality badges are off")
 
 // registerThumbnailsTask registers the making of the images the files of
 // local folders lack, daily at 3:00, as Jellyfin's task, and by hand. A

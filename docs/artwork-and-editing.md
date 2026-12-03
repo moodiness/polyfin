@@ -190,19 +190,21 @@ Jellyfin downloads a title's images when it scans its library, and resizes them 
 
 ### Badges on posters
 
-While **Badges on posters** is on, in **Settings › Content › Posters**, Polyfin draws badges over the Primary image of every movie and series. Every app shows them, Jellyfin's and Silo's alike, as they are part of the image. They are off by default.
+While **Badges on posters** is on, in **Settings › Content › Posters**, Polyfin draws badges over the Primary image of every movie and series. Every app shows them, Jellyfin's, Silo's and DLNA devices' alike, as they are part of the image. They are off by default.
 
 **What they show:**
 
 - **Top left, one under the other:** the star rating the title's page shows, with "IMDb" in place of the star when it is the IMDb rating MDBList gave. Then, while the server has an **MDBList API key for ratings** (see [Ratings](collections-people-and-ratings.md#ratings)), the critics' score with a speech bubble, and the audience score with a group of people, in percent. A rating the title lacks is left out.
 - **Top right, for a series:** a play mark when an episode came out in the last 30 days. A stack when a season other than the first started in them. Specials, season 0, count for neither, as they are often extras.
+- **Bottom, for a movie:** the quality badges chosen, such as "4K", "DV" and "Atmos", from what Polyfin verified in a version the user may play (see [Quality badges](#quality-badges)). None are chosen by default.
 - **Where series data comes from:** the series' descriptions Polyfin keeps, whichever addon gave them, never asking an addon. A series nobody opened yet shows none. What it read is kept for 10 minutes.
-- **Text:** icons and numbers only, written in Go Bold, built into Polyfin. They read the same in every language.
+- **Text:** icons, numbers and the short marks of picture and sound formats only, written in Go Bold, built into Polyfin. They read the same in every language.
 
 **Settings beside it:**
 
-- **Badge size** sets how large they are for the poster's width: **Small**, **Medium** (the default) or **Large**. On a small card they keep a least size. Only as many as fit in the poster's upper half are drawn.
-- **Preview** shows titles of your libraries as apps show them: as they are, with badges, and on a small card, at the size chosen, before it is saved, whether the badges are on or not. **Another title** goes to the next one, those with something to show first.
+- **Badge size** sets how large they are for the poster's width: **Small**, **Medium** (the default) or **Large**. On a small card they keep a least size. Only as many ratings as fit in the poster's upper half are drawn, and only as many quality badges as fit across it.
+- **Quality badges**, **Place of the quality badges** and **Style of the quality badges** are described under [Quality badges](#quality-badges).
+- **Preview** shows titles of your libraries as apps show them: as they are, with badges, and on a small card, with the badges chosen, before they are saved, whether the badges are on or not. Its quality badges are those of the versions you may play. **Another title** goes to the next one, those with quality badges first, then those with other badges. It looks for them among the first 200 movies and series of your libraries' kept pages.
 
 **How they behave:**
 
@@ -218,7 +220,50 @@ While **Badges on posters** is on, in **Settings › Content › Posters**, Poly
 
 **Compared with Jellyfin**
 
-- Polyfin can draw badges over posters; Jellyfin draws nothing over images. Its apps show the ratings their own way, or not at all.
+- Polyfin can draw badges over posters; Jellyfin draws nothing over images. Its apps show the ratings their own way, or not at all. Jellyfin's apps show no picture or sound format over posters either.
+
+#### Quality badges
+
+| Setting | Where | Default | What it does |
+|---|---|---|---|
+| **Quality badges** | **Settings › Content › Posters** | None | Which quality badges are drawn over movies' posters while **Badges on posters** is on: **4K**, **1080p**, **HDR10, HDR10+ and HLG**, **Dolby Vision**, **Dolby Atmos**, **DTS:X**. |
+| **Place of the quality badges** | **Settings › Content › Posters** | **Bottom left** | **Bottom left**, **Bottom center** or **Bottom right**. |
+| **Style of the quality badges** | **Settings › Content › Posters** | **Pills** | **Pills**: a dark pill for each, as the ratings have. **Band**: one dark band across the bottom of the poster holding them all, thin rules between them. |
+
+**The rule: only what Polyfin verified.** A quality badge tells what Polyfin's own analysis of a version's file found, with ffprobe. It never comes from what a stream's name, title, description or file name says, nor from [tracks described before a first play](versions.md#tracks-from-remuxdb): a version named "2160p HDR Atmos" that was never analyzed gives no badge. The web player's [version badges](web-client.md#version-badges) differ: they fall back on the names.
+
+**What the analysis tells:**
+
+| Badge | Shows when the version's analysis finds |
+|---|---|
+| 4K | A picture of 4K or more: 2,160 lines, or as wide as a 16:9 picture of 2,160 lines would be, so that a wide 3,840 by 1,600 movie is 4K. From 1,800 lines, or 3,200 pixels across, the version badges' bound for 4K; an 8K picture shows 4K too. |
+| 1080p | Everything from 900 lines, or 1,600 pixels across, below 4K: 1440p included, which the version badges call 1440p. A 4K version is not 1080p. |
+| DV | A Dolby Vision video track with its metadata. |
+| HDR10+, HDR10, HLG | The HDR the picture shows without Dolby Vision: PQ with dynamic metadata, PQ, or HLG. HDR10+ is read from the first frame of the video track, where FFmpeg tells it; a version analyzed before Polyfin read that frame keeps its analysis, and shows HDR10. A Dolby Vision track whose base layer is SDR, or that has none another display shows, has none. With **Dolby Vision** chosen, DV shows in place of them; without it, the HDR of the base layer shows. |
+| Atmos, DTS:X | An audio track ffprobe names Dolby Atmos (Dolby TrueHD or Dolby Digital Plus with Atmos) or DTS:X, in any language. Atmos shows in place of DTS:X when a version has both. |
+
+Only the first video track counts, the one players show; cover art is no video.
+
+**Which versions are analyzed, and where it is kept.** Polyfin keeps each analysis in its database, by version, with what it found of each track; it is read back after a restart, and kept in memory for an hour once read.
+
+- **Addon streams and torrents:** at their first play, or when **Prepare playback in advance** or **Analyze now** on **Content › Versions** analyzes them (see [Versions and analysis](playback.md#versions-and-analysis)). Continue Watching and Next Up analyze the first version of each row's first 2 titles ahead (see [Reading the sources](reading-the-sources.md)). A torrent's file is analyzed only by its plays.
+- **Local folders and network shares:** a scan reads only how long a video plays. A file is analyzed at its first play, by **Analyze now**, and by the scheduled task **Analyze local movies**, hourly, which analyzes the movies' files never analyzed, one at a time, while a quality badge is chosen and **Badges on posters** is on. **Make thumbnails** analyzes the files it makes images of too. A disc is analyzed by its plays.
+- **Recordings and Live TV:** a recording is analyzed when it plays. Recordings and channels get no poster badges: their pictures are the guide's, not posters.
+- **Again:** a recording converted to HEVC is analyzed again, as its file changed. A version whose file changes is another version, analyzed anew.
+
+**Per user.** Each user sees the badges of the versions they may play, as their apps list them:
+
+- the versions known now, those of the stream lists kept, stale ones included, as listings show them (see [Title pages](versions.md#title-pages)): the user's own addons and the server's, without the torrents a user may not play, and without the versions the [version order](versions.md#version-order) settings hide, blocked or failed lately;
+- of those, the ones analyzed, and only as the user gets them: a version taller than their [quality group](user-limits.md#quality-groups), or above their [maximum quality](user-limits.md#maximum-quality), plays converted and counts for nothing; a user who has their sound converted gets no Atmos or DTS:X badge;
+- the badges of their best version: the highest resolution, then the best HDR (DV, HDR10+, HDR10, HLG), then the sound. They never mix what several versions have: a 4K version and another with Atmos show 4K, not 4K and Atmos.
+
+What an app plays may still differ, for an app that cannot show Dolby Vision or HDR and has it converted: the badges are the user's, the same in each of their apps.
+
+**Series show none.** Their versions are their episodes', each its own; finding the best would read every episode's versions, as long as the series is.
+
+**Drawn once, shared.** The tag a listing gives carries what the badges show, never who asked: every user shown the same badges over a poster gets the same image, drawn once at each width and kept in the image cache. A listing reads the versions and analyses kept, and never asks an addon or analyzes anything. It reads them for its whole page at once: the same few statements for 4 movies as for 100, the files of a local folder's movies and their subtitle files, or an IPTV source's titles, in one statement each. Measured over loopback on a test server, a page of 100 local movies with two analyzed versions each took 28 to 30 ms with quality badges against 19 to 22 ms without, and a page of 100 IPTV movies of the large synthetic library 28 ms against 22 ms. Drawing a 600 by 900 poster with its badges, resized to 320 pixels, takes about 10 ms, once; after that, the image comes from the cache, as fast as one without badges.
+
+**When they change.** A version analyzed, a quality group or a maximum quality changed, a version hidden or no longer listed: the next listing gives the poster another tag, and apps load the image again once they list the title again. The image for the earlier tag stays in the cache until the cache drops it, and still shows what that tag says.
 
 ### Poster address template
 

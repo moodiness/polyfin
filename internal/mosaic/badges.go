@@ -14,9 +14,10 @@ import (
 )
 
 // Badges are what a movie's or a series' poster shows over it: its
-// ratings, top left, and whether a new episode or season came out, top
-// right. They hold icons and numbers only, written in Go Bold, so that
-// they read the same in every language.
+// ratings, top left, whether a new episode or season came out, top
+// right, and its quality, along the bottom edge. They hold icons, numbers
+// and the short marks of picture and sound formats only, written in Go
+// Bold, so that they read the same in every language.
 type Badges struct {
 	// Star is the star rating, from 0 to 10, 0 for none; IMDb tells it is
 	// IMDb's, which the badge then names instead of showing a star.
@@ -28,6 +29,11 @@ type Badges struct {
 	Audience int
 	// Status tells a new episode or a new season.
 	Status Status
+	// Quality are the quality badges, short marks such as "4K", "DV" or
+	// "Atmos", in their order, drawn at QualityPlace in QualityStyle.
+	Quality      []string
+	QualityPlace Place
+	QualityStyle QualityStyle
 }
 
 // Status is the release a series' poster tells.
@@ -42,9 +48,27 @@ const (
 	NewSeason
 )
 
+// Place is where along the poster's bottom edge the quality badges sit.
+type Place int
+
+const (
+	BottomLeft Place = iota
+	BottomCenter
+	BottomRight
+)
+
+// QualityStyle is how the quality badges are drawn: a pill each, as the
+// ratings, or a band along the poster's bottom edge holding them all.
+type QualityStyle int
+
+const (
+	QualityPills QualityStyle = iota
+	QualityBand
+)
+
 // Empty reports whether the badges show nothing.
 func (b Badges) Empty() bool {
-	return b.Star <= 0 && b.Critics < 0 && b.Audience < 0 && b.Status == NoStatus
+	return b.Star <= 0 && b.Critics < 0 && b.Audience < 0 && b.Status == NoStatus && len(b.Quality) == 0
 }
 
 // BadgeSize is a size preset of the badges: their height for a share of
@@ -70,9 +94,10 @@ func (s BadgeSize) share() (share, least float64) {
 	return 0.095, 16
 }
 
-// The colours of the badges: a dark glass behind white numbers, the
-// star in gold, the critics' bubble in red, the audience in blue, and the
-// status in green.
+// The colours of the badges: a dark glass behind white numbers and marks,
+// the star in gold, the critics' bubble in red, the audience in blue, the
+// status in green, and the rules between the marks of a quality band in
+// faint white.
 var (
 	glass        = color.NRGBA{A: 0xc0}
 	gold         = color.NRGBA{R: 0xf5, G: 0xc5, B: 0x18, A: 0xff}
@@ -80,12 +105,14 @@ var (
 	audienceBlue = color.NRGBA{R: 0x4f, G: 0xb3, B: 0xf6, A: 0xff}
 	freshGreen   = color.NRGBA{R: 0x1f, G: 0x9d, B: 0x55, A: 0xf0}
 	ink          = color.NRGBA{R: 0x11, G: 0x11, B: 0x11, A: 0xff}
+	faintWhite   = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x70}
 )
 
 // DrawBadges draws badges over a poster, sized for its width by size.
 // Ratings stack down the left edge, as many as fit in the upper half; the
 // status sits in the top right corner, or below the ratings when the
-// poster is too narrow for both side by side.
+// poster is too narrow for both side by side; the quality badges sit
+// along the bottom edge (see drawQuality).
 func DrawBadges(canvas *image.RGBA, b Badges, size BadgeSize) {
 	bounds := canvas.Bounds()
 	if b.Empty() || bounds.Dx() < 32 || bounds.Dy() < 32 {
@@ -96,6 +123,7 @@ func DrawBadges(canvas *image.RGBA, b Badges, size BadgeSize) {
 	margin := math.Round(h * 0.35)
 	gap := math.Round(h * 0.25)
 	w := newBadgeWriter(h)
+	drawQuality(canvas, w, b, margin, gap)
 	type pill struct {
 		draw  func(x, y float64)
 		width float64
@@ -164,6 +192,73 @@ func DrawBadges(canvas *image.RGBA, b Badges, size BadgeSize) {
 		layers(canvas, ix, iy, icon)
 	} else {
 		play(canvas, ix, iy, icon)
+	}
+}
+
+// drawQuality draws the quality badges along the poster's bottom edge, at
+// their place, in their order, as many as fit across: in pills of the
+// ratings' glass, margin above the edge and gap apart, or in a band of
+// the same glass across the bottom edge, thin rules between them.
+func drawQuality(canvas *image.RGBA, w *badgeWriter, b Badges, margin, gap float64) {
+	if len(b.Quality) == 0 {
+		return
+	}
+	bounds := canvas.Bounds()
+	left, right := float64(bounds.Min.X)+margin, float64(bounds.Max.X)-margin
+	type mark struct {
+		text  string
+		width float64
+	}
+	space := gap
+	if b.QualityStyle == QualityBand {
+		space = math.Round(w.h * 0.6)
+	}
+	var marks []mark
+	total := 0.0
+	for _, text := range b.Quality {
+		width := math.Ceil(advance(w.face, text))
+		if b.QualityStyle == QualityPills {
+			width += 2 * w.pad
+		}
+		next := total + width
+		if len(marks) > 0 {
+			next += space
+		}
+		if next > right-left {
+			break
+		}
+		marks, total = append(marks, mark{text, width}), next
+	}
+	if len(marks) == 0 {
+		return
+	}
+	x := left
+	switch b.QualityPlace {
+	case BottomCenter:
+		x = math.Round(float64(bounds.Min.X) + (float64(bounds.Dx())-total)/2)
+	case BottomRight:
+		x = right - total
+	}
+	y := float64(bounds.Max.Y) - margin - w.h
+	if b.QualityStyle == QualityBand {
+		top := float64(bounds.Max.Y) - w.h - 2*math.Round(w.h*0.2)
+		draw.Draw(canvas, image.Rect(bounds.Min.X, int(top), bounds.Max.X, bounds.Max.Y), image.NewUniform(glass), image.Point{}, draw.Over)
+		y = top + math.Round(w.h*0.2)
+	}
+	for i, m := range marks {
+		if i > 0 {
+			if b.QualityStyle == QualityBand {
+				roundRect(canvas, x+space/2-1, y+w.h*0.2, 2, w.h*0.6, 1, faintWhite)
+			}
+			x += space
+		}
+		if b.QualityStyle == QualityPills {
+			w.pill(canvas, x, y, m.width)
+			w.text(canvas, x+w.pad, y, m.text)
+		} else {
+			w.text(canvas, x, y, m.text)
+		}
+		x += m.width
 	}
 }
 

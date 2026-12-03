@@ -343,6 +343,9 @@ const common: typeof en = {
     invalid_poster_badge_size: 'Escolha na lista o tamanho dos selos.',
     invalid_poster_template:
       'O modelo de endereço dos pôsteres deve ser um endereço web que comece com http:// ou https:// e indique {imdb_id} ou {tmdb_id}, sem espaços, nome de usuário nem fragmento.',
+    invalid_poster_quality: 'Escolha na lista os selos de qualidade, cada um uma vez.',
+    invalid_poster_quality_place: 'Escolha na lista a posição dos selos de qualidade.',
+    invalid_poster_quality_style: 'Escolha na lista o estilo dos selos de qualidade.',
     invalid_measure_loudness: 'Escolha na lista quais músicas têm o volume medido.',
     invalid_segment_order:
       'A ordem das fontes dos marcadores de pulo deve listar cada fonte uma única vez. Recarregue a página.',
