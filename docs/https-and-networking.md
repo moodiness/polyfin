@@ -31,7 +31,7 @@ API details: [Local network discovery](jellyfin-api.md#local-network-discovery-i
 
 ## HTTPS
 
-Polyfin can serve HTTPS itself, without a reverse proxy, on its own port next to HTTP. Set it in **Settings › Security**, in its **HTTPS** part. Every change applies at once, without a restart.
+Polyfin can serve HTTPS itself, without a reverse proxy, on its own port next to HTTP. Set it in **Settings › Security**, in its **HTTPS** part. Every change applies at once, without a restart. Stremio apps install the [Stremio addon for apps](stremio-addon.md#https) only over HTTPS.
 
 | Setting | Where | Default | What it does |
 |---|---|---|---|

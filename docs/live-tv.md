@@ -392,7 +392,7 @@ API details: [Channels of your titles in the admin API](jellyfin-api.md#channels
 
 ## Playlists for IPTV apps
 
-Apps made for IPTV providers, which read an M3U playlist and an XMLTV guide, can play a user's Live TV channels. They sign in no other way: the addresses Polyfin gives them hold a link of the user's own.
+Apps made for IPTV providers, which read an M3U playlist and an XMLTV guide, can play a user's Live TV channels. They sign in no other way: the addresses Polyfin gives them hold a link of the user's own. Stremio and Nuvio apps get the channels of IPTV sources through the [Stremio addon for apps](stremio-addon.md) instead.
 
 To allow them:
 

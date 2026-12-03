@@ -84,6 +84,7 @@ These pages explain how to run Polyfin and what it does for the people who use i
 | [Moonfin](moonfin.md) | The companion Polyfin serves Moonfin's apps: settings synced across devices, ratings and TMDB extras, the defaults, and each user set apart |
 | [Browser script](browser-script.md) | The Polyfin button on IMDb, TMDB, Trakt, Letterboxd and TheTVDB: what it does, installing it in each browser, signing in with Quick Connect, and what it sends |
 | [DLNA](dlna.md) | Sharing the libraries with TVs and players over DLNA: setup, devices and their users, browsing, playing, profiles, Docker networking and limits |
+| [Stremio addon for apps](stremio-addon.md) | A private addon per user for Stremio and Nuvio apps: turning it on, HTTPS, what it lists, how titles play, and its links' security |
 
 <a id="users-and-administration"></a>
 

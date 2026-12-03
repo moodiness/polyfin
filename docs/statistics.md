@@ -32,7 +32,7 @@ A playback keeps how it reached its app:
 
 - Apps report Polyfin's streams as converted even when Polyfin only repackages them. While the stream runs, Polyfin tells the two apart from what it actually does, and what a conversion converts.
 - A playback that was converted for a while counts as converted, with what was converted at any time.
-- DLNA devices report nothing: their playbacks keep how Polyfin serves them.
+- DLNA devices and Stremio apps report nothing: their playbacks keep how Polyfin serves them.
 - Playbacks kept before Polyfin told the video and the audio apart stay **Conversion**, with no detail.
 
 The history keeps movies, episodes, home videos, Live TV channels, recordings and Replay programmes as playbacks, and songs as listens (see [Listens](#listens)). Audiobooks are not kept: they only send [notifications](notifications.md#playbacks).
