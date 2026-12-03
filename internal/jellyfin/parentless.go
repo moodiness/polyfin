@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -28,13 +29,15 @@ import (
 //     pool's series whose episodes Polyfin knows (see placedEpisodes);
 //   - /Items/Latest: each library's latest in turn (see latestAcross).
 //
-// A listing sorted by name, as an A to Z grid asks, or by none, a listing
-// that asks for no Limit, as an app reading a whole library would, one
+// Local folders are kept whole: the other listings through the folders,
+// sorted by name, as an A to Z grid asks, or by none, those that ask for
+// no Limit, as an app reading the whole server would, and those of other
+// types, list every title of the user's local folders (see localListing),
+// and none of the remote catalogs, which the pool would pass for. One
 // narrowed to genres, studios, tags or years, which narrowedListing
-// answers without a state filter, and the others are answered with none:
-// the pool is not the whole catalog they stand for. A number or a date
-// these listings narrow by that Polyfin cannot read narrows nothing, as
-// none did before they were answered.
+// answers without a state filter, and the others are answered with none.
+// A number or a date these listings narrow by that Polyfin cannot read
+// narrows nothing, as none did before they were answered.
 
 // placedEpisodeSeries bounds the series a listing of the episodes at one
 // place reads the episodes of.
@@ -66,14 +69,17 @@ func (h *Handler) parentlessListing(w http.ResponseWriter, r *http.Request, user
 		return false
 	}
 	recursive, _ := boolQuery(r, "recursive")
-	if !recursive || wholeListing(r) {
+	if !recursive {
 		return false
+	}
+	if wholeListing(r) {
+		return h.localListing(w, r, user, f, start, library.WholeListing)
 	}
 	sorts := listQuery(r, "sortBy")
 	season, number, placed := askedPlace(r)
 	switch {
 	case len(sorts) == 0 || strings.EqualFold(sorts[0], "SortName") || strings.EqualFold(sorts[0], "Name"):
-		return false
+		return h.localListing(w, r, user, f, start, limit)
 	case strings.EqualFold(sorts[0], "DatePlayed") && f == (stateFilter{}) && onlyTypes(r, "Movie", "Series", "Episode", "Video"):
 		h.playedListing(w, r, user, start, limit)
 	case placed && onlyTypes(r, "Episode"):
@@ -81,9 +87,73 @@ func (h *Handler) parentlessListing(w http.ResponseWriter, r *http.Request, user
 	case onlyTypes(r, "Movie", "Series"):
 		h.poolListing(w, r, user, f, start, limit)
 	default:
-		return false
+		return h.localListing(w, r, user, f, start, limit)
 	}
 	return true
+}
+
+// localListing answers a listing without a folder with every title of
+// the user's local folders (see localTitles), sorted as asked, by name
+// when it asks for no sort, and that f keeps (see writePool), and reports
+// whether it did: a user without a local folder is answered with none,
+// as the remote catalogs cannot be listed whole.
+func (h *Handler) localListing(w http.ResponseWriter, r *http.Request, user accounts.User, f stateFilter, start, limit int) bool {
+	titles, ok, err := h.localTitles(r, user)
+	switch {
+	case err != nil:
+		h.browseError(w, r, err)
+	case !ok:
+		return false
+	default:
+		h.writePool(w, r, user, [][]library.Item{titles}, f, start, limit)
+	}
+	return true
+}
+
+// localTitles lists the titles of the user's local folders that the
+// request keeps (see titleFilter), each once, by name (see
+// library.SortByName): every one of each folder, from its order by name
+// (see storedOrder), within the user's parental control, the rating the
+// request narrows to and the titles they hid. ok is false when the user
+// has no local folder of titles.
+func (h *Handler) localTitles(r *http.Request, user accounts.User) (_ []library.Item, ok bool, _ error) {
+	ctx := r.Context()
+	libraries, err := h.Library.LocalLibraries(ctx, user)
+	if err != nil || len(libraries) == 0 {
+		return nil, false, err
+	}
+	rating, keep := ratingFilterOf(bindErrors{}, r), titleFilter(r)
+	type keyed struct {
+		item *library.Item
+		key  string
+	}
+	var found []keyed
+	seen := map[accounts.ID]bool{}
+	for _, parent := range libraries {
+		order, err := h.storedOrder(ctx, user, parent, "", rating, titleSort{key: "SortName"})
+		switch {
+		case errors.Is(err, errNotLibrary) || errors.Is(err, errNotStored):
+			// The user's libraries changed meanwhile.
+			continue
+		case err != nil:
+			return nil, true, err
+		}
+		for i := range order.items {
+			if item := &order.items[i]; !seen[item.ID] && keep(*item) {
+				seen[item.ID] = true
+				found = append(found, keyed{item, order.keys[i]})
+			}
+		}
+	}
+	// Each folder's titles are in order: those of several are merged.
+	if len(libraries) > 1 {
+		slices.SortStableFunc(found, func(a, b keyed) int { return library.CompareNames(a.item, b.item, a.key, b.key) })
+	}
+	titles := make([]library.Item, len(found))
+	for i, title := range found {
+		titles[i] = *title.item
+	}
+	return titles, true, nil
 }
 
 // onlyTypes reports whether a listing asks for item types, all of them

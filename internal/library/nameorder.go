@@ -100,6 +100,23 @@ func (s *Service) Stores(ctx context.Context, user accounts.User, parent account
 	return ok && l.stored(), nil
 }
 
+// LocalLibraries lists those of user's libraries that are local folders
+// whose titles Polyfin stores (see Stores), in order: those a listing
+// without a folder lists whole, as Jellyfin lists its libraries.
+func (s *Service) LocalLibraries(ctx context.Context, user accounts.User) ([]accounts.ID, error) {
+	v, err := s.view(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	var local []accounts.ID
+	for _, l := range v.libraries {
+		if l.addon.addon.Local() && l.stored() {
+			local = append(local, l.item.ID)
+		}
+	}
+	return local, nil
+}
+
 // SortedLibraries lists those of the server's libraries user sees whose
 // titles a sorted listing sorts, in order: those Polyfin stores (see
 // Stores) and those of an addon's catalog (see CatalogVersion). A user's
