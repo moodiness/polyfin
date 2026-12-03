@@ -54,6 +54,10 @@ type Options struct {
 	// ShareAssets holds the files of the share links' page, served under
 	// /share/assets/ (see shareAssets); nil leaves them to Share.
 	ShareAssets fs.FS
+	// AppPlaylists serves the playlists and guides of IPTV apps, and their
+	// streams, under /iptv/; nil leaves /iptv/ to the Jellyfin API, which
+	// answers 404.
+	AppPlaylists http.Handler
 	// DLNA serves the routes of DLNA devices, under /dlna/ (see
 	// dlna.Service.Handler); nil leaves /dlna/ to the Jellyfin API, which
 	// answers 404.
@@ -158,6 +162,9 @@ func New(options Options) http.Handler {
 		scriptVersion(options.Version, time.Now()), options.PublicAddress, options.Logger), options.Jellyfin))
 	if options.Share != nil {
 		mux.Handle("/share/", rootOnly(options.Share, options.Jellyfin))
+	}
+	if options.AppPlaylists != nil {
+		mux.Handle("/iptv/", rootOnly(options.AppPlaylists, options.Jellyfin))
 	}
 	if options.ShareAssets != nil {
 		mux.Handle("GET /share/assets/", rootOnly(shareAssets(options.ShareAssets, options.brotliTurn), options.Jellyfin))

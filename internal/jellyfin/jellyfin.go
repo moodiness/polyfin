@@ -67,6 +67,10 @@ type Options struct {
 	// ShareLinks throttles, per client address, the share links asked for
 	// that do not exist, apart from the sign-ins.
 	ShareLinks *throttle.Failures
+	// AppLinks throttles, per client address, the app links asked for that
+	// do not exist, apart from the sign-ins and the share links (see
+	// AppPlaylists).
+	AppLinks *throttle.Failures
 	// AccountBlocked is told of the wrong password that blocked an
 	// account, with the app and address it came from, and NewDevice of a
 	// sign-in from a device the account never used; nil tells nothing.
@@ -288,6 +292,17 @@ type Handler struct {
 	downloads *downloadPlays
 	// dlna are the playbacks of DLNA devices (see dlna.go).
 	dlna *dlnaPlays
+	// iptvAnswers are the versions of the playlists and guides given to
+	// IPTV apps (see iptvoutput.go).
+	iptvAnswers *iptvAnswers
+	// iptvPlays are the streams sent to IPTV apps, iptvGuides the places
+	// of the guides written for them at once; iptvRecheck is how often a
+	// stream's link is checked again and iptvReport how often the stream
+	// is reported, which tests shorten (see iptvoutput.go).
+	iptvPlays   *iptvPlays
+	iptvGuides  chan struct{}
+	iptvRecheck time.Duration
+	iptvReport  time.Duration
 	// served are the playbacks the media routes send the devices of users
 	// with a limit of playbacks at once (see servedplays.go).
 	served *servedPlays
@@ -352,6 +367,11 @@ func New(options Options) *Handler {
 		guests:         newGuestPlays(),
 		downloads:      newDownloadPlays(),
 		dlna:           newDLNAPlays(),
+		iptvAnswers:    newIPTVAnswers(),
+		iptvPlays:      newIPTVPlays(),
+		iptvGuides:     make(chan struct{}, iptvGuidesAtOnce),
+		iptvRecheck:    iptvRecheck,
+		iptvReport:     dlnaReport,
 		served:         newServedPlays(),
 		torrents:       newTorrentPlays(),
 		chosen:         newChosenVersions(),
