@@ -49,7 +49,7 @@ node docs/scripts/bench/bench.mjs \
 
 ### Before autovacuum's first visit
 
-PostgreSQL's autovacuum counts a table's rows a minute or more after they are written, three minutes on a busy server. Until then the planner has only the statistics Polyfin takes itself, and a table it never analyzed is planned as small: a read that is fast on the settled server may read thousands of rows there. Polyfin analyzes what it writes in bulk at once, the guides' programmes and the IPTV titles.
+PostgreSQL's autovacuum counts a table's rows a minute or more after they are written, three minutes on a busy server. Until then the planner has only the statistics Polyfin takes itself, and a table it never analyzed is planned as small: a read that is fast on the settled server may read thousands of rows there. Polyfin analyzes what it writes in bulk at once: the guides' programmes, the IPTV titles, and the files of a local folder once a scan stored or deleted more than 50 of them and a tenth of the folder's files. The bench seeds no local folder.
 
 So each run that seeds, the first one, `--fresh` or `--during-import`, keeps autovacuum away from every table of the bench database, from Polyfin's first start until the users' history is filled. It then replays the screens, warm only, and prints the tables whose statistics count less than half their rows (`Statistics behind`). Autovacuum is let back and the database analyzed before the settled runs. A run that reuses the bench database skips it: its window has passed.
 

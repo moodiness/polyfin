@@ -665,6 +665,9 @@ func (s *Service) scanFolder(ctx context.Context, id accounts.ID, folder Folder)
 	if err := s.searchesDone(ctx, folder, searches, int(failedFiles.Load())); err != nil {
 		return err
 	}
+	// Every file is stored: the planner counts them now, not after the
+	// probes of their lengths, the longest part of the scan.
+	s.analyzeChanged(ctx, len(fresh)+len(gone), len(known), "local_files")
 	videos := entries
 	if len(owned) > 0 {
 		videos = maps.Clone(entries)
