@@ -1104,6 +1104,9 @@ const settings: typeof en = {
     prerollsOptional: 'Los usuarios pueden desactivar los pre-rolls',
     prerollsOptionalHelp:
       'Permite a cada usuario desactivar, en Mi cuenta, los clips que se reproducen antes de las películas y los episodios. Activado de forma predeterminada.',
+    stremioAddon: 'Permitir la extensión de Stremio para aplicaciones',
+    stremioAddonHelp:
+      'Los usuarios con «Puede usar la extensión de Stremio», en su página de Usuarios, pueden crear en Mi cuenta enlaces que dan a una aplicación Stremio o Nuvio una extensión de lo que Polyfin tiene por sí mismo: las películas y series de carpetas locales, recursos de red y fuentes IPTV, vídeos caseros, grabaciones y canales. La aplicación los reproduce a través de Polyfin, como una de las reproducciones simultáneas del usuario. Un enlace contiene un secreto: quien lo tenga puede explorar y reproducir los títulos del usuario hasta que se revoque. Las aplicaciones solo instalan la extensión desde una dirección https://. Si está desactivado, no se puede crear ningún enlace y todos los enlaces se rechazan, sin borrarse. Desactivado de forma predeterminada.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Bloquear una cuenta tras este número de contraseñas incorrectas',
     loginAttemptsHelp: (r: RangeText) =>

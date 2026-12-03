@@ -64,6 +64,7 @@ export default function UserActions({ user }: { user: User }) {
           toast((isDisabled ? t.users.disabledNow : t.users.enabledNow)(user.name))
           void queryClient.invalidateQueries({ queryKey: queryKeys.userShareLinks(user.id) })
           void queryClient.invalidateQueries({ queryKey: queryKeys.userIptvLinks(user.id) })
+          void queryClient.invalidateQueries({ queryKey: queryKeys.userStremioLinks(user.id) })
         },
         onError: (error) => {
           if (!isDisabled) toast(errorMessage(t, error), { tone: 'danger' })

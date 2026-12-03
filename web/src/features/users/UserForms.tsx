@@ -1111,6 +1111,7 @@ export type Permissions = Pick<
   | 'speechSubtitles'
   | 'canShare'
   | 'iptvPlaylists'
+  | 'stremioAddon'
   | 'torrentStreams'
 >
 
@@ -1149,6 +1150,7 @@ export function PermissionRows({
     ['speechSubtitles', t.users.speechSubtitles, help('speechSubtitlesHelp')],
     ['canShare', t.users.canShare, help('canShareHelp')],
     ['iptvPlaylists', t.users.iptvPlaylists, help('iptvPlaylistsHelp')],
+    ['stremioAddon', t.users.stremioAddon, help('stremioAddonHelp')],
   ] as const
   return (
     <fieldset disabled={readOnly} className="contents">
@@ -1211,6 +1213,7 @@ function resetChanges(
       ['speechSubtitles', t.users.speechSubtitles],
       ['canShare', t.users.canShare],
       ['iptvPlaylists', t.users.iptvPlaylists],
+      ['stremioAddon', t.users.stremioAddon],
     ] as const
   ).filter(([field]) => current[field] !== defaults[field])
   const playback = (

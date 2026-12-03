@@ -84,9 +84,9 @@ const common: typeof en = {
     invite_expired: 'Este enlace de invitación ha caducado.',
     invite_revoked: 'Este enlace de invitación se ha revocado.',
     app_links_off:
-      'No puede crear enlaces para aplicaciones IPTV: un administrador los ha desactivado para este servidor o para su cuenta.',
+      'No puede crear enlaces para estas aplicaciones: un administrador los ha desactivado para este servidor o para su cuenta.',
     too_many_app_links:
-      'Tiene tantos enlaces para aplicaciones IPTV como se permite: revoque uno para crear otro.',
+      'Tiene tantos enlaces para estas aplicaciones como se permite: revoque uno para crear otro.',
     invalid_app_link_name: 'Nombre el dispositivo con 1 a 64 caracteres.',
     share_links_off:
       'No puede crear enlaces para compartir: un administrador los ha desactivado para este servidor o para su cuenta.',

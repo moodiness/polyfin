@@ -299,6 +299,9 @@ const users: typeof en = {
     iptvPlaylists: 'Peut utiliser les listes de lecture pour applications IPTV',
     iptvPlaylistsHelp:
       'Permet à cet utilisateur de créer sous Mon compte des liens qui donnent aux applications IPTV une liste de lecture et un guide de ses chaînes de TV en direct, tant que Paramètres › Sécurité › «\u202fAutoriser les listes de lecture pour applications IPTV\u202f» est activé et qu’il a la TV en direct. Le désactiver supprime ses liens.',
+    stremioAddon: 'Peut utiliser l’addon Stremio',
+    stremioAddonHelp:
+      'Permet à cet utilisateur de créer sous Mon compte des liens qui donnent aux applications Stremio et Nuvio un addon de ses titres, enregistrements et chaînes, tant que Paramètres › Sécurité › «\u202fAutoriser l’addon Stremio pour les applications\u202f» est activé. Désactivé pour chaque utilisateur jusqu’à ce qu’il soit accordé. Le désactiver supprime ses liens.',
     remoteAccess: 'Peut se connecter depuis l’extérieur du réseau local',
     remoteAccessHelp:
       'Permet à cet utilisateur de se connecter, de parcourir et de lire depuis n’importe où. Désactivé, il ne le peut que depuis le réseau local, même administrateur, tel que les Proxys connus de Paramètres › Sécurité le définissent. Les liens qu’il partage restent lisibles partout.',
@@ -311,6 +314,9 @@ const users: typeof en = {
     iptvLinksTitle: 'Applications IPTV',
     iptvLinksHelp:
       'Les liens que cet utilisateur a donnés à des applications IPTV. «\u202fRévoquer\u202f» en met fin à un tout de suite, et ce que l’application lit s’arrête dans les 15\u00a0secondes.',
+    stremioLinksTitle: 'Applications Stremio',
+    stremioLinksHelp:
+      'Les liens que cet utilisateur a donnés à des applications Stremio et Nuvio. «\u202fRévoquer\u202f» en met fin à un tout de suite, et ce que l’application lit s’arrête dans les 15\u00a0secondes.',
     qualityGroup: 'Groupe de qualité',
     qualityGroupHelp:
       'La meilleure définition proposée à cet utilisateur. Les versions de définition supérieure sont écartées tant qu’une autre convient\u202f; si aucune ne convient, elles sont converties, ou refusées si cet utilisateur ne peut pas utiliser la conversion. La TV en direct est aussi convertie. Seules les versions qui conviennent sont téléchargées telles quelles\u202f; avec «\u202fTéléchargements convertis\u202f» dans Paramètres › Conversion (transcodage), les applis qui le demandent téléchargent les autres converties.',
@@ -792,6 +798,8 @@ const users: typeof en = {
         'Permet aux membres du groupe de donner un film ou un épisode à quelqu’un qui n’a pas de compte, grâce à un lien qui expire, depuis Mon compte ou la page d’un titre dans le lecteur web, tant que Paramètres › Sécurité › «\u202fAutoriser les liens de partage\u202f» est activé. Le désactiver révoque leurs liens.',
       iptvPlaylistsHelp:
         'Permet aux membres du groupe de créer sous Mon compte des liens qui donnent aux applications IPTV une liste de lecture et un guide de leurs chaînes de TV en direct, tant que Paramètres › Sécurité › «\u202fAutoriser les listes de lecture pour applications IPTV\u202f» est activé et qu’ils ont la TV en direct. Le désactiver supprime leurs liens.',
+      stremioAddonHelp:
+        'Permet aux membres du groupe de créer sous Mon compte des liens qui donnent aux applications Stremio et Nuvio un addon de leurs titres, enregistrements et chaînes, tant que Paramètres › Sécurité › «\u202fAutoriser l’addon Stremio pour les applications\u202f» est activé. Le désactiver supprime leurs liens.',
       maxPlaybacksHelp:
         'Le nombre d’appareils de chaque membre qui peuvent lire en même temps. Ils peuvent toujours se connecter sur d’autres appareils.',
       maxBitrateHelp:

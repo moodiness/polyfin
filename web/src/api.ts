@@ -111,6 +111,11 @@ export type User = {
    */
   speechSubtitles: boolean
   /**
+   * Whether the user may give Stremio and Nuvio apps an addon of what Polyfin holds itself, while
+   * the server allows it (Settings.stremioAddon).
+   */
+  stremioAddon: boolean
+  /**
    * Whether the user is offered the torrent streams addons list, while the server plays them
    * (Settings.torrentStreams). Off for every user, administrators included, until given.
    */
@@ -194,6 +199,7 @@ export type GroupLimits = Pick<
   | 'canShare'
   | 'iptvPlaylists'
   | 'speechSubtitles'
+  | 'stremioAddon'
   | 'torrentStreams'
   | 'remoteAccess'
   | 'maxPlaybacks'
@@ -513,6 +519,8 @@ export type Settings = {
   iptvPlaylists: boolean
   /** Whether users may turn pre-rolls off for themselves, under My account. */
   prerollsOptional: boolean
+  /** Whether users with the permission may give Stremio and Nuvio apps an addon of their titles. */
+  stremioAddon: boolean
   /** Wrong passwords in a row that block an account for 15 minutes; 0 never blocks. */
   loginAttempts: number
   /**
@@ -1091,6 +1099,7 @@ export type UserPatch = Partial<{
   canShare: boolean
   iptvPlaylists: boolean
   speechSubtitles: boolean
+  stremioAddon: boolean
   torrentStreams: boolean
   remoteAccess: boolean
   liveTvChannels: ChannelRule
@@ -3639,6 +3648,33 @@ export const createIptvLink = (name: string) =>
 export const revokeIptvLink = (id: string) =>
   request<void>('DELETE', `/account/iptv-links/${seg(id)}`)
 
+/** A link just made for a Stremio app, with its token and addresses, given this one time only. */
+export interface NewStremioLink extends IptvLink {
+  token: string
+  /** The manifest's address at the server's public address, null without one. */
+  manifestUrl: string | null
+  /** Its stremio:// address, which installs it in a Stremio app; null unless https://. */
+  installUrl: string | null
+}
+
+/**
+ * The signed-in user's links for Stremio and Nuvio apps, with whether they may make one now (the
+ * server allows them and their account may) and the most they may keep.
+ */
+export const fetchOwnStremioLinks = (signal?: AbortSignal) =>
+  request<{ allowed: boolean; max: number; links: IptvLink[] }>(
+    'GET',
+    '/account/stremio-links',
+    undefined,
+    signal,
+  )
+
+export const createStremioLink = (name: string) =>
+  request<NewStremioLink>('POST', '/account/stremio-links', { name })
+
+export const revokeStremioLink = (id: string) =>
+  request<void>('DELETE', `/account/stremio-links/${seg(id)}`)
+
 /** Movies and series the signed-in user may share, up to 20; a series gives one episode at a time. */
 export const searchShareTitles = (term: string, signal?: AbortSignal) =>
   request<AccountTitle[]>(
@@ -3943,6 +3979,19 @@ export const fetchUserIptvLinks = (userId: string, signal?: AbortSignal) =>
 
 /** Revokes any user's link for IPTV apps, for an administrator. */
 export const revokeAnyIptvLink = (id: string) => request<void>('DELETE', `/iptv-links/${seg(id)}`)
+
+/** A user's links for Stremio apps, for an administrator. */
+export const fetchUserStremioLinks = (userId: string, signal?: AbortSignal) =>
+  request<{ allowed: boolean; max: number; links: IptvLink[] }>(
+    'GET',
+    `/users/${seg(userId)}/stremio-links`,
+    undefined,
+    signal,
+  )
+
+/** Revokes any user's link for Stremio apps, for an administrator. */
+export const revokeAnyStremioLink = (id: string) =>
+  request<void>('DELETE', `/stremio-links/${seg(id)}`)
 
 /** Whether an invite's link may still create an account, with the server's name; no session. */
 export const fetchPublicInvite = (token: string, signal?: AbortSignal) =>
@@ -7288,11 +7337,13 @@ export const queryKeys = {
   invites: ['invites'] as const,
   ownShareLinks: ['account', 'share-links'] as const,
   ownIptvLinks: ['account', 'iptv-links'] as const,
+  ownStremioLinks: ['account', 'stremio-links'] as const,
   shareTitles: (term: string) => ['account', 'share-titles', term] as const,
   shareTitle: (id: string) => ['account', 'share-title', id] as const,
   shareEpisodes: (seriesId: string) => ['account', 'share-episodes', seriesId] as const,
   userShareLinks: (id: string) => ['users', id, 'share-links'] as const,
   userIptvLinks: (id: string) => ['users', id, 'iptv-links'] as const,
+  userStremioLinks: (id: string) => ['users', id, 'stremio-links'] as const,
   versionTitles: (user: string, term: string) => ['version-titles', user, term] as const,
   versionTitle: (user: string, id: string) => ['version-title', user, id] as const,
   versionEpisodes: (user: string, seriesId: string) =>

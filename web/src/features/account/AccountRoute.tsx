@@ -9,6 +9,7 @@ import {
   fetchStatus,
   fetchOwnShareLinks,
   fetchOwnIptvLinks,
+  fetchOwnStremioLinks,
   fetchTracking,
   ownAppConnections,
   ownAppReaders,
@@ -33,6 +34,7 @@ import PasswordForm from './PasswordForm'
 import ServerImport from './ServerImport'
 import SharedLinks from './SharedLinks'
 import IptvLinks from './IptvLinks'
+import StremioLinks from './StremioLinks'
 import TrackingServices from './TrackingServices'
 import { ReminderList, ReminderSettingsForm } from './Reminders'
 import { OwnMetadataLanguage } from './MetadataLanguage'
@@ -68,6 +70,7 @@ type SectionId =
   | 'taste'
   | 'shared-links'
   | 'iptv-apps'
+  | 'stremio-apps'
   | 'reminders'
   | 'languages'
   | 'track-choices'
@@ -99,6 +102,7 @@ const sectionGroups: readonly { id: GroupId; sections: readonly SectionId[] }[] 
       'taste',
       'shared-links',
       'iptv-apps',
+      'stremio-apps',
       'reminders',
     ],
   },
@@ -163,13 +167,21 @@ export default function AccountRoute() {
   const sharing =
     shareLinks.data !== undefined &&
     (shareLinks.data.allowed || shareLinks.data.links.length > 0 || params.has('share'))
-  // Links for IPTV apps are shown while the user may make them, or has some.
+  // Links for IPTV apps, and for Stremio apps, are shown while the user may make them, or has
+  // some.
   const iptvLinks = useQuery({
     queryKey: queryKeys.ownIptvLinks,
     queryFn: ({ signal }) => fetchOwnIptvLinks(signal),
   })
   const iptvShown =
     iptvLinks.data !== undefined && (iptvLinks.data.allowed || iptvLinks.data.links.length > 0)
+  const stremioLinks = useQuery({
+    queryKey: queryKeys.ownStremioLinks,
+    queryFn: ({ signal }) => fetchOwnStremioLinks(signal),
+  })
+  const stremioShown =
+    stremioLinks.data !== undefined &&
+    (stremioLinks.data.allowed || stremioLinks.data.links.length > 0)
   // Reminders are listed for a user with the Live TV permission.
   const reminders = useQuery({
     queryKey: queryKeys.ownReminders,
@@ -227,6 +239,7 @@ export default function AccountRoute() {
     taste: true,
     'shared-links': sharing,
     'iptv-apps': iptvShown,
+    'stremio-apps': stremioShown,
     reminders: reminding,
     languages: true,
     'track-choices': true,
@@ -254,6 +267,7 @@ export default function AccountRoute() {
     taste: text.sections.taste,
     'shared-links': text.sections.sharedLinks,
     'iptv-apps': text.sections.iptvLinks,
+    'stremio-apps': text.sections.stremioLinks,
     reminders: text.sections.reminders,
     languages: text.sections.languages,
     'track-choices': text.sections.trackChoices,
@@ -371,6 +385,15 @@ export default function AccountRoute() {
             allowed={iptvLinks.data.allowed}
             max={iptvLinks.data.max}
             links={iptvLinks.data.links}
+          />
+        </AccountSection>
+      )}
+      {stremioShown && (
+        <AccountSection id="stremio-apps" title={labels['stremio-apps']} help={t.stremioLinks.help}>
+          <StremioLinks
+            allowed={stremioLinks.data.allowed}
+            max={stremioLinks.data.max}
+            links={stremioLinks.data.links}
           />
         </AccountSection>
       )}

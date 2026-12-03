@@ -1112,6 +1112,9 @@ const settings: typeof en = {
     prerollsOptional: 'Gli utenti possono disattivare i pre-roll',
     prerollsOptionalHelp:
       'Permette a ogni utente di disattivare, in Il mio account, le clip riprodotte prima di film ed episodi. Attivato per impostazione predefinita.',
+    stremioAddon: 'Consenti l’add-on Stremio per le app',
+    stremioAddonHelp:
+      'Gli utenti con «Può usare l’add-on Stremio», nella loro pagina in Utenti, possono creare in Il mio account link che danno a un’app Stremio o Nuvio un add-on di ciò che Polyfin ha di suo: i film e le serie delle cartelle locali, delle condivisioni di rete e delle fonti IPTV, i video personali, le registrazioni e i canali. L’app li riproduce tramite Polyfin, come una delle riproduzioni simultanee dell’utente. Un link contiene un segreto: chi lo ha può sfogliare e riprodurre i titoli dell’utente finché non viene revocato. Le app installano l’add-on solo da un indirizzo https://. Se disattivato, non è possibile creare link e ogni link viene rifiutato, senza essere eliminato. Disattivato per impostazione predefinita.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Blocca un account dopo questo numero di password errate',
     loginAttemptsHelp: (r: RangeText) =>

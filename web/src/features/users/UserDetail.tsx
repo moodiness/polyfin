@@ -3,6 +3,7 @@ import {
   CheckCircleIcon,
   DotsThreeIcon,
   LinkIcon,
+  PuzzlePieceIcon,
   ShareNetworkIcon,
   TelevisionIcon,
   TrashIcon,
@@ -22,6 +23,7 @@ import {
   fetchUserDevices,
   fetchUserMoonfin,
   fetchUserIptvLinks,
+  fetchUserStremioLinks,
   fetchUserShareLinks,
   fetchUsers,
   fetchWebThemes,
@@ -30,6 +32,7 @@ import {
   queryClient,
   queryKeys,
   revokeAnyIptvLink,
+  revokeAnyStremioLink,
   revokeShareLink,
   signOutUserDevice,
   turnOffUserTwoStep,
@@ -217,6 +220,7 @@ function UserPage({ user }: { user: User }) {
       items: [
         { id: 'share-links', label: t.users.shareLinksTitle },
         { id: 'iptv-links', label: t.users.iptvLinksTitle },
+        { id: 'stremio-links', label: t.users.stremioLinksTitle },
         { id: 'import-titles', label: t.importTitles.sectionTitle },
         { id: 'devices', label: t.users.devicesTitle },
       ],
@@ -320,7 +324,8 @@ function UserPage({ user }: { user: User }) {
                 <AllowedHoursSection key={formsKey('hours')} id="hours" target={target} />
                 <LiveTvChannelsSection key={formsKey('channels')} id="channels" target={target} />
                 <ShareLinksSection user={user} />
-                <IptvLinksSection user={user} />
+                <AppLinksSection user={user} kind="iptv" />
+                <AppLinksSection user={user} kind="stremio" />
                 <ImportTitlesSection user={user} />
                 <PageSection id="devices" title={t.users.devicesTitle}>
                   <DeviceList
@@ -1141,16 +1146,26 @@ function ShareLinksSection({ user }: { user: User }) {
   )
 }
 
-/** The user's links for IPTV apps, for an administrator, each with Revoke. */
-function IptvLinksSection({ user }: { user: User }) {
+/** The user's links for IPTV apps, or for Stremio apps, for an administrator, each with Revoke. */
+function AppLinksSection({ user, kind }: { user: User; kind: 'iptv' | 'stremio' }) {
   const { t } = useI18n()
+  const iptv = kind === 'iptv'
+  const queryKey = iptv ? queryKeys.userIptvLinks(user.id) : queryKeys.userStremioLinks(user.id)
   const links = useQuery({
-    queryKey: queryKeys.userIptvLinks(user.id),
-    queryFn: ({ signal }) => fetchUserIptvLinks(user.id, signal),
+    queryKey,
+    queryFn: ({ signal }) =>
+      iptv ? fetchUserIptvLinks(user.id, signal) : fetchUserStremioLinks(user.id, signal),
   })
+  const text = iptv ? t.iptvLinks : t.stremioLinks
+  const title = iptv ? t.users.iptvLinksTitle : t.users.stremioLinksTitle
+  const icon = iptv ? TelevisionIcon : PuzzlePieceIcon
 
   return (
-    <PageSection id="iptv-links" title={t.users.iptvLinksTitle} description={t.users.iptvLinksHelp}>
+    <PageSection
+      id={iptv ? 'iptv-links' : 'stremio-links'}
+      title={title}
+      description={iptv ? t.users.iptvLinksHelp : t.users.stremioLinksHelp}
+    >
       {links.isPending ? (
         <SkeletonRows rows={2} boxed label={t.common.loading} />
       ) : links.isError ? (
@@ -1158,12 +1173,15 @@ function IptvLinksSection({ user }: { user: User }) {
           {errorMessage(t, links.error)}
         </InlineError>
       ) : links.data.links.length === 0 ? (
-        <EmptyState icon={TelevisionIcon} title={t.iptvLinks.userEmpty} />
+        <EmptyState icon={icon} title={text.userEmpty} />
       ) : (
         <IptvLinkList
           links={links.data.links}
-          queryKey={queryKeys.userIptvLinks(user.id)}
-          revoke={revokeAnyIptvLink}
+          queryKey={queryKey}
+          revoke={iptv ? revokeAnyIptvLink : revokeAnyStremioLink}
+          text={text}
+          label={title}
+          icon={icon}
         />
       )}
     </PageSection>

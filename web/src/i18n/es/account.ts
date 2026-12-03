@@ -34,6 +34,7 @@ const account: typeof en = {
       sound: 'Sonido',
       sharedLinks: 'Enlaces compartidos',
       iptvLinks: 'Aplicaciones IPTV',
+      stremioLinks: 'Aplicaciones Stremio',
       reminders: 'Recordatorios',
       liveTv: 'Televisión en vivo',
       prerolls: 'Pre-rolls',
@@ -879,6 +880,42 @@ const account: typeof en = {
     revokeTitle: '¿Revocar este enlace?',
     revokeConfirm:
       'La aplicación ya no puede leer la lista ni la guía, y lo que reproduce se detiene.',
+    revoking: 'Revocando…',
+    revoked: 'El enlace se ha revocado.',
+    full: (max: number) =>
+      `Tiene ${max} enlaces, el máximo permitido: revoque uno para crear otro.`,
+  },
+  stremioLinks: {
+    help: 'Enlaces que dan a una aplicación Stremio o Nuvio una extensión de las películas, series, grabaciones y canales que tiene en este servidor. La aplicación los reproduce a través de Polyfin, como una de sus reproducciones simultáneas.',
+    off: 'No puede crear enlaces para aplicaciones Stremio ahora: un administrador los ha desactivado para este servidor o para su cuenta. Sus enlaces no funcionan mientras tanto.',
+    userEmpty: 'Este usuario no tiene enlaces para aplicaciones Stremio.',
+    empty: 'Ningún enlace para una aplicación Stremio',
+    emptyHelp: 'Cree un enlace y luego instale su extensión en la aplicación.',
+    create: 'Crear un enlace',
+    nameLabel: 'Dispositivo',
+    nameHelp:
+      'El teléfono, la TV o el ordenador en el que funciona la aplicación, para distinguir su enlace.',
+    submit: 'Crear enlace',
+    creating: 'Creando…',
+    createdTitle: 'Enlace creado',
+    createdNotice:
+      'Instale esta extensión en la aplicación. Quien tenga su dirección puede explorar y reproducir sus títulos hasta que revoque el enlace. Cópiela ahora: solo se muestra esta vez.',
+    address: 'Dirección de la extensión',
+    copy: 'Copiar la dirección',
+    install: 'Instalar en Stremio',
+    https:
+      'Las aplicaciones Stremio solo instalan una extensión desde una dirección https://, salvo si funcionan en el propio equipo de este servidor. Pida a un administrador una dirección pública https://, o, en una aplicación del equipo de este servidor, use esta dirección con 127.0.0.1 como host.',
+    copied: 'Dirección copiada.',
+    copyFailed: 'No se ha podido copiar la dirección. Selecciónela y cópiela a mano.',
+    done: 'Listo',
+    made: 'Creado',
+    lastUsed: 'último uso',
+    neverUsed: 'nunca usado',
+    revoke: 'Revocar',
+    revokeLabel: (name: string) => `Revocar el enlace de ${name}`,
+    revokeTitle: '¿Revocar este enlace?',
+    revokeConfirm:
+      'La aplicación ya no puede mostrar ni reproducir sus títulos, y lo que reproduce se detiene.',
     revoking: 'Revocando…',
     revoked: 'El enlace se ha revocado.',
     full: (max: number) =>

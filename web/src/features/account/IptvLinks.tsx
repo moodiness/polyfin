@@ -1,4 +1,11 @@
-import { CheckIcon, CopyIcon, PlusIcon, ProhibitIcon, TelevisionIcon } from '@phosphor-icons/react'
+import {
+  CheckIcon,
+  CopyIcon,
+  PlusIcon,
+  ProhibitIcon,
+  TelevisionIcon,
+  type Icon,
+} from '@phosphor-icons/react'
 import { useMutation, type QueryKey } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import {
@@ -11,7 +18,7 @@ import {
   type NewIptvLink,
 } from '@/api'
 import { errorMessage } from '@/format'
-import { useI18n } from '@/i18n'
+import { useI18n, type Messages } from '@/i18n'
 import {
   Button,
   ConfirmDialog,
@@ -65,7 +72,13 @@ export default function IptvLinks({
       ) : (
         <>
           {create && <div className="flex justify-end">{create}</div>}
-          <IptvLinkList links={links} queryKey={queryKeys.ownIptvLinks} revoke={revokeIptvLink} />
+          <IptvLinkList
+            links={links}
+            queryKey={queryKeys.ownIptvLinks}
+            revoke={revokeIptvLink}
+            text={text}
+            label={t.account.sections.iptvLinks}
+          />
         </>
       )}
       {creating && <NewLinkModal onClose={() => setCreating(false)} />}
@@ -73,21 +86,41 @@ export default function IptvLinks({
   )
 }
 
+/** What a list of links says, which each kind of link words its own way. */
+export type LinkListText = Pick<
+  Messages['iptvLinks'],
+  | 'made'
+  | 'lastUsed'
+  | 'neverUsed'
+  | 'revoke'
+  | 'revokeLabel'
+  | 'revokeTitle'
+  | 'revokeConfirm'
+  | 'revoking'
+  | 'revoked'
+>
+
 /**
  * The links, each with when it was made and last used, and Revoke: the user's own on My account,
- * any user's on their page for an administrator. queryKey lists them, revoke revokes one.
+ * any user's on their page for an administrator. queryKey lists them, revoke revokes one; text and
+ * label word them, icon shows each, for links of IPTV apps or of Stremio apps.
  */
 export function IptvLinkList({
   links,
   queryKey,
   revoke,
+  text,
+  label,
+  icon = TelevisionIcon,
 }: {
   links: IptvLink[]
   queryKey: QueryKey
   revoke: (id: string) => Promise<void>
+  text: LinkListText
+  label: string
+  icon?: Icon
 }) {
   const { t } = useI18n()
-  const text = t.iptvLinks
   const toast = useToast()
   const [asked, setAsked] = useState<IptvLink | null>(null)
   const revocation = useMutation({
@@ -105,11 +138,11 @@ export function IptvLinkList({
 
   return (
     <>
-      <RowList aria-label={t.account.sections.iptvLinks}>
+      <RowList aria-label={label}>
         {links.map((link) => (
           <Row
             key={link.id}
-            leading={TelevisionIcon}
+            leading={icon}
             title={link.name}
             meta={
               <span className="truncate">

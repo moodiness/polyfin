@@ -34,6 +34,7 @@ const account: typeof en = {
       sound: 'Son',
       sharedLinks: 'Liens partagés',
       iptvLinks: 'Applications IPTV',
+      stremioLinks: 'Applications Stremio',
       reminders: 'Rappels',
       liveTv: 'TV en direct',
       prerolls: 'Pré-rolls',
@@ -884,6 +885,42 @@ const account: typeof en = {
     revokeTitle: 'Révoquer ce lien\u202f?',
     revokeConfirm:
       'L’application ne peut plus lire la liste de lecture ni le guide, et ce qu’elle lit s’arrête.',
+    revoking: 'Révocation…',
+    revoked: 'Le lien est révoqué.',
+    full: (max: number) =>
+      `Vous avez ${max} liens, le maximum autorisé\u202f: révoquez-en un pour en créer un autre.`,
+  },
+  stremioLinks: {
+    help: 'Des liens qui donnent à une application Stremio ou Nuvio un addon des films, séries, enregistrements et chaînes que vous avez sur ce serveur. L’application les lit par Polyfin, comme une de vos lectures simultanées.',
+    off: 'Vous ne pouvez pas créer de lien pour une application Stremio pour le moment\u202f: un administrateur les a désactivés pour ce serveur ou pour votre compte. Vos liens ne fonctionnent pas en attendant.',
+    userEmpty: 'Cet utilisateur n’a aucun lien pour une application Stremio.',
+    empty: 'Aucun lien pour une application Stremio',
+    emptyHelp: 'Créez un lien, puis installez son addon dans l’application.',
+    create: 'Créer un lien',
+    nameLabel: 'Appareil',
+    nameHelp:
+      'Le téléphone, la TV ou l’ordinateur sur lequel tourne l’application, pour reconnaître son lien.',
+    submit: 'Créer le lien',
+    creating: 'Création…',
+    createdTitle: 'Lien créé',
+    createdNotice:
+      'Installez cet addon dans l’application. Toute personne qui a son adresse peut parcourir et lire vos titres jusqu’à ce que vous révoquiez le lien. Copiez-la maintenant\u202f: elle n’est affichée qu’une fois.',
+    address: 'Adresse de l’addon',
+    copy: 'Copier l’adresse',
+    install: 'Installer dans Stremio',
+    https:
+      'Les applications Stremio n’installent un addon que depuis une adresse https://, sauf si elles tournent sur la machine même de ce serveur. Demandez à un administrateur une adresse publique en https://, ou, dans une application de la machine de ce serveur, utilisez cette adresse avec 127.0.0.1 pour hôte.',
+    copied: 'Adresse copiée.',
+    copyFailed: 'L’adresse n’a pas pu être copiée. Sélectionnez-la et copiez-la à la main.',
+    done: 'Terminé',
+    made: 'Créé',
+    lastUsed: 'dernière utilisation',
+    neverUsed: 'jamais utilisé',
+    revoke: 'Révoquer',
+    revokeLabel: (name: string) => `Révoquer le lien de ${name}`,
+    revokeTitle: 'Révoquer ce lien\u202f?',
+    revokeConfirm:
+      'L’application ne peut plus lister ni lire vos titres, et ce qu’elle lit s’arrête.',
     revoking: 'Révocation…',
     revoked: 'Le lien est révoqué.',
     full: (max: number) =>

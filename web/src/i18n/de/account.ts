@@ -34,6 +34,7 @@ const account: typeof en = {
       sound: 'Ton',
       sharedLinks: 'Freigabelinks',
       iptvLinks: 'IPTV-Apps',
+      stremioLinks: 'Stremio-Apps',
       reminders: 'Erinnerungen',
       liveTv: 'Live-TV',
       prerolls: 'Pre-Rolls',
@@ -875,6 +876,42 @@ const account: typeof en = {
     revokeTitle: 'Diesen Link widerrufen?',
     revokeConfirm:
       'Die App kann die Playlist und den Programmführer nicht mehr lesen, und was sie abspielt, endet.',
+    revoking: 'Wird widerrufen…',
+    revoked: 'Der Link ist widerrufen.',
+    full: (max: number) =>
+      `Du hast ${max} Links, so viele wie erlaubt: Widerrufe einen, um einen neuen zu erstellen.`,
+  },
+  stremioLinks: {
+    help: 'Links, die einer Stremio- oder Nuvio-App ein Add-on der Filme, Serien, Aufnahmen und Sender geben, die du auf diesem Server hast. Die App spielt sie über Polyfin ab, als eine deiner gleichzeitigen Wiedergaben.',
+    off: 'Du kannst gerade keine Links für Stremio-Apps erstellen: Ein Administrator hat sie für diesen Server oder für dein Konto deaktiviert. Deine Links funktionieren so lange nicht.',
+    userEmpty: 'Dieser Benutzer hat keinen Link für eine Stremio-App.',
+    empty: 'Kein Link für eine Stremio-App',
+    emptyHelp: 'Erstelle einen Link und installiere dann sein Add-on in der App.',
+    create: 'Link erstellen',
+    nameLabel: 'Gerät',
+    nameHelp:
+      'Das Telefon, der Fernseher oder der Computer, auf dem die App läuft, um seinen Link zu erkennen.',
+    submit: 'Link erstellen',
+    creating: 'Wird erstellt…',
+    createdTitle: 'Link erstellt',
+    createdNotice:
+      'Installiere dieses Add-on in der App. Wer seine Adresse hat, kann deine Titel durchsuchen und abspielen, bis du den Link widerrufst. Kopiere sie jetzt: Sie wird nur dieses eine Mal angezeigt.',
+    address: 'Adresse des Add-ons',
+    copy: 'Adresse kopieren',
+    install: 'In Stremio installieren',
+    https:
+      'Stremio-Apps installieren ein Add-on nur von einer https://-Adresse, außer sie laufen auf dem Rechner dieses Servers. Bitte einen Administrator um eine öffentliche https://-Adresse, oder nutze in einer App auf dem Rechner dieses Servers diese Adresse mit 127.0.0.1 als Host.',
+    copied: 'Adresse kopiert.',
+    copyFailed: 'Die Adresse konnte nicht kopiert werden. Markiere sie und kopiere sie von Hand.',
+    done: 'Fertig',
+    made: 'Erstellt',
+    lastUsed: 'zuletzt verwendet',
+    neverUsed: 'nie verwendet',
+    revoke: 'Widerrufen',
+    revokeLabel: (name: string) => `Link für ${name} widerrufen`,
+    revokeTitle: 'Diesen Link widerrufen?',
+    revokeConfirm:
+      'Die App kann deine Titel nicht mehr auflisten oder abspielen, und was sie abspielt, endet.',
     revoking: 'Wird widerrufen…',
     revoked: 'Der Link ist widerrufen.',
     full: (max: number) =>

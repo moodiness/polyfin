@@ -1081,6 +1081,9 @@ const settings = {
     prerollsOptional: 'Users may turn pre-rolls off',
     prerollsOptionalHelp:
       'Lets each user turn off, under My account, the clips played before movies and episodes. On by default.',
+    stremioAddon: 'Allow the Stremio addon for apps',
+    stremioAddonHelp:
+      'Users with Can use the Stremio addon, on their page under Users, may make links under My account that give a Stremio or Nuvio app an addon of what Polyfin holds itself: the movies and series of local folders, network shares and IPTV sources, home videos, recordings and channels. The app plays them through Polyfin, as one of the user’s playbacks at once. A link holds a secret: anyone with it can browse and play the user’s titles until it is revoked. Apps install the addon only from an https:// address. When off, no link can be made and every link is refused, without being deleted. Off by default.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Block an account after this many wrong passwords',
     loginAttemptsHelp: (r: RangeText) =>

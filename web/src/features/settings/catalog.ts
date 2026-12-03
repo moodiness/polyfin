@@ -1198,6 +1198,14 @@ export const settingEntries: readonly SettingEntry[] = [
   },
   {
     section: 'security',
+    anchor: 'stremio-addon',
+    setting: 'stremioAddon',
+    label: (t) => s(t).stremioAddon,
+    help: (t) => s(t).stremioAddonHelp,
+    keywords: ['stremio', 'nuvio', 'addon', 'manifest', 'link'],
+  },
+  {
+    section: 'security',
     anchor: 'login-attempts',
     setting: 'loginAttempts',
     label: (t) => s(t).loginAttempts,

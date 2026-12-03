@@ -290,6 +290,9 @@ const users = {
     iptvPlaylists: 'Can use playlists for IPTV apps',
     iptvPlaylistsHelp:
       'Lets this user make links under My account that give IPTV apps a playlist and a guide of their Live TV channels, while Settings › Security › Allow playlists for IPTV apps is on and they have Live TV. Turning it off deletes their links.',
+    stremioAddon: 'Can use the Stremio addon',
+    stremioAddonHelp:
+      'Lets this user make links under My account that give Stremio and Nuvio apps an addon of their titles, recordings and channels, while Settings › Security › Allow the Stremio addon for apps is on. Off for every user until given. Turning it off deletes their links.',
     remoteAccess: 'Can connect from outside the local network',
     remoteAccessHelp:
       'Lets this user sign in, browse and play from anywhere. Turned off, they may only from the local network, administrators included, as Known proxies under Settings › Security tells it. The links they share still play anywhere.',
@@ -302,6 +305,9 @@ const users = {
     iptvLinksTitle: 'IPTV apps',
     iptvLinksHelp:
       'The links this user gave IPTV apps. Revoke ends one at once, and what the app plays stops within 15 seconds.',
+    stremioLinksTitle: 'Stremio apps',
+    stremioLinksHelp:
+      'The links this user gave Stremio and Nuvio apps. Revoke ends one at once, and what the app plays stops within 15 seconds.',
     qualityGroup: 'Quality group',
     qualityGroupHelp:
       'The highest resolution this user is offered. Higher versions are left out while one fits; if none fits, they are converted down, or refused when this user cannot use conversion. Live TV is converted down too. Only versions that fit are downloaded as they are; with "Converted downloads" on under Settings › Conversion (transcoding), the apps that ask for it download the others converted down.',
@@ -767,6 +773,8 @@ const users = {
         'Lets the group’s members give a movie or an episode to someone without an account, through a link that expires, from My account or a title’s page in the web player, while Settings › Security › Allow share links is on. Turning it off revokes their links.',
       iptvPlaylistsHelp:
         'Lets the group’s members make links under My account that give IPTV apps a playlist and a guide of their Live TV channels, while Settings › Security › Allow playlists for IPTV apps is on and they have Live TV. Turning it off deletes their links.',
+      stremioAddonHelp:
+        'Lets the group’s members make links under My account that give Stremio and Nuvio apps an addon of their titles, recordings and channels, while Settings › Security › Allow the Stremio addon for apps is on. Turning it off deletes their links.',
       maxPlaybacksHelp:
         'How many devices of each member can play at the same time. They can still sign in on more devices.',
       maxBitrateHelp:
