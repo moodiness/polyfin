@@ -231,7 +231,7 @@ func TestTheIndexHashesAsProgrammes(t *testing.T) {
 	// The guide gives it in its own zone (see xmltvTime).
 	start := g.now.Add(3*time.Hour + 17*time.Second)
 	g.download(t, programme("two", start, start.Add(time.Hour), "Zoned"))
-	item, ok := programItem(Item{StremioID: g.channels[1]}, stremio.Video{StartTime: start.UTC().Format(time.RFC3339),
+	item, ok := programItem(&Item{StremioID: g.channels[1]}, stremio.Video{StartTime: start.UTC().Format(time.RFC3339),
 		EndTime: start.Add(time.Hour).UTC().Format(time.RFC3339)}, "")
 	if !ok {
 		t.Fatal("no programme")

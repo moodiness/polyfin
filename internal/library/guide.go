@@ -302,6 +302,9 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 			s.rememberRetry(g.ID, next)
 			return nil, err
 		}
+		// The programmes an archive keeps are copied without their folded
+		// titles: searches fold them before reading (see foldGuideTitles).
+		s.guideWrites.Add(1)
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 			kept, err := keepArchived(ctx, tx, g, generation, at, archives)
 			if err != nil {
@@ -525,11 +528,92 @@ type guideMapping struct {
 	catalog int
 }
 
+// guideMaps keeps the guide mappings of the live TV catalogs, by catalog,
+// as guideMappings reads them: every guide page, search and channel
+// opened needs those of its channels, thousands of rows for a large IPTV
+// source, which change only when channels are mapped. They are kept
+// until a mapping is written (see guideMapChanges) or the addons,
+// libraries or guides change, and read again then.
+type guideMaps struct {
+	mu sync.Mutex
+	// changes and addons are the counts of changes of the mappings and
+	// of the addons the catalogs hold for.
+	changes, addons uint64
+	catalogs        map[addons.LibraryKey]map[accounts.ID]guideTarget
+}
+
+// guideTarget is the guide channel a channel is mapped to.
+type guideTarget struct {
+	guide   accounts.ID
+	xmltvID string
+}
+
+// mappingsChanged tells that guide mappings were written: those kept
+// are read again (see guideMaps).
+func (s *Service) mappingsChanged() { s.guideMapChanges.Add(1) }
+
+// catalogMappings returns the guide mappings of the catalogs of keys, by
+// catalog then channel: those kept, and those of the others read in one
+// statement, every mapping of the catalogs, and kept.
+func (s *Service) catalogMappings(ctx context.Context, keys map[addons.LibraryKey]int) (map[addons.LibraryKey]map[accounts.ID]guideTarget, error) {
+	changes, addonChanges := s.guideMapChanges.Load(), s.addons.Changes()
+	found := make(map[addons.LibraryKey]map[accounts.ID]guideTarget, len(keys))
+	var addonIDs []accounts.ID
+	var types, catalogIDs []string
+	s.guideMaps.mu.Lock()
+	if s.guideMaps.catalogs == nil || s.guideMaps.changes != changes || s.guideMaps.addons != addonChanges {
+		s.guideMaps.catalogs, s.guideMaps.changes, s.guideMaps.addons = map[addons.LibraryKey]map[accounts.ID]guideTarget{}, changes, addonChanges
+	}
+	for key := range keys {
+		if catalog, ok := s.guideMaps.catalogs[key]; ok {
+			found[key] = catalog
+		} else {
+			addonIDs, types, catalogIDs = append(addonIDs, key.AddonID), append(types, key.CatalogType), append(catalogIDs, key.CatalogID)
+		}
+	}
+	s.guideMaps.mu.Unlock()
+	if len(addonIDs) == 0 {
+		return found, nil
+	}
+	read := make(map[addons.LibraryKey]map[accounts.ID]guideTarget, len(addonIDs))
+	for i, addon := range addonIDs {
+		read[addons.LibraryKey{AddonID: addon, CatalogType: types[i], CatalogID: catalogIDs[i]}] = map[accounts.ID]guideTarget{}
+	}
+	rows, err := s.db.Query(ctx, `SELECT m.channel_id, m.addon_id, m.catalog_type, m.catalog_id, m.guide_id, m.xmltv_id FROM live_guide_maps m
+		JOIN unnest($1::uuid[], $2::text[], $3::text[]) AS c (addon_id, catalog_type, catalog_id)
+			ON c.addon_id = m.addon_id AND c.catalog_type = m.catalog_type AND c.catalog_id = m.catalog_id
+		WHERE m.guide_id IS NOT NULL`, addonIDs, types, catalogIDs)
+	if err != nil {
+		return nil, err
+	}
+	var channel accounts.ID
+	var key addons.LibraryKey
+	var target guideTarget
+	if _, err := pgx.ForEachRow(rows, []any{&channel, &key.AddonID, &key.CatalogType, &key.CatalogID, &target.guide, &target.xmltvID}, func() error {
+		read[key][channel] = target
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	s.guideMaps.mu.Lock()
+	keep := s.guideMaps.changes == changes && s.guideMaps.addons == addonChanges
+	for key, catalog := range read {
+		found[key] = catalog
+		if keep {
+			s.guideMaps.catalogs[key] = catalog
+		}
+	}
+	s.guideMaps.mu.Unlock()
+	return found, nil
+}
+
 // guideMappings returns the mapping of each of channels that has one, but
 // those of skip, by item, with the channels mapped, by item: that of the
-// first of its catalogs, for a channel two catalogs list.
+// first of its catalogs, for a channel two catalogs list (see
+// catalogMappings). The programmes of a channel share its item (see
+// programItem).
 func (s *Service) guideMappings(ctx context.Context, v view, channels map[string]Item, skip map[string]bool) (map[accounts.ID]guideMapping,
-	map[accounts.ID]Item, error) {
+	map[accounts.ID]*Item, error) {
 	order := map[addons.LibraryKey]int{}
 	for i, src := range v.channels {
 		if src.guide {
@@ -542,35 +626,30 @@ func (s *Service) guideMappings(ctx context.Context, v view, channels map[string
 	if len(order) == 0 {
 		return nil, nil, nil
 	}
-	byID := map[accounts.ID]Item{}
-	ids := make([]accounts.ID, 0, len(channels))
+	byID := make(map[accounts.ID]*Item, len(channels))
 	for stremioID, channel := range channels {
 		if !skip[stremioID] {
-			byID[channel.ID] = channel
-			ids = append(ids, channel.ID)
+			byID[channel.ID] = &channel
 		}
 	}
-	if len(ids) == 0 {
+	if len(byID) == 0 {
 		return nil, nil, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT channel_id, addon_id, catalog_type, catalog_id, guide_id, xmltv_id FROM live_guide_maps
-		WHERE channel_id = ANY($1::uuid[]) AND guide_id IS NOT NULL`, ids)
+	catalogs, err := s.catalogMappings(ctx, order)
 	if err != nil {
 		return nil, nil, err
 	}
 	mapped := map[accounts.ID]guideMapping{}
-	var channel accounts.ID
-	var key addons.LibraryKey
-	var m guideMapping
-	_, err = pgx.ForEachRow(rows, []any{&channel, &key.AddonID, &key.CatalogType, &key.CatalogID, &m.guide, &m.xmltvID}, func() error {
-		index, ok := order[key]
-		if current, seen := mapped[channel]; ok && (!seen || index < current.catalog) {
-			m.catalog = index
-			mapped[channel] = m
+	for key, index := range order {
+		catalog := catalogs[key]
+		for id := range byID {
+			target, ok := catalog[id]
+			if current, seen := mapped[id]; ok && (!seen || index < current.catalog) {
+				mapped[id] = guideMapping{guide: target.guide, xmltvID: target.xmltvID, catalog: index}
+			}
 		}
-		return nil
-	})
-	return mapped, byID, err
+	}
+	return mapped, byID, nil
 }
 
 // guidePrograms lists the programmes the XMLTV guides of the view's live
@@ -590,15 +669,21 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 	if err != nil || len(mapped) == 0 {
 		return nil, err
 	}
-	// The channels in the order of their numbers ("104.5" after "104"),
-	// which programmes of the same start follow: each one's rank.
+	// byNumber orders channels by their numbers ("104.5" after "104"),
+	// which programmes of the same start follow.
 	channelIDs := slices.Collect(maps.Keys(mapped))
-	slices.SortFunc(channelIDs, func(a, b accounts.ID) int {
+	byNumber := func(a, b accounts.ID) int {
 		return cmp.Or(CompareChannelNumbers(byID[a].Number, byID[b].Number), bytes.Compare(a[:], b[:]))
-	})
-	guideIDs, xmltvIDs, ranks := make([]accounts.ID, len(channelIDs)), make([]string, len(channelIDs)), make([]int, len(channelIDs))
-	for i, id := range channelIDs {
-		guideIDs[i], xmltvIDs[i], ranks[i] = mapped[id].guide, mapped[id].xmltvID, i
+	}
+	var guideIDs []accounts.ID
+	var xmltvIDs []string
+	var ranks []int
+	// targets lists the guide channel of each of channelIDs, in order.
+	targets := func() {
+		guideIDs, xmltvIDs, ranks = make([]accounts.ID, len(channelIDs)), make([]string, len(channelIDs)), make([]int, len(channelIDs))
+		for i, id := range channelIDs {
+			guideIDs[i], xmltvIDs[i], ranks[i] = mapped[id].guide, mapped[id].xmltvID, i
+		}
 	}
 	var items []Item
 	type start struct {
@@ -606,43 +691,58 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 		at      int64
 	}
 	starts := map[start]bool{}
+	// add lists a programme of the channel ranked rank, as read from guide.
+	add := func(rank int, guide accounts.ID, xmltvID string, p xmltv.Programme) {
+		channel := channelIDs[rank]
+		if starts[start{channel, p.Start.UnixNano()}] || q.Limit > 0 && len(items) >= q.Limit {
+			return
+		}
+		starts[start{channel, p.Start.UnixNano()}] = true
+		program, ok := guideItem(byID[channel], p)
+		if !ok {
+			return
+		}
+		s.rememberProgram(program.ID, programRef{channel: byID[channel].StremioID, guide: guide, xmltvID: xmltvID, start: p.Start})
+		if keep(program) {
+			items = append(items, program)
+		}
+	}
 	named, filtered := programmeNames(ctx)
 	if filtered {
 		if err := s.foldGuideTitles(ctx); err != nil {
 			return nil, err
 		}
+		// A search finds few programmes: the channels of those it finds
+		// are ordered alone.
+		targets()
+		before := func(a, b int) int { return byNumber(channelIDs[a], channelIDs[b]) }
+		page := 0
+		if q.Limit > 0 {
+			page = max(searchedPage*q.Limit, searchedPageMin)
+		}
+		full := func() bool { return q.Limit > 0 && len(items) >= q.Limit }
+		return items, s.searchedRead(ctx, guideIDs, xmltvIDs, named, q.From, q.To, page, before, full, add)
 	}
+	// Each channel's rank is its place in that order.
+	slices.SortFunc(channelIDs, byNumber)
+	targets()
 	read := func(from, to time.Time) error {
-		query, args := `SELECT c.channel_id, p.guide_id, p.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description,
+		rows, err := s.db.Query(ctx, `SELECT c.rank, p.guide_id, p.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description,
 			p.categories, coalesce(p.season, 0), coalesce(p.episode, 0), p.icon, p.is_new, p.previously_shown
-			FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::int[]) AS c (channel_id, guide_id, xmltv_id, rank)
+			FROM unnest($1::uuid[], $2::text[], $3::int[]) AS c (guide_id, xmltv_id, rank)
 			JOIN live_guides g ON g.id = c.guide_id
 			JOIN live_guide_programmes p ON p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = c.xmltv_id
-			WHERE p.ends_at > $5 AND p.starts_at < $6 ORDER BY p.starts_at, c.rank`, []any{channelIDs, guideIDs, xmltvIDs, ranks, from, to}
-		if filtered {
-			query, args = searchedProgrammes, append([]any{pgx.QueryExecModeDescribeExec}, append(args, containsPattern(named))...)
-		}
-		rows, err := s.db.Query(ctx, query, args...)
+			WHERE p.ends_at > $4 AND p.starts_at < $5 ORDER BY p.starts_at, c.rank`, guideIDs, xmltvIDs, ranks, from, to)
 		if err != nil {
 			return err
 		}
 		var p xmltv.Programme
-		var channel, guide accounts.ID
+		var rank int
+		var guide accounts.ID
 		var xmltvID string
-		_, err = pgx.ForEachRow(rows, []any{&channel, &guide, &xmltvID, &p.Start, &p.Stop, &p.Title, &p.SubTitle, &p.Description, &p.Categories,
+		_, err = pgx.ForEachRow(rows, []any{&rank, &guide, &xmltvID, &p.Start, &p.Stop, &p.Title, &p.SubTitle, &p.Description, &p.Categories,
 			&p.Season, &p.Episode, &p.Icon, &p.New, &p.PreviouslyShown}, func() error {
-			if starts[start{channel, p.Start.UnixNano()}] || q.Limit > 0 && len(items) >= q.Limit {
-				return nil
-			}
-			starts[start{channel, p.Start.UnixNano()}] = true
-			program, ok := guideItem(byID[channel], p)
-			if !ok {
-				return nil
-			}
-			s.rememberProgram(program.ID, programRef{channel: byID[channel].StremioID, guide: guide, xmltvID: xmltvID, start: p.Start})
-			if keep(program) {
-				items = append(items, program)
-			}
+			add(rank, guide, xmltvID, p)
 			return nil
 		})
 		return err
@@ -673,7 +773,7 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 
 // guideItem describes an XMLTV programme of a channel's guide, with its
 // episode title and the guide's marks.
-func guideItem(channel Item, p xmltv.Programme) (Item, bool) {
+func guideItem(channel *Item, p xmltv.Programme) (Item, bool) {
 	item, ok := programItem(channel, guideVideo(p), p.SubTitle)
 	item.New, item.Repeat = p.New, p.PreviouslyShown
 	return item, ok

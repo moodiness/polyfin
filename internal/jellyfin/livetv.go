@@ -298,16 +298,32 @@ func (h *Handler) channelListing(w http.ResponseWriter, r *http.Request, user ac
 	return true
 }
 
+// foldedNamesKept bounds the names searchFold keeps folded.
+const foldedNamesKept = 1 << 14
+
+// searchFold is name folded as searches fold it (see iptv.Fold), kept for
+// the next searches: each one tests the name of every channel of the
+// user's, the same thousands of names.
+func (h *Handler) searchFold(name string) string {
+	if folded, ok := h.foldedNames.Get(name); ok {
+		return folded
+	}
+	folded := iptv.Fold(name)
+	h.foldedNames.Put(name, folded)
+	return folded
+}
+
 // searchLiveTv finds, for a search, the user's channels whose name holds
 // term, and the programmes of their guides not ended yet whose name holds
-// it, those of the categories asked, when keep keeps channels and when the
-// search asks for programmes (see asksPrograms): Live TV comes from no
-// addon search. Case and accents do not count. It finds at most limit
-// channels, and limit programmes, the first to air.
+// it, those of the categories asked, when keep keeps channels, and
+// programmes when keep keeps them and programs is set (an item search
+// sets it as asksPrograms tells): Live TV comes from no addon search.
+// Case and accents do not count. It finds at most limit channels, and
+// limit programmes, the first to air.
 func (h *Handler) searchLiveTv(r *http.Request, user accounts.User, term string, keep func(library.Item) bool, categories programQuery,
-	limit int) ([]library.Item, error) {
+	programs bool, limit int) ([]library.Item, error) {
 	channels := keep(library.Item{Kind: library.KindChannel})
-	programs := keep(library.Item{Kind: library.KindProgram}) && asksPrograms(r, categories)
+	programs = programs && keep(library.Item{Kind: library.KindProgram})
 	if !channels && !programs || limit == 0 {
 		return nil, nil
 	}
@@ -315,7 +331,7 @@ func (h *Handler) searchLiveTv(r *http.Request, user accounts.User, term string,
 		return nil, err
 	}
 	folded := iptv.Fold(term)
-	holds := func(name string) bool { return strings.Contains(iptv.Fold(name), folded) }
+	holds := func(name string) bool { return strings.Contains(h.searchFold(name), folded) }
 	var found []library.Item
 	if channels {
 		// Only the channels found are recorded, not every channel tested.
@@ -367,28 +383,36 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Only the channels of the page asked are recorded, and their state
-	// read, but when only favorites are listed.
-	channels, record, err := h.Library.ChannelPage(r.Context(), user)
+	// Only the channels of the page asked are described and recorded, and
+	// their state read, but when only favorites are listed.
+	lineup, err := h.Library.ChannelLineup(r.Context(), user)
 	if err != nil {
 		h.browseError(w, r, err)
 		return
 	}
+	ids := lineup.IDs()
 	var state userState
 	if favoriteSet {
-		if state, err = h.userState(r.Context(), user, channels); err != nil {
+		listed := make([]library.Item, len(ids))
+		for i, id := range ids {
+			listed[i] = library.Item{ID: id, Kind: library.KindChannel}
+		}
+		if state, err = h.userState(r.Context(), user, listed); err != nil {
 			h.internalError(w, r, err)
 			return
 		}
-		channels = slices.DeleteFunc(channels, func(c library.Item) bool { return state.of(c).IsFavorite != favorite })
+		ids = slices.DeleteFunc(ids, func(id accounts.ID) bool {
+			return state.of(library.Item{ID: id, Kind: library.KindChannel}).IsFavorite != favorite
+		})
 	}
-	from, to := bounds(len(channels), start, limit)
-	if err := record(r.Context(), channels[from:to]); err != nil {
+	from, to := bounds(len(ids), start, limit)
+	channels, err := lineup.Describe(r.Context(), ids[from:to])
+	if err != nil {
 		h.browseError(w, r, err)
 		return
 	}
 	if !favoriteSet {
-		if state, err = h.userState(r.Context(), user, channels[from:to]); err != nil {
+		if state, err = h.userState(r.Context(), user, channels); err != nil {
 			h.internalError(w, r, err)
 			return
 		}
@@ -396,8 +420,8 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 	fields := requestedFields(r)
 	var airing map[accounts.ID]library.Item
 	if current || !currentSet {
-		page := make([]accounts.ID, 0, to-from)
-		for _, channel := range channels[from:to] {
+		page := make([]accounts.ID, 0, len(channels))
+		for _, channel := range channels {
 			page = append(page, channel.ID)
 		}
 		if airing, err = h.airing(r, user, page); err != nil {
@@ -405,8 +429,8 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	dtos := make([]BaseItemDto, 0, to-from)
-	for _, channel := range channels[from:to] {
+	dtos := make([]BaseItemDto, 0, len(channels))
+	for _, channel := range channels {
 		dto := h.newItemDto(channel, fields, false, state)
 		if fields.has("MediaSources") || fields.has("MediaStreams") {
 			h.addListedSources(r, user, &dto, channel, fields)
@@ -416,7 +440,7 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 		}
 		dtos = append(dtos, dto)
 	}
-	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: len(channels), StartIndex: start})
+	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: len(ids), StartIndex: start})
 }
 
 // addCurrentPrograms adds to the DTOs of channels the programme each airs

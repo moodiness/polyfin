@@ -99,6 +99,14 @@ type Service struct {
 	// (see noDescription).
 	absent *cache.Cache[metaKey, metaAbsence]
 	flight singleflight.Group
+	// guideWrites counts the guide downloads that began storing their
+	// programmes, and guidesFolded is guideWrites + 1 as it was when every
+	// title was found folded since, 0 before (see foldGuideTitles).
+	guideWrites, guidesFolded atomic.Uint64
+	// guideMaps keeps the catalogs' guide mappings, until
+	// guideMapChanges, which counts the writes of mappings, moves.
+	guideMaps       guideMaps
+	guideMapChanges atomic.Uint64
 	// joined, when tests set it, is called with the key of each call to
 	// shared once it waits on the key's fetch: the one it started, or the
 	// one under way it shares.
@@ -1317,7 +1325,13 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 				s.learnPaging(src, func(p *catalogPaging) { p.byNumber = true })
 			}
 		}
-		var fresh []stremio.Meta
+		// fresh holds this round's new titles, sized for its pages: a live
+		// TV catalog's one page holds thousands of channels.
+		capacity := 0
+		for _, metas := range pages {
+			capacity += len(metas)
+		}
+		fresh := make([]stremio.Meta, 0, capacity)
 		// passed counts the titles an indexed read lists before start,
 		// which it leaves as they are.
 		passed := 0
@@ -1398,7 +1412,12 @@ func (s *Service) window(ctx context.Context, v view, src source, start, count i
 		}
 		skipped += len(fresh) - len(kept)
 		visible, held := s.visibleMetas(ctx, v, src, kept)
-		if listed+len(visible) > start {
+		switch {
+		case len(collected) == 0 && listed >= start:
+			// The first titles listed are those of this round, which
+			// nothing else holds.
+			collected = visible
+		case listed+len(visible) > start:
 			collected = append(collected, visible[max(0, start-listed):]...)
 		}
 		listed += len(visible)

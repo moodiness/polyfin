@@ -520,10 +520,7 @@ func (s *Service) ProviderIDs(kind Kind, meta stremio.Meta) map[string]string {
 // as country rates it, and a movie's or series' provider identifiers with
 // what administrators set of them (see providerIDs).
 func (s *Service) fromMeta(item *Item, meta stremio.Meta, country string) {
-	// Some addons wrap names in direction marks, which would upset sorting.
-	// Names and overviews are bounded as an addon's are (see stremio.Cut),
-	// whatever gave them.
-	item.Name = stremio.Cut(strings.TrimFunc(meta.Name, func(r rune) bool { return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) }), stremio.MaxName)
+	item.Name = itemName(meta.Name)
 	if item.Kind == KindMovie || item.Kind == KindSeries {
 		item.OriginalTitle = item.Name
 	}
@@ -550,6 +547,13 @@ func (s *Service) fromMeta(item *Item, meta stremio.Meta, country string) {
 	item.People = people(meta)
 	item.Trailers = append(item.Trailers, siteTrailers(meta)...)
 	item.StremioType, item.StremioID = meta.Type, meta.ID
+}
+
+// itemName is the name an item takes from its metadata's: some addons wrap
+// names in direction marks, which would upset sorting, and names are
+// bounded as an addon's are (see stremio.Cut), whatever gave them.
+func itemName(name string) string {
+	return stremio.Cut(strings.TrimFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) }), stremio.MaxName)
 }
 
 // siteTrailers lists the trailers of a description on a video site, which

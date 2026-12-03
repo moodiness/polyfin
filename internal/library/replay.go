@@ -211,7 +211,7 @@ func (s *Service) replayFolderItem(ctx context.Context, v view, r record) (Item,
 // replayItem describes a programme of a channel's guide as one of its
 // Replay folder, with the title of its episode when the guide gives one.
 func replayItem(channel Item, video stremio.Video, episodeTitle string) (Item, bool) {
-	item, ok := programItem(channel, video, episodeTitle)
+	item, ok := programItem(&channel, video, episodeTitle)
 	if !ok {
 		return Item{}, false
 	}

@@ -115,10 +115,12 @@ func TestProgrammeSearchFoldsTitles(t *testing.T) {
 		t.Fatalf("%d programmes stored with their folded title, want %d (%v)", folded, len(searchedTitles), err)
 	}
 
-	// Programmes stored without it are folded before a search reads them.
+	// Programmes stored without it, as a server finds those stored before
+	// it kept it once upgraded, are folded before a search reads them.
 	if _, err := s.pool.Exec(t.Context(), "UPDATE live_guide_programmes SET search = NULL"); err != nil {
 		t.Fatal(err)
 	}
+	s, _ = restartCounting(t, s, nil)
 	if got := search("kepnor"); !slices.Equal(got, pinned["kepnor"]) {
 		t.Errorf("before folding, kepnor found %q", got)
 	}

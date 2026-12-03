@@ -327,6 +327,8 @@ type Handler struct {
 	// nameOrders are the orders of libraries' titles by name for Silo's
 	// apps, kept orderIdle after their last read (see nameorder.go).
 	nameOrders *cache.Cache[drawKey, nameOrder]
+	// foldedNames are the names Live TV searches folded (see searchFold).
+	foldedNames *cache.Cache[string, string]
 	// nameBuilds sorts a library by name once for the requests that ask
 	// it at the same time, a few at once on the server.
 	nameBuilds *nameBuilds
@@ -393,6 +395,7 @@ func New(options Options) *Handler {
 	h.nameOrders = cache.NewLasting[drawKey, nameOrder](100, func() time.Duration { return orderIdle }, func() time.Time { return h.now() }).
 		Sized(nameOrdersBytes, func(o nameOrder) int { return len(o.items) * nameOrderTitleSize }).Sliding()
 	h.nameBuilds = newNameBuilds()
+	h.foldedNames = cache.New[string, string](foldedNamesKept, time.Hour)
 	h.requests.ended = time.Now()
 	h.syncPlay = newSyncPlay(h.canPlay, h.writeSyncPlay, h.syncPlayConnected, func() time.Time { return h.now() }, options.Logger)
 	h.syncPlay.ended = h.groupEnded

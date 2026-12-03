@@ -140,7 +140,7 @@ func (s *Service) twinsOf(ctx context.Context, v view, user accounts.User, chann
 	groups := map[guideChannel][]Item{}
 	for id, m := range mapped {
 		key := guideChannel{m.guide, m.xmltvID}
-		groups[key] = append(groups[key], byID[id])
+		groups[key] = append(groups[key], *byID[id])
 	}
 	t := &twins{s: s, user: user.ID, groupOf: map[string]int{}, leftOut: map[string]bool{}}
 	for _, group := range groups {

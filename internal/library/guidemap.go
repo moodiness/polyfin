@@ -200,6 +200,7 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 			c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, result.Channels, result.Mapped)
 		return err
 	})
+	s.mappingsChanged()
 	return result, err
 }
 
@@ -209,6 +210,8 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 // change of what the stored libraries list (see StoredChanges).
 func (s *Service) LineupChanged(ctx context.Context, source accounts.ID) {
 	s.storedChanges.Add(1)
+	// The line-up's refresh drops the mappings of the channels it lost.
+	s.mappingsChanged()
 	catalogs, err := s.addons.LiveCatalogs(ctx, false)
 	if err != nil {
 		return
@@ -534,6 +537,7 @@ func (s *Service) SetMapping(ctx context.Context, scope addons.Scope, key addons
 		key.AddonID, key.CatalogType, key.CatalogID, channel, guide, xmltvID); err != nil {
 		return ChannelMapping{}, err
 	}
+	s.mappingsChanged()
 	if err := s.countMapped(ctx, key); err != nil {
 		return ChannelMapping{}, err
 	}
@@ -555,6 +559,7 @@ func (s *Service) ClearMapping(ctx context.Context, scope addons.Scope, key addo
 		key.AddonID, key.CatalogType, key.CatalogID, channel); err != nil {
 		return ChannelMapping{}, err
 	}
+	s.mappingsChanged()
 	if _, err := s.automap(ctx, c, automapAutomatic, map[accounts.ID]bool{channel: true}); err != nil && !errors.Is(err, errChannelsUnreachable) {
 		return ChannelMapping{}, err
 	}
