@@ -130,6 +130,11 @@ type User struct {
 	// an account, through a share link, while the server allows them
 	// (Settings.ShareLinks). Losing it revokes the user's links.
 	CanShare bool
+	// IptvPlaylists lets the user give IPTV apps links to a playlist and a
+	// guide of their Live TV channels, while the server allows them
+	// (Settings.IptvPlaylists) and the user has Live TV (see AppLink).
+	// Losing it, or Live TV, deletes the user's links.
+	IptvPlaylists bool
 	// TorrentStreams offers the user the torrents' files addons list,
 	// while the server plays them (see Settings.TorrentsAllowed). Off for
 	// every user, administrators included, until given.
@@ -272,6 +277,8 @@ type UserChanges struct {
 	EndsOn *time.Time
 	// CanShare, see User.
 	CanShare *bool
+	// IptvPlaylists, see User.
+	IptvPlaylists *bool
 	// TorrentStreams, see User.
 	TorrentStreams *bool
 	// Group sets the user's group, the zero ID for none. Joining a group
@@ -462,7 +469,7 @@ const userColumns = "id, name, is_administrator, is_hidden, is_disabled, created
 	"subtitle_management, image_tag, live_tv_management, quality_group, ends_on, ends_at, can_share, group_id, own_sections, metadata_language, two_step, torrent_streams, " +
 	"provider_issuer, provider_link_email, " +
 	"provider_only, web_theme, web_theme_locked, audio_region, remote_access, live_tv_channels, local_first, next_up_with_resume, " +
-	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked, on_now_favorites_only"
+	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked, on_now_favorites_only, iptv_playlists"
 
 // fields lists where the userColumns of a row go.
 func (user *User) fields() []any {
@@ -478,7 +485,7 @@ func (user *User) fields() []any {
 		(*zeronull.Text)(&user.ProviderIssuer), (*zeronull.Text)(&user.ProviderLinkEmail),
 		&user.ProviderOnly, &user.WebTheme, &user.WebThemeLocked, &user.AudioRegion, &user.RemoteAccess, &user.LiveTvChannels, &user.LocalFirst,
 		&user.NextUpWithResume, &user.BoostVolume, &user.ConvertSound, &user.InterfaceSize, &user.PreferencesResetAt,
-		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly}
+		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly, &user.IptvPlaylists}
 }
 
 func scanUser(row pgx.Row) (User, error) {
@@ -980,7 +987,8 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 			convert_sound = coalesce($43, convert_sound),
 			interface_size = coalesce($44, interface_size),
 			moonfin = coalesce($46, moonfin),
-			moonfin_locked = coalesce($47, moonfin_locked)
+			moonfin_locked = coalesce($47, moonfin_locked),
+			iptv_playlists = coalesce($49, iptv_playlists)
 		WHERE id = $1 RETURNING `+userColumns,
 		id, u.name, u.hash, changes.IsAdministrator, changes.IsHidden, changes.IsDisabled,
 		changes.Parental != nil, u.parental.MaxRating, u.parental.MaxSubRating, u.parental.BlockUnrated,
@@ -992,7 +1000,7 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 		membership.group, membership.own, changes.MetadataLanguage, changes.TorrentStreams, changes.ProviderOnly,
 		changes.WebTheme, changes.WebThemeLocked, changes.AudioRegion, changes.RemoteAccess, u.channels, changes.LocalFirst,
 		changes.NextUpWithResume, changes.BoostVolume, changes.ConvertSound, changes.InterfaceSize, endsAt,
-		changes.Moonfin, changes.MoonfinLocked, changes.OnNowFavoritesOnly))
+		changes.Moonfin, changes.MoonfinLocked, changes.OnNowFavoritesOnly, changes.IptvPlaylists))
 	if uniqueViolation(err) {
 		return User{}, nil, ErrNameTaken
 	}
@@ -1040,6 +1048,9 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 		if err := revokeShareLinks(ctx, tx, id); err != nil {
 			return User{}, nil, err
 		}
+	}
+	if err := endAppLinks(ctx, tx, id); err != nil {
+		return User{}, nil, err
 	}
 	return updated, signedOut, nil
 }

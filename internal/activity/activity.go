@@ -557,6 +557,11 @@ var phrases = map[string]i18n.Text{
 	"shareLinkExpired": {"The link %s shared for %s expired", "Le lien partagé par %s pour %s a expiré", "Der Link, den %s für %s geteilt hat, ist abgelaufen", "Ha caducado el enlace que %s compartió para %s", "Il link condiviso da %s per %s è scaduto", "O link compartilhado por %s para %s expirou"},
 	"revokedBy":        {"Revoked by %s", "Révoqué par %s", "Widerrufen von %s", "Revocado por %s", "Revocato da %s", "Revogado por %s"},
 	"sharedPlayed":     {"A guest played %[2]s through the link shared by %[1]s", "Un invité a lu %[2]s grâce au lien partagé par %[1]s", "Ein Gast hat %[2]s über den von %[1]s geteilten Link abgespielt", "Un invitado ha reproducido %[2]s mediante el enlace compartido por %[1]s", "Un ospite ha riprodotto %[2]s tramite il link condiviso da %[1]s", "Um convidado reproduziu %[2]s pelo link compartilhado por %[1]s"},
+
+	// Links for IPTV apps, each filled with its user's name, then the
+	// device the link was made for.
+	"iptvLinkMade":    {"%s made a playlist link for %s", "%s a créé un lien de liste de lecture pour %s", "%s hat einen Playlist-Link für %s erstellt", "%s ha creado un enlace de lista para %s", "%s ha creato un link di playlist per %s", "%s criou um link de playlist para %s"},
+	"iptvLinkRevoked": {"%s revoked the playlist link for %s", "%s a révoqué le lien de liste de lecture pour %s", "%s hat den Playlist-Link für %s widerrufen", "%s ha revocado el enlace de lista para %s", "%s ha revocato il link di playlist per %s", "%s revogou o link de playlist para %s"},
 }
 
 // cameFrom is the short overview of an entry that came from address. The
@@ -1007,4 +1012,22 @@ func (s *Store) SharedPlayed(ctx context.Context, link accounts.ShareLink, addre
 // names its user, then its title.
 func linkEntry(key, kind string, link accounts.ShareLink) Entry {
 	return Entry{name: sayTitled(key, 1, words(link.User.Name), words(link.Title)), Type: kind, UserID: &link.User.ID, ItemID: new(link.Item.String())}
+}
+
+// The types of the entries about the links users give IPTV apps (see
+// accounts.AppLink), which Jellyfin does not have.
+const (
+	AppLinkCreated = "AppLinkCreated"
+	AppLinkRevoked = "AppLinkRevoked"
+)
+
+// AppLinkMade records that user made link, a link for an IPTV app.
+func (s *Store) AppLinkMade(ctx context.Context, user accounts.User, link accounts.AppLink) {
+	s.record(ctx, Entry{name: say("iptvLinkMade", words(user.Name), words(link.Name)), Type: AppLinkCreated, UserID: &user.ID})
+}
+
+// AppLinkRevokedBy records that by revoked link: its user or an
+// administrator. The entry is the link's user's.
+func (s *Store) AppLinkRevokedBy(ctx context.Context, link accounts.AppLink, by accounts.User) {
+	s.record(ctx, Entry{name: say("iptvLinkRevoked", words(by.Name), words(link.Name)), Type: AppLinkRevoked, UserID: &link.User})
 }

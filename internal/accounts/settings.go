@@ -1664,6 +1664,10 @@ type Settings struct {
 	// ShareLink). Off, no link is made and every link is refused, without
 	// being deleted.
 	ShareLinks bool
+	// IptvPlaylists lets the users allowed to give IPTV apps a playlist and
+	// a guide of their Live TV channels (see AppLink). Off, no link is made
+	// and every link is refused, without being deleted.
+	IptvPlaylists bool
 	// LoginAttempts is how many wrong passwords in a row block an account
 	// for LoginBlock; 0 never blocks.
 	LoginAttempts int
@@ -2454,7 +2458,8 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"provider_issuer, provider_name, provider_client_id, provider_client_secret, provider_allow_http, provider_user_claim, provider_create_accounts, " +
 	"provider_admin_claim, provider_admin_value, " +
 	"source_cache_preset, source_cache_days, source_cache_credit_days, " +
-	"preload_next_episodes, preload_episodes, preload_mbps, preload_reserve_gb, preload_whole_files"
+	"preload_next_episodes, preload_episodes, preload_mbps, preload_reserve_gb, preload_whole_files, " +
+	"iptv_playlists"
 
 // updateSettingsQuery sets every column of settingsColumns, in order.
 var updateSettingsQuery = func() string {
@@ -2527,7 +2532,8 @@ func (settings *Settings) fields() []any {
 		&settings.ProviderUserClaim,
 		&settings.ProviderCreateAccounts, &settings.ProviderAdminClaim, &settings.ProviderAdminValue,
 		&settings.SourceCachePreset, &settings.SourceCacheDays, &settings.SourceCacheCreditDays,
-		&settings.PreloadNextEpisodes, &settings.PreloadEpisodes, &settings.PreloadMbps, &settings.PreloadReserveGB, &settings.PreloadWholeFiles}
+		&settings.PreloadNextEpisodes, &settings.PreloadEpisodes, &settings.PreloadMbps, &settings.PreloadReserveGB, &settings.PreloadWholeFiles,
+		&settings.IptvPlaylists}
 }
 
 func (s *Store) loadSettings(ctx context.Context) (Settings, error) {
