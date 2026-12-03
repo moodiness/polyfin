@@ -567,10 +567,12 @@ var phrases = map[string]i18n.Text{
 	"revokedBy":        {"Revoked by %s", "Révoqué par %s", "Widerrufen von %s", "Revocado por %s", "Revocato da %s", "Revogado por %s"},
 	"sharedPlayed":     {"A guest played %[2]s through the link shared by %[1]s", "Un invité a lu %[2]s grâce au lien partagé par %[1]s", "Ein Gast hat %[2]s über den von %[1]s geteilten Link abgespielt", "Un invitado ha reproducido %[2]s mediante el enlace compartido por %[1]s", "Un ospite ha riprodotto %[2]s tramite il link condiviso da %[1]s", "Um convidado reproduziu %[2]s pelo link compartilhado por %[1]s"},
 
-	// Links for IPTV apps, each filled with its user's name, then the
-	// device the link was made for.
-	"iptvLinkMade":    {"%s made a playlist link for %s", "%s a créé un lien de liste de lecture pour %s", "%s hat einen Playlist-Link für %s erstellt", "%s ha creado un enlace de lista para %s", "%s ha creato un link di playlist per %s", "%s criou um link de playlist para %s"},
-	"iptvLinkRevoked": {"%s revoked the playlist link for %s", "%s a révoqué le lien de liste de lecture pour %s", "%s hat den Playlist-Link für %s widerrufen", "%s ha revocado el enlace de lista para %s", "%s ha revocato il link di playlist per %s", "%s revogou o link de playlist para %s"},
+	// Links for IPTV apps and for Stremio and Nuvio apps, each filled with
+	// its user's name, then the device the link was made for.
+	"iptvLinkMade":       {"%s made a playlist link for %s", "%s a créé un lien de liste de lecture pour %s", "%s hat einen Playlist-Link für %s erstellt", "%s ha creado un enlace de lista para %s", "%s ha creato un link di playlist per %s", "%s criou um link de playlist para %s"},
+	"iptvLinkRevoked":    {"%s revoked the playlist link for %s", "%s a révoqué le lien de liste de lecture pour %s", "%s hat den Playlist-Link für %s widerrufen", "%s ha revocado el enlace de lista para %s", "%s ha revocato il link di playlist per %s", "%s revogou o link de playlist para %s"},
+	"stremioLinkMade":    {"%s made a Stremio addon link for %s", "%s a créé un lien d’addon Stremio pour %s", "%s hat einen Link zum Stremio-Add-on für %s erstellt", "%s ha creado un enlace de la extensión de Stremio para %s", "%s ha creato un link dell’add-on Stremio per %s", "%s criou um link do complemento Stremio para %s"},
+	"stremioLinkRevoked": {"%s revoked the Stremio addon link for %s", "%s a révoqué le lien d’addon Stremio pour %s", "%s hat den Link zum Stremio-Add-on für %s widerrufen", "%s ha revocado el enlace de la extensión de Stremio para %s", "%s ha revocato il link dell’add-on Stremio per %s", "%s revogou o link do complemento Stremio para %s"},
 }
 
 // cameFrom is the short overview of an entry that came from address. The
@@ -1069,20 +1071,35 @@ func linkEntry(key, kind string, link accounts.ShareLink) Entry {
 	return Entry{name: sayTitled(key, 1, words(link.User.Name), words(link.Title)), Type: kind, UserID: &link.User.ID, ItemID: new(link.Item.String())}
 }
 
-// The types of the entries about the links users give IPTV apps (see
-// accounts.AppLink), which Jellyfin does not have.
+// The types of the entries about the links users give IPTV apps, and
+// Stremio and Nuvio apps (see accounts.AppLink), which Jellyfin does not
+// have.
 const (
 	AppLinkCreated = "AppLinkCreated"
 	AppLinkRevoked = "AppLinkRevoked"
 )
 
-// AppLinkMade records that user made link, a link for an IPTV app.
+// appLinkPhrase is the phrase of an entry about link: made's, else
+// revoked's, of the link's kind.
+func appLinkPhrase(link accounts.AppLink, made bool) string {
+	kind := "iptv"
+	if link.Kind == accounts.AppLinkStremio {
+		kind = "stremio"
+	}
+	if made {
+		return kind + "LinkMade"
+	}
+	return kind + "LinkRevoked"
+}
+
+// AppLinkMade records that user made link, a link for an IPTV app or for a
+// Stremio app.
 func (s *Store) AppLinkMade(ctx context.Context, user accounts.User, link accounts.AppLink) {
-	s.record(ctx, Entry{name: say("iptvLinkMade", words(user.Name), words(link.Name)), Type: AppLinkCreated, UserID: &user.ID})
+	s.record(ctx, Entry{name: say(appLinkPhrase(link, true), words(user.Name), words(link.Name)), Type: AppLinkCreated, UserID: &user.ID})
 }
 
 // AppLinkRevokedBy records that by revoked link: its user or an
 // administrator. The entry is the link's user's.
 func (s *Store) AppLinkRevokedBy(ctx context.Context, link accounts.AppLink, by accounts.User) {
-	s.record(ctx, Entry{name: say("iptvLinkRevoked", words(by.Name), words(link.Name)), Type: AppLinkRevoked, UserID: &link.User})
+	s.record(ctx, Entry{name: say(appLinkPhrase(link, false), words(by.Name), words(link.Name)), Type: AppLinkRevoked, UserID: &link.User})
 }

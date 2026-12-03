@@ -145,6 +145,9 @@ type limitsJSON struct {
 	// SpeechSubtitles lets the user have subtitles made by speech
 	// recognition from their apps, while the server has an endpoint.
 	SpeechSubtitles bool `json:"speechSubtitles"`
+	// StremioAddon lets the user give Stremio and Nuvio apps an addon of
+	// their titles of Polyfin's own sources, while the server allows them.
+	StremioAddon bool `json:"stremioAddon"`
 	// TorrentStreams offers the user the torrents' files addons list,
 	// while the server plays them.
 	TorrentStreams bool `json:"torrentStreams"`
@@ -192,6 +195,7 @@ func newLimitsJSON(limits accounts.Limits) limitsJSON {
 		CanShare:             limits.CanShare,
 		IptvPlaylists:        limits.IptvPlaylists,
 		SpeechSubtitles:      limits.SpeechSubtitles,
+		StremioAddon:         limits.StremioAddon,
 		TorrentStreams:       limits.TorrentStreams,
 		RemoteAccess:         limits.RemoteAccess,
 		QualityGroup:         limits.QualityGroup,
@@ -223,6 +227,7 @@ type limitChanges struct {
 	CanShare             *bool                    `json:"canShare"`
 	IptvPlaylists        *bool                    `json:"iptvPlaylists"`
 	SpeechSubtitles      *bool                    `json:"speechSubtitles"`
+	StremioAddon         *bool                    `json:"stremioAddon"`
 	TorrentStreams       *bool                    `json:"torrentStreams"`
 	RemoteAccess         *bool                    `json:"remoteAccess"`
 	LiveTvManagement     *bool                    `json:"liveTvManagement"`
@@ -254,6 +259,7 @@ func (l limitChanges) changes(w http.ResponseWriter) (accounts.UserChanges, bool
 		CanShare:             l.CanShare,
 		IptvPlaylists:        l.IptvPlaylists,
 		SpeechSubtitles:      l.SpeechSubtitles,
+		StremioAddon:         l.StremioAddon,
 		TorrentStreams:       l.TorrentStreams,
 		RemoteAccess:         l.RemoteAccess,
 		LocalFirst:           l.LocalFirst,
@@ -586,6 +592,7 @@ type settingsJSON struct {
 	ShareLinks         *bool `json:"shareLinks"`
 	IptvPlaylists      *bool `json:"iptvPlaylists"`
 	PrerollsOptional   *bool `json:"prerollsOptional"`
+	StremioAddon       *bool `json:"stremioAddon"`
 	LoginAttempts      *int  `json:"loginAttempts"`
 	InactiveDeviceDays *int  `json:"inactiveDeviceDays"`
 	DetailedLog        *bool `json:"detailedLog"`
@@ -1010,6 +1017,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		ShareLinks:            &settings.ShareLinks,
 		IptvPlaylists:         &settings.IptvPlaylists,
 		PrerollsOptional:      &settings.PrerollsOptional,
+		StremioAddon:          &settings.StremioAddon,
 		LoginAttempts:         &settings.LoginAttempts,
 		TwoStepAdministrators: &settings.TwoStepAdministrators,
 		InactiveDeviceDays:    &settings.InactiveDeviceDays,
@@ -1960,6 +1968,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		ShareLinks:            valueOr(body.ShareLinks, current.ShareLinks),
 		IptvPlaylists:         valueOr(body.IptvPlaylists, current.IptvPlaylists),
 		PrerollsOptional:      valueOr(body.PrerollsOptional, current.PrerollsOptional),
+		StremioAddon:          valueOr(body.StremioAddon, current.StremioAddon),
 		LoginAttempts:         valueOr(body.LoginAttempts, current.LoginAttempts),
 		TwoStepAdministrators: valueOr(body.TwoStepAdministrators, current.TwoStepAdministrators),
 		InactiveDeviceDays:    valueOr(body.InactiveDeviceDays, current.InactiveDeviceDays),

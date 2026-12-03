@@ -419,7 +419,7 @@ func TestIPTVLinksAreRefusedAtOnce(t *testing.T) {
 	if err != nil || len(links) != 1 {
 		t.Fatalf("links: %+v %v", links, err)
 	}
-	if _, err := s.store.RevokeAppLink(t.Context(), links[0].ID, &alice.ID); err != nil {
+	if _, err := s.store.RevokeAppLink(t.Context(), links[0].ID, accounts.AppLinkIPTV, &alice.ID); err != nil {
 		t.Fatal(err)
 	}
 	if status := playlist(link); status != http.StatusUnauthorized {
@@ -670,7 +670,7 @@ func TestIPTVStreamsEndOnceTheirLinkNoLongerOpens(t *testing.T) {
 		if err != nil || len(links) != 1 {
 			t.Fatalf("links: %+v %v", links, err)
 		}
-		if _, err := s.store.RevokeAppLink(t.Context(), links[0].ID, &revoked.ID); err != nil {
+		if _, err := s.store.RevokeAppLink(t.Context(), links[0].ID, accounts.AppLinkIPTV, &revoked.ID); err != nil {
 			t.Fatal(err)
 		}
 	})

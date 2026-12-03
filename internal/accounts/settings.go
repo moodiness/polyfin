@@ -1758,6 +1758,11 @@ type Settings struct {
 	SpeechKey   string
 	SpeechModel string
 	SpeechJobs  int
+	// StremioAddon lets the users allowed to give Stremio and Nuvio apps an
+	// addon of their titles of Polyfin's own sources, their recordings and
+	// their Live TV channels (see AppLink). Off, no link is made and every
+	// link is refused, without being deleted.
+	StremioAddon bool
 	// LoginAttempts is how many wrong passwords in a row block an account
 	// for LoginBlock; 0 never blocks.
 	LoginAttempts int
@@ -2559,7 +2564,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"provider_admin_claim, provider_admin_value, " +
 	"source_cache_preset, source_cache_days, source_cache_credit_days, " +
 	"preload_next_episodes, preload_episodes, preload_mbps, preload_reserve_gb, preload_whole_files, " +
-	"iptv_playlists, prerolls_optional, speech_url, speech_key, speech_model, speech_jobs"
+	"iptv_playlists, prerolls_optional, speech_url, speech_key, speech_model, speech_jobs, stremio_addon"
 
 // updateSettingsQuery sets every column of settingsColumns, in order.
 var updateSettingsQuery = func() string {
@@ -2634,7 +2639,8 @@ func (settings *Settings) fields() []any {
 		&settings.ProviderCreateAccounts, &settings.ProviderAdminClaim, &settings.ProviderAdminValue,
 		&settings.SourceCachePreset, &settings.SourceCacheDays, &settings.SourceCacheCreditDays,
 		&settings.PreloadNextEpisodes, &settings.PreloadEpisodes, &settings.PreloadMbps, &settings.PreloadReserveGB, &settings.PreloadWholeFiles,
-		&settings.IptvPlaylists, &settings.PrerollsOptional, &settings.SpeechURL, &settings.SpeechKey, &settings.SpeechModel, &settings.SpeechJobs}
+		&settings.IptvPlaylists, &settings.PrerollsOptional, &settings.SpeechURL, &settings.SpeechKey, &settings.SpeechModel, &settings.SpeechJobs,
+		&settings.StremioAddon}
 }
 
 func (s *Store) loadSettings(ctx context.Context) (Settings, error) {

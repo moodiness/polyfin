@@ -92,7 +92,7 @@ func TestAppLinksAreHashedAndRevokedAtOnce(t *testing.T) {
 	if err != nil || found.ID != link.ID || owner.ID != user.ID || found.LastUsedAt == nil || !found.LastUsedAt.Equal(now) {
 		t.Fatalf("by token: %+v %v %v", found, owner.ID, err)
 	}
-	if _, _, err := store.AppLinkByToken(ctx, "stremio", token); !errors.Is(err, ErrAppLinkUnknown) {
+	if _, _, err := store.AppLinkByToken(ctx, AppLinkStremio, token); !errors.Is(err, ErrAppLinkUnknown) {
 		t.Errorf("the link for another kind of routes: %v", err)
 	}
 	// The same ID with another secret is no link.
@@ -104,13 +104,16 @@ func TestAppLinksAreHashedAndRevokedAtOnce(t *testing.T) {
 	if _, _, err := store.AppLinkByToken(ctx, AppLinkIPTV, string(forged)); !errors.Is(err, ErrAppLinkUnknown) {
 		t.Errorf("a forged secret: %v", err)
 	}
-	if _, err := store.RevokeAppLink(ctx, link.ID, &other.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := store.RevokeAppLink(ctx, link.ID, AppLinkIPTV, &other.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("revoked by another user: %v", err)
 	}
 	if links, err := store.AppLinks(ctx, user.ID, AppLinkIPTV); err != nil || len(links) != 1 {
 		t.Fatalf("links: %+v %v", links, err)
 	}
-	if _, err := store.RevokeAppLink(ctx, link.ID, &user.ID); err != nil {
+	if _, err := store.RevokeAppLink(ctx, link.ID, AppLinkStremio, &user.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("revoked as a link of another kind: %v", err)
+	}
+	if _, err := store.RevokeAppLink(ctx, link.ID, AppLinkIPTV, &user.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := store.AppLinkByToken(ctx, AppLinkIPTV, token); !errors.Is(err, ErrAppLinkUnknown) {
@@ -129,7 +132,7 @@ func TestAppLinksAreBounded(t *testing.T) {
 			t.Errorf("name %q: %v", name, err)
 		}
 	}
-	if _, _, err := store.CreateAppLink(ctx, user.ID, "stremio", "Box"); !errors.Is(err, ErrInvalidAppLink) {
+	if _, _, err := store.CreateAppLink(ctx, user.ID, "xtream", "Box"); !errors.Is(err, ErrInvalidAppLink) {
 		t.Errorf("an unknown kind: %v", err)
 	}
 	for range MaxAppLinks {
