@@ -1,6 +1,6 @@
 # Statistics
 
-This page is for administrators, and for users curious about their own viewing. Polyfin follows the playbacks Jellyfin apps report, and keeps a history of the videos played.
+This page is for administrators, and for users curious about their own viewing and listening. Polyfin follows the playbacks Jellyfin apps report, and keeps a history of the videos played and of the songs listened to.
 
 - **System › Statistics** sums the history for administrators.
 - Each user sees their own figures under **My account › Statistics**.
@@ -35,7 +35,7 @@ A playback keeps how it reached its app:
 - DLNA devices report nothing: their playbacks keep how Polyfin serves them.
 - Playbacks kept before Polyfin told the video and the audio apart stay **Conversion**, with no detail.
 
-The history keeps movies, episodes, home videos, Live TV channels, recordings and Replay programmes. Songs and audiobooks are not kept: they only send [notifications](notifications.md#playbacks).
+The history keeps movies, episodes, home videos, Live TV channels, recordings and Replay programmes as playbacks, and songs as listens (see [Listens](#listens)). Audiobooks are not kept: they only send [notifications](notifications.md#playbacks).
 
 ## The history
 
@@ -53,18 +53,48 @@ The bytes sent count from the end of the device's previous playback. So what the
 - A playback the app read from the source itself, without Polyfin, keeps no bytes sent.
 - Neither do the playbacks kept before Polyfin counted them.
 
-Playbacks under way when Polyfin stops are kept, ended at their last report. A deleted user's playbacks are deleted with them.
+Playbacks under way when Polyfin stops are kept, ended at their last report. A deleted user's playbacks and listens are deleted with them.
 
 | Setting | Where | Default | What it does |
 |---|---|---|---|
-| **Keep a playback history** | **Settings › Playback** | on | Turned off, no new playback is kept; those kept stay until they are too old. |
-| **Days to keep playback history** | **Settings › Playback** | 365 | Playbacks that started earlier are deleted, from 1 to 3650 days. |
+| **Keep a playback history** | **Settings › Playback** | on | Turned off, no new playback nor listen is kept; those kept stay until they are too old. |
+| **Days to keep playback history** | **Settings › Playback** | 365 | Playbacks and listens that started earlier are deleted, from 1 to 3650 days. |
 
-The "Clean the playback history" task, under **System › Schedule**, deletes the old playbacks when Polyfin starts, then every 24 hours.
+The "Clean the playback history" task, under **System › Schedule**, deletes the old playbacks and listens when Polyfin starts, then every 24 hours.
+
+<a id="listens"></a>
+
+## Listens
+
+A song counts as listened to by the rule of the scrobbles to Last.fm and ListenBrainz, whether or not the user connected either (see [What is sent and when](tracking.md#what-is-sent-and-when)):
+
+- it played for half its length or for 4 minutes, whichever comes first;
+- a song of 30 seconds or less never counts, and one whose length is unknown counts after 4 minutes;
+- only the time the song played counts: not its pauses, nor a seek forward, and no more than the song moved between two reports;
+- a song played again, or repeated, counts anew.
+
+Each listen is kept once the song stops, with:
+
+- the user;
+- the song, its album and its artists, as they were called then;
+- the app and the device;
+- when it started and ended, and how long it played.
+
+A song a guest plays through a share link is no listen, nor is a podcast's episode, which counts as before Polyfin 0.103.0 (see [Music playback](music.md#playback)). Listens start with Polyfin 0.103.0: the songs played before are not in the history.
+
+Listens make the play count of songs in Jellyfin apps: a song's **PlayCount** counts its listens, its **LastPlayedDate** is when its latest listen started, and a listened song is **Played**. A song started and stopped at once no longer counts a play. This holds with **Keep a playback history** off too: the history then keeps nothing, and the play count still counts.
+
+So the web player's rows of recently and frequently played music fill, from the songs played, latest first or most played first (see [Music playback](music.md#playback)).
+
+**Bounded figures.** Each listen adds to sums kept by user and hour, and by user, month and song, album and artist. The figures of a period are read from the sums of the hours and months it holds whole, and from the listens of its edges only: a year or all the history reads sums, never every listen. A listen counts in the hour it started, which **When music plays** shows.
+
+**Imports.** The server imports of Jellyfin, Emby and Plex bring no songs: these servers keep, per song, a play count and a date, not each listen with its time and length, and their songs have none of the identifiers titles are found by (see [What is imported](moving-to-polyfin.md#what-is-imported)).
 
 ## The Statistics page
 
-**System › Statistics** shows the history for everyone or for one user, over **7 days**, **30 days**, a **Year** or **All** the history:
+**System › Statistics** shows the history for everyone or for one user, over **7 days**, **30 days**, a **Year** or **All** the history. **Videos** shows the playbacks, **Music** the listens.
+
+With **Videos**:
 
 | Part | What it shows |
 |---|---|
@@ -83,23 +113,35 @@ The "Clean the playback history" task, under **System › Schedule**, deletes th
 - The days are counted in UTC, and kept as long as the playbacks (**Days to keep playback history**). Nothing is counted while **Keep a playback history** is off, nor before this version.
 - It is the server's, not a user's: with a user chosen, and under **My account**, it is not shown.
 
-**Export CSV** downloads the playbacks of the period, for everyone or for the user chosen. A period without playbacks shows only that it has none, and **Export CSV** is off.
+**Export CSV** downloads the playbacks and the listens of the period, for everyone or for the user chosen. A listen is of kind `song`, with its `album` and `artists`, the last two columns, and no position. A period without playbacks or listens shows only that it has none, and **Export CSV** is off when it has neither.
+
+With **Music**:
+
+| Part | What it shows |
+|---|---|
+| Totals | **Hours listened**, **Listens**, and for everyone, **Users**. |
+| **Hours listened per day** | Each day's column, split by user. For **All**, **Hours listened per month**. |
+| **Hours listened per user** | Each user's hours and listens, for everyone. |
+| **Most listened artists**, **Most listened albums**, **Most listened songs** | Ten each, by listens, then by time. A song with several artists counts for each of them. A song on no album counts for no album. |
+| **When music plays** | The hours listened at each hour of the week, in the browser's time zone, each listen in the hour it started. |
+| **Recent listens** | The listens themselves: the song, its artists and album, when, by whom, on what. A song opens its page in the web player, while you can still reach it. |
 
 The same history feeds three [notifications](notifications.md):
 
-- the [weekly summary](notifications.md#weekly-summary), once a week: the server's hours watched and its five most played movies and series, or a user's own week;
+- the [weekly summary](notifications.md#weekly-summary), once a week: the server's hours watched and its five most played movies and series, its music listened to and its five most listened artists and songs, or a user's own week;
 - the [month in review](notifications.md#month-in-review): the same over a month;
-- the [year in review](notifications.md#year-in-review): the same over a year, with ten movies and ten series, and the month with the most hours.
+- the [year in review](notifications.md#year-in-review): the same over a year, with ten of each, and the month with the most hours watched.
 
 ## My account
 
-Each user, members too, sees the same figures for their own playbacks under **My account › Statistics**, without the user choice and the parts per user. It shows their recent playbacks, and **Export CSV** downloads their own history.
+Each user, members too, sees the same figures for their own playbacks and listens under **My account › Statistics**, **Videos** and **Music**, without the user choice and the parts per user. It shows their recent playbacks and listens, and **Export CSV** downloads their own history. Their weekly summary, month and year in review tell their own music too.
 
 <a id="compared-with-jellyfin"></a>
 
 **Compared with Jellyfin**
 
 - Jellyfin keeps no playback history of its own: a plugin adds one. Polyfin's is built in, and its API is Polyfin's admin API, not Jellyfin's.
+- Jellyfin counts a song's play as it starts. Polyfin counts it once the song was listened to, as Last.fm does, so that skipped songs do not rise in the rows of frequently played music.
 
 <a id="for-app-developers"></a>
 

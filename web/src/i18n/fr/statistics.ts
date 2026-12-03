@@ -4,7 +4,9 @@ const statistics: typeof en = {
   statistics: {
     title: 'Statistiques',
     description:
-      'Comment le serveur est utilisé\u202f: heures regardées, titres, applis et appareils, et comment les vidéos arrivent aux applis. Les morceaux et les livres audio ne sont pas comptés.',
+      'Comment le serveur est utilisé\u202f: heures regardées et écoutées, titres, morceaux, applis et appareils, et comment les vidéos arrivent aux applis. Les livres audio ne sont pas comptés.',
+    shown: 'Afficher',
+    shownNames: { video: 'Vidéos', music: 'Musique' },
     period: 'Période',
     periods: { '7d': '7 jours', '30d': '30 jours', year: 'Année', all: 'Tout' },
     user: 'Utilisateur',
@@ -16,9 +18,13 @@ const statistics: typeof en = {
       own: 'L’historique de lecture est désactivé sur ce serveur\u202f: les nouvelles lectures ne sont pas comptées.',
     },
     openSettings: 'Ouvrir Paramètres › Lecture',
-    empty: 'Aucune lecture sur cette période',
-    emptyHint:
-      'Les vidéos lues au moins 10 secondes dans une appli Jellyfin apparaissent ici une fois arrêtées.',
+    empty: { video: 'Aucune lecture sur cette période', music: 'Aucune écoute sur cette période' },
+    emptyHint: {
+      video:
+        'Les vidéos lues au moins 10 secondes dans une appli Jellyfin apparaissent ici une fois arrêtées.',
+      music:
+        'Un morceau compte une fois lu la moitié de sa durée ou 4 minutes, comme pour les scrobbles. Les morceaux écoutés apparaissent ici une fois arrêtés.',
+    },
     figures: {
       played: 'Heures regardées',
       plays: 'Lectures',
@@ -69,6 +75,22 @@ const statistics: typeof en = {
     webBrowser: 'navigateur web',
     showMore: 'Afficher plus',
     loadingMore: 'Chargement…',
+    music: {
+      figures: { played: 'Heures écoutées', listens: 'Écoutes' },
+      perDay: 'Heures écoutées par jour',
+      perMonth: 'Heures écoutées par mois',
+      perUser: 'Heures écoutées par utilisateur',
+      artists: 'Artistes les plus écoutés',
+      albums: 'Albums les plus écoutés',
+      songs: 'Morceaux les plus écoutés',
+      hours: 'Quand la musique joue',
+      hoursHelp:
+        'Heures écoutées à chaque heure de la semaine, dans votre fuseau horaire. Chaque morceau compte dans l’heure où il a commencé.',
+      listens: (count: number) => (count <= 1 ? `${count} écoute` : `${count} écoutes`),
+      history: 'Écoutes récentes',
+      historyEmpty: 'Aucune écoute sur cette période.',
+      columns: { played: 'Durée écoutée' },
+    },
   },
 }
 

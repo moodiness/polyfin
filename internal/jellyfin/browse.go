@@ -712,6 +712,9 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 	if h.playlistListing(w, r, user, parent, hasParent, start, limit) {
 		return
 	}
+	if h.playedMusicListing(w, r, user, parent, hasParent, start, limit) {
+		return
+	}
 	if h.musicListing(w, r, user, parent, hasParent, start, limit) {
 		return
 	}

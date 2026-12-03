@@ -288,15 +288,17 @@ func TestEclipseAddonPlaysInJellyfinMusicApps(t *testing.T) {
 		t.Errorf("an expired stream was not renewed: %d requests", addon.streams.Load()-before)
 	}
 
-	// Reports update the user's data and the activity log.
+	// Reports go to the activity log; a song's plays are its listens alone
+	// (see Listened), which a song of 10 seconds never is: its start and
+	// stop leave the user's data as it was.
 	report := map[string]any{"ItemId": song, "MediaSourceId": song, "PositionTicks": 0}
 	s.call(http.MethodPost, "/Sessions/Playing", app("web", token), report)
 	report["PositionTicks"] = 60_000_000
 	s.call(http.MethodPost, "/Sessions/Playing/Stopped", app("web", token), report)
 	var data UserItemData
 	s.get(t, "/UserItems/"+song+"/UserData", token, &data)
-	if !data.Played || data.PlayCount != 1 || data.PlaybackPositionTicks != 0 {
-		t.Errorf("user data after playing a song: %+v", data)
+	if data.Played || data.PlayCount != 0 || data.LastPlayedDate != nil {
+		t.Errorf("user data after playing a song of 10 seconds: %+v", data)
 	}
 	entries, err := s.activity.Entries(t.Context(), activity.Query{})
 	if err != nil || !strings.Contains(fmt.Sprint(entries), "Tone Quartet - First Light") {

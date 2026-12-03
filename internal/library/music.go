@@ -344,6 +344,7 @@ func musicItem(r record, artwork, albumArt string) Item {
 		item.Album = e.Album
 		item.Lyrics = e.Lyrics
 		item.NormalizationGain = e.Gain
+		item.Podcast = e.Content == eclipse.ContentPodcast
 		if ref := e.albumRef(addon); ref != "" {
 			item.AlbumID = itemID(ref)
 			item.AlbumPoster = albumArt

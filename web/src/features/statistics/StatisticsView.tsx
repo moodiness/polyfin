@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { ChartBarIcon, DownloadSimpleIcon } from '@phosphor-icons/react'
+import { ChartBarIcon, DownloadSimpleIcon, MusicNotesIcon } from '@phosphor-icons/react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import {
   fetchHistory,
+  fetchMusicStatistics,
   fetchStatistics,
   fetchStatus,
   fetchUsers,
@@ -46,17 +47,22 @@ import {
   Skeleton,
   SkeletonRows,
 } from '@/ui'
-import { BarList, HourGrid, MethodShare, seriesColor, TimeChart, type TimeColumn } from './charts'
+import { BarList, HourGrid, MethodShare, seriesColor, TimeChart, timeColumns } from './charts'
+import { ListenHistory, MusicFigures } from './MusicStatistics'
 
 const historyPage = 20
 
+/** What the page shows: the videos played, or the songs listened to. */
+type Shown = 'video' | 'music'
+
 /**
- * The statistics of a period, its playbacks, and its CSV: everyone's, or one user's, for an
- * administrator (`server`), the signed-in user's (`own`).
+ * The statistics of a period, its playbacks or listens, and its CSV: everyone's, or one user's, for
+ * an administrator (`server`), the signed-in user's (`own`).
  */
 export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
   const { t } = useI18n()
   const text = t.statistics
+  const [shown, setShown] = useState<Shown>('video')
   const [period, setPeriod] = useState<StatisticsPeriod>('30d')
   const [user, setUser] = useState('')
   const query: PlaybacksQuery = { period, ...(user ? { user } : {}) }
@@ -65,17 +71,36 @@ export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
     queryFn: ({ signal }) => fetchStatistics(scope, query, signal),
     placeholderData: (previous) => previous,
   })
+  // The music's figures are read when Music shows, or when the period has no playback: the CSV
+  // then needs to know whether it holds listens.
+  const music = useQuery({
+    queryKey: queryKeys.musicStatistics(scope, query),
+    queryFn: ({ signal }) => fetchMusicStatistics(scope, query, signal),
+    placeholderData: (previous) => previous,
+    enabled: shown === 'music' || statistics.data?.plays === 0,
+  })
   const users = useQuery({
     queryKey: queryKeys.users,
     queryFn: ({ signal }) => fetchUsers(signal),
     enabled: scope === 'server',
   })
-  // A period without playbacks says so once: no export of nothing, no second empty list.
-  const nothing = statistics.data?.plays === 0
+  const current = shown === 'video' ? statistics : music
+  // A period without playbacks nor listens says so once: no export of nothing.
+  const nothing = statistics.data?.plays === 0 && music.data?.listens === 0
+  const empty = shown === 'video' ? statistics.data?.plays === 0 : music.data?.listens === 0
 
   return (
     <>
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <Segmented
+          label={text.shown}
+          value={shown}
+          onChange={setShown}
+          options={(['video', 'music'] as const).map((value) => ({
+            value,
+            label: text.shownNames[value],
+          }))}
+        />
         <Segmented
           label={text.period}
           value={period}
@@ -109,7 +134,7 @@ export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
           </ExternalButtonLink>
         )}
       </div>
-      {statistics.data && !statistics.data.historyEnabled && (
+      {current.data && !current.data.historyEnabled && (
         <Notice
           tone="warn"
           action={
@@ -123,24 +148,33 @@ export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
           {text.historyOff[scope]}
         </Notice>
       )}
-      {statistics.isPending ? (
+      {current.isPending ? (
         <div role="status" aria-label={t.common.loading} className="grid gap-2.5 sm:grid-cols-3">
           {[0, 1, 2].map((index) => (
             <Skeleton key={index} className="h-[5.75rem] rounded-row" />
           ))}
         </div>
-      ) : statistics.isError ? (
-        <InlineError onRetry={() => void statistics.refetch()} retrying={statistics.isFetching}>
-          {errorMessage(t, statistics.error)}
+      ) : current.isError ? (
+        <InlineError onRetry={() => void current.refetch()} retrying={current.isFetching}>
+          {errorMessage(t, current.error)}
         </InlineError>
-      ) : statistics.data.plays === 0 ? (
-        <EmptyState icon={ChartBarIcon} title={text.empty}>
-          {text.emptyHint}
+      ) : empty ? (
+        <EmptyState
+          icon={shown === 'video' ? ChartBarIcon : MusicNotesIcon}
+          title={text.empty[shown]}
+        >
+          {text.emptyHint[shown]}
         </EmptyState>
-      ) : (
+      ) : shown === 'video' && statistics.data ? (
         <Figures scope={scope} statistics={statistics.data} />
+      ) : (
+        music.data && <MusicFigures scope={scope} statistics={music.data} />
       )}
-      <History scope={scope} query={query} hideEmpty={nothing} />
+      {shown === 'video' ? (
+        <History scope={scope} query={query} hideEmpty={empty} />
+      ) : (
+        <ListenHistory scope={scope} query={query} hideEmpty={empty} />
+      )}
     </>
   )
 }
@@ -267,46 +301,6 @@ function Figures({ scope, statistics }: { scope: StatisticsScope; statistics: St
       </Block>
     </>
   )
-}
-
-/** A local date as YYYY-MM-DD, as the server names days in the browser's time zone. */
-function dayKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
-
-/**
- * Every day of the period, or every month since the first playback, with what each user played
- * in it: days without playbacks show as empty columns.
- */
-function timeColumns(
-  statistics: Statistics,
-  colors: Map<string, number>,
-  language: string,
-): TimeColumn[] {
-  const monthly = statistics.unit === 'month'
-  const format = new Intl.DateTimeFormat(
-    language,
-    monthly ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' },
-  )
-  const byKey = new Map(statistics.buckets.map((bucket) => [bucket.start, bucket]))
-  const first = statistics.since
-    ? new Date(statistics.since)
-    : new Date(`${statistics.buckets[0]?.start ?? dayKey(new Date())}T00:00:00`)
-  const day = new Date(first.getFullYear(), first.getMonth(), monthly ? 1 : first.getDate())
-  const columns: TimeColumn[] = []
-  for (const end = new Date(); day <= end;) {
-    const key = dayKey(day)
-    const bucket = byKey.get(key)
-    columns.push({
-      key,
-      label: format.format(day),
-      played: bucket?.played ?? 0,
-      parts: (bucket?.users ?? []).map((u) => ({ index: colors.get(u.id) ?? 0, played: u.played })),
-    })
-    if (monthly) day.setMonth(day.getMonth() + 1)
-    else day.setDate(day.getDate() + 1)
-  }
-  return columns
 }
 
 /**

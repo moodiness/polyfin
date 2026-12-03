@@ -193,12 +193,13 @@ func (h *Handler) beginDLNA(ctx context.Context, play dlna.Play, version account
 
 // reachedDLNA notes how far the device read a playback, reports it, and
 // marks the title played once past Marked played after (%), while Mark
-// played what DLNA devices play is on.
+// played what DLNA devices play is on; a song's plays are its listens
+// alone.
 func (h *Handler) reachedDLNA(ctx context.Context, current *dlnaPlay, position time.Duration) {
 	settings := h.Accounts.Settings()
 	h.dlna.mu.Lock()
 	current.position = max(current.position, min(position, max(current.runtime, position)))
-	mark := settings.DLNAMarkPlayed && !current.marked && current.runtime > 0 &&
+	mark := settings.DLNAMarkPlayed && !listenedTo(current.item) && !current.marked && current.runtime > 0 &&
 		userdata.Thresholds{Resume: settings.ResumePercent, Played: settings.PlayedPercent}.Reaches(current.position, current.runtime)
 	if mark {
 		current.marked = true

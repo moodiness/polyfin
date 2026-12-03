@@ -552,3 +552,60 @@ func TestWeeklySummaryEmail(t *testing.T) {
 		t.Errorf("HTML does not escape names: %q", page)
 	}
 }
+
+// The week tells the music listened to: how long and how many songs, and
+// the artists and songs listened to most, the server's and each user's
+// own; a user who only listened to music has a week to tell. An email
+// lists them in the server language.
+func TestWeeklySummaryTellsTheMusicListenedTo(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	sink := newSMTPSink(t, false, "PLAIN LOGIN")
+	h.useSMTP(t, sink, sink.password)
+	settings := h.store.Settings()
+	settings.ServerName = "Home"
+	if _, err := h.store.UpdateSettings(t.Context(), settings); err != nil {
+		t.Fatal(err)
+	}
+	history := plays.NewHistory(h.db, h.store.Settings, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h.Service.history = history
+	h.add(t, nil, h.webhook("/server", WeeklySummary))
+	h.add(t, &h.member, h.webhook("/member", WeeklySummary))
+	h.add(t, &h.member, Draft{Kind: Email, Name: new("Inbox"), Address: new("sam@example.org"), Events: []string{WeeklySummary}})
+	listen := func(user accounts.User, song byte, name, artist string, ago time.Duration) {
+		started := time.Now().Add(-ago)
+		history.RecordListen(t.Context(), plays.Listen{User: user.ID, Song: accounts.ID{0x80, song}, Name: name,
+			Artists: []plays.Artist{{ID: accounts.ID{0x90, song % 2}, Name: artist}}, Started: started, Ended: started.Add(4 * time.Minute),
+			Played: 4 * time.Minute})
+	}
+	listen(h.member, 2, "Low Tide", "Sine Quartet", 2*time.Hour)
+	listen(h.member, 2, "Low Tide", "Sine Quartet", 3*time.Hour)
+	listen(h.admin, 1, "First Light", "Amber Club", time.Hour)
+	listen(h.member, 4, "Old Song", "Sine Quartet", 9*24*time.Hour)
+	if err := h.SendSummary(t.Context(), WeeklySummary); err != nil {
+		t.Fatal(err)
+	}
+	server, member := h.targets.wait(t, "/server", 1)[0], h.targets.wait(t, "/member", 1)[0]
+	sum := summary(t, server)
+	music, _ := sum["music"].(map[string]any)
+	if music["listens"] != 3.0 || music["played"] != 720.0 || strings.Join(names(music["artists"]), ", ") != "Sine Quartet, Amber Club" ||
+		strings.Join(names(music["songs"]), ", ") != "Low Tide, First Light" {
+		t.Errorf("the server's music: %v", music)
+	}
+	for _, line := range []string{"Nothing was watched.", "12 minutes of music, 3 listens.", "Artists: Sine Quartet, Amber Club."} {
+		if !strings.Contains(server.body["message"].(string), line) {
+			t.Errorf("the server's message lacks %q: %q", line, server.body["message"])
+		}
+	}
+	mine, _ := summary(t, member)["music"].(map[string]any)
+	if mine["listens"] != 2.0 || strings.Join(names(mine["songs"]), ", ") != "Low Tide" {
+		t.Errorf("the member's music: %v", mine)
+	}
+	_, parts := mailParts(t, sink.wait(1)[0].data)
+	for _, want := range []string{"8 minutes of music, 2 listens.", "Artists listened to\n- Sine Quartet · 8 minutes, 2 listens",
+		"Songs listened to\n- Low Tide · Sine Quartet · 8 minutes, 2 listens"} {
+		if !strings.Contains(parts["text/plain"], want) {
+			t.Errorf("the member's email lacks %q: %q", want, parts["text/plain"])
+		}
+	}
+}

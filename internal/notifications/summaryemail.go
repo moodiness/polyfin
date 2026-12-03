@@ -18,7 +18,7 @@ var summaryHTML = template.Must(template.New("summary").Parse(`<!DOCTYPE html>
 <head><meta charset="utf-8"><title>{{.Title}}</title></head>
 <body style="font-family: system-ui, sans-serif; color: #1f2328;">
 <h1 style="font-size: 18px;">{{.Title}}</h1>
-<p>{{.Period}}<br><strong>{{.Played}}</strong></p>
+<p>{{.Period}}<br><strong>{{.Played}}</strong>{{if .Music}}<br><strong>{{.Music}}</strong>{{end}}</p>
 {{range .Sections}}<h2 style="font-size: 15px; margin: 20px 0 6px;">{{.Heading}}</h2>
 <ul style="margin: 0; padding-left: 20px;">
 {{range .Items}}<li>{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{if .Detail}} <span style="color: #6b7280;">· {{.Detail}}</span>{{end}}</li>
@@ -63,12 +63,30 @@ func (s *Service) summaryEmail(page *bytes.Buffer, language string, ev Event, fo
 		}
 		sections = append(sections, section)
 	}
+	listened := func(heading string, list []SummaryMusicItem) {
+		if len(list) == 0 {
+			return
+		}
+		section := summarySection{Heading: heading}
+		for _, m := range list {
+			detail := s.duration(m.Played) + ", " + s.listensText(m.Listens)
+			if m.Detail != "" {
+				detail = m.Detail + " · " + detail
+			}
+			section.Items = append(section.Items, summaryItem{Name: m.Name, URL: s.itemLink(m.ID), Detail: detail})
+		}
+		sections = append(sections, section)
+	}
 	if user {
 		titles(s.phrase(i18n.Text{"Movies watched", "Films regardés", "Geschaute Filme", "Películas vistas", "Film visti", "Filmes assistidos"}), sum.Movies)
 		titles(s.phrase(i18n.Text{"Series watched", "Séries regardées", "Geschaute Serien", "Series vistas", "Serie TV viste", "Séries assistidas"}), sum.Series)
+		listened(s.phrase(i18n.Text{"Artists listened to", "Artistes écoutés", "Gehörte Künstler", "Artistas escuchados", "Artisti ascoltati", "Artistas ouvidos"}), sum.Music.Artists)
+		listened(s.phrase(i18n.Text{"Songs listened to", "Morceaux écoutés", "Gehörte Songs", "Canciones escuchadas", "Brani ascoltati", "Músicas ouvidas"}), sum.Music.Songs)
 	} else {
 		titles(s.phrase(i18n.Text{"Most watched movies", "Films les plus regardés", "Meistgesehene Filme", "Películas más vistas", "Film più visti", "Filmes mais assistidos"}), sum.Movies)
 		titles(s.phrase(i18n.Text{"Most watched series", "Séries les plus regardées", "Meistgesehene Serien", "Series más vistas", "Serie TV più viste", "Séries mais assistidas"}), sum.Series)
+		listened(s.phrase(i18n.Text{"Most listened artists", "Artistes les plus écoutés", "Meistgehörte Künstler", "Artistas más escuchados", "Artisti più ascoltati", "Artistas mais ouvidos"}), sum.Music.Artists)
+		listened(s.phrase(i18n.Text{"Most listened songs", "Morceaux les plus écoutés", "Meistgehörte Songs", "Canciones más escuchadas", "Brani più ascoltati", "Músicas mais ouvidas"}), sum.Music.Songs)
 	}
 	if sum.TopMonth != nil {
 		sections = append(sections, summarySection{Heading: s.phrase(i18n.Text{"Most watched month", "Mois le plus regardé", "Meistgesehener Monat", "Mes con más visionado", "Mese più visto", "Mês mais assistido"}),
@@ -135,13 +153,20 @@ func (s *Service) summaryEmail(page *bytes.Buffer, language string, ev Event, fo
 		url = *ev.URL
 	}
 	open := s.phrase(i18n.Text{"Open the statistics", "Ouvrir les statistiques", "Statistiken öffnen", "Abrir las estadísticas", "Apri le statistiche", "Abrir as estatísticas"})
+	music := ""
+	if sum.Music.Listens > 0 {
+		music = s.musicLine(sum)
+	}
 	if err := summaryHTML.Execute(page, map[string]any{"Language": language, "Title": ev.Title, "Period": s.periodLine(ev.Type, sum),
-		"Played": s.playedLine(sum), "Sections": sections, "URL": url, "Open": open, "Footer": footer}); err != nil {
+		"Played": s.playedLine(sum), "Music": music, "Sections": sections, "URL": url, "Open": open, "Footer": footer}); err != nil {
 		return "", err
 	}
 
 	var text strings.Builder
 	text.WriteString(s.periodLine(ev.Type, sum) + "\n" + s.playedLine(sum) + "\n")
+	if music != "" {
+		text.WriteString(music + "\n")
+	}
 	for _, section := range sections {
 		text.WriteString("\n" + section.Heading + "\n")
 		for _, item := range section.Items {

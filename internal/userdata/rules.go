@@ -152,6 +152,18 @@ func (d *Data) Finish(now time.Time) {
 	d.LastPlayed = &now
 }
 
+// Listen records a listen of a song that started at at, as the music
+// history counts it (see plays.Listened): one more play, played, dated at
+// unless a later play dated it.
+func (d *Data) Listen(at time.Time) {
+	d.Position = 0
+	d.Played = true
+	d.PlayCount++
+	if d.LastPlayed == nil || at.After(*d.LastPlayed) {
+		d.LastPlayed = new(at.UTC())
+	}
+}
+
 // MarkPlayed marks the item played, as a user does from an app, and drops
 // its resume point. A mark dated when the user says they played the item
 // counts one more play on that date. An undated mark counts a play only if

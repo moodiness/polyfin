@@ -229,8 +229,11 @@ func (h *Handler) itemData(ctx context.Context, user accounts.User, item library
 // stored names an item for the user data store: episodes name their series
 // and season.
 func stored(item library.Item) userdata.Item {
-	if item.Kind == library.KindEpisode {
+	switch item.Kind {
+	case library.KindEpisode:
 		return userdata.Item{ID: item.ID, Series: item.SeriesID, Season: item.SeasonID}
+	case library.KindTrack:
+		return userdata.Item{ID: item.ID, Song: true}
 	}
 	return userdata.Item{ID: item.ID}
 }
@@ -587,8 +590,9 @@ var savedReasons = map[playbackEvent]string{
 // as Jellyfin does: a start counts a play, positions move the resume point
 // or mark the title played, and a stop without a position plays it
 // through. Beyond Jellyfin, an episode stopped in its end credits is
-// played too. playing is what the device was known to play before the
-// report.
+// played too, and a song's plays are its listens alone (see Listened),
+// but for a podcast's episode, which is no listen.
+// playing is what the device was known to play before the report.
 // Every report, channels' too, goes to the playbacks Polyfin follows.
 func (h *Handler) track(ctx context.Context, user accounts.User, device accounts.Device, event playbackEvent, state playback.PlayState, positionKnown bool, playing playback.NowPlaying) {
 	deviceID := device.ID
@@ -609,7 +613,15 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 		}
 		return
 	}
-	h.followPlayback(user, device, event, state, positionKnown, playing, item)
+	starts := event == playbackStarted || playing.Item != id
+	// A song's length tells whether it played long enough to be listened
+	// to (see plays.Listened).
+	var runtime time.Duration
+	measured := item.Kind == library.KindTrack
+	if measured {
+		runtime = h.playedRuntime(ctx, user, item, mediaSource, starts)
+	}
+	h.followPlayback(user, device, event, state, positionKnown, playing, item, runtime)
 	// Channels, and videos that play live, have no user data, nor a place
 	// in the activity log; nothing is read from their streams for
 	// thumbnails or speech.
@@ -623,7 +635,9 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 		h.rememberTracks(ctx, user, item, state, mediaSource)
 	}
 	h.recordPlayback(ctx, user, device.DeviceName, event, item)
-	runtime := h.playedRuntime(ctx, user, item, mediaSource, event == playbackStarted || playing.Item != id)
+	if !measured {
+		runtime = h.playedRuntime(ctx, user, item, mediaSource, starts)
+	}
 	// Videos prepare the next episode near the end, make thumbnails and
 	// find their speech, and local episodes without an intro or credits
 	// have them looked for in their season's audio; tracks prepare the next
@@ -654,31 +668,35 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 	if event == playbackStopped && positionKnown {
 		credits = h.creditsStart(ctx, user, item, mediaSource, runtime, thresholds)
 	}
-	saved, err := h.UserData.Change(ctx, user.ID, []userdata.Item{stored(item)}, func(d *userdata.Data) {
-		switch {
-		case event == playbackStarted:
-			// Songs keep no resume point; videos and audiobooks do.
-			d.Start(now, !song(item.Kind))
-		case positionKnown && song(item.Kind):
-			d.Reached(d.ReachSong(state.Position, runtime, thresholds), now)
-		case positionKnown && item.Kind == library.KindAudiobook:
-			d.Reached(d.ReachAudiobook(state.Position, runtime), now)
-		case positionKnown:
-			d.Reached(d.ReachCredits(state.Position, runtime, credits, thresholds), now)
-		case event == playbackStopped:
-			d.Finish(now)
+	// A song's plays are its listens, which Listened counts as it stops.
+	if !listenedTo(item) {
+		saved, err := h.UserData.Change(ctx, user.ID, []userdata.Item{stored(item)}, func(d *userdata.Data) {
+			switch {
+			case event == playbackStarted:
+				// Podcasts' episodes and theme songs keep no resume point;
+				// videos and audiobooks do.
+				d.Start(now, !song(item.Kind))
+			case positionKnown && song(item.Kind):
+				d.Reached(d.ReachSong(state.Position, runtime, thresholds), now)
+			case positionKnown && item.Kind == library.KindAudiobook:
+				d.Reached(d.ReachAudiobook(state.Position, runtime), now)
+			case positionKnown:
+				d.Reached(d.ReachCredits(state.Position, runtime, credits, thresholds), now)
+			case event == playbackStopped:
+				d.Finish(now)
+			}
+		})
+		if err != nil {
+			h.Logger.Warn("A playback report could not be recorded", "error", err)
+			return
 		}
-	})
-	if err != nil {
-		h.Logger.Warn("A playback report could not be recorded", "error", err)
-		return
+		// Like Jellyfin, apps are not told of every position a player
+		// reports: starts and stops are enough for what they show.
+		if event != playbackProgressed {
+			h.userDataChanged(user, []library.Item{item})
+		}
+		h.userDataSaved(user, []library.Item{item}, saved, savedReasons[event])
 	}
-	// Like Jellyfin, apps are not told of every position a player reports:
-	// starts and stops are enough for what they show.
-	if event != playbackProgressed {
-		h.userDataChanged(user, []library.Item{item})
-	}
-	h.userDataSaved(user, []library.Item{item}, saved, savedReasons[event])
 	if h.Trackers != nil && (item.Kind == library.KindMovie || item.Kind == library.KindEpisode) {
 		h.Trackers.Playback(user.ID, trackers.Playback{
 			Event:         trackedEvents[event],

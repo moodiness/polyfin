@@ -54,9 +54,12 @@ func (d Data) Likes() *bool {
 }
 
 // Item names an item whose data changes. Episodes name their series and
-// season, which count their played episodes.
+// season, which count their played episodes; Song marks a song, so that
+// the songs a user played are listed by the date and the count of their
+// plays alone (see library.Service.PlayedSongs).
 type Item struct {
 	ID, Series, Season accounts.ID
+	Song               bool
 }
 
 // Why a user's data was saved, by the names Jellyfin gives its save
@@ -334,8 +337,9 @@ func (s *Store) ChangeEach(ctx context.Context, user accounts.ID, items []Item, 
 	ids := make([]accounts.ID, len(items))
 	series := make([]pgtype.UUID, len(items))
 	seasons := make([]pgtype.UUID, len(items))
+	songs := make([]bool, len(items))
 	for i, item := range items {
-		ids[i], series[i], seasons[i] = item.ID, optionalID(item.Series), optionalID(item.Season)
+		ids[i], series[i], seasons[i], songs[i] = item.ID, optionalID(item.Series), optionalID(item.Season), item.Song
 	}
 	var result []Data
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -343,13 +347,15 @@ func (s *Store) ChangeEach(ctx context.Context, user accounts.ID, items []Item, 
 		// wait for each other below. Neither statement rewrites a row whose
 		// values stay the same: imports and app connections re-apply whole
 		// histories, mostly unchanged.
-		if _, err := tx.Exec(ctx, `INSERT INTO user_data (user_id, item_id, series_id, season_id)
-			SELECT $1, * FROM unnest($2::uuid[], $3::uuid[], $4::uuid[])
+		if _, err := tx.Exec(ctx, `INSERT INTO user_data (user_id, item_id, series_id, season_id, song)
+			SELECT $1, * FROM unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::bool[])
 			ON CONFLICT (user_id, item_id) DO UPDATE
-			SET series_id = coalesce(excluded.series_id, user_data.series_id), season_id = coalesce(excluded.season_id, user_data.season_id)
+			SET series_id = coalesce(excluded.series_id, user_data.series_id), season_id = coalesce(excluded.season_id, user_data.season_id),
+				song = user_data.song OR excluded.song
 			WHERE excluded.series_id IS NOT NULL AND excluded.series_id IS DISTINCT FROM user_data.series_id
-				OR excluded.season_id IS NOT NULL AND excluded.season_id IS DISTINCT FROM user_data.season_id`,
-			user, ids, series, seasons); err != nil {
+				OR excluded.season_id IS NOT NULL AND excluded.season_id IS DISTINCT FROM user_data.season_id
+				OR excluded.song AND NOT user_data.song`,
+			user, ids, series, seasons, songs); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, "SELECT "+columns+" FROM user_data WHERE user_id = $1 AND item_id = ANY($2) FOR UPDATE", user, ids)

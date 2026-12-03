@@ -210,7 +210,8 @@ type Item struct {
 	// music folder has lyrics of its own (see Service.TrackLyrics), and
 	// NormalizationGain is a local track's or album's gain, in dB (see
 	// package loudness), nil while unknown; music addons' come from
-	// loudness.Service.
+	// loudness.Service. Podcast tells a track that is a podcast's episode,
+	// which plays as a song but counts no listen.
 	Album             string
 	AlbumID           accounts.ID
 	AlbumPoster       string
@@ -221,6 +222,7 @@ type Item struct {
 	ISRC              string
 	Lyrics            bool
 	NormalizationGain *float64
+	Podcast           bool
 	// Container is a track's format, as its addon labels it, until its
 	// stream is known.
 	Container string

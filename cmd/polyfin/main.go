@@ -678,6 +678,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	var notifier *notifications.Service
 	var breaks *commercials.Service
 	var playbacks *plays.Tracker
+	var jellyfinAPI *jellyfin.Handler
 	recorder := recordings.New(recordings.Config{DB: pool, Folder: func() string { return store.Settings().RecordingsDir(cfg.DataDir) },
 		Guide: lib, Recorder: player, Users: store, Logger: logger,
 		Ended: func(ctx context.Context, ended recordings.Ended) {
@@ -801,11 +802,17 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	store.OnDelete(fromApps.Leaving)
 	store.OnDelete(fromLetterboxd.Leaving)
 	// The playbacks apps report are followed: the history keeps the videos
-	// that stop, and the notifications, made below, tell every change.
+	// that stop and the songs listened to, which count in the user's data
+	// as Jellyfin apps read it (made below), and the notifications, made
+	// below, tell every change.
 	history := plays.NewHistory(pool, store.Settings, logger)
 	registerPlaybackHistoryTask(registry, history, logger)
 	playbacks = plays.NewTracker(func(c plays.Change) {
 		history.Record(context.Background(), c)
+		if listen, ok := plays.ListenOf(c); ok {
+			history.RecordListen(context.Background(), listen)
+			jellyfinAPI.Listened(context.Background(), listen)
+		}
 		notifier.Playback(c)
 	})
 	// What the server receives from sources is kept by day for the
@@ -829,7 +836,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	registerTasteTask(registry, tastes)
 	// What Moonfin's apps sync, and the administrator's defaults for them.
 	moonfinStore := moonfin.New(pool)
-	jellyfinAPI := jellyfin.New(jellyfin.Options{
+	jellyfinAPI = jellyfin.New(jellyfin.Options{
 		Moonfin:          moonfinStore,
 		PolyfinVersion:   version,
 		ServerID:         serverID,
@@ -1162,6 +1169,10 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	// The addons stored before Polyfin kept their configure hint have it
 	// read, one at a time, so that Configure shows on their page.
 	go lib.ReadConfigureHints(ctx)
+	// The songs of the user data kept before the music history are
+	// marked, a batch at a time, so that the rows of played songs read
+	// them in order; until then they list as before.
+	go lib.MarkSongs(ctx)
 	// The descriptions of IPTV sources' titles an administrator asked for
 	// go on, and so do those of the sources that describe their titles
 	// after each download.

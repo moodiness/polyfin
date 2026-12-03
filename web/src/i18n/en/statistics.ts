@@ -3,7 +3,9 @@ const statistics = {
   statistics: {
     title: 'Statistics',
     description:
-      'How the server is used: hours watched, the titles, apps and devices, and how videos reach the apps. Songs and audiobooks are not counted.',
+      'How the server is used: hours watched and listened, the titles, songs, apps and devices, and how videos reach the apps. Audiobooks are not counted.',
+    shown: 'Show',
+    shownNames: { video: 'Videos', music: 'Music' },
     period: 'Period',
     periods: { '7d': '7 days', '30d': '30 days', year: 'Year', all: 'All' },
     user: 'User',
@@ -14,8 +16,12 @@ const statistics = {
       own: 'The playback history is off on this server: new playbacks are not counted.',
     },
     openSettings: 'Open Settings › Playback',
-    empty: 'No playback in this period',
-    emptyHint: 'Videos played for at least 10 seconds in a Jellyfin app show here once they stop.',
+    empty: { video: 'No playback in this period', music: 'No listen in this period' },
+    emptyHint: {
+      video: 'Videos played for at least 10 seconds in a Jellyfin app show here once they stop.',
+      music:
+        'A song counts once it played for half its length or 4 minutes, as for scrobbles. Songs listened to show here once they stop.',
+    },
     figures: {
       played: 'Hours watched',
       plays: 'Playbacks',
@@ -67,6 +73,23 @@ const statistics = {
     webBrowser: 'Web browser',
     showMore: 'Show more',
     loadingMore: 'Loading…',
+    /** The songs listened to. */
+    music: {
+      figures: { played: 'Hours listened', listens: 'Listens' },
+      perDay: 'Hours listened per day',
+      perMonth: 'Hours listened per month',
+      perUser: 'Hours listened per user',
+      artists: 'Most listened artists',
+      albums: 'Most listened albums',
+      songs: 'Most listened songs',
+      hours: 'When music plays',
+      hoursHelp:
+        'Hours listened at each hour of the week, in your time zone. Each song counts in the hour it started.',
+      listens: (count: number) => (count === 1 ? '1 listen' : `${count} listens`),
+      history: 'Recent listens',
+      historyEmpty: 'No listen in this period.',
+      columns: { played: 'Listened' },
+    },
   },
 }
 

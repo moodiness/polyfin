@@ -63,7 +63,8 @@ var summaryNames = map[string]string{WeeklySummary: "weekly summary", MonthlySum
 // tells the Users who joined through an invite, the titles Added to the
 // local folders, AddedFiles counting their files, and, but for a year, the
 // Problems System › Health found; a user's leaves them empty. A year tells
-// its TopMonth, the month played longest in.
+// its TopMonth, the month played longest in. Music tells the songs
+// listened to.
 type SummaryJSON struct {
 	Scope       string               `json:"scope"`
 	Start       time.Time            `json:"start"`
@@ -72,6 +73,7 @@ type SummaryJSON struct {
 	Played      int64                `json:"played"`
 	Movies      []SummaryTitleJSON   `json:"movies"`
 	Series      []SummaryTitleJSON   `json:"series"`
+	Music       SummaryMusicJSON     `json:"music"`
 	NewEpisodes int                  `json:"newEpisodes"`
 	Episodes    []SummaryEpisodeJSON `json:"episodes"`
 	Users       []JoinedJSON         `json:"users"`
@@ -79,6 +81,27 @@ type SummaryJSON struct {
 	Added       []AddedJSON          `json:"added"`
 	Problems    []FoundProblemJSON   `json:"problems"`
 	TopMonth    *SummaryMonthJSON    `json:"topMonth,omitempty"`
+}
+
+// SummaryMusicJSON is the music of a summary: how many songs were listened
+// to (see plays.Listened) and how long, in seconds, and the Artists and
+// Songs listened to most, as many as its movies.
+type SummaryMusicJSON struct {
+	Listens int                `json:"listens"`
+	Played  int64              `json:"played"`
+	Artists []SummaryMusicItem `json:"artists"`
+	Songs   []SummaryMusicItem `json:"songs"`
+}
+
+// SummaryMusicItem is an artist or a song listened to: its item as Jellyfin
+// apps know it, its name, a song's artists as Detail, how many times it
+// was listened to and how long, in seconds.
+type SummaryMusicItem struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Detail  string `json:"detail,omitempty"`
+	Listens int    `json:"listens"`
+	Played  int64  `json:"played"`
 }
 
 // SummaryMonthJSON is a month of a year in review, as YYYY-MM in the
@@ -142,7 +165,8 @@ type FoundProblemJSON struct {
 
 // empty reports whether the summary has nothing to tell.
 func (sum SummaryJSON) empty() bool {
-	return sum.Plays == 0 && sum.NewEpisodes == 0 && len(sum.Users) == 0 && sum.AddedFiles == 0 && len(sum.Problems) == 0
+	return sum.Plays == 0 && sum.Music.Listens == 0 && sum.NewEpisodes == 0 && len(sum.Users) == 0 && sum.AddedFiles == 0 &&
+		len(sum.Problems) == 0
 }
 
 // summaryDue is the end of the last week due at now: the latest day and
@@ -491,11 +515,12 @@ func (s *Service) userSummary(ctx context.Context, event string, user accounts.U
 // empty, never null.
 func newSummary(scope string, start, end time.Time) SummaryJSON {
 	return SummaryJSON{Scope: scope, Start: start.UTC(), End: end.UTC(), Movies: []SummaryTitleJSON{}, Series: []SummaryTitleJSON{},
+		Music:    SummaryMusicJSON{Artists: []SummaryMusicItem{}, Songs: []SummaryMusicItem{}},
 		Episodes: []SummaryEpisodeJSON{}, Users: []JoinedJSON{}, Added: []AddedJSON{}, Problems: []FoundProblemJSON{}}
 }
 
 // summarizePlays adds the playbacks f selects to sum, with the top movies
-// and series.
+// and series, and the listens, with the top artists and songs.
 func (s *Service) summarizePlays(ctx context.Context, sum *SummaryJSON, f plays.Filter, top int) error {
 	if s.history == nil {
 		return nil
@@ -513,6 +538,20 @@ func (s *Service) summarizePlays(ctx context.Context, sum *SummaryJSON, f plays.
 		return result
 	}
 	sum.Movies, sum.Series = titles(played.Movies), titles(played.Series)
+	music, err := s.history.MusicSummary(ctx, f, top)
+	if err != nil {
+		return err
+	}
+	sum.Music.Listens, sum.Music.Played = music.Listens, int64(music.Played.Seconds())
+	listened := func(ranked []plays.RankedMusic) []SummaryMusicItem {
+		result := make([]SummaryMusicItem, 0, len(ranked))
+		for _, r := range ranked {
+			result = append(result, SummaryMusicItem{ID: r.ID.String(), Name: r.Name, Detail: r.Detail, Listens: r.Listens,
+				Played: int64(r.Played.Seconds())})
+		}
+		return result
+	}
+	sum.Music.Artists, sum.Music.Songs = listened(music.Artists), listened(music.Songs)
 	return nil
 }
 
@@ -603,6 +642,9 @@ func (s *Service) summaryEvent(event string, user *accounts.User, sum SummaryJSO
 		ev.URL = s.adminLink("/system/statistics")
 	}
 	lines := []string{s.periodLine(event, sum), s.playedLine(sum)}
+	if sum.Music.Listens > 0 {
+		lines = append(lines, s.musicLine(sum))
+	}
 	if sum.TopMonth != nil {
 		lines = append(lines, s.phrase(i18n.Text{"Most watched month: %s.", "Mois le plus regardé\u202f: %s.", "Meistgesehener Monat: %s.", "Mes con más visionado: %s.", "Mese più visto: %s.", "Mês mais assistido: %s."}, s.topMonthText(*sum.TopMonth, false)))
 	}
@@ -611,6 +653,13 @@ func (s *Service) summaryEvent(event string, user *accounts.User, sum SummaryJSO
 	}
 	if len(sum.Series) > 0 {
 		lines = append(lines, s.phrase(i18n.Text{"Series: %s.", "Séries\u202f: %s.", "Serien: %s.", "Series: %s.", "Serie TV: %s.", "Séries: %s."}, titleNames(sum.Series, summaryServerTop)))
+	}
+	if len(sum.Music.Artists) > 0 {
+		names := make([]string, 0, min(len(sum.Music.Artists), summaryServerTop))
+		for _, a := range sum.Music.Artists[:min(len(sum.Music.Artists), summaryServerTop)] {
+			names = append(names, a.Name)
+		}
+		lines = append(lines, s.phrase(i18n.Text{"Artists: %s.", "Artistes\u202f: %s.", "Künstler: %s.", "Artistas: %s.", "Artisti: %s.", "Artistas: %s."}, strings.Join(names, ", ")))
 	}
 	if sum.NewEpisodes > 0 {
 		lines = append(lines, s.episodesHeading(sum)+".")
@@ -730,6 +779,19 @@ func (s *Service) playedLine(sum SummaryJSON) string {
 func (s *Service) playsText(n int) string {
 	return s.count(n, i18n.Text{"%d playback", "%d lecture", "%d Wiedergabe", "%d reproducción", "%d riproduzione", "%d reprodução"},
 		i18n.Text{"%d playbacks", "%d lectures", "%d Wiedergaben", "%d reproducciones", "%d riproduzioni", "%d reproduções"})
+}
+
+// musicLine tells how long music played, and how many songs were listened
+// to.
+func (s *Service) musicLine(sum SummaryJSON) string {
+	return s.phrase(i18n.Text{"%s of music, %s.", "%s de musique, %s.", "%s Musik, %s.", "%s de música, %s.", "%s di musica, %s.", "%s de música, %s."},
+		s.duration(sum.Music.Played), s.listensText(sum.Music.Listens))
+}
+
+// listensText counts listens.
+func (s *Service) listensText(n int) string {
+	return s.count(n, i18n.Text{"%d listen", "%d écoute", "%d Song gehört", "%d escucha", "%d ascolto", "%d audição"},
+		i18n.Text{"%d listens", "%d écoutes", "%d Songs gehört", "%d escuchas", "%d ascolti", "%d audições"})
 }
 
 // episodesHeading counts the new episodes of sum.

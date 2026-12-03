@@ -593,7 +593,7 @@ const account = {
     sharedLinksHelp:
       'Share a movie or an episode with someone who has no account: they watch it in their browser through a link that expires, and count among your playbacks at once.',
     statisticsHelp:
-      'What you watched on this server: hours, titles, apps and devices, and your recent playbacks.',
+      'What you watched and listened to on this server: hours, titles, songs, apps and devices, and your recent playbacks and listens.',
     notificationsHelp:
       'Where Polyfin tells you of new episodes of the series you follow, your recordings and playbacks, your connections that stop, your account’s blocks and its sign-ins on new devices, reminds you of the programmes you chose, and sends you your weekly summary and your month and year in review.',
     devicesHelp:

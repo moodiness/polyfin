@@ -1523,6 +1523,8 @@ The admin API serves the statistics, the history and the CSV, everyone's to admi
 | `GET /admin/api/statistics` | `GET /admin/api/account/statistics` |
 | `GET /admin/api/history` | `GET /admin/api/account/history` |
 | `GET /admin/api/history/export` | `GET /admin/api/account/history/export` |
+| `GET /admin/api/statistics/music` | `GET /admin/api/account/statistics/music` |
+| `GET /admin/api/history/music` | `GET /admin/api/account/history/music` |
 
 - Every route takes `period`: `7d`, `30d` (the default), `year` or `all`. The administrators' routes also take `user`, a user's ID, to keep that user's playbacks; the own routes ignore it.
 - The statistics take `timeZone`, an IANA name such as `Europe/Paris`, UTC by default, which days, months and hours of the week are counted in. They answer `period`, `since` (null for all), `unit` (`day` or `month`), `plays`, `played`, `sent` (the bytes sent to the apps), `received` (the bytes the whole server read from sources on the days of the period, reads the source cache answered left out; null for one user's statistics), and:
@@ -1534,6 +1536,9 @@ The admin API serves the statistics, the history and the CSV, everyone's to admi
   - `historyEnabled` and `historyDays`, the settings.
 
   Times are in seconds, pauses left out.
+- The music statistics take `timeZone` too, and answer the listens of the period (see [Listens](statistics.md#listens)): `period`, `since`, `unit`, `listens`, `played`, `users` (`id`, `name`, `plays` as their listens, `played`), `buckets` as above, `songs`, `albums` and `artists`, ten each, the most listened first (`id`, the latest `name`, `detail`: a song's artists, an album's artist, `listens`, `users`, `played`), `hours` (each listen in the hour it started), `historyEnabled` and `historyDays`. An invalid `timeZone` answers 400 `invalid_time_zone`.
+- The music history takes `limit` and `start` as the history does, and answers `items`, the latest first, and `total`. Each item has `id`, `user` (`id`, `name`), `song` (`id`, `name`), `album` (`id`, `name`, null for a song on none), `artists` (`id`, empty for an artist without an item, `name`), `app`, `device`, `startedAt`, `endedAt`, `played` and `linked`.
+- The CSV holds the listens too, of `kind` `song`, with two more columns, `album` and `artists`, empty for a playback, and no `position_seconds`.
 - The history takes `limit` (1 to 100, 20 by default) and `start`, and answers `items`, the latest first, and `total`. Each item has `id`, `user` (`id`, `name`), `item` (`id`, `kind`: `movie`, `episode`, `channel`, `recording` or `replay`, `name`, and `seriesName`, `season`, `episode`, `channelName`, null when they do not apply), `app`, `device`, `startedAt`, `endedAt`, `played`, `position`, `method`, `converted` (for a conversion, `video` and `audio`, whether each was converted; null otherwise, and for the conversions kept before Polyfin told them apart), `shared`, `sent`, the bytes sent to the app, 0 when none were counted, and `linked`, true when the item's page opens in the web player for the reader: the web player is served and the reader still reaches the item.
 - The export answers `text/csv` with a header line: `started_at`, `ended_at` (RFC 3339, UTC), `user`, `kind`, `title`, `series`, `season`, `episode`, `channel`, `app`, `device`, `played_seconds`, `position_seconds`, `method`, `shared`, `sent_bytes` (empty when none were counted), `video_converted` and `audio_converted` (`true` or `false` for a conversion, empty otherwise and for the conversions kept before Polyfin told them apart). A name that a spreadsheet would read as a formula starts with an apostrophe.
 - Errors: `invalid_period`, `invalid_user`, `invalid_time_zone`, `invalid_limit` (400). A member asking for everyone's gets 403.

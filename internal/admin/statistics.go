@@ -2,7 +2,6 @@ package admin
 
 import (
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -209,6 +208,21 @@ func (s statisticsRoutes) filter(w http.ResponseWriter, r *http.Request) (plays.
 	return f, period, true
 }
 
+// timeZone reads the time zone a request names (timeZone, an IANA name,
+// UTC by default), answering 400 and false when it is invalid.
+func timeZone(w http.ResponseWriter, r *http.Request) (*time.Location, bool) {
+	name := r.URL.Query().Get("timeZone")
+	if name == "" {
+		return time.UTC, true
+	}
+	zone, err := time.LoadLocation(name)
+	if err != nil || name == "Local" {
+		writeError(w, http.StatusBadRequest, "invalid_time_zone")
+		return nil, false
+	}
+	return zone, true
+}
+
 // statistics sums the playbacks of a period, by the time zone a request
 // names (timeZone, an IANA name, UTC by default).
 func (s statisticsRoutes) statistics(w http.ResponseWriter, r *http.Request) {
@@ -220,13 +234,9 @@ func (s statisticsRoutes) statistics(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	zone := time.UTC
-	if name := r.URL.Query().Get("timeZone"); name != "" {
-		var err error
-		if zone, err = time.LoadLocation(name); err != nil || name == "Local" {
-			writeError(w, http.StatusBadRequest, "invalid_time_zone")
-			return
-		}
+	zone, ok := timeZone(w, r)
+	if !ok {
+		return
 	}
 	unit := plays.Day
 	if period == "all" {
@@ -304,23 +314,9 @@ func (s statisticsRoutes) history(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	query := r.URL.Query()
-	limit, start := defaultHistoryLimit, 0
-	if raw := query.Get("limit"); raw != "" {
-		value, err := strconv.Atoi(raw)
-		if err != nil || value < 1 || value > maxHistoryLimit {
-			writeError(w, http.StatusBadRequest, "invalid_limit")
-			return
-		}
-		limit = value
-	}
-	if raw := query.Get("start"); raw != "" {
-		value, err := strconv.Atoi(raw)
-		if err != nil || value < 0 {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		start = value
+	start, limit, ok := historyPage(w, r)
+	if !ok {
+		return
 	}
 	entries, total, err := s.h.Plays.Entries(r.Context(), f, start, limit)
 	if err != nil {

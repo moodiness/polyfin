@@ -462,6 +462,8 @@ func New(options Options) http.Handler {
 	mux.Handle("GET /admin/api/account/statistics", h.signedIn(ownPlays.statistics))
 	mux.Handle("GET /admin/api/account/history", h.signedIn(ownPlays.history))
 	mux.Handle("GET /admin/api/account/history/export", h.signedIn(ownPlays.export))
+	mux.Handle("GET /admin/api/account/statistics/music", h.signedIn(ownPlays.musicStatistics))
+	mux.Handle("GET /admin/api/account/history/music", h.signedIn(ownPlays.listens))
 	mux.Handle("GET /admin/api/account/resume", h.signedIn(h.ownResume))
 	mux.Handle("DELETE /admin/api/account/resume/{id}", h.signedIn(h.removeOwnResume))
 	mux.Handle("GET /admin/api/account/next-up", h.signedIn(h.ownNextUp))
@@ -675,6 +677,8 @@ func New(options Options) http.Handler {
 	mux.Handle("GET /admin/api/statistics", h.administrator(allPlays.statistics))
 	mux.Handle("GET /admin/api/history", h.administrator(allPlays.history))
 	mux.Handle("GET /admin/api/history/export", h.administrator(allPlays.export))
+	mux.Handle("GET /admin/api/statistics/music", h.administrator(allPlays.musicStatistics))
+	mux.Handle("GET /admin/api/history/music", h.administrator(allPlays.listens))
 
 	mux.Handle("GET /admin/api/scopes/{scope}/addons", h.signedIn(h.listAddons))
 	mux.Handle("POST /admin/api/scopes/{scope}/addons", h.signedIn(h.installAddon))

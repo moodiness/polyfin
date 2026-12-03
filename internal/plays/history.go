@@ -93,14 +93,17 @@ func clip(s string) string {
 	return string(runes[:maxText-1]) + "…"
 }
 
-// Sweep deletes the playbacks that started more days ago than the settings
-// keep, and the days of bytes received as old (see ReceivedDays), and
-// reports how many playbacks.
+// Sweep deletes the playbacks and the listens that started more days ago
+// than the settings keep, and the days of bytes received as old (see
+// ReceivedDays), and reports how many playbacks.
 func (h *History) Sweep(ctx context.Context) (int64, error) {
 	oldest := h.now().AddDate(0, 0, -h.settings().PlaybackHistoryDays)
 	tag, err := h.db.Exec(ctx, "DELETE FROM playback_history WHERE started_at < $1", oldest)
 	if err != nil {
 		return 0, err
+	}
+	if err := h.sweepListens(ctx, oldest); err != nil {
+		return tag.RowsAffected(), err
 	}
 	_, err = h.db.Exec(ctx, "DELETE FROM received_days WHERE day < ($1::timestamptz AT TIME ZONE 'UTC')::date", oldest)
 	return tag.RowsAffected(), err
@@ -158,13 +161,15 @@ const entryColumns = `h.id, h.user_id, u.name, h.item_id, h.kind, h.name, coales
 	h.channel_name, h.app, h.device, h.started_at, h.ended_at, h.played_seconds, h.position_seconds, h.method, h.shared, coalesce(h.sent_bytes, 0),
 	h.video_converted, h.audio_converted`
 
-func scanEntry(row pgx.CollectableRow) (Entry, error) {
+// scanEntry scans an entry of entryColumns, and the columns after them
+// into extra.
+func scanEntry(row pgx.Row, extra ...any) (Entry, error) {
 	var e Entry
 	var played, position int
 	var video, audio *bool
-	err := row.Scan(&e.ID, &e.User, &e.UserName, &e.Title.Item, &e.Title.Kind, &e.Title.Name, &e.Title.SeriesID, &e.Title.SeriesName,
+	err := row.Scan(append([]any{&e.ID, &e.User, &e.UserName, &e.Title.Item, &e.Title.Kind, &e.Title.Name, &e.Title.SeriesID, &e.Title.SeriesName,
 		&e.Title.Season, &e.Title.Episode, &e.Title.ChannelID, &e.Title.ChannelName, &e.App, &e.Device, &e.Started, &e.Ended, &played,
-		&position, &e.Method, &e.Shared, &e.Sent, &video, &audio)
+		&position, &e.Method, &e.Shared, &e.Sent, &video, &audio}, extra...)...)
 	e.Played, e.Position = time.Duration(played)*time.Second, time.Duration(position)*time.Second
 	if video != nil && audio != nil {
 		e.Converted = &Converted{Video: *video, Audio: *audio}
@@ -184,19 +189,27 @@ func (h *History) Entries(ctx context.Context, f Filter, offset, limit int) ([]E
 	if err != nil {
 		return nil, 0, err
 	}
-	entries, err := pgx.CollectRows(rows, scanEntry)
+	entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Entry, error) { return scanEntry(row) })
 	return entries, total, err
 }
 
 // csvHeader names the columns of WriteCSV.
 var csvHeader = []string{"started_at", "ended_at", "user", "kind", "title", "series", "season", "episode", "channel", "app", "device",
-	"played_seconds", "position_seconds", "method", "shared", "sent_bytes", "video_converted", "audio_converted"}
+	"played_seconds", "position_seconds", "method", "shared", "sent_bytes", "video_converted", "audio_converted", "album", "artists"}
 
-// WriteCSV writes the playbacks f selects to w as CSV, the latest started
-// first, with a header line. Times are in UTC, as RFC 3339.
+// listenColumns are the columns of entryColumns for a listen of
+// music_listens l, kind Song, with its album and artists after them.
+const listenColumns = `l.id, l.user_id, u.name, l.song_id, '` + Song + `', l.name, '00000000-0000-0000-0000-000000000000'::uuid, '', 0, 0,
+	'00000000-0000-0000-0000-000000000000'::uuid, '', l.app, l.device, l.started_at, l.ended_at, l.played_seconds, 0, '', false, 0::bigint,
+	NULL::boolean, NULL::boolean, l.album, array_to_string(l.artists, ', ')`
+
+// WriteCSV writes the playbacks and the listens f selects to w as CSV, the
+// latest started first, with a header line. Times are in UTC, as RFC 3339.
+// A listen is of kind song, with its album and artists, and no position.
 func (h *History) WriteCSV(ctx context.Context, w io.Writer, f Filter) error {
-	rows, err := h.db.Query(ctx, "SELECT "+entryColumns+" FROM playback_history h JOIN users u ON u.id = h.user_id WHERE "+filterWhere+
-		" ORDER BY h.started_at DESC, h.id DESC", f.args()...)
+	rows, err := h.db.Query(ctx, "(SELECT "+entryColumns+", '', '' FROM playback_history h JOIN users u ON u.id = h.user_id WHERE "+filterWhere+
+		") UNION ALL (SELECT "+listenColumns+" FROM music_listens l JOIN users u ON u.id = l.user_id WHERE "+
+		strings.ReplaceAll(filterWhere, "h.", "l.")+") ORDER BY 15 DESC, 1 DESC", f.args()...)
 	if err != nil {
 		return err
 	}
@@ -206,7 +219,8 @@ func (h *History) WriteCSV(ctx context.Context, w io.Writer, f Filter) error {
 		return err
 	}
 	for rows.Next() {
-		e, err := scanEntry(rows)
+		var album, artists string
+		e, err := scanEntry(rows, &album, &artists)
 		if err != nil {
 			return err
 		}
@@ -222,9 +236,13 @@ func (h *History) WriteCSV(ctx context.Context, w io.Writer, f Filter) error {
 		if e.Converted != nil {
 			video, audio = strconv.FormatBool(e.Converted.Video), strconv.FormatBool(e.Converted.Audio)
 		}
+		position := strconv.Itoa(int(e.Position.Seconds()))
+		if e.Title.Kind == Song {
+			position = ""
+		}
 		record := []string{e.Started.UTC().Format(time.RFC3339), e.Ended.UTC().Format(time.RFC3339), e.UserName, e.Title.Kind, e.Title.Name,
 			e.Title.SeriesName, season, episode, e.Title.ChannelName, e.App, e.Device, strconv.Itoa(int(e.Played.Seconds())),
-			strconv.Itoa(int(e.Position.Seconds())), e.Method, strconv.FormatBool(e.Shared), sent, video, audio}
+			position, e.Method, strconv.FormatBool(e.Shared), sent, video, audio, album, artists}
 		for i := range record {
 			record[i] = cell(record[i])
 		}
