@@ -1,0 +1,90 @@
+# Stremio addon for apps
+
+Stremio and Nuvio apps can play what Polyfin holds itself, through a private addon of each user's own. The app installs it by its address, which holds a link of the user's: it signs in no other way.
+
+The addon lists and plays:
+
+- the movies and series of the user's libraries of [local folders](local-folders.md) and [network shares](network-shares.md);
+- the videos of the user's [home videos](local-folders.md#home-videos) folders, as movies;
+- the movies and series of the user's [IPTV sources](iptv-movies-and-series.md);
+- the user's finished [recordings](recordings.md);
+- the Live TV channels of the user's IPTV sources, as Stremio's `tv` type.
+
+It lists only what Polyfin holds itself. Titles, streams and channels that come from addons, Stremio and Eclipse ones, are not part of it, nor the [channels of your titles](live-tv.md#channels-of-your-titles): the app gets those from the addons themselves.
+
+<a id="turning-it-on"></a>
+
+## Turning it on
+
+1. Turn on **Allow the Stremio addon for apps** in **Settings › Security**. It is off by default.
+2. Turn on **Can use the Stremio addon** in the **Access** section of a user's page, or of their group's, under **Users**. It is off by default for every user, administrators included.
+
+The user then opens **My account › Stremio apps**, chooses **Make a link** and names the device the app runs on. Polyfin shows the addon's address once, with **Install in Stremio** when the address is `https://`:
+
+| Address | What it is |
+|---|---|
+| `/stremio/<link>/manifest.json` | The addon's address. Paste it in the app's addon search, or in **Add addon** of Nuvio. |
+| `stremio://…/manifest.json` | The same address, which opens a Stremio app on the device and offers to install the addon |
+
+The address is at **Public address**, in **Settings › Notifications**, when it is set, else at the address the admin app is open at. The page lists the links, with when each was made and last used, and **Revoke**. An administrator sees and revokes a user's links in the **Stremio apps** section of the user's page, under **Users**.
+
+## HTTPS
+
+Stremio apps install an addon only from an `https://` address, unless the app runs on the machine Polyfin runs on, at `http://127.0.0.1`. An address such as `http://192.168.1.10:8096` is refused by the app, before it reaches Polyfin.
+
+So that apps on other devices install the addon, Polyfin needs an `https://` address with a certificate the device trusts:
+
+- **Polyfin's own HTTPS:** a certificate of your own or one from Let's Encrypt (see [HTTPS](https-and-networking.md#https)), then set **Public address** to `https://your-host`.
+- **A reverse proxy** that serves HTTPS in front of Polyfin (see [Reverse proxy](reverse-proxy.md)), then set **Public address** to the proxy's `https://` address.
+
+The addresses of the streams follow the address the app installed the addon from: an app that installed it over `https://` plays over `https://` too.
+
+## What the addon lists
+
+The addon has a catalog for each of the user's libraries of Polyfin's own sources, of movies, of series or of home videos, named as the library, then **Recordings** for a user with Live TV, and **Live TV** for a user with Live TV and an IPTV source's channels. Each catalog is searched by name, and paged as Stremio apps page, 100 titles at a time. A page holds its 100 titles unless the catalog ends there, whatever parental control, blocked genres and hidden titles leave out: Stremio apps take a shorter page as the catalog's end.
+
+- **The user's libraries only:** those of the sources the user uses, and among them those **Visible libraries** shows. Another user's own sources, and the sources an administrator keeps from the user, are never listed, and their titles neither describe nor play.
+- **Parental control and blocked genres** leave out of the catalogs, the descriptions and the streams what they leave out in Jellyfin apps.
+- **Hidden titles** leave the catalogs, and still open by their identifier, as in Jellyfin apps: from another addon's catalog, or from the app's history.
+- **Channels:** those of the user's IPTV sources their **Live TV channels** shows, in the order of their apps, each with Polyfin's logo.
+- **Recordings:** the finished recordings the user sees in Jellyfin apps, the latest first.
+
+### Identifiers and descriptions
+
+A movie or series Polyfin knows by its IMDb identifier, as a matched file or an IPTV title whose description gives one, is named by it, as Stremio apps name titles. Opened from another addon's catalog, such a title shows Polyfin's streams beside the others. An episode of such a series is named by the series' identifier, its season and its number, as `tt0000001:1:2`. Other titles, episodes, recordings and channels are named by Polyfin's identifiers, starting with `polyfin:`.
+
+Descriptions are Polyfin's: the names, overviews, years, genres and ratings Jellyfin apps show, and a series' seasons and episodes. Posters, backgrounds, logos and episode pictures are served by Polyfin, at addresses apps load without credentials, as Jellyfin apps load them.
+
+### What is read
+
+The catalogs are read from the lists Polyfin stores for its sources, a window at a time: a page deep in a catalog reads no title before it. When the user's parental control, blocked genres or hidden titles leave titles out, a page reads on, in longer windows each time, until it has its 100 titles, up to 20,000 titles of the catalog read for one page. Polyfin remembers where each page of such a catalog starts for 30 minutes after its last page. After a restart, or once that is forgotten, a page finds its start by reading the 50 pages before it at most, so a page past the first 5,000 titles answers none, and the app ends the catalog there until it is browsed again from its start. Descriptions are those Polyfin keeps, and the streams are those its sources store. No addon or provider is asked while the app waits, with one exception: the first description of an IPTV series asks its provider for its episodes, as in Jellyfin apps. A title described nowhere yet shows what its source tells, until a Jellyfin app or a refresh describes it.
+
+## How titles play
+
+Every stream's address is Polyfin's, under the link. An app is never sent to a source.
+
+| The version | What the app gets |
+|---|---|
+| A file in MP4, Matroska or WebM of H.264, HEVC, AV1 or VP9 video, or in MPEG-TS of those or MPEG-2 video, with audio Stremio apps play | The file as it is, with byte ranges: the app seeks in it |
+| Another file, or one above the user's quality group or **Maximum quality** | Converted to H.264 and AAC over HLS, when the user may have video converted, as Jellyfin apps get it: the app seeks in it |
+| A channel | Relayed, copied or converted as for [IPTV apps](live-tv.md#how-the-channels-play) |
+
+- **Versions:** each version Polyfin's own sources list for the title is a stream: a local folder's files, an IPTV source's streams.
+- **Which way:** Polyfin chooses from what it knows of the file when the app asks for the streams, reading a local folder's file then if it never read it. An IPTV source's file Polyfin never played is offered as it is; if it must be converted, it plays converted from its start, without seeking, the first time, and over HLS once played.
+- **Tracks:** the audio and subtitle tracks inside a file played as it is reach the app with it, which chooses among them. The subtitle files beside a file, in text formats, are offered with its stream, as SubRip, from Polyfin under the link.
+- **Limits:** each device playing through a link counts as one playback among the user's playbacks at once; past the limit, the app gets `429`, for a file as for a channel. The user's quality group, **Maximum quality**, conversions, allowed hours and **Can connect from outside the local network** apply as for their other apps, while the stream plays too.
+- **Sessions and statistics:** each stream shows among the dashboard's sessions, under the app name `Stremio app` and the link's device name, and counts in the statistics.
+- **Played marks:** the apps tell Polyfin nothing of how far they played. A title is marked played once Polyfin sent as much of its file, or of its segments over HLS, as **Marked played after** asks, as for [DLNA devices](dlna.md); its resume point is left as it was.
+
+## Links and security
+
+- **Secret:** a link holds a random secret. Polyfin keeps only its hash, compares it in constant time, and shows the address once. Anyone with the address can browse and play the user's titles until the link is revoked, so give it to the user's own devices only.
+- **Own routes:** a link opens the `/stremio/` routes only. It is no sign-in token: the Jellyfin API, the admin app and the routes of IPTV apps refuse it, and a link for IPTV apps opens no route of the addon.
+- **Revoking:** **Revoke** ends a link at once: the next request gets `401`, and a stream playing stops within 15 seconds, or at its next segment over HLS. So do the changes below that delete or refuse a link, and the user's allowed hours once they end.
+- **Account changes:** disabling the user, deleting the account, or taking away **Can use the Stremio addon** (from the user or their group) deletes their links. With the setting off, or once the account ends, links are refused (`403`) but kept. Without Live TV, the channels and recordings are no longer listed, and a channel or recording playing stops.
+- **Wrong links:** addresses whose link does not exist count per client address, with those of IPTV apps, apart from sign-ins and share links. Past the sign-in limit, the client's unknown links are refused (`429`) for a while; its valid links still open.
+- **Other sites:** the addon's answers may be read from any site, as Stremio's web app reads addons from its own.
+- **Activity:** the activity log records each link made and revoked.
+- **Limit:** a user keeps 20 links at most.
+
+API details: [Stremio addon in the admin API](jellyfin-api.md#stremio-addon-in-the-admin-api).

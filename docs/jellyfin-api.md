@@ -319,6 +319,13 @@ Invite links create accounts; share links let a guest watch one title without on
 - Users and groups carry `iptvPlaylists`, and the settings `iptvPlaylists`.
 - The apps use `GET /iptv/{token}/playlist.m3u`, `GET /iptv/{token}/guide.xml`, `GET /iptv/{token}/guide.xml.gz` and `GET /iptv/{token}/channels/{id}.ts`. A link that does not exist answers 401, or 429 once its client is past its failures, while that client's valid links still open; one refused while the setting is off, the account ended, or outside the user's hours or network, 403. A stream ends within 15 seconds once its link is refused. The playlist and the guide answer 304 to their `ETag`, and to the `-gzip` `ETag` of their gzipped answer.
 
+### Stremio addon in the admin API
+
+- `GET`, `POST /admin/api/account/stremio-links` and `DELETE /admin/api/account/stremio-links/{id}` list, make and revoke the user's links for Stremio apps as those of [IPTV apps](#playlists-for-iptv-apps-in-the-admin-api) do. A link made answers its `token`, `manifestUrl` and `installUrl`: the manifest's address and its `stremio://` address, both null without a public address, and `installUrl` null for an `http://` one. The admin app then shows `/stremio/<token>/manifest.json` at its own address.
+- Administrators: `GET /admin/api/users/{id}/stremio-links` and `DELETE /admin/api/stremio-links/{id}`. A link of the other kind is 404 `not_found` on each route.
+- Users and groups carry `stremioAddon`, and the settings `stremioAddon`.
+- The apps use `GET /stremio/{token}/manifest.json`, `…/catalog/{type}/{id}.json` and `…/catalog/{type}/{id}/{extra}.json` (`search`, `skip`), `…/meta/{type}/{id}.json`, `…/stream/{type}/{id}.json`, as Stremio's addon protocol has them. A stream's address is `…/play/{item}/{version}` for a file played as it is, `…/hls/{item}/{version}/master.m3u8` for one converted over HLS, its media playlists and segments beside it, and `…/channels/{id}.ts` for a channel; the subtitle files beside a file are `…/subtitles/{item}/{version}/{id}.srt`. Catalogs are `polyfin-<library>`, `polyfin-recordings` and `polyfin-live`. A title Polyfin does not list for the user answers 404 to `meta`, and no stream. Past the user's playbacks at once, a stream answers 429. Every answer allows any origin, and `OPTIONS` answers 204. Links are refused as those of IPTV apps are.
+
 ### Share button for apps
 
 - The script asks `GET /Polyfin/Items/{id}/Share`, with the web player's token. It answers `{"Shareable": true, "Url": "/admin/me/account?share=<id>#shared-links"}` when the title may be shared, and `{"Shareable": false, "Url": null}` otherwise.

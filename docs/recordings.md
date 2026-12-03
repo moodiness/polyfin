@@ -147,7 +147,7 @@ Once converted:
 
 ## Watching recordings
 
-Recordings are listed newest first, and in a **Recordings** folder.
+Recordings are listed newest first, and in a **Recordings** folder. Stremio and Nuvio apps list the finished ones in the **Recordings** catalog of the [Stremio addon for apps](stremio-addon.md).
 
 - They are shown to the users who reach the channel they come from, and to the user who scheduled them.
 - Parental control and blocked genres apply to recordings as to titles, and to the programmes users schedule.
