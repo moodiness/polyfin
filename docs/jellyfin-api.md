@@ -115,7 +115,7 @@ Administrators manage users in the admin app, under `/admin/api/users` and `/adm
 ### User groups for apps
 
 - `GET /admin/api/groups` lists the groups, sorted by name: `id`, `name` and `memberCount`.
-- `POST /admin/api/groups` creates one from `name` and `copyFrom`, a user's `id`, or null or left out for a new user's settings; it answers 201 with the group. `GET /admin/api/groups/{id}` answers the group: `id`, `name`, `memberCount`, and the fields of a user's JSON the group holds: `videoTranscoding`, `audioTranscoding`, `downloads`, `personalAddons`, `collectionManagement`, `subtitleManagement`, `canShare`, `maxPlaybacks`, `maxBitrate`, `qualityGroup`, `localFirst`, `syncPlay`, `liveTv`, `remoteControl`, `liveTvManagement`, `parentalControl`, `hiddenLibraries`, `blockedGenres` and `accessSchedules`.
+- `POST /admin/api/groups` creates one from `name` and `copyFrom`, a user's `id`, or null or left out for a new user's settings; it answers 201 with the group. `GET /admin/api/groups/{id}` answers the group: `id`, `name`, `memberCount`, and the fields of a user's JSON the group holds: `videoTranscoding`, `audioTranscoding`, `downloads`, `personalAddons`, `collectionManagement`, `subtitleManagement`, `speechSubtitles`, `canShare`, `maxPlaybacks`, `maxBitrate`, `qualityGroup`, `localFirst`, `syncPlay`, `liveTv`, `remoteControl`, `liveTvManagement`, `parentalControl`, `hiddenLibraries`, `blockedGenres` and `accessSchedules`.
 - `PATCH /admin/api/groups/{id}` takes `name` and any of those fields, as `PATCH /admin/api/users/{id}` takes them, with the same errors, and answers the group. `DELETE /admin/api/groups/{id}` deletes it (204).
 - `GET /admin/api/groups/{id}/members` lists the members, sorted by name: `id`, `name` and `ownSections`. `POST /admin/api/groups/{id}/members` with `userIds` adds those users, all of them or none, and answers the members.
 - A user's JSON has `groupId` and `groupName`, null for none, and `ownSections`: the sections in which the member keeps their own values, of `access`, `playback`, `parental`, `libraries`, `genres`, `hours` and `channels`, empty without a group. `PATCH /admin/api/users/{id}` takes `groupId`, a group's `id` or `""` for none, and `ownSections`, the whole list: a section left out follows the group again and takes its values, a section added keeps the group's current values. A field the group holds, sent with another value than the group's in a section the member follows, is 409 `follows_group`, unless the same change adds the section to `ownSections`; another section name is 400 `invalid_own_sections`. `POST /admin/api/users` and `POST /admin/api/invites` take `groupId`.
@@ -1168,6 +1168,26 @@ Subtitles come from addons, from files beside local videos and from tracks insid
 - It is served as other text subtitles are: `DeliveryMethod` `External` in the format asked (`.vtt`, `.srt`, `.ass` or `.js`), or `Hls`.
 - When `PlaybackInfo` names no subtitle track, or names the version's `DefaultSubtitleStreamIndex` as the item gives it (jellyfin-web always sends it back), the default choice ranks the original, and gives the copy's index for a profile that would have the original burned in (`Encode`). Another track the app asks for is delivered as asked, the original still burned in when asked.
 - A copy is listed from the first `PlaybackInfo` after it is read; no index of an earlier answer changes.
+
+### Subtitles made by speech recognition for apps
+
+- `GET /Items/{itemId}/RemoteSearch/Subtitles/{language}` lists, after the addons' subtitles, one more `RemoteSubtitleInfo` for a caller who may ask for a subtitle made by speech recognition (see [Subtitles made by speech recognition](subtitles.md#subtitles-made-by-speech-recognition)): `ProviderName` `Polyfin`, `Name` "Made by speech recognition" in the server's language, `Format` `srt`, `IsHashMatch` true, as it is made for the very version, and `ThreeLetterISOLanguageName` the language's. Its `Id` is the title's identifier, the version's, then the language's ISO 639-2/B code. `{itemId}` names the version as an app opens one, or the title for its first version. `isPerfectMatch=true` keeps it.
+- `POST /Items/{itemId}/RemoteSearch/Subtitles/{subtitleId}` with that `Id` asks for the subtitle and answers 204, also when it is made or under way already. A caller without the permission, or an API key, gets 403; a version the caller is not offered, or that is not read whole, 404; a server without an endpoint, 404.
+- `GET /Providers/Subtitles/Subtitles/{subtitleId}` serves it as SubRip once made, and 404 before.
+- Once made, `PlaybackInfo` and item details list it among the version's `MediaStreams`, and the other versions' not: `IsExternal` true, `Codec` `webvtt`, `Title` "Made by speech recognition", served at its `DeliveryUrl` in every format, as other subtitle files are.
+- The permission has no field in Jellyfin's user policy: the admin API sets it, as `speechSubtitles` of a user or a group.
+
+In the admin API, for administrators:
+
+- `GET /admin/api/settings` answers `speechUrl`, `speechModel`, `speechJobs` and `speechKeySet`; `PUT /admin/api/settings` takes `speechUrl`, `speechKey` (empty removes it, left out keeps it), `speechModel` and `speechJobs`. 400 `invalid_speech_url`, `invalid_speech_key`, `invalid_speech_model` or `invalid_speech_jobs`. `POST /admin/api/settings/secrets/speechKey/reveal` reveals the key.
+- `POST /admin/api/settings/speech/test` takes `{"speechUrl", "speechKey", "speechModel"}`, the key left out being the one saved, and sends that endpoint a second of silence: 204 when it answers as a transcription should, 400 `invalid_speech_url`, or 502 `speech_unreachable` with the `message` of what failed.
+- `GET /admin/api/speech-subtitles` answers `on`, whether an endpoint is set, and `jobs`: those running, those waiting in their order, then the others, the latest first, 500 at most. Each has `id`, `title`, `language` (ISO 639-2/B), `state` (`waiting`, `running`, `done`, `failed` or `cancelled`), `doneSeconds` of `lengthSeconds` of audio, `requestedBy` (`{"id", "name"}`, null once the account is gone), `createdAt`, `finishedAt`, and for a failed one `failure` (`version_gone`, `no_audio`, `no_timestamps`, `endpoint`, `audio` or `too_large`) and `error`, what the endpoint or FFmpeg said.
+- `POST /admin/api/speech-subtitles/{id}/cancel` cancels a job waiting or running and answers it; 409 `job_finished` for one over, 404 for none.
+- `DELETE /admin/api/speech-subtitles/{id}` deletes a job, stopping it first, and the subtitle it made: 204, or 404.
+
+**Compared with Jellyfin**
+
+- Jellyfin's subtitle search lists only its providers' files, and has no subtitle made by the server.
 
 ### Fallback fonts for apps
 

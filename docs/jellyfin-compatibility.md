@@ -300,6 +300,7 @@ On a user's page under **Users**, the **Access** section's **Can manage subtitle
 - Only administrators delete such files, as in Jellyfin.
 - Addon subtitles and tracks inside files cannot be deleted.
 - The subtitle search stays open to every user, as it lists only what every version already offers. Apps show it only with the permission.
+- For users with **Can have subtitles made by speech recognition**, the search also offers a subtitle Polyfin makes from the version's speech, sending its audio to the server's speech recognition endpoint (see [Subtitles made by speech recognition](subtitles.md#subtitles-made-by-speech-recognition)).
 
 **Compared with Jellyfin**
 
