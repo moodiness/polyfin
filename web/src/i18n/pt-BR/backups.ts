@@ -149,6 +149,7 @@ const backups: typeof en = {
             : `${n} chaves do certificado Let’s Encrypt`,
         twoStep: (n: number) =>
           n === 1 ? '1 chave de login em duas etapas' : `${n} chaves de login em duas etapas`,
+        appPasswords: (n: number) => (n === 1 ? '1 senha de app' : `${n} senhas de app`),
         addresses: (n: number) =>
           n === 1
             ? '1 endereço de um complemento, uma fonte ou um guia'

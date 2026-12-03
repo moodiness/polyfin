@@ -302,6 +302,9 @@ const users: typeof en = {
     stremioAddon: 'Peut utiliser l’addon Stremio',
     stremioAddonHelp:
       'Permet à cet utilisateur de créer sous Mon compte des liens qui donnent aux applications Stremio et Nuvio un addon de ses titres, enregistrements et chaînes, tant que Paramètres › Sécurité › «\u202fAutoriser l’addon Stremio pour les applications\u202f» est activé. Désactivé pour chaque utilisateur jusqu’à ce qu’il soit accordé. Le désactiver supprime ses liens.',
+    subsonicApps: 'Peut utiliser les applications musicales',
+    subsonicAppsHelp:
+      'Permet à cet utilisateur de créer sous Mon compte des mots de passe d’application pour les applications musicales de l’API Subsonic, tant que Paramètres › Sécurité › «\u202fAutoriser les applications musicales\u202f» est activé. Le désactiver supprime ses mots de passe d’application.',
     remoteAccess: 'Peut se connecter depuis l’extérieur du réseau local',
     remoteAccessHelp:
       'Permet à cet utilisateur de se connecter, de parcourir et de lire depuis n’importe où. Désactivé, il ne le peut que depuis le réseau local, même administrateur, tel que les Proxys connus de Paramètres › Sécurité le définissent. Les liens qu’il partage restent lisibles partout.',
@@ -317,6 +320,9 @@ const users: typeof en = {
     stremioLinksTitle: 'Applications Stremio',
     stremioLinksHelp:
       'Les liens que cet utilisateur a donnés à des applications Stremio et Nuvio. «\u202fRévoquer\u202f» en met fin à un tout de suite, et ce que l’application lit s’arrête dans les 15\u00a0secondes.',
+    appPasswordsTitle: 'Applications musicales',
+    appPasswordsHelp:
+      'Les mots de passe d’application que cet utilisateur a donnés à des applications musicales. «\u202fRévoquer\u202f» en met fin à un tout de suite, et Polyfin cesse d’envoyer ce que l’application lit dans les 15\u00a0secondes.',
     qualityGroup: 'Groupe de qualité',
     qualityGroupHelp:
       'La meilleure définition proposée à cet utilisateur. Les versions de définition supérieure sont écartées tant qu’une autre convient\u202f; si aucune ne convient, elles sont converties, ou refusées si cet utilisateur ne peut pas utiliser la conversion. La TV en direct est aussi convertie. Seules les versions qui conviennent sont téléchargées telles quelles\u202f; avec «\u202fTéléchargements convertis\u202f» dans Paramètres › Conversion (transcodage), les applis qui le demandent téléchargent les autres converties.',
@@ -800,6 +806,8 @@ const users: typeof en = {
         'Permet aux membres du groupe de créer sous Mon compte des liens qui donnent aux applications IPTV une liste de lecture et un guide de leurs chaînes de TV en direct, tant que Paramètres › Sécurité › «\u202fAutoriser les listes de lecture pour applications IPTV\u202f» est activé et qu’ils ont la TV en direct. Le désactiver supprime leurs liens.',
       stremioAddonHelp:
         'Permet aux membres du groupe de créer sous Mon compte des liens qui donnent aux applications Stremio et Nuvio un addon de leurs titres, enregistrements et chaînes, tant que Paramètres › Sécurité › «\u202fAutoriser l’addon Stremio pour les applications\u202f» est activé. Le désactiver supprime leurs liens.',
+      subsonicAppsHelp:
+        'Permet aux membres du groupe de créer sous Mon compte des mots de passe d’application pour les applications musicales de l’API Subsonic, tant que Paramètres › Sécurité › «\u202fAutoriser les applications musicales\u202f» est activé. Le désactiver supprime leurs mots de passe d’application.',
       maxPlaybacksHelp:
         'Le nombre d’appareils de chaque membre qui peuvent lire en même temps. Ils peuvent toujours se connecter sur d’autres appareils.',
       maxBitrateHelp:

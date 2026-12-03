@@ -35,6 +35,7 @@ const account: typeof en = {
       sharedLinks: 'Liens partagés',
       iptvLinks: 'Applications IPTV',
       stremioLinks: 'Applications Stremio',
+      musicApps: 'Applications musicales',
       reminders: 'Rappels',
       liveTv: 'TV en direct',
       prerolls: 'Pré-rolls',
@@ -925,6 +926,45 @@ const account: typeof en = {
     revoked: 'Le lien est révoqué.',
     full: (max: number) =>
       `Vous avez ${max} liens, le maximum autorisé\u202f: révoquez-en un pour en créer un autre.`,
+  },
+  appPasswords: {
+    help: 'Les mots de passe d’application permettent aux applications musicales de l’API Subsonic de lire votre musique par Polyfin. Chaque application se connecte avec votre nom d’utilisateur et un mot de passe à elle, jamais celui de votre compte. Ce qu’elle lit compte comme une de vos lectures simultanées.',
+    off: 'Vous ne pouvez pas créer de mot de passe d’application pour le moment\u202f: un administrateur a désactivé les applications musicales pour ce serveur ou pour votre compte. Vos mots de passe d’application ne fonctionnent pas en attendant.',
+    userEmpty: 'Cet utilisateur n’a aucun mot de passe d’application.',
+    empty: 'Aucun mot de passe d’application',
+    emptyHelp:
+      'Créez un mot de passe, puis connectez l’application avec l’adresse du serveur, votre nom d’utilisateur et le mot de passe.',
+    create: 'Créer un mot de passe',
+    nameLabel: 'Appareil',
+    nameHelp:
+      'Le téléphone ou l’appareil sur lequel tourne l’application, pour reconnaître son mot de passe.',
+    submit: 'Créer le mot de passe',
+    creating: 'Création…',
+    createdTitle: 'Mot de passe créé',
+    createdNotice:
+      'Connectez l’application avec ces informations. Quiconque a le mot de passe et votre nom d’utilisateur peut lire votre musique jusqu’à ce que vous le révoquiez. Copiez le mot de passe maintenant\u202f: il n’est affiché que cette fois.',
+    server: 'Adresse du serveur',
+    userName: 'Nom d’utilisateur',
+    password: 'Mot de passe',
+    passwordHint: 'Saisissez-le avec ou sans les espaces, en majuscules ou en minuscules.',
+    copyServer: 'Copier l’adresse du serveur',
+    copyUserName: 'Copier le nom d’utilisateur',
+    copyPassword: 'Copier le mot de passe',
+    copied: 'Copié.',
+    copyFailed: 'La copie a échoué. Sélectionnez le texte et copiez-le à la main.',
+    done: 'Terminé',
+    made: 'Créé',
+    lastUsed: 'dernière utilisation',
+    neverUsed: 'jamais utilisé',
+    revoke: 'Révoquer',
+    revokeLabel: (name: string) => `Révoquer le mot de passe d’application de ${name}`,
+    revokeTitle: 'Révoquer ce mot de passe d’application\u202f?',
+    revokeConfirm:
+      'L’application ne peut plus se connecter, et Polyfin cesse d’envoyer ce qu’elle lit dans les 15\u00a0secondes.',
+    revoking: 'Révocation…',
+    revoked: 'Le mot de passe d’application est révoqué.',
+    full: (max: number) =>
+      `Vous avez ${max} mots de passe d’application, le maximum autorisé\u202f: révoquez-en un pour en créer un autre.`,
   },
   shareLinks: {
     share: 'Partager un titre',

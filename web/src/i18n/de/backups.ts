@@ -151,6 +151,7 @@ const backups: typeof en = {
           n === 1
             ? '1 Schlüssel einer zweistufigen Anmeldung'
             : `${n} Schlüssel zweistufiger Anmeldungen`,
+        appPasswords: (n: number) => (n === 1 ? '1 App-Passwort' : `${n} App-Passwörter`),
         addresses: (n: number) =>
           n === 1
             ? '1 Adresse eines Add-ons, einer Quelle oder eines Fernsehprogramms'

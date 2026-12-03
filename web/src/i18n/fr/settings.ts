@@ -1117,6 +1117,9 @@ const settings: typeof en = {
     stremioAddon: 'Autoriser l’addon Stremio pour les applications',
     stremioAddonHelp:
       'Les utilisateurs qui ont «\u202fPeut utiliser l’addon Stremio\u202f», sur leur page sous Utilisateurs, peuvent créer sous Mon compte des liens qui donnent à une application Stremio ou Nuvio un addon de ce que Polyfin détient lui-même\u202f: les films et séries des dossiers locaux, des partages réseau et des sources IPTV, les vidéos personnelles, les enregistrements et les chaînes. L’application les lit par Polyfin, comme une des lectures simultanées de l’utilisateur. Un lien contient un secret\u202f: toute personne qui l’a peut parcourir et lire les titres de l’utilisateur jusqu’à sa révocation. Les applications n’installent l’addon que depuis une adresse https://. Sinon, aucun lien ne peut être créé et tous les liens sont refusés, sans être supprimés. Désactivé par défaut.',
+    subsonicApps: 'Autoriser les applications musicales',
+    subsonicAppsHelp:
+      'Les utilisateurs qui ont «\u202fPeut utiliser les applications musicales\u202f», sur leur page sous Utilisateurs, peuvent créer sous Mon compte des mots de passe d’application pour les applications musicales de l’API Subsonic et de ses extensions OpenSubsonic, à /rest/ sur ce serveur. Une application se connecte avec le nom de l’utilisateur et un mot de passe d’application, jamais celui du compte, et lit la musique des bibliothèques de l’utilisateur par Polyfin, comme une de ses lectures simultanées. Un addon de musique ne liste que ce que Polyfin en garde. Sinon, aucun mot de passe d’application ne peut être créé et tous sont refusés, sans être supprimés. Désactivé par défaut.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Bloquer un compte après ce nombre de mots de passe faux',
     loginAttemptsHelp: (r: RangeText) =>

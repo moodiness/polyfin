@@ -1084,6 +1084,9 @@ const settings = {
     stremioAddon: 'Allow the Stremio addon for apps',
     stremioAddonHelp:
       'Users with Can use the Stremio addon, on their page under Users, may make links under My account that give a Stremio or Nuvio app an addon of what Polyfin holds itself: the movies and series of local folders, network shares and IPTV sources, home videos, recordings and channels. The app plays them through Polyfin, as one of the user’s playbacks at once. A link holds a secret: anyone with it can browse and play the user’s titles until it is revoked. Apps install the addon only from an https:// address. When off, no link can be made and every link is refused, without being deleted. Off by default.',
+    subsonicApps: 'Allow music apps',
+    subsonicAppsHelp:
+      'Users with Can use music apps, on their page under Users, may make app passwords under My account for music apps of the Subsonic API and its OpenSubsonic extensions, at /rest/ on this server. An app signs in with the user’s name and an app password, never the account’s password, and plays the music of the user’s libraries through Polyfin, as one of the user’s playbacks at once. A music addon lists only what Polyfin holds of it. When off, no app password can be made and every one is refused, without being deleted. Off by default.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Block an account after this many wrong passwords',
     loginAttemptsHelp: (r: RangeText) =>

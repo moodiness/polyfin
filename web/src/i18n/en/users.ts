@@ -293,6 +293,9 @@ const users = {
     stremioAddon: 'Can use the Stremio addon',
     stremioAddonHelp:
       'Lets this user make links under My account that give Stremio and Nuvio apps an addon of their titles, recordings and channels, while Settings › Security › Allow the Stremio addon for apps is on. Off for every user until given. Turning it off deletes their links.',
+    subsonicApps: 'Can use music apps',
+    subsonicAppsHelp:
+      'Lets this user make app passwords under My account for music apps of the Subsonic API, while Settings › Security › Allow music apps is on. Turning it off deletes their app passwords.',
     remoteAccess: 'Can connect from outside the local network',
     remoteAccessHelp:
       'Lets this user sign in, browse and play from anywhere. Turned off, they may only from the local network, administrators included, as Known proxies under Settings › Security tells it. The links they share still play anywhere.',
@@ -308,6 +311,9 @@ const users = {
     stremioLinksTitle: 'Stremio apps',
     stremioLinksHelp:
       'The links this user gave Stremio and Nuvio apps. Revoke ends one at once, and what the app plays stops within 15 seconds.',
+    appPasswordsTitle: 'Music apps',
+    appPasswordsHelp:
+      'The app passwords this user gave music apps. Revoke ends one at once, and Polyfin stops sending what the app plays within 15 seconds.',
     qualityGroup: 'Quality group',
     qualityGroupHelp:
       'The highest resolution this user is offered. Higher versions are left out while one fits; if none fits, they are converted down, or refused when this user cannot use conversion. Live TV is converted down too. Only versions that fit are downloaded as they are; with "Converted downloads" on under Settings › Conversion (transcoding), the apps that ask for it download the others converted down.',
@@ -775,6 +781,8 @@ const users = {
         'Lets the group’s members make links under My account that give IPTV apps a playlist and a guide of their Live TV channels, while Settings › Security › Allow playlists for IPTV apps is on and they have Live TV. Turning it off deletes their links.',
       stremioAddonHelp:
         'Lets the group’s members make links under My account that give Stremio and Nuvio apps an addon of their titles, recordings and channels, while Settings › Security › Allow the Stremio addon for apps is on. Turning it off deletes their links.',
+      subsonicAppsHelp:
+        'Lets the group’s members make app passwords under My account for music apps of the Subsonic API, while Settings › Security › Allow music apps is on. Turning it off deletes their app passwords.',
       maxPlaybacksHelp:
         'How many devices of each member can play at the same time. They can still sign in on more devices.',
       maxBitrateHelp:

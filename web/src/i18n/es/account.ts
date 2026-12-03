@@ -35,6 +35,7 @@ const account: typeof en = {
       sharedLinks: 'Enlaces compartidos',
       iptvLinks: 'Aplicaciones IPTV',
       stremioLinks: 'Aplicaciones Stremio',
+      musicApps: 'Aplicaciones de música',
       reminders: 'Recordatorios',
       liveTv: 'Televisión en vivo',
       prerolls: 'Pre-rolls',
@@ -920,6 +921,45 @@ const account: typeof en = {
     revoked: 'El enlace se ha revocado.',
     full: (max: number) =>
       `Tiene ${max} enlaces, el máximo permitido: revoque uno para crear otro.`,
+  },
+  appPasswords: {
+    help: 'Las contraseñas de aplicación permiten que las aplicaciones de música de la API de Subsonic reproduzcan su música a través de Polyfin. Cada aplicación inicia sesión con su nombre de usuario y una contraseña propia, nunca la de su cuenta. Lo que reproduce cuenta como una de sus reproducciones simultáneas.',
+    off: 'No puede crear contraseñas de aplicación ahora: un administrador ha desactivado las aplicaciones de música para este servidor o para su cuenta. Sus contraseñas de aplicación no funcionan mientras tanto.',
+    userEmpty: 'Este usuario no tiene contraseñas de aplicación.',
+    empty: 'Ninguna contraseña de aplicación',
+    emptyHelp:
+      'Cree una contraseña y luego inicie sesión en la aplicación con la dirección del servidor, su nombre de usuario y la contraseña.',
+    create: 'Crear una contraseña',
+    nameLabel: 'Dispositivo',
+    nameHelp:
+      'El teléfono o el dispositivo en el que funciona la aplicación, para distinguir su contraseña.',
+    submit: 'Crear contraseña',
+    creating: 'Creando…',
+    createdTitle: 'Contraseña creada',
+    createdNotice:
+      'Inicie sesión en la aplicación con estos datos. Quien tenga la contraseña y su nombre de usuario puede reproducir su música hasta que la revoque. Copie la contraseña ahora: solo se muestra esta vez.',
+    server: 'Dirección del servidor',
+    userName: 'Nombre de usuario',
+    password: 'Contraseña',
+    passwordHint: 'Escríbala con o sin los espacios, en mayúsculas o en minúsculas.',
+    copyServer: 'Copiar la dirección del servidor',
+    copyUserName: 'Copiar el nombre de usuario',
+    copyPassword: 'Copiar la contraseña',
+    copied: 'Copiado.',
+    copyFailed: 'No se ha podido copiar. Selecciónelo y cópielo a mano.',
+    done: 'Listo',
+    made: 'Creada',
+    lastUsed: 'último uso',
+    neverUsed: 'nunca usada',
+    revoke: 'Revocar',
+    revokeLabel: (name: string) => `Revocar la contraseña de aplicación de ${name}`,
+    revokeTitle: '¿Revocar esta contraseña de aplicación?',
+    revokeConfirm:
+      'La aplicación ya no puede iniciar sesión, y Polyfin deja de enviar lo que reproduce en 15 segundos.',
+    revoking: 'Revocando…',
+    revoked: 'La contraseña de aplicación se ha revocado.',
+    full: (max: number) =>
+      `Tiene ${max} contraseñas de aplicación, el máximo permitido: revoque una para crear otra.`,
   },
   shareLinks: {
     share: 'Compartir un título',

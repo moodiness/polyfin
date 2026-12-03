@@ -1283,6 +1283,15 @@ function Security({ form, update, error, number, range, saved, minMax }: Section
         saved={saved.stremioAddon}
       />
       <SettingRow
+        kind="switch"
+        anchor="subsonic-apps"
+        label={s.subsonicApps}
+        help={s.subsonicAppsHelp}
+        checked={form.subsonicApps}
+        onChange={(subsonicApps) => update({ subsonicApps })}
+        saved={saved.subsonicApps}
+      />
+      <SettingRow
         kind="number"
         anchor="login-attempts"
         label={s.loginAttempts}

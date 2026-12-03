@@ -52,6 +52,7 @@ export function unreadableName(t: Messages, secret: UnreadableSecret): string {
   if (secret.setting !== null) return text.secretNames[secret.setting]
   if (secret.certificate) return text.certificateKeys
   if (secret.twoStep) return text.twoStepOf(secret.user ?? '')
+  if (secret.appPassword !== null) return text.appPasswordOf(secret.appPassword, secret.user ?? '')
   if (secret.folder !== null) return text.sharePasswordOf(secret.folder)
   if (secret.destination !== null) return text.destinationSecretOf(secret.destination)
   if (secret.addon !== null) {

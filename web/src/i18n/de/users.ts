@@ -299,6 +299,9 @@ const users: typeof en = {
     stremioAddon: 'Kann das Stremio-Add-on verwenden',
     stremioAddonHelp:
       'Erlaubt diesem Benutzer, unter „Mein Konto“ Links zu erstellen, die Stremio- und Nuvio-Apps ein Add-on seiner Titel, Aufnahmen und Sender geben, solange Einstellungen › Sicherheit › „Stremio-Add-on für Apps erlauben“ aktiviert ist. Für jeden Benutzer aus, bis es erteilt wird. Beim Deaktivieren werden seine Links gelöscht.',
+    subsonicApps: 'Kann Musik-Apps verwenden',
+    subsonicAppsHelp:
+      'Erlaubt diesem Benutzer, unter „Mein Konto“ App-Passwörter für Musik-Apps der Subsonic-API zu erstellen, solange Einstellungen › Sicherheit › „Musik-Apps erlauben“ aktiviert ist. Beim Deaktivieren werden seine App-Passwörter gelöscht.',
     remoteAccess: 'Darf sich von außerhalb des lokalen Netzwerks verbinden',
     remoteAccessHelp:
       'Erlaubt diesem Benutzer, sich von überall anzumelden, zu stöbern und abzuspielen. Ausgeschaltet geht das nur aus dem lokalen Netzwerk, auch für Administratoren, so wie es die bekannten Proxys unter Einstellungen › Sicherheit bestimmen. Die Links, die er teilt, spielen weiterhin überall.',
@@ -314,6 +317,9 @@ const users: typeof en = {
     stremioLinksTitle: 'Stremio-Apps',
     stremioLinksHelp:
       'Die Links, die dieser Benutzer Stremio- und Nuvio-Apps gegeben hat. „Widerrufen“ beendet einen sofort, und was die App abspielt, stoppt innerhalb von 15 Sekunden.',
+    appPasswordsTitle: 'Musik-Apps',
+    appPasswordsHelp:
+      'Die App-Passwörter, die dieser Benutzer Musik-Apps gegeben hat. „Widerrufen“ beendet eines sofort, und Polyfin sendet innerhalb von 15 Sekunden nicht mehr, was die App abspielt.',
     qualityGroup: 'Qualitätsgruppe',
     qualityGroupHelp:
       'Die höchste Auflösung, die diesem Benutzer angeboten wird. Höhere Versionen werden ausgelassen, solange eine passt; passt keine, werden sie herunterkonvertiert oder abgelehnt, wenn dieser Benutzer keine Konvertierung nutzen darf. Live-TV wird ebenfalls herunterkonvertiert. Nur passende Versionen werden unverändert heruntergeladen; ist „Konvertierte Downloads“ unter Einstellungen › Konvertierung (Transkodierung) aktiviert, laden die Apps, die es anfordern, die anderen herunterkonvertiert herunter.',
@@ -785,6 +791,8 @@ const users: typeof en = {
         'Erlaubt den Mitgliedern der Gruppe, unter „Mein Konto“ Links zu erstellen, die IPTV-Apps eine Playlist und einen Programmführer ihrer Live-TV-Sender geben, solange Einstellungen › Sicherheit › „Playlists für IPTV-Apps erlauben“ aktiviert ist und sie Live-TV haben. Beim Deaktivieren werden ihre Links gelöscht.',
       stremioAddonHelp:
         'Erlaubt den Mitgliedern der Gruppe, unter „Mein Konto“ Links zu erstellen, die Stremio- und Nuvio-Apps ein Add-on ihrer Titel, Aufnahmen und Sender geben, solange Einstellungen › Sicherheit › „Stremio-Add-on für Apps erlauben“ aktiviert ist. Beim Deaktivieren werden ihre Links gelöscht.',
+      subsonicAppsHelp:
+        'Erlaubt den Mitgliedern der Gruppe, unter „Mein Konto“ App-Passwörter für Musik-Apps der Subsonic-API zu erstellen, solange Einstellungen › Sicherheit › „Musik-Apps erlauben“ aktiviert ist. Beim Deaktivieren werden ihre App-Passwörter gelöscht.',
       maxPlaybacksHelp:
         'Wie viele Geräte jedes Mitglieds gleichzeitig abspielen können. Anmelden können sie sich trotzdem auf weiteren Geräten.',
       maxBitrateHelp:

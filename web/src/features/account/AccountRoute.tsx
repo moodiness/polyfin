@@ -10,6 +10,7 @@ import {
   fetchOwnShareLinks,
   fetchOwnIptvLinks,
   fetchOwnStremioLinks,
+  fetchOwnAppPasswords,
   fetchTracking,
   ownAppConnections,
   ownAppReaders,
@@ -35,6 +36,7 @@ import ServerImport from './ServerImport'
 import SharedLinks from './SharedLinks'
 import IptvLinks from './IptvLinks'
 import StremioLinks from './StremioLinks'
+import AppPasswords from './AppPasswords'
 import TrackingServices from './TrackingServices'
 import { ReminderList, ReminderSettingsForm } from './Reminders'
 import { OwnMetadataLanguage } from './MetadataLanguage'
@@ -71,6 +73,7 @@ type SectionId =
   | 'shared-links'
   | 'iptv-apps'
   | 'stremio-apps'
+  | 'music-apps'
   | 'reminders'
   | 'languages'
   | 'track-choices'
@@ -103,6 +106,7 @@ const sectionGroups: readonly { id: GroupId; sections: readonly SectionId[] }[] 
       'shared-links',
       'iptv-apps',
       'stremio-apps',
+      'music-apps',
       'reminders',
     ],
   },
@@ -182,6 +186,14 @@ export default function AccountRoute() {
   const stremioShown =
     stremioLinks.data !== undefined &&
     (stremioLinks.data.allowed || stremioLinks.data.links.length > 0)
+  // App passwords for music apps are shown while the user may make them, or has some.
+  const appPasswords = useQuery({
+    queryKey: queryKeys.ownAppPasswords,
+    queryFn: ({ signal }) => fetchOwnAppPasswords(signal),
+  })
+  const musicShown =
+    appPasswords.data !== undefined &&
+    (appPasswords.data.allowed || appPasswords.data.links.length > 0)
   // Reminders are listed for a user with the Live TV permission.
   const reminders = useQuery({
     queryKey: queryKeys.ownReminders,
@@ -214,6 +226,7 @@ export default function AccountRoute() {
     hash,
     sharing,
     iptvShown,
+    musicShown,
     reminding,
     onNowShown,
     prerollsShown,
@@ -240,6 +253,7 @@ export default function AccountRoute() {
     'shared-links': sharing,
     'iptv-apps': iptvShown,
     'stremio-apps': stremioShown,
+    'music-apps': musicShown,
     reminders: reminding,
     languages: true,
     'track-choices': true,
@@ -268,6 +282,7 @@ export default function AccountRoute() {
     'shared-links': text.sections.sharedLinks,
     'iptv-apps': text.sections.iptvLinks,
     'stremio-apps': text.sections.stremioLinks,
+    'music-apps': text.sections.musicApps,
     reminders: text.sections.reminders,
     languages: text.sections.languages,
     'track-choices': text.sections.trackChoices,
@@ -394,6 +409,15 @@ export default function AccountRoute() {
             allowed={stremioLinks.data.allowed}
             max={stremioLinks.data.max}
             links={stremioLinks.data.links}
+          />
+        </AccountSection>
+      )}
+      {musicShown && (
+        <AccountSection id="music-apps" title={labels['music-apps']} help={t.appPasswords.help}>
+          <AppPasswords
+            allowed={appPasswords.data.allowed}
+            max={appPasswords.data.max}
+            links={appPasswords.data.links}
           />
         </AccountSection>
       )}

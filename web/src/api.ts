@@ -116,6 +116,11 @@ export type User = {
    */
   stremioAddon: boolean
   /**
+   * Whether the user may make app passwords for music apps of the Subsonic API, while the server
+   * allows them (Settings.subsonicApps).
+   */
+  subsonicApps: boolean
+  /**
    * Whether the user is offered the torrent streams addons list, while the server plays them
    * (Settings.torrentStreams). Off for every user, administrators included, until given.
    */
@@ -200,6 +205,7 @@ export type GroupLimits = Pick<
   | 'iptvPlaylists'
   | 'speechSubtitles'
   | 'stremioAddon'
+  | 'subsonicApps'
   | 'torrentStreams'
   | 'remoteAccess'
   | 'maxPlaybacks'
@@ -521,6 +527,8 @@ export type Settings = {
   prerollsOptional: boolean
   /** Whether users with the permission may give Stremio and Nuvio apps an addon of their titles. */
   stremioAddon: boolean
+  /** Whether users with the permission may make app passwords for music apps of the Subsonic API. */
+  subsonicApps: boolean
   /** Wrong passwords in a row that block an account for 15 minutes; 0 never blocks. */
   loginAttempts: number
   /**
@@ -1100,6 +1108,7 @@ export type UserPatch = Partial<{
   iptvPlaylists: boolean
   speechSubtitles: boolean
   stremioAddon: boolean
+  subsonicApps: boolean
   torrentStreams: boolean
   remoteAccess: boolean
   liveTvChannels: ChannelRule
@@ -3669,11 +3678,38 @@ export const fetchOwnStremioLinks = (signal?: AbortSignal) =>
     signal,
   )
 
+/**
+ * The signed-in user's app passwords for music apps of the Subsonic API, with whether they may make
+ * one now (the server allows them and their account may) and the most they may keep.
+ */
+export const fetchOwnAppPasswords = (signal?: AbortSignal) =>
+  request<{ allowed: boolean; max: number; links: IptvLink[] }>(
+    'GET',
+    '/account/app-passwords',
+    undefined,
+    signal,
+  )
+
 export const createStremioLink = (name: string) =>
   request<NewStremioLink>('POST', '/account/stremio-links', { name })
 
 export const revokeStremioLink = (id: string) =>
   request<void>('DELETE', `/account/stremio-links/${seg(id)}`)
+
+/** An app password just made, given this one time only, with what the app signs in with. */
+export interface NewAppPassword extends IptvLink {
+  /** The password itself. */
+  token: string
+  userName: string
+  /** The server's public address, null without one: the admin app completes it. */
+  serverUrl: string | null
+}
+
+export const createAppPassword = (name: string) =>
+  request<NewAppPassword>('POST', '/account/app-passwords', { name })
+
+export const revokeAppPassword = (id: string) =>
+  request<void>('DELETE', `/account/app-passwords/${seg(id)}`)
 
 /** Movies and series the signed-in user may share, up to 20; a series gives one episode at a time. */
 export const searchShareTitles = (term: string, signal?: AbortSignal) =>
@@ -3989,9 +4025,22 @@ export const fetchUserStremioLinks = (userId: string, signal?: AbortSignal) =>
     signal,
   )
 
+/** A user's app passwords for music apps, for an administrator. */
+export const fetchUserAppPasswords = (userId: string, signal?: AbortSignal) =>
+  request<{ allowed: boolean; max: number; links: IptvLink[] }>(
+    'GET',
+    `/users/${seg(userId)}/app-passwords`,
+    undefined,
+    signal,
+  )
+
 /** Revokes any user's link for Stremio apps, for an administrator. */
 export const revokeAnyStremioLink = (id: string) =>
   request<void>('DELETE', `/stremio-links/${seg(id)}`)
+
+/** Revokes any user's app password, for an administrator. */
+export const revokeAnyAppPassword = (id: string) =>
+  request<void>('DELETE', `/app-passwords/${seg(id)}`)
 
 /** Whether an invite's link may still create an account, with the server's name; no session. */
 export const fetchPublicInvite = (token: string, signal?: AbortSignal) =>
@@ -6289,6 +6338,8 @@ export type UnreadableSecret = {
   certificate: boolean
   /** The two-step sign-in of `user`. */
   twoStep: boolean
+  /** An app password of `user`, by the device it was made for. */
+  appPassword: string | null
   /**
    * The address of an addon or an IPTV source, by its name, of `user` or of the server (`user`
    * null), or of one of its programme guides (`guide`).
@@ -6659,6 +6710,7 @@ export type RestorePlan = {
       | 'destinations'
       | 'certificates'
       | 'twoStep'
+      | 'appPasswords'
       | 'addresses',
       number
     >
@@ -7338,12 +7390,14 @@ export const queryKeys = {
   ownShareLinks: ['account', 'share-links'] as const,
   ownIptvLinks: ['account', 'iptv-links'] as const,
   ownStremioLinks: ['account', 'stremio-links'] as const,
+  ownAppPasswords: ['account', 'app-passwords'] as const,
   shareTitles: (term: string) => ['account', 'share-titles', term] as const,
   shareTitle: (id: string) => ['account', 'share-title', id] as const,
   shareEpisodes: (seriesId: string) => ['account', 'share-episodes', seriesId] as const,
   userShareLinks: (id: string) => ['users', id, 'share-links'] as const,
   userIptvLinks: (id: string) => ['users', id, 'iptv-links'] as const,
   userStremioLinks: (id: string) => ['users', id, 'stremio-links'] as const,
+  userAppPasswords: (id: string) => ['users', id, 'app-passwords'] as const,
   versionTitles: (user: string, term: string) => ['version-titles', user, term] as const,
   versionTitle: (user: string, id: string) => ['version-title', user, id] as const,
   versionEpisodes: (user: string, seriesId: string) =>
