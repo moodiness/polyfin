@@ -504,6 +504,8 @@ export type Settings = {
   shareLinks: boolean
   /** Whether users with the permission may give IPTV apps a playlist and a guide of their channels. */
   iptvPlaylists: boolean
+  /** Whether users may turn pre-rolls off for themselves, under My account. */
+  prerollsOptional: boolean
   /** Wrong passwords in a row that block an account for 15 minutes; 0 never blocks. */
   loginAttempts: number
   /**
@@ -4848,6 +4850,143 @@ export const deleteMoonfinMessage = (id: string) =>
 export const orderMoonfinMessages = (ids: string[]) =>
   request<{ messages: MoonfinMessage[] }>('PUT', '/moonfin/messages/order', { ids })
 
+/** A clip played before titles, as Settings › Pre-rolls lists it. `runtime` is in seconds. */
+export type PrerollClip = {
+  id: string
+  name: string
+  size: number
+  runtime: number
+  addedAt: string
+  /** Whether its file is gone from the data folder, as after a restore on another system. */
+  missing: boolean
+  /** How many rules play it. */
+  rules: number
+}
+
+/** The titles a rule plays its clips before. */
+export type PrerollBefore = 'movies' | 'episodes' | 'both'
+
+/**
+ * A pre-roll rule as it is saved. `from` and `to` are days of every year, `MM-DD`, both null for
+ * all year; `everyHours` 0 plays on every play.
+ */
+export type PrerollRuleDraft = {
+  name: string
+  enabled: boolean
+  before: PrerollBefore
+  genres: string[]
+  ratings: string[]
+  from: string | null
+  to: string | null
+  users: string[]
+  groups: string[]
+  clips: string[]
+  perPlay: number
+  shuffle: boolean
+  everyHours: number
+}
+
+export type PrerollRule = PrerollRuleDraft & { id: string }
+
+/** The clips, the rules in order, and the bounds of an upload. */
+export type Prerolls = {
+  clips: PrerollClip[]
+  rules: PrerollRule[]
+  maxClipBytes: number
+  /** The extensions a clip may be uploaded with, such as `.mp4`. */
+  extensions: string[]
+}
+
+export const fetchPrerolls = (signal?: AbortSignal) =>
+  request<Prerolls>('GET', '/prerolls', undefined, signal)
+
+/**
+ * Uploads a video as a clip, named after its file, telling the share of it sent so far, from 0 to
+ * 1. Aborting the signal stops the upload.
+ */
+export function uploadPrerollClip(
+  file: File,
+  onProgress: (sent: number) => void,
+  signal?: AbortSignal,
+): Promise<PrerollClip> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${apiBase}/prerolls/clips?${new URLSearchParams({ filename: file.name })}`)
+    xhr.setRequestHeader('Accept', 'application/json')
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded / event.total)
+    }
+    xhr.onload = () => {
+      if (xhr.status === 201) {
+        resolve(JSON.parse(xhr.responseText) as PrerollClip)
+        return
+      }
+      let code = 'unknown'
+      try {
+        const payload = JSON.parse(xhr.responseText) as { error?: unknown }
+        if (typeof payload.error === 'string') code = payload.error
+      } catch {
+        // Not JSON: the generic code.
+      }
+      reject(new ApiError(xhr.status, code))
+    }
+    xhr.onerror = () => reject(new TypeError('Failed to fetch'))
+    xhr.onabort = () => reject(new DOMException('The upload was stopped.', 'AbortError'))
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+    xhr.send(file)
+  })
+}
+
+export const renamePrerollClip = (id: string, name: string) =>
+  request<PrerollClip>('PATCH', `/prerolls/clips/${seg(id)}`, { name })
+
+/** Deletes a clip and its file; the rules that played it play their other clips. */
+export const deletePrerollClip = (id: string) =>
+  request<void>('DELETE', `/prerolls/clips/${seg(id)}`)
+
+export const createPrerollRule = (draft: PrerollRuleDraft) =>
+  request<PrerollRule>('POST', '/prerolls/rules', draft)
+
+export const updatePrerollRule = (id: string, draft: PrerollRuleDraft) =>
+  request<PrerollRule>('PUT', `/prerolls/rules/${seg(id)}`, draft)
+
+export const deletePrerollRule = (id: string) =>
+  request<void>('DELETE', `/prerolls/rules/${seg(id)}`)
+
+/** Puts the rules in this order: the first that plays for a play gives its clips. */
+export const orderPrerollRules = (ids: string[]) =>
+  request<void>('PUT', '/prerolls/order', { rules: ids })
+
+/** Why a rule plays nothing for a play; none for the rule that plays. */
+export type PrerollReason =
+  'off' | 'kind' | 'genre' | 'rating' | 'date' | 'audience' | 'no_clips' | 'waiting' | 'earlier'
+
+/**
+ * What would play before a title for a user on a day: the title as the rules see it, whether the
+ * user turned pre-rolls off, the rule that plays with its clips, and each rule's verdict, in order.
+ */
+export type PrerollTest = {
+  title: { kind: 'movie' | 'episode'; genres: string[]; rating: string }
+  optedOut: boolean
+  rule: string | null
+  clips: PrerollClip[]
+  verdicts: { rule: string; reasons: PrerollReason[]; nextAt: string | null }[]
+}
+
+/** Tests a play, changing nothing; `user` empty for the administrator, `date` (`YYYY-MM-DD`) for today. */
+export const testPrerolls = (item: string, user: string, date: string) =>
+  request<PrerollTest>('POST', '/prerolls/test', { item, user, date })
+
+/** The user's choice for pre-rolls, and whether the server lets them choose. */
+export type OwnPrerolls = { off: boolean; optional: boolean }
+
+export const fetchOwnPrerolls = (signal?: AbortSignal) =>
+  request<OwnPrerolls>('GET', '/account/prerolls', undefined, signal)
+
+export const saveOwnPrerolls = (off: boolean) =>
+  request<OwnPrerolls>('PUT', '/account/prerolls', { off })
+
 const scopePath = (scope: Scope) => `/scopes/${seg(scope)}`
 
 export const fetchAddons = (scope: Scope, signal?: AbortSignal) =>
@@ -6980,6 +7119,8 @@ export const queryKeys = {
   userMoonfin: (id: string) => ['moonfin', 'users', id] as const,
   moonfinDefaults: ['moonfin', 'defaults'] as const,
   moonfinMessages: ['moonfin', 'messages'] as const,
+  prerolls: ['prerolls'] as const,
+  ownPrerolls: ['account', 'prerolls'] as const,
   /** Prefix of every Moonfin PIN, the signed-in user's and each user's: refreshed on a change. */
   moonfinPins: ['moonfin-pin'] as const,
   ownMoonfinPin: ['moonfin-pin', 'own'] as const,

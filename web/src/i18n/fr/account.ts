@@ -36,6 +36,7 @@ const account: typeof en = {
       iptvLinks: 'Applications IPTV',
       reminders: 'Rappels',
       liveTv: 'TV en direct',
+      prerolls: 'Pré-rolls',
       import: 'Importer depuis un autre serveur',
       appImport: 'Importer depuis une appli',
       notifications: 'Notifications',
@@ -180,6 +181,13 @@ const account: typeof en = {
         'Le serveur convertit le son de vos vidéos et de vos chaînes et l’égalise à -16 LUFS, l’image copiée, pour que chaque application le lise plus fort et de façon égale. Le prix\u202f: rien n’est lu directement, chaque lecture prend un peu du processeur du serveur, et le son multicanal arrive à un ampli converti plutôt que dans sa piste d’origine.',
       saved: 'Son enregistré.',
       group: 'Votre groupe les définit\u202f: un administrateur les change sur la page du groupe.',
+    },
+    prerolls: {
+      help: 'Les courtes vidéos que le serveur lit avant les films et les épisodes, dans les applications Jellyfin qui les demandent.',
+      play: 'Lire les pré-rolls',
+      playHelp: 'Désactivé, vos films et épisodes démarrent aussitôt.',
+      on: 'Les pré-rolls sont lus avant vos films et épisodes.',
+      off: 'Vos films et épisodes démarrent aussitôt.',
     },
     onNow: {
       help: 'Ce que la rangée «\u202fEn ce moment\u202f» affiche, sur l’écran d’accueil et la page TV en direct du lecteur web et des applications Jellyfin. Vos chaînes favorites viennent en premier.',

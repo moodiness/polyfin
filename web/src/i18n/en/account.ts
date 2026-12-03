@@ -35,6 +35,7 @@ const account = {
       iptvLinks: 'IPTV apps',
       reminders: 'Reminders',
       liveTv: 'Live TV',
+      prerolls: 'Pre-rolls',
       import: 'Import from another server',
       appImport: 'Import from an app',
       notifications: 'Notifications',
@@ -177,6 +178,14 @@ const account = {
         'The server converts the audio of your videos and channels and evens it at -16 LUFS, the picture copied, so that every app plays it louder and evenly. The cost: nothing plays directly, each play takes a little of the server’s processor, and surround sound reaches a receiver converted rather than as the original track.',
       saved: 'Sound saved.',
       group: 'Your group sets these: an administrator changes them on the group’s page.',
+    },
+    /** My account › Pre-rolls: the user's own choice, while the server lets them make it. */
+    prerolls: {
+      help: 'The short videos the server plays before movies and episodes, in the Jellyfin apps that ask for them.',
+      play: 'Play pre-rolls',
+      playHelp: 'When off, your movies and episodes start at once.',
+      on: 'Pre-rolls play before your movies and episodes.',
+      off: 'Your movies and episodes start at once.',
     },
     /** My account › Live TV: what On Now lists. */
     onNow: {

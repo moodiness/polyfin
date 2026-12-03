@@ -36,6 +36,7 @@ const account: typeof en = {
       iptvLinks: 'IPTV-Apps',
       reminders: 'Erinnerungen',
       liveTv: 'Live-TV',
+      prerolls: 'Pre-Rolls',
       import: 'Von einem anderen Server importieren',
       appImport: 'Aus einer App importieren',
       notifications: 'Benachrichtigungen',
@@ -178,6 +179,13 @@ const account: typeof en = {
         'Der Server konvertiert den Ton Ihrer Videos und Sender und gleicht ihn auf -16 LUFS an, das Bild wird kopiert, sodass jede App ihn lauter und gleichmäßig abspielt. Der Preis: Nichts wird direkt abgespielt, jede Wiedergabe beansprucht etwas vom Prozessor des Servers, und Surround-Ton erreicht einen Receiver konvertiert statt als Originalspur.',
       saved: 'Ton gespeichert.',
       group: 'Ihre Gruppe legt diese fest: Ein Administrator ändert sie auf ihrer Seite.',
+    },
+    prerolls: {
+      help: 'Die kurzen Videos, die der Server vor Filmen und Episoden abspielt, in den Jellyfin-Apps, die danach fragen.',
+      play: 'Pre-Rolls abspielen',
+      playHelp: 'Wenn aus, starten deine Filme und Episoden sofort.',
+      on: 'Pre-Rolls laufen vor deinen Filmen und Episoden.',
+      off: 'Deine Filme und Episoden starten sofort.',
     },
     onNow: {
       help: 'Was die Reihe „Gerade läuft“ zeigt, auf dem Startbildschirm und der Live-TV-Seite des Web-Players und der Jellyfin-Apps. Ihre Lieblingssender stehen zuerst.',

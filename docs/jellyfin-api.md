@@ -1180,6 +1180,21 @@ Subtitles come from addons, from files beside local videos and from tracks insid
 - `GET /Polyfin/MediaSegments/{id}` lists the same segments, every type, each with its `Type`, `StartTicks` and `EndTicks` and where it comes from, which Jellyfin's segments do not tell: `Found`, `database`, `chapters` or `audio`, absent for the commercials of recordings; `Database`, the database of a `database` segment, as `POLYFIN_SEGMENTS` names it; and `Confidence`, from 0 to 1, the database's own rating of the segment, which only SkipDB gives. Credits split around a scene keep where they come from. [Silo's apps](silo-apps.md#skip-markers) get them this way.
 - `/MediaSegments/{id}` lists the credits of such a version as several `Outro` segments, one before each scene and one after the last when they go on after it.
 
+### Pre-rolls as intros for apps
+
+- `GET /Items/{itemId}/Intros` and `GET /Users/{userId}/Items/{itemId}/Intros` answer a `QueryResult` (`Items`, `TotalRecordCount`, `StartIndex`) of the clips the rules choose for the caller (see [Pre-rolls](pre-rolls.md)).
+- **None:** for an item that is no movie or episode, the root folder, a user who turned pre-rolls off, no rule that plays, or clips that could not be chosen, which logs a warning. An item the caller does not reach is 404.
+- **Each clip:** a `BaseItemDto` with every field, as Jellyfin describes its intros: `Type` and `MediaType` `Video`, its name, `RunTimeTicks`, and one media source, its file. Its `MediaStreams` are listed once a `PlaybackInfo` analyzed the file. It has no `ParentId`, no image and no metadata.
+- **A play:** each answer counts as one for the rules' turns and waits. Apps ask once, as a play starts.
+- **Playing a clip:** `PlaybackInfo`, `/Videos/{id}/stream` and the HLS playlists play it as a recording's file, conversion included.
+- **Reports:** `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped` are accepted. They keep no user data, playback history, statistics nor activity log entry, and `/UserItems/{id}/UserData` stays unplayed.
+- **Opening a clip:** `/Items/{id}` describes it to any signed-in user. No listing, search, `/Items/Latest`, `/UserItems/Resume` nor `/Shows/NextUp` holds one.
+- **Admin API:** `GET /admin/api/prerolls` lists the clips and rules; `POST /admin/api/prerolls/clips?filename=…` uploads a clip as the body, `413 too_large` past 500 MB; `PATCH` and `DELETE /admin/api/prerolls/clips/{id}`; `POST /admin/api/prerolls/rules`, `PUT` and `DELETE /admin/api/prerolls/rules/{id}`; `PUT /admin/api/prerolls/order`; `POST /admin/api/prerolls/test`, which changes nothing; `GET` and `PUT /admin/api/account/prerolls` for the caller's own choice.
+
+**Compared with Jellyfin**
+
+- Polyfin counts each intros answer as a play of the rule. Jellyfin 12.4 answers what its intro plugins give, described with all fields ([`UserLibraryController.cs`](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/UserLibraryController.cs)).
+
 ## Live TV, recordings and DLNA
 
 Channels, the programme guide, recordings and HDHomeRun tuners use Jellyfin's Live TV routes. Reminders and DLNA devices are Polyfin's own.

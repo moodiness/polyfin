@@ -110,6 +110,154 @@ const settings = {
             ? '1 user updated.'
             : `${count} users updated.`,
     },
+    /** Settings › Pre-rolls: the clips, the rules that play them, and the test of a play. */
+    prerolls: {
+      clipsTitle: 'Clips',
+      clipsHelp: (max: string, extensions: string) =>
+        `Short videos played before movies and episodes, ${max} each at most, in ${extensions}. They are kept in the prerolls folder of the data folder: backups keep their names, not the files.`,
+      clipsEmpty: 'No clip yet',
+      clipsEmptyHint:
+        'Upload a short video, such as a logo or a house rule, to play it before titles.',
+      upload: 'Upload a clip',
+      uploading: (name: string) => `Sending ${name}`,
+      uploadedShare: (percent: number) => `${percent}% sent`,
+      checking: (name: string) => `Reading ${name}…`,
+      uploaded: (name: string) => `${name} was added.`,
+      wrongType: (name: string, extensions: string) =>
+        `${name} is not a video Polyfin keeps as a clip: use ${extensions}.`,
+      tooLarge: (name: string, max: string) => `${name} is larger than ${max}.`,
+      missing: 'File missing',
+      missingHelp:
+        'Its file is gone from the prerolls folder, as after a restore on another system: rules skip it until you upload it again.',
+      usedBy: (rules: number) =>
+        rules === 0 ? 'In no rule' : rules === 1 ? 'In 1 rule' : `In ${rules} rules`,
+      rename: 'Rename',
+      renameTitle: (name: string) => `Rename ${name}`,
+      renamed: (name: string) => `Renamed ${name}.`,
+      name: 'Name',
+      noName: 'Give it a name.',
+      namePlaceholder: 'Evenings, Holidays…',
+      delete: 'Delete',
+      clipDeleteTitle: (name: string) => `Delete ${name}?`,
+      clipDeleteBody: (rules: number) =>
+        rules === 0
+          ? 'Its file is deleted too.'
+          : `Its file is deleted too, and the ${rules === 1 ? 'rule that plays it plays' : `${rules} rules that play it play`} their other clips; a rule left with none plays nothing.`,
+      clipDeleted: (name: string) => `${name} was deleted.`,
+      rulesTitle: 'Rules',
+      rulesHelp:
+        'Each play of a movie or an episode in an app that asks for intros takes the clips of the first rule, in this order, whose conditions it meets. A rule waiting for a user leaves the play to the next one.',
+      rulesEmpty: 'No rule yet',
+      rulesEmptyHint: 'Add a rule to choose which clips play, before what, for whom and when.',
+      rulesEmptyNoClip: 'Upload a clip first: a rule plays clips.',
+      addRule: 'Add a rule',
+      addRuleTitle: 'Add a rule',
+      editRuleTitle: (name: string) => `Edit ${name}`,
+      create: 'Add',
+      edit: 'Edit',
+      ruleOff: 'Off',
+      ruleSaved: (name: string) => `${name} was saved.`,
+      ruleDeleteTitle: (name: string) => `Delete ${name}?`,
+      ruleDeleteBody: 'Its clips stay; the next rules take its plays.',
+      ruleDeleted: (name: string) => `${name} was deleted.`,
+      enabled: 'On',
+      before: 'Plays before',
+      befores: { movies: 'Movies', episodes: 'Episodes', both: 'Movies and episodes' },
+      genres: 'Genres',
+      genresHelp:
+        'One a line. The title, or an episode’s series, must have one of them. Empty for any.',
+      ratings: 'Content ratings',
+      ratingsHelp:
+        'One a line, as the title shows them, such as PG-13. The title, or an episode’s series, must have one of them. Empty for any.',
+      days: 'Days',
+      allYear: 'All year',
+      someDays: 'Some days of every year',
+      from: 'From',
+      to: 'To',
+      date: (label: string) => `${label}: day`,
+      month: (label: string) => `${label}: month`,
+      daysHelp: (from: string, to: string) =>
+        `From ${from} to ${to} included, every year, in the server’s time zone. A span may run over the new year.`,
+      badDays: 'One of the days is not a day of the year.',
+      audience: 'For',
+      everyone: 'Everyone',
+      someone: 'Some users',
+      users: 'Users',
+      groups: 'Groups',
+      noAudience: 'Choose at least one user or group.',
+      clips: 'Clips',
+      clipsPickHelp:
+        'In turn, they play in the order of the list, the next ones at each play of a user.',
+      noClip: 'Choose at least one clip.',
+      perPlay: 'Clips a play',
+      order: 'Order',
+      shuffled: 'Shuffled',
+      inTurn: 'In turn',
+      often: 'How often for a user',
+      everyPlay: 'Every play',
+      onceEvery: 'Once in a while',
+      hours: 'At most once every',
+      hoursSuffix: 'h',
+      hoursHelp: (max: number) =>
+        `In hours, from 1 to ${max}. Meanwhile, the user’s plays go to the next rules.`,
+      badHours: (max: number) => `Enter a number of hours from 1 to ${max}.`,
+      genresSummary: (genres: string) => `Genres: ${genres}`,
+      ratingsSummary: (ratings: string) => `Ratings: ${ratings}`,
+      daysSummary: (from: string, to: string) => `${from} to ${to}`,
+      audienceSummary: (names: string) => `For ${names}`,
+      clipsSummary: (perPlay: number, clips: number, shuffle: boolean) =>
+        `${perPlay} of ${clips} ${clips === 1 ? 'clip' : 'clips'}, ${shuffle ? 'shuffled' : 'in turn'}`,
+      everySummary: (hours: number) => `At most once every ${hours} h`,
+      testTitle: 'Test',
+      testHelp:
+        'What a play would get before a movie or an episode, for a user on a day, and why each rule plays or not. A test changes nothing: clips in turn and waits stay as they are.',
+      testUser: 'User',
+      testDate: 'Day',
+      testDateHelp: 'In the server’s time zone.',
+      testOther: 'Another title',
+      testing: 'Testing…',
+      kinds: { movie: 'Movie', episode: 'Episode' },
+      noGenres: 'No genre',
+      noRating: 'No rating',
+      optedOut: 'This user turned pre-rolls off under My account: nothing plays.',
+      playsNothing: 'No rule plays: the title starts at once.',
+      plays: (rule: string, clips: string) => `${rule} plays: ${clips}.`,
+      verdicts: 'Each rule, in order',
+      verdictPlays: 'Plays',
+      verdictPlaysHelp: 'Its conditions are met.',
+      reasons: {
+        off: 'Turned off',
+        kind: 'Not for this kind of title',
+        genre: 'None of its genres',
+        rating: 'None of its ratings',
+        date: 'Not on this day',
+        audience: 'Not for this user',
+        no_clips: 'None of its clips has a file',
+        waiting: 'Waiting for this user',
+        earlier: 'An earlier rule plays',
+      },
+      waitingUntil: (at: string) => `Waiting for this user until ${at}`,
+      errors: {
+        too_large: 'The file is larger than the server takes.',
+        not_a_video: 'The file is no video ffprobe can read.',
+        unsupported_file: 'Files of this type cannot be clips.',
+        too_many_clips: 'The server holds 200 clips at most. Delete one first.',
+        too_many_rules: 'The server holds 100 rules at most. Delete one first.',
+        invalid_order: 'The rules changed in the meantime. The list was refreshed: try again.',
+        invalid_name: 'Names are 1 to 100 characters long, without control characters.',
+        invalid_before: 'Choose the titles the rule plays before.',
+        invalid_genres: 'A genre is empty or longer than 100 characters, or there are over 100.',
+        invalid_ratings: 'A rating is empty or longer than 100 characters, or there are over 100.',
+        invalid_days: 'One of the days is not a day of the year.',
+        invalid_audience: 'One of the users or groups no longer exists. Reload the page.',
+        invalid_clips: 'One of the clips no longer exists. Reload the page.',
+        invalid_per_play: 'A rule plays 1 to 3 clips at a time.',
+        invalid_every_hours: 'Enter a number of hours from 1 to 8760.',
+        invalid_date: 'Enter a day.',
+        user_not_found: 'This user no longer exists.',
+        not_found: 'This title is no movie or episode the user sees.',
+      },
+    },
     /** Messages to Moonfin's apps, under Serve Moonfin's companion in Settings › Moonfin. */
     moonfinMessages: {
       title: 'Messages to Moonfin’s apps',
@@ -855,6 +1003,9 @@ const settings = {
     iptvPlaylists: 'Allow playlists for IPTV apps',
     iptvPlaylistsHelp:
       'Users with Can use playlists for IPTV apps and Live TV, on their page under Users, may make links under My account that give an IPTV app an M3U playlist of their channels and an XMLTV guide. The app plays each channel through Polyfin, as one of the user’s playbacks at once. A link holds a secret: anyone with it can watch the user’s channels until it is revoked. When off, no link can be made and every link is refused, without being deleted. Off by default.',
+    prerollsOptional: 'Users may turn pre-rolls off',
+    prerollsOptionalHelp:
+      'Lets each user turn off, under My account, the clips played before movies and episodes. On by default.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Block an account after this many wrong passwords',
     loginAttemptsHelp: (r: RangeText) =>
@@ -1392,6 +1543,8 @@ const settings = {
     ledes: {
       general:
         'The server’s name, its language, how apps sign in and find it, and the check for new versions.',
+      prerolls:
+        'Short videos played before movies and episodes in the Jellyfin apps that ask for intros, chosen by rules.',
       moonfin:
         'The companion Moonfin’s apps look for, the settings they start from, and messages to their users.',
       playback:
