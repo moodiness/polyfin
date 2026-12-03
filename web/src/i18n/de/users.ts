@@ -290,6 +290,9 @@ const users: typeof en = {
     canShare: 'Darf Titel teilen',
     canShareHelp:
       'Erlaubt diesem Benutzer, einen Film oder eine Folge über einen ablaufenden Link an jemanden ohne Konto weiterzugeben, über „Mein Konto“ oder die Seite eines Titels im Web-Player, solange Einstellungen › Sicherheit › „Freigabelinks erlauben“ aktiviert ist. Beim Deaktivieren werden seine Links widerrufen.',
+    iptvPlaylists: 'Kann Playlists für IPTV-Apps verwenden',
+    iptvPlaylistsHelp:
+      'Erlaubt diesem Benutzer, unter „Mein Konto“ Links zu erstellen, die IPTV-Apps eine Playlist und einen Programmführer seiner Live-TV-Sender geben, solange Einstellungen › Sicherheit › „Playlists für IPTV-Apps erlauben“ aktiviert ist und er Live-TV hat. Beim Deaktivieren werden seine Links gelöscht.',
     remoteAccess: 'Darf sich von außerhalb des lokalen Netzwerks verbinden',
     remoteAccessHelp:
       'Erlaubt diesem Benutzer, sich von überall anzumelden, zu stöbern und abzuspielen. Ausgeschaltet geht das nur aus dem lokalen Netzwerk, auch für Administratoren, so wie es die bekannten Proxys unter Einstellungen › Sicherheit bestimmen. Die Links, die er teilt, spielen weiterhin überall.',
@@ -299,6 +302,9 @@ const users: typeof en = {
     shareLinksTitle: 'Freigabelinks',
     shareLinksHelp:
       'Die Links, die dieser Benutzer erstellt hat, um einen Film oder eine Folge zu teilen. „Widerrufen“ beendet einen sofort.',
+    iptvLinksTitle: 'IPTV-Apps',
+    iptvLinksHelp:
+      'Die Links, die dieser Benutzer IPTV-Apps gegeben hat. „Widerrufen“ beendet einen sofort, und was die App abspielt, stoppt innerhalb von 15 Sekunden.',
     qualityGroup: 'Qualitätsgruppe',
     qualityGroupHelp:
       'Die höchste Auflösung, die diesem Benutzer angeboten wird. Höhere Versionen werden ausgelassen, solange eine passt; passt keine, werden sie herunterkonvertiert oder abgelehnt, wenn dieser Benutzer keine Konvertierung nutzen darf. Live-TV wird ebenfalls herunterkonvertiert. Nur passende Versionen werden unverändert heruntergeladen; ist „Konvertierte Downloads“ unter Einstellungen › Konvertierung (Transkodierung) aktiviert, laden die Apps, die es anfordern, die anderen herunterkonvertiert herunter.',
@@ -764,6 +770,8 @@ const users: typeof en = {
         'Erlaubt den Mitgliedern der Gruppe, Titeln aus ihren Jellyfin-Apps Untertiteldateien hinzuzufügen und dort die Untertitel der Add-ons zu durchsuchen.',
       canShareHelp:
         'Erlaubt den Mitgliedern der Gruppe, einen Film oder eine Folge über einen ablaufenden Link an jemanden ohne Konto weiterzugeben, über „Mein Konto“ oder die Seite eines Titels im Web-Player, solange Einstellungen › Sicherheit › „Freigabelinks erlauben“ aktiviert ist. Beim Deaktivieren werden ihre Links widerrufen.',
+      iptvPlaylistsHelp:
+        'Erlaubt den Mitgliedern der Gruppe, unter „Mein Konto“ Links zu erstellen, die IPTV-Apps eine Playlist und einen Programmführer ihrer Live-TV-Sender geben, solange Einstellungen › Sicherheit › „Playlists für IPTV-Apps erlauben“ aktiviert ist und sie Live-TV haben. Beim Deaktivieren werden ihre Links gelöscht.',
       maxPlaybacksHelp:
         'Wie viele Geräte jedes Mitglieds gleichzeitig abspielen können. Anmelden können sie sich trotzdem auf weiteren Geräten.',
       maxBitrateHelp:

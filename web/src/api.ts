@@ -100,6 +100,11 @@ export type User = {
    */
   canShare: boolean
   /**
+   * Whether the user may give IPTV apps a playlist and a guide of their Live TV channels, while the
+   * server allows them (Settings.iptvPlaylists) and the user has Live TV.
+   */
+  iptvPlaylists: boolean
+  /**
    * Whether the user is offered the torrent streams addons list, while the server plays them
    * (Settings.torrentStreams). Off for every user, administrators included, until given.
    */
@@ -181,6 +186,7 @@ export type GroupLimits = Pick<
   | 'collectionManagement'
   | 'subtitleManagement'
   | 'canShare'
+  | 'iptvPlaylists'
   | 'torrentStreams'
   | 'remoteAccess'
   | 'maxPlaybacks'
@@ -496,6 +502,8 @@ export type Settings = {
   serverImports: boolean
   /** Whether users with the permission may share a movie or an episode through a link that expires. */
   shareLinks: boolean
+  /** Whether users with the permission may give IPTV apps a playlist and a guide of their channels. */
+  iptvPlaylists: boolean
   /** Wrong passwords in a row that block an account for 15 minutes; 0 never blocks. */
   loginAttempts: number
   /**
@@ -1053,6 +1061,7 @@ export type UserPatch = Partial<{
   collectionManagement: boolean
   subtitleManagement: boolean
   canShare: boolean
+  iptvPlaylists: boolean
   torrentStreams: boolean
   remoteAccess: boolean
   liveTvChannels: ChannelRule
@@ -3565,6 +3574,40 @@ export const createShareLink = (body: {
 export const revokeOwnShareLink = (id: string) =>
   request<ShareLink>('POST', `/account/share-links/${seg(id)}/revoke`)
 
+/** A link of the signed-in user's for an IPTV app: the device it was made for, and its last use. */
+export interface IptvLink {
+  id: string
+  name: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+/** A link just made, with its token and addresses, given this one time only. */
+export interface NewIptvLink extends IptvLink {
+  token: string
+  /** The addresses at the server's public address, null without one: the admin app completes them. */
+  playlistUrl: string | null
+  guideUrl: string | null
+}
+
+/**
+ * The signed-in user's links for IPTV apps, with whether they may make one now (the server allows
+ * them, their account may, and they have Live TV) and the most they may keep.
+ */
+export const fetchOwnIptvLinks = (signal?: AbortSignal) =>
+  request<{ allowed: boolean; max: number; links: IptvLink[] }>(
+    'GET',
+    '/account/iptv-links',
+    undefined,
+    signal,
+  )
+
+export const createIptvLink = (name: string) =>
+  request<NewIptvLink>('POST', '/account/iptv-links', { name })
+
+export const revokeIptvLink = (id: string) =>
+  request<void>('DELETE', `/account/iptv-links/${seg(id)}`)
+
 /** Movies and series the signed-in user may share, up to 20; a series gives one episode at a time. */
 export const searchShareTitles = (term: string, signal?: AbortSignal) =>
   request<AccountTitle[]>(
@@ -3857,6 +3900,18 @@ export const fetchUserShareLinks = (userId: string, signal?: AbortSignal) =>
 /** Revokes any user's share link, for an administrator. */
 export const revokeShareLink = (id: string) =>
   request<ShareLink>('POST', `/share-links/${seg(id)}/revoke`)
+
+/** A user's links for IPTV apps, for an administrator. */
+export const fetchUserIptvLinks = (userId: string, signal?: AbortSignal) =>
+  request<{ allowed: boolean; max: number; links: IptvLink[] }>(
+    'GET',
+    `/users/${seg(userId)}/iptv-links`,
+    undefined,
+    signal,
+  )
+
+/** Revokes any user's link for IPTV apps, for an administrator. */
+export const revokeAnyIptvLink = (id: string) => request<void>('DELETE', `/iptv-links/${seg(id)}`)
 
 /** Whether an invite's link may still create an account, with the server's name; no session. */
 export const fetchPublicInvite = (token: string, signal?: AbortSignal) =>
@@ -6892,10 +6947,12 @@ export const queryKeys = {
   apiKeys: ['api-keys'] as const,
   invites: ['invites'] as const,
   ownShareLinks: ['account', 'share-links'] as const,
+  ownIptvLinks: ['account', 'iptv-links'] as const,
   shareTitles: (term: string) => ['account', 'share-titles', term] as const,
   shareTitle: (id: string) => ['account', 'share-title', id] as const,
   shareEpisodes: (seriesId: string) => ['account', 'share-episodes', seriesId] as const,
   userShareLinks: (id: string) => ['users', id, 'share-links'] as const,
+  userIptvLinks: (id: string) => ['users', id, 'iptv-links'] as const,
   versionTitles: (user: string, term: string) => ['version-titles', user, term] as const,
   versionTitle: (user: string, id: string) => ['version-title', user, id] as const,
   versionEpisodes: (user: string, seriesId: string) =>

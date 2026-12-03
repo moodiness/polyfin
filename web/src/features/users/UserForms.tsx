@@ -1109,6 +1109,7 @@ export type Permissions = Pick<
   | 'collectionManagement'
   | 'subtitleManagement'
   | 'canShare'
+  | 'iptvPlaylists'
   | 'torrentStreams'
 >
 
@@ -1145,6 +1146,7 @@ export function PermissionRows({
     ['collectionManagement', t.users.canManageCollections, help('canManageCollectionsHelp')],
     ['subtitleManagement', t.users.canManageSubtitles, help('canManageSubtitlesHelp')],
     ['canShare', t.users.canShare, help('canShareHelp')],
+    ['iptvPlaylists', t.users.iptvPlaylists, help('iptvPlaylistsHelp')],
   ] as const
   return (
     <fieldset disabled={readOnly} className="contents">
@@ -1205,6 +1207,7 @@ function resetChanges(
       ['collectionManagement', t.users.canManageCollections],
       ['subtitleManagement', t.users.canManageSubtitles],
       ['canShare', t.users.canShare],
+      ['iptvPlaylists', t.users.iptvPlaylists],
     ] as const
   ).filter(([field]) => current[field] !== defaults[field])
   const playback = (

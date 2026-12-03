@@ -852,6 +852,9 @@ const settings = {
     shareLinks: 'Allow share links',
     shareLinksHelp:
       'Users with Can share titles, on their page under Users, may give a movie or an episode to someone without an account, through a link that expires after 1 hour to 30 days. The guest watches in a browser, at 1080p at most and within the user’s quality group, and counts among the user’s playbacks at once. When off, no link can be made and every link is refused, without being deleted. Off by default.',
+    iptvPlaylists: 'Allow playlists for IPTV apps',
+    iptvPlaylistsHelp:
+      'Users with Can use playlists for IPTV apps and Live TV, on their page under Users, may make links under My account that give an IPTV app an M3U playlist of their channels and an XMLTV guide. The app plays each channel through Polyfin, as one of the user’s playbacks at once. A link holds a secret: anyone with it can watch the user’s channels until it is revoked. When off, no link can be made and every link is refused, without being deleted. Off by default.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Block an account after this many wrong passwords',
     loginAttemptsHelp: (r: RangeText) =>

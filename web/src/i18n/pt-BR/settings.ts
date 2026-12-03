@@ -868,6 +868,9 @@ const settings: typeof en = {
     shareLinks: 'Permitir links de compartilhamento',
     shareLinksHelp:
       'Usuários com “Pode compartilhar títulos”, na página deles em Usuários, podem dar um filme ou um episódio a alguém sem conta, por meio de um link que expira após 1 hora a 30 dias. O convidado assiste em um navegador, em no máximo 1080p e dentro do grupo de qualidade do usuário, e conta imediatamente entre as reproduções do usuário. Quando desativado, nenhum link pode ser criado e todos os links são recusados, sem serem excluídos. Desativado por padrão.',
+    iptvPlaylists: 'Permitir playlists para apps de IPTV',
+    iptvPlaylistsHelp:
+      'Usuários com “Pode usar playlists para apps de IPTV” e TV ao vivo, na página deles em Usuários, podem criar em Minha conta links que dão a um app de IPTV uma playlist M3U dos canais deles e um guia XMLTV. O app reproduz cada canal pelo Polyfin, como uma das reproduções simultâneas do usuário. Um link contém um segredo: quem o tiver pode assistir aos canais do usuário até que ele seja revogado. Quando desativado, nenhum link pode ser criado e todos os links são recusados, sem serem excluídos. Desativado por padrão.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Bloquear uma conta após este número de senhas incorretas',
     loginAttemptsHelp: (r: RangeText) =>

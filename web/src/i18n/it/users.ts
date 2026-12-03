@@ -292,6 +292,9 @@ const users: typeof en = {
     canShare: 'Può condividere titoli',
     canShareHelp:
       'Consente a questo utente di condividere un film o un episodio con qualcuno senza account, tramite un link con scadenza, da Il mio account o dalla pagina di un titolo nel lettore web, finché Impostazioni › Sicurezza › Consenti link di condivisione è attivo. Disattivandolo, i suoi link vengono revocati.',
+    iptvPlaylists: 'Può usare le playlist per app IPTV',
+    iptvPlaylistsHelp:
+      'Consente a questo utente di creare in Il mio account link che danno alle app IPTV una playlist e una guida dei suoi canali TV in diretta, finché Impostazioni › Sicurezza › Consenti le playlist per app IPTV è attivo e ha la TV in diretta. Disattivandolo, i suoi link vengono eliminati.',
     remoteAccess: 'Può connettersi dall’esterno della rete locale',
     remoteAccessHelp:
       'Consente a questo utente di accedere, sfogliare e riprodurre da qualsiasi luogo. Se disattivato, può farlo solo dalla rete locale, anche se amministratore, come la definiscono i Proxy conosciuti in Impostazioni › Sicurezza. I link che condivide restano riproducibili ovunque.',
@@ -301,6 +304,9 @@ const users: typeof en = {
     shareLinksTitle: 'Link condivisi',
     shareLinksHelp:
       'I link creati da questo utente per condividere un film o un episodio. «Revoca» ne interrompe uno subito.',
+    iptvLinksTitle: 'App IPTV',
+    iptvLinksHelp:
+      'I link che questo utente ha dato alle app IPTV. «Revoca» ne termina uno subito, e ciò che l’app riproduce si ferma entro 15 secondi.',
     qualityGroup: 'Gruppo di qualità',
     qualityGroupHelp:
       'La risoluzione massima offerta a questo utente. Le versioni superiori vengono escluse finché ce n’è una adatta; se nessuna è adatta, vengono convertite a una qualità inferiore, oppure rifiutate se questo utente non può usare la conversione. Anche la Diretta TV viene convertita a una qualità inferiore. Solo le versioni adatte vengono scaricate così come sono; con «Download convertiti» attivo in Impostazioni › Conversione (transcodifica), le applicazioni che lo richiedono scaricano le altre convertite a una qualità inferiore.',
@@ -772,6 +778,8 @@ const users: typeof en = {
         'Consente ai membri del gruppo di aggiungere file di sottotitoli ai titoli dalle loro applicazioni Jellyfin e di cercarvi i sottotitoli degli add-on.',
       canShareHelp:
         'Consente ai membri del gruppo di condividere un film o un episodio con qualcuno senza account, tramite un link con scadenza, da Il mio account o dalla pagina di un titolo nel lettore web, finché Impostazioni › Sicurezza › Consenti link di condivisione è attivo. Disattivandolo, i loro link vengono revocati.',
+      iptvPlaylistsHelp:
+        'Consente ai membri del gruppo di creare in Il mio account link che danno alle app IPTV una playlist e una guida dei loro canali TV in diretta, finché Impostazioni › Sicurezza › Consenti le playlist per app IPTV è attivo e hanno la TV in diretta. Disattivandolo, i loro link vengono eliminati.',
       maxPlaybacksHelp:
         'Quanti dispositivi di ogni membro possono riprodurre contemporaneamente. Possono comunque accedere da altri dispositivi.',
       maxBitrateHelp:

@@ -390,6 +390,58 @@ Each programme plays from its title's versions:
 
 API details: [Channels of your titles in the admin API](jellyfin-api.md#channels-of-your-titles-in-the-admin-api).
 
+## Playlists for IPTV apps
+
+Apps made for IPTV providers, which read an M3U playlist and an XMLTV guide, can play a user's Live TV channels. They sign in no other way: the addresses Polyfin gives them hold a link of the user's own.
+
+To allow them:
+
+1. Turn on **Allow playlists for IPTV apps** in **Settings › Security**. It is off by default.
+2. Turn on **Can use playlists for IPTV apps** in the **Access** section of a user's page, or of their group's, under **Users**. It is off by default for every user, administrators included. The user also needs **Live TV**.
+
+The user then opens **My account › IPTV apps**, chooses **Make a link** and names the device the app runs on. Polyfin shows two addresses, once:
+
+| Address | What the app reads |
+|---|---|
+| `/iptv/<link>/playlist.m3u` | The playlist: the user's channels, and the guide's address in its first line |
+| `/iptv/<link>/guide.xml` | The guide, in XMLTV. Also gzipped for an app that asks, and at `/iptv/<link>/guide.xml.gz`. |
+
+The addresses are at **Public address**, in **Settings › Notifications**, when it is set, else at the address the admin app is open at. Copy them into the app. The page lists the links, with when each was made and last used, and **Revoke**. An administrator sees and revokes a user's links in the **IPTV apps** section of the user's page, under **Users**.
+
+### What the playlist and the guide list
+
+- **Channels:** those the user's apps list, in the same order: the channels of the server's sources the user's **Live TV channels** shows, their own sources' channels, merged channels once, tuner channels and the channels of your titles. Another user's own channels are never among them.
+- **Each channel:** its number (`tvg-chno`), its name, its group (`group-title`, an IPTV source's category or the first genre an addon gives), its logo served by Polyfin (`tvg-logo`), and an identifier (`tvg-id`) that the guide uses too.
+- **Guide:** the programmes of those channels from yesterday to 7 days ahead, as the apps' guide lists them, with their titles, episode titles, descriptions, categories, season and episode numbers, pictures served by Polyfin, ratings when known, and new or repeat marks. Parental control, blocked genres and hidden titles hide what they hide in the apps.
+- **What is read:** the channel lists and guide pages Polyfin keeps. No addon or provider is asked while the app waits: what is missing is fetched in the background, for the next time.
+- **Updates:** both answers carry an `ETag` and a `Last-Modified` date. An app that asks again with them gets `304 Not Modified` until a channel, a programme or a setting that changes them changes. After a restart of Polyfin, each is sent whole once.
+
+### How the channels play
+
+Each channel's address in the playlist is Polyfin's. An app is never sent to a source.
+
+| The source streams | What the app gets |
+|---|---|
+| MPEG-TS, an IPTV channel's, a tuner's or a box's over RTSP | Relayed from the channel's shared connection, as other apps get it (see [How a channel plays](#how-a-channel-plays)) |
+| HLS or DASH, a channel of your titles included | Copied into MPEG-TS by FFmpeg as it comes. It counts among the server's live encodings. |
+| A stream taller than the user's quality group, or above their **Maximum quality** | Converted down into H.264 in MPEG-TS, when the user may have video converted. It counts among the **Video conversions at once** and the server's live encodings. Without that permission, the channel is refused (403). |
+
+- **Limits:** each stream counts as one playback among the user's playbacks at once, whichever link it plays through. Past the limit, the app gets `429`. The user's allowed hours and **Can connect from outside the local network** apply as for their other apps, while the stream plays too.
+- **End:** the stream stops when the app disconnects, and its place among the user's playbacks is free at once.
+- **Sessions and statistics:** each stream shows among the dashboard's sessions, under the app name `IPTV app` and the link's device name, and is reported every 10 seconds while it plays, so that the statistics count the whole time it played.
+
+### Links and security
+
+- **Secret:** a link holds a random secret. Polyfin keeps only its hash, compares it in constant time, and shows the addresses once. Anyone with the addresses can watch the user's channels until the link is revoked, so give them to the user's own devices only.
+- **Own routes:** a link opens the `/iptv/` routes only. It is no sign-in token: the Jellyfin API and the admin app refuse it.
+- **Revoking:** **Revoke** ends a link at once: the next request gets `401`, and a stream playing stops within 15 seconds. So do the changes below that delete or refuse a link, and the user's allowed hours once they end.
+- **Account changes:** disabling the user, deleting the account, or taking away **Live TV** or **Can use playlists for IPTV apps** (from the user or their group) deletes their links. With the setting off, or once the account ends, links are refused (`403`) but kept.
+- **Wrong links:** addresses whose link does not exist count per client address, apart from sign-ins and share links. Past the sign-in limit, the client's unknown links are refused (`429`) for a while; its valid links still open.
+- **Activity:** the activity log records each link made and revoked.
+- **Limit:** a user keeps 20 links at most.
+
+API details: [Playlists for IPTV apps in the admin API](jellyfin-api.md#playlists-for-iptv-apps-in-the-admin-api).
+
 ## Programme guide
 
 Without a guide, the programme guide is empty and the channels play all the same, as in Jellyfin without guide data. A guide comes from the addon itself (Native EPG), or from XMLTV files you attach to the catalog.

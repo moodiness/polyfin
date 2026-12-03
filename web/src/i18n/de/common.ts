@@ -86,6 +86,11 @@ const common: typeof en = {
     invite_used_up: 'Dieser Einladungslink ist aufgebraucht.',
     invite_expired: 'Dieser Einladungslink ist abgelaufen.',
     invite_revoked: 'Dieser Einladungslink wurde widerrufen.',
+    app_links_off:
+      'Du kannst keine Links für IPTV-Apps erstellen: Ein Administrator hat sie für diesen Server oder für dein Konto deaktiviert.',
+    too_many_app_links:
+      'Du hast so viele Links für IPTV-Apps, wie erlaubt sind: Widerrufe einen, um einen neuen zu erstellen.',
+    invalid_app_link_name: 'Gib dem Gerät einen Namen mit 1 bis 64 Zeichen.',
     share_links_off:
       'Du kannst keine Freigabelinks erstellen: Ein Administrator hat sie für diesen Server oder für dein Konto deaktiviert.',
     not_shareable: 'Nur ein Film oder eine Folge, die du sehen kannst, kann freigegeben werden.',

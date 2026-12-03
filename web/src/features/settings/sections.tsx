@@ -1170,6 +1170,15 @@ function Security({ form, update, error, number, range, saved, minMax }: Section
         saved={saved.shareLinks}
       />
       <SettingRow
+        kind="switch"
+        anchor="iptv-playlists"
+        label={s.iptvPlaylists}
+        help={s.iptvPlaylistsHelp}
+        checked={form.iptvPlaylists}
+        onChange={(iptvPlaylists) => update({ iptvPlaylists })}
+        saved={saved.iptvPlaylists}
+      />
+      <SettingRow
         kind="number"
         anchor="login-attempts"
         label={s.loginAttempts}

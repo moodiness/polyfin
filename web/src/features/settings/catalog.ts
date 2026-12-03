@@ -1075,6 +1075,14 @@ export const settingEntries: readonly SettingEntry[] = [
   },
   {
     section: 'security',
+    anchor: 'iptv-playlists',
+    setting: 'iptvPlaylists',
+    label: (t) => s(t).iptvPlaylists,
+    help: (t) => s(t).iptvPlaylistsHelp,
+    keywords: ['iptv', 'm3u', 'xmltv', 'playlist', 'guide', 'live tv'],
+  },
+  {
+    section: 'security',
     anchor: 'login-attempts',
     setting: 'loginAttempts',
     label: (t) => s(t).loginAttempts,
