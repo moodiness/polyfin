@@ -29,6 +29,7 @@ import (
 	"github.com/moodiness/polyfin/internal/playlists"
 	"github.com/moodiness/polyfin/internal/plays"
 	"github.com/moodiness/polyfin/internal/preferences"
+	"github.com/moodiness/polyfin/internal/prerolls"
 	"github.com/moodiness/polyfin/internal/quickconnect"
 	"github.com/moodiness/polyfin/internal/recordings"
 	"github.com/moodiness/polyfin/internal/reminders"
@@ -151,6 +152,9 @@ type Options struct {
 	// Commercials gives the commercial breaks found in recordings; nil
 	// gives none.
 	Commercials *commercials.Service
+	// Prerolls chooses the clips apps play before movies and episodes, as
+	// their intros; nil plays none.
+	Prerolls *prerolls.Store
 	// Backups backs the database up into the folder the settings give, and
 	// restores a backup; nil, or one while backups are off, lists none.
 	Backups *backup.Service

@@ -613,6 +613,12 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 		}
 		return
 	}
+	// A pre-roll keeps no user data, no history nor statistics, and has no
+	// place in the activity log; nothing is read from its stream (see
+	// prerolls.go). Its session still shows it playing.
+	if item.Kind == library.KindPreroll {
+		return
+	}
 	starts := event == playbackStarted || playing.Item != id
 	// A song's length tells whether it played long enough to be listened
 	// to (see plays.Listened).

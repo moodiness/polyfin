@@ -37,6 +37,7 @@ import (
 	"github.com/moodiness/polyfin/internal/oidc"
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/plays"
+	"github.com/moodiness/polyfin/internal/prerolls"
 	"github.com/moodiness/polyfin/internal/quickconnect"
 	"github.com/moodiness/polyfin/internal/ratings"
 	"github.com/moodiness/polyfin/internal/recordings"
@@ -212,6 +213,13 @@ type Options struct {
 	VirtualChannels *virtualtv.Store
 	ChannelBuilder  ChannelBuilder
 	Playouts        Playouts
+	// Prerolls keeps the clips played before titles and the rules that
+	// choose them, PrerollTitles tells what the rules know of a title for
+	// the test panel, and ClipFiles forgets what playback learned of a
+	// clip deleted; nil Prerolls offers none.
+	Prerolls      *prerolls.Store
+	PrerollTitles PrerollTitles
+	ClipFiles     ClipFiles
 	// HomeRows keeps the rows of the web player's home page, and the rows
 	// each user turned off; nil keeps none. HomeRowChoices tells the
 	// collections they may list, and HomeRowPreviews a user's rows as the
@@ -453,6 +461,7 @@ func New(options Options) http.Handler {
 	mux.Handle("POST /admin/api/moonfin/defaults/{profile}/copy", h.administrator(h.copyMoonfinDefaults))
 	mux.Handle("POST /admin/api/moonfin/apply", h.administrator(h.applyMoonfinDefaults))
 	h.moonfinMessageRoutes(mux)
+	h.prerollRoutes(mux)
 	mux.Handle("GET /admin/api/account/audio-region", h.signedIn(h.ownAudioRegion))
 	mux.Handle("PUT /admin/api/account/audio-region", h.signedIn(h.setOwnAudioRegion))
 	mux.Handle("GET /admin/api/account/sound", h.signedIn(h.ownSound))

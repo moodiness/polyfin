@@ -417,6 +417,10 @@ func (s *Service) versionsOf(ctx context.Context, user accounts.User, id account
 	} else if ok {
 		return []Version{version}, true, nil
 	}
+	// A clip played before titles has one version: its file.
+	if versions, ok, err := s.prerollVersions(ctx, id); ok || err != nil {
+		return versions, err == nil, err
+	}
 	t, v, err := s.target(ctx, user, id)
 	if err != nil {
 		return nil, false, err

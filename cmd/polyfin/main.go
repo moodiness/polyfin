@@ -62,6 +62,7 @@ import (
 	"github.com/moodiness/polyfin/internal/playlists"
 	"github.com/moodiness/polyfin/internal/plays"
 	"github.com/moodiness/polyfin/internal/preferences"
+	"github.com/moodiness/polyfin/internal/prerolls"
 	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/quickconnect"
 	"github.com/moodiness/polyfin/internal/ratings"
@@ -595,6 +596,14 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	ownChannels := virtualtv.New(pool)
 	lib.UseVirtual(virtualChannels{store: ownChannels, player: player})
 	player.UsePlayouts(playouts{store: ownChannels, lib: lib})
+	// The clips played before titles are uploaded into the data folder,
+	// and play their file as recordings do.
+	prerollClips := prerolls.New(prerolls.Config{DB: pool, Folder: filepath.Join(cfg.DataDir, "prerolls"),
+		Probe: probeClip(media.Prober{Path: cfg.FFprobe, Timeout: time.Minute}), Settings: store.Settings, Logger: logger})
+	if err := prerollClips.Clean(); err != nil {
+		logger.Warn("What uploads of clips cut short left could not be removed", "error", err)
+	}
+	lib.UsePrerolls(prerollClips, player.FileVersion)
 	// Torrent streams are read from their swarms while they play, over the
 	// route the settings set alone, their pieces within a quarter of the
 	// source cache's space, which counts them. DHT lookups start from the
@@ -880,6 +889,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		FontsDir:       cfg.FontsDir,
 		Recordings:     recorder,
 		Commercials:    breaks,
+		Prerolls:       prerollClips,
 		Backups:        backups,
 		Trackers:       tracking,
 		Plays:          playbacks,
@@ -961,6 +971,11 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		VirtualChannels: ownChannels,
 		ChannelBuilder:  jellyfinAPI,
 		Playouts:        player,
+		// The clips played before titles and their rules; the test panel
+		// judges titles as the Jellyfin API does.
+		Prerolls:      prerollClips,
+		PrerollTitles: lib,
+		ClipFiles:     player,
 		// The rows of the web player's home page, the collections they may
 		// list, and each user's rows as the Jellyfin API tells them.
 		HomeRows:        homeRows,

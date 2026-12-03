@@ -345,6 +345,8 @@ var itemTypes = map[library.Kind]string{
 	// itemType).
 	library.KindExtra:     "Video",
 	library.KindThemeSong: "Audio",
+	// Pre-rolls are videos, as the intros Jellyfin's intro providers give.
+	library.KindPreroll: "Video",
 }
 
 // itemType is an item's Jellyfin type: that of its kind, but Trailer for
@@ -854,7 +856,7 @@ func dtoTypeFilter(r *http.Request) func(BaseItemDto) bool {
 func mediaType(kind library.Kind) string {
 	switch kind {
 	case library.KindMovie, library.KindVideo, library.KindEpisode, library.KindChannel, library.KindProgram, library.KindRecording, library.KindReplay,
-		library.KindExtra:
+		library.KindExtra, library.KindPreroll:
 		return "Video"
 	case library.KindTrack, library.KindAudiobook, library.KindMusicPlaylist, library.KindThemeSong:
 		return "Audio"
@@ -864,9 +866,11 @@ func mediaType(kind library.Kind) string {
 
 // versioned reports whether items of kind play the versions addons or
 // local folders list for them: movies, home videos, episodes and the
-// videos of local folders' extras.
+// videos of local folders' extras; and pre-rolls, whose one version is
+// their file (see library.Service.Versions).
 func versioned(kind library.Kind) bool {
-	return kind == library.KindMovie || kind == library.KindVideo || kind == library.KindEpisode || kind == library.KindExtra
+	return kind == library.KindMovie || kind == library.KindVideo || kind == library.KindEpisode || kind == library.KindExtra ||
+		kind == library.KindPreroll
 }
 
 // audioItem reports whether items of kind play as audio: tracks,

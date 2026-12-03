@@ -25,6 +25,7 @@ github.com/moodiness/polyfin/internal/playback TestManifestsWrittenPastTheBoundA
 # they wait for behind every other test that does (testdb.LockRestores).
 github.com/moodiness/polyfin/internal/backup TestAStatementInABackupIsNotRun # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestAStatementInABackupSentFromTheSetupPageIsNotRun # waits its turn to restore a database, then restores one
+github.com/moodiness/polyfin/internal/backup TestRestoresBringPrerollsBack # waits its turn to restore a database, then restores two
 github.com/moodiness/polyfin/internal/backup TestAStatementInABackupOfADestinationIsNotRun # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoredDatabaseIsTheOneBackedUp # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestABackupHoldingAnOverlongTitleNameRestores # waits its turn to restore a database, then restores one

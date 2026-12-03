@@ -1005,6 +1005,16 @@ func (h *Handler) emptyQueryResult(w http.ResponseWriter, r *http.Request) {
 // reach. The empty identifier, which Jellyfin accepts, is returned as is.
 // ok is false once w was answered.
 func (h *Handler) itemRequest(w http.ResponseWriter, r *http.Request, bind func(bindErrors)) (accounts.ID, bool) {
+	id, ok := bindItem(w, r, bind)
+	if !ok || id == (accounts.ID{}) {
+		return id, ok
+	}
+	return id, h.itemExists(w, r, id)
+}
+
+// bindItem binds the item of an /Items/{itemId}/… endpoint, with the
+// parameters bind adds, as itemRequest does, without looking it up.
+func bindItem(w http.ResponseWriter, r *http.Request, bind func(bindErrors)) (accounts.ID, bool) {
 	errs := bindErrors{}
 	raw := r.PathValue("itemId")
 	id, valid := parseGUID(raw)
@@ -1017,19 +1027,22 @@ func (h *Handler) itemRequest(w http.ResponseWriter, r *http.Request, bind func(
 		validationProblem(w, errs)
 		return accounts.ID{}, false
 	}
-	if id == (accounts.ID{}) {
-		return id, true
-	}
+	return id, true
+}
+
+// itemExists answers 404 for an item the caller cannot reach, and reports
+// whether they reach it; it is false once w was answered.
+func (h *Handler) itemExists(w http.ResponseWriter, r *http.Request, id accounts.ID) bool {
 	exists, err := h.auxiliaryItemExists(r, id)
 	if err != nil {
 		h.internalError(w, r, err)
-		return accounts.ID{}, false
+		return false
 	}
 	if !exists {
 		notFoundProblem(w)
-		return accounts.ID{}, false
+		return false
 	}
-	return id, true
+	return true
 }
 
 // auxiliaryItemExists reports whether an item exists for the caller, a
@@ -1133,11 +1146,4 @@ func (h *Handler) itemCollections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, emptyResult{Items: []struct{}{}, StartIndex: startIndex})
-}
-
-// intros lists the videos played before an item: none in Polyfin.
-func (h *Handler) intros(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.itemRequest(w, r, func(bindErrors) {}); ok {
-		writeJSON(w, http.StatusOK, emptyResult{Items: []struct{}{}})
-	}
 }

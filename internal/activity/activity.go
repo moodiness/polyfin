@@ -515,6 +515,13 @@ var phrases = map[string]i18n.Text{
 		"%s ha applicato l’ordine delle librerie a tutti gli utenti (%d con un ordine proprio)",
 		"%s aplicou a ordem das bibliotecas a todos os usuários (%d com uma ordem própria)"},
 	"metricsTokenMade":      {"%s made a new metrics token", "%s a créé un nouveau jeton des métriques", "%s hat ein neues Metrik-Token erstellt", "%s ha creado un nuevo token de métricas", "%s ha creato un nuovo token delle metriche", "%s criou um novo token de métricas"},
+	"prerollClipAdded":      {"%s added the pre-roll clip %s", "%s a ajouté le clip de pré-roll %s", "%s hat den Pre-Roll-Clip %s hinzugefügt", "%s ha añadido el clip de pre-roll %s", "%s ha aggiunto il clip di pre-roll %s", "%s adicionou o clipe de pre-roll %s"},
+	"prerollClipRenamed":    {"%s renamed the pre-roll clip %s to %s", "%s a renommé le clip de pré-roll %s en %s", "%s hat den Pre-Roll-Clip %s in %s umbenannt", "%s ha cambiado el nombre del clip de pre-roll %s a %s", "%s ha rinominato il clip di pre-roll %s in %s", "%s renomeou o clipe de pre-roll %s para %s"},
+	"prerollClipDeleted":    {"%s deleted the pre-roll clip %s", "%s a supprimé le clip de pré-roll %s", "%s hat den Pre-Roll-Clip %s gelöscht", "%s ha eliminado el clip de pre-roll %s", "%s ha eliminato il clip di pre-roll %s", "%s excluiu o clipe de pre-roll %s"},
+	"prerollRuleCreated":    {"%s created the pre-roll rule %s", "%s a créé la règle de pré-roll %s", "%s hat die Pre-Roll-Regel %s erstellt", "%s ha creado la regla de pre-roll %s", "%s ha creato la regola di pre-roll %s", "%s criou a regra de pre-roll %s"},
+	"prerollRuleChanged":    {"%s changed the pre-roll rule %s", "%s a modifié la règle de pré-roll %s", "%s hat die Pre-Roll-Regel %s geändert", "%s ha cambiado la regla de pre-roll %s", "%s ha modificato la regola di pre-roll %s", "%s alterou a regra de pre-roll %s"},
+	"prerollRuleDeleted":    {"%s deleted the pre-roll rule %s", "%s a supprimé la règle de pré-roll %s", "%s hat die Pre-Roll-Regel %s gelöscht", "%s ha eliminado la regla de pre-roll %s", "%s ha eliminato la regola di pre-roll %s", "%s excluiu a regra de pre-roll %s"},
+	"prerollRulesOrdered":   {"%s changed the order of the pre-roll rules", "%s a changé l’ordre des règles de pré-roll", "%s hat die Reihenfolge der Pre-Roll-Regeln geändert", "%s ha cambiado el orden de las reglas de pre-roll", "%s ha cambiato l’ordine delle regole di pre-roll", "%s alterou a ordem das regras de pre-roll"},
 	"backupRestored":        {"%s restored the database backup %s", "%s a restauré la sauvegarde de la base de données %s", "%s hat das Datenbank-Backup %s wiederhergestellt", "%s ha restaurado la copia de seguridad de la base de datos %s", "%s ha ripristinato il backup del database %s", "%s restaurou o backup do banco de dados %s"},
 	"backupRestoredAtSetup": {"The database backup %s was restored from the setup page", "La sauvegarde de la base de données %s a été restaurée depuis la page d’installation", "Das Datenbank-Backup %s wurde auf der Einrichtungsseite wiederhergestellt", "La copia de seguridad de la base de datos %s se ha restaurado desde la página de configuración", "Il backup del database %s è stato ripristinato dalla pagina di configurazione", "O backup do banco de dados %s foi restaurado na página de configuração"},
 	"serverRestarted":       {"%s restarted Polyfin", "%s a redémarré Polyfin", "%s hat Polyfin neu gestartet", "%s ha reiniciado Polyfin", "%s ha riavviato Polyfin", "%s reiniciou o Polyfin"},
@@ -857,6 +864,46 @@ func (s *Store) LibraryOrderApplied(ctx context.Context, administrator string, u
 // never the token.
 func (s *Store) MetricsTokenMade(ctx context.Context, administrator string) {
 	s.record(ctx, Entry{name: say("metricsTokenMade", words(administrator)), Type: "ServerConfigurationUpdated"})
+}
+
+// PrerollClipAdded records that administrator uploaded the pre-roll clip
+// name.
+func (s *Store) PrerollClipAdded(ctx context.Context, administrator, name string) {
+	s.record(ctx, Entry{name: say("prerollClipAdded", words(administrator), words(name)), Type: "ServerConfigurationUpdated"})
+}
+
+// PrerollClipRenamed records that administrator renamed the pre-roll clip
+// from to.
+func (s *Store) PrerollClipRenamed(ctx context.Context, administrator, from, to string) {
+	s.record(ctx, Entry{name: say("prerollClipRenamed", words(administrator), words(from), words(to)), Type: "ServerConfigurationUpdated"})
+}
+
+// PrerollClipDeleted records that administrator deleted the pre-roll clip
+// name and its file.
+func (s *Store) PrerollClipDeleted(ctx context.Context, administrator, name string) {
+	s.record(ctx, Entry{name: say("prerollClipDeleted", words(administrator), words(name)), Type: "ServerConfigurationUpdated"})
+}
+
+// PrerollRuleSaved records that administrator created the pre-roll rule
+// name, or changed it.
+func (s *Store) PrerollRuleSaved(ctx context.Context, administrator, name string, created bool) {
+	key := "prerollRuleChanged"
+	if created {
+		key = "prerollRuleCreated"
+	}
+	s.record(ctx, Entry{name: say(key, words(administrator), words(name)), Type: "ServerConfigurationUpdated"})
+}
+
+// PrerollRuleDeleted records that administrator deleted the pre-roll rule
+// name.
+func (s *Store) PrerollRuleDeleted(ctx context.Context, administrator, name string) {
+	s.record(ctx, Entry{name: say("prerollRuleDeleted", words(administrator), words(name)), Type: "ServerConfigurationUpdated"})
+}
+
+// PrerollRulesOrdered records that administrator put the pre-roll rules in
+// another order.
+func (s *Store) PrerollRulesOrdered(ctx context.Context, administrator string) {
+	s.record(ctx, Entry{name: say("prerollRulesOrdered", words(administrator)), Type: "ServerConfigurationUpdated"})
 }
 
 // BackupRestored records, in the database restored, that administrator
