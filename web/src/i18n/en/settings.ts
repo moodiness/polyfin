@@ -596,6 +596,58 @@ const settings = {
     syncAddonSubtitles: 'Sync addon subtitles',
     syncAddonSubtitlesHelp:
       'Times the addons’ subtitles to the version played, when they run early, late, or faster or slower than it. At a version’s first play, Polyfin finds in the background when it has speech: from a text subtitle inside the file, else from three stretches of its audio, reading at most 300 MB of an addon’s file. Torrent versions are left out, as that would download them from their swarm. From then on, a subtitle that fits clearly better shifted or sped up comes synced, its name ending with “(synced)”.',
+    speech: {
+      group: 'Subtitles by speech recognition',
+      groupHelp:
+        'Users with Can have subtitles made by speech recognition, on their page under Users, see an entry Made by speech recognition in the subtitle search of their Jellyfin apps, for a version without subtitles in the language searched. When they ask for it, Polyfin sends the version’s audio, in chunks of 10 minutes, to the endpoint set here, then keeps the subtitle it makes for that version alone, among its streams. Off while no address is set.',
+      url: 'Speech recognition address',
+      urlHelp:
+        'The base address of an endpoint that answers POST /v1/audio/transcriptions with the times of what it hears, as many speech recognition servers and hosted services do. A server on your network keeps the audio at home. The audio of each version asked for is sent there.',
+      key: 'Speech recognition key',
+      keyHelp: 'Sent as a bearer token, for an endpoint that asks for one.',
+      model: 'Model',
+      modelHelp:
+        'The model the endpoint is asked to use, by its name there. Empty lets the endpoint choose.',
+      jobs: 'Subtitles made at once',
+      jobsHelp: (r: RangeText) =>
+        `How many versions are transcribed at the same time; the others wait their turn. Each reads its version’s whole audio. From ${r.min} to ${r.max}; ${r.default} by default.`,
+      test: 'Test',
+      testHelp:
+        'Sends the endpoint written above, saved or not, a second of silence. The saved key goes only to the saved address’s server: for another server, type the key again.',
+      testOk: 'The endpoint answered as a transcription should.',
+      list: 'Subtitles asked for',
+      listHelp:
+        'Every subtitle users asked for: those being made first, then those waiting their turn, then the others, the latest first. Cancelling stops a job; deleting one also deletes the subtitle it made, which users can ask for again. A subtitle no version listed for 90 days is deleted, as is a job that failed or was cancelled 30 days ago.',
+      off: 'No speech recognition address is set: the subtitles waiting are made once one is.',
+      empty: 'No subtitle asked for yet.',
+      states: {
+        waiting: 'Waiting',
+        running: 'Being made',
+        done: 'Made',
+        failed: 'Failed',
+        cancelled: 'Cancelled',
+      },
+      failures: {
+        version_gone:
+          'The version is no longer offered to whoever asked, or their account is gone.',
+        no_audio: 'The version has no audio.',
+        no_timestamps: 'The endpoint gave no times: its model cannot time subtitles.',
+        endpoint: 'The endpoint refused the audio, or kept failing.',
+        audio: 'The version’s audio could not be read.',
+        too_large: 'The subtitle was too large to keep.',
+      },
+      cancel: 'Cancel',
+      delete: 'Delete',
+      cancelled: (title: string) => `The subtitle of ${title} is no longer made.`,
+      deleted: (title: string) => `The subtitle of ${title} is deleted.`,
+      askedBy: (name: string) => `asked by ${name}`,
+      askedByGone: 'asked by a deleted account',
+      progressOf: (title: string) => `${title}, progress`,
+      progress: (done: string, length: string) => `${done} of ${length}`,
+      deleteTitle: (title: string) => `Delete the subtitle of ${title}?`,
+      deleteBody: 'Users no longer see it in their apps, and can ask for it again.',
+      deleteUnderWayBody: 'Its job stops. Users can ask for it again.',
+    },
     remuxDb: 'Describe versions from RemuxDB',
     remuxDbHelp:
       'Shows the audio, subtitle and video tracks of a version before it is first played, as RemuxDB found them in the same file. When a title’s details open, Polyfin asks RemuxDB, a community database, by the title’s IMDb identifier, and finds the versions by their file names. Playback still analyzes each version.',

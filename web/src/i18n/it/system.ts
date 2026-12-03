@@ -724,6 +724,7 @@ const system: typeof en = {
         torrentWireGuard: 'Configurazione WireGuard dei torrent',
         metricsToken: 'Token delle metriche',
         updateToolToken: 'Token dello strumento di aggiornamento',
+        speechKey: 'Chiave del riconoscimento vocale',
       },
       connectionOf: (service: string, user: string) => `connessione ${service} di ${user}`,
       targetOf: (target: string, user: string) =>

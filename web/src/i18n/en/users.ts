@@ -281,6 +281,9 @@ const users = {
     canManageSubtitles: 'Can manage subtitles',
     canManageSubtitlesHelp:
       'Lets this user add subtitle files to titles from their Jellyfin apps, and search the addons’ subtitles there.',
+    speechSubtitles: 'Can have subtitles made by speech recognition',
+    speechSubtitlesHelp:
+      'Lets this user have Polyfin make a version’s subtitle by speech recognition, from the subtitle search of their Jellyfin apps, which they see with Can manage subtitles, while Settings › Playback has a speech recognition endpoint. The version’s audio is sent to that endpoint. New administrators have it.',
     canShare: 'Can share titles',
     canShareHelp:
       'Lets this user give a movie or an episode to someone without an account, through a link that expires, from My account or a title’s page in the web player, while Settings › Security › Allow share links is on. Turning it off revokes their links.',
@@ -758,6 +761,8 @@ const users = {
         'Lets the group’s members create collections of titles in Jellyfin apps, add titles to them or take titles out, and delete them. Every user sees the collections, each with only the titles they may see.',
       canManageSubtitlesHelp:
         'Lets the group’s members add subtitle files to titles from their Jellyfin apps, and search the addons’ subtitles there.',
+      speechSubtitlesHelp:
+        'Lets the group’s members have Polyfin make a version’s subtitle by speech recognition, from the subtitle search of their Jellyfin apps, which they see with Can manage subtitles, while Settings › Playback has a speech recognition endpoint. The version’s audio is sent to that endpoint.',
       canShareHelp:
         'Lets the group’s members give a movie or an episode to someone without an account, through a link that expires, from My account or a title’s page in the web player, while Settings › Security › Allow share links is on. Turning it off revokes their links.',
       iptvPlaylistsHelp:

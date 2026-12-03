@@ -288,6 +288,9 @@ const users: typeof en = {
     canManageSubtitles: 'Puede gestionar subtítulos',
     canManageSubtitlesHelp:
       'Permite a este usuario añadir archivos de subtítulos a los títulos desde sus aplicaciones de Jellyfin y buscar allí los subtítulos de las extensiones.',
+    speechSubtitles: 'Puede pedir subtítulos por reconocimiento de voz',
+    speechSubtitlesHelp:
+      'Permite a este usuario hacer que Polyfin cree el subtítulo de una versión por reconocimiento de voz, desde la búsqueda de subtítulos de sus aplicaciones de Jellyfin, que ve con Puede gestionar subtítulos, mientras Ajustes › Reproducción tenga un servicio de reconocimiento de voz. El audio de la versión se envía a ese servicio. Los nuevos administradores lo tienen.',
     canShare: 'Puede compartir títulos',
     canShareHelp:
       'Permite a este usuario dar acceso a una película o un episodio a alguien sin cuenta, mediante un enlace que caduca, desde Mi cuenta o la página de un título en el reproductor web, mientras Ajustes › Seguridad › Permitir enlaces para compartir esté activado. Al desactivarlo, se revocan sus enlaces.',
@@ -772,6 +775,8 @@ const users: typeof en = {
         'Permite a los miembros del grupo crear colecciones de títulos en las aplicaciones de Jellyfin, añadirles títulos o quitárselos, y borrarlas. Todos los usuarios ven las colecciones, cada uno solo con los títulos que puede ver.',
       canManageSubtitlesHelp:
         'Permite a los miembros del grupo añadir archivos de subtítulos a los títulos desde sus aplicaciones de Jellyfin y buscar allí los subtítulos de las extensiones.',
+      speechSubtitlesHelp:
+        'Permite a los miembros del grupo hacer que Polyfin cree el subtítulo de una versión por reconocimiento de voz, desde la búsqueda de subtítulos de sus aplicaciones de Jellyfin, que ven con Puede gestionar subtítulos, mientras Ajustes › Reproducción tenga un servicio de reconocimiento de voz. El audio de la versión se envía a ese servicio.',
       canShareHelp:
         'Permite a los miembros del grupo dar acceso a una película o un episodio a alguien sin cuenta, mediante un enlace que caduca, desde Mi cuenta o la página de un título en el reproductor web, mientras Ajustes › Seguridad › Permitir enlaces para compartir esté activado. Al desactivarlo, se revocan sus enlaces.',
       iptvPlaylistsHelp:

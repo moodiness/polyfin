@@ -607,6 +607,56 @@ const settings: typeof en = {
     syncAddonSubtitles: 'Sincronizar legendas dos complementos',
     syncAddonSubtitlesHelp:
       'Ajusta o tempo das legendas dos complementos à versão reproduzida, quando estão adiantadas, atrasadas, ou mais rápidas ou mais lentas que ela. Na primeira reprodução de uma versão, o Polyfin identifica em segundo plano quando há fala: a partir de uma legenda em texto dentro do arquivo, senão de três trechos do áudio, lendo no máximo 300 MB do arquivo de um complemento. As versões torrent ficam de fora, pois seria preciso baixá-las do swarm delas. A partir daí, uma legenda que se encaixa claramente melhor deslocada ou acelerada chega sincronizada, com o nome terminando em “(sincronizada)”.',
+    speech: {
+      group: 'Legendas por reconhecimento de fala',
+      groupHelp:
+        'Usuários com Pode pedir legendas por reconhecimento de fala, na página deles em Usuários, veem a opção Criada por reconhecimento de fala na pesquisa de legendas dos aplicativos Jellyfin deles, para uma versão sem legendas no idioma pesquisado. Quando pedem, o Polyfin envia o áudio da versão, em trechos de 10 minutos, ao serviço indicado aqui, e guarda a legenda criada só para essa versão, entre as faixas dela. Desativado enquanto não houver um endereço.',
+      url: 'Endereço de reconhecimento de fala',
+      urlHelp:
+        'O endereço base de um serviço que responde a POST /v1/audio/transcriptions com os tempos do que ouve, como muitos servidores de reconhecimento de fala e serviços online. Um servidor na sua rede mantém o áudio em casa. O áudio de cada versão pedida é enviado para lá.',
+      key: 'Chave de reconhecimento de fala',
+      keyHelp: 'Enviada como token bearer, para um serviço que peça uma.',
+      model: 'Modelo',
+      modelHelp: 'O modelo pedido ao serviço, pelo nome dele lá. Vazio deixa o serviço escolher.',
+      jobs: 'Legendas criadas por vez',
+      jobsHelp: (r: RangeText) =>
+        `Quantas versões são transcritas ao mesmo tempo; as outras esperam a vez. Cada uma lê todo o áudio da sua versão. De ${r.min} a ${r.max}; ${r.default} por padrão.`,
+      test: 'Testar',
+      testHelp:
+        'Envia ao serviço escrito acima, salvo ou não, um segundo de silêncio. A chave salva só vai para o servidor do endereço salvo: para outro servidor, digite a chave de novo.',
+      testOk: 'O serviço respondeu como uma transcrição deve.',
+      list: 'Legendas pedidas',
+      listHelp:
+        'Cada legenda que os usuários pediram: primeiro as que estão sendo criadas, depois as que esperam a vez, depois as outras, as mais recentes primeiro. Cancelar interrompe uma tarefa; excluí-la exclui também a legenda criada, que os usuários podem pedir de novo. Uma legenda que nenhuma versão listou em 90 dias é excluída, assim como uma tarefa que falhou ou foi cancelada há 30 dias.',
+      off: 'Nenhum endereço de reconhecimento de fala foi indicado: as legendas em espera serão criadas assim que houver um.',
+      empty: 'Nenhuma legenda pedida ainda.',
+      states: {
+        waiting: 'Na fila',
+        running: 'Sendo criada',
+        done: 'Criada',
+        failed: 'Falhou',
+        cancelled: 'Cancelada',
+      },
+      failures: {
+        version_gone: 'A versão não é mais oferecida a quem a pediu, ou a conta não existe mais.',
+        no_audio: 'A versão não tem áudio.',
+        no_timestamps: 'O serviço não deu os tempos: o modelo dele não sabe sincronizar legendas.',
+        endpoint: 'O serviço recusou o áudio ou continuou falhando.',
+        audio: 'Não foi possível ler o áudio da versão.',
+        too_large: 'A legenda era grande demais.',
+      },
+      cancel: 'Cancelar',
+      delete: 'Excluir',
+      cancelled: (title: string) => `A legenda de ${title} não está mais sendo criada.`,
+      deleted: (title: string) => `A legenda de ${title} foi excluída.`,
+      askedBy: (name: string) => `pedida por ${name}`,
+      askedByGone: 'pedida por uma conta excluída',
+      progressOf: (title: string) => `${title}, progresso`,
+      progress: (done: string, length: string) => `${done} de ${length}`,
+      deleteTitle: (title: string) => `Excluir a legenda de ${title}?`,
+      deleteBody: 'Os usuários deixam de vê-la nos aplicativos e podem pedi-la de novo.',
+      deleteUnderWayBody: 'A tarefa dela é interrompida. Os usuários podem pedi-la de novo.',
+    },
     remuxDb: 'Descrever versões pelo RemuxDB',
     remuxDbHelp:
       'Mostra as faixas de áudio, legenda e vídeo de uma versão antes da primeira reprodução, como o RemuxDB as encontrou no mesmo arquivo. Quando os detalhes de um título são abertos, o Polyfin consulta o RemuxDB, um banco de dados da comunidade, pelo identificador IMDb do título e encontra as versões pelos nomes de arquivo. A reprodução continua analisando cada versão.',

@@ -57,6 +57,7 @@ import SegmentSources from './SegmentSources'
 import SigningSecret from './SigningSecret'
 import LabelRules from './LabelRules'
 import SourceCache from './SourceCache'
+import SpeechSubtitles from './SpeechSubtitles'
 import VersionOrder, { CodecOrder, EditionOrder, SourceOrder } from './VersionOrder'
 import { EditAsCustom, shownTexts, ThemeCopyPanel } from './WebTheme'
 import WebPlayerDefaults from './WebPlayerDefaults'
@@ -495,6 +496,16 @@ function Playback({ form, update, error, number, range, limits, saved, minMax }:
         />
       </SettingsGroup>
       <SourceCache
+        form={form}
+        saved={saved}
+        minMax={minMax}
+        update={update}
+        error={error}
+        number={number}
+        range={range}
+        limits={limits}
+      />
+      <SpeechSubtitles
         form={form}
         saved={saved}
         minMax={minMax}

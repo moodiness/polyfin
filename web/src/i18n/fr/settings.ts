@@ -619,6 +619,58 @@ const settings: typeof en = {
     syncAddonSubtitles: 'Recaler les sous-titres des addons',
     syncAddonSubtitlesHelp:
       'Cale les sous-titres des addons sur la version lue, quand ils arrivent trop tôt, trop tard, ou défilent plus vite ou plus lentement qu’elle. À la première lecture d’une version, Polyfin repère en arrière-plan quand on y parle\u202f: grâce à un sous-titre texte du fichier, sinon dans trois passages de son audio, en lisant au plus 300 Mo du fichier d’un addon. Les versions torrent sont laissées de côté, car il faudrait les télécharger depuis leur essaim. Ensuite, un sous-titre qui colle nettement mieux décalé ou accéléré arrive recalé, son nom finissant par «\u202f(recalé)\u202f».',
+    speech: {
+      group: 'Sous-titres par reconnaissance vocale',
+      groupHelp:
+        'Les utilisateurs qui ont «\u202fPeut faire créer des sous-titres par reconnaissance vocale\u202f», sur leur page dans Utilisateurs, voient l’entrée «\u202fCréé par reconnaissance vocale\u202f» dans la recherche de sous-titres de leurs applications Jellyfin, pour une version sans sous-titres dans la langue cherchée. À leur demande, Polyfin envoie l’audio de la version, par tranches de 10 minutes, au service indiqué ici, puis garde le sous-titre obtenu pour cette seule version, parmi ses pistes. Désactivé tant qu’aucune adresse n’est indiquée.',
+      url: 'Adresse de reconnaissance vocale',
+      urlHelp:
+        'L’adresse de base d’un service qui répond à POST /v1/audio/transcriptions avec les horaires de ce qu’il entend, comme bien des serveurs de reconnaissance vocale et des services en ligne. Un serveur sur votre réseau garde l’audio chez vous. L’audio de chaque version demandée y est envoyé.',
+      key: 'Clé de reconnaissance vocale',
+      keyHelp: 'Envoyée comme jeton d’accès (bearer), pour un service qui en demande une.',
+      model: 'Modèle',
+      modelHelp: 'Le modèle demandé au service, sous son nom là-bas. Vide, le service choisit.',
+      jobs: 'Sous-titres créés à la fois',
+      jobsHelp: (r: RangeText) =>
+        `Combien de versions sont transcrites en même temps, les autres attendant leur tour. Chacune lit tout l’audio de sa version. De ${r.min} à ${r.max}\u202f; ${r.default} par défaut.`,
+      test: 'Tester',
+      testHelp:
+        'Envoie au service écrit ci-dessus, enregistré ou non, une seconde de silence. La clé enregistrée ne va qu’au serveur de l’adresse enregistrée\u202f: pour un autre serveur, saisissez de nouveau la clé.',
+      testOk: 'Le service a répondu comme une transcription le doit.',
+      list: 'Sous-titres demandés',
+      listHelp:
+        'Chaque sous-titre demandé par les utilisateurs, ceux en cours de création d’abord, puis ceux qui attendent leur tour, puis les autres, les plus récents d’abord. Annuler arrête une tâche, la supprimer supprime aussi le sous-titre créé, que les utilisateurs peuvent redemander. Un sous-titre qu’aucune version n’a listé depuis 90 jours est supprimé, comme une tâche échouée ou annulée il y a 30 jours.',
+      off: 'Aucune adresse de reconnaissance vocale n’est indiquée. Les sous-titres en attente seront créés dès qu’il y en aura une.',
+      empty: 'Aucun sous-titre demandé pour l’instant.',
+      states: {
+        waiting: 'En attente',
+        running: 'En cours',
+        done: 'Créé',
+        failed: 'Échec',
+        cancelled: 'Annulé',
+      },
+      failures: {
+        version_gone: 'La version n’est plus proposée à qui l’a demandée, ou son compte a disparu.',
+        no_audio: 'La version n’a pas d’audio.',
+        no_timestamps:
+          'Le service n’a pas donné d’horaires, son modèle ne sait pas placer des sous-titres.',
+        endpoint: 'Le service a refusé l’audio, ou a échoué à chaque essai.',
+        audio: 'L’audio de la version n’a pas pu être lu.',
+        too_large: 'Le sous-titre était trop volumineux.',
+      },
+      cancel: 'Annuler',
+      delete: 'Supprimer',
+      cancelled: (title: string) => `Le sous-titre de ${title} n’est plus en cours de création.`,
+      deleted: (title: string) => `Le sous-titre de ${title} est supprimé.`,
+      askedBy: (name: string) => `demandé par ${name}`,
+      askedByGone: 'demandé par un compte supprimé',
+      progressOf: (title: string) => `${title}, progression`,
+      progress: (done: string, length: string) => `${done} sur ${length}`,
+      deleteTitle: (title: string) => `Supprimer le sous-titre de ${title}\u202f?`,
+      deleteBody:
+        'Les utilisateurs ne le voient plus dans leurs applications, et peuvent le redemander.',
+      deleteUnderWayBody: 'Sa tâche s’arrête. Les utilisateurs peuvent le redemander.',
+    },
     remuxDb: 'Décrire les versions grâce à RemuxDB',
     remuxDbHelp:
       'Affiche les pistes audio, de sous-titres et vidéo d’une version avant sa première lecture, telles que RemuxDB les a trouvées dans le même fichier. Quand les détails d’un titre s’ouvrent, Polyfin interroge RemuxDB, une base communautaire, avec l’identifiant IMDb du titre, et retrouve les versions par le nom de leur fichier. La lecture analyse toujours chaque version.',

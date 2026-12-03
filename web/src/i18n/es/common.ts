@@ -447,6 +447,14 @@ const common: typeof en = {
       'La dirección de la herramienta de actualización debe ser una dirección web que empiece por http:// o https://, sin nombre de usuario ni fragmento.',
     invalid_update_tool_token:
       'El token de la herramienta de actualización no lleva espacios y tiene 1024 caracteres como máximo.',
+    invalid_speech_url:
+      'La dirección de reconocimiento de voz debe ser una dirección web que empiece por http:// o https://, sin nombre de usuario, consulta ni fragmento.',
+    invalid_speech_key:
+      'La clave de reconocimiento de voz no lleva espacios y tiene 1024 caracteres como máximo.',
+    invalid_speech_model: 'El nombre del modelo cabe en una línea, de 128 caracteres como máximo.',
+    invalid_speech_jobs: 'Cree de 1 a 8 subtítulos a la vez.',
+    speech_unreachable: 'El servicio de reconocimiento de voz no respondió como debía.',
+    job_finished: 'Esta tarea ha terminado y ya no se puede cancelar.',
     invalid_provider:
       'Revise el proveedor de identidad: su emisor es una dirección web que empieza por https://, o por http:// en esta máquina o una vez permitido http://, sin consulta ni fragmento; el ID de cliente, el secreto y los claims no llevan espacios; un claim nombra al usuario.',
     provider_link_refused:

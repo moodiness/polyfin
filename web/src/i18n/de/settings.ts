@@ -614,6 +614,59 @@ const settings: typeof en = {
     syncAddonSubtitles: 'Add-on-Untertitel synchronisieren',
     syncAddonSubtitlesHelp:
       'Passt die Untertitel der Add-ons an die abgespielte Version an, wenn sie zu früh, zu spät, schneller oder langsamer laufen. Bei der ersten Wiedergabe einer Version ermittelt Polyfin im Hintergrund, wann gesprochen wird: anhand eines Textuntertitels in der Datei, sonst anhand von drei Abschnitten ihrer Audiospur, wobei höchstens 300 MB der Datei eines Add-ons gelesen werden. Torrent-Versionen sind ausgenommen, da sie dafür aus ihrem Schwarm heruntergeladen werden müssten. Ab dann wird ein Untertitel, der verschoben oder beschleunigt deutlich besser passt, synchronisiert geliefert, und sein Name endet mit „(synchronisiert)“.',
+    speech: {
+      group: 'Untertitel per Spracherkennung',
+      groupHelp:
+        'Benutzer mit „Darf Untertitel per Spracherkennung erstellen lassen“ auf ihrer Seite unter Benutzer sehen in der Untertitelsuche ihrer Jellyfin-Apps den Eintrag „Durch Spracherkennung erstellt“, für eine Version ohne Untertitel in der gesuchten Sprache. Auf ihren Wunsch sendet Polyfin den Ton der Version in Abschnitten von 10 Minuten an den hier eingetragenen Dienst und behält den erstellten Untertitel nur für diese Version, unter ihren Spuren. Aus, solange keine Adresse eingetragen ist.',
+      url: 'Adresse der Spracherkennung',
+      urlHelp:
+        'Die Basisadresse eines Dienstes, der POST /v1/audio/transcriptions mit den Zeiten des Gehörten beantwortet, wie viele Spracherkennungsserver und Online-Dienste. Ein Server in deinem Netzwerk behält den Ton bei dir. Der Ton jeder angefragten Version wird dorthin gesendet.',
+      key: 'Schlüssel der Spracherkennung',
+      keyHelp: 'Wird als Bearer-Token gesendet, für einen Dienst, der einen verlangt.',
+      model: 'Modell',
+      modelHelp:
+        'Das Modell, das beim Dienst angefragt wird, unter seinem Namen dort. Leer lässt den Dienst wählen.',
+      jobs: 'Gleichzeitig erstellte Untertitel',
+      jobsHelp: (r: RangeText) =>
+        `Wie viele Versionen gleichzeitig transkribiert werden; die anderen warten, bis sie an der Reihe sind. Jede liest den ganzen Ton ihrer Version. Von ${r.min} bis ${r.max}; standardmäßig ${r.default}.`,
+      test: 'Testen',
+      testHelp:
+        'Sendet dem oben eingetragenen Dienst, gespeichert oder nicht, eine Sekunde Stille. Der gespeicherte Schlüssel geht nur an den Server der gespeicherten Adresse: für einen anderen Server den Schlüssel erneut eingeben.',
+      testOk: 'Der Dienst hat wie bei einer Transkription erwartet geantwortet.',
+      list: 'Angefragte Untertitel',
+      listHelp:
+        'Jeder von Benutzern angefragte Untertitel: zuerst die, die gerade erstellt werden, dann die wartenden, dann die übrigen, die neuesten zuerst. Abbrechen stoppt einen Auftrag; Löschen löscht auch den erstellten Untertitel, den Benutzer erneut anfragen können. Ein Untertitel, den 90 Tage lang keine Version aufgeführt hat, wird gelöscht, ebenso ein Auftrag, der vor 30 Tagen fehlgeschlagen ist oder abgebrochen wurde.',
+      off: 'Es ist keine Adresse der Spracherkennung eingetragen: Die wartenden Untertitel werden erstellt, sobald eine eingetragen ist.',
+      empty: 'Noch kein Untertitel angefragt.',
+      states: {
+        waiting: 'Wartet',
+        running: 'Wird erstellt',
+        done: 'Erstellt',
+        failed: 'Fehlgeschlagen',
+        cancelled: 'Abgebrochen',
+      },
+      failures: {
+        version_gone:
+          'Die Version wird der anfragenden Person nicht mehr angeboten, oder ihr Konto ist gelöscht.',
+        no_audio: 'Die Version hat keinen Ton.',
+        no_timestamps:
+          'Der Dienst hat keine Zeiten geliefert: Sein Modell kann Untertitel nicht zeitlich setzen.',
+        endpoint: 'Der Dienst hat den Ton abgelehnt oder ist wiederholt gescheitert.',
+        audio: 'Der Ton der Version konnte nicht gelesen werden.',
+        too_large: 'Der Untertitel war zu groß.',
+      },
+      cancel: 'Abbrechen',
+      delete: 'Löschen',
+      cancelled: (title: string) => `Der Untertitel von ${title} wird nicht mehr erstellt.`,
+      deleted: (title: string) => `Der Untertitel von ${title} ist gelöscht.`,
+      askedBy: (name: string) => `angefragt von ${name}`,
+      askedByGone: 'angefragt von einem gelöschten Konto',
+      progressOf: (title: string) => `${title}, Fortschritt`,
+      progress: (done: string, length: string) => `${done} von ${length}`,
+      deleteTitle: (title: string) => `Untertitel von ${title} löschen?`,
+      deleteBody: 'Benutzer sehen ihn nicht mehr in ihren Apps und können ihn erneut anfragen.',
+      deleteUnderWayBody: 'Sein Auftrag wird beendet. Benutzer können ihn erneut anfragen.',
+    },
     remuxDb: 'Versionen mit RemuxDB beschreiben',
     remuxDbHelp:
       'Zeigt die Audio-, Untertitel- und Videospuren einer Version vor ihrer ersten Wiedergabe so an, wie RemuxDB sie in derselben Datei gefunden hat. Wenn die Details eines Titels geöffnet werden, fragt Polyfin RemuxDB, eine Community-Datenbank, anhand der IMDb-Kennung des Titels ab und findet die Versionen über ihre Dateinamen. Bei der Wiedergabe wird trotzdem jede Version analysiert.',

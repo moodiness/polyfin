@@ -105,6 +105,12 @@ export type User = {
    */
   iptvPlaylists: boolean
   /**
+   * Whether the user may have Polyfin make a version's subtitle by speech recognition, from their
+   * apps' subtitle search, while the server has a speech recognition endpoint (Settings.speechUrl).
+   * New administrators have it; other users once given it.
+   */
+  speechSubtitles: boolean
+  /**
    * Whether the user is offered the torrent streams addons list, while the server plays them
    * (Settings.torrentStreams). Off for every user, administrators included, until given.
    */
@@ -187,6 +193,7 @@ export type GroupLimits = Pick<
   | 'subtitleManagement'
   | 'canShare'
   | 'iptvPlaylists'
+  | 'speechSubtitles'
   | 'torrentStreams'
   | 'remoteAccess'
   | 'maxPlaybacks'
@@ -591,6 +598,19 @@ export type Settings = {
   versionNames: 'addon' | 'short'
   /** Times the addons' subtitles to the version played, against when it has speech. */
   syncAddonSubtitles: boolean
+  /**
+   * The base address of the speech recognition endpoint subtitles are made with, one that answers
+   * the common transcription API (POST /v1/audio/transcriptions); '' for none: the feature is off.
+   */
+  speechUrl: string
+  /** Whether the endpoint's key is saved (read-only): never sent, revealed on demand. */
+  speechKeySet: boolean
+  /** The endpoint's key, sent only to change it: '' removes it. */
+  speechKey?: string
+  /** The model asked for, '' to let the endpoint choose. */
+  speechModel: string
+  /** How many subtitles are made at once. */
+  speechJobs: number
   /** Playbacks whose video the server converts at once, 0 for no limit. */
   maxConversions: number
   /** Height converted video is scaled down to at most, 0 to keep the original's. */
@@ -1070,6 +1090,7 @@ export type UserPatch = Partial<{
   subtitleManagement: boolean
   canShare: boolean
   iptvPlaylists: boolean
+  speechSubtitles: boolean
   torrentStreams: boolean
   remoteAccess: boolean
   liveTvChannels: ChannelRule
@@ -4665,6 +4686,7 @@ export type ServerSecretName =
   | 'myAnimeListClientSecret'
   | 'metricsToken'
   | 'updateToolToken'
+  | 'speechKey'
 
 /** Reads one of the server's saved secrets again, for an administrator; never cached. */
 export const revealServerSecret = async (name: ServerSecretName) =>
@@ -6666,6 +6688,53 @@ export const setupRestoreDiscard = (setupCode: string, id: string) =>
   request<void>('POST', '/setup/restore/discard', { setupCode, id })
 
 /**
+ * A subtitle asked of speech recognition, and its job: the title it was asked for, its language
+ * as an ISO 639-2/B code, its state, the seconds of audio transcribed of `lengthSeconds` (0 until
+ * known), and who asked, null once their account is gone. A job that failed tells why in
+ * `failure`, and in `error` what the endpoint or FFmpeg said.
+ */
+export type SpeechJob = {
+  id: string
+  title: string
+  language: string
+  state: SpeechJobState
+  doneSeconds: number
+  lengthSeconds: number
+  failure?: SpeechFailure
+  error?: string
+  requestedBy: { id: string; name: string } | null
+  createdAt: string
+  finishedAt?: string
+}
+
+export type SpeechJobState = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
+
+export type SpeechFailure =
+  'version_gone' | 'no_audio' | 'no_timestamps' | 'endpoint' | 'audio' | 'too_large'
+
+/** The jobs: those running, those waiting in their order, then the others, the latest first. */
+export const fetchSpeechJobs = (signal?: AbortSignal) =>
+  request<{ on: boolean; jobs: SpeechJob[] }>('GET', '/speech-subtitles', undefined, signal)
+
+/** Cancels a job waiting or running: 409 job_finished for one over. */
+export const cancelSpeechJob = (id: string) =>
+  request<SpeechJob>('POST', `/speech-subtitles/${seg(id)}/cancel`)
+
+/** Deletes a job, stopping it first, and the subtitle it made. */
+export const deleteSpeechJob = (id: string) =>
+  request<void>('DELETE', `/speech-subtitles/${seg(id)}`)
+
+/**
+ * Sends an endpoint, as the form holds it, a second of silence: the key left out is the one saved.
+ * Fails with speech_unreachable, its `detail` telling what went wrong.
+ */
+export const testSpeechEndpoint = (endpoint: {
+  speechUrl: string
+  speechKey?: string
+  speechModel: string
+}) => request<void>('POST', '/settings/speech/test', endpoint)
+
+/**
  * A device that asked Polyfin for something over DLNA, known by its address. `userId` is the user
  * whose libraries it shows (null for no one); `profile` the profile forced for it: empty for
  * automatic, `builtin:` and a built-in profile's name, or an added profile's ID. `matchedProfile`
@@ -7278,6 +7347,7 @@ export const queryKeys = {
   dlnaDevices: ['dlna', 'devices'] as const,
   dlnaProfiles: ['dlna', 'profiles'] as const,
   dlnaProfileXml: (id: string) => ['dlna', 'profiles', id] as const,
+  speechJobs: ['speech-subtitles'] as const,
   notifications: (scope: NotificationScope) => ['notifications', scope] as const,
   statistics: (scope: StatisticsScope, query: PlaybacksQuery) =>
     ['statistics', scope, query] as const,

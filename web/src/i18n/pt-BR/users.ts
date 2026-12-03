@@ -284,6 +284,9 @@ const users: typeof en = {
     canManageSubtitles: 'Pode gerenciar legendas',
     canManageSubtitlesHelp:
       'Permite que este usuário adicione arquivos de legenda aos títulos pelos aplicativos Jellyfin dele e pesquise ali as legendas dos complementos.',
+    speechSubtitles: 'Pode pedir legendas por reconhecimento de fala',
+    speechSubtitlesHelp:
+      'Permite que este usuário peça ao Polyfin a legenda de uma versão feita por reconhecimento de fala, pela pesquisa de legendas dos aplicativos Jellyfin dele, que ele vê com Pode gerenciar legendas, enquanto Configurações › Reprodução tiver um serviço de reconhecimento de fala. O áudio da versão é enviado a esse serviço. Novos administradores têm essa permissão.',
     canShare: 'Pode compartilhar títulos',
     canShareHelp:
       'Permite que este usuário dê acesso a um filme ou episódio a alguém sem conta, por meio de um link que expira, em Minha conta ou na página de um título no player web, enquanto Configurações › Segurança › Permitir links de compartilhamento estiver ativado. Desativar revoga os links dele.',
@@ -769,6 +772,8 @@ const users: typeof en = {
         'Permite que os membros do grupo criem coleções de títulos nos aplicativos Jellyfin, adicionem ou removam títulos delas e as excluam. Todos os usuários veem as coleções, cada um apenas com os títulos que pode ver.',
       canManageSubtitlesHelp:
         'Permite que os membros do grupo adicionem arquivos de legenda aos títulos pelos aplicativos Jellyfin deles e pesquisem ali as legendas dos complementos.',
+      speechSubtitlesHelp:
+        'Permite que os membros do grupo peçam ao Polyfin a legenda de uma versão feita por reconhecimento de fala, pela pesquisa de legendas dos aplicativos Jellyfin deles, que eles veem com Pode gerenciar legendas, enquanto Configurações › Reprodução tiver um serviço de reconhecimento de fala. O áudio da versão é enviado a esse serviço.',
       canShareHelp:
         'Permite que os membros do grupo deem acesso a um filme ou episódio a alguém sem conta, por meio de um link que expira, em Minha conta ou na página de um título no player web, enquanto Configurações › Segurança › Permitir links de compartilhamento estiver ativado. Desativar revoga os links deles.',
       iptvPlaylistsHelp:
