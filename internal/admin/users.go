@@ -142,6 +142,9 @@ type limitsJSON struct {
 	// IptvPlaylists lets the user give IPTV apps a playlist and a guide of
 	// their Live TV channels, while the server allows them.
 	IptvPlaylists bool `json:"iptvPlaylists"`
+	// SpeechSubtitles lets the user have subtitles made by speech
+	// recognition from their apps, while the server has an endpoint.
+	SpeechSubtitles bool `json:"speechSubtitles"`
 	// TorrentStreams offers the user the torrents' files addons list,
 	// while the server plays them.
 	TorrentStreams bool `json:"torrentStreams"`
@@ -188,6 +191,7 @@ func newLimitsJSON(limits accounts.Limits) limitsJSON {
 		SubtitleManagement:   limits.SubtitleManagement,
 		CanShare:             limits.CanShare,
 		IptvPlaylists:        limits.IptvPlaylists,
+		SpeechSubtitles:      limits.SpeechSubtitles,
 		TorrentStreams:       limits.TorrentStreams,
 		RemoteAccess:         limits.RemoteAccess,
 		QualityGroup:         limits.QualityGroup,
@@ -218,6 +222,7 @@ type limitChanges struct {
 	SubtitleManagement   *bool                    `json:"subtitleManagement"`
 	CanShare             *bool                    `json:"canShare"`
 	IptvPlaylists        *bool                    `json:"iptvPlaylists"`
+	SpeechSubtitles      *bool                    `json:"speechSubtitles"`
 	TorrentStreams       *bool                    `json:"torrentStreams"`
 	RemoteAccess         *bool                    `json:"remoteAccess"`
 	LiveTvManagement     *bool                    `json:"liveTvManagement"`
@@ -248,6 +253,7 @@ func (l limitChanges) changes(w http.ResponseWriter) (accounts.UserChanges, bool
 		QualityGroup:         l.QualityGroup,
 		CanShare:             l.CanShare,
 		IptvPlaylists:        l.IptvPlaylists,
+		SpeechSubtitles:      l.SpeechSubtitles,
 		TorrentStreams:       l.TorrentStreams,
 		RemoteAccess:         l.RemoteAccess,
 		LocalFirst:           l.LocalFirst,
@@ -636,8 +642,17 @@ type settingsJSON struct {
 	// NameHowVersionsPlay keeps its current value when a PUT leaves it out.
 	NameHowVersionsPlay *bool `json:"nameHowVersionsPlay"`
 	// VersionNames is "addon" or "short".
-	VersionNames        *string `json:"versionNames"`
-	SyncAddonSubtitles  *bool   `json:"syncAddonSubtitles"`
+	VersionNames       *string `json:"versionNames"`
+	SyncAddonSubtitles *bool   `json:"syncAddonSubtitles"`
+	// SpeechURL, SpeechModel and SpeechJobs keep their current values when
+	// a PUT leaves them out. The speech recognition key is never sent
+	// back: SpeechKeySet tells whether one is saved; a PUT leaving it out
+	// keeps it, and empty removes it.
+	SpeechURL           *string `json:"speechUrl"`
+	SpeechKey           *string `json:"speechKey,omitempty"`
+	SpeechKeySet        bool    `json:"speechKeySet"`
+	SpeechModel         *string `json:"speechModel"`
+	SpeechJobs          *int    `json:"speechJobs"`
 	MaxConversions      *int    `json:"maxConversions"`
 	MaxConversionHeight *int    `json:"maxConversionHeight"`
 	ConvertedDownloads  *bool   `json:"convertedDownloads"`
@@ -1025,6 +1040,10 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		VersionMBPerMinute:    &settings.VersionMBPerMinute,
 		VersionLabelRules:     &settings.VersionLabelRules,
 		SyncAddonSubtitles:    &settings.SyncAddonSubtitles,
+		SpeechURL:             &settings.SpeechURL,
+		SpeechKeySet:          settings.SpeechKey != "",
+		SpeechModel:           &settings.SpeechModel,
+		SpeechJobs:            &settings.SpeechJobs,
 		MaxConversions:        &settings.MaxConversions,
 		MaxConversionHeight:   &settings.MaxConversionHeight,
 		ConvertedDownloads:    &settings.ConvertedDownloads,
@@ -1973,6 +1992,10 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		VersionMBPerMinute:    valueOr(body.VersionMBPerMinute, current.VersionMBPerMinute),
 		VersionLabelRules:     valueOr(body.VersionLabelRules, current.VersionLabelRules),
 		SyncAddonSubtitles:    valueOr(body.SyncAddonSubtitles, current.SyncAddonSubtitles),
+		SpeechURL:             valueOr(body.SpeechURL, current.SpeechURL),
+		SpeechKey:             valueOr(body.SpeechKey, current.SpeechKey),
+		SpeechModel:           valueOr(body.SpeechModel, current.SpeechModel),
+		SpeechJobs:            valueOr(body.SpeechJobs, current.SpeechJobs),
 		MaxConversions:        valueOr(body.MaxConversions, current.MaxConversions),
 		MaxConversionHeight:   valueOr(body.MaxConversionHeight, current.MaxConversionHeight),
 		ConvertedDownloads:    valueOr(body.ConvertedDownloads, current.ConvertedDownloads),

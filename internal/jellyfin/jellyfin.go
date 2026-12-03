@@ -41,6 +41,7 @@ import (
 	"github.com/moodiness/polyfin/internal/thumbnails"
 	"github.com/moodiness/polyfin/internal/tmdb"
 	"github.com/moodiness/polyfin/internal/trackers"
+	"github.com/moodiness/polyfin/internal/transcribe"
 	"github.com/moodiness/polyfin/internal/updates"
 	"github.com/moodiness/polyfin/internal/userdata"
 	"github.com/moodiness/polyfin/internal/webtheme"
@@ -146,6 +147,9 @@ type Options struct {
 	// Thumbnails makes and keeps the scrubbing thumbnails and chapter
 	// images of the versions played; nil makes none.
 	Thumbnails *thumbnails.Service
+	// Speech makes subtitles by speech recognition, which the remote
+	// subtitle search offers; nil makes none.
+	Speech *transcribe.Service
 	// Recordings schedules and keeps Live TV recordings; nil, or one
 	// without a folder, records nothing.
 	Recordings *recordings.Service

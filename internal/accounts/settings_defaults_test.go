@@ -124,7 +124,7 @@ func TestSettingsBoundsAreThoseChecked(t *testing.T) {
 			// address.
 			letter, start, end := "a", "", ""
 			switch name {
-			case "remuxDbUrl", "publicAddress", "localAddress", "updateToolUrl", "providerIssuer":
+			case "remuxDbUrl", "publicAddress", "localAddress", "updateToolUrl", "providerIssuer", "speechUrl":
 				start = "https://"
 			case "recordingsFolder", "backupFolder", "httpsCertificate", "httpsPrivateKey", "conversionFolder", "readingFolder", "cacheFolder":
 				start = systemPath("/")

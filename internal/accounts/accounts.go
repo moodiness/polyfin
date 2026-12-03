@@ -135,6 +135,11 @@ type User struct {
 	// (Settings.IptvPlaylists) and the user has Live TV (see AppLink).
 	// Losing it, or Live TV, deletes the user's links.
 	IptvPlaylists bool
+	// SpeechSubtitles lets the user have Polyfin make a version's subtitle
+	// by speech recognition, from their apps' subtitle search, while the
+	// server has a speech recognition endpoint (Settings.SpeechURL).
+	// CreateUser gives it to administrators, not to other users.
+	SpeechSubtitles bool
 	// TorrentStreams offers the user the torrents' files addons list,
 	// while the server plays them (see Settings.TorrentsAllowed). Off for
 	// every user, administrators included, until given.
@@ -283,6 +288,8 @@ type UserChanges struct {
 	CanShare *bool
 	// IptvPlaylists, see User.
 	IptvPlaylists *bool
+	// SpeechSubtitles, see User.
+	SpeechSubtitles *bool
 	// TorrentStreams, see User.
 	TorrentStreams *bool
 	// Group sets the user's group, the zero ID for none. Joining a group
@@ -475,7 +482,8 @@ const userColumns = "id, name, is_administrator, is_hidden, is_disabled, created
 	"subtitle_management, image_tag, live_tv_management, quality_group, ends_on, ends_at, can_share, group_id, own_sections, metadata_language, two_step, torrent_streams, " +
 	"provider_issuer, provider_link_email, " +
 	"provider_only, web_theme, web_theme_locked, audio_region, remote_access, live_tv_channels, local_first, next_up_with_resume, " +
-	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked, on_now_favorites_only, iptv_playlists, prerolls_off"
+	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked, on_now_favorites_only, iptv_playlists, prerolls_off, " +
+	"speech_subtitles"
 
 // fields lists where the userColumns of a row go.
 func (user *User) fields() []any {
@@ -491,7 +499,7 @@ func (user *User) fields() []any {
 		(*zeronull.Text)(&user.ProviderIssuer), (*zeronull.Text)(&user.ProviderLinkEmail),
 		&user.ProviderOnly, &user.WebTheme, &user.WebThemeLocked, &user.AudioRegion, &user.RemoteAccess, &user.LiveTvChannels, &user.LocalFirst,
 		&user.NextUpWithResume, &user.BoostVolume, &user.ConvertSound, &user.InterfaceSize, &user.PreferencesResetAt,
-		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly, &user.IptvPlaylists, &user.PrerollsOff}
+		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly, &user.IptvPlaylists, &user.PrerollsOff, &user.SpeechSubtitles}
 }
 
 func scanUser(row pgx.Row) (User, error) {
@@ -656,7 +664,7 @@ func createUser(ctx context.Context, db interface {
 	// settings a group holds their columns' defaults (see newUserValues).
 	created, err := scanUser(db.QueryRow(ctx,
 		"INSERT INTO users (name, password_hash, is_administrator, is_hidden, provider_only, "+strings.Join(administratorPermissions, ", ")+
-			") VALUES ($1, $2, $3, $4, $5, $3, $3, $3, $3) RETURNING "+userColumns,
+			") VALUES ($1, $2, $3, $4, $5, $3, $3, $3, $3, $3) RETURNING "+userColumns,
 		name, hashPassword(password), user.IsAdministrator, user.IsHidden, user.ProviderOnly))
 	if uniqueViolation(err) {
 		return User{}, ErrNameTaken
@@ -995,7 +1003,8 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 			interface_size = coalesce($44, interface_size),
 			moonfin = coalesce($46, moonfin),
 			moonfin_locked = coalesce($47, moonfin_locked),
-			iptv_playlists = coalesce($49, iptv_playlists)
+			iptv_playlists = coalesce($49, iptv_playlists),
+			speech_subtitles = coalesce($51, speech_subtitles)
 		WHERE id = $1 RETURNING `+userColumns,
 		id, u.name, u.hash, changes.IsAdministrator, changes.IsHidden, changes.IsDisabled,
 		changes.Parental != nil, u.parental.MaxRating, u.parental.MaxSubRating, u.parental.BlockUnrated,
@@ -1007,7 +1016,7 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 		membership.group, membership.own, changes.MetadataLanguage, changes.TorrentStreams, changes.ProviderOnly,
 		changes.WebTheme, changes.WebThemeLocked, changes.AudioRegion, changes.RemoteAccess, u.channels, changes.LocalFirst,
 		changes.NextUpWithResume, changes.BoostVolume, changes.ConvertSound, changes.InterfaceSize, endsAt,
-		changes.Moonfin, changes.MoonfinLocked, changes.OnNowFavoritesOnly, changes.IptvPlaylists, changes.PrerollsOff))
+		changes.Moonfin, changes.MoonfinLocked, changes.OnNowFavoritesOnly, changes.IptvPlaylists, changes.PrerollsOff, changes.SpeechSubtitles))
 	if uniqueViolation(err) {
 		return User{}, nil, ErrNameTaken
 	}

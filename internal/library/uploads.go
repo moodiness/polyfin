@@ -3,10 +3,12 @@ package library
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/i18n"
 )
 
 // Subtitle files users add to movies and episodes from their apps. They
@@ -104,6 +106,62 @@ func (s *Service) uploaded(ctx context.Context, id accounts.ID) ([]ExternalSubti
 func (s *Service) UploadedSubtitleText(ctx context.Context, id accounts.ID) ([]byte, error) {
 	var data []byte
 	err := s.db.QueryRow(ctx, "SELECT data FROM uploaded_subtitles WHERE id = $1", id).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return data, err
+}
+
+// keptFiles lists the subtitle files Polyfin keeps for a title, as
+// external subtitles: those users added, oldest first (see uploaded),
+// then those made by speech recognition for its versions, as they were
+// made (see SpeechSubtitle), named so in the server's language. Each
+// version lists only its own.
+func (s *Service) keptFiles(ctx context.Context, id accounts.ID) ([]ExternalSubtitle, error) {
+	rows, err := s.db.Query(ctx, `SELECT id, language, format, forced, hearing_impaired, NULL::uuid, 0::bigint, 0 AS kind,
+			created_at AS at
+		FROM uploaded_subtitles WHERE item_id = $1
+		UNION ALL
+		SELECT id, language, 'vtt', false, false, version_id, size, 1, finished_at
+		FROM speech_subtitles WHERE item_id = $1 AND state = 'done'
+		ORDER BY kind, at, id`, id)
+	if err != nil {
+		return nil, err
+	}
+	var result []ExternalSubtitle
+	var subtitle ExternalSubtitle
+	var version *accounts.ID
+	var size int64
+	var kind int
+	var at time.Time
+	title := SpeechTitle(s.settings().Language)
+	_, err = pgx.ForEachRow(rows, []any{&subtitle.ID, &subtitle.Language, &subtitle.Format, &subtitle.Forced, &subtitle.HearingImpaired,
+		&version, &size, &kind, &at}, func() error {
+		file := subtitle
+		if version == nil {
+			file.Uploaded = true
+		} else {
+			file.Title = title
+			file.Speech = &SpeechSubtitle{Version: *version, Size: size}
+		}
+		result = append(result, file)
+		return nil
+	})
+	return result, err
+}
+
+// SpeechTitle is the title of a subtitle made by speech recognition, in
+// language, one of i18n.Languages.
+func SpeechTitle(language string) string {
+	return i18n.Text{"Made by speech recognition", "Créé par reconnaissance vocale", "Durch Spracherkennung erstellt",
+		"Creado por reconocimiento de voz", "Creato dal riconoscimento vocale", "Criada por reconhecimento de fala"}.In(i18n.Match(language))
+}
+
+// SpeechSubtitleText returns the text of a subtitle made by speech
+// recognition; ErrNotFound once it is deleted.
+func (s *Service) SpeechSubtitleText(ctx context.Context, id accounts.ID) ([]byte, error) {
+	var data []byte
+	err := s.db.QueryRow(ctx, "SELECT data FROM speech_subtitles WHERE id = $1 AND state = 'done'", id).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

@@ -1943,17 +1943,25 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 	// described, then its own; its tracks follow, served whole (see
 	// embeddedTrack and pgsTrack), then the text copies of its picture
 	// subtitles and its title's files listed since (see tailItems). The
-	// version is looked for past its title's first files only.
+	// version is looked for past its title's first files only, unless
+	// those hold subtitles made by speech recognition, each listed by one
+	// version (see speechOf).
 	var version library.Version
 	files := versionSubtitles{front: titles.files[:titles.first], titles: titles.first, user: titles.user}
 	var tail playback.TailItem
 	var inTail bool
-	if index >= titles.first {
-		if found, ok := h.sourceVersion(r, item); ok {
+	byVersion := slices.ContainsFunc(files.front, func(file library.ExternalSubtitle) bool { return file.Speech != nil })
+	if index >= titles.first || byVersion {
+		found, ok := h.sourceVersion(r, item)
+		switch {
+		case ok:
 			version, files = found, h.versionFiles(r.Context(), titles, found)
 			if index >= len(files.front) {
 				tail, inTail = h.tailAt(r.Context(), item, found, files, index)
 			}
+		case byVersion:
+			processingError(w, http.StatusNotFound)
+			return
 		}
 	}
 	front := len(files.front)
@@ -2152,14 +2160,19 @@ const maxSubtitleBytes = 8 << 20
 
 // readSubtitleFile reads a subtitle file, downloading an addon's. A file
 // inside a torrent is fetched from its swarm once, then kept (see
-// playback.Service.TorrentSubtitle). subtitleFile keeps what it reads.
+// playback.Service.TorrentSubtitle); one a user added, or one made by
+// speech recognition, is read from the database. subtitleFile keeps what
+// it reads.
 func (h *Handler) readSubtitleFile(ctx context.Context, file library.ExternalSubtitle) (subtitleText, error) {
-	if file.Uploaded || file.Torrent != nil {
+	if file.Uploaded || file.Torrent != nil || file.Speech != nil {
 		var data []byte
 		var err error
-		if file.Uploaded {
+		switch {
+		case file.Uploaded:
 			data, err = h.Library.UploadedSubtitleText(ctx, file.ID)
-		} else {
+		case file.Speech != nil:
+			data, err = h.Library.SpeechSubtitleText(ctx, file.ID)
+		default:
 			data, err = h.Playback.TorrentSubtitle(ctx, file)
 		}
 		if err != nil {

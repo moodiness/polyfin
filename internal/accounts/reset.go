@@ -20,10 +20,12 @@ import (
 
 // administratorPermissions are the settings a group holds that CreateUser
 // gives an administrator and not a user: an administrator may control
-// other users' apps and manage collections, subtitles and Live TV
-// recordings unless that is taken away, a user may not unless given it.
-// The other settings start at their columns' defaults.
-var administratorPermissions = []string{"remote_control", "collection_management", "subtitle_management", "live_tv_management"}
+// other users' apps, manage collections, subtitles and Live TV
+// recordings, and have subtitles made by speech recognition unless that
+// is taken away, a user may not unless given it. The other settings start
+// at their columns' defaults.
+var administratorPermissions = []string{"remote_control", "collection_management", "subtitle_management", "live_tv_management",
+	"speech_subtitles"}
 
 // newUserValues is the SET list that gives a row of users or user_groups a
 // new user's values for the groupColumns of sections: each column's

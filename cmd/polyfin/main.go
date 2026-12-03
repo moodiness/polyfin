@@ -83,6 +83,7 @@ import (
 	"github.com/moodiness/polyfin/internal/tmdb"
 	"github.com/moodiness/polyfin/internal/torrent"
 	"github.com/moodiness/polyfin/internal/trackers"
+	"github.com/moodiness/polyfin/internal/transcribe"
 	"github.com/moodiness/polyfin/internal/updates"
 	"github.com/moodiness/polyfin/internal/updatetool"
 	"github.com/moodiness/polyfin/internal/userdata"
@@ -840,6 +841,15 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	// as playback reads them; their measures end before playback closes.
 	songLoudness := loudness.New(pool, meter, logger, store.Settings)
 	defer songLoudness.Close()
+	// Subtitles made by speech recognition, asked from the apps' subtitle
+	// search, run in the background once an endpoint is set; a stop
+	// leaves those under way to the next start.
+	speechSubtitles := transcribe.New(transcribe.Options{DB: pool, Settings: store.Settings, FFmpeg: cfg.FFmpeg, Users: store,
+		Versions: lib, Audio: player, Logger: logger})
+	if err := speechSubtitles.Start(ctx); err != nil {
+		return fmt.Errorf("speech subtitles: %w", err)
+	}
+	defer speechSubtitles.Close()
 	homeRows := homerows.New(pool)
 	// Each user's taste profile, built in the background.
 	tastes := taste.New(pool, store, userData, lib, logger)
@@ -880,6 +890,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		HomeRows:       homeRows,
 		Taste:          tastes,
 		Thumbnails:     images,
+		Speech:         speechSubtitles,
 		Logger:         logger,
 		Activity:       activityLog,
 		Tasks:          registry,
@@ -903,6 +914,8 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 			notifier.UserDataSaved(user, item, data, reason)
 		},
 	})
+	// A subtitle made by speech recognition deleted is no longer listed.
+	speechSubtitles.OnRemoved(jellyfinAPI.ForgetSubtitles)
 	// DLNA devices on the local network browse and play the libraries of
 	// the user chosen for each, while the settings share them; a port
 	// another server uses is told in System › Health, and never stops the
@@ -1064,6 +1077,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		Restart:    func() { restartOnce.Do(func() { close(restartRequested) }) },
 		Desktop:    cfg.Desktop,
 		UpdateTool: updatetool.New("Polyfin/" + version),
+		Speech:     speechSubtitles,
 		// A new signing secret is stored in the database, and read by the
 		// Polyfin that Restart has started again.
 		NewSigningSecret: func(ctx context.Context) error { return database.ReplaceSecret(ctx, pool) },

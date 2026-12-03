@@ -210,15 +210,21 @@ type versionSubtitles struct {
 }
 
 // streams describes the files before the tracks as the streams they are.
-// Those a user added and the version's own are marked as made for the
-// video, which ranks them before the addons' files for the title (see
-// trackPreferences.subtitle).
+// Those a user added, those made by speech recognition and the version's
+// own are marked as made for the video, which ranks them before the
+// addons' files for the title (see trackPreferences.subtitle).
 func (s versionSubtitles) streams() []playback.ExternalSubtitle {
 	streams := externalStreams(s.front)
 	for i := range streams {
-		streams[i].Own = i >= s.titles || s.front[i].Uploaded
+		streams[i].Own = i >= s.titles || madeForVideo(s.front[i])
 	}
 	return streams
+}
+
+// madeForVideo reports whether a file of a title was made for its video:
+// a user added it, or it was made by speech recognition.
+func madeForVideo(file library.ExternalSubtitle) bool {
+	return file.Uploaded || file.Speech != nil
 }
 
 // externals are the subtitle files a version lists before its tracks (see
@@ -232,14 +238,48 @@ func (h *Handler) externals(ctx context.Context, p playable, version library.Ver
 // own: beside a local file or listed with its stream, then inside its
 // torrent (see playback.Service.TorrentSubtitles); after its tracks, its
 // title's listed since. A file an addon lists for the title once the list
-// was kept thus moves none of the version's own streams.
+// was kept thus moves none of the version's own streams. The subtitles
+// made by speech recognition are listed with the title's files, by the
+// version they were made for alone (see speechOf).
 func (h *Handler) versionFiles(ctx context.Context, titles titleSubtitles, version library.Version) versionSubtitles {
-	first := titles.files[:titles.first:titles.first]
-	files := versionSubtitles{front: first, titles: len(first), later: titles.files[titles.first:], user: titles.user}
+	first := h.speechOf(version, titles.files[:titles.first:titles.first])
+	files := versionSubtitles{front: first, titles: len(first), later: h.speechOf(version, titles.files[titles.first:]), user: titles.user}
 	if inside := h.Playback.TorrentSubtitles(ctx, version); len(version.Subtitles) > 0 || len(inside) > 0 {
 		files.front = slices.Concat(first, version.Subtitles, inside)
 	}
 	return files
+}
+
+// speechOf leaves out of a title's files the subtitles made by speech
+// recognition for its other versions, and those made of version when it
+// was another file, its size then not its size now, which go. A list
+// that holds none is returned as it is. Those listed are recorded as
+// listed, to keep them (see transcribe.Service.Seen). The files of a list
+// kept only grow at its end, and so do the files one version keeps of it:
+// the indexes of a version's streams hold.
+func (h *Handler) speechOf(version library.Version, files []library.ExternalSubtitle) []library.ExternalSubtitle {
+	if !slices.ContainsFunc(files, func(file library.ExternalSubtitle) bool { return file.Speech != nil }) {
+		return files
+	}
+	kept := make([]library.ExternalSubtitle, 0, len(files))
+	var listed, changed []accounts.ID
+	for _, file := range files {
+		switch made := file.Speech; {
+		case made == nil:
+		case made.Version != version.ID:
+			continue
+		case made.Size > 0 && version.Size > 0 && made.Size != version.Size:
+			changed = append(changed, file.ID)
+			continue
+		default:
+			listed = append(listed, file.ID)
+		}
+		kept = append(kept, file)
+	}
+	if h.Speech != nil {
+		h.Speech.Seen(listed, changed)
+	}
+	return slices.Clip(kept)
 }
 
 // tailItems are what a version of item lists after its tracks (see
@@ -274,7 +314,7 @@ func (h *Handler) tailItems(ctx context.Context, item accounts.ID, version libra
 	for _, entry := range order {
 		switch slot := -1 - entry; {
 		case entry >= 0 && entry < len(later):
-			later[entry].Own = files.later[entry].Uploaded
+			later[entry].Own = madeForVideo(files.later[entry])
 			items = append(items, playback.TailItem{File: later[entry], Later: entry})
 		case entry < 0 && analyzed && (!known || slices.Contains(slots, slot)):
 			// The original as the version's streams list it now.

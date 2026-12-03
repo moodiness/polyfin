@@ -24,6 +24,7 @@ var serverSecrets = map[string]func(accounts.Settings) string{
 	"myAnimeListClientSecret": func(s accounts.Settings) string { return s.MyAnimeListClientSecret },
 	"metricsToken":            func(s accounts.Settings) string { return s.MetricsToken },
 	"updateToolToken":         func(s accounts.Settings) string { return s.UpdateToolToken },
+	"speechKey":               func(s accounts.Settings) string { return s.SpeechKey },
 }
 
 // secretJSON is a secret revealed on demand. Answers never cache it.
