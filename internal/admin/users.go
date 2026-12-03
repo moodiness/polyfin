@@ -579,6 +579,7 @@ type settingsJSON struct {
 	ServerImports      *bool `json:"serverImports"`
 	ShareLinks         *bool `json:"shareLinks"`
 	IptvPlaylists      *bool `json:"iptvPlaylists"`
+	PrerollsOptional   *bool `json:"prerollsOptional"`
 	LoginAttempts      *int  `json:"loginAttempts"`
 	InactiveDeviceDays *int  `json:"inactiveDeviceDays"`
 	DetailedLog        *bool `json:"detailedLog"`
@@ -990,6 +991,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		ServerImports:         &settings.ServerImports,
 		ShareLinks:            &settings.ShareLinks,
 		IptvPlaylists:         &settings.IptvPlaylists,
+		PrerollsOptional:      &settings.PrerollsOptional,
 		LoginAttempts:         &settings.LoginAttempts,
 		TwoStepAdministrators: &settings.TwoStepAdministrators,
 		InactiveDeviceDays:    &settings.InactiveDeviceDays,
@@ -1932,6 +1934,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		ServerImports:         valueOr(body.ServerImports, current.ServerImports),
 		ShareLinks:            valueOr(body.ShareLinks, current.ShareLinks),
 		IptvPlaylists:         valueOr(body.IptvPlaylists, current.IptvPlaylists),
+		PrerollsOptional:      valueOr(body.PrerollsOptional, current.PrerollsOptional),
 		LoginAttempts:         valueOr(body.LoginAttempts, current.LoginAttempts),
 		TwoStepAdministrators: valueOr(body.TwoStepAdministrators, current.TwoStepAdministrators),
 		InactiveDeviceDays:    valueOr(body.InactiveDeviceDays, current.InactiveDeviceDays),

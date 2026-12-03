@@ -93,8 +93,9 @@ func (h *handler) resetGroup(w http.ResponseWriter, r *http.Request) {
 // saved in their account, the home rows they turned off, their metadata
 // language and their audio region, whether Remove from Continue Watching
 // also takes a series off Next Up, whether On Now lists only their
-// favorite channels, and their web player theme, unless the administrator
-// chose it for them. It then records the reset, for
+// favorite channels, whether they turned pre-rolls off, and their web
+// player theme, unless the administrator chose it for them. It then
+// records the reset, for
 // jellyfin-web's settings kept in each browser, which Polyfin's script
 // there forgets on its next load (see accounts.MarkPreferencesReset).
 // What they watched, their favorites and resume points, the titles they
@@ -116,7 +117,8 @@ func (h *handler) resetOwnPreferences(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_, err := h.Accounts.UpdateUser(r.Context(), session.User.ID,
-		accounts.UserChanges{MetadataLanguage: new(""), AudioRegion: new(""), NextUpWithResume: new(false), OnNowFavoritesOnly: new(false)},
+		accounts.UserChanges{MetadataLanguage: new(""), AudioRegion: new(""), NextUpWithResume: new(false), OnNowFavoritesOnly: new(false),
+			PrerollsOff: new(false)},
 		session.TokenHash)
 	if accountError(w, err) {
 		return

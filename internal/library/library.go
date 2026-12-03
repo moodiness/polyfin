@@ -25,6 +25,7 @@ import (
 	"github.com/moodiness/polyfin/internal/cache"
 	"github.com/moodiness/polyfin/internal/eclipse"
 	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/prerolls"
 	"github.com/moodiness/polyfin/internal/ratings"
 	"github.com/moodiness/polyfin/internal/smartlists"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -260,6 +261,10 @@ type Service struct {
 	// virtual answers for the channels Polyfin airs itself (see
 	// UseVirtual).
 	virtual Virtual
+	// prerolls keeps the clips played before titles, and prerollFile
+	// describes the file of one as its version (see UsePrerolls).
+	prerolls    *prerolls.Store
+	prerollFile PrerollFile
 	// refreshes are the refreshes of libraries' descriptions (see
 	// libraryrefresh.go), titleDescriptions the descriptions of IPTV
 	// sources' titles (see titledescriptions.go), each in a queue of its
@@ -2967,6 +2972,9 @@ func (s *Service) item(ctx context.Context, v view, id accounts.ID) (Item, error
 	if errors.Is(err, ErrNotFound) {
 		if extra, err := s.extra(ctx, v, id); !errors.Is(err, ErrNotFound) {
 			return extra, err
+		}
+		if clip, _, ok, err := s.preroll(ctx, id); ok || err != nil {
+			return clip, err
 		}
 		if channel, ok, err := s.unlistedVirtualChannel(ctx, v, id); ok || err != nil {
 			return channel, err

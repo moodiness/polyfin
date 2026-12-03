@@ -132,7 +132,8 @@ func (h *Handler) failedStop(ctx context.Context, user accounts.User, device acc
 		return
 	}
 	item, err := h.played(ctx, user, id)
-	if err != nil {
+	// A pre-roll's play is followed nowhere (see prerolls.go).
+	if err != nil || item.Kind == library.KindPreroll {
 		return
 	}
 	h.followPlayback(user, device, playbackStopped, state, positionKnown, playing, item, item.Runtime)
@@ -315,7 +316,7 @@ func (h *Handler) played(ctx context.Context, user accounts.User, opened account
 func hasSources(kind library.Kind) bool {
 	switch kind {
 	case library.KindMovie, library.KindVideo, library.KindEpisode, library.KindReplay, library.KindChannel, library.KindTrack, library.KindAudiobook,
-		library.KindExtra, library.KindThemeSong:
+		library.KindExtra, library.KindThemeSong, library.KindPreroll:
 		return true
 	}
 	return false

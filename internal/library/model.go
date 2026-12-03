@@ -64,6 +64,9 @@ const (
 	// title (see extras.go).
 	KindExtra     Kind = "extra"
 	KindThemeSong Kind = "themesong"
+	// KindPreroll is a clip administrators play before titles: never
+	// listed, given only as a title's intros (see prerolls.go).
+	KindPreroll Kind = "preroll"
 )
 
 // Home videos are the titles of local home videos folders, of their own
