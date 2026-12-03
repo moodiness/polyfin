@@ -23,6 +23,7 @@ These pages explain how to run Polyfin and what it does for the people who use i
 | [Libraries](addons-and-libraries.md) | What catalogs become, library order, Show as, genre and maximum, hidden and local titles, catalog limits and refresh, genre pages and similar titles |
 | [Smart lists and search](smart-lists-and-search.md) | Smart list rules and sorting, searches in plain words, and movies held back until their digital release |
 | [Music, audiobooks and podcasts](music.md) | Music addons and libraries, My music, local music folders, playback, LRCLIB lyrics, volume between songs and parental control |
+| [Music apps (Subsonic API)](subsonic-apps.md) | App passwords for music apps of the Subsonic API and OpenSubsonic, what they list and play, and their limits |
 | [Collections, people and ratings](collections-people-and-ratings.md) | Addon and user collections, people and TMDB credits, MDBList ratings, and the TMDB key: what it brings and how Health explains it |
 | [Artwork and editing](artwork-and-editing.md) | Library images, relayed artwork and its cache, poster shapes, badges and replacement posters, generated images, and Edit metadata, Edit images and Identify |
 

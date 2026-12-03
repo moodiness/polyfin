@@ -174,7 +174,8 @@ Some stored keys of the backup may not decrypt with the current key. The confirm
 - share passwords;
 - backup destinations;
 - keys of the Let's Encrypt certificate;
-- keys of two-step sign-ins.
+- keys of two-step sign-ins;
+- app passwords of music apps.
 
 | Choice | What happens |
 | --- | --- |

@@ -326,6 +326,15 @@ Invite links create accounts; share links let a guest watch one title without on
 - Users and groups carry `stremioAddon`, and the settings `stremioAddon`.
 - The apps use `GET /stremio/{token}/manifest.json`, `…/catalog/{type}/{id}.json` and `…/catalog/{type}/{id}/{extra}.json` (`search`, `skip`), `…/meta/{type}/{id}.json`, `…/stream/{type}/{id}.json`, as Stremio's addon protocol has them. A stream's address is `…/play/{item}/{version}` for a file played as it is, `…/hls/{item}/{version}/master.m3u8` for one converted over HLS, its media playlists and segments beside it, and `…/channels/{id}.ts` for a channel; the subtitle files beside a file are `…/subtitles/{item}/{version}/{id}.srt`. Catalogs are `polyfin-<library>`, `polyfin-recordings` and `polyfin-live`. A title Polyfin does not list for the user answers 404 to `meta`, and no stream. Past the user's playbacks at once, a stream answers 429. Every answer allows any origin, and `OPTIONS` answers 204. Links are refused as those of IPTV apps are.
 
+### App passwords in the admin API
+
+- `GET /admin/api/account/app-passwords` answers `allowed` (whether the user may make one now), `max` (20) and `links`; each has `id`, `name`, `createdAt` and `lastUsedAt` (null before its first use).
+- `POST /admin/api/account/app-passwords` makes one from `name` (1 to 64 characters), and answers 201 with it, its `token` (the password), `userName` and `serverUrl` (null without a public address). Errors: 403 `app_links_off`, 409 `too_many_app_links`, 400 `invalid_app_link_name`.
+- `DELETE /admin/api/account/app-passwords/{id}` revokes one of the user's: 204, or 404 `not_found`.
+- Administrators: `GET /admin/api/users/{id}/app-passwords` answers a user's as above, and `DELETE /admin/api/app-passwords/{id}` revokes any user's: 204, or 404 `not_found`. An IPTV link is not found by these routes, nor an app password by those of IPTV links.
+- Users and groups carry `subsonicApps`, and the settings `subsonicApps`. Activity entries are `AppPasswordCreated` and `AppPasswordRevoked`; an unreadable app password is of kind `appPasswords` in a restore plan, and has `appPassword` (its device) and `user` in **System › Health**.
+- The apps use the Subsonic API at `/rest/` (see [Music apps](subsonic-apps.md#api-details)).
+
 ### Share button for apps
 
 - The script asks `GET /Polyfin/Items/{id}/Share`, with the web player's token. It answers `{"Shareable": true, "Url": "/admin/me/account?share=<id>#shared-links"}` when the title may be shared, and `{"Shareable": false, "Url": null}` otherwise.
