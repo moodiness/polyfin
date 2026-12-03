@@ -76,9 +76,11 @@ func (s *Store) ResetLimits(ctx context.Context, id ID) (User, error) {
 			return err
 		}
 		if !updated.CanShare {
-			return revokeShareLinks(ctx, tx, id)
+			if err := revokeShareLinks(ctx, tx, id); err != nil {
+				return err
+			}
 		}
-		return nil
+		return endAppLinks(ctx, tx, id)
 	})
 	s.forgetSignIns()
 	return updated, err

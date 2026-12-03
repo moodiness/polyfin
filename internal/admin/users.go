@@ -139,6 +139,9 @@ type limitsJSON struct {
 	// without an account, through a share link, while the server allows
 	// them.
 	CanShare bool `json:"canShare"`
+	// IptvPlaylists lets the user give IPTV apps a playlist and a guide of
+	// their Live TV channels, while the server allows them.
+	IptvPlaylists bool `json:"iptvPlaylists"`
 	// TorrentStreams offers the user the torrents' files addons list,
 	// while the server plays them.
 	TorrentStreams bool `json:"torrentStreams"`
@@ -184,6 +187,7 @@ func newLimitsJSON(limits accounts.Limits) limitsJSON {
 		LiveTvManagement:     limits.LiveTvManagement,
 		SubtitleManagement:   limits.SubtitleManagement,
 		CanShare:             limits.CanShare,
+		IptvPlaylists:        limits.IptvPlaylists,
 		TorrentStreams:       limits.TorrentStreams,
 		RemoteAccess:         limits.RemoteAccess,
 		QualityGroup:         limits.QualityGroup,
@@ -213,6 +217,7 @@ type limitChanges struct {
 	CollectionManagement *bool                    `json:"collectionManagement"`
 	SubtitleManagement   *bool                    `json:"subtitleManagement"`
 	CanShare             *bool                    `json:"canShare"`
+	IptvPlaylists        *bool                    `json:"iptvPlaylists"`
 	TorrentStreams       *bool                    `json:"torrentStreams"`
 	RemoteAccess         *bool                    `json:"remoteAccess"`
 	LiveTvManagement     *bool                    `json:"liveTvManagement"`
@@ -242,6 +247,7 @@ func (l limitChanges) changes(w http.ResponseWriter) (accounts.UserChanges, bool
 		LiveTvManagement:     l.LiveTvManagement,
 		QualityGroup:         l.QualityGroup,
 		CanShare:             l.CanShare,
+		IptvPlaylists:        l.IptvPlaylists,
 		TorrentStreams:       l.TorrentStreams,
 		RemoteAccess:         l.RemoteAccess,
 		LocalFirst:           l.LocalFirst,
@@ -572,6 +578,7 @@ type settingsJSON struct {
 	PersonalAddons     *bool `json:"personalAddons"`
 	ServerImports      *bool `json:"serverImports"`
 	ShareLinks         *bool `json:"shareLinks"`
+	IptvPlaylists      *bool `json:"iptvPlaylists"`
 	LoginAttempts      *int  `json:"loginAttempts"`
 	InactiveDeviceDays *int  `json:"inactiveDeviceDays"`
 	DetailedLog        *bool `json:"detailedLog"`
@@ -982,6 +989,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		PersonalAddons:        &settings.PersonalAddons,
 		ServerImports:         &settings.ServerImports,
 		ShareLinks:            &settings.ShareLinks,
+		IptvPlaylists:         &settings.IptvPlaylists,
 		LoginAttempts:         &settings.LoginAttempts,
 		TwoStepAdministrators: &settings.TwoStepAdministrators,
 		InactiveDeviceDays:    &settings.InactiveDeviceDays,
@@ -1923,6 +1931,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		PersonalAddons:        valueOr(body.PersonalAddons, current.PersonalAddons),
 		ServerImports:         valueOr(body.ServerImports, current.ServerImports),
 		ShareLinks:            valueOr(body.ShareLinks, current.ShareLinks),
+		IptvPlaylists:         valueOr(body.IptvPlaylists, current.IptvPlaylists),
 		LoginAttempts:         valueOr(body.LoginAttempts, current.LoginAttempts),
 		TwoStepAdministrators: valueOr(body.TwoStepAdministrators, current.TwoStepAdministrators),
 		InactiveDeviceDays:    valueOr(body.InactiveDeviceDays, current.InactiveDeviceDays),
