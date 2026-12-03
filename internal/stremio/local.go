@@ -40,18 +40,7 @@ func localOnly(ip netip.Addr) error {
 // the confined client, nor with the one that reaches any address. Its
 // TLS handshakes are given handshake, net/http's own limit when 0.
 func newLocalClient(handshake time.Duration) *http.Client {
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	dialer.Control = func(_, address string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			return err
-		}
-		ip, err := netip.ParseAddr(host)
-		if err != nil {
-			return ErrPublicNetwork
-		}
-		return localOnly(ip)
-	}
+	dialer := newLocalDialer()
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = idleConnsPerHost
 	if handshake > 0 {
@@ -64,6 +53,24 @@ func newLocalClient(handshake time.Duration) *http.Client {
 		Transport:     transport,
 		CheckRedirect: followRedirects,
 	}
+}
+
+// newLocalDialer returns a dialer that connects to local addresses only,
+// those Public refuses, checked when connecting.
+func newLocalDialer() *net.Dialer {
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dialer.Control = func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return err
+		}
+		ip, err := netip.ParseAddr(host)
+		if err != nil {
+			return ErrPublicNetwork
+		}
+		return localOnly(ip)
+	}
+	return dialer
 }
 
 // sourceKey marks, in a request's context, a request made to a source
@@ -115,12 +122,13 @@ func (c *Client) OpenSource(ctx context.Context, method, target string, header h
 type Dial func(ctx context.Context, network, address string) (net.Conn, error)
 
 // WrapDials replaces, before the client is used, how each of its HTTP
-// clients opens its connections, by what wrap makes of its dial, and has
-// none go through a proxy. allowed is the client's rule for an address,
-// which its own dial applies to the address it connects to: nil for one
-// it may reach, else the error it refuses it with. Tests stand for the
-// hosts of other networks and for a resolver with it (see package
-// reachtest); the server never calls it.
+// clients, and its dial of tuners read over RTSP, opens its connections,
+// by what wrap makes of its dial, and has none go through a proxy.
+// allowed is the client's rule for an address, which its own dial
+// applies to the address it connects to: nil for one it may reach, else
+// the error it refuses it with. Tests stand for the hosts of other
+// networks and for a resolver with it (see package reachtest); the
+// server never calls it.
 func (c *Client) WrapDials(wrap func(allowed func(netip.Addr) error, dial Dial) Dial) {
 	for _, client := range []struct {
 		http    *http.Client
@@ -136,4 +144,5 @@ func (c *Client) WrapDials(wrap func(allowed func(netip.Addr) error, dial Dial) 
 		transport.Proxy = nil
 		transport.DialContext = wrap(client.allowed, transport.DialContext)
 	}
+	c.rtspDial = wrap(localOnly, c.rtspDial)
 }

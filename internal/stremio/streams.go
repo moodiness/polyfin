@@ -170,6 +170,14 @@ func looseBool(data json.RawMessage) *bool {
 // Playable reports whether the stream is a direct link to a video.
 func (s Stream) Playable() bool { return webURL(s.URL) }
 
+// TunerChannel reports whether the stream is at an rtsp address, a
+// channel of a tuner on the local network, which Polyfin reads itself
+// (see Client.Open): no link to give an app.
+func (s Stream) TunerChannel() bool {
+	parsed, err := url.Parse(s.URL)
+	return err == nil && strings.EqualFold(parsed.Scheme, "rtsp") && parsed.Host != ""
+}
+
 // Torrent reports whether the stream is a torrent's file, with no link: an
 // info hash of 40 hexadecimal digits, and a file index, when given, that
 // is not negative.

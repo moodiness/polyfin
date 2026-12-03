@@ -53,6 +53,7 @@ func Variables(environ []string, cfg Config) []Variable {
 		"POLYFIN_DLNA_PORT":           strconv.Itoa(cfg.DLNAPort),
 		"POLYFIN_HDHOMERUN_PORT":      strconv.Itoa(cfg.HDHomeRunPort),
 		"POLYFIN_HDHOMERUN_ADDRESSES": strings.Join(cfg.HDHomeRunAddresses, ","),
+		"POLYFIN_RTSP_PORTS":          cfg.RTSPPorts.String(),
 		"POLYFIN_FFPROBE":             cfg.FFprobe,
 		"POLYFIN_FFMPEG":              cfg.FFmpeg,
 		"POLYFIN_TESSERACT":           cfg.Tesseract,

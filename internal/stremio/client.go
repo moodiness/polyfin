@@ -77,7 +77,12 @@ type Client struct {
 	// the requests for an addon's resources, given handshakeLimit.
 	resourcesConfined *http.Client
 	resourcesLocal    *http.Client
-	health            healthRecords
+	// rtspDial connects to the tuners whose channels are read over RTSP,
+	// on local addresses only, and rtsp is what is kept of them (see
+	// openRTSP).
+	rtspDial Dial
+	rtsp     rtspState
+	health   healthRecords
 	// timeout and streamTimeout are requestTimeout and StreamTimeout but
 	// in tests (see SetTimeouts), and bound bounds a request by them,
 	// context.WithTimeout but in tests (see SetTimeoutBound).
@@ -94,6 +99,7 @@ func NewClient(version string) *Client {
 		local:             newLocalClient(0),
 		resourcesConfined: newHTTPClient(true, handshakeLimit),
 		resourcesLocal:    newLocalClient(handshakeLimit),
+		rtspDial:          newLocalDialer().DialContext,
 		health:            healthRecords{byAddon: map[healthKey]*addonRecord{}, now: time.Now},
 		timeout:           requestTimeout,
 		streamTimeout:     StreamTimeout,
@@ -545,8 +551,12 @@ func (c *Client) Fetch(ctx context.Context, manifestURL, target string, confined
 // Open requests a file an addon points to, a stream or a subtitle, to relay
 // it: header is sent as given (byte ranges, the stream's own headers) and
 // the response is returned whatever its status, its body to be closed by
-// the caller.
+// the caller. A channel of a tuner on the local network, at an rtsp://
+// address, is read over RTSP, without header (see openRTSP).
 func (c *Client) Open(ctx context.Context, method, target string, header http.Header, confined bool) (*http.Response, error) {
+	if scheme, _, ok := strings.Cut(target, "://"); ok && strings.EqualFold(scheme, "rtsp") && method == http.MethodGet {
+		return c.openRTSP(ctx, target, confined)
+	}
 	request, err := http.NewRequestWithContext(ctx, method, target, nil)
 	if err != nil || (request.URL.Scheme != "https" && request.URL.Scheme != "http") {
 		return nil, fmt.Errorf("%w: invalid URL", ErrUnreachable)

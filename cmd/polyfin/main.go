@@ -430,6 +430,8 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	// happens to them.
 	secure := newHTTPS(cfg, store, pool, box, logger)
 	addonClient := stremio.NewClient(version)
+	// Channels of tuner boxes read over RTSP come on these UDP ports.
+	addonClient.SetRTSP(cfg.RTSPPorts, logger)
 	addonStore := addons.New(pool, addonClient, addons.Sealing(box))
 	// Addons and libraries are answered from memory while their changes
 	// are followed.

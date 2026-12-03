@@ -402,7 +402,7 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 					return err
 				}
 			}
-			if err := s.stored(ctx, tx, addon.ID, list, at); err != nil {
+			if err := s.stored(ctx, tx, addon, list, at); err != nil {
 				return err
 			}
 			if err := s.reconcile(ctx, tx, addon.ID, at); err != nil || !source.UsedBy.Listed {
@@ -519,7 +519,7 @@ func (s *Service) Update(ctx context.Context, scope addons.Scope, id accounts.ID
 			append(append([]any{id}, options.values()...), agent)...); err != nil {
 			return err
 		}
-		if err := s.stored(ctx, tx, id, list, at); err != nil {
+		if err := s.stored(ctx, tx, addon, list, at); err != nil {
 			return err
 		}
 		if refetched || changes.Options != nil {
@@ -704,7 +704,7 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 			return nil, err
 		}
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-			if err := s.stored(ctx, tx, addon.ID, list, at); err != nil {
+			if err := s.stored(ctx, tx, addon, list, at); err != nil {
 				return err
 			}
 			return s.reconcile(ctx, tx, addon.ID, at)

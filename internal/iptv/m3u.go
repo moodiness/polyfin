@@ -80,9 +80,10 @@ const (
 // (see cutHeaders). The #KODIPROP lines since the previous address are the
 // entry's, before its #EXTINF line or after it (see kodiProperty). A byte
 // order mark and CRLF line ends are accepted. Headings that are not
-// channels are skipped (see heading), as are entries without an address. A
-// playlist that does not start with #EXTM3U, or whose lines are too long,
-// is not M3U.
+// channels are skipped (see heading), as are entries without an http,
+// https or rtsp address (see channelAddress); an rtsp one is a live
+// channel whatever its path. A playlist that does not start with
+// #EXTM3U, or whose lines are too long, is not M3U.
 func ParseM3U(r io.Reader, entry func(Entry) error) error {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64<<10), maxLine)
@@ -154,10 +155,13 @@ func ParseM3U(r io.Reader, entry func(Entry) error) error {
 			for _, name := range slices.Sorted(maps.Keys(headers)) {
 				e.setHeader(name, headers[name])
 			}
-			if !streamAddress(e.URL) || heading(e.Name) {
+			if !channelAddress(e.URL) || heading(e.Name) {
 				continue
 			}
-			e.classify()
+			// A tuner's channel over RTSP is live whatever its address.
+			if !rtspAddress(e.URL) {
+				e.classify()
+			}
 			e.Catchup = e.Catchup.normalized()
 			if err := entry(e); err != nil {
 				return err
@@ -412,11 +416,27 @@ func dataText(data string) string {
 	return text
 }
 
-// streamAddress reports whether a playlist line is an address Polyfin can
-// play from.
+// streamAddress reports whether a playlist line is an http or https
+// address, such as a licence server's.
 func streamAddress(address string) bool {
 	scheme, _, ok := strings.Cut(address, "://")
 	return ok && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https"))
+}
+
+// channelAddress reports whether a playlist line is an address Polyfin
+// plays a channel from: http or https, or rtsp, a tuner's on the local
+// network (see rtspAddress).
+func channelAddress(address string) bool {
+	return streamAddress(address) || rtspAddress(address)
+}
+
+// rtspAddress reports whether address is an rtsp:// one, a channel of a
+// tuner on the local network that serves its channels over RTSP: only a
+// source read from the local network, or a file of the server, keeps one
+// (see fetch), and it plays as a live channel.
+func rtspAddress(address string) bool {
+	scheme, _, ok := strings.Cut(address, "://")
+	return ok && strings.EqualFold(scheme, "rtsp")
 }
 
 // parseExtinf reads what follows "#EXTINF:": a duration, attributes, then

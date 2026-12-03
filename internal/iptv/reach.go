@@ -2,12 +2,15 @@ package iptv
 
 import (
 	"context"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/stremio"
 )
 
 // located downloads the parts of an account that want names, as fetch
@@ -17,6 +20,8 @@ import (
 // the network known for it first. A list that is a file of the server is
 // on the server itself. What the list then names, its streams and logos,
 // is reached as a source on that network may (see addons.Addon.Confined).
+// An M3U list on the local network whose channels are all a tuner box's
+// over RTSP asks the box its tuners (see boxTuners).
 func (s *Service) located(ctx context.Context, account Account, confined bool, known addons.Network, want parts) (downloaded, error) {
 	address := account.URL
 	if account.Kind == addons.KindXtream {
@@ -26,17 +31,74 @@ func (s *Service) located(ctx context.Context, account Account, confined bool, k
 		return fetch(ctx, s.requester(), account, confined, want)
 	})
 	list.network = network
-	return list, err
+	if err != nil {
+		return list, err
+	}
+	if account.Kind == addons.KindM3U && list.got.live && network != addons.NetworkPublic {
+		list.box, list.boxTuners = boxTuners(ctx, s.client, list.entries)
+	}
+	return list, nil
 }
+
+// boxTuners tells whether the live channels of entries are all those of
+// one tuner box over RTSP, and asks the box its tuners then: 0 when it
+// does not tell or does not answer.
+func boxTuners(ctx context.Context, client *stremio.Client, entries []Entry) (bool, int) {
+	var box *url.URL
+	for _, e := range entries {
+		if e.Kind != "" {
+			continue
+		}
+		parsed, err := url.Parse(e.URL)
+		if err != nil || !rtspAddress(e.URL) || box != nil && !strings.EqualFold(parsed.Host, box.Host) {
+			return false, 0
+		}
+		box = parsed
+	}
+	if box == nil {
+		return false, 0
+	}
+	ctx, cancel := context.WithTimeout(ctx, boxWait)
+	defer cancel()
+	n, err := client.RTSPTuners(ctx, box.String())
+	if err != nil {
+		return true, 0
+	}
+	return true, n
+}
+
+// boxWait bounds the question of a box's tuners.
+const boxWait = 10 * time.Second
 
 // stored stores, in tx, what a download of source brought (see
 // storeDownload), with where the list was read, which the source keeps
-// (see addons.Store.SetNetwork).
-func (s *Service) stored(ctx context.Context, tx pgx.Tx, source accounts.ID, list downloaded, at time.Time) error {
-	if err := s.addons.SetNetwork(ctx, tx, source, list.network); err != nil {
+// (see addons.Store.SetNetwork), and logs what the list left out. An
+// M3U list keeps the tuners of the box that serves all its channels as
+// its connection limit, none when the box does not tell or the list is
+// not one box's.
+func (s *Service) stored(ctx context.Context, tx pgx.Tx, source addons.Addon, list downloaded, at time.Time) error {
+	if list.lists > 0 {
+		s.logger.Info("An IPTV list's entries that are channel lists of its own host were left out", "source", source.LogName(),
+			"entries", list.lists)
+	}
+	if list.rtsp > 0 {
+		s.logger.Info("An IPTV list read from the internet names channels over RTSP, which only a list on the local network may: they were left out",
+			"source", source.LogName(), "channels", list.rtsp)
+	}
+	if err := s.addons.SetNetwork(ctx, tx, source.ID, list.network); err != nil {
 		return err
 	}
-	return storeDownload(ctx, tx, source, list, at)
+	if !list.xtream && list.tuner == nil && list.got.live {
+		var tuners *int
+		if list.box && list.boxTuners > 0 {
+			tuners = &list.boxTuners
+		}
+		if _, err := tx.Exec(ctx, "UPDATE iptv_sources SET max_connections = $2, rtsp_tuners = $2::integer IS NOT NULL WHERE addon_id = $1",
+			source.ID, tuners); err != nil {
+			return err
+		}
+	}
+	return storeDownload(ctx, tx, source.ID, list, at)
 }
 
 // reach tells how the stored source id is reached: member, whether it is
