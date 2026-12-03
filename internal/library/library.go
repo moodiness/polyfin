@@ -433,6 +433,15 @@ type Local interface {
 	MusicSearch(ctx context.Context, source accounts.ID, term string) (eclipse.Results, error)
 	MusicStream(ctx context.Context, source accounts.ID, id string) (eclipse.Stream, error)
 	MusicLyrics(ctx context.Context, source accounts.ID, id string) (string, error)
+	// MusicArtistIndex lists a music folder's album artists as
+	// MusicArtists does, each with how many albums they are an album
+	// artist of. MusicAlbumWindow and MusicTrackWindow list a window of
+	// the albums or songs of music folders (see MusicWindow), and
+	// MusicGenres the genres of their songs (see subsonic.go).
+	MusicArtistIndex(ctx context.Context, source accounts.ID) ([]LocalArtist, error)
+	MusicAlbumWindow(ctx context.Context, w MusicWindow) ([]LocalAlbum, error)
+	MusicTrackWindow(ctx context.Context, w MusicWindow) ([]LocalTrack, error)
+	MusicGenres(ctx context.Context, sources []accounts.ID) ([]MusicGenre, error)
 	Artwork() map[accounts.ID]Images
 	Open(ctx context.Context, key string) (io.ReadSeekCloser, time.Time, error)
 	// HeldVideos reports which of the home videos and plain videos of the

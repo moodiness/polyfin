@@ -107,6 +107,9 @@ func TestAppLinksAreHashedAndRevokedAtOnce(t *testing.T) {
 	if _, err := store.RevokeAppLink(ctx, link.ID, AppLinkIPTV, &other.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("revoked by another user: %v", err)
 	}
+	if _, err := store.RevokeAppLink(ctx, link.ID, AppLinkSubsonic, &user.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("revoked as an app password: %v", err)
+	}
 	if links, err := store.AppLinks(ctx, user.ID, AppLinkIPTV); err != nil || len(links) != 1 {
 		t.Fatalf("links: %+v %v", links, err)
 	}

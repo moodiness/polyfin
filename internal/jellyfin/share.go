@@ -585,10 +585,10 @@ func guestStart(seconds float64, runtime time.Duration) time.Duration {
 }
 
 // reportedPlaying lists the devices of user their apps report playing, or
-// that make a converted download, but except; more counts the downloads
-// whose device is not known, each as one more, and the DLNA playbacks.
-// devicesPlaying adds the devices that are sent a playback and report
-// nothing.
+// that make a converted download, and the app passwords whose Subsonic
+// apps play a song, but except; more counts the downloads whose device is
+// not known, each as one more, and the DLNA playbacks. devicesPlaying adds
+// the devices that are sent a playback and report nothing.
 func (h *Handler) reportedPlaying(ctx context.Context, user accounts.User, except accounts.ID) (counted []accounts.ID, more int, err error) {
 	devices, err := h.Accounts.Devices(ctx, user.ID)
 	if err != nil {
@@ -603,6 +603,9 @@ func (h *Handler) reportedPlaying(ctx context.Context, user accounts.User, excep
 			counted = append(counted, device.ID)
 		}
 	}
+	// A Subsonic app's play holds its app password's place while its song
+	// plays, after its file was sent.
+	counted = append(counted, h.subsonic.ofUser(user.ID, except)...)
 	h.endStaleDLNA(accounts.ID{}, "")
 	return counted, h.downloads.withoutDevice(user.ID) + h.dlna.ofUser(user.ID), nil
 }

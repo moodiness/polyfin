@@ -586,3 +586,27 @@ func (h *History) Listens(ctx context.Context, f Filter, offset, limit int) ([]L
 	})
 	return entries, total, err
 }
+
+// The kinds Listened ranks.
+const (
+	RankedSongs   = rankSong
+	RankedAlbums  = rankAlbum
+	RankedArtists = rankArtist
+)
+
+// Listened lists the songs, albums or artists (kind, RankedSongs and the
+// others) user listened to, the most listened first, or the latest
+// listened first when recent, over all their history: limit of them from
+// offset. The totals are read, never the listens.
+func (h *History) Listened(ctx context.Context, user accounts.ID, kind string, recent bool, offset, limit int) ([]accounts.ID, error) {
+	order := "listens DESC, last_at DESC, id"
+	if recent {
+		order = "last_at DESC, id"
+	}
+	rows, err := h.db.Query(ctx, "SELECT id FROM music_listen_totals WHERE user_id = $1 AND kind = $2 ORDER BY "+order+" OFFSET $3 LIMIT $4",
+		user, kind, max(offset, 0), max(limit, 0))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
+}

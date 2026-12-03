@@ -243,6 +243,11 @@ func (s *Store) Liked(ctx context.Context, user accounts.ID) ([]Entry, error) {
 	return s.entries(ctx, "SELECT "+columns+" FROM user_data WHERE user_id = $1 AND rating >= $2 ORDER BY item_id", user, likedFrom)
 }
 
+// Rated lists the items the user rated, the best rated first.
+func (s *Store) Rated(ctx context.Context, user accounts.ID) ([]Entry, error) {
+	return s.entries(ctx, "SELECT "+columns+" FROM user_data WHERE user_id = $1 AND rating IS NOT NULL ORDER BY rating DESC, item_id", user)
+}
+
 // Played lists the items the user played, most recently played first.
 func (s *Store) Played(ctx context.Context, user accounts.ID) ([]Entry, error) {
 	return s.entries(ctx, "SELECT "+columns+` FROM user_data WHERE user_id = $1 AND played

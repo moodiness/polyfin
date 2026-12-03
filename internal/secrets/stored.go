@@ -23,10 +23,10 @@ import (
 // and passphrases of the network shares, the
 // secret keys, passwords and private keys of the backup destinations, the
 // account key and private key of the certificate of Let's Encrypt, the
-// secrets of the users' two-step sign-in, the addresses of the addons,
-// IPTV sources and guides (see SealsAddress), which embed their keys and
-// passwords, and the addresses the .strm files of the local folders name,
-// which may too.
+// secrets of the users' two-step sign-in, the passwords of the users'
+// Subsonic apps, the addresses of the addons, IPTV sources and guides (see
+// SealsAddress), which embed their keys and passwords, and the addresses
+// the .strm files of the local folders name, which may too.
 var settingSecrets = []struct{ column, name string }{
 	{"publicmetadb_key", "publicMetaDbKey"},
 	{"theintrodb_key", "theIntroDbKey"},
@@ -52,10 +52,11 @@ var settingSecrets = []struct{ column, name string }{
 // of a user or of the server (User empty), the password, secret key,
 // private key or passphrase of a network share, by its folder's name, a backup destination, by what it shows
 // (see DestinationName), the keys of the certificate of Let's Encrypt,
-// the two-step sign-in of a user, or the address of an addon or an IPTV
-// source, by its name, of a user or of the server (User empty), of one of
-// its guides (Guide true), or the addresses a local folder's .strm files
-// name, by the folder's name.
+// the two-step sign-in of a user, an app password of a user, by the device
+// it was made for, or the address of an addon or an IPTV source, by its
+// name, of a user or of the server (User empty), of one of its guides
+// (Guide true), or the addresses a local folder's .strm files name, by the
+// folder's name.
 type Unreadable struct {
 	Setting       string
 	Service, User string
@@ -65,6 +66,7 @@ type Unreadable struct {
 	Destination   string
 	Certificate   bool
 	TwoStep       bool
+	AppPassword   string
 	Addon         string
 	Guide         bool
 }
@@ -77,6 +79,8 @@ func (u Unreadable) String() string {
 		return "keys of the certificate of Let's Encrypt"
 	case u.TwoStep:
 		return "two-step sign-in of " + u.User
+	case u.AppPassword != "":
+		return "app password " + u.AppPassword + " of " + u.User
 	case u.Destination != "":
 		return "backup destination " + u.Destination
 	case u.Folder != "":
@@ -210,6 +214,9 @@ func (b *Box) SealStored(ctx context.Context, db *pgxpool.Pool) (int, error) {
 			return err
 		}
 		if err := sealTwoStep(ctx, b, tx, &sealed); err != nil {
+			return err
+		}
+		if err := sealAppPasswords(ctx, b, tx, &sealed); err != nil {
 			return err
 		}
 		return sealAddresses(ctx, b, tx, &sealed)
@@ -362,6 +369,22 @@ func (b *Box) Inspect(ctx context.Context, db *pgxpool.Pool) (Report, error) {
 	if len(report.Unreadable) == before {
 		check(privateKey, Unreadable{Certificate: true})
 	}
+	passwords, err := db.Query(ctx, `SELECT u.name, l.name, l.password FROM app_links l JOIN users u ON u.id = l.user_id
+		WHERE l.password IS NOT NULL ORDER BY u.name, l.created_at`)
+	if err != nil {
+		return Report{}, err
+	}
+	defer passwords.Close()
+	for passwords.Next() {
+		var user, device, password string
+		if err := passwords.Scan(&user, &device, &password); err != nil {
+			return Report{}, err
+		}
+		check(password, Unreadable{AppPassword: device, User: user})
+	}
+	if err := passwords.Err(); err != nil {
+		return Report{}, err
+	}
 	twoSteps, err := db.Query(ctx, "SELECT name, two_step_secret FROM users WHERE two_step ORDER BY name")
 	if err != nil {
 		return Report{}, err
@@ -509,6 +532,7 @@ const (
 	KindDestination = "destinations"
 	KindCertificate = "certificates"
 	KindTwoStep     = "twoStep"
+	KindAppPassword = "appPasswords"
 	KindAddress     = "addresses"
 )
 
@@ -529,6 +553,7 @@ var sealedTables = map[string]struct {
 	"addons":               {KindAddress, []string{"manifest_url"}},
 	"live_guides":          {KindAddress, []string{"url"}},
 	"local_files":          {KindAddress, []string{"stream_url"}},
+	"app_links":            {KindAppPassword, []string{"password"}},
 }
 
 // plainAddressKinds are the kinds of addons whose address is stored as it
@@ -751,6 +776,34 @@ func sealTwoStep(ctx context.Context, b *Box, tx pgx.Tx, sealed *int) error {
 	}
 	for _, p := range secrets {
 		if _, err := tx.Exec(ctx, "UPDATE users SET two_step_secret = $2 WHERE id = $1", p.id, b.Seal(p.secret)); err != nil {
+			return err
+		}
+		*sealed++
+	}
+	return nil
+}
+
+// sealAppPasswords seals the app passwords stored as plaintext, counting
+// them into sealed. The links are taken in the order of their keys.
+func sealAppPasswords(ctx context.Context, b *Box, tx pgx.Tx, sealed *int) error {
+	rows, err := tx.Query(ctx, "SELECT id, password FROM app_links WHERE password IS NOT NULL AND password NOT LIKE $1 ORDER BY id FOR UPDATE",
+		prefix+"%")
+	if err != nil {
+		return err
+	}
+	type plain struct {
+		id       [16]byte
+		password string
+	}
+	passwords, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (plain, error) {
+		var p plain
+		return p, r.Scan(&p.id, &p.password)
+	})
+	if err != nil {
+		return err
+	}
+	for _, p := range passwords {
+		if _, err := tx.Exec(ctx, "UPDATE app_links SET password = $2 WHERE id = $1", p.id, b.Seal(p.password)); err != nil {
 			return err
 		}
 		*sealed++

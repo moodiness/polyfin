@@ -2,6 +2,8 @@ package accounts
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"slices"
 	"strings"
@@ -20,17 +22,27 @@ import (
 // links of its kind (see MayLinkApps): it is refused at once otherwise, and
 // deleted with the change that took that away (see endAppLinks), with the
 // user's account, and when it is revoked.
+//
+// A link of the subsonic kind is an app password: a Subsonic app signs in
+// with the user's name and the password, 16 symbols a remote's keyboard
+// types (see newAppPassword), sent as it is or hashed with a salt of the
+// app's (see AppLinkBySaltedPassword), which needs the password itself. Its
+// hash, the SHA-256 of the password, finds it; the password is kept too,
+// sealed with the server's secret key as the other stored secrets are.
 
 // The kinds of app links: AppLinkIPTV opens a user's playlist and guide for
 // IPTV apps, and the streams of the playlist's channels; AppLinkStremio a
-// user's addon for Stremio and Nuvio apps, and its streams.
+// user's addon for Stremio and Nuvio apps, and its streams;
+// AppLinkSubsonic is an app password, which opens the Subsonic API to
+// music apps.
 const (
-	AppLinkIPTV    = "iptv"
-	AppLinkStremio = "stremio"
+	AppLinkIPTV     = "iptv"
+	AppLinkStremio  = "stremio"
+	AppLinkSubsonic = "subsonic"
 )
 
 // AppLinkKinds are the kinds a link may be of.
-var AppLinkKinds = []string{AppLinkIPTV, AppLinkStremio}
+var AppLinkKinds = []string{AppLinkIPTV, AppLinkStremio, AppLinkSubsonic}
 
 // MaxAppLinks bounds the links of each kind a user keeps at once.
 const MaxAppLinks = 20
@@ -78,7 +90,8 @@ func scanAppLink(row pgx.Row, more ...any) (AppLink, error) {
 // user is neither disabled nor ended, and for AppLinkIPTV, the server's
 // IPTV playlists are on and the user may have them and Live TV; for
 // AppLinkStremio, the server's Stremio addon is on and the user may have
-// it.
+// it; for AppLinkSubsonic, the server's Subsonic API is on and the user
+// may make app passwords.
 func (s *Store) MayLinkApps(user User, kind string) bool {
 	if user.Refused(s.now()) {
 		return false
@@ -88,6 +101,8 @@ func (s *Store) MayLinkApps(user User, kind string) bool {
 		return s.Settings().IptvPlaylists && user.IptvPlaylists && user.LiveTv
 	case AppLinkStremio:
 		return s.Settings().StremioAddon && user.StremioAddon
+	case AppLinkSubsonic:
+		return s.Settings().SubsonicApps && user.SubsonicApps
 	}
 	return false
 }
@@ -95,7 +110,8 @@ func (s *Store) MayLinkApps(user User, kind string) bool {
 // CreateAppLink makes a link of kind for user, named name, and returns it
 // with its token, given this once. The user must be allowed links of the
 // kind (see MayLinkApps), ErrAppLinksOff otherwise, and have fewer than
-// MaxAppLinks of them, ErrTooManyAppLinks otherwise.
+// MaxAppLinks of them, ErrTooManyAppLinks otherwise. An app password keeps
+// its token sealed.
 func (s *Store) CreateAppLink(ctx context.Context, user ID, kind, name string) (AppLink, string, error) {
 	name = strings.TrimSpace(name)
 	if !slices.Contains(AppLinkKinds, kind) || name == "" || utf8.RuneCountInString(name) > maxNameLength ||
@@ -103,6 +119,14 @@ func (s *Store) CreateAppLink(ctx context.Context, user ID, kind, name string) (
 		return AppLink{}, "", ErrInvalidAppLink
 	}
 	secret, hash := newLinkSecret()
+	id := newLinkID()
+	token := linkToken(id, secret)
+	var password *string
+	if kind == AppLinkSubsonic {
+		token = newAppPassword()
+		hash = sha256.Sum256([]byte(token))
+		password = new(s.box.Seal(token))
+	}
 	var created AppLink
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// The user is read, and kept, while the link is saved: a link is
@@ -122,14 +146,24 @@ func (s *Store) CreateAppLink(ctx context.Context, user ID, kind, name string) (
 		if count >= MaxAppLinks {
 			return ErrTooManyAppLinks
 		}
-		created, err = scanAppLink(tx.QueryRow(ctx, "INSERT INTO app_links (user_id, kind, name, secret_hash) VALUES ($1, $2, $3, $4) RETURNING "+
-			appLinkColumns, user, kind, name, hash[:]))
+		created, err = scanAppLink(tx.QueryRow(ctx, "INSERT INTO app_links (id, user_id, kind, name, secret_hash, password) VALUES ($1, $2, $3, $4, $5, $6) RETURNING "+
+			appLinkColumns, id, user, kind, name, hash[:], password))
 		return err
 	})
 	if err != nil {
 		return AppLink{}, "", err
 	}
-	return created, linkToken(created.ID, secret), nil
+	return created, token, nil
+}
+
+// newLinkID makes the identifier of a new link, a random UUID, before it
+// is stored: an app password's token, which holds it, is sealed with it.
+func newLinkID() ID {
+	var id ID
+	_, _ = rand.Read(id[:])
+	id[6] = id[6]&0x0f | 0x40
+	id[8] = id[8]&0x3f | 0x80
+	return id
 }
 
 // AppLinks lists the links of kind of user, the newest first.
@@ -159,26 +193,101 @@ func WellFormedAppLinkToken(token string) bool {
 }
 
 // AppLinkByToken returns the link of kind token is, with its user as they
-// are now, and records its use at most once a minute. ErrAppLinkUnknown
-// reports a token that is no link's of kind; ErrAppLinksOff a link its
-// user may no longer have (see MayLinkApps).
+// are now, and records its use at most once a minute. An app password is
+// taken in any letter case, with or without spaces or hyphens.
+// ErrAppLinkUnknown reports a token that is no link's of kind;
+// ErrAppLinksOff a link its user may no longer have (see MayLinkApps).
 func (s *Store) AppLinkByToken(ctx context.Context, kind, token string) (AppLink, User, error) {
+	if kind == AppLinkSubsonic {
+		return s.AppLinkByPassword(ctx, kind, "", token)
+	}
 	id, secret, ok := parseLinkToken(token)
 	if !ok {
 		return AppLink{}, User{}, ErrAppLinkUnknown
 	}
 	var stored []byte
 	link, err := scanAppLink(s.db.QueryRow(ctx, "SELECT "+appLinkColumns+", secret_hash FROM app_links WHERE id = $1", id), &stored)
+	// The secret is compared before the kind: a link of another kind is
+	// refused as an unknown one, telling nothing more.
+	if err == nil && (!secretMatches(secret, stored) || link.Kind != kind) {
+		err = ErrNotFound
+	}
+	return s.linkOfUser(ctx, link, err)
+}
+
+// AppLinkByPassword returns the app password of kind (AppLinkSubsonic)
+// password is, of the user named name in any letter case, any user's when
+// name is empty, as AppLinkByToken does: found by its hash, so that it
+// needs no key to open the sealed copy.
+func (s *Store) AppLinkByPassword(ctx context.Context, kind, name, password string) (AppLink, User, error) {
+	canonical, ok := CanonicalAppPassword(password)
+	if !ok || kind != AppLinkSubsonic {
+		return AppLink{}, User{}, ErrAppLinkUnknown
+	}
+	hash := sha256.Sum256([]byte(canonical))
+	link, err := scanAppLink(s.db.QueryRow(ctx, `SELECT l.id, l.user_id, l.kind, l.name, l.created_at, l.last_used_at FROM app_links l JOIN users u ON u.id = l.user_id
+		WHERE l.kind = $1 AND l.secret_hash = $2 AND ($3 = '' OR lower(u.name) = lower($3))`, kind, hash[:], strings.TrimSpace(name)))
+	return s.linkOfUser(ctx, link, err)
+}
+
+// AppLinkByID returns the link of kind id names, with its user as they are
+// now, as AppLinkByToken does: a stream rechecks with it the link it
+// started with.
+func (s *Store) AppLinkByID(ctx context.Context, kind string, id ID) (AppLink, User, error) {
+	link, err := scanAppLink(s.db.QueryRow(ctx, "SELECT "+appLinkColumns+" FROM app_links WHERE id = $1 AND kind = $2", id, kind))
+	return s.linkOfUser(ctx, link, err)
+}
+
+// AppLinkBySaltedPassword returns the app password of kind (AppLinkSubsonic)
+// of the user named name, in any letter case, that matches tells is the
+// one an app signed in with, as AppLinkByToken does. matches is given each
+// of the user's app passwords, opened with the server's secret key; one
+// the key cannot open matches nothing. ErrAppLinkUnknown reports no such
+// user, or no app password of theirs that matches.
+func (s *Store) AppLinkBySaltedPassword(ctx context.Context, kind, name string, matches func(password string) bool) (AppLink, User, error) {
+	user, err := scanUser(s.db.QueryRow(ctx, "SELECT "+userColumns+" FROM users WHERE lower(name) = lower($1)", strings.TrimSpace(name)))
 	if errors.Is(err, ErrNotFound) {
 		return AppLink{}, User{}, ErrAppLinkUnknown
 	}
 	if err != nil {
 		return AppLink{}, User{}, err
 	}
-	// The secret is compared before the kind: a link of another kind is
-	// refused as an unknown one, telling nothing more.
-	if !secretMatches(secret, stored) || link.Kind != kind {
+	rows, err := s.db.Query(ctx, "SELECT "+appLinkColumns+", password FROM app_links WHERE user_id = $1 AND kind = $2 AND password IS NOT NULL",
+		user.ID, kind)
+	if err != nil {
+		return AppLink{}, User{}, err
+	}
+	type sealed struct {
+		link     AppLink
+		password string
+	}
+	links, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sealed, error) {
+		var l sealed
+		var err error
+		l.link, err = scanAppLink(row, &l.password)
+		return l, err
+	})
+	if err != nil {
+		return AppLink{}, User{}, err
+	}
+	for _, l := range links {
+		password, err := s.box.Open(l.password)
+		if err == nil && matches(password) {
+			return s.openedAppLink(ctx, l.link, user)
+		}
+	}
+	return AppLink{}, User{}, ErrAppLinkUnknown
+}
+
+// linkOfUser returns link, read with err, with its user as they are now,
+// once it opened a route (see openedAppLink): ErrAppLinkUnknown when
+// either is gone.
+func (s *Store) linkOfUser(ctx context.Context, link AppLink, err error) (AppLink, User, error) {
+	if errors.Is(err, ErrNotFound) {
 		return AppLink{}, User{}, ErrAppLinkUnknown
+	}
+	if err != nil {
+		return AppLink{}, User{}, err
 	}
 	user, err := s.User(ctx, link.User)
 	if errors.Is(err, ErrNotFound) {
@@ -187,7 +296,68 @@ func (s *Store) AppLinkByToken(ctx context.Context, kind, token string) (AppLink
 	if err != nil {
 		return AppLink{}, User{}, err
 	}
-	if !s.MayLinkApps(user, kind) {
+	return s.openedAppLink(ctx, link, user)
+}
+
+// appPasswordSymbols are the symbols of an app password: the digits and
+// the lower-case letters but i, l, o and u, which look like others.
+const appPasswordSymbols = "0123456789abcdefghjkmnpqrstvwxyz"
+
+// appPasswordLength is the length of an app password: 16 of 32 symbols
+// are 80 random bits.
+const appPasswordLength = 16
+
+// newAppPassword makes an app password, as Polyfin keeps it.
+func newAppPassword() string {
+	password := make([]byte, appPasswordLength)
+	_, _ = rand.Read(password)
+	for i, b := range password {
+		password[i] = appPasswordSymbols[b&31]
+	}
+	return string(password)
+}
+
+// CanonicalAppPassword is an app password as Polyfin keeps it, given in
+// any letter case, with or without spaces or hyphens; false when given
+// cannot be one.
+func CanonicalAppPassword(given string) (string, bool) {
+	if len(given) > 4*appPasswordLength {
+		return "", false
+	}
+	password := make([]byte, 0, appPasswordLength)
+	for _, r := range strings.ToLower(given) {
+		switch {
+		case r == ' ' || r == '-':
+		case r < utf8.RuneSelf && strings.IndexByte(appPasswordSymbols, byte(r)) >= 0:
+			password = append(password, byte(r))
+		default:
+			return "", false
+		}
+	}
+	return string(password), len(password) == appPasswordLength
+}
+
+// GroupedAppPassword is an app password as Polyfin shows it, in four
+// groups of four symbols.
+func GroupedAppPassword(password string) string {
+	if len(password) != appPasswordLength {
+		return password
+	}
+	return password[:4] + " " + password[4:8] + " " + password[8:12] + " " + password[12:]
+}
+
+// AppPasswordForms are the forms an app may hash an app password in, as
+// it is kept and as it is shown, each in lower and upper case.
+func AppPasswordForms(password string) [4]string {
+	grouped := GroupedAppPassword(password)
+	return [4]string{password, grouped, strings.ToUpper(password), strings.ToUpper(grouped)}
+}
+
+// openedAppLink returns link of user once it opened a route: ErrAppLinksOff
+// when its user may no longer have it (see MayLinkApps), else the link,
+// its use recorded at most once a minute.
+func (s *Store) openedAppLink(ctx context.Context, link AppLink, user User) (AppLink, User, error) {
+	if !s.MayLinkApps(user, link.Kind) {
 		return link, user, ErrAppLinksOff
 	}
 	now := s.now()
@@ -209,6 +379,7 @@ func endAppLinks(ctx context.Context, tx pgx.Tx, users ...ID) error {
 		return nil
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM app_links l USING users u WHERE u.id = l.user_id AND l.user_id = ANY($1)
-		AND (u.is_disabled OR l.kind = 'iptv' AND NOT (u.live_tv AND u.iptv_playlists) OR l.kind = 'stremio' AND NOT u.stremio_addon)`, users)
+		AND (u.is_disabled OR l.kind = 'iptv' AND NOT (u.live_tv AND u.iptv_playlists) OR l.kind = 'stremio' AND NOT u.stremio_addon
+			OR l.kind = 'subsonic' AND NOT u.subsonic_apps)`, users)
 	return err
 }

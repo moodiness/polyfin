@@ -115,10 +115,11 @@ type secretsHealthJSON struct {
 // server (user null), a network share's password, by its folder's name,
 // a backup destination's, by what it shows, the keys of the certificate
 // of Let's Encrypt (certificate true), a user's two-step sign-in
-// (twoStep true), or the address of an addon or an IPTV source, by its
-// name, of a user or of the server (user null), or of one of its guides
-// (guide true), the addresses a local folder's .strm files name counting
-// as the folder's, by its name.
+// (twoStep true), a user's app password, by the device it was made for,
+// or the address of an addon or an IPTV source, by its name, of a user or
+// of the server (user null), or of one of its guides (guide true), the
+// addresses a local folder's .strm files name counting as the folder's,
+// by its name.
 type unreadableJSON struct {
 	Setting     *string `json:"setting"`
 	Service     *string `json:"service"`
@@ -129,6 +130,7 @@ type unreadableJSON struct {
 	Destination *string `json:"destination"`
 	Certificate bool    `json:"certificate"`
 	TwoStep     bool    `json:"twoStep"`
+	AppPassword *string `json:"appPassword"`
 	Addon       *string `json:"addon"`
 	Guide       bool    `json:"guide"`
 }
@@ -162,6 +164,8 @@ func newUnreadableJSON(u secrets.Unreadable) unreadableJSON {
 		return unreadableJSON{Certificate: true}
 	case u.TwoStep:
 		return unreadableJSON{TwoStep: true, User: &u.User}
+	case u.AppPassword != "":
+		return unreadableJSON{AppPassword: &u.AppPassword, User: &u.User}
 	case u.Destination != "":
 		return unreadableJSON{Destination: &u.Destination}
 	case u.Folder != "":

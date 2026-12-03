@@ -84,12 +84,14 @@ func (h *handler) writeAppLinks(w http.ResponseWriter, r *http.Request, user acc
 }
 
 // createAppLink makes a link of kind, named after its app's device. The
-// answer holds the link's token, given this once, and, when the server's
+// answer holds the link's token, given this once. When the server's
 // public address is set (null otherwise: the admin app completes them),
-// the addresses of its playlist and guide for an IPTV app, of its manifest
-// for a Stremio app, and the stremio:// address that installs it, which
-// only an https:// public address has: Stremio apps install addons over
-// HTTPS only, but from the device they run on.
+// it holds the addresses of the playlist and guide for an IPTV app; of
+// the manifest for a Stremio app, and the stremio:// address that
+// installs it, which only an https:// public address has, as Stremio
+// apps install addons over HTTPS only, but from the device they run on;
+// and for a Subsonic app, the user name it signs in with, the token
+// being its password, and the server's address.
 func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request, kind string) {
 	var body struct {
 		Name string `json:"name"`
@@ -129,6 +131,19 @@ func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request, kind str
 			Manifest *string `json:"manifestUrl"`
 			Install  *string `json:"installUrl"`
 		}{newAppLinkJSON(link), token, manifest, install})
+		return
+	}
+	if kind == accounts.AppLinkSubsonic {
+		var server *string
+		if base != "" {
+			server = &base
+		}
+		writeJSON(w, http.StatusCreated, struct {
+			appLinkJSON
+			Token    string  `json:"token"`
+			UserName string  `json:"userName"`
+			Server   *string `json:"serverUrl"`
+		}{newAppLinkJSON(link), token, user.Name, server})
 		return
 	}
 	var playlist, guide *string
