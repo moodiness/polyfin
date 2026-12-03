@@ -1274,6 +1274,15 @@ function Security({ form, update, error, number, range, saved, minMax }: Section
         saved={saved.iptvPlaylists}
       />
       <SettingRow
+        kind="switch"
+        anchor="stremio-addon"
+        label={s.stremioAddon}
+        help={s.stremioAddonHelp}
+        checked={form.stremioAddon}
+        onChange={(stremioAddon) => update({ stremioAddon })}
+        saved={saved.stremioAddon}
+      />
+      <SettingRow
         kind="number"
         anchor="login-attempts"
         label={s.loginAttempts}

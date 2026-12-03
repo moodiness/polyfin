@@ -1096,6 +1096,9 @@ const settings: typeof en = {
     prerollsOptional: 'Usuários podem desativar os pre-rolls',
     prerollsOptionalHelp:
       'Permite que cada usuário desative, em Minha conta, os clipes reproduzidos antes de filmes e episódios. Ativado por padrão.',
+    stremioAddon: 'Permitir o complemento Stremio para apps',
+    stremioAddonHelp:
+      'Usuários com “Pode usar o complemento Stremio”, na página deles em Usuários, podem criar em Minha conta links que dão a um app Stremio ou Nuvio um complemento do que o Polyfin tem por si mesmo: os filmes e séries de pastas locais, compartilhamentos de rede e fontes de IPTV, vídeos caseiros, gravações e canais. O app os reproduz pelo Polyfin, como uma das reproduções simultâneas do usuário. Um link contém um segredo: quem o tiver pode navegar e reproduzir os títulos do usuário até que ele seja revogado. Os apps só instalam o complemento a partir de um endereço https://. Quando desativado, nenhum link pode ser criado e todos os links são recusados, sem serem excluídos. Desativado por padrão.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Bloquear uma conta após este número de senhas incorretas',
     loginAttemptsHelp: (r: RangeText) =>

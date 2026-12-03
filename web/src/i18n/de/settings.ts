@@ -1103,6 +1103,9 @@ const settings: typeof en = {
     prerollsOptional: 'Benutzer dürfen Pre-Rolls ausschalten',
     prerollsOptionalHelp:
       'Erlaubt jedem Benutzer, unter „Mein Konto“ die Clips auszuschalten, die vor Filmen und Episoden laufen. Standardmäßig an.',
+    stremioAddon: 'Stremio-Add-on für Apps erlauben',
+    stremioAddonHelp:
+      'Benutzer mit „Kann das Stremio-Add-on verwenden“ (auf ihrer Seite unter Benutzer) können unter „Mein Konto“ Links erstellen, die einer Stremio- oder Nuvio-App ein Add-on dessen geben, was Polyfin selbst bereithält: die Filme und Serien lokaler Ordner, Netzwerkfreigaben und IPTV-Quellen, Heimvideos, Aufnahmen und Sender. Die App spielt sie über Polyfin ab, als eine der gleichzeitigen Wiedergaben des Benutzers. Ein Link enthält ein Geheimnis: Wer ihn hat, kann die Titel des Benutzers durchsuchen und abspielen, bis er widerrufen wird. Apps installieren das Add-on nur von einer https://-Adresse. Wenn aus, kann kein Link erstellt werden und jeder Link wird abgelehnt, ohne gelöscht zu werden. Standardmäßig aus.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Konto nach so vielen falschen Passwörtern sperren',
     loginAttemptsHelp: (r: RangeText) =>
