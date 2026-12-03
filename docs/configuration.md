@@ -338,7 +338,7 @@ Polyfin stores a few secrets in its database. With `POLYFIN_SECRET_KEY` set, the
 | --- | --- |
 | The server's | PublicMetaDB key, TheIntroDB key, TMDB API key, MDBList API key for ratings, Trakt client secret, AniList client secret, MyAnimeList client secret, Last.fm shared secret, SMTP password, backup passphrase, metrics token and **Update tool token** (see [Restart and updates](updates-and-restarts.md#restart-and-updates)) |
 | Torrents | The SOCKS5 proxy password and the WireGuard configuration |
-| Each user's | Tracking tokens and API keys (Trakt, Simkl, MDBList, PublicMetaDB, Last.fm, ListenBrainz), what their app connections sign in with (see [Staying connected](moving-to-polyfin.md#staying-connected)), and the keys of their [two-step sign-in](sign-in-and-security.md#two-step-sign-in) |
+| Each user's | Tracking tokens and API keys (Trakt, Simkl, MDBList, PublicMetaDB, Last.fm, ListenBrainz), what their app connections sign in with (see [Staying connected](moving-to-polyfin.md#staying-connected)), the keys of their [two-step sign-in](sign-in-and-security.md#two-step-sign-in), and their app passwords for music apps (see [Music apps](subsonic-apps.md#app-passwords)) |
 | Notification targets | Their addresses, tokens and keys (see [Notifications](notifications.md#targets)) |
 | [Network shares](network-shares.md#credentials) | Passwords, secret keys, private keys and passphrases |
 | [Backup destinations](backups.md#destinations) | Passwords, secret keys and private keys |
@@ -378,6 +378,7 @@ Set again the key they were encrypted with, or enter them again:
 | A programme guide's address | The catalog's guides, under **Content › Live TV**, or on the source's page (see [XMLTV guides](live-tv.md#xmltv-guides)) |
 | A user's connection | **My account › Tracking** |
 | An app connection | Sign in again in **My account › Import from an app** |
+| A user's app password | None: revoke it in **My account › Music apps**, or on the user's page, and make another. An app signing in with it as `p` or `apiKey` still signs in meanwhile. |
 | A user's two-step sign-in key | The user signs in with a recovery code, then turns two-step sign-in off and on again in **My account**. Or an administrator turns it off with **Turn off two-step sign-in** on their page. |
 
 Until a secret is entered again, saving other settings keeps the value the right key can still decrypt.

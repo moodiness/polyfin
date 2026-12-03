@@ -30,6 +30,7 @@ The app the last activity came from follows the time, as in "Last activity: 3 mi
 | **Shared links** | The share links the user made (see [Share links](invite-and-share-links.md#share-links)) | |
 | **IPTV apps** | The links the user gave IPTV apps, with **Revoke** (see [Playlists for IPTV apps](live-tv.md#playlists-for-iptv-apps)) | Revoking a link asks first |
 | **Stremio apps** | The links the user gave Stremio and Nuvio apps, with **Revoke** (see [Stremio addon for apps](stremio-addon.md)) | Revoking a link asks first |
+| **Music apps** | The app passwords the user gave music apps, with **Revoke** (see [Music apps](subsonic-apps.md)) | Revoking a password asks first |
 | **Devices** | Signed-in devices | Signing out a device asks first |
 
 The sections saved with **Save** keep their changes until then: a changed row shows its saved value as "was …", and a dock under the section list counts the changes, with **Discard changes** and **Save**, which saves them all together. On a phone, the dock is a bar along the bottom. A section with an error, such as allowed hours that end before they start, keeps the page from saving until it is fixed.
@@ -100,7 +101,7 @@ A group gives several accounts, such as a family's children, the same limits. A 
 
 A group's page holds the limit sections of a user's page:
 
-- **Access**: **Can convert video (transcoding)**, **Can convert audio (transcoding)**, **Can download**, **Can add their own addons**, **Can manage collections**, **Can manage subtitles**, **Can have subtitles made by speech recognition**, **Can share titles**, **Can use playlists for IPTV apps**, **Can use the Stremio addon** and **Can play torrent streams**. **Administrator**, **Show on the sign-in screen**, **Can sign in** and **Ends on** stay each user's own;
+- **Access**: **Can convert video (transcoding)**, **Can convert audio (transcoding)**, **Can download**, **Can add their own addons**, **Can manage collections**, **Can manage subtitles**, **Can have subtitles made by speech recognition**, **Can share titles**, **Can use playlists for IPTV apps**, **Can use the Stremio addon**, **Can use music apps** and **Can play torrent streams**. **Administrator**, **Show on the sign-in screen**, **Can sign in** and **Ends on** stay each user's own;
 - **Playback and access**, with the **Quality group** and the two options of [Louder sound](loudness.md#louder-sound);
 - **Parental control**, **Visible libraries**, **Blocked genres**, **Allowed hours** and **Live TV channels**.
 
