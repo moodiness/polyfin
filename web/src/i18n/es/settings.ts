@@ -1107,6 +1107,9 @@ const settings: typeof en = {
     stremioAddon: 'Permitir la extensión de Stremio para aplicaciones',
     stremioAddonHelp:
       'Los usuarios con «Puede usar la extensión de Stremio», en su página de Usuarios, pueden crear en Mi cuenta enlaces que dan a una aplicación Stremio o Nuvio una extensión de lo que Polyfin tiene por sí mismo: las películas y series de carpetas locales, recursos de red y fuentes IPTV, vídeos caseros, grabaciones y canales. La aplicación los reproduce a través de Polyfin, como una de las reproducciones simultáneas del usuario. Un enlace contiene un secreto: quien lo tenga puede explorar y reproducir los títulos del usuario hasta que se revoque. Las aplicaciones solo instalan la extensión desde una dirección https://. Si está desactivado, no se puede crear ningún enlace y todos los enlaces se rechazan, sin borrarse. Desactivado de forma predeterminada.',
+    subsonicApps: 'Permitir aplicaciones de música',
+    subsonicAppsHelp:
+      'Los usuarios con «Puede usar aplicaciones de música», en su página de Usuarios, pueden crear en Mi cuenta contraseñas de aplicación para aplicaciones de música de la API de Subsonic y sus extensiones OpenSubsonic, en /rest/ de este servidor. Una aplicación inicia sesión con el nombre del usuario y una contraseña de aplicación, nunca la de la cuenta, y reproduce la música de las bibliotecas del usuario a través de Polyfin, como una de sus reproducciones simultáneas. Una extensión de música solo lista lo que Polyfin guarda de ella. Si está desactivado, no se puede crear ninguna contraseña de aplicación y todas se rechazan, sin borrarse. Desactivado de forma predeterminada.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Bloquear una cuenta tras este número de contraseñas incorrectas',
     loginAttemptsHelp: (r: RangeText) =>

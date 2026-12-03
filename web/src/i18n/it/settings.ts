@@ -1115,6 +1115,9 @@ const settings: typeof en = {
     stremioAddon: 'Consenti l’add-on Stremio per le app',
     stremioAddonHelp:
       'Gli utenti con «Può usare l’add-on Stremio», nella loro pagina in Utenti, possono creare in Il mio account link che danno a un’app Stremio o Nuvio un add-on di ciò che Polyfin ha di suo: i film e le serie delle cartelle locali, delle condivisioni di rete e delle fonti IPTV, i video personali, le registrazioni e i canali. L’app li riproduce tramite Polyfin, come una delle riproduzioni simultanee dell’utente. Un link contiene un segreto: chi lo ha può sfogliare e riprodurre i titoli dell’utente finché non viene revocato. Le app installano l’add-on solo da un indirizzo https://. Se disattivato, non è possibile creare link e ogni link viene rifiutato, senza essere eliminato. Disattivato per impostazione predefinita.',
+    subsonicApps: 'Consenti le app di musica',
+    subsonicAppsHelp:
+      'Gli utenti con «Può usare le app di musica», nella loro pagina in Utenti, possono creare in Il mio account password per app di musica dell’API Subsonic e delle sue estensioni OpenSubsonic, in /rest/ su questo server. Un’app accede con il nome dell’utente e una password per app, mai quella dell’account, e riproduce la musica delle librerie dell’utente tramite Polyfin, come una delle sue riproduzioni simultanee. Un add-on musicale elenca solo ciò che Polyfin ne conserva. Se disattivato, non è possibile creare password per app e ognuna viene rifiutata, senza essere eliminata. Disattivato per impostazione predefinita.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Blocca un account dopo questo numero di password errate',
     loginAttemptsHelp: (r: RangeText) =>

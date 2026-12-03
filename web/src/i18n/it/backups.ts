@@ -154,6 +154,7 @@ const backups: typeof en = {
           n === 1
             ? '1 chiave di un accesso in due passaggi'
             : `${n} chiavi di accessi in due passaggi`,
+        appPasswords: (n: number) => (n === 1 ? '1 password per app' : `${n} password per app`),
         addresses: (n: number) =>
           n === 1
             ? '1 indirizzo di un add-on, un’origine o una guida'

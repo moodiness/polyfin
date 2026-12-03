@@ -1206,6 +1206,14 @@ export const settingEntries: readonly SettingEntry[] = [
   },
   {
     section: 'security',
+    anchor: 'subsonic-apps',
+    setting: 'subsonicApps',
+    label: (t) => s(t).subsonicApps,
+    help: (t) => s(t).subsonicAppsHelp,
+    keywords: ['subsonic', 'opensubsonic', 'music', 'app password', 'rest'],
+  },
+  {
+    section: 'security',
     anchor: 'login-attempts',
     setting: 'loginAttempts',
     label: (t) => s(t).loginAttempts,

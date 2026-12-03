@@ -34,6 +34,7 @@ const account = {
       sharedLinks: 'Shared links',
       iptvLinks: 'IPTV apps',
       stremioLinks: 'Stremio apps',
+      musicApps: 'Music apps',
       reminders: 'Reminders',
       liveTv: 'Live TV',
       prerolls: 'Pre-rolls',
@@ -905,6 +906,45 @@ const account = {
     revoked: 'The link is revoked.',
     full: (max: number) =>
       `You have ${max} links, the most you may keep: revoke one to make another.`,
+  },
+  /** My account › Music apps: the app passwords that sign music apps of the Subsonic API in. */
+  appPasswords: {
+    help: 'App passwords let music apps of the Subsonic API play your music through Polyfin. Each app signs in with your user name and a password of its own, never your account’s password. What it plays counts among your playbacks at once.',
+    off: 'You cannot make app passwords now: an administrator turned music apps off for this server or for your account. Your app passwords do not work meanwhile.',
+    userEmpty: 'This user has no app password.',
+    empty: 'No app password',
+    emptyHelp:
+      'Make a password, then sign the app in with the server’s address, your user name and the password.',
+    create: 'Make a password',
+    nameLabel: 'Device',
+    nameHelp: 'The phone or device the app runs on, to tell its password apart.',
+    submit: 'Create password',
+    creating: 'Creating…',
+    createdTitle: 'Password created',
+    createdNotice:
+      'Sign the app in with these. Anyone with the password and your user name can play your music until you revoke it. Copy the password now: it is shown this once.',
+    server: 'Server address',
+    userName: 'User name',
+    password: 'Password',
+    passwordHint: 'Type it with or without the spaces, in capitals or not.',
+    copyServer: 'Copy the server address',
+    copyUserName: 'Copy the user name',
+    copyPassword: 'Copy the password',
+    copied: 'Copied.',
+    copyFailed: 'It could not be copied. Select it and copy it by hand.',
+    done: 'Done',
+    made: 'Made',
+    lastUsed: 'last used',
+    neverUsed: 'never used',
+    revoke: 'Revoke',
+    revokeLabel: (name: string) => `Revoke the app password for ${name}`,
+    revokeTitle: 'Revoke this app password?',
+    revokeConfirm:
+      'The app can no longer sign in, and Polyfin stops sending what it plays within 15 seconds.',
+    revoking: 'Revoking…',
+    revoked: 'The app password is revoked.',
+    full: (max: number) =>
+      `You have ${max} app passwords, the most you may keep: revoke one to make another.`,
   },
   /** My account › Shared links, and the Shared links of a user's page. */
   shareLinks: {

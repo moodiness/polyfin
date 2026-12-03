@@ -296,6 +296,9 @@ const users: typeof en = {
     stremioAddon: 'Pode usar o complemento Stremio',
     stremioAddonHelp:
       'Permite que este usuário crie em Minha conta links que dão aos apps Stremio e Nuvio um complemento dos títulos, gravações e canais dele, enquanto Configurações › Segurança › Permitir o complemento Stremio para apps estiver ativado. Desativado para todos os usuários até ser concedido. Desativar exclui os links dele.',
+    subsonicApps: 'Pode usar apps de música',
+    subsonicAppsHelp:
+      'Permite que este usuário crie em Minha conta senhas de app para apps de música da API do Subsonic, enquanto Configurações › Segurança › Permitir apps de música estiver ativado. Desativar exclui as senhas de app dele.',
     remoteAccess: 'Pode se conectar de fora da rede local',
     remoteAccessHelp:
       'Permite que este usuário entre, navegue e reproduza de qualquer lugar. Desativado, só pode fazer isso da rede local, mesmo sendo administrador, conforme os Proxies conhecidos em Configurações › Segurança a definem. Os links que ele compartilha continuam sendo reproduzidos em qualquer lugar.',
@@ -311,6 +314,9 @@ const users: typeof en = {
     stremioLinksTitle: 'Apps Stremio',
     stremioLinksHelp:
       'Os links que este usuário deu a apps Stremio e Nuvio. “Revogar” encerra um deles imediatamente, e o que o app reproduz para em até 15 segundos.',
+    appPasswordsTitle: 'Apps de música',
+    appPasswordsHelp:
+      'As senhas de app que este usuário deu a apps de música. “Revogar” encerra uma delas imediatamente, e o Polyfin para de enviar o que o app reproduz em até 15 segundos.',
     qualityGroup: 'Grupo de qualidade',
     qualityGroupHelp:
       'A resolução mais alta oferecida a este usuário. Versões superiores são deixadas de fora enquanto houver uma que se encaixe; se nenhuma se encaixar, elas são convertidas para uma resolução menor, ou recusadas quando este usuário não pode usar a conversão. A TV ao Vivo também é convertida para uma resolução menor. Somente as versões que se encaixam são baixadas como estão; com “Downloads convertidos” ativado em Configurações › Conversão (transcodificação), os aplicativos que solicitarem baixam as outras convertidas para uma resolução menor.',
@@ -786,6 +792,8 @@ const users: typeof en = {
         'Permite que os membros do grupo criem em Minha conta links que dão aos apps de IPTV uma playlist e um guia dos canais de TV ao vivo deles, enquanto Configurações › Segurança › Permitir playlists para apps de IPTV estiver ativado e eles tiverem TV ao vivo. Desativar exclui os links deles.',
       stremioAddonHelp:
         'Permite que os membros do grupo criem em Minha conta links que dão aos apps Stremio e Nuvio um complemento dos títulos, gravações e canais deles, enquanto Configurações › Segurança › Permitir o complemento Stremio para apps estiver ativado. Desativar exclui os links deles.',
+      subsonicAppsHelp:
+        'Permite que os membros do grupo criem em Minha conta senhas de app para apps de música da API do Subsonic, enquanto Configurações › Segurança › Permitir apps de música estiver ativado. Desativar exclui as senhas de app deles.',
       maxPlaybacksHelp:
         'Quantos dispositivos de cada membro podem reproduzir ao mesmo tempo. Eles ainda podem entrar em mais dispositivos.',
       maxBitrateHelp:

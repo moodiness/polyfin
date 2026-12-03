@@ -300,6 +300,9 @@ const users: typeof en = {
     stremioAddon: 'Puede usar la extensión de Stremio',
     stremioAddonHelp:
       'Permite a este usuario crear en Mi cuenta enlaces que dan a las aplicaciones Stremio y Nuvio una extensión de sus títulos, grabaciones y canales, mientras Ajustes › Seguridad › Permitir la extensión de Stremio para aplicaciones esté activado. Desactivado para todos los usuarios hasta que se conceda. Al desactivarlo, se borran sus enlaces.',
+    subsonicApps: 'Puede usar aplicaciones de música',
+    subsonicAppsHelp:
+      'Permite a este usuario crear en Mi cuenta contraseñas de aplicación para aplicaciones de música de la API de Subsonic, mientras Ajustes › Seguridad › Permitir aplicaciones de música esté activado. Al desactivarlo, se borran sus contraseñas de aplicación.',
     remoteAccess: 'Puede conectarse desde fuera de la red local',
     remoteAccessHelp:
       'Permite a este usuario iniciar sesión, explorar y reproducir desde cualquier lugar. Desactivado, solo puede hacerlo desde la red local, también si es administrador, tal como lo indican los Proxies conocidos de Ajustes › Seguridad. Los enlaces que comparte se siguen reproduciendo en cualquier lugar.',
@@ -315,6 +318,9 @@ const users: typeof en = {
     stremioLinksTitle: 'Aplicaciones Stremio',
     stremioLinksHelp:
       'Los enlaces que este usuario ha dado a aplicaciones Stremio y Nuvio. «Revocar» termina uno al instante, y lo que la aplicación reproduce se detiene en 15 segundos.',
+    appPasswordsTitle: 'Aplicaciones de música',
+    appPasswordsHelp:
+      'Las contraseñas de aplicación que este usuario ha dado a aplicaciones de música. «Revocar» termina una al instante, y Polyfin deja de enviar lo que la aplicación reproduce en 15 segundos.',
     qualityGroup: 'Grupo de calidad',
     qualityGroupHelp:
       'La resolución más alta que se ofrece a este usuario. Las versiones superiores se descartan mientras haya una que se ajuste; si ninguna se ajusta, se convierten a menor resolución, o se rechazan si este usuario no puede usar la conversión. La televisión en directo también se convierte a menor resolución. Solo las versiones que se ajustan se descargan tal cual; con «Descargas convertidas» activado en Ajustes › Conversión (transcodificación), las aplicaciones que lo solicitan descargan las demás convertidas a menor resolución.',
@@ -789,6 +795,8 @@ const users: typeof en = {
         'Permite a los miembros del grupo crear en Mi cuenta enlaces que dan a las aplicaciones IPTV una lista y una guía de sus canales de TV en directo, mientras Ajustes › Seguridad › Permitir listas para aplicaciones IPTV esté activado y tengan TV en directo. Al desactivarlo, se borran sus enlaces.',
       stremioAddonHelp:
         'Permite a los miembros del grupo crear en Mi cuenta enlaces que dan a las aplicaciones Stremio y Nuvio una extensión de sus títulos, grabaciones y canales, mientras Ajustes › Seguridad › Permitir la extensión de Stremio para aplicaciones esté activado. Al desactivarlo, se borran sus enlaces.',
+      subsonicAppsHelp:
+        'Permite a los miembros del grupo crear en Mi cuenta contraseñas de aplicación para aplicaciones de música de la API de Subsonic, mientras Ajustes › Seguridad › Permitir aplicaciones de música esté activado. Al desactivarlo, se borran sus contraseñas de aplicación.',
       maxPlaybacksHelp:
         'Cuántos dispositivos de cada miembro pueden reproducir al mismo tiempo. Pueden seguir iniciando sesión en más dispositivos.',
       maxBitrateHelp:

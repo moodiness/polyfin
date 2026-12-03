@@ -723,6 +723,7 @@ const system: typeof en = {
       destinationSecretOf: (name: string) => `senha ou chave do destino do backup “${name}”`,
       certificateKeys: 'chaves do certificado Let’s Encrypt',
       twoStepOf: (user: string) => `chave do login em duas etapas de ${user}`,
+      appPasswordOf: (device: string, user: string) => `senha de app de ${device} de ${user}`,
       addressOf: (name: string) => `endereço de “${name}”`,
       guideAddressOf: (name: string) => `endereço do guia de programação de “${name}”`,
       noAddonsHint: 'Adicione um complemento Stremio em Conteúdo › Fontes.',

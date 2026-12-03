@@ -731,6 +731,7 @@ const system: typeof en = {
       destinationSecretOf: (name: string) => `Passwort oder Schlüssel des Backup-Ziels „${name}“`,
       certificateKeys: 'Schlüssel des Let’s-Encrypt-Zertifikats',
       twoStepOf: (user: string) => `Schlüssel der zweistufigen Anmeldung von ${user}`,
+      appPasswordOf: (device: string, user: string) => `App-Passwort für ${device} von ${user}`,
       addressOf: (name: string) => `Adresse von „${name}“`,
       guideAddressOf: (name: string) => `Adresse des Fernsehprogramms von „${name}“`,
       noAddonsHint: 'Füge unter Inhalte › Quellen ein Stremio-Add-on hinzu.',

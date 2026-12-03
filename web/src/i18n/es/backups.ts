@@ -158,6 +158,8 @@ const backups: typeof en = {
           n === 1
             ? '1 clave de un inicio de sesión en dos pasos'
             : `${n} claves de inicios de sesión en dos pasos`,
+        appPasswords: (n: number) =>
+          n === 1 ? '1 contraseña de aplicación' : `${n} contraseñas de aplicación`,
         addresses: (n: number) =>
           n === 1
             ? '1 dirección de una extensión, una fuente o una guía'
