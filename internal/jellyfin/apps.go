@@ -47,8 +47,8 @@ func (h *Handler) appRoutes(rt *router) {
 }
 
 // SearchHint is Jellyfin's SearchHint for a movie, series, episode,
-// person, or music; the fields of programmes are left out, as Jellyfin
-// leaves out unset values.
+// person, music, channel or programme, leaving out unset values as
+// Jellyfin does.
 type SearchHint struct {
 	// ItemId repeats Id, for older apps.
 	ItemId                  string
@@ -66,13 +66,16 @@ type SearchHint struct {
 	IsFolder                *bool  `json:",omitempty"`
 	RunTimeTicks            *int64 `json:",omitempty"`
 	MediaType               string
+	StartDate               *Time  `json:",omitempty"`
+	EndDate                 *Time  `json:",omitempty"`
 	Series                  string `json:",omitempty"`
 	Status                  string `json:",omitempty"`
 	Album                   string `json:",omitempty"`
 	AlbumId                 string `json:",omitempty"`
 	AlbumArtist             string `json:",omitempty"`
 	Artists                 []string
-	ChannelId               *string  // null, as for every item outside a channel
+	ChannelId               *string  // null but for a programme's channel
+	ChannelName             string   `json:",omitempty"`
 	PrimaryImageAspectRatio *float64 `json:",omitempty"`
 }
 
@@ -89,21 +92,24 @@ const hintLimit = 50
 // searchHints answers Jellyfin's search hints from the search /Items
 // answers: the movies and series the user's addons find, then the other
 // videos and folders they find, then the episodes Polyfin knows by name
-// (see library.Service.SearchEpisodes), then music, then the people
+// (see library.Service.SearchEpisodes), then music, then the channels and
+// programmes of their Live TV (see searchLiveTv), then the people
 // credited in titles the user reaches, each within the user's view and
 // restrictions. The searches run together, so that the hints take the
 // time of the slowest, not of all of them. Jellyfin ranks every kind
 // together by how well it matches; addons rank their own results.
-// parentId, and the isMovie, isSeries, isNews, isKids and isSports
-// filters, which are about programmes, are read and left unused.
+// isMovie, isSeries, isNews, isKids and isSports narrow the programmes,
+// as in Jellyfin; parentId is read and left unused.
 func (h *Handler) searchHints(w http.ResponseWriter, r *http.Request) {
 	b := bindErrors{}
 	start, _ := b.int32(r, "startIndex")
 	limit, limited := b.int32(r, "limit")
 	b.guid(r, "parentId")
-	for _, name := range []string{"isMovie", "isSeries", "isNews", "isKids", "isSports", "includeGenres", "includeStudios", "includeArtists"} {
+	for _, name := range []string{"includeGenres", "includeStudios", "includeArtists"} {
 		b.bool(r, name)
 	}
+	var categories programQuery
+	readCategories(b, r, &categories)
 	people, peopleSet := b.bool(r, "includePeople")
 	media, mediaSet := b.bool(r, "includeMedia")
 	term := strings.TrimSpace(query(r, "searchTerm"))
@@ -122,8 +128,8 @@ func (h *Handler) searchHints(w http.ResponseWriter, r *http.Request) {
 	}
 	keep := itemTypeFilter(r)
 	ctx := r.Context()
-	var titles, episodes, music, credited []library.Item
-	var titlesErr, episodesErr, musicErr, creditedErr error
+	var titles, episodes, music, live, credited []library.Item
+	var titlesErr, episodesErr, musicErr, liveErr, creditedErr error
 	var searches sync.WaitGroup
 	if media {
 		if kinds := searchKinds(keep); len(kinds) > 0 {
@@ -148,6 +154,12 @@ func (h *Handler) searchHints(w http.ResponseWriter, r *http.Request) {
 				music, musicErr = h.Library.SearchMusic(ctx, user, term, kinds, count)
 			})
 		}
+		// Jellyfin's search hints list channels and programmes with the
+		// other items, as no type narrows them out.
+		searches.Go(func() {
+			defer recoverInto(h.Logger, &liveErr, "A Live TV search ended on a panic")
+			live, liveErr = h.searchLiveTv(r, user, term, keep, categories, true, count)
+		})
 	}
 	if people && keep(library.Item{Kind: library.KindPerson}) {
 		searches.Go(func() {
@@ -169,8 +181,11 @@ func (h *Handler) searchHints(w http.ResponseWriter, r *http.Request) {
 	case creditedErr != nil:
 		h.internalError(w, r, creditedErr)
 		return
+	case liveErr != nil:
+		h.browseError(w, r, liveErr)
+		return
 	}
-	found := slices.Concat(titles, episodes, music, credited)
+	found := slices.Concat(titles, episodes, music, live, credited)
 	found = slices.DeleteFunc(found, func(item library.Item) bool { return !keep(item) })
 	hints := make([]SearchHint, 0, len(found))
 	badges := h.posterBadges(r.Context(), found)
@@ -229,6 +244,19 @@ func (h *Handler) searchHint(item library.Item, badges map[accounts.ID]string) S
 		parent = item.SeriesID
 	case library.KindSeries:
 		hint.Status = item.Status
+	case library.KindProgram:
+		// As Jellyfin's SearchController: a programme's times, its season
+		// and episode, and its channel by identifier and name.
+		hint.StartDate, hint.EndDate = new(Time(*item.StartDate)), new(Time(*item.EndDate))
+		if item.IndexNumber > 0 {
+			hint.IndexNumber = new(item.IndexNumber)
+		}
+		if item.ParentIndexNumber > 0 {
+			hint.ParentIndexNumber = new(item.ParentIndexNumber)
+		}
+		if item.Channel != nil {
+			hint.ChannelId, hint.ChannelName = new(item.Channel.ID.String()), item.Channel.Name
+		}
 	case library.KindTrack, library.KindAudiobook, library.KindAlbum:
 		hint.Album = item.Album
 		if item.AlbumID != (accounts.ID{}) {

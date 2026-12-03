@@ -296,7 +296,7 @@ API details: [Channel start and PlaybackInfo timing](jellyfin-api.md#channel-sta
 
 An app's search finds the user's channels by name, as their apps list them, from TV catalogs and IPTV sources alike.
 
-- **Programmes:** a search that asks for programmes also finds those of the guides that have not ended, airing now or in the guide's days ahead.
+- **Programmes:** a search that asks for programmes also finds those of the guides that have not ended, airing now or in the guide's days ahead. Search hints, which apps ask for as the user types, list them unless their types leave them out (see [Search hints](jellyfin-api.md#search-hints)).
 - **Case and accents:** they do not count. "tele" finds "Télé Orbe".
 - **Permission:** a user without the **Live TV** permission finds no channel or programme.
 - **Listed channels only:** Polyfin searches the channels it lists, not the addons' own searches. A channel no TV catalog lists, or one turned off in an IPTV line-up, is not found.
