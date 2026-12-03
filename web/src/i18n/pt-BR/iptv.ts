@@ -398,7 +398,8 @@ const iptv: typeof en = {
       removeLabel: (label: string) => `Remover a stream ${label}`,
       addTitle: 'Adicionar uma stream',
       url: 'Endereço da stream',
-      urlHint: 'Um endereço http(s). Ele pode conter um login: nunca é exibido por completo.',
+      urlHint:
+        'Um endereço http(s), ou o endereço rtsp:// de um sintonizador da rede local. Um endereço http(s) pode conter um login: nunca é exibido por completo.',
       label: 'Rótulo',
       labelHint: 'Até 32 caracteres.',
       defaultLabel: 'Personalizada',

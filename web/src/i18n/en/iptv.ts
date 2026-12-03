@@ -383,7 +383,8 @@ const iptv = {
       removeLabel: (label: string) => `Remove the stream ${label}`,
       addTitle: 'Add a stream',
       url: 'Stream address',
-      urlHint: 'An http(s) address. It may hold a login: it is never shown in full.',
+      urlHint:
+        'An http(s) address, or the rtsp:// address of a tuner on the local network. An http(s) address may hold a login: it is never shown in full.',
       label: 'Label',
       labelHint: 'Up to 32 characters.',
       defaultLabel: 'Custom',

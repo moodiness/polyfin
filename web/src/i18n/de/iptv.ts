@@ -392,7 +392,7 @@ const iptv: typeof en = {
       addTitle: 'Stream hinzufügen',
       url: 'Stream-Adresse',
       urlHint:
-        'Eine http(s)-Adresse. Sie kann Anmeldedaten enthalten: Sie wird nie vollständig angezeigt.',
+        'Eine http(s)-Adresse oder die rtsp://-Adresse eines Tuners im lokalen Netzwerk. Eine http(s)-Adresse kann Anmeldedaten enthalten: Sie wird nie vollständig angezeigt.',
       label: 'Bezeichnung',
       labelHint: 'Bis zu 32 Zeichen.',
       defaultLabel: 'Eigener',

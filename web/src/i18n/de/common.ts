@@ -581,7 +581,7 @@ const common: typeof en = {
     invalid_bulk: 'Wähle Kanäle oder ein Stichwort mit mindestens 2 Zeichen.',
     invalid_streams: 'Die Streams haben sich inzwischen geändert. Lade den Kanal neu.',
     invalid_stream_url:
-      'Gib eine Stream-Adresse ein, die mit https:// oder http:// beginnt, mit höchstens 4.096 Zeichen.',
+      'Gib eine Stream-Adresse ein, die mit https:// oder http:// beginnt, mit höchstens 4.096 Zeichen, oder für eine Quelle im lokalen Netzwerk die rtsp://-Adresse eines Tuners im lokalen Netzwerk.',
     stream_not_custom: 'Nur von dir hinzugefügte Streams können entfernt werden.',
     too_many_guides: 'Ein Katalog nimmt höchstens 10 Fernsehprogramme auf.',
     invalid_guide: 'Dieses Fernsehprogramm existiert nicht mehr. Lade die Seite neu.',
