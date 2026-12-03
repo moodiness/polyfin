@@ -16,7 +16,7 @@ Adding a source takes two steps: the **Account**, then **What to import** and it
 Sources follow the same rules as addons (see [Addons and libraries](addons-and-libraries.md)):
 
 - A user may add their own sources only with **Allow users' own addons** on, the user's **Can add their own addons**, and no parental control or blocked genres (see [Users' own addons](sign-in-and-security.md#users-own-addons)).
-- Only an administrator's source may be on a local network address, or read a file of the server (see [Lists and guides that are files of the server](#lists-and-guides-that-are-files-of-the-server)).
+- Only an administrator's source may be on a local network address, or read a file of the server (see [Lists and guides that are files of the server](#lists-and-guides-that-are-files-of-the-server)). Only such a source keeps channels at `rtsp://` addresses (see [Tuner boxes on the local network (RTSP)](#tuner-boxes-on-the-local-network-rtsp)).
 - A source on a public address reaches public addresses only, for its list and for the streams and logos the list names. To let a source name addresses of the local network, add it by its local address (see [What an addon may reach](addons.md#what-an-addon-may-reach)).
 
 ### M3U playlists
@@ -38,12 +38,14 @@ Polyfin reads these lines of the list:
 | `channel-number` or `tvg-channel-no` on `#EXTINF` | The channel's number, when the line has no `tvg-chno` |
 | Header attributes of `#EXTINF`, `#EXTVLCOPT` and `#EXTHTTP` lines, and the end of an address after a `\|` | The headers its stream is requested with (see [Headers and user agent](iptv-streams.md#headers-and-user-agent)) |
 | `#KODIPROP` | A DASH stream's manifest type, and how it is encrypted (see [DASH channels and encryption](iptv-streams.md#dash-channels-and-encryption)) |
+| An address starting with `rtsp://` | A channel of a tuner on the local network, for a source on the local network (see [Tuner boxes on the local network (RTSP)](#tuner-boxes-on-the-local-network-rtsp)) |
 
 - Attribute values may be quoted with double quotes, single quotes or none.
 - A byte order mark, CRLF line ends and `#EXTGRP` lines are accepted.
 - A decimal number, such as `104.5`, shows as written in apps. The channel sorts after 104 and before 105.
 - An Xtream account's decimal `num` works the same way.
 - A `tvg-logo` must be a picture, such as a PNG or a JPEG. A logo given as SVG is not shown (see [Artwork](artwork-and-editing.md#artwork)).
+- An entry whose address is an `.m3u` list on the list's own host is left out, as a tuner box's list of all its channels is.
 
 **Compared with Jellyfin**
 
@@ -121,6 +123,37 @@ Polyfin paces its requests to a provider's server: its lists, its guide, and the
 ## HDHomeRun tuners
 
 An HDHomeRun tuner on the local network is a source too. Administrators add it with **Add a source**, choosing **HDHomeRun tuner** under **Kind of source**. See [HDHomeRun tuners](hdhomerun.md) for finding tuners, their channels and how they are shared.
+
+## Tuner boxes on the local network (RTSP)
+
+Some cable boxes and other tuners on the local network serve their channels over RTSP, and list them in an M3U playlist on the box itself, such as `http://192.168.0.1/dvb/m3u/tvhd.m3u`. Add that playlist as an **M3U playlist** source, by its address on the local network. Each `rtsp://` line becomes a channel, which plays as the others do.
+
+- **Which sources:** only a source whose list is read from the local network, or is a file of the server, keeps its `rtsp://` channels. A list read from the internet, a user's own source among them, leaves them out, and Polyfin logs how many.
+- **Which addresses:** a box must be on the local network. Polyfin checks the address it connects to, so a name that leads to the internet is refused, and takes the stream only from the box's own address. An `rtsp://` address with a login does not play: Polyfin does not sign in to RTSP servers. It shows as **No live stream**.
+- **Channels only:** an `rtsp://` line is always a live channel, whatever its address ends with.
+- **The list of all channels:** an entry whose address is an `.m3u` list on the list's own host, as a box's list of all its channels is, is no channel. It is left out, and Polyfin logs how many.
+- **Headers and options:** RTSP requests carry Polyfin's user agent and nothing from the list. `#EXTVLCOPT` options other than headers, such as `network-caching`, are ignored: Polyfin keeps its own buffer.
+- **Added streams:** an administrator may add the `rtsp://` address of a tuner on the local network as a channel's stream, for a source on the local network (see [Channels](#channels)).
+- **Other RTSP servers:** a server that sends MPEG-TS plays too. When it refuses SETUP on the address itself, Polyfin asks for its description and plays the one MPEG-TS stream it describes. A server that sends anything else, such as a camera's H.264 video, fails as **No live stream**.
+- **Radio:** Polyfin's live channels need video, so a list of radio stations does not play.
+
+How a channel plays:
+
+1. Polyfin asks the box for the channel at the line's address, as written, then for its stream.
+2. The box sends the stream over UDP. When nothing comes within 3 seconds, and the box offers it, the stream comes over the box's RTSP connection instead.
+3. One session of the box, and one of its tuners, serves each channel, whoever watches it (see [How a channel plays](live-tv.md#how-a-channel-plays)). FFmpeg reads the stream from Polyfin, never from the box.
+4. Polyfin keeps the session alive while the channel plays, and ends it 20 seconds after the last viewer left.
+
+Tuners:
+
+- **Their number:** at each refresh, Polyfin asks the box how many tuners it has. When every channel of the source is that box's and the box tells, the source plays that many channels at once, and shares them as an HDHomeRun tuner shares its tuners, recordings included (see [Connection limits](live-tv.md#connection-limits)). A box that does not tell, or a source with channels of another host, has no limit. Two sources of the same box each count all its tuners: the box then refuses what goes beyond them, as below.
+- **All in use:** the box refuses the channel. Polyfin first closes a channel of the source that no one watches any more, then asks again every second for 5 seconds. A refusal that lasts shows as **Refused by the provider**, and nothing appears under **System › Health**.
+- **A tuning the box refuses**, such as a frequency it does not receive, shows as **No live stream**.
+
+The network between the box and Polyfin:
+
+- **UDP:** the box's UDP must reach Polyfin. Installed on a computer, Polyfin may need the firewall to let incoming UDP in. In Docker, see [Tuner boxes that stream over UDP](installation.md#tuner-boxes-that-stream-over-udp).
+- **When UDP never arrives:** a box that also streams over its RTSP connection plays that way, and Polyfin uses that way for the box's channels for the next hour. A box that does not fails as **Nothing came**. Polyfin then warns once an hour, naming the ways out: the host's network, an address of the container's own on the local network, `POLYFIN_RTSP_PORTS` published, or, installed on a computer, incoming UDP let through its firewall. For 5 minutes, the box's channels fail at once; then Polyfin tries UDP again.
 
 ## What to import
 
@@ -245,6 +278,7 @@ Edits work one by one, or in bulk by selection, category or keyword.
 - A bulk edit first counts what would change.
 - The server pages and searches the lists, so line-ups of tens of thousands of channels stay quick.
 - An added stream's address is yours, not the source's: an administrator's may be on the local network, a user's own must be public. It is never shown in full.
+- An administrator may add the `rtsp://` address of a tuner on the local network to a channel of a source on the local network (see [Tuner boxes on the local network (RTSP)](#tuner-boxes-on-the-local-network-rtsp)).
 
 #### Stream health
 

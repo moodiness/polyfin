@@ -75,6 +75,7 @@ flowchart TD
 - **Port 7359 (UDP):** local network discovery. Docker Desktop forwards its broadcasts on a bridge network; Docker Engine on Linux does not.
 - **Port 1900 (UDP):** DLNA, once turned on (see below).
 - **Port 65001 (UDP):** the port HDHomeRun tuners answer **Find tuners** on (see [Find HDHomeRun tuners](#find-hdhomerun-tuners)).
+- **The ports of `POLYFIN_RTSP_PORTS` (UDP), when set:** the streams of tuner boxes that send their channels over UDP (see [Tuner boxes that stream over UDP](#tuner-boxes-that-stream-over-udp)).
 
 To run Polyfin on the host's network, on Linux, add `compose.host.yaml`:
 
@@ -116,6 +117,31 @@ See [DLNA](dlna.md#docker-networking).
 ### Find HDHomeRun tuners
 
 **Find tuners** reaches HDHomeRun tuners only from the host's network, or from a network that gives the container its own address. See [Finding tuners with Docker](hdhomerun.md#finding-tuners-with-docker) for the other ways to add a tuner.
+
+### Tuner boxes that stream over UDP
+
+Tuner boxes on the local network that serve their channels over RTSP send each channel's stream over UDP, to the address Polyfin asked from (see [Tuner boxes on the local network (RTSP)](iptv.md#tuner-boxes-on-the-local-network-rtsp)). Whether the stream reaches Polyfin depends on the container's network:
+
+| Network | Does the stream reach Polyfin | What to do |
+| --- | --- | --- |
+| The host's network, or a network that gives the container its own address, such as macvlan or Unraid's `br0` | Yes | Nothing |
+| Docker Engine on Linux, with a bridge network | Yes: before the stream starts, Polyfin sends a packet to the box from the port the stream comes to, which lets the box's packets back in through the bridge | Nothing. Where it still does not arrive, set `POLYFIN_RTSP_PORTS` and publish those ports, below |
+| Docker Desktop (macOS, Windows) | No: Docker Desktop passes the box's packets on from an address of its own, published ports or not, and Polyfin takes a stream only from the box's address | Run Polyfin Desktop instead. A box that also streams over its RTSP connection plays anyway, after 3 seconds |
+
+With Docker Engine, to receive the streams on fixed ports, set `POLYFIN_RTSP_PORTS` to a range from an even port to an odd one, and publish the same range over UDP (see [Configuration](configuration.md)):
+
+```yaml
+services:
+  polyfin:
+    environment:
+      POLYFIN_RTSP_PORTS: 40000-40019
+    ports:
+      - "40000-40019:40000-40019/udp"
+```
+
+- **How many channels:** each channel takes two ports, an even one and the next. `40000-40019` plays 10 channels at once.
+- **A box that also streams over its RTSP connection** plays even when its UDP does not arrive: Polyfin asks for that after 3 seconds without a packet.
+- **When nothing arrives either way:** the channel fails as **Nothing came**, and Polyfin logs a warning once an hour naming the ways out: the host's network, an address of the container's own, `POLYFIN_RTSP_PORTS` published, or, installed on a computer, incoming UDP let through its firewall.
 
 ### Serve HTTPS
 

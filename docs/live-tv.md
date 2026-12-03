@@ -59,6 +59,7 @@ A channel plays as its source streams it, when the app takes that stream. Otherw
 | HLS | Relayed through Polyfin, with the headers the source needs, unless the app may be sent to the source and can reach it itself |
 | MPEG-TS, played as it is (by apps such as Android TV) | Relayed from the channel's connection. When the app may be sent to the source, can reach it, and the source has no connection limit, the app is sent to the source. |
 | DASH (an MPD manifest), from an IPTV source or an addon | Always converted: FFmpeg reads the manifest and its segments through Polyfin, and repackages them into HLS |
+| MPEG-TS over RTSP, from a tuner box on the local network | Read by Polyfin, and shared as an MPEG-TS stream is. An app is never sent to the box (see [Tuner boxes on the local network (RTSP)](iptv.md#tuner-boxes-on-the-local-network-rtsp)). |
 
 - **jellyfin-web:** an HLS stream is relayed to it, as browsers cannot read other sites' playlists. With the pause buffer on, FFmpeg repackages it instead (see [Pause and rewind](#pause-and-rewind)).
 - **IPTV sources:** an app is never sent to an IPTV source, whose addresses hold its account, unless **Send apps to the source** is **Everyone** in **Settings › Playback**. A channel of an addon follows the addon's rule. With **No one**, every channel is relayed, its owner's play included, so that a provider account that may only be used from one address sees only the server's, at the cost of the server's bandwidth (see [Who is sent to the source](playback.md#who-is-sent-to-the-source)).
@@ -134,6 +135,8 @@ An Xtream account tells at its login how many streams it plays at once, and Poly
 - **Refusals right after a close:** the provider's refusal is tried again every second for 5 seconds, as providers count a connection a little while after it closed.
 
 An HDHomeRun tuner plays as many channels at once as it has tuners, as its `discover.json` tells. Each channel watched or recorded takes one tuner, whoever reads it, and Polyfin keeps within them the same way (see [HDHomeRun tuners](iptv.md#hdhomerun-tuners)).
+
+A tuner box on the local network that serves its channels over RTSP is kept within its tuners the same way, when it tells how many it has and the source's channels are all its own. When it does not tell, its refusal works as a provider's: Polyfin closes a channel no one watches any more and asks again (see [Tuner boxes on the local network (RTSP)](iptv.md#tuner-boxes-on-the-local-network-rtsp)).
 
 When another app took the tuners, the tuner answers that all are in use:
 
