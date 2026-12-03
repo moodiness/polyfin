@@ -460,9 +460,12 @@ func (l *loopback) liveReading(target string, analysis media.Analysis) media.Rea
 }
 
 // Redirectable reports whether a player may be sent to a version's source
-// itself: the source needs no headers and is on a public address.
+// itself: the source is an http or https address, needs no headers and
+// is on a public address. A tuner's channel over RTSP never is.
 func (s *Service) Redirectable(ctx context.Context, version library.Version) bool {
-	return len(version.Headers) == 0 && s.public(ctx, version.URL)
+	scheme, _, _ := strings.Cut(version.URL, "://")
+	web := strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")
+	return web && len(version.Headers) == 0 && s.public(ctx, version.URL)
 }
 
 // ServeLive relays a live stream, or a file of it, to a player: target is

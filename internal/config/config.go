@@ -21,6 +21,7 @@ import (
 	"github.com/moodiness/polyfin/internal/https"
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/ocr"
+	"github.com/moodiness/polyfin/internal/rtsp"
 	"github.com/moodiness/polyfin/internal/secrets"
 )
 
@@ -55,6 +56,10 @@ type Config struct {
 	// HDHomeRunAddresses are the addresses (host:port) Find tuners asks
 	// instead of broadcasting on the local networks; none broadcasts.
 	HDHomeRunAddresses []string
+	// RTSPPorts are the UDP ports the channels of tuner boxes read over
+	// RTSP are received on (POLYFIN_RTSP_PORTS), so that a container's
+	// network can publish them; any free ports when unset.
+	RTSPPorts rtsp.Ports
 	// FFprobe and FFmpeg are the executables, paths or names looked up in
 	// PATH.
 	FFprobe string
@@ -226,6 +231,13 @@ func Load(getenv func(string) string) (Config, error) {
 			continue
 		}
 		cfg.HDHomeRunAddresses = append(cfg.HDHomeRunAddresses, net.JoinHostPort(host, port))
+	}
+	if raw := strings.TrimSpace(getenv("POLYFIN_RTSP_PORTS")); raw != "" {
+		ports, err := rtsp.ParsePorts(raw)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("POLYFIN_RTSP_PORTS: %w", err))
+		}
+		cfg.RTSPPorts = ports
 	}
 	if cfg.ACMEDirectory == "" {
 		cfg.ACMEDirectory = https.LetsEncrypt

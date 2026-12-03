@@ -151,6 +151,14 @@ func listable(stream stremio.Stream) bool {
 	return stream.Playable() || stream.Torrent()
 }
 
+// tunerChannel reports whether a stream is a channel an IPTV source lists
+// at an rtsp address, that of a tuner on the local network, which Polyfin
+// reads itself (see stremio.Client.Open); its source lists such addresses
+// for live channels only.
+func tunerChannel(entry installed, stream stremio.Stream) bool {
+	return entry.addon.IPTV() && stream.TunerChannel()
+}
+
 // torrentLink is the magnet link of a torrent stream's file, its index as
 // BEP 53 selects it.
 func torrentLink(stream stremio.Stream) string {
@@ -671,7 +679,7 @@ func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stre
 	}
 	for i, streams := range lists {
 		for _, stream := range streams {
-			if !listable(stream) {
+			if !listable(stream) && !tunerChannel(serving[i].installed, stream) {
 				note(i, stream, Version{}, StepNothing)
 				continue
 			}
@@ -869,7 +877,7 @@ func (s *Service) renewedFromAnswer(t target, entry installed, key streamKey, ol
 func (s *Service) renewed(t target, entry installed, streams []stremio.Stream, old Version) (Version, bool) {
 	for _, stream := range streams {
 		// The stream's identity tells it before its labels are read.
-		if !listable(stream) || versionID(t.item, streamIdentity(stream)) != old.ID {
+		if !listable(stream) && !tunerChannel(entry, stream) || versionID(t.item, streamIdentity(stream)) != old.ID {
 			continue
 		}
 		version := newVersion(t, streamSource{entry, t.metaType, t.id}, stream)

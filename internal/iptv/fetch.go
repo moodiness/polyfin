@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -76,6 +77,15 @@ type downloaded struct {
 	// network is where the account was when it was read (see
 	// Service.located); empty when the download does not tell.
 	network addons.Network
+	// lists counts the entries of an M3U playlist left out as lists of
+	// its own host (see ownList), and rtsp those left out as channels
+	// over RTSP of a list read from the internet.
+	lists, rtsp int
+	// box tells an M3U playlist whose live channels are all a tuner
+	// box's over RTSP, and boxTuners the tuners the box told, 0 when it
+	// did not (see boxTuners).
+	box       bool
+	boxTuners int
 }
 
 // merge adds to d the parts of more that d lacks.
@@ -93,6 +103,7 @@ func (d *downloaded) merge(more downloaded) {
 	}
 	if more.got.live && !d.got.live {
 		d.entries, d.got.live = more.entries, true
+		d.lists, d.rtsp = more.lists, more.rtsp
 	}
 	if more.got.movies && !d.got.movies {
 		d.movies, d.got.movies = more.movies, true
@@ -107,12 +118,23 @@ func (d *downloaded) merge(more downloaded) {
 // account's User-Agent. confined keeps the requests on public addresses,
 // and refuses a playlist that is a file of the server (ErrLocalFile).
 // Errors never contain an address: they embed credentials. Entries of a
-// kind not wanted as titles count as channels, as they become.
+// kind not wanted as titles count as channels, as they become. A
+// playlist's channels over RTSP, which only a tuner on the local network
+// serves, are left out of a list read from the internet (confined), and
+// so are entries that are M3U lists of the list's own host (see ownList).
 func fetch(ctx context.Context, client requester, account Account, confined bool, want parts) (downloaded, error) {
 	client = client.as(account)
 	var d downloaded
 	channels, titles := 0, 0
 	add := func(e Entry) error {
+		switch {
+		case confined && rtspAddress(e.URL):
+			d.rtsp++
+			return nil
+		case ownList(e.URL, account.URL):
+			d.lists++
+			return nil
+		}
 		vod := e.Kind == KindMovie && want.movies || e.Kind == KindEpisode && want.series
 		switch {
 		case vod && titles >= maxTitles, !vod && channels >= maxChannels:
@@ -147,6 +169,21 @@ func fetch(ctx context.Context, client requester, account Account, confined bool
 		err = ErrInvalidAddress
 	}
 	return d, err
+}
+
+// ownList reports whether a playlist's entry is an M3U list (.m3u, not
+// .m3u8) on the host of the list itself, list: as tuner boxes end their
+// lists with one of all their channels, which is no channel.
+func ownList(entry, list string) bool {
+	if !streamAddress(entry) || !streamAddress(list) {
+		return false
+	}
+	e, err := url.Parse(entry)
+	if err != nil || !strings.HasSuffix(strings.ToLower(e.Path), ".m3u") {
+		return false
+	}
+	l, err := url.Parse(list)
+	return err == nil && strings.EqualFold(e.Hostname(), l.Hostname())
 }
 
 // readFile hands read a list that is a file of the server, bounded in size

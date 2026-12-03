@@ -78,6 +78,7 @@ func TestNoticesAreLoggedOnceInSixHoursWithTheirRepeats(t *testing.T) {
 		{"name":"Rar","rarUrls":[{"url":"https://downloads.example/a.rar","bytes":10}]},
 		{"name":"Seven","7zipUrls":[{"url":"https://downloads.example/a.7z"}]},
 		{"name":"Ftp","url":"ftp://downloads.example/a.mkv"},
+		{"name":"Box","url":"rtsp://192.168.1.9/?freq=330"},
 		{"name":"Hash","infoHash":"abc"},
 		{"name":"Clip","ytId":"abc123"}]}`, filtered)
 	}
@@ -91,9 +92,11 @@ func TestNoticesAreLoggedOnceInSixHoursWithTheirRepeats(t *testing.T) {
 		return lines[0]
 	}
 	e.bodies <- summary(12)
-	e.listed(t.Context())
+	if versions, err := e.service.Versions(t.Context(), e.member, e.movie); err != nil || len(versions) != 0 {
+		t.Fatalf("an answer with nothing to play, an addon's rtsp stream included: %d versions, %v", len(versions), err)
+	}
 	line := level("a summary", 0, "INFO")
-	for _, field := range []string{"type=movie", "id=ttm000", "entries=7", "no_link=2", "usenet=1", "archives=2", "other_schemes=1",
+	for _, field := range []string{"type=movie", "id=ttm000", "entries=8", "no_link=2", "usenet=1", "archives=2", "other_schemes=2",
 		"invalid_info_hash=1", `notice="Summary: 12 results filtered out | Usenet | Rar`} {
 		if !strings.Contains(line, field) {
 			t.Errorf("no %s: %s", field, line)

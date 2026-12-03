@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/rtsp"
 )
 
 func env(values map[string]string) func(string) string {
@@ -120,6 +121,26 @@ func TestTunerDiscoveryFollowsItsVariables(t *testing.T) {
 	for variable, value := range map[string]string{"POLYFIN_HDHOMERUN_PORT": "0", "POLYFIN_HDHOMERUN_ADDRESSES": "http://192.168.1.20"} {
 		if _, err := Load(with(map[string]string{variable: value})); err == nil || !strings.Contains(err.Error(), variable) {
 			t.Errorf("%s %q: %v", variable, value, err)
+		}
+	}
+}
+
+// The UDP ports of channels read over RTSP are any free ones unless a
+// range from an even port to an odd one is set; another value stops the
+// start.
+func TestRTSPPortsAreARangeToPublish(t *testing.T) {
+	t.Parallel()
+	cfg, err := Load(with(map[string]string{}))
+	if err != nil || cfg.RTSPPorts != (rtsp.Ports{}) {
+		t.Errorf("defaults: %v %v", cfg.RTSPPorts, err)
+	}
+	cfg, err = Load(with(map[string]string{"POLYFIN_RTSP_PORTS": " 40000-40019 "}))
+	if err != nil || cfg.RTSPPorts != (rtsp.Ports{First: 40000, Last: 40019}) {
+		t.Errorf("set: %v %v", cfg.RTSPPorts, err)
+	}
+	for _, value := range []string{"40001-40019", "40000-40018", "40000", "80-81", "40000-70001"} {
+		if _, err := Load(with(map[string]string{"POLYFIN_RTSP_PORTS": value})); err == nil || !strings.Contains(err.Error(), "POLYFIN_RTSP_PORTS") {
+			t.Errorf("%q: %v", value, err)
 		}
 	}
 }

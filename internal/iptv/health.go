@@ -213,17 +213,20 @@ func (s *Service) ForgetStreamHealth(ctx context.Context, scope addons.Scope, so
 
 // Connections is how many streams of a source may play at once: as its
 // Xtream server said at the last download, 0 for no limit or when it did
-// not say; a tuner's tuner count. An unknown source has no limit.
+// not say; a tuner's tuner count, or that of the box on the local network
+// that serves all an M3U source's channels over RTSP, when it told it.
+// An unknown source has no limit.
 func (s *Service) Connections(ctx context.Context, source accounts.ID) (Limit, error) {
 	var limit *int
 	var kind string
-	err := s.db.QueryRow(ctx, "SELECT i.max_connections, a.kind FROM iptv_sources i JOIN addons a ON a.id = i.addon_id WHERE i.addon_id = $1", source).
-		Scan(&limit, &kind)
+	var box bool
+	err := s.db.QueryRow(ctx, "SELECT i.max_connections, a.kind, i.rtsp_tuners FROM iptv_sources i JOIN addons a ON a.id = i.addon_id WHERE i.addon_id = $1", source).
+		Scan(&limit, &kind, &box)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && limit == nil {
 		return Limit{}, nil
 	}
 	if err != nil {
 		return Limit{}, err
 	}
-	return Limit{Connections: *limit, Tuners: kind == addons.KindHDHomeRun}, nil
+	return Limit{Connections: *limit, Tuners: kind == addons.KindHDHomeRun || box}, nil
 }
