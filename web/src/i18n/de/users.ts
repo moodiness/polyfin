@@ -287,6 +287,9 @@ const users: typeof en = {
     canManageSubtitles: 'Darf Untertitel verwalten',
     canManageSubtitlesHelp:
       'Erlaubt diesem Benutzer, Titeln aus seinen Jellyfin-Apps Untertiteldateien hinzuzufügen und dort die Untertitel der Add-ons zu durchsuchen.',
+    speechSubtitles: 'Darf Untertitel per Spracherkennung erstellen lassen',
+    speechSubtitlesHelp:
+      'Erlaubt diesem Benutzer, von Polyfin den Untertitel einer Version per Spracherkennung erstellen zu lassen, über die Untertitelsuche seiner Jellyfin-Apps, die er mit „Darf Untertitel verwalten“ sieht, solange unter Einstellungen › Wiedergabe ein Spracherkennungsdienst eingetragen ist. Der Ton der Version wird an diesen Dienst gesendet. Neue Administratoren haben es.',
     canShare: 'Darf Titel teilen',
     canShareHelp:
       'Erlaubt diesem Benutzer, einen Film oder eine Folge über einen ablaufenden Link an jemanden ohne Konto weiterzugeben, über „Mein Konto“ oder die Seite eines Titels im Web-Player, solange Einstellungen › Sicherheit › „Freigabelinks erlauben“ aktiviert ist. Beim Deaktivieren werden seine Links widerrufen.',
@@ -768,6 +771,8 @@ const users: typeof en = {
         'Erlaubt den Mitgliedern der Gruppe, in Jellyfin-Apps Sammlungen von Titeln zu erstellen, Titel hinzuzufügen oder zu entfernen und Sammlungen zu löschen. Alle Benutzer sehen die Sammlungen, jeweils nur mit den Titeln, die sie sehen dürfen.',
       canManageSubtitlesHelp:
         'Erlaubt den Mitgliedern der Gruppe, Titeln aus ihren Jellyfin-Apps Untertiteldateien hinzuzufügen und dort die Untertitel der Add-ons zu durchsuchen.',
+      speechSubtitlesHelp:
+        'Erlaubt den Mitgliedern der Gruppe, von Polyfin den Untertitel einer Version per Spracherkennung erstellen zu lassen, über die Untertitelsuche ihrer Jellyfin-Apps, die sie mit „Darf Untertitel verwalten“ sehen, solange unter Einstellungen › Wiedergabe ein Spracherkennungsdienst eingetragen ist. Der Ton der Version wird an diesen Dienst gesendet.',
       canShareHelp:
         'Erlaubt den Mitgliedern der Gruppe, einen Film oder eine Folge über einen ablaufenden Link an jemanden ohne Konto weiterzugeben, über „Mein Konto“ oder die Seite eines Titels im Web-Player, solange Einstellungen › Sicherheit › „Freigabelinks erlauben“ aktiviert ist. Beim Deaktivieren werden ihre Links widerrufen.',
       iptvPlaylistsHelp:

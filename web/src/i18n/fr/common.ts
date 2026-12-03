@@ -451,6 +451,14 @@ const common: typeof en = {
       'L’adresse de l’outil de mise à jour doit être une adresse web commençant par http:// ou https://, sans nom d’utilisateur ni fragment.',
     invalid_update_tool_token:
       'Le jeton de l’outil de mise à jour ne contient pas d’espace, et 1024 caractères au plus.',
+    invalid_speech_url:
+      'L’adresse de reconnaissance vocale doit être une adresse web commençant par http:// ou https://, sans nom d’utilisateur, requête ni fragment.',
+    invalid_speech_key:
+      'La clé de reconnaissance vocale ne contient pas d’espace, et 1024 caractères au plus.',
+    invalid_speech_model: 'Le nom du modèle tient sur une ligne, de 128 caractères au plus.',
+    invalid_speech_jobs: 'Créez de 1 à 8 sous-titres à la fois.',
+    speech_unreachable: 'Le service de reconnaissance vocale n’a pas répondu comme il le devrait.',
+    job_finished: 'Cette tâche est terminée et ne peut plus être annulée.',
     invalid_provider:
       'Vérifiez le fournisseur d’identité\u202f: son émetteur est une adresse web commençant par https://, ou par http:// sur cette machine ou une fois http:// autorisé, sans requête ni fragment\u202f; l’ID client, le secret et les claims ne contiennent pas d’espace\u202f; un claim nomme l’utilisateur.',
     provider_link_refused:

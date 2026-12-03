@@ -290,6 +290,9 @@ const users: typeof en = {
     canManageSubtitles: 'Peut gérer les sous-titres',
     canManageSubtitlesHelp:
       'Permet à cet utilisateur d’ajouter des fichiers de sous-titres aux titres depuis ses applications Jellyfin, et d’y chercher les sous-titres des addons.',
+    speechSubtitles: 'Peut faire créer des sous-titres par reconnaissance vocale',
+    speechSubtitlesHelp:
+      'Permet à cet utilisateur de faire créer par Polyfin le sous-titre d’une version par reconnaissance vocale, depuis la recherche de sous-titres de ses applications Jellyfin, qu’il voit avec Peut gérer les sous-titres, tant que Paramètres › Lecture a un service de reconnaissance vocale. L’audio de la version est envoyé à ce service. Les nouveaux administrateurs l’ont.',
     canShare: 'Peut partager des titres',
     canShareHelp:
       'Permet à cet utilisateur de donner un film ou un épisode à quelqu’un qui n’a pas de compte, grâce à un lien qui expire, depuis Mon compte ou la page d’un titre dans le lecteur web, tant que Paramètres › Sécurité › «\u202fAutoriser les liens de partage\u202f» est activé. Le désactiver révoque ses liens.',
@@ -783,6 +786,8 @@ const users: typeof en = {
         'Permet aux membres du groupe de créer des collections de titres dans les applications Jellyfin, d’y ajouter ou d’en retirer des titres, et de les supprimer. Tous les utilisateurs voient les collections, chacun avec seulement les titres qu’il a le droit de voir.',
       canManageSubtitlesHelp:
         'Permet aux membres du groupe d’ajouter des fichiers de sous-titres aux titres depuis leurs applications Jellyfin, et d’y chercher les sous-titres des addons.',
+      speechSubtitlesHelp:
+        'Permet aux membres du groupe de faire créer par Polyfin le sous-titre d’une version par reconnaissance vocale, depuis la recherche de sous-titres de leurs applications Jellyfin, qu’ils voient avec Peut gérer les sous-titres, tant que Paramètres › Lecture a un service de reconnaissance vocale. L’audio de la version est envoyé à ce service.',
       canShareHelp:
         'Permet aux membres du groupe de donner un film ou un épisode à quelqu’un qui n’a pas de compte, grâce à un lien qui expire, depuis Mon compte ou la page d’un titre dans le lecteur web, tant que Paramètres › Sécurité › «\u202fAutoriser les liens de partage\u202f» est activé. Le désactiver révoque leurs liens.',
       iptvPlaylistsHelp:

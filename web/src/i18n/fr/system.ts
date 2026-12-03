@@ -716,6 +716,7 @@ const system: typeof en = {
         backupPassphrase: 'Phrase de passe des sauvegardes',
         metricsToken: 'Jeton des métriques',
         updateToolToken: 'Jeton de l’outil de mise à jour',
+        speechKey: 'Clé de reconnaissance vocale',
       },
       connectionOf: (service: string, user: string) => `Connexion ${service} de ${user}`,
       targetOf: (target: string, user: string) =>

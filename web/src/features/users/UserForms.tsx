@@ -1108,6 +1108,7 @@ export type Permissions = Pick<
   | 'personalAddons'
   | 'collectionManagement'
   | 'subtitleManagement'
+  | 'speechSubtitles'
   | 'canShare'
   | 'iptvPlaylists'
   | 'torrentStreams'
@@ -1145,6 +1146,7 @@ export function PermissionRows({
     ['personalAddons', t.users.canAddAddons, help('canAddAddonsHelp')],
     ['collectionManagement', t.users.canManageCollections, help('canManageCollectionsHelp')],
     ['subtitleManagement', t.users.canManageSubtitles, help('canManageSubtitlesHelp')],
+    ['speechSubtitles', t.users.speechSubtitles, help('speechSubtitlesHelp')],
     ['canShare', t.users.canShare, help('canShareHelp')],
     ['iptvPlaylists', t.users.iptvPlaylists, help('iptvPlaylistsHelp')],
   ] as const
@@ -1206,6 +1208,7 @@ function resetChanges(
       ['personalAddons', t.users.canAddAddons],
       ['collectionManagement', t.users.canManageCollections],
       ['subtitleManagement', t.users.canManageSubtitles],
+      ['speechSubtitles', t.users.speechSubtitles],
       ['canShare', t.users.canShare],
       ['iptvPlaylists', t.users.iptvPlaylists],
     ] as const

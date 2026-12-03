@@ -417,6 +417,13 @@ const common = {
       'The update tool address must be a web address starting with http:// or https://, without a user name or a fragment.',
     invalid_update_tool_token:
       'The update tool token holds no spaces, and 1024 characters at most.',
+    invalid_speech_url:
+      'The speech recognition address must be a web address starting with http:// or https://, without a user name, a query or a fragment.',
+    invalid_speech_key: 'The speech recognition key holds no spaces, and 1024 characters at most.',
+    invalid_speech_model: 'The model name fits on one line, of 128 characters at most.',
+    invalid_speech_jobs: 'Make from 1 to 8 subtitles at once.',
+    speech_unreachable: 'The speech recognition endpoint did not answer as it should.',
+    job_finished: 'This job is over: it can no longer be cancelled.',
     invalid_provider:
       'Check the identity provider: its issuer is a web address starting with https://, or with http:// on this machine or once http:// is allowed, without a query or a fragment; the client ID, the secret and the claims hold no spaces; a claim names the user.',
     provider_link_refused:

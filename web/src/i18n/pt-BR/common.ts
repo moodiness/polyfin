@@ -431,6 +431,14 @@ const common: typeof en = {
       'O endereço da ferramenta de atualização deve ser um endereço web que comece com http:// ou https://, sem nome de usuário nem fragmento.',
     invalid_update_tool_token:
       'O token da ferramenta de atualização não tem espaços e tem no máximo 1024 caracteres.',
+    invalid_speech_url:
+      'O endereço de reconhecimento de fala deve ser um endereço web que comece com http:// ou https://, sem nome de usuário, consulta nem fragmento.',
+    invalid_speech_key:
+      'A chave de reconhecimento de fala não tem espaços e tem no máximo 1024 caracteres.',
+    invalid_speech_model: 'O nome do modelo cabe em uma linha, de no máximo 128 caracteres.',
+    invalid_speech_jobs: 'Crie de 1 a 8 legendas por vez.',
+    speech_unreachable: 'O serviço de reconhecimento de fala não respondeu como deveria.',
+    job_finished: 'Esta tarefa terminou e não pode mais ser cancelada.',
     invalid_provider:
       'Confira o provedor de identidade: o emissor é um endereço web que começa com https://, ou com http:// nesta máquina ou quando http:// for permitido, sem consulta nem fragmento; o ID do cliente, o segredo e os claims não têm espaços; um claim nomeia o usuário.',
     provider_link_refused:

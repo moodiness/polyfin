@@ -458,6 +458,14 @@ const common: typeof en = {
       'Die Adresse des Update-Werkzeugs muss eine Webadresse sein, die mit http:// oder https:// beginnt, ohne Benutzername und Fragment.',
     invalid_update_tool_token:
       'Das Token des Update-Werkzeugs enthält keine Leerzeichen und höchstens 1024 Zeichen.',
+    invalid_speech_url:
+      'Die Adresse der Spracherkennung muss eine Webadresse sein, die mit http:// oder https:// beginnt, ohne Benutzername, Abfrage und Fragment.',
+    invalid_speech_key:
+      'Der Schlüssel der Spracherkennung enthält keine Leerzeichen und höchstens 1024 Zeichen.',
+    invalid_speech_model: 'Der Modellname passt auf eine Zeile mit höchstens 128 Zeichen.',
+    invalid_speech_jobs: 'Erstelle 1 bis 8 Untertitel gleichzeitig.',
+    speech_unreachable: 'Der Spracherkennungsdienst hat nicht wie erwartet geantwortet.',
+    job_finished: 'Dieser Auftrag ist beendet und kann nicht mehr abgebrochen werden.',
     invalid_provider:
       'Prüfe den Identitätsanbieter: Sein Aussteller ist eine Webadresse, die mit https:// beginnt, oder mit http:// auf diesem Rechner oder sobald http:// erlaubt ist, ohne Abfrage und Fragment; Client-ID, Geheimnis und Claims enthalten keine Leerzeichen; ein Claim nennt den Benutzer.',
     provider_link_refused:

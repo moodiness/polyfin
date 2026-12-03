@@ -438,6 +438,14 @@ const common: typeof en = {
       'L’indirizzo dello strumento di aggiornamento deve essere un indirizzo web che inizia con http:// o https://, senza nome utente né frammento.',
     invalid_update_tool_token:
       'Il token dello strumento di aggiornamento non contiene spazi e ha al massimo 1024 caratteri.',
+    invalid_speech_url:
+      'L’indirizzo del riconoscimento vocale deve essere un indirizzo web che inizia con http:// o https://, senza nome utente, query né frammento.',
+    invalid_speech_key:
+      'La chiave del riconoscimento vocale non contiene spazi e ha al massimo 1024 caratteri.',
+    invalid_speech_model: 'Il nome del modello sta su una riga, di 128 caratteri al massimo.',
+    invalid_speech_jobs: 'Crea da 1 a 8 sottotitoli alla volta.',
+    speech_unreachable: 'Il servizio di riconoscimento vocale non ha risposto come dovrebbe.',
+    job_finished: 'Questa attività è terminata e non può più essere annullata.',
     invalid_provider:
       'Controlla il provider di identità: il suo emittente è un indirizzo web che inizia con https://, o con http:// su questa macchina o una volta consentito http://, senza query né frammento; l’ID client, il segreto e i claim non contengono spazi; un claim nomina l’utente.',
     provider_link_refused:

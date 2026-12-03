@@ -613,6 +613,60 @@ const settings: typeof en = {
     syncAddonSubtitles: 'Sincronizza i sottotitoli degli add-on',
     syncAddonSubtitlesHelp:
       'Allinea i sottotitoli degli add-on alla versione riprodotta, quando sono in anticipo, in ritardo, o più veloci o più lenti. Alla prima riproduzione di una versione, Polyfin individua in background i momenti con parlato: da un sottotitolo testuale nel file, altrimenti da tre tratti del suo audio, leggendo al massimo 300 MB del file di un add-on. Le versioni torrent sono escluse, perché andrebbero scaricate dal loro swarm. Da quel momento, un sottotitolo che si adatta chiaramente meglio se spostato o accelerato viene fornito sincronizzato, con il nome che termina con «(sincronizzato)».',
+    speech: {
+      group: 'Sottotitoli dal riconoscimento vocale',
+      groupHelp:
+        'Gli utenti con Può far creare sottotitoli dal riconoscimento vocale, nella loro pagina in Utenti, vedono la voce Creato dal riconoscimento vocale nella ricerca dei sottotitoli delle loro applicazioni Jellyfin, per una versione senza sottotitoli nella lingua cercata. Su loro richiesta, Polyfin invia l’audio della versione, a blocchi di 10 minuti, al servizio indicato qui, poi conserva il sottotitolo creato solo per quella versione, tra le sue tracce. Disattivato finché non è indicato un indirizzo.',
+      url: 'Indirizzo del riconoscimento vocale',
+      urlHelp:
+        'L’indirizzo di base di un servizio che risponde a POST /v1/audio/transcriptions con i tempi di ciò che sente, come molti server di riconoscimento vocale e servizi online. Un server nella tua rete tiene l’audio in casa. L’audio di ogni versione richiesta viene inviato lì.',
+      key: 'Chiave del riconoscimento vocale',
+      keyHelp: 'Inviata come token bearer, per un servizio che ne chiede una.',
+      model: 'Modello',
+      modelHelp:
+        'Il modello richiesto al servizio, con il suo nome lì. Vuoto lascia scegliere il servizio.',
+      jobs: 'Sottotitoli creati alla volta',
+      jobsHelp: (r: RangeText) =>
+        `Quante versioni vengono trascritte contemporaneamente; le altre aspettano il loro turno. Ognuna legge tutto l’audio della sua versione. Da ${r.min} a ${r.max}; ${r.default} di default.`,
+      test: 'Prova',
+      testHelp:
+        'Invia al servizio scritto sopra, salvato o no, un secondo di silenzio. La chiave salvata va solo al server dell’indirizzo salvato: per un altro server, scrivi di nuovo la chiave.',
+      testOk: 'Il servizio ha risposto come deve fare una trascrizione.',
+      list: 'Sottotitoli richiesti',
+      listHelp:
+        'Ogni sottotitolo richiesto dagli utenti: prima quelli in creazione, poi quelli in attesa del loro turno, poi gli altri, i più recenti prima. Annullare ferma un’attività; eliminarla elimina anche il sottotitolo creato, che gli utenti possono richiedere di nuovo. Un sottotitolo che nessuna versione ha elencato da 90 giorni viene eliminato, come un’attività fallita o annullata 30 giorni fa.',
+      off: 'Non è indicato alcun indirizzo del riconoscimento vocale: i sottotitoli in attesa saranno creati appena ce ne sarà uno.',
+      empty: 'Nessun sottotitolo richiesto per ora.',
+      states: {
+        waiting: 'In attesa',
+        running: 'In creazione',
+        done: 'Creato',
+        failed: 'Non riuscito',
+        cancelled: 'Annullato',
+      },
+      failures: {
+        version_gone:
+          'La versione non è più offerta a chi l’ha richiesta, o il suo account non esiste più.',
+        no_audio: 'La versione non ha audio.',
+        no_timestamps:
+          'Il servizio non ha dato i tempi: il suo modello non sa sincronizzare i sottotitoli.',
+        endpoint: 'Il servizio ha rifiutato l’audio, o ha continuato a fallire.',
+        audio: 'Non è stato possibile leggere l’audio della versione.',
+        too_large: 'Il sottotitolo era troppo grande.',
+      },
+      cancel: 'Annulla',
+      delete: 'Elimina',
+      cancelled: (title: string) => `Il sottotitolo di ${title} non viene più creato.`,
+      deleted: (title: string) => `Il sottotitolo di ${title} è stato eliminato.`,
+      askedBy: (name: string) => `richiesto da ${name}`,
+      askedByGone: 'richiesto da un account eliminato',
+      progressOf: (title: string) => `${title}, avanzamento`,
+      progress: (done: string, length: string) => `${done} di ${length}`,
+      deleteTitle: (title: string) => `Eliminare il sottotitolo di ${title}?`,
+      deleteBody:
+        'Gli utenti non lo vedono più nelle loro applicazioni e possono richiederlo di nuovo.',
+      deleteUnderWayBody: 'La sua attività si ferma. Gli utenti possono richiederlo di nuovo.',
+    },
     remuxDb: 'Descrivi le versioni con RemuxDB',
     remuxDbHelp:
       'Mostra le tracce audio, dei sottotitoli e video di una versione prima della sua prima riproduzione, come RemuxDB le ha trovate nello stesso file. Quando si aprono i dettagli di un titolo, Polyfin interroga RemuxDB, un database della community, tramite l’identificativo IMDb del titolo, e individua le versioni dai nomi dei file. La riproduzione analizza comunque ogni versione.',

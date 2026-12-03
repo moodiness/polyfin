@@ -697,6 +697,7 @@ const system = {
         torrentWireGuard: 'Torrents’ WireGuard configuration',
         metricsToken: 'Metrics token',
         updateToolToken: 'Update tool token',
+        speechKey: 'Speech recognition key',
       },
       connectionOf: (service: string, user: string) => `${service} connection of ${user}`,
       targetOf: (target: string, user: string) => `notification target “${target}” of ${user}`,

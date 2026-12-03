@@ -289,6 +289,9 @@ const users: typeof en = {
     canManageSubtitles: 'Può gestire i sottotitoli',
     canManageSubtitlesHelp:
       'Consente a questo utente di aggiungere file di sottotitoli ai titoli dalle sue applicazioni Jellyfin e di cercarvi i sottotitoli degli add-on.',
+    speechSubtitles: 'Può far creare sottotitoli dal riconoscimento vocale',
+    speechSubtitlesHelp:
+      'Consente a questo utente di far creare a Polyfin il sottotitolo di una versione tramite riconoscimento vocale, dalla ricerca dei sottotitoli delle sue applicazioni Jellyfin, che vede con Può gestire i sottotitoli, finché Impostazioni › Riproduzione ha un servizio di riconoscimento vocale. L’audio della versione viene inviato a quel servizio. I nuovi amministratori ce l’hanno.',
     canShare: 'Può condividere titoli',
     canShareHelp:
       'Consente a questo utente di condividere un film o un episodio con qualcuno senza account, tramite un link con scadenza, da Il mio account o dalla pagina di un titolo nel lettore web, finché Impostazioni › Sicurezza › Consenti link di condivisione è attivo. Disattivandolo, i suoi link vengono revocati.',
@@ -776,6 +779,8 @@ const users: typeof en = {
         'Consente ai membri del gruppo di creare collezioni di titoli nelle applicazioni Jellyfin, aggiungervi o rimuoverne titoli ed eliminarle. Ogni utente vede le collezioni, ciascuna solo con i titoli che può vedere.',
       canManageSubtitlesHelp:
         'Consente ai membri del gruppo di aggiungere file di sottotitoli ai titoli dalle loro applicazioni Jellyfin e di cercarvi i sottotitoli degli add-on.',
+      speechSubtitlesHelp:
+        'Consente ai membri del gruppo di far creare a Polyfin il sottotitolo di una versione tramite riconoscimento vocale, dalla ricerca dei sottotitoli delle loro applicazioni Jellyfin, che vedono con Può gestire i sottotitoli, finché Impostazioni › Riproduzione ha un servizio di riconoscimento vocale. L’audio della versione viene inviato a quel servizio.',
       canShareHelp:
         'Consente ai membri del gruppo di condividere un film o un episodio con qualcuno senza account, tramite un link con scadenza, da Il mio account o dalla pagina di un titolo nel lettore web, finché Impostazioni › Sicurezza › Consenti link di condivisione è attivo. Disattivandolo, i loro link vengono revocati.',
       iptvPlaylistsHelp:
