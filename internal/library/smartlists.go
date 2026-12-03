@@ -564,7 +564,7 @@ func (s *Service) smartStored(ctx context.Context, v view, src source) (metas []
 	case a.IPTV() && s.iptv != nil && !LiveCatalog(src.catalog.Type):
 		metas, _, err = s.iptv.CatalogWindow(ctx, a.ID, src.catalog.Type, src.catalog.ID, src.genre, "", 0, v.limit(src))
 	case a.Local() && s.local != nil:
-		metas, err = s.local.CatalogWindow(ctx, a.ID, src.catalog.Type, src.catalog.ID, 0, v.limit(src))
+		metas, err = s.local.CatalogWindow(ctx, a.ID, src.catalog.Type, src.catalog.ID, 0, v.limit(src), "")
 	default:
 		return nil, false, nil
 	}

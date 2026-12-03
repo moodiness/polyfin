@@ -311,6 +311,9 @@ type Handler struct {
 	iptvGuides  chan struct{}
 	iptvRecheck time.Duration
 	iptvReport  time.Duration
+	// stremioPositions are where the pages of the catalogs of Stremio
+	// apps start (see stremiooutput.go).
+	stremioPositions *stremioPositions
 	// served are the playbacks the media routes send the devices of users
 	// with a limit of playbacks at once (see servedplays.go).
 	served *servedPlays
@@ -354,39 +357,40 @@ type Handler struct {
 // New returns the Jellyfin API handler.
 func New(options Options) *Handler {
 	h := &Handler{
-		Options:        options,
-		subtitleFiles:  cache.New[listedKey, listedSubtitles](5000, 12*time.Hour).Sized(16<<20, cache.JSONSize),
-		subtitleCache:  cache.New[accounts.ID, subtitleText](200, time.Hour).Sized(32<<20, subtitleText.size),
-		runtimes:       cache.New[string, time.Duration](2000, 12*time.Hour),
-		configurations: cache.New[accounts.ID, UserConfiguration](1000, 12*time.Hour),
-		trackChoices:   newTrackChoices(),
-		sockets:        newSockets(),
-		invites:        newSyncPlayInvites(),
-		preparations:   newPreparations(options.Logger),
-		watched:        newWatchedPages(),
-		now:            time.Now,
-		patienceEnd:    time.After,
-		appLimitEnd:    time.After,
-		viewing:        cache.New[accounts.ID, accounts.ID](5000, 12*time.Hour),
-		reasons:        cache.New[string, []string](2000, 12*time.Hour),
-		sizes:          cache.New[string, playback.ConversionSize](2000, 12*time.Hour),
-		qualities:      cache.New[string, []int](2000, 12*time.Hour),
-		transcodings:   cache.New[string, TranscodingInfo](2000, 12*time.Hour),
-		plays:          cache.New[accounts.ID, devicePlay](1000, accounts.UnusedDevicePlay).Sized(playsBytes, devicePlay.size),
-		scripted:       cache.New[accounts.ID, struct{}](1000, 30*24*time.Hour),
-		guests:         newGuestPlays(),
-		downloads:      newDownloadPlays(),
-		dlna:           newDLNAPlays(),
-		iptvAnswers:    newIPTVAnswers(),
-		iptvPlays:      newIPTVPlays(),
-		iptvGuides:     make(chan struct{}, iptvGuidesAtOnce),
-		iptvRecheck:    iptvRecheck,
-		iptvReport:     dlnaReport,
-		served:         newServedPlays(),
-		torrents:       newTorrentPlays(),
-		chosen:         newChosenVersions(),
-		titles:         newTitleSessions(),
-		decisions:      newPlayDecisions(),
+		Options:          options,
+		subtitleFiles:    cache.New[listedKey, listedSubtitles](5000, 12*time.Hour).Sized(16<<20, cache.JSONSize),
+		subtitleCache:    cache.New[accounts.ID, subtitleText](200, time.Hour).Sized(32<<20, subtitleText.size),
+		runtimes:         cache.New[string, time.Duration](2000, 12*time.Hour),
+		configurations:   cache.New[accounts.ID, UserConfiguration](1000, 12*time.Hour),
+		trackChoices:     newTrackChoices(),
+		sockets:          newSockets(),
+		invites:          newSyncPlayInvites(),
+		preparations:     newPreparations(options.Logger),
+		watched:          newWatchedPages(),
+		now:              time.Now,
+		patienceEnd:      time.After,
+		appLimitEnd:      time.After,
+		viewing:          cache.New[accounts.ID, accounts.ID](5000, 12*time.Hour),
+		reasons:          cache.New[string, []string](2000, 12*time.Hour),
+		sizes:            cache.New[string, playback.ConversionSize](2000, 12*time.Hour),
+		qualities:        cache.New[string, []int](2000, 12*time.Hour),
+		transcodings:     cache.New[string, TranscodingInfo](2000, 12*time.Hour),
+		plays:            cache.New[accounts.ID, devicePlay](1000, accounts.UnusedDevicePlay).Sized(playsBytes, devicePlay.size),
+		scripted:         cache.New[accounts.ID, struct{}](1000, 30*24*time.Hour),
+		guests:           newGuestPlays(),
+		downloads:        newDownloadPlays(),
+		dlna:             newDLNAPlays(),
+		iptvAnswers:      newIPTVAnswers(),
+		iptvPlays:        newIPTVPlays(),
+		iptvGuides:       make(chan struct{}, iptvGuidesAtOnce),
+		iptvRecheck:      iptvRecheck,
+		iptvReport:       dlnaReport,
+		stremioPositions: newStremioPositions(),
+		served:           newServedPlays(),
+		torrents:         newTorrentPlays(),
+		chosen:           newChosenVersions(),
+		titles:           newTitleSessions(),
+		decisions:        newPlayDecisions(),
 	}
 	// Sessions read the handler's clock, which tests set.
 	h.sessions = playback.NewSessions(func() time.Time { return h.now() })

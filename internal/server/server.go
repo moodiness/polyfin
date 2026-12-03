@@ -58,6 +58,10 @@ type Options struct {
 	// streams, under /iptv/; nil leaves /iptv/ to the Jellyfin API, which
 	// answers 404.
 	AppPlaylists http.Handler
+	// StremioAddon serves the addon of Stremio and Nuvio apps, and its
+	// streams, under /stremio/; nil leaves /stremio/ to the Jellyfin API,
+	// which answers 404.
+	StremioAddon http.Handler
 	// DLNA serves the routes of DLNA devices, under /dlna/ (see
 	// dlna.Service.Handler); nil leaves /dlna/ to the Jellyfin API, which
 	// answers 404.
@@ -165,6 +169,9 @@ func New(options Options) http.Handler {
 	}
 	if options.AppPlaylists != nil {
 		mux.Handle("/iptv/", rootOnly(options.AppPlaylists, options.Jellyfin))
+	}
+	if options.StremioAddon != nil {
+		mux.Handle("/stremio/", rootOnly(options.StremioAddon, options.Jellyfin))
 	}
 	if options.ShareAssets != nil {
 		mux.Handle("GET /share/assets/", rootOnly(shareAssets(options.ShareAssets, options.brotliTurn), options.Jellyfin))

@@ -208,7 +208,7 @@ func (h *Handler) remuxOf(w http.ResponseWriter, r *http.Request) (remuxRequest,
 		w.WriteHeader(http.StatusUnauthorized)
 		return remuxRequest{}, false
 	}
-	req, ok := h.remuxFor(w, r, user, opened, grant.Version, session)
+	req, ok := h.remuxFor(w, r, user, opened, grant.Version, session, nil)
 	req.uris, req.renditions = r.URL.RawQuery, strings.EqualFold(query(r, "subtitleMethod"), "Hls")
 	// The device the play session was given to holds its place among the
 	// user's playbacks at once, or is refused at their limit. Segments ask
@@ -220,8 +220,10 @@ func (h *Handler) remuxOf(w http.ResponseWriter, r *http.Request) (remuxRequest,
 
 // remuxFor reads the remux of version of the item opened, for user, in the
 // play session session, from the parameters of r's query, as
-// PlaybackInfo's TranscodingUrl gives them.
-func (h *Handler) remuxFor(w http.ResponseWriter, r *http.Request, user accounts.User, opened, versionID accounts.ID, session string) (remuxRequest, bool) {
+// PlaybackInfo's TranscodingUrl gives them. titles, when set, are the
+// title's subtitle files the decision counted; nil reads them as a
+// Jellyfin app's play does.
+func (h *Handler) remuxFor(w http.ResponseWriter, r *http.Request, user accounts.User, opened, versionID accounts.ID, session string, titles *titleSubtitles) (remuxRequest, bool) {
 	// A conversion the user may not have is refused, as Jellyfin refuses
 	// it once FFmpeg is about to start. PlaybackInfo plans none: this
 	// guards URLs kept from before a permission was taken away, or made up.
@@ -255,12 +257,16 @@ func (h *Handler) remuxFor(w http.ResponseWriter, r *http.Request, user accounts
 		analysis, err = h.Playback.AnalyzeLive(r.Context(), version)
 	} else {
 		analysis, err = h.Playback.Analyze(r.Context(), version)
-		titles, ok := h.keptSubtitles(user, item.ID)
-		if !ok {
-			title, _ := h.Library.Subtitles(r.Context(), user, item.ID)
-			titles = allFirst(title)
+		var title titleSubtitles
+		if titles != nil {
+			title = *titles
+		} else if kept, ok := h.keptSubtitles(user, item.ID); ok {
+			title = kept
+		} else {
+			files, _ := h.Library.Subtitles(r.Context(), user, item.ID)
+			title = allFirst(files)
 		}
-		listed = h.versionFiles(r.Context(), titles, version)
+		listed = h.versionFiles(r.Context(), title, version)
 	}
 	files := listed.front
 	if err != nil {

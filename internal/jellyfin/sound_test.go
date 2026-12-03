@@ -73,7 +73,7 @@ func TestConvertedSoundCopiesTheVideo(t *testing.T) {
 	opened, _ := accounts.ParseID(p.movie)
 	remux := func(who accounts.User, address string) remuxRequest {
 		t.Helper()
-		req, ok := p.handler.remuxFor(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, address, nil), who, opened, p.versions[0].ID, "session")
+		req, ok := p.handler.remuxFor(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, address, nil), who, opened, p.versions[0].ID, "session", nil)
 		if !ok {
 			t.Fatalf("the HLS request %s was refused", address)
 		}

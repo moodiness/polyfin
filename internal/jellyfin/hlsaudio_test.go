@@ -38,7 +38,7 @@ func TestHLSRequestConvertsAudioItCannotCopy(t *testing.T) {
 	remux := func(who accounts.User, query string) (remuxRequest, bool) {
 		t.Helper()
 		return p.handler.remuxFor(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/videos/"+p.movie+"/main.m3u8?"+query, nil),
-			who, opened, p.versions[0].ID, "session")
+			who, opened, p.versions[0].ID, "session", nil)
 	}
 	for _, tc := range []struct {
 		name, query string

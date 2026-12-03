@@ -1,0 +1,1108 @@
+package jellyfin
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/dlna"
+	"github.com/moodiness/polyfin/internal/forwarded"
+	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/localization"
+	"github.com/moodiness/polyfin/internal/playback"
+	"github.com/moodiness/polyfin/internal/plays"
+	"github.com/moodiness/polyfin/internal/stremio"
+)
+
+// The addon for Stremio and Nuvio apps: a user gives an app an app link of
+// kind accounts.AppLinkStremio, whose token the addresses below hold, as
+// Stremio apps install an addon by its address and send no sign-in. The
+// token opens these routes only, and every other route refuses it as any
+// unknown token.
+//
+//	GET /stremio/{token}/manifest.json             the addon's manifest;
+//	GET /stremio/{token}/catalog/{type}/{id}.json  a catalog's first page,
+//	GET /stremio/{token}/catalog/{type}/{id}/{extra}.json
+//	                                               and its others, or a
+//	                                               search (see Stremio's
+//	                                               skip and search);
+//	GET /stremio/{token}/meta/{type}/{id}.json     a title's description;
+//	GET /stremio/{token}/stream/{type}/{id}.json   its streams;
+//	GET /stremio/{token}/play/{item}/{version}     a version's file, as it
+//	                                               is, or converted when
+//	                                               not analyzed before;
+//	GET /stremio/{token}/hls/{item}/{version}/master.m3u8
+//	                                               a version converted,
+//	                                               over HLS, its media
+//	                                               playlists and segments
+//	                                               beside it;
+//	GET /stremio/{token}/subtitles/{item}/{version}/{id}.srt
+//	                                               a subtitle file beside
+//	                                               a version;
+//	GET /stremio/{token}/channels/{id}.ts          a channel's stream.
+//
+// The addon lists what Polyfin holds itself (see library's
+// stremiooutput.go): the movies and series of the user's libraries of
+// local folders, network shares and IPTV sources, the videos of their home
+// videos folders, as movies, their recordings and the channels of their
+// IPTV sources. Nothing another addon lists or streams is given. Catalogs
+// are read a window at a time from what Polyfin keeps, and no request
+// asks an addon.
+//
+// A title Polyfin knows by its IMDb identifier is named by it, as Stremio
+// apps name titles, so that its streams show beside other addons' when
+// the user opens it from another catalog; others are named by Polyfin's
+// identifiers, after stremioPrefix. Images are Polyfin's, at addresses
+// apps load without credentials, as Jellyfin apps do.
+//
+// A stream reaches the app through Polyfin only: a file as it is, with
+// byte ranges, when Stremio apps play it, else converted over HLS, in
+// which the app seeks, as Jellyfin apps get it (see stremioHLS); a channel's
+// stream as the IPTV apps' (see appChannelStream). The text subtitle files
+// beside a file go with its stream. Each stream counts as one of the
+// user's playbacks at once, under their limits, refused past them with 429
+// as a channel's for IPTV apps, is listed among the sessions and in the
+// statistics, and has its title marked played past Marked played after
+// (%). Its link is checked again every iptvRecheck while a file or a
+// channel plays, and at each request over HLS: a link revoked, deleted,
+// turned off or refused by the user's hours or network ends it.
+
+const (
+	// stremioApp names the app of the streams of Stremio apps in sessions
+	// and statistics.
+	stremioApp = "Stremio app"
+	// stremioPage is the length of Stremio's catalog pages: a page of
+	// fewer titles ends the catalog for the app.
+	stremioPage = 100
+	// stremioPrefix starts the identifiers of the titles, episodes,
+	// recordings and channels the addon does not name by IMDb's.
+	stremioPrefix = "polyfin:"
+	// stremioCatalogPrefix starts the identifiers of the catalogs of the
+	// user's libraries; stremioLive and stremioRecordings are those of
+	// their channels and of their recordings.
+	stremioCatalogPrefix = "polyfin-"
+	stremioLive          = "polyfin-live"
+	stremioRecordings    = "polyfin-recordings"
+	// stremioWalk bounds the pages a catalog's window reads to find where
+	// a page starts that it read none of before (see stremioStart).
+	stremioWalk = 50
+)
+
+var (
+	stremioPlayer = playerApp{name: stremioApp, prefix: accounts.AppLinkStremio, marks: true, limited: http.StatusTooManyRequests}
+	stremioOutput = appOutput{kind: accounts.AppLinkStremio, app: stremioApp}
+	// stremioVersion is the shape of the version Stremio apps read in a
+	// manifest.
+	stremioVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	// stremioEpisode is an episode's identifier as Stremio apps name it:
+	// its series', its season and its number.
+	stremioEpisode = regexp.MustCompile(`^(tt\d+):(\d+):(\d+)$`)
+)
+
+// StremioAddon serves the routes of the links for Stremio apps, under
+// /stremio/. Every answer allows any origin, as Stremio's web app loads
+// addons from its own. An address no route serves answers 404, logged
+// nowhere: its path holds a token.
+func (h *Handler) StremioAddon() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /stremio/{token}/manifest.json", h.stremioManifest)
+	mux.HandleFunc("GET /stremio/{token}/catalog/{type}/{id}", h.stremioCatalog)
+	mux.HandleFunc("GET /stremio/{token}/catalog/{type}/{id}/{extra}", h.stremioCatalog)
+	mux.HandleFunc("GET /stremio/{token}/meta/{type}/{id}", h.stremioMeta)
+	mux.HandleFunc("GET /stremio/{token}/stream/{type}/{id}", h.stremioStreams)
+	mux.HandleFunc("GET /stremio/{token}/play/{item}/{version}", h.stremioPlay)
+	mux.HandleFunc("GET /stremio/{token}/hls/{item}/{version}/{file}", h.stremioHLS)
+	mux.HandleFunc("GET /stremio/{token}/hls/{item}/{version}/hls1/{playlistId}/{file}", h.stremioHLS)
+	mux.HandleFunc("GET /stremio/{token}/subtitles/{item}/{version}/{file}", h.stremioSubtitle)
+	mux.HandleFunc("GET /stremio/{token}/channels/{file}", func(w http.ResponseWriter, r *http.Request) {
+		h.appChannelStream(w, r, stremioOutput)
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := w.Header()
+		header.Set("Access-Control-Allow-Origin", "*")
+		header.Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+		header.Set("Access-Control-Allow-Headers", "*")
+		header.Set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
+		header.Set("X-Robots-Tag", "noindex, nofollow")
+		header.Set("Referrer-Policy", "no-referrer")
+		if r.Method == http.MethodOptions {
+			header.Set("Access-Control-Max-Age", "86400")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		// A request builds the user's view of the library once.
+		mux.ServeHTTP(w, r.WithContext(library.PerRequest(r.Context())))
+	})
+}
+
+// openStremioLink reads the link of the request's token, as openIPTVLink
+// does for the links of Stremio apps.
+func (h *Handler) openStremioLink(w http.ResponseWriter, r *http.Request) (accounts.AppLink, accounts.User, bool) {
+	return h.openIPTVLink(w, r, accounts.AppLinkStremio)
+}
+
+// writeStremio answers body as JSON, which Stremio apps read again on
+// every request: a revoked link lists nothing kept.
+func writeStremio(w http.ResponseWriter, body any) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, body)
+}
+
+// stremioType is the Stremio type of the titles of kind: a home video is a
+// movie.
+func stremioType(kind library.Kind) string {
+	if kind == library.KindSeries {
+		return "series"
+	}
+	return "movie"
+}
+
+// stremioManifest answers the addon's manifest: a catalog of each of the
+// user's libraries the addon lists (see library.Service.AppCatalogs),
+// searched and paged, then their recordings and their channels when they
+// have Live TV. The addon describes and streams titles named by IMDb's
+// identifiers and by its own.
+func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
+	link, user, ok := h.openStremioLink(w, r)
+	if !ok {
+		return
+	}
+	catalogs, err := h.Library.AppCatalogs(r.Context(), user)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
+	searched := []stremio.Extra{{Name: "search"}, {Name: "skip"}}
+	list := make([]stremio.Catalog, 0, len(catalogs)+2)
+	for _, c := range catalogs {
+		list = append(list, stremio.Catalog{Type: stremioType(c.Kind), ID: stremioCatalogPrefix + c.ID.String(), Name: c.Name, Extra: searched})
+	}
+	types := []string{"movie", "series"}
+	if user.LiveTv {
+		if h.recordable() {
+			list = append(list, stremio.Catalog{Type: "movie", ID: stremioRecordings, Name: "Recordings", Extra: searched})
+		}
+		if has, err := h.Library.HasAppChannels(r.Context(), user); err == nil && has {
+			list = append(list, stremio.Catalog{Type: "tv", ID: stremioLive, Name: "Live TV", Extra: searched})
+			types = append(types, "tv")
+		}
+	}
+	name := h.Accounts.Settings().ServerName
+	if name == "" {
+		name = "Polyfin"
+	}
+	version := h.PolyfinVersion
+	if !stremioVersion.MatchString(version) {
+		version = "0.0.0"
+	}
+	prefixes := []string{"tt", stremioPrefix}
+	writeStremio(w, stremio.Manifest{
+		ID:          "org.polyfin." + h.ServerID + "." + link.ID.String(),
+		Version:     version,
+		Name:        name,
+		Description: "The movies, series, recordings and Live TV channels " + user.Name + " has on " + name + ", played from Polyfin.",
+		Types:       types,
+		Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta", Types: types, IDPrefixes: prefixes},
+			{Name: "stream", Types: types, IDPrefixes: prefixes}},
+		Catalogs:   list,
+		IDPrefixes: prefixes,
+	})
+}
+
+// stremioExtra reads a catalog request's extra properties, from the path
+// segment as the app escaped it: a search term may hold & or =.
+func stremioExtra(r *http.Request) (search string, skip int) {
+	if r.PathValue("extra") == "" {
+		return "", 0
+	}
+	segments := strings.Split(r.URL.EscapedPath(), "/")
+	raw := strings.TrimSuffix(segments[len(segments)-1], ".json")
+	values, _ := url.ParseQuery(raw)
+	skip, _ = strconv.Atoi(values.Get("skip"))
+	return strings.TrimSpace(values.Get("search")), max(skip, 0)
+}
+
+// stremioCatalog answers a page of one of the manifest's catalogs: the
+// titles of a library, the recordings or the channels, those a search
+// names when it asks.
+func (h *Handler) stremioCatalog(w http.ResponseWriter, r *http.Request) {
+	_, user, ok := h.openStremioLink(w, r)
+	if !ok {
+		return
+	}
+	id, found := strings.CutSuffix(r.PathValue("id"), ".json")
+	if r.PathValue("extra") != "" {
+		id, found = r.PathValue("id"), strings.HasSuffix(r.PathValue("extra"), ".json")
+	}
+	if !found {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	search, skip := stremioExtra(r)
+	base := baseURL(r)
+	var metas []stremio.Meta
+	var err error
+	switch {
+	case id == stremioLive && r.PathValue("type") == "tv":
+		metas, err = h.stremioChannels(r.Context(), user, base, search, skip)
+	case id == stremioRecordings && r.PathValue("type") == "movie":
+		metas, err = h.stremioRecordingList(r.Context(), user, base, search, skip)
+	default:
+		raw, ok := strings.CutPrefix(id, stremioCatalogPrefix)
+		catalog, parseErr := accounts.ParseID(raw)
+		if !ok || parseErr != nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		metas, err = h.stremioTitles(r.Context(), user, base, catalog, search, skip)
+	}
+	if errors.Is(err, library.ErrNotFound) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
+	if metas == nil {
+		metas = []stremio.Meta{}
+	}
+	writeStremio(w, struct {
+		Metas []stremio.Meta `json:"metas"`
+	}{metas})
+}
+
+// stremioTitles is a page of the titles of catalog, from skip.
+func (h *Handler) stremioTitles(ctx context.Context, user accounts.User, base string, catalog accounts.ID, search string, skip int) ([]stremio.Meta, error) {
+	place := stremioPlace{user: user.ID, catalog: catalog, search: search, skip: skip}
+	start, end, err := h.stremioStart(ctx, user, place)
+	if err != nil || end {
+		return nil, err
+	}
+	window, err := h.Library.AppTitles(ctx, user, catalog, search, start, stremioPage)
+	if err != nil {
+		return nil, err
+	}
+	h.stremioPositions.put(stremioPlace{user: user.ID, catalog: catalog, search: search, skip: skip + stremioPage},
+		stremioPosition{next: window.Next, end: window.End}, h.now())
+	metas := make([]stremio.Meta, 0, len(window.Items))
+	for _, item := range window.Items {
+		metas = append(metas, stremioPreview(base, item))
+	}
+	return metas, nil
+}
+
+// stremioStart returns where in its catalog the page of place starts, and
+// whether the catalog ended before it. A catalog no title of which the
+// user's listings leave out starts each page where the app asks; one
+// whose titles parental control, blocked genres or hidden titles leave
+// out starts it where the page before ended, which the read of that page
+// remembered; else, as after a restart, the pages before it are read
+// again, stremioWalk at most.
+func (h *Handler) stremioStart(ctx context.Context, user accounts.User, place stremioPlace) (int, bool, error) {
+	if place.skip == 0 {
+		return 0, false, nil
+	}
+	if at, ok := h.stremioPositions.get(place, h.now()); ok {
+		return at.next, at.end, nil
+	}
+	first, err := h.Library.AppTitles(ctx, user, place.catalog, place.search, 0, stremioPage)
+	if err != nil || first.Exact {
+		return place.skip, false, err
+	}
+	window := first
+	for page := stremioPage; ; page += stremioPage {
+		h.stremioPositions.put(stremioPlace{user: place.user, catalog: place.catalog, search: place.search, skip: page},
+			stremioPosition{next: window.Next, end: window.End}, h.now())
+		if window.End || page >= place.skip {
+			return window.Next, window.End, nil
+		}
+		if page/stremioPage >= stremioWalk {
+			return 0, true, nil
+		}
+		if window, err = h.Library.AppTitles(ctx, user, place.catalog, place.search, window.Next, stremioPage); err != nil {
+			return 0, false, err
+		}
+	}
+}
+
+// stremioPlace is a page of a catalog's listing for a user: its titles
+// the search names, from skip.
+type stremioPlace struct {
+	user, catalog accounts.ID
+	search        string
+	skip          int
+}
+
+// stremioPosition is where a page starts in its catalog, or that the
+// catalog ended before it, as the read of the page before found.
+type stremioPosition struct {
+	next  int
+	end   bool
+	saved time.Time
+}
+
+// stremioPositions remembers where the pages of catalogs start for each
+// user, for stremioKept: the next page a listing asks starts where its
+// last ended, whatever its titles left out.
+type stremioPositions struct {
+	mu sync.Mutex
+	at map[stremioPlace]stremioPosition
+}
+
+// stremioKept is how long a page's start is remembered: a listing scrolled
+// later reads its pages again, as the titles left out may have changed.
+const stremioKept = 30 * time.Minute
+
+// maxStremioPositions bounds the starts remembered: past it, they are all
+// forgotten.
+const maxStremioPositions = 20_000
+
+func newStremioPositions() *stremioPositions {
+	return &stremioPositions{at: map[stremioPlace]stremioPosition{}}
+}
+
+func (p *stremioPositions) get(place stremioPlace, now time.Time) (stremioPosition, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	at, ok := p.at[place]
+	return at, ok && now.Sub(at.saved) < stremioKept
+}
+
+func (p *stremioPositions) put(place stremioPlace, at stremioPosition, now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.at) >= maxStremioPositions {
+		clear(p.at)
+	}
+	at.saved = now
+	p.at[place] = at
+}
+
+// stremioPage cuts a page of stremioPage of list from skip.
+func stremioWindow[T any](list []T, skip int) []T {
+	if skip >= len(list) {
+		return nil
+	}
+	return list[skip:min(len(list), skip+stremioPage)]
+}
+
+// holds reports whether name holds search, in any letter case.
+func holds(name, search string) bool {
+	return search == "" || strings.Contains(strings.ToLower(name), strings.ToLower(search))
+}
+
+// stremioChannels is a page of the user's channels of their IPTV sources
+// (see library.Service.AppChannels), from skip.
+func (h *Handler) stremioChannels(ctx context.Context, user accounts.User, base, search string, skip int) ([]stremio.Meta, error) {
+	if !user.LiveTv {
+		return nil, nil
+	}
+	channels, err := h.Library.AppChannels(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	channels = slices.DeleteFunc(channels, func(channel library.Item) bool { return !holds(channel.Name, search) })
+	page := stremioWindow(channels, skip)
+	metas := make([]stremio.Meta, 0, len(page))
+	for _, channel := range page {
+		metas = append(metas, stremioChannelMeta(base, channel))
+	}
+	return metas, nil
+}
+
+// stremioRecordingList is a page of the recordings the user sees, the
+// finished ones only, the latest first, from skip.
+func (h *Handler) stremioRecordingList(ctx context.Context, user accounts.User, base, search string, skip int) ([]stremio.Meta, error) {
+	list, channels, err := h.listedRecordings(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	var items []library.Item
+	for _, rec := range list {
+		if !rec.InProgress() && holds(rec.Name, search) {
+			items = append(items, recordingItem(rec, channels[rec.Channel]))
+		}
+	}
+	page := stremioWindow(items, skip)
+	metas := make([]stremio.Meta, 0, len(page))
+	for _, item := range page {
+		metas = append(metas, stremioPreview(base, item))
+	}
+	return metas, nil
+}
+
+// stremioImage is Polyfin's address of an item's image of imageType,
+// which apps load without credentials, as Jellyfin apps do; "" when it
+// has none. A movie's or series' poster TMDB may give stands for its
+// Primary image while it has none (see library.Item.TMDBPoster).
+func stremioImage(base string, item library.Item, imageType string) string {
+	image := item.Images.URL(imageType)
+	if image == "" && imageType == "Primary" {
+		image = item.TMDBPoster
+	}
+	tag := library.ImageTag(image)
+	if tag == "" {
+		return ""
+	}
+	return base + "/Items/" + item.ID.String() + "/Images/" + imageType + "?tag=" + tag
+}
+
+// stremioIMDb is the IMDb identifier Stremio apps know a movie or series
+// by, when Polyfin knows it: the one it is listed under, else the one its
+// description gives; "" otherwise.
+func stremioIMDb(item library.Item) string {
+	if strings.HasPrefix(item.StremioID, "tt") && imdbShaped(item.StremioID) {
+		return item.StremioID
+	}
+	if imdb := item.ProviderIDs["Imdb"]; imdbShaped(imdb) {
+		return imdb
+	}
+	return ""
+}
+
+// imdbShaped reports whether id has the shape of an IMDb title's
+// identifier.
+func imdbShaped(id string) bool {
+	digits, ok := strings.CutPrefix(id, "tt")
+	return ok && digits != "" && strings.Trim(digits, "0123456789") == ""
+}
+
+// stremioID is the identifier the addon names a title, a recording or a
+// channel by: a movie's or series' IMDb identifier when Polyfin knows it,
+// else Polyfin's own.
+func stremioID(item library.Item) string {
+	if item.Kind == library.KindMovie || item.Kind == library.KindSeries {
+		if imdb := stremioIMDb(item); imdb != "" {
+			return imdb
+		}
+	}
+	return stremioPrefix + item.ID.String()
+}
+
+// stremioPreview describes a movie, a series or a recording as catalogs
+// list it, with Polyfin's description and images.
+func stremioPreview(base string, item library.Item) stremio.Meta {
+	meta := stremio.Meta{ID: stremioID(item), Type: stremioType(item.Kind), Name: item.Name, Description: item.Overview,
+		Poster: stremioImage(base, item, "Primary"), Background: stremioImage(base, item, "Backdrop"), Logo: stremioImage(base, item, "Logo"),
+		Genres: item.Genres}
+	if item.WidePrimary {
+		meta.PosterShape = stremio.ShapeLandscape
+	}
+	if item.ProductionYear > 0 {
+		meta.ReleaseInfo = stremio.Text(strconv.Itoa(item.ProductionYear))
+		if item.Kind == library.KindSeries && item.EndDate != nil && item.EndDate.Year() > item.ProductionYear {
+			meta.ReleaseInfo += stremio.Text("-" + strconv.Itoa(item.EndDate.Year()))
+		}
+	}
+	if item.PremiereDate != nil {
+		meta.Released = item.PremiereDate.UTC().Format(time.RFC3339)
+	}
+	if item.Runtime > 0 {
+		meta.Runtime = stremio.Text(strconv.Itoa(int(item.Runtime.Minutes())) + " min")
+	}
+	if item.CommunityRating > 0 {
+		meta.ImdbRating = stremio.Text(strconv.FormatFloat(item.CommunityRating, 'f', 1, 64))
+	}
+	return meta
+}
+
+// stremioChannelMeta describes a channel, its logo as its poster.
+func stremioChannelMeta(base string, channel library.Item) stremio.Meta {
+	meta := stremio.Meta{ID: stremioID(channel), Type: "tv", Name: channel.Name, Poster: stremioImage(base, channel, "Primary"),
+		PosterShape: stremio.ShapeSquare, Genres: channel.Genres}
+	meta.Logo = meta.Poster
+	if channel.Number != "" {
+		meta.Description = channel.Number
+	}
+	return meta
+}
+
+// stremioMeta answers the description of a title, a recording or a
+// channel the user may see, with a series' episodes: 404 for any other.
+func (h *Handler) stremioMeta(w http.ResponseWriter, r *http.Request) {
+	_, user, ok := h.openStremioLink(w, r)
+	if !ok {
+		return
+	}
+	id, found := strings.CutSuffix(r.PathValue("id"), ".json")
+	if !found {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	ctx, base := r.Context(), baseURL(r)
+	meta, found, err := h.stremioDescribe(ctx, user, base, r.PathValue("type"), id)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
+	if !found {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	writeStremio(w, struct {
+		Meta stremio.Meta `json:"meta"`
+	}{meta})
+}
+
+// stremioDescribe describes the title, recording or channel of kind the
+// addon names id.
+func (h *Handler) stremioDescribe(ctx context.Context, user accounts.User, base, kind, id string) (stremio.Meta, bool, error) {
+	if kind == "tv" {
+		channel, err := h.stremioChannel(ctx, user, id)
+		if err != nil {
+			return stremio.Meta{}, false, ignoreNotFound(err)
+		}
+		return stremioChannelMeta(base, channel), true, nil
+	}
+	titles, err := h.stremioTitlesOf(ctx, user, kind, id)
+	if err != nil || len(titles) == 0 {
+		return stremio.Meta{}, false, err
+	}
+	item := titles[0]
+	meta := stremioPreview(base, item)
+	if item.Kind != library.KindSeries {
+		return meta, true, nil
+	}
+	episodes, err := h.Library.AppEpisodes(ctx, user, item.ID)
+	if err != nil {
+		return stremio.Meta{}, false, ignoreNotFound(err)
+	}
+	meta.Videos = make([]stremio.Video, 0, len(episodes))
+	for _, episode := range episodes {
+		video := stremio.Video{ID: stremioEpisodeID(meta.ID, episode), Title: episode.Name, Season: stremio.Number(episode.ParentIndexNumber),
+			Episode: stremio.Number(episode.IndexNumber), Overview: episode.Overview, Thumbnail: stremioImage(base, episode, "Primary")}
+		if episode.PremiereDate != nil {
+			video.Released = episode.PremiereDate.UTC().Format(time.RFC3339)
+		}
+		if !episode.Available {
+			video.Available = new(false)
+		}
+		meta.Videos = append(meta.Videos, video)
+	}
+	return meta, true, nil
+}
+
+// stremioEpisodeID names an episode of the series the addon names series:
+// by its season and number after the series' IMDb identifier, as Stremio
+// apps name episodes, else by Polyfin's identifier.
+func stremioEpisodeID(series string, episode library.Item) string {
+	if strings.HasPrefix(series, "tt") {
+		return series + ":" + strconv.Itoa(episode.ParentIndexNumber) + ":" + strconv.Itoa(episode.IndexNumber)
+	}
+	return stremioPrefix + episode.ID.String()
+}
+
+func ignoreNotFound(err error) error {
+	if errors.Is(err, library.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// stremioTitlesOf finds the movies, series, home videos or recordings of
+// kind, movie or series, the addon names id: those Polyfin holds under an
+// IMDb identifier, or the one item of Polyfin's identifier. A home video
+// and a recording are movies. None is found for a title the user may not
+// see, or that only addons hold.
+func (h *Handler) stremioTitlesOf(ctx context.Context, user accounts.User, kind, id string) ([]library.Item, error) {
+	var want library.Kind
+	switch kind {
+	case "movie":
+		want = library.KindMovie
+	case "series":
+		want = library.KindSeries
+	default:
+		return nil, nil
+	}
+	if imdbShaped(id) {
+		return h.Library.AppTitlesByIMDb(ctx, user, want, id)
+	}
+	raw, ok := strings.CutPrefix(id, stremioPrefix)
+	parsed, err := accounts.ParseID(raw)
+	if !ok || err != nil {
+		return nil, nil
+	}
+	item, err := h.Library.AppItem(ctx, user, parsed)
+	switch {
+	case err == nil && (item.Kind == want || want == library.KindMovie && item.Kind == library.KindVideo):
+		return []library.Item{item}, nil
+	case err != nil && !errors.Is(err, library.ErrNotFound):
+		return nil, err
+	case want == library.KindMovie && user.LiveTv:
+		if recording, ok := h.recordingTitle(ctx, user, parsed); ok && !h.recordingInProgress(ctx, parsed) {
+			return []library.Item{recording}, nil
+		}
+	}
+	return nil, nil
+}
+
+// recordingInProgress reports whether the recording id is under way: it
+// has no file to play yet.
+func (h *Handler) recordingInProgress(ctx context.Context, id accounts.ID) bool {
+	rec, err := h.Recordings.Recording(ctx, id)
+	return err != nil || rec.InProgress()
+}
+
+// stremioChannel finds the channel the addon names id, among the user's
+// channels of their IPTV sources.
+func (h *Handler) stremioChannel(ctx context.Context, user accounts.User, id string) (library.Item, error) {
+	raw, ok := strings.CutPrefix(id, stremioPrefix)
+	parsed, err := accounts.ParseID(raw)
+	if !ok || err != nil {
+		return library.Item{}, library.ErrNotFound
+	}
+	return h.outputChannel(ctx, stremioOutput, user, parsed)
+}
+
+// stremioStreams answers the streams of a movie, an episode, a recording
+// or a channel the user may see, those of Polyfin's own sources only:
+// none for any other, as Stremio apps ask every addon for the streams of
+// what the user opens.
+func (h *Handler) stremioStreams(w http.ResponseWriter, r *http.Request) {
+	_, user, ok := h.openStremioLink(w, r)
+	if !ok {
+		return
+	}
+	id, found := strings.CutSuffix(r.PathValue("id"), ".json")
+	if !found {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	streams, err := h.stremioStreamsOf(r, user, r.PathValue("type"), id)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
+	if streams == nil {
+		streams = []stremio.Stream{}
+	}
+	writeStremio(w, struct {
+		Streams []stremio.Stream `json:"streams"`
+	}{streams})
+}
+
+// stremioStreamsOf lists the streams of what the addon names id, of kind.
+func (h *Handler) stremioStreamsOf(r *http.Request, user accounts.User, kind, id string) ([]stremio.Stream, error) {
+	ctx, base, token := r.Context(), baseURL(r), r.PathValue("token")
+	name := h.Accounts.Settings().ServerName
+	if name == "" {
+		name = "Polyfin"
+	}
+	if kind == "tv" {
+		channel, err := h.stremioChannel(ctx, user, id)
+		if err != nil {
+			return nil, ignoreNotFound(err)
+		}
+		return []stremio.Stream{{Name: name, Description: channel.Name, URL: base + "/stremio/" + token + "/channels/" + channel.ID.String() + ".ts",
+			BehaviorHints: stremio.StreamBehavior{NotWebReady: true}}}, nil
+	}
+	var played []library.Item
+	var err error
+	switch {
+	case kind == "series":
+		played, err = h.stremioEpisodes(ctx, user, id)
+	case kind == "movie":
+		played, err = h.stremioTitlesOf(ctx, user, kind, id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var streams []stremio.Stream
+	for _, item := range played {
+		versions, err := h.stremioVersions(ctx, user, item)
+		if err != nil {
+			return nil, err
+		}
+		p := playable{item: item, versions: versions, tracks: h.titleTracks(ctx, user, item)}
+		for _, version := range versions {
+			converted, ok := h.stremioConverted(ctx, user, p, version)
+			if !ok {
+				continue
+			}
+			streams = append(streams, stremioStream(name, base, token, item, version, converted))
+		}
+	}
+	return streams, nil
+}
+
+// stremioEpisodes finds the episodes the addon names id: by their series'
+// IMDb identifier, season and number, or the one of Polyfin's identifier.
+func (h *Handler) stremioEpisodes(ctx context.Context, user accounts.User, id string) ([]library.Item, error) {
+	if parts := stremioEpisode.FindStringSubmatch(id); parts != nil {
+		season, _ := strconv.Atoi(parts[2])
+		number, _ := strconv.Atoi(parts[3])
+		series, err := h.Library.AppTitlesByIMDb(ctx, user, library.KindSeries, parts[1])
+		if err != nil {
+			return nil, err
+		}
+		var found []library.Item
+		for _, s := range series {
+			episodes, err := h.Library.AppEpisodes(ctx, user, s.ID)
+			if err != nil {
+				if errors.Is(err, library.ErrNotFound) {
+					continue
+				}
+				return nil, err
+			}
+			for _, episode := range episodes {
+				if episode.ParentIndexNumber == season && episode.IndexNumber == number {
+					found = append(found, episode)
+				}
+			}
+		}
+		return found, nil
+	}
+	raw, ok := strings.CutPrefix(id, stremioPrefix)
+	parsed, err := accounts.ParseID(raw)
+	if !ok || err != nil {
+		return nil, nil
+	}
+	episode, err := h.Library.AppItem(ctx, user, parsed)
+	if err != nil || episode.Kind != library.KindEpisode {
+		return nil, ignoreNotFound(err)
+	}
+	return []library.Item{episode}, nil
+}
+
+// stremioVersions lists the versions of a movie, an episode or a home
+// video of Polyfin's own sources, or a finished recording's file, that the
+// user is offered (see offered).
+func (h *Handler) stremioVersions(ctx context.Context, user accounts.User, item library.Item) ([]library.Version, error) {
+	if item.Kind == library.KindRecording {
+		return h.recordingVersions(ctx, item), nil
+	}
+	versions, err := h.Library.OwnVersions(ctx, user, item.ID)
+	if err != nil {
+		return nil, ignoreNotFound(err)
+	}
+	return h.offered(ctx, user, item, versions), nil
+}
+
+// stremioStream describes a version as a stream of the addon: played
+// through Polyfin at its own address under the link, as it is (see
+// stremioPlay) or, when converted, over HLS (see stremioHLS), with the
+// text subtitle files beside it (see stremioSubtitle).
+func stremioStream(name, base, token string, item library.Item, version library.Version, converted bool) stremio.Stream {
+	lines := []string{cmpOr(version.Name, version.Filename)}
+	var facts []string
+	if version.Height > 0 {
+		facts = append(facts, strconv.Itoa(version.Height)+"p")
+	}
+	if version.Size > 0 {
+		facts = append(facts, strconv.FormatFloat(float64(version.Size)/(1<<30), 'f', 1, 64)+" GB")
+	}
+	if len(facts) > 0 {
+		lines = append(lines, strings.Join(facts, " · "))
+	}
+	under := base + "/stremio/" + token
+	played := item.ID.String() + "/" + version.ID.String()
+	stream := stremio.Stream{Name: name, Description: strings.Join(lines, "\n"), URL: under + "/play/" + played,
+		BehaviorHints: stremio.StreamBehavior{BingeGroup: "polyfin-" + version.Addon, Filename: version.Filename,
+			VideoSize: stremio.Number64(version.Size), NotWebReady: true}}
+	if converted {
+		stream.URL = under + "/hls/" + played + "/master.m3u8"
+	}
+	for _, file := range version.Subtitles {
+		if stremioSubtitleFile(file) {
+			stream.Subtitles = append(stream.Subtitles, stremio.Subtitle{ID: stremio.Text(file.ID.String()),
+				URL: under + "/subtitles/" + played + "/" + file.ID.String() + ".srt", Lang: cmpOr(localization.LanguageCode(file.Language), "und")})
+		}
+	}
+	return stream
+}
+
+// stremioSubtitleFile reports whether a version's subtitle file goes with
+// its stream: a text file, beside the version's file or listed with it.
+func stremioSubtitleFile(file library.ExternalSubtitle) bool {
+	return file.Torrent == nil && !pictureFile(file)
+}
+
+// stremioConverted reports whether a version of p plays converted on
+// Stremio apps, as its analysis tells: a local folder's file never
+// analyzed is analyzed now. Another version never analyzed is offered as
+// it is: its play converts it as one stream if it must (see stremioPlay),
+// and its streams are offered over HLS once a play analyzed it. ok is
+// false for a file whose analysis fails now: its play would be refused.
+func (h *Handler) stremioConverted(ctx context.Context, user accounts.User, p playable, version library.Version) (converted, ok bool) {
+	analysis, known := h.Playback.Analyzed(ctx, version.ID)
+	if !known && version.LocalFolder {
+		var err error
+		if analysis, err = h.Playback.Analyze(ctx, version); err != nil {
+			return false, false
+		}
+		known = true
+	}
+	if !known {
+		return false, true
+	}
+	request := h.stremioRequest(user, false)
+	streams := h.sourceStreams(ctx, p, version, analysis, true, true)
+	decision, _, _ := h.trackDecision(p, version, streams, analysis, request, h.convertible(h.Accounts.Conversions(user), user, version), false)
+	return !decision.DirectPlay, true
+}
+
+// stremioProfile is what Stremio and Nuvio apps play as it is: MP4,
+// Matroska, WebM and MPEG-TS files of the video and audio codecs their
+// players read, with their subtitle tracks, which the apps show
+// themselves. Anything else is converted to H.264 and AAC in MPEG-TS: over
+// HLS when hls is set, else as one stream.
+func stremioProfile(hls bool) *playback.DeviceProfile {
+	video := "h264,hevc,h265,av1,vp9"
+	audio := "aac,mp3,ac3,eac3,opus,flac,vorbis,alac,mp2"
+	profile := &playback.DeviceProfile{Name: stremioApp,
+		DirectPlayProfiles: []playback.DirectPlayProfile{
+			{Container: "mp4,m4v,mov", Type: "Video", VideoCodec: video, AudioCodec: audio},
+			{Container: "mkv,webm", Type: "Video", VideoCodec: video + ",vp8", AudioCodec: audio},
+			{Container: "ts,mpegts,m2ts", Type: "Video", VideoCodec: video + ",mpeg2video", AudioCodec: audio},
+		},
+		TranscodingProfiles: []playback.TranscodingProfile{{Container: "ts", Type: "Video", VideoCodec: "h264", AudioCodec: "aac,ac3",
+			Protocol: "hls", Context: "Streaming", MaxAudioChannels: "6", OneFile: !hls}},
+	}
+	for _, format := range []string{"subrip", "srt", "ass", "ssa", "webvtt", "vtt", "mov_text", "pgssub", "dvdsub", "dvbsub", "dvb_subtitle"} {
+		profile.SubtitleProfiles = append(profile.SubtitleProfiles, playback.SubtitleProfile{Format: format, Method: "Embed"})
+	}
+	return profile
+}
+
+// stremioRequest is the PlaybackInfo request a Stremio app's play stands
+// for: stremioProfile, under the user's bitrate limit and quality group,
+// with no subtitle asked: the app picks the file's tracks itself, and no
+// subtitle is burned in. Over HLS, the version is converted.
+func (h *Handler) stremioRequest(user accounts.User, hls bool) playbackInfoRequest {
+	request := playbackInfoRequest{DeviceProfile: stremioProfile(hls), SubtitleStreamIndex: looseInt{value: -1, set: true}}
+	if hls {
+		request.EnableDirectPlay = new(false)
+	}
+	limitBitrate(&request, user)
+	h.limitHeight(&request, user)
+	return request
+}
+
+// stremioDevice is the device a Stremio app plays from, for the link's
+// playbacks: one per link and address, so that a link installed on two
+// devices counts two playbacks at once.
+func stremioDevice(link accounts.AppLink, address string) accounts.ID {
+	sum := sha256.Sum256([]byte("stremio " + link.ID.String() + " " + address))
+	var id accounts.ID
+	copy(id[:], sum[:])
+	return id
+}
+
+// stremioTarget is what a link's play route names: a movie, an episode, a
+// home video or a finished recording, and the version of it the user is
+// offered among only.versions.
+type stremioTarget struct {
+	link    accounts.AppLink
+	user    accounts.User
+	item    library.Item
+	only    onlyVersion
+	version library.Version
+}
+
+// stremioTargetOf reads the item and the version a play route names, one
+// of those Polyfin's own sources list for the user (see stremioVersions),
+// or answers the request itself.
+func (h *Handler) stremioTargetOf(w http.ResponseWriter, r *http.Request) (stremioTarget, bool) {
+	link, user, ok := h.openStremioLink(w, r)
+	if !ok {
+		return stremioTarget{}, false
+	}
+	itemID, itemErr := accounts.ParseID(r.PathValue("item"))
+	versionID, versionErr := accounts.ParseID(r.PathValue("version"))
+	if itemErr != nil || versionErr != nil {
+		w.WriteHeader(http.StatusNotFound)
+		return stremioTarget{}, false
+	}
+	ctx := r.Context()
+	item, err := h.Library.AppItem(ctx, user, itemID)
+	switch {
+	case err == nil && item.Kind != library.KindMovie && item.Kind != library.KindEpisode && item.Kind != library.KindVideo:
+		w.WriteHeader(http.StatusNotFound)
+		return stremioTarget{}, false
+	case errors.Is(err, library.ErrNotFound):
+		recording, found := library.Item{}, false
+		if user.LiveTv {
+			recording, found = h.recordingTitle(ctx, user, itemID)
+		}
+		if !found {
+			w.WriteHeader(http.StatusNotFound)
+			return stremioTarget{}, false
+		}
+		item = recording
+	case err != nil:
+		h.internalError(w, r, err)
+		return stremioTarget{}, false
+	}
+	versions, err := h.stremioVersions(ctx, user, item)
+	if err != nil {
+		h.internalError(w, r, err)
+		return stremioTarget{}, false
+	}
+	at := slices.IndexFunc(versions, func(v library.Version) bool { return v.ID == versionID })
+	if at < 0 {
+		w.WriteHeader(http.StatusNotFound)
+		return stremioTarget{}, false
+	}
+	return stremioTarget{link: link, user: user, item: item, only: onlyVersion{versions: versions, version: versionID}, version: versions[at]}, true
+}
+
+// stremioDeviceOf is the device of a Stremio app's request, among its
+// link's (see stremioDevice), and the request's answer, counted for it
+// (see meteredDevice).
+func (h *Handler) stremioDeviceOf(w http.ResponseWriter, r *http.Request, link accounts.AppLink) (dlna.Device, *meteredWriter) {
+	address := forwarded.Client(r)
+	device := dlna.Device{ID: stremioDevice(link, address), Address: address, Name: link.Name}
+	return device, h.meteredDevice(w, r, device.ID)
+}
+
+// stremioPlay serves a version of a movie, an episode, a home video or a
+// finished recording to a Stremio app: one of Polyfin's own sources' the
+// stream named, as playVideo serves a DLNA device's, until the app leaves
+// or the link no longer opens it (see watchIPTVLink).
+func (h *Handler) stremioPlay(w http.ResponseWriter, r *http.Request) {
+	target, ok := h.stremioTargetOf(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	device, counted := h.stremioDeviceOf(w, r, target.link)
+	defer counted.release()
+	// A recording plays while its user has Live TV, as it is listed.
+	go h.watchIPTVLink(ctx, cancel, r, accounts.AppLinkStremio, target.item.Kind == library.KindRecording)
+	h.playVideo(counted, r.WithContext(ctx), dlna.Play{Device: device, User: target.user, Item: target.item}, stremioPlayer,
+		h.stremioRequest(target.user, false), &target.only)
+}
+
+// stremioHLS serves a version a Stremio app gets converted (see
+// stremioConverted) over HLS, as Jellyfin apps get it, under the link: its
+// master playlist, its media playlists, those of its lower qualities, and
+// their segments, in which the app seeks. The play's first request chooses
+// the conversion, which its next requests keep (see dlnaPlay.params); it
+// counts as one of the user's playbacks at once, refused past them with
+// 429, and reaches the end of each segment sent. Each request opens the
+// link again: a link refused stops the play at its next request.
+func (h *Handler) stremioHLS(w http.ResponseWriter, r *http.Request) {
+	target, ok := h.stremioTargetOf(w, r)
+	if !ok {
+		return
+	}
+	segment := r.PathValue("playlistId") != ""
+	name, playlist := strings.CutSuffix(r.PathValue("file"), ".m3u8")
+	if !segment && (!playlist || name != "master" && name != "main") {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	device, counted := h.stremioDeviceOf(w, r, target.link)
+	defer counted.release()
+	play := dlna.Play{Device: device, User: target.user, Item: target.item}
+	var params, method string
+	var converted plays.Converted
+	var runtime time.Duration
+	h.dlna.mu.Lock()
+	if kept, ok := h.dlna.plays[dlnaKey(device.ID, target.item.ID)]; ok && kept.version == target.version.ID && kept.params != "" {
+		params, method, converted, runtime = kept.params, kept.method, kept.converted, kept.runtime
+	}
+	h.dlna.mu.Unlock()
+	var choice dlnaChosen
+	if params == "" {
+		if choice, ok = h.chooseDLNA(counted, r, play, h.stremioRequest(target.user, true), &target.only); !ok {
+			return
+		}
+		if !choice.chosen.decision.HLS {
+			counted.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
+		method, converted = dlnaMethod(choice.chosen.decision)
+		runtime = cmpDuration(choice.chosen.analysis.Duration, target.item.Runtime)
+	}
+	current, done, err := h.beginDLNA(r.Context(), play, stremioPlayer, target.version.ID, method, converted, runtime)
+	if errors.Is(err, errDLNALimit) {
+		counted.WriteHeader(stremioPlayer.limited)
+		return
+	}
+	if err != nil {
+		h.internalError(counted, r, err)
+		return
+	}
+	defer done()
+	if params == "" {
+		source := h.decidedSource(r, choice.p, choice.chosen, choice.request, current.id)
+		if _, params, _ = strings.Cut(source.TranscodingUrl, "?"); params == "" {
+			counted.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
+		h.reasons.Put(current.id, choice.chosen.decision.Reasons)
+	}
+	h.dlna.mu.Lock()
+	if current.params == "" {
+		current.params = params
+	}
+	h.dlna.mu.Unlock()
+	paramsRequest := r.Clone(r.Context())
+	paramsRequest.URL = &url.URL{Path: r.URL.Path, RawQuery: params}
+	req, ok := h.onlyConversion(counted, paramsRequest, target.user, target.item.ID, target.version.ID, current.id, &target.only)
+	if !ok {
+		return
+	}
+	// The subtitle files go with the stream (see stremioStream).
+	req.uris, req.renditions = "", false
+	conversion := func(http.ResponseWriter, *http.Request) (remuxRequest, bool) { return req, true }
+	if !segment {
+		h.servePlaylist(counted, r, name, conversion)
+		return
+	}
+	h.serveSegment(counted, r, conversion)
+	if _, ok := playlistVariant(strings.ToLower(r.PathValue("playlistId"))); !ok || r.Context().Err() != nil {
+		return
+	}
+	number, _ := strings.CutSuffix(r.PathValue("file"), "."+req.remux.Format.Extension())
+	if n, err := strconv.Atoi(number); err == nil && n >= 0 {
+		if plan, err := h.Playback.RemuxPlan(r.Context(), req.remux); err == nil && n < plan.Len() {
+			h.reachedDLNA(r.Context(), current, plan.End(n))
+		}
+	}
+}
+
+// stremioSubtitle serves a text subtitle file of a version a Stremio app
+// plays (see stremioSubtitleFile), as SubRip.
+func (h *Handler) stremioSubtitle(w http.ResponseWriter, r *http.Request) {
+	target, ok := h.stremioTargetOf(w, r)
+	if !ok {
+		return
+	}
+	raw, srt := strings.CutSuffix(r.PathValue("file"), ".srt")
+	id, err := accounts.ParseID(raw)
+	at := slices.IndexFunc(target.version.Subtitles, func(file library.ExternalSubtitle) bool { return file.ID == id })
+	if !srt || err != nil || at < 0 || !stremioSubtitleFile(target.version.Subtitles[at]) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	file, err := h.currentFile(r.Context(), target.version, target.version.Subtitles[at])
+	var text subtitleText
+	if err == nil {
+		text, err = h.subtitleFile(r.Context(), file)
+	}
+	if err != nil {
+		if r.Context().Err() == nil {
+			h.Logger.Warn("A subtitle for a Stremio app could not be read", "addon", file.Addon, "error", err)
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	data, contentType, _ := text.write("srt", 0)
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+}

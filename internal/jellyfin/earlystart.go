@@ -328,7 +328,7 @@ func (h *Handler) encodeEarly(ctx context.Context, from *http.Request, owner ear
 	}
 	asked := r.Clone(ctx)
 	asked.Method, asked.URL, asked.RequestURI = http.MethodGet, address, address.RequestURI()
-	remux, ok := h.remuxFor(discardResponse{}, asked, user, item.ID, version.ID, session)
+	remux, ok := h.remuxFor(discardResponse{}, asked, user, item.ID, version.ID, session, nil)
 	if !ok || remux.live {
 		return false
 	}
@@ -380,7 +380,7 @@ func (h *Handler) startWithPlay(r *http.Request, user accounts.User, item librar
 		ctx := from.Context()
 		asked := from.Clone(ctx)
 		asked.Method, asked.URL, asked.RequestURI = http.MethodGet, address, address.RequestURI()
-		remux, ok := h.remuxFor(discardResponse{}, asked, user, item.ID, version.ID, session)
+		remux, ok := h.remuxFor(discardResponse{}, asked, user, item.ID, version.ID, session, nil)
 		if !ok || remux.live || !h.preparations.answeredWith(owner, session) {
 			return
 		}
