@@ -140,6 +140,12 @@ type User struct {
 	// server has a speech recognition endpoint (Settings.SpeechURL).
 	// CreateUser gives it to administrators, not to other users.
 	SpeechSubtitles bool
+	// StremioAddon lets the user give Stremio and Nuvio apps links to an
+	// addon of their titles of Polyfin's own sources, their recordings and
+	// their Live TV channels, while the server allows them
+	// (Settings.StremioAddon; see AppLink). Losing it deletes the user's
+	// links.
+	StremioAddon bool
 	// TorrentStreams offers the user the torrents' files addons list,
 	// while the server plays them (see Settings.TorrentsAllowed). Off for
 	// every user, administrators included, until given.
@@ -290,6 +296,8 @@ type UserChanges struct {
 	IptvPlaylists *bool
 	// SpeechSubtitles, see User.
 	SpeechSubtitles *bool
+	// StremioAddon, see User.
+	StremioAddon *bool
 	// TorrentStreams, see User.
 	TorrentStreams *bool
 	// Group sets the user's group, the zero ID for none. Joining a group
@@ -483,7 +491,7 @@ const userColumns = "id, name, is_administrator, is_hidden, is_disabled, created
 	"provider_issuer, provider_link_email, " +
 	"provider_only, web_theme, web_theme_locked, audio_region, remote_access, live_tv_channels, local_first, next_up_with_resume, " +
 	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked, on_now_favorites_only, iptv_playlists, prerolls_off, " +
-	"speech_subtitles"
+	"speech_subtitles, stremio_addon"
 
 // fields lists where the userColumns of a row go.
 func (user *User) fields() []any {
@@ -499,7 +507,7 @@ func (user *User) fields() []any {
 		(*zeronull.Text)(&user.ProviderIssuer), (*zeronull.Text)(&user.ProviderLinkEmail),
 		&user.ProviderOnly, &user.WebTheme, &user.WebThemeLocked, &user.AudioRegion, &user.RemoteAccess, &user.LiveTvChannels, &user.LocalFirst,
 		&user.NextUpWithResume, &user.BoostVolume, &user.ConvertSound, &user.InterfaceSize, &user.PreferencesResetAt,
-		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly, &user.IptvPlaylists, &user.PrerollsOff, &user.SpeechSubtitles}
+		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly, &user.IptvPlaylists, &user.PrerollsOff, &user.SpeechSubtitles, &user.StremioAddon}
 }
 
 func scanUser(row pgx.Row) (User, error) {
@@ -1004,7 +1012,8 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 			moonfin = coalesce($46, moonfin),
 			moonfin_locked = coalesce($47, moonfin_locked),
 			iptv_playlists = coalesce($49, iptv_playlists),
-			speech_subtitles = coalesce($51, speech_subtitles)
+			speech_subtitles = coalesce($51, speech_subtitles),
+			stremio_addon = coalesce($52, stremio_addon)
 		WHERE id = $1 RETURNING `+userColumns,
 		id, u.name, u.hash, changes.IsAdministrator, changes.IsHidden, changes.IsDisabled,
 		changes.Parental != nil, u.parental.MaxRating, u.parental.MaxSubRating, u.parental.BlockUnrated,
@@ -1016,7 +1025,7 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 		membership.group, membership.own, changes.MetadataLanguage, changes.TorrentStreams, changes.ProviderOnly,
 		changes.WebTheme, changes.WebThemeLocked, changes.AudioRegion, changes.RemoteAccess, u.channels, changes.LocalFirst,
 		changes.NextUpWithResume, changes.BoostVolume, changes.ConvertSound, changes.InterfaceSize, endsAt,
-		changes.Moonfin, changes.MoonfinLocked, changes.OnNowFavoritesOnly, changes.IptvPlaylists, changes.PrerollsOff, changes.SpeechSubtitles))
+		changes.Moonfin, changes.MoonfinLocked, changes.OnNowFavoritesOnly, changes.IptvPlaylists, changes.PrerollsOff, changes.SpeechSubtitles, changes.StremioAddon))
 	if uniqueViolation(err) {
 		return User{}, nil, ErrNameTaken
 	}

@@ -22,11 +22,15 @@ import (
 // user's account, and when it is revoked.
 
 // The kinds of app links: AppLinkIPTV opens a user's playlist and guide for
-// IPTV apps, and the streams of the playlist's channels.
-const AppLinkIPTV = "iptv"
+// IPTV apps, and the streams of the playlist's channels; AppLinkStremio a
+// user's addon for Stremio and Nuvio apps, and its streams.
+const (
+	AppLinkIPTV    = "iptv"
+	AppLinkStremio = "stremio"
+)
 
 // AppLinkKinds are the kinds a link may be of.
-var AppLinkKinds = []string{AppLinkIPTV}
+var AppLinkKinds = []string{AppLinkIPTV, AppLinkStremio}
 
 // MaxAppLinks bounds the links of each kind a user keeps at once.
 const MaxAppLinks = 20
@@ -70,14 +74,22 @@ func scanAppLink(row pgx.Row, more ...any) (AppLink, error) {
 	return link, err
 }
 
-// MayLinkApps reports whether user may have app links of kind now: for
-// AppLinkIPTV, the server's IPTV playlists are on, the user may have them
-// and Live TV, and is neither disabled nor ended.
+// MayLinkApps reports whether user may have app links of kind now: the
+// user is neither disabled nor ended, and for AppLinkIPTV, the server's
+// IPTV playlists are on and the user may have them and Live TV; for
+// AppLinkStremio, the server's Stremio addon is on and the user may have
+// it.
 func (s *Store) MayLinkApps(user User, kind string) bool {
-	if kind != AppLinkIPTV || user.Refused(s.now()) {
+	if user.Refused(s.now()) {
 		return false
 	}
-	return s.Settings().IptvPlaylists && user.IptvPlaylists && user.LiveTv
+	switch kind {
+	case AppLinkIPTV:
+		return s.Settings().IptvPlaylists && user.IptvPlaylists && user.LiveTv
+	case AppLinkStremio:
+		return s.Settings().StremioAddon && user.StremioAddon
+	}
+	return false
 }
 
 // CreateAppLink makes a link of kind for user, named name, and returns it
@@ -130,13 +142,13 @@ func (s *Store) AppLinks(ctx context.Context, user ID, kind string) ([]AppLink, 
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (AppLink, error) { return scanAppLink(row) })
 }
 
-// RevokeAppLink deletes a link, owner's only unless nil, and returns it
-// as it was: the next request with its token is refused, and a stream it
-// plays ends within a recheck. Another user's link is ErrNotFound, as an
-// unknown one.
-func (s *Store) RevokeAppLink(ctx context.Context, id ID, owner *ID) (AppLink, error) {
-	return scanAppLink(s.db.QueryRow(ctx, "DELETE FROM app_links WHERE id = $1 AND ($2::uuid IS NULL OR user_id = $2) RETURNING "+appLinkColumns,
-		id, owner))
+// RevokeAppLink deletes a link of kind, owner's only unless nil, and
+// returns it as it was: the next request with its token is refused, and a
+// stream it plays ends within a recheck. Another user's link, or one of
+// another kind, is ErrNotFound, as an unknown one.
+func (s *Store) RevokeAppLink(ctx context.Context, id ID, kind string, owner *ID) (AppLink, error) {
+	return scanAppLink(s.db.QueryRow(ctx, "DELETE FROM app_links WHERE id = $1 AND kind = $2 AND ($3::uuid IS NULL OR user_id = $3) RETURNING "+
+		appLinkColumns, id, kind, owner))
 }
 
 // WellFormedAppLinkToken reports whether token has the shape of an app
@@ -197,6 +209,6 @@ func endAppLinks(ctx context.Context, tx pgx.Tx, users ...ID) error {
 		return nil
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM app_links l USING users u WHERE u.id = l.user_id AND l.user_id = ANY($1)
-		AND (u.is_disabled OR l.kind = 'iptv' AND NOT (u.live_tv AND u.iptv_playlists))`, users)
+		AND (u.is_disabled OR l.kind = 'iptv' AND NOT (u.live_tv AND u.iptv_playlists) OR l.kind = 'stremio' AND NOT u.stremio_addon)`, users)
 	return err
 }

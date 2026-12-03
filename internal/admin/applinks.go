@@ -3,16 +3,21 @@ package admin
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 )
 
-// iptvPath is where the addresses of a link for IPTV apps are, followed by
-// its token (see the jellyfin package's iptvoutput.go).
-const iptvPath = "/iptv/"
+// The addresses of an app link are under the path of its kind, followed by
+// its token: /iptv/ for IPTV apps, /stremio/ for Stremio and Nuvio apps
+// (see the jellyfin package's iptvoutput.go and stremiooutput.go).
+const (
+	iptvPath    = "/iptv/"
+	stremioPath = "/stremio/"
+)
 
-// appLinkJSON is a link for an IPTV app as the account page lists it: the
+// appLinkJSON is a link for an app as the account page lists it: the
 // device it was made for, when, and when it was last used.
 type appLinkJSON struct {
 	ID         string     `json:"id"`
@@ -25,14 +30,29 @@ func newAppLinkJSON(link accounts.AppLink) appLinkJSON {
 	return appLinkJSON{ID: link.ID.String(), Name: link.Name, CreatedAt: link.CreatedAt, LastUsedAt: link.LastUsedAt}
 }
 
-// ownAppLinks lists the links for IPTV apps of the user signed in (see
-// writeAppLinks).
-func (h *handler) ownAppLinks(w http.ResponseWriter, r *http.Request) {
-	h.writeAppLinks(w, r, sessionFrom(r.Context()).User)
+// appLinkRoutes registers the routes of the links of kind under path, as
+// in /admin/api/account/{path}: the user signed in lists, makes and
+// revokes their own; administrators list and revoke any user's.
+func (h *handler) appLinkRoutes(mux *http.ServeMux, kind, path string) {
+	mux.Handle("GET /admin/api/account/"+path, h.signedIn(func(w http.ResponseWriter, r *http.Request) {
+		h.writeAppLinks(w, r, sessionFrom(r.Context()).User, kind)
+	}))
+	mux.Handle("POST /admin/api/account/"+path, h.signedIn(func(w http.ResponseWriter, r *http.Request) {
+		h.createAppLink(w, r, kind)
+	}))
+	mux.Handle("DELETE /admin/api/account/"+path+"/{id}", h.signedIn(func(w http.ResponseWriter, r *http.Request) {
+		h.revokeLinkOf(w, r, kind, new(sessionFrom(r.Context()).User.ID))
+	}))
+	mux.Handle("GET /admin/api/users/{id}/"+path, h.administrator(func(w http.ResponseWriter, r *http.Request) {
+		h.userAppLinks(w, r, kind)
+	}))
+	mux.Handle("DELETE /admin/api/"+path+"/{id}", h.administrator(func(w http.ResponseWriter, r *http.Request) {
+		h.revokeLinkOf(w, r, kind, nil)
+	}))
 }
 
-// userAppLinks lists a user's links for IPTV apps, for an administrator.
-func (h *handler) userAppLinks(w http.ResponseWriter, r *http.Request) {
+// userAppLinks lists a user's links of kind, for an administrator.
+func (h *handler) userAppLinks(w http.ResponseWriter, r *http.Request, kind string) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
 		return
@@ -44,14 +64,13 @@ func (h *handler) userAppLinks(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
-	h.writeAppLinks(w, r, user)
+	h.writeAppLinks(w, r, user, kind)
 }
 
-// writeAppLinks answers user's links for IPTV apps, with whether they may
-// make one now (see accounts.Store.MayLinkApps), and the most they may
-// keep.
-func (h *handler) writeAppLinks(w http.ResponseWriter, r *http.Request, user accounts.User) {
-	links, err := h.Accounts.AppLinks(r.Context(), user.ID, accounts.AppLinkIPTV)
+// writeAppLinks answers user's links of kind, with whether they may make
+// one now (see accounts.Store.MayLinkApps), and the most they may keep.
+func (h *handler) writeAppLinks(w http.ResponseWriter, r *http.Request, user accounts.User, kind string) {
+	links, err := h.Accounts.AppLinks(r.Context(), user.ID, kind)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -60,15 +79,18 @@ func (h *handler) writeAppLinks(w http.ResponseWriter, r *http.Request, user acc
 	for _, link := range links {
 		result = append(result, newAppLinkJSON(link))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"allowed": h.Accounts.MayLinkApps(user, accounts.AppLinkIPTV), "max": accounts.MaxAppLinks,
+	writeJSON(w, http.StatusOK, map[string]any{"allowed": h.Accounts.MayLinkApps(user, kind), "max": accounts.MaxAppLinks,
 		"links": result})
 }
 
-// createAppLink makes a link for an IPTV app, named after its device. The
-// answer holds the link's token, given this once, and the addresses of
-// its playlist and guide when the server's public address is set (null
-// otherwise: the admin app completes them).
-func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request) {
+// createAppLink makes a link of kind, named after its app's device. The
+// answer holds the link's token, given this once, and, when the server's
+// public address is set (null otherwise: the admin app completes them),
+// the addresses of its playlist and guide for an IPTV app, of its manifest
+// for a Stremio app, and the stremio:// address that installs it, which
+// only an https:// public address has: Stremio apps install addons over
+// HTTPS only, but from the device they run on.
+func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request, kind string) {
 	var body struct {
 		Name string `json:"name"`
 	}
@@ -76,7 +98,7 @@ func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := sessionFrom(r.Context()).User
-	link, token, err := h.Accounts.CreateAppLink(r.Context(), user.ID, accounts.AppLinkIPTV, body.Name)
+	link, token, err := h.Accounts.CreateAppLink(r.Context(), user.ID, kind, body.Name)
 	switch {
 	case errors.Is(err, accounts.ErrInvalidAppLink):
 		writeError(w, http.StatusBadRequest, "invalid_app_link_name")
@@ -92,8 +114,25 @@ func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Activity.AppLinkMade(r.Context(), user, link)
+	base := h.Accounts.Settings().PublicAddress
+	if kind == accounts.AppLinkStremio {
+		var manifest, install *string
+		if base != "" {
+			manifest = new(base + stremioPath + token + "/manifest.json")
+			if rest, ok := strings.CutPrefix(*manifest, "https://"); ok {
+				install = new("stremio://" + rest)
+			}
+		}
+		writeJSON(w, http.StatusCreated, struct {
+			appLinkJSON
+			Token    string  `json:"token"`
+			Manifest *string `json:"manifestUrl"`
+			Install  *string `json:"installUrl"`
+		}{newAppLinkJSON(link), token, manifest, install})
+		return
+	}
 	var playlist, guide *string
-	if base := h.Accounts.Settings().PublicAddress; base != "" {
+	if base != "" {
 		playlist, guide = new(base+iptvPath+token+"/playlist.m3u"), new(base+iptvPath+token+"/guide.xml")
 	}
 	writeJSON(w, http.StatusCreated, struct {
@@ -104,24 +143,14 @@ func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request) {
 	}{newAppLinkJSON(link), token, playlist, guide})
 }
 
-// revokeAppLink deletes a link of the user signed in: its next request is
-// refused, and a stream it plays ends within a recheck.
-func (h *handler) revokeAppLink(w http.ResponseWriter, r *http.Request) {
-	h.revokeLinkOf(w, r, new(sessionFrom(r.Context()).User.ID))
-}
-
-// revokeAnyAppLink deletes any user's link, for an administrator.
-func (h *handler) revokeAnyAppLink(w http.ResponseWriter, r *http.Request) {
-	h.revokeLinkOf(w, r, nil)
-}
-
-// revokeLinkOf deletes a link for IPTV apps, of's only unless nil.
-func (h *handler) revokeLinkOf(w http.ResponseWriter, r *http.Request, of *accounts.ID) {
+// revokeLinkOf deletes a link of kind, of's only unless nil: its next
+// request is refused, and a stream it plays ends within a recheck.
+func (h *handler) revokeLinkOf(w http.ResponseWriter, r *http.Request, kind string, of *accounts.ID) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
 		return
 	}
-	link, err := h.Accounts.RevokeAppLink(r.Context(), id, of)
+	link, err := h.Accounts.RevokeAppLink(r.Context(), id, kind, of)
 	if errors.Is(err, accounts.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found")
 		return

@@ -43,7 +43,7 @@ const groupColumns = "max_parental_rating, max_parental_sub_rating, block_unrate
 	"max_playbacks, max_bitrate, live_tv, sync_play, remote_control, " +
 	"hidden_libraries, blocked_genres, access_schedules, collection_management, " +
 	"subtitle_management, live_tv_management, quality_group, can_share, torrent_streams, remote_access, live_tv_channels, local_first, " +
-	"boost_volume, convert_sound, iptv_playlists, speech_subtitles"
+	"boost_volume, convert_sound, iptv_playlists, speech_subtitles, stremio_addon"
 
 // Limits are the settings a group holds; see User for each.
 type Limits struct {
@@ -67,6 +67,7 @@ type Limits struct {
 	CanShare             bool
 	IptvPlaylists        bool
 	SpeechSubtitles      bool
+	StremioAddon         bool
 	TorrentStreams       bool
 	RemoteAccess         bool
 	LiveTvChannels       ChannelRule
@@ -82,7 +83,7 @@ func (l *Limits) fields() []any {
 		&l.MaxPlaybacks, &l.MaxBitrate, &l.LiveTv, &l.SyncPlay, &l.RemoteControl,
 		&l.HiddenLibraries, &l.BlockedGenres, &l.AccessSchedules, &l.CollectionManagement,
 		&l.SubtitleManagement, &l.LiveTvManagement, &l.QualityGroup, &l.CanShare, &l.TorrentStreams, &l.RemoteAccess, &l.LiveTvChannels, &l.LocalFirst,
-		&l.BoostVolume, &l.ConvertSound, &l.IptvPlaylists, &l.SpeechSubtitles}
+		&l.BoostVolume, &l.ConvertSound, &l.IptvPlaylists, &l.SpeechSubtitles, &l.StremioAddon}
 }
 
 // Limits returns the settings of u a group holds.
@@ -94,7 +95,8 @@ func (u User) Limits() Limits {
 		CollectionManagement: u.CollectionManagement, SubtitleManagement: u.SubtitleManagement,
 		LiveTvManagement: u.LiveTvManagement, QualityGroup: u.QualityGroup, CanShare: u.CanShare, TorrentStreams: u.TorrentStreams,
 		RemoteAccess: u.RemoteAccess, LiveTvChannels: u.LiveTvChannels, LocalFirst: u.LocalFirst,
-		BoostVolume: u.BoostVolume, ConvertSound: u.ConvertSound, IptvPlaylists: u.IptvPlaylists, SpeechSubtitles: u.SpeechSubtitles}
+		BoostVolume: u.BoostVolume, ConvertSound: u.ConvertSound, IptvPlaylists: u.IptvPlaylists, SpeechSubtitles: u.SpeechSubtitles,
+		StremioAddon: u.StremioAddon}
 }
 
 // with returns l with the settings changes, prepared as u, sets.
@@ -121,6 +123,7 @@ func (l Limits) with(changes UserChanges, u userUpdate) Limits {
 	set(&l.CanShare, changes.CanShare)
 	set(&l.IptvPlaylists, changes.IptvPlaylists)
 	set(&l.SpeechSubtitles, changes.SpeechSubtitles)
+	set(&l.StremioAddon, changes.StremioAddon)
 	set(&l.TorrentStreams, changes.TorrentStreams)
 	set(&l.RemoteAccess, changes.RemoteAccess)
 	set(&l.LiveTvChannels, u.channels)
@@ -151,7 +154,7 @@ func (l Limits) sameIn(o Limits, section string) bool {
 			l.ContentDownloading == o.ContentDownloading && l.PersonalAddons == o.PersonalAddons &&
 			l.CollectionManagement == o.CollectionManagement && l.SubtitleManagement == o.SubtitleManagement &&
 			l.CanShare == o.CanShare && l.TorrentStreams == o.TorrentStreams && l.RemoteAccess == o.RemoteAccess &&
-			l.IptvPlaylists == o.IptvPlaylists && l.SpeechSubtitles == o.SpeechSubtitles
+			l.IptvPlaylists == o.IptvPlaylists && l.SpeechSubtitles == o.SpeechSubtitles && l.StremioAddon == o.StremioAddon
 	case SectionPlayback:
 		return l.MaxPlaybacks == o.MaxPlaybacks && l.MaxBitrate == o.MaxBitrate && l.QualityGroup == o.QualityGroup &&
 			l.SyncPlay == o.SyncPlay && l.LiveTv == o.LiveTv && l.RemoteControl == o.RemoteControl &&
@@ -240,6 +243,7 @@ var columnSections = map[string]string{
 	"personal_addons": SectionAccess, "collection_management": SectionAccess, "subtitle_management": SectionAccess,
 	"can_share": SectionAccess, "torrent_streams": SectionAccess, "remote_access": SectionAccess, "iptv_playlists": SectionAccess,
 	"speech_subtitles": SectionAccess,
+	"stremio_addon":    SectionAccess,
 	"max_playbacks":    SectionPlayback, "max_bitrate": SectionPlayback, "quality_group": SectionPlayback,
 	"sync_play": SectionPlayback, "live_tv": SectionPlayback, "remote_control": SectionPlayback,
 	"live_tv_management": SectionPlayback, "local_first": SectionPlayback, "boost_volume": SectionPlayback,
@@ -291,7 +295,7 @@ func (changes GroupChanges) Sections() []string {
 		{SectionName, changes.Name != nil},
 		{SectionAccess, l.VideoTranscoding != nil || l.AudioTranscoding != nil || l.ContentDownloading != nil ||
 			l.PersonalAddons != nil || l.CollectionManagement != nil || l.SubtitleManagement != nil || l.CanShare != nil ||
-			l.TorrentStreams != nil || l.RemoteAccess != nil || l.IptvPlaylists != nil || l.SpeechSubtitles != nil},
+			l.TorrentStreams != nil || l.RemoteAccess != nil || l.IptvPlaylists != nil || l.SpeechSubtitles != nil || l.StremioAddon != nil},
 		{SectionPlayback, l.MaxPlaybacks != nil || l.MaxBitrate != nil || l.QualityGroup != nil || l.SyncPlay != nil ||
 			l.LiveTv != nil || l.RemoteControl != nil || l.LiveTvManagement != nil || l.LocalFirst != nil ||
 			l.BoostVolume != nil || l.ConvertSound != nil},
@@ -416,14 +420,15 @@ func (s *Store) UpdateGroup(ctx context.Context, id ID, changes GroupChanges) (G
 				boost_volume = coalesce($28, boost_volume),
 				convert_sound = coalesce($29, convert_sound),
 				iptv_playlists = coalesce($30, iptv_playlists),
-				speech_subtitles = coalesce($31, speech_subtitles)
+				speech_subtitles = coalesce($31, speech_subtitles),
+				stremio_addon = coalesce($32, stremio_addon)
 			WHERE id = $1`,
 			id, name, l.Parental != nil, u.parental.MaxRating, u.parental.MaxSubRating, u.parental.BlockUnrated,
 			l.VideoTranscoding, l.AudioTranscoding, l.ContentDownloading, l.PersonalAddons,
 			l.MaxPlaybacks, l.MaxBitrate, l.LiveTv, l.SyncPlay, l.RemoteControl,
 			u.hidden, u.genres, u.schedules, l.CollectionManagement,
 			l.SubtitleManagement, l.LiveTvManagement, l.QualityGroup, l.CanShare, l.TorrentStreams, l.RemoteAccess, u.channels, l.LocalFirst,
-			l.BoostVolume, l.ConvertSound, l.IptvPlaylists, l.SpeechSubtitles)
+			l.BoostVolume, l.ConvertSound, l.IptvPlaylists, l.SpeechSubtitles, l.StremioAddon)
 		if uniqueViolation(err) {
 			return ErrGroupNameTaken
 		}
