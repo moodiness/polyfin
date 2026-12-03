@@ -46,10 +46,11 @@ func (s *Service) Catalog(ctx context.Context, source accounts.ID, catalogType, 
 }
 
 // CatalogWindow lists the titles [start, start+count) of a folder's
-// catalog, as Catalog orders them, in one query: smart lists read a
-// folder's titles whole so.
-func (s *Service) CatalogWindow(ctx context.Context, source accounts.ID, catalogType, id string, start, count int) ([]stremio.Meta, error) {
-	return s.catalogWindow(ctx, source, catalogType, id, start, count, "")
+// catalog, those whose name holds search when given, as Catalog orders
+// them, in one query: smart lists read a folder's titles whole so, and
+// Stremio apps page its search so.
+func (s *Service) CatalogWindow(ctx context.Context, source accounts.ID, catalogType, id string, start, count int, search string) ([]stremio.Meta, error) {
+	return s.catalogWindow(ctx, source, catalogType, id, start, count, search)
 }
 
 func (s *Service) catalogWindow(ctx context.Context, source accounts.ID, catalogType, id string, skip, limit int, search string) ([]stremio.Meta, error) {

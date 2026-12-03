@@ -96,19 +96,19 @@ func (h *Handler) AppPlaylists() http.Handler {
 	})
 }
 
-// openIPTVLink reads the link of the request's token, with its user as
-// they are now, or answers the request. A token that is no link's counts
-// as a failure of its client, in a count of the app links' own, and is
-// refused with 429 once the client is past its failures. A valid link
-// counts nothing and is never refused for its client's failures. Text
-// that is no token at all is refused without counting.
-func (h *Handler) openIPTVLink(w http.ResponseWriter, r *http.Request) (accounts.AppLink, accounts.User, bool) {
+// openIPTVLink reads the link of the request's token, of kind, with its
+// user as they are now, or answers the request. A token that is no link's
+// of kind counts as a failure of its client, in a count of the app links'
+// own, and is refused with 429 once the client is past its failures. A
+// valid link counts nothing and is never refused for its client's
+// failures. Text that is no token at all is refused without counting.
+func (h *Handler) openIPTVLink(w http.ResponseWriter, r *http.Request, kind string) (accounts.AppLink, accounts.User, bool) {
 	token := r.PathValue("token")
 	if !accounts.WellFormedAppLinkToken(token) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return accounts.AppLink{}, accounts.User{}, false
 	}
-	link, user, err := h.Accounts.AppLinkByToken(r.Context(), accounts.AppLinkIPTV, token)
+	link, user, err := h.Accounts.AppLinkByToken(r.Context(), kind, token)
 	switch status := h.iptvRefusal(r, user, err); {
 	case status == http.StatusUnauthorized:
 		if attempt, _ := h.AppLinks.Reserve(forwarded.Client(r)); attempt == nil {
@@ -144,11 +144,12 @@ func (h *Handler) iptvRefusal(r *http.Request, user accounts.User, err error) in
 	return 0
 }
 
-// watchIPTVLink checks the link of the stream r serves every iptvRecheck
-// while ctx lasts, and ends the stream by cancel once the link no longer
-// opens it: revoked or deleted, turned off, or refused by its user's
-// hours or network. A check that fails otherwise lets it play on.
-func (h *Handler) watchIPTVLink(ctx context.Context, cancel context.CancelFunc, r *http.Request) {
+// watchIPTVLink checks the link of kind of the stream r serves every
+// iptvRecheck while ctx lasts, and ends the stream by cancel once the
+// link no longer opens it: revoked or deleted, turned off, or refused by
+// its user's hours or network; for a channel's stream, live, once its
+// user lost Live TV too. A check that fails otherwise lets it play on.
+func (h *Handler) watchIPTVLink(ctx context.Context, cancel context.CancelFunc, r *http.Request, kind string, live bool) {
 	ticker := time.NewTicker(h.iptvRecheck)
 	defer ticker.Stop()
 	token := r.PathValue("token")
@@ -158,8 +159,8 @@ func (h *Handler) watchIPTVLink(ctx context.Context, cancel context.CancelFunc, 
 			return
 		case <-ticker.C:
 		}
-		_, user, err := h.Accounts.AppLinkByToken(ctx, accounts.AppLinkIPTV, token)
-		if h.iptvRefusal(r, user, err) != 0 {
+		_, user, err := h.Accounts.AppLinkByToken(ctx, kind, token)
+		if h.iptvRefusal(r, user, err) != 0 || err == nil && live && !user.LiveTv {
 			cancel()
 			return
 		}
@@ -339,7 +340,7 @@ func writePlaylist(out io.Writer, base, token string, channels []library.Item) e
 // iptvPlaylist answers the playlist of the link's user: written once into
 // its ETag, then, unless the app holds it, again to the app.
 func (h *Handler) iptvPlaylist(w http.ResponseWriter, r *http.Request) {
-	link, user, ok := h.openIPTVLink(w, r)
+	link, user, ok := h.openIPTVLink(w, r, accounts.AppLinkIPTV)
 	if !ok {
 		return
 	}
@@ -373,7 +374,7 @@ func guideSpan(now time.Time) (time.Time, time.Time) {
 // ETag sums up its channels and what their programmes depend on (see
 // library.Service.GuideVersion), and the day, which moves its span.
 func (h *Handler) iptvGuide(w http.ResponseWriter, r *http.Request) {
-	link, user, ok := h.openIPTVLink(w, r)
+	link, user, ok := h.openIPTVLink(w, r, accounts.AppLinkIPTV)
 	if !ok {
 		return
 	}
@@ -558,12 +559,45 @@ func twoDigits(n int) string {
 	return strconv.Itoa(n)
 }
 
-// iptvStream serves a channel's stream to the app of the link: the first
-// of its streams that plays, tried as live playback tries them, as
-// MPEG-TS, until the app leaves, the stream ends or the link no longer
-// opens it (see watchIPTVLink).
+// appOutput is one of Polyfin's outputs for apps that cannot sign in, by
+// the kind of link that opens it: kind names it, app names the app of its
+// streams in sessions and statistics.
+type appOutput struct {
+	kind, app string
+}
+
+// iptvOutput is the playlists' for IPTV apps.
+var iptvOutput = appOutput{kind: accounts.AppLinkIPTV, app: iptvApp}
+
+// iptvStream serves a channel's stream to the IPTV app of the link (see
+// appChannelStream).
 func (h *Handler) iptvStream(w http.ResponseWriter, r *http.Request) {
-	link, user, ok := h.openIPTVLink(w, r)
+	h.appChannelStream(w, r, iptvOutput)
+}
+
+// outputChannel returns the channel id of user that out plays: one of
+// their channels for IPTV apps, one of their IPTV sources' for Stremio
+// apps (see library.Service.AppChannel).
+func (h *Handler) outputChannel(ctx context.Context, out appOutput, user accounts.User, id accounts.ID) (library.Item, error) {
+	if out.kind == accounts.AppLinkStremio {
+		if !user.LiveTv {
+			return library.Item{}, library.ErrNotFound
+		}
+		return h.Library.AppChannel(ctx, user, id)
+	}
+	channel, err := h.Library.Item(ctx, user, id)
+	if err == nil && channel.Kind != library.KindChannel {
+		err = library.ErrNotFound
+	}
+	return channel, err
+}
+
+// appChannelStream serves a channel's stream to the app of the link of out:
+// the first of its streams that plays, tried as live playback tries
+// them, as MPEG-TS, until the app leaves, the stream ends or the link no
+// longer opens it (see watchIPTVLink).
+func (h *Handler) appChannelStream(w http.ResponseWriter, r *http.Request, out appOutput) {
+	link, user, ok := h.openIPTVLink(w, r, out.kind)
 	if !ok {
 		return
 	}
@@ -575,8 +609,8 @@ func (h *Handler) iptvStream(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithCancel(playback.ForUser(r.Context(), user.ID))
 	defer cancel()
-	channel, err := h.Library.Item(ctx, user, id)
-	if err != nil || channel.Kind != library.KindChannel {
+	channel, err := h.outputChannel(ctx, out, user, id)
+	if err != nil {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -593,14 +627,14 @@ func (h *Handler) iptvStream(w http.ResponseWriter, r *http.Request) {
 	// Each stream is a playback of its own: it holds a place among the
 	// user's playbacks at once while it is sent, so that a link pasted
 	// into several apps counts each of them.
-	play := &iptvPlay{id: randomID(), session: "iptv" + randomHex(8), link: link, user: user, channel: channel,
+	play := &iptvPlay{id: randomID(), session: out.kind + randomHex(8), out: out, link: link, user: user, channel: channel,
 		address: forwarded.Client(r)}
 	counted := h.meteredDevice(w, r, play.id)
 	defer counted.release()
 	if !h.admitPlay(counted, r, user, play.id) {
 		return
 	}
-	go h.watchIPTVLink(ctx, cancel, r)
+	go h.watchIPTVLink(ctx, cancel, r, out.kind, true)
 	r = r.WithContext(ctx)
 	status := http.StatusBadGateway
 	tries := h.Accounts.Settings().VersionAttempts
@@ -703,8 +737,8 @@ func (h *Handler) iptvConversion(user accounts.User, play *iptvPlay, version lib
 func (h *Handler) sendIPTVStream(w http.ResponseWriter, r *http.Request, play *iptvPlay, version library.Version, method string,
 	send func(out io.Writer) error) (sent bool, refused int) {
 	out := &firstBytes{w: w}
-	report := plays.Report{Kind: plays.ReportStart, Device: play.id, DeviceID: "iptv-" + play.link.ID.String(), User: play.user.ID,
-		UserName: play.user.Name, App: iptvApp, DeviceName: play.link.Name, Title: playedTitle(play.channel), Method: method}
+	report := plays.Report{Kind: plays.ReportStart, Device: play.id, DeviceID: play.out.kind + "-" + play.link.ID.String(), User: play.user.ID,
+		UserName: play.user.Name, App: play.out.app, DeviceName: play.link.Name, Title: playedTitle(play.channel), Method: method}
 	if method == plays.Conversion {
 		report.Converted = plays.Converted{Video: true}
 	}
@@ -746,7 +780,7 @@ func (h *Handler) sendIPTVStream(w http.ResponseWriter, r *http.Request, play *i
 		h.Plays.Report(report)
 	}
 	if err != nil && out.started && r.Context().Err() == nil {
-		h.Logger.Warn("A channel's stream for an IPTV app stopped", "addon", version.AddonLog, "error", err)
+		h.Logger.Warn("A channel's stream for an app stopped", "app", play.out.app, "addon", version.AddonLog, "error", err)
 	}
 	if errors.Is(err, hls.ErrBusy) {
 		refused = http.StatusServiceUnavailable
@@ -754,11 +788,12 @@ func (h *Handler) sendIPTVStream(w http.ResponseWriter, r *http.Request, play *i
 	return out.started, refused
 }
 
-// iptvPlay is a stream sent to an IPTV app: id is its playback, which
+// iptvPlay is a stream sent to an app of out: id is its playback, which
 // meters it, session names its encoding.
 type iptvPlay struct {
 	id      accounts.ID
 	session string
+	out     appOutput
 	link    accounts.AppLink
 	user    accounts.User
 	channel library.Item
@@ -813,14 +848,14 @@ func (p *iptvPlays) all() []iptvPlay {
 	return all
 }
 
-// iptvSessions describes the streams sent to IPTV apps for the admin
-// dashboard, each as the device of its link playing its channel.
+// iptvSessions describes the streams sent to IPTV and Stremio apps for the
+// admin dashboard, each as the device of its link playing its channel.
 func (h *Handler) iptvSessions(ctx context.Context, plays []iptvPlay, encodings map[string][]hls.Running) []LiveSession {
 	sessions := make([]LiveSession, 0, len(plays))
 	now := h.now()
 	for _, play := range plays {
 		device := accounts.Device{ID: play.id, UserID: play.user.ID, LastActivityAt: play.lastSeen,
-			DeviceInfo: accounts.DeviceInfo{DeviceName: play.link.Name, Client: iptvApp, DeviceID: "iptv-" + play.link.ID.String(),
+			DeviceInfo: accounts.DeviceInfo{DeviceName: play.link.Name, Client: play.out.app, DeviceID: play.out.kind + "-" + play.link.ID.String(),
 				RemoteAddress: play.address}}
 		session := LiveSession{User: play.user, Device: device,
 			Playing: playback.NowPlaying{PlayState: playback.PlayState{Item: play.channel.ID, MediaSourceID: play.version.String(),

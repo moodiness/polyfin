@@ -767,6 +767,14 @@ func (s *Service) keptMeta(ctx context.Context, addon installed, metaType, id st
 		}
 		return kept, nil
 	}
+	// A read that asks no addon (see withMetasKept) takes the description
+	// kept in the database, else none.
+	if metasKept(ctx) {
+		if kept, ok := s.loadMeta(ctx, addon, key); ok {
+			return kept, nil
+		}
+		return fetched[stremio.Meta]{}, failedAt(addon, "", errNotKept)
+	}
 	if paces(ctx, addon.addon) {
 		// A description kept in the database takes no turn.
 		if kept, ok := s.loadMeta(ctx, addon, key); ok {

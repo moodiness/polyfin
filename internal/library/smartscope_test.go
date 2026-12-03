@@ -38,7 +38,7 @@ func (l *shelfLocal) Catalog(_ context.Context, _ accounts.ID, _, _ string, skip
 	return l.titles[min(skip, len(l.titles)):min(skip+100, len(l.titles))], nil
 }
 
-func (l *shelfLocal) CatalogWindow(_ context.Context, _ accounts.ID, _, _ string, start, count int) ([]stremio.Meta, error) {
+func (l *shelfLocal) CatalogWindow(_ context.Context, _ accounts.ID, _, _ string, start, count int, _ string) ([]stremio.Meta, error) {
 	l.windows.Add(1)
 	return l.titles[min(start, len(l.titles)):min(start+count, len(l.titles))], nil
 }
@@ -551,9 +551,9 @@ type heldFolder struct {
 	reached, release chan struct{}
 }
 
-func (l *heldFolder) CatalogWindow(ctx context.Context, id accounts.ID, kind, catalog string, start, count int) ([]stremio.Meta, error) {
+func (l *heldFolder) CatalogWindow(ctx context.Context, id accounts.ID, kind, catalog string, start, count int, search string) ([]stremio.Meta, error) {
 	l.mu.Lock()
-	metas, err := l.shelfLocal.CatalogWindow(ctx, id, kind, catalog, start, count)
+	metas, err := l.shelfLocal.CatalogWindow(ctx, id, kind, catalog, start, count, search)
 	l.mu.Unlock()
 	if l.armed.CompareAndSwap(true, false) {
 		close(l.reached)

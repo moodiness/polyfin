@@ -40,11 +40,32 @@ const (
 	dlnaReport = 10 * time.Second
 )
 
+// playerApp is an app whose players ask for a title's bytes without telling
+// how far they played, as DLNA devices do: its playbacks are followed by
+// the bytes they ask for (see beginDLNA), listed among the sessions and
+// counted in the statistics under its name. A Stremio app is one, through
+// its link (see stremiooutput.go).
+type playerApp struct {
+	// name names the app in sessions and statistics; prefix starts its
+	// devices' identifiers there.
+	name, prefix string
+	// marks has a title the app played past Marked played after (%)
+	// marked played, whatever Mark played what DLNA devices play says.
+	marks bool
+	// limited is the status a play past the user's playbacks at once
+	// answers.
+	limited int
+}
+
+// dlnaPlayer is DLNA devices' app.
+var dlnaPlayer = playerApp{name: dlnaApp, prefix: "dlna", limited: http.StatusServiceUnavailable}
+
 // dlnaPlay is a DLNA device's playback of a title: the requests for its
 // bytes, from the first on, until the device stops asking.
 type dlnaPlay struct {
 	// id is its play session, which names its conversion.
 	id      string
+	app     playerApp
 	device  dlna.Device
 	user    accounts.User
 	item    library.Item
@@ -67,6 +88,10 @@ type dlnaPlay struct {
 	requests int
 	// marked tells the title was marked played.
 	marked bool
+	// params are the parameters of its conversion over HLS, as
+	// PlaybackInfo's TranscodingUrl gives them, once its first request
+	// chose it (see stremioHLS); empty for any other.
+	params string
 }
 
 // dlnaPlays are the DLNA playbacks under way, by device and title.
@@ -129,7 +154,7 @@ func (h *Handler) followDLNA(play dlnaPlay, kind int) {
 	if h.Plays == nil {
 		return
 	}
-	h.Plays.Report(plays.Report{Kind: kind, Device: play.device.ID, User: play.user.ID, UserName: play.user.Name, App: dlnaApp,
+	h.Plays.Report(plays.Report{Kind: kind, Device: play.device.ID, User: play.user.ID, UserName: play.user.Name, App: play.app.name,
 		DeviceName: play.device.DisplayName(), Title: playedTitle(play.item), Position: play.position, PositionKnown: true,
 		Method: play.method, Converted: play.converted, Sent: h.sentSoFar(play.device.ID.String())})
 }
@@ -138,11 +163,11 @@ func (h *Handler) followDLNA(play dlnaPlay, kind int) {
 // playbacks at once.
 var errDLNALimit = errors.New("playbacks at once")
 
-// beginDLNA starts or continues the playback of a request, unless its user
-// already plays on as many devices as they may; done ends the request.
-// method is how the request is served (see plays.Methods), and converted
-// what a conversion converts.
-func (h *Handler) beginDLNA(ctx context.Context, play dlna.Play, version accounts.ID, method string, converted plays.Converted,
+// beginDLNA starts or continues the playback of a request of app, unless
+// its user already plays on as many devices as they may; done ends the
+// request. method is how the request is served (see plays.Methods), and
+// converted what a conversion converts.
+func (h *Handler) beginDLNA(ctx context.Context, play dlna.Play, app playerApp, version accounts.ID, method string, converted plays.Converted,
 	runtime time.Duration) (*dlnaPlay, func(), error) {
 	key := dlnaKey(play.Device.ID, play.Item.ID)
 	h.endStaleDLNA(play.Device.ID, key)
@@ -161,8 +186,8 @@ func (h *Handler) beginDLNA(ctx context.Context, play dlna.Play, version account
 			}
 		}
 		now := h.now()
-		current = &dlnaPlay{id: "dlna" + randomHex(16), device: play.Device, user: play.User, item: play.Item, version: version, method: method,
-			converted: converted, started: now, seen: now, runtime: runtime}
+		current = &dlnaPlay{id: "dlna" + randomHex(16), app: app, device: play.Device, user: play.User, item: play.Item, version: version,
+			method: method, converted: converted, started: now, seen: now, runtime: runtime}
 		h.dlna.mu.Lock()
 		if existing, raced := h.dlna.plays[key]; raced {
 			current = existing
@@ -193,13 +218,13 @@ func (h *Handler) beginDLNA(ctx context.Context, play dlna.Play, version account
 
 // reachedDLNA notes how far the device read a playback, reports it, and
 // marks the title played once past Marked played after (%), while Mark
-// played what DLNA devices play is on; a song's plays are its listens
-// alone.
+// played what DLNA devices play is on, or for an app that marks it
+// whatever it says; a song's plays are its listens alone.
 func (h *Handler) reachedDLNA(ctx context.Context, current *dlnaPlay, position time.Duration) {
 	settings := h.Accounts.Settings()
 	h.dlna.mu.Lock()
 	current.position = max(current.position, min(position, max(current.runtime, position)))
-	mark := settings.DLNAMarkPlayed && !listenedTo(current.item) && !current.marked && current.runtime > 0 &&
+	mark := (settings.DLNAMarkPlayed || current.app.marks) && !listenedTo(current.item) && !current.marked && current.runtime > 0 &&
 		userdata.Thresholds{Resume: settings.ResumePercent, Played: settings.PlayedPercent}.Reaches(current.position, current.runtime)
 	if mark {
 		current.marked = true
@@ -383,26 +408,63 @@ type dlnaChosen struct {
 	request playbackInfoRequest
 }
 
-// chooseDLNA chooses the version a DLNA device plays and how, as
-// PlaybackInfo chooses for an app (see planGuest). It answers the request
+// onlyVersion names the one version a play plays, among versions, the
+// versions it is offered from: a Stremio app's stream, among the
+// versions of Polyfin's own sources (see stremiooutput.go).
+type onlyVersion struct {
+	versions []library.Version
+	version  accounts.ID
+}
+
+// onlyConversion reads the conversion of a play of one of only's
+// versions, as remuxFor does, for an app that offers Polyfin's own
+// versions alone: it lists no title subtitle file, as the decision
+// counted none, so no subtitle addon is asked while the app waits, and
+// a source that fails for good goes on from only's versions, never
+// another addon's.
+func (h *Handler) onlyConversion(w http.ResponseWriter, r *http.Request, user accounts.User, item, version accounts.ID, session string, only *onlyVersion) (remuxRequest, bool) {
+	req, ok := h.remuxFor(w, r, user, item, version, session, &titleSubtitles{})
+	if ok {
+		req.remux.Alternates = func(context.Context) []library.Version { return only.versions }
+	}
+	return req, ok
+}
+
+// chooseDLNA chooses the version a DLNA device plays for request and how,
+// as PlaybackInfo chooses for an app (see planGuest): the one only names
+// when set, else one of those a playback lists. It answers the request
 // itself when nothing plays.
-func (h *Handler) chooseDLNA(w http.ResponseWriter, r *http.Request, play dlna.Play) (dlnaChosen, bool) {
+func (h *Handler) chooseDLNA(w http.ResponseWriter, r *http.Request, play dlna.Play, request playbackInfoRequest, only *onlyVersion) (dlnaChosen, bool) {
 	ctx := r.Context()
-	request := h.dlnaRequest(play.User, play.Profile, play.Converted)
-	p, complete, err := h.playableToPlay(ctx, play.User, play.Item, play.Item.ID, "")
-	if err != nil {
-		w.WriteHeader(http.StatusNotFound)
-		return dlnaChosen{}, false
+	var p playable
+	complete := true
+	if only != nil {
+		p = playable{item: play.Item, tracks: h.titleTracks(ctx, play.User, play.Item)}
+		h.offer(ctx, play.User, &p, only.versions)
+	} else {
+		var err error
+		if p, complete, err = h.playableToPlay(ctx, play.User, play.Item, play.Item.ID, ""); err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			return dlnaChosen{}, false
+		}
 	}
 	settings := h.Accounts.Settings()
 	candidatesOf := func(versions []library.Version) candidates {
-		c := candidates{order: make([]int, len(versions)), analyzed: settings.VersionAttempts, named: -1}
-		for i := range versions {
-			c.order[i] = i
+		c := candidates{analyzed: settings.VersionAttempts, named: -1}
+		for i, version := range versions {
+			if only == nil || version.ID == only.version {
+				c.order = append(c.order, i)
+			}
 		}
 		return c
 	}
-	choice := h.choose(r, play.User, p, play.Item.ID, request, candidatesOf(p.versions), settings.PreferDirectPlay)
+	c := candidatesOf(p.versions)
+	if len(c.order) == 0 && only != nil {
+		// The version named failed lately, or is no longer offered.
+		w.WriteHeader(http.StatusNotFound)
+		return dlnaChosen{}, false
+	}
+	choice := h.choose(r, play.User, p, play.Item.ID, request, c, settings.PreferDirectPlay)
 	if choice.decided == nil && !complete && ctx.Err() == nil {
 		versions, err := h.Library.Versions(ctx, play.User, play.Item.ID)
 		if err != nil {
@@ -425,11 +487,19 @@ func (h *Handler) chooseDLNA(w http.ResponseWriter, r *http.Request, play dlna.P
 	return dlnaChosen{p: p, chosen: *choice.decided, request: request}, true
 }
 
-// playDLNAVideo serves a movie or an episode: the file as it is, with byte
-// ranges, when the device's profile takes it, else converted to MPEG-TS
-// from the time the device asks.
+// playDLNAVideo serves a movie or an episode to a DLNA device: the file as
+// it is, with byte ranges, when the device's profile takes it, else
+// converted to MPEG-TS from the time the device asks.
 func (h *Handler) playDLNAVideo(w http.ResponseWriter, r *http.Request, play dlna.Play) {
-	choice, ok := h.chooseDLNA(w, r, play)
+	h.playVideo(w, r, play, dlnaPlayer, h.dlnaRequest(play.User, play.Profile, play.Converted), nil)
+}
+
+// playVideo serves a movie or an episode to a player of app, as request
+// has it played (see chooseDLNA), of the versions only gives when set: the
+// file as it is, with byte ranges, when request takes it, else converted
+// to MPEG-TS from the time the device asks.
+func (h *Handler) playVideo(w http.ResponseWriter, r *http.Request, play dlna.Play, app playerApp, request playbackInfoRequest, only *onlyVersion) {
+	choice, ok := h.chooseDLNA(w, r, play, request, only)
 	if !ok {
 		return
 	}
@@ -438,9 +508,9 @@ func (h *Handler) playDLNAVideo(w http.ResponseWriter, r *http.Request, play dln
 	// runs: the reports' play session is not one an app opened.
 	method, converted := dlnaMethod(chosen.decision)
 	runtime := cmpDuration(chosen.analysis.Duration, play.Item.Runtime)
-	current, done, err := h.beginDLNA(r.Context(), play, chosen.version.ID, method, converted, runtime)
+	current, done, err := h.beginDLNA(r.Context(), play, app, chosen.version.ID, method, converted, runtime)
 	if errors.Is(err, errDLNALimit) {
-		w.WriteHeader(http.StatusServiceUnavailable)
+		w.WriteHeader(app.limited)
 		return
 	}
 	if err != nil {
@@ -455,12 +525,12 @@ func (h *Handler) playDLNAVideo(w http.ResponseWriter, r *http.Request, play dln
 		resource.MimeType, resource.OrgPn = play.Profile.MimeType("Video", container, cmpOr(mimeTypes[container], "application/octet-stream"))
 		header.Set("ContentFeatures.DLNA.ORG", dlna.ContentFeatures(resource))
 		size := chosen.analysis.Size
-		counter := &sentCounter{ResponseWriter: w, plays: h.dlna, play: current}
+		counter := &sentCounter{ResponseWriter: w, ctx: r.Context(), plays: h.dlna, play: current}
 		stop := h.reportWhile(r.Context(), current, func() time.Duration { return fraction(h.dlna.sent(current), size, runtime) })
 		err := h.Playback.Serve(counter, r, chosen.version, playback.Delivery{Relay: true, ContentType: resource.MimeType})
 		stop()
 		if err != nil && r.Context().Err() == nil {
-			h.Logger.Warn("A DLNA device's file could not be served", "addon", chosen.version.AddonLog, "error", err)
+			h.Logger.Warn("A player's file could not be served", "app", app.name, "addon", chosen.version.AddonLog, "error", err)
 		}
 		h.reachedDLNA(r.Context(), current, fraction(h.dlna.sent(current), size, runtime))
 		return
@@ -470,8 +540,7 @@ func (h *Handler) playDLNAVideo(w http.ResponseWriter, r *http.Request, play dln
 		// time asked.
 		request := choice.request
 		request.EnableDirectPlay = new(false)
-		retry, ok := h.chooseDLNA(w, r, dlna.Play{Device: play.Device, User: play.User, Item: play.Item, Profile: play.Profile, Converted: true,
-			Start: play.Start, Seek: play.Seek})
+		retry, ok := h.chooseDLNA(w, r, play, request, only)
 		if !ok {
 			return
 		}
@@ -490,7 +559,12 @@ func (h *Handler) playDLNAVideo(w http.ResponseWriter, r *http.Request, play dln
 	}
 	paramsRequest := r.Clone(r.Context())
 	paramsRequest.URL = &url.URL{Path: r.URL.Path, RawQuery: params}
-	remux, ok := h.remuxFor(w, paramsRequest, play.User, play.Item.ID, chosen.version.ID, current.id)
+	var remux remuxRequest
+	if only != nil {
+		remux, ok = h.onlyConversion(w, paramsRequest, play.User, play.Item.ID, chosen.version.ID, current.id, only)
+	} else {
+		remux, ok = h.remuxFor(w, paramsRequest, play.User, play.Item.ID, chosen.version.ID, current.id, nil)
+	}
 	if !ok {
 		return
 	}
@@ -517,7 +591,7 @@ func (h *Handler) playDLNAVideo(w http.ResponseWriter, r *http.Request, play dln
 	case errors.Is(err, hls.ErrBusy):
 		w.WriteHeader(http.StatusServiceUnavailable)
 	case err != nil && r.Context().Err() == nil && !errors.Is(err, hls.ErrStopped):
-		h.Logger.Warn("A DLNA device's conversion failed", "addon", chosen.version.AddonLog, "error", err)
+		h.Logger.Warn("A player's conversion failed", "app", app.name, "addon", chosen.version.AddonLog, "error", err)
 	}
 }
 
@@ -604,6 +678,9 @@ func (d *dlnaPlays) sent(play *dlnaPlay) int64 {
 // from where its Content-Range starts, else from the file's start.
 type sentCounter struct {
 	http.ResponseWriter
+	// ctx is the request's: once it ends, as a revoked link ends it,
+	// nothing more is written.
+	ctx   context.Context
 	plays *dlnaPlays
 	play  *dlnaPlay
 	// offset is where the next byte written is in the file, once the
@@ -623,6 +700,9 @@ func (c *sentCounter) WriteHeader(status int) {
 }
 
 func (c *sentCounter) Write(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
 	if !c.wroteHeader {
 		c.WriteHeader(http.StatusOK)
 	}
@@ -676,7 +756,7 @@ func (h *Handler) playDLNASong(w http.ResponseWriter, r *http.Request, play dlna
 		}
 		method, converted = plays.Conversion, plays.Converted{Audio: true}
 	}
-	current, done, err := h.beginDLNA(ctx, play, version.ID, method, converted, play.Item.Runtime)
+	current, done, err := h.beginDLNA(ctx, play, dlnaPlayer, version.ID, method, converted, play.Item.Runtime)
 	if errors.Is(err, errDLNALimit) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -690,7 +770,7 @@ func (h *Handler) playDLNASong(w http.ResponseWriter, r *http.Request, play dlna
 	if asIs {
 		mime := audioMime(version.Audio.Container)
 		header.Set("ContentFeatures.DLNA.ORG", dlna.ContentFeatures(dlna.Resource{}))
-		counter := &sentCounter{ResponseWriter: w, plays: h.dlna, play: current}
+		counter := &sentCounter{ResponseWriter: w, ctx: r.Context(), plays: h.dlna, play: current}
 		err := h.Playback.Serve(counter, r, version, playback.Delivery{Relay: true, ContentType: mime})
 		if err != nil && ctx.Err() == nil {
 			h.Logger.Warn("A DLNA device's song could not be served", "error", err)
@@ -734,7 +814,7 @@ func (h *Handler) playDLNAChannel(w http.ResponseWriter, r *http.Request, play d
 		w.WriteHeader(http.StatusUnsupportedMediaType)
 		return
 	}
-	current, done, err := h.beginDLNA(ctx, play, version.ID, plays.DirectStream, plays.Converted{}, 0)
+	current, done, err := h.beginDLNA(ctx, play, dlnaPlayer, version.ID, plays.DirectStream, plays.Converted{}, 0)
 	if errors.Is(err, errDLNALimit) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -901,11 +981,12 @@ func dlnaPlayMethod(method string) string {
 	return "Transcode"
 }
 
-// dlnaDevice is a DLNA playback's device as sessions describe devices.
+// dlnaDevice is the device of a playback a player app follows (see
+// playerApp), as sessions describe devices.
 func dlnaDevice(play dlnaPlay) accounts.Device {
 	return accounts.Device{ID: play.device.ID, UserID: play.user.ID, LastActivityAt: play.seen,
-		DeviceInfo: accounts.DeviceInfo{DeviceName: play.device.DisplayName(), Client: dlnaApp, DeviceID: "dlna-" + play.device.ID.String(),
-			RemoteAddress: play.device.Address}}
+		DeviceInfo: accounts.DeviceInfo{DeviceName: play.device.DisplayName(), Client: play.app.name,
+			DeviceID: play.app.prefix + "-" + play.device.ID.String(), RemoteAddress: play.device.Address}}
 }
 
 // dlnaSessionInfos describes user's DLNA playbacks as /Sessions does:

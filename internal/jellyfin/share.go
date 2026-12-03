@@ -698,7 +698,7 @@ func (h *Handler) guestRemuxer(play guestPlay, sharer accounts.User) remuxer {
 	return func(w http.ResponseWriter, r *http.Request) (remuxRequest, bool) {
 		params := r.Clone(r.Context())
 		params.URL = &url.URL{Path: r.URL.Path, RawQuery: play.params}
-		req, ok := h.remuxFor(w, params, shareUser(sharer), play.item.ID, play.version, play.id)
+		req, ok := h.remuxFor(w, params, shareUser(sharer), play.item.ID, play.version, play.id, nil)
 		req.uris, req.renditions = "", true
 		return req, ok
 	}
