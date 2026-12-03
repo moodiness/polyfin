@@ -432,7 +432,8 @@ func (s *Service) recordPart(ctx context.Context, t Timer, recording accounts.ID
 	if user.Refused(s.now()) || !user.LiveTv {
 		return errors.New("the user who made the timer may not watch Live TV")
 	}
-	versions, err := s.guide.Versions(ctx, user, t.Channel)
+	// A channel whose Show in apps is off still records.
+	versions, err := s.guide.Versions(library.ForRecordings(ctx), user, t.Channel)
 	if err != nil {
 		return err
 	}
@@ -675,7 +676,13 @@ func (s *Service) refreshSeries(ctx context.Context, st SeriesTimer) {
 		return
 	}
 	now := s.now()
-	programs, err := s.guide.Programs(ctx, user, now, now.Add(guideReach))
+	// A series bound to its channel records there even when apps do not
+	// list it; one on any channel takes the channels apps list.
+	read := ctx
+	if !st.RecordAnyChannel {
+		read = library.ForRecordings(ctx)
+	}
+	programs, err := s.guide.Programs(read, user, now, now.Add(guideReach))
 	if err != nil {
 		if ctx.Err() == nil {
 			s.logger.Warn("The guide could not be read for a series timer", "error", err)

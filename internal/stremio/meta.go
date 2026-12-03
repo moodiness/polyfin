@@ -185,11 +185,19 @@ type Meta struct {
 	// channel in XMLTV guides; GuideNumber is a tuner's number of the
 	// channel ("5.1"), which it shows and which guide channels may be
 	// named by; ChannelGroup is the key of the line-up category it shows
-	// in, which refreshes keep. Addons never send them.
-	ChannelNumber int    `json:"-"`
-	GuideID       string `json:"-"`
-	GuideNumber   string `json:"-"`
-	ChannelGroup  string `json:"-"`
+	// in, which refreshes keep, and ChannelGroupName that category's name.
+	// A channel of the channel groups an administrator made shows them as
+	// its genres, and GroupRank is its place among the groups' channels,
+	// from 1, 0 for one in no group; Hidden leaves it out of what apps
+	// list, while it still plays for its recordings. Addons never send
+	// them.
+	ChannelNumber    int    `json:"-"`
+	GuideID          string `json:"-"`
+	GuideNumber      string `json:"-"`
+	ChannelGroup     string `json:"-"`
+	ChannelGroupName string `json:"-"`
+	GroupRank        int    `json:"-"`
+	Hidden           bool   `json:"-"`
 	// Added is when a title of Polyfin's own IPTV sources and local
 	// folders was added, as their catalogs sort it: the date an IPTV
 	// provider gives, a local folder's files' dates. Addons never send it.

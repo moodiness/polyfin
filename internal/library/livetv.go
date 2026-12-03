@@ -133,7 +133,8 @@ func (s *Service) guideIcon(ctx context.Context, channel accounts.ID) (string, e
 // their channel rule shows it: players ask for it with every segment,
 // which must not list the catalogs again. An IPTV source answers at once
 // whether it still shows the channel, and in which category: its groups
-// may have been chosen since.
+// may have been chosen since. A channel whose Show in apps is off is
+// found for the recordings only (see ForRecordings).
 func (s *Service) channel(ctx context.Context, v view, r record) (Item, error) {
 	if item, ok := v.virtualChannel(r); ok {
 		return item, nil
@@ -148,7 +149,7 @@ func (s *Service) channel(ctx context.Context, v view, r record) (Item, error) {
 	var group string
 	if src.addon.addon.IPTV() {
 		current, err := s.fetchMeta(ctx, src.addon, r.CatalogType, r.Meta.ID)
-		if errors.Is(err, stremio.ErrNotFound) {
+		if errors.Is(err, stremio.ErrNotFound) || err == nil && current.Hidden && !forRecordings(ctx) {
 			return Item{}, ErrNotFound
 		} else if err != nil {
 			return Item{}, err

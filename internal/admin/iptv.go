@@ -433,6 +433,13 @@ type channelJSON struct {
 	// NeedsDRM tells a channel left out of apps because every one of its
 	// enabled streams names a DRM Polyfin does not support.
 	NeedsDRM bool `json:"needsDrm"`
+	// ShowInApps is off for a channel left out of apps that still records.
+	ShowInApps bool `json:"showInApps"`
+	// Groups names the channel groups that hold the channel; InNoGroup
+	// tells one of the server's that none holds while the channels of no
+	// group are left out of apps.
+	Groups    []string `json:"groups"`
+	InNoGroup bool     `json:"inNoGroup"`
 }
 
 type channelCategoryJSON struct {
@@ -474,7 +481,11 @@ func newChannelJSON(c iptv.Channel) channelJSON {
 	result := channelJSON{ID: c.ID.String(), Name: c.Name, ProviderName: c.ProviderName, Renamed: c.Renamed, Logo: c.Logo,
 		ProviderLogo: c.ProviderLogo, Description: c.Description, Category: channelCategoryJSON{ID: c.Category.String(), Name: c.CategoryName},
 		ProviderCategoryID: c.ProviderCategory.String(), Moved: c.Moved, Enabled: c.Enabled, Shown: c.Shown, FixedNumber: c.FixedNumber,
-		GuideID: c.GuideID, Streams: make([]lineupStreamJSON, 0, len(c.Streams)), ArchiveDays: c.ArchiveDays, NeedsDRM: c.NeedsDRM}
+		GuideID: c.GuideID, Streams: make([]lineupStreamJSON, 0, len(c.Streams)), ArchiveDays: c.ArchiveDays, NeedsDRM: c.NeedsDRM,
+		ShowInApps: c.ShowInApps, Groups: c.Groups, InNoGroup: c.InNoGroup}
+	if result.Groups == nil {
+		result.Groups = []string{}
+	}
 	if c.ProviderNumber != nil {
 		result.ProviderNumber = new(cmp.Or(c.GuideNumber, strconv.Itoa(*c.ProviderNumber)))
 	}
@@ -611,6 +622,7 @@ func (h *handler) updateChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Enabled     *bool           `json:"enabled"`
+		ShowInApps  *bool           `json:"showInApps"`
 		Name        json.RawMessage `json:"name"`
 		Logo        json.RawMessage `json:"logo"`
 		Description *string         `json:"description"`
@@ -620,7 +632,7 @@ func (h *handler) updateChannel(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	changes := iptv.ChannelChanges{Enabled: body.Enabled, Description: body.Description}
+	changes := iptv.ChannelChanges{Enabled: body.Enabled, Description: body.Description, ShowInApps: body.ShowInApps}
 	if changes.Name, ok = nullable[string](body.Name); !ok {
 		writeError(w, http.StatusBadRequest, "invalid_channel_name")
 		return
@@ -685,6 +697,7 @@ func (h *handler) bulkChannels(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Enabled    *bool    `json:"enabled"`
+		ShowInApps *bool    `json:"showInApps"`
 		DryRun     bool     `json:"dryRun"`
 		IDs        []string `json:"ids"`
 		Category   *string  `json:"category"`
@@ -694,11 +707,11 @@ func (h *handler) bulkChannels(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	if body.Enabled == nil {
+	if (body.Enabled == nil) == (body.ShowInApps == nil) {
 		writeError(w, http.StatusBadRequest, "invalid_bulk")
 		return
 	}
-	bulk := iptv.Bulk{Enabled: *body.Enabled, DryRun: body.DryRun, Q: body.Q}
+	bulk := iptv.Bulk{Enabled: body.Enabled != nil && *body.Enabled, ShowInApps: body.ShowInApps, DryRun: body.DryRun, Q: body.Q}
 	if bulk.IDs, ok = idList(w, body.IDs, "invalid_bulk"); !ok {
 		return
 	}

@@ -28,6 +28,7 @@ github.com/moodiness/polyfin/internal/backup TestARestoreFromBeforeStremioLinksI
 github.com/moodiness/polyfin/internal/backup TestAStatementInABackupIsNotRun # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestAStatementInABackupSentFromTheSetupPageIsNotRun # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestRestoresBringPrerollsBack # waits its turn to restore a database, then restores two
+github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeChannelGroupsShowsEveryChannel # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestAStatementInABackupOfADestinationIsNotRun # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoredDatabaseIsTheOneBackedUp # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeQualityBadgesDrawsNone # waits its turn to restore a database, then restores one
