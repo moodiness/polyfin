@@ -313,8 +313,20 @@ type Channel struct {
 	// NeedsDRM tells a channel left out of apps because every one of its
 	// enabled streams names a DRM Polyfin does not support (see shownSQL).
 	NeedsDRM bool
+	// ShowInApps is off for a channel left out of apps while it still
+	// plays for its recordings (see channelgroups.go).
+	ShowInApps bool
+	// Groups names the channel groups that hold the channel, in order;
+	// InNoGroup tells a channel of the server's that none holds while
+	// the channels of no group are left out of apps.
+	Groups    []string
+	InNoGroup bool
 
 	key string
+	// listed tells a channel the source's live TV catalog lists, and
+	// meta is it as rules match it (see scanMeta), for those only.
+	listed bool
+	meta   stremio.Meta
 }
 
 // ChannelFilter narrows a channel listing.
@@ -327,9 +339,10 @@ type ChannelFilter struct {
 
 const channelQuery = `SELECT l.id, l.item_id, coalesce(l.name, l.provider_name), l.provider_name, l.name IS NOT NULL,
 	coalesce(l.logo, l.provider_logo), l.provider_logo, l.description, c.id, coalesce(c.name, c.provider_name), l.category_id,
-	l.moved_to IS NOT NULL, l.enabled, ` + shownSQL + `,
+	l.moved_to IS NOT NULL, l.enabled, ` + shownSQL + `, l.show_in_apps,
 	coalesce(l.number, CASE WHEN i.numbering = 'provider' THEN l.provider_number END), l.provider_number, l.number, l.provider_guide_number, l.guide_id,
-	m.manual, m.guide_id, m.xmltv_id, coalesce(gc.names[1], ''), coalesce(` + archiveSQL + `, 0), count(*) OVER ()
+	m.manual, m.guide_id, m.xmltv_id, coalesce(gc.names[1], ''), coalesce(` + archiveSQL + `, 0), c.key,
+	CASE WHEN l.number IS NULL AND i.numbering = 'provider' THEN l.provider_guide_number ELSE '' END, i.live_tv, count(*) OVER ()
 	` + channelJoins + `
 	LEFT JOIN live_guide_maps m ON m.addon_id = l.addon_id AND m.catalog_type = 'tv' AND m.catalog_id = '` + catalogID + `' AND m.channel_id = l.item_id
 	LEFT JOIN live_guides g ON g.id = m.guide_id
@@ -352,14 +365,22 @@ func (s *Service) channels(ctx context.Context, source accounts.ID, filter strin
 		var manual *bool
 		var guide *accounts.ID
 		var xmltvID *string
-		var mappedName string
+		var mappedName, group, guideNumber string
+		var live bool
 		if err := row.Scan(&c.key, &c.ID, &c.Name, &c.ProviderName, &c.Renamed, &c.Logo, &c.ProviderLogo, &c.Description, &c.Category,
-			&c.CategoryName, &c.ProviderCategory, &c.Moved, &c.Enabled, &c.Shown, &c.Number, &c.ProviderNumber, &c.FixedNumber, &c.GuideNumber, &c.GuideID,
-			&manual, &guide, &xmltvID, &mappedName, &c.ArchiveDays, &total); err != nil {
+			&c.CategoryName, &c.ProviderCategory, &c.Moved, &c.Enabled, &c.Shown, &c.ShowInApps, &c.Number, &c.ProviderNumber, &c.FixedNumber, &c.GuideNumber, &c.GuideID,
+			&manual, &guide, &xmltvID, &mappedName, &c.ArchiveDays, &group, &guideNumber, &live, &total); err != nil {
 			return Channel{}, err
 		}
 		if manual != nil {
 			c.Mapping = &Mapping{Guide: guide, GuideChannel: xmltvID, GuideChannelName: mappedName, Manual: *manual}
+		}
+		if c.listed = live && c.Shown; c.listed {
+			c.meta = stremio.Meta{ID: prefix(source) + c.key, Name: c.Name, GuideID: c.GuideID, GuideNumber: guideNumber, ChannelGroup: group,
+				ChannelGroupName: c.CategoryName}
+			if c.Number != nil {
+				c.meta.ChannelNumber = *c.Number
+			}
 		}
 		return c, nil
 	})
@@ -409,14 +430,15 @@ func (s *Service) channels(ctx context.Context, source accounts.ID, filter strin
 		c := &channels[i]
 		c.NeedsDRM = slices.ContainsFunc(c.Streams, func(s Stream) bool { return s.Enabled }) &&
 			!slices.ContainsFunc(c.Streams, func(s Stream) bool { return s.Enabled && s.DRM == "" })
+		c.Groups = []string{}
 	}
-	return total, channels, nil
+	return total, channels, s.channelGroupsOf(ctx, source, channels)
 }
 
 // ListChannels lists a line-up's channels in order, narrowed by filter:
-// its category, whether enabled, shown, mapped or with an archive, and q
-// in the shown name, the provider name or the guide identifier. It
-// reports how many match.
+// its category, whether enabled, shown in apps (by its state and Show in
+// apps), mapped or with an archive, and q in the shown name, the provider
+// name or the guide identifier. It reports how many match.
 func (s *Service) ListChannels(ctx context.Context, scope addons.Scope, source accounts.ID, f ChannelFilter) (int, []Channel, error) {
 	if err := s.owned(ctx, scope, source); err != nil {
 		return 0, nil, err
@@ -445,7 +467,7 @@ func channelFilter(category *accounts.ID, enabled, shown, mapped *bool, q string
 		conditions = append(conditions, "l.enabled = "+arg(*enabled))
 	}
 	if shown != nil {
-		conditions = append(conditions, "("+shownSQL+") = "+arg(*shown))
+		conditions = append(conditions, "("+shownSQL+" AND l.show_in_apps) = "+arg(*shown))
 	}
 	if mapped != nil {
 		conditions = append(conditions, `EXISTS (SELECT 1 FROM live_guide_maps mm WHERE mm.addon_id = l.addon_id AND mm.catalog_type = 'tv'
@@ -481,8 +503,8 @@ func (s *Service) channel(ctx context.Context, source, id accounts.ID) (Channel,
 
 // ChannelChanges change a channel: whether it is enabled, its name and
 // logo (nil Values go back to the provider's), its description, its
-// category (nil Value goes back to its provider category) and its fixed
-// number (nil Value: none).
+// category (nil Value goes back to its provider category), its fixed
+// number (nil Value: none) and whether it shows in apps.
 type ChannelChanges struct {
 	Enabled     *bool
 	Name        *Nullable[string]
@@ -490,6 +512,7 @@ type ChannelChanges struct {
 	Description *string
 	Category    *Nullable[accounts.ID]
 	Number      *Nullable[int]
+	ShowInApps  *bool
 }
 
 // UpdateChannel changes a channel of a line-up.
@@ -509,6 +532,9 @@ func (s *Service) UpdateChannel(ctx context.Context, scope addons.Scope, source,
 	}
 	if changes.Enabled != nil {
 		set("enabled", *changes.Enabled)
+	}
+	if changes.ShowInApps != nil {
+		set("show_in_apps", *changes.ShowInApps)
 	}
 	if changes.Name != nil {
 		var value *string
@@ -648,7 +674,9 @@ func (s *Service) MoveChannel(ctx context.Context, scope addons.Scope, source, i
 // those of a category, or those whose names hold Q (at least 2
 // characters), optionally in a category. Exactly one selector is given.
 type Bulk struct {
-	Enabled    bool
+	Enabled bool
+	// ShowInApps, when set, sets Show in apps instead of Enabled.
+	ShowInApps *bool
 	DryRun     bool
 	IDs        []accounts.ID
 	Category   *accounts.ID
@@ -656,9 +684,9 @@ type Bulk struct {
 	InCategory *accounts.ID
 }
 
-// BulkChannels enables or disables the channels a bulk change selects, or,
-// for a dry run, only counts them. It reports how many matched and how
-// many changed.
+// BulkChannels enables or disables the channels a bulk change selects, or
+// turns their Show in apps on or off, or, for a dry run, only counts them.
+// It reports how many matched and how many changed.
 func (s *Service) BulkChannels(ctx context.Context, scope addons.Scope, source accounts.ID, b Bulk) (int, int, error) {
 	selectors := 0
 	if b.IDs != nil {
@@ -692,9 +720,13 @@ func (s *Service) BulkChannels(ctx context.Context, scope addons.Scope, source a
 		return matched, 0, err
 	}
 	args = append([]any{source}, args...)
-	args = append(args, b.Enabled)
-	tag, err := s.db.Exec(ctx, `UPDATE iptv_lineup u SET enabled = $`+strconv.Itoa(len(args))+` WHERE u.addon_id = $1 AND u.enabled <> $`+strconv.Itoa(len(args))+
-		` AND u.id IN (SELECT l.id`+from+`)`, args...)
+	column, value := "enabled", b.Enabled
+	if b.ShowInApps != nil {
+		column, value = "show_in_apps", *b.ShowInApps
+	}
+	args = append(args, value)
+	tag, err := s.db.Exec(ctx, `UPDATE iptv_lineup u SET `+column+` = $`+strconv.Itoa(len(args))+` WHERE u.addon_id = $1 AND u.`+column+` <> $`+
+		strconv.Itoa(len(args))+` AND u.id IN (SELECT l.id`+from+`)`, args...)
 	s.forget(source)
 	return matched, int(tag.RowsAffected()), err
 }

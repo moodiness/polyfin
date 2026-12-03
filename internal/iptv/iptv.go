@@ -96,6 +96,17 @@ type Service struct {
 	// changes, and shownAt the index of each among them, by identifier.
 	shown   map[accounts.ID][]stremio.Meta
 	shownAt map[accounts.ID]map[string]int
+	// groupDefs holds the channel groups until they change, groupGen
+	// counting their changes; arranged holds where they put the server's
+	// channels until a line-up, a group or the server's sources change,
+	// arrangeGen counting those changes; unplaced holds the channels the
+	// server's sources show as read, until their line-up changes (see
+	// channelgroups.go).
+	groupDefs  *groupSettings
+	groupGen   uint64
+	arranged   *arrangement
+	arrangeGen uint64
+	unplaced   map[accounts.ID][]stremio.Meta
 	// agents holds each source's User-Agent (see streamAgent), until its
 	// options change.
 	agents map[accounts.ID]streamAgent
@@ -194,8 +205,9 @@ func (s *Service) fetchCached(ctx context.Context, account Account, confined boo
 // whenever lists due are looked for.
 func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *slog.Logger, settings func() accounts.Settings) *Service {
 	return &Service{db: db, addons: store, client: client, logger: logger, settings: settings, now: time.Now,
-		shown: map[accounts.ID][]stremio.Meta{}, shownAt: map[accounts.ID]map[string]int{}, agents: map[accounts.ID]streamAgent{},
-		archives: map[accounts.ID]map[string]int{}, lists: map[string]cachedList{}, pacer: Hosts, described: map[accounts.ID]countedDescriptions{}}
+		shown: map[accounts.ID][]stremio.Meta{}, shownAt: map[accounts.ID]map[string]int{}, unplaced: map[accounts.ID][]stremio.Meta{},
+		agents: map[accounts.ID]streamAgent{}, archives: map[accounts.ID]map[string]int{}, lists: map[string]cachedList{}, pacer: Hosts,
+		described: map[accounts.ID]countedDescriptions{}}
 }
 
 // OnChange sets what is told, after the change, that a source's line-up
@@ -303,8 +315,9 @@ func (o Options) apply(patch *OptionsPatch) (Options, error) {
 
 // LineupCounts count a source's line-up: its categories, those enabled;
 // its channels, those enabled, those apps show (enabled, in an enabled
-// category, with an enabled stream); those mapped to a guide channel or
-// not; and those apps show that have an archive (see Archives).
+// category, with an enabled stream, Show in apps on); those mapped to a
+// guide channel or not; and those apps show that have an archive (see
+// Archives).
 type LineupCounts struct {
 	Categories, EnabledCategories            int
 	Channels, EnabledChannels, ShownChannels int
@@ -842,9 +855,32 @@ func (s *Service) ensureLineup(ctx context.Context, source accounts.ID) error {
 	return err
 }
 
-// Source describes one of the scope's IPTV sources.
+// Source describes one of the scope's IPTV sources. While the channels of
+// no group are left out, the channels it shows are those of a server's
+// source that apps list: placed by the groups, Show in apps on.
 func (s *Service) Source(ctx context.Context, scope addons.Scope, id accounts.ID) (Source, error) {
-	return s.source(ctx, scope, id)
+	source, err := s.source(ctx, scope, id)
+	if err != nil {
+		return source, err
+	}
+	settings, err := s.channelGroupSettings(ctx)
+	if err != nil || settings.ungrouped {
+		return source, err
+	}
+	a, _, _, err := s.serverChannels(ctx)
+	if err != nil {
+		return Source{}, err
+	}
+	if a != nil && a.server[id] {
+		shown := 0
+		for i := range a.lists[id] {
+			if !a.lists[id][i].Hidden {
+				shown++
+			}
+		}
+		source.Lineup.ShownChannels = shown
+	}
+	return source, nil
 }
 
 // shownSQL selects, joined as l with its category as c, the channels apps
@@ -895,8 +931,8 @@ func (s *Service) source(ctx context.Context, scope addons.Scope, id accounts.ID
 	err = s.db.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM iptv_categories WHERE addon_id = $1),
 		(SELECT count(*) FROM iptv_categories WHERE addon_id = $1 AND enabled),
-		count(*), count(*) FILTER (WHERE l.enabled), count(*) FILTER (WHERE `+shownSQL+`),
-		count(*) FILTER (WHERE m.guide_id IS NOT NULL), count(*) FILTER (WHERE `+shownSQL+` AND `+archiveSQL+` IS NOT NULL)
+		count(*), count(*) FILTER (WHERE l.enabled), count(*) FILTER (WHERE `+shownSQL+` AND l.show_in_apps),
+		count(*) FILTER (WHERE m.guide_id IS NOT NULL), count(*) FILTER (WHERE `+shownSQL+` AND l.show_in_apps AND `+archiveSQL+` IS NOT NULL)
 		FROM iptv_lineup l JOIN iptv_categories c ON c.id = coalesce(l.moved_to, l.category_id)
 		LEFT JOIN live_guide_maps m ON m.addon_id = l.addon_id AND m.catalog_type = 'tv' AND m.catalog_id = $2 AND m.channel_id = l.item_id
 		WHERE l.addon_id = $1`, id, catalogID).Scan(&n.Categories, &n.EnabledCategories, &n.Channels, &n.EnabledChannels, &n.ShownChannels, &n.Mapped,
@@ -916,7 +952,8 @@ func (s *Service) source(ctx context.Context, scope addons.Scope, id accounts.ID
 }
 
 // forget drops what is remembered of a source's channels and options,
-// and the counts of its titles described (see DescribedLately).
+// and the counts of its titles described (see DescribedLately), with
+// where the channel groups put the server's channels.
 func (s *Service) forget(source accounts.ID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -925,6 +962,7 @@ func (s *Service) forget(source accounts.ID) {
 	delete(s.agents, source)
 	delete(s.archives, source)
 	delete(s.described, source)
+	s.unarrange(source)
 }
 
 // channelColumns are what a channel's meta is made of, from l joined with
@@ -932,7 +970,7 @@ func (s *Service) forget(source accounts.ID) {
 // number shows the tuner's ("5.1") while the source keeps the provider's.
 const channelColumns = `l.id, coalesce(l.name, l.provider_name), coalesce(l.logo, l.provider_logo), l.description,
 	coalesce(c.name, c.provider_name), coalesce(l.number, CASE WHEN i.numbering = 'provider' THEN l.provider_number END, 0), l.guide_id,
-	CASE WHEN l.number IS NULL AND i.numbering = 'provider' THEN l.provider_guide_number ELSE '' END, c.key`
+	CASE WHEN l.number IS NULL AND i.numbering = 'provider' THEN l.provider_guide_number ELSE '' END, c.key, l.show_in_apps`
 
 const channelJoins = `FROM iptv_lineup l JOIN iptv_sources i ON i.addon_id = l.addon_id
 	JOIN iptv_categories c ON c.id = coalesce(l.moved_to, l.category_id)`
@@ -940,11 +978,12 @@ const channelJoins = `FROM iptv_lineup l JOIN iptv_sources i ON i.addon_id = l.a
 func scanMeta(source accounts.ID, row pgx.Row) (stremio.Meta, error) {
 	var id, name, logo, description, category, guide, guideNumber, group string
 	var number int
-	if err := row.Scan(&id, &name, &logo, &description, &category, &number, &guide, &guideNumber, &group); err != nil {
+	var show bool
+	if err := row.Scan(&id, &name, &logo, &description, &category, &number, &guide, &guideNumber, &group, &show); err != nil {
 		return stremio.Meta{}, err
 	}
 	meta := stremio.Meta{ID: prefix(source) + id, Type: "tv", Name: name, Logo: logo, Description: description, ChannelNumber: number, GuideID: guide,
-		GuideNumber: guideNumber, ChannelGroup: group}
+		GuideNumber: guideNumber, ChannelGroup: group, ChannelGroupName: category, Hidden: !show}
 	if category != "" {
 		meta.Genres = stremio.Names{category}
 	}
@@ -954,8 +993,12 @@ func scanMeta(source accounts.ID, row pgx.Row) (stremio.Meta, error) {
 // Channels lists the channels a source shows, in its line-up's order
 // (category, then channel), as its live TV catalog's entries: their
 // category is their genre, their number the fixed one, else the
-// provider's unless the source numbers by place.
+// provider's unless the source numbers by place. The channels of the
+// server's sources are placed by the channel groups, while there are some
+// (see channelgroups.go): every enabled source of the server is then read
+// at once.
 func (s *Service) Channels(ctx context.Context, source accounts.ID) ([]stremio.Meta, error) {
+	s.checkArrangement(ctx)
 	s.mu.Lock()
 	metas, ok := s.shown[source]
 	s.mu.Unlock()
@@ -965,25 +1008,41 @@ func (s *Service) Channels(ctx context.Context, source accounts.ID) ([]stremio.M
 	if err := s.ensureLineup(ctx, source); err != nil {
 		return nil, err
 	}
+	settings, err := s.channelGroupSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if settings.active() {
+		sources, _, err := s.serverSources(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(sources, func(a addons.Addon) bool { return a.ID == source }) {
+			placed, err := s.arrange(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if metas, ok := placed.lists[source]; ok {
+				return metas, nil
+			}
+		}
+	}
 	result, err, _ := s.flight.Do("channels "+source.String(), func() (any, error) {
-		rows, err := s.db.Query(ctx, "SELECT "+channelColumns+" "+channelJoins+" WHERE l.addon_id = $1 AND i.live_tv AND "+shownSQL+
-			" ORDER BY c.position, l.sort, l.id", source)
-		if err != nil {
-			return nil, err
-		}
-		metas, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (stremio.Meta, error) { return scanMeta(source, row) })
-		if err != nil {
-			return nil, err
-		}
-		if metas == nil {
-			metas = []stremio.Meta{}
-		}
-		at := make(map[string]int, len(metas))
-		for i, meta := range metas {
-			at[meta.ID] = i
+		s.mu.Lock()
+		gen := s.arrangeGen
+		metas, ok := s.unplaced[source]
+		s.mu.Unlock()
+		if !ok {
+			var err error
+			if metas, err = s.readChannels(ctx, source); err != nil {
+				return nil, err
+			}
 		}
 		s.mu.Lock()
-		s.shown[source], s.shownAt[source] = metas, at
+		if s.arrangeGen == gen {
+			s.keepShown(source, metas)
+			s.unplaced[source] = metas
+		}
 		s.mu.Unlock()
 		return metas, nil
 	})
@@ -991,6 +1050,21 @@ func (s *Service) Channels(ctx context.Context, source accounts.ID) ([]stremio.M
 		return nil, err
 	}
 	return result.([]stremio.Meta), nil
+}
+
+// readChannels reads the channels a source shows, in line-up order, as no
+// channel group places them.
+func (s *Service) readChannels(ctx context.Context, source accounts.ID) ([]stremio.Meta, error) {
+	rows, err := s.db.Query(ctx, "SELECT "+channelColumns+" "+channelJoins+" WHERE l.addon_id = $1 AND i.live_tv AND "+shownSQL+
+		" ORDER BY c.position, l.sort, l.id", source)
+	if err != nil {
+		return nil, err
+	}
+	metas, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (stremio.Meta, error) { return scanMeta(source, row) })
+	if metas == nil {
+		metas = []stremio.Meta{}
+	}
+	return metas, err
 }
 
 // MappingChannels lists every channel of a source's line-up, shown or not,
@@ -1039,7 +1113,9 @@ func (s *Service) ChannelSource(ctx context.Context, item accounts.ID) (accounts
 
 // Meta describes a channel, a movie or a series of a source by its
 // Stremio identifier, while it shows: the others play no more than they
-// are listed (see titleMeta for movies and series).
+// are listed (see titleMeta for movies and series). While the channel
+// groups place channels, a channel is found among those its source lists,
+// placed.
 func (s *Service) Meta(ctx context.Context, source accounts.ID, id string) (stremio.Meta, error) {
 	key, ok := strings.CutPrefix(id, prefix(source))
 	if !ok {
@@ -1059,6 +1135,18 @@ func (s *Service) Meta(ctx context.Context, source accounts.ID, id string) (stre
 	if listed && found {
 		return metas[at], nil
 	} else if listed {
+		return stremio.Meta{}, stremio.ErrNotFound
+	}
+	if settings, err := s.channelGroupSettings(ctx); err != nil {
+		return stremio.Meta{}, err
+	} else if settings.active() {
+		metas, err := s.Channels(ctx, source)
+		if err != nil {
+			return stremio.Meta{}, err
+		}
+		if at := slices.IndexFunc(metas, func(meta stremio.Meta) bool { return meta.ID == id }); at >= 0 {
+			return metas[at], nil
+		}
 		return stremio.Meta{}, stremio.ErrNotFound
 	}
 	meta, err := scanMeta(source, s.db.QueryRow(ctx, "SELECT "+channelColumns+" "+channelJoins+" WHERE l.addon_id = $1 AND l.id = $2 AND i.live_tv AND "+shownSQL,

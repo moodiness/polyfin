@@ -249,7 +249,7 @@ func readTimer(w http.ResponseWriter, r *http.Request, parameter string) (timerU
 // reachedChannels maps the channels of ids user reaches to their items.
 func (h *Handler) reachedChannels(ctx context.Context, user accounts.User, ids []accounts.ID) (map[accounts.ID]library.Item, error) {
 	slices.SortFunc(ids, func(a, b accounts.ID) int { return strings.Compare(a.String(), b.String()) })
-	items, err := h.Library.Items(ctx, user, slices.Compact(ids))
+	items, err := h.Library.Items(library.ForRecordings(ctx), user, slices.Compact(ids))
 	result := map[accounts.ID]library.Item{}
 	for _, item := range items {
 		if item.Kind == library.KindChannel {

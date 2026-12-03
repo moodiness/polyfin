@@ -428,7 +428,7 @@ func (s *Service) RecordingEnded(_ context.Context, ended recordings.Ended) {
 		if ended.User != nil {
 			if found, err := s.accounts.User(ctx, *ended.User); err == nil {
 				user = &found
-				if item, err := s.library.Item(ctx, found, ended.Channel); err == nil {
+				if item, err := s.library.Item(library.ForRecordings(ctx), found, ended.Channel); err == nil {
 					channel = item.Name
 				}
 			}

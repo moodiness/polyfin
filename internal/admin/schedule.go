@@ -251,7 +251,7 @@ func (h *handler) timers(w http.ResponseWriter, r *http.Request) {
 			From: t.From(), Until: t.Until(), Status: string(t.Status), Series: t.SeriesTimer != nil}
 		// The channel is named as the user who scheduled it sees it.
 		if h.Library != nil && user.ID == t.User {
-			if channel, err := h.Library.Item(r.Context(), user, t.Channel); err == nil {
+			if channel, err := h.Library.Item(library.ForRecordings(r.Context()), user, t.Channel); err == nil {
 				timer.Channel = channel.Name
 				if source, ok := iptv.SourceOfChannel(channel.StremioID); ok && h.IPTV != nil && (t.Status == recordings.StatusNew || t.Status == recordings.StatusInProgress) {
 					if limit, err := h.IPTV.Connections(r.Context(), source); err == nil && limit.Tuners && limit.Connections > 0 {

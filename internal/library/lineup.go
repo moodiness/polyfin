@@ -45,7 +45,21 @@ type lineupEntry struct {
 	stremioID string
 }
 
+// placedEntry is a channel of the catalogs as lineup orders them: out
+// while the view leaves it out, which still takes its place, and its
+// place among the channel groups' channels (see stremio.Meta.GroupRank).
+type placedEntry struct {
+	lineupEntry
+	out  bool
+	rank int
+}
+
 // lineup lists the channels of a view (see channels), describing none.
+// The channels the channel groups place come first, in their order, then
+// the others in their catalogs' order; a channel takes the number its
+// group or its source gives it, else its place. A channel whose Show in
+// apps is off is left out but keeps its place, as one the user's channel
+// rule hides, unless the listing is a recording's (see ForRecordings).
 func (s *Service) lineup(ctx context.Context, v view) *lineup {
 	l := &lineup{s: s, v: v, lists: make([][]stremio.Meta, len(v.channels))}
 	var group errgroup.Group
@@ -65,9 +79,32 @@ func (s *Service) lineup(ctx context.Context, v view) *lineup {
 	for _, metas := range l.lists {
 		total += len(metas)
 	}
+	hiding := !forRecordings(ctx)
+	// Ranks are dense from 1 among the channels the groups place.
+	maxRank := 0
+	for _, metas := range l.lists {
+		for at := range metas {
+			maxRank = max(maxRank, metas[at].GroupRank)
+		}
+	}
 	l.entries = make([]lineupEntry, 0, total)
-	seen := make(map[string]bool, total)
 	place := 0
+	// add lists a channel of the catalogs, by its place, unless out.
+	add := func(e lineupEntry, out bool) {
+		place++
+		if out {
+			return
+		}
+		if e.number <= 0 {
+			e.number = place
+		}
+		l.entries = append(l.entries, e)
+	}
+	var placed []placedEntry
+	if maxRank > 0 {
+		placed = make([]placedEntry, 0, total)
+	}
+	seen := make(map[string]bool, total)
 	for i, metas := range l.lists {
 		src := v.channels[i]
 		for at := range metas {
@@ -76,17 +113,47 @@ func (s *Service) lineup(ctx context.Context, v view) *lineup {
 				continue
 			}
 			group, _ := channelGroup(src, *meta)
-			place++
-			if !v.allowsChannel(src, group, meta.ID) {
-				continue
+			out := !v.allowsChannel(src, group, meta.ID)
+			if !out {
+				seen[meta.ID] = true
 			}
-			seen[meta.ID] = true
-			number := place
-			if meta.ChannelNumber > 0 {
-				number = meta.ChannelNumber
+			e := lineupEntry{id: itemID(channelKey(meta.ID)), src: i, at: at, number: meta.ChannelNumber, group: group, stremioID: meta.ID}
+			out = out || hiding && meta.Hidden
+			if placed == nil {
+				add(e, out)
+			} else {
+				placed = append(placed, placedEntry{lineupEntry: e, out: out, rank: meta.GroupRank})
 			}
-			l.entries = append(l.entries, lineupEntry{id: itemID(channelKey(meta.ID)), src: i, at: at, number: number, group: group,
-				stremioID: meta.ID})
+		}
+	}
+	if placed != nil {
+		// The channels of the groups by their place among them, then the
+		// others in their order. byRank holds each ranked entry's index
+		// in placed, plus one. Two entries share a rank only when the
+		// sources' lists were read across a change of the groups: the
+		// one displaced follows the ranked ones, not left out.
+		byRank := make([]int32, maxRank+1)
+		var spilled []placedEntry
+		for i, p := range placed {
+			if p.rank > 0 {
+				if j := byRank[p.rank]; j > 0 {
+					spilled = append(spilled, placed[j-1])
+				}
+				byRank[p.rank] = int32(i + 1)
+			}
+		}
+		for _, i := range byRank {
+			if i > 0 {
+				add(placed[i-1].lineupEntry, placed[i-1].out)
+			}
+		}
+		for _, p := range spilled {
+			add(p.lineupEntry, p.out)
+		}
+		for _, p := range placed {
+			if p.rank == 0 {
+				add(p.lineupEntry, p.out)
+			}
 		}
 	}
 	for at, c := range v.virtual {
@@ -95,6 +162,20 @@ func (s *Service) lineup(ctx context.Context, v view) *lineup {
 			stremioID: c.StremioID()})
 	}
 	return l
+}
+
+// recordingsKey marks the context of the recordings' listings and plays.
+type recordingsKey struct{}
+
+// ForRecordings marks ctx as the recordings': their listings and plays
+// find the channels whose Show in apps is off, which still record.
+func ForRecordings(ctx context.Context) context.Context {
+	return context.WithValue(ctx, recordingsKey{}, true)
+}
+
+func forRecordings(ctx context.Context) bool {
+	recording, _ := ctx.Value(recordingsKey{}).(bool)
+	return recording
 }
 
 // describe describes the channels at indexes of l's entries, in that

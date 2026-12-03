@@ -576,6 +576,12 @@ var phrases = map[string]i18n.Text{
 	"stremioLinkRevoked":  {"%s revoked the Stremio addon link for %s", "%s a révoqué le lien d’addon Stremio pour %s", "%s hat den Link zum Stremio-Add-on für %s widerrufen", "%s ha revocado el enlace de la extensión de Stremio para %s", "%s ha revocato il link dell’add-on Stremio per %s", "%s revogou o link do complemento Stremio para %s"},
 	"subsonicLinkMade":    {"%s made an app password for %s", "%s a créé un mot de passe d’application pour %s", "%s hat ein App-Passwort für %s erstellt", "%s ha creado una contraseña de aplicación para %s", "%s ha creato una password per app per %s", "%s criou uma senha de app para %s"},
 	"subsonicLinkRevoked": {"%s revoked the app password for %s", "%s a révoqué le mot de passe d’application pour %s", "%s hat das App-Passwort für %s widerrufen", "%s ha revocado la contraseña de aplicación para %s", "%s ha revocato la password per app per %s", "%s revogou a senha de app para %s"},
+
+	// Channel groups, each filled with the administrator's name, then the
+	// group's.
+	"channelGroupCreated": {"%s made the channel group %s", "%s a créé le groupe de chaînes %s", "%s hat die Kanalgruppe %s erstellt", "%s ha creado el grupo de canales %s", "%s ha creato il gruppo di canali %s", "%s criou o grupo de canais %s"},
+	"channelGroupChanged": {"%s changed the channel group %s", "%s a modifié le groupe de chaînes %s", "%s hat die Kanalgruppe %s geändert", "%s ha modificado el grupo de canales %s", "%s ha modificato il gruppo di canali %s", "%s alterou o grupo de canais %s"},
+	"channelGroupDeleted": {"%s deleted the channel group %s", "%s a supprimé le groupe de chaînes %s", "%s hat die Kanalgruppe %s gelöscht", "%s ha borrado el grupo de canales %s", "%s ha eliminato il gruppo di canali %s", "%s excluiu o grupo de canais %s"},
 }
 
 // cameFrom is the short overview of an entry that came from address. The
@@ -917,6 +923,24 @@ func (s *Store) PrerollRulesOrdered(ctx context.Context, administrator string) {
 // restored the database backup file.
 func (s *Store) BackupRestored(ctx context.Context, administrator, file string) {
 	s.record(ctx, Entry{name: say("backupRestored", words(administrator), words(file)), Type: "BackupRestored", Severity: Warning})
+}
+
+// ChannelGroupCreated records that administrator made the channel group
+// named group. Jellyfin has no channel groups.
+func (s *Store) ChannelGroupCreated(ctx context.Context, administrator, group string) {
+	s.record(ctx, Entry{name: say("channelGroupCreated", words(administrator), words(group)), Type: "ChannelGroupCreated"})
+}
+
+// ChannelGroupChanged records that administrator changed the channel group
+// now named group.
+func (s *Store) ChannelGroupChanged(ctx context.Context, administrator, group string) {
+	s.record(ctx, Entry{name: say("channelGroupChanged", words(administrator), words(group)), Type: "ChannelGroupChanged"})
+}
+
+// ChannelGroupDeleted records that administrator deleted the channel group
+// named group.
+func (s *Store) ChannelGroupDeleted(ctx context.Context, administrator, group string) {
+	s.record(ctx, Entry{name: say("channelGroupDeleted", words(administrator), words(group)), Type: "ChannelGroupDeleted"})
 }
 
 // BackupRestoredAtSetup records, in the database restored, that the

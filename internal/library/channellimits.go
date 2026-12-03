@@ -31,7 +31,9 @@ import (
 // a catalog read by section (see livesections.go), else by the catalog
 // alone.
 
-// channelGroup returns the key of a channel's group and its name.
+// channelGroup returns the key of a channel's group and its name: for a
+// channel of an IPTV source, its line-up category, whatever channel
+// groups show it in.
 func channelGroup(src source, meta stremio.Meta) (key, name string) {
 	prefix := channelGroupPrefix(src.addon.addon.ID.String(), src.catalog.ID)
 	genre := ""
@@ -40,7 +42,7 @@ func channelGroup(src source, meta stremio.Meta) (key, name string) {
 	}
 	switch {
 	case meta.ChannelGroup != "":
-		return prefix + meta.ChannelGroup, cmp.Or(genre, meta.ChannelGroup)
+		return prefix + meta.ChannelGroup, cmp.Or(meta.ChannelGroupName, genre, meta.ChannelGroup)
 	case genre != "":
 		return prefix + "genre:" + genre, genre
 	}
@@ -136,7 +138,8 @@ func (s *Service) ChannelChoices(ctx context.Context) ([]ChannelGroupChoice, []C
 			sources[key] = src
 		}
 	}
-	items, records := s.channels(ctx, v)
+	// Every channel, those hidden from apps included: they still record.
+	items, records := s.channels(ForRecordings(ctx), v)
 	groups := []ChannelGroupChoice{}
 	byKey := map[string]int{}
 	channels := make([]ChannelChoice, 0, len(items))
