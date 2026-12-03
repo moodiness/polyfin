@@ -952,20 +952,43 @@ const settings: typeof en = {
     criticRatingChoices: { critics: 'Voto della critica', audience: 'Voto del pubblico' },
     posterBadges: 'Badge sulle locandine',
     posterBadgesHelp:
-      'Disegna sulla locandina di un film o di una serie il suo voto a stelle, indicando IMDb quando è il voto IMDb di MDBList, i punteggi della critica e del pubblico finché è impostata una chiave API MDBList per i voti, e per una serie un nuovo episodio o una nuova stagione degli ultimi 30 giorni. Ogni app li mostra, perché fanno parte della locandina, solo con icone e numeri, per ogni lingua. Se attivato, il lettore web non mostra i voti al passaggio del puntatore. Se disattivato, le app ricevono le locandine così come sono.',
+      'Disegna sulla locandina di un film o di una serie il suo voto a stelle, indicando IMDb quando è il voto IMDb di MDBList, i punteggi della critica e del pubblico finché è impostata una chiave API MDBList per i voti, per una serie un nuovo episodio o una nuova stagione degli ultimi 30 giorni, e per un film i badge di qualità scelti più sotto. Ogni app li mostra, perché fanno parte della locandina, solo con icone, numeri e sigle di formati, per ogni lingua. Se attivato, il lettore web non mostra i voti al passaggio del puntatore. Se disattivato, le app ricevono le locandine così come sono.',
     posterBadgeSize: 'Dimensione dei badge',
     posterBadgeSizeHelp:
       'Quanto sono grandi i badge rispetto alla larghezza della locandina. Sulle schede piccole mantengono una dimensione minima, e ne entrano meno.',
     posterBadgeSizeChoices: { medium: 'Media', small: 'Piccola', large: 'Grande' },
+    posterQuality: 'Badge di qualità',
+    posterQualityHelp:
+      'Disegna lungo il fondo della locandina di un film ciò che Polyfin ha verificato in una versione che l’utente può riprodurre: 4K o 1080p, il suo HDR, e Dolby Atmos o DTS:X. Conta solo una versione analizzata da Polyfin, mai ciò che dice il suo nome, e solo come l’utente la riceve, entro il suo gruppo di qualità e la sua qualità massima. Ogni utente vede i badge della sua versione migliore. Non viene disegnato nulla finché Badge sulle locandine è disattivato, e le serie non ne mostrano.',
+    posterQualityChoices: {
+      '4k': '4K',
+      '1080p': '1080p',
+      hdr: 'HDR10, HDR10+ e HLG',
+      dolbyvision: 'Dolby Vision',
+      atmos: 'Dolby Atmos',
+      dtsx: 'DTS:X',
+    },
+    posterQualityPlace: 'Posizione dei badge di qualità',
+    posterQualityPlaceHelp: 'Dove si trovano lungo il fondo della locandina.',
+    posterQualityPlaceChoices: {
+      'bottom-left': 'In basso a sinistra',
+      'bottom-center': 'In basso al centro',
+      'bottom-right': 'In basso a destra',
+    },
+    posterQualityStyle: 'Stile dei badge di qualità',
+    posterQualityStyleHelp:
+      'Una pillola scura per ciascuno, come i voti, o una fascia scura in fondo alla locandina che li raccoglie tutti.',
+    posterQualityStyleChoices: { pills: 'Pillole', band: 'Fascia' },
     posterPreview: {
       title: 'Anteprima',
-      help: 'Titoli delle tue librerie come le app li mostrano, con la dimensione scelta, prima di salvarla, che i badge siano attivati o no.',
+      help: 'Titoli delle tue librerie come le app li mostrano, con i badge scelti, prima di salvarli, che i badge siano attivati o no. I badge di qualità sono quelli delle versioni che puoi riprodurre.',
       original: 'Così com’è',
       badged: 'Con i badge',
       card: 'Su una scheda piccola',
       another: 'Un altro titolo',
       none: 'Non è ancora noto nessun film né serie delle tue librerie: apri prima una libreria nel lettore web.',
-      nothing: 'Questo titolo non ha voti né nuovi episodi: la sua locandina non mostra badge.',
+      nothing:
+        'Questo titolo non ha voti, né nuovi episodi, né badge di qualità: la sua locandina non mostra badge.',
     },
     posterTemplate: 'Modello di indirizzo delle locandine',
     posterTemplateHelp:

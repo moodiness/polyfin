@@ -795,16 +795,23 @@ func (h *Handler) Captions(w http.ResponseWriter, r *http.Request, play dlna.Pla
 }
 
 // Art serves an item's poster as a JPEG at most width wide: its own, else
-// its series' or album's.
-func (h *Handler) Art(w http.ResponseWriter, r *http.Request, id accounts.ID, width int) {
+// its series' or album's; with the badges user is shown over it while the
+// settings draw them, as their apps show it (see badgedPrimary).
+func (h *Handler) Art(w http.ResponseWriter, r *http.Request, user accounts.User, id accounts.ID, width int) {
 	image := r.Clone(r.Context())
 	image.URL = &url.URL{Path: r.URL.Path, RawQuery: url.Values{"maxWidth": {strconv.Itoa(width)}}.Encode()}
 	image.Header.Del("If-None-Match")
 	image.SetPathValue("itemId", id.String())
 	image.SetPathValue("imageType", "Primary")
 	image.SetPathValue("imageIndex", "")
+	tag := ""
+	if h.Accounts.Settings().PosterBadges {
+		if item, err := h.Library.Item(r.Context(), user, id); err == nil {
+			tag = h.badgedPrimary(r.Context(), user, item)
+		}
+	}
 	captured := &capturedImage{header: http.Header{}, status: http.StatusOK}
-	h.taggedArtwork(captured, image, "", false, true)
+	h.taggedArtwork(captured, image, tag, false, true)
 	if captured.status != http.StatusOK || captured.body.Len() == 0 {
 		w.WriteHeader(http.StatusNotFound)
 		return

@@ -511,9 +511,14 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 	asked := map[int]bool{}
 	for i, entry := range serving {
 		// An IPTV source's or a local folder's streams are Polyfin's own:
-		// reading them asks no addon.
+		// reading them asks no addon, and a listing read them ahead (see
+		// ListingAhead).
 		if own(entry.addon) && mode != waitAll {
-			lists[i], _ = s.fetchStreams(ctx, entry.installed, entry.contentType, entry.id)
+			if streams, read := ownAhead(ctx, entry.key()); read {
+				lists[i] = streams
+			} else {
+				lists[i], _ = s.fetchStreams(ctx, entry.installed, entry.contentType, entry.id)
+			}
 			continue
 		}
 		var l list[stremio.Stream]

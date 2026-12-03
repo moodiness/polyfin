@@ -760,6 +760,12 @@ export type Settings = {
   posterBadgeSize: PosterBadgeSize
   /** The address of movies' and series' posters, with {imdb_id}, {tmdb_id}, {type} and {tmdb_type}; empty for the addons'. */
   posterTemplate: string
+  /** The quality badges drawn over movies' posters while posterBadges is on, in posterQualityBadges' order. */
+  posterQuality: PosterQualityBadge[]
+  /** Where along the poster's bottom edge the quality badges sit. */
+  posterQualityPlace: PosterQualityPlace
+  /** How the quality badges are drawn: a pill each, or a band holding them all. */
+  posterQualityStyle: PosterQualityStyle
   /** Trakt app users connect through; both its client ID and secret are needed. */
   traktClientId: string
   /** Whether the Trakt client secret is saved. */
@@ -4737,19 +4743,46 @@ export const fetchSettingsApps = async (signal?: AbortSignal) =>
 export const posterBadgeSizes = ['medium', 'small', 'large'] as const
 export type PosterBadgeSize = (typeof posterBadgeSizes)[number]
 
+/** The quality badges that may be drawn over movies' posters, in the order they are listed. */
+export const posterQualityBadges = ['4k', '1080p', 'hdr', 'dolbyvision', 'atmos', 'dtsx'] as const
+export type PosterQualityBadge = (typeof posterQualityBadges)[number]
+
+/** Where along the poster's bottom edge the quality badges sit, the default first. */
+export const posterQualityPlaces = ['bottom-left', 'bottom-center', 'bottom-right'] as const
+export type PosterQualityPlace = (typeof posterQualityPlaces)[number]
+
+/** How the quality badges are drawn, the default first. */
+export const posterQualityStyles = ['pills', 'band'] as const
+export type PosterQualityStyle = (typeof posterQualityStyles)[number]
+
+/** How the badges over posters look: their size, and the quality badges with their place and style. */
+export type PosterLook = {
+  size: PosterBadgeSize
+  quality: readonly PosterQualityBadge[]
+  qualityPlace: PosterQualityPlace
+  qualityStyle: PosterQualityStyle
+}
+
 /** A title whose poster previews the badges: the tags of its poster without and with them. */
 export type PosterPreview = { id: string; name: string; tag: string; badgedTag: string }
 
-/** Real titles of the administrator's libraries, with their posters' tags without and with badges at size. */
-export const fetchPosterPreviews = async (size: PosterBadgeSize, signal?: AbortSignal) =>
-  (
+/** Real titles of the administrator's libraries, with their posters' tags without and with badges in look. */
+export const fetchPosterPreviews = async (look: PosterLook, signal?: AbortSignal) => {
+  const query = new URLSearchParams({
+    size: look.size,
+    qualityPlace: look.qualityPlace,
+    qualityStyle: look.qualityStyle,
+  })
+  for (const badge of look.quality) query.append('quality', badge)
+  return (
     await request<{ titles: PosterPreview[] }>(
       'GET',
-      `/settings/poster-previews?size=${encodeURIComponent(size)}`,
+      `/settings/poster-previews?${query.toString()}`,
       undefined,
       signal,
     )
   ).titles
+}
 
 /** The languages the server's addons were given, which users may choose as metadata language. */
 export const fetchMetadataLanguages = async (signal?: AbortSignal) =>
@@ -7149,7 +7182,15 @@ export const queryKeys = {
   userDevices: (id: string) => ['users', id, 'devices'] as const,
   settings: ['settings'] as const,
   settingsApps: ['settings', 'apps'] as const,
-  posterPreviews: (size: PosterBadgeSize) => ['settings', 'poster-previews', size] as const,
+  posterPreviews: (look: PosterLook) =>
+    [
+      'settings',
+      'poster-previews',
+      look.size,
+      look.quality.join(','),
+      look.qualityPlace,
+      look.qualityStyle,
+    ] as const,
   parentalRatings: ['parental-ratings'] as const,
   /** Prefix of every scope: invalidating it refreshes all addons and libraries. */
   scopes: ['scopes'] as const,

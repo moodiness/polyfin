@@ -161,20 +161,24 @@ type Prober struct {
 // ffprobe reads, which the cache then fetched from the file's host.
 const probeRequest = 1 << 20
 
-// Probe analyzes the source at url, which ffprobe reads over HTTP. A PQ
-// video track's mastering display is known only when its container tells
-// it: reading its first frame (see MasteringDisplay) is left to the Intel
-// GPUs that need it. A file is read probeRequest bytes a request; a
-// playlist or a manifest, whose segments are files of their own, as each
-// asks.
+// Probe analyzes the source at url, which ffprobe reads over HTTP, and
+// the first frame of its first video track when that is PQ without
+// Dolby Vision (see readFirstFrame). A file is read probeRequest bytes a
+// request; a playlist or a manifest, whose segments are files of their
+// own, as each asks.
 func (p Prober) Probe(ctx context.Context, url string) (Analysis, error) {
-	// Enough to find every track of a remote file without reading far.
-	options := []string{"-probesize", "20M", "-analyzeduration", "10M"}
+	var requests []string
 	if p.Reads == File {
 		size := strconv.Itoa(probeRequest)
-		options = append(options, "-initial_request_size", size, "-request_size", size)
+		requests = []string{"-initial_request_size", size, "-request_size", size}
 	}
-	return p.probe(ctx, url, options...)
+	// Enough to find every track of a remote file without reading far.
+	analysis, err := p.probe(ctx, url, slices.Concat([]string{"-probesize", "20M", "-analyzeduration", "10M"}, requests)...)
+	if err != nil {
+		return Analysis{}, err
+	}
+	p.readFirstFrame(ctx, Input{Path: url}, &analysis, requests...)
+	return analysis, nil
 }
 
 // Input is what FFmpeg and ffprobe read a version from when it is not one
@@ -224,11 +228,43 @@ func (p Prober) ProbeInput(ctx context.Context, in Input) (Analysis, error) {
 	if err != nil {
 		return Analysis{}, err
 	}
-	return Parse(data)
+	analysis, err := Parse(data)
+	if err != nil {
+		return Analysis{}, err
+	}
+	p.readFirstFrame(ctx, in, &analysis)
+	return analysis, nil
+}
+
+// readFirstFrame completes analysis, of the source in, with what the
+// first frame of its first video track tells when that track is PQ and
+// not Dolby Vision: whether it carries HDR10+ dynamic metadata, which
+// FFmpeg tells in frames only, and, unless its container told it, its
+// mastering display. ffprobe reads that frame as MasteringDisplay does,
+// with options for opening the source. A frame that cannot be read leaves
+// the analysis as the container told it.
+func (p Prober) readFirstFrame(ctx context.Context, in Input, analysis *Analysis, options ...string) {
+	i := slices.IndexFunc(analysis.Streams, func(s Stream) bool { return s.Type == "video" && !s.AttachedPicture })
+	if i < 0 {
+		return
+	}
+	stream := &analysis.Streams[i]
+	if stream.ColorTransfer != "smpte2084" || stream.DolbyVision != nil || stream.HDR10Plus {
+		return
+	}
+	types, err := p.firstFrameSideData(ctx, in, stream.Index, options...)
+	if err != nil {
+		return
+	}
+	stream.HDR10Plus = slices.Contains(types, hdr10PlusType)
+	if stream.MasteringDisplay == nil {
+		stream.MasteringDisplay = new(slices.Contains(types, masteringDisplayType))
+	}
 }
 
 // NeedsMasteringProbe reports whether stream is a PQ video track whose
-// mastering display is not known yet.
+// mastering display is not known yet: one an analysis made before
+// Polyfin read first frames did not learn, or not the first video track.
 func NeedsMasteringProbe(stream Stream) bool {
 	return stream.Type == "video" && !stream.AttachedPicture && stream.ColorTransfer == "smpte2084" && stream.MasteringDisplay == nil
 }
@@ -236,16 +272,26 @@ func NeedsMasteringProbe(stream Stream) bool {
 // MasteringDisplay reports whether the first frame of the video track at
 // index in the source in carries the mastering display metadata of HDR10:
 // from the video's own SEI, or from its container, which FFmpeg's decoder
-// passes on to every frame. ffprobe opens the source as Probe does a URL,
-// or ProbeInput an input of its own, then reads that track's first packet
-// and decodes its frame.
+// passes on to every frame (see firstFrameSideData).
 func (p Prober) MasteringDisplay(ctx context.Context, in Input, index int) (bool, error) {
-	// A file over HTTP is read again when the connection drops.
-	remote := strings.Contains(in.Path, "://")
-	data, err := p.run(ctx, in, remote, slices.Concat(in.Args(), []string{"-select_streams", strconv.Itoa(index), "-show_frames",
-		"-read_intervals", "%+#1", "-show_entries", "frame=stream_index:frame_side_data=side_data_type"})...)
+	types, err := p.firstFrameSideData(ctx, in, index)
 	if err != nil {
 		return false, err
+	}
+	return slices.Contains(types, masteringDisplayType), nil
+}
+
+// firstFrameSideData lists the types of the side data of the first frame
+// of the video track at index in the source in. ffprobe opens the source
+// as Probe does a URL, with options, or ProbeInput an input of its own,
+// then reads that track's first packet and decodes its frame.
+func (p Prober) firstFrameSideData(ctx context.Context, in Input, index int, options ...string) ([]string, error) {
+	// A file over HTTP is read again when the connection drops.
+	remote := strings.Contains(in.Path, "://")
+	data, err := p.run(ctx, in, remote, slices.Concat(in.Args(), options, []string{"-select_streams", strconv.Itoa(index), "-show_frames",
+		"-read_intervals", "%+#1", "-show_entries", "frame=stream_index:frame_side_data=side_data_type"})...)
+	if err != nil {
+		return nil, err
 	}
 	var frames struct {
 		Frames []struct {
@@ -253,12 +299,16 @@ func (p Prober) MasteringDisplay(ctx context.Context, in Input, index int) (bool
 		} `json:"frames"`
 	}
 	if err := json.Unmarshal(data, &frames); err != nil {
-		return false, err
+		return nil, err
 	}
 	if len(frames.Frames) == 0 {
-		return false, fmt.Errorf("%w: no frame of track %d", ErrNotMedia, index)
+		return nil, fmt.Errorf("%w: no frame of track %d", ErrNotMedia, index)
 	}
-	return slices.ContainsFunc(frames.Frames[0].SideData, func(s sideData) bool { return s.Type == masteringDisplayType }), nil
+	types := make([]string, len(frames.Frames[0].SideData))
+	for i, side := range frames.Frames[0].SideData {
+		types[i] = side.Type
+	}
+	return types, nil
 }
 
 // sideData is the side data of a frame, as ffprobe names it.
@@ -266,9 +316,13 @@ type sideData struct {
 	Type string `json:"side_data_type"`
 }
 
-// masteringDisplayType is FFmpeg's name of the mastering display metadata,
-// in a track's side data and in a frame's alike.
-const masteringDisplayType = "Mastering display metadata"
+// masteringDisplayType and hdr10PlusType are FFmpeg's names of the
+// mastering display metadata and of HDR10+ dynamic metadata, in a track's
+// side data and in a frame's alike.
+const (
+	masteringDisplayType = "Mastering display metadata"
+	hdr10PlusType        = "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)"
+)
 
 // LiveOptions are the options FFmpeg and ffprobe read a live HLS stream
 // with: segments of any name, as some live sources name them oddly. The
@@ -514,7 +568,7 @@ func parse(data []byte) (Analysis, error) {
 					EL:            side.ELPresentFlag == 1,
 					BL:            side.BLPresentFlag == 1,
 				}
-			case "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)":
+			case hdr10PlusType:
 				stream.HDR10Plus = true
 			case masteringDisplayType:
 				stream.MasteringDisplay = new(true)

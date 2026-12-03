@@ -941,20 +941,43 @@ const settings: typeof en = {
     criticRatingChoices: { critics: 'Nota da crítica', audience: 'Nota do público' },
     posterBadges: 'Selos nos pôsteres',
     posterBadgesHelp:
-      'Desenha sobre o pôster de um filme ou de uma série a avaliação em estrelas, indicando o IMDb quando é a avaliação do IMDb vinda do MDBList, as notas da crítica e do público enquanto houver uma chave da API do MDBList para avaliações, e numa série um episódio novo ou uma temporada nova dos últimos 30 dias. Todos os apps os mostram, pois fazem parte do pôster, só com ícones e números, para qualquer idioma. Enquanto ativado, o player web não mostra avaliações ao passar o ponteiro. Quando desativado, os apps recebem os pôsteres como são.',
+      'Desenha sobre o pôster de um filme ou de uma série a avaliação em estrelas, indicando o IMDb quando é a avaliação do IMDb vinda do MDBList, as notas da crítica e do público enquanto houver uma chave da API do MDBList para avaliações, numa série um episódio novo ou uma temporada nova dos últimos 30 dias, e num filme os selos de qualidade escolhidos abaixo. Todos os apps os mostram, pois fazem parte do pôster, só com ícones, números e siglas de formatos, para qualquer idioma. Enquanto ativado, o player web não mostra avaliações ao passar o ponteiro. Quando desativado, os apps recebem os pôsteres como são.',
     posterBadgeSize: 'Tamanho dos selos',
     posterBadgeSizeHelp:
       'O tamanho dos selos em relação à largura do pôster. Nos cartões pequenos eles mantêm um tamanho mínimo, e cabem menos deles.',
     posterBadgeSizeChoices: { medium: 'Médio', small: 'Pequeno', large: 'Grande' },
+    posterQuality: 'Selos de qualidade',
+    posterQualityHelp:
+      'Desenha na parte de baixo do pôster de um filme o que o Polyfin verificou numa versão que o usuário pode reproduzir: 4K ou 1080p, o seu HDR, e Dolby Atmos ou DTS:X. Só conta uma versão que o Polyfin analisou, nunca o que diz o seu nome, e só como o usuário a recebe, dentro do seu grupo de qualidade e da sua qualidade máxima. Cada usuário vê os selos da sua melhor versão. Nada é desenhado enquanto Selos nos pôsteres estiver desativado, e as séries não mostram nenhum.',
+    posterQualityChoices: {
+      '4k': '4K',
+      '1080p': '1080p',
+      hdr: 'HDR10, HDR10+ e HLG',
+      dolbyvision: 'Dolby Vision',
+      atmos: 'Dolby Atmos',
+      dtsx: 'DTS:X',
+    },
+    posterQualityPlace: 'Posição dos selos de qualidade',
+    posterQualityPlaceHelp: 'Onde ficam na parte de baixo do pôster.',
+    posterQualityPlaceChoices: {
+      'bottom-left': 'Embaixo à esquerda',
+      'bottom-center': 'Embaixo no centro',
+      'bottom-right': 'Embaixo à direita',
+    },
+    posterQualityStyle: 'Estilo dos selos de qualidade',
+    posterQualityStyleHelp:
+      'Uma pílula escura para cada um, como as avaliações, ou uma faixa escura na parte de baixo do pôster que reúne todos.',
+    posterQualityStyleChoices: { pills: 'Pílulas', band: 'Faixa' },
     posterPreview: {
       title: 'Prévia',
-      help: 'Títulos das suas bibliotecas como os apps os mostram, no tamanho escolhido, antes de salvar, com os selos ativados ou não.',
+      help: 'Títulos das suas bibliotecas como os apps os mostram, com os selos escolhidos, antes de salvar, com os selos ativados ou não. Os selos de qualidade são os das versões que você pode reproduzir.',
       original: 'Como é',
       badged: 'Com selos',
       card: 'Num cartão pequeno',
       another: 'Outro título',
       none: 'Nenhum filme ou série das suas bibliotecas é conhecido ainda: abra primeiro uma biblioteca no player web.',
-      nothing: 'Este título não tem avaliação nem episódio novo: o pôster não mostra nenhum selo.',
+      nothing:
+        'Este título não tem avaliação, nem episódio novo, nem selo de qualidade: o pôster não mostra nenhum selo.',
     },
     posterTemplate: 'Modelo de endereço dos pôsteres',
     posterTemplateHelp:

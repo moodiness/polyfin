@@ -360,7 +360,7 @@ func (s *Service) art(w http.ResponseWriter, r *http.Request) {
 	if item.Images.Primary == "" && item.AlbumPoster != "" {
 		id = item.AlbumID
 	}
-	s.options.Player.Art(w, r, id, artWidth)
+	s.options.Player.Art(w, r, c.user, id, artWidth)
 }
 
 // parseTimeSeek reads the start of a TimeSeekRange.dlna.org header, as in

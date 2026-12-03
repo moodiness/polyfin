@@ -18,9 +18,10 @@ import (
 
 // A listing that shows its titles' versions (see CachedVersions) reads,
 // for each title, its record and its series' or folder's, the
-// descriptions kept of it and the stream lists saved before a restart:
-// one by one, a statement each, page after page. ListingAhead reads them
-// for the whole page first, a statement for each kind.
+// descriptions kept of it, the stream lists saved before a restart and
+// the streams of Polyfin's own sources: one by one, a statement each,
+// page after page. ListingAhead reads them for the whole page first, a
+// statement for each kind, or for each own source.
 
 // aheadAtOnce bounds the titles whose stream lists ListingAhead finds at
 // once: as many as a listing describes at once.
@@ -29,11 +30,13 @@ const aheadAtOnce = 4
 // ListingAhead reads ahead what the versions of items, a page of a
 // listing, read from the database (see CachedVersions): the records of
 // the movies, videos and episodes and of their series and folders, the
-// descriptions kept of them, and the stream lists saved for them. It
-// returns the context to ask for their versions under, which holds the
-// records and the descriptions read (see metasAhead); the stream lists
-// are kept as each title's own read keeps them. Nothing is read twice: a
-// failure leaves each title to read its own.
+// descriptions kept of them, the stream lists saved for them, and the
+// streams IPTV sources and local folders give them. It returns the
+// context to ask for their versions under, which holds the records, the
+// descriptions and the own sources' streams read (see metasAhead and
+// ownStreamsAhead); the stream lists are kept as each title's own read
+// keeps them. Nothing is read twice: a failure leaves each title to read
+// its own.
 func (s *Service) ListingAhead(ctx context.Context, user accounts.User, items []Item) context.Context {
 	if s.db == nil {
 		return ctx
@@ -78,9 +81,10 @@ func (s *Service) ListingAhead(ctx context.Context, user accounts.User, items []
 	}
 	ahead = s.metasAhead(ahead, describedAhead(v, records))
 	var (
-		g    errgroup.Group
-		mu   sync.Mutex
-		keys []streamKey
+		g     errgroup.Group
+		mu    sync.Mutex
+		keys  []streamKey
+		owned []streamSource
 	)
 	g.SetLimit(aheadAtOnce)
 	for _, id := range titles {
@@ -93,7 +97,9 @@ func (s *Service) ListingAhead(ctx context.Context, user accounts.User, items []
 			mu.Lock()
 			defer mu.Unlock()
 			for _, source := range serving {
-				if !own(source.addon) {
+				if own(source.addon) {
+					owned = append(owned, source)
+				} else {
 					keys = append(keys, source.key())
 				}
 			}
@@ -102,7 +108,69 @@ func (s *Service) ListingAhead(ctx context.Context, user accounts.User, items []
 	}
 	_ = g.Wait()
 	s.restoreStreams(ahead, keys)
-	return ahead
+	return s.ownStreamsAhead(ahead, owned)
+}
+
+// ownAheadKey holds the streams of Polyfin's own sources a listing read
+// ahead (see ownStreamsAhead).
+type ownAheadKey struct{}
+
+// ownStreamsAhead reads the streams the own sources of serving give, as
+// fetchStreams reads each, a few statements for each source whatever
+// their number (see IPTV.StreamsAhead), and returns the context that
+// holds them for this request (see ownAhead), with those read before
+// under ctx, which are not read again.
+func (s *Service) ownStreamsAhead(ctx context.Context, serving []streamSource) context.Context {
+	earlier, _ := ctx.Value(ownAheadKey{}).(map[streamKey][]stremio.Stream)
+	bySource := map[accounts.ID][]streamSource{}
+	for _, source := range serving {
+		if _, read := earlier[source.key()]; !read {
+			bySource[source.addon.ID] = append(bySource[source.addon.ID], source)
+		}
+	}
+	if len(bySource) == 0 {
+		return ctx
+	}
+	ahead := make(map[streamKey][]stremio.Stream, len(earlier)+len(serving))
+	maps.Copy(ahead, earlier)
+	for addon, wanted := range bySource {
+		ids := make([]string, 0, len(wanted))
+		for _, source := range wanted {
+			ids = append(ids, source.id)
+		}
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
+		var answers map[string][]stremio.Stream
+		var err error
+		switch {
+		case wanted[0].addon.Local() && s.local != nil:
+			answers, err = s.local.StreamsAhead(ctx, addon, ids)
+		case wanted[0].addon.IPTV() && s.iptv != nil:
+			answers, err = s.iptv.StreamsAhead(ctx, addon, ids)
+		default:
+			continue
+		}
+		if err != nil {
+			if ctx.Err() == nil {
+				s.logger.Debug("A listing's streams could not be read ahead", "source", addon, "error", err)
+			}
+			continue
+		}
+		for _, source := range wanted {
+			if streams, ok := answers[source.id]; ok {
+				ahead[source.key()] = streams
+			}
+		}
+	}
+	return context.WithValue(ctx, ownAheadKey{}, ahead)
+}
+
+// ownAhead returns the streams of an own source's key ownStreamsAhead
+// read under ctx, and whether it read them.
+func ownAhead(ctx context.Context, key streamKey) ([]stremio.Stream, bool) {
+	ahead, _ := ctx.Value(ownAheadKey{}).(map[streamKey][]stremio.Stream)
+	streams, read := ahead[key]
+	return streams, read
 }
 
 // metasAheadKey holds the descriptions a listing read ahead (see

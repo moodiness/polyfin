@@ -300,7 +300,7 @@ func TestADLNAThumbnailLeavesOutAPosterOverThePixelBound(t *testing.T) {
 			t.Fatal(err)
 		}
 		recorder := httptest.NewRecorder()
-		p.handler.Art(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/dlna/art/"+p.ids[name]+".jpg", nil), id, 320)
+		p.handler.Art(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/dlna/art/"+p.ids[name]+".jpg", nil), accounts.User{}, id, 320)
 		return recorder
 	}
 	if answer := art("Large"); answer.Code != http.StatusNotFound || answer.Body.Len() != 0 {
@@ -454,7 +454,7 @@ func TestEveryPictureIsDecodedInAPlaceAmongTheResizes(t *testing.T) {
 			t.Fatal(err)
 		}
 		recorder := httptest.NewRecorder()
-		h.Art(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/dlna/art/"+p.ids["Small"]+".jpg", nil), id, 320)
+		h.Art(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/dlna/art/"+p.ids["Small"]+".jpg", nil), accounts.User{}, id, 320)
 		if recorder.Code != http.StatusOK {
 			t.Errorf("the thumbnail: %d", recorder.Code)
 		}
@@ -833,7 +833,7 @@ func TestAPictureTooHeavyToDrawGetsNoBadgesNoThumbnailAndNoPlate(t *testing.T) {
 		t.Fatal(err)
 	}
 	thumbnail := httptest.NewRecorder()
-	p.handler.Art(thumbnail, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/dlna/art/"+p.ids["Strip"]+".jpg", nil), id, 320)
+	p.handler.Art(thumbnail, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/dlna/art/"+p.ids["Strip"]+".jpg", nil), accounts.User{}, id, 320)
 	if thumbnail.Code != http.StatusNotFound || thumbnail.Body.Len() != 0 {
 		t.Errorf("the thumbnail: %d, %d bytes", thumbnail.Code, thumbnail.Body.Len())
 	}

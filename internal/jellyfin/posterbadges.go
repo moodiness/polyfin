@@ -16,6 +16,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/mosaic"
 )
@@ -25,7 +26,9 @@ import (
 // While Settings.PosterBadges is on, the Primary image of a movie or a
 // series is drawn with badges over it (see mosaic.DrawBadges): its star
 // rating, its critics' and audience scores, as a title's page shows them,
-// and a series' new episode or season (see library.ReleaseStatuses).
+// a series' new episode or season (see library.ReleaseStatuses), and a
+// movie's quality badges, those of Settings.PosterQuality that the
+// analysis of a version the user may play verifies (see qualityOf).
 // Every app shows them, as they are part of the image. The image keeps
 // its address and gets a tag of its own, which changes with what the
 // badges show, so that apps load it again:
@@ -35,13 +38,17 @@ import (
 // Image requests come without a user, and the badges tell nothing a
 // user may not see of a title they can list, so the tag itself carries
 // what to draw; the signature, Polyfin's, keeps anyone from having other
-// badges drawn. Without the setting, or for a title with nothing to show,
-// the image keeps its own tag; a request with a badged tag after the
-// setting was turned off gets the image without badges, which apps may
-// not keep for good. The image as the addon gives it stays in the image
-// cache, and each badged one is kept beside it, at each width asked for.
-// Previews in the admin app have their own signature, drawn whether the
-// setting is on or not, which apps may not keep at all.
+// badges drawn. The quality badges are the user's own, as their quality
+// group, limits and sources choose the versions they may play; the tag
+// carries what they show, never who asked, so that every user shown the
+// same badges gets the same image, drawn once. Without the setting, or
+// for a title with nothing to show, the image keeps its own tag; a
+// request with a badged tag after the setting was turned off gets the
+// image without badges, which apps may not keep for good. The image as
+// the addon gives it stays in the image cache, and each badged one is
+// kept beside it, at each width asked for. Previews in the admin app
+// have their own signature, drawn whether the setting is on or not,
+// which apps may not keep at all.
 
 const (
 	posterBadgesPurpose  = "poster-badges"
@@ -61,11 +68,167 @@ var badgeSizes = map[string]struct {
 	"large":  {'l', mosaic.BadgesLarge},
 }
 
+// PosterLook is how the badges over posters look: the size of
+// accounts.PosterBadgeSizes they are drawn at, and the quality badges of
+// accounts.PosterQualityBadges drawn, at a place of
+// accounts.PosterQualityPlaces, in a style of accounts.PosterQualityStyles.
+type PosterLook struct {
+	Size         string
+	Quality      []string
+	QualityPlace string
+	QualityStyle string
+}
+
+// settingsLook is the look the settings give the badges.
+func settingsLook(settings accounts.Settings) PosterLook {
+	return PosterLook{Size: settings.PosterBadgeSize, Quality: settings.PosterQuality,
+		QualityPlace: settings.PosterQualityPlace, QualityStyle: settings.PosterQualityStyle}
+}
+
+// qualityPlaces and qualityStyles map the places and styles of the quality
+// badges to the letters tags carry and to how they are drawn.
+var (
+	qualityPlaces = map[string]struct {
+		letter byte
+		place  mosaic.Place
+	}{
+		"bottom-left":   {'l', mosaic.BottomLeft},
+		"bottom-center": {'c', mosaic.BottomCenter},
+		"bottom-right":  {'r', mosaic.BottomRight},
+	}
+	qualityStyles = map[string]struct {
+		letter byte
+		style  mosaic.QualityStyle
+	}{
+		"pills": {'p', mosaic.QualityPills},
+		"band":  {'b', mosaic.QualityBand},
+	}
+)
+
+// shownQuality is what a poster's quality badges show, one letter each,
+// '0' for none: its resolution, '4' 4K or '1' 1080p; its HDR, 'v' Dolby
+// Vision, 'p' HDR10+, 'h' HDR10 or 'g' HLG; and its sound, 'a' Dolby
+// Atmos or 'x' DTS:X. Each comes later in its ranks the better it is.
+type shownQuality struct {
+	resolution, hdr, sound byte
+}
+
+// The letters of each part of shownQuality, worst first, and the marks
+// the badges write for them, in the same order, the first standing for
+// none.
+const (
+	resolutionRanks = "014"
+	hdrRanks        = "0ghpv"
+	soundRanks      = "0xa"
+)
+
+var (
+	resolutionMarks = []string{"", "1080p", "4K"}
+	hdrMarks        = []string{"", "HLG", "HDR10", "HDR10+", "DV"}
+	soundMarks      = []string{"", "DTS:X", "Atmos"}
+)
+
+// noQuality shows nothing.
+var noQuality = shownQuality{'0', '0', '0'}
+
+// better reports whether q is better than other: by its resolution, then
+// its HDR, then its sound.
+func (q shownQuality) better(other shownQuality) bool {
+	for _, part := range []struct {
+		ranks string
+		a, b  byte
+	}{{resolutionRanks, q.resolution, other.resolution}, {hdrRanks, q.hdr, other.hdr}, {soundRanks, q.sound, other.sound}} {
+		if a, b := strings.IndexByte(part.ranks, part.a), strings.IndexByte(part.ranks, part.b); a != b {
+			return a > b
+		}
+	}
+	return false
+}
+
+// shownOf is what the quality badges of kinds, of
+// accounts.PosterQualityBadges, show of what an analysis verifies, and
+// of its sound only with sound: a 4K version is not 1080p, and Dolby
+// Vision shows in place of the HDR its base layer has.
+func shownOf(q library.Quality, kinds []string, sound bool) shownQuality {
+	shown := noQuality
+	switch {
+	case q.Height >= library.UHDHeight:
+		if slices.Contains(kinds, "4k") {
+			shown.resolution = '4'
+		}
+	case q.Height >= library.FullHDHeight && slices.Contains(kinds, "1080p"):
+		shown.resolution = '1'
+	}
+	if q.DolbyVision && slices.Contains(kinds, "dolbyvision") {
+		shown.hdr = 'v'
+	} else if slices.Contains(kinds, "hdr") {
+		shown.hdr = hdrRanks[q.Range]
+	}
+	switch {
+	case !sound:
+	case q.Atmos && slices.Contains(kinds, "atmos"):
+		shown.sound = 'a'
+	case q.DTSX && slices.Contains(kinds, "dtsx"):
+		shown.sound = 'x'
+	}
+	return shown
+}
+
+// qualityField writes what quality badges show, at the place and in the
+// style of look, as tags carry it: the letters of shownQuality, then the
+// place's and the style's.
+func qualityField(q shownQuality, look PosterLook) string {
+	place, ok := qualityPlaces[look.QualityPlace]
+	if !ok {
+		place = qualityPlaces["bottom-left"]
+	}
+	style, ok := qualityStyles[look.QualityStyle]
+	if !ok {
+		style = qualityStyles["pills"]
+	}
+	return string([]byte{q.resolution, q.hdr, q.sound, place.letter, style.letter})
+}
+
+// readQuality reads what qualityField wrote into b; false for another
+// text, or one showing nothing.
+func readQuality(field string, b *mosaic.Badges) bool {
+	if len(field) != 5 {
+		return false
+	}
+	for i, part := range []struct {
+		ranks string
+		marks []string
+	}{{resolutionRanks, resolutionMarks}, {hdrRanks, hdrMarks}, {soundRanks, soundMarks}} {
+		at := strings.IndexByte(part.ranks, field[i])
+		if at < 0 {
+			return false
+		}
+		if at > 0 {
+			b.Quality = append(b.Quality, part.marks[at])
+		}
+	}
+	placed, styled := false, false
+	for _, place := range qualityPlaces {
+		if place.letter == field[3] {
+			b.QualityPlace, placed = place.place, true
+		}
+	}
+	for _, style := range qualityStyles {
+		if style.letter == field[4] {
+			b.QualityStyle, styled = style.style, true
+		}
+	}
+	return placed && styled && len(b.Quality) > 0
+}
+
 // encodeBadges writes what badges show, at a size of badgeSizes, as tags
 // carry it: the size's letter, the star rating in tenths followed by "i"
 // when it is IMDb's, the critics' score, the audience score and the
-// status, "x" standing for a score there is none of.
-func encodeBadges(size string, b mosaic.Badges) string {
+// status, "x" standing for a score there is none of; then quality, what
+// the quality badges show as qualityField writes it, when it is not
+// empty. Without quality badges, a tag is the one it was before they
+// came.
+func encodeBadges(size string, b mosaic.Badges, quality string) string {
 	preset, ok := badgeSizes[size]
 	if !ok {
 		preset = badgeSizes["medium"]
@@ -90,13 +253,17 @@ func encodeBadges(size string, b mosaic.Badges) string {
 	}
 	out.WriteByte('_')
 	out.WriteString(strconv.Itoa(int(b.Status)))
+	if quality != "" {
+		out.WriteByte('_')
+		out.WriteString(quality)
+	}
 	return out.String()
 }
 
 // decodeBadges reads what encodeBadges wrote.
 func decodeBadges(text string) (mosaic.Badges, mosaic.BadgeSize, bool) {
 	fields := strings.Split(text, "_")
-	if len(fields) != 4 || fields[0] == "" {
+	if len(fields) != 4 && len(fields) != 5 || fields[0] == "" {
 		return mosaic.Badges{}, 0, false
 	}
 	var size mosaic.BadgeSize
@@ -133,6 +300,9 @@ func decodeBadges(text string) (mosaic.Badges, mosaic.BadgeSize, bool) {
 		return mosaic.Badges{}, 0, false
 	}
 	b.Status = mosaic.Status(status)
+	if len(fields) == 5 && !readQuality(fields[4], &b) {
+		return mosaic.Badges{}, 0, false
+	}
 	return b, size, !b.Empty()
 }
 
@@ -169,20 +339,20 @@ func (h *Handler) badgedRequest(id accounts.ID, tag string) (own string, badges 
 }
 
 // posterBadges returns what the badges of the movies and series among
-// items show, as tags carry it (see encodeBadges), by item, while the
-// settings draw them; nil otherwise.
-func (h *Handler) posterBadges(ctx context.Context, items []library.Item) map[accounts.ID]string {
+// items show to user, as tags carry it (see encodeBadges), by item, while
+// the settings draw them; nil otherwise.
+func (h *Handler) posterBadges(ctx context.Context, user accounts.User, items []library.Item) map[accounts.ID]string {
 	settings := h.Accounts.Settings()
 	if !settings.PosterBadges {
 		return nil
 	}
-	return h.badgesOf(ctx, items, settings.PosterBadgeSize)
+	return h.badgesOf(ctx, user, items, settingsLook(settings))
 }
 
 // badgesOf returns what the badges of the movies and series among items
-// show at size, by item, those with nothing to show left out. Artwork an
-// administrator uploaded shows none.
-func (h *Handler) badgesOf(ctx context.Context, items []library.Item, size string) map[accounts.ID]string {
+// show to user in look, by item, those with nothing to show left out.
+// Artwork an administrator uploaded shows none.
+func (h *Handler) badgesOf(ctx context.Context, user accounts.User, items []library.Item, look PosterLook) map[accounts.ID]string {
 	if h.Playback == nil {
 		return nil
 	}
@@ -196,16 +366,18 @@ func (h *Handler) badgesOf(ctx context.Context, items []library.Item, size strin
 		return nil
 	}
 	titles = h.Library.Overridden(titles...)
+	titles = slices.DeleteFunc(titles, func(item library.Item) bool {
+		_, _, uploaded := library.Uploaded(item.Images.Primary)
+		return uploaded
+	})
 	statuses, err := h.Library.ReleaseStatuses(ctx, titles)
 	if err != nil && ctx.Err() == nil {
 		h.Logger.Debug("New episodes could not be read for posters", "error", err)
 	}
+	quality := h.qualityOf(ctx, user, titles, look.Quality)
 	audience := h.Accounts.Settings().CriticRatingShows == "audience"
 	result := map[accounts.ID]string{}
 	for _, item := range titles {
-		if _, _, uploaded := library.Uploaded(item.Images.Primary); uploaded {
-			continue
-		}
 		rating := h.posterRating(item, audience)
 		b := mosaic.Badges{Critics: -1, Audience: -1}
 		if rating.CommunityRating != nil {
@@ -227,11 +399,86 @@ func (h *Handler) badgesOf(ctx context.Context, items []library.Item, size strin
 		if b.Star > 10 {
 			b.Star = 10
 		}
-		if !b.Empty() {
-			result[item.ID] = encodeBadges(size, b)
+		field := ""
+		if shown, ok := quality[item.ID]; ok {
+			field = qualityField(shown, look)
+		}
+		if !b.Empty() || field != "" {
+			result[item.ID] = encodeBadges(look.Size, b, field)
 		}
 	}
 	return result
+}
+
+// qualityOf returns what the quality badges of kinds show over the
+// posters of the movies among titles, for user, by movie, those with
+// nothing to show left out; nil without kinds. It reads only what is
+// known: the versions listed before, stale lists included, asking no
+// addon (see library.Service.KnownVersions), and their analyses, making
+// none. Of the versions the user is offered (see offered), only those
+// analyzed count, and only as the user gets them: a version taller than
+// their quality group, or above their maximum quality, plays converted,
+// and counts for nothing; a user who has their sound converted gets no
+// sound badge. Each movie shows the badges of its best version (see
+// shownQuality.better), never what several versions show together. The
+// page's versions are read at once (see library.Service.ListingAhead),
+// the state of each IPTV source once (see iptv.CheckOnce).
+func (h *Handler) qualityOf(ctx context.Context, user accounts.User, titles []library.Item, kinds []string) map[accounts.ID]shownQuality {
+	if len(kinds) == 0 {
+		return nil
+	}
+	movies := slices.DeleteFunc(slices.Clone(titles), func(item library.Item) bool { return item.Kind != library.KindMovie })
+	if len(movies) == 0 {
+		return nil
+	}
+	ctx = h.Library.ListingAhead(iptv.CheckOnce(ctx), user, movies)
+	known := make([][]library.Version, len(movies))
+	var ids []accounts.ID
+	for i, movie := range movies {
+		versions, err := h.Library.KnownVersions(ctx, user, movie.ID)
+		if err != nil {
+			continue
+		}
+		known[i] = versions
+		for _, version := range versions {
+			ids = append(ids, version.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	ctx = h.Playback.AnalyzedAhead(ctx, ids)
+	result := map[accounts.ID]shownQuality{}
+	for i, movie := range movies {
+		best := noQuality
+		for _, version := range h.offered(ctx, user, movie, known[i]) {
+			analysis, ok := h.Playback.Analyzed(ctx, version.ID)
+			if !ok || !user.FitsGroup(videoHeight(analysis)) || overUserLimit(int64(user.MaxBitrate), analysis.Bitrate) {
+				continue
+			}
+			if shown := shownOf(library.AnalysisQuality(analysis), kinds, !user.ConvertSound); shown.better(best) {
+				best = shown
+			}
+		}
+		if best != noQuality {
+			result[movie.ID] = best
+		}
+	}
+	return result
+}
+
+// badgedPrimary is the tag of item's Primary image with the badges user
+// is shown over it, as their listings give it (see setImages), empty when
+// it shows none: DLNA devices, which ask for a poster by its item alone,
+// get it so.
+func (h *Handler) badgedPrimary(ctx context.Context, user accounts.User, item library.Item) string {
+	shown, ok := h.posterBadges(ctx, user, []library.Item{item})[item.ID]
+	if !ok {
+		return ""
+	}
+	dto := BaseItemDto{ImageTags: map[string]string{}}
+	h.setImages(&dto, item, map[accounts.ID]string{item.ID: shown})
+	return dto.ImageTags["Primary"]
 }
 
 // badgedKey is the key the image at url with badges over it, as tags carry
@@ -316,12 +563,19 @@ type PosterPreview struct {
 	BadgedTag string
 }
 
+// posterPreviewTitles bounds the titles a preview looks for badges on,
+// the first its libraries' kept pages list: the quality badges read each
+// movie's known versions.
+const posterPreviewTitles = 200
+
 // PosterPreviews returns up to count movies and series of user's
 // libraries, as the catalog pages Polyfin keeps list them, asking no
 // addon, with the tags of their posters without badges and with badges
-// at size, one of accounts.PosterBadgeSizes, whether the settings draw
-// them or not: those with badges to show first.
-func (h *Handler) PosterPreviews(ctx context.Context, user accounts.User, size string, count int) ([]PosterPreview, error) {
+// in look, whether the settings draw them or not: those with quality
+// badges to show first, then those with other badges. The user's view is
+// built once for them all, as a Jellyfin request builds it.
+func (h *Handler) PosterPreviews(ctx context.Context, user accounts.User, look PosterLook, count int) ([]PosterPreview, error) {
+	ctx = library.PerRequest(ctx)
 	pages, err := h.Library.KnownPages(ctx, user, 50)
 	if err != nil {
 		return nil, err
@@ -338,18 +592,19 @@ func (h *Handler) PosterPreviews(ctx context.Context, user accounts.User, size s
 	}
 	titles = h.Library.Overridden(titles...)
 	titles = slices.DeleteFunc(titles, func(item library.Item) bool { return item.Images.Primary == "" })
-	badges := h.badgesOf(ctx, titles, size)
-	slices.SortStableFunc(titles, func(a, b library.Item) int {
-		_, aShows := badges[a.ID]
-		_, bShows := badges[b.ID]
+	titles = titles[:min(posterPreviewTitles, len(titles))]
+	badges := h.badgesOf(ctx, user, titles, look)
+	shows := func(item library.Item) int {
+		shown, ok := badges[item.ID]
 		switch {
-		case aShows == bShows:
+		case !ok:
 			return 0
-		case aShows:
-			return -1
+		case strings.Count(shown, "_") == 4:
+			return 2
 		}
 		return 1
-	})
+	}
+	slices.SortStableFunc(titles, func(a, b library.Item) int { return shows(b) - shows(a) })
 	result := []PosterPreview{}
 	for _, item := range titles[:min(count, len(titles))] {
 		tag := library.ImageTag(item.Images.Primary)

@@ -188,7 +188,7 @@ func (h *Handler) searchHints(w http.ResponseWriter, r *http.Request) {
 	found := slices.Concat(titles, episodes, music, live, credited)
 	found = slices.DeleteFunc(found, func(item library.Item) bool { return !keep(item) })
 	hints := make([]SearchHint, 0, len(found))
-	badges := h.posterBadges(r.Context(), found)
+	badges := h.posterBadges(r.Context(), user, found)
 	for _, item := range found {
 		hints = append(hints, h.searchHint(item, badges))
 	}
@@ -553,7 +553,7 @@ func (h *Handler) itemImages(w http.ResponseWriter, r *http.Request) {
 	}
 	var dto BaseItemDto
 	dto.ImageTags = map[string]string{}
-	h.setImages(&dto, item, h.posterBadges(r.Context(), []library.Item{item}))
+	h.setImages(&dto, item, h.posterBadges(r.Context(), user, []library.Item{item}))
 	images := []ImageInfo{}
 	for _, imageType := range []string{"Primary", "Logo", "Thumb", "Banner", "Art", "Disc"} {
 		if tag := dto.ImageTags[imageType]; tag != "" {

@@ -1010,13 +1010,46 @@ var VersionNameChoices = []string{"addon", "short"}
 // (see Settings.PosterBadgeSize), the first by default.
 var PosterBadgeSizes = []string{"medium", "small", "large"}
 
-// ErrInvalidPosterBadgeSize reports a Settings.PosterBadgeSize not among
-// PosterBadgeSizes, and ErrInvalidPosterTemplate a Settings.PosterTemplate
-// that is not valid (see ValidPosterTemplate).
+// PosterQualityBadges are the quality badges that may be drawn over
+// movies' posters (see Settings.PosterQuality), in the order the admin
+// app lists them: 4K, 1080p, HDR (HDR10, HDR10+ and HLG), Dolby Vision,
+// Dolby Atmos and DTS:X.
+var PosterQualityBadges = []string{"4k", "1080p", "hdr", "dolbyvision", "atmos", "dtsx"}
+
+// PosterQualityPlaces are where along a poster's bottom edge the quality
+// badges sit (see Settings.PosterQualityPlace), and PosterQualityStyles
+// how they are drawn (see Settings.PosterQualityStyle): a pill each, as
+// the ratings, or a band along the edge holding them all. The first of
+// each is the default.
 var (
-	ErrInvalidPosterBadgeSize = errors.New("invalid poster badge size")
-	ErrInvalidPosterTemplate  = errors.New("invalid poster address template")
+	PosterQualityPlaces = []string{"bottom-left", "bottom-center", "bottom-right"}
+	PosterQualityStyles = []string{"pills", "band"}
 )
+
+// ErrInvalidPosterBadgeSize reports a Settings.PosterBadgeSize not among
+// PosterBadgeSizes, ErrInvalidPosterTemplate a Settings.PosterTemplate
+// that is not valid (see ValidPosterTemplate), ErrInvalidPosterQuality a
+// PosterQuality holding a name not among PosterQualityBadges, or one
+// twice, and ErrInvalidPosterQualityPlace and ErrInvalidPosterQualityStyle
+// a PosterQualityPlace or a PosterQualityStyle not among their choices.
+var (
+	ErrInvalidPosterBadgeSize    = errors.New("invalid poster badge size")
+	ErrInvalidPosterTemplate     = errors.New("invalid poster address template")
+	ErrInvalidPosterQuality      = errors.New("invalid poster quality badges")
+	ErrInvalidPosterQualityPlace = errors.New("invalid poster quality badge place")
+	ErrInvalidPosterQualityStyle = errors.New("invalid poster quality badge style")
+)
+
+// validPosterQuality reports whether names are some of
+// PosterQualityBadges, each once.
+func validPosterQuality(names []string) bool {
+	for i, name := range names {
+		if !slices.Contains(PosterQualityBadges, name) || slices.Contains(names[:i], name) {
+			return false
+		}
+	}
+	return true
+}
 
 // MaxPosterTemplateBytes is the longest Settings.PosterTemplate.
 const MaxPosterTemplateBytes = 1024
@@ -2152,6 +2185,16 @@ type Settings struct {
 	// shows no ratings on hover (see PosterRatings).
 	PosterBadges    bool
 	PosterBadgeSize string
+	// PosterQuality lists the quality badges drawn over a movie's poster
+	// while PosterBadges is on, of PosterQualityBadges, each once, in
+	// their order; none by default. They tell what the analysis of a
+	// version the user may play verifies, never what its name says (see
+	// library.AnalysisQuality). PosterQualityPlace, one of
+	// PosterQualityPlaces, is where along the poster's bottom edge they
+	// sit, and PosterQualityStyle, one of PosterQualityStyles, how.
+	PosterQuality      []string
+	PosterQualityPlace string
+	PosterQualityStyle string
 	// PosterTemplate is the address of a movie's or a series' poster in
 	// place of its addon's, with {imdb_id}, {tmdb_id}, {type} and
 	// {tmdb_type} filled in, empty for none (see ValidPosterTemplate and
@@ -2458,7 +2501,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"restart_confirmed, update_tool_url, update_tool_token, " +
 	"conversion_folder, reading_folder, cache_folder, " +
 	"silo_apps, moonfin, " +
-	"poster_ratings, poster_badges, poster_badge_size, poster_template, " +
+	"poster_ratings, poster_badges, poster_badge_size, poster_template, poster_quality, poster_quality_place, poster_quality_style, " +
 	"provider_issuer, provider_name, provider_client_id, provider_client_secret, provider_allow_http, provider_user_claim, provider_create_accounts, " +
 	"provider_admin_claim, provider_admin_value, " +
 	"source_cache_preset, source_cache_days, source_cache_credit_days, " +
@@ -2532,6 +2575,7 @@ func (settings *Settings) fields() []any {
 		&settings.ConversionFolder, &settings.ReadingFolder, &settings.CacheFolder,
 		&settings.SiloApps, &settings.Moonfin,
 		&settings.PosterRatings, &settings.PosterBadges, &settings.PosterBadgeSize, &settings.PosterTemplate,
+		&settings.PosterQuality, &settings.PosterQualityPlace, &settings.PosterQualityStyle,
 		&settings.ProviderIssuer, &settings.ProviderName, &settings.ProviderClientID, &settings.ProviderClientSecret, &settings.ProviderAllowHTTP,
 		&settings.ProviderUserClaim,
 		&settings.ProviderCreateAccounts, &settings.ProviderAdminClaim, &settings.ProviderAdminValue,
@@ -2807,6 +2851,24 @@ func (s *Store) UpdateSettings(ctx context.Context, settings Settings) (Settings
 	settings.PosterTemplate = strings.TrimSpace(settings.PosterTemplate)
 	if !ValidPosterTemplate(settings.PosterTemplate) {
 		return Settings{}, ErrInvalidPosterTemplate
+	}
+	if !validPosterQuality(settings.PosterQuality) {
+		return Settings{}, ErrInvalidPosterQuality
+	}
+	// The quality badges are kept in the order of PosterQualityBadges,
+	// none being an empty list: the column holds no NULL.
+	quality := []string{}
+	for _, name := range PosterQualityBadges {
+		if slices.Contains(settings.PosterQuality, name) {
+			quality = append(quality, name)
+		}
+	}
+	settings.PosterQuality = quality
+	if !slices.Contains(PosterQualityPlaces, settings.PosterQualityPlace) {
+		return Settings{}, ErrInvalidPosterQualityPlace
+	}
+	if !slices.Contains(PosterQualityStyles, settings.PosterQualityStyle) {
+		return Settings{}, ErrInvalidPosterQualityStyle
 	}
 	if !slices.Contains(MeasureLoudnessChoices, settings.MeasureLoudness) {
 		return Settings{}, ErrInvalidMeasureLoudness

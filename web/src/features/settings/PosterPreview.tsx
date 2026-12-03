@@ -1,7 +1,7 @@
 import { ArrowClockwiseIcon } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { fetchPosterPreviews, queryKeys, type PosterBadgeSize, type PosterPreview } from '@/api'
+import { fetchPosterPreviews, queryKeys, type PosterLook, type PosterPreview } from '@/api'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
 import { Button, InlineError, rem, Skeleton } from '@/ui'
@@ -38,16 +38,17 @@ function Poster({
 
 /**
  * Settings › Content › Posters: a real title's poster as apps show it, without badges, with
- * them at the size chosen, and on a small card, whether the badges are on or not; Another title
- * goes through the titles of the administrator's libraries.
+ * them in the look chosen (their size, and the quality badges with their place and style), and
+ * on a small card, whether the badges are on or not; Another title goes through the titles of
+ * the administrator's libraries, those with quality badges first.
  */
-export default function PosterPreviewPanel({ size }: { size: PosterBadgeSize }) {
+export default function PosterPreviewPanel({ look }: { look: PosterLook }) {
   const { t } = useI18n()
   const text = t.settings.posterPreview
   const [index, setIndex] = useState(0)
   const previews = useQuery({
-    queryKey: queryKeys.posterPreviews(size),
-    queryFn: ({ signal }) => fetchPosterPreviews(size, signal),
+    queryKey: queryKeys.posterPreviews(look),
+    queryFn: ({ signal }) => fetchPosterPreviews(look, signal),
   })
   if (previews.isPending) return <Skeleton className="h-72 w-full max-w-[42.75rem]" />
   if (previews.isError) {

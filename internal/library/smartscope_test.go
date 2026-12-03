@@ -64,6 +64,11 @@ func (l *shelfLocal) Meta(context.Context, accounts.ID, string) (stremio.Meta, e
 func (l *shelfLocal) Streams(context.Context, accounts.ID, string) ([]stremio.Stream, error) {
 	return nil, nil
 }
+
+func (l *shelfLocal) StreamsAhead(context.Context, accounts.ID, []string) (map[string][]stremio.Stream, error) {
+	return nil, nil
+}
+
 func (l *shelfLocal) Artwork() map[accounts.ID]Images { return nil }
 func (l *shelfLocal) Changes() uint64                 { return 0 }
 

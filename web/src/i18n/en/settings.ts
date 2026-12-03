@@ -929,20 +929,43 @@ const settings = {
     criticRatingChoices: { critics: 'Critics’ score', audience: 'Audience score' },
     posterBadges: 'Badges on posters',
     posterBadgesHelp:
-      'Draws over a movie’s or a series’ poster its star rating, naming IMDb when the rating is IMDb’s from MDBList, its critics’ and audience scores while an MDBList API key for ratings is set, and a series’ new episode or new season of the last 30 days. Every app shows them, as they are part of the poster, with icons and numbers only, for any language. While on, the web player shows no ratings on hover. When off, apps get the posters as they are.',
+      'Draws over a movie’s or a series’ poster its star rating, naming IMDb when the rating is IMDb’s from MDBList, its critics’ and audience scores while an MDBList API key for ratings is set, a series’ new episode or new season of the last 30 days, and a movie’s quality badges chosen below. Every app shows them, as they are part of the poster, with icons, numbers and format marks only, for any language. While on, the web player shows no ratings on hover. When off, apps get the posters as they are.',
     posterBadgeSize: 'Badge size',
     posterBadgeSizeHelp:
       'How large the badges are for the poster’s width. They keep a least size on small cards, where fewer of them fit.',
     posterBadgeSizeChoices: { medium: 'Medium', small: 'Small', large: 'Large' },
+    posterQuality: 'Quality badges',
+    posterQualityHelp:
+      'Draws along the bottom of a movie’s poster what Polyfin verified in a version the user may play: 4K or 1080p, its HDR, and Dolby Atmos or DTS:X. Only a version Polyfin analyzed counts, never what its name says, and only as the user gets it, within their quality group and maximum quality. Each user sees the badges of their best version. Nothing is drawn while Badges on posters is off, and series show none.',
+    posterQualityChoices: {
+      '4k': '4K',
+      '1080p': '1080p',
+      hdr: 'HDR10, HDR10+ and HLG',
+      dolbyvision: 'Dolby Vision',
+      atmos: 'Dolby Atmos',
+      dtsx: 'DTS:X',
+    },
+    posterQualityPlace: 'Place of the quality badges',
+    posterQualityPlaceHelp: 'Where they sit along the bottom of the poster.',
+    posterQualityPlaceChoices: {
+      'bottom-left': 'Bottom left',
+      'bottom-center': 'Bottom center',
+      'bottom-right': 'Bottom right',
+    },
+    posterQualityStyle: 'Style of the quality badges',
+    posterQualityStyleHelp:
+      'A dark pill for each, as the ratings have, or one dark band across the bottom of the poster holding them all.',
+    posterQualityStyleChoices: { pills: 'Pills', band: 'Band' },
     posterPreview: {
       title: 'Preview',
-      help: 'Titles of your libraries as apps show them, at the badge size chosen, before it is saved, whether the badges are on or not.',
+      help: 'Titles of your libraries as apps show them, with the badges chosen, before they are saved, whether the badges are on or not. The quality badges are those of the versions you may play.',
       original: 'As it is',
       badged: 'With badges',
       card: 'On a small card',
       another: 'Another title',
       none: 'No movie or series of your libraries is known yet: open a library in the web player first.',
-      nothing: 'This title has no rating and no new episode: its poster shows no badge.',
+      nothing:
+        'This title has no rating, no new episode and no quality badge: its poster shows no badge.',
     },
     posterTemplate: 'Poster address template',
     posterTemplateHelp:

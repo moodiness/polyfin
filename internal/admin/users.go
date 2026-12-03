@@ -867,11 +867,14 @@ type settingsJSON struct {
 	Moonfin *bool `json:"moonfin"`
 	// PosterRatings keeps its current value when a PUT leaves it out.
 	PosterRatings *bool `json:"posterRatings"`
-	// PosterBadges, PosterBadgeSize and PosterTemplate keep their current
-	// values when a PUT leaves them out.
-	PosterBadges    *bool   `json:"posterBadges"`
-	PosterBadgeSize *string `json:"posterBadgeSize"`
-	PosterTemplate  *string `json:"posterTemplate"`
+	// PosterBadges, PosterBadgeSize, PosterTemplate and the quality
+	// badges keep their current values when a PUT leaves them out.
+	PosterBadges       *bool     `json:"posterBadges"`
+	PosterBadgeSize    *string   `json:"posterBadgeSize"`
+	PosterTemplate     *string   `json:"posterTemplate"`
+	PosterQuality      *[]string `json:"posterQuality"`
+	PosterQualityPlace *string   `json:"posterQualityPlace"`
+	PosterQualityStyle *string   `json:"posterQualityStyle"`
 	// The source cache and the next-episode preloading keep their current
 	// values when a PUT leaves them out. A preset other than custom sets
 	// cacheSizeGb, sourceCacheDays, sourceCacheCreditDays and
@@ -1160,6 +1163,9 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		PosterBadges:            &settings.PosterBadges,
 		PosterBadgeSize:         &settings.PosterBadgeSize,
 		PosterTemplate:          &settings.PosterTemplate,
+		PosterQuality:           &settings.PosterQuality,
+		PosterQualityPlace:      &settings.PosterQualityPlace,
+		PosterQualityStyle:      &settings.PosterQualityStyle,
 		SourceCachePreset:       &settings.SourceCachePreset,
 		SourceCacheDays:         &settings.SourceCacheDays,
 		SourceCacheCreditDays:   &settings.SourceCacheCreditDays,
@@ -2101,6 +2107,9 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		PosterBadges:         valueOr(body.PosterBadges, current.PosterBadges),
 		PosterBadgeSize:      valueOr(body.PosterBadgeSize, current.PosterBadgeSize),
 		PosterTemplate:       valueOr(body.PosterTemplate, current.PosterTemplate),
+		PosterQuality:        valueOr(body.PosterQuality, current.PosterQuality),
+		PosterQualityPlace:   valueOr(body.PosterQualityPlace, current.PosterQualityPlace),
+		PosterQualityStyle:   valueOr(body.PosterQualityStyle, current.PosterQualityStyle),
 
 		SourceCachePreset:     valueOr(body.SourceCachePreset, current.SourceCachePreset),
 		SourceCacheDays:       valueOr(body.SourceCacheDays, current.SourceCacheDays),

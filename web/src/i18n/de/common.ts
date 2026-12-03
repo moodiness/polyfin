@@ -367,6 +367,9 @@ const common: typeof en = {
     invalid_poster_badge_size: 'Wähle die Größe der Abzeichen aus der Liste.',
     invalid_poster_template:
       'Die Vorlage für Poster-Adressen muss eine Webadresse sein, die mit http:// oder https:// beginnt und {imdb_id} oder {tmdb_id} nennt, ohne Leerzeichen, Benutzernamen oder Fragment.',
+    invalid_poster_quality: 'Wähle die Qualitätsabzeichen aus der Liste, jedes einmal.',
+    invalid_poster_quality_place: 'Wähle die Position der Qualitätsabzeichen aus der Liste.',
+    invalid_poster_quality_style: 'Wähle den Stil der Qualitätsabzeichen aus der Liste.',
     invalid_measure_loudness:
       'Wähle aus der Liste, bei welchen Songs die Lautstärke gemessen wird.',
     invalid_segment_order:
