@@ -62,6 +62,9 @@ type Options struct {
 	// streams, under /stremio/; nil leaves /stremio/ to the Jellyfin API,
 	// which answers 404.
 	StremioAddon http.Handler
+	// SubsonicAPI serves the Subsonic API for music apps under /rest/; nil
+	// leaves /rest/ to the Jellyfin API, which answers 404.
+	SubsonicAPI http.Handler
 	// DLNA serves the routes of DLNA devices, under /dlna/ (see
 	// dlna.Service.Handler); nil leaves /dlna/ to the Jellyfin API, which
 	// answers 404.
@@ -172,6 +175,9 @@ func New(options Options) http.Handler {
 	}
 	if options.StremioAddon != nil {
 		mux.Handle("/stremio/", rootOnly(options.StremioAddon, options.Jellyfin))
+	}
+	if options.SubsonicAPI != nil {
+		mux.Handle("/rest/", rootOnly(options.SubsonicAPI, options.Jellyfin))
 	}
 	if options.ShareAssets != nil {
 		mux.Handle("GET /share/assets/", rootOnly(shareAssets(options.ShareAssets, options.brotliTurn), options.Jellyfin))

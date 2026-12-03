@@ -148,6 +148,9 @@ type limitsJSON struct {
 	// StremioAddon lets the user give Stremio and Nuvio apps an addon of
 	// their titles of Polyfin's own sources, while the server allows them.
 	StremioAddon bool `json:"stremioAddon"`
+	// SubsonicApps lets the user make app passwords for Subsonic music
+	// apps, while the server allows them.
+	SubsonicApps bool `json:"subsonicApps"`
 	// TorrentStreams offers the user the torrents' files addons list,
 	// while the server plays them.
 	TorrentStreams bool `json:"torrentStreams"`
@@ -196,6 +199,7 @@ func newLimitsJSON(limits accounts.Limits) limitsJSON {
 		IptvPlaylists:        limits.IptvPlaylists,
 		SpeechSubtitles:      limits.SpeechSubtitles,
 		StremioAddon:         limits.StremioAddon,
+		SubsonicApps:         limits.SubsonicApps,
 		TorrentStreams:       limits.TorrentStreams,
 		RemoteAccess:         limits.RemoteAccess,
 		QualityGroup:         limits.QualityGroup,
@@ -228,6 +232,7 @@ type limitChanges struct {
 	IptvPlaylists        *bool                    `json:"iptvPlaylists"`
 	SpeechSubtitles      *bool                    `json:"speechSubtitles"`
 	StremioAddon         *bool                    `json:"stremioAddon"`
+	SubsonicApps         *bool                    `json:"subsonicApps"`
 	TorrentStreams       *bool                    `json:"torrentStreams"`
 	RemoteAccess         *bool                    `json:"remoteAccess"`
 	LiveTvManagement     *bool                    `json:"liveTvManagement"`
@@ -260,6 +265,7 @@ func (l limitChanges) changes(w http.ResponseWriter) (accounts.UserChanges, bool
 		IptvPlaylists:        l.IptvPlaylists,
 		SpeechSubtitles:      l.SpeechSubtitles,
 		StremioAddon:         l.StremioAddon,
+		SubsonicApps:         l.SubsonicApps,
 		TorrentStreams:       l.TorrentStreams,
 		RemoteAccess:         l.RemoteAccess,
 		LocalFirst:           l.LocalFirst,
@@ -593,6 +599,7 @@ type settingsJSON struct {
 	IptvPlaylists      *bool `json:"iptvPlaylists"`
 	PrerollsOptional   *bool `json:"prerollsOptional"`
 	StremioAddon       *bool `json:"stremioAddon"`
+	SubsonicApps       *bool `json:"subsonicApps"`
 	LoginAttempts      *int  `json:"loginAttempts"`
 	InactiveDeviceDays *int  `json:"inactiveDeviceDays"`
 	DetailedLog        *bool `json:"detailedLog"`
@@ -1018,6 +1025,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		IptvPlaylists:         &settings.IptvPlaylists,
 		PrerollsOptional:      &settings.PrerollsOptional,
 		StremioAddon:          &settings.StremioAddon,
+		SubsonicApps:          &settings.SubsonicApps,
 		LoginAttempts:         &settings.LoginAttempts,
 		TwoStepAdministrators: &settings.TwoStepAdministrators,
 		InactiveDeviceDays:    &settings.InactiveDeviceDays,
@@ -1969,6 +1977,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		IptvPlaylists:         valueOr(body.IptvPlaylists, current.IptvPlaylists),
 		PrerollsOptional:      valueOr(body.PrerollsOptional, current.PrerollsOptional),
 		StremioAddon:          valueOr(body.StremioAddon, current.StremioAddon),
+		SubsonicApps:          valueOr(body.SubsonicApps, current.SubsonicApps),
 		LoginAttempts:         valueOr(body.LoginAttempts, current.LoginAttempts),
 		TwoStepAdministrators: valueOr(body.TwoStepAdministrators, current.TwoStepAdministrators),
 		InactiveDeviceDays:    valueOr(body.InactiveDeviceDays, current.InactiveDeviceDays),

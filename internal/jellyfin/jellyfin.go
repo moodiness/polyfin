@@ -168,6 +168,10 @@ type Options struct {
 	// Plays follows the playbacks apps report, for the statistics and the
 	// notifications; nil follows none.
 	Plays *plays.Tracker
+	// History keeps the listens a Subsonic app scrobbled that Plays did not
+	// follow (see subsonicmedia.go), and ranks the albums the users listened
+	// to; nil keeps and ranks none.
+	History *plays.History
 	// SharePlayed is told of a guest's playback through a share link, at
 	// most once an hour per link; nil tells nothing.
 	SharePlayed func(accounts.ShareLink)
@@ -314,6 +318,10 @@ type Handler struct {
 	// stremioPositions are where the pages of the catalogs of Stremio
 	// apps start (see stremiooutput.go).
 	stremioPositions *stremioPositions
+	// subsonic are the songs Subsonic apps play, reported every
+	// subsonicReport, which tests shorten (see subsonicmedia.go).
+	subsonic       *subsonicPlays
+	subsonicReport time.Duration
 	// served are the playbacks the media routes send the devices of users
 	// with a limit of playbacks at once (see servedplays.go).
 	served *servedPlays
@@ -391,6 +399,8 @@ func New(options Options) *Handler {
 		chosen:           newChosenVersions(),
 		titles:           newTitleSessions(),
 		decisions:        newPlayDecisions(),
+		subsonic:         newSubsonicPlays(),
+		subsonicReport:   subsonicReport,
 	}
 	// Sessions read the handler's clock, which tests set.
 	h.sessions = playback.NewSessions(func() time.Time { return h.now() })

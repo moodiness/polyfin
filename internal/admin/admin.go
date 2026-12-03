@@ -502,6 +502,7 @@ func New(options Options) http.Handler {
 	mux.Handle("GET /admin/api/account/share-titles/{id}/episodes", h.signedIn(h.shareEpisodes))
 	h.appLinkRoutes(mux, accounts.AppLinkIPTV, "iptv-links")
 	h.appLinkRoutes(mux, accounts.AppLinkStremio, "stremio-links")
+	h.appLinkRoutes(mux, accounts.AppLinkSubsonic, "app-passwords")
 	mux.Handle("GET /admin/api/quick-connect/{code}", h.signedIn(h.quickConnectRequest))
 	mux.Handle("POST /admin/api/quick-connect", h.signedIn(h.quickConnectApprove))
 	if options.Versions != nil && options.Titles != nil {

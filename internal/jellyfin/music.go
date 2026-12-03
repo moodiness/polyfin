@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -651,25 +652,35 @@ func (h *Handler) lyrics(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	own, err := h.Library.TrackLyrics(r.Context(), user, item.ID)
+	found, ok, err := h.songLyrics(r.Context(), user, item, track)
 	if err != nil {
 		h.browseError(w, r, err)
 		return
-	}
-	found, ok := lyrics.Parse(own)
-	if ok {
-		// Lyrics uploaded or chosen in a lyrics search replace the track's own.
-		if chosen, picked := h.Lyrics.Chosen(r.Context(), item.ID); picked {
-			found = chosen
-		}
-	} else {
-		found, ok = h.Lyrics.Lyrics(r.Context(), track, lyricsWait)
 	}
 	if !ok {
 		notFoundProblem(w)
 		return
 	}
 	writeJSON(w, http.StatusOK, lyricDto(item, track, found))
+}
+
+// songLyrics are the lyrics of item, a track of user's, which LRCLIB knows
+// as track, as lyrics answers them; ok is false for a track without.
+func (h *Handler) songLyrics(ctx context.Context, user accounts.User, item library.Item, track lyrics.Track) (lyrics.Lyrics, bool, error) {
+	own, err := h.Library.TrackLyrics(ctx, user, item.ID)
+	if err != nil {
+		return lyrics.Lyrics{}, false, err
+	}
+	found, ok := lyrics.Parse(own)
+	if ok {
+		// Lyrics uploaded or chosen in a lyrics search replace the track's own.
+		if chosen, picked := h.Lyrics.Chosen(ctx, item.ID); picked {
+			found = chosen
+		}
+	} else {
+		found, ok = h.Lyrics.Lyrics(ctx, track, lyricsWait)
+	}
+	return found, ok, nil
 }
 
 // lyricsItem reads the track a lyrics request names, as the user the

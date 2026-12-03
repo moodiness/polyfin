@@ -905,6 +905,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		Backups:        backups,
 		Trackers:       tracking,
 		Plays:          playbacks,
+		History:        history,
 		// Guests playing through share links, plays that failed, and the
 		// users' data saved, are told through the notifications, made
 		// below.
@@ -1141,6 +1142,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 			ShareAssets:   jellyfin.ShareAssets,
 			AppPlaylists:  jellyfinAPI.AppPlaylists(),
 			StremioAddon:  jellyfinAPI.StremioAddon(),
+			SubsonicAPI:   jellyfinAPI.SubsonicAPI(),
 			DLNA:          sharing.Handler(),
 			Web:           webClient,
 			SetupRequired: store.SetupRequired,

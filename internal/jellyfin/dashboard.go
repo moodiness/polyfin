@@ -66,9 +66,9 @@ type LiveSession struct {
 	version accounts.ID
 }
 
-// LiveSessions lists the devices playing, DLNA devices and the streams of
-// IPTV apps included, the guests through share links, and the converted
-// downloads, the latest started first.
+// LiveSessions lists the devices playing, DLNA devices, the streams of IPTV
+// apps and the songs of Subsonic apps included, the guests through share
+// links, and the converted downloads, the latest started first.
 func (h *Handler) LiveSessions(ctx context.Context) ([]LiveSession, error) {
 	h.endStaleGuests()
 	playing := h.sessions.All()
@@ -76,7 +76,8 @@ func (h *Handler) LiveSessions(ctx context.Context) ([]LiveSession, error) {
 	downloads := h.downloads.all()
 	dlnaPlays := h.dlna.all()
 	iptvPlays := h.iptvPlays.all()
-	if len(playing) == 0 && len(guests) == 0 && len(downloads) == 0 && len(dlnaPlays) == 0 && len(iptvPlays) == 0 {
+	subsonicPlays := h.subsonic.all()
+	if len(playing) == 0 && len(guests) == 0 && len(downloads) == 0 && len(dlnaPlays) == 0 && len(iptvPlays) == 0 && len(subsonicPlays) == 0 {
 		return []LiveSession{}, nil
 	}
 	encodings := map[string][]hls.Running{}
@@ -84,11 +85,12 @@ func (h *Handler) LiveSessions(ctx context.Context) ([]LiveSession, error) {
 		encodings[running.Key.Session] = append(encodings[running.Key.Session], running)
 	}
 	users := map[accounts.ID]accounts.User{}
-	sessions := make([]LiveSession, 0, len(playing)+len(guests)+len(downloads)+len(dlnaPlays)+len(iptvPlays))
+	sessions := make([]LiveSession, 0, len(playing)+len(guests)+len(downloads)+len(dlnaPlays)+len(iptvPlays)+len(subsonicPlays))
 	sessions = append(sessions, h.guestSessions(ctx, encodings)...)
 	sessions = append(sessions, h.downloadSessions(ctx, downloads, encodings)...)
 	sessions = append(sessions, h.dlnaSessions(ctx, encodings)...)
 	sessions = append(sessions, h.iptvSessions(ctx, iptvPlays, encodings)...)
+	sessions = append(sessions, h.subsonicSessions(ctx, subsonicPlays)...)
 	for deviceID := range playing {
 		now, ok := h.sessions.Playing(deviceID)
 		if !ok {
