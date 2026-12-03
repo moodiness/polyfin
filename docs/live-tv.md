@@ -41,6 +41,7 @@ Some addons split a TV catalog into sections, such as news, sports or a country'
 |---|---|---|
 | **TV catalogs** | Each addon TV catalog, its guide state (such as **Guide complete** or **Guide download failed**), and how many of its channels have a guide. A catalog not shown as a library is marked **Not in Live TV**. | The catalog's row opens its guides and mapping. **Open Libraries**, for a catalog not in Live TV. |
 | **IPTV channels** | Each IPTV source's live entries, and how many channels are on, shown in apps and with a guide | The source's row opens the **Channels** of [its source page](iptv.md#the-source-page) |
+| **Channel groups** | The categories made across the server's IPTV sources, in the order apps list them, with how many channels each holds, and **List the channels of no group** (see [Channel groups](iptv.md#channel-groups)) | **Add a group**. A group's row opens its page; its arrows order the groups. |
 | **Recordings** | The recordings under way and scheduled (see [Recordings](recordings.md)) | |
 | **Channels of your titles** | The channels aired from your titles (see [Channels of your titles](#channels-of-your-titles)) | **Add a channel** |
 
@@ -410,8 +411,8 @@ The addresses are at **Public address**, in **Settings › Notifications**, when
 
 ### What the playlist and the guide list
 
-- **Channels:** those the user's apps list, in the same order: the channels of the server's sources the user's **Live TV channels** shows, their own sources' channels, merged channels once, tuner channels and the channels of your titles. Another user's own channels are never among them.
-- **Each channel:** its number (`tvg-chno`), its name, its group (`group-title`, an IPTV source's category or the first genre an addon gives), its logo served by Polyfin (`tvg-logo`), and an identifier (`tvg-id`) that the guide uses too.
+- **Channels:** those the user's apps list, in the same order: the channels of the server's sources the user's **Live TV channels** shows, their own sources' channels, merged channels once, tuner channels and the channels of your titles. Another user's own channels are never among them, nor a channel whose **Show in apps** is off (see [Show in apps](iptv.md#show-in-apps)).
+- **Each channel:** its number (`tvg-chno`), its name, its group (`group-title`: the first [channel group](iptv.md#channel-groups) that holds it, else an IPTV source's category or the first genre an addon gives), its logo served by Polyfin (`tvg-logo`), and an identifier (`tvg-id`) that the guide uses too.
 - **Guide:** the programmes of those channels from yesterday to 7 days ahead, as the apps' guide lists them, with their titles, episode titles, descriptions, categories, season and episode numbers, pictures served by Polyfin, ratings when known, and new or repeat marks. Parental control, blocked genres and hidden titles hide what they hide in the apps.
 - **What is read:** the channel lists and guide pages Polyfin keeps. No addon or provider is asked while the app waits: what is missing is fetched in the background, for the next time.
 - **Updates:** both answers carry an `ETag` and a `Last-Modified` date. An app that asks again with them gets `304 Not Modified` until a channel, a programme or a setting that changes them changes. After a restart of Polyfin, each is sent whole once.

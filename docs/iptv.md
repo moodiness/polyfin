@@ -269,9 +269,11 @@ The channel list loads from the server 100 at a time, with page buttons only whe
 - A channel whose provider keeps its past programmes shows for how many days, such as **Replay, 7 days**.
 - A channel whose every turned-on stream needs a DRM Polyfin does not support, such as Widevine, shows **Needs a DRM**, and is not shown in apps (see [DASH channels and encryption](iptv-streams.md#dash-channels-and-encryption)).
 - On/off switches turn a channel on or off. A selection turns several on or off.
+- **Show in apps** in the editor, **Show in apps** and **Hide from apps** for a selection, and the same in **Change by keyword**, keep a channel out of apps while it stays on (see [Show in apps](#show-in-apps)). Such a channel shows **Hidden from apps**.
+- On a server source, a channel lists the [channel groups](#channel-groups) that hold it. While apps leave out the channels of no group, one that no group holds shows **In no group**. The filter on visibility in apps goes by the channel's own state and Show in apps: such a channel is listed under **Shown**, while the source's count of channels shown leaves it out.
 - **Change by keyword** shows a count of what would change, then applies it.
 - Channels move within a category, or to another category or place.
-- An editor sets the name, logo, description, category, fixed number, streams and guide. Streams can be reordered, turned off or added.
+- An editor sets the name, logo, description, category, fixed number, Show in apps, streams and guide. Streams can be reordered, turned off or added.
 
 Edits work one by one, or in bulk by selection, category or keyword.
 
@@ -326,12 +328,20 @@ Reconciling keeps your edits and follows the provider:
 
 ### What apps show
 
-Apps list the turned-on channels of turned-on categories that have a turned-on stream.
+Apps list the turned-on channels of turned-on categories that have a turned-on stream, and whose **Show in apps** is on.
 
-- They list them in category order, then channel order.
+- They list them in category order, then channel order, after the [channel groups](#channel-groups) when the server has some.
 - A channel's category is its genre.
 - **Channels read per Live TV catalog** counts only these channels.
 - A channel no longer in the line-up, or turned off, is no longer listed nor played.
+
+### Show in apps
+
+**Show in apps** keeps a channel on, and its recordings, while apps no longer list it.
+
+- **Where it is left out:** the channel lists and the guide of Jellyfin apps, what airs now, searches, DLNA, and the playlists and guides of IPTV apps (see [Playlists for IPTV apps](live-tv.md#playlists-for-iptv-apps)). A request for it by its identifier is answered as for a channel that no longer exists.
+- **What it keeps:** the recordings and series recordings set on it are still made, and it keeps its place and its number, as a channel a user's channel rule hides.
+- **Where it is set:** in the channel's editor, for a selection, by keyword, and for every channel of a channel group, on the group's page.
 
 ### A source behaves as an addon
 
@@ -343,6 +353,25 @@ A source behaves as an installed addon with one TV catalog:
 - Its streams always reach apps through Polyfin: their addresses hold the account, so no app is sent to them, unless **Send apps to the source** is **Everyone** in **Settings › Playback** (see [Who is sent to the source](playback.md#who-is-sent-to-the-source)). **No one** relays the addons' plays too, administrators' included: a provider account that may only be used from one address then sees only the server's, for every play, at the cost of the server's bandwidth.
 - **Edit the account** renames it, and changes its address, login or user agent.
 - A new address or user agent is fetched first. What an edit leaves empty, the address, the server, the username or the password, keeps the current one (see [Editing the address or the account](#editing-the-address-or-the-account)).
+
+## Channel groups
+
+Channel groups are categories an administrator makes across the server's IPTV sources, under **Content › Live TV**, in **Channel groups**. Apps list each group as a category, before the sources' own categories.
+
+- **Which channels:** a group holds the channels its rules match among those of the server's IPTV sources that are on and that apps list. A user's own sources are never grouped.
+- **Rules:** a rule matches a field of the channel, **Name**, **Category** (its name, or the group of the list it came from), **Guide id**, **Number** or **Source** (its name), by **Contains**, **Starts with**, **Equals** or **Regular expression**, with **Ignore case** or not. A regular expression has no look-around nor back-reference. A group has at most 30 rules, each of 1 to 200 characters.
+- **Exclusions:** a rule with **Leave out the channels it matches** keeps those channels out of the group.
+- **Channels match:** **Any rule** holds a channel that one rule matches, **Every rule** one that each matches; in both cases, one that no exclusion matches. A group without a rule that is no exclusion holds no channel.
+- **Order of its channels:** **In line-up order** (the sources' order, then each line-up's), **By name** or **By number**.
+- **First number:** numbers the group's channels from it, in that order. Empty, they keep their own numbers. The numbers it gives may repeat those of channels outside the group, which keep theirs: choose a first number the other channels leave free.
+- **Order of the groups:** the arrows of the list order the groups; apps list their channels group after group, each channel once, in the first group that holds it, which places and numbers it. Every group that holds a channel is among its genres.
+- **Preview:** while the rules are edited, the page counts the channels they match and lists the first 20 in the group's order. A regular expression that cannot be read, or that is too large to match every channel quickly, shows its error under its rule. The preview counts among the first 200,000 channels at most.
+- **Show in apps:** **Show its channels** and **Hide its channels** count the channels the group holds, then turn their [Show in apps](#show-in-apps) on or off.
+- **List the channels of no group:** off, apps leave out the channels of the server's sources that no group holds, as Show in apps does. Users' own sources are always listed.
+
+Which channels a group holds is worked out once, when Live TV first reads the channels after a change of a group, a line-up or the server's sources, and kept with them: apps' requests never match a rule. A change of a group places the channels again from those read already. Only the groups are stored.
+
+A user's **Live TV channels** rule still names the sources' categories: a channel it hides stays hidden whatever group holds it (see [Users](users.md)).
 
 ## Refreshing
 
