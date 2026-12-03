@@ -573,7 +573,7 @@ const common: typeof en = {
     invalid_bulk: 'Choisissez des chaînes, ou un mot-clé d’au moins 2 caractères.',
     invalid_streams: 'Les flux ont changé entre-temps. Rechargez la chaîne.',
     invalid_stream_url:
-      'Saisissez une adresse de flux commençant par https:// ou http://, de 4 096 caractères au plus.',
+      'Saisissez une adresse de flux commençant par https:// ou http://, de 4 096 caractères au plus, ou pour une source du réseau local l’adresse rtsp:// d’un tuner du réseau local.',
     stream_not_custom: 'Seuls les flux que vous avez ajoutés peuvent être retirés.',
     too_many_guides: 'Un catalogue prend 10 guides au plus.',
     invalid_guide: 'Ce guide n’existe plus. Rechargez la page.',

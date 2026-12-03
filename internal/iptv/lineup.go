@@ -4,10 +4,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -29,7 +32,7 @@ var (
 	ErrInvalidDescription  = errors.New("descriptions are at most 2000 characters")
 	ErrInvalidNumber       = errors.New("channel numbers are from 1 to 99999")
 	ErrInvalidMove         = errors.New("a channel moves before another one of its category")
-	ErrInvalidStreamURL    = errors.New("stream addresses are http or https URLs of at most 4096 characters")
+	ErrInvalidStreamURL    = errors.New("stream addresses are http or https URLs of at most 4096 characters, or rtsp URLs of a tuner on the local network for a source on the local network")
 	ErrInvalidStreamLabel  = errors.New("stream labels are 1 to 32 printable characters")
 	ErrStreamNotCustom     = errors.New("only custom streams can be removed")
 	ErrInvalidStreams      = errors.New("the streams must list every stream of the channel once")
@@ -737,7 +740,9 @@ func (s *Service) SetStreams(ctx context.Context, scope addons.Scope, source, id
 }
 
 // AddStream adds a custom stream to a channel, last. confined refuses an
-// address on a local network.
+// address on a local network. An rtsp address, a tuner's on the local
+// network, is taken from an administrator for a source that is not
+// confined only (see localStream).
 func (s *Service) AddStream(ctx context.Context, scope addons.Scope, source, id accounts.ID, address, label string, confined bool) (Channel, error) {
 	if err := s.owned(ctx, scope, source); err != nil {
 		return Channel{}, err
@@ -747,14 +752,15 @@ func (s *Service) AddStream(ctx context.Context, scope addons.Scope, source, id 
 		return Channel{}, err
 	}
 	address = strings.TrimSpace(address)
-	if !webAddress(address) {
+	tuner := rtspAddress(address)
+	if tuner && !s.localStream(ctx, source, address, confined) || !tuner && !webAddress(address) {
 		return Channel{}, ErrInvalidStreamURL
 	}
 	label = cmp.Or(strings.TrimSpace(label), "Custom")
 	if !printable(label, 32) {
 		return Channel{}, ErrInvalidStreamLabel
 	}
-	if confined {
+	if confined && !tuner {
 		parsed, _ := url.Parse(address)
 		if err := stremio.CheckPublic(ctx, parsed.Hostname()); err != nil {
 			return Channel{}, err
@@ -771,6 +777,29 @@ func (s *Service) AddStream(ctx context.Context, scope addons.Scope, source, id 
 	}
 	s.forget(source)
 	return s.channel(ctx, source, id)
+}
+
+// localStream reports whether an rtsp address may be a custom stream of
+// source: added by an administrator (not confined), to a source that is
+// not confined itself, as its own channels over RTSP must be (see fetch),
+// and on a host that is no address on the internet, nor a name that
+// resolves to such addresses only. Its address is checked again when
+// connecting, on the local network only.
+func (s *Service) localStream(ctx context.Context, source accounts.ID, address string, confined bool) bool {
+	parsed, err := url.Parse(address)
+	if confined || err != nil || len(address) > maxAddress || parsed.Hostname() == "" || parsed.User != nil {
+		return false
+	}
+	if _, sourceConfined, err := s.reach(ctx, source); err != nil || sourceConfined {
+		return false
+	}
+	if ip, err := netip.ParseAddr(parsed.Hostname()); err == nil {
+		return !stremio.Public(ip)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", parsed.Hostname())
+	return err != nil || slices.ContainsFunc(ips, func(ip netip.Addr) bool { return !stremio.Public(ip.Unmap()) })
 }
 
 // DeleteStream removes a custom stream of a channel.

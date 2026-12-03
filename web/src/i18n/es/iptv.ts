@@ -401,7 +401,8 @@ const iptv: typeof en = {
       removeLabel: (label: string) => `Eliminar la transmisión ${label}`,
       addTitle: 'Añadir una transmisión',
       url: 'Dirección de la transmisión',
-      urlHint: 'Una dirección http(s). Puede contener credenciales: nunca se muestra completa.',
+      urlHint:
+        'Una dirección http(s), o la dirección rtsp:// de un sintonizador de la red local. Una dirección http(s) puede contener credenciales: nunca se muestra completa.',
       label: 'Etiqueta',
       labelHint: 'Hasta 32 caracteres.',
       defaultLabel: 'Personalizada',

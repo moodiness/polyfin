@@ -395,7 +395,7 @@ const iptv: typeof en = {
       addTitle: 'Aggiungi uno stream',
       url: 'Indirizzo dello stream',
       urlHint:
-        'Un indirizzo http(s). Può contenere credenziali di accesso: non viene mai mostrato per intero.',
+        'Un indirizzo http(s), o l’indirizzo rtsp:// di un sintonizzatore della rete locale. Un indirizzo http(s) può contenere credenziali di accesso: non viene mai mostrato per intero.',
       label: 'Etichetta',
       labelHint: 'Fino a 32 caratteri.',
       defaultLabel: 'Personalizzato',

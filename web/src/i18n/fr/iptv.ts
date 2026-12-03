@@ -402,7 +402,7 @@ const iptv: typeof en = {
       addTitle: 'Ajouter un flux',
       url: 'Adresse du flux',
       urlHint:
-        'Une adresse http(s). Elle peut contenir un identifiant\u202f: elle n’est jamais affichée en entier.',
+        'Une adresse http(s), ou l’adresse rtsp:// d’un tuner du réseau local. Une adresse http(s) peut contenir un identifiant\u202f: elle n’est jamais affichée en entier.',
       label: 'Libellé',
       labelHint: 'Jusqu’à 32 caractères.',
       defaultLabel: 'Perso',

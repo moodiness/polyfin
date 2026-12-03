@@ -569,7 +569,7 @@ const common: typeof en = {
     invalid_bulk: 'Elija canales, o una palabra clave de al menos 2 caracteres.',
     invalid_streams: 'Las transmisiones cambiaron mientras tanto. Recargue el canal.',
     invalid_stream_url:
-      'Introduzca una dirección de transmisión que empiece por https:// o http://, de como máximo 4096 caracteres.',
+      'Introduzca una dirección de transmisión que empiece por https:// o http://, de como máximo 4096 caracteres, o, para una fuente de la red local, la dirección rtsp:// de un sintonizador de la red local.',
     stream_not_custom: 'Solo se pueden eliminar las transmisiones que usted añadió.',
     too_many_guides: 'Un catálogo admite como máximo 10 guías.',
     invalid_guide: 'Esta guía ya no existe. Recargue la página.',

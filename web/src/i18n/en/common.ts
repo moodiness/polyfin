@@ -530,7 +530,7 @@ const common = {
     invalid_bulk: 'Choose channels, or a keyword of at least 2 characters.',
     invalid_streams: 'The streams changed in the meantime. Reload the channel.',
     invalid_stream_url:
-      'Enter a stream address starting with https:// or http://, of at most 4,096 characters.',
+      'Enter a stream address starting with https:// or http://, of at most 4,096 characters, or for a source on the local network the rtsp:// address of a tuner on the local network.',
     stream_not_custom: 'Only the streams you added can be removed.',
     too_many_guides: 'A catalog takes at most 10 guides.',
     invalid_guide: 'This guide no longer exists. Reload the page.',
