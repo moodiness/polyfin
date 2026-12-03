@@ -473,11 +473,15 @@ func (s *Service) scanMusic(ctx context.Context, id accounts.ID, list listing, r
 	}
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(s.workers)
+	changed := len(gone)
 	for rel, f := range list.files {
 		old, ok := known[rel]
 		unchanged := ok && old.size == f.size && old.modified.Equal(f.modified)
 		if unchanged && !unread[rel] {
 			continue
+		}
+		if !unchanged {
+			changed++
 		}
 		group.Go(func() error {
 			info, err := guarded(s.logger, "reading an audio file's tags", rel, func() (trackInfo, error) { return s.probeTrack(groupCtx, target(rel)) })
@@ -520,6 +524,7 @@ func (s *Service) scanMusic(ctx context.Context, id accounts.ID, list listing, r
 	if err := group.Wait(); err != nil {
 		return err
 	}
+	s.analyzeChanged(ctx, changed, len(known), "local_tracks")
 	if err := s.storeLyrics(ctx, id, list); err != nil {
 		return err
 	}

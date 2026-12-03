@@ -407,6 +407,7 @@ func (s *Service) scanHomeVideos(ctx context.Context, id accounts.ID, root strin
 	}
 	group, groupCtx = errgroup.WithContext(ctx)
 	group.SetLimit(s.workers)
+	changed := len(gone)
 	for rel, f := range files {
 		old, ok := known[rel]
 		probed := ok && old.file.size == f.size && old.file.modified.Equal(f.modified)
@@ -422,6 +423,7 @@ func (s *Service) scanHomeVideos(ctx context.Context, id accounts.ID, root strin
 			}
 		}
 		recognizable := !ok && print != nil && alike[contents(f.size, print)] == 1
+		changed++
 		group.Go(func() error {
 			probe := old.probe
 			if !probed {
@@ -441,6 +443,7 @@ func (s *Service) scanHomeVideos(ctx context.Context, id accounts.ID, root strin
 	if err := group.Wait(); err != nil {
 		return err
 	}
+	s.analyzeChanged(ctx, changed, len(stored), "local_files", "local_videos")
 	if seen != nil {
 		adopted := false
 		for _, rel := range gone {
