@@ -81,6 +81,11 @@ const common = {
     invite_used_up: 'This invite link is used up.',
     invite_expired: 'This invite link has expired.',
     invite_revoked: 'This invite link was revoked.',
+    app_links_off:
+      'You cannot make links for IPTV apps: an administrator turned them off for this server or for your account.',
+    too_many_app_links:
+      'You have as many links for IPTV apps as you may keep: revoke one to make another.',
+    invalid_app_link_name: 'Name the device in 1 to 64 characters.',
     share_links_off:
       'You cannot make share links: an administrator turned them off for this server or for your account.',
     not_shareable: 'Only a movie or an episode you can see can be shared.',

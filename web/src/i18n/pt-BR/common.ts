@@ -80,6 +80,11 @@ const common: typeof en = {
     invite_used_up: 'Este link de convite já foi totalmente utilizado.',
     invite_expired: 'Este link de convite expirou.',
     invite_revoked: 'Este link de convite foi revogado.',
+    app_links_off:
+      'Você não pode criar links para apps de IPTV: um administrador os desativou para este servidor ou para sua conta.',
+    too_many_app_links:
+      'Você tem tantos links para apps de IPTV quanto é permitido: revogue um para criar outro.',
+    invalid_app_link_name: 'Dê ao dispositivo um nome de 1 a 64 caracteres.',
     share_links_off:
       'Você não pode criar links de compartilhamento: um administrador os desativou para este servidor ou para sua conta.',
     not_shareable: 'Somente um filme ou um episódio que você pode ver pode ser compartilhado.',

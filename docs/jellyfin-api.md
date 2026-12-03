@@ -310,6 +310,15 @@ Invite links create accounts; share links let a guest watch one title without on
 - Administrators: `GET /admin/api/users/{id}/share-links` and `POST /admin/api/share-links/{id}/revoke`. Users carry `canShare`, and the settings `shareLinks`.
 - The guest's page uses `GET /share/{token}`, `GET /share/{token}/image/primary` and `…/backdrop`, `POST /share/{token}/play` (whose JSON body may give `position`, in seconds, to start at, and which answers `session`, or `error`: `limit`, `viewers`, `hours`, `busy` or `unavailable`), `GET /share/{token}/play/{session}/master.m3u8` with its playlists and segments, and `POST /share/{token}/play/{session}/progress` and `…/stop`. A link that opens nothing answers 404 `unknown`, or 410 `expired`, `revoked`, `off` or `unavailable`. The page carries the link's ID as `data-link`, and keeps the guest's position in the browser's `localStorage` as `polyfin.share.<link ID>`: `{"position": seconds, "savedAt": milliseconds}`.
 
+### Playlists for IPTV apps in the admin API
+
+- `GET /admin/api/account/iptv-links` answers `allowed` (whether the user may make one now), `max` (20) and `links`; each link has `id`, `name`, `createdAt` and `lastUsedAt` (null before its first use).
+- `POST /admin/api/account/iptv-links` makes one from `name` (1 to 64 characters), and answers 201 with the link, its `token`, `playlistUrl` and `guideUrl` (null without a public address: the addresses are then `/iptv/<token>/playlist.m3u` and `/iptv/<token>/guide.xml`). Errors: 403 `app_links_off`, 409 `too_many_app_links`, 400 `invalid_app_link_name`.
+- `DELETE /admin/api/account/iptv-links/{id}` revokes one of the user's links: 204, or 404 `not_found`.
+- Administrators: `GET /admin/api/users/{id}/iptv-links` answers a user's links as above, and `DELETE /admin/api/iptv-links/{id}` revokes any user's link: 204, or 404 `not_found`.
+- Users and groups carry `iptvPlaylists`, and the settings `iptvPlaylists`.
+- The apps use `GET /iptv/{token}/playlist.m3u`, `GET /iptv/{token}/guide.xml`, `GET /iptv/{token}/guide.xml.gz` and `GET /iptv/{token}/channels/{id}.ts`. A link that does not exist answers 401, or 429 once its client is past its failures, while that client's valid links still open; one refused while the setting is off, the account ended, or outside the user's hours or network, 403. A stream ends within 15 seconds once its link is refused. The playlist and the guide answer 304 to their `ETag`, and to the `-gzip` `ETag` of their gzipped answer.
+
 ### Share button for apps
 
 - The script asks `GET /Polyfin/Items/{id}/Share`, with the web player's token. It answers `{"Shareable": true, "Url": "/admin/me/account?share=<id>#shared-links"}` when the title may be shared, and `{"Shareable": false, "Url": null}` otherwise.

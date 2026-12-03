@@ -4,6 +4,7 @@ import {
   DotsThreeIcon,
   LinkIcon,
   ShareNetworkIcon,
+  TelevisionIcon,
   TrashIcon,
   UserCircleDashedIcon,
 } from '@phosphor-icons/react'
@@ -20,6 +21,7 @@ import {
   fetchStatus,
   fetchUserDevices,
   fetchUserMoonfin,
+  fetchUserIptvLinks,
   fetchUserShareLinks,
   fetchUsers,
   fetchWebThemes,
@@ -27,6 +29,7 @@ import {
   groupSections,
   queryClient,
   queryKeys,
+  revokeAnyIptvLink,
   revokeShareLink,
   signOutUserDevice,
   turnOffUserTwoStep,
@@ -39,6 +42,7 @@ import {
 } from '@/api'
 import { PageLayout } from '@/app/PageLayout'
 import { useSessionUser } from '@/app/session'
+import { IptvLinkList } from '@/features/account/IptvLinks'
 import { ShareLinkList } from '@/features/account/SharedLinks'
 import { moonfinOptions, MoonfinSyncRow } from '@/features/account/Moonfin'
 import { UserMoonfinPin } from '@/features/account/MoonfinPin'
@@ -212,6 +216,7 @@ function UserPage({ user }: { user: User }) {
       label: t.users.navActivity,
       items: [
         { id: 'share-links', label: t.users.shareLinksTitle },
+        { id: 'iptv-links', label: t.users.iptvLinksTitle },
         { id: 'import-titles', label: t.importTitles.sectionTitle },
         { id: 'devices', label: t.users.devicesTitle },
       ],
@@ -315,6 +320,7 @@ function UserPage({ user }: { user: User }) {
                 <AllowedHoursSection key={formsKey('hours')} id="hours" target={target} />
                 <LiveTvChannelsSection key={formsKey('channels')} id="channels" target={target} />
                 <ShareLinksSection user={user} />
+                <IptvLinksSection user={user} />
                 <ImportTitlesSection user={user} />
                 <PageSection id="devices" title={t.users.devicesTitle}>
                   <DeviceList
@@ -1129,6 +1135,35 @@ function ShareLinksSection({ user }: { user: User }) {
           links={links.data}
           queryKey={queryKeys.userShareLinks(user.id)}
           revoke={revokeShareLink}
+        />
+      )}
+    </PageSection>
+  )
+}
+
+/** The user's links for IPTV apps, for an administrator, each with Revoke. */
+function IptvLinksSection({ user }: { user: User }) {
+  const { t } = useI18n()
+  const links = useQuery({
+    queryKey: queryKeys.userIptvLinks(user.id),
+    queryFn: ({ signal }) => fetchUserIptvLinks(user.id, signal),
+  })
+
+  return (
+    <PageSection id="iptv-links" title={t.users.iptvLinksTitle} description={t.users.iptvLinksHelp}>
+      {links.isPending ? (
+        <SkeletonRows rows={2} boxed label={t.common.loading} />
+      ) : links.isError ? (
+        <InlineError onRetry={() => void links.refetch()} retrying={links.isFetching}>
+          {errorMessage(t, links.error)}
+        </InlineError>
+      ) : links.data.links.length === 0 ? (
+        <EmptyState icon={TelevisionIcon} title={t.iptvLinks.userEmpty} />
+      ) : (
+        <IptvLinkList
+          links={links.data.links}
+          queryKey={queryKeys.userIptvLinks(user.id)}
+          revoke={revokeAnyIptvLink}
         />
       )}
     </PageSection>

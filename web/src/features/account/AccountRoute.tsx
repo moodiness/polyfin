@@ -8,6 +8,7 @@ import {
   fetchOwnImport,
   fetchStatus,
   fetchOwnShareLinks,
+  fetchOwnIptvLinks,
   fetchTracking,
   ownAppConnections,
   ownAppReaders,
@@ -31,6 +32,7 @@ import AppImport, { AppConnections } from './AppImport'
 import PasswordForm from './PasswordForm'
 import ServerImport from './ServerImport'
 import SharedLinks from './SharedLinks'
+import IptvLinks from './IptvLinks'
 import TrackingServices from './TrackingServices'
 import { ReminderList, ReminderSettingsForm } from './Reminders'
 import { OwnMetadataLanguage } from './MetadataLanguage'
@@ -63,6 +65,7 @@ type SectionId =
   | 'live-tv'
   | 'taste'
   | 'shared-links'
+  | 'iptv-apps'
   | 'reminders'
   | 'languages'
   | 'track-choices'
@@ -92,6 +95,7 @@ const sectionGroups: readonly { id: GroupId; sections: readonly SectionId[] }[] 
       'live-tv',
       'taste',
       'shared-links',
+      'iptv-apps',
       'reminders',
     ],
   },
@@ -155,6 +159,13 @@ export default function AccountRoute() {
   const sharing =
     shareLinks.data !== undefined &&
     (shareLinks.data.allowed || shareLinks.data.links.length > 0 || params.has('share'))
+  // Links for IPTV apps are shown while the user may make them, or has some.
+  const iptvLinks = useQuery({
+    queryKey: queryKeys.ownIptvLinks,
+    queryFn: ({ signal }) => fetchOwnIptvLinks(signal),
+  })
+  const iptvShown =
+    iptvLinks.data !== undefined && (iptvLinks.data.allowed || iptvLinks.data.links.length > 0)
   // Reminders are listed for a user with the Live TV permission.
   const reminders = useQuery({
     queryKey: queryKeys.ownReminders,
@@ -181,7 +192,17 @@ export default function AccountRoute() {
   // Sections drawn once their answer comes: a #section address scrolls once it is there.
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
-  }, [hash, sharing, reminding, onNowShown, provider, trackingShown, importing, appImportShown])
+  }, [
+    hash,
+    sharing,
+    iptvShown,
+    reminding,
+    onNowShown,
+    provider,
+    trackingShown,
+    importing,
+    appImportShown,
+  ])
 
   const shown: Record<SectionId, boolean> = {
     password: true,
@@ -197,6 +218,7 @@ export default function AccountRoute() {
     'live-tv': onNowShown,
     taste: true,
     'shared-links': sharing,
+    'iptv-apps': iptvShown,
     reminders: reminding,
     languages: true,
     'track-choices': true,
@@ -222,6 +244,7 @@ export default function AccountRoute() {
     'live-tv': text.sections.liveTv,
     taste: text.sections.taste,
     'shared-links': text.sections.sharedLinks,
+    'iptv-apps': text.sections.iptvLinks,
     reminders: text.sections.reminders,
     languages: text.sections.languages,
     'track-choices': text.sections.trackChoices,
@@ -326,6 +349,15 @@ export default function AccountRoute() {
           help={text.sharedLinksHelp}
         >
           <SharedLinks allowed={shareLinks.data.allowed} links={shareLinks.data.links} />
+        </AccountSection>
+      )}
+      {iptvShown && (
+        <AccountSection id="iptv-apps" title={labels['iptv-apps']} help={t.iptvLinks.help}>
+          <IptvLinks
+            allowed={iptvLinks.data.allowed}
+            max={iptvLinks.data.max}
+            links={iptvLinks.data.links}
+          />
         </AccountSection>
       )}
       {reminding && (

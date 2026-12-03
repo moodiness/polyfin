@@ -883,6 +883,9 @@ const settings: typeof en = {
     shareLinks: 'Autoriser les liens de partage',
     shareLinksHelp:
       'Les utilisateurs qui ont «\u202fPeut partager des titres\u202f», sur leur page sous Utilisateurs, peuvent donner un film ou un épisode à quelqu’un qui n’a pas de compte, grâce à un lien qui expire après 1 heure à 30 jours. L’invité regarde dans un navigateur, en 1080p au plus et dans le groupe de qualité de l’utilisateur, et compte parmi les lectures simultanées de l’utilisateur. Sinon, aucun lien ne peut être créé et tous les liens sont refusés, sans être supprimés. Désactivé par défaut.',
+    iptvPlaylists: 'Autoriser les listes de lecture pour applications IPTV',
+    iptvPlaylistsHelp:
+      'Les utilisateurs qui ont «\u202fPeut utiliser les listes de lecture pour applications IPTV\u202f» et la TV en direct, sur leur page sous Utilisateurs, peuvent créer sous Mon compte des liens qui donnent à une application IPTV une liste de lecture M3U de leurs chaînes et un guide XMLTV. L’application lit chaque chaîne par Polyfin, comme une des lectures simultanées de l’utilisateur. Un lien contient un secret\u202f: toute personne qui l’a peut regarder les chaînes de l’utilisateur jusqu’à sa révocation. Sinon, aucun lien ne peut être créé et tous les liens sont refusés, sans être supprimés. Désactivé par défaut.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Bloquer un compte après ce nombre de mots de passe faux',
     loginAttemptsHelp: (r: RangeText) =>

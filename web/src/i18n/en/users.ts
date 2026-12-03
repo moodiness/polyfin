@@ -284,6 +284,9 @@ const users = {
     canShare: 'Can share titles',
     canShareHelp:
       'Lets this user give a movie or an episode to someone without an account, through a link that expires, from My account or a title’s page in the web player, while Settings › Security › Allow share links is on. Turning it off revokes their links.',
+    iptvPlaylists: 'Can use playlists for IPTV apps',
+    iptvPlaylistsHelp:
+      'Lets this user make links under My account that give IPTV apps a playlist and a guide of their Live TV channels, while Settings › Security › Allow playlists for IPTV apps is on and they have Live TV. Turning it off deletes their links.',
     remoteAccess: 'Can connect from outside the local network',
     remoteAccessHelp:
       'Lets this user sign in, browse and play from anywhere. Turned off, they may only from the local network, administrators included, as Known proxies under Settings › Security tells it. The links they share still play anywhere.',
@@ -293,6 +296,9 @@ const users = {
     shareLinksTitle: 'Shared links',
     shareLinksHelp:
       'The links this user made to share a movie or an episode. Revoke stops one at once.',
+    iptvLinksTitle: 'IPTV apps',
+    iptvLinksHelp:
+      'The links this user gave IPTV apps. Revoke ends one at once, and what the app plays stops within 15 seconds.',
     qualityGroup: 'Quality group',
     qualityGroupHelp:
       'The highest resolution this user is offered. Higher versions are left out while one fits; if none fits, they are converted down, or refused when this user cannot use conversion. Live TV is converted down too. Only versions that fit are downloaded as they are; with "Converted downloads" on under Settings › Conversion (transcoding), the apps that ask for it download the others converted down.',
@@ -754,6 +760,8 @@ const users = {
         'Lets the group’s members add subtitle files to titles from their Jellyfin apps, and search the addons’ subtitles there.',
       canShareHelp:
         'Lets the group’s members give a movie or an episode to someone without an account, through a link that expires, from My account or a title’s page in the web player, while Settings › Security › Allow share links is on. Turning it off revokes their links.',
+      iptvPlaylistsHelp:
+        'Lets the group’s members make links under My account that give IPTV apps a playlist and a guide of their Live TV channels, while Settings › Security › Allow playlists for IPTV apps is on and they have Live TV. Turning it off deletes their links.',
       maxPlaybacksHelp:
         'How many devices of each member can play at the same time. They can still sign in on more devices.',
       maxBitrateHelp:

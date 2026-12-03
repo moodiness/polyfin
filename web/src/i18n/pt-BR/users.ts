@@ -287,6 +287,9 @@ const users: typeof en = {
     canShare: 'Pode compartilhar títulos',
     canShareHelp:
       'Permite que este usuário dê acesso a um filme ou episódio a alguém sem conta, por meio de um link que expira, em Minha conta ou na página de um título no player web, enquanto Configurações › Segurança › Permitir links de compartilhamento estiver ativado. Desativar revoga os links dele.',
+    iptvPlaylists: 'Pode usar playlists para apps de IPTV',
+    iptvPlaylistsHelp:
+      'Permite que este usuário crie em Minha conta links que dão aos apps de IPTV uma playlist e um guia dos canais de TV ao vivo dele, enquanto Configurações › Segurança › Permitir playlists para apps de IPTV estiver ativado e ele tiver TV ao vivo. Desativar exclui os links dele.',
     remoteAccess: 'Pode se conectar de fora da rede local',
     remoteAccessHelp:
       'Permite que este usuário entre, navegue e reproduza de qualquer lugar. Desativado, só pode fazer isso da rede local, mesmo sendo administrador, conforme os Proxies conhecidos em Configurações › Segurança a definem. Os links que ele compartilha continuam sendo reproduzidos em qualquer lugar.',
@@ -296,6 +299,9 @@ const users: typeof en = {
     shareLinksTitle: 'Links compartilhados',
     shareLinksHelp:
       'Os links que este usuário criou para compartilhar um filme ou um episódio. “Revogar” encerra um deles imediatamente.',
+    iptvLinksTitle: 'Apps de IPTV',
+    iptvLinksHelp:
+      'Os links que este usuário deu a apps de IPTV. “Revogar” encerra um deles imediatamente, e o que o app reproduz para em até 15 segundos.',
     qualityGroup: 'Grupo de qualidade',
     qualityGroupHelp:
       'A resolução mais alta oferecida a este usuário. Versões superiores são deixadas de fora enquanto houver uma que se encaixe; se nenhuma se encaixar, elas são convertidas para uma resolução menor, ou recusadas quando este usuário não pode usar a conversão. A TV ao Vivo também é convertida para uma resolução menor. Somente as versões que se encaixam são baixadas como estão; com “Downloads convertidos” ativado em Configurações › Conversão (transcodificação), os aplicativos que solicitarem baixam as outras convertidas para uma resolução menor.',
@@ -765,6 +771,8 @@ const users: typeof en = {
         'Permite que os membros do grupo adicionem arquivos de legenda aos títulos pelos aplicativos Jellyfin deles e pesquisem ali as legendas dos complementos.',
       canShareHelp:
         'Permite que os membros do grupo deem acesso a um filme ou episódio a alguém sem conta, por meio de um link que expira, em Minha conta ou na página de um título no player web, enquanto Configurações › Segurança › Permitir links de compartilhamento estiver ativado. Desativar revoga os links deles.',
+      iptvPlaylistsHelp:
+        'Permite que os membros do grupo criem em Minha conta links que dão aos apps de IPTV uma playlist e um guia dos canais de TV ao vivo deles, enquanto Configurações › Segurança › Permitir playlists para apps de IPTV estiver ativado e eles tiverem TV ao vivo. Desativar exclui os links deles.',
       maxPlaybacksHelp:
         'Quantos dispositivos de cada membro podem reproduzir ao mesmo tempo. Eles ainda podem entrar em mais dispositivos.',
       maxBitrateHelp:
