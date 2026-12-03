@@ -213,6 +213,12 @@ const common = {
     invalid_channel_blocks:
       'Time blocks must end after they start, within the day, without overlapping, 12 at most.',
     too_many_channels: 'There are already 100 channels of your titles. Delete one to make another.',
+    invalid_group_name: 'A channel group’s name must be 1 to 64 characters long.',
+    group_name_taken: 'Another channel group has this name. Choose another one.',
+    invalid_group_number:
+      'A channel group’s first number must be a whole number from 1 to 99,999, or empty.',
+    invalid_rule: 'A rule cannot be used: see the message under it, then save again.',
+    too_many_rules: 'A channel group has at most 30 rules.',
     invalid_image: 'Choose a JPEG, PNG or WebP image of at most 10 MB.',
     invalid_image_url: 'Enter an image address starting with https:// or http://.',
     image_unreachable:

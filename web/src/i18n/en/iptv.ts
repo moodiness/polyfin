@@ -328,6 +328,15 @@ const iptv = {
       turnOn: 'Turn on',
       turnOff: 'Turn off',
       clearSelection: 'Clear the selection',
+      showInApps: 'Show in apps',
+      hideFromApps: 'Hide from apps',
+      notInApps: 'Hidden from apps',
+      notInAppsHelp:
+        'Show in apps is off: apps, playlists, guides and searches leave it out, while it still records.',
+      noGroup: 'In no group',
+      noGroupHelp:
+        'No channel group holds it, and the channels of no group are left out of apps (Live TV, Channel groups).',
+      inGroups: (names: string) => `in ${names}`,
       bulkDone: (count: number) =>
         count === 1 ? '1 channel changed.' : `${count} channels changed.`,
       noMatch: 'No channel matches these filters.',
@@ -337,7 +346,7 @@ const iptv = {
     },
     keyword: {
       title: 'Change by keyword',
-      help: 'Turns on or off every channel whose name, provider’s name or guide id contains a word, after counting them.',
+      help: 'Turns on or off every channel whose name, provider’s name or guide id contains a word, or shows it in apps or hides it from them, after counting them.',
       label: 'Keyword',
       hint: 'At least 2 characters, such as “4K” or “Sports”.',
       inCategory: 'Only in the category chosen above',
@@ -346,6 +355,8 @@ const iptv = {
       matched: (count: string) => `${count} channels match.`,
       turnOn: (count: string) => `Turn ${count} on`,
       turnOff: (count: string) => `Turn ${count} off`,
+      showInApps: (count: string) => `Show ${count} in apps`,
+      hideFromApps: (count: string) => `Hide ${count} from apps`,
       done: (count: number) => (count === 1 ? '1 channel changed.' : `${count} channels changed.`),
     },
     editor: {
@@ -368,6 +379,11 @@ const iptv = {
       numberHint: 'From 1 to 99,999. Empty: the line-up numbering applies.',
       numberInvalid: 'Enter a whole number from 1 to 99,999, or leave it empty.',
       saved: 'Channel saved.',
+      showInApps: 'Show in apps',
+      showInAppsHelp:
+        'Off: apps, playlists, guides and searches leave the channel out, while it still records.',
+      groups: (names: string) => `In the channel groups ${names}.`,
+      inNoGroup: 'No channel group holds it: apps leave it out with the channels of no group.',
       guideTitle: 'Programme guide',
       providerGuideId: 'Provider’s guide id',
       mappedTo: 'Takes its guide from',

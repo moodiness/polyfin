@@ -336,6 +336,15 @@ const iptv: typeof en = {
       turnOn: 'Einschalten',
       turnOff: 'Ausschalten',
       clearSelection: 'Auswahl aufheben',
+      showInApps: 'In Apps anzeigen',
+      hideFromApps: 'In Apps ausblenden',
+      notInApps: 'In Apps ausgeblendet',
+      notInAppsHelp:
+        'In Apps anzeigen ist aus: Apps, Playlists, Programmführer und Suchen lassen ihn weg, er nimmt aber weiter auf.',
+      noGroup: 'In keiner Gruppe',
+      noGroupHelp:
+        'Keine Kanalgruppe enthält ihn, und die Kanäle ohne Gruppe werden in Apps ausgeblendet (Live-TV, Kanalgruppen).',
+      inGroups: (names: string) => `in ${names}`,
       bulkDone: (count: number) =>
         count === 1 ? '1 Kanal geändert.' : `${count} Kanäle geändert.`,
       noMatch: 'Kein Kanal entspricht diesen Filtern.',
@@ -345,7 +354,7 @@ const iptv: typeof en = {
     },
     keyword: {
       title: 'Nach Stichwort ändern',
-      help: 'Schaltet alle Kanäle ein oder aus, deren Name, Anbietername oder Programm-ID ein Wort enthält, nachdem sie gezählt wurden.',
+      help: 'Schaltet alle Kanäle ein oder aus, deren Name, Anbietername oder Programm-ID ein Wort enthält, oder zeigt sie in Apps an oder blendet sie dort aus, nachdem sie gezählt wurden.',
       label: 'Stichwort',
       hint: 'Mindestens 2 Zeichen, etwa „4K“ oder „Sport“.',
       inCategory: 'Nur in der oben gewählten Kategorie',
@@ -354,6 +363,8 @@ const iptv: typeof en = {
       matched: (count: string) => `${count} Kanäle stimmen überein.`,
       turnOn: (count: string) => `${count} einschalten`,
       turnOff: (count: string) => `${count} ausschalten`,
+      showInApps: (count: string) => `${count} in Apps anzeigen`,
+      hideFromApps: (count: string) => `${count} in Apps ausblenden`,
       done: (count: number) => (count === 1 ? '1 Kanal geändert.' : `${count} Kanäle geändert.`),
     },
     editor: {
@@ -376,6 +387,11 @@ const iptv: typeof en = {
       numberHint: 'Von 1 bis 99.999. Leer: Die Nummerierung der Senderliste gilt.',
       numberInvalid: 'Gib eine ganze Zahl von 1 bis 99.999 ein oder lass das Feld leer.',
       saved: 'Kanal gespeichert.',
+      showInApps: 'In Apps anzeigen',
+      showInAppsHelp:
+        'Aus: Apps, Playlists, Programmführer und Suchen lassen den Kanal weg, er nimmt aber weiter auf.',
+      groups: (names: string) => `In den Kanalgruppen ${names}.`,
+      inNoGroup: 'Keine Kanalgruppe enthält ihn: Apps blenden ihn mit den Kanälen ohne Gruppe aus.',
       guideTitle: 'Fernsehprogramm',
       providerGuideId: 'Programm-ID des Anbieters',
       mappedTo: 'Übernimmt das Fernsehprogramm von',

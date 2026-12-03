@@ -9,6 +9,7 @@ import { useSearchParams } from 'react-router'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import {
   bulkLineupChannels,
+  bulkShowLineupChannels,
   fetchLineupCategories,
   fetchLineupChannels,
   moveLineupChannel,
@@ -53,6 +54,9 @@ const pageSize = 100
 type Tristate = 'any' | 'yes' | 'no'
 
 const asFilter = (value: Tristate) => (value === 'any' ? undefined : value === 'yes')
+
+/** A bulk change: turning channels on or off, or their Show in apps (`show`). */
+type BulkChange = { show: boolean; on: boolean }
 
 /** A source's channels, a page at a time from the server, filtered, edited and reordered. */
 export default function Channels({ scope, id }: { scope: Scope; id: string }) {
@@ -126,7 +130,10 @@ export default function Channels({ scope, id }: { scope: Scope; id: string }) {
     onSettled: () => invalidateLineup(scope, id),
   })
   const bulk = useMutation({
-    mutationFn: (on: boolean) => bulkLineupChannels(scope, id, { ids: [...selected] }, on, false),
+    mutationFn: ({ show, on }: BulkChange) =>
+      show
+        ? bulkShowLineupChannels(scope, id, { ids: [...selected] }, on, false)
+        : bulkLineupChannels(scope, id, { ids: [...selected] }, on, false),
     onSuccess: (result) => {
       setAnnouncement(text.bulkDone(result.changed))
       toast(text.bulkDone(result.changed))
@@ -253,11 +260,33 @@ export default function Channels({ scope, id }: { scope: Scope; id: string }) {
               <span className="figures mr-1 text-control text-ink">
                 {text.selected(selected.size)}
               </span>
-              <Button size="sm" disabled={bulk.isPending} onClick={() => bulk.mutate(true)}>
+              <Button
+                size="sm"
+                disabled={bulk.isPending}
+                onClick={() => bulk.mutate({ show: false, on: true })}
+              >
                 {text.turnOn}
               </Button>
-              <Button size="sm" disabled={bulk.isPending} onClick={() => bulk.mutate(false)}>
+              <Button
+                size="sm"
+                disabled={bulk.isPending}
+                onClick={() => bulk.mutate({ show: false, on: false })}
+              >
                 {text.turnOff}
+              </Button>
+              <Button
+                size="sm"
+                disabled={bulk.isPending}
+                onClick={() => bulk.mutate({ show: true, on: true })}
+              >
+                {text.showInApps}
+              </Button>
+              <Button
+                size="sm"
+                disabled={bulk.isPending}
+                onClick={() => bulk.mutate({ show: true, on: false })}
+              >
+                {text.hideFromApps}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
                 {text.clearSelection}
@@ -474,6 +503,12 @@ function ChannelRow({
             </span>
           )}
           {channel.category.name || t.lineup.exclusions.noGroup}
+          {channel.enabled && channel.shown && (!channel.showInApps || channel.inNoGroup) && (
+            <span className="text-warn md:hidden">
+              {' '}
+              · {channel.showInApps ? text.noGroup : text.notInApps}
+            </span>
+          )}
           {channel.renamed && ` · ${channel.providerName}`}
           {noGuide && <span className="md:hidden"> · {text.unmapped}</span>}
           {channel.archiveDays > 0 && (
@@ -485,6 +520,7 @@ function ChannelRow({
               · {channel.needsDrm ? text.needsDrm : text.hidden}
             </span>
           )}
+          {channel.groups.length > 0 && ` · ${text.inGroups(channel.groups.join(', '))}`}
         </p>
       </div>
       <span className="hidden max-w-[45%] shrink-0 flex-wrap justify-end gap-1.5 md:flex">
@@ -492,6 +528,20 @@ function ChannelRow({
           <Tooltip content={channel.needsDrm ? text.needsDrmHelp : text.hiddenHelp}>
             <span tabIndex={0} className="rounded-full focus-lit">
               <Badge tone="warn">{channel.needsDrm ? text.needsDrm : text.hidden}</Badge>
+            </span>
+          </Tooltip>
+        )}
+        {channel.enabled && channel.shown && !channel.showInApps && (
+          <Tooltip content={text.notInAppsHelp}>
+            <span tabIndex={0} className="rounded-full focus-lit">
+              <Badge tone="warn">{text.notInApps}</Badge>
+            </span>
+          </Tooltip>
+        )}
+        {channel.enabled && channel.shown && channel.showInApps && channel.inNoGroup && (
+          <Tooltip content={text.noGroupHelp}>
+            <span tabIndex={0} className="rounded-full focus-lit">
+              <Badge tone="warn">{text.noGroup}</Badge>
             </span>
           </Tooltip>
         )}
@@ -566,13 +616,18 @@ function KeywordBulk({
     mutationFn: () => bulkLineupChannels(scope, id, selector, true, true),
   })
   const apply = useMutation({
-    mutationFn: (enabled: boolean) => bulkLineupChannels(scope, id, selector, enabled, false),
+    mutationFn: ({ show, on }: BulkChange) =>
+      show
+        ? bulkShowLineupChannels(scope, id, selector, on, false)
+        : bulkLineupChannels(scope, id, selector, on, false),
     onSuccess: (result) => {
       count.reset()
       toast(text.done(result.changed))
     },
     onSettled: () => invalidateLineup(scope, id),
   })
+  const applying = (show: boolean, on: boolean) =>
+    apply.isPending && apply.variables.show === show && apply.variables.on === on
   const tooShort = keyword.trim().length < 2
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -635,21 +690,35 @@ function KeywordBulk({
               {text.matched(number(count.data.matched))}
             </p>
             {count.data.matched > 0 && (
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   variant="primary"
-                  loading={apply.isPending && apply.variables === true}
+                  loading={applying(false, true)}
                   disabled={apply.isPending}
-                  onClick={() => apply.mutate(true)}
+                  onClick={() => apply.mutate({ show: false, on: true })}
                 >
                   {text.turnOn(number(count.data.matched))}
                 </Button>
                 <Button
-                  loading={apply.isPending && apply.variables === false}
+                  loading={applying(false, false)}
                   disabled={apply.isPending}
-                  onClick={() => apply.mutate(false)}
+                  onClick={() => apply.mutate({ show: false, on: false })}
                 >
                   {text.turnOff(number(count.data.matched))}
+                </Button>
+                <Button
+                  loading={applying(true, true)}
+                  disabled={apply.isPending}
+                  onClick={() => apply.mutate({ show: true, on: true })}
+                >
+                  {text.showInApps(number(count.data.matched))}
+                </Button>
+                <Button
+                  loading={applying(true, false)}
+                  disabled={apply.isPending}
+                  onClick={() => apply.mutate({ show: true, on: false })}
+                >
+                  {text.hideFromApps(number(count.data.matched))}
                 </Button>
               </div>
             )}

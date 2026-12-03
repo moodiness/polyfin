@@ -52,6 +52,7 @@ import {
 } from './catalogs'
 import { TunersShort } from './TunersShort'
 import { OwnChannels, PhoneState, WideState } from './OwnChannels'
+import { ChannelGroups } from './ChannelGroups'
 
 /**
  * `/live-tv`: the server's TV catalogs with the state of their guides, the channels of its IPTV
@@ -106,6 +107,8 @@ export default function LiveTvRoute() {
           <IptvSources addons={addons.data.filter(isIptv)} />
         )}
       </Block>
+
+      <ChannelGroups />
 
       <OwnChannels />
 

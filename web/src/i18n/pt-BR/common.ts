@@ -220,6 +220,12 @@ const common: typeof en = {
     invalid_channel_blocks:
       'As faixas de horário devem terminar depois de começar, dentro do dia, sem se sobrepor, no máximo 12.',
     too_many_channels: 'Já existem 100 canais dos seus títulos. Exclua um para criar outro.',
+    invalid_group_name: 'O nome de um grupo de canais deve ter de 1 a 64 caracteres.',
+    group_name_taken: 'Outro grupo de canais tem este nome. Escolha outro.',
+    invalid_group_number:
+      'O primeiro número de um grupo de canais deve ser um número inteiro de 1 a 99.999, ou ficar vazio.',
+    invalid_rule: 'Uma regra não pode ser usada: veja a mensagem abaixo dela e salve novamente.',
+    too_many_rules: 'Um grupo de canais tem no máximo 30 regras.',
     invalid_image: 'Escolha uma imagem JPEG, PNG ou WebP de no máximo 10 MB.',
     invalid_image_url: 'Digite um endereço de imagem que comece com https:// ou http://.',
     image_unreachable:

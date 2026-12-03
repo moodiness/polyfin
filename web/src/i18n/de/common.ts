@@ -241,6 +241,13 @@ const common: typeof en = {
       'Zeitblöcke müssen nach ihrem Beginn enden, innerhalb des Tages, ohne sich zu überschneiden, höchstens 12.',
     too_many_channels:
       'Es gibt bereits 100 Kanäle aus deinen Titeln. Lösche einen, um einen neuen zu erstellen.',
+    invalid_group_name: 'Der Name einer Kanalgruppe muss 1 bis 64 Zeichen lang sein.',
+    group_name_taken: 'Eine andere Kanalgruppe hat diesen Namen. Wähle einen anderen.',
+    invalid_group_number:
+      'Die erste Nummer einer Kanalgruppe muss eine ganze Zahl von 1 bis 99.999 sein oder leer bleiben.',
+    invalid_rule:
+      'Eine Regel ist nicht verwendbar: Sieh dir die Meldung darunter an und speichere dann erneut.',
+    too_many_rules: 'Eine Kanalgruppe hat höchstens 30 Regeln.',
     invalid_image: 'Wähle ein JPEG-, PNG- oder WebP-Bild mit höchstens 10 MB.',
     invalid_image_url: 'Gib eine Bildadresse ein, die mit https:// oder http:// beginnt.',
     image_unreachable:

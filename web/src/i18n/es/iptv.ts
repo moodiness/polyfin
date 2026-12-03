@@ -345,6 +345,15 @@ const iptv: typeof en = {
       turnOn: 'Activar',
       turnOff: 'Desactivar',
       clearSelection: 'Borrar la selección',
+      showInApps: 'Mostrar en las aplicaciones',
+      hideFromApps: 'Ocultar en las aplicaciones',
+      notInApps: 'Oculto en las aplicaciones',
+      notInAppsHelp:
+        'Mostrar en las aplicaciones está desactivado: las aplicaciones, las listas de reproducción, las guías y las búsquedas lo dejan fuera, pero sigue grabando.',
+      noGroup: 'Sin grupo',
+      noGroupHelp:
+        'Ningún grupo de canales lo contiene, y los canales sin grupo quedan fuera de las aplicaciones (TV en directo, Grupos de canales).',
+      inGroups: (names: string) => `en ${names}`,
       bulkDone: (count: number) =>
         count === 1 ? '1 canal modificado.' : `${count} canales modificados.`,
       noMatch: 'Ningún canal coincide con estos filtros.',
@@ -354,7 +363,7 @@ const iptv: typeof en = {
     },
     keyword: {
       title: 'Modificar por palabra clave',
-      help: 'Activa o desactiva todos los canales cuyo nombre, nombre del proveedor o id. de guía contiene una palabra, después de contarlos.',
+      help: 'Activa o desactiva todos los canales cuyo nombre, nombre del proveedor o id. de guía contiene una palabra, o los muestra u oculta en las aplicaciones, después de contarlos.',
       label: 'Palabra clave',
       hint: 'Al menos 2 caracteres, por ejemplo «4K» o «Deportes».',
       inCategory: 'Solo en la categoría elegida arriba',
@@ -363,6 +372,8 @@ const iptv: typeof en = {
       matched: (count: string) => `${count} canales coinciden.`,
       turnOn: (count: string) => `Activar los ${count}`,
       turnOff: (count: string) => `Desactivar los ${count}`,
+      showInApps: (count: string) => `Mostrar los ${count} en las aplicaciones`,
+      hideFromApps: (count: string) => `Ocultar los ${count} en las aplicaciones`,
       done: (count: number) =>
         count === 1 ? '1 canal modificado.' : `${count} canales modificados.`,
     },
@@ -386,6 +397,12 @@ const iptv: typeof en = {
       numberHint: 'De 1 a 99.999. Vacío: se aplica la numeración de la parrilla de canales.',
       numberInvalid: 'Introduzca un número entero de 1 a 99.999, o déjelo vacío.',
       saved: 'Canal guardado.',
+      showInApps: 'Mostrar en las aplicaciones',
+      showInAppsHelp:
+        'Desactivado: las aplicaciones, las listas de reproducción, las guías y las búsquedas dejan fuera el canal, pero sigue grabando.',
+      groups: (names: string) => `En los grupos de canales ${names}.`,
+      inNoGroup:
+        'Ningún grupo de canales lo contiene: las aplicaciones lo dejan fuera con los canales sin grupo.',
       guideTitle: 'Guía de programación',
       providerGuideId: 'Id. de guía del proveedor',
       mappedTo: 'Toma su guía de',

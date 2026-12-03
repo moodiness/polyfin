@@ -31,6 +31,7 @@ import {
   Skeleton,
   SkeletonText,
   StatusPill,
+  Switch,
   Textarea,
   TextInput,
   useToast,
@@ -118,6 +119,10 @@ function Details({
   const [number, setNumber] = useState(
     channel.fixedNumber === null ? '' : String(channel.fixedNumber),
   )
+  const [showInApps, setShowInApps] = useState(channel.showInApps)
+  const showId = useId()
+  // Apps list it: on, shown by its line-up, Show in apps on, and in a group when they must be.
+  const inApps = channel.shown && channel.showInApps && !channel.inNoGroup
   const categories = useQuery({
     queryKey: [...queryKeys.lineup(scope, id), 'categories'],
     queryFn: ({ signal }) => fetchLineupCategories(scope, id, signal),
@@ -130,6 +135,7 @@ function Details({
       setDescription(updated.description)
       setCategory(updated.category.id)
       setNumber(updated.fixedNumber === null ? '' : String(updated.fixedNumber))
+      setShowInApps(updated.showInApps)
       onSaved(updated)
       toast(text.saved)
     },
@@ -150,6 +156,7 @@ function Details({
       patch.category = category === channel.providerCategoryId ? null : category
     }
     if (numberValue !== channel.fixedNumber) patch.number = numberValue
+    if (showInApps !== channel.showInApps) patch.showInApps = showInApps
     save.mutate(patch)
   }
 
@@ -160,8 +167,8 @@ function Details({
         <div className="min-w-0">
           <p className="text-h3 break-words text-ink">{channel.name}</p>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-ink-2">
-            <StatusPill tone={channel.shown ? 'ok' : 'muted'}>
-              {channel.shown ? text.shownInApps : text.notShownInApps}
+            <StatusPill tone={inApps ? 'ok' : 'muted'}>
+              {inApps ? text.shownInApps : text.notShownInApps}
             </StatusPill>
             {channel.number !== null && (
               <span className="figures">{text.numberNow(channel.number)}</span>
@@ -170,6 +177,12 @@ function Details({
           {!channel.shown && channel.needsDrm && (
             <p className="mt-1 text-small text-ink-2">{text.needsDrm}</p>
           )}
+          {channel.groups.length > 0 && (
+            <p className="mt-1 text-small break-words text-ink-2">
+              {text.groups(channel.groups.join(', '))}
+            </p>
+          )}
+          {channel.inNoGroup && <p className="mt-1 text-small text-ink-2">{text.inNoGroup}</p>}
         </div>
       </div>
       <Field
@@ -252,6 +265,22 @@ function Details({
           className="max-w-48"
         />
       </Field>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p id={showId} className="text-body text-ink">
+            {text.showInApps}
+          </p>
+          <p id={`${showId}-help`} className="mt-0.5 max-w-measure text-small text-ink-2">
+            {text.showInAppsHelp}
+          </p>
+        </div>
+        <Switch
+          labelledBy={showId}
+          describedById={`${showId}-help`}
+          checked={showInApps}
+          onChange={setShowInApps}
+        />
+      </div>
       {save.isError && <FieldError>{errorMessage(t, save.error)}</FieldError>}
       <Button type="submit" variant="primary" loading={save.isPending}>
         {save.isPending ? t.common.saving : t.common.save}

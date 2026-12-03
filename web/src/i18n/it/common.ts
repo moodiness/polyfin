@@ -224,6 +224,13 @@ const common: typeof en = {
       'Le fasce orarie devono finire dopo l’inizio, entro la giornata, senza sovrapporsi, al massimo 12.',
     too_many_channels:
       'Ci sono già 100 canali dei tuoi titoli. Eliminane uno per crearne un altro.',
+    invalid_group_name: 'Il nome di un gruppo di canali deve avere da 1 a 64 caratteri.',
+    group_name_taken: 'Un altro gruppo di canali ha questo nome. Scegline un altro.',
+    invalid_group_number:
+      'Il primo numero di un gruppo di canali deve essere un numero intero da 1 a 99.999, o restare vuoto.',
+    invalid_rule:
+      'Una regola non è utilizzabile: leggi il messaggio sotto di essa, poi salva di nuovo.',
+    too_many_rules: 'Un gruppo di canali ha al massimo 30 regole.',
     invalid_image: 'Scegli un’immagine JPEG, PNG o WebP di massimo 10 MB.',
     invalid_image_url: 'Inserisci l’indirizzo di un’immagine che inizi con https:// o http://.',
     image_unreachable:

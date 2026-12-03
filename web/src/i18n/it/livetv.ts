@@ -168,6 +168,106 @@ const livetv: typeof en = {
     deleteBody:
       'I suoi programmi escono dalla guida, e le registrazioni previste su di esso non possono più essere fatte.',
   },
+  channelGroups: {
+    title: 'Gruppi di canali',
+    help: 'Categorie che crei sull’insieme delle origini IPTV del server. Le applicazioni le elencano per prime, in quest’ordine, con i canali che le loro regole trovano, poi le categorie proprie delle origini. Un canale compare in ogni gruppo che lo contiene, e prende il suo posto dal primo.',
+    add: 'Aggiungi un gruppo',
+    loading: 'Caricamento dei gruppi di canali…',
+    label: 'Gruppi di canali',
+    emptyTitle: 'Ancora nessun gruppo di canali',
+    empty:
+      'Riunisci i canali delle tue origini IPTV per nome, categoria, ID della guida, numero o origine, come tutti i canali di notizie in HD.',
+    channels: (count: number, formatted: string) =>
+      count === 1 ? '1 canale' : `${formatted} canali`,
+    numberedFrom: (number: string) => `numerati da ${number}`,
+    orders: { lineup: 'Nell’ordine della lista', name: 'Per nome', number: 'Per numero' },
+    ungrouped: 'Elenca i canali senza gruppo',
+    ungroupedHelp:
+      'Disattivato: le applicazioni elencano solo i canali di un gruppo. I canali delle origini proprie degli utenti sono sempre elencati.',
+    ungroupedListed: 'I canali senza gruppo sono elencati.',
+    ungroupedLeftOut: 'I canali senza gruppo sono nascosti nelle applicazioni.',
+    back: 'TV in diretta',
+    newTitle: 'Nuovo gruppo di canali',
+    lede: 'Il gruppo contiene i canali che le sue regole trovano tra quelli delle origini IPTV attive del server. Le applicazioni lo elencano prima delle categorie delle origini.',
+    notFound: 'Questo gruppo di canali non esiste più.',
+    name: 'Nome',
+    firstNumber: 'Primo numero',
+    firstNumberHelp:
+      'Numera i suoi canali a partire da questo numero, in ordine. Vuoto: mantengono i propri numeri.',
+    order: 'Ordine dei suoi canali',
+    rules: 'Regole',
+    rulesHelp:
+      'Un canale entra nel gruppo quando corrisponde a una regola, o a tutte, e a nessuna esclusione. Un’espressione regolare non ammette lookaround né riferimenti all’indietro.',
+    matchLabel: 'I canali corrispondono a',
+    matchAny: 'Una regola',
+    matchAll: 'Tutte le regole',
+    rule: (n: number) => `Regola ${n}`,
+    excluded: 'Esclusione',
+    field: 'Campo',
+    fields: {
+      name: 'Nome',
+      group: 'Categoria',
+      guide: 'ID della guida',
+      number: 'Numero',
+      source: 'Origine',
+    },
+    match: 'Confronto',
+    matches: {
+      contains: 'Contiene',
+      startsWith: 'Inizia con',
+      equals: 'È uguale a',
+      regex: 'Espressione regolare',
+    },
+    value: 'Valore',
+    ignoreCase: 'Ignora maiuscole e minuscole',
+    exclude: 'Escludi i canali che trova',
+    removeRule: (n: number) => `Rimuovi la regola ${n}`,
+    addRule: 'Aggiungi una regola',
+    rulesMax: 'Un gruppo ha al massimo 30 regole.',
+    ruleErrors: {
+      regex: (message: string) => `Questa espressione regolare non è leggibile: ${message}`,
+      value: 'Indica un valore da 1 a 200 caratteri.',
+      other: 'Questa regola non è utilizzabile.',
+    },
+    preview: 'Anteprima',
+    previewHelp: 'I canali che le regole trovano ora: i primi 20, nell’ordine del gruppo.',
+    previewNoRule: 'Aggiungi una regola per vedere i canali che trova.',
+    previewFill: 'Dai un valore a ogni regola per vedere i canali che trovano.',
+    previewLoading: 'Confronto dei canali…',
+    previewRuleError: 'Correggi la regola qui sopra per vedere i canali.',
+    previewNone: 'Nessun canale corrisponde.',
+    previewCount: (count: number, formatted: string) =>
+      count === 1 ? '1 canale corrisponde.' : `${formatted} canali corrispondono.`,
+    previewPartial: 'Contati solo tra i primi 200.000 canali.',
+    hiddenFromApps: 'Nascosto nelle applicazioni',
+    showInApps: 'Mostra nelle applicazioni',
+    showInAppsHelp:
+      'Mostra nelle applicazioni, o vi nasconde, ogni canale che il gruppo contiene ora. Un canale nascosto continua a registrare.',
+    saveFirst: 'Prima salva o annulla le modifiche.',
+    showAll: 'Mostra i suoi canali',
+    hideAll: 'Nascondi i suoi canali',
+    showTitle: (count: number, formatted: string) =>
+      count === 1
+        ? 'Mostrare 1 canale nelle applicazioni?'
+        : `Mostrare ${formatted} canali nelle applicazioni?`,
+    hideTitle: (count: number, formatted: string) =>
+      count === 1
+        ? 'Nascondere 1 canale nelle applicazioni?'
+        : `Nascondere ${formatted} canali nelle applicazioni?`,
+    showBody: 'Le applicazioni, le playlist, le guide e le ricerche li elencano di nuovo.',
+    hideBody:
+      'Le applicazioni, le playlist, le guide e le ricerche li escludono. Le loro registrazioni continuano.',
+    showDone: (count: number, formatted: string) =>
+      count === 1 ? '1 canale modificato.' : `${formatted} canali modificati.`,
+    create: 'Crea il gruppo',
+    notCreated: 'Non ancora creato.',
+    created: 'Gruppo di canali creato',
+    saved: 'Gruppo di canali salvato',
+    delete: 'Elimina',
+    deleted: 'Gruppo di canali eliminato',
+    deleteTitle: (name: string) => `Eliminare ${name}?`,
+    deleteBody: 'I suoi canali tornano nelle categorie delle loro origini, con i propri numeri.',
+  },
 }
 
 export default livetv
