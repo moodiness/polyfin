@@ -653,7 +653,7 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 		}
 		searches.Go(func() {
 			defer recoverInto(h.Logger, &liveErr, "A Live TV search ended on a panic")
-			live, liveErr = h.searchLiveTv(r, user, term, keep, categories, max(start, 0)+limit)
+			live, liveErr = h.searchLiveTv(r, user, term, keep, categories, asksPrograms(r, categories), max(start, 0)+limit)
 		})
 		found, err := h.Library.Search(r.Context(), user, term, searchKinds(keep), max(start, 0)+limit)
 		searches.Wait()

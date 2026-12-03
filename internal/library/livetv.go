@@ -47,94 +47,16 @@ func (s *Service) Channels(ctx context.Context, user accounts.User) ([]Item, err
 	return s.overridden(channels), s.save(ctx, records)
 }
 
-// ChannelPage lists the user's channels as Channels does, but records
-// none of them: the function it returns records those of a page an
-// answer shows, which apps find again by their identifiers. A guide
-// lists hundreds of channels a page at a time, out of thousands.
-func (s *Service) ChannelPage(ctx context.Context, user accounts.User) ([]Item, func(context.Context, []Item) error, error) {
-	v, err := s.view(ctx, user)
-	if err != nil {
-		return nil, nil, err
-	}
-	channels, records := s.channels(ctx, v)
-	return s.overridden(channels), func(ctx context.Context, shown []Item) error {
-		ids := make(map[accounts.ID]bool, len(shown))
-		for _, channel := range shown {
-			ids[channel.ID] = true
-		}
-		return s.save(ctx, slices.DeleteFunc(slices.Clone(records), func(r record) bool { return !ids[r.ID] }))
-	}, nil
-}
-
 // channels lists the channels of a view, with the records that find them
 // again. A catalog that cannot be read is left out, as from a collection,
 // and so is a section of one read by section (see livesections.go).
 // The channels the user's channel rule hides are left out too, but keep
 // their place in the numbering, so that a channel shows the same number
 // to every user. The channels Polyfin airs follow those of the catalogs,
-// numbered after all of them.
+// numbered after all of them. It describes every channel: a request that
+// needs a few of them lists the lineup (see lineup.go).
 func (s *Service) channels(ctx context.Context, v view) ([]Item, []record) {
-	lists := make([][]stremio.Meta, len(v.channels))
-	icons := make([]map[accounts.ID]string, len(v.channels))
-	var group errgroup.Group
-	group.SetLimit(catalogFetches)
-	for i, src := range v.channels {
-		group.Go(func() error {
-			metas, _, err := s.liveChannels(ctx, v, src)
-			if err != nil && ctx.Err() == nil {
-				s.logger.Warn("A live TV catalog could not be listed", "addon", src.addon.addon.LogName(), "catalog", src.catalog.ID, "error", err)
-			}
-			lists[i] = metas
-			if icons[i], err = s.guideIcons(ctx, src, metas); err != nil && ctx.Err() == nil {
-				s.logger.Warn("A live TV catalog's guide icons could not be read", "addon", src.addon.addon.LogName(), "catalog", src.catalog.ID, "error", err)
-			}
-			return nil
-		})
-	}
-	_ = group.Wait()
-	var items []Item
-	var records []record
-	seen := map[string]bool{}
-	place := 0
-	for i, metas := range lists {
-		src := v.channels[i]
-		addon := src.addon.addon.ID
-		for _, meta := range metas {
-			if meta.ID == "" || seen[meta.ID] {
-				continue
-			}
-			if meta.Type == "" {
-				meta.Type = src.catalog.Type
-			}
-			group, _ := channelGroup(src, meta)
-			if meta.Poster == "" && meta.Logo == "" {
-				meta.Logo = icons[i][itemID(channelKey(meta.ID))]
-			}
-			if !v.allowsChannel(src, group, meta.ID) {
-				place++
-				continue
-			}
-			seen[meta.ID] = true
-			place++
-			number := place
-			if meta.ChannelNumber > 0 {
-				number = meta.ChannelNumber
-			}
-			item := s.channelItem(meta, number, v.country)
-			preview := meta
-			items = append(items, item)
-			records = append(records, record{ID: item.ID, Key: channelKey(meta.ID), Kind: KindChannel, Addon: &addon,
-				CatalogType: src.catalog.Type, CatalogID: src.catalog.ID, Meta: &preview, Number: number, GuideNumber: meta.GuideNumber,
-				ChannelGroup: group, Confined: src.addon.confined})
-		}
-	}
-	for _, c := range v.virtual {
-		place++
-		item := virtualChannelItem(c, place)
-		items = append(items, item)
-		records = append(records, virtualChannelRecord(c, item, place))
-	}
-	return items, records
+	return s.lineup(ctx, v).all(ctx)
 }
 
 // channelItem describes a channel from its catalog entry. TV addons give a
@@ -153,31 +75,43 @@ func channelImages(meta stremio.Meta) Images {
 	return Images{Primary: cmp.Or(meta.Poster, meta.Logo), Backdrop: meta.Background}
 }
 
-// guideIcons finds the icons of the guide channels a catalog's channels
-// without a logo are mapped to, by channel: such a channel shows its guide
-// channel's icon, as in Jellyfin (ListingsManager.cs, AddMetadata, lines
-// 303-305), which tuners' channels need, their line-up giving no logo.
-func (s *Service) guideIcons(ctx context.Context, src source, metas []stremio.Meta) (map[accounts.ID]string, error) {
-	var bare []accounts.ID
-	for _, meta := range metas {
-		if meta.ID != "" && meta.Poster == "" && meta.Logo == "" {
-			bare = append(bare, itemID(channelKey(meta.ID)))
-		}
-	}
-	if !src.guide || len(bare) == 0 {
+// guideIcons finds the icons of the guide channels the channels ids of a
+// catalog, without a logo, are mapped to, by channel: such a channel shows
+// its guide channel's icon, as in Jellyfin (ListingsManager.cs,
+// AddMetadata, lines 303-305), which tuners' channels need, their line-up
+// giving no logo. Those of many channels are read for the whole catalog
+// (see guideMappings).
+func (s *Service) guideIcons(ctx context.Context, src source, ids []accounts.ID) (map[accounts.ID]string, error) {
+	if !src.guide || len(ids) == 0 {
 		return nil, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT m.channel_id, gc.icon FROM live_guide_maps m JOIN live_guides g ON g.id = m.guide_id
+	const query = `SELECT m.channel_id, gc.icon FROM live_guide_maps m JOIN live_guides g ON g.id = m.guide_id
 		JOIN live_guide_channels gc ON gc.guide_id = g.id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
-		WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND m.channel_id = ANY($4) AND gc.icon <> ''`,
-		src.addon.addon.ID, src.catalog.Type, src.catalog.ID, bare)
+		WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND gc.icon <> ''`
+	var asked map[accounts.ID]bool
+	var rows pgx.Rows
+	var err error
+	if len(ids) > manyChannels {
+		asked = make(map[accounts.ID]bool, len(ids))
+		for _, id := range ids {
+			asked[id] = true
+		}
+		rows, err = s.db.Query(ctx, query, src.addon.addon.ID, src.catalog.Type, src.catalog.ID)
+	} else {
+		rows, err = s.db.Query(ctx, query+` AND m.channel_id = ANY($4)`, src.addon.addon.ID, src.catalog.Type, src.catalog.ID, ids)
+	}
 	if err != nil {
 		return nil, err
 	}
 	icons := map[accounts.ID]string{}
 	var channel accounts.ID
 	var icon string
-	_, err = pgx.ForEachRow(rows, []any{&channel, &icon}, func() error { icons[channel] = icon; return nil })
+	_, err = pgx.ForEachRow(rows, []any{&channel, &icon}, func() error {
+		if asked == nil || asked[channel] {
+			icons[channel] = icon
+		}
+		return nil
+	})
 	return icons, err
 }
 
@@ -236,26 +170,34 @@ func (s *Service) channel(ctx context.Context, v view, r record) (Item, error) {
 // its line-up gives, as the admin app shows it, before any app listed the
 // channels. The user's channels are then listed and recorded, as Channels
 // does, which numbers the channel; one the user does not see stays
-// ErrNotFound.
+// ErrNotFound. A channel's record is loaded once for a request (see
+// requestChannel).
 func (s *Service) loadListed(ctx context.Context, v view, id accounts.ID) (record, error) {
+	now := s.now()
+	if r, ok := requestChannel(ctx, now, id); ok {
+		return r, nil
+	}
 	r, err := s.load(ctx, id)
-	if !errors.Is(err, ErrNotFound) || s.iptv == nil || len(v.channels) == 0 {
-		return r, err
+	if errors.Is(err, ErrNotFound) && s.iptv != nil && len(v.channels) > 0 {
+		addon, sourceErr := s.iptv.ChannelSource(ctx, id)
+		if errors.Is(sourceErr, stremio.ErrNotFound) {
+			return record{}, ErrNotFound
+		} else if sourceErr != nil {
+			return record{}, sourceErr
+		}
+		if !slices.ContainsFunc(v.channels, func(src source) bool { return src.addon.addon.ID == addon }) {
+			return record{}, ErrNotFound
+		}
+		_, records := s.channels(ctx, v)
+		if err := s.save(ctx, records); err != nil {
+			return record{}, err
+		}
+		r, err = s.load(ctx, id)
 	}
-	addon, err := s.iptv.ChannelSource(ctx, id)
-	if errors.Is(err, stremio.ErrNotFound) {
-		return record{}, ErrNotFound
-	} else if err != nil {
-		return record{}, err
+	if err == nil && r.Kind == KindChannel {
+		keepRequestChannel(ctx, now, r)
 	}
-	if !slices.ContainsFunc(v.channels, func(src source) bool { return src.addon.addon.ID == addon }) {
-		return record{}, ErrNotFound
-	}
-	_, records := s.channels(ctx, v)
-	if err := s.save(ctx, records); err != nil {
-		return record{}, err
-	}
-	return s.load(ctx, id)
+	return r, err
 }
 
 // Programs lists the programmes of the user's channels that overlap
@@ -326,14 +268,19 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 	if q.Kept {
 		read = withKeptOrLater(ctx)
 	}
-	all, channelRecords := s.channels(read, v)
-	return s.guide(ctx, read, v, user, all, channelRecords, q)
+	// The channels asked for, all of them without q.Channels, order and
+	// keep the programmes by their identifiers and numbers alone: those
+	// whose programmes are listed are described once the listing is done
+	// (see lineup.fill), a search finding the programmes of a few among
+	// thousands. A listing of each programme once tells twins apart by
+	// their items, and one by channel reads the first channels' alone:
+	// both describe the channels first.
+	return s.guide(ctx, read, v, user, s.lineup(read, v), q)
 }
 
-// guide lists the programmes of q among all, the channels of v listed
-// with channelRecords, read on read (see Guide).
-func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, all []Item, channelRecords []record,
-	q GuideQuery) ([]Item, error) {
+// guide lists the programmes of q among the channels of l, the lineup of
+// v, read on read (see Guide).
+func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l *lineup, q GuideQuery) ([]Item, error) {
 	var err error
 	var wanted map[accounts.ID]bool
 	if q.Channels != nil {
@@ -342,10 +289,23 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, a
 			wanted[id] = true
 		}
 	}
-	byStremioID := make(map[string]Item, len(all))
-	for _, channel := range all {
-		if wanted == nil || wanted[channel.ID] {
+	indexes := make([]int, 0, len(l.entries))
+	for i, e := range l.entries {
+		if wanted == nil || wanted[e.id] {
+			indexes = append(indexes, i)
+		}
+	}
+	byStremioID := make(map[string]Item, len(indexes))
+	var channelRecords []record
+	if q.OneTwin || q.ByChannel {
+		var described []Item
+		described, channelRecords = l.describe(read, indexes)
+		for _, channel := range described {
 			byStremioID[channel.StremioID] = channel
+		}
+	} else {
+		for _, i := range indexes {
+			byStremioID[l.entries[i].stremioID] = l.outline(i)
 		}
 	}
 	keep := func(p Item) bool { return q.Keep == nil || q.Keep(p) }
@@ -392,7 +352,7 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, a
 					continue
 				}
 				for _, video := range meta.Videos {
-					program, ok := programItem(channel, video, "")
+					program, ok := programItem(&channel, video, "")
 					if ok {
 						native[meta.ID] = true
 					}
@@ -453,10 +413,17 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, a
 		if err != nil {
 			return nil, err
 		}
-		for _, program := range guided {
-			if !seen[program.ID] {
-				seen[program.ID] = true
-				programs = append(programs, program)
+		// A guide lists a programme once per channel and start: without
+		// Native EPG programmes, a listing read in one go takes them as
+		// they are, without copying them.
+		if len(seen) == 0 && len(programs) == 0 && !(q.ByChannel && q.Limit > 0) {
+			programs = guided
+		} else {
+			for _, program := range guided {
+				if !seen[program.ID] {
+					seen[program.ID] = true
+					programs = append(programs, program)
+				}
 			}
 		}
 		return append(programs, s.virtualPrograms(v, channels, airsFrom, airsTo, keep)...), nil
@@ -474,15 +441,27 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, a
 	if q.Limit > 0 && len(programs) > q.Limit {
 		programs = programs[:q.Limit]
 	}
+	if !q.OneTwin && !q.ByChannel {
+		channelRecords = l.fill(read, programs)
+	}
 	// Only the Native EPG programmes shown are kept, and the channels of
 	// the programmes shown, which their programmes are found again by.
 	shown := programs
 	if q.Shown != nil {
 		shown = q.Shown(programs)
 	}
-	listedIDs, channels := map[accounts.ID]bool{}, map[string]bool{}
+	// The identifiers of the programmes shown sort out the Native EPG
+	// programmes to keep, when there are some.
+	var listedIDs map[accounts.ID]bool
+	if len(records) > 0 {
+		listedIDs = make(map[accounts.ID]bool, len(shown))
+	}
+	channels := map[string]bool{}
 	for _, program := range shown {
-		listedIDs[program.ID], channels[program.Channel.StremioID] = true, true
+		if listedIDs != nil {
+			listedIDs[program.ID] = true
+		}
+		channels[program.Channel.StremioID] = true
 	}
 	records = slices.DeleteFunc(records, func(r record) bool { return !listedIDs[r.ID] })
 	for _, r := range channelRecords {
@@ -516,8 +495,9 @@ func programmeID(video stremio.Video) string {
 
 // programItem describes a programme of a channel's guide, with the title
 // of its episode when the guide gives one. A video is a programme when it
-// has a start and a later end.
-func programItem(channel Item, video stremio.Video, episodeTitle string) (Item, bool) {
+// has a start and a later end. The programmes of a channel share its
+// item, which nothing changes in place.
+func programItem(channel *Item, video stremio.Video, episodeTitle string) (Item, bool) {
 	start, end := parseDate(video.StartTime), parseDate(video.EndTime)
 	if start == nil || end == nil || !end.After(*start) {
 		return Item{}, false
@@ -538,7 +518,7 @@ func programItem(channel Item, video stremio.Video, episodeTitle string) (Item, 
 		Available:         true,
 		StremioType:       channel.StremioType,
 		StremioID:         channel.StremioID,
-		Channel:           &channel,
+		Channel:           channel,
 		EpisodeTitle:      episodeTitle,
 	}
 	return item, true
@@ -558,7 +538,7 @@ func (s *Service) program(ctx context.Context, v view, r record) (Item, error) {
 	if err != nil {
 		return Item{}, err
 	}
-	program, ok := programItem(channel, *r.Video, r.EpisodeTitle)
+	program, ok := programItem(&channel, *r.Video, r.EpisodeTitle)
 	if !ok {
 		return Item{}, ErrNotFound
 	}
@@ -621,7 +601,7 @@ func (s *Service) unsavedProgram(ctx context.Context, v view, id accounts.ID) (I
 	if err != nil {
 		return Item{}, err
 	}
-	program, ok := guideItem(channel, p)
+	program, ok := guideItem(&channel, p)
 	if !ok || program.ID != id {
 		return Item{}, ErrNotFound
 	}

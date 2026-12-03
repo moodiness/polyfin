@@ -93,8 +93,12 @@ type Service struct {
 
 	mu sync.Mutex
 	// shown holds the channels each source shows, until its line-up
-	// changes.
-	shown map[accounts.ID][]stremio.Meta
+	// changes, and shownAt the index of each among them, by identifier.
+	shown   map[accounts.ID][]stremio.Meta
+	shownAt map[accounts.ID]map[string]int
+	// agents holds each source's User-Agent (see streamAgent), until its
+	// options change.
+	agents map[accounts.ID]streamAgent
 	// archives holds the days of the archive of each source's channels
 	// that show and have one (see Archives), until its line-up changes.
 	archives map[accounts.ID]map[string]int
@@ -190,8 +194,8 @@ func (s *Service) fetchCached(ctx context.Context, account Account, confined boo
 // whenever lists due are looked for.
 func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *slog.Logger, settings func() accounts.Settings) *Service {
 	return &Service{db: db, addons: store, client: client, logger: logger, settings: settings, now: time.Now,
-		shown: map[accounts.ID][]stremio.Meta{}, archives: map[accounts.ID]map[string]int{}, lists: map[string]cachedList{}, pacer: Hosts,
-		described: map[accounts.ID]countedDescriptions{}}
+		shown: map[accounts.ID][]stremio.Meta{}, shownAt: map[accounts.ID]map[string]int{}, agents: map[accounts.ID]streamAgent{},
+		archives: map[accounts.ID]map[string]int{}, lists: map[string]cachedList{}, pacer: Hosts, described: map[accounts.ID]countedDescriptions{}}
 }
 
 // OnChange sets what is told, after the change, that a source's line-up
@@ -911,12 +915,14 @@ func (s *Service) source(ctx context.Context, scope addons.Scope, id accounts.ID
 	return source, err
 }
 
-// forget drops what is remembered of a source's channels, and the counts
-// of its titles described (see DescribedLately).
+// forget drops what is remembered of a source's channels and options,
+// and the counts of its titles described (see DescribedLately).
 func (s *Service) forget(source accounts.ID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.shown, source)
+	delete(s.shownAt, source)
+	delete(s.agents, source)
 	delete(s.archives, source)
 	delete(s.described, source)
 }
@@ -972,8 +978,12 @@ func (s *Service) Channels(ctx context.Context, source accounts.ID) ([]stremio.M
 		if metas == nil {
 			metas = []stremio.Meta{}
 		}
+		at := make(map[string]int, len(metas))
+		for i, meta := range metas {
+			at[meta.ID] = i
+		}
 		s.mu.Lock()
-		s.shown[source] = metas
+		s.shown[source], s.shownAt[source] = metas, at
 		s.mu.Unlock()
 		return metas, nil
 	})
@@ -1040,6 +1050,16 @@ func (s *Service) Meta(ctx context.Context, source accounts.ID, id string) (stre
 	}
 	if series, ok := strings.CutPrefix(key, "series:"); ok {
 		return s.titleMeta(ctx, source, typeSeries, series)
+	}
+	// Once its channels are listed, a channel is found among them.
+	s.mu.Lock()
+	metas, listed := s.shown[source]
+	at, found := s.shownAt[source][id]
+	s.mu.Unlock()
+	if listed && found {
+		return metas[at], nil
+	} else if listed {
+		return stremio.Meta{}, stremio.ErrNotFound
 	}
 	meta, err := scanMeta(source, s.db.QueryRow(ctx, "SELECT "+channelColumns+" "+channelJoins+" WHERE l.addon_id = $1 AND l.id = $2 AND i.live_tv AND "+shownSQL,
 		source, key))

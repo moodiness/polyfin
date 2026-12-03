@@ -22,17 +22,29 @@ type streamAgent struct {
 	browser bool
 }
 
-// streamAgent reads a source's (see streamAgent).
+// streamAgent reads a source's (see streamAgent), remembered until its
+// options change.
 func (s *Service) streamAgent(ctx context.Context, source accounts.ID) (streamAgent, error) {
-	var agent streamAgent
+	s.mu.Lock()
+	agent, ok := s.agents[source]
+	s.mu.Unlock()
+	if ok {
+		return agent, nil
+	}
 	var kind string
 	err := s.db.QueryRow(ctx, "SELECT i.user_agent, a.kind FROM iptv_sources i JOIN addons a ON a.id = i.addon_id WHERE i.addon_id = $1", source).
 		Scan(&agent.own, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return streamAgent{}, nil
 	}
+	if err != nil {
+		return streamAgent{}, err
+	}
 	agent.browser = browsed(kind)
-	return agent, err
+	s.mu.Lock()
+	s.agents[source] = agent
+	s.mu.Unlock()
+	return agent, nil
 }
 
 // browsed reports whether the streams of a kind of source default to

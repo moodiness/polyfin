@@ -117,7 +117,7 @@ func (s *Service) save(ctx context.Context, records []record) error {
 	for i := range data {
 		hashes[i] = savedHash(data[i])
 	}
-	generation, versions := s.saved.lookUp(s.addons.Changes(), ids, hashes)
+	generation, versions := s.saved.lookUp(s.addons.Changes(), ids, kinds, hashes)
 	kept, err := s.stillStored(ctx, ids, versions)
 	if err != nil {
 		return err
@@ -155,7 +155,7 @@ func (s *Service) save(ctx context.Context, records []record) error {
 		return err
 	}
 	if len(known) > 0 {
-		s.saved.learn(generation, s.addons.Changes(), ids, hashes, known, func(int) bool { return false })
+		s.saved.learn(generation, s.addons.Changes(), ids, kinds, hashes, known, func(int) bool { return false })
 		kept = make([]bool, len(ids))
 		for i, id := range ids {
 			_, kept[i] = known[id]
@@ -178,7 +178,7 @@ func (s *Service) save(ctx context.Context, records []record) error {
 	}
 	// A record whose key is another item's was not stored as it is.
 	skip := func(i int) bool { return slices.Contains(taken, keys[i]) }
-	s.saved.learn(generation, s.addons.Changes(), ids, hashes, stored, skip)
+	s.saved.learn(generation, s.addons.Changes(), ids, kinds, hashes, stored, skip)
 	s.keepFingerprints(ctx, unique, fingerprints, stored, skip)
 	return nil
 }
@@ -289,15 +289,19 @@ var storedVersions = database.Listing("SELECT id, xmin FROM items WHERE id = ANY
 // stillStored tells which of the items ids are stored at the version
 // versions gives each, -1 for none: those left out of a save, as what it
 // saves left them as they are (see savedRecords). One statement reads
-// them all; none is read when no version is given.
+// them all; none is read when no version is given. A channel saved as it
+// is (savedAsIs) is left out without one.
 func (s *Service) stillStored(ctx context.Context, ids []accounts.ID, versions []int64) ([]bool, error) {
+	kept := make([]bool, len(ids))
 	known := make([]accounts.ID, 0, len(ids))
 	for i, id := range ids {
-		if versions[i] >= 0 {
+		switch {
+		case versions[i] == savedAsIs:
+			kept[i] = true
+		case versions[i] >= 0:
 			known = append(known, id)
 		}
 	}
-	kept := make([]bool, len(ids))
 	if len(known) == 0 {
 		return kept, nil
 	}
@@ -344,6 +348,15 @@ const (
 // deletions forget everything (see forgetAllSaved), and so does a change
 // of the addons or libraries, as removing an addon deletes its arrivals.
 //
+// A channel's record is made of its catalog's or its source's line-up,
+// and saves alone write its item: every guide page, search and channel
+// opened saves the channels it shows, and reading their versions each
+// time took a statement for a few rows that never change. So the record
+// a channel was saved as, or found stored as, is remembered without its
+// version, and a save leaves it out at once, until everything is
+// forgotten: items deleted, as their leftovers are, or the addons
+// changed.
+//
 // It starts empty: what it learned before is kept in the database as
 // fingerprints (see keepFingerprints), which a save reads, in one
 // statement, for the records it does not know, so that the first listing
@@ -359,6 +372,9 @@ type savedRecords struct {
 	// learns nothing.
 	generation uint64
 	addons     uint64
+	// channels holds what it knows of the channels, whose records it
+	// leaves out without reading their versions.
+	channels map[accounts.ID]savedItem
 }
 
 // savedItem is what savedRecords knows of an item: its version, and the
@@ -375,30 +391,38 @@ var savedSeed = maphash.MakeSeed()
 // savedHash is the hash of the encoded record data, never 0.
 func savedHash(data string) uint64 { return max(maphash.String(savedSeed, data), 1) }
 
-// lookUp returns, for the records of ids of the given hashes, the
-// version of each item that the record leaves as it is, -1 when none is
-// known, with the generation of what it knows. changes is the addons'
-// count of changes now.
-func (m *savedRecords) lookUp(changes uint64, ids []accounts.ID, hashes []uint64) (uint64, []int64) {
+// savedAsIs is the version lookUp gives a channel saved as it is (see
+// savedRecords), which no version is read for.
+const savedAsIs = -2
+
+// lookUp returns, for the records of ids, of the given kinds and hashes,
+// the version of each item that the record leaves as it is, -1 when none
+// is known and savedAsIs for a channel saved as it is, with the
+// generation of what it knows. changes is the addons' count of changes
+// now.
+func (m *savedRecords) lookUp(changes uint64, ids []accounts.ID, kinds []string, hashes []uint64) (uint64, []int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.follow(changes)
 	versions := make([]int64, len(ids))
 	for i, id := range ids {
 		versions[i] = -1
-		if item, ok := m.known.Get(id); ok && slices.Contains(item.records[:], hashes[i]) {
+		if channel, ok := m.channels[id]; ok && kinds[i] == string(KindChannel) && slices.Contains(channel.records[:], hashes[i]) {
+			versions[i] = savedAsIs
+		} else if item, ok := m.known.Get(id); ok && slices.Contains(item.records[:], hashes[i]) {
 			versions[i] = int64(item.version)
 		}
 	}
 	return m.generation, versions
 }
 
-// learn remembers that the records of ids, of the given hashes, leave
-// their items as they are at the versions stored gives, unless
-// everything was forgotten since generation, or the addons changed since
-// (changes being their count of changes now). It leaves out the items
-// stored does not give, and the records skip reports.
-func (m *savedRecords) learn(generation, changes uint64, ids []accounts.ID, hashes []uint64, stored map[accounts.ID]uint32, skip func(i int) bool) {
+// learn remembers that the records of ids, of the given kinds and
+// hashes, leave their items as they are at the versions stored gives,
+// unless everything was forgotten since generation, or the addons changed
+// since (changes being their count of changes now). It leaves out the
+// items stored does not give, and the records skip reports.
+func (m *savedRecords) learn(generation, changes uint64, ids []accounts.ID, kinds []string, hashes []uint64, stored map[accounts.ID]uint32,
+	skip func(i int) bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.follow(changes)
@@ -410,7 +434,14 @@ func (m *savedRecords) learn(generation, changes uint64, ids []accounts.ID, hash
 		if !ok || skip(i) {
 			continue
 		}
-		item, kept := m.known.Get(id)
+		channel := kinds[i] == string(KindChannel)
+		var item savedItem
+		var kept bool
+		if channel {
+			item, kept = m.channels[id]
+		} else {
+			item, kept = m.known.Get(id)
+		}
 		if !kept || item.version != version {
 			item = savedItem{version: version}
 		}
@@ -418,7 +449,11 @@ func (m *savedRecords) learn(generation, changes uint64, ids []accounts.ID, hash
 			copy(item.records[1:], item.records[:])
 			item.records[0] = hashes[i]
 		}
-		m.known.Put(id, item)
+		if channel {
+			m.channels[id] = item
+		} else {
+			m.known.Put(id, item)
+		}
 	}
 }
 
@@ -434,6 +469,7 @@ func (m *savedRecords) follow(changes uint64) {
 // forgetAll forgets everything, from now on.
 func (m *savedRecords) forgetAll() {
 	m.known = cache.New[accounts.ID, savedItem](savedItems, math.MaxInt64)
+	m.channels = map[accounts.ID]savedItem{}
 	m.generation++
 }
 

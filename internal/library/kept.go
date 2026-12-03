@@ -1228,12 +1228,21 @@ type requestViewsKey struct{}
 type requestViews struct {
 	mu    sync.Mutex
 	views map[accounts.ID]keptView
+	// channels are the records of the channels the request loaded, each
+	// with when, kept for viewReuse as views are (see requestChannel).
+	channels map[accounts.ID]keptChannel
 }
 
 // keptView is a view a request built, and when it began building it.
 type keptView struct {
 	view  view
 	built time.Time
+}
+
+// keptChannel is the record of a channel a request loaded, and when.
+type keptChannel struct {
+	record record
+	loaded time.Time
 }
 
 const viewReuse = 10 * time.Second
@@ -1244,6 +1253,35 @@ const viewReuse = 10 * time.Second
 // items each need the view builds it once.
 func PerRequest(ctx context.Context) context.Context {
 	return context.WithValue(ctx, requestViewsKey{}, &requestViews{views: map[accounts.ID]keptView{}})
+}
+
+// requestChannel returns the record of channel id that ctx's request
+// loaded within viewReuse of now, if any: a channel's details and its
+// streams, which an app asks for in one request, load it once.
+func requestChannel(ctx context.Context, now time.Time, id accounts.ID) (record, bool) {
+	views, _ := ctx.Value(requestViewsKey{}).(*requestViews)
+	if views == nil {
+		return record{}, false
+	}
+	views.mu.Lock()
+	defer views.mu.Unlock()
+	kept, ok := views.channels[id]
+	return kept.record, ok && now.Sub(kept.loaded) < viewReuse
+}
+
+// keepRequestChannel keeps r, the record of a channel loaded at now, for
+// ctx's request (see requestChannel).
+func keepRequestChannel(ctx context.Context, now time.Time, r record) {
+	views, _ := ctx.Value(requestViewsKey{}).(*requestViews)
+	if views == nil {
+		return
+	}
+	views.mu.Lock()
+	defer views.mu.Unlock()
+	if views.channels == nil {
+		views.channels = map[accounts.ID]keptChannel{}
+	}
+	views.channels[r.ID] = keptChannel{r, now}
 }
 
 // SharedViews returns a context free of ctx's end and values but for the
