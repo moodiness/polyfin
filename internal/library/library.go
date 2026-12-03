@@ -294,6 +294,9 @@ type Service struct {
 	// by, and holds the titles each user hid, which their listings leave
 	// out (see hidden.go).
 	userData *userdata.Store
+	// nextUpAddons is what the refresh of Next Up knows of the addons
+	// describing series (see nextUpAddonsChanged).
+	nextUpAddons nextUpAddons
 
 	// music asks Eclipse addons for their resources, which musicCache
 	// keeps (see musicCaches).
@@ -3200,8 +3203,11 @@ type seriesRecords struct {
 // whichever addon listed it. They are confined when either addon is, or
 // when the series is.
 func (s *Service) describedSeries(ctx context.Context, v view, id accounts.ID) (Item, stremio.Meta, stremio.Meta, seriesRecords, error) {
-	// A series' seasons and episodes need its details: they open it.
-	ctx = iptv.Opening(ctx)
+	// A series' seasons and episodes need its details: they open it, but
+	// for a read of what is kept (see describedOnly).
+	if !isDescribedOnly(ctx) {
+		ctx = iptv.Opening(ctx)
+	}
 	r, err := s.load(ctx, id)
 	if err != nil || r.Kind != KindSeries && !r.shownTitle() || v.withholds(r) || v.misplaced(r) {
 		return Item{}, stremio.Meta{}, stremio.Meta{}, seriesRecords{}, ErrNotFound
@@ -3445,7 +3451,8 @@ func (s *Service) Seasons(ctx context.Context, user accounts.User, seriesID acco
 
 // Episodes lists a series' episodes, of one season when seasonID is set:
 // in the series' order (see episodeorder.go), where seasonID may be one of
-// the order's seasons, unless ctx is marked InAiredOrder.
+// the order's seasons, unless ctx is marked InAiredOrder. The user's Next
+// Up row of the series is worked out again (see NextUpListed).
 func (s *Service) Episodes(ctx context.Context, user accounts.User, seriesID accounts.ID, seasonID *accounts.ID) ([]Item, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
@@ -3454,6 +3461,9 @@ func (s *Service) Episodes(ctx context.Context, user accounts.User, seriesID acc
 	result, records, err := s.orderedEpisodes(ctx, v, seriesID, seasonID)
 	if err != nil {
 		return nil, err
+	}
+	if user.ID != (accounts.ID{}) {
+		s.NextUpListed(ctx, user.ID, seriesID)
 	}
 	return s.overridden(result), s.save(ctx, records)
 }

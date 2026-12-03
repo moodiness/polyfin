@@ -5,7 +5,9 @@
 package userdata
 
 import (
+	"bytes"
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -291,23 +293,6 @@ func (s *Store) WatchedSeries(ctx context.Context, user accounts.ID) ([]Watched,
 	})
 }
 
-// PlayedSeries lists the series one of whose episodes the user played, in
-// the order their first played episode comes in Episodes: the latest
-// played first, those played without a date last, ties by episode. Only
-// the series are read, not their episodes, in the order of the index
-// user_data_series_latest.
-func (s *Store) PlayedSeries(ctx context.Context, user accounts.ID) ([]accounts.ID, error) {
-	rows, err := s.db.Query(ctx, `SELECT series_id FROM (
-			SELECT DISTINCT ON (series_id) series_id, last_played_at, item_id FROM user_data
-			WHERE user_id = $1 AND series_id IS NOT NULL AND played
-			ORDER BY series_id, last_played_at DESC NULLS LAST, item_id) latest
-		ORDER BY last_played_at DESC NULLS LAST, item_id`, user)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
-}
-
 // SeriesEpisodes is Episodes for the episodes of series only.
 func (s *Store) SeriesEpisodes(ctx context.Context, user accounts.ID, series []accounts.ID) ([]Entry, error) {
 	if len(series) == 0 {
@@ -367,8 +352,9 @@ func (s *Store) ChangeEach(ctx context.Context, user accounts.ID, items []Item, 
 			return err
 		}
 		byID := make(map[accounts.ID]Data, len(current))
+		seriesOf := make(map[accounts.ID]accounts.ID, len(current))
 		for _, e := range current {
-			byID[e.Item] = e.Data
+			byID[e.Item], seriesOf[e.Item] = e.Data, e.Series
 		}
 		result = make([]Data, len(items))
 		played := make([]bool, len(items))
@@ -406,9 +392,89 @@ func (s *Store) ChangeEach(ctx context.Context, user accounts.ID, items []Item, 
 				IS DISTINCT FROM (c.played, c.play_count, c.position_ticks, c.runtime_ticks, c.favorite,
 					c.rating, c.last_played_at, c.resume_removed_at)`,
 			user, ids, played, counts, positions, runtimes, favorites, ratings, lastPlayed, resumeRemoved)
-		return err
+		if err != nil {
+			return err
+		}
+		return markNextUp(ctx, tx, user, items, byID, seriesOf, result)
 	})
 	return result, err
+}
+
+// markNextUp marks stale, in tx, the Next Up rows of the series whose
+// episodes' played marks or dates a change of items changed, and of the
+// items whose favorite mark it changed that name no series, made for
+// those without one: they are worked out again (see package library,
+// nextup.go). before holds the items' data before the change, after
+// afterwards in the order of items, and seriesOf the series their rows
+// name. A resume point, which changes at each progress report, counts
+// for nothing: Next Up reads those as it answers. Nor does a play date
+// moved forward within the hour, the played mark unchanged, as the
+// reports of a play past its resume threshold move it: the row's date
+// alone moves, without working the row out again, so that Next Up still
+// places the series by its latest play, and brings it back after a
+// removal (see jellyfin's removalLifted).
+func markNextUp(ctx context.Context, tx pgx.Tx, user accounts.ID, items []Item, before map[accounts.ID]Data,
+	seriesOf map[accounts.ID]accounts.ID, after []Data) error {
+	latest := map[accounts.ID]*time.Time{}
+	marked := map[accounts.ID]bool{}
+	for i, item := range items {
+		was, now := before[item.ID], after[i]
+		series := item.Series
+		if series == (accounts.ID{}) {
+			series = seriesOf[item.ID]
+		}
+		moved := !sameTime(was.LastPlayed, now.LastPlayed)
+		played := was.Played != now.Played || moved && !movedOn(was.LastPlayed, now.LastPlayed)
+		if series == (accounts.ID{}) {
+			series, played, moved = item.ID, was.Favorite != now.Favorite, false
+		}
+		if !played && !moved {
+			continue
+		}
+		at, seen := latest[series]
+		if !seen || now.LastPlayed != nil && (at == nil || now.LastPlayed.After(*at)) {
+			latest[series] = now.LastPlayed
+		}
+		marked[series] = marked[series] || played
+	}
+	if len(latest) == 0 {
+		return nil
+	}
+	// In one order, so that changes of the same series wait for each
+	// other rather than lock each other.
+	series := slices.SortedFunc(maps.Keys(latest), func(a, b accounts.ID) int { return bytes.Compare(a[:], b[:]) })
+	watched := make([]pgtype.Timestamptz, len(series))
+	marks := make([]int64, len(series))
+	for i, id := range series {
+		if at := latest[id]; at != nil {
+			watched[i] = pgtype.Timestamptz{Time: *at, Valid: true}
+		}
+		if marked[id] {
+			marks[i] = 1
+		}
+	}
+	// changes carries the marks of the rows made or changed.
+	_, err := tx.Exec(ctx, `INSERT INTO next_up_series (user_id, series_id, watched_at, changes)
+		SELECT $1, * FROM unnest($2::uuid[], $3::timestamptz[], $4::bigint[])
+		ON CONFLICT (user_id, series_id) DO UPDATE SET stale = next_up_series.stale OR excluded.changes > 0,
+			changes = next_up_series.changes + excluded.changes,
+			check_at = CASE WHEN excluded.changes > 0 THEN NULL ELSE next_up_series.check_at END,
+			watched_at = greatest(next_up_series.watched_at, excluded.watched_at)`, user, series, watched, marks)
+	return err
+}
+
+// sameTime reports whether a and b are the same instant, or both nil.
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}
+
+// movedOn reports whether the play date b moved a forward within the
+// hour, as the progress reports of a play do.
+func movedOn(a, b *time.Time) bool {
+	return a != nil && b != nil && b.After(*a) && b.Sub(*a) < time.Hour
 }
 
 func optionalID(id accounts.ID) pgtype.UUID {

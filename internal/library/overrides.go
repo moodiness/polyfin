@@ -480,10 +480,11 @@ func (s *Service) SaveOverrides(ctx context.Context, base Item, requested Overri
 }
 
 // changeOwnOverrides keeps the overrides of the item id that change
-// returns from those set before.
+// returns from those set before. The Next Up rows of its series are
+// worked out again: its episodes' order or dates may change.
 func (s *Service) changeOwnOverrides(ctx context.Context, id accounts.ID, change func(Overrides) Overrides) error {
 	var result Overrides
-	return s.changeOverrides(ctx, func(current *overrideSet) error {
+	err := s.changeOverrides(ctx, func(current *overrideSet) error {
 		result = change(current.fields[id])
 		if result.empty() {
 			_, err := s.db.Exec(ctx, "DELETE FROM item_overrides WHERE item_id = $1", id)
@@ -503,6 +504,10 @@ func (s *Service) changeOwnOverrides(ctx context.Context, id accounts.ID, change
 			next.fields[id] = result
 		}
 	})
+	if err != nil {
+		return err
+	}
+	return s.nextUpChanged(ctx, id)
 }
 
 // uploadedType returns the image type of an upload as Polyfin names it, and

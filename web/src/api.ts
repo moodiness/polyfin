@@ -2961,11 +2961,13 @@ type NextUpRemoval = { item: AccountTitle; removedAt: string }
 type NextUpDropped = { item: AccountTitle; services: TrackingServiceName[]; droppedAt: string }
 
 /**
- * The user's Next Up: its episodes, the series taken off it, those dropped on a tracking service,
- * and whether Remove from Continue Watching also takes a series off Next Up.
+ * The user's Next Up: its first 100 episodes and how many it has, the series taken off it, those
+ * dropped on a tracking service, and whether Remove from Continue Watching also takes a series off
+ * Next Up.
  */
 export type OwnNextUp = {
   items: AccountTitle[]
+  total: number
   removed: NextUpRemoval[]
   dropped: NextUpDropped[]
   withResume: boolean

@@ -244,23 +244,35 @@ func TestIPTVNextUpAndContinueWatchingAnswers(t *testing.T) {
 	check("/UserItems/Resume?limit=1&enableTotalRecordCount=false", []string{"Show 00 S1E4"}, 1)
 }
 
-// Next Up looks at the 50 series watched last, those dropped on a
-// tracking service not counting.
-func TestNextUpLooksAtTheFiftySeriesWatchedLast(t *testing.T) {
+// Next Up lists every series watched, those dropped on a tracking service
+// left out, as an imported history of hundreds of series has it: a read
+// works out the 64 series watched last of those not worked out yet, from
+// their descriptions kept, and the refresh works out the others.
+func TestNextUpListsEverySeriesWatched(t *testing.T) {
 	t.Parallel()
-	const count = 53
+	const count = 130
 	x := newAddonShows(t, count, 2)
 	base := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
 	for i := range count {
 		x.played(t, fmt.Sprintf("Show %d", i), "S1E1", base.Add(time.Duration(i)*time.Hour))
 	}
-	x.drop(t, x.member.ID.String(), "trakt", x.series[fmt.Sprintf("Show %d", count-1)], base.Add(100*time.Hour))
-	var want []string
-	for i := count - 2; i >= count-51; i-- {
-		want = append(want, fmt.Sprintf("Show %d S1E2", i))
+	x.drop(t, x.member.ID.String(), "trakt", x.series[fmt.Sprintf("Show %d", count-1)], base.Add(200*time.Hour))
+	want := func(from int) []string {
+		var names []string
+		for i := count - 2; i >= from; i-- {
+			names = append(names, fmt.Sprintf("Show %d S1E2", i))
+		}
+		return names
 	}
-	if got, _ := x.list(t, "/Shows/NextUp"); !slices.Equal(got, want) {
-		t.Errorf("next up: %q\nwant %q", got, want)
+	if got, total := x.list(t, "/Shows/NextUp"); !slices.Equal(got, want(count-64)) || total != 63 {
+		t.Errorf("next up before the refresh: %q, total %d\nwant %q", got, total, want(count-64))
+	}
+	x.refreshNextUp(t)
+	if got, total := x.list(t, "/Shows/NextUp"); !slices.Equal(got, want(0)) || total != count-1 {
+		t.Errorf("next up: %q, total %d\nwant %q", got, total, want(0))
+	}
+	if got, total := x.list(t, "/Shows/NextUp?startIndex=120&limit=5"); !slices.Equal(got, want(0)[120:125]) || total != count-1 {
+		t.Errorf("next up from 120: %q, total %d", got, total)
 	}
 }
 

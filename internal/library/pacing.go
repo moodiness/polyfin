@@ -56,7 +56,10 @@ import (
 // window, but at most lookupsAtOnce of them are under way to a server at
 // once, and none is sent while its background requests pause after a
 // refusal. They count for the background requests that follow, as the
-// requests users wait for do, which go before them.
+// requests users wait for do, which go before them. The descriptions the
+// refresh of Next Up reads again go by a lane of their own the same way,
+// nextUpAtOnce at a time, and within the window of descriptions too (see
+// nextuprefresh.go).
 
 // paceKind is a resource whose background requests are paced.
 type paceKind int
@@ -107,9 +110,18 @@ const (
 	lookupsAtOnce = 4
 )
 
-// errLookupPaused is the failure of a rating lookup's request to a server
-// whose background requests pause after a refusal: it is not sent.
-var errLookupPaused = errors.New("the addon's server asked to wait: the rating is looked up later")
+// laneKind is the work whose requests go by a lane (see lane).
+type laneKind int
+
+const (
+	laneLookups laneKind = iota
+	laneNextUp
+	laneKinds
+)
+
+// errLookupPaused is the failure of a lane's request (see lane) to a
+// server whose background requests pause after a refusal: it is not sent.
+var errLookupPaused = errors.New("the addon's server asked to wait: the request is sent later")
 
 // pacing holds each server's pace.
 type pacing struct {
@@ -129,7 +141,7 @@ type pacing struct {
 // for streams it left unanswered in a row, timedOut the addons they went
 // to, slowUntil when the pause they started ends, and slowPause how long
 // that pause was, which the next run doubles; 0 once the server answered.
-// lookups counts the rating lookups to it under way (see lane).
+// lanes counts the requests of each lane under way to it (see lane).
 type hostPace struct {
 	until     time.Time
 	timeouts  int
@@ -137,7 +149,7 @@ type hostPace struct {
 	slowUntil time.Time
 	slowPause time.Duration
 	kinds     [paceKinds]kindPace
-	lookups   int
+	lanes     [laneKinds]int
 	// changed is closed, and replaced, when a waiting request may go.
 	changed chan struct{}
 }
@@ -399,32 +411,51 @@ func (p *pacing) refusing(host string) bool {
 	return paused
 }
 
-// lane waits, for a rating lookup to host, until the pause of its
-// background requests after a refusal ended and fewer than most lookups
-// to it are under way, and returns what ends the lookup's place. most 0
-// waits for the pause alone, and takes no place.
-func (p *pacing) lane(ctx context.Context, host string, most int) (release func(), err error) {
+// lane waits, for a request of kind's lane to host, until the pause of
+// its background requests after a refusal ended and fewer than most of
+// kind's requests to it are under way, and returns what ends the
+// request's place. most 0 waits for the pause alone, and takes no place.
+// The refresh of Next Up does not wait out a pause: its request fails
+// with errLookupPaused, its row tried again later. No user waits for it
+// either, so its requests also keep to the server's window for
+// descriptions (paceMetas), which counts them once sent (see request):
+// each of its requests under way, which may not be sent yet, counts as
+// one more.
+func (p *pacing) lane(ctx context.Context, host string, kind laneKind, most int) (release func(), err error) {
 	p.mu.Lock()
 	h := p.host(host)
 	for {
 		now := p.now()
 		var left time.Duration
+		metas := &h.kinds[paceMetas]
+		if kind == laneNextUp {
+			metas.trim(now, p.rates[paceMetas].window)
+		}
 		switch {
+		case now.Before(h.until) && kind == laneNextUp:
+			p.mu.Unlock()
+			return nil, errLookupPaused
 		case now.Before(h.until):
 			left = h.until.Sub(now)
-		case most > 0 && h.lookups >= most:
+		case most > 0 && h.lanes[kind] >= most:
+		case kind == laneNextUp && len(metas.sent)+h.lanes[kind] >= p.rates[paceMetas].most:
+			// The oldest sent leaves the window then, unless one under way
+			// ends first.
+			if len(metas.sent) > 0 {
+				left = metas.sent[0].Add(p.rates[paceMetas].window).Sub(now)
+			}
 		default:
 			if most <= 0 {
 				p.mu.Unlock()
 				return func() {}, nil
 			}
-			h.lookups++
+			h.lanes[kind]++
 			p.mu.Unlock()
 			var once sync.Once
 			return func() {
 				once.Do(func() {
 					p.mu.Lock()
-					h.lookups--
+					h.lanes[kind]--
 					h.change()
 					p.mu.Unlock()
 				})

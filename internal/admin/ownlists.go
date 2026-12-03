@@ -19,7 +19,7 @@ import (
 type Watching interface {
 	ResumeItems(ctx context.Context, user accounts.User) ([]jellyfin.ResumeItem, error)
 	RemoveResume(ctx context.Context, user accounts.User, id accounts.ID) error
-	NextUpItems(ctx context.Context, user accounts.User) ([]library.Item, error)
+	NextUpItems(ctx context.Context, user accounts.User, count int) ([]library.Item, int, error)
 	NextUpRemovals(ctx context.Context, user accounts.User) ([]jellyfin.NextUpRemoval, error)
 	RemoveFromNextUp(ctx context.Context, user accounts.User, id accounts.ID) error
 	NextUpDropped(ctx context.Context, user accounts.User) ([]jellyfin.DroppedSeries, error)
@@ -44,16 +44,21 @@ type hiddenJSON struct {
 	HiddenAt time.Time     `json:"hiddenAt"`
 }
 
-// nextUpJSON is the user's Next Up: its episodes, the series they took off
-// it and that are still off it, those they dropped on a tracking service,
-// and whether taking an episode off Continue Watching also takes its
-// series off Next Up.
+// nextUpJSON is the user's Next Up: its first ownNextUpShown episodes and
+// how many it has, the series they took off it and that are still off
+// it, those they dropped on a tracking service, and whether taking an
+// episode off Continue Watching also takes its series off Next Up.
 type nextUpJSON struct {
 	Items      []*liveItemJSON `json:"items"`
+	Total      int             `json:"total"`
 	Removed    []removedJSON   `json:"removed"`
 	Dropped    []droppedJSON   `json:"dropped"`
 	WithResume bool            `json:"withResume"`
 }
+
+// ownNextUpShown is how many episodes of their Next Up My account shows a
+// user: the page tells how many more there are.
+const ownNextUpShown = 100
 
 // droppedJSON is a series dropped on tracking services, the services in
 // the Tracking page's order, and the latest of their drop dates.
@@ -151,11 +156,12 @@ func (h *handler) ownNextUp(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
-	items, err := h.Watching.NextUpItems(r.Context(), user)
+	items, total, err := h.Watching.NextUpItems(r.Context(), user, ownNextUpShown)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
 	}
+	result.Total = total
 	for _, item := range items {
 		result.Items = append(result.Items, newLiveItemJSON(item))
 	}

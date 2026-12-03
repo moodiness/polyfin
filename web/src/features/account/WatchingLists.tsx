@@ -223,6 +223,11 @@ export function NextUpList() {
           ))}
         </RowList>
       )}
+      {nextUp.data.total > nextUp.data.items.length && (
+        <p className="text-small text-ink-2">
+          {text.nextUpMore(nextUp.data.total - nextUp.data.items.length)}
+        </p>
+      )}
       {nextUp.data.removed.length > 0 && (
         <>
           <p className="text-small font-medium text-ink-2">{text.nextUpRemovedList}</p>

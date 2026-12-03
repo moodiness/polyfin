@@ -85,6 +85,9 @@ func TestALargeImportedHistoryDoesNotFloodTheAddons(t *testing.T) {
 			URLs: map[string]string{trackers.MDBList: service.URL}, Titles: options.Library, UserData: options.UserData})
 		options.Trackers = tracker
 	})
+	// This test counts what the refresh asks, not its pace, which the
+	// library's tests prove.
+	s.library.SetPacing(1000, time.Minute)
 	t.Cleanup(tracker.Close)
 	member := s.user("member", nil)
 	addon, err := s.addons.Install(t.Context(), addons.Shared(), addonURL, false)
@@ -127,17 +130,30 @@ func TestALargeImportedHistoryDoesNotFloodTheAddons(t *testing.T) {
 	}
 	before := metas.Load()
 
-	// Next Up offers the next episode of the series played last, without
-	// describing every series of the history.
+	// Next Up, Upcoming and Continue Watching ask the addon for nothing:
+	// the series of the history, never opened, wait for the refresh.
 	var next QueryResult
-	if status := s.get(t, "/Shows/NextUp", token, &next); status != http.StatusOK || len(next.Items) == 0 ||
-		next.Items[0].SeriesName != "tt9000000" || next.Items[0].IndexNumber == nil || *next.Items[0].IndexNumber != 2 {
-		t.Fatalf("next up: %d %+v", status, next.Items)
+	if status := s.get(t, "/Shows/NextUp", token, &next); status != http.StatusOK || len(next.Items) != 0 {
+		t.Fatalf("next up before the refresh: %d %+v", status, next.Items)
 	}
 	s.get(t, "/Shows/Upcoming", token, &next)
 	var resume QueryResult
 	s.get(t, "/UserItems/Resume", token, &resume)
-	if asked := metas.Load() - before; asked == 0 || asked > 50 {
+	if asked := metas.Load() - before; asked != 0 {
 		t.Errorf("%d series described for Next Up, Upcoming and Continue Watching", asked)
+	}
+	// The refresh describes each series once, and Next Up offers the next
+	// episode of every one, the series played last first.
+	s.refreshNextUp(t)
+	if asked := metas.Load() - before; asked != manySeries {
+		t.Errorf("%d series described by the refresh, want %d", asked, manySeries)
+	}
+	before = metas.Load()
+	if status := s.get(t, "/Shows/NextUp", token, &next); status != http.StatusOK || len(next.Items) != manySeries ||
+		next.Items[0].SeriesName != "tt9000000" || next.Items[0].IndexNumber == nil || *next.Items[0].IndexNumber != 2 {
+		t.Fatalf("next up: %d, %d items", status, len(next.Items))
+	}
+	if asked := metas.Load() - before; asked != 0 {
+		t.Errorf("%d series described for Next Up after the refresh", asked)
 	}
 }

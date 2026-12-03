@@ -209,7 +209,8 @@ type untranslated struct {
 // one at a time, unless translationReaders reads are under way already:
 // the next listing asks again. Its requests are paced (see Background).
 // The listing ending does not stop them, the server stopping does (see
-// detached).
+// detached). A listing of what is kept, as Next Up's (see describedOnly),
+// has them read as any listing's.
 func (s *Service) readTranslations(ctx context.Context, titles []untranslated) {
 	select {
 	case s.translations <- struct{}{}:
@@ -220,7 +221,7 @@ func (s *Service) readTranslations(ctx context.Context, titles []untranslated) {
 		defer func() { <-s.translations }()
 		detached, done := s.detached(ctx)
 		defer done()
-		reading := Background(detached)
+		reading := Background(context.WithValue(detached, describedOnlyKey{}, false))
 		for _, t := range titles {
 			if _, err := s.keptMeta(reading, t.entry, t.metaType, t.id); err != nil && reading.Err() == nil {
 				s.logger.Debug("An addon could not describe a title in its language", "addon", t.entry.addon.LogName(), "error", err)

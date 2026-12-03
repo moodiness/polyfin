@@ -160,7 +160,7 @@ The Upcoming tab of a TV library in the web player lists the coming episodes of 
 
 **Compared with Jellyfin**
 
-- Jellyfin lists every episode under the library aired from yesterday on, whoever follows its series ([TvShowsController.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/TvShowsController.cs#L138-L181)). Polyfin looks at the series the user follows within the library and at the library's first 50 series, its first catalog page, as each series needs its description from its addon.
+- Jellyfin lists every episode under the library aired from yesterday on, whoever follows its series ([TvShowsController.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/TvShowsController.cs#L138-L181)). Polyfin looks at every series the user follows within the library, and at the library's first 50 series, its first catalog page, as each series needs its description from its addon.
 
 API details: [Continue Watching, Next Up and hidden titles for apps](jellyfin-api.md#continue-watching-next-up-and-hidden-titles-for-apps).
 

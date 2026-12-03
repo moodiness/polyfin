@@ -97,7 +97,7 @@ func (r *rowsAhead) idle() bool {
 
 // seriesStarts returns the episode each of series plays first, at the
 // series' place: the one Next Up offers, the first episode when the user
-// played none, a started one included (see nextEpisode). A series all
+// played none, a started one included (see library.NextEpisode). A series all
 // played, or whose episodes cannot be listed, has none.
 func (h *Handler) seriesStarts(ctx context.Context, user accounts.User, series []library.RowTitle) []library.RowTitle {
 	if len(series) == 0 {
@@ -117,7 +117,7 @@ func (h *Handler) seriesStarts(ctx context.Context, user accounts.User, series [
 		data[e.Item] = e.Data
 	}
 	listed, err := h.Library.PickedEpisodes(ctx, user, ids, func(_ accounts.ID, episodes []library.EpisodeOutline) []int {
-		if place, _, ok := nextEpisode(episodes, data, true); ok {
+		if place, _, ok := library.NextEpisode(episodes, data, true); ok {
 			return []int{place}
 		}
 		return nil

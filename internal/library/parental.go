@@ -538,7 +538,7 @@ func (s *Service) lookUpTraits(ctx context.Context, v view, titles []record, ind
 			lookup, cancel := context.WithTimeout(lookup, ratingLookupTime)
 			defer cancel()
 			if host := lookupHost(v, title); host != "" {
-				free, err := s.pace.lane(lookup, host, most)
+				free, err := s.pace.lane(lookup, host, laneLookups, most)
 				if err != nil {
 					return
 				}

@@ -138,10 +138,11 @@ func (h *Handler) PutBackOnNextUp(ctx context.Context, user accounts.User, id ac
 	return err
 }
 
-// NextUpItems lists user's Next Up as an app asking for it without a
-// library or a date does, the episodes under way included.
-func (h *Handler) NextUpItems(ctx context.Context, user accounts.User) ([]library.Item, error) {
-	return h.nextUpItems(ctx, user, nil, nil, nil, true, false)
+// NextUpItems lists the first count episodes of user's Next Up as an app
+// asking for it without a library or a date does, the episodes under way
+// included, with their total.
+func (h *Handler) NextUpItems(ctx context.Context, user accounts.User, count int) ([]library.Item, int, error) {
+	return h.nextUpPage(ctx, user, nextUpQuery{resumable: true}, 0, count)
 }
 
 // NextUpRemoval is a series a user took off Next Up, and when.
@@ -175,17 +176,16 @@ func (h *Handler) NextUpRemovals(ctx context.Context, user accounts.User) ([]Nex
 	for _, item := range items {
 		byID[item.ID] = item
 	}
-	var series []accounts.ID
-	for _, removal := range removals {
-		if item, ok := byID[removal.Series]; ok && item.Kind == library.KindSeries && !removalLifted(removal.At, latest[removal.Series]) {
-			series = append(series, item.ID)
-		}
-	}
-	// The episodes of every series are listed at once; a series they
-	// could not be listed or recorded for stays off.
-	listed, err := h.Library.SeriesEpisodes(ctx, user, series)
+	// Whether an episode came out since is read from what Polyfin keeps
+	// of each series (see library.Service.NextUp); a series it keeps
+	// nothing of stays off.
+	states, err := h.Library.NextUp(ctx, user)
 	if err != nil {
-		listed = nil
+		return nil, err
+	}
+	kept := make(map[accounts.ID]library.NextUpSeries, len(states))
+	for _, s := range states {
+		kept[s.Series] = s
 	}
 	result := make([]NextUpRemoval, 0, len(removals))
 	for _, removal := range removals {
@@ -193,7 +193,7 @@ func (h *Handler) NextUpRemovals(ctx context.Context, user accounts.User) ([]Nex
 		if !ok || item.Kind != library.KindSeries || removalLifted(removal.At, latest[removal.Series]) {
 			continue
 		}
-		if episodes, ok := listed[item.ID]; !ok || !releasedSince(library.Outlines(episodes), removal.At) {
+		if !kept[item.ID].ReleasedSince(removal.At) {
 			result = append(result, NextUpRemoval{Item: item, At: removal.At})
 		}
 	}
@@ -232,15 +232,4 @@ func (h *Handler) latestPlayed(ctx context.Context, user accounts.ID) (map[accou
 // date they did.
 func removalLifted(removed time.Time, latest *time.Time) bool {
 	return latest != nil && latest.After(removed)
-}
-
-// releasedSince reports whether one of a series' regular episodes was
-// released after t: an episode with no date, or not out yet, never was.
-func releasedSince(episodes []library.EpisodeOutline, t time.Time) bool {
-	for _, place := range regularEpisodes(episodes) {
-		if episode := episodes[place]; episode.Available && episode.PremiereDate != nil && episode.PremiereDate.After(t) {
-			return true
-		}
-	}
-	return false
 }

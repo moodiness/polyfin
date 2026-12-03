@@ -68,12 +68,11 @@ func newAiringShows(t *testing.T, count int) shows {
 	return listedShows(t, s, count, func(token string) string { return s.viewIDs(t, token)["Shows"] })
 }
 
-// Upcoming looks at the 50 series of which the user played an episode,
-// the latest played first, those played without a date last, ties by
-// episode; a series only started is none, nor is a hidden series or one
-// dropped on a tracking service, which do not count in the 50. Favorite
-// series come on top of them.
-func TestUpcomingLooksAtTheFiftySeriesPlayedLast(t *testing.T) {
+// Upcoming looks at every series of which the user played an episode, with
+// a date or without; a series only started is none, nor is a hidden series
+// or one dropped on a tracking service. Favorite series come on top of
+// them. It lists their coming episodes soonest first.
+func TestUpcomingLooksAtEverySeriesPlayed(t *testing.T) {
 	t.Parallel()
 	const count = 56
 	x := newAiringShows(t, count)
@@ -88,14 +87,10 @@ func TestUpcomingLooksAtTheFiftySeriesPlayedLast(t *testing.T) {
 			x.played(t, name(i), "S1E1", at(i))
 		}
 	}
-	undated := []int{52, 53}
-	for _, i := range undated {
+	for _, i := range []int{52, 53} {
 		x.set(t, name(i), "S1E1", func(d *userdata.Data) { d.Played, d.PlayCount = true, 1 })
 	}
 	x.started(t, name(54), "S1E1", at(100))
-	// An episode played earlier of a show played later counts as its
-	// latest play.
-	x.played(t, name(0), "S1E2", at(60))
 	if _, err := x.handler.Options.UserData.Change(t.Context(), x.member.ID, []userdata.Item{{ID: mustID(t, x.series[name(55)])}},
 		func(d *userdata.Data) { d.Favorite = true }); err != nil {
 		t.Fatal(err)
@@ -104,24 +99,20 @@ func TestUpcomingLooksAtTheFiftySeriesPlayedLast(t *testing.T) {
 		t.Fatalf("hide: %d %s", status, body)
 	}
 	x.drop(t, x.member.ID.String(), "trakt", x.series[name(48)], at(200))
+	// The favorite, never opened, is described by the refresh.
+	x.refreshNextUp(t)
 
-	// Dated: 0 (hour 60), 51, then 47 down to 1: 49 series. The 50th is
-	// the undated one whose played episode comes first.
-	first := undated[0]
-	if a, b := x.episode(t, name(undated[0]), "S1E1").Id, x.episode(t, name(undated[1]), "S1E1").Id; b < a {
-		first = undated[1]
-	}
 	var want []string
 	for i := range count {
-		if i <= 47 || i == 51 || i == first || i == 55 {
+		if i <= 47 || i >= 51 && i != 54 {
 			want = append(want, name(i)+" S1E2")
 		}
 	}
 	if got, _ := x.list(t, "/Shows/Upcoming"); !slices.Equal(got, want) {
 		t.Errorf("upcoming: %q\nwant %q", got, want)
 	}
-	if got, _ := x.list(t, "/Shows/Upcoming?startIndex=48&limit=5"); !slices.Equal(got, want[48:]) {
-		t.Errorf("upcoming from 48: %q, want %q", got, want[48:])
+	if got, total := x.list(t, "/Shows/Upcoming?startIndex=48&limit=5"); !slices.Equal(got, want[48:]) || total != len(want[48:]) {
+		t.Errorf("upcoming from 48: %q, total %d; want %q", got, total, want[48:])
 	}
 }
 

@@ -532,7 +532,7 @@ func (h *Handler) prepareNearTheEnd(user accounts.User, device accounts.ID, item
 // if it is out. Specials are left out, as Next Up leaves them out.
 func episodeAfter(episodes []library.Item, current accounts.ID) (library.Item, bool) {
 	outlines := library.Outlines(episodes)
-	regular := regularEpisodes(outlines)
+	regular := library.RegularEpisodes(outlines)
 	i := slices.IndexFunc(regular, func(place int) bool { return outlines[place].ID == current })
 	if i < 0 || i+1 == len(regular) || !outlines[regular[i+1]].Available {
 		return library.Item{}, false

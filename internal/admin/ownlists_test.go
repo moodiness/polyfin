@@ -27,10 +27,11 @@ type fakeWatching struct {
 	changes []string
 }
 
-func (f *fakeWatching) NextUpItems(_ context.Context, user accounts.User) ([]library.Item, error) {
+func (f *fakeWatching) NextUpItems(_ context.Context, user accounts.User, count int) ([]library.Item, int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.nextUp[user.Name], nil
+	items := f.nextUp[user.Name]
+	return items[:min(len(items), count)], len(items), nil
 }
 
 func (f *fakeWatching) NextUpRemovals(_ context.Context, user accounts.User) ([]jellyfin.NextUpRemoval, error) {
@@ -213,7 +214,7 @@ func TestMyAccountListsAndChangesTheUsersNextUp(t *testing.T) {
 
 	member := api.signedIn("member", false)
 	status, got := nextUp(member)
-	if status != http.StatusOK || len(got.Items) != 1 || got.Items[0].ID != episode.String() || got.Items[0].SeriesName != "Show" ||
+	if status != http.StatusOK || len(got.Items) != 1 || got.Total != 1 || got.Items[0].ID != episode.String() || got.Items[0].SeriesName != "Show" ||
 		len(got.Removed) != 1 || got.Removed[0].Item.ID != other.String() || !got.Removed[0].RemovedAt.Equal(removedAt) || got.WithResume {
 		t.Fatalf("next up: %d %+v", status, got)
 	}

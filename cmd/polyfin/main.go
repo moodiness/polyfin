@@ -1173,6 +1173,16 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	// marked, a batch at a time, so that the rows of played songs read
 	// them in order; until then they list as before.
 	go lib.MarkSongs(ctx)
+	// The Next Up rows missing, of the histories recorded before Polyfin
+	// kept Next Up, are made before the first read; then the rows a read
+	// did not work out are, and those of the series that may have new
+	// episodes are read again.
+	if made, err := lib.FillNextUp(ctx); err != nil {
+		logger.Warn("The Next Up rows missing could not be made", "error", err)
+	} else if made > 0 {
+		logger.Info("Next Up rows made for the histories recorded before", "rows", made)
+	}
+	go lib.RefreshNextUp(ctx)
 	// The descriptions of IPTV sources' titles an administrator asked for
 	// go on, and so do those of the sources that describe their titles
 	// after each download.

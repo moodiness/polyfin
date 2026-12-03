@@ -258,6 +258,10 @@ const account: typeof en = {
       nextUpRemoved: (name: string) => `${name} è stato rimosso da «Prossimo».`,
       nextUpEmpty: 'Niente in «Prossimo»',
       nextUpEmptyHelp: 'Le serie che stai guardando compaiono qui con il loro prossimo episodio.',
+      nextUpMore: (count: number) =>
+        count === 1
+          ? 'E un altro episodio, nelle tue app.'
+          : `E altri ${count} episodi, nelle tue app.`,
       nextUpRemovedList: 'Serie rimosse da «Prossimo»',
       nextUpRemovedOn: 'Rimossa',
       nextUpDroppedList: 'Abbandonate su un servizio di monitoraggio',

@@ -155,7 +155,7 @@ func (h *Handler) episodeToPrepare(ctx context.Context, user accounts.User, item
 	if item.Kind == library.KindSeason {
 		series, season = item.SeriesID, &item.ID
 	}
-	next, err := h.nextUpItems(ctx, user, &series, nil, nil, true, false)
+	next, err := h.nextUpItems(ctx, user, nextUpQuery{series: &series, resumable: true})
 	if err != nil {
 		return library.Item{}, false, err
 	}

@@ -2,6 +2,8 @@ package library
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -12,21 +14,28 @@ import (
 
 // EpisodeOutline is what choosing among a series' episodes reads of each
 // one, before its item is described: its identifier, where it shows in
-// its series' order, whether it is out, and when it aired, as its item
-// tells them (see Item.Outline). Next Up chooses one or two episodes of
-// each of up to 50 series of thousands of episodes: describing them all
-// to choose made tens of megabytes of items at each call.
+// its series' order, whether it is out, when it aired, and when it counts
+// as out by its date, as its item tells them (see Item.Outline). Next Up
+// chooses one or two episodes of each series of thousands of episodes:
+// describing them all to choose made tens of megabytes of items at each
+// call.
 type EpisodeOutline struct {
 	ID           accounts.ID
 	Place        Place
 	Available    bool
 	PremiereDate *time.Time
+	// OutAt is when the episode counts as out by its date: its date, or
+	// the end of its day for a date without a time (see releasedOn); nil
+	// without a date. An addon may tell an episode out or not otherwise:
+	// Available says which it is now.
+	OutAt *time.Time
 }
 
 // Outline is what choosing among episodes reads of an episode (see
-// EpisodeOutline).
+// EpisodeOutline). An item's PremiereDate tells no time of day: it counts
+// as out at it.
 func (i Item) Outline() EpisodeOutline {
-	return EpisodeOutline{ID: i.ID, Place: i.ShownPlace(), Available: i.Available, PremiereDate: i.PremiereDate}
+	return EpisodeOutline{ID: i.ID, Place: i.ShownPlace(), Available: i.Available, PremiereDate: i.PremiereDate, OutAt: i.PremiereDate}
 }
 
 // Outlines are the outlines of episodes, in order.
@@ -110,7 +119,8 @@ func (l *outlinedEpisodes) outline(set *overrideSet, seasons map[int]Place, plac
 		seasons[number] = season
 	}
 	date := parseDate(video.Released)
-	o := EpisodeOutline{ID: itemID(episodeKey(video.ID)), Place: season, Available: releasedOn(video, date, l.now), PremiereDate: date}
+	o := EpisodeOutline{ID: itemID(episodeKey(video.ID)), Place: season, Available: releasedOn(video, date, l.now), PremiereDate: date,
+		OutAt: outAt(video, date)}
 	o.Place.Episode = video.EpisodeNumber()
 	if l.layout != nil {
 		if p, ok := l.layout.places[video.ID]; ok {
@@ -118,6 +128,10 @@ func (l *outlinedEpisodes) outline(set *overrideSet, seasons map[int]Place, plac
 		}
 	}
 	set.outline(&o)
+	// A date an administrator set is the day it counts as out.
+	if o.PremiereDate != date {
+		o.OutAt = o.PremiereDate
+	}
 	return o
 }
 
@@ -198,15 +212,28 @@ func (l *outlinedEpisodes) records(keep func(accounts.ID) bool) []record {
 	return records
 }
 
+// outAt is when an episode released on date, its Released as read (see
+// parseDate), counts as out by that date, as releasedOn reads it: nil
+// without a date.
+func outAt(video stremio.Video, date *time.Time) *time.Time {
+	switch {
+	case date == nil:
+		return nil
+	case len(strings.TrimSpace(video.Released)) == len(time.DateOnly):
+		return new(date.AddDate(0, 0, 1))
+	}
+	return date
+}
+
 // PickedEpisodes lists the episodes of each of series as Episodes does,
 // those pick keeps of each, given the outlines of all of them in order and
 // returning the places of those it keeps among them; a series it cannot
 // list is left out. The episodes kept, described in the order pick gives,
 // are recorded with the series' seasons before it returns, and the others
-// after the request, once per list (see episodeRecording). Next Up keeps
-// one or two episodes of each of up to 50 series, of thousands of
-// episodes, and describes only those. It fails when the episodes kept
-// could not be recorded.
+// after the request, once per list (see episodeRecording). A home row
+// keeps one episode of each of its series, of thousands of episodes, and
+// describes only those. It fails when the episodes kept could not be
+// recorded.
 func (s *Service) PickedEpisodes(ctx context.Context, user accounts.User, series []accounts.ID,
 	pick func(series accounts.ID, episodes []EpisodeOutline) []int) (map[accounts.ID][]Item, error) {
 	v, err := s.view(ctx, user)
@@ -216,6 +243,25 @@ func (s *Service) PickedEpisodes(ctx context.Context, user accounts.User, series
 	if ctx, err = s.withPreloaded(ctx, series); err != nil {
 		return nil, err
 	}
+	found := s.listAll(ctx, v, series)
+	result := make(map[accounts.ID][]Item, len(series))
+	for i, id := range series {
+		if l := found[i]; l != nil {
+			result[id] = s.listedItems(ctx, l, pick(id, l.outlines))
+		}
+	}
+	return result, s.recordPicked(ctx, series, found, func(i int) []accounts.ID {
+		ids := make([]accounts.ID, len(result[series[i]]))
+		for j, item := range result[series[i]] {
+			ids[j] = item.ID
+		}
+		return ids
+	})
+}
+
+// listAll lists the episodes of each of series for v, as listedEpisodes
+// does, a few at a time; nil for a series it cannot list.
+func (s *Service) listAll(ctx context.Context, v view, series []accounts.ID) []*outlinedEpisodes {
 	found := make([]*outlinedEpisodes, len(series))
 	var g errgroup.Group
 	g.SetLimit(6)
@@ -228,7 +274,14 @@ func (s *Service) PickedEpisodes(ctx context.Context, user accounts.User, series
 		})
 	}
 	_ = g.Wait()
-	result := make(map[accounts.ID][]Item, len(series))
+	return found
+}
+
+// recordPicked records the episodes kept of each of series, which kept
+// tells by the series' place, with the series' seasons, and the others
+// after ctx ends, once per list (see episodeRecording). found are the
+// series' lists, nil for those not listed.
+func (s *Service) recordPicked(ctx context.Context, series []accounts.ID, found []*outlinedEpisodes, kept func(i int) []accounts.ID) error {
 	var records []record
 	later := map[accounts.ID]*outlinedEpisodes{}
 	for i, id := range series {
@@ -236,19 +289,70 @@ func (s *Service) PickedEpisodes(ctx context.Context, user accounts.User, series
 		if l == nil {
 			continue
 		}
-		places := pick(id, l.outlines)
-		result[id] = s.listedItems(ctx, l, places)
-		kept := make(map[accounts.ID]bool, len(places))
-		for _, place := range places {
-			kept[l.outlines[place].ID] = true
+		ids := kept(i)
+		keep := make(map[accounts.ID]bool, len(ids))
+		for _, id := range ids {
+			keep[id] = true
 		}
-		records = append(records, l.records(func(id accounts.ID) bool { return kept[id] })...)
-		if len(places) < len(l.outlines) {
+		records = append(records, l.records(func(id accounts.ID) bool { return keep[id] })...)
+		if len(keep) < len(l.outlines) {
 			later[id] = l
 		}
 	}
 	// The others are recorded after the request, as the series' listing
 	// would (see episodeRecording).
 	s.recordEpisodesLater(ctx, later)
-	return result, s.save(ctx, records)
+	return s.save(ctx, records)
+}
+
+// SeriesEpisode names an episode of a series.
+type SeriesEpisode struct {
+	Series, Episode accounts.ID
+}
+
+// NextUpEpisodes describes the episodes of picks for user, as Episodes
+// describes them, from the descriptions kept: it asks no addon and no
+// IPTV provider (see describedOnly), and lists each series once. An episode
+// whose series the user cannot reach, or that Polyfin cannot list from
+// what it keeps, is missing. Next Up and Upcoming describe the episodes
+// they answer this way, recorded once their rows were worked out (see
+// nextup.go).
+func (s *Service) NextUpEpisodes(ctx context.Context, user accounts.User, picks []SeriesEpisode) (map[accounts.ID]Item, error) {
+	if len(picks) == 0 {
+		return nil, nil
+	}
+	v, err := s.view(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	wanted := map[accounts.ID][]accounts.ID{}
+	var series []accounts.ID
+	for _, p := range picks {
+		if _, seen := wanted[p.Series]; !seen {
+			series = append(series, p.Series)
+		}
+		wanted[p.Series] = append(wanted[p.Series], p.Episode)
+	}
+	ctx = describedOnly(ctx)
+	if ctx, err = s.withPreloaded(ctx, series); err != nil {
+		return nil, err
+	}
+	found := s.listAll(ctx, v, series)
+	result := make(map[accounts.ID]Item, len(picks))
+	for i, id := range series {
+		l := found[i]
+		if l == nil {
+			continue
+		}
+		var places []int
+		for place, outline := range l.outlines {
+			if slices.Contains(wanted[id], outline.ID) {
+				places = append(places, place)
+			}
+		}
+		for _, item := range s.listedItems(ctx, l, places) {
+			result[item.ID] = item
+		}
+	}
+	return result, nil
 }

@@ -91,15 +91,16 @@ func (h *Handler) preloadNext(ctx context.Context) {
 
 // episodesToPreload lists the episodes to preload for user: of the first
 // preloadSeries series of Next Up played or started since cutoff, the
-// episode Next Up offers and the count-1 after it.
+// episode Next Up offers and the count-1 after it. A series back with a
+// new episode, but not played since, is not one of them.
 func (h *Handler) episodesToPreload(ctx context.Context, user accounts.User, cutoff time.Time, count int) []library.Item {
-	next, err := h.nextUpItems(ctx, user, nil, nil, &cutoff, true, false)
+	next, _, err := h.nextUpPage(ctx, user, nextUpQuery{cutoff: &cutoff, resumable: true, played: true}, 0, preloadSeries)
 	if err != nil {
 		h.Logger.Debug("Next Up could not be listed to preload the next episodes", "user", user.Name, "error", err)
 		return nil
 	}
 	var episodes []library.Item
-	for _, first := range next[:min(len(next), preloadSeries)] {
+	for _, first := range next {
 		chain := []library.Item{first}
 		if count > 1 {
 			if all, err := h.Library.Episodes(ctx, user, first.SeriesID, nil); err == nil {
