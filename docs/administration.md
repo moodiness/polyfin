@@ -71,6 +71,7 @@ The admin app is in English, French, German, Spanish, Italian and Brazilian Port
 | **What I watch** | **Statistics** | The hours you watched, your most played titles, apps and devices, and your recent playbacks, with **Export CSV** (see [Statistics](statistics.md#my-account)) |
 | | **Continue Watching**, **Next Up** and **Hidden titles** | What your apps resume and suggest next, and the titles you hid (see [Continue Watching and Next Up](watch-state.md#continue-watching-and-next-up)) |
 | | **Home rows** | Your rows of the web player's home (see [Home rows](home-rows.md#rows-each-user-turns-off)) |
+| | **Pre-rolls** | **Play pre-rolls**, while the server lets users turn them off (see [Turning pre-rolls off](pre-rolls.md#turning-pre-rolls-off)) |
 | | **Taste profile** | What your recommendations follow (see [Taste profile](home-rows.md#the-taste-profile)) |
 | | **Shared links** | The share links you made, while you may share or have links (see [Share links](invite-and-share-links.md#share-links)) |
 | | **Reminders** | The programmes and series you asked to be reminded of from the web player, with **Delete**, shown with the **Live TV** permission (see [Programme reminders](live-tv.md#programme-reminders)) |
@@ -84,7 +85,7 @@ The admin app is in English, French, German, Spanish, Italian and Brazilian Port
 | **Import** | **Import from another server** | Your watch history from a Jellyfin, Emby or Plex server, or Letterboxd (see [Importing your own watch history](moving-to-polyfin.md#importing-your-own-watch-history)) |
 | | **Import from an app** | Your watch history from an app such as Stremio or Nuvio (see [Importing from an app](moving-to-polyfin.md#importing-from-an-app)) |
 
-- **Sections not shown:** a section with nothing for you is left out, and so is a group left empty: **Identity provider** without a provider, **Shared links** and **Reminders** as said above, the imports while **Settings › Security** turns them off. **Tracking** shows only the services the server has an app for (see [Connecting your accounts](tracking.md#connecting-your-accounts)); a member on a server with none has no **Tracking** section.
+- **Sections not shown:** a section with nothing for you is left out, and so is a group left empty: **Identity provider** without a provider, **Pre-rolls**, **Shared links** and **Reminders** as said above, the imports while **Settings › Security** turns them off. **Tracking** shows only the services the server has an app for (see [Connecting your accounts](tracking.md#connecting-your-accounts)); a member on a server with none has no **Tracking** section.
 - **The list:** it lights the section in view as the page scrolls. Links to a section, such as `/admin/me/account#tracking` in a notification, open on it. The old anchors of the settings now grouped (`#metadata-language`, `#audio-region`, `#web-theme`, `#interface-size`) still open on their row.
 - **Buttons:** **Change password** is the page's one main button. The other sections' buttons, such as **Turn on**, **Connect** or the imports' first step, are plain, until a step is under way.
 - **For administrators:** where a note would send a member to an administrator, it tells an administrator what to do, with **Open Sources**: when no addon has a language yet, under **Languages**, and when no metadata addon searches movies, for a Letterboxd import.
@@ -268,6 +269,7 @@ An administrator whose **Can control other users' apps** permission was taken aw
 - the settings of a user or a group reset to their defaults, naming the administrator, as "alex reset the settings of sam to their defaults" (see [Resetting settings to their defaults](users.md#resetting-settings-to-their-defaults));
 - settings saved, and the order of the libraries applied to every user (see [The order of libraries](addons-and-libraries.md#the-order-of-libraries));
 - addons installed or removed;
+- pre-roll clips added, renamed or deleted, and pre-roll rules created, changed, deleted or put in another order (see [Pre-rolls](pre-rolls.md#activity-log));
 - share links made, revoked or expired, and each guest playback through one, as "A guest played Example Movie (2008) through the link shared by alex" (see [Share links](invite-and-share-links.md#share-links));
 - restarts and updates asked for, with who asked (see [Restart and updates](updates-and-restarts.md#restart-and-updates)), and database backups restored (see [What a restore does](backups.md#what-a-restore-does));
 - saved keys shown, and metrics tokens made, with who did it, never the key (see [Showing a saved key](#showing-a-saved-key)).
@@ -446,7 +448,7 @@ API details: [Server logs](jellyfin-api.md#server-logs-in-the-jellyfin-api).
 - Leaving a page with unsaved changes asks first.
 - **Settings › Diagnostics** ends with the `POLYFIN_*` variables in effect, read only. Secrets are hidden, and the database URL shows its host and database only.
 
-See [Configuration](configuration.md) for the variables, and [Web player](web-client.md) for **Settings › Web player**. The identity provider, in **Settings › Security**, is on [Sign-in and security](sign-in-and-security.md#signing-in-with-an-identity-provider). **Rating country**, in **Settings › General**, is on [User limits](user-limits.md#rating-country).
+See [Configuration](configuration.md) for the variables, and [Web player](web-client.md) for **Settings › Web player**. The identity provider, in **Settings › Security**, is on [Sign-in and security](sign-in-and-security.md#signing-in-with-an-identity-provider). **Rating country**, in **Settings › General**, is on [User limits](user-limits.md#rating-country). **Settings › Pre-rolls** is on [Pre-rolls](pre-rolls.md).
 
 ## Showing a saved key
 

@@ -36,6 +36,7 @@ const account: typeof en = {
       iptvLinks: 'App IPTV',
       reminders: 'Promemoria',
       liveTv: 'Diretta TV',
+      prerolls: 'Pre-roll',
       import: 'Importa da un altro server',
       appImport: 'Importa da un’applicazione',
       notifications: 'Notifiche',
@@ -177,6 +178,13 @@ const account: typeof en = {
         'Il server converte l’audio dei tuoi video e canali e lo uniforma a -16 LUFS, con l’immagine copiata, così ogni app lo riproduce più forte e in modo uniforme. Il costo: nulla viene riprodotto direttamente, ogni riproduzione usa un po’ del processore del server, e l’audio surround arriva a un amplificatore convertito invece che come traccia originale.',
       saved: 'Audio salvato.',
       group: 'Li imposta il tuo gruppo: un amministratore li cambia nella sua pagina.',
+    },
+    prerolls: {
+      help: 'I brevi video che il server riproduce prima di film ed episodi, nelle app Jellyfin che li chiedono.',
+      play: 'Riproduci i pre-roll',
+      playHelp: 'Se disattivato, i tuoi film ed episodi partono subito.',
+      on: 'I pre-roll vengono riprodotti prima dei tuoi film ed episodi.',
+      off: 'I tuoi film ed episodi partono subito.',
     },
     onNow: {
       help: 'Cosa mostra la fila «In onda ora», nella schermata iniziale e nella pagina Diretta TV del player web e delle app Jellyfin. I tuoi canali preferiti vengono per primi.',

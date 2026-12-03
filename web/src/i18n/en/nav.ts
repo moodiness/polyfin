@@ -33,6 +33,7 @@ const nav = {
     settingsSections: {
       general: 'General',
       playback: 'Playback',
+      prerolls: 'Pre-rolls',
       versions: 'Version choice',
       conversion: 'Conversion (transcoding)',
       content: 'Content',

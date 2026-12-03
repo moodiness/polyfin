@@ -48,6 +48,7 @@ import MetricsToken from './MetricsToken'
 import MoonfinDefaults from './MoonfinDefaults'
 import MoonfinMessages from './MoonfinMessages'
 import { FieldRow, ListRows, PlainRow, SettingsGroup, TextRow } from './parts'
+import { PrerollClips, PrerollRules, PrerollTestPanel } from './Prerolls'
 import type { SectionFormApi } from './SectionForm'
 import SegmentSources from './SegmentSources'
 import SigningSecret from './SigningSecret'
@@ -96,6 +97,7 @@ export const sectionFields: Record<SettingsSectionId, (api: SectionFormApi) => R
   general: (api) => <General {...api} />,
   moonfin: (api) => <Moonfin {...api} />,
   playback: (api) => <Playback {...api} />,
+  'pre-rolls': (api) => <PrerollsSection {...api} />,
   versions: (api) => <Versions {...api} />,
   conversion: (api) => <ConversionSection {...api} />,
   content: (api) => <Content {...api} />,
@@ -117,6 +119,45 @@ export const sectionFields: Record<SettingsSectionId, (api: SectionFormApi) => R
   notifications: (api) => <Notifications {...api} />,
   'web-player': (api) => <WebPlayer {...api} />,
   diagnostics: (api) => <DiagnosticsFields {...api} />,
+}
+
+/**
+ * Settings › Pre-rolls: whether users may turn them off, saved by the dock, then the clips, the
+ * rules and the test, each saved as it changes.
+ */
+function PrerollsSection({ form, update, saved }: SectionFormApi) {
+  const { t } = useI18n()
+  const s = t.settings
+  return (
+    <>
+      <SettingsGroup>
+        <SettingRow
+          kind="switch"
+          anchor="prerolls-optional"
+          label={s.prerollsOptional}
+          help={s.prerollsOptionalHelp}
+          checked={form.prerollsOptional}
+          onChange={(prerollsOptional) => update({ prerollsOptional })}
+          saved={saved.prerollsOptional}
+        />
+      </SettingsGroup>
+      <SettingsGroup>
+        <PlainRow anchor="preroll-clips">
+          <PrerollClips />
+        </PlainRow>
+      </SettingsGroup>
+      <SettingsGroup>
+        <PlainRow anchor="preroll-rules">
+          <PrerollRules />
+        </PlainRow>
+      </SettingsGroup>
+      <SettingsGroup>
+        <PlainRow anchor="preroll-test">
+          <PrerollTestPanel />
+        </PlainRow>
+      </SettingsGroup>
+    </>
+  )
 }
 
 function General({ form, update, error, range, limits, saved }: SectionFormApi) {

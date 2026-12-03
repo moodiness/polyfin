@@ -238,6 +238,7 @@ Afterwards, everything is as it was when the backup was made: users, settings, a
 - **Stream links:** everything Polyfin signed before the restore stops working, as after **Make a new signing secret**: apps ask again for what they were playing. The restored database gets a new signing secret, so that the backup's signs nothing for the server (see [The signing secret](configuration.md#the-signing-secret)).
 - **Server identity:** it is the backup's. Apps that knew the server before the backup reconnect without being set up again.
 - **Theme files:** a backup holds the database only. The files of a [copy of a theme](themes-and-custom-code.md#keeping-a-copy-of-a-theme) stay in the data folder. On another system, **Update the copy** downloads them again.
+- **Pre-roll clips:** a backup holds the rules and the clips' names, not the files of the `prerolls` folder. Copy that folder too; a clip restored without its file shows **File missing** (see [Backups of pre-rolls](pre-rolls.md#backups)).
 
 What a restore takes from a backup:
 

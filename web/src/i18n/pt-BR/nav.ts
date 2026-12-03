@@ -32,6 +32,7 @@ const nav: typeof en = {
     settingsSections: {
       general: 'Geral',
       playback: 'Reprodução',
+      prerolls: 'Pre-rolls',
       versions: 'Escolha de versões',
       conversion: 'Conversão (transcodificação)',
       content: 'Conteúdo',

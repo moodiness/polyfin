@@ -46,6 +46,7 @@ import ResetPreferences from './ResetPreferences'
 import TasteProfile from './TasteProfile'
 import { HiddenList, HomeRowList, NextUpList, ResumeList } from './WatchingLists'
 import { OwnOnNow, useOwnOnNow } from './OnNow'
+import { OwnPrerollsChoice, useOwnPrerolls } from './Prerolls'
 import OwnTrackChoices from './TrackChoices'
 import TwoStep from './TwoStep'
 import ProviderLink from './ProviderLink'
@@ -62,6 +63,7 @@ type SectionId =
   | 'next-up'
   | 'hidden'
   | 'home-rows'
+  | 'pre-rolls'
   | 'live-tv'
   | 'taste'
   | 'shared-links'
@@ -92,6 +94,7 @@ const sectionGroups: readonly { id: GroupId; sections: readonly SectionId[] }[] 
       'next-up',
       'hidden',
       'home-rows',
+      'pre-rolls',
       'live-tv',
       'taste',
       'shared-links',
@@ -116,7 +119,8 @@ const anchorMargin =
  * Reset my preferences, then the sections as words on the left, in groups, and their content
  * beside them. Account: password, two-step sign-in, the identity provider (while the server offers
  * one), devices, and the interface size with the web player theme. What I watch: statistics,
- * Continue Watching, Next Up, hidden titles, home rows, what On Now lists (with the Live TV
+ * Continue Watching, Next Up, hidden titles, home rows, pre-rolls (while the server lets users turn
+ * them off), what On Now lists (with the Live TV
  * permission), the taste profile, shared links (while the user may share or has links) and
  * programme reminders (with the Live TV permission). Languages
  * and sound: the metadata language with the audio region, track choices and sound. Services:
@@ -174,6 +178,8 @@ export default function AccountRoute() {
   const reminding = reminders.data?.available === true
   // On Now's choice is shown to a user with the Live TV permission.
   const onNowShown = useOwnOnNow().data?.available === true
+  // Pre-rolls are the user's to turn off while the server lets them.
+  const prerollsShown = useOwnPrerolls().data?.optional === true
   const appImportShown = importingFromApps || appConnections.length > 0
   // A member sees the tracking services the server is set up with, and no section without one.
   const tracking = useQuery({
@@ -198,6 +204,7 @@ export default function AccountRoute() {
     iptvShown,
     reminding,
     onNowShown,
+    prerollsShown,
     provider,
     trackingShown,
     importing,
@@ -216,6 +223,7 @@ export default function AccountRoute() {
     hidden: true,
     'home-rows': true,
     'live-tv': onNowShown,
+    'pre-rolls': prerollsShown,
     taste: true,
     'shared-links': sharing,
     'iptv-apps': iptvShown,
@@ -242,6 +250,7 @@ export default function AccountRoute() {
     hidden: text.sections.hidden,
     'home-rows': text.sections.homeRows,
     'live-tv': text.sections.liveTv,
+    'pre-rolls': text.sections.prerolls,
     taste: text.sections.taste,
     'shared-links': text.sections.sharedLinks,
     'iptv-apps': text.sections.iptvLinks,
@@ -334,6 +343,11 @@ export default function AccountRoute() {
       <AccountSection id="home-rows" title={labels['home-rows']} help={text.homeRows.help}>
         <HomeRowList />
       </AccountSection>
+      {prerollsShown && (
+        <AccountSection id="pre-rolls" title={labels['pre-rolls']} help={text.prerolls.help}>
+          <OwnPrerollsChoice />
+        </AccountSection>
+      )}
       {onNowShown && (
         <AccountSection id="live-tv" title={labels['live-tv']} help={text.onNow.help}>
           <OwnOnNow />

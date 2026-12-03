@@ -183,6 +183,8 @@ function sectionLede(
       return ledes.general
     case 'moonfin':
       return ledes.moonfin
+    case 'pre-rolls':
+      return ledes.prerolls
     case 'playback':
       return ledes.playback
     case 'versions':

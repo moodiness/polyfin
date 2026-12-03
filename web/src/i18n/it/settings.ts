@@ -118,6 +118,157 @@ const settings: typeof en = {
             ? '1 utente aggiornato.'
             : `${count} utenti aggiornati.`,
     },
+    prerolls: {
+      clipsTitle: 'Clip',
+      clipsHelp: (max: string, extensions: string) =>
+        `Brevi video riprodotti prima di film ed episodi, di ${max} al massimo ciascuno, in ${extensions}. Sono conservati nella cartella prerolls della cartella dei dati: i backup conservano i loro nomi, non i file.`,
+      clipsEmpty: 'Ancora nessuna clip',
+      clipsEmptyHint:
+        'Carica un breve video, come un logo o una regola della casa, per riprodurlo prima dei titoli.',
+      upload: 'Carica una clip',
+      uploading: (name: string) => `Invio di ${name}`,
+      uploadedShare: (percent: number) => `${percent}% inviato`,
+      checking: (name: string) => `Lettura di ${name}…`,
+      uploaded: (name: string) => `${name} è stata aggiunta.`,
+      wrongType: (name: string, extensions: string) =>
+        `${name} non è un video che Polyfin conserva come clip: usa ${extensions}.`,
+      tooLarge: (name: string, max: string) => `${name} supera ${max}.`,
+      missing: 'File mancante',
+      missingHelp:
+        'Il suo file non è più nella cartella prerolls, come dopo un ripristino su un altro sistema: le regole la saltano finché non la carichi di nuovo.',
+      usedBy: (rules: number) =>
+        rules === 0 ? 'In nessuna regola' : rules === 1 ? 'In 1 regola' : `In ${rules} regole`,
+      rename: 'Rinomina',
+      renameTitle: (name: string) => `Rinomina ${name}`,
+      renamed: (name: string) => `${name} è stata rinominata.`,
+      name: 'Nome',
+      noName: 'Dagli un nome.',
+      namePlaceholder: 'Serate, Feste…',
+      delete: 'Elimina',
+      clipDeleteTitle: (name: string) => `Eliminare ${name}?`,
+      clipDeleteBody: (rules: number) =>
+        rules === 0
+          ? 'Viene eliminato anche il suo file.'
+          : `Viene eliminato anche il suo file, e ${rules === 1 ? 'la regola che la riproduce riproduce' : `le ${rules} regole che la riproducono riproducono`} le altre clip; una regola che resta senza clip non riproduce nulla.`,
+      clipDeleted: (name: string) => `${name} è stata eliminata.`,
+      rulesTitle: 'Regole',
+      rulesHelp:
+        'Ogni riproduzione di un film o di un episodio in un’app che chiede le intro riceve le clip della prima regola, in quest’ordine, di cui soddisfa le condizioni. Una regola in attesa per un utente lascia la riproduzione alla successiva.',
+      rulesEmpty: 'Ancora nessuna regola',
+      rulesEmptyHint:
+        'Aggiungi una regola per scegliere quali clip riprodurre, prima di cosa, per chi e quando.',
+      rulesEmptyNoClip: 'Carica prima una clip: una regola riproduce clip.',
+      addRule: 'Aggiungi una regola',
+      addRuleTitle: 'Aggiungi una regola',
+      editRuleTitle: (name: string) => `Modifica ${name}`,
+      create: 'Aggiungi',
+      edit: 'Modifica',
+      ruleOff: 'Disattivata',
+      ruleSaved: (name: string) => `${name} è stata salvata.`,
+      ruleDeleteTitle: (name: string) => `Eliminare ${name}?`,
+      ruleDeleteBody: 'Le sue clip restano; le regole successive prendono le sue riproduzioni.',
+      ruleDeleted: (name: string) => `${name} è stata eliminata.`,
+      enabled: 'Attiva',
+      before: 'Riprodotta prima di',
+      befores: { movies: 'Film', episodes: 'Episodi', both: 'Film ed episodi' },
+      genres: 'Generi',
+      genresHelp:
+        'Uno per riga. Il titolo, o la serie di un episodio, deve averne uno. Vuoto per qualsiasi.',
+      ratings: 'Classificazioni',
+      ratingsHelp:
+        'Una per riga, come il titolo le mostra, ad esempio PG-13. Il titolo, o la serie di un episodio, deve averne una. Vuoto per qualsiasi.',
+      days: 'Giorni',
+      allYear: 'Tutto l’anno',
+      someDays: 'Alcuni giorni di ogni anno',
+      from: 'Dal',
+      to: 'Al',
+      date: (label: string) => `${label}: giorno`,
+      month: (label: string) => `${label}: mese`,
+      daysHelp: (from: string, to: string) =>
+        `Dal ${from} al ${to} compresi, ogni anno, nel fuso orario del server. Un periodo può superare il capodanno.`,
+      badDays: 'Uno dei giorni non è un giorno dell’anno.',
+      audience: 'Per',
+      everyone: 'Tutti',
+      someone: 'Alcuni utenti',
+      users: 'Utenti',
+      groups: 'Gruppi',
+      noAudience: 'Scegli almeno un utente o un gruppo.',
+      clips: 'Clip',
+      clipsPickHelp:
+        'A turno, sono riprodotte nell’ordine dell’elenco, le successive a ogni riproduzione di un utente.',
+      noClip: 'Scegli almeno una clip.',
+      perPlay: 'Clip per riproduzione',
+      order: 'Ordine',
+      shuffled: 'Casuale',
+      inTurn: 'A turno',
+      often: 'Frequenza per un utente',
+      everyPlay: 'A ogni riproduzione',
+      onceEvery: 'Ogni tanto',
+      hours: 'Al massimo una volta ogni',
+      hoursSuffix: 'h',
+      hoursHelp: (max: number) =>
+        `In ore, da 1 a ${max}. Nel frattempo, le riproduzioni dell’utente vanno alle regole successive.`,
+      badHours: (max: number) => `Inserisci un numero di ore da 1 a ${max}.`,
+      genresSummary: (genres: string) => `Generi: ${genres}`,
+      ratingsSummary: (ratings: string) => `Classificazioni: ${ratings}`,
+      daysSummary: (from: string, to: string) => `Dal ${from} al ${to}`,
+      audienceSummary: (names: string) => `Per ${names}`,
+      clipsSummary: (perPlay: number, clips: number, shuffle: boolean) =>
+        `${perPlay} di ${clips} clip, ${shuffle ? 'in ordine casuale' : 'a turno'}`,
+      everySummary: (hours: number) => `Al massimo una volta ogni ${hours} h`,
+      testTitle: 'Prova',
+      testHelp:
+        'Cosa riceverebbe una riproduzione prima di un film o di un episodio, per un utente in un giorno, e perché ogni regola si applica o no. Una prova non cambia nulla: le clip a turno e le attese restano come sono.',
+      testUser: 'Utente',
+      testDate: 'Giorno',
+      testDateHelp: 'Nel fuso orario del server.',
+      testOther: 'Un altro titolo',
+      testing: 'Prova in corso…',
+      kinds: { movie: 'Film', episode: 'Episodio' },
+      noGenres: 'Nessun genere',
+      noRating: 'Nessuna classificazione',
+      optedOut:
+        'Questo utente ha disattivato i pre-roll in Il mio account: non viene riprodotto nulla.',
+      playsNothing: 'Nessuna regola si applica: il titolo parte subito.',
+      plays: (rule: string, clips: string) => `${rule} riproduce: ${clips}.`,
+      verdicts: 'Ogni regola, in ordine',
+      verdictPlays: 'Si applica',
+      verdictPlaysHelp: 'Le sue condizioni sono soddisfatte.',
+      reasons: {
+        off: 'Disattivata',
+        kind: 'Non per questo tipo di titolo',
+        genre: 'Nessuno dei suoi generi',
+        rating: 'Nessuna delle sue classificazioni',
+        date: 'Non in questo giorno',
+        audience: 'Non per questo utente',
+        no_clips: 'Nessuna delle sue clip ha un file',
+        waiting: 'In attesa per questo utente',
+        earlier: 'Si applica una regola precedente',
+      },
+      waitingUntil: (at: string) => `In attesa per questo utente fino al ${at}`,
+      errors: {
+        too_large: 'Il file supera quanto accetta il server.',
+        not_a_video: 'Il file non è un video che ffprobe sa leggere.',
+        unsupported_file: 'I file di questo tipo non possono essere clip.',
+        too_many_clips: 'Il server conserva al massimo 200 clip. Eliminane prima una.',
+        too_many_rules: 'Il server conserva al massimo 100 regole. Eliminane prima una.',
+        invalid_order:
+          'Le regole sono cambiate nel frattempo. L’elenco è stato aggiornato: riprova.',
+        invalid_name: 'I nomi hanno da 1 a 100 caratteri, senza caratteri di controllo.',
+        invalid_before: 'Scegli i titoli prima dei quali si applica la regola.',
+        invalid_genres: 'Un genere è vuoto o supera 100 caratteri, oppure sono più di 100.',
+        invalid_ratings:
+          'Una classificazione è vuota o supera 100 caratteri, oppure sono più di 100.',
+        invalid_days: 'Uno dei giorni non è un giorno dell’anno.',
+        invalid_audience: 'Uno degli utenti o dei gruppi non esiste più. Ricarica la pagina.',
+        invalid_clips: 'Una delle clip non esiste più. Ricarica la pagina.',
+        invalid_per_play: 'Una regola riproduce da 1 a 3 clip alla volta.',
+        invalid_every_hours: 'Inserisci un numero di ore da 1 a 8760.',
+        invalid_date: 'Inserisci un giorno.',
+        user_not_found: 'Questo utente non esiste più.',
+        not_found: 'Questo titolo non è un film o un episodio che l’utente vede.',
+      },
+    },
     moonfinMessages: {
       title: 'Messaggi alle app di Moonfin',
       help: 'Avvisi per gli utenti delle app di Moonfin, mostrati nella loro finestra dei messaggi in questo ordine. Ogni utente riceve solo i messaggi destinati a lui, tra le loro date, anche se la sua app era chiusa quando li hai scritti.',
@@ -881,6 +1032,9 @@ const settings: typeof en = {
     iptvPlaylists: 'Consenti le playlist per app IPTV',
     iptvPlaylistsHelp:
       'Gli utenti con «Può usare le playlist per app IPTV» e la TV in diretta, nella loro pagina in Utenti, possono creare in Il mio account link che danno a un’app IPTV una playlist M3U dei loro canali e una guida XMLTV. L’app riproduce ogni canale tramite Polyfin, come una delle riproduzioni simultanee dell’utente. Un link contiene un segreto: chi lo ha può guardare i canali dell’utente finché non viene revocato. Se disattivato, non è possibile creare link e ogni link viene rifiutato, senza essere eliminato. Disattivato per impostazione predefinita.',
+    prerollsOptional: 'Gli utenti possono disattivare i pre-roll',
+    prerollsOptionalHelp:
+      'Permette a ogni utente di disattivare, in Il mio account, le clip riprodotte prima di film ed episodi. Attivato per impostazione predefinita.',
     importEveryChoice: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
     loginAttempts: 'Blocca un account dopo questo numero di password errate',
     loginAttemptsHelp: (r: RangeText) =>
@@ -1430,6 +1584,8 @@ const settings: typeof en = {
     ledes: {
       general:
         'Il nome del server, la sua lingua, come le applicazioni accedono e lo trovano, e il controllo di nuove versioni.',
+      prerolls:
+        'Brevi video prima di film ed episodi nelle app Jellyfin che chiedono le intro, scelti da regole.',
       moonfin:
         'Il compagno che cercano le app di Moonfin, le impostazioni da cui partono e i messaggi ai loro utenti.',
       playback:

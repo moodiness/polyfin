@@ -36,6 +36,7 @@ const account: typeof en = {
       iptvLinks: 'Aplicaciones IPTV',
       reminders: 'Recordatorios',
       liveTv: 'Televisión en vivo',
+      prerolls: 'Pre-rolls',
       import: 'Importar desde otro servidor',
       appImport: 'Importar desde una aplicación',
       notifications: 'Notificaciones',
@@ -178,6 +179,13 @@ const account: typeof en = {
         'El servidor convierte el audio de sus vídeos y canales y lo iguala a -16 LUFS, con la imagen copiada, para que todas las aplicaciones lo reproduzcan más fuerte y parejo. El coste: nada se reproduce directamente, cada reproducción usa un poco del procesador del servidor, y el sonido envolvente llega a un receptor convertido en lugar de como la pista original.',
       saved: 'Sonido guardado.',
       group: 'Su grupo los define: un administrador los cambia en la página del grupo.',
+    },
+    prerolls: {
+      help: 'Los vídeos cortos que el servidor reproduce antes de las películas y los episodios, en las aplicaciones Jellyfin que los piden.',
+      play: 'Reproducir los pre-rolls',
+      playHelp: 'Si está desactivado, tus películas y episodios empiezan enseguida.',
+      on: 'Los pre-rolls se reproducen antes de tus películas y episodios.',
+      off: 'Tus películas y episodios empiezan enseguida.',
     },
     onNow: {
       help: 'Lo que muestra la fila «Transmitiendo ahora», en la pantalla de inicio y la página de Televisión en vivo del reproductor web y de las aplicaciones de Jellyfin. Sus canales favoritos van primero.',

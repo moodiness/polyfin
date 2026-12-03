@@ -36,6 +36,7 @@ const account: typeof en = {
       iptvLinks: 'Apps de IPTV',
       reminders: 'Lembretes',
       liveTv: 'TV ao Vivo',
+      prerolls: 'Pre-rolls',
       import: 'Importar de outro servidor',
       appImport: 'Importar de um aplicativo',
       notifications: 'Notificações',
@@ -178,6 +179,13 @@ const account: typeof en = {
         'O servidor converte o áudio dos seus vídeos e canais e o equaliza em -16 LUFS, com a imagem copiada, para que todo aplicativo o reproduza mais alto e uniforme. O custo: nada é reproduzido diretamente, cada reprodução usa um pouco do processador do servidor, e o som surround chega a um receiver convertido em vez de como a faixa original.',
       saved: 'Som salvo.',
       group: 'Seu grupo define estas opções: um administrador as altera na página dele.',
+    },
+    prerolls: {
+      help: 'Os vídeos curtos que o servidor reproduz antes de filmes e episódios, nos apps Jellyfin que os pedem.',
+      play: 'Reproduzir os pre-rolls',
+      playHelp: 'Quando desativado, seus filmes e episódios começam na hora.',
+      on: 'Os pre-rolls tocam antes dos seus filmes e episódios.',
+      off: 'Seus filmes e episódios começam na hora.',
     },
     onNow: {
       help: 'O que a fileira Em Exibição mostra, na tela inicial e na página TV ao Vivo do player web e dos aplicativos Jellyfin. Seus canais favoritos vêm primeiro.',
