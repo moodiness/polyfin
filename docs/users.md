@@ -81,6 +81,16 @@ Polyfin also ends, in the background, what it opened for that user at apps and s
 
 Stopping Polyfin also signs out the sessions it opened for accounts held while users choose what to import. It waits 5 seconds at most.
 
+### Subtitles by speech recognition for users
+
+**Can have subtitles made by speech recognition**, in the **Access** section of a user's page, or of their group's, lets the user ask Polyfin for a subtitle made from a version's speech, from the subtitle search of their Jellyfin apps (see [Subtitles made by speech recognition](subtitles.md#subtitles-made-by-speech-recognition)).
+
+- It works only while **Settings › Playback** has a speech recognition address. Each subtitle asked for sends the version's whole audio to that address.
+- Administrators have it, those there before the upgrade that brought it too; other users and groups don't until given it. Making a user an administrator later leaves it as it was.
+- Jellyfin apps show the subtitle search only to users with **Can manage subtitles**: give both.
+- API keys never ask for one.
+- The subtitles made are the version's, for every user who sees it, and stay when the permission is taken away.
+
 ## User groups
 
 A group gives several accounts, such as a family's children, the same limits. A change to the group reaches every member at once.
@@ -89,7 +99,7 @@ A group gives several accounts, such as a family's children, the same limits. A 
 
 A group's page holds the limit sections of a user's page:
 
-- **Access**: **Can convert video (transcoding)**, **Can convert audio (transcoding)**, **Can download**, **Can add their own addons**, **Can manage collections**, **Can manage subtitles**, **Can share titles**, **Can use playlists for IPTV apps** and **Can play torrent streams**. **Administrator**, **Show on the sign-in screen**, **Can sign in** and **Ends on** stay each user's own;
+- **Access**: **Can convert video (transcoding)**, **Can convert audio (transcoding)**, **Can download**, **Can add their own addons**, **Can manage collections**, **Can manage subtitles**, **Can have subtitles made by speech recognition**, **Can share titles**, **Can use playlists for IPTV apps** and **Can play torrent streams**. **Administrator**, **Show on the sign-in screen**, **Can sign in** and **Ends on** stay each user's own;
 - **Playback and access**, with the **Quality group** and the two options of [Louder sound](loudness.md#louder-sound);
 - **Parental control**, **Visible libraries**, **Blocked genres**, **Allowed hours** and **Live TV channels**.
 
@@ -178,7 +188,7 @@ An administrator can put a user's or group's limits back to a new user's setting
 
 **Reset to defaults**, in the "…" menu of a user's band, gives the limit sections the settings **Create a user** gives: **Access** permissions, **Playback and access** with the **Quality group**, **Parental control**, **Visible libraries**, **Blocked genres** and **Allowed hours**. It asks first, listing the sections that change, and the settings that change in **Access** and **Playback and access**, or saying nothing changes.
 
-- Administrators get **Can control other users' apps**, **Can manage collections**, **Can manage subtitles** and **Can record Live TV** on, as **Create a user** does with **Administrator**. Other users get them off.
+- Administrators get **Can control other users' apps**, **Can manage collections**, **Can manage subtitles**, **Can have subtitles made by speech recognition** and **Can record Live TV** on, as **Create a user** does with **Administrator**. Other users get them off.
 - Kept: name and password, **Administrator**, **Show on the sign-in screen**, **Can sign in**, **Ends on**, the group, **Metadata language**, **Web player theme**, **Audio region**, the user's own addons, connections and tracking accounts, and everything they watched.
 - Signed-in apps get the new limits from their next request, as after saving.
 - A new user may not share titles, so the user loses their share links (see [Share links](invite-and-share-links.md#share-links)).

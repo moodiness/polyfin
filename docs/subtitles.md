@@ -1,10 +1,10 @@
 # Subtitles
 
-This page is for administrators who want to know where each app's subtitles come from. It covers addon subtitles and their sync, subtitle files from streams, local folders and torrents, text tracks inside files, ASS fonts, and picture subtitles read into text.
+This page is for administrators who want to know where each app's subtitles come from. It covers addon subtitles and their sync, subtitle files from streams, local folders and torrents, text tracks inside files, ASS fonts, picture subtitles read into text, and subtitles made by speech recognition.
 
 ## Where subtitles come from
 
-Apps get seven kinds of subtitles:
+Apps get eight kinds of subtitles:
 
 | Kind | For which versions |
 |---|---|
@@ -15,6 +15,7 @@ Apps get seven kinds of subtitles:
 | Subtitle files inside a torrent that go with the video it plays | That torrent version |
 | Text tracks inside a version's file | That version |
 | Text copies of picture subtitles, with **Turn picture subtitles into text** on (see [Picture subtitles read into text](#picture-subtitles-read-into-text)) | The version of the picture track |
+| Subtitles made by speech recognition, on a user's request (see [Subtitles made by speech recognition](#subtitles-made-by-speech-recognition)) | The version they were made for |
 
 - Each app gets every kind in the format it takes.
 - A text subtitle of more than 200,000 cues is not served as a file: apps get the error Jellyfin gives for a subtitle it cannot serve, and an app cannot add such a file. The `Dialogue` lines of an ASS file count as its cues.
@@ -440,3 +441,80 @@ Known limits:
 **Compared with Jellyfin**
 
 - Jellyfin never reads picture subtitles into text.
+
+## Subtitles made by speech recognition
+
+Polyfin can make a subtitle for a version that has none in a language, from the speech in its audio. Nothing happens until an administrator sets a speech recognition endpoint and a user asks for a subtitle.
+
+**The version's audio leaves Polyfin.** When a user asks for a subtitle, Polyfin sends the whole audio of that version to the address set under **Settings › Playback**, with its key. Whoever runs that endpoint gets the audio, and keeps it as they choose. An endpoint on your own network keeps the audio at home; a hosted service gets it under its own terms.
+
+### Setting up speech recognition
+
+The endpoint is any server or service that answers `POST /v1/audio/transcriptions` with the times of what it hears: a multipart form holding the audio as a WAV file, answered in JSON with its `segments`, each with its `start`, `end` and `text` (`response_format` `verbose_json`). Many speech recognition servers and hosted services answer this way.
+
+Polyfin was tested with [Speaches](https://github.com/speaches-ai/speaches), a speech recognition server you run yourself, on the CPU, and its English model `Systran/faster-whisper-base.en`. It made the subtitle of 30 seconds of speech in 8 seconds, in Docker on a Mac:
+
+```sh
+docker run -d --name speaches -p 8000:8000 ghcr.io/speaches-ai/speaches:latest-cpu
+curl -X POST http://localhost:8000/v1/models/Systran/faster-whisper-base.en
+```
+
+The address is then `http://<the machine's address>:8000`, with no key, and the model `Systran/faster-whisper-base.en`. That model hears English alone: for other languages, download one of the server's multilingual models and name it instead.
+
+In **Settings › Playback**, under **Subtitles by speech recognition**:
+
+| Setting | What it does |
+|---|---|
+| **Speech recognition address** | The endpoint's base address, such as `http://192.168.1.20:8000`. Polyfin adds `/v1/audio/transcriptions`, or `/audio/transcriptions` to an address ending in `/v1`. Empty, the default, turns the feature off. |
+| **Speech recognition key** | Sent as a bearer token, for an endpoint that asks for one. Kept as the server's other keys are, and revealed on demand. |
+| **Model** | The model the endpoint is asked for, by its name there. Empty lets the endpoint choose. |
+| **Subtitles made at once** | 1 to 8; 1 by default. The other subtitles asked for wait, the oldest first. |
+
+**Test** sends the endpoint written above, saved or not, a second of silence. It sends the saved key only to the saved address's server: for another server, or another scheme, type the key again. It tells whether the endpoint answered as a transcription should, or what went wrong: the address unreachable, a wrong key, an unknown model. The activity log records each test, with its address.
+
+Then give users **Can have subtitles made by speech recognition**, in the **Access** section of their page, or of their group's, under **Users** (see [Subtitles by speech recognition for users](users.md#subtitles-by-speech-recognition-for-users)). Administrators have it; other users don't until given it. Jellyfin apps show their subtitle search only to users with **Can manage subtitles**.
+
+### Asking for a subtitle
+
+In the subtitle search of a Jellyfin app, for a movie, an episode or a video, a user with the permission sees one more entry, from Polyfin, named **Made by speech recognition** in the server's language. It is for the version the app opened, or the title's first version. It shows only when:
+
+- the server has a speech recognition address;
+- the language searched is a language, not "undetermined" nor a code no language has;
+- the version has no subtitle in that language: no file of the title, from the addons or added by a user, none of its own, and no track inside its file, as far as Polyfin analyzed it;
+- the version may speak that language: an audio track in it, or one without a language, as far as Polyfin analyzed it;
+- the version can be read whole: a torrent's file, which would be downloaded from its swarm, a stream that holds one of its provider's connections, a disc and a live channel never get the entry.
+
+An API key gets no entry, as it has no user to ask for the subtitle.
+
+Downloading the entry asks for the subtitle; the app gets it later, among the version's subtitles. Asking again for a subtitle made, or under way, changes nothing. Asking after a failure, or a cancellation, tries again.
+
+Once made, the subtitle is listed for its version alone, after the title's other files, named **Made by speech recognition**. It counts as made for the video, as a file a user added does, so it comes before the addons' files in the same language when the app picks one. Apps get it in every format they take. The search's own file, which some apps download, is served as SubRip.
+
+### How the subtitle is made
+
+- **The track:** the audio track in the language asked, the default one first, else the default track, else the first.
+- **The audio sent:** FFmpeg decodes it to mono 16-bit WAV at 16 kHz, in chunks of 10 minutes and 15 seconds, each starting 10 minutes after the one before. Speech cut at the end of a chunk is heard whole in the next, and what the overlap heard twice is kept once. A chunk weighs about 20 MB.
+- **Each request:** the WAV file as `file`, `response_format` `verbose_json`, `timestamp_granularities[]` `segment`, `temperature` `0`, `model` when one is set, and `language`, the language's two-letter code when it has one.
+- **Failures:** an endpoint unreachable, slow to answer, busy (408, 429) or failing on its side (5xx) is tried again after 5, 20 and 80 seconds, then the job fails. A refusal, such as a wrong key or an unknown model, fails it at once. One request may last 15 minutes.
+- **Restarts:** a subtitle being made when Polyfin stops is made again from the start at the next start, for the user who asked. One whose user is gone, or no longer offered the version, fails.
+
+### Limits of speech recognition
+
+- **Times are required.** The endpoint must give the times of its segments. One that answers only the text fails the job, as its model cannot time a subtitle.
+- **The language is a hint.** Polyfin tells the endpoint the language asked, by its two-letter code; a language without one is sent without, and the endpoint finds it. A model that knows one language alone hears every version in it, and speech in another language than the one asked is written as the model hears it.
+- The subtitle holds what was said, without speaker names or sounds; its quality is the model's.
+- A subtitle is 8 MiB at most.
+
+### Subtitles asked for
+
+**Settings › Playback** lists, under **Subtitles asked for**, every subtitle users asked for: those being made first, with their progress, then those waiting, then the others, the latest first. Each tells its title, its language, its state, who asked, and why it failed, with what the endpoint or FFmpeg said. **Cancel** stops one under way; **Delete** deletes one and the subtitle it made, which leaves the apps' lists, and which users can ask for again.
+
+- The subtitles are kept in the database, so backups hold them.
+- A subtitle belongs to its version as it was when asked: a version listed later with another size is another file, and its subtitle is deleted.
+- A subtitle no version listed for 90 days is deleted, and a job that failed or was cancelled leaves the list after 30 days.
+
+**Compared with Jellyfin**
+
+- Jellyfin makes no subtitle by speech recognition; its subtitle search lists only its providers' files.
+
+API details: [Subtitles made by speech recognition for apps](jellyfin-api.md#subtitles-made-by-speech-recognition-for-apps).
