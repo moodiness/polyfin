@@ -755,9 +755,17 @@ func (s *Service) keptMeta(ctx context.Context, addon installed, metaType, id st
 		return kept, nil
 	}
 	// An addon that had no description of the title lately is not asked
-	// again: the next addon is, at once.
+	// again: the next addon is, at once. A read of what is kept asks none
+	// (see describedOnly).
 	if s.absentFrom(addon, key) {
 		return fetched[stremio.Meta]{}, failedAt(addon, "", errAbsent)
+	}
+	if isDescribedOnly(ctx) {
+		kept, ok := s.loadMeta(ctx, addon, key)
+		if !ok {
+			return fetched[stremio.Meta]{}, failedAt(addon, "", errNotDescribed)
+		}
+		return kept, nil
 	}
 	if paces(ctx, addon.addon) {
 		// A description kept in the database takes no turn.
@@ -883,9 +891,11 @@ func (s *Service) forgetAbsences(metaType, id string) {
 	s.absent.DeleteFunc(func(key metaKey, _ metaAbsence) bool { return key.metaType == metaType && key.id == id })
 }
 
-// metaStale reports whether a description is to be asked for again.
+// metaStale reports whether a description is to be asked for again. A
+// read of what is kept leaves that to the refresh of Next Up (see
+// describedOnly and nextuprefresh.go).
 func (s *Service) metaStale(ctx context.Context, kept fetched[stremio.Meta]) bool {
-	return !kept.fresh(s.now(), metaTTL) || iptv.IsOpening(ctx) && !kept.fresh(s.now(), s.catalogLife())
+	return !isDescribedOnly(ctx) && (!kept.fresh(s.now(), metaTTL) || iptv.IsOpening(ctx) && !kept.fresh(s.now(), s.catalogLife()))
 }
 
 // fetchKeptMeta asks the addon for a description and keeps it. A movie's

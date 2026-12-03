@@ -569,6 +569,7 @@ Besides what users open, Polyfin asks addons for streams and descriptions on its
 - the next episodes, prepared or preloaded;
 - the Watchlist checks;
 - descriptions read again, or in a user's language;
+- the episodes of the series users watch, read again for Next Up and Upcoming (see [How Polyfin keeps Next Up](watch-state.md#how-polyfin-keeps-next-up));
 - the titles of an Xtream account described in the background (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background));
 - links renewed for scrubbing images;
 - the second and third requests that follow each stream answer (see [Title pages](versions.md#title-pages)).
@@ -580,6 +581,7 @@ Some addons limit how many requests one address may send, commonly 10 stream req
 | Background streams | 2 | 8 stream requests went to the server in the last 15 seconds |
 | Background descriptions | 2 | 12 descriptions were asked of the server in the last 5 seconds |
 | Ratings looked up for a limited user's listing | 4 | the server asked Polyfin to wait (see below) |
+| Next Up's reads of the series users watch | 4 | 12 descriptions, those under way included, were asked of the server in the last 5 seconds; or the server asked Polyfin to wait, its series then tried again 10 minutes later |
 
 - **In order:** background requests take their turn in the order they came. The requests asked again after an answer wait behind the others: a title's first answer comes before another title's longer one.
 - **Users first:** what a user waits for is never queued: opening a title, playback info, a play. It is sent at once, joining a request for the same title already under way. It counts in these figures, which leave it room below such limits.

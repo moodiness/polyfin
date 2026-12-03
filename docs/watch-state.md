@@ -8,8 +8,8 @@ Polyfin keeps each user's played titles, resume points, favorites and ratings, a
 
 - Playback moves the resume point, and marks a title played near its end, with Jellyfin's thresholds (see [Played and resume thresholds](#played-and-resume-thresholds)).
 - **Continue Watching** lists titles under way; **Next Up**, the next episode of each series watched (see [Continue Watching and Next Up](#continue-watching-and-next-up)).
-- The **Upcoming** row lists coming episodes of series watched or marked favorite. A library's Upcoming tab (in the web player, the tab of a TV library) also lists those of the library's first series, its first catalog page, up to 50, followed or not. It shows at once the series whose descriptions Polyfin keeps; the others are read in the background and show the next time the tab opens.
-- Next Up and Upcoming look at the 50 series watched last, as each series asks its addon for episodes. Series dropped on a tracking service do not count in the 50. An imported history can hold hundreds (see [Importing your watch history](tracking-imports.md#importing-your-watch-history)).
+- The **Upcoming** row lists coming episodes of every series watched or marked favorite. A library's Upcoming tab (in the web player, the tab of a TV library) also lists those of the library's first series, its first catalog page, up to 50, followed or not. It shows at once the series whose descriptions Polyfin keeps; the others are read in the background and show the next time the tab opens.
+- Next Up and Upcoming look at every series watched, however many: an imported history can hold hundreds (see [Importing your watch history](tracking-imports.md#importing-your-watch-history)). Polyfin keeps each user's next and coming episodes of each series, and reads them as an app asks, without asking any addon (see [How Polyfin keeps Next Up](#how-polyfin-keeps-next-up)).
 - Marking a series or season played marks its released episodes.
 - Apps keeping Jellyfin's live connection (WebSocket) open hear of changes from the user's other apps at once.
 
@@ -55,13 +55,17 @@ Other apps see the change at their next refresh.
 - It shows the first released, unplayed episode after the furthest played, specials left out; else the first episode.
 - An episode under way goes only to apps asking for one. The web player's home does not ask: the episode shows in Continue Watching instead.
 - Series are ordered by when their furthest episode was played, latest first. Series with nothing played follow, latest started first.
+- A series watched to its last episode out comes back once a new episode is out, placed at that episode's release, the latest one's when several came out. It shows while that release, or the user's latest play of the series, is within 60 days, or after the date the app sends (`nextUpDateCutoff`; in the web player, "Max days in 'Next Up'", a year by default).
+- An episode counts as new only when it came out after the user's last play of the series and after the episodes played. Episodes released the same day, dated without a time, came out together: a season started on its release day stays in Next Up as any series under way.
+- An app sending `disableFirstEpisode` gets no series with nothing played. A series one of whose episodes is played stays, its play dates known or not.
+- **My account › Next Up** lists the first 100 episodes, and tells how many more the apps show.
 - "Remove from Continue Watching" on an episode only clears its resume point. If it is next, it still shows in Next Up, web player included.
 
 The web player's Display settings page has two Next Up settings:
 
 | Setting | Default | What it does |
 |---|---|---|
-| "Max days in 'Next Up'" | A year | The home leaves out series not watched for longer. |
+| "Max days in 'Next Up'" | A year | The home leaves out series not watched for longer, and series back with a new episode out for longer. |
 | "Enable Rewatching in Next Up" | Off | A series replayed from an earlier episode also shows the episode after the one played last, if that was played before. |
 
 - A series finished and restarted from episode 1 shows episode 2.
@@ -113,6 +117,20 @@ The web player's home keeps its rows for a minute.
 - "Enable Rewatching in Next Up" (`enableRewatching`) follows Jellyfin 12.4, off unless the app sends it ([TvShowsController.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/TvShowsController.cs#L90-L91)). The episode played last has the latest played date. The rewatch's next is the first played, released episode after it, specials left out ([NextUpService.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Item/NextUpService.cs#L119-L156), [NextUpService.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Item/NextUpService.cs#L249-L306)). It is left out when under way, dated with the previous play, and listed beside the next unplayed episode ([TVSeriesManager.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/TV/TVSeriesManager.cs#L154-L176), [TVSeriesManager.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/TV/TVSeriesManager.cs#L242-L248)). It applies to `seriesId` requests too, as in Jellyfin. DLNA's Next Up and next-episode preloading leave it off.
 - Jellyfin 12.4 takes a series off Next Up only through its watch state: marked played, or every played or started episode marked unplayed ([TVSeriesManager.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/TV/TVSeriesManager.cs#L71-L171), [NextUpService.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Item/NextUpService.cs#L42-L70)). Remove from Next Up, its routes `DELETE` and `POST /Polyfin/UserItems/{itemId}/NextUp`, and its tie to Remove from Continue Watching are Polyfin's own.
 - Jellyfin 12.4 has no tracking import and no dropped rule. Leaving series dropped on a tracking service out is Polyfin's own.
+- Jellyfin 12.4 reads Next Up from its database at each request, for every series. A series watched to its end comes back when an episode is added, while it was watched within the app's date. Polyfin reads its addons' episodes in the background instead; the 60 days without a date are Polyfin's own.
+- `disableFirstEpisode` is a parameter Jellyfin 12.4 no longer reads: it offers first episodes whatever the app sends ([TvShowsController.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/TvShowsController.cs#L75-L91)). Polyfin then leaves out the series with nothing played, as Jellyfin 10.8 did.
+
+### How Polyfin keeps Next Up
+
+Polyfin keeps, for each user and each series they watched or marked favorite, the episode Next Up offers, the rewatch's, the one coming next, and the coming episodes Upcoming lists. Next Up describes the episodes of the page only; Upcoming those of the series it lists, from the descriptions Polyfin keeps.
+
+- **Updated when:** a play or a played mark is recorded, a series or season is marked played, a series is marked favorite, an import from a tracking service or app changes the watch state, the user opens a series' episodes, an administrator changes a series' episode order or dates, or an addon that describes titles is added, removed, turned on or off, reordered or set up again. Addons of streams or subtitles only change nothing here.
+- **Episodes that come out:** an episode whose date Polyfin knows comes into Next Up at its date. Polyfin also reads again, in the background, the episodes of the series watched: every 12 hours for a series with an episode out in the last year or coming, weekly for the others, daily for a series no addon lists any more, which stays out of Next Up meanwhile. Each series comes due up to a tenth of that sooner, at random, so that the series worked out together are read again apart.
+- **Pace:** these reads go 4 at a time to each addon's server, beside the server's other background requests, and wait while 12 descriptions were asked of the server in the last 5 seconds. None goes while the server asks Polyfin to wait; its series are tried again 10 minutes later (see [How Polyfin paces addons](addons.md#how-polyfin-paces-addons)).
+- **Many changes at once:** after a large import, Next Up first shows the 64 series watched last. Series whose descriptions Polyfin never read are read in the background, and show within minutes.
+- **Parental control and blocked genres** apply as Next Up answers: a series the user may no longer see shows no episode, and shows again once allowed.
+
+**Upgrading:** at its first start after the update, and only then, Polyfin notes each user's series from their history, titles shown as series among their favorites included, then works them out: the 64 watched last at the user's first Next Up, the others in the background. Next Up may miss some series for the first minutes. The first start after restoring an older backup does the same.
 
 ### Track choices
 

@@ -250,238 +250,295 @@ func (h *Handler) playingItems(r *http.Request, user accounts.User) map[accounts
 	return playing
 }
 
-// watchedSeriesLimit bounds the series Next Up and Upcoming look at among
-// those the user watched (played, or for Next Up started), the most
-// recently first: each needs its description from its addon, and a
-// history imported from a tracking service can hold hundreds of series.
-const watchedSeriesLimit = 50
-
-// watching is a series the user watches, and the latest date the user
-// played or started one of its episodes. removed is when the user took it
-// off Next Up, when that still holds but for a new episode.
-type watching struct {
-	series  accounts.ID
-	latest  *time.Time
-	removed *time.Time
+// nextUpQuery is what an app asks Next Up for (see nextUp): the episodes
+// of series alone when set, of the series within parent when set, of the
+// series played or started from cutoff on when set, with the episodes
+// they started when resumable, with the next episode of each rewatch when
+// rewatching, and without the series none of whose episodes is played
+// when noFirst (disableFirstEpisode). A series back with a new episode
+// out from cutoff on shows too, unless played is set, as preloading asks
+// (see episodesToPreload): it then shows only when played or started from
+// cutoff on as well.
+type nextUpQuery struct {
+	series, parent                         *accounts.ID
+	cutoff                                 *time.Time
+	resumable, rewatching, noFirst, played bool
 }
 
 // nextUp lists, for each series the user is watching, the episode to watch
 // next: the first unplayed one after the furthest episode played, or the
 // first one when the user only started episodes of it. Series come in the
 // order their furthest played episode was played, then those with no
-// episode played, the latest started first. With enableRewatching, a
-// series the user plays again from an earlier episode also gets the next
-// episode of that rewatch (see rewatchEpisode). The series the user hid,
-// and those they took off Next Up (see nextupremoved.go), both entries of
-// a rewatch included, are left out, unless asked for by seriesId, as their
-// page does.
+// episode played, the latest started first. A series watched to its last
+// episode out comes back once a new one is out, placed at its release
+// (see nextUpEntries). With enableRewatching, a series the user plays
+// again from an earlier episode also gets the next episode of that
+// rewatch (see library.RewatchEpisode). The series the user hid, and
+// those they took off Next Up (see nextupremoved.go), both entries of a
+// rewatch included, are left out, unless asked for by seriesId, as their
+// page does. It reads what Polyfin keeps of each series (see
+// library.Service.NextUp), and describes only the episodes of the page.
 func (h *Handler) nextUp(w http.ResponseWriter, r *http.Request) {
 	b := bindErrors{}
 	start, limit := b.paging(r, -1)
-	seriesID, oneSeries := b.guid(r, "seriesId")
-	parent, hasParent := b.guid(r, "parentId")
-	resumable := true
+	q := nextUpQuery{resumable: true}
+	if series, ok := b.guid(r, "seriesId"); ok {
+		q.series = &series
+	}
+	if parent, ok := b.guid(r, "parentId"); ok {
+		q.parent = &parent
+	}
 	if value, set := b.bool(r, "enableResumable"); set {
-		resumable = value
+		q.resumable = value
 	}
 	// As in Jellyfin 12.4, rewatching is off unless asked for
 	// (TvShowsController.GetNextUp, enableRewatching = false).
-	rewatching := false
 	if value, set := b.bool(r, "enableRewatching"); set {
-		rewatching = value
+		q.rewatching = value
+	}
+	if value, set := b.bool(r, "disableFirstEpisode"); set {
+		q.noFirst = value
 	}
 	countAll := true
 	if value, set := b.bool(r, "enableTotalRecordCount"); set {
 		countAll = value
 	}
-	var cutoff *time.Time
 	if raw := strings.TrimSpace(query(r, "nextUpDateCutoff")); raw != "" {
 		if parsed, ok := parseTime(raw); ok {
-			cutoff = &parsed
+			q.cutoff = &parsed
 		} else {
 			b.add("nextUpDateCutoff", notValid(raw))
 		}
 	}
+	options := dtoOptionsOf(r, b)
 	user, ok := h.viewer(w, r, b, notFoundProblem)
 	if !ok {
 		return
 	}
-	var series, within *accounts.ID
-	if oneSeries {
-		series = &seriesID
-	}
-	if hasParent {
-		within = &parent
-	}
 	// The answer's items read the IPTV sources as Next Up did.
 	r = r.WithContext(iptv.CheckOnce(r.Context()))
-	items, err := h.nextUpItems(r.Context(), user, series, within, cutoff, resumable, rewatching)
+	ctx := r.Context()
+	if q.series != nil {
+		// The series' page asks for it: it reads what is kept of the
+		// series, as Next Up of every series does.
+		ctx = library.DescribedOnly(ctx)
+	}
+	page, total, err := h.nextUpPage(ctx, user, q, start, limit)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
 	}
-	page := window(items, start, limit)
-	total := len(items)
 	if !countAll {
 		total = 0
 	}
-	h.writeItems(w, r, user, page, start, total)
+	h.writeListed(w, r, user, page, start, total, options)
 	h.listAhead(r.Context(), user, page)
 }
 
-// nextUpItems lists Next Up for user (see nextUp): of series alone when
-// set, of the series within parent when set, of those played or started
-// after cutoff when set, with the episodes they started when resumable,
-// and with the next episode of each rewatch when rewatching.
+// nextUpItems lists Next Up for user, whole (see nextUpPage).
+func (h *Handler) nextUpItems(ctx context.Context, user accounts.User, q nextUpQuery) ([]library.Item, error) {
+	items, _, err := h.nextUpPage(ctx, user, q, 0, -1)
+	return items, err
+}
+
+// nextUpPage lists the page of Next Up for user that starts at start and
+// holds limit episodes, all of them from start when limit is negative,
+// with their total: of q.series alone when set (see seriesNextUp), else of
+// every series the user watches (see nextUpEntries). The IPTV sources of
+// the series are checked once for all of them (see iptv.CheckOnce).
+func (h *Handler) nextUpPage(ctx context.Context, user accounts.User, q nextUpQuery, start, limit int) ([]library.Item, int, error) {
+	ctx = iptv.CheckOnce(ctx)
+	if q.series != nil {
+		items, err := h.seriesNextUp(ctx, user, *q.series, q)
+		return window(items, start, limit), len(items), err
+	}
+	entries, err := h.nextUpEntries(ctx, user, q)
+	if err != nil {
+		return nil, 0, err
+	}
+	// Only the episodes of the page are described, in order, more as some
+	// are left out: those of a series the user can no longer reach, as
+	// parental control tells, or that Polyfin can no longer list. The
+	// total leaves out those found so.
+	total := len(entries)
+	var page []library.Item
+	for next := min(max(start, 0), len(entries)); next < len(entries) && (limit < 0 || len(page) < limit); {
+		batch := entries[next:]
+		if limit >= 0 {
+			batch = batch[:min(len(batch), limit-len(page))]
+		}
+		next += len(batch)
+		picks := make([]library.SeriesEpisode, len(batch))
+		for i, e := range batch {
+			picks[i] = library.SeriesEpisode{Series: e.series, Episode: e.episode}
+		}
+		described, err := h.Library.NextUpEpisodes(ctx, user, picks)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, e := range batch {
+			if item, ok := described[e.episode]; ok {
+				page = append(page, item)
+			} else {
+				total--
+			}
+		}
+	}
+	return page, total, nil
+}
+
+// seriesNextUp lists Next Up of one series, as its page asks for it: as
+// nextUpEntries does, whatever the user did with the series, from its
+// episodes listed then, the latest played first. With rewatching, a
+// series being rewatched shows twice, its next unplayed episode and the
+// next one of the rewatch, each dated with the play it follows.
+func (h *Handler) seriesNextUp(ctx context.Context, user accounts.User, series accounts.ID, q nextUpQuery) ([]library.Item, error) {
+	entries, err := h.UserData.SeriesEpisodes(ctx, user.ID, []accounts.ID{series})
+	if err != nil {
+		return nil, err
+	}
+	// A series one of whose episodes is played, with a date or not, is
+	// no first episode's (disableFirstEpisode).
+	data := make(map[accounts.ID]userdata.Data, len(entries))
+	played := false
+	for _, e := range entries {
+		data[e.Item] = e.Data
+		played = played || e.Played
+	}
+	var dates []*time.Time
+	listed, err := h.Library.PickedEpisodes(ctx, user, []accounts.ID{series}, func(_ accounts.ID, episodes []library.EpisodeOutline) []int {
+		var picked []int
+		if place, date, ok := library.NextEpisode(episodes, data, q.resumable); ok && (!q.noFirst || date != nil || played) {
+			picked, dates = append(picked, place), append(dates, date)
+		}
+		if q.rewatching {
+			if place, date, ok := library.RewatchEpisode(episodes, data); ok {
+				picked, dates = append(picked, place), append(dates, date)
+			}
+		}
+		return picked
+	})
+	if err != nil {
+		// A series whose episodes could not be recorded has none.
+		return nil, nil
+	}
+	items := listed[series]
+	if len(items) == 2 && before(dates[0], dates[1]) {
+		items[0], items[1] = items[1], items[0]
+	}
+	return items, nil
+}
+
+// nextUpEntry is an episode Next Up offers, of its series, placed by date:
+// when the episode it follows was played, or when it came out for a
+// series that came back. rewatch tells a rewatch's.
+type nextUpEntry struct {
+	series, episode accounts.ID
+	date            *time.Time
+	rewatch         bool
+}
+
+// nextUpEntries lists the episodes Next Up offers user, in order, from
+// what Polyfin keeps of each series (see library.Service.NextUp): an
+// indexed read, whatever the number of series the user watches.
 //
 // As in Jellyfin 12.4, a series is watched once one of its episodes has a
 // date, played or only started (NextUpService.GetNextUpSeriesKeys), and a
 // series none of whose episodes is played comes after the others, dated
 // as never played (TVSeriesManager.GetNextUpBatched). A series being
-// rewatched can show twice, its next unplayed episode and the next one
-// of the rewatch, each dated with the play it follows. The IPTV sources
-// of the series are checked once for all of them (see iptv.CheckOnce).
-func (h *Handler) nextUpItems(ctx context.Context, user accounts.User, oneSeries, parent *accounts.ID, cutoff *time.Time, resumable, rewatching bool) ([]library.Item, error) {
-	ctx = iptv.CheckOnce(ctx)
-	var candidates []watching
-	if oneSeries != nil {
-		// A series asked for is considered whatever the user did with it.
-		candidates = []watching{{series: *oneSeries}}
-	} else {
-		watched, err := h.UserData.WatchedSeries(ctx, user.ID)
-		if err != nil {
-			return nil, err
-		}
-		candidates = make([]watching, len(watched))
-		for i, w := range watched {
-			candidates[i] = watching{series: w.Series, latest: &w.Latest}
-		}
-		hidden, err := h.Library.HiddenTitles(ctx, user)
-		if err != nil {
-			return nil, err
-		}
-		dropped, err := h.UserData.DroppedSeries(ctx, user.ID)
-		if err != nil {
-			return nil, err
-		}
-		candidates = slices.DeleteFunc(candidates, func(c watching) bool {
-			return hidden[c.series] || dropped[c.series] || cutoff != nil && c.latest.Before(*cutoff)
-		})
-		if parent == nil {
-			// As in Jellyfin 12.4, Next Up without a parent only looks in
-			// the libraries the user keeps in their home screen sections
-			// (TVSeriesManager.GetNextUp).
-			series := make([]accounts.ID, len(candidates))
-			for i, c := range candidates {
-				series[i] = c.series
-			}
-			excluded, err := h.homeExcluded(ctx, user, series)
-			if err != nil {
-				return nil, err
-			}
-			candidates = slices.DeleteFunc(candidates, func(c watching) bool { return excluded[c.series] })
-		}
-		removed, err := h.nextUpRemovals(ctx, user.ID)
-		if err != nil {
-			return nil, err
-		}
-		for i, c := range candidates {
-			if at, ok := removed[c.series]; ok && !removalLifted(at, c.latest) {
-				candidates[i].removed = &at
-			}
-		}
-		candidates = candidates[:min(len(candidates), watchedSeriesLimit)]
-	}
-	if parent != nil {
-		within := make([]bool, len(candidates))
-		var wg sync.WaitGroup
-		limiter := make(chan struct{}, 6)
-		for i, candidate := range candidates {
-			wg.Go(func() {
-				defer logPanic(h.Logger, "Placing a series in a folder ended on a panic")
-				limiter <- struct{}{}
-				defer func() { <-limiter }()
-				series, err := h.Library.Item(ctx, user, candidate.series)
-				within[i] = err == nil && h.within(ctx, user, series, *parent)
-			})
-		}
-		wg.Wait()
-		n := 0
-		for i, candidate := range candidates {
-			if within[i] {
-				candidates[n] = candidate
-				n++
-			}
-		}
-		candidates = candidates[:n]
-	}
-	// The episodes of every series are listed at once, while the user's
-	// data of them is read; a series they could not be recorded for is
-	// left out, as are all of them when none could be. The episodes Next
-	// Up shows are recorded before it answers, the others after it (see
-	// library.Service.PickedEpisodes).
-	series := make([]accounts.ID, len(candidates))
-	for i, c := range candidates {
-		series[i] = c.series
-	}
-	var data map[accounts.ID]userdata.Data
-	var dataErr error
-	read := make(chan struct{})
-	go func() {
-		defer close(read)
-		defer recoverInto(h.Logger, &dataErr, "Reading the user's data of series ended on a panic")
-		var entries []userdata.Entry
-		if entries, dataErr = h.UserData.SeriesEpisodes(ctx, user.ID, series); dataErr == nil {
-			data = make(map[accounts.ID]userdata.Data, len(entries))
-			for _, e := range entries {
-				data[e.Item] = e.Data
-			}
-		}
-	}()
-	type entry struct {
-		episode library.Item
-		date    *time.Time
-	}
-	removed := make(map[accounts.ID]*time.Time, len(candidates))
-	for _, c := range candidates {
-		removed[c.series] = c.removed
-	}
-	// The dates of the episodes picked of each series, in the order they
-	// were picked: their items come in that order.
-	dates := make(map[accounts.ID][]*time.Time, len(candidates))
-	listed, err := h.Library.PickedEpisodes(ctx, user, series, func(series accounts.ID, episodes []library.EpisodeOutline) []int {
-		<-read
-		if at := removed[series]; at != nil && !releasedSince(episodes, *at) {
-			return nil
-		}
-		var picked []int
-		if episode, date, ok := nextEpisode(episodes, data, resumable); ok {
-			picked, dates[series] = append(picked, episode), append(dates[series], date)
-		}
-		if !rewatching {
-			return picked
-		}
-		if episode, date, ok := rewatchEpisode(episodes, data); ok {
-			picked, dates[series] = append(picked, episode), append(dates[series], date)
-		}
-		return picked
-	})
+// rewatched can show twice, its next unplayed episode and the next one of
+// the rewatch, each dated with the play it follows. With a cutoff, the
+// series not played nor started since are left out. Without a parent,
+// those only the libraries the user left out of their home screen list
+// are left out too, as Jellyfin 12.4 does (TVSeriesManager.GetNextUp).
+//
+// A series the user had watched to its last episode out comes back once a
+// new one is out, dated with the latest release, while that release or
+// the user's latest play or start of it is within the cutoff, or within
+// library.NextUpWindow without one.
+func (h *Handler) nextUpEntries(ctx context.Context, user accounts.User, q nextUpQuery) ([]nextUpEntry, error) {
+	states, err := h.Library.NextUp(ctx, user)
 	if err != nil {
-		listed = nil
+		return nil, err
 	}
-	<-read
-	if dataErr != nil {
-		return nil, dataErr
+	hidden, err := h.Library.HiddenTitles(ctx, user)
+	if err != nil {
+		return nil, err
 	}
-	var next []entry
-	for _, candidate := range candidates {
-		for i, episode := range listed[candidate.series] {
-			next = append(next, entry{episode: episode, date: dates[candidate.series][i]})
+	dropped, err := h.UserData.DroppedSeries(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	removed, err := h.nextUpRemovals(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	watched := make([]library.NextUpSeries, 0, len(states))
+	for _, s := range states {
+		if s.Watched == nil || hidden[s.Series] || dropped[s.Series] {
+			continue
+		}
+		if at, ok := removed[s.Series]; ok && !removalLifted(at, s.Watched) && !s.ReleasedSince(at) {
+			continue
+		}
+		watched = append(watched, s)
+	}
+	series := make([]accounts.ID, len(watched))
+	for i, s := range watched {
+		series[i] = s.Series
+	}
+	if q.parent != nil {
+		within, err := h.Library.Within(ctx, series, *q.parent)
+		if err != nil {
+			return nil, err
+		}
+		watched = slices.DeleteFunc(watched, func(s library.NextUpSeries) bool { return !within[s.Series] })
+	} else {
+		excluded, err := h.homeExcluded(ctx, user, series)
+		if err != nil {
+			return nil, err
+		}
+		watched = slices.DeleteFunc(watched, func(s library.NextUpSeries) bool { return excluded[s.Series] })
+	}
+	window := h.now().Add(-library.NextUpWindow)
+	if q.cutoff != nil {
+		window = *q.cutoff
+	}
+	var entries []nextUpEntry
+	for _, s := range watched {
+		recent := q.cutoff == nil || !s.Watched.Before(*q.cutoff)
+		if s.Next != nil && (!q.noFirst || s.NextDate != nil || s.Played) {
+			switch {
+			case s.Back != nil:
+				if (!s.Back.Before(window) || !s.Watched.Before(window)) && (!q.played || recent) {
+					entries = append(entries, nextUpEntry{series: s.Series, episode: *s.Next, date: s.Back})
+				}
+			case recent:
+				entries = append(entries, nextUpEntry{series: s.Series, episode: *s.Next, date: s.NextDate})
+			}
+		}
+		if q.rewatching && s.Rewatch != nil && recent {
+			entries = append(entries, nextUpEntry{series: s.Series, episode: *s.Rewatch, date: s.RewatchDate, rewatch: true})
 		}
 	}
+	// An episode under way is offered only when resumable; a rewatch's
+	// never is. Their resume points are read now: they change at each
+	// progress report.
+	ids := make([]accounts.ID, len(entries))
+	for i, e := range entries {
+		ids[i] = e.episode
+	}
+	data, err := h.UserData.Get(ctx, user.ID, ids)
+	if err != nil {
+		return nil, err
+	}
+	entries = slices.DeleteFunc(entries, func(e nextUpEntry) bool {
+		d := data[e.episode]
+		return !e.rewatch && d.Played || d.Position > 0 && (e.rewatch || !q.resumable)
+	})
 	// The latest played first; series with no episode played, without a
 	// date, last, in the order they were started.
-	slices.SortStableFunc(next, func(a, b entry) int {
+	slices.SortStableFunc(entries, func(a, b nextUpEntry) int {
 		switch {
 		case before(b.date, a.date):
 			return -1
@@ -490,25 +547,24 @@ func (h *Handler) nextUpItems(ctx context.Context, user accounts.User, oneSeries
 		}
 		return 0
 	})
-	items := make([]library.Item, 0, len(next))
-	for _, e := range next {
-		items = append(items, e.episode)
-	}
-	return items, nil
+	return entries, nil
 }
 
 // upcoming lists the episodes airing from yesterday on, UTC, of the series
 // the user watches or marked favorite, soonest first, but those of the
-// series they hid or dropped. Under a parent, it keeps those within it and
-// also lists those of the parent's first series, followed or not, as
-// Jellyfin lists every coming episode of a library: those of its first
-// catalog page whose episodes are known without asking any addon. The
-// others are described in the background, so that the tab answers at once
-// and fills as their descriptions arrive (see library.Service.KnownSeries).
+// series they hid or dropped: every series of theirs, from what Polyfin
+// keeps of each (see library.Service.NextUp). Under a parent, it keeps
+// those within it and also lists those of the parent's first series,
+// followed or not, as Jellyfin lists every coming episode of a library:
+// those of its first catalog page whose episodes are known without asking
+// any addon. The others are described in the background, so that the tab
+// answers at once and fills as their descriptions arrive (see
+// library.Service.KnownSeries).
 func (h *Handler) upcoming(w http.ResponseWriter, r *http.Request) {
 	b := bindErrors{}
 	start, limit := b.paging(r, -1)
 	parent, hasParent := b.guid(r, "parentId")
+	options := dtoOptionsOf(r, b)
 	user, ok := h.viewer(w, r, b, notFoundProblem)
 	if !ok {
 		return
@@ -517,60 +573,94 @@ func (h *Handler) upcoming(w http.ResponseWriter, r *http.Request) {
 	// the answer's items included.
 	ctx := iptv.CheckOnce(r.Context())
 	r = r.WithContext(ctx)
-	played, err := h.UserData.PlayedSeries(ctx, user.ID)
+	items, err := h.upcomingItems(ctx, user, parent, hasParent)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
+	}
+	page := window(items, start, limit)
+	// Jellyfin counts the episodes of the page, not all of them.
+	h.writeListed(w, r, user, page, start, len(page), options)
+}
+
+// upcomingItems lists the episodes upcoming lists user, under parent when
+// hasParent is set.
+func (h *Handler) upcomingItems(ctx context.Context, user accounts.User, parent accounts.ID, hasParent bool) ([]library.Item, error) {
+	states, err := h.Library.NextUp(ctx, user)
+	if err != nil {
+		return nil, err
 	}
 	favorites, err := h.UserData.Favorites(ctx, user.ID)
 	if err != nil {
-		h.internalError(w, r, err)
-		return
+		return nil, err
 	}
 	hidden, err := h.Library.HiddenTitles(ctx, user)
 	if err != nil {
-		h.internalError(w, r, err)
-		return
+		return nil, err
 	}
 	dropped, err := h.UserData.DroppedSeries(ctx, user.ID)
 	if err != nil {
-		h.internalError(w, r, err)
-		return
+		return nil, err
 	}
-	var candidates []accounts.ID
-	// The parent's own series, which need no check that they are within it.
-	owned := map[accounts.ID]bool{}
 	// The hidden series, and those dropped on a tracking service, count
-	// as seen, so that none is a candidate.
+	// as seen, so that none is followed.
 	seen := maps.Clone(hidden)
 	if seen == nil {
 		seen = map[accounts.ID]bool{}
 	}
 	maps.Copy(seen, dropped)
-	for _, series := range played {
-		if !seen[series] && len(candidates) < watchedSeriesLimit {
-			seen[series] = true
-			candidates = append(candidates, series)
+	kept := make(map[accounts.ID]library.NextUpSeries, len(states))
+	for _, s := range states {
+		kept[s.Series] = s
+	}
+	var followed []accounts.ID
+	for _, s := range states {
+		if s.Played && !seen[s.Series] {
+			seen[s.Series] = true
+			followed = append(followed, s.Series)
 		}
 	}
 	// Favorites are items of every kind. Favorite episodes, which name
-	// their series, are left out; the other kinds are told apart below,
-	// where only series have episodes.
+	// their series, are left out; of the others, only series have rows.
 	for _, e := range favorites {
-		if e.Series == (accounts.ID{}) && !seen[e.Item] {
+		if _, ok := kept[e.Item]; ok && e.Series == (accounts.ID{}) && !seen[e.Item] {
 			seen[e.Item] = true
-			candidates = append(candidates, e.Item)
+			followed = append(followed, e.Item)
 		}
 	}
-	// The parent's own series come after the followed ones. They need no
-	// check that they are within it, as the parent listed them. A parent
-	// that is no library lists its children, such as a series' seasons,
-	// which add nothing.
 	if hasParent {
-		page, err := h.Library.Latest(ctx, user, parent, watchedSeriesLimit)
+		within, err := h.Library.Within(ctx, followed, parent)
+		if err != nil {
+			return nil, err
+		}
+		followed = slices.DeleteFunc(followed, func(id accounts.ID) bool { return !within[id] })
+	}
+	from := library.UpcomingFrom(h.now())
+	var picks []library.SeriesEpisode
+	for _, id := range followed {
+		for _, u := range kept[id].Upcoming {
+			if !u.At.Before(from) {
+				picks = append(picks, library.SeriesEpisode{Series: id, Episode: u.ID})
+			}
+		}
+	}
+	described, err := h.Library.NextUpEpisodes(ctx, user, picks)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]library.Item, 0, len(picks))
+	for _, p := range picks {
+		if item, ok := described[p.Episode]; ok {
+			items = append(items, item)
+		}
+	}
+	// The parent's own series come after the followed ones. A parent that
+	// is no library lists its children, such as a series' seasons, which
+	// add nothing.
+	if hasParent {
+		page, err := h.Library.Latest(ctx, user, parent, upcomingLibrarySeries)
 		if err != nil && !errors.Is(err, library.ErrNotFound) {
-			h.internalError(w, r, err)
-			return
+			return nil, err
 		}
 		var others []accounts.ID
 		for _, item := range page.Items {
@@ -581,140 +671,30 @@ func (h *Handler) upcoming(w http.ResponseWriter, r *http.Request) {
 		}
 		known, err := h.Library.KnownSeries(ctx, user, others)
 		if err != nil {
-			h.internalError(w, r, err)
-			return
+			return nil, err
 		}
-		for _, series := range known {
-			candidates = append(candidates, series)
-			owned[series] = true
-		}
-	}
-	now := time.Now().UTC()
-	from := time.Date(now.Year(), now.Month(), now.Day()-1, 0, 0, 0, 0, time.UTC)
-	// Episodes are listed first, those of every series at once: it turns
-	// down a favorite that is not a series without asking its addon for
-	// it. None are when they could not be recorded.
-	listed, err := h.Library.SeriesEpisodes(ctx, user, candidates)
-	if err != nil {
-		listed = nil
-	}
-	found := make([][]library.Item, len(candidates))
-	var wg sync.WaitGroup
-	limiter := make(chan struct{}, 6)
-	for i, candidate := range candidates {
-		episodes, ok := listed[candidate]
-		if !ok {
-			continue
-		}
-		wg.Go(func() {
-			defer logPanic(h.Logger, "Listing a series' upcoming episodes ended on a panic")
-			limiter <- struct{}{}
-			defer func() { <-limiter }()
-			if hasParent && !owned[candidate] {
-				series, err := h.Library.Item(ctx, user, candidate)
-				if err != nil || !h.within(ctx, user, series, parent) {
-					return
-				}
+		// Their episodes are listed at once, from what is kept; none are
+		// when they could not be recorded.
+		listed, err := h.Library.SeriesEpisodes(library.DescribedOnly(ctx), user, known)
+		if err == nil {
+			for _, series := range known {
+				items = append(items, listed[series]...)
 			}
-			found[i] = slices.DeleteFunc(episodes, func(e library.Item) bool {
-				return e.PremiereDate == nil || e.PremiereDate.Before(from)
-			})
-		})
+		}
 	}
-	wg.Wait()
-	items := slices.Concat(found...)
+	items = slices.DeleteFunc(items, func(e library.Item) bool { return e.PremiereDate == nil || e.PremiereDate.Before(from) })
 	slices.SortStableFunc(items, func(a, b library.Item) int {
 		return cmp.Or(a.PremiereDate.Compare(*b.PremiereDate),
 			cmp.Compare(strings.ToLower(a.SeriesName), strings.ToLower(b.SeriesName)),
 			cmp.Compare(a.ShownPlace().Season, b.ShownPlace().Season),
 			cmp.Compare(a.ShownPlace().Episode, b.ShownPlace().Episode))
 	})
-	page := window(items, start, limit)
-	// Jellyfin counts the episodes of the page, not all of them.
-	h.writeItems(w, r, user, page, start, len(page))
+	return items, nil
 }
 
-// nextEpisode picks the episode to watch next among a series' episodes, in
-// order: the first released, unplayed episode after the furthest one
-// played, or the first episode when none was played. Specials are left
-// out. A next episode already started is only offered when resumable is
-// set. It returns the episode's place among episodes; date is when the
-// furthest played episode was played, nil when none was.
-func nextEpisode(episodes []library.EpisodeOutline, data map[accounts.ID]userdata.Data, resumable bool) (int, *time.Time, bool) {
-	regular := regularEpisodes(episodes)
-	furthest := -1
-	for i, place := range regular {
-		if data[episodes[place].ID].Played {
-			furthest = i
-		}
-	}
-	var date *time.Time
-	if furthest >= 0 {
-		date = data[episodes[regular[furthest]].ID].LastPlayed
-	}
-	for _, place := range regular[furthest+1:] {
-		if !episodes[place].Available {
-			break
-		}
-		d := data[episodes[place].ID]
-		if d.Played {
-			continue
-		}
-		if d.Position > 0 && !resumable {
-			return 0, nil, false
-		}
-		return place, date, true
-	}
-	return 0, nil, false
-}
-
-// rewatchEpisode picks the next episode of a rewatch among a series'
-// episodes, in order, as Jellyfin 12.4 does with rewatching on: the first
-// released, played episode after the played one the user played last
-// (NextUpService.GetNextUpEpisodesBatch, lastWatchedByDateInfo and
-// seriesNextPlayedIdMap). Specials are left out. When that episode has a
-// resume point, there is none: Jellyfin asks for it without resumable
-// episodes (TVSeriesManager.DetermineNextEpisodeForRewatching). It
-// returns the episode's place among episodes; date is when the episode
-// played last was played.
-func rewatchEpisode(episodes []library.EpisodeOutline, data map[accounts.ID]userdata.Data) (int, *time.Time, bool) {
-	regular := regularEpisodes(episodes)
-	last := -1
-	var date *time.Time
-	for i, place := range regular {
-		d := data[episodes[place].ID]
-		if d.Played && d.LastPlayed != nil && (date == nil || d.LastPlayed.After(*date)) {
-			last, date = i, d.LastPlayed
-		}
-	}
-	if last < 0 {
-		return 0, nil, false
-	}
-	for _, place := range regular[last+1:] {
-		d := data[episodes[place].ID]
-		if !episodes[place].Available || !d.Played {
-			continue
-		}
-		if d.Position > 0 {
-			return 0, nil, false
-		}
-		return place, date, true
-	}
-	return 0, nil, false
-}
-
-// regularEpisodes are the places of a series' episodes, in order, but
-// those of the specials, which Next Up leaves out: those its order shows
-// in season 0.
-func regularEpisodes(episodes []library.EpisodeOutline) []int {
-	regular := make([]int, 0, len(episodes))
-	for place, episode := range episodes {
-		if episode.Place.Season != 0 {
-			regular = append(regular, place)
-		}
-	}
-	return regular
-}
+// upcomingLibrarySeries is how many of a library's first series Upcoming
+// in it looks at, followed or not: its first catalog page.
+const upcomingLibrarySeries = 50
 
 // before reports whether date a comes strictly before date b, a missing
 // date coming before any other.

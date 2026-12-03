@@ -67,6 +67,23 @@ func (s *Store) Changes() uint64 {
 	return s.changes.Load()
 }
 
+// Scopes lists the addons of every scope that has some, in order, by
+// owner, the zero ID for the server's. The addons are shared with other
+// callers: they must not be changed.
+func (s *Store) Scopes(ctx context.Context) (map[accounts.ID][]Addon, error) {
+	snap, err := s.current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[accounts.ID][]Addon, len(snap.scopes))
+	for owner, scope := range snap.scopes {
+		if len(scope.addons) > 0 {
+			result[owner] = scope.addons
+		}
+	}
+	return result, nil
+}
+
 // current returns a snapshot holding every change made before the call.
 // While Watch follows the changes, the last snapshot is served until a
 // change comes, and one read of the database serves every caller waiting

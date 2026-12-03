@@ -262,6 +262,10 @@ const account = {
       nextUpRemoved: (name: string) => `${name} is off Next Up.`,
       nextUpEmpty: 'Nothing up next',
       nextUpEmptyHelp: 'The series you are watching show here with their next episode.',
+      nextUpMore: (count: number) =>
+        count === 1
+          ? 'And 1 more episode, in your apps.'
+          : `And ${count} more episodes, in your apps.`,
       nextUpRemovedList: 'Series taken off Next Up',
       nextUpRemovedOn: 'Removed',
       nextUpDroppedList: 'Dropped on a tracking service',

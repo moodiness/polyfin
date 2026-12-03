@@ -197,7 +197,12 @@ func (s *Service) children(ctx context.Context, user accounts.User, id string, s
 	case id == resumeID:
 		return whole(s.options.Player.ContinueWatching(ctx, user))
 	case id == nextUpID:
-		return whole(s.options.Player.NextUp(ctx, user))
+		// Next Up describes the episodes of the page only.
+		items, total, err := s.options.Player.NextUp(ctx, user, start, count)
+		if err != nil {
+			return nil, 0, err
+		}
+		return objects(items, id), total, nil
 	case id == liveTvID:
 		return whole(s.options.Library.Channels(ctx, user))
 	case id == watchlistID:

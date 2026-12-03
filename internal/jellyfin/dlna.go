@@ -246,9 +246,10 @@ func (h *Handler) ContinueWatching(ctx context.Context, user accounts.User) ([]l
 	return h.resumeItems(ctx, user, entries, resumeKinds)
 }
 
-// NextUp lists what Next Up lists user.
-func (h *Handler) NextUp(ctx context.Context, user accounts.User) ([]library.Item, error) {
-	return h.nextUpItems(ctx, user, nil, nil, nil, true, false)
+// NextUp lists the page of what Next Up lists user from start, count
+// episodes at most, with their total.
+func (h *Handler) NextUp(ctx context.Context, user accounts.User, start, count int) ([]library.Item, int, error) {
+	return h.nextUpPage(ctx, user, nextUpQuery{resumable: true}, start, count)
 }
 
 // dlnaRequest is the PlaybackInfo request a DLNA device stands for: its

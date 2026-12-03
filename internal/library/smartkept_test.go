@@ -539,7 +539,7 @@ func TestARatingLookupSendsNothingOnceAPauseStarted(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 		e.service.pace.mu.Lock()
 		if h := e.service.pace.hosts[host]; h != nil {
-			places = h.lookups
+			places = h.lanes[laneLookups]
 		}
 		e.service.pace.mu.Unlock()
 	}

@@ -260,6 +260,10 @@ const account: typeof en = {
       nextUpRemoved: (name: string) => `${name} ist nicht mehr in „Als Nächstes“.`,
       nextUpEmpty: 'Nichts als Nächstes',
       nextUpEmptyHelp: 'Die Serien, die du schaust, erscheinen hier mit ihrer nächsten Folge.',
+      nextUpMore: (count: number) =>
+        count === 1
+          ? 'Und 1 weitere Folge, in deinen Apps.'
+          : `Und ${count} weitere Folgen, in deinen Apps.`,
       nextUpRemovedList: 'Aus „Als Nächstes“ entfernte Serien',
       nextUpRemovedOn: 'Entfernt',
       nextUpDroppedList: 'Auf einem Tracking-Dienst abgebrochen',

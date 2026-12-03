@@ -184,7 +184,7 @@ Some events are urgent: ntfy, Gotify and Pushover show them with a higher priori
 
 A user follows two kinds of series, as the Upcoming row of Jellyfin apps shows them:
 
-- the series they played an episode of (the 50 most recently played);
+- the series they played an episode of, the 50 most recently played for these notifications (the Upcoming row looks at every one);
 - the series they marked favorite.
 
 A series dropped on a connected tracking service is not followed (see [Dropped series](tracking-imports.md#dropped-series)).

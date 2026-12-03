@@ -261,6 +261,10 @@ const account: typeof en = {
       nextUpRemoved: (name: string) => `${name} se ha eliminado de «A continuación».`,
       nextUpEmpty: 'Nada a continuación',
       nextUpEmptyHelp: 'Las series que está viendo se muestran aquí con su siguiente episodio.',
+      nextUpMore: (count: number) =>
+        count === 1
+          ? 'Y 1 episodio más, en sus aplicaciones.'
+          : `Y ${count} episodios más, en sus aplicaciones.`,
       nextUpRemovedList: 'Series eliminadas de «A continuación»',
       nextUpRemovedOn: 'Eliminada',
       nextUpDroppedList: 'Abandonadas en un servicio de seguimiento',

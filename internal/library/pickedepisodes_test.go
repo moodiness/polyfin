@@ -2,6 +2,7 @@ package library
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -84,8 +85,18 @@ func TestPickedEpisodesListAsEpisodesDo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(list.outlines, Outlines(want)) {
-			t.Errorf("%s: outlines\n%+v\nwant\n%+v", order, list.outlines, Outlines(want))
+		// An item tells no time of day of its release: OutAt, which a
+		// release by date alone puts at the end of its day, is read from
+		// the description.
+		outlines := slices.Clone(list.outlines)
+		for i, o := range outlines {
+			if (o.OutAt == nil) != (o.PremiereDate == nil) || o.OutAt != nil && o.OutAt.Before(*o.PremiereDate) {
+				t.Errorf("%s: episode %d out at %v, released %v", order, i, o.OutAt, o.PremiereDate)
+			}
+			outlines[i].OutAt = o.PremiereDate
+		}
+		if !reflect.DeepEqual(outlines, Outlines(want)) {
+			t.Errorf("%s: outlines\n%+v\nwant\n%+v", order, outlines, Outlines(want))
 		}
 		all := make([]int, len(want))
 		for i := range all {

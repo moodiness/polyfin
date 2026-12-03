@@ -54,10 +54,11 @@ type Player interface {
 	// Allowed reports whether user may browse and play now: not disabled,
 	// within their allowed hours.
 	Allowed(user accounts.User) bool
-	// ContinueWatching and NextUp list what the Jellyfin API's lists of
-	// those names give user.
+	// ContinueWatching lists what the Jellyfin API's list of that name
+	// gives user, and NextUp the page of its Next Up from start, count
+	// episodes at most, with their total.
 	ContinueWatching(ctx context.Context, user accounts.User) ([]library.Item, error)
-	NextUp(ctx context.Context, user accounts.User) ([]library.Item, error)
+	NextUp(ctx context.Context, user accounts.User, start, count int) ([]library.Item, int, error)
 	// Resource describes what a device with profile is offered for item,
 	// from what is known now, reading nothing from the sources.
 	Resource(ctx context.Context, user accounts.User, item library.Item, profile Profile) (Resource, bool)
