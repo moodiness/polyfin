@@ -42,6 +42,7 @@ var settingSecrets = []struct{ column, name string }{
 	{"torrent_proxy_password", "torrentProxyPassword"},
 	{"torrent_wireguard", "torrentWireGuard"},
 	{"update_tool_token", "updateToolToken"},
+	{"speech_key", "speechKey"},
 	{"provider_client_secret", "providerClientSecret"},
 }
 

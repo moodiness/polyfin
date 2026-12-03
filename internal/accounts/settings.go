@@ -1250,6 +1250,48 @@ func ValidUpdateToolURL(address string) bool {
 	return err == nil && parsed.Hostname() != "" && parsed.User == nil
 }
 
+// ErrInvalidSpeechURL reports a Settings.SpeechURL that is not empty nor
+// a valid address (see ValidSpeechURL), ErrInvalidSpeechKey a
+// Settings.SpeechKey longer than MaxSpeechKeyBytes or holding spaces or
+// control characters, ErrInvalidSpeechModel a Settings.SpeechModel longer
+// than MaxSpeechModelBytes or holding control characters, and
+// ErrInvalidSpeechJobs a Settings.SpeechJobs outside [MinSpeechJobs,
+// MaxSpeechJobs].
+var (
+	ErrInvalidSpeechURL   = errors.New("invalid speech recognition address")
+	ErrInvalidSpeechKey   = errors.New("invalid speech recognition key")
+	ErrInvalidSpeechModel = errors.New("invalid speech recognition model")
+	ErrInvalidSpeechJobs  = errors.New("invalid number of speech recognition jobs")
+)
+
+// The bounds of the speech recognition settings: the longest address,
+// key and model name, and how many subtitles are made at once.
+const (
+	MaxSpeechURLBytes   = 1024
+	MaxSpeechKeyBytes   = 1024
+	MaxSpeechModelBytes = 128
+	MinSpeechJobs       = 1
+	MaxSpeechJobs       = 8
+	DefaultSpeechJobs   = 1
+)
+
+// ValidSpeechURL reports whether address may be the base address of a
+// speech recognition endpoint: empty, or an absolute http or https URL
+// with a host, without user info, query or fragment, of at most
+// MaxSpeechURLBytes, holding no spaces or control characters.
+func ValidSpeechURL(address string) bool {
+	if address == "" {
+		return true
+	}
+	if !strings.HasPrefix(address, "http://") && !strings.HasPrefix(address, "https://") || len(address) > MaxSpeechURLBytes ||
+		strings.ContainsFunc(address, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) ||
+		strings.ContainsAny(address, "#?") {
+		return false
+	}
+	parsed, err := url.Parse(address)
+	return err == nil && parsed.Hostname() != "" && parsed.User == nil
+}
+
 // ErrInvalidPublicAddress reports a Settings.PublicAddress that is not
 // empty nor a valid address (see ValidPublicAddress).
 var ErrInvalidPublicAddress = errors.New("invalid public address")
@@ -1705,6 +1747,17 @@ type Settings struct {
 	// apps play before their movies and episodes (see package prerolls);
 	// without it, a user's choice is kept but does not count.
 	PrerollsOptional bool
+	// SpeechURL is the base address of the speech recognition endpoint
+	// subtitles are made with, one that answers the common transcription
+	// API (see package transcribe), empty for none: the
+	// feature is off without one. SpeechKey is the bearer key sent to it,
+	// empty for none, a secret like PublicMetaDBKey; SpeechModel the model
+	// asked for, empty to let the endpoint choose; SpeechJobs how many
+	// subtitles are made at once.
+	SpeechURL   string
+	SpeechKey   string
+	SpeechModel string
+	SpeechJobs  int
 	// LoginAttempts is how many wrong passwords in a row block an account
 	// for LoginBlock; 0 never blocks.
 	LoginAttempts int
@@ -2506,7 +2559,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"provider_admin_claim, provider_admin_value, " +
 	"source_cache_preset, source_cache_days, source_cache_credit_days, " +
 	"preload_next_episodes, preload_episodes, preload_mbps, preload_reserve_gb, preload_whole_files, " +
-	"iptv_playlists, prerolls_optional"
+	"iptv_playlists, prerolls_optional, speech_url, speech_key, speech_model, speech_jobs"
 
 // updateSettingsQuery sets every column of settingsColumns, in order.
 var updateSettingsQuery = func() string {
@@ -2581,7 +2634,7 @@ func (settings *Settings) fields() []any {
 		&settings.ProviderCreateAccounts, &settings.ProviderAdminClaim, &settings.ProviderAdminValue,
 		&settings.SourceCachePreset, &settings.SourceCacheDays, &settings.SourceCacheCreditDays,
 		&settings.PreloadNextEpisodes, &settings.PreloadEpisodes, &settings.PreloadMbps, &settings.PreloadReserveGB, &settings.PreloadWholeFiles,
-		&settings.IptvPlaylists, &settings.PrerollsOptional}
+		&settings.IptvPlaylists, &settings.PrerollsOptional, &settings.SpeechURL, &settings.SpeechKey, &settings.SpeechModel, &settings.SpeechJobs}
 }
 
 func (s *Store) loadSettings(ctx context.Context) (Settings, error) {
@@ -2623,6 +2676,7 @@ func (settings *Settings) secrets() []struct {
 		{"torrentProxyPassword", &settings.TorrentProxyPassword},
 		{"torrentWireGuard", &settings.TorrentWireGuard},
 		{"updateToolToken", &settings.UpdateToolToken},
+		{"speechKey", &settings.SpeechKey},
 		{"providerClientSecret", &settings.ProviderClientSecret},
 	}
 }
@@ -3156,6 +3210,17 @@ func (s *Store) UpdateSettings(ctx context.Context, settings Settings) (Settings
 	}
 	if !validLine(settings.UpdateToolToken, MaxUpdateToolTokenBytes) || strings.ContainsFunc(settings.UpdateToolToken, unicode.IsSpace) {
 		return Settings{}, ErrInvalidUpdateToolToken
+	}
+	settings.SpeechURL, settings.SpeechModel = strings.TrimSpace(settings.SpeechURL), strings.TrimSpace(settings.SpeechModel)
+	switch {
+	case !ValidSpeechURL(settings.SpeechURL):
+		return Settings{}, ErrInvalidSpeechURL
+	case !validLine(settings.SpeechKey, MaxSpeechKeyBytes) || strings.ContainsFunc(settings.SpeechKey, unicode.IsSpace):
+		return Settings{}, ErrInvalidSpeechKey
+	case !validLine(settings.SpeechModel, MaxSpeechModelBytes):
+		return Settings{}, ErrInvalidSpeechModel
+	case settings.SpeechJobs < MinSpeechJobs || settings.SpeechJobs > MaxSpeechJobs:
+		return Settings{}, ErrInvalidSpeechJobs
 	}
 	settings.ProviderIssuer, settings.ProviderName = strings.TrimSpace(settings.ProviderIssuer), strings.TrimSpace(settings.ProviderName)
 	settings.ProviderClientID, settings.ProviderClientSecret = strings.TrimSpace(settings.ProviderClientID), strings.TrimSpace(settings.ProviderClientSecret)

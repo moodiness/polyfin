@@ -201,6 +201,10 @@ type ExternalSubtitle struct {
 	// Torrent is set for a file inside a version's torrent, which has no
 	// URL: its text is fetched from the swarm once, then kept.
 	Torrent *TorrentSubtitle
+	// Speech is set for a subtitle made by speech recognition, whose text
+	// Polyfin keeps (see SpeechSubtitleText): it is listed with its title's
+	// files, but belongs to one version.
+	Speech *SpeechSubtitle
 }
 
 // TorrentSubtitle is a subtitle file inside the torrent of a version: the
@@ -209,6 +213,13 @@ type TorrentSubtitle struct {
 	Version accounts.ID
 	Torrent Torrent
 	Index   int
+}
+
+// SpeechSubtitle is what a subtitle made by speech recognition was made
+// of: the version, and its size then, 0 when unknown.
+type SpeechSubtitle struct {
+	Version accounts.ID
+	Size    int64
 }
 
 // target is what to ask addons for: a title or an episode.
@@ -1679,8 +1690,9 @@ func versionName(stream stremio.Stream) string {
 }
 
 // Subtitles lists the subtitle files users added to a movie or an episode,
-// then those the user's addons offer for it, in addon order, waiting for
-// every addon.
+// then those made by speech recognition for its versions, each for one
+// (see ExternalSubtitle.Speech), then those the user's addons offer for
+// it, in addon order, waiting for every addon.
 func (s *Service) Subtitles(ctx context.Context, user accounts.User, id accounts.ID) ([]ExternalSubtitle, error) {
 	subtitles, _, err := s.subtitlesOf(ctx, user, id, SubtitleHints{}, waitAll)
 	return subtitles, err
@@ -1742,7 +1754,7 @@ func (s *Service) subtitlesOf(ctx context.Context, user accounts.User, id accoun
 			}
 		}
 	}
-	result, err := s.uploaded(ctx, id)
+	result, err := s.keptFiles(ctx, id)
 	if err != nil {
 		return nil, false, err
 	}

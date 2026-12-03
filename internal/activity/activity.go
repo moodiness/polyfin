@@ -543,6 +543,8 @@ var phrases = map[string]i18n.Text{
 	"secret.listenbrainz":      {"their ListenBrainz user token", "son jeton d’utilisateur ListenBrainz", "das eigene ListenBrainz-Benutzertoken", "su token de usuario de ListenBrainz", "il proprio token utente ListenBrainz", "o próprio token de usuário do ListenBrainz"},
 	"secret.metricsToken":      {"the metrics token", "le jeton des métriques", "das Metrik-Token", "el token de métricas", "il token delle metriche", "o token de métricas"},
 	"secret.updateToolToken":   {"the update tool's token", "le jeton de l’outil de mise à jour", "das Token des Update-Werkzeugs", "el token de la herramienta de actualización", "il token dello strumento di aggiornamento", "o token da ferramenta de atualização"},
+	"secret.speechKey":         {"the speech recognition key", "la clé de reconnaissance vocale", "den Schlüssel der Spracherkennung", "la clave de reconocimiento de voz", "la chiave del riconoscimento vocale", "a chave de reconhecimento de fala"},
+	"speechTested":             {"%s tested the speech recognition endpoint %s", "%s a testé le service de reconnaissance vocale %s", "%s hat den Spracherkennungsdienst %s getestet", "%s ha probado el servicio de reconocimiento de voz %s", "%s ha provato il servizio di riconoscimento vocale %s", "%s testou o serviço de reconhecimento de fala %s"},
 
 	// Addons.
 	"addonInstalledOwn":    {"%s installed the addon %s for themselves", "%s a installé l’addon %s pour son compte", "%s hat das Add-on %s für sich installiert", "%s ha instalado la extensión %s para su cuenta", "%s ha installato l’add-on %s per il proprio account", "%s instalou o complemento %s para a própria conta"},
@@ -954,6 +956,12 @@ func (s *Store) SecretRevealed(ctx context.Context, user accounts.User, secret s
 		e.UserID = &user.ID
 	}
 	s.record(ctx, e)
+}
+
+// SpeechTested records that administrator had the Test button send a
+// request to the speech recognition endpoint at address.
+func (s *Store) SpeechTested(ctx context.Context, administrator, address string) {
+	s.record(ctx, Entry{name: say("speechTested", words(administrator), words(address)), Type: "SpeechEndpointTested"})
 }
 
 // AddonInstalled records that by installed the addon name at version,

@@ -17,12 +17,15 @@ import (
 // have Jellyfin download the one the user picks next to the media. Polyfin's
 // providers are the user's subtitle addons, whose subtitles it already lists
 // as external streams of every version of the title: a search shows them,
-// and downloading one changes nothing.
+// and downloading one changes nothing. Polyfin itself offers a subtitle
+// made by speech recognition, which downloading asks for (see
+// speechsubtitles.go).
 //
 // Jellyfin keeps these routes to users who may manage subtitles (see
 // subtitleUploadRoutes). Polyfin serves them to every user, as before that
-// permission existed: they list only what every version already offers.
-// Apps show the search only to users who have the permission.
+// permission existed: they list only what every version already offers,
+// and the subtitle by speech recognition to those allowed it. Apps show
+// the search only to users who have the permission.
 
 func (h *Handler) remoteSubtitleRoutes(rt *router) {
 	signedIn := func(method, pattern string, handler http.HandlerFunc) {
@@ -41,14 +44,16 @@ type RemoteSubtitleInfo struct {
 	ThreeLetterISOLanguageName string
 	// Id names the title and the subtitle, never the addon's URLs.
 	Id string
-	// ProviderName is the name of the addon offering the subtitle.
+	// ProviderName is the name of the addon offering the subtitle, or
+	// Polyfin for the one speech recognition makes.
 	ProviderName string
 	// Name is how the subtitle's stream is shown among the title's.
 	Name string
 	// Format is the format Polyfin serves addon subtitles in.
 	Format string
-	// IsHashMatch is false: addons are asked for a title's subtitles, not
-	// for those made for a file.
+	// IsHashMatch is false for the addons' subtitles, asked for a title
+	// and not made for a file; true for the one speech recognition makes
+	// of the very version.
 	IsHashMatch bool
 }
 
@@ -72,7 +77,8 @@ func parseRemoteSubtitleID(raw string) (item, subtitle accounts.ID, ok bool) {
 
 // searchRemoteSubtitles lists the subtitles the user's addons offer for a
 // movie or an episode in a language, which apps give as an ISO 639-2/B or
-// /T code or an ISO 639-1 code.
+// /T code or an ISO 639-1 code, then the one speech recognition may make,
+// if it may (see speechEntry).
 func (h *Handler) searchRemoteSubtitles(w http.ResponseWriter, r *http.Request) {
 	b := bindErrors{}
 	id := b.pathID(r, "itemId")
@@ -81,7 +87,8 @@ func (h *Handler) searchRemoteSubtitles(w http.ResponseWriter, r *http.Request) 
 		validationProblem(w, b)
 		return
 	}
-	user := callerFrom(r.Context()).User
+	c := callerFrom(r.Context())
+	user := c.User
 	item, err := h.title(r.Context(), user, id)
 	if err != nil {
 		h.browseError(w, r, err)
@@ -89,33 +96,37 @@ func (h *Handler) searchRemoteSubtitles(w http.ResponseWriter, r *http.Request) 
 	}
 	results := []RemoteSubtitleInfo{}
 	// A perfect match is a subtitle made for the very file, which addons
-	// asked by title never claim.
-	if perfect {
-		writeJSON(w, http.StatusOK, results)
-		return
-	}
-	files, err := h.Library.Subtitles(r.Context(), user, item.ID)
-	if err != nil {
-		h.browseError(w, r, err)
-		return
-	}
-	// The files users added are the title's already, and no provider's.
-	files = slices.DeleteFunc(files, func(file library.ExternalSubtitle) bool { return file.Uploaded })
-	// The streams the files become give the language and the name players
-	// show for them.
-	streams := playback.ExternalStreams(externalStreams(files), h.Accounts.Settings().Language)
-	language := r.PathValue("language")
-	for i, file := range files {
-		if !playback.SameLanguage(file.Language, language) {
-			continue
+	// asked by title never claim; speech recognition makes one.
+	var files []library.ExternalSubtitle
+	if !perfect || h.speechAllowed(c) {
+		if files, err = h.Library.Subtitles(r.Context(), user, item.ID); err != nil {
+			h.browseError(w, r, err)
+			return
 		}
-		results = append(results, RemoteSubtitleInfo{
-			ThreeLetterISOLanguageName: streams[i].Language,
-			Id:                         remoteSubtitleID(item.ID, file),
-			ProviderName:               file.Addon,
-			Name:                       streams[i].DisplayTitle,
-			Format:                     "srt",
-		})
+	}
+	language := r.PathValue("language")
+	if !perfect {
+		// The files users added, and those made by speech recognition, are
+		// the title's already, and no provider's.
+		offered := slices.DeleteFunc(slices.Clone(files), madeForVideo)
+		// The streams the files become give the language and the name
+		// players show for them.
+		streams := playback.ExternalStreams(externalStreams(offered), h.Accounts.Settings().Language)
+		for i, file := range offered {
+			if !playback.SameLanguage(file.Language, language) {
+				continue
+			}
+			results = append(results, RemoteSubtitleInfo{
+				ThreeLetterISOLanguageName: streams[i].Language,
+				Id:                         remoteSubtitleID(item.ID, file),
+				ProviderName:               file.Addon,
+				Name:                       streams[i].DisplayTitle,
+				Format:                     "srt",
+			})
+		}
+	}
+	if entry, ok := h.speechEntry(r.Context(), c, item, id, files, language); ok {
+		results = append(results, entry)
 	}
 	writeJSON(w, http.StatusOK, results)
 }
@@ -138,6 +149,12 @@ func (h *Handler) downloadRemoteSubtitle(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	of, subtitle, ok := parseRemoteSubtitleID(r.PathValue("subtitleId"))
+	if !ok {
+		if of, version, language, speech := parseSpeechSubtitleID(r.PathValue("subtitleId")); speech && of == item.ID {
+			h.askSpeech(w, r, item, version, language)
+			return
+		}
+	}
 	if !ok || of != item.ID {
 		notFoundProblem(w)
 		return
@@ -154,6 +171,10 @@ func (h *Handler) downloadRemoteSubtitle(w http.ResponseWriter, r *http.Request)
 func (h *Handler) remoteSubtitleFile(w http.ResponseWriter, r *http.Request) {
 	item, subtitle, ok := parseRemoteSubtitleID(r.PathValue("subtitleId"))
 	if !ok {
+		if item, version, language, speech := parseSpeechSubtitleID(r.PathValue("subtitleId")); speech {
+			h.speechFile(w, r, item, version, language)
+			return
+		}
 		notFoundProblem(w)
 		return
 	}
@@ -182,7 +203,7 @@ func (h *Handler) remoteSubtitle(ctx context.Context, user accounts.User, item, 
 		return library.ExternalSubtitle{}, err
 	}
 	for _, file := range files {
-		if file.ID == subtitle && !file.Uploaded {
+		if file.ID == subtitle && !madeForVideo(file) {
 			return file, nil
 		}
 	}

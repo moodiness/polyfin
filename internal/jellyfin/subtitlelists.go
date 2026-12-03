@@ -180,3 +180,15 @@ func (h *Handler) forgetSubtitles(item accounts.ID) []library.ExternalSubtitle {
 	})
 	return forgotten
 }
+
+// ForgetSubtitles forgets the subtitle files of item described for every
+// user, and their text, as once a subtitle made by speech recognition is
+// deleted: the next description lists those left.
+func (h *Handler) ForgetSubtitles(item accounts.ID) {
+	for _, file := range h.forgetSubtitles(item) {
+		if file.Speech != nil {
+			h.subtitleCache.Delete(file.ID)
+			h.subtitleReads.forget(file.ID)
+		}
+	}
+}

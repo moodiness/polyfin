@@ -50,6 +50,7 @@ import (
 	"github.com/moodiness/polyfin/internal/throttle"
 	"github.com/moodiness/polyfin/internal/tmdb"
 	"github.com/moodiness/polyfin/internal/trackers"
+	"github.com/moodiness/polyfin/internal/transcribe"
 	"github.com/moodiness/polyfin/internal/updatetool"
 	"github.com/moodiness/polyfin/internal/virtualtv"
 )
@@ -267,6 +268,9 @@ type Options struct {
 	Desktop bool
 	// UpdateTool sends Update now's requests; nil sends none.
 	UpdateTool *updatetool.Client
+	// Speech lists, cancels and deletes the subtitles made by speech
+	// recognition, and tries endpoints; nil answers its routes 404.
+	Speech *transcribe.Service
 	// Preferences forgets the display preferences and the configuration
 	// Jellyfin apps saved for a user, for Reset my preferences; nil keeps
 	// none.
@@ -564,6 +568,7 @@ func New(options Options) http.Handler {
 	mux.Handle("GET /admin/api/parental-ratings", h.administrator(h.parentalRatings))
 	mux.Handle("GET /admin/api/settings", h.administrator(h.settings))
 	h.dlnaRoutes(mux)
+	h.speechRoutes(mux)
 	mux.Handle("PUT /admin/api/settings", h.administrator(h.updateSettings))
 	mux.Handle("GET /admin/api/settings/apps", h.administrator(h.settingsApps))
 	mux.Handle("GET /admin/api/settings/poster-previews", h.administrator(h.posterPreviews))
@@ -984,6 +989,10 @@ func accountError(w http.ResponseWriter, err error) bool {
 		{accounts.ErrInvalidRemuxDBURL, http.StatusBadRequest, "invalid_remuxdb_url"},
 		{accounts.ErrInvalidUpdateToolURL, http.StatusBadRequest, "invalid_update_tool_url"},
 		{accounts.ErrInvalidUpdateToolToken, http.StatusBadRequest, "invalid_update_tool_token"},
+		{accounts.ErrInvalidSpeechURL, http.StatusBadRequest, "invalid_speech_url"},
+		{accounts.ErrInvalidSpeechKey, http.StatusBadRequest, "invalid_speech_key"},
+		{accounts.ErrInvalidSpeechModel, http.StatusBadRequest, "invalid_speech_model"},
+		{accounts.ErrInvalidSpeechJobs, http.StatusBadRequest, "invalid_speech_jobs"},
 		{accounts.ErrInvalidProvider, http.StatusBadRequest, "invalid_provider"},
 		{accounts.ErrProviderLinkRefused, http.StatusConflict, "provider_link_refused"},
 		{accounts.ErrInvalidProviderLinkEmail, http.StatusBadRequest, "invalid_provider_link_email"},
