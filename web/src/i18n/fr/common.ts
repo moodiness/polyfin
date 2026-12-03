@@ -235,6 +235,13 @@ const common: typeof en = {
       'Les tranches horaires doivent finir après leur début, dans la journée, sans se chevaucher, 12 au plus.',
     too_many_channels:
       'Il y a déjà 100 chaînes de vos titres. Supprimez-en une pour en créer une autre.',
+    invalid_group_name: 'Le nom d’un groupe de chaînes doit compter de 1 à 64 caractères.',
+    group_name_taken: 'Un autre groupe de chaînes porte ce nom. Choisissez-en un autre.',
+    invalid_group_number:
+      'Le premier numéro d’un groupe de chaînes doit être un nombre entier de 1 à 99 999, ou rester vide.',
+    invalid_rule:
+      'Une règle est inutilisable\u202f: lisez le message sous elle, puis enregistrez à nouveau.',
+    too_many_rules: 'Un groupe de chaînes a 30 règles au plus.',
     invalid_image: 'Choisissez une image JPEG, PNG ou WebP de 10 Mo au plus.',
     invalid_image_url: 'Saisissez une adresse d’image commençant par https:// ou http://.',
     image_unreachable:

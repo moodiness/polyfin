@@ -346,6 +346,15 @@ const iptv: typeof en = {
       turnOn: 'Activer',
       turnOff: 'Désactiver',
       clearSelection: 'Vider la sélection',
+      showInApps: 'Afficher dans les applis',
+      hideFromApps: 'Masquer dans les applis',
+      notInApps: 'Masquée dans les applis',
+      notInAppsHelp:
+        'Afficher dans les applis est désactivé\u202f: les applis, les playlists, les guides et les recherches l’écartent, mais elle s’enregistre toujours.',
+      noGroup: 'Sans groupe',
+      noGroupHelp:
+        'Aucun groupe de chaînes ne la contient, et les chaînes sans groupe sont masquées dans les applis (TV en direct, Groupes de chaînes).',
+      inGroups: (names: string) => `dans ${names}`,
       bulkDone: (count: number) =>
         count === 1 ? '1 chaîne modifiée.' : `${count} chaînes modifiées.`,
       noMatch: 'Aucune chaîne ne correspond à ces filtres.',
@@ -355,7 +364,7 @@ const iptv: typeof en = {
     },
     keyword: {
       title: 'Modifier par mot-clé',
-      help: 'Active ou désactive toutes les chaînes dont le nom, le nom du fournisseur ou l’identifiant de guide contient un mot, après les avoir comptées.',
+      help: 'Active ou désactive toutes les chaînes dont le nom, le nom du fournisseur ou l’identifiant de guide contient un mot, ou les affiche ou les masque dans les applis, après les avoir comptées.',
       label: 'Mot-clé',
       hint: 'Au moins 2 caractères, par exemple «\u202f4K\u202f» ou «\u202fSport\u202f».',
       inCategory: 'Seulement dans la catégorie choisie plus haut',
@@ -364,6 +373,8 @@ const iptv: typeof en = {
       matched: (count: string) => `${count} chaînes correspondent.`,
       turnOn: (count: string) => `Activer les ${count}`,
       turnOff: (count: string) => `Désactiver les ${count}`,
+      showInApps: (count: string) => `Afficher les ${count} dans les applis`,
+      hideFromApps: (count: string) => `Masquer les ${count} dans les applis`,
       done: (count: number) => (count === 1 ? '1 chaîne modifiée.' : `${count} chaînes modifiées.`),
     },
     editor: {
@@ -386,6 +397,12 @@ const iptv: typeof en = {
       numberHint: 'De 1 à 99 999. Vide\u202f: la numérotation de la grille s’applique.',
       numberInvalid: 'Saisissez un nombre entier de 1 à 99 999, ou laissez vide.',
       saved: 'Chaîne enregistrée.',
+      showInApps: 'Afficher dans les applis',
+      showInAppsHelp:
+        'Désactivé\u202f: les applis, les playlists, les guides et les recherches écartent la chaîne, mais elle s’enregistre toujours.',
+      groups: (names: string) => `Dans les groupes de chaînes ${names}.`,
+      inNoGroup:
+        'Aucun groupe de chaînes ne la contient\u202f: les applis la masquent avec les chaînes sans groupe.',
       guideTitle: 'Guide des programmes',
       providerGuideId: 'Identifiant de guide du fournisseur',
       mappedTo: 'Prend son guide de',

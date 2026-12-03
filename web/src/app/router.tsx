@@ -211,6 +211,10 @@ export const router = createBrowserRouter(
                               lazy: page(() => import('@/features/livetv/OwnChannels')),
                             },
                             {
+                              path: 'live-tv/channel-groups/:id',
+                              lazy: page(() => import('@/features/livetv/ChannelGroups')),
+                            },
+                            {
                               path: 'versions',
                               lazy: page(() => import('@/features/versions/VersionsRoute')),
                             },

@@ -343,6 +343,15 @@ const iptv: typeof en = {
       turnOn: 'Ativar',
       turnOff: 'Desativar',
       clearSelection: 'Limpar a seleção',
+      showInApps: 'Exibir nos aplicativos',
+      hideFromApps: 'Ocultar nos aplicativos',
+      notInApps: 'Oculto nos aplicativos',
+      notInAppsHelp:
+        'Exibir nos aplicativos está desativado: os aplicativos, as playlists, os guias e as buscas o deixam de fora, mas ele continua gravando.',
+      noGroup: 'Sem grupo',
+      noGroupHelp:
+        'Nenhum grupo de canais o contém, e os canais sem grupo ficam ocultos nos aplicativos (TV ao vivo, Grupos de canais).',
+      inGroups: (names: string) => `em ${names}`,
       bulkDone: (count: number) =>
         count === 1 ? '1 canal alterado.' : `${count} canais alterados.`,
       noMatch: 'Nenhum canal corresponde a estes filtros.',
@@ -352,7 +361,7 @@ const iptv: typeof en = {
     },
     keyword: {
       title: 'Alterar por palavra-chave',
-      help: 'Ativa ou desativa todos os canais cujo nome, nome do provedor ou ID do guia contém uma palavra, depois de contá-los.',
+      help: 'Ativa ou desativa todos os canais cujo nome, nome do provedor ou ID do guia contém uma palavra, ou os exibe ou oculta nos aplicativos, depois de contá-los.',
       label: 'Palavra-chave',
       hint: 'Pelo menos 2 caracteres, como “4K” ou “Esportes”.',
       inCategory: 'Somente na categoria escolhida acima',
@@ -361,6 +370,8 @@ const iptv: typeof en = {
       matched: (count: string) => `${count} canais correspondem.`,
       turnOn: (count: string) => `Ativar os ${count}`,
       turnOff: (count: string) => `Desativar os ${count}`,
+      showInApps: (count: string) => `Exibir os ${count} nos aplicativos`,
+      hideFromApps: (count: string) => `Ocultar os ${count} nos aplicativos`,
       done: (count: number) => (count === 1 ? '1 canal alterado.' : `${count} canais alterados.`),
     },
     editor: {
@@ -383,6 +394,12 @@ const iptv: typeof en = {
       numberHint: 'De 1 a 99.999. Vazio: vale a numeração da lista de canais.',
       numberInvalid: 'Digite um número inteiro de 1 a 99.999 ou deixe em branco.',
       saved: 'Canal salvo.',
+      showInApps: 'Exibir nos aplicativos',
+      showInAppsHelp:
+        'Desativado: os aplicativos, as playlists, os guias e as buscas deixam o canal de fora, mas ele continua gravando.',
+      groups: (names: string) => `Nos grupos de canais ${names}.`,
+      inNoGroup:
+        'Nenhum grupo de canais o contém: os aplicativos o ocultam com os canais sem grupo.',
       guideTitle: 'Guia de programação',
       providerGuideId: 'ID do guia do provedor',
       mappedTo: 'Usa o guia de',

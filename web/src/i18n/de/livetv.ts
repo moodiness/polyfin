@@ -169,6 +169,108 @@ const livetv: typeof en = {
     deleteBody:
       'Seine Sendungen verschwinden aus dem Programmführer, und die darauf geplanten Aufnahmen können nicht mehr erfolgen.',
   },
+  channelGroups: {
+    title: 'Kanalgruppen',
+    help: 'Kategorien, die du quer über die IPTV-Quellen des Servers anlegst. Apps listen sie zuerst, in dieser Reihenfolge, mit den Kanälen, die ihre Regeln treffen, dann die eigenen Kategorien der Quellen. Ein Kanal erscheint in jeder Gruppe, die ihn enthält, und nimmt seinen Platz aus der ersten.',
+    add: 'Gruppe hinzufügen',
+    loading: 'Kanalgruppen werden geladen…',
+    label: 'Kanalgruppen',
+    emptyTitle: 'Noch keine Kanalgruppe',
+    empty:
+      'Fasse die Kanäle deiner IPTV-Quellen nach Name, Kategorie, Programm-ID, Nummer oder Quelle zusammen, etwa alle Nachrichtenkanäle in HD.',
+    channels: (count: number, formatted: string) =>
+      count === 1 ? '1 Kanal' : `${formatted} Kanäle`,
+    numberedFrom: (number: string) => `nummeriert ab ${number}`,
+    orders: {
+      lineup: 'In der Reihenfolge der Senderliste',
+      name: 'Nach Name',
+      number: 'Nach Nummer',
+    },
+    ungrouped: 'Kanäle ohne Gruppe auflisten',
+    ungroupedHelp:
+      'Aus: Apps listen nur die Kanäle, die eine Gruppe enthält. Die Kanäle eigener Quellen der Benutzer werden immer gelistet.',
+    ungroupedListed: 'Die Kanäle ohne Gruppe werden gelistet.',
+    ungroupedLeftOut: 'Die Kanäle ohne Gruppe werden in Apps ausgeblendet.',
+    back: 'Live-TV',
+    newTitle: 'Neue Kanalgruppe',
+    lede: 'Die Gruppe enthält die Kanäle, die ihre Regeln unter denen der eingeschalteten IPTV-Quellen des Servers treffen. Apps listen sie vor den Kategorien der Quellen.',
+    notFound: 'Diese Kanalgruppe gibt es nicht mehr.',
+    name: 'Name',
+    firstNumber: 'Erste Nummer',
+    firstNumberHelp:
+      'Nummeriert ihre Kanäle ab dieser Nummer, der Reihe nach. Leer: Sie behalten ihre eigenen Nummern.',
+    order: 'Reihenfolge ihrer Kanäle',
+    rules: 'Regeln',
+    rulesHelp:
+      'Ein Kanal kommt in die Gruppe, wenn er eine Regel oder jede Regel trifft und keinen Ausschluss. Ein regulärer Ausdruck kennt weder Lookaround noch Rückverweis.',
+    matchLabel: 'Kanäle treffen',
+    matchAny: 'Eine Regel',
+    matchAll: 'Jede Regel',
+    rule: (n: number) => `Regel ${n}`,
+    excluded: 'Ausschluss',
+    field: 'Feld',
+    fields: {
+      name: 'Name',
+      group: 'Kategorie',
+      guide: 'Programm-ID',
+      number: 'Nummer',
+      source: 'Quelle',
+    },
+    match: 'Vergleich',
+    matches: {
+      contains: 'Enthält',
+      startsWith: 'Beginnt mit',
+      equals: 'Ist gleich',
+      regex: 'Regulärer Ausdruck',
+    },
+    value: 'Wert',
+    ignoreCase: 'Groß- und Kleinschreibung ignorieren',
+    exclude: 'Die getroffenen Kanäle ausschließen',
+    removeRule: (n: number) => `Regel ${n} entfernen`,
+    addRule: 'Regel hinzufügen',
+    rulesMax: 'Eine Gruppe hat höchstens 30 Regeln.',
+    ruleErrors: {
+      regex: (message: string) => `Dieser reguläre Ausdruck ist nicht lesbar: ${message}`,
+      value: 'Gib einen Wert mit 1 bis 200 Zeichen an.',
+      other: 'Diese Regel ist nicht verwendbar.',
+    },
+    preview: 'Vorschau',
+    previewHelp:
+      'Die Kanäle, die die Regeln jetzt treffen: die ersten 20, in der Reihenfolge der Gruppe.',
+    previewNoRule: 'Füge eine Regel hinzu, um die Kanäle zu sehen, die sie trifft.',
+    previewFill: 'Gib jeder Regel einen Wert, um die Kanäle zu sehen, die sie treffen.',
+    previewLoading: 'Kanäle werden verglichen…',
+    previewRuleError: 'Korrigiere die Regel oben, um die Kanäle zu sehen.',
+    previewNone: 'Kein Kanal trifft zu.',
+    previewCount: (count: number, formatted: string) =>
+      count === 1 ? '1 Kanal trifft zu.' : `${formatted} Kanäle treffen zu.`,
+    previewPartial: 'Nur unter den ersten 200.000 Kanälen gezählt.',
+    hiddenFromApps: 'In Apps ausgeblendet',
+    showInApps: 'In Apps anzeigen',
+    showInAppsHelp:
+      'Zeigt jeden Kanal, den die Gruppe jetzt enthält, in Apps an oder blendet ihn dort aus. Ein ausgeblendeter Kanal nimmt weiter auf.',
+    saveFirst: 'Speichere oder verwirf zuerst deine Änderungen.',
+    showAll: 'Ihre Kanäle anzeigen',
+    hideAll: 'Ihre Kanäle ausblenden',
+    showTitle: (count: number, formatted: string) =>
+      count === 1 ? '1 Kanal in Apps anzeigen?' : `${formatted} Kanäle in Apps anzeigen?`,
+    hideTitle: (count: number, formatted: string) =>
+      count === 1 ? '1 Kanal in Apps ausblenden?' : `${formatted} Kanäle in Apps ausblenden?`,
+    showBody: 'Apps, Playlists, Programmführer und Suchen listen sie wieder.',
+    hideBody:
+      'Apps, Playlists, Programmführer und Suchen lassen sie weg. Ihre Aufnahmen werden weiter gemacht.',
+    showDone: (count: number, formatted: string) =>
+      count === 1 ? '1 Kanal geändert.' : `${formatted} Kanäle geändert.`,
+    create: 'Gruppe erstellen',
+    notCreated: 'Noch nicht erstellt.',
+    created: 'Kanalgruppe erstellt',
+    saved: 'Kanalgruppe gespeichert',
+    delete: 'Löschen',
+    deleted: 'Kanalgruppe gelöscht',
+    deleteTitle: (name: string) => `${name} löschen?`,
+    deleteBody:
+      'Ihre Kanäle kehren in die Kategorien ihrer Quellen zurück, mit ihren eigenen Nummern.',
+  },
 }
 
 export default livetv

@@ -1838,6 +1838,12 @@ export type LineupChannel = {
   archiveDays: number
   /** Not shown in apps because every one of its enabled streams needs a DRM Polyfin does not support. */
   needsDrm: boolean
+  /** Off: left out of apps, playlists, guides and searches, while it still records. */
+  showInApps: boolean
+  /** The channel groups that hold the channel, in order. */
+  groups: string[]
+  /** A channel of the server's that no group holds while the channels of no group are left out of apps. */
+  inNoGroup: boolean
 }
 
 export type ChannelFilters = {
@@ -1856,6 +1862,7 @@ export type ChannelPatch = Partial<{
   description: string
   category: string | null
   number: number | null
+  showInApps: boolean
 }>
 
 /** Which channels a bulk change reaches: exactly one selector. */
@@ -5553,6 +5560,112 @@ export const bulkLineupChannels = (
     dryRun,
   })
 
+/** Turns Show in apps on or off for the selected channels; a dry run only counts them. */
+export const bulkShowLineupChannels = (
+  scope: Scope,
+  id: string,
+  selector: BulkSelector,
+  showInApps: boolean,
+  dryRun: boolean,
+) =>
+  request<{ matched: number; changed: number }>('POST', `${sourcePath(scope, id)}/channels/bulk`, {
+    ...selector,
+    showInApps,
+    dryRun,
+  })
+
+/** What a rule of a channel group matches. */
+export type GroupRuleField = 'name' | 'group' | 'guide' | 'number' | 'source'
+export type GroupRuleMatch = 'contains' | 'startsWith' | 'equals' | 'regex'
+export type GroupChannelOrder = 'lineup' | 'name' | 'number'
+
+/** A rule of a channel group; an exclusion leaves out the channels it matches. */
+export type GroupRule = {
+  field: GroupRuleField
+  match: GroupRuleMatch
+  value: string
+  ignoreCase: boolean
+  exclude: boolean
+}
+
+/** What an administrator sets of a channel group. */
+export type ChannelGroupDraft = {
+  name: string
+  /** The number of the group's first channel, null to keep the channels' own. */
+  firstNumber: number | null
+  order: GroupChannelOrder
+  /** Every rule that is no exclusion must match, rather than one. */
+  matchAll: boolean
+  rules: GroupRule[]
+}
+
+export type ChannelGroup = ChannelGroupDraft & {
+  id: string
+  position: number
+  /** How many channels the group holds. */
+  channels: number
+}
+
+export type ChannelGroups = {
+  items: ChannelGroup[]
+  /** Whether apps list the channels of the server's sources that no group holds. */
+  ungroupedListed: boolean
+}
+
+export type GroupPreviewChannel = {
+  sourceId: string
+  sourceName: string
+  name: string
+  number: string
+  category: string
+  /** Show in apps is off. */
+  hidden: boolean
+}
+
+/** What a draft's rules match: how many channels, the first ones, and a rule that cannot be used. */
+export type GroupPreview = {
+  count: number
+  /** The preview stopped counting at its bound. */
+  partial: boolean
+  channels: GroupPreviewChannel[]
+  ruleError: { rule: number; reason: string; message: string } | null
+}
+
+export const fetchChannelGroups = (signal?: AbortSignal) =>
+  request<ChannelGroups>('GET', '/live-tv/channel-groups', undefined, signal)
+
+export const fetchChannelGroup = (id: string, signal?: AbortSignal) =>
+  request<ChannelGroup>('GET', `/live-tv/channel-groups/${seg(id)}`, undefined, signal)
+
+export const createChannelGroup = (draft: ChannelGroupDraft) =>
+  request<ChannelGroup>('POST', '/live-tv/channel-groups', draft)
+
+export const saveChannelGroup = (id: string, draft: ChannelGroupDraft) =>
+  request<ChannelGroup>('PUT', `/live-tv/channel-groups/${seg(id)}`, draft)
+
+export const deleteChannelGroup = (id: string) =>
+  request<void>('DELETE', `/live-tv/channel-groups/${seg(id)}`)
+
+export const orderChannelGroups = (ids: string[]) =>
+  request<void>('PUT', '/live-tv/channel-groups/order', { ids })
+
+export const setUngroupedChannels = (listed: boolean) =>
+  request<void>('PUT', '/live-tv/channel-groups/ungrouped', { listed })
+
+/** Counts and lists what a draft's rules match: its name and first number change nothing. */
+export const previewChannelGroup = (
+  draft: Pick<ChannelGroupDraft, 'order' | 'matchAll' | 'rules'>,
+  signal?: AbortSignal,
+) => request<GroupPreview>('POST', '/live-tv/channel-groups/preview', draft, signal)
+
+/** Turns Show in apps on or off for every channel a group holds; a dry run only counts them. */
+export const showChannelGroupInApps = (id: string, show: boolean, dryRun: boolean) =>
+  request<{ matched: number; changed: number }>(
+    'POST',
+    `/live-tv/channel-groups/${seg(id)}/show-in-apps`,
+    { show, dryRun },
+  )
+
 /** Sets the order and enabled flags of a channel's streams; every stream once. */
 export const saveChannelStreams = (
   scope: Scope,
@@ -7423,6 +7536,9 @@ export const queryKeys = {
   ownChannels: ['live-tv', 'channels'] as const,
   ownChannel: (id: string) => ['live-tv', 'channels', id] as const,
   channelChoices: ['live-tv', 'channels', 'choices'] as const,
+  channelGroups: ['live-tv', 'channel-groups'] as const,
+  channelGroup: (id: string) => ['live-tv', 'channel-groups', id] as const,
+  groupPreview: (draft: unknown) => ['live-tv', 'channel-groups', 'preview', draft] as const,
   channelTitles: (query: string) => ['live-tv', 'channels', 'titles', query] as const,
   health: ['health'] as const,
   serverActions: ['server', 'actions'] as const,

@@ -338,6 +338,15 @@ const iptv: typeof en = {
       turnOn: 'Attiva',
       turnOff: 'Disattiva',
       clearSelection: 'Cancella la selezione',
+      showInApps: 'Mostra nelle applicazioni',
+      hideFromApps: 'Nascondi nelle applicazioni',
+      notInApps: 'Nascosto nelle applicazioni',
+      notInAppsHelp:
+        'Mostra nelle applicazioni è disattivato: le applicazioni, le playlist, le guide e le ricerche lo escludono, ma continua a registrare.',
+      noGroup: 'Senza gruppo',
+      noGroupHelp:
+        'Nessun gruppo di canali lo contiene, e i canali senza gruppo sono nascosti nelle applicazioni (TV in diretta, Gruppi di canali).',
+      inGroups: (names: string) => `in ${names}`,
       bulkDone: (count: number) =>
         count === 1 ? '1 canale modificato.' : `${count} canali modificati.`,
       noMatch: 'Nessun canale corrisponde a questi filtri.',
@@ -347,7 +356,7 @@ const iptv: typeof en = {
     },
     keyword: {
       title: 'Modifica per parola chiave',
-      help: 'Attiva o disattiva tutti i canali il cui nome, nome del provider o ID della guida contiene una parola, dopo averli contati.',
+      help: 'Attiva o disattiva tutti i canali il cui nome, nome del provider o ID della guida contiene una parola, o li mostra o nasconde nelle applicazioni, dopo averli contati.',
       label: 'Parola chiave',
       hint: 'Almeno 2 caratteri, ad esempio «4K» o «Sport».',
       inCategory: 'Solo nella categoria scelta sopra',
@@ -356,6 +365,8 @@ const iptv: typeof en = {
       matched: (count: string) => `${count} canali corrispondono.`,
       turnOn: (count: string) => `Attiva ${count}`,
       turnOff: (count: string) => `Disattiva ${count}`,
+      showInApps: (count: string) => `Mostra ${count} nelle applicazioni`,
+      hideFromApps: (count: string) => `Nascondi ${count} nelle applicazioni`,
       done: (count: number) =>
         count === 1 ? '1 canale modificato.' : `${count} canali modificati.`,
     },
@@ -379,6 +390,12 @@ const iptv: typeof en = {
       numberHint: 'Da 1 a 99.999. Vuoto: si applica la numerazione dell’elenco dei canali.',
       numberInvalid: 'Inserisci un numero intero da 1 a 99.999, o lascia vuoto.',
       saved: 'Canale salvato.',
+      showInApps: 'Mostra nelle applicazioni',
+      showInAppsHelp:
+        'Disattivato: le applicazioni, le playlist, le guide e le ricerche escludono il canale, ma continua a registrare.',
+      groups: (names: string) => `Nei gruppi di canali ${names}.`,
+      inNoGroup:
+        'Nessun gruppo di canali lo contiene: le applicazioni lo nascondono con i canali senza gruppo.',
       guideTitle: 'Guida dei programmi',
       providerGuideId: 'ID della guida del provider',
       mappedTo: 'Prende la guida da',

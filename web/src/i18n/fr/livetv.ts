@@ -168,6 +168,108 @@ const livetv: typeof en = {
     deleteBody:
       'Ses programmes quittent le guide, et les enregistrements prévus sur elle ne peuvent plus se faire.',
   },
+  channelGroups: {
+    title: 'Groupes de chaînes',
+    help: 'Des catégories que vous créez sur l’ensemble des sources IPTV du serveur. Les applis les listent en premier, dans cet ordre, avec les chaînes que leurs règles retiennent, puis les catégories propres aux sources. Une chaîne figure dans chaque groupe qui la contient, et prend sa place dans le premier.',
+    add: 'Ajouter un groupe',
+    loading: 'Chargement des groupes de chaînes…',
+    label: 'Groupes de chaînes',
+    emptyTitle: 'Aucun groupe de chaînes',
+    empty:
+      'Rassemblez les chaînes de vos sources IPTV par nom, catégorie, identifiant de guide, numéro ou source, comme toutes les chaînes d’information en HD.',
+    channels: (count: number, formatted: string) =>
+      count === 1 ? '1 chaîne' : `${formatted} chaînes`,
+    numberedFrom: (number: string) => `numérotées à partir de ${number}`,
+    orders: { lineup: 'Dans l’ordre de la grille', name: 'Par nom', number: 'Par numéro' },
+    ungrouped: 'Lister les chaînes sans groupe',
+    ungroupedHelp:
+      'Désactivé\u202f: les applis ne listent que les chaînes d’un groupe. Les chaînes des sources propres aux utilisateurs sont toujours listées.',
+    ungroupedListed: 'Les chaînes sans groupe sont listées.',
+    ungroupedLeftOut: 'Les chaînes sans groupe sont masquées dans les applis.',
+    back: 'TV en direct',
+    newTitle: 'Nouveau groupe de chaînes',
+    lede: 'Le groupe contient les chaînes que ses règles retiennent parmi celles des sources IPTV activées du serveur. Les applis le listent avant les catégories des sources.',
+    notFound: 'Ce groupe de chaînes n’existe plus.',
+    name: 'Nom',
+    firstNumber: 'Premier numéro',
+    firstNumberHelp:
+      'Numérote ses chaînes à partir de ce numéro, dans l’ordre. Vide\u202f: elles gardent leurs propres numéros.',
+    order: 'Ordre de ses chaînes',
+    rules: 'Règles',
+    rulesHelp:
+      'Une chaîne entre dans le groupe quand elle répond à une règle, ou à toutes, et à aucune exclusion. Une expression régulière n’accepte ni assertion avant ou arrière, ni référence arrière.',
+    matchLabel: 'Les chaînes répondent à',
+    matchAny: 'Une règle',
+    matchAll: 'Toutes les règles',
+    rule: (n: number) => `Règle ${n}`,
+    excluded: 'Exclusion',
+    field: 'Champ',
+    fields: {
+      name: 'Nom',
+      group: 'Catégorie',
+      guide: 'Identifiant de guide',
+      number: 'Numéro',
+      source: 'Source',
+    },
+    match: 'Comparaison',
+    matches: {
+      contains: 'Contient',
+      startsWith: 'Commence par',
+      equals: 'Est égal à',
+      regex: 'Expression régulière',
+    },
+    value: 'Valeur',
+    ignoreCase: 'Ignorer la casse',
+    exclude: 'Écarter les chaînes qu’elle retient',
+    removeRule: (n: number) => `Retirer la règle ${n}`,
+    addRule: 'Ajouter une règle',
+    rulesMax: 'Un groupe a 30 règles au plus.',
+    ruleErrors: {
+      regex: (message: string) => `Cette expression régulière est illisible\u202f: ${message}`,
+      value: 'Donnez une valeur de 1 à 200 caractères.',
+      other: 'Cette règle est inutilisable.',
+    },
+    preview: 'Aperçu',
+    previewHelp:
+      'Les chaînes que les règles retiennent maintenant\u202f: les 20 premières, dans l’ordre du groupe.',
+    previewNoRule: 'Ajoutez une règle pour voir les chaînes qu’elle retient.',
+    previewFill: 'Donnez une valeur à chaque règle pour voir les chaînes qu’elles retiennent.',
+    previewLoading: 'Comparaison des chaînes…',
+    previewRuleError: 'Corrigez la règle ci-dessus pour voir les chaînes.',
+    previewNone: 'Aucune chaîne ne répond.',
+    previewCount: (count: number, formatted: string) =>
+      count === 1 ? '1 chaîne répond.' : `${formatted} chaînes répondent.`,
+    previewPartial: 'Compté parmi les 200 000 premières chaînes seulement.',
+    hiddenFromApps: 'Masquée dans les applis',
+    showInApps: 'Afficher dans les applis',
+    showInAppsHelp:
+      'Affiche dans les applis, ou y masque, chaque chaîne que le groupe contient maintenant. Une chaîne masquée s’enregistre toujours.',
+    saveFirst: 'Enregistrez ou annulez d’abord vos modifications.',
+    showAll: 'Afficher ses chaînes',
+    hideAll: 'Masquer ses chaînes',
+    showTitle: (count: number, formatted: string) =>
+      count === 1
+        ? 'Afficher 1 chaîne dans les applis\u202f?'
+        : `Afficher ${formatted} chaînes dans les applis\u202f?`,
+    hideTitle: (count: number, formatted: string) =>
+      count === 1
+        ? 'Masquer 1 chaîne dans les applis\u202f?'
+        : `Masquer ${formatted} chaînes dans les applis\u202f?`,
+    showBody: 'Les applis, les playlists, les guides et les recherches les listent à nouveau.',
+    hideBody:
+      'Les applis, les playlists, les guides et les recherches les écartent. Leurs enregistrements se font toujours.',
+    showDone: (count: number, formatted: string) =>
+      count === 1 ? '1 chaîne modifiée.' : `${formatted} chaînes modifiées.`,
+    create: 'Créer le groupe',
+    notCreated: 'Pas encore créé.',
+    created: 'Groupe de chaînes créé',
+    saved: 'Groupe de chaînes enregistré',
+    delete: 'Supprimer',
+    deleted: 'Groupe de chaînes supprimé',
+    deleteTitle: (name: string) => `Supprimer ${name}\u202f?`,
+    deleteBody:
+      'Ses chaînes retournent dans les catégories de leurs sources, avec leurs propres numéros.',
+  },
 }
 
 export default livetv
