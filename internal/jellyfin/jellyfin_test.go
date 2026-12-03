@@ -272,6 +272,7 @@ func newServerSealing(t *testing.T, failures int, ffprobe, ffmpeg string, reach 
 		SignIns:          throttle.New(failures, time.Minute),
 		CrossSiteSignIns: throttle.New(failures, time.Minute),
 		ShareLinks:       throttle.New(failures, time.Minute),
+		AppLinks:         throttle.New(failures, time.Minute),
 		WebSocketPort:    8096,
 		Library:          lib,
 		IPTV:             channels,

@@ -129,8 +129,9 @@ func accepts(header http.Header, name, alias string) bool {
 
 // compressibleType reports whether answers of contentType gain from
 // compression: text but event streams, which are sent as they come, JSON,
-// JavaScript, XML and SVG, WebAssembly, and HLS playlists, of which only
-// a channel's media playlist gets here (see hlsPath).
+// JavaScript, XML and SVG, WebAssembly, HLS playlists, of which only a
+// channel's media playlist gets here (see hlsPath), and the M3U playlists
+// of IPTV apps.
 func compressibleType(contentType string) bool {
 	mediaType, _, _ := strings.Cut(contentType, ";")
 	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
@@ -142,7 +143,7 @@ func compressibleType(contentType string) bool {
 	}
 	switch mediaType {
 	case "application/json", "application/javascript", "application/x-javascript", "application/ecmascript",
-		"application/xml", "application/wasm", "application/vnd.apple.mpegurl":
+		"application/xml", "application/wasm", "application/vnd.apple.mpegurl", "audio/x-mpegurl", "audio/mpegurl":
 		return true
 	}
 	return false

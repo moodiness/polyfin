@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,39 +73,82 @@ func (m *Manager) userLives(user string) (int, *live) {
 // stopped that early keeps less than FFmpeg read.
 // It is killed recordKill after the first interrupt, as a last resort.
 func (m *Manager) Record(ctx context.Context, key Key, open Opener, path string) error {
+	return m.copyLive(ctx, key, open, path, nil)
+}
+
+// Copy copies the stream open opens to w as MPEG-TS, as it comes, until
+// ctx ends, the stream does or w fails, as Record copies it into a file:
+// it takes one of the live slots of key.User the same way, and ErrBusy
+// reports the same refusals. A player reading w that leaves ends it.
+func (m *Manager) Copy(ctx context.Context, key Key, open Opener, w io.Writer) error {
+	return m.copyLive(ctx, key, open, "pipe:1", w)
+}
+
+// ConvertLive converts the stream open opens to w, as it comes, as
+// Progressive does from its start, until ctx ends, the stream does or w
+// fails. It takes one of the live slots of key.User as Copy does, and
+// counts toward the server's conversions as Progressive does: ErrBusy
+// reports a refusal of either.
+func (m *Manager) ConvertLive(ctx context.Context, key Key, open Opener, w io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	release, err := m.takeLiveSlot(key, cancel)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return m.Progressive(ctx, key, open, 0, w)
+}
+
+// takeLiveSlot gives key one of the live slots of key.User until release:
+// past userLives, it makes the user leave their oldest live encoding,
+// and it gives none past serverLives nor while key holds one already,
+// which ErrBusy reports. cancel ends what holds the slot once the
+// manager stops.
+func (m *Manager) takeLiveSlot(key Key, cancel context.CancelFunc) (release func(), err error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return ErrStopped
+		return nil, ErrStopped
 	}
 	if _, running := m.recordings[key]; running {
 		m.mu.Unlock()
-		return ErrBusy
+		return nil, ErrBusy
 	}
 	mine, oldest := m.userLives(key.User)
 	var replaced *live
 	switch {
 	case mine >= userLives && oldest == nil:
 		m.mu.Unlock()
-		return ErrBusy
+		return nil, ErrBusy
 	case mine >= userLives:
 		replaced = oldest
 	case m.runningLives()+len(m.recordings)+len(m.playouts) >= serverLives:
 		m.mu.Unlock()
-		return ErrBusy
+		return nil, ErrBusy
 	}
 	m.recordings[key] = cancel
 	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		delete(m.recordings, key)
-		m.mu.Unlock()
-	}()
 	if replaced != nil {
 		m.leaveLives(func(other *live, _ string, v *viewer) bool { return other == replaced && v.user == key.User })
 	}
+	return func() {
+		m.mu.Lock()
+		delete(m.recordings, key)
+		m.mu.Unlock()
+	}, nil
+}
+
+// copyLive runs FFmpeg copying the stream open opens to path, and to w
+// when set, which then reads FFmpeg's output (see Record and Copy).
+func (m *Manager) copyLive(ctx context.Context, key Key, open Opener, path string, w io.Writer) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	free, err := m.takeLiveSlot(key, cancel)
+	if err != nil {
+		return err
+	}
+	defer free()
 	remux, release, err := open(ctx)
 	if err != nil {
 		return err
@@ -126,6 +170,9 @@ func (m *Manager) Record(ctx context.Context, key Key, open Opener, path string)
 	cmd.WaitDelay = recordKill
 	stderr := &tail{limit: 4096}
 	cmd.Stderr = stderr
+	if w != nil {
+		cmd.Stdout = w
+	}
 	m.logger.Debug("Started a recording")
 	err = cmd.Run()
 	// Cancel, if it ran, returned before Run did. Once FFmpeg was waited

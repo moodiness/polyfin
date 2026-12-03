@@ -327,6 +327,14 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 		read = withKeptOrLater(ctx)
 	}
 	all, channelRecords := s.channels(read, v)
+	return s.guide(ctx, read, v, user, all, channelRecords, q)
+}
+
+// guide lists the programmes of q among all, the channels of v listed
+// with channelRecords, read on read (see Guide).
+func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, all []Item, channelRecords []record,
+	q GuideQuery) ([]Item, error) {
+	var err error
 	var wanted map[accounts.ID]bool
 	if q.Channels != nil {
 		wanted = make(map[accounts.ID]bool, len(q.Channels))

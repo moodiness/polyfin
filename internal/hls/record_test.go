@@ -59,8 +59,10 @@ func TestRecordingPartsJoinWithoutATemporaryFolder(t *testing.T) {
 	}
 }
 
-// Recordings take live slots: a user recording userLives channels plays
-// none live and records no more, and the server runs serverLives in all.
+// Recordings and live conversions take live slots: a user recording
+// userLives channels plays none live, records and converts no more, and
+// the server runs serverLives in all. A conversion holds its slot while
+// it runs.
 func TestRecordingsCountTowardLiveLimits(t *testing.T) {
 	t.Parallel()
 	m, err := NewManager("ffmpeg-not-installed", t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -87,6 +89,28 @@ func TestRecordingsCountTowardLiveLimits(t *testing.T) {
 	if err := m.Record(t.Context(), recording("busy", 0), unopened, t.TempDir()+"/x.ts"); !errors.Is(err, ErrBusy) {
 		t.Errorf("a recording running already: %v", err)
 	}
+	if err := m.ConvertLive(t.Context(), Key{Session: "convert", User: "busy"}, unopened, &bytes.Buffer{}); !errors.Is(err, ErrBusy) {
+		t.Errorf("a conversion of that user: %v", err)
+	}
+	m.mu.Lock()
+	for n := range userLives - 1 {
+		m.recordings[recording("three", n)] = func() {}
+	}
+	m.mu.Unlock()
+	held := func(ctx context.Context) (Remux, func(), error) {
+		if err := m.Record(ctx, recording("three", userLives), unopened, t.TempDir()+"/x.ts"); !errors.Is(err, ErrBusy) {
+			t.Errorf("a recording beside the user's last slot taken by a conversion: %v", err)
+		}
+		return Remux{}, func() {}, errors.New("checked")
+	}
+	if err := m.ConvertLive(t.Context(), Key{Session: "convert", User: "three"}, held, &bytes.Buffer{}); err == nil || errors.Is(err, ErrBusy) {
+		t.Errorf("a conversion in the user's last slot: %v", err)
+	}
+	m.mu.Lock()
+	for n := range userLives - 1 {
+		delete(m.recordings, recording("three", n))
+	}
+	m.mu.Unlock()
 	m.mu.Lock()
 	for n := userLives; n < serverLives; n++ {
 		m.recordings[recording("user"+strconv.Itoa(n), n)] = func() {}
@@ -97,6 +121,9 @@ func TestRecordingsCountTowardLiveLimits(t *testing.T) {
 	}
 	if err := m.Record(t.Context(), recording("other", 0), unopened, t.TempDir()+"/x.ts"); !errors.Is(err, ErrBusy) {
 		t.Errorf("one more recording on the server: %v", err)
+	}
+	if err := m.ConvertLive(t.Context(), Key{Session: "convert", User: "other"}, unopened, &bytes.Buffer{}); !errors.Is(err, ErrBusy) {
+		t.Errorf("one more conversion on the server: %v", err)
 	}
 }
 

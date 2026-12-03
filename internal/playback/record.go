@@ -63,6 +63,53 @@ func (s *Service) Record(ctx context.Context, user accounts.ID, version library.
 	}, path)
 }
 
+// CopyLive copies the live stream of a channel's HLS playlist or DASH
+// manifest to w as MPEG-TS, as it comes, for user, until ctx ends, the
+// stream does or w fails: the stream is read as Record reads it, but as
+// one of the user's plays, which may make room on its source as a play
+// does (see makeRoom), and the copy counts toward the user's and the
+// server's live encodings as a recording does (see hls.Manager.Copy).
+// session names the copy among them. An MPEG-TS stream is relayed from its
+// feed instead (see ServeFeed).
+func (s *Service) CopyLive(ctx context.Context, user accounts.ID, version library.Version, session string, w io.Writer) error {
+	key := hls.Key{Session: "copy " + session, User: user.String(), Version: version.ID.String()}
+	return s.segments.Copy(ctx, key, func(ctx context.Context) (hls.Remux, func(), error) {
+		ctx = ForUser(ctx, user)
+		analysis, err := s.AnalyzeLive(ctx, version)
+		if err != nil {
+			return hls.Remux{}, nil, err
+		}
+		video, ok := LiveVideo(analysis)
+		if !ok {
+			return hls.Remux{}, nil, ErrNotRemuxable
+		}
+		live := s.loopback.registerLiveFor(version, user)
+		r := hls.Remux{Input: live.target, Video: video.Index, Audio: variantAudio(analysis, video, liveAudio(analysis))}
+		switch {
+		case DASH(analysis):
+			if r.InputOptions, _, err = s.dashOptions(ctx, version); err != nil {
+				live.release()
+				return hls.Remux{}, nil, err
+			}
+		case Manifest(analysis):
+			r.InputOptions = media.LiveOptions
+		}
+		r.InputOptions = slices.Concat(r.InputOptions, media.Opens(r.Input, s.loopback.liveReading(r.Input, analysis)))
+		return r, live.release, nil
+	}, w)
+}
+
+// ConvertLive streams a channel's live stream to w as remux converts it,
+// in its Format, as it comes, until ctx ends, the stream does or w fails:
+// the stream is read as a live encoding of the app's reads it (see
+// liveOpener), and converted as a stream sent as one file is, counting
+// toward the server's conversions and taking one of the user's live
+// slots, as a copy does (see hls.Manager.ConvertLive). It is the user's
+// own encoding, which no other play shares.
+func (s *Service) ConvertLive(ctx context.Context, remux Remux, w io.Writer) error {
+	return s.segments.ConvertLive(ctx, remux.key(), s.liveOpener(remux), w)
+}
+
 // liveAudio is the FFmpeg index of the audio track a recording keeps: the
 // stream's default one, else its first; -1 for none. Of an HLS master
 // playlist, Record then takes its match in its video's variant (see
