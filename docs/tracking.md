@@ -232,6 +232,8 @@ Users connect under **My account › Tracking**, as in [Connecting your accounts
 - ListenBrainz also gets the song's ISRC, when the addon gives one, and Polyfin's name and version as the player.
 - A song whose start Polyfin did not see, as after a server restart, counts from its first report.
 
+The same rule counts the listens Polyfin keeps for every user, connected or not: the play counts of songs in Jellyfin apps and the music of the statistics come from it (see [Listens](statistics.md#listens)).
+
 **Compared with Jellyfin**
 
 - Polyfin scrobbles songs itself, for each user who connects an account, from the playback reports apps already send. Jellyfin does it only through a plugin installed apart.

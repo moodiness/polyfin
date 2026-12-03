@@ -595,7 +595,7 @@ const account: typeof en = {
     sharedLinksHelp:
       'Teile einen Film oder eine Folge mit jemandem ohne Konto: Die Person schaut über einen Link, der abläuft, im Browser und zählt sofort zu deinen Wiedergaben.',
     statisticsHelp:
-      'Was du auf diesem Server geschaut hast: Stunden, Titel, Apps und Geräte sowie deine letzten Wiedergaben.',
+      'Was du auf diesem Server geschaut und gehört hast: Stunden, Titel, Songs, Apps und Geräte sowie deine letzten Wiedergaben und gehörten Songs.',
     notificationsHelp:
       'Hier informiert dich Polyfin über neue Folgen der Serien, denen du folgst, über deine Aufnahmen und Wiedergaben, abbrechende Verbindungen, Sperren deines Kontos und Anmeldungen auf neuen Geräten, erinnert dich an die Sendungen, die du ausgewählt hast, und schickt dir deine Wochenzusammenfassung sowie deinen Monats- und Jahresrückblick.',
     devicesHelp:

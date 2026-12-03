@@ -15,15 +15,8 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/plays"
 	"github.com/moodiness/polyfin/internal/redirect"
-)
-
-// The rules Last.fm sets for a scrobble, which ListenBrainz follows too: a
-// song is scrobbled once it played for half its length or scrobbleAfter,
-// whichever comes first, and never when it lasts shortestSong or less.
-const (
-	scrobbleAfter = 4 * time.Minute
-	shortestSong  = 30 * time.Second
 )
 
 // lastFMAuthPage is the page of Last.fm where a user signs in and allows an
@@ -103,57 +96,21 @@ type listen struct {
 	song Song
 	// started is when the song started playing, which its scrobble gives.
 	started time.Time
-	// last is when the last report came, position where the song was then
-	// (when positionKnown), and paused whether it has been paused since.
-	last          time.Time
-	position      time.Duration
-	positionKnown bool
-	paused        bool
-	// played is how long the song played; scrobbled tells that it was.
-	played    time.Duration
+	// clock counts how long it played; scrobbled tells that it was.
+	clock     plays.ListenClock
 	scrobbled bool
 }
 
 func newListen(report Listening, started time.Time) *listen {
-	return &listen{song: report.Song, started: started, last: report.at, position: report.Position,
-		positionKnown: report.PositionKnown, paused: report.Paused}
-}
-
-// advance counts the time the song played until at, where it reached
-// position when known. Only time spent playing counts, and no more than
-// the song moved meanwhile: a pause the player did not report and a seek
-// forward add nothing, and a seek back adds nothing until the song plays
-// on.
-func (l *listen) advance(at time.Time, position time.Duration, known bool) {
-	if wall := at.Sub(l.last); wall > 0 && !l.paused {
-		played := wall
-		if known && l.positionKnown {
-			played = min(wall, max(position-l.position, 0))
-		}
-		l.played += played
-	}
-	if at.After(l.last) {
-		l.last = at
-	}
-	if known {
-		l.position, l.positionKnown = position, true
-	}
+	return &listen{song: report.Song, started: started, clock: plays.ListenClock{Last: report.at, Position: report.Position,
+		PositionKnown: report.PositionKnown, Paused: report.Paused}}
 }
 
 // due reports whether the song has just played long enough to be
-// scrobbled: it is, once. A song of unknown length needs scrobbleAfter.
+// scrobbled, by the rule that counts a listen (see plays.Listened): it is,
+// once.
 func (l *listen) due() bool {
-	if l.scrobbled {
-		return false
-	}
-	need := scrobbleAfter
-	if length := l.song.duration(); length > 0 {
-		if length <= shortestSong {
-			return false
-		}
-		need = min(length/2, scrobbleAfter)
-	}
-	if l.played < need {
+	if l.scrobbled || !plays.Listened(l.song.duration(), l.clock.Played) {
 		return false
 	}
 	l.scrobbled = true
@@ -188,7 +145,7 @@ func (s *Service) listen(ctx context.Context, user accounts.ID, report Listening
 	if current != nil && (report.Event == Started || current.song.Item != report.Song.Item) {
 		// The device went on to another song, or the same again, without
 		// a stop: the one before played until now.
-		current.advance(report.at, 0, false)
+		current.clock.Advance(report.at, 0, false)
 		if current.due() {
 			changes = append(changes, current.scrobble())
 		}
@@ -214,10 +171,10 @@ func (s *Service) listen(ctx context.Context, user accounts.ID, report Listening
 		s.listens[key] = current
 		nowPlaying = !report.Paused
 	default:
-		current.advance(report.at, report.Position, report.PositionKnown)
+		current.clock.Advance(report.at, report.Position, report.PositionKnown)
 		// A song played on after a pause is playing again.
-		nowPlaying = current.paused && !report.Paused && report.Event != Stopped
-		current.paused = report.Paused
+		nowPlaying = current.clock.Paused && !report.Paused && report.Event != Stopped
+		current.clock.Paused = report.Paused
 	}
 	if current != nil {
 		if current.due() {

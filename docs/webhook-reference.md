@@ -243,7 +243,7 @@ Every event added after the first ones was added within version 1, with its own 
   "at": "2026-10-12T07:00:00Z",
   "server": { "id": "fedcba9876543210fedcba9876543210", "name": "Home", "url": "https://media.example.org" },
   "title": "The week on Home",
-  "message": "Week of October 5 to 12.\n3.1 hours watched, 4 playbacks.\nMovies: Example Movie.\nSeries: Example Series.\n1 new episode of the series users follow.\nNew user: sam.\n2 files added to the local folders.\n1 problem found by System › Health.",
+  "message": "Week of October 5 to 12.\n3.1 hours watched, 4 playbacks.\n24 minutes of music, 6 listens.\nMovies: Example Movie.\nSeries: Example Series.\nArtists: Example Band.\n1 new episode of the series users follow.\nNew user: sam.\n2 files added to the local folders.\n1 problem found by System › Health.",
   "url": "https://media.example.org/admin/system/statistics",
   "user": null,
   "summary": {
@@ -254,6 +254,14 @@ Every event added after the first ones was added within version 1, with its own 
     "played": 11100,
     "movies": [{ "id": "0b1c2d3e4f5061728394a5b6c7d8e9f0", "name": "Example Movie", "plays": 2, "played": 7200 }],
     "series": [{ "id": "99887766554433221100ffeeddccbbaa", "name": "Example Series", "plays": 2, "played": 3900 }],
+    "music": {
+      "listens": 6,
+      "played": 1440,
+      "artists": [{ "id": "5a6b7c8d9e0f41a2b3c4d5e6f7a8b9c0", "name": "Example Band", "listens": 6, "played": 1440 }],
+      "songs": [
+        { "id": "6b7c8d9e0f1a42b3c4d5e6f7a8b9c0d1", "name": "Example Song", "detail": "Example Band", "listens": 4, "played": 960 }
+      ]
+    },
     "newEpisodes": 1,
     "episodes": [
       {
@@ -286,6 +294,7 @@ Every event added after the first ones was added within version 1, with its own 
 | `start`, `end` | string | The week, from `start` until before `end`, RFC 3339 in UTC: 7 days at the day and hour of the settings, or the 7 days before **Send the weekly summary** ran. |
 | `plays`, `played` | number | How many videos played that week, and how long, in seconds, pauses left out. |
 | `movies`, `series` | array | The movies and series played longest: five of each for the server, ten for a user. Each has the `id` of its item (a series' for a series) as Jellyfin apps know it, its `name`, its `plays`, and `played`, in seconds. |
+| `music` | object | The songs listened to that week (see [Listens](statistics.md#listens)): `listens`, how many, and `played`, how long, in seconds; `artists` and `songs`, those listened to most, five of each for the server, ten for a user. Each has the `id` of its item as Jellyfin apps know it, its `name`, for a song its artists in `detail`, its `listens`, and `played`, in seconds. |
 | `newEpisodes` | number | How many new episodes the new-episode check found that week, of the series users follow, or for a user of the series they follow. |
 | `episodes` | array | The first 20 of them, by series, season and number: the episode's `id` and `name`, its series' `seriesId` and `seriesName`, its `season` and `number`. |
 | `users` | array | For the server: the users who joined through an invite link, with `id`, `name`, `joinedAt`, and `invitedBy`, the administrator who created the invite (`id`, `name`), null once deleted. Empty for a user. |
@@ -412,7 +421,7 @@ An email target receives a `multipart/alternative` message, in plain text and in
 A summary's body is the whole summary instead, for a week, a month or a year:
 
 - the period and its figures;
-- a list for each part: the movies and series with how long and how many times they played, the month with the most hours, the new episodes, the users who joined, the files added, the problems found;
+- a list for each part: the movies and series with how long and how many times they played, the artists and songs listened to most with how long and how many times, the month with the most hours, the new episodes, the users who joined, the files added, the problems found;
 - each title links to its page in the web player, each user to their page in the admin app, and each problem to the page that shows it;
 - "Open the statistics" links to the statistics.
 

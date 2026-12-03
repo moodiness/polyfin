@@ -1,10 +1,11 @@
 // Package plays follows what users play, from the reports Jellyfin apps
-// send, and keeps a history of the videos played for the statistics.
+// send, and keeps a history of the videos played and of the songs listened
+// to, for the statistics.
 //
 // The Tracker turns the reports into playbacks, which start, pause, resume
 // and stop, and tells each change once, and each position reported in
 // between: the notifications send them, and the History keeps the videos
-// that stopped.
+// that stopped, and the songs that played long enough (see Listened).
 package plays
 
 import (
@@ -28,8 +29,8 @@ const (
 	Audiobook = "audiobook"
 )
 
-// Video reports whether kind is a video, which the history keeps; songs
-// and audiobooks are only told.
+// Video reports whether kind is a video, which the history keeps as a
+// playback; songs are kept as listens (see ListenOf), audiobooks only told.
 func Video(kind string) bool {
 	switch kind {
 	case Movie, Episode, Channel, Recording, Replay, HomeVideo:
@@ -84,7 +85,10 @@ func (c Converted) Or(d Converted) Converted {
 // Title is what is played, as it was called when it played: its item, its
 // kind (see Movie and the others), its name, its series, season and number
 // for an episode, its channel for a channel, a Replay programme or a
-// recording, and its artist for a song.
+// recording, and for a song its artist, its artists, its album and its
+// length, zero when unknown, which tells whether it was listened to (see
+// Listened). Podcast tells a song that is a podcast's episode, which is
+// told as a song and is no listen.
 type Title struct {
 	Item        accounts.ID
 	Kind        string
@@ -96,6 +100,11 @@ type Title struct {
 	ChannelID   accounts.ID
 	ChannelName string
 	Artist      string
+	Artists     []Artist
+	AlbumID     accounts.ID
+	Album       string
+	Length      time.Duration
+	Podcast     bool
 }
 
 // The kinds of reports.
@@ -158,6 +167,10 @@ type Playback struct {
 	Played   time.Duration
 	Position time.Duration
 	Paused   bool
+	// Listened is how long it played by the rule that counts a listen of
+	// a song (see ListenClock), which clock counts.
+	Listened time.Duration
+	clock    ListenClock
 	// Method is the method that converted most while it played (see
 	// Methods), empty when no report told; Converted is what a Conversion
 	// converted at any time while it played.
@@ -235,7 +248,8 @@ func NewTracker(listen func(Change)) *Tracker {
 }
 
 // Report applies an app's report. A start, or a report of another title
-// than the one the device plays, ends the one it played; a report while
+// than the one the device plays, ends the one it played; a start of the
+// song the device plays, as it repeats, plays it anew; a report while
 // the device plays nothing starts a playback, as when Polyfin started
 // after the app's start report; a stop of what the device does not play is
 // ignored. A progress report that neither pauses nor resumes is told as
@@ -248,7 +262,7 @@ func (t *Tracker) Report(r Report) {
 	now := t.now()
 	var changes []Change
 	p := t.playing[r.Device]
-	if p != nil && p.Title.Item != r.Title.Item {
+	if p != nil && (p.Title.Item != r.Title.Item || r.Kind == ReportStart && p.Title.Kind == Song) {
 		changes = append(changes, t.end(r.Device, p, now))
 		p = nil
 	}
@@ -256,11 +270,13 @@ func (t *Tracker) Report(r Report) {
 	case r.Kind == ReportStop:
 		if p != nil {
 			p.apply(r)
+			p.listen(now, r)
 			changes = append(changes, t.end(r.Device, p, now))
 		}
 	case p == nil:
 		p = &Playback{Device: r.Device, DeviceID: r.DeviceID, User: r.User, UserName: r.UserName, App: r.App, DeviceName: r.DeviceName,
-			Title: r.Title, Started: now, LastReport: now, Paused: r.Paused, Shared: r.Shared}
+			Title: r.Title, Started: now, LastReport: now, Paused: r.Paused, Shared: r.Shared,
+			clock: ListenClock{Last: now, Position: max(r.Position, 0), PositionKnown: r.PositionKnown, Paused: r.Paused}}
 		p.sentFrom = t.sentEnded[r.Device]
 		delete(t.sentEnded, r.Device)
 		if p.sentFrom > r.Sent {
@@ -273,6 +289,7 @@ func (t *Tracker) Report(r Report) {
 	default:
 		wasPaused := p.Paused
 		advance(p, now)
+		p.listen(now, r)
 		p.apply(r)
 		p.Paused = r.Paused
 		switch {
@@ -303,6 +320,14 @@ func (p *Playback) apply(r Report) {
 	p.Sent = r.Sent - p.sentFrom
 }
 
+// listen counts the time p played by the rule of ListenClock until now,
+// when the report r came.
+func (p *Playback) listen(now time.Time, r Report) {
+	p.clock.Advance(now, r.Position, r.PositionKnown)
+	p.clock.Paused = r.Paused
+	p.Listened = p.clock.Played
+}
+
 // advance counts the time played since the last report, unless paused,
 // up to maxGap.
 func advance(p *Playback, now time.Time) {
@@ -316,6 +341,8 @@ func advance(p *Playback, now time.Time) {
 // since its last report. It is called with t.mu held.
 func (t *Tracker) end(device accounts.ID, p *Playback, now time.Time) Change {
 	advance(p, now)
+	p.clock.Advance(now, 0, false)
+	p.Listened = p.clock.Played
 	p.Ended = now
 	t.ended(device, p)
 	return Change{Kind: Stopped, Playback: *p}

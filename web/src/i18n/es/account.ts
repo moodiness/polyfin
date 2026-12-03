@@ -598,7 +598,7 @@ const account: typeof en = {
     sharedLinksHelp:
       'Comparta una película o un episodio con alguien que no tiene cuenta: lo ve en su navegador mediante un enlace que caduca, y cuenta entre sus reproducciones simultáneas.',
     statisticsHelp:
-      'Lo que ha visto en este servidor: horas, títulos, aplicaciones y dispositivos, y sus reproducciones recientes.',
+      'Lo que ha visto y escuchado en este servidor: horas, títulos, canciones, aplicaciones y dispositivos, y sus reproducciones y escuchas recientes.',
     notificationsHelp:
       'Dónde Polyfin le avisa de los nuevos episodios de las series que sigue, de sus grabaciones y reproducciones, de sus conexiones que se interrumpen, de los bloqueos de su cuenta y de sus inicios de sesión en dispositivos nuevos, le recuerda los programas que eligió, y le envía su resumen semanal y su resumen del mes y del año.',
     devicesHelp:

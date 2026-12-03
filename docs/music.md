@@ -34,7 +34,7 @@ Each catalog row of an addon is a library under **Content › Libraries**: songs
 | `audiobook` | A books library | Audiobooks, with the chapters their stream gives |
 | Podcasts | A music library, as podcasts have no Jellyfin type | Songs |
 
-A [local music folder](#music-folders) is a music library too. Each user can have the songs they play scrobbled to their own Last.fm or ListenBrainz account (see [Music: Last.fm and ListenBrainz](tracking.md#music-last-fm-and-listenbrainz)).
+A [local music folder](#music-folders) is a music library too. Each user can have the songs they play scrobbled to their own Last.fm or ListenBrainz account (see [Music: Last.fm and ListenBrainz](tracking.md#music-last-fm-and-listenbrainz)). The songs listened to are kept for the statistics (see [Listens](statistics.md#listens)).
 
 ### What a row lists
 
@@ -277,7 +277,10 @@ Polyfin decides how to play a track with the app's device profile, as Jellyfin d
 
 **Plays and resume points:**
 
-- Playback reports count plays and mark songs played, without resume points.
+- A song's plays are its listens: it counts one play, is played, and dated when it started, once it played for half its length or 4 minutes, as a scrobble (see [Listens](statistics.md#listens)). A song started and skipped counts none. Songs keep no resume points.
+- A podcast's episode is no listen: it counts a play as it starts and is played past **Marked played after (%)**, as before Polyfin 0.103.0, and is not in the music statistics.
+- Listings of songs sorted by **DatePlayed** or **PlayCount**, kept to the played ones, as the web player's rows of recently and frequently played music ask, list the songs the user played: latest first, or most played first. They read the user's plays in order, never the whole library, for a music library (the songs of its addon or music folder) or for every one. `TotalRecordCount` counts the songs listed and one more while more follow, and `X-Polyfin-Partial-Total` is then `true`: counting every song played would read them all.
+- After the upgrade to Polyfin 0.103.0, the songs of the user data kept before are marked in the background, a batch at a time, and the log says "The songs of the user data kept before are marked" once they all are. A failure is logged once and tried again after a minute, then later each time, up to an hour apart. Until a user's are, their listings of played songs read the library, as before.
 - Audiobooks keep their resume points, with Jellyfin's audiobook thresholds.
 - The activity log records audio playback as Jellyfin does.
 
@@ -286,6 +289,7 @@ Eclipse's video renditions are not used: Jellyfin music apps cannot show a video
 **Compared with Jellyfin**
 
 - Songs have no resume points, as in Jellyfin.
+- Jellyfin counts a song's play as it starts; Polyfin once it was listened to.
 
 API details: [Music playback](jellyfin-api.md#music-playback-for-apps).
 

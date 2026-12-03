@@ -114,9 +114,11 @@ func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playb
 }
 
 // failedStop follows a stop the app reports as failed. As with Jellyfin,
-// the user's data stays as it was and the tracking services hear nothing
-// of it; the playbacks Polyfin follows and the activity log still learn
-// that it stopped. playing is what the device was known to play before.
+// the tracking services hear nothing of it, and the user's data stays as
+// it was, but for a song that played long enough before it failed: the
+// playbacks Polyfin follows, which learn that it stopped as the activity
+// log does, count it a listen (see Listened). playing is what the device
+// was known to play before.
 func (h *Handler) failedStop(ctx context.Context, user accounts.User, device accounts.Device, state playback.PlayState, positionKnown bool,
 	playing playback.NowPlaying) {
 	id, mediaSource := state.Item, state.MediaSourceID
@@ -133,7 +135,7 @@ func (h *Handler) failedStop(ctx context.Context, user accounts.User, device acc
 	if err != nil {
 		return
 	}
-	h.followPlayback(user, device, playbackStopped, state, positionKnown, playing, item)
+	h.followPlayback(user, device, playbackStopped, state, positionKnown, playing, item, item.Runtime)
 	if item.Kind != library.KindChannel && !h.reportedLive(ctx, user, item, mediaSource) {
 		h.recordPlayback(ctx, user, device.DeviceName, playbackStopped, item)
 	}

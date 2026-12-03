@@ -377,14 +377,14 @@ Once a week, Polyfin sends the summary of the 7 days before. It goes at the day 
 
 | Recipients | What it tells |
 |---|---|
-| The server's targets and administrators' own | The server's week: the hours watched and the number of playbacks, the five movies and the five series played longest (from the [playback history](statistics.md)), the new episodes of the series users follow (as the new-episode check found them, see [New episodes](#new-episodes)), the users who joined through an invite link, the files added to the local folders, and the problems **System › Health** found that week. |
-| Every other user's targets | Their own week: their hours watched and playbacks, the movies and series they watched (ten of each at most), and the new episodes of the series they follow. |
+| The server's targets and administrators' own | The server's week: the hours watched and the number of playbacks, the five movies and the five series played longest (from the [playback history](statistics.md)), the time music played and the number of songs listened to, the five artists and the five songs listened to most (from the [listens](statistics.md#listens)), the new episodes of the series users follow (as the new-episode check found them, see [New episodes](#new-episodes)), the users who joined through an invite link, the files added to the local folders, and the problems **System › Health** found that week. |
+| Every other user's targets | Their own week: their hours watched and playbacks, the movies and series they watched (ten of each at most), their music, the artists and songs they listened to most (ten of each at most), and the new episodes of the series they follow. |
 
-A recipient with nothing to tell that week receives nothing. Nothing means no playback and no new episode, and for the server's week, no user who joined, no file added and no problem.
+A recipient with nothing to tell that week receives nothing. Nothing means no playback, no listen and no new episode, and for the server's week, no user who joined, no file added and no problem.
 
 The title is "The week on Home" for the server's week, and "Your week on Home" for a user's, Home being the server name. Each kind receives it in its own form:
 
-- Discord, ntfy, Telegram, Gotify and Pushover receive a short text with the key figures, one per line. For example: "Week of October 3 to 10.", "12.5 hours watched, 42 playbacks.", "Movies: Example Movie, Other Movie.", "New user: sam.". It links to **System › Statistics**, or to the user's statistics in **My account**.
+- Discord, ntfy, Telegram, Gotify and Pushover receive a short text with the key figures, one per line. For example: "Week of October 3 to 10.", "12.5 hours watched, 42 playbacks.", "6.2 hours of music, 104 listens.", "Movies: Example Movie, Other Movie.", "Artists: Example Band, Other Singer.", "New user: sam.". It links to **System › Statistics**, or to the user's statistics in **My account**.
 - An email holds the whole summary, each title linking to its page in the [web player](web-client.md) (see [Messages for each kind](webhook-reference.md#messages-for-each-kind)).
 - A webhook receives the figures as JSON (see [The weekly summary event](webhook-reference.md#the-weekly-summary-event)).
 
@@ -404,7 +404,7 @@ A new target has the weekly summary chosen: it is one message a week. Targets sa
 On the 1st of each month, at the hour of the weekly summary (9:00 by default), Polyfin sends the review of the month that ended. The month runs from its 1st at 0:00 until the 1st of the next at 0:00, in the server's time zone.
 
 - It tells what the [weekly summary](#weekly-summary) tells, over the month.
-- Its lists are as long as the weekly summary's: five movies and five series for the server, ten of each for a user, the first 20 new episodes, the first ten titles added to the local folders.
+- Its lists are as long as the weekly summary's: five movies, five series, five artists and five songs for the server, ten of each for a user, the first 20 new episodes, the first ten titles added to the local folders.
 - The title is "The month on Home" for the server's month, and "Your month on Home" for a user's.
 - The short text starts with "Month of September 2026.".
 - A recipient with nothing to tell that month receives nothing.
@@ -417,14 +417,14 @@ On January 1st, at the same hour, Polyfin sends the review of the year that ende
 
 | Recipients | What it tells |
 |---|---|
-| The server's targets and administrators' own | The server's year: the hours watched and the number of playbacks, the ten movies and the ten series played longest, the month with the most hours, the users who joined through an invite link, and the files added to the local folders. |
-| Every other user's targets | Their own year: their hours watched and playbacks, the ten movies and the ten series they played longest, and their month with the most hours. |
+| The server's targets and administrators' own | The server's year: the hours watched and the number of playbacks, the ten movies and the ten series played longest, the month with the most hours watched, its music with the ten artists and the ten songs listened to most, the users who joined through an invite link, and the files added to the local folders. |
+| Every other user's targets | Their own year: their hours watched and playbacks, the ten movies and the ten series they played longest, their month with the most hours watched, and their music with the ten artists and ten songs they listened to most. |
 
 - The title is "The year on Home" for the server's year, and "Your year on Home" for a user's.
 - The short text starts with "Year 2026.", then the hours watched, and "Most watched month: March, 41.5 hours.".
 - A recipient with nothing to tell that year receives nothing.
 
-The year counts the playbacks the [playback history](statistics.md) still keeps. **Days to keep playback history** is 365 by default, so a year in review sent after January 1st misses as many days at the start of the year. With fewer days kept, its first months are missing.
+The year counts the playbacks and listens the [playback history](statistics.md) still keeps. **Days to keep playback history** is 365 by default, so a year in review sent after January 1st misses as many days at the start of the year. With fewer days kept, its first months are missing.
 
 A new target has the year in review chosen. So does every target that had the weekly summary chosen when Polyfin added the year in review. It is an event of its own: unchosen, the target keeps its weekly summary or month in review.
 
@@ -486,13 +486,13 @@ A Jellyfin target chooses the plugin's notification types in its **Events**. A n
 | `PlaybackStart` | A playback starts (see [Playbacks](#playbacks)). | The targets of the user who plays, and the server's. |
 | `PlaybackProgress` | A playback reports its position, pauses or resumes. | The same. |
 | `PlaybackStop` | A playback stops, or its app stopped reporting it for five minutes. | The same. |
-| `UserDataSaved` | A user's data for a title is saved: marked played or unplayed, favorite or not, liked or rated, sent by an app as it is, or the position a playback reports. | The targets of the user, and the server's. |
+| `UserDataSaved` | A user's data for a title is saved: marked played or unplayed, favorite or not, liked or rated, sent by an app as it is, or the position a playback reports. A song sends it once per listen, as the listen counts (`SaveReason` `PlaybackFinished`, see [Listens](statistics.md#listens)), and none for its start, its positions or its stop. | The targets of the user, and the server's. |
 | `UserLockedOut` | Wrong passwords blocked an account (see [Blocked accounts](#blocked-accounts)). | The server's targets and administrators' own, and the targets of the user whose account it is. |
 
 Positions are frequent, so they are paced:
 
 - `PlaybackProgress` is sent at most every 30 seconds per playback, counted from its start. A pause or a resumption is sent at once, and counts as a position.
-- `UserDataSaved` for a position a playback reports is sent at most every 30 seconds per user and title, counted from the playback's start. Its start, its stop and every other save are sent at once.
+- `UserDataSaved` for a position a playback reports is sent at most every 30 seconds per user and title, counted from the playback's start. Its start, its stop and every other save are sent at once. Songs send none for their positions: only their listens.
 - A played mark of a season or a series saves each of its episodes, and sends one `UserDataSaved` per episode, as Jellyfin does.
 
 ### Titles added to local folders

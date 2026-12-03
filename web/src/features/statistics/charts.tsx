@@ -1,9 +1,9 @@
 import { useId, useRef, useState } from 'react'
 import { CaretDownIcon } from '@phosphor-icons/react'
-import type { MethodGroup } from '@/api'
+import type { MethodGroup, Statistics } from '@/api'
 import { formatHour, formatSpan } from '@/format'
 import { useI18n } from '@/i18n'
-import { useScrollFade } from '@/ui'
+import { cx, useScrollFade } from '@/ui'
 
 /**
  * The colors of a chart's series (users, play methods), in order: the `series` tokens, hues apart
@@ -122,6 +122,46 @@ export type TimeColumn = {
   played: number
 }
 
+/** A local date as YYYY-MM-DD, as the server names days in the browser's time zone. */
+function dayKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * Every day of the period, or every month since the first playback or listen, with what each user
+ * played in it: days without any show as empty columns.
+ */
+export function timeColumns(
+  statistics: Pick<Statistics, 'unit' | 'since' | 'buckets'>,
+  colors: Map<string, number>,
+  language: string,
+): TimeColumn[] {
+  const monthly = statistics.unit === 'month'
+  const format = new Intl.DateTimeFormat(
+    language,
+    monthly ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' },
+  )
+  const byKey = new Map(statistics.buckets.map((bucket) => [bucket.start, bucket]))
+  const first = statistics.since
+    ? new Date(statistics.since)
+    : new Date(`${statistics.buckets[0]?.start ?? dayKey(new Date())}T00:00:00`)
+  const day = new Date(first.getFullYear(), first.getMonth(), monthly ? 1 : first.getDate())
+  const columns: TimeColumn[] = []
+  for (const end = new Date(); day <= end;) {
+    const key = dayKey(day)
+    const bucket = byKey.get(key)
+    columns.push({
+      key,
+      label: format.format(day),
+      played: bucket?.played ?? 0,
+      parts: (bucket?.users ?? []).map((u) => ({ index: colors.get(u.id) ?? 0, played: u.played })),
+    })
+    if (monthly) day.setMonth(day.getMonth() + 1)
+    else day.setDate(day.getDate() + 1)
+  }
+  return columns
+}
+
 /** Hours watched per day or month: one column each, stacked by user. */
 export function TimeChart({ columns, label }: { columns: readonly TimeColumn[]; label: string }) {
   const { language, t } = useI18n()
@@ -130,7 +170,14 @@ export function TimeChart({ columns, label }: { columns: readonly TimeColumn[]; 
     columns.length > 1 ? [0, Math.floor((columns.length - 1) / 2), columns.length - 1] : [0]
   return (
     <figure aria-label={label} className={tile}>
-      <div className="flex h-48 items-end gap-[0.1875rem] max-md:h-40 max-md:gap-px" role="list">
+      {/* A year's days leave no room for gaps on a phone: the columns then touch. */}
+      <div
+        className={cx(
+          'flex h-48 items-end max-md:h-40',
+          columns.length > 90 ? 'gap-0' : 'gap-[0.1875rem] max-md:gap-px',
+        )}
+        role="list"
+      >
         {columns.map((column) => {
           const text = t.statistics.bar(column.label, formatSpan(column.played, language))
           return (

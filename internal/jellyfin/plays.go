@@ -2,12 +2,15 @@ package jellyfin
 
 import (
 	"cmp"
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/plays"
+	"github.com/moodiness/polyfin/internal/userdata"
 )
 
 // refusePlay answers a PlaybackInfo that plays nothing with code, as
@@ -61,10 +64,10 @@ var playsReports = map[playbackEvent]int{
 }
 
 // followPlayback tells the playbacks Polyfin follows (see Options.Plays)
-// of a report about item. playing is what the device was known to play
-// before it.
+// of a report about item, whose length is runtime for a song. playing is
+// what the device was known to play before it.
 func (h *Handler) followPlayback(user accounts.User, device accounts.Device, event playbackEvent, state playback.PlayState, positionKnown bool,
-	playing playback.NowPlaying, item library.Item) {
+	playing playback.NowPlaying, item library.Item, runtime time.Duration) {
 	if h.Plays == nil {
 		return
 	}
@@ -81,7 +84,7 @@ func (h *Handler) followPlayback(user accounts.User, device accounts.Device, eve
 		UserName:      user.Name,
 		App:           device.Client,
 		DeviceName:    device.DeviceName,
-		Title:         playedTitle(item),
+		Title:         playedTitleOf(item, runtime),
 		Position:      state.Position,
 		PositionKnown: positionKnown,
 		Paused:        state.Paused,
@@ -126,8 +129,13 @@ func (h *Handler) playMethod(state playback.PlayState) (string, plays.Converted)
 	return method, converted
 }
 
-// playedTitle describes item for the playbacks Polyfin follows.
-func playedTitle(item library.Item) plays.Title {
+// playedTitle describes item for the playbacks Polyfin follows; a song
+// lasts its item's runtime.
+func playedTitle(item library.Item) plays.Title { return playedTitleOf(item, item.Runtime) }
+
+// playedTitleOf is playedTitle for a song that lasts runtime, the length
+// its playback tells.
+func playedTitleOf(item library.Item, runtime time.Duration) plays.Title {
 	t := plays.Title{Item: item.ID, Name: item.Name}
 	switch item.Kind {
 	case library.KindMovie:
@@ -146,6 +154,10 @@ func playedTitle(item library.Item) plays.Title {
 		t.Kind = plays.Replay
 	case library.KindTrack:
 		t.Kind = plays.Song
+		t.Length, t.AlbumID, t.Album, t.Podcast = runtime, item.AlbumID, item.Album, item.Podcast
+		for _, a := range item.Artists {
+			t.Artists = append(t.Artists, plays.Artist{ID: a.ID, Name: a.Name})
+		}
 	case library.KindAudiobook:
 		t.Kind = plays.Audiobook
 	}
@@ -159,4 +171,34 @@ func playedTitle(item library.Item) plays.Title {
 		t.Artist = item.AlbumArtists[0].Name
 	}
 	return t
+}
+
+// listenedTo reports whether item's plays are its listens (see Listened):
+// a song, not a podcast's episode, whose user data follows its reports as
+// before.
+func listenedTo(item library.Item) bool {
+	return item.Kind == library.KindTrack && !item.Podcast
+}
+
+// Listened counts a listen of a song (see plays.ListenOf) in its user's
+// data, as Jellyfin apps read it: one more play, played, dated when the
+// listen started. The user's apps are told, as of a stop.
+func (h *Handler) Listened(ctx context.Context, l plays.Listen) {
+	ctx = context.WithoutCancel(ctx)
+	saved, err := h.UserData.Change(ctx, l.User, []userdata.Item{{ID: l.Song, Song: true}}, func(d *userdata.Data) { d.Listen(l.Started) })
+	if err != nil {
+		h.Logger.Warn("A listen could not be counted", "error", err)
+		return
+	}
+	user, err := h.Accounts.User(ctx, l.User)
+	if err != nil {
+		return
+	}
+	item, err := h.Library.Item(ctx, user, l.Song)
+	if err != nil {
+		// The song is no longer the user's: no app shows it.
+		return
+	}
+	h.userDataChanged(user, []library.Item{item})
+	h.userDataSaved(user, []library.Item{item}, saved, userdata.SavedPlaybackFinished)
 }

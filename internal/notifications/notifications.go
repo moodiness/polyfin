@@ -297,11 +297,12 @@ type UserData interface {
 	DroppedSeries(ctx context.Context, user accounts.ID) (map[accounts.ID]bool, error)
 }
 
-// History sums the playbacks of a week, a month or a year for the
-// summaries; plays.History is one.
+// History sums the playbacks and the listens of a week, a month or a year
+// for the summaries; plays.History is one.
 type History interface {
 	Summary(ctx context.Context, f plays.Filter, top int) (plays.Summary, error)
 	Totals(ctx context.Context, f plays.Filter, bounds []time.Time) ([]plays.Total, error)
+	MusicSummary(ctx context.Context, f plays.Filter, top int) (plays.MusicSummary, error)
 }
 
 // LocalFiles lists the titles files were added for to the local folders,

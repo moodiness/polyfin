@@ -4,7 +4,9 @@ const statistics: typeof en = {
   statistics: {
     title: 'Estatísticas',
     description:
-      'Como o servidor é usado: horas assistidas, os títulos, aplicativos e dispositivos, e como os vídeos chegam aos aplicativos. Músicas e audiolivros não são contados.',
+      'Como o servidor é usado: horas assistidas e ouvidas, os títulos, músicas, aplicativos e dispositivos, e como os vídeos chegam aos aplicativos. Audiolivros não são contados.',
+    shown: 'Mostrar',
+    shownNames: { video: 'Vídeos', music: 'Música' },
     period: 'Período',
     periods: { '7d': '7 dias', '30d': '30 dias', year: 'Ano', all: 'Tudo' },
     user: 'Usuário',
@@ -15,9 +17,13 @@ const statistics: typeof en = {
       own: 'O histórico de reprodução está desativado neste servidor: novas reproduções não são contadas.',
     },
     openSettings: 'Abrir Configurações › Reprodução',
-    empty: 'Nenhuma reprodução neste período',
-    emptyHint:
-      'Vídeos reproduzidos por pelo menos 10 segundos em um aplicativo Jellyfin aparecem aqui assim que são interrompidos.',
+    empty: { video: 'Nenhuma reprodução neste período', music: 'Nenhuma audição neste período' },
+    emptyHint: {
+      video:
+        'Vídeos reproduzidos por pelo menos 10 segundos em um aplicativo Jellyfin aparecem aqui assim que são interrompidos.',
+      music:
+        'Uma música conta depois de tocar metade da sua duração ou 4 minutos, como nos scrobbles. As músicas ouvidas aparecem aqui assim que são interrompidas.',
+    },
     figures: {
       played: 'Horas assistidas',
       plays: 'Reproduções',
@@ -67,6 +73,22 @@ const statistics: typeof en = {
     webBrowser: 'Navegador web',
     showMore: 'Mostrar mais',
     loadingMore: 'Carregando…',
+    music: {
+      figures: { played: 'Horas ouvidas', listens: 'Audições' },
+      perDay: 'Horas ouvidas por dia',
+      perMonth: 'Horas ouvidas por mês',
+      perUser: 'Horas ouvidas por usuário',
+      artists: 'Artistas mais ouvidos',
+      albums: 'Álbuns mais ouvidos',
+      songs: 'Músicas mais ouvidas',
+      hours: 'Quando a música toca',
+      hoursHelp:
+        'Horas ouvidas em cada hora da semana, no seu fuso horário. Cada música conta na hora em que começou.',
+      listens: (count: number) => (count <= 1 ? `${count} audição` : `${count} audições`),
+      history: 'Audições recentes',
+      historyEmpty: 'Nenhuma audição neste período.',
+      columns: { played: 'Ouvido' },
+    },
   },
 }
 

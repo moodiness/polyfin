@@ -604,7 +604,7 @@ const account: typeof en = {
     sharedLinksHelp:
       'Partagez un film ou un épisode avec quelqu’un qui n’a pas de compte\u202f: il le regarde dans son navigateur grâce à un lien qui expire, et compte parmi vos lectures simultanées.',
     statisticsHelp:
-      'Ce que vous avez regardé sur ce serveur\u202f: heures, titres, applis et appareils, et vos lectures récentes.',
+      'Ce que vous avez regardé et écouté sur ce serveur\u202f: heures, titres, morceaux, applis et appareils, et vos lectures et écoutes récentes.',
     notificationsHelp:
       'Où Polyfin vous signale les nouveaux épisodes des séries que vous suivez, vos enregistrements et vos lectures, vos connexions qui s’arrêtent, les blocages de votre compte et les nouveaux appareils où il se connecte, vous rappelle les émissions que vous avez choisies, et vous envoie le résumé de votre semaine et le bilan de votre mois et de votre année.',
     devicesHelp:

@@ -593,7 +593,7 @@ const account: typeof en = {
     sharedLinksHelp:
       'Condividi un film o un episodio con qualcuno che non ha un account: lo guarda nel suo browser tramite un link che scade, e conta subito tra le tue riproduzioni.',
     statisticsHelp:
-      'Cosa hai guardato su questo server: ore, titoli, applicazioni e dispositivi, e le tue riproduzioni recenti.',
+      'Cosa hai guardato e ascoltato su questo server: ore, titoli, brani, applicazioni e dispositivi, e le tue riproduzioni e i tuoi ascolti recenti.',
     notificationsHelp:
       'Dove Polyfin ti avvisa dei nuovi episodi delle serie TV che segui, delle tue registrazioni e riproduzioni, delle tue connessioni che si interrompono, dei blocchi del tuo account e dei suoi accessi da nuovi dispositivi, ti ricorda i programmi che hai scelto e ti invia il tuo riepilogo settimanale, il mese in sintesi e l’anno in sintesi.',
     devicesHelp:

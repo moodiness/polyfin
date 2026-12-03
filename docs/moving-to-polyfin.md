@@ -63,7 +63,7 @@ For a new account, **Keep this password in Polyfin** keeps that password, so the
 | Server collections, with **Collections** | Collections every user sees, with the titles found. |
 | Each user's video playlists, with **Playlists** | That user's playlists, in order, with the titles found. |
 
-Nothing else comes over: user limits and settings, profile pictures, music, books and Live TV.
+Nothing else comes over: user limits and settings, profile pictures, music, books and Live TV. Song plays do not come over either: the server keeps a play count and a date per song, not each listen, and Polyfin's music history starts with the songs listened to in Polyfin (see [Listens](statistics.md#listens)).
 
 ### Ratings, collections and playlists
 

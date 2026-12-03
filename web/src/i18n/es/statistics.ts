@@ -4,7 +4,9 @@ const statistics: typeof en = {
   statistics: {
     title: 'Estadísticas',
     description:
-      'Cómo se usa el servidor: horas vistas, los títulos, aplicaciones y dispositivos, y cómo llegan los vídeos a las aplicaciones. No se cuentan las canciones ni los audiolibros.',
+      'Cómo se usa el servidor: horas vistas y escuchadas, los títulos, canciones, aplicaciones y dispositivos, y cómo llegan los vídeos a las aplicaciones. No se cuentan los audiolibros.',
+    shown: 'Mostrar',
+    shownNames: { video: 'Vídeos', music: 'Música' },
     period: 'Periodo',
     periods: { '7d': '7 días', '30d': '30 días', year: 'Año', all: 'Todo' },
     user: 'Usuario',
@@ -16,9 +18,16 @@ const statistics: typeof en = {
       own: 'El historial de reproducción está desactivado en este servidor: no se cuentan las nuevas reproducciones.',
     },
     openSettings: 'Abrir Ajustes › Reproducción',
-    empty: 'No hay reproducciones en este periodo',
-    emptyHint:
-      'Los vídeos reproducidos durante al menos 10 segundos en una aplicación de Jellyfin aparecen aquí cuando se detienen.',
+    empty: {
+      video: 'No hay reproducciones en este periodo',
+      music: 'No hay escuchas en este periodo',
+    },
+    emptyHint: {
+      video:
+        'Los vídeos reproducidos durante al menos 10 segundos en una aplicación de Jellyfin aparecen aquí cuando se detienen.',
+      music:
+        'Una canción cuenta una vez reproducida la mitad de su duración o 4 minutos, como para los scrobbles. Las canciones escuchadas aparecen aquí cuando se detienen.',
+    },
     figures: {
       played: 'Horas vistas',
       plays: 'Reproducciones',
@@ -68,6 +77,22 @@ const statistics: typeof en = {
     webBrowser: 'Navegador web',
     showMore: 'Mostrar más',
     loadingMore: 'Cargando…',
+    music: {
+      figures: { played: 'Horas escuchadas', listens: 'Escuchas' },
+      perDay: 'Horas escuchadas por día',
+      perMonth: 'Horas escuchadas por mes',
+      perUser: 'Horas escuchadas por usuario',
+      artists: 'Artistas más escuchados',
+      albums: 'Álbumes más escuchados',
+      songs: 'Canciones más escuchadas',
+      hours: 'Cuándo suena la música',
+      hoursHelp:
+        'Horas escuchadas en cada hora de la semana, en su zona horaria. Cada canción cuenta en la hora en que empezó.',
+      listens: (count: number) => (count === 1 ? '1 escucha' : `${count} escuchas`),
+      history: 'Escuchas recientes',
+      historyEmpty: 'No hay escuchas en este periodo.',
+      columns: { played: 'Escuchado' },
+    },
   },
 }
 

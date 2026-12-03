@@ -6841,9 +6841,96 @@ export function fetchHistory(
   return request<HistoryPage>('GET', `${playbacksBase(scope)}/history?${params}`, undefined, signal)
 }
 
-/** The address of the CSV of the playbacks of a period. */
+/** The address of the CSV of the playbacks and listens of a period. */
 export const historyExportUrl = (scope: StatisticsScope, query: PlaybacksQuery) =>
   `${apiBase}${playbacksBase(scope)}/history/export?${playbacksParams(query)}`
+
+/**
+ * A song, an album or an artist of the music statistics, by its latest name, with a detail (a
+ * song's artists, an album's artist). Times are in seconds.
+ */
+export type RankedMusic = {
+  id: string
+  name: string
+  detail: string
+  listens: number
+  users: number
+  played: number
+}
+
+/**
+ * The listens of a period, summed. A song counts as listened to once it played for half its length
+ * or 4 minutes. Times are in seconds; buckets and `hours` are as in `Statistics`, each listen
+ * counting in the hour it started. Users' `plays` are their listens.
+ */
+export type MusicStatistics = {
+  period: StatisticsPeriod
+  since: string | null
+  unit: 'day' | 'month'
+  listens: number
+  played: number
+  users: { id: string; name: string; plays: number; played: number }[]
+  buckets: { start: string; played: number; users: { id: string; played: number }[] }[]
+  songs: RankedMusic[]
+  albums: RankedMusic[]
+  artists: RankedMusic[]
+  hours: number[]
+  historyEnabled: boolean
+  historyDays: number
+}
+
+/** A listen of the history, as its song was called then. Times are in seconds. */
+export type Listen = {
+  id: number
+  user: { id: string; name: string }
+  song: { id: string; name: string }
+  album: { id: string; name: string } | null
+  /** An artist without an item has an empty id. */
+  artists: { id: string; name: string }[]
+  app: string
+  device: string
+  startedAt: string
+  endedAt: string
+  played: number
+  /** Whether its song opens in the web player for the reader: served, and the song reached. */
+  linked: boolean
+}
+
+export type ListensPage = { items: Listen[]; total: number }
+
+/** The music statistics of a period, by the browser's time zone. */
+export function fetchMusicStatistics(
+  scope: StatisticsScope,
+  query: PlaybacksQuery,
+  signal?: AbortSignal,
+) {
+  const params = playbacksParams(query)
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  if (timeZone) params.set('timeZone', timeZone)
+  return request<MusicStatistics>(
+    'GET',
+    `${playbacksBase(scope)}/statistics/music?${params}`,
+    undefined,
+    signal,
+  )
+}
+
+/** The listens of a period, the latest first: `limit` (1 to 100) from `start`. */
+export function fetchListens(
+  scope: StatisticsScope,
+  query: PlaybacksQuery & { limit: number; start?: number },
+  signal?: AbortSignal,
+) {
+  const params = playbacksParams(query)
+  params.set('limit', String(query.limit))
+  if (query.start) params.set('start', String(query.start))
+  return request<ListensPage>(
+    'GET',
+    `${playbacksBase(scope)}/history/music?${params}`,
+    undefined,
+    signal,
+  )
+}
 
 /** A POLYFIN_ environment variable; `value` is empty when `hidden`, and the default when not `set`. */
 export type Variable = {
@@ -7012,6 +7099,10 @@ export const queryKeys = {
     ['statistics', scope, query] as const,
   history: (scope: StatisticsScope, query: PlaybacksQuery & { start: number }) =>
     ['history', scope, query] as const,
+  musicStatistics: (scope: StatisticsScope, query: PlaybacksQuery) =>
+    ['musicStatistics', scope, query] as const,
+  listens: (scope: StatisticsScope, query: PlaybacksQuery & { start: number }) =>
+    ['listens', scope, query] as const,
 }
 
 /**

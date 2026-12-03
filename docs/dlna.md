@@ -169,7 +169,7 @@ Devices never send `X-Forwarded-For`, `X-Real-IP` or `Forwarded`.
 ## Limits
 
 - **Resume points:** devices send no position. Resume points are neither set nor offered, so playback always starts at the beginning, unless the device jumps.
-- **Played marks:** a title counts as played once the device has read past **Marked played after (%)** of it. Marking is off unless **Mark played what DLNA devices play** is on, as devices read ahead and a title can be marked early.
+- **Played marks:** a title counts as played once the device has read past **Marked played after (%)** of it. Marking is off unless **Mark played what DLNA devices play** is on, as devices read ahead and a title can be marked early. Songs are never marked: their plays are their listens (see [Listens](statistics.md#listens)), which a DLNA playback counts as an app's does.
 
   | Played as | What counts |
   |---|---|

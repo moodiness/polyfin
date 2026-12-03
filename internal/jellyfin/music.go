@@ -214,6 +214,65 @@ func guidsOf(r *http.Request, names ...string) []accounts.ID {
 	return ids
 }
 
+// playedMusicListing answers the listings of the songs a user played,
+// sorted by DatePlayed or PlayCount, as the web player's rows of recently
+// and frequently played music ask: songs only, kept to the played ones,
+// of a music library or of every one. They are read from the user's data
+// in order (see library.Service.PlayedSongs), not from the library, which
+// an addon's catalog cannot list whole. It reports whether it answered.
+func (h *Handler) playedMusicListing(w http.ResponseWriter, r *http.Request, user accounts.User, parent accounts.ID, hasParent bool,
+	start, limit int) bool {
+	kinds, onlyMusic := requestedMusicKinds(r)
+	recursive, _ := boolQuery(r, "recursive")
+	sorts := listQuery(r, "sortBy")
+	f, _ := stateFilterOf(r)
+	names, _ := nameFilterOf(r)
+	if !onlyMusic || !slices.Equal(kinds, []library.Kind{library.KindTrack}) || !recursive || len(sorts) == 0 ||
+		f != (stateFilter{played: true}) || names.requested() || len(guidsOf(r, "artistIds", "albumArtistIds", "contributingArtistIds", "albumIds")) > 0 ||
+		query(r, "nameStartsWith") != "" || query(r, "nameLessThan") != "" || query(r, "nameStartsWithOrGreater") != "" {
+		return false
+	}
+	byCount := strings.EqualFold(sorts[0], "PlayCount")
+	if !byCount && !strings.EqualFold(sorts[0], "DatePlayed") {
+		return false
+	}
+	// Jellyfin apps ask for the latest and the most played first.
+	if orders := listQuery(r, "sortOrder"); len(orders) > 0 && !strings.EqualFold(orders[0], "Descending") {
+		return false
+	}
+	if !hasParent {
+		parent = accounts.ID{}
+	}
+	if limit <= 0 || limit > maxPlayedSongs {
+		limit = maxPlayedSongs
+	}
+	// One song more tells whether the page is the last: the count of every
+	// song played would read them all.
+	items, ok, err := h.Library.PlayedSongs(r.Context(), user, parent, byCount, start, limit+1)
+	if err != nil {
+		h.internalError(w, r, err)
+		return true
+	}
+	if !ok {
+		return false
+	}
+	total := max(start, 0) + len(items)
+	if len(items) > limit {
+		w.Header().Set(partialTotalHeader, "true")
+	}
+	items = items[:min(len(items), limit)]
+	state, err := h.userState(r.Context(), user, items)
+	if err != nil {
+		h.internalError(w, r, err)
+		return true
+	}
+	writeJSON(w, http.StatusOK, QueryResult{Items: h.listDtos(r, user, items, requestedFields(r), state), TotalRecordCount: total, StartIndex: start})
+	return true
+}
+
+// maxPlayedSongs bounds a page of the songs a user played.
+const maxPlayedSongs = 200
+
 // musicListing answers the listings of music: a music library's, an
 // album's, an artist's or a playlist's children, the tracks or albums of
 // artists and albums named, or, without a folder, the music of every music
