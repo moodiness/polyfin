@@ -1,10 +1,4 @@
-import {
-  CheckIcon,
-  CopyIcon,
-  DownloadSimpleIcon,
-  PlusIcon,
-  PuzzlePieceIcon,
-} from '@phosphor-icons/react'
+import { CopyIcon, DownloadSimpleIcon, PlusIcon, PuzzlePieceIcon } from '@phosphor-icons/react'
 import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import {
@@ -136,25 +130,31 @@ function NewLinkModal({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * The addon's address of a link just made, to copy, and Install in Stremio when the address is
- * https://; else what Stremio apps need. The server gives the address this one time only.
+ * The addon's addresses of a link just made, to copy: the one for Stremio apps, with Install in
+ * Stremio when the address is https://; the one for Nuvio apps, without the rows of collections
+ * they cannot open, with Install in Nuvio; and the collections Nuvio apps import. Else what Stremio
+ * apps need. The server gives the addresses this one time only.
  */
 function NewLink({ link, onClose }: { link: NewStremioLink; onClose: () => void }) {
   const { t } = useI18n()
   const text = t.stremioLinks
-  // The address is at the server's root, beside the admin app.
-  const address =
-    link.manifestUrl ?? `${window.location.origin}/stremio/${link.token}/manifest.json`
+  // The addresses are at the server's root, beside the admin app.
+  const root = `${window.location.origin}/stremio/${link.token}`
+  const address = link.manifestUrl ?? `${root}/manifest.json`
+  const nuvio = link.nuvioManifestUrl ?? `${root}/nuvio/manifest.json`
+  const collections = link.nuvioCollectionsUrl ?? `${root}/nuvio-collections.json`
   const secure = address.startsWith('https://')
   const install =
     link.installUrl ?? (secure ? `stremio://${address.slice('https://'.length)}` : null)
+  const nuvioInstall =
+    link.nuvioInstallUrl ?? (secure ? `nuvio://${nuvio.slice('https://'.length)}` : null)
   const [copied, setCopied] = useState(false)
   const [failed, setFailed] = useState(false)
 
-  async function copy() {
+  async function copy(value: string) {
     try {
       // The clipboard is missing outside secure contexts, such as plain http on a local network.
-      await navigator.clipboard.writeText(address)
+      await navigator.clipboard.writeText(value)
       setCopied(true)
       setFailed(false)
     } catch {
@@ -174,27 +174,27 @@ function NewLink({ link, onClose }: { link: NewStremioLink; onClose: () => void 
         <Notice tone="warn" live>
           {text.createdNotice}
         </Notice>
-        <div className="space-y-1.5">
-          <p className="text-small font-semibold text-ink">{text.address}</p>
-          <code className="block rounded-field bg-s2 px-4 py-2.5 font-mono text-control break-all text-ink select-all">
-            {address}
-          </code>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" icon={copied ? CheckIcon : CopyIcon} onClick={() => void copy()}>
-              {text.copy}
-            </Button>
-            {install !== null && (
-              <ExternalButtonLink
-                size="sm"
-                variant="primary"
-                icon={DownloadSimpleIcon}
-                href={install}
-              >
-                {text.install}
-              </ExternalButtonLink>
-            )}
-          </div>
-        </div>
+        <Address
+          label={text.address}
+          value={address}
+          install={install}
+          installLabel={text.install}
+          onCopy={copy}
+        />
+        <Address
+          label={text.nuvioAddress}
+          help={text.nuvioHelp}
+          value={nuvio}
+          install={nuvioInstall}
+          installLabel={text.nuvioInstall}
+          onCopy={copy}
+        />
+        <Address
+          label={text.collectionsAddress}
+          help={text.collectionsHelp}
+          value={collections}
+          onCopy={copy}
+        />
         {!secure && <Notice tone="info">{text.https}</Notice>}
         <div aria-live="polite">
           {copied && !failed && <Notice tone="ok">{text.copied}</Notice>}
@@ -202,5 +202,48 @@ function NewLink({ link, onClose }: { link: NewStremioLink; onClose: () => void 
         </div>
       </div>
     </Modal>
+  )
+}
+
+/** An address of a link just made, with its help, Copy the address and its install link. */
+function Address({
+  label,
+  help,
+  value,
+  install,
+  installLabel,
+  onCopy,
+}: {
+  label: string
+  help?: string
+  value: string
+  install?: string | null
+  installLabel?: string
+  onCopy: (value: string) => Promise<void>
+}) {
+  const { t } = useI18n()
+  return (
+    <div className="space-y-1.5">
+      <p className="text-small font-semibold text-ink">{label}</p>
+      {help && <p className="text-small text-ink-3">{help}</p>}
+      <code className="block rounded-field bg-s2 px-4 py-2.5 font-mono text-control break-all text-ink select-all">
+        {value}
+      </code>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          icon={CopyIcon}
+          aria-label={`${t.stremioLinks.copy} (${label})`}
+          onClick={() => void onCopy(value)}
+        >
+          {t.stremioLinks.copy}
+        </Button>
+        {install && (
+          <ExternalButtonLink size="sm" variant="primary" icon={DownloadSimpleIcon} href={install}>
+            {installLabel}
+          </ExternalButtonLink>
+        )}
+      </div>
+    </div>
   )
 }

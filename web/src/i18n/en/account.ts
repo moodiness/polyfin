@@ -907,9 +907,16 @@ const account = {
     createdTitle: 'Link created',
     createdNotice:
       'Install this addon in the app. Anyone with its address can browse and play your titles until you revoke the link. Copy it now: it is shown this once.',
-    address: 'Addon address',
+    address: 'Addon address for Stremio apps',
     copy: 'Copy the address',
     install: 'Install in Stremio',
+    nuvioAddress: 'Addon address for Nuvio apps',
+    nuvioHelp:
+      'Nuvio apps install this address: the same addon, without the rows of collections they cannot open.',
+    nuvioInstall: 'Install in Nuvio',
+    collectionsAddress: 'Collections for Nuvio apps',
+    collectionsHelp:
+      'Nuvio apps show the collections they import as rows of folders. Nuvio TV imports this address; on Nuvio Mobile, open it in a browser and paste what it shows, which replaces the app’s collections.',
     https:
       'Stremio apps install an addon only from an https:// address, unless they run on this server’s own machine. Ask an administrator for an https:// Public address, or, in an app on this server’s machine, use this address with 127.0.0.1 as its host.',
     copied: 'Address copied.',

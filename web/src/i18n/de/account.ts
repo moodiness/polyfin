@@ -917,9 +917,16 @@ const account: typeof en = {
     createdTitle: 'Link erstellt',
     createdNotice:
       'Installiere dieses Add-on in der App. Wer seine Adresse hat, kann deine Titel durchsuchen und abspielen, bis du den Link widerrufst. Kopiere sie jetzt: Sie wird nur dieses eine Mal angezeigt.',
-    address: 'Adresse des Add-ons',
+    address: 'Adresse des Add-ons für Stremio-Apps',
     copy: 'Adresse kopieren',
     install: 'In Stremio installieren',
+    nuvioAddress: 'Adresse des Add-ons für Nuvio-Apps',
+    nuvioHelp:
+      'Nuvio-Apps installieren diese Adresse: dasselbe Add-on, ohne die Reihen von Sammlungen, die sie nicht öffnen können.',
+    nuvioInstall: 'In Nuvio installieren',
+    collectionsAddress: 'Sammlungen für Nuvio-Apps',
+    collectionsHelp:
+      'Nuvio-Apps zeigen die Sammlungen, die sie importieren, als Reihen von Ordnern. Nuvio TV importiert diese Adresse; in Nuvio Mobile öffnest du sie in einem Browser und fügst ein, was sie zeigt, was die Sammlungen der App ersetzt.',
     https:
       'Stremio-Apps installieren ein Add-on nur von einer https://-Adresse, außer sie laufen auf dem Rechner dieses Servers. Bitte einen Administrator um eine öffentliche https://-Adresse, oder nutze in einer App auf dem Rechner dieses Servers diese Adresse mit 127.0.0.1 als Host.',
     copied: 'Adresse kopiert.',

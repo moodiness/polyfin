@@ -57,7 +57,10 @@ import (
 //	                                               a version;
 //	GET /stremio/{token}/channels/{id}.ts          a channel's stream;
 //	GET /stremio/{token}/nuvio-collections.json    the collections, as
-//	                                               Nuvio apps import them.
+//	                                               Nuvio apps import them;
+//	GET /stremio/{token}/nuvio/...                 the same routes, for
+//	                                               Nuvio apps (see
+//	                                               stremioNuvioPath).
 //
 // The addon lists, describes and streams what the user's Jellyfin apps
 // get (see library's stremiooutput.go): the movies and series of their
@@ -163,7 +166,7 @@ func (h *Handler) StremioAddon() http.Handler {
 	mux.HandleFunc("GET /stremio/{token}/subtitles/{item}/{version}/{file}", h.stremioSubtitle)
 	mux.HandleFunc("GET /stremio/{token}/nuvio-collections.json", h.stremioNuvioCollections)
 	mux.HandleFunc("GET /stremio/{token}/channels/{file}", func(w http.ResponseWriter, r *http.Request) {
-		h.appChannelStream(w, r, stremioOutput)
+		h.appChannelStream(w, r, stremioOutputOf(r))
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
@@ -179,8 +182,89 @@ func (h *Handler) StremioAddon() http.Handler {
 			return
 		}
 		// A request builds the user's view of the library once.
-		mux.ServeHTTP(w, r.WithContext(library.PerRequest(r.Context())))
+		ctx := library.PerRequest(r.Context())
+		if r, nuvio := stremioNuvioRequest(r); nuvio {
+			mux.ServeHTTP(w, r.WithContext(context.WithValue(ctx, stremioNuvioKey{}, true)))
+			return
+		}
+		mux.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// The addon at a second address for Nuvio apps, /stremio/{token}/nuvio/,
+// whose routes are those above: the same addon, by the same manifest
+// identifier, without the rows of collections Nuvio apps show but cannot
+// open (see stremioCollectionCatalogs), and whose plays are Nuvio's in
+// sessions and statistics. No trait of their requests tells Nuvio apps
+// from Stremio apps whatever the app: Nuvio's desktop app sends its HTTP
+// library's own User-Agent, its iOS app the system's, and its apps for
+// smart TVs are web apps, as Stremio's web and desktop apps are; Stremio's
+// Android apps send none. Nuvio's Android and Android TV apps name
+// themselves, Nuvio/ and their version: their requests at the first
+// address are Nuvio's too.
+const stremioNuvioPath = "nuvio"
+
+// nuvioApp names Nuvio apps in sessions and statistics.
+const nuvioApp = "Nuvio"
+
+// stremioNuvioKey marks the context of a request of a Nuvio app.
+type stremioNuvioKey struct{}
+
+// stremioNuvioRequest reports whether r comes from a Nuvio app (see
+// stremioNuvioPath), and returns it at the address of the addon's own
+// routes, without the Nuvio address's segment.
+func stremioNuvioRequest(r *http.Request) (*http.Request, bool) {
+	token, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/stremio/"), "/")
+	under, ok := strings.CutPrefix(rest, stremioNuvioPath+"/")
+	if !ok {
+		return r, strings.HasPrefix(r.UserAgent(), "Nuvio/")
+	}
+	at := *r.URL
+	at.Path = "/stremio/" + token + "/" + under
+	if at.RawPath != "" {
+		escapedToken, escapedRest, _ := strings.Cut(strings.TrimPrefix(at.RawPath, "/stremio/"), "/")
+		at.RawPath = "/stremio/" + escapedToken + "/" + strings.TrimPrefix(escapedRest, stremioNuvioPath+"/")
+	}
+	moved := r.Clone(r.Context())
+	moved.URL = &at
+	return moved, true
+}
+
+// stremioFromNuvio reports whether the request of ctx comes from a Nuvio
+// app (see stremioNuvioRequest).
+func stremioFromNuvio(ctx context.Context) bool {
+	nuvio, _ := ctx.Value(stremioNuvioKey{}).(bool)
+	return nuvio
+}
+
+// stremioRoot is the address of the addon of r's link, as the app asked
+// for it: the Nuvio address for a Nuvio app's request, so that its plays
+// are Nuvio's.
+func stremioRoot(r *http.Request) string {
+	root := baseURL(r) + "/stremio/" + r.PathValue("token")
+	if stremioFromNuvio(r.Context()) {
+		root += "/" + stremioNuvioPath
+	}
+	return root
+}
+
+// stremioPlayerOf is the app of r's plays: Nuvio for a Nuvio app's request.
+func stremioPlayerOf(r *http.Request) playerApp {
+	player := stremioPlayer
+	if stremioFromNuvio(r.Context()) {
+		player.name = nuvioApp
+	}
+	return player
+}
+
+// stremioOutputOf is the app of r's channels: Nuvio for a Nuvio app's
+// request.
+func stremioOutputOf(r *http.Request) appOutput {
+	output := stremioOutput
+	if stremioFromNuvio(r.Context()) {
+		output.app = nuvioApp
+	}
+	return output
 }
 
 // openStremioLink reads the link of the request's token, as openIPTVLink
@@ -238,10 +322,12 @@ func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 	paged := []stremio.Extra{{Name: "skip"}}
 	list := make([]stremio.Catalog, 0, len(catalogs)+4)
 	described := []string{"movie", "series"}
+	// Nuvio apps get no row of collections, nor collections to describe.
+	nuvio := stremioFromNuvio(ctx)
 	for _, c := range catalogs {
 		if c.Kind == library.KindCollection {
-			list = append(list, stremioCollectionCatalogs(c, collections[c.ID])...)
-			if !slices.Contains(described, "collection") {
+			list = append(list, stremioCollectionCatalogs(c, collections[c.ID], !nuvio)...)
+			if !nuvio && !slices.Contains(described, "collection") {
 				described = append(described, "collection")
 			}
 			continue
@@ -356,6 +442,9 @@ func (h *Handler) stremioCatalog(w http.ResponseWriter, r *http.Request) {
 		metas, err = h.stremioRecordingList(ctx, user, base, search, skip)
 	case id == stremioSearch && titles:
 		metas, err = h.stremioSearchPage(ctx, user, base, kind, search, skip)
+	case kind == "collection" && stremioFromNuvio(ctx):
+		// A Nuvio app that kept a manifest from before lists no row of
+		// collections.
 	default:
 		raw, ok := strings.CutPrefix(id, stremioCatalogPrefix)
 		catalog, parseErr := accounts.ParseID(raw)
@@ -657,7 +746,7 @@ func (h *Handler) stremioMeta(w http.ResponseWriter, r *http.Request) {
 	var meta any
 	var err error
 	if r.PathValue("type") == "collection" {
-		meta, found, err = h.stremioCollectionMeta(ctx, user, base, base+"/stremio/"+r.PathValue("token")+"/manifest.json", id)
+		meta, found, err = h.stremioCollectionMeta(ctx, user, base, stremioRoot(r)+"/manifest.json", id)
 	} else {
 		meta, found, err = h.stremioDescribe(ctx, user, base, r.PathValue("type"), id)
 	}
@@ -816,7 +905,7 @@ func (h *Handler) stremioStreams(w http.ResponseWriter, r *http.Request) {
 
 // stremioStreamsOf lists the streams of what the addon names id, of kind.
 func (h *Handler) stremioStreamsOf(r *http.Request, user accounts.User, kind, id string) ([]stremio.Stream, error) {
-	ctx, base, token := r.Context(), baseURL(r), r.PathValue("token")
+	ctx := r.Context()
 	name := h.Accounts.Settings().ServerName
 	if name == "" {
 		name = "Polyfin"
@@ -826,7 +915,7 @@ func (h *Handler) stremioStreamsOf(r *http.Request, user accounts.User, kind, id
 		if err != nil {
 			return nil, ignoreNotFound(err)
 		}
-		return []stremio.Stream{{Name: name, Description: channel.Name, URL: base + "/stremio/" + token + "/channels/" + channel.ID.String() + ".ts",
+		return []stremio.Stream{{Name: name, Description: channel.Name, URL: stremioRoot(r) + "/channels/" + channel.ID.String() + ".ts",
 			BehaviorHints: stremio.StreamBehavior{NotWebReady: true}}}, nil
 	}
 	var played []library.Item
@@ -869,7 +958,7 @@ func (h *Handler) stremioStreamsOf(r *http.Request, user accounts.User, kind, id
 				continue
 			}
 			given[version.URL] = true
-			streams = append(streams, stremioStream(name, base, token, item, version, names[version.ID], converted))
+			streams = append(streams, stremioStream(name, stremioRoot(r), item, version, names[version.ID], converted))
 		}
 	}
 	return streams, nil
@@ -931,11 +1020,11 @@ func (h *Handler) stremioVersions(ctx context.Context, user accounts.User, item 
 }
 
 // stremioStream describes a version as a stream of the addon: played
-// through Polyfin at its own address under the link, as it is (see
+// through Polyfin at its own address under the link, under, as it is (see
 // stremioPlay) or, when converted, over HLS (see stremioHLS), with the
-// text subtitle files beside it (see stremioSubtitle). short is its
-// short name, when the version names setting gives one.
-func stremioStream(name, base, token string, item library.Item, version library.Version, short string, converted bool) stremio.Stream {
+// text subtitle files beside it (see stremioSubtitle). short is its short
+// name, when the version names setting gives one.
+func stremioStream(name, under string, item library.Item, version library.Version, short string, converted bool) stremio.Stream {
 	lines := []string{cmp.Or(short, version.Name, version.Filename)}
 	var facts []string
 	if version.Height > 0 {
@@ -947,7 +1036,6 @@ func stremioStream(name, base, token string, item library.Item, version library.
 	if len(facts) > 0 {
 		lines = append(lines, strings.Join(facts, " · "))
 	}
-	under := base + "/stremio/" + token
 	played := item.ID.String() + "/" + version.ID.String()
 	stream := stremio.Stream{Name: name, Description: strings.Join(lines, "\n"), URL: under + "/play/" + played,
 		BehaviorHints: stremio.StreamBehavior{BingeGroup: "polyfin-" + version.Addon, Filename: version.Filename,
@@ -1141,7 +1229,7 @@ func (h *Handler) stremioPlay(w http.ResponseWriter, r *http.Request) {
 	defer counted.release()
 	// A recording plays while its user has Live TV, as it is listed.
 	go h.watchIPTVLink(ctx, cancel, r, h.reopenAppLink(r, accounts.AppLinkStremio), target.item.Kind == library.KindRecording)
-	h.playVideo(counted, r.WithContext(ctx), dlna.Play{Device: device, User: target.user, Item: target.item}, stremioPlayer,
+	h.playVideo(counted, r.WithContext(ctx), dlna.Play{Device: device, User: target.user, Item: target.item}, stremioPlayerOf(r),
 		h.stremioRequest(target.user, false), &target.only)
 }
 
@@ -1187,9 +1275,10 @@ func (h *Handler) stremioHLS(w http.ResponseWriter, r *http.Request) {
 		method, converted = dlnaMethod(choice.chosen.decision)
 		runtime = cmpDuration(choice.chosen.analysis.Duration, target.item.Runtime)
 	}
-	current, done, err := h.beginDLNA(r.Context(), play, stremioPlayer, target.version.ID, method, converted, runtime)
+	player := stremioPlayerOf(r)
+	current, done, err := h.beginDLNA(r.Context(), play, player, target.version.ID, method, converted, runtime)
 	if errors.Is(err, errDLNALimit) {
-		counted.WriteHeader(stremioPlayer.limited)
+		counted.WriteHeader(player.limited)
 		return
 	}
 	if err != nil {

@@ -2,9 +2,11 @@ package jellyfin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -22,10 +24,11 @@ import (
 //   - A catalog of Stremio's collection type, without required extra,
 //     under the library's name: Stremio apps show it as a row of their
 //     board, its collections with their names, images and descriptions,
-//     and open each as a description (see stremioCollectionMeta) whose
-//     links open the collection's titles in Discover and the collections
-//     within it. Nuvio TV leaves it off its home screen (showInHome);
-//     Nuvio Mobile shows it there too.
+//     and open each as a page (see stremioCollectionMeta) whose links open
+//     the collection's titles, all of them in Discover, and the
+//     collections within it. Nuvio apps, which show such a row but cannot
+//     open its collections, do not get it (see stremioNuvioPath); Nuvio
+//     TV leaves it off its home screen anyway (showInHome).
 //   - A catalog of movies and one of series, under the same name and
 //     identifier, whose required genre is one of the library's
 //     collections: Stremio apps show them in Discover only, the
@@ -78,13 +81,16 @@ func (h *Handler) stremioCollections(ctx context.Context, user accounts.User, ca
 }
 
 // stremioCollectionCatalogs declares the catalogs of c, a library of
-// collections (see above): its row of collections, then a catalog of
-// each type of titles its collections list, whose genres are their names,
-// none for a type none lists.
-func stremioCollectionCatalogs(c library.AppCatalog, collections []library.AppCollection) []stremio.Catalog {
+// collections (see above): its row of collections, with row, then a
+// catalog of each type of titles its collections list, whose genres are
+// their names, none for a type none lists.
+func stremioCollectionCatalogs(c library.AppCatalog, collections []library.AppCollection, row bool) []stremio.Catalog {
 	off := false
 	id := stremioCatalogPrefix + c.ID.String()
-	list := []stremio.Catalog{{Type: "collection", ID: id, Name: c.Name, Extra: []stremio.Extra{{Name: "skip"}}, ShowInHome: &off}}
+	var list []stremio.Catalog
+	if row {
+		list = append(list, stremio.Catalog{Type: "collection", ID: id, Name: c.Name, Extra: []stremio.Extra{{Name: "skip"}}, ShowInHome: &off})
+	}
 	for _, kind := range []library.Kind{library.KindMovie, library.KindSeries} {
 		var names []string
 		for _, collection := range collections {
@@ -169,23 +175,57 @@ type stremioLink struct {
 	URL      string `json:"url"`
 }
 
-// The names and the category of the links of a collection's description
-// to its titles of each type (see stremioCollectionMeta).
+// The texts of a collection's page (see stremioCollectionMeta), in the
+// user's language: the names of the types of its titles, which name the
+// groups of their links and the links to Discover, the group of those
+// links, and the counts of its titles, one or many of a type.
 var (
 	stremioMoviesLink     = i18n.Text{"Movies", "Films", "Filme", "Películas", "Film", "Filmes"}
 	stremioSeriesLink     = i18n.Text{"Series", "Séries", "Serien", "Series", "Serie TV", "Séries"}
-	stremioTitlesCategory = i18n.Text{"Titles", "Titres", "Titel", "Títulos", "Titoli", "Títulos"}
+	stremioBrowseCategory = i18n.Text{"Browse", "Parcourir", "Durchsuchen", "Explorar", "Sfoglia", "Explorar"}
+	stremioMovieCount     = [2]i18n.Text{
+		{"%s movie", "%s film", "%s Film", "%s película", "%s film", "%s filme"},
+		{"%s movies", "%s films", "%s Filme", "%s películas", "%s film", "%s filmes"},
+	}
+	stremioSeriesCount = [2]i18n.Text{
+		{"%s series", "%s série", "%s Serie", "%s serie", "%s serie TV", "%s série"},
+		{"%s series", "%s séries", "%s Serien", "%s series", "%s serie TV", "%s séries"},
+	}
 )
 
+// stremioCollectionLinks bounds the links of a collection's page to its
+// titles of each type: its first ones, as its listing orders them.
+const stremioCollectionLinks = 12
+
+// stremioCollectionKind is what a collection's page shows of its titles of
+// a kind: the first ones, and how many there are, followed by + when more
+// may follow; no count when they could not be read.
+type stremioCollectionKind struct {
+	kind  library.Kind
+	items []library.Item
+	count string
+}
+
 // stremioCollectionMeta describes the collection the addon names id, of
-// one of the user's libraries of collections, with Polyfin's images: a
-// link to its titles of each type in Stremio's Discover, on the catalog of
-// that type of its library with the collection chosen, and one to each
-// collection within it. manifest is the address of the addon's manifest,
-// which Stremio apps know the addon by. The links' names and categories
-// are in the user's language (see library.Service.Language), the
-// collections' names as they are; Stremio apps open a link by its address
-// alone. A collection plays nothing.
+// one of the user's libraries of collections, as a page of Stremio apps
+// shows it: its poster, logo and background, Polyfin's images, its
+// background else that of its first title having one, its description,
+// the counts of its titles of each type as its release information,
+// which the page shows among its facts, then its links, by group:
+//   - each type's first titles, as its listing orders them, opening their
+//     pages, named as the addon names titles (see stremioID);
+//   - its titles of each type in Discover, on the catalog of that type of
+//     its library with the collection chosen, with their count;
+//   - the collections within it.
+//
+// Its titles are read as a whole Jellyfin listing of the collection
+// narrowed to that type reads them (see library.Service.Whole), within the
+// user's rules, the types at once. A type whose titles cannot be read now
+// keeps its link to Discover, without a count. manifest is the address of
+// the addon's manifest, which Stremio apps know the addon by. The texts
+// are in the user's language (see library.Service.Language), the names
+// as they are; Stremio apps open a link by its address alone. A
+// collection plays nothing: Stremio apps still show its empty streams.
 func (h *Handler) stremioCollectionMeta(ctx context.Context, user accounts.User, base, manifest, id string) (stremioCollectionMeta, bool, error) {
 	raw, ok := strings.CutPrefix(id, stremioPrefix)
 	parsed, err := accounts.ParseID(raw)
@@ -200,21 +240,76 @@ func (h *Handler) stremioCollectionMeta(ctx context.Context, user accounts.User,
 	if err != nil {
 		return stremioCollectionMeta{}, false, err
 	}
+	kinds := make([]stremioCollectionKind, len(collection.Kinds))
+	var read sync.WaitGroup
+	for i, kind := range collection.Kinds {
+		read.Go(func() {
+			page, err := h.Library.Whole(library.WithKinds(ctx, func(k library.Kind) bool { return k == kind }), user, collection.Item.ID,
+				0, stremioCollectionLinks, "")
+			// A catalog whose type does not tell its titles' lists both
+			// types: the type's titles alone are linked and counted.
+			items := slices.DeleteFunc(page.Items, func(item library.Item) bool { return item.Kind != kind })
+			count := strconv.Itoa(len(items))
+			switch {
+			case err != nil:
+				// Titles that cannot be read now leave the type its link to
+				// Discover, without a count.
+				if ctx.Err() == nil && !errors.Is(err, library.ErrNotFound) {
+					h.Logger.Warn("The titles of a collection could not be read for Stremio apps", "collection", collection.Item.ID, "error", err)
+				}
+				items, count = nil, ""
+			case page.More:
+				count += "+"
+			}
+			kinds[i] = stremioCollectionKind{kind: kind, items: items, count: count}
+		})
+	}
+	read.Wait()
+	if err := ctx.Err(); err != nil {
+		return stremioCollectionMeta{}, false, err
+	}
+	// A type whose titles the user may see none of, now, has no links.
+	kinds = slices.DeleteFunc(kinds, func(k stremioCollectionKind) bool { return k.count == "0" })
 	meta := stremioCollectionMeta{Meta: stremioPreview(base, collection.Item)}
-	titles := stremioTitlesCategory.In(language)
-	for _, kind := range collection.Kinds {
-		name := stremioMoviesLink
-		if kind == library.KindSeries {
-			name = stremioSeriesLink
+	var counts []string
+	for _, k := range kinds {
+		name, count := stremioMoviesLink.In(language), stremioMovieCount
+		if k.kind == library.KindSeries {
+			name, count = stremioSeriesLink.In(language), stremioSeriesCount
 		}
-		meta.Links = append(meta.Links, stremioLink{Name: name.In(language), Category: titles,
-			URL: stremioDiscoverLink(manifest, stremioType(kind), stremioCatalogPrefix+catalog.String(), collection.Name)})
+		many := 1
+		if k.count == "1" {
+			many = 0
+		}
+		if k.count != "" {
+			counts = append(counts, fmt.Sprintf(count[many].In(language), k.count))
+		}
+		for _, item := range k.items[:min(len(k.items), stremioCollectionLinks)] {
+			meta.Links = append(meta.Links, stremioLink{Name: item.Name, Category: name,
+				URL: "stremio:///detail/" + stremioType(k.kind) + "/" + stremioComponent(stremioID(item))})
+			if meta.Background == "" {
+				meta.Background = stremioImage(base, item, "Backdrop")
+			}
+		}
+	}
+	browse := stremioBrowseCategory.In(language)
+	for _, k := range kinds {
+		name := stremioMoviesLink.In(language)
+		if k.kind == library.KindSeries {
+			name = stremioSeriesLink.In(language)
+		}
+		if k.count != "" {
+			name += " (" + k.count + ")"
+		}
+		meta.Links = append(meta.Links, stremioLink{Name: name, Category: browse,
+			URL: stremioDiscoverLink(manifest, stremioType(k.kind), stremioCatalogPrefix+catalog.String(), collection.Name)})
 	}
 	within := library.CollectionsName(language)
 	for _, c := range collection.Within {
 		meta.Links = append(meta.Links, stremioLink{Name: c.Name, Category: within,
 			URL: "stremio:///detail/collection/" + stremioComponent(stremioPrefix+c.ID.String())})
 	}
+	meta.ReleaseInfo = stremio.Text(strings.Join(counts, " · "))
 	return meta, true, nil
 }
 

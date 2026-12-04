@@ -926,9 +926,16 @@ const account: typeof en = {
     createdTitle: 'Lien créé',
     createdNotice:
       'Installez cet addon dans l’application. Toute personne qui a son adresse peut parcourir et lire vos titres jusqu’à ce que vous révoquiez le lien. Copiez-la maintenant\u202f: elle n’est affichée qu’une fois.',
-    address: 'Adresse de l’addon',
+    address: 'Adresse de l’addon pour les applications Stremio',
     copy: 'Copier l’adresse',
     install: 'Installer dans Stremio',
+    nuvioAddress: 'Adresse de l’addon pour les applications Nuvio',
+    nuvioHelp:
+      'Les applications Nuvio installent cette adresse, le même addon sans les rangées de collections qu’elles ne savent pas ouvrir.',
+    nuvioInstall: 'Installer dans Nuvio',
+    collectionsAddress: 'Collections pour les applications Nuvio',
+    collectionsHelp:
+      'Les applications Nuvio affichent les collections qu’elles importent en rangées de dossiers. Nuvio TV importe cette adresse. Dans Nuvio Mobile, ouvrez-la dans un navigateur et collez ce qu’elle affiche, ce qui remplace les collections de l’application.',
     https:
       'Les applications Stremio n’installent un addon que depuis une adresse https://, sauf si elles tournent sur la machine même de ce serveur. Demandez à un administrateur une adresse publique en https://, ou, dans une application de la machine de ce serveur, utilisez cette adresse avec 127.0.0.1 pour hôte.',
     copied: 'Adresse copiée.',

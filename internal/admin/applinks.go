@@ -148,19 +148,28 @@ func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request, kind str
 	}
 	switch kind {
 	case accounts.AppLinkStremio:
-		var manifest, install *string
+		// The addon's address for Stremio apps, the one for Nuvio apps (see
+		// the jellyfin package's stremioNuvioPath), and the collections
+		// Nuvio apps import, with their install links when https://.
+		var manifest, install, nuvio, nuvioInstall, collections *string
 		if base != "" {
 			manifest = new(base + stremioPath + token + "/manifest.json")
+			nuvio = new(base + stremioPath + token + "/nuvio/manifest.json")
+			collections = new(base + stremioPath + token + "/nuvio-collections.json")
 			if rest, ok := strings.CutPrefix(*manifest, "https://"); ok {
 				install = new("stremio://" + rest)
+				nuvioInstall = new("nuvio://" + strings.TrimPrefix(*nuvio, "https://"))
 			}
 		}
 		writeJSON(w, http.StatusCreated, struct {
 			appLinkJSON
-			Token    string  `json:"token"`
-			Manifest *string `json:"manifestUrl"`
-			Install  *string `json:"installUrl"`
-		}{newAppLinkJSON(link), token, manifest, install})
+			Token        string  `json:"token"`
+			Manifest     *string `json:"manifestUrl"`
+			Install      *string `json:"installUrl"`
+			Nuvio        *string `json:"nuvioManifestUrl"`
+			NuvioInstall *string `json:"nuvioInstallUrl"`
+			Collections  *string `json:"nuvioCollectionsUrl"`
+		}{newAppLinkJSON(link), token, manifest, install, nuvio, nuvioInstall, collections})
 		return
 	case accounts.AppLinkSubsonic:
 		writeJSON(w, http.StatusCreated, struct {

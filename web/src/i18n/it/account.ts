@@ -912,9 +912,16 @@ const account: typeof en = {
     createdTitle: 'Link creato',
     createdNotice:
       'Installa questo add-on nell’app. Chi ha il suo indirizzo può sfogliare e riprodurre i tuoi titoli finché non revochi il link. Copialo ora: viene mostrato solo questa volta.',
-    address: 'Indirizzo dell’add-on',
+    address: 'Indirizzo dell’add-on per le app Stremio',
     copy: 'Copia l’indirizzo',
     install: 'Installa in Stremio',
+    nuvioAddress: 'Indirizzo dell’add-on per le app Nuvio',
+    nuvioHelp:
+      'Le app Nuvio installano questo indirizzo: lo stesso add-on, senza le righe di raccolte che non sanno aprire.',
+    nuvioInstall: 'Installa in Nuvio',
+    collectionsAddress: 'Raccolte per le app Nuvio',
+    collectionsHelp:
+      'Le app Nuvio mostrano le raccolte che importano come righe di cartelle. Nuvio TV importa questo indirizzo; in Nuvio Mobile, aprilo in un browser e incolla ciò che mostra, che sostituisce le raccolte dell’app.',
     https:
       'Le app Stremio installano un add-on solo da un indirizzo https://, salvo se girano sulla macchina stessa di questo server. Chiedi a un amministratore un indirizzo pubblico https://, oppure, in un’app sulla macchina di questo server, usa questo indirizzo con 127.0.0.1 come host.',
     copied: 'Indirizzo copiato.',

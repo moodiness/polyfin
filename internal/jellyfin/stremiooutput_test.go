@@ -351,6 +351,59 @@ func TestStremioStreamsPlayThroughPolyfin(t *testing.T) {
 	}
 }
 
+// A Nuvio app's streams stay under the addon's address for Nuvio apps, as
+// the streams of one naming itself at the addon's own address do, and
+// show among the sessions under Nuvio's name, a file played as it is as
+// one converted over HLS.
+func TestStremioNuvioStreamsAreNuvios(t *testing.T) {
+	t.Parallel()
+	s := newStremioSetup(t)
+	nuvio := s.addon + s.link + "/nuvio/"
+	var streams stremioStreamList
+	response, body := getIPTV(t, s.addon+s.link+"/stream/movie/"+stremioPrefix+s.clear.String()+".json", http.Header{"User-Agent": {"Nuvio/0.9.1"}})
+	if err := json.Unmarshal(body, &streams); err != nil || response.StatusCode != http.StatusOK || len(streams.Streams) != 1 ||
+		!strings.HasPrefix(streams.Streams[0].URL, nuvio+"play/") {
+		t.Fatalf("the streams for a Nuvio app naming itself: %d %s", response.StatusCode, body)
+	}
+	playing := func(item accounts.ID) bool {
+		t.Helper()
+		sessions, err := s.handler.LiveSessions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(sessions, func(session LiveSession) bool {
+			return session.Device.Client == nuvioApp && session.Device.DeviceName == "Phone" && session.Item.ID == item && session.User.ID == s.member.ID
+		}) && !slices.ContainsFunc(sessions, func(session LiveSession) bool { return session.Device.Client == stremioApp })
+	}
+	request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, streams.Streams[0].URL, nil)
+	played, err := testClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(played.Body, make([]byte, 100)); played.StatusCode != http.StatusOK || err != nil || !playing(s.clear) {
+		t.Errorf("the file played as it is, as Nuvio's: %d %v", played.StatusCode, err)
+	}
+	played.Body.Close()
+	s.getStremio(t, s.link+"/nuvio", "stream/movie/"+stremioPrefix+s.clip.String()+".json", &streams)
+	if len(streams.Streams) != 1 || !strings.HasPrefix(streams.Streams[0].URL, nuvio+"hls/") {
+		t.Fatalf("the streams for Nuvio apps: %+v", streams.Streams)
+	}
+	master := streams.Streams[0].URL
+	response, body = getIPTV(t, master, nil)
+	if response.StatusCode != http.StatusOK || !strings.Contains(string(body), "main.m3u8") {
+		t.Fatalf("the master playlist: %d %s", response.StatusCode, body)
+	}
+	if response, body = getIPTV(t, strings.TrimSuffix(master, "master.m3u8")+"main.m3u8", nil); response.StatusCode != http.StatusOK {
+		t.Fatalf("the media playlist: %d %s", response.StatusCode, body)
+	}
+	sessions, err := s.handler.LiveSessions(t.Context())
+	if err != nil || !slices.ContainsFunc(sessions, func(session LiveSession) bool {
+		return session.Device.Client == nuvioApp && session.Device.DeviceName == "Phone" && session.Item.ID == s.clip && session.User.ID == s.member.ID
+	}) || slices.ContainsFunc(sessions, func(session LiveSession) bool { return session.Device.Client == stremioApp }) {
+		t.Errorf("the sessions while it plays: %+v %v", sessions, err)
+	}
+}
+
 // stremioPlayURL is the address that plays the version of an HLS stream
 // of the addon as one stream, as streams of versions never analyzed are
 // offered.
@@ -769,7 +822,7 @@ func TestStremioAddonListsHomeVideos(t *testing.T) {
 
 // The addon lists the channels of the user's IPTV sources as Live TV,
 // those of another user's own source left out, and plays them from
-// Polyfin.
+// Polyfin; at the address for Nuvio apps, under it and as Nuvio's.
 func TestStremioAddonListsChannels(t *testing.T) {
 	t.Parallel()
 	provider := newPlaylistProvider(t, tsStream(t))
@@ -833,6 +886,11 @@ func TestStremioAddonListsChannels(t *testing.T) {
 		strings.Contains(streams.Streams[0].URL, provider.url) {
 		t.Fatalf("the channel's streams: %+v", streams.Streams)
 	}
+	// At the address for Nuvio apps, the channel plays under it, as Nuvio's.
+	get("nuvio/stream/tv/"+stremioPrefix+channels[0].ID.String()+".json", &streams)
+	if len(streams.Streams) != 1 || streams.Streams[0].URL != server.URL+"/stremio/"+link+"/nuvio/channels/"+channels[0].ID.String()+".ts" {
+		t.Fatalf("the channel's streams for Nuvio apps: %+v", streams.Streams)
+	}
 	request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, streams.Streams[0].URL, nil)
 	response, err := testClient.Do(request)
 	if err != nil {
@@ -842,6 +900,12 @@ func TestStremioAddonListsChannels(t *testing.T) {
 	head := make([]byte, 188)
 	if _, err := io.ReadFull(response.Body, head); response.StatusCode != http.StatusOK || err != nil || head[0] != 0x47 {
 		t.Errorf("the channel's stream: %d %v", response.StatusCode, err)
+	}
+	sessions, err := s.handler.LiveSessions(t.Context())
+	if err != nil || !slices.ContainsFunc(sessions, func(session LiveSession) bool {
+		return session.Device.Client == nuvioApp && session.Device.DeviceName == "Phone" && session.User.ID == alice.ID
+	}) {
+		t.Errorf("the sessions while the channel plays: %+v %v", sessions, err)
 	}
 	// Past the user's playbacks at once, a channel is refused with 429, as
 	// a file is.

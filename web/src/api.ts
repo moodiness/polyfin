@@ -3915,6 +3915,12 @@ export interface NewStremioLink extends IptvLink {
   manifestUrl: string | null
   /** Its stremio:// address, which installs it in a Stremio app; null unless https://. */
   installUrl: string | null
+  /** The addon's address for Nuvio apps, without rows of collections; null without one. */
+  nuvioManifestUrl: string | null
+  /** Its nuvio:// address, which installs it in a Nuvio app; null unless https://. */
+  nuvioInstallUrl: string | null
+  /** The address of the collections Nuvio apps import; null without one. */
+  nuvioCollectionsUrl: string | null
 }
 
 /**
