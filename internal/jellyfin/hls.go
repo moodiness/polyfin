@@ -279,10 +279,12 @@ func (h *Handler) remuxFor(w http.ResponseWriter, r *http.Request, user accounts
 		Audio: audioTrack(analysis, len(files), query(r, "audioStreamIndex")), Format: format}
 	// The segments the app asks the first live playlist to list, as the
 	// TranscodingUrl carries them from its profile; the channel, named in
-	// the log lines of its encoding.
+	// the log lines of its encoding; a linked channel's other sources,
+	// which its play goes on from.
 	if live {
 		remux.MinSegments, _ = strconv.Atoi(query(r, "minSegments"))
 		remux.Channel = item.Name
+		remux.Alternates = h.channelSources(user, item)
 	} else if item.Kind != library.KindRecording {
 		// The versions the play may go on from once its version's source
 		// fails: those the user is offered, in their order, from what is

@@ -231,7 +231,15 @@ type Item struct {
 	Container string
 	// ExtraType is an extra's, Jellyfin's (see extras.go).
 	ExtraType string
+	// linked are, for a channel leading a link of channels of several IPTV
+	// sources, the others' identifiers, in order (see stremio.Meta.Linked):
+	// they play it too, and give it their guide when it has none.
+	linked []string
 }
+
+// Linked reports whether a channel leads a link of channels of several
+// IPTV sources, whose versions are its sources' (see linkedServing).
+func (i Item) Linked() bool { return len(i.linked) > 0 }
 
 // ParentalRating is the rating parental control judges an item by, as
 // Jellyfin does: its custom rating, else its official one.

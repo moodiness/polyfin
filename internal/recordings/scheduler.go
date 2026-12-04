@@ -423,7 +423,8 @@ func (s *Service) record(ctx context.Context, t Timer, a *active) {
 }
 
 // recordPart records t's channel into path with the first of its streams
-// that plays, tried as live playback tries them: from the tallest down.
+// that plays, tried as live playback tries them: from the tallest down;
+// a linked channel's sources in order, each within the versions tried.
 func (s *Service) recordPart(ctx context.Context, t Timer, recording accounts.ID, path string) error {
 	user, err := s.users.User(ctx, t.User)
 	if err != nil {
@@ -439,14 +440,14 @@ func (s *Service) recordPart(ctx context.Context, t Timer, recording accounts.ID
 	}
 	versions = s.recorder.TallestFirst(ctx, versions)
 	tries := s.users.Settings().VersionAttempts
+	// tried counts the streams tried of each source.
+	tried := map[string]int{}
 	err = errors.New("the channel has no stream")
 	for _, version := range versions {
-		if s.recorder.Failed(version.ID) {
+		if s.recorder.Failed(version.ID) || tried[version.Origin.ID] >= tries {
 			continue
 		}
-		if tries--; tries < 0 {
-			break
-		}
+		tried[version.Origin.ID]++
 		err = s.recorder.Record(ctx, t.User, version, recording.String(), path)
 		// A stream that recorded something, or a busy server, is not a
 		// reason to try the next.

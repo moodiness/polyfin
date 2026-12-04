@@ -748,8 +748,11 @@ func (s *Service) MayConvert(user, version accounts.ID) bool {
 	return s.segments.MayConvert(user.String(), version.String())
 }
 
+// key is the remux's hls.Key. A live remux with Alternates, that of a
+// linked channel, is kept to its user: it goes on from the sources that
+// user's rule shows (see liveSwitch).
 func (r Remux) key() hls.Key {
-	return hls.Key{Session: r.Session, Audio: r.Audio, Format: r.Format, User: r.User.String(), Device: r.Device,
+	return hls.Key{Session: r.Session, Audio: r.Audio, Format: r.Format, User: r.User.String(), PerUser: r.Alternates != nil, Device: r.Device,
 		Version: r.Version.ID.String(), Converts: r.ConvertVideo != nil, Video: r.videoConversion(), Variant: r.Variant, FastStart: r.FastStart}
 }
 

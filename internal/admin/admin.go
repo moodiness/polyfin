@@ -300,6 +300,9 @@ type Options struct {
 	// Live TV sources, which users' and groups' channel rules name; nil
 	// lists none.
 	ChannelChoices ChannelChoices
+	// Sources tells how the sources of linked channels stand, and tests
+	// them, in a channel's editor; nil tells nothing and tests none.
+	Sources ChannelSources
 	// renderNodesPattern matches the render nodes listed, as filepath.Glob
 	// reads it; empty is defaultRenderNodes. Tests point it at a folder of
 	// their own.
@@ -557,6 +560,7 @@ func New(options Options) http.Handler {
 	mux.Handle("POST /admin/api/live-tv/channel-groups", h.administrator(h.createChannelGroup))
 	mux.Handle("PUT /admin/api/live-tv/channel-groups/order", h.administrator(h.orderChannelGroups))
 	mux.Handle("PUT /admin/api/live-tv/channel-groups/ungrouped", h.administrator(h.setUngroupedChannels))
+	mux.Handle("PUT /admin/api/live-tv/channel-links/automatic", h.administrator(h.setAutomaticLinks))
 	mux.Handle("POST /admin/api/live-tv/channel-groups/preview", h.administrator(h.previewChannelGroup))
 	mux.Handle("GET /admin/api/live-tv/channel-groups/{id}", h.administrator(h.channelGroup))
 	mux.Handle("PUT /admin/api/live-tv/channel-groups/{id}", h.administrator(h.updateChannelGroup))
@@ -784,6 +788,11 @@ func New(options Options) http.Handler {
 	mux.Handle("POST /admin/api/scopes/{scope}/iptv/{id}/channels/{chid}/streams/retry", h.signedIn(h.retryStreams))
 	mux.Handle("POST /admin/api/scopes/{scope}/iptv/{id}/channels/{chid}/streams", h.signedIn(h.addStream))
 	mux.Handle("DELETE /admin/api/scopes/{scope}/iptv/{id}/channels/{chid}/streams/{sid}", h.signedIn(h.deleteStream))
+	mux.Handle("GET /admin/api/scopes/{scope}/iptv/{id}/channels/{chid}/links", h.administrator(h.channelLinks))
+	mux.Handle("PUT /admin/api/scopes/{scope}/iptv/{id}/channels/{chid}/links", h.administrator(h.setChannelLinks))
+	mux.Handle("DELETE /admin/api/scopes/{scope}/iptv/{id}/channels/{chid}/links", h.administrator(h.resetChannelLinks))
+	mux.Handle("GET /admin/api/scopes/{scope}/iptv/{id}/channels/{chid}/links/candidates", h.administrator(h.channelLinkCandidates))
+	mux.Handle("POST /admin/api/scopes/{scope}/iptv/{id}/channels/{chid}/links/{member}/test", h.administrator(h.testChannelLink))
 	mux.Handle("GET /admin/api/scopes/{scope}/catalog-guides", h.signedIn(h.catalogGuides))
 	mux.Handle("PUT /admin/api/scopes/{scope}/catalog-guides", h.signedIn(h.saveCatalogGuides))
 	mux.Handle("POST /admin/api/scopes/{scope}/catalog-guides/refresh", h.signedIn(h.refreshCatalogGuides))

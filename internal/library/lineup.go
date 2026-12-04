@@ -257,7 +257,7 @@ func (l *lineup) outline(index int) Item {
 	}
 	meta := &l.lists[e.src][e.at]
 	return Item{ID: e.id, Kind: KindChannel, Number: cmp.Or(meta.GuideNumber, strconv.Itoa(e.number)), Available: true,
-		StremioType: cmp.Or(meta.Type, l.v.channels[e.src].catalog.Type), StremioID: meta.ID}
+		StremioType: cmp.Or(meta.Type, l.v.channels[e.src].catalog.Type), StremioID: meta.ID, linked: meta.Linked}
 }
 
 // fill describes the channels of programs, outlined until then (see

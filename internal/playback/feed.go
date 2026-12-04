@@ -1130,29 +1130,81 @@ func (s *Service) closeIdleFeed(version accounts.ID) {
 // stream ends. The request's context may carry the user (see ForUser). An
 // HLS playlist is errManifest, nothing written.
 func (s *Service) ServeFeed(w http.ResponseWriter, r *http.Request, version library.Version) error {
+	return s.serveFeed(w, r, version, nil)
+}
+
+// nextFeed returns the feed a relayed stream goes on from once the one of
+// from ended, for cause, after switched switches, with its version; false
+// for none.
+type nextFeed func(ctx context.Context, from library.Version, cause error, switched int) (*feedReader, library.Version, bool)
+
+// serveFeed is ServeFeed, going on from the feed next returns, when set,
+// once the stream stalls or ends while the player reads it; not once it
+// was ended for another stream of its source, or left the player behind.
+// A first feed that does not open goes on from next too, as the first
+// switch, unless its source has no connection free.
+func (s *Service) serveFeed(w http.ResponseWriter, r *http.Request, version library.Version, next nextFeed) error {
 	reader, err := s.openFeed(r.Context(), version)
 	if errors.Is(err, errManifest) {
 		return err
+	}
+	first := 0
+	if err != nil && next != nil && !errors.Is(err, ErrSlotsInUse) && r.Context().Err() == nil {
+		if other, otherVersion, ok := next(r.Context(), version, err, 0); ok {
+			reader, version, err, first = other, otherVersion, nil, 1
+		}
 	}
 	if err != nil {
 		http.Error(w, "source unavailable", http.StatusBadGateway)
 		return err
 	}
-	defer reader.Close()
 	relayed.Sandbox(w.Header())
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodHead {
+		reader.Close()
 		return nil
 	}
 	buffer := copyBuffers.Get().(*[256 << 10]byte)
 	defer copyBuffers.Put(buffer)
-	_, err = io.CopyBuffer(flushing{w}, reader, buffer[:])
-	if errors.Is(err, io.EOF) || r.Context().Err() != nil {
+	for switched := first; ; switched++ {
+		read := &readFailure{r: reader}
+		_, err = io.CopyBuffer(flushing{w}, read, buffer[:])
+		reader.Close()
+		if r.Context().Err() != nil {
+			return nil
+		}
+		if read.err == nil && err != nil {
+			// Writing to the player failed.
+			return err
+		}
+		if next == nil || errors.Is(read.err, ErrSlotsInUse) || errors.Is(read.err, ErrSlowReader) {
+			break
+		}
+		var ok bool
+		if reader, version, ok = next(r.Context(), version, read.err, switched); !ok {
+			break
+		}
+	}
+	if errors.Is(err, io.EOF) || err == nil {
 		return nil
 	}
 	return err
+}
+
+// readFailure is a reader that keeps the error its reads ended with.
+type readFailure struct {
+	r   io.Reader
+	err error
+}
+
+func (r *readFailure) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if err != nil {
+		r.err = err
+	}
+	return n, err
 }
 
 // flushing sends each write to the player at once: a live stream comes

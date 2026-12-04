@@ -610,8 +610,9 @@ func (s *Service) catalogMappings(ctx context.Context, keys map[addons.LibraryKe
 // guideMappings returns the mapping of each of channels that has one, but
 // those of skip, by item, with the channels mapped, by item: that of the
 // first of its catalogs, for a channel two catalogs list (see
-// catalogMappings). The programmes of a channel share its item (see
-// programItem).
+// catalogMappings), else, for a channel leading a link, that of the first
+// channel linked to it that has one (see linkedGuides). The programmes of
+// a channel share its item (see programItem).
 func (s *Service) guideMappings(ctx context.Context, v view, channels map[string]Item, skip map[string]bool) (map[accounts.ID]guideMapping,
 	map[accounts.ID]*Item, error) {
 	order := map[addons.LibraryKey]int{}
@@ -649,6 +650,7 @@ func (s *Service) guideMappings(ctx context.Context, v view, channels map[string
 			}
 		}
 	}
+	s.linkedGuides(ctx, v, byID, mapped, order, catalogs)
 	return mapped, byID, nil
 }
 

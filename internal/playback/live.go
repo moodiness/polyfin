@@ -876,46 +876,84 @@ func (s *Service) KeepWatching(session string) {
 // the largest video (see LiveVideo), with the audio track the remux names
 // (see PlayedAudio). An MPEG-TS stream whose tracks are
 // known is read with a short probe; opened again, after a run that failed
-// quickly, it is analyzed again and read with FFmpeg's full probe. A DASH
-// stream is read with its keys (see dashInput).
+// quickly, it is analyzed again and read with FFmpeg's full probe, but for
+// a linked channel the user has another source of: its analysis is kept,
+// so that a run failing again goes on from that source (see
+// hls.Remux.Switch) and the play's later playlists still find it. A DASH
+// stream is read with its keys (see dashInput). A linked channel goes on
+// from its other sources once its stream fails (see liveSwitch); opened
+// again, as after a pause, it reads the source it went on from while the
+// remux's own is held back.
 func (s *Service) liveOpener(remux Remux) hls.Opener {
 	opens := 0
 	return func(ctx context.Context) (hls.Remux, func(), error) {
 		ctx = ForUser(ctx, remux.User)
 		opens++
-		if opens > 1 {
-			s.forgetShape(ctx, remux.Version.ID)
+		version := remux.Version
+		if switched, ok := s.switches.latest.Get(remux.Session); ok && remux.Alternates != nil && remux.Session != "" && switched.Item == version.Item {
+			if _, held := s.HeldBack(version.Origin.ID); held {
+				version = switched
+			}
 		}
-		analysis, err := s.AnalyzeLive(ctx, remux.Version)
+		if opens > 1 && (remux.Alternates == nil || !Linked(remux.Alternates(ctx))) {
+			s.forgetShape(ctx, version.ID)
+		}
+		analysis, err := s.AnalyzeLive(ctx, version)
 		if err != nil {
 			return hls.Remux{}, nil, err
 		}
-		video, ok := LiveVideo(analysis)
-		if !ok {
-			return hls.Remux{}, nil, ErrNotRemuxable
-		}
-		live := s.loopback.registerLiveFor(remux.Version, remux.User)
-		r := hls.Remux{Input: live.target, Refused: live.refused, Answered: live.answered, Channel: remux.Channel, Video: video.Index,
-			Audio: audioOf(analysis, remux.Audio), Format: remux.Format}
-		switch {
-		case DASH(analysis):
-			if r.InputOptions, err = s.dashInput(ctx, remux.Version); err != nil {
-				live.release()
-				return hls.Remux{}, nil, err
+		// What the app plays is the remux's own version's, which another
+		// source goes on from as it is.
+		first, audio := analysis, audioOf(analysis, remux.Audio)
+		if version.ID != remux.Version.ID {
+			if known, ok := s.Analyzed(ctx, remux.Version.ID); ok {
+				first = known
 			}
-		case Manifest(analysis):
-			r.InputOptions = media.LiveOptions
-		case opens == 1:
-			r.InputOptions = shortProbe
-			s.refreshShape(ctx, remux.Version)
+			carried, alike := carriesLive(remux, first, analysis)
+			if !alike {
+				return hls.Remux{}, nil, errNotAlike
+			}
+			audio = carried
 		}
-		r.InputOptions = slices.Concat(r.InputOptions, media.Opens(r.Input, s.loopback.liveReading(r.Input, analysis)))
-		if audio, ok := streamOf(analysis, r.Audio); ok && audio.Codec == "aac" {
-			r.ADTS = true
+		r, release, err := s.liveInput(ctx, remux, version, analysis, audio, opens == 1)
+		if err != nil {
+			return hls.Remux{}, nil, err
 		}
-		remux.convert(&r, video, TuningOf(s.settings()))
-		return r, live.release, nil
+		r.Switch = s.liveSwitch(remux, first, version)
+		return r, release, nil
 	}
+}
+
+// liveInput is the input of a live remux read from version, found to hold
+// analysis, its audio track audio (-1 for none): an MPEG-TS stream read
+// with a short probe when short is set, as its tracks are known.
+func (s *Service) liveInput(ctx context.Context, remux Remux, version library.Version, analysis media.Analysis, audio int, short bool) (hls.Remux, func(), error) {
+	video, ok := LiveVideo(analysis)
+	if !ok {
+		return hls.Remux{}, nil, ErrNotRemuxable
+	}
+	live := s.loopback.registerLiveFor(version, remux.User)
+	r := hls.Remux{Input: live.target, Refused: live.refused, Answered: live.answered, Channel: remux.Channel, Video: video.Index,
+		Audio: audio, Format: remux.Format}
+	var err error
+	switch {
+	case DASH(analysis):
+		if r.InputOptions, err = s.dashInput(ctx, version); err != nil {
+			live.release()
+			return hls.Remux{}, nil, err
+		}
+	case Manifest(analysis):
+		r.InputOptions = media.LiveOptions
+	case short:
+		r.InputOptions = shortProbe
+		s.refreshShape(ctx, version)
+	}
+	r.InputOptions = slices.Concat(r.InputOptions, media.Opens(r.Input, s.loopback.liveReading(r.Input, analysis)))
+	if stream, ok := streamOf(analysis, r.Audio); ok && stream.Codec == "aac" {
+		r.ADTS = true
+	}
+	remux.convert(&r, video, TuningOf(s.settings()))
+	return r, live.release, nil
 }
 
 // registerLive makes a version's live stream readable on the loopback

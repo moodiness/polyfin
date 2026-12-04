@@ -321,6 +321,9 @@ type Channel struct {
 	// the channels of no group are left out of apps.
 	Groups    []string
 	InNoGroup bool
+	// Link tells a channel linked to channels of other sources, nil for
+	// one in no link (see links.go).
+	Link *LinkMark
 
 	key string
 	// listed tells a channel the source's live TV catalog lists, and
@@ -432,7 +435,10 @@ func (s *Service) channels(ctx context.Context, source accounts.ID, filter strin
 			!slices.ContainsFunc(c.Streams, func(s Stream) bool { return s.Enabled && s.DRM == "" })
 		c.Groups = []string{}
 	}
-	return total, channels, s.channelGroupsOf(ctx, source, channels)
+	if err := s.channelGroupsOf(ctx, source, channels); err != nil {
+		return total, channels, err
+	}
+	return total, channels, s.channelLinksOf(ctx, source, channels)
 }
 
 // ListChannels lists a line-up's channels in order, narrowed by filter:

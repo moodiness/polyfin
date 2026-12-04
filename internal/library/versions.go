@@ -255,6 +255,9 @@ type target struct {
 	embedded   []stremio.Stream
 	embeddedBy *installed
 	embeddedIn string
+	// linked are, for a channel leading a link, the identifiers of the
+	// channels of other sources that play it too (see linkedServing).
+	linked []string
 }
 
 type streamKey struct {
@@ -329,10 +332,11 @@ func (s *Service) target(ctx context.Context, user accounts.User, id accounts.ID
 	case r.Kind == KindChannel && r.Meta != nil:
 		// A channel plays while the user reaches it: from one of their live
 		// TV catalogs, and shown by their channel rule.
-		if _, err := s.channel(ctx, v, r); err != nil {
+		item, err := s.channel(ctx, v, r)
+		if err != nil {
 			return target{}, view{}, err
 		}
-		return target{item: id, kind: KindChannel, metaType: r.Meta.Type, id: r.Meta.ID}, v, nil
+		return target{item: id, kind: KindChannel, metaType: r.Meta.Type, id: r.Meta.ID, linked: item.linked}, v, nil
 	case r.Kind == KindReplay:
 		// A programme plays while its channel's archive keeps it.
 		replay, err := s.replayProgramme(ctx, v, r)
@@ -463,6 +467,9 @@ func (s *Service) versionsOf(ctx context.Context, user accounts.User, id account
 		s.embed(ctx, v, &t, true)
 	}
 	serving := s.streamServing(ctx, v, t)
+	// A linked channel's own streams come first, then those of the
+	// channels linked to it.
+	serving = append(serving, s.linkedServing(ctx, v, t.linked)...)
 	if len(t.embedded) > 0 {
 		// An addon that embeds a video's streams in its description is
 		// not asked for them again, as Stremio apps do not ask it.
