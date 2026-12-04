@@ -597,9 +597,13 @@ const relayParameter = "PolyfinRelay"
 // mustRelay reports whether a player cannot follow a redirect to the
 // version's source: one that refuses redirects from http to https (see
 // refusesCrossProtocolRedirects), reaching Polyfin over http, is relayed
-// https sources.
+// https sources; jellyfin-web (see webApp), reaching Polyfin over https,
+// is relayed the http streams their addon marks as not ready for the
+// web, as a browser whose requests carry Fetch metadata is (see
+// playback.Service.Redirects), which covers browsers that send none.
 func mustRelay(r *http.Request, version library.Version) bool {
-	return requestScheme(r) == "http" && strings.HasPrefix(version.URL, "https:") && refusesCrossProtocolRedirects(r)
+	return requestScheme(r) == "http" && strings.HasPrefix(version.URL, "https:") && refusesCrossProtocolRedirects(r) ||
+		version.NotWebReady && webApp(r) && requestScheme(r) == "https" && strings.HasPrefix(version.URL, "http:")
 }
 
 // refusesCrossProtocolRedirects reports whether the player making r

@@ -81,7 +81,11 @@ type StreamBehavior struct {
 	VideoHash  string   `json:"videoHash,omitempty"`
 	// ProxyHeaders are the headers the stream must be requested with.
 	ProxyHeaders *ProxyHeaders `json:"proxyHeaders,omitempty"`
-	NotWebReady  bool          `json:"notWebReady,omitempty"`
+	// NotWebReady tells that a web player cannot play the stream from its
+	// address: Stremio's addon protocol asks it of a link that is not
+	// HTTPS or not MP4, and Stremio's web player plays such a stream
+	// through its streaming server rather than from the address.
+	NotWebReady bool `json:"notWebReady,omitempty"`
 }
 
 // ProxyHeaders are headers a player must send with its requests, or would

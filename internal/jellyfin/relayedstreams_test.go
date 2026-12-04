@@ -296,3 +296,162 @@ func TestANavigationIsNotRedirectedToASource(t *testing.T) {
 		}
 	}
 }
+
+// A stream its addon marks as not ready for the web is relayed to a
+// browser, a <video> element or a script whose requests carry Fetch
+// metadata, while a player is still sent to it, as is a browser to a
+// stream ready for the web.
+func TestAStreamNotReadyForTheWebIsRelayedToBrowsers(t *testing.T) {
+	t.Parallel()
+	const file = "\x1a\x45\xdf\xa3 media bytes"
+	var server *httptest.Server
+	movie := stremio.Meta{ID: "tt3001", Type: "movie", Name: "Hinted", Year: "2010"}
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch path := r.URL.EscapedPath(); {
+		case path == "/manifest.json":
+			_ = json.NewEncoder(w).Encode(stremio.Manifest{ID: "hinted", Name: "Hinted", Version: "1", Types: []string{"movie"}, IDPrefixes: []string{"tt"},
+				Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta"}, {Name: "stream"}},
+				Catalogs:  []stremio.Catalog{{Type: "movie", ID: "top", Name: "Top"}}})
+		case strings.HasPrefix(path, "/catalog/movie/top"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"metas": []stremio.Meta{movie}})
+		case path == "/meta/movie/tt3001.json":
+			_ = json.NewEncoder(w).Encode(map[string]any{"meta": movie})
+		case path == "/stream/movie/tt3001.json":
+			_ = json.NewEncoder(w).Encode(map[string]any{"streams": []stremio.Stream{
+				{Name: "Not ready", URL: "http://" + publicSource + "/files/hinted.mkv",
+					BehaviorHints: stremio.StreamBehavior{Filename: "Hinted.mkv", NotWebReady: true}},
+				{Name: "Ready", URL: "http://" + publicSource + "/files/ready.mp4", BehaviorHints: stremio.StreamBehavior{Filename: "Ready.mp4"}},
+			}})
+		case strings.HasPrefix(path, "/files/"):
+			_, _ = io.WriteString(w, file)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	host := strings.TrimPrefix(server.URL, "http://")
+	s := newServerReaching(t, 10, "ffprobe-not-installed", func(o source.Opener) source.Opener { return reachedAt{Opener: o, local: host} })
+	member := s.user("member", nil)
+	if _, err := s.addons.Install(t.Context(), addons.Shared(), server.URL+"/manifest.json", false); err != nil {
+		t.Fatal(err)
+	}
+	s.setting(t, func(settings *accounts.Settings) {
+		settings.SyncAddonSubtitles = false
+		settings.SendToSource = accounts.SendToSourceEveryone
+	})
+	token := s.signIn("member", "tv")
+	var views, page QueryResult
+	s.get(t, "/UserViews", token, &views)
+	s.get(t, "/Items?ParentId="+views.Items[0].Id, token, &page)
+	s.listed(t, member, page.Items[0].Id)
+	var details BaseItemDto
+	if status := s.get(t, "/Users/"+member.ID.String()+"/Items/"+page.Items[0].Id, token, &details); status != http.StatusOK || details.MediaSources == nil {
+		t.Fatalf("details: %d %+v", status, details.MediaSources)
+	}
+	links := map[string]string{}
+	for _, listed := range *details.MediaSources {
+		links[listed.Name] = listed.Path
+	}
+	ask := func(link string, header http.Header) *http.Response {
+		t.Helper()
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, link, nil)
+		for name, values := range header {
+			request.Header[name] = values
+		}
+		response, err := noRedirects.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, response.Body)
+		_ = response.Body.Close()
+		return response
+	}
+	video := http.Header{"Sec-Fetch-Mode": {"no-cors"}, "Sec-Fetch-Dest": {"video"}, "Sec-Fetch-Site": {"same-origin"}}
+	script := http.Header{"Sec-Fetch-Mode": {"cors"}, "Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Site": {"same-origin"}}
+	for _, c := range []struct {
+		name, version string
+		header        http.Header
+		relayed       bool
+	}{
+		{"a player", "Not ready", nil, false},
+		{"a video element", "Not ready", video, true},
+		{"a script", "Not ready", script, true},
+		{"a video element, a stream ready for the web", "Ready", video, false},
+	} {
+		response := ask(links[c.version], c.header)
+		if relayed := response.StatusCode == http.StatusOK; relayed != c.relayed || !relayed && response.StatusCode != http.StatusFound {
+			t.Errorf("%s: %d to %q, relayed %v", c.name, response.StatusCode, response.Header.Get("Location"), c.relayed)
+		}
+	}
+}
+
+// An addon's HLS channel not ready for the web, which a browser app other
+// than the web player plays, is relayed to it with the files its playlist
+// names at Polyfin's addresses: its player would resolve them against
+// Polyfin's address, where they are no files.
+func TestAChannelNotReadyForTheWebIsRelayedWithItsFiles(t *testing.T) {
+	t.Parallel()
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch path := r.URL.EscapedPath(); path {
+		case "/manifest.json":
+			_ = json.NewEncoder(w).Encode(stremio.Manifest{ID: "tv", Name: "TV", Version: "1", Types: []string{"tv"},
+				Resources: []stremio.Resource{{Name: "catalog"}, {Name: "stream"}},
+				Catalogs:  []stremio.Catalog{{Type: "tv", ID: "channels", Name: "Channels"}}})
+		case "/catalog/tv/channels.json":
+			_ = json.NewEncoder(w).Encode(map[string]any{"metas": []stremio.Meta{{ID: "tv:one", Type: "tv", Name: "One"}}})
+		case "/stream/tv/tv%3Aone.json":
+			_ = json.NewEncoder(w).Encode(map[string]any{"streams": []stremio.Stream{{Name: "Live", URL: "http://" + publicSource + "/live/one.m3u8",
+				BehaviorHints: stremio.StreamBehavior{NotWebReady: true}}}})
+		case "/live/one.m3u8":
+			w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+			_, _ = io.WriteString(w, "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:7\n#EXTINF:2,\nseg7.ts\n")
+		case "/live/seg7.ts":
+			w.Header().Set("Content-Type", "video/mp2t")
+			_, _ = io.WriteString(w, "segment bytes")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	host := strings.TrimPrefix(server.URL, "http://")
+	s := newServerReaching(t, 10, "ffprobe-not-installed", func(o source.Opener) source.Opener { return reachedAt{Opener: o, local: host} })
+	user := s.user("member", nil)
+	if _, err := s.addons.Install(t.Context(), addons.Shared(), server.URL+"/manifest.json", false); err != nil {
+		t.Fatal(err)
+	}
+	s.setting(t, func(settings *accounts.Settings) { settings.SendToSource = accounts.SendToSourceEveryone })
+	token := s.signIn("member", "tv")
+	var channels QueryResult
+	s.get(t, "/LiveTv/Channels", token, &channels)
+	if len(channels.Items) != 1 {
+		t.Fatalf("channels: %+v", channels.Items)
+	}
+	channel := channels.Items[0].Id
+	liveAnalysis(t, s, user, channel)
+	opened := livePlaybackInfo(t, s, token, channel, "jellyfin-web-chrome")
+	script := http.Header{"Sec-Fetch-Mode": {"cors"}, "Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Site": {"same-origin"}}
+	ask := func(link string) (*http.Response, string) {
+		t.Helper()
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, link, nil)
+		for name, values := range script {
+			request.Header[name] = values
+		}
+		response, err := noRedirects.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, _ := io.ReadAll(response.Body)
+		return response, string(body)
+	}
+	response, playlist := ask(opened.Path)
+	lines := strings.Split(strings.TrimSpace(playlist), "\n")
+	last := strings.TrimSpace(lines[len(lines)-1])
+	if response.StatusCode != http.StatusOK || !strings.HasPrefix(last, "http") || !strings.Contains(last, "/live/") {
+		t.Fatalf("the playlist: %d to %q, %q", response.StatusCode, response.Header.Get("Location"), playlist)
+	}
+	if response, body := ask(last); response.StatusCode != http.StatusOK || body != "segment bytes" {
+		t.Errorf("the segment: %d %q", response.StatusCode, body)
+	}
+}

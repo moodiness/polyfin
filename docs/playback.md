@@ -22,12 +22,13 @@ flowchart TD
 | Mode | When | What the server does |
 |---|---|---|
 | Direct play | The app plays the version as it is, and its user may be sent to the source (see [Who is sent to the source](#who-is-sent-to-the-source)) | Redirects to the provider's URL; the stream skips the server |
-| Relay | The app cannot reach the source: request headers, local network address, torrent, or unfollowable redirect. Or its user may not be sent to it: an IPTV source, a server addon played by a user who is not an administrator, or any source when **Send apps to the source** is **No one** | Reads the stream and passes it on |
+| Relay | The app cannot reach the source: request headers, local network address, torrent, or unfollowable redirect, or a browser and an `http` stream, or a playlist a page's script reads, that its addon marks as not ready for the web. Or its user may not be sent to it: an IPTV source, a server addon played by a user who is not an administrator, or any source when **Send apps to the source** is **No one** | Reads the stream and passes it on |
 | Repackage or convert | The app cannot play the file as it is | FFmpeg reads through the source cache; Polyfin serves HLS. See [Transcoding](transcoding.md) |
 
 The mode decides server bandwidth.
 
 - **Opened in a browser:** a stream's address opened as a page in a browser, a link followed or an address typed, is relayed rather than redirected. Apps and the web player's video are redirected as before.
+- **Streams not ready for the web:** an addon may mark a stream `notWebReady`, as Stremio's addon protocol asks for a link that is not HTTPS or not MP4: Stremio's own web player then plays it through its streaming server. Polyfin relays such a stream to browsers that cannot play it from there, and sends the others to it, as below.
 - **Relayed types:** a relayed stream keeps the type its source gives it only when that is a media type, such as `video/mp4` or `audio/aac`. Anything else is passed on as `application/octet-stream`.
 
 API details: [Direct play and media source paths for apps](jellyfin-api.md#direct-play-and-media-source-paths-for-apps).
@@ -125,6 +126,7 @@ Direct play sends the app to the source's own address. That address can hold wha
 - **At each request:** the rule is read when the stream is asked for, not when its address is given. Changing the choice, or taking an administrator's rights away, applies to the addresses apps already hold.
 - **Not concerned:** DLNA devices, Silo apps and guests of shared links always play through Polyfin, whatever the choice. Local files, network shares and torrents are never sent anywhere. A `.strm` file is the exception: it names a remote address, which counts as a server addon's link (see [.strm files](local-folders.md#strm-files)).
 - **Players that refuse a change of protocol:** some players never follow a redirect from `http` to `https`: Findroid's, and those on Android's default HTTP stack or the JDK's (their requests' User-Agent starts with `Dalvik/` or `Java/`). When such a player reaches Polyfin over `http`, an `https` source is relayed to it even for a user who is sent to the source. Over `https`, and for every other player, the choice above applies.
+- **Browsers and streams not ready for the web:** a page served over HTTPS may not play an `http` address, and a page's script, such as the player of HLS in jellyfin-web, reads another site's files only with its consent, which many hosts do not give. A stream its addon marks `notWebReady` is so relayed, even for a user who is sent to the source, when it is an `http` address asked by a browser with Fetch metadata (`Sec-Fetch-Dest` or `Sec-Fetch-Mode`), which every current browser sends to a server reached over HTTPS, or by the web player over HTTPS, and when a page's script reads it (`Sec-Fetch-Mode: cors`). A channel's playlist so relayed names its files at Polyfin's addresses. A `<video>` element plays an `https` file from its source, as players do, and players outside a browser are bound by neither rule. A container a browser cannot play is not the reason: Polyfin's analysis finds it, and the browser then gets the version repackaged or converted, which Polyfin reads itself.
 
 API details: [Direct play redirects for apps](jellyfin-api.md#direct-play-redirects-for-apps).
 
