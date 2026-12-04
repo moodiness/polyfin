@@ -97,7 +97,7 @@ type syntheticMovie struct {
 
 // syntheticSeries is a series of the provider, with seasons of episodes
 // each, but the last of last when set; modified tells its details
-// changed.
+// changed; its list gives TMDB, when set.
 type syntheticSeries struct {
 	ID       int
 	Name     string
@@ -106,6 +106,7 @@ type syntheticSeries struct {
 	Episodes int
 	Last     int
 	Modified int64
+	TMDB     string
 }
 
 // episodesIn is how many episodes a season of the series has.
@@ -390,10 +391,14 @@ func (s *syntheticServer) playerAPI(w http.ResponseWriter, action string, query 
 			if i > 0 {
 				_, _ = buffered.WriteString(",")
 			}
-			_ = encoder.Encode(map[string]any{"num": i + 1, "name": show.Name, "series_id": show.ID, "cover": fmt.Sprintf("https://posters.example/s%d.jpg", show.ID),
+			item := map[string]any{"num": i + 1, "name": show.Name, "series_id": show.ID, "cover": fmt.Sprintf("https://posters.example/s%d.jpg", show.ID),
 				"plot": "A show of the provider.", "cast": "Ann Zeb, Bob Orb", "director": "Cy Quil", "genre": "Drama", "releaseDate": "2021-03-04",
 				"last_modified": fmt.Sprint(show.Modified), "rating": "8", "backdrop_path": []string{"https://posters.example/b.jpg"},
-				"category_id": fmt.Sprint(100 + show.Group)})
+				"category_id": fmt.Sprint(100 + show.Group)}
+			if show.TMDB != "" {
+				item["tmdb"] = show.TMDB
+			}
+			_ = encoder.Encode(item)
 		}
 		_, _ = buffered.WriteString("]")
 	case "get_vod_info":

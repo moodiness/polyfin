@@ -133,6 +133,9 @@ type Service struct {
 	// for each source, while one is (see groupOf).
 	groups     map[accounts.ID]*sourceGroups
 	groupReads map[accounts.ID]*groupRead
+	// confirming asks in the background the details the copies of the
+	// other libraries' titles need (see copies.go).
+	confirming confirming
 
 	// scans are the tuners' channel scans under way, followed every
 	// scanPoll (see Scan); tunerPort and tunerAddresses are where
@@ -267,6 +270,9 @@ type OptionsPatch struct {
 	// TitleVersions groups an Xtream account's titles of the same TMDB id
 	// (see groups.go).
 	TitleVersions *bool `json:"titleVersions"`
+	// LibraryVersions offers an Xtream account's movies and episodes as
+	// versions of the same titles in the other libraries (see copies.go).
+	LibraryVersions *bool `json:"libraryVersions"`
 	// FavoritesOnly keeps only the channels marked favorite on a tuner.
 	FavoritesOnly *bool `json:"favoritesOnly"`
 }
@@ -302,6 +308,7 @@ func (o Options) apply(patch *OptionsPatch) (Options, error) {
 		turn(&o.MetadataNames, patch.MetadataNames)
 		turn(&o.DescribeAfterDownload, patch.DescribeAfterDownload)
 		turn(&o.TitleVersions, patch.TitleVersions)
+		turn(&o.LibraryVersions, patch.LibraryVersions)
 		turn(&o.FavoritesOnly, patch.FavoritesOnly)
 	}
 	if o.Excluded == nil {
@@ -408,7 +415,7 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 	addon, err := s.addons.Create(ctx, scope, source.Account.Kind, address,
 		func(id accounts.ID) stremio.Manifest { return manifest(id, source.Account.Kind, name, options, nil) },
 		func(tx pgx.Tx, addon addons.Addon) error {
-			if _, err := tx.Exec(ctx, "INSERT INTO iptv_sources (addon_id, "+optionColumns+", user_agent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+			if _, err := tx.Exec(ctx, "INSERT INTO iptv_sources (addon_id, "+optionColumns+", user_agent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
 				append(append([]any{addon.ID}, options.values()...), agent)...); err != nil {
 				return err
 			}
@@ -521,8 +528,14 @@ func (s *Service) Update(ctx context.Context, scope addons.Scope, id accounts.ID
 		}
 	} else if addon.Kind == addons.KindXtream {
 		// The parts of an Xtream account turned on are downloaded first;
-		// those of an M3U playlist were stored with it.
-		if need := partsOf(options).missing(partsOf(current.Options)); need.any() {
+		// those of an M3U playlist were stored with it. Turning library
+		// versions on downloads the movies and series again, for what
+		// matching reads of their names (see copies.go).
+		need := partsOf(options).missing(partsOf(current.Options))
+		if options.LibraryVersions && !current.Options.LibraryVersions {
+			need.movies, need.series = options.Movies, options.Series
+		}
+		if need.any() {
 			account := accountOf(addon.Kind, address)
 			account.UserAgent = agent
 			if list, err = s.fetchCached(ctx, account, confined, addon.Network, need, false); err != nil {
@@ -532,7 +545,7 @@ func (s *Service) Update(ctx context.Context, scope addons.Scope, id accounts.ID
 	}
 	at := s.now()
 	_, err = s.addons.Update(ctx, scope, id, addon.Kind, address, renamed(addon.Manifest, name), func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE iptv_sources SET ("+optionColumns+", user_agent) = ($2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) WHERE addon_id = $1",
+		if _, err := tx.Exec(ctx, "UPDATE iptv_sources SET ("+optionColumns+", user_agent) = ($2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) WHERE addon_id = $1",
 			append(append([]any{id}, options.values()...), agent)...); err != nil {
 			return err
 		}
@@ -555,10 +568,12 @@ func (s *Service) Update(ctx context.Context, scope addons.Scope, id accounts.ID
 // checkKind checks options against the kind of source they are of: a tuner
 // has live channels only, only a tuner keeps its favorites alone, and only
 // an Xtream account's titles give the TMDB ids versions are grouped by,
-// and the TMDB or IMDb ids its titles are described by in the background.
+// the TMDB or IMDb ids its titles are described by in the background,
+// and the details that confirm a copy of another library's title.
 func (o Options) checkKind(kind string) error {
 	tuner := kind == addons.KindHDHomeRun
-	if tuner && (o.Movies || o.Series || !o.LiveTv) || !tuner && o.FavoritesOnly || kind != addons.KindXtream && (o.TitleVersions || o.DescribeAfterDownload) {
+	if tuner && (o.Movies || o.Series || !o.LiveTv) || !tuner && o.FavoritesOnly ||
+		kind != addons.KindXtream && (o.TitleVersions || o.DescribeAfterDownload || o.LibraryVersions) {
 		return ErrInvalidOptions
 	}
 	return nil
@@ -1169,12 +1184,15 @@ const streamOrder = `(s.sort IS NULL), s.sort, s.rank, s.key`
 // quality. Streams that failed last (see ReportStream) come after the
 // others, and those found dead or silent are left out until their backoff
 // ends (see hidden). A replay's stream is its programme's address in the
-// provider's archive (see ReplayID).
+// provider's archive (see ReplayID). A CopyID lists the source's copies of
+// another library's title (see copies.go).
 func (s *Service) Streams(ctx context.Context, source accounts.ID, id string) ([]stremio.Stream, error) {
 	if key, ok := strings.CutPrefix(id, prefix(source)); ok && playsAsVOD(key) {
 		return s.vodStreams(ctx, source, key)
 	} else if ok && strings.HasPrefix(key, replayKey) {
 		return s.replayStreams(ctx, source, key)
+	} else if wanted, ok := parseCopyID(id); ok {
+		return s.copyStreams(ctx, source, wanted)
 	}
 	meta, err := s.Meta(ctx, source, id)
 	if errors.Is(err, stremio.ErrNotFound) {

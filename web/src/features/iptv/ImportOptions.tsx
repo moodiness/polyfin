@@ -182,8 +182,9 @@ function ContentFields({
 /**
  * How movies and series become libraries, whether they are described by metadata addons and then
  * named after them, and for an Xtream account whether the titles that need it are described after
- * each download (administrators only: they run the descriptions) and whether the copies of a title
- * become its versions. The names and the descriptions after each download need the description:
+ * each download (administrators only: they run the descriptions), whether the copies of a title
+ * become its versions, and whether its titles become versions of the other libraries' titles. The
+ * names and the descriptions after each download need the description:
  * while it is off, their rows are inactive, show Off and keep no "was …", which the dock does not
  * count either.
  */
@@ -251,6 +252,16 @@ function VodFields({
           checked={value.titleVersions}
           saved={saved?.titleVersions}
           onChange={(titleVersions) => onChange({ titleVersions })}
+        />
+      )}
+      {xtream && (
+        <SettingRow
+          kind="switch"
+          label={text.libraryVersions}
+          help={text.libraryVersionsHelp}
+          checked={value.libraryVersions}
+          saved={saved?.libraryVersions}
+          onChange={(libraryVersions) => onChange({ libraryVersions })}
         />
       )}
     </div>

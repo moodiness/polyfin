@@ -197,11 +197,13 @@ export function IptvAddFlow({
         providerGuide: kind === 'xtream' && providerGuide,
         guideUrl: kind === 'xtream' && providerGuide ? '' : guideUrl.trim(),
         // Turned on for an Xtream account, then the kind changed: only Xtream accounts group their
-        // copies, and give the ids titles are described by after each download.
+        // copies, give the ids titles are described by after each download, and the details that
+        // confirm their copies of the other libraries' titles.
         options: {
           ...options,
           titleVersions: kind === 'xtream' && options.titleVersions,
           describeAfterDownload: kind === 'xtream' && options.describeAfterDownload,
+          libraryVersions: kind === 'xtream' && options.libraryVersions,
         },
       }),
     onSuccess: (added) => {

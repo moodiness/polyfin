@@ -93,7 +93,9 @@ func vodCategories(ctx context.Context, db queryer, source accounts.ID) ([]vodCa
 
 // manifest describes a source as an addon: its live TV catalog, and its
 // movie and series catalogs, one per type or one per category, as its
-// options say; it answers the metas and streams of its identifiers.
+// options say; it answers the metas and streams of its identifiers, and,
+// while an Xtream account offers its titles as versions of the other
+// libraries' (see copies.go), the streams of its copies of those.
 func manifest(source accounts.ID, kind, name string, o Options, categories []vodCategory) stremio.Manifest {
 	description := "M3U playlist"
 	if kind == addons.KindXtream {
@@ -137,10 +139,14 @@ func manifest(source accounts.ID, kind, name string, o Options, categories []vod
 			Extra: []stremio.Extra{{Name: "search", IsRequired: true}, {Name: "skip"}}})
 	}
 	only := []string{prefix(source)}
+	streamed := only
+	if o.LibraryVersions && kind == addons.KindXtream && (o.Movies || o.Series) {
+		streamed = []string{prefix(source), CopyIDPrefix}
+	}
 	return stremio.Manifest{
 		ID: "polyfin.iptv." + source.String(), Version: "1", Name: name, Description: description, Types: types,
 		Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta", Types: types, IDPrefixes: only},
-			{Name: "stream", Types: types, IDPrefixes: only}},
+			{Name: "stream", Types: types, IDPrefixes: streamed}},
 		Catalogs:   catalogs,
 		IDPrefixes: only,
 	}
@@ -867,10 +873,16 @@ func (s *Service) vodStreams(ctx context.Context, source accounts.ID, id string)
 // StreamsAhead answers, for the movies of ids a source shows, a listing's
 // page, what Streams answers for each, in a statement for them all, which
 // reads the details kept that tell an Xtream file's container too, and
-// one more for the members of the groups they lead. A movie whose
-// container only its details asked again would tell, and the other
-// identifiers, are left out, for Streams to answer one by one.
+// one more for the members of the groups they lead; and for the CopyIDs
+// of ids the source's copies of other libraries' titles, in one more (see
+// copiesAhead). A movie whose container only its details asked again
+// would tell, and the other identifiers, are left out, for Streams to
+// answer one by one.
 func (s *Service) StreamsAhead(ctx context.Context, source accounts.ID, ids []string) (map[string][]stremio.Stream, error) {
+	result := map[string][]stremio.Stream{}
+	if err := s.copiesAhead(ctx, source, ids, result); err != nil {
+		return nil, err
+	}
 	movies := map[string]string{}
 	for _, id := range ids {
 		if key, ok := strings.CutPrefix(id, prefix(source)+"vod:"); ok {
@@ -878,7 +890,7 @@ func (s *Service) StreamsAhead(ctx context.Context, source accounts.ID, ids []st
 		}
 	}
 	if len(movies) == 0 {
-		return nil, nil
+		return result, nil
 	}
 	titles, err := s.aheadTitles(ctx, source, slices.Collect(maps.Keys(movies)))
 	if err != nil {
@@ -895,7 +907,6 @@ func (s *Service) StreamsAhead(ctx context.Context, source accounts.ID, ids []st
 		}
 		return s.groupOf(ctx, *state, source, typeMovie, key)
 	}
-	result := make(map[string][]stremio.Stream, len(movies))
 	led := map[string]*titleGroup{}
 	var members []string
 	for key, id := range movies {

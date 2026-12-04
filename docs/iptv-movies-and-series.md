@@ -73,7 +73,7 @@ An MPEG-TS file has no index to cut it by its keyframes. This also holds for add
 
 **Group copies of a title as versions** is an import option of Xtream accounts, off by default. Providers often list a movie or a series more than once, in another quality or category, each entry with the same TMDB id. With the option on, a source's entries of one type that share a TMDB id are one title, whose versions are each entry's file.
 
-- **Which entries:** those the source imports, their type on and their category not left out, that the provider's list gives a TMDB id (`tmdb` or `tmdb_id` in `get_vod_streams` and `get_series`). A TMDB id only in a title's details groups nothing. Entries of two sources are never grouped.
+- **Which entries:** those the source imports, their type on and their category not left out, that the provider's list gives a TMDB id (`tmdb` or `tmdb_id` in `get_vod_streams` and `get_series`). A TMDB id only in a title's details groups nothing. Entries of two sources are never grouped; a source can offer its entries as versions of other libraries' titles instead (see [Versions of the other libraries' titles](#versions-of-the-other-libraries-titles)).
 - **The title:** it takes the identifiers of its first entry, the first in the provider's order when the title formed. Libraries, counts, search, latest and genres list it once, with the name, poster and category of its first entry while the provider lists it, else of the entry that joined next. With one library per category, it is in that entry's category's library. Search finds it by that entry's name. With **Name titles after the metadata addons**, it shows the name it learned, and search finds it by that name too (see [Names from the metadata addons](#names-from-the-metadata-addons)).
 - **Its versions:** one per entry the provider lists, in the order the entries joined, labelled by quality and category, such as `4K · 4K Movies`, then by name, or by the provider's identifier, when two are alike. The version choice settings order them as any title's (see [Version order](versions.md#version-order)).
 - **A series' episodes:** matched by season and episode number. An episode another entry also has plays either file. An episode only one entry has is listed too, and plays that entry's file. An episode without a number, or a second episode of the same numbers in one entry, is listed apart, with its own file.
@@ -109,6 +109,49 @@ An MPEG-TS file has no index to cut it by its keyframes. This also holds for add
 **Compared with Jellyfin**
 
 - Jellyfin groups the files of one movie folder as versions, and **Merge versions** joins items by hand. Polyfin has no **Merge versions**: it groups an IPTV source's entries by their TMDB id.
+
+### Versions of the other libraries' titles
+
+**Offer copies as versions of the other libraries' titles** is an import option of Xtream accounts, off by default. With it on, a movie or an episode the source lists is one more version of the same title wherever the title comes from: an addon's catalog, another IPTV source, a local folder. The title stays where it is; the source only adds versions to it, as a stream addon does (see [Which streams become versions](versions.md#which-streams-become-versions)).
+
+- **Which entries:** those the source imports, their type on and their category not left out, but those kept apart in **Content › Versions** (see **Keep apart** above).
+- **Which titles:** movies and episodes whose description gives a TMDB or IMDb id, an episode by its series' ids and its season and number, as TMDB numbers it when the series has a TMDB id, else as IMDb does. A home video, a plain file, or a title with neither id gets no copies. Specials (season 0) get none: catalogs and providers number them differently.
+- **M3U playlists:** they give no ids and no details to confirm a title by, so the option is for Xtream accounts only.
+
+**How an entry is matched.** Never by a guess: when Polyfin cannot tell, it offers nothing.
+
+| The entry | Offered |
+|---|---|
+| Its line in the provider's list gives the title's TMDB or IMDb id, and no other id of the title's kind | Yes, at once, however many entries of the same name come before it |
+| It has the title's name, as matching compares names (case, accents and punctuation aside), and its year or one apart, or no year, and its list gives none of the title's ids | Once its details (`get_vod_info`, `get_series_info`) give the title's TMDB or IMDb id |
+| Its list or its details give another TMDB or IMDb id than the title's | No |
+| It is matched by name, and its details give no id | No |
+| It has the title's name but another year, two or more apart | No, and its details are never asked |
+| The title has no year | Only by its ids |
+
+**The versions:**
+
+- **Labels:** the source's name, then the quality and category, as a group's versions (see [Versions of the same title](#versions-of-the-same-title)), then the audio language its name or category gives, such as `4K · 4K Movies · English`. The language comes from a code before the name or in brackets (`EN -`, `|FR|`, `[MULTI]`), else from the category's (`DE| Action`) or its flag.
+- **One per audio language and quality,** the first in the provider's order: a list that has a movie in 4K twice gives it once.
+- **Camera copies and telesyncs are left out:** an entry whose name says `CAM`, `HDCAM`, `CAMRip`, `TS`, `HDTS`, `TELESYNC`, `TELECINE` or `HDTC` in brackets, after a year, or in capitals before a separator at the start of the name or of its title, as in `HDCAM - …`. A movie named Cam is not one.
+- **Their order** is that of the version rules, with the other addons' versions (see [Version order](versions.md#version-order)): the labels give them their resolution and audio language.
+- **An episode** plays the file of the episode of the same season and number in its series' details, unless their air dates tell another episode: an episode is refused when its air date is more than 3 days from the library's. A provider that lists a two-part episode as one shifts the numbers after it, so that its number names the next episode's file, a week later for a weekly series. The same episode airs the same day, or a day or two later in another country.
+  - When either side gives no air date, the numbers alone decide.
+  - Titles are not compared: providers name episodes in their own language, or tag them.
+  - A shift within a season released all on one day is not caught.
+- **Connections:** a copy plays as the source's own movies and episodes do. Like them, it is not counted against the account's connection limit, which counts channels and replays (see [Connection limits](live-tv.md#connection-limits)). When the provider refuses it because every connection is in use, it fails as any version that does not answer: a play that picks no version goes on with the title's next one (see [Versions and analysis](playback.md#versions-and-analysis)). On an account of one or two connections, place the source after the other sources in the version order, or leave the option off.
+
+**Who gets them:** the users the source is used by (**Used by**), with each user's rules, as for the source's own titles: a user under parental control or blocking genres gets them from the server's sources only, and a member's own source gives them to that member only. Users the source is not used by never see them, nor are details asked for them.
+
+**What it asks of the provider:**
+
+- **Matching itself asks nothing:** a title's copies are read from the source's stored list, one database read by index, for one title or a listing's page alike. On a list of 10,000 movies and 1,000 series, a title's copies take about a millisecond, as a source's own movie's version does.
+- **Only a title opened or played** asks for details: never a listing, nor background work such as the watchlist checks or playback prepared in advance.
+- **What is asked:** for a movie its list matched by id, nothing; for a movie matched by name, its details once, for each entry of the same name and year, three at most each time a title is opened; for an episode, its series' details once, which then serve all its episodes. A movie whose list gives no container asks its details once too.
+- **In the background:** the requests are queued, one at a time for each provider host, at most one a second per host as all details are (see [In apps](#in-apps)), and 100 wait at most over all hosts: a slow provider holds only its own. The title opened is not held for them: a copy they find shows the next time its versions are listed, usually a few seconds later.
+- **Kept:** the details are kept as when a title is opened, until the entry changes or for seven days; an entry is asked again at most once an hour, even when its request failed.
+
+**Turning it on** downloads the source's movies and series lists again, as matching reads their names as the list gives them: a source stores the names it matches by only while the option is on, so that the refreshes of the sources without it do not keep their index. **Turning it off** takes the copies away at once.
 
 ### Ratings and enrichment
 

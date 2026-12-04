@@ -1684,6 +1684,11 @@ export type IptvOptions = {
    * id become one title, each copy a version of it.
    */
   titleVersions: boolean
+  /**
+   * Xtream accounts only: whether its movies and episodes become versions of the same titles in the
+   * other libraries, for the users the source is used by.
+   */
+  libraryVersions: boolean
   /** A tuner only: whether only the channels it marks favorite are kept. */
   favoritesOnly: boolean
 }
@@ -1734,6 +1739,7 @@ export const defaultIptvOptions: IptvOptions = {
   metadataNames: false,
   describeAfterDownload: false,
   titleVersions: false,
+  libraryVersions: false,
   favoritesOnly: false,
 }
 

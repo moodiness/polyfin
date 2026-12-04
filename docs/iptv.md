@@ -253,7 +253,7 @@ The **Summary** shows the counts, movies and series included, and the last and n
 
 ### Import options on the source page
 
-The same choices as when adding the source, applied to the list already downloaded. They include **What to import**, the libraries choice, enrichment, **Name titles after the metadata addons** (see [Names from the metadata addons](iptv-movies-and-series.md#names-from-the-metadata-addons)) and, for an Xtream account, **Describe new titles after each download** (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)) and **Group copies of a title as versions** (see [Versions of the same title](iptv-movies-and-series.md#versions-of-the-same-title)).
+The same choices as when adding the source, applied to the list already downloaded. They include **What to import**, the libraries choice, enrichment, **Name titles after the metadata addons** (see [Names from the metadata addons](iptv-movies-and-series.md#names-from-the-metadata-addons)) and, for an Xtream account, **Describe new titles after each download** (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)), **Group copies of a title as versions** (see [Versions of the same title](iptv-movies-and-series.md#versions-of-the-same-title)) and **Offer copies as versions of the other libraries' titles** (see [Versions of the other libraries' titles](iptv-movies-and-series.md#versions-of-the-other-libraries-titles)).
 
 ### Categories
 

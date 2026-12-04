@@ -172,6 +172,12 @@ func TestAdministratorsDescribeAnIPTVSourcesTitles(t *testing.T) {
 	if status, body, _ := admin.call(http.MethodPost, "/scopes/shared/iptv", playlist); status != http.StatusBadRequest || body["error"] != "invalid_options" {
 		t.Errorf("a playlist describing its titles after each download: %d %v", status, body)
 	}
+	// Nor does a playlist offer copies of other libraries' titles: it
+	// gives no ids or details to confirm them by.
+	playlist["options"] = map[string]any{"liveTv": false, "movies": true, "libraryVersions": true}
+	if status, body, _ := admin.call(http.MethodPost, "/scopes/shared/iptv", playlist); status != http.StatusBadRequest || body["error"] != "invalid_options" {
+		t.Errorf("a playlist offering its copies: %d %v", status, body)
+	}
 	playlist["options"] = map[string]any{"liveTv": false, "movies": true}
 	status, body, _ = admin.call(http.MethodPost, "/scopes/shared/iptv", playlist)
 	if status != http.StatusCreated {
