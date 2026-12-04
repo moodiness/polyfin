@@ -350,7 +350,8 @@ func (s *Service) NoteSwitch(session string, version library.Version) {
 // A stream ended for another of the source's streams, as when the user
 // opened another channel, ends.
 func (s *Service) ServeChannelOn(w http.ResponseWriter, r *http.Request, version library.Version, relay bool, failover Failover) error {
-	if failover.Alternates == nil || !relay && s.liveReaders(version.ID) == 0 && !s.limited(r.Context(), version) && s.Redirectable(r.Context(), version) {
+	if failover.Alternates == nil || !relay && s.liveReaders(version.ID) == 0 && !s.limited(r.Context(), version) && s.Redirectable(r.Context(), version) &&
+		s.Redirects(r, version) {
 		return s.ServeChannel(w, r, version, relay)
 	}
 	return s.serveFeed(w, r, version, func(ctx context.Context, from library.Version, cause error, switched int) (*feedReader, library.Version, bool) {

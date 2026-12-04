@@ -394,11 +394,12 @@ func (s *Service) refreshShape(ctx context.Context, version library.Version) {
 
 // ServeChannel serves a channel's MPEG-TS stream to a player that plays it
 // as it is: from its feed (see ServeFeed), unless the player may be sent
-// to the source itself (relay unset, Redirectable) and that costs no
-// connection Polyfin needs: the source has no connection limit and no one
-// reads the feed, which is closed first.
+// to the source itself (relay unset, Redirectable, and Serve would send it
+// there, see Redirects) and that costs no connection Polyfin needs: the
+// source has no connection limit and no one reads the feed, which is
+// closed first.
 func (s *Service) ServeChannel(w http.ResponseWriter, r *http.Request, version library.Version, relay bool) error {
-	if !relay && s.liveReaders(version.ID) == 0 && !s.limited(r.Context(), version) && s.Redirectable(r.Context(), version) {
+	if !relay && s.liveReaders(version.ID) == 0 && !s.limited(r.Context(), version) && s.Redirectable(r.Context(), version) && s.Redirects(r, version) {
 		s.closeIdleFeed(version.ID)
 		return s.Serve(w, r, version, Delivery{})
 	}

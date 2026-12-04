@@ -1526,10 +1526,12 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, version library.
 // Redirects reports whether Serve sends a player asking r for version to
 // its source, unless the delivery asks to relay it: the source needs no
 // headers, holds no connection, is no torrent, is on a public address,
-// and the request is not a browser opening the address as a page.
+// the request is not a browser opening the address as a page, and no
+// browser asks for a stream not ready for the web that it cannot play from
+// its source (see webBound).
 func (s *Service) Redirects(r *http.Request, version library.Version) bool {
-	return !s.ReadsInput(version) && !navigation(r) && !version.HoldsConnection && version.Torrent == nil && len(version.Headers) == 0 &&
-		s.public(r.Context(), version.URL)
+	return !s.ReadsInput(version) && !navigation(r) && !webBound(r, version) && !version.HoldsConnection &&
+		version.Torrent == nil && len(version.Headers) == 0 && s.public(r.Context(), version.URL)
 }
 
 // navigation reports whether a browser asks for an address as a page, a
@@ -1538,6 +1540,24 @@ func (s *Service) Redirects(r *http.Request, version library.Version) bool {
 // redirected to the address a source chose: the link is one of Polyfin's.
 func navigation(r *http.Request) bool {
 	return r.Header.Get("Sec-Fetch-Mode") == "navigate" || r.Header.Get("Sec-Fetch-Dest") == "document"
+}
+
+// browser reports whether a browser makes r, a <video> element's request
+// or a script's: every current browser engine sends Fetch metadata with
+// its requests to a secure origin, and players send none.
+func browser(r *http.Request) bool {
+	return r.Header.Get("Sec-Fetch-Dest") != "" || r.Header.Get("Sec-Fetch-Mode") != ""
+}
+
+// webBound reports whether a browser making r cannot play version, which
+// its addon marks as not ready for the web, from its source: a page served
+// over https may not load an http address, and a page's script, such as
+// jellyfin-web's HLS player reading a playlist, reads another site's file
+// only with its consent. A <video> element plays an https file of another
+// site without it, as a player does, and players outside a browser are
+// bound by neither: they are still sent to the source.
+func webBound(r *http.Request, version library.Version) bool {
+	return version.NotWebReady && (browser(r) && strings.HasPrefix(version.URL, "http:") || r.Header.Get("Sec-Fetch-Mode") == "cors")
 }
 
 // setAttachment names the file an answer saves as, the way Jellyfin

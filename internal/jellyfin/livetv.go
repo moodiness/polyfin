@@ -1383,8 +1383,12 @@ func (h *Handler) serveChannel(w http.ResponseWriter, r *http.Request, user acco
 		device := callerFrom(r.Context()).Device.ID
 		err = h.Playback.ServeChannelOn(w, r, version, relay, playback.Failover{Alternates: h.channelSources(user, channel),
 			Switched: func(v library.Version) { h.relaySwitched(device, channel.ID, v) }})
-	} else if relay {
-		// The files the playlist names are the same play's.
+	} else if relay || !h.Playback.Redirects(r, version) {
+		// The files the playlist names are the same play's. A playlist
+		// relayed rather than sent to its source, as to a browser one not
+		// ready for the web (see playback.Service.Redirects), names them at
+		// Polyfin's addresses too: the player would resolve them against
+		// Polyfin's.
 		err = h.Playback.ServeLive(w, r, version, "", h.liveLink(r, channel.ID, h.filesGrant(accepted, user, version)))
 	} else {
 		err = h.Playback.Serve(w, r, version, playback.Delivery{})

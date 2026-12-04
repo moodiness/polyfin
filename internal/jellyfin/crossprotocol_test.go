@@ -160,10 +160,14 @@ func TestPlayersThatRefuseCrossProtocolRedirectsGetTheSourceThroughPolyfin(t *te
 // The rule that decides the relay of the video, live channel and audio
 // stream routes alike (see mustRelay): an https source is relayed over
 // http to a player that refuses redirects across protocols, known by its
-// client name or by its request's User-Agent, and to no other.
+// client name or by its request's User-Agent, and to no other; an http
+// stream its addon marks as not ready for the web is relayed to
+// jellyfin-web over https, and to no other app.
 func TestMustRelayOnlyPlayersThatRefuseCrossProtocolRedirects(t *testing.T) {
 	t.Parallel()
 	secure, plain := library.Version{URL: "https://" + publicSource + "/a.mp4"}, library.Version{URL: "http://" + publicSource + "/a.mp4"}
+	notWebReady := library.Version{URL: "http://" + publicSource + "/a.mkv", NotWebReady: true}
+	notWebReadyTLS := library.Version{URL: "https://" + publicSource + "/a.mkv", NotWebReady: true}
 	for _, c := range []struct {
 		name, client, agent, proto string
 		version                    library.Version
@@ -177,6 +181,10 @@ func TestMustRelayOnlyPlayersThatRefuseCrossProtocolRedirects(t *testing.T) {
 		{"Findroid over https", "Findroid", "", "https", secure, false},
 		{"a browser", "Jellyfin Web", "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0", "", secure, false},
 		{"an OkHttp player", "Android TV client", "okhttp/4.12.0", "", secure, false},
+		{"jellyfin-web, a stream not ready for the web", "Jellyfin Web", "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0", "https", notWebReady, true},
+		{"jellyfin-web over http, a stream not ready for the web", "Jellyfin Web", "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0", "", notWebReady, false},
+		{"jellyfin-web, an https stream not ready for the web", "Jellyfin Web", "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0", "https", notWebReadyTLS, false},
+		{"another app, a stream not ready for the web", "Android TV client", "okhttp/4.12.0", "", notWebReady, false},
 	} {
 		request := httptest.NewRequest(http.MethodGet, "http://polyfin.test/Videos/x/stream", nil)
 		request.Header.Set("User-Agent", c.agent)

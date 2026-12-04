@@ -84,6 +84,10 @@ type Version struct {
 	// connections while it plays, as a channel's stream does: a replay
 	// programme's, from an IPTV provider's archive.
 	HoldsConnection bool
+	// NotWebReady is the addon's hint that a web player cannot play the
+	// stream from its address (see stremio.StreamBehavior.NotWebReady):
+	// browsers get it relayed (see playback.Service.Redirects).
+	NotWebReady bool
 	// Subtitles are the version's own subtitle files, which it offers
 	// after its title's: those beside a local file, and those the addon
 	// lists with the stream (see VersionSubtitle).
@@ -958,6 +962,7 @@ func newVersion(t target, source streamSource, stream stremio.Stream) Version {
 			stream.BehaviorHints.Filename)),
 		// A replay holds one of its provider's connections, as a channel does.
 		HoldsConnection: t.kind == KindReplay,
+		NotWebReady:     stream.BehaviorHints.NotWebReady,
 	}
 	version.Labels.Releases = ReleaseKinds([]string{t.name, t.videoName}, stream.Name, stream.Title, stream.Description, stream.BehaviorHints.Filename)
 	version.Labels.Tier, version.Labels.Audio, version.Labels.Edition = ReadRelease([]string{t.name, t.videoName}, stream.Name, stream.Title,
