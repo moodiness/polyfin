@@ -173,8 +173,20 @@ func (h *Handler) convertedDownload(w http.ResponseWriter, r *http.Request, exte
 	done := h.downloads.add(&downloadPlay{session: remux.Session, user: req.user.ID, device: device,
 		item: req.item.ID, version: remux.Version.ID, method: method, started: h.now()})
 	defer done()
+	// It ends once its play session no longer stands for its user, which
+	// remuxOf accepted (see endWithAccess).
+	asked := r.Context()
+	grant, _ := h.Playback.Signer().Verify(query(r, "playSessionId"))
+	r, cancel := h.endWithAccess(w, r, req.user.ID, grant)
+	defer cancel()
 	out := &countedWriter{w: w}
 	err := h.Playback.Progressive(r.Context(), remux, start, out)
+	if err != nil && r.Context().Err() != nil && asked.Err() == nil {
+		// Its access ended (see endWithAccess): the connection is closed
+		// without ending the answer, which has no length, so that the
+		// app does not keep the file cut short as a whole one.
+		panic(http.ErrAbortHandler)
+	}
 	switch {
 	case err == nil || r.Context().Err() != nil:
 	case out.n == 0:
