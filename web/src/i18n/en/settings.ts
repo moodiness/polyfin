@@ -878,7 +878,7 @@ const settings = {
         'The graphics card on this server cannot do it: the processor converts HDR to SDR.',
       processorToneMappingHeight: 'Maximum quality of HDR converted by the processor',
       processorToneMappingHeightHelp:
-        'Converting HDR to SDR is heavy work for the processor: about four times the encoding itself at 1080p. Automatic times this server at startup, unless a timing of the last 7 days is kept, and again when it is quiet, and keeps the best timing of the last 7 days: 1080p when it converts at least one and a half times as fast as the video plays, else 720p. On a new server, before any administrator exists, the first timing waits until the server is quiet; 720p is used until the first timing ends. Above 1080p only counts when a graphics card encodes the video: on its own, the processor stops at 1080p.',
+        'Converting HDR to SDR is heavy work for the processor: about four times the encoding itself at 1080p. Automatic times this server once it has been quiet for a minute after startup, 30 minutes after at most, unless a timing of the last 7 days is kept, and again when it is quiet, and keeps the best timing of the last 7 days: 1080p when it converts at least one and a half times as fast as the video plays, else 720p. On a new server, before any administrator exists, the first timing waits until the server has been quiet for 10 minutes; 720p is used until the first timing ends. Above 1080p only counts when a graphics card encodes the video: on its own, the processor stops at 1080p.',
       toneMappingHeightAuto: 'Automatic (measured)',
       height4k: '4K',
       measuredHeight: (height: number) => `Measured: ${height}p`,
