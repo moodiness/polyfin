@@ -735,8 +735,12 @@ func (s *Service) keptMeta(ctx context.Context, addon installed, metaType, id st
 	// An IPTV source describes its titles from its database, with details
 	// once a title was opened: it is not cached here, lest a listing's
 	// description hide the details. A local folder describes its titles
-	// from its database too.
+	// from its database too, unless they were read ahead (see
+	// localMetasAhead).
 	if own(addon.addon) {
+		if meta, ok := localAhead(ctx, addon.addon.ID, id); ok && addon.addon.Local() {
+			return fetched[stremio.Meta]{meta, s.now()}, nil
+		}
 		meta, err := s.fetchMeta(ctx, addon, metaType, id)
 		return fetched[stremio.Meta]{meta, s.now()}, err
 	}

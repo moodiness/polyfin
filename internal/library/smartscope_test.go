@@ -61,6 +61,10 @@ func (l *shelfLocal) Meta(context.Context, accounts.ID, string) (stremio.Meta, e
 	return stremio.Meta{}, stremio.ErrNotFound
 }
 
+func (l *shelfLocal) MetasAhead(context.Context, accounts.ID, []string) (map[string]stremio.Meta, error) {
+	return nil, nil
+}
+
 func (l *shelfLocal) Streams(context.Context, accounts.ID, string) ([]stremio.Stream, error) {
 	return nil, nil
 }

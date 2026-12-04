@@ -114,65 +114,106 @@ func (s *Service) HeldTitles(ctx context.Context, folders []accounts.ID, ids []s
 // episodes found, named after their files. A plain video is described so
 // too (see plainvideos.go), without a poster.
 func (s *Service) Meta(ctx context.Context, source accounts.ID, id string) (stremio.Meta, error) {
-	var kind string
-	if err := s.db.QueryRow(ctx, "SELECT kind FROM local_folders WHERE addon_id = $1", source).Scan(&kind); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return stremio.Meta{}, stremio.ErrNotFound
-		}
+	kind, err := s.folderKind(ctx, source)
+	if err != nil {
 		return stremio.Meta{}, err
 	}
 	if kind == KindHomeVideos {
 		return s.homeMeta(ctx, source, id)
 	}
-	plain := strings.HasPrefix(id, library.PlainIDPrefix)
-	query := `SELECT name, poster, coalesce(title_year, 0), season, episode, last_episode, path FROM local_files f
-		WHERE addon_id = $1 AND stremio_id = $2 ORDER BY season, episode, path`
-	if plain {
-		query = `SELECT ` + plainName + `, '', coalesce(f.year, 0), f.season, f.episode, f.last_episode, f.path
-			FROM local_files f JOIN local_folders l ON l.addon_id = f.addon_id
-			WHERE f.addon_id = $1 AND f.plain_id = $2 AND ` + plainListed + ` ORDER BY f.season, f.episode, f.path`
-	}
-	rows, err := s.db.Query(ctx, query, source, id)
+	metas, err := s.titleMetas(ctx, source, kind, []string{id})
 	if err != nil {
 		return stremio.Meta{}, err
 	}
-	defer rows.Close()
-	meta := stremio.Meta{ID: id, Type: metaType(kind)}
-	seen := map[[2]int]bool{}
-	found := false
-	for rows.Next() {
-		var year int
-		var season, episode, last *int
-		var rel string
-		if err := rows.Scan(&meta.Name, &meta.Poster, &year, &season, &episode, &last, &rel); err != nil {
-			return stremio.Meta{}, err
-		}
-		found = true
-		if year > 0 {
-			meta.Year = stremio.Text(strconv.Itoa(year))
-		}
-		if kind != KindShows || season == nil {
-			continue
-		}
-		for number := *episode; number <= *last; number++ {
-			if seen[[2]int{*season, number}] {
-				continue
-			}
-			seen[[2]int{*season, number}] = true
-			// Named after its file, as Jellyfin names an episode its
-			// provider does not know: no addon describes the show.
-			title := plainEpisodeName(rel, number)
-			meta.Videos = append(meta.Videos, stremio.Video{ID: episodeVideoID(id, *season, number),
-				Title: title, Season: stremio.Number(*season), Episode: stremio.Number(number)})
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return stremio.Meta{}, err
-	}
+	meta, found := metas[id]
 	if !found {
 		return stremio.Meta{}, stremio.ErrNotFound
 	}
 	return meta, nil
+}
+
+// MetasAhead answers what Meta answers for many titles of a movies or
+// shows folder at once, in one statement: the titles it does not hold are
+// missing. A home videos folder's are left to Meta.
+func (s *Service) MetasAhead(ctx context.Context, source accounts.ID, ids []string) (map[string]stremio.Meta, error) {
+	kind, err := s.folderKind(ctx, source)
+	if err != nil || kind == KindHomeVideos {
+		return nil, err
+	}
+	return s.titleMetas(ctx, source, kind, ids)
+}
+
+// folderKind returns the kind of the folder source, stremio.ErrNotFound
+// when there is none.
+func (s *Service) folderKind(ctx context.Context, source accounts.ID) (string, error) {
+	var kind string
+	if err := s.db.QueryRow(ctx, "SELECT kind FROM local_folders WHERE addon_id = $1", source).Scan(&kind); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", stremio.ErrNotFound
+		}
+		return "", err
+	}
+	return kind, nil
+}
+
+// titleMetas describes the titles of ids of a movies or shows folder of
+// kind as Meta does, from their files, read in one statement: plain
+// videos by their plain identifiers, other titles by their Stremio ones.
+func (s *Service) titleMetas(ctx context.Context, source accounts.ID, kind string, ids []string) (map[string]stremio.Meta, error) {
+	var plain, matched []string
+	for _, id := range ids {
+		if strings.HasPrefix(id, library.PlainIDPrefix) {
+			plain = append(plain, id)
+		} else {
+			matched = append(matched, id)
+		}
+	}
+	rows, err := s.db.Query(ctx, `SELECT k.id, f.name, f.poster, coalesce(f.title_year, 0), f.season, f.episode, f.last_episode, f.path
+			FROM unnest($2::text[]) AS k(id) JOIN local_files f ON f.addon_id = $1 AND f.stremio_id = k.id
+		UNION ALL
+		SELECT k.id, `+plainName+`, '', coalesce(f.year, 0), f.season, f.episode, f.last_episode, f.path
+			FROM unnest($3::text[]) AS k(id) JOIN local_files f ON f.addon_id = $1 AND f.plain_id = k.id
+			JOIN local_folders l ON l.addon_id = f.addon_id WHERE `+plainListed+`
+		ORDER BY 1, 5, 6, 8`, source, matched, plain)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	metas := map[string]stremio.Meta{}
+	var seen map[[2]int]bool
+	var meta stremio.Meta
+	for rows.Next() {
+		var id, rel string
+		var year int
+		var season, episode, last *int
+		if err := rows.Scan(&id, &meta.Name, &meta.Poster, &year, &season, &episode, &last, &rel); err != nil {
+			return nil, err
+		}
+		if current, ok := metas[id]; ok {
+			meta.ID, meta.Type, meta.Year, meta.Videos = current.ID, current.Type, current.Year, current.Videos
+		} else {
+			meta.ID, meta.Type, meta.Year, meta.Videos = id, metaType(kind), "", nil
+			seen = map[[2]int]bool{}
+		}
+		if year > 0 {
+			meta.Year = stremio.Text(strconv.Itoa(year))
+		}
+		if kind == KindShows && season != nil {
+			for number := *episode; number <= *last; number++ {
+				if seen[[2]int{*season, number}] {
+					continue
+				}
+				seen[[2]int{*season, number}] = true
+				// Named after its file, as Jellyfin names an episode its
+				// provider does not know: no addon describes the show.
+				title := plainEpisodeName(rel, number)
+				meta.Videos = append(meta.Videos, stremio.Video{ID: episodeVideoID(id, *season, number),
+					Title: title, Season: stremio.Number(*season), Episode: stremio.Number(number)})
+			}
+		}
+		metas[id] = meta
+	}
+	return metas, rows.Err()
 }
 
 // Streams answers the streams of a folder for a title or an episode: its
