@@ -48,7 +48,8 @@ var nvidiaKey = testKey("580.95")(&Hardware{Method: "cuda", Encoders: []string{"
 
 // timedManager is a Manager whose FFmpeg, the fake f, finds an NVIDIA GPU
 // at once and times as times say, keeping the timings in the file at
-// path, logging into log, and quiet once idle for 50 ms.
+// path, logging into log, and quiet once idle for 50 ms, as after a
+// restart.
 func timedManager(t *testing.T, times chainTimes) (*Manager, *fakeRunner, string, *syncBuffer) {
 	t.Helper()
 	m, f := measuringManager(t, times)
@@ -56,7 +57,7 @@ func timedManager(t *testing.T, times chainTimes) (*Manager, *fakeRunner, string
 	m.logger = slog.New(slog.NewTextHandler(log, nil))
 	m.can.filters = append(m.can.filters, "zscale", "tonemap")
 	m.done = make(chan struct{})
-	m.retime.quiet, m.retime.poll = 50*time.Millisecond, 5*time.Millisecond
+	m.retime.quiet, m.retime.restartQuiet, m.retime.poll = 50*time.Millisecond, 50*time.Millisecond, 5*time.Millisecond
 	timed := f.run
 	m.run = func(ctx context.Context, args []string) (time.Duration, error) {
 		// Detection encodes a quarter of a second with each encoder.

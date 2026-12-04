@@ -1150,7 +1150,9 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	defer playbacks.Close()
 	registerMetrics(addonStore, jellyfinAPI, segments, pool, metricFolders(work, recorder.Dir, backups.Dir))
 	httpServer := &http.Server{
-		Handler: server.New(server.Options{
+		// The requests answered are counted: a start that must time the
+		// processor waits for a minute with few of them.
+		Handler: segments.CountRequests(server.New(server.Options{
 			Database:      pool,
 			Admin:         adminApp,
 			AdminAPI:      admin.New(adminOptions),
@@ -1188,7 +1190,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 				DB: pool, QuickConnect: quickConnect, SignIns: signIns, BoxSets: movieCollections, Logger: logger,
 				ContainerTracks: jellyfinAPI.ContainerTracks, TrackChoices: jellyfinAPI, Tiles: images.Tile, Signer: playback.NewSigner(secret),
 				EpisodeGroups: lib.ShownEpisodeGroup}),
-		}),
+		})),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}

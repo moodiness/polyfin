@@ -63,7 +63,10 @@ func (m *Manager) UseNewServer(isNew bool) {
 // and the scheduled timings made when quiet keep it fresh (see Retime).
 // On a new server (see UseNewServer), with no timing kept, it times once
 // the server is quiet rather than at startup (see
-// timeProcessorWhenQuiet). Close stops it.
+// timeProcessorWhenQuiet). On another start with no timing kept, it
+// times once the server has been quiet for a minute, within 30 minutes,
+// the timing of the FFmpeg build used before applying until then (see
+// timeProcessorAfterRestart). Close stops it.
 func (m *Manager) timeToneMappingLater() {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.measuring.Add(1)
@@ -81,7 +84,7 @@ func (m *Manager) timeToneMappingLater() {
 		if ctx.Err() != nil {
 			return
 		}
-		busy, later, began := false, false, int64(0)
+		busy, later, restart, began := false, false, false, int64(0)
 		if m.HasFilters("zscale", "tonemap") {
 			m.retime.run.Lock()
 			hw := m.Hardware()
@@ -93,8 +96,18 @@ func (m *Manager) timeToneMappingLater() {
 				later, began = true, m.retime.now().UnixNano()
 				m.logger.Info("The processor's HDR tone mapping is timed once the server is quiet: this is a new server",
 					"height", m.ToneMappedHeight())
+			} else if m.timings.on() {
+				later, restart, began = true, true, m.retime.now().UnixNano()
+				if speed, kept := m.lastBuildProcessorSpeed(hw); kept {
+					m.setProcessorSpeed(speed)
+					m.logger.Info("The processor's HDR tone mapping is timed once the server is quiet for a minute: the timing of the FFmpeg build used before applies until then",
+						"speed", speedText(speed), "height", m.ToneMappedHeight())
+				} else {
+					m.logger.Info("The processor's HDR tone mapping is timed once the server is quiet for a minute: no timing of the last 7 days is kept",
+						"height", m.ToneMappedHeight())
+				}
 			} else if _, speed, timed := m.timeToneMapping(ctx, hw); timed && ctx.Err() == nil {
-				speed, busy = m.settleProcessor(hw, speed)
+				speed, busy = m.settleProcessor(hw, speed, false)
 				m.setProcessorSpeed(speed)
 			}
 			m.retime.run.Unlock()
@@ -104,7 +117,10 @@ func (m *Manager) timeToneMappingLater() {
 		if busy {
 			m.retryLater()
 		}
-		if later {
+		switch {
+		case restart:
+			m.timeProcessorAfterRestart(ctx, began)
+		case later:
 			m.timeProcessorWhenQuiet(ctx, began)
 		}
 	}()
@@ -139,6 +155,19 @@ func (m *Manager) keptProcessorSpeed(hw *Hardware) (float64, bool) {
 		return 0, false
 	}
 	best, _ := m.timings.best(m.logger, m.timingKey(hw), m.retime.now())
+	speed, kept := best.Speeds[chainProcessor]
+	return speed, kept
+}
+
+// lastBuildProcessorSpeed is the best speed the processor tone mapped HDR
+// at on hw with the FFmpeg build last timed before this one (see
+// lastBuild), and whether any is kept: until this build is timed, a
+// guess better than LowToneMappedHeight. The processor's tone mapping is
+// FFmpeg's zscale and tonemap filters and x264 or the GPU's encoder on
+// the same processor and GPU, whose speed a new build rarely changes;
+// the server converted at that height until it changed builds.
+func (m *Manager) lastBuildProcessorSpeed(hw *Hardware) (float64, bool) {
+	best, _ := m.timings.lastBuild(m.logger, m.timingKey(hw), m.retime.now())
 	speed, kept := best.Speeds[chainProcessor]
 	return speed, kept
 }
