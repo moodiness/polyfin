@@ -898,10 +898,11 @@ const settings: typeof en = {
         'Die Grafikkarte dieses Servers kann das nicht: Der Prozessor konvertiert HDR in SDR.',
       processorToneMappingHeight: 'Maximale Qualität von HDR, das der Prozessor konvertiert',
       processorToneMappingHeightHelp:
-        'HDR in SDR zu konvertieren ist schwere Arbeit für den Prozessor: etwa das Vierfache der eigentlichen Kodierung bei 1080p. Automatisch misst diesen Server beim Start und erneut, wenn er ruhig ist, und behält die beste Messung der letzten 7 Tage: 1080p, wenn er mindestens anderthalbmal so schnell konvertiert, wie das Video abgespielt wird, sonst 720p, was auch bis zum Ende der ersten Messung gilt. Mehr als 1080p zählt nur, wenn eine Grafikkarte das Video kodiert: Allein hört der Prozessor bei 1080p auf.',
+        'HDR in SDR zu konvertieren ist schwere Arbeit für den Prozessor: etwa das Vierfache der eigentlichen Kodierung bei 1080p. Automatisch misst diesen Server beim Start, sofern keine Messung der letzten 7 Tage vorliegt, und erneut, wenn er ruhig ist, und behält die beste Messung der letzten 7 Tage: 1080p, wenn er mindestens anderthalbmal so schnell konvertiert, wie das Video abgespielt wird, sonst 720p. Auf einem neuen Server, bevor es einen Administrator gibt, wartet die erste Messung, bis er ruhig ist; bis zum Ende der ersten Messung gilt 720p. Mehr als 1080p zählt nur, wenn eine Grafikkarte das Video kodiert: Allein hört der Prozessor bei 1080p auf.',
       toneMappingHeightAuto: 'Automatisch (gemessen)',
       height4k: '4K',
       measuredHeight: (height: number) => `Gemessen: ${height}p`,
+      notMeasuredYet: 'Noch nicht gemessen: 720p bis zum Ende der ersten Messung',
       upToHeight: (height: number) => `bis ${height}p`,
       toneMappingPeak: 'Spitzenhelligkeit in Nits',
       toneMappingDesat: 'Entsättigung heller Bereiche',

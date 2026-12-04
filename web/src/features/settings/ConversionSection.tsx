@@ -414,7 +414,11 @@ export default function ConversionSection(api: SectionFormApi) {
           onChange={(processorToneMappingHeight) => update({ processorToneMappingHeight })}
         >
           {form.processorToneMappingHeight === 0 && hardware.toneMappingHeight > 0 && (
-            <p className="text-small text-ink-3">{c.measuredHeight(hardware.toneMappingHeight)}</p>
+            <p className="text-small text-ink-3">
+              {hardware.toneMappingTimed
+                ? c.measuredHeight(hardware.toneMappingHeight)
+                : c.notMeasuredYet}
+            </p>
           )}
         </SettingRow>
         {!placeboToneMaps && (

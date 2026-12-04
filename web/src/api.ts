@@ -1069,8 +1069,10 @@ type ConversionHardware = {
   encoders: string[]
   /** Whether FFmpeg tone maps HDR on the processor. */
   toneMapping: boolean
-  /** Height Automatic caps HDR tone mapped on the processor at, as the timings, at startup and again when quiet, measured it (720 until the first ends); 0 when it cannot. */
+  /** Height Automatic caps HDR tone mapped on the processor at, as the timings measured it (720 until the first ends); 0 when it cannot. */
   toneMappingHeight: number
+  /** Whether a timing chose toneMappingHeight, rather than the 720 used until the first ends. */
+  toneMappingTimed: boolean
   /** Whether FFmpeg has the bwdif deinterlacer. */
   bwdif: boolean
   /** The FFmpeg for older NVIDIA drivers, null when it is used or not needed. */
