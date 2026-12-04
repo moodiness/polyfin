@@ -313,7 +313,7 @@ const users: typeof en = {
       'Die Links, die dieser Benutzer erstellt hat, um einen Film oder eine Folge zu teilen. „Widerrufen“ beendet einen sofort.',
     iptvLinksTitle: 'IPTV-Apps',
     iptvLinksHelp:
-      'Die Links, die dieser Benutzer IPTV-Apps gegeben hat. „Widerrufen“ beendet einen sofort, und was die App abspielt, stoppt innerhalb von 15 Sekunden.',
+      'Die Playlist-Links und Xtream-Anmeldungen, die dieser Benutzer IPTV-Apps gegeben hat. „Widerrufen“ beendet einen Eintrag sofort, und was die App abspielt, stoppt innerhalb von 15 Sekunden.',
     stremioLinksTitle: 'Stremio-Apps',
     stremioLinksHelp:
       'Die Links, die dieser Benutzer Stremio- und Nuvio-Apps gegeben hat. „Widerrufen“ beendet einen sofort, und was die App abspielt, stoppt innerhalb von 15 Sekunden.',

@@ -88,6 +88,7 @@ const common: typeof en = {
     too_many_app_links:
       'Tiene tantos enlaces para estas aplicaciones como se permite: revoque uno para crear otro.',
     invalid_app_link_name: 'Nombre el dispositivo con 1 a 64 caracteres.',
+    invalid_app_link_kind: 'Elija un enlace de lista o un acceso Xtream.',
     share_links_off:
       'No puede crear enlaces para compartir: un administrador los ha desactivado para este servidor o para su cuenta.',
     not_shareable: 'Solo se puede compartir una película o un episodio que usted pueda ver.',

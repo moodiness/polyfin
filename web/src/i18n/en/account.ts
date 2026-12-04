@@ -839,13 +839,13 @@ const account = {
       },
     },
   },
-  /** My account › IPTV apps: the links that give an IPTV app a playlist and a guide. */
+  /** My account › IPTV apps: the links that give an IPTV app a playlist and a guide, and Xtream sign-ins. */
   iptvLinks: {
-    help: 'Links that give an IPTV app a playlist of your Live TV channels and their guide. The app plays each channel through Polyfin, as one of your playbacks at once.',
+    help: 'Links and sign-ins that give an IPTV app your Live TV channels: a playlist link gives a playlist and its guide, an Xtream sign-in the channels with the movies and series of your libraries. The app plays each through Polyfin, as one of your playbacks at once.',
     off: 'You cannot make links for IPTV apps now: an administrator turned them off for this server or for your account. Your links do not work meanwhile.',
     userEmpty: 'This user has no link for an IPTV app.',
     empty: 'No link for an IPTV app',
-    emptyHelp: 'Make a link, then give its playlist and guide addresses to the app.',
+    emptyHelp: 'Make a playlist link or an Xtream sign-in, then enter it in the app.',
     create: 'Make a link',
     nameLabel: 'Device',
     nameHelp: 'The TV or device the app runs on, to tell its link apart.',
@@ -856,10 +856,28 @@ const account = {
       'Give these addresses to the app. Anyone with them can watch your channels until you revoke the link. Copy them now: they are shown this once.',
     playlist: 'Playlist (M3U)',
     guide: 'Guide (XMLTV)',
+    kindLabel: 'Kind',
+    kinds: { iptv: 'Playlist link', xtream: 'Xtream sign-in' },
+    kindHelp: {
+      iptv: 'A playlist (M3U) of your Live TV channels and their guide (XMLTV), for apps that read playlists.',
+      xtream:
+        'A server, a user name and a password for apps that speak the Xtream API: your channels and their guide, with the movies and series of your libraries.',
+    },
+    kindFull: (max: number) =>
+      `You have ${max} of these, the most you may keep: revoke one to make another.`,
+    xtreamCreatedTitle: 'Xtream sign-in created',
+    xtreamCreatedNotice:
+      'Enter these in the app. Anyone with them can watch your channels, movies and series until you revoke the sign-in. Copy the password now: it is shown this once.',
+    server: 'Server',
+    userName: 'User name',
+    password: 'Password',
+    copyServer: 'Copy the server address',
+    copyUserName: 'Copy the user name',
+    copyPassword: 'Copy the password',
     copyPlaylist: 'Copy the playlist address',
     copyGuide: 'Copy the guide address',
-    copied: 'Address copied.',
-    copyFailed: 'The address could not be copied. Select it and copy it by hand.',
+    copied: 'Copied.',
+    copyFailed: 'It could not be copied. Select it and copy it by hand.',
     done: 'Done',
     made: 'Made',
     lastUsed: 'last used',
@@ -868,10 +886,11 @@ const account = {
     revokeLabel: (name: string) => `Revoke the link for ${name}`,
     revokeTitle: 'Revoke this link?',
     revokeConfirm: 'The app can no longer read the playlist or the guide, and what it plays stops.',
+    revokeXtreamConfirm: 'The app can no longer sign in, and what it plays stops.',
     revoking: 'Revoking…',
     revoked: 'The link is revoked.',
     full: (max: number) =>
-      `You have ${max} links, the most you may keep: revoke one to make another.`,
+      `You have ${max} playlist links and ${max} Xtream sign-ins, the most you may keep: revoke one to make another.`,
   },
   /** My account › Stremio apps: the links that give a Stremio or Nuvio app an addon. */
   stremioLinks: {
