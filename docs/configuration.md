@@ -336,9 +336,9 @@ Polyfin stores a few secrets in its database. With `POLYFIN_SECRET_KEY` set, the
 
 | Whose | Secrets |
 | --- | --- |
-| The server's | PublicMetaDB key, TheIntroDB key, TMDB API key, MDBList API key for ratings, Trakt client secret, AniList client secret, MyAnimeList client secret, Last.fm shared secret, SMTP password, backup passphrase, metrics token and **Update tool token** (see [Restart and updates](updates-and-restarts.md#restart-and-updates)) |
+| The server's | PublicMetaDB key, TheIntroDB key, TMDB API key, MDBList API key for ratings, Trakt client secret, AniList client secret, MyAnimeList client secret, Spotify client secret, Last.fm shared secret, SMTP password, backup passphrase, metrics token and **Update tool token** (see [Restart and updates](updates-and-restarts.md#restart-and-updates)) |
 | Torrents | The SOCKS5 proxy password and the WireGuard configuration |
-| Each user's | Tracking tokens and API keys (Trakt, Simkl, MDBList, PublicMetaDB, Last.fm, ListenBrainz), what their app connections sign in with (see [Staying connected](moving-to-polyfin.md#staying-connected)), the keys of their [two-step sign-in](sign-in-and-security.md#two-step-sign-in), and their app passwords for music apps (see [Music apps](subsonic-apps.md#app-passwords)) |
+| Each user's | Tracking tokens and API keys (Trakt, Simkl, MDBList, PublicMetaDB, Last.fm, ListenBrainz), the Spotify refresh token of their [playlist imports](music.md#playlist-imports), what their app connections sign in with (see [Staying connected](moving-to-polyfin.md#staying-connected)), the keys of their [two-step sign-in](sign-in-and-security.md#two-step-sign-in), and their app passwords for music apps (see [Music apps](subsonic-apps.md#app-passwords)) |
 | Notification targets | Their addresses, tokens and keys (see [Notifications](notifications.md#targets)) |
 | [Network shares](network-shares.md#credentials) | Passwords, secret keys, private keys and passphrases |
 | [Backup destinations](backups.md#destinations) | Passwords, secret keys and private keys |

@@ -235,6 +235,64 @@ The tracks a scan first finds count among the files added in the [weekly summary
 - Polyfin groups albums by album artist and name, rather than by folder. Both read music folders with their tags, playlists and lyrics files.
 - Polyfin splits artists at `;` only, and reads no `.txt` lyrics.
 
+<a id="playlist-imports"></a>
+
+## Playlist imports
+
+Each user can bring their playlists from **My account › Playlists**: from a file, ListenBrainz, Last.fm or Spotify. Polyfin looks for each song of the playlist on this server, and the user checks what it found before the playlist is saved.
+
+**Only songs the server holds are added:** a song is added when one of the server's music folders holds it, or one of its music addons finds it for the user. Polyfin never downloads a song, and a song it finds nowhere stays out of the playlist.
+
+### Sources
+
+| Source | What is imported | What it needs |
+|---|---|---|
+| A file | A CSV file (columns for the title and the artist, and optionally the album, the duration and the ISRC, in any order, separated by commas, semicolons or tabs) or an XSPF playlist, 8 MiB at most | Nothing |
+| ListenBrainz | A user's public playlists and those ListenBrainz made for them, listed by user name, or one playlist by its link | Nothing. Private playlists cannot be read. |
+| Last.fm | A user's loved tracks, or their top tracks of a period (all time, or the last 7 days to 12 months), 100 by default and 1,000 at most | The server's Last.fm API key (see [Last.fm](tracking.md#lastfm)) |
+| Spotify | The user's own playlists, those they collaborate on, and their Liked Songs | The server's Spotify app, then each user connects their own Spotify account (see [Spotify](tracking.md#spotify)) |
+
+- **Spotify:** its Web API gives the songs of a playlist only to its owner and its collaborators. Playlists the user only follows are not listed. **Connect Spotify** opens Spotify's sign-in, which sends the browser back to `/admin/me/account/spotify`; **Disconnect** forgets the connection.
+- **Last.fm:** Polyfin asks Last.fm one request a second, with the server's API key. A playlist of 1,000 songs takes a few seconds to read.
+- **Limits:** a playlist holds 10,000 songs at most, and a user keeps 20 imports not saved at most.
+
+### Matching
+
+Polyfin reads the playlist and looks for its songs in the background, a music folder's songs first, then the music addons'. **My account › Playlists** shows how far it has gone; the user can leave the page meanwhile.
+
+- **Matched:** the same ISRC, or the same title and artist and a length within 3 seconds. Letter case, accents, apostrophes, punctuation, "&" and featured artists do not count.
+- **Likely:** a length within 10 seconds, no length, another version of the title (such as a live one), or no artist with the same length.
+- **Not found:** nothing close.
+
+An entry keeps up to 5 candidates, a music folder's first.
+
+Songs of music folders read before playlist imports came have no ISRC until their file changes: they match by title, artist and length meanwhile.
+
+### Checking and saving
+
+**Check and save** opens the import's entries, by **Matched**, **Likely**, **Not found** and **Left out**:
+
+- **Another song:** an entry with more candidates lets the user pick another one.
+- **Leave out:** the entry stays out of the playlist. **Put back** takes it back.
+- **Take back the match:** an entry whose song the user picked goes back to the one Polyfin found.
+
+Choices are kept until the playlist is saved. **Save the playlist** names it and saves it with its matched and likely songs, in order. **Discard** forgets an import not saved.
+
+An administrator can import a playlist for another user, under **Playlist of**: the playlist is saved as that user's, and the import shows on the administrator's list as theirs. A Spotify playlist imported so reads the administrator's Spotify account: only that administrator can have it follow Spotify or sync it.
+
+### Following the source
+
+A playlist from ListenBrainz, Last.fm or Spotify can follow its source, **Every day** or **Every week**, chosen when it is saved or later. **Sync now** syncs it at once, and **Stop following** stops.
+
+- **New songs** of the source are added at the end of the playlist.
+- **Songs gone** from the source are removed from it.
+- **The user's changes stay:** songs they added to the playlist, removed from it, left out or picked stay as they left them.
+- **Its result:** each followed playlist shows its last sync, how many songs it added and removed and how many were not found, its next sync, and what stopped the last one, such as a playlist gone from its source or a Spotify connection refused.
+
+Deleting the playlist forgets its import. **Forget the source** keeps the playlist and forgets where it came from.
+
+The [activity log](administration.md#activity-log) records the playlists imported, and for whom, the syncs that changed something or were asked, and the syncs that failed.
+
 <a id="playback"></a>
 
 ## Music playback

@@ -244,7 +244,7 @@ API details: [Scrobbles from playback reports](jellyfin-api.md#scrobbles-from-pl
 
 ## Setting up the services (administrators)
 
-MDBList, PublicMetaDB and ListenBrainz need nothing from the administrator. Trakt, Simkl, Last.fm, AniList and MyAnimeList are offered once an administrator has registered an app with them, and pasted its credentials under **Settings › Tracking**.
+MDBList, PublicMetaDB and ListenBrainz need nothing from the administrator. Trakt, Simkl, Last.fm, AniList and MyAnimeList are offered once an administrator has registered an app with them, and pasted its credentials under **Settings › Tracking**. Spotify, set up there too, only imports playlists (see [Playlist imports](music.md#playlist-imports)).
 
 | Setting | Where | Default | What it does |
 |---|---|---|---|
@@ -257,6 +257,8 @@ MDBList, PublicMetaDB and ListenBrainz need nothing from the administrator. Trak
 | **AniList client secret** | **Settings › Tracking** | Empty | Client secret of your AniList app. |
 | **MyAnimeList client ID** | **Settings › Tracking** | Empty | Client ID of your MyAnimeList app. |
 | **MyAnimeList client secret** | **Settings › Tracking** | Empty | Client secret of your MyAnimeList app. |
+| **Spotify Client ID** | **Settings › Tracking** | Empty | Client ID of your Spotify app, through which users import their playlists. |
+| **Spotify client secret** | **Settings › Tracking** | Empty | Optional: the sign-in works without it. |
 
 Secrets and shared secrets are never sent back with the settings. Once saved, they show as dots, and administrators can show them again with their eye (see [Showing a saved key](administration.md#showing-a-saved-key)).
 
@@ -298,6 +300,10 @@ Users connect through Last.fm's desktop authentication: they allow Polyfin on La
 - Connecting works the same behind a reverse proxy, at any address, and on a server only reachable on the local network.
 - Last.fm's web authentication would send the browser back to an address of Polyfin's, which the server cannot know for sure behind a proxy.
 
+The same API key reads users' loved and top tracks for [playlist imports](music.md#playlist-imports), one request a second.
+
+**Last.fm's API terms:** using the API for more than scrobbling, as playlist imports do, asks for a Last.fm Pro account, and is for small, non-commercial, personal projects only. Last.fm allows 2 requests a second and 50,000 a month per API account.
+
 ### AniList
 
 1. Create a client in your [AniList developer settings](https://anilist.co/settings/developer), with the redirect URL `https://anilist.co/api/v2/oauth/pin`. AniList then shows users a code to paste in Polyfin.
@@ -309,6 +315,23 @@ Users connect through Last.fm's desktop authentication: they allow Polyfin on La
 2. Paste its client ID and secret in **MyAnimeList client ID** and **MyAnimeList client secret**.
 
 The redirect URL is the admin app's `/admin/me/account/myanimelist` page, at the server's **Public address** (**Settings › Notifications**). When there is none, it is at the address you use the admin app at. Only users' browsers have to reach it.
+
+### Spotify
+
+Spotify lets users import their playlists (see [Playlist imports](music.md#playlist-imports)); nothing is sent to it of what they play.
+
+1. Sign in to the [Spotify developer dashboard](https://developer.spotify.com/dashboard) and create an app with the Web API. Its redirect URI is the address **Settings › Tracking** shows under Spotify: the admin app's `/admin/me/account/spotify` page, at the server's **Public address** (**Settings › Notifications**), else at the address you use the admin app at.
+2. Under the app's User Management, add the name and email address of each user who will connect.
+3. Paste its Client ID in **Spotify Client ID**. Its client secret is optional: users sign in with PKCE, and the secret, when saved, is sent with each sign-in.
+
+Each user then connects their own Spotify account under **My account › Playlists**. When the server has a **Public address**, Spotify sends the browser back to it, whatever address the user opened the admin app at; without one, to the address in use, which must be the one registered. Their refresh token is kept, encrypted with `POLYFIN_SECRET_KEY` when it is set, for the syncs of the playlists that follow Spotify; **Disconnect** forgets it.
+
+**Spotify's terms for apps in Development Mode:**
+
+- the developer who creates the app needs a Spotify Premium account;
+- at most five users can connect, each added under User Management;
+- the app is for personal, non-commercial use;
+- redirect URIs use `https`, except a loopback address such as `http://127.0.0.1:8096`. `localhost` is refused: open Polyfin at `127.0.0.1` on the server itself, or at an `https` address.
 
 <a id="when-the-server-s-app-is-refused"></a><a id="when-the-servers-app-is-refused"></a>
 
@@ -360,12 +383,13 @@ Nothing waits for the services: reports and marks are sent in the background, at
 | MyAnimeList | Refreshed before they expire | Forgotten only, as it offers no way to revoke them |
 | AniList | Last a year and cannot be refreshed. An expired one stops the connection, told once as **Connection stopped**, like a refused one. | Forgotten |
 | Last.fm | Session keys do not expire | Forgotten. Removing Polyfin from the applications of the Last.fm account revokes the key. |
+| Spotify | Refreshed when used; 6 months after connecting, the user connects again | Forgotten |
 
 - Deleting a user deletes their connections and what waited to be sent. It revokes their Trakt and Simkl tokens in the background, as disconnecting does; their other keys are only forgotten. See [Deleting a user](users.md#deleting-a-user).
 - The deletion never waits for a service, and does not fail when one does not answer. A token Polyfin could not revoke is logged, without the token.
 - Tokens and keys are never written to the log, nor sent back by the admin app's answers.
 - On **My account › Tracking**, a connected MDBList or PublicMetaDB key, or ListenBrainz token, shows as dots. Its owner can show it with its eye (see [Showing a saved key](administration.md#showing-a-saved-key)).
-- Trakt, Simkl, AniList and MyAnimeList tokens, and Last.fm session keys, are never shown.
+- Trakt, Simkl, AniList, MyAnimeList and Spotify tokens, and Last.fm session keys, are never shown.
 - With `POLYFIN_SECRET_KEY` set, tokens and keys are stored encrypted (see [Stored keys and tokens](configuration.md#stored-keys-and-tokens)). A connection whose tokens cannot be decrypted with it counts as not connected, until the user connects again or the right key is set. Nothing is sent with it meanwhile.
 
 <div class="moved-sections">

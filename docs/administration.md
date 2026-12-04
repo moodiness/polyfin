@@ -82,7 +82,8 @@ The admin app is in English, French, German, Spanish, Italian and Brazilian Port
 | | **Notifications** | Your notification targets, with **Remind me before** and **Also show reminders on my apps** under them (see [Notifications](notifications.md)) |
 | | **Moonfin** | Moonfin's companion and the settings Moonfin's apps synced (see [Moonfin](moonfin.md)) |
 | | **Browser script** | The Polyfin button on IMDb, TMDB, Trakt, Letterboxd and TheTVDB, with **Install the browser script** (see [Browser script](browser-script.md)) |
-| **Import** | **Import from another server** | Your watch history from a Jellyfin, Emby or Plex server, or Letterboxd (see [Importing your own watch history](moving-to-polyfin.md#importing-your-own-watch-history)) |
+| **Import** | **Playlists** | Your playlists from a file, ListenBrainz, Last.fm or Spotify, their check before saving, and those that follow their source (see [Playlist imports](music.md#playlist-imports)) |
+| | **Import from another server** | Your watch history from a Jellyfin, Emby or Plex server, or Letterboxd (see [Importing your own watch history](moving-to-polyfin.md#importing-your-own-watch-history)) |
 | | **Import from an app** | Your watch history from an app such as Stremio or Nuvio (see [Importing from an app](moving-to-polyfin.md#importing-from-an-app)) |
 
 - **Sections not shown:** a section with nothing for you is left out, and so is a group left empty: **Identity provider** without a provider, **Pre-rolls**, **Shared links** and **Reminders** as said above, the imports while **Settings › Security** turns them off. **Tracking** shows only the services the server has an app for (see [Connecting your accounts](tracking.md#connecting-your-accounts)); a member on a server with none has no **Tracking** section.
@@ -272,6 +273,7 @@ An administrator whose **Can control other users' apps** permission was taken aw
 - pre-roll clips added, renamed or deleted, and pre-roll rules created, changed, deleted or put in another order (see [Pre-rolls](pre-rolls.md#activity-log));
 - share links made, revoked or expired, and each guest playback through one, as "A guest played Example Movie (2008) through the link shared by alex" (see [Share links](invite-and-share-links.md#share-links));
 - restarts and updates asked for, with who asked (see [Restart and updates](updates-and-restarts.md#restart-and-updates)), and database backups restored (see [What a restore does](backups.md#what-a-restore-does));
+- playlists imported, naming the user they were imported for when an administrator chose another, the syncs of playlists that follow their source when they changed something or were asked, and the syncs that failed (see [Playlist imports](music.md#playlist-imports));
 - saved keys shown, and metrics tokens made, with who did it, never the key (see [Showing a saved key](#showing-a-saved-key)).
 
 In **Recent activity**, **Sign-ins** shows sign-ins, failed sign-ins and sign-outs. **Back online**, under **More**, shows the apps back online, kept apart so that sign-ins stay easy to read. **Server and addons** shows restored backups too. Jellyfin apps read the apps back online as `SessionStarted` and the sign-outs as `SessionEnded`, Jellyfin's types for a session that starts and ends.

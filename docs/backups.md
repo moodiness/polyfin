@@ -168,7 +168,7 @@ The confirmation then says what happens, and asks you to type the server's name.
 Some stored keys of the backup may not decrypt with the current key. The confirmation then counts them by kind:
 
 - keys of the settings;
-- tracking connections;
+- tracking connections, and the Spotify connections of playlist imports;
 - app connections;
 - notification targets;
 - share passwords;

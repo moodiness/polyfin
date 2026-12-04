@@ -879,6 +879,21 @@ Music libraries come from music addons and local folders. Jellyfin music apps br
 - Send `PositionTicks` and `IsPaused` as playback goes, every few seconds as Jellyfin's apps do, and a new start for each play of a song, repeats included.
 - The scrobble goes out with the first report past the threshold, or the stop.
 
+### Playlist imports in the admin API
+
+The routes of **My account › Playlists** (see [Playlist imports](music.md#playlist-imports)) are under `/admin/api/account/playlist-imports`, for any user signed in to the admin app. Each user reaches the imports of their own playlists and those they started; an administrator reaches any.
+
+- `GET /admin/api/account/playlist-imports` answers `imports`, `lastFm` (whether the server has a Last.fm API key), `spotify` (`available`, `connected`, `account`, `connectedAt`, `problem`), `lastFmPeriods` and `maxFileBytes`. An import has `id`, `userId`, `userName`, `startedBy` (`id` and `name` of who made it, `null` once that account is gone), `source` (`file`, `listenbrainz`, `lastfm`, `spotify`), `ref`, `name`, `state` (`reading`, `matching`, `ready`, `saved`, `failed`), `problem`, `total`, `done`, `matched`, `likely`, `notFound`, `leftOut`, `playlistId`, `follow` (`""`, `daily`, `weekly`), `syncedAt`, `syncAdded`, `syncRemoved`, `syncUnmatched`, `syncProblem`, `nextSyncAt`, `syncing` and `createdAt`.
+- `POST /admin/api/account/playlist-imports` takes `source`, `ref` (a ListenBrainz playlist's link or identifier, a Last.fm user name, a Spotify playlist's identifier or `liked`), and optionally `name`, `userId` (another user's, for an administrator) and, for Last.fm's top tracks, `period` and `count`; it answers 201 and the import, read and matched in the background.
+- `POST /admin/api/account/playlist-imports/file?name=…&userId=…` takes a CSV or XSPF file as the body, 8 MiB at most (413 `file_too_large`).
+- `GET /admin/api/account/playlist-imports/listenbrainz/{user}` and `GET …/spotify/playlists` answer `playlists`, each with `ref`, `name`, `owner`, `tracks` and `kind` (`own`, `made_for`, `collaborative`, `liked`).
+- `POST …/spotify/sign-in` takes `redirect`, the admin app's `/me/account/spotify` page as the browser reaches it, `https` or at `127.0.0.1`, used only when the server has no public address: with one, Spotify sends the browser back to its `/admin/me/account/spotify`. It answers `url`, Spotify's sign-in. `POST …/spotify/code` takes the `code` and `state` Spotify sent back and answers the connection; `DELETE …/spotify` forgets it.
+- `GET …/{id}?filter=&offset=&limit=` answers `import`, `total` and `entries`, 100 by default and 500 at most, all or those of a `filter` (`matched`, `likely`, `not_found`, `left_out`). An entry has `position`, `title`, `artist`, `album`, `durationMs`, `isrc`, `status`, `itemId`, `choice` (`""`, `picked`, `left_out`) and `candidates` (`id`, `title`, `artist`, `album`, `durationMs`, `local`, `match`).
+- `PUT …/{id}/entries/{position}` takes `{"itemId"}` (one of its candidates), `{"leftOut": true}`, or `{}` to take back the match, and answers the entry.
+- `POST …/{id}/save` takes `name` and `follow` and answers the import saved; `PUT …/{id}/follow` takes `follow`; `POST …/{id}/sync` answers 202 and syncs at once; `DELETE …/{id}` discards an import, or forgets the source of a saved one, whose playlist stays.
+- Errors: `source_not_found`, `source_private`, `source_unreachable` (502), `source_no_key`, `source_invalid_key`, `source_not_connected`, `source_empty`, `source_too_many_entries`, `source_too_many_playlists`; `unreadable_file`, `too_many_entries`; `too_many_imports` (409, 20 imports not saved); `invalid_state` (409); `spotify_unavailable` (404); `invalid_redirect`, `invalid_code`; `forbidden` (403) for another user's import by a member, and for following or syncing a Spotify import by another user than the one who made it.
+- Settings: `spotifyClientId`, `spotifyClientSecret` (sent only to change it) and `spotifyClientSecretSet`; an invalid one is `invalid_spotify_app`.
+
 ## Versions and PlaybackInfo
 
 A title's versions are the streams its addons and folders list. PlaybackInfo picks among them as Jellyfin picks among media sources, with the differences below.
