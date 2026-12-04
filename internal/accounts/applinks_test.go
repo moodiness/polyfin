@@ -135,7 +135,7 @@ func TestAppLinksAreBounded(t *testing.T) {
 			t.Errorf("name %q: %v", name, err)
 		}
 	}
-	if _, _, err := store.CreateAppLink(ctx, user.ID, "xtream", "Box"); !errors.Is(err, ErrInvalidAppLink) {
+	if _, _, err := store.CreateAppLink(ctx, user.ID, "plex", "Box"); !errors.Is(err, ErrInvalidAppLink) {
 		t.Errorf("an unknown kind: %v", err)
 	}
 	for range MaxAppLinks {

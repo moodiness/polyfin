@@ -65,6 +65,9 @@ type Options struct {
 	// SubsonicAPI serves the Subsonic API for music apps under /rest/; nil
 	// leaves /rest/ to the Jellyfin API, which answers 404.
 	SubsonicAPI http.Handler
+	// Xtream serves the Xtream API to IPTV apps at the root: the paths of
+	// xtreamPaths; nil leaves them to the Jellyfin API, which answers 404.
+	Xtream http.Handler
 	// DLNA serves the routes of DLNA devices, under /dlna/ (see
 	// dlna.Service.Handler); nil leaves /dlna/ to the Jellyfin API, which
 	// answers 404.
@@ -179,6 +182,11 @@ func New(options Options) http.Handler {
 	if options.SubsonicAPI != nil {
 		mux.Handle("/rest/", rootOnly(options.SubsonicAPI, options.Jellyfin))
 	}
+	if options.Xtream != nil {
+		for _, path := range xtreamPaths {
+			mux.Handle(path, rootOnly(options.Xtream, options.Jellyfin))
+		}
+	}
 	if options.ShareAssets != nil {
 		mux.Handle("GET /share/assets/", rootOnly(shareAssets(options.ShareAssets, options.brotliTurn), options.Jellyfin))
 	}
@@ -265,6 +273,10 @@ func rootOnly(h, other http.Handler) http.Handler {
 		h.ServeHTTP(w, r)
 	})
 }
+
+// xtreamPaths are the paths of the Xtream API (see Options.Xtream), at the
+// root, where Xtream apps look for them.
+var xtreamPaths = []string{"/player_api.php", "/get.php", "/xmltv.php", "/live/", "/movie/", "/series/"}
 
 // quickConnectPage is the admin app's page that approves an app's code.
 const quickConnectPage = adminPrefix + "me/quick-connect"

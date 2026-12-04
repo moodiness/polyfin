@@ -89,6 +89,9 @@ type Service struct {
 	logger   *slog.Logger
 	now      func() time.Time
 	settings func() accounts.Settings
+	// xtream remembers the numbers Xtream apps name items by (see
+	// XtreamNumbers).
+	xtream xtreamNumbers
 
 	// pages, metas and libraryImages keep what addons answered, with when
 	// (see kept.go); searchPages, the pages of searches, briefly; sizes,

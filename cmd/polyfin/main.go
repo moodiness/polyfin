@@ -1153,6 +1153,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 			AppPlaylists:  jellyfinAPI.AppPlaylists(),
 			StremioAddon:  jellyfinAPI.StremioAddon(),
 			SubsonicAPI:   jellyfinAPI.SubsonicAPI(),
+			Xtream:        jellyfinAPI.XtreamAPI(),
 			DLNA:          sharing.Handler(),
 			Web:           webClient,
 			SetupRequired: store.SetupRequired,

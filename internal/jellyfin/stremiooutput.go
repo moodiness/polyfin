@@ -980,7 +980,7 @@ func (h *Handler) stremioPlay(w http.ResponseWriter, r *http.Request) {
 	device, counted := h.stremioDeviceOf(w, r, target.link)
 	defer counted.release()
 	// A recording plays while its user has Live TV, as it is listed.
-	go h.watchIPTVLink(ctx, cancel, r, accounts.AppLinkStremio, target.item.Kind == library.KindRecording)
+	go h.watchIPTVLink(ctx, cancel, r, h.reopenAppLink(r, accounts.AppLinkStremio), target.item.Kind == library.KindRecording)
 	h.playVideo(counted, r.WithContext(ctx), dlna.Play{Device: device, User: target.user, Item: target.item}, stremioPlayer,
 		h.stremioRequest(target.user, false), &target.only)
 }

@@ -35,6 +35,7 @@ github.com/moodiness/polyfin/internal/backup TestARestoredDatabaseIsTheOneBacked
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforePlaylistImports # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeQualityBadgesDrawsNone # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestABackupHoldingAnOverlongTitleNameRestores # waits its turn to restore a database, then restores one
+github.com/moodiness/polyfin/internal/backup TestARestoreFromBeforeXtreamSignInsIsMigrated # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeNextUpWasKeptLeavesItsFillPending # waits its turn to restore a database, then restores two
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeSpeechSubtitles # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/database TestMigrateAsMakesTheSchemaMigrateMakes # waits its turn behind the tests that restore a database, then makes the whole schema in one transaction

@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
 )
 
@@ -202,6 +203,10 @@ func isIdentifier(segment string) bool {
 	switch {
 	case segment == "":
 		return false
+	case accounts.XtreamShaped(segment):
+		// An Xtream sign-in's user name or password, as the API's short
+		// addresses (/{user}/{password}/{n}, /timeshift/...) hold them.
+		return true
 	case strings.Trim(segment, "0123456789") == "":
 		return true
 	case len(segment) == 32:
