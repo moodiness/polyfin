@@ -163,20 +163,22 @@ When the web player signed the admin app in, the web player in that browser stay
 
 ## Language of generated names
 
-Polyfin generates some names that Jellyfin apps show:
+Polyfin generates some names that Jellyfin, Stremio and Nuvio apps show:
 
 - seasons;
 - untitled episodes;
 - the type that tells apart libraries with the same name, such as "Popular (Movies)";
 - a music addon's "My music", the Replay view and the Watchlist playlist's default name;
-- the ending of version names that says how the app plays each, such as "(direct play)" (see [Version names](versions.md#version-names)).
+- the ending of version names that says how the app plays each, such as "(direct play)" (see [Version names](versions.md#version-names));
+- in the addon for Stremio and Nuvio apps, the **Recordings** and **Live TV** catalogs, the addon's description and the links of a collection's page (see [Collections](stremio-addon.md#collections)).
 
 These names are in English, French, German, Spanish, Italian or Brazilian Portuguese. Set the language with **Language of generated names**, in **Settings › General**. It defaults to the language the setup page was in.
 
 A user whose **Metadata language** is one of these languages sees some names in that language instead:
 
 - the names of seasons and untitled episodes;
-- library types, "My music", the Replay view and the Watchlist playlist's default name.
+- library types, "My music", the Replay view and the Watchlist playlist's default name;
+- in the addon for Stremio and Nuvio apps, the **Recordings** and **Live TV** catalogs, the addon's description and the links of a collection's page.
 
 Any Portuguese counts as Brazilian Portuguese. Other metadata languages keep the server's language, and version names always do. See [Metadata language](watch-state.md#metadata-language).
 
