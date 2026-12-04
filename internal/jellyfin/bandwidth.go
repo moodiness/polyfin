@@ -110,6 +110,10 @@ type meteredWriter struct {
 	// tells that it went out, as a success or a redirection to the source.
 	place    servedAnswer
 	answered bool
+	// ended, when set, ends the answer: once it is done, as when the
+	// answer's access ended (see watchAccess), nothing more is written.
+	// http.ServeContent writes a file to its end whatever the request.
+	ended context.Context
 }
 
 func (w *meteredWriter) WriteHeader(status int) {
@@ -118,6 +122,9 @@ func (w *meteredWriter) WriteHeader(status int) {
 }
 
 func (w *meteredWriter) Write(p []byte) (int, error) {
+	if w.ended != nil && w.ended.Err() != nil {
+		return 0, w.ended.Err()
+	}
 	w.start(http.StatusOK)
 	n, err := w.ResponseWriter.Write(p)
 	if w.meter != nil {

@@ -309,8 +309,9 @@ type Handler struct {
 	iptvAnswers *iptvAnswers
 	// iptvPlays are the streams sent to IPTV apps, iptvGuides the places
 	// of the guides written for them at once; iptvRecheck is how often a
-	// stream's link is checked again and iptvReport how often the stream
-	// is reported, which tests shorten (see iptvoutput.go).
+	// stream's link is checked again, as the access of a stream sent to a
+	// Jellyfin app is (see watchAccess), and iptvReport how often the
+	// stream is reported, which tests shorten (see iptvoutput.go).
 	iptvPlays   *iptvPlays
 	iptvGuides  chan struct{}
 	iptvRecheck time.Duration

@@ -112,8 +112,9 @@ func (play grantedPlay) answers(t *testing.T, when string, stands bool) {
 
 // The grants given to a device, its play sessions and the Path of its
 // media sources, end with its sign-in: once its app signed out, an
-// administrator removed it, or its account's password changed, every
-// media route refuses them, as it refuses its token.
+// administrator removed it, its account's password changed, or its
+// account was disabled, every media route refuses them, as it refuses its
+// token.
 func TestAGrantEndsWithItsDevicesSignIn(t *testing.T) {
 	t.Parallel()
 	for name, signOut := range map[string]func(t *testing.T, p playbackSetup){
@@ -137,6 +138,11 @@ func TestAGrantEndsWithItsDevicesSignIn(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		"signed out by disabling its account": func(t *testing.T, p playbackSetup) {
+			if _, err := p.store.UpdateUser(t.Context(), p.user.ID, accounts.UserChanges{IsDisabled: new(true)}, nil); err != nil {
+				t.Fatal(err)
+			}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -151,6 +157,112 @@ func TestAGrantEndsWithItsDevicesSignIn(t *testing.T) {
 			play.answers(t, "once signed out", false)
 		})
 	}
+}
+
+// A playback address given before an account was disabled answers 401
+// once it is, even given to an API key's caller for that user, which no
+// sign-out ends: the key stands, the account does not. Enabled again, the
+// account plays it again.
+func TestAPlaybackAddressEndsWithItsDisabledAccount(t *testing.T) {
+	t.Parallel()
+	p := playing(t)
+	_, key, err := p.store.CreateAPIKey(t.Context(), "Script", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := keyedPlaybackInfo(t, p, key, "?userId="+p.user.ID.String(), true).MediaSources[0].Path
+	for _, c := range []struct {
+		disabled bool
+		want     int
+	}{{false, http.StatusPartialContent}, {true, http.StatusUnauthorized}, {false, http.StatusPartialContent}} {
+		if _, err := p.store.UpdateUser(t.Context(), p.user.ID, accounts.UserChanges{IsDisabled: new(c.disabled)}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := mediaStatus(t, path); got != c.want {
+			t.Errorf("the Path, the account disabled %v: %d, want %d", c.disabled, got, c.want)
+		}
+	}
+}
+
+// A stream already flowing to a Jellyfin app ends within a recheck once
+// its account is disabled, signed out everywhere by a password change, or
+// has ended, whether it plays by the Path of its media source or by its
+// token, and so does a download; one an API key plays for a user ends
+// once the key is revoked. App link streams end alike.
+func TestAStreamToAJellyfinAppEndsWithItsAccount(t *testing.T) {
+	t.Parallel()
+	// A large file, which the app reads slowly: its end is far.
+	movie := make([]byte, 48<<20)
+	s := newXtreamServer(t, newPlaylistProvider(t, nil), "ffprobe-not-installed", "1h30min", movie, []byte("episode"))
+	s.waitForEveryLookup()
+	lister := s.user("lister", nil)
+	var found QueryResult
+	s.get(t, "/Items?Recursive=true&IncludeItemTypes=Movie&SearchTerm=Zorbel", s.signIn("lister", "tv"), &found)
+	if len(found.Items) != 1 {
+		t.Fatalf("movies: %v", itemNames(found.Items))
+	}
+	item := found.Items[0].Id
+	versions, err := s.library.Versions(t.Context(), lister, mustID(t, item))
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("versions: %+v %v", versions, err)
+	}
+	seedVersionAnalysis(t, s.testServer, versions[0].ID, int64(len(movie)))
+	for name, end := range map[string]accounts.UserChanges{
+		"disabled":         {IsDisabled: new(true)},
+		"password changed": {Password: new("a brand new password")},
+		"ended":            {EndsOn: new(accounts.Day(time.Now()).AddDate(0, 0, -1))},
+	} {
+		for _, by := range []string{"path", "token", "download"} {
+			user := s.user(strings.ReplaceAll(name, " ", "-")+"-"+by, nil)
+			token := s.signIn(user.Name, "tv")
+			request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+"/Videos/"+item+"/stream?static=true", nil)
+			if by == "download" {
+				request, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+"/Items/"+item+"/Download", nil)
+			}
+			request.Header.Set("Authorization", app("tv", token))
+			if by == "path" {
+				var answer playbackAnswer
+				status, data := s.call(http.MethodPost, "/Items/"+item+"/PlaybackInfo", app("tv", token), map[string]any{"MediaSourceId": versions[0].ID.String()})
+				if err := json.Unmarshal(data, &answer); status != http.StatusOK || err != nil || len(answer.MediaSources) != 1 || answer.MediaSources[0].Path == "" {
+					t.Fatalf("PlaybackInfo: %d %s", status, data)
+				}
+				request, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, answer.MediaSources[0].Path, nil)
+			}
+			response, err := testClient.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			head := make([]byte, 188)
+			if _, err := io.ReadFull(response.Body, head); response.StatusCode != http.StatusOK || err != nil {
+				response.Body.Close()
+				t.Fatalf("%s, by %s: the stream %d %v", name, by, response.StatusCode, err)
+			}
+			if _, err := s.store.UpdateUser(t.Context(), user.ID, end, nil); err != nil {
+				t.Fatal(err)
+			}
+			readsUntilEnded(t, name+", by "+by, response, int64(len(movie))-188)
+		}
+	}
+	// A stream an API key plays for a user ends once the key is revoked.
+	created, key, err := s.store.CreateAPIKey(t.Context(), "Script", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+"/Videos/"+item+"/stream?static=true&userId="+lister.ID.String(), nil)
+	request.Header.Set("Authorization", app("script", key))
+	response, err := testClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := make([]byte, 188)
+	if _, err := io.ReadFull(response.Body, head); response.StatusCode != http.StatusOK || err != nil {
+		response.Body.Close()
+		t.Fatalf("by an API key: the stream %d %v", response.StatusCode, err)
+	}
+	if err := s.store.RevokeAPIKey(t.Context(), created.ID); err != nil {
+		t.Fatal(err)
+	}
+	readsUntilEnded(t, "the API key revoked", response, int64(len(movie))-188)
 }
 
 // A play started on one device goes on when another device of its user

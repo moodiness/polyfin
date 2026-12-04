@@ -74,7 +74,7 @@ func (h *Handler) record(r *http.Request, event playbackEvent, state playback.Pl
 		h.sessions.Progress(c.Device.ID, c.User.ID, state, positionKnown)
 		// A channel paused keeps its buffer growing for the session, whose
 		// player may ask for nothing meanwhile.
-		if state.PlaySessionID != "" {
+		if state.PlaySessionID != "" && h.ownsPlaySession(r.Context(), state.PlaySessionID) {
 			h.Playback.KeepWatching(state.PlaySessionID)
 		}
 	case playbackStopped:
@@ -100,11 +100,17 @@ func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playb
 		if h.Thumbnails != nil {
 			h.Thumbnails.Wake()
 		}
-		if state.PlaySessionID != "" {
+		if state.PlaySessionID != "" && h.ownsPlaySession(ctx, state.PlaySessionID) {
 			h.Playback.StopRemux(state.PlaySessionID)
 		}
 	}
-	current, switched := h.leaveTitle(c.Device.ID, event, state.PlaySessionID)
+	// The device leaves only its user's own play sessions (see
+	// ownsPlaySession): another user's that a report names stops nothing.
+	session := state.PlaySessionID
+	if session != "" && !h.ownsPlaySession(ctx, session) {
+		session = ""
+	}
+	current, switched := h.leaveTitle(c.Device.ID, event, session)
 	h.followTorrents(c.Device.ID, c.User.ID, event, current, switched, had)
 	if event == playbackStopped && state.Failed {
 		h.failedStop(ctx, c.User, c.Device, state, positionKnown, before)
@@ -1524,6 +1530,65 @@ func (h *Handler) streamAccess(r *http.Request) (accounts.User, playback.Grant, 
 	return accounts.User{}, playback.Grant{}, false
 }
 
+// watchAccess checks again, every iptvRecheck while ctx lasts, what let
+// a stream play for user under grant (see streamAccess), and ends the
+// stream by cancel once it no longer stands, as the streams of app links
+// end (see watchIPTVLink): the device its grant or token names signed
+// out, as when its user is disabled or a password change signs them out
+// everywhere; the API key it names revoked; its user disabled, deleted or
+// past their end date. The user's allowed hours and network are checked
+// as the stream starts only. A check that fails otherwise lets it play
+// on.
+func (h *Handler) watchAccess(ctx context.Context, cancel context.CancelFunc, user accounts.ID, grant playback.Grant) {
+	ticker := time.NewTicker(h.iptvRecheck)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if h.accessEnded(ctx, user, grant) {
+			cancel()
+			return
+		}
+	}
+}
+
+// endWithAccess ends what w sends for r once the access user plays under
+// grant no longer stands (see watchAccess): it returns r with a context
+// cancelled then, and its cancel, which the caller defers. w, when
+// metered, writes nothing more past it.
+func (h *Handler) endWithAccess(w http.ResponseWriter, r *http.Request, user accounts.ID, grant playback.Grant) (*http.Request, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(r.Context())
+	go h.watchAccess(ctx, cancel, user, grant)
+	if counted, metered := w.(*meteredWriter); metered {
+		counted.ended = ctx
+	}
+	return r.WithContext(ctx), cancel
+}
+
+// accessEnded reports whether what let user play under grant no longer
+// stands (see watchAccess). The server itself, as an API key that names
+// no user plays, has no account to end.
+func (h *Handler) accessEnded(ctx context.Context, user accounts.ID, grant playback.Grant) bool {
+	if grant.Device != (accounts.ID{}) {
+		if signedIn, err := h.Accounts.SignedIn(ctx, grant.Device); err == nil && !signedIn {
+			return true
+		}
+	}
+	if grant.Key != (accounts.ID{}) {
+		if found, err := h.Accounts.APIKeyExists(ctx, grant.Key); err == nil && !found {
+			return true
+		}
+	}
+	if user == (accounts.ID{}) {
+		return false
+	}
+	current, err := h.Accounts.User(ctx, user)
+	return errors.Is(err, accounts.ErrNotFound) || err == nil && current.Refused(h.now())
+}
+
 // keyedUser is the user a media request made with the API key token plays
 // for, and the key's identifier, as other requests made with an API key
 // act (see keyCaller and targetUser): the user it names by userId, whose
@@ -1613,6 +1678,8 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	r, cancel := h.endWithAccess(w, r, user.ID, grant)
+	defer cancel()
 	// The user's playbacks at once count what is sent, reported or not.
 	if !h.admitPlay(w, r, user, grant.Device) {
 		return
@@ -2323,15 +2390,37 @@ func (h *Handler) reportPlayback(parameter string, event playbackEvent) http.Han
 
 // pingPlayback keeps a play session alive: Polyfin's sessions need no
 // keeping, but a channel's buffer goes on growing for it (see
-// playback.Service.KeepWatching).
+// playback.Service.KeepWatching). Another user's play session is left
+// alone (see ownsPlaySession).
 func (h *Handler) pingPlayback(w http.ResponseWriter, r *http.Request) {
 	session := strings.TrimSpace(query(r, "playSessionId"))
 	if session == "" {
 		validationProblem(w, map[string][]string{"playSessionId": {"The playSessionId field is required."}})
 		return
 	}
-	h.Playback.KeepWatching(session)
+	if h.ownsPlaySession(r.Context(), session) {
+		h.Playback.KeepWatching(session)
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ownsPlaySession reports whether the caller of ctx may stop or keep
+// alive the play session session. Apps only ever name the play sessions
+// PlaybackInfo gave them, which Polyfin signs for their user: one signed
+// for another user is not theirs. An API key's caller owns the play
+// sessions given to it, for a user or for the server. A session Polyfin
+// did not sign was made up by the app that names it, but for the key of
+// a track's conversion asked with none, which is its user's alone.
+func (h *Handler) ownsPlaySession(ctx context.Context, session string) bool {
+	c := callerFrom(ctx)
+	grant, err := h.Playback.Signer().Verify(session)
+	if err != nil {
+		// A track's HLS conversion asked with no play session is keyed by
+		// its user and version (see audioRemux).
+		owner, _, keyed := strings.Cut(session, "|")
+		return !keyed || owner == c.User.ID.String()
+	}
+	return grant.User == c.User.ID || c.APIKey != nil && grant.Key == c.APIKey.ID
 }
 
 // legacyReport records a report sent the older way, as query parameters on

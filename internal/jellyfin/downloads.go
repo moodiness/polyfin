@@ -57,6 +57,9 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, attachment b
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	// What is sent ends once the access it was sent under does.
+	r, cancel := h.endWithAccess(w, r, user.ID, grant)
+	defer cancel()
 	item, err := h.Library.Item(r.Context(), user, opened)
 	if errors.Is(err, library.ErrNotFound) {
 		if owner, isVersion := h.Library.VersionOwner(opened); isVersion {
