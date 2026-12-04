@@ -316,7 +316,7 @@ const users: typeof en = {
       'Les liens que cet utilisateur a créés pour partager un film ou un épisode. «\u202fRévoquer\u202f» en arrête un tout de suite.',
     iptvLinksTitle: 'Applications IPTV',
     iptvLinksHelp:
-      'Les liens que cet utilisateur a donnés à des applications IPTV. «\u202fRévoquer\u202f» en met fin à un tout de suite, et ce que l’application lit s’arrête dans les 15\u00a0secondes.',
+      'Les liens de liste de lecture et identifiants Xtream que cet utilisateur a donnés à des applications IPTV. «\u202fRévoquer\u202f» en met fin à un tout de suite, et ce que l’application lit s’arrête dans les 15\u00a0secondes.',
     stremioLinksTitle: 'Applications Stremio',
     stremioLinksHelp:
       'Les liens que cet utilisateur a donnés à des applications Stremio et Nuvio. «\u202fRévoquer\u202f» en met fin à un tout de suite, et ce que l’application lit s’arrête dans les 15\u00a0secondes.',

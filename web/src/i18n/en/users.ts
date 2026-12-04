@@ -307,7 +307,7 @@ const users = {
       'The links this user made to share a movie or an episode. Revoke stops one at once.',
     iptvLinksTitle: 'IPTV apps',
     iptvLinksHelp:
-      'The links this user gave IPTV apps. Revoke ends one at once, and what the app plays stops within 15 seconds.',
+      'The playlist links and Xtream sign-ins this user gave IPTV apps. Revoke ends one at once, and what the app plays stops within 15 seconds.',
     stremioLinksTitle: 'Stremio apps',
     stremioLinksHelp:
       'The links this user gave Stremio and Nuvio apps. Revoke ends one at once, and what the app plays stops within 15 seconds.',

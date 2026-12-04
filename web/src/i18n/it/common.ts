@@ -86,6 +86,7 @@ const common: typeof en = {
     too_many_app_links:
       'Hai tanti link per queste app quanti ne sono consentiti: revocane uno per crearne un altro.',
     invalid_app_link_name: 'Dai al dispositivo un nome da 1 a 64 caratteri.',
+    invalid_app_link_kind: 'Scegli un link di playlist o un accesso Xtream.',
     share_links_off:
       'Non puoi creare link di condivisione: un amministratore li ha disattivati per questo server o per il tuo account.',
     not_shareable: 'Puoi condividere solo un film o un episodio che sei in grado di vedere.',

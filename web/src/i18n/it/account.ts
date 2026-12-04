@@ -846,11 +846,11 @@ const account: typeof en = {
     },
   },
   iptvLinks: {
-    help: 'Link che danno a un’app IPTV una playlist dei tuoi canali TV in diretta e la loro guida. L’app riproduce ogni canale tramite Polyfin, come una delle tue riproduzioni simultanee.',
+    help: 'Link e accessi che danno a un’app IPTV i tuoi canali TV in diretta: un link di playlist dà una playlist e la sua guida, un accesso Xtream i canali con i film e le serie delle tue librerie. L’app riproduce tutto tramite Polyfin, come una delle tue riproduzioni simultanee.',
     off: 'Ora non puoi creare link per app IPTV: un amministratore li ha disattivati per questo server o per il tuo account. I tuoi link nel frattempo non funzionano.',
     userEmpty: 'Questo utente non ha alcun link per app IPTV.',
     empty: 'Nessun link per un’app IPTV',
-    emptyHelp: 'Crea un link, poi dai all’app gli indirizzi della sua playlist e della sua guida.',
+    emptyHelp: 'Crea un link di playlist o un accesso Xtream, poi inseriscilo nell’app.',
     create: 'Crea un link',
     nameLabel: 'Dispositivo',
     nameHelp: 'La TV o il dispositivo su cui gira l’app, per riconoscerne il link.',
@@ -861,10 +861,28 @@ const account: typeof en = {
       'Dai questi indirizzi all’app. Chi li ha può guardare i tuoi canali finché non revochi il link. Copiali ora: vengono mostrati solo questa volta.',
     playlist: 'Playlist (M3U)',
     guide: 'Guida (XMLTV)',
+    kindLabel: 'Tipo',
+    kinds: { iptv: 'Link di playlist', xtream: 'Accesso Xtream' },
+    kindHelp: {
+      iptv: 'Una playlist (M3U) dei tuoi canali TV in diretta e la loro guida (XMLTV), per le app che leggono le playlist.',
+      xtream:
+        'Un server, un nome utente e una password per le app che usano l’API Xtream: i tuoi canali e la loro guida, con i film e le serie delle tue librerie.',
+    },
+    kindFull: (max: number) =>
+      `Ne hai ${max}, il massimo consentito: revocane uno per crearne un altro.`,
+    xtreamCreatedTitle: 'Accesso Xtream creato',
+    xtreamCreatedNotice:
+      'Inserisci questi dati nell’app. Chi li ha può guardare i tuoi canali, film e serie finché non revochi l’accesso. Copia ora la password: viene mostrata solo questa volta.',
+    server: 'Server',
+    userName: 'Nome utente',
+    password: 'Password',
+    copyServer: 'Copia l’indirizzo del server',
+    copyUserName: 'Copia il nome utente',
+    copyPassword: 'Copia la password',
     copyPlaylist: 'Copia l’indirizzo della playlist',
     copyGuide: 'Copia l’indirizzo della guida',
-    copied: 'Indirizzo copiato.',
-    copyFailed: 'Non è stato possibile copiare l’indirizzo. Selezionalo e copialo a mano.',
+    copied: 'Copiato.',
+    copyFailed: 'Non è stato possibile copiare. Seleziona il testo e copialo a mano.',
     done: 'Fatto',
     made: 'Creato',
     lastUsed: 'ultimo uso',
@@ -874,10 +892,11 @@ const account: typeof en = {
     revokeTitle: 'Revocare questo link?',
     revokeConfirm:
       'L’app non può più leggere la playlist né la guida, e ciò che riproduce si ferma.',
+    revokeXtreamConfirm: 'L’app non può più accedere, e ciò che riproduce si ferma.',
     revoking: 'Revoca in corso…',
     revoked: 'Il link è stato revocato.',
     full: (max: number) =>
-      `Hai ${max} link, il massimo consentito: revocane uno per crearne un altro.`,
+      `Hai ${max} link di playlist e ${max} accessi Xtream, il massimo consentito: revocane uno per crearne un altro.`,
   },
   stremioLinks: {
     help: 'Link che danno a un’app Stremio o Nuvio un add-on dei film, delle serie, delle registrazioni e dei canali che hai su questo server. L’app li riproduce tramite Polyfin, come una delle tue riproduzioni simultanee.',

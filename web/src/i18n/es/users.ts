@@ -314,7 +314,7 @@ const users: typeof en = {
       'Los enlaces que este usuario ha creado para compartir una película o un episodio. «Revocar» detiene uno al instante.',
     iptvLinksTitle: 'Aplicaciones IPTV',
     iptvLinksHelp:
-      'Los enlaces que este usuario ha dado a aplicaciones IPTV. «Revocar» termina uno al instante, y lo que la aplicación reproduce se detiene en 15 segundos.',
+      'Los enlaces de lista y accesos Xtream que este usuario ha dado a aplicaciones IPTV. «Revocar» termina uno al instante, y lo que la aplicación reproduce se detiene en 15 segundos.',
     stremioLinksTitle: 'Aplicaciones Stremio',
     stremioLinksHelp:
       'Los enlaces que este usuario ha dado a aplicaciones Stremio y Nuvio. «Revocar» termina uno al instante, y lo que la aplicación reproduce se detiene en 15 segundos.',

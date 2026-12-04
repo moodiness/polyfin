@@ -1164,6 +1164,7 @@ function AppLinksSection({ user, kind }: { user: User; kind: 'iptv' | 'stremio' 
       fetch: fetchUserIptvLinks,
       revoke: revokeAnyIptvLink,
       text: t.iptvLinks,
+      kinds: t.iptvLinks,
       title: t.users.iptvLinksTitle,
       help: t.users.iptvLinksHelp,
       icon: TelevisionIcon,
@@ -1174,6 +1175,7 @@ function AppLinksSection({ user, kind }: { user: User; kind: 'iptv' | 'stremio' 
       fetch: fetchUserStremioLinks,
       revoke: revokeAnyStremioLink,
       text: t.stremioLinks,
+      kinds: undefined,
       title: t.users.stremioLinksTitle,
       help: t.users.stremioLinksHelp,
       icon: PuzzlePieceIcon,
@@ -1184,6 +1186,7 @@ function AppLinksSection({ user, kind }: { user: User; kind: 'iptv' | 'stremio' 
       fetch: fetchUserAppPasswords,
       revoke: revokeAnyAppPassword,
       text: t.appPasswords,
+      kinds: undefined,
       title: t.users.appPasswordsTitle,
       help: t.users.appPasswordsHelp,
       icon: MusicNotesIcon,
@@ -1212,6 +1215,7 @@ function AppLinksSection({ user, kind }: { user: User; kind: 'iptv' | 'stremio' 
           text={app.text}
           label={app.title}
           icon={app.icon}
+          kinds={app.kinds}
         />
       )}
     </PageSection>

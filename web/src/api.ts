@@ -3854,21 +3854,31 @@ export const createShareLink = (body: {
 export const revokeOwnShareLink = (id: string) =>
   request<ShareLink>('POST', `/account/share-links/${seg(id)}/revoke`)
 
-/** A link of the signed-in user's for an IPTV app: the device it was made for, and its last use. */
+/** A link's kind: a playlist link (an M3U playlist and an XMLTV guide), or an Xtream sign-in. */
+export type AppLinkKind = 'iptv' | 'xtream'
+
+/** A link of the signed-in user's for an IPTV app: its kind, the device it was made for, and its last use. */
 export interface IptvLink {
   id: string
+  kind: AppLinkKind
   name: string
   createdAt: string
   lastUsedAt: string | null
 }
 
-/** A link just made, with its token and addresses, given this one time only. */
-export interface NewIptvLink extends IptvLink {
-  token: string
-  /** The addresses at the server's public address, null without one: the admin app completes them. */
-  playlistUrl: string | null
-  guideUrl: string | null
-}
+/**
+ * A link just made, given this one time only: a playlist link's token and addresses, or an Xtream
+ * sign-in's user name and password. The addresses are at the server's public address, null without
+ * one: the admin app completes them.
+ */
+export type NewIptvLink =
+  | (IptvLink & {
+      kind: 'iptv'
+      token: string
+      playlistUrl: string | null
+      guideUrl: string | null
+    })
+  | (IptvLink & { kind: 'xtream'; serverUrl: string | null; userName: string; password: string })
 
 /**
  * The signed-in user's links for IPTV apps, with whether they may make one now (the server allows
@@ -3882,8 +3892,8 @@ export const fetchOwnIptvLinks = (signal?: AbortSignal) =>
     signal,
   )
 
-export const createIptvLink = (name: string) =>
-  request<NewIptvLink>('POST', '/account/iptv-links', { name })
+export const createIptvLink = (name: string, kind: AppLinkKind) =>
+  request<NewIptvLink>('POST', '/account/iptv-links', { name, kind })
 
 export const revokeIptvLink = (id: string) =>
   request<void>('DELETE', `/account/iptv-links/${seg(id)}`)

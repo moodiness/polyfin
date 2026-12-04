@@ -858,12 +858,12 @@ const account: typeof en = {
     },
   },
   iptvLinks: {
-    help: 'Des liens qui donnent à une application IPTV une liste de lecture de vos chaînes de TV en direct et leur guide. L’application lit chaque chaîne par Polyfin, comme une de vos lectures simultanées.',
+    help: 'Des liens et des identifiants qui donnent à une application IPTV vos chaînes de TV en direct\u202f: un lien de liste de lecture donne une liste de lecture et son guide, un identifiant Xtream les chaînes avec les films et les séries de vos bibliothèques. L’application lit chacun par Polyfin, comme une de vos lectures simultanées.',
     off: 'Vous ne pouvez pas créer de lien pour une application IPTV pour le moment\u202f: un administrateur les a désactivés pour ce serveur ou pour votre compte. Vos liens ne fonctionnent pas en attendant.',
     userEmpty: 'Cet utilisateur n’a aucun lien pour une application IPTV.',
     empty: 'Aucun lien pour une application IPTV',
     emptyHelp:
-      'Créez un lien, puis donnez à l’application les adresses de sa liste de lecture et de son guide.',
+      'Créez un lien de liste de lecture ou un identifiant Xtream, puis saisissez-le dans l’application.',
     create: 'Créer un lien',
     nameLabel: 'Appareil',
     nameHelp: 'La TV ou l’appareil sur lequel tourne l’application, pour reconnaître son lien.',
@@ -874,10 +874,28 @@ const account: typeof en = {
       'Donnez ces adresses à l’application. Toute personne qui les a peut regarder vos chaînes jusqu’à ce que vous révoquiez le lien. Copiez-les maintenant\u202f: elles ne sont affichées qu’une fois.',
     playlist: 'Liste de lecture (M3U)',
     guide: 'Guide (XMLTV)',
+    kindLabel: 'Type',
+    kinds: { iptv: 'Lien de liste de lecture', xtream: 'Identifiant Xtream' },
+    kindHelp: {
+      iptv: 'Une liste de lecture (M3U) de vos chaînes de TV en direct et leur guide (XMLTV), pour les applications qui lisent les listes de lecture.',
+      xtream:
+        'Un serveur, un nom d’utilisateur et un mot de passe pour les applications qui parlent l’API Xtream\u202f: vos chaînes et leur guide, avec les films et les séries de vos bibliothèques.',
+    },
+    kindFull: (max: number) =>
+      `Vous en avez ${max}, le maximum autorisé\u202f: révoquez-en un pour en créer un autre.`,
+    xtreamCreatedTitle: 'Identifiant Xtream créé',
+    xtreamCreatedNotice:
+      'Saisissez-les dans l’application. Toute personne qui les a peut regarder vos chaînes, vos films et vos séries jusqu’à ce que vous révoquiez l’identifiant. Copiez le mot de passe maintenant\u202f: il n’est affiché qu’une fois.',
+    server: 'Serveur',
+    userName: 'Nom d’utilisateur',
+    password: 'Mot de passe',
+    copyServer: 'Copier l’adresse du serveur',
+    copyUserName: 'Copier le nom d’utilisateur',
+    copyPassword: 'Copier le mot de passe',
     copyPlaylist: 'Copier l’adresse de la liste de lecture',
     copyGuide: 'Copier l’adresse du guide',
-    copied: 'Adresse copiée.',
-    copyFailed: 'L’adresse n’a pas pu être copiée. Sélectionnez-la et copiez-la à la main.',
+    copied: 'Copié.',
+    copyFailed: 'La copie a échoué. Sélectionnez le texte et copiez-le à la main.',
     done: 'Terminé',
     made: 'Créé',
     lastUsed: 'dernière utilisation',
@@ -887,10 +905,11 @@ const account: typeof en = {
     revokeTitle: 'Révoquer ce lien\u202f?',
     revokeConfirm:
       'L’application ne peut plus lire la liste de lecture ni le guide, et ce qu’elle lit s’arrête.',
+    revokeXtreamConfirm: 'L’application ne peut plus se connecter, et ce qu’elle lit s’arrête.',
     revoking: 'Révocation…',
     revoked: 'Le lien est révoqué.',
     full: (max: number) =>
-      `Vous avez ${max} liens, le maximum autorisé\u202f: révoquez-en un pour en créer un autre.`,
+      `Vous avez ${max} liens de liste de lecture et ${max} identifiants Xtream, le maximum autorisé\u202f: révoquez-en un pour en créer un autre.`,
   },
   stremioLinks: {
     help: 'Des liens qui donnent à une application Stremio ou Nuvio un addon des films, séries, enregistrements et chaînes que vous avez sur ce serveur. L’application les lit par Polyfin, comme une de vos lectures simultanées.',

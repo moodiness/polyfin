@@ -315,7 +315,7 @@ const users: typeof en = {
       'I link creati da questo utente per condividere un film o un episodio. «Revoca» ne interrompe uno subito.',
     iptvLinksTitle: 'App IPTV',
     iptvLinksHelp:
-      'I link che questo utente ha dato alle app IPTV. «Revoca» ne termina uno subito, e ciò che l’app riproduce si ferma entro 15 secondi.',
+      'I link di playlist e gli accessi Xtream che questo utente ha dato alle app IPTV. «Revoca» ne termina uno subito, e ciò che l’app riproduce si ferma entro 15 secondi.',
     stremioLinksTitle: 'App Stremio',
     stremioLinksHelp:
       'I link che questo utente ha dato alle app Stremio e Nuvio. «Revoca» ne termina uno subito, e ciò che l’app riproduce si ferma entro 15 secondi.',

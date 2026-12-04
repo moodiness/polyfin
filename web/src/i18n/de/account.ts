@@ -849,12 +849,12 @@ const account: typeof en = {
     },
   },
   iptvLinks: {
-    help: 'Links, die einer IPTV-App eine Playlist deiner Live-TV-Sender und ihren Programmführer geben. Die App spielt jeden Sender über Polyfin ab, als eine deiner gleichzeitigen Wiedergaben.',
+    help: 'Links und Anmeldungen, die einer IPTV-App deine Live-TV-Sender geben: Ein Playlist-Link gibt eine Playlist und ihren Programmführer, eine Xtream-Anmeldung die Sender mit den Filmen und Serien deiner Bibliotheken. Die App spielt alles über Polyfin ab, als eine deiner gleichzeitigen Wiedergaben.',
     off: 'Du kannst gerade keine Links für IPTV-Apps erstellen: Ein Administrator hat sie für diesen Server oder für dein Konto deaktiviert. Deine Links funktionieren so lange nicht.',
     userEmpty: 'Dieser Benutzer hat keinen Link für eine IPTV-App.',
     empty: 'Kein Link für eine IPTV-App',
     emptyHelp:
-      'Erstelle einen Link und gib der App dann die Adressen der Playlist und des Programmführers.',
+      'Erstelle einen Playlist-Link oder eine Xtream-Anmeldung und gib sie dann in der App ein.',
     create: 'Link erstellen',
     nameLabel: 'Gerät',
     nameHelp: 'Der Fernseher oder das Gerät, auf dem die App läuft, um seinen Link zu erkennen.',
@@ -865,10 +865,28 @@ const account: typeof en = {
       'Gib diese Adressen der App. Wer sie hat, kann deine Sender schauen, bis du den Link widerrufst. Kopiere sie jetzt: Sie werden nur dieses eine Mal angezeigt.',
     playlist: 'Playlist (M3U)',
     guide: 'Programmführer (XMLTV)',
+    kindLabel: 'Art',
+    kinds: { iptv: 'Playlist-Link', xtream: 'Xtream-Anmeldung' },
+    kindHelp: {
+      iptv: 'Eine Playlist (M3U) deiner Live-TV-Sender und ihr Programmführer (XMLTV), für Apps, die Playlists lesen.',
+      xtream:
+        'Ein Server, ein Benutzername und ein Passwort für Apps, die die Xtream-API sprechen: deine Sender und ihr Programmführer, mit den Filmen und Serien deiner Bibliotheken.',
+    },
+    kindFull: (max: number) =>
+      `Du hast ${max} davon, so viele wie erlaubt: Widerrufe einen Eintrag, um einen neuen zu erstellen.`,
+    xtreamCreatedTitle: 'Xtream-Anmeldung erstellt',
+    xtreamCreatedNotice:
+      'Gib diese Angaben in der App ein. Wer sie hat, kann deine Sender, Filme und Serien schauen, bis du die Anmeldung widerrufst. Kopiere das Passwort jetzt: Es wird nur dieses eine Mal angezeigt.',
+    server: 'Server',
+    userName: 'Benutzername',
+    password: 'Passwort',
+    copyServer: 'Serveradresse kopieren',
+    copyUserName: 'Benutzernamen kopieren',
+    copyPassword: 'Passwort kopieren',
     copyPlaylist: 'Adresse der Playlist kopieren',
     copyGuide: 'Adresse des Programmführers kopieren',
-    copied: 'Adresse kopiert.',
-    copyFailed: 'Die Adresse konnte nicht kopiert werden. Markiere sie und kopiere sie von Hand.',
+    copied: 'Kopiert.',
+    copyFailed: 'Das Kopieren ist fehlgeschlagen. Markiere den Text und kopiere ihn von Hand.',
     done: 'Fertig',
     made: 'Erstellt',
     lastUsed: 'zuletzt verwendet',
@@ -878,10 +896,11 @@ const account: typeof en = {
     revokeTitle: 'Diesen Link widerrufen?',
     revokeConfirm:
       'Die App kann die Playlist und den Programmführer nicht mehr lesen, und was sie abspielt, endet.',
+    revokeXtreamConfirm: 'Die App kann sich nicht mehr anmelden, und was sie abspielt, endet.',
     revoking: 'Wird widerrufen…',
     revoked: 'Der Link ist widerrufen.',
     full: (max: number) =>
-      `Du hast ${max} Links, so viele wie erlaubt: Widerrufe einen, um einen neuen zu erstellen.`,
+      `Du hast ${max} Playlist-Links und ${max} Xtream-Anmeldungen, so viele wie erlaubt: Widerrufe einen Eintrag, um einen neuen zu erstellen.`,
   },
   stremioLinks: {
     help: 'Links, die einer Stremio- oder Nuvio-App ein Add-on der Filme, Serien, Aufnahmen und Sender geben, die du auf diesem Server hast. Die App spielt sie über Polyfin ab, als eine deiner gleichzeitigen Wiedergaben.',

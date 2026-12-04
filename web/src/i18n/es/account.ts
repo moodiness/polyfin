@@ -853,12 +853,11 @@ const account: typeof en = {
     },
   },
   iptvLinks: {
-    help: 'Enlaces que dan a una aplicación IPTV una lista de sus canales de TV en directo y su guía. La aplicación reproduce cada canal a través de Polyfin, como una de sus reproducciones simultáneas.',
+    help: 'Enlaces y accesos que dan a una aplicación IPTV sus canales de TV en directo: un enlace de lista da una lista y su guía, un acceso Xtream los canales con las películas y series de sus bibliotecas. La aplicación reproduce todo a través de Polyfin, como una de sus reproducciones simultáneas.',
     off: 'No puede crear enlaces para aplicaciones IPTV ahora: un administrador los ha desactivado para este servidor o para su cuenta. Sus enlaces no funcionan mientras tanto.',
     userEmpty: 'Este usuario no tiene enlaces para aplicaciones IPTV.',
     empty: 'Ningún enlace para una aplicación IPTV',
-    emptyHelp:
-      'Cree un enlace y luego dé a la aplicación las direcciones de su lista y de su guía.',
+    emptyHelp: 'Cree un enlace de lista o un acceso Xtream y luego introdúzcalo en la aplicación.',
     create: 'Crear un enlace',
     nameLabel: 'Dispositivo',
     nameHelp: 'La TV o el dispositivo en el que funciona la aplicación, para distinguir su enlace.',
@@ -869,10 +868,27 @@ const account: typeof en = {
       'Dé estas direcciones a la aplicación. Quien las tenga puede ver sus canales hasta que revoque el enlace. Cópielas ahora: solo se muestran esta vez.',
     playlist: 'Lista (M3U)',
     guide: 'Guía (XMLTV)',
+    kindLabel: 'Tipo',
+    kinds: { iptv: 'Enlace de lista', xtream: 'Acceso Xtream' },
+    kindHelp: {
+      iptv: 'Una lista (M3U) de sus canales de TV en directo y su guía (XMLTV), para las aplicaciones que leen listas.',
+      xtream:
+        'Un servidor, un nombre de usuario y una contraseña para las aplicaciones que usan la API Xtream: sus canales y su guía, con las películas y series de sus bibliotecas.',
+    },
+    kindFull: (max: number) => `Tiene ${max}, el máximo permitido: revoque uno para crear otro.`,
+    xtreamCreatedTitle: 'Acceso Xtream creado',
+    xtreamCreatedNotice:
+      'Introduzca estos datos en la aplicación. Quien los tenga puede ver sus canales, películas y series hasta que revoque el acceso. Copie la contraseña ahora: solo se muestra esta vez.',
+    server: 'Servidor',
+    userName: 'Nombre de usuario',
+    password: 'Contraseña',
+    copyServer: 'Copiar la dirección del servidor',
+    copyUserName: 'Copiar el nombre de usuario',
+    copyPassword: 'Copiar la contraseña',
     copyPlaylist: 'Copiar la dirección de la lista',
     copyGuide: 'Copiar la dirección de la guía',
-    copied: 'Dirección copiada.',
-    copyFailed: 'No se ha podido copiar la dirección. Selecciónela y cópiela a mano.',
+    copied: 'Copiado.',
+    copyFailed: 'No se ha podido copiar. Seleccione el texto y cópielo a mano.',
     done: 'Listo',
     made: 'Creado',
     lastUsed: 'último uso',
@@ -882,10 +898,11 @@ const account: typeof en = {
     revokeTitle: '¿Revocar este enlace?',
     revokeConfirm:
       'La aplicación ya no puede leer la lista ni la guía, y lo que reproduce se detiene.',
+    revokeXtreamConfirm: 'La aplicación ya no puede iniciar sesión, y lo que reproduce se detiene.',
     revoking: 'Revocando…',
     revoked: 'El enlace se ha revocado.',
     full: (max: number) =>
-      `Tiene ${max} enlaces, el máximo permitido: revoque uno para crear otro.`,
+      `Tiene ${max} enlaces de lista y ${max} accesos Xtream, el máximo permitido: revoque uno para crear otro.`,
   },
   stremioLinks: {
     help: 'Enlaces que dan a una aplicación Stremio o Nuvio una extensión de las películas, series, grabaciones y canales que tiene en este servidor. La aplicación los reproduce a través de Polyfin, como una de sus reproducciones simultáneas.',

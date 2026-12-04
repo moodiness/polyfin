@@ -86,6 +86,7 @@ const common = {
     too_many_app_links:
       'You have as many links for these apps as you may keep: revoke one to make another.',
     invalid_app_link_name: 'Name the device in 1 to 64 characters.',
+    invalid_app_link_kind: 'Choose a playlist link or an Xtream sign-in.',
     share_links_off:
       'You cannot make share links: an administrator turned them off for this server or for your account.',
     not_shareable: 'Only a movie or an episode you can see can be shared.',
