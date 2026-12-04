@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"math/rand/v2"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,18 @@ const (
 	retryJitter = 30 * time.Minute
 )
 
+// The pace of a start's own timing of the processor, with no timing of
+// it kept for this FFmpeg build, GPU and processor, once an administrator
+// exists (see timeProcessorAfterRestart): Polyfin is quiet for it once,
+// for restartQuiet, it did no work and answered at most restartRequests
+// requests, one a second, as the admin app's Home in view polls up to 45
+// a minute; it times anyway restartBound after the start.
+const (
+	restartQuiet    = time.Minute
+	restartRequests = 60
+	restartBound    = 30 * time.Minute
+)
+
 // errWorkStarted stops a timing made again once Polyfin works meanwhile.
 var errWorkStarted = errors.New("work started during the timing")
 
@@ -33,24 +46,38 @@ type retimer struct {
 	run sync.Mutex
 	// otherWork reports heavy work besides Polyfin's conversions (see
 	// UseOtherWork); seen is when Polyfin was last seen working, and
-	// timed when a timing last ended, in Unix nanoseconds.
+	// timed when a timing last ended, in Unix nanoseconds; requests
+	// counts the HTTP requests Polyfin answered (see CountRequests).
 	otherWork atomic.Pointer[func() bool]
 	seen      atomic.Int64
 	timed     atomic.Int64
+	requests  atomic.Int64
 	// retry stops the busy timing made again later, nil when none
 	// waits; under Manager.mu.
 	retry func() bool
 	// For tests: clock stands for time.Now, the time quiet, retries and
-	// timings kept count by; quiet and poll for quietFor and quietPoll;
+	// timings kept count by; quiet and poll for quietFor and quietPoll,
+	// restartQuiet and restartBound for the constants of that name;
 	// later runs a retry after its delay in place of time.AfterFunc,
 	// returning what stops it; polled hears each look at whether Polyfin
 	// is quiet, at what time and with what answer; applied hears each
 	// timing made again once all it found is in force.
-	clock       func() time.Time
-	quiet, poll time.Duration
-	later       func(delay time.Duration, run func()) (stop func() bool)
-	polled      func(now time.Time, quiet bool)
-	applied     func()
+	clock                      func() time.Time
+	quiet, poll                time.Duration
+	restartQuiet, restartBound time.Duration
+	later                      func(delay time.Duration, run func()) (stop func() bool)
+	polled                     func(now time.Time, quiet bool)
+	applied                    func()
+}
+
+// CountRequests is next, counting each request Polyfin answers: a start
+// that must time the processor waits for a minute with few of them (see
+// timeProcessorAfterRestart).
+func (m *Manager) CountRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m.retime.requests.Add(1)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // now is the time quiet, retries and timings kept count by.
@@ -146,7 +173,7 @@ func (m *Manager) timeWhenQuiet(ctx context.Context, began int64, byHand, gpu bo
 		if err := m.waitQuiet(ctx, byHand); err != nil {
 			return err
 		}
-		err := m.timeAgain(ctx, began, gpu)
+		err := m.timeAgain(ctx, began, gpu, true)
 		if !errors.Is(err, errWorkStarted) {
 			return err
 		}
@@ -168,11 +195,77 @@ func (m *Manager) waitQuiet(ctx context.Context, byHand bool) error {
 	return nil
 }
 
+// timeProcessorAfterRestart times the processor's HDR tone mapping, as
+// Retime does but without the GPU's chains, on a start with no timing of
+// it kept for this FFmpeg build, GPU and processor, once an
+// administrator exists: once Polyfin has been quiet for restartQuiet (see
+// waitRestartQuiet), again each time work starts meanwhile, or anyway
+// restartBound after the start, so that a busy server is not left without
+// a timing. The requests answered right after a restart, as apps
+// reconnecting, are not slowed by a timing that keeps every processor
+// busy for seconds and needs close to 1 GB of memory. A timing ending
+// since began, as one an administrator started by hand, stands for it.
+// It returns once timed, or ctx ended.
+func (m *Manager) timeProcessorAfterRestart(ctx context.Context, began int64) {
+	start := m.retime.now()
+	for {
+		anyway, err := m.waitRestartQuiet(ctx, start)
+		if err != nil {
+			return
+		}
+		if anyway {
+			m.logger.Info("Timing the processor's HDR tone mapping although the server is busy: it was not quiet for a minute since it started",
+				"after", cmp.Or(m.retime.restartBound, restartBound))
+		}
+		err = m.timeAgain(ctx, began, false, !anyway)
+		if !errors.Is(err, errWorkStarted) {
+			return
+		}
+		m.logger.Info("Work started during the timing: it is tried again when the server is quiet")
+	}
+}
+
+// waitRestartQuiet waits until Polyfin has, for restartQuiet, done no
+// work and answered at most restartRequests requests, and reports false;
+// or until restartBound has passed since start, and reports true; or
+// until ctx ends, and reports why. It looks every quietPoll: a request
+// costs one counter, the wait nothing more.
+func (m *Manager) waitRestartQuiet(ctx context.Context, start time.Time) (bool, error) {
+	window, bound := cmp.Or(m.retime.restartQuiet, restartQuiet), cmp.Or(m.retime.restartBound, restartBound)
+	since, counted := m.retime.now(), m.retime.requests.Load()
+	for {
+		now, requests := m.retime.now(), m.retime.requests.Load()
+		quiet := false
+		switch {
+		case m.working() || requests-counted > restartRequests:
+			since, counted = now, requests
+		case now.Sub(since) >= window:
+			quiet = true
+		}
+		if m.retime.polled != nil {
+			m.retime.polled(now, quiet)
+		}
+		if quiet {
+			return false, nil
+		}
+		if now.Sub(start) >= bound {
+			return true, nil
+		}
+		timer := time.NewTimer(cmp.Or(m.retime.poll, quietPoll))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
 // timeAgain times the GPU chosen, when gpu is set, and the processor's
 // tone mapping, unless a timing ended since began, and puts what they
-// find in place; work starting meanwhile stops it with errWorkStarted. A
-// busy timing is made again later (see retryLater).
-func (m *Manager) timeAgain(parent context.Context, began int64, gpu bool) error {
+// find in place; with watch, work starting meanwhile stops it with
+// errWorkStarted. A busy timing is made again later (see retryLater).
+func (m *Manager) timeAgain(parent context.Context, began int64, gpu, watch bool) error {
 	m.retime.run.Lock()
 	defer m.retime.run.Unlock()
 	if m.retime.timed.Load() > began {
@@ -181,6 +274,9 @@ func (m *Manager) timeAgain(parent context.Context, began int64, gpu bool) error
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
 	go func() {
+		if !watch {
+			return
+		}
 		ticker := time.NewTicker(cmp.Or(m.retime.poll, quietPoll))
 		defer ticker.Stop()
 		for {
@@ -221,13 +317,15 @@ func (m *Manager) timeAgain(parent context.Context, began int64, gpu bool) error
 		busy = gpuBusy
 	}
 	if timed {
-		speed, processorBusy := m.settleProcessor(current, speed)
+		speed, processorBusy := m.settleProcessor(current, speed, !watch)
 		m.setProcessorSpeed(speed)
 		busy = busy || processorBusy
 	}
 	m.retime.timed.Store(m.retime.now().UnixNano())
 	m.logHDRPath()
-	if busy {
+	// A timing made anyway past the restart bound was made on a busy
+	// server: it is made again later, once quiet, as a busy one.
+	if busy || !watch {
 		m.retryLater()
 	} else {
 		m.stopRetry()
@@ -299,14 +397,20 @@ func (m *Manager) settleGPU(base, measured Hardware, found chainTimings) (Hardwa
 
 // settleProcessor is how fast the processor tone maps HDR on hw, nil for
 // no GPU, once timed at speed, 0 when it failed, as settleGPU makes it
-// for a GPU. It reports a busy server.
-func (m *Manager) settleProcessor(hw *Hardware, speed float64) (float64, bool) {
+// for a GPU. forced, a timing made anyway on a busy server (see
+// timeProcessorAfterRestart), with none of this build's processor kept,
+// counts against the build used before (see lastBuild), in force until
+// then. It reports a busy server.
+func (m *Manager) settleProcessor(hw *Hardware, speed float64, forced bool) (float64, bool) {
 	if !m.timings.on() {
 		return speed, false
 	}
 	key, now := m.timingKey(hw), m.retime.now()
 	found := chainTimings{Speeds: map[string]float64{chainProcessor: speed}}
 	best, _ := m.timings.best(m.logger, key, now)
+	if _, timed := best.Speeds[chainProcessor]; forced && !timed {
+		best, _ = m.timings.lastBuild(m.logger, key, now)
+	}
 	if below := found.below(best); len(below) > 0 {
 		m.logger.Info("Timed while the server was busy: kept the best recent timings", "timed", "processor", "below", below)
 		return best.Speeds[chainProcessor], true

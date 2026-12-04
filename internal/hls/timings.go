@@ -255,6 +255,29 @@ func (s *timingStore) best(logger *slog.Logger, key timingKey, now time.Time) (c
 	return best, n
 }
 
+// lastBuild is best (see best) for the FFmpeg build whose processor was
+// last timed, within timingWindow of now, on key's GPU, driver and
+// processor, another build than key's: the timings the server followed
+// before it changed builds. It reports 0 timings when none is kept.
+func (s *timingStore) lastBuild(logger *slog.Logger, key timingKey, now time.Time) (chainTimings, int) {
+	s.mu.Lock()
+	s.load(logger)
+	var last keptTiming
+	for _, kept := range s.kept {
+		other := kept.timingKey
+		other.FFmpeg = key.FFmpeg
+		if _, processor := kept.Speeds[chainProcessor]; !processor || other != key || kept.FFmpeg == key.FFmpeg || now.Sub(kept.At) > timingWindow || kept.At.Before(last.At) {
+			continue
+		}
+		last = kept
+	}
+	s.mu.Unlock()
+	if last.At.IsZero() {
+		return chainTimings{}, 0
+	}
+	return s.best(logger, last.timingKey, now)
+}
+
 // add keeps found, a timing for key that ended at now, and writes the
 // file again without the timings past timingWindow, through a file
 // renamed in its place. A timing of the GPU's chains in which none

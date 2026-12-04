@@ -255,9 +255,10 @@ func TestIntelToneMappingKeepsItsDeinterlacer(t *testing.T) {
 
 // A start reuses the processor's timing kept from the last 7 days for
 // its key, a failed one too, and times nothing; a timing older than 7
-// days, or of another FFmpeg build, is timed again at start, with the
-// light x265 sample, and kept. The test drives the clock the timings
-// count by.
+// days, or of another FFmpeg build, is timed again once quiet for the
+// restart window, with the light x265 sample, and kept, the timing of
+// the build used before applying until then. The test drives the clock
+// the timings count by.
 func TestTheProcessorTimingIsKeptAWeekPerFFmpegBuild(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
@@ -273,10 +274,14 @@ func TestTheProcessorTimingIsKeptAWeekPerFFmpegBuild(t *testing.T) {
 		height int
 		logged string
 	}{
-		{"kept 2 days ago", key, 48 * time.Hour, 1.7, false, 1080, "speed=1.7x height=1080"},
-		{"failed 2 days ago", key, 48 * time.Hour, 0, false, 720, "speed=none height=720"},
-		{"kept 8 days ago", key, 8 * 24 * time.Hour, 1.7, true, 720, ""},
-		{"of another FFmpeg build", newBuild, 48 * time.Hour, 1.7, true, 720, ""},
+		{"kept 2 days ago", key, 48 * time.Hour, 1.7, false, 1080,
+			`msg="The processor's HDR tone mapping is not timed at startup: its best timing of the last 7 days applies" speed=1.7x height=1080`},
+		{"failed 2 days ago", key, 48 * time.Hour, 0, false, 720,
+			`msg="The processor's HDR tone mapping is not timed at startup: its best timing of the last 7 days applies" speed=none height=720`},
+		{"kept 8 days ago", key, 8 * 24 * time.Hour, 1.7, true, 720,
+			`msg="The processor's HDR tone mapping is timed once the server is quiet for a minute: no timing of the last 7 days is kept" height=720`},
+		{"of another FFmpeg build", newBuild, 48 * time.Hour, 1.7, true, 720,
+			`msg="The processor's HDR tone mapping is timed once the server is quiet for a minute: the timing of the FFmpeg build used before applies until then" speed=1.7x height=1080`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -290,16 +295,20 @@ func TestTheProcessorTimingIsKeptAWeekPerFFmpegBuild(t *testing.T) {
 			keep(t, path, keptTiming{timingKey: key, At: now.Add(-tc.age), chainTimings: chainTimings{Speeds: map[string]float64{chainProcessor: tc.speed}}})
 			m.UseTimings(path)
 			m.timings.identify = func(*Hardware) timingKey { return tc.keyNow }
-			m.retime.clock = func() time.Time { return now }
+			started := time.Now()
+			m.retime.clock = func() time.Time { return now.Add(time.Since(started)) }
+			m.retime.restartQuiet, m.retime.poll = 20*time.Millisecond, 5*time.Millisecond
 			m.timeToneMappingLater()
 			m.measuring.Wait()
 			if !m.processorTimed.Load() || m.ToneMappedHeight() != tc.height {
 				t.Errorf("timed %v at %dp", m.processorTimed.Load(), m.ToneMappedHeight())
 			}
+			if !strings.Contains(log.String(), tc.logged) {
+				t.Errorf("logged %s", log)
+			}
 			if !tc.timed {
-				if r.count() != 0 || len(keptIn(t, path)) != 1 ||
-					!strings.Contains(log.String(), `msg="The processor's HDR tone mapping is not timed at startup: its best timing of the last 7 days applies" `+tc.logged) {
-					t.Errorf("%d runs, kept %+v, logged %s", r.count(), keptIn(t, path), log)
+				if r.count() != 0 || len(keptIn(t, path)) != 1 {
+					t.Errorf("%d runs, kept %+v", r.count(), keptIn(t, path))
 				}
 				return
 			}
@@ -307,11 +316,30 @@ func TestTheProcessorTimingIsKeptAWeekPerFFmpegBuild(t *testing.T) {
 				t.Errorf("runs: %q", r.runs)
 			}
 			got := keptIn(t, path)
-			if last := got[len(got)-1]; last.timingKey != tc.keyNow || !last.At.Equal(now) || !near(last.Speeds[chainProcessor], 1.2) {
+			if last := got[len(got)-1]; last.timingKey != tc.keyNow || last.At.Before(now) || !near(last.Speeds[chainProcessor], 1.2) {
 				t.Errorf("kept %+v", got)
 			}
 		})
 	}
+}
+
+// processorTimingManager is a Manager of no GPU keeping its timings in
+// the file at path, whose FFmpeg converts the sample at 1.7 times real
+// time: a new server or not, quiet once idle for quiet, and for restart
+// on a start that must time.
+func processorTimingManager(t *testing.T, path string, newServer bool, quiet, restart time.Duration) (*Manager, *recordingRunner, *syncBuffer) {
+	t.Helper()
+	r := &recordingRunner{answer: func([]string) (time.Duration, error) { return at(1.7), nil }}
+	log := &syncBuffer{}
+	m := &Manager{dir: t.TempDir(), logger: slog.New(slog.NewTextHandler(log, nil)), detected: map[string]*Hardware{},
+		done: make(chan struct{}), run: r.run,
+		can: capabilities{encoders: []string{"libx264", "libx265"}, filters: []string{"zscale", "tonemap"}}}
+	m.retime.quiet, m.retime.restartQuiet, m.retime.poll = quiet, restart, 5*time.Millisecond
+	m.UseTimings(path)
+	m.UseNewServer(newServer)
+	m.timings.identify = testKey("")
+	t.Cleanup(m.Close)
+	return m, r, log
 }
 
 // A new server, before any administrator exists and with no timing kept,
@@ -320,33 +348,19 @@ func TestTheProcessorTimingIsKeptAWeekPerFFmpegBuild(t *testing.T) {
 // the quiet window, then the processor alone is timed, and kept, and a
 // restart times nothing. With a GPU, its chains are still timed at
 // startup, and not again with the processor. A timing by hand during the
-// wait stands for it. Once an administrator exists, as after a backup is
-// restored, a start with no timing kept times at once. Work the test
-// holds keeps Polyfin from being quiet.
+// wait stands for it. Work the test holds keeps Polyfin from being
+// quiet.
 func TestANewServerTimesTheProcessorOnceQuiet(t *testing.T) {
 	t.Parallel()
 	const deferred = `msg="The processor's HDR tone mapping is timed once the server is quiet: this is a new server" height=720`
-	// start is a Manager of no GPU keeping its timings in the file at
-	// path, whose FFmpeg converts the sample at 1.7 times real time,
-	// quiet once idle for quiet.
-	start := func(t *testing.T, path string, newServer bool, quiet time.Duration) (*Manager, *recordingRunner, *syncBuffer) {
+	start := func(t *testing.T, path string, quiet time.Duration) (*Manager, *recordingRunner, *syncBuffer) {
 		t.Helper()
-		r := &recordingRunner{answer: func([]string) (time.Duration, error) { return at(1.7), nil }}
-		log := &syncBuffer{}
-		m := &Manager{dir: t.TempDir(), logger: slog.New(slog.NewTextHandler(log, nil)), detected: map[string]*Hardware{},
-			done: make(chan struct{}), run: r.run,
-			can: capabilities{encoders: []string{"libx264", "libx265"}, filters: []string{"zscale", "tonemap"}}}
-		m.retime.quiet, m.retime.poll = quiet, 5*time.Millisecond
-		m.UseTimings(path)
-		m.UseNewServer(newServer)
-		m.timings.identify = testKey("")
-		t.Cleanup(m.Close)
-		return m, r, log
+		return processorTimingManager(t, path, true, quiet, time.Hour)
 	}
 	t.Run("on the processor", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "gpu-timings.json")
-		m, r, log := start(t, path, true, 50*time.Millisecond)
+		m, r, log := start(t, path, 50*time.Millisecond)
 		var working atomic.Bool
 		working.Store(true)
 		m.UseOtherWork(working.Load)
@@ -363,7 +377,7 @@ func TestANewServerTimesTheProcessorOnceQuiet(t *testing.T) {
 			t.Fatalf("once quiet: %d runs, kept %+v", r.count(), got)
 		}
 
-		restarted, again, log := start(t, path, true, 50*time.Millisecond)
+		restarted, again, log := start(t, path, 50*time.Millisecond)
 		restarted.timeToneMappingLater()
 		restarted.measuring.Wait()
 		if again.count() != 0 || restarted.ToneMappedHeight() != 1080 || !restarted.ToneMappingTimed() ||
@@ -371,27 +385,33 @@ func TestANewServerTimesTheProcessorOnceQuiet(t *testing.T) {
 			t.Errorf("at the restart: %d runs at %dp, logged %s", again.count(), restarted.ToneMappedHeight(), log)
 		}
 	})
-	t.Run("with an administrator", func(t *testing.T) {
-		t.Parallel()
-		path := filepath.Join(t.TempDir(), "gpu-timings.json")
-		m, r, log := start(t, path, false, time.Hour)
-		m.UseOtherWork(func() bool { return true })
-		m.timeToneMappingLater()
-		m.measuring.Wait()
-		if got := keptIn(t, path); r.count() != 3 || len(got) != 1 || m.ToneMappedHeight() != 1080 || strings.Contains(log.String(), "new server") {
-			t.Errorf("%d runs at %dp, kept %+v, logged %s", r.count(), m.ToneMappedHeight(), got, log)
-		}
-	})
 	t.Run("timed by hand meanwhile", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "gpu-timings.json")
-		m, r, log := start(t, path, true, 200*time.Millisecond)
+		m, r, log := start(t, path, 50*time.Millisecond)
+		// The quiet counts by a clock the test moves, from the start: the
+		// timing by hand ends after the wait began, and before it ends.
+		clock := stepped(m)
+		m.retime.seen.Store(clock.ns.Load())
 		m.timeToneMappingLater()
 		waitUntil(t, "the start", m.processorTimed.Load)
+		clock.ns.Add(int64(time.Millisecond))
 		if err := m.Retime(t.Context(), true); err != nil || m.ToneMappedHeight() != 1080 {
 			t.Fatalf("by hand: %v, at %dp", err, m.ToneMappedHeight())
 		}
-		m.measuring.Wait()
+		finished := make(chan struct{})
+		go func() {
+			m.measuring.Wait()
+			close(finished)
+		}()
+		clock.stepUntil(t, 10*time.Millisecond, func() bool {
+			select {
+			case <-finished:
+				return true
+			default:
+				return false
+			}
+		})
 		if got := keptIn(t, path); r.count() != 3 || len(got) != 1 || strings.Count(log.String(), "Timed the processor's HDR tone mapping") != 1 {
 			t.Errorf("%d runs, kept %+v, logged %s", r.count(), got, log)
 		}
