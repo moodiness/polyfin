@@ -272,7 +272,7 @@ func TestStremioAddonListsAddonLibraries(t *testing.T) {
 	t.Parallel()
 	s := newStremioAddonSetup(t)
 	var manifest stremio.Manifest
-	if status, body := s.fetch(t, s.link, "manifest.json", &manifest); status != http.StatusOK || strings.Contains(body, `"logo"`) {
+	if status, body := s.fetch(t, s.link, "manifest.json", &manifest); status != http.StatusOK || !strings.HasSuffix(manifest.Logo, "/admin/polyfin.png") {
 		t.Fatalf("the manifest: %d %s", status, body)
 	}
 	reels, shows := stremioCatalogPrefix+s.reels.String(), stremioCatalogPrefix+s.shows.String()
@@ -284,7 +284,8 @@ func TestStremioAddonListsAddonLibraries(t *testing.T) {
 		}
 		catalogs = append(catalogs, c.Type+" "+c.ID+" "+c.Name+" "+strings.Join(extras, ","))
 	}
-	if want := []string{"movie " + reels + " Reels search,skip", "series " + shows + " Shows skip"}; !slices.Equal(catalogs, want) {
+	if want := []string{"movie " + reels + " Reels search,skip", "series " + shows + " Shows skip",
+		"movie " + stremioSearch + " " + manifest.Name + " search,skip", "series " + stremioSearch + " " + manifest.Name + " search,skip"}; !slices.Equal(catalogs, want) {
 		t.Errorf("the catalogs: %v, want %v", catalogs, want)
 	}
 	// The member's own order, then My Media without the series.
@@ -295,7 +296,9 @@ func TestStremioAddonListsAddonLibraries(t *testing.T) {
 		s.fetch(t, s.link, "manifest.json", &arranged)
 		var names []string
 		for _, c := range arranged.Catalogs {
-			names = append(names, c.Name)
+			if c.ID != stremioSearch {
+				names = append(names, c.Name)
+			}
 		}
 		return names
 	}

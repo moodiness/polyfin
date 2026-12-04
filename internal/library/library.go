@@ -1857,7 +1857,7 @@ func (s *Service) libraryChildren(ctx context.Context, v view, l library, start,
 		items, records = append(items, item), append(records, r)
 	}
 	s.shapeOthers(ctx, v, items, records)
-	if l.catalog.Type == "collection" {
+	if l.catalog.Type == "collection" && ctx.Value(imagelessKey{}) == nil {
 		s.addGenerated(ctx, v, items, records)
 	}
 	result := page(items, start, totalWithinMax(total, l.maxItems))
@@ -2016,6 +2016,12 @@ func (s *Service) heldBack(addon installed) bool {
 	_, waits := s.catalogWaitLeft(host)
 	return waits || s.pace.paused(host)
 }
+
+// imagelessKey marks the context of a read of a collection library's
+// collections that shows none of their images, as the addon for Stremio
+// apps reads them for its manifest and its pages of titles: their
+// generated images are neither drawn nor checked (see addGenerated).
+type imagelessKey struct{}
 
 // titlesThroughKey marks the context of a listing of the titles under a
 // folder, through the folders within it (see WithTitlesThrough).

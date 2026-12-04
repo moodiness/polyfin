@@ -173,6 +173,10 @@ func TestStremioAddonListsWhatPolyfinHolds(t *testing.T) {
 	if !slices.Equal(manifest.IDPrefixes, []string{"tt", stremioPrefix}) || !manifest.HasResource("stream") || !manifest.HasResource("meta") {
 		t.Errorf("the manifest: %+v", manifest)
 	}
+	// The addon shows Polyfin's logo, at the address the app asked.
+	if want := strings.TrimSuffix(s.addon, "/stremio/") + "/admin/polyfin.png"; manifest.Logo != want {
+		t.Errorf("the manifest's logo: %q, want %q", manifest.Logo, want)
+	}
 	// The stream addon's live TV catalog is no IPTV source's: with Live TV,
 	// the member still has no channel the addon lists.
 	s.limit(t, s.member, func(c *accounts.UserChanges) { c.LiveTv = new(true) })
