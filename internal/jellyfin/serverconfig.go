@@ -342,6 +342,9 @@ func folderStorage(path string) FolderStorageDto {
 	return folder
 }
 
+// recordingsName names the recordings where Polyfin names them itself.
+var recordingsName = i18n.Text{"Recordings", "Enregistrements", "Aufnahmen", "Grabaciones", "Registrazioni", "Gravações"}
+
 // storage describes the folders Polyfin writes to: its cache, where
 // relayed images are kept, its segments, where conversions and
 // repackagings are, and, when recordings are made, their folder, as a
@@ -359,8 +362,7 @@ func (h *Handler) storage(w http.ResponseWriter, _ *http.Request) {
 		Libraries:              []LibraryStorageDto{},
 	}
 	if dir := h.Recordings.Dir(); dir != "" {
-		name := i18n.Text{"Recordings", "Enregistrements", "Aufnahmen", "Grabaciones", "Registrazioni", "Gravações"}.
-			In(h.Accounts.Settings().Language)
+		name := recordingsName.In(h.Accounts.Settings().Language)
 		result.Libraries = append(result.Libraries, LibraryStorageDto{Id: recordingsLibrary, Name: name,
 			Folders: []FolderStorageDto{folderStorage(dir)}})
 	}
