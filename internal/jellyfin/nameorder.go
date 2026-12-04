@@ -481,6 +481,24 @@ func (h *Handler) storedOrder(ctx context.Context, user accounts.User, parent ac
 	return h.sortedOrder(ctx, user, parent, genre, rating, sort, h.storedVersion(), h.sortByName)
 }
 
+// keptStoredOrder returns the order storedOrder would of library parent,
+// when it is kept, and never waits for one to be sorted: a listing that
+// only looks titles up in it does without. A stale order is answered as
+// it is and sorted again in the background, as sortedOrder does.
+func (h *Handler) keptStoredOrder(ctx context.Context, user accounts.User, parent accounts.ID, sort titleSort) (nameOrder, bool, error) {
+	byName, key, hidden, err := h.orderKeys(ctx, user, parent, "", library.RatingFilter{}, sort, h.storedVersion())
+	if err != nil {
+		return nameOrder{}, false, err
+	}
+	order, kept := h.nameOrders.Get(key)
+	if kept && h.staleOrder(order) {
+		ctx = library.WithRatingFilter(ctx, library.RatingFilter{})
+		refresh := h.sortKey(user, parent, "", hidden, byName, key, sort, h.sortByName, true)
+		go func() { _, _ = h.nameBuilds.wait(context.WithoutCancel(ctx), key, refresh) }()
+	}
+	return order, kept, nil
+}
+
 // storedVersion names the titles of the stored libraries as they are.
 // The count is read before the titles: a change stored while they are
 // sorted sorts them again at the next listing.
@@ -502,50 +520,64 @@ type orderBuild func(ctx context.Context, user accounts.User, parent accounts.ID
 // answered as it is and sorted again in the background.
 func (h *Handler) sortedOrder(ctx context.Context, user accounts.User, parent accounts.ID, genre string, rating library.RatingFilter,
 	sort titleSort, version string, build orderBuild) (nameOrder, error) {
-	alike, err := h.Library.ListingPrint(ctx, user)
+	byName, key, hidden, err := h.orderKeys(ctx, user, parent, genre, rating, sort, version)
 	if err != nil {
 		return nameOrder{}, err
-	}
-	hidden, err := h.Library.HiddenTitles(ctx, user)
-	if err != nil {
-		return nameOrder{}, err
-	}
-	narrowed, err := json.Marshal(rating)
-	if err != nil {
-		return nameOrder{}, err
-	}
-	// One order holds every kind; hiding a title sorts again, so that
-	// positions follow at once.
-	byName := drawKey{limits: alike, parent: parent, genre: genre,
-		order: version + "name|" + hiddenFingerprint(hidden) + "|" + string(narrowed)}
-	key := byName
-	key.order = version + sort.name() + "|" + hiddenFingerprint(hidden) + "|" + string(narrowed)
-	// sortKey sorts the order of key from the order by name kept, which
-	// it sorts again when missing, or when refreshing and stale.
-	sortKey := func(refresh bool) func(context.Context) (nameOrder, error) {
-		return func(ctx context.Context) (nameOrder, error) {
-			order, kept := h.nameOrders.Get(byName)
-			if !kept || refresh && h.staleOrder(order) {
-				var err error
-				if order, kept, err = build(ctx, user, parent, genre, hidden, byName); err != nil {
-					return nameOrder{}, err
-				}
-			}
-			sorted := order.sortedBy(sort)
-			if kept && key != byName {
-				h.nameOrders.Put(key, sorted)
-			}
-			return sorted, nil
-		}
 	}
 	ctx = library.WithRatingFilter(ctx, rating)
 	if order, ok := h.nameOrders.Get(key); ok {
 		if h.staleOrder(order) {
-			go func() { _, _ = h.nameBuilds.wait(context.WithoutCancel(ctx), key, sortKey(true)) }()
+			refresh := h.sortKey(user, parent, genre, hidden, byName, key, sort, build, true)
+			go func() { _, _ = h.nameBuilds.wait(context.WithoutCancel(ctx), key, refresh) }()
 		}
 		return order, nil
 	}
-	return h.nameBuilds.wait(ctx, key, sortKey(false))
+	return h.nameBuilds.wait(ctx, key, h.sortKey(user, parent, genre, hidden, byName, key, sort, build, false))
+}
+
+// sortKey sorts the order of key from the order by name kept under
+// byName, which build sorts again when missing, or when refreshing and
+// stale.
+func (h *Handler) sortKey(user accounts.User, parent accounts.ID, genre string, hidden library.HiddenTitles, byName, key drawKey,
+	sort titleSort, build orderBuild, refresh bool) func(context.Context) (nameOrder, error) {
+	return func(ctx context.Context) (nameOrder, error) {
+		order, kept := h.nameOrders.Get(byName)
+		if !kept || refresh && h.staleOrder(order) {
+			var err error
+			if order, kept, err = build(ctx, user, parent, genre, hidden, byName); err != nil {
+				return nameOrder{}, err
+			}
+		}
+		sorted := order.sortedBy(sort)
+		if kept && key != byName {
+			h.nameOrders.Put(key, sorted)
+		}
+		return sorted, nil
+	}
+}
+
+// orderKeys returns the keys sortedOrder keeps the order by name and the
+// order sort asks for under, and the titles user hid, which they name.
+func (h *Handler) orderKeys(ctx context.Context, user accounts.User, parent accounts.ID, genre string, rating library.RatingFilter,
+	sort titleSort, version string) (byName, key drawKey, hidden library.HiddenTitles, err error) {
+	alike, err := h.Library.ListingPrint(ctx, user)
+	if err != nil {
+		return drawKey{}, drawKey{}, hidden, err
+	}
+	if hidden, err = h.Library.HiddenTitles(ctx, user); err != nil {
+		return drawKey{}, drawKey{}, hidden, err
+	}
+	narrowed, err := json.Marshal(rating)
+	if err != nil {
+		return drawKey{}, drawKey{}, hidden, err
+	}
+	// One order holds every kind; hiding a title sorts again, so that
+	// positions follow at once.
+	byName = drawKey{limits: alike, parent: parent, genre: genre,
+		order: version + "name|" + hiddenFingerprint(hidden) + "|" + string(narrowed)}
+	key = byName
+	key.order = version + sort.name() + "|" + hiddenFingerprint(hidden) + "|" + string(narrowed)
+	return byName, key, hidden, nil
 }
 
 // staleOrder reports whether the titles of order were read more than

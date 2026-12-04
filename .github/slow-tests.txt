@@ -20,6 +20,7 @@ github.com/moodiness/polyfin/internal/iptv TestLargeLineupsStayFast # a line-up 
 github.com/moodiness/polyfin/internal/playback TestManifestsNamingMoreAddressesThanTheBoundAreRefused # rewrites manifests of 100,000 addresses, the bound, and past it, on purpose: the bound is the test
 github.com/moodiness/polyfin/internal/playback TestManifestsWrittenPastTheBoundAreRefusedBeforeTheyAreBuilt # rewrites manifests of 32 MiB once written, the bound, and past it, on purpose: the bound is the test
 github.com/moodiness/polyfin/internal/jellyfin TestSubsonicCountsACachedSongOnce # waits 34 s of real time for a 32-second song, the shortest a listen counts, to play its length
+github.com/moodiness/polyfin/internal/jellyfin TestAFolderPastTwoThousandTitlesListsItsUnplayedOnes # scans a folder of 2,100 files, past the 2,000 titles an unplayed listing read before, on purpose: the bound is the test
 #
 # These restore a whole database, or make its whole schema in one
 # transaction, in a few seconds each: their time is their turn, which

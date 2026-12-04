@@ -728,7 +728,9 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if filter, ok := stateFilterOf(r); ok {
-		h.stateListing(w, r, user, filter, parent, hasParent, start, limit)
+		if !hasParent || !h.storedStateListing(w, r, user, filter, parent, start, limit) {
+			h.stateListing(w, r, user, filter, parent, hasParent, start, limit)
+		}
 		return
 	}
 	if !hasParent {
@@ -779,6 +781,18 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 	if sort, ok := storedSortOf(r); ok && (h.storedListing(w, r, user, parent, genre, rating, sort, fields, keep, start, limit) ||
 		h.catalogListing(w, r, user, parent, genre, rating, sort, fields, keep, start, limit)) {
 		return
+	}
+	// A stored library's titles sorted by what the user did with them are
+	// sorted whole, as when a filter narrows them (see storedStateListing),
+	// and listed whole without a limit, as Jellyfin lists them.
+	if stateSorted(r) {
+		whole := limit
+		if wholeListing(r) {
+			whole = library.WholeListing
+		}
+		if h.storedStateListing(w, r, user, stateFilter{}, parent, start, whole) {
+			return
+		}
 	}
 	asked := time.Now()
 	ctx := listingContext(r, keep)
