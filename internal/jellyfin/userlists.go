@@ -1249,10 +1249,20 @@ func (h *Handler) writeUserListing(w http.ResponseWriter, r *http.Request, user 
 // stores parent's titles, the titles of its order by name (see
 // storedOrder) and their seasons and episodes are found there at once,
 // rather than through the folders above each, which describes them: the
-// 4,000 played episodes of a shows folder took 9 seconds so. The others
-// are placed as keepWithin places them.
+// 4,000 played episodes of a shows folder took 9 seconds so. When parent
+// is an addon's library, those of its catalog are (see catalogMembers):
+// all of them, and those alone, once its order by name is kept whole. The
+// others are placed as keepWithin places them.
 func (h *Handler) keepUnder(r *http.Request, user accounts.User, items []library.Item, parent accounts.ID) []library.Item {
 	ctx := r.Context()
+	in, whole, catalog, err := h.catalogMembers(ctx, user, parent, "", items)
+	if err != nil {
+		h.Logger.Debug("The titles of a catalog could not be told", "library", parent, "error", err)
+		catalog = false
+	}
+	if catalog && whole {
+		return slices.DeleteFunc(items, func(item library.Item) bool { return !in(item) })
+	}
 	titles := map[accounts.ID]bool{}
 	if stored, err := h.Library.Stores(ctx, user, parent); err == nil && stored {
 		if order, err := h.storedOrder(ctx, user, parent, "", ratingFilterOf(bindErrors{}, r), titleSort{key: "SortName"}); err == nil {
@@ -1261,9 +1271,10 @@ func (h *Handler) keepUnder(r *http.Request, user accounts.User, items []library
 			}
 		}
 	}
+	found := func(item library.Item) bool { return titles[item.ID] || titles[item.SeriesID] || catalog && in(item) }
 	var others []library.Item
 	for _, item := range items {
-		if !titles[item.ID] && !titles[item.SeriesID] {
+		if !found(item) {
 			others = append(others, item)
 		}
 	}
@@ -1274,20 +1285,16 @@ func (h *Handler) keepUnder(r *http.Request, user accounts.User, items []library
 	for _, item := range h.keepWithin(ctx, user, others, parent, itself) {
 		under[item.ID] = true
 	}
-	return slices.DeleteFunc(items, func(item library.Item) bool { return !titles[item.ID] && !titles[item.SeriesID] && !under[item.ID] })
+	return slices.DeleteFunc(items, func(item library.Item) bool { return !found(item) && !under[item.ID] })
 }
 
-// scanLimit bounds how many of a folder's children a listing that excludes
-// items reads to fill a page.
-const scanLimit = 2000
-
 // excludingListing lists the children of a folder the filter keeps, for
-// filters that exclude items (unplayed, not favorite, not liked). The
-// catalog is read from its start, from cache, so that each page starts
-// where the previous one ended. It reads what the listing of the folder
-// would, narrowed as the request asks (see listingContext): a recursive
-// listing of a collection library's titles reads those of its collections.
-// Without a folder, it lists what parentlessListing can, and none else.
+// filters that exclude items (unplayed, not favorite, not liked), in the
+// folder's order, from as many of its children as the page needs (see
+// readWithout). It reads what the listing of the folder would, narrowed
+// as the request asks (see listingContext): a recursive listing of a
+// collection library's titles reads those of its collections. Without a
+// folder, it lists what parentlessListing can, and none else.
 func (h *Handler) excludingListing(w http.ResponseWriter, r *http.Request, user accounts.User, f stateFilter, parent accounts.ID, hasParent bool, start, limit int) {
 	if !hasParent {
 		if !h.parentlessListing(w, r, user, f, start, limit) {
@@ -1301,48 +1308,21 @@ func (h *Handler) excludingListing(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 	keep := itemTypeFilter(r)
-	ctx := listingContext(r, keep)
-	var kept []library.Item
-	var states []userState
-	total, excluded, offset := 0, 0, 0
-	for offset < scanLimit && len(kept) < max(start, 0)+limit {
-		page, err := h.Library.Children(ctx, user, parent, offset, defaultPageSize, genre)
-		if err != nil {
-			h.browseError(w, r, err)
-			return
-		}
-		state, err := h.userState(ctx, user, page.Items)
-		if err != nil {
-			h.internalError(w, r, err)
-			return
-		}
-		total = page.Total
-		for _, item := range page.Items {
-			if !f.keeps(item, state) {
-				excluded++
-			} else if keep(item) {
-				kept = append(kept, item)
-				states = append(states, state)
-			}
-		}
-		offset += len(page.Items)
-		if !page.More || len(page.Items) == 0 {
-			break
-		}
+	keeps := func(item library.Item, state userState) bool { return keep(item) && f.keeps(item, state) }
+	page, total, whole, err := h.readWithout(listingContext(r, keep), user, parent, genre, keeps, true, start, limit)
+	if err != nil {
+		h.browseError(w, r, err)
+		return
 	}
-	from := min(max(start, 0), len(kept))
-	to := min(from+limit, len(kept))
-	page := kept[from:to]
-	fields := requestedFields(r)
-	if fields.has("DateCreated") {
-		page = h.withFirstSeen(r.Context(), user, page)
+	items, err := h.dtos(r, user, page, requestedFields(r), nil)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
 	}
-	dtos := make([]BaseItemDto, 0, len(page))
-	for i, item := range page {
-		dtos = append(dtos, h.listDto(r, user, item, fields, states[from+i]))
+	if !whole {
+		w.Header().Set(partialTotalHeader, "true")
 	}
-	h.addListedExtras(r.Context(), user, page, dtos, fields)
-	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: max(total-excluded, len(kept)), StartIndex: start})
+	writeJSON(w, http.StatusOK, QueryResult{Items: items, TotalRecordCount: total, StartIndex: start})
 }
 
 // sortItems orders items by the request's sortBy and sortOrder, by name

@@ -215,6 +215,35 @@ func followedCatalogs(v view) (addonIDs []accounts.ID, types, catalogs, genres [
 	return addonIDs, types, catalogs, genres
 }
 
+// CatalogSeen returns those of ids Polyfin saw in the catalog of library
+// parent, narrowed to genre, since it last forgot them (see
+// forgetArrivals): the titles of an addon's catalog that a listing of the
+// library read, wherever they lie in it, or that its reads in the
+// background did (see readThrough). ok is false when parent is not one of
+// the user's libraries of an addon's catalog of titles (see
+// catalogLibrary). It asks no addon.
+func (s *Service) CatalogSeen(ctx context.Context, user accounts.User, parent accounts.ID, genre string, ids []accounts.ID) (
+	seen map[accounts.ID]bool, ok bool, err error) {
+	v, err := s.view(ctx, user)
+	if err != nil {
+		return nil, false, err
+	}
+	_, src, ok := catalogLibrary(v, parent, genre)
+	if !ok || len(ids) == 0 {
+		return nil, ok, nil
+	}
+	rows, _ := s.db.Query(ctx, `SELECT item_id FROM catalog_arrivals
+		WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3 AND genre = $4 AND item_id = ANY($5)`,
+		src.addon.addon.ID, src.catalog.Type, src.catalog.ID, src.genre, ids)
+	seen = map[accounts.ID]bool{}
+	var id accounts.ID
+	_, err = pgx.ForEachRow(rows, []any{&id}, func() error {
+		seen[id] = true
+		return nil
+	})
+	return seen, true, err
+}
+
 // FirstSeen gives each of items that tells no date added the date Polyfin
 // first saw it in one of the catalogs of the user's libraries, the
 // earliest of them, as its date added (Item.Added, see AddedOn), as a

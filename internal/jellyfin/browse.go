@@ -784,13 +784,16 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 	}
 	// A stored library's titles sorted by what the user did with them are
 	// sorted whole, as when a filter narrows them (see storedStateListing),
-	// and listed whole without a limit, as Jellyfin lists them.
+	// and listed whole without a limit, as Jellyfin lists them; an addon's
+	// around the titles the user did something with (see
+	// catalogStateSorted).
 	if stateSorted(r) {
 		whole := limit
 		if wholeListing(r) {
 			whole = library.WholeListing
 		}
-		if h.storedStateListing(w, r, user, stateFilter{}, parent, start, whole) {
+		if h.storedStateListing(w, r, user, stateFilter{}, parent, start, whole) ||
+			h.catalogStateSorted(w, r, user, parent, genre, keep, start, whole) {
 			return
 		}
 	}
@@ -1393,6 +1396,10 @@ func (h *Handler) filters(w http.ResponseWriter, r *http.Request) {
 		"Years":           {},
 	})
 }
+
+// scanLimit bounds how many of a folder's children /Items/Filters reads
+// for their official ratings.
+const scanLimit = 2000
 
 // officialRatings lists the official ratings of the children of parent
 // the request's item types keep, among the first scanLimit, as the user
