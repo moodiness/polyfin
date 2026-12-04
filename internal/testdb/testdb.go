@@ -284,7 +284,9 @@ func forget(name string) {
 }
 
 // open returns a pool on url, bounded to maxConns and closed when the test
-// ends, configured by configure.
+// ends, configured by configure. JIT compilation is off on its
+// connections unless url names jit, as on Polyfin's (see
+// database.poolConfig).
 func open(t testing.TB, url string, configure func(*pgxpool.Config)) *pgxpool.Pool {
 	t.Helper()
 	config, err := pgxpool.ParseConfig(url)
@@ -292,6 +294,12 @@ func open(t testing.TB, url string, configure func(*pgxpool.Config)) *pgxpool.Po
 		t.Fatal(err)
 	}
 	config.MaxConns = maxConns
+	if _, named := config.ConnConfig.RuntimeParams["jit"]; !named {
+		config.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+			_, err := conn.Exec(ctx, "SET jit = off")
+			return err
+		}
+	}
 	configure(config)
 	pool, err := pgxpool.NewWithConfig(t.Context(), config)
 	if err != nil {

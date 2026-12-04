@@ -255,6 +255,7 @@ See [Backups](backups.md) for:
 
 - **Measured** in `docker stats`, with a database of 132,000 items: 62 MiB rather than 233 MiB after a workload, and 22 MiB rather than 106 MiB idle. Searches and lookups ran as fast.
 - **What Polyfin needs:** no parallel query nor extra workers. A restore of a backup takes about 6,150 locks in one transaction, hence the 512 locks per connection (see [What a restore does](backups.md#what-a-restore-does)).
+- **JIT:** Polyfin turns JIT compilation off on its own connections, whatever the server's setting. PostgreSQL compiles a statement whose estimated cost is high, whatever it then reads, and Polyfin's statements read pages and rows by their keys: measured on a line-up of 54,000 channels, the admin app's page of channels 20,000 down took 1.20 s with JIT, 1.14 s of it compiling, against 315 ms without. `jit=on` in `POLYFIN_DATABASE_URL` turns it on again.
 - **The pool:** Polyfin opens 10 connections at most, whatever the number of CPUs. With the one that follows the changes of addons, and pg_dump's during a backup, that makes 12 of the 20. To set another bound, add `pool_max_conns` to `POLYFIN_DATABASE_URL`, such as `postgresql://polyfin:password@postgres:5432/polyfin?pool_max_conns=6`. Keep `max_connections` a few above it.
 - **Polyfin Desktop:** its own database has the same settings, clusters made by older versions included.
 

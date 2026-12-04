@@ -295,3 +295,44 @@ func TestConnectCapsThePool(t *testing.T) {
 		t.Errorf("MaxConns with pool_max_conns=2 = %d", got)
 	}
 }
+
+// Polyfin's connections and the tests' run with JIT compilation off,
+// whatever the server's setting, and a URL's jit=on turns it on.
+func TestConnectionsTurnJITOffUnlessTheURLSaysOtherwise(t *testing.T) {
+	t.Parallel()
+	address := testdb.URL(t)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	parsed, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsed.Query()
+	query.Set("jit", "on")
+	parsed.RawQuery = query.Encode()
+	for _, c := range []struct {
+		name, address, want string
+	}{
+		{"by default", address, "off"},
+		{"with jit=on", parsed.String(), "on"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			pool, err := Connect(t.Context(), c.address, logger)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+			var jit string
+			if err := pool.QueryRow(t.Context(), "SHOW jit").Scan(&jit); err != nil || jit != c.want {
+				t.Errorf("jit = %q, want %q: %v", jit, c.want, err)
+			}
+		})
+	}
+	t.Run("a test's database", func(t *testing.T) {
+		t.Parallel()
+		var jit string
+		if err := testdb.Empty(t).QueryRow(t.Context(), "SHOW jit").Scan(&jit); err != nil || jit != "off" {
+			t.Errorf("jit = %q, want off: %v", jit, err)
+		}
+	})
+}
