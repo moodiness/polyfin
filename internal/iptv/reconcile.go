@@ -78,7 +78,8 @@ type existingChannel struct {
 // of its titles (see groups.go), what they learned from the metadata
 // addons (see titlenames.go and titledescriptions.go) and its catalogs.
 // Its row in iptv_sources is always updated, which changes its version
-// (see CatalogVersion).
+// (see CatalogVersion). A line-up that changed much has its statistics
+// refreshed in tx (see analyzeLineup).
 func (s *Service) reconcile(ctx context.Context, tx pgx.Tx, source accounts.ID, at time.Time) error {
 	var kind, name string
 	if err := tx.QueryRow(ctx, "SELECT kind, manifest->>'name' FROM addons WHERE id = $1", source).Scan(&kind, &name); err != nil {
@@ -90,8 +91,9 @@ func (s *Service) reconcile(ctx context.Context, tx pgx.Tx, source accounts.ID, 
 	}
 	// While live channels are not imported, the line-up keeps its edits
 	// for when they are again.
+	var change lineupChange
 	if options.LiveTv {
-		if err := reconcileLineup(ctx, tx, source, at, options); err != nil {
+		if change, err = reconcileLineup(ctx, tx, source, at, options); err != nil {
 			return err
 		}
 	} else if _, err := tx.Exec(ctx, "UPDATE iptv_sources SET lineup_at = $2, included_groups = NULL WHERE addon_id = $1", source, at); err != nil {
@@ -106,7 +108,17 @@ func (s *Service) reconcile(ctx context.Context, tx pgx.Tx, source accounts.ID, 
 	if err := forgetGoneLearned(ctx, tx, source); err != nil {
 		return err
 	}
-	return syncManifest(ctx, tx, source, kind, name, options)
+	if err := syncManifest(ctx, tx, source, kind, name, options); err != nil {
+		return err
+	}
+	s.analyzeLineup(ctx, tx, change)
+	return nil
+}
+
+// lineupChange counts the channels and streams of a source a reconcile
+// added or deleted, changed, and those the source held before, held.
+type lineupChange struct {
+	changed, held int
 }
 
 // lineupEntries are the entries that become channels: live ones, and the
@@ -126,16 +138,16 @@ func lineupEntries(entries []storedEntry, o Options) []storedEntry {
 // that, by any of their former streams, streams by entry. Rows the list
 // no longer derives are deleted, with the guide mappings of their
 // channels.
-func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time.Time, options Options) error {
+func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time.Time, options Options) (lineupChange, error) {
 	var first bool
 	var included []string
 	if err := tx.QueryRow(ctx, "SELECT lineup_at IS NULL, included_groups FROM iptv_sources WHERE addon_id = $1 FOR UPDATE", source).
 		Scan(&first, &included); err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	entries, err := loadEntries(ctx, tx, source)
 	if err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	entries = lineupEntries(entries, options)
 	categories, channels := derive(entries, options)
@@ -145,15 +157,15 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 	existing := map[string]bool{}
 	rows, err := tx.Query(ctx, "SELECT key FROM iptv_categories WHERE addon_id = $1", source)
 	if err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	var key string
 	if _, err := pgx.ForEachRow(rows, []any{&key}, func() error { existing[key] = true; return nil }); err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	var last int
 	if err := tx.QueryRow(ctx, "SELECT coalesce(max(position), 0) FROM iptv_categories WHERE addon_id = $1", source).Scan(&last); err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	shown := map[string]bool{}
 	for _, group := range included {
@@ -174,23 +186,23 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 	if _, err := tx.Exec(ctx, `INSERT INTO iptv_categories (addon_id, key, provider_name, position, enabled)
 		SELECT $1, k, n, p, e FROM unnest($2::text[], $3::text[], $4::int[], $5::bool[]) AS t(k, n, p, e)
 		ON CONFLICT (addon_id, key) DO UPDATE SET provider_name = excluded.provider_name`, source, keys, names, positions, enabled); err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	categoryIDs := map[string]accounts.ID{}
 	rows, err = tx.Query(ctx, "SELECT key, id FROM iptv_categories WHERE addon_id = $1", source)
 	if err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	var id accounts.ID
 	if _, err := pgx.ForEachRow(rows, []any{&key, &id}, func() error { categoryIDs[key] = id; return nil }); err != nil {
-		return err
+		return lineupChange{}, err
 	}
 
 	// Channels: by key, else adopted through a former stream, else new.
 	byKey, byID := map[string]*existingChannel{}, map[string]*existingChannel{}
 	rows, err = tx.Query(ctx, "SELECT id, key, name FROM iptv_lineup WHERE addon_id = $1", source)
 	if err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	var row existingChannel
 	if _, err := pgx.ForEachRow(rows, []any{&row.id, &row.key, &row.name}, func() error {
@@ -198,17 +210,18 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 		byKey[c.key], byID[c.id] = &c, &c
 		return nil
 	}); err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	streamChannel := map[string]string{}
 	rows, err = tx.Query(ctx, "SELECT key, channel_id FROM iptv_streams WHERE addon_id = $1 AND custom_url IS NULL", source)
 	if err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	var channelID string
 	if _, err := pgx.ForEachRow(rows, []any{&key, &channelID}, func() error { streamChannel[key] = channelID; return nil }); err != nil {
-		return err
+		return lineupChange{}, err
 	}
+	change := lineupChange{held: len(byID) + len(streamChannel)}
 	assigned := make([]*existingChannel, len(channels))
 	used := map[string]bool{}
 	for i, c := range channels {
@@ -244,6 +257,7 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 				id = randomKey()
 			}
 			taken[id] = true
+			change.changed++
 		} else {
 			id, override = assigned[i].id, assigned[i].name
 		}
@@ -263,15 +277,18 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 				label = label[:32]
 			}
 			streams = append(streams, []any{stream.entry, id, label, rank})
+			if _, ok := streamChannel[stream.entry]; !ok {
+				change.changed++
+			}
 		}
 	}
 	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE reconciled_lineup (id text, item_id uuid, key text, category_id uuid, provider_name text,
 		provider_logo text, guide_id text, provider_number int, provider_guide_number text, sort double precision, disabled bool, search text) ON COMMIT DROP`); err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"reconciled_lineup"}, []string{"id", "item_id", "key", "category_id", "provider_name",
 		"provider_logo", "guide_id", "provider_number", "provider_guide_number", "sort", "disabled", "search"}, pgx.CopyFromRows(lineup)); err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO iptv_lineup (addon_id, id, item_id, key, category_id, provider_name, provider_logo, guide_id,
 			provider_number, provider_guide_number, sort, enabled, search)
@@ -281,24 +298,24 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 			provider_name = excluded.provider_name, provider_logo = excluded.provider_logo, guide_id = excluded.guide_id,
 			provider_number = excluded.provider_number, provider_guide_number = excluded.provider_guide_number, search = excluded.search,
 			sort = CASE WHEN iptv_lineup.sort_set THEN iptv_lineup.sort ELSE excluded.sort END`, source); err != nil {
-		return fmt.Errorf("line-up channels: %w", err)
+		return lineupChange{}, fmt.Errorf("line-up channels: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE reconciled_streams (key text, channel_id text, label text, rank int) ON COMMIT DROP`); err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"reconciled_streams"}, []string{"key", "channel_id", "label", "rank"}, pgx.CopyFromRows(streams)); err != nil {
-		return err
+		return lineupChange{}, err
 	}
 	// A stream moved to another channel loses the order it had there.
 	if _, err := tx.Exec(ctx, `INSERT INTO iptv_streams (addon_id, key, channel_id, label, rank)
 		SELECT $1, key, channel_id, label, rank FROM reconciled_streams
 		ON CONFLICT (addon_id, key) DO UPDATE SET label = excluded.label, rank = excluded.rank, channel_id = excluded.channel_id,
 			sort = CASE WHEN iptv_streams.channel_id = excluded.channel_id THEN iptv_streams.sort END`, source); err != nil {
-		return fmt.Errorf("line-up streams: %w", err)
+		return lineupChange{}, fmt.Errorf("line-up streams: %w", err)
 	}
-	for _, statement := range []string{
-		`DELETE FROM iptv_lineup l WHERE addon_id = $1 AND NOT EXISTS (SELECT 1 FROM reconciled_lineup r WHERE r.id = l.id)`,
+	for i, statement := range []string{
 		`DELETE FROM iptv_streams s WHERE addon_id = $1 AND custom_url IS NULL AND NOT EXISTS (SELECT 1 FROM reconciled_streams r WHERE r.key = s.key)`,
+		`DELETE FROM iptv_lineup l WHERE addon_id = $1 AND NOT EXISTS (SELECT 1 FROM reconciled_lineup r WHERE r.id = l.id)`,
 		`DELETE FROM iptv_categories c WHERE addon_id = $1 AND NOT custom AND NOT (key = ANY($2))`,
 		`UPDATE iptv_categories c SET position = o.n FROM (SELECT id, row_number() OVER (ORDER BY position, id) AS n FROM iptv_categories
 			WHERE addon_id = $1) o WHERE c.id = o.id AND c.position <> o.n`,
@@ -313,10 +330,17 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 		if strings.HasPrefix(statement, "DROP") {
 			args = nil
 		}
-		if _, err := tx.Exec(ctx, statement, args...); err != nil {
-			return err
+		tag, err := tx.Exec(ctx, statement, args...)
+		if err != nil {
+			return lineupChange{}, err
+		}
+		// The first two delete the streams and channels the list no
+		// longer derives, the streams first: a channel's delete would take
+		// its streams with it, uncounted.
+		if i < 2 {
+			change.changed += int(tag.RowsAffected())
 		}
 	}
 	_, err = tx.Exec(ctx, "UPDATE iptv_sources SET lineup_at = $2, included_groups = NULL WHERE addon_id = $1", source, at)
-	return err
+	return change, err
 }
