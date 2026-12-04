@@ -582,11 +582,13 @@ var phrases = map[string]i18n.Text{
 	"revokedBy":        {"Revoked by %s", "Révoqué par %s", "Widerrufen von %s", "Revocado por %s", "Revocato da %s", "Revogado por %s"},
 	"sharedPlayed":     {"A guest played %[2]s through the link shared by %[1]s", "Un invité a lu %[2]s grâce au lien partagé par %[1]s", "Ein Gast hat %[2]s über den von %[1]s geteilten Link abgespielt", "Un invitado ha reproducido %[2]s mediante el enlace compartido por %[1]s", "Un ospite ha riprodotto %[2]s tramite il link condiviso da %[1]s", "Um convidado reproduziu %[2]s pelo link compartilhado por %[1]s"},
 
-	// Links for IPTV apps and for Stremio and Nuvio apps, and app passwords
-	// for Subsonic apps, each filled with its user's name, then the device
-	// the link was made for.
+	// Links and Xtream sign-ins for IPTV apps, links for Stremio and Nuvio
+	// apps, and app passwords for Subsonic apps, each filled with its user's
+	// name, then the device the link was made for.
 	"iptvLinkMade":        {"%s made a playlist link for %s", "%s a créé un lien de liste de lecture pour %s", "%s hat einen Playlist-Link für %s erstellt", "%s ha creado un enlace de lista para %s", "%s ha creato un link di playlist per %s", "%s criou um link de playlist para %s"},
 	"iptvLinkRevoked":     {"%s revoked the playlist link for %s", "%s a révoqué le lien de liste de lecture pour %s", "%s hat den Playlist-Link für %s widerrufen", "%s ha revocado el enlace de lista para %s", "%s ha revocato il link di playlist per %s", "%s revogou o link de playlist para %s"},
+	"xtreamLinkMade":      {"%s made an Xtream sign-in for %s", "%s a créé un identifiant Xtream pour %s", "%s hat eine Xtream-Anmeldung für %s erstellt", "%s ha creado un acceso Xtream para %s", "%s ha creato un accesso Xtream per %s", "%s criou um acesso Xtream para %s"},
+	"xtreamLinkRevoked":   {"%s revoked the Xtream sign-in for %s", "%s a révoqué l’identifiant Xtream pour %s", "%s hat die Xtream-Anmeldung für %s widerrufen", "%s ha revocado el acceso Xtream para %s", "%s ha revocato l’accesso Xtream per %s", "%s revogou o acesso Xtream para %s"},
 	"stremioLinkMade":     {"%s made a Stremio addon link for %s", "%s a créé un lien d’addon Stremio pour %s", "%s hat einen Link zum Stremio-Add-on für %s erstellt", "%s ha creado un enlace de la extensión de Stremio para %s", "%s ha creato un link dell’add-on Stremio per %s", "%s criou um link do complemento Stremio para %s"},
 	"stremioLinkRevoked":  {"%s revoked the Stremio addon link for %s", "%s a révoqué le lien d’addon Stremio pour %s", "%s hat den Link zum Stremio-Add-on für %s widerrufen", "%s ha revocado el enlace de la extensión de Stremio para %s", "%s ha revocato il link dell’add-on Stremio per %s", "%s revogou o link do complemento Stremio para %s"},
 	"subsonicLinkMade":    {"%s made an app password for %s", "%s a créé un mot de passe d’application pour %s", "%s hat ein App-Passwort für %s erstellt", "%s ha creado una contraseña de aplicación para %s", "%s ha creato una password per app per %s", "%s criou uma senha de app para %s"},
@@ -1160,14 +1162,18 @@ func appLinkEntry(link accounts.AppLink, made bool) (phrase, kind string) {
 		return "stremioLinkMade", AppLinkCreated
 	case link.Kind == accounts.AppLinkStremio:
 		return "stremioLinkRevoked", AppLinkRevoked
+	case link.Kind == accounts.AppLinkXtream && made:
+		return "xtreamLinkMade", AppLinkCreated
+	case link.Kind == accounts.AppLinkXtream:
+		return "xtreamLinkRevoked", AppLinkRevoked
 	case made:
 		return "iptvLinkMade", AppLinkCreated
 	}
 	return "iptvLinkRevoked", AppLinkRevoked
 }
 
-// AppLinkMade records that user made link, a link for an IPTV app or a
-// Stremio app, or an app password.
+// AppLinkMade records that user made link, a link for an IPTV app (a
+// playlist link or an Xtream sign-in) or a Stremio app, or an app password.
 func (s *Store) AppLinkMade(ctx context.Context, user accounts.User, link accounts.AppLink) {
 	phrase, kind := appLinkEntry(link, true)
 	s.record(ctx, Entry{name: say(phrase, words(user.Name), words(link.Name)), Type: kind, UserID: &user.ID})

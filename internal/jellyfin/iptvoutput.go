@@ -144,26 +144,35 @@ func (h *Handler) iptvRefusal(r *http.Request, user accounts.User, err error) in
 	return 0
 }
 
-// watchIPTVLink checks the link of kind of the stream r serves every
-// iptvRecheck while ctx lasts, and ends the stream by cancel once the
-// link no longer opens it: revoked or deleted, turned off, or refused by
-// its user's hours or network; for a channel's stream, live, once its
-// user lost Live TV too. A check that fails otherwise lets it play on.
-func (h *Handler) watchIPTVLink(ctx context.Context, cancel context.CancelFunc, r *http.Request, kind string, live bool) {
+// watchIPTVLink checks the link of the stream r serves every iptvRecheck
+// while ctx lasts, and ends the stream by cancel once the link no longer
+// opens it: revoked or deleted, turned off, or refused by its user's
+// hours or network; for a channel's stream, live, once its user lost Live
+// TV too. reopen reads the link again, with its user as they are now. A
+// check that fails otherwise lets it play on.
+func (h *Handler) watchIPTVLink(ctx context.Context, cancel context.CancelFunc, r *http.Request,
+	reopen func(context.Context) (accounts.AppLink, accounts.User, error), live bool) {
 	ticker := time.NewTicker(h.iptvRecheck)
 	defer ticker.Stop()
-	token := r.PathValue("token")
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
-		_, user, err := h.Accounts.AppLinkByToken(ctx, kind, token)
+		_, user, err := reopen(ctx)
 		if h.iptvRefusal(r, user, err) != 0 || err == nil && live && !user.LiveTv {
 			cancel()
 			return
 		}
+	}
+}
+
+// reopenAppLink reads again the link of kind of the token of r.
+func (h *Handler) reopenAppLink(r *http.Request, kind string) func(context.Context) (accounts.AppLink, accounts.User, error) {
+	token := r.PathValue("token")
+	return func(ctx context.Context) (accounts.AppLink, accounts.User, error) {
+		return h.Accounts.AppLinkByToken(ctx, kind, token)
 	}
 }
 
@@ -317,11 +326,10 @@ func channelGroupName(channel library.Item) string {
 	return ""
 }
 
-// writePlaylist writes the M3U playlist of channels for the link of
-// token, under base.
-func writePlaylist(out io.Writer, base, token string, channels []library.Item) error {
+// writePlaylist writes the M3U playlist of channels, whose guide is at
+// guide, under base, each channel's stream at the address address gives.
+func writePlaylist(out io.Writer, base, guide string, channels []library.Item, address func(library.Item) string) error {
 	w := bufio.NewWriterSize(out, 32<<10)
-	guide := base + "/iptv/" + token + "/guide.xml"
 	_, _ = io.WriteString(w, "#EXTM3U url-tvg=\""+guide+"\" x-tvg-url=\""+guide+"\"\n")
 	for _, channel := range channels {
 		name := m3uValue(channel.Name)
@@ -332,13 +340,13 @@ func writePlaylist(out io.Writer, base, token string, channels []library.Item) e
 		if group := channelGroupName(channel); group != "" {
 			_, _ = io.WriteString(w, ` group-title="`+m3uValue(group)+`"`)
 		}
-		_, _ = io.WriteString(w, ","+name+"\n"+iptvChannelAddress(base, token, channel.ID)+"\n")
+		_, _ = io.WriteString(w, ","+name+"\n"+address(channel)+"\n")
 	}
 	return w.Flush()
 }
 
-// iptvPlaylist answers the playlist of the link's user: written once into
-// its ETag, then, unless the app holds it, again to the app.
+// iptvPlaylist answers the playlist of the link's user (see
+// serveAppPlaylist).
 func (h *Handler) iptvPlaylist(w http.ResponseWriter, r *http.Request) {
 	link, user, ok := h.openIPTVLink(w, r, accounts.AppLinkIPTV)
 	if !ok {
@@ -350,8 +358,19 @@ func (h *Handler) iptvPlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base, token := baseURL(r), r.PathValue("token")
+	h.serveAppPlaylist(w, r, link, channels, base+"/iptv/"+token+"/guide.xml", func(channel library.Item) string {
+		return iptvChannelAddress(base, token, channel.ID)
+	})
+}
+
+// serveAppPlaylist answers the playlist of channels for link (see
+// writePlaylist): written once into its ETag, then, unless the app holds
+// it, again to the app.
+func (h *Handler) serveAppPlaylist(w http.ResponseWriter, r *http.Request, link accounts.AppLink, channels []library.Item, guide string,
+	address func(library.Item) string) {
+	base := baseURL(r)
 	sum := h.newIPTVHash("playlist")
-	_ = writePlaylist(sum, base, token, channels)
+	_ = writePlaylist(sum, base, guide, channels, address)
 	if h.notModified(w, r, iptvAnswerKey(link.ID, "playlist", base), iptvTag(sum)) {
 		return
 	}
@@ -360,7 +379,7 @@ func (h *Handler) iptvPlaylist(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodHead {
 		return
 	}
-	_ = writePlaylist(w, base, token, channels)
+	_ = writePlaylist(w, base, guide, channels, address)
 }
 
 // guideSpan is the span of the guide given to apps at now: the days the
@@ -370,14 +389,21 @@ func guideSpan(now time.Time) (time.Time, time.Time) {
 	return today.AddDate(0, 0, -1), today.AddDate(0, 0, guideDays+1)
 }
 
-// iptvGuide answers the XMLTV guide of the link's user's channels. Its
-// ETag sums up its channels and what their programmes depend on (see
-// library.Service.GuideVersion), and the day, which moves its span.
+// iptvGuide answers the XMLTV guide of the link's user's channels (see
+// serveGuide).
 func (h *Handler) iptvGuide(w http.ResponseWriter, r *http.Request) {
 	link, user, ok := h.openIPTVLink(w, r, accounts.AppLinkIPTV)
 	if !ok {
 		return
 	}
+	h.serveGuide(w, r, link, user, strings.HasSuffix(r.URL.Path, ".gz"))
+}
+
+// serveGuide answers the XMLTV guide of the user's channels for link,
+// gzipped when asked. Its ETag sums up its channels and what their
+// programmes depend on (see library.Service.GuideVersion), and the day,
+// which moves its span.
+func (h *Handler) serveGuide(w http.ResponseWriter, r *http.Request, link accounts.AppLink, user accounts.User, gzipped bool) {
 	guide, err := h.Library.NewKeptGuide(r.Context(), user)
 	if err != nil {
 		h.internalError(w, r, err)
@@ -391,7 +417,7 @@ func (h *Handler) iptvGuide(w http.ResponseWriter, r *http.Request) {
 	}
 	base := baseURL(r)
 	from, to := guideSpan(h.now())
-	gzipped := strings.HasSuffix(r.URL.Path, ".gz")
+	// gzipped is told apart in the ETag.
 	sum := h.newIPTVHash("guide")
 	writeHashed(sum, version)
 	writeHashed(sum, from.Format(time.DateOnly))
@@ -566,8 +592,12 @@ type appOutput struct {
 	kind, app string
 }
 
-// iptvOutput is the playlists' for IPTV apps.
-var iptvOutput = appOutput{kind: accounts.AppLinkIPTV, app: iptvApp}
+// iptvOutput is the playlists' for IPTV apps; xtreamOutput the Xtream
+// API's.
+var (
+	iptvOutput   = appOutput{kind: accounts.AppLinkIPTV, app: iptvApp}
+	xtreamOutput = appOutput{kind: accounts.AppLinkXtream, app: xtreamApp}
+)
 
 // iptvStream serves a channel's stream to the IPTV app of the link (see
 // appChannelStream).
@@ -592,10 +622,8 @@ func (h *Handler) outputChannel(ctx context.Context, out appOutput, user account
 	return channel, err
 }
 
-// appChannelStream serves a channel's stream to the app of the link of out:
-// the first of its streams that plays, tried as live playback tries
-// them, as MPEG-TS, until the app leaves, the stream ends or the link no
-// longer opens it (see watchIPTVLink).
+// appChannelStream serves a channel's stream to the app of the link of out
+// (see streamChannel).
 func (h *Handler) appChannelStream(w http.ResponseWriter, r *http.Request, out appOutput) {
 	link, user, ok := h.openIPTVLink(w, r, out.kind)
 	if !ok {
@@ -607,6 +635,15 @@ func (h *Handler) appChannelStream(w http.ResponseWriter, r *http.Request, out a
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
+	h.streamChannel(w, r, out, link, user, id, h.reopenAppLink(r, out.kind))
+}
+
+// streamChannel serves a channel's stream to the app of link, of out: the
+// first of its streams that plays, tried as live playback tries them, as
+// MPEG-TS, until the app leaves, the stream ends or the link no longer
+// opens it, as reopen reads it again (see watchIPTVLink).
+func (h *Handler) streamChannel(w http.ResponseWriter, r *http.Request, out appOutput, link accounts.AppLink, user accounts.User, id accounts.ID,
+	reopen func(context.Context) (accounts.AppLink, accounts.User, error)) {
 	ctx, cancel := context.WithCancel(playback.ForUser(r.Context(), user.ID))
 	defer cancel()
 	channel, err := h.outputChannel(ctx, out, user, id)
@@ -634,7 +671,7 @@ func (h *Handler) appChannelStream(w http.ResponseWriter, r *http.Request, out a
 	if !h.admitPlay(counted, r, user, play.id) {
 		return
 	}
-	go h.watchIPTVLink(ctx, cancel, r, out.kind, true)
+	go h.watchIPTVLink(ctx, cancel, r, reopen, true)
 	r = r.WithContext(ctx)
 	status := http.StatusBadGateway
 	tries := h.Accounts.Settings().VersionAttempts

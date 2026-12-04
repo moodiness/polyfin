@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"slices"
 	"strings"
@@ -29,20 +30,26 @@ import (
 // app's (see AppLinkBySaltedPassword), which needs the password itself. Its
 // hash, the SHA-256 of the password, finds it; the password is kept too,
 // sealed with the server's secret key as the other stored secrets are.
+//
+// A link of the xtream kind is a user name and a password, which Xtream
+// apps sign in with (see AppLinkByXtream): both generated, the user name
+// unique among links, the password kept as the hash of a token's secret.
 
 // The kinds of app links: AppLinkIPTV opens a user's playlist and guide for
 // IPTV apps, and the streams of the playlist's channels; AppLinkStremio a
 // user's addon for Stremio and Nuvio apps, and its streams;
 // AppLinkSubsonic is an app password, which opens the Subsonic API to
-// music apps.
+// music apps; AppLinkXtream opens the Xtream API to IPTV apps, with the
+// user's channels, movies and series, and their streams.
 const (
 	AppLinkIPTV     = "iptv"
 	AppLinkStremio  = "stremio"
 	AppLinkSubsonic = "subsonic"
+	AppLinkXtream   = "xtream"
 )
 
 // AppLinkKinds are the kinds a link may be of.
-var AppLinkKinds = []string{AppLinkIPTV, AppLinkStremio, AppLinkSubsonic}
+var AppLinkKinds = []string{AppLinkIPTV, AppLinkStremio, AppLinkSubsonic, AppLinkXtream}
 
 // MaxAppLinks bounds the links of each kind a user keeps at once.
 const MaxAppLinks = 20
@@ -73,13 +80,16 @@ type AppLink struct {
 	// LastUsedAt is when it last opened a route, to the minute; nil when
 	// it never did.
 	LastUsedAt *time.Time
+	// UserName is the user name of a link of the xtream kind, empty for
+	// the other kinds.
+	UserName string
 }
 
-const appLinkColumns = "id, user_id, kind, name, created_at, last_used_at"
+const appLinkColumns = "id, user_id, kind, name, created_at, last_used_at, coalesce(user_name, '')"
 
 func scanAppLink(row pgx.Row, more ...any) (AppLink, error) {
 	var link AppLink
-	err := row.Scan(append([]any{&link.ID, &link.User, &link.Kind, &link.Name, &link.CreatedAt, &link.LastUsedAt}, more...)...)
+	err := row.Scan(append([]any{&link.ID, &link.User, &link.Kind, &link.Name, &link.CreatedAt, &link.LastUsedAt, &link.UserName}, more...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return link, ErrNotFound
 	}
@@ -87,17 +97,17 @@ func scanAppLink(row pgx.Row, more ...any) (AppLink, error) {
 }
 
 // MayLinkApps reports whether user may have app links of kind now: the
-// user is neither disabled nor ended, and for AppLinkIPTV, the server's
-// IPTV playlists are on and the user may have them and Live TV; for
-// AppLinkStremio, the server's Stremio addon is on and the user may have
-// it; for AppLinkSubsonic, the server's Subsonic API is on and the user
-// may make app passwords.
+// user is neither disabled nor ended, and for AppLinkIPTV and
+// AppLinkXtream alike, the server's IPTV playlists are on and the user
+// may have them and Live TV; for AppLinkStremio, the server's Stremio
+// addon is on and the user may have it; for AppLinkSubsonic, the
+// server's Subsonic API is on and the user may make app passwords.
 func (s *Store) MayLinkApps(user User, kind string) bool {
 	if user.Refused(s.now()) {
 		return false
 	}
 	switch kind {
-	case AppLinkIPTV:
+	case AppLinkIPTV, AppLinkXtream:
 		return s.Settings().IptvPlaylists && user.IptvPlaylists && user.LiveTv
 	case AppLinkStremio:
 		return s.Settings().StremioAddon && user.StremioAddon
@@ -107,11 +117,51 @@ func (s *Store) MayLinkApps(user User, kind string) bool {
 	return false
 }
 
+// The user names and passwords of links of the xtream kind are typed on
+// TVs' remotes: lower-case letters and digits, without those read as
+// another (0, 1, i, l, o). A user name holds xtreamUserNameLength of them,
+// about 40 bits, enough to be unique among links; a password
+// xtreamPasswordLength, about 79 bits, out of reach of guessing by
+// themselves: the limit of failures, which a valid sign-in passes, does
+// not slow it.
+const (
+	xtreamAlphabet       = "abcdefghjkmnpqrstuvwxyz23456789"
+	xtreamUserNameLength = 8
+	xtreamPasswordLength = 16
+)
+
+// xtreamText makes n random characters of xtreamAlphabet.
+func xtreamText(n int) string {
+	text := make([]byte, n)
+	for i := range text {
+		// A byte below the largest multiple of the alphabet's length
+		// picks a character evenly.
+		for {
+			var b [1]byte
+			_, _ = rand.Read(b[:])
+			if limit := 256 - 256%len(xtreamAlphabet); int(b[0]) < limit {
+				text[i] = xtreamAlphabet[int(b[0])%len(xtreamAlphabet)]
+				break
+			}
+		}
+	}
+	return string(text)
+}
+
+// XtreamShaped reports whether text has the shape of an Xtream sign-in's
+// user name or password, in any letter case: what a log line must not
+// hold (see the jellyfin package's pathShape).
+func XtreamShaped(text string) bool {
+	return (len(text) == xtreamUserNameLength || len(text) == xtreamPasswordLength) &&
+		strings.Trim(strings.ToLower(text), xtreamAlphabet) == ""
+}
+
 // CreateAppLink makes a link of kind for user, named name, and returns it
-// with its token, given this once. The user must be allowed links of the
-// kind (see MayLinkApps), ErrAppLinksOff otherwise, and have fewer than
-// MaxAppLinks of them, ErrTooManyAppLinks otherwise. An app password keeps
-// its token sealed.
+// with its token, given this once: for a link of the xtream kind, its
+// password, its user name being the link's UserName. The user must be
+// allowed links of the kind (see MayLinkApps), ErrAppLinksOff otherwise,
+// and have fewer than MaxAppLinks of them, ErrTooManyAppLinks otherwise.
+// An app password keeps its token sealed.
 func (s *Store) CreateAppLink(ctx context.Context, user ID, kind, name string) (AppLink, string, error) {
 	name = strings.TrimSpace(name)
 	if !slices.Contains(AppLinkKinds, kind) || name == "" || utf8.RuneCountInString(name) > maxNameLength ||
@@ -127,6 +177,31 @@ func (s *Store) CreateAppLink(ctx context.Context, user ID, kind, name string) (
 		hash = sha256.Sum256([]byte(token))
 		password = new(s.box.Seal(token))
 	}
+	if kind == AppLinkXtream {
+		token = xtreamText(xtreamPasswordLength)
+		hash = sha256.Sum256([]byte(token))
+	}
+	// A user name another link has is drawn again: about one in a billion
+	// with a thousand links.
+	for attempt := 0; ; attempt++ {
+		var userName *string
+		if kind == AppLinkXtream {
+			userName = new(xtreamText(xtreamUserNameLength))
+		}
+		created, err := s.insertAppLink(ctx, id, user, kind, name, hash[:], password, userName)
+		if kind == AppLinkXtream && uniqueViolation(err) && attempt < 3 {
+			continue
+		}
+		if err != nil {
+			return AppLink{}, "", err
+		}
+		return created, token, nil
+	}
+}
+
+// insertAppLink saves a new link, with the hash of its secret, its sealed
+// password and its user name, each nil for a kind without one.
+func (s *Store) insertAppLink(ctx context.Context, id, user ID, kind, name string, hash []byte, password, userName *string) (AppLink, error) {
 	var created AppLink
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// The user is read, and kept, while the link is saved: a link is
@@ -146,14 +221,11 @@ func (s *Store) CreateAppLink(ctx context.Context, user ID, kind, name string) (
 		if count >= MaxAppLinks {
 			return ErrTooManyAppLinks
 		}
-		created, err = scanAppLink(tx.QueryRow(ctx, "INSERT INTO app_links (id, user_id, kind, name, secret_hash, password) VALUES ($1, $2, $3, $4, $5, $6) RETURNING "+
-			appLinkColumns, id, user, kind, name, hash[:], password))
+		created, err = scanAppLink(tx.QueryRow(ctx, "INSERT INTO app_links (id, user_id, kind, name, secret_hash, password, user_name) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING "+
+			appLinkColumns, id, user, kind, name, hash, password, userName))
 		return err
 	})
-	if err != nil {
-		return AppLink{}, "", err
-	}
-	return created, token, nil
+	return created, err
 }
 
 // newLinkID makes the identifier of a new link, a random UUID, before it
@@ -166,10 +238,10 @@ func newLinkID() ID {
 	return id
 }
 
-// AppLinks lists the links of kind of user, the newest first.
-func (s *Store) AppLinks(ctx context.Context, user ID, kind string) ([]AppLink, error) {
-	rows, err := s.db.Query(ctx, "SELECT "+appLinkColumns+" FROM app_links WHERE user_id = $1 AND kind = $2 ORDER BY created_at DESC, id",
-		user, kind)
+// AppLinks lists the links of user of the kinds given, the newest first.
+func (s *Store) AppLinks(ctx context.Context, user ID, kinds ...string) ([]AppLink, error) {
+	rows, err := s.db.Query(ctx, "SELECT "+appLinkColumns+" FROM app_links WHERE user_id = $1 AND kind = ANY($2) ORDER BY created_at DESC, id",
+		user, kinds)
 	if err != nil {
 		return nil, err
 	}
@@ -225,8 +297,34 @@ func (s *Store) AppLinkByPassword(ctx context.Context, kind, name, password stri
 		return AppLink{}, User{}, ErrAppLinkUnknown
 	}
 	hash := sha256.Sum256([]byte(canonical))
-	link, err := scanAppLink(s.db.QueryRow(ctx, `SELECT l.id, l.user_id, l.kind, l.name, l.created_at, l.last_used_at FROM app_links l JOIN users u ON u.id = l.user_id
+	link, err := scanAppLink(s.db.QueryRow(ctx, `SELECT l.id, l.user_id, l.kind, l.name, l.created_at, l.last_used_at, coalesce(l.user_name, '') FROM app_links l JOIN users u ON u.id = l.user_id
 		WHERE l.kind = $1 AND l.secret_hash = $2 AND ($3 = '' OR lower(u.name) = lower($3))`, kind, hash[:], strings.TrimSpace(name)))
+	return s.linkOfUser(ctx, link, err)
+}
+
+// xtreamDecoy is compared with the password given for a user name no link
+// has, so that it is refused in the time a wrong password takes.
+var xtreamDecoy = sha256.Sum256([]byte("xtream"))
+
+// AppLinkByXtream returns the link of the xtream kind whose user name and
+// password an app signed in with, in any letter case, as AppLinkByToken
+// does. ErrAppLinkUnknown reports a user name no such link has or a wrong
+// password, alike; ErrAppLinksOff a link its user may no longer have.
+func (s *Store) AppLinkByXtream(ctx context.Context, userName, password string) (AppLink, User, error) {
+	userName, password = strings.ToLower(userName), strings.ToLower(password)
+	if len(userName) != xtreamUserNameLength || len(password) > 2*xtreamPasswordLength {
+		return AppLink{}, User{}, ErrAppLinkUnknown
+	}
+	var stored []byte
+	link, err := scanAppLink(s.db.QueryRow(ctx, "SELECT "+appLinkColumns+", secret_hash FROM app_links WHERE user_name = $1 AND kind = $2",
+		userName, AppLinkXtream), &stored)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		hash := sha256.Sum256([]byte(password))
+		_ = subtle.ConstantTimeCompare(hash[:], xtreamDecoy[:])
+	case err == nil && !secretMatches([]byte(password), stored):
+		err = ErrNotFound
+	}
 	return s.linkOfUser(ctx, link, err)
 }
 
@@ -379,7 +477,7 @@ func endAppLinks(ctx context.Context, tx pgx.Tx, users ...ID) error {
 		return nil
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM app_links l USING users u WHERE u.id = l.user_id AND l.user_id = ANY($1)
-		AND (u.is_disabled OR l.kind = 'iptv' AND NOT (u.live_tv AND u.iptv_playlists) OR l.kind = 'stremio' AND NOT u.stremio_addon
+		AND (u.is_disabled OR l.kind IN ('iptv', 'xtream') AND NOT (u.live_tv AND u.iptv_playlists) OR l.kind = 'stremio' AND NOT u.stremio_addon
 			OR l.kind = 'subsonic' AND NOT u.subsonic_apps)`, users)
 	return err
 }

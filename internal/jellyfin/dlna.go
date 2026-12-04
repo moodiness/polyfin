@@ -44,7 +44,7 @@ const (
 // how far they played, as DLNA devices do: its playbacks are followed by
 // the bytes they ask for (see beginDLNA), listed among the sessions and
 // counted in the statistics under its name. A Stremio app is one, through
-// its link (see stremiooutput.go).
+// its link (see stremiooutput.go), and an Xtream app (see xtreamplay.go).
 type playerApp struct {
 	// name names the app in sessions and statistics; prefix starts its
 	// devices' identifiers there.
@@ -55,6 +55,9 @@ type playerApp struct {
 	// limited is the status a play past the user's playbacks at once
 	// answers.
 	limited int
+	// plain sends a file without DLNA's headers, and a conversion as
+	// video/mp2t, for an app that is no DLNA device.
+	plain bool
 }
 
 // dlnaPlayer is DLNA devices' app.
@@ -239,7 +242,7 @@ func (h *Handler) reachedDLNA(ctx context.Context, current *dlnaPlay, position t
 
 // markDLNAPlayed marks a title played, as a played mark from an app does,
 // and tells the user's tracking services. Resume points are left alone:
-// devices send no position.
+// devices and Xtream apps send no position.
 func (h *Handler) markDLNAPlayed(ctx context.Context, user accounts.User, item library.Item) {
 	if item.Kind == library.KindChannel {
 		return
@@ -280,7 +283,13 @@ func (h *Handler) NextUp(ctx context.Context, user accounts.User, start, count i
 // dlnaRequest is the PlaybackInfo request a DLNA device stands for: its
 // profile, under the user's limits.
 func (h *Handler) dlnaRequest(user accounts.User, profile dlna.Profile, converted bool) playbackInfoRequest {
-	request := playbackInfoRequest{DeviceProfile: profile.Playback()}
+	return h.fileRequest(user, profile.Playback(), converted)
+}
+
+// fileRequest is the PlaybackInfo request an app playing files stands for:
+// profile, under the user's limits, converted when it asks for that.
+func (h *Handler) fileRequest(user accounts.User, profile *playback.DeviceProfile, converted bool) playbackInfoRequest {
+	request := playbackInfoRequest{DeviceProfile: profile}
 	if converted {
 		request.EnableDirectPlay = new(false)
 	}
@@ -523,7 +532,9 @@ func (h *Handler) playVideo(w http.ResponseWriter, r *http.Request, play dlna.Pl
 		container := h.versionContainer(r.Context(), chosen.version)
 		resource := dlna.Resource{}
 		resource.MimeType, resource.OrgPn = play.Profile.MimeType("Video", container, cmpOr(mimeTypes[container], "application/octet-stream"))
-		header.Set("ContentFeatures.DLNA.ORG", dlna.ContentFeatures(resource))
+		if !app.plain {
+			header.Set("ContentFeatures.DLNA.ORG", dlna.ContentFeatures(resource))
+		}
 		size := chosen.analysis.Size
 		counter := &sentCounter{ResponseWriter: w, ctx: r.Context(), plays: h.dlna, play: current}
 		stop := h.reportWhile(r.Context(), current, func() time.Duration { return fraction(h.dlna.sent(current), size, runtime) })
@@ -572,8 +583,13 @@ func (h *Handler) playVideo(w http.ResponseWriter, r *http.Request, play dlna.Pl
 	start := min(play.Start, max(runtime-time.Second, 0))
 	resource := dlna.Resource{Converted: true}
 	resource.MimeType, resource.OrgPn = play.Profile.MimeType("Video", "ts", "video/mpeg")
+	if app.plain {
+		resource.MimeType = "video/mp2t"
+	}
 	header.Set("Content-Type", resource.MimeType)
-	header.Set("ContentFeatures.DLNA.ORG", dlna.ContentFeatures(resource))
+	if !app.plain {
+		header.Set("ContentFeatures.DLNA.ORG", dlna.ContentFeatures(resource))
+	}
 	if play.Seek && runtime > 0 {
 		header.Set("TimeSeekRange.DLNA.ORG", "npt="+dlna.NPT(start)+"-"+dlna.NPT(runtime)+"/"+dlna.NPT(runtime))
 	}

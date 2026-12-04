@@ -3,6 +3,7 @@ package admin
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,17 +18,29 @@ const (
 	stremioPath = "/stremio/"
 )
 
-// appLinkJSON is a link for an app as the account page lists it: the
+// appLinkJSON is a link for an app as the account page lists it: its kind
+// (for IPTV apps, iptv, a playlist link, or xtream, an Xtream sign-in), the
 // device it was made for, when, and when it was last used.
 type appLinkJSON struct {
 	ID         string     `json:"id"`
+	Kind       string     `json:"kind"`
 	Name       string     `json:"name"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
 }
 
 func newAppLinkJSON(link accounts.AppLink) appLinkJSON {
-	return appLinkJSON{ID: link.ID.String(), Name: link.Name, CreatedAt: link.CreatedAt, LastUsedAt: link.LastUsedAt}
+	return appLinkJSON{ID: link.ID.String(), Kind: link.Kind, Name: link.Name, CreatedAt: link.CreatedAt, LastUsedAt: link.LastUsedAt}
+}
+
+// routeKinds are the kinds of the links the routes of kind serve: those of
+// AppLinkIPTV serve Xtream sign-ins too, which take the same setting and
+// permission (see accounts.Store.MayLinkApps).
+func routeKinds(kind string) []string {
+	if kind == accounts.AppLinkIPTV {
+		return []string{accounts.AppLinkIPTV, accounts.AppLinkXtream}
+	}
+	return []string{kind}
 }
 
 // appLinkRoutes registers the routes of the links of kind under path, as
@@ -67,10 +80,11 @@ func (h *handler) userAppLinks(w http.ResponseWriter, r *http.Request, kind stri
 	h.writeAppLinks(w, r, user, kind)
 }
 
-// writeAppLinks answers user's links of kind, with whether they may make
-// one now (see accounts.Store.MayLinkApps), and the most they may keep.
+// writeAppLinks answers user's links of the kinds of kind's routes (see
+// routeKinds), with whether they may make one now (see
+// accounts.Store.MayLinkApps), and the most they may keep of each kind.
 func (h *handler) writeAppLinks(w http.ResponseWriter, r *http.Request, user accounts.User, kind string) {
-	links, err := h.Accounts.AppLinks(r.Context(), user.ID, kind)
+	links, err := h.Accounts.AppLinks(r.Context(), user.ID, routeKinds(kind)...)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -83,21 +97,32 @@ func (h *handler) writeAppLinks(w http.ResponseWriter, r *http.Request, user acc
 		"links": result})
 }
 
-// createAppLink makes a link of kind, named after its app's device. The
-// answer holds the link's token, given this once. When the server's
+// createAppLink makes a link of kind, named after its app's device; on the
+// routes of IPTV apps, an Xtream sign-in when the body's kind is xtream.
+// The answer holds the link's token, given this once. When the server's
 // public address is set (null otherwise: the admin app completes them),
 // it holds the addresses of the playlist and guide for an IPTV app; of
 // the manifest for a Stremio app, and the stremio:// address that
 // installs it, which only an https:// public address has, as Stremio
 // apps install addons over HTTPS only, but from the device they run on;
 // and for a Subsonic app, the user name it signs in with, the token
-// being its password, and the server's address.
+// being its password, and the server's address. That of an Xtream
+// sign-in holds its user name and password, given this once, and the
+// server's address apps sign in at, the public address, null without one.
 func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request, kind string) {
 	var body struct {
 		Name string `json:"name"`
+		Kind string `json:"kind"`
 	}
 	if !decode(w, r, &body) {
 		return
+	}
+	if body.Kind != "" {
+		if !slices.Contains(routeKinds(kind), body.Kind) {
+			writeError(w, http.StatusBadRequest, "invalid_app_link_kind")
+			return
+		}
+		kind = body.Kind
 	}
 	user := sessionFrom(r.Context()).User
 	link, token, err := h.Accounts.CreateAppLink(r.Context(), user.ID, kind, body.Name)
@@ -117,7 +142,12 @@ func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request, kind str
 	}
 	h.Activity.AppLinkMade(r.Context(), user, link)
 	base := h.Accounts.Settings().PublicAddress
-	if kind == accounts.AppLinkStremio {
+	var server *string
+	if base != "" {
+		server = &base
+	}
+	switch kind {
+	case accounts.AppLinkStremio:
 		var manifest, install *string
 		if base != "" {
 			manifest = new(base + stremioPath + token + "/manifest.json")
@@ -132,18 +162,21 @@ func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request, kind str
 			Install  *string `json:"installUrl"`
 		}{newAppLinkJSON(link), token, manifest, install})
 		return
-	}
-	if kind == accounts.AppLinkSubsonic {
-		var server *string
-		if base != "" {
-			server = &base
-		}
+	case accounts.AppLinkSubsonic:
 		writeJSON(w, http.StatusCreated, struct {
 			appLinkJSON
 			Token    string  `json:"token"`
 			UserName string  `json:"userName"`
 			Server   *string `json:"serverUrl"`
 		}{newAppLinkJSON(link), token, user.Name, server})
+		return
+	case accounts.AppLinkXtream:
+		writeJSON(w, http.StatusCreated, struct {
+			appLinkJSON
+			Server   *string `json:"serverUrl"`
+			UserName string  `json:"userName"`
+			Password string  `json:"password"`
+		}{newAppLinkJSON(link), server, link.UserName, token})
 		return
 	}
 	var playlist, guide *string
@@ -158,14 +191,21 @@ func (h *handler) createAppLink(w http.ResponseWriter, r *http.Request, kind str
 	}{newAppLinkJSON(link), token, playlist, guide})
 }
 
-// revokeLinkOf deletes a link of kind, of's only unless nil: its next
-// request is refused, and a stream it plays ends within a recheck.
+// revokeLinkOf deletes a link of the kinds of kind's routes (see
+// routeKinds), of's only unless nil: its next request is refused, and a
+// stream it plays ends within a recheck.
 func (h *handler) revokeLinkOf(w http.ResponseWriter, r *http.Request, kind string, of *accounts.ID) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
 		return
 	}
-	link, err := h.Accounts.RevokeAppLink(r.Context(), id, kind, of)
+	var link accounts.AppLink
+	err := accounts.ErrNotFound
+	for _, each := range routeKinds(kind) {
+		if link, err = h.Accounts.RevokeAppLink(r.Context(), id, each, of); !errors.Is(err, accounts.ErrNotFound) {
+			break
+		}
+	}
 	if errors.Is(err, accounts.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found")
 		return
