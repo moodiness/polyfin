@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -157,9 +158,14 @@ func TestAutomaticToneMappedHeightFollowsTheTiming(t *testing.T) {
 			}
 			continue
 		}
-		sample, conversion := r.runs[0], r.runs[1]
-		if !contains(sample, "testsrc2=size=3840x2160:rate=24", "-t", "2") || !strings.Contains(strings.Join(sample, " "), "smpte2084") {
+		sample, copied, conversion := r.runs[0], r.runs[1], r.runs[2]
+		if !contains(sample, "testsrc2=size=3840x2160:rate=24", "-t", "0.5") || !strings.Contains(strings.Join(sample, " "), "smpte2084") {
 			t.Errorf("%s: the sample %q", tc.name, sample)
+		}
+		// Half a second encoded, copied 4 times over into the 2 s
+		// converted.
+		if !contains(copied, "-stream_loop", "3", "-i", sample[len(sample)-1], "-c", "copy") || !contains(conversion, "-i", copied[len(copied)-1]) {
+			t.Errorf("%s: the sample copied %q, converted %q", tc.name, copied, conversion)
 		}
 		filters := conversion[slices.Index(conversion, "-vf")+1]
 		if !strings.Contains(filters, "scale=w=1920:h=1080,zscale=t=linear") || strings.Contains(filters, "libplacebo") || strings.Contains(filters, "tonemap_vaapi") {
@@ -200,7 +206,7 @@ func TestTheHDRSampleFallsBackToX265(t *testing.T) {
 	if got, _, _ := m.timeToneMapping(t.Context(), vaapi); got != 1080 {
 		t.Errorf("%dp, want 1080p", got)
 	}
-	if len(r.runs) != 3 || !contains(r.runs[1], "-c:v", "libx265") || !contains(r.runs[2], "-c:v", "h264_vaapi") {
+	if len(r.runs) != 4 || !contains(r.runs[1], "-c:v", "libx265") || !contains(r.runs[3], "-c:v", "h264_vaapi") {
 		t.Errorf("runs: %q", r.runs)
 	}
 }
@@ -221,13 +227,13 @@ func TestAutomaticToneMappedHeightIs720pUntilTimed(t *testing.T) {
 	}
 	m.timingGPU.Done()
 	m.measuring.Wait()
-	if got := m.ToneMappedHeight(); got != 1080 || r.count() != 2 {
+	if got := m.ToneMappedHeight(); got != 1080 || r.count() != 3 {
 		t.Errorf("after the timing: %dp, %d runs", got, r.count())
 	}
 	without := &Manager{dir: t.TempDir(), logger: slog.New(slog.DiscardHandler), run: r.run, can: capabilities{encoders: []string{"libx264"}}}
 	without.timeToneMappingLater()
 	without.measuring.Wait()
-	if got := without.ToneMappedHeight(); got != 720 || r.count() != 2 {
+	if got := without.ToneMappedHeight(); got != 720 || r.count() != 3 {
 		t.Errorf("without zscale: %dp, %d runs", got, r.count())
 	}
 }
@@ -297,7 +303,7 @@ func TestTheProcessorTimingIsKeptAWeekPerFFmpegBuild(t *testing.T) {
 				}
 				return
 			}
-			if r.count() != 2 || !r.ran("log-level=error:rc-lookahead=0:bframes=0:frame-threads=1") {
+			if r.count() != 3 || !r.ran("log-level=error:rc-lookahead=0:bframes=0:frame-threads=1") {
 				t.Errorf("runs: %q", r.runs)
 			}
 			got := keptIn(t, path)
@@ -306,6 +312,117 @@ func TestTheProcessorTimingIsKeptAWeekPerFFmpegBuild(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A new server, before any administrator exists and with no timing kept,
+// does not time the processor's HDR tone mapping at startup: Automatic
+// caps HDR at 720p, not measured yet, until Polyfin has done no work for
+// the quiet window, then the processor alone is timed, and kept, and a
+// restart times nothing. With a GPU, its chains are still timed at
+// startup, and not again with the processor. A timing by hand during the
+// wait stands for it. Once an administrator exists, as after a backup is
+// restored, a start with no timing kept times at once. Work the test
+// holds keeps Polyfin from being quiet.
+func TestANewServerTimesTheProcessorOnceQuiet(t *testing.T) {
+	t.Parallel()
+	const deferred = `msg="The processor's HDR tone mapping is timed once the server is quiet: this is a new server" height=720`
+	// start is a Manager of no GPU keeping its timings in the file at
+	// path, whose FFmpeg converts the sample at 1.7 times real time,
+	// quiet once idle for quiet.
+	start := func(t *testing.T, path string, newServer bool, quiet time.Duration) (*Manager, *recordingRunner, *syncBuffer) {
+		t.Helper()
+		r := &recordingRunner{answer: func([]string) (time.Duration, error) { return at(1.7), nil }}
+		log := &syncBuffer{}
+		m := &Manager{dir: t.TempDir(), logger: slog.New(slog.NewTextHandler(log, nil)), detected: map[string]*Hardware{},
+			done: make(chan struct{}), run: r.run,
+			can: capabilities{encoders: []string{"libx264", "libx265"}, filters: []string{"zscale", "tonemap"}}}
+		m.retime.quiet, m.retime.poll = quiet, 5*time.Millisecond
+		m.UseTimings(path)
+		m.UseNewServer(newServer)
+		m.timings.identify = testKey("")
+		t.Cleanup(m.Close)
+		return m, r, log
+	}
+	t.Run("on the processor", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "gpu-timings.json")
+		m, r, log := start(t, path, true, 50*time.Millisecond)
+		var working atomic.Bool
+		working.Store(true)
+		m.UseOtherWork(working.Load)
+		m.timeToneMappingLater()
+		waitUntil(t, "the start", m.processorTimed.Load)
+		time.Sleep(150 * time.Millisecond)
+		if r.count() != 0 || m.ToneMappedHeight() != 720 || m.ToneMappingTimed() || !strings.Contains(log.String(), deferred) {
+			t.Fatalf("at the start: %d runs at %dp, timed %v, logged %s", r.count(), m.ToneMappedHeight(), m.ToneMappingTimed(), log)
+		}
+		working.Store(false)
+		waitUntil(t, "the timing once quiet", func() bool { return m.ToneMappedHeight() == 1080 })
+		m.Close()
+		if got := keptIn(t, path); r.count() != 3 || len(got) != 1 || !near(got[0].Speeds[chainProcessor], 1.7) || !m.ToneMappingTimed() {
+			t.Fatalf("once quiet: %d runs, kept %+v", r.count(), got)
+		}
+
+		restarted, again, log := start(t, path, true, 50*time.Millisecond)
+		restarted.timeToneMappingLater()
+		restarted.measuring.Wait()
+		if again.count() != 0 || restarted.ToneMappedHeight() != 1080 || !restarted.ToneMappingTimed() ||
+			!strings.Contains(log.String(), "its best timing of the last 7 days applies") || strings.Contains(log.String(), "new server") {
+			t.Errorf("at the restart: %d runs at %dp, logged %s", again.count(), restarted.ToneMappedHeight(), log)
+		}
+	})
+	t.Run("with an administrator", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "gpu-timings.json")
+		m, r, log := start(t, path, false, time.Hour)
+		m.UseOtherWork(func() bool { return true })
+		m.timeToneMappingLater()
+		m.measuring.Wait()
+		if got := keptIn(t, path); r.count() != 3 || len(got) != 1 || m.ToneMappedHeight() != 1080 || strings.Contains(log.String(), "new server") {
+			t.Errorf("%d runs at %dp, kept %+v, logged %s", r.count(), m.ToneMappedHeight(), got, log)
+		}
+	})
+	t.Run("timed by hand meanwhile", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "gpu-timings.json")
+		m, r, log := start(t, path, true, 200*time.Millisecond)
+		m.timeToneMappingLater()
+		waitUntil(t, "the start", m.processorTimed.Load)
+		if err := m.Retime(t.Context(), true); err != nil || m.ToneMappedHeight() != 1080 {
+			t.Fatalf("by hand: %v, at %dp", err, m.ToneMappedHeight())
+		}
+		m.measuring.Wait()
+		if got := keptIn(t, path); r.count() != 3 || len(got) != 1 || strings.Count(log.String(), "Timed the processor's HDR tone mapping") != 1 {
+			t.Errorf("%d runs, kept %+v, logged %s", r.count(), got, log)
+		}
+	})
+	t.Run("with a GPU", func(t *testing.T) {
+		t.Parallel()
+		m, f, path, log := timedManager(t, usual)
+		m.UseNewServer(true)
+		var working atomic.Bool
+		working.Store(true)
+		m.UseOtherWork(working.Load)
+		m.SelectHardware("nvenc", "")
+		waitUntil(t, "the start", m.processorTimed.Load)
+		time.Sleep(150 * time.Millisecond)
+		f.mu.Lock()
+		gpu, processor := f.runs["sdr gpu"] != nil, f.runs["processor"] != nil
+		delete(f.runs, "sdr gpu")
+		f.mu.Unlock()
+		if !gpu || processor || m.ToneMappedHeight() != 720 || !strings.Contains(log.String(), deferred) {
+			t.Fatalf("at the start: GPU timed %v, processor timed %v, at %dp, logged %s", gpu, processor, m.ToneMappedHeight(), log)
+		}
+		working.Store(false)
+		waitUntil(t, "the timing once quiet", func() bool { return m.ToneMappedHeight() == 1080 })
+		m.Close()
+		f.mu.Lock()
+		gpu, processor = f.runs["sdr gpu"] != nil, f.runs["processor"] != nil
+		f.mu.Unlock()
+		if got := keptIn(t, path); gpu || !processor || len(got) != 2 || !near(got[1].Speeds[chainProcessor], 1.7) {
+			t.Errorf("once quiet: GPU timed again %v, processor timed %v, kept %+v", gpu, processor, got)
+		}
+	})
 }
 
 // The processor's model, as /proc/cpuinfo names it on x86, on a

@@ -385,9 +385,11 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	store.FollowLogLevel(level, slog.LevelInfo)
 	prepareFolders(store.Settings(), cfg.DataDir, logger)
 	var setupCode string
-	if required, err := store.SetupRequired(ctx); err != nil {
+	// No administrator yet: a new server, with no library.
+	newServer, err := store.SetupRequired(ctx)
+	if err != nil {
 		return err
-	} else if required {
+	} else if newServer {
 		setupCode = admin.NewSetupCode()
 		log.setupCode(setupCode)
 	}
@@ -499,8 +501,10 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	}
 	settings := store.Settings()
 	// The timings of the GPU and the processor of the last days, kept in
-	// the data folder, apply as soon as the GPU is chosen.
+	// the data folder, apply as soon as the GPU is chosen. A new server
+	// times the processor once quiet rather than at startup.
 	segments.UseTimings(filepath.Join(cfg.DataDir, "gpu-timings.json"))
+	segments.UseNewServer(newServer)
 	segments.SelectHardware(settings.HardwareAcceleration, settings.VAAPIDevice)
 	lib := library.New(pool, addonStore, addonClient, logger, store.Settings)
 	// The reads no request waits for any more, such as a genre page's

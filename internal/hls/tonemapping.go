@@ -1,6 +1,7 @@
 package hls
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -37,6 +38,21 @@ func (m *Manager) ToneMappedHeight() int {
 	return LowToneMappedHeight
 }
 
+// ToneMappingTimed reports whether the processor's HDR tone mapping was
+// timed, now or in a timing kept, failed ones included: ToneMappedHeight
+// is then what a timing chose, not the height used until the first.
+func (m *Manager) ToneMappingTimed() bool {
+	return m.toneMappedHeight.Load() > 0
+}
+
+// UseNewServer tells that no administrator exists yet, so no library:
+// with no timing kept, the processor's HDR tone mapping is then timed
+// once the server is quiet rather than at startup (see
+// timeToneMappingLater). It is called before SelectHardware.
+func (m *Manager) UseNewServer(isNew bool) {
+	m.newServer.Store(isNew)
+}
+
 // timeToneMappingLater times HDR tone mapped on the processor in the
 // background, once the GPU's chains are timed (see measureLater), keeps
 // how fast it converted, as settleProcessor makes it, and the height that
@@ -45,7 +61,9 @@ func (m *Manager) ToneMappedHeight() int {
 // the processor kept from the last 7 days for this GPU, FFmpeg build and
 // processor, failed ones included, it times nothing: the best applies,
 // and the scheduled timings made when quiet keep it fresh (see Retime).
-// Close stops it.
+// On a new server (see UseNewServer), with no timing kept, it times once
+// the server is quiet rather than at startup (see
+// timeProcessorWhenQuiet). Close stops it.
 func (m *Manager) timeToneMappingLater() {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.measuring.Add(1)
@@ -63,7 +81,7 @@ func (m *Manager) timeToneMappingLater() {
 		if ctx.Err() != nil {
 			return
 		}
-		busy := false
+		busy, later, began := false, false, int64(0)
 		if m.HasFilters("zscale", "tonemap") {
 			m.retime.run.Lock()
 			hw := m.Hardware()
@@ -71,6 +89,10 @@ func (m *Manager) timeToneMappingLater() {
 				m.setProcessorSpeed(speed)
 				m.logger.Info("The processor's HDR tone mapping is not timed at startup: its best timing of the last 7 days applies",
 					"speed", speedText(speed), "height", m.ToneMappedHeight())
+			} else if m.newServer.Load() {
+				later, began = true, m.retime.now().UnixNano()
+				m.logger.Info("The processor's HDR tone mapping is timed once the server is quiet: this is a new server",
+					"height", m.ToneMappedHeight())
 			} else if _, speed, timed := m.timeToneMapping(ctx, hw); timed && ctx.Err() == nil {
 				speed, busy = m.settleProcessor(hw, speed)
 				m.setProcessorSpeed(speed)
@@ -82,7 +104,31 @@ func (m *Manager) timeToneMappingLater() {
 		if busy {
 			m.retryLater()
 		}
+		if later {
+			m.timeProcessorWhenQuiet(ctx, began)
+		}
 	}()
+}
+
+// timeProcessorWhenQuiet times the processor's HDR tone mapping, as
+// Retime does but without the GPU's chains, once Polyfin has done no work
+// for quietFor since it started: a new server, with no library yet, is
+// spared at startup a timing that keeps every processor busy for seconds
+// and needs close to 1 GB of memory. Until it ends, Automatic caps HDR
+// the processor tone maps at LowToneMappedHeight, which a processor
+// keeps up with, and a GPU slower than real time keeps its HDR, up to
+// that height (see HDRPath). A timing ending since began, when the wait
+// started, as one an administrator started by hand, stands for it. It
+// returns once timed, or ctx ended.
+func (m *Manager) timeProcessorWhenQuiet(ctx context.Context, began int64) {
+	timer := time.NewTimer(cmp.Or(m.retime.quiet, quietFor))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-timer.C:
+	}
+	_ = m.timeWhenQuiet(ctx, began, false, false)
 }
 
 // keptProcessorSpeed is the best speed the processor tone mapped HDR at
@@ -143,11 +189,11 @@ func (m *Manager) timeToneMapping(ctx context.Context, hw *Hardware) (int, float
 // 10 bits.
 var errNoHDREncoder = errors.New("no encoder writes HEVC in 10 bits")
 
-// makeHDRSample writes sampleLength of 4K HDR10 test pattern to path, HEVC
-// in 10 bits as HDR files are, from hw's encoder, else from x265: a GPU
-// that encodes HEVC may still refuse 10 bits.
+// makeHDRSample writes a sample of 4K HDR10 test pattern to path (see
+// makeSample), HEVC in 10 bits as HDR files are, from hw's encoder, else
+// from x265: a GPU that encodes HEVC may still refuse 10 bits.
 func (m *Manager) makeHDRSample(ctx context.Context, hw *Hardware, path string) error {
-	pattern := []string{"-f", "lavfi", "-i", "testsrc2=size=3840x2160:rate=24", "-t", strconv.FormatFloat(sampleLength.Seconds(), 'f', -1, 64)}
+	pattern := samplePattern
 	var encodes [][]string
 	i := -1
 	if hw != nil {
@@ -165,7 +211,7 @@ func (m *Manager) makeHDRSample(ctx context.Context, hw *Hardware, path string) 
 	}
 	err := errNoHDREncoder
 	for _, encode := range encodes {
-		if _, err = m.timed(ctx, slices.Concat(probeStart, encode, []string{path})); err == nil || ctx.Err() != nil {
+		if err = m.makeSample(ctx, encode, path); err == nil || ctx.Err() != nil {
 			break
 		}
 	}
