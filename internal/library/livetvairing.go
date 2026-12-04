@@ -35,14 +35,43 @@ var guideSpans = struct {
 	byGuide map[accounts.ID]guideSpan
 }{byGuide: map[accounts.ID]guideSpan{}}
 
+// currentGuides keeps the span of the current download of each guide read
+// while guidesStored counted stored and the addons' changes changes (see
+// longestProgrammes).
+type currentGuides struct {
+	mu              sync.Mutex
+	stored, changes uint64
+	spans           map[accounts.ID]guideSpan
+}
+
 // longestProgrammes returns the guide span of each of guides' current
-// downloads, read once per download.
+// downloads, read once per download. Which download is current is read
+// once too, until a guide download is stored here, or the addons change,
+// as a download another server stores moves them: a span kept of a
+// download no longer current, between that write and its notice, only
+// has airingGuidePrograms read the guide whole.
 func (s *Service) longestProgrammes(ctx context.Context, guides []accounts.ID) (map[accounts.ID]guideSpan, error) {
+	stored, changes := s.guidesStored.Load(), s.addons.Changes()
+	spans := make(map[accounts.ID]guideSpan, len(guides))
+	current := &s.currentGuides
+	current.mu.Lock()
+	if current.stored == stored && current.changes == changes {
+		for _, id := range guides {
+			if span, ok := current.spans[id]; ok {
+				spans[id] = span
+			}
+		}
+	}
+	current.mu.Unlock()
+	if len(spans) == len(guides) {
+		return spans, nil
+	}
+	clear(spans)
 	rows, err := s.db.Query(ctx, "SELECT id, generation FROM live_guides WHERE id = ANY($1::uuid[])", guides)
 	if err != nil {
 		return nil, err
 	}
-	spans := make(map[accounts.ID]guideSpan, len(guides))
+	defer s.keepCurrentGuides(stored, changes, spans)
 	var missing []accounts.ID
 	var generations []int
 	var id accounts.ID
@@ -84,12 +113,28 @@ func (s *Service) longestProgrammes(ctx context.Context, guides []accounts.ID) (
 	return spans, nil
 }
 
+// keepCurrentGuides keeps spans, read while guidesStored counted stored
+// and the addons' changes changes, as the current downloads' (see
+// longestProgrammes), unless either moved since.
+func (s *Service) keepCurrentGuides(stored, changes uint64, spans map[accounts.ID]guideSpan) {
+	current := &s.currentGuides
+	current.mu.Lock()
+	defer current.mu.Unlock()
+	if s.guidesStored.Load() != stored || s.addons.Changes() != changes {
+		return
+	}
+	if current.stored != stored || current.changes != changes || current.spans == nil {
+		current.stored, current.changes, current.spans = stored, changes, map[accounts.ID]guideSpan{}
+	}
+	maps.Copy(current.spans, spans)
+}
+
 // airingGuidePrograms lists what guidePrograms lists for a window of at
 // most airingSpan, read from each channel's programmes that may still air
 // in it: those that started after the window's start, less the guide's
 // longest programme. A programme read otherwise from every one of the
 // channel's programmes since yesterday, to find the one airing now.
-func (s *Service) airingGuidePrograms(ctx context.Context, v view, channels map[string]Item, skip map[string]bool, from, to time.Time,
+func (s *Service) airingGuidePrograms(ctx context.Context, v view, channels map[string]*Item, skip map[string]bool, from, to time.Time,
 	keep func(Item) bool) ([]Item, error) {
 	mapped, byID, err := s.guideMappings(ctx, v, channels, skip)
 	if err != nil || len(mapped) == 0 {
@@ -174,9 +219,9 @@ const firstChannels = 100
 // ends with every channel of its last one's number and group: the channels
 // left all come after, so the first q.Limit programmes are those a listing
 // of every channel would list first.
-func firstChannelsPrograms(channels map[string]Item, q GuideQuery, first int,
-	listed func(map[string]Item, GuideQuery) ([]Item, error)) ([]Item, error) {
-	ordered := slices.SortedFunc(maps.Values(channels), func(a, b Item) int {
+func firstChannelsPrograms(channels map[string]*Item, q GuideQuery, first int,
+	listed func(map[string]*Item, GuideQuery) ([]Item, error)) ([]Item, error) {
+	ordered := slices.SortedFunc(maps.Values(channels), func(a, b *Item) int {
 		return cmp.Or(compareFirst(q.First, a.ID, b.ID), CompareChannelNumbers(a.Number, b.Number), bytes.Compare(a.ID[:], b.ID[:]))
 	})
 	var programs []Item
@@ -186,7 +231,7 @@ func firstChannelsPrograms(channels map[string]Item, q GuideQuery, first int,
 			CompareChannelNumbers(ordered[end].Number, ordered[end-1].Number) == 0 {
 			end++
 		}
-		part := make(map[string]Item, end-start)
+		part := make(map[string]*Item, end-start)
 		for _, channel := range ordered[start:end] {
 			part[channel.StremioID] = channel
 		}

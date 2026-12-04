@@ -191,23 +191,27 @@ type programCategories struct {
 	movie, series, news, kids, sports bool
 }
 
+// The guide categories, in lower case, of each of Jellyfin's programme
+// categories.
+var (
+	movieCategories  = []string{"movie", "movies", "film"}
+	seriesCategories = []string{"series", "show"}
+	newsCategories   = []string{"news"}
+	kidsCategories   = []string{"kids", "children", "family"}
+	sportsCategories = []string{"sports", "sport"}
+)
+
 // programCategoriesOf classifies a programme by its genres, without the
 // map programFlags makes: listings classify each programme of a guide.
 func programCategoriesOf(item library.Item) programCategories {
 	var c programCategories
 	for _, genre := range item.Genres {
-		switch strings.ToLower(strings.TrimSpace(genre)) {
-		case "movie", "movies", "film":
-			c.movie = true
-		case "series", "show":
-			c.series = true
-		case "news":
-			c.news = true
-		case "kids", "children", "family":
-			c.kids = true
-		case "sports", "sport":
-			c.sports = true
-		}
+		genre = strings.ToLower(strings.TrimSpace(genre))
+		c.movie = c.movie || slices.Contains(movieCategories, genre)
+		c.series = c.series || slices.Contains(seriesCategories, genre)
+		c.news = c.news || slices.Contains(newsCategories, genre)
+		c.kids = c.kids || slices.Contains(kidsCategories, genre)
+		c.sports = c.sports || slices.Contains(sportsCategories, genre)
 	}
 	return c
 }
@@ -347,7 +351,7 @@ func (h *Handler) searchLiveTv(r *http.Request, user accounts.User, term string,
 		// term alone (see library.WithProgrammeNames).
 		guide, err := h.Library.Guide(library.WithProgrammeNames(r.Context(), folded), user, library.GuideQuery{From: now,
 			To: now.AddDate(0, 0, guideDays), Keep: func(p library.Item) bool { return holds(p.Name) && categories.keeps(p, now) },
-			Limit: max(limit, 0)})
+			Limit: max(limit, 0), Categories: categories.guideCategories()})
 		if err != nil {
 			return nil, err
 		}
@@ -892,6 +896,24 @@ func (q programQuery) keeps(p library.Item, now time.Time) bool {
 		}
 	}
 	return true
+}
+
+// guideCategories returns words one of which a programme's genres hold
+// whenever q keeps it, which a search reads the guides for alone (see
+// library.GuideQuery.Categories): the categories of the first programme
+// category q asks for, else the genres it asks for, nil without either.
+// A category filter keeps few of the programmes a common word finds.
+func (q programQuery) guideCategories() []string {
+	for _, c := range []struct {
+		want  *bool
+		names []string
+	}{{q.IsMovie, movieCategories}, {q.IsSeries, seriesCategories}, {q.IsNews, newsCategories}, {q.IsKids, kidsCategories},
+		{q.IsSports, sportsCategories}} {
+		if c.want != nil && *c.want {
+			return c.names
+		}
+	}
+	return q.Genres
 }
 
 // program describes a programme of the user's guides.

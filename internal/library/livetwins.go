@@ -127,7 +127,7 @@ type twins struct {
 
 // twinsOf groups the channels of channels, but those of skip, that share
 // their guide channel, those of first first; nil when none do.
-func (s *Service) twinsOf(ctx context.Context, v view, user accounts.User, channels map[string]Item, skip map[string]bool,
+func (s *Service) twinsOf(ctx context.Context, v view, user accounts.User, channels map[string]*Item, skip map[string]bool,
 	first map[accounts.ID]bool) (*twins, error) {
 	mapped, byID, err := s.guideMappings(ctx, v, channels, skip)
 	if err != nil {
@@ -166,7 +166,7 @@ func (s *Service) twinsOf(ctx context.Context, v view, user accounts.User, chann
 // does not list: those of skip, and the twins of the part's channels
 // that leave theirs to another. It chooses the carriers of the part's
 // groups not chosen yet: the first of each that plays, else its first.
-func (t *twins) skip(ctx context.Context, part map[string]Item, skip map[string]bool) (map[string]bool, error) {
+func (t *twins) skip(ctx context.Context, part map[string]*Item, skip map[string]bool) (map[string]bool, error) {
 	if t == nil {
 		return skip, nil
 	}

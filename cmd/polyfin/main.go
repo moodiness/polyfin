@@ -1234,6 +1234,20 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		logger.Info("Next Up rows made for the histories recorded before", "rows", made)
 	}
 	go lib.RefreshNextUp(ctx)
+	// What the first title page or play after a start reads before it
+	// answers is read now, one statement at a time otherwise: the versions
+	// administrators pinned or blocked, the pre-roll clips and rules, and
+	// the IPTV sources' User-Agents. A read that fails is made again by
+	// the first request that needs it.
+	go func() {
+		lib.ReadVersionChoices(ctx)
+		if _, err := prerollClips.Rules(ctx); err != nil && ctx.Err() == nil {
+			logger.Warn("The pre-roll clips and rules could not be read ahead", "error", err)
+		}
+		if err := channels.ReadAgents(ctx); err != nil && ctx.Err() == nil {
+			logger.Warn("The IPTV sources' User-Agents could not be read ahead", "error", err)
+		}
+	}()
 	// The descriptions of IPTV sources' titles an administrator asked for
 	// go on, and so do those of the sources that describe their titles
 	// after each download.

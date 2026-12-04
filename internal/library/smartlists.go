@@ -117,16 +117,11 @@ func smartItem(l smartlists.List) Item {
 	return item
 }
 
-// smartLists adds to v the lists user sees: the server's when the view
-// holds the server's addons, but those the user may not see, as the
-// server's libraries; the user's own when it holds theirs.
-func (s *Service) smartLists(ctx context.Context, v *view, user accounts.User, scopes []addons.Scope) error {
-	shared := slices.ContainsFunc(scopes, func(scope addons.Scope) bool { return scope.Owner == nil })
-	own := slices.ContainsFunc(scopes, func(scope addons.Scope) bool { return scope.Owner != nil })
-	lists, err := s.smart.Seen(ctx, user.ID, shared, own)
-	if err != nil {
-		return err
-	}
+// smartLists adds to v the lists user sees of lists, those Seen gives for
+// the view's scopes: the server's when the view holds the server's
+// addons, but those the user may not see, as the server's libraries; the
+// user's own when it holds theirs.
+func (s *Service) smartLists(v *view, user accounts.User, lists []smartlists.List) {
 	for _, l := range lists {
 		item := smartItem(l)
 		if l.Owner == nil && slices.Contains(user.HiddenLibraries, item.ID) {
@@ -134,7 +129,6 @@ func (s *Service) smartLists(ctx context.Context, v *view, user accounts.User, s
 		}
 		v.smart = append(v.smart, smartList{item: item, list: l})
 	}
-	return nil
 }
 
 // SmartCollections lists the smart lists user sees as collections, in
