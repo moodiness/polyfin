@@ -559,6 +559,21 @@ var phrases = map[string]i18n.Text{
 	// Recordings.
 	"recordingScheduled": {"%s scheduled the recording of %s", "%s a programmé l’enregistrement de %s", "%s hat die Aufnahme von %s geplant", "%s ha programado la grabación de %s", "%s ha pianificato la registrazione di %s", "%s agendou a gravação de %s"},
 	"recordingDeleted":   {"%s deleted the recording of %s", "%s a supprimé l’enregistrement de %s", "%s hat die Aufnahme von %s gelöscht", "%s ha borrado la grabación de %s", "%s ha eliminato la registrazione di %s", "%s excluiu a gravação de %s"},
+	"playlistImported": {"%s imported the playlist %s (%d songs)", "%s a importé la playlist %s (%d chansons)",
+		"%s hat die Playlist %s importiert (%d Titel)", "%s ha importado la lista %s (%d canciones)", "%s ha importato la playlist %s (%d brani)",
+		"%s importou a playlist %s (%d músicas)"},
+	"playlistImportedFor": {"%s imported the playlist %s for %s (%d songs)", "%s a importé la playlist %s pour %s (%d chansons)",
+		"%s hat die Playlist %s für %s importiert (%d Titel)", "%s ha importado la lista %s para %s (%d canciones)",
+		"%s ha importato la playlist %s per %s (%d brani)", "%s importou a playlist %s para %s (%d músicas)"},
+	"playlistSynced": {"The playlist %s of %s followed its source: %d songs added, %d removed",
+		"La playlist %s de %s a suivi sa source\u202f: %d chansons ajoutées, %d retirées",
+		"Die Playlist %s von %s ist ihrer Quelle gefolgt: %d Titel hinzugefügt, %d entfernt",
+		"La lista %s de %s ha seguido su origen: %d canciones añadidas, %d quitadas",
+		"La playlist %s di %s ha seguito la sua origine: %d brani aggiunti, %d rimossi",
+		"A playlist %s de %s seguiu sua origem: %d músicas adicionadas, %d removidas"},
+	"playlistSyncFailed": {"The playlist %s of %s could not follow its source", "La playlist %s de %s n’a pas pu suivre sa source",
+		"Die Playlist %s von %s konnte ihrer Quelle nicht folgen", "La lista %s de %s no ha podido seguir su origen",
+		"La playlist %s di %s non ha potuto seguire la sua origine", "A playlist %s de %s não pôde seguir sua origem"},
 
 	// Share links, each filled with its user's name, then its title.
 	"shareLinkMade":    {"%s shared %s through a link", "%s a partagé %s par un lien", "%s hat %s per Link geteilt", "%s ha compartido %s mediante un enlace", "%s ha condiviso %s tramite un link", "%s compartilhou %s por um link"},
@@ -1053,6 +1068,31 @@ func (s *Store) RecordingScheduled(ctx context.Context, user accounts.User, titl
 // RecordingDeleted records that user deleted the recording of title.
 func (s *Store) RecordingDeleted(ctx context.Context, user accounts.User, title string) {
 	s.record(ctx, Entry{name: say("recordingDeleted", words(user.Name), words(title)), Type: "RecordingDeleted", UserID: &user.ID})
+}
+
+// PlaylistImported records that by imported the playlist name, of songs
+// songs, as owner's playlist: their own, or another user's an
+// administrator chose.
+func (s *Store) PlaylistImported(ctx context.Context, by, owner accounts.User, name string, songs int) {
+	entry := say("playlistImported", words(by.Name), words(name), number(songs))
+	if owner.ID != by.ID {
+		entry = say("playlistImportedFor", words(by.Name), words(name), words(owner.Name), number(songs))
+	}
+	s.record(ctx, Entry{name: entry, Type: "PlaylistImported", UserID: &owner.ID})
+}
+
+// PlaylistSynced records that owner's playlist name followed its source:
+// added songs added, removed removed.
+func (s *Store) PlaylistSynced(ctx context.Context, owner accounts.User, name string, added, removed int) {
+	s.record(ctx, Entry{name: say("playlistSynced", words(name), words(owner.Name), number(added), number(removed)), Type: "PlaylistSynced",
+		UserID: &owner.ID})
+}
+
+// PlaylistSyncFailed records that owner's playlist name could not follow
+// its source.
+func (s *Store) PlaylistSyncFailed(ctx context.Context, owner accounts.User, name string) {
+	s.record(ctx, Entry{name: say("playlistSyncFailed", words(name), words(owner.Name)), Type: "PlaylistSyncFailed", UserID: &owner.ID,
+		Severity: Warning})
 }
 
 // The types of the entries about share links, which Jellyfin does not

@@ -184,6 +184,8 @@ func DefaultSettings() Settings {
 		AniListClientSecret:     "",
 		MyAnimeListClientID:     "",
 		MyAnimeListClientSecret: "",
+		SpotifyClientID:         "",
+		SpotifyClientSecret:     "",
 
 		BackupsKept:           DefaultBackupsKept,
 		CollectionLibraryApps: []string{},
@@ -462,6 +464,8 @@ func SettingsBounds() map[string]SettingBounds {
 		"aniListClientSecret":     text(MaxTrackingAppBytes, d.AniListClientSecret),
 		"myAnimeListClientId":     text(MaxTrackingAppBytes, d.MyAnimeListClientID),
 		"myAnimeListClientSecret": text(MaxTrackingAppBytes, d.MyAnimeListClientSecret),
+		"spotifyClientId":         text(MaxTrackingAppBytes, d.SpotifyClientID),
+		"spotifyClientSecret":     text(MaxTrackingAppBytes, d.SpotifyClientSecret),
 
 		"backupsKept":           between(MinBackupsKept, MaxBackupsKept, d.BackupsKept),
 		"collectionLibraryApps": between(0, MaxCollectionLibraryApps, d.CollectionLibraryApps),

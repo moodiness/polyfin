@@ -442,6 +442,11 @@ type Local interface {
 	MusicAlbumWindow(ctx context.Context, w MusicWindow) ([]LocalAlbum, error)
 	MusicTrackWindow(ctx context.Context, w MusicWindow) ([]LocalTrack, error)
 	MusicGenres(ctx context.Context, sources []accounts.ID) ([]MusicGenre, error)
+	// MusicTracksNamed lists, by folder, the tracks of the music folders
+	// that keep keeps by their title and ISRC: their titles read in one
+	// statement, the tracks kept then read whole, for playlist imports (see
+	// LocalSongs).
+	MusicTracksNamed(ctx context.Context, folders []accounts.ID, keep func(title, isrc string) bool) (map[accounts.ID][]eclipse.Track, error)
 	Artwork() map[accounts.ID]Images
 	Open(ctx context.Context, key string) (io.ReadSeekCloser, time.Time, error)
 	// HeldVideos reports which of the home videos and plain videos of the

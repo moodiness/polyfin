@@ -59,6 +59,7 @@ import (
 	"github.com/moodiness/polyfin/internal/ocr"
 	"github.com/moodiness/polyfin/internal/pace"
 	"github.com/moodiness/polyfin/internal/playback"
+	"github.com/moodiness/polyfin/internal/playlistimport"
 	"github.com/moodiness/polyfin/internal/playlists"
 	"github.com/moodiness/polyfin/internal/plays"
 	"github.com/moodiness/polyfin/internal/preferences"
@@ -806,12 +807,20 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	fromLetterboxd := letterboxd.New(letterboxd.Options{Titles: lib, UserData: userData, Watchlist: lists, Logger: logger,
 		Links: importTitles})
 	defer fromLetterboxd.Close()
+	// Playlists come from music services and files: their songs are found
+	// in the users' music folders, then their music addons, in the
+	// background, and those that follow their source sync daily or weekly.
+	playlistImports := playlistimport.New(playlistimport.Options{DB: pool, Songs: lib, Playlists: playlists.New(pool), Accounts: store,
+		Activity: activityLog, Box: box, Logger: logger, Version: version})
+	playlistImports.Start()
+	defer playlistImports.Close()
 	// Deleting a user signs out, in the background, the sessions Polyfin
 	// opened for them at apps and tracking services, and stops their
-	// Letterboxd import.
+	// Letterboxd import and the imports and syncs of their playlists.
 	store.OnDelete(tracking.Leaving)
 	store.OnDelete(fromApps.Leaving)
 	store.OnDelete(fromLetterboxd.Leaving)
+	store.OnDelete(playlistImports.Leaving)
 	// The playbacks apps report are followed: the history keeps the videos
 	// that stop and the songs listened to, which count in the user's data
 	// as Jellyfin apps read it (made below), and the notifications, made
@@ -1062,17 +1071,18 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 			// The FFmpeg for NVIDIA drivers older than 610 (#542).
 			OlderDriverFFmpeg: segments.OlderDriverFFmpeg,
 		},
-		Variables:      config.Variables(environ, cfg),
-		Trackers:       tracking,
-		Backups:        backups,
-		JellyfinImport: fromJellyfin,
-		AppImport:      fromApps,
-		Letterboxd:     fromLetterboxd,
-		ImportTitles:   importTitles,
-		Nuvio:          fromNuvio,
-		Stremio:        fromStremio,
-		Plays:          history,
-		DLNA:           sharing,
+		Variables:       config.Variables(environ, cfg),
+		Trackers:        tracking,
+		Backups:         backups,
+		JellyfinImport:  fromJellyfin,
+		AppImport:       fromApps,
+		Letterboxd:      fromLetterboxd,
+		PlaylistImports: playlistImports,
+		ImportTitles:    importTitles,
+		Nuvio:           fromNuvio,
+		Stremio:         fromStremio,
+		Plays:           history,
+		DLNA:            sharing,
 		// A restart asked in the admin app stops Polyfin as a signal does,
 		// below, for what runs it to start it again.
 		Restart:    func() { restartOnce.Do(func() { close(restartRequested) }) },

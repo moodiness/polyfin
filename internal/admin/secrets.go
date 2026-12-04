@@ -22,6 +22,7 @@ var serverSecrets = map[string]func(accounts.Settings) string{
 	"lastFmSecret":            func(s accounts.Settings) string { return s.LastFMSecret },
 	"aniListClientSecret":     func(s accounts.Settings) string { return s.AniListClientSecret },
 	"myAnimeListClientSecret": func(s accounts.Settings) string { return s.MyAnimeListClientSecret },
+	"spotifyClientSecret":     func(s accounts.Settings) string { return s.SpotifyClientSecret },
 	"metricsToken":            func(s accounts.Settings) string { return s.MetricsToken },
 	"updateToolToken":         func(s accounts.Settings) string { return s.UpdateToolToken },
 	"speechKey":               func(s accounts.Settings) string { return s.SpeechKey },
