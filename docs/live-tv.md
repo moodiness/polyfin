@@ -393,21 +393,21 @@ API details: [Channels of your titles in the admin API](jellyfin-api.md#channels
 
 ## Playlists for IPTV apps
 
-Apps made for IPTV providers, which read an M3U playlist and an XMLTV guide, can play a user's Live TV channels. They sign in no other way: the addresses Polyfin gives them hold a link of the user's own. Stremio and Nuvio apps get the channels of IPTV sources through the [Stremio addon for apps](stremio-addon.md) instead.
+Apps made for IPTV providers, which read an M3U playlist and an XMLTV guide, can play a user's Live TV channels. They sign in no other way: the addresses Polyfin gives them hold a link of the user's own. Apps that speak the Xtream API sign in with an Xtream sign-in instead, and list the user's movies and series too (see [Xtream sign-ins](#xtream-sign-ins)). Stremio and Nuvio apps get the channels of IPTV sources through the [Stremio addon for apps](stremio-addon.md) instead.
 
 To allow them:
 
 1. Turn on **Allow playlists for IPTV apps** in **Settings › Security**. It is off by default.
 2. Turn on **Can use playlists for IPTV apps** in the **Access** section of a user's page, or of their group's, under **Users**. It is off by default for every user, administrators included. The user also needs **Live TV**.
 
-The user then opens **My account › IPTV apps**, chooses **Make a link** and names the device the app runs on. Polyfin shows two addresses, once:
+The user then opens **My account › IPTV apps**, chooses **Make a link**, keeps the kind **Playlist link** and names the device the app runs on. Polyfin shows two addresses, once:
 
 | Address | What the app reads |
 |---|---|
 | `/iptv/<link>/playlist.m3u` | The playlist: the user's channels, and the guide's address in its first line |
 | `/iptv/<link>/guide.xml` | The guide, in XMLTV. Also gzipped for an app that asks, and at `/iptv/<link>/guide.xml.gz`. |
 
-The addresses are at **Public address**, in **Settings › Notifications**, when it is set, else at the address the admin app is open at. Copy them into the app. The page lists the links, with when each was made and last used, and **Revoke**. An administrator sees and revokes a user's links in the **IPTV apps** section of the user's page, under **Users**.
+The addresses are at **Public address**, in **Settings › Notifications**, when it is set, else at the address the admin app is open at. Copy them into the app. The page lists the links and sign-ins, each with its kind, when it was made and last used, and **Revoke**. An administrator sees and revokes a user's links and sign-ins in the **IPTV apps** section of the user's page, under **Users**.
 
 ### What the playlist and the guide list
 
@@ -439,7 +439,26 @@ Each channel's address in the playlist is Polyfin's. An app is never sent to a s
 - **Account changes:** disabling the user, deleting the account, or taking away **Live TV** or **Can use playlists for IPTV apps** (from the user or their group) deletes their links. With the setting off, or once the account ends, links are refused (`403`) but kept.
 - **Wrong links:** addresses whose link does not exist count per client address, apart from sign-ins and share links. Past the sign-in limit, the client's unknown links are refused (`429`) for a while; its valid links still open.
 - **Activity:** the activity log records each link made and revoked.
-- **Limit:** a user keeps 20 links at most.
+- **Limit:** a user keeps 20 playlist links and 20 Xtream sign-ins at most.
+
+### Xtream sign-ins
+
+An Xtream sign-in is a server address, a user name and a password, as IPTV apps that speak the Xtream API ask for them. The same setting and permission as the playlist links allow it. In **My account › IPTV apps**, the user chooses **Make a link**, the kind **Xtream sign-in**, and names the device. Polyfin shows the three, once: the server is **Public address** when it is set, else the address the admin app is open at.
+
+| Address | What the app reads |
+|---|---|
+| `/player_api.php` | The account and the server; with `action`, the categories and lists of channels, movies and series, a movie's or a series' description with its episodes, and a channel's short or full guide |
+| `/get.php` | The playlist of the playlist links, with the Xtream addresses of the channels |
+| `/xmltv.php` | The guide of the playlist links |
+| `/live/<user>/<password>/<n>.ts` | A channel, in MPEG-TS |
+| `/movie/<user>/<password>/<n>.<ext>` and `/series/<user>/<password>/<n>.<ext>` | A movie, an episode |
+
+- **Live:** the channels of the playlist, grouped as there, each group a category.
+- **Movies and series:** the user's libraries of movies and of series, each library a category. Parental control, blocked genres, hidden titles and hidden libraries apply. The libraries of local folders, network shares and IPTV sources list every title they store; those of addons' catalogs list the pages Polyfin keeps only, as no addon is asked while the app waits for a list. A movie's or a series' description may ask its addon or IPTV provider, as its page in other apps does.
+- **Numbers:** apps name channels, titles, episodes and categories by integers. Polyfin gives each a number the first time an app is given it and keeps it, the same for every user, across refreshes and restarts. A number opens only what its user may reach.
+- **Lists:** they are read from what Polyfin keeps and written as they are read, so that a long list takes no more memory than a short one.
+- **Plays:** a movie or an episode plays as on a DLNA device (see [Playing](dlna.md#playing)): the version Polyfin picks, sent as it is, with byte ranges, when its container is one the apps play, else converted to MPEG-TS, as when it is above the user's quality group or **Maximum quality**. A converted movie or episode plays from its start: apps cannot seek in it. Channels play as the playlist's do. Each stream counts among the user's playbacks at once, whose limit the account tells apps as `max_connections`, and shows among the sessions and in the statistics under the app name `Xtream app`. A title is marked played past **Marked played after (%)**. Apps send no position, so no resume point is kept.
+- **Security:** the user name has 8 characters and the password 16, generated from lower-case letters and digits that read clearly on a TV, in any letter case. Polyfin keeps only the password's hash. A sign-in opens the Xtream routes only: the Jellyfin API, the admin app and the `/iptv/` routes refuse it. Revoking, account changes, wrong sign-ins and the activity log work as for links, above. The log never holds a user name or a password.
 
 API details: [Playlists for IPTV apps in the admin API](jellyfin-api.md#playlists-for-iptv-apps-in-the-admin-api).
 
