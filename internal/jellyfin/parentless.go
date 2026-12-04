@@ -386,25 +386,29 @@ func poolDraw(r *http.Request) string {
 // other item after them, never played; Polyfin cannot list everything,
 // and lists what was played.
 func (h *Handler) playedListing(w http.ResponseWriter, r *http.Request, user accounts.User, start, limit int) {
-	played, _, err := h.stateCandidates(r.Context(), user, stateFilter{played: true})
-	var started []library.Item
+	played, _, err := h.stateIDs(r.Context(), user, stateFilter{played: true})
+	var started []accounts.ID
 	if err == nil {
-		started, _, err = h.stateCandidates(r.Context(), user, stateFilter{resumable: true})
+		started, _, err = h.stateIDs(r.Context(), user, stateFilter{resumable: true})
+	}
+	var items []library.Item
+	if err == nil {
+		seen := make(map[accounts.ID]bool, len(played))
+		for _, id := range played {
+			seen[id] = true
+		}
+		ids := played
+		for _, id := range started {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		items, err = h.stateCandidates(r, user, ids)
 	}
 	if err != nil {
 		h.internalError(w, r, err)
 		return
-	}
-	seen := make(map[accounts.ID]bool, len(played))
-	for _, item := range played {
-		seen[item.ID] = true
-	}
-	items := played
-	for _, item := range started {
-		if !seen[item.ID] {
-			seen[item.ID] = true
-			items = append(items, item)
-		}
 	}
 	h.writeUserListing(w, r, user, items, func(item library.Item, state userState) bool {
 		return state.of(item).Played || state.resumable(item)

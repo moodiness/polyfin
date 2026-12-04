@@ -110,6 +110,51 @@ func TestStoredTitlesTellTheDateTheySortBy(t *testing.T) {
 	}
 }
 
+// An IPTV movie its provider gives no date added sorts by its release
+// date, the date it tells, in a listing narrowed by what the user did as
+// in the library's listing.
+func TestAnUndatedStoredTitleSortsByItsReleaseWhenNarrowed(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, 10)
+	s.user("member", nil)
+	token := s.signIn("member", "tv")
+	on, off := true, false
+	movies := []sortedMovie{{"Alpha", "1700000000", "2001", "7"}, {"Bravo", "", "2024", "7"}, {"Delta", "1600000000", "2004", "7"}}
+	if _, err := s.iptv.Add(t.Context(), addons.Shared(), iptv.NewSource{Name: "Box", Account: iptv.Account{Kind: addons.KindXtream,
+		Server: sortingProvider(t, movies), Username: "user", Password: "secret"}, Options: &iptv.OptionsPatch{Movies: &on, LiveTv: &off}},
+		false); err != nil {
+		t.Fatal(err)
+	}
+	library := s.viewsByType(t, token)["movies"]
+	if library == "" {
+		t.Fatalf("libraries: %v", s.viewsByType(t, token))
+	}
+	for _, c := range []struct {
+		order string
+		want  []string
+	}{{"Descending", []string{"Bravo", "Alpha", "Delta"}}, {"Ascending", []string{"Delta", "Alpha", "Bravo"}}} {
+		for _, narrowed := range []url.Values{{}, {"IsPlayed": {"false"}}, {"Filters": {"IsUnplayed"}}} {
+			query := url.Values{"ParentId": {library}, "IncludeItemTypes": {"Movie"}, "Recursive": {"true"}, "Fields": {"DateCreated"},
+				"SortBy": {"DateCreated,SortName"}, "SortOrder": {c.order}}
+			for key, values := range narrowed {
+				query[key] = values
+			}
+			var page QueryResult
+			if status := s.get(t, "/Items?"+query.Encode(), token, &page); status != http.StatusOK {
+				t.Fatalf("listing %v: %d", query, status)
+			}
+			if got := itemNames(page.Items); !slices.Equal(got, c.want) {
+				t.Errorf("%s %v: %v, want %v", c.order, narrowed, got, c.want)
+			}
+			for _, item := range page.Items {
+				if item.Name == "Bravo" && (item.DateCreated == nil || time.Time(*item.DateCreated).Year() != 2024) {
+					t.Errorf("%s %v: Bravo tells %v, want its release in 2024", c.order, narrowed, item.DateCreated)
+				}
+			}
+		}
+	}
+}
+
 // Each movie of a local folder tells, as DateCreated, the date of its
 // file, the one its library sorts by date added by, in its listings and
 // on its page.

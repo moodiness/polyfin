@@ -85,15 +85,32 @@ type userState struct {
 // the caller of ctx, is told collection libraries hold collections: every
 // description of a library goes through it.
 func (h *Handler) userState(ctx context.Context, user accounts.User, items []library.Item) (userState, error) {
-	ids := make([]accounts.ID, 0, len(items))
-	var parents, songs, videos, collections []accounts.ID
-	for _, item := range items {
+	state, err := h.userMarks(ctx, user, items)
+	if err != nil {
+		return userState{}, err
+	}
+	return h.withDescribed(ctx, user, state, items)
+}
+
+// userMarks loads what user did with items, as userState does, without
+// what their descriptions show (see withDescribed): what a listing reads
+// to keep and sort a whole library's titles, before it describes those of
+// its page. Whether a series is played reads its episodes (see
+// withContents).
+func (h *Handler) userMarks(ctx context.Context, user accounts.User, items []library.Item) (userState, error) {
+	return h.userMarksOf(ctx, user, len(items), func(i int) *library.Item { return &items[i] })
+}
+
+// userMarksOf is userMarks over the n items at gives, read in place: an
+// order's titles, which a listing need not copy (see storedStateListing).
+func (h *Handler) userMarksOf(ctx context.Context, user accounts.User, n int, at func(int) *library.Item) (userState, error) {
+	ids := make([]accounts.ID, 0, n)
+	var parents, videos, collections []accounts.ID
+	for i := range n {
+		item := at(i)
 		ids = append(ids, item.ID)
 		if item.Kind == library.KindSeries || item.Kind == library.KindSeason {
 			parents = append(parents, item.ID)
-		}
-		if item.Kind == library.KindTrack {
-			songs = append(songs, item.ID)
 		}
 		if counted(item) {
 			videos = append(videos, item.Contents.Videos...)
@@ -127,7 +144,8 @@ func (h *Handler) userState(ctx context.Context, user accounts.User, items []lib
 	// A folder counts its videos the user watched, and started, as a
 	// series counts its episodes; so does a season of an episode order,
 	// which the episodes' data does not name.
-	for _, item := range items {
+	for i := range n {
+		item := at(i)
 		if !counted(item) {
 			continue
 		}
@@ -142,29 +160,64 @@ func (h *Handler) userState(ctx context.Context, user accounts.User, items []lib
 		}
 		counts[item.ID] = c
 	}
-	state := userState{reader: user.ID, data: data, counts: counts, contents: map[accounts.ID]*library.Contents{}, lyrics: h.Lyrics.Known(ctx, songs),
-		gains: h.gains(ctx, items), collectionLibraries: h.collectionLibrariesByType(ctx), badges: h.posterBadges(ctx, user, items)}
+	return userState{reader: user.ID, data: data, counts: counts, contents: map[accounts.ID]*library.Contents{}}, nil
+}
+
+// withContents adds to state, what the user did with items and others (see
+// userMarks), the episodes of the series of items listed without them
+// whose episodes the user played, not added yet: whether such a series is
+// played, and its unplayed episodes, read them (see userState.of). every
+// adds those of every such series, played or not, for their
+// UnplayedItemCount: a listing's page, whose series an order holds
+// without their episodes (see storedStateListing).
+func (h *Handler) withContents(ctx context.Context, user accounts.User, state userState, items []library.Item, every bool) error {
 	var incomplete []accounts.ID
 	for _, item := range items {
-		if item.Kind == library.KindSeries && item.Contents == nil && counts[item.ID].Played > 0 {
+		if _, known := state.contents[item.ID]; !known && item.Kind == library.KindSeries && item.Contents == nil &&
+			(every || state.counts[item.ID].Played > 0) {
 			incomplete = append(incomplete, item.ID)
 		}
 	}
-	if len(incomplete) > 0 {
-		complete, err := h.Library.Items(ctx, user, incomplete)
-		if err != nil {
-			return userState{}, err
-		}
-		for _, series := range complete {
-			state.contents[series.ID] = series.Contents
+	if len(incomplete) == 0 {
+		return nil
+	}
+	complete, err := h.Library.Items(ctx, user, incomplete)
+	if err != nil {
+		return err
+	}
+	// A series that cannot be described is not asked for again.
+	for _, id := range incomplete {
+		state.contents[id] = nil
+	}
+	for _, series := range complete {
+		state.contents[series.ID] = series.Contents
+	}
+	return nil
+}
+
+// withDescribed completes state, what the user did with items and others
+// (see userMarks), with what the descriptions of items show: the episodes
+// of their series (see withContents), which of their songs have lyrics,
+// the gains of their songs and albums, the badges over their posters, and
+// how the app asking is told collection libraries.
+func (h *Handler) withDescribed(ctx context.Context, user accounts.User, state userState, items []library.Item) (userState, error) {
+	if err := h.withContents(ctx, user, state, items, false); err != nil {
+		return userState{}, err
+	}
+	var songs []accounts.ID
+	for _, item := range items {
+		if item.Kind == library.KindTrack {
+			songs = append(songs, item.ID)
 		}
 	}
+	state.lyrics, state.gains = h.Lyrics.Known(ctx, songs), h.gains(ctx, items)
+	state.collectionLibraries, state.badges = h.collectionLibrariesByType(ctx), h.posterBadges(ctx, user, items)
 	return state, nil
 }
 
 // counted reports whether the videos an item holds are counted from their
 // own data: a folder's, a playlist's, and a season of an episode order's.
-func counted(item library.Item) bool {
+func counted(item *library.Item) bool {
 	return item.Contents != nil && (item.Kind == library.KindFolder || item.Kind == kindPlaylist || item.Kind == library.KindSeason && item.EpisodeGroup != "")
 }
 

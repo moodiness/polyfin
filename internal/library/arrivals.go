@@ -223,33 +223,8 @@ func followedCatalogs(v view) (addonIDs []accounts.ID, types, catalogs, genres [
 // of IPTV sources and local folders, which tell when they were added. It
 // changes items in place, in one statement.
 func (s *Service) FirstSeen(ctx context.Context, user accounts.User, items []Item) error {
-	if len(items) == 0 {
-		return nil
-	}
-	v, err := s.view(ctx, user)
-	if err != nil {
-		return err
-	}
-	addonIDs, types, catalogs, genres := followedCatalogs(v)
-	if len(addonIDs) == 0 {
-		return nil
-	}
-	ids := make([]accounts.ID, len(items))
-	for i, item := range items {
-		ids[i] = item.ID
-	}
-	rows, _ := s.db.Query(ctx, `SELECT a.item_id, min(a.first_seen) FROM catalog_arrivals a
-		JOIN unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) AS l(addon_id, catalog_type, catalog_id, genre)
-			USING (addon_id, catalog_type, catalog_id, genre)
-		WHERE a.item_id = ANY($5)
-		GROUP BY a.item_id`, addonIDs, types, catalogs, genres, ids)
-	seen := make(map[accounts.ID]time.Time, len(items))
-	var id accounts.ID
-	var first time.Time
-	if _, err := pgx.ForEachRow(rows, []any{&id, &first}, func() error {
-		seen[id] = first
-		return nil
-	}); err != nil {
+	seen, err := s.FirstSeenTimes(ctx, user, len(items), func(i int) accounts.ID { return items[i].ID })
+	if err != nil || len(seen) == 0 {
 		return err
 	}
 	now := s.now()
@@ -260,6 +235,43 @@ func (s *Service) FirstSeen(ctx context.Context, user accounts.User, items []Ite
 		}
 	}
 	return nil
+}
+
+// FirstSeenTimes returns when Polyfin first saw each of the n titles id
+// names in one of the catalogs of the user's libraries, the earliest of
+// them, for those these catalogs hold, read as FirstSeen reads them. It
+// asks id for nothing when the user follows no catalog.
+func (s *Service) FirstSeenTimes(ctx context.Context, user accounts.User, n int, id func(int) accounts.ID) (map[accounts.ID]time.Time, error) {
+	if n == 0 {
+		return nil, nil
+	}
+	v, err := s.view(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	addonIDs, types, catalogs, genres := followedCatalogs(v)
+	if len(addonIDs) == 0 {
+		return nil, nil
+	}
+	ids := make([]accounts.ID, n)
+	for i := range ids {
+		ids[i] = id(i)
+	}
+	rows, _ := s.db.Query(ctx, `SELECT a.item_id, min(a.first_seen) FROM catalog_arrivals a
+		JOIN unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) AS l(addon_id, catalog_type, catalog_id, genre)
+			USING (addon_id, catalog_type, catalog_id, genre)
+		WHERE a.item_id = ANY($5)
+		GROUP BY a.item_id`, addonIDs, types, catalogs, genres, ids)
+	seen := make(map[accounts.ID]time.Time)
+	var item accounts.ID
+	var first time.Time
+	if _, err := pgx.ForEachRow(rows, []any{&item, &first}, func() error {
+		seen[item] = first
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return seen, nil
 }
 
 // AddedOn is the date added a catalog title first seen at first tells:

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -760,11 +761,11 @@ func (f stateFilter) keepsData(data UserItemData, resumable bool) bool {
 		(!f.favoriteOrLikes || data.IsFavorite || likes)
 }
 
-// stateCandidates lists, from the user's data, the items that may pass the
+// stateIDs lists, from the user's data, the items that may pass the
 // filter: those the user marked, with the series and seasons of marked
-// episodes, but the titles the user hid. ok is false when the filter only
-// excludes items, which the user's data cannot list.
-func (h *Handler) stateCandidates(ctx context.Context, user accounts.User, f stateFilter) ([]library.Item, bool, error) {
+// episodes. ok is false when the filter only excludes items, which the
+// user's data cannot list.
+func (h *Handler) stateIDs(ctx context.Context, user accounts.User, f stateFilter) ([]accounts.ID, bool, error) {
 	var entries []userdata.Entry
 	var err error
 	switch {
@@ -801,17 +802,125 @@ func (h *Handler) stateCandidates(ctx context.Context, user accounts.User, f sta
 			}
 		}
 	}
-	items, err := h.Library.Items(ctx, user, ids)
+	return ids, true, nil
+}
+
+// stateCandidates describes the items of ids that listing r may keep (see
+// historyItems), but the titles the user hid.
+func (h *Handler) stateCandidates(r *http.Request, user accounts.User, ids []accounts.ID) ([]library.Item, error) {
+	items, err := h.historyItems(r, user, ids)
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
-	hidden, err := h.Library.HiddenTitles(ctx, user)
-	return hidden.Without(items), true, err
+	hidden, err := h.Library.HiddenTitles(r.Context(), user)
+	return hidden.Without(items), err
+}
+
+// historyItems describes, in order, the items of ids of the kinds listing
+// r keeps (see itemTypeFilter): the others are left out unread. The titles
+// of the user's local folders are those of their orders by name (see
+// localTitlesByID), as their listings show them, rather than described one
+// by one: the 6,000 played titles of a folder took 3 seconds so. A title
+// no order holds, one the user hid or may not see among them, is
+// described as the other items are, then left out as before.
+func (h *Handler) historyItems(r *http.Request, user accounts.User, ids []accounts.ID) ([]library.Item, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	ctx := r.Context()
+	kinds := listedKinds(itemTypeFilter(r))
+	var local map[accounts.ID]*library.Item
+	if kinds == nil || slices.Contains(kinds, library.KindMovie) {
+		var err error
+		if local, err = h.localTitlesByID(ctx, user); err != nil {
+			return nil, err
+		}
+	}
+	rest := make([]accounts.ID, 0, len(ids))
+	for _, id := range ids {
+		if local[id] == nil {
+			rest = append(rest, id)
+		}
+	}
+	described, err := h.Library.ItemsOf(ctx, user, rest, kinds)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[accounts.ID]int, len(described))
+	for i, item := range described {
+		byID[item.ID] = i
+	}
+	items := make([]library.Item, 0, len(ids))
+	for _, id := range ids {
+		if item := local[id]; item != nil {
+			items = append(items, *item)
+		} else if i, ok := byID[id]; ok {
+			items = append(items, described[i])
+		}
+	}
+	return items, nil
+}
+
+// titleKinds are the kinds of titles: a title's kind may change as it is
+// described (a title shown as a movie or as a series), so that a listing
+// that keeps one of them describes all of them (see listedKinds).
+var titleKinds = []library.Kind{library.KindMovie, library.KindSeries, library.KindVideo, library.KindFolder}
+
+// listedKinds lists the kinds of items keep keeps, every title kind when it
+// keeps one (see titleKinds); nil when it keeps every kind.
+func listedKinds(keep func(library.Item) bool) []library.Kind {
+	var kinds []library.Kind
+	every, titles := true, false
+	for kind := range itemTypes {
+		switch {
+		case !keep(library.Item{Kind: kind}):
+			every = false
+		case slices.Contains(titleKinds, kind):
+			titles = true
+		default:
+			kinds = append(kinds, kind)
+		}
+	}
+	if every {
+		return nil
+	}
+	if titles {
+		kinds = append(kinds, titleKinds...)
+	}
+	return kinds
+}
+
+// localTitlesByID returns the titles of the user's local folders, by
+// their IDs, from each folder's order by name (see storedOrder), which the
+// folder's listings read: within the user's parental control, but the
+// titles they hid. The titles are the orders' own, to be read only. A
+// folder whose order is not kept is left out, its titles described one by
+// one: sorting every folder's order after a scan or an edit, for a page
+// of favorites, took ten times longer than describing them.
+func (h *Handler) localTitlesByID(ctx context.Context, user accounts.User) (map[accounts.ID]*library.Item, error) {
+	libraries, err := h.Library.LocalLibraries(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	titles := map[accounts.ID]*library.Item{}
+	for _, parent := range libraries {
+		order, kept, err := h.keptStoredOrder(ctx, user, parent, titleSort{key: "SortName"})
+		if err != nil {
+			return nil, err
+		}
+		if !kept {
+			continue
+		}
+		for i := range order.items {
+			titles[order.items[i].ID] = &order.items[i]
+		}
+	}
+	return titles, nil
 }
 
 // stateListing answers a listing narrowed to what the user did.
 func (h *Handler) stateListing(w http.ResponseWriter, r *http.Request, user accounts.User, f stateFilter, parent accounts.ID, hasParent bool, start, limit int) {
-	items, listed, err := h.stateCandidates(r.Context(), user, f)
+	ids, listed, err := h.stateIDs(r.Context(), user, f)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -820,7 +929,281 @@ func (h *Handler) stateListing(w http.ResponseWriter, r *http.Request, user acco
 		h.excludingListing(w, r, user, f, parent, hasParent, start, limit)
 		return
 	}
+	items, err := h.stateCandidates(r, user, ids)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
 	h.writeUserListing(w, r, user, items, f.keeps, parent, hasParent, start, limit)
+}
+
+// storedStateListing answers a listing of the titles of parent through its
+// folders that a state filter narrows, or that a sort key reading the
+// user's state orders (see stateSortKeys), when Polyfin stores parent's
+// titles and their order by name holds every one (see storedOrder), and
+// reports whether it did. It reads what the user did with every title of
+// the order at once, keeps those of the request's types and letters that
+// f keeps, sorts them as asked (see sortListed), titles of one value in
+// the order by name, and describes those of the page alone: its total
+// counts every title kept. Described one by one from the user's data, the
+// played titles of a folder of 20,000 took 3 seconds. Other listings are
+// not answered here: those of episodes or seasons, which the order holds
+// none of, and those a genre, studio, tag or year narrows (see
+// stateListing).
+func (h *Handler) storedStateListing(w http.ResponseWriter, r *http.Request, user accounts.User, f stateFilter, parent accounts.ID, start, limit int) bool {
+	keep := itemTypeFilter(r)
+	if !titlesThrough(r) || keep(library.Item{Kind: library.KindEpisode}) || keep(library.Item{Kind: library.KindSeason}) {
+		return false
+	}
+	if names, _ := nameFilterOf(r); names.requested() {
+		return false
+	}
+	ctx := r.Context()
+	stored, err := h.Library.Stores(ctx, user, parent)
+	if err != nil {
+		h.browseError(w, r, err)
+		return true
+	}
+	if !stored {
+		return false
+	}
+	order, err := h.storedOrder(ctx, user, parent, "", ratingFilterOf(bindErrors{}, r), titleSort{key: "SortName"})
+	switch {
+	case ctx.Err() != nil:
+		// The app gave up waiting.
+		return true
+	case errors.Is(err, errNotLibrary) || errors.Is(err, errNotStored):
+		// The user's libraries changed meanwhile.
+		return false
+	case err != nil:
+		h.browseError(w, r, err)
+		return true
+	case !order.whole:
+		return false
+	}
+	keeps, inRange := byKind(keep), letterRange(r)
+	titles := order.items
+	var places []int32
+	for i := range titles {
+		if item := &titles[i]; keeps(item.Kind) && inRange(sortName(*item)) {
+			places = append(places, int32(i))
+		}
+	}
+	at := func(i int) *library.Item { return &titles[places[i]] }
+	marks, err := h.userMarksOf(ctx, user, len(places), at)
+	if err == nil && readsPlayed(r, f) {
+		err = h.withSeriesContents(ctx, user, marks, len(places), at)
+	}
+	if err != nil {
+		h.internalError(w, r, err)
+		return true
+	}
+	places = slices.DeleteFunc(places, func(place int32) bool { return !f.keeps(titles[place], marks) })
+	added := h.firstSeenOf(r, user, titles, places)
+	sortPlaces(r, titles, order.keys, places, marks, added)
+	shown := window(places, start, limit)
+	page := make([]library.Item, len(shown))
+	for i, place := range shown {
+		page[i] = titles[place]
+		if date, ok := added[page[i].ID]; ok {
+			page[i].Added = date
+		}
+	}
+	err = h.withContents(ctx, user, marks, page, true)
+	var state userState
+	if err == nil {
+		state, err = h.withDescribed(ctx, user, marks, page)
+	}
+	if err != nil {
+		h.internalError(w, r, err)
+		return true
+	}
+	writeJSON(w, http.StatusOK, QueryResult{Items: h.listDtos(r, user, page, requestedFields(r), state), TotalRecordCount: len(places), StartIndex: start})
+	return true
+}
+
+// withSeriesContents is withContents over the n titles at gives, read in
+// place, for whether their series are played.
+func (h *Handler) withSeriesContents(ctx context.Context, user accounts.User, state userState, n int, at func(int) *library.Item) error {
+	var series []library.Item
+	for i := range n {
+		if item := at(i); item.Kind == library.KindSeries && item.Contents == nil && state.counts[item.ID].Played > 0 {
+			series = append(series, library.Item{ID: item.ID, Kind: item.Kind})
+		}
+	}
+	return h.withContents(ctx, user, state, series, false)
+}
+
+// firstSeenOf returns the dates added of the titles at places of titles
+// that tell none and that a catalog of the user's libraries dates, read
+// as withFirstSeen reads them, when the listing sorts by DateCreated: nil
+// otherwise, or when they cannot be read. The others keep the date
+// dateAdded gives them.
+func (h *Handler) firstSeenOf(r *http.Request, user accounts.User, titles []library.Item, places []int32) map[accounts.ID]*time.Time {
+	if !slices.ContainsFunc(listQuery(r, "sortBy"), func(key string) bool { return strings.EqualFold(key, "DateCreated") }) {
+		return nil
+	}
+	var undated []int32
+	for _, place := range places {
+		if item := &titles[place]; item.Added == nil && (item.Kind == library.KindMovie || item.Kind == library.KindSeries || item.Kind == library.KindVideo) {
+			undated = append(undated, place)
+		}
+	}
+	seen, err := h.Library.FirstSeenTimes(r.Context(), user, len(undated), func(i int) accounts.ID { return titles[undated[i]].ID })
+	if err != nil {
+		h.Logger.Debug("The dates titles were first seen could not be read", "error", err)
+		return nil
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	now := h.now()
+	added := make(map[accounts.ID]*time.Time, len(seen))
+	for _, place := range undated {
+		item := &titles[place]
+		if first, ok := seen[item.ID]; ok {
+			date := library.AddedOn(first, item.PremiereDate, now)
+			added[item.ID] = &date
+		}
+	}
+	return added
+}
+
+// sortPlaces sorts places, the positions in the order by name titles of
+// the titles a listing keeps, as sortItems sorts titles: each title's
+// values for the sort keys are read once (see sortPlacesBy), and titles
+// of one value keep the order by name. nameKeys are the order's keys, and
+// added holds the dates added read for titles that tell none (see
+// firstSeenOf).
+func sortPlaces(r *http.Request, titles []library.Item, nameKeys []string, places []int32, state userState, added map[accounts.ID]*time.Time) {
+	keys, orders := listQuery(r, "sortBy"), listQuery(r, "sortOrder")
+	random := slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, "Random") })
+	if len(keys) > 0 {
+		sortPlacesBy(keys, orders, titles, nameKeys, places, state, added)
+	}
+	if random {
+		rand.Shuffle(len(places), func(i, j int) { places[i], places[j] = places[j], places[i] })
+	}
+}
+
+// sortPlacesBy sorts places stably by keys, the sortBy keys, each the way
+// orders asks. SortName reads the dense rank of a title's key in nameKeys,
+// equal keys sharing one, so that the keys after it order the titles of
+// one name. Name compares the names shown, as compareBy does.
+func sortPlacesBy(keys, orders []string, titles []library.Item, nameKeys []string, places []int32, state userState, added map[accounts.ID]*time.Time) {
+	var ranks []int32
+	rank := func(place int32) int64 {
+		if ranks == nil {
+			ranks = make([]int32, len(nameKeys))
+			for i := 1; i < len(nameKeys); i++ {
+				ranks[i] = ranks[i-1]
+				if nameKeys[i] != nameKeys[i-1] {
+					ranks[i]++
+				}
+			}
+		}
+		return int64(ranks[place])
+	}
+	k := len(keys)
+	values := make([]int64, len(places)*k)
+	read := make([]bool, k)
+	for j, key := range keys {
+		// Lowered once, so that sortValue reads it without a copy per title.
+		key = strings.ToLower(key)
+		name := key == "sortname"
+		for i, place := range places {
+			if name {
+				values[i*k+j], read[j] = rank(place), true
+				continue
+			}
+			values[i*k+j], read[j] = sortValue(key, &titles[place], state, added)
+			if !read[j] {
+				break
+			}
+		}
+	}
+	positions := make([]int32, len(places))
+	for i := range positions {
+		positions[i] = int32(i)
+	}
+	slices.SortStableFunc(positions, func(x, y int32) int {
+		for j, key := range keys {
+			var result int
+			if read[j] {
+				result = cmp.Compare(values[int(x)*k+j], values[int(y)*k+j])
+			} else {
+				result = compareBy(key, titles[places[x]], titles[places[y]], state)
+			}
+			if descendingAt(orders, j) {
+				result = -result
+			}
+			if result != 0 {
+				return result
+			}
+		}
+		return 0
+	})
+	sorted := make([]int32, len(places))
+	for i, position := range positions {
+		sorted[i] = places[position]
+	}
+	copy(places, sorted)
+}
+
+// sortValue is the value of item that key sorts by as compareBy compares
+// it, as a number, and whether key reads one: a missing date or play
+// date the least.
+func sortValue(key string, item *library.Item, state userState, added map[accounts.ID]*time.Time) (int64, bool) {
+	date := func(at *time.Time) int64 {
+		if at == nil {
+			return math.MinInt64
+		}
+		return at.UnixNano()
+	}
+	data := state.data[item.ID]
+	switch strings.ToLower(key) {
+	case "dateplayed", "seriesdateplayed":
+		return date(data.LastPlayed), true
+	case "playcount":
+		return int64(data.PlayCount), true
+	case "isplayed", "isunplayed":
+		return truth(state.of(*item).Played != strings.EqualFold(key, "IsUnplayed")), true
+	case "isfavoriteorliked":
+		likes := data.Likes()
+		return truth(data.Favorite || likes != nil && *likes), true
+	case "premieredate", "productionyear":
+		return date(item.PremiereDate), true
+	case "datecreated":
+		if at, ok := added[item.ID]; ok {
+			return date(at), true
+		}
+		return date(dateAdded(item)), true
+	}
+	return 0, false
+}
+
+// truth sorts false before true, as compareBool does.
+func truth(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// readsPlayed reports whether a listing keeps or sorts its items by
+// whether they are played: a series is once each of its episodes is, which
+// its description tells (see withContents).
+func readsPlayed(r *http.Request, f stateFilter) bool {
+	return f.played || f.unplayed || slices.ContainsFunc(listQuery(r, "sortBy"), func(key string) bool {
+		return strings.EqualFold(key, "IsPlayed") || strings.EqualFold(key, "IsUnplayed")
+	})
+}
+
+// stateSorted reports whether a listing sorts first by a key that reads
+// the user's state (see stateSortKeys).
+func stateSorted(r *http.Request) bool {
+	sorts := listQuery(r, "sortBy")
+	return len(sorts) > 0 && slices.ContainsFunc(stateSortKeys, func(key string) bool { return strings.EqualFold(key, sorts[0]) })
 }
 
 // writeUserListing answers a listing of items, listed from the user's
@@ -836,18 +1219,62 @@ func (h *Handler) writeUserListing(w http.ResponseWriter, r *http.Request, user 
 		h.internalError(w, r, err)
 		return
 	}
-	state, err := h.userState(r.Context(), user, items)
+	marks, err := h.userMarks(r.Context(), user, items)
+	if err == nil {
+		err = h.withContents(r.Context(), user, marks, items, false)
+	}
 	if err != nil {
 		h.internalError(w, r, err)
 		return
 	}
-	items = slices.DeleteFunc(items, func(item library.Item) bool { return !keeps(item, state) })
+	items = slices.DeleteFunc(items, func(item library.Item) bool { return !keeps(item, marks) })
 	if hasParent {
-		items = h.keepWithin(r.Context(), user, items, parent, itself)
+		items = h.keepUnder(r, user, items, parent)
 	}
-	items = h.sortListed(r, user, items, state)
+	items = h.sortListed(r, user, items, marks)
 	page := window(items, start, limit)
+	err = h.withContents(r.Context(), user, marks, page, true)
+	var state userState
+	if err == nil {
+		state, err = h.withDescribed(r.Context(), user, marks, page)
+	}
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, QueryResult{Items: h.listDtos(r, user, page, requestedFields(r), state), TotalRecordCount: len(items), StartIndex: start})
+}
+
+// keepUnder keeps the items under parent, as keepWithin does: when Polyfin
+// stores parent's titles, the titles of its order by name (see
+// storedOrder) and their seasons and episodes are found there at once,
+// rather than through the folders above each, which describes them: the
+// 4,000 played episodes of a shows folder took 9 seconds so. The others
+// are placed as keepWithin places them.
+func (h *Handler) keepUnder(r *http.Request, user accounts.User, items []library.Item, parent accounts.ID) []library.Item {
+	ctx := r.Context()
+	titles := map[accounts.ID]bool{}
+	if stored, err := h.Library.Stores(ctx, user, parent); err == nil && stored {
+		if order, err := h.storedOrder(ctx, user, parent, "", ratingFilterOf(bindErrors{}, r), titleSort{key: "SortName"}); err == nil {
+			for i := range order.items {
+				titles[order.items[i].ID] = true
+			}
+		}
+	}
+	var others []library.Item
+	for _, item := range items {
+		if !titles[item.ID] && !titles[item.SeriesID] {
+			others = append(others, item)
+		}
+	}
+	if len(others) == 0 {
+		return items
+	}
+	under := map[accounts.ID]bool{}
+	for _, item := range h.keepWithin(ctx, user, others, parent, itself) {
+		under[item.ID] = true
+	}
+	return slices.DeleteFunc(items, func(item library.Item) bool { return !titles[item.ID] && !titles[item.SeriesID] && !under[item.ID] })
 }
 
 // scanLimit bounds how many of a folder's children a listing that excludes
@@ -942,8 +1369,11 @@ func sortedOrder(r *http.Request, items []library.Item, state userState) []int {
 		order[i] = i
 	}
 	slices.SortStableFunc(order, func(x, y int) int {
-		a, b := items[x], items[y]
-		return cmp.Or(compareKeys(keys, orders, a, b, state), compareBy("SortName", a, b, state))
+		a, b := &items[x], &items[y]
+		if result := compareKeys(keys, orders, *a, *b, state); result != 0 {
+			return result
+		}
+		return compareBy("SortName", *a, *b, state)
 	})
 	if slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, "Random") }) {
 		rand.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
