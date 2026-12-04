@@ -45,6 +45,18 @@ const settings: typeof en = {
       myAnimeListClientSecret: 'Client secret do MyAnimeList',
       myAnimeListClientSecretHelp:
         'Exibido na página do aplicativo em myanimelist.net, abaixo do client ID.',
+      spotifySetup:
+        'Os usuários podem conectar a conta do Spotify na página Minha conta para importar suas playlists. Crie um aplicativo em developer.spotify.com, no Dashboard, Create app, com a Web API. Dê a ele qualquer nome e, como redirect URI, o endereço abaixo: o Spotify devolve o navegador dos usuários para lá depois que eles autorizam o Polyfin. Em User Management, adicione o nome e o e-mail de cada usuário que vai se conectar. Depois copie aqui o Client ID dele.',
+      spotifyRedirectHelp:
+        'O endereço público deste servidor em Configurações › Notificações, ou então o endereço que você usa agora. O Spotify só aceita endereços https, ou 127.0.0.1 por http. Com um endereço público, o Spotify devolve os usuários a ele, seja qual for o endereço que abriram; sem ele, os usuários se conectam a partir do endereço registrado.',
+      spotifyTerms:
+        'As condições do Spotify para aplicativos em Development Mode: o desenvolvedor tem Spotify Premium e admite no máximo cinco usuários, para uso pessoal e não comercial.',
+      spotifyClientId: 'Client ID do Spotify',
+      spotifyClientIdHelp:
+        'Deixe vazio para desativar o Spotify. Os usuários podem se conectar depois que o Client ID for salvo.',
+      spotifyClientSecret: 'Client secret do Spotify',
+      spotifyClientSecretHelp:
+        'Opcional: o Polyfin conecta os usuários sem ele. Quando salvo, é enviado a cada login.',
     },
     title: 'Configurações',
     description: 'Opções que se aplicam a todo o servidor.',

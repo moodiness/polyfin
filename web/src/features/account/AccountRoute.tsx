@@ -54,6 +54,7 @@ import { OwnPrerollsChoice, useOwnPrerolls } from './Prerolls'
 import OwnTrackChoices from './TrackChoices'
 import TwoStep from './TwoStep'
 import ProviderLink from './ProviderLink'
+import PlaylistImports from './PlaylistImports'
 
 type GroupId = 'account' | 'watching' | 'language-sound' | 'services' | 'import'
 type SectionId =
@@ -84,6 +85,7 @@ type SectionId =
   | 'browser-script'
   | 'import'
   | 'app-import'
+  | 'playlists'
 
 /**
  * The page's sections in their groups, in the order of the page: the account itself first, what a
@@ -112,7 +114,7 @@ const sectionGroups: readonly { id: GroupId; sections: readonly SectionId[] }[] 
   },
   { id: 'language-sound', sections: ['languages', 'track-choices', 'sound'] },
   { id: 'services', sections: ['tracking', 'notifications', 'moonfin', 'browser-script'] },
-  { id: 'import', sections: ['import', 'app-import'] },
+  { id: 'import', sections: ['playlists', 'import', 'app-import'] },
 ]
 
 /** How often the user's own import is read while it runs. */
@@ -133,8 +135,9 @@ const anchorMargin =
  * programme reminders (with the Live TV permission). Languages
  * and sound: the metadata language with the audio region, track choices and sound. Services:
  * tracking (for a member, while the server is set up with one), notifications, Moonfin's companion
- * and the browser script. Import: from another server and from an app (unless the server turns it
- * off). Every setting saves as it changes, so the page has no unsaved dock.
+ * and the browser script. Import: playlists from files and music services, from another server
+ * and from an app (unless the server turns it off). Every setting saves as it changes, so the page
+ * has no unsaved dock.
  */
 export default function AccountRoute() {
   const { t } = useI18n()
@@ -264,6 +267,7 @@ export default function AccountRoute() {
     'browser-script': true,
     import: ownImport.data !== undefined && importing,
     'app-import': ownAppImport.data !== undefined && appImportShown,
+    playlists: true,
   }
   const labels: Record<SectionId, string> = {
     password: text.sections.password,
@@ -293,6 +297,7 @@ export default function AccountRoute() {
     'browser-script': text.sections.browserScript,
     import: text.sections.import,
     'app-import': text.sections.appImport,
+    playlists: text.sections.playlists,
   }
   const groupLabels: Record<GroupId, string> = {
     account: text.groups.account,
@@ -466,6 +471,9 @@ export default function AccountRoute() {
         help={text.browserScript.sectionHelp}
       >
         <OwnBrowserScript />
+      </AccountSection>
+      <AccountSection id="playlists" title={labels.playlists} help={t.playlistImports.help}>
+        <PlaylistImports />
       </AccountSection>
       {ownImport.data !== undefined && importing && (
         <AccountSection id="import" title={labels.import} help={text.serverImport.description}>

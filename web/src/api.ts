@@ -828,6 +828,12 @@ export type Settings = {
   myAnimeListClientSecretSet: boolean
   /** Sent only to change the secret: a new secret, or "" to remove it. */
   myAnimeListClientSecret?: string
+  /** Spotify app users connect through to import their playlists; its secret is optional. */
+  spotifyClientId: string
+  /** Whether the Spotify client secret is saved. */
+  spotifyClientSecretSet: boolean
+  /** Sent only to change the secret: a new secret, or "" to remove it. */
+  spotifyClientSecret?: string
   /** How many of the newest database backups are kept. */
   backupsKept: number
   /** Whether the database is backed up every day. */
@@ -3236,6 +3242,224 @@ export const disconnectTracking = (service: TrackingServiceName) =>
 export const revealTrackingKey = async (service: TrackingKeyServiceName) =>
   (await request<{ value: string }>('POST', `/account/tracking/${seg(service)}/key/reveal`)).value
 
+/** The sources playlists are imported from. */
+export type PlaylistImportSource = 'file' | 'listenbrainz' | 'lastfm' | 'spotify'
+
+/** How often a saved playlist follows its source: '' not at all. */
+export type PlaylistFollow = '' | 'daily' | 'weekly'
+
+/**
+ * An import of a playlist: read from its source, its entries matched to songs in the background
+ * (`done` of `total`), ready to preview, then saved as a playlist, which may follow its source.
+ * `problem` and `syncProblem` are the codes of what stopped it or its last sync. `startedBy` is
+ * who made it, null once that account is gone: only they may have a Spotify import follow Spotify.
+ */
+export type PlaylistImport = {
+  id: string
+  userId: string
+  userName: string
+  startedBy: { id: string; name: string } | null
+  source: PlaylistImportSource
+  ref: string
+  name: string
+  state: 'reading' | 'matching' | 'ready' | 'saved' | 'failed'
+  problem: string | null
+  total: number
+  done: number
+  playlistId: string | null
+  follow: PlaylistFollow
+  syncedAt: string | null
+  syncAdded: number
+  syncRemoved: number
+  syncUnmatched: number
+  syncProblem: string | null
+  nextSyncAt: string | null
+  createdAt: string
+  matched: number
+  likely: number
+  notFound: number
+  leftOut: number
+  syncing: boolean
+}
+
+/** The user's Spotify account, connected to import their playlists. */
+export type SpotifyConnection = {
+  /** An administrator saved a Spotify app: users may connect. */
+  available: boolean
+  connected: boolean
+  account: string | null
+  connectedAt: string | null
+  /** What failed the last time Spotify was asked, as a code. */
+  problem: string | null
+}
+
+/** The user's playlist imports, and the sources the server offers. */
+export type PlaylistImports = {
+  imports: PlaylistImport[]
+  /** The server has a Last.fm API key. */
+  lastFm: boolean
+  spotify: SpotifyConnection
+  lastFmPeriods: string[]
+  maxFileBytes: number
+}
+
+/** A playlist of a source to import: `kind` own, collaborative, made_for or liked. */
+export type SourcePlaylist = {
+  ref: string
+  name: string
+  owner: string
+  tracks: number | null
+  kind: 'own' | 'collaborative' | 'made_for' | 'liked'
+}
+
+/** A song an entry may be matched to; `local` when a music folder holds it. */
+export type PlaylistCandidate = {
+  id: string
+  title: string
+  artist?: string
+  album?: string
+  durationMs?: number
+  local?: boolean
+  match: 'matched' | 'likely' | 'possible'
+}
+
+/** How an entry matched: null until it is matched. */
+export type PlaylistEntryStatus = 'matched' | 'likely' | 'not_found'
+
+/**
+ * An entry of an imported playlist, the song it was matched to (`itemId`) and the user's choice:
+ * 'picked' another candidate, 'left_out', or '' the match as it came.
+ */
+export type PlaylistImportEntry = {
+  position: number
+  title: string
+  artist: string
+  album: string
+  durationMs: number
+  isrc: string
+  status: PlaylistEntryStatus | null
+  itemId: string | null
+  choice: '' | 'picked' | 'left_out'
+  candidates: PlaylistCandidate[]
+}
+
+/** The entries a preview lists: all, or those of a state. */
+export type PlaylistEntryFilter = '' | PlaylistEntryStatus | 'left_out'
+
+const playlistImportsPath = '/account/playlist-imports'
+
+export const fetchPlaylistImports = (signal?: AbortSignal) =>
+  request<PlaylistImports>('GET', playlistImportsPath, undefined, signal)
+
+/**
+ * Starts an import from ListenBrainz, Last.fm or Spotify. `userId` is the user whose playlist it
+ * becomes, for an administrator; `period` and `count` choose Last.fm's top tracks, without them
+ * its loved tracks.
+ */
+export const startPlaylistImport = (body: {
+  source: Exclude<PlaylistImportSource, 'file'>
+  ref: string
+  name?: string
+  userId?: string
+  period?: string
+  count?: number
+}) => request<PlaylistImport>('POST', playlistImportsPath, body)
+
+/** Starts the import of a CSV or XSPF file, sent as it is. */
+export async function startPlaylistFileImport(file: File, userId?: string) {
+  const query = new URLSearchParams({ name: file.name })
+  if (userId) query.set('userId', userId)
+  const response = await fetch(`${apiBase}${playlistImportsPath}/file?${query.toString()}`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/octet-stream' },
+    body: file,
+  })
+  if (!response.ok) throw await apiError(response)
+  return (await response.json()) as PlaylistImport
+}
+
+export const fetchListenBrainzPlaylists = async (user: string, signal?: AbortSignal) =>
+  (
+    await request<{ playlists: SourcePlaylist[] }>(
+      'GET',
+      `${playlistImportsPath}/listenbrainz/${seg(user)}`,
+      undefined,
+      signal,
+    )
+  ).playlists
+
+export const fetchSpotifyPlaylists = async (signal?: AbortSignal) =>
+  (
+    await request<{ playlists: SourcePlaylist[] }>(
+      'GET',
+      `${playlistImportsPath}/spotify/playlists`,
+      undefined,
+      signal,
+    )
+  ).playlists
+
+/** The page of the admin app Spotify sends the browser back to, at the address it is used at. */
+export const spotifyReturnAddress = () =>
+  `${window.location.origin}${import.meta.env.BASE_URL}me/account/spotify`
+
+/** Answers the address of Spotify's sign-in, which then comes back to `redirect`. */
+export const startSpotifySignIn = async (redirect: string) =>
+  (await request<{ url: string }>('POST', `${playlistImportsPath}/spotify/sign-in`, { redirect }))
+    .url
+
+/** Connects Spotify with the code and state its sign-in sent back. */
+export const finishSpotifySignIn = (code: string, state: string) =>
+  request<SpotifyConnection>('POST', `${playlistImportsPath}/spotify/code`, { code, state })
+
+export const disconnectSpotify = () => request<void>('DELETE', `${playlistImportsPath}/spotify`)
+
+/** An import and a page of its entries that `filter` keeps, with how many it keeps. */
+export const fetchPlaylistImport = (
+  id: string,
+  filter: PlaylistEntryFilter,
+  offset: number,
+  limit: number,
+  signal?: AbortSignal,
+) =>
+  request<{ import: PlaylistImport; entries: PlaylistImportEntry[]; total: number }>(
+    'GET',
+    `${playlistImportsPath}/${seg(id)}?${new URLSearchParams({
+      filter,
+      offset: String(offset),
+      limit: String(limit),
+    }).toString()}`,
+    undefined,
+    signal,
+  )
+
+/** Discards an import, or forgets the source of a saved one, whose playlist stays. */
+export const deletePlaylistImport = (id: string) =>
+  request<void>('DELETE', `${playlistImportsPath}/${seg(id)}`)
+
+/**
+ * Chooses an entry's song: another candidate (`itemId`), leaving it out, or neither to take back
+ * the song it matched.
+ */
+export const choosePlaylistEntry = (
+  id: string,
+  position: number,
+  choice: { itemId?: string; leftOut?: boolean },
+) =>
+  request<PlaylistImportEntry>(
+    'PUT',
+    `${playlistImportsPath}/${seg(id)}/entries/${position}`,
+    choice,
+  )
+
+export const savePlaylistImport = (id: string, name: string, follow: PlaylistFollow) =>
+  request<PlaylistImport>('POST', `${playlistImportsPath}/${seg(id)}/save`, { name, follow })
+
+export const followPlaylistImport = (id: string, follow: PlaylistFollow) =>
+  request<PlaylistImport>('PUT', `${playlistImportsPath}/${seg(id)}/follow`, { follow })
+
+export const syncPlaylistImport = (id: string) =>
+  request<PlaylistImport>('POST', `${playlistImportsPath}/${seg(id)}/sync`)
+
 /** The kinds of notification targets. */
 export type NotificationKind =
   'webhook' | 'jellyfin' | 'discord' | 'ntfy' | 'email' | 'telegram' | 'gotify' | 'pushover'
@@ -4789,6 +5013,7 @@ export type ServerSecretName =
   | 'lastFmSecret'
   | 'aniListClientSecret'
   | 'myAnimeListClientSecret'
+  | 'spotifyClientSecret'
   | 'metricsToken'
   | 'updateToolToken'
   | 'speechKey'
@@ -6439,7 +6664,8 @@ export type UnreadableSecret = {
     | 'torrentWireGuard'
     | 'backupPassphrase'
     | null
-  service: TrackingServiceName | null
+  /** A tracking connection's token, or a Spotify connection's, of `user`. */
+  service: TrackingServiceName | 'spotify' | null
   app: AppKind | null
   target: string | null
   user: string | null
@@ -7442,6 +7668,8 @@ export const queryKeys = {
   ownMoonfinPin: ['moonfin-pin', 'own'] as const,
   userMoonfinPin: (id: string) => ['moonfin-pin', 'user', id] as const,
   tracking: ['account', 'tracking'] as const,
+  ownPlaylistImports: ['account', 'playlist-imports'] as const,
+  playlistImport: (id: string) => ['account', 'playlist-imports', id] as const,
   users: ['users'] as const,
   /** Prefix of every group query: invalidating it refreshes the list and each group. */
   groups: ['groups'] as const,

@@ -691,6 +691,7 @@ const system = {
         lastFmSecret: 'Last.fm shared secret',
         aniListClientSecret: 'AniList client secret',
         myAnimeListClientSecret: 'MyAnimeList client secret',
+        spotifyClientSecret: 'Spotify client secret',
         smtpPassword: 'SMTP password',
         backupPassphrase: 'Backup passphrase',
         torrentProxyPassword: 'Torrents’ SOCKS5 proxy password',
