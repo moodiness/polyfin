@@ -1503,6 +1503,22 @@ export const settingEntries: readonly SettingEntry[] = [
     help: (t) => tr(t).lastFmSecretHelp,
     keywords: ['Last.fm', 'scrobble'],
   },
+  {
+    section: 'tracking',
+    anchor: 'spotify-client-id',
+    setting: 'spotifyClientId',
+    label: (t) => tr(t).spotifyClientId,
+    help: (t) => `${tr(t).spotifyClientIdHelp} ${tr(t).spotifySetup} ${tr(t).spotifyTerms}`,
+    keywords: ['Spotify', 'playlist'],
+    codes: ['invalid_spotify_app'],
+  },
+  {
+    section: 'tracking',
+    anchor: 'spotify-client-secret',
+    label: (t) => tr(t).spotifyClientSecret,
+    help: (t) => tr(t).spotifyClientSecretHelp,
+    keywords: ['Spotify', 'playlist'],
+  },
   // Live TV
   {
     section: 'live-tv',

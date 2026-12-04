@@ -147,6 +147,11 @@ export const router = createBrowserRouter(
                   path: 'me/account/myanimelist',
                   lazy: page(() => import('@/features/account/MyAnimeListReturn')),
                 },
+                // Where Spotify sends the browser back once the user allowed Polyfin.
+                {
+                  path: 'me/account/spotify',
+                  lazy: page(() => import('@/features/account/SpotifyReturn')),
+                },
                 {
                   path: 'me/sources',
                   lazy: page(() => import('@/features/sources/MySourcesRoute')),

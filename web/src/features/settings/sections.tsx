@@ -74,12 +74,12 @@ const traktRedirectUri = 'http://localhost'
 const aniListPinUri = 'https://anilist.co/api/v2/oauth/pin'
 
 /**
- * The page of the admin app MyAnimeList sends users' browsers back to, at the server's public
- * address, else at the address the app is used at.
+ * The page of the admin app a service (MyAnimeList, Spotify) sends users' browsers back to, at the
+ * server's public address, else at the address the app is used at.
  */
-function myAnimeListRedirect(publicAddress: string): string {
+function returnAddress(publicAddress: string, page: 'myanimelist' | 'spotify'): string {
   const base = publicAddress.trim().replace(/\/+$/, '') || window.location.origin
-  return `${base}/admin/me/account/myanimelist`
+  return `${base}/admin/me/account/${page}`
 }
 
 /** An address to copy into a service's app. */
@@ -1713,7 +1713,7 @@ function Tracking({ form, update, error, saved }: SectionFormApi) {
       </SettingsGroup>
       <SettingsGroup title="MyAnimeList">
         <TextRow anchor="myanimelist-setup" text={s.myAnimeListSetup}>
-          <Address label={s.redirectUri} value={myAnimeListRedirect(form.publicAddress)} />
+          <Address label={s.redirectUri} value={returnAddress(form.publicAddress, 'myanimelist')} />
           <p className="mt-1 text-small text-ink-3">{s.myAnimeListRedirectHelp}</p>
         </TextRow>
         <SettingRow
@@ -1760,6 +1760,34 @@ function Tracking({ form, update, error, saved }: SectionFormApi) {
           value={form.lastFmSecret}
           onValue={(lastFmSecret) => update({ lastFmSecret })}
           reveal={() => revealServerSecret('lastFmSecret')}
+        />
+      </SettingsGroup>
+      <SettingsGroup title="Spotify">
+        <TextRow anchor="spotify-setup" text={s.spotifySetup}>
+          <Address label={s.redirectUri} value={returnAddress(form.publicAddress, 'spotify')} />
+          <p className="mt-1 text-small text-ink-3">{s.spotifyRedirectHelp}</p>
+          <p className="mt-2 text-small text-ink-3">{s.spotifyTerms}</p>
+        </TextRow>
+        <SettingRow
+          kind="text"
+          anchor="spotify-client-id"
+          label={s.spotifyClientId}
+          help={s.spotifyClientIdHelp}
+          error={error('spotify-client-id')}
+          value={form.spotifyClientId}
+          onChange={(spotifyClientId) => update({ spotifyClientId })}
+          mono
+          saved={saved.spotifyClientId}
+        />
+        <SettingRow
+          kind="secret"
+          anchor="spotify-client-secret"
+          label={s.spotifyClientSecret}
+          help={s.spotifyClientSecretHelp}
+          saved={form.spotifyClientSecretSet}
+          value={form.spotifyClientSecret}
+          onValue={(spotifyClientSecret) => update({ spotifyClientSecret })}
+          reveal={() => revealServerSecret('spotifyClientSecret')}
         />
       </SettingsGroup>
     </>

@@ -708,6 +708,7 @@ const system: typeof en = {
         lastFmSecret: 'Segredo compartilhado do Last.fm',
         aniListClientSecret: 'Client secret do AniList',
         myAnimeListClientSecret: 'Client secret do MyAnimeList',
+        spotifyClientSecret: 'Client secret do Spotify',
         smtpPassword: 'Senha SMTP',
         backupPassphrase: 'Frase secreta dos backups',
         torrentProxyPassword: 'Senha do proxy SOCKS5 dos torrents',

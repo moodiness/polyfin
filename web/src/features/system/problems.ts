@@ -70,7 +70,7 @@ export function unreadableName(t: Messages, secret: UnreadableSecret): string {
   return text.connectionOf(serviceNames[secret.service ?? 'trakt'], secret.user ?? '')
 }
 
-/** The tracking services by their names. */
+/** The tracking services, and Spotify whose connections import playlists, by their names. */
 const serviceNames = {
   trakt: 'Trakt',
   simkl: 'Simkl',
@@ -80,6 +80,7 @@ const serviceNames = {
   myanimelist: 'MyAnimeList',
   lastfm: 'Last.fm',
   listenbrainz: 'ListenBrainz',
+  spotify: 'Spotify',
 }
 
 /** The reasons a torrent's peers did not connect, in the order Health tells them. */
