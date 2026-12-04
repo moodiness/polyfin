@@ -497,6 +497,9 @@ func (f *file) analysis(tracks []track) media.Analysis {
 		stream := media.Stream{Index: t.Index, Type: t.Kind, Codec: codecName(t.Codec), Profile: t.Profile, Bitrate: t.Bitrate,
 			Language: t.Language, Title: t.Title, Default: t.Default, Forced: t.Forced, HearingImpaired: t.HearingImpaired,
 			BitDepth: t.BitDepth}
+		// A subtitle track titled forced or SDH counts as one, as in an
+		// analysis (see media.Stream.ReadTitle).
+		stream.ReadTitle()
 		switch t.Kind {
 		case "video":
 			stream.AttachedPicture = pictureCodecs[stream.Codec]

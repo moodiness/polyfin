@@ -552,6 +552,7 @@ func parse(data []byte) (Analysis, error) {
 			// Matroska keeps track statistics in tags written by mkvmerge.
 			stream.Bitrate = integer(tag(s.Tags, "BPS"))
 		}
+		stream.ReadTitle()
 		if stream.Type == "video" && stream.BitDepth == 0 {
 			stream.BitDepth = pixelBitDepth(stream.PixelFormat)
 		}
