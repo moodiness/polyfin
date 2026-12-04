@@ -489,7 +489,8 @@ Similar titles keep the type of the title open:
 | Album | Albums of your music libraries that share one of its genres |
 
 - A catalog of a title's type can list other types too, as list addons do. Those titles are left out: a series never lists a movie, a Live TV channel or a channel of videos as similar.
-- They are ranked by shared genres, directors and actors, and release year.
+- They are ranked by shared genres, directors and actors, and release year, with Jellyfin's weights: 50 per shared director, 15 per shared actor, up to 5 for a release year less than five years apart.
+- **Rare genres count more:** a shared genre weighs by how rare it is among the candidates, the titles the catalogs gave or, for an album, the albums sharing one of its genres, as a search engine weighs a rare word. A genre all of them have, as the one their catalogs were narrowed to, weighs 10, Jellyfin's weight for every shared genre. One that a fraction f of them have weighs 10 × (1 + ln(1/f)), at most 30, below a shared director: a third of them, 21; a tenth or fewer, 30. Of two dramas that each share two genres with a musical drama, the one sharing its music, which few dramas have, comes before the one sharing comedy, which many have.
 - The title itself, and titles you played, are left out.
 - A title without genres has none. Only local music folders give albums genres, from their tags: music addons give none.
 - Other items have none: episodes, Live TV channels and programmes, artists, songs and playlists.

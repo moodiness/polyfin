@@ -3,6 +3,7 @@ package library
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 	"strings"
 
@@ -25,8 +26,9 @@ const similarSources = 8
 // title's genres it offers, those of the user's libraries first, then the
 // other catalogs of the user's addons. A catalog of the title's type may
 // list titles of other types, a list addon's movies, series and channels:
-// those are no candidates. They are ranked with Jellyfin's weights (see
-// similarity); candidates that rank equal keep the catalogs' order. Other
+// those are no candidates. They are ranked with Jellyfin's weights, a
+// shared genre weighing more the rarer it is among them (see similarity);
+// candidates that rank equal keep the catalogs' order. Other
 // items, and titles without genres, have no similar titles.
 func (s *Service) Similar(ctx context.Context, user accounts.User, id accounts.ID, count int) ([]Item, error) {
 	v, err := s.view(ctx, user)
@@ -66,7 +68,7 @@ func (s *Service) Similar(ctx context.Context, user accounts.User, id accounts.I
 	type candidate struct {
 		item   Item
 		record record
-		score  int
+		score  float64
 	}
 	var candidates []candidate
 	seen := map[accounts.ID]bool{}
@@ -92,11 +94,15 @@ func (s *Service) Similar(ctx context.Context, user accounts.User, id accounts.I
 			// Like a search result, the title keeps the folder it was last
 			// listed in.
 			r.Parent = nil
-			candidates = append(candidates, candidate{item, r, similarity(title, item)})
+			candidates = append(candidates, candidate{item: item, record: r})
 		}
 		if !added {
 			break
 		}
+	}
+	genres := genreScores(title, len(candidates), func(i int) []string { return candidates[i].item.Genres })
+	for i := range candidates {
+		candidates[i].score = similarity(title, candidates[i].item, genres[i])
 	}
 	slices.SortStableFunc(candidates, func(a, b candidate) int { return cmp.Compare(b.score, a.score) })
 	candidates = candidates[:min(count, len(candidates))]
@@ -111,7 +117,8 @@ func (s *Service) Similar(ctx context.Context, user accounts.User, id accounts.I
 
 // similarAlbums lists up to count albums of the user's music libraries that
 // share a genre with album, closest first (see similarity), as Jellyfin
-// lists an album's similar albums by its genres. Only local music folders'
+// lists an album's similar albums by its genres, a shared genre weighing
+// more the rarer it is among those albums. Only local music folders'
 // albums have genres, addons telling none. Only the libraries' rows are
 // read, and the albums their items name, no album page (see
 // MusicQuery.Shallow). Albums that rank equal keep the libraries' order.
@@ -122,7 +129,7 @@ func (s *Service) similarAlbums(ctx context.Context, user accounts.User, album I
 	}
 	type candidate struct {
 		item  Item
-		score int
+		score float64
 	}
 	var candidates []candidate
 	seen := map[accounts.ID]bool{album.ID: true}
@@ -131,7 +138,11 @@ func (s *Service) similarAlbums(ctx context.Context, user accounts.User, album I
 			continue
 		}
 		seen[item.ID] = true
-		candidates = append(candidates, candidate{item, similarity(album, item)})
+		candidates = append(candidates, candidate{item: item})
+	}
+	genres := genreScores(album, len(candidates), func(i int) []string { return candidates[i].item.Genres })
+	for i := range candidates {
+		candidates[i].score = similarity(album, candidates[i].item, genres[i])
 	}
 	slices.SortStableFunc(candidates, func(a, b candidate) int { return cmp.Compare(b.score, a.score) })
 	items := make([]Item, 0, min(count, len(candidates)))
@@ -207,23 +218,77 @@ func sameTitle(title, candidate Item) bool {
 }
 
 // similarity scores how close a candidate is to a title, with the weights
-// of Jellyfin's own similar titles: 10 per shared genre, 50 per shared
-// director and 15 per shared actor. Release years five years apart or less
-// add up to 5 more, the closer the more.
-func similarity(title, candidate Item) int {
-	score := 10 * sharedGenres(title, candidate)
-	weights := map[string]int{"Director": 50, "Actor": 15}
+// of Jellyfin's own similar titles: genres, the weight of the genres they
+// share (see genreScores), 50 per shared director and 15 per shared actor.
+// Release years five years apart or less add up to 5 more, the closer the
+// more.
+func similarity(title, candidate Item, genres float64) float64 {
+	score := genres
 	for _, person := range candidate.People {
-		if weight := weights[person.Type]; weight > 0 &&
-			slices.ContainsFunc(title.People, func(other Person) bool { return other.ID == person.ID && other.Type == person.Type }) {
+		var weight float64
+		switch person.Type {
+		case "Director":
+			weight = 50
+		case "Actor":
+			weight = 15
+		default:
+			continue
+		}
+		if slices.ContainsFunc(title.People, func(other Person) bool { return other.ID == person.ID && other.Type == person.Type }) {
 			score += weight
 		}
 	}
 	if title.ProductionYear > 0 && candidate.ProductionYear > 0 {
 		gap := title.ProductionYear - candidate.ProductionYear
-		score += max(0, 5-max(gap, -gap))
+		score += float64(max(0, 5-max(gap, -gap)))
 	}
 	return score
+}
+
+// genreWeight is what a genre every candidate has weighs, Jellyfin's flat
+// weight of a shared genre; maxGenreWeight bounds a rare genre's weight,
+// below the 50 of a shared director.
+const genreWeight, maxGenreWeight = 10.0, 30.0
+
+// genreScores weighs, for each of n candidates whose genres genresOf
+// gives, the genres it shares with title, whatever their case: each genre
+// by its rarity among the candidates, as a search engine weighs a word by
+// its inverse document frequency. A genre a fraction f of the candidates
+// has weighs genreWeight × (1 + ln(1/f)), at most maxGenreWeight: one all
+// of them share, as the genre their catalogs were narrowed to, weighs 10
+// as in Jellyfin, one a third of them share 21, one a tenth of them share
+// 33, held to 30. Sharing a niche genre thus counts more than sharing a
+// common one. Only the title's first 64 genres count.
+func genreScores(title Item, n int, genresOf func(i int) []string) []float64 {
+	genres := title.Genres[:min(len(title.Genres), 64)]
+	shared := make([]uint64, n)
+	holders := make([]int, len(genres))
+	for i := range n {
+		candidate := genresOf(i)
+		for j, genre := range genres {
+			// A genre the title names twice counts once.
+			if shared[i]&(1<<j) == 0 && !slices.ContainsFunc(genres[:j], func(earlier string) bool { return strings.EqualFold(earlier, genre) }) &&
+				slices.ContainsFunc(candidate, func(other string) bool { return strings.EqualFold(other, genre) }) {
+				shared[i] |= 1 << j
+				holders[j]++
+			}
+		}
+	}
+	weights := make([]float64, len(genres))
+	for j, held := range holders {
+		if held > 0 {
+			weights[j] = min(maxGenreWeight, genreWeight*(1+math.Log(float64(n)/float64(held))))
+		}
+	}
+	scores := make([]float64, n)
+	for i, bits := range shared {
+		for j, weight := range weights {
+			if bits&(1<<j) != 0 {
+				scores[i] += weight
+			}
+		}
+	}
+	return scores
 }
 
 // sharedGenres counts the genres of candidate that title has too, whatever
