@@ -1761,9 +1761,10 @@ type Settings struct {
 	SpeechModel string
 	SpeechJobs  int
 	// StremioAddon lets the users allowed to give Stremio and Nuvio apps an
-	// addon of their titles of Polyfin's own sources, their recordings and
-	// their Live TV channels (see AppLink). Off, no link is made and every
-	// link is refused, without being deleted.
+	// addon of what their Jellyfin apps show: the titles of their
+	// libraries, their recordings and their Live TV channels (see
+	// AppLink). Off, no link is made and every link is refused, without
+	// being deleted.
 	StremioAddon bool
 	// SubsonicApps opens the Subsonic API to the users allowed to make app
 	// passwords for Subsonic music apps (see AppLink). Off, no app

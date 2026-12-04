@@ -418,19 +418,19 @@ type dlnaChosen struct {
 }
 
 // onlyVersion names the one version a play plays, among versions, the
-// versions it is offered from: a Stremio app's stream, among the
-// versions of Polyfin's own sources (see stremiooutput.go).
+// versions it is offered from: a Stremio app's stream, among the title's
+// versions the stream listing remembered (see stremiooutput.go).
 type onlyVersion struct {
 	versions []library.Version
 	version  accounts.ID
 }
 
 // onlyConversion reads the conversion of a play of one of only's
-// versions, as remuxFor does, for an app that offers Polyfin's own
-// versions alone: it lists no title subtitle file, as the decision
-// counted none, so no subtitle addon is asked while the app waits, and
-// a source that fails for good goes on from only's versions, never
-// another addon's.
+// versions, as remuxFor does, for an app that is offered only's versions:
+// it lists no title subtitle file, as the decision counted none, so no
+// subtitle addon is asked while the app waits, and a source that fails
+// for good goes on from only's versions, without listing the title's
+// versions again.
 func (h *Handler) onlyConversion(w http.ResponseWriter, r *http.Request, user accounts.User, item, version accounts.ID, session string, only *onlyVersion) (remuxRequest, bool) {
 	req, ok := h.remuxFor(w, r, user, item, version, session, &titleSubtitles{})
 	if ok {

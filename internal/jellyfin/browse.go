@@ -439,7 +439,7 @@ func (h *Handler) userViews(r *http.Request, user accounts.User, includeHidden b
 	if err != nil {
 		return nil, err
 	}
-	return arrangeViews(items, configuration, includeHidden), nil
+	return arrangeViews(items, func(view BaseItemDto) string { return view.Id }, configuration, includeHidden), nil
 }
 
 // serverOrderedViews describes every view user sees, hidden ones included,

@@ -320,17 +320,17 @@ func jsonGUIDs(raw json.RawMessage) ([]string, string) {
 // as Jellyfin does: the ones left out of My Media are hidden unless
 // includeHidden asks for them (the settings screen lists them all), and the
 // ones the user ordered come first, in that order, the others after them in
-// their usual order.
-func arrangeViews(views []BaseItemDto, configuration UserConfiguration, includeHidden bool) []BaseItemDto {
+// their usual order. id names a view as the settings do.
+func arrangeViews[T any](views []T, id func(T) string, configuration UserConfiguration, includeHidden bool) []T {
 	if !includeHidden {
-		views = slices.DeleteFunc(views, func(view BaseItemDto) bool { return slices.Contains(configuration.MyMediaExcludes, view.Id) })
+		views = slices.DeleteFunc(views, func(view T) bool { return slices.Contains(configuration.MyMediaExcludes, id(view)) })
 	}
-	position := func(view BaseItemDto) int {
-		if i := slices.Index(configuration.OrderedViews, view.Id); i >= 0 {
+	position := func(view T) int {
+		if i := slices.Index(configuration.OrderedViews, id(view)); i >= 0 {
 			return i
 		}
 		return len(configuration.OrderedViews)
 	}
-	slices.SortStableFunc(views, func(a, b BaseItemDto) int { return cmp.Compare(position(a), position(b)) })
+	slices.SortStableFunc(views, func(a, b T) int { return cmp.Compare(position(a), position(b)) })
 	return views
 }
