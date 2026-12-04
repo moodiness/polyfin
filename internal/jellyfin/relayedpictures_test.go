@@ -9,6 +9,7 @@ import (
 	"image/gif"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -232,6 +233,43 @@ func TestArtworkThatIsNoPictureIsNotRelayed(t *testing.T) {
 		refused(t, s.url+"/Polyfin/BoxSets/10/Images/Primary", nil)
 		refused(t, s.url+"/Polyfin/BoxSets/10/Images/Primary", http.Header{"Authorization": {app("tv", token)}})
 	})
+}
+
+// An image's tag only names which image is asked for: an address given as
+// the tag is never fetched. Asked without credentials, with tag or Tag,
+// an unknown item's image is not found, and a title's is its own poster,
+// never the page at that address, whose server is never asked.
+func TestAnImageTagIsNeverFetched(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html><html><body><script>document.title = 'ran'</script></body></html>"))
+	}))
+	t.Cleanup(page.Close)
+	poster := pngOf(t, 20, 30)
+	host := newPictureHost(t, map[string]servedPicture{"poster": {"image/png", poster}})
+	s := newTestServer(t, 10)
+	s.user("admin", func(c *accounts.UserChanges) { c.IsAdministrator = new(true) })
+	movie := host.movies(t, s, s.signIn("admin", "tv"))["poster"]
+	if movie == "" {
+		t.Fatal("the movie is not listed")
+	}
+	tag := url.QueryEscape(page.URL + "/p.html")
+	for _, name := range []string{"tag", "Tag"} {
+		response, body := fetchURL(t, s.url+"/Items/"+strings.Repeat("5e", 16)+"/Images/Primary?"+name+"="+tag, nil)
+		if response.StatusCode != http.StatusNotFound || body != "" {
+			t.Errorf("an unknown item, by %s: %d %q %q", name, response.StatusCode, response.Header.Get("Content-Type"), body)
+		}
+		response, body = fetchURL(t, s.url+"/Items/"+movie+"/Images/Primary?"+name+"="+tag, nil)
+		if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "image/png" || body != string(poster) {
+			t.Errorf("the movie, by %s: %d %q, %d bytes, want its poster", name, response.StatusCode, response.Header.Get("Content-Type"), len(body))
+		}
+	}
+	if got := hits.Load(); got != 0 {
+		t.Errorf("the address given as the tag was asked %d times", got)
+	}
 }
 
 // An SVG image kept on disk before only pictures were, with the type its
