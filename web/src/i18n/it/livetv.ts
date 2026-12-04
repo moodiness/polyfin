@@ -186,6 +186,11 @@ const livetv: typeof en = {
       'Disattivato: le applicazioni elencano solo i canali di un gruppo. I canali delle origini proprie degli utenti sono sempre elencati.',
     ungroupedListed: 'I canali senza gruppo sono elencati.',
     ungroupedLeftOut: 'I canali senza gruppo sono nascosti nelle applicazioni.',
+    links: 'Collega i canali automaticamente',
+    linksHelp:
+      'I canali con lo stesso ID della guida di origini IPTV diverse diventano uno, riprodotto dall’origine successiva quando una non funziona. Un collegamento fatto a mano nell’editor di un canale prevale sempre.',
+    linkModes: { off: 'Disattivato', group: 'In ogni gruppo', all: 'Tra le origini' },
+    linksSaved: 'Collegamenti automatici salvati.',
     back: 'TV in diretta',
     newTitle: 'Nuovo gruppo di canali',
     lede: 'Il gruppo contiene i canali che le sue regole trovano tra quelli delle origini IPTV attive del server. Le applicazioni lo elencano prima delle categorie delle origini.',

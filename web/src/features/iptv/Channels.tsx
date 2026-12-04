@@ -502,6 +502,11 @@ function ChannelRow({
               <span className="figures">{channel.number}</span> ·{' '}
             </span>
           )}
+          {channel.link && (
+            <span className="md:hidden">
+              {text.linked(channel.link.position, channel.link.size)} ·{' '}
+            </span>
+          )}
           {channel.category.name || t.lineup.exclusions.noGroup}
           {channel.enabled && channel.shown && (!channel.showInApps || channel.inNoGroup) && (
             <span className="text-warn md:hidden">
@@ -547,6 +552,17 @@ function ChannelRow({
         )}
         {noGuide && <Badge>{text.unmapped}</Badge>}
         {channel.mapping?.manual && <Badge tone="accent">{text.manual}</Badge>}
+        {channel.link && (
+          <Tooltip content={channel.link.automatic ? text.linkedAutomatic : text.linkedHelp}>
+            <span tabIndex={0} className="rounded-full focus-lit">
+              <Badge tone="accent">
+                <span className="figures">
+                  {text.linked(channel.link.position, channel.link.size)}
+                </span>
+              </Badge>
+            </span>
+          </Tooltip>
+        )}
         {channel.archiveDays > 0 && (
           <Tooltip content={text.archiveHelp}>
             <span tabIndex={0} className="rounded-full focus-lit">

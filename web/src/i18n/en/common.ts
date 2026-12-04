@@ -220,6 +220,10 @@ const common = {
       'A channel group’s first number must be a whole number from 1 to 99,999, or empty.',
     invalid_rule: 'A rule cannot be used: see the message under it, then save again.',
     too_many_rules: 'A channel group has at most 30 rules.',
+    invalid_link:
+      'A link holds 1 to 10 channels of the server’s IPTV sources that still exist, the channel edited among them.',
+    link_same_source:
+      'A link holds one channel of each source at most. Remove the other one first.',
     invalid_image: 'Choose a JPEG, PNG or WebP image of at most 10 MB.',
     invalid_image_url: 'Enter an image address starting with https:// or http://.',
     image_unreachable:

@@ -186,6 +186,11 @@ const livetv: typeof en = {
       'Desativado: os aplicativos listam só os canais de um grupo. Os canais das fontes próprias dos usuários são sempre listados.',
     ungroupedListed: 'Os canais sem grupo são listados.',
     ungroupedLeftOut: 'Os canais sem grupo ficam ocultos nos aplicativos.',
+    links: 'Vincular canais automaticamente',
+    linksHelp:
+      'Canais com o mesmo ID do guia de fontes IPTV diferentes viram um só, reproduzido pela fonte seguinte quando uma falha. Um vínculo feito à mão no editor de um canal sempre prevalece.',
+    linkModes: { off: 'Desativado', group: 'Dentro de cada grupo', all: 'Entre fontes' },
+    linksSaved: 'Vínculos automáticos salvos.',
     back: 'TV ao vivo',
     newTitle: 'Novo grupo de canais',
     lede: 'O grupo contém os canais que suas regras encontram entre os das fontes IPTV ativadas do servidor. Os aplicativos o listam antes das categorias das fontes.',

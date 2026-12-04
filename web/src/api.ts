@@ -1850,6 +1850,8 @@ export type LineupChannel = {
   groups: string[]
   /** A channel of the server's that no group holds while the channels of no group are left out of apps. */
   inNoGroup: boolean
+  /** The channel's place in a link of channels of several sources; null in none. */
+  link: { position: number; size: number; automatic: boolean } | null
 }
 
 export type ChannelFilters = {
@@ -5845,6 +5847,8 @@ export type ChannelGroups = {
   items: ChannelGroup[]
   /** Whether apps list the channels of the server's sources that no group holds. */
   ungroupedListed: boolean
+  /** How Polyfin links the channels of the same guide id on its own. */
+  automaticLinks: AutomaticLinks
 }
 
 export type GroupPreviewChannel = {
@@ -5886,6 +5890,11 @@ export const orderChannelGroups = (ids: string[]) =>
 
 export const setUngroupedChannels = (listed: boolean) =>
   request<void>('PUT', '/live-tv/channel-groups/ungrouped', { listed })
+
+export type AutomaticLinks = 'off' | 'group' | 'all'
+
+export const setAutomaticLinks = (mode: AutomaticLinks) =>
+  request<void>('PUT', '/live-tv/channel-links/automatic', { mode })
 
 /** Counts and lists what a draft's rules match: its name and first number change nothing. */
 export const previewChannelGroup = (
@@ -5930,6 +5939,71 @@ export const retryChannelStreams = (scope: Scope, id: string, channelId: string)
     'POST',
     `${sourcePath(scope, id)}/channels/${seg(channelId)}/streams/retry`,
   )
+
+export type ChannelLinkMember = {
+  sourceId: string
+  sourceName: string
+  channelId: string
+  name: string
+  number: string
+  /** The channel and its source are on: it plays the link. */
+  present: boolean
+  /** Held back after it failed, until then. */
+  heldUntil: string | null
+  /** Its source's connections or tuners are all in use. */
+  noTuner: boolean
+}
+
+/** A channel's link: its channels in order, the channel among them, alone in none. */
+export type ChannelLinks = {
+  mode: AutomaticLinks
+  /** Polyfin made the link. */
+  automatic: boolean
+  /** An administrator made it. */
+  manual: boolean
+  members: ChannelLinkMember[]
+}
+
+export type ChannelLinkCandidate = {
+  sourceId: string
+  sourceName: string
+  channelId: string
+  name: string
+  number: string
+  guideId: string
+}
+
+const linksPath = (id: string, channelId: string) =>
+  `${sourcePath('shared', id)}/channels/${seg(channelId)}/links`
+
+export const fetchChannelLinks = (id: string, channelId: string, signal?: AbortSignal) =>
+  request<ChannelLinks>('GET', linksPath(id, channelId), undefined, signal)
+
+/** Links the channel to others, in order, the channel among them; alone, it is kept out of automatic links. */
+export const saveChannelLinks = (id: string, channelId: string, channels: string[]) =>
+  request<ChannelLinks>('PUT', linksPath(id, channelId), { channels })
+
+/** Undoes the link made by hand: the channel is linked automatically again. */
+export const resetChannelLinks = (id: string, channelId: string) =>
+  request<ChannelLinks>('DELETE', linksPath(id, channelId))
+
+/** The channels of other sources whose name or guide id holds q; empty, those of the channel's guide id. */
+export const searchChannelLinks = (
+  id: string,
+  channelId: string,
+  q: string,
+  signal?: AbortSignal,
+) =>
+  request<{ items: ChannelLinkCandidate[] }>(
+    'GET',
+    `${linksPath(id, channelId)}/candidates?${new URLSearchParams({ q })}`,
+    undefined,
+    signal,
+  )
+
+/** Tries a channel of the link now: '' when it answered with a live stream, else how it failed. */
+export const testChannelLink = (id: string, channelId: string, memberId: string) =>
+  request<{ failure: string }>('POST', `${linksPath(id, channelId)}/${seg(memberId)}/test`)
 
 export const deleteChannelStream = (
   scope: Scope,

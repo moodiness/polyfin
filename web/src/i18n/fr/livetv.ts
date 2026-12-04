@@ -186,6 +186,11 @@ const livetv: typeof en = {
       'Désactivé\u202f: les applis ne listent que les chaînes d’un groupe. Les chaînes des sources propres aux utilisateurs sont toujours listées.',
     ungroupedListed: 'Les chaînes sans groupe sont listées.',
     ungroupedLeftOut: 'Les chaînes sans groupe sont masquées dans les applis.',
+    links: 'Lier les chaînes automatiquement',
+    linksHelp:
+      'Les chaînes du même identifiant de guide venant de sources IPTV différentes n’en font qu’une, lue depuis la source suivante quand l’une échoue. Un lien fait à la main dans l’éditeur d’une chaîne l’emporte toujours.',
+    linkModes: { off: 'Désactivé', group: 'Dans chaque groupe', all: 'Entre les sources' },
+    linksSaved: 'Liens automatiques enregistrés.',
     back: 'TV en direct',
     newTitle: 'Nouveau groupe de chaînes',
     lede: 'Le groupe contient les chaînes que ses règles retiennent parmi celles des sources IPTV activées du serveur. Les applis le listent avant les catégories des sources.',

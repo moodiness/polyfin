@@ -13,9 +13,11 @@ import {
   queryClient,
   queryKeys,
   saveChannelGroup,
+  setAutomaticLinks,
   setUngroupedChannels,
   showChannelGroupInApps,
   type ChannelGroup,
+  type AutomaticLinks,
   type ChannelGroupDraft,
   type ChannelGroups as Groups,
   type GroupChannelOrder,
@@ -104,6 +106,17 @@ export function ChannelGroups() {
     },
     onError: (error) => toast(errorMessage(t, error), { tone: 'danger' }),
   })
+  const automatic = useMutation({
+    mutationFn: (mode: AutomaticLinks) => setAutomaticLinks(mode),
+    onSuccess: (_, mode) => {
+      queryClient.setQueryData<Groups>(queryKeys.channelGroups, (current) =>
+        current ? { ...current, automaticLinks: mode } : current,
+      )
+      void queryClient.invalidateQueries({ queryKey: ['lineup'] })
+      toast(text.linksSaved)
+    },
+    onError: (error) => toast(errorMessage(t, error), { tone: 'danger' }),
+  })
   const add = (
     <ButtonLink to={channelGroupPath('new')} icon={PlusIcon} size="sm">
       {text.add}
@@ -166,6 +179,18 @@ export function ChannelGroups() {
           checked={groups.data.ungroupedListed}
           disabled={ungrouped.isPending}
           onChange={(listed) => ungrouped.mutate(listed)}
+        />
+        <SettingRow
+          kind="choice"
+          label={text.links}
+          help={text.linksHelp}
+          value={groups.data.automaticLinks}
+          options={(['off', 'group', 'all'] as const).map((mode) => ({
+            value: mode,
+            label: text.linkModes[mode],
+          }))}
+          disabled={automatic.isPending}
+          onChange={(mode) => automatic.mutate(mode)}
         />
       </div>
     )

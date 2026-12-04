@@ -249,6 +249,10 @@ const common: typeof en = {
     invalid_rule:
       'Eine Regel ist nicht verwendbar: Sieh dir die Meldung darunter an und speichere dann erneut.',
     too_many_rules: 'Eine Kanalgruppe hat höchstens 30 Regeln.',
+    invalid_link:
+      'Eine Verknüpfung umfasst 1 bis 10 noch vorhandene Kanäle der IPTV-Quellen des Servers, darunter den bearbeiteten Kanal.',
+    link_same_source:
+      'Eine Verknüpfung umfasst höchstens einen Kanal je Quelle. Entferne zuerst den anderen.',
     invalid_image: 'Wähle ein JPEG-, PNG- oder WebP-Bild mit höchstens 10 MB.',
     invalid_image_url: 'Gib eine Bildadresse ein, die mit https:// oder http:// beginnt.',
     image_unreachable:
