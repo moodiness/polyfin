@@ -248,9 +248,11 @@ From its end the account is refused like a disabled one, but signs out less:
 |---|---|---|
 | Can sign in (Jellyfin apps, Silo's apps, Quick Connect with a Silo TV's code, admin app) | No | No |
 | Its devices and admin sessions | Signed out | Kept, but refused until the account comes back |
+| A video a Jellyfin app plays through Polyfin, or a download | Polyfin stops sending it within 15 seconds | Polyfin stops sending it within 15 seconds |
 | What the account has | Kept | Kept, its devices included |
 | Undo | Turn **Can sign in** back on | A later date, or **Never**: the account comes back as it was |
 
+- A video an app reads straight from its source, and a song, go on until the app asks Polyfin again, which refuses it. The app plays on what it already holds.
 - **Users** shows each end date, as "Ends on October 20, 2026", and **Ended** once passed, as does the user's page. An exact end shows its time too, in your browser's time zone, as "Ends on November 9, 2026 at 6:40 PM".
 - An hourly scheduled task logs each ended account once, within the hour, as "The account of sam ended" (see [Scheduled tasks](administration.md#scheduled-tasks)). Given a later end, it is logged again on reaching it.
 - Jellyfin apps see an ended account as disabled. Jellyfin has no end date: an app sending back the policy it read leaves **Can sign in** on, and only the admin app changes the date.
