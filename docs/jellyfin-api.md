@@ -312,28 +312,38 @@ Invite links create accounts; share links let a guest watch one title without on
 
 ### Playlists for IPTV apps in the admin API
 
-- `GET /admin/api/account/iptv-links` answers `allowed` (whether the user may make one now), `max` (20) and `links`; each link has `id`, `name`, `createdAt` and `lastUsedAt` (null before its first use).
-- `POST /admin/api/account/iptv-links` makes one from `name` (1 to 64 characters), and answers 201 with the link, its `token`, `playlistUrl` and `guideUrl` (null without a public address: the addresses are then `/iptv/<token>/playlist.m3u` and `/iptv/<token>/guide.xml`). Errors: 403 `app_links_off`, 409 `too_many_app_links`, 400 `invalid_app_link_name`.
-- `DELETE /admin/api/account/iptv-links/{id}` revokes one of the user's links: 204, or 404 `not_found`.
-- Administrators: `GET /admin/api/users/{id}/iptv-links` answers a user's links as above, and `DELETE /admin/api/iptv-links/{id}` revokes any user's link: 204, or 404 `not_found`.
-- Users and groups carry `iptvPlaylists`, and the settings `iptvPlaylists`.
+- `GET /admin/api/account/iptv-links` answers `allowed` (whether the user may make one now), `max` (20, for each kind) and `links`; each link has `id`, `kind` (`iptv`, a playlist link, or `xtream`, an Xtream sign-in), `name`, `createdAt` and `lastUsedAt` (null before its first use).
+- `POST /admin/api/account/iptv-links` makes one from `name` (1 to 64 characters) and `kind`, `iptv` when left out. A playlist link answers 201 with the link, its `token`, `playlistUrl` and `guideUrl` (null without a public address: the addresses are then `/iptv/<token>/playlist.m3u` and `/iptv/<token>/guide.xml`). An Xtream sign-in answers 201 with the link, its `userName`, its `password` and `serverUrl`, the public address (null without one: the server is then the address the admin app is open at). Errors: 403 `app_links_off`, 409 `too_many_app_links` (20 of that kind), 400 `invalid_app_link_name` or `invalid_app_link_kind`.
+- `DELETE /admin/api/account/iptv-links/{id}` revokes one of the user's links or sign-ins: 204, or 404 `not_found`.
+- Administrators: `GET /admin/api/users/{id}/iptv-links` answers a user's links and sign-ins as above, and `DELETE /admin/api/iptv-links/{id}` revokes any user's: 204, or 404 `not_found`.
+- Users and groups carry `iptvPlaylists`, and the settings `iptvPlaylists`: they allow both kinds.
 - The apps use `GET /iptv/{token}/playlist.m3u`, `GET /iptv/{token}/guide.xml`, `GET /iptv/{token}/guide.xml.gz` and `GET /iptv/{token}/channels/{id}.ts`. A link that does not exist answers 401, or 429 once its client is past its failures, while that client's valid links still open; one refused while the setting is off, the account ended, or outside the user's hours or network, 403. A stream ends within 15 seconds once its link is refused. The playlist and the guide answer 304 to their `ETag`, and to the `-gzip` `ETag` of their gzipped answer.
 
 ### Stremio addon in the admin API
 
-- `GET`, `POST /admin/api/account/stremio-links` and `DELETE /admin/api/account/stremio-links/{id}` list, make and revoke the user's links for Stremio apps as those of [IPTV apps](#playlists-for-iptv-apps-in-the-admin-api) do. A link made answers its `token`, `manifestUrl` and `installUrl`: the manifest's address and its `stremio://` address, both null without a public address, and `installUrl` null for an `http://` one. The admin app then shows `/stremio/<token>/manifest.json` at its own address.
-- Administrators: `GET /admin/api/users/{id}/stremio-links` and `DELETE /admin/api/stremio-links/{id}`. A link of the other kind is 404 `not_found` on each route.
+- `GET`, `POST /admin/api/account/stremio-links` and `DELETE /admin/api/account/stremio-links/{id}` list, make and revoke the user's links for Stremio apps as those of [IPTV apps](#playlists-for-iptv-apps-in-the-admin-api) do. Their `kind` is `stremio`, the one these routes take: another is 400 `invalid_app_link_kind`. A link made answers its `token`, `manifestUrl` and `installUrl`: the manifest's address and its `stremio://` address, both null without a public address, and `installUrl` null for an `http://` one. The admin app then shows `/stremio/<token>/manifest.json` at its own address.
+- Administrators: `GET /admin/api/users/{id}/stremio-links` and `DELETE /admin/api/stremio-links/{id}`. A link of another kind is 404 `not_found` on each route.
 - Users and groups carry `stremioAddon`, and the settings `stremioAddon`.
 - The apps use `GET /stremio/{token}/manifest.json`, `…/catalog/{type}/{id}.json` and `…/catalog/{type}/{id}/{extra}.json` (`search`, `skip`), `…/meta/{type}/{id}.json`, `…/stream/{type}/{id}.json`, as Stremio's addon protocol has them. A stream's address is `…/play/{item}/{version}` for a file played as it is, `…/hls/{item}/{version}/master.m3u8` for one converted over HLS, its media playlists and segments beside it, and `…/channels/{id}.ts` for a channel; the subtitle files beside a file are `…/subtitles/{item}/{version}/{id}.srt`. Catalogs are `polyfin-<library>`, `polyfin-recordings` and `polyfin-live`. A title Polyfin does not list for the user answers 404 to `meta`, and no stream. Past the user's playbacks at once, a stream answers 429. Every answer allows any origin, and `OPTIONS` answers 204. Links are refused as those of IPTV apps are.
 
 ### App passwords in the admin API
 
-- `GET /admin/api/account/app-passwords` answers `allowed` (whether the user may make one now), `max` (20) and `links`; each has `id`, `name`, `createdAt` and `lastUsedAt` (null before its first use).
-- `POST /admin/api/account/app-passwords` makes one from `name` (1 to 64 characters), and answers 201 with it, its `token` (the password), `userName` and `serverUrl` (null without a public address). Errors: 403 `app_links_off`, 409 `too_many_app_links`, 400 `invalid_app_link_name`.
+- `GET /admin/api/account/app-passwords` answers `allowed` (whether the user may make one now), `max` (20) and `links`; each has `id`, `kind` (`subsonic`), `name`, `createdAt` and `lastUsedAt` (null before its first use).
+- `POST /admin/api/account/app-passwords` makes one from `name` (1 to 64 characters), and answers 201 with it, its `token` (the password), `userName` and `serverUrl` (null without a public address). Errors: 403 `app_links_off`, 409 `too_many_app_links`, 400 `invalid_app_link_name`, or `invalid_app_link_kind` for a `kind` other than `subsonic`.
 - `DELETE /admin/api/account/app-passwords/{id}` revokes one of the user's: 204, or 404 `not_found`.
 - Administrators: `GET /admin/api/users/{id}/app-passwords` answers a user's as above, and `DELETE /admin/api/app-passwords/{id}` revokes any user's: 204, or 404 `not_found`. An IPTV link is not found by these routes, nor an app password by those of IPTV links.
 - Users and groups carry `subsonicApps`, and the settings `subsonicApps`. Activity entries are `AppPasswordCreated` and `AppPasswordRevoked`; an unreadable app password is of kind `appPasswords` in a restore plan, and has `appPassword` (its device) and `user` in **System › Health**.
 - The apps use the Subsonic API at `/rest/` (see [Music apps](subsonic-apps.md#api-details)).
+
+### The Xtream API
+
+See [Xtream sign-ins](live-tv.md#xtream-sign-ins). An Xtream sign-in's `username` and `password` go in the query (or the form of a POST) of `player_api.php`, `get.php` and `xmltv.php`, and in the path of the streams. They open these routes only; the Jellyfin API and the `/iptv/` routes answer 401 to them.
+
+- `GET /player_api.php` without `action` answers `user_info` (`auth` 1, `status` `Active`, `exp_date` the account's end or null, `active_cons`, `max_connections` the user's limit of playbacks at once, 0 for none, and `allowed_output_formats` `["ts"]`) and `server_info` (the host, port and scheme the app reached, and the time in UTC).
+- `action` is one of `get_live_categories`, `get_live_streams`, `get_vod_categories`, `get_vod_streams`, `get_vod_info` (`vod_id`), `get_series_categories`, `get_series`, `get_series_info` (`series_id`), `get_short_epg` and `get_simple_data_table` (`stream_id`, with `limit` for the first, 4 by default). The lists take `category_id`. An unknown action answers `[]`. Lists are written as they are read, an element at a time.
+- `GET /get.php` answers the playlist of the playlist links with `/live/` addresses, `GET /xmltv.php` their guide.
+- `GET /live/{user}/{password}/{n}.ts` plays a channel, `GET /movie/{user}/{password}/{n}.{ext}` a movie and `GET /series/{user}/{password}/{n}.{ext}` an episode, with byte ranges when the file is sent as it is. `{n}` is a number of the Xtream API's: one the user may not reach answers 404.
+- A user name and password that are no sign-in's answer 401, with `user_info.auth` 0 on `player_api.php`, or 429 once the client is past its failures; a sign-in refused while the setting is off, the account ended, or outside the user's hours or network, 403. A stream ends within 15 seconds once its sign-in is refused.
 
 ### Share button for apps
 

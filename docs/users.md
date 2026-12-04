@@ -28,7 +28,7 @@ The app the last activity came from follows the time, as in "Last activity: 3 mi
 | **Visible libraries** · **Blocked genres** · **Allowed hours** | What the user sees, and when | With **Save** |
 | **Live TV channels** | The channels the user sees | With **Save** |
 | **Shared links** | The share links the user made (see [Share links](invite-and-share-links.md#share-links)) | |
-| **IPTV apps** | The links the user gave IPTV apps, with **Revoke** (see [Playlists for IPTV apps](live-tv.md#playlists-for-iptv-apps)) | Revoking a link asks first |
+| **IPTV apps** | The playlist links and Xtream sign-ins the user gave IPTV apps, each with its kind and **Revoke** (see [Playlists for IPTV apps](live-tv.md#playlists-for-iptv-apps)) | Revoking a link asks first |
 | **Stremio apps** | The links the user gave Stremio and Nuvio apps, with **Revoke** (see [Stremio addon for apps](stremio-addon.md)) | Revoking a link asks first |
 | **Music apps** | The app passwords the user gave music apps, with **Revoke** (see [Music apps](subsonic-apps.md)) | Revoking a password asks first |
 | **Devices** | Signed-in devices | Signing out a device asks first |
