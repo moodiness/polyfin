@@ -919,9 +919,16 @@ const account: typeof en = {
     createdTitle: 'Enlace creado',
     createdNotice:
       'Instale esta extensión en la aplicación. Quien tenga su dirección puede explorar y reproducir sus títulos hasta que revoque el enlace. Cópiela ahora: solo se muestra esta vez.',
-    address: 'Dirección de la extensión',
+    address: 'Dirección de la extensión para las aplicaciones Stremio',
     copy: 'Copiar la dirección',
     install: 'Instalar en Stremio',
+    nuvioAddress: 'Dirección de la extensión para las aplicaciones Nuvio',
+    nuvioHelp:
+      'Las aplicaciones Nuvio instalan esta dirección: la misma extensión, sin las filas de colecciones que no pueden abrir.',
+    nuvioInstall: 'Instalar en Nuvio',
+    collectionsAddress: 'Colecciones para las aplicaciones Nuvio',
+    collectionsHelp:
+      'Las aplicaciones Nuvio muestran las colecciones que importan como filas de carpetas. Nuvio TV importa esta dirección; en Nuvio Mobile, ábrala en un navegador y pegue lo que muestra, lo que reemplaza las colecciones de la aplicación.',
     https:
       'Las aplicaciones Stremio solo instalan una extensión desde una dirección https://, salvo si funcionan en el propio equipo de este servidor. Pida a un administrador una dirección pública https://, o, en una aplicación del equipo de este servidor, use esta dirección con 127.0.0.1 como host.',
     copied: 'Dirección copiada.',

@@ -47,6 +47,13 @@ func TestStremioLinksAreMadeAndRevoked(t *testing.T) {
 		install != "stremio://media.example.org/stremio/"+token+"/manifest.json" {
 		t.Fatalf("the link made: %d %v", status, made)
 	}
+	// Nuvio apps install the addon at its address for them, and import its
+	// collections beside it.
+	if made["nuvioManifestUrl"] != "https://media.example.org/stremio/"+token+"/nuvio/manifest.json" ||
+		made["nuvioInstallUrl"] != "nuvio://media.example.org/stremio/"+token+"/nuvio/manifest.json" ||
+		made["nuvioCollectionsUrl"] != "https://media.example.org/stremio/"+token+"/nuvio-collections.json" {
+		t.Errorf("the link's addresses for Nuvio apps: %v", made)
+	}
 	if _, listed, _ := member.call(http.MethodGet, "/account/stremio-links", nil); listed["allowed"] != true || len(listed["links"].([]any)) != 1 {
 		t.Errorf("the member's links: %v", listed)
 	}
@@ -74,7 +81,8 @@ func TestStremioLinksAreMadeAndRevoked(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, made, _ = member.call(http.MethodPost, "/account/stremio-links", map[string]any{"name": "Tablet"})
-	if manifest, _ := made["manifestUrl"].(string); !strings.HasPrefix(manifest, "http://192.168.1.20:8096/stremio/") || made["installUrl"] != nil {
+	if manifest, _ := made["manifestUrl"].(string); !strings.HasPrefix(manifest, "http://192.168.1.20:8096/stremio/") || made["installUrl"] != nil ||
+		made["nuvioInstallUrl"] != nil {
 		t.Errorf("a link over http://: %v", made)
 	}
 }

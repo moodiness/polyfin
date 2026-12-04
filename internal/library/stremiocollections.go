@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -283,8 +284,11 @@ func kindsOf(movies, series bool) []Kind {
 }
 
 // AppCollection describes id, a collection of one of the user's
-// collection libraries as AppCollections lists it, with that library.
-// ErrNotFound reports any other item.
+// collection libraries as AppCollections lists it, with that library. Its
+// item takes from the collection's description what its listing lacks,
+// as its artwork does (see Artwork): its background and logo, which
+// collection catalogs rarely list, and its overview. ErrNotFound reports
+// any other item.
 func (s *Service) AppCollection(ctx context.Context, user accounts.User, id accounts.ID) (AppCollection, accounts.ID, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
@@ -302,12 +306,20 @@ func (s *Service) AppCollection(ctx context.Context, user accounts.User, id acco
 	if err != nil {
 		return AppCollection{}, accounts.ID{}, err
 	}
-	for _, c := range list {
-		if c.Item.ID == id {
-			return c, l.item.ID, nil
-		}
+	at := slices.IndexFunc(list, func(c AppCollection) bool { return c.Item.ID == id })
+	if at < 0 {
+		return AppCollection{}, accounts.ID{}, ErrNotFound
 	}
-	return AppCollection{}, accounts.ID{}, ErrNotFound
+	c := list[at]
+	// The listing described the collection just now: its description is
+	// kept, unless the addon did not give it in time.
+	if full, err := s.meta(describedOnly(ctx), l.addon, "collection", c.Item.StremioID); err == nil {
+		described := Item{ID: c.Item.ID, Kind: KindCollection}
+		s.fromMeta(&described, full, v.country)
+		c.Item.Images = withLocal(described.Images, c.Item.Images)
+		c.Item.Overview = cmp.Or(c.Item.Overview, described.Overview)
+	}
+	return c, l.item.ID, nil
 }
 
 // collectionLibraryOf finds the collection library of the user of v that

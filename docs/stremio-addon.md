@@ -18,12 +18,17 @@ Every stream plays through Polyfin, whichever source or addon lists it: the app 
 1. Turn on **Allow the Stremio addon for apps** in **Settings › Security**. It is off by default.
 2. Turn on **Can use the Stremio addon** in the **Access** section of a user's page, or of their group's, under **Users**. It is off by default for every user, administrators included.
 
-The user then opens **My account › Stremio apps**, chooses **Make a link** and names the device the app runs on. Polyfin shows the addon's address once, with **Install in Stremio** when the address is `https://`:
+The user then opens **My account › Stremio apps**, chooses **Make a link** and names the device the app runs on. Polyfin shows the link's addresses once, with **Install in Stremio** and **Install in Nuvio** when the address is `https://`:
 
 | Address | What it is |
 |---|---|
-| `/stremio/<link>/manifest.json` | The addon's address. Paste it in the app's addon search, or in **Add addon** of Nuvio. |
+| `/stremio/<link>/manifest.json` | The addon's address for Stremio apps. Paste it in the app's addon search. |
 | `stremio://…/manifest.json` | The same address, which opens a Stremio app on the device and offers to install the addon |
+| `/stremio/<link>/nuvio/manifest.json` | The addon's address for Nuvio apps: the same addon, without the rows of collections Nuvio apps cannot open (see [Collections](#collections)). Paste it in **Add addon** of Nuvio. |
+| `nuvio://…/nuvio/manifest.json` | The same address, which opens a Nuvio app on the device and offers to install the addon |
+| `/stremio/<link>/nuvio-collections.json` | The collections Nuvio apps import (see [Collections](#collections)) |
+
+Install the Nuvio address in Nuvio apps. No trait of their requests tells every Nuvio app from Stremio apps: Nuvio's desktop and iOS apps and its web apps for smart TVs ask as other apps and browsers do. Nuvio Mobile on Android and Nuvio TV on Android TV name themselves, so the Stremio address leaves the rows of collections out for them too. A link's Nuvio address is its address with `nuvio/` before `manifest.json`. Nuvio apps keep each address they install apart: in one that has the Stremio address installed, remove that addon, then install the Nuvio address.
 
 The address is at **Public address**, in **Settings › Notifications**, when it is set, else at the address the admin app is open at. The page lists the links, with when each was made and last used, and **Revoke**. An administrator sees and revokes a user's links in the **Stremio apps** section of the user's page, under **Users**.
 
@@ -56,7 +61,12 @@ A library of collections is a metadata addon's collection catalog, whose collect
 
 In Stremio apps:
 
-- **Board:** a row under the library's name lists its collections, with their names, descriptions and Polyfin's images. Opening one shows its description, with links to its **Movies** and **Series** in Discover, under **Titles**, and to the collections within it, under **Collections**. These words are in the user's language, as their libraries' types are (see [Language of generated names](getting-started.md#language-of-generated-names)): a French user sees **Séries** under **Titres**. The collections' names stay as the addon gives them, and a link opens the same page in every language. A collection has no stream.
+- **Board:** a row under the library's name lists its collections, with their names, descriptions and Polyfin's images. Opening one shows its page: its background, else that of its first title having one, its logo or name, how many movies and series it holds, its description, then its links:
+  - its first 12 movies and first 12 series, in its order, under **Movies** and **Series**, each opening the title's page;
+  - all of them in Discover, under **Browse**, as **Movies (124)** and **Series (37)**, with `+` after a count of titles still being read, or past 500; a type whose titles cannot be read now keeps its link, without a count;
+  - the collections within it, under **Collections**.
+
+  These words are in the user's language, as their libraries' types are (see [Language of generated names](getting-started.md#language-of-generated-names)): a French user sees **Séries (37)** under **Parcourir**. The names of the collections and titles stay as the addon gives them, and a link opens the same page in every language. A collection has no stream: beside its page, Stremio apps show an empty list of streams, saying no addon was asked for them, as no addon serves streams of collections.
 - **Discover:** a catalog of movies and one of series, under the library's name, list the titles of the collection chosen as their genre, those of the collections within it included, as the collection lists them in Jellyfin apps. A catalog is there only when one of the library's collections has titles of its type, and offers only those collections. Stremio apps show these catalogs in Discover only.
 
 Nuvio apps read no collection an addon serves. They show the collections their user made or imported, as rows of folders on their home screen, each folder showing addons' catalogs. The addon serves the user's libraries of collections for Nuvio to import, at the addon's address with `nuvio-collections.json` in place of `manifest.json`:
@@ -68,7 +78,7 @@ Nuvio apps read no collection an addon serves. They show the collections their u
 - **Nuvio TV:** import the address in the collections' **Import Collections**, with **From URL**. The collections join those the app holds, replacing those imported from the server before.
 - **Nuvio Mobile:** open the address in a browser, copy what it shows, and paste it in **Import Collections**. The import replaces every collection the app holds.
 
-The folders show the catalogs of the addon installed from the same link, which must be installed in the app. What Nuvio imports is a copy: import it again once the libraries or their collections changed. Nuvio Mobile also shows each library's row of collections on its home screen, as Stremio apps do; Nuvio TV leaves it off.
+The folders show the catalogs of the addon installed from the same link, which must be installed in the app. What Nuvio imports is a copy: import it again once the libraries or their collections changed. Nuvio apps show any catalog of the addon on their home screen, but cannot open a collection: the Nuvio address leaves the rows of collections out.
 
 ### Search
 
@@ -84,7 +94,7 @@ Descriptions are those Jellyfin apps get: the names, overviews, years, genres an
 
 A library of an addon's catalog is read as its Jellyfin listing reads it, from the same catalog pages Polyfin keeps: a page asks the addon for no more catalog pages than that listing would, and for none that Polyfin keeps. The first page, which Stremio apps load for every catalog at each start, does not read the catalog on in the background, as a home row does not. Titles that parental control, blocked genres or hidden titles leave out are left out before the titles are counted, so a page starts where the app asks. A search reads the first page of the catalog's own search, as Jellyfin searches do.
 
-A library of collections is read as its Jellyfin listing reads it, whole, up to 500 collections. The manifest and each page of the library's catalogs read the library's collections and the description of each collection, and of the collections within it, as a collection's Jellyfin page does, waiting 3 seconds at most in all, as a whole Jellyfin listing does: a collection listed or described later is in the row, but no genre offers it until a later manifest. Polyfin keeps the descriptions for the next ones. A collection offers only the types of titles the user may see in it. A collection's titles of a type are read as its Jellyfin listing narrowed to that type reads them, from the same catalog pages, its pages starting where the app asks.
+A library of collections is read as its Jellyfin listing reads it, whole, up to 500 collections. The manifest and each page of the library's catalogs read the library's collections and the description of each collection, and of the collections within it, as a collection's Jellyfin page does, waiting 3 seconds at most in all, as a whole Jellyfin listing does: a collection listed or described later is in the row, but no genre offers it until a later manifest. Polyfin keeps the descriptions for the next ones. A collection offers only the types of titles the user may see in it. A collection's titles of a type are read as its Jellyfin listing narrowed to that type reads them, from the same catalog pages, its pages starting where the app asks. A collection's page reads its titles of each type as its whole Jellyfin listing narrowed to that type does, up to 500 of each, waiting 3 seconds at most; what it did not wait for is read on in the background.
 
 Catalog pages rarely tell the titles' ratings and genres, so for a user under parental control or blocked genres, Polyfin looks them up in the titles' descriptions. A Jellyfin listing waits 3 seconds for them, and ends at the first title still looked up. A page for a Stremio app waits for every lookup it started, then reads on, 30 seconds at most. A page still short then, as with a metadata addon slow to describe many titles, ends the catalog in the app until it is opened again, once the ratings are known.
 
@@ -106,7 +116,7 @@ Every stream's address is Polyfin's, under the link. An app is never sent to a s
 - **Which way:** Polyfin chooses from what it knows of the file when the app asks for the streams, reading a local folder's file then if it never read it. Another file Polyfin never played, of an IPTV source or of a stream addon, is offered as it is; if it must be converted, it plays converted from its start, without seeking, the first time, and over HLS once played. A play finds its version as the stream listing left it: the stream addon is not asked again.
 - **Tracks:** the audio and subtitle tracks inside a file played as it is reach the app with it, which chooses among them. The subtitle files beside a file, and those a stream addon lists with its stream, in text formats, are offered with the stream, as SubRip, from Polyfin under the link.
 - **Limits:** each device playing through a link counts as one playback among the user's playbacks at once; past the limit, the app gets `429`, for a file as for a channel. The user's quality group, **Maximum quality**, conversions, allowed hours and **Can connect from outside the local network** apply as for their other apps, while the stream plays too.
-- **Sessions and statistics:** each stream shows among the dashboard's sessions, under the app name `Stremio app` and the link's device name, and counts in the statistics.
+- **Sessions and statistics:** each stream shows among the dashboard's sessions, under the app name `Stremio app`, or `Nuvio` for a Nuvio app (see [Turning it on](#turning-it-on)), and the link's device name, and counts in the statistics.
 - **Played marks:** the apps tell Polyfin nothing of how far they played. A title is marked played once Polyfin sent as much of its file, or of its segments over HLS, as **Marked played after** asks, as for [DLNA devices](dlna.md); its resume point is left as it was.
 
 ## Links and security

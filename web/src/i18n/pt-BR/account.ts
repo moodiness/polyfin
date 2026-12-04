@@ -913,9 +913,16 @@ const account: typeof en = {
     createdTitle: 'Link criado',
     createdNotice:
       'Instale este complemento no app. Quem tiver o endereço dele pode navegar e reproduzir seus títulos até você revogar o link. Copie-o agora: ele é mostrado só desta vez.',
-    address: 'Endereço do complemento',
+    address: 'Endereço do complemento para os apps Stremio',
     copy: 'Copiar o endereço',
     install: 'Instalar no Stremio',
+    nuvioAddress: 'Endereço do complemento para os apps Nuvio',
+    nuvioHelp:
+      'Os apps Nuvio instalam este endereço: o mesmo complemento, sem as fileiras de coleções que eles não conseguem abrir.',
+    nuvioInstall: 'Instalar no Nuvio',
+    collectionsAddress: 'Coleções para os apps Nuvio',
+    collectionsHelp:
+      'Os apps Nuvio mostram as coleções que importam como fileiras de pastas. O Nuvio TV importa este endereço; no Nuvio Mobile, abra-o em um navegador e cole o que ele mostra, o que substitui as coleções do app.',
     https:
       'Os apps Stremio só instalam um complemento a partir de um endereço https://, a não ser que rodem na própria máquina deste servidor. Peça a um administrador um endereço público https://, ou, em um app na máquina deste servidor, use este endereço com 127.0.0.1 como host.',
     copied: 'Endereço copiado.',
