@@ -191,6 +191,11 @@ const livetv: typeof en = {
       'Aus: Apps listen nur die Kanäle, die eine Gruppe enthält. Die Kanäle eigener Quellen der Benutzer werden immer gelistet.',
     ungroupedListed: 'Die Kanäle ohne Gruppe werden gelistet.',
     ungroupedLeftOut: 'Die Kanäle ohne Gruppe werden in Apps ausgeblendet.',
+    links: 'Kanäle automatisch verknüpfen',
+    linksHelp:
+      'Kanäle derselben Programm-ID aus verschiedenen IPTV-Quellen werden einer, der von der nächsten Quelle spielt, wenn eine ausfällt. Eine von Hand im Kanaleditor gemachte Verknüpfung hat immer Vorrang.',
+    linkModes: { off: 'Aus', group: 'Innerhalb jeder Gruppe', all: 'Über alle Quellen' },
+    linksSaved: 'Automatische Verknüpfungen gespeichert.',
     back: 'Live-TV',
     newTitle: 'Neue Kanalgruppe',
     lede: 'Die Gruppe enthält die Kanäle, die ihre Regeln unter denen der eingeschalteten IPTV-Quellen des Servers treffen. Apps listen sie vor den Kategorien der Quellen.',

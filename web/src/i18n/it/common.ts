@@ -232,6 +232,10 @@ const common: typeof en = {
     invalid_rule:
       'Una regola non è utilizzabile: leggi il messaggio sotto di essa, poi salva di nuovo.',
     too_many_rules: 'Un gruppo di canali ha al massimo 30 regole.',
+    invalid_link:
+      'Un collegamento riunisce da 1 a 10 canali ancora presenti delle origini IPTV del server, tra cui il canale modificato.',
+    link_same_source:
+      'Un collegamento riunisce al massimo un canale per origine. Rimuovi prima l’altro.',
     invalid_image: 'Scegli un’immagine JPEG, PNG o WebP di massimo 10 MB.',
     invalid_image_url: 'Inserisci l’indirizzo di un’immagine che inizi con https:// o http://.',
     image_unreachable:

@@ -183,6 +183,11 @@ const livetv = {
       'Off: apps list only the channels a group holds. The channels of users’ own sources are always listed.',
     ungroupedListed: 'The channels of no group are listed.',
     ungroupedLeftOut: 'The channels of no group are left out of apps.',
+    links: 'Link channels automatically',
+    linksHelp:
+      'Channels of the same guide id from different IPTV sources become one, played from the next source when one fails. A link made by hand in a channel’s editor always wins.',
+    linkModes: { off: 'Off', group: 'Within each group', all: 'Across sources' },
+    linksSaved: 'Automatic links saved.',
     back: 'Live TV',
     newTitle: 'New channel group',
     lede: 'The group holds the channels its rules match among those of the server’s IPTV sources that are on. Apps list it before the sources’ categories.',

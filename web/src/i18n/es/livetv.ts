@@ -186,6 +186,11 @@ const livetv: typeof en = {
       'Desactivado: las aplicaciones listan solo los canales que contiene un grupo. Los canales de las fuentes propias de los usuarios se listan siempre.',
     ungroupedListed: 'Los canales sin grupo se listan.',
     ungroupedLeftOut: 'Los canales sin grupo quedan fuera de las aplicaciones.',
+    links: 'Enlazar canales automáticamente',
+    linksHelp:
+      'Los canales del mismo identificador de guía de distintas fuentes IPTV se vuelven uno, reproducido desde la siguiente fuente cuando una falla. Un enlace hecho a mano en el editor de un canal siempre prevalece.',
+    linkModes: { off: 'Desactivado', group: 'Dentro de cada grupo', all: 'Entre fuentes' },
+    linksSaved: 'Enlaces automáticos guardados.',
     back: 'TV en directo',
     newTitle: 'Nuevo grupo de canales',
     lede: 'El grupo contiene los canales que coinciden con sus reglas entre los de las fuentes IPTV activadas del servidor. Las aplicaciones lo listan antes de las categorías de las fuentes.',

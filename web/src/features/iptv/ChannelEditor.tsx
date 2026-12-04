@@ -1,16 +1,23 @@
-import { ArrowCounterClockwiseIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react'
-import { useId, useState, type FormEvent } from 'react'
+import { ArrowCounterClockwiseIcon, LinkIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react'
+import { useDeferredValue, useId, useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   addChannelStream,
   deleteChannelStream,
+  fetchChannelLinks,
   fetchLineupCategories,
   fetchLineupChannel,
   queryClient,
   queryKeys,
+  resetChannelLinks,
   retryChannelStreams,
+  saveChannelLinks,
   saveChannelStreams,
+  searchChannelLinks,
+  testChannelLink,
   updateLineupChannel,
+  type ChannelLinkMember,
+  type ChannelLinks,
   type ChannelPatch,
   type LineupChannel,
   type Scope,
@@ -93,6 +100,7 @@ export default function ChannelEditor({
     <div className="space-y-8 pb-5 max-sm:space-y-7">
       <Details scope={scope} id={id} channel={channel.data} onSaved={show} />
       <Streams scope={scope} id={id} channel={channel.data} onSaved={show} />
+      {scope === 'shared' && <Links id={id} channel={channel.data} />}
       <Guide scope={scope} id={id} channel={channel.data} />
     </div>
   )
@@ -506,6 +514,246 @@ function Streams({
           {add.isPending ? text.adding : text.add}
         </Button>
       </form>
+    </section>
+  )
+}
+
+/** The channels of other sources that serve this one too, in order: how each stands, and a test. */
+function Links({ id, channel }: { id: string; channel: LineupChannel }) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const text = t.lineup.links
+  const titleId = useId()
+  const key = [...queryKeys.lineup('shared', id), 'channel', channel.id, 'links']
+  const links = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => fetchChannelLinks(id, channel.id, signal),
+  })
+  const [search, setSearch] = useState('')
+  const query = useDeferredValue(search.trim())
+  const [searching, setSearching] = useState(false)
+  const candidates = useQuery({
+    queryKey: [...key, 'candidates', query],
+    queryFn: ({ signal }) => searchChannelLinks(id, channel.id, query, signal),
+    enabled: searching,
+  })
+  const [tested, setTested] = useState<Record<string, string>>({})
+  const show = (updated: ChannelLinks) => {
+    queryClient.setQueryData(key, updated)
+    invalidateLineup('shared', id)
+  }
+  const save = useMutation({
+    mutationFn: (channels: string[]) => saveChannelLinks(id, channel.id, channels),
+    onSuccess: (updated) => {
+      show(updated)
+      toast(text.saved)
+    },
+  })
+  const reset = useMutation({
+    mutationFn: () => resetChannelLinks(id, channel.id),
+    onSuccess: (updated) => {
+      show(updated)
+      toast(text.resetDone)
+    },
+  })
+  const test = useMutation({
+    mutationFn: (member: ChannelLinkMember) => testChannelLink(id, channel.id, member.channelId),
+    onSuccess: ({ failure }, member) => {
+      setTested((current) => ({ ...current, [member.channelId]: failure }))
+      void links.refetch()
+    },
+    onError: (error) => toast(errorMessage(t, error), { tone: 'danger' }),
+  })
+  if (links.isPending) return <SkeletonText className={pad} />
+  if (links.isError) {
+    return (
+      <div className={pad}>
+        <InlineError onRetry={() => void links.refetch()} retrying={links.isFetching}>
+          {errorMessage(t, links.error)}
+        </InlineError>
+      </div>
+    )
+  }
+  const members = links.data.members
+  const ids = members.map((m) => m.channelId)
+  const busy = save.isPending || reset.isPending
+  const linked = members.length > 1
+  const offered = candidates.data?.items.filter((c) => !ids.includes(c.channelId))
+
+  function state(member: ChannelLinkMember) {
+    if (!member.present) return <StatusPill tone="muted">{text.off}</StatusPill>
+    if (member.heldUntil) {
+      return (
+        <>
+          <StatusPill tone="danger">{text.heldBack}</StatusPill>{' '}
+          <span className="text-micro text-ink-3">
+            {text.until} <RelativeTime iso={member.heldUntil} />
+          </span>
+        </>
+      )
+    }
+    if (member.noTuner) return <StatusPill tone="warn">{text.noTuner}</StatusPill>
+    return <StatusPill tone="ok">{text.working}</StatusPill>
+  }
+
+  function result(member: ChannelLinkMember) {
+    const failure = tested[member.channelId]
+    if (failure === undefined) return null
+    if (failure === '') {
+      return <span className="basis-full pb-1.5 pl-8 text-micro text-ok">{text.testPlayed}</span>
+    }
+    const failures: Record<string, string> = { ...t.lineup.streams.failures, busy: text.noTuner }
+    return (
+      <span className="basis-full pb-1.5 pl-8 text-micro text-warn">
+        {failures[failure] ?? failure}
+      </span>
+    )
+  }
+
+  return (
+    <section aria-labelledby={titleId} className={cx(pad, 'space-y-3')}>
+      <div>
+        <h3 id={titleId} className="flex items-center gap-2 text-group text-ink">
+          {text.title}
+          {links.data.automatic && <Badge tone="accent">{text.automatic}</Badge>}
+          {links.data.manual && <Badge>{text.manual}</Badge>}
+        </h3>
+        <p className="mt-1 text-small text-ink-2">{text.help}</p>
+      </div>
+      {linked ? (
+        <ol className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+          {members.map((member, index) => (
+            <li
+              key={member.channelId}
+              className="flex min-h-12 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-control bg-s1 py-1.5 pr-1.5 pl-3.5"
+            >
+              <span className="figures w-5 text-right text-small text-ink-3">{index + 1}</span>
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="truncate text-body text-ink">
+                  {member.name}
+                  {member.channelId === channel.id && (
+                    <span className="text-ink-3"> · {text.thisChannel}</span>
+                  )}
+                </p>
+                <p className="truncate text-micro text-ink-3">
+                  {member.sourceName}
+                  {member.number !== '' && (
+                    <>
+                      {' · '}
+                      <span className="figures">{member.number}</span>
+                    </>
+                  )}
+                </p>
+              </div>
+              {state(member)}
+              <span className="flex items-center">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!member.present}
+                  loading={test.isPending && test.variables?.channelId === member.channelId}
+                  onClick={() => test.mutate(member)}
+                >
+                  {text.test}
+                </Button>
+                <MoveButtons
+                  name={member.name}
+                  index={index}
+                  count={members.length}
+                  disabled={busy}
+                  onMove={(to) => {
+                    const next = [...ids]
+                    const [moved] = next.splice(index, 1)
+                    next.splice(to, 0, moved)
+                    save.mutate(next)
+                  }}
+                />
+                {member.channelId !== channel.id && (
+                  <IconButton
+                    size="sm"
+                    danger
+                    icon={TrashIcon}
+                    disabled={busy}
+                    label={text.removeLabel(member.name)}
+                    onClick={() => save.mutate(ids.filter((m) => m !== member.channelId))}
+                  />
+                )}
+              </span>
+              {result(member)}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="text-small text-ink-3">{text.none}</p>
+      )}
+      {(save.isError || reset.isError) && (
+        <FieldError>{errorMessage(t, save.error ?? reset.error)}</FieldError>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {!searching && (
+          <Button
+            icon={LinkIcon}
+            disabled={busy || members.length >= 10}
+            title={members.length >= 10 ? text.full : undefined}
+            onClick={() => setSearching(true)}
+          >
+            {text.add}
+          </Button>
+        )}
+        {links.data.manual && (
+          <Button
+            variant="ghost"
+            icon={ArrowCounterClockwiseIcon}
+            loading={reset.isPending}
+            disabled={busy}
+            onClick={() => reset.mutate()}
+          >
+            {text.reset}
+          </Button>
+        )}
+      </div>
+      {searching && (
+        <div className="space-y-2 pt-1">
+          <Field label={text.search} help={text.searchHint}>
+            <TextInput
+              type="search"
+              value={search}
+              autoComplete="off"
+              spellCheck={false}
+              onValue={setSearch}
+            />
+          </Field>
+          {candidates.isError && <FieldError>{errorMessage(t, candidates.error)}</FieldError>}
+          {offered?.length === 0 && <p className="text-small text-ink-3">{text.noMatch}</p>}
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-1">
+            {offered?.map((candidate) => (
+              <li
+                key={candidate.channelId}
+                className="flex min-w-0 items-center gap-2.5 rounded-control bg-s1 py-1 pr-1.5 pl-3.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-body text-ink">{candidate.name}</p>
+                  <p className="truncate text-micro text-ink-3">
+                    {[candidate.sourceName, candidate.number, candidate.guideId]
+                      .filter((part) => part !== '')
+                      .join(' · ')}
+                  </p>
+                </div>
+                <IconButton
+                  size="sm"
+                  icon={PlusIcon}
+                  disabled={busy || members.length >= 10}
+                  label={text.addLabel(candidate.name, candidate.sourceName)}
+                  onClick={() => save.mutate([...ids, candidate.channelId])}
+                />
+              </li>
+            ))}
+          </ul>
+          <Button variant="ghost" size="sm" onClick={() => setSearching(false)}>
+            {t.common.cancel}
+          </Button>
+        </div>
+      )}
     </section>
   )
 }

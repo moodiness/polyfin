@@ -227,6 +227,9 @@ const common: typeof en = {
       'O primeiro número de um grupo de canais deve ser um número inteiro de 1 a 99.999, ou ficar vazio.',
     invalid_rule: 'Uma regra não pode ser usada: veja a mensagem abaixo dela e salve novamente.',
     too_many_rules: 'Um grupo de canais tem no máximo 30 regras.',
+    invalid_link:
+      'Um vínculo reúne de 1 a 10 canais ainda presentes das fontes IPTV do servidor, entre eles o canal editado.',
+    link_same_source: 'Um vínculo reúne no máximo um canal de cada fonte. Remova o outro primeiro.',
     invalid_image: 'Escolha uma imagem JPEG, PNG ou WebP de no máximo 10 MB.',
     invalid_image_url: 'Digite um endereço de imagem que comece com https:// ou http://.',
     image_unreachable:

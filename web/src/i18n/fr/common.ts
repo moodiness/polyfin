@@ -243,6 +243,10 @@ const common: typeof en = {
     invalid_rule:
       'Une règle est inutilisable\u202f: lisez le message sous elle, puis enregistrez à nouveau.',
     too_many_rules: 'Un groupe de chaînes a 30 règles au plus.',
+    invalid_link:
+      'Un lien réunit de 1 à 10 chaînes encore présentes des sources IPTV du serveur, dont la chaîne modifiée.',
+    link_same_source:
+      'Un lien réunit une chaîne de chaque source au plus. Retirez d’abord l’autre.',
     invalid_image: 'Choisissez une image JPEG, PNG ou WebP de 10 Mo au plus.',
     invalid_image_url: 'Saisissez une adresse d’image commençant par https:// ou http://.',
     image_unreachable:
