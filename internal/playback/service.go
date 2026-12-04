@@ -184,8 +184,10 @@ type Service struct {
 	// (see torrentsubtitles.go).
 	torrentFiles torrentSubtitleState
 	// switches are the versions play sessions went on from once theirs
-	// failed (see switch.go).
+	// failed (see switch.go), and links the sources of linked channels
+	// held back (see failover.go).
 	switches switchState
+	links    linkHealth
 	// received counts the bytes the versions' sources send, nil when
 	// nothing is counted (see CountReceived).
 	received *bandwidth.Meters

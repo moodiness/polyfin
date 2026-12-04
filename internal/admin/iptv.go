@@ -440,6 +440,16 @@ type channelJSON struct {
 	// group are left out of apps.
 	Groups    []string `json:"groups"`
 	InNoGroup bool     `json:"inNoGroup"`
+	// Link tells a channel linked to channels of other sources: its place
+	// in its link from 1, the link's size, and whether Polyfin made it;
+	// null for one in no link.
+	Link *linkMarkJSON `json:"link"`
+}
+
+type linkMarkJSON struct {
+	Position  int  `json:"position"`
+	Size      int  `json:"size"`
+	Automatic bool `json:"automatic"`
 }
 
 type channelCategoryJSON struct {
@@ -485,6 +495,9 @@ func newChannelJSON(c iptv.Channel) channelJSON {
 		ShowInApps: c.ShowInApps, Groups: c.Groups, InNoGroup: c.InNoGroup}
 	if result.Groups == nil {
 		result.Groups = []string{}
+	}
+	if l := c.Link; l != nil {
+		result.Link = &linkMarkJSON{Position: l.Position, Size: l.Size, Automatic: l.Automatic}
 	}
 	if c.ProviderNumber != nil {
 		result.ProviderNumber = new(cmp.Or(c.GuideNumber, strconv.Itoa(*c.ProviderNumber)))

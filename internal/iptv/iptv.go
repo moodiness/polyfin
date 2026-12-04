@@ -856,15 +856,16 @@ func (s *Service) ensureLineup(ctx context.Context, source accounts.ID) error {
 }
 
 // Source describes one of the scope's IPTV sources. While the channels of
-// no group are left out, the channels it shows are those of a server's
-// source that apps list: placed by the groups, Show in apps on.
+// no group are left out, or channels are linked, the channels it shows
+// are those of a server's source that apps list: placed by the groups,
+// Show in apps on, and not left out as linked.
 func (s *Service) Source(ctx context.Context, scope addons.Scope, id accounts.ID) (Source, error) {
 	source, err := s.source(ctx, scope, id)
 	if err != nil {
 		return source, err
 	}
 	settings, err := s.channelGroupSettings(ctx)
-	if err != nil || settings.ungrouped {
+	if err != nil || settings.ungrouped && !settings.linksActive() {
 		return source, err
 	}
 	a, _, _, err := s.serverChannels(ctx)

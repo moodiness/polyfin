@@ -2,6 +2,7 @@ package recordings
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -622,5 +623,51 @@ func TestARecordingReadsTheStreamsInItsRecordersOrder(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("the recording read no stream")
+	}
+}
+
+// trying is a recorder whose every stream fails, telling those tried.
+type trying struct {
+	recorder
+	tried *[]string
+}
+
+func (r trying) Record(_ context.Context, _ accounts.ID, version library.Version, _, _ string) error {
+	*r.tried = append(*r.tried, version.Name)
+	return errors.New("no answer")
+}
+
+// A recording of a linked channel tries each of its sources in order, as
+// many streams of each as live playback tries, rather than stopping after
+// the first source's.
+func TestARecordingOfALinkedChannelTriesEachSource(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	tries := f.store.Settings().VersionAttempts
+	var listed, want []string
+	for _, source := range []string{"a", "b"} {
+		for n := range tries + 1 {
+			name := source + string(rune('1'+n))
+			f.guide.versions = append(f.guide.versions, library.Version{ID: accounts.ID{byte(len(listed) + 1)}, Name: name, Origin: library.Origin{ID: source}})
+			listed = append(listed, name)
+			if n < tries {
+				want = append(want, name)
+			}
+		}
+	}
+	var tried []string
+	f.service = New(Config{DB: f.service.db, Folder: func() string { return f.dir }, Guide: f.guide, Recorder: trying{tried: &tried}, Users: f.store,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Ended: func(context.Context, Ended) {}})
+	airing := program(t, "01000000000000000000000000000000", "Airing", id(t, channelX), time.Now().Add(-10*time.Minute))
+	timer, err := f.service.CreateTimer(ctx, f.user.ID, ProgrammeOf(airing), Options{KeepUntil: KeepUntil[0]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.recordPart(ctx, timer, id(t, "0c000000000000000000000000000000"), filepath.Join(f.dir, "part.ts")); err == nil {
+		t.Error("a recording whose every stream failed succeeded")
+	}
+	if !slices.Equal(tried, want) {
+		t.Errorf("of %q, the recording tried %q, want %q", listed, tried, want)
 	}
 }

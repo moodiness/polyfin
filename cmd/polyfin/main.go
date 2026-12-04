@@ -1029,6 +1029,9 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		// Users' and groups' Live TV channel rules name the channels of the
 		// server's line-ups.
 		ChannelChoices: lib,
+		// A channel's editor tells how the sources of its link stand, and
+		// tests them.
+		Sources: channelSources{player: player, lib: lib, settings: store.Settings},
 		// The Versions page explains titles' versions as the Jellyfin API
 		// offers them.
 		Versions: jellyfinAPI,

@@ -43,6 +43,9 @@ const (
 	liveQuickRun      = 10 * time.Second
 	liveRestarts      = 5
 	liveRestartWindow = 2 * time.Minute
+	// liveSwitches bounds the sources a live encoding goes on from (see
+	// Remux.Switch).
+	liveSwitches = 3
 	// liveWait bounds how long a request waits for the first segments.
 	liveWait = time.Minute
 	// liveLead and liveLeadSegments are what the first playlist of a live
@@ -109,6 +112,12 @@ type live struct {
 	// gaveUp is set once the encoding gave up after its restarts, and
 	// told so.
 	gaveUp bool
+	// unswitched is the last run that ended with no other source to go
+	// on from (see Remux.Switch): it is read again. switched counts the
+	// sources the encoding went on from, liveSwitches at most, over its
+	// reopens; a resumed encoding, a new play, counts from 0.
+	unswitched *liveRun
+	switched   int
 	// suspending tells, once closed, that the encoding's last suspension
 	// stopped FFmpeg and released the input (see settleLocked), when they
 	// were at suspendedAt.
@@ -145,11 +154,14 @@ type liveRun struct {
 }
 
 // channel is the key of the live encoding key's play session watches: its
-// play session, user and device left out, so that every play session
-// watching the same stream converted alike shares one FFmpeg and one
-// buffer.
+// play session and device left out, and its user unless the key is
+// PerUser, so that every play session watching the same stream converted
+// alike shares one FFmpeg and one buffer.
 func (k Key) channel() Key {
-	k.Session, k.User, k.Device = "", "", ""
+	k.Session, k.Device = "", ""
+	if !k.PerUser {
+		k.User = ""
+	}
 	return k
 }
 
@@ -193,12 +205,13 @@ func (m *Manager) LivePlaylist(ctx context.Context, key Key, open Opener, uri fu
 		select {
 		case <-run.done:
 			// A stream that never played, even reopened with a full
-			// probe, fails at once: the next request starts it again. A
+			// probe, fails at once: the next request starts it again,
+			// unless it goes on from another source (see ensure). A
 			// first run may fail on a short probe, as when it joins a
 			// feed between keyframes.
 			// Nor does one whose source refused it: the player hears it
 			// at once, and asks again.
-			if run.err != nil && !errors.Is(run.err, ErrInterrupted) && (run.refused || !l.played() && l.reopened()) {
+			if run.err != nil && !errors.Is(run.err, ErrInterrupted) && (run.refused || !l.played() && l.reopened() && !l.mayGoOn(run)) {
 				return nil, run.err
 			}
 			select {
@@ -222,7 +235,9 @@ func (m *Manager) LivePlaylist(ctx context.Context, key Key, open Opener, uri fu
 // oldest, and none starts past serverLives. Recordings count too, but are
 // never left: past userLives with recordings only, none starts. Joining a
 // channel another user watches costs the server nothing more, and so is
-// never refused past serverLives, nor past the conversions allowed.
+// never refused past serverLives, nor past the conversions allowed. A
+// linked channel's play is its user's own (see Key.PerUser): it counts
+// like a new channel.
 func (m *Manager) watch(key Key) (l, replaced *live, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -428,7 +443,7 @@ func (l *live) ensure(ctx context.Context, open Opener) (*liveRun, error) {
 		l.vmu.Lock()
 		l.suspended = false
 		l.vmu.Unlock()
-		l.run, l.restarts, l.quick, l.ended, l.gaveUp = nil, nil, 0, 0, false
+		l.run, l.restarts, l.quick, l.ended, l.gaveUp, l.switched = nil, nil, 0, 0, false, 0
 		l.m.logger.Debug("A live encoding resumes", "channel", l.remux.Channel)
 	}
 	reopen := false
@@ -441,6 +456,31 @@ func (l *live) ensure(ctx context.Context, open Opener) (*liveRun, error) {
 			return run, nil
 		}
 		ended := time.Now()
+		// A stream that played and then failed or ended goes on from
+		// another source of its channel, when it has one (see
+		// Remux.Switch), and so does one that never played and failed
+		// again once reopened: the playlist carries on after a
+		// discontinuity, and the new source has its own restarts. A run
+		// its source refused, its tuner taken, is answered as without
+		// another source.
+		if l.mayGoOnLocked(run) && !errors.Is(run.err, ErrStopped) &&
+			(l.playedLocked() || run.err != nil && !errors.Is(run.err, ErrInterrupted) && len(l.restarts) > 0) {
+			next, release, err := l.remux.Switch(context.WithoutCancel(ctx), l.next)
+			if err == nil {
+				if l.opened {
+					l.release()
+				}
+				reason := run.err
+				l.remux, l.release, l.opened = next, release, true
+				l.restarts, l.quick, l.gaveUp = nil, 0, false
+				l.switched++
+				l.m.logger.Info("A live stream went on from another source", "channel", l.remux.Channel, "reason", reason)
+				return l.start(), nil
+			}
+			// The run is read again, as without another source.
+			l.unswitched = run
+			l.m.logger.Debug("A live stream has no other source to go on from", "channel", l.remux.Channel, "error", err)
+		}
 		if run.ended.Sub(run.started) < liveQuickRun {
 			if wait := liveBackoff(l.quick); ended.Before(run.ended.Add(wait)) {
 				return run, nil
@@ -668,6 +708,21 @@ func (l *live) played() bool {
 // playedLocked is played, l.mu held.
 func (l *live) playedLocked() bool {
 	return l.next > 0 || l.buffer.last >= 0 || lastSegment(l.dir) >= 0
+}
+
+// mayGoOn reports whether the encoding may go on from another source once
+// run ended (see ensure): it has another, run was not refused by its
+// source nor read again for want of one, and the encoding went on from
+// fewer than liveSwitches.
+func (l *live) mayGoOn(run *liveRun) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.mayGoOnLocked(run)
+}
+
+// mayGoOnLocked is mayGoOn, l.mu held.
+func (l *live) mayGoOnLocked(run *liveRun) bool {
+	return l.remux.Switch != nil && l.unswitched != run && !run.refused && l.switched < liveSwitches
 }
 
 // leave removes the viewers match picks, and suspends the encoding once

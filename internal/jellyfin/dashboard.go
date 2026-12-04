@@ -129,7 +129,7 @@ func (h *Handler) LiveSessions(ctx context.Context) ([]LiveSession, error) {
 		// the play went on from once that one failed.
 		if version, ok := h.playedVersion(deviceID, now); ok {
 			if switched, ok := h.Playback.SwitchedTo(now.PlaySessionID); ok && now.PlaySessionID != "" {
-				version, session.Switched = switched.ID, switched.Name
+				version, session.Switched = switched.ID, switchedName(switched, session.Item.Kind)
 			}
 			session.version = version
 			if analysis, ok := h.Playback.Analyzed(ctx, version); ok {
@@ -145,6 +145,15 @@ func (h *Handler) LiveSessions(ctx context.Context) ([]LiveSession, error) {
 		return cmp.Or(b.Playing.Started.Compare(a.Playing.Started), cmp.Compare(a.Device.ID.String(), b.Device.ID.String()))
 	})
 	return sessions, nil
+}
+
+// switchedName names the version a play went on from: a channel's, with
+// its source, as the sources of a linked channel all carry its name.
+func switchedName(version library.Version, kind library.Kind) string {
+	if kind == library.KindChannel && version.Addon != "" {
+		return version.Name + " (" + version.Addon + ")"
+	}
+	return version.Name
 }
 
 // The kinds of title and the deliveries the metrics count playbacks by

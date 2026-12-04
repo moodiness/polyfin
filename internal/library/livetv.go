@@ -68,6 +68,7 @@ func (s *Service) channelItem(meta stremio.Meta, number int, country string) Ite
 	item.Images = channelImages(meta)
 	// A channel has no release, runtime or credits of its own.
 	item.ProductionYear, item.PremiereDate, item.EndDate, item.Runtime, item.People = 0, nil, nil, 0, nil
+	item.linked = meta.Linked
 	return item
 }
 
@@ -147,6 +148,7 @@ func (s *Service) channel(ctx context.Context, v view, r record) (Item, error) {
 	}
 	src := v.channels[index]
 	var group string
+	var linked []string
 	if src.addon.addon.IPTV() {
 		current, err := s.fetchMeta(ctx, src.addon, r.CatalogType, r.Meta.ID)
 		if errors.Is(err, stremio.ErrNotFound) || err == nil && current.Hidden && !forRecordings(ctx) {
@@ -155,6 +157,8 @@ func (s *Service) channel(ctx context.Context, v view, r record) (Item, error) {
 			return Item{}, err
 		}
 		group, _ = channelGroup(src, current)
+		// The channels linked to it now (see linkedServing).
+		linked = current.Linked
 	} else {
 		group, _ = channelGroup(src, *r.Meta)
 	}
@@ -162,7 +166,7 @@ func (s *Service) channel(ctx context.Context, v view, r record) (Item, error) {
 		return Item{}, ErrNotFound
 	}
 	meta := *r.Meta
-	meta.GuideNumber = r.GuideNumber
+	meta.GuideNumber, meta.Linked = r.GuideNumber, linked
 	return s.channelItem(meta, r.Number, v.country), nil
 }
 

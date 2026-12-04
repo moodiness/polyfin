@@ -180,7 +180,10 @@ type Remux struct {
 	// player still waits for: it returns that input with the same Plan
 	// and Format, and what releases it, within ctx's time. Its segments
 	// follow the plan's times, Shift telling where they are in the input.
-	// An error ends the encoding, as without it.
+	// An error ends the encoding, as without it. A live encoding that
+	// played calls it once a run ended, n being its next segment: its
+	// playlist goes on after a discontinuity from the input returned, and
+	// an error reads the same input again (see live.ensure).
 	Switch func(ctx context.Context, n int) (Remux, func(), error)
 	// Lift, when set, lets FFmpeg read Input past the bytes of the plan's
 	// first segment, which an encoding started ahead of its play reads
@@ -733,6 +736,9 @@ type Key struct {
 	Format  Format
 	// User is who plays, which bounds the live encodings each user runs.
 	User string
+	// PerUser keeps a live encoding to the user who plays it: a linked
+	// channel's goes on from the sources that user's rule shows.
+	PerUser bool
 	// Device is the app's device, which with the user, the version, the
 	// format, Video and Variant tells apart a playback's converted video
 	// when it is kept (see KeepVideo).

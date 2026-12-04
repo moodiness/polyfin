@@ -14,6 +14,9 @@ github.com/moodiness/polyfin/internal/jellyfin TestShareBluRaysPlayCopied # play
 github.com/moodiness/polyfin/internal/jellyfin TestARecordingTakingTheViewersTunerAnswers503 # FFmpeg converts a live 5.1 channel until a recording takes its tuner, waited for up to 2 min
 github.com/moodiness/polyfin/internal/jellyfin TestProgrammeIsRecordedAndPlays # records a live stream with FFmpeg for at least 30 s of real time, then plays the file
 github.com/moodiness/polyfin/internal/jellyfin TestLocalMPEGTSFilesPlayConvertedUntilTheirKeyframesAreRead # encodes a 750 s MPEG-TS file with FFmpeg, plays it converted, then copied
+github.com/moodiness/polyfin/internal/jellyfin TestAConvertedLinkedChannelGoesOnFromItsNextSource # FFmpeg converts a live channel in real time until its first source ends and the next one plays
+github.com/moodiness/polyfin/internal/jellyfin TestALinkedConversionGoesOnFromTheSourcesEachUsersRuleShows # FFmpeg converts a live channel in real time for two users until one goes on from the next source, then watches the other's play 10 s more, then stops both
+github.com/moodiness/polyfin/internal/jellyfin TestAConvertedLinkedChannelPassesOverASourceWithoutItsAudio # FFmpeg converts a live channel in real time until its first source ends and the third one plays
 github.com/moodiness/polyfin/internal/thumbnails TestThumbnailsDuringThePlay # encodes a long video with FFmpeg and makes thumbnails over 10 minutes of play
 github.com/moodiness/polyfin/internal/thumbnails TestImagesFollowTheKeyframesTimes # decodes HEVC keyframes with FFmpeg, once for each read order and budget
 github.com/moodiness/polyfin/internal/iptv TestLargeLineupsStayFast # a line-up of 5,400 entries under the race detector (54,000 without), on purpose: its time bounds are the test
@@ -31,6 +34,7 @@ github.com/moodiness/polyfin/internal/backup TestAStatementInABackupSentFromTheS
 github.com/moodiness/polyfin/internal/backup TestRestoresBringPrerollsBack # waits its turn to restore a database, then restores two
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeChannelGroupsShowsEveryChannel # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestAStatementInABackupOfADestinationIsNotRun # waits its turn to restore a database, then restores one
+github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeLinkedChannelsLinksNone # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoredDatabaseIsTheOneBackedUp # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforePlaylistImports # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeQualityBadgesDrawsNone # waits its turn to restore a database, then restores one

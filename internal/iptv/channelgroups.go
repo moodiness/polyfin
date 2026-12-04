@@ -424,16 +424,19 @@ type placement struct {
 	number int
 }
 
-// groupSettings are the server's channel groups, in order, and whether
-// the channels of no group are listed.
+// groupSettings are the server's channel groups, in order, whether the
+// channels of no group are listed, and how channels are linked: the links
+// administrators made, and the automatic links (see links.go).
 type groupSettings struct {
 	groups    []ChannelGroup
 	compiled  []*compiledGroup
 	ungrouped bool
+	links     []storedLink
+	autoLinks string
 }
 
-// active reports whether the groups change what apps list.
-func (g *groupSettings) active() bool { return len(g.groups) > 0 || !g.ungrouped }
+// active reports whether the groups or the links change what apps list.
+func (g *groupSettings) active() bool { return len(g.groups) > 0 || !g.ungrouped || g.linksActive() }
 
 // arrangement is where the groups put the channels of the server's
 // enabled sources, worked out with their channels (see arrange).
@@ -445,6 +448,8 @@ type arrangement struct {
 	server, users map[accounts.ID]bool
 	at            map[channelRef]placement
 	counts        map[accounts.ID]int
+	// links are where the links put the channels (see linkChannels).
+	links map[channelRef]linkPlace
 	// raw are the channels each source shows as read, as rules match
 	// them; lists the same, placed by the groups. Neither changes.
 	raw, lists map[accounts.ID][]stremio.Meta
@@ -465,9 +470,14 @@ func (s *Service) channelGroupSettings(ctx context.Context) (*groupSettings, err
 	}
 	result, err, _ := s.flight.Do("channel groups", func() (any, error) {
 		settings := &groupSettings{}
-		if err := s.db.QueryRow(ctx, "SELECT live_tv_ungrouped FROM settings").Scan(&settings.ungrouped); err != nil {
+		if err := s.db.QueryRow(ctx, "SELECT live_tv_ungrouped, live_tv_links FROM settings").Scan(&settings.ungrouped, &settings.autoLinks); err != nil {
 			return nil, err
 		}
+		links, err := s.readLinks(ctx)
+		if err != nil {
+			return nil, err
+		}
+		settings.links = links
 		groups, err := s.readChannelGroups(ctx)
 		if err != nil {
 			return nil, err
@@ -635,6 +645,7 @@ func (s *Service) arrange(ctx context.Context) (*arrangement, error) {
 				a.at[m.ref] = p
 			}
 		}
+		a.links = linkChannels(settings, sources, a.raw, members, a.at)
 		for source, metas := range a.raw {
 			placed := slices.Clone(metas)
 			for i := range placed {
@@ -650,6 +661,7 @@ func (s *Service) arrange(ctx context.Context) (*arrangement, error) {
 					meta.Hidden = true
 				}
 			}
+			linkedIDs(a.links, source, placed)
 			a.lists[source] = placed
 		}
 		s.mu.Lock()

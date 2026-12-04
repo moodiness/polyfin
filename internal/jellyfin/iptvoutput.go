@@ -674,21 +674,30 @@ func (h *Handler) streamChannel(w http.ResponseWriter, r *http.Request, out appO
 	go h.watchIPTVLink(ctx, cancel, r, reopen, true)
 	r = r.WithContext(ctx)
 	status := http.StatusBadGateway
-	tries := h.Accounts.Settings().VersionAttempts
 	// above is the stream closest to the user's quality group above it,
 	// or the first above their bitrate, converted down when no stream
-	// within them plays. The streams within the quality group come first.
+	// within them plays. The streams within the quality group come first;
+	// a linked channel's sources in order (see playback.Service.TuneOrder).
 	var above *library.Version
 	var aboveAnalysis media.Analysis
-	for _, version := range h.inGroup(ctx, user, h.Playback.TallestFirst(ctx, versions)) {
-		if h.Playback.Failed(version.ID) {
-			continue
-		}
-		if tries--; tries < 0 {
-			break
-		}
+	candidates := slices.DeleteFunc(h.inGroup(ctx, user, h.Playback.TallestFirst(ctx, versions)), func(v library.Version) bool {
+		return h.Playback.Failed(v.ID)
+	})
+	// The tune ends as the stream starts: the sources that failed before
+	// it are held back while it plays, and those it goes on from later are
+	// held back by the switch, not released at its end.
+	tune := h.Playback.StartTune(candidates)
+	defer tune.End()
+	var switchedTo *library.Version
+	failover := playback.Failover{Alternates: h.channelSources(user, channel),
+		Switched: func(v library.Version) {
+			switchedTo = &v
+			h.Playback.NoteSwitch(play.session, v)
+		}}
+	for _, version := range h.Playback.TuneOrder(ctx, user.ID, candidates, h.Accounts.Settings().VersionAttempts) {
 		analysis, err := h.Playback.AnalyzeLive(ctx, version)
 		if err != nil {
+			tune.Failed(version, err)
 			continue
 		}
 		if !user.FitsGroup(videoHeight(analysis)) || overUserLimit(int64(user.MaxBitrate), analysis.Bitrate) {
@@ -698,12 +707,26 @@ func (h *Handler) streamChannel(w http.ResponseWriter, r *http.Request, out appO
 			status = http.StatusForbidden
 			continue
 		}
-		sent, refused := h.sendIPTVStream(counted, r, play, version, plays.DirectStream, func(out io.Writer) error {
+		switchedTo = nil
+		started := func() {
+			// A stream whose first source did not open starts from the
+			// one it went on from.
+			played := version
+			if switchedTo != nil {
+				played = *switchedTo
+			}
+			tune.Played(played)
+			tune.End()
+		}
+		sent, refused, err := h.sendIPTVStream(counted, r, play, version, plays.DirectStream, started, func(out io.Writer) error {
 			if playback.Manifest(analysis) {
 				return h.Playback.CopyLive(ctx, user.ID, version, play.session, out)
 			}
-			return h.Playback.ServeChannel(out.(http.ResponseWriter), r, version, true)
+			return h.Playback.ServeChannelOn(out.(http.ResponseWriter), r, version, true, failover)
 		})
+		if !sent && ctx.Err() == nil {
+			tune.Failed(version, err)
+		}
 		if sent || ctx.Err() != nil {
 			// A stream that ended is the playback's end: the app reads no
 			// further ahead, and its place is given back at once.
@@ -716,7 +739,7 @@ func (h *Handler) streamChannel(w http.ResponseWriter, r *http.Request, out appO
 	}
 	if above != nil {
 		if remux, ok := h.iptvConversion(user, play, *above, aboveAnalysis); ok {
-			sent, refused := h.sendIPTVStream(counted, r, play, *above, plays.Conversion, func(out io.Writer) error {
+			sent, refused, _ := h.sendIPTVStream(counted, r, play, *above, plays.Conversion, nil, func(out io.Writer) error {
 				return h.Playback.ConvertLive(ctx, remux, out)
 			})
 			if sent || ctx.Err() != nil {
@@ -765,15 +788,16 @@ func (h *Handler) iptvConversion(user accounts.User, play *iptvPlay, version lib
 }
 
 // sendIPTVStream sends a version of the play's channel's stream, which
-// send writes, and reports whether any of it went out; refused is the
-// status a refusal of the server's live encodings or conversions tells,
-// 0 otherwise. method is how it reaches the app (see plays.Methods).
-// While it is sent, the play is listed among the sessions and reported
-// every iptvReport, dlnaReport but in tests, as a DLNA device's channel
-// is.
+// send writes, and reports whether any of it went out, and send's error;
+// refused is the status a refusal of the server's live encodings or
+// conversions tells, 0 otherwise. method is how it reaches the app (see
+// plays.Methods); started, when set, is called as the first bytes go
+// out. While it is sent, the play is listed among the sessions and
+// reported every iptvReport, dlnaReport but in tests, as a DLNA device's
+// channel is.
 func (h *Handler) sendIPTVStream(w http.ResponseWriter, r *http.Request, play *iptvPlay, version library.Version, method string,
-	send func(out io.Writer) error) (sent bool, refused int) {
-	out := &firstBytes{w: w}
+	started func(), send func(out io.Writer) error) (sent bool, refused int, err error) {
+	out := &firstBytes{w: w, onStart: started}
 	report := plays.Report{Kind: plays.ReportStart, Device: play.id, DeviceID: play.out.kind + "-" + play.link.ID.String(), User: play.user.ID,
 		UserName: play.user.Name, App: play.out.app, DeviceName: play.link.Name, Title: playedTitle(play.channel), Method: method}
 	if method == plays.Conversion {
@@ -809,7 +833,7 @@ func (h *Handler) sendIPTVStream(w http.ResponseWriter, r *http.Request, play *i
 			}
 		}
 	}()
-	err := send(out)
+	err = send(out)
 	close(done)
 	<-reported
 	if h.Plays != nil {
@@ -822,7 +846,7 @@ func (h *Handler) sendIPTVStream(w http.ResponseWriter, r *http.Request, play *i
 	if errors.Is(err, hls.ErrBusy) {
 		refused = http.StatusServiceUnavailable
 	}
-	return out.started, refused
+	return out.started, refused, err
 }
 
 // iptvPlay is a stream sent to an app of out: id is its playback, which
@@ -899,7 +923,13 @@ func (h *Handler) iptvSessions(ctx context.Context, plays []iptvPlay, encodings 
 				PlaySessionID: play.session, PlayMethod: dlnaPlayMethod(play.method), Position: now.Sub(play.started)}, User: play.user.ID,
 				Started: play.started, CheckedIn: play.lastSeen},
 			Item: play.channel, Found: true, Encodings: encodings[play.session]}
-		if analysis, ok := h.Playback.Analyzed(ctx, play.version); ok {
+		version := play.version
+		// The source a linked channel went on from (see ServeChannelOn).
+		if switched, ok := h.Playback.SwitchedTo(play.session); ok {
+			version, session.Switched = switched.ID, switchedName(switched, play.channel.Kind)
+			session.version = version
+		}
+		if analysis, ok := h.Playback.Analyzed(ctx, version); ok {
 			session.Source = &analysis
 		}
 		sessions = append(sessions, session)
@@ -915,6 +945,8 @@ type firstBytes struct {
 	header  http.Header
 	status  int
 	started bool
+	// onStart, when set, is called as the first bytes go out.
+	onStart func()
 }
 
 func (f *firstBytes) Header() http.Header {
@@ -936,6 +968,9 @@ func (f *firstBytes) Write(p []byte) (int, error) {
 			return len(p), nil
 		}
 		f.started = true
+		if f.onStart != nil {
+			f.onStart()
+		}
 		header := f.w.Header()
 		for name, values := range f.header {
 			header[name] = values

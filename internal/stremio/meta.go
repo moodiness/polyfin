@@ -189,15 +189,20 @@ type Meta struct {
 	// A channel of the channel groups an administrator made shows them as
 	// its genres, and GroupRank is its place among the groups' channels,
 	// from 1, 0 for one in no group; Hidden leaves it out of what apps
-	// list, while it still plays for its recordings. Addons never send
-	// them.
-	ChannelNumber    int    `json:"-"`
-	GuideID          string `json:"-"`
-	GuideNumber      string `json:"-"`
-	ChannelGroup     string `json:"-"`
-	ChannelGroupName string `json:"-"`
-	GroupRank        int    `json:"-"`
-	Hidden           bool   `json:"-"`
+	// list, while it still plays for its recordings. Linked are, for the
+	// first channel of a link of channels of several sources, the
+	// identifiers of the others, in order, which play it too; LinkedTo is,
+	// for those others, the first one's, which apps list in their place
+	// (see iptv's links.go). Addons never send them.
+	ChannelNumber    int      `json:"-"`
+	GuideID          string   `json:"-"`
+	GuideNumber      string   `json:"-"`
+	ChannelGroup     string   `json:"-"`
+	ChannelGroupName string   `json:"-"`
+	GroupRank        int      `json:"-"`
+	Hidden           bool     `json:"-"`
+	Linked           []string `json:"-"`
+	LinkedTo         string   `json:"-"`
 	// Added is when a title of Polyfin's own IPTV sources and local
 	// folders was added, as their catalogs sort it: the date an IPTV
 	// provider gives, a local folder's files' dates. Addons never send it.

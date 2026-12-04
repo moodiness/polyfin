@@ -96,11 +96,15 @@ func (h *handler) channelGroups(w http.ResponseWriter, r *http.Request) {
 	if h.channelGroupError(w, r, err) {
 		return
 	}
+	mode, err := h.IPTV.AutomaticLinks(r.Context())
+	if h.channelGroupError(w, r, err) {
+		return
+	}
 	items := make([]channelGroupJSON, 0, len(groups))
 	for _, g := range groups {
 		items = append(items, newChannelGroupJSON(g))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "ungroupedListed": ungrouped})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "ungroupedListed": ungrouped, "automaticLinks": mode})
 }
 
 func (h *handler) channelGroup(w http.ResponseWriter, r *http.Request) {

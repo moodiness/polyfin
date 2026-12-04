@@ -952,7 +952,9 @@ func windowApp(r *http.Request) bool {
 // keeps nothing open for it until a player asks for its stream. A source
 // slow to send its first bytes keeps the app waiting (see patientWriter).
 // Its streams are tried from the tallest down (see
-// playback.Service.TallestFirst).
+// playback.Service.TallestFirst); a linked channel's sources in order,
+// each within the versions tried, past those held back or with no
+// connection or tuner free (see playback.Service.TuneOrder).
 func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user accounts.User, channel library.Item, opened accounts.ID, request playbackInfoRequest) {
 	versions, err := h.Library.Versions(r.Context(), user, channel.ID)
 	if err != nil {
@@ -981,24 +983,36 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 	w = patient
 	requested, asked := parseGUID(request.MediaSourceId)
 	allowed := h.Accounts.Conversions(user)
-	attempts, tries := 0, h.Accounts.Settings().VersionAttempts
 	at := openedIndex(opened, versions)
 	// refused tells a stream the user may not play as it is, or one their
 	// quality group left out: the channel plays nothing for them alone.
 	refused := len(versions) < len(kept)
-	for i, version := range versions {
-		id := sourceID(opened, version, i == at)
-		if asked && id != requested || attempts >= tries {
+	// The stream the app asks for is tried alone; else the versions a
+	// start tries, in order.
+	tried := versions
+	var standing accounts.ID
+	if len(versions) > 0 {
+		standing = versions[at].ID
+	}
+	if !asked {
+		tried = h.Playback.TuneOrder(r.Context(), user.ID, versions, h.Accounts.Settings().VersionAttempts)
+	}
+	tune := h.Playback.StartTune(versions)
+	defer tune.End()
+	for _, version := range tried {
+		id := sourceID(opened, version, version.ID == standing)
+		if asked && id != requested {
 			continue
 		}
-		attempts++
 		// A stream that answers no live stream fails within seconds: the
 		// next one is tried at once.
+		_, kept := h.Playback.KnownLive(r.Context(), version.ID)
 		analysis, err := h.Playback.AnalyzeLive(playback.ForUser(r.Context(), user.ID), version)
 		if err != nil {
 			if passingFailure(err) {
 				passing = true
 			}
+			tune.Failed(version, err)
 			h.Logger.Info("A channel's stream could not be analyzed", "addon", version.AddonLog, "channel", channel.Name, "failure", playback.LiveFailure(err), "error", err)
 			continue
 		}
@@ -1017,6 +1031,12 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 				h.Logger.Info("A channel's stream would need a conversion the user may not have, or is above their bitrate limit or quality group", "addon", version.AddonLog)
 			}
 			continue
+		}
+		// A stream known from its kept analysis was not reached: it is not
+		// counted as played, so that a source that fails again is held back
+		// longer (see playback.Tune.Played).
+		if !kept {
+			tune.Played(version)
 		}
 		// jellyfin-web playing the stream as it is reports the channel as
 		// its source and no play session: the device's choice tells which
@@ -1335,7 +1355,12 @@ func (h *Handler) serveChannel(w http.ResponseWriter, r *http.Request, user acco
 		return
 	}
 	if !playback.Manifest(analysis) {
-		err = h.Playback.ServeChannel(w, r, version, relay)
+		// A linked channel relayed goes on from its other sources once
+		// its stream ends (see playback.Service.ServeChannelOn): the
+		// device's play names the source it went on from.
+		device := callerFrom(r.Context()).Device.ID
+		err = h.Playback.ServeChannelOn(w, r, version, relay, playback.Failover{Alternates: h.channelSources(user, channel),
+			Switched: func(v library.Version) { h.relaySwitched(device, channel.ID, v) }})
 	} else if relay {
 		// The files the playlist names are the same play's.
 		err = h.Playback.ServeLive(w, r, version, "", h.liveLink(r, channel.ID, h.filesGrant(accepted, user, version)))
@@ -1344,6 +1369,34 @@ func (h *Handler) serveChannel(w http.ResponseWriter, r *http.Request, user acco
 	}
 	if err != nil && r.Context().Err() == nil {
 		h.Logger.Warn("A channel's stream could not be served", "addon", version.AddonLog, "error", err)
+	}
+}
+
+// channelSources lists, for a linked channel, the versions its play may
+// go on from (see playback.Failover): its sources' versions in order, as
+// a start lists them, but those that failed lately, among those of the
+// user's quality group. Nil for a channel of one source.
+func (h *Handler) channelSources(user accounts.User, channel library.Item) func(ctx context.Context) []library.Version {
+	if !channel.Linked() {
+		return nil
+	}
+	return func(ctx context.Context) []library.Version {
+		versions, err := h.Library.Versions(ctx, user, channel.ID)
+		if err != nil {
+			return nil
+		}
+		versions = slices.DeleteFunc(versions, func(v library.Version) bool { return h.Playback.Failed(v.ID) })
+		return h.inGroup(ctx, user, versions)
+	}
+}
+
+// relaySwitched tells that a device's relayed channel went on from
+// version: the stream route and the dashboard name it (see playedVersion
+// and LiveSessions).
+func (h *Handler) relaySwitched(device, channel accounts.ID, version library.Version) {
+	h.choseVersion(device, channel, version.ID)
+	if now, ok := h.sessions.Playing(device); ok && now.PlaySessionID != "" {
+		h.Playback.NoteSwitch(now.PlaySessionID, version)
 	}
 }
 
@@ -1471,7 +1524,9 @@ func (h *Handler) channelStream(ctx context.Context, user accounts.User, device 
 		return channel.ID
 	}
 	versions = slices.DeleteFunc(versions, func(v library.Version) bool { return h.Playback.Failed(v.ID) })
-	if versions = h.inGroup(ctx, user, h.Playback.TallestFirst(ctx, versions)); len(versions) > 0 {
+	versions = h.inGroup(ctx, user, h.Playback.TallestFirst(ctx, versions))
+	// A linked channel's first source held back gives way to the next.
+	if versions = h.Playback.TuneOrder(ctx, user.ID, versions, 1); len(versions) > 0 {
 		return versions[0].ID
 	}
 	return channel.ID
