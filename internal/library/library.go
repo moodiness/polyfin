@@ -420,6 +420,9 @@ type Local interface {
 	// one query (see smartStored).
 	CatalogWindow(ctx context.Context, source accounts.ID, catalogType, catalogID string, start, count int, search string) ([]stremio.Meta, error)
 	Meta(ctx context.Context, source accounts.ID, id string) (stremio.Meta, error)
+	// MetasAhead answers what Meta answers for many of a folder's titles
+	// at once, those it does not hold missing (see localMetasAhead).
+	MetasAhead(ctx context.Context, source accounts.ID, ids []string) (map[string]stremio.Meta, error)
 	Streams(ctx context.Context, source accounts.ID, id string) ([]stremio.Stream, error)
 	// StreamsAhead answers what Streams answers for many of a folder's
 	// identifiers at once, as IPTV's does.
@@ -2830,9 +2833,14 @@ func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds 
 	if ctx, err = s.withPreloaded(ctx, unloadedParents(ctx, records)); err != nil {
 		return nil, err
 	}
+	ctx = s.localMetasAhead(ctx, v, records, byID, kinds)
 	found := make([]*Item, len(ids))
 	// credited are the titles whose people are left to titlesFromTMDB.
 	credited := make([]bool, len(ids))
+	// The episodes of one series are described together, from one
+	// description of the series (see seriesEpisodes): the places in ids of
+	// each series' episodes.
+	bySeries := map[accounts.ID][]int{}
 	var g errgroup.Group
 	g.SetLimit(8)
 	for i, id := range ids {
@@ -2843,6 +2851,11 @@ func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds 
 			continue
 		case kinds == nil:
 		case isLibrary && !slices.Contains(kinds, KindLibrary), recorded && !isLibrary && !slices.Contains(kinds, r.Kind):
+			continue
+		}
+		if recorded && !isLibrary && r.Kind == KindEpisode && r.Group == "" {
+			series := r.seriesItemID()
+			bySeries[series] = append(bySeries[series], i)
 			continue
 		}
 		g.Go(func() error {
@@ -2865,6 +2878,27 @@ func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds 
 			return nil
 		})
 	}
+	for series, places := range bySeries {
+		g.Go(func() error {
+			wanted := make(map[accounts.ID]bool, len(places))
+			for _, i := range places {
+				wanted[ids[i]] = true
+			}
+			described, err := s.seriesEpisodes(ctx, v, series, wanted)
+			if err != nil {
+				if !errors.Is(err, ErrNotFound) {
+					s.logger.Debug("The episodes of a series could not be described", "series", series, "error", err)
+				}
+				return nil
+			}
+			for _, i := range places {
+				if item, ok := described[ids[i]]; ok && (kinds == nil || slices.Contains(kinds, item.Kind)) {
+					found[i] = &item
+				}
+			}
+			return nil
+		})
+	}
 	_ = g.Wait()
 	var titles []*Item
 	for i, item := range found {
@@ -2881,6 +2915,119 @@ func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds 
 		}
 	}
 	return items, nil
+}
+
+// seriesEpisodes describes the episodes of wanted, of the series seriesID,
+// as described describes each, from one description of the series: the
+// episodes a user played, of a few hundred series, are described in as
+// many descriptions of their series, rather than one for each episode.
+// Those the series does not list are missing.
+func (s *Service) seriesEpisodes(ctx context.Context, v view, seriesID accounts.ID, wanted map[accounts.ID]bool) (map[accounts.ID]Item, error) {
+	series, meta, full, err := s.series(ctx, v, seriesID)
+	if err != nil {
+		return nil, err
+	}
+	var found []Item
+	seen := make(map[accounts.ID]bool, len(wanted))
+	for _, episode := range episodes(series, meta, seasonPosters(meta), nil, v.words, s.now()) {
+		if wanted[episode.ID] && !seen[episode.ID] {
+			seen[episode.ID] = true
+			found = append(found, episode)
+		}
+	}
+	if len(found) == 0 {
+		return nil, nil
+	}
+	s.episodeLengthsOf(ctx, meta.ID, found)
+	layout := s.layoutOf(ctx, series.ID, full, v.words)
+	described := make(map[accounts.ID]Item, len(found))
+	for _, episode := range found {
+		if layout != nil {
+			layout.place(&episode)
+		}
+		described[episode.ID] = episode
+	}
+	return described, nil
+}
+
+// localMetasKey holds the descriptions local folders gave of titles, read
+// ahead (see localMetasAhead).
+type localMetasKey struct{}
+
+// localMeta names a title of a local folder: the folder and the title's
+// Stremio identifier.
+type localMeta struct {
+	folder accounts.ID
+	id     string
+}
+
+// localMetasAhead reads at once, one statement for each folder, the
+// descriptions local folders give of the titles of records of kinds, any
+// kind when nil, and of the series of their seasons and episodes, which
+// describing them asks each folder for one at a time (see keptMeta), and
+// returns the context that holds them for this read: the played titles of
+// a folder, or the series of its played episodes, a few thousand, are read
+// so rather than with two statements each. A series is found in byID, the
+// records by identifier, or among those read ahead (see withPreloaded).
+func (s *Service) localMetasAhead(ctx context.Context, v view, records []record, byID map[accounts.ID]record, kinds []Kind) context.Context {
+	if s.local == nil {
+		return ctx
+	}
+	byFolder := map[accounts.ID][]string{}
+	seen := map[localMeta]bool{}
+	note := func(r record) {
+		if r.Addon == nil || r.Meta == nil {
+			return
+		}
+		if entry, ok := v.addon(*r.Addon); !ok || !entry.addon.Local() {
+			return
+		}
+		if key := (localMeta{*r.Addon, r.Meta.ID}); !seen[key] {
+			seen[key] = true
+			byFolder[key.folder] = append(byFolder[key.folder], key.id)
+		}
+	}
+	for _, r := range records {
+		if kinds != nil && !slices.Contains(kinds, r.Kind) {
+			continue
+		}
+		if r.Kind != KindSeason && r.Kind != KindEpisode {
+			note(r)
+			continue
+		}
+		if series, ok := byID[r.seriesItemID()]; ok {
+			note(series)
+		} else if series, found, err := preloaded(ctx, r.seriesItemID()); found && err == nil {
+			note(series)
+		}
+	}
+	if len(byFolder) == 0 {
+		return ctx
+	}
+	ahead := map[localMeta]stremio.Meta{}
+	for folder, ids := range byFolder {
+		metas, err := s.local.MetasAhead(ctx, folder, ids)
+		if err != nil {
+			if ctx.Err() == nil {
+				s.logger.Debug("A folder's descriptions could not be read ahead", "folder", folder, "error", err)
+			}
+			continue
+		}
+		for id, meta := range metas {
+			ahead[localMeta{folder, id}] = meta
+		}
+	}
+	return context.WithValue(ctx, localMetasKey{}, ahead)
+}
+
+// localAhead returns the description the local folder gave of the title
+// id that localMetasAhead read under ctx, and whether it read it. Its
+// episodes are its own, which a description may add to.
+func localAhead(ctx context.Context, folder accounts.ID, id string) (stremio.Meta, bool) {
+	ahead, _ := ctx.Value(localMetasKey{}).(map[localMeta]stremio.Meta)
+	meta, ok := ahead[localMeta{folder, id}]
+	meta.Videos = slices.Clone(meta.Videos)
+	return meta, ok
 }
 
 // unloadedParents returns the series of the seasons and episodes of
