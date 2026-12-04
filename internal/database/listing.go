@@ -60,15 +60,15 @@ func parameters(sql string) int {
 	return most
 }
 
-// prepareListings returns the pool's AfterConnect: it prepares the
-// statements Listing registered on a new connection, all in one round
-// trip, and runs them once with NULL parameters, which reads nothing, in
-// another, inside a read-only transaction, so that none can write, which
-// the same round trip rolls back: pgx keeps a statement a batch prepared,
-// as it keeps one a query prepared. A statement that cannot be prepared,
-// as in a database not migrated yet, is prepared as it is first used, as
-// are the others. The connection is handed out outside any transaction,
-// or not at all.
+// prepareListings returns the last step of the pool's AfterConnect: it
+// prepares the statements Listing registered on a new connection, all in
+// one round trip, and runs them once with NULL parameters, which reads
+// nothing, in another, inside a read-only transaction, so that none can
+// write, which the same round trip rolls back: pgx keeps a statement a
+// batch prepared, as it keeps one a query prepared. A statement that
+// cannot be prepared, as in a database not migrated yet, is prepared as
+// it is first used, as are the others. The connection is handed out
+// outside any transaction, or not at all.
 func prepareListings(logger *slog.Logger) func(context.Context, *pgx.Conn) error {
 	return func(ctx context.Context, conn *pgx.Conn) error {
 		listing.mu.Lock()

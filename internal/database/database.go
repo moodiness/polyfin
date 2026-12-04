@@ -75,7 +75,8 @@ func Connect(ctx context.Context, url string, logger *slog.Logger) (*pgxpool.Poo
 // poolConfig reads the database URL into the pool's configuration, maxConns
 // connections at most unless the URL's pool_max_conns sets another bound,
 // with the statements that run slow logged into logger (see slowLog), and
-// the listing statements prepared on each new connection (see
+// on each new connection JIT compilation turned off unless the URL's jit
+// names a setting (see jitOff), then the listing statements prepared (see
 // prepareListings).
 func poolConfig(url string, logger *slog.Logger) (*pgxpool.Config, error) {
 	config, err := pgxpool.ParseConfig(url)
@@ -85,7 +86,13 @@ func poolConfig(url string, logger *slog.Logger) (*pgxpool.Config, error) {
 	}
 	config.ConnConfig.RuntimeParams["application_name"] = "polyfin"
 	config.ConnConfig.Tracer = newSlowLog(logger)
-	config.AfterConnect = prepareListings(logger)
+	turnOff, listings := jitOff(config.ConnConfig), prepareListings(logger)
+	config.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		if err := turnOff(ctx, conn); err != nil {
+			return err
+		}
+		return listings(ctx, conn)
+	}
 	// pgxpool takes pool_max_conns out of the settings it parses, and
 	// gives the same bound whether the URL set it or not: the URL is
 	// read again to tell.
@@ -97,6 +104,28 @@ func poolConfig(url string, logger *slog.Logger) (*pgxpool.Config, error) {
 		config.MaxConns = maxConns
 	}
 	return config, nil
+}
+
+// jitOff returns what turns JIT compilation off on a new connection of
+// config, with a SET once connected rather than a setting at startup,
+// which a pooler such as PgBouncer refuses. It does nothing when config
+// names jit, as the database URL's jit=on does: the administrator's
+// choice stands. PostgreSQL compiles a statement whose estimated cost
+// passes jit_above_cost, whatever it then reads: the admin app's page of
+// channels 20,000 down a line-up of 54,000 took 1.20 s, 1.14 s of it
+// compiling, against 315 ms without. Polyfin's statements read pages and
+// rows by their keys, which compiling never pays back; compose.yaml and
+// Polyfin Desktop's own cluster turn it off for the whole server.
+func jitOff(config *pgx.ConnConfig) func(context.Context, *pgx.Conn) error {
+	if _, named := config.RuntimeParams["jit"]; named {
+		return func(context.Context, *pgx.Conn) error { return nil }
+	}
+	return func(ctx context.Context, conn *pgx.Conn) error {
+		if _, err := conn.Exec(ctx, "SET jit = off"); err != nil {
+			return fmt.Errorf("turn JIT compilation off: %w", err)
+		}
+		return nil
+	}
 }
 
 // permanent reports server answers that will not change by retrying.
