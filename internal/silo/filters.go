@@ -44,8 +44,8 @@ func (s *Server) filterRoutes() {
 const (
 	// maxScanned bounds the titles a filtered page, or a filter sheet's
 	// options, read: as many as a movie or series catalog lists by
-	// default, and as the Jellyfin API's listings that leave titles out
-	// read (scanLimit, in package jellyfin's userlists.go).
+	// default, and as /Items/Filters reads for its official ratings
+	// (scanLimit, in package jellyfin's browse.go).
 	maxScanned = 2000
 	// scanChunk is how many titles each read of a listing asks.
 	scanChunk = 100

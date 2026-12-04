@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 
@@ -105,4 +106,79 @@ func (s *Service) CatalogPool(ctx context.Context, user accounts.User, parent ac
 		return Page{}, "", true, err
 	}
 	return page, version, true, nil
+}
+
+// ListedTitle is a title of a library's listing as CatalogRefs gives it: its
+// item's ID and kind, zero for a catalog entry the listing leaves out.
+type ListedTitle struct {
+	ID   accounts.ID
+	Kind Kind
+}
+
+// CatalogRefs returns the titles of library parent, narrowed to genre,
+// from start on, count at most, in the places Children lists them, with
+// its total and whether more may follow, as its Page tells them (see
+// libraryChildren), without describing them: a listing that reads deep
+// into a catalog for the titles a filter keeps describes those of its
+// page alone. A catalog entry Children leaves out keeps its place as a
+// zero ListedTitle. Reading past the catalog's first page reads the rest of
+// it in the background, as a listing does (see readThrough). ok is false
+// for a parent whose titles Children tells the kinds of only by
+// describing them: a library of collections, of music, of other videos,
+// or of titles of several kinds (see mixedKinds), and any other folder.
+func (s *Service) CatalogRefs(ctx context.Context, user accounts.User, parent accounts.ID, genre string, start, count int) (
+	refs []ListedTitle, total int, more, ok bool, err error) {
+	v, err := s.view(ctx, user)
+	if err != nil {
+		return nil, 0, false, false, err
+	}
+	l, ok := v.library(parent)
+	if !ok || l.addon.addon.HasMusic() || l.catalog.Type == "collection" || otherType(l.catalog.Type) || mixedKinds(l) != nil {
+		return nil, 0, false, false, nil
+	}
+	kind, ok := listedKind(l.catalog.Type)
+	if !ok {
+		return nil, 0, false, false, nil
+	}
+	if opening(ctx) {
+		s.openedLibrary(l)
+	}
+	src := l.catalogSource()
+	if genre != "" {
+		if l.genre != "" && genre != l.genre {
+			return nil, 0, false, true, nil
+		}
+		src.genre = genre
+	}
+	if !keepsKind(ctx, kind) {
+		return nil, 0, false, true, nil
+	}
+	count = withinMax(start, count, l.maxItems)
+	metas, total, err := s.window(ctx, v, src, start, count)
+	if cutShort(err, len(metas)) {
+		s.logger.Debug("A listing ends at a catalog page the addon could not give", "catalog", src.catalog.ID, "error", err)
+	} else if err != nil {
+		return nil, 0, false, true, err
+	}
+	refs = make([]ListedTitle, len(metas))
+	for i := range metas {
+		meta := &metas[i]
+		metaType := cmp.Or(meta.Type, l.catalog.Type)
+		kind, ok := catalogTitleKind(l.addon, l.catalog, metaType)
+		if !ok || meta.ID == "" {
+			continue
+		}
+		refs[i].ID = itemID(titleKey(kind, meta.ID))
+		// As titleItem kinds it.
+		if otherType(metaType) && kind != KindSeries {
+			kind = KindFolder
+		}
+		refs[i].Kind = kind
+	}
+	total = totalWithinMax(total, l.maxItems)
+	more = start+len(refs) < total
+	if more {
+		s.readThrough(ctx, v, src)
+	}
+	return refs, total, more, true, nil
 }
