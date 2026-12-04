@@ -73,12 +73,15 @@ func (r *Resource) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, (*plain)(r))
 }
 
-// Catalog is a list of items an addon can browse.
+// Catalog is a list of items an addon can browse. ShowInHome is Nuvio's
+// hint, which Polyfin's own addon gives: false keeps the catalog off Nuvio
+// TV's home screen. Stremio apps ignore it.
 type Catalog struct {
-	Type  string  `json:"type"`
-	ID    string  `json:"id"`
-	Name  string  `json:"name"`
-	Extra []Extra `json:"extra,omitempty"`
+	Type       string  `json:"type"`
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	Extra      []Extra `json:"extra,omitempty"`
+	ShowInHome *bool   `json:"showInHome,omitempty"`
 }
 
 // Extra is a property a catalog request can carry, such as a genre, a
@@ -99,11 +102,12 @@ func (c *Catalog) UnmarshalJSON(data []byte) error {
 		Extra          []Extra  `json:"extra"`
 		ExtraSupported []string `json:"extraSupported"`
 		ExtraRequired  []string `json:"extraRequired"`
+		ShowInHome     *bool    `json:"showInHome"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	*c = Catalog{Type: raw.Type, ID: raw.ID, Name: raw.Name, Extra: raw.Extra}
+	*c = Catalog{Type: raw.Type, ID: raw.ID, Name: raw.Name, Extra: raw.Extra, ShowInHome: raw.ShowInHome}
 	if len(c.Extra) == 0 {
 		for _, name := range raw.ExtraSupported {
 			c.Extra = append(c.Extra, Extra{Name: name, IsRequired: slices.Contains(raw.ExtraRequired, name)})

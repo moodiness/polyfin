@@ -27,6 +27,8 @@ The user then opens **My account › Stremio apps**, chooses **Make a link** and
 
 The address is at **Public address**, in **Settings › Notifications**, when it is set, else at the address the admin app is open at. The page lists the links, with when each was made and last used, and **Revoke**. An administrator sees and revokes a user's links in the **Stremio apps** section of the user's page, under **Users**.
 
+In the app, the addon carries the server's name and Polyfin's logo.
+
 ## HTTPS
 
 Stremio apps install an addon only from an `https://` address, unless the app runs on the machine Polyfin runs on, at `http://127.0.0.1`. An address such as `http://192.168.1.10:8096` is refused by the app, before it reaches Polyfin.
@@ -40,13 +42,37 @@ The addresses of the streams follow the address the app installed the addon from
 
 ## What the addon lists
 
-The addon has a catalog for each of the user's libraries of movies, of series or of home videos. They come in the order and under the names their Jellyfin apps show, without those the user left out of My Media. **Recordings** follows for a user with Live TV, and **Live TV** for a user with Live TV and an IPTV source's channels. A library of music, of collections or of other videos, and one whose catalog lists movies and series together, has no catalog: Stremio apps have no page for it. Each catalog is paged as Stremio apps page, 100 titles at a time. A library of local folders, network shares or IPTV sources is searched by name; one of an addon's catalog is searched where the addon searches that catalog. A page holds its 100 titles unless the catalog ends there, whatever parental control, blocked genres and hidden titles leave out: Stremio apps take a shorter page as the catalog's end. For a page of an addon's catalog, this has a limit: see [What is read](#what-is-read).
+The addon has a catalog for each of the user's libraries of movies, of series or of home videos, and catalogs for each library of collections (see [Collections](#collections)). They come in the order and under the names their Jellyfin apps show, without those the user left out of My Media. The search across the user's libraries follows (see [Search](#search)), then **Recordings** for a user with Live TV, and **Live TV** for a user with Live TV and an IPTV source's channels. A library of music or of other videos, and one whose catalog lists movies and series together, has no catalog: Stremio apps have no page for it. Each catalog is paged as Stremio apps page, 100 titles at a time. A library of local folders, network shares or IPTV sources is searched by name; one of an addon's catalog is searched where the addon searches that catalog. A page holds its 100 titles unless the catalog ends there, whatever parental control, blocked genres and hidden titles leave out: Stremio apps take a shorter page as the catalog's end. For a page of an addon's catalog, this has a limit: see [What is read](#what-is-read).
 
 - **The user's libraries only:** those of the sources the user uses, the server's addons only when the user uses them, and among them those **Visible libraries** shows. Another user's own sources, and the sources an administrator keeps from the user, are never listed, and their titles neither describe nor play.
 - **Parental control and blocked genres** leave out of the catalogs, the descriptions and the streams what they leave out in Jellyfin apps, an addon's titles as Polyfin's own.
 - **Hidden titles** leave the catalogs, and still open by their identifier, as in Jellyfin apps: from another addon's catalog, or from the app's history.
 - **Channels:** those of the user's IPTV sources their **Live TV channels** shows, in the order of their apps, each with Polyfin's logo.
 - **Recordings:** the finished recordings the user sees in Jellyfin apps, the latest first.
+
+### Collections
+
+A library of collections is a metadata addon's collection catalog, whose collections group the addon's catalogs and other collections, as Jellyfin apps show them as collections. The addon lists its collections as Jellyfin apps do, those parental control and blocked genres hide left out, each followed by the collections within it. A collection within another is named after it, as `Studios › Animation`, and a name the library already gave is followed by its count, as `Animation (2)`.
+
+In Stremio apps:
+
+- **Board:** a row under the library's name lists its collections, with their names, descriptions and Polyfin's images. Opening one shows its description, with links to its **Movies** and **Series** in Discover and to the collections within it. A collection has no stream.
+- **Discover:** a catalog of movies and one of series, under the library's name, list the titles of the collection chosen as their genre, those of the collections within it included, as the collection lists them in Jellyfin apps. A catalog is there only when one of the library's collections has titles of its type, and offers only those collections. Stremio apps show these catalogs in Discover only.
+
+Nuvio apps read no collection an addon serves. They show the collections their user made or imported, as rows of folders on their home screen, each folder showing addons' catalogs. The addon serves the user's libraries of collections for Nuvio to import, at the addon's address with `nuvio-collections.json` in place of `manifest.json`:
+
+| Address | What it is |
+|---|---|
+| `/stremio/<link>/nuvio-collections.json` | A collection of each library of collections, whose folders are its collections, with Polyfin's images. A folder shows the addon's catalogs of the collection's movies and series, then those of the collections within it. |
+
+- **Nuvio TV:** import the address in the collections' **Import Collections**, with **From URL**. The collections join those the app holds, replacing those imported from the server before.
+- **Nuvio Mobile:** open the address in a browser, copy what it shows, and paste it in **Import Collections**. The import replaces every collection the app holds.
+
+The folders show the catalogs of the addon installed from the same link, which must be installed in the app. What Nuvio imports is a copy: import it again once the libraries or their collections changed. Nuvio Mobile also shows each library's row of collections on its home screen, as Stremio apps do; Nuvio TV leaves it off.
+
+### Search
+
+A search in Stremio and Nuvio apps finds, under the server's name, the movies and the series the user's Jellyfin apps find when they search movies or series: those of addons' catalogs, of the user's libraries and of the addons' searches, as the user may see them. A search lists 100 titles at most, and its catalogs show nowhere else. The catalogs of libraries that are searched keep their own search too.
 
 ### Identifiers and descriptions
 
@@ -57,6 +83,8 @@ Descriptions are those Jellyfin apps get: the names, overviews, years, genres an
 ### What is read
 
 A library of an addon's catalog is read as its Jellyfin listing reads it, from the same catalog pages Polyfin keeps: a page asks the addon for no more catalog pages than that listing would, and for none that Polyfin keeps. The first page, which Stremio apps load for every catalog at each start, does not read the catalog on in the background, as a home row does not. Titles that parental control, blocked genres or hidden titles leave out are left out before the titles are counted, so a page starts where the app asks. A search reads the first page of the catalog's own search, as Jellyfin searches do.
+
+A library of collections is read as its Jellyfin listing reads it, whole, up to 500 collections. The manifest and each page of the library's catalogs read the library's collections and the description of each collection, and of the collections within it, as a collection's Jellyfin page does, waiting 3 seconds at most in all, as a whole Jellyfin listing does: a collection listed or described later is in the row, but no genre offers it until a later manifest. Polyfin keeps the descriptions for the next ones. A collection offers only the types of titles the user may see in it. A collection's titles of a type are read as its Jellyfin listing narrowed to that type reads them, from the same catalog pages, its pages starting where the app asks.
 
 Catalog pages rarely tell the titles' ratings and genres, so for a user under parental control or blocked genres, Polyfin looks them up in the titles' descriptions. A Jellyfin listing waits 3 seconds for them, and ends at the first title still looked up. A page for a Stremio app waits for every lookup it started, then reads on, 30 seconds at most. A page still short then, as with a metadata addon slow to describe many titles, ends the catalog in the app until it is opened again, once the ratings are known.
 

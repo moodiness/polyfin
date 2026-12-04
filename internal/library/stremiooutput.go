@@ -27,9 +27,10 @@ import (
 // alike (see the jellyfin package's stremioVersions).
 
 // AppCatalog is a library of the user's that the addon for Stremio apps
-// lists: of movies, of series, or of a local folder's home videos.
-// Searched is set when its listing searches: a library of Polyfin's own
-// sources always, one of an addon's catalog when the addon searches it.
+// lists: of movies, of series, of a local folder's home videos, or of an
+// addon's collections (see AppCollections). Searched is set when its
+// listing searches: a library of Polyfin's own sources always, one of an
+// addon's catalog of titles when the addon searches it.
 type AppCatalog struct {
 	ID       accounts.ID
 	Name     string
@@ -38,15 +39,19 @@ type AppCatalog struct {
 }
 
 // appLibrary reports whether the addon for Stremio apps lists l, and the
-// kind of its titles: a library of movies or of series, not of music, nor
-// one whose titles' kinds its catalog does not tell, and a home videos
-// folder's, whose titles are videos.
+// kind of its entries: a library of movies or of series, not of music, nor
+// one whose titles' kinds its catalog does not tell, a home videos
+// folder's, whose titles are videos, and an addon's collection catalog's,
+// whose entries are collections.
 func appLibrary(l library) (Kind, bool) {
 	if l.addon.addon.HasMusic() || l.mixed {
 		return "", false
 	}
 	if own(l.addon.addon) && l.catalog.Type == VideoType {
 		return KindVideo, true
+	}
+	if collectionLibrary(l) {
+		return KindCollection, true
 	}
 	return listedKind(l.catalog.Type)
 }
@@ -62,7 +67,7 @@ func (s *Service) AppCatalogs(ctx context.Context, user accounts.User) ([]AppCat
 	for _, l := range v.libraries {
 		if kind, ok := appLibrary(l); ok {
 			catalogs = append(catalogs, AppCatalog{ID: l.item.ID, Name: l.item.Name, Kind: kind,
-				Searched: own(l.addon.addon) || searchable(l.catalog)})
+				Searched: kind != KindCollection && (own(l.addon.addon) || searchable(l.catalog))})
 		}
 	}
 	return catalogs, nil
@@ -234,6 +239,15 @@ func (s *Service) addonPage(ctx context.Context, v view, l library, start, count
 		ctx = WithOpening(ctx)
 		s.openedLibrary(l)
 	}
+	return s.awaitedPage(ctx, v, count, func(judged view) (Page, error) {
+		return s.libraryChildren(ctx, judged, l, start, count, "", false)
+	})
+}
+
+// awaitedPage reads a page of count entries with read, as the user of v
+// sees it, and reads it again while it is short only as its titles wait
+// for their rating, as addonPage tells.
+func (s *Service) awaitedPage(ctx context.Context, v view, count int, read func(judged view) (Page, error)) (Page, error) {
 	until := time.Now().Add(appLookupWait)
 	for {
 		judged := v
@@ -241,7 +255,7 @@ func (s *Service) addonPage(ctx context.Context, v view, l library, start, count
 		if !v.deadline.IsZero() {
 			judged.deadline = time.Now().Add(min(s.ratingWait, time.Until(until)))
 		}
-		page, err := s.libraryChildren(ctx, judged, l, start, count, "", false)
+		page, err := read(judged)
 		held := judged.held.Load()
 		if err != nil || len(page.Items) >= count || !held || !time.Now().Before(until) || !awaitLookups(ctx, judged.lookingUp, until) {
 			if held {

@@ -34,11 +34,14 @@ import (
 //	GET /stremio/{token}/manifest.json             the addon's manifest;
 //	GET /stremio/{token}/catalog/{type}/{id}.json  a catalog's first page,
 //	GET /stremio/{token}/catalog/{type}/{id}/{extra}.json
-//	                                               and its others, or a
+//	                                               and its others, a
 //	                                               search (see Stremio's
-//	                                               skip and search);
-//	GET /stremio/{token}/meta/{type}/{id}.json     a title's description;
-//	GET /stremio/{token}/stream/{type}/{id}.json   its streams;
+//	                                               skip and search), or a
+//	                                               collection's titles
+//	                                               (genre);
+//	GET /stremio/{token}/meta/{type}/{id}.json     a title's or a
+//	                                               collection's
+//	                                               description;
 //	GET /stremio/{token}/play/{item}/{version}     a version's file, as it
 //	                                               is, or converted when
 //	                                               not analyzed before;
@@ -50,7 +53,9 @@ import (
 //	GET /stremio/{token}/subtitles/{item}/{version}/{id}.srt
 //	                                               a subtitle file beside
 //	                                               a version;
-//	GET /stremio/{token}/channels/{id}.ts          a channel's stream.
+//	GET /stremio/{token}/channels/{id}.ts          a channel's stream;
+//	GET /stremio/{token}/nuvio-collections.json    the collections, as
+//	                                               Nuvio apps import them.
 //
 // The addon lists, describes and streams what the user's Jellyfin apps
 // get (see library's stremiooutput.go): the movies and series of their
@@ -62,7 +67,8 @@ import (
 // Jellyfin listing reads it, through the catalog pages Polyfin keeps. A
 // movie's or an episode's streams are the versions the user's Jellyfin
 // apps offer, those of stream addons included, listed as PlaybackInfo
-// lists them.
+// lists them. The libraries of addons' collection catalogs and search
+// across the user's libraries are described in stremiocollections.go.
 //
 // A title Polyfin knows by its IMDb identifier is named by it, as Stremio
 // apps name titles, so that its streams show beside other addons' when
@@ -91,15 +97,22 @@ const (
 	// stremioPage is the length of Stremio's catalog pages: a page of
 	// fewer titles ends the catalog for the app.
 	stremioPage = 100
+	// stremioLogo is the manifest's logo: Polyfin's, 512 pixels square, as
+	// the admin app serves it to anyone (web/public/polyfin.png), at the
+	// address the app installed the addon from.
+	stremioLogo = "/admin/polyfin.png"
 	// stremioPrefix starts the identifiers of the titles, episodes,
-	// recordings and channels the addon does not name by IMDb's.
+	// recordings, channels and collections the addon does not name by
+	// IMDb's.
 	stremioPrefix = "polyfin:"
 	// stremioCatalogPrefix starts the identifiers of the catalogs of the
-	// user's libraries; stremioLive and stremioRecordings are those of
-	// their channels and of their recordings.
+	// user's libraries; stremioLive, stremioRecordings and stremioSearch
+	// are those of their channels, of their recordings and of the search
+	// across their libraries.
 	stremioCatalogPrefix = "polyfin-"
 	stremioLive          = "polyfin-live"
 	stremioRecordings    = "polyfin-recordings"
+	stremioSearch        = "polyfin-search"
 	// stremioWalk bounds the pages a catalog's window reads to find where
 	// a page starts that it read none of before (see stremioStart).
 	stremioWalk = 50
@@ -131,6 +144,7 @@ func (h *Handler) StremioAddon() http.Handler {
 	mux.HandleFunc("GET /stremio/{token}/hls/{item}/{version}/{file}", h.stremioHLS)
 	mux.HandleFunc("GET /stremio/{token}/hls/{item}/{version}/hls1/{playlistId}/{file}", h.stremioHLS)
 	mux.HandleFunc("GET /stremio/{token}/subtitles/{item}/{version}/{file}", h.stremioSubtitle)
+	mux.HandleFunc("GET /stremio/{token}/nuvio-collections.json", h.stremioNuvioCollections)
 	mux.HandleFunc("GET /stremio/{token}/channels/{file}", func(w http.ResponseWriter, r *http.Request) {
 		h.appChannelStream(w, r, stremioOutput)
 	})
@@ -166,52 +180,72 @@ func writeStremio(w http.ResponseWriter, body any) {
 }
 
 // stremioType is the Stremio type of the titles of kind: a home video is a
-// movie.
+// movie, and a collection is of Stremio's collection type, which Stremio
+// apps show on their board and describe, and play nothing of.
 func stremioType(kind library.Kind) string {
-	if kind == library.KindSeries {
+	switch kind {
+	case library.KindSeries:
 		return "series"
+	case library.KindCollection:
+		return "collection"
 	}
 	return "movie"
 }
 
 // stremioManifest answers the addon's manifest: a catalog of each of the
 // user's libraries the addon lists (see stremioCatalogs), paged, and
-// searched where their listings search, then their recordings and their
-// channels when they have Live TV. The addon describes and streams titles
-// named by IMDb's identifiers and by its own.
+// searched where their listings search, those of a library of collections
+// as stremioCollectionCatalogs declares them, then the search across their
+// libraries, then their recordings and their channels when they have Live
+// TV. The addon describes and streams titles named by IMDb's identifiers
+// and by its own, and describes collections.
 func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 	link, user, ok := h.openStremioLink(w, r)
 	if !ok {
 		return
 	}
-	catalogs, err := h.stremioCatalogs(r.Context(), user)
+	ctx := r.Context()
+	catalogs, err := h.stremioCatalogs(ctx, user)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
 	}
+	collections := h.stremioCollections(ctx, user, catalogs, false)
 	searched := []stremio.Extra{{Name: "search"}, {Name: "skip"}}
 	paged := []stremio.Extra{{Name: "skip"}}
-	list := make([]stremio.Catalog, 0, len(catalogs)+2)
+	list := make([]stremio.Catalog, 0, len(catalogs)+4)
+	described := []string{"movie", "series"}
 	for _, c := range catalogs {
+		if c.Kind == library.KindCollection {
+			list = append(list, stremioCollectionCatalogs(c, collections[c.ID])...)
+			if !slices.Contains(described, "collection") {
+				described = append(described, "collection")
+			}
+			continue
+		}
 		extra := paged
 		if c.Searched {
 			extra = searched
 		}
 		list = append(list, stremio.Catalog{Type: stremioType(c.Kind), ID: stremioCatalogPrefix + c.ID.String(), Name: c.Name, Extra: extra})
 	}
+	name := h.Accounts.Settings().ServerName
+	if name == "" {
+		name = "Polyfin"
+	}
+	if len(catalogs) > 0 {
+		list = append(list, stremioSearchCatalogs(name)...)
+	}
 	types := []string{"movie", "series"}
 	if user.LiveTv {
 		if h.recordable() {
 			list = append(list, stremio.Catalog{Type: "movie", ID: stremioRecordings, Name: "Recordings", Extra: searched})
 		}
-		if has, err := h.Library.HasAppChannels(r.Context(), user); err == nil && has {
+		if has, err := h.Library.HasAppChannels(ctx, user); err == nil && has {
 			list = append(list, stremio.Catalog{Type: "tv", ID: stremioLive, Name: "Live TV", Extra: searched})
 			types = append(types, "tv")
+			described = append(described, "tv")
 		}
-	}
-	name := h.Accounts.Settings().ServerName
-	if name == "" {
-		name = "Polyfin"
 	}
 	version := h.PolyfinVersion
 	if !stremioVersion.MatchString(version) {
@@ -219,16 +253,23 @@ func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 	}
 	prefixes := []string{"tt", stremioPrefix}
 	writeStremio(w, stremio.Manifest{
-		ID:          "org.polyfin." + h.ServerID + "." + link.ID.String(),
+		ID:          h.stremioManifestID(link),
 		Version:     version,
 		Name:        name,
 		Description: "The movies, series, recordings and Live TV channels " + user.Name + " has on " + name + ", played from Polyfin.",
-		Types:       types,
-		Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta", Types: types, IDPrefixes: prefixes},
+		Logo:        baseURL(r) + stremioLogo,
+		Types:       described,
+		Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta", Types: described, IDPrefixes: prefixes},
 			{Name: "stream", Types: types, IDPrefixes: prefixes}},
 		Catalogs:   list,
 		IDPrefixes: prefixes,
 	})
+}
+
+// stremioManifestID is the identifier of the addon of link, which Nuvio
+// apps name it by in the collections they import.
+func (h *Handler) stremioManifestID(link accounts.AppLink) string {
+	return "org.polyfin." + h.ServerID + "." + link.ID.String()
 }
 
 // stremioCatalogs lists the user's libraries the addon lists (see
@@ -248,21 +289,25 @@ func (h *Handler) stremioCatalogs(ctx context.Context, user accounts.User) ([]li
 }
 
 // stremioExtra reads a catalog request's extra properties, from the path
-// segment as the app escaped it: a search term may hold & or =.
-func stremioExtra(r *http.Request) (search string, skip int) {
+// segment as the app escaped it: a search term or a collection's name may
+// hold & or =.
+func stremioExtra(r *http.Request) (search, genre string, skip int) {
 	if r.PathValue("extra") == "" {
-		return "", 0
+		return "", "", 0
 	}
 	segments := strings.Split(r.URL.EscapedPath(), "/")
 	raw := strings.TrimSuffix(segments[len(segments)-1], ".json")
 	values, _ := url.ParseQuery(raw)
 	skip, _ = strconv.Atoi(values.Get("skip"))
-	return strings.TrimSpace(values.Get("search")), max(skip, 0)
+	return strings.TrimSpace(values.Get("search")), values.Get("genre"), max(skip, 0)
 }
 
 // stremioCatalog answers a page of one of the manifest's catalogs: the
-// titles of a library, the recordings or the channels, those a search
-// names when it asks.
+// titles of a library, the collections of a library of collections, the
+// titles of one of its collections, the recordings or the channels, those
+// a search names when it asks, or what the search across the user's
+// libraries finds. A catalog of another type than the one asked lists
+// nothing.
 func (h *Handler) stremioCatalog(w http.ResponseWriter, r *http.Request) {
 	_, user, ok := h.openStremioLink(w, r)
 	if !ok {
@@ -276,15 +321,18 @@ func (h *Handler) stremioCatalog(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	search, skip := stremioExtra(r)
-	base := baseURL(r)
+	search, genre, skip := stremioExtra(r)
+	ctx, base, kind := r.Context(), baseURL(r), r.PathValue("type")
+	titles := kind == "movie" || kind == "series"
 	var metas []stremio.Meta
 	var err error
 	switch {
-	case id == stremioLive && r.PathValue("type") == "tv":
-		metas, err = h.stremioChannels(r.Context(), user, base, search, skip)
-	case id == stremioRecordings && r.PathValue("type") == "movie":
-		metas, err = h.stremioRecordingList(r.Context(), user, base, search, skip)
+	case id == stremioLive && kind == "tv":
+		metas, err = h.stremioChannels(ctx, user, base, search, skip)
+	case id == stremioRecordings && kind == "movie":
+		metas, err = h.stremioRecordingList(ctx, user, base, search, skip)
+	case id == stremioSearch && titles:
+		metas, err = h.stremioSearchPage(ctx, user, base, kind, search, skip)
 	default:
 		raw, ok := strings.CutPrefix(id, stremioCatalogPrefix)
 		catalog, parseErr := accounts.ParseID(raw)
@@ -292,7 +340,12 @@ func (h *Handler) stremioCatalog(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		metas, err = h.stremioTitles(r.Context(), user, base, catalog, search, skip)
+		if genre != "" && titles {
+			metas, err = h.stremioCollectionTitles(ctx, user, base, catalog, genre, kind, skip)
+			break
+		}
+		metas, err = h.stremioTitles(ctx, user, base, catalog, search, skip)
+		metas = slices.DeleteFunc(metas, func(meta stremio.Meta) bool { return meta.Type != kind })
 	}
 	if errors.Is(err, library.ErrNotFound) {
 		w.WriteHeader(http.StatusNotFound)
@@ -521,14 +574,19 @@ func stremioID(item library.Item) string {
 	return stremioPrefix + item.ID.String()
 }
 
-// stremioPreview describes a movie, a series or a recording as catalogs
-// list it, with Polyfin's description and images.
+// stremioPreview describes a movie, a series, a recording or a collection
+// as catalogs list it, with Polyfin's description and images, its poster
+// of the shape the addon gives (an image Polyfin put in place of the
+// addon's poster has none).
 func stremioPreview(base string, item library.Item) stremio.Meta {
 	meta := stremio.Meta{ID: stremioID(item), Type: stremioType(item.Kind), Name: item.Name, Description: item.Overview,
 		Poster: stremioImage(base, item, "Primary"), Background: stremioImage(base, item, "Backdrop"), Logo: stremioImage(base, item, "Logo"),
 		Genres: item.Genres}
-	if item.WidePrimary {
+	switch {
+	case item.WidePrimary:
 		meta.PosterShape = stremio.ShapeLandscape
+	case item.PosterShape != "":
+		meta.PosterShape = item.PosterShape
 	}
 	if item.ProductionYear > 0 {
 		meta.ReleaseInfo = stremio.Text(strconv.Itoa(item.ProductionYear))
@@ -559,8 +617,9 @@ func stremioChannelMeta(base string, channel library.Item) stremio.Meta {
 	return meta
 }
 
-// stremioMeta answers the description of a title, a recording or a
-// channel the user may see, with a series' episodes: 404 for any other.
+// stremioMeta answers the description of a title, a recording, a channel
+// or a collection the user may see, with a series' episodes: 404 for any
+// other.
 func (h *Handler) stremioMeta(w http.ResponseWriter, r *http.Request) {
 	_, user, ok := h.openStremioLink(w, r)
 	if !ok {
@@ -572,7 +631,13 @@ func (h *Handler) stremioMeta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, base := r.Context(), baseURL(r)
-	meta, found, err := h.stremioDescribe(ctx, user, base, r.PathValue("type"), id)
+	var meta any
+	var err error
+	if r.PathValue("type") == "collection" {
+		meta, found, err = h.stremioCollectionMeta(ctx, user, base, base+"/stremio/"+r.PathValue("token")+"/manifest.json", id)
+	} else {
+		meta, found, err = h.stremioDescribe(ctx, user, base, r.PathValue("type"), id)
+	}
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -582,7 +647,7 @@ func (h *Handler) stremioMeta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeStremio(w, struct {
-		Meta stremio.Meta `json:"meta"`
+		Meta any `json:"meta"`
 	}{meta})
 }
 
