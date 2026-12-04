@@ -256,6 +256,37 @@ func TestBlockedAndRemoteDLNADevicesAreRefused(t *testing.T) {
 	}
 }
 
+// A device that plays for a user who is then disabled is refused: it
+// browses nothing, as a device given no user, and the address it was
+// given plays no more. Enabled again, the user's libraries come back.
+func TestADLNADeviceOfADisabledUserIsRefused(t *testing.T) {
+	t.Parallel()
+	s := sharingOverDLNA(t)
+	s.browse(t, "0", "BrowseDirectChildren", 0, 0)
+	s.show(t, s.user)
+	_, address := s.movieRes(t)
+	plays := func() int {
+		t.Helper()
+		response, _ := fetch(t, address, map[string]string{"Range": "bytes=0-3"})
+		return response.StatusCode
+	}
+	if status := plays(); status != http.StatusOK && status != http.StatusPartialContent {
+		t.Fatalf("the movie while enabled: %d", status)
+	}
+	for _, disabled := range []bool{true, false} {
+		if _, err := s.store.UpdateUser(t.Context(), s.user.ID, accounts.UserChanges{IsDisabled: new(disabled)}, nil); err != nil {
+			t.Fatal(err)
+		}
+		root, status := s.browse(t, "0", "BrowseDirectChildren", 0, 0), plays()
+		if disabled && (root.status != http.StatusOK || root.total != 0 || status != http.StatusForbidden) {
+			t.Errorf("disabled: the root %+v, the movie %d", root, status)
+		}
+		if !disabled && (root.total == 0 || status != http.StatusOK && status != http.StatusPartialContent) {
+			t.Errorf("enabled again: the root %+v, the movie %d", root, status)
+		}
+	}
+}
+
 // takingProfile is a profile that takes the movie's first version, H.264
 // and Opus in Matroska, as it is.
 const takingProfile = `<?xml version="1.0"?>

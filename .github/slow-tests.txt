@@ -44,3 +44,4 @@ github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeNextUpWa
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeSpeechSubtitles # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/database TestMigrateAsMakesTheSchemaMigrateMakes # waits its turn behind the tests that restore a database, then makes the whole schema in one transaction
 github.com/moodiness/polyfin/internal/backup TestABackupFromBeforeSubsonicAppsRestores # waits its turn to restore a database, then restores one
+github.com/moodiness/polyfin/internal/jellyfin TestXtreamStreamsEndWithTheirSignInOrAccount # plays a live channel, whose feed Polyfin keeps 20 s past its last viewer: the provider's server waits for it as the test ends; 23 to 27 s under race locally

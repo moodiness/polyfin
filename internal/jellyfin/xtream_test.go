@@ -825,8 +825,9 @@ func TestXtreamStreamsPlayThroughPolyfin(t *testing.T) {
 }
 
 // A movie or a channel playing ends within a recheck once its sign-in is
-// revoked.
-func TestXtreamStreamsEndOnceRevoked(t *testing.T) {
+// revoked, or its account disabled: the sign-in of a disabled account is
+// then refused as one that does not exist.
+func TestXtreamStreamsEndWithTheirSignInOrAccount(t *testing.T) {
 	t.Parallel()
 	provider := newPlaylistProvider(t, tsStream(t))
 	// A large file, which the app reads slowly: its end is far.
@@ -835,45 +836,36 @@ func TestXtreamStreamsEndOnceRevoked(t *testing.T) {
 	s.waitForEveryLookup()
 	ends := func(name string, path func(userName, password string) string) {
 		t.Helper()
-		user, userName, password := s.xtreamViewer(t, name, nil)
-		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+path(userName, password), nil)
-		response, err := testClient.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer response.Body.Close()
-		head := make([]byte, 188)
-		if _, err := io.ReadFull(response.Body, head); response.StatusCode != http.StatusOK || err != nil {
-			t.Fatalf("%s: the stream %d %v", name, response.StatusCode, err)
-		}
-		links, err := s.store.AppLinks(t.Context(), user.ID, accounts.AppLinkXtream)
-		if err != nil || len(links) != 1 {
-			t.Fatalf("sign-ins: %+v %v", links, err)
-		}
-		if _, err := s.store.RevokeAppLink(t.Context(), links[0].ID, accounts.AppLinkXtream, &user.ID); err != nil {
-			t.Fatal(err)
-		}
-		ended := make(chan int64)
-		go func() {
-			var read int64
-			buffer := make([]byte, 64<<10)
-			for {
-				n, err := response.Body.Read(buffer)
-				read += int64(n)
-				if err != nil {
-					ended <- read
-					return
+		for _, how := range []string{"revoked", "disabled"} {
+			user, userName, password := s.xtreamViewer(t, name+"-"+how, nil)
+			request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+path(userName, password), nil)
+			response, err := testClient.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			head := make([]byte, 188)
+			if _, err := io.ReadFull(response.Body, head); response.StatusCode != http.StatusOK || err != nil {
+				response.Body.Close()
+				t.Fatalf("%s: the stream %d %v", name, response.StatusCode, err)
+			}
+			if how == "revoked" {
+				links, err := s.store.AppLinks(t.Context(), user.ID, accounts.AppLinkXtream)
+				if err != nil || len(links) != 1 {
+					t.Fatalf("sign-ins: %+v %v", links, err)
 				}
-				time.Sleep(5 * time.Millisecond)
+				if _, err := s.store.RevokeAppLink(t.Context(), links[0].ID, accounts.AppLinkXtream, &user.ID); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				s.limit(t, user, func(c *accounts.UserChanges) { c.IsDisabled = new(true) })
 			}
-		}()
-		select {
-		case read := <-ended:
-			if read >= int64(len(movie))-188 {
-				t.Errorf("%s: read through, %d bytes", name, read)
+			readsUntilEnded(t, name+", "+how, response, int64(len(movie))-188)
+			if how == "disabled" {
+				response, body := getIPTV(t, s.url+"/player_api.php?"+url.Values{"username": {userName}, "password": {password}}.Encode(), nil)
+				if response.StatusCode != http.StatusUnauthorized || strings.TrimSpace(string(body)) != `{"user_info":{"auth":0}}` {
+					t.Errorf("%s, the sign-in of the disabled account: %d %s", name, response.StatusCode, body)
+				}
 			}
-		case <-time.After(5 * time.Second):
-			t.Errorf("%s: the stream played on", name)
 		}
 	}
 	alice, userName, password := s.xtreamViewer(t, "lister", nil)
@@ -922,6 +914,36 @@ func mustXtreamItem(t *testing.T, s xtreamServer, number int64) accounts.ID {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// readsUntilEnded reads the rest of response's body slowly, as a player
+// does, and closes it: it fails the test when the body does not end
+// within 5 seconds, or ends only past far bytes.
+func readsUntilEnded(t *testing.T, name string, response *http.Response, far int64) {
+	t.Helper()
+	defer response.Body.Close()
+	ended := make(chan int64, 1)
+	go func() {
+		var read int64
+		buffer := make([]byte, 64<<10)
+		for {
+			n, err := response.Body.Read(buffer)
+			read += int64(n)
+			if err != nil {
+				ended <- read
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	select {
+	case read := <-ended:
+		if read >= far {
+			t.Errorf("%s: read through, %d bytes", name, read)
+		}
+	case <-time.After(5 * time.Second):
+		t.Errorf("%s: the stream played on", name)
+	}
 }
 
 // seedVersionAnalysis seeds the analysis of a local version of size
