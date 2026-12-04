@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -254,10 +255,108 @@ func TestPlaybackInfoDecidesForTheDevice(t *testing.T) {
 	if chosen := ask("jellyfin-web-chrome", "").MediaSources[0]; chosen.Id != p.versions[1].ID.String() {
 		t.Errorf("chosen version: %s", chosen.Id)
 	}
-	status, data := p.call(http.MethodPost, "/Items/"+p.movie+"/PlaybackInfo", app("tv", p.token),
-		map[string]any{"MediaSourceId": strings.Repeat("ab", 16)})
-	if status != http.StatusOK || !strings.Contains(string(data), `"ErrorCode":"NoCompatibleStream"`) {
-		t.Errorf("unknown version: %d %s", status, data)
+}
+
+// An app may name another title's version, or an identifier Polyfin no
+// longer lists. An identifier naming no version of the title, another
+// title's version, another title itself or one never listed, plays as a
+// request naming none: the title's choice, its tracks as the user's
+// preferences have them, with the title's versions alone, never the other
+// title's.
+func TestPlaybackInfoPassesOverAnotherTitlesVersion(t *testing.T) {
+	t.Parallel()
+	p := playing(t)
+	p.analyzed(t, p.versions[0], "h264-aac-mp4")
+	other := p.versionsOf(t, p.remote)
+	own := map[string]bool{p.movie: true, p.versions[0].ID.String(): true, p.versions[1].ID.String(): true}
+	for _, named := range []string{other[1].ID.String(), other[0].ID.String(), p.remote, strings.Repeat("ab", 16)} {
+		status, data := p.call(http.MethodPost, "/Items/"+p.movie+"/PlaybackInfo", app("tv", p.token),
+			map[string]any{"UserId": p.user.ID.String(), "DeviceProfile": p.profile(t, "jellyfin-web-chrome"), "MediaSourceId": named,
+				"AudioStreamIndex": 1, "SubtitleStreamIndex": 2})
+		var response playbackInfoResponse
+		if err := json.Unmarshal(data, &response); status != http.StatusOK || err != nil || len(response.MediaSources) == 0 {
+			t.Errorf("%s: %d %s", named, status, data)
+			continue
+		}
+		if chosen := response.MediaSources[0]; !own[chosen.Id] {
+			t.Errorf("%s: chose %s", named, chosen.Id)
+		}
+		// As a request naming no version, the title's versions are listed.
+		if len(response.MediaSources) != 2 {
+			t.Errorf("%s: %d sources listed, want the title's 2", named, len(response.MediaSources))
+		}
+		for _, source := range response.MediaSources {
+			if !own[source.Id] {
+				t.Errorf("%s: a source not of the title handed out: %s", named, source.Id)
+			}
+		}
+	}
+}
+
+// A version the title's addon no longer lists, once its versions are
+// asked for again, still names a version of the title: the play of it is
+// refused rather than playing another.
+func TestPlaybackInfoRefusesAVersionNoLongerListed(t *testing.T) {
+	t.Parallel()
+	var dropped atomic.Bool
+	movie := stremio.Meta{ID: "tt4001", Type: "movie", Name: "Kept", Year: "2010"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch path := r.URL.EscapedPath(); {
+		case path == "/manifest.json":
+			_ = json.NewEncoder(w).Encode(stremio.Manifest{ID: "kept", Name: "Kept", Version: "1", Types: []string{"movie"}, IDPrefixes: []string{"tt"},
+				Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta"}, {Name: "stream"}},
+				Catalogs:  []stremio.Catalog{{Type: "movie", ID: "top", Name: "Top"}}})
+		case strings.HasPrefix(path, "/catalog/movie/top"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"metas": []stremio.Meta{movie}})
+		case path == "/meta/movie/tt4001.json":
+			_ = json.NewEncoder(w).Encode(map[string]any{"meta": movie})
+		case path == "/stream/movie/tt4001.json":
+			base := "http://" + r.Host + "/files/"
+			streams := []stremio.Stream{{Name: "One", URL: base + "one.mp4", BehaviorHints: stremio.StreamBehavior{Filename: "Kept.one.mp4"}}}
+			if !dropped.Load() {
+				streams = append(streams, stremio.Stream{Name: "Two", URL: base + "two.mp4", BehaviorHints: stremio.StreamBehavior{Filename: "Kept.two.mp4"}})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"streams": streams})
+		case strings.HasPrefix(path, "/files/"):
+			http.ServeContent(w, r, "", time.Time{}, strings.NewReader(mediaBytes))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	s := newTestServer(t, 10)
+	user := s.user("member", nil)
+	if _, err := s.addons.Install(t.Context(), addons.Shared(), server.URL+"/manifest.json", false); err != nil {
+		t.Fatal(err)
+	}
+	token := s.signIn("member", "tv")
+	var page QueryResult
+	if status := s.get(t, "/Items?ParentId="+s.viewIDs(t, token)["Top"], token, &page); status != http.StatusOK || len(page.Items) != 1 {
+		t.Fatalf("the library: %d %+v", status, page.Items)
+	}
+	s.listed(t, user, page.Items[0].Id)
+	id, _ := accounts.ParseID(page.Items[0].Id)
+	p := playbackSetup{testServer: s, user: user}
+	versions := p.versionsOf(t, page.Items[0].Id)
+	for _, version := range versions {
+		p.analyzed(t, version, "h264-aac-mp4")
+	}
+	dropped.Store(true)
+	if err := s.library.AskAgain(t.Context(), user, id); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if listed, err := s.library.Versions(t.Context(), user, id); err == nil && len(listed) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the addon's new answer was not listed")
+		}
+	}
+	status, data := s.call(http.MethodPost, "/Items/"+page.Items[0].Id+"/PlaybackInfo", app("tv", token),
+		map[string]any{"DeviceProfile": p.profile(t, "jellyfin-web-chrome"), "MediaSourceId": versions[1].ID.String()})
+	if status != http.StatusOK || strings.TrimSpace(string(data)) != `{"MediaSources":[],"ErrorCode":"NoCompatibleStream"}` {
+		t.Errorf("a version no longer listed: %d %s", status, data)
 	}
 }
 

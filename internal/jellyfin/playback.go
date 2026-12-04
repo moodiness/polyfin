@@ -548,13 +548,27 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// for that version alone.
 	requested, _ := parseGUID(request.MediaSourceId)
 	explicit := request.MediaSourceId != "" && requested != item.ID
+	// An identifier naming no version of the title names none: an app may
+	// name another title's version, or an identifier Polyfin no longer
+	// lists. The play then chooses as one naming no version, the tracks the
+	// app asked for, chosen in that other version, left aside (see
+	// candidates.named), and the answer lists the title's versions alone.
+	// A stream request naming another title's version stays refused (see
+	// namedVersion).
+	forget := func(complete bool) {
+		if explicit && h.namesNoVersion(r.Context(), item, opened, requested, p.versions, complete) {
+			h.Logger.Info("A play named no version of its title: it plays as one naming none", "item", item.ID)
+			request.MediaSourceId, explicit = "", false
+		}
+	}
+	forget(complete)
 	// A device playing the title already, as an app switching tracks asks
 	// again with the title's own identifier, starts from the version it
 	// plays: the first version may be another by now, a failure, a late
 	// addon answer or a pin having moved it, whose track of the index the
 	// app names is not the one meant (see versionPlaying).
 	current, playsTitle := h.versionPlaying(r.Context(), item)
-	switching := request.MediaSourceId != "" && !explicit && playsTitle
+	var switching, prefer bool
 	plan := func(versions []library.Version) candidates {
 		at := openedIndex(opened, versions)
 		if explicit {
@@ -602,8 +616,12 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// which it sends for the version the menu shows first, picked or not,
 	// names a version Play keeps even when it needs a conversion; so does
 	// a device playing the title already.
-	menuPick := request.MediaSourceId != "" && !explicit && profileKnown
-	prefer := settings.PreferDirectPlay && !explicit && !menuPick && !switching
+	modes := func() {
+		switching = request.MediaSourceId != "" && !explicit && playsTitle
+		menuPick := request.MediaSourceId != "" && !explicit && profileKnown
+		prefer = settings.PreferDirectPlay && !explicit && !menuPick && !switching
+	}
+	modes()
 	c := plan(p.versions)
 	choice := h.choose(r, user, p, opened, request, c, prefer)
 	unstarted := choice.unstarted || p.unstarted
@@ -621,6 +639,8 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		unstarted = unstarted || h.unstartedTorrent(versions)
 		h.offer(r.Context(), user, &p, versions)
 		patientFor(p.versions)
+		forget(true)
+		modes()
 		c = plan(p.versions)
 		choice = h.choose(r, user, p, opened, request, c, prefer)
 		unstarted = unstarted || choice.unstarted
@@ -1727,6 +1747,23 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		h.Logger.Warn("A stream could not be served", "addon", version.AddonLog, "error", err)
 		h.streamFailed(r, user, item, query(r, "deviceId"))
 	}
+}
+
+// namesNoVersion reports whether id, the version a PlaybackInfo request
+// names, names no version of item: it is listed for another title, or,
+// once versions is item's complete list, neither among them nor listed
+// earlier, as far as the owners of the versions listed are kept (see
+// library.Service.SavedVersionOwner). A version of item no longer
+// offered, hidden by a rule, above the user's quality group or no longer
+// listed by its addon, still names one, which the play refuses.
+func (h *Handler) namesNoVersion(ctx context.Context, item library.Item, opened, id accounts.ID, versions []library.Version, complete bool) bool {
+	if id == opened || slices.ContainsFunc(versions, func(v library.Version) bool { return v.ID == id }) {
+		return false
+	}
+	if owner, listed := h.Library.SavedVersionOwner(ctx, id); listed {
+		return owner != item.ID
+	}
+	return complete
 }
 
 // namedVersion is the version a stream request names: by its tag, where
