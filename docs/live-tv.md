@@ -293,6 +293,18 @@ The failure and the log line add two things:
 
 API details: [Channel start and PlaybackInfo timing](jellyfin-api.md#channel-start-and-playbackinfo-timing).
 
+### Linked channels
+
+A [linked channel](iptv.md#linked-channels) plays from its sources in order.
+
+- **At the start:** Polyfin tries the first source, then the next ones, each with its streams as a channel of its own, up to **Versions tried when one does not work** per source. A source whose connections or tuners are all in use is passed over without being held back. A source held back is passed over; when every source is passed over, those held back are tried in order anyway, or, when none is held back, those whose connections or tuners are in use.
+- **Held back:** a source whose every stream failed at a start or during a play is held back for 5 minutes, then twice as long at each failure in a row, an hour at most. Several plays failing on it together count as one failure. It is no longer held back once it plays. Polyfin keeps them in memory: a restart forgets them.
+- **During a play:** when the stream of a channel converted or repackaged through FFmpeg fails or ends, the playlist goes on from the next source after a discontinuity, when that source has the same video codec, or any when the video is converted, and an audio track in the language played. So does a stream that never played and failed again once read anew. A stream relayed as MPEG-TS, as IPTV apps' playlists play it, goes on from the next source in the same answer, and so does one whose first source does not answer. A stream stopped because a recording or another stream took its source's tuner does not go on: the app hears it, as without a link. A play switches 3 times at most.
+- **Users:** a play goes on only from the sources the user's **Live TV channels** rule shows. Two users converting a linked channel alike each have their own FFmpeg, reading one feed from the source. Each counts as a live encoding, and as a conversion when it converts, toward the server's limits.
+- **Recordings and IPTV apps:** a recording and a play from an IPTV app's playlist follow the same order.
+- **The dashboard:** a session that went on from another source names that source.
+- **Log lines:** `A source of a linked channel is held back: it failed`, `A source of a linked channel is passed over: its connections or tuners are in use`, `A live stream went on from another source`, `A channel went on from another of its sources: its stream failed` and `A relayed channel went on from another of its sources: its stream ended`, the last two naming both sources.
+
 ### Searching
 
 An app's search finds the user's channels by name, as their apps list them, from TV catalogs and IPTV sources alike.
