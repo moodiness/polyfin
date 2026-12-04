@@ -170,8 +170,8 @@ func (m *Manager) DetectHardware(want, device string) (Hardware, bool) {
 // outcome, after why each GPU method tried before or instead of the one
 // chosen failed, at the outcome's level. The first choice also times HDR
 // tone mapped on the processor in the background, once the GPU's chains
-// are, unless a timing of the last 7 days is kept (see
-// timeToneMappingLater).
+// are, unless a timing of the last 7 days is kept, and once the server is
+// quiet on a new server (see timeToneMappingLater).
 func (m *Manager) SelectHardware(want, device string) {
 	hw, ok := m.DetectHardware(want, device)
 	level := slog.LevelInfo
@@ -423,6 +423,30 @@ const hdrTags = "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace
 // second, about half a second to convert each way on a GPU.
 const sampleLength = 2 * time.Second
 
+// sampleLoops is how many times over a sample holds what was encoded for
+// it (see makeSample).
+const sampleLoops = 4
+
+// samplePattern is the test pattern the samples are encoded from: 4K at
+// 24 frames a second, for a sampleLoops-th of sampleLength.
+var samplePattern = []string{"-f", "lavfi", "-i", "testsrc2=size=3840x2160:rate=24", "-t", strconv.FormatFloat((sampleLength / sampleLoops).Seconds(), 'f', -1, 64)}
+
+// makeSample writes the sample at path: what encode, FFmpeg's options
+// encoding samplePattern, writes, copied sampleLoops times over, as one
+// stream. The conversions timed read sampleLength of video as before,
+// as fast, while x265 encodes an HDR sample in a quarter of the time,
+// 5 s of a processor rather than 20 at 4K. A conversion reading a short
+// sample in a loop would run 7 % slower: the decoder starts again at
+// each loop.
+func (m *Manager) makeSample(ctx context.Context, encode []string, path string) error {
+	part := strings.TrimSuffix(path, filepath.Ext(path)) + "-part" + filepath.Ext(path)
+	if _, err := m.timed(ctx, slices.Concat(probeStart, encode, []string{part})); err != nil {
+		return err
+	}
+	_, err := m.timed(ctx, slices.Concat(probeStart, []string{"-stream_loop", strconv.Itoa(sampleLoops - 1), "-i", part, "-c", "copy", path}))
+	return err
+}
+
 // measureLater times hw's conversion chains in the background (see
 // measure), after any other timing, then puts what they tell in hw's
 // place (see settleGPU), as the choice of want and as the GPU chosen,
@@ -530,7 +554,7 @@ func (m *Manager) measure(ctx context.Context, hw Hardware) (Hardware, chainTimi
 		return hw, found
 	}
 	defer os.RemoveAll(dir)
-	pattern := []string{"-f", "lavfi", "-i", "testsrc2=size=3840x2160:rate=24", "-t", strconv.FormatFloat(sampleLength.Seconds(), 'f', -1, 64)}
+	pattern := samplePattern
 	// The encoder converting the samples: H.264 on the GPU, as the
 	// conversions most apps get.
 	encoder := hw.Encoders[0]
@@ -551,7 +575,7 @@ func (m *Manager) measure(ctx context.Context, hw Hardware) (Hardware, chainTimi
 			encode = slices.Concat(pattern, []string{"-c:v", "libx264", "-preset", "ultrafast"})
 		}
 		if encode != nil {
-			if _, err := m.timed(ctx, slices.Concat(probeStart, encode, []string{sdr})); err == nil {
+			if err := m.makeSample(ctx, encode, sdr); err == nil {
 				memory, gpu := hw, hw
 				gpu.Resident = true
 				t := m.timeChains(ctx, sdr, encoder, VideoEncoding{Hardware: &memory}, VideoEncoding{Hardware: &gpu})
@@ -590,7 +614,7 @@ func (m *Manager) measure(ctx context.Context, hw Hardware) (Hardware, chainTimi
 	default:
 		return hw, found
 	}
-	if _, err := m.timed(ctx, slices.Concat(probeStart, pattern, encode, []string{hdr})); err != nil {
+	if err := m.makeSample(ctx, slices.Concat(pattern, encode), hdr); err != nil {
 		return hw, found
 	}
 	memory, gpu := hw, hw
@@ -624,8 +648,8 @@ func (m *Manager) measure(ctx context.Context, hw Hardware) (Hardware, chainTimi
 // It keeps how fast in found.
 func (m *Manager) timeDeviceToneMapping(ctx context.Context, hw Hardware, found *chainTimings, dir string, pattern []string, encoder string) Hardware {
 	hdr := filepath.Join(dir, "hdr10.mkv")
-	if _, err := m.timed(ctx, slices.Concat(probeStart, pattern, []string{"-vf", "format=yuv420p10le," + hdrTags, "-c:v", "libx265", "-preset", "ultrafast",
-		"-x265-params", hdr10Params + ":" + lightSample, hdr})); err != nil {
+	if err := m.makeSample(ctx, slices.Concat(pattern, []string{"-vf", "format=yuv420p10le," + hdrTags, "-c:v", "libx265", "-preset", "ultrafast",
+		"-x265-params", hdr10Params + ":" + lightSample}), hdr); err != nil {
 		return hw
 	}
 	took, err := m.timeChain(ctx, hdr, encoder, VideoEncoding{ToneMap: true, Hardware: &hw}, 1080)

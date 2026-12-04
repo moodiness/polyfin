@@ -134,12 +134,19 @@ func (m *Manager) Retime(ctx context.Context, byHand bool) error {
 		case <-ctx.Done():
 		}
 	}()
-	began := m.retime.now().UnixNano()
+	return m.timeWhenQuiet(ctx, m.retime.now().UnixNano(), byHand, true)
+}
+
+// timeWhenQuiet times once Polyfin is quiet, again each time work starts
+// meanwhile (see Retime): the GPU chosen when gpu is set, and the
+// processor's tone mapping; nothing once a timing ended since began. It
+// returns once a timing ended, or ctx did.
+func (m *Manager) timeWhenQuiet(ctx context.Context, began int64, byHand, gpu bool) error {
 	for {
 		if err := m.waitQuiet(ctx, byHand); err != nil {
 			return err
 		}
-		err := m.timeAgain(ctx, began)
+		err := m.timeAgain(ctx, began, gpu)
 		if !errors.Is(err, errWorkStarted) {
 			return err
 		}
@@ -161,11 +168,11 @@ func (m *Manager) waitQuiet(ctx context.Context, byHand bool) error {
 	return nil
 }
 
-// timeAgain times the GPU chosen and the processor's tone mapping, unless
-// a timing ended since began, and puts what they find in place; work
-// starting meanwhile stops it with errWorkStarted. A busy timing is made
-// again later (see retryLater).
-func (m *Manager) timeAgain(parent context.Context, began int64) error {
+// timeAgain times the GPU chosen, when gpu is set, and the processor's
+// tone mapping, unless a timing ended since began, and puts what they
+// find in place; work starting meanwhile stops it with errWorkStarted. A
+// busy timing is made again later (see retryLater).
+func (m *Manager) timeAgain(parent context.Context, began int64, gpu bool) error {
 	m.retime.run.Lock()
 	defer m.retime.run.Unlock()
 	if m.retime.timed.Load() > began {
@@ -192,9 +199,10 @@ func (m *Manager) timeAgain(parent context.Context, began int64) error {
 	want := m.wanted
 	m.detecting.Unlock()
 	current := m.Hardware()
+	timeGPU := gpu && current != nil
 	var base, measured Hardware
 	var found chainTimings
-	if current != nil {
+	if timeGPU {
 		base = current.untimed()
 		measured, found = m.measure(ctx, base)
 	}
@@ -207,7 +215,7 @@ func (m *Manager) timeAgain(parent context.Context, began int64) error {
 		return context.Cause(ctx)
 	}
 	busy := false
-	if current != nil {
+	if timeGPU {
 		final, gpuBusy := m.settleGPU(base, measured, found)
 		m.putTimed(want, current, &final)
 		busy = gpuBusy

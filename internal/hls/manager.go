@@ -884,15 +884,19 @@ type Manager struct {
 	timingGPU sync.WaitGroup
 	run       func(ctx context.Context, args []string) (time.Duration, error)
 	// toneMappingTimed times HDR tone mapped on the processor first at
-	// startup (Retime times it again when the server is quiet), and
-	// toneMappedHeight keeps the height its speed gives, 0 until then
-	// (see ToneMappedHeight); toneMappingSpeed, that speed, as
-	// math.Float64bits, 0 until then and when it failed; processorTimed
-	// tells that timing ended, or never runs (see logHDRPath).
+	// startup, or once quiet on a new server (Retime times it again when
+	// the server is quiet), and toneMappedHeight keeps the height its
+	// speed gives, 0 until then (see ToneMappedHeight); toneMappingSpeed,
+	// that speed, as math.Float64bits, 0 until then and when it failed;
+	// processorTimed tells the startup's step ended: that timing, a kept
+	// one applied, one left for when quiet, or none to run (see
+	// logHDRPath); newServer tells no administrator exists yet (see
+	// UseNewServer).
 	toneMappingTimed sync.Once
 	toneMappedHeight atomic.Int32
 	toneMappingSpeed atomic.Uint64
 	processorTimed   atomic.Bool
+	newServer        atomic.Bool
 	// timings keeps the timings of the last days (see UseTimings), and
 	// retime makes them again when Polyfin is quiet (see Retime).
 	timings timingStore

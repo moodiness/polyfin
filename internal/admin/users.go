@@ -1839,6 +1839,7 @@ func (h *handler) settingsJSON(ctx context.Context, settings accounts.Settings) 
 		if encoder.HasFilters("zscale", "tonemap") {
 			body.ConversionHardware.ToneMapping = true
 			body.ConversionHardware.ToneMappingHeight = encoder.ToneMappedHeight()
+			body.ConversionHardware.ToneMappingTimed = encoder.ToneMappingTimed()
 		}
 		body.ConversionHardware.Bwdif = encoder.HasFilters("bwdif")
 		body.ConversionHardware.OlderDriverFFmpeg = newOlderDriverJSON(encoder)
@@ -1877,14 +1878,16 @@ func presetChanged(settings accounts.Settings) bool {
 // conversionHardwareJSON is what conversions run on: the GPU chosen, null
 // for none, and, in software, the video encoders, the filters tone mapping
 // HDR and the bwdif deinterlacer. ToneMappingHeight is the height
-// Automatic caps HDR tone mapped on the processor at, as a timing at
-// startup chose it (720 until it ends), 0 when the processor cannot tone
-// map. OlderDriverFFmpeg is as System › Health tells it.
+// Automatic caps HDR tone mapped on the processor at, as the timings
+// chose it (720 until the first ends), 0 when the processor cannot tone
+// map; ToneMappingTimed tells a timing chose it. OlderDriverFFmpeg is as
+// System › Health tells it.
 type conversionHardwareJSON struct {
 	GPU               *hardwareJSON    `json:"gpu"`
 	Encoders          []string         `json:"encoders"`
 	ToneMapping       bool             `json:"toneMapping"`
 	ToneMappingHeight int              `json:"toneMappingHeight"`
+	ToneMappingTimed  bool             `json:"toneMappingTimed"`
 	Bwdif             bool             `json:"bwdif"`
 	OlderDriverFFmpeg *olderDriverJSON `json:"olderDriverFFmpeg"`
 }

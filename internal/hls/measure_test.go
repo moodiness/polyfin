@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -49,6 +50,9 @@ func (f *fakeRunner) run(_ context.Context, args []string) (time.Duration, error
 		vf = args[i+1]
 	}
 	switch {
+	case contains(args, "-c", "copy"):
+		f.runs["copy "+filepath.Base(args[len(args)-1])] = args
+		return time.Millisecond, nil
 	case strings.HasSuffix(args[len(args)-1], ".mkv"):
 		kind := "sdr sample"
 		if strings.Contains(vf, "smpte2084") {
@@ -152,20 +156,24 @@ func TestTheFasterChainIsKeptForEachKind(t *testing.T) {
 		if tc.times.sampleFails {
 			continue
 		}
-		// The samples are 2 s of 4K at 24 frames a second, written under
-		// the segments' directory, SDR in H.264 on the GPU.
-		sample := f.runs["sdr sample"]
-		if !contains(sample, "testsrc2=size=3840x2160:rate=24", "-t", "2") || !strings.HasPrefix(sample[len(sample)-1], m.dir) ||
+		// The samples are half a second of 4K at 24 frames a second,
+		// written under the segments' directory, SDR in H.264 on the GPU,
+		// then copied 4 times over into the 2 s each chain converts.
+		sample, copied := f.runs["sdr sample"], f.runs["copy sdr.mkv"]
+		if !contains(sample, "testsrc2=size=3840x2160:rate=24", "-t", "0.5") || !strings.HasPrefix(sample[len(sample)-1], m.dir) ||
 			!contains(sample, "-c:v", tc.hw.Encoders[0]) {
 			t.Errorf("%s: the SDR sample %q", tc.name, sample)
+		}
+		if !contains(copied, "-stream_loop", "3", "-i", sample[len(sample)-1], "-c", "copy") {
+			t.Fatalf("%s: the SDR sample copied %q", tc.name, copied)
 		}
 		// Each chain is the one conversions run.
 		gpu, memory := tc.hw, tc.hw
 		gpu.Resident = true
 		resident := VideoEncoding{Encoder: tc.hw.Encoders[0], Width: 1920, Height: 1080, Hardware: &gpu}
 		inMemory := VideoEncoding{Encoder: tc.hw.Encoders[0], Width: 1920, Height: 1080, Hardware: &memory}
-		if !contains(f.runs["sdr gpu"], append(resident.inputs(), "-i")...) || !contains(f.runs["sdr gpu"], "-vf", resident.filters()) ||
-			!contains(f.runs["sdr memory"], append(inMemory.inputs(), "-i")...) || !contains(f.runs["sdr memory"], "-vf", inMemory.filters()) {
+		if !contains(f.runs["sdr gpu"], append(resident.inputs(), "-i", copied[len(copied)-1])...) || !contains(f.runs["sdr gpu"], "-vf", resident.filters()) ||
+			!contains(f.runs["sdr memory"], append(inMemory.inputs(), "-i", copied[len(copied)-1])...) || !contains(f.runs["sdr memory"], "-vf", inMemory.filters()) {
 			t.Errorf("%s: SDR chains %q and %q", tc.name, f.runs["sdr gpu"], f.runs["sdr memory"])
 		}
 		if !tc.hw.ToneMapping {

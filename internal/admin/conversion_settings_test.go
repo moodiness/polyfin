@@ -60,13 +60,14 @@ func TestSettingsConversion(t *testing.T) {
 		t.Errorf("software encoders: %v, libx264 %v", detected["encoders"], want)
 	}
 	// The height Automatic gives HDR tone mapped on the processor: 720p
-	// until a timing chooses, none here, and nothing without the filters.
+	// until a timing chooses, none here, so not measured yet, and nothing
+	// without the filters.
 	wantHeight := 0.0
 	if encoder.HasFilters("zscale", "tonemap") {
 		wantHeight = 720
 	}
-	if detected["toneMappingHeight"] != wantHeight {
-		t.Errorf("tone mapped height: %v, want %v", detected["toneMappingHeight"], wantHeight)
+	if detected["toneMappingHeight"] != wantHeight || detected["toneMappingTimed"] != false {
+		t.Errorf("tone mapped height: %v, timed %v, want %v, not timed", detected["toneMappingHeight"], detected["toneMappingTimed"], wantHeight)
 	}
 
 	base := map[string]any{"serverName": "Polyfin", "quickConnectEnabled": true, "legacyAuthorization": false, "language": "en"}
