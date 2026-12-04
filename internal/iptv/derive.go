@@ -41,9 +41,11 @@ var ErrInvalidOptions = errors.New("invalid import options")
 // download, the titles that need it, in the background (see
 // titledescriptions.go), off by default; TitleVersions makes an Xtream
 // account's titles of a type that share a TMDB id one title, whose
-// versions are each one's file (see groups.go), off by default.
-// FavoritesOnly keeps only the channels a tuner marks favorite, off by
-// default.
+// versions are each one's file (see groups.go), off by default;
+// LibraryVersions offers an Xtream account's movies and episodes as
+// versions of the same titles in the other libraries (see copies.go),
+// off by default. FavoritesOnly keeps only the channels a tuner marks
+// favorite, off by default.
 type Options struct {
 	Categories            string
 	Channels              string
@@ -59,6 +61,7 @@ type Options struct {
 	MetadataNames         bool
 	DescribeAfterDownload bool
 	TitleVersions         bool
+	LibraryVersions       bool
 	FavoritesOnly         bool
 }
 

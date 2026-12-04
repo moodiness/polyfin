@@ -40,8 +40,10 @@ const (
 // made of; its name without the list's dressing, and the year that came
 // with it; its category; the quality its name gives; an Xtream movie's
 // container; an M3U movie's stream; the external identifiers the list
-// gives; what an Xtream series' listing says beyond that; and what tells
-// its details changed.
+// gives; what an Xtream series' listing says beyond that; what tells its
+// details changed; and, for an Xtream account's, the audio language its
+// name or category gives and whether its name says it is a camera copy
+// or a telesync (see copies.go).
 type Title struct {
 	Type, Key, Name, Category, Poster string
 	Year                              int
@@ -53,6 +55,8 @@ type Title struct {
 	Headers                           map[string]string
 	Listing                           listing
 	Version                           string
+	Language                          string
+	LowQuality                        bool
 }
 
 // listing is what an Xtream series list says of a series besides its
@@ -335,9 +339,19 @@ func m3uSeries(entries []vodEntry) ([]Title, []episodeEntry) {
 
 // storeTitles replaces a source's titles of a type, and an M3U source's
 // episodes with its series; the details of titles gone are forgotten.
+// The name matching compares (see copies.go) is stored only while the
+// source offers its titles as versions of the other libraries', so that
+// the index of names is kept up only for the sources that read it; the
+// options are stored before the titles.
 func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string, titles []Title, episodes []episodeEntry) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM iptv_titles WHERE addon_id = $1 AND type = $2", source, typ); err != nil {
 		return err
+	}
+	var matched bool
+	if len(titles) > 0 {
+		if err := tx.QueryRow(ctx, "SELECT library_versions FROM iptv_sources WHERE addon_id = $1", source).Scan(&matched); err != nil {
+			return err
+		}
 	}
 	rows := make([][]any, 0, len(titles))
 	seen := map[string]bool{}
@@ -358,11 +372,16 @@ func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string,
 		if headers == nil {
 			headers = map[string]string{}
 		}
+		matchName := ""
+		if matched {
+			matchName = FoldName(t.Name)
+		}
 		rows = append(rows, []any{source, typ, t.Key, len(rows) + 1, t.Name, t.Category, t.Poster, year, t.Rating, t.Added, t.Extension, t.Quality,
-			t.TMDB, t.IMDb, address, headers, t.Listing, t.Version, Fold(t.Name)})
+			t.TMDB, t.IMDb, address, headers, t.Listing, t.Version, Fold(t.Name), matchName, t.Language, t.LowQuality})
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"iptv_titles"}, []string{"addon_id", "type", "key", "position", "name", "category", "poster",
-		"year", "rating", "added", "extension", "quality", "tmdb", "imdb", "url", "headers", "listing", "version", "search"},
+		"year", "rating", "added", "extension", "quality", "tmdb", "imdb", "url", "headers", "listing", "version", "search", "match_name", "language",
+		"low_quality"},
 		pgx.CopyFromRows(rows)); err != nil {
 		return err
 	}

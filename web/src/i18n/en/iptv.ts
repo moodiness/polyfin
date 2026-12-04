@@ -210,6 +210,9 @@ const iptv = {
       titleVersions: 'Group copies of a title as versions',
       titleVersionsHelp:
         'A movie or series the provider lists more than once with the same TMDB id becomes one title, whose versions are each copy’s file, labelled by quality and category. A series’ episodes are matched by season and episode number; an episode only one copy has is kept. Opening such a title asks the provider for each copy’s details, about one request a second. What users did with each copy (played, resume point, favorite, rating) moves to the title. Off, the copies are titles of their own again, each keeping its own data, and the group’s stays with the first copy’s title. A copy matched by a wrong TMDB id can be kept apart in Content › Versions.',
+      libraryVersions: 'Offer copies as versions of the other libraries’ titles',
+      libraryVersionsHelp:
+        'A movie or episode this account lists becomes one more version of the same title, wherever the title comes from: an addon’s catalog, another source, a local folder. It is matched by the TMDB or IMDb id the list gives it, else by its name and year, confirmed by its details; when they give no id, or another one, it is not offered. Each copy is labelled by quality, category and audio language, one per language and quality, and camera copies and telesyncs are left out. Only the users this source is used by get these versions. The details are asked in the background, at most one request a second, the first time a title is opened: a copy found so shows from the next time. Turning it on downloads the movies and series again.',
     },
     vodExclusions: {
       title: 'Categories to import',

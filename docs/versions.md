@@ -26,6 +26,7 @@ flowchart TD
    - Server's sources first, in **Content › Sources** order, unless the user turned **Use the server's sources** off; then the user's **My sources**, in their order (see [Personal addons](addons.md#personal-addons)).
    - Users under parental control or blocking genres get server sources only.
    - Streams carried in a title's description come first; their addon is not asked (see [Streams in title details](addons-and-libraries.md#streams-in-title-details)).
+   - An Xtream source whose **Offer copies as versions of the other libraries' titles** is on lists its copies of the title too, matched by its TMDB or IMDb id (see [Versions of the other libraries' titles](iptv-movies-and-series.md#versions-of-the-other-libraries-titles)).
 2. **What is asked:** each addon, at its installed address with its configuration, for the title or episode (`/stream/<type>/<id>.json`).
    - It is asked by its own identifier or one it accepts: an anime catalog's `kitsu:<id>:3` goes to an IMDb-only addon as `tt…:2:3` when the anime mapping places it there.
    - Polyfin adds nothing and keeps the addon's order; the addon's configuration does any filtering, sorting or limits.

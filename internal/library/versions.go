@@ -16,6 +16,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/drm"
+	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/logs"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -527,6 +528,13 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 	}
 	answers := make(chan answer, len(serving))
 	asked := map[int]bool{}
+	// Polyfin's own sources are read as opening the title when a user
+	// opens or plays it: an IPTV source then asks in the background the
+	// details its copies of the title need (see iptv.Opening).
+	ownCtx := ctx
+	if mode != knownOnly && !markOf(ctx).background {
+		ownCtx = iptv.Opening(ctx)
+	}
 	for i, entry := range serving {
 		// An IPTV source's or a local folder's streams are Polyfin's own:
 		// reading them asks no addon, and a listing read them ahead (see
@@ -535,7 +543,7 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 			if streams, read := ownAhead(ctx, entry.key()); read {
 				lists[i] = streams
 			} else {
-				lists[i], _ = s.fetchStreams(ctx, entry.installed, entry.contentType, entry.id)
+				lists[i], _ = s.fetchStreams(ownCtx, entry.installed, entry.contentType, entry.id)
 			}
 			continue
 		}
@@ -560,7 +568,11 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 			go func() {
 				// A failure, or an answer of notices alone, is logged where
 				// the addon is asked, once (see askStreamsOf).
-				streams, _ := s.streams(ctx, entry.installed, entry.contentType, entry.id)
+				asking := ctx
+				if own(entry.addon) {
+					asking = ownCtx
+				}
+				streams, _ := s.streams(asking, entry.installed, entry.contentType, entry.id)
 				answers <- answer{i, streams}
 			}()
 		default:

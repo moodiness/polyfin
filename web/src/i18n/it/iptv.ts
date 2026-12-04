@@ -215,6 +215,9 @@ const iptv: typeof en = {
       titleVersions: 'Raggruppa le copie di un titolo come versioni',
       titleVersionsHelp:
         'Un film o una serie TV che il provider elenca più volte con lo stesso ID TMDB diventa un solo titolo, le cui versioni sono il file di ciascuna copia, indicate per qualità e categoria. Gli episodi di una serie sono abbinati per numero di stagione ed episodio; un episodio che ha una sola copia viene mantenuto. Aprire un titolo così chiede al provider i dettagli di ciascuna copia, circa una richiesta al secondo. Ciò che gli utenti hanno fatto con ciascuna copia (visto, punto di ripresa, preferito, valutazione) passa al titolo. Se disattivato, le copie tornano titoli a sé, ognuna con i propri dati, e quelli del gruppo restano al titolo della prima copia. Una copia abbinata a un ID TMDB sbagliato può essere tenuta separata in Contenuti › Versioni.',
+      libraryVersions: 'Offri le copie come versioni dei titoli delle altre librerie',
+      libraryVersionsHelp:
+        'Un film o un episodio che questo account elenca diventa una versione in più dello stesso titolo, da qualunque parte venga il titolo: catalogo di un add-on, altra sorgente, cartella locale. È abbinato tramite l’ID TMDB o IMDb che gli dà l’elenco, altrimenti tramite nome e anno, confermati dai suoi dettagli; se questi non danno alcun ID, o un altro, non viene offerto. Ogni copia è indicata per qualità, categoria e lingua dell’audio, una per lingua e qualità, e le copie registrate al cinema (CAM, TS) sono escluse. Ricevono queste versioni solo gli utenti di questa sorgente. I dettagli sono chiesti in background, al massimo una richiesta al secondo, la prima volta che un titolo viene aperto: una copia trovata così compare dalla volta successiva. Attivarlo scarica di nuovo film e serie TV.',
     },
     vodExclusions: {
       title: 'Categorie da importare',

@@ -27,19 +27,19 @@ func randomKey() string {
 // optionColumns are the columns of iptv_sources that store Options, in the
 // order of Options.fields.
 const optionColumns = "category_mode, channel_mode, excluded, new_channels, numbering, live_tv, movies, series, vod_excluded, vod_libraries, enrichment, " +
-	"metadata_names, describe_after_download, title_versions, favorites_only"
+	"metadata_names, describe_after_download, title_versions, favorites_only, library_versions"
 
 // fields are pointers to the options' fields, in the order of
 // optionColumns.
 func (o *Options) fields() []any {
 	return []any{&o.Categories, &o.Channels, &o.Excluded, &o.NewChannels, &o.Numbering, &o.LiveTv, &o.Movies, &o.Series, &o.VODExcluded,
-		&o.VODLibraries, &o.Enrichment, &o.MetadataNames, &o.DescribeAfterDownload, &o.TitleVersions, &o.FavoritesOnly}
+		&o.VODLibraries, &o.Enrichment, &o.MetadataNames, &o.DescribeAfterDownload, &o.TitleVersions, &o.FavoritesOnly, &o.LibraryVersions}
 }
 
 // values are the options' values, in the order of optionColumns.
 func (o Options) values() []any {
 	return []any{o.Categories, o.Channels, o.Excluded, o.NewChannels, o.Numbering, o.LiveTv, o.Movies, o.Series, o.VODExcluded, o.VODLibraries,
-		o.Enrichment, o.MetadataNames, o.DescribeAfterDownload, o.TitleVersions, o.FavoritesOnly}
+		o.Enrichment, o.MetadataNames, o.DescribeAfterDownload, o.TitleVersions, o.FavoritesOnly, o.LibraryVersions}
 }
 
 // loadOptions reads a source's import options.

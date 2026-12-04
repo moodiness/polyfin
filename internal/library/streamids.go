@@ -50,13 +50,23 @@ type streamRequest struct {
 // what it is asked: t's own identifier when it accepts it, else the first
 // of t's other identifiers it accepts (see streamRequests). Only Stremio
 // addons are asked by another identifier: an IPTV source or a local folder
-// answers for the titles it lists, by their own identifiers.
+// answers for the titles it lists, by their own identifiers, but for an
+// IPTV source that offers its copies of the other libraries' titles,
+// asked by a CopyID (see copyRequest).
 func (s *Service) streamServing(ctx context.Context, v view, t target) []streamSource {
 	var (
 		serving []streamSource
 		others  []streamRequest
 		mapped  bool
+		copied  *streamRequest
+		asked   bool
 	)
+	requests := func() []streamRequest {
+		if !mapped {
+			others, mapped = s.streamRequests(ctx, v, t), true
+		}
+		return others
+	}
 	for _, entry := range v.addons {
 		// An IPTV source's channel is only its source's to play.
 		if entry.addon.Stremio() && strings.HasPrefix(t.id, iptv.IDPrefix) {
@@ -67,12 +77,17 @@ func (s *Service) streamServing(ctx context.Context, v view, t target) []streamS
 			continue
 		}
 		if !entry.addon.Stremio() {
+			if entry.addon.IPTV() && entry.addon.Manifest.Serves("stream", copyType(t), iptv.CopyIDPrefix) {
+				if !asked {
+					copied, asked = s.copyRequest(ctx, v, t, requests()), true
+				}
+				if copied != nil && entry.addon.Manifest.Serves("stream", copied.contentType, copied.id) {
+					serving = append(serving, streamSource{entry, copied.contentType, copied.id})
+				}
+			}
 			continue
 		}
-		if !mapped {
-			others, mapped = s.streamRequests(ctx, v, t), true
-		}
-		for _, request := range others {
+		for _, request := range requests() {
 			if entry.addon.Manifest.Serves("stream", request.contentType, request.id) {
 				serving = append(serving, streamSource{entry, request.contentType, request.id})
 				break
@@ -80,6 +95,87 @@ func (s *Service) streamServing(ctx context.Context, v view, t target) []streamS
 		}
 	}
 	return serving
+}
+
+// copyType is the type an IPTV source's copies of t are asked by: movie
+// for a movie, series for an episode, "" for any other title.
+func copyType(t target) string {
+	switch t.kind {
+	case KindMovie:
+		return "movie"
+	case KindEpisode:
+		return "series"
+	}
+	return ""
+}
+
+// copyRequest is what an IPTV source that offers its copies of the other
+// libraries' titles is asked for t (see iptv.CopyID): a movie's, or an
+// episode's series', TMDB and IMDb ids, of t's own identifier and of
+// requests, the others it may be asked by (see streamRequests); its name
+// and year; and an episode's season and number, as its TMDB id numbers
+// it when it has one, else its IMDb id, with its air date, by
+// which the source tells a provider's numbering that differs. It is nil
+// for a title of neither id, for a special (season 0), which catalogs
+// and providers number differently, and for other titles than movies and
+// episodes: a home video or a plain file is only its folder's.
+func (s *Service) copyRequest(ctx context.Context, v view, t target, requests []streamRequest) *streamRequest {
+	contentType := copyType(t)
+	if contentType == "" || strings.HasPrefix(t.id, PlainIDPrefix) || strings.HasPrefix(t.id, VideoIDPrefix) {
+		return nil
+	}
+	var imdb, tmdb string
+	for _, request := range append([]streamRequest{{t.metaType, t.id}}, requests...) {
+		switch {
+		case strings.HasPrefix(request.id, "tt") && imdb == "":
+			imdb = request.id
+		case strings.HasPrefix(request.id, "tmdb:") && tmdb == "":
+			tmdb = strings.TrimPrefix(request.id, "tmdb:")
+		}
+	}
+	wanted := iptv.Wanted{Type: contentType, Name: t.name, Year: t.year}
+	// An episode's identifier ends with its season and number.
+	cut := func(id string) (string, int, int, bool) {
+		parts := strings.Split(id, ":")
+		if contentType == "movie" {
+			return parts[0], 0, 0, len(parts) == 1
+		}
+		if len(parts) != 3 {
+			return "", 0, 0, false
+		}
+		season, seasonErr := strconv.Atoi(parts[1])
+		episode, episodeErr := strconv.Atoi(parts[2])
+		return parts[0], season, episode, seasonErr == nil && episodeErr == nil && season > 0 && episode > 0
+	}
+	if id, season, episode, ok := cut(imdb); ok {
+		wanted.IMDb, wanted.Season, wanted.Episode = id, season, episode
+	}
+	if id, season, episode, ok := cut(tmdb); ok {
+		wanted.TMDB, wanted.Season, wanted.Episode = id, season, episode
+	}
+	if wanted.TMDB == "" && wanted.IMDb == "" {
+		return nil
+	}
+	if contentType == "series" {
+		// The series' year, which an episode's target does not hold, and
+		// the episode's air date.
+		series := t.described
+		if series == nil && t.holder != nil {
+			if meta, _, ok := s.describedMeta(ctx, v, *t.holder, false, inDatabase); ok {
+				series = &meta
+			}
+		}
+		if series != nil {
+			wanted.Year = metaYear(*series)
+			for _, video := range series.Videos {
+				if int(video.Season) == t.season && int(video.Episode) == t.episode {
+					wanted.Aired = video.Released[:min(len(video.Released), 10)]
+					break
+				}
+			}
+		}
+	}
+	return &streamRequest{contentType, iptv.CopyID(wanted)}
 }
 
 // streamRequests lists the other identifiers a movie or an episode may be

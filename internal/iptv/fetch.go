@@ -517,6 +517,7 @@ func fetchXtreamTitles(ctx context.Context, client requester, account Account, c
 				Rating: ratingText(string(item.Rating)), Extension: strings.Trim(strings.TrimSpace(item.Extension), "."),
 				TMDB: numeric(cmp.Or(string(item.TMDB), string(item.TMDBID))), IMDb: imdbID(string(item.IMDB))}
 			t.Quality, _ = streamQuality(raw)
+			t.Language, t.LowQuality = entryLanguage(raw, t.Category), lowQuality(raw, name)
 			if added, err := strconv.ParseInt(string(item.Added), 10, 64); err == nil && added > 0 {
 				at := time.Unix(added, 0).UTC()
 				t.Added = &at
