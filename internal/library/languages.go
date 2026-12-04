@@ -66,6 +66,14 @@ func generatedLanguage(metadata, server string) string {
 	return server
 }
 
+// Language is the language Polyfin names what it generates for user in,
+// one of i18n.Languages, as it names their libraries, seasons and lists
+// (see useLanguage).
+func (s *Service) Language(ctx context.Context, user accounts.User) (string, error) {
+	v, err := s.view(ctx, user)
+	return v.words.language, err
+}
+
 // translator reports whether an addon describes titles for some users
 // only: those of its language.
 func translator(entry installed) bool { return entry.addon.Language != "" }

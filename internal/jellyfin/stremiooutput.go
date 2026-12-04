@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/dlna"
 	"github.com/moodiness/polyfin/internal/forwarded"
+	"github.com/moodiness/polyfin/internal/i18n"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/localization"
 	"github.com/moodiness/polyfin/internal/playback"
@@ -129,6 +131,21 @@ var (
 	stremioEpisode = regexp.MustCompile(`^(tt\d+):(\d+):(\d+)$`)
 )
 
+// The texts of the manifest, in the user's language: the name of the
+// catalog of their channels and its description, given the user's name
+// and the server's.
+var (
+	stremioLiveName    = i18n.Text{"Live TV", "TV en direct", "Live-TV", "Televisión en vivo", "Diretta TV", "TV ao Vivo"}
+	stremioDescription = i18n.Text{
+		"The movies, series, recordings and Live TV channels %s has on %s, played from Polyfin.",
+		"Les films, séries, enregistrements et chaînes de TV en direct de %s sur %s, lus depuis Polyfin.",
+		"Die Filme, Serien, Aufnahmen und Live-TV-Sender von %s auf %s, abgespielt über Polyfin.",
+		"Las películas, series, grabaciones y canales de televisión en vivo de %s en %s, reproducidos desde Polyfin.",
+		"I film, le serie TV, le registrazioni e i canali in diretta di %s su %s, riprodotti da Polyfin.",
+		"Os filmes, séries, gravações e canais de TV ao vivo de %s em %s, reproduzidos pelo Polyfin.",
+	}
+)
+
 // StremioAddon serves the routes of the links for Stremio apps, under
 // /stremio/. Every answer allows any origin, as Stremio's web app loads
 // addons from its own. An address no route serves answers 404, logged
@@ -197,8 +214,9 @@ func stremioType(kind library.Kind) string {
 // searched where their listings search, those of a library of collections
 // as stremioCollectionCatalogs declares them, then the search across their
 // libraries, then their recordings and their channels when they have Live
-// TV. The addon describes and streams titles named by IMDb's identifiers
-// and by its own, and describes collections.
+// TV, those two named and the addon described in the user's language (see
+// library.Service.Language). The addon describes and streams titles named
+// by IMDb's identifiers and by its own, and describes collections.
 func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 	link, user, ok := h.openStremioLink(w, r)
 	if !ok {
@@ -211,6 +229,11 @@ func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	collections := h.stremioCollections(ctx, user, catalogs, false)
+	language, err := h.Library.Language(ctx, user)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
 	searched := []stremio.Extra{{Name: "search"}, {Name: "skip"}}
 	paged := []stremio.Extra{{Name: "skip"}}
 	list := make([]stremio.Catalog, 0, len(catalogs)+4)
@@ -239,10 +262,10 @@ func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 	types := []string{"movie", "series"}
 	if user.LiveTv {
 		if h.recordable() {
-			list = append(list, stremio.Catalog{Type: "movie", ID: stremioRecordings, Name: "Recordings", Extra: searched})
+			list = append(list, stremio.Catalog{Type: "movie", ID: stremioRecordings, Name: recordingsName.In(language), Extra: searched})
 		}
 		if has, err := h.Library.HasAppChannels(ctx, user); err == nil && has {
-			list = append(list, stremio.Catalog{Type: "tv", ID: stremioLive, Name: "Live TV", Extra: searched})
+			list = append(list, stremio.Catalog{Type: "tv", ID: stremioLive, Name: stremioLiveName.In(language), Extra: searched})
 			types = append(types, "tv")
 			described = append(described, "tv")
 		}
@@ -256,7 +279,7 @@ func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 		ID:          h.stremioManifestID(link),
 		Version:     version,
 		Name:        name,
-		Description: "The movies, series, recordings and Live TV channels " + user.Name + " has on " + name + ", played from Polyfin.",
+		Description: fmt.Sprintf(stremioDescription.In(language), user.Name, name),
 		Logo:        baseURL(r) + stremioLogo,
 		Types:       described,
 		Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta", Types: described, IDPrefixes: prefixes},

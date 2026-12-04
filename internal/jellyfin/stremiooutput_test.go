@@ -812,6 +812,12 @@ func TestStremioAddonListsChannels(t *testing.T) {
 	if !slices.ContainsFunc(manifest.Catalogs, func(c stremio.Catalog) bool { return c.Type == "tv" && c.ID == stremioLive }) {
 		t.Fatalf("the catalogs: %+v", manifest.Catalogs)
 	}
+	// The catalog is named in the user's language: the server's for alice.
+	s.setting(t, func(settings *accounts.Settings) { settings.Language = "fr" })
+	get("manifest.json", &manifest)
+	if !slices.ContainsFunc(manifest.Catalogs, func(c stremio.Catalog) bool { return c.ID == stremioLive && c.Name == "TV en direct" }) {
+		t.Errorf("the catalogs in French: %+v", manifest.Catalogs)
+	}
 	var page stremioCatalogPage
 	get("catalog/tv/"+stremioLive+".json", &page)
 	var names []string

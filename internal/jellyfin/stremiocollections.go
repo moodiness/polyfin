@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/i18n"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -168,12 +169,23 @@ type stremioLink struct {
 	URL      string `json:"url"`
 }
 
+// The names and the category of the links of a collection's description
+// to its titles of each type (see stremioCollectionMeta).
+var (
+	stremioMoviesLink     = i18n.Text{"Movies", "Films", "Filme", "Películas", "Film", "Filmes"}
+	stremioSeriesLink     = i18n.Text{"Series", "Séries", "Serien", "Series", "Serie TV", "Séries"}
+	stremioTitlesCategory = i18n.Text{"Titles", "Titres", "Titel", "Títulos", "Titoli", "Títulos"}
+)
+
 // stremioCollectionMeta describes the collection the addon names id, of
 // one of the user's libraries of collections, with Polyfin's images: a
 // link to its titles of each type in Stremio's Discover, on the catalog of
 // that type of its library with the collection chosen, and one to each
 // collection within it. manifest is the address of the addon's manifest,
-// which Stremio apps know the addon by. A collection plays nothing.
+// which Stremio apps know the addon by. The links' names and categories
+// are in the user's language (see library.Service.Language), the
+// collections' names as they are; Stremio apps open a link by its address
+// alone. A collection plays nothing.
 func (h *Handler) stremioCollectionMeta(ctx context.Context, user accounts.User, base, manifest, id string) (stremioCollectionMeta, bool, error) {
 	raw, ok := strings.CutPrefix(id, stremioPrefix)
 	parsed, err := accounts.ParseID(raw)
@@ -184,18 +196,24 @@ func (h *Handler) stremioCollectionMeta(ctx context.Context, user accounts.User,
 	if err != nil {
 		return stremioCollectionMeta{}, false, ignoreNotFound(err)
 	}
+	language, err := h.Library.Language(ctx, user)
+	if err != nil {
+		return stremioCollectionMeta{}, false, err
+	}
 	meta := stremioCollectionMeta{Meta: stremioPreview(base, collection.Item)}
+	titles := stremioTitlesCategory.In(language)
 	for _, kind := range collection.Kinds {
-		name := "Movies"
+		name := stremioMoviesLink
 		if kind == library.KindSeries {
-			name = "Series"
+			name = stremioSeriesLink
 		}
-		meta.Links = append(meta.Links, stremioLink{Name: name, Category: "Titles",
+		meta.Links = append(meta.Links, stremioLink{Name: name.In(language), Category: titles,
 			URL: stremioDiscoverLink(manifest, stremioType(kind), stremioCatalogPrefix+catalog.String(), collection.Name)})
 	}
-	for _, within := range collection.Within {
-		meta.Links = append(meta.Links, stremioLink{Name: within.Name, Category: "Collections",
-			URL: "stremio:///detail/collection/" + stremioComponent(stremioPrefix+within.ID.String())})
+	within := library.CollectionsName(language)
+	for _, c := range collection.Within {
+		meta.Links = append(meta.Links, stremioLink{Name: c.Name, Category: within,
+			URL: "stremio:///detail/collection/" + stremioComponent(stremioPrefix+c.ID.String())})
 	}
 	return meta, true, nil
 }

@@ -487,6 +487,69 @@ func TestStremioAddonDescribesCollections(t *testing.T) {
 	}
 }
 
+// A collection's links to its titles and to the collections within it
+// are named and filed in the language of the user who sees them, as their
+// libraries are named: theirs when the server has a translator of it,
+// else the server's; the addon's description too. The collections' names
+// stay as they are, and the links' addresses, but for the token of the
+// link, are the same for everyone.
+func TestStremioAddonNamesCollectionLinksInTheUsersLanguage(t *testing.T) {
+	t.Parallel()
+	s := newStremioCollectionSetup(t)
+	for _, language := range []string{"fr", "en"} {
+		translator, err := s.addons.Install(t.Context(), addons.Shared(), catalogAddon(t), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.addons.SetLanguage(t.Context(), addons.Shared(), translator.ID, language); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, french := s.linked(t, "french", func(c *accounts.UserChanges) { c.MetadataLanguage = new("fr") })
+	_, english := s.linked(t, "english", func(c *accounts.UserChanges) { c.MetadataLanguage = new("en") })
+	animation := inRow(t, s.row(t, s.link), "Animation")
+	described := func(link string) describedCollection {
+		t.Helper()
+		var d describedCollection
+		if status, body := s.fetch(t, link, "meta/collection/"+animation.ID+".json", &d); status != http.StatusOK || d.Meta.Name != "Animation" {
+			t.Fatalf("Animation's description: %d %s", status, body)
+		}
+		return d
+	}
+	addresses := described(s.link).Meta.Links
+	// labels lists the category and name of each link link gets.
+	labels := func(link string) []string {
+		t.Helper()
+		got := described(link).Meta.Links
+		var lines []string
+		for i, l := range got {
+			lines = append(lines, l.Category+" "+l.Name)
+			if len(got) != len(addresses) || strings.ReplaceAll(l.URL, link, s.link) != addresses[i].URL {
+				t.Errorf("a link's address: %+v, the member's %+v", l, addresses)
+			}
+		}
+		return lines
+	}
+	inEnglish := []string{"Titles Movies", "Titles Series", "Collections Shows"}
+	inFrench := []string{"Titres Films", "Titres Séries", "Collections Shows"}
+	expect := func(who, link string, want []string, description string) {
+		t.Helper()
+		if got := labels(link); !slices.Equal(got, want) {
+			t.Errorf("%s's links: %q, want %q", who, got, want)
+		}
+		if manifest, _ := s.catalogLines(t, link); manifest.Description != description {
+			t.Errorf("%s's addon: %q, want %q", who, manifest.Description, description)
+		}
+	}
+	expect("the member", s.link, inEnglish, "The movies, series, recordings and Live TV channels member has on Polyfin, played from Polyfin.")
+	expect("the French user", french, inFrench, "Les films, séries, enregistrements et chaînes de TV en direct de french sur Polyfin, lus depuis Polyfin.")
+	expect("the English user", english, inEnglish, "The movies, series, recordings and Live TV channels english has on Polyfin, played from Polyfin.")
+	// The server's language is the member's, who chose none.
+	s.setting(t, func(settings *accounts.Settings) { settings.Language = "fr" })
+	expect("the member", s.link, inFrench, "Les films, séries, enregistrements et chaînes de TV en direct de member sur Polyfin, lus depuis Polyfin.")
+	expect("the English user", english, inEnglish, "The movies, series, recordings and Live TV channels english has on Polyfin, played from Polyfin.")
+}
+
 // A catalog of a library of collections, with a collection chosen, lists
 // the collection's titles of its type, those of the collections within it
 // included, named as the addon names titles; a collection within another
