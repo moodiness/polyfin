@@ -285,6 +285,104 @@ func TestPlaylistSharing(t *testing.T) {
 	s.expectStatus(t, http.StatusNotFound, http.MethodGet, "/Playlists/"+id+"/Items", guestToken, nil)
 }
 
+// A member cannot read another member's private playlist as a folder: its
+// children answer 400, as an unknown folder's do, asked for by ParentId
+// on /Items or on the member's own /Users/{id}/Items, it is not among the
+// items asked for by Ids, and it has no ancestors. Its owner reads it so.
+func TestAPrivatePlaylistIsNoOtherMembersFolder(t *testing.T) {
+	t.Parallel()
+	s, token, views := browsing(t)
+	titles := titlesForPlaylists(t, s, token, views)
+	guest := s.user("guest", nil)
+	guestToken := s.signIn("guest", "phone")
+	member, err := s.store.Authenticate(t.Context(), "member", "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := s.createPlaylist(t, token, map[string]any{"Name": "P", "Ids": []string{titles.movies[0]}, "IsPublic": false})
+	for _, c := range []struct{ owner, other string }{
+		{"/Items?ParentId=" + id, "/Items?ParentId=" + id},
+		{"/Users/" + member.ID.String() + "/Items?ParentId=" + id, "/Users/" + guest.ID.String() + "/Items?ParentId=" + id},
+	} {
+		var page QueryResult
+		if status := s.get(t, c.owner, token, &page); status != http.StatusOK || !slices.Equal(itemNames(page.Items), []string{"Movie 0"}) {
+			t.Errorf("%s for its owner: %d %v", c.owner, status, itemNames(page.Items))
+		}
+		if status, body := s.call(http.MethodGet, c.other, app("phone", guestToken), nil); status != http.StatusBadRequest || strings.Contains(string(body), titles.movies[0]) {
+			t.Errorf("%s for another member: %d %s, want 400 and no item", c.other, status, body)
+		}
+	}
+	var owned, listed QueryResult
+	s.get(t, "/Items?Ids="+id, token, &owned)
+	if len(owned.Items) != 1 || owned.Items[0].Id != id {
+		t.Errorf("/Items?Ids= for its owner: %v", itemNames(owned.Items))
+	}
+	if status := s.get(t, "/Items?Ids="+id, guestToken, &listed); status != http.StatusOK || listed.Items == nil || len(listed.Items) != 0 {
+		t.Errorf("/Items?Ids= for another member: %d %v, want no item", status, itemNames(listed.Items))
+	}
+	s.expectStatus(t, http.StatusOK, http.MethodGet, "/Items/"+id+"/Ancestors", token, nil)
+	s.expectStatus(t, http.StatusNotFound, http.MethodGet, "/Items/"+id+"/Ancestors", guestToken, nil)
+}
+
+// A member edits only the playlist they name: the entries of another
+// member's playlist or Watchlist, named through their own playlist or
+// Watchlist to be removed or moved, are left where they are.
+func TestEditsThroughOnesOwnPlaylistLeaveOthersWhole(t *testing.T) {
+	t.Parallel()
+	s, token, views := browsing(t)
+	titles := titlesForPlaylists(t, s, token, views)
+	s.user("guest", nil)
+	guestToken := s.signIn("guest", "phone")
+	theirs := s.createPlaylist(t, guestToken, map[string]any{"Name": "Theirs", "Ids": []string{titles.movies[0], titles.movies[1]}, "IsPublic": true})
+	own := s.createPlaylist(t, token, map[string]any{"Name": "Own", "Ids": []string{titles.movies[2], titles.movies[0]}})
+	watchlist := func(token string, movies ...string) string {
+		t.Helper()
+		for _, movie := range movies {
+			s.expectStatus(t, http.StatusNoContent, http.MethodPost, "/Polyfin/UserItems/"+movie+"/Watchlist", token, nil)
+		}
+		var held WatchlistDto
+		if status := s.get(t, "/Polyfin/UserItems/Watchlist", token, &held); status != http.StatusOK || held.PlaylistId == "" {
+			t.Fatalf("the Watchlist: %d %+v", status, held)
+		}
+		return held.PlaylistId
+	}
+	theirWatchlist := watchlist(guestToken, titles.movies[1], titles.movies[2])
+	ownWatchlist := watchlist(token, titles.movies[2], titles.movies[1])
+	entries := func(token, id string) []string {
+		t.Helper()
+		var listed []string
+		for _, entry := range s.playlistEntries(t, token, id) {
+			listed = append(listed, entry.Name+" "+entry.PlaylistItemId)
+		}
+		return listed
+	}
+	before := map[string][]string{theirs: entries(guestToken, theirs), theirWatchlist: entries(guestToken, theirWatchlist),
+		own: entries(token, own), ownWatchlist: entries(token, ownWatchlist)}
+	if len(before[theirs]) != 2 || len(before[theirWatchlist]) != 2 || len(before[own]) != 2 || len(before[ownWatchlist]) != 2 {
+		t.Fatalf("the playlists: %v", before)
+	}
+	// The identifiers of the other member's entries: the member reads
+	// those of the open playlist as well.
+	other := map[string][]string{}
+	for _, id := range []string{theirs, theirWatchlist} {
+		for _, entry := range s.playlistEntries(t, guestToken, id) {
+			other[id] = append(other[id], entry.PlaylistItemId)
+		}
+	}
+	for _, id := range []string{own, ownWatchlist} {
+		for _, foreign := range []string{theirs, theirWatchlist} {
+			s.expectStatus(t, http.StatusNoContent, http.MethodDelete, "/Playlists/"+id+"/Items?entryIds="+other[foreign][0], token, nil)
+			s.expectStatus(t, http.StatusNoContent, http.MethodPost, "/Playlists/"+id+"/Items/"+other[foreign][0]+"/Move/9", token, nil)
+			s.expectStatus(t, http.StatusNoContent, http.MethodPost, "/Playlists/"+id+"/Items/"+other[foreign][1]+"/Move/0", token, nil)
+		}
+	}
+	for id, tokenOf := range map[string]string{theirs: guestToken, theirWatchlist: guestToken, own: token, ownWatchlist: token} {
+		if after := entries(tokenOf, id); !slices.Equal(after, before[id]) {
+			t.Errorf("playlist %s: %v, was %v", id, after, before[id])
+		}
+	}
+}
+
 // The owner of a playlist shares it only with a user they are told of:
 // sharing it with a user kept off the sign-in screen, or a disabled one,
 // is answered as with an identifier no user has. An administrator is told
