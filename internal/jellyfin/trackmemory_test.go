@@ -209,6 +209,39 @@ func withChoice(t trackPreferences, choice preferences.TrackChoice) trackPrefere
 	return t
 }
 
+// A subtitle track titled forced or SDH, its flags unset, counts as one
+// for the default subtitle, for what a pick remembers and for the track a
+// remembered choice plays, in an analysis stored before titles were read.
+func TestSubtitlesTitledForcedOrSDHCountAsSuch(t *testing.T) {
+	t.Parallel()
+	var analysis media.Analysis
+	if err := json.Unmarshal([]byte(`{"format":"matroska,webm","streams":[
+		{"index":0,"type":"video","codec":"h264","width":1920,"height":1080},
+		{"index":1,"type":"audio","codec":"aac","language":"eng","default":true},
+		{"index":2,"type":"subtitle","codec":"subrip","language":"eng","title":"English"},
+		{"index":3,"type":"subtitle","codec":"subrip","language":"eng","title":"English (SDH)"},
+		{"index":4,"type":"subtitle","codec":"subrip","language":"eng","title":"English Forced"}]}`), &analysis); err != nil {
+		t.Fatal(err)
+	}
+	streams := playback.MediaStreams(analysis, nil, "en")
+	sdh := preferences.SubtitleChoice{Language: "eng", HearingImpaired: true}
+	for name, test := range map[string]struct {
+		preferences trackPreferences
+		want        int
+	}{
+		"OnlyForced shows the track titled forced": {trackPreferences{subtitleMode: "OnlyForced", subtitleLanguage: "eng"}, 4},
+		"a remembered SDH choice":                  {withChoice(trackPreferences{subtitleMode: "Always", subtitleLanguage: "eng"}, preferences.TrackChoice{Subtitle: sdh}), 3},
+	} {
+		if got := test.preferences.subtitle(streams, new(1)); !sameIndex(got, new(test.want)) {
+			t.Errorf("%s: %v, want %d", name, deref(got), test.want)
+		}
+	}
+	remembering := trackPreferences{subtitleMode: "Always", subtitleLanguage: "eng", rememberSubtitles: true}
+	if got := remembering.chosen(streams, nil, new(3)); got.Subtitle != sdh {
+		t.Errorf("picking the track titled SDH remembers %+v", got.Subtitle)
+	}
+}
+
 // A user preferring Quebec French who picks French on an episode gets the
 // Quebec track on the next ones, in a version holding both, wherever it
 // stands; one who then picks the French of France against their region

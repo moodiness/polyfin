@@ -35,6 +35,22 @@ The subtitle mode (`SubtitleMode`) stays the user's:
 | None, **Default audio language** set | That language, even with `PlayDefaultAudioTrack` on (the administrator chose it; the app setting was never the user's choice); else the flagged track; else the first. |
 | Their own | With `PlayDefaultAudioTrack` on, the flagged track, then their language (Jellyfin's rule, [MediaStreamSelector.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/Library/MediaStreamSelector.cs#L14-L29)). |
 
+### Forced and hearing-impaired subtitles
+
+A subtitle track inside a file is forced, or for the deaf and hard of hearing, when its flags say so. Many releases leave the flags unset and say it only in the track's title, so Polyfin reads the title of a track whose flags are unset, word by word in any letter case:
+
+| Kind | Title words |
+|---|---|
+| Forced | Forced, Foreign; forcé, forcés, forcée, forcées; erzwungen; forzado, forzados, forzada, forzadas; forzato, forzati, forzata, forzate; forçado, forçados, forçada, forçadas |
+| For the hearing impaired | SDH, HI, CC, Hearing Impaired; SME, sourds, malentendants; Hörgeschädigte, Gehörlose; sordos, sordi, non udenti; surdos, ensurdecidos |
+
+- French feminine forms and Portuguese ones are read without their accent or cedilla too (`forcee`, `forcado`). A title whose accents are written as separate marks reads as one written with accented letters.
+- A word after "non", "not", "no", "nicht", "pas", "não" or "nao" counts for nothing (`Non forced`, `não forçadas`), but "non udenti", which means not hearing.
+- "HI" titling a Hindi track names its language, and "Hi-Fi" and "Hi-Res" name sound: none of them counts.
+- A flag set on the track is kept whatever its title says. Audio tracks are left as they are.
+- The track then counts as forced or hearing impaired everywhere: the default subtitle (`OnlyForced` shows it), [remembered track choices](#remembered-track-choices), the `IsForced` and `IsHearingImpaired` apps read, and the subtitle tracks HLS playlists mark forced. Versions analyzed before are read so too, and so are the tracks [RemuxDB](versions.md#tracks-from-remuxdb) describes before a version's first play.
+- Subtitle files, beside a local video or in a torrent, are read by their file names instead (see [Naming files](naming-and-matching.md#subtitle-files)).
+
 **Compared with Jellyfin**
 
 - Jellyfin 12.4 has no server-wide default, reading only the user's preferences ([MediaSourceManager.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/Library/MediaSourceManager.cs#L515), [L574-L578](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/Library/MediaSourceManager.cs#L574-L578)); empty means no language ([L477-L482](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/Library/MediaSourceManager.cs#L477-L482)).
