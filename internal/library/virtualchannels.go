@@ -208,7 +208,7 @@ func virtualProgram(set *overrideSet, channel Item, a virtualtv.Airing) Item {
 // virtualPrograms lists the programmes over [from, to) of the channels
 // Polyfin airs among channels, by their Stremio identifiers, that keep
 // keeps, but those of the titles the user hid.
-func (s *Service) virtualPrograms(v view, channels map[string]Item, from, to time.Time, keep func(Item) bool) []Item {
+func (s *Service) virtualPrograms(v view, channels map[string]*Item, from, to time.Time, keep func(Item) bool) []Item {
 	var programs []Item
 	set := s.overridesNow()
 	for _, c := range v.virtual {
@@ -220,7 +220,7 @@ func (s *Service) virtualPrograms(v view, channels map[string]Item, from, to tim
 			if v.hidden[a.Entry.Title] {
 				continue
 			}
-			program := virtualProgram(set, channel, a)
+			program := virtualProgram(set, *channel, a)
 			if !keep(program) {
 				continue
 			}

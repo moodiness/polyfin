@@ -323,6 +323,9 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 			}
 			return nil
 		})
+		// Which download of each guide is current is read again (see
+		// longestProgrammes), whether the transaction ended stored or not.
+		s.guidesStored.Add(1)
 		if err != nil {
 			return nil, err
 		}
@@ -613,7 +616,7 @@ func (s *Service) catalogMappings(ctx context.Context, keys map[addons.LibraryKe
 // catalogMappings), else, for a channel leading a link, that of the first
 // channel linked to it that has one (see linkedGuides). The programmes of
 // a channel share its item (see programItem).
-func (s *Service) guideMappings(ctx context.Context, v view, channels map[string]Item, skip map[string]bool) (map[accounts.ID]guideMapping,
+func (s *Service) guideMappings(ctx context.Context, v view, channels map[string]*Item, skip map[string]bool) (map[accounts.ID]guideMapping,
 	map[accounts.ID]*Item, error) {
 	order := map[addons.LibraryKey]int{}
 	for i, src := range v.channels {
@@ -630,7 +633,7 @@ func (s *Service) guideMappings(ctx context.Context, v view, channels map[string
 	byID := make(map[accounts.ID]*Item, len(channels))
 	for stremioID, channel := range channels {
 		if !skip[stremioID] {
-			byID[channel.ID] = &channel
+			byID[channel.ID] = channel
 		}
 	}
 	if len(byID) == 0 {
@@ -665,7 +668,7 @@ func (s *Service) guideMappings(ctx context.Context, v view, channels map[string
 // programmes whose folded title holds its text (see guidesearch.go).
 // Every programme read is remembered by its identifier (see
 // unsavedProgram).
-func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string]Item, skip map[string]bool, q GuideQuery,
+func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string]*Item, skip map[string]bool, q GuideQuery,
 	keep func(Item) bool) ([]Item, error) {
 	mapped, byID, err := s.guideMappings(ctx, v, channels, skip)
 	if err != nil || len(mapped) == 0 {
@@ -718,12 +721,7 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 		// are ordered alone.
 		targets()
 		before := func(a, b int) int { return byNumber(channelIDs[a], channelIDs[b]) }
-		page := 0
-		if q.Limit > 0 {
-			page = max(searchedPage*q.Limit, searchedPageMin)
-		}
-		full := func() bool { return q.Limit > 0 && len(items) >= q.Limit }
-		return items, s.searchedRead(ctx, guideIDs, xmltvIDs, named, q.From, q.To, page, before, full, add)
+		return items, s.searchedRead(ctx, guideIDs, xmltvIDs, named, q, before, func() int { return len(items) }, add)
 	}
 	// Each channel's rank is its place in that order.
 	slices.SortFunc(channelIDs, byNumber)

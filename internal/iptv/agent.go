@@ -47,6 +47,35 @@ func (s *Service) streamAgent(ctx context.Context, source accounts.ID) (streamAg
 	return agent, nil
 }
 
+// ReadAgents reads every source's User-Agent (see streamAgent) in one
+// statement, as a start does: a channel's first details or play after it
+// would otherwise read its source's before it answers.
+func (s *Service) ReadAgents(ctx context.Context) error {
+	rows, err := s.db.Query(ctx, "SELECT i.addon_id, i.user_agent, a.kind FROM iptv_sources i JOIN addons a ON a.id = i.addon_id")
+	if err != nil {
+		return err
+	}
+	read := map[accounts.ID]streamAgent{}
+	var source accounts.ID
+	var agent streamAgent
+	var kind string
+	if _, err := pgx.ForEachRow(rows, []any{&source, &agent.own, &kind}, func() error {
+		agent.browser = browsed(kind)
+		read[source] = agent
+		return nil
+	}); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for source, agent := range read {
+		if _, ok := s.agents[source]; !ok {
+			s.agents[source] = agent
+		}
+	}
+	return nil
+}
+
 // browsed reports whether the streams of a kind of source default to
 // BrowserUserAgent: those of M3U playlists and Xtream accounts.
 func browsed(kind string) bool {

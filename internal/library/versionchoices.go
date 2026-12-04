@@ -147,6 +147,11 @@ func (s *Service) versionChoices(ctx context.Context) choiceSet {
 	return *read.(*choiceSet)
 }
 
+// ReadVersionChoices reads what administrators chose for versions (see
+// versionChoices), as a start does: the first title page or play after
+// it would otherwise read them before it answers.
+func (s *Service) ReadVersionChoices(ctx context.Context) { s.versionChoices(ctx) }
+
 // readChoices reads the pins and blocks from the database.
 func (s *Service) readChoices(ctx context.Context) (choiceSet, error) {
 	set := choiceSet{pins: map[accounts.ID]VersionPin{}, blocks: map[blockKey]VersionBlock{}}

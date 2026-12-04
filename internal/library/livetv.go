@@ -247,6 +247,12 @@ type GuideQuery struct {
 	// first, then by number (see livetwins.go). Apps show recommended
 	// programmes as cards without a channel name, and play their channel.
 	OneTwin bool
+	// Categories, for a search (see WithProgrammeNames), reads the XMLTV
+	// guides for the programmes one of whose categories holds one of
+	// these words, whatever their case, alone: Keep still decides, and
+	// must keep none of the others. A category filter keeps few of the
+	// programmes whose title holds a common word.
+	Categories []string
 }
 
 // Guide lists the programmes of the user's channels that q asks for, by
@@ -300,18 +306,22 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 			indexes = append(indexes, i)
 		}
 	}
-	byStremioID := make(map[string]Item, len(indexes))
+	// The channels by Stremio identifier, each item held once: their
+	// programmes share it, and the steps below look it up, thousands of
+	// channels for a search, without copying it.
+	var described []Item
 	var channelRecords []record
 	if q.OneTwin || q.ByChannel {
-		var described []Item
 		described, channelRecords = l.describe(read, indexes)
-		for _, channel := range described {
-			byStremioID[channel.StremioID] = channel
-		}
 	} else {
-		for _, i := range indexes {
-			byStremioID[l.entries[i].stremioID] = l.outline(i)
+		described = make([]Item, len(indexes))
+		for n, i := range indexes {
+			described[n] = l.outline(i)
 		}
+	}
+	byStremioID := make(map[string]*Item, len(described))
+	for i := range described {
+		byStremioID[described[i].StremioID] = &described[i]
 	}
 	keep := func(p Item) bool { return q.Keep == nil || q.Keep(p) }
 	from, to := q.From, q.To
@@ -357,7 +367,7 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 					continue
 				}
 				for _, video := range meta.Videos {
-					program, ok := programItem(&channel, video, "")
+					program, ok := programItem(channel, video, "")
 					if ok {
 						native[meta.ID] = true
 					}
@@ -398,7 +408,7 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 	// the channels Polyfin airs. The XMLTV programmes of the channels with
 	// Native EPG programmes, and of twins that leave theirs to another,
 	// are not listed.
-	listed := func(channels map[string]Item, guideQuery GuideQuery) ([]Item, error) {
+	listed := func(channels map[string]*Item, guideQuery GuideQuery) ([]Item, error) {
 		var programs []Item
 		for _, program := range natives {
 			if _, ok := channels[program.Channel.StremioID]; ok {

@@ -80,9 +80,9 @@ func TestAiringListsWhatTheWholeGuideLists(t *testing.T) {
 			t.Fatal(err)
 		}
 		all, _ := e.service.channels(t.Context(), v)
-		channels := map[string]Item{}
-		for _, c := range all {
-			channels[c.StremioID] = c
+		channels := map[string]*Item{}
+		for i := range all {
+			channels[all[i].StremioID] = &all[i]
 		}
 		keep := func(Item) bool { return true }
 		for _, w := range windows {
@@ -131,12 +131,12 @@ func TestFirstChannelsListWhatEveryChannelLists(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 16, 20, 0, 0, 0, time.UTC)
 	numbers := []string{"1", "2", "2", "2", "3", "4.1", "4", "10", "10", "11", "12", "13"}
-	channels := map[string]Item{}
+	channels := map[string]*Item{}
 	programmes := map[string][]Item{}
 	for i, number := range numbers {
 		id := fmt.Sprintf("tv:%d", i)
 		channel := Item{ID: itemID("test|" + id), StremioID: id, Name: "Channel " + id, Number: number}
-		channels[id] = channel
+		channels[id] = &channel
 		// Every third channel has nothing on; the others one or two
 		// programmes, at different starts.
 		for j := range i % 3 {
@@ -148,7 +148,7 @@ func TestFirstChannelsListWhatEveryChannelLists(t *testing.T) {
 		}
 	}
 	var reads [][]string
-	listed := func(part map[string]Item, _ GuideQuery) ([]Item, error) {
+	listed := func(part map[string]*Item, _ GuideQuery) ([]Item, error) {
 		var names []string
 		var found []Item
 		for id := range part {

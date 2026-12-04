@@ -111,6 +111,13 @@ type Service struct {
 	// guideMapChanges, which counts the writes of mappings, moves.
 	guideMaps       guideMaps
 	guideMapChanges atomic.Uint64
+	// guidesStored counts the guide downloads stored, once stored, and
+	// currentGuides keeps the current download of the guides read since
+	// it last moved (see longestProgrammes), bareGuides the guides found
+	// without categories (see searchedRead).
+	guidesStored  atomic.Uint64
+	currentGuides currentGuides
+	bareGuides    bareGuides
 	// joined, when tests set it, is called with the key of each call to
 	// shared once it waits on the key's fetch: the one it started, or the
 	// one under way it shares.
@@ -829,6 +836,17 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 	v := view{user: user.ID, parental: user.Parental, genres: user.BlockedGenres, deadline: time.Now().Add(s.ratingWait), lookups: new(atomic.Int32), held: new(atomic.Bool),
 		catalogLimit: settings.CatalogLimit, channelLimit: settings.ChannelLimit, channelFilter: user.LiveTvChannels.Filter(), country: settings.RatingCountry,
 		waitRelease: settings.WaitDigitalRelease && s.tmdb.Enabled()}
+	// The user's smart lists are read while the rest of the view is: every
+	// request builds a view, which waited for them after the hidden titles.
+	type seenLists struct {
+		lists []smartlists.List
+		err   error
+	}
+	seen := make(chan seenLists, 1)
+	go func() {
+		lists, err := s.smart.Seen(ctx, user.ID, shared, personal)
+		seen <- seenLists{lists, err}
+	}()
 	if !user.IsAdministrator {
 		others, err := s.othersOwn(ctx, user.ID)
 		if err != nil {
@@ -932,9 +950,11 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 		})
 	}
 	v.listedFolders = listedFolders(v.libraries)
-	if err := s.smartLists(ctx, &v, user, scopes); err != nil {
-		return view{}, err
+	read := <-seen
+	if read.err != nil {
+		return view{}, read.err
 	}
+	s.smartLists(&v, user, read.lists)
 	if err := s.virtualChannels(ctx, &v, user); err != nil {
 		return view{}, err
 	}

@@ -246,7 +246,7 @@ func (s *Service) replayProgrammes(ctx context.Context, v view, folder record) (
 		return nil, err
 	}
 	now := s.now()
-	programmes, err := s.guidePrograms(ctx, v, map[string]Item{c.channel.StremioID: c.channel}, nil,
+	programmes, err := s.guidePrograms(ctx, v, map[string]*Item{c.channel.StremioID: &c.channel}, nil,
 		GuideQuery{From: now.Add(-time.Duration(c.days) * 24 * time.Hour), To: now}, func(Item) bool { return true })
 	if err != nil {
 		return nil, err
