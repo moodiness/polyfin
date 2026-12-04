@@ -105,6 +105,7 @@ A user with rows cannot sign in outside all of them (403). Their apps' requests 
 - Quick Connect sign-ins, a Silo TV's code included, are not checked; the app's later requests are.
 - Polyfin refuses hours outside 0 to 24, or ending before they start.
 - The admin app lets nobody sign in outside their hours; a signed-in member sees only who they are.
+- A video a Jellyfin app is already playing as the hours end goes on until the app asks Polyfin again: Polyfin checks a stream's hours as it starts, and each HLS segment's (see [Who a media URL plays for](jellyfin-api.md#who-a-media-url-plays-for)).
 
 **Compared with Jellyfin**
 
