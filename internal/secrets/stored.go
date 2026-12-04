@@ -17,8 +17,9 @@ import (
 
 // The secrets Polyfin stores are the server's keys and passwords in the
 // settings, named below as the admin API names them, the tokens and API
-// keys of the users' tracking connections, what the users' app connections
-// sign in with (see appimport.SignIn), the addresses, tokens and keys
+// keys of the users' tracking connections and the refresh tokens of
+// their Spotify connections, what the users' app connections sign in with
+// (see appimport.SignIn), the addresses, tokens and keys
 // of the notification targets, the passwords, secret keys, private keys
 // and passphrases of the network shares, the
 // secret keys, passwords and private keys of the backup destinations, the
@@ -36,6 +37,7 @@ var settingSecrets = []struct{ column, name string }{
 	{"lastfm_secret", "lastFmSecret"},
 	{"anilist_client_secret", "aniListClientSecret"},
 	{"myanimelist_client_secret", "myAnimeListClientSecret"},
+	{"spotify_client_secret", "spotifyClientSecret"},
 	{"smtp_password", "smtpPassword"},
 	{"backup_passphrase", "backupPassphrase"},
 	{"metrics_token", "metricsToken"},
@@ -198,6 +200,9 @@ func (b *Box) SealStored(ctx context.Context, db *pgxpool.Pool) (int, error) {
 				return err
 			}
 		}
+		if err := sealSpotify(ctx, b, tx, &sealed); err != nil {
+			return err
+		}
 		if err := sealAppConnections(ctx, b, tx, &sealed); err != nil {
 			return err
 		}
@@ -279,6 +284,21 @@ func (b *Box) Inspect(ctx context.Context, db *pgxpool.Pool) (Report, error) {
 		}
 	}
 	if err := rows.Err(); err != nil {
+		return Report{}, err
+	}
+	spotify, err := db.Query(ctx, `SELECT u.name, c.refresh_token FROM spotify_connections c JOIN users u ON u.id = c.user_id ORDER BY u.name`)
+	if err != nil {
+		return Report{}, err
+	}
+	defer spotify.Close()
+	for spotify.Next() {
+		var user, refresh string
+		if err := spotify.Scan(&user, &refresh); err != nil {
+			return Report{}, err
+		}
+		check(refresh, Unreadable{Service: "spotify", User: user})
+	}
+	if err := spotify.Err(); err != nil {
 		return Report{}, err
 	}
 	apps, err := db.Query(ctx, `SELECT u.name, c.app, c.sign_in FROM app_connections c JOIN users u ON u.id = c.user_id
@@ -544,6 +564,7 @@ var sealedTables = map[string]struct {
 }{
 	"settings":             {KindSetting, settingColumns()},
 	"tracking_connections": {KindTracking, []string{"token", "refresh_token"}},
+	"spotify_connections":  {KindTracking, []string{"refresh_token"}},
 	"app_connections":      {KindApp, []string{"sign_in"}},
 	"notification_targets": {KindTarget, []string{"secret"}},
 	"local_folders":        {KindShare, []string{"share_password", "share_private_key", "share_passphrase"}},
@@ -606,6 +627,33 @@ func (b *Box) UnreadableIn(table string, row map[string]string) (kind string, co
 		}
 	}
 	return sealed.kind, count
+}
+
+// sealSpotify seals the refresh tokens of the Spotify connections stored
+// as plaintext, counting them into sealed.
+func sealSpotify(ctx context.Context, b *Box, tx pgx.Tx, sealed *int) error {
+	rows, err := tx.Query(ctx, "SELECT user_id, refresh_token FROM spotify_connections WHERE refresh_token NOT LIKE $1 FOR UPDATE", prefix+"%")
+	if err != nil {
+		return err
+	}
+	type row struct {
+		user  [16]byte
+		token string
+	}
+	plain, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		var c row
+		return c, r.Scan(&c.user, &c.token)
+	})
+	if err != nil {
+		return err
+	}
+	for _, c := range plain {
+		if _, err := tx.Exec(ctx, "UPDATE spotify_connections SET refresh_token = $2 WHERE user_id = $1", c.user, b.Seal(c.token)); err != nil {
+			return err
+		}
+		*sealed++
+	}
+	return nil
 }
 
 // sealAppConnections seals what the app connections stored as plaintext

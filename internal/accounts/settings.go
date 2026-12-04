@@ -1118,18 +1118,20 @@ const (
 var SendToSourceChoices = []string{SendToSourceOwners, SendToSourceEveryone, SendToSourceNone}
 
 // ErrInvalidTraktApp, ErrInvalidSimklApp, ErrInvalidLastFMApp,
-// ErrInvalidAniListApp and ErrInvalidMyAnimeListApp report a
-// Settings.TraktClientID, TraktClientSecret, SimklClientID, LastFMAPIKey,
-// LastFMSecret, AniListClientID, AniListClientSecret, MyAnimeListClientID or
-// MyAnimeListClientSecret longer than MaxTrackingAppBytes, or holding
-// anything but printable ASCII without spaces, which the services'
-// credentials are made of.
+// ErrInvalidAniListApp, ErrInvalidMyAnimeListApp and ErrInvalidSpotifyApp
+// report a Settings.TraktClientID, TraktClientSecret, SimklClientID,
+// LastFMAPIKey, LastFMSecret, AniListClientID, AniListClientSecret,
+// MyAnimeListClientID, MyAnimeListClientSecret, SpotifyClientID or
+// SpotifyClientSecret longer than MaxTrackingAppBytes, or holding anything
+// but printable ASCII without spaces, which the services' credentials are
+// made of.
 var (
 	ErrInvalidTraktApp       = errors.New("invalid Trakt app")
 	ErrInvalidSimklApp       = errors.New("invalid Simkl app")
 	ErrInvalidLastFMApp      = errors.New("invalid Last.fm API account")
 	ErrInvalidAniListApp     = errors.New("invalid AniList app")
 	ErrInvalidMyAnimeListApp = errors.New("invalid MyAnimeList app")
+	ErrInvalidSpotifyApp     = errors.New("invalid Spotify app")
 )
 
 // MaxTrackingAppBytes is the longest credential of a tracking service's
@@ -2100,6 +2102,13 @@ type Settings struct {
 	AniListClientSecret     string
 	MyAnimeListClientID     string
 	MyAnimeListClientSecret string
+	// SpotifyClientID identifies the app an administrator registered with
+	// Spotify, through which users connect their account to import their
+	// playlists, and SpotifyClientSecret is its secret, which the sign-in
+	// sends when saved: it works without, as Spotify's sign-in with PKCE
+	// does. Empty by default, which offers Spotify to nobody.
+	SpotifyClientID     string
+	SpotifyClientSecret string
 	// BackupsKept is how many of the newest backups are kept, while
 	// Backups is on.
 	BackupsKept int
@@ -2504,6 +2513,12 @@ func (s Settings) MyAnimeListAvailable() bool {
 	return s.MyAnimeListClientID != "" && s.MyAnimeListClientSecret != ""
 }
 
+// SpotifyAvailable reports whether users can connect Spotify to import
+// their playlists: its app's ID is saved.
+func (s Settings) SpotifyAvailable() bool {
+	return s.SpotifyClientID != ""
+}
+
 // validTrackingApp reports whether credential may be a tracking service's
 // app credential: empty, or up to MaxTrackingAppBytes of printable ASCII
 // without spaces.
@@ -2568,7 +2583,8 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"provider_admin_claim, provider_admin_value, " +
 	"source_cache_preset, source_cache_days, source_cache_credit_days, " +
 	"preload_next_episodes, preload_episodes, preload_mbps, preload_reserve_gb, preload_whole_files, " +
-	"iptv_playlists, prerolls_optional, speech_url, speech_key, speech_model, speech_jobs, stremio_addon, subsonic_apps"
+	"iptv_playlists, prerolls_optional, speech_url, speech_key, speech_model, speech_jobs, stremio_addon, subsonic_apps, " +
+	"spotify_client_id, spotify_client_secret"
 
 // updateSettingsQuery sets every column of settingsColumns, in order.
 var updateSettingsQuery = func() string {
@@ -2644,7 +2660,7 @@ func (settings *Settings) fields() []any {
 		&settings.SourceCachePreset, &settings.SourceCacheDays, &settings.SourceCacheCreditDays,
 		&settings.PreloadNextEpisodes, &settings.PreloadEpisodes, &settings.PreloadMbps, &settings.PreloadReserveGB, &settings.PreloadWholeFiles,
 		&settings.IptvPlaylists, &settings.PrerollsOptional, &settings.SpeechURL, &settings.SpeechKey, &settings.SpeechModel, &settings.SpeechJobs,
-		&settings.StremioAddon, &settings.SubsonicApps}
+		&settings.StremioAddon, &settings.SubsonicApps, &settings.SpotifyClientID, &settings.SpotifyClientSecret}
 }
 
 func (s *Store) loadSettings(ctx context.Context) (Settings, error) {
@@ -2680,6 +2696,7 @@ func (settings *Settings) secrets() []struct {
 		{"lastFmSecret", &settings.LastFMSecret},
 		{"aniListClientSecret", &settings.AniListClientSecret},
 		{"myAnimeListClientSecret", &settings.MyAnimeListClientSecret},
+		{"spotifyClientSecret", &settings.SpotifyClientSecret},
 		{"smtpPassword", &settings.SMTPPassword},
 		{"backupPassphrase", &settings.BackupPassphrase},
 		{"metricsToken", &settings.MetricsToken},
@@ -3125,6 +3142,9 @@ func (s *Store) UpdateSettings(ctx context.Context, settings Settings) (Settings
 	}
 	if !validTrackingApp(settings.MyAnimeListClientID) || !validTrackingApp(settings.MyAnimeListClientSecret) {
 		return Settings{}, ErrInvalidMyAnimeListApp
+	}
+	if !validTrackingApp(settings.SpotifyClientID) || !validTrackingApp(settings.SpotifyClientSecret) {
+		return Settings{}, ErrInvalidSpotifyApp
 	}
 	if settings.BackupsKept < MinBackupsKept || settings.BackupsKept > MaxBackupsKept {
 		return Settings{}, ErrInvalidBackupsKept

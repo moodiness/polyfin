@@ -36,6 +36,7 @@ import (
 	"github.com/moodiness/polyfin/internal/notifications"
 	"github.com/moodiness/polyfin/internal/oidc"
 	"github.com/moodiness/polyfin/internal/playback"
+	"github.com/moodiness/polyfin/internal/playlistimport"
 	"github.com/moodiness/polyfin/internal/plays"
 	"github.com/moodiness/polyfin/internal/prerolls"
 	"github.com/moodiness/polyfin/internal/quickconnect"
@@ -185,6 +186,9 @@ type Options struct {
 	// Letterboxd imports Letterboxd members' export files; nil offers no
 	// import.
 	Letterboxd *letterboxd.Service
+	// PlaylistImports imports playlists from music services and files, and
+	// keeps those that follow their source in step; nil offers none.
+	PlaylistImports *playlistimport.Service
 	// ImportTitles keeps the titles each import did not find, and the
 	// links users make of them; nil offers none.
 	ImportTitles *importlinks.Store
@@ -466,6 +470,7 @@ func New(options Options) http.Handler {
 	mux.Handle("POST /admin/api/moonfin/apply", h.administrator(h.applyMoonfinDefaults))
 	h.moonfinMessageRoutes(mux)
 	h.prerollRoutes(mux)
+	h.playlistImportRoutes(mux)
 	mux.Handle("GET /admin/api/account/audio-region", h.signedIn(h.ownAudioRegion))
 	mux.Handle("PUT /admin/api/account/audio-region", h.signedIn(h.setOwnAudioRegion))
 	mux.Handle("GET /admin/api/account/sound", h.signedIn(h.ownSound))
@@ -980,6 +985,7 @@ func accountError(w http.ResponseWriter, err error) bool {
 		{accounts.ErrInvalidLastFMApp, http.StatusBadRequest, "invalid_lastfm_app"},
 		{accounts.ErrInvalidAniListApp, http.StatusBadRequest, "invalid_anilist_app"},
 		{accounts.ErrInvalidMyAnimeListApp, http.StatusBadRequest, "invalid_myanimelist_app"},
+		{accounts.ErrInvalidSpotifyApp, http.StatusBadRequest, "invalid_spotify_app"},
 		{accounts.ErrInvalidBackupsKept, http.StatusBadRequest, "invalid_backups_kept"},
 		{accounts.ErrInvalidPublicAddress, http.StatusBadRequest, "invalid_public_address"},
 		{accounts.ErrInvalidLocalAddress, http.StatusBadRequest, "invalid_local_address"},

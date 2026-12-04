@@ -784,6 +784,11 @@ type settingsJSON struct {
 	MyAnimeListClientID        *string `json:"myAnimeListClientId"`
 	MyAnimeListClientSecret    *string `json:"myAnimeListClientSecret,omitempty"`
 	MyAnimeListClientSecretSet bool    `json:"myAnimeListClientSecretSet"`
+	// The Spotify app, through which users import their playlists, is the
+	// same: SpotifyClientSecretSet tells whether its secret is saved.
+	SpotifyClientID        *string `json:"spotifyClientId"`
+	SpotifyClientSecret    *string `json:"spotifyClientSecret,omitempty"`
+	SpotifyClientSecretSet bool    `json:"spotifyClientSecretSet"`
 	// BackupsKept and CollectionLibraryApps keep their current values when
 	// a PUT leaves them out.
 	BackupsKept           *int      `json:"backupsKept"`
@@ -1137,6 +1142,8 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		AniListClientSecretSet:     settings.AniListClientSecret != "",
 		MyAnimeListClientID:        &settings.MyAnimeListClientID,
 		MyAnimeListClientSecretSet: settings.MyAnimeListClientSecret != "",
+		SpotifyClientID:            &settings.SpotifyClientID,
+		SpotifyClientSecretSet:     settings.SpotifyClientSecret != "",
 
 		BackupsKept:           &settings.BackupsKept,
 		CollectionLibraryApps: &settings.CollectionLibraryApps,
@@ -2089,6 +2096,8 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		AniListClientSecret:     valueOr(body.AniListClientSecret, current.AniListClientSecret),
 		MyAnimeListClientID:     valueOr(body.MyAnimeListClientID, current.MyAnimeListClientID),
 		MyAnimeListClientSecret: valueOr(body.MyAnimeListClientSecret, current.MyAnimeListClientSecret),
+		SpotifyClientID:         valueOr(body.SpotifyClientID, current.SpotifyClientID),
+		SpotifyClientSecret:     valueOr(body.SpotifyClientSecret, current.SpotifyClientSecret),
 
 		BackupsKept:           valueOr(body.BackupsKept, current.BackupsKept),
 		CollectionLibraryApps: valueOr(body.CollectionLibraryApps, current.CollectionLibraryApps),

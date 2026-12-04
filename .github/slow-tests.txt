@@ -31,6 +31,7 @@ github.com/moodiness/polyfin/internal/backup TestRestoresBringPrerollsBack # wai
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeChannelGroupsShowsEveryChannel # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestAStatementInABackupOfADestinationIsNotRun # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoredDatabaseIsTheOneBackedUp # waits its turn to restore a database, then restores one
+github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforePlaylistImports # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeQualityBadgesDrawsNone # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestABackupHoldingAnOverlongTitleNameRestores # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoreOfABackupBeforeNextUpWasKeptLeavesItsFillPending # waits its turn to restore a database, then restores two

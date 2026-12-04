@@ -127,13 +127,21 @@ type Draft struct {
 // name or entries past their bounds, and a playlist past those its owner
 // may have.
 func (s *Store) Create(ctx context.Context, d Draft) (accounts.ID, error) {
+	id, _, err := s.CreateWithEntries(ctx, d)
+	return id, err
+}
+
+// CreateWithEntries creates a playlist as Create does, and returns the
+// identifiers of its entries too, in the order of its items.
+func (s *Store) CreateWithEntries(ctx context.Context, d Draft) (accounts.ID, []accounts.ID, error) {
 	if utf8.RuneCountInString(d.Name) > MaxNameLength {
-		return accounts.ID{}, ErrNameTooLong
+		return accounts.ID{}, nil, ErrNameTooLong
 	}
 	if len(d.Items) > MaxEntries {
-		return accounts.ID{}, ErrTooManyEntries
+		return accounts.ID{}, nil, ErrTooManyEntries
 	}
 	var id accounts.ID
+	var entries []accounts.ID
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if room, err := roomFor(ctx, tx, d.Owner); err != nil || !room {
 			return cmp.Or(err, ErrTooMany)
@@ -145,9 +153,57 @@ func (s *Store) Create(ctx context.Context, d Draft) (accounts.ID, error) {
 		if err := setShares(ctx, tx, id, d.Owner, d.Shares); err != nil {
 			return err
 		}
-		return insertEntries(ctx, tx, id, d.Items, 0)
+		var err error
+		entries, err = insertEntries(ctx, tx, id, d.Items, 0)
+		return err
 	})
-	return id, err
+	if err != nil {
+		return accounts.ID{}, nil, err
+	}
+	return id, entries, nil
+}
+
+// Sync changes a playlist that follows its source, locked as any change
+// is: decide is given the entries the playlist holds, and tells which of
+// them to remove and which items to add after the last. record is given
+// the identifiers of the entries added, in the order of the items (as
+// many as MaxEntries leaves room for), in the same transaction, so that
+// the change and what records it apply together. Sync returns them.
+func (s *Store) Sync(ctx context.Context, id accounts.ID, decide func(held map[accounts.ID]bool) (remove, add []accounts.ID),
+	record func(tx pgx.Tx, added []accounts.ID) error) ([]accounts.ID, error) {
+	var added []accounts.ID
+	err := s.change(ctx, id, func(tx pgx.Tx, _ accounts.ID) error {
+		rows, _ := tx.Query(ctx, "SELECT id FROM playlist_entries WHERE playlist_id = $1", id)
+		entries, err := pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
+		if err != nil {
+			return err
+		}
+		held := make(map[accounts.ID]bool, len(entries))
+		for _, entry := range entries {
+			held[entry] = true
+		}
+		remove, add := decide(held)
+		removed := 0
+		if len(remove) > 0 {
+			tag, err := tx.Exec(ctx, "DELETE FROM playlist_entries WHERE playlist_id = $1 AND id = ANY($2)", id, remove)
+			if err != nil {
+				return err
+			}
+			removed = int(tag.RowsAffected())
+			if _, err := tx.Exec(ctx, `UPDATE playlist_entries e SET position = o.position
+				FROM (SELECT id, row_number() OVER (ORDER BY position) - 1 AS position FROM playlist_entries WHERE playlist_id = $1) o
+				WHERE e.id = o.id AND e.position <> o.position`, id); err != nil {
+				return err
+			}
+		}
+		count := len(entries) - removed
+		add = add[:min(len(add), max(MaxEntries-count, 0))]
+		if added, err = insertEntries(ctx, tx, id, add, count); err != nil {
+			return err
+		}
+		return record(tx, added)
+	})
+	return added, err
 }
 
 // roomFor reports whether owner may have one more playlist. It locks
@@ -350,7 +406,8 @@ func (s *Store) Update(ctx context.Context, id accounts.ID, c Changes) error {
 			if _, err := tx.Exec(ctx, "DELETE FROM playlist_entries WHERE playlist_id = $1", id); err != nil {
 				return err
 			}
-			return insertEntries(ctx, tx, id, *c.Items, 0)
+			_, err := insertEntries(ctx, tx, id, *c.Items, 0)
+			return err
 		}
 		return nil
 	})
@@ -376,7 +433,8 @@ func (s *Store) Add(ctx context.Context, id accounts.ID, items []accounts.ID, po
 			id, position, len(items)); err != nil {
 			return err
 		}
-		return insertEntries(ctx, tx, id, items, position)
+		_, err := insertEntries(ctx, tx, id, items, position)
+		return err
 	})
 }
 
@@ -482,17 +540,34 @@ func setShares(ctx context.Context, tx pgx.Tx, id, owner accounts.ID, shares []S
 }
 
 // insertEntries adds items as entries from position on, which the caller
-// left free.
-func insertEntries(ctx context.Context, tx pgx.Tx, id accounts.ID, items []accounts.ID, position int) error {
+// left free, and returns their identifiers, in order.
+func insertEntries(ctx context.Context, tx pgx.Tx, id accounts.ID, items []accounts.ID, position int) ([]accounts.ID, error) {
 	if len(items) == 0 {
-		return nil
+		return nil, nil
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO playlist_entries (playlist_id, item_id, position)
-		SELECT $1, item_id, $3 + n - 1 FROM unnest($2::uuid[]) WITH ORDINALITY AS i(item_id, n)`, id, items, position); err != nil {
-		return err
+	rows, _ := tx.Query(ctx, `INSERT INTO playlist_entries (playlist_id, item_id, position)
+		SELECT $1, item_id, $3 + n - 1 FROM unnest($2::uuid[]) WITH ORDINALITY AS i(item_id, n) ORDER BY n
+		RETURNING id, position`, id, items, position)
+	type inserted struct {
+		id       accounts.ID
+		position int
 	}
-	_, err := tx.Exec(ctx, "UPDATE playlists SET last_added_at = now() WHERE id = $1", id)
-	return err
+	made, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (inserted, error) {
+		var e inserted
+		err := row.Scan(&e.id, &e.position)
+		return e, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]accounts.ID, len(items))
+	for _, e := range made {
+		entries[e.position-position] = e.id
+	}
+	if _, err := tx.Exec(ctx, "UPDATE playlists SET last_added_at = now() WHERE id = $1", id); err != nil {
+		return nil, err
+	}
+	return entries, nil
 }
 
 // Import brings into owner's account a playlist of another server, which
@@ -526,7 +601,8 @@ func (s *Store) Import(ctx context.Context, server, source string, owner account
 			missing := slices.DeleteFunc(slices.Clone(items), func(item accounts.ID) bool { return holds[item] })
 			missing = missing[:min(len(missing), max(MaxEntries-len(held), 0))]
 			added = len(missing)
-			return insertEntries(ctx, tx, id, missing, len(held))
+			_, err = insertEntries(ctx, tx, id, missing, len(held))
+			return err
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
 		case len(items) == 0:
@@ -545,7 +621,8 @@ func (s *Store) Import(ctx context.Context, server, source string, owner account
 			server, source, owner, id); err != nil {
 			return err
 		}
-		return insertEntries(ctx, tx, id, items[:min(len(items), MaxEntries)], 0)
+		_, err = insertEntries(ctx, tx, id, items[:min(len(items), MaxEntries)], 0)
+		return err
 	})
 	if err != nil {
 		return accounts.ID{}, false, 0, err

@@ -65,13 +65,13 @@ func TestSettingsAnswerTheirBounds(t *testing.T) {
 	// the secrets are never answered, but have bounds.
 	readOnly := map[string]bool{"bounds": true, "conversionHardware": true, "recordingsFolderDefault": true, "backupFolderDefault": true,
 		"renderNodes": true, "publicMetaDbKeySet": true, "theIntroDbKeySet": true, "mdblistRatingsKeySet": true, "tmdbKeySet": true,
-		"traktClientSecretSet": true, "lastFmSecretSet": true, "aniListClientSecretSet": true, "myAnimeListClientSecretSet": true,
+		"traktClientSecretSet": true, "lastFmSecretSet": true, "aniListClientSecretSet": true, "myAnimeListClientSecretSet": true, "spotifyClientSecretSet": true,
 		"smtpPasswordSet": true, "metricsTokenSet": true, "versionSources": true, "torrentProxyPasswordSet": true, "torrentWireGuardSaved": true,
 		"interfaceRoutes": true, "lumaaGlaass": true, "updateToolTokenSet": true, "cacheFolderDefault": true, "speechKeySet": true,
 		"trackLanguages": true, "providerClientSecretSet": true, "providerRedirectUri": true, "backupPassphraseSet": true,
 		"sourceCachePresetLimits": true, "readingFree": true}
 	secrets := map[string]bool{"publicMetaDbKey": true, "theIntroDbKey": true, "mdblistRatingsKey": true, "tmdbKey": true,
-		"traktClientSecret": true, "lastFmSecret": true, "aniListClientSecret": true, "myAnimeListClientSecret": true,
+		"traktClientSecret": true, "lastFmSecret": true, "aniListClientSecret": true, "myAnimeListClientSecret": true, "spotifyClientSecret": true,
 		"smtpPassword": true, "metricsToken": true, "torrentProxyPassword": true, "torrentWireGuard": true, "updateToolToken": true,
 		"providerClientSecret": true, "backupPassphrase": true, "speechKey": true}
 	for name := range body {

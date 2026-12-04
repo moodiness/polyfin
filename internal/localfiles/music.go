@@ -69,7 +69,8 @@ const (
 // them, its file and folder names), and its audio. artist and albumArtist
 // are as written; artists and albumArtists name them one by one.
 // trackGain and albumGain are its ReplayGain tags', relative to
-// loudness.Reference, nil without one.
+// loudness.Reference, nil without one; isrc its ISRC tag, upper case
+// without hyphens.
 type trackInfo struct {
 	title, artist, album, albumArtist string
 	artists, albumArtists             []string
@@ -81,6 +82,7 @@ type trackInfo struct {
 	codec                             string
 	sampleRate, bitDepth              int
 	cover                             bool
+	isrc                              string
 	trackGain, albumGain              *float64
 }
 
@@ -201,6 +203,8 @@ func readProbe(data []byte) (trackInfo, error) {
 		info.lyrics = ""
 	}
 	info.trackGain = tagGain(first("replaygain_track_gain"), first("r128_track_gain"))
+	// ISRC is the tag of Vorbis comments and MP4; TSRC is ID3's.
+	info.isrc = strings.ToUpper(strings.ReplaceAll(first("isrc", "tsrc"), "-", ""))
 	info.albumGain = tagGain(first("replaygain_album_gain"), first("r128_album_gain"))
 	info.duration, _ = strconv.ParseFloat(p.Format.Duration, 64)
 	return info, nil
@@ -504,20 +508,20 @@ func (s *Service) scanMusic(ctx context.Context, id accounts.ID, list listing, r
 			// store).
 			_, err = s.db.Exec(groupCtx, `INSERT INTO local_tracks (addon_id, path, size, modified, title, artist, album, album_artist, artists,
 					artist_ids, album_artists, album_artist_ids, album_id, track, disc, year, genres, duration, codec, container, sample_rate,
-					bit_depth, cover, lyrics, reason, track_gain, album_gain, added_at)
+					bit_depth, cover, lyrics, reason, track_gain, album_gain, added_at, isrc)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25,
-					$26, $27, $28)
+					$26, $27, $28, $29)
 				ON CONFLICT (addon_id, path) DO UPDATE SET size = $3, modified = $4, title = $5, artist = $6, album = $7, album_artist = $8,
 					artists = $9, artist_ids = $10, album_artists = $11, album_artist_ids = $12, album_id = $13, track = $14, disc = $15,
 					year = $16, genres = $17, duration = $18, codec = $19, container = $20, sample_rate = $21, bit_depth = $22, cover = $23,
-					lyrics = $24, reason = $25, track_gain = $26, album_gain = $27, gains_read = true,
+					lyrics = $24, reason = $25, track_gain = $26, album_gain = $27, gains_read = true, isrc = $29,
 					loudness = CASE WHEN local_tracks.size = $3 AND local_tracks.modified = $4 THEN local_tracks.loudness END,
 					measure_failures = CASE WHEN local_tracks.size = $3 AND local_tracks.modified = $4 THEN local_tracks.measure_failures ELSE 0 END,
 					measure_after = CASE WHEN local_tracks.size = $3 AND local_tracks.modified = $4 THEN local_tracks.measure_after END`,
 				id, rel, f.size, f.modified, info.title, info.artist, info.album, info.albumArtist, nonNil(info.artists),
 				artistIDs(info.artists), nonNil(info.albumArtists), artistIDs(info.albumArtists), nameID("al", info.albumArtist, info.album),
 				info.track, info.disc, info.year, nonNil(info.genres), info.duration, info.codec, audioContainers[strings.ToLower(path.Ext(rel))],
-				info.sampleRate, info.bitDepth, info.cover, info.lyrics, reason, info.trackGain, info.albumGain, s.now())
+				info.sampleRate, info.bitDepth, info.cover, info.lyrics, reason, info.trackGain, info.albumGain, s.now(), info.isrc)
 			return err
 		})
 	}
@@ -1043,10 +1047,11 @@ func (s *Service) coverURL(cover *accounts.ID, image, contentType string, modifi
 
 // tracksQuery lists a music folder's tracks with their artists and album
 // artists, one by one, whether they have lyrics (a lyrics file or tag),
-// their album's artwork, and their track gain tag and measured loudness.
+// their album's artwork, their track gain tag and measured loudness, and
+// their ISRC.
 var tracksQuery = `SELECT t.id, t.title, t.artist, t.album, t.album_artist, t.artists, t.album_artists, t.album_id, t.track, t.disc, t.year,
 	t.genres, t.duration, t.container, ` + lyricsTag + ` <> '' OR EXISTS (SELECT FROM local_lyrics l WHERE ` + lyricsOf + ` AND l.text <> ''),
-	c.id, coalesce(c.path, ''), coalesce(c.content_type, ''), c.modified, t.track_gain, t.loudness
+	c.id, coalesce(c.path, ''), coalesce(c.content_type, ''), c.modified, t.track_gain, t.loudness, t.isrc
 FROM local_tracks t LEFT JOIN local_covers c ON c.addon_id = t.addon_id AND c.item_id = t.album_id
 WHERE t.addon_id = $1 AND t.reason = '' `
 
@@ -1066,7 +1071,7 @@ func (s *Service) tracks(ctx context.Context, id accounts.ID, filter string, arg
 		var modified *time.Time
 		var gainTag, measured *float64
 		if err := row.Scan(&track, &t.Title, &t.Artist, &t.Album, &t.AlbumArtist, &t.Artists, &t.AlbumArtists, &t.AlbumID, &t.Number, &t.Disc,
-			&t.Year, &t.Genres, &duration, &t.Format, &t.Lyrics, &cover, &image, &contentType, &modified, &gainTag, &measured); err != nil {
+			&t.Year, &t.Genres, &duration, &t.Format, &t.Lyrics, &cover, &image, &contentType, &modified, &gainTag, &measured, &t.ISRC); err != nil {
 			return t, err
 		}
 		t.ID = track.String()
@@ -1075,6 +1080,41 @@ func (s *Service) tracks(ctx context.Context, id accounts.ID, filter string, arg
 		t.Gain = trackGain(gainTag, measured)
 		return t, nil
 	})
+}
+
+// namedBatch is how many tracks MusicTracksNamed reads whole at a time.
+const namedBatch = 1000
+
+// MusicTracksNamed lists, by folder, the tracks of the music folders that
+// keep keeps by their title and ISRC: every title read in one statement,
+// row by row, then the tracks kept read whole, namedBatch at a time.
+func (s *Service) MusicTracksNamed(ctx context.Context, folders []accounts.ID, keep func(title, isrc string) bool) (map[accounts.ID][]eclipse.Track, error) {
+	rows, err := s.db.Query(ctx, "SELECT addon_id, id, title, isrc FROM local_tracks WHERE addon_id = ANY($1) AND reason = ''", folders)
+	if err != nil {
+		return nil, err
+	}
+	kept := map[accounts.ID][]accounts.ID{}
+	var folder, track accounts.ID
+	var title, isrc string
+	if _, err := pgx.ForEachRow(rows, []any{&folder, &track, &title, &isrc}, func() error {
+		if keep(title, isrc) {
+			kept[folder] = append(kept[folder], track)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	found := make(map[accounts.ID][]eclipse.Track, len(kept))
+	for folder, ids := range kept {
+		for batch := range slices.Chunk(ids, namedBatch) {
+			tracks, err := s.tracks(ctx, folder, "AND t.id = ANY($2) ORDER BY t.path", batch)
+			if err != nil {
+				return nil, err
+			}
+			found[folder] = append(found[folder], tracks...)
+		}
+	}
+	return found, nil
 }
 
 // MusicCatalog lists a page of a music folder's row of albums, from skip.
