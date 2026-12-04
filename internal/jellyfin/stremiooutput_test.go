@@ -124,18 +124,17 @@ func metaIDs(metas []stremio.Meta) []string {
 }
 
 // The addon's manifest names the user's libraries of local folders as
-// catalogs, searched and paged, never an addon's; their titles are named
-// by IMDb's identifiers where Polyfin knows them, else by Polyfin's, with
-// Polyfin's descriptions and images; a series lists its episodes. Streams
-// are those of the folders only, at Polyfin's addresses under the link:
-// a title only the addon lists has none, and is not described.
+// catalogs, searched and paged, beside the addon's; their titles are
+// named by IMDb's identifiers where Polyfin knows them, else by
+// Polyfin's, with Polyfin's descriptions and images; a series lists its
+// episodes. Streams are at Polyfin's addresses under the link, and their
+// plays ask no subtitle addon.
 func TestStremioAddonListsWhatPolyfinHolds(t *testing.T) {
 	t.Parallel()
 	s := newStremioSetup(t)
 	// A stream addon lists a stream of every title, and a subtitle addon
-	// subtitles: the addon gives none of them, and none is asked for while
-	// apps wait.
-	var asked, subtitled atomic.Int32
+	// subtitles: none is asked for while apps wait.
+	var subtitled atomic.Int32
 	streamAddon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch path := r.URL.EscapedPath(); {
 		case path == "/manifest.json":
@@ -143,7 +142,6 @@ func TestStremioAddonListsWhatPolyfinHolds(t *testing.T) {
 				IDPrefixes: []string{"tt"}, Resources: []stremio.Resource{{Name: "catalog"}, {Name: "stream"}, {Name: "subtitles"}},
 				Catalogs: []stremio.Catalog{{Type: "tv", ID: "live", Name: "Live"}}})
 		case strings.HasPrefix(path, "/stream/"):
-			asked.Add(1)
 			_ = json.NewEncoder(w).Encode(map[string]any{"streams": []stremio.Stream{{Name: "Elsewhere", URL: "http://elsewhere.invalid/file.mkv"}}})
 		case strings.HasPrefix(path, "/subtitles/"):
 			subtitled.Add(1)
@@ -164,12 +162,12 @@ func TestStremioAddonListsWhatPolyfinHolds(t *testing.T) {
 	var catalogs []string
 	for _, c := range manifest.Catalogs {
 		catalogs = append(catalogs, c.Type+" "+c.ID)
-		if !slices.ContainsFunc(c.Extra, func(e stremio.Extra) bool { return e.Name == "skip" }) ||
-			!slices.ContainsFunc(c.Extra, func(e stremio.Extra) bool { return e.Name == "search" }) {
-			t.Errorf("a catalog neither paged nor searched: %+v", c)
+		if (c.ID == movies || c.ID == shows) && (!slices.ContainsFunc(c.Extra, func(e stremio.Extra) bool { return e.Name == "skip" }) ||
+			!slices.ContainsFunc(c.Extra, func(e stremio.Extra) bool { return e.Name == "search" })) {
+			t.Errorf("a folder's catalog neither paged nor searched: %+v", c)
 		}
 	}
-	if !slices.Equal(catalogs, []string{"movie " + movies, "series " + shows}) {
+	if !slices.Contains(catalogs, "movie "+movies) || !slices.Contains(catalogs, "series "+shows) {
 		t.Errorf("the catalogs: %v", catalogs)
 	}
 	if !slices.Equal(manifest.IDPrefixes, []string{"tt", stremioPrefix}) || !manifest.HasResource("stream") || !manifest.HasResource("meta") {
@@ -206,30 +204,19 @@ func TestStremioAddonListsWhatPolyfinHolds(t *testing.T) {
 	if status := s.getStremio(t, s.link, "catalog/movie/"+movies+"/skip=100.json", &page); status != http.StatusOK || len(page.Metas) != 0 {
 		t.Errorf("past the catalog's end: %d %v", status, metaIDs(page.Metas))
 	}
-	// The addon's own library is no catalog of the addon's.
-	if status := s.getStremio(t, s.link, "catalog/movie/"+stremioCatalogPrefix+s.views["Top"]+".json", nil); status != http.StatusNotFound {
-		t.Errorf("the addon's library: %d", status)
-	}
 
 	var described struct{ Meta stremio.Meta }
 	if status := s.getStremio(t, s.link, "meta/movie/tt0000.json", &described); status != http.StatusOK || described.Meta.ID != "tt0000" ||
 		described.Meta.Name == "" {
 		t.Errorf("the linked movie: %d %+v", status, described.Meta)
 	}
-	if status := s.getStremio(t, s.link, "meta/movie/tt0001.json", nil); status != http.StatusNotFound {
-		t.Errorf("a movie only the addon lists: %d", status)
-	}
 	var streams stremioStreamList
 	// The linked movie's file is a short clip, whose analysis fails for a
-	// title of its runtime: it would not play, and is not offered.
-	if s.getStremio(t, s.link, "stream/movie/tt0000.json", &streams); len(streams.Streams) != 0 {
+	// title of its runtime: it would not play, and is not offered; the
+	// stream addon's stream is.
+	if s.getStremio(t, s.link, "stream/movie/tt0000.json", &streams); len(streams.Streams) != 1 ||
+		!strings.HasPrefix(streams.Streams[0].Description, "Elsewhere") {
 		t.Errorf("the streams of a file that fails its analysis: %+v", streams.Streams)
-	}
-	if s.getStremio(t, s.link, "stream/movie/tt0001.json", &streams); len(streams.Streams) != 0 {
-		t.Errorf("the streams of a movie only the addon lists: %+v", streams.Streams)
-	}
-	if n := asked.Load(); n != 0 {
-		t.Errorf("the stream addon was asked %d times", n)
 	}
 
 	if status := s.getStremio(t, s.link, "meta/series/tt0100.json", &described); status != http.StatusOK {
@@ -242,12 +229,15 @@ func TestStremioAddonListsWhatPolyfinHolds(t *testing.T) {
 	if !slices.Contains(videos, "tt0100:1:1") || !slices.Contains(videos, "tt0100:2:1") {
 		t.Errorf("the show's episodes: %v", videos)
 	}
-	if s.getStremio(t, s.link, "stream/series/tt0100:1:1.json", &streams); len(streams.Streams) != 1 ||
-		!strings.HasPrefix(streams.Streams[0].URL, s.addon+s.link+"/hls/") {
+	s.getStremio(t, s.link, "stream/series/tt0100:1:1.json", &streams)
+	at := slices.IndexFunc(streams.Streams, func(stream stremio.Stream) bool {
+		return strings.HasPrefix(stream.URL, s.addon+s.link+"/hls/")
+	})
+	if at < 0 || slices.ContainsFunc(streams.Streams, func(stream stremio.Stream) bool { return !strings.HasPrefix(stream.URL, s.addon+s.link+"/") }) {
 		t.Fatalf("an episode's streams: %+v", streams.Streams)
 	}
 	// Its play over HLS asks no subtitle addon.
-	master := streams.Streams[0].URL
+	master := streams.Streams[at].URL
 	base := strings.TrimSuffix(master, "master.m3u8")
 	response, _ := getIPTV(t, master, nil)
 	if response.StatusCode != http.StatusOK {
@@ -269,29 +259,6 @@ func TestStremioAddonListsWhatPolyfinHolds(t *testing.T) {
 	}
 	if n := subtitled.Load(); n != 0 {
 		t.Errorf("the subtitle addon was asked %d times", n)
-	}
-	// Once a Jellyfin app had the stream addon list the episode, a
-	// conversion of the addon still goes on from Polyfin's own versions
-	// only, never from the stream addon's.
-	played := strings.Split(strings.TrimPrefix(master, s.addon+s.link+"/hls/"), "/")
-	episode, version := mustID(t, played[0]), mustID(t, played[1])
-	if _, err := s.library.Versions(t.Context(), s.member, episode); err != nil {
-		t.Fatal(err)
-	}
-	if cached, ok := s.library.CachedVersions(t.Context(), s.member, episode); !ok || len(cached) < 2 {
-		t.Fatalf("the episode's versions once listed: %v %+v", ok, cached)
-	}
-	own, err := s.library.OwnVersions(t.Context(), s.member, episode)
-	if err != nil || len(own) != 1 {
-		t.Fatalf("the episode's own versions: %+v %v", own, err)
-	}
-	req, ok := s.handler.onlyConversion(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/main.m3u8", nil), s.member,
-		episode, version, "session", &onlyVersion{versions: own, version: version})
-	if !ok {
-		t.Fatal("the episode's conversion was refused")
-	}
-	if alternates := req.remux.Alternates(t.Context()); len(alternates) != 1 || alternates[0].ID != version {
-		t.Errorf("the versions the conversion may go on from: %+v", alternates)
 	}
 	// Cross-origin requests are allowed, as Stremio's web app makes them.
 	response, _ = getIPTV(t, s.addon+s.link+"/manifest.json", http.Header{"Origin": {"https://web.example"}})
@@ -684,9 +651,11 @@ func TestStremioCatalogPagesAreFull(t *testing.T) {
 		}
 	}
 	page, err := s.library.AppTitles(t.Context(), s.member, catalog, "", 0, 2)
-	if err != nil || len(page.Items) != 2 || page.Items[0].ID != all.Items[reels-2].ID || page.Items[1].ID != all.Items[reels-1].ID ||
-		page.Exact {
+	if err != nil || len(page.Items) != 2 || page.Items[0].ID != all.Items[reels-2].ID || page.Items[1].ID != all.Items[reels-1].ID {
 		t.Fatalf("the page past the hidden reels: %+v %v", page, err)
+	}
+	if exact, err := s.library.AppPagedExactly(t.Context(), s.member, catalog); err != nil || exact {
+		t.Errorf("the catalog with hidden reels pages exactly: %v %v", exact, err)
 	}
 	if next, err := s.library.AppTitles(t.Context(), s.member, catalog, "", page.Next, 2); err != nil || len(next.Items) != 0 || !next.End {
 		t.Errorf("the page after: %+v %v", next, err)
@@ -904,14 +873,19 @@ func TestStremioClientInstallsAndPlays(t *testing.T) {
 	if status := s.getStremio(t, s.link, "manifest.json", &manifest); status != http.StatusOK || len(manifest.Catalogs) == 0 {
 		t.Fatalf("installed: %d %+v", status, manifest)
 	}
-	t.Logf("installed %q, version %s, %d catalogs: %s", manifest.Name, manifest.Version, len(manifest.Catalogs), manifest.Catalogs[0].Name)
+	movies := slices.IndexFunc(manifest.Catalogs, func(c stremio.Catalog) bool { return c.ID == stremioCatalogPrefix+s.moviesLibrary })
+	if movies < 0 {
+		t.Fatalf("the catalogs: %+v", manifest.Catalogs)
+	}
+	catalog := manifest.Catalogs[movies]
+	t.Logf("installed %q, version %s, %d catalogs: %s", manifest.Name, manifest.Version, len(manifest.Catalogs), catalog.Name)
 	var page stremioCatalogPage
-	s.getStremio(t, s.link, "catalog/"+manifest.Catalogs[0].Type+"/"+manifest.Catalogs[0].ID+".json", &page)
+	s.getStremio(t, s.link, "catalog/"+catalog.Type+"/"+catalog.ID+".json", &page)
 	at := slices.IndexFunc(page.Metas, func(m stremio.Meta) bool { return m.ID == stremioPrefix+s.clear.String() })
 	if at < 0 {
 		t.Fatalf("the catalog: %v", metaIDs(page.Metas))
 	}
-	t.Logf("catalog %q: %d titles", manifest.Catalogs[0].Name, len(page.Metas))
+	t.Logf("catalog %q: %d titles", catalog.Name, len(page.Metas))
 	var described struct{ Meta stremio.Meta }
 	if status := s.getStremio(t, s.link, "meta/movie/"+page.Metas[at].ID+".json", &described); status != http.StatusOK {
 		t.Fatalf("the description: %d", status)

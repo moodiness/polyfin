@@ -141,10 +141,10 @@ type User struct {
 	// CreateUser gives it to administrators, not to other users.
 	SpeechSubtitles bool
 	// StremioAddon lets the user give Stremio and Nuvio apps links to an
-	// addon of their titles of Polyfin's own sources, their recordings and
-	// their Live TV channels, while the server allows them
-	// (Settings.StremioAddon; see AppLink). Losing it deletes the user's
-	// links.
+	// addon of what their Jellyfin apps show: the titles of their
+	// libraries, their recordings and their Live TV channels, while the
+	// server allows them (Settings.StremioAddon; see AppLink). Losing it
+	// deletes the user's links.
 	StremioAddon bool
 	// SubsonicApps lets the user make app passwords for Subsonic music
 	// apps, while the server allows them (Settings.SubsonicApps; see

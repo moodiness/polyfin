@@ -17,7 +17,7 @@ type Manifest struct {
 	Version       string           `json:"version"`
 	Name          string           `json:"name"`
 	Description   string           `json:"description"`
-	Logo          string           `json:"logo"`
+	Logo          string           `json:"logo,omitempty"`
 	Types         []string         `json:"types"`
 	Resources     []Resource       `json:"resources"`
 	Catalogs      []Catalog        `json:"catalogs"`

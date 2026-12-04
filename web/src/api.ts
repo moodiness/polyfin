@@ -111,8 +111,8 @@ export type User = {
    */
   speechSubtitles: boolean
   /**
-   * Whether the user may give Stremio and Nuvio apps an addon of what Polyfin holds itself, while
-   * the server allows it (Settings.stremioAddon).
+   * Whether the user may give Stremio and Nuvio apps an addon of what their Jellyfin apps show,
+   * while the server allows it (Settings.stremioAddon).
    */
   stremioAddon: boolean
   /**

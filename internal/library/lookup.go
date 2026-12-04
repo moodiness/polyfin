@@ -102,6 +102,19 @@ func keepsTraits(ctx context.Context) bool {
 	return !only
 }
 
+// withHiddenKey marks a lookup that finds the titles the user hid too,
+// as their identifiers open them (see HiddenTitles).
+type withHiddenKey struct{}
+
+func withHidden(ctx context.Context) context.Context {
+	return context.WithValue(ctx, withHiddenKey{}, true)
+}
+
+func keepsHidden(ctx context.Context) bool {
+	kept, _ := ctx.Value(withHiddenKey{}).(bool)
+	return kept
+}
+
 // episodesByTVDBQuery reads the series and TVDB identifier of the
 // episodes listed with one of the TVDB identifiers of their own $1,
 // through the index and statistics of the expression it compares
@@ -122,9 +135,10 @@ type lookupCandidate struct {
 // Title among the titles the user reaches (see view.reaches), those
 // listed by a catalog, and those no catalog listed that one of the user's
 // addons describes (an episode among the videos of its series), but the
-// titles the user hid. A title only other users' own addons hold is, to
-// this user, as unknown as one Polyfin has no record of. Parental control
-// and blocked genres are left to the caller, which describes the items.
+// titles the user hid, unless ctx keeps them (see withHidden). A title
+// only other users' own addons hold is, to this user, as unknown as one
+// Polyfin has no record of. Parental control and blocked genres are left
+// to the caller, which describes the items.
 //
 // A title or episode Polyfin had no record of is recorded only once found
 // (see reachedCandidates): nothing is recorded of what is not found, nor
@@ -364,7 +378,7 @@ func (s *Service) reachedCandidates(ctx context.Context, v view, candidates []lo
 	var recorded []record
 	for _, c := range candidates {
 		holder, ok := holders[c.holder]
-		if !ok || holder.Meta == nil || v.hidden[c.holder] {
+		if !ok || holder.Meta == nil || v.hidden[c.holder] && !keepsHidden(ctx) {
 			continue
 		}
 		_, newHolder := pending[c.holder]
