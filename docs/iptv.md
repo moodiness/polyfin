@@ -281,6 +281,7 @@ Edits work one by one, or in bulk by selection, category or keyword.
 - The server pages and searches the lists, so line-ups of tens of thousands of channels stay quick.
 - An added stream's address is yours, not the source's: an administrator's may be on the local network, a user's own must be public. It is never shown in full.
 - An administrator may add the `rtsp://` address of a tuner on the local network to a channel of a source on the local network (see [Tuner boxes on the local network (RTSP)](#tuner-boxes-on-the-local-network-rtsp)).
+- On a server source, a channel linked to channels of other sources shows its place, such as **Source 1 of 3**, and its editor lists them under **Linked sources** (see [Linked channels](#linked-channels)).
 
 #### Stream health
 
@@ -372,6 +373,18 @@ Channel groups are categories an administrator makes across the server's IPTV so
 Which channels a group holds is worked out once, when Live TV first reads the channels after a change of a group, a line-up or the server's sources, and kept with them: apps' requests never match a rule. A change of a group places the channels again from those read already. Only the groups are stored.
 
 A user's **Live TV channels** rule still names the sources' categories: a channel it hides stays hidden whatever group holds it (see [Users](users.md)).
+
+## Linked channels
+
+Providers often carry the same channel. A linked channel is one channel of the server's IPTV sources served by the same channel of other sources too: apps list it once, and its play goes on from the next source when one fails.
+
+- **Automatically:** **Link channels automatically**, beside the channel groups under **Content › Live TV**, links the channels that share a guide id. **Off** links none; **Within each group** links those a [channel group](#channel-groups) holds together; **Across sources** links them across all the server's sources. A link takes the first channel of each source that has the guide id, in the sources' order, led by the first one apps list: a channel with Show in apps off, or in no group while the channels of no group are left out, comes second. Guide ids are what providers share, so they tell the same channel apart from one of a similar name.
+- **By hand:** in a channel's editor, **Linked sources** lists the link's channels in order. **Link a channel** searches the other sources by name or guide id, and lists those of the same guide id while the search is empty. The arrows order them, and the bin takes one out. A link holds at most 10 channels, one per source. A link made by hand wins over the automatic ones: a channel alone in its editor's list is kept out of them. **Link automatically again** undoes it.
+- **What apps list:** the first channel of the link, with its number, its group and its name. The others are left out of apps as with [Show in apps](#show-in-apps) off, and still record. A link made by hand whose first channel has Show in apps off, or is in no group while the channels of no group are left out, is hidden whole: put a channel apps list first. The link's guide is the first one of its channels that has a guide mapping, among those the user's channel rule shows.
+- **Users' channel rules:** each source of a link plays for a user only when their **Live TV channels** rule shows its channel. A link whose first channel the rule hides is hidden whole. A source the rule hides never gives the guide either.
+- **State of each source:** **Working**; **Held back** until a time, after it failed; **No tuner free** while its connections or tuners are all in use; **Off** when the channel or its source is off. **Test** tries the channel's streams now and tells how they answered.
+
+Which channels are linked is worked out with the channel groups, when Live TV first reads the channels after a change, and kept with them. How a linked channel plays is in [Linked channels](live-tv.md#linked-channels).
 
 ## Refreshing
 

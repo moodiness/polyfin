@@ -1652,6 +1652,15 @@ The admin API serves the statistics, the history and the CSV, everyone's to admi
 - `POST /admin/api/live-tv/channel-groups/{id}/show-in-apps` with `show` and `dryRun` turns Show in apps on or off for every channel the group holds, or only counts them, and answers `matched` and `changed`.
 - A line-up channel's JSON, from `/admin/api/scopes/{scope}/iptv/{id}/channels`, has `showInApps`, `groups`, the names of the groups that hold it, and `inNoGroup`, true while apps leave it out with the channels of no group. `PATCH` of a channel takes `showInApps`, and `POST .../channels/bulk` takes `showInApps` in place of `enabled`. The `shown` filter counts Show in apps.
 
+### Linked channels in the admin API
+
+- The admin app's routes, for administrators, on a channel of the server's sources only (404 `not_found` for a user's own): `GET`, `PUT` and `DELETE /admin/api/scopes/{scope}/iptv/{id}/channels/{chid}/links`, `GET .../links/candidates?q=` and `POST .../links/{member}/test`; and `PUT /admin/api/live-tv/channel-links/automatic` with `mode`, `off`, `group` or `all` (else 400 `invalid_request`).
+- `GET`, `PUT` and `DELETE` of a channel's links answer `mode`, the automatic links' mode, `automatic` and `manual`, whether the channel is in an automatic link or one made by hand, and `members`, its link's channels in order (the channel alone when it is in none). A member has `sourceId`, `sourceName`, `channelId`, `name`, `number`, `present` (the channel and its source on), `heldUntil` (null unless it is held back after it failed) and `noTuner` (its connections or tuners all in use).
+- A `PUT` takes `channels`, the line-up channels' item IDs in order, the channel among them, 1 to 10: the channel alone keeps it out of the automatic links. `DELETE` undoes a link made by hand. Errors: 400 `invalid_link` (the channel left out, a channel twice or of none of the server's sources, or more than 10) and 400 `link_same_source` (two channels of one source).
+- `GET .../links/candidates?q=` answers `items`, 20 at most, the channels of the other server's sources whose name or guide id holds `q`, or that share the channel's guide id while `q` is empty: `sourceId`, `sourceName`, `channelId`, `name`, `number` and `guideId`.
+- `POST .../links/{member}/test` tries the streams of a channel of the link now and answers `failure`: `""` when one answered with a live stream, `busy` when its connections or tuners were all in use, else how the last failed.
+- `GET /admin/api/live-tv/channel-groups` answers `automaticLinks` too, the mode. A line-up channel's JSON has `link`: null for none, else `position` from 1, `size` and `automatic`.
+
 ## Addons in the admin API
 
 Administrators add addons to the server's scope, and users to their own, under `/admin/api/scopes/{scope}`. These notes cover the answers about addons and libraries.
