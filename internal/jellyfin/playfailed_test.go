@@ -32,8 +32,11 @@ func TestFailedPlaysAreTold(t *testing.T) {
 		return told[len(told)-1]
 	}
 
-	// A version the title does not have plays nowhere.
-	answer := p.playbackInfo(t, "tv", p.token, p.movie, map[string]any{"MediaSourceId": "0123456789abcdef0123456789abcdef"})
+	// A version the device's profile cannot play fails the play: without
+	// AAC, its audio would be converted over HLS, which needs a keyframe
+	// index the file lacks.
+	answer := p.playbackInfo(t, "tv", p.token, p.movie, map[string]any{"MediaSourceId": p.versions[1].ID.String(),
+		"DeviceProfile": p.profile(t, "minimal-no-aac")})
 	if answer.ErrorCode != "NoCompatibleStream" {
 		t.Fatalf("answer: %+v", answer)
 	}
