@@ -9,19 +9,14 @@ import (
 	"strings"
 )
 
-// The bounds of a title's credits, Jellyfin 12.4's defaults
-// (Plugins/Tmdb/Configuration/PluginConfiguration.cs lines 86 and 91).
+// The kinds of the people a title credits, as Jellyfin names them; an
+// episode's guest stars are GuestStar.
 const (
-	MaxCast = 15
-	MaxCrew = 15
-)
-
-// The kinds of the people a title credits, as Jellyfin names them.
-const (
-	Actor    = "Actor"
-	Director = "Director"
-	Writer   = "Writer"
-	Producer = "Producer"
+	Actor     = "Actor"
+	Director  = "Director"
+	Writer    = "Writer"
+	Producer  = "Producer"
+	GuestStar = "GuestStar"
 )
 
 // TitleCredit is someone a movie or series credits: their TMDB identifier,
@@ -86,8 +81,8 @@ type TitleDetails struct {
 // TitleDetails returns the details of the movie or series (kind) TMDB
 // identifies as id, in one request: its networks, companies, tagline and
 // streaming services, and its people, as Jellyfin 12.4's TMDB providers
-// keep them: actors in billing order, at most MaxCast, then the
-// directors, writers and producers, at most MaxCrew, in TMDB's order
+// keep them: actors in billing order, at most limit, then the directors,
+// writers and producers, at most limit, in TMDB's order
 // (Plugins/Tmdb/Movies/TmdbMovieProvider.cs lines 276-360). A series'
 // actors are those of its aggregate credits, over its whole run, each
 // role an actor played a credit of its own, the one they played the
@@ -96,7 +91,7 @@ type TitleDetails struct {
 // 365-420, TmdbUtils.cs lines 292-329). Credits and watch providers are
 // asked with the details. Roles and the tagline are in language (an ISO
 // 639-1 code, with a region or not), TMDB's default when empty.
-func (c *Client) TitleDetails(ctx context.Context, kind Kind, id, language string) (TitleDetails, error) {
+func (c *Client) TitleDetails(ctx context.Context, kind Kind, id, language string, limit int) (TitleDetails, error) {
 	query := url.Values{}
 	if language != "" {
 		query.Set("language", language)
@@ -123,7 +118,7 @@ func (c *Client) TitleDetails(ctx context.Context, kind Kind, id, language strin
 	if len(cast) == 0 {
 		cast = details.Credits.Cast
 	}
-	return TitleDetails{Credits: keptCredits(cast, crew), Networks: studiosOf(details.Networks),
+	return TitleDetails{Credits: keptCredits(cast, crew, limit), Networks: studiosOf(details.Networks),
 		Companies: studiosOf(details.Companies), Tagline: strings.TrimSpace(details.Tagline), Runtime: max(details.Runtime, 0),
 		Services: details.Providers.services()}, nil
 }
@@ -169,13 +164,13 @@ func (w watchProviders) services() map[string][]StreamingService {
 	return byCountry
 }
 
-// keptCredits keeps the people of TMDB's credits a title shows (see
-// TitleDetails).
-func keptCredits(cast []castMember, crew []crewMember) []TitleCredit {
+// keptCredits keeps the people of TMDB's credits a title shows, at most
+// limit actors and limit of the crew (see TitleDetails).
+func keptCredits(cast []castMember, crew []crewMember, limit int) []TitleCredit {
 	cast = slices.DeleteFunc(slices.Clone(cast), func(m castMember) bool { return strings.TrimSpace(m.Name) == "" })
 	slices.SortStableFunc(cast, func(a, b castMember) int { return cmp.Compare(a.Order, b.Order) })
 	var kept []TitleCredit
-	for _, m := range cast[:min(len(cast), MaxCast)] {
+	for _, m := range cast[:min(len(cast), limit)] {
 		name := strings.TrimSpace(m.Name)
 		var characters []string
 		roles := slices.Clone(m.Roles)
@@ -197,7 +192,7 @@ func keptCredits(cast []castMember, crew []crewMember) []TitleCredit {
 	}
 	crewKept := 0
 	for _, m := range crew {
-		if crewKept == MaxCrew {
+		if crewKept == limit {
 			break
 		}
 		kind := crewKind(m)
@@ -210,6 +205,37 @@ func keptCredits(cast []castMember, crew []crewMember) []TitleCredit {
 		}
 	}
 	return kept
+}
+
+// GuestStars returns the first limit guest stars, in billing order, of
+// the episode of a season of the series TMDB identifies as id, as
+// TitleCredits of the kind GuestStar, the character they play as their
+// role. It reads the season's answer, which SeasonVotes shares: a season
+// whose ratings were read lately costs no request.
+func (c *Client) GuestStars(ctx context.Context, id, season, episode, limit int) ([]TitleCredit, error) {
+	var answer struct {
+		Episodes []struct {
+			Number int          `json:"episode_number"`
+			Guests []castMember `json:"guest_stars"`
+		} `json:"episodes"`
+	}
+	if err := c.get(ctx, "/tv/"+strconv.Itoa(id)+"/season/"+strconv.Itoa(season), nil, &answer); err != nil {
+		return nil, err
+	}
+	for _, e := range answer.Episodes {
+		if e.Number != episode {
+			continue
+		}
+		guests := slices.DeleteFunc(slices.Clone(e.Guests), func(m castMember) bool { return strings.TrimSpace(m.Name) == "" })
+		slices.SortStableFunc(guests, func(a, b castMember) int { return cmp.Compare(a.Order, b.Order) })
+		kept := make([]TitleCredit, 0, min(len(guests), limit))
+		for _, m := range guests[:min(len(guests), limit)] {
+			kept = append(kept, TitleCredit{ID: max(m.ID, 0), Name: strings.TrimSpace(m.Name), Kind: GuestStar, Role: strings.TrimSpace(m.Character),
+				ProfilePath: m.ProfilePath})
+		}
+		return kept, nil
+	}
+	return nil, ErrNotFound
 }
 
 // crewKind is the kind of a member of the crew Jellyfin keeps, empty for

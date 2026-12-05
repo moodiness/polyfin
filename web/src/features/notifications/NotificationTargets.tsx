@@ -336,7 +336,8 @@ function TargetModal({
           (event) =>
             (!event.startsWith('playback_') || event === 'playback_failed') &&
             event !== 'share_played' &&
-            event !== 'monthly_summary',
+            event !== 'monthly_summary' &&
+            event !== 'task_completed',
         ),
   )
   // A Jellyfin target's notification types, its headers, sent only once changed, and the user

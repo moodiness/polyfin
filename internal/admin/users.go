@@ -591,6 +591,8 @@ type settingsJSON struct {
 	TMDBKeySet         bool    `json:"tmdbKeySet"`
 	TMDBKey            *string `json:"tmdbKey,omitempty"`
 	WaitDigitalRelease *bool   `json:"waitDigitalRelease"`
+	// TMDBCastLimit bounds the actors, crew and guest stars taken from TMDB.
+	TMDBCastLimit *int `json:"tmdbCastLimit"`
 	// The security settings keep their current values when a PUT leaves
 	// them out, too.
 	PersonalAddons     *bool `json:"personalAddons"`
@@ -602,7 +604,10 @@ type settingsJSON struct {
 	SubsonicApps       *bool `json:"subsonicApps"`
 	LoginAttempts      *int  `json:"loginAttempts"`
 	InactiveDeviceDays *int  `json:"inactiveDeviceDays"`
-	DetailedLog        *bool `json:"detailedLog"`
+	// ActivityLogDays is how long the activity log keeps entries, 0 for
+	// ever.
+	ActivityLogDays *int  `json:"activityLogDays"`
+	DetailedLog     *bool `json:"detailedLog"`
 	// TwoStepAdministrators requires two-step sign-in of administrators.
 	TwoStepAdministrators *bool `json:"twoStepAdministrators"`
 	// KnownProxies lists addresses, networks such as 172.18.0.0/16, and
@@ -1017,6 +1022,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		CriticRatingShows:     &settings.CriticRatingShows,
 		TMDBKeySet:            settings.TMDBKey != "",
 		WaitDigitalRelease:    &settings.WaitDigitalRelease,
+		TMDBCastLimit:         &settings.TMDBCastLimit,
 		Lyrics:                &settings.Lyrics,
 		EvenVolume:            &settings.EvenVolume,
 		MeasureLoudness:       &settings.MeasureLoudness,
@@ -1034,6 +1040,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		LoginAttempts:         &settings.LoginAttempts,
 		TwoStepAdministrators: &settings.TwoStepAdministrators,
 		InactiveDeviceDays:    &settings.InactiveDeviceDays,
+		ActivityLogDays:       &settings.ActivityLogDays,
 		KnownProxies:          new(accounts.FormatKnownProxies(settings.KnownProxies, settings.KnownProxyNames)),
 		HTTPSMode:             &settings.HTTPSMode,
 		HTTPSPort:             &settings.HTTPSPort,
@@ -1974,6 +1981,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		CriticRatingShows:     valueOr(body.CriticRatingShows, current.CriticRatingShows),
 		TMDBKey:               tmdbKey,
 		WaitDigitalRelease:    valueOr(body.WaitDigitalRelease, current.WaitDigitalRelease),
+		TMDBCastLimit:         valueOr(body.TMDBCastLimit, current.TMDBCastLimit),
 		Lyrics:                valueOr(body.Lyrics, current.Lyrics),
 		EvenVolume:            valueOr(body.EvenVolume, current.EvenVolume),
 		MeasureLoudness:       valueOr(body.MeasureLoudness, current.MeasureLoudness),
@@ -1991,6 +1999,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		LoginAttempts:         valueOr(body.LoginAttempts, current.LoginAttempts),
 		TwoStepAdministrators: valueOr(body.TwoStepAdministrators, current.TwoStepAdministrators),
 		InactiveDeviceDays:    valueOr(body.InactiveDeviceDays, current.InactiveDeviceDays),
+		ActivityLogDays:       valueOr(body.ActivityLogDays, current.ActivityLogDays),
 		KnownProxies:          knownProxies,
 		KnownProxyNames:       knownProxyNames,
 		HTTPSMode:             valueOr(body.HTTPSMode, current.HTTPSMode),

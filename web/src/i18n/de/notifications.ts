@@ -117,6 +117,7 @@ const notifications: typeof en = {
       programme_reminder: 'Sendung beginnt',
       title_available: 'Titel der Merkliste verfügbar',
       titles_suggested: 'Startseitenzeile vorgeschlagen',
+      task_completed: 'Aufgabe beendet',
     },
     eventHelp: {
       server_crashed:
@@ -160,6 +161,8 @@ const notifications: typeof en = {
         'Für einen Titel deiner Wiedergabeliste „Merkliste“, für den die früheren Prüfungen keine Version gefunden hatten, wurden Versionen gefunden: einmal je Titel. Eine gefundene Version wurde noch nicht ausprobiert.',
       titles_suggested:
         'Eine Startseitenzeile, die ein Administrator für dich angelegt hat, erscheint auf deiner Startseite, und er hat darum gebeten, dich zu benachrichtigen: einmal je Zeile, mit seiner Notiz.',
+      task_completed:
+        'Ein Lauf einer geplanten Aufgabe ist beendet, erledigt, fehlgeschlagen oder abgebrochen, mit seiner Dauer und seinem Fehler. Manche Aufgaben laufen alle paar Minuten.',
     },
     enabled: 'Nachrichten an dieses Ziel senden',
     create: 'Hinzufügen',
@@ -272,6 +275,7 @@ const notifications: typeof en = {
         PlaybackStop: 'Wiedergabe beendet',
         UserDataSaved: 'Benutzerdaten gespeichert',
         UserLockedOut: 'Benutzer gesperrt',
+        TaskCompleted: 'Aufgabe beendet',
       },
       eventHelp: {
         ItemAdded:
@@ -283,6 +287,8 @@ const notifications: typeof en = {
         UserDataSaved:
           'Ein Titel wird als gesehen oder ungesehen, Favorit oder bewertet markiert, oder eine Wiedergabe speichert ihre Position: Positionen höchstens alle 30 Sekunden pro Titel.',
         UserLockedOut: 'Falsche Passwörter haben ein Konto gesperrt.',
+        TaskCompleted:
+          'Ein Lauf einer geplanten Aufgabe ist beendet. Nur die Ziele des Servers und der Administratoren erhalten ihn.',
       },
     },
   },

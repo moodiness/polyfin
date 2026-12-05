@@ -992,6 +992,9 @@ const settings: typeof en = {
     tmdbKey: 'Chave da API do TMDB',
     tmdbKeyHelp:
       'Opcional: o Polyfin não traz nenhuma chave. Uma chave da API ou um token de acesso de leitura de uma conta TMDB traz fotos e biografias das pessoas, elenco e equipe de cada título do TMDB na ordem dos créditos com fotos, páginas de pessoas com cada título das bibliotecas em que aparecem e os títulos pelos quais o TMDB mais as conhece, além das bibliotecas, pôsteres de filmes e séries cujo complemento não fornece nenhum, coleções nos apps do Silo e imagens do TMDB no Editar imagens do jellyfin-web, que o Polyfin repassa. Também pesquisa no TMDB os arquivos de uma pasta local cuja pesquisa falha em todos os complementos de metadados. Sem chave, o TMDB nunca é consultado.',
+    tmdbCastLimit: 'Pessoas do TMDB por título',
+    tmdbCastLimitHelp: (r: RangeText) =>
+      `Quantos atores um filme ou série recebe do TMDB na ordem dos créditos, depois o mesmo número de diretores, roteiristas e produtores, e quantas participações especiais a página de um episódio mostra. Vale para os créditos lidos a partir de agora: os de cada título são lidos de novo em até 30 dias, ou na hora com Atualizar metadados. Requer a chave de API do TMDB. De ${r.min} a ${r.max}, ${r.default} por padrão.`,
     waitDigitalRelease: 'Aguardar o lançamento digital',
     waitDigitalReleaseHelp:
       'Um filme dos catálogos dos addons só aparece quando já está disponível em casa: seu primeiro lançamento digital ou físico, segundo o TMDB, ou então 90 dias após a estreia nos cinemas. Até lá, ele fica fora das bibliotecas, das linhas da tela inicial, das buscas, dos títulos semelhantes e das páginas de pessoas, não tem versão e não é reproduzido; as listas inteligentes com uma regra de títulos futuros o mostram, com esse dia. Um filme que o TMDB não conhece, ou lançado há mais de um ano, continua aparecendo. Requer a chave da API do TMDB.',
@@ -1125,6 +1128,9 @@ const settings: typeof en = {
     inactiveDeviceDays: 'Desconectar dispositivos sem uso há (dias)',
     inactiveDeviceDaysHelp: (r: RangeText) =>
       `Aplicativos Jellyfin sem uso há este número de dias são desconectados e precisam entrar novamente. A verificação ocorre a cada hora. O login nesta página de administração não é afetado. 0 nunca os desconecta. De ${r.min} a ${r.max}.`,
+    activityLogDays: 'Manter o registro de atividades por (dias)',
+    activityLogDaysHelp: (r: RangeText) =>
+      `As entradas do registro de atividades com mais deste número de dias são excluídas uma vez por dia. 0 mantém todas as entradas. De ${r.min} a ${r.max}, ${r.default} por padrão.`,
     knownProxies: 'Proxies conhecidos',
     knownProxiesHelp: (r: RangeText) =>
       `Os proxies reversos na frente do Polyfin, um por linha: um endereço IP, uma rede como 172.18.0.0/16 ou um nome de host como o nome de um contêiner em uma rede Docker (traefik), até ${r.max}. Um nome é resolvido a cada minuto e cada endereço para o qual ele resolve é considerado confiável, então liste apenas nomes que a sua própria rede resolve. Uma solicitação vinda de um deles vem do cliente indicado no cabeçalho X-Forwarded-For ou X-Real-IP: é esse endereço que limita as falhas de login, aparece nos dispositivos e indica a rede local. De qualquer outro endereço, X-Forwarded-For e X-Real-IP não indicam nenhum cliente, e uma solicitação que os traga conta como externa à rede local. Deixe vazio quando nada estiver na frente do Polyfin.`,

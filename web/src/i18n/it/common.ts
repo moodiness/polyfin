@@ -246,6 +246,8 @@ const common: typeof en = {
       'Le password errate prima del blocco di un account devono essere 0 o un numero intero da 3 a 20.',
     invalid_inactive_device_days:
       'I giorni prima della disconnessione dei dispositivi inutilizzati devono essere un numero intero da 0 a 365.',
+    invalid_activity_log_days:
+      'I giorni per cui il registro attività conserva le voci devono essere un numero intero da 0 a 3650.',
     invalid_https_mode: 'Servi HTTPS deve essere Disattivato, File di certificato o Let’s Encrypt.',
     invalid_https_port: 'La porta HTTPS deve essere un numero intero da 1 a 65535.',
     invalid_https_certificate:
@@ -345,6 +347,8 @@ const common: typeof en = {
       'Impossibile raggiungere MDBList per verificare la chiave. Non è stato salvato nulla: riprova più tardi.',
     invalid_tmdb_key:
       'TMDB non ha accettato questa chiave. Copia di nuovo la chiave API o il token di accesso in lettura dal tuo account TMDB. Non è stato salvato nulla.',
+    invalid_tmdb_cast_limit:
+      'Le persone da TMDB per titolo devono essere un numero intero da 1 a 100.',
     unknown_episode_group:
       'TMDB non fornisce più questo ordine per questa serie. Riaprila e scegline un altro.',
     episode_groups_unreachable:

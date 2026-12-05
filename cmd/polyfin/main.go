@@ -1112,6 +1112,8 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	// are told to the server's Jellyfin targets.
 	folders.UseAdded(notifier.LocalTitlesAdded)
 	registerSummaryTasks(registry, notifier)
+	// Each scheduled task's run that ends is told as task_completed.
+	registry.OnEnded(notifier.TaskEnded)
 	if crashed != nil {
 		logger.Warn("Polyfin crashed during its last run: System › Health shows the start of its trace", "crashed_at", crashed.At.Format(time.RFC3339))
 		if err := notifier.ServerCrashed(ctx, *crashed); err != nil {
@@ -1323,12 +1325,12 @@ func registerTasks(registry *tasks.Registry, store *accounts.Store, activityLog 
 		Key:      "CleanActivityLog",
 		Category: tasks.CategoryMaintenance,
 		Text: map[string]tasks.Text{
-			"en":    {Name: "Clean the activity log", Description: "Deletes the activity log entries older than 30 days."},
-			"fr":    {Name: "Nettoyer le journal d’activité", Description: "Supprime les entrées du journal d’activité de plus de 30 jours."},
-			"de":    {Name: "Aktivitätsprotokoll bereinigen", Description: "Löscht die Einträge des Aktivitätsprotokolls, die älter als 30 Tage sind."},
-			"es":    {Name: "Limpiar el registro de actividad", Description: "Borra las entradas del registro de actividad de más de 30 días."},
-			"it":    {Name: "Pulisci il registro attività", Description: "Elimina le voci del registro attività più vecchie di 30 giorni."},
-			"pt-BR": {Name: "Limpar o registro de atividades", Description: "Exclui as entradas do registro de atividades com mais de 30 dias."},
+			"en":    {Name: "Clean the activity log", Description: "Deletes the activity log entries older than the days Settings › Security keeps them; none while it keeps them for ever."},
+			"fr":    {Name: "Nettoyer le journal d’activité", Description: "Supprime les entrées du journal d’activité plus anciennes que les jours que Paramètres › Sécurité les garde\u202f; aucune s’il les garde pour toujours."},
+			"de":    {Name: "Aktivitätsprotokoll bereinigen", Description: "Löscht die Einträge des Aktivitätsprotokolls, die älter sind als die Tage, die Einstellungen › Sicherheit sie behält; keine, solange es sie für immer behält."},
+			"es":    {Name: "Limpiar el registro de actividad", Description: "Borra las entradas del registro de actividad más antiguas que los días que Ajustes › Seguridad las conserva; ninguna si las conserva para siempre."},
+			"it":    {Name: "Pulisci il registro attività", Description: "Elimina le voci del registro attività più vecchie dei giorni per cui Impostazioni › Sicurezza le conserva; nessuna se le conserva per sempre."},
+			"pt-BR": {Name: "Limpar o registro de atividades", Description: "Exclui as entradas do registro de atividades mais antigas que os dias que Configurações › Segurança as mantém; nenhuma se as mantém para sempre."},
 		},
 		Triggers: []tasks.Trigger{tasks.AtStartup(), tasks.Every(activity.SweepInterval)},
 		Limits:   tasks.Limits{MinInterval: time.Hour},

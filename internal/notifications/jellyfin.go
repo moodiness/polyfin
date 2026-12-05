@@ -46,6 +46,8 @@ const (
 	JellyfinUserDataSaved = "UserDataSaved"
 	// JellyfinUserLockedOut is an account blocked after wrong passwords.
 	JellyfinUserLockedOut = "UserLockedOut"
+	// JellyfinTaskCompleted is a run of a scheduled task that ended.
+	JellyfinTaskCompleted = "TaskCompleted"
 	// jellyfinGeneric is the type of "Send a test".
 	jellyfinGeneric = "Generic"
 )
@@ -53,7 +55,7 @@ const (
 // JellyfinEvents lists the notification types Jellyfin targets choose
 // from, in the order the admin app shows them.
 var JellyfinEvents = []string{JellyfinItemAdded, JellyfinPlaybackStart, JellyfinPlaybackProgress, JellyfinPlaybackStop, JellyfinUserDataSaved,
-	JellyfinUserLockedOut}
+	JellyfinUserLockedOut, JellyfinTaskCompleted}
 
 // jellyfinTypes map Polyfin's events to the notification types Jellyfin
 // targets receive them as; no Jellyfin target receives the others.
@@ -68,6 +70,7 @@ var jellyfinTypes = map[string]string{
 	PlaybackStopped:    JellyfinPlaybackStop,
 	DataSaved:          JellyfinUserDataSaved,
 	AccountBlocked:     JellyfinUserLockedOut,
+	TaskCompleted:      JellyfinTaskCompleted,
 	Test:               jellyfinGeneric,
 }
 
@@ -301,6 +304,9 @@ func (s *Service) jellyfinBody(ev Event) map[string]any {
 	}
 	if ev.Type == Test {
 		body["Name"], body["Description"] = ev.Title, ev.Message
+	}
+	if ev.Task != nil {
+		addJellyfinTask(body, *ev.Task)
 	}
 	src := ev.jellyfin
 	if src == nil {

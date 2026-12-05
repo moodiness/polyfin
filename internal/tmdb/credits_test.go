@@ -2,6 +2,7 @@ package tmdb
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -37,6 +38,9 @@ func creditsServer(t *testing.T, answers map[string]any) (*Client, func() []stri
 		return slices.Clone(asked)
 	}
 }
+
+// jellyfinLimit is the cast limit of Jellyfin, and the settings' default.
+const jellyfinLimit = 15
 
 func names(credits []TitleCredit, kind string) []string {
 	var kept []string
@@ -79,7 +83,7 @@ func TestAMoviesCreditsAreItsBilledCastAndCrew(t *testing.T) {
 			map[string]any{"id": 13, "name": " "}, map[string]any{"id": 11, "name": "North Pictures", "logo_path": "/north.png"},
 			map[string]any{"id": 12, "name": "South Films", "logo_path": nil}},
 		"credits": map[string]any{"cast": cast, "crew": crew}}})
-	details, err := client.TitleDetails(t.Context(), Movie, "1001", "fr-FR")
+	details, err := client.TitleDetails(t.Context(), Movie, "1001", "fr-FR", jellyfinLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +93,7 @@ func TestAMoviesCreditsAreItsBilledCastAndCrew(t *testing.T) {
 	}
 	credits := details.Credits
 	actors := names(credits, Actor)
-	if len(actors) != MaxCast || actors[0] != "Actor 00/Rôle 0" || actors[14] != "Actor 14/Rôle 14" {
+	if len(actors) != jellyfinLimit || actors[0] != "Actor 00/Rôle 0" || actors[14] != "Actor 14/Rôle 14" {
 		t.Errorf("actors %v", actors)
 	}
 	if credits[0].ID != 100 || credits[0].ProfilePath != "/a0.jpg" {
@@ -100,7 +104,7 @@ func TestAMoviesCreditsAreItsBilledCastAndCrew(t *testing.T) {
 		crewKept = append(crewKept, c.Kind+":"+c.Name)
 	}
 	want := []string{"Director:Eve Director", "Writer:Will Writer", "Writer:Nora Novelist", "Producer:Pat Producer"}
-	for i := range MaxCrew - len(want) {
+	for i := range jellyfinLimit - len(want) {
 		want = append(want, fmt.Sprintf("Producer:Producer %02d", i))
 	}
 	if !slices.Equal(crewKept, want) {
@@ -140,7 +144,7 @@ func TestASeriesCreditsAreItsAggregateCast(t *testing.T) {
 		"/3/tv/2032": map[string]any{"aggregate_credits": map[string]any{"cast": []any{}},
 			"credits": map[string]any{"cast": []any{map[string]any{"id": 10, "name": "Lead", "character": "Lee", "order": 0}}}},
 	})
-	details, err := client.TitleDetails(t.Context(), TV, "2031", "en")
+	details, err := client.TitleDetails(t.Context(), TV, "2031", "en", jellyfinLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +159,7 @@ func TestASeriesCreditsAreItsAggregateCast(t *testing.T) {
 	}
 	credits := details.Credits
 	actors := names(credits, Actor)
-	if len(actors) != MaxCast+1 || !slices.Equal(actors[:3], []string{"Lead/Lee", "Lead/Young Lee", "Second Billed/Sam"}) ||
+	if len(actors) != jellyfinLimit+1 || !slices.Equal(actors[:3], []string{"Lead/Lee", "Lead/Young Lee", "Second Billed/Sam"}) ||
 		actors[len(actors)-1] != "Guest 12/Guest" {
 		t.Errorf("actors %v", actors)
 	}
@@ -166,8 +170,60 @@ func TestASeriesCreditsAreItsAggregateCast(t *testing.T) {
 		!strings.Contains(got[0], "append_to_response=aggregate_credits%2Ccredits%2Cwatch%2Fproviders") {
 		t.Errorf("TMDB was asked %v", got)
 	}
-	details, err = client.TitleDetails(t.Context(), TV, "2032", "en")
+	details, err = client.TitleDetails(t.Context(), TV, "2032", "en", jellyfinLimit)
 	if credits = details.Credits; err != nil || len(credits) != 1 || credits[0].Role != "Lee" {
 		t.Errorf("without aggregate credits: %+v %v", credits, err)
+	}
+}
+
+// A smaller limit keeps that many actors and that many of the crew.
+func TestTheCastLimitBoundsActorsAndCrew(t *testing.T) {
+	t.Parallel()
+	var cast, crew []any
+	for i := range 5 {
+		cast = append(cast, map[string]any{"id": 300 + i, "name": fmt.Sprintf("Actor %d", i), "character": "Role", "order": i})
+		crew = append(crew, map[string]any{"id": 400 + i, "name": fmt.Sprintf("Producer %d", i), "job": "Producer", "department": "Production"})
+	}
+	client, _ := creditsServer(t, map[string]any{"/3/movie/1002": map[string]any{"credits": map[string]any{"cast": cast, "crew": crew}}})
+	details, err := client.TitleDetails(t.Context(), Movie, "1002", "en", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actors, producers := names(details.Credits, Actor), names(details.Credits, Producer); !slices.Equal(actors, []string{"Actor 0/Role", "Actor 1/Role"}) ||
+		!slices.Equal(producers, []string{"Producer 0/Producer", "Producer 1/Producer"}) {
+		t.Errorf("actors %v, producers %v", actors, producers)
+	}
+}
+
+// An episode's guest stars are read from its season's answer, the one
+// SeasonVotes reads: in billing order, at most the limit, and with no
+// request once the season was read.
+func TestAnEpisodesGuestStarsComeFromItsSeason(t *testing.T) {
+	t.Parallel()
+	guest := func(id, order int, name, character string) map[string]any {
+		return map[string]any{"id": id, "name": name, "character": character, "order": order, "profile_path": fmt.Sprintf("/g%d.jpg", id)}
+	}
+	client, asked := creditsServer(t, map[string]any{"/3/tv/2031/season/2": map[string]any{"episodes": []any{
+		map[string]any{"episode_number": 1, "vote_average": 7.5, "guest_stars": []any{guest(51, 0, "Other", "Someone")}},
+		map[string]any{"episode_number": 2, "vote_average": 8, "guest_stars": []any{guest(62, 2, "Third", "Clerk"), guest(60, 0, "First", "Captain"),
+			guest(63, 3, " ", "Nobody"), guest(61, 1, "Second", "Pilot")}},
+	}}})
+	if _, err := client.SeasonVotes(t.Context(), 2031, 2); err != nil {
+		t.Fatal(err)
+	}
+	guests, err := client.GuestStars(t.Context(), 2031, 2, 2, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []TitleCredit{{ID: 60, Name: "First", Kind: GuestStar, Role: "Captain", ProfilePath: "/g60.jpg"},
+		{ID: 61, Name: "Second", Kind: GuestStar, Role: "Pilot", ProfilePath: "/g61.jpg"}}
+	if !slices.Equal(guests, want) {
+		t.Errorf("guests %+v", guests)
+	}
+	if got := asked(); len(got) != 1 {
+		t.Errorf("TMDB was asked %v", got)
+	}
+	if _, err := client.GuestStars(t.Context(), 2031, 2, 9, 2); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an episode the season lacks: %v", err)
 	}
 }

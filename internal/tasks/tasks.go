@@ -119,6 +119,19 @@ type Result struct {
 	Error string
 }
 
+// Ended is a run of a task that ended, as OnEnded tells it.
+type Ended struct {
+	Result
+	task Task
+	id   string
+}
+
+// Describe is the task of the run, in language: its ID, key, name,
+// description, category and effect.
+func (e Ended) Describe(language string) Info {
+	return describe(e.task, e.id, language)
+}
+
 // Info is what the registry tells of a task, in one language.
 type Info struct {
 	ID          string
@@ -172,6 +185,16 @@ type Registry struct {
 	// schedule looks at it at least.
 	now   func() time.Time
 	check time.Duration
+	// ended is called with each run that ends, nil until OnEnded.
+	ended func(Ended)
+}
+
+// OnEnded calls fn with each run that ends from now on, once its result
+// is kept, in the run's goroutine.
+func (r *Registry) OnEnded(fn func(Ended)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ended = fn
 }
 
 type entry struct {
@@ -420,7 +443,7 @@ func (r *Registry) start(e *entry, byHand bool, limit time.Duration) {
 		cancel()
 		r.mu.Lock()
 		e.state, e.cancel, e.last = Idle, nil, &result
-		store := r.store
+		store, ended := r.store, r.ended
 		r.mu.Unlock()
 		if store != nil {
 			saveCtx, done := context.WithTimeout(context.WithoutCancel(r.ctx), 10*time.Second)
@@ -428,6 +451,9 @@ func (r *Registry) start(e *entry, byHand bool, limit time.Duration) {
 			if err := store.SaveRun(saveCtx, e.Key, result); err != nil {
 				r.logger.Warn("A task's last run could not be saved", "task", e.Key, "error", err)
 			}
+		}
+		if ended != nil {
+			ended(Ended{Result: result, task: e.Task, id: e.id})
 		}
 	}()
 }
@@ -570,18 +596,23 @@ func (r *Registry) find(id string) *entry {
 	return nil
 }
 
-// info describes e.
-func (e *entry) info(language string) Info {
-	text, ok := e.Text[language]
+// describe is what never changes of task, of identifier id, in language.
+func describe(task Task, id, language string) Info {
+	text, ok := task.Text[language]
 	if !ok {
-		text = e.Text["en"]
+		text = task.Text["en"]
 	}
-	category := e.Category
+	category := task.Category
 	if named, ok := categoryText[category]; ok {
 		category = named.In(language)
 	}
-	info := Info{ID: e.id, Key: e.Key, Name: text.Name, Description: text.Description, Category: category, Effect: e.Effect,
-		Triggers: slices.Clone(e.triggers), Defaults: slices.Clone(e.Task.Triggers), Custom: e.custom, Limits: e.Limits, State: e.state}
+	return Info{ID: id, Key: task.Key, Name: text.Name, Description: text.Description, Category: category, Effect: task.Effect}
+}
+
+// info describes e.
+func (e *entry) info(language string) Info {
+	info := describe(e.Task, e.id, language)
+	info.Triggers, info.Defaults, info.Custom, info.Limits, info.State = slices.Clone(e.triggers), slices.Clone(e.Task.Triggers), e.custom, e.Limits, e.state
 	if info.Triggers == nil {
 		info.Triggers = []Trigger{}
 	}

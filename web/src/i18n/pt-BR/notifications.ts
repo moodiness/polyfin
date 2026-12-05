@@ -119,6 +119,7 @@ const notifications: typeof en = {
       programme_reminder: 'Programa começando',
       title_available: 'Título para assistir disponível',
       titles_suggested: 'Fileira do início sugerida',
+      task_completed: 'Tarefa concluída',
     },
     eventHelp: {
       server_crashed:
@@ -162,6 +163,8 @@ const notifications: typeof en = {
         'Foram encontradas versões de um título da sua playlist “Para assistir” para o qual as verificações anteriores não tinham encontrado nenhuma: uma vez por título. Uma versão encontrada ainda não foi testada.',
       titles_suggested:
         'Uma fileira do início que um administrador fez para você começa a aparecer na sua página inicial, e ele pediu que você fosse avisado: uma vez por fileira, com a nota dele.',
+      task_completed:
+        'Uma execução de uma tarefa agendada terminou, concluída, com falha ou cancelada, com sua duração e seu erro. Algumas tarefas são executadas a cada poucos minutos.',
     },
     enabled: 'Enviar mensagens para este destino',
     create: 'Adicionar',
@@ -273,6 +276,7 @@ const notifications: typeof en = {
         PlaybackStop: 'Fim da reprodução',
         UserDataSaved: 'Dados do usuário salvos',
         UserLockedOut: 'Usuário bloqueado',
+        TaskCompleted: 'Tarefa concluída',
       },
       eventHelp: {
         ItemAdded:
@@ -284,6 +288,8 @@ const notifications: typeof en = {
         UserDataSaved:
           'Um título é marcado como assistido ou não, favorito ou avaliado, ou uma reprodução salva sua posição: as posições no máximo a cada 30 segundos por título.',
         UserLockedOut: 'Senhas erradas bloquearam uma conta.',
+        TaskCompleted:
+          'Uma execução de uma tarefa agendada terminou. Somente os destinos do servidor e dos administradores a recebem.',
       },
     },
   },

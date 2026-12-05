@@ -168,6 +168,7 @@ Each target chooses the events it receives in its **Events**. The `type` is the 
 | Programme starting | `programme_reminder` | The targets of the user who set the reminder only: the server's targets cannot choose it. |
 | Watchlist title available | `title_available` | The targets of the user whose Watchlist playlist holds the title only, never those of a user it is shared with: the server's targets cannot choose it. |
 | Home row suggested | `titles_suggested` | The targets of each user the home row is shown to, once, as it starts showing to them: the server's targets cannot choose it. |
+| Task completed | `task_completed` | The server's targets, and administrators' own: each run of a scheduled task that ends. |
 
 Some events are urgent: ntfy, Gotify and Pushover show them with a higher priority (see [Messages for each kind](webhook-reference.md#messages-for-each-kind)). The sections below say which.
 
@@ -288,6 +289,16 @@ A Go trace holds function names, file paths and memory addresses, never request 
 The file is moved to `crash.previous.log` until the crash is kept in the database, then deleted. A start that cannot reach the database tells the crash at the next start.
 
 Targets that chose **Health problem found** before this event existed have it chosen.
+
+### Scheduled tasks
+
+**Task completed** tells the server's targets and administrators' own of each run of a scheduled task that ends, whether a schedule or an administrator started it (see [Scheduled tasks](administration.md#scheduled-tasks)).
+
+- The title tells the task and how its run ended: "Task done", "Task failed" or "Task cancelled". The message tells how long it ran, as 2:03 or 1:02:03, and a failed run's error.
+- A run cancelled because its trigger's time limit passed tells so.
+- The message opens **System › Schedule**.
+- Some tasks run every few minutes: a target that chooses it receives a message for each run. None is urgent; Discord shows a failed run in red.
+- The webhook event's `task` holds the task and its run (see [The webhook event](webhook-reference.md#the-webhook-event)); Jellyfin targets receive it as `TaskCompleted`.
 
 ### Blocked accounts
 
@@ -488,6 +499,7 @@ A Jellyfin target chooses the plugin's notification types in its **Events**. A n
 | `PlaybackStop` | A playback stops, or its app stopped reporting it for five minutes. | The same. |
 | `UserDataSaved` | A user's data for a title is saved: marked played or unplayed, favorite or not, liked or rated, sent by an app as it is, or the position a playback reports. A song sends it once per listen, as the listen counts (`SaveReason` `PlaybackFinished`, see [Listens](statistics.md#listens)), and none for its start, its positions or its stop. | The targets of the user, and the server's. |
 | `UserLockedOut` | Wrong passwords blocked an account (see [Blocked accounts](#blocked-accounts)). | The server's targets and administrators' own, and the targets of the user whose account it is. |
+| `TaskCompleted` | A run of a scheduled task ended (see [Scheduled tasks](#scheduled-tasks)). | The server's targets and administrators' own; other users' targets may choose it and never receive it. |
 
 Positions are frequent, so they are paced:
 
@@ -541,6 +553,12 @@ Each message is one JSON object. A field is present when the event tells it; abs
 | `Rating` | number | `UserDataSaved` | The user's rating, from 0 to 10, 0 for none. |
 | `LastPlayedDate` | string | `UserDataSaved` | When it was last played, in UTC; absent when never. |
 | `SaveReason` | string | `UserDataSaved` | `PlaybackStart`, `PlaybackProgress`, `PlaybackFinished`, `TogglePlayed`, `UpdateUserRating` (a rating or a favorite) or `UpdateUserData` (data an app sent). |
+| `TaskId`, `TaskName`, `TaskDescription`, `TaskCategory` | string | `TaskCompleted` | The task's ID, as Jellyfin apps know it, and its name, description and category in the server language. |
+| `TaskState` | string | `TaskCompleted` | Always `Idle`. |
+| `ResultId`, `ResultKey`, `ResultName` | string | `TaskCompleted` | The task's ID again, its key and its name. |
+| `ResultStatus` | string | `TaskCompleted` | `Completed`, `Failed` or `Cancelled`. |
+| `StartTime`, `EndTime` | string | `TaskCompleted` | When the run started and ended, in UTC. |
+| `ResultErrorMessage`, `ResultLongErrorMessage` | string or null | `TaskCompleted` | The run's error, twice; null without one. |
 | `Name`, `Description` | string | `Generic` | The test message's title and text. |
 
 An episode's stop, for example:
@@ -592,9 +610,36 @@ An episode's stop, for example:
 }
 ```
 
+A run of a scheduled task that failed, as `TaskCompleted`. `ResultErrorMessage` and `ResultLongErrorMessage` are both the error, null for a run without one; `TaskState` is always `Idle`, as the run is over:
+
+```json
+{
+  "NotificationType": "TaskCompleted",
+  "ServerId": "fedcba9876543210fedcba9876543210",
+  "ServerName": "Home",
+  "ServerVersion": "12.4.0",
+  "ServerUrl": "https://media.example.org",
+  "Timestamp": "2026-11-21T03:00:12.000+01:00",
+  "UtcTimestamp": "2026-11-21T02:00:12.000Z",
+  "TaskId": "141e7cb6b00587ccf9bd9e0cd0864a7e",
+  "TaskName": "Sign out unused devices",
+  "TaskDescription": "Signs out the Jellyfin apps left unused for the number of days the settings choose.",
+  "TaskCategory": "Maintenance",
+  "TaskState": "Idle",
+  "ResultId": "141e7cb6b00587ccf9bd9e0cd0864a7e",
+  "ResultKey": "SignOutInactiveDevices",
+  "ResultName": "Sign out unused devices",
+  "ResultStatus": "Failed",
+  "StartTime": "2026-11-21T02:00:00Z",
+  "EndTime": "2026-11-21T02:00:12Z",
+  "ResultErrorMessage": "the database did not answer",
+  "ResultLongErrorMessage": "the database did not answer"
+}
+```
+
 ### Not supported
 
-These notification types are never sent, as Polyfin has no such event: `SubtitleDownloadFailure`, `AuthenticationSuccess`, `AuthenticationFailure`, `SessionStart`, `PendingRestart`, `TaskCompleted`, the plugin types (`PluginInstalled`, `PluginInstalling`, `PluginInstallationCancelled`, `PluginInstallationFailed`, `PluginUninstalled`, `PluginUpdated`), `UserCreated`, `UserDeleted`, `UserPasswordChanged`, `UserUpdated` and `ItemDeleted`. `Generic` is sent by **Send a test** only.
+These notification types are never sent, as Polyfin has no such event: `SubtitleDownloadFailure`, `AuthenticationSuccess`, `AuthenticationFailure`, `SessionStart`, `PendingRestart`, the plugin types (`PluginInstalled`, `PluginInstalling`, `PluginInstallationCancelled`, `PluginInstallationFailed`, `PluginUninstalled`, `PluginUpdated`), `UserCreated`, `UserDeleted`, `UserPasswordChanged`, `UserUpdated` and `ItemDeleted`. `Generic` is sent by **Send a test** only.
 
 `ItemAdded` tells new episodes of followed series, Watchlist titles found available, and movies and episodes found new in local folders and network shares (see [Titles added to local folders](#titles-added-to-local-folders)), not every title the library has.
 

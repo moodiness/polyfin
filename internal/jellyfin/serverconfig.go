@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/moodiness/polyfin/internal/accounts"
-	"github.com/moodiness/polyfin/internal/activity"
 	"github.com/moodiness/polyfin/internal/diskspace"
 	"github.com/moodiness/polyfin/internal/i18n"
 	"github.com/moodiness/polyfin/internal/localization"
@@ -19,8 +18,10 @@ import (
 // Jellyfin apps read the server configuration whole, and its dashboard
 // saves it whole. Polyfin answers with its own settings where Jellyfin has
 // them: the server name, its language, the rating country
-// (MetadataCountryCode), the resume thresholds, Quick Connect and the
-// legacy authorization; everything else is a new Jellyfin
+// (MetadataCountryCode), the resume thresholds, Quick Connect, the
+// legacy authorization and the activity log's days
+// (ActivityLogRetentionDays: 0 keeps every entry, where Jellyfin's 0
+// keeps none; saving leaves it); everything else is a new Jellyfin
 // server's default. Saving applies those of Polyfin's settings and ignores
 // the rest.
 
@@ -180,7 +181,7 @@ func (h *Handler) serverConfiguration(w http.ResponseWriter, _ *http.Request) {
 		EnableSlowResponseWarning:          true,
 		SlowResponseThresholdMs:            500,
 		CorsHosts:                          []string{"*"},
-		ActivityLogRetentionDays:           int(activity.Retention.Hours() / 24),
+		ActivityLogRetentionDays:           settings.ActivityLogDays,
 		AllowClientLogUpload:               true,
 		ChapterImageResolution:             "MatchSource",
 		CastReceiverApplications:           castReceivers,

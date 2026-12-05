@@ -116,6 +116,7 @@ const notifications = {
       programme_reminder: 'Programme starting',
       title_available: 'Watchlist title available',
       titles_suggested: 'Home row suggested',
+      task_completed: 'Task completed',
     },
     eventHelp: {
       server_crashed:
@@ -156,6 +157,8 @@ const notifications = {
         'Versions were found for a title of your Watchlist playlist that the earlier checks found none for: once per title. A version found has not been tried yet.',
       titles_suggested:
         'A home row an administrator made for you starts showing on your home page, and they asked that you be told: once per row, with their note.',
+      task_completed:
+        'A scheduled task’s run ended, done, failed or cancelled, with how long it ran and its error. Some tasks run every few minutes.',
     },
     enabled: 'Send messages to this target',
     create: 'Add',
@@ -266,6 +269,7 @@ const notifications = {
         PlaybackStop: 'Playback stop',
         UserDataSaved: 'User data saved',
         UserLockedOut: 'User locked out',
+        TaskCompleted: 'Task completed',
       },
       eventHelp: {
         ItemAdded:
@@ -277,6 +281,8 @@ const notifications = {
         UserDataSaved:
           'A title is marked played or unplayed, favorite or rated, or a playback saves its position: positions at most every 30 seconds per title.',
         UserLockedOut: 'Wrong passwords blocked an account.',
+        TaskCompleted:
+          'A scheduled task’s run ended. Only the server’s and administrators’ targets receive it.',
       },
     },
   },

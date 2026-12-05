@@ -228,6 +228,7 @@ API details: [Identity provider sign-in](jellyfin-api.md#identity-provider-sign-
 | **Block an account after this many wrong passwords** | **Settings › Security** | 0, never (or 3 to 20) | Blocks an address's sign-ins to an account for 15 minutes after that many wrong passwords in a row from it. |
 | **Require two-step sign-in for administrators** | **Settings › Security** | Off | Administrators must enter an authenticator app code after their password (see [Two-step sign-in](#two-step-sign-in)). |
 | **Sign out devices unused for (days)** | **Settings › Security** | 0, never (or 1 to 365 days) | Signs out Jellyfin apps unused for that many days. |
+| **Keep the activity log for (days)** | **Settings › Security** | 30 (or 0, for ever, to 3650 days) | Deletes the [activity log](administration.md#activity-log)'s entries older than that, once a day. |
 | **Known proxies** | **Settings › Security** | None (up to 64 addresses, networks or host names) | Reverse proxies whose `X-Forwarded-For` or `X-Real-IP` header names their requests' client (see [Known proxies](reverse-proxy.md#known-proxies)). |
 | **Identity provider** | **Settings › Security** | None | An OpenID Connect provider for signing in to the admin app and web player (see [Signing in with an identity provider](#signing-in-with-an-identity-provider) and [Identity provider](#identity-provider-settings)). |
 | **Detailed log (to diagnose a problem)** | **Settings › Diagnostics** | Off | Logs at the `debug` level until turned off (see [Detailed log](configuration.md#detailed-log)). |

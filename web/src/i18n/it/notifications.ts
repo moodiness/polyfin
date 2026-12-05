@@ -117,6 +117,7 @@ const notifications: typeof en = {
       programme_reminder: 'Programma in partenza',
       title_available: 'Titolo da guardare disponibile',
       titles_suggested: 'Riga della Home suggerita',
+      task_completed: 'Attività terminata',
     },
     eventHelp: {
       server_crashed:
@@ -161,6 +162,8 @@ const notifications: typeof en = {
         'Sono state trovate versioni di un titolo della tua playlist «Da guardare» per cui i controlli precedenti non ne avevano trovata nessuna: una volta per titolo. Una versione trovata non è ancora stata provata.',
       titles_suggested:
         'Una riga della Home che un amministratore ha creato per te inizia a comparire nella tua pagina iniziale, e ha chiesto che tu venga avvisato: una volta per riga, con la sua nota.',
+      task_completed:
+        'Un’esecuzione di un’attività pianificata è terminata, completata, non riuscita o annullata, con la sua durata e il suo errore. Alcune attività vengono eseguite ogni pochi minuti.',
     },
     enabled: 'Invia messaggi a questa destinazione',
     create: 'Aggiungi',
@@ -271,6 +274,7 @@ const notifications: typeof en = {
         PlaybackStop: 'Fine riproduzione',
         UserDataSaved: 'Dati utente salvati',
         UserLockedOut: 'Utente bloccato',
+        TaskCompleted: 'Attività terminata',
       },
       eventHelp: {
         ItemAdded:
@@ -282,6 +286,8 @@ const notifications: typeof en = {
         UserDataSaved:
           'Un titolo è segnato come visto o non visto, preferito o valutato, o una riproduzione salva la sua posizione: le posizioni al massimo ogni 30 secondi per titolo.',
         UserLockedOut: 'Delle password errate hanno bloccato un account.',
+        TaskCompleted:
+          'Un’esecuzione di un’attività pianificata è terminata. La ricevono solo le destinazioni del server e degli amministratori.',
       },
     },
   },

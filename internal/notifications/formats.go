@@ -38,6 +38,7 @@ var discordColors = map[string]int{
 	TitlesSuggested:   0x8b5cf6,
 	PlaybackFailed:    0xf97316,
 	ServerCrashed:     0xef4444,
+	TaskCompleted:     0x64748b,
 	Grouped:           0x64748b,
 }
 
@@ -71,7 +72,10 @@ type allowedMentions struct {
 // name in its footer.
 func discordMessage(ev Event) discordWebhook {
 	color, ok := discordColors[ev.Type]
-	if !ok {
+	switch {
+	case ev.Task != nil && ev.Task.Result == TaskFailed:
+		color = 0xef4444
+	case !ok:
 		// Health problems: red for errors, amber for warnings.
 		color = 0xf59e0b
 		if ev.Problem != nil && ev.Problem.Severity == SeverityError {
@@ -124,6 +128,7 @@ var ntfyTags = map[string][]string{
 	TitlesSuggested:   {"gift"},
 	PlaybackFailed:    {"warning"},
 	ServerCrashed:     {"rotating_light"},
+	TaskCompleted:     {"gear"},
 	Grouped:           {"inbox_tray"},
 }
 

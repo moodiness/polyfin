@@ -250,7 +250,7 @@ An administrator whose **Can control other users' apps** permission was taken aw
 
 ### Activity log
 
-**Recent activity** on Home shows the last entries of the activity log, and Jellyfin apps can read it. It keeps 30 days, and records:
+**Recent activity** on Home shows the last entries of the activity log, and Jellyfin apps can read it. It keeps the days of **Keep the activity log for (days)** in **Settings › Security**, 30 by default, from 0 to 3650; 0 keeps every entry. It records:
 
 - sign-ins, naming the device and app, as "sam signed in from Living room TV (Jellyfin Android TV)", or the admin app, with the address they came from: in a Jellyfin app or one of Silo's apps, with a password or Quick Connect; in the admin app, with a password, two-step sign-in, the identity provider, an invite, from the web player, and the first administrator's at setup. Entries written before Polyfin 0.96.0 name no device;
 - failed sign-ins: a wrong name, password or two-step code, a disabled account's password, and a sign-in from outside the local network by an account that may not connect from there; and sign-ins with a recovery code. A wrong name, password or code, or a disabled account's password, names the device and app when Polyfin knows them: in a Jellyfin app and the admin app, not in the web player's sign-in with the identity provider. A sign-in refused outside the local network names the address only;
@@ -316,7 +316,7 @@ With a mouse, from 768 px wide, a task shows **Triggers** and **Run now** once t
 | Task | When it runs on its own, by default |
 |---|---|
 | Sign out unused devices | Every hour, for the apps left unused for the days the settings choose |
-| Clean the activity log | Every day: deletes the entries older than 30 days |
+| Clean the activity log | Every day: deletes the entries older than **Keep the activity log for (days)**, none while it is 0 |
 | Refresh Live TV guides | Polyfin looks every 5 minutes for the IPTV lists and guides due under **Settings › Live TV**. Started by hand, it fetches every list and guide. |
 | Read the libraries' first pages | For the libraries older than **Refresh catalogs after (minutes)** |
 | Read every collection | Never. Give it a daily trigger to read every collection of the server's collection libraries, then its smart lists, each day (see [Catalog limits and refresh](addons-and-libraries.md#catalog-limits-and-refresh)) |

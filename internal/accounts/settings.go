@@ -101,6 +101,17 @@ var ErrInvalidLoginAttempts = errors.New("invalid login attempts")
 // MaxInactiveDeviceDays].
 var ErrInvalidInactiveDeviceDays = errors.New("invalid inactive device days")
 
+// ErrInvalidActivityLogDays reports an ActivityLogDays outside [0,
+// MaxActivityLogDays].
+var ErrInvalidActivityLogDays = errors.New("invalid activity log days")
+
+// The bounds and default of Settings.ActivityLogDays; 0 keeps every
+// entry.
+const (
+	MaxActivityLogDays     = 3650
+	DefaultActivityLogDays = 30
+)
+
 // The bounds and defaults of Settings.LoginAttempts and InactiveDeviceDays;
 // 0, their default, turns them off.
 const (
@@ -1076,6 +1087,18 @@ var ErrInvalidTMDBKey = errors.New("invalid TMDB key")
 // much longer than an API key.
 const MaxTMDBKeyBytes = 512
 
+// ErrInvalidTMDBCastLimit reports a Settings.TMDBCastLimit outside
+// [MinTMDBCastLimit, MaxTMDBCastLimit].
+var ErrInvalidTMDBCastLimit = errors.New("invalid TMDB cast limit")
+
+// The bounds and default of Settings.TMDBCastLimit; the default is
+// Jellyfin's.
+const (
+	MinTMDBCastLimit     = 1
+	MaxTMDBCastLimit     = 100
+	DefaultTMDBCastLimit = 15
+)
+
 // ValidTMDBKey reports whether key may be a TMDB API key or read access
 // token: at most MaxTMDBKeyBytes of printable ASCII without spaces. Empty
 // is valid, for no key.
@@ -1708,6 +1731,10 @@ type Settings struct {
 	// the library package's releases.go). A movie TMDB cannot tell of
 	// stays listed. Off, or without TMDBKey, no movie waits.
 	WaitDigitalRelease bool
+	// TMDBCastLimit bounds the people a title takes from TMDB: its first
+	// TMDBCastLimit actors, then as many of its crew, and an episode's
+	// first TMDBCastLimit guest stars.
+	TMDBCastLimit int
 	// Lyrics looks music tracks up on LRCLIB and serves their lyrics to
 	// apps, synced line by line when LRCLIB has them; off, LRCLIB is never
 	// asked and tracks have no lyrics.
@@ -1780,6 +1807,9 @@ type Settings struct {
 	// InactiveDeviceDays is after how many days unused a Jellyfin app is
 	// signed out; 0 never signs it out.
 	InactiveDeviceDays int
+	// ActivityLogDays is after how many days an entry of the activity log
+	// is deleted; 0 keeps every entry.
+	ActivityLogDays int
 	// KnownProxies are the addresses and networks of the reverse proxies
 	// whose forwarded headers tell the client of their requests (see
 	// forwarded.Resolve). Empty by default: X-Forwarded-For and X-Real-IP
@@ -2547,9 +2577,9 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"include_prereleases, " +
 	"dlna, dlna_name, dlna_new_devices_user, dlna_mark_played, " +
 	"skip_buttons, publicmetadb_key, theintrodb_key, segment_order, segment_sources_off, audio_intros, similar_titles, generate_images, lyrics, even_volume, measure_loudness, played_percent, resume_percent, version_list_minutes, catalog_refresh_minutes, " +
-	"mdblist_ratings_key, critic_rating_shows, tmdb_key, " +
+	"mdblist_ratings_key, critic_rating_shows, tmdb_key, tmdb_cast_limit, " +
 	"wait_digital_release, " +
-	"personal_addons, server_imports, share_links, login_attempts, inactive_device_days, known_proxies, known_proxy_names, " +
+	"personal_addons, server_imports, share_links, login_attempts, inactive_device_days, activity_log_days, known_proxies, known_proxy_names, " +
 	"two_step_administrators, " +
 	"https_mode, https_port, https_redirect, https_certificate, https_private_key, acme_hosts, acme_email, acme_terms, acme_challenge, detailed_log, " +
 	"analysis_timeout, version_attempts, prefer_direct_play, send_to_source, " +
@@ -2607,9 +2637,10 @@ func (settings *Settings) fields() []any {
 		&settings.SkipButtons, &settings.PublicMetaDBKey, &settings.TheIntroDBKey, &settings.SegmentOrder, &settings.SegmentSourcesOff, &settings.AudioIntros,
 		&settings.SimilarTitles, &settings.GenerateImages, &settings.Lyrics, &settings.EvenVolume, &settings.MeasureLoudness, &settings.PlayedPercent, &settings.ResumePercent,
 		&settings.VersionListMinutes, &settings.CatalogRefreshMinutes,
-		&settings.MDBListRatingsKey, &settings.CriticRatingShows, &settings.TMDBKey,
+		&settings.MDBListRatingsKey, &settings.CriticRatingShows, &settings.TMDBKey, &settings.TMDBCastLimit,
 		&settings.WaitDigitalRelease,
-		&settings.PersonalAddons, &settings.ServerImports, &settings.ShareLinks, &settings.LoginAttempts, &settings.InactiveDeviceDays, &settings.KnownProxies,
+		&settings.PersonalAddons, &settings.ServerImports, &settings.ShareLinks, &settings.LoginAttempts, &settings.InactiveDeviceDays, &settings.ActivityLogDays,
+		&settings.KnownProxies,
 		&settings.KnownProxyNames,
 		&settings.TwoStepAdministrators,
 		&settings.HTTPSMode, &settings.HTTPSPort, &settings.HTTPSRedirect, &settings.HTTPSCertificate, &settings.HTTPSPrivateKey,
@@ -2918,6 +2949,9 @@ func (s *Store) UpdateSettings(ctx context.Context, settings Settings) (Settings
 	if !ValidTMDBKey(settings.TMDBKey) {
 		return Settings{}, ErrInvalidTMDBKey
 	}
+	if settings.TMDBCastLimit < MinTMDBCastLimit || settings.TMDBCastLimit > MaxTMDBCastLimit {
+		return Settings{}, ErrInvalidTMDBCastLimit
+	}
 	if !slices.Contains(CriticRatingChoices, settings.CriticRatingShows) {
 		return Settings{}, ErrInvalidCriticRatingShows
 	}
@@ -2976,6 +3010,9 @@ func (s *Store) UpdateSettings(ctx context.Context, settings Settings) (Settings
 	}
 	if settings.InactiveDeviceDays < 0 || settings.InactiveDeviceDays > MaxInactiveDeviceDays {
 		return Settings{}, ErrInvalidInactiveDeviceDays
+	}
+	if settings.ActivityLogDays < 0 || settings.ActivityLogDays > MaxActivityLogDays {
+		return Settings{}, ErrInvalidActivityLogDays
 	}
 	proxies, err := canonicalProxies(settings.KnownProxies)
 	if err != nil {

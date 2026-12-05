@@ -109,7 +109,7 @@ See [Users](users.md).
 
 Jellyfin apps can read and save the server configuration.
 
-- **Reading** answers Polyfin's server name, language, resume thresholds, Quick Connect and legacy authorization, with Jellyfin's defaults for the rest.
+- **Reading** answers Polyfin's server name, language, resume thresholds, Quick Connect, legacy authorization and the activity log's days (`ActivityLogRetentionDays`, 0 when it keeps every entry, where Jellyfin's 0 keeps none), with Jellyfin's defaults for the rest.
 - **Saving** applies those fields only, and keeps those left out.
 
 API details: [Server configuration](jellyfin-api.md#server-configuration-in-the-jellyfin-api).
