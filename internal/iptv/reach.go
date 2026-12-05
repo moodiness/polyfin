@@ -98,7 +98,24 @@ func (s *Service) stored(ctx context.Context, tx pgx.Tx, source addons.Addon, li
 			return err
 		}
 	}
-	return storeDownload(ctx, tx, source.ID, list, at)
+	if err := storeDownload(ctx, tx, source.ID, list, at); err != nil {
+		return err
+	}
+	// Whether the source's movies and episodes count against its
+	// connections, as the limit stored tells, known from now without a
+	// statement (see holdConnections). A login that gives none keeps the
+	// limit stored before.
+	if list.xtream {
+		limited := list.connections != nil && *list.connections > 0
+		if list.connections == nil {
+			if err := tx.QueryRow(ctx, "SELECT coalesce(max_connections, 0) > 0 FROM iptv_sources WHERE addon_id = $1", source.ID).
+				Scan(&limited); err != nil {
+				return err
+			}
+		}
+		s.limited.Store(source.ID, limited)
+	}
+	return nil
 }
 
 // reach tells how the stored source id is reached: member, whether it is

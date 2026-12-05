@@ -188,7 +188,8 @@ type liveState struct {
 	// closing holds the feeds closed whose connection is not closed yet:
 	// their source still counts it (see makeRoom).
 	closing map[*feed]bool
-	// holds are the connections replays take, by version.
+	// holds are the connections replays and counted files take, by
+	// version (see Hold).
 	holds map[accounts.ID]*hold
 	// manifests are the streams found to be HLS playlists.
 	manifests map[accounts.ID]bool
@@ -819,7 +820,8 @@ func (f *feed) recorded() bool {
 // the feeds of the source still closing are waited for, as the source
 // counts their connections until they are closed; then feeds and holds of
 // the source that no one uses are ended, then the oldest feed only user
-// reads; else it fails with ErrSlotsInUse, ErrTunersInUse for a tuner. A
+// reads or hold only user plays and paused (see hold.onlyFor); else it
+// fails with ErrSlotsInUse, ErrTunersInUse for a tuner. A
 // recording on a tuner ends, after those no one uses, the oldest feed no
 // recording reads, whoever watches it, and fails with iptv.ErrTunersRecording when every tuner
 // records. It reports whether it closed or waited for one, which the

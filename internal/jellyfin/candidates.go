@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -86,18 +87,22 @@ func (h *Handler) analyzedBefore(ctx context.Context, version library.Version) b
 // nil when none plays, and those found unreadable; unstarted tells a
 // torrent among them that could not start (see playback.TorrentUnstarted),
 // or that was still being read when the play stopped waiting for it, which
-// late tells.
+// late tells; limited a version passed over as its source's connections
+// were all in use. release ends the hold the version chosen takes of its
+// source's connections, if any (see playback.Service.Hold).
 type chosen struct {
 	decided    *decided
 	unreadable map[int]bool
 	unstarted  bool
 	late       bool
+	limited    bool
+	release    func()
 }
 
 // tried is what trying a candidate gave: whether it plays, and at which
 // cost, with the languages of the tracks it plays; unreadable when it
 // could not be analyzed, unstarted when it is a torrent that could not
-// start.
+// start, limited when its source's connections were all in use.
 type tried struct {
 	n          int
 	decided    decided
@@ -106,16 +111,68 @@ type tried struct {
 	languages  playedLanguages
 	unreadable bool
 	unstarted  bool
+	limited    bool
+}
+
+// playHolds are the holds of their sources' connections the versions a
+// play tries take (see playback.Service.Hold), by version index, kept
+// while their versions may be chosen.
+type playHolds struct {
+	mu   sync.Mutex
+	held map[int]func()
+	done bool
+}
+
+// keep keeps the hold of version i, or releases it at once once the play
+// chose.
+func (p *playHolds) keep(i int, release func()) {
+	p.mu.Lock()
+	if !p.done {
+		p.held[i] = release
+		p.mu.Unlock()
+		return
+	}
+	p.mu.Unlock()
+	release()
+}
+
+// finish releases the holds kept but version i's, -1 for none, and
+// returns what releases that one.
+func (p *playHolds) finish(i int) func() {
+	p.mu.Lock()
+	held := p.held
+	p.held, p.done = nil, true
+	p.mu.Unlock()
+	kept := func() {}
+	for j, release := range held {
+		if j == i {
+			kept = release
+			continue
+		}
+		release()
+	}
+	return kept
 }
 
 // choose tries the candidates of p for a play, and returns the version
 // chosen. prefer looks for the version that plays at the least cost among
 // those analyzed now, else takes the first that plays; for a user given
 // Play local files first, among the local files while one plays (see
-// pick).
+// pick). A version that holds one of its source's connections takes it
+// before it is read: one whose source has none free is passed over, as an
+// unreadable one is, and the next tried. The version chosen keeps its
+// hold until result.release; the others' end as the play chose.
 func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened accounts.ID, request playbackInfoRequest,
-	c candidates, prefer bool) chosen {
-	result := chosen{unreadable: map[int]bool{}}
+	c candidates, prefer bool) (result chosen) {
+	result = chosen{unreadable: map[int]bool{}}
+	held := &playHolds{held: map[int]func(){}}
+	defer func() {
+		i := -1
+		if result.decided != nil {
+			i = result.decided.index
+		}
+		result.release = held.finish(i)
+	}()
 	c = h.tryable(p, c)
 	at := openedIndex(opened, p.versions)
 	allowed := h.Accounts.Conversions(user)
@@ -180,6 +237,31 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 			}
 		}
 		var analysis media.Analysis
+		if !analyze {
+			var known bool
+			if analysis, known = h.Playback.Analyzed(detached.Context(), version.ID); !known {
+				outcomes.note(n, TryNotAnalyzed, nil)
+				return tried{n: n}
+			}
+		}
+		// A version that holds one of its source's connections takes it
+		// before its analysis, which joins it, and keeps it while it may be
+		// chosen.
+		release, err := h.Playback.Hold(playback.ForUser(detached.Context(), user.ID), version)
+		if err != nil {
+			if detached.Context().Err() != nil {
+				return tried{n: n}
+			}
+			h.Logger.Info("A version is passed over: its provider's connections are all in use", "addon", version.AddonLog)
+			start.tried(version, err)
+			outcomes.note(n, TryUnreadable, err)
+			return tried{n: n, unreadable: true, limited: true}
+		}
+		defer func() {
+			if release != nil {
+				release()
+			}
+		}()
 		// The subtitle files inside a torrent are listed by its version's
 		// first play, before its other streams: the tracks the app names
 		// were those of the version without them, as its page showed it,
@@ -187,7 +269,6 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 		// tracks now, and the user's preferences choose instead.
 		files := len(h.Playback.TorrentSubtitles(detached.Context(), version))
 		if analyze {
-			var err error
 			if analysis, err = h.Playback.Analyze(detached.Context(), version); err != nil {
 				if detached.Context().Err() != nil {
 					// The play is decided, or gave up: it waits no more.
@@ -202,12 +283,6 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 					outcomes.note(n, TryUnreadable, err)
 				}
 				return tried{n: n, unreadable: true, unstarted: unstarted}
-			}
-		} else {
-			var known bool
-			if analysis, known = h.Playback.Analyzed(detached.Context(), version.ID); !known {
-				outcomes.note(n, TryNotAnalyzed, nil)
-				return tried{n: n}
 			}
 		}
 		listed := len(h.Playback.TorrentSubtitles(detached.Context(), version)) != files
@@ -231,6 +306,8 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 			return tried{n: n}
 		}
 		outcomes.note(n, TryPlays, nil)
+		held.keep(i, release)
+		release = nil
 		return tried{n: n, decided: d, plays: true, cost: playCostOf(request, d.analysis.Bitrate, d.decision),
 			languages: languagesPlayed(p.tracks, d.source.MediaStreams, d.decision)}
 	}
@@ -319,6 +396,7 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 				result.unreadable[c.order[t.n]] = true
 			}
 			result.unstarted = result.unstarted || t.unstarted
+			result.limited = result.limited || t.limited
 			if t.plays {
 				// A version that plays after others stayed silent is not
 				// held up for them again: they had their patience.
@@ -372,7 +450,11 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 	// None of those analyzed now plays: the others are tried only when
 	// they were analyzed before.
 	for n := attempted; n < len(c.order); n++ {
-		if t := try(n, false); t.plays {
+		t := try(n, false)
+		if t.limited {
+			result.limited, result.unreadable[c.order[n]] = true, true
+		}
+		if t.plays {
 			result.decided = &t.decided
 			break
 		}

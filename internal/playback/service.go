@@ -191,6 +191,9 @@ type Service struct {
 	// received counts the bytes the versions' sources send, nil when
 	// nothing is counted (see CountReceived).
 	received *bandwidth.Meters
+	// paused tells whether every device of a user playing an item paused
+	// it (see PausedWhen).
+	paused atomic.Pointer[func(user, item accounts.ID) bool]
 	// analyzed is told each version analyzed (see OnAnalyzed).
 	analyzed atomic.Pointer[func(version library.Version)]
 	// fills read the subtitle tracks awaited into the source cache (see
@@ -363,10 +366,11 @@ func (s *Service) storedLocation(version library.Version) (source.Location, bool
 // locationOf is where a version's bytes are, with the size its addon
 // announced and the one its analysis found, analyzed, 0 when unknown: the
 // source cache refuses another file at the first byte, once the addon's
-// sizes prove right, or as soon as the file was analyzed.
+// sizes prove right, or as soon as the file was analyzed. A version that
+// holds one of its source's connections (see Hold) is read over one.
 func locationOf(version library.Version, analyzed int64) source.Location {
 	return source.Location{URL: version.URL, Headers: version.RequestHeaders(), Confined: version.Confined, Size: version.Size,
-		Announcer: announcerOf(version), Analyzed: analyzed}
+		Announcer: announcerOf(version), Analyzed: analyzed, OneConnection: version.HoldsConnection}
 }
 
 // announcerOf names, for the source cache's record of whose sizes prove
@@ -947,7 +951,7 @@ func (s *Service) analyze(ctx context.Context, version library.Version, probe fu
 		}()
 		var analysis media.Analysis
 		var err error
-		if version.HoldsConnection {
+		if replay(version) {
 			err = notPlaylist(probing, src)
 		}
 		reading, prober := probing, s.ffprobe()
@@ -1015,7 +1019,7 @@ func (s *Service) analyze(ctx context.Context, version library.Version, probe fu
 		}
 		// A replay's MPEG-TS file, read from an IPTV archive that tells not
 		// its length, lasts as long as its programme.
-		if analysis.Duration <= 0 && version.HoldsConnection && version.Runtime > 0 && transportStream(analysis) {
+		if analysis.Duration <= 0 && replay(version) && version.Runtime > 0 && transportStream(analysis) {
 			analysis.Duration = version.Runtime
 		}
 		return s.keepAnalysis(ctx, version, analysis, started), nil

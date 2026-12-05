@@ -877,8 +877,57 @@ func (s *Service) vodStreams(ctx context.Context, source accounts.ID, id string)
 // of ids the source's copies of other libraries' titles, in one more (see
 // copiesAhead). A movie whose container only its details asked again
 // would tell, and the other identifiers, are left out, for Streams to
-// answer one by one.
+// answer one by one. Each stream is marked as Streams marks it (see
+// holdConnections).
 func (s *Service) StreamsAhead(ctx context.Context, source accounts.ID, ids []string) (map[string][]stremio.Stream, error) {
+	result, err := s.streamsAhead(ctx, source, ids)
+	if err == nil {
+		err = s.holdConnections(ctx, source, slices.Collect(maps.Values(result))...)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// holdConnections marks the streams of lists, a source's movies and
+// episodes, as taking one of its connections while they play when the
+// source is an Xtream account with a connection limit: they count with
+// its channels and replays (see stremio.Stream.HoldsConnection).
+func (s *Service) holdConnections(ctx context.Context, source accounts.ID, lists ...[]stremio.Stream) error {
+	if !slices.ContainsFunc(lists, func(l []stremio.Stream) bool { return len(l) > 0 }) {
+		return nil
+	}
+	var limited bool
+	if known, ok := s.limited.Load(source); ok {
+		limited = known.(bool)
+	} else {
+		err := s.db.QueryRow(ctx, `SELECT a.kind = $2 AND coalesce(i.max_connections, 0) > 0 FROM iptv_sources i JOIN addons a ON a.id = i.addon_id
+			WHERE i.addon_id = $1`, source, addons.KindXtream).Scan(&limited)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// A download stored meanwhile tells what is current.
+		if known, loaded := s.limited.LoadOrStore(source, limited); loaded {
+			limited = known.(bool)
+		}
+	}
+	if !limited {
+		return nil
+	}
+	for _, l := range lists {
+		for i := range l {
+			l[i].HoldsConnection = true
+		}
+	}
+	return nil
+}
+
+// streamsAhead is StreamsAhead, its streams not marked.
+func (s *Service) streamsAhead(ctx context.Context, source accounts.ID, ids []string) (map[string][]stremio.Stream, error) {
 	result := map[string][]stremio.Stream{}
 	if err := s.copiesAhead(ctx, source, ids, result); err != nil {
 		return nil, err

@@ -126,12 +126,14 @@ A stream that is an HLS master playlist holds several variants, such as 720p and
 
 #### Connection limits
 
-An Xtream account tells at its login how many streams it plays at once, and Polyfin keeps within that number. When every connection is taken, opening a channel:
+An Xtream account tells at its login how many streams it plays at once, and Polyfin keeps within that number. Its channels count, and so do its past programmes (see [Replay](iptv-replay.md#connection-limits)) and its movies and episodes, the source's own and its copies of other libraries' titles (see [Movies and series](iptv-movies-and-series.md#playback)). When every connection is taken, opening a channel, a programme, a movie or an episode:
 
 1. closes a stream no one watches any more;
-2. else closes the user's own oldest stream;
-3. else, when other users' channels take every connection, is refused at once. The app says it could not play.
+2. else closes the user's own oldest channel, or their oldest movie, episode or programme that they paused on every device playing it;
+3. else, when other users' streams take every connection, is refused at once. The app says it could not play.
 
+- **Another user's streams:** never closed while in use. A movie another user paused stays open, as their channel does.
+- **A movie closed:** its reads from the provider stop at once. Its app's player fails when it goes on; playing it again takes a connection anew.
 - **Streams being closed:** a stream being closed, as when its 20 seconds end, counts until its connection is closed. A channel opening meanwhile waits for it, a second at most.
 - **Refusals right after a close:** the provider's refusal is tried again every second for 5 seconds, as providers count a connection a little while after it closed.
 

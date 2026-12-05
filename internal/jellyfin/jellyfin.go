@@ -436,6 +436,9 @@ func New(options Options) *Handler {
 		// Subtitle tracks are read into the source cache while no app
 		// plays, as next episodes are preloaded.
 		options.Playback.IdleWhen(func() bool { return len(h.sessions.All()) == 0 })
+		// A user's own paused movie may be closed for their next stream
+		// of its provider (see playback.Service.Hold).
+		options.Playback.PausedWhen(h.sessions.Paused)
 	}
 	options.RemuxDB.OnDescribed(func(versions []library.Version) {
 		for _, version := range versions {

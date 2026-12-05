@@ -511,17 +511,6 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		h.browseError(w, r, err)
 		return
 	}
-	// A replay takes one of its provider's connections from now, as a
-	// channel does when it plays: with none free, no stream suits.
-	for _, version := range p.versions {
-		release, err := h.Playback.Hold(playback.ForUser(r.Context(), user.ID), version)
-		if err != nil {
-			h.Logger.Info("A replay could not play: its provider's connections are all in use", "addon", version.AddonLog)
-			h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedLimit)
-			return
-		}
-		defer release()
-	}
 	// A torrent's first analysis waits for its pieces, longer than apps
 	// wait for a first byte: while one may be waited for, the answer is
 	// kept going with spaces before its JSON (see patientWriter), and
@@ -630,7 +619,10 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	modes()
 	c := plan(p.versions)
 	choice := h.choose(r, user, p, opened, request, c, prefer)
-	unstarted := choice.unstarted || p.unstarted
+	// The version chosen keeps the connection it holds of its source, if
+	// any, until the answer is sent, and then for its play (see choose).
+	defer func() { choice.release() }()
+	unstarted, full := choice.unstarted || p.unstarted, choice.limited
 	// A play that stopped waiting for a torrent does not wait for it again.
 	if choice.decided == nil && !complete && !choice.late && r.Context().Err() == nil {
 		versions, err := h.Library.Versions(r.Context(), user, item.ID)
@@ -649,7 +641,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		modes()
 		c = plan(p.versions)
 		choice = h.choose(r, user, p, opened, request, c, prefer)
-		unstarted = unstarted || choice.unstarted
+		unstarted, full = unstarted || choice.unstarted, full || choice.limited
 	}
 	// The app's time limit nears: it is answered before it gives up, while
 	// the torrents go on starting and their analyses on being read, which
@@ -668,6 +660,13 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 			// as media no app plays.
 			h.Logger.Info("No version plays now: a torrent version could not start, see System › Health", "item", item.ID)
 			h.refusePlay(w, r, user, item, "RateLimitExceeded", plays.FailedNoStream)
+			return
+		}
+		if full {
+			// A version of a source whose connections were all in use was
+			// passed over, and none other plays.
+			h.Logger.Info("No version plays now: a version's provider has all its connections in use", "item", item.ID)
+			h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedLimit)
 			return
 		}
 		h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedNoStream)
@@ -1684,6 +1683,9 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	if !h.admitPlay(w, r, user, grant.Device) {
 		return
 	}
+	// The connection a counted file holds is the user's, which their next
+	// stream may close once they paused it (see playback.Service.Hold).
+	r = r.WithContext(playback.ForUser(r.Context(), user.ID))
 	item, err := h.played(r.Context(), user, opened)
 	if err != nil {
 		// An item without media sources is a request Jellyfin cannot

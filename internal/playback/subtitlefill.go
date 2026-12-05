@@ -184,10 +184,12 @@ func (s *Service) FillSubtitles(version library.Version, analysis media.Analysis
 
 // queueFill queues the fill of a version, asked now, unless it was given
 // up lately. A torrent's file is never filled: only playbacks join its
-// swarm. A full queue drops the version asked the longest ago.
+// swarm; nor is a file that holds one of its source's connections (see
+// Hold), which only its play reads. A full queue drops the version asked
+// the longest ago.
 func (s *Service) queueFill(version library.Version, analysis media.Analysis) {
 	f := &s.fills
-	if version.Torrent != nil {
+	if version.Torrent != nil || version.HoldsConnection {
 		return
 	}
 	if _, given := f.unfilled.Get(version.ID); given {

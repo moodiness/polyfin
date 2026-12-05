@@ -1089,3 +1089,21 @@ func TestExpiredLinksAreRenewedOnce(t *testing.T) {
 		t.Errorf("images kept: %v", manifest)
 	}
 }
+
+// A file counted against its provider's connections gets no images, which
+// would read it whole through one of them, and says why.
+func TestCountedFilesGetNoImages(t *testing.T) {
+	t.Parallel()
+	ts := newTestService(t, "")
+	logged := &logLines{}
+	ts.Logger = slog.New(slog.NewTextHandler(logged, nil))
+	counted := testVersion
+	counted.ID, counted.HoldsConnection = accounts.ID{24}, true
+	ts.Queue(counted, "Counted", accounts.ID{7})
+	ts.mu.Lock()
+	queued := len(ts.jobs)
+	ts.mu.Unlock()
+	if lines := logged.all(); queued != 0 || len(lines) != 1 || !strings.Contains(lines[0], SkippedConnection) {
+		t.Errorf("%d queued, logged %q", queued, lines)
+	}
+}

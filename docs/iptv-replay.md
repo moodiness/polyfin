@@ -93,9 +93,9 @@ A programme plays as a movie's file does: analyzed, then played as it is, repack
 A programme takes one of the account's connections while it plays.
 
 - It holds it from `PlaybackInfo`, through the analysis and the stream or FFmpeg's reads, until 20 seconds after its last request.
-- The requests of the same play share it.
-- It counts with the channels played, under the account's [connection limit](live-tv.md#connection-limits).
-- A programme playing is never closed for another stream.
+- The requests of the same play share it, and the file is read over one connection to the provider.
+- It counts with the channels, movies and episodes played, under the account's [connection limit](live-tv.md#connection-limits).
+- A programme playing is never closed for another stream. One its user paused on every device playing it may be closed for that user's next stream of the account.
 - When the limit refuses it, the programme does not start. `PlaybackInfo` says no stream suits, and a request for its file is refused (503).
 
 **Compared with Jellyfin**

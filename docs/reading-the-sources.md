@@ -33,6 +33,7 @@ This costs a few source requests, even for titles never played: about 1 to 3 MiB
 - A title waiting or being listed is not queued again. One whose versions are still kept (**Keep version lists for (minutes)**) asks nothing.
 - All is background work: paced per addon, behind what users open, pausing after a rate refusal (see [How Polyfin paces addons](addons.md#how-polyfin-paces-addons)).
 - Torrent versions are left out while no playback runs their torrent. Only a playback joins a swarm, and its first play analyzes it (see [How a torrent starts](torrents.md#how-a-torrent-starts)). Opening the page neither reads nor logs it.
+- The movies and episodes of an Xtream account with a connection limit are left out too: reading one takes one of the account's connections, which only a play does (see [Movies and series](iptv-movies-and-series.md#playback)).
 
 The other home rows ask each stream addon within bounds of its own. Every user of a shared addon shares them; a user's own addon has its own.
 
@@ -138,7 +139,7 @@ Preloading reads ahead each user's next episodes, so they start from disk, even 
 
 - **When:** every 15 minutes, from 2 minutes after start, while nothing plays in **Home › Now playing**.
 - **Whose:** the first 5 Next Up series, latest first, of users who played or started an episode in 14 days.
-- **Which version:** the one Play would pick, under the user's parental control, hidden titles, [version order](versions.md#version-order) and quality group. Never a torrent, or a version that failed lately.
+- **Which version:** the one Play would pick, under the user's parental control, hidden titles, [version order](versions.md#version-order) and quality group. Never a torrent, a file of an Xtream account with a connection limit, or a version that failed lately.
 - **Addons asked:** only for an episode whose versions are not known, or whose version known cannot be read, its link having expired. Otherwise a pass picks from the versions known, an expired list's too, as Play does, so passes do not ask the addons for the same episodes again every 15 minutes.
 - **Addons with nothing for it:** an addon that answered the episode with nothing to play, notices alone included, such as the summary of an addon that gathers other addons whose filters left every stream out, is not asked again for an hour, then 2, 4, 8 and 16 hours after each further such answer, 24 hours at most: 5 times the first day at most, then once a day. Notices alone keep no list, so every pass asked again before. Opening or playing the episode starts the waits again (see [Title pages](versions.md#title-pages)).
 - **How much:** the first 128 MiB and last 4 MiB (where many files keep their index), or the whole file. Per pass, at most a quarter of **Disk space for files being read (GB)**, so played parts stay.

@@ -52,6 +52,17 @@ func (c *Cache) connectionsFor(host string) int {
 	return max(1, c.connections)
 }
 
+// connections is how many connections the source's file may be read
+// over from host: one for a file read over one alone (see
+// Location.OneConnection), else as many as the host allows. The source's
+// lock is held.
+func (s *Source) connections(host string) int {
+	if s.origin.OneConnection {
+		return 1
+	}
+	return s.cache.connectionsFor(host)
+}
+
 // limitHost gives a host one connection per file for a while: it asked to
 // slow down, refused a connection more, or served several no faster.
 func (c *Cache) limitHost(host, why string) {

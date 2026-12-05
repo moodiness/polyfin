@@ -110,7 +110,7 @@ An **Xtream Codes account** source takes a **Name**, the **Server address**, a *
 - Headings that lists put between channels are skipped. These are names without a letter or digit, or drawn with a run of three or more decoration characters, such as `##### NAME #####` or `=== NAME ===`.
 - Addresses and logins are stored as manifest addresses are. They are never shown in full, only the server's scheme and host, and never logged.
 - The archive of past programmes a list gives for a channel (catch-up) is read on every download. Its programmes play from Replay (see [Replay](iptv-replay.md)).
-- An Xtream account's connection limit, which its login gives, bounds the channels played at once (see [Connection limits](live-tv.md#connection-limits)).
+- An Xtream account's connection limit, which its login gives, bounds the channels, past programmes, movies and episodes played at once (see [Connection limits](live-tv.md#connection-limits)).
 
 Polyfin paces its requests to a provider's server: its lists, its guide, and the details of a title.
 
@@ -351,7 +351,7 @@ A source behaves as an installed addon with one TV catalog:
 - It is listed, ordered, turned off and removed with the addons.
 - Its catalog is enabled in **Content › Libraries**, where its guide panel is, whatever the number of libraries.
 - Its channels play, record, and follow the **Live TV** permission, quality groups, parental control and allowed hours as any channel (see [Users](users.md) and [Live TV](live-tv.md)).
-- Its streams always reach apps through Polyfin: their addresses hold the account, so no app is sent to them, unless **Send apps to the source** is **Everyone** in **Settings › Playback** (see [Who is sent to the source](playback.md#who-is-sent-to-the-source)). **No one** relays the addons' plays too, administrators' included: a provider account that may only be used from one address then sees only the server's, for every play, at the cost of the server's bandwidth.
+- Its streams always reach apps through Polyfin: their addresses hold the account, so no app is sent to them, unless **Send apps to the source** is **Everyone** in **Settings › Playback** (see [Who is sent to the source](playback.md#who-is-sent-to-the-source)), and even then past programmes and the movies and episodes of an account with a connection limit are relayed (see [Movies and series](iptv-movies-and-series.md#playback)). **No one** relays the addons' plays too, administrators' included: a provider account that may only be used from one address then sees only the server's, for every play, at the cost of the server's bandwidth.
 - **Edit the account** renames it, and changes its address, login or user agent.
 - A new address or user agent is fetched first. What an edit leaves empty, the address, the server, the username or the password, keeps the current one (see [Editing the address or the account](#editing-the-address-or-the-account)).
 

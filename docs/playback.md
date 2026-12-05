@@ -108,7 +108,7 @@ Direct play sends the app to the source's own address. That address can hold wha
 
 | The version comes from | Owners only (default) | Everyone | No one |
 |---|---|---|---|
-| An IPTV source, the server's or a user's own | Never. Polyfin builds these addresses from the account: channels, movies, episodes and past programmes are relayed, for administrators too | Every user | Never |
+| An IPTV source, the server's or a user's own | Never. Polyfin builds these addresses from the account: channels, movies, episodes and past programmes are relayed, for administrators too | Every user, but for past programmes and the movies and episodes of an Xtream account with a connection limit, always relayed so that Polyfin counts their connections (see [Movies and series](iptv-movies-and-series.md#playback)) | Never |
 | An addon of the server, or a `.strm` file of a local folder or network share | An administrator only. Other users get the version relayed | Every user | Never, administrators included |
 | A user's own addon | That user | Every user | Never, that user included |
 

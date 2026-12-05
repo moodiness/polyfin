@@ -247,6 +247,10 @@ type Location struct {
 	// the cache leaves out what it reads of it, which pieces kept on disk
 	// may answer, or which its swarm sent earlier.
 	CountsItself bool
+	// OneConnection marks a file read over one connection, whatever its
+	// host allows: a file that holds one of its provider's connections,
+	// counted as one stream (see playback's Hold).
+	OneConnection bool
 }
 
 // Mirror is another copy of a source's file, where it is and how its link
@@ -893,11 +897,13 @@ type Source struct {
 	// failure is why the source failed, at failedAt; failed is closed
 	// while it is reported, and replaced once it is tried again. unplayed
 	// marks a failure of a source read only by playbacks (see Location's
-	// Playing) that came while none read it.
-	failure  error
-	failedAt time.Time
-	failed   chan struct{}
-	unplayed bool
+	// Playing) that came while none read it; interrupted one that
+	// Interrupt gave, reported until Resume.
+	failure     error
+	failedAt    time.Time
+	failed      chan struct{}
+	unplayed    bool
+	interrupted bool
 	// answeredAt is when the source last answered with content.
 	answeredAt time.Time
 	// attached counts the streaming readers open.
@@ -1296,6 +1302,9 @@ func (s *Source) coolingLocked() bool {
 	if s.failure == nil {
 		return false
 	}
+	if s.interrupted {
+		return true
+	}
 	wait := cooldown
 	if errors.Is(s.failure, ErrSlowDown) {
 		wait = slowCooldown
@@ -1394,7 +1403,7 @@ func (s *Source) store(block int64, data []byte, last bool) error {
 		s.unread[block] = len(data)
 		added = len(data)
 	}
-	if s.failure != nil {
+	if s.failure != nil && !s.interrupted {
 		s.failure, s.failed = nil, make(chan struct{})
 	}
 	if last {
@@ -1530,12 +1539,19 @@ func (s *Source) fail(c *conn, err error) {
 	if s.toMirror(err) {
 		return
 	}
+	s.failLocked(err)
+	s.cache.logger.Debug("A source could not be read", "source", s.id, "error", err)
+}
+
+// failLocked is fail, with no mirror tried. The source's lock is held.
+func (s *Source) failLocked(err error) {
 	s.left = nil
 	if s.failure == nil {
 		close(s.failed)
 	}
 	s.failure, s.failedAt = err, time.Now()
 	s.unplayed = s.origin.Playing != nil && s.joined == 0
+	s.interrupted = false
 	for block, w := range s.wanted {
 		w.err = err
 		delete(s.wanted, block)
@@ -1546,7 +1562,38 @@ func (s *Source) fail(c *conn, err error) {
 	}
 	s.conns = nil
 	s.signal()
-	s.cache.logger.Debug("A source could not be read", "source", s.id, "error", err)
+}
+
+// Interrupt stops reading the source of id, when the cache has it: its
+// connections close, and its readers fail with cause, now and until
+// Resume, as a file whose provider connection another stream took.
+func (c *Cache) Interrupt(id accounts.ID, cause error) {
+	c.mu.Lock()
+	s := c.sources[id]
+	c.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failLocked(cause)
+	s.interrupted = true
+	s.cache.logger.Debug("A source was interrupted", "source", s.id, "error", cause)
+}
+
+// Resume has the source of id read again once Interrupt stopped it.
+func (c *Cache) Resume(id accounts.ID) {
+	c.mu.Lock()
+	s := c.sources[id]
+	c.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.interrupted {
+		s.failure, s.failed, s.interrupted = nil, make(chan struct{}), false
+	}
 }
 
 // toMirror moves the source to its next mirror after its copy failed to

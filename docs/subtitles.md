@@ -32,7 +32,7 @@ When a movie or an episode plays, Polyfin asks the subtitle addons for the versi
 - The title's subtitles are asked too. The version's come first, then the title's others.
 - The video hash is the file's size plus each 8-byte word of its first and last 64 KiB.
 - Polyfin computes it from the bytes a play or an analysis read. Until then, it reads those 128 KiB of a link or a local file once, in the background, for the next play.
-- It never reads a torrent's for the hash, as only a play joins its swarm, nor a replay's, which would take one of its provider's connections. A disc has none.
+- It never reads a torrent's for the hash, as only a play joins its swarm, nor a replay's or a movie's of an Xtream account with a connection limit, which would take one of its provider's connections. A disc has none.
 - The hash is kept for each version for a day.
 - Each addon's answer for a file is kept as its answer for the title is (see [Addons and libraries](addons-and-libraries.md#catalog-limits-and-refresh)). An addon that cannot answer for the file gives the title's subtitles.
 
@@ -68,7 +68,7 @@ Polyfin finds the speech once per version, in the background, at its first play,
 - A version whose source fails is tried again at a play 15 minutes later.
 - The files of local folders get stretches of 3 minutes, without a limit.
 - A version that is not one file, such as a DVD, is not looked at.
-- A replay is not looked at, as it would hold one of its provider's connections.
+- A replay, or a movie or an episode of an Xtream account with a connection limit, is not looked at, as it would hold one of its provider's connections.
 - A torrent version is not looked at: its stretches would download from the swarm beside the playback (see [Torrents](torrents.md#only-while-playing)). Its addon subtitles come as they are.
 
 An addon's file is read for at most 300 MB:
@@ -305,7 +305,7 @@ A track held back is listed, but shows nothing when picked. Once a playback of i
   - All such reads take at most the disk space a day, and stop for a version once they fetched twice its part, as when the cache removes it faster than it is read.
 - **Complete only:** a track is offered only once read whole. One that cannot be read waits for a [repackaging](#tracks-offered-after-repackaging).
 - **Hosts that refuse:** a host answering `509`, its bandwidth quota spent, gets no such read for 24 hours. One answering `429`, `502`, `503` or `504` gets none for an hour. Other failures are tried again 1, 2 and 4 hours later, then left for a day.
-- **Which files:** addon and IPTV files, and those of [local folders and network shares](local-folders.md) read one range at a time, which are then copied into the cache within the same bounds. Torrents are never read this way.
+- **Which files:** addon and IPTV files, and those of [local folders and network shares](local-folders.md) read one range at a time, which are then copied into the cache within the same bounds. Torrents are never read this way, nor the movies and episodes of an Xtream account with a connection limit, which would take one of its connections.
 - **Not kept across restarts:** the versions waiting, the bytes read today, what each version fetched and the hosts held. After a restart, the next playback asks again and the bounds start over.
 - **Logs:** at Info, `Subtitle tracks inside a version are offered as files once a play has them read into the source cache while nothing plays`, `Subtitle tracks read into the source cache are offered as files`, `A host answered that its bandwidth quota is spent`, and `Subtitle tracks inside a version are not read into the source cache` once given up.
 
