@@ -63,6 +63,14 @@ So a member's app cannot tell who is an administrator, what another user's limit
 
 API details: [Other users](jellyfin-api.md#other-users-for-apps).
 
+### Signed-in devices
+
+**Devices** on a user's page lists each device the user signed in from with a Jellyfin app once, however many times the app signed in there. Most apps keep one sign-in. Some sign in several times at once from the same device and use each of those sign-ins: each keeps working, so the app does not keep asking to sign in. A new sign-in from a device ends its sign-ins more than a minute old, as Jellyfin ends a device's earlier sign-ins, and a device keeps 8 sign-ins at most.
+
+The device's session, remote control, SyncPlay group, playback and the name an administrator gave it belong to the device, whichever of its sign-ins the app uses. Signing the device out ends all its sign-ins, and so do changing the user's password from another device, disabling the account and **Sign out of all devices**.
+
+API details: [Signing in again from a device](jellyfin-api.md#signing-in-again-from-a-device-for-apps).
+
 ### Deleting a user
 
 **Delete user**, in the "…" menu of a user's band, deletes the account with its devices, sessions and everything kept for it. It asks first. Deleting the user from a Jellyfin app does the same.
