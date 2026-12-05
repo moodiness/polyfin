@@ -353,10 +353,10 @@ func (h *Handler) prepareTitle(ctx context.Context, from *http.Request, user acc
 
 // prepareVersions queues a preparation of key that analyzes versions in
 // turn (see analyzeInTurn), unless the first of them is analyzed already.
-// Those that recently failed are left out, and so is a torrent version
-// whose torrent no playback runs: only a playback reads it (see
-// playback.ErrTorrentIdle), so a preparation would analyze nothing and be
-// made again at each trigger.
+// Those that recently failed are left out, and so are those only a play
+// reads (see playedOnly): a torrent version whose torrent no playback
+// runs, which a preparation would analyze nothing of and make again at
+// each trigger, and a file that holds one of its source's connections.
 func (h *Handler) prepareVersions(ctx context.Context, key preparationKey, versions []library.Version) {
 	h.prepareVersionsThen(ctx, key, versions, nil)
 }
@@ -396,11 +396,11 @@ func preparedOrder(settings accounts.Settings, versions []library.Version, opene
 }
 
 // preparable is versions without those a preparation leaves out: those
-// that recently failed, and the torrents no playback runs (see
+// that recently failed, and those only a play reads (see
 // prepareVersions).
 func (h *Handler) preparable(versions []library.Version) []library.Version {
 	return slices.DeleteFunc(slices.Clone(versions), func(v library.Version) bool {
-		return h.Playback.Failed(v.ID) || h.idleTorrent(v)
+		return h.Playback.Failed(v.ID) || h.playedOnly(v)
 	})
 }
 
@@ -511,8 +511,8 @@ func (h *Handler) prepareNearTheEnd(user accounts.User, device accounts.ID, item
 		if len(versions) == 0 {
 			return false
 		}
-		if h.idleTorrent(versions[0]) {
-			// Read once played, its torrent joined.
+		if h.playedOnly(versions[0]) {
+			// Read once played, its torrent joined or its connection taken.
 			return true
 		}
 		h.analyzeAhead(ctx, versions[0])
@@ -540,10 +540,12 @@ func episodeAfter(episodes []library.Item, current accounts.ID) (library.Item, b
 	return episodes[regular[i+1]], true
 }
 
-// idleTorrent reports whether a version is a torrent's file that no
-// playback reads now.
-func (h *Handler) idleTorrent(version library.Version) bool {
-	return version.Torrent != nil && !h.Playback.TorrentRunning(version.Torrent.InfoHash)
+// playedOnly reports whether only a play reads a version now: a torrent's
+// file that no playback reads (see playback.ErrTorrentIdle), or a file
+// that holds one of its source's connections, which a preparation would
+// take behind the user's back (see playback.Service.Hold).
+func (h *Handler) playedOnly(version library.Version) bool {
+	return version.HoldsConnection || version.Torrent != nil && !h.Playback.TorrentRunning(version.Torrent.InfoHash)
 }
 
 // analyzeAhead does before a play asks what the first play of a version

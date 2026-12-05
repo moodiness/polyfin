@@ -69,6 +69,10 @@ type Stream struct {
 	// file does, rather than a file the folder holds; it plays as an
 	// addon's link does.
 	Remote bool `json:"-"`
+	// HoldsConnection is Polyfin's, never an addon's: set for a movie's
+	// or an episode's file of an IPTV account with a connection limit,
+	// which takes one of the account's connections while it plays.
+	HoldsConnection bool `json:"-"`
 }
 
 // StreamBehavior holds hints about how a stream is played.

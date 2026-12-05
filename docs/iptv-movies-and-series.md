@@ -54,8 +54,16 @@ Movies and series are ordinary titles in apps: details, search, latest, genres, 
 Each movie or episode has one version: the provider's file. For Xtream, it is `/movie/…` or `/series/…` with its container. With **Group copies of a title as versions**, a title has one version per entry of the provider's list (see [Versions of the same title](#versions-of-the-same-title)).
 
 - The version is labelled with the quality its name gives (4K, FHD, HD, SD), for quality groups.
-- It plays, converts, downloads, and takes thumbnails and subtitles as any title's (see [Playback](playback.md) and [Transcoding](transcoding.md)).
+- It plays, converts, downloads, and takes thumbnails and subtitles as any title's (see [Playback](playback.md) and [Transcoding](transcoding.md)), but for what a connection limit leaves out (below).
 - It reaches apps through Polyfin, never from the provider's address, which holds the account (see [Who is sent to the source](playback.md#who-is-sent-to-the-source)).
+
+**Connections.** On an Xtream account with a connection limit, a movie or an episode takes one of the account's connections while it plays. It counts with the channels and past programmes played, under the account's [connection limit](live-tv.md#connection-limits).
+
+- **How long:** from `PlaybackInfo`, through the analysis and the file's requests (direct play, repackaging, conversion), until 20 seconds after its last request. The requests of the same play share it, and the file is read over one connection to the provider, where other files may take up to 3.
+- **No connection free:** the version is passed over, and the title's next version is tried, as for a version that cannot be read. A version passed over is not offered in that answer. When no other version plays, the app is told no stream suits.
+- **Read by its plays alone:** such a file gets no scrubbing thumbnails nor chapter images, and is never read in the background: neither prepared when its title opens, nor preloaded as a next episode, nor its subtitle tracks read into the cache, nor its picture subtitles read into text, nor its video hash read for subtitle addons. Each would take a connection while nobody plays it.
+- **Always relayed:** with **Send apps to the source** set to **Everyone**, such a file is relayed all the same. Once an app is sent to the provider, Polyfin no longer sees the play: it could not tell when the connection ends, nor how many the app's player opens. A relayed play costs the server the file's bitrate twice, downloaded then uploaded: for a 1080p movie at 8 Mbit/s, 3.6 GB each way an hour. With the default, **Owners only**, IPTV files are always relayed.
+- **Accounts without a limit,** and M3U playlists, count no movie or episode.
 
 An MPEG-TS file has no index to cut it by its keyframes. This also holds for addons' MPEG-TS files.
 
@@ -139,7 +147,7 @@ An MPEG-TS file has no index to cut it by its keyframes. This also holds for add
   - When either side gives no air date, the numbers alone decide.
   - Titles are not compared: providers name episodes in their own language, or tag them.
   - A shift within a season released all on one day is not caught.
-- **Connections:** a copy plays as the source's own movies and episodes do. Like them, it is not counted against the account's connection limit, which counts channels and replays (see [Connection limits](live-tv.md#connection-limits)). When the provider refuses it because every connection is in use, it fails as any version that does not answer: a play that picks no version goes on with the title's next one (see [Versions and analysis](playback.md#versions-and-analysis)). On an account of one or two connections, place the source after the other sources in the version order, or leave the option off.
+- **Connections:** a copy counts against the account's connection limit as the source's own movies and episodes do (see [Playback](#playback)). When every connection is in use, the copy steps aside and the title's next version plays; the user is told no stream suits only when no other version plays. On an account of one or two connections, place the source after the other sources in the version order, so that a copy plays when the others do not.
 
 **Who gets them:** the users the source is used by (**Used by**), with each user's rules, as for the source's own titles: a user under parental control or blocking genres gets them from the server's sources only, and a member's own source gives them to that member only. Users the source is not used by never see them, nor are details asked for them.
 

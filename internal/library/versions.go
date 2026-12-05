@@ -82,7 +82,8 @@ type Version struct {
 	Audio   *AudioSource
 	// HoldsConnection marks a stream that takes one of its source's
 	// connections while it plays, as a channel's stream does: a replay
-	// programme's, from an IPTV provider's archive.
+	// programme's, from an IPTV provider's archive, and a movie's or an
+	// episode's of an Xtream account with a connection limit.
 	HoldsConnection bool
 	// NotWebReady is the addon's hint that a web player cannot play the
 	// stream from its address (see stremio.StreamBehavior.NotWebReady):
@@ -856,7 +857,7 @@ func (s *Service) renew(ctx context.Context, old Version, kept bool) (Version, e
 	}
 	t := target{item: old.Item, metaType: old.Origin.Type, id: old.Origin.ID, runtime: old.Runtime}
 	t.season, t.episode = old.torrentEpisode()
-	if old.HoldsConnection {
+	if _, replay := iptv.ReplayChannel(old.Origin.ID); replay {
 		t.kind = KindReplay
 	}
 	if own(addon) {
@@ -960,8 +961,10 @@ func newVersion(t target, source streamSource, stream stremio.Stream) Version {
 		Cached:     stream.Data.Service.Cached,
 		Seeders: cmp.Or(int(stream.Data.Torrent.Seeders), LabelSeeders(stream.Name, stream.Title, stream.Description,
 			stream.BehaviorHints.Filename)),
-		// A replay holds one of its provider's connections, as a channel does.
-		HoldsConnection: t.kind == KindReplay,
+		// A replay holds one of its provider's connections, as a channel
+		// does, and so does a movie's or an episode's file its IPTV source
+		// counts against the account's connections.
+		HoldsConnection: t.kind == KindReplay || stream.HoldsConnection,
 		NotWebReady:     stream.BehaviorHints.NotWebReady,
 	}
 	version.Labels.Releases = ReleaseKinds([]string{t.name, t.videoName}, stream.Name, stream.Title, stream.Description, stream.BehaviorHints.Filename)

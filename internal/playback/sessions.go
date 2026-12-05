@@ -157,6 +157,23 @@ func (s *Sessions) Playing(device accounts.ID) (NowPlaying, bool) {
 	return result, true
 }
 
+// Paused reports whether a user plays an item on a device, and paused it
+// on every device that plays it, as last reported.
+func (s *Sessions) Paused(user, item accounts.ID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	paused := false
+	for _, playing := range s.devices {
+		if playing.User == user && playing.Item == item {
+			if !playing.Paused {
+				return false
+			}
+			paused = true
+		}
+	}
+	return paused
+}
+
 // All returns what every device plays, by device, as last reported.
 func (s *Sessions) All() map[accounts.ID]NowPlaying {
 	s.mu.Lock()

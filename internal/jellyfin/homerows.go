@@ -161,10 +161,10 @@ func (h *Handler) listVersions(row context.Context, user accounts.User, title ac
 // version is version: its analysis, unless it was analyzed, then the
 // bytes of the segment its play starts at, where the user stopped, within
 // what the user's first segments may read ahead (see warmAhead). A
-// version that recently failed, or a torrent's that no playback runs, is
-// left as prepareVersions leaves it.
+// version that recently failed, or one only a play reads, is left as
+// prepareVersions leaves it.
 func (h *Handler) prepareRowTitle(user accounts.User, title accounts.ID, version library.Version) {
-	if h.Playback.Failed(version.ID) || h.idleTorrent(version) {
+	if h.Playback.Failed(version.ID) || h.playedOnly(version) {
 		return
 	}
 	h.prepare(preparationKey{user: user.ID, title: title, version: version.ID}, func(ctx context.Context) bool {

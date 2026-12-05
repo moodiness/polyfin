@@ -158,3 +158,22 @@ func TestFirstSegmentsReadAheadStayWithinABudget(t *testing.T) {
 		t.Error("an hour later: declined")
 	}
 }
+
+// A file counted against its provider's connections is not prepared ahead
+// of a play: reading it would take one of them while nobody plays it.
+func TestPreparationsLeaveCountedFilesToTheirPlays(t *testing.T) {
+	t.Parallel()
+	probe := newTurnProbe(t)
+	p := playingOn(t, newProbingServer(t, 10, probe.path))
+	t.Cleanup(func() { p.settle(t) })
+	before := probe.runs()
+	versions := fresh(p, 4)
+	for i := range versions {
+		versions[i].HoldsConnection = true
+	}
+	p.handler.prepareVersions(t.Context(), preparationKey{user: p.user.ID, title: versions[0].ID, version: versions[0].ID}, versions)
+	p.settle(t)
+	if runs := probe.runs() - before; runs != 0 {
+		t.Errorf("%d analyses of counted files", runs)
+	}
+}

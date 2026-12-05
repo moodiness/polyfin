@@ -51,6 +51,9 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, attachment b
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	// The connection a counted file holds is the user's (see
+	// playback.Service.Hold).
+	r = r.WithContext(playback.ForUser(r.Context(), user.ID))
 	// Like Jellyfin's download policy, refused before anything is looked
 	// up, whatever the credentials.
 	if !h.Accounts.MayDownload(user) {

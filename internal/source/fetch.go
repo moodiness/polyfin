@@ -165,7 +165,7 @@ func (s *Source) spawn() {
 		return
 	}
 	host := s.host()
-	if len(s.conns) >= s.cache.connectionsFor(host) || !s.cache.roomFor(host) {
+	if len(s.conns) >= s.connections(host) || !s.cache.roomFor(host) {
 		return
 	}
 	for _, o := range s.conns {
@@ -349,7 +349,7 @@ func (s *Source) assign(c *conn) (target int64, ok, reconnect, done bool) {
 	if c.dropped {
 		return 0, false, false, true
 	}
-	if len(s.conns) > 1 && len(s.conns) > s.cache.connectionsFor(c.host) && !s.nearest(c) {
+	if len(s.conns) > 1 && len(s.conns) > s.connections(c.host) && !s.nearest(c) {
 		// The host was found to want one connection per file: the
 		// connection nearest the readers stays.
 		s.removeConn(c)

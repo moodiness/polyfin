@@ -148,6 +148,25 @@ func TestFilesAreReadOverSeveralConnections(t *testing.T) {
 	}
 }
 
+// A file read over one connection alone, as one counted against its
+// provider's connections, never opens a second, from a host that would
+// serve it over several (see TestFilesAreReadOverSeveralConnections).
+func TestFilesReadOverOneConnectionOpenNoOther(t *testing.T) {
+	t.Parallel()
+	host := &paced{data: randomData(32 * blockSize), rate: 16 << 20, delay: 20 * time.Millisecond}
+	server := httptest.NewServer(host)
+	t.Cleanup(server.Close)
+	cache := newCache(t, 1<<30)
+	s := cache.Open(accounts.ID{1}, Location{URL: server.URL + "/file", OneConnection: true}, nil)
+	defer s.Release()
+	if got := streamAll(t, s, 0); !bytes.Equal(got, host.data) {
+		t.Fatal("content differs")
+	}
+	if peak := host.peak.Load(); peak != 1 {
+		t.Errorf("%d connections at most, want 1", peak)
+	}
+}
+
 // A host refusing a connection more, or asking to slow down, is read over
 // one connection per file from then on: the refusal fails nothing.
 func TestHostsRefusingConnectionsAreReadOverOne(t *testing.T) {

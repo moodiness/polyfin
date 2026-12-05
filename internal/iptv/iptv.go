@@ -81,6 +81,10 @@ type Service struct {
 	settings func() accounts.Settings
 	now      func() time.Time
 	flight   singleflight.Group
+	// limited tells, by source, whether its movies and episodes count
+	// against its connections, as its last download or a read of it
+	// told (see holdConnections).
+	limited sync.Map
 	// changed is told when a source's line-up changed (see OnChange).
 	changed func(ctx context.Context, source accounts.ID)
 	// retry is told of a channel whose streams an administrator asked to
@@ -1185,15 +1189,32 @@ const streamOrder = `(s.sort IS NULL), s.sort, s.rank, s.key`
 // others, and those found dead or silent are left out until their backoff
 // ends (see hidden). A replay's stream is its programme's address in the
 // provider's archive (see ReplayID). A CopyID lists the source's copies of
-// another library's title (see copies.go).
+// another library's title (see copies.go). A movie's or an episode's
+// stream, its own or a copy, is marked as holding one of the account's
+// connections when it has a limit (see holdConnections).
 func (s *Service) Streams(ctx context.Context, source accounts.ID, id string) ([]stremio.Stream, error) {
+	var vod []stremio.Stream
+	var err error
 	if key, ok := strings.CutPrefix(id, prefix(source)); ok && playsAsVOD(key) {
-		return s.vodStreams(ctx, source, key)
+		vod, err = s.vodStreams(ctx, source, key)
 	} else if ok && strings.HasPrefix(key, replayKey) {
 		return s.replayStreams(ctx, source, key)
 	} else if wanted, ok := parseCopyID(id); ok {
-		return s.copyStreams(ctx, source, wanted)
+		vod, err = s.copyStreams(ctx, source, wanted)
+	} else {
+		return s.channelStreams(ctx, source, id)
 	}
+	if err == nil {
+		err = s.holdConnections(ctx, source, vod)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return vod, nil
+}
+
+// channelStreams is Streams of a channel.
+func (s *Service) channelStreams(ctx context.Context, source accounts.ID, id string) ([]stremio.Stream, error) {
 	meta, err := s.Meta(ctx, source, id)
 	if errors.Is(err, stremio.ErrNotFound) {
 		return nil, nil

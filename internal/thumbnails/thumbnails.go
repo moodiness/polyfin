@@ -84,6 +84,9 @@ const (
 	SkippedTurnedOff = "the settings turn thumbnails and chapter images off"
 	SkippedDisc      = "a disc, not one file"
 	SkippedRecording = "a recording or a Replay programme"
+	// SkippedConnection: a file that takes one of its provider's
+	// connections while it is read, which only its play reads.
+	SkippedConnection = "a file counted against its provider's connections"
 )
 
 // ErrTurnedOff reports images asked for while the settings turn
@@ -278,10 +281,15 @@ func (s *Service) Close() {
 // already waiting, or of a paused host, is not queued; neither is one
 // when the queue is full. A torrent's file gets the thumbnails its plays
 // brought into the source cache alone: during the play, then once after
-// it, never read from its swarm.
+// it, never read from its swarm. A file counted against its provider's
+// connections gets none: reading it whole would take one of them.
 func (s *Service) Queue(version library.Version, title string, device accounts.ID) {
 	if !s.on() {
 		s.Skip(version, title, SkippedTurnedOff)
+		return
+	}
+	if version.HoldsConnection {
+		s.Skip(version, title, SkippedConnection)
 		return
 	}
 	if s.resting(version) {
