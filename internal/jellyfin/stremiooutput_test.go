@@ -981,3 +981,26 @@ func TestStremioClientInstallsAndPlays(t *testing.T) {
 	}
 	t.Logf("%s played 4 s of the stream: %s", first, strings.TrimSpace(string(out)))
 }
+
+func TestStremioDescriptionElidesBeforeAVowel(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ language, user, want string }{
+		{"fr", "admin", "en direct d’admin sur Home,"},
+		{"fr", "Élodie", "en direct d’Élodie sur Home,"},
+		{"fr", "Ángel", "en direct d’Ángel sur Home,"},
+		{"fr", "Hugo", "en direct d’Hugo sur Home,"},
+		{"fr", "Yves", "en direct d’Yves sur Home,"},
+		{"fr", "Yann", "en direct de Yann sur Home,"},
+		{"fr", "Marie", "en direct de Marie sur Home,"},
+		{"fr", "8mile", "en direct de 8mile sur Home,"},
+		{"it", "Ilaria", "in diretta d’Ilaria su Home,"},
+		{"it", "Iacopo", "in diretta di Iacopo su Home,"},
+		{"it", "admin", "in diretta di admin su Home,"},
+		{"it", "Hugo", "in diretta di Hugo su Home,"},
+		{"es", "admin", "en vivo de admin en Home,"},
+	} {
+		if got := stremioDescribe(c.language, c.user, "Home"); !strings.Contains(got, c.want) {
+			t.Errorf("%s %s: %q, want %q in it", c.language, c.user, got, c.want)
+		}
+	}
+}

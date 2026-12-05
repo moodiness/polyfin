@@ -147,7 +147,48 @@ var (
 		"I film, le serie TV, le registrazioni e i canali in diretta di %s su %s, riprodotti da Polyfin.",
 		"Os filmes, séries, gravações e canais de TV ao vivo de %s em %s, reproduzidos pelo Polyfin.",
 	}
+	// stremioDescriptionElided is stremioDescription for a user whose name
+	// starts with a vowel sound, where French and Italian write d’ rather
+	// than de and di.
+	stremioDescriptionElided = i18n.Text{
+		"The movies, series, recordings and Live TV channels %s has on %s, played from Polyfin.",
+		"Les films, séries, enregistrements et chaînes de TV en direct d’%s sur %s, lus depuis Polyfin.",
+		"Die Filme, Serien, Aufnahmen und Live-TV-Sender von %s auf %s, abgespielt über Polyfin.",
+		"Las películas, series, grabaciones y canales de televisión en vivo de %s en %s, reproducidos desde Polyfin.",
+		"I film, le serie TV, le registrazioni e i canali in diretta d’%s su %s, riprodotti da Polyfin.",
+		"Os filmes, séries, gravações e canais de TV ao vivo de %s em %s, reproduzidos pelo Polyfin.",
+	}
 )
+
+// stremioDescribe is the description of the addon of user on server, in
+// language. French writes d’ rather than de before a name that starts
+// with a vowel, whatever its accent, with an h, taken as mute (d’Hélène),
+// or with a y a consonant follows (d’Yves, but de Yann); Italian writes
+// d’ rather than di before an i a consonant follows (d’Ilaria, but di
+// Anna), where it usually elides.
+func stremioDescribe(language, user, server string) string {
+	name := []rune(foldName(user))
+	letter := func(i int) rune {
+		if i < len(name) {
+			return name[i]
+		}
+		return 0
+	}
+	vowel := func(r rune) bool { return r != 0 && strings.ContainsRune("aeiouæøœ", r) }
+	consonant := func(r rune) bool { return r >= 'a' && r <= 'z' && !vowel(r) && r != 'y' }
+	elided := false
+	switch language {
+	case "fr":
+		elided = vowel(letter(0)) || letter(0) == 'h' || letter(0) == 'y' && consonant(letter(1))
+	case "it":
+		elided = letter(0) == 'i' && consonant(letter(1))
+	}
+	text := stremioDescription
+	if elided {
+		text = stremioDescriptionElided
+	}
+	return fmt.Sprintf(text.In(language), user, server)
+}
 
 // StremioAddon serves the routes of the links for Stremio apps, under
 // /stremio/. Every answer allows any origin, as Stremio's web app loads
@@ -365,7 +406,7 @@ func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 		ID:          h.stremioManifestID(link),
 		Version:     version,
 		Name:        name,
-		Description: fmt.Sprintf(stremioDescription.In(language), user.Name, name),
+		Description: stremioDescribe(language, user.Name, name),
 		Logo:        baseURL(r) + stremioLogo,
 		Types:       described,
 		Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta", Types: described, IDPrefixes: prefixes},
