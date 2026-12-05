@@ -47,6 +47,17 @@ const (
 // sign-in signs out those used longest ago (see SignInDevice).
 const MaxUserDevices = 100
 
+// SignInOverlap is how long the token of a device's sign-in outlives a
+// later sign-in of the device: Jellyfin signs out a device's earlier
+// sign-ins as it signs in again, except those that signed in at the same
+// time, each having missed the others. Some apps sign in several times at
+// once from one device identifier, and use each token they were given.
+const SignInOverlap = time.Minute
+
+// MaxDeviceSignIns bounds the tokens a device holds: a sign-in past it
+// retires the oldest, however recent.
+const MaxDeviceSignIns = 8
+
 // ErrInvalidDevice reports a sign-in from a device that passes a bound
 // (see DeviceInfo.Bounded).
 var ErrInvalidDevice = errors.New("invalid device")
@@ -100,7 +111,8 @@ func (c Capabilities) Bounded() bool {
 	return true
 }
 
-// Device is a Jellyfin app signed in as a user. Each holds one access token.
+// Device is a Jellyfin app signed in as a user: it holds the access tokens
+// of its sign-ins that overlapped (see SignInDevice), one most of the time.
 type Device struct {
 	ID     ID
 	UserID ID
@@ -133,10 +145,15 @@ func scanDevice(row pgx.Row, extra ...any) (Device, error) {
 	return device, nil
 }
 
-// SignInDevice issues an access token for a user on a device. Signing in
-// again from the same device replaces the previous token, as Jellyfin does,
-// and resets the capabilities the app reported. The device identifiers an
-// account signed in from are kept after their devices sign out, so that
+// SignInDevice issues an access token for a user on a device. The device
+// keeps its row, and the tokens of its sign-ins of the last SignInOverlap,
+// MaxDeviceSignIns with this one at most: its older tokens stop working, as
+// Jellyfin signs out a device's earlier sign-ins, and an app that signs in
+// several times at once keeps each token. A sign-in that keeps no earlier
+// token starts the device anew, and resets the capabilities the app
+// reported. A sign-in through the identity provider and one without keep
+// no token of each other (see DeviceInfo.Provider). The device identifiers
+// an account signed in from are kept after their devices sign out, so that
 // the device comes back Unfamiliar when the account never used it, unless
 // it is the account's first. Admin sessions opened with a token of the
 // device identifier, whoever's, end (see CreateDeviceAdminSession).
@@ -150,28 +167,50 @@ func (s *Store) SignInDevice(ctx context.Context, user ID, info DeviceInfo) (str
 	if !info.Bounded() {
 		return "", Device{}, ErrInvalidDevice
 	}
-	// The device's previous token, if any, stops working.
+	// The device's tokens retired, if any, stop working.
 	defer s.forgetSignIns()
 	token, hash := newToken()
+	now := s.now()
 	var device Device
 	var signedOut []SignedOutDevice
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// The device's row is held from here to the commit: its sign-ins
+		// follow one another, each seeing the tokens of those before. The
+		// row keeps its provider, which this sign-in compares with its own.
+		var inserted bool
 		var err error
 		device, err = scanDevice(tx.QueryRow(ctx, `INSERT INTO devices AS d
-				(user_id, token_hash, device_id, device_name, client, client_version, remote_address, provider)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+				(user_id, device_id, device_name, client, client_version, remote_address, provider)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			ON CONFLICT (user_id, device_id) DO UPDATE SET
-				token_hash = excluded.token_hash,
 				device_name = excluded.device_name,
 				client = excluded.client,
 				client_version = excluded.client_version,
 				remote_address = excluded.remote_address,
-				capabilities = '{}',
-				provider = excluded.provider,
 				last_activity_at = greatest(d.last_activity_at, now())
-			RETURNING `+deviceColumns,
-			user, hash, info.DeviceID, info.DeviceName, info.Client, info.ClientVersion, info.RemoteAddress, info.Provider))
+			RETURNING `+deviceColumns+", d.xmax = 0",
+			user, info.DeviceID, info.DeviceName, info.Client, info.ClientVersion, info.RemoteAddress, info.Provider), &inserted)
 		if err != nil {
+			return err
+		}
+		if !inserted {
+			var kept int
+			if err := tx.QueryRow(ctx, `WITH kept AS (
+					SELECT token_hash FROM device_tokens WHERE device = $1 AND $2::boolean AND created_at > $3
+					ORDER BY created_at DESC, token_hash LIMIT $4),
+				retired AS (DELETE FROM device_tokens WHERE device = $1 AND token_hash NOT IN (SELECT token_hash FROM kept))
+				SELECT count(*) FROM kept`,
+				device.ID, device.Provider == info.Provider, now.Add(-SignInOverlap), MaxDeviceSignIns-1).Scan(&kept); err != nil {
+				return err
+			}
+			if kept == 0 {
+				if device, err = scanDevice(tx.QueryRow(ctx, "UPDATE devices d SET capabilities = '{}', provider = $2 WHERE d.id = $1 RETURNING "+deviceColumns,
+					device.ID, info.Provider)); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO device_tokens (token_hash, device, created_at) VALUES ($1, $2, $3)", hash, device.ID, now); err != nil {
 			return err
 		}
 		// The user's sign-ins wait for one another from here to their
@@ -233,8 +272,8 @@ func (s *Store) DeviceByToken(ctx context.Context, token, remoteAddress string) 
 	if !ok {
 		generation := s.signIns.current()
 		device, err := scanDevice(s.db.QueryRow(ctx, "SELECT "+deviceColumns+", "+qualifiedUserColumns("u")+`
-			FROM devices d JOIN users u ON u.id = d.user_id
-			WHERE d.token_hash = $1 AND NOT u.is_disabled`, []byte(hash)), entry.user.fields()...)
+			FROM device_tokens t JOIN devices d ON d.id = t.device JOIN users u ON u.id = d.user_id
+			WHERE t.token_hash = $1 AND NOT u.is_disabled`, []byte(hash)), entry.user.fields()...)
 		if err != nil {
 			return Device{}, User{}, err
 		}
@@ -396,9 +435,11 @@ func (b *backs) forget(device ID) {
 	b.take(device)
 }
 
-// SignOutDevice revokes an access token, as its app signs out.
+// SignOutDevice signs out the device of an access token, as its app signs
+// out: every token of the device stops working.
 func (s *Store) SignOutDevice(ctx context.Context, token string) error {
-	devices, err := deletedDevices(s.db.Query(ctx, "DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.token_hash = $1 RETURNING "+signedOutColumns,
+	devices, err := deletedDevices(s.db.Query(ctx, `DELETE FROM devices d USING users u, device_tokens t
+		WHERE u.id = d.user_id AND d.id = t.device AND t.token_hash = $1 RETURNING `+signedOutColumns,
 		hashToken(token)))
 	s.forgetSignIns()
 	if err == nil {

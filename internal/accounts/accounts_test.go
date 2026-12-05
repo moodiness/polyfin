@@ -393,7 +393,10 @@ func TestTheLastEnabledAdministratorIsProtected(t *testing.T) {
 	}
 }
 
-func TestSigningInAgainFromADeviceReplacesOnlyItsToken(t *testing.T) {
+// A device signing in again keeps the tokens of its sign-ins of a moment
+// before, and retires older ones; those of its user's other devices and of
+// other users stay. The device keeps its identity throughout.
+func TestSigningInAgainFromADeviceRetiresOnlyItsOlderTokens(t *testing.T) {
 	t.Parallel()
 	store := newStore(t)
 	ctx := t.Context()
@@ -407,21 +410,29 @@ func TestSigningInAgainFromADeviceReplacesOnlyItsToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	if signedIn(ctx, store, first) {
-		t.Error("the previous token of the device still works")
+	if !signedIn(ctx, store, first) || !signedIn(ctx, store, second) {
+		t.Error("a token of the device's sign-ins of a moment ago is refused")
 	}
-	if !signedIn(ctx, store, second) || !signedIn(ctx, store, phone) || !signedIn(ctx, store, bobOnTV) {
+	ageSignIns(t, store)
+	third, thirdDevice, err := store.SignInDevice(ctx, alice.ID, device("tv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if signedIn(ctx, store, first) || signedIn(ctx, store, second) {
+		t.Error("an older token of the device still works")
+	}
+	if !signedIn(ctx, store, third) || !signedIn(ctx, store, phone) || !signedIn(ctx, store, bobOnTV) {
 		t.Error("a token of another device or user was revoked")
 	}
-	if firstDevice.ID != secondDevice.ID {
+	if firstDevice.ID != secondDevice.ID || firstDevice.ID != thirdDevice.ID {
 		t.Error("the device lost its identity on a new sign-in")
 	}
 	// Apps may send the token in any letter case.
-	if !signedIn(ctx, store, strings.ToUpper(second)) {
+	if !signedIn(ctx, store, strings.ToUpper(third)) {
 		t.Error("an upper-case token was refused")
 	}
-	if err := store.SignOutDevice(ctx, second); err != nil || signedIn(ctx, store, second) {
+	if err := store.SignOutDevice(ctx, third); err != nil || signedIn(ctx, store, third) {
 		t.Errorf("sign-out kept the token (%v)", err)
 	}
 }

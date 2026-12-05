@@ -187,8 +187,8 @@ func TestAUserPastTheBoundIsBroughtToItAtTheirNextSignIn(t *testing.T) {
 	store.OnSignOut(limited(SignedOutLimit, func(devices []ID) { told = append(told, devices...) }))
 	alice := mustCreate(t, store, NewUser{Name: "alice", Password: "correct horse"})
 	const before = MaxUserDevices + 50
-	if _, err := store.db.Exec(ctx, `INSERT INTO devices (user_id, token_hash, device_id, device_name, client, client_version, remote_address, last_activity_at)
-		SELECT $1, sha256(convert_to('old-' || n, 'UTF8')), 'old-' || n, 'TV', 'Test', '1.0', '192.0.2.1', now() - n * interval '1 minute'
+	if _, err := store.db.Exec(ctx, `INSERT INTO devices (user_id, device_id, device_name, client, client_version, remote_address, last_activity_at)
+		SELECT $1, 'old-' || n, 'TV', 'Test', '1.0', '192.0.2.1', now() - n * interval '1 minute'
 		FROM generate_series(1, $2::int) n`, alice.ID, before); err != nil {
 		t.Fatal(err)
 	}
