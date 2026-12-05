@@ -748,7 +748,14 @@ func (s *Service) loadWhere(ctx context.Context, condition string, args ...any) 
 // loadRows returns the records query reads with args, as the id, key and
 // data of items, in its order.
 func (s *Service) loadRows(ctx context.Context, query string, args ...any) ([]record, error) {
-	rows, err := s.db.Query(ctx, query, args...)
+	return loadRowsOf(ctx, s.db, query, args...)
+}
+
+// loadRowsOf is loadRows read through q, such as a transaction.
+func loadRowsOf(ctx context.Context, q interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}, query string, args ...any) ([]record, error) {
+	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

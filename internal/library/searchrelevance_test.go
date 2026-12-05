@@ -3,8 +3,10 @@ package library
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -590,4 +592,131 @@ func TestAKeptTitleTheAddonsFoundShowsOnce(t *testing.T) {
 		!slices.Equal(slices.Sorted(slices.Values(got[3:])), []string{"Lantern Isle", "Lantern Reef"}) {
 		t.Errorf("found %v", got)
 	}
+}
+
+// A search that finds no kept title holding its words as typed finds
+// those holding them nearly, misspelt by a letter, or two for a long
+// word, and those its words name once the article it starts with is left
+// out, in any of six languages. A search that finds kept titles as typed
+// lists no near miss, nor does it once the article is left out, and an
+// addon's title holding the words as typed ranks before a kept near miss.
+func TestKeptTitlesFoundMisspeltOrWithoutTheirArticle(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	var metas []stremio.Meta
+	for i, name := range []string{"Lantern Bay", "Lantern Cove", "Quillborne Station", "Amber Road", "Velmor Harbor", "Velmar Road"} {
+		metas = append(metas, stremio.Meta{ID: fmt.Sprintf("tt%07d", 901+i), Type: "movie", Name: name})
+	}
+	e.install(addons.Shared(), &fakeAddon{
+		manifest: stremio.Manifest{ID: "shelf", Name: "Shelf", Version: "1", Types: []string{"movie"}, Resources: []stremio.Resource{{Name: "catalog"}},
+			Catalogs: []stremio.Catalog{{Type: "movie", ID: "shelf", Name: "Shelf"}}},
+		catalogs: map[string][]stremio.Meta{"movie/shelf": metas},
+	})
+	e.children(e.member, "Shelf", 0, 20)
+	for term, want := range map[string][]string{
+		"lantren bay":       {"Lantern Bay"},
+		"lanern":            {"Lantern Bay", "Lantern Cove"},
+		"quilborme station": {"Quillborne Station"},
+		"abmer road":        {"Amber Road"},
+		"amxer":             {"Amber Road"},
+		"velmar":            {"Velmar Road"},
+		"the velmor harbor": {"Velmor Harbor"},
+		"les velmor harbor": {"Velmor Harbor"},
+		"die velmor harbor": {"Velmor Harbor"},
+		"los velmor harbor": {"Velmor Harbor"},
+		"gli velmor harbor": {"Velmor Harbor"},
+		"uma velmor harbor": {"Velmor Harbor"},
+		"l’velmor":          {"Velmor Harbor"},
+		"the velmar":        {"Velmar Road"},
+		"the velmor harbro": {"Velmor Harbor"},
+		"the":               nil,
+		"lantren cave":      nil,
+	} {
+		if got := slices.Sorted(slices.Values(searchNames(e, e.member, term))); !slices.Equal(got, want) {
+			t.Errorf("search %q: %v, want %v", term, got, want)
+		}
+	}
+	finder := searchAddon("finder", "Finder", false, "Lantren Bay Tales")
+	e.install(addons.Shared(), finder)
+	if got, want := searchNames(e, e.member, "lantren bay"), []string{"Lantren Bay Tales", "Lantern Bay"}; !slices.Equal(got, want) {
+		t.Errorf("search with an addon: %v, want %v", got, want)
+	}
+}
+
+// The patterns of a misspelt word find every name holding a word near it
+// (see near), alone, at the start of the name or after a space.
+func TestNearPatternsFindEveryNearMiss(t *testing.T) {
+	t.Parallel()
+	for _, word := range []string{"amber", "velmor", "lantern", "harborage", "quillborne"} {
+		var alternatives []string
+		for _, pattern := range nearPatterns(word) {
+			alternatives = append(alternatives, likeRegexp(pattern))
+		}
+		like := regexp.MustCompile(`^(?:` + strings.Join(alternatives, "|") + `)$`)
+		for _, miss := range misspellings(word, 2) {
+			if !near(word, miss) {
+				continue
+			}
+			for _, name := range []string{miss, "a " + miss + " b"} {
+				if !like.MatchString(name) {
+					t.Errorf("%q: no pattern finds %q", word, name)
+				}
+			}
+		}
+	}
+}
+
+// likeRegexp is the regular expression of a LIKE pattern, as escaped by
+// likeEscaper.
+func likeRegexp(pattern string) string {
+	var b strings.Builder
+	escaped := false
+	for _, r := range pattern {
+		switch {
+		case escaped:
+			b.WriteString(regexp.QuoteMeta(string(r)))
+			escaped = false
+		case r == '\\':
+			escaped = true
+		case r == '%':
+			b.WriteString(".*")
+		case r == '_':
+			b.WriteString(".")
+		default:
+			b.WriteString(regexp.QuoteMeta(string(r)))
+		}
+	}
+	return b.String()
+}
+
+// misspellings are the words edits letters added, left out, changed, or
+// swapped with the next make of word, among x, y and its first letter: a
+// pattern matches a misspelling whatever the letters added or changed.
+func misspellings(word string, edits int) []string {
+	letters := []rune{'x', 'y', []rune(word)[0]}
+	words := map[string]bool{word: true}
+	for range edits {
+		for w := range maps.Clone(words) {
+			r := []rune(w)
+			for i := 0; i <= len(r); i++ {
+				for _, l := range letters {
+					words[string(slices.Insert(slices.Clone(r), i, l))] = true
+					if i < len(r) {
+						changed := slices.Clone(r)
+						changed[i] = l
+						words[string(changed)] = true
+					}
+				}
+				if i < len(r) {
+					words[string(slices.Delete(slices.Clone(r), i, i+1))] = true
+				}
+				if i+1 < len(r) {
+					swapped := slices.Clone(r)
+					swapped[i], swapped[i+1] = swapped[i+1], swapped[i]
+					words[string(swapped)] = true
+				}
+			}
+		}
+	}
+	return slices.Collect(maps.Keys(words))
 }

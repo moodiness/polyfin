@@ -350,7 +350,7 @@ Polyfin checks that a description is the title's:
 
 #### Searches
 
-A search reads the first page of the search catalogs, as Stremio apps do. Those are the catalogs that take the `search` property and require no other. Meanwhile, it looks among the movies and shows Polyfin keeps (see [Titles Polyfin keeps](#titles-polyfin-keeps)). It lists up to 100 titles, ranked by how their name matches the search (see [Order of results](#order-of-results)).
+A search reads the first page of the search catalogs, as Stremio apps do. Those are the catalogs that take the `search` property and require no other. Meanwhile, it looks among the movies and shows Polyfin keeps (see [Titles Polyfin keeps](#titles-polyfin-keeps)). It lists up to 100 titles, each once (see [Each title once](#each-title-once)), ranked by how their name matches the search (see [Order of results](#order-of-results)).
 
 | Step | Time |
 |---|---|
@@ -390,18 +390,30 @@ A search ranks what it found by how each name matches the words typed, whichever
 - **Music:** music addons' results are ranked the same way, with the music of the artist or album searched right after the names that are the search (see [Searching music](music.md#searching-music)).
 - **Limits:** a compound typed as one word doesn't find its parts, such as "velmorbay" for "Velmor-Bay". A word of Thai, Lao, Khmer or Burmese, written without spaces too, isn't found within a name, only at its start.
 
+##### Each title once
+
+A search lists each movie or show once, however many sources found it: your addons' search catalogs, local folders, IPTV sources and the titles Polyfin keeps. A title of an IPTV source or a local folder shows beside an addon's copy unless it is the same item: its files play by its own identifier only. The search of `/Items?searchTerm=`, search hints and the search of Polyfin's own Stremio addon all list it so.
+
+- **The same title:** two results are one title when they are the same item, share an IMDb identifier, or share a TMDB or TheTVDB identifier and are of the same kind.
+- **Kept apart:** results that share no identifier stay apart, even of the same name and year, such as one known by IMDb only and the other by TMDB only: each plays the versions of the stream addons that take its own identifiers, and two titles may share a name and a year.
+- **The copy listed:** the one of the source first in [the order of sources](addons.md#the-order-of-sources). The titles Polyfin keeps count as one more source, last. The title ranks as the copy whose name matches the search best.
+- **What plays:** the title listed is that copy's item, with its identifier. Opening or playing it asks every stream addon for versions as for any title, by its identifier or another the addon takes (see [Identifiers addons accept](addons.md#identifiers-addons-accept)), whichever catalog found it. The copies left out share one of its identifiers.
+
 ##### Titles Polyfin keeps
 
 A search also finds the movies and shows Polyfin keeps from the catalogs of your addons, as libraries, home rows and earlier searches listed them, for any user. It asks no addon for them.
 
 - **What it finds:** a title of a catalog that has no search, such as a "Popular" catalog you browsed, or one that a slow addon's search would find. A title no one listed yet is not found this way.
 - **Words:** the names that hold every word of the search of 3 characters or more, without regard to letter case, the search read both as typed and with full-width letters as letters, so that "9½" finds "9½ Velmor". A search without such a word, such as "up" or "Q7", finds the names with a word starting with it: "Q7" finds "Agent Q7". A search without any letter or digit, such as "!!!", finds no kept title. Accents count here: "ete a velmor" doesn't find "Été à Velmor" this way.
+- **Misspelt words:** when no kept title holds the words as typed, the search reads the kept titles once more, and finds the names holding each word of 5 letters or more nearly, as [Order of results](#order-of-results) tells: "lantren bay" finds "Lantern Bay", and "quilborme" finds "Quillborne". Shorter words still count only as typed. A word of 5 letters misspelt in its middle letter, such as "amxer" for "Amber", is found only at the start of a name or after a space.
+- **Articles:** that second read also leaves out the article the search starts with, so "the velmor harbor" finds "Velmor Harbor". The articles are those of English (the, a, an), French (le, la, les, l', un, une, des), German (der, die, das, ein, eine), Spanish (el, la, los, las, un, una, unos, unas), Italian (il, lo, la, i, gli, le, l', un, uno, una, un') and Portuguese (o, a, os, as, um, uma, uns, umas).
+- **Only when none is found:** a search that finds kept titles as typed lists no near miss and costs no second read. A word some name holds as typed is a word, and its near misses are mostly other words, such as "Velmor" for "velmar". So once the article is left out, a name holding the words as typed leaves the near misses out too: "the velmar" finds "Velmar Road" only. A title found nearly ranks after every name holding the words as typed, at rank 4 or 5 of [Order of results](#order-of-results), and one found only once an article such as l' is left out, last.
 - **Left out:** a kept title whose name holds no word of the search, such as "Training" for "rain", "Heart" for "art" or "Mother" for "other". The share search of a share link keeps one holding a word of 5 characters or more within a longer one, as compounds are written in German, Dutch or the Nordic languages: "krieg" finds "Velmorkrieg" there, last (see [Making a link](invite-and-share-links.md#making-a-link)).
 - **Which ones:** the title named as the search is always read. Past 1,000 names holding its words, such as for "the", only 1,000 of them are read. Among those read, the names starting with the search come first, then those with the most words starting as the search's do, then those listed last.
-- **Once:** a title shows once: the same title, or one with the same IMDb identifier, or the same TMDB or TheTVDB identifier of the same kind, whether an addon's search found it too, as it shows then, or Polyfin keeps two copies of it. Two copies sharing no identifier, such as one known by IMDb only and the other by TMDB only, show twice, as when two addons find them.
+- **Once:** a title shows once, whether an addon's search found it too, as it shows then, or Polyfin keeps two copies of it (see [Each title once](#each-title-once)).
 - **Its place:** within a rank, after the titles the addons' searches found.
 - **Timing:** it answers at once, as one more source last in the order. When it finds titles, the search waits 3 seconds at most for the sources before it, as for any source that answered: a slow addon then holds a search 3 seconds at most, not 10. When only the kept titles answered, an addon whose search failed counting for none, the slower addons aren't left out: their answer is kept for the next search.
-- **Bounds:** it reads its titles within half a second, or finds none. It starts no rating or release lookup and waits for none, nor asks again about a release known days ago: those are left to the addons' titles of the same search and to listings.
+- **Bounds:** it reads its titles within half a second, both reads together, the second 150 ms at most, or finds none. It starts no rating or release lookup and waits for none, nor asks again about a release known days ago: those are left to the addons' titles of the same search and to listings.
 - **Who sees what:** parental control, blocked genres, hidden titles, the addons you don't use and **Wait for the digital release** apply, as on any listing, by what is known of a title. A kept title whose rating, genres or release isn't known yet shows once a listing or a description learned it: for a user blocking genres, a kept title shows once its genres are known. Local folders and IPTV sources are left to their own search catalogs, which read the same lists.
 
 <a id="refreshing-a-library-s-descriptions"></a><a id="refreshing-a-librarys-descriptions"></a>

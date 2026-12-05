@@ -59,11 +59,7 @@ type searchTerm struct {
 	words   []string
 	scripts []*unicode.RangeTable
 	// nearable tells, for each of words, whether a name may hold it
-	// nearly (see near): a word of minNearWord letters or more, but in
-	// Han, Kana or Hangul, where a character is often a word of its own
-	// and a Hangul syllable folds to two or three letters (see
-	// iptv.Fold), and in Thai, Lao, Khmer or Burmese, whose vowel and tone
-	// marks folding leaves out: a character apart there is another word.
+	// nearly (see nearable).
 	nearable []bool
 }
 
@@ -77,9 +73,7 @@ func newSearchTerm(term string) searchTerm {
 	}
 	t.nearable = make([]bool, len(t.words))
 	for i, word := range t.words {
-		t.nearable[i] = utf8.RuneCountInString(word) >= minNearWord && !strings.ContainsFunc(word, func(r rune) bool {
-			return unspaced(r) || unicode.In(r, unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar)
-		})
+		t.nearable[i] = nearable(word)
 	}
 	return t
 }
@@ -169,12 +163,11 @@ func (t searchTerm) holdsWithin(name string) bool {
 func (t searchTerm) wordsMatch(name string) match {
 	nameWords := strings.Fields(name)
 	held, nearly := 0, 0
-	for i, word := range t.words {
-		switch {
-		case strings.ContainsFunc(word, unspaced) && strings.Contains(name, word) ||
-			slices.ContainsFunc(nameWords, func(w string) bool { return strings.HasPrefix(w, word) }):
+	for i := range t.words {
+		switch t.holds(i, name, nameWords) {
+		case matchAllWords:
 			held++
-		case t.nearable[i] && slices.ContainsFunc(nameWords, func(w string) bool { return near(word, w) }):
+		case matchNearWords:
 			nearly++
 		}
 	}
@@ -187,6 +180,52 @@ func (t searchTerm) wordsMatch(name string) match {
 		return matchSomeWords
 	}
 	return matchNone
+}
+
+// holds is how a folded name, of nameWords, holds the word of t at i (see
+// wordsMatch): matchAllWords as typed, matchNearWords nearly, matchNone
+// otherwise.
+func (t searchTerm) holds(i int, name string, nameWords []string) match {
+	word := t.words[i]
+	switch {
+	case strings.ContainsFunc(word, unspaced) && strings.Contains(name, word) ||
+		slices.ContainsFunc(nameWords, func(w string) bool { return strings.HasPrefix(w, word) }):
+		return matchAllWords
+	case t.nearable[i] && slices.ContainsFunc(nameWords, func(w string) bool { return near(word, w) }):
+		return matchNearWords
+	}
+	return matchNone
+}
+
+// holdsNearly reports whether name holds every word of t of minStoredWord
+// characters or more, as typed or nearly (see holds), or, when t has no
+// such word, matches it (see match): the stored titles a search finds
+// once its words held as typed found none (see storedTitles).
+func (t searchTerm) holdsNearly(name string) bool {
+	folded := iptv.FoldName(name)
+	nameWords := strings.Fields(folded)
+	long := false
+	for i, word := range t.words {
+		if utf8.RuneCountInString(word) < minStoredWord {
+			continue
+		}
+		if long = true; t.holds(i, folded, nameWords) == matchNone {
+			return false
+		}
+	}
+	return long || t.matchFolded(folded) != matchNone
+}
+
+// nearable reports whether a name may hold a folded word nearly (see
+// near): a word of minNearWord letters or more, but in Han, Kana or
+// Hangul, where a character is often a word of its own and a Hangul
+// syllable folds to two or three letters (see iptv.Fold), and in Thai,
+// Lao, Khmer or Burmese, whose vowel and tone marks folding leaves out: a
+// character apart there is another word.
+func nearable(word string) bool {
+	return utf8.RuneCountInString(word) >= minNearWord && !strings.ContainsFunc(word, func(r rune) bool {
+		return unspaced(r) || unicode.In(r, unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar)
+	})
 }
 
 // minNearWord is the fewest letters a word of a term has for a name to
