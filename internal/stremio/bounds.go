@@ -232,11 +232,16 @@ func decodeCollection(data json.RawMessage, within *room) *Collection {
 	var listed struct {
 		Items   json.RawMessage `json:"items"`
 		Sources json.RawMessage `json:"sources"`
+		Layout  string          `json:"layout"`
+		ShowAll *bool           `json:"showAll"`
+		Merge   string          `json:"merge"`
+		Shuffle bool            `json:"shuffle"`
 	}
+	// A field of another type is left out, the others kept.
 	_ = json.Unmarshal(data, &listed)
 	within.collections++
 	defer func() { within.collections-- }()
-	collection := &Collection{}
+	collection := &Collection{Layout: listed.Layout, ShowAll: listed.ShowAll, Merge: listed.Merge, Shuffle: listed.Shuffle}
 	collection.Items, _ = decodeList(listed.Items, maxNested, within, decodeItem, nil)
 	collection.Sources, _ = decodeList(listed.Sources, maxNested, within, whole[CollectionSource], nil)
 	return collection

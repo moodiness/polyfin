@@ -363,19 +363,32 @@ func (v Video) DisplayName() string {
 }
 
 // Collection is an entry of a "collection" catalog: it groups catalogs,
-// each optionally narrowed to a genre, or other collections.
+// each optionally narrowed to a genre, or other collections. Its fields
+// are those of the collections protocol: how a supporting app lays out
+// its members and merges its sources too.
 type Collection struct {
 	// Items are collections this one groups, as previews.
 	Items []Meta `json:"items,omitempty"`
 	// Sources are the catalogs this one groups.
 	Sources []CollectionSource `json:"sources,omitempty"`
+	// Layout is "tabs" or "rows", ShowAll false leaves out the tab of
+	// every member.
+	Layout  string `json:"layout,omitempty"`
+	ShowAll *bool  `json:"showAll,omitempty"`
+	// Merge is how the sources' titles follow one another: "sequential",
+	// "interleaved" or "alternating"; Shuffle shuffles each page.
+	Merge   string `json:"merge,omitempty"`
+	Shuffle bool   `json:"shuffle,omitempty"`
 }
 
-// CollectionSource is one catalog of a collection.
+// CollectionSource is one catalog of a collection: of its own addon, or
+// of the addon AddonID names, under Name when set.
 type CollectionSource struct {
 	Type      string `json:"type"`
 	CatalogID string `json:"catalogId"`
 	Genre     string `json:"genre,omitempty"`
+	Name      string `json:"name,omitempty"`
+	AddonID   string `json:"addonId,omitempty"`
 }
 
 // Extras are details some metadata addons add. SeasonPosters holds a

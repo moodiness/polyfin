@@ -6,7 +6,7 @@ This page is for administrators. It covers collections from addons and from user
 
 ### Collections from addons
 
-An addon's collection catalogs become collection libraries. Each collection gathers the catalogs it groups, movies and series together.
+An addon's collection catalogs become collection libraries. Each collection gathers the catalogs it groups, movies and series together. A catalog of another addon that a collection names is left out: Polyfin lists a collection from its own addon's catalogs only.
 
 A collection may also group other collections, such as a genre's movies and series, or a franchise's movies in several sagas:
 

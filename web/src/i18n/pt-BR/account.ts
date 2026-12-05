@@ -918,7 +918,7 @@ const account: typeof en = {
     install: 'Instalar no Stremio',
     nuvioAddress: 'Endereço do complemento para os apps Nuvio',
     nuvioHelp:
-      'Os apps Nuvio instalam este endereço: o mesmo complemento, sem as fileiras de coleções que eles não conseguem abrir.',
+      'Os apps Nuvio instalam este endereço: o mesmo complemento, sem os catálogos de coleções que eles não conseguem abrir.',
     nuvioInstall: 'Instalar no Nuvio',
     collectionsAddress: 'Coleções para os apps Nuvio',
     collectionsHelp:
