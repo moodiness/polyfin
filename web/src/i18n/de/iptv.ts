@@ -176,6 +176,10 @@ const iptv: typeof en = {
       newChannels: 'Neue Kanäle aktivieren',
       newChannelsHelp:
         'Kanäle, die beim erneuten Herunterladen der Liste hinzukommen, werden aktiviert. Wenn aus, kommen sie deaktiviert an, damit du sie prüfen kannst.',
+      newChannelGroups: 'Nur in diesen Gruppen',
+      newChannelGroupsHelp:
+        'Eine Gruppe des Anbieters pro Zeile, höchstens 100. Neue Kanäle und neue Kategorien werden nur aktiviert, wenn ihre Gruppe zu einer davon passt. Groß- und Kleinschreibung und Akzente zählen nicht, und * steht für beliebigen Text, wie in sport* oder *news*. Wenn leer, werden alle neuen Kanäle aktiviert.',
+      newChannelGroupsTooMany: 'Höchstens 100 Gruppen.',
       save: 'Speichern und neu aufbauen',
       saving: 'Wird neu aufgebaut…',
       saved: 'Optionen gespeichert. Die Quelle wurde neu aufgebaut.',

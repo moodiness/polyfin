@@ -170,6 +170,10 @@ const iptv = {
       newChannels: 'Turn on new channels',
       newChannelsHelp:
         'Channels that appear when the list is downloaded again arrive turned on. Off, they arrive turned off for you to review.',
+      newChannelGroups: 'Only in these groups',
+      newChannelGroupsHelp:
+        'One provider group a line, up to 100. New channels, and new categories, arrive turned on only when their group matches one. Case and accents do not count, and * stands for any text, as in sport* or *news*. Empty, every new channel arrives turned on.',
+      newChannelGroupsTooMany: 'At most 100 groups.',
       save: 'Save and rebuild',
       saving: 'Rebuilding…',
       saved: 'Options saved. The source was rebuilt.',

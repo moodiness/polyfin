@@ -1,8 +1,16 @@
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { useId, useState, type ReactNode } from 'react'
 import { useQuery, type QueryKey } from '@tanstack/react-query'
-import { excludedKeysLimit, type IptvOptions, type Preview, type PreviewBy } from '@/api'
+import {
+  excludedKeysLimit,
+  newChannelGroupsLimit,
+  type IptvOptions,
+  type Preview,
+  type PreviewBy,
+} from '@/api'
 import { useSessionUser } from '@/app/session'
+import { FieldRow } from '@/features/settings/parts'
+import WordList from '@/features/settings/WordList'
 import { errorMessage } from '@/format'
 import { useI18n, type Messages } from '@/i18n'
 import {
@@ -92,7 +100,8 @@ export function optionsValid(value: IptvOptions): boolean {
   return (
     (value.liveTv || value.movies || value.series) &&
     value.excluded.length <= excludedKeysLimit &&
-    value.vodExcluded.length <= excludedKeysLimit
+    value.vodExcluded.length <= excludedKeysLimit &&
+    value.newChannelGroups.length <= newChannelGroupsLimit
   )
 }
 
@@ -326,6 +335,23 @@ function OptionsFields({
         saved={saved?.newChannels}
         onChange={(newChannels) => onChange({ newChannels })}
       />
+      {value.newChannels && (
+        <FieldRow
+          anchor="new-channel-groups"
+          label={text.newChannelGroups}
+          help={text.newChannelGroupsHelp}
+          error={
+            value.newChannelGroups.length > newChannelGroupsLimit
+              ? text.newChannelGroupsTooMany
+              : undefined
+          }
+        >
+          <WordList
+            value={value.newChannelGroups}
+            onValue={(newChannelGroups) => onChange({ newChannelGroups })}
+          />
+        </FieldRow>
+      )}
     </div>
   )
 }

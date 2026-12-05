@@ -178,6 +178,10 @@ const iptv: typeof en = {
       newChannels: 'Activer les nouvelles chaînes',
       newChannelsHelp:
         'Les chaînes qui apparaissent quand la liste est téléchargée à nouveau arrivent activées. Sinon, elles arrivent désactivées pour que vous les passiez en revue.',
+      newChannelGroups: 'Seulement dans ces groupes',
+      newChannelGroupsHelp:
+        'Un groupe du fournisseur par ligne, 100 au plus. Les nouvelles chaînes, et les nouvelles catégories, n’arrivent activées que si leur groupe correspond à l’un d’eux. La casse et les accents ne comptent pas, et * remplace n’importe quel texte, comme dans sport* ou *info*. Vide, toutes les nouvelles chaînes arrivent activées.',
+      newChannelGroupsTooMany: '100 groupes au plus.',
       save: 'Enregistrer et reconstruire',
       saving: 'Reconstruction…',
       saved: 'Options enregistrées. La source a été reconstruite.',
