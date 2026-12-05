@@ -188,7 +188,18 @@ The step also shows the [import options](#import-options). For movies and series
 | **Channels** | **One per entry** | One channel per entry, or **Merge quality variants** |
 | **Categories to import** | All included | The groups and countries left out |
 | **Turn on new channels** | On | Whether channels a refresh finds arrive turned on or off |
+| **Only in these groups** | Empty | With **Turn on new channels** on, the provider groups whose new channels and categories arrive turned on. See [New channels by group](#new-channels-by-group). |
 | **Numbering** | **The provider's numbers** | The list's number (`tvg-chno`, or Xtream's `num`). With **In line-up order**, apps number channels by their place. |
+
+### New channels by group
+
+**Only in these groups** lists provider groups, one a line, up to 100. It shows while **Turn on new channels** is on: off, every new channel arrives turned off and every new category turned on, whatever the groups.
+
+- **Empty:** every new channel and every new category arrives turned on.
+- **With groups:** a new channel arrives turned on only when its provider group matches one of the lines. The others arrive turned off, for you to review.
+- **New categories:** a new category arrives turned on when the group of one of its channels matches. With **One per country**, that is any channel of the country.
+- **Matching:** case and accents do not count, and `*` stands for any text. `news` matches a group named News and no other, `sport*` matches Sports HD, and `*kids*` matches UK | Kids.
+- **What is already there:** channels and categories the line-up already holds keep their state. The groups apply from the first download, and to channels that come back after their group is imported again.
 
 ### Categories by country
 
