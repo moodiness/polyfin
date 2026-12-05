@@ -478,7 +478,7 @@ API details: [Playlists for IPTV apps in the admin API](jellyfin-api.md#playlist
 
 ## Programme guide
 
-Without a guide, the programme guide is empty and the channels play all the same, as in Jellyfin without guide data. A guide comes from the addon itself (Native EPG), or from XMLTV files you attach to the catalog.
+Without a guide, the programme guide is empty and the channels play all the same, as in Jellyfin without guide data. A guide comes from the addon itself (Native EPG, or the start times of its listings), or from XMLTV files you attach to the catalog.
 
 ### Native EPG
 
@@ -486,6 +486,22 @@ Addons that publish a guide fill the programme guide. Stremio calls it Native EP
 
 - **Days read:** Polyfin reads the guide a day at a time, from yesterday to 7 days ahead.
 - **Refresh:** a day's guide is read again once it is older than **Refresh catalogs after (minutes)**, in **Settings › Catalogs** (60 by default, 1 to 1,440). Apps never wait: the older guide shows meanwhile, and is kept a day more.
+
+### Programmes from addon listings
+
+Sports and event addons often publish no Native EPG: their TV catalog lists each event as an entry, with its start time. Such an entry gives its channel one programme. It shows wherever Native EPG programmes do: in the guide, in On Now, in the channel's programmes and as what the channel airs now.
+
+- **Which catalogs:** the TV catalogs without Native EPG, those that take no date or whose addon publishes no guide.
+- **The start:** the entry's `released`, or else its `releaseInfo`, read as one of these:
+  - an ISO 8601 time, such as `2026-12-05T19:45:00Z` or `2026-12-05T20:45:00+0100`;
+  - a time of day with a date, the year first or the day first, such as `2026-12-05 19:45`, `05/12/2026 19:45`, `05.12 19h45`, `19:45 05/12` or `2026-12-05 7:45 PM`. A date without a year is the closest one to today. A time with `AM` or `PM` is read on a 12-hour clock;
+  - `LIVE`, alone or as "Live now": the programme starts now, to the minute, while the listing says so.
+- **Time zones:** the time is the server's time zone, unless the text says `UTC` or `GMT`, with or without an offset such as `UTC+1` or `GMT-5`. A time in another named zone, such as `CET` or `EST`, gives no programme. In Docker, the server's time zone is UTC unless the container sets `TZ`, such as `TZ=Europe/Rome`: set it to the zone your event addons write in.
+- **The length:** the entry's `runtime`, such as `105 min` or `1h 45min`. Without one, the programme lasts 2 hours, about a match or an event.
+- **No programme:** none comes of a date alone, a year such as `2026` or `2019-2024`, a time of day without a date, or a start outside the days the guide reads, yesterday to 7 days ahead. Polyfin never makes a programme from a year.
+- **Its name and details:** the entry's name, description, genres and image. The programme keeps its identifier when the event moves, and is listed again at its new time. Entries that share an identifier make one channel, with the first entry's programme.
+- **Refresh:** the programme follows the catalog, read again after **Refresh catalogs after (minutes)**.
+- **Against XMLTV guides:** a channel mapped to an XMLTV guide shows that guide's programmes. The programme of its listing fills a channel without a guide.
 
 ### XMLTV guides
 

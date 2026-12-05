@@ -261,7 +261,10 @@ type GuideQuery struct {
 // channels with that day's programmes. Only the days from yesterday to
 // guideDays ahead are asked for, each day's pages once in a while (see
 // catalogLife). The channels without Native EPG programmes take those of
-// their catalog's XMLTV guide, when it has one (see guidePrograms).
+// their catalog's XMLTV guide, when it has one (see guidePrograms); a
+// channel of a catalog without Native EPG mapped to no XMLTV guide takes
+// the programme its listing gives, kept as a Native EPG one
+// (see listingprogrammes.go).
 //
 // Programmes of XMLTV guides are read from the guide each time and kept as
 // no item: one opened by its identifier is found again from the guide (see
@@ -334,11 +337,14 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 	if latest := today.AddDate(0, 0, guideDays+1); last.After(latest) {
 		last = latest
 	}
-	for _, src := range v.channels {
+	// epg marks the catalogs of v.channels with Native EPG.
+	epg := make([]bool, len(v.channels))
+	for i, src := range v.channels {
 		if !src.addon.addon.Manifest.BehaviorHints.EpgProvider ||
 			!slices.ContainsFunc(src.catalog.Extra, func(extra stremio.Extra) bool { return extra.Name == "date" }) {
 			continue
 		}
+		epg[i] = true
 		for day := first; day.Before(last); day = day.AddDate(0, 0, 1) {
 			dated := src
 			dated.date = day.Format(time.DateOnly)
@@ -385,6 +391,37 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 		})
 	}
 	_ = group.Wait()
+	// The listings of the catalogs without Native EPG that give a start,
+	// within the days the guide reads, as Native EPG programmes are: one
+	// long past, far ahead or misread shows nothing. They fill only the
+	// channels mapped to no XMLTV guide (see listed).
+	now := s.now()
+	daysEnd := last.Truncate(24 * time.Hour)
+	if daysEnd.Before(last) {
+		daysEnd = daysEnd.AddDate(0, 0, 1)
+	}
+	var listings []Item
+	for n, i := range indexes {
+		e := l.entries[i]
+		if e.src < 0 || epg[e.src] {
+			continue
+		}
+		meta := &l.lists[e.src][e.at]
+		video, ok := listingVideo(*meta, now, time.Local)
+		if !ok {
+			continue
+		}
+		channel := &described[n]
+		program, ok := programItem(channel, video, "")
+		if !ok || !program.EndDate.After(first) || !program.StartDate.Before(daysEnd) || seen[program.ID] ||
+			!program.EndDate.After(from) || !program.StartDate.Before(to) || !keep(program) {
+			continue
+		}
+		seen[program.ID] = true
+		listings = append(listings, program)
+		records = append(records, record{ID: program.ID, Key: programKey(channel.StremioID, programmeID(video)), Kind: KindProgram,
+			Parent: &channel.ID, Channel: channel.StremioID, Video: &video, Confined: v.channels[e.src].addon.confined})
+	}
 	// The twins of a listing of each programme once (see livetwins.go):
 	// which of them carries its guide channel's programmes is decided for
 	// the channels a part of the listing reads only.
@@ -405,9 +442,10 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 	}
 	// listed lists the programmes of channels, a part of byStremioID: their
 	// Native EPG programmes, then those of their XMLTV guides, then those of
-	// the channels Polyfin airs. The XMLTV programmes of the channels with
-	// Native EPG programmes, and of twins that leave theirs to another,
-	// are not listed.
+	// their listings for the channels mapped to no XMLTV guide, then those
+	// of the channels Polyfin airs. The XMLTV programmes of the channels
+	// with Native EPG programmes, and of twins that leave theirs to
+	// another, are not listed.
 	listed := func(channels map[string]*Item, guideQuery GuideQuery) ([]Item, error) {
 		var programs []Item
 		for _, program := range natives {
@@ -437,6 +475,23 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 			for _, program := range guided {
 				if !seen[program.ID] {
 					seen[program.ID] = true
+					programs = append(programs, program)
+				}
+			}
+		}
+		if len(listings) > 0 {
+			// A channel mapped to an XMLTV guide shows that guide, whatever
+			// a limited read cut of it: its listing gives it no programme.
+			mapped, _, err := s.guideMappings(ctx, v, channels, skip)
+			if err != nil {
+				return nil, err
+			}
+			for _, program := range listings {
+				channel, ok := channels[program.Channel.StremioID]
+				if !ok {
+					continue
+				}
+				if _, guided := mapped[channel.ID]; !guided {
 					programs = append(programs, program)
 				}
 			}
