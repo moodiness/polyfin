@@ -64,6 +64,7 @@ const fields: Exclude<SmartField, 'group'>[] = [
   'year',
   'released',
   'homeRelease',
+  'added',
   'rating',
   'votes',
   'critics',
@@ -77,6 +78,8 @@ const fields: Exclude<SmartField, 'group'>[] = [
   'service',
   'tag',
   'type',
+  'status',
+  'seasons',
   'rank',
   'state',
   'localFile',
@@ -92,6 +95,7 @@ const sorts: SmartSort[] = [
   'datePlayed',
 ]
 const states = ['unplayed', 'played', 'started', 'favorite', 'watchlist']
+const statuses = ['continuing', 'ended']
 
 /** The kinds of sources a list draws from, in the order the editor shows their catalogs. */
 const sourceKinds: SmartCatalogChoice['source'][] = ['addon', 'folder', 'iptv']
@@ -104,6 +108,8 @@ const describedFields: SmartField[] = [
   'contentRating',
   'person',
   'released',
+  'status',
+  'seasons',
 ]
 
 /** Groups go this deep: the list's own, and groups within it. */
@@ -137,6 +143,12 @@ function newRule(field: Exclude<SmartField, 'group'>): SmartRule {
       return { field, value: 'FR' }
     case 'rank':
       return { field, max: 100 }
+    case 'added':
+      return { field, max: 30 }
+    case 'status':
+      return { field, value: 'continuing' }
+    case 'seasons':
+      return { field, min: 2 }
     case 'runtime':
       return { field, min: 90 }
     case 'votes':
@@ -179,12 +191,17 @@ function complete(rule: SmartRule, depth = 1): boolean {
       return rule.min !== undefined && rule.max !== undefined && rule.min <= rule.max
     case 'homeRelease':
       return Boolean(rule.value) && rule.max !== undefined && rule.max >= 1
+    case 'added':
+      return rule.max !== undefined
+        ? rule.max >= 1
+        : Boolean(rule.from || rule.to) && (!rule.from || !rule.to || rule.from <= rule.to)
     case 'year':
     case 'rating':
     case 'runtime':
     case 'votes':
     case 'critics':
     case 'metacritic':
+    case 'seasons':
       return (
         (rule.min !== undefined || rule.max !== undefined) &&
         (rule.min === undefined || rule.max === undefined || rule.min <= rule.max)
@@ -530,6 +547,8 @@ function Editor({
             {listUses(draft, 'tag') && <Notice>{t.smartLists.tagHelp}</Notice>}
             {listUses(draft, 'localFile') && <Notice>{t.smartLists.localFileHelp}</Notice>}
             {listUses(draft, 'homeRelease') && <Notice>{t.smartLists.homeReleaseHelp}</Notice>}
+            {listUses(draft, 'added') && <Notice>{t.smartLists.addedHelp}</Notice>}
+            {listUses(draft, 'status', 'seasons') && <Notice>{t.smartLists.seriesHelp}</Notice>}
             {listUses(draft, 'state') && <Notice>{t.smartLists.stateHelp}</Notice>}
           </div>
         </Block>
@@ -832,10 +851,12 @@ function RuleEditor({
     case 'runtime':
     case 'votes':
     case 'critics':
-    case 'metacritic': {
+    case 'metacritic':
+    case 'seasons': {
       const step = rule.field === 'rating' ? 0.1 : 1
       // Critics' and Metacritic scores run from 0 to 100.
       const most = rule.field === 'critics' || rule.field === 'metacritic' ? 100 : undefined
+      const least = rule.field === 'seasons' ? 1 : 0
       value = (
         <span className="flex flex-wrap items-center gap-2 text-control text-ink-2">
           <NumberInput
@@ -843,7 +864,7 @@ function RuleEditor({
             aria-label={t.smartLists.from}
             placeholder={t.smartLists.from}
             value={rule.min ?? null}
-            min={0}
+            min={least}
             max={most}
             step={step}
             className="w-[7.5rem]"
@@ -854,13 +875,14 @@ function RuleEditor({
             aria-label={t.smartLists.to}
             placeholder={t.smartLists.to}
             value={rule.max ?? null}
-            min={0}
+            min={least}
             max={most}
             step={step}
             className="w-[7.5rem]"
             onValue={(n) => bound('max', n)}
           />
           {rule.field === 'runtime' && t.smartLists.minutes}
+          {rule.field === 'seasons' && t.smartLists.seasonsUnit}
           {most !== undefined && t.smartLists.outOf100}
         </span>
       )
@@ -930,6 +952,80 @@ function RuleEditor({
           />
           {t.smartLists.days}
         </span>
+      )
+      break
+    case 'added': {
+      // The last days, today included, or between two days, either left empty for no bound: an
+      // emptied number of days stays a rule of the last days.
+      const between = rule.from !== undefined || rule.to !== undefined
+      value = (
+        <span className="flex flex-wrap items-center gap-2 text-control text-ink-2">
+          <Select
+            size="sm"
+            aria-label={t.smartLists.releasedWhen}
+            className="w-[10rem]"
+            value={between ? 'between' : 'last'}
+            onValue={(when) =>
+              onChange(
+                when === 'last'
+                  ? { field: rule.field, not: rule.not, max: 30 }
+                  : { field: rule.field, not: rule.not, from: '', to: '' },
+              )
+            }
+            options={(['last', 'between'] as const).map((v) => ({
+              value: v,
+              label: t.smartLists.addedWithin[v],
+            }))}
+          />
+          {between ? (
+            <>
+              <TextInput
+                size="sm"
+                type="date"
+                aria-label={t.smartLists.from}
+                value={rule.from ?? ''}
+                onValue={(day) => onChange({ ...rule, from: day })}
+                className="w-44"
+              />
+              {t.smartLists.andDay}
+              <TextInput
+                size="sm"
+                type="date"
+                aria-label={t.smartLists.to}
+                value={rule.to ?? ''}
+                onValue={(day) => onChange({ ...rule, to: day })}
+                className="w-44"
+              />
+            </>
+          ) : (
+            <>
+              <NumberInput
+                size="sm"
+                aria-label={t.smartLists.days}
+                value={rule.max ?? null}
+                min={1}
+                max={36500}
+                step={1}
+                className="w-[7.5rem]"
+                onValue={(n) => bound('max', n)}
+              />
+              {t.smartLists.days}
+            </>
+          )}
+        </span>
+      )
+      break
+    }
+    case 'status':
+      value = (
+        <Select
+          size="sm"
+          aria-label={t.smartLists.fields.status}
+          className="w-[12.5rem]"
+          value={rule.value ?? 'continuing'}
+          onValue={(status) => onChange({ ...rule, value: status })}
+          options={statuses.map((v) => ({ value: v, label: t.smartLists.statuses[v] }))}
+        />
       )
       break
     case 'contentRating':

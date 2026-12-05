@@ -277,6 +277,68 @@ func TestHomeReleaseRulesJudgeWhenTitlesAreOutAtHome(t *testing.T) {
 	}
 }
 
+// Date added rules count days in UTC, the last days today included, or
+// between two days; a title without a date added matches neither the
+// rule nor its negation. Status and seasons rules judge series, unknown
+// until described.
+func TestDateAddedStatusAndSeasonsRules(t *testing.T) {
+	t.Parallel()
+	today := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	added := func(day string) Title {
+		at, _ := time.Parse(time.DateOnly, day)
+		return Title{Added: at.Add(11 * time.Hour), Today: today}
+	}
+	last := func(days float64) Rule { return Rule{Field: FieldAdded, Max: new(days)} }
+	between := func(from, to string) Rule { return Rule{Field: FieldAdded, From: from, To: to} }
+	listed := Title{Series: true}
+	ended := Title{Series: true, Described: true, Status: StatusEnded, Seasons: 3}
+	for _, c := range []struct {
+		name  string
+		rule  Rule
+		title Title
+		want  Verdict
+	}{
+		{"added today, last 7 days", last(7), added("2026-12-05"), Yes},
+		{"added 7 days ago, last 7 days", last(7), added("2026-11-28"), Yes},
+		{"added 8 days ago, last 7 days", last(7), added("2026-11-27"), No},
+		{"added 8 days ago, not in the last 7", Rule{Field: FieldAdded, Max: new(7.0), Not: true}, added("2026-11-27"), Yes},
+		{"no date added", last(7), Title{Today: today}, Absent},
+		{"no date added, negated", Rule{Field: FieldAdded, Max: new(7.0), Not: true}, Title{Today: today}, Absent},
+		{"between, on the first day", between("2026-11-01", "2026-11-30"), added("2026-11-01"), Yes},
+		{"between, on the last day", between("2026-11-01", "2026-11-30"), added("2026-11-30"), Yes},
+		{"between, the day after", between("2026-11-01", "2026-11-30"), added("2026-12-01"), No},
+		{"since a day", between("2026-11-01", ""), added("2026-12-05"), Yes},
+		{"until a day", between("", "2026-11-01"), added("2026-11-02"), No},
+		{"continuing, not described", Rule{Field: FieldStatus, Value: StatusContinuing}, listed, Unknown},
+		{"ended", Rule{Field: FieldStatus, Value: StatusEnded}, ended, Yes},
+		{"not continuing, ended", Rule{Field: FieldStatus, Value: StatusContinuing, Not: true}, ended, Yes},
+		{"status of a movie", Rule{Field: FieldStatus, Value: StatusEnded}, Title{Described: true}, Absent},
+		{"status not given", Rule{Field: FieldStatus, Value: StatusEnded}, Title{Series: true, Described: true}, Absent},
+		{"seasons, not described", Rule{Field: FieldSeasons, Min: new(2.0)}, listed, Unknown},
+		{"at least 2 seasons", Rule{Field: FieldSeasons, Min: new(2.0)}, ended, Yes},
+		{"one season", Rule{Field: FieldSeasons, Max: new(1.0)}, ended, No},
+		{"seasons of a movie", Rule{Field: FieldSeasons, Min: new(1.0)}, Title{Described: true}, Absent},
+	} {
+		if got := c.rule.Judge(c.title); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	for _, rule := range []Rule{last(30), between("2026-01-01", "2026-12-31"), between("2026-01-01", ""),
+		{Field: FieldStatus, Value: StatusContinuing}, {Field: FieldSeasons, Min: new(1.0), Max: new(3.0)}} {
+		if err := group(MatchAll, rule).Validate(); err != nil {
+			t.Errorf("%+v: %v", rule, err)
+		}
+	}
+	for _, rule := range []Rule{last(0), last(1.5), {Field: FieldAdded}, between("2026-12-31", "2026-01-01"), between("2026-13-01", ""),
+		{Field: FieldAdded, Max: new(7.0), From: "2026-01-01"}, {Field: FieldAdded, Min: new(-7.0), Max: new(0.0)},
+		{Field: FieldStatus, Value: "returning"}, {Field: FieldSeasons, Min: new(0.0)}, {Field: "popularity", Min: new(50.0)},
+		{Field: FieldGenre, Value: "Drama", From: "2026-01-01"}} {
+		if err := group(MatchAll, rule).Validate(); !errors.Is(err, ErrInvalidRules) {
+			t.Errorf("%+v: %v, want invalid", rule, err)
+		}
+	}
+}
+
 // Exclusions leave out the titles they match: not those lacking what they
 // look at, and those not known yet until they are.
 func TestExclusionsLeaveOutWhatTheyMatch(t *testing.T) {

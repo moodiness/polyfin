@@ -295,6 +295,9 @@ const libraries: typeof en = {
       critics: 'Voto della critica (Rotten Tomatoes)',
       metacritic: 'Voto Metacritic',
       localFile: 'Ha un file locale',
+      added: 'Data di aggiunta',
+      status: 'Stato della serie',
+      seasons: 'Numero di stagioni',
     } as Record<string, string>,
     negation: 'Corrisponde o no',
     is: 'è',
@@ -315,6 +318,9 @@ const libraries: typeof en = {
       both: 'Entro',
     } as Record<string, string>,
     days: 'giorni',
+    addedWithin: { last: 'Negli ultimi', between: 'Tra il' } as Record<string, string>,
+    andDay: 'e il',
+    seasonsUnit: 'stagioni',
     namePlaceholder: {
       person: 'Il nome',
       studio: 'Il nome',
@@ -322,6 +328,7 @@ const libraries: typeof en = {
       tag: 'Il tag',
     } as Record<string, string>,
     types: { movie: 'Un film', series: 'Una serie TV' } as Record<string, string>,
+    statuses: { continuing: 'In corso', ended: 'Conclusa' } as Record<string, string>,
     states: {
       played: 'Visto',
       unplayed: 'Non visto',
@@ -346,6 +353,10 @@ const libraries: typeof en = {
       'Un titolo ha un file locale quando una cartella locale o una condivisione di rete ne contiene uno, qualunque sia il catalogo che lo elenca.',
     homeReleaseHelp:
       'L’uscita a casa di un film è la sua prima uscita digitale o fisica, altrimenti 90 giorni dopo l’uscita al cinema, secondo TMDB, con la chiave API TMDB in Impostazioni › Contenuti, cercata in background e conservata: la lista cresce man mano che arrivano. Quella di una serie è la sua data di debutto. Con Attendi l’uscita digitale attivo, un film non ancora uscito compare solo nelle liste con una regola di titoli in arrivo.',
+    addedHelp:
+      'La data di aggiunta di un titolo è quella che mostrano le app: la data che dà la sua fonte IPTV o la sua cartella locale, altrimenti il giorno in cui Polyfin lo ha visto per la prima volta in un catalogo delle librerie dell’utente, altrimenti la sua data di uscita una volta uscito. I giorni si contano in UTC, compresi i due giorni di un periodo.',
+    seriesHelp:
+      'Lo stato e le stagioni di una serie arrivano con la sua descrizione, letta in background. Una serie è in corso o conclusa come dice la sua descrizione, altrimenti in corso finché i suoi anni restano aperti, come 2019-, e conclusa quando si chiudono, come 2019-2022. Si contano le stagioni con un episodio andato in onda, speciali esclusi. Un film non soddisfa né la regola né il suo contrario.',
     sort: 'Ordina',
     sorts: {
       catalog: 'Come li elencano i suoi cataloghi, uno per ciascuno a turno',

@@ -298,6 +298,9 @@ const libraries: typeof en = {
       critics: 'Kritikerwertung (Rotten Tomatoes)',
       metacritic: 'Metacritic-Wertung',
       localFile: 'Hat eine lokale Datei',
+      added: 'Hinzugefügt am',
+      status: 'Serienstatus',
+      seasons: 'Anzahl der Staffeln',
     } as Record<string, string>,
     negation: 'Trifft zu oder nicht',
     is: 'ist',
@@ -318,11 +321,15 @@ const libraries: typeof en = {
       both: 'Innerhalb von',
     } as Record<string, string>,
     days: 'Tagen',
+    addedWithin: { last: 'In den letzten', between: 'Zwischen' } as Record<string, string>,
+    andDay: 'und',
+    seasonsUnit: 'Staffeln',
     namePlaceholder: { person: 'Name', studio: 'Name', service: 'Name', tag: 'Tag' } as Record<
       string,
       string
     >,
     types: { movie: 'Ein Film', series: 'Eine Serie' } as Record<string, string>,
+    statuses: { continuing: 'Laufend', ended: 'Beendet' } as Record<string, string>,
     states: {
       played: 'Gesehen',
       unplayed: 'Nicht gesehen',
@@ -347,6 +354,10 @@ const libraries: typeof en = {
       'Ein Titel hat eine lokale Datei, wenn ein lokaler Ordner oder eine Netzwerkfreigabe eine davon enthält, gleich welcher Katalog ihn auflistet.',
     homeReleaseHelp:
       'Die Heimkino-Veröffentlichung eines Films ist seine erste digitale oder physische Veröffentlichung, sonst 90 Tage nach dem Kinostart, laut TMDB mit dem TMDB-API-Schlüssel unter Einstellungen › Inhalte, im Hintergrund abgefragt und behalten: Die Liste wächst, während sie eintreffen. Bei einer Serie ist es ihr Premierendatum. Mit „Auf die digitale Veröffentlichung warten“ erscheint ein noch nicht erschienener Film nur in Listen mit einer Regel für kommende Titel.',
+    addedHelp:
+      'Das Hinzufügedatum eines Titels ist das, das Apps zeigen: das Datum, das seine IPTV-Quelle oder sein lokaler Ordner angibt, sonst der Tag, an dem Polyfin ihn zuerst in einem Katalog der Bibliotheken des Nutzers sah, sonst sein Erscheinungsdatum, sobald er erschienen ist. Tage zählen in UTC, beide Tage eines Zeitraums eingeschlossen.',
+    seriesHelp:
+      'Status und Staffeln einer Serie kommen mit ihrer Beschreibung, die im Hintergrund gelesen wird. Eine Serie ist laufend oder beendet, wie ihre Beschreibung sagt, sonst laufend, solange ihre Jahre offen bleiben, etwa 2019-, und beendet, sobald sie sich schließen, etwa 2019-2022. Gezählt werden die Staffeln mit einer ausgestrahlten Folge, Specials ausgenommen. Ein Titel, der keine Serie ist, erfüllt weder die Regel noch ihr Gegenteil.',
     sort: 'Sortierung',
     sorts: {
       catalog: 'Wie ihre Kataloge sie auflisten, abwechselnd einer aus jedem',

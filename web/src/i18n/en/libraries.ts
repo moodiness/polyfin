@@ -289,6 +289,9 @@ const libraries = {
       critics: 'Critics’ score (Rotten Tomatoes)',
       metacritic: 'Metacritic score',
       localFile: 'Has a local file',
+      added: 'Date added',
+      status: 'Series status',
+      seasons: 'Number of seasons',
     } as Record<string, string>,
     negation: 'Matches or not',
     is: 'is',
@@ -309,6 +312,9 @@ const libraries = {
       both: 'Within',
     } as Record<string, string>,
     days: 'days',
+    addedWithin: { last: 'In the last', between: 'Between' } as Record<string, string>,
+    andDay: 'and',
+    seasonsUnit: 'seasons',
     namePlaceholder: {
       person: 'Their name',
       studio: 'Its name',
@@ -316,6 +322,7 @@ const libraries = {
       tag: 'The tag',
     } as Record<string, string>,
     types: { movie: 'A movie', series: 'A series' } as Record<string, string>,
+    statuses: { continuing: 'Continuing', ended: 'Ended' } as Record<string, string>,
     states: {
       played: 'Played',
       unplayed: 'Not played',
@@ -340,6 +347,10 @@ const libraries = {
       'A title has a local file when a local folder or network share holds one of it, whichever catalog lists it.',
     homeReleaseHelp:
       'A movie’s home release is its first digital or physical release, else 90 days after it came out in cinemas, as TMDB tells with the TMDB API key under Settings › Content, looked up in the background and kept: the list grows as they come. A series’ is its premiere date. With Wait for the digital release on, a movie not out yet is listed only by lists with a rule of upcoming titles.',
+    addedHelp:
+      'A title’s date added is the one apps show: the date its IPTV source or local folder gives, else the day Polyfin first saw it in a catalog of the user’s libraries, else its release date once out. Days count in UTC, both days of a range included.',
+    seriesHelp:
+      'A series’ status and seasons come with its description, read in the background. A series is continuing or ended as its description says, else continuing while its years stay open, such as 2019-, and ended once they close, such as 2019-2022. Seasons count those with an episode aired, specials aside. A movie matches neither rule nor its opposite.',
     sort: 'Sort',
     sorts: {
       catalog: 'As its catalogs list them, one of each in turn',

@@ -41,7 +41,7 @@ func (s *Service) KnownSeries(ctx context.Context, user accounts.User, series []
 		}
 		remote = append(remote, r)
 	}
-	descriptions, err := s.keptDescriptions(ctx, v, false, remote, false)
+	descriptions, err := s.keptDescriptions(ctx, v, false, remote, false, false)
 	if err != nil {
 		return nil, err
 	}

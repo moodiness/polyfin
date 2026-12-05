@@ -298,6 +298,9 @@ const libraries: typeof en = {
       critics: 'Nota de la crítica (Rotten Tomatoes)',
       metacritic: 'Nota de Metacritic',
       localFile: 'Tiene un archivo local',
+      added: 'Fecha de adición',
+      status: 'Estado de la serie',
+      seasons: 'Número de temporadas',
     } as Record<string, string>,
     negation: 'Cumple o no',
     is: 'es',
@@ -318,6 +321,9 @@ const libraries: typeof en = {
       both: 'A menos de',
     } as Record<string, string>,
     days: 'días',
+    addedWithin: { last: 'En los últimos', between: 'Entre el' } as Record<string, string>,
+    andDay: 'y el',
+    seasonsUnit: 'temporadas',
     namePlaceholder: {
       person: 'Su nombre',
       studio: 'Su nombre',
@@ -325,6 +331,7 @@ const libraries: typeof en = {
       tag: 'La etiqueta',
     } as Record<string, string>,
     types: { movie: 'Una película', series: 'Una serie' } as Record<string, string>,
+    statuses: { continuing: 'En emisión', ended: 'Finalizada' } as Record<string, string>,
     states: {
       played: 'Reproducido',
       unplayed: 'No reproducido',
@@ -349,6 +356,10 @@ const libraries: typeof en = {
       'Un título tiene un archivo local cuando una carpeta local o un recurso compartido de red contiene uno, sea cual sea el catálogo que lo lista.',
     homeReleaseHelp:
       'El estreno en casa de una película es su primer estreno digital o físico, o si no 90 días después de su estreno en cines, según TMDB, con la clave API de TMDB en Ajustes › Contenido, consultado en segundo plano y guardado: la lista crece a medida que llegan. El de una serie es su fecha de estreno. Con Esperar al estreno digital activado, una película aún no estrenada solo aparece en las listas con una regla de títulos próximos.',
+    addedHelp:
+      'La fecha de adición de un título es la que muestran las apps: la fecha que da su fuente IPTV o su carpeta local, si no el día en que Polyfin lo vio por primera vez en un catálogo de las bibliotecas del usuario, si no su fecha de estreno una vez estrenado. Los días se cuentan en UTC, con los dos días de un periodo incluidos.',
+    seriesHelp:
+      'El estado y las temporadas de una serie llegan con su descripción, leída en segundo plano. Una serie está en emisión o finalizada según su descripción, si no en emisión mientras sus años sigan abiertos, como 2019-, y finalizada cuando se cierran, como 2019-2022. Se cuentan las temporadas con un episodio emitido, sin los especiales. Una película no cumple ni la regla ni su contraria.',
     sort: 'Ordenar',
     sorts: {
       catalog: 'Como los listan sus catálogos, uno de cada uno por turnos',

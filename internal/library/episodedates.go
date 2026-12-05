@@ -75,7 +75,7 @@ func (s *Service) LatestEpisodes(ctx context.Context, user accounts.User, items 
 			series = append(series, r)
 		}
 	}
-	descriptions, err := s.keptDescriptions(ctx, v, false, series, true)
+	descriptions, err := s.keptDescriptions(ctx, v, false, series, true, false)
 	if err != nil {
 		return nil, false, err
 	}
