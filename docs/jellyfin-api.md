@@ -1706,6 +1706,13 @@ See [Describing titles in the background](iptv-movies-and-series.md#describing-t
 - Both `POST` routes are for administrators: a member gets `403` `forbidden`, their own sources included.
 - An IPTV source's `options`, in an addon's JSON and in `POST /admin/api/scopes/{scope}/iptv` and `PATCH /admin/api/scopes/{scope}/iptv/{id}`, has `describeAfterDownload`. It is for Xtream accounts only: `400` `invalid_options` answers it on for another kind. Only administrators turn it on: a member gets `403` `forbidden`.
 
+### New channels by group in the admin API
+
+See [New channels by group](iptv.md#new-channels-by-group).
+
+- An IPTV source's `options`, in an addon's JSON and in `POST /admin/api/scopes/{scope}/iptv` and `PATCH /admin/api/scopes/{scope}/iptv/{id}`, has `newChannelGroups`: the patterns of the provider groups whose new channels and categories arrive turned on, `[]` for all of them.
+- Up to 100 patterns of at most 200 characters each: `400` `invalid_options` answers more. Spaces around a pattern are dropped, and empty and repeated patterns left out.
+
 ## Local folder and share routes
 
 A local folder or network share is a source of kind `local` in the admin API. These routes add, scan and match its files.
