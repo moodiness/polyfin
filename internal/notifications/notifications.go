@@ -132,6 +132,10 @@ const (
 	// its users, once, as it starts showing to them, to their own targets
 	// only (see suggestions.go).
 	TitlesSuggested = "titles_suggested"
+	// TaskCompleted tells that a run of a scheduled task ended, done,
+	// failed or cancelled, to the server's targets and administrators' own
+	// (see taskcompleted.go).
+	TaskCompleted = "task_completed"
 	// Test is the message "Send a test" sends; targets do not choose it.
 	Test = "test"
 	// Grouped is a message that holds the plays and new episodes a target
@@ -154,15 +158,15 @@ const (
 // shows them.
 var Events = []string{NewEpisode, RecordingFinished, RecordingFailed, HealthProblem, HealthSolved, ServerCrashed, UserJoined, NewVersion,
 	PlaybackStarted, PlaybackPaused, PlaybackResumed, PlaybackStopped, PlaybackFailed, WeeklySummary, MonthlySummary, YearlySummary,
-	ConnectionStopped, AccountBlocked, NewDevice, SharePlayed, ProgrammeReminder, TitleAvailable, TitlesSuggested}
+	ConnectionStopped, AccountBlocked, NewDevice, SharePlayed, ProgrammeReminder, TitleAvailable, TitlesSuggested, TaskCompleted}
 
 // administratorsEvent reports whether event is one only the server's
 // targets and administrators' own receive: about System › Health, a crash
 // of the server, a user who joined through an invite, a new version of
-// Polyfin, or a failed play.
+// Polyfin, a failed play, or a scheduled task's run.
 func administratorsEvent(event string) bool {
 	return event == HealthProblem || event == HealthSolved || event == ServerCrashed || event == UserJoined || event == NewVersion ||
-		event == PlaybackFailed
+		event == PlaybackFailed || event == TaskCompleted
 }
 
 // groupable reports whether a target that groups its messages holds

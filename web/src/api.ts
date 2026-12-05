@@ -501,6 +501,8 @@ export type Settings = {
   tmdbKey?: string
   /** Whether movies are hidden until TMDB tells they are out at home; needs the TMDB key. */
   waitDigitalRelease: boolean
+  /** How many actors, crew members and guest stars a title takes from TMDB, from 1 to 100. */
+  tmdbCastLimit: number
   /** Whether songs get lyrics from LRCLIB, which is sent their artist, title, album and length. */
   lyrics: boolean
   /** Whether apps get the gains of songs and albums known, which even the volume between songs. */
@@ -538,6 +540,8 @@ export type Settings = {
   twoStepAdministrators: boolean
   /** Days unused after which a Jellyfin app is signed out; 0 never signs it out. */
   inactiveDeviceDays: number
+  /** Days the activity log keeps its entries; 0 keeps every entry. */
+  activityLogDays: number
   /**
    * Addresses and networks of the reverse proxies whose forwarded headers tell a request's client,
    * such as 172.18.0.0/16; empty trusts no forwarded header.
@@ -3499,6 +3503,7 @@ export type NotificationEvent =
   | 'programme_reminder'
   | 'title_available'
   | 'titles_suggested'
+  | 'task_completed'
 
 /** The notification types of Jellyfin's webhook plugin that Jellyfin targets choose from. */
 export type JellyfinEvent =
@@ -3508,6 +3513,7 @@ export type JellyfinEvent =
   | 'PlaybackStop'
   | 'UserDataSaved'
   | 'UserLockedOut'
+  | 'TaskCompleted'
 
 /**
  * Where notifications go. Its secret address, tokens, keys and header values are never sent back:

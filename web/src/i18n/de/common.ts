@@ -263,6 +263,8 @@ const common: typeof en = {
       'Die Anzahl falscher Passwörter, bevor ein Konto gesperrt wird, muss 0 oder eine ganze Zahl von 3 bis 20 sein.',
     invalid_inactive_device_days:
       'Die Tage, bevor ungenutzte Geräte abgemeldet werden, müssen eine ganze Zahl von 0 bis 365 sein.',
+    invalid_activity_log_days:
+      'Die Tage, die das Aktivitätsprotokoll seine Einträge behält, müssen eine ganze Zahl von 0 bis 3650 sein.',
     invalid_https_mode:
       'HTTPS bereitstellen muss „Aus“, „Zertifikatsdateien“ oder „Let’s Encrypt“ sein.',
     invalid_https_port: 'Der HTTPS-Port muss eine ganze Zahl von 1 bis 65535 sein.',
@@ -363,6 +365,8 @@ const common: typeof en = {
       'MDBList war zur Prüfung des Schlüssels nicht erreichbar. Es wurde nichts gespeichert: Versuche es später erneut.',
     invalid_tmdb_key:
       'TMDB hat diesen Schlüssel nicht akzeptiert. Kopiere den API-Schlüssel oder das Lesezugriffstoken erneut aus deinem TMDB-Konto. Es wurde nichts gespeichert.',
+    invalid_tmdb_cast_limit:
+      'Die Personen von TMDB pro Titel müssen eine ganze Zahl von 1 bis 100 sein.',
     unknown_episode_group:
       'TMDB bietet diese Reihenfolge für diese Serie nicht mehr an. Öffne sie erneut und wähle eine andere.',
     episode_groups_unreachable:

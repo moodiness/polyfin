@@ -257,6 +257,8 @@ const common: typeof en = {
       'Le nombre de mots de passe faux avant blocage doit être 0, ou un nombre entier de 3 à 20.',
     invalid_inactive_device_days:
       'Le nombre de jours avant de déconnecter les appareils inutilisés doit être un nombre entier de 0 à 365.',
+    invalid_activity_log_days:
+      'Le nombre de jours de conservation du journal d’activité doit être un nombre entier de 0 à 3650.',
     invalid_https_mode:
       'Servir HTTPS doit valoir Désactivé, Fichiers de certificat ou Let’s Encrypt.',
     invalid_https_port: 'Le port HTTPS doit être un nombre entier de 1 à 65535.',
@@ -355,6 +357,8 @@ const common: typeof en = {
       'MDBList n’a pas pu être joint pour vérifier la clé. Rien n’a été enregistré\u202f: réessayez plus tard.',
     invalid_tmdb_key:
       'TMDB n’a pas accepté cette clé. Copiez de nouveau la clé d’API ou le jeton d’accès en lecture depuis votre compte TMDB. Rien n’a été enregistré.',
+    invalid_tmdb_cast_limit:
+      'Le nombre de personnes de TMDB par titre doit être un nombre entier de 1 à 100.',
     unknown_episode_group:
       'TMDB ne donne plus cet ordre pour cette série. Rouvrez-la et choisissez-en un autre.',
     episode_groups_unreachable:

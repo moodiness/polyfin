@@ -854,6 +854,20 @@ function Content({ form, update, error, number, range, limits, saved, minMax }: 
           error={error('tmdb-key')}
           reveal={() => revealServerSecret('tmdbKey')}
         />
+        <SettingRow
+          kind="number"
+          anchor="tmdb-cast-limit"
+          label={s.tmdbCastLimit}
+          help={s.tmdbCastLimitHelp(range('tmdbCastLimit'))}
+          error={error('tmdb-cast-limit')}
+          {...minMax('tmdbCastLimit')}
+          step={1}
+          {...number('tmdb-cast-limit', form.tmdbCastLimit, (value) =>
+            update({ tmdbCastLimit: Math.trunc(value) }),
+          )}
+          disabled={!form.tmdbKeySet && !form.tmdbKey}
+          saved={saved.tmdbCastLimit}
+        />
       </SettingsGroup>
       <SettingsGroup title={groups.releases}>
         <SettingRow
@@ -1325,6 +1339,19 @@ function Security({ form, update, error, number, range, saved, minMax }: Section
           update({ inactiveDeviceDays: Math.trunc(value) }),
         )}
         saved={saved.inactiveDeviceDays}
+      />
+      <SettingRow
+        kind="number"
+        anchor="activity-log-days"
+        label={s.activityLogDays}
+        help={s.activityLogDaysHelp(range('activityLogDays'))}
+        error={error('activity-log-days')}
+        {...minMax('activityLogDays')}
+        step={1}
+        {...number('activity-log-days', form.activityLogDays, (value) =>
+          update({ activityLogDays: Math.trunc(value) }),
+        )}
+        saved={saved.activityLogDays}
       />
       <FieldRow
         anchor="known-proxies"

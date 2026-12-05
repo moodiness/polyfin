@@ -40,7 +40,10 @@ func TestTheTotalFollowsTheEntries(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 	now := time.Now()
-	store := New(pool, func() accounts.Settings { return accounts.Settings{Language: "en"} }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	store := New(pool, func() accounts.Settings {
+		return accounts.Settings{Language: "en", ActivityLogDays: accounts.DefaultActivityLogDays}
+	},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	store.now = func() time.Time { return now }
 	user := accounts.User{ID: accounts.ID{1}, Name: "sam"}
 	total := func(when string, want int) {
@@ -69,7 +72,7 @@ func TestTheTotalFollowsTheEntries(t *testing.T) {
 	}
 
 	total("empty", 0)
-	store.now = func() time.Time { return now.Add(-Retention - time.Hour) }
+	store.now = func() time.Time { return now.AddDate(0, 0, -accounts.DefaultActivityLogDays).Add(-time.Hour) }
 	store.SignInFailed(ctx, "sam", accounts.DeviceInfo{RemoteAddress: "192.0.2.1"})
 	store.now = func() time.Time { return now }
 	store.SignedIn(ctx, user, accounts.DeviceInfo{Client: accounts.AdminApp, RemoteAddress: "192.0.2.1"})
@@ -87,4 +90,34 @@ func TestTheTotalFollowsTheEntries(t *testing.T) {
 	}
 	total("after the sweep", 2)
 	listed("all the entries after the sweep", Query{Limit: 10}, 1)
+}
+
+// A sweep keeps the entries of the days the settings choose, and every
+// entry while they choose 0.
+func TestSweepKeepsTheDaysTheSettingsChoose(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	var days atomic.Int64
+	store := New(migrated.New(t), func() accounts.Settings { return accounts.Settings{Language: "en", ActivityLogDays: int(days.Load())} },
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	now := time.Now()
+	for _, age := range []int{10, 3} {
+		store.now = func() time.Time { return now.AddDate(0, 0, -age) }
+		store.SignInFailed(ctx, "sam", accounts.DeviceInfo{RemoteAddress: "192.0.2.1"})
+	}
+	store.now = func() time.Time { return now }
+	for _, step := range []struct{ days, swept, left int }{{0, 0, 2}, {7, 1, 1}, {2, 1, 0}} {
+		days.Store(int64(step.days))
+		swept, err := store.Sweep(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := store.Entries(ctx, Query{Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if swept != int64(step.swept) || page.Total != step.left {
+			t.Errorf("%d days: swept %d, %d left, want %d and %d", step.days, swept, page.Total, step.swept, step.left)
+		}
+	}
 }

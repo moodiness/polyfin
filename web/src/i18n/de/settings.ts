@@ -1003,6 +1003,9 @@ const settings: typeof en = {
     tmdbKey: 'TMDB-API-Schlüssel',
     tmdbKeyHelp:
       'Optional: Polyfin liefert keinen Schlüssel mit. Ein API-Schlüssel oder ein Lesezugriffstoken eines TMDB-Kontos bringt Fotos und Biografien von Personen, Besetzung und Stab jedes Titels von TMDB in der Reihenfolge des Abspanns mit Fotos, Personenseiten mit jedem Bibliothekstitel, in dem sie genannt werden, und den Titeln, für die TMDB sie am besten kennt, über die Bibliotheken hinaus, Poster für Filme und Serien, deren Add-on keines liefert, Box-Sets in den Apps von Silo und TMDB-Bilder in „Bilder bearbeiten“ von jellyfin-web, die Polyfin weiterleitet. Außerdem werden Dateien eines lokalen Ordners, deren Suche bei allen Metadaten-Add-ons fehlschlägt, auf TMDB gesucht. Ohne Schlüssel wird TMDB nie abgefragt.',
+    tmdbCastLimit: 'Personen von TMDB pro Titel',
+    tmdbCastLimitHelp: (r: RangeText) =>
+      `Wie viele Darsteller ein Film oder eine Serie von TMDB in der Reihenfolge des Abspanns übernimmt, dann ebenso viele Regisseure, Autoren und Produzenten, und wie viele Gaststars die Seite einer Folge zeigt. Gilt für die ab jetzt gelesenen Besetzungen: Die jedes Titels werden innerhalb von 30 Tagen neu gelesen, oder sofort mit Metadaten aktualisieren. Benötigt den TMDB-API-Schlüssel. Von ${r.min} bis ${r.max}, standardmäßig ${r.default}.`,
     waitDigitalRelease: 'Auf die digitale Veröffentlichung warten',
     waitDigitalReleaseHelp:
       'Ein Film aus den Katalogen der Addons erscheint erst, wenn er fürs Heimkino erschienen ist: seine erste digitale oder physische Veröffentlichung laut TMDB, sonst 90 Tage nach dem Kinostart. Bis dahin fehlt er in Bibliotheken, Zeilen der Startseite, Suchen, ähnlichen Titeln und Personenseiten, hat keine Version und lässt sich nicht abspielen; intelligente Listen mit einer Regel für kommende Titel zeigen ihn mit diesem Tag. Ein Film, den TMDB nicht kennt oder der seit über einem Jahr erschienen ist, bleibt sichtbar. Benötigt den TMDB-API-Schlüssel.',
@@ -1132,6 +1135,9 @@ const settings: typeof en = {
     inactiveDeviceDays: 'Geräte abmelden, die nicht genutzt wurden seit (Tage)',
     inactiveDeviceDaysHelp: (r: RangeText) =>
       `Jellyfin-Apps, die so viele Tage nicht genutzt wurden, werden abgemeldet und müssen sich erneut anmelden. Dies wird stündlich geprüft. Die Anmeldung an dieser Admin-Seite ist nicht betroffen. 0 meldet sie nie ab. Von ${r.min} bis ${r.max}.`,
+    activityLogDays: 'Aktivitätsprotokoll behalten (Tage)',
+    activityLogDaysHelp: (r: RangeText) =>
+      `Einträge des Aktivitätsprotokolls, die älter als so viele Tage sind, werden einmal täglich gelöscht. 0 behält alle Einträge. Von ${r.min} bis ${r.max}, standardmäßig ${r.default}.`,
     knownProxies: 'Bekannte Proxys',
     knownProxiesHelp: (r: RangeText) =>
       `Die Reverse-Proxys vor Polyfin, einer pro Zeile: eine IP-Adresse, ein Netzwerk wie 172.18.0.0/16 oder ein Hostname wie der Name eines Containers in einem Docker-Netzwerk (traefik), bis zu ${r.max}. Ein Name wird jede Minute aufgelöst und jeder Adresse, zu der er auflöst, wird vertraut, also trage nur Namen ein, die dein eigenes Netzwerk auflöst. Eine Anfrage von einem davon stammt von dem Client, den ihr X-Forwarded-For- oder X-Real-IP-Header nennt: Diese Adresse begrenzt fehlgeschlagene Anmeldungen, wird bei Geräten angezeigt und bestimmt das lokale Netzwerk. Von jeder anderen Adresse nennen X-Forwarded-For und X-Real-IP keinen Client, und eine Anfrage mit diesen Headern zählt als außerhalb des lokalen Netzwerks. Lass das Feld leer, wenn nichts vor Polyfin steht.`,

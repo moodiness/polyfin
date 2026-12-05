@@ -21,7 +21,7 @@ func TestTitleDetailsKeepTheServicesOfSubscriptionsAndFreeOffers(t *testing.T) {
 			"rent": []any{service(11, "Rent Four")}, "buy": []any{service(12, "Buy Five")}},
 		"US": map[string]any{"rent": []any{service(11, "Rent Four")}},
 	}}}})
-	details, err := client.TitleDetails(t.Context(), Movie, "1001", "fr")
+	details, err := client.TitleDetails(t.Context(), Movie, "1001", "fr", jellyfinLimit)
 	if err != nil {
 		t.Fatal(err)
 	}

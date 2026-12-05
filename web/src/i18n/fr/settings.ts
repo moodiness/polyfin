@@ -1010,6 +1010,9 @@ const settings: typeof en = {
     tmdbKey: 'Clé d’API TMDB',
     tmdbKeyHelp:
       'Facultatif\u202f: Polyfin ne fournit aucune clé. Une clé d’API ou un jeton d’accès en lecture d’un compte TMDB apporte les photos et biographies des personnes, la distribution et l’équipe de chaque titre depuis TMDB dans l’ordre du générique avec photos, des pages de personnes listant chaque titre des bibliothèques où elles sont créditées et les titres pour lesquels TMDB les connaît le mieux, au-delà des bibliothèques, les affiches des films et séries dont l’addon n’en donne aucune, les coffrets dans les applications de Silo et les images de TMDB dans «\u202fModifier les images\u202f» de jellyfin-web, que Polyfin relaie. Elle sert aussi à trouver les fichiers d’un dossier local dont la recherche échoue auprès de tous les addons de métadonnées. Sans clé, TMDB n’est jamais consulté.',
+    tmdbCastLimit: 'Personnes de TMDB par titre',
+    tmdbCastLimitHelp: (r: RangeText) =>
+      `Combien d’acteurs un film ou une série prend de TMDB dans l’ordre du générique, puis autant de réalisateurs, scénaristes et producteurs, et combien d’invités la page d’un épisode affiche. S’applique aux génériques lus à partir de maintenant\u202f: ceux de chaque titre sont relus sous 30 jours, ou tout de suite avec Actualiser les métadonnées. Nécessite la clé d’API TMDB. De ${r.min} à ${r.max}, ${r.default} par défaut.`,
     waitDigitalRelease: 'Attendre la sortie numérique',
     waitDigitalReleaseHelp:
       'Un film des catalogues des addons n’apparaît qu’une fois sorti en vidéo\u202f: sa première sortie numérique ou physique, selon TMDB, sinon 90 jours après sa sortie en salles. D’ici là, il est absent des bibliothèques, des rangées de l’accueil, des recherches, des titres similaires et des pages des personnes, n’a aucune version et ne se lit pas\u202f; les listes intelligentes avec une règle de titres à venir le montrent, avec ce jour. Un film que TMDB ne connaît pas, ou sorti depuis plus d’un an, reste affiché. Nécessite la clé d’API TMDB.',
@@ -1143,6 +1146,9 @@ const settings: typeof en = {
     inactiveDeviceDays: 'Déconnecter les appareils inutilisés depuis (jours)',
     inactiveDeviceDaysHelp: (r: RangeText) =>
       `Les applications Jellyfin qui n’ont pas servi depuis ce nombre de jours sont déconnectées et doivent se reconnecter. La vérification a lieu toutes les heures. La connexion à cette page d’administration n’est pas concernée. 0 ne les déconnecte jamais. De ${r.min} à ${r.max}.`,
+    activityLogDays: 'Conserver le journal d’activité (jours)',
+    activityLogDaysHelp: (r: RangeText) =>
+      `Les entrées du journal d’activité plus anciennes que ce nombre de jours sont supprimées une fois par jour. 0 conserve toutes les entrées. De ${r.min} à ${r.max}, ${r.default} par défaut.`,
     knownProxies: 'Proxys connus',
     knownProxiesHelp: (r: RangeText) =>
       `Les proxys inverses placés devant Polyfin, un par ligne\u202f: une adresse IP, un réseau comme 172.18.0.0/16, ou un nom d’hôte comme le nom d’un conteneur sur un réseau Docker (traefik), jusqu’à ${r.max}. Un nom est résolu chaque minute et chaque adresse à laquelle il correspond est reconnue\u202f: ne listez que des noms que votre propre réseau résout. Une requête de l’un d’eux vient du client que nomme son en-tête X-Forwarded-For ou X-Real-IP\u202f: c’est cette adresse qui limite les connexions échouées, qui s’affiche pour les appareils et qui indique le réseau local. Venant de toute autre adresse, X-Forwarded-For et X-Real-IP ne nomment aucun client, et une requête qui les porte compte comme extérieure au réseau local. Laissez vide si rien ne se trouve devant Polyfin.`,

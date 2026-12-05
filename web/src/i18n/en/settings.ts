@@ -982,6 +982,9 @@ const settings = {
     tmdbKey: 'TMDB API key',
     tmdbKeyHelp:
       'Optional: Polyfin bundles no key. An API key or a read access token from a TMDB account brings people’s photos and biographies, each title’s cast and crew from TMDB in billing order with photos, person pages listing every library title they are credited in and the titles TMDB knows them best for, beyond the libraries, posters for movies and series whose addon gives none, box sets in Silo’s apps, and TMDB images in jellyfin-web’s Edit images, which Polyfin relays. It also matches a local folder’s files whose search every metadata addon fails. Without a key, TMDB is never asked.',
+    tmdbCastLimit: 'People from TMDB per title',
+    tmdbCastLimitHelp: (r: RangeText) =>
+      `How many actors a movie or series takes from TMDB in billing order, then as many directors, writers and producers, and how many guest stars an episode’s page lists. It applies to the credits read from now on: each title’s are read again within 30 days, or at once with Refresh metadata. Needs the TMDB API key. From ${r.min} to ${r.max}, ${r.default} by default.`,
     waitDigitalRelease: 'Wait for the digital release',
     waitDigitalReleaseHelp:
       'A movie of the addons’ catalogs shows once it is out at home: its first digital or physical release, as TMDB tells, else 90 days after it came out in cinemas. Until then it is left out of libraries, home rows, searches, similar titles and person pages, has no version and does not play; smart lists with a rule of upcoming titles list it, with that day. A movie TMDB does not know, and one out for over a year, stays listed. Needs the TMDB API key.',
@@ -1110,6 +1113,9 @@ const settings = {
     inactiveDeviceDays: 'Sign out devices unused for (days)',
     inactiveDeviceDaysHelp: (r: RangeText) =>
       `Jellyfin apps not used for this many days are signed out and must sign in again. This is checked every hour. Signing in to this admin page is not affected. 0 never signs them out. From ${r.min} to ${r.max}.`,
+    activityLogDays: 'Keep the activity log for (days)',
+    activityLogDaysHelp: (r: RangeText) =>
+      `Entries of the activity log older than this many days are deleted once a day. 0 keeps every entry. From ${r.min} to ${r.max}, ${r.default} by default.`,
     knownProxies: 'Known proxies',
     knownProxiesHelp: (r: RangeText) =>
       `The reverse proxies in front of Polyfin, one a line: an IP address, a network such as 172.18.0.0/16, or a host name such as a container’s name on a Docker network (traefik), up to ${r.max}. A name is looked up every minute and each address it resolves to is trusted, so list only names your own network resolves. A request from one of them comes from the client its X-Forwarded-For or X-Real-IP header names: that address limits failed sign-ins, shows on devices and tells the local network. From any other address, X-Forwarded-For and X-Real-IP name no client, and a request that carries them counts as outside the local network. Leave it empty when nothing stands in front of Polyfin.`,

@@ -27,9 +27,9 @@ import (
 // settings hold the server's TMDB key, a movie or series TMDB knows, by
 // its TMDB identifier, else its IMDb one through TMDB's find, takes its
 // people from TMDB's credits, as Jellyfin 12.4's TMDB providers do (see
-// tmdb.Client.TitleCredits): its first 15 actors in billing order, one
-// credit per role of a series' actors, and its first 15 directors,
-// writers and producers, each with their TMDB identifier, which keeps the
+// tmdb.Client.TitleDetails): its first Settings.TMDBCastLimit actors in
+// billing order, one credit per role of a series' actors, and as many
+// directors, writers and producers, each with their TMDB identifier, which keeps the
 // person (see creditedID), their role, in the server's metadata language,
 // and their photo. The addon's photos fill in the people TMDB has none of.
 // The same answer gives the title's networks, companies and tagline,
@@ -682,12 +682,12 @@ func (s *Service) askCredits(ctx context.Context, key creditsKey, title accounts
 	}
 	var details tmdb.TitleDetails
 	if err == nil {
-		details, err = s.tmdb.TitleDetails(ctx, key.kind, id, language)
+		details, err = s.tmdb.TitleDetails(ctx, key.kind, id, language, s.settings().TMDBCastLimit)
 	}
 	if errors.Is(err, tmdb.ErrNotFound) && key.provider == "tmdb" && s.Overrides(title).TmdbID == nil {
 		if imdb := s.listedIMDb(ctx, title); imdb != "" {
 			if id, err = s.tmdb.FindByIMDb(ctx, key.kind, imdb); err == nil {
-				details, err = s.tmdb.TitleDetails(ctx, key.kind, id, language)
+				details, err = s.tmdb.TitleDetails(ctx, key.kind, id, language, s.settings().TMDBCastLimit)
 			}
 		}
 	}

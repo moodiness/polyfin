@@ -3,7 +3,7 @@
 // made to users, settings and addons. Each entry keeps the phrase that
 // names it with the words it names, so that it is read in the reader's
 // language, and its name in the server language, as Jellyfin names them.
-// Entries are kept Retention.
+// Entries are kept the days of Settings.ActivityLogDays, for ever at 0.
 package activity
 
 import (
@@ -23,10 +23,8 @@ import (
 	"github.com/moodiness/polyfin/internal/i18n"
 )
 
-// Retention is how long entries are kept.
-const Retention = 30 * 24 * time.Hour
-
-// SweepInterval is how often entries older than Retention are deleted.
+// SweepInterval is how often the entries older than the settings keep are
+// deleted.
 const SweepInterval = 24 * time.Hour
 
 // Severities, as Jellyfin's LogLevel names.
@@ -230,11 +228,16 @@ func (s *Store) count(ctx context.Context) (int, error) {
 	return s.total.n, nil
 }
 
-// Sweep deletes the entries older than Retention and returns how many.
+// Sweep deletes the entries older than Settings.ActivityLogDays, none
+// while it is 0, and returns how many.
 func (s *Store) Sweep(ctx context.Context) (int64, error) {
+	days := s.settings().ActivityLogDays
+	if days == 0 {
+		return 0, nil
+	}
 	s.total.mu.Lock()
 	defer s.total.mu.Unlock()
-	tag, err := s.db.Exec(ctx, "DELETE FROM activity_log WHERE date < $1", s.now().Add(-Retention))
+	tag, err := s.db.Exec(ctx, "DELETE FROM activity_log WHERE date < $1", s.now().AddDate(0, 0, -days))
 	if err != nil {
 		s.total.known = false
 	}
@@ -368,7 +371,7 @@ func (e *Entry) read(language string) {
 }
 
 // phrases are the texts entries are named with, in each language, with %s
-// and %d for their arguments, by the key each entry keeps for Retention: a
+// and %d for their arguments, by the key each entry keeps while it is kept: a
 // key, once released, is never renamed nor given another meaning.
 var phrases = map[string]i18n.Text{
 	"address": {"Address: %s", "Adresse\u202f: %s", "Adresse: %s", "Dirección: %s", "Indirizzo: %s", "Endereço: %s"},

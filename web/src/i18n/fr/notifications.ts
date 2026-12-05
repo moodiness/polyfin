@@ -119,6 +119,7 @@ const notifications: typeof en = {
       programme_reminder: 'Début d’une émission',
       title_available: 'Titre à regarder disponible',
       titles_suggested: 'Rangée d’accueil suggérée',
+      task_completed: 'Tâche terminée',
     },
     eventHelp: {
       server_crashed:
@@ -162,6 +163,8 @@ const notifications: typeof en = {
         'Des versions ont été trouvées pour un titre de votre liste de lecture «\u202fÀ regarder\u202f» pour lequel les vérifications précédentes n’en avaient trouvé aucune\u202f: une fois par titre. Une version trouvée n’a pas encore été essayée.',
       titles_suggested:
         'Une rangée d’accueil qu’un administrateur a faite pour vous commence à s’afficher sur votre page d’accueil, et il a demandé que vous en soyez prévenu\u202f: une fois par rangée, avec son mot.',
+      task_completed:
+        'Une exécution d’une tâche planifiée a pris fin, réussie, en échec ou annulée, avec sa durée et son erreur. Certaines tâches s’exécutent toutes les quelques minutes.',
     },
     enabled: 'Envoyer les messages à cette cible',
     create: 'Ajouter',
@@ -272,6 +275,7 @@ const notifications: typeof en = {
         PlaybackStop: 'Fin de lecture',
         UserDataSaved: 'Données utilisateur enregistrées',
         UserLockedOut: 'Utilisateur bloqué',
+        TaskCompleted: 'Tâche terminée',
       },
       eventHelp: {
         ItemAdded:
@@ -283,6 +287,8 @@ const notifications: typeof en = {
         UserDataSaved:
           'Un titre est marqué vu ou non vu, favori ou noté, ou une lecture enregistre sa position\u202f: les positions au plus toutes les 30 secondes par titre.',
         UserLockedOut: 'Des mots de passe erronés ont bloqué un compte.',
+        TaskCompleted:
+          'Une exécution d’une tâche planifiée a pris fin. Seules les cibles du serveur et des administrateurs la reçoivent.',
       },
     },
   },

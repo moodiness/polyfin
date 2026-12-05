@@ -234,6 +234,8 @@ const common = {
       'Wrong passwords before an account is blocked must be 0, or a whole number from 3 to 20.',
     invalid_inactive_device_days:
       'Days before unused devices are signed out must be a whole number from 0 to 365.',
+    invalid_activity_log_days:
+      'Days the activity log keeps its entries must be a whole number from 0 to 3650.',
     invalid_https_mode: 'Serve HTTPS must be Off, Certificate files or Let’s Encrypt.',
     invalid_https_port: 'The HTTPS port must be a whole number from 1 to 65535.',
     invalid_https_certificate:
@@ -327,6 +329,7 @@ const common = {
       'MDBList could not be reached to check the key. Nothing was saved: try again later.',
     invalid_tmdb_key:
       'TMDB did not accept this key. Copy the API key or the read access token again from your TMDB account. Nothing was saved.',
+    invalid_tmdb_cast_limit: 'People from TMDB per title must be a whole number from 1 to 100.',
     unknown_episode_group:
       'TMDB no longer gives this series this order. Open it again and choose another one.',
     episode_groups_unreachable:

@@ -916,6 +916,15 @@ export const settingEntries: readonly SettingEntry[] = [
   },
   {
     section: 'content',
+    anchor: 'tmdb-cast-limit',
+    setting: 'tmdbCastLimit',
+    label: (t) => s(t).tmdbCastLimit,
+    help: (t, r) => s(t).tmdbCastLimitHelp(r('tmdbCastLimit')),
+    keywords: ['TMDB', 'cast', 'crew', 'actors', 'guest stars', 'people'],
+    codes: ['invalid_tmdb_cast_limit'],
+  },
+  {
+    section: 'content',
     anchor: 'wait-digital-release',
     setting: 'waitDigitalRelease',
     label: (t) => s(t).waitDigitalRelease,
@@ -1235,6 +1244,15 @@ export const settingEntries: readonly SettingEntry[] = [
     label: (t) => s(t).inactiveDeviceDays,
     help: (t, r) => s(t).inactiveDeviceDaysHelp(r('inactiveDeviceDays')),
     codes: ['invalid_inactive_device_days'],
+  },
+  {
+    section: 'security',
+    anchor: 'activity-log-days',
+    setting: 'activityLogDays',
+    label: (t) => s(t).activityLogDays,
+    help: (t, r) => s(t).activityLogDaysHelp(r('activityLogDays')),
+    keywords: ['activity log', 'retention', 'history'],
+    codes: ['invalid_activity_log_days'],
   },
   {
     section: 'security',
