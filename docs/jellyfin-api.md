@@ -80,6 +80,18 @@ The media addresses Polyfin gives carry no token, for a user's access token as f
 - `POST /Sessions/Capabilities` and `POST /Sessions/Capabilities/Full` take up to 64 `PlayableMediaTypes` and 64 `SupportedCommands`, of 64 bytes each, more than Jellyfin's media types and commands make. Past a bound the answer is 400: the device keeps the capabilities it had, and the `DeviceProfile` sent along is not kept.
 - A user keeps 100 devices signed in. One more sign-in signs out the device whose last activity is the oldest, never the one signing in: its token answers 401, its WebSocket closes and it leaves its SyncPlay group, as after `POST /Sessions/Logout`. A user who held more devices before the bound is brought down to it by their next sign-in.
 
+### Signing in again from a device for apps
+
+- A device is a user and the `DeviceId` it signs in with. Each `/Users/AuthenticateByName` or `/Users/AuthenticateWithQuickConnect` answer holds a new access token. The device keeps the tokens of its sign-ins of the minute before, 8 at most with the new one, and its older tokens answer 401 from then on. An app that signs in several times at once from one `DeviceId` keeps a working token for each.
+- A device's tokens share it: `/Devices` lists it once and `/Sessions` shows one session for it. Its capabilities, WebSocket, SyncPlay group, play sessions and grants, and the name `/Devices/Options` gives it, are the same whichever of its tokens asks. A sign-in that ends every earlier token of the device clears its capabilities, which the app reports again; one that keeps them keeps its capabilities.
+- `POST /Sessions/Logout` with any of its tokens signs the device out, every token with it. So do `DELETE /Devices?id=`, signing it out under **Devices**, a password change from another device and disabling the account. A password change from the device keeps all its tokens.
+- A sign-in through the identity provider and one without end each other's tokens, however close together: a token never opens the admin app without a code because another sign-in of its device went through the provider (see [Identity provider sign-in for apps](#identity-provider-sign-in-for-apps)).
+
+**Compared with Jellyfin**
+
+- Jellyfin 12.4 gives each sign-in a device entry of its own, and a sign-in signs out the earlier entries of its user and `DeviceId` ([`SessionManager.cs`, lines 1784 to 1813](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/Session/SessionManager.cs#L1784-L1813)). Sign-ins at the same moment each miss the others, so they all keep their tokens until the device's next sign-in, and `/Devices` lists each. Polyfin keeps the sign-ins of the last minute on purpose, and lists the device once.
+- Polyfin's `POST /Sessions/Logout` ends every token of the device, and a password change from the device keeps them all. Jellyfin 12.4's sign-out ends only the entry of the token that asks, and the device's other entries keep working; its password change keeps the token that made it, and no other ([`SessionManager.cs`, lines 1816 to 1878](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/Session/SessionManager.cs#L1816-L1878)).
+
 ### Local network discovery for apps
 
 - Polyfin listens on UDP port 7359, IPv4 and IPv6. A datagram that holds `who is JellyfinServer?`, in any letter case, as Jellyfin 12.4 reads it, gets one answer, sent to its sender: `{"Address":"http://192.168.1.10:8096","Id":"<server ID>","Name":"<server name>","EndpointAddress":null}`. Polyfin answers Emby's `who is EmbyServer?` the same way, which Jellyfin 12.4 leaves unanswered.

@@ -233,7 +233,7 @@ A new Polyfin, before any administrator exists, can restore a backup instead of 
    - For a moment while it starts again, connections are refused, `/healthz` included.
    - Docker's health check counts a container unhealthy only after 3 failures in a row, so it rides this out.
 
-Afterwards, everything is as it was when the backup was made: users, settings, addons, watch history, and the `devices` and `admin_sessions` tables.
+Afterwards, everything is as it was when the backup was made: users, settings, addons, watch history, and the `devices`, `device_tokens` and `admin_sessions` tables.
 
 - **Sign-ins:** apps signed in after that time must sign in again. So does the administrator who restored, unless they signed in before it.
 - **Stream links:** everything Polyfin signed before the restore stops working, as after **Make a new signing secret**: apps ask again for what they were playing. The restored database gets a new signing secret, so that the backup's signs nothing for the server (see [The signing secret](configuration.md#the-signing-secret)).
