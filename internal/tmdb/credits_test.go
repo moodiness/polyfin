@@ -110,7 +110,7 @@ func TestAMoviesCreditsAreItsBilledCastAndCrew(t *testing.T) {
 	if !slices.Equal(crewKept, want) {
 		t.Errorf("crew %v, want %v", crewKept, want)
 	}
-	if got := asked(); len(got) != 1 || got[0] != "/3/movie/1001?append_to_response=credits%2Cwatch%2Fproviders&language=fr-FR" {
+	if got := asked(); len(got) != 1 || got[0] != "/3/movie/1001?append_to_response=credits%2Cwatch%2Fproviders%2Ctranslations&language=fr-FR" {
 		t.Errorf("TMDB was asked %v", got)
 	}
 }

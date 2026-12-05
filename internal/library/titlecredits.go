@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -36,8 +37,10 @@ import (
 // kept with the credits, which make its studios and tagline (see
 // titlesFromTMDB), and the networks' and companies' TMDB identifiers and
 // logos (see studiopages.go), a movie's runtime, its length when its
-// description gives none (see lengths.go), and the streaming services
-// that offer it in the server's rating country (see services.go).
+// description gives none (see lengths.go), the streaming services
+// that offer it in the server's rating country (see services.go), and its
+// overviews in every language with its original language, which fill the
+// overview its descriptions do not give (see overviews.go).
 // The addon's people stay without a key, for a title of no TMDB or IMDb
 // identifier, one TMDB does not know or credits no one in, and until its
 // credits were read.
@@ -146,26 +149,28 @@ func (k creditsKey) lookup(title accounts.ID) string {
 
 // keptCredits is what is kept of a title's credits and details: found is
 // false for a title TMDB does not know; details is false while its
-// networks, companies, their TMDB identifiers, tagline and runtime were
-// not read, as of the credits kept before they were; serviceCountry is
-// the country its streaming services were read for, empty while they
-// were not; titles are the items whose people were saved from them.
+// networks, companies, their TMDB identifiers, tagline, runtime,
+// overviews and original language were not read, as of the credits kept
+// before they were; serviceCountry is the country its streaming services
+// were read for, empty while they were not; titles are the items whose
+// people were saved from them.
 type keptCredits struct {
-	found          bool
-	language       string
-	credits        []tmdb.TitleCredit
-	details        bool
-	networks       []string
-	companies      []string
-	networkIDs     []int
-	companyIDs     []int
-	tagline        string
-	runtime        int
-	serviceCountry string
-	services       []string
-	serviceIDs     []int
-	titles         []accounts.ID
-	asked          time.Time
+	found            bool
+	language         string
+	credits          []tmdb.TitleCredit
+	details          bool
+	networks         []string
+	companies        []string
+	networkIDs       []int
+	companyIDs       []int
+	tagline          string
+	runtime          int
+	originalLanguage string
+	serviceCountry   string
+	services         []string
+	serviceIDs       []int
+	titles           []accounts.ID
+	asked            time.Time
 }
 
 // creditsAsk is what titles' credits are read for: the server's metadata
@@ -323,8 +328,8 @@ func (s *Service) readTitleCredits(ctx context.Context, keys []creditsKey) (map[
 		kinds[i], providers[i], ids[i] = string(key.kind), key.provider, key.id
 	}
 	rows, err := s.db.Query(ctx, `SELECT kind, provider, id, tmdb_id IS NOT NULL, language, credits, networks, companies, network_ids,
-			company_ids, tagline, runtime, coalesce(service_country, ''), coalesce(services, '{}'), coalesce(service_ids, '{}'), titles,
-			asked_at
+			company_ids, tagline, runtime, overviews IS NOT NULL, coalesce(original_language, ''), coalesce(service_country, ''),
+			coalesce(services, '{}'), coalesce(service_ids, '{}'), titles, asked_at
 		FROM title_credits JOIN unnest($1::text[], $2::text[], $3::text[]) AS asked (kind, provider, id) USING (kind, provider, id)`,
 		kinds, providers, ids)
 	if err != nil {
@@ -338,12 +343,14 @@ func (s *Service) readTitleCredits(ctx context.Context, keys []creditsKey) (map[
 		var credits []byte
 		var tagline *string
 		var runtime *int
+		var overviews bool
 		if err := rows.Scan(&kind, &key.provider, &key.id, &k.found, &k.language, &credits, &k.networks, &k.companies, &k.networkIDs,
-			&k.companyIDs, &tagline, &runtime, &k.serviceCountry, &k.services, &k.serviceIDs, &k.titles, &k.asked); err != nil {
+			&k.companyIDs, &tagline, &runtime, &overviews, &k.originalLanguage, &k.serviceCountry, &k.services, &k.serviceIDs,
+			&k.titles, &k.asked); err != nil {
 			return nil, err
 		}
-		if k.details = tagline != nil && runtime != nil && k.networks != nil && k.companies != nil && k.networkIDs != nil &&
-			k.companyIDs != nil; k.details {
+		if k.details = tagline != nil && runtime != nil && overviews && k.networks != nil && k.companies != nil &&
+			k.networkIDs != nil && k.companyIDs != nil; k.details {
 			k.tagline, k.runtime = *tagline, *runtime
 		}
 		key.kind = tmdb.Kind(kind)
@@ -708,13 +715,19 @@ func (s *Service) askCredits(ctx context.Context, key creditsKey, title accounts
 	// knows.
 	var networks, companies, services []string
 	var networkIDs, companyIDs, serviceIDs []int
-	var country *string
+	var country, original *string
+	var overviews []byte
 	tagline, runtime := &details.Tagline, &details.Runtime
 	offered := details.Services[ask.country]
 	if found {
 		networks, companies = tmdb.StudioNames(details.Networks), tmdb.StudioNames(details.Companies)
 		networkIDs, companyIDs = studioIDs(details.Networks), studioIDs(details.Companies)
 		services, serviceIDs, country = serviceNames(offered), serviceIDsOf(offered), &ask.country
+		original = &details.OriginalLanguage
+		maps.DeleteFunc(details.Overviews, func(_, overview string) bool { return blank(overview) })
+		if overviews, err = json.Marshal(details.Overviews); err != nil {
+			return keptCredits{}, err
+		}
 	} else {
 		tagline, runtime = nil, nil
 	}
@@ -731,23 +744,24 @@ func (s *Service) askCredits(ctx context.Context, key creditsKey, title accounts
 	}
 	var titles []accounts.ID
 	if err := s.db.QueryRow(ctx, `INSERT INTO title_credits (kind, provider, id, tmdb_id, language, credits, networks, companies,
-			network_ids, company_ids, tagline, runtime, service_country, services, service_ids, asked_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+			network_ids, company_ids, tagline, runtime, overviews, original_language, service_country, services, service_ids, asked_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT (kind, provider, id) DO UPDATE SET tmdb_id = excluded.tmdb_id, language = excluded.language,
 			credits = excluded.credits, networks = excluded.networks, companies = excluded.companies,
 			network_ids = excluded.network_ids, company_ids = excluded.company_ids, tagline = excluded.tagline,
-			runtime = excluded.runtime, service_country = excluded.service_country, services = excluded.services,
+			runtime = excluded.runtime, overviews = excluded.overviews, original_language = excluded.original_language,
+			service_country = excluded.service_country, services = excluded.services,
 			service_ids = excluded.service_ids, asked_at = excluded.asked_at,
 			titles = CASE WHEN title_credits.tmdb_id IS NOT DISTINCT FROM excluded.tmdb_id THEN title_credits.titles ELSE '{}' END
 		RETURNING titles`,
 		string(key.kind), key.provider, key.id, tmdbID, language, encoded, networks, companies, networkIDs, companyIDs, tagline,
-		runtime, country, services, serviceIDs, now).Scan(&titles); err != nil {
+		runtime, overviews, original, country, services, serviceIDs, now).Scan(&titles); err != nil {
 		s.forgetCredits(key)
 		return keptCredits{}, err
 	}
 	kept := keptCredits{found: found, language: language, credits: credits, details: found, networks: networks, companies: companies,
-		networkIDs: networkIDs, companyIDs: companyIDs, tagline: details.Tagline, runtime: details.Runtime, services: services,
-		serviceIDs: serviceIDs, titles: titles, asked: now}
+		networkIDs: networkIDs, companyIDs: companyIDs, tagline: details.Tagline, runtime: details.Runtime,
+		originalLanguage: details.OriginalLanguage, services: services, serviceIDs: serviceIDs, titles: titles, asked: now}
 	if country != nil {
 		kept.serviceCountry = *country
 	}

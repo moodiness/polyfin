@@ -47,35 +47,54 @@ func (s *Service) GuestStars(ctx context.Context, user accounts.User, episode It
 	return guests
 }
 
-func (s *Service) guestStars(ctx context.Context, user accounts.User, episode Item) ([]Person, error) {
+// tmdbPlace is an episode in TMDB's numbering: the record of its series,
+// the series' TMDB identifier, and the episode's season and number there.
+type tmdbPlace struct {
+	series             record
+	id, season, number int
+}
+
+// tmdbEpisode finds episode in TMDB's numbering, as its series' lengths
+// find theirs (see lengths.go): tmdb.ErrNotFound for an episode TMDB does
+// not number.
+func (s *Service) tmdbEpisode(ctx context.Context, episode Item) (tmdbPlace, error) {
 	r, err := s.load(ctx, episode.SeriesID)
 	if err != nil {
-		return nil, err
+		return tmdbPlace{}, err
 	}
 	if r.Meta == nil {
-		return nil, tmdb.ErrNotFound
+		return tmdbPlace{}, tmdb.ErrNotFound
 	}
 	series := r.Meta.ID
 	ids := s.providerIDs(r.ID, *r.Meta)
 	tmdbID, imdb := describedNumber(stremio.Text(ids["Tmdb"])), cmp.Or(r.Meta.ImdbID, series)
 	known, err := s.knownEpisodes(ctx, []string{series})
 	if err != nil {
-		return nil, err
+		return tmdbPlace{}, err
 	}
 	numbering, err := s.numbering(ctx, s.serverView(ctx), series, tmdbID, imdb, known[series])
 	if err != nil {
-		return nil, err
+		return tmdbPlace{}, err
 	}
 	if tmdbID == 0 {
 		if tmdbID, err = s.seriesTMDB(ctx, series, imdb); err != nil {
-			return nil, err
+			return tmdbPlace{}, err
 		}
 	}
 	season, number, ok := numbering.ToTMDB(episode.ParentIndexNumber, episode.IndexNumber)
 	if tmdbID <= 0 || !ok {
-		return nil, tmdb.ErrNotFound
+		return tmdbPlace{}, tmdb.ErrNotFound
 	}
-	credits, err := s.tmdb.GuestStars(ctx, tmdbID, season, number, s.settings().TMDBCastLimit)
+	return tmdbPlace{series: r, id: tmdbID, season: season, number: number}, nil
+}
+
+func (s *Service) guestStars(ctx context.Context, user accounts.User, episode Item) ([]Person, error) {
+	place, err := s.tmdbEpisode(ctx, episode)
+	if err != nil {
+		return nil, err
+	}
+	r := place.series
+	credits, err := s.tmdb.GuestStars(ctx, place.id, place.season, place.number, s.settings().TMDBCastLimit)
 	if err != nil {
 		return nil, err
 	}

@@ -1120,6 +1120,8 @@ func (h *Handler) item(w http.ResponseWriter, r *http.Request) {
 	// An episode's page lists the guest stars TMDB credits it in after
 	// its own people.
 	item.People = append(item.People, h.Library.GuestStars(r.Context(), user, item)...)
+	// An episode whose descriptions give no overview shows TMDB's.
+	item.Overview = h.Library.EpisodeOverview(r.Context(), user, item)
 	// The cast shows the photos Polyfin keeps of the people the title
 	// gives none of, and has those without one looked up on TMDB.
 	item.People = h.Library.CastPhotos(r.Context(), user, item.People)
