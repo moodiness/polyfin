@@ -2808,9 +2808,11 @@ func (s *Service) Item(ctx context.Context, user accounts.User, id accounts.ID) 
 	return item, nil
 }
 
-// Original describes one item as its addon and MDBList do, without what
-// administrators changed of it: what their edits are made against (see
-// SaveOverrides).
+// Original describes one item as its addon, MDBList and TMDB do, without
+// what administrators changed of it: what their edits are made against
+// (see SaveOverrides). An episode of no overview has TMDB's, as its page
+// shows it (see EpisodeOverview), however long TMDB takes to give it, so
+// that an edit leaving it is none.
 func (s *Service) Original(ctx context.Context, user accounts.User, id accounts.ID) (Item, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
@@ -2819,6 +2821,9 @@ func (s *Service) Original(ctx context.Context, user accounts.User, id accounts.
 	item, err := s.item(ctx, v, id)
 	if err != nil {
 		return Item{}, err
+	}
+	if s.asksEpisodeOverview(item) {
+		item.Overview = s.tmdbEpisodeOverview(ctx, user, item)
 	}
 	return s.rated(item), nil
 }
@@ -3230,6 +3235,9 @@ func (s *Service) described(ctx context.Context, v view, r record) (Item, error)
 			s.titlesFromTMDB(ctx, []*Item{&item})
 			s.localLengths(ctx, []*Item{&item})
 		}
+		if err == nil {
+			s.tmdbOverview(ctx, v, &item)
+		}
 		return item, err
 	case KindSeason, KindEpisode:
 		series, meta, full, err := s.series(ctx, v, r.seriesItemID())
@@ -3610,7 +3618,7 @@ func episodeItem(series Item, meta stremio.Meta, posters map[int]string, w words
 		Kind:              KindEpisode,
 		Name:              video.DisplayName(),
 		ParentID:          itemID(seasonKey(meta.ID, number)),
-		Overview:          video.Overview,
+		Overview:          nonBlank(video.Overview),
 		PremiereDate:      parseDate(video.Released),
 		Runtime:           parseRuntime(string(video.Runtime)),
 		Images:            Images{Primary: video.Thumbnail, Backdrop: series.Images.Backdrop},

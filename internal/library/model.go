@@ -535,7 +535,7 @@ func (s *Service) fromMeta(item *Item, meta stremio.Meta, country string) {
 	if item.Kind == KindMovie || item.Kind == KindSeries {
 		item.OriginalTitle = item.Name
 	}
-	item.Overview = stremio.Cut(meta.Description, stremio.MaxOverview)
+	item.Overview = stremio.Cut(nonBlank(meta.Description), stremio.MaxOverview)
 	item.Genres = slices.Clip(meta.Genres)
 	first, last := parseYears(string(meta.ReleaseInfo))
 	if first == 0 {

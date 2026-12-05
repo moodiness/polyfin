@@ -67,15 +67,19 @@ type credits struct {
 // companies that made the title, each once, with their TMDB identifier
 // and logo (see Studio), its tagline, empty when TMDB has none in the
 // language asked, a movie's runtime in minutes, 0 when TMDB gives
-// none or for a series, and the streaming services that offer it, by
-// country (see StreamingService).
+// none or for a series, the streaming services that offer it, by
+// country (see StreamingService), its overviews in every language TMDB
+// has one in (see Overviews), and its original language, an ISO 639-1
+// code, empty when TMDB gives none.
 type TitleDetails struct {
-	Credits   []TitleCredit
-	Networks  []Studio
-	Companies []Studio
-	Tagline   string
-	Runtime   int
-	Services  map[string][]StreamingService
+	Credits          []TitleCredit
+	Networks         []Studio
+	Companies        []Studio
+	Tagline          string
+	Runtime          int
+	Services         map[string][]StreamingService
+	Overviews        Overviews
+	OriginalLanguage string
 }
 
 // TitleDetails returns the details of the movie or series (kind) TMDB
@@ -88,28 +92,31 @@ type TitleDetails struct {
 // role an actor played a credit of its own, the one they played the
 // longest first; its crew is that of its credits, and its actors too when
 // TMDB has no aggregate ones (Plugins/Tmdb/TV/TmdbSeriesProvider.cs lines
-// 365-420, TmdbUtils.cs lines 292-329). Credits and watch providers are
-// asked with the details. Roles and the tagline are in language (an ISO
-// 639-1 code, with a region or not), TMDB's default when empty.
+// 365-420, TmdbUtils.cs lines 292-329). Credits, watch providers and
+// translations are asked with the details. Roles and the tagline are in
+// language (an ISO 639-1 code, with a region or not), TMDB's default when
+// empty; the overviews are in every language.
 func (c *Client) TitleDetails(ctx context.Context, kind Kind, id, language string, limit int) (TitleDetails, error) {
 	query := url.Values{}
 	if language != "" {
 		query.Set("language", language)
 	}
 	var details struct {
-		Networks  []Studio       `json:"networks"`
-		Companies []Studio       `json:"production_companies"`
-		Tagline   string         `json:"tagline"`
-		Runtime   int            `json:"runtime"`
-		Aggregate credits        `json:"aggregate_credits"`
-		Credits   credits        `json:"credits"`
-		Providers watchProviders `json:"watch/providers"`
+		Networks     []Studio       `json:"networks"`
+		Companies    []Studio       `json:"production_companies"`
+		Tagline      string         `json:"tagline"`
+		Runtime      int            `json:"runtime"`
+		Original     string         `json:"original_language"`
+		Aggregate    credits        `json:"aggregate_credits"`
+		Credits      credits        `json:"credits"`
+		Providers    watchProviders `json:"watch/providers"`
+		Translations translations   `json:"translations"`
 	}
 	path := "/movie/" + url.PathEscape(id)
-	query.Set("append_to_response", "credits,watch/providers")
+	query.Set("append_to_response", "credits,watch/providers,translations")
 	if kind == TV {
 		path = "/tv/" + url.PathEscape(id)
-		query.Set("append_to_response", "aggregate_credits,credits,watch/providers")
+		query.Set("append_to_response", "aggregate_credits,credits,watch/providers,translations")
 	}
 	if err := c.get(ctx, path, query, &details); err != nil {
 		return TitleDetails{}, err
@@ -120,7 +127,8 @@ func (c *Client) TitleDetails(ctx context.Context, kind Kind, id, language strin
 	}
 	return TitleDetails{Credits: keptCredits(cast, crew, limit), Networks: studiosOf(details.Networks),
 		Companies: studiosOf(details.Companies), Tagline: strings.TrimSpace(details.Tagline), Runtime: max(details.Runtime, 0),
-		Services: details.Providers.services()}, nil
+		Services: details.Providers.services(), Overviews: details.Translations.overviews(),
+		OriginalLanguage: strings.ToLower(strings.TrimSpace(details.Original))}, nil
 }
 
 // StreamingService is a streaming service TMDB's watch providers name:

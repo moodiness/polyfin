@@ -58,8 +58,12 @@ func newFakeCreditsTMDB(t *testing.T) *fakeCreditsTMDB {
 			}
 			_ = json.NewEncoder(w).Encode(found)
 		default:
-			// A page of a list may have an answer of its own.
+			// A page of a list, or an answer in a language, may have an
+			// answer of its own.
 			answer, ok := f.answers[path+"?page="+query.Get("page")]
+			if !ok && query.Has("language") {
+				answer, ok = f.answers[path+"?language="+query.Get("language")]
+			}
 			if !ok {
 				answer, ok = f.answers[path]
 			}

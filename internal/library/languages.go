@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/i18n"
@@ -241,21 +240,21 @@ func (s *Service) readTranslations(ctx context.Context, titles []untranslated) {
 // translation returns base with what translated gives of its name,
 // overview, poster, backdrop and logo, and of its episodes' names,
 // overviews and thumbnails, matched by identifier, else by season and
-// number. What translated leaves empty stays base's; the rest of base,
-// its facts, is kept whole. base is not changed.
+// number. What translated leaves empty or blank (see blank) stays base's;
+// the rest of base, its facts, is kept whole. base is not changed.
 func translation(base, translated stremio.Meta) stremio.Meta {
 	shown := base
-	if name := strings.TrimSpace(translated.Name); name != "" {
+	if !blank(translated.Name) {
 		shown.Name = translated.Name
 	}
 	set := func(field *string, value string) {
-		if value != "" {
+		if !blank(value) {
 			*field = value
 		}
 	}
 	set(&shown.Description, translated.Description)
 	// A poster comes with its shape.
-	if translated.Poster != "" {
+	if !blank(translated.Poster) {
 		shown.Poster, shown.PosterShape = translated.Poster, translated.PosterShape
 	}
 	set(&shown.Background, translated.Background)
@@ -278,8 +277,9 @@ func translation(base, translated stremio.Meta) stremio.Meta {
 			other, ok = byPlace[place{int(video.Season), video.EpisodeNumber()}]
 		}
 		if ok {
-			if other.DisplayName() != "" {
-				video.Title, video.Name = other.Title, other.Name
+			// A blank title gives way to the name.
+			if title, name := nonBlank(other.Title), nonBlank(other.Name); title != "" || name != "" {
+				video.Title, video.Name = title, name
 			}
 			set(&video.Overview, other.Overview)
 			set(&video.Thumbnail, other.Thumbnail)
