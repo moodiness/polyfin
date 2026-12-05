@@ -337,29 +337,40 @@ func m3uSeries(entries []vodEntry) ([]Title, []episodeEntry) {
 	return titles, episodes
 }
 
-// storeTitles replaces a source's titles of a type, and an M3U source's
-// episodes with its series; the details of titles gone are forgotten.
+// storeTitles stores a source's titles of a type, and an M3U source's
+// episodes with its series, in place of the last, writing only those that
+// changed (see writeChanged), each keeping its place among the others
+// when it can (see keptOrder); the details of titles gone are forgotten.
 // The name matching compares (see copies.go) is stored only while the
 // source offers its titles as versions of the other libraries', so that
 // the index of names is kept up only for the sources that read it; the
 // options are stored before the titles.
 func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string, titles []Title, episodes []episodeEntry) error {
-	if _, err := tx.Exec(ctx, "DELETE FROM iptv_titles WHERE addon_id = $1 AND type = $2", source, typ); err != nil {
-		return err
-	}
 	var matched bool
+	stored := map[string]float64{}
 	if len(titles) > 0 {
 		if err := tx.QueryRow(ctx, "SELECT library_versions FROM iptv_sources WHERE addon_id = $1", source).Scan(&matched); err != nil {
 			return err
 		}
-	}
-	rows := make([][]any, 0, len(titles))
-	seen := map[string]bool{}
-	for _, t := range titles {
-		if seen[t.Key] {
-			continue
+		var err error
+		if stored, err = formerPositions(ctx, tx, "SELECT key, position FROM iptv_titles WHERE addon_id = $1 AND type = $2", source, typ); err != nil {
+			return err
 		}
-		seen[t.Key] = true
+	}
+	// The titles listed first under each key, and the positions they had.
+	listed := make([]int, 0, len(titles))
+	former := make([]float64, 0, len(titles))
+	seen := make(map[string]bool, len(titles))
+	for i, t := range titles {
+		if !seen[t.Key] {
+			seen[t.Key] = true
+			listed, former = append(listed, i), append(former, stored[t.Key])
+		}
+	}
+	positions := keptOrder(former)
+	rows := make([][]any, 0, len(listed))
+	for i, index := range listed {
+		t := &titles[index]
 		var year *int
 		if t.Year > 0 {
 			year = &t.Year
@@ -376,29 +387,37 @@ func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string,
 		if matched {
 			matchName = FoldName(t.Name)
 		}
-		rows = append(rows, []any{source, typ, t.Key, len(rows) + 1, t.Name, t.Category, t.Poster, year, t.Rating, t.Added, t.Extension, t.Quality,
+		rows = append(rows, []any{source, typ, t.Key, positions[i], t.Name, t.Category, t.Poster, year, t.Rating, t.Added, t.Extension, t.Quality,
 			t.TMDB, t.IMDb, address, headers, t.Listing, t.Version, Fold(t.Name), matchName, t.Language, t.LowQuality})
 	}
-	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"iptv_titles"}, []string{"addon_id", "type", "key", "position", "name", "category", "poster",
-		"year", "rating", "added", "extension", "quality", "tmdb", "imdb", "url", "headers", "listing", "version", "search", "match_name", "language",
-		"low_quality"},
-		pgx.CopyFromRows(rows)); err != nil {
+	if err := writeChanged(ctx, tx, "iptv_titles", 3, []string{"addon_id", "type", "key", "position", "name", "category", "poster", "year", "rating",
+		"added", "extension", "quality", "tmdb", "imdb", "url", "headers", "listing", "version", "search", "match_name", "language", "low_quality"},
+		rows, "t.addon_id = $1 AND t.type = $2", source, typ); err != nil {
 		return err
 	}
 	if typ == typeSeries {
-		if _, err := tx.Exec(ctx, "DELETE FROM iptv_episodes WHERE addon_id = $1", source); err != nil {
-			return err
+		stored := map[string]float64{}
+		if len(episodes) > 0 {
+			var err error
+			if stored, err = formerPositions(ctx, tx, "SELECT series_key || '/' || key, position FROM iptv_episodes WHERE addon_id = $1", source); err != nil {
+				return err
+			}
 		}
+		former := make([]float64, len(episodes))
+		for i, e := range episodes {
+			former[i] = stored[e.series+"/"+e.key]
+		}
+		positions := keptOrder(former)
 		episodeRows := make([][]any, 0, len(episodes))
-		for _, e := range episodes {
+		for i, e := range episodes {
 			headers := e.headers
 			if headers == nil {
 				headers = map[string]string{}
 			}
-			episodeRows = append(episodeRows, []any{source, e.series, e.key, len(episodeRows) + 1, e.season, e.episode, e.name, e.quality, e.url, headers})
+			episodeRows = append(episodeRows, []any{source, e.series, e.key, positions[i], e.season, e.episode, e.name, e.quality, e.url, headers})
 		}
-		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"iptv_episodes"}, []string{"addon_id", "series_key", "key", "position", "season", "episode",
-			"name", "quality", "url", "headers"}, pgx.CopyFromRows(episodeRows)); err != nil {
+		if err := writeChanged(ctx, tx, "iptv_episodes", 3, []string{"addon_id", "series_key", "key", "position", "season", "episode", "name", "quality",
+			"url", "headers"}, episodeRows, "t.addon_id = $1", source); err != nil {
 			return err
 		}
 	}

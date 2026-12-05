@@ -281,6 +281,9 @@ type optionsJSON struct {
 	LibraryVersions bool `json:"libraryVersions"`
 	// FavoritesOnly keeps only the channels a tuner marks favorite.
 	FavoritesOnly bool `json:"favoritesOnly"`
+	// NewChannelGroups are the patterns of the provider groups whose new
+	// channels and categories arrive turned on, all of them while empty.
+	NewChannelGroups []string `json:"newChannelGroups"`
 }
 
 // vodJSON counts an IPTV source's movies and series (see iptv.VODCounts).
@@ -380,7 +383,7 @@ func (h *handler) addonJSON(r *http.Request, scope addons.Scope, addon addons.Ad
 		Options: optionsJSON{Categories: o.Categories, Channels: o.Channels, Excluded: o.Excluded, NewChannels: o.NewChannels, Numbering: o.Numbering,
 			LiveTv: o.LiveTv, Movies: o.Movies, Series: o.Series, VODExcluded: o.VODExcluded, VODLibraries: o.VODLibraries, Enrichment: o.Enrichment,
 			MetadataNames: o.MetadataNames, DescribeAfterDownload: o.DescribeAfterDownload, TitleVersions: o.TitleVersions,
-			LibraryVersions: o.LibraryVersions, FavoritesOnly: o.FavoritesOnly},
+			LibraryVersions: o.LibraryVersions, FavoritesOnly: o.FavoritesOnly, NewChannelGroups: o.NewChannelGroups},
 		Lineup: lineupJSON{Categories: n.Categories, EnabledCategories: n.EnabledCategories, Channels: n.Channels, EnabledChannels: n.EnabledChannels,
 			ShownChannels: n.ShownChannels, Mapped: n.Mapped, Unmapped: n.Unmapped, Archived: n.Archived},
 		VOD: vodJSON(vod)}

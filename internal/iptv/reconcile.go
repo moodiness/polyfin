@@ -27,19 +27,20 @@ func randomKey() string {
 // optionColumns are the columns of iptv_sources that store Options, in the
 // order of Options.fields.
 const optionColumns = "category_mode, channel_mode, excluded, new_channels, numbering, live_tv, movies, series, vod_excluded, vod_libraries, enrichment, " +
-	"metadata_names, describe_after_download, title_versions, favorites_only, library_versions"
+	"metadata_names, describe_after_download, title_versions, favorites_only, library_versions, new_channel_groups"
 
 // fields are pointers to the options' fields, in the order of
 // optionColumns.
 func (o *Options) fields() []any {
 	return []any{&o.Categories, &o.Channels, &o.Excluded, &o.NewChannels, &o.Numbering, &o.LiveTv, &o.Movies, &o.Series, &o.VODExcluded,
-		&o.VODLibraries, &o.Enrichment, &o.MetadataNames, &o.DescribeAfterDownload, &o.TitleVersions, &o.FavoritesOnly, &o.LibraryVersions}
+		&o.VODLibraries, &o.Enrichment, &o.MetadataNames, &o.DescribeAfterDownload, &o.TitleVersions, &o.FavoritesOnly, &o.LibraryVersions,
+		&o.NewChannelGroups}
 }
 
 // values are the options' values, in the order of optionColumns.
 func (o Options) values() []any {
 	return []any{o.Categories, o.Channels, o.Excluded, o.NewChannels, o.Numbering, o.LiveTv, o.Movies, o.Series, o.VODExcluded, o.VODLibraries,
-		o.Enrichment, o.MetadataNames, o.DescribeAfterDownload, o.TitleVersions, o.FavoritesOnly, o.LibraryVersions}
+		o.Enrichment, o.MetadataNames, o.DescribeAfterDownload, o.TitleVersions, o.FavoritesOnly, o.LibraryVersions, o.NewChannelGroups}
 }
 
 // loadOptions reads a source's import options.
@@ -71,6 +72,9 @@ func loadEntries(ctx context.Context, db queryer, source accounts.ID) ([]storedE
 type existingChannel struct {
 	id, key string
 	name    *string
+	// sort orders the channel; sortSet tells one the administrator moved.
+	sort    float64
+	sortSet bool
 }
 
 // reconcile makes a source follow its stored lists and options, in tx:
@@ -137,7 +141,8 @@ func lineupEntries(entries []storedEntry, o Options) []storedEntry {
 // line-up rules): provider categories by key, channels by key or, failing
 // that, by any of their former streams, streams by entry. Rows the list
 // no longer derives are deleted, with the guide mappings of their
-// channels.
+// channels; rows it derives as they are stay unwritten. A channel keeps
+// its order while its place among the others holds (see keptOrder).
 func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time.Time, options Options) (lineupChange, error) {
 	var first bool
 	var included []string
@@ -153,7 +158,8 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 	categories, channels := derive(entries, options)
 
 	// Categories: new ones come last, enabled, but for the groups the
-	// administrator did not show before line-ups existed.
+	// administrator did not show before line-ups existed, and those the
+	// groups that turn new channels on leave out (see derive).
 	existing := map[string]bool{}
 	rows, err := tx.Query(ctx, "SELECT key FROM iptv_categories WHERE addon_id = $1", source)
 	if err != nil {
@@ -181,10 +187,13 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 			position = last
 		}
 		positions = append(positions, position)
-		enabled = append(enabled, !first || included == nil || shown[c.key])
+		enabled = append(enabled, (!first || included == nil || shown[c.key]) && c.turnsOn)
 	}
+	// Rows as they are stored are left out before each upsert, which would
+	// still lock each one it skips (see writeChanged).
 	if _, err := tx.Exec(ctx, `INSERT INTO iptv_categories (addon_id, key, provider_name, position, enabled)
 		SELECT $1, k, n, p, e FROM unnest($2::text[], $3::text[], $4::int[], $5::bool[]) AS t(k, n, p, e)
+		WHERE NOT EXISTS (SELECT 1 FROM iptv_categories c WHERE c.addon_id = $1 AND c.key = t.k AND c.provider_name = t.n)
 		ON CONFLICT (addon_id, key) DO UPDATE SET provider_name = excluded.provider_name`, source, keys, names, positions, enabled); err != nil {
 		return lineupChange{}, err
 	}
@@ -200,12 +209,12 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 
 	// Channels: by key, else adopted through a former stream, else new.
 	byKey, byID := map[string]*existingChannel{}, map[string]*existingChannel{}
-	rows, err = tx.Query(ctx, "SELECT id, key, name FROM iptv_lineup WHERE addon_id = $1", source)
+	rows, err = tx.Query(ctx, "SELECT id, key, name, sort, sort_set FROM iptv_lineup WHERE addon_id = $1", source)
 	if err != nil {
 		return lineupChange{}, err
 	}
 	var row existingChannel
-	if _, err := pgx.ForEachRow(rows, []any{&row.id, &row.key, &row.name}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&row.id, &row.key, &row.name, &row.sort, &row.sortSet}, func() error {
 		c := row
 		byKey[c.key], byID[c.id] = &c, &c
 		return nil
@@ -240,6 +249,16 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 			}
 		}
 	}
+	// Channels keep their order while it holds, one new or moved by the
+	// list taking a place between its neighbours' (see keptOrder); those
+	// the administrator moved keep their own, and take no part.
+	former := make([]float64, len(channels))
+	for i, e := range assigned {
+		if e != nil && !e.sortSet {
+			former[i] = e.sort
+		}
+	}
+	sorts := keptOrder(former)
 	taken := map[string]bool{}
 	for id := range byID {
 		taken[id] = true
@@ -270,7 +289,7 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 			number = &c.number
 		}
 		lineup = append(lineup, []any{id, ChannelItemID(prefix + id), c.key, categoryIDs[c.category], c.name, c.logo, c.guideID, number,
-			c.guideNumber, float64(c.position), isNew && !options.NewChannels, Fold(shownName + "\n" + c.name + "\n" + c.guideID)})
+			c.guideNumber, sorts[i], isNew && !c.turnsOn, Fold(shownName + "\n" + c.name + "\n" + c.guideID)})
 		for rank, stream := range c.streams {
 			label := stream.label
 			if len(label) > 32 {
@@ -293,11 +312,16 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 	if _, err := tx.Exec(ctx, `INSERT INTO iptv_lineup (addon_id, id, item_id, key, category_id, provider_name, provider_logo, guide_id,
 			provider_number, provider_guide_number, sort, enabled, search)
 		SELECT $1, id, item_id, key, category_id, provider_name, provider_logo, guide_id, provider_number, provider_guide_number, sort, NOT disabled, search
-		FROM reconciled_lineup
-		ON CONFLICT (addon_id, id) DO UPDATE SET key = excluded.key, category_id = excluded.category_id,
-			provider_name = excluded.provider_name, provider_logo = excluded.provider_logo, guide_id = excluded.guide_id,
-			provider_number = excluded.provider_number, provider_guide_number = excluded.provider_guide_number, search = excluded.search,
-			sort = CASE WHEN iptv_lineup.sort_set THEN iptv_lineup.sort ELSE excluded.sort END`, source); err != nil {
+		FROM reconciled_lineup r
+		WHERE NOT EXISTS (SELECT 1 FROM iptv_lineup l WHERE l.addon_id = $1 AND l.id = r.id
+			AND (l.key, l.category_id, l.provider_name, l.provider_logo, l.guide_id, l.provider_number, l.provider_guide_number, l.search,
+				l.sort_set OR l.sort = r.sort)
+			IS NOT DISTINCT FROM (r.key, r.category_id, r.provider_name, r.provider_logo, r.guide_id, r.provider_number, r.provider_guide_number, r.search,
+				true))
+		ON CONFLICT (addon_id, id) DO UPDATE SET (key, category_id, provider_name, provider_logo, guide_id, provider_number, provider_guide_number,
+			search, sort) = (excluded.key, excluded.category_id, excluded.provider_name, excluded.provider_logo, excluded.guide_id,
+			excluded.provider_number, excluded.provider_guide_number, excluded.search, CASE WHEN iptv_lineup.sort_set THEN iptv_lineup.sort ELSE excluded.sort END)`,
+		source); err != nil {
 		return lineupChange{}, fmt.Errorf("line-up channels: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE reconciled_streams (key text, channel_id text, label text, rank int) ON COMMIT DROP`); err != nil {
@@ -308,9 +332,12 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 	}
 	// A stream moved to another channel loses the order it had there.
 	if _, err := tx.Exec(ctx, `INSERT INTO iptv_streams (addon_id, key, channel_id, label, rank)
-		SELECT $1, key, channel_id, label, rank FROM reconciled_streams
+		SELECT $1, key, channel_id, label, rank FROM reconciled_streams r
+		WHERE NOT EXISTS (SELECT 1 FROM iptv_streams s WHERE s.addon_id = $1 AND s.key = r.key AND s.channel_id = r.channel_id AND s.label = r.label
+			AND s.rank = r.rank)
 		ON CONFLICT (addon_id, key) DO UPDATE SET label = excluded.label, rank = excluded.rank, channel_id = excluded.channel_id,
-			sort = CASE WHEN iptv_streams.channel_id = excluded.channel_id THEN iptv_streams.sort END`, source); err != nil {
+			sort = CASE WHEN iptv_streams.channel_id = excluded.channel_id THEN iptv_streams.sort END`,
+		source); err != nil {
 		return lineupChange{}, fmt.Errorf("line-up streams: %w", err)
 	}
 	for i, statement := range []string{

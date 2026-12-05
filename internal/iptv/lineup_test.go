@@ -344,6 +344,73 @@ func TestExclusionsAndNewChannels(t *testing.T) {
 	}
 }
 
+// With groups that turn new channels on, a new channel arrives turned on
+// only when its group matches one, without regard to case or accents, *
+// standing for any text, and so does a new category; the channels and
+// categories already there keep their state. The patterns are stored
+// trimmed, once each, and bounded.
+func TestNewChannelGroups(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, shared := t.Context(), addons.Shared()
+	body := "#EXTM3U\n" + entry("News", "Zeb", "1.ts") + entry("Sports HD", "Orbe", "2.ts")
+	list := newPlaylistServer(t, body)
+	source := must(e.service.Add(ctx, shared, NewSource{Name: "TV", Account: Account{Kind: addons.KindM3U, URL: list.url}}, false)).ID
+	patterns := []string{" SPORT* ", "*école*", "sport*", "", "movie"}
+	if err := e.service.Update(ctx, shared, source, Changes{Options: &OptionsPatch{NewChannelGroups: &patterns}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(e.service.Source(ctx, shared, source)).Options.NewChannelGroups; !slices.Equal(got, []string{"SPORT*", "*école*", "sport*", "movie"}) {
+		t.Errorf("patterns stored: %q", got)
+	}
+	list.set(body+entry("Sports HD", "Tac", "3.ts")+entry("News", "Lumo", "4.ts")+entry("UK | Kids Ecole", "Quill", "5.ts")+
+		entry("Movies", "Pim", "6.ts"), 0)
+	if err := e.service.Refresh(ctx, shared, source, false); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"News: Zeb #-", "News: Lumo #- (off)", "Sports HD: Orbe #-", "Sports HD: Tac #-", "UK | Kids Ecole: Quill #-", "Movies: Pim #- (off)"}
+	if got := e.describe(source); !slices.Equal(got, want) {
+		t.Errorf("new channels:\n%q\nwant\n%q", got, want)
+	}
+	var states []string
+	for _, c := range e.categories(source) {
+		states = append(states, fmt.Sprintf("%s %t", c.Name, c.Enabled))
+	}
+	if want := []string{"News true", "Sports HD true", "UK | Kids Ecole true", "Movies false"}; !slices.Equal(states, want) {
+		t.Errorf("categories: %q, want %q", states, want)
+	}
+	for _, bad := range [][]string{make([]string, 0, 101), {strings.Repeat("x", 201)}} {
+		for len(bad) < cap(bad) {
+			bad = append(bad, fmt.Sprint("group ", len(bad)))
+		}
+		if err := e.service.Update(ctx, shared, source, Changes{Options: &OptionsPatch{NewChannelGroups: &bad}}, false); !errors.Is(err, ErrInvalidOptions) {
+			t.Errorf("%d patterns: %v", len(bad), err)
+		}
+	}
+}
+
+// Groups given when a source is added apply to its first download: the
+// channels and categories of the other groups arrive turned off.
+func TestNewChannelGroupsFromTheFirstDownload(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, shared := t.Context(), addons.Shared()
+	list := newPlaylistServer(t, "#EXTM3U\n"+entry("News", "Zeb", "1.ts")+entry("Sports HD", "Orbe", "2.ts"))
+	groups := []string{"sports hd"}
+	source := must(e.service.Add(ctx, shared, NewSource{Name: "TV", Account: Account{Kind: addons.KindM3U, URL: list.url},
+		Options: &OptionsPatch{NewChannelGroups: &groups}}, false)).ID
+	if got, want := e.describe(source), []string{"News: Zeb #- (off)", "Sports HD: Orbe #-"}; !slices.Equal(got, want) {
+		t.Errorf("first download: %q, want %q", got, want)
+	}
+	var states []string
+	for _, c := range e.categories(source) {
+		states = append(states, fmt.Sprintf("%s %t", c.Name, c.Enabled))
+	}
+	if want := []string{"News false", "Sports HD true"}; !slices.Equal(states, want) {
+		t.Errorf("categories: %q, want %q", states, want)
+	}
+}
+
 // A keyword bulk change counts what it would change in a dry run, then
 // changes only the channels whose names match, optionally in a category.
 func TestKeywordBulkChangesWithDryRun(t *testing.T) {
@@ -375,5 +442,35 @@ func TestKeywordBulkChangesWithDryRun(t *testing.T) {
 		if _, _, err := e.service.BulkChannels(t.Context(), shared, source, bad); !errors.Is(err, ErrInvalidBulk) {
 			t.Errorf("%+v: %v", bad, err)
 		}
+	}
+}
+
+// A line-up stored before channels kept their order, each channel's sort
+// its place among the live entries, keeps a channel the administrator
+// moved where it was, on a list that gives its movies first.
+func TestMovedChannelsStayWhereTheyWere(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, shared := t.Context(), addons.Shared()
+	body := "#EXTM3U\n"
+	for i := range 5 {
+		body += entry("VOD | Action", fmt.Sprintf("Movie %d (2020)", i), fmt.Sprintf("movie/user/pass/%d.mkv", 7000+i))
+	}
+	list := newPlaylistServer(t, body+entry("News", "Alpha", "1.ts")+entry("News", "Bravo", "2.ts")+entry("News", "Charlie", "3.ts"))
+	on := true
+	source := must(e.service.Add(ctx, shared, NewSource{Name: "TV", Account: Account{Kind: addons.KindM3U, URL: list.url},
+		Options: &OptionsPatch{Movies: &on}}, false)).ID
+	if _, err := e.service.db.Exec(ctx, `UPDATE iptv_lineup l SET sort = o.n FROM (SELECT id, row_number() OVER (ORDER BY sort) AS n
+		FROM iptv_lineup WHERE addon_id = $1) o WHERE l.id = o.id`, source); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.MoveChannel(ctx, shared, source, byName(e.lineup(source), "Alpha").ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.Refresh(ctx, shared, source, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := e.describe(source), []string{"News: Bravo #-", "News: Charlie #-", "News: Alpha #-"}; !slices.Equal(got, want) {
+		t.Errorf("line-up: %q, want %q", got, want)
 	}
 }
