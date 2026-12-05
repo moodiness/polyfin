@@ -208,11 +208,14 @@ type Service struct {
 	// searches, and lateSearches are the search catalogs and music addons
 	// it leaves out, as they were late (see searchdeadline.go).
 	// musicSearches are the music searches under way (see musicsearch.go).
+	// storedNear bounds the second read of the stored titles a search
+	// makes (see storedNearBound), which tests shorten.
 	searchGrace     time.Duration
 	musicGrace      time.Duration
 	searchPatience  time.Duration
 	searchEmptyWait time.Duration
 	searchBound     time.Duration
+	storedNear      time.Duration
 	lateSearches    lateSearches
 	musicSearches   musicSearchFlights
 	// catalogWaits are the waits hosts asked for, catalogSlots bound the
@@ -573,6 +576,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 		searchPatience:  searchPatience,
 		searchEmptyWait: searchEmptyWait,
 		searchBound:     searchBound,
+		storedNear:      storedNearBound,
 		music:           eclipse.NewClient(client),
 		watchlist:       watchlist.New(db),
 		smart:           smartlists.New(db),
@@ -3856,10 +3860,10 @@ const peopleGrace = 300 * time.Millisecond
 // whose results show the user's language, unless no addon without a
 // language searches titles of a kind: then every translator searches
 // them, for every user. Meanwhile, it looks the term up among the titles
-// Polyfin keeps (see storedTitles). What both found is ranked by how its
-// name matches the term (see searchrank.go), the addons' titles before
-// the kept ones of the same match, and limit at most are kept; within
-// is passed on to storedTitles.
+// Polyfin keeps (see storedTitles). What both found is listed once a
+// title (see oneEach), ranked by how its name matches the term (see
+// searchrank.go), the addons' titles before the kept ones of the same
+// match, and limit at most are kept; within is passed on to storedTitles.
 func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind, limit int, within bool) ([]Item, error) {
 	limit = min(limit, searchLimit)
 	var stored []record
@@ -3895,6 +3899,10 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 	found := make([]Item, 0, len(titles))
 	listed := make([]record, 0, len(titles))
 	var translators []bool
+	// sourced are the places of the titles' addons in the user's order,
+	// and owns tells the titles of IPTV sources and local folders.
+	var sourced []int
+	var owns []bool
 	for _, title := range titles {
 		item, r, err := title.title(s, accounts.ID{}, v.country)
 		if err != nil {
@@ -3903,18 +3911,23 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 		r.Parent = nil
 		found, listed = append(found, item), append(listed, r)
 		translators = append(translators, translator(title.src.addon) && !v.standIn(r.Meta.Type, r.Meta.ID, false))
+		sourced = append(sourced, slices.IndexFunc(v.addons, func(entry installed) bool { return entry.addon.ID == title.src.addon.addon.ID }))
+		owns = append(owns, own(title.src.addon.addon))
 	}
 	s.shapeOthers(ctx, v, found, listed)
 	var items []Item
 	// matches are how the names the addons listed match the term: a
 	// title keeps its rank when the user's language names it otherwise.
 	var matches []match
+	var places []int
+	var owned []bool
 	var records, translated []record
 	for i, r := range listed {
 		if r.shapedTitle() && !slices.Contains(kinds, found[i].Kind) {
 			continue
 		}
-		items, matches = append(items, found[i]), append(matches, t.match(r.Meta.Name))
+		items, matches, places = append(items, found[i]), append(matches, t.match(r.Meta.Name)), append(places, sourced[i])
+		owned = append(owned, owns[i])
 		if translators[i] {
 			// What a translator found is described in its language: it
 			// stands for the title only until another addon lists it, and
@@ -3927,11 +3940,13 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 			records = append(records, r)
 		}
 	}
-	items = s.withStored(ctx, v, items, stored, kinds)
-	// A kept title keeps the rank of the name it was found by too.
-	for _, item := range items[len(matches):] {
-		matches = append(matches, t.match(item.Name, item.OriginalTitle))
+	// A kept title keeps the rank of the name it was found by too; the
+	// kept titles come last in the order of sources.
+	for _, item := range s.titleItems(ctx, v, stored, kinds) {
+		items, matches, places = append(items, item), append(matches, t.match(item.Name, item.OriginalTitle)), append(places, len(v.addons))
+		owned = append(owned, false)
 	}
+	items, matches = oneEach(items, matches, places, owned)
 	s.translate(ctx, v, items)
 	for i, item := range items {
 		matches[i] = min(matches[i], t.match(item.Name, item.OriginalTitle))

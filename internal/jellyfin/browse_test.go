@@ -31,7 +31,7 @@ func catalogAddon(t *testing.T) string {
 			result = append(result, stremio.Meta{ID: fmt.Sprintf("tt000%d", i), Type: "movie", Name: fmt.Sprintf("Movie %d", i),
 				Genres: []string{genre}, Poster: server.URL + "/poster.jpg", Background: server.URL + "/backdrop.jpg",
 				ReleaseInfo: "2020", Released: "2020-04-10T00:00:00.000Z", Runtime: "1h 30min", ImdbRating: "7.5",
-				TmdbID: "10", Extras: &stremio.Extras{Certification: "PG",
+				TmdbID: stremio.Text(fmt.Sprint(10 + i)), Extras: &stremio.Extras{Certification: "PG",
 					Cast: []stremio.CastMember{{Name: "Actor", Character: "Hero", Photo: server.URL + "/poster.jpg"}}},
 				Trailers: []stremio.Trailer{{Source: "abc", Type: "Trailer"}}})
 		}

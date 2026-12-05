@@ -69,10 +69,11 @@ func TestSearchHintsFindTitlesEpisodesAndPeopleTheUserReaches(t *testing.T) {
 	if got := hintNames(page); !slices.Equal(got, []string{"Movie Movie 1"}) || page.TotalRecordCount != 3 {
 		t.Errorf("second page: %v of %d", got, page.TotalRecordCount)
 	}
-	// Jellyfin's shape: the older ItemId, no artist, and no channel.
+	// Jellyfin's shape: the older ItemId, no artist, and no channel. The
+	// movie named so comes first, the others holding "movie" after it.
 	_, body := s.call(http.MethodGet, "/Search/Hints?searchTerm=Movie%200", app("tv", token), nil)
 	var raw struct{ SearchHints []map[string]json.RawMessage }
-	if err := json.Unmarshal(body, &raw); err != nil || len(raw.SearchHints) != 1 {
+	if err := json.Unmarshal(body, &raw); err != nil || len(raw.SearchHints) == 0 || string(raw.SearchHints[0]["Name"]) != `"Movie 0"` {
 		t.Fatalf("raw hints: %s", body)
 	}
 	for key, want := range map[string]string{"Type": `"Movie"`, "Artists": `[]`, "ChannelId": `null`, "ProductionYear": `2020`, "MediaType": `"Video"`} {

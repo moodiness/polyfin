@@ -13,6 +13,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -32,6 +34,14 @@ import (
 // storedSearchBound bounds a search of the stored titles: one past it
 // finds none, and the search answers with what the addons found.
 const storedSearchBound = 500 * time.Millisecond
+
+// storedNearBound bounds the second read of a search of the stored
+// titles (see storedTitles): for a word of five letters, of nine or
+// more, or for several words, it reads every stored title, which a
+// search whose addons answered would wait for. The database stops the
+// read at it (statement_timeout), keeping the connection, which a
+// context's deadline would close with the read still running.
+const storedNearBound = 150 * time.Millisecond
 
 // storedSearchReads is how many titles holding the words of the term a
 // search of the stored titles reads at most, before picking those named
@@ -96,6 +106,17 @@ func letterOrDigit(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber
 // not reach, has hidden, may not see, or waits for the digital release of
 // are left out, as far as it is known: a title whose rating, genres or
 // release is not known yet is left out, without a lookup.
+//
+// A term that finds none this way is searched once more, without the
+// article it starts with (see withoutArticle), its words of minNearWord
+// letters or more held nearly too (see nearPatterns): a name holding each
+// word as typed or misspelt (see holdsNearly), within storedNearBound.
+// Only then: a search that finds titles costs no second read, and a word
+// some name holds as typed is a word, whose near misses are mostly other
+// words ("velmor" and "velmar"). So once the article is left out, the
+// names holding the words as typed leave out the near misses. Those found
+// so match the term less than any holding its words as typed would (see
+// match).
 func (s *Service) storedTitles(ctx context.Context, v view, term string, kinds []Kind, count int, within bool) ([]record, error) {
 	var stored []string
 	for _, kind := range kinds {
@@ -123,6 +144,73 @@ func (s *Service) storedTitles(ctx context.Context, v view, term string, kinds [
 	if typed := strings.ToLower(strings.TrimSpace(term)); typed != name && strings.ContainsFunc(typed, letterOrDigit) {
 		forms = append(forms, typed)
 	}
+	bounded, cancel := context.WithTimeout(ctx, storedSearchBound)
+	defer cancel()
+	records, err := s.storedRead(bounded, s.db, stored, addonIDs, forms, count, false)
+	if err != nil {
+		return nil, s.storedFailed(ctx, bounded, storedSearchBound, err)
+	}
+	t := newSearchTerm(term)
+	records = s.storedFound(ctx, v, records, func(name string) bool {
+		return t.match(name) != matchNone || within && t.holdsWithin(name)
+	})
+	if len(records) > 0 {
+		return records[:min(count, len(records))], nil
+	}
+	bare := make([]string, len(forms))
+	again := false
+	for i, form := range forms {
+		bare[i] = withoutArticle(form)
+		again = again || bare[i] != form || slices.ContainsFunc(storedWords(form), nearable)
+	}
+	if !again {
+		return nil, nil
+	}
+	err = pgx.BeginFunc(bounded, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(bounded, "SET LOCAL statement_timeout = "+strconv.FormatInt(s.storedNear.Milliseconds(), 10)); err != nil {
+			return err
+		}
+		records, err = s.storedRead(bounded, tx, stored, addonIDs, bare, count, true)
+		return err
+	})
+	// 57014, query_canceled: the bound stopped the read.
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "57014" {
+		s.logger.Debug("A search of the stored titles ran past its bound", "bound", s.storedNear)
+		return nil, nil
+	}
+	if err != nil {
+		return nil, s.storedFailed(ctx, bounded, storedSearchBound, err)
+	}
+	t = newSearchTerm(bare[0])
+	records = s.storedFound(ctx, v, records, t.holdsNearly)
+	// A word a stored name holds as typed is a word: its near misses
+	// are other words, as for a term without an article.
+	if slices.ContainsFunc(records, func(r record) bool { return t.match(r.Meta.Name) <= matchAllWords }) {
+		records = slices.DeleteFunc(records, func(r record) bool { return t.match(r.Meta.Name) > matchAllWords })
+	}
+	return records[:min(count, len(records))], nil
+}
+
+// storedFailed is the error a read of the stored titles ended on, nil
+// when it ran past bounded, whose bound is bound: the search answers
+// with what the addons found.
+func (s *Service) storedFailed(ctx, bounded context.Context, bound time.Duration, err error) error {
+	if ctx.Err() == nil && errors.Is(bounded.Err(), context.DeadlineExceeded) {
+		s.logger.Debug("A search of the stored titles ran past its bound", "bound", bound)
+		return nil
+	}
+	return err
+}
+
+// storedRead reads through q up to twice count of the stored titles of
+// the kinds stored, of the addons whose identifiers addonIDs are as
+// records keep them, that forms of a term find (see storedTitles), the
+// first form ordering them; nearly holds their long words nearly too
+// (see nearPatterns).
+func (s *Service) storedRead(ctx context.Context, q interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}, stored, addonIDs, forms []string, count int, nearly bool) ([]record, error) {
+	name := forms[0]
 	// Twice as many as wanted leaves room for those the user cannot reach.
 	args := []any{stored, addonIDs, name, storedSearchReads, 2 * count}
 	column := `lower(data->'meta'->>'name')`
@@ -141,6 +229,11 @@ func (s *Service) storedTitles(ctx context.Context, v view, term string, kinds [
 		}
 		var all []string
 		for _, word := range words {
+			if nearly && nearable(word) {
+				args = append(args, nearPatterns(word))
+				all = append(all, column+` LIKE ANY ($`+strconv.Itoa(len(args))+`::text[])`)
+				continue
+			}
 			args = append(args, containing(word))
 			all = append(all, column+` LIKE $`+strconv.Itoa(len(args)))
 		}
@@ -169,64 +262,115 @@ func (s *Service) storedTitles(ctx context.Context, v view, term string, kinds [
 		UNION (SELECT id, ` + column + `, updated_at ` + where + ` AND ((` + strings.Join(held, ") OR (") + `)) LIMIT $4)) AS found
 		JOIN items AS item ON item.id = found.id
 		ORDER BY ` + order + `found.updated_at DESC, found.id LIMIT $5`
-	bounded, cancel := context.WithTimeout(ctx, storedSearchBound)
-	defer cancel()
-	records, err := s.loadRows(bounded, query, args...)
-	if err != nil {
-		if ctx.Err() == nil && errors.Is(bounded.Err(), context.DeadlineExceeded) {
-			s.logger.Debug("A search of the stored titles ran past its bound", "bound", storedSearchBound)
-			return nil, nil
-		}
-		return nil, err
-	}
-	t := newSearchTerm(term)
+	// Each read is planned for its own words and patterns, as the
+	// programme search is (see guidesearch.go): a prepared statement
+	// comes to a generic plan after five runs on its connection, which
+	// may read every stored title for a rare word or for any patterns.
+	return loadRowsOf(ctx, q, query, append([]any{pgx.QueryExecModeCacheDescribe}, args...)...)
+}
+
+// storedFound are the stored titles among records whose names keep
+// tells, but those the user does not reach, hid, or may not see, or waits
+// for the digital release of. The kept titles are judged by what is
+// known of them: they start no lookup and wait for none, which the
+// addons' titles of the same request need (see lookUpTraits and held),
+// nor ask again about the releases known lately (see releasesLater).
+func (s *Service) storedFound(ctx context.Context, v view, records []record, keep func(name string) bool) []record {
 	records = slices.DeleteFunc(records, func(r record) bool {
-		return r.Meta == nil || v.hidden[r.ID] || !v.reaches(r) || t.match(r.Meta.Name) == matchNone && !(within && t.holdsWithin(r.Meta.Name))
+		return r.Meta == nil || v.hidden[r.ID] || !v.reaches(r) || !keep(r.Meta.Name)
 	})
-	// The kept titles are judged by what is known of them: they start no
-	// lookup and wait for none, which the addons' titles of the same
-	// request need (see lookUpTraits and held), nor ask again about the
-	// releases known lately (see releasesLater).
 	judged := v.withoutWait()
 	judged.lookups, judged.held = new(atomic.Int32), new(atomic.Bool)
 	judged.lookups.Store(maxRatingLookups)
 	known := withKeptOnly(ctx)
 	records, _ = s.visible(known, judged, records)
 	records, _ = s.released(known, judged, records)
-	return records[:min(count, len(records))], nil
+	return records
 }
 
-// titleKeys are the keys a title is known by in a search: its item, its
-// IMDb identifier, and its kind with its TMDB or TheTVDB identifier, as
-// the identifiers of one title may differ among addons.
-func titleKeys(item Item) []string {
-	keys := append(listedKeys(item), item.ID.String())
-	if tvdb := item.ProviderIDs["Tvdb"]; tvdb != "" {
-		keys = append(keys, string(item.Kind)+"|tvdb|"+tvdb)
-	}
-	return keys
+// leadingArticles are the articles a title may start with, in English,
+// French, German, Spanish, Italian and Portuguese, each with what follows
+// it: a space, or the apostrophe of an elided one.
+var leadingArticles = []string{
+	"the ", "a ", "an ",
+	"le ", "la ", "les ", "l'", "l’", "un ", "une ", "des ",
+	"der ", "die ", "das ", "ein ", "eine ",
+	"el ", "los ", "las ", "una ", "unos ", "unas ",
+	"il ", "lo ", "i ", "gli ", "uno ", "un'", "un’",
+	"o ", "os ", "as ", "um ", "uma ", "uns ", "umas ",
 }
 
-// withStored adds to the items a search found the stored titles among
-// records (see storedTitles), described as stored, each once, but those
-// that are one of items: a title known by a key of theirs (see
-// titleKeys), which the addon that found it describes.
-func (s *Service) withStored(ctx context.Context, v view, items []Item, records []record, kinds []Kind) []Item {
-	found := make(map[string]bool, 3*len(items))
-	for _, item := range items {
-		for _, key := range titleKeys(item) {
-			found[key] = true
+// withoutArticle is a lower-case term without the article it starts with
+// (see leadingArticles), or the term when it starts with none, or holds
+// no letter or digit past it.
+func withoutArticle(term string) string {
+	for _, article := range leadingArticles {
+		if rest, ok := strings.CutPrefix(term, article); ok {
+			if rest = strings.TrimSpace(rest); strings.ContainsFunc(rest, letterOrDigit) {
+				return rest
+			}
 		}
 	}
-	for _, item := range s.titleItems(ctx, v, records, kinds) {
-		keys := titleKeys(item)
-		if slices.ContainsFunc(keys, func(key string) bool { return found[key] }) {
-			continue
+	return term
+}
+
+// nearPatterns are LIKE patterns matching every name holding a word that
+// is word misspelt (see near), lower-case, as the stored names are read.
+// A letter changed, left out, or added before it, leaves the word as
+// typed around that letter: a pattern per letter but the first, the
+// letter matching anything, finds those. Two letters swapped make a word
+// of their own, a pattern too. A long word may be misspelt twice: a
+// pattern per pair of letters, per letter of each swap, and per pair of
+// swaps. Every pattern holds three letters in a row, so that the index of
+// the names' trigrams can serve it, though the planner reads every name
+// instead when the patterns are many or common; but the one of the middle
+// letter of a word of five: that one finds the names holding a word
+// starting with its first two letters, at the start of the name or after
+// a space. The names they find hold the word nearly or not (see
+// holdsNearly).
+func nearPatterns(word string) []string {
+	letters := []rune(word)
+	n := len(letters)
+	part := func(letters []rune, from, to int) string { return likeEscaper.Replace(string(letters[from:to])) }
+	// around matches what holds letters, but the one at i.
+	around := func(letters []rune, i int) string {
+		return "%" + part(letters, 0, i) + "%" + part(letters, i+1, n) + "%"
+	}
+	swapped := func(letters []rune, i int) []rune {
+		swap := slices.Clone(letters)
+		swap[i], swap[i+1] = swap[i+1], swap[i]
+		return swap
+	}
+	var patterns []string
+	if n < 2*minNearWord-1 {
+		for i := 1; i < n; i++ {
+			if i < 3 && n-i-1 < 3 {
+				start := part(letters, 0, i) + "%" + part(letters, i+1, n) + "%"
+				patterns = append(patterns, start, "% "+start)
+			} else {
+				patterns = append(patterns, around(letters, i))
+			}
+			if i < n-1 {
+				patterns = append(patterns, containing(string(swapped(letters, i))))
+			}
 		}
-		items = append(items, item)
-		for _, key := range keys {
-			found[key] = true
+	} else {
+		for i := 1; i < n; i++ {
+			for j := i + 1; j < n; j++ {
+				patterns = append(patterns, "%"+part(letters, 0, i)+"%"+part(letters, i+1, j)+"%"+part(letters, j+1, n)+"%")
+			}
+			if i == n-1 {
+				continue
+			}
+			swap := swapped(letters, i)
+			for j := 1; j < n; j++ {
+				patterns = append(patterns, around(swap, j))
+			}
+			for j := i + 2; j < n-1; j++ {
+				patterns = append(patterns, containing(string(swapped(swap, j))))
+			}
 		}
 	}
-	return items
+	slices.Sort(patterns)
+	return slices.Compact(patterns)
 }
