@@ -285,7 +285,8 @@ func (s *Service) copyCandidates(ctx context.Context, source accounts.ID, wanted
 	candidates := make([][]copyCandidate, len(wanted))
 	for rows.Next() {
 		var c copyCandidate
-		var n, place int
+		var n int
+		var place float64
 		if err := scanTitle(rows, &c.storedTitle, &c.kind, &c.manifestAddress, &c.manifest, &c.confined, &c.userAgent, &c.language, &c.lowQuality,
 			&c.sourceVersion, &c.detailsVersion, &c.detailsTMDB, &c.detailsIMDb, &c.detailsExtension, &place, &n); err != nil {
 			return nil, err

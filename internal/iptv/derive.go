@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Import options (see Options).
@@ -30,11 +31,14 @@ var ErrInvalidOptions = errors.New("invalid import options")
 // per country; one channel per entry, or the entries of the same name in a
 // category merged into one channel; the group (g:<title>) and country
 // (c:<code>) keys not imported; whether channels appearing on a refresh
-// arrive enabled; and whether a channel without a fixed number takes the
-// provider's or its place among the user's channels. Movies and Series
-// import the provider's movies and series, but for the categories
-// VODExcluded lists (movie:<name>, series:<name>), in libraries by type or
-// by category (VODLibraries); Enrichment describes titles with a provider
+// arrive enabled, and while they do, NewChannelGroups, the patterns of
+// the provider groups whose new channels and categories arrive enabled,
+// all of them while it is empty (see groupPattern); and whether a channel
+// without a fixed number takes the provider's or its place among the
+// user's channels. Movies and Series import the provider's movies and
+// series, but for the categories VODExcluded lists (movie:<name>,
+// series:<name>), in libraries by type or by category (VODLibraries);
+// Enrichment describes titles with a provider
 // TMDB or IMDb id through the server's metadata addons; MetadataNames
 // then names them after those addons once opened (see titlenames.go),
 // off by default; DescribeAfterDownload describes, after each successful
@@ -63,18 +67,20 @@ type Options struct {
 	TitleVersions         bool
 	LibraryVersions       bool
 	FavoritesOnly         bool
+	NewChannelGroups      []string
 }
 
 // DefaultOptions are today's: live channels only, in provider groups, one
-// channel per entry, nothing excluded, new channels enabled, provider
-// numbers; were movies or series turned on, libraries by type, described
-// through metadata addons.
+// channel per entry, nothing excluded, new channels enabled whatever their
+// group, provider numbers; were movies or series turned on, libraries by
+// type, described through metadata addons.
 func DefaultOptions() Options {
 	return Options{Categories: CategoriesOriginal, Channels: ChannelsOriginal, Excluded: []string{}, NewChannels: true, Numbering: NumberingProvider,
-		LiveTv: true, VODExcluded: []string{}, VODLibraries: LibrariesByType, Enrichment: true}
+		LiveTv: true, VODExcluded: []string{}, VODLibraries: LibrariesByType, Enrichment: true, NewChannelGroups: []string{}}
 }
 
-// check validates options, removing duplicate excluded keys.
+// check validates options, removing duplicate excluded keys, and the
+// spaces around group patterns, empty and duplicate ones.
 func (o *Options) check() error {
 	if o.Categories != CategoriesOriginal && o.Categories != CategoriesCountry || o.Channels != ChannelsOriginal && o.Channels != ChannelsMerged ||
 		o.Numbering != NumberingProvider && o.Numbering != NumberingSequence || o.VODLibraries != LibrariesByType && o.VODLibraries != LibrariesByGroup ||
@@ -85,8 +91,76 @@ func (o *Options) check() error {
 	if o.Excluded, err = checkKeys(o.Excluded, "g:", "c:"); err != nil {
 		return err
 	}
+	if o.NewChannelGroups, err = checkPatterns(o.NewChannelGroups); err != nil {
+		return err
+	}
 	o.VODExcluded, err = checkKeys(o.VODExcluded, typeMovie+":", typeSeries+":")
 	return err
+}
+
+// Bounds of NewChannelGroups: how many patterns, and how many characters
+// each.
+const (
+	maxGroupPatterns      = 100
+	maxGroupPatternLength = 200
+)
+
+// checkPatterns checks group patterns, trimmed, leaving out empty and
+// duplicate ones.
+func checkPatterns(patterns []string) ([]string, error) {
+	kept := make([]string, 0, len(patterns))
+	for _, p := range patterns {
+		p = strings.TrimSpace(p)
+		if !utf8.ValidString(p) || utf8.RuneCountInString(p) > maxGroupPatternLength {
+			return nil, ErrInvalidOptions
+		}
+		if p != "" && !slices.Contains(kept, p) {
+			kept = append(kept, p)
+		}
+	}
+	if len(kept) > maxGroupPatterns {
+		return nil, ErrInvalidOptions
+	}
+	return kept, nil
+}
+
+// groupPattern is a pattern of NewChannelGroups as it matches a provider
+// group: folded (see Fold), cut at each *, which stands for any text. A
+// pattern without * matches the whole group, so "news" matches News and
+// NEWS, "sport*" Sports HD, "*kids*" UK | Kids.
+type groupPattern []string
+
+// groupPatterns are the patterns of the groups whose new channels arrive
+// turned on, nil while every new channel does, or none.
+func groupPatterns(o Options) []groupPattern {
+	if !o.NewChannels || len(o.NewChannelGroups) == 0 {
+		return nil
+	}
+	patterns := make([]groupPattern, len(o.NewChannelGroups))
+	for i, p := range o.NewChannelGroups {
+		patterns[i] = strings.Split(Fold(p), "*")
+	}
+	return patterns
+}
+
+// matches tells whether the pattern matches a folded group.
+func (p groupPattern) matches(group string) bool {
+	if len(p) == 1 {
+		return group == p[0]
+	}
+	first, last := p[0], p[len(p)-1]
+	if !strings.HasPrefix(group, first) {
+		return false
+	}
+	group = group[len(first):]
+	for _, part := range p[1 : len(p)-1] {
+		at := strings.Index(group, part)
+		if at < 0 {
+			return false
+		}
+		group = group[at+len(part):]
+	}
+	return strings.HasSuffix(group, last)
 }
 
 // checkKeys checks excluded keys, which start with one of prefixes,
@@ -139,9 +213,12 @@ func countries(entries []storedEntry) []string {
 }
 
 // derivedCategory, derivedChannel and derivedStream are a line-up as a
-// list and options make it, before the administrator's edits.
+// list and options make it, before the administrator's edits. turnsOn
+// tells whether a category or a channel, new to the line-up, arrives
+// enabled (see derive).
 type derivedCategory struct {
 	key, name string
+	turnsOn   bool
 }
 
 type derivedStream struct {
@@ -153,23 +230,42 @@ type derivedStream struct {
 type derivedChannel struct {
 	key, category       string
 	name, logo, guideID string
-	number, position    int
+	number              int
 	// guideNumber is a tuner's number of the channel ("5.1").
 	guideNumber string
 	streams     []derivedStream
 	// id is the permanent identifier the channel takes when it is new.
-	id string
+	id      string
+	turnsOn bool
 }
 
 // derive makes a line-up of a list: categories in the provider's order
 // (the order groups first appear) or by country name with OTHER last, and
 // their channels in the list's order. Merged channels take the first
 // entry's logo and number, the first guide identifier given, a cleaned
-// name, and their streams best quality first.
+// name, and their streams best quality first. A new channel arrives
+// enabled while new channels do and, if the options list groups that turn
+// them on, the group of one of its entries matches one; a new category
+// arrives enabled unless those groups match the group of none of its
+// entries.
 func derive(entries []storedEntry, o Options) ([]derivedCategory, []derivedChannel) {
 	excluded := map[string]bool{}
 	for _, key := range o.Excluded {
 		excluded[key] = true
+	}
+	patterns := groupPatterns(o)
+	matched := map[string]bool{}
+	turnsOn := func(group string) bool {
+		if patterns == nil {
+			return true
+		}
+		on, ok := matched[group]
+		if !ok {
+			folded := Fold(strings.TrimSpace(group))
+			on = slices.ContainsFunc(patterns, func(p groupPattern) bool { return p.matches(folded) })
+			matched[group] = on
+		}
+		return on
 	}
 	country := countries(entries)
 	var categories []derivedCategory
@@ -184,9 +280,14 @@ func derive(entries []storedEntry, o Options) ([]derivedCategory, []derivedChann
 			key, name = countryKey(country[i]), country[i]
 		}
 		category[i] = key
-		if _, ok := seen[key]; !ok {
-			seen[key] = len(categories)
+		index, ok := seen[key]
+		if !ok {
+			index = len(categories)
+			seen[key] = index
 			categories = append(categories, derivedCategory{key: key, name: name})
+		}
+		if !categories[index].turnsOn && turnsOn(e.Group) {
+			categories[index].turnsOn = true
 		}
 	}
 	if o.Categories == CategoriesCountry {
@@ -209,7 +310,8 @@ func derive(entries []storedEntry, o Options) ([]derivedCategory, []derivedChann
 		label, rank := streamQuality(e.Name)
 		if o.Channels == ChannelsOriginal {
 			channels = append(channels, derivedChannel{key: "s:" + e.Key, id: e.Key, category: category[i], name: e.Name, logo: e.Logo,
-				guideID: e.GuideID, number: e.Number, guideNumber: e.GuideNumber, position: i + 1, streams: []derivedStream{{entry: e.Key, label: cmp.Or(label, "Live"), rank: rank}}})
+				guideID: e.GuideID, number: e.Number, guideNumber: e.GuideNumber, streams: []derivedStream{{entry: e.Key, label: cmp.Or(label, "Live"), rank: rank}},
+				turnsOn: o.NewChannels && turnsOn(e.Group)})
 			continue
 		}
 		name := mergeKey(e.Name)
@@ -224,7 +326,7 @@ func derive(entries []storedEntry, o Options) ([]derivedCategory, []derivedChann
 			index = len(channels)
 			merged[key] = index
 			channels = append(channels, derivedChannel{key: key, id: "m" + digest, category: category[i], name: cleanName(e.Name),
-				logo: e.Logo, number: e.Number, guideNumber: e.GuideNumber, position: i + 1})
+				logo: e.Logo, number: e.Number, guideNumber: e.GuideNumber})
 		}
 		c := &channels[index]
 		if c.guideID == "" {
@@ -234,6 +336,7 @@ func derive(entries []storedEntry, o Options) ([]derivedCategory, []derivedChann
 			c.logo = e.Logo
 		}
 		c.streams = append(c.streams, derivedStream{entry: e.Key, label: label, rank: rank})
+		c.turnsOn = c.turnsOn || o.NewChannels && turnsOn(e.Group)
 	}
 	if o.Channels == ChannelsMerged {
 		for i := range channels {

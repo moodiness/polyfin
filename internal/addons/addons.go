@@ -1240,10 +1240,11 @@ func retypeLibraries(ctx context.Context, tx pgx.Tx, scope Scope, id accounts.ID
 }
 
 // SyncCatalogs replaces an IPTV source's manifest, in tx, as its options
-// and lists change its catalogs: a browsable catalog it gains becomes an
-// enabled library at the end of its scope's libraries, one it loses (or
-// that is no longer browsable) loses its library, guides included.
-// Libraries the administrator turned off stay off.
+// and lists change its catalogs, writing the row only when the manifest
+// changed: a browsable catalog it gains becomes an enabled library at the
+// end of its scope's libraries, one it loses (or that is no longer
+// browsable) loses its library, guides included. Libraries the
+// administrator turned off stay off.
 func SyncCatalogs(ctx context.Context, tx pgx.Tx, id accounts.ID, manifest stremio.Manifest) error {
 	var owner *accounts.ID
 	var raw []byte
@@ -1261,7 +1262,7 @@ func SyncCatalogs(ctx context.Context, tx pgx.Tx, id accounts.ID, manifest strem
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE addons SET manifest = $2 WHERE id = $1", id, encoded); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE addons SET manifest = $2 WHERE id = $1 AND manifest IS DISTINCT FROM $2", id, encoded); err != nil {
 		return err
 	}
 	for _, catalog := range old.Catalogs {

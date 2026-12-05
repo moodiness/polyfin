@@ -279,6 +279,10 @@ type OptionsPatch struct {
 	LibraryVersions *bool `json:"libraryVersions"`
 	// FavoritesOnly keeps only the channels marked favorite on a tuner.
 	FavoritesOnly *bool `json:"favoritesOnly"`
+	// NewChannelGroups are the patterns of the provider groups whose new
+	// channels and categories arrive turned on, all of them while empty
+	// (see groupPattern).
+	NewChannelGroups *[]string `json:"newChannelGroups"`
 }
 
 // apply returns options with patch applied, checked.
@@ -304,6 +308,9 @@ func (o Options) apply(patch *OptionsPatch) (Options, error) {
 		if patch.VODExcluded != nil {
 			o.VODExcluded = *patch.VODExcluded
 		}
+		if patch.NewChannelGroups != nil {
+			o.NewChannelGroups = *patch.NewChannelGroups
+		}
 		turn(&o.NewChannels, patch.NewChannels)
 		turn(&o.LiveTv, patch.LiveTv)
 		turn(&o.Movies, patch.Movies)
@@ -320,6 +327,9 @@ func (o Options) apply(patch *OptionsPatch) (Options, error) {
 	}
 	if o.VODExcluded == nil {
 		o.VODExcluded = []string{}
+	}
+	if o.NewChannelGroups == nil {
+		o.NewChannelGroups = []string{}
 	}
 	return o, o.check()
 }
@@ -419,7 +429,7 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 	addon, err := s.addons.Create(ctx, scope, source.Account.Kind, address,
 		func(id accounts.ID) stremio.Manifest { return manifest(id, source.Account.Kind, name, options, nil) },
 		func(tx pgx.Tx, addon addons.Addon) error {
-			if _, err := tx.Exec(ctx, "INSERT INTO iptv_sources (addon_id, "+optionColumns+", user_agent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
+			if _, err := tx.Exec(ctx, "INSERT INTO iptv_sources (addon_id, "+optionColumns+", user_agent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)",
 				append(append([]any{addon.ID}, options.values()...), agent)...); err != nil {
 				return err
 			}
@@ -549,7 +559,7 @@ func (s *Service) Update(ctx context.Context, scope addons.Scope, id accounts.ID
 	}
 	at := s.now()
 	_, err = s.addons.Update(ctx, scope, id, addon.Kind, address, renamed(addon.Manifest, name), func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE iptv_sources SET ("+optionColumns+", user_agent) = ($2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) WHERE addon_id = $1",
+		if _, err := tx.Exec(ctx, "UPDATE iptv_sources SET ("+optionColumns+", user_agent) = ($2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) WHERE addon_id = $1",
 			append(append([]any{id}, options.values()...), agent)...); err != nil {
 			return err
 		}
@@ -804,19 +814,28 @@ func storeDownload(ctx context.Context, tx pgx.Tx, source accounts.ID, list down
 	return nil
 }
 
-// storeList replaces a source's stored list with a list fetched at at.
+// storeList stores a source's list fetched at at in place of the last,
+// writing only the entries that changed (see writeChanged), each keeping
+// its place among the others when it can (see keptOrder).
 func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Entry, at time.Time) error {
-	if _, err := tx.Exec(ctx, "DELETE FROM iptv_entries WHERE addon_id = $1", source); err != nil {
+	stored, err := formerPositions(ctx, tx, "SELECT key, position FROM iptv_entries WHERE addon_id = $1", source)
+	if err != nil {
 		return err
 	}
-	keys := map[string]bool{}
-	rows := make([][]any, 0, len(entries))
-	for _, e := range entries {
+	keys := make([]string, len(entries))
+	former := make([]float64, len(entries))
+	seen := make(map[string]bool, len(entries))
+	for i, e := range entries {
 		key := entryKey(e)
-		for n := 2; keys[key]; n++ {
+		for n := 2; seen[key]; n++ {
 			key = entryKey(e) + "-" + strconv.Itoa(n)
 		}
-		keys[key] = true
+		seen[key] = true
+		keys[i], former[i] = key, stored[key]
+	}
+	positions := keptOrder(former)
+	rows := make([][]any, 0, len(entries))
+	for i, e := range entries {
 		headers := e.Headers
 		if headers == nil {
 			headers = map[string]string{}
@@ -830,16 +849,15 @@ func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Ent
 		if kind == KindEpisode {
 			season, episode = &e.Season, &e.Episode
 		}
-		rows = append(rows, []any{source, key, len(rows) + 1, e.Name, number, e.Logo, e.Group, e.GuideID, e.URL, headers, kind, e.Series, season, episode,
+		rows = append(rows, []any{source, keys[i], positions[i], e.Name, number, e.Logo, e.Group, e.GuideID, e.URL, headers, kind, e.Series, season, episode,
 			e.Catchup.Type, e.Catchup.Days, e.Catchup.Source, e.GuideNumber, e.Favorite, e.Protection})
 	}
-	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"iptv_entries"},
-		[]string{"addon_id", "key", "position", "name", "number", "logo", "group_title", "guide_id", "url", "headers", "kind", "series_name", "season", "episode",
-			"catchup", "catchup_days", "catchup_source", "guide_number", "favorite", "protection"},
-		pgx.CopyFromRows(rows)); err != nil {
+	if err := writeChanged(ctx, tx, "iptv_entries", 2, []string{"addon_id", "key", "position", "name", "number", "logo", "group_title", "guide_id", "url",
+		"headers", "kind", "series_name", "season", "episode", "catchup", "catchup_days", "catchup_source", "guide_number", "favorite", "protection"},
+		rows, "t.addon_id = $1", source); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "UPDATE iptv_sources SET checked_at = $2, fetched_at = $2, error = '', failures = 0, next_try_at = NULL WHERE addon_id = $1", source, at)
+	_, err = tx.Exec(ctx, "UPDATE iptv_sources SET checked_at = $2, fetched_at = $2, error = '', failures = 0, next_try_at = NULL WHERE addon_id = $1", source, at)
 	return err
 }
 
