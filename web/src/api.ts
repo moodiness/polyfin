@@ -1661,6 +1661,11 @@ export type IptvOptions = {
   excluded: string[]
   /** Whether channels appearing on a refresh arrive enabled. */
   newChannels: boolean
+  /**
+   * While `newChannels` is on, the provider groups whose new channels and categories arrive
+   * enabled, one pattern each (case and accents aside, `*` for any text); empty for all of them.
+   */
+  newChannelGroups: string[]
   /** A channel without a fixed number takes the provider's number, or its place. */
   numbering: 'provider' | 'sequential'
   /** What is imported: the live channels, the movies, the series; at least one. */
@@ -1745,10 +1750,14 @@ export const defaultIptvOptions: IptvOptions = {
   titleVersions: false,
   libraryVersions: false,
   favoritesOnly: false,
+  newChannelGroups: [],
 }
 
 /** The limits the server accepts for IptvOptions.excluded. */
 export const excludedKeysLimit = 5000
+
+/** The limit the server accepts for IptvOptions.newChannelGroups. */
+export const newChannelGroupsLimit = 100
 
 type LineupCounts = {
   categories: number

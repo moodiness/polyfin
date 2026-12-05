@@ -175,6 +175,10 @@ const iptv: typeof en = {
       newChannels: 'Attiva i nuovi canali',
       newChannelsHelp:
         'I canali che compaiono quando la lista viene scaricata di nuovo arrivano attivi. Se disattivato, arrivano disattivati perché tu possa controllarli.',
+      newChannelGroups: 'Solo in questi gruppi',
+      newChannelGroupsHelp:
+        'Un gruppo del fornitore per riga, fino a 100. I nuovi canali, e le nuove categorie, arrivano attivi solo se il loro gruppo corrisponde a uno di questi. Maiuscole e accenti non contano, e * sta per qualsiasi testo, come in sport* o *news*. Se vuoto, tutti i nuovi canali arrivano attivi.',
+      newChannelGroupsTooMany: 'Al massimo 100 gruppi.',
       save: 'Salva e ricostruisci',
       saving: 'Ricostruzione…',
       saved: 'Opzioni salvate. L’origine è stata ricostruita.',
