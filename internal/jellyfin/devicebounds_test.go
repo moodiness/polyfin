@@ -283,7 +283,7 @@ func TestCapabilitiesLeaveOtherDevicesSignInsResolved(t *testing.T) {
 		defer counter.mu.Unlock()
 		n := 0
 		for sql, sent := range counter.sent {
-			if strings.Contains(sql, "WHERE d.token_hash = $1") {
+			if strings.Contains(sql, "WHERE t.token_hash = $1") {
 				n += sent
 			}
 		}

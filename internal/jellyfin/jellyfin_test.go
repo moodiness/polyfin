@@ -437,14 +437,29 @@ func TestSignInAndSignOut(t *testing.T) {
 	if status, _ := s.call(http.MethodGet, "/Users/Me?ApiKey="+first, "", nil); status != http.StatusUnauthorized {
 		t.Fatalf("/Users/Me with ApiKey: %d, want 401", status)
 	}
-	second := s.signIn("alice", "tv")
-	if status, _ := s.call(http.MethodGet, "/Users/Me", app("tv", first), nil); status != http.StatusUnauthorized {
-		t.Errorf("the device's previous token still works: %d", status)
+	me := func(token string) int {
+		t.Helper()
+		status, _ := s.call(http.MethodGet, "/Users/Me", app("tv", token), nil)
+		return status
 	}
-	if status, _ := s.call(http.MethodPost, "/Sessions/Logout", app("tv", second), nil); status != http.StatusNoContent {
+	// The device's sign-in of a moment before keeps its token, older ones
+	// do not.
+	second := s.signIn("alice", "tv")
+	if status := me(first); status != http.StatusOK {
+		t.Errorf("the device's token of a moment before: %d", status)
+	}
+	if _, err := s.pool.Exec(t.Context(), "UPDATE device_tokens SET created_at = created_at - $1 * interval '1 second'",
+		int((accounts.SignInOverlap + time.Second).Seconds())); err != nil {
+		t.Fatal(err)
+	}
+	third := s.signIn("alice", "tv")
+	if me(first) != http.StatusUnauthorized || me(second) != http.StatusUnauthorized {
+		t.Errorf("the device's older tokens still work: %d %d", me(first), me(second))
+	}
+	if status, _ := s.call(http.MethodPost, "/Sessions/Logout", app("tv", third), nil); status != http.StatusNoContent {
 		t.Fatalf("logout: %d", status)
 	}
-	if status, _ := s.call(http.MethodGet, "/Users/Me", app("tv", second), nil); status != http.StatusUnauthorized {
+	if status := me(third); status != http.StatusUnauthorized {
 		t.Errorf("token still works after logout: %d", status)
 	}
 }

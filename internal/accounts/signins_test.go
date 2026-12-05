@@ -169,12 +169,15 @@ func TestEveryChangeIsSeenFromTheNextRequest(t *testing.T) {
 	}
 	refused("deleted", s.token)
 
+	// The token is aged behind the server's back: only the sign-in that
+	// retires it makes it be read again.
 	s = newSigned()
+	ageSignIns(t, store)
 	if _, _, err := store.SignInDevice(ctx, s.user.ID, DeviceInfo{DeviceID: s.device.DeviceID, DeviceName: "TV", Client: "Test",
 		ClientVersion: "1.0"}); err != nil {
 		t.Fatal(err)
 	}
-	refused("signed in again on the same device", s.token)
+	refused("signed in again on the same device past the overlap", s.token)
 
 	s = newSigned()
 	other, otherDevice, err := store.SignInDevice(ctx, s.user.ID, device("phone"))
