@@ -642,7 +642,7 @@ Each user then picks a **Metadata language** among those languages, under **My a
 - **Title pages:** the description of the server's addon in that language. That is the name, overview, poster, backdrop and logo, and the episodes' names, overviews and images.
 - **Lists:** libraries, collections, smart lists, search results and home rows show the name and poster in that language, once Polyfin keeps that description. Until then, they show the catalog's. Polyfin reads the descriptions in the background, a few at a time.
 - **Search:** it also asks the search catalogs of the addons in that language, so a title is found by its name in that language too.
-- **Titles with no description in the language:** they show the server's description.
+- **Titles with no description in the language:** they show the server's description. So do the texts the description in the language leaves empty, or gives as nothing but spaces: a name, an overview, an episode's name or overview, or an image.
 - **Parental control:** users under parental control or blocking genres get their language too.
 
 What does not change:
@@ -651,6 +651,31 @@ What does not change:
 - A title's age rating is the one for the server's **Rating country**, whatever the users' languages and whatever country the addon itself was set up for: Polyfin picks it among the ratings the addon gives (see [Rating country](user-limits.md#rating-country)).
 - Genre pages, blocked genres, parental control, hidden titles and smart lists judge every user alike.
 - Library names stay the administrator's, and generated images keep them.
+
+### Overviews no description gives
+
+A movie, series or episode shows the overview of its description in the user's language, else the overview of the server's description. When neither gives one, and the server has a [TMDB API key](collections-people-and-ratings.md#tmdb-key), it shows TMDB's:
+
+1. in the user's [metadata language](watch-state.md#metadata-language), else in the server's;
+2. else in English;
+3. else in the title's original language, as TMDB gives it.
+
+An overview of nothing but spaces counts as none, and is replaced the same way.
+
+- **Where:** on the pages of titles and episodes. Lists, rows and search results show the descriptions' overviews only, and ask TMDB nothing.
+- **When:** a page waits up to a second for it, as for the title's credits or the episode's guest stars, else shows it the next time.
+- **Edits win:** an overview set in **Edit metadata** replaces TMDB's. Saving the editor without changing it keeps following TMDB (see [Edit metadata](artwork-and-editing.md#edit-metadata)).
+- **Without a key:** no overview comes from TMDB, and taking the key off hides those read with it.
+- **Sources:** apps are not told where an overview comes from. Jellyfin's items have no field for it.
+
+What it costs, per title opened:
+
+- **Movie or series:** no request of its own. TMDB's overviews, in every language, come in the request of its credits, and are kept and read again with them (see [Cast and crew from TMDB](collections-people-and-ratings.md#cast-and-crew-from-tmdb)). Credits read before Polyfin kept overviews are read again once, at a title's page or in the next pass.
+- **Episode:** at most one request per language for its whole season, kept in memory 24 hours. English costs none: it is the answer the episode's guest stars read. A user in another language costs one request for the first episode of a season opened; the original language costs one more, only when neither of the others has an overview.
+
+**Compared with Jellyfin**
+
+- Jellyfin 12.4's TMDB providers read a movie's, a series' and an episode's overview in the library's metadata language only ([`TmdbMovieProvider.cs`](https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Providers/Plugins/Tmdb/Movies/TmdbMovieProvider.cs#L193-L205), [`TmdbSeriesProvider.cs`](https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Providers/Plugins/Tmdb/TV/TmdbSeriesProvider.cs#L224-L260), [`TmdbEpisodeProvider.cs`](https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Providers/Plugins/Tmdb/TV/TmdbEpisodeProvider.cs#L160-L188)). Another provider's overview in another language fills in only until one in that language comes ([`MetadataService.cs`](https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Providers/Manager/MetadataService.cs#L981-L998)). Polyfin falls back to TMDB's English overview, then to the one in the title's original language.
 
 ### Addons with a language
 
