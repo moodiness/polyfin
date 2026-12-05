@@ -88,6 +88,7 @@ A **TMDB API key**, in **Settings › Content**, adds to what metadata addons gi
 
 - people's photos and biographies, and each title's cast and crew;
 - posters for movies and series whose addon gives none;
+- overviews for movies, series and episodes whose addons give none, in each user's language, else English, else the title's original language (see [Overviews no description gives](addons.md#overviews-no-description-gives));
 - matches for a local folder's files whose search every metadata addon fails;
 - TMDB's episode numbering, for the tracking services and PublicMetaDB's skip segments, when no addon gives it.
 
