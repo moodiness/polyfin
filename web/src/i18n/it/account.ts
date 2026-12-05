@@ -917,7 +917,7 @@ const account: typeof en = {
     install: 'Installa in Stremio',
     nuvioAddress: 'Indirizzo dell’add-on per le app Nuvio',
     nuvioHelp:
-      'Le app Nuvio installano questo indirizzo: lo stesso add-on, senza le righe di raccolte che non sanno aprire.',
+      'Le app Nuvio installano questo indirizzo: lo stesso add-on, senza i cataloghi di raccolte che non sanno aprire.',
     nuvioInstall: 'Installa in Nuvio',
     collectionsAddress: 'Raccolte per le app Nuvio',
     collectionsHelp:

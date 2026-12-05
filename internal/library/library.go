@@ -2022,9 +2022,9 @@ func (s *Service) heldBack(addon installed) bool {
 }
 
 // imagelessKey marks the context of a read of a collection library's
-// collections that shows none of their images, as the addon for Stremio
-// apps reads them for its manifest and its pages of titles: their
-// generated images are neither drawn nor checked (see addGenerated).
+// collections without their generated images, as the addon for Stremio
+// apps reads them: those are neither drawn nor checked (see
+// addGenerated).
 type imagelessKey struct{}
 
 // titlesThroughKey marks the context of a listing of the titles under a
@@ -2241,7 +2241,8 @@ func releaseOf(item Item) time.Time {
 
 // collectionSources lists, each once, the catalogs an addon's collection
 // groups, then those the collections within it group, following them up to
-// maxNesting deep, and tells whether it followed any. first reads each
+// maxNesting deep, and tells whether it followed any: catalogs of that
+// addon only, a source naming another addon left out. first reads each
 // catalog's first page only. A collection within that cannot be described
 // is left out; descriptions are cached.
 func (s *Service) collectionSources(ctx context.Context, addon installed, meta stremio.Meta, most int, first bool) (sources []source, nested bool) {
@@ -2255,6 +2256,9 @@ func (s *Service) collectionSources(ctx context.Context, addon installed, meta s
 				continue
 			}
 			for _, ref := range m.Collection.Sources {
+				if ref.AddonID != "" && ref.AddonID != addon.addon.Manifest.ID {
+					continue
+				}
 				key := catalogKey{addon.addon.ID, ref.Type, ref.CatalogID, ref.Genre}
 				if catalog, ok := addon.addon.Manifest.Catalog(ref.Type, ref.CatalogID); ok && !seen[key] {
 					seen[key] = true

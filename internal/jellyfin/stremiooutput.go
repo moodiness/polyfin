@@ -39,8 +39,8 @@ import (
 //	                                               and its others, a
 //	                                               search (see Stremio's
 //	                                               skip and search), or a
-//	                                               collection's titles
-//	                                               (genre);
+//	                                               mirrored catalog's
+//	                                               genre;
 //	GET /stremio/{token}/meta/{type}/{id}.json     a title's or a
 //	                                               collection's
 //	                                               description;
@@ -234,8 +234,8 @@ func (h *Handler) StremioAddon() http.Handler {
 
 // The addon at a second address for Nuvio apps, /stremio/{token}/nuvio/,
 // whose routes are those above: the same addon, by the same manifest
-// identifier, without the rows of collections Nuvio apps show but cannot
-// open (see stremioCollectionCatalogs), and whose plays are Nuvio's in
+// identifier, without the collection catalogs Nuvio apps show but cannot
+// open (see stremioMirrorCatalogs), and whose plays are Nuvio's in
 // sessions and statistics. No trait of their requests tells Nuvio apps
 // from Stremio apps whatever the app: Nuvio's desktop app sends its HTTP
 // library's own User-Agent, its iOS app the system's, and its apps for
@@ -334,14 +334,16 @@ func stremioType(kind library.Kind) string {
 	return "movie"
 }
 
-// stremioManifest answers the addon's manifest: a catalog of each of the
-// user's libraries the addon lists (see stremioCatalogs), paged, and
-// searched where their listings search, those of a library of collections
-// as stremioCollectionCatalogs declares them, then the search across their
-// libraries, then their recordings and their channels when they have Live
-// TV, those two named and the addon described in the user's language (see
-// library.Service.Language). The addon describes and streams titles named
-// by IMDb's identifiers and by its own, and describes collections.
+// stremioManifest answers the addon's manifest: the home catalogs of the
+// metadata addons behind the user's collection libraries, mirrored (see
+// stremiocollections.go), then a catalog of each of the user's other
+// libraries the addon lists (see stremioCatalogs), paged, and searched
+// where their listings search, then the search across their libraries,
+// then their recordings and their channels when they have Live TV, those
+// two named and the addon described in the user's language (see
+// library.Service.Language), then the other mirrored catalogs, which apps
+// show in Discover only. The addon describes and streams titles named by
+// IMDb's identifiers and by its own, and describes collections.
 func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 	link, user, ok := h.openStremioLink(w, r)
 	if !ok {
@@ -353,7 +355,11 @@ func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
-	collections := h.stremioCollections(ctx, user, catalogs, false)
+	mirrors, err := h.Library.AppMirrors(ctx, user, stremioCollectionLibraries(catalogs))
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
 	language, err := h.Library.Language(ctx, user)
 	if err != nil {
 		h.internalError(w, r, err)
@@ -361,16 +367,16 @@ func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 	}
 	searched := []stremio.Extra{{Name: "search"}, {Name: "skip"}}
 	paged := []stremio.Extra{{Name: "skip"}}
-	list := make([]stremio.Catalog, 0, len(catalogs)+4)
-	described := []string{"movie", "series"}
-	// Nuvio apps get no row of collections, nor collections to describe.
+	// Nuvio apps get no collection catalog, nor collections to describe.
 	nuvio := stremioFromNuvio(ctx)
+	home, others, mirrored := stremioMirrorCatalogs(mirrors, nuvio)
+	list := slices.Grow(home, len(catalogs)+4+len(others))
+	described := []string{"movie", "series"}
+	if slices.Contains(mirrored, "collection") {
+		described = append(described, "collection")
+	}
 	for _, c := range catalogs {
 		if c.Kind == library.KindCollection {
-			list = append(list, stremioCollectionCatalogs(c, collections[c.ID], !nuvio)...)
-			if !nuvio && !slices.Contains(described, "collection") {
-				described = append(described, "collection")
-			}
 			continue
 		}
 		extra := paged
@@ -397,6 +403,13 @@ func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 			described = append(described, "tv")
 		}
 	}
+	list = append(list, others...)
+	declared := slices.Clone(described)
+	for _, t := range mirrored {
+		if !slices.Contains(declared, t) {
+			declared = append(declared, t)
+		}
+	}
 	version := h.PolyfinVersion
 	if !stremioVersion.MatchString(version) {
 		version = "0.0.0"
@@ -408,7 +421,7 @@ func (h *Handler) stremioManifest(w http.ResponseWriter, r *http.Request) {
 		Name:        name,
 		Description: stremioDescribe(language, user.Name, name),
 		Logo:        baseURL(r) + stremioLogo,
-		Types:       described,
+		Types:       declared,
 		Resources: []stremio.Resource{{Name: "catalog"}, {Name: "meta", Types: described, IDPrefixes: prefixes},
 			{Name: "stream", Types: types, IDPrefixes: prefixes}},
 		Catalogs:   list,
@@ -453,11 +466,11 @@ func stremioExtra(r *http.Request) (search, genre string, skip int) {
 }
 
 // stremioCatalog answers a page of one of the manifest's catalogs: the
-// titles of a library, the collections of a library of collections, the
-// titles of one of its collections, the recordings or the channels, those
-// a search names when it asks, or what the search across the user's
-// libraries finds. A catalog of another type than the one asked lists
-// nothing.
+// titles of a library, those of a mirrored catalog or its collections
+// (see stremioMirrorPage), the recordings or the channels, those a search
+// names when it asks, or what the search across the user's libraries
+// finds. A catalog of another type than the one asked lists nothing, and
+// so do the catalogs of collections of a manifest from before the mirror.
 func (h *Handler) stremioCatalog(w http.ResponseWriter, r *http.Request) {
 	_, user, ok := h.openStremioLink(w, r)
 	if !ok {
@@ -483,19 +496,17 @@ func (h *Handler) stremioCatalog(w http.ResponseWriter, r *http.Request) {
 		metas, err = h.stremioRecordingList(ctx, user, base, search, skip)
 	case id == stremioSearch && titles:
 		metas, err = h.stremioSearchPage(ctx, user, base, kind, search, skip)
-	case kind == "collection" && stremioFromNuvio(ctx):
-		// A Nuvio app that kept a manifest from before lists no row of
-		// collections.
+	case strings.HasPrefix(id, stremioMirrorPrefix):
+		metas, err = h.stremioMirrorPage(ctx, user, base, kind, id, genre, search, skip)
+	case kind == "collection" || genre != "":
+		// A manifest from before the mirror declared a library of
+		// collections as a row of collections and catalogs by collection.
 	default:
 		raw, ok := strings.CutPrefix(id, stremioCatalogPrefix)
 		catalog, parseErr := accounts.ParseID(raw)
 		if !ok || parseErr != nil {
 			w.WriteHeader(http.StatusNotFound)
 			return
-		}
-		if genre != "" && titles {
-			metas, err = h.stremioCollectionTitles(ctx, user, base, catalog, genre, kind, skip)
-			break
 		}
 		metas, err = h.stremioTitles(ctx, user, base, catalog, search, skip)
 		metas = slices.DeleteFunc(metas, func(meta stremio.Meta) bool { return meta.Type != kind })
@@ -787,7 +798,7 @@ func (h *Handler) stremioMeta(w http.ResponseWriter, r *http.Request) {
 	var meta any
 	var err error
 	if r.PathValue("type") == "collection" {
-		meta, found, err = h.stremioCollectionMeta(ctx, user, base, stremioRoot(r)+"/manifest.json", id)
+		meta, found, err = h.stremioCollectionMeta(ctx, user, base, id)
 	} else {
 		meta, found, err = h.stremioDescribe(ctx, user, base, r.PathValue("type"), id)
 	}

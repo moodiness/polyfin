@@ -912,7 +912,7 @@ const account = {
     install: 'Install in Stremio',
     nuvioAddress: 'Addon address for Nuvio apps',
     nuvioHelp:
-      'Nuvio apps install this address: the same addon, without the rows of collections they cannot open.',
+      'Nuvio apps install this address: the same addon, without the catalogs of collections they cannot open.',
     nuvioInstall: 'Install in Nuvio',
     collectionsAddress: 'Collections for Nuvio apps',
     collectionsHelp:

@@ -924,7 +924,7 @@ const account: typeof en = {
     install: 'Instalar en Stremio',
     nuvioAddress: 'Dirección de la extensión para las aplicaciones Nuvio',
     nuvioHelp:
-      'Las aplicaciones Nuvio instalan esta dirección: la misma extensión, sin las filas de colecciones que no pueden abrir.',
+      'Las aplicaciones Nuvio instalan esta dirección: la misma extensión, sin los catálogos de colecciones que no pueden abrir.',
     nuvioInstall: 'Instalar en Nuvio',
     collectionsAddress: 'Colecciones para las aplicaciones Nuvio',
     collectionsHelp:

@@ -385,6 +385,9 @@ func (s *Service) groupedSources(ctx context.Context, v view, l library, src sou
 				continue
 			}
 			for _, ref := range meta.Collection.Sources {
+				if ref.AddonID != "" && ref.AddonID != l.addon.addon.Manifest.ID {
+					continue
+				}
 				key := catalogKey{l.addon.addon.ID, ref.Type, ref.CatalogID, ref.Genre}
 				if catalog, ok := l.addon.addon.Manifest.Catalog(ref.Type, ref.CatalogID); ok && !seen[key] {
 					seen[key] = true
