@@ -51,8 +51,11 @@ func airingAddon() *fakeAddon {
 		addon.catalogs[catalog] = append(addon.catalogs[catalog], row)
 		addon.metas[full.Type+"/"+full.ID] = full
 	}
+	// Old Show and Bare Show say they ended, Returning Show that it
+	// returns; the others' releases stay open, "2019-".
+	status := map[string]string{"tt11": "Ended", "tt13": "Returning Series", "tt15": "Ended"}
 	series := func(id, name string, videos ...stremio.Video) {
-		add(stremio.Meta{ID: id, Type: "series", Name: name, ReleaseInfo: "2019-", Videos: videos})
+		add(stremio.Meta{ID: id, Type: "series", Name: name, ReleaseInfo: "2019-", Status: status[id], Videos: videos})
 	}
 	// Old Show's latest regular episode aired in 2020; a special aired
 	// this month.
@@ -71,6 +74,12 @@ func airingAddon() *fakeAddon {
 	series("tt14", "Mid Show", episode("tt14", 1, 1, "2025-01-01"), episode("tt14", 1, 30, "2026-10-25"))
 	// Bare Show lists no episode.
 	series("tt15", "Bare Show")
+	// Anthology Show's listing closes its run, while its description says
+	// it goes on; its third season has an episode without a date and one
+	// to come.
+	add(stremio.Meta{ID: "tt16", Type: "series", Name: "Anthology Show", ReleaseInfo: "2014-2024", Status: "Continuing",
+		Videos: []stremio.Video{episode("tt16", 1, 1, "2014-01-10"), episode("tt16", 2, 1, "2024-01-10"),
+			{ID: "tt16:3:1", Season: 3, Episode: 1}, episode("tt16", 3, 2, "2027-01-10")}})
 
 	movie := func(id, name, released, runtime, rating string, genres []string, cast ...string) {
 		add(stremio.Meta{ID: id, Type: "movie", Name: name, ReleaseInfo: stremio.Text(released[:4]), Released: released + "T00:00:00.000Z",
@@ -123,10 +132,10 @@ func TestASmartListSortsSeriesByTheirLatestRegularEpisode(t *testing.T) {
 	t.Parallel()
 	e, addon := airingEnv(t)
 	latest := e.makeList(nil, "Latest", addon, []string{"series/airing"}, group(smartlists.MatchAll), smartlists.SortLatestEpisode, 0)
-	e.ordered(e.member, latest, []string{"Weekly Show", "Mid Show", "Returning Show", "Old Show", "Bare Show"})
+	e.ordered(e.member, latest, []string{"Weekly Show", "Mid Show", "Returning Show", "Anthology Show", "Old Show", "Bare Show"})
 
 	premieres := e.makeList(nil, "Premieres", addon, []string{"series/airing"}, group(smartlists.MatchAll), smartlists.SortSeasonPremiere, 0)
-	e.ordered(e.member, premieres, []string{"Returning Show", "Weekly Show", "Mid Show", "Old Show", "Bare Show"})
+	e.ordered(e.member, premieres, []string{"Returning Show", "Weekly Show", "Mid Show", "Anthology Show", "Old Show", "Bare Show"})
 }
 
 // Runtime, content rating, person and release date rules judge what the
@@ -180,6 +189,65 @@ func TestSmartListRulesJudgeWhatDescriptionsGive(t *testing.T) {
 		preview, err := e.service.PreviewSmartList(t.Context(), e.member, list)
 		if err != nil || preview.Listed != 0 || preview.Unknown != 0 {
 			t.Errorf("votes (not %v): %+v %v", not, preview, err)
+		}
+	}
+}
+
+// Status and seasons rules judge what the series' descriptions give, an
+// open release continuing and the description's status first, the
+// seasons with an episode aired; date added rules judge the day a title
+// was first seen in a catalog of the user's libraries.
+func TestSmartListRulesOnStatusSeasonsAndDateAdded(t *testing.T) {
+	t.Parallel()
+	e, addon := airingEnv(t)
+	shows := []string{"series/airing"}
+	for _, c := range []struct {
+		name string
+		rule smartlists.Rule
+		want []string
+	}{
+		{"ended", smartlists.Rule{Field: smartlists.FieldStatus, Value: smartlists.StatusEnded}, []string{"Bare Show", "Old Show"}},
+		{"continuing", smartlists.Rule{Field: smartlists.FieldStatus, Value: smartlists.StatusContinuing},
+			[]string{"Anthology Show", "Mid Show", "Returning Show", "Weekly Show"}},
+		{"two seasons or more", smartlists.Rule{Field: smartlists.FieldSeasons, Min: new(2.0)},
+			[]string{"Anthology Show", "Old Show", "Returning Show", "Weekly Show"}},
+		{"not two seasons or more", smartlists.Rule{Field: smartlists.FieldSeasons, Min: new(2.0), Not: true}, []string{"Mid Show"}},
+		{"three seasons", smartlists.Rule{Field: smartlists.FieldSeasons, Min: new(3.0)}, nil},
+	} {
+		list := e.makeList(nil, c.name, addon, shows, group(smartlists.MatchAll, c.rule), smartlists.SortName, 0)
+		if got := e.settled(e.member, list); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+
+	movies := []string{"movie/releases"}
+	all := e.makeList(nil, "All", addon, movies, group(smartlists.MatchAll), smartlists.SortName, 0)
+	e.settled(e.member, all)
+	// The movies were first seen today; Old Thriller in September, and
+	// Fresh Thriller three weeks ago.
+	for id, day := range map[string]time.Time{"tt22": time.Date(2026, 9, 10, 8, 0, 0, 0, time.UTC),
+		"tt21": smartToday.AddDate(0, 0, -21)} {
+		tag, err := e.service.db.Exec(t.Context(), "UPDATE catalog_arrivals SET first_seen = $2 WHERE item_id = $1",
+			itemID(titleKey(KindMovie, id)), day)
+		if err != nil || tag.RowsAffected() == 0 {
+			t.Fatalf("%s first seen: %v %v", id, tag, err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		rule smartlists.Rule
+		want []string
+	}{
+		{"added in the last week", smartlists.Rule{Field: smartlists.FieldAdded, Max: new(7.0)}, []string{"Fresh Cartoon", "Unrated Fresh"}},
+		{"not added in the last week", smartlists.Rule{Field: smartlists.FieldAdded, Max: new(7.0), Not: true},
+			[]string{"Fresh Thriller", "Old Thriller"}},
+		{"added in September", smartlists.Rule{Field: smartlists.FieldAdded, From: "2026-09-01", To: "2026-09-30"}, []string{"Old Thriller"}},
+		{"added since October", smartlists.Rule{Field: smartlists.FieldAdded, From: "2026-10-01"},
+			[]string{"Fresh Cartoon", "Fresh Thriller", "Unrated Fresh"}},
+	} {
+		list := e.makeList(nil, c.name, addon, movies, group(smartlists.MatchAll, c.rule), smartlists.SortName, 0)
+		if got := e.settled(e.member, list); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }

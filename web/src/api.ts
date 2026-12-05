@@ -2212,6 +2212,9 @@ export type SmartField =
   | 'localFile'
   | 'released'
   | 'homeRelease'
+  | 'added'
+  | 'status'
+  | 'seasons'
   | 'type'
   | 'rank'
   | 'state'
@@ -2231,12 +2234,14 @@ export type SmartSort =
  * A rule of a smart list, or a group of them. `not` negates it. `value` is a genre, an ISO 639
  * language code, an ISO 3166-1 alpha-2 country code, the highest content rating, a person's, a
  * studio's or a streaming service's name, a tag, `movie` or `series`, for a `state` rule `played`,
- * `unplayed`, `started`, `favorite` or `watchlist` (for the user who opens the list), or for a
+ * `unplayed`, `started`, `favorite` or `watchlist` (for the user who opens the list), for a
  * `homeRelease` rule `released`, `upcoming` or `both` (titles out at home in the last days, in the
- * next, or either); `min` and `max` bound a year, a rating, its votes, a critics' or Metacritic
- * score (0 to 100), a runtime in minutes, or a release in days from today (negative: past), and
- * `max` is the place in its catalog or a home release's days. A `localFile` rule has no value. A
- * group matches `all` or `any` of its `rules`.
+ * next, or either), or for a `status` rule `continuing` or `ended`; `min` and `max` bound a year, a
+ * rating, its votes, a critics' or Metacritic score (0 to 100), a runtime in minutes, a
+ * series' seasons, or a release in days from today (negative: past), and `max` is the place in its
+ * catalog, a home release's days or, for an `added` rule, the last days of the date added. An
+ * `added` rule takes `max`, or `from` and `to` days (`YYYY-MM-DD`, either may be left out). A
+ * `localFile` rule has no value. A group matches `all` or `any` of its `rules`.
  */
 export type SmartRule = {
   field: SmartField
@@ -2244,6 +2249,8 @@ export type SmartRule = {
   value?: string
   min?: number
   max?: number
+  from?: string
+  to?: string
   match?: 'all' | 'any'
   rules?: SmartRule[]
 }

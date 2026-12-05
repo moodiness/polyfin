@@ -80,6 +80,23 @@ const (
 	// FieldLocalFile matches a title a local folder or a network share
 	// holds a file of.
 	FieldLocalFile = "localFile"
+	// FieldAdded matches a title by its date added, as it tells it to
+	// apps (see Title.Added): added in the last Max days, today
+	// included, or from the day From to the day To, either left out for
+	// no bound, both days included.
+	FieldAdded = "added"
+	// FieldStatus matches a series whose description says it goes on
+	// ("continuing") or has ended ("ended").
+	FieldStatus = "status"
+	// FieldSeasons matches a series that aired from Min to Max seasons,
+	// as its description gives its episodes.
+	FieldSeasons = "seasons"
+)
+
+// What a status rule matches.
+const (
+	StatusContinuing = "continuing"
+	StatusEnded      = "ended"
 )
 
 // What a state rule matches: a title the user played (a series once every
@@ -120,12 +137,14 @@ const (
 	// studio's name, in characters.
 	maxGenreLength = 100
 	// maxRuntime bounds a runtime rule, in minutes, maxVotes a votes
-	// rule, maxDays a released rule, in days either way, and maxScore a
-	// critics' or Metacritic score rule.
+	// rule, maxDays a released or date added rule, in days either way,
+	// and maxScore a critics' or Metacritic score rule, maxSeasons a
+	// seasons rule.
 	maxRuntime = 1000
 	maxVotes   = 100_000_000
 	maxDays    = 36500
 	maxScore   = 100
+	maxSeasons = 1000
 )
 
 // Rule is a condition on titles, or a group of them. Not negates it: a
@@ -136,6 +155,9 @@ type Rule struct {
 	Value string   `json:"value,omitempty"`
 	Min   *float64 `json:"min,omitempty"`
 	Max   *float64 `json:"max,omitempty"`
+	// From and To bound a date added rule by days, as YYYY-MM-DD.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
 	// Match and Rules make a group (FieldGroup).
 	Match string `json:"match,omitempty"`
 	Rules []Rule `json:"rules,omitempty"`
@@ -167,11 +189,11 @@ func (r Rule) valid(depth int, count *int) bool {
 		return (r.Min != nil || r.Max != nil) && (r.Min == nil || *r.Min >= low && *r.Min <= high) &&
 			(r.Max == nil || *r.Max >= low && *r.Max <= high) && (r.Min == nil || r.Max == nil || *r.Min <= *r.Max)
 	}
-	plain := r.Match == "" && len(r.Rules) == 0
+	plain := r.Match == "" && len(r.Rules) == 0 && r.From == "" && r.To == ""
 	switch r.Field {
 	case FieldGroup:
-		if r.Match != MatchAll && r.Match != MatchAny || r.Value != "" || r.Min != nil || r.Max != nil || depth > maxDepth ||
-			depth > 1 && len(r.Rules) == 0 {
+		if r.Match != MatchAll && r.Match != MatchAny || r.Value != "" || r.Min != nil || r.Max != nil || r.From != "" || r.To != "" ||
+			depth > maxDepth || depth > 1 && len(r.Rules) == 0 {
 			return false
 		}
 		for _, rule := range r.Rules {
@@ -187,6 +209,12 @@ func (r Rule) valid(depth int, count *int) bool {
 		return plain && knownCountry(r.Value) && r.Min == nil && r.Max == nil
 	case FieldCritics, FieldMetacritic:
 		return plain && r.Value == "" && whole(r.Min) && whole(r.Max) && bounded(0, maxScore)
+	case FieldSeasons:
+		return plain && r.Value == "" && whole(r.Min) && whole(r.Max) && bounded(1, maxSeasons)
+	case FieldStatus:
+		return plain && (r.Value == StatusContinuing || r.Value == StatusEnded) && r.Min == nil && r.Max == nil
+	case FieldAdded:
+		return r.validAdded()
 	case FieldLocalFile:
 		return plain && r.Value == "" && r.Min == nil && r.Max == nil
 	case FieldYear:
@@ -218,6 +246,26 @@ func (r Rule) valid(depth int, count *int) bool {
 		return plain && rated && r.Min == nil && r.Max == nil
 	}
 	return false
+}
+
+// validAdded checks a date added rule: Max days alone, from 1, or From
+// and To days alone, one at least, in order.
+func (r Rule) validAdded() bool {
+	if r.Match != "" || len(r.Rules) > 0 || r.Value != "" || r.Min != nil {
+		return false
+	}
+	if r.Max != nil {
+		return r.From == "" && r.To == "" && *r.Max == math.Trunc(*r.Max) && *r.Max >= 1 && *r.Max <= maxDays
+	}
+	from, fromOK := ruleDay(r.From)
+	to, toOK := ruleDay(r.To)
+	return (r.From == "" || fromOK) && (r.To == "" || toOK) && (fromOK || toOK) && (!fromOK || !toOK || !to.Before(from))
+}
+
+// ruleDay reads a day of a date added rule, YYYY-MM-DD.
+func ruleDay(text string) (time.Time, bool) {
+	day, err := time.Parse(time.DateOnly, text)
+	return day, err == nil
 }
 
 // knownCountry reports whether code is the ISO 3166-1 alpha-2 code of a
@@ -360,9 +408,19 @@ type Title struct {
 	// file of it.
 	LocalFile bool
 	// Rank is its place in its catalog from 1, the best of its catalogs.
-	Rank  int
-	State State
-	// Today is the day released rules count from.
+	Rank int
+	// Added is its date added, as it tells it to apps: when it was added
+	// to its source, else the day it was first seen in a catalog of the
+	// user's libraries, else its release date once out; zero when none.
+	Added time.Time
+	// Status is a series' status, StatusContinuing or StatusEnded, empty
+	// when not known.
+	Status string
+	// Seasons are the seasons of a series with an episode aired, specials
+	// aside, as its description gives them: 0 when not known.
+	Seasons int
+	State   State
+	// Today is the day released and date added rules count from.
 	Today time.Time
 }
 
@@ -576,8 +634,42 @@ func (r Rule) judge(t Title) Verdict {
 		return verdictOf(within(score))
 	case FieldLocalFile:
 		return verdictOf(t.LocalFile)
+	case FieldAdded:
+		return r.judgeAdded(t)
+	case FieldStatus:
+		switch {
+		case !t.Series:
+			return Absent
+		case t.Status == "":
+			return missing
+		}
+		return verdictOf(t.Status == r.Value)
+	case FieldSeasons:
+		switch {
+		case !t.Series:
+			return Absent
+		case t.Seasons <= 0:
+			return missing
+		}
+		return verdictOf(within(float64(t.Seasons)))
 	}
 	return No
+}
+
+// judgeAdded judges a title's date added by its day, in UTC, as dates
+// added are days in UTC (see library.AddedOn): within the last Max days,
+// today included, as a home release rule counts them, or from From to
+// To.
+func (r Rule) judgeAdded(t Title) Verdict {
+	if t.Added.IsZero() {
+		return Absent
+	}
+	if r.Max != nil {
+		days := daysAfter(t.Added.UTC(), t.Today.UTC())
+		return verdictOf(days <= 0 && days >= -*r.Max)
+	}
+	day := t.Added.UTC().Format(time.DateOnly)
+	return verdictOf((r.From == "" || day >= r.From) && (r.To == "" || day <= r.To))
 }
 
 // judgeNames judges names, those of a title's studios, services or tags,

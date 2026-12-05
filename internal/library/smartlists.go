@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -50,7 +51,10 @@ import (
 // and its critics' and Metacritic scores come from MDBList (see
 // ratings.go), and its studios from TMDB (see studios.go), the same way.
 // Its tags are an administrator's, and whether a local folder holds a file
-// of it is asked of the folders in one query (see smartLocalFiles).
+// of it is asked of the folders in one query (see smartLocalFiles), as its
+// date added is of the titles first seen (see smartAdded). A series'
+// status comes with its listing when the listing gives one, else with its
+// description, and its seasons are counted in the descriptions kept.
 
 const (
 	// smartWait bounds how long a listing of a list waits for the pages it
@@ -288,6 +292,9 @@ func (s *Service) smartMatches(ctx context.Context, v view, list smartlists.List
 		return smartResult{}, err
 	}
 	if err := s.smartLocalFiles(ctx, v, list, candidates); err != nil {
+		return smartResult{}, err
+	}
+	if err := s.smartAdded(ctx, v, list, candidates); err != nil {
 		return smartResult{}, err
 	}
 	upcoming := list.Rules.Upcoming()
@@ -679,6 +686,7 @@ func (s *Service) smartReadLater(ctx context.Context, v view, src source) {
 // are kept.
 func (s *Service) smartFacts(sources []source, lists [][]stremio.Meta, country string) []smartTitle {
 	var titles []smartTitle
+	// seen are the titles seen, kept or not.
 	seen := map[string]bool{}
 	for rank := 0; ; rank++ {
 		added := false
@@ -721,6 +729,12 @@ func (s *Service) smartFacts(sources []source, lists [][]stremio.Meta, country s
 		t.title.People = creditedPeople(t.item.People)
 		t.title.Released = releasedDay(t.item, t.record.Meta)
 		t.title.Tags = t.item.Tags
+		// Only a status the listing gives counts before the description:
+		// a run it leaves open, "2019-", or closes, "2014-2024", waits for
+		// the description, which may say otherwise.
+		if t.record.Meta != nil && t.record.Meta.Status != "" {
+			t.title.Status = seriesStatus(t.item, "")
+		}
 		t.narrow()
 	}
 	return titles
@@ -753,6 +767,36 @@ func releasedDay(item Item, meta *stremio.Meta) time.Time {
 	return date
 }
 
+// openRun matches a release that names its first year alone, "2019-",
+// that of a series still running, with a hyphen or the en dash addons
+// also write (U+2013).
+var openRun = regexp.MustCompile(`^\s*\d{4}\s*[-\x{2013}]\s*$`)
+
+// seriesStatus is a series' status as status rules judge it (see
+// smartlists.FieldStatus): the one its metadata gives (see withFacts),
+// ended when its release closes ("2001-2004"), else continuing when
+// releaseInfo stays open ("2019-"); empty for a movie, or when none of
+// these tells it.
+func seriesStatus(item Item, releaseInfo stremio.Text) string {
+	switch {
+	case item.Kind != KindSeries:
+		return ""
+	case item.Status == "Ended":
+		return smartlists.StatusEnded
+	case item.Status == "Continuing", openRun.MatchString(string(releaseInfo)):
+		return smartlists.StatusContinuing
+	}
+	return ""
+}
+
+// listedRelease is the releaseInfo a title's listing gives.
+func (t *smartTitle) listedRelease() stremio.Text {
+	if t.record.Meta == nil {
+		return ""
+	}
+	return t.record.Meta.ReleaseInfo
+}
+
 // exactDay reads a release date given to the day, nil for none or a year
 // alone.
 func exactDay(text string) *time.Time {
@@ -779,17 +823,18 @@ func (t *smartTitle) narrow() {
 }
 
 // needsDescription reports whether a list looks at what a title's listing
-// does not give: its language or its countries, or a series' episodes it
-// sorts by, which only its description gives, or its genres, year,
-// rating, runtime, content rating, people or release date when its
-// listing lacks them, a series' release date standing for its home
-// release.
+// does not give: its language or its countries, a series' episodes it
+// sorts by or its seasons, which only its description gives, or its
+// genres, year, rating, runtime, content rating, people, release date or
+// a series' status when its listing lacks them, a series' release date
+// standing for its home release.
 func needsDescription(list smartlists.List, t smartlists.Title) bool {
 	return list.Uses(smartlists.FieldLanguage) || list.Uses(smartlists.FieldCountry) || t.Series && sortsByEpisodes(list.Sort) ||
 		list.Uses(smartlists.FieldGenre) && !t.GenresKnown || list.Uses(smartlists.FieldYear) && t.Year == 0 ||
 		list.Uses(smartlists.FieldRating) && !t.Rated || list.Uses(smartlists.FieldRuntime) && t.Runtime == 0 ||
 		list.Uses(smartlists.FieldContentRating) && t.ContentRating == "" || list.Uses(smartlists.FieldPerson) && len(t.People) == 0 ||
-		(list.Uses(smartlists.FieldReleased) || t.Series && list.Uses(smartlists.FieldHomeRelease)) && t.Released.IsZero()
+		(list.Uses(smartlists.FieldReleased) || t.Series && list.Uses(smartlists.FieldHomeRelease)) && t.Released.IsZero() ||
+		t.Series && (list.Uses(smartlists.FieldSeasons) || list.Uses(smartlists.FieldStatus) && t.Status == "")
 }
 
 // smartDescribed completes the titles whose description the rules need,
@@ -804,11 +849,14 @@ func (s *Service) smartDescribed(ctx context.Context, v view, list smartlists.Li
 		}
 		if !v.describable(t.record) {
 			titles[i].described, titles[i].title.Described = true, true
+			if t.title.Status == "" {
+				titles[i].title.Status = seriesStatus(t.item, t.listedRelease())
+			}
 			continue
 		}
 		wanted, indexes = append(wanted, v.describedAs(t.record)), append(indexes, i)
 	}
-	descriptions, err := s.keptDescriptions(ctx, v, list.Owner == nil, wanted, sortsByEpisodes(list.Sort))
+	descriptions, err := s.keptDescriptions(ctx, v, list.Owner == nil, wanted, sortsByEpisodes(list.Sort), list.Uses(smartlists.FieldSeasons))
 	if err != nil {
 		return err
 	}
@@ -821,7 +869,7 @@ func (s *Service) smartDescribed(ctx context.Context, v view, list smartlists.Li
 		}
 		t.described, t.title.Described = true, true
 		full := Item{ID: t.record.ID, Kind: t.record.Kind}
-		s.fromMeta(&full, meta, v.country)
+		s.fromMeta(&full, meta.Meta, v.country)
 		if !t.title.GenresKnown {
 			t.title.Genres, t.title.GenresKnown = full.Genres, len(full.Genres) > 0
 			t.narrow()
@@ -842,11 +890,16 @@ func (s *Service) smartDescribed(ctx context.Context, v view, list smartlists.Li
 			t.title.People = creditedPeople(full.People)
 		}
 		if t.title.Released.IsZero() {
-			t.title.Released = releasedDay(full, &meta)
+			t.title.Released = releasedDay(full, &meta.Meta)
+		}
+		if t.title.Status == "" {
+			// The description's status, else its run, else the listing's.
+			t.title.Status = cmp.Or(seriesStatus(full, cmp.Or(meta.ReleaseInfo, t.listedRelease())), seriesStatus(t.item, t.listedRelease()))
 		}
 		t.title.Languages = localization.LanguageCodes(meta.Language)
 		t.title.Countries = countryCodes(meta.Country)
 		t.episodes = episodeDatesOf(meta.Videos, now)
+		t.title.Seasons = meta.Seasons
 	}
 	return nil
 }
@@ -968,14 +1021,24 @@ func (s *Service) smartReleases(ctx context.Context, v view, list smartlists.Lis
 	return nil
 }
 
+// keptDescription is what keptDescriptions gives of a title's
+// description: the facts smart lists look at, and Seasons, the seasons
+// with an episode aired, specials aside, when asked for.
+type keptDescription struct {
+	stremio.Meta
+	Seasons int `json:"seasonsAired,omitempty"`
+}
+
 // keptDescriptions returns what the descriptions kept in the database of
 // titles give of them that smart lists look at, by the addon that listed
 // them: that addon's description, else one of another of the view's
 // addons, the server's only when shared. The dates of a series' episodes
-// come only when videos is set. Polyfin's own sources keep no description:
-// their titles are found by the identifier other addons describe them by
-// (see view.describedAs).
-func (s *Service) keptDescriptions(ctx context.Context, v view, shared bool, titles []record, videos bool) (map[metaKey]stremio.Meta, error) {
+// come only when videos is set, and its seasons aired, counted by the
+// database rather than reading every episode, only when seasons is.
+// Polyfin's own sources keep no description: their titles are found by
+// the identifier other addons describe them by (see view.describedAs).
+func (s *Service) keptDescriptions(ctx context.Context, v view, shared bool, titles []record, videos, seasons bool) (map[metaKey]keptDescription,
+	error) {
 	if len(titles) == 0 {
 		return nil, nil
 	}
@@ -994,20 +1057,25 @@ func (s *Service) keptDescriptions(ctx context.Context, v view, shared bool, tit
 	rows, err := s.db.Query(ctx, `SELECT addon_id, meta_type, meta_id, config,
 		jsonb_strip_nulls(jsonb_build_object('genres', meta->'genres', 'releaseInfo', meta->'releaseInfo', 'year', meta->'year',
 			'released', meta->'released', 'imdbRating', meta->'imdbRating', 'language', meta->'language', 'country', meta->'country',
+			'status', meta->'status',
 			'runtime', meta->'runtime', 'director', meta->'director', 'cast', meta->'cast',
 			'app_extras', jsonb_build_object('cast', meta->'app_extras'->'cast', 'certification', meta->'app_extras'->'certification',
 				'certificationLocal', meta->'app_extras'->'certificationLocal', 'certifications', meta->'app_extras'->'certifications'),
 			'videos', CASE WHEN $4 AND jsonb_typeof(meta->'videos') = 'array' THEN (SELECT jsonb_agg(jsonb_strip_nulls(
 				jsonb_build_object('id', v->'id', 'season', v->'season', 'episode', v->'episode', 'released', v->'released')))
-				FROM jsonb_array_elements(meta->'videos') v) END))
-		FROM metas WHERE addon_id = ANY($1) AND meta_id = ANY($2) AND fetched_at > $3`, describers, ids, s.now().Add(-metaKept), videos)
+				FROM jsonb_array_elements(meta->'videos') v) END,
+			'seasonsAired', CASE WHEN $5 AND jsonb_typeof(meta->'videos') = 'array' THEN (SELECT count(DISTINCT (v->>'season')::numeric)
+				FROM jsonb_array_elements(meta->'videos') v WHERE v->>'season' ~ '^[0-9]+$' AND (v->>'season')::numeric > 0
+					AND v->>'released' ~ '^\d{4}-\d{2}-\d{2}' AND v->>'released' <= $6) END))
+		FROM metas WHERE addon_id = ANY($1) AND meta_id = ANY($2) AND fetched_at > $3`, describers, ids, s.now().Add(-metaKept), videos,
+		seasons, s.now().UTC().Format(time.RFC3339))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	type kept struct {
 		addon accounts.ID
-		meta  stremio.Meta
+		meta  keptDescription
 	}
 	found := map[[2]string][]kept{}
 	for rows.Next() {
@@ -1021,7 +1089,7 @@ func (s *Service) keptDescriptions(ctx context.Context, v view, shared bool, tit
 		if !ok || configOf(entry.addon) != config || !v.factual(entry, metaType, metaID, shared) {
 			continue
 		}
-		var meta stremio.Meta
+		var meta keptDescription
 		if json.Unmarshal(data, &meta) != nil {
 			continue
 		}
@@ -1031,7 +1099,7 @@ func (s *Service) keptDescriptions(ctx context.Context, v view, shared bool, tit
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	result := make(map[metaKey]stremio.Meta, len(found))
+	result := make(map[metaKey]keptDescription, len(found))
 	for _, t := range titles {
 		candidates := found[[2]string{t.Meta.Type, t.Meta.ID}]
 		if len(candidates) == 0 {
@@ -1291,6 +1359,43 @@ func (s *Service) smartLocalFiles(ctx context.Context, v view, list smartlists.L
 	for i := range titles {
 		if keys[i] != "" && held[keys[i]] {
 			titles[i].title.LocalFile = true
+		}
+	}
+	return nil
+}
+
+// smartAdded completes the titles a list judges with their date added,
+// when its rules look at it, as they tell it to apps (see FirstSeen and
+// Dates added of catalog titles in docs/jellyfin-api.md): the date their
+// source gives, an IPTV source's or a local folder's, else the day
+// Polyfin first saw them in a catalog of the libraries of v, read for
+// all of them in one statement, else their release date once out. A
+// title to come that none of these catalogs holds has none.
+func (s *Service) smartAdded(ctx context.Context, v view, list smartlists.List, titles []smartTitle) error {
+	if !list.Uses(smartlists.FieldAdded) {
+		return nil
+	}
+	var undated []int
+	for i, t := range titles {
+		if t.item.Added == nil {
+			undated = append(undated, i)
+		}
+	}
+	seen, err := s.firstSeenIn(ctx, v, len(undated), func(n int) accounts.ID { return titles[undated[n]].item.ID })
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	for i := range titles {
+		t := &titles[i]
+		first, ok := seen[t.item.ID]
+		switch released := t.item.PremiereDate; {
+		case t.item.Added != nil:
+			t.title.Added = *t.item.Added
+		case ok:
+			t.title.Added = AddedOn(first, released, now)
+		case released != nil && !released.After(now):
+			t.title.Added = *released
 		}
 	}
 	return nil

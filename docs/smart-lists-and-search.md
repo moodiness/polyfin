@@ -25,6 +25,7 @@ A list keeps the titles that match its rules:
 | **Year** | A title that came out from one year to another. Leave either empty for no bound. |
 | **Release date** | A title released in the last so many days, up to today, or in the next so many days, from today. A title whose catalog and description give only its year has no release date. |
 | **Home release** | A title out at home in the last so many days (today included), in the next so many days, or either. See [Home release rule](#home-release-rule). |
+| **Date added** | A title added in the last so many days (today included), or between two days, either left empty for no bound. See [Date added rule](#date-added-rule). |
 | **IMDb rating** | A title whose IMDb rating is within the bounds given. |
 | **IMDb votes** | A title whose IMDb rating counts a number of votes within the bounds given, as MDBList tells it (see [Ratings](collections-people-and-ratings.md#ratings)). Without the server's **MDBList API key for ratings**, no title has votes. |
 | **Critics' score (Rotten Tomatoes)** | A title whose Rotten Tomatoes critics' score, from 0 to 100, is within the bounds given, as MDBList tells it. Without the server's **MDBList API key for ratings**, no title has one. |
@@ -38,7 +39,9 @@ A list keeps the titles that match its rules:
 | **Streaming service** | A title offered by this streaming service, in any letter case, by subscription, free or free with ads, in the server's **Rating country** (**Settings › General**), as TMDB tells. Without the server's **TMDB API key** (**Settings › Content**), no title has one. |
 | **Tag** | A title an administrator gave this tag in its metadata, in any letter case (see [Artwork and editing](artwork-and-editing.md)). |
 | **Movie or series** | Movies, or series. |
-| **Place in its catalog** | A title among the first so many of its catalog, in the catalog's order: by popularity for a popular catalog. |
+| **Series status** | A series that is continuing, or one that ended, as its catalog or description says. A series whose description gives no status is continuing while its years stay open, such as "2019-", and ended once they close, such as "2019-2022". Movies have none. |
+| **Number of seasons** | A series that aired a number of seasons within the bounds given: the seasons of its description with an episode aired, specials (season 0) aside. Movies have none. |
+| **Place in its catalog** | A title among the first so many of its catalog, in the catalog's order. In a catalog of popular titles, this is the title's popularity: the first 50 are its 50 most popular. |
 | **Watch state** | A title the user opening the list played, did not play, started without finishing, marked favorite, or has on their Watchlist. A series is played once every released episode is, and on the Watchlist while one of its episodes is. |
 | **Has a local file** | A title a local folder or network share holds a file of, whichever catalog lists it: an addon's title too, by its identifier, and an IPTV source's by its IMDb identifier. |
 
@@ -56,6 +59,13 @@ How rules combine:
 - A series' home release is its premiere date.
 - Without the server's **TMDB API key**, no movie has one.
 - A list with this rule, not negated, of upcoming titles or of either, is the only list that shows the movies waiting for their digital release.
+
+#### Date added rule
+
+- A title's date added is the one apps show for it (see [Dates added of catalog titles](jellyfin-api.md#dates-added-of-catalog-titles)).
+- That is the date its IPTV source or local folder gives. Otherwise it is the day Polyfin first saw it in a catalog of the user's libraries, or else its release date once it is out. A title to come that no such catalog holds has none.
+- Days are UTC days, as dates added are. "In the last 7 days" keeps today and the 7 days before; between two days keeps both.
+- Dates added are read for all the titles of a listing in one query, for the user who opens the list.
 
 ### Sort, maximum and shape
 
@@ -100,7 +110,7 @@ The list's page shows a preview of its titles as they stand now, before you save
 
 **Filling in what titles lack:**
 
-- **Descriptions:** a catalog page usually gives a title's genres, year and IMDb rating. It sometimes gives its runtime, content rating, people and release date. The language, the countries, and a series' episodes, come only with the title's full description.
+- **Descriptions:** a catalog page usually gives a title's genres, year and IMDb rating. It sometimes gives its runtime, content rating, people, release date and a series' status. The language, the countries, and a series' episodes, and so its seasons, come only with the title's full description. A series whose catalog page gives only open years, such as "2019-", waits for its description to say whether it ended.
 - Polyfin reads the missing descriptions in the background, a few at a time, as it looks up ratings for users under parental control. The server's lists ask the server's addons only. Once read, what a description does not give, the title does not have.
 - Until then, a title whose rules need its description is left out, negated rules included. The list grows as descriptions come.
 - **Votes:** a title's IMDb votes come with its MDBList ratings, looked up in the background in batches (see [Ratings](collections-people-and-ratings.md#ratings)). A title still waiting for MDBList is left out until it is answered.

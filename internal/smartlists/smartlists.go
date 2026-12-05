@@ -4,12 +4,13 @@
 // rules over what the titles are (genre, year, IMDb rating and its votes,
 // critics' and Metacritic scores, language, country, runtime, content
 // rating, people, studio, streaming service, tag, release date, home
-// release, movie or series, place in their catalog, whether a local file
-// holds them) and over what the user who opens them did with them
-// (played, unplayed, started, favorite, on their watchlist), but those
-// their exclusions match. Apps see a list as a library or as a
-// collection. The server's lists, made by administrators, are seen by
-// every user; a user's own lists only by them.
+// release, date added, a series' status and seasons, movie or series,
+// place in their catalog, whether a local file holds them) and over what
+// the user who opens them did with them (played, unplayed, started,
+// favorite, on their watchlist), but those their exclusions match. Apps
+// see a list as a library or as a collection. The server's lists, made
+// by administrators, are seen by every user; a user's own lists only by
+// them.
 //
 // This package keeps the lists and judges a title by their rules (see
 // Rule.Judge); the library reads their catalogs and lists them.

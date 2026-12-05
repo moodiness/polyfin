@@ -293,6 +293,9 @@ const libraries: typeof en = {
       critics: 'Nota da crítica (Rotten Tomatoes)',
       metacritic: 'Nota do Metacritic',
       localFile: 'Tem um arquivo local',
+      added: 'Data de adição',
+      status: 'Status da série',
+      seasons: 'Número de temporadas',
     } as Record<string, string>,
     negation: 'Corresponde ou não',
     is: 'é',
@@ -313,6 +316,9 @@ const libraries: typeof en = {
       both: 'Em até',
     } as Record<string, string>,
     days: 'dias',
+    addedWithin: { last: 'Nos últimos', between: 'Entre' } as Record<string, string>,
+    andDay: 'e',
+    seasonsUnit: 'temporadas',
     namePlaceholder: {
       person: 'O nome',
       studio: 'O nome',
@@ -320,6 +326,7 @@ const libraries: typeof en = {
       tag: 'A etiqueta',
     } as Record<string, string>,
     types: { movie: 'Um filme', series: 'Uma série' } as Record<string, string>,
+    statuses: { continuing: 'Em exibição', ended: 'Encerrada' } as Record<string, string>,
     states: {
       played: 'Reproduzido',
       unplayed: 'Não reproduzido',
@@ -344,6 +351,10 @@ const libraries: typeof en = {
       'Um título tem um arquivo local quando uma pasta local ou um compartilhamento de rede contém um, seja qual for o catálogo que o lista.',
     homeReleaseHelp:
       'O lançamento em casa de um filme é seu primeiro lançamento digital ou físico, ou então 90 dias após a estreia nos cinemas, segundo o TMDB, com a chave da API do TMDB em Configurações › Conteúdo, consultado em segundo plano e guardado: a lista cresce à medida que chegam. O de uma série é sua data de estreia. Com Aguardar o lançamento digital ativado, um filme ainda não lançado só aparece nas listas com uma regra de títulos futuros.',
+    addedHelp:
+      'A data de adição de um título é a que os apps mostram: a data que sua fonte IPTV ou sua pasta local informa, senão o dia em que o Polyfin o viu pela primeira vez em um catálogo das bibliotecas do usuário, senão sua data de lançamento depois de lançado. Os dias contam em UTC, com os dois dias de um período incluídos.',
+    seriesHelp:
+      'O status e as temporadas de uma série vêm com sua descrição, lida em segundo plano. Uma série está em exibição ou encerrada como diz sua descrição, senão em exibição enquanto seus anos ficam abertos, como 2019-, e encerrada quando se fecham, como 2019-2022. Contam as temporadas com um episódio exibido, sem os especiais. Um título que não é série não atende nem à regra nem ao seu contrário.',
     sort: 'Ordenação',
     sorts: {
       catalog: 'Como os catálogos os listam, um de cada por vez',

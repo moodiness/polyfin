@@ -278,8 +278,13 @@ func (s *Service) FirstSeenTimes(ctx context.Context, user accounts.User, n int,
 	if err != nil {
 		return nil, err
 	}
+	return s.firstSeenIn(ctx, v, n, id)
+}
+
+// firstSeenIn is FirstSeenTimes among the catalogs of v's libraries.
+func (s *Service) firstSeenIn(ctx context.Context, v view, n int, id func(int) accounts.ID) (map[accounts.ID]time.Time, error) {
 	addonIDs, types, catalogs, genres := followedCatalogs(v)
-	if len(addonIDs) == 0 {
+	if n == 0 || len(addonIDs) == 0 {
 		return nil, nil
 	}
 	ids := make([]accounts.ID, n)
