@@ -225,10 +225,11 @@ func directPlayAddon(t *testing.T, file string) (manifest, host string) {
 // authorization, or in the Authorization header; or with the play
 // session alone. A relayed source shows the play's rate to the app, and
 // its history keeps the bytes; a source the app is sent to shows that
-// the app reads it itself, and its history keeps none. The header makes
-// Polyfin relay even a public source (see stream). The member plays
-// from a server addon: Send apps to the source is at everyone, without
-// which both sources would be relayed (see keptFromSource).
+// the app reads it itself, and its history keeps none. The header of an
+// app other than Odin makes Polyfin relay even a public source (see
+// headerTokenRelay). The member plays from a server addon: Send apps to
+// the source is at everyone, without which both sources would be relayed
+// (see keptFromSource).
 func TestDirectPlaysCountForTheirPlayWhateverTheAddress(t *testing.T) {
 	t.Parallel()
 	const file = "\x1a\x45\xdf\xa3 media bytes"
