@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"slices"
 	"strconv"
@@ -1638,6 +1639,54 @@ func keyedRelay(r *http.Request, relay bool) bool {
 	return relay || callerFrom(r.Context()).APIKey != nil
 }
 
+// headerTokenRelay reports whether r carries a token in a header, which a
+// player following a redirect might send on to the host the redirect
+// names: Polyfin then relays the version rather than sending the player
+// to its source. The headers are Authorization and the legacy
+// X-Emby-Authorization, X-Emby-Token and X-MediaBrowser-Token, which
+// carry the token whether or not legacy authorization has Polyfin read
+// them. Odin's player sends no header on to another host: checked with
+// Odin 1.0.0 on an iPhone (#1734), whose request reached the host it was
+// redirected to with neither the header nor the token. So a request
+// whose every token in a header signs in a device of Odin, the app it
+// signed in with matched exactly without case, whatever its version, is
+// sent to the source; never by the User-Agent. A token that signs in no
+// device is relayed.
+func (h *Handler) headerTokenRelay(r *http.Request) bool {
+	for token := range headerTokens(r) {
+		if token == "" {
+			return true
+		}
+		device, _, err := h.Accounts.DeviceByToken(r.Context(), token, forwarded.Client(r))
+		if err != nil || !strings.EqualFold(device.Client, "Odin") {
+			return true
+		}
+	}
+	return false
+}
+
+// headerTokens yields each token r carries in a header (see
+// headerTokenRelay): that of an Authorization or X-Emby-Authorization
+// header holding Token=, empty when it cannot be read, and the value of
+// X-Emby-Token and X-MediaBrowser-Token.
+func headerTokens(r *http.Request) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for _, name := range []string{"Authorization", "X-Emby-Authorization"} {
+			if value := r.Header.Get(name); strings.Contains(value, "Token=") {
+				_, params, _ := strings.Cut(strings.TrimSpace(value), " ")
+				if !yield(parseParameters(params).Token) {
+					return
+				}
+			}
+		}
+		for _, name := range []string{"X-Emby-Token", "X-MediaBrowser-Token"} {
+			if value := r.Header.Get(name); value != "" && !yield(value) {
+				return
+			}
+		}
+	}
+}
+
 // apiKeyOf is the API key r's caller signed with, zero for any other
 // caller. The grants and play sessions given to a key's caller name it,
 // and stand while it does (see granted). The media addresses Polyfin
@@ -1747,11 +1796,12 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	// An app that may not be told where the version comes from gets it
 	// through Polyfin, whatever its grant asks (see keptFromSource). A
 	// player that authenticates with a header might send it to the source
-	// too, and one that refuses redirects across protocols cannot follow
-	// them (see mustRelay): relay instead of redirecting it.
+	// too (see headerTokenRelay), and one that refuses redirects across
+	// protocols cannot follow them (see mustRelay): relay instead of
+	// redirecting it.
 	relayed := func(version library.Version) (kept, relay bool) {
 		kept = h.keptFromSource(r, user, version)
-		return kept, grant.Relay || kept || mustRelay(r, version) || strings.Contains(r.Header.Get("Authorization"), "Token=")
+		return kept, grant.Relay || kept || mustRelay(r, version) || h.headerTokenRelay(r)
 	}
 	kept, relay := relayed(version)
 	// A player with no play session about to be sent from the start to a

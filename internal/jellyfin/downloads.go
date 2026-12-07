@@ -129,8 +129,8 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, attachment b
 	name := h.downloadName(r, item, version)
 	delivery := playback.Delivery{
 		// A player that authenticates with a header might send it to the
-		// source too: relay instead of redirecting it.
-		Relay:       kept || grant.Relay || strings.Contains(r.Header.Get("Authorization"), "Token="),
+		// source too (see headerTokenRelay): relay instead of redirecting it.
+		Relay:       kept || grant.Relay || h.headerTokenRelay(r),
 		ContentType: mimeTypes[h.versionContainer(r.Context(), version)],
 	}
 	if attachment {
