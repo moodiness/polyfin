@@ -138,6 +138,40 @@ func TestSettingsVersionRules(t *testing.T) {
 	}
 }
 
+// The wait for a title's first version is off by default, takes 0 or 5
+// to 30 seconds, and a PUT leaving it out keeps it.
+func TestSettingsFirstVersionWait(t *testing.T) {
+	t.Parallel()
+	api := newTestAPI(t, 10)
+	administrator := api.signedIn("administrator", true)
+	if _, body, _ := administrator.call(http.MethodGet, "/settings", nil); body["firstVersionWait"] != float64(0) {
+		t.Errorf("default: %v", body["firstVersionWait"])
+	}
+	base := map[string]any{"serverName": "Polyfin", "quickConnectEnabled": true, "legacyAuthorization": false, "language": "en"}
+	for _, seconds := range []int{10, 5, 30, 0} {
+		settings := maps.Clone(base)
+		settings["firstVersionWait"] = seconds
+		if status, body, _ := administrator.call(http.MethodPut, "/settings", settings); status != http.StatusOK || body["firstVersionWait"] != float64(seconds) {
+			t.Errorf("saving %d: %d %v", seconds, status, body["firstVersionWait"])
+		}
+	}
+	settings := maps.Clone(base)
+	settings["firstVersionWait"] = 12
+	if status, _, _ := administrator.call(http.MethodPut, "/settings", settings); status != http.StatusOK {
+		t.Fatalf("saving 12: %d", status)
+	}
+	if status, body, _ := administrator.call(http.MethodPut, "/settings", base); status != http.StatusOK || body["firstVersionWait"] != float64(12) {
+		t.Errorf("saving without it: %d %v", status, body["firstVersionWait"])
+	}
+	for _, seconds := range []int{-1, 1, 4, 31} {
+		refused := maps.Clone(base)
+		refused["firstVersionWait"] = seconds
+		if status, body, _ := administrator.call(http.MethodPut, "/settings", refused); status != http.StatusBadRequest || body["error"] != "invalid_first_version_wait" {
+			t.Errorf("%d: %d %v", seconds, status, body)
+		}
+	}
+}
+
 // The default audio and subtitle languages are none by default; a PUT
 // saves a language users' own preferences offer, or none again, one
 // leaving them out keeps them, and another code is refused.

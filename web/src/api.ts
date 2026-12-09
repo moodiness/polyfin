@@ -616,6 +616,11 @@ export type Settings = {
   nameHowVersionsPlay: boolean
   /** How version names are written: as the addon writes them, or short names written by Polyfin. */
   versionNames: 'addon' | 'short'
+  /**
+   * The seconds at most the details of a movie or an episode an app other than the web player
+   * opens wait for its first version, when none is offered yet; 0 for no wait.
+   */
+  firstVersionWait: number
   /** Times the addons' subtitles to the version played, against when it has speech. */
   syncAddonSubtitles: boolean
   /**

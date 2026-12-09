@@ -490,6 +490,16 @@ export const settingEntries: readonly SettingEntry[] = [
     codes: ['invalid_version_label_rules'],
   },
   {
+    section: 'versions',
+    // The seconds' row shows only while it is on: search opens the switch.
+    anchor: 'first-version-wait',
+    label: (t) => s(t).firstVersionWait,
+    help: (t, r) =>
+      `${s(t).firstVersionWaitHelp} ${s(t).firstVersionWaitSeconds}. ${s(t).firstVersionWaitSecondsHelp(r('firstVersionWait'))}`,
+    keywords: ['Moonfin', 'placeholder', 'wait', 'apps'],
+    codes: ['invalid_first_version_wait'],
+  },
+  {
     section: 'playback',
     anchor: 'speech-subtitles',
     label: (t) => s(t).speech.group,

@@ -574,6 +574,9 @@ function Playback({ form, update, error, number, range, limits, saved, minMax }:
 function Versions({ form, update, error, number, range, limits, saved, minMax }: SectionFormApi) {
   const { t } = useI18n()
   const s = t.settings
+  const firstVersionWait = number('first-version-wait-seconds', form.firstVersionWait, (value) =>
+    update({ firstVersionWait: Math.trunc(value) }),
+  )
   return (
     <>
       <SettingsGroup title={s.versionOrder.label}>
@@ -690,6 +693,36 @@ function Versions({ form, update, error, number, range, limits, saved, minMax }:
             error={error('version-label-rules')}
           />
         </ListRows>
+      </SettingsGroup>
+      <SettingsGroup title={s.firstVersionGroup}>
+        <SettingRow
+          kind="switch"
+          anchor="first-version-wait"
+          label={s.firstVersionWait}
+          help={s.firstVersionWaitHelp}
+          checked={form.firstVersionWait !== 0}
+          // Turned on, it offers 10 seconds, the well then putting it back
+          // when left empty; turned off through the well, it forgets a well
+          // left empty.
+          onChange={(on) => (on ? update({ firstVersionWait: 10 }) : firstVersionWait.onChange(0))}
+          saved={saved.firstVersionWait > 0}
+        />
+        {/* A well left empty or out of range stays, with its error, until a number or Off. */}
+        {(form.firstVersionWait !== 0 || error('first-version-wait-seconds') !== undefined) && (
+          <SettingRow
+            kind="number"
+            anchor="first-version-wait-seconds"
+            label={s.firstVersionWaitSeconds}
+            help={s.firstVersionWaitSecondsHelp(range('firstVersionWait'))}
+            error={error('first-version-wait-seconds') ?? error('first-version-wait')}
+            {...minMax('firstVersionWait')}
+            min={form.bounds.firstVersionWait?.min ?? 0}
+            step={1}
+            {...firstVersionWait}
+            // Saved off, the switch row tells it.
+            saved={saved.firstVersionWait > 0 ? saved.firstVersionWait : undefined}
+          />
+        )}
       </SettingsGroup>
     </>
   )

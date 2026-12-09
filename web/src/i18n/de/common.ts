@@ -140,6 +140,8 @@ const common: typeof en = {
       'Die Reihenfolge der Quellen muss Quellen des Servers enthalten, jede genau einmal. Lade die Seite neu.',
     invalid_hide_versions_larger:
       'Die Größe, ab der Versionen ausgeblendet werden, muss 0 oder eine ganze Zahl von 1 bis 1.000 GB sein.',
+    invalid_first_version_wait:
+      'Die Wartezeit auf die erste Version eines Titels muss 0 oder eine ganze Zahl von 5 bis 30 Sekunden sein.',
     invalid_hidden_version_codecs:
       'Diese Liste ausgeblendeter Codecs wird nicht unterstützt. Lade die Seite neu.',
     invalid_hidden_version_words:

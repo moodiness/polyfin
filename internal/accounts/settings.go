@@ -408,6 +408,17 @@ var (
 	ErrInvalidVersionLabelRules   = errors.New("invalid version label rules")
 )
 
+// The bounds of Settings.FirstVersionWait, in seconds, when it is on: 0
+// turns it off, the default.
+const (
+	MinFirstVersionWait = 5
+	MaxFirstVersionWait = 30
+)
+
+// ErrInvalidFirstVersionWait reports a Settings.FirstVersionWait that is
+// neither 0 nor within [MinFirstVersionWait, MaxFirstVersionWait].
+var ErrInvalidFirstVersionWait = errors.New("invalid wait for a title's first version")
+
 // VersionCriterionKind is what a criterion of VersionCriteria looks at,
 // whichever way it sorts: "resolution" for resolution-high and
 // resolution-low.
@@ -1915,6 +1926,11 @@ type Settings struct {
 	// default, or short, as Polyfin writes them from what it knows of each
 	// (see library.VersionBadges), with its size and its addon.
 	VersionNames string
+	// FirstVersionWait is how many seconds at most the details of a movie
+	// or an episode an app opens wait for its first version, when none is
+	// offered and its addons are asked, 0 for none, the default. The web
+	// player, which adds versions to an open page, never waits.
+	FirstVersionWait int
 	// SyncAddonSubtitles times the addons' subtitles to the version played,
 	// against when the version has speech (see playback.Service.FindSpeech).
 	SyncAddonSubtitles bool
@@ -2583,7 +2599,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"two_step_administrators, " +
 	"https_mode, https_port, https_redirect, https_certificate, https_private_key, acme_hosts, acme_email, acme_terms, acme_challenge, detailed_log, " +
 	"analysis_timeout, version_attempts, prefer_direct_play, send_to_source, " +
-	"version_order, version_codec_order, version_source_order, hide_versions_larger_gb, hidden_version_codecs, hidden_version_words, name_how_versions_play, version_names, " +
+	"version_order, version_codec_order, version_source_order, hide_versions_larger_gb, hidden_version_codecs, hidden_version_words, name_how_versions_play, version_names, first_version_wait, " +
 	"hidden_releases, version_edition_order, version_mb_per_minute, version_label_rules, " +
 	"sync_addon_subtitles, max_conversions, max_conversion_height, converted_downloads, subtitle_ocr, subtitle_ocr_tracks, subtitle_ocr_download, " +
 	"default_audio_language, default_subtitle_language, " +
@@ -2648,7 +2664,7 @@ func (settings *Settings) fields() []any {
 		&settings.AnalysisTimeout, &settings.VersionAttempts, &settings.PreferDirectPlay, &settings.SendToSource,
 		&settings.VersionOrder, &settings.VersionCodecOrder, &settings.VersionSourceOrder, &settings.HideVersionsLargerGB, &settings.HiddenVersionCodecs,
 		&settings.HiddenVersionWords,
-		&settings.NameHowVersionsPlay, &settings.VersionNames,
+		&settings.NameHowVersionsPlay, &settings.VersionNames, &settings.FirstVersionWait,
 		&settings.HiddenReleases, &settings.VersionEditionOrder, &settings.VersionMBPerMinute, &settings.VersionLabelRules,
 		&settings.SyncAddonSubtitles, &settings.MaxConversions, &settings.MaxConversionHeight, &settings.ConvertedDownloads, &settings.SubtitleOCR, &settings.SubtitleOCRTracks,
 		&settings.SubtitleOCRDownload,
@@ -3099,6 +3115,9 @@ func (s *Store) UpdateSettings(ctx context.Context, settings Settings) (Settings
 		return Settings{}, err
 	}
 	settings.VersionLabelRules = labelRules
+	if settings.FirstVersionWait != 0 && (settings.FirstVersionWait < MinFirstVersionWait || settings.FirstVersionWait > MaxFirstVersionWait) {
+		return Settings{}, ErrInvalidFirstVersionWait
+	}
 	if settings.MaxConversions < MinMaxConversions || settings.MaxConversions > MaxMaxConversions {
 		return Settings{}, ErrInvalidMaxConversions
 	}

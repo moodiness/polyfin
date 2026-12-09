@@ -917,6 +917,7 @@ func accountError(w http.ResponseWriter, err error) bool {
 		{accounts.ErrInvalidTMDBCastLimit, http.StatusBadRequest, "invalid_tmdb_cast_limit"},
 		{accounts.ErrInvalidCriticRatingShows, http.StatusBadRequest, "invalid_critic_rating_shows"},
 		{accounts.ErrInvalidVersionNames, http.StatusBadRequest, "invalid_version_names"},
+		{accounts.ErrInvalidFirstVersionWait, http.StatusBadRequest, "invalid_first_version_wait"},
 		{accounts.ErrInvalidSendToSource, http.StatusBadRequest, "invalid_send_to_source"},
 		{accounts.ErrInvalidPosterBadgeSize, http.StatusBadRequest, "invalid_poster_badge_size"},
 		{accounts.ErrInvalidPosterTemplate, http.StatusBadRequest, "invalid_poster_template"},

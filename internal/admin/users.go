@@ -661,8 +661,11 @@ type settingsJSON struct {
 	// NameHowVersionsPlay keeps its current value when a PUT leaves it out.
 	NameHowVersionsPlay *bool `json:"nameHowVersionsPlay"`
 	// VersionNames is "addon" or "short".
-	VersionNames       *string `json:"versionNames"`
-	SyncAddonSubtitles *bool   `json:"syncAddonSubtitles"`
+	VersionNames *string `json:"versionNames"`
+	// FirstVersionWait is in seconds, 0 for off; it keeps its current
+	// value when a PUT leaves it out.
+	FirstVersionWait   *int  `json:"firstVersionWait"`
+	SyncAddonSubtitles *bool `json:"syncAddonSubtitles"`
 	// SpeechURL, SpeechModel and SpeechJobs keep their current values when
 	// a PUT leaves them out. The speech recognition key is never sent
 	// back: SpeechKeySet tells whether one is saved; a PUT leaving it out
@@ -1063,6 +1066,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		HiddenVersionWords:    &settings.HiddenVersionWords,
 		NameHowVersionsPlay:   &settings.NameHowVersionsPlay,
 		VersionNames:          &settings.VersionNames,
+		FirstVersionWait:      &settings.FirstVersionWait,
 		HiddenReleases:        &settings.HiddenReleases,
 		VersionEditionOrder:   &settings.VersionEditionOrder,
 		VersionMBPerMinute:    &settings.VersionMBPerMinute,
@@ -2024,6 +2028,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		HiddenVersionWords:    valueOr(body.HiddenVersionWords, current.HiddenVersionWords),
 		NameHowVersionsPlay:   valueOr(body.NameHowVersionsPlay, current.NameHowVersionsPlay),
 		VersionNames:          valueOr(body.VersionNames, current.VersionNames),
+		FirstVersionWait:      valueOr(body.FirstVersionWait, current.FirstVersionWait),
 		HiddenReleases:        valueOr(body.HiddenReleases, current.HiddenReleases),
 		VersionEditionOrder:   valueOr(body.VersionEditionOrder, current.VersionEditionOrder),
 		VersionMBPerMinute:    valueOr(body.VersionMBPerMinute, current.VersionMBPerMinute),

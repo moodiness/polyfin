@@ -117,13 +117,16 @@ func (h *Handler) playable(ctx context.Context, user accounts.User, item library
 // versions as the rules and the user's group have them, and the page keeps
 // the versions it lists in place (see keptInPlace).
 // The page, opened as opened, is told of the versions as they come (see
-// versionsChanged). RemuxDB, when on, is asked about the versions it was
-// not asked about lately, for a moment at most (see remuxdb.Describe).
+// versionsChanged); an app that cannot be told may have the details wait
+// for the first version (see awaitFirstVersion). RemuxDB, when on, is
+// asked about the versions it was not asked about lately, for a moment at
+// most (see remuxdb.Describe).
 func (h *Handler) knownPlayable(ctx context.Context, user accounts.User, item library.Item, opened accounts.ID) (playable, bool, error) {
 	p := playable{item: item, tracks: h.titleTracks(ctx, user, item)}
 	versions, complete, err := h.Library.VersionsNow(ctx, user, item.ID)
 	if err == nil {
 		h.watch(user, item.ID, opened)
+		versions, complete = h.awaitFirstVersion(ctx, user, item, versions, complete)
 	}
 	h.RemuxDB.Describe(ctx, versions)
 	h.offer(ctx, user, &p, versions)

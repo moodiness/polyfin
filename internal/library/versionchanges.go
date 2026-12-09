@@ -76,6 +76,13 @@ func (s *Service) tracked() *versionTracking {
 	return t
 }
 
+// SetFollowedPages bounds the title pages followed at most to most, maxPages
+// but in tests, before the service is used: tests give 0 for pages that
+// are never followed, as a page evicted is not (see FollowedProgress).
+func (s *Service) SetFollowedPages(most int) {
+	s.tracked().pages = cache.New[askedKey, titlePage](most, askedFor)
+}
+
 // OnVersionsChanged has changed told the item whose versions may have
 // changed: an addon's list for it was stored or replaced, an addon asked
 // for it is done, or its follow-ups ended. changed runs on the goroutine

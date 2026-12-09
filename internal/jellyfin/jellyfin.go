@@ -250,6 +250,9 @@ type Handler struct {
 	// searches bounds how often users have titles' addons asked again
 	// (see searchVersions).
 	searches versionSearches
+	// firstVersions are the item details waiting for a title's first
+	// version (see awaitFirstVersion).
+	firstVersions firstVersionWaits
 	// uploads bounds how often each user's apps upload their logs (see
 	// clientLog).
 	uploads clientLogUploads

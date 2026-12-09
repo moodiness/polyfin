@@ -184,9 +184,11 @@ func (w *watchedPages) show(user, title accounts.ID, versions []library.Version,
 }
 
 // versionsChanged is told by the library that a title's versions may have
-// changed. The pages that watch the title are told their progress a moment
-// later (see pushVersions).
+// changed. The details waiting for its first version look again (see
+// awaitFirstVersion), and the pages that watch the title are told their
+// progress a moment later (see pushVersions).
 func (h *Handler) versionsChanged(title accounts.ID) {
+	h.firstVersions.changed(title)
 	h.schedulePush(title, false)
 }
 

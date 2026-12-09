@@ -197,6 +197,10 @@ In apps:
   - Text follows the web player's language: English, French, German, Spanish, Italian or Portuguese; else English.
   - Nothing changes during a video; leaving the page restores the buttons.
 - Other Jellyfin apps cannot be told to refresh: they show versions known at opening, and all on Play or reopening. Titles show as playable before any version is known; Play waits for addons answering for the first time, then picks among their versions, but waits no longer than 5 seconds for each next addon once one gave a version to play (see [How Play waits for addons](#how-play-waits-for-addons)).
+  - With **Wait for the first version** on, under **Settings › Version choice**, a movie's or an episode's page these apps open while it would list no version waits for one, up to **Longest wait (seconds)**. That is a title with no version known, or whose known versions all failed lately, are hidden by the rules or are left out of the user's quality group. It opens with the first version it can list, or at once when every addon asked answered without one. Past the wait, it opens with no version, as when off.
+  - Several pages opening the same title wait together, and the addons are asked once. At most 8 pages wait at once on the server: more open as when off.
+  - Closing the page while it waits does not stop the addons: their versions are there when it opens again.
+  - Titles that list a version, lists, home rows, search and Play answer as before. The web player never waits: it adds versions as they come.
 - In every app, with [Prepare playback in advance](reading-the-sources.md#preparing-playback-in-advance) on, Continue Watching and Next Up titles get versions listed when an app asks for these rows, and open with all of them. An addon failing, or silent 30 seconds, only leaves its versions out.
 - So do the first 3 titles of the other home rows, a library's latest and the rows added under **Settings › Web player › Home rows**, within each addon's bounds: opened before their addons answered, they list them as any other title.
 - Addon subtitles work alike: known ones at once, others on Play or reopening. Play waits for them 1 second at most after the versions; later ones come with the next play or track change.
@@ -204,6 +208,7 @@ In apps:
 | Setting | Where | Default | What it does |
 |---|---|---|---|
 | **Add versions to an open title's page** | **Settings › Web player** | On | Has the web player add the versions that come to a title's page while it is open. Off, it only has the placeholder give way to the versions known then. |
+| **Wait for the first version** | **Settings › Version choice** | Off (10 seconds when turned on, 5 to 30) | Has a movie's or an episode's page opened in another Jellyfin app wait for its first version when it lists none yet, for **Longest wait (seconds)** at most. |
 
 **Compared with Jellyfin**
 

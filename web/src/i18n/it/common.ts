@@ -129,6 +129,8 @@ const common: typeof en = {
       'L’ordine delle origini deve elencare origini del server, ciascuna una sola volta. Ricarica la pagina.',
     invalid_hide_versions_larger:
       'La dimensione oltre la quale le versioni vengono nascoste deve essere 0, oppure un numero intero di GB da 1 a 1.000.',
+    invalid_first_version_wait:
+      'L’attesa della prima versione di un titolo deve essere 0, oppure un numero intero di secondi da 5 a 30.',
     invalid_hidden_version_codecs:
       'Questo elenco di codec nascosti non è supportato. Ricarica la pagina.',
     invalid_hidden_version_words:

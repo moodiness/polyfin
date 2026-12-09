@@ -127,6 +127,8 @@ const common = {
       'The order of sources must list sources of the server, each once. Reload the page.',
     invalid_hide_versions_larger:
       'The size above which versions are hidden must be 0, or a whole number of GB from 1 to 1,000.',
+    invalid_first_version_wait:
+      'The wait for a title’s first version must be 0, or a whole number of seconds from 5 to 30.',
     invalid_hidden_version_codecs: 'This list of hidden codecs is not supported. Reload the page.',
     invalid_hidden_version_words:
       'Enter at most 50 words hiding versions, one a line, each at most 100 characters.',

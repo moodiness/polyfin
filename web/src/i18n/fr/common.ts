@@ -136,6 +136,8 @@ const common: typeof en = {
       'L’ordre des sources doit citer des sources du serveur, chacune une fois. Rechargez la page.',
     invalid_hide_versions_larger:
       'La taille au-delà de laquelle les versions sont masquées doit être 0, ou un nombre entier de Go de 1 à 1 000.',
+    invalid_first_version_wait:
+      'L’attente de la première version d’un titre doit être 0, ou un nombre entier de secondes de 5 à 30.',
     invalid_hidden_version_codecs:
       'Cette liste de codecs masqués n’est pas prise en charge. Rechargez la page.',
     invalid_hidden_version_words:

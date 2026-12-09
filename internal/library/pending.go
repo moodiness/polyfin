@@ -112,6 +112,21 @@ func (s *Service) Pending(ctx context.Context, user accounts.User, id accounts.I
 	return s.pendingOf(user.ID, t, serving), nil
 }
 
+// Asking reports whether addons are still asked in the background for a
+// user's title, by its own identifier, for their first answer or since
+// their list expired (see VersionsNow): the requests PlaybackInfo joins.
+// Follow-ups do not count (see followUpList). It reads only what is kept
+// in memory.
+func (s *Service) Asking(user accounts.User, title accounts.ID) bool {
+	a, ok := s.asked.Get(askedKey{user.ID, title})
+	if !ok {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.addons) > 0
+}
+
 // pendingOf counts the addons among serving still asked for a user's
 // title: for the first time, since their list expired, or again, their
 // follow-ups scheduled or running. Each counts once, whichever way it is

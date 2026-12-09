@@ -385,8 +385,10 @@ func SettingsBounds() map[string]SettingBounds {
 		"hiddenVersionWords":   between(0, MaxHiddenVersionWords, d.HiddenVersionWords),
 		"nameHowVersionsPlay":  is(d.NameHowVersionsPlay),
 		"versionNames":         choice(d.VersionNames, anys(VersionNameChoices)),
-		"hiddenReleases":       choice(d.HiddenReleases, anys(ReleaseKinds)),
-		"versionEditionOrder":  choice(d.VersionEditionOrder, anys(VersionEditions)),
+		// Seconds; 0 turns the wait off.
+		"firstVersionWait":    orZero(MinFirstVersionWait, MaxFirstVersionWait, d.FirstVersionWait),
+		"hiddenReleases":      choice(d.HiddenReleases, anys(ReleaseKinds)),
+		"versionEditionOrder": choice(d.VersionEditionOrder, anys(VersionEditions)),
 		// Megabytes a minute; 0 puts the largest a minute first.
 		"versionMbPerMinute":  between(0, MaxVersionMBPerMinute, d.VersionMBPerMinute),
 		"versionLabelRules":   between(0, MaxVersionLabelRules, d.VersionLabelRules),

@@ -130,6 +130,8 @@ const common: typeof en = {
       'El orden de las fuentes debe incluir fuentes del servidor, cada una una sola vez. Recargue la página.',
     invalid_hide_versions_larger:
       'El tamaño a partir del cual se ocultan las versiones debe ser 0 o un número entero de GB entre 1 y 1000.',
+    invalid_first_version_wait:
+      'La espera de la primera versión de un título debe ser 0 o un número entero de segundos entre 5 y 30.',
     invalid_hidden_version_codecs:
       'Esta lista de códecs ocultos no es compatible. Recargue la página.',
     invalid_hidden_version_words:
