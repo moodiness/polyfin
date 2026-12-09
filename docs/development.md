@@ -4,7 +4,7 @@ This page is for contributors who change Polyfin's code or its documentation. It
 
 ## Requirements
 
-- Go 1.27.4.
+- Go 1.27.5.
 - Node.js 24.
 - A PostgreSQL 18 server.
 - FFmpeg 9.1 (`ffmpeg` and `ffprobe`), to play titles: the version the image ships and the tests run with.
