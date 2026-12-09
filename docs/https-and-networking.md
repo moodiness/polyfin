@@ -64,13 +64,15 @@ Mount the folder of the files read-only in the container, and give their paths. 
 
 Files that are missing, unreadable or mismatched are refused, and nothing is saved. Saving other settings with the same files checks nothing.
 
+For the key, choose ECDSA on P-384, or RSA of 3072 bits or more, rather than P-256 or 2048-bit RSA (see [Cryptography and post-quantum readiness](sign-in-and-security.md#cryptography-and-post-quantum-readiness)). With Certbot, `--key-type ecdsa --elliptic-curve secp384r1` asks for a P-384 key.
+
 Polyfin looks at the files every minute, and reads them again when they change. A certificate another tool renews, such as Certbot, acme.sh or a reverse proxy's, is served within a minute, without a restart. A change may be unreadable, missing or mismatched, for instance between the writes of the certificate and of its key. The last good certificate then stays in use, and **System › Health** warns.
 
 <a id="let-s-encrypt"></a><a id="lets-encrypt"></a>
 
 ### Let's Encrypt
 
-Polyfin obtains one certificate for every host name, with an account key of its own. It keeps in the database:
+Polyfin obtains one certificate for every host name, with an account key of its own. Both keys are ECDSA keys on P-384. It keeps in the database:
 
 - the account key, the certificate and its private key, the keys encrypted when the server has a `POLYFIN_SECRET_KEY` as the other [stored keys](configuration.md#stored-keys-and-tokens), so that backups hold them;
 - the challenge and the ACME server the certificate came from.
@@ -79,6 +81,8 @@ Polyfin obtains one certificate for every host name, with an account key of its 
 |---|---|
 | A third of the certificate's lifetime remains (30 days before the end of a 90-day certificate) | Renews it. |
 | The host names or the challenge change, or Polyfin starts with another `POLYFIN_ACME_DIRECTORY` | Obtains a new one at once. |
+| The certificate's key is not on P-384 | Renews it at the next check, within a minute, rather than at its usual time. A failure is handled as any other below. |
+| The account key is not on P-384 | Replaces it with a new P-384 key at the next attempt. The account stays the same. Should the replacement fail, the former key goes on. |
 | An attempt fails | Tries again an hour later, or at once when the host names, email or challenge change. The current certificate stays in use meanwhile. |
 | Polyfin stops during an attempt | Waits for the attempt to end, so that a certificate obtained at that moment is kept before Polyfin stops, never later, as while a backup is restored. An attempt cut short this way is no failure: it is made again at the next start. |
 

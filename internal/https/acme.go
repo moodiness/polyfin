@@ -46,6 +46,20 @@ func renewAt(leaf *x509.Certificate) time.Time {
 	return leaf.NotBefore.Add(leaf.NotAfter.Sub(leaf.NotBefore) * 2 / 3)
 }
 
+// newKey makes the key of a certificate or an account: ECDSA on P-384,
+// which Let's Encrypt accepts for both.
+func newKey() (*ecdsa.PrivateKey, error) {
+	return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+}
+
+// currentKey reports whether public is of the kind newKey makes: a
+// certificate or an account key of another kind, P-256 as Polyfin made
+// them before, is replaced.
+func currentKey(public crypto.PublicKey) bool {
+	key, ok := public.(*ecdsa.PublicKey)
+	return ok && key.Curve == elliptic.P384()
+}
+
 // attemptKey tells apart what an attempt asks for: another key starts an
 // attempt without waiting for retryWait.
 func attemptKey(config Config, directory string) string {
@@ -54,9 +68,9 @@ func attemptKey(config Config, directory string) string {
 
 // renew serves the certificate of Let's Encrypt kept, and starts obtaining
 // one when there is none, when it is for other names, from another ACME
-// server or through another challenge, or once a third of its lifetime
-// remains. The attempt runs in the background, and pokes the loop when it
-// ends.
+// server or through another challenge, when its key is not of the kind
+// newKey makes, or once a third of its lifetime remains. The attempt runs
+// in the background, and pokes the loop when it ends.
 func (s *Service) renew(ctx context.Context, config Config) {
 	s.loadStored(ctx, config)
 	now := s.options.now()
@@ -68,7 +82,7 @@ func (s *Service) renew(ctx context.Context, config Config) {
 		s.certificate.Store(certificate)
 	}
 	due := certificate == nil || !slices.Equal(state.stored.Hosts, config.Hosts) || state.stored.Directory != s.options.Directory ||
-		state.stored.Challenge != config.Challenge || !now.Before(renewAt(certificate.Leaf))
+		state.stored.Challenge != config.Challenge || !currentKey(certificate.Leaf.PublicKey) || !now.Before(renewAt(certificate.Leaf))
 	key := attemptKey(config, s.options.Directory)
 	if !due || state.issuing || key == state.attempted && now.Before(state.nextAttempt) {
 		return
@@ -156,11 +170,12 @@ func (s *Service) issue(ctx context.Context, config Config, stored Stored) {
 
 // obtain registers the account of accountKey, made anew when nil, then
 // orders a certificate for config's host names, answering config's
-// challenge for each, with a new ECDSA key. It returns the account key
-// even when the order fails, to be used again.
+// challenge for each, with a new key. An account key of another kind than
+// newKey's is replaced first. It returns the account key even when the
+// order fails, to be used again.
 func (s *Service) obtain(ctx context.Context, config Config, accountKey crypto.Signer) (crypto.Signer, *tls.Certificate, error) {
 	if accountKey == nil {
-		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		key, err := newKey()
 		if err != nil {
 			return nil, nil, err
 		}
@@ -180,6 +195,20 @@ func (s *Service) obtain(ctx context.Context, config Config, accountKey crypto.S
 	} else if err != nil {
 		return accountKey, nil, fmt.Errorf("register the account: %w", err)
 	}
+	if !currentKey(accountKey.Public()) {
+		// The account keeps its certificates and authorizations under its
+		// new key (RFC 8555, section 7.3.5). On failure, the former key
+		// goes on, and is replaced at the next attempt.
+		key, err := newKey()
+		if err != nil {
+			return accountKey, nil, err
+		}
+		if err := client.AccountKeyRollover(ctx, key); err == nil {
+			accountKey = key
+		} else if ctx.Err() == nil {
+			s.options.Logger.Warn("The key of the Let's Encrypt account could not be replaced with a P-384 one", "error", err)
+		}
+	}
 	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(config.Hosts...))
 	if err != nil {
 		return accountKey, nil, fmt.Errorf("order the certificate: %w", err)
@@ -192,7 +221,7 @@ func (s *Service) obtain(ctx context.Context, config Config, accountKey crypto.S
 	if _, err := client.WaitOrder(ctx, order.URI); err != nil {
 		return accountKey, nil, fmt.Errorf("order the certificate: %w", err)
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := newKey()
 	if err != nil {
 		return accountKey, nil, err
 	}

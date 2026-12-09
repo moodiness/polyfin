@@ -49,6 +49,7 @@ type testCA struct {
 	mu       sync.Mutex
 	nonce    int
 	accounts map[string]string // thumbprint by account URL
+	curves   map[string]string // the curve of the key, by account URL
 	orders   []*caOrder
 	authzs   []*caAuthz
 	issued   int
@@ -89,7 +90,8 @@ func newTestCA(t *testing.T, now func() time.Time, lifetime time.Duration, resol
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca := &testCA{t: t, root: root, rootKey: key, lifetime: lifetime, now: now, resolve: resolve, accounts: map[string]string{}}
+	ca := &testCA{t: t, root: root, rootKey: key, lifetime: lifetime, now: now, resolve: resolve, accounts: map[string]string{},
+		curves: map[string]string{}}
 	ca.server = httptest.NewTLSServer(http.HandlerFunc(ca.serve))
 	t.Cleanup(ca.server.Close)
 	return ca
@@ -152,7 +154,7 @@ func (ca *testCA) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		url := base + "/account/" + strconv.Itoa(len(ca.accounts))
-		ca.accounts[url] = thumbprint
+		ca.accounts[url], ca.curves[url] = thumbprint, header.JWK["crv"]
 		w.Header().Set("Location", url)
 		writeACME(w, http.StatusCreated, map[string]any{"status": "valid"})
 		return
@@ -165,6 +167,8 @@ func (ca *testCA) serve(w http.ResponseWriter, r *http.Request) {
 	kind, number, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	id, _ := strconv.Atoi(number)
 	switch kind {
+	case "key-change":
+		ca.changeKey(w, account, payload)
 	case "account":
 		writeACME(w, http.StatusOK, map[string]any{"status": "valid"})
 	case "new-order":
@@ -327,6 +331,40 @@ func (ca *testCA) finalize(w http.ResponseWriter, id int, payload []byte) {
 // writeOrderStatus brings an order's status up to its authorizations'.
 func (ca *testCA) writeOrderStatus(id int) {
 	ca.writeOrder(httptest.NewRecorder(), http.StatusOK, id, false)
+}
+
+// changeKey replaces the key of account with the one that signed the inner
+// JWS of payload (RFC 8555, section 7.3.5), refused when another account
+// has it, or when it names another account.
+func (ca *testCA) changeKey(w http.ResponseWriter, account string, payload []byte) {
+	var inner struct{ Protected, Payload string }
+	if err := json.Unmarshal(payload, &inner); err != nil {
+		ca.problem(w, http.StatusBadRequest, "malformed", err.Error())
+		return
+	}
+	protected, errProtected := base64.RawURLEncoding.DecodeString(inner.Protected)
+	innerPayload, errPayload := base64.RawURLEncoding.DecodeString(inner.Payload)
+	var header jwsHeader
+	var change struct{ Account string }
+	if errProtected != nil || errPayload != nil || json.Unmarshal(protected, &header) != nil || json.Unmarshal(innerPayload, &change) != nil ||
+		change.Account != account {
+		ca.problem(w, http.StatusBadRequest, "malformed", "an unreadable key change")
+		return
+	}
+	thumbprint, err := thumbprintOf(header.JWK)
+	if err != nil {
+		ca.problem(w, http.StatusBadRequest, "badPublicKey", err.Error())
+		return
+	}
+	for url, known := range ca.accounts {
+		if known == thumbprint {
+			w.Header().Set("Location", url)
+			ca.problem(w, http.StatusConflict, "malformed", "the new key has an account")
+			return
+		}
+	}
+	ca.accounts[account], ca.curves[account] = thumbprint, header.JWK["crv"]
+	writeACME(w, http.StatusOK, map[string]any{"status": "valid"})
 }
 
 func (ca *testCA) problem(w http.ResponseWriter, status int, kind, detail string) {

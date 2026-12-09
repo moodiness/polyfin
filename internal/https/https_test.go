@@ -1,8 +1,10 @@
 package https
 
 import (
+	"bytes"
 	"context"
 	"crypto"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -26,6 +28,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/cryptobyte"
 
 	"github.com/moodiness/polyfin/internal/discovery"
 	"github.com/moodiness/polyfin/internal/forwarded"
@@ -492,4 +496,151 @@ func TestRedirectGoesToThePortOfThePublicAddress(t *testing.T) {
 			t.Errorf("public address %q: %d %q, want 308 to %s", c.publicAddress, w.Code, w.Header().Get("Location"), c.location)
 		}
 	}
+}
+
+// HTTPS keeps Go's key exchanges: the post-quantum hybrid X25519MLKEM768
+// with a client that offers it, as Go's does by default, and P-384 first
+// among the classical ones, with a client that sends key shares for X25519
+// and P-384, at once rather than after asking for another share.
+func TestHTTPSPrefersPostQuantumThenP384KeyExchange(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	certificatePath, keyPath := filepath.Join(dir, "fullchain.pem"), filepath.Join(dir, "privkey.pem")
+	newTestCertificate(t, false, time.Now().Add(time.Hour), "media.example.org").write(t, certificatePath, keyPath)
+	s, _ := start(t, Options{}, newTestSettings(Config{Mode: ModeFiles, Port: 0, Certificate: certificatePath, PrivateKey: keyPath}),
+		tellsScheme)
+	address := s.Status().Address
+
+	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", address,
+		&tls.Config{ServerName: "media.example.org", InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := conn.ConnectionState()
+	_ = conn.Close()
+	if state.CurveID != tls.X25519MLKEM768 || state.HelloRetryRequest {
+		t.Errorf("a default client: %s, another share asked for %v", state.CurveID, state.HelloRetryRequest)
+	}
+
+	if group, retry := classicalHello(t, address, "media.example.org"); group != tls.CurveP384 || retry {
+		t.Errorf("a classical client: %s, another share asked for %v", group, retry)
+	}
+}
+
+// helloRetryRequest is the random of a HelloRetryRequest (RFC 8446,
+// section 4.1.3).
+var helloRetryRequest = []byte{0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11, 0xbe, 0x1d, 0x8c, 0x02, 0x1e, 0x65, 0xb8, 0x91,
+	0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e, 0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c}
+
+// classicalHello sends address a TLS 1.3 ClientHello for name offering
+// X25519 and P-384 alone, with a key share for each, as a client without
+// post-quantum key exchanges may, which Go's client cannot be set to do.
+// It returns the group of the server's answer, and whether the answer asks
+// for another share (a HelloRetryRequest).
+func classicalHello(t *testing.T, address, name string) (tls.CurveID, bool) {
+	t.Helper()
+	x25519, errX25519 := ecdh.X25519().GenerateKey(rand.Reader)
+	p384, errP384 := ecdh.P384().GenerateKey(rand.Reader)
+	if errX25519 != nil || errP384 != nil {
+		t.Fatal(errX25519, errP384)
+	}
+	shares := []struct {
+		group tls.CurveID
+		key   []byte
+	}{{tls.X25519, x25519.PublicKey().Bytes()}, {tls.CurveP384, p384.PublicKey().Bytes()}}
+	// The client's random, then its legacy session ID.
+	random := make([]byte, 64)
+	_, _ = rand.Read(random)
+	var b cryptobyte.Builder
+	b.AddUint8(22) // a handshake record
+	b.AddUint16(tls.VersionTLS10)
+	b.AddUint16LengthPrefixed(func(record *cryptobyte.Builder) {
+		record.AddUint8(1) // ClientHello
+		record.AddUint24LengthPrefixed(func(hello *cryptobyte.Builder) {
+			hello.AddUint16(tls.VersionTLS12)
+			hello.AddBytes(random[:32])
+			hello.AddUint8LengthPrefixed(func(session *cryptobyte.Builder) { session.AddBytes(random[32:]) })
+			hello.AddUint16LengthPrefixed(func(suites *cryptobyte.Builder) {
+				suites.AddUint16(tls.TLS_AES_128_GCM_SHA256)
+				suites.AddUint16(tls.TLS_CHACHA20_POLY1305_SHA256)
+			})
+			hello.AddUint8LengthPrefixed(func(compression *cryptobyte.Builder) { compression.AddUint8(0) })
+			hello.AddUint16LengthPrefixed(func(extensions *cryptobyte.Builder) {
+				extension := func(id uint16, body cryptobyte.BuilderContinuation) {
+					extensions.AddUint16(id)
+					extensions.AddUint16LengthPrefixed(body)
+				}
+				extension(0, func(e *cryptobyte.Builder) { // server_name
+					e.AddUint16LengthPrefixed(func(names *cryptobyte.Builder) {
+						names.AddUint8(0)
+						names.AddUint16LengthPrefixed(func(n *cryptobyte.Builder) { n.AddBytes([]byte(name)) })
+					})
+				})
+				extension(10, func(e *cryptobyte.Builder) { // supported_groups
+					e.AddUint16LengthPrefixed(func(groups *cryptobyte.Builder) {
+						for _, share := range shares {
+							groups.AddUint16(uint16(share.group))
+						}
+					})
+				})
+				extension(13, func(e *cryptobyte.Builder) { // signature_algorithms
+					e.AddUint16LengthPrefixed(func(schemes *cryptobyte.Builder) {
+						for _, scheme := range []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256, tls.ECDSAWithP384AndSHA384, tls.PSSWithSHA256} {
+							schemes.AddUint16(uint16(scheme))
+						}
+					})
+				})
+				extension(43, func(e *cryptobyte.Builder) { // supported_versions
+					e.AddUint8LengthPrefixed(func(versions *cryptobyte.Builder) { versions.AddUint16(tls.VersionTLS13) })
+				})
+				extension(51, func(e *cryptobyte.Builder) { // key_share
+					e.AddUint16LengthPrefixed(func(entries *cryptobyte.Builder) {
+						for _, share := range shares {
+							entries.AddUint16(uint16(share.group))
+							entries.AddUint16LengthPrefixed(func(key *cryptobyte.Builder) { key.AddBytes(share.key) })
+						}
+					})
+				})
+			})
+		})
+	})
+	conn, err := net.DialTimeout("tcp", address, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := conn.Write(b.BytesOrPanic()); err != nil {
+		t.Fatal(err)
+	}
+	header := make([]byte, 5)
+	if _, err := io.ReadFull(conn, header); err != nil || header[0] != 22 {
+		t.Fatalf("the server answered %x, %v", header, err)
+	}
+	record := make([]byte, int(header[3])<<8|int(header[4]))
+	if _, err := io.ReadFull(conn, record); err != nil {
+		t.Fatal(err)
+	}
+	answer := cryptobyte.String(record)
+	var kind, compression uint8
+	var version, suite uint16
+	var serverRandom []byte
+	var serverHello, session, extensions cryptobyte.String
+	if !answer.ReadUint8(&kind) || kind != 2 || !answer.ReadUint24LengthPrefixed(&serverHello) || !serverHello.ReadUint16(&version) ||
+		!serverHello.ReadBytes(&serverRandom, 32) || !serverHello.ReadUint8LengthPrefixed(&session) || !serverHello.ReadUint16(&suite) ||
+		!serverHello.ReadUint8(&compression) || !serverHello.ReadUint16LengthPrefixed(&extensions) {
+		t.Fatalf("the server answered no ServerHello: %x", record)
+	}
+	for !extensions.Empty() {
+		var id, group uint16
+		var data cryptobyte.String
+		if !extensions.ReadUint16(&id) || !extensions.ReadUint16LengthPrefixed(&data) {
+			t.Fatalf("unreadable extensions: %x", record)
+		}
+		if id == 51 && data.ReadUint16(&group) {
+			return tls.CurveID(group), bytes.Equal(serverRandom, helloRetryRequest)
+		}
+	}
+	t.Fatalf("a ServerHello without a key share: %x", record)
+	return 0, false
 }

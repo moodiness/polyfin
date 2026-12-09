@@ -1,6 +1,11 @@
 package https
 
 import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/acme"
 
 	"github.com/moodiness/polyfin/internal/secrets"
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
@@ -27,11 +34,18 @@ func (c *testClock) Now() time.Time          { return time.Unix(0, c.now.Load())
 func (c *testClock) set(t time.Time)         { c.now.Store(t.UnixNano()) }
 func (c *testClock) advance(d time.Duration) { c.now.Add(int64(d)) }
 
+// onP384 reports whether public is an ECDSA key on P-384.
+func onP384(public crypto.PublicKey) bool {
+	key, ok := public.(*ecdsa.PublicKey)
+	return ok && key.Curve == elliptic.P384()
+}
+
 // A certificate is obtained from the ACME server with each challenge, for
-// every host name, served, kept in the database with its keys sealed,
-// renewed once a third of its lifetime remains, and served again after a
-// restart without a new order. A failed renewal is told, with the ACME
-// server's error, and kept, the certificate it had staying served.
+// every host name, with a P-384 key, by an account with a P-384 key,
+// served, kept in the database with its keys sealed, renewed once a third
+// of its lifetime remains, and served again after a restart without a new
+// order. A failed renewal is told, with the ACME server's error, and kept,
+// the certificate it had staying served.
 func TestLetsEncryptOrdersAndRenews(t *testing.T) {
 	t.Parallel()
 	for _, challenge := range []string{ChallengeHTTP01, ChallengeTLSALPN01} {
@@ -93,6 +107,16 @@ func TestLetsEncryptOrdersAndRenews(t *testing.T) {
 				}
 			}
 			first := served(address, "media.example.org")
+			if !onP384(first.PublicKey) {
+				t.Errorf("a certificate with a %s key not on P-384", first.PublicKeyAlgorithm)
+			}
+			ca.mu.Lock()
+			for url, curve := range ca.curves {
+				if curve != "P-384" {
+					t.Errorf("the account %s has a key on %q", url, curve)
+				}
+			}
+			ca.mu.Unlock()
 
 			var accountKey, certificate, privateKey string
 			if err := pool.QueryRow(t.Context(), "SELECT account_key, certificate, private_key FROM acme_certificate").Scan(&accountKey,
@@ -148,6 +172,106 @@ func TestLetsEncryptOrdersAndRenews(t *testing.T) {
 			}
 			ca.mu.Unlock()
 		})
+	}
+}
+
+// A certificate and an account key on P-256, as Polyfin made them before,
+// are replaced at the next check, long before the certificate's renewal,
+// through a renewal like any other: a failure is told, keeps the
+// certificate served, and is tried again an hour later. The account keeps
+// its URL under its P-384 key. Once replaced, the certificate waits for
+// its time.
+func TestOlderKeysAreReplacedAtTheNextCheck(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock()
+	box, err := secrets.New([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewDatabaseStore(migrated.New(t), box)
+	hosts := []string{"media.example.org"}
+	settings := newTestSettings(Config{Mode: ModeLetsEncrypt, Port: 0, Hosts: hosts, Challenge: ChallengeHTTP01})
+	var service atomic.Pointer[Service]
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s := service.Load(); s != nil {
+			s.Handler(tellsScheme).ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(plain.Close)
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nowhere := closed.Addr().String()
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var failing atomic.Bool
+	failing.Store(true)
+	ca := newTestCA(t, clock.Now, 90*24*time.Hour, func(string, string) string {
+		if failing.Load() {
+			return nowhere
+		}
+		return plain.Listener.Addr().String()
+	})
+
+	// What Polyfin kept before: a registered account key on P-256, and a
+	// certificate on P-256 far from its renewal.
+	accountKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&acme.Client{Key: accountKey, DirectoryURL: ca.directory(), HTTPClient: ca.server.Client()}).Register(t.Context(),
+		&acme.Account{}, acme.AcceptTOS); err != nil {
+		t.Fatal(err)
+	}
+	older := newTestCertificate(t, false, clock.Now().Add(80*24*time.Hour), hosts...)
+	pair, err := tls.X509KeyPair(older.certificatePEM, older.privateKeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(t.Context(), Stored{AccountKey: accountKey, Directory: ca.directory(), Challenge: ChallengeHTTP01, Hosts: hosts,
+		Certificate: &pair}); err != nil {
+		t.Fatal(err)
+	}
+
+	s, _ := start(t, Options{Store: store, Directory: ca.directory(), Client: ca.server.Client(), now: clock.Now}, settings, tellsScheme)
+	service.Store(s)
+	waitFor(t, "the failed renewal", func() bool { return s.Status().Renewal != "" })
+	if leaf := served(s.Status().Address, "media.example.org"); leaf == nil || !leaf.Equal(older.leaf) {
+		t.Error("the older certificate is not served after a failed renewal")
+	}
+	// Within the hour, it is not tried again.
+	time.Sleep(10 * s.options.checkEvery)
+	ca.mu.Lock()
+	orders := len(ca.orders)
+	ca.mu.Unlock()
+	if orders != 1 {
+		t.Errorf("%d orders within the hour after a failure", orders)
+	}
+
+	failing.Store(false)
+	clock.advance(retryWait + time.Minute)
+	waitFor(t, "a certificate on P-384", func() bool {
+		leaf := served(s.Status().Address, "media.example.org")
+		return leaf != nil && onP384(leaf.PublicKey)
+	})
+	ca.mu.Lock()
+	accounts, curve := len(ca.accounts), ca.curves[ca.server.URL+"/account/0"]
+	ca.mu.Unlock()
+	if accounts != 1 || curve != "P-384" {
+		t.Errorf("%d accounts, the first with a key on %q", accounts, curve)
+	}
+	kept, err := store.Load(t.Context())
+	if err != nil || kept.AccountKey == nil || !onP384(kept.AccountKey.Public()) || kept.Certificate == nil ||
+		!onP384(kept.Certificate.Leaf.PublicKey) {
+		t.Errorf("kept: %v, account key on P-384 %v", err, kept.AccountKey != nil && onP384(kept.AccountKey.Public()))
+	}
+
+	// Replaced, the certificate waits for its renewal.
+	time.Sleep(10 * s.options.checkEvery)
+	if ca.issuedCount() != 1 {
+		t.Errorf("%d certificates issued", ca.issuedCount())
 	}
 }
 
