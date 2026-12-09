@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/i18n"
@@ -148,10 +149,15 @@ type Query struct {
 	// false; nil keeps both.
 	HasUserID *bool
 	// Types and Severities keep the entries of these types and severities;
-	// empty keeps all. Jellyfin's query has neither: the admin app uses
-	// them.
+	// empty keeps all. Jellyfin's query has neither, nor UserID and
+	// Search: the admin app uses them.
 	Types      []string
 	Severities []string
+	// UserID keeps the entries about that user; nil keeps all.
+	UserID *accounts.ID
+	// Search keeps the entries whose name, short overview or overview,
+	// in Language, hold it, whatever the case; empty keeps all.
+	Search string
 	// Language is the language the entries are named in, one of
 	// i18n.Languages; empty names them in the server language. Entries
 	// written before their phrases were kept keep the name they were
@@ -164,6 +170,20 @@ type Query struct {
 type Page struct {
 	Entries []Entry
 	Total   int
+}
+
+// entryColumns are the columns an entry is read from, in the order
+// scanEntry scans them.
+const entryColumns = `id, name, overview, short_overview, type, item_id, title_start, title_end, user_id, date, severity,
+	name_phrase, short_overview_phrase`
+
+// scanEntry reads an entry of entryColumns, named in language.
+func scanEntry(row pgx.CollectableRow, language string) (Entry, error) {
+	var e Entry
+	err := row.Scan(&e.ID, &e.Name, &e.Overview, &e.ShortOverview, &e.Type, &e.ItemID, &e.TitleStart, &e.TitleEnd, &e.UserID, &e.Date, &e.Severity,
+		&e.name, &e.shortOverview)
+	e.read(language)
+	return e, err
 }
 
 // Entries lists the entries q selects; a nil store has none.
@@ -187,32 +207,78 @@ func (s *Store) Entries(ctx context.Context, q Query) (Page, error) {
 		severities = q.Severities
 	}
 	const where = `WHERE ($1::timestamptz IS NULL OR date >= $1) AND ($2::boolean IS NULL OR (user_id IS NOT NULL) = $2)
-		AND ($3::text[] IS NULL OR type = ANY($3)) AND ($4::text[] IS NULL OR severity = ANY($4))`
-	rows, err := s.db.Query(ctx, `SELECT id, name, overview, short_overview, type, item_id, title_start, title_end, user_id, date, severity,
-			name_phrase, short_overview_phrase
-		FROM activity_log `+where+` ORDER BY date DESC, id DESC OFFSET $5 LIMIT $6`, minDate, q.HasUserID, types, severities, max(q.Start, 0), limit)
+		AND ($3::text[] IS NULL OR type = ANY($3)) AND ($4::text[] IS NULL OR severity = ANY($4)) AND ($5::uuid IS NULL OR user_id = $5)`
+	args := []any{minDate, q.HasUserID, types, severities, q.UserID}
+	language := cmp.Or(q.Language, s.settings().Language)
+	if needle := fold(strings.TrimSpace(q.Search)); needle != "" {
+		return s.search(ctx, "SELECT "+entryColumns+" FROM activity_log "+where+" ORDER BY date DESC, id DESC", args, needle, language,
+			max(q.Start, 0), q.Limit)
+	}
+	rows, err := s.db.Query(ctx, "SELECT "+entryColumns+" FROM activity_log "+where+" ORDER BY date DESC, id DESC OFFSET $6 LIMIT $7",
+		append(args, max(q.Start, 0), limit)...)
 	if err != nil {
 		return Page{}, err
 	}
-	language := cmp.Or(q.Language, s.settings().Language)
-	entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Entry, error) {
-		var e Entry
-		err := row.Scan(&e.ID, &e.Name, &e.Overview, &e.ShortOverview, &e.Type, &e.ItemID, &e.TitleStart, &e.TitleEnd, &e.UserID, &e.Date, &e.Severity,
-			&e.name, &e.shortOverview)
-		e.read(language)
-		return e, err
-	})
+	entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Entry, error) { return scanEntry(row, language) })
 	if err != nil {
 		return Page{}, err
 	}
 	page := Page{Entries: append([]Entry{}, entries...)}
-	if minDate == nil && q.HasUserID == nil && types == nil && severities == nil {
+	if minDate == nil && q.HasUserID == nil && types == nil && severities == nil && q.UserID == nil {
 		page.Total, err = s.count(ctx)
 		return page, err
 	}
-	err = s.db.QueryRow(ctx, "SELECT count(*) FROM activity_log "+where, minDate, q.HasUserID, types, severities).Scan(&page.Total)
+	err = s.db.QueryRow(ctx, "SELECT count(*) FROM activity_log "+where, args...).Scan(&page.Total)
 	return page, err
 }
+
+// search lists the entries of sql, newest first, that hold needle, folded
+// (see fold), once named in language: limit of them from the start-th
+// on, all for a limit of 0, with how many hold it. Entries are named
+// when read, in each reader's language, so the log cannot match them:
+// each entry the other filters keep is read.
+func (s *Store) search(ctx context.Context, sql string, args []any, needle, language string, start, limit int) (Page, error) {
+	rows, err := s.db.Query(ctx, sql, args...)
+	if err != nil {
+		return Page{}, err
+	}
+	defer rows.Close()
+	page := Page{Entries: []Entry{}}
+	for rows.Next() {
+		e, err := scanEntry(rows, language)
+		if err != nil {
+			return Page{}, err
+		}
+		if !e.holds(needle) {
+			continue
+		}
+		if page.Total >= start && (limit == 0 || len(page.Entries) < limit) {
+			page.Entries = append(page.Entries, e)
+		}
+		page.Total++
+	}
+	return page, rows.Err()
+}
+
+// holds tells whether e's name, short overview or overview holds needle,
+// folded, once folded themselves.
+func (e *Entry) holds(needle string) bool {
+	return strings.Contains(fold(e.Name), needle) || e.ShortOverview != nil && strings.Contains(fold(*e.ShortOverview), needle) ||
+		e.Overview != nil && strings.Contains(fold(*e.Overview), needle)
+}
+
+// fold is text as a search compares it: in lower case, composed (NFC), and
+// with its no-break spaces, such as the one French puts before a colon,
+// as plain spaces.
+func fold(text string) string {
+	text = norm.NFC.String(strings.ToLower(text))
+	if strings.ContainsAny(text, "\u00a0\u202f") {
+		text = noBreakSpaces.Replace(text)
+	}
+	return text
+}
+
+var noBreakSpaces = strings.NewReplacer("\u00a0", " ", "\u202f", " ")
 
 // count tells how many entries the log holds, counting them only the
 // first time, or after a write that may or may not have happened.

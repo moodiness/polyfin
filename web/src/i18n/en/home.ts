@@ -421,14 +421,18 @@ const home = {
         server: 'Server and addons',
         recordings: 'Recordings',
       },
-      search: 'Search the events shown',
+      search: 'Search all activity',
+      /** The list of users whose entries are shown, and its first choice. */
+      user: 'User',
+      allUsers: 'All users',
       /** The button that opens the filters past the first four, and its menu's name. */
       more: 'More',
       moreFilters: 'More filters',
       listLabel: 'Latest events',
       noMatch: 'No event matches.',
       noMatchHelp: 'Choose another filter or clear the search.',
-      count: (shown: number, total: number) => `${shown} of ${total} events.`,
+      count: (shown: number, total: number) =>
+        `${shown} of ${total} ${total === 1 ? 'event' : 'events'}.`,
       autoRefresh: 'Updates every 15 seconds.',
     },
   },

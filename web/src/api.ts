@@ -6141,7 +6141,7 @@ export const deleteApiKey = (id: string) => request<void>('DELETE', `/api-keys/$
 
 /**
  * Which entries of the activity log to list: `limit` (1 to 100) from `start`, newest first,
- * named in `language`.
+ * named in `language`. The page's total counts all the entries the query keeps.
  */
 export type ActivityQuery = {
   limit: number
@@ -6151,6 +6151,13 @@ export type ActivityQuery = {
   types?: readonly string[]
   /** Severities kept; empty keeps all. */
   severities?: readonly ActivityEntry['severity'][]
+  /** The id of the user whose entries are kept; empty keeps all. */
+  user?: string
+  /**
+   * Text the entries' names, short overviews or overviews hold, whatever its case, as read in
+   * `language`, over the whole log (up to 200 characters); empty keeps all.
+   */
+  search?: string
 }
 
 export function fetchActivity(query: ActivityQuery, signal?: AbortSignal) {
@@ -6158,6 +6165,8 @@ export function fetchActivity(query: ActivityQuery, signal?: AbortSignal) {
   if (query.start) params.set('start', String(query.start))
   if (query.types?.length) params.set('type', query.types.join(','))
   if (query.severities?.length) params.set('severity', query.severities.join(','))
+  if (query.user) params.set('user', query.user)
+  if (query.search) params.set('search', query.search)
   return request<ActivityPage>('GET', `/activity?${params}`, undefined, signal)
 }
 

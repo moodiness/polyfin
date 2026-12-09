@@ -34,11 +34,13 @@ import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query'
 import {
   fetchActivity,
   fetchStatus,
+  fetchUsers,
   queryKeys,
   type ActivityEntry,
   type ActivityPage,
   type ActivityQuery,
 } from '@/api'
+import { useDebounced } from '@/features/iptv/shared'
 import { dateTime, errorMessage, relativeTime } from '@/format'
 import { useI18n } from '@/i18n'
 import { webPlayerInPlace, webPlayerLink, webPlayerPath } from '@/jellyfinApps'
@@ -52,6 +54,7 @@ import {
   Menu,
   MenuItem,
   Segmented,
+  Select,
   Skeleton,
   Spinner,
   StatusPill,
@@ -61,6 +64,8 @@ import {
 } from '@/ui'
 
 const pageSize = 25
+/** The most characters the server searches the log for. */
+const maxSearch = 200
 
 /** The activity log's entry types each filter keeps; empty keeps all. */
 const filters = {
@@ -124,7 +129,7 @@ const filters = {
     ],
   },
   recordings: { types: ['RecordingScheduled', 'RecordingDeleted'] },
-} satisfies Record<string, Omit<ActivityQuery, 'limit' | 'language'>>
+} satisfies Record<string, Omit<ActivityQuery, 'limit' | 'language' | 'user' | 'search'>>
 
 type Filter = keyof typeof filters
 
@@ -186,8 +191,18 @@ export function RecentActivity() {
   const { language, t } = useI18n()
   const text = t.dashboard.activity
   const [filter, setFilter] = useState<Filter>('all')
+  const [user, setUser] = useState('')
+  const users = useQuery({
+    queryKey: queryKeys.users,
+    queryFn: ({ signal }) => fetchUsers(signal),
+  })
+  // A user deleted meanwhile leaves the list: back to all users.
+  if (user && users.data && !users.data.some((u) => u.id === user)) setUser('')
   const [search, setSearch] = useState('')
-  const query: ActivityQuery = { limit: pageSize, language, ...filters[filter] }
+  // The server searches the whole log, once the text stops changing.
+  const needle = useDebounced(search.trim())
+  const chosen = { ...(user ? { user } : {}), ...(needle ? { search: needle } : {}) }
+  const query: ActivityQuery = { limit: pageSize, language, ...filters[filter], ...chosen }
   const activity = useInfiniteQuery({
     queryKey: queryKeys.activity(query),
     queryFn: ({ pageParam, signal }) => fetchActivity({ ...query, start: pageParam }, signal),
@@ -196,7 +211,8 @@ export function RecentActivity() {
       const loaded = pages.reduce((count, page) => count + page.items.length, 0)
       return loaded < last.total ? loaded : undefined
     },
-    refetchInterval: 15_000,
+    // A search reads the whole log again for each page loaded: the matches are not refreshed.
+    refetchInterval: needle ? false : 15_000,
   })
   const status = useQuery({
     queryKey: queryKeys.status,
@@ -204,25 +220,23 @@ export function RecentActivity() {
   })
   // The web player's links name the server; the API gives titles only while it is served.
   const serverId = status.data?.serverId ?? null
-  const entries = activity.data?.pages.flatMap((page) => page.items) ?? []
+  const shown = activity.data?.pages.flatMap((page) => page.items) ?? []
   const total = activity.data?.pages.at(-1)?.total ?? 0
-  const needle = search.trim().toLocaleLowerCase(language)
-  const shown = needle
-    ? entries.filter((entry) =>
-        `${entry.name} ${entry.shortOverview ?? ''} ${entry.overview ?? ''}`
-          .toLocaleLowerCase(language)
-          .includes(needle),
-      )
-    : entries
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = activity
   const boxRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
   const filterRef = useRef<HTMLDivElement>(null)
   useScrollFade(filterRef)
-  // Whether each filter holds an entry: one with none is not offered, unless it is chosen.
+  // Whether each filter holds an entry of the user chosen: one with none is not offered, unless
+  // it is chosen.
   const counts = useQueries({
     queries: countedFilters.map((key) => {
-      const counting: ActivityQuery = { limit: 1, language, ...filters[key] }
+      const counting: ActivityQuery = {
+        limit: 1,
+        language,
+        ...filters[key],
+        ...(user ? { user } : {}),
+      }
       return {
         queryKey: queryKeys.activity(counting),
         queryFn: ({ signal }: { signal: AbortSignal }) => fetchActivity(counting, signal),
@@ -234,8 +248,10 @@ export function RecentActivity() {
   const offered = (key: Filter) =>
     key === 'all' || key === filter || counts[countedFilters.indexOf(key)]?.data !== 0
   const more = moreFilters.filter((key) => key !== filter && offered(key))
-  // An empty log offers neither filters nor search: there is nothing to narrow.
-  const empty = filter === 'all' && activity.data !== undefined && total === 0
+  // Nothing narrows the log (spaces are no search): an empty one says so. While anything is
+  // typed, filters and search stay.
+  const unfiltered = filter === 'all' && !user && !search.trim() && !needle
+  const empty = unfiltered && !search && activity.data !== undefined && total === 0
   const listed = !activity.isPending && !activity.isError && shown.length > 0
   const height = useListHeight(boxRef, listed)
   // The next page loads by itself once the end of the box comes near. Observing again after
@@ -302,15 +318,30 @@ export function RecentActivity() {
               </Menu>
             )}
           </div>
-          <TextInput
-            type="search"
-            size="sm"
-            icon={MagnifyingGlassIcon}
-            value={search}
-            onValue={setSearch}
-            aria-label={text.search}
-            placeholder={text.search}
-          />
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Select
+              size="sm"
+              aria-label={text.user}
+              value={user}
+              onValue={setUser}
+              options={[
+                { value: '', label: text.allUsers },
+                ...(users.data ?? []).map((u) => ({ value: u.id, label: u.name })),
+              ]}
+              className="sm:w-56 sm:shrink-0"
+            />
+            <TextInput
+              type="search"
+              size="sm"
+              icon={MagnifyingGlassIcon}
+              value={search}
+              onValue={setSearch}
+              maxLength={maxSearch}
+              aria-label={text.search}
+              placeholder={text.search}
+              className="sm:min-w-0 sm:flex-1"
+            />
+          </div>
         </div>
       )}
       {activity.isPending ? (
@@ -331,7 +362,7 @@ export function RecentActivity() {
           {errorMessage(t, activity.error)}
         </InlineError>
       ) : shown.length === 0 ? (
-        entries.length === 0 && filter === 'all' ? (
+        unfiltered ? (
           <EmptyState icon={InfoIcon} title={text.empty}>
             {text.emptyHelp}
           </EmptyState>
@@ -372,7 +403,7 @@ export function RecentActivity() {
       )}
       {activity.data !== undefined && (
         <p className="mt-4 text-small text-ink-3">
-          {text.count(entries.length, total)} {text.autoRefresh}
+          {text.count(shown.length, total)} {!needle && text.autoRefresh}
         </p>
       )}
     </Block>
