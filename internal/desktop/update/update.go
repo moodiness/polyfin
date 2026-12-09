@@ -12,7 +12,6 @@ package update
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -156,7 +155,7 @@ type Checker struct {
 	API    string
 	Client *http.Client
 	// Keys are those a manifest must be signed with; nil is ReleaseKeys.
-	Keys []ed25519.PublicKey
+	Keys *Keys
 	// Now is the time manifests expire against; nil is time.Now.
 	Now func() time.Time
 }
@@ -166,7 +165,7 @@ type Checker struct {
 // for skip, the version the app went back from (see RolledBack). A
 // release without a package for this system offers nothing either, nor a
 // pre-release while Include pre-releases is off. The package must be
-// listed by the release's manifest, signed by a key of the app and not
+// listed by the release's manifest, signed both ways by keys of the app and not
 // expired, with the size and checksum GitHub gives: ErrNoManifest,
 // ErrSignature, ErrExpired, ErrNoChecksum or ErrChecksum otherwise.
 func (c *Checker) Offer(ctx context.Context, found Found, skip string) (*Offer, error) {
@@ -230,8 +229,10 @@ func (c *Checker) manifest(ctx context.Context, release *githubRelease, version 
 	if !ok || !web(asset.URL) {
 		return Manifest{}, ErrNoManifest
 	}
-	keys := c.Keys
-	if keys == nil {
+	var keys Keys
+	if c.Keys != nil {
+		keys = *c.Keys
+	} else {
 		var err error
 		if keys, err = ReleaseKeys(); err != nil {
 			return Manifest{}, err

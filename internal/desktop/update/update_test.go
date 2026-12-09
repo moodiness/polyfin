@@ -3,8 +3,7 @@ package update
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -26,7 +25,7 @@ import (
 // unless told otherwise.
 type fakeGitHub struct {
 	*httptest.Server
-	key      ed25519.PrivateKey
+	key      SigningKeys
 	releases map[string]map[string]any
 	files    map[string][]byte
 	asked    atomic.Int32
@@ -36,11 +35,7 @@ type fakeGitHub struct {
 var now = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 
 func newFakeGitHub(t *testing.T) *fakeGitHub {
-	_, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &fakeGitHub{key: key, releases: map[string]map[string]any{}, files: map[string][]byte{}}
+	f := &fakeGitHub{key: newSigningKeys(t), releases: map[string]map[string]any{}, files: map[string][]byte{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if tag, ok := strings.CutPrefix(r.URL.Path, "/repos/moodiness/polyfin/releases/tags/"); ok {
 			f.asked.Add(1)
@@ -90,10 +85,10 @@ func (f *fakeGitHub) publish(t *testing.T, version, name string, body []byte, di
 		Files: []File{{Name: name, Size: int64(len(body)), SHA256: listed}}}, f.key)
 }
 
-// sign puts manifest, signed with key, in place of the release's.
-func (f *fakeGitHub) sign(t *testing.T, manifest Manifest, key ed25519.PrivateKey) {
+// sign puts manifest, signed with keys, in place of the release's.
+func (f *fakeGitHub) sign(t *testing.T, manifest Manifest, keys SigningKeys) {
 	t.Helper()
-	data, err := Sign(manifest, key)
+	data, err := Sign(manifest, keys)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +97,7 @@ func (f *fakeGitHub) sign(t *testing.T, manifest Manifest, key ed25519.PrivateKe
 
 func checker(f *fakeGitHub, version string) *Checker {
 	return &Checker{Version: version, GOARCH: "arm64", Kind: DMG, API: f.URL, Client: f.Client(),
-		Keys: []ed25519.PublicKey{f.key.Public().(ed25519.PublicKey)}, Now: func() time.Time { return now }}
+		Keys: publicKeys(f.key), Now: func() time.Time { return now }}
 }
 
 // on is what the server found with Check for new versions on.
@@ -191,9 +186,10 @@ func TestPreReleasesOnlyWithTheSwitch(t *testing.T) {
 	}
 }
 
-// A release whose manifest was changed, is signed by another key, has
-// expired, belongs to another version, or lists another checksum than
-// GitHub's, or that has no manifest, is refused, and offers nothing.
+// A release whose manifest was changed, is signed by another key, lacks
+// either signature or carries a broken one, has expired, belongs to
+// another version, or lists another checksum than GitHub's, or that has
+// no manifest, is refused, and offers nothing.
 func TestManifestsAreChecked(t *testing.T) {
 	t.Parallel()
 	f := newFakeGitHub(t)
@@ -202,9 +198,28 @@ func TestManifestsAreChecked(t *testing.T) {
 	sum := sha256.Sum256(body)
 	valid := Manifest{Version: "0.43.0", Issued: now.Add(-time.Hour), Expires: now.Add(time.Hour),
 		Files: []File{{Name: name, Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:])}}}
-	_, otherKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
+	other := newSigningKeys(t)
+	// put replaces the release's manifest with the valid one, changed
+	// by change.
+	put := func(change func(*signedManifest)) {
+		data, err := Sign(valid, f.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.files["/download/"+ManifestName("0.43.0")] = rewrite(t, data, change)
+	}
+	// resignWith replaces the release's manifest with the valid one, its
+	// ML-DSA signature made with signingContext.
+	resignWith := func(signingContext string) func() {
+		return func() {
+			put(func(file *signedManifest) {
+				signature, err := f.key.MLDSA.Sign(nil, signedBytes(t, file), &mldsa.Options{Context: signingContext})
+				if err != nil {
+					t.Fatal(err)
+				}
+				file.MLDSASignature = signature
+			})
+		}
 	}
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -227,7 +242,24 @@ func TestManifestsAreChecked(t *testing.T) {
 			}
 			f.files["/download/"+ManifestName("0.43.0")] = []byte(changed)
 		}, ErrSignature},
-		{"wrong key", func() { f.sign(t, valid, otherKey) }, ErrSignature},
+		{"wrong key", func() { f.sign(t, valid, other) }, ErrSignature},
+		{"ed25519 signature by another key", func() {
+			f.sign(t, valid, SigningKeys{Ed25519: other.Ed25519, MLDSA: f.key.MLDSA})
+		}, ErrSignature},
+		{"ML-DSA signature by another key", func() {
+			f.sign(t, valid, SigningKeys{Ed25519: f.key.Ed25519, MLDSA: other.MLDSA})
+		}, ErrSignature},
+		{"without the ML-DSA signature", func() {
+			put(func(file *signedManifest) { file.MLDSASignature = nil })
+		}, ErrSignature},
+		{"ML-DSA signature without context", resignWith(""), ErrSignature},
+		{"ML-DSA signature with another context", resignWith("polyfin release manifest v2"), ErrSignature},
+		{"broken ed25519 signature", func() {
+			put(func(file *signedManifest) { file.Signature[0] ^= 1 })
+		}, ErrSignature},
+		{"broken ML-DSA signature", func() {
+			put(func(file *signedManifest) { file.MLDSASignature[100] ^= 1 })
+		}, ErrSignature},
 		{"expired", func() {
 			expired := valid
 			expired.Issued, expired.Expires = now.Add(-31*24*time.Hour), now.Add(-time.Minute)
@@ -276,23 +308,28 @@ func TestManifestsAreChecked(t *testing.T) {
 	if offer, err := checker(f, "0.42.0").Offer(ctx, on("0.43.0"), ""); offer != nil || !errors.Is(err, ErrNoManifest) {
 		t.Errorf("without a manifest: Offer = %+v, %v", offer, err)
 	}
-	// A build carrying no key accepts none.
+	// A build carrying no key accepts none, nor one carrying ed25519
+	// keys only.
 	f.publish(t, "0.43.0", name, body, "", nil)
 	keyless := checker(f, "0.42.0")
-	keyless.Keys = []ed25519.PublicKey{}
+	keyless.Keys = &Keys{}
 	if offer, err := keyless.Offer(ctx, on("0.43.0"), ""); offer != nil || !errors.Is(err, ErrSignature) {
 		t.Errorf("without keys: Offer = %+v, %v", offer, err)
 	}
+	keyless.Keys = &Keys{Ed25519: publicKeys(f.key).Ed25519}
+	if offer, err := keyless.Offer(ctx, on("0.43.0"), ""); offer != nil || !errors.Is(err, ErrSignature) {
+		t.Errorf("with ed25519 keys only: Offer = %+v, %v", offer, err)
+	}
 }
 
-// A manifest stays valid indented, and either of two keys may sign it.
+// A manifest stays valid indented, and either of two key pairs may sign
+// it.
 func TestManifestKeys(t *testing.T) {
 	t.Parallel()
-	_, first, _ := ed25519.GenerateKey(rand.Reader)
-	_, second, _ := ed25519.GenerateKey(rand.Reader)
-	keys := []ed25519.PublicKey{first.Public().(ed25519.PublicKey), second.Public().(ed25519.PublicKey)}
+	first, second := newSigningKeys(t), newSigningKeys(t)
+	keys := publicKeys(first, second)
 	m := Manifest{Version: "1.0.0", Issued: now, Expires: now.Add(time.Hour), Files: []File{{Name: "a", Size: 1, SHA256: "ab"}}}
-	for _, key := range []ed25519.PrivateKey{first, second} {
+	for _, key := range []SigningKeys{first, second} {
 		data, err := Sign(m, key)
 		if err != nil {
 			t.Fatal(err)
@@ -302,17 +339,34 @@ func TestManifestKeys(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, form := range [][]byte{data, compact.Bytes()} {
-			if got, err := Verify(form, keys, now); err != nil || got.Version != "1.0.0" {
+			if got, err := Verify(form, *keys, now); err != nil || got.Version != "1.0.0" {
 				t.Errorf("Verify = %+v, %v", got, err)
 			}
 		}
 	}
-	text := EncodeKey(keys[0]) + ", " + EncodeKey(keys[1])
-	if parsed, err := ParseKeys(text); err != nil || len(parsed) != 2 || !parsed[1].Equal(keys[1]) {
+	text := EncodeKey(keys.Ed25519[0]) + ", " + EncodeKey(keys.Ed25519[1])
+	if parsed, err := ParseKeys(text); err != nil || len(parsed) != 2 || !parsed[1].Equal(keys.Ed25519[1]) {
 		t.Errorf("ParseKeys = %v, %v", parsed, err)
 	}
 	if _, err := ParseKeys("not a key"); err == nil {
 		t.Error("ParseKeys accepted a word")
+	}
+	text = EncodeMLDSAKey(keys.MLDSA[0]) + ",\n" + EncodeMLDSAKey(keys.MLDSA[1])
+	if parsed, err := ParseMLDSAKeys(text); err != nil || len(parsed) != 2 || !parsed[1].Equal(keys.MLDSA[1]) {
+		t.Errorf("ParseMLDSAKeys = %v, %v", parsed, err)
+	}
+	smaller, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"not a key", EncodeKey(keys.Ed25519[0]), EncodeMLDSAKey(smaller.PublicKey())} {
+		if _, err := ParseMLDSAKeys(text); err == nil {
+			t.Errorf("ParseMLDSAKeys accepted %.20q", text)
+		}
+	}
+	// The keys the app carries are read.
+	if carried, err := ReleaseKeys(); err != nil || len(carried.Ed25519) != 2 || len(carried.MLDSA) != 2 {
+		t.Errorf("ReleaseKeys = %d and %d keys, %v", len(carried.Ed25519), len(carried.MLDSA), err)
 	}
 }
 
