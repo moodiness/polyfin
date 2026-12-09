@@ -880,13 +880,13 @@ func (h *healthReports) of(version accounts.ID) []string {
 }
 
 // heldProbe writes an ffprobe stand-in that tells it started by creating
-// started, then fails once released exists.
+// started, then fails once released exists or its test's folder is gone.
 func heldProbe(t *testing.T) (path, started, released string) {
 	skipWithoutShell(t)
 	t.Helper()
 	dir := t.TempDir()
 	started, released = filepath.Join(dir, "started"), filepath.Join(dir, "released")
-	script := "#!/bin/sh\ntouch " + started + "\nwhile [ ! -e " + released + " ]; do sleep 0.05; done\n" +
+	script := "#!/bin/sh\ntouch " + started + "\nwhile [ ! -e " + released + " ] && [ -e \"$0\" ]; do sleep 0.05; done\n" +
 		"echo 'Invalid data found when processing input' >&2\nexit 1\n"
 	path = filepath.Join(dir, "ffprobe")
 	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {

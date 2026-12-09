@@ -38,7 +38,7 @@ func newFakeProbe(t *testing.T, released bool) fakeProbe {
 	}
 	output["format"].(map[string]any)["duration"] = "7200.000000"
 	data, _ = json.Marshal(output)
-	script := "#!/bin/sh\necho run >> \"$0.runs\"\nwhile [ ! -e \"$0.released\" ]; do sleep 0.01; done\nexec cat \"$0.json\"\n"
+	script := "#!/bin/sh\necho run >> \"$0.runs\"\nwhile [ ! -e \"$0.released\" ] && [ -e \"$0\" ]; do sleep 0.01; done\nexec cat \"$0.json\"\n"
 	if err := os.WriteFile(f.path+".json", data, 0o600); err != nil {
 		t.Fatal(err)
 	}

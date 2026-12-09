@@ -68,7 +68,7 @@ for arg; do
 	prev=$arg
 done
 if [ -n "$later" ]; then exit 0; fi
-while [ ! -e "$0.taken" ]; do sleep 0.01; done
+while [ ! -e "$0.taken" ] && [ -e "$0" ]; do sleep 0.01; done
 echo "pg_ctl: could not start server" >&2
 exit 1
 `

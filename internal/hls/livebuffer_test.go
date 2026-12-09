@@ -21,7 +21,7 @@ import (
 // interval, numbered on from -start_number and holding its own number,
 // with a playlist listing every one of the run, so that none is missed
 // however fast they come, and a discontinuity first for a run after
-// another, until it is stopped.
+// another, until it is stopped or its test's folder is gone.
 func streamingFFmpeg(t *testing.T, interval string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -40,7 +40,7 @@ done
 playlist=$argument
 dir=$(dirname "$playlist")
 n=$start
-while :; do
+while [ -e "$0" ]; do
   printf 'segment %s' "$n" > "$dir/$n.tmp"; mv "$dir/$n.tmp" "$dir/$n.ts"
   from=$start
   {

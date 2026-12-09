@@ -161,7 +161,8 @@ func TestInterruptedLiveStreamsAreReadAgain(t *testing.T) {
 // heldLiveFFmpeg writes a script that runs as FFmpeg's HLS muxer does on a
 // live stream: it writes a first segment of a second, then each next one
 // of three seconds once the file release names exists, numbering them on,
-// with a playlist listing them all, until it is stopped.
+// with a playlist listing them all, until it is stopped or its test's
+// folder is gone.
 func heldLiveFFmpeg(t *testing.T) (ffmpeg, release string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -179,7 +180,7 @@ list='#EXTINF:1.000000,
 printf '#EXTM3U\n#EXT-X-TARGETDURATION:3\n%s\n' "$list" > "$dir/tmp.m3u8"; mv "$dir/tmp.m3u8" "$playlist"
 n=1
 while :; do
-  while [ ! -f ` + release + `.$n ]; do sleep 0.05; done
+  while [ ! -f ` + release + `.$n ]; do [ -e "$0" ] || exit 0; sleep 0.05; done
   printf 'segment' > "$dir/$n.ts"
   list="$list
 #EXTINF:3.000000,

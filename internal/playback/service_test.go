@@ -311,7 +311,7 @@ func TestAnalysesAreSavedWhenTheAppStopsWaiting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held := strings.Replace(string(script), "cat ", "while [ ! -f "+released+" ]; do sleep 0.05; done\ncat ", 1)
+	held := strings.Replace(string(script), "cat ", "while [ ! -f "+released+" ] && [ -e \"$0\" ]; do sleep 0.05; done\ncat ", 1)
 	if err := process.WriteExecutable(path, strings.NewReader(held), 0o700); err != nil {
 		t.Fatal(err)
 	}

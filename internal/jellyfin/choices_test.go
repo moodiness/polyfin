@@ -23,8 +23,9 @@ import (
 
 // runNumber has a fake ffprobe's run take its number, from 1, as $n: the
 // first free, by making the folder run<n>, in one step, so that two runs
-// that overlap never take the same.
-const runNumber = "n=1\nwhile ! mkdir \"$0.run$n\" 2> /dev/null; do n=$((n + 1)); done\n"
+// that overlap never take the same. A run started as its test's folder
+// goes ends there.
+const runNumber = "n=1\nwhile ! mkdir \"$0.run$n\" 2> /dev/null; do [ -e \"$0\" ] || exit 1; n=$((n + 1)); done\n"
 
 // scriptedProbe is a fake ffprobe that counts its runs, then runs body,
 // where $n is the number of the run (see runNumber): a run is counted once
@@ -45,10 +46,12 @@ const hungWait = 30 * time.Second
 
 // hungProbe is a scripted ffprobe whose first run hangs, as on a source
 // that never answers, until the test lets it go: it then fails. The next
-// runs answer. A run still hanging is let go with the test.
+// runs answer. A run still hanging is let go with the test, and ends
+// once the test's folder is gone: removed before the run saw it let go,
+// it would hang on after the test.
 func hungProbe(t *testing.T) (probe fakeProbe, letGo func()) {
 	t.Helper()
-	probe = scriptedProbe(t, "[ $n -gt 1 ] || { while [ ! -e \"$0.let-go\" ]; do sleep 0.01; done; exit 1; }\nexec cat \"$0.json\"\n")
+	probe = scriptedProbe(t, "[ $n -gt 1 ] || { while [ ! -e \"$0.let-go\" ] && [ -e \"$0\" ]; do sleep 0.01; done; exit 1; }\nexec cat \"$0.json\"\n")
 	letGo = func() { _ = os.WriteFile(probe.path+".let-go", nil, 0o600) }
 	t.Cleanup(letGo)
 	return probe, letGo

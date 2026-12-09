@@ -74,7 +74,8 @@ func TestLocalEpisodesTheAddonDoesNotList(t *testing.T) {
 }
 
 // heldFFmpeg writes an FFmpeg that records its runs, then waits for the
-// test to release it and runs the real one, or, when failing, fails.
+// test to release it, or for its test's folder to go, and runs the real
+// one, or, when failing, fails.
 func heldFFmpeg(t *testing.T, failing bool) (path string, runs func() int, release func()) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "ffmpeg")
@@ -82,7 +83,7 @@ func heldFFmpeg(t *testing.T, failing bool) (path string, runs func() int, relea
 	if failing {
 		end = "exit 1\n"
 	}
-	script := "#!/bin/sh\necho run >> \"$0.runs\"\nwhile [ ! -e \"$0.released\" ]; do sleep 0.01; done\n" + end
+	script := "#!/bin/sh\necho run >> \"$0.runs\"\nwhile [ ! -e \"$0.released\" ] && [ -e \"$0\" ]; do sleep 0.01; done\n" + end
 	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
