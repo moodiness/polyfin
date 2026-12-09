@@ -70,20 +70,27 @@ func signIn(t *testing.T, client *oidc.Client, cfg oidc.Config) (oidc.Claims, er
 }
 
 // The authorization code flow with PKCE gives the claims of the person
-// signed in, with tokens signed with RS256 as with ES256; the provider's
-// page gets the flow's state, nonce and S256 challenge, and the scopes it
-// lists.
+// signed in, with tokens signed with each algorithm accepted, by keys that
+// name their algorithm or not; the provider's page gets the flow's state,
+// nonce and S256 challenge, and the scopes it lists.
 func TestSignInGivesTheClaims(t *testing.T) {
 	t.Parallel()
-	for _, alg := range []string{"RS256", "ES256"} {
-		provider, client, cfg, _ := setup(t)
-		provider.Use(alg)
-		claims, err := signIn(t, client, cfg)
-		if err != nil {
-			t.Fatalf("%s: %v", alg, err)
-		}
-		if claims.Subject() != "subject-1" || claims.String("preferred_username") != "alice" || !claims.Has("groups", "media-admins") {
-			t.Errorf("%s: claims %v", alg, claims)
+	provider, _, cfg, at := setup(t)
+	for _, alg := range oidctest.Algorithms {
+		for _, named := range []bool{true, false} {
+			if named {
+				provider.Use(alg)
+			} else {
+				provider.SignAs(alg, alg)
+			}
+			// A client of its own reads the keys as they are published now.
+			claims, err := signIn(t, oidc.New(http.DefaultClient, at.now), cfg)
+			if err != nil {
+				t.Fatalf("%s, keys naming their algorithm %v: %v", alg, named, err)
+			}
+			if claims.Subject() != "subject-1" || claims.String("preferred_username") != "alice" || !claims.Has("groups", "media-admins") {
+				t.Errorf("%s: claims %v", alg, claims)
+			}
 		}
 	}
 	_, client, cfg, _ := setup(t)
@@ -110,22 +117,31 @@ func must[T any](value T, err error) T {
 // Every check of the ID token refuses a token that fails it: a signature
 // of a key the provider never published, another audience, another
 // issuer, an expiry past, an issue time to come, both beyond the skew,
-// another nonce, or an algorithm other than RS256 and ES256.
+// another nonce, an algorithm signed by a key of another type or curve
+// than it needs, or an algorithm other than RSA and ECDSA ones.
 func TestIDTokensFailingACheckAreRefused(t *testing.T) {
 	t.Parallel()
 	for name, spoil := range map[string]func(*oidctest.Provider){
-		"forged signature":     func(p *oidctest.Provider) { p.Forge() },
-		"forged ES256":         func(p *oidctest.Provider) { p.Use("ES256"); p.Forge() },
-		"wrong audience":       edit(func(c map[string]any) { c["aud"] = "another-client" }),
-		"audience among more":  edit(func(c map[string]any) { c["aud"] = []string{"another-client", "polyfin"} }),
-		"another party":        edit(func(c map[string]any) { c["azp"] = "another-client" }),
-		"wrong issuer":         edit(func(c map[string]any) { c["iss"] = "https://elsewhere.example" }),
-		"expired":              edit(func(c map[string]any) { c["exp"] = time.Now().Add(-oidc.Skew - time.Minute).Unix() }),
-		"no expiry":            edit(func(c map[string]any) { delete(c, "exp") }),
-		"issued in the future": edit(func(c map[string]any) { c["iat"] = time.Now().Add(oidc.Skew + time.Minute).Unix() }),
-		"no issue time":        edit(func(c map[string]any) { delete(c, "iat") }),
-		"another nonce":        edit(func(c map[string]any) { c["nonce"] = "another" }),
-		"no subject":           edit(func(c map[string]any) { delete(c, "sub") }),
+		"forged signature":       func(p *oidctest.Provider) { p.Forge() },
+		"forged ES256":           func(p *oidctest.Provider) { p.Use("ES256"); p.Forge() },
+		"forged ES384":           func(p *oidctest.Provider) { p.Use("ES384"); p.Forge() },
+		"forged PS256":           func(p *oidctest.Provider) { p.Use("PS256"); p.Forge() },
+		"ES384 with a P-256 key": func(p *oidctest.Provider) { p.SignAs("ES384", "ES256") },
+		"ES512 with a P-384 key": func(p *oidctest.Provider) { p.SignAs("ES512", "ES384") },
+		"ES256 with a P-384 key": func(p *oidctest.Provider) { p.SignAs("ES256", "ES384") },
+		"PS256 with an EC key":   func(p *oidctest.Provider) { p.SignAs("PS256", "ES256") },
+		"RS256 with an EC key":   func(p *oidctest.Provider) { p.SignAs("RS256", "ES256") },
+		"ES256 with an RSA key":  func(p *oidctest.Provider) { p.SignAs("ES256", "RS256") },
+		"wrong audience":         edit(func(c map[string]any) { c["aud"] = "another-client" }),
+		"audience among more":    edit(func(c map[string]any) { c["aud"] = []string{"another-client", "polyfin"} }),
+		"another party":          edit(func(c map[string]any) { c["azp"] = "another-client" }),
+		"wrong issuer":           edit(func(c map[string]any) { c["iss"] = "https://elsewhere.example" }),
+		"expired":                edit(func(c map[string]any) { c["exp"] = time.Now().Add(-oidc.Skew - time.Minute).Unix() }),
+		"no expiry":              edit(func(c map[string]any) { delete(c, "exp") }),
+		"issued in the future":   edit(func(c map[string]any) { c["iat"] = time.Now().Add(oidc.Skew + time.Minute).Unix() }),
+		"no issue time":          edit(func(c map[string]any) { delete(c, "iat") }),
+		"another nonce":          edit(func(c map[string]any) { c["nonce"] = "another" }),
+		"no subject":             edit(func(c map[string]any) { delete(c, "sub") }),
 	} {
 		provider, client, cfg, _ := setup(t)
 		spoil(provider)

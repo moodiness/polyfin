@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	_ "crypto/sha512" // SHA-384 and SHA-512 for the algorithms signed with
 	"encoding/base64"
 	"encoding/json"
 	"math/big"
@@ -19,6 +20,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -34,16 +36,52 @@ type Provider struct {
 	ClientSecret string
 
 	mu sync.Mutex
-	// alg is the algorithm tokens are signed with, RS256 or ES256.
+	// alg is the algorithm tokens name, and keyAlg the one whose key signs
+	// them: alg itself, unless SignAs says otherwise. bare leaves the
+	// algorithms out of the keys published.
 	alg     string
+	keyAlg  string
+	bare    bool
 	rsaKey  *rsa.PrivateKey
-	ecKey   *ecdsa.PrivateKey
+	ecKeys  map[string]*ecdsa.PrivateKey
 	kid     string
 	claims  map[string]any
 	edit    func(claims map[string]any)
 	forge   bool
 	codes   map[string]grant
 	keySets int
+}
+
+// Algorithms are the algorithms the provider signs with.
+var Algorithms = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"}
+
+// curves are the curves the provider's ECDSA keys are on, and the
+// algorithm each signs with.
+var curves = []struct {
+	curve elliptic.Curve
+	alg   string
+}{{elliptic.P256(), "ES256"}, {elliptic.P384(), "ES384"}, {elliptic.P521(), "ES512"}}
+
+// curveOf returns the name of the curve alg signs on, empty for an RSA
+// algorithm.
+func curveOf(alg string) string {
+	for _, c := range curves {
+		if c.alg == alg {
+			return c.curve.Params().Name
+		}
+	}
+	return ""
+}
+
+// hashOf returns the hash of alg, by its digits.
+func hashOf(alg string) crypto.Hash {
+	switch alg[len(alg)-3:] {
+	case "384":
+		return crypto.SHA384
+	case "512":
+		return crypto.SHA512
+	}
+	return crypto.SHA256
 }
 
 // grant is a code the authorization endpoint gave.
@@ -58,7 +96,7 @@ type grant struct {
 // RS256; it stops with the test.
 func New(t testing.TB, clientID, secret string) *Provider {
 	t.Helper()
-	p := &Provider{ClientID: clientID, ClientSecret: secret, alg: "RS256", codes: map[string]grant{}}
+	p := &Provider{ClientID: clientID, ClientSecret: secret, alg: "RS256", keyAlg: "RS256", codes: map[string]grant{}}
 	p.newKeys()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", p.discovery)
@@ -76,8 +114,11 @@ func (p *Provider) newKeys() {
 	if p.rsaKey, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
 		panic(err)
 	}
-	if p.ecKey, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
-		panic(err)
+	p.ecKeys = map[string]*ecdsa.PrivateKey{}
+	for _, c := range curves {
+		if p.ecKeys[c.curve.Params().Name], err = ecdsa.GenerateKey(c.curve, rand.Reader); err != nil {
+			panic(err)
+		}
 	}
 	p.kid = random()
 }
@@ -100,11 +141,25 @@ func (p *Provider) SignInAs(sub string, claims map[string]any) {
 	}
 }
 
-// Use has tokens signed with alg, RS256 or ES256.
+// Use has tokens signed with alg, one of Algorithms, with the key it
+// needs: an RSA key of 2048 bits for RS and PS, a P-256, P-384 or P-521
+// key for ES256, ES384 and ES512.
 func (p *Provider) Use(alg string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.alg = alg
+	p.alg, p.keyAlg, p.bare = alg, alg, false
+}
+
+// SignAs has tokens name alg in their header while the key keyAlg needs
+// signs them, in its own scheme (ECDSA, or RSA with PSS for a PS alg and
+// PKCS #1 v1.5 otherwise) and with alg's hash: a token a verifier that
+// follows the key rather than alg would accept. The keys published then
+// name no algorithm, so that only their type and curve tell which tokens
+// they may sign. SignAs(alg, alg) signs honest tokens with such keys.
+func (p *Provider) SignAs(alg, keyAlg string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.alg, p.keyAlg, p.bare = alg, keyAlg, true
 }
 
 // Edit has edit change the claims of the tokens given from now on, before
@@ -145,25 +200,40 @@ func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 		"jwks_uri":                              p.URL + "/jwks",
 		"response_types_supported":              []string{"code"},
 		"subject_types_supported":               []string{"public"},
-		"id_token_signing_alg_values_supported": []string{"RS256", "ES256"},
+		"id_token_signing_alg_values_supported": Algorithms,
 		"scopes_supported":                      []string{"openid", "profile", "email", "groups"},
 	})
 }
 
+// jwks publishes the RSA key, named for the RSA algorithm in use, RS256
+// while an ES one is, and an ECDSA key on each curve.
 func (p *Provider) jwks(w http.ResponseWriter, _ *http.Request) {
 	p.mu.Lock()
 	p.keySets++
 	public := p.rsaKey.PublicKey
-	point := p.ecKey.PublicKey
-	kid := p.kid
+	ecKeys := p.ecKeys
+	kid, bare := p.kid, p.bare
+	rsaAlg := p.alg
+	if curveOf(rsaAlg) != "" {
+		rsaAlg = "RS256"
+	}
 	p.mu.Unlock()
 	encode := base64.RawURLEncoding.EncodeToString
-	ecBytes, _ := point.Bytes()
-	writeJSON(w, http.StatusOK, map[string]any{"keys": []map[string]any{
-		{"kty": "RSA", "kid": kid, "use": "sig", "alg": "RS256", "n": encode(public.N.Bytes()),
-			"e": encode(big.NewInt(int64(public.E)).Bytes())},
-		{"kty": "EC", "kid": kid, "use": "sig", "alg": "ES256", "crv": "P-256", "x": encode(ecBytes[1:33]), "y": encode(ecBytes[33:])},
-	}})
+	keys := []map[string]any{{"kty": "RSA", "kid": kid, "use": "sig", "alg": rsaAlg, "n": encode(public.N.Bytes()),
+		"e": encode(big.NewInt(int64(public.E)).Bytes())}}
+	for _, c := range curves {
+		name := c.curve.Params().Name
+		point, _ := ecKeys[name].PublicKey.Bytes()
+		size := (len(point) - 1) / 2
+		keys = append(keys, map[string]any{"kty": "EC", "kid": kid, "use": "sig", "alg": c.alg, "crv": name, "x": encode(point[1 : 1+size]),
+			"y": encode(point[1+size:])})
+	}
+	if bare {
+		for _, key := range keys {
+			delete(key, "alg")
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"keys": keys})
 }
 
 // authorize signs in at once whoever SignInAs named, and sends the
@@ -237,33 +307,43 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 // Sign makes an ID token of claims, signed as the provider signs them now.
 func (p *Provider) Sign(claims map[string]any) string {
 	p.mu.Lock()
-	alg, kid, forge := p.alg, p.kid, p.forge
-	rsaKey, ecKey := p.rsaKey, p.ecKey
+	alg, keyAlg, kid, forge := p.alg, p.keyAlg, p.kid, p.forge
+	curve := curveOf(keyAlg)
+	rsaKey, ecKey := p.rsaKey, p.ecKeys[curve]
 	p.mu.Unlock()
-	if forge {
+	if forge && ecKey != nil {
+		ecKey, _ = ecdsa.GenerateKey(ecKey.Curve, rand.Reader)
+	} else if forge {
 		rsaKey, _ = rsa.GenerateKey(rand.Reader, 2048)
-		ecKey, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	}
 	header, _ := json.Marshal(map[string]string{"alg": alg, "kid": kid, "typ": "JWT"})
 	payload, _ := json.Marshal(claims)
 	encode := base64.RawURLEncoding.EncodeToString
 	signed := encode(header) + "." + encode(payload)
-	digest := sha256.Sum256([]byte(signed))
+	hash := hashOf(alg)
+	h := hash.New()
+	h.Write([]byte(signed))
+	digest := h.Sum(nil)
 	var signature []byte
-	switch alg {
-	case "ES256":
-		r, s, err := ecdsa.Sign(rand.Reader, ecKey, digest[:])
-		if err != nil {
-			panic(err)
+	var err error
+	switch {
+	case curve != "":
+		var r, s *big.Int
+		if r, s, err = ecdsa.Sign(rand.Reader, ecKey, digest); err == nil {
+			// R and S, each as long as the curve's order (RFC 7518,
+			// section 3.4).
+			size := (ecKey.Curve.Params().BitSize + 7) / 8
+			signature = make([]byte, 2*size)
+			r.FillBytes(signature[:size])
+			s.FillBytes(signature[size:])
 		}
-		signature = make([]byte, 64)
-		r.FillBytes(signature[:32])
-		s.FillBytes(signature[32:])
+	case strings.HasPrefix(alg, "PS"):
+		signature, err = rsa.SignPSS(rand.Reader, rsaKey, hash, digest, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash})
 	default:
-		var err error
-		if signature, err = rsa.SignPKCS1v15(rand.Reader, rsaKey, crypto.SHA256, digest[:]); err != nil {
-			panic(err)
-		}
+		signature, err = rsa.SignPKCS1v15(rand.Reader, rsaKey, hash, digest)
+	}
+	if err != nil {
+		panic(err)
 	}
 	return signed + "." + encode(signature)
 }

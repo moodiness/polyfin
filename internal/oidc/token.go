@@ -7,7 +7,8 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rsa"
-	"crypto/sha256"
+	_ "crypto/sha256" // SHA-256 for the algorithms accepted
+	_ "crypto/sha512" // SHA-384 and SHA-512 for the algorithms accepted
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -17,17 +18,35 @@ import (
 	"time"
 )
 
-// The signing algorithms accepted: RS256, which every provider offers
-// (OpenID Connect Core 1.0, section 15.1), and ES256.
-const (
-	rs256 = "RS256"
-	es256 = "ES256"
-)
+// algorithm is a signing algorithm accepted (RFC 7518, section 3.1): its
+// hash, and the key it needs, RSA, with PSS or PKCS #1 v1.5 padding, or
+// ECDSA on curve.
+type algorithm struct {
+	hash  crypto.Hash
+	pss   bool
+	curve elliptic.Curve
+}
+
+// algorithms are the signing algorithms accepted: RS256, which every
+// provider offers (OpenID Connect Core 1.0, section 15.1), and RFC 7518's
+// other RSA and ECDSA ones, each ECDSA one on its own curve only.
+var algorithms = map[string]algorithm{
+	"RS256": {hash: crypto.SHA256},
+	"RS384": {hash: crypto.SHA384},
+	"RS512": {hash: crypto.SHA512},
+	"PS256": {hash: crypto.SHA256, pss: true},
+	"PS384": {hash: crypto.SHA384, pss: true},
+	"PS512": {hash: crypto.SHA512, pss: true},
+	"ES256": {hash: crypto.SHA256, curve: elliptic.P256()},
+	"ES384": {hash: crypto.SHA384, curve: elliptic.P384()},
+	"ES512": {hash: crypto.SHA512, curve: elliptic.P521()},
+}
 
 // minRSABits is the smallest RSA key accepted.
 const minRSABits = 2048
 
-// key is one of the provider's signing keys, RSA or P-256.
+// key is one of the provider's signing keys, RSA, or ECDSA on P-256, P-384
+// or P-521.
 type key struct {
 	id  string
 	alg string
@@ -36,7 +55,7 @@ type key struct {
 }
 
 // signs reports whether k may have signed a token with alg and the key ID
-// kid: a token naming no key may be signed by any key of its kind.
+// kid: a token naming no key may be signed by any key alg needs.
 func (k key) signs(alg, kid string) bool {
 	if kid != "" && k.id != kid {
 		return false
@@ -44,28 +63,44 @@ func (k key) signs(alg, kid string) bool {
 	if k.alg != "" && k.alg != alg {
 		return false
 	}
-	return (alg == rs256 && k.rsa != nil) || (alg == es256 && k.ec != nil)
+	a, ok := algorithms[alg]
+	if !ok {
+		return false
+	}
+	if a.curve == nil {
+		return k.rsa != nil
+	}
+	return k.ec != nil && k.ec.Curve == a.curve
 }
 
 // verifies reports whether signature signs signed under k with alg.
 func (k key) verifies(alg string, signed, signature []byte) bool {
-	digest := sha256.Sum256(signed)
-	switch {
-	case alg == rs256 && k.rsa != nil:
-		return rsa.VerifyPKCS1v15(k.rsa, crypto.SHA256, digest[:], signature) == nil
-	case alg == es256 && k.ec != nil:
-		// JWS gives R and S, 32 bytes each (RFC 7518, section 3.4).
-		if len(signature) != 64 {
-			return false
-		}
-		r, s := new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:])
-		return ecdsa.Verify(k.ec, digest[:], r, s)
+	if !k.signs(alg, "") {
+		return false
 	}
-	return false
+	a := algorithms[alg]
+	h := a.hash.New()
+	h.Write(signed)
+	digest := h.Sum(nil)
+	switch {
+	case a.curve == nil && a.pss:
+		// The salt is as long as the hash (RFC 7518, section 3.5).
+		return rsa.VerifyPSS(k.rsa, a.hash, digest, signature, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash}) == nil
+	case a.curve == nil:
+		return rsa.VerifyPKCS1v15(k.rsa, a.hash, digest, signature) == nil
+	}
+	// JWS gives R and S, each as long as the curve's order (RFC 7518,
+	// section 3.4).
+	size := (a.curve.Params().BitSize + 7) / 8
+	if len(signature) != 2*size {
+		return false
+	}
+	r, s := new(big.Int).SetBytes(signature[:size]), new(big.Int).SetBytes(signature[size:])
+	return ecdsa.Verify(k.ec, digest, r, s)
 }
 
 // Verify checks an ID token (OpenID Connect Core 1.0, section 3.1.3.7):
-// a JWS signed with RS256 or ES256 by one of the issuer's keys, fetched
+// a JWS signed with one of algorithms by one of the issuer's keys, fetched
 // again when the token names a key they lack; issued by cfg.Issuer, for
 // cfg.ClientID (and, holding other audiences or an azp, authorized for
 // it); not expired and not issued in the future, Skew allowed either way;
@@ -86,7 +121,7 @@ func (c *Client) Verify(ctx context.Context, cfg Config, raw, nonce string) (Cla
 	if decodePart(parts[0], &header) != nil {
 		return nil, fmt.Errorf("%w: unreadable header", ErrToken)
 	}
-	if header.Alg != rs256 && header.Alg != es256 {
+	if _, ok := algorithms[header.Alg]; !ok {
 		return nil, fmt.Errorf("%w: unsupported algorithm", ErrToken)
 	}
 	if len(header.Crit) > 0 {
@@ -199,9 +234,9 @@ type jwk struct {
 	Y   string `json:"y"`
 }
 
-// key reads a signing key: an RSA key of minRSABits at least, or a P-256
-// key. Keys for encryption, of other kinds or curves, or malformed, are
-// left out.
+// key reads a signing key: an RSA key of minRSABits at least, or an ECDSA
+// key on P-256, P-384 or P-521. Keys for encryption, of other kinds or
+// curves, or malformed, are left out.
 func (j jwk) key() (key, bool) {
 	if j.Use != "" && j.Use != "sig" {
 		return key{}, false
@@ -221,12 +256,26 @@ func (j jwk) key() (key, bool) {
 		}
 		k.rsa = &rsa.PublicKey{N: modulus, E: exponent}
 	case "EC":
-		x, errX := base64.RawURLEncoding.DecodeString(j.X)
-		y, errY := base64.RawURLEncoding.DecodeString(j.Y)
-		if j.Crv != "P-256" || errX != nil || errY != nil || len(x) != 32 || len(y) != 32 {
+		var curve elliptic.Curve
+		switch j.Crv {
+		case "P-256":
+			curve = elliptic.P256()
+		case "P-384":
+			curve = elliptic.P384()
+		case "P-521":
+			curve = elliptic.P521()
+		default:
 			return key{}, false
 		}
-		public, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
+		// Both coordinates take the full size of the curve (RFC 7518,
+		// section 6.2.1.2).
+		size := (curve.Params().BitSize + 7) / 8
+		x, errX := base64.RawURLEncoding.DecodeString(j.X)
+		y, errY := base64.RawURLEncoding.DecodeString(j.Y)
+		if errX != nil || errY != nil || len(x) != size || len(y) != size {
+			return key{}, false
+		}
+		public, err := ecdsa.ParseUncompressedPublicKey(curve, append(append([]byte{4}, x...), y...))
 		if err != nil {
 			return key{}, false
 		}

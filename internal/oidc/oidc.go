@@ -1,7 +1,7 @@
 // Package oidc signs people in with an OpenID Connect provider, with the
 // standard library alone: the provider's discovery document and keys
 // (JWKS), the authorization code flow with PKCE, a state and a nonce, and
-// the checks of the ID token, signed with RS256 or ES256 (OpenID Connect
+// the checks of the ID token, signed with RSA or ECDSA (OpenID Connect
 // Core 1.0, sections 3.1 and 3.1.3.7).
 //
 // Nothing here logs, and no error holds a token, a code or a secret: an

@@ -95,7 +95,7 @@ These pages explain how to run Polyfin and what it does for the people who use i
 |---|---|
 | [Users and permissions](users.md) | Accounts, groups, resets, end dates, a summary of the limits, and DLNA devices |
 | [User limits](user-limits.md) | Parental control, blocked genres, visible libraries, allowed hours, remote access, playback and access limits, and quality groups |
-| [Sign-in and security](sign-in-and-security.md) | Two-step sign-in, the identity provider and the security settings |
+| [Sign-in and security](sign-in-and-security.md) | Two-step sign-in, the identity provider, the security settings, and cryptography and post-quantum readiness |
 | [Invite and share links](invite-and-share-links.md) | Links that let people create their own account, or watch one title without one |
 | [Watch state and preferences](watch-state.md) | Played marks, Continue Watching, Next Up, track choices, thresholds, metadata language and audio region |
 

@@ -1,6 +1,6 @@
 # Sign-in and security
 
-This page covers sign-in and account protection: two-step sign-in, an identity provider, and server-wide security settings. Users read the first part; administrators read all of it.
+This page covers sign-in and account protection: two-step sign-in, an identity provider, server-wide security settings, and the cryptography that protects connections and data. Users read the first part; administrators read all of it.
 
 ## Two-step sign-in
 
@@ -106,6 +106,8 @@ A provider whose discovery document lists `http://` endpoints off Polyfin's mach
 
 **Choose the administrators' claim with care.** It makes administrators of whoever the provider says holds the value. Pick a claim only the provider's administrators set, such as a group, never one people choose for themselves at the provider, such as `preferred_username`, `name` or `email`.
 
+**Sign with ES384, or RSA of 3072 bits or more.** Polyfin accepts ID tokens signed with RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384 or ES512 (see [How the sign-in is kept safe](#how-the-sign-in-is-kept-safe)). Where the provider lets you choose its signing key, prefer ES384, or an RSA key of 3072 bits or more, to ES256 and 2048-bit RSA (see [Cryptography and post-quantum readiness](#cryptography-and-post-quantum-readiness)).
+
 Polyfin asks for the scopes `openid`, `profile` and `email`, the last two when the provider lists them or lists no scope.
 
 - A provider unreachable when someone starts to sign in is logged as a warning, with its issuer, and the browser comes back with an error.
@@ -189,7 +191,8 @@ Jellyfin apps cannot open the provider's page. They use Quick Connect: the app s
 
 - Polyfin uses the authorization code flow with PKCE (S256), a state and a nonce, each 32 random bytes.
 - The state also goes in a browser cookie, and is taken once, within 10 minutes. A replayed, made up or expired state, or one brought back by another browser, is refused.
-- The ID token must be signed with RS256 or ES256 by a key of the provider's JWKS, from the issuer set, exactly, for the client ID set, with the sign-in's nonce.
+- The ID token must be signed by a key of the provider's JWKS, from the issuer set, exactly, for the client ID set, with the sign-in's nonce.
+- Its algorithm is RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384 or ES512, with the key it requires: RSA of 2048 bits or more, P-256 for ES256, P-384 for ES384, P-521 for ES512. A token whose key does not fit its algorithm is refused.
 - Its expiry must not have passed nor its issue time be in the future, with 2 minutes allowed either way for clock drift.
 - A token naming a key the JWKS lacks makes Polyfin refetch the keys, at most once every 30 seconds.
 - The discovery document must name the issuer set, exactly. Polyfin keeps it an hour, and the keys until a token needs another.
@@ -323,3 +326,24 @@ The media addresses Polyfin gives apps carry no token at all, but a grant: it pl
 An API key also stands with the administrator who made it: a new password, being disabled, no longer being an administrator or a deleted account revokes the keys they made (see [Who a key belongs to](metrics-and-api-keys.md#who-a-key-belongs-to)).
 
 API details: [Tokens in addresses](jellyfin-api.md#tokens-in-addresses).
+
+## Cryptography and post-quantum readiness
+
+This section is for administrators. It lists what protects Polyfin's connections and data, and what to set so that recordings of today's traffic stay safe from future quantum computers.
+
+| What | How it is protected | What to do |
+|---|---|---|
+| HTTPS that Polyfin serves, and its connections to other servers | The key exchange is the post-quantum hybrid X25519MLKEM768 with any side that offers it, as current browsers do. Otherwise it falls back to classical curves, P-384 first. | Nothing. |
+| Behind a reverse proxy | The proxy's own TLS settings decide for the apps and browsers that reach it. | Turn on post-quantum key exchange on the proxy. |
+| HTTPS certificates | Certificates and account keys from Let's Encrypt are on P-384. A certificate not on P-384 is renewed at the next check, and an account key not on P-384 is replaced with a new P-384 key at the next attempt, the account staying the same (see [Let's Encrypt](https-and-networking.md#let-s-encrypt)). | For [certificate files](https-and-networking.md#certificate-files), use P-384 or RSA of 3072 bits or more. |
+| SFTP folders and backup destinations | Post-quantum key exchange comes first. ML-DSA host keys are asked for first, but a server's saved host key keeps its type. DSA keys are not accepted. | Replace a DSA private key with another kind. |
+| WireGuard for torrents | The tunnel's key exchange is classical, on Curve25519. A `PresharedKey` adds a symmetric secret to it (see [WireGuard tunnel](torrents.md#wireguard-tunnel)). | Set the `PresharedKey` your provider gives. |
+| Identity provider | ID tokens are signed with RSA or ECDSA (see [How the sign-in is kept safe](#how-the-sign-in-is-kept-safe)). | Have the provider sign with ES384, or RSA of 3072 bits or more. |
+| Polyfin Desktop's updates | Each release's manifest is signed with both Ed25519 and ML-DSA-87. The app checks both signatures; an older app checks the Ed25519 one alone (see [Signed manifests](desktop.md#signed-manifests)). | Nothing. |
+
+What rests on symmetric cryptography alone is not affected:
+
+- **Stored secrets:** encrypted with AES-256-GCM under `POLYFIN_SECRET_KEY` (see [Stored keys and tokens](configuration.md#stored-keys-and-tokens)).
+- **Signed links:** what Polyfin signs, such as the media addresses it gives apps, is signed with HMAC-SHA256 (see [The signing secret](configuration.md#the-signing-secret)).
+- **Passwords:** kept as Argon2id hashes.
+- **Encrypted backups:** sealed with AES-256-GCM, under a key derived from the passphrase with scrypt (see [Encrypting the backups](backups.md#encrypting-the-backups)).
