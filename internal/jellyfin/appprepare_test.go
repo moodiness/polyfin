@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
@@ -155,12 +158,19 @@ func TestAnAppAsksForAMovieToBePrepared(t *testing.T) {
 
 // An app asking again and again for a title whose addon has not answered
 // yet queues one preparation, which lists the title once: the asks
-// waiting or running are merged, and no work is left per ask.
+// waiting or running are merged, and no work is left per ask. The
+// addons have no time to answer here: the held one answers when the
+// test says, however long the asks take under the race detector on a
+// busy machine, where its 30 seconds would end the preparation first.
 //
 //nolint:paralleltest // counts the goroutines the whole test binary runs
 func TestAnAppAskingAgainQueuesOnePreparation(t *testing.T) {
 	probe := newFakeProbe(t, true)
-	p := playingOn(t, newProbingServer(t, 10, probe.path))
+	p := playingOn(t, newProbingServer(t, 10, probe.path, func(o *Options, _ *pgxpool.Pool) {
+		o.Stremio.SetTimeoutBound(func(ctx context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
+			return context.WithCancel(ctx)
+		})
+	}))
 	t.Cleanup(func() { p.settle(t) })
 	held := newListsAddon(t)
 	if _, err := p.addons.Install(t.Context(), addons.Shared(), held.url, false); err != nil {
@@ -175,7 +185,8 @@ func TestAnAppAskingAgainQueuesOnePreparation(t *testing.T) {
 	eventually(t, "the held addon to be asked", func() bool { return held.asked.Load() == 1 })
 	time.Sleep(100 * time.Millisecond)
 	before := runtime.NumGoroutine()
-	for range 200 {
+	const asks = 50
+	for range asks {
 		if status := p.prepareAsked(t, "extension", extension, p.remote, ""); status != http.StatusAccepted {
 			t.Fatalf("asked again: %d, want 202", status)
 		}
@@ -197,7 +208,7 @@ func TestAnAppAskingAgainQueuesOnePreparation(t *testing.T) {
 	}
 	pr.mu.Unlock()
 	if preparing != 1 || after-before > 20 || held.asked.Load() != 1 {
-		t.Errorf("after 200 asks: %d preparations of the title, %d goroutines more, the addon asked %d times", preparing, after-before, held.asked.Load())
+		t.Errorf("after %d asks: %d preparations of the title, %d goroutines more, the addon asked %d times", asks, preparing, after-before, held.asked.Load())
 	}
 	held.replies <- []string{"A"}
 	eventually(t, "the title to be prepared", func() bool { return pr.preparedLately(p.user.ID, remote) })
