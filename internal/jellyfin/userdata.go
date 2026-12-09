@@ -667,8 +667,9 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 		return
 	}
 	// A pre-roll keeps no user data, no history nor statistics, and has no
-	// place in the activity log; nothing is read from its stream (see
-	// prerolls.go). Its session still shows it playing.
+	// place in the activity log, which the playbacks Polyfin follows write;
+	// nothing is read from its stream (see prerolls.go). Its session still
+	// shows it playing.
 	if item.Kind == library.KindPreroll {
 		return
 	}
@@ -681,9 +682,8 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 		runtime = h.playedRuntime(ctx, user, item, mediaSource, starts)
 	}
 	h.followPlayback(user, device, event, state, positionKnown, playing, item, runtime)
-	// Channels, and videos that play live, have no user data, nor a place
-	// in the activity log; nothing is read from their streams for
-	// thumbnails or speech.
+	// Channels, and videos that play live, have no user data; nothing is
+	// read from their streams for thumbnails or speech.
 	if item.Kind == library.KindChannel || h.reportedLive(ctx, user, item, mediaSource) {
 		return
 	}
@@ -693,7 +693,6 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 		!equalIndex(playing.SubtitleStreamIndex, state.SubtitleStreamIndex) {
 		h.rememberTracks(ctx, user, item, state, mediaSource)
 	}
-	h.recordPlayback(ctx, user, device.DeviceName, event, item)
 	if !measured {
 		runtime = h.playedRuntime(ctx, user, item, mediaSource, starts)
 	}

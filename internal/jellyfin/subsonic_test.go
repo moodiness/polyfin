@@ -63,9 +63,11 @@ func newSubsonicSuite(t *testing.T, failures int, music bool) subsonicSuite {
 		if ffmpeg != "" {
 			suite.folders.UseTools(ffprobe, ffmpeg)
 		}
-		// Listens are kept as main keeps them.
+		// Listens and the activity log are kept as main keeps them.
 		suite.history = plays.NewHistory(pool, o.Accounts.Settings, o.Logger)
+		log := o.Activity
 		suite.tracker = plays.NewTracker(func(c plays.Change) {
+			log.Played(t.Context(), c)
 			if listen, ok := plays.ListenOf(c); ok {
 				suite.history.RecordListen(t.Context(), listen)
 			}

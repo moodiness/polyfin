@@ -1,11 +1,13 @@
-// Package plays follows what users play, from the reports Jellyfin apps
-// send, and keeps a history of the videos played and of the songs listened
-// to, for the statistics.
+// Package plays follows what users play, from the reports apps send:
+// Jellyfin apps, IPTV apps, DLNA devices, music apps and guests of share
+// links; and keeps a history of the videos played and of the songs
+// listened to, for the statistics.
 //
 // The Tracker turns the reports into playbacks, which start, pause, resume
 // and stop, and tells each change once, and each position reported in
-// between: the notifications send them, and the History keeps the videos
-// that stopped, and the songs that played long enough (see Listened).
+// between: the activity log records the starts and stops, the
+// notifications send them all, and the History keeps the videos that
+// stopped, and the songs that played long enough (see Listened).
 package plays
 
 import (
@@ -88,7 +90,8 @@ func (c Converted) Or(d Converted) Converted {
 // recording, and for a song its artist, its artists, its album and its
 // length, zero when unknown, which tells whether it was listened to (see
 // Listened). Podcast tells a song that is a podcast's episode, which is
-// told as a song and is no listen.
+// told as a song and is no listen. Audio tells a title of none of the
+// kinds above that is heard, not watched: a theme song.
 type Title struct {
 	Item        accounts.ID
 	Kind        string
@@ -105,6 +108,7 @@ type Title struct {
 	Album       string
 	Length      time.Duration
 	Podcast     bool
+	Audio       bool
 }
 
 // The kinds of reports.
@@ -236,24 +240,53 @@ type Tracker struct {
 	// sentEnded is each device's total of bytes sent when its last
 	// playback ended, which the next one counts from.
 	sentEnded map[accounts.ID]int64
+	// lastEnded is each device's playback that ended last, its stop
+	// told, for an hour (see forgetEndedAfter).
+	lastEnded map[accounts.ID]endedPlayback
 	// telling keeps the changes told in order: it is taken before mu is
 	// released.
 	telling sync.Mutex
 }
 
+// endedPlayback is the title of a device's last playback, and when it
+// ended.
+type endedPlayback struct {
+	item accounts.ID
+	at   time.Time
+}
+
+const (
+	// trailingAfterEnd is how long after a playback ended, by a stop
+	// report or another title, a progress report of its title is the
+	// app's last progress, overtaking or trailing the stop or the switch:
+	// it starts nothing. A playback Sweep ended ended at its last report,
+	// longer ago.
+	trailingAfterEnd = time.Minute
+	// forgetEndedAfter is how long a device's last ended playback is kept,
+	// so that its late stop is not told twice; devices that play once, as
+	// IPTV apps' streams, are forgotten then.
+	forgetEndedAfter = time.Hour
+)
+
 // NewTracker returns a tracker that tells listen each change, one at a
 // time, in order.
 func NewTracker(listen func(Change)) *Tracker {
-	return &Tracker{now: time.Now, listen: listen, playing: map[accounts.ID]*Playback{}, sentEnded: map[accounts.ID]int64{}}
+	return &Tracker{now: time.Now, listen: listen, playing: map[accounts.ID]*Playback{}, sentEnded: map[accounts.ID]int64{},
+		lastEnded: map[accounts.ID]endedPlayback{}}
 }
 
-// Report applies an app's report. A start, or a report of another title
-// than the one the device plays, ends the one it played; a start of the
-// song the device plays, as it repeats, plays it anew; a report while
-// the device plays nothing starts a playback, as when Polyfin started
-// after the app's start report; a stop of what the device does not play is
-// ignored. A progress report that neither pauses nor resumes is told as
-// Progressed, with its position.
+// Report applies an app's report. A start, or a progress report of
+// another title than the one the device plays, ends the one it played; a
+// start of the song the device plays, as it repeats, plays it anew; a
+// report while the device plays nothing starts a playback, as when
+// Polyfin started after the app's start report. A progress report of the
+// title the device's last playback, just ended, played changes nothing
+// (see trailingAfterEnd). A stop ends the playback of its title alone: a
+// stop of what the device does not play is told as a playback that
+// played nothing, as after Polyfin restarted, unless the device's last
+// playback ended was of that title, whose stop was told. A progress
+// report that neither pauses nor resumes is told as Progressed, with its
+// position.
 func (t *Tracker) Report(r Report) {
 	if r.User == (accounts.ID{}) || r.Title.Item == (accounts.ID{}) {
 		return
@@ -262,17 +295,29 @@ func (t *Tracker) Report(r Report) {
 	now := t.now()
 	var changes []Change
 	p := t.playing[r.Device]
-	if p != nil && (p.Title.Item != r.Title.Item || r.Kind == ReportStart && p.Title.Kind == Song) {
+	held := p != nil && p.Title.Item == r.Title.Item
+	last, ended := t.lastEnded[r.Device]
+	ended = ended && last.item == r.Title.Item
+	switch {
+	case r.Kind == ReportStop && !held:
+		if !ended {
+			changes = append(changes, t.stopUnheld(r, now))
+		}
+		t.tell(changes)
+		return
+	case r.Kind == ReportProgress && !held && ended && now.Sub(last.at) < trailingAfterEnd:
+		t.mu.Unlock()
+		return
+	}
+	if p != nil && (!held || r.Kind == ReportStart && p.Title.Kind == Song) {
 		changes = append(changes, t.end(r.Device, p, now))
 		p = nil
 	}
 	switch {
 	case r.Kind == ReportStop:
-		if p != nil {
-			p.apply(r)
-			p.listen(now, r)
-			changes = append(changes, t.end(r.Device, p, now))
-		}
+		p.apply(r)
+		p.listen(now, r)
+		changes = append(changes, t.end(r.Device, p, now))
 	case p == nil:
 		p = &Playback{Device: r.Device, DeviceID: r.DeviceID, User: r.User, UserName: r.UserName, App: r.App, DeviceName: r.DeviceName,
 			Title: r.Title, Started: now, LastReport: now, Paused: r.Paused, Shared: r.Shared,
@@ -302,6 +347,18 @@ func (t *Tracker) Report(r Report) {
 		}
 	}
 	t.tell(changes)
+}
+
+// stopUnheld is the stop r reports of a title the device does not play:
+// a playback that started and ended now, having played nothing, with what
+// r tells of it but the bytes sent, which belong to no playback known. It
+// is called with t.mu held.
+func (t *Tracker) stopUnheld(r Report, now time.Time) Change {
+	p := Playback{Device: r.Device, DeviceID: r.DeviceID, User: r.User, UserName: r.UserName, App: r.App, DeviceName: r.DeviceName,
+		Title: r.Title, Started: now, LastReport: now, Ended: now, Paused: r.Paused, Shared: r.Shared, sentFrom: r.Sent}
+	p.apply(r)
+	t.lastEnded[r.Device] = endedPlayback{item: r.Title.Item, at: now}
+	return Change{Kind: Stopped, Playback: p}
 }
 
 // apply takes what a report tells of a playback: its position, its method
@@ -348,11 +405,13 @@ func (t *Tracker) end(device accounts.ID, p *Playback, now time.Time) Change {
 	return Change{Kind: Stopped, Playback: *p}
 }
 
-// ended forgets the playback p of device, noting the device's total of
-// bytes sent, which its next playback counts from; a guest's playback,
-// whose device plays once, notes none. It is called with t.mu held.
+// ended forgets the playback p of device, noting it as the device's last
+// ended (see endedPlayback), and the device's total of bytes sent, which
+// its next playback counts from; a guest's playback, whose device plays
+// once, notes none. It is called with t.mu held.
 func (t *Tracker) ended(device accounts.ID, p *Playback) {
 	delete(t.playing, device)
+	t.lastEnded[device] = endedPlayback{item: p.Title.Item, at: p.Ended}
 	if !p.Shared {
 		t.sentEnded[device] = p.sentFrom + p.Sent
 	}
@@ -369,7 +428,8 @@ func (t *Tracker) tell(changes []Change) {
 }
 
 // Sweep ends the playbacks whose app stopped reporting StaleAfter ago, at
-// their last report.
+// their last report, and forgets the playbacks that ended
+// forgetEndedAfter ago.
 func (t *Tracker) Sweep() {
 	t.mu.Lock()
 	now := t.now()
@@ -377,6 +437,11 @@ func (t *Tracker) Sweep() {
 	for device, p := range t.playing {
 		if now.Sub(p.LastReport) >= StaleAfter {
 			changes = append(changes, t.endStale(device, p))
+		}
+	}
+	for device, last := range t.lastEnded {
+		if now.Sub(last.at) >= forgetEndedAfter {
+			delete(t.lastEnded, device)
 		}
 	}
 	t.tell(changes)

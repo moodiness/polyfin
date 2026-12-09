@@ -51,7 +51,7 @@ func newPrerollSetup(t *testing.T) prerollSetup {
 			}})
 		o.Prerolls = store
 		o.Library.UsePrerolls(store, o.Playback.FileVersion)
-	})
+	}, loggedPlays)
 	p := prerollSetup{testServer: s, ffmpeg: ffmpeg, store: store, ids: map[string]string{}}
 	p.admin = s.user("admin", func(c *accounts.UserChanges) { c.IsAdministrator = new(true) })
 	p.member = s.user("member", nil)

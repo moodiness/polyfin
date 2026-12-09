@@ -160,6 +160,8 @@ func playedTitleOf(item library.Item, runtime time.Duration) plays.Title {
 		}
 	case library.KindAudiobook:
 		t.Kind = plays.Audiobook
+	case library.KindThemeSong:
+		t.Audio = true
 	}
 	if item.Channel != nil {
 		t.ChannelID, t.ChannelName = item.Channel.ID, item.Channel.Name

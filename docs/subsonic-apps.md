@@ -23,7 +23,7 @@ The page lists the user's app passwords, with when each was made and last used, 
 - **Ways to sign in:** the password as it is (`p`, plain or `enc:` and hex), the token sign-in (`t`, the MD5 of the password and a salt `s` of 64 characters at most), or the password alone as `apiKey`. Polyfin finds `p` and `apiKey` by a hash of the password. For the token sign-in, it keeps each app password, encrypted with `POLYFIN_SECRET_KEY` when it is set, as its other stored keys (see [Stored keys and tokens](configuration.md#stored-keys-and-tokens) for setting the key), and takes the token of the password with or without its spaces, in lower or upper case.
 - **Failures:** a wrong password counts as a failure of the app's client, as for IPTV links. A client past its failures is answered `429`, with error `40`, for a while; its valid app passwords still open.
 - **Revoking:** a revoked password is refused at the app's next request, and Polyfin stops sending what it plays within 15 seconds: a song the app already received plays on. Turning **Can use music apps** off for a user, or disabling the user, deletes their app passwords. Turning **Allow music apps** off refuses every app password, without deleting them. In each case, Polyfin stops sending what the apps play within 15 seconds.
-- **Activity:** making and revoking an app password are in the activity log.
+- **Activity:** making and revoking an app password are in the activity log, and so is each song an app plays, started and stopped, on the app password's name.
 
 ## What the apps list
 

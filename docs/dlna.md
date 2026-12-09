@@ -178,7 +178,7 @@ Devices never send `X-Forwarded-For`, `X-Real-IP` or `Forwarded`.
 
   - Reading the end of a file, as TVs do to find its index, therefore counts for those bytes only.
   - Played marks then reach the user's tracking services, as other marks do.
-- **Now playing:** playbacks appear under **Now playing** on the admin app's Home, and in the statistics. The app is named `DLNA`, with the device's name.
+- **Now playing:** playbacks appear under **Now playing** on the admin app's Home, in the statistics and in the activity log, started and stopped. The app is named `DLNA`, with the device's name.
 - **End of a playback:** it ends two minutes after the device last asked for anything.
 - **No "Play To":** Polyfin does not control renderers.
 - **Text subtitles:** one a profile does not take as a file is not burned in. FFmpeg's conversions burn in picture subtitles only.
