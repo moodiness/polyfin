@@ -15,16 +15,16 @@ import (
 
 // turnProbe is an ffprobe whose nth run fails when the file fail<n> is
 // there, and waits while the file hold<n> is, before answering the
-// analysis of probe. A run takes its number, the first free, by making
-// the folder run<n>: in one step, so that two runs that overlap never
-// take the same, and a run the test counts already knows its number.
+// analysis of probe. A run is counted by the folder run<n> it makes as it
+// takes its number (see runNumber): a run the test counts already knows
+// its number.
 type turnProbe struct{ path string }
 
 func newTurnProbe(t *testing.T) turnProbe {
 	t.Helper()
 	probe := newFakeProbe(t, true)
 	p := turnProbe{path: probe.path + "-turns"}
-	script := "#!/bin/sh\nn=1\nwhile ! mkdir \"$0.run$n\" 2> /dev/null; do n=$((n + 1)); done\n" +
+	script := "#!/bin/sh\n" + runNumber +
 		"if [ -e \"$0.fail$n\" ]; then exit 1; fi\n" +
 		"while [ -e \"$0.hold$n\" ]; do sleep 0.01; done\n" +
 		"exec cat \"" + probe.path + ".json\"\n"
