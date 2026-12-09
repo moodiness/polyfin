@@ -298,12 +298,12 @@ type Service struct {
 	ratings *ratings.Service
 	// smart holds the smart lists; smartCache keeps the titles read for
 	// each list, by the catalogs that read them, at their versions (see
-	// catalogVersions) and within smartBytes, smartFetches holds a place
-	// for each description read for them, and smartWait bounds how long a
-	// listing waits for their catalogs (see smartlists.go).
+	// catalogVersions) and within smartBytes, describing queues the
+	// descriptions read for them, and smartWait bounds how long a listing
+	// waits for their catalogs (see smartlists.go).
 	smart           *smartlists.Store
 	smartCache      *cache.Cache[smartKey, smartEntry]
-	smartFetches    chan struct{}
+	describing      describeQueue
 	smartWait       time.Duration
 	catalogVersions catalogVersions
 	// catalogIndexes are where the pages of catalogs start in their
@@ -584,7 +584,6 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 		watchlist:       watchlist.New(db),
 		smart:           smartlists.New(db),
 		userData:        userdata.New(db),
-		smartFetches:    make(chan struct{}, smartFetches),
 		smartWait:       smartWait,
 		pageReads:       make(chan struct{}, pageReadsAtOnce),
 		saveLater:       func(wait time.Duration, save func()) { time.AfterFunc(wait, save) },

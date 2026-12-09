@@ -190,13 +190,13 @@ func (s *Service) detached(ctx context.Context) (context.Context, context.Cancel
 func (s *Service) EndWith(ctx context.Context) { s.lifetime = ctx }
 
 // background runs fetch for key on its own, unless it runs already, and
-// does not wait for it. due, checked once it runs, tells whether it is
-// still to be done: a refresh that ended between the caller's read and
-// this one already did it. ctx ending does not stop it, the server
-// stopping does (see detached). Its requests to addons are paced (see
-// Background).
-func (s *Service) background(ctx context.Context, key string, due func() bool, fetch func(context.Context) error) {
-	s.doShared(key, func() (any, error) {
+// does not wait for it: the channel it returns tells when it ended. due,
+// checked once it runs, tells whether it is still to be done: a refresh
+// that ended between the caller's read and this one already did it. ctx
+// ending does not stop it, the server stopping does (see detached). Its
+// requests to addons are paced (see Background).
+func (s *Service) background(ctx context.Context, key string, due func() bool, fetch func(context.Context) error) <-chan singleflight.Result {
+	return s.doShared(key, func() (any, error) {
 		detached, done := s.detached(ctx)
 		defer done()
 		if !due() {

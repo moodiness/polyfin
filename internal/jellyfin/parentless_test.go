@@ -625,9 +625,12 @@ func TestRandomPagesWithoutAFolderFollowTheirDrawInASmallCache(t *testing.T) {
 
 // First episodes never wait for an addon. The first listing of series
 // Polyfin never described lists none; the descriptions are read in the
-// background, the libraries' top series first, those the user dropped on
-// a tracking service left out, and a later listing lists the first
-// episodes of the first 50 series.
+// background, the libraries' top series first, 4 at a time, those the
+// user dropped on a tracking service left out. Each listing lists the
+// first episodes of the first 50 series described, never the dropped
+// one's: one made while a top series is still read may list a later
+// series' instead, and once the top series are read, a listing lists
+// theirs.
 func TestFirstEpisodesWithoutAFolderNeverWaitForAnAddon(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t, 10)
@@ -658,23 +661,28 @@ func TestFirstEpisodesWithoutAFolderNeverWaitForAnAddon(t *testing.T) {
 	if status := s.get(t, odinRequests[5], token, &first); status != http.StatusOK || len(first.Items) != 0 || first.TotalRecordCount != 0 {
 		t.Fatalf("the first listing: %d %v of %d", status, itemNames(first.Items), first.TotalRecordCount)
 	}
-	var page QueryResult
 	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(250 * time.Millisecond) {
-		page = QueryResult{}
-		if status := s.get(t, odinRequests[5], token, &page); status != http.StatusOK || len(page.Items) > 50 {
-			t.Fatalf("first episodes: %d, %d of them", status, len(page.Items))
+		var page QueryResult
+		if status := s.get(t, odinRequests[5], token, &page); status != http.StatusOK || len(page.Items) > 50 || page.TotalRecordCount != len(page.Items) {
+			t.Fatalf("first episodes: %d, %d of %d", status, len(page.Items), page.TotalRecordCount)
 		}
-		if len(page.Items) == 50 || time.Now().After(deadline) {
+		var series []string
+		listed := 0
+		for _, item := range page.Items {
+			if item.Type != "Episode" || item.ParentIndexNumber == nil || *item.ParentIndexNumber != 1 || item.IndexNumber == nil || *item.IndexNumber != 1 ||
+				item.SeriesName == "Show 02" {
+				t.Fatalf("first episodes: %s of %s, not a first episode of a series kept", item.Name, item.SeriesName)
+			}
+			series = append(series, item.SeriesName)
+			if top[item.SeriesName] {
+				listed++
+			}
+		}
+		if listed == 50 {
 			break
 		}
-	}
-	if len(page.Items) != 50 || page.TotalRecordCount != 50 {
-		t.Fatalf("first episodes: %d of %d", len(page.Items), page.TotalRecordCount)
-	}
-	for _, item := range page.Items {
-		if item.Type != "Episode" || item.ParentIndexNumber == nil || *item.ParentIndexNumber != 1 || item.IndexNumber == nil || *item.IndexNumber != 1 ||
-			!top[item.SeriesName] {
-			t.Errorf("first episodes: %s of %s, not among the top series but the dropped one", item.Name, item.SeriesName)
+		if time.Now().After(deadline) {
+			t.Fatalf("first episodes: %d of the top 50 series, of %v", listed, series)
 		}
 	}
 	if n := described.Load(); n > 59 {

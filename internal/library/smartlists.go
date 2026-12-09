@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -1176,8 +1177,9 @@ func countryCodes(names []string) []string {
 }
 
 // describeLater reads in the background the descriptions of titles, at
-// most smartLookups of them, smartFetches at a time across lists: the
-// next listings know them. The server's lists, shared, ask the server's
+// most smartLookups of them, in their order, after those asked for before
+// (see describeQueue), smartFetches at a time across lists: the next
+// listings know them. The server's lists, shared, ask the server's
 // addons. A title of Polyfin's own sources, by the identifier addons
 // describe it by (see view.describedAs), is described by the other
 // addons that describe it (see describeElsewhere).
@@ -1186,6 +1188,7 @@ func (s *Service) describeLater(ctx context.Context, v view, shared bool, record
 		return
 	}
 	asked := 0
+	until := time.Now().Add(ratingLookupTime)
 	for _, r := range records {
 		if asked >= smartLookups {
 			return
@@ -1195,20 +1198,103 @@ func (s *Service) describeLater(ctx context.Context, v view, shared bool, record
 			continue
 		}
 		asked++
-		s.background(ctx, fmt.Sprintf("smart describe %s %s", r.Meta.Type, r.Meta.ID), func() bool { return true }, func(ctx context.Context) error {
-			ctx, cancel := context.WithTimeout(ctx, ratingLookupTime)
+		if s.describing.add(queuedDescription{key: fmt.Sprintf("smart describe %s %s", r.Meta.Type, r.Meta.ID), ctx: ctx, until: until,
+			read: func(ctx context.Context) {
+				if own(entry.addon) {
+					s.describeElsewhere(ctx, v.withoutWait(), r, shared)
+					return
+				}
+				s.describe(ctx, v.withoutWait(), r, shared)
+			}}) {
+			go s.describeQueued()
+		}
+	}
+}
+
+// describeQueue holds the descriptions describeLater reads, across lists,
+// in the order they were asked for, each title once while it waits or is
+// read, and counts the readers reading them, smartFetches at most (see
+// describeQueued). A title takes its place when it is asked for, not when
+// the goroutine reading it first runs: a series a later listing asked for
+// would otherwise go before a top one whose goroutine had not run yet.
+type describeQueue struct {
+	mu      sync.Mutex
+	waiting []queuedDescription
+	queued  map[string]bool
+	readers int
+}
+
+// queuedDescription is a description describeLater asked for, of the
+// title key names, which read reads on ctx's values until until: one that
+// waited until then is left for a later listing to ask for again.
+type queuedDescription struct {
+	key   string
+	ctx   context.Context
+	until time.Time
+	read  func(ctx context.Context)
+}
+
+// add queues d, unless its title is read already, or waits: then d takes
+// its place. It reports whether a reader is to start for it, fewer than
+// smartFetches reading.
+func (q *describeQueue) add(d queuedDescription) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.queued[d.key] {
+		// One still waiting takes the newer ask, its bound, view and read,
+		// at its place: the older may have waited past its bound.
+		if i := slices.IndexFunc(q.waiting, func(w queuedDescription) bool { return w.key == d.key }); i >= 0 {
+			q.waiting[i] = d
+		}
+		return false
+	}
+	if q.queued == nil {
+		q.queued = map[string]bool{}
+	}
+	q.queued[d.key] = true
+	q.waiting = append(q.waiting, d)
+	if q.readers >= smartFetches {
+		return false
+	}
+	q.readers++
+	return true
+}
+
+// next takes the first description waiting, once the one a reader read,
+// of the title done names, ended; false once none waits, when the reader
+// stops.
+func (q *describeQueue) next(done string) (queuedDescription, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	delete(q.queued, done)
+	if len(q.waiting) == 0 {
+		q.readers--
+		return queuedDescription{}, false
+	}
+	d := q.waiting[0]
+	q.waiting[0] = queuedDescription{}
+	q.waiting = q.waiting[1:]
+	return d, true
+}
+
+// describeQueued reads the descriptions queued, the first first, one
+// after the other until none waits, each in the background (see
+// background): detached from its listing, paced as background work.
+func (s *Service) describeQueued() {
+	done := ""
+	for {
+		d, ok := s.describing.next(done)
+		if !ok {
+			return
+		}
+		done = d.key
+		if !time.Now().Before(d.until) {
+			continue
+		}
+		<-s.background(d.ctx, d.key, func() bool { return true }, func(ctx context.Context) error {
+			ctx, cancel := context.WithDeadline(ctx, d.until)
 			defer cancel()
-			select {
-			case s.smartFetches <- struct{}{}:
-				defer func() { <-s.smartFetches }()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-			if own(entry.addon) {
-				s.describeElsewhere(ctx, v.withoutWait(), r, shared)
-				return nil
-			}
-			s.describe(ctx, v.withoutWait(), r, shared)
+			d.read(ctx)
 			return nil
 		})
 	}

@@ -1,6 +1,8 @@
 package library
 
 import (
+	"context"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -314,5 +316,56 @@ func TestUsersSharingASmartListKeepTheirOwnHiddenTitles(t *testing.T) {
 	}
 	if kept := e.service.smartCache.Len(); kept != 1 {
 		t.Errorf("%d entries kept for one list read the same way by both", kept)
+	}
+}
+
+// The descriptions read in the background start in the order they were
+// asked for, smartFetches at a time across listings, a title asked for
+// again while it is read not read twice: a series a later listing asks
+// for never goes before a top one, whenever the goroutines reading them
+// first run. One asked for again while it waits keeps its place with the
+// newer ask, read even when the older waited past its bound.
+func TestDescriptionsReadLaterStartInTheOrderAsked(t *testing.T) {
+	t.Parallel()
+	s := &Service{logger: slog.New(slog.DiscardHandler), lifetime: context.Background()}
+	started := make(chan string, 16)
+	ends := map[string]chan struct{}{}
+	ask := func(until time.Time, keys ...string) {
+		for _, key := range keys {
+			if ends[key] == nil {
+				ends[key] = make(chan struct{})
+			}
+			end := ends[key]
+			if s.describing.add(queuedDescription{key: key, ctx: t.Context(), until: until, read: func(context.Context) {
+				started <- key
+				<-end
+			}}) {
+				go s.describeQueued()
+			}
+		}
+	}
+	later := time.Now().Add(time.Hour)
+	ask(later, "1", "2", "3", "4", "5", "6")
+	// 9 waits past its bound when a later listing asks for it again.
+	ask(time.Now().Add(-time.Second), "9")
+	ask(later, "7", "3", "8", "9")
+	var first []string
+	for range smartFetches {
+		first = append(first, <-started)
+	}
+	slices.Sort(first)
+	if !slices.Equal(first, []string{"1", "2", "3", "4"}) {
+		t.Fatalf("read first: %v", first)
+	}
+	// Each read that ends lets the next one waiting start.
+	ended := append(first, "5")
+	for i, next := range []string{"5", "6", "9", "7", "8"} {
+		close(ends[ended[i]])
+		if key := <-started; key != next {
+			t.Fatalf("after %s ended, %s started, not %s", ended[i], key, next)
+		}
+	}
+	for _, key := range []string{"6", "9", "7", "8"} {
+		close(ends[key])
 	}
 }
