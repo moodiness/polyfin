@@ -296,22 +296,30 @@ func (s *Service) UpdateTimer(ctx context.Context, id accounts.ID, prePadding, p
 
 // CancelTimer cancels a timer, stopping its recording, which is kept. A
 // timer of a series timer stays, cancelled, so that the series timer does
-// not make it again; any other is deleted.
-func (s *Service) CancelTimer(ctx context.Context, id accounts.ID) error {
+// not make it again; any other is deleted. It reports whether the timer
+// was scheduled until then, false for one cancelled already, by an earlier
+// request or by one at the same time.
+func (s *Service) CancelTimer(ctx context.Context, id accounts.ID) (bool, error) {
 	t, err := s.Timer(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
+	var scheduled bool
 	if t.SeriesTimer != nil {
-		_, err = s.db.Exec(ctx, "UPDATE live_timers SET status = 'Cancelled', is_manual = true WHERE id = $1", id)
+		var tag pgconn.CommandTag
+		tag, err = s.db.Exec(ctx, "UPDATE live_timers SET status = 'Cancelled', is_manual = true WHERE id = $1 AND status <> 'Cancelled'", id)
+		scheduled = err == nil && tag.RowsAffected() > 0
 	} else {
-		_, err = s.db.Exec(ctx, "DELETE FROM live_timers WHERE id = $1", id)
+		err = s.db.QueryRow(ctx, "DELETE FROM live_timers WHERE id = $1 RETURNING status <> 'Cancelled'", id).Scan(&scheduled)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	s.stop(id)
-	return nil
+	return scheduled, nil
 }
 
 // ProgramTimers maps programmes to their timers not completed.
@@ -347,7 +355,8 @@ func (s *Service) SeriesTimer(ctx context.Context, id accounts.ID) (SeriesTimer,
 
 // CreateSeriesTimer has user's series timer record the programmes of p's
 // title. The timers made already for p, or for its title, become its own,
-// kept as made by hand; then its timers are made from the guide.
+// kept as made by hand; then its timers are made from the guide, which
+// are not told to Changed: the series timer's own change tells of them.
 func (s *Service) CreateSeriesTimer(ctx context.Context, user accounts.ID, p Programme, o Options, so SeriesOptions) (SeriesTimer, error) {
 	if !s.Available() {
 		return SeriesTimer{}, ErrUnavailable
@@ -374,7 +383,7 @@ func (s *Service) CreateSeriesTimer(ctx context.Context, user accounts.ID, p Pro
 	if err != nil {
 		return SeriesTimer{}, err
 	}
-	s.refreshSeries(ctx, st)
+	s.refreshSeries(ctx, st, false)
 	return st, nil
 }
 
@@ -397,7 +406,7 @@ func (s *Service) UpdateSeriesTimer(ctx context.Context, id accounts.ID, o Optio
 		WHERE series_timer_id = $1 AND status = 'New'`, id, o.PrePadding, o.PostPadding, o.KeepUntil, o.Priority); err != nil {
 		return err
 	}
-	s.refreshSeries(ctx, st)
+	s.refreshSeries(ctx, st, true)
 	return nil
 }
 

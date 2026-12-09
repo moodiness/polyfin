@@ -82,10 +82,17 @@ const (
 	NewEpisode        = "new_episode"
 	RecordingFinished = "recording_finished"
 	RecordingFailed   = "recording_failed"
-	HealthProblem     = "health_problem"
-	HealthSolved      = "health_solved"
-	UserJoined        = "user_joined"
-	NewVersion        = "new_version"
+	// RecordingScheduled tells that a recording was scheduled, a
+	// programme's or a series', to the targets of the user who scheduled
+	// it, and RecordingCancelled that one was cancelled, before or while
+	// it recorded, to the targets of the user who had scheduled it; both
+	// to the server's targets too (see scheduled.go).
+	RecordingScheduled = "recording_scheduled"
+	RecordingCancelled = "recording_cancelled"
+	HealthProblem      = "health_problem"
+	HealthSolved       = "health_solved"
+	UserJoined         = "user_joined"
+	NewVersion         = "new_version"
 	// The playbacks of videos and audio: their start, pause, resumption
 	// and stop, one event each.
 	PlaybackStarted = "playback_started"
@@ -156,9 +163,10 @@ const (
 
 // Events lists the events targets choose from, in the order the admin app
 // shows them.
-var Events = []string{NewEpisode, RecordingFinished, RecordingFailed, HealthProblem, HealthSolved, ServerCrashed, UserJoined, NewVersion,
-	PlaybackStarted, PlaybackPaused, PlaybackResumed, PlaybackStopped, PlaybackFailed, WeeklySummary, MonthlySummary, YearlySummary,
-	ConnectionStopped, AccountBlocked, NewDevice, SharePlayed, ProgrammeReminder, TitleAvailable, TitlesSuggested, TaskCompleted}
+var Events = []string{NewEpisode, RecordingScheduled, RecordingCancelled, RecordingFinished, RecordingFailed, HealthProblem, HealthSolved,
+	ServerCrashed, UserJoined, NewVersion, PlaybackStarted, PlaybackPaused, PlaybackResumed, PlaybackStopped, PlaybackFailed, WeeklySummary,
+	MonthlySummary, YearlySummary, ConnectionStopped, AccountBlocked, NewDevice, SharePlayed, ProgrammeReminder, TitleAvailable,
+	TitlesSuggested, TaskCompleted}
 
 // administratorsEvent reports whether event is one only the server's
 // targets and administrators' own receive: about System › Health, a crash

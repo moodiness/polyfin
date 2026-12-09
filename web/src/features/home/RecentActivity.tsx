@@ -128,7 +128,7 @@ const filters = {
       'BackupRestored',
     ],
   },
-  recordings: { types: ['RecordingScheduled', 'RecordingDeleted'] },
+  recordings: { types: ['RecordingScheduled', 'RecordingCancelled', 'RecordingDeleted'] },
 } satisfies Record<string, Omit<ActivityQuery, 'limit' | 'language' | 'user' | 'search'>>
 
 type Filter = keyof typeof filters
@@ -183,6 +183,7 @@ const typeIcons: Record<string, Icon> = {
   SessionStarted: PlugsConnectedIcon,
   SessionEnded: SignOutIcon,
   RecordingScheduled: RecordIcon,
+  RecordingCancelled: RecordIcon,
   RecordingDeleted: RecordIcon,
 }
 

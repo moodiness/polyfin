@@ -61,7 +61,7 @@ A user who joined through an invite link:
 |---|---|---|
 | `version` | number | The version of this format, 1. Fields may be added within a version; a field removed or changed in meaning makes a new version. |
 | `id` | string | Unique to the event. A message tried again keeps it, so a webhook can tell a repeat. |
-| `type` | string | `new_episode`, `recording_finished`, `recording_failed`, `health_problem`, `health_solved`, `server_crashed`, `user_joined`, `new_version`, `playback_started`, `playback_paused`, `playback_resumed`, `playback_stopped`, `playback_failed`, `weekly_summary`, `monthly_summary`, `yearly_summary`, `connection_stopped`, `account_blocked`, `new_device`, `share_played`, `programme_reminder`, `title_available`, `titles_suggested`, `task_completed`, `grouped` for a target's grouped message, or `test` for **Send a test**. |
+| `type` | string | `new_episode`, `recording_scheduled`, `recording_cancelled`, `recording_finished`, `recording_failed`, `health_problem`, `health_solved`, `server_crashed`, `user_joined`, `new_version`, `playback_started`, `playback_paused`, `playback_resumed`, `playback_stopped`, `playback_failed`, `weekly_summary`, `monthly_summary`, `yearly_summary`, `connection_stopped`, `account_blocked`, `new_device`, `share_played`, `programme_reminder`, `title_available`, `titles_suggested`, `task_completed`, `grouped` for a target's grouped message, or `test` for **Send a test**. |
 | `at` | string | When the event happened, RFC 3339 in UTC. |
 | `server` | object | `id` as Jellyfin apps know the server, `name`, and `url`, the public address, or null. |
 | `title`, `message` | string | The event for people, in the server language. A `programme_reminder` is in the language its reminder was set in when Polyfin speaks it, else the server's. |
@@ -69,6 +69,7 @@ A user who joined through an invite link:
 | `user` | object or null | The user the event is about (`id` as Jellyfin apps know it, `name`). See [Who the user is](#who-the-user-is). |
 | `episode` | object | For `new_episode`: the episode's and its series' item IDs, names, season and number, release date, and the episode's provider IDs. |
 | `recording` | object | For recordings: `id` (its item; gone once it failed), `name`, `channelId`, `channelName`, the programme's planned `start` and `end`, and `partial`. |
+| `timer`, `timers` | object, array | For `recording_scheduled` and `recording_cancelled`: `timer`, or `timers` for a message about more than 10. See [Scheduled recording events](#scheduled-recording-events). |
 | `problem` | object | For health events: `key`, which names the problem the same way while it lasts, `severity` (`error` or `warning`), `text`, and `since`. |
 | `crash` | object | For `server_crashed`: `at`, when it crashed, and `trace`, the first 20 lines of its trace, redacted as the log is. |
 | `invite` | object | For `user_joined`: the invite link's `id`, and `createdBy`, the administrator who created it (`id`, `name`), null once deleted. |
@@ -85,7 +86,7 @@ A user who joined through an invite link:
 | `task` | object | For `task_completed`: the task's `id`, as Jellyfin apps know it, `key`, and `name`, `description` and `category` in the server language; `result`, `done`, `failed` or `cancelled`; `startedAt` and `endedAt`, RFC 3339 in UTC; `duration`, how long it ran in seconds; and `error`, the run's error, null without one. |
 | `events` | array | For `grouped`: each event of the group whole, as it would have been sent alone (see [Pacing](notifications.md#pacing)). |
 
-Every event added after the first ones was added within version 1, with its own object; no other field changed. These are the playback events, `new_version`, `connection_stopped`, `account_blocked`, `new_device`, the summaries, `programme_reminder`, `title_available`, `titles_suggested` and `task_completed`.
+Every event added after the first ones was added within version 1, with its own object; no other field changed. These are the playback events, `recording_scheduled`, `recording_cancelled`, `new_version`, `connection_stopped`, `account_blocked`, `new_device`, the summaries, `programme_reminder`, `title_available`, `titles_suggested` and `task_completed`.
 
 ### Who the user is
 
@@ -94,6 +95,8 @@ Every event added after the first ones was added within version 1, with its own 
 | `user_joined` | The new user. |
 | `weekly_summary`, `monthly_summary`, `yearly_summary` | The user whose week, month or year it is; null for the server's summaries. |
 | `connection_stopped` | The user whose connection stopped. |
+| `recording_scheduled` | The user who scheduled the recording. |
+| `recording_cancelled` | The user who had scheduled the recording, null once deleted; `timer.cancelledBy` is who cancelled it. |
 | `account_blocked`, `new_device` | The account. |
 | `programme_reminder` | The user who set the reminder. |
 | `title_available`, `titles_suggested` | The user told. |
@@ -121,6 +124,57 @@ Every event added after the first ones was added within version 1, with its own 
   }
 }
 ```
+
+### Scheduled recording events
+
+`recording_scheduled` tells of a recording scheduled, with the user who scheduled it as `user`, and `recording_cancelled` of one cancelled, with the user who had scheduled it, null once deleted.
+
+```json
+{
+  "version": 1,
+  "id": "3e2d1c0b9a8f47e6d5c4b3a291807f6e",
+  "type": "recording_cancelled",
+  "at": "2026-10-09T18:30:00Z",
+  "server": { "id": "fedcba9876543210fedcba9876543210", "name": "Home", "url": "https://media.example.org" },
+  "title": "Scheduled recording cancelled: Kestrel Bay Nights",
+  "message": "Airs 2026-10-09 22:00 on City One. Scheduled by sam. Cancelled by alex.",
+  "url": "https://media.example.org/web/#/details?id=99aabbccddeeff001122334455667788&serverId=fedcba9876543210fedcba9876543210",
+  "user": { "id": "11223344556677889900aabbccddeeff", "name": "sam" },
+  "timer": {
+    "id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+    "series": false,
+    "seriesTimerId": null,
+    "programmeId": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+    "name": "Kestrel Bay Nights",
+    "channelId": "99aabbccddeeff001122334455667788",
+    "channelName": "City One",
+    "anyChannel": false,
+    "start": "2026-10-09T20:00:00Z",
+    "end": "2026-10-09T21:00:00Z",
+    "automatic": false,
+    "cancelledBy": { "id": "ffeeddccbbaa00998877665544332211", "name": "alex" },
+    "reason": null
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | The timer, or the series timer, as Jellyfin apps know it. |
+| `series` | `true` for a series timer, which records every airing of `name`. |
+| `seriesTimerId` | The series timer a programme's timer belongs to; null for none. |
+| `programmeId` | The programme's item as Jellyfin apps know it; null for a timer made for a time rather than a programme. For a series timer, the programme it was made from. |
+| `name` | The programme's or the series' name. |
+| `channelId`, `channelName` | Its channel. `channelName` is empty when unknown, and for a series timer that records on any channel. |
+| `anyChannel` | `true` for a series timer that records on any channel. |
+| `start`, `end` | When the programme airs, RFC 3339 in UTC; for a series timer, the programme it was made from. |
+| `automatic` | `true` for a programme a series timer scheduled by itself. |
+| `cancelledBy` | Who cancelled it (`id`, `name`); null for `recording_scheduled`, and for a recording cancelled without anyone cancelling it. |
+| `reason` | Why a recording was cancelled without anyone cancelling it: `user_deleted`, a user was deleted: the one who scheduled it, or the one whose series timer it belonged to; or `channel_removed`, a source was removed: the one of its channel, or the one of the channel its series timer was bound to. Null otherwise. |
+
+The message gives the time in the server's time zone. Its link opens the channel in the web player; a series timer on any channel has none.
+
+A target told of more than 10 recordings at once (see [Recordings](notifications.md#recordings)) receives one event for them all instead: `timers` lists each as `timer` would, with `user`, the user it is about as an event's `user` (absent once deleted), `timer` is absent, `url` is null, and the event's `user` is set only when they share it. Its title counts them, with the series or the reason they share, and its message lists the first five.
 
 ### Playback events
 
@@ -381,8 +435,8 @@ Messages never mention anyone: `allowed_mentions` is empty.
 | Amber | Warnings, stopped connections, sign-ins on new devices |
 | Orange | Blocked accounts |
 | Teal | Users who joined, playbacks that start or resume |
-| Grey | Playbacks that pause or stop |
-| Sky blue | New versions |
+| Grey | Playbacks that pause or stop, cancelled recordings |
+| Sky blue | New versions, scheduled recordings |
 | Indigo | Weekly summaries, month and year in review |
 
 ### ntfy messages
@@ -399,6 +453,8 @@ The access token, if any, is sent as `Authorization: Bearer`.
 | Tag | Events |
 |---|---|
 | `tv` | New episodes |
+| `calendar` | Scheduled recordings |
+| `no_entry_sign` | Cancelled recordings |
 | `red_circle` | Finished recordings, with `warning` when partial |
 | `x` | Failures |
 | `warning` | Problems, stopped connections |

@@ -170,6 +170,8 @@ func TestRemovingAnAddonLeavesNothingNamingIt(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.addons.SetCleanup(e.service.CleanRemoved)
+	var removedTimers []RemovedTimer
+	e.service.OnTimersRemoved(func(_ context.Context, removed []RemovedTimer) { removedTimers = append(removedTimers, removed...) })
 	ctx := t.Context()
 	e.install(addons.Shared(), leftoverAddon("gone"))
 	e.install(addons.Shared(), leftoverAddon("kept"))
@@ -219,6 +221,10 @@ func TestRemovingAnAddonLeavesNothingNamingIt(t *testing.T) {
 			e.admin.ID, channel, now.Add(time.Hour), now.Add(2 * time.Hour), keptChannel},
 		[]any{`INSERT INTO live_series_timers (user_id, channel_id, name, start_at, end_at) VALUES ($1, $2, 'Series', $3, $4)`,
 			e.admin.ID, channel, now.Add(time.Hour), now.Add(2 * time.Hour)},
+		// A member's timer on another channel, which the series timer took.
+		[]any{`INSERT INTO live_timers (user_id, channel_id, series_timer_id, name, start_at, end_at)
+			VALUES ($1, $2, (SELECT id FROM live_series_timers WHERE name = 'Series'), 'Adopted', $3, $4)`,
+			e.member.ID, keptChannel, now.Add(3 * time.Hour), now.Add(4 * time.Hour)},
 		[]any{`INSERT INTO programme_series_reminders (user_id, channel_id, name, start_at) VALUES ($1, $2, 'Series', $3)`, e.member.ID, channel, now},
 		[]any{`INSERT INTO live_recordings (user_id, channel_id, name, start_at, end_at, status, ended_at) VALUES ($1, $2, 'Recorded', $3, $3, 'Completed', $3)`,
 			e.admin.ID, channel, now.Add(-time.Hour)},
@@ -233,6 +239,11 @@ func TestRemovingAnAddonLeavesNothingNamingIt(t *testing.T) {
 		t.Fatalf("the setup names the addon in %d tables: %v", len(before), before)
 	}
 
+	// The confirmation counts the recordings scheduled the removal deletes.
+	loss, err := e.service.RemovalLoss(ctx, addons.Shared(), gone)
+	if err != nil || loss.Recordings != 3 {
+		t.Errorf("recordings lost: %d %v", loss.Recordings, err)
+	}
 	removed, err := e.addons.Remove(ctx, addons.Shared(), gone)
 	if err != nil || removed.ID != gone {
 		t.Fatalf("removed %v: %v", removed.ID, err)
@@ -246,6 +257,14 @@ func TestRemovingAnAddonLeavesNothingNamingIt(t *testing.T) {
 	}
 	if n := e.count("SELECT count(*) FROM live_timers WHERE name = 'Kept'"); n != 1 {
 		t.Errorf("%d timers of the kept addon", n)
+	}
+	// The timer and the series timer deleted with its channel are told,
+	// with the timer the series timer took on another channel, once the
+	// removal is stored.
+	if len(removedTimers) != 3 || removedTimers[0].Name != "Next" || removedTimers[0].Series || removedTimers[0].Channel != channel ||
+		removedTimers[0].User != e.admin.ID || removedTimers[1].Name != "Adopted" || removedTimers[1].User != e.member.ID ||
+		removedTimers[1].Channel != keptChannel || removedTimers[1].SeriesTimer == nil || removedTimers[2].Name != "Series" || !removedTimers[2].Series {
+		t.Errorf("timers told removed: %+v", removedTimers)
 	}
 	lists, err := e.service.smart.Lists(ctx, nil)
 	if err != nil {

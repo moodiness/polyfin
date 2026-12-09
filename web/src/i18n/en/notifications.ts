@@ -96,6 +96,8 @@ const notifications = {
       server_crashed: 'Server crashed',
       playback_failed: 'Playback failed',
       new_episode: 'New episodes',
+      recording_scheduled: 'Recording scheduled',
+      recording_cancelled: 'Scheduled recording cancelled',
       recording_finished: 'Recording finished',
       recording_failed: 'Recording failed',
       health_problem: 'Health problem found',
@@ -125,6 +127,10 @@ const notifications = {
         'A play could not start or broke: no version plays on the app, a limit refused it, or its stream failed. Once an hour per user and title, with the app and the reason.',
       new_episode:
         'An episode of a series played or marked favorite is out: once per episode, never for those already out.',
+      recording_scheduled:
+        'A Live TV recording was scheduled, of a programme or a series, with its channel and when it airs. A series timer’s new episodes are told as it schedules them.',
+      recording_cancelled:
+        'A scheduled Live TV recording, of a programme or a series, was cancelled: by someone, or as its user was deleted or its channel’s source removed.',
       recording_finished: 'A Live TV recording ended, whole or with part of it missing.',
       recording_failed: 'A Live TV recording recorded nothing.',
       health_problem: 'System › Health found a problem, in two checks in a row.',

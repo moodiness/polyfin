@@ -99,6 +99,8 @@ const notifications: typeof en = {
       server_crashed: 'Falha do servidor',
       playback_failed: 'Falha na reprodução',
       new_episode: 'Novos episódios',
+      recording_scheduled: 'Gravação agendada',
+      recording_cancelled: 'Gravação agendada cancelada',
       recording_finished: 'Gravação concluída',
       recording_failed: 'Falha na gravação',
       health_problem: 'Problema de integridade encontrado',
@@ -128,6 +130,10 @@ const notifications: typeof en = {
         'Uma reprodução não conseguiu começar ou foi interrompida: nenhuma versão é reproduzida no aplicativo, um limite a recusou ou o fluxo falhou. Uma vez por hora por usuário e título, com o aplicativo e o motivo.',
       new_episode:
         'Saiu um episódio de uma série reproduzida ou marcada como favorita: uma vez por episódio, nunca para os que já saíram.',
+      recording_scheduled:
+        'Uma gravação da TV ao Vivo foi agendada, de um programa ou de uma série, com o canal e o horário de exibição. Os novos episódios de uma gravação de série são avisados à medida que ela os agenda.',
+      recording_cancelled:
+        'Uma gravação agendada da TV ao Vivo, de um programa ou de uma série, foi cancelada: por alguém, ou porque seu usuário foi excluído ou a fonte do seu canal removida.',
       recording_finished:
         'Uma gravação da TV ao Vivo terminou, completa ou com uma parte faltando.',
       recording_failed: 'Uma gravação da TV ao Vivo não gravou nada.',

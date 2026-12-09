@@ -2,6 +2,7 @@
 package jellyfin
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -178,6 +179,9 @@ type Options struct {
 	// PlayFailed is told of a play that failed: no version played on the
 	// app, a limit refused it, or its stream broke; nil tells nothing.
 	PlayFailed func(plays.Failure)
+	// TimerChanged is told of each recording a user schedules or cancels,
+	// a programme's or a series'; nil tells nothing.
+	TimerChanged func(context.Context, recordings.Change)
 	// UserDataSaved is told of each item whose user data an app's request
 	// or playback report saved: the item, its data afterwards, and why,
 	// as one of the userdata.Saved reasons; nil tells nothing.

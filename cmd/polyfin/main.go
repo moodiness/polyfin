@@ -685,8 +685,10 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	registerThumbnailsTask(registry, images, lib, player)
 	registry.Register(localAnalysisTask(lib, player, store.Settings))
 	// Recording and backups follow the settings, which turn them on and
-	// choose their folders. Recordings that end are told to the
-	// notifications, made below, before any recording starts, and have
+	// choose their folders. Recordings that end, the timers series timers
+	// make by themselves and those that go with their user or channel are
+	// told to the notifications, made below, before any recording starts;
+	// recordings that end also have
 	// their commercial breaks looked for in the background. Finished
 	// recordings are converted to HEVC as the settings ask, on the GPU
 	// conversions use, a recording being played replaced once the
@@ -701,8 +703,11 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 			notifier.RecordingEnded(ctx, ended)
 			breaks.Ended(ctx, ended)
 		},
+		Changed:   func(ctx context.Context, changes []recordings.Change) { notifier.TimersChanged(ctx, changes) },
 		Converter: segments, Prober: media.Prober{Path: cfg.FFprobe, Timeout: time.Minute},
 		InUse: func(id accounts.ID) bool { return player.FileInUse(id) || playbacks.Playing(id) }})
+	// Timers that go with their channel's source are told cancelled.
+	lib.OnTimersRemoved(recorder.ChannelsRemoved)
 	if recorder.Available() {
 		logger.Info("Live TV recording is on", "folder", recorder.Dir())
 	}
@@ -819,12 +824,14 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	playlistImports.Start()
 	defer playlistImports.Close()
 	// Deleting a user signs out, in the background, the sessions Polyfin
-	// opened for them at apps and tracking services, and stops their
-	// Letterboxd import and the imports and syncs of their playlists.
+	// opened for them at apps and tracking services, stops their
+	// Letterboxd import and the imports and syncs of their playlists, and
+	// tells their scheduled recordings cancelled.
 	store.OnDelete(tracking.Leaving)
 	store.OnDelete(fromApps.Leaving)
 	store.OnDelete(fromLetterboxd.Leaving)
 	store.OnDelete(playlistImports.Leaving)
+	store.OnDelete(recorder.Leaving)
 	// The playbacks apps report are followed: the activity log records
 	// their starts and stops, the history keeps the videos that stop and
 	// the songs listened to, which count in the user's data as Jellyfin
@@ -921,11 +928,12 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		Trackers:       tracking,
 		Plays:          playbacks,
 		History:        history,
-		// Guests playing through share links, plays that failed, and the
-		// users' data saved, are told through the notifications, made
-		// below.
-		SharePlayed: func(link accounts.ShareLink) { notifier.SharePlayed(link) },
-		PlayFailed:  func(f plays.Failure) { notifier.PlaybackFailed(f) },
+		// Guests playing through share links, plays that failed, recordings
+		// scheduled and cancelled, and the users' data saved, are told
+		// through the notifications, made below.
+		SharePlayed:  func(link accounts.ShareLink) { notifier.SharePlayed(link) },
+		PlayFailed:   func(f plays.Failure) { notifier.PlaybackFailed(f) },
+		TimerChanged: func(ctx context.Context, change recordings.Change) { notifier.TimerChanged(ctx, change) },
 		UserDataSaved: func(user accounts.User, item library.Item, data userdata.Data, reason string) {
 			notifier.UserDataSaved(user, item, data, reason)
 		},

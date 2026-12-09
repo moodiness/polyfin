@@ -146,6 +146,8 @@ Each target chooses the events it receives in its **Events**. The `type` is the 
 | Event | `type` | Who receives it |
 |---|---|---|
 | New episode | `new_episode` | The targets of each user following the series; the server's targets once per episode, whoever follows it. |
+| Recording scheduled | `recording_scheduled` | The targets of the user who scheduled it, and the server's. |
+| Scheduled recording cancelled | `recording_cancelled` | The targets of the user who had scheduled it, and the server's, whoever cancelled it. |
 | Recording finished | `recording_finished` | The targets of the user who scheduled it, and the server's. |
 | Recording failed | `recording_failed` | The same. |
 | Health problem found | `health_problem` | The server's targets, and administrators' own. |
@@ -206,6 +208,17 @@ The series' descriptions are those the library keeps. An old one is asked for ag
 ### Recordings
 
 A recording that ends is finished, or partial when part of its programme is missing (see [Live TV](live-tv.md#recordings)). One that recorded nothing failed. A failed recording is urgent.
+
+A recording is told scheduled when someone schedules a programme or a series timer, to the targets of whoever scheduled it, even a programme another user had scheduled before. It is told cancelled when someone cancels one, before or while it records, with who cancelled it (see [Scheduling](recordings.md#scheduling)). A timer cancelled already is not told again.
+
+Recordings are told cancelled without anyone cancelling them too, with the reason:
+
+- a user was deleted: their series timers and their other recordings scheduled, to the server's targets, the user named as a deleted user, and the recordings of other users their series timers had taken, to those users' targets too;
+- a source was removed: the recordings scheduled on its channels, the series timers bound to them, and those series timers' recordings on other channels.
+
+The programmes a series timer schedules by itself later, as the guide brings new ones or after it was changed, are told, as its recordings are when they end; those it schedules as it is made are not, as the series timer's own message tells of them. The programmes a series timer drops by itself, as the guide changes, are not told.
+
+Up to 10 recordings told at once, for one change of a series timer, one guide update or one removal, a target receives one message for each. Above 10, it receives one message for them all: their count, the series or the reason, the first five with their time and channel, and how many more.
 
 ### Health problems
 

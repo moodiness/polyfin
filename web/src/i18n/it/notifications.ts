@@ -97,6 +97,8 @@ const notifications: typeof en = {
       server_crashed: 'Arresto anomalo del server',
       playback_failed: 'Riproduzione non riuscita',
       new_episode: 'Nuovi episodi',
+      recording_scheduled: 'Registrazione pianificata',
+      recording_cancelled: 'Registrazione pianificata annullata',
       recording_finished: 'Registrazione terminata',
       recording_failed: 'Registrazione non riuscita',
       health_problem: 'Problema rilevato',
@@ -126,6 +128,10 @@ const notifications: typeof en = {
         'Una riproduzione non è potuta partire o si è interrotta: nessuna versione si riproduce sull’app, un limite l’ha rifiutata o il suo flusso non ha funzionato. Una volta all’ora per utente e titolo, con l’app e il motivo.',
       new_episode:
         'È uscito un episodio di una serie TV guardata o aggiunta ai preferiti: una volta per episodio, mai per quelli già usciti.',
+      recording_scheduled:
+        'È stata pianificata una registrazione della Diretta TV, di un programma o di una serie, con il canale e l’orario di messa in onda. I nuovi episodi di una registrazione della serie sono segnalati man mano che li pianifica.',
+      recording_cancelled:
+        'Una registrazione della Diretta TV pianificata, di un programma o di una serie, è stata annullata: da qualcuno, o perché il suo utente è stato eliminato o la fonte del suo canale rimossa.',
       recording_finished:
         'Una registrazione della Diretta TV è terminata, completa o con una parte mancante.',
       recording_failed: 'Una registrazione della Diretta TV non ha registrato nulla.',

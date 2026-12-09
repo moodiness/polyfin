@@ -22,7 +22,7 @@ While recording is off, Polyfin answers as a server that records nothing:
 - what they would hold is not found;
 - new timers are refused (400).
 
-A recording that finished or failed can be sent to the targets of the user who scheduled it, and to the server's (see [Notifications](notifications.md)).
+A recording scheduled, cancelled, finished or failed can be sent to the targets of the user who scheduled it, and to the server's (see [Notifications](notifications.md)).
 
 ## Who can record
 

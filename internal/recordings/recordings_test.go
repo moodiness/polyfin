@@ -3,6 +3,7 @@ package recordings
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -87,8 +88,11 @@ type fixture struct {
 	// folder is the recordings folder the service is given, f.dir at
 	// first; empty turns recording off.
 	folder *atomic.Pointer[string]
-	// ended are the recordings the service told ended.
-	ended *[]Ended
+	// ended are the recordings the service told ended, changed the
+	// recordings it told scheduled or cancelled, by the batch it told
+	// them in.
+	ended   *[]Ended
+	changed *[][]Change
 }
 
 func newFixture(t *testing.T) fixture {
@@ -102,10 +106,12 @@ func newFixture(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := fixture{store: store, guide: &guide{}, user: user, dir: t.TempDir(), folder: &atomic.Pointer[string]{}, ended: &[]Ended{}}
+	f := fixture{store: store, guide: &guide{}, user: user, dir: t.TempDir(), folder: &atomic.Pointer[string]{}, ended: &[]Ended{},
+		changed: &[][]Change{}}
 	f.folder.Store(&f.dir)
 	f.service = New(Config{DB: pool, Folder: func() string { return *f.folder.Load() }, Guide: f.guide, Recorder: recorder{}, Users: store,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Ended: func(_ context.Context, e Ended) { *f.ended = append(*f.ended, e) }})
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Ended: func(_ context.Context, e Ended) { *f.ended = append(*f.ended, e) },
+		Changed: func(_ context.Context, c []Change) { *f.changed = append(*f.changed, c) }})
 	return f
 }
 
@@ -273,7 +279,7 @@ func TestSeriesTimersMakeTimersFromTheGuide(t *testing.T) {
 		t.Errorf("timers on any channel: %v", got)
 	}
 	timers, _ := f.service.Timers(ctx)
-	if err := f.service.CancelTimer(ctx, timers[1].ID); err != nil {
+	if _, err := f.service.CancelTimer(ctx, timers[1].ID); err != nil {
 		t.Fatal(err)
 	}
 	f.service.RefreshSeriesTimers(ctx)
@@ -669,5 +675,249 @@ func TestARecordingOfALinkedChannelTriesEachSource(t *testing.T) {
 	}
 	if !slices.Equal(tried, want) {
 		t.Errorf("of %q, the recording tried %q, want %q", listed, tried, want)
+	}
+}
+
+// The timers a series timer makes by itself once it was made are told,
+// once each; those made with it, and those made by hand it takes, are
+// not.
+func TestSeriesTimersTellTheTimersTheyMake(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Minute)
+	x := id(t, channelX)
+	first := program(t, "01000000000000000000000000000000", "The Show", x, now.Add(time.Hour))
+	f.guide.programs = []library.Item{first}
+	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), Options{KeepUntil: KeepUntil[0]},
+		SeriesOptions{RecordAnyTime: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*f.changed) != 0 {
+		t.Errorf("timers told as the series timer was made: %+v", *f.changed)
+	}
+	byHand := program(t, "02000000000000000000000000000000", "The Show", x, now.Add(25*time.Hour))
+	if _, err := f.service.CreateTimer(ctx, f.user.ID, ProgrammeOf(byHand), Options{KeepUntil: KeepUntil[0]}); err != nil {
+		t.Fatal(err)
+	}
+	f.guide.programs = append(f.guide.programs, byHand,
+		program(t, "03000000000000000000000000000000", "The Show", x, now.Add(49*time.Hour)))
+	for range 2 {
+		if err := f.service.RefreshSeriesTimers(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(*f.changed) != 1 || len((*f.changed)[0]) != 1 {
+		t.Fatalf("timers told after the guide changed: %+v", *f.changed)
+	}
+	told := (*f.changed)[0][0]
+	if told.Timer == nil || told.Series != nil || told.By != nil || told.Cancelled || told.Timer.Program == nil ||
+		told.Timer.Program.String()[:2] != "03" || told.Timer.SeriesTimer == nil || *told.Timer.SeriesTimer != st.ID ||
+		told.Timer.User != f.user.ID || told.Timer.Manual {
+		t.Errorf("the timer told: %+v", told)
+	}
+}
+
+// The timers one change of a series timer makes are told at once.
+func TestASeriesTimerChangeTellsItsTimersAtOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Minute)
+	x, y := id(t, channelX), id(t, channelY)
+	first := program(t, "01000000000000000000000000000000", "The Show", x, now.Add(time.Hour))
+	f.guide.programs = []library.Item{first}
+	for i := range 12 {
+		f.guide.programs = append(f.guide.programs,
+			program(t, fmt.Sprintf("%02x000000000000000000000000000000", 0x10+i), "The Show", y, now.Add(time.Duration(2+i)*time.Hour)))
+	}
+	options := Options{KeepUntil: KeepUntil[0]}
+	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), options, SeriesOptions{RecordAnyTime: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.UpdateSeriesTimer(ctx, st.ID, options, SeriesOptions{RecordAnyTime: true, RecordAnyChannel: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*f.changed) != 1 || len((*f.changed)[0]) != 12 {
+		t.Fatalf("batches told: %d", len(*f.changed))
+	}
+	for _, c := range (*f.changed)[0] {
+		if c.Timer == nil || c.Timer.Channel != y || c.By != nil || c.Cancelled {
+			t.Errorf("a timer told: %+v", c)
+		}
+	}
+}
+
+// A timer cancelled twice, one after the other or at the same time,
+// reports one cancellation.
+func TestCancellingATimerTwiceReportsItOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Minute)
+	x := id(t, channelX)
+	first := program(t, "01000000000000000000000000000000", "The Show", x, now.Add(time.Hour))
+	second := program(t, "02000000000000000000000000000000", "The Show", x, now.Add(25*time.Hour))
+	f.guide.programs = []library.Item{first, second}
+	if _, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), Options{KeepUntil: KeepUntil[0]},
+		SeriesOptions{RecordAnyTime: true}); err != nil {
+		t.Fatal(err)
+	}
+	timers, err := f.service.Timers(ctx)
+	if err != nil || len(timers) != 2 {
+		t.Fatalf("timers: %+v %v", timers, err)
+	}
+	// One after the other: the timer of a series timer stays, cancelled.
+	if cancelled, err := f.service.CancelTimer(ctx, timers[0].ID); !cancelled || err != nil {
+		t.Errorf("first cancellation: %v %v", cancelled, err)
+	}
+	if cancelled, err := f.service.CancelTimer(ctx, timers[0].ID); cancelled || err != nil {
+		t.Errorf("second cancellation: %v %v", cancelled, err)
+	}
+	// At the same time.
+	results := make(chan bool, 2)
+	for range 2 {
+		go func() {
+			cancelled, err := f.service.CancelTimer(ctx, timers[1].ID)
+			results <- cancelled && err == nil
+		}()
+	}
+	if a, b := <-results, <-results; a == b {
+		t.Errorf("cancellations at the same time: %v %v", a, b)
+	}
+}
+
+// Deleting a user tells their series timers and their other timers
+// cancelled, once the deletion is stored; a channel removed, the timers
+// and series timers deleted with it.
+func TestRecordingsThatGoWithTheirUserOrChannelAreTold(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	f.store.OnDelete(f.service.Leaving)
+	now := time.Now().UTC().Truncate(time.Minute)
+	x, y := id(t, channelX), id(t, channelY)
+	first := program(t, "01000000000000000000000000000000", "The Show", x, now.Add(time.Hour))
+	alone := program(t, "02000000000000000000000000000000", "Another", y, now.Add(2*time.Hour))
+	f.guide.programs = []library.Item{first, program(t, "03000000000000000000000000000000", "The Show", x, now.Add(25*time.Hour)), alone}
+	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), Options{KeepUntil: KeepUntil[0]}, SeriesOptions{RecordAnyTime: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	single, err := f.service.CreateTimer(ctx, f.user.ID, ProgrammeOf(alone), Options{KeepUntil: KeepUntil[0]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.DeleteUser(ctx, f.user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(*f.changed) != 1 || len((*f.changed)[0]) != 2 {
+		t.Fatalf("batches told for a deleted user: %+v", *f.changed)
+	}
+	byUser := (*f.changed)[0]
+	if byUser[0].Series == nil || byUser[0].Series.ID != st.ID || byUser[1].Timer == nil || byUser[1].Timer.ID != single.ID {
+		t.Errorf("told for a deleted user: %+v", byUser)
+	}
+	for _, c := range byUser {
+		if !c.Cancelled || c.By != nil || c.Reason != ReasonUserDeleted {
+			t.Errorf("a recording of a deleted user: %+v", c)
+		}
+	}
+
+	// Of the timers deleted with a channel, its owner's of a series timer
+	// deleted too are its own cancellation's; another user's it took are
+	// told.
+	other, mine := accounts.ID{0x51}, accounts.ID{0x52}
+	f.service.ChannelsRemoved(ctx, []library.RemovedTimer{
+		{ID: accounts.ID{0x61}, User: f.user.ID, Channel: x, SeriesTimer: &mine, Name: "The Show"},
+		{ID: accounts.ID{0x62}, User: f.user.ID, Channel: x, SeriesTimer: &other, Name: "Elsewhere"},
+		{ID: accounts.ID{0x63}, User: f.user.ID, Channel: x, Name: "Alone", Manual: true},
+		{ID: accounts.ID{0x64}, User: accounts.ID{0x99}, Channel: y, SeriesTimer: &mine, Name: "Adopted", Manual: true},
+		{ID: mine, User: f.user.ID, Channel: x, Name: "The Show", Series: true},
+	})
+	if len(*f.changed) != 2 {
+		t.Fatalf("batches told: %d", len(*f.changed))
+	}
+	var names []string
+	for _, c := range (*f.changed)[1] {
+		if !c.Cancelled || c.By != nil || c.Reason != ReasonChannelRemoved {
+			t.Errorf("a recording of a removed channel: %+v", c)
+		}
+		switch {
+		case c.Series != nil:
+			names = append(names, "series "+c.Series.Name)
+		case c.Timer.Manual:
+			names = append(names, "manual "+c.Timer.Name)
+		default:
+			names = append(names, "automatic "+c.Timer.Name)
+		}
+	}
+	if !slices.Equal(names, []string{"automatic Elsewhere", "manual Alone", "manual Adopted", "series The Show"}) {
+		t.Errorf("told for a removed channel: %v", names)
+	}
+}
+
+// A user's timer that another user's series timer took goes with either
+// user, and is told cancelled to its owner then.
+func TestTimersTakenByAnotherUsersSeriesTimerAreToldWithEitherUser(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	f.store.OnDelete(f.service.Leaving)
+	newUser := func(name string) accounts.User {
+		user, err := f.store.CreateUser(ctx, accounts.NewUser{Name: name, Password: "correct horse"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return user
+	}
+	recorder, other := newUser("recorder"), newUser("other")
+	now := time.Now().UTC().Truncate(time.Minute)
+	x, y := id(t, channelX), id(t, channelY)
+	first := program(t, "01000000000000000000000000000000", "The Show", x, now.Add(time.Hour))
+	second := program(t, "02000000000000000000000000000000", "The Show", y, now.Add(25*time.Hour))
+	f.guide.programs = []library.Item{first, second}
+	options := Options{KeepUntil: KeepUntil[0]}
+	mine, err := f.service.CreateTimer(ctx, f.user.ID, ProgrammeOf(first), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := f.service.CreateTimer(ctx, other.ID, ProgrammeOf(second), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.service.CreateSeriesTimer(ctx, recorder.ID, ProgrammeOf(first), options, SeriesOptions{RecordAnyTime: true, RecordAnyChannel: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Deleting its owner tells it.
+	if err := f.store.DeleteUser(ctx, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(*f.changed) != 1 || len((*f.changed)[0]) != 1 || (*f.changed)[0][0].Timer == nil || (*f.changed)[0][0].Timer.ID != theirs.ID ||
+		(*f.changed)[0][0].Reason != ReasonUserDeleted {
+		t.Fatalf("told for the timer's owner deleted: %+v", *f.changed)
+	}
+	// Deleting the series timer's owner tells the series timer, and the
+	// timer it took, which goes with it.
+	if err := f.store.DeleteUser(ctx, recorder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(*f.changed) != 2 || len((*f.changed)[1]) != 2 {
+		t.Fatalf("told for the series timer's owner deleted: %+v", *f.changed)
+	}
+	var told []string
+	for _, c := range (*f.changed)[1] {
+		switch {
+		case c.Series != nil && c.Series.ID == st.ID:
+			told = append(told, "series")
+		case c.Timer != nil && c.Timer.ID == mine.ID && c.Timer.User == f.user.ID:
+			told = append(told, "mine")
+		}
+	}
+	if !slices.Equal(told, []string{"series", "mine"}) {
+		t.Errorf("told: %v", told)
 	}
 }

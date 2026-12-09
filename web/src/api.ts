@@ -3498,6 +3498,8 @@ export type NotificationKind =
 /** The events targets choose from. */
 export type NotificationEvent =
   | 'new_episode'
+  | 'recording_scheduled'
+  | 'recording_cancelled'
   | 'recording_finished'
   | 'recording_failed'
   | 'health_problem'
@@ -5629,7 +5631,8 @@ export const deleteAddon = (scope: Scope, id: string) =>
  * What removing an addon loses: the home rows on its catalogs and collections, its enabled
  * libraries with their names, images and settings, the users who have one of its libraries hidden
  * (a source added again gets new libraries, not hidden for them), and the recordings scheduled on
- * its channels; recordings already made are kept.
+ * its channels, with those its series timers scheduled on other channels; recordings already made
+ * are kept.
  */
 export type AddonRemoval = {
   homeRows: number

@@ -521,14 +521,16 @@ func (h *Handler) createTimer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	programme, err := h.timerProgramme(r.Context(), user, body)
+	var t recordings.Timer
 	if err == nil {
-		_, err = h.Recordings.CreateTimer(r.Context(), user.ID, programme, options)
+		t, err = h.Recordings.CreateTimer(r.Context(), user.ID, programme, options)
 	}
 	if err != nil {
 		h.recordingError(w, r, err, func(w http.ResponseWriter) { processingError(w, http.StatusBadRequest) })
 		return
 	}
 	h.Activity.RecordingScheduled(r.Context(), user, programme.Name)
+	h.timerChanged(r.Context(), recordings.Change{Timer: &t, By: &user.ID})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -559,15 +561,29 @@ func (h *Handler) updateTimer(w http.ResponseWriter, r *http.Request) {
 
 // cancelTimer cancels a timer; its recording, if it started, is kept.
 func (h *Handler) cancelTimer(w http.ResponseWriter, r *http.Request) {
-	t, _, err := h.visibleTimer(r.Context(), callerFrom(r.Context()).User, r.PathValue("timerId"))
+	user := callerFrom(r.Context()).User
+	t, _, err := h.visibleTimer(r.Context(), user, r.PathValue("timerId"))
+	cancelled := false
 	if err == nil {
-		err = h.Recordings.CancelTimer(r.Context(), t.ID)
+		cancelled, err = h.Recordings.CancelTimer(r.Context(), t.ID)
 	}
 	if err != nil {
 		h.recordingError(w, r, err, resourceNotFound)
 		return
 	}
+	// A timer cancelled already, kept for its series timer, is told once.
+	if cancelled {
+		h.Activity.RecordingCancelled(r.Context(), user, t.Name)
+		h.timerChanged(r.Context(), recordings.Change{Timer: &t, By: &user.ID, Cancelled: true})
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// timerChanged tells TimerChanged, if set, of change.
+func (h *Handler) timerChanged(ctx context.Context, change recordings.Change) {
+	if h.TimerChanged != nil {
+		h.TimerChanged(ctx, change)
+	}
 }
 
 // visibleSeriesTimers keeps the series timers user sees: those recording
@@ -672,14 +688,16 @@ func (h *Handler) createSeriesTimer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	program, err := h.guideProgram(r.Context(), user, body.ProgramId)
+	var st recordings.SeriesTimer
 	if err == nil {
-		_, err = h.Recordings.CreateSeriesTimer(r.Context(), user.ID, recordings.ProgrammeOf(program), options, series)
+		st, err = h.Recordings.CreateSeriesTimer(r.Context(), user.ID, recordings.ProgrammeOf(program), options, series)
 	}
 	if err != nil {
 		h.recordingError(w, r, err, func(w http.ResponseWriter) { processingError(w, http.StatusBadRequest) })
 		return
 	}
 	h.Activity.RecordingScheduled(r.Context(), user, program.Name)
+	h.timerChanged(r.Context(), recordings.Change{Series: &st, By: &user.ID})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -710,7 +728,8 @@ func (h *Handler) updateSeriesTimer(w http.ResponseWriter, r *http.Request) {
 // cancelSeriesTimer deletes a series timer and its timers; the recordings
 // they made are kept.
 func (h *Handler) cancelSeriesTimer(w http.ResponseWriter, r *http.Request) {
-	st, _, err := h.visibleSeriesTimer(r.Context(), callerFrom(r.Context()).User, r.PathValue("timerId"))
+	user := callerFrom(r.Context()).User
+	st, _, err := h.visibleSeriesTimer(r.Context(), user, r.PathValue("timerId"))
 	if err == nil {
 		err = h.Recordings.CancelSeriesTimer(r.Context(), st.ID)
 	}
@@ -718,6 +737,8 @@ func (h *Handler) cancelSeriesTimer(w http.ResponseWriter, r *http.Request) {
 		h.recordingError(w, r, err, resourceNotFound)
 		return
 	}
+	h.Activity.RecordingCancelled(r.Context(), user, st.Name)
+	h.timerChanged(r.Context(), recordings.Change{Series: &st, By: &user.ID, Cancelled: true})
 	w.WriteHeader(http.StatusNoContent)
 }
 

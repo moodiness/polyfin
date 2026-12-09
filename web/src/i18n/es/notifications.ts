@@ -99,6 +99,8 @@ const notifications: typeof en = {
       server_crashed: 'Fallo del servidor',
       playback_failed: 'Reproducción fallida',
       new_episode: 'Nuevos episodios',
+      recording_scheduled: 'Grabación programada',
+      recording_cancelled: 'Grabación programada cancelada',
       recording_finished: 'Grabación finalizada',
       recording_failed: 'Grabación fallida',
       health_problem: 'Problema del sistema detectado',
@@ -128,6 +130,10 @@ const notifications: typeof en = {
         'Una reproducción no pudo empezar o se cortó: ninguna versión se reproduce en la aplicación, un límite la rechazó o su flujo falló. Una vez por hora por usuario y título, con la aplicación y el motivo.',
       new_episode:
         'Se ha publicado un episodio de una serie vista o marcada como favorita: una vez por episodio, nunca para los ya publicados.',
+      recording_scheduled:
+        'Se ha programado una grabación de Televisión en vivo, de un programa o de una serie, con su canal y su hora de emisión. Los nuevos episodios de una grabación de serie se avisan a medida que los programa.',
+      recording_cancelled:
+        'Se ha cancelado una grabación de Televisión en vivo programada, de un programa o de una serie: por alguien, o porque su usuario fue eliminado o la fuente de su canal quitada.',
       recording_finished:
         'Ha terminado una grabación de Televisión en vivo, completa o con una parte ausente.',
       recording_failed: 'Una grabación de Televisión en vivo no ha grabado nada.',

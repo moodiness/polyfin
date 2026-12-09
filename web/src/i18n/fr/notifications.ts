@@ -99,6 +99,8 @@ const notifications: typeof en = {
       server_crashed: 'Plantage du serveur',
       playback_failed: 'Échec d’une lecture',
       new_episode: 'Nouveaux épisodes',
+      recording_scheduled: 'Enregistrement programmé',
+      recording_cancelled: 'Enregistrement programmé annulé',
       recording_finished: 'Enregistrement terminé',
       recording_failed: 'Échec d’un enregistrement',
       health_problem: 'Problème détecté',
@@ -128,6 +130,10 @@ const notifications: typeof en = {
         'Une lecture n’a pas pu commencer ou s’est interrompue\u202f: aucune version ne se lit sur l’appli, une limite l’a refusée, ou son flux a échoué. Une fois par heure par utilisateur et par titre, avec l’appli et la raison.',
       new_episode:
         'Un épisode d’une série regardée ou mise en favori est sorti\u202f: une fois par épisode, jamais pour ceux déjà sortis.',
+      recording_scheduled:
+        'Un enregistrement de TV en direct a été programmé, d’une émission ou d’une série, avec sa chaîne et son heure de diffusion. Les nouveaux épisodes d’un enregistrement de série sont signalés à mesure qu’il les programme.',
+      recording_cancelled:
+        'Un enregistrement de TV en direct programmé, d’une émission ou d’une série, a été annulé\u202f: par quelqu’un, ou parce que son utilisateur a été supprimé ou la source de sa chaîne retirée.',
       recording_finished:
         'Un enregistrement de TV en direct est terminé, entier ou avec une partie manquante.',
       recording_failed: 'Un enregistrement de TV en direct n’a rien enregistré.',

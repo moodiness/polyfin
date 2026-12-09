@@ -97,6 +97,8 @@ const notifications: typeof en = {
       server_crashed: 'Server abgestürzt',
       playback_failed: 'Wiedergabe fehlgeschlagen',
       new_episode: 'Neue Folgen',
+      recording_scheduled: 'Aufnahme geplant',
+      recording_cancelled: 'Geplante Aufnahme abgebrochen',
       recording_finished: 'Aufnahme beendet',
       recording_failed: 'Aufnahme fehlgeschlagen',
       health_problem: 'Problem mit dem Systemzustand gefunden',
@@ -126,6 +128,10 @@ const notifications: typeof en = {
         'Eine Wiedergabe konnte nicht starten oder brach ab: Keine Version läuft in der App, ein Limit hat sie abgelehnt, oder ihr Stream ist ausgefallen. Einmal pro Stunde je Benutzer und Titel, mit App und Grund.',
       new_episode:
         'Eine Folge einer gesehenen oder als Favorit markierten Serie ist erschienen: einmal pro Folge, nie für bereits erschienene.',
+      recording_scheduled:
+        'Eine Live-TV-Aufnahme wurde geplant, einer Sendung oder einer Serie, mit Kanal und Sendezeit. Neue Folgen einer Serienaufnahme werden gemeldet, sobald sie sie plant.',
+      recording_cancelled:
+        'Eine geplante Live-TV-Aufnahme, einer Sendung oder einer Serie, wurde abgebrochen: von jemandem, oder weil ihr Benutzer gelöscht oder die Quelle ihres Kanals entfernt wurde.',
       recording_finished: 'Eine Live-TV-Aufnahme ist beendet, vollständig oder mit fehlendem Teil.',
       recording_failed: 'Eine Live-TV-Aufnahme hat nichts aufgenommen.',
       health_problem:

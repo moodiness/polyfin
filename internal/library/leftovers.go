@@ -105,10 +105,44 @@ func (s *Service) CleanRemoved(ctx context.Context, tx pgx.Tx, addon addons.Addo
 	if err != nil {
 		return nil, err
 	}
-	if _, err := cleanLeftovers(ctx, tx, l); err != nil {
+	_, removed, err := cleanLeftovers(ctx, tx, l)
+	if err != nil {
 		return nil, err
 	}
-	return func() { s.forgetLeftovers(context.WithoutCancel(ctx), l, addon.ID) }, nil
+	return func() {
+		ctx := context.WithoutCancel(ctx)
+		s.forgetLeftovers(ctx, l, addon.ID)
+		s.tellRemoved(ctx, removed)
+	}, nil
+}
+
+// RemovedTimer is a timer, or a series timer when Series is set, that a
+// cleanup deleted with the channel it records on, or with the series
+// timer it belongs to, deleted with its own channel: its identifier, its
+// user's and its channel's; its series timer's and its programme's, nil
+// for none; its name and when its programme airs, for a series timer the
+// one it was made from; and, for a timer, whether it was made or kept by
+// hand rather than by its series timer.
+type RemovedTimer struct {
+	ID, User, Channel    accounts.ID
+	SeriesTimer, Program *accounts.ID
+	Name                 string
+	Start, End           time.Time
+	Manual, Series       bool
+}
+
+// OnTimersRemoved has removed told of the timers and series timers each
+// cleanup deletes, all at once, once the cleanup is stored. It must be
+// set before any cleanup, and removed must not block.
+func (s *Service) OnTimersRemoved(removed func(context.Context, []RemovedTimer)) {
+	s.timersRemoved = removed
+}
+
+// tellRemoved tells the timers removed, if any, as OnTimersRemoved asked.
+func (s *Service) tellRemoved(ctx context.Context, removed []RemovedTimer) {
+	if s.timersRemoved != nil && len(removed) > 0 {
+		s.timersRemoved(ctx, removed)
+	}
 }
 
 // addonLeftovers finds what addon, removed in tx, left: the items of the
@@ -168,12 +202,13 @@ func liveLibraryKey(addon addons.Addon, catalog stremio.Catalog) string {
 // ErrSourcesChanged, for the next run.
 func (s *Service) CleanUpRemoved(ctx context.Context) (Cleaned, error) {
 	for attempt := 1; ; attempt++ {
-		l, cleaned, err := s.cleanUpRemovedOnce(ctx)
+		l, cleaned, removed, err := s.cleanUpRemovedOnce(ctx)
 		switch {
 		case err == nil:
 			if cleaned.Any() {
 				s.forgetLeftovers(ctx, l)
 			}
+			s.tellRemoved(ctx, removed)
 			return cleaned, nil
 		case !conflicted(err):
 			return Cleaned{}, err
@@ -192,10 +227,11 @@ func (s *Service) CleanUpRemoved(ctx context.Context) (Cleaned, error) {
 }
 
 // cleanUpRemovedOnce is an attempt of CleanUpRemoved, in a transaction of
-// its own.
-func (s *Service) cleanUpRemovedOnce(ctx context.Context) (leftovers, Cleaned, error) {
+// its own. It returns the timers it deleted too.
+func (s *Service) cleanUpRemovedOnce(ctx context.Context) (leftovers, Cleaned, []RemovedTimer, error) {
 	var l leftovers
 	var cleaned Cleaned
+	var removed []RemovedTimer
 	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
 		live, err := s.addons.Installed(ctx, tx)
 		if err != nil {
@@ -204,10 +240,10 @@ func (s *Service) cleanUpRemovedOnce(ctx context.Context) (leftovers, Cleaned, e
 		if l, err = goneLeftovers(ctx, tx, live); err != nil {
 			return err
 		}
-		cleaned, err = cleanLeftovers(ctx, tx, l)
+		cleaned, removed, err = cleanLeftovers(ctx, tx, l)
 		return err
 	})
-	return l, cleaned, err
+	return l, cleaned, removed, err
 }
 
 // conflicted reports whether err is a serialization failure or a deadlock,
@@ -483,11 +519,12 @@ func recordedChannels(ctx context.Context, tx pgx.Tx) ([]recordedChannel, error)
 // items; then the titles its catalogs listed first are released and its
 // items deleted. The rows each statement changes are locked in the order
 // of their identifiers, as saves lock items (see inLockOrder), so that
-// none deadlocks with a listing.
-func cleanLeftovers(ctx context.Context, tx pgx.Tx, l leftovers) (Cleaned, error) {
+// none deadlocks with a listing. It returns the timers and series timers
+// it deleted.
+func cleanLeftovers(ctx context.Context, tx pgx.Tx, l leftovers) (Cleaned, []RemovedTimer, error) {
 	var cleaned Cleaned
 	if len(l.addons) == 0 && len(l.catalogs) == 0 {
-		return cleaned, nil
+		return cleaned, nil, nil
 	}
 	addonHexes := make([]string, 0, len(l.addons))
 	addonJSON := make([]string, 0, len(l.addons))
@@ -495,7 +532,7 @@ func cleanLeftovers(ctx context.Context, tx pgx.Tx, l leftovers) (Cleaned, error
 		addonHexes = append(addonHexes, id.String())
 		encoded, err := json.Marshal(id)
 		if err != nil {
-			return cleaned, err
+			return cleaned, nil, err
 		}
 		addonJSON = append(addonJSON, string(encoded))
 	}
@@ -507,7 +544,7 @@ func cleanLeftovers(ctx context.Context, tx pgx.Tx, l leftovers) (Cleaned, error
 	for _, c := range l.catalogs {
 		encoded, err := json.Marshal(c.addon)
 		if err != nil {
-			return cleaned, err
+			return cleaned, nil, err
 		}
 		droppedAddons, droppedJSON = append(droppedAddons, c.addon.String()), append(droppedJSON, string(encoded))
 		droppedTypes, droppedIDs = append(droppedTypes, c.catalogType), append(droppedIDs, c.catalogID)
@@ -520,6 +557,11 @@ func cleanLeftovers(ctx context.Context, tx pgx.Tx, l leftovers) (Cleaned, error
 		viewHexes = append(viewHexes, id.String())
 	}
 
+	removed, err := deleteTimers(ctx, tx, l.channels)
+	if err != nil {
+		return cleaned, nil, err
+	}
+	cleaned.Rows += int64(len(removed))
 	exec := func(counted *int64, query string, args ...any) error {
 		tag, err := tx.Exec(ctx, query, args...)
 		if err == nil {
@@ -532,13 +574,8 @@ func cleanLeftovers(ctx context.Context, tx pgx.Tx, l leftovers) (Cleaned, error
 		query   string
 		args    []any
 	}{
-		// Timers yet to record, series recordings and series reminders on
-		// its channels; recordings stay. A series recording on any channel
-		// goes on.
-		{&cleaned.Rows, `DELETE FROM live_timers WHERE id IN (SELECT id FROM live_timers
-			WHERE channel_id = ANY($1) AND status = 'New' ORDER BY id FOR UPDATE)`, []any{l.channels}},
-		{&cleaned.Rows, `DELETE FROM live_series_timers WHERE id IN (SELECT id FROM live_series_timers
-			WHERE channel_id = ANY($1) AND NOT record_any_channel ORDER BY id FOR UPDATE)`, []any{l.channels}},
+		// Series reminders on its channels, after its timers (see
+		// deleteTimers).
 		{&cleaned.Rows, `DELETE FROM programme_series_reminders WHERE id IN (SELECT id FROM programme_series_reminders
 			WHERE channel_id = ANY($1) ORDER BY id FOR UPDATE)`, []any{l.channels}},
 		// What names its libraries, collections and catalogs. A catalog
@@ -588,12 +625,12 @@ func cleanLeftovers(ctx context.Context, tx pgx.Tx, l leftovers) (Cleaned, error
 	}
 	for _, s := range statements {
 		if err := exec(s.counted, s.query, s.args...); err != nil {
-			return cleaned, err
+			return cleaned, nil, err
 		}
 	}
 	rules, err := pruneChannelRules(ctx, tx, addonHexes, droppedGroups, l.channelIDs)
 	if err != nil {
-		return cleaned, err
+		return cleaned, nil, err
 	}
 	cleaned.Rows += rules
 
@@ -604,7 +641,7 @@ func cleanLeftovers(ctx context.Context, tx pgx.Tx, l leftovers) (Cleaned, error
 		for _, kind := range iptvKinds {
 			found, err := keyedItems(ctx, tx, kind+"|"+iptv.IDPrefix+hexID+":")
 			if err != nil {
-				return cleaned, err
+				return cleaned, nil, err
 			}
 			for _, item := range found {
 				iptvItems = append(iptvItems, item.id)
@@ -621,13 +658,52 @@ func cleanLeftovers(ctx context.Context, tx pgx.Tx, l leftovers) (Cleaned, error
 			OR (data->'addon', data->>'catalogType', data->>'catalogId') IN (SELECT a::jsonb, t, c FROM unnest($4::text[], $5::text[], $6::text[]) d(a, t, c)))
 			ORDER BY id FOR UPDATE))`,
 		releasedKinds, iptvItems, addonJSON, droppedJSON, droppedTypes, droppedIDs); err != nil {
-		return cleaned, err
+		return cleaned, nil, err
 	}
 	if err := exec(&cleaned.Items, `DELETE FROM items WHERE id = ANY(ARRAY(SELECT id FROM items WHERE id = ANY($1) ORDER BY id FOR UPDATE))`,
 		slices.Concat(views, l.channels, iptvItems)); err != nil {
-		return cleaned, err
+		return cleaned, nil, err
 	}
-	return cleaned, nil
+	return cleaned, removed, nil
+}
+
+// deleteTimers deletes, in tx, the timers yet to record and the series
+// timers on channels, with the series timers' timers on any channel, and
+// returns them; recordings stay, and a series timer on any channel goes
+// on.
+func deleteTimers(ctx context.Context, tx pgx.Tx, channels []accounts.ID) ([]RemovedTimer, error) {
+	var removed []RemovedTimer
+	for _, query := range []string{
+		`DELETE FROM live_timers WHERE id IN (SELECT id FROM live_timers
+			WHERE channel_id = ANY($1) AND status = 'New' ORDER BY id FOR UPDATE)
+		RETURNING id, user_id, channel_id, series_timer_id, program_id, name, start_at, end_at, is_manual, false`,
+		// The timers of the series timers deleted, which would go with
+		// them, on other channels too: those yet to record or recording
+		// are returned.
+		`WITH gone AS (DELETE FROM live_timers WHERE id IN (SELECT id FROM live_timers WHERE series_timer_id IN (
+				SELECT id FROM live_series_timers WHERE channel_id = ANY($1) AND NOT record_any_channel) ORDER BY id FOR UPDATE)
+			RETURNING *)
+		SELECT id, user_id, channel_id, series_timer_id, program_id, name, start_at, end_at, is_manual, false FROM gone
+		WHERE status IN ('New', 'InProgress')`,
+		`DELETE FROM live_series_timers WHERE id IN (SELECT id FROM live_series_timers
+			WHERE channel_id = ANY($1) AND NOT record_any_channel ORDER BY id FOR UPDATE)
+		RETURNING id, user_id, channel_id, NULL::uuid, program_id, name, start_at, end_at, true, true`,
+	} {
+		rows, err := tx.Query(ctx, query, channels)
+		if err != nil {
+			return nil, err
+		}
+		deleted, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (RemovedTimer, error) {
+			var r RemovedTimer
+			err := row.Scan(&r.ID, &r.User, &r.Channel, &r.SeriesTimer, &r.Program, &r.Name, &r.Start, &r.End, &r.Manual, &r.Series)
+			return r, err
+		})
+		if err != nil {
+			return nil, err
+		}
+		removed = append(removed, deleted...)
+	}
+	return removed, nil
 }
 
 // viewLists are the lists of view identifiers of a Jellyfin app's user
@@ -741,7 +817,9 @@ func (s *Service) forgetLeftovers(ctx context.Context, l leftovers, removed ...a
 // RemovalLoss counts what removing a source loses, that adding it again
 // does not bring back: the home rows on its catalogs and collections, its
 // libraries with their settings, the users who have one of them hidden,
-// and the recordings scheduled on its channels.
+// and the recordings scheduled on its channels: their timers and series
+// timers, with the series timers' timers on other channels (see
+// deleteTimers).
 type RemovalLoss struct {
 	HomeRows        int
 	Libraries       int
@@ -770,7 +848,9 @@ func (s *Service) RemovalLoss(ctx context.Context, scope addons.Scope, id accoun
 				(SELECT count(*) FROM home_rows WHERE addon_id = $1 OR kind = 'collection' AND collection_id = ANY($2)),
 				(SELECT count(*) FROM libraries WHERE addon_id = $1),
 				(SELECT count(*) FROM users WHERE hidden_libraries && $3),
-				(SELECT count(*) FROM live_timers WHERE channel_id = ANY($4) AND status = 'New')
+				(SELECT count(*) FROM live_timers WHERE channel_id = ANY($4) AND status = 'New'
+					OR status IN ('New', 'InProgress') AND series_timer_id IN (SELECT id FROM live_series_timers
+						WHERE channel_id = ANY($4) AND NOT record_any_channel))
 					+ (SELECT count(*) FROM live_series_timers WHERE channel_id = ANY($4) AND NOT record_any_channel)`,
 			id, l.collections, l.libraries, l.channels).Scan(&loss.HomeRows, &loss.Libraries, &loss.HiddenLibraries, &loss.Recordings)
 	})

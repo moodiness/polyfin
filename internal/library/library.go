@@ -89,6 +89,9 @@ type Service struct {
 	logger   *slog.Logger
 	now      func() time.Time
 	settings func() accounts.Settings
+	// timersRemoved is told of the timers cleanups delete (see
+	// OnTimersRemoved).
+	timersRemoved func(context.Context, []RemovedTimer)
 	// xtream remembers the numbers Xtream apps name items by (see
 	// XtreamNumbers).
 	xtream xtreamNumbers

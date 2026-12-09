@@ -44,11 +44,15 @@ type Event struct {
 	// One of these is set, by Type.
 	Episode   *EpisodeJSON   `json:"episode,omitempty"`
 	Recording *RecordingJSON `json:"recording,omitempty"`
-	Problem   *ProblemJSON   `json:"problem,omitempty"`
-	Invite    *InviteJSON    `json:"invite,omitempty"`
-	Playback  *PlaybackJSON  `json:"playback,omitempty"`
-	Release   *ReleaseJSON   `json:"release,omitempty"`
-	Summary   *SummaryJSON   `json:"summary,omitempty"`
+	// Timer is the recording a recording_scheduled or recording_cancelled
+	// event tells of; Timers are those a summary of many tells of.
+	Timer    *TimerJSON    `json:"timer,omitempty"`
+	Timers   []TimerJSON   `json:"timers,omitempty"`
+	Problem  *ProblemJSON  `json:"problem,omitempty"`
+	Invite   *InviteJSON   `json:"invite,omitempty"`
+	Playback *PlaybackJSON `json:"playback,omitempty"`
+	Release  *ReleaseJSON  `json:"release,omitempty"`
+	Summary  *SummaryJSON  `json:"summary,omitempty"`
 	// Connection is the connection a connection_stopped event tells of.
 	Connection *ConnectionJSON `json:"connection,omitempty"`
 	SignIn     *SignInJSON     `json:"signIn,omitempty"`
@@ -287,7 +291,7 @@ func (s *Service) recordingEvent(ended recordings.Ended, user *accounts.User, ch
 		kind = RecordingFailed
 	}
 	ev := s.newEvent(kind)
-	who := s.phrase(i18n.Text{"a deleted user", "un utilisateur supprimé", "einen gelöschten Benutzer", "un usuario eliminado", "un utente eliminato", "um usuário excluído"})
+	who := s.phrase(deletedUser)
 	if user != nil {
 		ev.User = &UserJSON{ID: user.ID.String(), Name: user.Name}
 		who = user.Name

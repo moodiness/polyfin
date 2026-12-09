@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -736,5 +737,122 @@ func TestXMLTVProgrammesAreScheduled(t *testing.T) {
 		if p.Id == shows[1].Id && (p.TimerId != "" || p.SeriesTimerId == "") || p.Id == shows[2].Id && p.TimerId == "" {
 			t.Errorf("a guide programme of the series: %+v", p)
 		}
+	}
+}
+
+// Scheduling and cancelling a programme's timer or a series timer is told
+// to TimerChanged, with who did it, and a cancellation is kept in the
+// activity log.
+func TestSchedulingAndCancellingRecordingsAreTold(t *testing.T) {
+	t.Parallel()
+	addon := newTVAddon(t, true, "")
+	s, _ := recordingServer(t, "ffprobe-not-installed", t.TempDir())
+	token, member := recordingMember(t, s, addon.url, true)
+	var mu sync.Mutex
+	var told []recordings.Change
+	// Set before any request: the handler reads it as timers change.
+	s.handler.TimerChanged = func(_ context.Context, change recordings.Change) {
+		mu.Lock()
+		defer mu.Unlock()
+		told = append(told, change)
+	}
+	last := func(want int) recordings.Change {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if len(told) != want {
+			t.Fatalf("%d changes told, want %d: %+v", len(told), want, told)
+		}
+		return told[want-1]
+	}
+	next := guidePrograms(t, s, token)["Next"]
+	defaults := timerDefaults(t, s, token, next.Id)
+
+	if status, body := s.call(http.MethodPost, "/LiveTv/Timers", app("tv", token), defaults); status != http.StatusNoContent {
+		t.Fatalf("a timer made: %d %s", status, body)
+	}
+	var timers struct{ Items []TimerInfoDto }
+	if status := s.get(t, "/LiveTv/Timers", token, &timers); status != http.StatusOK || len(timers.Items) != 1 {
+		t.Fatalf("timers: %d %+v", status, timers.Items)
+	}
+	id := timers.Items[0].Id
+	made := last(1)
+	if made.Timer == nil || made.Series != nil || made.Timer.ID.String() != id || made.Timer.Name != "Next" ||
+		made.Timer.User != member.ID || made.By == nil || *made.By != member.ID || made.Cancelled {
+		t.Errorf("a timer made: %+v", made)
+	}
+	if status, _ := s.call(http.MethodDelete, "/LiveTv/Timers/"+id, app("tv", token), nil); status != http.StatusNoContent {
+		t.Fatalf("a timer cancelled: %d", status)
+	}
+	if cancelled := last(2); cancelled.Timer == nil || cancelled.Timer.ID.String() != id || cancelled.By == nil ||
+		*cancelled.By != member.ID || !cancelled.Cancelled {
+		t.Errorf("a timer cancelled: %+v", cancelled)
+	}
+	if page, err := s.activity.Entries(t.Context(), activity.Query{}); err != nil ||
+		!slices.ContainsFunc(page.Entries, func(e activity.Entry) bool {
+			return e.Type == "RecordingCancelled" && strings.Contains(e.Name, "Next") && e.UserID != nil && *e.UserID == member.ID
+		}) {
+		t.Errorf("activity after a timer was cancelled: %+v %v", page.Entries, err)
+	}
+	// Cancelling a timer there is none of tells nothing.
+	if status, _ := s.call(http.MethodDelete, "/LiveTv/Timers/"+id, app("tv", token), nil); status != http.StatusNotFound {
+		t.Errorf("a timer cancelled twice: %d", status)
+	}
+	last(2)
+
+	if status, body := s.call(http.MethodPost, "/LiveTv/SeriesTimers", app("tv", token), defaults); status != http.StatusNoContent {
+		t.Fatalf("a series timer made: %d %s", status, body)
+	}
+	series := last(3)
+	if series.Series == nil || series.Timer != nil || series.Series.Name != "Next" || series.By == nil || *series.By != member.ID ||
+		series.Cancelled {
+		t.Fatalf("a series timer made: %+v", series)
+	}
+	if status, _ := s.call(http.MethodDelete, "/LiveTv/SeriesTimers/"+series.Series.ID.String(), app("tv", token), nil); status != http.StatusNoContent {
+		t.Fatalf("a series timer cancelled: %d", status)
+	}
+	if cancelled := last(4); cancelled.Series == nil || cancelled.Series.ID != series.Series.ID || !cancelled.Cancelled {
+		t.Errorf("a series timer cancelled: %+v", cancelled)
+	}
+}
+
+// A timer of a series timer, kept once cancelled, is told cancelled and
+// kept in the activity log once, whatever the cancellations after.
+func TestATimerCancelledTwiceIsToldOnce(t *testing.T) {
+	t.Parallel()
+	addon := newTVAddon(t, true, "")
+	s, _ := recordingServer(t, "ffprobe-not-installed", t.TempDir())
+	token, _ := recordingMember(t, s, addon.url, true)
+	var mu sync.Mutex
+	var cancelled int
+	// Set before any request: the handler reads it as timers change.
+	s.handler.TimerChanged = func(_ context.Context, change recordings.Change) {
+		mu.Lock()
+		defer mu.Unlock()
+		if change.Cancelled {
+			cancelled++
+		}
+	}
+	next := guidePrograms(t, s, token)["Next"]
+	if status, body := s.call(http.MethodPost, "/LiveTv/SeriesTimers", app("tv", token), timerDefaults(t, s, token, next.Id)); status != http.StatusNoContent {
+		t.Fatalf("a series timer made: %d %s", status, body)
+	}
+	var timers struct{ Items []TimerInfoDto }
+	if status := s.get(t, "/LiveTv/Timers", token, &timers); status != http.StatusOK || len(timers.Items) != 1 {
+		t.Fatalf("timers: %d %+v", status, timers.Items)
+	}
+	for range 2 {
+		if status, _ := s.call(http.MethodDelete, "/LiveTv/Timers/"+timers.Items[0].Id, app("tv", token), nil); status != http.StatusNoContent {
+			t.Fatalf("a timer cancelled: %d", status)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if cancelled != 1 {
+		t.Errorf("%d cancellations told", cancelled)
+	}
+	page, err := s.activity.Entries(t.Context(), activity.Query{})
+	if n := len(slices.DeleteFunc(page.Entries, func(e activity.Entry) bool { return e.Type != "RecordingCancelled" })); err != nil || n != 1 {
+		t.Errorf("%d cancellations in the activity log: %v", n, err)
 	}
 }

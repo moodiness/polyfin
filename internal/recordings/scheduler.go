@@ -93,6 +93,13 @@ type Config struct {
 	// Ended is told of each recording that ended, finished or failed; nil
 	// tells no one. It must not block.
 	Ended func(context.Context, Ended)
+	// Changed is told of the recordings scheduled or cancelled without a
+	// user's request, all those of one event at once: the timers a series
+	// timer makes by itself from the guide once it was made, and the
+	// timers and series timers that go with a deleted user (see Leaving)
+	// or a removed channel (see ChannelsRemoved). nil tells no one. It
+	// must not block.
+	Changed func(context.Context, []Change)
 	// Converter and Prober convert finished recordings to HEVC as the
 	// settings ask (see RunConversions); nil converts none. InUse reports
 	// whether someone plays a recording now, which waits to be replaced
@@ -118,6 +125,28 @@ type Ended struct {
 	NoTuner    bool
 }
 
+// Change is a recording scheduled or cancelled, before or while it
+// records: a programme's Timer or a Series timer, one of them set. By is
+// the user who scheduled or cancelled it, nil for a timer its series timer
+// made by itself and for one that went without a user's request, which
+// Reason then tells.
+type Change struct {
+	Timer     *Timer
+	Series    *SeriesTimer
+	By        *accounts.ID
+	Cancelled bool
+	Reason    string
+}
+
+// The reasons a recording is cancelled without a user's request (see
+// Change).
+const (
+	// ReasonUserDeleted: the user who scheduled it was deleted.
+	ReasonUserDeleted = "user_deleted"
+	// ReasonChannelRemoved: the source of its channel was removed.
+	ReasonChannelRemoved = "channel_removed"
+)
+
 // Service keeps timers, series timers and recordings, and records.
 type Service struct {
 	db       *pgxpool.Pool
@@ -129,6 +158,7 @@ type Service struct {
 	retry    time.Duration
 	now      func() time.Time
 	ended    func(context.Context, Ended)
+	changed  func(context.Context, []Change)
 
 	// converter, prober and inUse convert recordings to HEVC (see
 	// ConvertNext), within the space free gives, convertWake wakes them,
@@ -178,7 +208,8 @@ var errStopped = errors.New("the recording was stopped")
 // New returns the recordings service.
 func New(c Config) *Service {
 	s := &Service{db: c.DB, folder: c.Folder, guide: c.Guide, recorder: c.Recorder, users: c.Users, logger: c.Logger,
-		retry: retryDelay, now: time.Now, ended: c.Ended, wake: make(chan struct{}, 1), active: map[accounts.ID]*active{}, skipped: map[accounts.ID]bool{},
+		retry: retryDelay, now: time.Now, ended: c.Ended, changed: c.Changed, wake: make(chan struct{}, 1), active: map[accounts.ID]*active{},
+		skipped:   map[accounts.ID]bool{},
 		converter: c.Converter, prober: c.Prober, inUse: c.InUse, free: freeSpace, convertWake: make(chan struct{}, 1)}
 	if s.folder == nil {
 		s.folder = func() string { return "" }
@@ -572,7 +603,7 @@ func (s *Service) remember(ctx context.Context, recording, series accounts.ID) {
 		return
 	}
 	if st, err := s.SeriesTimer(ctx, series); err == nil && st.RecordNewOnly {
-		s.refreshSeries(ctx, st)
+		s.refreshSeries(ctx, st, true)
 	}
 }
 
@@ -663,15 +694,16 @@ func (s *Service) RefreshSeriesTimers(ctx context.Context) error {
 		return err
 	}
 	for _, st := range series {
-		s.refreshSeries(ctx, st)
+		s.refreshSeries(ctx, st, true)
 	}
 	return ctx.Err()
 }
 
 // refreshSeries makes timers for the upcoming programmes st records, read
 // from the guide of the user who made it, and deletes those it made for
-// programmes it no longer records.
-func (s *Service) refreshSeries(ctx context.Context, st SeriesTimer) {
+// programmes it no longer records. With tell, the timers it made are told
+// to Changed, at once.
+func (s *Service) refreshSeries(ctx context.Context, st SeriesTimer, tell bool) {
 	user, err := s.users.User(ctx, st.User)
 	if err != nil || user.Refused(s.now()) || !user.LiveTv {
 		return
@@ -698,20 +730,34 @@ func (s *Service) refreshSeries(ctx context.Context, st SeriesTimer) {
 		}
 	}
 	matched := []accounts.ID{}
+	var made []Change
+	defer func() {
+		if tell && s.changed != nil && len(made) > 0 {
+			s.changed(ctx, made)
+		}
+	}()
 	country := s.users.Settings().RatingCountry
 	for _, item := range programs {
 		if !Matches(st, item, recorded, now) || !Allows(user, country, programKind, item.ParentalRating(), item.Genres) {
 			continue
 		}
 		p := ProgrammeOf(item)
-		_, err := s.db.Exec(ctx, `INSERT INTO live_timers (user_id, series_timer_id, channel_id, program_id, name, overview, genres, rating,
-				image, start_at, end_at, season, episode, episode_title, pre_padding, post_padding, keep_until, priority, is_manual)
+		// A timer the programme had already, of the series timer or made
+		// by hand, is not made: the statement returns no row for it.
+		t, err := scanTimer(s.db.QueryRow(ctx, `WITH made AS (INSERT INTO live_timers (user_id, series_timer_id, channel_id, program_id, name,
+				overview, genres, rating, image, start_at, end_at, season, episode, episode_title, pre_padding, post_padding, keep_until,
+				priority, is_manual)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, false)
 			ON CONFLICT (program_id) DO UPDATE SET series_timer_id = excluded.series_timer_id
-				WHERE live_timers.series_timer_id IS NULL`,
+				WHERE live_timers.series_timer_id IS NULL
+			RETURNING *, xmax = 0 AS inserted)
+			SELECT `+timerColumns+` FROM made WHERE inserted`,
 			st.User, st.ID, p.Channel, p.Program, p.Name, p.Overview, nonNil(p.Genres), p.Rating, p.Image, p.Start, p.End,
-			p.Season, p.Episode, p.EpisodeTitle, st.PrePadding, st.PostPadding, st.KeepUntil, st.Priority)
-		if err != nil {
+			p.Season, p.Episode, p.EpisodeTitle, st.PrePadding, st.PostPadding, st.KeepUntil, st.Priority))
+		switch {
+		case err == nil:
+			made = append(made, Change{Timer: &t})
+		case !errors.Is(err, ErrNotFound):
 			s.logger.Warn("A series timer's timer could not be made", "error", err)
 			return
 		}

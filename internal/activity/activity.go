@@ -628,6 +628,7 @@ var phrases = map[string]i18n.Text{
 
 	// Recordings.
 	"recordingScheduled": {"%s scheduled the recording of %s", "%s a programmé l’enregistrement de %s", "%s hat die Aufnahme von %s geplant", "%s ha programado la grabación de %s", "%s ha pianificato la registrazione di %s", "%s agendou a gravação de %s"},
+	"recordingCancelled": {"%s cancelled the recording of %s", "%s a annulé l’enregistrement de %s", "%s hat die Aufnahme von %s abgebrochen", "%s ha cancelado la grabación de %s", "%s ha annullato la registrazione di %s", "%s cancelou a gravação de %s"},
 	"recordingDeleted":   {"%s deleted the recording of %s", "%s a supprimé l’enregistrement de %s", "%s hat die Aufnahme von %s gelöscht", "%s ha borrado la grabación de %s", "%s ha eliminato la registrazione di %s", "%s excluiu a gravação de %s"},
 	"playlistImported": {"%s imported the playlist %s (%d songs)", "%s a importé la playlist %s (%d chansons)",
 		"%s hat die Playlist %s importiert (%d Titel)", "%s ha importado la lista %s (%d canciones)", "%s ha importato la playlist %s (%d brani)",
@@ -1167,6 +1168,12 @@ func owner(by accounts.User, shared bool) *accounts.ID {
 // one programme or a series.
 func (s *Store) RecordingScheduled(ctx context.Context, user accounts.User, title string) {
 	s.record(ctx, Entry{name: say("recordingScheduled", words(user.Name), words(title)), Type: "RecordingScheduled", UserID: &user.ID})
+}
+
+// RecordingCancelled records that user cancelled the scheduled recording of
+// title, one programme or a series.
+func (s *Store) RecordingCancelled(ctx context.Context, user accounts.User, title string) {
+	s.record(ctx, Entry{name: say("recordingCancelled", words(user.Name), words(title)), Type: "RecordingCancelled", UserID: &user.ID})
 }
 
 // RecordingDeleted records that user deleted the recording of title.
