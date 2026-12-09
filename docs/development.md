@@ -438,34 +438,45 @@ jellyfin-web and the fonts come from the Docker image's stages, through `files.s
 
 ### The release signing key
 
-The release workflow signs each release's manifest with the private key in the secret `POLYFIN_RELEASE_SIGNING_KEY`, kept in the repository's environment `release`.
+The release workflow signs each release's manifest twice, with two private keys kept as secrets of the repository's environment `release`:
 
-- **Renewal:** `.github/workflows/desktop-manifests.yml` renews the manifests of the 10 latest releases every Monday with that key, each only once its signature checks.
+| Secret | Kind of key | Public keys the app carries |
+| --- | --- | --- |
+| `POLYFIN_RELEASE_SIGNING_KEY` | ed25519 | `releaseKeys`, in `internal/desktop/update/manifest.go` |
+| `POLYFIN_RELEASE_MLDSA_KEY` | ML-DSA-87, a post-quantum signature | `releaseMLDSAKeys`, in `internal/desktop/update/mldsakeys.go` |
+
+The app installs an update only when both signatures check, each against one of the two public keys of its kind it carries: the signing key and a spare. Installed versions released before the ML-DSA signature check the ed25519 signature alone, so the ed25519 key keeps guarding them.
+
+- **Renewal:** `.github/workflows/desktop-manifests.yml` renews the manifests of the 10 latest releases every Monday, each signed as it was and only once its signatures check. A manifest signed both ways is renewed with both keys. A manifest made before the ML-DSA signature is renewed with the ed25519 key alone, as the apps of its time read it: the renewal never adds an ML-DSA signature, which only the release workflow makes, for the manifest it builds.
 - **Tool:** both workflows use `cmd/polyfin-release-sign`.
-- **Public keys:** the app carries the two public keys of `releaseKeys`, in `internal/desktop/update/manifest.go`.
-- **Environment:** three jobs read the key, and each names the environment `release`: the release's `Check the release signing key`, which runs nothing else, its job that signs the manifest, and the renewal. The environment accepts the tags `v*` and the branch `main` only, so a job that does not name it, or a run of another branch, never gets the key.
+- **Environment:** three jobs read the keys, and each names the environment `release`: the release's `Check the release signing key`, which runs nothing else, its job that signs the manifest, and the renewal. The environment accepts the tags `v*` and the branch `main` only, so a job that does not name it, or a run of another branch, never gets the keys.
 
-A release stops at its job `Check the release signing key` while the secret is missing, or while its public key is not one the app carries. The packages it would publish could never be installed by an update.
+A release stops at its job `Check the release signing key` while either secret is missing, or while either public key is not one the app carries. The packages it would publish could never be installed by an update.
 
-Once, on a computer you trust, before the first release with signed manifests:
+Once for each kind of key, on a computer you trust: for ed25519 before the first release with signed manifests, for ML-DSA-87 before the first release that checks ML-DSA signatures.
 
-1. Make two key pairs: `go run ./cmd/polyfin-release-sign keygen -out release.key`, then `go run ./cmd/polyfin-release-sign keygen -out spare.key`. Each writes its private key to the file, readable by you only, and prints its public key.
-2. Put both public keys in `releaseKeys`, separated by a comma, and commit them.
-3. Store the signing key as the environment's secret: `gh secret set POLYFIN_RELEASE_SIGNING_KEY --env release < release.key`, or paste the file's line under the repository's Settings › Environments › release. Then remove `release.key`, or keep it offline.
-4. Keep `spare.key` offline, never in the repository's secrets.
+1. In a folder only you can open, such as one made with `mkdir -m 700 ~/polyfin-keys && cd ~/polyfin-keys`, make two key pairs of that kind:
+   - ed25519: `go run ./cmd/polyfin-release-sign keygen -out release.key`, then `go run ./cmd/polyfin-release-sign keygen -out spare.key`;
+   - ML-DSA-87: `go run ./cmd/polyfin-release-sign keygen -mldsa -out release-mldsa.key`, then `go run ./cmd/polyfin-release-sign keygen -mldsa -out spare-mldsa.key`.
+
+   Each writes its private key to the file, readable by you only, and prints its public key.
+
+2. Put both public keys in `releaseKeys` for ed25519, or `releaseMLDSAKeys` for ML-DSA-87, separated by a comma, and commit them. An ML-DSA-87 public key is 3,456 characters long: `releaseMLDSAKeys` splits each over several lines of quoted text joined with `+`, with the comma between the two keys as a quoted line of its own.
+3. Store the signing key as the environment's secret: `gh secret set POLYFIN_RELEASE_SIGNING_KEY --env release < release.key`, or `gh secret set POLYFIN_RELEASE_MLDSA_KEY --env release < release-mldsa.key`. You can also paste the file's line under the repository's Settings › Environments › release. Then remove the file, or keep it offline.
+4. Keep the spare, `spare.key` or `spare-mldsa.key`, offline, never in the repository's secrets.
 
 `polyfin-release-sign` also checks keys and manifests:
 
-- `go run ./cmd/polyfin-release-sign key`, with the secret's value in `POLYFIN_RELEASE_SIGNING_KEY`, checks a key and prints its public key;
+- `go run ./cmd/polyfin-release-sign key`, with the secrets' values in `POLYFIN_RELEASE_SIGNING_KEY` and `POLYFIN_RELEASE_MLDSA_KEY`, checks both keys and prints their public keys;
 - `verify -in <manifest> [packages]` checks a manifest as the app does.
 
-To change the signing key, such as when it may have leaked:
+To change a signing key, such as when it may have leaked, for its kind:
 
-1. Store `spare.key` as the secret.
-2. Make a new spare with `keygen`.
-3. Put its public key in `releaseKeys`, in place of the old signing key's.
+1. Store its spare as its secret: `spare.key` as `POLYFIN_RELEASE_SIGNING_KEY`, or `spare-mldsa.key` as `POLYFIN_RELEASE_MLDSA_KEY`.
+2. Make a new spare with `keygen`, or `keygen -mldsa`.
+3. Put its public key in `releaseKeys` or `releaseMLDSAKeys`, in place of the old signing key's.
 4. Release.
 
-Apps of earlier releases accept the spare's signatures, as they carry its key. The new release no longer accepts the old key; apps that do not update meanwhile still accept it.
+The key of the other kind stays as it is. Apps of earlier releases accept the spare's signatures, as they carry its key. The new release no longer accepts the old key; apps that do not update meanwhile still accept it.
 
 GitHub stops the scheduled workflows of a repository without activity for 60 days. Run the `Polyfin Desktop manifests` workflow by hand then, before the manifests expire.

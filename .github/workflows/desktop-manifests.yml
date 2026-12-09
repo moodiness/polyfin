@@ -3,7 +3,9 @@ name: Polyfin Desktop manifests
 # Each release's signed manifest, which Polyfin Desktop checks before it
 # installs an update, expires 30 days after it was issued: every week this
 # renews the manifests of the latest releases, each only once its
-# signature checks against the keys the app carries (docs/desktop.md).
+# signatures check against the keys the app carries (docs/desktop.md),
+# and signs it again as it was: both ways, or with ed25519 alone for a
+# manifest made before the ML-DSA signature.
 on:
   schedule:
     - cron: "23 5 * * 1"
@@ -23,7 +25,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
-    # The environment that holds the release key (docs/development.md).
+    # The environment that holds the release keys (docs/development.md).
     environment: release
     steps:
       - name: Check out repository
@@ -39,6 +41,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           POLYFIN_RELEASE_SIGNING_KEY: ${{ secrets.POLYFIN_RELEASE_SIGNING_KEY }}
+          POLYFIN_RELEASE_MLDSA_KEY: ${{ secrets.POLYFIN_RELEASE_MLDSA_KEY }}
         run: |
           sign="$RUNNER_TEMP/polyfin-release-sign"
           go build -o "$sign" ./cmd/polyfin-release-sign

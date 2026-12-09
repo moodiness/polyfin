@@ -271,21 +271,23 @@ A request left by a crash carries another run's token, and installs nothing. A r
 
 ### Signed manifests
 
-Each release carries `polyfin-<version>.manifest.json`, signed with ed25519 by the release workflow. It lists:
+Each release carries `polyfin-<version>.manifest.json`, signed twice by the release workflow: with ed25519, and with ML-DSA-87, a signature made to withstand quantum computers. It lists:
 
 - each package of Polyfin Desktop, with its size and SHA-256;
 - the time it was issued;
 - the time it expires, 30 days later.
 
-The app carries two public keys: the one the workflow signs with, and a spare. The signing key can then change without a release that cannot install the next one.
+The app carries two public keys of each kind: the one the workflow signs with, and a spare. A signing key can then change without a release that cannot install the next one.
 
 The app installs a package only when:
 
-- a key it carries signed the manifest, and nothing in it changed since;
+- both signatures check, each made by a key of its kind that the app carries, and nothing in the manifest changed since;
 - the manifest is the release's own, and has not expired;
 - the manifest lists the package with the size and SHA-256 that GitHub gives for it, and the download matches them.
 
 This adds to GitHub's own checksum. Someone who could replace a package on GitHub, and its checksum with it, cannot sign a manifest that lists it.
+
+Versions of the app released before the ML-DSA signature check the ed25519 signature alone. They still install the releases that carry both.
 
 - **Renewal:** a workflow renews the manifests of the latest releases every week, so that a release stays installable while it is among the latest.
 - **Expired manifests:** they are refused, such as that of a release left behind. This also keeps an older manifest from being passed off again.
