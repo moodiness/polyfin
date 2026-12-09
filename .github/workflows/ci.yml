@@ -1085,39 +1085,12 @@ jobs:
         shell: bash
     steps: &desktop-steps
       - *checkout
-      - name: Find the Go toolchain go.mod asks for, on Windows on Arm
-        # The runner lacks it: setup-go downloaded it in 1 s, then took
-        # about 45 s to unzip its 15,600 files and copy them into the tool
-        # cache. That folder is cached under the version, and found there.
-        id: go-toolchain
-        if: runner.os == 'Windows' && runner.arch == 'ARM64'
-        run: |
-          # As setup-go reads go.mod: its toolchain line, else its go line.
-          version="$(awk '$1 == "toolchain" { sub(/^go/, "", $2); print $2; exit }' go.mod)"
-          if [ -z "$version" ]; then version="$(awk '$1 == "go" { print $2; exit }' go.mod)"; fi
-          folder="$RUNNER_TOOL_CACHE/go/$version/arm64"
-          {
-            echo "version=$version"
-            echo "paths<<PATHS"
-            echo "$folder"
-            echo "$folder.complete"
-            echo "PATHS"
-          } >> "$GITHUB_OUTPUT"
-      - name: Restore the Go toolchain
-        id: go-toolchain-cache
-        if: steps.go-toolchain.outputs.version != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.go-toolchain.outputs.paths }}
-          key: &go-toolchain-key go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-toolchain.outputs.version }}
+      # Windows on Arm: setup-go installs the toolchain on the runner's D:
+      # drive and links it into the tool cache, in about 25 s; the cache
+      # of that folder kept the link alone (251 bytes for 1.27.5), which
+      # broke the next install, and a cached toolchain took 33 to 58 s to
+      # restore and set up (CI runs 47888395071 and 48285439332).
       - *setup-go
-      - name: Keep the Go toolchain for the next runs
-        # From any run that missed it, a pull request's too.
-        if: steps.go-toolchain.outputs.version != '' && steps.go-toolchain-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.go-toolchain.outputs.paths }}
-          key: *go-toolchain-key
       - *find-go-caches
       - *restore-go-caches
       - *choose-postgresql
