@@ -1,7 +1,6 @@
 package jellyfin
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -16,36 +15,8 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/activity"
-	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/tasks"
 )
-
-// recordPlayback records in the activity log that user started or stopped
-// playing item on device, as Jellyfin does: an episode is named after its
-// series, and a track or an audiobook after its first artist, as audio.
-// Progress reports are not recorded.
-func (h *Handler) recordPlayback(ctx context.Context, user accounts.User, device string, event playbackEvent, item library.Item) {
-	if user.ID == (accounts.ID{}) || event != playbackStarted && event != playbackStopped {
-		return
-	}
-	title := item.Name
-	if item.SeriesName != "" {
-		title = item.SeriesName + " - " + title
-	}
-	if len(item.Artists) > 0 {
-		title = item.Artists[0].Name + " - " + title
-	}
-	switch {
-	case audioItem(item.Kind) && event == playbackStarted:
-		h.Activity.AudioStarted(ctx, user, title, item.ID.String(), device)
-	case audioItem(item.Kind):
-		h.Activity.AudioStopped(ctx, user, title, item.ID.String(), device)
-	case event == playbackStarted:
-		h.Activity.PlaybackStarted(ctx, user, title, item.ID.String(), device)
-	default:
-		h.Activity.PlaybackStopped(ctx, user, title, item.ID.String(), device)
-	}
-}
 
 // ActivityLogEntry is an entry of Jellyfin's activity log.
 type ActivityLogEntry struct {

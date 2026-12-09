@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/media"
@@ -31,9 +33,9 @@ type shareSetup struct {
 	analysis media.Analysis
 }
 
-func sharing(t *testing.T) shareSetup {
+func sharing(t *testing.T, configure ...func(*Options, *pgxpool.Pool)) shareSetup {
 	t.Helper()
-	p := playing(t)
+	p := playingOn(t, newProbingServer(t, 10, "ffprobe-not-installed", configure...))
 	analysis := p.remuxable(t)
 	p.setting(t, func(settings *accounts.Settings) { settings.ShareLinks = true })
 	p.limit(t, p.user, func(c *accounts.UserChanges) { c.CanShare = new(true) })

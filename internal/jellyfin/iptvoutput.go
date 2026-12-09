@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -792,24 +793,31 @@ func (h *Handler) iptvConversion(user accounts.User, play *iptvPlay, version lib
 // refused is the status a refusal of the server's live encodings or
 // conversions tells, 0 otherwise. method is how it reaches the app (see
 // plays.Methods); started, when set, is called as the first bytes go
-// out. While it is sent, the play is listed among the sessions and
-// reported every iptvReport, dlnaReport but in tests, as a DLNA device's
-// channel is.
+// out. While it is sent, the play is listed among the sessions; once its
+// first bytes go out, it is reported every iptvReport, dlnaReport but in
+// tests, as a DLNA device's channel is, and a version that sends nothing,
+// which the next one follows, reports no playback.
 func (h *Handler) sendIPTVStream(w http.ResponseWriter, r *http.Request, play *iptvPlay, version library.Version, method string,
 	started func(), send func(out io.Writer) error) (sent bool, refused int, err error) {
-	out := &firstBytes{w: w, onStart: started}
 	report := plays.Report{Kind: plays.ReportStart, Device: play.id, DeviceID: play.out.kind + "-" + play.link.ID.String(), User: play.user.ID,
 		UserName: play.user.Name, App: play.out.app, DeviceName: play.link.Name, Title: playedTitle(play.channel), Method: method}
 	if method == plays.Conversion {
 		report.Converted = plays.Converted{Video: true}
 	}
 	began := h.now()
+	var reporting atomic.Bool
+	out := &firstBytes{w: w, onStart: func() {
+		if h.Plays != nil {
+			h.Plays.Report(report)
+			reporting.Store(true)
+		}
+		if started != nil {
+			started()
+		}
+	}}
 	play.version, play.method, play.started = version.ID, method, began
 	h.iptvPlays.add(play)
 	defer h.iptvPlays.remove(play.id)
-	if h.Plays != nil {
-		h.Plays.Report(report)
-	}
 	// The progress reports end before the stop report: one after it would
 	// start the playback again.
 	done, reported := make(chan struct{}), make(chan struct{})
@@ -825,7 +833,7 @@ func (h *Handler) sendIPTVStream(w http.ResponseWriter, r *http.Request, play *i
 			}
 			at := h.now()
 			h.iptvPlays.seen(play.id, at)
-			if h.Plays != nil {
+			if reporting.Load() {
 				progress := report
 				progress.Kind, progress.Position, progress.PositionKnown, progress.Sent = plays.ReportProgress, at.Sub(began), true,
 					h.sentSoFar(play.id.String())
@@ -836,7 +844,7 @@ func (h *Handler) sendIPTVStream(w http.ResponseWriter, r *http.Request, play *i
 	err = send(out)
 	close(done)
 	<-reported
-	if h.Plays != nil {
+	if reporting.Load() {
 		report.Kind, report.Position, report.PositionKnown, report.Sent = plays.ReportStop, h.now().Sub(began), true, h.sentSoFar(play.id.String())
 		h.Plays.Report(report)
 	}

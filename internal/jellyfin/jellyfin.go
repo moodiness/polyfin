@@ -165,8 +165,8 @@ type Options struct {
 	// Trackers sends what users watch to the tracking services they
 	// connected; nil sends nothing.
 	Trackers *trackers.Service
-	// Plays follows the playbacks apps report, for the statistics and the
-	// notifications; nil follows none.
+	// Plays follows the playbacks apps report, for the activity log, the
+	// statistics and the notifications; nil follows none.
 	Plays *plays.Tracker
 	// History keeps the listens a Subsonic app scrobbled that Plays did not
 	// follow (see subsonicmedia.go), and ranks the albums the users listened

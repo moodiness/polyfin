@@ -533,19 +533,22 @@ func seedTSAnalysis(t *testing.T, s testServer, user accounts.User, channel acco
 }
 
 // A channel of the playlist plays from Polyfin as MPEG-TS, relayed from
-// its feed, as one of its user's playbacks at once: past their limit, a
-// stream from another app is refused until the first app leaves. A
-// stream taller than the user's quality group is refused.
+// its feed, as one of its user's playbacks at once, reported as it starts:
+// past their limit, a stream from another app is refused until the first
+// app leaves. A stream taller than the user's quality group is refused.
 func TestIPTVStreamsPlayThroughPolyfin(t *testing.T) {
 	t.Parallel()
 	provider := newPlaylistProvider(t, tsStream(t))
 	var mu sync.Mutex
-	var progressed []plays.Playback
+	var started, progressed []plays.Playback
 	tracker := plays.NewTracker(func(c plays.Change) {
-		if c.Kind == plays.Progressed {
-			mu.Lock()
+		mu.Lock()
+		defer mu.Unlock()
+		switch c.Kind {
+		case plays.Started:
+			started = append(started, c.Playback)
+		case plays.Progressed:
 			progressed = append(progressed, c.Playback)
-			mu.Unlock()
 		}
 	})
 	s := newPlaylistServer(t, provider, func(o *Options, _ *pgxpool.Pool) { o.Plays = tracker })
@@ -575,6 +578,13 @@ func TestIPTVStreamsPlayThroughPolyfin(t *testing.T) {
 		head[0] != 0x47 || head[188] != 0x47 {
 		t.Fatalf("the stream: %d %v %v % x", first.StatusCode, first.Header, err, head[:4])
 	}
+	// Its start is reported as its first bytes go out, before its first
+	// progress report.
+	mu.Lock()
+	if !slices.ContainsFunc(started, func(p plays.Playback) bool { return p.App == iptvApp && p.Title.Item == channels[0].ID }) {
+		t.Errorf("the stream's start told: %+v", started)
+	}
+	mu.Unlock()
 	if provider.streams.Load() != 1 {
 		t.Errorf("the provider was asked %d times", provider.streams.Load())
 	}

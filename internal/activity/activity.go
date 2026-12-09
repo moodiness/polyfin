@@ -22,6 +22,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/i18n"
+	"github.com/moodiness/polyfin/internal/plays"
 )
 
 // SweepInterval is how often the entries older than the settings keep are
@@ -814,6 +815,38 @@ func (s *Store) AudioStopped(ctx context.Context, user accounts.User, title, ite
 // phrase of key names it, an entry of type kind.
 func (s *Store) played(ctx context.Context, key, kind string, user accounts.User, title, item, device string) {
 	s.record(ctx, Entry{name: sayTitled(key, 1, words(user.Name), words(title), words(device)), Type: kind, UserID: &user.ID, ItemID: &item})
+}
+
+// Played records that a playback started or stopped, as Jellyfin does,
+// whichever way it was reported: an episode is named after its series, a
+// song or an audiobook after its first artist, and a song, an audiobook
+// or a theme song is recorded as audio. Its device is named as its app
+// named it. A guest's playback through a share link has its own entry
+// (see SharedPlayed); pauses, resumes and positions are not recorded.
+func (s *Store) Played(ctx context.Context, c plays.Change) {
+	p, t := c.Playback, c.Playback.Title
+	if c.Kind != plays.Started && c.Kind != plays.Stopped || p.Shared {
+		return
+	}
+	title := t.Name
+	if t.SeriesName != "" {
+		title = t.SeriesName + " - " + title
+	}
+	if t.Artist != "" {
+		title = t.Artist + " - " + title
+	}
+	user, item := accounts.User{ID: p.User, Name: p.UserName}, t.Item.String()
+	audio := t.Kind == plays.Song || t.Kind == plays.Audiobook || t.Audio
+	switch {
+	case audio && c.Kind == plays.Started:
+		s.AudioStarted(ctx, user, title, item, p.DeviceName)
+	case audio:
+		s.AudioStopped(ctx, user, title, item, p.DeviceName)
+	case c.Kind == plays.Started:
+		s.PlaybackStarted(ctx, user, title, item, p.DeviceName)
+	default:
+		s.PlaybackStopped(ctx, user, title, item, p.DeviceName)
+	}
 }
 
 // UserCreated records a new account.

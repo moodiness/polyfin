@@ -825,13 +825,15 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	store.OnDelete(fromApps.Leaving)
 	store.OnDelete(fromLetterboxd.Leaving)
 	store.OnDelete(playlistImports.Leaving)
-	// The playbacks apps report are followed: the history keeps the videos
-	// that stop and the songs listened to, which count in the user's data
-	// as Jellyfin apps read it (made below), and the notifications, made
-	// below, tell every change.
+	// The playbacks apps report are followed: the activity log records
+	// their starts and stops, the history keeps the videos that stop and
+	// the songs listened to, which count in the user's data as Jellyfin
+	// apps read it (made below), and the notifications, made below, tell
+	// every change.
 	history := plays.NewHistory(pool, store.Settings, logger)
 	registerPlaybackHistoryTask(registry, history, logger)
 	playbacks = plays.NewTracker(func(c plays.Change) {
+		activityLog.Played(context.Background(), c)
 		history.Record(context.Background(), c)
 		if listen, ok := plays.ListenOf(c); ok {
 			history.RecordListen(context.Background(), listen)
