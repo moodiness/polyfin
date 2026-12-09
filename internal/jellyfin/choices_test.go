@@ -21,13 +21,18 @@ import (
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
+// runNumber has a fake ffprobe's run take its number, from 1, as $n: the
+// first free, by making the folder run<n>, in one step, so that two runs
+// that overlap never take the same.
+const runNumber = "n=1\nwhile ! mkdir \"$0.run$n\" 2> /dev/null; do n=$((n + 1)); done\n"
+
 // scriptedProbe is a fake ffprobe that counts its runs, then runs body,
-// where $n is the number of the run, from 1. `exec cat "$0.json"` answers
-// the recorded analysis.
+// where $n is the number of the run (see runNumber): a run is counted once
+// it knows its number. `exec cat "$0.json"` answers the recorded analysis.
 func scriptedProbe(t *testing.T, body string) fakeProbe {
 	t.Helper()
 	f := newFakeProbe(t, true)
-	script := "#!/bin/sh\necho run >> \"$0.runs\"\nn=$(wc -l < \"$0.runs\")\n" + body
+	script := "#!/bin/sh\n" + runNumber + "echo run >> \"$0.runs\"\n" + body
 	if err := process.WriteExecutable(f.path, strings.NewReader(script), 0o700); err != nil {
 		t.Fatal(err)
 	}

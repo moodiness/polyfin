@@ -294,8 +294,9 @@ func TestAVersionAfterASilentOneIsNotHeldUp(t *testing.T) {
 	p := manyOn(t, newProbingServer(t, 10, probe.path), sizedVersionsAddon(t, 3))
 	p.setting(t, func(settings *accounts.Settings) { settings.AnalysisTimeout = int(hungWait / time.Second) })
 	// The first wait ends as the first version's silence would, once its
-	// analysis hangs in the probe's first run, so that the second version's
-	// is never that run; the others never end.
+	// analysis is counted as the probe's first run, which hangs (see
+	// scriptedProbe): the second version's is never that run. The others
+	// never end.
 	var waits atomic.Int32
 	p.handler.patienceEnd = func(time.Duration) <-chan time.Time {
 		ended := make(chan time.Time, 1)
