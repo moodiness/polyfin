@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/activity"
@@ -123,16 +124,19 @@ type ActivityTitles interface {
 }
 
 // The number of activity entries one request lists, by default and at
-// most.
+// most, and the most characters a search of the log holds.
 const (
 	defaultActivityLimit = 20
 	maxActivityLimit     = 100
+	maxActivitySearch    = 200
 )
 
 // recentActivity lists the latest entries of the activity log: from start
 // on, of the types and severities listed, comma-separated, when given,
-// named in the language asked (one of i18n.Languages), the server's by
-// default.
+// about the user of id user, holding the text search, named in the
+// language asked (one of i18n.Languages), the server's by default. The
+// search reads the entries as they are named in that language, and total
+// counts those that hold it.
 func (h *handler) recentActivity(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	limit := defaultActivityLimit
@@ -153,8 +157,22 @@ func (h *handler) recentActivity(w http.ResponseWriter, r *http.Request) {
 		}
 		start = value
 	}
+	var user *accounts.ID
+	if raw := query.Get("user"); raw != "" {
+		id, err := accounts.ParseID(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_user")
+			return
+		}
+		user = &id
+	}
+	search := strings.TrimSpace(query.Get("search"))
+	if utf8.RuneCountInString(search) > maxActivitySearch {
+		writeError(w, http.StatusBadRequest, "invalid_search")
+		return
+	}
 	page, err := h.Activity.Entries(r.Context(), activity.Query{Start: start, Limit: limit, Types: commaList(query.Get("type")),
-		Severities: commaList(query.Get("severity")), Language: i18n.Match(query.Get("language"))})
+		Severities: commaList(query.Get("severity")), UserID: user, Search: search, Language: i18n.Match(query.Get("language"))})
 	if err != nil {
 		h.internalError(w, r, err)
 		return
