@@ -11,6 +11,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/backup"
+	"github.com/moodiness/polyfin/internal/sshkeys"
 	"github.com/moodiness/polyfin/internal/tasks"
 )
 
@@ -181,6 +182,7 @@ func backupError(w http.ResponseWriter, err error) bool {
 		{backup.ErrInvalidUsername, http.StatusBadRequest, "invalid_destination_user"},
 		{backup.ErrInvalidSecret, http.StatusBadRequest, "invalid_destination_secret"},
 		{backup.ErrInvalidPrivateKey, http.StatusBadRequest, "invalid_private_key"},
+		{sshkeys.ErrDSAPrivateKey, http.StatusBadRequest, "dsa_private_key"},
 		{backup.ErrInvalidDestinationKept, http.StatusBadRequest, "invalid_backups_kept"},
 		{backup.ErrOff, http.StatusConflict, "backups_off"},
 		{backup.ErrNoPgRestore, http.StatusConflict, "pg_restore_missing"},

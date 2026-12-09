@@ -22,6 +22,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/secrets"
+	"github.com/moodiness/polyfin/internal/sshkeys"
 )
 
 // The kinds of destinations backups are sent to besides the folder.
@@ -150,22 +151,12 @@ func (d Destination) Problem(now time.Time, staleAfter time.Duration) string {
 // HostKeyFingerprint is the SHA-256 fingerprint of HostKey, as ssh-keygen
 // shows it, empty without one.
 func (d Destination) HostKeyFingerprint() string {
-	return fingerprint(d.HostKey)
+	return sshkeys.Fingerprint(d.HostKey)
 }
 
 // OfferedHostKeyFingerprint is that of OfferedHostKey, empty without one.
 func (d Destination) OfferedHostKeyFingerprint() string {
-	return fingerprint(d.OfferedHostKey)
-}
-
-// fingerprint is the SHA-256 fingerprint of a key in the authorized_keys
-// format, empty when there is none.
-func fingerprint(authorizedKey string) string {
-	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(authorizedKey))
-	if err != nil {
-		return ""
-	}
-	return ssh.FingerprintSHA256(key)
+	return sshkeys.Fingerprint(d.OfferedHostKey)
 }
 
 // Draft is what an administrator gives to add a destination or change one.
@@ -308,7 +299,7 @@ func (s *Service) UpdateDestination(ctx context.Context, id accounts.ID, draft D
 	clearOffered := d.Kind == KindSFTP && (draft.HostKey != nil || d.Address != before.Address || d.Port != before.Port)
 	accepted := ""
 	if draft.AcceptHostKey != "" {
-		if d.OfferedHostKey == "" || fingerprint(d.OfferedHostKey) != draft.AcceptHostKey {
+		if d.OfferedHostKey == "" || sshkeys.Fingerprint(d.OfferedHostKey) != draft.AcceptHostKey {
 			return Destination{}, ErrOfferedKeyChanged
 		}
 		accepted = d.OfferedHostKey
@@ -400,7 +391,7 @@ func (s *Service) apply(d *stored, draft Draft) error {
 				return ErrInvalidPrivateKey
 			}
 			if _, err := ssh.ParsePrivateKey([]byte(key)); err != nil {
-				return ErrInvalidPrivateKey
+				return privateKeyError(key)
 			}
 			key += "\n"
 		}

@@ -21,6 +21,7 @@ import (
 	"github.com/moodiness/polyfin/internal/backup"
 	"github.com/moodiness/polyfin/internal/secrets"
 	"github.com/moodiness/polyfin/internal/testdb"
+	"github.com/moodiness/polyfin/internal/testsshkeys"
 )
 
 // backupAPI is an admin API backing up into dir, sealing secrets with
@@ -98,6 +99,7 @@ func TestBackupDestinationRoutes(t *testing.T) {
 		{map[string]any{"kind": "ftp", "address": "ftp.lan"}, "invalid_destination_kind"},
 		{map[string]any{"kind": "s3", "address": "https://s3.example", "username": "a", "secret": "b"}, "invalid_bucket"},
 		{map[string]any{"kind": "sftp", "address": "nas.lan", "username": "a", "privateKey": "nope"}, "invalid_private_key"},
+		{map[string]any{"kind": "sftp", "address": "nas.lan", "username": "a", "privateKey": testsshkeys.NewDSA(t).OpenSSH}, "dsa_private_key"},
 		{map[string]any{"kind": "sftp", "address": "nas.lan", "username": "a"}, "invalid_destination_secret"},
 	} {
 		if status, body, _ := administrator.call(http.MethodPost, "/backup/destinations", refused.body); status != http.StatusBadRequest ||

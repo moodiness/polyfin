@@ -20,6 +20,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/moodiness/polyfin/internal/source"
+	"github.com/moodiness/polyfin/internal/sshkeys"
 )
 
 // sftpShare reads a folder of an SFTP server over one SSH connection,
@@ -97,11 +98,12 @@ func newSFTP(u *url.URL, access shareAccess, keys hostKeys, logger *slog.Logger)
 		}))
 	}
 	s.config = ssh.ClientConfig{User: access.user, Auth: auth, Timeout: connectTimeout}
+	s.config.KeyExchanges = sshkeys.KeyExchanges
 	return s, nil
 }
 
 // parsePrivateKey reads an OpenSSH or PEM private key, opened with its
-// passphrase when it has one.
+// passphrase when it has one. A DSA key is sshkeys.ErrDSAPrivateKey.
 func parsePrivateKey(key, passphrase string) (ssh.Signer, error) {
 	var signer ssh.Signer
 	var err error
@@ -111,6 +113,9 @@ func parsePrivateKey(key, passphrase string) (ssh.Signer, error) {
 		signer, err = ssh.ParsePrivateKey([]byte(key))
 	}
 	if err != nil {
+		if sshkeys.IsDSAPrivateKey(key) {
+			return nil, sshkeys.ErrDSAPrivateKey
+		}
 		return nil, ErrInvalidKey
 	}
 	return signer, nil
@@ -136,23 +141,17 @@ func authorizedKey(key ssh.PublicKey) string {
 	return string(bytes.TrimSpace(ssh.MarshalAuthorizedKey(key)))
 }
 
-// Fingerprint is the SHA-256 fingerprint of a host key in the
-// authorized_keys format, as ssh shows it; empty for none.
-func Fingerprint(key string) string {
-	if key == "" {
-		return ""
-	}
-	parsed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(key))
-	if err != nil {
-		return ""
-	}
-	return ssh.FingerprintSHA256(parsed)
-}
-
 // connect returns the connection open, connecting first when there is
 // none. The first connection saves the host key the server offers, unless
 // the folder moved to another server since its key was saved: that key is
 // refused, and kept to be accepted, as another key than the one saved is.
+//
+// Polyfin asks for the host key algorithms of the saved key only, or for
+// the preferred ones without one (see sshkeys.HostKeyAlgorithms). A
+// server with no key of the saved key's type is asked again for any, to
+// refuse the key it offers as another one. A saved DSA key is no longer
+// accepted: the key the server offers in its place is refused, and kept
+// to be accepted.
 func (s *sftpShare) connect(ctx context.Context) (*sftp.Client, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -160,51 +159,58 @@ func (s *sftpShare) connect(ctx context.Context) (*sftp.Client, error) {
 		return s.client, nil
 	}
 	var offered, first string
+	var accepted bool
+	savedDSA := sshkeys.IsDSAHostKey(s.saved)
 	config := s.config
+	config.HostKeyAlgorithms = sshkeys.HostKeyAlgorithms(s.saved)
 	config.HostKeyCallback = func(_ string, _ net.Addr, key ssh.PublicKey) error {
+		if accepted {
+			// A later key exchange of the connection, whose server offers
+			// another key than the one accepted.
+			return errShareHostKey
+		}
 		line := authorizedKey(key)
-		if s.saved == "" {
+		switch {
+		case s.saved == "":
 			if s.keys.forgotten {
 				offered = line
 				return errShareHostKey
 			}
 			first = line
-			return nil
-		}
-		saved, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s.saved))
-		if err != nil || !bytes.Equal(saved.Marshal(), key.Marshal()) {
+		case savedDSA:
 			offered = line
-			return errShareHostKey
+			return errShareHostKeyDSA
+		default:
+			saved, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s.saved))
+			if err != nil || !bytes.Equal(saved.Marshal(), key.Marshal()) {
+				offered = line
+				return errShareHostKey
+			}
 		}
+		accepted = true
 		return nil
 	}
-	dialCtx, cancel := context.WithTimeout(ctx, connectTimeout)
-	defer cancel()
-	raw, err := (&net.Dialer{}).DialContext(dialCtx, "tcp", s.host)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, fmt.Errorf("%w: %v", errShareUnreachable, err)
+	conn, channels, requests, err := s.handshake(ctx, &config)
+	if failed, onlyDSA := sshkeys.NoCommonHostKey(err); failed && !onlyDSA && s.saved != "" && !savedDSA {
+		// The server has no key of the saved key's type: the key it
+		// offers is another one.
+		config.HostKeyAlgorithms = sshkeys.HostKeyAlgorithms("")
+		conn, channels, requests, err = s.handshake(ctx, &config)
 	}
-	// Signing in ends with the dial's time.
-	stop := context.AfterFunc(dialCtx, func() { raw.Close() })
-	conn, channels, requests, err := ssh.NewClientConn(raw, s.host, &config)
-	stopped := stop()
 	if err != nil {
-		raw.Close()
-		switch {
-		case offered != "":
-			if s.keys.offered != nil {
-				s.keys.offered(offered)
-			}
-			return nil, fmt.Errorf("%w: it now offers %s", errShareHostKey, Fingerprint(offered))
-		case !stopped && ctx.Err() != nil:
-			return nil, ctx.Err()
-		case strings.Contains(err.Error(), "unable to authenticate"):
-			return nil, fmt.Errorf("%w: %v", errShareRefused, err)
+		if _, onlyDSA := sshkeys.NoCommonHostKey(err); onlyDSA {
+			return nil, fmt.Errorf("%w: the server offers no other host key", errShareHostKeyDSA)
 		}
-		return nil, fmt.Errorf("%w: %v", errShareUnreachable, err)
+		if offered == "" {
+			return nil, err
+		}
+		if s.keys.offered != nil {
+			s.keys.offered(offered)
+		}
+		if savedDSA {
+			return nil, fmt.Errorf("%w: the key saved is one, and the server now offers %s", errShareHostKeyDSA, sshkeys.Fingerprint(offered))
+		}
+		return nil, fmt.Errorf("%w: it now offers %s", errShareHostKey, sshkeys.Fingerprint(offered))
 	}
 	sshClient := ssh.NewClient(conn, channels, requests)
 	client, err := sftp.NewClient(sshClient)
@@ -233,6 +239,37 @@ func (s *sftpShare) connect(ctx context.Context) (*sftp.Client, error) {
 		_ = sshClient.Wait()
 	}()
 	return client, nil
+}
+
+// handshake connects to the server and runs the SSH handshake, signing in
+// included, within connectTimeout. Its error is ctx's, errShareRefused
+// for a server refusing the user, password or key, or errShareUnreachable
+// wrapping the SSH client's.
+func (s *sftpShare) handshake(ctx context.Context, config *ssh.ClientConfig) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
+	dialCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	raw, err := (&net.Dialer{}).DialContext(dialCtx, "tcp", s.host)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, nil, ctx.Err()
+		}
+		return nil, nil, nil, fmt.Errorf("%w: %v", errShareUnreachable, err)
+	}
+	// Signing in ends with the dial's time.
+	stop := context.AfterFunc(dialCtx, func() { _ = raw.Close() })
+	conn, channels, requests, err := ssh.NewClientConn(raw, s.host, config)
+	stopped := stop()
+	if err != nil {
+		_ = raw.Close()
+		switch {
+		case !stopped && ctx.Err() != nil:
+			return nil, nil, nil, ctx.Err()
+		case strings.Contains(err.Error(), "unable to authenticate"):
+			return nil, nil, nil, fmt.Errorf("%w: %v", errShareRefused, err)
+		}
+		return nil, nil, nil, fmt.Errorf("%w: %w", errShareUnreachable, err)
+	}
+	return conn, channels, requests, nil
 }
 
 // drop closes the connection client, when it is still the one open.

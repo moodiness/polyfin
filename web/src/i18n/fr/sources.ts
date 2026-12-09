@@ -515,6 +515,10 @@ const sources: typeof en = {
         'Le partage refuse l’utilisateur ou le mot de passe\u202f: vérifiez-les, et saisissez-les à nouveau.',
       host_key_changed:
         'Le serveur SFTP présente une autre clé d’hôte que celle enregistrée à la première connexion, et Polyfin la refuse. Si ce changement est attendu, acceptez la nouvelle clé sous Modifier le dossier.',
+      host_key_dsa:
+        'La clé d’hôte du serveur SFTP est une clé DSA, que Polyfin n’accepte plus. Si le serveur présente une autre clé, acceptez-la sous Modifier le dossier\u202f; sinon, donnez au serveur une clé d’hôte Ed25519, ECDSA ou RSA.',
+      dsa_private_key:
+        'La clé privée du dossier est une clé DSA, que Polyfin n’accepte plus. Collez une clé Ed25519, ECDSA ou RSA sous Modifier le dossier.',
       too_deep:
         'Les dossiers du partage s’emboîtent sur plus de 32 niveaux, et Polyfin s’est arrêté là. Un lien sur le serveur qui ramène à un dossier situé au-dessus de lui crée de tels dossiers\u202f: supprimez-le, ou ajoutez un dossier du partage qui ne le contient pas.',
       too_many_folders:

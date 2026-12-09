@@ -134,6 +134,9 @@ export function hostErrorFileText(
 /** The failures of a share's scan that met a limit of what one scan reads. */
 const shareLimits = ['too_deep', 'too_many_folders', 'too_many_files', 'listing_too_large']
 
+/** The failures of an SFTP folder whose host key or private key is a DSA key. */
+const dsaFailures = ['host_key_dsa', 'dsa_private_key']
+
 /** Where a problem's link leads, in words for its button; null for none. */
 export function problemLink(t: Messages, to: string): string | null {
   const words = t.system.health.problemAction
@@ -230,6 +233,7 @@ export function problemText(t: Messages, language: string, problem: HealthProble
       if (problem.failure === 'unreachable') return text.shareUnreachable(problem.name)
       if (problem.failure === 'refused') return text.shareRefused(problem.name)
       if (problem.failure === 'host_key_changed') return text.shareHostKey(problem.name)
+      if (dsaFailures.includes(problem.failure)) return text.shareDSA(problem.name)
       if (shareLimits.includes(problem.failure)) return text.shareTooLarge(problem.name)
       if (problem.failure === 'too_slow') return text.shareTooSlow(problem.name)
       return problem.share !== undefined ? text.share(problem.name) : text.folder(problem.name)
@@ -238,6 +242,7 @@ export function problemText(t: Messages, language: string, problem: HealthProble
         if (problem.failure === 'unreachable') return text.shareUnwatchedUnreachable(problem.name)
         if (problem.failure === 'refused') return text.shareUnwatchedRefused(problem.name)
         if (problem.failure === 'host_key_changed') return text.shareHostKey(problem.name)
+        if (dsaFailures.includes(problem.failure)) return text.shareDSA(problem.name)
         return text.shareUnwatched(problem.name)
       }
       if (problem.failure === 'watch_limit') return text.folderWatchLimit(problem.name)

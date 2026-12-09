@@ -508,6 +508,10 @@ const sources: typeof en = {
         'Die Freigabe lehnt den Benutzer oder das Passwort ab: Prüfe beides und gib es erneut ein.',
       host_key_changed:
         'Der SFTP-Server bietet einen anderen Hostschlüssel an als den, der bei der ersten Verbindung gespeichert wurde, und Polyfin lehnt ihn ab. Wenn die Änderung erwartet ist, akzeptiere den neuen Schlüssel unter „Ordner bearbeiten“.',
+      host_key_dsa:
+        'Der Hostschlüssel des SFTP-Servers ist ein DSA-Schlüssel, den Polyfin nicht mehr akzeptiert. Bietet der Server einen anderen Schlüssel an, akzeptiere ihn unter „Ordner bearbeiten“; andernfalls gib dem Server einen Ed25519-, ECDSA- oder RSA-Hostschlüssel.',
+      dsa_private_key:
+        'Der private Schlüssel des Ordners ist ein DSA-Schlüssel, den Polyfin nicht mehr akzeptiert. Füge unter „Ordner bearbeiten“ einen Ed25519-, ECDSA- oder RSA-Schlüssel ein.',
       too_deep:
         'Die Ordner der Freigabe sind mehr als 32 Ebenen tief verschachtelt, und Polyfin hat dort aufgehört. Ein Link auf dem Server, der zu einem Ordner über ihm zurückführt, erzeugt solche Ordner: Entferne ihn oder füge einen Ordner der Freigabe hinzu, der ihn nicht enthält.',
       too_many_folders:

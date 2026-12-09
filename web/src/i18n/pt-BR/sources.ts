@@ -509,6 +509,10 @@ const sources: typeof en = {
         'O compartilhamento recusa o usuário ou a senha: verifique-os e digite-os novamente.',
       host_key_changed:
         'O servidor SFTP apresenta uma chave de host diferente da salva na primeira conexão, e o Polyfin a recusa. Se a mudança for esperada, aceite a nova chave em Editar a pasta.',
+      host_key_dsa:
+        'A chave de host do servidor SFTP é uma chave DSA, que o Polyfin não aceita mais. Se o servidor apresentar outra chave, aceite-a em Editar a pasta; caso contrário, dê ao servidor uma chave de host Ed25519, ECDSA ou RSA.',
+      dsa_private_key:
+        'A chave privada da pasta é uma chave DSA, que o Polyfin não aceita mais. Cole uma chave Ed25519, ECDSA ou RSA em Editar a pasta.',
       too_deep:
         'As pastas do compartilhamento têm mais de 32 níveis de profundidade, e o Polyfin parou aí. Um link no servidor que leva de volta a uma pasta acima dele cria pastas assim: remova-o, ou adicione uma pasta do compartilhamento que não o contenha.',
       too_many_folders:

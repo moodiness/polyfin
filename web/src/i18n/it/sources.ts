@@ -512,6 +512,10 @@ const sources: typeof en = {
       refused: 'La condivisione rifiuta l’utente o la password: verificali e inseriscili di nuovo.',
       host_key_changed:
         'Il server SFTP presenta una chiave host diversa da quella salvata alla prima connessione, e Polyfin la rifiuta. Se la modifica è prevista, accetta la nuova chiave in Modifica la cartella.',
+      host_key_dsa:
+        'La chiave host del server SFTP è una chiave DSA, che Polyfin non accetta più. Se il server presenta un’altra chiave, accettala in Modifica la cartella; altrimenti dai al server una chiave host Ed25519, ECDSA o RSA.',
+      dsa_private_key:
+        'La chiave privata della cartella è una chiave DSA, che Polyfin non accetta più. Incolla una chiave Ed25519, ECDSA o RSA in Modifica la cartella.',
       too_deep:
         'Le cartelle della condivisione sono annidate per più di 32 livelli, e Polyfin si è fermato lì. Un collegamento sul server che riporta a una cartella sopra di sé crea cartelle di questo tipo: rimuovilo, oppure aggiungi una cartella della condivisione che non lo contenga.',
       too_many_folders:

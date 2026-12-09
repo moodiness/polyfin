@@ -100,7 +100,7 @@ In **Settings › Backups**, under **Destinations**, **Add a destination** offer
 | Kind | What it asks for |
 | --- | --- |
 | **S3-compatible storage**, such as Amazon S3, Backblaze B2, Cloudflare R2, MinIO or Wasabi | The **Endpoint**, without the bucket, such as `https://s3.eu-west-3.amazonaws.com`; the **Bucket**; a **Folder prefix**, empty for the bucket's root; the **Region**, empty for `us-east-1` (Cloudflare R2 takes `auto`); the **Access key** and the **Secret key** |
-| **SFTP** | The **Host**; the **Port**, 22 by default; the **User**; a **Password** or a **Private key** (OpenSSH or PEM, without a passphrase); the **Folder**, empty for the user's home |
+| **SFTP** | The **Host**; the **Port**, 22 by default; the **User**; a **Password** or a **Private key** (Ed25519, ECDSA or RSA, in the OpenSSH or PEM format, without a passphrase); the **Folder**, empty for the user's home |
 | **WebDAV** | The **Folder address**, the address of an existing folder, such as Nextcloud's `https://cloud.example.org/remote.php/dav/files/sam/polyfin/`; the **User** and the **Password** |
 
 - **S3 addressing:** Polyfin addresses the bucket in the path of the endpoint's address, which every such storage answers.
@@ -108,6 +108,10 @@ In **Settings › Backups**, under **Destinations**, **Add a destination** offer
   - A server offering another key is refused, and its last upload fails saying so. Open the destination: under **Host key**, the fingerprint of the key it offers shows, with **Accept this key**.
   - **Forget** next to **Host key**, or a change of the host or the port, forgets the saved key. The key the server then offers is not saved: it is refused, and its fingerprint shows under **Host key** after the next **Test** or upload, with **Accept this key**.
   - Accept a key only after comparing the fingerprint shown with the server's own, such as the output of `ssh-keygen -lf` on the server's public host key. Polyfin saves the key of that fingerprint and no other. When the server has offered yet another key by then, nothing is accepted and the form shows the fingerprint now offered, to compare again.
+  - Before a key is saved, Polyfin asks the server for a post-quantum host key first (ML-DSA, alone or combined with Ed25519), then RSA, ECDSA on P-521 or P-384, Ed25519, and last ECDSA on P-256. Once a key is saved, Polyfin asks only for a key of the same type: a server that later gains a key of another type still offers the saved one. A server that no longer has a key of that type is refused as one offering another key.
+  - A saved DSA host key is no longer accepted. The destination fails saying so, and the key the server offers in its place shows under **Host key**, with **Accept this key**. A server whose only host key is a DSA key fails until it is given an Ed25519, ECDSA or RSA host key.
+- **SFTP key exchange:** Polyfin offers the post-quantum `mlkem768x25519-sha256` key exchange first, then ECDH on P-521 and P-384 and `diffie-hellman-group16-sha512` before X25519 and ECDH on P-256. A server without the post-quantum one is still reached with the others.
+- **DSA private keys:** they are refused, as DSA keys are no longer accepted. A DSA key saved before fails each upload and **Test** saying so: paste an Ed25519, ECDSA or RSA key in its place.
 - **Test:** writes a small file to the destination, reads it back and deletes it.
 - **Passwords, secret keys and private keys:** they are encrypted with `POLYFIN_SECRET_KEY` when it is set, like the other stored keys, and never shown again. The form shows that one is saved, and offers to replace it.
 

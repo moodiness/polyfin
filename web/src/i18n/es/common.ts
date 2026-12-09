@@ -556,6 +556,8 @@ const common: typeof en = {
       'Introduzca el endpoint como una dirección http:// o https://, como https://s3.example.org, y una región de como máximo 64 caracteres sin espacios.',
     invalid_share_key:
       'Pegue una clave privada OpenSSH o PEM completa, y la frase de contraseña que la abre si tiene una.',
+    dsa_private_key:
+      'Las claves DSA ya no se aceptan. Pegue una clave privada Ed25519, ECDSA o RSA.',
     offered_host_key_changed:
       'La clave de host que presenta el servidor ha cambiado desde que se mostró, y no se ha aceptado nada. Compare la huella que se muestra ahora antes de aceptarla.',
     invalid_rclone_remote:

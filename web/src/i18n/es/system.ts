@@ -213,6 +213,8 @@ const system: typeof en = {
           `${name}: el recurso compartido de red rechaza el usuario o la contraseña de Polyfin.`,
         shareHostKey: (name: string) =>
           `${name}: el servidor SFTP presenta una clave de host distinta de la guardada, y Polyfin la rechaza hasta que se acepte.`,
+        shareDSA: (name: string) =>
+          `${name}: esta carpeta SFTP usa una clave DSA, que Polyfin ya no acepta. Su página indica qué hacer.`,
         shareTooLarge: (name: string) =>
           `${name}: este recurso compartido de red contiene más de lo que Polyfin lee en un escaneo. Su página indica el límite alcanzado.`,
         shareTooSlow: (name: string) =>
@@ -503,6 +505,10 @@ const system: typeof en = {
           'El recurso compartido rechaza el usuario o la contraseña de Polyfin. Compruébelos e introdúzcalos de nuevo.',
         host_key_changed:
           'El servidor SFTP presenta una clave de host distinta de la guardada. Acéptela en «Editar la carpeta» si el cambio es esperado.',
+        host_key_dsa:
+          'La clave de host del servidor SFTP es una clave DSA, que Polyfin ya no acepta. La página de la carpeta indica qué hacer.',
+        dsa_private_key:
+          'La clave privada de la carpeta es una clave DSA, que Polyfin ya no acepta. Pegue otra en «Editar la carpeta».',
         failed:
           'Polyfin no puede vigilar este recurso compartido. Se sigue escaneando según su programación.',
       } as Record<string, string>,

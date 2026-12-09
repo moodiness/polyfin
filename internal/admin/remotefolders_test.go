@@ -17,6 +17,7 @@ import (
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/localfiles"
 	"github.com/moodiness/polyfin/internal/secrets"
+	"github.com/moodiness/polyfin/internal/testsshkeys"
 )
 
 // The folders of S3 buckets, SFTP servers and rclone remotes are added and
@@ -141,6 +142,7 @@ func TestRemoteFoldersAPI(t *testing.T) {
 		{map[string]any{"path": "s3://media/movies"}, "invalid_share_endpoint"},
 		{map[string]any{"path": "s3://media/movies", "endpoint": "ftp://127.0.0.1"}, "invalid_share_endpoint"},
 		{map[string]any{"path": "sftp://127.0.0.1/movies", "privateKey": "not a key"}, "invalid_share_key"},
+		{map[string]any{"path": "sftp://127.0.0.1/movies", "privateKey": testsshkeys.NewDSA(t).OpenSSH}, "dsa_private_key"},
 		{map[string]any{"path": "rclone://127.0.0.1:5572/movies"}, "invalid_rclone_remote"},
 		{map[string]any{"path": "rclone://127.0.0.1:5572/movies", "rcloneRemote": "media:x"}, "invalid_rclone_remote"},
 		{map[string]any{"path": "rclone://127.0.0.1:5572/movies", "rcloneRemote": "media", "pollMinutes": -1}, "invalid_poll_minutes"},

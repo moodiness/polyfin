@@ -19,6 +19,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/source"
+	"github.com/moodiness/polyfin/internal/sshkeys"
 )
 
 // Kinds of network shares a folder may be: an SMB share, whose address is
@@ -37,12 +38,16 @@ const (
 )
 
 // The failures of a share's scan beside those of a folder: the share
-// cannot be reached, it refuses the user, password or key, or an SFTP
-// server's host key is no longer the one saved at the first connection.
+// cannot be reached, it refuses the user, password or key, an SFTP
+// server's host key is no longer the one saved at the first connection,
+// the SFTP server's saved host key, or the only one it offers, is a DSA
+// key, or the SFTP folder's private key is a DSA key, no longer accepted.
 const (
 	errUnreachable = "unreachable"
 	errRefused     = "refused"
 	errHostKey     = "host_key_changed"
+	errHostKeyDSA  = "host_key_dsa"
+	errDSAKey      = "dsa_private_key"
 )
 
 var (
@@ -73,6 +78,9 @@ var (
 	// errShareHostKey reports an SFTP server offering another host key
 	// than the one saved at the first connection.
 	errShareHostKey = errors.New("the SFTP server's host key is not the one saved")
+	// errShareHostKeyDSA reports an SFTP server whose saved host key, or
+	// the only one it offers, is a DSA key.
+	errShareHostKeyDSA = errors.New("DSA host keys are no longer accepted")
 	// errIsFile reports a share's address naming a file.
 	errIsFile = errors.New("not a folder")
 )
@@ -405,6 +413,10 @@ func shareFailure(err error) string {
 		return errRefused
 	case errors.Is(err, errShareHostKey):
 		return errHostKey
+	case errors.Is(err, errShareHostKeyDSA):
+		return errHostKeyDSA
+	case errors.Is(err, sshkeys.ErrDSAPrivateKey):
+		return errDSAKey
 	case errors.Is(err, errIsFile):
 		return errNotFolder
 	case errors.Is(err, fs.ErrNotExist):

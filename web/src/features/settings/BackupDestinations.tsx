@@ -230,7 +230,7 @@ const fieldCodes = {
   port: ['invalid_port'],
   username: ['invalid_destination_user'],
   secret: ['invalid_destination_secret'],
-  privateKey: ['invalid_private_key'],
+  privateKey: ['invalid_private_key', 'dsa_private_key'],
   kept: ['invalid_backups_kept'],
 }
 

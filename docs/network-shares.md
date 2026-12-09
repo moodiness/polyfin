@@ -59,10 +59,10 @@ API details: [Share addresses the admin API refuses](jellyfin-api.md#share-addre
 |---|---|---|
 | SMB, WebDAV | **User** and **Password** of an account that may read the folder. For an SMB domain account, write `DOMAIN\user`. | A share open to guests |
 | S3 bucket | **Access key** and **Secret key** of a key that may list the bucket and read its objects | A bucket everyone may read. Requests are sent unsigned. |
-| SFTP folder | **User**, and a **Password**, a **Private key**, or both. The key is an OpenSSH or PEM private key, pasted whole, with its **Passphrase** when it has one. | |
+| SFTP folder | **User**, and a **Password**, a **Private key**, or both. The key is an Ed25519, ECDSA or RSA private key in the OpenSSH or PEM format, pasted whole, with its **Passphrase** when it has one. | |
 | rclone remote | The user and password of rclone's remote control (`--rc-user` and `--rc-pass`). The storage's own credentials stay in rclone's configuration. | A remote control without them |
 
-A private key that cannot be read, or a passphrase that does not open it, is refused.
+A private key that cannot be read, or a passphrase that does not open it, is refused. So is a DSA private key, as DSA keys are no longer accepted. A folder whose DSA key was saved before fails with `dsa_private_key` until another key is pasted under **Edit the folder**.
 
 **Stored secrets:** passwords, secret keys, private keys and passphrases are kept like the other stored secrets (see [stored keys and tokens](configuration.md#stored-keys-and-tokens)).
 
@@ -106,6 +106,16 @@ A folder moved to another server, or another port, forgets the former server's k
 
 SFTP folders that had no saved key when Polyfin was updated to 0.84.0 are treated the same way at their next connection, as Polyfin cannot tell whether they moved since their last one. A folder added since saves its first key, as before.
 
+Before a key is saved, Polyfin asks the server for a post-quantum host key first (ML-DSA, alone or combined with Ed25519), then RSA, ECDSA on P-521 or P-384, Ed25519, and last ECDSA on P-256. Once a key is saved, Polyfin asks only for a key of the same type: a server that later gains a key of another type still offers the saved one. A server that no longer has a key of that type is refused as one offering another key.
+
+A saved DSA host key is no longer accepted:
+
+- the folder fails with `host_key_dsa` and keeps its files;
+- **Edit the folder** shows the fingerprint of the key the server offers in its place, with **Accept the new key**, as above;
+- a server whose only host key is a DSA key fails with `host_key_dsa` too, until it is given an Ed25519, ECDSA or RSA host key.
+
+The SSH connection offers the post-quantum `mlkem768x25519-sha256` key exchange first, then ECDH on P-521 and P-384 and `diffie-hellman-group16-sha512` before X25519 and ECDH on P-256. A server without the post-quantum one is still reached with the others.
+
 ## Performance
 
 - **Reading:** files are read from the share at each request, with byte ranges. Direct play, repackaging, conversions, analysis and thumbnails read them through Polyfin, as they read a local file. A seek asks the share only for the part needed.
@@ -141,6 +151,8 @@ A share Polyfin cannot read is reported on its page and under **System › Healt
 | `unreadable` | The user may not list the folder. |
 | `not_folder` | The address is a file. |
 | `host_key_changed` | An SFTP server offers another host key than the one saved (see [SFTP host keys](#sftp-host-keys)). |
+| `host_key_dsa` | The SFTP server's saved host key, or the only one it offers, is a DSA key, which is no longer accepted (see [SFTP host keys](#sftp-host-keys)). |
+| `dsa_private_key` | The SFTP folder's private key is a DSA key, which is no longer accepted. |
 | `too_deep` | The share's folders go more than 32 deep. A link on the server that leads back to a folder above it makes such folders. |
 | `too_many_folders` | The share holds more than 1,000,000 folders. |
 | `too_many_files` | The share holds more than 4,000,000 files, counting those beside the videos or the tracks, such as subtitles and images. |
@@ -153,7 +165,7 @@ As with a local folder, the files found before stay in the library while the sha
 
 A share that met one of the limits of a scan (`too_deep`, `too_many_folders`, `too_many_files`, `listing_too_large` or `too_slow`) keeps its schedule, and can be scanned by hand. Its next scan on schedule counts from the end of the one that stopped. Each scan reads it up to the limit again, so the listings that watch a share for changes have it scanned once more, then no longer until a scan reads it whole. An SMB server that tells of its changes still has it scanned after them.
 
-A share that was read but cannot be listed while watched is a warning under **System › Health**. The reason is `unreachable`, `refused` or `host_key_changed`. It keeps its schedule meanwhile, and is scanned again once it answers.
+A share that was read but cannot be listed while watched is a warning under **System › Health**. The reason is `unreachable`, `refused`, `host_key_changed`, `host_key_dsa` or `dsa_private_key`. It keeps its schedule meanwhile, and is scanned again once it answers.
 
 **System › Health › Network shares** lists each enabled share with how it is watched:
 

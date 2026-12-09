@@ -66,6 +66,7 @@ import (
 	"github.com/moodiness/polyfin/internal/loudness"
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/secrets"
+	"github.com/moodiness/polyfin/internal/sshkeys"
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/tmdb"
 )
@@ -401,7 +402,9 @@ type NewFolder struct {
 // (CheckedAt is the last attempt, ScannedAt the last scan that could read
 // the folder, Error the code of the last failure: "missing",
 // "unreadable", "not_folder", or for a share "unreachable", "refused",
-// "host_key_changed", the bound a share that holds more than one scan
+// "host_key_changed", "host_key_dsa" when an SFTP server's saved host key,
+// or the only one it offers, is a DSA key, "dsa_private_key" when its
+// private key is, the bound a share that holds more than one scan
 // reads met, "too_deep", "too_many_folders", "too_many_files" or
 // "listing_too_large", or "too_slow" when its scan lasted longer than
 // one scan may),
@@ -414,8 +417,8 @@ type NewFolder struct {
 // macOS "open_files_limit" when its limit of open files is; for a share
 // "unreachable" when its last listing could not reach it, "refused" when
 // it refused the user or password, "host_key_changed" when an SFTP server
-// offered another host key; "failed" otherwise; empty when it is watched
-// or need not be.
+// offered another host key, "host_key_dsa" or "dsa_private_key" as for
+// Error; "failed" otherwise; empty when it is watched or need not be.
 type Folder struct {
 	Addon       addons.Addon
 	Kind        string
@@ -773,7 +776,7 @@ func (s *Service) Update(ctx context.Context, id accounts.ID, changes Changes) (
 				if err := tx.QueryRow(ctx, "SELECT share_offered_key FROM local_folders WHERE addon_id = $1 FOR UPDATE", id).Scan(&offered); err != nil {
 					return err
 				}
-				if offered == "" || Fingerprint(offered) != changes.AcceptHostKey {
+				if offered == "" || sshkeys.Fingerprint(offered) != changes.AcceptHostKey {
 					return ErrOfferedKeyChanged
 				}
 				if _, err := tx.Exec(ctx, `UPDATE local_folders SET share_host_key = $2, share_offered_key = '', share_host_key_forgotten = false
@@ -889,7 +892,7 @@ func (s *Service) Folder(ctx context.Context, id accounts.ID) (Folder, error) {
 		&f.PollMinutes, &f.SearchRetryAt, &f.SearchRetries, &f.Extras, &f.Files, &f.Matched, &f.Albums, &f.Artists, &f.Gained, &f.Measured,
 		&f.Unlisted)
 	f.PasswordSet = password != ""
-	f.HostKey, f.OfferedHostKey = Fingerprint(hostKey), Fingerprint(offeredKey)
+	f.HostKey, f.OfferedHostKey = sshkeys.Fingerprint(hostKey), sshkeys.Fingerprint(offeredKey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Folder{}, addons.ErrNotFound
 	}

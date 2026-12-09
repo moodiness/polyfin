@@ -15,6 +15,8 @@ import (
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/moodiness/polyfin/internal/sshkeys"
 )
 
 // sftpDialTimeout bounds connecting and signing in to an SFTP server.
@@ -32,6 +34,10 @@ var ErrHostKeyNotAccepted = errors.New("the SFTP server's host key has not been 
 // a host key whose fingerprint is not that of the key the server offered.
 var ErrOfferedKeyChanged = errors.New("the server does not offer the host key accepted")
 
+// ErrHostKeyDSA reports an SFTP server whose saved host key, or the only
+// host key it offers, is a DSA key, which is no longer accepted.
+var ErrHostKeyDSA = errors.New("DSA host keys are no longer accepted")
+
 // sftpRemote is a folder of an SFTP server.
 type sftpRemote struct {
 	conn   *ssh.Client
@@ -47,13 +53,20 @@ type sftpRemote struct {
 // private key is sent. Keys are in the authorized_keys format. A server
 // that moves no byte for idle, while being asked or answering, fails what
 // was asked (see idleConn).
+//
+// Polyfin asks for the host key algorithms of d.HostKey only, or for the
+// preferred ones without it (see sshkeys.HostKeyAlgorithms). A server
+// with no key of the saved key's type is asked again for any, to refuse
+// the key it offers as another one. A saved DSA key is no longer
+// accepted: the key the server offers in its place is refused, and given
+// to seen, to be accepted.
 func dialSFTP(ctx context.Context, d Destination, password, privateKey string, idle time.Duration,
 	seen func(hostKey string)) (*sftpRemote, error) {
 	var auth []ssh.AuthMethod
 	if privateKey != "" {
 		signer, err := ssh.ParsePrivateKey([]byte(privateKey))
 		if err != nil {
-			return nil, ErrInvalidPrivateKey
+			return nil, privateKeyError(privateKey)
 		}
 		auth = append(auth, ssh.PublicKeys(signer))
 	}
@@ -66,49 +79,64 @@ func dialSFTP(ctx context.Context, d Destination, password, privateKey string, i
 			return answers, nil
 		}))
 	}
+	savedDSA := sshkeys.IsDSAHostKey(d.HostKey)
 	var offered string
 	var refused error
+	var accepted bool
 	config := &ssh.ClientConfig{
 		User: d.Username,
 		Auth: auth,
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			if accepted {
+				// A later key exchange of the connection, whose server
+				// offers another key than the one accepted.
+				return ErrHostKeyChanged
+			}
 			line := string(bytes.TrimSpace(ssh.MarshalAuthorizedKey(key)))
-			if d.HostKey == "" {
+			switch {
+			case d.HostKey == "":
 				offered = line
 				if d.HostKeyForgotten {
 					refused = fmt.Errorf("%w: it offers %s", ErrHostKeyNotAccepted, ssh.FingerprintSHA256(key))
 					return refused
 				}
-				return nil
-			}
-			saved, _, _, _, err := ssh.ParseAuthorizedKey([]byte(d.HostKey))
-			if err != nil || !bytes.Equal(saved.Marshal(), key.Marshal()) {
+			case savedDSA:
 				offered = line
-				refused = fmt.Errorf("%w: it now offers %s", ErrHostKeyChanged, ssh.FingerprintSHA256(key))
+				refused = fmt.Errorf("%w: the key saved for the SFTP server is one; forget it under Host key, or accept the key the server "+
+					"offers now, %s, after comparing it with the server's own fingerprint", ErrHostKeyDSA, ssh.FingerprintSHA256(key))
 				return refused
+			default:
+				saved, _, _, _, err := ssh.ParseAuthorizedKey([]byte(d.HostKey))
+				if err != nil || !bytes.Equal(saved.Marshal(), key.Marshal()) {
+					offered = line
+					refused = fmt.Errorf("%w: it now offers %s", ErrHostKeyChanged, ssh.FingerprintSHA256(key))
+					return refused
+				}
 			}
+			accepted = true
 			return nil
 		},
-		Timeout: sftpDialTimeout,
+		HostKeyAlgorithms: sshkeys.HostKeyAlgorithms(d.HostKey),
+		Timeout:           sftpDialTimeout,
 	}
+	config.KeyExchanges = sshkeys.KeyExchanges
 	address := net.JoinHostPort(d.Address, strconv.Itoa(d.Port))
-	dialCtx, cancel := context.WithTimeout(ctx, sftpDialTimeout)
-	defer cancel()
-	raw, err := dialIdle(dialCtx, "tcp", address, idle)
-	if err != nil {
-		return nil, err
+	conn, channels, requests, stop, err := handshakeSFTP(ctx, address, config, idle)
+	if failed, onlyDSA := sshkeys.NoCommonHostKey(err); failed && !onlyDSA && d.HostKey != "" && !savedDSA {
+		// The server has no key of the saved key's type: the key it
+		// offers is another one.
+		config.HostKeyAlgorithms = sshkeys.HostKeyAlgorithms("")
+		conn, channels, requests, stop, err = handshakeSFTP(ctx, address, config, idle)
 	}
-	// Signing in, like every later request, ends with ctx.
-	stop := context.AfterFunc(ctx, func() { raw.Close() })
-	conn, channels, requests, err := ssh.NewClientConn(raw, address, config)
 	if err != nil {
-		stop()
-		raw.Close()
 		if refused != nil {
 			if seen != nil {
 				seen(offered)
 			}
 			return nil, refused
+		}
+		if _, onlyDSA := sshkeys.NoCommonHostKey(err); onlyDSA {
+			return nil, fmt.Errorf("%w: the SFTP server offers no other host key; give it an Ed25519, ECDSA or RSA host key", ErrHostKeyDSA)
 		}
 		return nil, err
 	}
@@ -123,6 +151,36 @@ func dialSFTP(ctx context.Context, d Destination, password, privateKey string, i
 		seen(offered)
 	}
 	return &sftpRemote{conn: sshClient, client: client, folder: d.Folder, stop: stop}, nil
+}
+
+// handshakeSFTP connects to the SSH server at address and runs the
+// handshake, signing in included, which, like every later request, ends
+// with ctx: stop ends that.
+func handshakeSFTP(ctx context.Context, address string, config *ssh.ClientConfig, idle time.Duration) (conn ssh.Conn,
+	channels <-chan ssh.NewChannel, requests <-chan *ssh.Request, stop func() bool, err error) {
+	dialCtx, cancel := context.WithTimeout(ctx, sftpDialTimeout)
+	defer cancel()
+	raw, err := dialIdle(dialCtx, "tcp", address, idle)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	stop = context.AfterFunc(ctx, func() { _ = raw.Close() })
+	conn, channels, requests, err = ssh.NewClientConn(raw, address, config)
+	if err != nil {
+		stop()
+		_ = raw.Close()
+		return nil, nil, nil, nil, err
+	}
+	return conn, channels, requests, stop, nil
+}
+
+// privateKeyError is why privateKey, which ssh cannot read, is refused:
+// sshkeys.ErrDSAPrivateKey for a DSA key, else ErrInvalidPrivateKey.
+func privateKeyError(privateKey string) error {
+	if sshkeys.IsDSAPrivateKey(privateKey) {
+		return sshkeys.ErrDSAPrivateKey
+	}
+	return ErrInvalidPrivateKey
 }
 
 func (s *sftpRemote) close() error {

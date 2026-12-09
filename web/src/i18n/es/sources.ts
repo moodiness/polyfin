@@ -512,6 +512,10 @@ const sources: typeof en = {
         'El recurso compartido rechaza el usuario o la contraseña: compruébelos e introdúzcalos de nuevo.',
       host_key_changed:
         'El servidor SFTP presenta una clave de host distinta de la guardada en la primera conexión, y Polyfin la rechaza. Si el cambio es esperado, acepte la nueva clave en «Editar la carpeta».',
+      host_key_dsa:
+        'La clave de host del servidor SFTP es una clave DSA, que Polyfin ya no acepta. Si el servidor presenta otra clave, acéptela en «Editar la carpeta»; si no, dé al servidor una clave de host Ed25519, ECDSA o RSA.',
+      dsa_private_key:
+        'La clave privada de la carpeta es una clave DSA, que Polyfin ya no acepta. Pegue una clave Ed25519, ECDSA o RSA en «Editar la carpeta».',
       too_deep:
         'Las carpetas del recurso compartido tienen más de 32 niveles de profundidad, y Polyfin se ha detenido ahí. Un enlace en el servidor que lleva de vuelta a una carpeta situada por encima de él crea carpetas así: elimínelo, o añada una carpeta del recurso compartido que no lo contenga.',
       too_many_folders:

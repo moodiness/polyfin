@@ -90,7 +90,10 @@ func newHostKey(t *testing.T) ssh.Signer {
 	return key
 }
 
-func newTestSFTP(t *testing.T, user, password string, key ssh.Signer, dir string) *testSFTP {
+// newTestSFTP serves dir over SFTP to user and password, under the host
+// key key; configure changes the server's configuration further, such as
+// its other host keys or its key exchanges.
+func newTestSFTP(t *testing.T, user, password string, key ssh.Signer, dir string, configure ...func(*ssh.ServerConfig)) *testSFTP {
 	t.Helper()
 	server := &testSFTP{host: "127.0.0.1", dir: dir}
 	config := &ssh.ServerConfig{PasswordCallback: func(meta ssh.ConnMetadata, given []byte) (*ssh.Permissions, error) {
@@ -101,6 +104,9 @@ func newTestSFTP(t *testing.T, user, password string, key ssh.Signer, dir string
 		return nil, os.ErrPermission
 	}}
 	config.AddHostKey(key)
+	for _, change := range configure {
+		change(config)
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

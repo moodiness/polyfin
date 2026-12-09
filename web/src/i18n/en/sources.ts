@@ -491,6 +491,10 @@ const sources = {
       refused: 'The share refuses the user or password: check them, and enter them again.',
       host_key_changed:
         'The SFTP server offers another host key than the one saved at the first connection, and Polyfin refuses it. If the change is expected, accept the new key under Edit the folder.',
+      host_key_dsa:
+        'The SFTP server’s host key is a DSA key, which Polyfin no longer accepts. When the server offers another key, accept it under Edit the folder; otherwise give the server an Ed25519, ECDSA or RSA host key.',
+      dsa_private_key:
+        'The folder’s private key is a DSA key, which Polyfin no longer accepts. Paste an Ed25519, ECDSA or RSA key under Edit the folder.',
       too_deep:
         'The share’s folders go more than 32 deep, and Polyfin stopped there. A link on the server that leads back to a folder above it makes such folders: remove it, or add a folder of the share that leaves it out.',
       too_many_folders:

@@ -219,7 +219,10 @@ func (f *fakeS3) readRanges() []string {
 // answers them: neither the request for the subsystem when silent is
 // "subsystem", nor the SFTP version when it is "version". With late set
 // too, the request for the subsystem is answered once late is closed,
-// the session then served, and ended sent to once it ends.
+// the session then served, and ended sent to once it ends. otherKeys are
+// host keys it offers beside its own, keyExchanges the key exchanges it
+// accepts, its defaults when empty. Its own host key is an Ed25519 key
+// unless hostKey is set before it serves.
 type fakeSFTP struct {
 	addr           string
 	user, password string
@@ -229,6 +232,8 @@ type fakeSFTP struct {
 	silent         string
 	late, ended    chan struct{}
 	asked          atomic.Int32
+	otherKeys      []ssh.Signer
+	keyExchanges   []string
 
 	mu       sync.Mutex
 	hostKey  ssh.Signer
@@ -281,7 +286,9 @@ func serveFakeSFTP(t *testing.T, f *fakeSFTP) *fakeSFTP {
 		t.Fatal(err)
 	}
 	f.addr, f.listener = listener.Addr().String(), listener
-	f.hostKey, _ = newSigner(t)
+	if f.hostKey == nil {
+		f.hostKey, _ = newSigner(t)
+	}
 	t.Cleanup(f.stop)
 	go func() {
 		for {
@@ -322,6 +329,10 @@ func (f *fakeSFTP) serve(conn net.Conn, hostKey ssh.Signer) {
 		},
 	}
 	config.AddHostKey(hostKey)
+	for _, key := range f.otherKeys {
+		config.AddHostKey(key)
+	}
+	config.KeyExchanges = f.keyExchanges
 	_, channels, requests, err := ssh.NewServerConn(conn, config)
 	if err != nil {
 		conn.Close()

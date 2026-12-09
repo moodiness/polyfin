@@ -212,6 +212,8 @@ const system: typeof en = {
           `${name}: o compartilhamento de rede recusa o usuário ou a senha do Polyfin.`,
         shareHostKey: (name: string) =>
           `${name}: o servidor SFTP apresenta uma chave de host diferente da salva, e o Polyfin a recusa até que ela seja aceita.`,
+        shareDSA: (name: string) =>
+          `${name}: esta pasta SFTP usa uma chave DSA, que o Polyfin não aceita mais. A página dela indica o que fazer.`,
         shareTooLarge: (name: string) =>
           `${name}: este compartilhamento de rede contém mais do que o Polyfin lê em um rastreamento. A página dele indica o limite atingido.`,
         shareTooSlow: (name: string) =>
@@ -500,6 +502,10 @@ const system: typeof en = {
           'O compartilhamento recusa o usuário ou a senha do Polyfin. Verifique-os e digite-os novamente.',
         host_key_changed:
           'O servidor SFTP apresenta uma chave de host diferente da salva. Aceite-a em Editar a pasta se a alteração for esperada.',
+        host_key_dsa:
+          'A chave de host do servidor SFTP é uma chave DSA, que o Polyfin não aceita mais. A página da pasta indica o que fazer.',
+        dsa_private_key:
+          'A chave privada da pasta é uma chave DSA, que o Polyfin não aceita mais. Cole outra em Editar a pasta.',
         failed:
           'O Polyfin não consegue monitorar este compartilhamento. Ele continua sendo rastreado conforme o agendamento.',
       } as Record<string, string>,

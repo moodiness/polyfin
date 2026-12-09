@@ -16,6 +16,7 @@ import (
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/localfiles"
 	"github.com/moodiness/polyfin/internal/serverfile"
+	"github.com/moodiness/polyfin/internal/sshkeys"
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/tmdb"
 )
@@ -769,6 +770,7 @@ func addonError(w http.ResponseWriter, err error) bool {
 		{localfiles.ErrInvalidUser, http.StatusBadRequest, "invalid_share_user"},
 		{localfiles.ErrInvalidEndpoint, http.StatusBadRequest, "invalid_share_endpoint"},
 		{localfiles.ErrInvalidKey, http.StatusBadRequest, "invalid_share_key"},
+		{sshkeys.ErrDSAPrivateKey, http.StatusBadRequest, "dsa_private_key"},
 		{localfiles.ErrInvalidRemote, http.StatusBadRequest, "invalid_rclone_remote"},
 		{localfiles.ErrInvalidPollMinutes, http.StatusBadRequest, "invalid_poll_minutes"},
 		{localfiles.ErrInvalidKind, http.StatusBadRequest, "invalid_folder_kind"},
