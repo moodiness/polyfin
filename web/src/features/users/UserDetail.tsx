@@ -2,6 +2,7 @@ import {
   ArrowCounterClockwiseIcon,
   CheckCircleIcon,
   DotsThreeIcon,
+  DownloadSimpleIcon,
   LinkIcon,
   MusicNotesIcon,
   PuzzlePieceIcon,
@@ -40,6 +41,7 @@ import {
   signOutUserDevice,
   turnOffUserTwoStep,
   unblockUser,
+  userDataExportUrl,
   userImageUrl,
   type GroupSection,
   type User,
@@ -258,7 +260,7 @@ function UserPage({ user }: { user: User }) {
           {userGroup !== null && (
             // The link's own padding sets it apart on the line, and starts it flush when wrapped.
             <p className="mt-1.5 flex flex-wrap items-center gap-x-1 text-control text-ink-2">
-              <span className="mr-3">
+              <span className="mr-3 min-w-0 break-words">
                 {t.groups.follows(userGroup.name, following.length, groupSections.length)}
               </span>
               <TextLink to={`/users/groups/${userGroup.id}`} className="-ml-3">
@@ -283,6 +285,10 @@ function UserPage({ user }: { user: User }) {
               {t.resetDefaults.button}
             </MenuItem>
           )}
+          {/* Everything the server keeps about the user, downloaded as one JSON file. */}
+          <MenuItem icon={DownloadSimpleIcon} href={userDataExportUrl(user.id)} download="">
+            {t.users.exportData}
+          </MenuItem>
           <MenuItem
             icon={TrashIcon}
             danger

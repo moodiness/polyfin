@@ -88,6 +88,7 @@ import (
 	"github.com/moodiness/polyfin/internal/updates"
 	"github.com/moodiness/polyfin/internal/updatetool"
 	"github.com/moodiness/polyfin/internal/userdata"
+	"github.com/moodiness/polyfin/internal/userexport"
 	"github.com/moodiness/polyfin/internal/virtualtv"
 	"github.com/moodiness/polyfin/internal/watchlist"
 	"github.com/moodiness/polyfin/internal/workfolder"
@@ -1099,7 +1100,10 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		Nuvio:           fromNuvio,
 		Stremio:         fromStremio,
 		Plays:           history,
-		DLNA:            sharing,
+		// Export my data and Export data read the users' data from the
+		// database, the addresses of their addons opened.
+		UserData: userexport.New(pool, addonStore.OpenAddress),
+		DLNA:     sharing,
 		// A restart asked in the admin app stops Polyfin as a signal does,
 		// below, for what runs it to start it again.
 		Restart:    func() { restartOnce.Do(func() { close(restartRequested) }) },

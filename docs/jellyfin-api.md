@@ -139,6 +139,15 @@ Administrators manage users in the admin app, under `/admin/api/users` and `/adm
 - `GET /admin/api/groups/{id}/defaults` and `POST /admin/api/groups/{id}/reset` do the same for a group; the reset answers the group, and is 404 `not_found` for a group that does not exist.
 - `POST /admin/api/account/preferences/reset`, for any user signed in to the admin app, resets their own preferences and answers 204. Their Jellyfin apps then read a new user's `Configuration` in `GET /Users/{id}` and `GET /Users/Me`, and `GET /DisplayPreferences/{id}` answers the defaults it gives a user who never saved any. It also records when, which `GET /Polyfin/WebTheme` answers as `PreferencesReset`, for the settings jellyfin-web keeps in each browser (see [Web player theme loading](#web-player-theme-loading-for-apps)).
 
+### Data export for apps
+
+- `GET /admin/api/account/export`, for any user signed in to the admin app, answers their own data (see [Exporting the data of a user](users.md#exporting-the-data-of-a-user)) as `application/json`, with `Content-Disposition: attachment` and the file's name: `filename`, and for a name beyond ASCII `filename*` too, `filename` then being the name in ASCII.
+- `GET /admin/api/users/{id}/export` answers any user's, for administrators: 403 `forbidden` for a member, 404 `not_found` for a user who does not exist.
+- The object is read in one snapshot of the database and written as it is read. A failure after its first bytes aborts the response, which the browser marks as a failed download.
+- The exports and the CSV of the history (see [Statistics and history routes](#statistics-and-history-routes)) are streamed downloads: two at most run at once on the server, one per user, and another answers 503 `busy`, with `Retry-After`, until one ends. A download whose client reads nothing for 30 seconds ends.
+- Times are RFC 3339, in UTC. This server's identifiers are 32 hexadecimal digits, as the Jellyfin API writes them.
+- Jellyfin has no data export, and the Jellyfin API offers none.
+
 ### Account end dates for apps
 
 - `GET /admin/api/users` and `PATCH /admin/api/users/{id}` answer `endsOn`, a `YYYY-MM-DD` date in the server's time zone or null for never, `endsAt`, the exact time an invite link gave the account to end (RFC 3339) or null, and `ended`, true once either has come. At most one of `endsOn` and `endsAt` is set. `PATCH` takes `endsOn`, a date or null, which clears `endsAt`; anything else is 400 `invalid_ends_on`, and a date for an administrator, or for a user made one in the same change, is 409 `administrator_cannot_end`. A change without `endsOn` keeps `endsAt` as it is.
@@ -1638,6 +1647,7 @@ The admin API serves the statistics, the history and the CSV, everyone's to admi
 | `GET /admin/api/history/music` | `GET /admin/api/account/history/music` |
 
 - Every route takes `period`: `7d`, `30d` (the default), `year` or `all`. The administrators' routes also take `user`, a user's ID, to keep that user's playbacks; the own routes ignore it.
+- The CSV is written as it is read, as one of the streamed downloads: 503 `busy` while two run already, or one of the same user, and a failure after its first bytes aborts the response (see [Data export](#data-export-for-apps)).
 - The statistics take `timeZone`, an IANA name such as `Europe/Paris`, UTC by default, which days, months and hours of the week are counted in. They answer `period`, `since` (null for all), `unit` (`day` or `month`), `plays`, `played`, `sent` (the bytes sent to the apps), `received` (the bytes the whole server read from sources on the days of the period, reads the source cache answered left out; null for one user's statistics), and:
   - `users`: `id`, `name`, `plays`, `played`;
   - `buckets`: each day or month with playbacks, `start` as `YYYY-MM-DD`, `played`, and `users` (`id`, `played`);

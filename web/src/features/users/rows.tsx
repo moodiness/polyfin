@@ -211,23 +211,21 @@ export function Band({
   return (
     <header className="mb-7 max-md:mb-6">
       <BackLink to={back.to} label={back.label} />
+      {/* The art is clipped to the tile apart, so that the "…" menu may open past its edge. */}
       <section
         aria-labelledby={titleId}
-        className="relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-5 overflow-hidden rounded-panel bg-s1 px-5 py-4 max-md:items-start max-md:gap-x-3.5 max-md:gap-y-3 max-md:px-4"
+        className="relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-5 rounded-panel bg-s1 px-5 py-4 max-md:items-start max-md:gap-x-3.5 max-md:gap-y-3 max-md:px-4"
       >
         {art && (
-          <>
+          <div aria-hidden="true" className="absolute inset-0 -z-10 overflow-hidden rounded-panel">
             <img
               src={art}
               alt=""
               loading="lazy"
-              className="absolute -inset-[60px] -z-20 size-[calc(100%+120px)] max-w-none object-cover opacity-55 blur-[60px] brightness-[0.55] saturate-[1.2]"
+              className="absolute -inset-[60px] size-[calc(100%+120px)] max-w-none object-cover opacity-55 blur-[60px] brightness-[0.55] saturate-[1.2]"
             />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 -z-10 bg-linear-to-r from-room/90 from-30% to-room/55"
-            />
-          </>
+            <div className="absolute inset-0 bg-linear-to-r from-room/90 from-30% to-room/55" />
+          </div>
         )}
         {leading}
         <div className="min-w-0">

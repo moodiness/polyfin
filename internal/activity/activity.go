@@ -553,6 +553,8 @@ var phrases = map[string]i18n.Text{
 	"twoStepOff":        {"%s turned two-step sign-in off", "%s a désactivé la connexion en deux étapes", "%s hat die zweistufige Anmeldung deaktiviert", "%s ha desactivado el inicio de sesión en dos pasos", "%s ha disattivato l’accesso in due passaggi", "%s desativou o login em duas etapas"},
 	"twoStepOffFor":     {"%s turned two-step sign-in off for %s", "%s a désactivé la connexion en deux étapes de %s", "%s hat die zweistufige Anmeldung für %s deaktiviert", "%s ha desactivado el inicio de sesión en dos pasos de %s", "%s ha disattivato l’accesso in due passaggi di %s", "%s desativou o login em duas etapas de %s"},
 	"limitsReset":       {"%s reset the settings of %s to their defaults", "%s a rétabli les réglages par défaut de %s", "%s hat die Einstellungen von %s auf die Standardwerte zurückgesetzt", "%s ha restablecido los ajustes predeterminados de %s", "%s ha ripristinato le impostazioni predefinite di %s", "%s redefiniu as configurações de %s para o padrão"},
+	"dataExported":      {"%s downloaded their data", "%s a téléchargé ses données", "%s hat die eigenen Daten heruntergeladen", "%s ha descargado sus datos", "%s ha scaricato i propri dati", "%s baixou os próprios dados"},
+	"dataExportedFor":   {"%s downloaded the data of %s", "%s a téléchargé les données de %s", "%s hat die Daten von %s heruntergeladen", "%s ha descargado los datos de %s", "%s ha scaricato i dati di %s", "%s baixou os dados de %s"},
 
 	// The sections of a group's page, by the names of
 	// accounts.GroupChanges.Sections.
@@ -972,6 +974,17 @@ func (s *Store) GroupMemberFollows(ctx context.Context, user accounts.User, grou
 // has no such entry: it is a change of the user's policy.
 func (s *Store) LimitsReset(ctx context.Context, user accounts.User, by string) {
 	s.record(ctx, Entry{name: say("limitsReset", words(by), words(user.Name)), Type: "UserPolicyUpdated", UserID: &user.ID})
+}
+
+// DataExported records that the data of user was downloaded (Export my
+// data, Export data) by them or by the administrator named by. Jellyfin
+// has no such entry.
+func (s *Store) DataExported(ctx context.Context, user accounts.User, by string) {
+	name := say("dataExported", words(user.Name))
+	if by != user.Name {
+		name = say("dataExportedFor", words(by), words(user.Name))
+	}
+	s.record(ctx, Entry{name: name, Type: "UserDataExported", UserID: &user.ID})
 }
 
 // GroupReset records that the administrator named by put the settings of

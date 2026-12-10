@@ -4,6 +4,7 @@ const account = {
     title: 'My account',
     signedInAs: 'Signed in as ',
     roles: { administrator: 'Administrator', member: 'Member' },
+    exportData: 'Export my data',
     sectionsLabel: 'Account sections',
     /** The link to Content › Sources, for an administrator told to change something there. */
     openSources: 'Open Sources',

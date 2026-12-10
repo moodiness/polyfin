@@ -7515,6 +7515,13 @@ export const logDownloadUrl = `${apiBase}/logs/download`
 /** What every goroutine of the server is doing, as text, for a request that never answers. */
 export const goroutinesDownloadUrl = `${apiBase}/health/goroutines`
 
+/**
+ * Everything the server keeps about a user, as one JSON file: the signed-in user's own (Export my
+ * data), or any user's for an administrator (Export data).
+ */
+export const ownDataExportUrl = `${apiBase}/account/export`
+export const userDataExportUrl = (id: string) => `${apiBase}/users/${encodeURIComponent(id)}/export`
+
 /** Whose playbacks the statistics cover: everyone's (administrators) or the signed-in user's. */
 export type StatisticsScope = 'server' | 'own'
 

@@ -162,6 +162,7 @@ const users: typeof en = {
     ratingAge: (age: number) => `${age} ans`,
     devicesTitle: 'Appareils',
     delete: 'Supprimer l’utilisateur',
+    exportData: 'Exporter les données',
     deleteConfirm: (name: string) =>
       `Supprimer ${name}\u202f? Ses appareils seront déconnectés et cette action est irréversible.`,
     deleting: 'Suppression…',

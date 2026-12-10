@@ -10,7 +10,7 @@ Create a user with **Create a user**, at the top of **Users**. Its form asks for
 
 Each user is a row with their group, last activity and limits. Its state shows only when the account doesn't work as usual: **Disabled**, **Ended** or blocked. Open a row to set the user's limits. The "…" at the end of a row does three things without opening the page: **Disable** (**Enable** for a disabled user), **Reset password** and **Sign out of all devices**, which signs out every Jellyfin app the user has. **Disable** and **Sign out of all devices** ask first, and your own row has no **Disable**.
 
-A user's page starts with a band: their role, state, last activity and, while they play something, what they watch. For a member it says how much of their page follows their group, as "Follows the group Kids in 5 of 7 sections", with **Open the group**. The band's "…" menu holds **Reset to defaults** and **Delete user**. The sections follow, listed on the left under **Account**, **Preferences**, **Limits** and **Activity**.
+A user's page starts with a band: their role, state, last activity and, while they play something, what they watch. For a member it says how much of their page follows their group, as "Follows the group Kids in 5 of 7 sections", with **Open the group**. The band's "…" menu holds **Reset to defaults**, **Export data** and **Delete user**. The sections follow, listed on the left under **Account**, **Preferences**, **Limits** and **Activity**.
 
 On a phone, each section is a page of its own. The user's page shows the band and the list of sections, each marked **From the group Kids** where the member follows the group. A section opens alone, with a link back to the list. Changes not saved yet wait in the dock while you move between sections.
 
@@ -90,6 +90,58 @@ Polyfin also ends, in the background, what it opened for that user at apps and s
 - That session stays valid there until it expires, or the user signs it out there.
 
 Stopping Polyfin also signs out the sessions it opened for accounts held while users choose what to import. It waits 5 seconds at most.
+
+### Exporting the data of a user
+
+**Export my data**, at the top of **My account**, downloads everything Polyfin keeps about the user signed in, as one JSON file. **Export data**, in the "…" menu of a user's band, does the same for any user.
+
+- A member exports only their own data. An administrator exports anyone's.
+- The file is named `polyfin-<name>-<date>.json`, as `polyfin-sam-2026-12-10.json`. The name keeps its letters, digits and underscores; each run of other characters becomes one dash.
+- Polyfin writes the file as it reads it: a long history starts downloading at once. A failure on the way ends the download, which the browser shows as failed rather than keeping a file cut short.
+- Two such downloads run at once on the server at most, this file and **Export CSV** of the statistics counting alike, and one per user: another one fails until one ends.
+- The activity log records each export, as "sam downloaded their data" or "alex downloaded the data of sam".
+
+The file is one JSON object:
+
+| Key | What it holds |
+|---|---|
+| `format` | `1`, the version of the file's layout |
+| `exportedAt` | When the file was made, in UTC, as every time in the file |
+| `server` | The server's `name` and Polyfin's `version` |
+| `account` | Name, creation date, role (`administrator` or `member`), group name, last activity and the app it came from |
+| `preferences` | Metadata language, web player theme, audio region, interface size, the Next Up and On Now choices, reminder settings, the preferences Jellyfin apps saved (audio and subtitle languages, subtitle mode, home screen, display preferences), home rows turned off and track choices |
+| `watchState` | Each title with a watch state: played, play count, last played, resume position in seconds, favorite and rating |
+| `hiddenTitles` | The titles hidden, with when |
+| `playlists` | The user's playlists, the Watchlist first, each with its titles in order |
+| `collections` | The collections the user imported from another server, each with its titles in order. Polyfin keeps no maker for the collections made on it, which are the server's |
+| `smartLists` | The user's own smart lists, with their catalogs and rules |
+| `playbackHistory` | Each video played, as the statistics keep it: when, what, how long, the app and the device |
+| `musicHistory` | Each song played: when, the song, its album and artists, how long, the app and the device |
+| `devices` | Each signed-in device: app, device name and last seen |
+| `trackingServices` | Each connected tracking service, with the account name |
+| `notificationTargets` | Each of the user's notification targets: its kind and chosen events |
+| `addons` | Each personal addon: its name, and the scheme and host of its address |
+
+Each title carries its identifier on this server (`id`), its kind and name, the series, season and episode of an episode, and `ids`, so that it means something elsewhere:
+
+- `imdb`, `tmdb` and `tvdb`, an episode's being those of its series;
+- `kitsu`, `mal`, `anidb` or `anilist`, for an anime its addon names that way;
+- `addon`, the identifier its addon gives it, the episode's own for an episode.
+
+A history entry names the title as it was called when it played.
+
+The file never holds:
+
+- passwords or their hashes;
+- session tokens, device sign-ins, API keys, app passwords or links for apps;
+- two-step secrets or recovery codes;
+- the tokens and keys of tracking services;
+- the addresses, topics and secrets of notification targets, such as webhook and bot addresses;
+- the rest of an addon's address, which may hold its configuration;
+- invite codes and share links;
+- anything about another user, such as who a playlist is shared with.
+
+API details: [Data export](jellyfin-api.md#data-export-for-apps).
 
 ### Subtitles by speech recognition for users
 

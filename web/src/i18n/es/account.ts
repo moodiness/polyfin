@@ -5,6 +5,7 @@ const account: typeof en = {
     title: 'Mi cuenta',
     signedInAs: 'Sesión iniciada como ',
     roles: { administrator: 'Administrador', member: 'Miembro' },
+    exportData: 'Exportar mis datos',
     sectionsLabel: 'Secciones de la cuenta',
     /** The link to Content › Sources, for an administrator told to change something there. */
     openSources: 'Abrir Fuentes',
