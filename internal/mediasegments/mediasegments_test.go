@@ -440,6 +440,46 @@ func TestPublicMetaDBJoinsTheOtherDatabasesByPreference(t *testing.T) {
 	}
 }
 
+// A database's credits from the very beginning, as a PublicMetaDB record
+// may give over a whole episode, and a segment lasting more than half the
+// title cannot be right: they are left out, and the next database gives
+// their type.
+func TestSegmentsThatCannotBeRightLeaveTheirTypeToTheNextDatabase(t *testing.T) {
+	t.Parallel()
+	d := newDatabases(t)
+	d.reply(theIntroDBPath, http.StatusOK, `{"tmdb_id":1366,"type":"tv","season":1,"episode":2,
+		"intro":[{"start_ms":null,"end_ms":30500}],"credits":[{"start_ms":3431000,"end_ms":null}]}`)
+	d.reply(publicMetaDBPath, http.StatusOK, skipPage(`{"id":"w1","tmdb_id":1366,"media_type":"tv","season":1,"episode":2,
+		"source":"streaming","created":"2026-03-17T00:40:06Z","intro_start_ms":0,"intro_end_ms":1900000,
+		"credits_start_ms":0,"credits_end_ms":3600000,"recap_start_ms":0,"recap_end_ms":12000,
+		"preview_start_ms":null,"preview_end_ms":null}`))
+	s, _ := service(t, d, PublicMetaDB, TheIntroDB)
+	useKey(s, goodKey)
+	// PublicMetaDB's recap stays: a recap starts at the beginning.
+	want := []Segment{
+		{Type: Recap, Start: 0, End: at(12)},
+		{Type: Intro, Start: 0, End: at(30.5)},
+		{Type: Outro, Start: at(3431), End: time.Hour},
+	}
+	if got := spans(s.Segments(t.Context(), episode)); !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+
+	// Of a title whose runtime is unknown, credits from the beginning are
+	// left out too, and nothing lasts too long to be kept.
+	unknown := Title{Item: accounts.ID{9}, IMDb: "tt0910000", TMDB: "1366", Season: 1, Episode: 2}
+	d.reply(theIntroDBPath, http.StatusOK, `{"tmdb_id":1366,"type":"tv","season":1,"episode":2,
+		"credits":[{"start_ms":3431000,"end_ms":3500000}]}`)
+	want = []Segment{
+		{Type: Recap, Start: 0, End: at(12)},
+		{Type: Intro, Start: 0, End: at(1900)},
+		{Type: Outro, Start: at(3431), End: at(3500)},
+	}
+	if got := spans(s.Segments(t.Context(), unknown)); !slices.Equal(got, want) {
+		t.Errorf("of an unknown runtime: got %+v, want %+v", got, want)
+	}
+}
+
 func TestPublicMetaDBIsAskedOnlyWithAKey(t *testing.T) {
 	t.Parallel()
 	d := newDatabases(t)

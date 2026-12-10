@@ -41,6 +41,9 @@ The segments come from four community databases: TheIntroDB, IntroDB, PublicMeta
 
 - For each type of segment (intro, recap, credits, preview), the first database that has one gives it.
 - The other databases fill the gaps.
+- A segment that cannot be right is left out, and the next database may give its type:
+  - credits or a preview starting at the very beginning, which TheIntroDB gives for none, and which some records of the other databases give too, such as credits over a whole episode;
+  - a segment lasting more than half the title's listed runtime, when it is known.
 
 | Database | Key | Segment types |
 |---|---|---|
