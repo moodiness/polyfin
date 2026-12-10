@@ -36,12 +36,19 @@ func HoldRows(t testing.TB, pool *pgxpool.Pool, query string, args ...any) *Hold
 	return &Hold{t: t, tx: tx}
 }
 
+// awaitTimeout bounds AwaitWaiting: a connection that never comes to wait
+// fails the test rather than running it to the timeout of go test, with
+// room for a busy machine running the tests under the race detector.
+const awaitTimeout = 10 * time.Second
+
 // AwaitWaiting returns once done, given how many connections of the
-// database wait on a lock, says so.
+// database wait on a lock, says so, and fails the test when it has not
+// within awaitTimeout.
 func (h *Hold) AwaitWaiting(done func(waiting int) bool) {
 	h.t.Helper()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
+	deadline := time.Now().Add(awaitTimeout)
 	for {
 		// Within the transaction, the activity read is kept unless cleared.
 		if _, err := h.tx.Exec(h.t.Context(), "SELECT pg_stat_clear_snapshot()"); err != nil {
@@ -55,7 +62,25 @@ func (h *Hold) AwaitWaiting(done func(waiting int) bool) {
 		if done(waiting) {
 			return
 		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("after %v, %d connections wait on a lock, not as many as awaited", awaitTimeout, waiting)
+		}
 		<-ticker.C
+	}
+}
+
+// Lock locks, in the hold, the rows that query locks too, waiting for them
+// as long as another transaction holds them. The hold looks for a deadlock
+// only after a minute, so that of a deadlock it closes, the other
+// transaction, checking after PostgreSQL's usual second, is the one
+// aborted, however late it gets to check on a busy machine.
+func (h *Hold) Lock(query string, args ...any) {
+	h.t.Helper()
+	if _, err := h.tx.Exec(h.t.Context(), "SET LOCAL deadlock_timeout = '1min'"); err != nil {
+		h.t.Fatal(err)
+	}
+	if _, err := h.tx.Exec(h.t.Context(), query, args...); err != nil {
+		h.t.Fatal(err)
 	}
 }
 

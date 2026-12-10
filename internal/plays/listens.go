@@ -4,18 +4,17 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/database/txretry"
 )
 
 // The music history keeps each listen (see Listen) in music_listens, and
@@ -80,7 +79,7 @@ func (h *History) RecordListen(ctx context.Context, l Listen) {
 	for i, r := range ranks {
 		kinds[i], rankIDs[i], rankNames[i], details[i] = r.kind, r.id, r.name, r.detail
 	}
-	err := retried(func() error {
+	err := txretry.Run(ctx, func() error {
 		return pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `INSERT INTO music_listen_totals AS s (user_id, kind, id, name, detail, listens, played_seconds, last_at)
 				SELECT $1, r.kind, r.id, r.name, r.detail, 1, $2, $3
@@ -129,19 +128,6 @@ type ranked struct {
 	name, detail string
 }
 
-// retried runs a transaction, and again, up to 3 times in all, while it
-// fails on a deadlock or a serialization failure, which another attempt
-// may not meet.
-func retried(run func() error) error {
-	for attempt := 1; ; attempt++ {
-		err := run()
-		pgErr, ok := errors.AsType[*pgconn.PgError](err)
-		if !ok || pgErr.Code != "40001" && pgErr.Code != "40P01" || attempt == 3 {
-			return err
-		}
-	}
-}
-
 // monthOf is the first instant of the month of t, in UTC.
 func monthOf(t time.Time) time.Time {
 	t = t.UTC()
@@ -166,7 +152,7 @@ func (h *History) sweepListens(ctx context.Context, oldest time.Time) error {
 		return `SELECT user_id, kind, id, count(*) AS listens, sum(played_seconds) AS played FROM (` + all + `) r
 			WHERE started_at >= ` + from + ` AND started_at < $1 GROUP BY user_id, kind, id`
 	}
-	return retried(func() error {
+	return txretry.Run(ctx, func() error {
 		return pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 			// The totals rows that change are locked in the order of their
 			// keys first, as RecordListen writes them; the sums of the

@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype/zeronull"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/moodiness/polyfin/internal/database/txretry"
 	"github.com/moodiness/polyfin/internal/i18n"
 	"github.com/moodiness/polyfin/internal/localization"
 	"github.com/moodiness/polyfin/internal/secrets"
@@ -459,7 +460,9 @@ func (s *Store) notifySignOutEverywhere(user ID) {
 // before the user's rows go with it: it reads what it opened for user
 // outside Polyfin, and returns what signs that out, which runs once the
 // deletion is committed and must not wait; nil when there is nothing to
-// sign out. Its error fails the deletion.
+// sign out. Its error fails the deletion. A deletion that meets another
+// transaction in a deadlock tells it again in its next attempt, and runs
+// only what the attempt that commits returned.
 type Leaver func(ctx context.Context, tx pgx.Tx, user ID) (func(), error)
 
 // OnDelete adds leaver to those told of each user deleted.
@@ -1149,48 +1152,54 @@ func (s *Store) changePassword(ctx context.Context, id ID, current, next string,
 
 // DeleteUser removes an account with its devices and sessions, and revokes
 // the invites whose new accounts copy it. What the leavers opened for the
-// user outside Polyfin is signed out once it is done (see OnDelete).
+// user outside Polyfin is signed out once it is done (see OnDelete). A
+// deadlock with another transaction, such as a removal of a source that
+// locks the timers and the users in the other order, is tried again (see
+// txretry.Run).
 func (s *Store) DeleteUser(ctx context.Context, id ID) error {
 	s.leaversMu.Lock()
 	leavers := slices.Clone(s.leavers)
 	s.leaversMu.Unlock()
 	var signedOut []SignedOutDevice
 	var leave []func()
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", administratorsLock); err != nil {
-			return err
-		}
-		current, err := scanUser(tx.QueryRow(ctx, "SELECT "+userColumns+" FROM users WHERE id = $1 FOR UPDATE", id))
-		if err != nil {
-			return err
-		}
-		if current.IsAdministrator && !current.IsDisabled {
-			if err := requireAnotherAdministrator(ctx, tx, id); err != nil {
+	err := txretry.Run(ctx, func() error {
+		signedOut, leave = nil, nil
+		return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", administratorsLock); err != nil {
 				return err
 			}
-		}
-		// What goes with the account is read while it is locked.
-		for _, leaver := range leavers {
-			after, err := leaver(ctx, tx, id)
+			current, err := scanUser(tx.QueryRow(ctx, "SELECT "+userColumns+" FROM users WHERE id = $1 FOR UPDATE", id))
 			if err != nil {
 				return err
 			}
-			if after != nil {
-				leave = append(leave, after)
+			if current.IsAdministrator && !current.IsDisabled {
+				if err := requireAnotherAdministrator(ctx, tx, id); err != nil {
+					return err
+				}
 			}
-		}
-		// The devices would go with the account; they are listed first, to
-		// be told signed out.
-		if signedOut, err = deletedDevices(tx.Query(ctx, "DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.user_id = $1 RETURNING "+signedOutColumns, id)); err != nil {
+			// What goes with the account is read while it is locked.
+			for _, leaver := range leavers {
+				after, err := leaver(ctx, tx, id)
+				if err != nil {
+					return err
+				}
+				if after != nil {
+					leave = append(leave, after)
+				}
+			}
+			// The devices would go with the account; they are listed first,
+			// to be told signed out.
+			if signedOut, err = deletedDevices(tx.Query(ctx, "DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.user_id = $1 RETURNING "+signedOutColumns, id)); err != nil {
+				return err
+			}
+			// Before the account goes, so that an invite being accepted
+			// either copies it or is found revoked.
+			if _, err := tx.Exec(ctx, "UPDATE invites SET revoked_at = now() WHERE model_user_id = $1 AND revoked_at IS NULL", id); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, "DELETE FROM users WHERE id = $1", id)
 			return err
-		}
-		// Before the account goes, so that an invite being accepted either
-		// copies it or is found revoked.
-		if _, err := tx.Exec(ctx, "UPDATE invites SET revoked_at = now() WHERE model_user_id = $1 AND revoked_at IS NULL", id); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, "DELETE FROM users WHERE id = $1", id)
-		return err
+		})
 	})
 	s.forgetSignIns()
 	if err == nil {

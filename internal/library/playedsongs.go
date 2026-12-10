@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/database/txretry"
 )
 
 // PlayedSongs lists the songs user played, as Jellyfin's listings of songs
@@ -162,7 +163,7 @@ func (s *Service) markSongs(ctx context.Context, batch int) (users, songs int, e
 			if err != nil {
 				// A batch meets the writes of the user's apps: it is tried
 				// again when they made it wait in a deadlock.
-				if attempt++; conflicted(err) && attempt < 3 {
+				if attempt++; txretry.Conflicted(err) && attempt < 3 {
 					continue
 				}
 				return users, songs, err
