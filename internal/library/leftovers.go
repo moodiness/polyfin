@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/database/txretry"
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/smartlists"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -210,7 +210,7 @@ func (s *Service) CleanUpRemoved(ctx context.Context) (Cleaned, error) {
 			}
 			s.tellRemoved(ctx, removed)
 			return cleaned, nil
-		case !conflicted(err):
+		case !txretry.Conflicted(err):
 			return Cleaned{}, err
 		case attempt == cleanupAttempts:
 			return Cleaned{}, fmt.Errorf("%w: %w", ErrSourcesChanged, err)
@@ -244,13 +244,6 @@ func (s *Service) cleanUpRemovedOnce(ctx context.Context) (leftovers, Cleaned, [
 		return err
 	})
 	return l, cleaned, removed, err
-}
-
-// conflicted reports whether err is a serialization failure or a deadlock,
-// which another attempt may not meet.
-func conflicted(err error) bool {
-	pgErr, ok := errors.AsType[*pgconn.PgError](err)
-	return ok && (pgErr.Code == "40001" || pgErr.Code == "40P01")
 }
 
 // installedCatalogs knows the addons installed and their catalogs.

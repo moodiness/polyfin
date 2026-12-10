@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/database/txretry"
 	"github.com/moodiness/polyfin/internal/eclipse"
 	"github.com/moodiness/polyfin/internal/secrets"
 	"github.com/moodiness/polyfin/internal/serverfile"
@@ -1585,7 +1586,9 @@ func (s *Store) store(ctx context.Context, scope Scope, id accounts.ID, f fetche
 
 // Cleanup deletes, in the transaction that removes an addon, what the
 // addon brought to the rest of the database, and returns what to forget
-// once the removal is stored (see SetCleanup).
+// once the removal is stored (see SetCleanup). A removal that meets
+// another transaction in a deadlock runs it again in its next attempt,
+// and runs only the after of the attempt that commits.
 type Cleanup func(ctx context.Context, tx pgx.Tx, removed Addon) (after func(), err error)
 
 // SetCleanup has Remove run cleanup with each removal; the foreign keys
@@ -1593,26 +1596,32 @@ type Cleanup func(ctx context.Context, tx pgx.Tx, removed Addon) (after func(), 
 func (s *Store) SetCleanup(cleanup Cleanup) { s.cleanup = cleanup }
 
 // Remove uninstalls an addon with its libraries, and what the cleanup
-// set deletes with them, in one transaction, and returns it.
+// set deletes with them, in one transaction, and returns it. A deadlock
+// with another transaction, such as a deletion of a user that locks the
+// users and the timers in the other order, is tried again (see
+// txretry.Run).
 func (s *Store) Remove(ctx context.Context, scope Scope, id accounts.ID) (Addon, error) {
 	defer s.changed()
 	var removed Addon
 	var after func()
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var err error
-		removed, err = s.scanAddon(tx.QueryRow(ctx, "SELECT "+addonColumns+" FROM addons WHERE id = $1 AND owner_id IS NOT DISTINCT FROM $2 FOR UPDATE",
-			id, scope.Owner))
-		if err != nil {
+	err := txretry.Run(ctx, func() error {
+		removed, after = Addon{}, nil
+		return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			var err error
+			removed, err = s.scanAddon(tx.QueryRow(ctx, "SELECT "+addonColumns+" FROM addons WHERE id = $1 AND owner_id IS NOT DISTINCT FROM $2 FOR UPDATE",
+				id, scope.Owner))
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "DELETE FROM addons WHERE id = $1", id); err != nil {
+				return err
+			}
+			if s.cleanup == nil {
+				return nil
+			}
+			after, err = s.cleanup(ctx, tx, removed)
 			return err
-		}
-		if _, err := tx.Exec(ctx, "DELETE FROM addons WHERE id = $1", id); err != nil {
-			return err
-		}
-		if s.cleanup == nil {
-			return nil
-		}
-		after, err = s.cleanup(ctx, tx, removed)
-		return err
+		})
 	})
 	if err != nil {
 		return Addon{}, err
