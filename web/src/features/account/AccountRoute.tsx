@@ -1,3 +1,4 @@
+import { DownloadSimpleIcon } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
@@ -13,6 +14,7 @@ import {
   fetchOwnAppPasswords,
   fetchTracking,
   ownAppConnections,
+  ownDataExportUrl,
   ownAppReaders,
   queryClient,
   queryKeys,
@@ -29,7 +31,7 @@ import { useWatching, WatchingLink } from '@/features/users/rows'
 import NotificationTargets from '@/features/notifications/NotificationTargets'
 import StatisticsView from '@/features/statistics/StatisticsView'
 import { useI18n } from '@/i18n'
-import { Avatar, SectionNav, type SectionNavItem } from '@/ui'
+import { Avatar, ExternalButtonLink, SectionNav, type SectionNavItem } from '@/ui'
 import AppImport, { AppConnections } from './AppImport'
 import PasswordForm from './PasswordForm'
 import ServerImport from './ServerImport'
@@ -523,7 +525,7 @@ export default function AccountRoute() {
 
 /**
  * The band at the top, as on a user's page: the avatar, the page's title, who is signed in and
- * their role, what they watch now, and Reset my preferences.
+ * their role, what they watch now, Export my data and Reset my preferences.
  */
 function PersonBand({ user }: { user: SessionUser }) {
   const { t } = useI18n()
@@ -549,6 +551,10 @@ function PersonBand({ user }: { user: SessionUser }) {
         )}
       </div>
       <div className="flex max-w-full flex-wrap gap-2">
+        {/* Everything the server keeps about the user, downloaded as one JSON file. */}
+        <ExternalButtonLink href={ownDataExportUrl} download="" icon={DownloadSimpleIcon}>
+          {text.exportData}
+        </ExternalButtonLink>
         <ResetPreferences />
       </div>
     </header>

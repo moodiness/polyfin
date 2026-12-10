@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -53,6 +54,7 @@ import (
 	"github.com/moodiness/polyfin/internal/trackers"
 	"github.com/moodiness/polyfin/internal/transcribe"
 	"github.com/moodiness/polyfin/internal/updatetool"
+	"github.com/moodiness/polyfin/internal/userexport"
 	"github.com/moodiness/polyfin/internal/virtualtv"
 )
 
@@ -205,6 +207,10 @@ type Options struct {
 	// Plays keeps the history of the videos played, which the statistics
 	// sum; nil offers none.
 	Plays *plays.History
+	// UserData writes everything Polyfin keeps about a user, which they
+	// download from My account and administrators from the user's page;
+	// nil offers no download.
+	UserData *userexport.Exporter
 	// DLNA manages the devices and profiles of the sharing over DLNA; nil
 	// lists none.
 	DLNA DLNA
@@ -316,6 +322,10 @@ type Options struct {
 	// startCheckAll); zero is defaultCheckAllGap and defaultCheckAllTime.
 	// Tests shorten them.
 	checkAllGap, checkAllTime time.Duration
+	// downloadSlots are the places of the streamed downloads (see
+	// holdDownload); nil makes maxStreamedDownloads of them. Tests give
+	// theirs, taken.
+	downloadSlots chan struct{}
 }
 
 type handler struct {
@@ -346,6 +356,13 @@ type handler struct {
 	// configureUses are the configure links used up (see
 	// continueConfigureLink).
 	configureUses configureUses
+	// downloads holds a place for each streamed download under way (see
+	// holdDownload).
+	downloads chan struct{}
+	// downloading are the users with a streamed download under way, one
+	// each at most (see holdDownload).
+	downloadingMu sync.Mutex
+	downloading   map[accounts.ID]bool
 }
 
 // New returns the handler of every /admin/api/ route, and of the configure
@@ -367,6 +384,11 @@ func New(options Options) http.Handler {
 	if h.checkAllTime == 0 {
 		h.checkAllTime = defaultCheckAllTime
 	}
+	h.downloads = options.downloadSlots
+	if h.downloads == nil {
+		h.downloads = make(chan struct{}, maxStreamedDownloads)
+	}
+	h.downloading = map[accounts.ID]bool{}
 	if h.configureRun == "" {
 		h.configureRun = newConfigureRun()
 	}
@@ -500,6 +522,7 @@ func New(options Options) http.Handler {
 	mux.Handle("PUT /admin/api/account/taste", h.signedIn(h.setOwnTaste))
 	mux.Handle("DELETE /admin/api/account/hidden/{id}", h.signedIn(h.showOwnHidden))
 	mux.Handle("POST /admin/api/account/preferences/reset", h.signedIn(h.resetOwnPreferences))
+	mux.Handle("GET /admin/api/account/export", h.signedIn(h.exportOwnData))
 	mux.Handle("GET /admin/api/account/track-choices", h.signedIn(h.ownTrackChoices))
 	mux.Handle("DELETE /admin/api/account/track-choices", h.signedIn(h.forgetOwnTrackChoices))
 	mux.Handle("GET /admin/api/account/share-links", h.signedIn(h.ownShareLinks))
@@ -534,6 +557,7 @@ func New(options Options) http.Handler {
 	mux.Handle("POST /admin/api/users", h.administrator(h.createUser))
 	mux.Handle("PATCH /admin/api/users/{id}", h.administrator(h.updateUser))
 	mux.Handle("DELETE /admin/api/users/{id}", h.administrator(h.deleteUser))
+	mux.Handle("GET /admin/api/users/{id}/export", h.administrator(h.exportUserData))
 	mux.Handle("GET /admin/api/users/{id}/devices", h.administrator(h.userDevices))
 	mux.Handle("DELETE /admin/api/users/{id}/devices/{deviceId}", h.administrator(h.revokeUserDevice))
 	mux.Handle("GET /admin/api/users/{id}/app-import", h.administrator(h.userAppImport))

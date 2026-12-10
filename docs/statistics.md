@@ -113,7 +113,7 @@ With **Videos**:
 - The days are counted in UTC, and kept as long as the playbacks (**Days to keep playback history**). Nothing is counted while **Keep a playback history** is off, nor before this version.
 - It is the server's, not a user's: with a user chosen, and under **My account**, it is not shown.
 
-**Export CSV** downloads the playbacks and the listens of the period, for everyone or for the user chosen. A listen is of kind `song`, with its `album` and `artists`, the last two columns, and no position. A period without playbacks or listens shows only that it has none, and **Export CSV** is off when it has neither.
+**Export CSV** downloads the playbacks and the listens of the period, for everyone or for the user chosen. A listen is of kind `song`, with its `album` and `artists`, the last two columns, and no position. A period without playbacks or listens shows only that it has none, and **Export CSV** is off when it has neither. It runs as one of the two downloads the server writes at once at most, one per user, with the data export (see [Exporting the data of a user](users.md#exporting-the-data-of-a-user)): another one fails until one ends.
 
 With **Music**:
 

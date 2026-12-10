@@ -59,7 +59,7 @@ The admin app is in English, French, German, Spanish, Italian and Brazilian Port
 
 ### My account
 
-**My account** opens on the account itself. Its sections come in five groups, in the list on the left (a strip on a phone) and down the page, in this order:
+**My account** opens on the account itself, with **Export my data** (see [Exporting the data of a user](users.md#exporting-the-data-of-a-user)) and **Reset my preferences** (see [Your own preferences](users.md#your-own-preferences)) at the top. Its sections come in five groups, in the list on the left (a strip on a phone) and down the page, in this order:
 
 | Group | Section | What it holds |
 |---|---|---|
@@ -268,6 +268,7 @@ An administrator whose **Can control other users' apps** permission was taken aw
 - user groups created, changed or deleted. A change names the sections changed, as "Group Kids was changed: Access, Allowed hours" (see [User groups](users.md#user-groups));
 - members added to a group, removed, no longer following it in some sections, or following them again, as "sam no longer follows the group Kids for Playback and access: changed from Jellyfin Web";
 - the settings of a user or a group reset to their defaults, naming the administrator, as "alex reset the settings of sam to their defaults" (see [Resetting settings to their defaults](users.md#resetting-settings-to-their-defaults));
+- data exports, naming who downloaded whose data, as "alex downloaded the data of sam" (see [Exporting the data of a user](users.md#exporting-the-data-of-a-user));
 - settings saved, and the order of the libraries applied to every user (see [The order of libraries](addons-and-libraries.md#the-order-of-libraries));
 - addons installed or removed;
 - pre-roll clips added, renamed or deleted, and pre-roll rules created, changed, deleted or put in another order (see [Pre-rolls](pre-rolls.md#activity-log));

@@ -158,6 +158,7 @@ const users: typeof en = {
     ratingAge: (age: number) => `${age} anos`,
     devicesTitle: 'Dispositivos',
     delete: 'Excluir usuário',
+    exportData: 'Exportar dados',
     deleteConfirm: (name: string) =>
       `Excluir ${name}? Os dispositivos dele serão desconectados, e esta ação não pode ser desfeita.`,
     deleting: 'Excluindo…',

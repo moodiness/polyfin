@@ -348,7 +348,9 @@ func (s statisticsRoutes) history(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
 
-// export answers the playbacks of a period as CSV, the latest first.
+// export answers the playbacks of a period as CSV, the latest first,
+// written as they are read: as one of the streamed downloads (see
+// holdDownload), each write with its deadline (see downloadWriter).
 func (s statisticsRoutes) export(w http.ResponseWriter, r *http.Request) {
 	if s.h.Plays == nil {
 		writeError(w, http.StatusNotFound, "not_found")
@@ -358,27 +360,21 @@ func (s statisticsRoutes) export(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	release, ok := s.h.holdDownload(w, r)
+	if !ok {
+		return
+	}
+	defer release()
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="playback-history.csv"`)
 	w.Header().Set("Cache-Control", "no-store")
-	out := &trackedWriter{ResponseWriter: w}
+	out := newDownloadWriter(w)
 	if err := s.h.Plays.WriteCSV(r.Context(), out, f); err != nil {
 		if !out.written {
 			w.Header().Del("Content-Disposition")
 			s.h.internalError(w, r, err)
 			return
 		}
-		s.h.Logger.Warn("The playback history could not be exported", "error", err)
+		s.h.downloadFailed(r, "The playback history could not be exported", err)
 	}
-}
-
-// trackedWriter tells whether anything was written.
-type trackedWriter struct {
-	http.ResponseWriter
-	written bool
-}
-
-func (t *trackedWriter) Write(p []byte) (int, error) {
-	t.written = true
-	return t.ResponseWriter.Write(p)
 }

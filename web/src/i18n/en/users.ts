@@ -155,6 +155,7 @@ const users = {
     ratingAge: (age: number) => `Age ${age}`,
     devicesTitle: 'Devices',
     delete: 'Delete user',
+    exportData: 'Export data',
     deleteConfirm: (name: string) =>
       `Delete ${name}? Their devices are signed out and this cannot be undone.`,
     deleting: 'Deleting…',

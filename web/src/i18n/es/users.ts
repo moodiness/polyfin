@@ -160,6 +160,7 @@ const users: typeof en = {
     ratingAge: (age: number) => `${age} años`,
     devicesTitle: 'Dispositivos',
     delete: 'Borrar usuario',
+    exportData: 'Exportar datos',
     deleteConfirm: (name: string) =>
       `¿Borrar ${name}? Se cerrará la sesión en sus dispositivos y esta acción no se puede deshacer.`,
     deleting: 'Borrando…',

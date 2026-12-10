@@ -160,6 +160,7 @@ const users: typeof en = {
     ratingAge: (age: number) => `Alter ${age}`,
     devicesTitle: 'Geräte',
     delete: 'Benutzer löschen',
+    exportData: 'Daten exportieren',
     deleteConfirm: (name: string) =>
       `${name} löschen? Die Geräte werden abgemeldet, und dies kann nicht rückgängig gemacht werden.`,
     deleting: 'Wird gelöscht…',
