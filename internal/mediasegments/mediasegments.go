@@ -525,8 +525,9 @@ func (s *Service) limit(name string, until time.Time) {
 
 // merge picks, for each type, the segments of the first source that has
 // any, and places them in the title. Segments lasting until the end of a
-// title of unknown runtime are left out, as their end is unknown; the next
-// source may then have that type.
+// title of unknown runtime are left out, as their end is unknown, and so
+// are those that cannot be right (see plausible); the next source may
+// then have that type.
 func merge(answers map[string]answer, sources []Source, runtime time.Duration) []Segment {
 	var segments []Segment
 	for _, kind := range []Type{Recap, Intro, Outro, Preview} {
@@ -541,7 +542,7 @@ func merge(answers map[string]answer, sources []Source, runtime time.Duration) [
 				if m.EndMS != nil {
 					segment.End = time.Duration(*m.EndMS) * time.Millisecond
 				}
-				if segment.End > segment.Start {
+				if segment.End > segment.Start && plausible(segment, runtime) {
 					segments = append(segments, segment)
 				}
 			}
@@ -552,6 +553,19 @@ func merge(answers map[string]answer, sources []Source, runtime time.Duration) [
 	}
 	slices.SortStableFunc(segments, func(a, b Segment) int { return cmp.Compare(a.Start, b.Start) })
 	return segments
+}
+
+// plausible reports whether a database's segment can be what its type
+// says, in a title of runtime, 0 when unknown. Credits and previews never
+// start at the title's beginning: TheIntroDB gives such a start for none,
+// and so do some records of the other databases, as one of PublicMetaDB
+// giving credits over a whole episode. No segment lasts more than half the
+// title.
+func plausible(segment Segment, runtime time.Duration) bool {
+	if (segment.Type == Outro || segment.Type == Preview) && segment.Start == 0 {
+		return false
+	}
+	return runtime <= 0 || segment.End-segment.Start <= runtime/2
 }
 
 // ask asks a source for a title's segments: none when it knows nothing of
