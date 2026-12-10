@@ -2,12 +2,28 @@ import type en from '../en/versions'
 
 const versions: typeof en = {
   versions: {
+    versionCodecs: {
+      av1: 'AV1',
+      hevc: 'HEVC (H.265)',
+      vp9: 'VP9',
+      h264: 'H.264 (AVC)',
+      vc1: 'VC-1',
+      mpeg4: 'MPEG-4 partie 2 (Xvid, DivX)',
+      mpeg2video: 'MPEG-2',
+    },
+    releaseKinds: {
+      cam: 'Copies caméra (CAM, HDCAM)',
+      telesync: 'Telesyncs (TS, HDTS, TELESYNC)',
+      telecine: 'Télécinés (TC, TELECINE)',
+      screener: 'Screeners (SCR, DVDSCR)',
+      early: 'Copies anticipées (R5, WORKPRINT)',
+    },
     title: 'Versions',
     description:
       'Voyez ce que devient chaque flux que les addons listent pour un film ou un épisode, tel qu’un utilisateur se le voit proposer, et épinglez ou bloquez des versions.',
     asUser: 'En tant que',
     asUserHelp:
-      'Les versions dépendent de l’utilisateur\u202f: ses propres addons, les torrents, son groupe de qualité et sa langue audio.',
+      'Les versions dépendent de l’utilisateur\u202f: ses propres addons, les torrents, son groupe de qualité, ses filtres de versions et sa langue audio.',
     you: (name: string) => `${name} (vous)`,
     find: 'Trouver un titre',
     search: 'Film ou série',
@@ -41,6 +57,8 @@ const versions: typeof en = {
     orderBy: (criteria: string) => `Trier les versions par\u202f: ${criteria}.`,
     group: (height: number) => `Groupe de qualité\u202f: ${height}p.`,
     keptAll: 'Les règles de masquage cacheraient toutes les versions\u202f: aucune n’est cachée.',
+    filtersKeptAll:
+      'Les filtres de versions de l’utilisateur cacheraient toutes les versions que laissent les règles de masquage\u202f: ils n’en cachent aucune.',
     closest:
       'Aucune version ne tient dans le groupe de qualité\u202f: les hauteurs les plus proches viennent d’abord.',
     pin: 'Version épinglée',
@@ -78,6 +96,7 @@ const versions: typeof en = {
       mirror: 'Miroir',
       failed: 'En échec récemment',
       hidden: 'Caché par une règle',
+      filtered: 'Caché par un filtre',
       group: 'Au-dessus du groupe de qualité',
     },
     stepHelp: {
@@ -89,6 +108,15 @@ const versions: typeof en = {
         'Le même fichier d’un autre addon, gardé comme miroir caché\u202f: une lecture reprend dessus quand la source de la version échoue.',
       group:
         'Le groupe de qualité de l’utilisateur écarte les versions plus hautes tant qu’une version y tient.',
+    },
+    filters: {
+      group: (group: string, what: string) => `Caché par le groupe ${group}\u202f: ${what}`,
+      user: (what: string) => `Caché par les filtres de cet utilisateur\u202f: ${what}`,
+      larger: (gigabytes: string) => `plus de ${gigabytes} Go`,
+      codec: (codec: string) => `codec vidéo ${codec}`,
+      release: (kind: string) => `sortie de mauvaise qualité, ${kind}`,
+      words: (word: string) => `libellé contenant «\u202f${word}\u202f»`,
+      language: (languages: string) => `audio seulement en ${languages}, hors des langues gardées`,
     },
     rules: {
       elsewhere: (marker: string) => `Nomme un autre titre (${marker})`,

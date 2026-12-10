@@ -235,6 +235,31 @@ const users: typeof en = {
     addGenre: 'Ajouter',
     removeGenre: (genre: string) => `Retirer ${genre}`,
     noBlockedGenres: 'Aucun genre n’est bloqué.',
+    versionFiltersTitle: 'Versions',
+    versionFiltersHelp:
+      'Masque davantage de versions de chaque titre pour cet utilisateur, en plus de Paramètres › Choix des versions, jamais moins\u202f: les versions que le serveur masque restent masquées. Quand ces filtres masqueraient toutes les versions restantes, aucune n’est masquée.',
+    versionReleases: 'Masquer les sorties de mauvaise qualité',
+    versionReleasesHelp:
+      'Masque les versions dont les libellés les désignent comme un genre coché, lus comme Paramètres › Choix des versions les lit.',
+    versionCodecs: 'Masquer ces codecs vidéo',
+    versionCodecsHelp: 'Masque les versions connues pour être dans un codec coché.',
+    versionLarger: 'Masquer les versions de plus de (Go)',
+    versionLargerHelp: (max: string) =>
+      `Masque les versions connues pour être plus grandes. 0 pour aucune limite, jusqu’à ${max}.`,
+    versionWords: 'Masquer les versions dont les libellés contiennent',
+    versionWordsHelp: (max: number) =>
+      `Un mot par ligne, ${max} au plus, en majuscules ou minuscules, lu dans le nom, la description et le nom de fichier de chaque version.`,
+    versionWordsTooMany: (max: number) => `${max} lignes au plus.`,
+    versionLanguages: 'Garder seulement ces langues audio',
+    versionLanguagesHelp:
+      'Masque les versions connues pour ne porter aucune de ces langues, variantes régionales comprises. Les versions marquées MULTI ou DUAL sans en nommer une, et celles dont la langue est inconnue, sont gardées.',
+    versionLanguage: 'Langue',
+    versionLanguageHint: (max: number) =>
+      `Tapez le nom d’une langue et choisissez-la, ${max} au plus.`,
+    addVersionLanguage: 'Ajouter',
+    removeVersionLanguage: (name: string) => `Retirer ${name}`,
+    noVersionLanguages: 'Toutes les langues audio sont gardées.',
+    versionNone: 'Aucun',
     liveTvChannelsTitle: 'Chaînes de TV en direct',
     liveTvChannelsHelp:
       'Les chaînes des sources de TV en direct du serveur que cet utilisateur voit, choisies par groupe et par chaîne. Les chaînes masquées n’apparaissent ni dans la liste des chaînes, ni dans le guide, les recherches, le Replay, les enregistrements, les programmations ou les rappels, et ne se lisent pas. Les sources propres de l’utilisateur ne sont pas limitées.',
@@ -834,6 +859,8 @@ const users: typeof en = {
         'Les titres de l’un de ces genres sont masqués partout pour les membres du groupe, comme ceux qui dépassent la limite de leur contrôle parental.',
       liveTvChannelsHelp:
         'Les chaînes des sources de TV en direct du serveur que les membres voient, choisies par groupe et par chaîne. Les chaînes masquées n’apparaissent ni dans la liste des chaînes, ni dans le guide, les recherches, le Replay, les enregistrements, les programmations ou les rappels, et ne se lisent pas. Les sources propres des membres ne sont pas limitées.',
+      versionFiltersHelp:
+        'Masque davantage de versions de chaque titre pour les membres du groupe, en plus de Paramètres › Choix des versions, jamais moins\u202f: les versions que le serveur masque restent masquées. Quand ces filtres masqueraient toutes les versions restantes, aucune n’est masquée.',
       allowedHoursHelp:
         'Si des horaires sont définis, les membres du groupe ne peuvent se connecter et utiliser le serveur que pendant ces horaires, à l’heure du serveur. En dehors, leurs applications sont refusées.',
       noAllowedHours:

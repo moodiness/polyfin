@@ -28,7 +28,8 @@ const (
 	// StepFailed: the version failed lately; Detail says why.
 	StepFailed = "failed"
 	// StepHidden: a rule hides the version, Rule (see versionRules.hiddenBy),
-	// with Detail.
+	// with Detail; with Filter, a filter of the user's version filters
+	// (see versionFilters.hiddenBy).
 	StepHidden = "hidden"
 	// StepGroup: the user's quality group leaves the version out.
 	StepGroup = "group"
@@ -42,12 +43,15 @@ type VersionsExplanation struct {
 	Pending int
 	// Criteria are those of Order versions by, in order, and Group the
 	// user's quality group, a height, 0 for none. KeptAll tells that the
-	// hide rules would hide every version, so none is hidden; Closest, that
-	// no version fits the group, so the closest heights come first.
-	Criteria []string
-	Group    int
-	KeptAll  bool
-	Closest  bool
+	// hide rules would hide every version, so none is hidden, and
+	// FiltersKeptAll that the user's version filters would hide every
+	// version the rules leave, so they hide none; Closest, that no version
+	// fits the group, so the closest heights come first.
+	Criteria       []string
+	Group          int
+	KeptAll        bool
+	FiltersKeptAll bool
+	Closest        bool
 	// Pin is the version pinned for the title, nil for none; Blocks are
 	// the blocks of the title's files, those of every title aside.
 	Pin    *PinExplanation
@@ -75,7 +79,10 @@ type SourceExplanation struct {
 }
 
 // StreamExplanation is a stream an addon listed, and what became of it:
-// Step, a library step (see library.StepNothing) or one of those above.
+// Step, a library step (see library.StepNothing) or one of those above;
+// Rule and Detail, for StepHidden, the rule hiding it, and Filter, that a
+// filter of the user's version filters, their own or their group's, hides
+// it rather than a rule of the settings.
 // Version is the version it makes, for StepDuplicate and StepMirror the
 // one listed before it; Place its place among the versions offered, from
 // 1; Pinned marks the version pinned; Unstarted, a torrent that did not
@@ -94,6 +101,7 @@ type StreamExplanation struct {
 	Step       string
 	Rule       string
 	Detail     string
+	Filter     bool
 	Place      int
 	Pinned     bool
 	Unstarted  bool
@@ -150,7 +158,10 @@ func (h *Handler) ExplainVersions(ctx context.Context, user accounts.User, id ac
 	}
 	// fates are why each version listed is not offered, as offered and
 	// ordered leave it out.
-	type fate struct{ step, rule, detail string }
+	type fate struct {
+		step, rule, detail string
+		filter             bool
+	}
 	fates := map[accounts.ID]fate{}
 	var kept []library.Version
 	for _, version := range versions {
@@ -183,6 +194,22 @@ func (h *Handler) ExplainVersions(ctx context.Context, user accounts.User, id ac
 					fates[id] = f
 				}
 				kept = slices.DeleteFunc(kept, func(v library.Version) bool { _, ok := hidden[v.ID]; return ok })
+			}
+		}
+		if rules.filters.hides() {
+			filtered := map[accounts.ID]fate{}
+			for _, version := range kept {
+				if rule, detail := rules.filters.hiddenBy(version, facts[version.ID]); rule != "" {
+					filtered[version.ID] = fate{step: StepHidden, rule: rule, detail: detail, filter: true}
+				}
+			}
+			if len(filtered) > 0 && len(filtered) == len(kept) {
+				explanation.FiltersKeptAll = true
+			} else {
+				for id, f := range filtered {
+					fates[id] = f
+				}
+				kept = slices.DeleteFunc(kept, func(v library.Version) bool { _, ok := filtered[v.ID]; return ok })
 			}
 		}
 		if user.QualityGroup > 0 {
@@ -237,7 +264,7 @@ func (h *Handler) ExplainVersions(ctx context.Context, user accounts.User, id ac
 			// the same.
 			f = fate{step: StepHidden}
 		}
-		explained.Step, explained.Rule, explained.Detail = f.step, f.rule, f.detail
+		explained.Step, explained.Rule, explained.Detail, explained.Filter = f.step, f.rule, f.detail, f.filter
 		return explained
 	}
 	explanation.Sources = make([]SourceExplanation, len(listed.Sources))

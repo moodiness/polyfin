@@ -2,12 +2,28 @@ import type en from '../en/versions'
 
 const versions: typeof en = {
   versions: {
+    versionCodecs: {
+      av1: 'AV1',
+      hevc: 'HEVC (H.265)',
+      vp9: 'VP9',
+      h264: 'H.264 (AVC)',
+      vc1: 'VC-1',
+      mpeg4: 'MPEG-4 Parte 2 (Xvid, DivX)',
+      mpeg2video: 'MPEG-2',
+    },
+    releaseKinds: {
+      cam: 'Copie da videocamera (CAM, HDCAM)',
+      telesync: 'Telesync (TS, HDTS, TELESYNC)',
+      telecine: 'Telecine (TC, TELECINE)',
+      screener: 'Screener (SCR, DVDSCR)',
+      early: 'Copie anticipate (R5, WORKPRINT)',
+    },
     title: 'Versioni',
     description:
       'Guarda che cosa diventa ogni stream che gli add-on elencano per un film o un episodio, come vengono offerti a un utente, e fissa o blocca le versioni.',
     asUser: 'Come utente',
     asUserHelp:
-      'Le versioni dipendono dall’utente: i suoi add-on, i torrent, il suo gruppo di qualità e la sua lingua audio.',
+      'Le versioni dipendono dall’utente: i suoi add-on, i torrent, il suo gruppo di qualità, i suoi filtri delle versioni e la sua lingua audio.',
     you: (name: string) => `${name} (tu)`,
     find: 'Trova un titolo',
     search: 'Film o serie',
@@ -41,6 +57,8 @@ const versions: typeof en = {
     group: (height: number) => `Gruppo di qualità: ${height}p.`,
     keptAll:
       'Le regole di occultamento nasconderebbero ogni versione, quindi non ne nascondono nessuna.',
+    filtersKeptAll:
+      'I filtri delle versioni dell’utente nasconderebbero ogni versione lasciata dalle regole di occultamento, quindi non ne nascondono nessuna.',
     closest: 'Nessuna versione rientra nel gruppo di qualità: le altezze più vicine vengono prima.',
     pin: 'Versione fissata',
     noPin:
@@ -79,6 +97,7 @@ const versions: typeof en = {
       mirror: 'Mirror',
       failed: 'Fallita di recente',
       hidden: 'Nascosta da una regola',
+      filtered: 'Nascosta da un filtro',
       group: 'Sopra il gruppo di qualità',
     },
     stepHelp: {
@@ -91,6 +110,15 @@ const versions: typeof en = {
       mirror:
         'Lo stesso file di un altro add-on, tenuto come mirror nascosto: una riproduzione prosegue da lì quando la fonte della versione fallisce.',
       group: 'Il gruppo di qualità dell’utente esclude le versioni più alte finché una rientra.',
+    },
+    filters: {
+      group: (group: string, what: string) => `Nascosta dal gruppo ${group}: ${what}`,
+      user: (what: string) => `Nascosta dai filtri di questo utente: ${what}`,
+      larger: (gigabytes: string) => `più grande di ${gigabytes} GB`,
+      codec: (codec: string) => `codec video ${codec}`,
+      release: (kind: string) => `release di bassa qualità, ${kind}`,
+      words: (word: string) => `etichetta che contiene «${word}»`,
+      language: (languages: string) => `audio solo in ${languages}, fuori dalle lingue mantenute`,
     },
     rules: {
       elsewhere: (marker: string) => `Nomina un altro titolo (${marker})`,

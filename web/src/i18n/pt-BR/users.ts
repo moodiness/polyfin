@@ -230,6 +230,30 @@ const users: typeof en = {
     addGenre: 'Adicionar',
     removeGenre: (genre: string) => `Remover ${genre}`,
     noBlockedGenres: 'Nenhum gênero está bloqueado.',
+    versionFiltersTitle: 'Versões',
+    versionFiltersHelp:
+      'Oculta mais versões de cada título para este usuário, além de Configurações › Escolha de versões, nunca menos: as versões que o servidor oculta continuam ocultas. Quando estes filtros ocultariam todas as versões restantes, nenhuma é ocultada.',
+    versionReleases: 'Ocultar lançamentos de baixa qualidade',
+    versionReleasesHelp:
+      'Oculta as versões cujos rótulos as marcam como um tipo marcado, lidas como Configurações › Escolha de versões as lê.',
+    versionCodecs: 'Ocultar estes codecs de vídeo',
+    versionCodecsHelp: 'Oculta as versões sabidamente em um codec marcado.',
+    versionLarger: 'Ocultar versões maiores que (GB)',
+    versionLargerHelp: (max: string) =>
+      `Oculta as versões sabidamente maiores. 0 para sem limite, até ${max}.`,
+    versionWords: 'Ocultar versões cujos rótulos contêm',
+    versionWordsHelp: (max: number) =>
+      `Uma palavra por linha, até ${max}, em maiúsculas ou minúsculas, lida no nome, na descrição e no nome do arquivo de cada versão.`,
+    versionWordsTooMany: (max: number) => `No máximo ${max} linhas.`,
+    versionLanguages: 'Manter só estes idiomas de áudio',
+    versionLanguagesHelp:
+      'Oculta as versões sabidamente sem nenhum destes idiomas, variantes regionais incluídas. As versões marcadas MULTI ou DUAL sem nomear nenhum, e as de idioma desconhecido, são mantidas.',
+    versionLanguage: 'Idioma',
+    versionLanguageHint: (max: number) => `Digite o nome de um idioma e escolha-o, até ${max}.`,
+    addVersionLanguage: 'Adicionar',
+    removeVersionLanguage: (name: string) => `Remover ${name}`,
+    noVersionLanguages: 'Todos os idiomas de áudio são mantidos.',
+    versionNone: 'Nenhum',
     liveTvChannelsTitle: 'Canais da TV ao Vivo',
     liveTvChannelsHelp:
       'Os canais das fontes de TV ao Vivo do servidor que este usuário vê, escolhidos por grupo e por canal. Canais ocultos ficam fora da lista de canais, do guia, das buscas, do Replay, das gravações, dos agendamentos e dos lembretes, e não são reproduzidos. As fontes próprias do usuário não são limitadas.',
@@ -820,6 +844,8 @@ const users: typeof en = {
         'Títulos de qualquer um destes gêneros ficam ocultos para os membros do grupo em todos os lugares, como os títulos acima do limite do controle parental deles.',
       liveTvChannelsHelp:
         'Os canais das fontes de TV ao Vivo do servidor que os membros veem, escolhidos por grupo e por canal. Canais ocultos ficam fora da lista de canais, do guia, das buscas, do Replay, das gravações, dos agendamentos e dos lembretes, e não são reproduzidos. As fontes próprias dos membros não são limitadas.',
+      versionFiltersHelp:
+        'Oculta mais versões de cada título para os membros do grupo, além de Configurações › Escolha de versões, nunca menos: as versões que o servidor oculta continuam ocultas. Quando estes filtros ocultariam todas as versões restantes, nenhuma é ocultada.',
       allowedHoursHelp:
         'Quando há horários definidos, os membros do grupo só podem entrar e usar o servidor durante eles, no fuso horário do servidor. Fora deles, os aplicativos deles são recusados.',
       noAllowedHours:

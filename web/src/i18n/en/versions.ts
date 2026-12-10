@@ -1,12 +1,28 @@
 /** Content › Versions: why each stream of a movie or an episode becomes a version or not, pins and blocks. */
 const versions = {
   versions: {
+    versionCodecs: {
+      av1: 'AV1',
+      hevc: 'HEVC (H.265)',
+      vp9: 'VP9',
+      h264: 'H.264 (AVC)',
+      vc1: 'VC-1',
+      mpeg4: 'MPEG-4 Part 2 (Xvid, DivX)',
+      mpeg2video: 'MPEG-2',
+    },
+    releaseKinds: {
+      cam: 'Camera copies (CAM, HDCAM)',
+      telesync: 'Telesyncs (TS, HDTS, TELESYNC)',
+      telecine: 'Telecines (TC, TELECINE)',
+      screener: 'Screeners (SCR, DVDSCR)',
+      early: 'Early copies (R5, WORKPRINT)',
+    },
     title: 'Versions',
     description:
       'See what became of every stream the addons list for a movie or an episode, as a user is offered them, and pin or block versions.',
     asUser: 'As user',
     asUserHelp:
-      'Versions depend on the user: their own addons, torrents, quality group and audio language.',
+      'Versions depend on the user: their own addons, torrents, quality group, version filters and audio language.',
     you: (name: string) => `${name} (you)`,
     find: 'Find a title',
     search: 'Movie or series',
@@ -40,6 +56,8 @@ const versions = {
     orderBy: (criteria: string) => `Order versions by: ${criteria}.`,
     group: (height: number) => `Quality group: ${height}p.`,
     keptAll: 'The hide rules would hide every version, so none is hidden.',
+    filtersKeptAll:
+      'The user’s version filters would hide every version the hide rules leave, so they hide none.',
     closest: 'No version fits the quality group: the closest heights come first.',
     pin: 'Pinned version',
     noPin:
@@ -80,6 +98,7 @@ const versions = {
       mirror: 'Mirror',
       failed: 'Failed lately',
       hidden: 'Hidden by a rule',
+      filtered: 'Hidden by a filter',
       group: 'Above the quality group',
     },
     stepHelp: {
@@ -90,6 +109,15 @@ const versions = {
       mirror:
         'The same file from another addon, kept as a hidden mirror: a play goes on from it when the version’s source fails.',
       group: 'The user’s quality group leaves out the taller versions while one fits.',
+    },
+    filters: {
+      group: (group: string, what: string) => `Hidden by the group ${group}: ${what}`,
+      user: (what: string) => `Hidden by this user’s filters: ${what}`,
+      larger: (gigabytes: string) => `larger than ${gigabytes} GB`,
+      codec: (codec: string) => `video codec ${codec}`,
+      release: (kind: string) => `low-quality release, ${kind}`,
+      words: (word: string) => `label contains “${word}”`,
+      language: (languages: string) => `audio only in ${languages}, not a language kept`,
     },
     rules: {
       elsewhere: (marker: string) => `Names another title (${marker})`,

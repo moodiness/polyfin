@@ -2,12 +2,28 @@ import type en from '../en/versions'
 
 const versions: typeof en = {
   versions: {
+    versionCodecs: {
+      av1: 'AV1',
+      hevc: 'HEVC (H.265)',
+      vp9: 'VP9',
+      h264: 'H.264 (AVC)',
+      vc1: 'VC-1',
+      mpeg4: 'MPEG-4 Parte 2 (Xvid, DivX)',
+      mpeg2video: 'MPEG-2',
+    },
+    releaseKinds: {
+      cam: 'Cópias de câmera (CAM, HDCAM)',
+      telesync: 'Telesyncs (TS, HDTS, TELESYNC)',
+      telecine: 'Telecines (TC, TELECINE)',
+      screener: 'Screeners (SCR, DVDSCR)',
+      early: 'Cópias antecipadas (R5, WORKPRINT)',
+    },
     title: 'Versões',
     description:
       'Veja o que acontece com cada stream que os complementos listam para um filme ou episódio, como são oferecidos a um usuário, e fixe ou bloqueie versões.',
     asUser: 'Como usuário',
     asUserHelp:
-      'As versões dependem do usuário: seus próprios complementos, torrents, grupo de qualidade e idioma de áudio.',
+      'As versões dependem do usuário: seus próprios complementos, torrents, grupo de qualidade, filtros de versões e idioma de áudio.',
     you: (name: string) => `${name} (você)`,
     find: 'Encontrar um título',
     search: 'Filme ou série',
@@ -43,6 +59,8 @@ const versions: typeof en = {
     orderBy: (criteria: string) => `Ordenar versões por: ${criteria}.`,
     group: (height: number) => `Grupo de qualidade: ${height}p.`,
     keptAll: 'As regras de ocultação ocultariam todas as versões, então nenhuma é ocultada.',
+    filtersKeptAll:
+      'Os filtros de versões do usuário ocultariam todas as versões que as regras de ocultação deixam, então não ocultam nenhuma.',
     closest: 'Nenhuma versão cabe no grupo de qualidade: as alturas mais próximas vêm primeiro.',
     pin: 'Versão fixada',
     noPin:
@@ -81,6 +99,7 @@ const versions: typeof en = {
       mirror: 'Espelho',
       failed: 'Falhou recentemente',
       hidden: 'Ocultada por uma regra',
+      filtered: 'Ocultada por um filtro',
       group: 'Acima do grupo de qualidade',
     },
     stepHelp: {
@@ -92,6 +111,15 @@ const versions: typeof en = {
         'O mesmo arquivo de outro complemento, guardado como espelho oculto: uma reprodução continua nele quando a fonte da versão falha.',
       group:
         'O grupo de qualidade do usuário deixa de fora as versões mais altas enquanto alguma couber.',
+    },
+    filters: {
+      group: (group: string, what: string) => `Ocultada pelo grupo ${group}: ${what}`,
+      user: (what: string) => `Ocultada pelos filtros deste usuário: ${what}`,
+      larger: (gigabytes: string) => `maior que ${gigabytes} GB`,
+      codec: (codec: string) => `codec de vídeo ${codec}`,
+      release: (kind: string) => `lançamento de baixa qualidade, ${kind}`,
+      words: (word: string) => `rótulo contém “${word}”`,
+      language: (languages: string) => `áudio só em ${languages}, fora dos idiomas mantidos`,
     },
     rules: {
       elsewhere: (marker: string) => `Nomeia outro título (${marker})`,

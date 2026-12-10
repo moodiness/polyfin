@@ -43,7 +43,7 @@ const groupColumns = "max_parental_rating, max_parental_sub_rating, block_unrate
 	"max_playbacks, max_bitrate, live_tv, sync_play, remote_control, " +
 	"hidden_libraries, blocked_genres, access_schedules, collection_management, " +
 	"subtitle_management, live_tv_management, quality_group, can_share, torrent_streams, remote_access, live_tv_channels, local_first, " +
-	"boost_volume, convert_sound, iptv_playlists, speech_subtitles, stremio_addon, subsonic_apps"
+	"boost_volume, convert_sound, iptv_playlists, speech_subtitles, stremio_addon, subsonic_apps, version_filters"
 
 // Limits are the settings a group holds; see User for each.
 type Limits struct {
@@ -75,6 +75,7 @@ type Limits struct {
 	LocalFirst           bool
 	BoostVolume          bool
 	ConvertSound         bool
+	VersionFilters       VersionFilters
 }
 
 // fields lists where the groupColumns of a row go.
@@ -84,7 +85,7 @@ func (l *Limits) fields() []any {
 		&l.MaxPlaybacks, &l.MaxBitrate, &l.LiveTv, &l.SyncPlay, &l.RemoteControl,
 		&l.HiddenLibraries, &l.BlockedGenres, &l.AccessSchedules, &l.CollectionManagement,
 		&l.SubtitleManagement, &l.LiveTvManagement, &l.QualityGroup, &l.CanShare, &l.TorrentStreams, &l.RemoteAccess, &l.LiveTvChannels, &l.LocalFirst,
-		&l.BoostVolume, &l.ConvertSound, &l.IptvPlaylists, &l.SpeechSubtitles, &l.StremioAddon, &l.SubsonicApps}
+		&l.BoostVolume, &l.ConvertSound, &l.IptvPlaylists, &l.SpeechSubtitles, &l.StremioAddon, &l.SubsonicApps, &l.VersionFilters}
 }
 
 // Limits returns the settings of u a group holds.
@@ -97,7 +98,7 @@ func (u User) Limits() Limits {
 		LiveTvManagement: u.LiveTvManagement, QualityGroup: u.QualityGroup, CanShare: u.CanShare, TorrentStreams: u.TorrentStreams,
 		RemoteAccess: u.RemoteAccess, LiveTvChannels: u.LiveTvChannels, LocalFirst: u.LocalFirst,
 		BoostVolume: u.BoostVolume, ConvertSound: u.ConvertSound, IptvPlaylists: u.IptvPlaylists, SpeechSubtitles: u.SpeechSubtitles,
-		StremioAddon: u.StremioAddon, SubsonicApps: u.SubsonicApps}
+		StremioAddon: u.StremioAddon, SubsonicApps: u.SubsonicApps, VersionFilters: u.VersionFilters}
 }
 
 // with returns l with the settings changes, prepared as u, sets.
@@ -132,6 +133,7 @@ func (l Limits) with(changes UserChanges, u userUpdate) Limits {
 	set(&l.LocalFirst, changes.LocalFirst)
 	set(&l.BoostVolume, changes.BoostVolume)
 	set(&l.ConvertSound, changes.ConvertSound)
+	set(&l.VersionFilters, u.versions)
 	return l
 }
 
@@ -175,6 +177,8 @@ func (l Limits) sameIn(o Limits, section string) bool {
 		return slices.Equal(l.AccessSchedules, o.AccessSchedules)
 	case SectionChannels:
 		return l.LiveTvChannels.equal(o.LiveTvChannels)
+	case SectionVersions:
+		return l.VersionFilters.equal(o.VersionFilters)
 	}
 	return true
 }
@@ -231,13 +235,14 @@ const (
 	SectionGenres    = "genres"
 	SectionHours     = "hours"
 	SectionChannels  = "channels"
+	SectionVersions  = "versions"
 )
 
 // GroupSections are the sections holding a group's settings, in the order
 // of a user's page: a member follows the group in each, or keeps it as
 // their own (User.OwnSections).
 var GroupSections = []string{SectionAccess, SectionPlayback, SectionParental, SectionLibraries,
-	SectionGenres, SectionHours, SectionChannels}
+	SectionGenres, SectionHours, SectionChannels, SectionVersions}
 
 // columnSections give the section of each of the groupColumns.
 var columnSections = map[string]string{
@@ -253,7 +258,7 @@ var columnSections = map[string]string{
 	"live_tv_management": SectionPlayback, "local_first": SectionPlayback, "boost_volume": SectionPlayback,
 	"convert_sound":    SectionPlayback,
 	"hidden_libraries": SectionLibraries, "blocked_genres": SectionGenres, "access_schedules": SectionHours,
-	"live_tv_channels": SectionChannels,
+	"live_tv_channels": SectionChannels, "version_filters": SectionVersions,
 }
 
 // groupCopy is the SET clause that gives a row of users its group's values
@@ -309,6 +314,7 @@ func (changes GroupChanges) Sections() []string {
 		{SectionGenres, l.BlockedGenres != nil},
 		{SectionHours, l.AccessSchedules != nil},
 		{SectionChannels, l.LiveTvChannels != nil},
+		{SectionVersions, l.VersionFilters != nil},
 	} {
 		if section.set {
 			sections = append(sections, section.name)
@@ -427,14 +433,15 @@ func (s *Store) UpdateGroup(ctx context.Context, id ID, changes GroupChanges) (G
 				iptv_playlists = coalesce($30, iptv_playlists),
 				speech_subtitles = coalesce($31, speech_subtitles),
 				stremio_addon = coalesce($32, stremio_addon),
-				subsonic_apps = coalesce($33, subsonic_apps)
+				subsonic_apps = coalesce($33, subsonic_apps),
+				version_filters = coalesce($34::jsonb, version_filters)
 			WHERE id = $1`,
 			id, name, l.Parental != nil, u.parental.MaxRating, u.parental.MaxSubRating, u.parental.BlockUnrated,
 			l.VideoTranscoding, l.AudioTranscoding, l.ContentDownloading, l.PersonalAddons,
 			l.MaxPlaybacks, l.MaxBitrate, l.LiveTv, l.SyncPlay, l.RemoteControl,
 			u.hidden, u.genres, u.schedules, l.CollectionManagement,
 			l.SubtitleManagement, l.LiveTvManagement, l.QualityGroup, l.CanShare, l.TorrentStreams, l.RemoteAccess, u.channels, l.LocalFirst,
-			l.BoostVolume, l.ConvertSound, l.IptvPlaylists, l.SpeechSubtitles, l.StremioAddon, l.SubsonicApps)
+			l.BoostVolume, l.ConvertSound, l.IptvPlaylists, l.SpeechSubtitles, l.StremioAddon, l.SubsonicApps, u.versions)
 		if uniqueViolation(err) {
 			return ErrGroupNameTaken
 		}

@@ -127,7 +127,7 @@ export function CodecOrder({
   return (
     <FixedOrder
       order={order}
-      names={t.settings.versionCodecs}
+      names={t.versions.versionCodecs}
       text={t.settings.versionCodecOrder}
       onChange={onChange}
       error={error}

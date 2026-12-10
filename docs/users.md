@@ -10,7 +10,7 @@ Create a user with **Create a user**, at the top of **Users**. Its form asks for
 
 Each user is a row with their group, last activity and limits. Its state shows only when the account doesn't work as usual: **Disabled**, **Ended** or blocked. Open a row to set the user's limits. The "…" at the end of a row does three things without opening the page: **Disable** (**Enable** for a disabled user), **Reset password** and **Sign out of all devices**, which signs out every Jellyfin app the user has. **Disable** and **Sign out of all devices** ask first, and your own row has no **Disable**.
 
-A user's page starts with a band: their role, state, last activity and, while they play something, what they watch. For a member it says how much of their page follows their group, as "Follows the group Kids in 5 of 7 sections", with **Open the group**. The band's "…" menu holds **Reset to defaults**, **Export data** and **Delete user**. The sections follow, listed on the left under **Account**, **Preferences**, **Limits** and **Activity**.
+A user's page starts with a band: their role, state, last activity and, while they play something, what they watch. For a member it says how much of their page follows their group, as "Follows the group Kids in 5 of 8 sections", with **Open the group**. The band's "…" menu holds **Reset to defaults**, **Export data** and **Delete user**. The sections follow, listed on the left under **Account**, **Preferences**, **Limits** and **Activity**.
 
 On a phone, each section is a page of its own. The user's page shows the band and the list of sections, each marked **From the group Kids** where the member follows the group. A section opens alone, with a link back to the list. Changes not saved yet wait in the dock while you move between sections.
 
@@ -27,6 +27,7 @@ The app the last activity came from follows the time, as in "Last activity: 3 mi
 | **Parental control** | Highest rating allowed | With **Save** |
 | **Visible libraries** · **Blocked genres** · **Allowed hours** | What the user sees, and when | With **Save** |
 | **Live TV channels** | The channels the user sees | With **Save** |
+| **Versions** | Filters hiding more of each title's versions than **Settings › Version choice** (see [Version filters of a group or user](versions.md#version-filters-of-a-group-or-user)) | With **Save** |
 | **Shared links** | The share links the user made (see [Share links](invite-and-share-links.md#share-links)) | |
 | **IPTV apps** | The playlist links and Xtream sign-ins the user gave IPTV apps, each with its kind and **Revoke** (see [Playlists for IPTV apps](live-tv.md#playlists-for-iptv-apps)) | Revoking a link asks first |
 | **Stremio apps** | The links the user gave Stremio and Nuvio apps, with **Revoke** (see [Stremio addon for apps](stremio-addon.md)) | Revoking a link asks first |
@@ -163,7 +164,8 @@ A group's page holds the limit sections of a user's page:
 
 - **Access**: **Can convert video (transcoding)**, **Can convert audio (transcoding)**, **Can download**, **Can add their own addons**, **Can manage collections**, **Can manage subtitles**, **Can have subtitles made by speech recognition**, **Can share titles**, **Can use playlists for IPTV apps**, **Can use the Stremio addon**, **Can use music apps** and **Can play torrent streams**. **Administrator**, **Show on the sign-in screen**, **Can sign in** and **Ends on** stay each user's own;
 - **Playback and access**, with the **Quality group** and the two options of [Louder sound](loudness.md#louder-sound);
-- **Parental control**, **Visible libraries**, **Blocked genres**, **Allowed hours** and **Live TV channels**.
+- **Parental control**, **Visible libraries**, **Blocked genres**, **Allowed hours** and **Live TV channels**;
+- **Versions**: filters hiding more of each title's versions for the members, on top of **Settings › Version choice**: **Hide low-quality releases**, **Hide these video codecs**, **Hide versions larger than (GB)**, **Hide versions whose labels contain** and **Keep only these audio languages**. They never show a version the server hides, and never hide every version (see [Version filters of a group or user](versions.md#version-filters-of-a-group-or-user)).
 
 As on a user's page, the **Access** switches save at once, and the group's name and the other sections with the dock's **Save**. The **Sources** switches save at once too (see [Server sources a group uses](#server-sources-a-group-uses)). The page lists the **Members** second, with **Add members**. The band's "…" menu holds **Reset to defaults** (see [Limits of a group](#limits-of-a-group)) and **Delete group**. The help of each row speaks of the group's members. On a phone, as on a user's page, each section is a page of its own.
 
@@ -178,7 +180,7 @@ As on a user's page, the **Access** switches save at once, and the group's name 
 
 ### Following the group
 
-A member follows their group section by section. Each of the seven sections of their page, **Access**, **Playback and access**, **Parental control**, **Visible libraries**, **Blocked genres**, **Allowed hours** and **Live TV channels**, has a **Values** list beside its title: **From the group Kids**, the default, or **Own for this user**. The band says once how many sections follow the group.
+A member follows their group section by section. Each of the eight sections of their page, **Access**, **Playback and access**, **Parental control**, **Visible libraries**, **Blocked genres**, **Allowed hours**, **Live TV channels** and **Versions**, has a **Values** list beside its title: **From the group Kids**, the default, or **Own for this user**. The band says once how many sections follow the group.
 
 In a section that takes its values from the group:
 
@@ -201,6 +203,7 @@ A section is the smallest unit a member can keep as their own. For example:
 
 - **Live TV for one member:** make **Playback and access** own for them, and turn **Live TV** on or off. Their other playback settings, such as the quality, then stop following the group too.
 - **A library for one member:** make **Visible libraries** own, and show or hide it. The group's later changes to its hidden libraries then pass them by.
+- **Versions for one member:** make **Versions** own, and change its filters, such as **Keep only these audio languages** emptied for a member who watches in every language. The group's filters then pass them by.
 - **A source for one member:** a Live TV or anime source, such as an IPTV source, a tuner or an addon, can be given to single members without making any section their own. List the members by name in the source's **Used by**, beside or without their group (see [Server sources a group uses](#server-sources-a-group-uses)). They keep following the group for everything else. A member cannot lose that way a source their group gets.
 
 **Turn off downloads for everyone** (see [Transcoding](transcoding.md)) also turns **Can download** off on every group, so members keep following.
@@ -248,7 +251,7 @@ An administrator can put a user's or group's limits back to a new user's setting
 
 ### Limits of a user
 
-**Reset to defaults**, in the "…" menu of a user's band, gives the limit sections the settings **Create a user** gives: **Access** permissions, **Playback and access** with the **Quality group**, **Parental control**, **Visible libraries**, **Blocked genres** and **Allowed hours**. It asks first, listing the sections that change, and the settings that change in **Access** and **Playback and access**, or saying nothing changes.
+**Reset to defaults**, in the "…" menu of a user's band, gives the limit sections the settings **Create a user** gives: **Access** permissions, **Playback and access** with the **Quality group**, **Parental control**, **Visible libraries**, **Blocked genres**, **Allowed hours** and **Versions**, which hides nothing more. It asks first, listing the sections that change, and the settings that change in **Access** and **Playback and access**, or saying nothing changes.
 
 - Administrators get **Can control other users' apps**, **Can manage collections**, **Can manage subtitles**, **Can have subtitles made by speech recognition** and **Can record Live TV** on, as **Create a user** does with **Administrator**. Other users get them off.
 - Kept: name and password, **Administrator**, **Show on the sign-in screen**, **Can sign in**, **Ends on**, the group, **Metadata language**, **Web player theme**, **Audio region**, the user's own addons, connections and tracking accounts, and everything they watched.

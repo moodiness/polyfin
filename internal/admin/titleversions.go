@@ -195,17 +195,21 @@ func (h *handler) versionEpisodes(w http.ResponseWriter, r *http.Request) {
 }
 
 // versionsJSON is a title's versions explained (see
-// jellyfin.VersionsExplanation).
+// jellyfin.VersionsExplanation). FiltersGroup names the group whose
+// version filters the user follows, null when the filters are the user's
+// own.
 type versionsJSON struct {
-	Sources   []versionSourceExplainedJSON `json:"sources"`
-	Pending   int                          `json:"pending"`
-	Criteria  []string                     `json:"criteria"`
-	Group     int                          `json:"qualityGroup"`
-	KeptAll   bool                         `json:"keptAll"`
-	Closest   bool                         `json:"closest"`
-	Pin       *versionPinJSON              `json:"pin"`
-	Blocks    []versionBlockJSON           `json:"blocks"`
-	Decisions []playDecisionJSON           `json:"decisions"`
+	Sources        []versionSourceExplainedJSON `json:"sources"`
+	Pending        int                          `json:"pending"`
+	Criteria       []string                     `json:"criteria"`
+	Group          int                          `json:"qualityGroup"`
+	KeptAll        bool                         `json:"keptAll"`
+	FiltersKeptAll bool                         `json:"filtersKeptAll"`
+	FiltersGroup   *string                      `json:"filtersGroup"`
+	Closest        bool                         `json:"closest"`
+	Pin            *versionPinJSON              `json:"pin"`
+	Blocks         []versionBlockJSON           `json:"blocks"`
+	Decisions      []playDecisionJSON           `json:"decisions"`
 }
 
 type versionSourceExplainedJSON struct {
@@ -217,10 +221,11 @@ type versionSourceExplainedJSON struct {
 }
 
 // versionStreamJSON is a stream an addon listed and what became of it;
-// version is empty for a stream with nothing to play. HostErrorFile is the
-// error file its host answers instead of the videos now, nil when none.
-// Thumbnails tells where the images of a local folder's file stand, nil
-// for another version.
+// version is empty for a stream with nothing to play. Filter tells that the
+// user's version filters, rather than the server's rules, hide it.
+// HostErrorFile is the error file its host answers instead of the videos
+// now, nil when none. Thumbnails tells where the images of a local
+// folder's file stand, nil for another version.
 type versionStreamJSON struct {
 	Name          string             `json:"name"`
 	Filename      string             `json:"filename"`
@@ -230,6 +235,7 @@ type versionStreamJSON struct {
 	Step          string             `json:"step"`
 	Rule          string             `json:"rule"`
 	Detail        string             `json:"detail"`
+	Filter        bool               `json:"filter"`
 	Place         int                `json:"place"`
 	Pinned        bool               `json:"pinned"`
 	Unstarted     bool               `json:"unstarted"`
@@ -410,7 +416,13 @@ func (h *handler) titleVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	names := map[accounts.ID]string{}
 	result := versionsJSON{Pending: explained.Pending, Criteria: explained.Criteria, Group: explained.Group, KeptAll: explained.KeptAll,
-		Closest: explained.Closest, Sources: []versionSourceExplainedJSON{}, Blocks: []versionBlockJSON{}, Decisions: []playDecisionJSON{}}
+		FiltersKeptAll: explained.FiltersKeptAll, Closest: explained.Closest, Sources: []versionSourceExplainedJSON{}, Blocks: []versionBlockJSON{},
+		Decisions: []playDecisionJSON{}}
+	if user.FollowsGroup(accounts.SectionVersions) {
+		if group, err := h.Accounts.Group(r.Context(), *user.GroupID); err == nil {
+			result.FiltersGroup = &group.Name
+		}
+	}
 	if result.Criteria == nil {
 		result.Criteria = []string{}
 	}
@@ -418,7 +430,7 @@ func (h *handler) titleVersions(w http.ResponseWriter, r *http.Request) {
 		streams := make([]versionStreamJSON, 0, len(source.Streams))
 		for _, stream := range source.Streams {
 			listed := versionStreamJSON{Name: stream.Name, Filename: stream.Filename, Size: stream.Size, Torrent: stream.Torrent,
-				Version: idText(stream.Version), Step: stream.Step, Rule: stream.Rule, Detail: stream.Detail, Place: stream.Place,
+				Version: idText(stream.Version), Step: stream.Step, Rule: stream.Rule, Detail: stream.Detail, Filter: stream.Filter, Place: stream.Place,
 				Pinned: stream.Pinned, Unstarted: stream.Unstarted, Analyzed: stream.Analyzed,
 				Labels: versionLabelsJSON{Height: stream.Height, Codec: stream.Labels.Codec, Range: rangeName(stream.Labels.Range),
 					Languages: nonNil(stream.Labels.Languages), Multi: stream.Labels.Multi, Releases: nonNil(stream.Labels.Releases),

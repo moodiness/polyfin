@@ -233,6 +233,30 @@ const users: typeof en = {
     addGenre: 'Aggiungi',
     removeGenre: (genre: string) => `Rimuovi ${genre}`,
     noBlockedGenres: 'Nessun genere bloccato.',
+    versionFiltersTitle: 'Versioni',
+    versionFiltersHelp:
+      'Nasconde più versioni di ogni titolo per questo utente, oltre a Impostazioni › Scelta delle versioni, mai meno: le versioni che il server nasconde restano nascoste. Quando questi filtri nasconderebbero tutte le versioni rimaste, non ne nascondono nessuna.',
+    versionReleases: 'Nascondi le release di bassa qualità',
+    versionReleasesHelp:
+      'Nasconde le versioni le cui etichette le indicano come un tipo spuntato, lette come le legge Impostazioni › Scelta delle versioni.',
+    versionCodecs: 'Nascondi questi codec video',
+    versionCodecsHelp: 'Nasconde le versioni note per essere in un codec spuntato.',
+    versionLarger: 'Nascondi le versioni più grandi di (GB)',
+    versionLargerHelp: (max: string) =>
+      `Nasconde le versioni note per essere più grandi. 0 per nessun limite, fino a ${max}.`,
+    versionWords: 'Nascondi le versioni le cui etichette contengono',
+    versionWordsHelp: (max: number) =>
+      `Una parola per riga, fino a ${max}, maiuscole o minuscole, letta nel nome, nella descrizione e nel nome del file di ogni versione.`,
+    versionWordsTooMany: (max: number) => `Al massimo ${max} righe.`,
+    versionLanguages: 'Mantieni solo queste lingue audio',
+    versionLanguagesHelp:
+      'Nasconde le versioni note per non avere nessuna di queste lingue, varianti regionali comprese. Le versioni indicate MULTI o DUAL senza nominarne una, e quelle di lingua sconosciuta, restano.',
+    versionLanguage: 'Lingua',
+    versionLanguageHint: (max: number) => `Scrivi il nome di una lingua e sceglila, fino a ${max}.`,
+    addVersionLanguage: 'Aggiungi',
+    removeVersionLanguage: (name: string) => `Rimuovi ${name}`,
+    noVersionLanguages: 'Tutte le lingue audio restano.',
+    versionNone: 'Nessuno',
     liveTvChannelsTitle: 'Canali della Diretta TV',
     liveTvChannelsHelp:
       'I canali delle sorgenti della Diretta TV del server che questo utente vede, scelti per gruppo e per canale. I canali nascosti non compaiono nell’elenco dei canali, nella guida, nelle ricerche, in Replay, nelle registrazioni, nei timer e nei promemoria, e non si riproducono. Le sorgenti proprie dell’utente non sono limitate.',
@@ -827,6 +851,8 @@ const users: typeof en = {
         'I titoli di uno qualsiasi di questi generi sono nascosti ovunque ai membri del gruppo, come i titoli oltre il loro limite di controllo parentale.',
       liveTvChannelsHelp:
         'I canali delle sorgenti della Diretta TV del server che i membri vedono, scelti per gruppo e per canale. I canali nascosti non compaiono nell’elenco dei canali, nella guida, nelle ricerche, in Replay, nelle registrazioni, nei timer e nei promemoria, e non si riproducono. Le sorgenti proprie dei membri non sono limitate.',
+      versionFiltersHelp:
+        'Nasconde più versioni di ogni titolo per i membri del gruppo, oltre a Impostazioni › Scelta delle versioni, mai meno: le versioni che il server nasconde restano nascoste. Quando questi filtri nasconderebbero tutte le versioni rimaste, non ne nascondono nessuna.',
       allowedHoursHelp:
         'Se sono impostati degli orari, i membri del gruppo possono accedere e usare il server solo durante tali orari, nel fuso orario del server. Al di fuori, le loro applicazioni vengono rifiutate.',
       noAllowedHours:

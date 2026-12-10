@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -171,6 +172,31 @@ type limitsJSON struct {
 	// channels, the video copied (see accounts.User).
 	BoostVolume  bool `json:"boostVolume"`
 	ConvertSound bool `json:"convertSound"`
+	// VersionFilters hide more of a title's versions for the user than
+	// the server's version rules do.
+	VersionFilters versionFiltersJSON `json:"versionFilters"`
+}
+
+// versionFiltersJSON are accounts.VersionFilters: hiddenReleases are kinds
+// of accounts.ReleaseKinds, hiddenCodecs of accounts.VersionCodecs, largerGb
+// 0 for no limit, words one per entry and audioLanguages ISO 639 codes,
+// answered by their ISO 639-2/B code; every list empty, not null, for none.
+type versionFiltersJSON struct {
+	HiddenReleases []string `json:"hiddenReleases"`
+	HiddenCodecs   []string `json:"hiddenCodecs"`
+	LargerGB       int      `json:"largerGb"`
+	Words          []string `json:"words"`
+	AudioLanguages []string `json:"audioLanguages"`
+}
+
+func newVersionFiltersJSON(f accounts.VersionFilters) versionFiltersJSON {
+	return versionFiltersJSON{HiddenReleases: nonNil(f.HiddenReleases), HiddenCodecs: nonNil(f.HiddenCodecs), LargerGB: f.LargerGB,
+		Words: nonNil(f.Words), AudioLanguages: nonNil(f.AudioLanguages)}
+}
+
+func (f versionFiltersJSON) filters() accounts.VersionFilters {
+	return accounts.VersionFilters{HiddenReleases: f.HiddenReleases, HiddenCodecs: f.HiddenCodecs, LargerGB: f.LargerGB,
+		Words: f.Words, AudioLanguages: f.AudioLanguages}
 }
 
 func newLimitsJSON(limits accounts.Limits) limitsJSON {
@@ -207,6 +233,7 @@ func newLimitsJSON(limits accounts.Limits) limitsJSON {
 		LocalFirst:           limits.LocalFirst,
 		BoostVolume:          limits.BoostVolume,
 		ConvertSound:         limits.ConvertSound,
+		VersionFilters:       newVersionFiltersJSON(limits.VersionFilters),
 	}
 }
 
@@ -241,6 +268,7 @@ type limitChanges struct {
 	LocalFirst           *bool                    `json:"localFirst"`
 	BoostVolume          *bool                    `json:"boostVolume"`
 	ConvertSound         *bool                    `json:"convertSound"`
+	VersionFilters       *versionFiltersJSON      `json:"versionFilters"`
 }
 
 // changes returns what l sets, or answers the request with its error and
@@ -296,6 +324,9 @@ func (l limitChanges) changes(w http.ResponseWriter) (accounts.UserChanges, bool
 	}
 	if l.LiveTvChannels != nil {
 		changes.LiveTvChannels = new(l.LiveTvChannels.rule())
+	}
+	if l.VersionFilters != nil {
+		changes.VersionFilters = new(l.VersionFilters.filters())
 	}
 	return changes, true
 }
@@ -465,9 +496,33 @@ type libraryChoiceJSON struct {
 	Name string `json:"name"`
 }
 
+// languageChoiceJSON is a language a user's or a group's version filters
+// may keep: its ISO 639-2/B code, the shortest code browsers name it by
+// (see localization.LanguageTag), and its English name.
+type languageChoiceJSON struct {
+	Code string `json:"code"`
+	Tag  string `json:"tag"`
+	Name string `json:"name"`
+}
+
+// languageChoices lists the ISO 639-2 languages version filters may keep
+// (see accounts.FilterLanguage), by English name.
+var languageChoices = sync.OnceValue(func() []languageChoiceJSON {
+	languages := localization.Languages()
+	result := make([]languageChoiceJSON, 0, len(languages))
+	for _, language := range languages {
+		if accounts.FilterLanguage(language.Bibliographic) {
+			result = append(result, languageChoiceJSON{Code: language.Bibliographic, Tag: localization.LanguageTag(language.Bibliographic),
+				Name: language.Name})
+		}
+	}
+	return slices.Clip(result)
+})
+
 // userContentChoices lists what the admin app offers for a user's content:
-// the server's libraries, in order, and the genres the server's libraries
-// can be narrowed to, which name their genre pages, sorted.
+// the server's libraries, in order, the genres the server's libraries
+// can be narrowed to, which name their genre pages, sorted, and the
+// languages version filters may keep.
 func (h *handler) userContentChoices(w http.ResponseWriter, r *http.Request) {
 	libraries, err := library.ServerLibraries(r.Context(), h.Addons, h.SmartLists, h.Accounts.Settings().Language)
 	if err != nil {
@@ -475,9 +530,10 @@ func (h *handler) userContentChoices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := struct {
-		Libraries []libraryChoiceJSON `json:"libraries"`
-		Genres    []string            `json:"genres"`
-	}{Libraries: []libraryChoiceJSON{}, Genres: []string{}}
+		Libraries []libraryChoiceJSON  `json:"libraries"`
+		Genres    []string             `json:"genres"`
+		Languages []languageChoiceJSON `json:"languages"`
+	}{Libraries: []libraryChoiceJSON{}, Genres: []string{}, Languages: languageChoices()}
 	for _, l := range libraries {
 		result.Libraries = append(result.Libraries, libraryChoiceJSON{ID: l.ID.String(), Name: l.Name})
 		for _, genre := range l.Genres {

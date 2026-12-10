@@ -75,15 +75,15 @@ Polyfin keeps no maximum of versions, and ignores seeders, source, size and lang
 
 ### Versions of a title
 
-**Content › Versions** finds a movie, or a series then an episode, as a user sees it: the signed-in administrator or one picked under **As user**, since versions depend on the user's addons, torrents, quality group and audio language. Per addon, in order, each stream shows:
+**Content › Versions** finds a movie, or a series then an episode, as a user sees it: the signed-in administrator or one picked under **As user**, since versions depend on the user's addons, torrents, quality group, version filters and audio language. Per addon, in order, each stream shows:
 
 - labels as read: height, codec, HDR, audio languages, MULTI, source tier, audio format, edition;
 - once analyzed, what the version rules know, with size per minute of runtime;
 - matching [label rules](#label-rules) and its score under them;
-- its place, or the step that left it out: nothing to play, torrents off, same file listed before, mirror, blocked, failed lately with why (no address), the hide rule and what it matched, or the quality group;
+- its place, or the step that left it out: nothing to play, torrents off, same file listed before, mirror, blocked, failed lately with why (no address), the hide rule and what it matched, the user's or group's filter and what it matched, as "Hidden by the group Kids: label contains “cam”", or the quality group;
 - a torrent that did not start lately, marked so: still listed, skipped by plays that pick no version;
 - a version whose host answers an error file instead of the videos, marked with the host's name and since when, as on **System › Health** (see [Hosts answering an error file](reading-the-sources.md#hosts-answering-an-error-file));
-- the ordering: **Order versions by** criteria, quality group, and whether hide rules would hide every version, so none is hidden;
+- the ordering: **Order versions by** criteria, quality group, and whether hide rules, or the user's version filters, would hide every version, so they hide none;
 - the title's last 5 plays by any user, kept in memory for 24 hours after its last play and lost at a restart: user, device, app, whether the app picked from its version menu, the version chosen and how it plays, and each version tried with its result: plays, could not be read, did not start, torrent or conversion limit, conversion not allowed, not analyzed before, or still being read when the play went on with another.
 
 Actions:
@@ -459,13 +459,13 @@ These follow steps 1 to 5 of [Which streams become versions](#which-streams-beco
 | Step | What happens |
 |---|---|
 | 1 | Versions that failed lately are left out (see [Sources that fail](reading-the-sources.md#sources-that-fail)), except torrents that did not start in time (step 6 [there](#which-streams-become-versions)) |
-| 2 | Hide rules apply, [label rules](#label-rules) last; [another title's](#versions-of-another-title) versions are always hidden |
+| 2 | Hide rules apply, [label rules](#label-rules) last; [another title's](#versions-of-another-title) versions are always hidden. Then the user's [version filters](#version-filters-of-a-group-or-user), their own or their group's, hide more of what is left |
 | 3 | The user's [quality group](user-limits.md#quality-groups) leaves out taller versions |
 | 4 | The criteria order the rest |
 | 5 | Versions cheapest for the app to play move first, once known (see [Prefer versions the app plays without conversion](#prefer-versions-the-app-plays-without-conversion)) |
 | 6 | For **Play local files first** users, local folders and network shares move first (see [Local files first for some users](#local-files-first-for-some-users)) |
 
-- If step 2 would hide every version, none is hidden.
+- If the hide rules would hide every version, they hide none. If the version filters would then hide every version left, they hide none: the versions the hide rules hid stay hidden.
 - If no version fits step 3, the closest height comes first, ordered by the criteria.
 - Steps 5 and 6 keep the earlier order on each side.
 
@@ -478,7 +478,7 @@ Item details and `PlaybackInfo`, so version menus, list this order.
 - Media URLs naming a hidden version still serve it: streams, HLS segments, subtitles and thumbnails. A play started before a rule hid its version fetches them again as it seeks, and goes on. Hide rules choose what is offered; unlike [blocks](#versions-of-a-title) and quality groups, they forbid no version.
 - Live TV channels do not follow these rules: an addon's channel tries its streams from the tallest down, and a merged IPTV channel keeps its own order (see [Which stream plays](live-tv.md#which-stream-plays)).
 
-While Polyfin follows an open title page (see [Title pages](#title-pages)), its versions keep their places while the rules, source order, quality group, **Play local files first** and app stay the same.
+While Polyfin follows an open title page (see [Title pages](#title-pages)), its versions keep their places while the rules, source order, quality group, version filters, **Play local files first** and app stay the same.
 
 - New analysis does not move them; versions arriving later are placed by the rules.
 - Reopened or relisted after a change, the page shows the new order.
@@ -489,6 +489,30 @@ While Polyfin follows an open title page (see [Title pages](#title-pages)), its 
 - Jellyfin 12.4 cannot hide versions: its server and library options have no such setting ([`ServerConfiguration.cs`](https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Model/Configuration/ServerConfiguration.cs), [`LibraryOptions.cs`](https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Model/Configuration/LibraryOptions.cs)). The version order rules are Polyfin's own.
 - Jellyfin reads release tags only to cut a file name down to a title. Its first `CleanStrings` expression ends the name at `cam`, `ts`, `tc`, `r5`, `dvdscr`, `screener`, `telesync`, `telecine` and many more, as a whole word after a title word, any case ([`NamingOptions.cs`, line 154](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Naming/Common/NamingOptions.cs#L152-L154)). Polyfin reads tags the same way, to hide versions.
 - Jellyfin 12.4 orders versions the same for every app: the one opened first, files before disc folders, 2D before 3D, widest first ([`BaseItem.cs`, lines 1209 to 1212](https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Controller/Entities/BaseItem.cs#L1209-L1212)). It reads no source tier, audio format, edition or size per minute, and has no label rules.
+
+#### Version filters of a group or user
+
+The **Versions** section of a user's or a group's page hides more versions for that user, or for the members who follow the group in it (see [Following the group](users.md#following-the-group)). It never shows a version the hide rules above hide: they apply first, for everyone.
+
+| Filter | Default | What it hides |
+|---|---|---|
+| **Hide low-quality releases** | None | Versions tagged as a kind ticked, read as [Low-quality tags](#low-quality-tags) tells |
+| **Hide these video codecs** | None | Versions known to be in these codecs |
+| **Hide versions larger than (GB)** | 0, no limit (up to 1,000) | Versions known to be larger |
+| **Hide versions whose labels contain** | None (up to 50 lines) | Versions whose name, description or file name holds one of these words, any letter case |
+| **Keep only these audio languages** | None (up to 20) | Versions known to carry none of these languages |
+
+- Every filter reads what [the rules know of a version](#what-the-rules-know-of-a-version), as the hide rules do: a version a filter knows nothing of is never hidden by it.
+- **Keep only these audio languages** reads languages as **Preferred audio language** does: regional variants count as their language, so French keeps Canadian French. Versions marked MULTI or DUAL without naming one, versions of unknown language, and those with a track tagged with a code no ISO 639 language has, are kept.
+- When the filters would hide every version the hide rules leave, they hide none, as the hide rules do.
+- Hidden versions are hidden as the hide rules hide them: listed nowhere, refused by identifier, their media URLs still served. A pin does not bring one back.
+- The **Versions** page of **Content** tells which filter hid a version, and whether it was the group's or the user's own.
+
+For example, to give a group only French versions:
+
+1. Open the group's page in **Users › Groups**, then **Versions**.
+2. Under **Keep only these audio languages**, add **French**, then **Save**.
+3. Its members who follow the group in **Versions** see, for a title with a French, an English and a MULTI version, the French and the MULTI one. A title with only English versions still shows them, as the filters never hide every version.
 
 #### Label rules
 

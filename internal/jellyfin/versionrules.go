@@ -28,25 +28,21 @@ import (
 // order: only titles' versions follow the rules.
 
 // versionRules are the settings' rules, with the audio language and the
-// region of it the user prefers, which the language criterion reads.
+// region of it the user prefers, which the language criterion reads, and
+// the user's version filters.
 type versionRules struct {
 	order []string
 	// codecs is the order of the codec criterion, sources that of the
 	// source criterion.
 	codecs  []string
 	sources []accounts.ID
-	// larger hides the versions larger than so many bytes, 0 none.
-	larger       int64
-	hiddenCodecs []string
-	// words are the words hiding versions, in lower case.
-	words    []string
+	// hideRules are the settings' rules hiding versions but the label
+	// rules.
+	hideRules
 	language string
 	// region is the regional variant of language preferred, empty for
 	// none (see trackPreferences.audioRegion).
 	region string
-	// releases are the kinds of low-quality releases hidden (see
-	// library.Labels.Releases).
-	releases []string
 	// editions is the order of the edition criterion; perMinute, the size
 	// in bytes a minute the size-per-minute criterion aims at, 0 for the
 	// largest.
@@ -58,6 +54,119 @@ type versionRules struct {
 	// ready on their debrid service come last (see compare). Label rules
 	// that score alone add the labels criterion, but set none.
 	set bool
+	// filters are the user's version filters, their own or their group's,
+	// which hide more of the versions the rules above leave.
+	filters versionFilters
+}
+
+// hideRules hide versions by what is known of them, as the settings' rules
+// and a user's version filters both do.
+type hideRules struct {
+	// larger hides the versions larger than so many bytes, 0 none.
+	larger       int64
+	hiddenCodecs []string
+	// releases are the kinds of low-quality releases hidden (see
+	// library.Labels.Releases).
+	releases []string
+	// words are the words hiding versions, in lower case.
+	words []string
+}
+
+func newHideRules(largerGB int, codecs, releases, words []string) hideRules {
+	rules := hideRules{larger: int64(largerGB) * 1e9, hiddenCodecs: codecs, releases: releases}
+	for _, word := range words {
+		rules.words = append(rules.words, strings.ToLower(word))
+	}
+	return rules
+}
+
+// hides reports whether a rule may hide versions.
+func (h hideRules) hides() bool {
+	return h.larger > 0 || len(h.hiddenCodecs) > 0 || len(h.releases) > 0 || len(h.words) > 0
+}
+
+// hiddenBy tells the rule hiding a version, and what of the version it
+// reads, empty when none hides it: "larger", the limit in GB, for a
+// version known to be larger; "codec", its codec, when hidden; "release",
+// the kind of low-quality release its labels tag it as, when hidden;
+// "words", a word hiding it, in lower case, that its labels, its name and
+// description and its file name, hold.
+func (h hideRules) hiddenBy(version library.Version, facts versionFacts) (rule, detail string) {
+	if h.larger > 0 && facts.size > h.larger {
+		return "larger", strconv.FormatInt(h.larger/1e9, 10)
+	}
+	if facts.codec != "" && slices.Contains(h.hiddenCodecs, facts.codec) {
+		return "codec", facts.codec
+	}
+	if i := slices.IndexFunc(version.Labels.Releases, func(kind string) bool { return slices.Contains(h.releases, kind) }); i >= 0 {
+		return "release", version.Labels.Releases[i]
+	}
+	if len(h.words) > 0 {
+		labels := strings.ToLower(version.Name + "\n" + version.Filename)
+		if i := slices.IndexFunc(h.words, func(word string) bool { return strings.Contains(labels, word) }); i >= 0 {
+			return "words", h.words[i]
+		}
+	}
+	return "", ""
+}
+
+// key names what the rules hide.
+func (h hideRules) key() string {
+	return strconv.FormatInt(h.larger, 10) + "|" + strings.Join(h.hiddenCodecs, ",") + "|" + strings.Join(h.releases, ",") + "|" +
+		strings.Join(h.words, "\n")
+}
+
+// versionFilters are a user's version filters (see
+// accounts.VersionFilters), ready to read versions: the hide rules, and
+// languages, the audio languages kept, by ISO 639-2/B code.
+type versionFilters struct {
+	hideRules
+	languages []string
+}
+
+func newVersionFilters(filters accounts.VersionFilters) versionFilters {
+	return versionFilters{hideRules: newHideRules(filters.LargerGB, filters.HiddenCodecs, filters.HiddenReleases, filters.Words),
+		languages: filters.AudioLanguages}
+}
+
+// hides reports whether a filter may hide versions.
+func (f versionFilters) hides() bool {
+	return f.hideRules.hides() || len(f.languages) > 0
+}
+
+// hiddenBy tells the filter hiding a version, as hideRules.hiddenBy does,
+// or "language", with its audio languages, for a version known to carry
+// none of the languages kept, which the preferred audio language criterion
+// would rank among the others (see versionRules.languageRank): a version
+// whose labels say it has several languages without naming them all, and
+// one whose languages are unknown, are kept. A track tagged with a code no
+// ISO 639 language has, such as one of the local range qaa to qtz, is of
+// an unknown language.
+func (f versionFilters) hiddenBy(version library.Version, facts versionFacts) (rule, detail string) {
+	if rule, detail := f.hideRules.hiddenBy(version, facts); rule != "" {
+		return rule, detail
+	}
+	if len(f.languages) == 0 || facts.multi || len(facts.languages) == 0 ||
+		slices.ContainsFunc(facts.languages, func(code string) bool { return !localization.KnownLanguage(code) }) {
+		return "", ""
+	}
+	if slices.ContainsFunc(facts.languages, func(code string) bool {
+		return slices.ContainsFunc(f.languages, func(kept string) bool { return localization.SameLanguage(code, kept) })
+	}) {
+		return "", ""
+	}
+	return "language", strings.Join(facts.languages, ",")
+}
+
+// hidden reports whether a filter hides a version.
+func (f versionFilters) hidden(version library.Version, facts versionFacts) bool {
+	rule, _ := f.hiddenBy(version, facts)
+	return rule != ""
+}
+
+// key names what the filters hide.
+func (f versionFilters) key() string {
+	return f.hideRules.key() + "|" + strings.Join(f.languages, ",")
 }
 
 // labelRule is a label rule with its word in lower case, or its regular
@@ -79,16 +188,13 @@ var labelPatterns sync.Map
 const maxLabelBytes = 4096
 
 // newVersionRules returns the rules settings set, without the user's
-// preferred audio language. Scoring label rules order the versions by
-// their score after the criteria when the labels criterion is not among
-// them.
+// preferred audio language and filters. Scoring label rules order the
+// versions by their score after the criteria when the labels criterion is
+// not among them.
 func newVersionRules(settings accounts.Settings) versionRules {
 	rules := versionRules{order: settings.VersionOrder, codecs: settings.VersionCodecOrder, sources: settings.VersionSourceOrder,
-		larger: int64(settings.HideVersionsLargerGB) * 1e9, hiddenCodecs: settings.HiddenVersionCodecs, releases: settings.HiddenReleases,
-		editions: settings.VersionEditionOrder, perMinute: int64(settings.VersionMBPerMinute) * 1e6, set: len(settings.VersionOrder) > 0}
-	for _, word := range settings.HiddenVersionWords {
-		rules.words = append(rules.words, strings.ToLower(word))
-	}
+		hideRules: newHideRules(settings.HideVersionsLargerGB, settings.HiddenVersionCodecs, settings.HiddenReleases, settings.HiddenVersionWords),
+		editions:  settings.VersionEditionOrder, perMinute: int64(settings.VersionMBPerMinute) * 1e6, set: len(settings.VersionOrder) > 0}
 	scored := false
 	for _, setting := range settings.VersionLabelRules {
 		rule := labelRule{VersionLabelRule: setting, word: strings.ToLower(setting.Text)}
@@ -112,10 +218,19 @@ func newVersionRules(settings accounts.Settings) versionRules {
 	return rules
 }
 
-// rulesFor returns the rules settings set for user: with their preferred
-// audio language and region when a criterion reads them.
-func (h *Handler) rulesFor(ctx context.Context, user accounts.User) versionRules {
+// userRules returns the rules settings set for user, with their version
+// filters, without their preferred audio language.
+func (h *Handler) userRules(user accounts.User) versionRules {
 	rules := newVersionRules(h.Accounts.Settings())
+	rules.filters = newVersionFilters(user.VersionFilters)
+	return rules
+}
+
+// rulesFor returns the rules settings set for user, with their version
+// filters: with their preferred audio language and region when a
+// criterion reads them.
+func (h *Handler) rulesFor(ctx context.Context, user accounts.User) versionRules {
+	rules := h.userRules(user)
 	if slices.Contains(rules.order, "language") {
 		preferences := h.trackPreferences(ctx, user)
 		rules.language, rules.region = preferences.audioLanguage, preferences.audioRegion
@@ -126,7 +241,7 @@ func (h *Handler) rulesFor(ctx context.Context, user accounts.User) versionRules
 // key names what orders versions under the rules: the criteria, and
 // whether they are set, the order of the codecs, that of the sources, the
 // language and region the user prefers, the order of the editions, the
-// size a minute aimed at and the label rules.
+// size a minute aimed at, the label rules and the user's version filters.
 func (r versionRules) key() string {
 	sources := make([]string, len(r.sources))
 	for i, source := range r.sources {
@@ -138,7 +253,7 @@ func (r versionRules) key() string {
 	}
 	return strings.Join(r.order, ",") + "|" + strconv.FormatBool(r.set) + "|" + strings.Join(r.codecs, ",") + "|" + strings.Join(sources, ",") +
 		"|" + r.language + "|" + r.region + "|" + strings.Join(r.editions, ",") + "|" + strconv.FormatInt(r.perMinute, 10) + "|" +
-		strings.Join(labels, "\n")
+		strings.Join(labels, "\n") + "|" + r.filters.key()
 }
 
 // orderKey names what orders a user's versions of a title (see ordered):
@@ -154,10 +269,28 @@ func (h *Handler) pageKey(ctx context.Context, user accounts.User) string {
 	return orderKey(h.rulesFor(ctx, user), user, h.appOrderFor(ctx, user))
 }
 
-// hides reports whether a rule may hide versions.
+// hides reports whether a rule of the settings may hide versions.
 func (r versionRules) hides() bool {
-	return r.larger > 0 || len(r.hiddenCodecs) > 0 || len(r.words) > 0 || len(r.releases) > 0 ||
-		slices.ContainsFunc(r.labels, func(rule labelRule) bool { return rule.Hide })
+	return r.hideRules.hides() || slices.ContainsFunc(r.labels, func(rule labelRule) bool { return rule.Hide })
+}
+
+// shown applies the hide steps to a title's versions, known telling what
+// is known of each: the settings' rules first, then the user's filters on
+// what they leave, each step keeping every version it is given when it
+// would hide them all.
+func (r versionRules) shown(versions []library.Version, known func(library.Version) versionFacts) []library.Version {
+	kept := versions
+	if r.hides() || slices.ContainsFunc(versions, elsewhere) {
+		if shown := slices.DeleteFunc(slices.Clone(kept), func(v library.Version) bool { return r.hidden(v, known(v)) }); len(shown) > 0 {
+			kept = shown
+		}
+	}
+	if r.filters.hides() {
+		if shown := slices.DeleteFunc(slices.Clone(kept), func(v library.Version) bool { return r.filters.hidden(v, known(v)) }); len(shown) > 0 {
+			kept = shown
+		}
+	}
+	return kept
 }
 
 // labelText is what the label rules read of a version: its labels, its
@@ -207,29 +340,42 @@ func elsewhere(version library.Version) bool {
 
 // reordered reports whether the versions a user is offered may be ordered
 // otherwise than by the addons, or some hidden: with the user's quality
-// group, Play local files first, the version rules, or an order for the
-// app asking (see appOrder, and offered).
+// group, Play local files first, the version rules, the user's version
+// filters, or an order for the app asking (see appOrder, and offered).
 func (h *Handler) reordered(ctx context.Context, user accounts.User) bool {
-	rules := newVersionRules(h.Accounts.Settings())
-	return user.QualityGroup > 0 || user.LocalFirst || len(rules.order) > 0 || rules.hides() || h.appOrderFor(ctx, user) != nil
+	rules := h.userRules(user)
+	return user.QualityGroup > 0 || user.LocalFirst || len(rules.order) > 0 || rules.hides() || rules.filters.hides() ||
+		h.appOrderFor(ctx, user) != nil
 }
 
-// hiddenVersion reports whether the hide rules hide a version among its
-// title's versions, for a user: a version an app names by its own
-// identifier, which it may have been shown before a rule hid it.
+// hiddenVersion reports whether the hide rules, or the user's version
+// filters, hide a version among its title's versions, for a user: a
+// version an app names by its own identifier, which it may have been shown
+// before a rule hid it.
 func (h *Handler) hiddenVersion(ctx context.Context, user accounts.User, version library.Version) bool {
-	rules := newVersionRules(h.Accounts.Settings())
-	if !rules.hides() && !elsewhere(version) || !rules.hidden(version, h.versionFacts(ctx, version)) {
+	rules := h.userRules(user)
+	if !rules.hides() && !elsewhere(version) && !rules.filters.hides() {
+		return false
+	}
+	if facts := h.versionFacts(ctx, version); !rules.hidden(version, facts) && !rules.filters.hidden(version, facts) {
 		return false
 	}
 	versions, err := h.Library.Versions(ctx, user, version.Item)
 	if err != nil {
 		return false
 	}
-	// When the rules would hide every version, none is hidden.
-	return slices.ContainsFunc(versions, func(other library.Version) bool {
-		return !h.Playback.Failed(other.ID) && !rules.hidden(other, h.versionFacts(ctx, other))
-	})
+	// The version among the others that did not fail lately: each step
+	// that would hide every version hides none.
+	versions = slices.DeleteFunc(versions, func(other library.Version) bool { return other.ID == version.ID || h.Playback.Failed(other.ID) })
+	facts := map[accounts.ID]versionFacts{}
+	known := func(v library.Version) versionFacts {
+		if f, ok := facts[v.ID]; ok {
+			return f
+		}
+		facts[v.ID] = h.versionFacts(ctx, v)
+		return facts[v.ID]
+	}
+	return !slices.ContainsFunc(rules.shown(append(versions, version), known), func(v library.Version) bool { return v.ID == version.ID })
 }
 
 // versionFacts are what the rules know of a version: its height, size and
@@ -361,35 +507,22 @@ func audioLanguages(analysis media.Analysis) (languages, variants []string) {
 	return languages, variants
 }
 
-// hidden reports whether a rule hides a version (see hiddenBy).
+// hidden reports whether a rule of the settings hides a version (see
+// hiddenBy).
 func (r versionRules) hidden(version library.Version, facts versionFacts) bool {
 	rule, _ := r.hiddenBy(version, facts)
 	return rule != ""
 }
 
-// hiddenBy tells the rule hiding a version, and what of the version it
-// reads, empty when none hides it: "elsewhere", the marker naming another
-// title (see elsewhere); "larger", the limit in GB, for a version known
-// to be larger; "codec", its codec, when hidden; "release", the kind of
-// low-quality release its labels tag it as, when hidden; "words", a word
-// hiding it, in lower case, that its labels, its name and description and
-// its file name, hold.
+// hiddenBy tells the rule of the settings hiding a version, and what of
+// the version it reads, empty when none hides it: "elsewhere", the marker
+// naming another title (see elsewhere), or one of hideRules.hiddenBy.
 func (r versionRules) hiddenBy(version library.Version, facts versionFacts) (rule, detail string) {
 	if elsewhere(version) {
 		return "elsewhere", version.Labels.Elsewhere
 	}
-	if r.larger > 0 && facts.size > r.larger {
-		return "larger", strconv.FormatInt(r.larger/1e9, 10)
-	}
-	if facts.codec != "" && slices.Contains(r.hiddenCodecs, facts.codec) {
-		return "codec", facts.codec
-	}
-	if i := slices.IndexFunc(version.Labels.Releases, func(kind string) bool { return slices.Contains(r.releases, kind) }); i >= 0 {
-		return "release", version.Labels.Releases[i]
-	}
-	labels := strings.ToLower(version.Name + "\n" + version.Filename)
-	if i := slices.IndexFunc(r.words, func(word string) bool { return strings.Contains(labels, word) }); i >= 0 {
-		return "words", r.words[i]
+	if rule, detail := r.hideRules.hiddenBy(version, facts); rule != "" {
+		return rule, detail
 	}
 	// "label", the text of the first label rule hiding it that matches its
 	// labels: the label rules come after the others.
@@ -629,7 +762,8 @@ func rangeRank(hdr, first library.DynamicRange) int {
 
 // ordered applies the rules and the user's quality group to a title's
 // versions, those of item that failed lately already left out: the hide
-// rules first, keeping every version when they would hide them all; then
+// rules first, then the user's version filters on what they leave, each
+// keeping every version when it would hide them all (see shown); then
 // the quality group, leaving out the versions taller than it while one
 // fits or has an unknown height, else keeping them all, the closest to the
 // group first; then the criteria, ties keeping the addons' order, or with
@@ -654,13 +788,7 @@ func (h *Handler) ordered(ctx context.Context, user accounts.User, item library.
 		known.score, _ = rules.labelScore(version)
 		facts[version.ID] = known
 	}
-	kept := versions
-	if rules.hides() || slices.ContainsFunc(versions, elsewhere) {
-		shown := slices.DeleteFunc(slices.Clone(versions), func(v library.Version) bool { return rules.hidden(v, facts[v.ID]) })
-		if len(shown) > 0 {
-			kept = shown
-		}
-	}
+	kept := rules.shown(versions, func(v library.Version) versionFacts { return facts[v.ID] })
 	closest := false
 	if user.QualityGroup > 0 {
 		fitting := slices.DeleteFunc(slices.Clone(kept), func(v library.Version) bool { return !user.FitsGroup(facts[v.ID].height) })

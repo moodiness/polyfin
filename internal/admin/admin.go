@@ -972,6 +972,7 @@ func accountError(w http.ResponseWriter, err error) bool {
 		{accounts.ErrInvalidHiddenVersionCodecs, http.StatusBadRequest, "invalid_hidden_version_codecs"},
 		{accounts.ErrInvalidHiddenVersionWords, http.StatusBadRequest, "invalid_hidden_version_words"},
 		{accounts.ErrInvalidHiddenReleases, http.StatusBadRequest, "invalid_hidden_releases"},
+		{accounts.ErrInvalidVersionLanguages, http.StatusBadRequest, "invalid_version_languages"},
 		{accounts.ErrInvalidVersionEditionOrder, http.StatusBadRequest, "invalid_version_edition_order"},
 		{accounts.ErrInvalidVersionMBPerMinute, http.StatusBadRequest, "invalid_version_mb_per_minute"},
 		{accounts.ErrInvalidVersionLabelRules, http.StatusBadRequest, "invalid_version_label_rules"},

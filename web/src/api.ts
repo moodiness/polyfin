@@ -148,6 +148,8 @@ export type User = {
    * their video copied: louder in every app, without direct play.
    */
   convertSound: boolean
+  /** The version filters hiding more of a title's versions for the user than the server's rules. */
+  versionFilters: VersionFilters
   /** The date the account ends, YYYY-MM-DD in the server's time zone; null for never. */
   endsOn: string | null
   /**
@@ -223,7 +225,23 @@ export type GroupLimits = Pick<
   | 'blockedGenres'
   | 'accessSchedules'
   | 'liveTvChannels'
+  | 'versionFilters'
 >
+
+/**
+ * Filters hiding more of a title's versions for a user, or a group's members, on top of the
+ * server's version rules, never fewer: low-quality releases of these kinds, versions in these
+ * codecs, larger than `largerGb` (0 for no limit), whose labels hold one of `words`, and those known
+ * to carry none of `audioLanguages` (ISO 639-2/B codes). When they would hide every version the
+ * server's rules leave, they hide none.
+ */
+export type VersionFilters = {
+  hiddenReleases: ReleaseKind[]
+  hiddenCodecs: VersionCodec[]
+  largerGb: number
+  words: string[]
+  audioLanguages: string[]
+}
 
 /** The sections of a user's page a group holds, in page order. */
 export const groupSections = [
@@ -234,6 +252,7 @@ export const groupSections = [
   'genres',
   'hours',
   'channels',
+  'versions',
 ] as const
 
 export type GroupSection = (typeof groupSections)[number]
@@ -326,8 +345,16 @@ export type ScheduleDay = (typeof scheduleDays)[number]
 /** Hours from `startHour` to `endHour` (0 to 24, fractions allowed) on `day`. */
 export type AccessSchedule = { day: ScheduleDay; startHour: number; endHour: number }
 
-/** What the admin app offers for a user's content: the server's libraries and the genres they offer. */
-export type UserContentChoices = { libraries: { id: string; name: string }[]; genres: string[] }
+/**
+ * What the admin app offers for a user's content: the server's libraries, the genres they offer,
+ * and the languages version filters may keep, by ISO 639-2/B code, with the shortest code browsers
+ * name them by and their English name.
+ */
+export type UserContentChoices = {
+  libraries: { id: string; name: string }[]
+  genres: string[]
+  languages: { code: string; tag: string; name: string }[]
+}
 
 /** Jellyfin parental control: `maxRating` null means no limit. */
 export type ParentalControl = {
@@ -1133,6 +1160,7 @@ export type UserPatch = Partial<{
   localFirst: boolean
   boostVolume: boolean
   convertSound: boolean
+  versionFilters: VersionFilters
   /** YYYY-MM-DD, or null for never; either clears endsAt. */
   endsOn: string | null
   /** Joins this group and takes its values; '' leaves the group, keeping them as own settings. */
@@ -4061,6 +4089,8 @@ export type VersionStream = {
   /** For `hidden`, the rule; for `hidden` and `failed`, what it read or why. */
   rule: string
   detail: string
+  /** For `hidden`, whether the user's version filters, their own or their group's, hide it. */
+  filter: boolean
   /** Its place among the versions offered, from 1; 0 when not offered. */
   place: number
   pinned: boolean
@@ -4165,6 +4195,10 @@ export type TitleVersions = {
   qualityGroup: number
   /** The hide rules would hide every version, so none is hidden. */
   keptAll: boolean
+  /** The user's version filters would hide every version the rules leave, so they hide none. */
+  filtersKeptAll: boolean
+  /** The group whose version filters the user follows; null for their own. */
+  filtersGroup: string | null
   /** No version fits the quality group: the closest heights come first. */
   closest: boolean
   pin: {

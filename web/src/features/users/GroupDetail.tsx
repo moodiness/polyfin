@@ -66,6 +66,7 @@ import {
   PlaybackAccessSection,
   ResetDefaultsDialog,
   sectionTitle,
+  VersionFiltersSection,
   VisibleLibrariesSection,
   type LimitsTarget,
 } from './UserForms'
@@ -225,6 +226,7 @@ function GroupPage({ group }: { group: Group }) {
                 <BlockedGenresSection key={`genres:${version}`} id="genres" target={target} />
                 <AllowedHoursSection key={`hours:${version}`} id="hours" target={target} />
                 <LiveTvChannelsSection key={`channels:${version}`} id="channels" target={target} />
+                <VersionFiltersSection key={`versions:${version}`} id="versions" target={target} />
                 <SourcesSection group={group} />
               </>
             )}

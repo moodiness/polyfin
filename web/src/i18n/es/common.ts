@@ -138,6 +138,8 @@ const common: typeof en = {
       'Introduzca como máximo 50 palabras que oculten versiones, una por línea, de 100 caracteres como máximo cada una.',
     invalid_hidden_releases:
       'Esta lista de tipos de versiones ocultos no es compatible. Recargue la página.',
+    invalid_version_languages:
+      'Esta lista de idiomas de audio no es compatible: elija idiomas de la lista, hasta 20.',
     invalid_version_edition_order:
       'El orden de las ediciones debe incluir cada edición una sola vez. Recargue la página.',
     invalid_version_mb_per_minute:

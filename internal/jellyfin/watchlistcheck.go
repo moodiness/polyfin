@@ -21,7 +21,8 @@ import (
 // episode out, is asked of the user's stream addons, torrents' files
 // included for a user who may play them (see library.WatchlistVersions):
 // it is available when one of its versions is neither hidden by the
-// version rules nor taller than the user's quality group. Playback still
+// version rules or the user's version filters nor taller than the user's
+// quality group. Playback still
 // offers these versions when no other is left, but a title found only in
 // them is not told of as available: they are what the user chose not to
 // be offered. It is background work, whose requests to addons are paced
@@ -73,10 +74,10 @@ func (h *Handler) FindWatchlistVersions(ctx context.Context, user accounts.User,
 	if err != nil {
 		return watchlist.Unknown, err
 	}
-	rules := newVersionRules(h.Accounts.Settings())
+	rules := h.userRules(user)
 	if slices.ContainsFunc(versions, func(v library.Version) bool {
 		facts := h.versionFacts(ctx, v)
-		return !(rules.hides() && rules.hidden(v, facts)) && user.FitsGroup(facts.height)
+		return (!rules.hides() || !rules.hidden(v, facts)) && !rules.filters.hidden(v, facts) && user.FitsGroup(facts.height)
 	}) {
 		return watchlist.Available, nil
 	}

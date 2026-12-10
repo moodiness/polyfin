@@ -56,7 +56,7 @@ func TestGroupOwnSectionsMigrationKeepsWhatMembersFollowed(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"alone ", "follows ", "own access,playback,parental,libraries,genres,hours,channels"}; !slices.Equal(got, want) {
+	if want := []string{"alone ", "follows ", "own access,playback,parental,libraries,genres,hours,channels,versions"}; !slices.Equal(got, want) {
 		t.Errorf("users %q, want %q", got, want)
 	}
 	if _, err := pool.Exec(ctx, "UPDATE users SET own_sections = '{name}' WHERE name = 'own'"); err == nil {

@@ -112,6 +112,7 @@ import {
   ResetDefaultsDialog,
   sectionTitle,
   SectionValues,
+  VersionFiltersSection,
   VisibleLibrariesSection,
   withOwnSection,
   type LimitsTarget,
@@ -215,9 +216,9 @@ function UserPage({ user }: { user: User }) {
     {
       id: 'limits',
       label: t.users.navLimits,
-      items: (['playback', 'parental', 'libraries', 'genres', 'hours', 'channels'] as const).map(
-        held,
-      ),
+      items: (
+        ['playback', 'parental', 'libraries', 'genres', 'hours', 'channels', 'versions'] as const
+      ).map(held),
     },
     {
       id: 'activity',
@@ -333,6 +334,7 @@ function UserPage({ user }: { user: User }) {
                 <BlockedGenresSection key={formsKey('genres')} id="genres" target={target} />
                 <AllowedHoursSection key={formsKey('hours')} id="hours" target={target} />
                 <LiveTvChannelsSection key={formsKey('channels')} id="channels" target={target} />
+                <VersionFiltersSection key={formsKey('versions')} id="versions" target={target} />
                 <ShareLinksSection user={user} />
                 <AppLinksSection user={user} kind="iptv" />
                 <AppLinksSection user={user} kind="stremio" />
