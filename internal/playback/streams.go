@@ -34,6 +34,9 @@ type ExternalSubtitle struct {
 	// Own marks a file made for the video: one a user added, or the
 	// version's own, rather than one an addon found for the title.
 	Own bool
+	// Addon marks an addon's file, which is synced to the version, and
+	// BestTimed the one of its language that fits the version best.
+	Addon, BestTimed bool
 }
 
 // MediaStreams describes an analyzed version's tracks as Jellyfin does: the
@@ -292,6 +295,8 @@ func externalStream(external ExternalSubtitle, index int, w *words) MediaStream 
 		IsTextSubtitleStream:   !imageSubtitle(external.Codec),
 		SupportsExternalStream: true,
 		OwnFile:                external.Own,
+		AddonFile:              external.Addon,
+		BestTimed:              external.BestTimed,
 	}
 	finishSubtitle(&stream, w)
 	return stream

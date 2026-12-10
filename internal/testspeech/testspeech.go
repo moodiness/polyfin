@@ -41,6 +41,37 @@ func Cues(spans []speech.Span, at func(time.Duration) time.Duration) []subtitles
 	return cues
 }
 
+// Heard is the reference the audio of a version of length speaking at
+// the times of spans gives: three stretches of 3 minutes around a quarter,
+// half and three quarters of it, and the spans within them.
+func Heard(spans []speech.Span, length time.Duration) speech.Reference {
+	var reference speech.Reference
+	for _, at := range []time.Duration{length / 4, length / 2, length * 3 / 4} {
+		reference.Windows = append(reference.Windows, speech.Span{Start: at - 90*time.Second, End: at + 90*time.Second})
+	}
+	for _, span := range spans {
+		for _, window := range reference.Windows {
+			if span.Start >= window.Start && span.End <= window.End {
+				reference.Speech = append(reference.Speech, span)
+			}
+		}
+	}
+	return reference
+}
+
+// Jittered are cues at the times of spans, each moved by up to jitter
+// either way, at random from seed.
+func Jittered(spans []speech.Span, jitter time.Duration, seed uint64) []subtitles.Cue {
+	r := rand.New(rand.NewPCG(seed, seed))
+	cues := Cues(spans, func(d time.Duration) time.Duration { return d })
+	for i := range cues {
+		moved := time.Duration(r.Int64N(int64(2*jitter))) - jitter
+		cues[i].Start += moved
+		cues[i].End += moved
+	}
+	return cues
+}
+
 // Version makes, with the FFmpeg at ffmpeg, a 23.976 fps Matroska file of
 // length that speaks at the times of spans, with a SubRip track of those
 // times when track is set.

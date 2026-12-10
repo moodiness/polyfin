@@ -114,20 +114,36 @@ type speechState struct {
 	found   *cache.Cache[accounts.ID, storedSpeech]
 	unknown *cache.Cache[accounts.ID, struct{}]
 	failed  *cache.Cache[accounts.ID, error]
-	// timings are the subtitles synced to each version, by subtitle.
-	timingsMu sync.Mutex
-	timings   *cache.Cache[accounts.ID, map[accounts.ID]speech.Timing]
+	// syncs are the subtitles synced to each version, by subtitle, read
+	// from the database without a lock (see loadSyncs). syncsMu guards
+	// their puts and what follows: syncsClock counts the syncs kept,
+	// syncsLoading the reads under way, and syncsBumped, while some are,
+	// the count at each version's last sync, so that a read that began
+	// before it does not put what it read of that version. syncsReads
+	// counts the reads, and syncsLoaded, set by tests, runs between a read
+	// and its put.
+	syncsMu      sync.Mutex
+	syncs        *cache.Cache[accounts.ID, map[accounts.ID]SubtitleSync]
+	syncsClock   uint64
+	syncsLoading int
+	syncsBumped  map[accounts.ID]uint64
+	syncsReads   atomic.Int64
+	syncsLoaded  func()
+	// foundHook is told of each version whose speech is found (see
+	// OnSpeechFound).
+	foundHook atomic.Pointer[func(version accounts.ID)]
 	// budget is speechBudget, which tests lower.
 	budget int64
 }
 
 func newSpeechState() speechState {
 	return speechState{
-		found:   cache.New[accounts.ID, storedSpeech](2000, time.Hour),
-		unknown: cache.New[accounts.ID, struct{}](2000, time.Minute),
-		failed:  cache.New[accounts.ID, error](2000, failureTTL),
-		timings: cache.New[accounts.ID, map[accounts.ID]speech.Timing](2000, time.Hour),
-		budget:  speechBudget,
+		found:       cache.New[accounts.ID, storedSpeech](2000, time.Hour),
+		unknown:     cache.New[accounts.ID, struct{}](2000, time.Minute),
+		failed:      cache.New[accounts.ID, error](2000, failureTTL),
+		syncs:       cache.New[accounts.ID, map[accounts.ID]SubtitleSync](2000, time.Hour),
+		syncsBumped: map[accounts.ID]uint64{},
+		budget:      speechBudget,
 	}
 }
 
@@ -222,6 +238,16 @@ func (s *Service) findSpeech(ctx context.Context, version library.Version) {
 	}
 	s.logger.Debug("Found when a version has speech", "addon", version.AddonLog, "reference", kind,
 		"speech", speech.Total(reference.Speech).Round(time.Second), "duration", time.Since(started).Round(time.Millisecond))
+	if hook := s.speech.foundHook.Load(); hook != nil && kind != speechNone {
+		(*hook)(version.ID)
+	}
+}
+
+// OnSpeechFound has found told of each version whose speech is found, in
+// the background, once kept: its addon subtitles can then be synced and
+// measured.
+func (s *Service) OnSpeechFound(found func(version accounts.ID)) {
+	s.speech.foundHook.Store(&found)
 }
 
 // speechReference finds when a version has speech: from a text track
@@ -512,83 +538,202 @@ func (s *Service) Speech(ctx context.Context, version accounts.ID) (speech.Refer
 	return stored.reference, ok && stored.kind != speechNone
 }
 
-// SubtitleTimings returns how the addon subtitles chosen for a version
-// were timed to it, by subtitle; none while the settings do not sync them.
-func (s *Service) SubtitleTimings(ctx context.Context, version accounts.ID) map[accounts.ID]speech.Timing {
+// SubtitleSync is how an addon subtitle is timed to a version, and how
+// well it fits the version so timed.
+type SubtitleSync struct {
+	Timing speech.Timing
+	// Measured reports whether the fit was measured: a sync kept before
+	// fits were has none, and is measured the next time its subtitle is
+	// read (see SyncSubtitle).
+	Measured bool
+	// Fit is how well the subtitle fits the version; Judged is false
+	// when too few of its lines fall where the version's speech was
+	// looked for to tell (see speech.Measure).
+	Fit    speech.Fit
+	Judged bool
+}
+
+// SubtitleSyncs returns how the addon subtitles chosen for a version were
+// timed to it, and how well they fit it, by subtitle; none while the
+// settings do not sync them.
+func (s *Service) SubtitleSyncs(ctx context.Context, version accounts.ID) map[accounts.ID]SubtitleSync {
 	if !s.settings().SyncAddonSubtitles {
 		return nil
 	}
-	if timings, ok := s.speech.timings.Get(version); ok {
-		return timings
+	if syncs, ok := s.speech.syncs.Get(version); ok {
+		return syncs
 	}
-	rows, err := s.db.Query(ctx, "SELECT subtitle_id, ratio, offset_ms, cuts FROM subtitle_syncs WHERE version_id = $1", version)
+	loaded, ok := s.loadSyncs(ctx, []accounts.ID{version})
+	if !ok {
+		return nil
+	}
+	return loaded[version]
+}
+
+// PrefetchSubtitleSyncs reads at once the syncs of the versions not kept
+// yet (see SubtitleSyncs), as an answer listing several versions needs
+// them all.
+func (s *Service) PrefetchSubtitleSyncs(ctx context.Context, versions []accounts.ID) {
+	if !s.settings().SyncAddonSubtitles {
+		return
+	}
+	missing := make([]accounts.ID, 0, len(versions))
+	for _, version := range versions {
+		if _, ok := s.speech.syncs.Get(version); !ok && !slices.Contains(missing, version) {
+			missing = append(missing, version)
+		}
+	}
+	if len(missing) > 0 {
+		s.loadSyncs(ctx, missing)
+	}
+}
+
+// loadSyncs reads the syncs of versions from the database in one query,
+// none for a version without any, and keeps those of each version that
+// was not synced meanwhile (see SyncSubtitle): what was read of it may
+// lack that sync, and is read again by the next call. No lock is held
+// while reading. False when they could not be read.
+func (s *Service) loadSyncs(ctx context.Context, versions []accounts.ID) (map[accounts.ID]map[accounts.ID]SubtitleSync, bool) {
+	s.speech.syncsMu.Lock()
+	started := s.speech.syncsClock
+	s.speech.syncsLoading++
+	s.speech.syncsMu.Unlock()
+	loaded, ok := s.readSyncs(ctx, versions)
+	if ok && s.speech.syncsLoaded != nil {
+		s.speech.syncsLoaded()
+	}
+	s.speech.syncsMu.Lock()
+	defer s.speech.syncsMu.Unlock()
+	if ok {
+		for version, syncs := range loaded {
+			if s.speech.syncsBumped[version] <= started {
+				s.speech.syncs.Put(version, syncs)
+			}
+		}
+	}
+	if s.speech.syncsLoading--; s.speech.syncsLoading == 0 {
+		clear(s.speech.syncsBumped)
+	}
+	return loaded, ok
+}
+
+// readSyncs reads the syncs of versions from the database, none for a
+// version without any.
+func (s *Service) readSyncs(ctx context.Context, versions []accounts.ID) (map[accounts.ID]map[accounts.ID]SubtitleSync, bool) {
+	s.speech.syncsReads.Add(1)
+	rows, err := s.db.Query(ctx, `SELECT version_id, subtitle_id, ratio, offset_ms, cuts, fit, fit_peak FROM subtitle_syncs
+		WHERE version_id = ANY($1)`, versions)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.logger.Warn("Reading the subtitles synced to a version failed", "error", err)
 		}
-		return nil
+		return nil, false
 	}
-	timings := map[accounts.ID]speech.Timing{}
-	var subtitle accounts.ID
+	loaded := make(map[accounts.ID]map[accounts.ID]SubtitleSync, len(versions))
+	for _, version := range versions {
+		loaded[version] = map[accounts.ID]SubtitleSync{}
+	}
+	var version, subtitle accounts.ID
 	var ratio float64
 	var offset int64
 	var cuts []byte
-	_, err = pgx.ForEachRow(rows, []any{&subtitle, &ratio, &offset, &cuts}, func() error {
-		timing := speech.Timing{Ratio: ratio, Offset: time.Duration(offset) * time.Millisecond}
+	var share, peak *float64
+	_, err = pgx.ForEachRow(rows, []any{&version, &subtitle, &ratio, &offset, &cuts, &share, &peak}, func() error {
+		found := SubtitleSync{Timing: speech.Timing{Ratio: ratio, Offset: time.Duration(offset) * time.Millisecond},
+			Measured: share != nil, Judged: peak != nil}
+		if found.Judged {
+			found.Fit = speech.Fit{Share: *share, Peak: *peak}
+		}
 		var err error
-		timing.Cuts, err = unmarshalCuts(cuts)
-		timings[subtitle] = timing
+		found.Timing.Cuts, err = unmarshalCuts(cuts)
+		loaded[version][subtitle] = found
 		return err
 	})
 	if err != nil {
 		if ctx.Err() == nil {
 			s.logger.Warn("Reading the subtitles synced to a version failed", "error", err)
 		}
-		return nil
+		return nil, false
 	}
-	s.speech.timings.Put(version, timings)
-	return timings
+	return loaded, true
+}
+
+// SubtitleSyncReads is how many times the subtitle syncs of versions were
+// read from the database, each read one query whatever the versions.
+func (s *Service) SubtitleSyncReads() int64 {
+	return s.speech.syncsReads.Load()
 }
 
 // SyncSubtitle returns how an addon subtitle, of cues, is timed to a
 // version: as it was before, else against the version's speech, and then
-// kept. False while the settings do not sync subtitles, and while the
-// version has no speech reference: a subtitle chosen before its version's
-// reference is ready is synced the next time it is chosen.
+// kept with how well it fits the version so timed (see speech.Measure).
+// A subtitle synced before fits were measured is measured now, when its
+// cues are given. False while the settings do not sync subtitles, and
+// while the version has no speech reference: a subtitle chosen before its
+// version's reference is ready is synced the next time it is chosen.
 func (s *Service) SyncSubtitle(ctx context.Context, version, subtitle accounts.ID, cues []subtitles.Cue) (speech.Timing, bool) {
 	if !s.settings().SyncAddonSubtitles {
 		return speech.Unchanged, false
 	}
-	if timing, ok := s.SubtitleTimings(ctx, version)[subtitle]; ok {
-		return timing, true
+	known, synced := s.SubtitleSyncs(ctx, version)[subtitle]
+	if synced && (known.Measured || len(cues) == 0) {
+		return known.Timing, true
 	}
 	reference, ok := s.Speech(ctx, version)
-	if !ok {
+	switch {
+	case !ok && synced:
+		return known.Timing, true
+	case !ok:
 		return speech.Unchanged, false
 	}
-	var frameRate float64
-	if analysis, ok := s.Analyzed(ctx, version); ok {
-		frameRate = videoFrameRate(analysis)
+	measured := SubtitleSync{Timing: known.Timing, Measured: true}
+	if !synced {
+		var frameRate float64
+		if analysis, ok := s.Analyzed(ctx, version); ok {
+			frameRate = videoFrameRate(analysis)
+		}
+		measured.Timing = speech.Align(cues, reference, frameRate)
 	}
-	timing := speech.Align(cues, reference, frameRate)
-	_, err := s.db.Exec(ctx, `INSERT INTO subtitle_syncs (version_id, subtitle_id, ratio, offset_ms, cuts) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (version_id, subtitle_id) DO NOTHING`, version, subtitle, timing.Ratio, timing.Offset.Milliseconds(), marshalCuts(timing.Cuts))
+	measured.Fit, measured.Judged = speech.Measure(cues, reference, measured.Timing)
+	var peak *float64
+	if measured.Judged {
+		peak = &measured.Fit.Peak
+	}
+	timing := measured.Timing
+	// A sync kept before fits were measured keeps its timing, and gets its
+	// fit.
+	_, err := s.db.Exec(ctx, `INSERT INTO subtitle_syncs (version_id, subtitle_id, ratio, offset_ms, cuts, fit, fit_peak)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (version_id, subtitle_id) DO UPDATE SET fit = excluded.fit, fit_peak = excluded.fit_peak
+		WHERE subtitle_syncs.fit IS NULL`,
+		version, subtitle, timing.Ratio, timing.Offset.Milliseconds(), marshalCuts(timing.Cuts), measured.Fit.Share, peak)
+	// The sync is told to the reads under way whether it was saved or not,
+	// as a save that failed may have been kept all the same: they do not
+	// keep what they read of the version (see loadSyncs). The syncs kept
+	// get this one once saved, and are read again after a failure.
+	s.speech.syncsMu.Lock()
+	s.speech.syncsClock++
+	if s.speech.syncsLoading > 0 {
+		s.speech.syncsBumped[version] = s.speech.syncsClock
+	}
+	if syncs, ok := s.speech.syncs.Get(version); ok && err == nil {
+		updated := make(map[accounts.ID]SubtitleSync, len(syncs)+1)
+		for id, kept := range syncs {
+			updated[id] = kept
+		}
+		updated[subtitle] = measured
+		s.speech.syncs.Put(version, updated)
+	} else if ok {
+		s.speech.syncs.Delete(version)
+	}
+	s.speech.syncsMu.Unlock()
 	if err != nil {
 		if ctx.Err() == nil {
 			s.logger.Warn("Saving the sync of a subtitle failed", "error", err)
 		}
 		return timing, true
 	}
-	s.speech.timingsMu.Lock()
-	timings, _ := s.speech.timings.Get(version)
-	updated := make(map[accounts.ID]speech.Timing, len(timings)+1)
-	for id, t := range timings {
-		updated[id] = t
-	}
-	updated[subtitle] = timing
-	s.speech.timings.Put(version, updated)
-	s.speech.timingsMu.Unlock()
-	if timing.Changes() {
+	if !synced && timing.Changes() {
 		s.logger.Info("An addon subtitle was synced to its version", "speed", timing.Ratio, "shift", timing.Offset, "cuts", len(timing.Cuts))
 	}
 	return timing, true
@@ -604,9 +749,21 @@ func videoFrameRate(analysis media.Analysis) float64 {
 	return 0
 }
 
-// SyncedTitle is the name of an addon subtitle SyncSubtitle changed: its
-// display title followed by "(synced)" in the server language.
-func SyncedTitle(title, language string) string {
-	return title + " " + i18n.Text{"(synced)", "(recalé)", "(synchronisiert)", "(sincronizado)", "(sincronizzato)", "(sincronizada)"}.
-		In(i18n.Match(language))
+// MarkedTitle is the name of an addon subtitle: its display title
+// followed, in the server language, by "(synced)" when SyncSubtitle
+// changed it, "(best timed)" when it fits its version best of the
+// subtitles of its language, and "(synced, best timed)" when both apply.
+func MarkedTitle(title, language string, synced, best bool) string {
+	var marks []string
+	at := i18n.Match(language)
+	if synced {
+		marks = append(marks, i18n.Text{"synced", "recalé", "synchronisiert", "sincronizado", "sincronizzato", "sincronizada"}.In(at))
+	}
+	if best {
+		marks = append(marks, i18n.Text{"best timed", "meilleur calage", "bestes Timing", "mejor ajustado", "miglior sincronia", "melhor sincronia"}.In(at))
+	}
+	if len(marks) == 0 {
+		return title
+	}
+	return title + " (" + strings.Join(marks, ", ") + ")"
 }

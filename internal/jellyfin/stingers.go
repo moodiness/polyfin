@@ -218,12 +218,12 @@ func (h *Handler) splitAtStingers(ctx context.Context, segments []mediasegments.
 func (h *Handler) dialogue(ctx context.Context, version accounts.ID, analysis media.Analysis) []subtitles.Cue {
 	cues, ok := h.Playback.KeptDialogue(ctx, version, analysis)
 	if !ok {
-		timings := h.Playback.SubtitleTimings(ctx, version)
-		ids := slices.SortedFunc(maps.Keys(timings), func(a, b accounts.ID) int { return bytes.Compare(a[:], b[:]) })
+		syncs := h.Playback.SubtitleSyncs(ctx, version)
+		ids := slices.SortedFunc(maps.Keys(syncs), func(a, b accounts.ID) int { return bytes.Compare(a[:], b[:]) })
 		var most []subtitles.Cue
 		for _, id := range ids {
 			if text, read := h.subtitleCache.Get(id); read && len(text.cues) >= minDialogueCues && len(text.cues) > len(most) {
-				most, cues = text.cues, timings[id].Apply(text.cues)
+				most, cues = text.cues, syncs[id].Timing.Apply(text.cues)
 			}
 		}
 	}

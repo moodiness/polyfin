@@ -296,6 +296,7 @@ func newServerSealing(t *testing.T, failures int, ffprobe, ffmpeg string, reach 
 		c(&options, pool)
 	}
 	handler := New(options)
+	t.Cleanup(handler.Close)
 	// Refresh metadata forgets the artwork failures the handler remembers,
 	// as in main.
 	if options.Library != nil {

@@ -82,6 +82,11 @@ type MediaStream struct {
 	// OwnFile marks a subtitle file made for the video (see
 	// ExternalSubtitle.Own): Polyfin's own, never sent.
 	OwnFile bool `json:"-"`
+	// AddonFile and BestTimed mark an addon's subtitle file, and the one
+	// of its language that fits the version best (see
+	// ExternalSubtitle.Addon): Polyfin's own, never sent.
+	AddonFile bool `json:"-"`
+	BestTimed bool `json:"-"`
 	// Later is, for a subtitle file of the title listed after the version
 	// was described, its place among those files (see AppendTail):
 	// Polyfin's own, never sent.

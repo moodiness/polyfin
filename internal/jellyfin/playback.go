@@ -1202,7 +1202,9 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 		source.DefaultSubtitleStreamIndex = new(decision.SubtitleStreamIndex)
 	}
 	h.deliverSubtitles(r, p.item.ID, id, version.ID, source.MediaStreams, decision.Subtitles)
-	h.markSynced(r.Context(), version.ID, h.versionFiles(r.Context(), p.subtitles, version), source.MediaStreams, decision.SubtitleStreamIndex)
+	files := h.versionFiles(r.Context(), p.subtitles, version)
+	h.markSubtitles(r.Context(), version.ID, files, source.MediaStreams, decision.SubtitleStreamIndex)
+	h.rankSubtitles(r.Context(), p.item.Kind, version, files, p.tracks.subtitleLanguage)
 	for i := range source.MediaAttachments {
 		attachment := &source.MediaAttachments[i]
 		attachment.DeliveryUrl = h.attachmentURL(r, p.item.ID, id, attachment.Index)
@@ -1391,7 +1393,7 @@ func (h *Handler) queueTextCopies(ctx context.Context, p playable, decision play
 	if !cannot {
 		return
 	}
-	h.Playback.QueueTextCopies(ctx, version, analysis, h.versionFiles(ctx, p.subtitles, version).front, decision.SubtitleStreamIndex)
+	h.Playback.QueueTextCopies(ctx, version, analysis, h.listedFiles(ctx, p.subtitles, version).front, decision.SubtitleStreamIndex)
 }
 
 // prefetchSubtitle starts reading whole the embedded track the app shows
@@ -1429,7 +1431,7 @@ func (h *Handler) prefetchTorrentSubtitle(ctx context.Context, p playable, decis
 	if version.Torrent == nil {
 		return
 	}
-	files := h.versionFiles(ctx, p.subtitles, version).front
+	files := h.listedFiles(ctx, p.subtitles, version).front
 	if shown := decision.SubtitleStreamIndex; shown >= 0 && shown < len(files) && files[shown].Torrent != nil {
 		h.Playback.PrefetchTorrentSubtitle(files[shown])
 		return
@@ -2105,7 +2107,7 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 		found, ok := h.sourceVersion(r, item)
 		switch {
 		case ok:
-			version, files = found, h.versionFiles(r.Context(), titles, found)
+			version, files = found, h.listedFiles(r.Context(), titles, found)
 			if index >= len(files.front) {
 				tail, inTail = h.tailAt(r.Context(), item, found, files, index)
 			}

@@ -150,6 +150,16 @@ type appPlay struct {
 // preferences and the subtitle files listed lately: at which cost, last
 // for a version it does not play, and the languages of the tracks it
 // plays. The others are left out.
+//
+// The subtitle files are not marked best timed, which would read each
+// version's subtitle syncs for every title ordered: the mark cannot change
+// what is told. It only ranks an addon's file above another addon's file
+// that ties with it on every criterion before it (see
+// trackPreferences.subtitleRank and rememberedSubtitle): the same
+// language, the preferred one or the one chosen on the title, as files of
+// no other are shown, and the same forced and default flags. Both are
+// served as SubRip whatever they are (see externalStreams), so the app
+// gets either the same way, at the same cost, in the same language.
 func (h *Handler) appPlays(ctx context.Context, a *appOrder, user accounts.User, item library.Item, versions []library.Version) map[accounts.ID]appPlay {
 	p := playable{item: item, tracks: h.titleTracks(ctx, user, item)}
 	p.subtitles, _ = h.keptSubtitles(user, item.ID)
@@ -159,7 +169,7 @@ func (h *Handler) appPlays(ctx context.Context, a *appOrder, user accounts.User,
 		if !known {
 			continue
 		}
-		streams := h.sourceStreams(ctx, p, version, analysis, true, analyzed)
+		streams := h.streamsOf(ctx, p, h.listedFiles(ctx, p.subtitles, version), version, analysis, true, analyzed)
 		decision, plays := h.listedDecision(p, version, streams, analysis, a.request, a.allowed)
 		cost := costOverCap
 		if plays {

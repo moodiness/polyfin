@@ -197,10 +197,14 @@ func (t trackPreferences) audioRank(stream playback.MediaStream) int {
 // otherwise, those made for the video come first: those users added, and
 // the version's own, beside a local file, listed with its stream or inside
 // its torrent (see playback.MediaStream.OwnFile), before the addons' files
-// for the title. Among equal tracks, a text one in the same language is
-// preferred to an image one, as an app may only take an image one burned
-// into converted video. audio is the audio track that plays. The subtitle
-// is absent when there are no subtitles at all, as Jellyfin reports it.
+// for the title. Among the addons' files, the one that fits the version
+// best of its language (see bestTimed) comes first, as it was measured
+// against the version itself: only a file made for the video that is not
+// an addon's, which is not measured, comes before it. Among equal tracks,
+// a text one in the same language is preferred to an image one, as an app
+// may only take an image one burned into converted video. audio is the
+// audio track that plays. The subtitle is absent when there are no
+// subtitles at all, as Jellyfin reports it.
 //
 // The text copy of a picture subtitle (see playback.TextCopy) counts as
 // its original: the original is chosen, and gives way to its copy only on
@@ -283,14 +287,16 @@ func (t trackPreferences) matches(s playback.MediaStream) bool {
 }
 
 // subtitleRankBits is how many bits subtitleRank's ranks fit in.
-const subtitleRankBits = 8
+const subtitleRankBits = 10
 
 // subtitleRank places a subtitle in Jellyfin 12.2's order, higher first:
 // embedded before files (Polyfin's, see subtitle), flagged default, full
 // in the preferred language, forced in the preferred language, forced of
 // no stated language, forced, then a forced track in the audio's language,
-// where Jellyfin keeps the tracks' order. Last comes a file made for the
-// video before an addon's for the title (Polyfin's, see subtitle).
+// where Jellyfin keeps the tracks' order. Last come, Polyfin's (see
+// subtitle), a file made for the video that is not an addon's, the
+// addons' best timed, then an addon's file made for the video before an
+// addon's for the title.
 func (t trackPreferences) subtitleRank(s playback.MediaStream, audioLanguage string) int {
 	matches := t.matches(s)
 	r := 0
@@ -302,6 +308,8 @@ func (t trackPreferences) subtitleRank(s playback.MediaStream, audioLanguage str
 		s.IsForced && localization.Undetermined(s.Language),
 		s.IsForced,
 		s.IsForced && localization.SameLanguage(s.Language, audioLanguage),
+		s.OwnFile && !s.AddonFile,
+		s.BestTimed,
 		s.OwnFile,
 	} {
 		r <<= 1

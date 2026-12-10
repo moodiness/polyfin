@@ -22,7 +22,7 @@ Apps get eight kinds of subtitles:
 - Polyfin keeps the text of the subtitle files it read lately, 32 MiB in all. A file whose text alone takes more is not served either.
 - Apps can save the user's subtitle language and subtitle mode, which choose the default track (see [Playback](playback.md#versions-and-analysis)).
 - A user who chose no language gets the server's **Default subtitle language**, under their own mode (see [Default audio and subtitle languages](audio-and-subtitle-tracks.md#default-audio-and-subtitle-languages)).
-- Between subtitle files in the same language, the default is one a user added or one of the version's own (beside a local file, listed with its stream, inside its torrent) rather than an addon's for the title: those were made for the video.
+- Between subtitle files in the same language, the default is one a user added, one beside a local file, one inside a torrent or one made by speech recognition, rather than an addon's file: those were made for the video. Among the addons' files, the best-timed one comes first, even before those listed with the version's stream (see [The best-timed subtitle](#the-best-timed-subtitle)).
 - Each user's files of a title keep the index their app was given. Files the addons list later come after them, past each version's own files and tracks, so the app's subtitle requests, which name a subtitle by its index, get the one it was shown. A file an addon no longer lists keeps its place until the title's list is forgotten: 12 hours after its last play, at a refresh of the title, or when a user adds or deletes a file.
 
 ## Subtitles asked for the version played
@@ -42,7 +42,7 @@ Polyfin syncs addon subtitles to the version played. Addons find subtitles writt
 
 | Setting | Where | Default | What it does |
 |---|---|---|---|
-| **Sync addon subtitles** | **Settings › Playback** | On | Finds when each version played has speech, and syncs the addons' subtitles to it. Torrent versions are left out. Off, subtitles keep the times the addons give, and no speech is looked for. |
+| **Sync addon subtitles** | **Settings › Playback** | On | Finds when each version played has speech, syncs the addons' subtitles to it, and marks the best-timed subtitle of the user's language. Torrent versions are left out. Off, subtitles keep the times the addons give, no speech is looked for, and no subtitle is measured or marked. |
 
 ### How Polyfin measures
 
@@ -144,6 +144,53 @@ Once the version's speech is known, each addon subtitle chosen for it is timed o
 **Compared with Jellyfin**
 
 - Jellyfin does not sync subtitles: it serves each with the times it has.
+
+### The best-timed subtitle
+
+Subtitle addons often list many subtitles in one language, written for different releases. Polyfin measures how well each fits the version played, and marks the one that fits best.
+
+What is measured:
+
+- Each addon subtitle is measured as it is served: synced, or as it is when it was left unchanged.
+- The measure is the share of its lines' time that falls on speech, within the stretches where the version's speech was looked for: the whole version for a text track inside its file, the three stretches of its audio otherwise.
+- Polyfin also measures how far that timing stands above the same subtitle shifted by up to a minute either way, as for a sync. A subtitle in time stands far above every other shift. A subtitle of another release, off by a second or more, or of another title, stands out at none, however much speech its lines cover.
+- A subtitle with less than 20 seconds of lines in those stretches is not judged.
+- The measure is kept with the subtitle's timing. Subtitles synced before Polyfin measured them are measured the next time they are read.
+
+When:
+
+- After a PlaybackInfo of a movie or an episode, in the background: right away when the version's speech is known, else as soon as it is found.
+- Polyfin reads the subtitles of the user's subtitle language, or of the server's language for a user who chose none.
+- It reads at most 5 per language: those listed with the version's stream first, then the title's in their order, where subtitle addons put those they found for the file first. Subtitles it read lately are taken from those it keeps, without asking the addon again.
+- One subtitle is read and measured at a time, and up to 8 versions wait.
+- A subtitle an app shows, or read lately, is measured as it is synced, even past the first 5.
+
+Which one is marked, per language:
+
+- The subtitle whose lines' time falls most on speech, the first of equals.
+- At least two subtitles of the language must be judged: a single one is compared with nothing.
+- It must fit clearly well: its timing stands at least 4 standard deviations above the subtitle shifted by up to a minute, the same bar a shift must clear for Polyfin to sync a subtitle. A subtitle in time stands at about 7 to 10, one a second off or of another title at 1 to 2.
+- When none fits clearly, none is marked.
+
+Its name:
+
+- Its name ends with "(best timed)" in the server language, « (meilleur calage) » in French.
+- A subtitle both synced and best timed ends with "(synced, best timed)", « (recalé, meilleur calage) » in French.
+- PlaybackInfo and the HLS subtitle list show it from the answer after the measures.
+
+The default subtitle:
+
+- When the subtitle shown by default would be an addon's in that language, it is the best-timed one, even before one listed with the version's stream.
+- A text track inside the file in that language still comes first, as it is timed for the file. So do a file a user added, a file beside a local file and a subtitle made by speech recognition.
+- A subtitle the user chose on the title stays theirs.
+- The list keeps its order: no subtitle changes index, so the app's subtitle requests still get the subtitle they name (see [Where subtitles come from](#where-subtitles-come-from)).
+
+Limits:
+
+- Only the versions whose speech Polyfin looks for are ranked: those of movies and episodes, but for torrent versions, versions that are not one file, replays, and movies and episodes of an Xtream account with a connection limit (see [How Polyfin measures](#how-polyfin-measures)). A version with no speech reference is not ranked either. Their subtitles are not measured.
+- The measure tells how well a subtitle's lines match the speech, not the quality of its text.
+- Against the audio, it rests on three stretches of the version, and a subtitle that fits them well may still drift elsewhere.
+- The first play of a version that needs its speech found shows the mark from its next PlaybackInfo.
 
 ## Subtitle files listed with a stream
 
