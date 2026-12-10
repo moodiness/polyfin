@@ -766,10 +766,15 @@ jobs:
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$temp/postgresql.zip" "$URL"
           if [ "$RUNNER_OS" = macOS ]; then sum=(shasum -a 256); else sum=(sha256sum); fi
           echo "$SHA256  $temp/postgresql.zip" | "${sum[@]}" -c -
-          # The whole archive, then its bin, lib and share: the unzip of Git
-          # for Windows takes a * of a pattern for one folder level only,
-          # which would leave out share's subfolders.
-          unzip -q "$temp/postgresql.zip" -d "$temp/edb"
+          # Its bin, lib and share only, with all they hold, by bsdtar, which
+          # reads zip archives: Windows' own tar, as Git for Windows no
+          # longer brings unzip on every runner image, and macOS's.
+          mkdir "$temp/edb"
+          if [ "$RUNNER_OS" = Windows ]; then
+            /c/Windows/System32/tar.exe -xf "$(cygpath -w "$temp/postgresql.zip")" -C "$(cygpath -w "$temp/edb")" pgsql/bin pgsql/lib pgsql/share
+          else
+            /usr/bin/tar -xf "$temp/postgresql.zip" -C "$temp/edb" pgsql/bin pgsql/lib pgsql/share
+          fi
           mkdir "$temp/install/postgresql"
           mv "$temp/edb/pgsql/bin" "$temp/edb/pgsql/lib" "$temp/edb/pgsql/share" "$temp/install/postgresql/"
           rm -rf "$temp/edb" "$temp/postgresql.zip"
@@ -809,7 +814,8 @@ jobs:
           # The archive the steps above keep, checked against its checksum.
           temp="$(cygpath -u "$RUNNER_TEMP")"
           echo "$FFMPEG_WINDOWS_SHA256  $temp/ffmpeg-archives/win64/ffmpeg.zip" | sha256sum -c -
-          unzip -q "$temp/ffmpeg-archives/win64/ffmpeg.zip" -d "$temp"
+          # Windows' own tar reads zip archives; unzip is not on every image.
+          /c/Windows/System32/tar.exe -xf "$(cygpath -w "$temp/ffmpeg-archives/win64/ffmpeg.zip")" -C "$(cygpath -w "$temp")"
           mv "$temp/$(basename "$FFMPEG_WINDOWS_URL" .zip)" "$temp/ffmpeg"
           # pg_ctl drops the runner's administrator rights, which the
           # server refuses to run with.

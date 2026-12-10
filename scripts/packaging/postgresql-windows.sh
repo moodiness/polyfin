@@ -99,8 +99,10 @@ meson_wheel="$(fetch "$MESON_URL" "$MESON_SHA256" "$(basename "$MESON_URL")")"
 # ICU and zlib, laid out as a prefix that CMake's FindICU and FindZLIB,
 # through Meson, find: include and lib.
 deps="$work/deps"
-mkdir -p "$deps/include" "$deps/lib" "$work/icu"
-unzip -q "$icu" -d "$work/icu"
+mkdir -p "$deps/include" "$deps/lib" "$work/icu" "$work/winflexbison"
+# Windows' own tar, bsdtar, reads the zip archives: Git for Windows no
+# longer brings unzip.
+/c/Windows/System32/tar.exe -xf "$(cygpath -w "$icu")" -C "$(cygpath -w "$work/icu")"
 cp -R "$work/icu/include/." "$deps/include/"
 cp "$work/icu/libARM64/"*.lib "$deps/lib/"
 
@@ -112,7 +114,7 @@ tar -xzf "$zlib" -C "$work/zlib" --strip-components=1
 cp "$work/zlib/zlib.h" "$work/zlib/zconf.h" "$deps/include/"
 cp "$work/zlib/zlib.lib" "$deps/lib/"
 
-unzip -q "$winflexbison" -d "$work/winflexbison"
+/c/Windows/System32/tar.exe -xf "$(cygpath -w "$winflexbison")" -C "$(cygpath -w "$work/winflexbison")"
 # Meson in a virtual environment of its own, from the wheel.
 "$PYTHON" -m venv "$work/venv"
 "$work/venv/Scripts/python.exe" -m pip install -q --no-index --no-deps "$(cygpath -w "$meson_wheel")"
