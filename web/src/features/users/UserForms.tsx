@@ -23,11 +23,15 @@ import {
   type GroupPatch,
   type GroupSection,
   type QualityGroup,
+  type ReleaseKind,
   type ScheduleDay,
   type SyncPlayAccess,
   type User,
+  type VersionCodec,
+  type VersionFilters,
 } from '@/api'
 import { useDebounced } from '@/features/iptv/shared'
+import WordList from '@/features/settings/WordList'
 import { useSessionUser } from '@/app/session'
 import { useHealthProblems } from '@/features/system/problems'
 import { errorMessage } from '@/format'
@@ -44,6 +48,7 @@ import {
   InlineError,
   Notice,
   Select,
+  SettingHelp,
   SettingRow,
   Skeleton,
   SuggestInput,
@@ -102,6 +107,7 @@ export function sectionTitle(t: Messages, section: GroupSection): string {
     genres: t.users.blockedGenresTitle,
     hours: t.users.allowedHoursTitle,
     channels: t.users.liveTvChannelsTitle,
+    versions: t.users.versionFiltersTitle,
   }
   return titles[section]
 }
@@ -183,6 +189,7 @@ const sectionFields = {
   genres: ['blockedGenres'],
   hours: ['accessSchedules'],
   channels: ['liveTvChannels'],
+  versions: ['versionFilters'],
 } satisfies Record<Exclude<GroupSection, 'access'>, (keyof GroupLimits)[]>
 
 /**
@@ -979,6 +986,282 @@ function LiveTvChannelsRows({ id, view }: { id: string; view: SectionView }) {
   )
 }
 
+/** The kinds of low-quality releases and the video codecs version filters hide, in their order. */
+const releaseKinds: readonly ReleaseKind[] = ['cam', 'telesync', 'telecine', 'screener', 'early']
+const versionCodecs: readonly VersionCodec[] = [
+  'av1',
+  'hevc',
+  'vp9',
+  'h264',
+  'vc1',
+  'mpeg4',
+  'mpeg2video',
+]
+/** The bounds of the filters, the server's: as those of Settings › Version choice. */
+const maxLargerGb = 1000
+const maxVersionWords = 50
+const maxVersionLanguages = 20
+
+/**
+ * A language's name in the reader's language ("français"), by the code browsers know it by, else
+ * its English name.
+ */
+function languageName(
+  choice: { code: string; tag: string; name: string },
+  names: Intl.DisplayNames,
+  language: string,
+) {
+  const named = names.of(choice.tag)
+  const name = named === undefined || named === choice.tag ? choice.name : named
+  return name.charAt(0).toLocaleUpperCase(language) + name.slice(1)
+}
+
+export function VersionFiltersSection({ target, id }: { target: LimitsTarget; id: string }) {
+  const { t } = useI18n()
+  return (
+    <LimitsSection
+      id={id}
+      section="versions"
+      target={target}
+      title={t.users.versionFiltersTitle}
+      description={helpFor(t, target.kind === 'group', 'versionFiltersHelp')}
+    >
+      {(view) => <VersionFiltersRows id={id} view={view} />}
+    </LimitsSection>
+  )
+}
+
+function VersionFiltersRows({ id, view }: { id: string; view: SectionView }) {
+  const { t, language } = useI18n()
+  const { readOnly } = view
+  const choices = useQuery({
+    queryKey: queryKeys.userContentChoices,
+    queryFn: ({ signal }) => fetchUserContentChoices(signal),
+  })
+  const saved = (view.saved ?? view.values).versionFilters
+  const was = view.saved === undefined ? undefined : saved
+  const [form, setForm] = useState(view.values.versionFilters)
+  const [typed, setTyped] = useState('')
+  const changes =
+    Number(!sameSet(form.hiddenReleases, saved.hiddenReleases)) +
+    Number(!sameSet(form.hiddenCodecs, saved.hiddenCodecs)) +
+    Number(form.largerGb !== saved.largerGb) +
+    Number(form.words.join('\n') !== saved.words.join('\n')) +
+    Number(form.audioLanguages.join(' ') !== saved.audioLanguages.join(' '))
+  useSectionDraft(id, view, changes, () =>
+    form.words.length > maxVersionWords ? null : { versionFilters: form },
+  )
+
+  function update(change: Partial<VersionFilters>) {
+    setForm((current) => ({ ...current, ...change }))
+  }
+
+  const names = new Intl.DisplayNames([language], { type: 'language', fallback: 'code' })
+  const languages = (choices.data?.languages ?? []).map((choice) => ({
+    code: choice.code,
+    name: languageName(choice, names, language),
+  }))
+  const nameOf = (code: string) => languages.find((choice) => choice.code === code)?.name ?? code
+  const offered = languages
+    .filter((choice) => !form.audioLanguages.includes(choice.code))
+    .map((choice) => choice.name)
+    .sort((a, b) => a.localeCompare(b, language))
+
+  function addLanguage(value = typed) {
+    const wanted = value.trim().toLocaleLowerCase(language)
+    const found = languages.find(
+      (choice) => choice.name.toLocaleLowerCase(language) === wanted || choice.code === wanted,
+    )
+    if (found === undefined) return
+    setTyped('')
+    if (
+      !form.audioLanguages.includes(found.code) &&
+      form.audioLanguages.length < maxVersionLanguages
+    ) {
+      update({ audioLanguages: [...form.audioLanguages, found.code] })
+    }
+  }
+
+  /** "was …" under a list that differs from the saved one: its entries, or None. */
+  function wasList(changed: boolean, entries: string[]) {
+    if (was === undefined || !changed) return null
+    return (
+      <p className="inline-flex items-center gap-1.5 text-micro text-link">
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-link" />
+        {t.ui.was(entries.length === 0 ? t.users.versionNone : entries.join(', '))}
+      </p>
+    )
+  }
+
+  /**
+   * A tile holding a filter that is more than a row: its title and help, as a setting row writes
+   * its name and caption, then its controls.
+   */
+  function filterTile(anchor: string, title: string, help: string, children: ReactNode) {
+    return (
+      <div className={tile}>
+        <fieldset aria-describedby={`${id}-${anchor}-help`}>
+          <legend className="text-h3 text-ink max-md:text-group">{title}</legend>
+          <SettingHelp id={`${id}-${anchor}-help`}>{help}</SettingHelp>
+          <div className="mt-3 space-y-3">{children}</div>
+        </fieldset>
+      </div>
+    )
+  }
+
+  function ticks<T extends string>(
+    anchor: string,
+    title: string,
+    help: string,
+    columns: string,
+    all: readonly T[],
+    label: (value: T) => string,
+    value: T[],
+    savedValue: T[],
+    onChange: (value: T[]) => void,
+  ) {
+    return filterTile(
+      anchor,
+      title,
+      help,
+      <>
+        <div className={cx('grid gap-x-4 gap-y-1', columns)}>
+          {all.map((choice) => (
+            <Checkbox
+              key={choice}
+              label={label(choice)}
+              checked={value.includes(choice)}
+              onChange={(on) =>
+                onChange(all.filter((other) => (other === choice ? on : value.includes(other))))
+              }
+            />
+          ))}
+        </div>
+        {wasList(!sameSet(value, savedValue), savedValue.map(label))}
+      </>,
+    )
+  }
+
+  return (
+    <>
+      {ticks(
+        'releases',
+        t.users.versionReleases,
+        t.users.versionReleasesHelp,
+        'sm:grid-cols-2',
+        releaseKinds,
+        (kind) => t.versions.releaseKinds[kind],
+        form.hiddenReleases,
+        saved.hiddenReleases,
+        (hiddenReleases) => update({ hiddenReleases }),
+      )}
+      {ticks(
+        'codecs',
+        t.users.versionCodecs,
+        t.users.versionCodecsHelp,
+        'grid-cols-2 sm:grid-cols-4',
+        versionCodecs,
+        (codec) => t.versions.versionCodecs[codec],
+        form.hiddenCodecs,
+        saved.hiddenCodecs,
+        (hiddenCodecs) => update({ hiddenCodecs }),
+      )}
+      <SettingRow
+        kind="number"
+        label={t.users.versionLarger}
+        help={t.users.versionLargerHelp(maxLargerGb.toLocaleString(language))}
+        value={form.largerGb}
+        saved={was?.largerGb}
+        min={0}
+        max={maxLargerGb}
+        format={(value) => (value === 0 ? t.users.noLimit : String(value))}
+        onChange={(value) => update({ largerGb: Math.trunc(value ?? 0) })}
+      />
+      {filterTile(
+        'words',
+        t.users.versionWords,
+        t.users.versionWordsHelp(maxVersionWords),
+        <>
+          <Field
+            label={t.users.versionWords}
+            hideLabel
+            error={
+              form.words.length > maxVersionWords
+                ? t.users.versionWordsTooMany(maxVersionWords)
+                : undefined
+            }
+          >
+            <WordList value={form.words} onValue={(words) => update({ words })} />
+          </Field>
+          {wasList(form.words.join('\n') !== saved.words.join('\n'), saved.words)}
+        </>,
+      )}
+      {filterTile(
+        'languages',
+        t.users.versionLanguages,
+        t.users.versionLanguagesHelp,
+        <>
+          {form.audioLanguages.length === 0 ? (
+            <p className="text-body text-ink-2">{t.users.noVersionLanguages}</p>
+          ) : (
+            <ul className="flex flex-wrap gap-2" aria-label={t.users.versionLanguages}>
+              {form.audioLanguages.map((code) => (
+                <Chip
+                  key={code}
+                  label={nameOf(code)}
+                  removeLabel={t.users.removeVersionLanguage(nameOf(code))}
+                  onClick={() =>
+                    update({
+                      audioLanguages: form.audioLanguages.filter((other) => other !== code),
+                    })
+                  }
+                />
+              ))}
+            </ul>
+          )}
+          {!readOnly &&
+            (choices.isError ? (
+              <InlineError onRetry={() => void choices.refetch()} retrying={choices.isFetching}>
+                {errorMessage(t, choices.error)}
+              </InlineError>
+            ) : (
+              <div className="flex flex-wrap items-start gap-3">
+                <Field
+                  label={t.users.versionLanguage}
+                  help={t.users.versionLanguageHint(maxVersionLanguages)}
+                  className="w-full sm:max-w-[28.5rem]"
+                >
+                  <SuggestInput
+                    size="sm"
+                    value={typed}
+                    onValue={setTyped}
+                    suggestions={offered}
+                    onPick={addLanguage}
+                    maxLength={100}
+                    onKeyDown={(event) => {
+                      // Enter adds the language rather than saving the page.
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        addLanguage()
+                      }
+                    }}
+                  />
+                </Field>
+                <Button icon={PlusIcon} className="sm:mt-[1.875rem]" onClick={() => addLanguage()}>
+                  {t.users.addVersionLanguage}
+                </Button>
+              </div>
+            ))}
+          {wasList(
+            form.audioLanguages.join(' ') !== saved.audioLanguages.join(' '),
+            saved.audioLanguages.map(nameOf),
+          )}
+        </>,
+      )}
+    </>
+  )
+}
+
 /** Every half hour from 00:00 to 24:00, as jellyfin-web offers them. */
 const halfHours = Array.from({ length: 49 }, (_, i) => i / 2)
 
@@ -1275,6 +1558,17 @@ function resetChanges(
         current.liveTvChannels.mode !== defaults.liveTvChannels.mode ||
         !sameSet(current.liveTvChannels.groups, defaults.liveTvChannels.groups) ||
         !sameSet(current.liveTvChannels.channels, defaults.liveTvChannels.channels),
+    },
+    {
+      section: 'versions',
+      settings: [],
+      changed:
+        !sameSet(current.versionFilters.hiddenReleases, defaults.versionFilters.hiddenReleases) ||
+        !sameSet(current.versionFilters.hiddenCodecs, defaults.versionFilters.hiddenCodecs) ||
+        current.versionFilters.largerGb !== defaults.versionFilters.largerGb ||
+        current.versionFilters.words.join('\n') !== defaults.versionFilters.words.join('\n') ||
+        current.versionFilters.audioLanguages.join(' ') !==
+          defaults.versionFilters.audioLanguages.join(' '),
     },
   ]
   return sections.filter((section) => section.changed && reset.includes(section.section))

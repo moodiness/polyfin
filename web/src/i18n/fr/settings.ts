@@ -591,15 +591,6 @@ const settings: typeof en = {
     versionMbPerMinute: 'Taille par minute visée (Mo)',
     versionMbPerMinuteHelp: (r: RangeText) =>
       `Le critère Taille par minute met en premier les versions les plus proches de ce nombre de mégaoctets par minute de durée, par exemple 50 pour un bon encodage 1080p\u202f; 0 met la plus grande en premier. La durée est celle de la version une fois analysée, sinon celle du titre. Jusqu’à ${r.max}\u202f; ${r.default} par défaut.`,
-    versionCodecs: {
-      av1: 'AV1',
-      hevc: 'HEVC (H.265)',
-      vp9: 'VP9',
-      h264: 'H.264 (AVC)',
-      vc1: 'VC-1',
-      mpeg4: 'MPEG-4 partie 2 (Xvid, DivX)',
-      mpeg2video: 'MPEG-2',
-    },
     hideVersionsLarger: 'Masquer les versions de plus de (Go)',
     hideVersionsLargerHelp: (r: RangeText) =>
       `Les versions dont on sait qu’elles sont plus grosses ne sont listées nulle part\u202f: ni sur la page des titres, ni à la lecture, ni dans les téléchargements. Si cette règle et les suivantes masquaient toutes les versions d’un titre, aucune n’est masquée. 0 n’en masque aucune selon la taille. Jusqu’à ${r.max} Go\u202f; ${r.default} par défaut.`,
@@ -612,13 +603,6 @@ const settings: typeof en = {
     hiddenReleases: 'Masquer les sorties de mauvaise qualité',
     hiddenReleasesHelp:
       'Les versions que leur nom ou leur nom de fichier désigne comme l’un de ces genres ne sont listées nulle part. Une étiquette compte comme un mot entier, après les mots du titre lui-même, sans tenir compte des majuscules\u202f: un film nommé «\u202fCam\u202f» n’est pas une copie caméra, ni un fichier .ts un telesync. Aucun par défaut.',
-    releaseKinds: {
-      cam: 'Copies caméra (CAM, HDCAM)',
-      telesync: 'Telesyncs (TS, HDTS, TELESYNC)',
-      telecine: 'Télécinés (TC, TELECINE)',
-      screener: 'Screeners (SCR, DVDSCR)',
-      early: 'Copies anticipées (R5, WORKPRINT)',
-    },
     versionLabelRules: {
       label: 'Règles de libellés',
       help: (max: string) =>

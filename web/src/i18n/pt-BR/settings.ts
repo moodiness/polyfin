@@ -580,15 +580,6 @@ const settings: typeof en = {
     versionMbPerMinute: 'Tamanho por minuto desejado (MB)',
     versionMbPerMinuteHelp: (r: RangeText) =>
       `O critério Tamanho por minuto coloca primeiro as versões mais próximas desta quantidade de megabytes por minuto de duração, por exemplo 50 para uma boa codificação 1080p; 0 coloca primeiro a maior. A duração é a da versão depois de analisada, senão a do título. Até ${r.max}; ${r.default} por padrão.`,
-    versionCodecs: {
-      av1: 'AV1',
-      hevc: 'HEVC (H.265)',
-      vp9: 'VP9',
-      h264: 'H.264 (AVC)',
-      vc1: 'VC-1',
-      mpeg4: 'MPEG-4 Parte 2 (Xvid, DivX)',
-      mpeg2video: 'MPEG-2',
-    },
     hideVersionsLarger: 'Ocultar versões maiores que (GB)',
     hideVersionsLargerHelp: (r: RangeText) =>
       `Versões sabidamente maiores não são listadas em lugar nenhum: nem nas páginas dos títulos, nem na reprodução, nem nos downloads. Quando as regras abaixo e esta ocultariam todas as versões de um título, nenhuma é ocultada. 0 não oculta nenhuma pelo tamanho. Até ${r.max} GB; ${r.default} por padrão.`,
@@ -600,13 +591,6 @@ const settings: typeof en = {
     hiddenReleases: 'Ocultar lançamentos de baixa qualidade',
     hiddenReleasesHelp:
       'Versões cujo nome ou nome do arquivo as marca como um destes tipos não são listadas em lugar nenhum. Uma marca conta como palavra inteira depois das palavras do próprio título, sem diferenciar maiúsculas e minúsculas: um filme chamado Cam não é uma cópia de câmera, nem um arquivo .ts um telesync. Nenhum por padrão.',
-    releaseKinds: {
-      cam: 'Cópias de câmera (CAM, HDCAM)',
-      telesync: 'Telesyncs (TS, HDTS, TELESYNC)',
-      telecine: 'Telecines (TC, TELECINE)',
-      screener: 'Screeners (SCR, DVDSCR)',
-      early: 'Cópias antecipadas (R5, WORKPRINT)',
-    },
     versionLabelRules: {
       label: 'Regras de rótulos',
       help: (max: string) =>

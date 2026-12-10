@@ -585,15 +585,6 @@ const settings: typeof en = {
     versionMbPerMinute: 'Dimensione al minuto cercata (MB)',
     versionMbPerMinuteHelp: (r: RangeText) =>
       `Il criterio Dimensione al minuto mette per prime le versioni più vicine a questi megabyte al minuto di durata, per esempio 50 per una buona codifica 1080p; 0 mette per prima la più grande. La durata è quella della versione una volta analizzata, altrimenti quella del titolo. Fino a ${r.max}; ${r.default} di default.`,
-    versionCodecs: {
-      av1: 'AV1',
-      hevc: 'HEVC (H.265)',
-      vp9: 'VP9',
-      h264: 'H.264 (AVC)',
-      vc1: 'VC-1',
-      mpeg4: 'MPEG-4 Parte 2 (Xvid, DivX)',
-      mpeg2video: 'MPEG-2',
-    },
     hideVersionsLarger: 'Nascondi le versioni più grandi di (GB)',
     hideVersionsLargerHelp: (r: RangeText) =>
       `Le versioni che risultano più grandi non vengono elencate da nessuna parte: né nelle pagine dei titoli, né durante la riproduzione, né nei download. Se questa regola e quelle sottostanti nascondessero tutte le versioni di un titolo, nessuna viene nascosta. 0 non ne nasconde nessuna per dimensione. Fino a ${r.max} GB; ${r.default} per impostazione predefinita.`,
@@ -606,13 +597,6 @@ const settings: typeof en = {
     hiddenReleases: 'Nascondi le release di bassa qualità',
     hiddenReleasesHelp:
       'Le versioni il cui nome o nome del file le indica come uno di questi tipi non vengono elencate da nessuna parte. Un’etichetta conta come parola intera dopo le parole del titolo stesso, senza distinzione tra maiuscole e minuscole: un film intitolato Cam non è una copia da videocamera, né un file .ts un telesync. Nessuno per impostazione predefinita.',
-    releaseKinds: {
-      cam: 'Copie da videocamera (CAM, HDCAM)',
-      telesync: 'Telesync (TS, HDTS, TELESYNC)',
-      telecine: 'Telecine (TC, TELECINE)',
-      screener: 'Screener (SCR, DVDSCR)',
-      early: 'Copie anticipate (R5, WORKPRINT)',
-    },
     versionLabelRules: {
       label: 'Regole sulle etichette',
       help: (max: string) =>

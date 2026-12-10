@@ -144,6 +144,8 @@ const common: typeof en = {
       'Saisissez au plus 50 mots masquant des versions, un par ligne, de 100 caractères au plus chacun.',
     invalid_hidden_releases:
       'Cette liste de genres de sorties masqués n’est pas prise en charge. Rechargez la page.',
+    invalid_version_languages:
+      'Cette liste de langues audio n’est pas prise en charge\u202f: choisissez des langues de la liste, 20 au plus.',
     invalid_version_edition_order:
       'L’ordre des éditions doit citer chaque édition une fois. Rechargez la page.',
     invalid_version_mb_per_minute:

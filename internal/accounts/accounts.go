@@ -210,6 +210,9 @@ type User struct {
 	// criteria: those of Order versions by, and their order of sources
 	// (see Settings.VersionOrder). Off for every user until given.
 	LocalFirst bool
+	// VersionFilters hide more of a title's versions for the user than the
+	// server's version rules do, never less.
+	VersionFilters VersionFilters
 	// NextUpWithResume has taking an episode off Continue Watching also
 	// take its series off Next Up, as Remove from Next Up does. The
 	// user's own choice, off until they turn it on.
@@ -348,6 +351,8 @@ type UserChanges struct {
 	LiveTvChannels *ChannelRule
 	// LocalFirst, see User.
 	LocalFirst *bool
+	// VersionFilters, see User.
+	VersionFilters *VersionFilters
 	// NextUpWithResume, see User.
 	NextUpWithResume *bool
 	// OnNowFavoritesOnly, see User.
@@ -500,7 +505,7 @@ const userColumns = "id, name, is_administrator, is_hidden, is_disabled, created
 	"provider_issuer, provider_link_email, " +
 	"provider_only, web_theme, web_theme_locked, audio_region, remote_access, live_tv_channels, local_first, next_up_with_resume, " +
 	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked, on_now_favorites_only, iptv_playlists, prerolls_off, " +
-	"speech_subtitles, stremio_addon, subsonic_apps"
+	"speech_subtitles, stremio_addon, subsonic_apps, version_filters"
 
 // fields lists where the userColumns of a row go.
 func (user *User) fields() []any {
@@ -517,7 +522,7 @@ func (user *User) fields() []any {
 		&user.ProviderOnly, &user.WebTheme, &user.WebThemeLocked, &user.AudioRegion, &user.RemoteAccess, &user.LiveTvChannels, &user.LocalFirst,
 		&user.NextUpWithResume, &user.BoostVolume, &user.ConvertSound, &user.InterfaceSize, &user.PreferencesResetAt,
 		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly, &user.IptvPlaylists, &user.PrerollsOff, &user.SpeechSubtitles, &user.StremioAddon,
-		&user.SubsonicApps}
+		&user.SubsonicApps, &user.VersionFilters}
 }
 
 func scanUser(row pgx.Row) (User, error) {
@@ -824,6 +829,7 @@ type userUpdate struct {
 	genres     *[]string
 	schedules  *[]AccessSchedule
 	channels   *ChannelRule
+	versions   *VersionFilters
 }
 
 // prepare checks changes and normalizes what they set.
@@ -862,6 +868,13 @@ func (changes UserChanges) prepare() (userUpdate, error) {
 			return u, err
 		}
 		u.channels = &normalized
+	}
+	if changes.VersionFilters != nil {
+		normalized, err := changes.VersionFilters.normalized()
+		if err != nil {
+			return u, err
+		}
+		u.versions = &normalized
 	}
 	if changes.MetadataLanguage != nil && *changes.MetadataLanguage != "" && !MetadataLanguageCode(*changes.MetadataLanguage) {
 		return u, ErrInvalidMetadataLanguage
@@ -1024,7 +1037,8 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 			iptv_playlists = coalesce($49, iptv_playlists),
 			speech_subtitles = coalesce($51, speech_subtitles),
 			stremio_addon = coalesce($52, stremio_addon),
-			subsonic_apps = coalesce($53, subsonic_apps)
+			subsonic_apps = coalesce($53, subsonic_apps),
+			version_filters = coalesce($54::jsonb, version_filters)
 		WHERE id = $1 RETURNING `+userColumns,
 		id, u.name, u.hash, changes.IsAdministrator, changes.IsHidden, changes.IsDisabled,
 		changes.Parental != nil, u.parental.MaxRating, u.parental.MaxSubRating, u.parental.BlockUnrated,
@@ -1037,7 +1051,7 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 		changes.WebTheme, changes.WebThemeLocked, changes.AudioRegion, changes.RemoteAccess, u.channels, changes.LocalFirst,
 		changes.NextUpWithResume, changes.BoostVolume, changes.ConvertSound, changes.InterfaceSize, endsAt,
 		changes.Moonfin, changes.MoonfinLocked, changes.OnNowFavoritesOnly, changes.IptvPlaylists, changes.PrerollsOff, changes.SpeechSubtitles, changes.StremioAddon,
-		changes.SubsonicApps))
+		changes.SubsonicApps, u.versions))
 	if uniqueViolation(err) {
 		return User{}, nil, ErrNameTaken
 	}

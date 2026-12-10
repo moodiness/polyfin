@@ -650,7 +650,7 @@ function Versions({ form, update, error, number, range, limits, saved, minMax }:
           help={s.hiddenVersionCodecsHelp}
           columns="grid-cols-2 sm:grid-cols-4"
           choices={((form.bounds.hiddenVersionCodecs?.choices ?? []) as VersionCodec[]).map(
-            (codec) => ({ value: codec, label: s.versionCodecs[codec] }),
+            (codec) => ({ value: codec, label: t.versions.versionCodecs[codec] }),
           )}
           value={form.hiddenVersionCodecs}
           onChange={(hiddenVersionCodecs) => update({ hiddenVersionCodecs })}
@@ -674,7 +674,7 @@ function Versions({ form, update, error, number, range, limits, saved, minMax }:
           columns="sm:grid-cols-2"
           choices={((form.bounds.hiddenReleases?.choices ?? []) as ReleaseKind[]).map((kind) => ({
             value: kind,
-            label: s.releaseKinds[kind],
+            label: t.versions.releaseKinds[kind],
           }))}
           value={form.hiddenReleases}
           onChange={(hiddenReleases) => update({ hiddenReleases })}

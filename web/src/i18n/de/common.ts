@@ -148,6 +148,8 @@ const common: typeof en = {
       'Gib höchstens 50 Wörter zum Ausblenden von Versionen ein, eines pro Zeile, jedes mit höchstens 100 Zeichen.',
     invalid_hidden_releases:
       'Diese Liste ausgeblendeter Release-Arten wird nicht unterstützt. Lade die Seite neu.',
+    invalid_version_languages:
+      'Diese Liste von Audiosprachen wird nicht unterstützt: Wähle Sprachen aus der Liste, höchstens 20.',
     invalid_version_edition_order:
       'Die Reihenfolge der Fassungen muss jede Fassung genau einmal enthalten. Lade die Seite neu.',
     invalid_version_mb_per_minute:

@@ -134,6 +134,8 @@ const common = {
       'Enter at most 50 words hiding versions, one a line, each at most 100 characters.',
     invalid_hidden_releases:
       'This list of hidden kinds of releases is not supported. Reload the page.',
+    invalid_version_languages:
+      'This list of audio languages is not supported: pick languages from the list, up to 20.',
     invalid_version_edition_order:
       'The order of editions must list each edition once. Reload the page.',
     invalid_version_mb_per_minute:

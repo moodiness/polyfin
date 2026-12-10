@@ -569,15 +569,6 @@ const settings = {
     versionMbPerMinute: 'Size per minute to aim at (MB)',
     versionMbPerMinuteHelp: (r: RangeText) =>
       `The Size per minute criterion puts first the versions closest to this many megabytes a minute of runtime, such as 50 for a good 1080p encode; 0 puts the largest first. The runtime is a version’s own once it is analyzed, else the title’s. Up to ${r.max}; ${r.default} by default.`,
-    versionCodecs: {
-      av1: 'AV1',
-      hevc: 'HEVC (H.265)',
-      vp9: 'VP9',
-      h264: 'H.264 (AVC)',
-      vc1: 'VC-1',
-      mpeg4: 'MPEG-4 Part 2 (Xvid, DivX)',
-      mpeg2video: 'MPEG-2',
-    },
     hideVersionsLarger: 'Hide versions larger than (GB)',
     hideVersionsLargerHelp: (r: RangeText) =>
       `Versions known to be larger are listed nowhere: not on title pages, in playback or in downloads. When the rules below and this one would hide every version of a title, none is hidden. 0 hides none by size. Up to ${r.max} GB; ${r.default} by default.`,
@@ -589,13 +580,6 @@ const settings = {
     hiddenReleases: 'Hide low-quality releases',
     hiddenReleasesHelp:
       'Versions whose name or file name tags them as one of these kinds are listed nowhere. A tag counts as a whole word after the title’s own words, in any letter case: a movie named Cam is no camera copy, and a .ts file no telesync. None by default.',
-    releaseKinds: {
-      cam: 'Camera copies (CAM, HDCAM)',
-      telesync: 'Telesyncs (TS, HDTS, TELESYNC)',
-      telecine: 'Telecines (TC, TELECINE)',
-      screener: 'Screeners (SCR, DVDSCR)',
-      early: 'Early copies (R5, WORKPRINT)',
-    },
     versionLabelRules: {
       label: 'Label rules',
       help: (max: string) =>

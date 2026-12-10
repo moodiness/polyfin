@@ -232,6 +232,32 @@ const users: typeof en = {
     addGenre: 'Hinzufügen',
     removeGenre: (genre: string) => `${genre} entfernen`,
     noBlockedGenres: 'Kein Genre ist gesperrt.',
+    versionFiltersTitle: 'Versionen',
+    versionFiltersHelp:
+      'Blendet für diesen Benutzer mehr Versionen jedes Titels aus, zusätzlich zu Einstellungen › Versionsauswahl, nie weniger: Die Versionen, die der Server ausblendet, bleiben ausgeblendet. Würden diese Filter jede übrige Version ausblenden, wird keine ausgeblendet.',
+    versionReleases: 'Releases geringer Qualität ausblenden',
+    versionReleasesHelp:
+      'Blendet die Versionen aus, deren Bezeichnungen sie als angehakte Art kennzeichnen, gelesen wie in Einstellungen › Versionsauswahl.',
+    versionCodecs: 'Diese Videocodecs ausblenden',
+    versionCodecsHelp:
+      'Blendet die Versionen aus, die bekanntermaßen in einem angehakten Codec sind.',
+    versionLarger: 'Versionen ausblenden, die größer sind als (GB)',
+    versionLargerHelp: (max: string) =>
+      `Blendet die Versionen aus, die bekanntermaßen größer sind. 0 für keine Begrenzung, bis ${max}.`,
+    versionWords: 'Versionen ausblenden, deren Bezeichnungen Folgendes enthalten',
+    versionWordsHelp: (max: number) =>
+      `Ein Wort pro Zeile, bis zu ${max}, in beliebiger Schreibweise, gelesen in Name, Beschreibung und Dateiname jeder Version.`,
+    versionWordsTooMany: (max: number) => `Höchstens ${max} Zeilen.`,
+    versionLanguages: 'Nur diese Audiosprachen behalten',
+    versionLanguagesHelp:
+      'Blendet die Versionen aus, die bekanntermaßen keine dieser Sprachen enthalten, regionale Varianten eingeschlossen. Versionen mit MULTI oder DUAL, die keine davon nennen, und solche mit unbekannter Sprache bleiben.',
+    versionLanguage: 'Sprache',
+    versionLanguageHint: (max: number) =>
+      `Gib den Namen einer Sprache ein und wähle sie aus, bis zu ${max}.`,
+    addVersionLanguage: 'Hinzufügen',
+    removeVersionLanguage: (name: string) => `${name} entfernen`,
+    noVersionLanguages: 'Alle Audiosprachen bleiben.',
+    versionNone: 'Keine',
     liveTvChannelsTitle: 'Live-TV-Sender',
     liveTvChannelsHelp:
       'Die Sender der Live-TV-Quellen des Servers, die dieser Benutzer sieht, nach Gruppe und nach Sender gewählt. Ausgeblendete Sender fehlen in der Senderliste, im Programmführer, in Suchen, in Replay, bei Aufnahmen, Timern und Erinnerungen und lassen sich nicht abspielen. Eigene Quellen des Benutzers sind nicht eingeschränkt.',
@@ -819,6 +845,8 @@ const users: typeof en = {
         'Titel eines dieser Genres werden für die Mitglieder der Gruppe überall ausgeblendet, wie Titel oberhalb ihrer Altersfreigabe-Grenze der Kindersicherung.',
       liveTvChannelsHelp:
         'Die Sender der Live-TV-Quellen des Servers, die die Mitglieder sehen, nach Gruppe und nach Sender gewählt. Ausgeblendete Sender fehlen in der Senderliste, im Programmführer, in Suchen, in Replay, bei Aufnahmen, Timern und Erinnerungen und lassen sich nicht abspielen. Eigene Quellen der Mitglieder sind nicht eingeschränkt.',
+      versionFiltersHelp:
+        'Blendet für die Mitglieder der Gruppe mehr Versionen jedes Titels aus, zusätzlich zu Einstellungen › Versionsauswahl, nie weniger: Die Versionen, die der Server ausblendet, bleiben ausgeblendet. Würden diese Filter jede übrige Version ausblenden, wird keine ausgeblendet.',
       allowedHoursHelp:
         'Wenn Zeiten festgelegt sind, können sich die Mitglieder der Gruppe nur während dieser Zeiten anmelden und den Server nutzen, in der Zeitzone des Servers. Außerhalb davon werden ihre Apps abgewiesen.',
       noAllowedHours:

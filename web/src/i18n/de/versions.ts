@@ -2,12 +2,28 @@ import type en from '../en/versions'
 
 const versions: typeof en = {
   versions: {
+    versionCodecs: {
+      av1: 'AV1',
+      hevc: 'HEVC (H.265)',
+      vp9: 'VP9',
+      h264: 'H.264 (AVC)',
+      vc1: 'VC-1',
+      mpeg4: 'MPEG-4 Part 2 (Xvid, DivX)',
+      mpeg2video: 'MPEG-2',
+    },
+    releaseKinds: {
+      cam: 'Kameraaufnahmen (CAM, HDCAM)',
+      telesync: 'Telesyncs (TS, HDTS, TELESYNC)',
+      telecine: 'Telecines (TC, TELECINE)',
+      screener: 'Screener (SCR, DVDSCR)',
+      early: 'Frühe Fassungen (R5, WORKPRINT)',
+    },
     title: 'Versionen',
     description:
       'Sehen Sie, was aus jedem Stream wird, den die Add-ons für einen Film oder eine Folge auflisten, so wie ein Benutzer sie angeboten bekommt, und heften Sie Versionen an oder sperren Sie sie.',
     asUser: 'Als Benutzer',
     asUserHelp:
-      'Versionen hängen vom Benutzer ab: seinen eigenen Add-ons, Torrents, seiner Qualitätsgruppe und Audiosprache.',
+      'Versionen hängen vom Benutzer ab: seinen eigenen Add-ons, Torrents, seiner Qualitätsgruppe, seinen Versionsfiltern und Audiosprache.',
     you: (name: string) => `${name} (Sie)`,
     find: 'Titel suchen',
     search: 'Film oder Serie',
@@ -41,6 +57,8 @@ const versions: typeof en = {
     orderBy: (criteria: string) => `Versionen sortieren nach: ${criteria}.`,
     group: (height: number) => `Qualitätsgruppe: ${height}p.`,
     keptAll: 'Die Ausblendregeln würden jede Version ausblenden, daher wird keine ausgeblendet.',
+    filtersKeptAll:
+      'Die Versionsfilter des Benutzers würden jede Version ausblenden, die die Ausblendregeln übrig lassen, daher blenden sie keine aus.',
     closest: 'Keine Version passt in die Qualitätsgruppe: Die nächstliegenden Höhen kommen zuerst.',
     pin: 'Angeheftete Version',
     noPin:
@@ -79,6 +97,7 @@ const versions: typeof en = {
       mirror: 'Spiegel',
       failed: 'Kürzlich fehlgeschlagen',
       hidden: 'Von einer Regel ausgeblendet',
+      filtered: 'Von einem Filter ausgeblendet',
       group: 'Über der Qualitätsgruppe',
     },
     stepHelp: {
@@ -90,6 +109,15 @@ const versions: typeof en = {
       mirror:
         'Dieselbe Datei eines anderen Add-ons, als verborgener Spiegel behalten: Eine Wiedergabe läuft darauf weiter, wenn die Quelle der Version ausfällt.',
       group: 'Die Qualitätsgruppe des Benutzers lässt höhere Versionen weg, solange eine passt.',
+    },
+    filters: {
+      group: (group: string, what: string) => `Von der Gruppe ${group} ausgeblendet: ${what}`,
+      user: (what: string) => `Von den Filtern dieses Benutzers ausgeblendet: ${what}`,
+      larger: (gigabytes: string) => `größer als ${gigabytes} GB`,
+      codec: (codec: string) => `Videocodec ${codec}`,
+      release: (kind: string) => `Release geringer Qualität, ${kind}`,
+      words: (word: string) => `Bezeichnung enthält „${word}“`,
+      language: (languages: string) => `Audio nur auf ${languages}, keine der behaltenen Sprachen`,
     },
     rules: {
       elsewhere: (marker: string) => `Nennt einen anderen Titel (${marker})`,

@@ -236,6 +236,7 @@ function Explained({
           <p>{criteria === '' ? text.orderNone : text.orderBy(criteria)}</p>
           {explained.qualityGroup > 0 && <p>{text.group(explained.qualityGroup)}</p>}
           {explained.keptAll && <Notice tone="info">{text.keptAll}</Notice>}
+          {explained.filtersKeptAll && <Notice tone="info">{text.filtersKeptAll}</Notice>}
           {explained.closest && <Notice tone="info">{text.closest}</Notice>}
           {explained.pending > 0 &&
             (stopped ? (
@@ -267,7 +268,12 @@ function Explained({
         {explained.sources.length === 0 ? (
           <p className="text-small text-ink-2">{text.noSources}</p>
         ) : (
-          <SourceSections id={id} user={user} sources={sectionNames(explained.sources, text)} />
+          <SourceSections
+            id={id}
+            user={user}
+            sources={sectionNames(explained.sources, text)}
+            filtersGroup={explained.filtersGroup}
+          />
         )}
       </Block>
       <TitleEntries id={id} user={user} />
@@ -336,11 +342,38 @@ const stepTones: Record<string, StatusTone> = {
   group: 'warn',
 }
 
-/** What left a stream out, in words: the rule, the failure, or what the step means. */
-function why(t: Messages, stream: VersionStream): string {
+/**
+ * What left a stream out, in words: the rule, the filter of the user's or their group's version
+ * filters, `filtersGroup` naming the group whose filters they follow, the failure, or what the step
+ * means. Languages are named in `language`, the reader's.
+ */
+function why(
+  t: Messages,
+  language: string,
+  stream: VersionStream,
+  filtersGroup: string | null,
+): string {
   const text = t.versions
   switch (stream.step) {
     case 'hidden': {
+      if (stream.filter) {
+        const filters = text.filters
+        const codec = stream.detail as keyof Messages['versions']['versionCodecs']
+        const kind = stream.detail as keyof Messages['versions']['releaseKinds']
+        const what =
+          stream.rule === 'larger'
+            ? filters.larger(stream.detail)
+            : stream.rule === 'codec'
+              ? filters.codec(t.versions.versionCodecs[codec] ?? stream.detail)
+              : stream.rule === 'release'
+                ? filters.release(t.versions.releaseKinds[kind] ?? stream.detail)
+                : stream.rule === 'words'
+                  ? filters.words(stream.detail)
+                  : stream.rule === 'language'
+                    ? filters.language(languageNames(stream.detail.split(','), language))
+                    : text.rules.other(stream.rule, stream.detail)
+        return filtersGroup === null ? filters.user(what) : filters.group(filtersGroup, what)
+      }
       const rules = text.rules
       switch (stream.rule) {
         case '':
@@ -351,13 +384,13 @@ function why(t: Messages, stream: VersionStream): string {
           return rules.larger(stream.detail)
         case 'codec':
           return rules.codec(
-            t.settings.versionCodecs[
-              stream.detail as keyof Messages['settings']['versionCodecs']
+            t.versions.versionCodecs[
+              stream.detail as keyof Messages['versions']['versionCodecs']
             ] ?? stream.detail,
           )
         case 'release':
           return rules.release(
-            t.settings.releaseKinds[stream.detail as keyof Messages['settings']['releaseKinds']] ??
+            t.versions.releaseKinds[stream.detail as keyof Messages['versions']['releaseKinds']] ??
               stream.detail,
           )
         case 'words':
@@ -381,13 +414,30 @@ function why(t: Messages, stream: VersionStream): string {
   return ''
 }
 
+/**
+ * Languages by ISO 639-2 code ("eng") named in the reader's language ("anglais"), as a list; a code
+ * the browser cannot name stays, in capitals.
+ */
+function languageNames(codes: string[], language: string): string {
+  const names = new Intl.DisplayNames([language], { type: 'language', fallback: 'none' })
+  return codes
+    .map((code) => {
+      try {
+        return names.of(code) ?? code.toUpperCase()
+      } catch {
+        return code.toUpperCase()
+      }
+    })
+    .join(', ')
+}
+
 /** What a stream's labels, or what the rules know, tell of it, as short tags. */
 function tags(facts: VersionStream['facts'] | VersionStream['labels'], t: Messages): string[] {
   return [
     facts.height > 0 ? `${facts.height}p` : '',
     facts.codec === ''
       ? ''
-      : (t.settings.versionCodecs[facts.codec as keyof Messages['settings']['versionCodecs']] ??
+      : (t.versions.versionCodecs[facts.codec as keyof Messages['versions']['versionCodecs']] ??
         facts.codec),
     facts.range === 'hdr' ? 'HDR' : facts.range === 'sdr' ? 'SDR' : '',
     ...facts.languages.map((language) => language.toUpperCase()),
@@ -441,7 +491,9 @@ function StreamStep({ stream }: { stream: VersionStream }) {
   return stream.step === 'offered' ? (
     <Badge tone="accent">{text.steps.offered(stream.place)}</Badge>
   ) : (
-    <StatusPill tone={stepTones[stream.step] ?? 'muted'}>{text.steps[stream.step]}</StatusPill>
+    <StatusPill tone={stepTones[stream.step] ?? 'muted'}>
+      {stream.step === 'hidden' && stream.filter ? text.steps.filtered : text.steps[stream.step]}
+    </StatusPill>
   )
 }
 
@@ -462,11 +514,14 @@ function SourceSections({
   id,
   user,
   sources,
+  filtersGroup,
 }: {
   id: string
   user: string
   /** Each source with its section's name (sectionNames). */
   sources: [TitleVersionSource, string][]
+  /** The group whose version filters the user follows; null for their own. */
+  filtersGroup: string | null
 }) {
   const { t, language } = useI18n()
   const text = t.versions
@@ -486,6 +541,7 @@ function SourceSections({
           user={user}
           source={source}
           name={name}
+          filtersGroup={filtersGroup}
         />
       ))}
       {folded && (
@@ -532,12 +588,15 @@ function SourceStreams({
   user,
   source,
   name,
+  filtersGroup,
 }: {
   id: string
   user: string
   source: TitleVersionSource
   /** The section's name, unique on the page (sectionNames). */
   name: string
+  /** The group whose version filters the user follows; null for their own. */
+  filtersGroup: string | null
 }) {
   const { t, language } = useI18n()
   const text = t.versions
@@ -612,7 +671,7 @@ function SourceStreams({
       ) : (
         <RowList compact aria-label={name}>
           {source.streams.map((stream, index) => {
-            const explanation = why(t, stream)
+            const explanation = why(t, language, stream, filtersGroup)
             const labels = tags(stream.labels, t)
             const known = tags(stream.facts, t)
             const isVersion =

@@ -566,6 +566,7 @@ var phrases = map[string]i18n.Text{
 	"section." + accounts.SectionGenres:    {"Blocked genres", "Genres bloqués", "Gesperrte Genres", "Géneros bloqueados", "Generi bloccati", "Gêneros bloqueados"},
 	"section." + accounts.SectionHours:     {"Allowed hours", "Horaires autorisés", "Erlaubte Zeiten", "Horario permitido", "Orari consentiti", "Horários permitidos"},
 	"section." + accounts.SectionChannels:  {"Live TV channels", "Chaînes de TV en direct", "Live-TV-Sender", "Canales de TV en directo", "Canali TV in diretta", "Canais de TV ao vivo"},
+	"section." + accounts.SectionVersions:  {"Versions", "Versions", "Versionen", "Versiones", "Versioni", "Versões"},
 
 	// Groups.
 	"groupCreated":            {"Group %s was created", "Groupe %s créé", "Gruppe %s wurde erstellt", "Se ha creado el grupo %s", "Gruppo %s creato", "Grupo %s criado"},

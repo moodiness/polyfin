@@ -2,12 +2,28 @@ import type en from '../en/versions'
 
 const versions: typeof en = {
   versions: {
+    versionCodecs: {
+      av1: 'AV1',
+      hevc: 'HEVC (H.265)',
+      vp9: 'VP9',
+      h264: 'H.264 (AVC)',
+      vc1: 'VC-1',
+      mpeg4: 'MPEG-4 parte 2 (Xvid, DivX)',
+      mpeg2video: 'MPEG-2',
+    },
+    releaseKinds: {
+      cam: 'Copias de cámara (CAM, HDCAM)',
+      telesync: 'Telesyncs (TS, HDTS, TELESYNC)',
+      telecine: 'Telecines (TC, TELECINE)',
+      screener: 'Screeners (SCR, DVDSCR)',
+      early: 'Copias anticipadas (R5, WORKPRINT)',
+    },
     title: 'Versiones',
     description:
       'Vea qué pasa con cada transmisión que las extensiones listan para una película o un episodio, tal como se le ofrecen a un usuario, y fije o bloquee versiones.',
     asUser: 'Como usuario',
     asUserHelp:
-      'Las versiones dependen del usuario: sus propias extensiones, los torrents, su grupo de calidad y su idioma de audio.',
+      'Las versiones dependen del usuario: sus propias extensiones, los torrents, su grupo de calidad, sus filtros de versiones y su idioma de audio.',
     you: (name: string) => `${name} (usted)`,
     find: 'Buscar un título',
     search: 'Película o serie',
@@ -44,6 +60,8 @@ const versions: typeof en = {
     group: (height: number) => `Grupo de calidad: ${height}p.`,
     keptAll:
       'Las reglas de ocultación ocultarían todas las versiones, así que no se oculta ninguna.',
+    filtersKeptAll:
+      'Los filtros de versiones del usuario ocultarían todas las versiones que dejan las reglas de ocultación, así que no ocultan ninguna.',
     closest: 'Ninguna versión cabe en el grupo de calidad: las alturas más cercanas van primero.',
     pin: 'Versión fijada',
     noPin:
@@ -82,6 +100,7 @@ const versions: typeof en = {
       mirror: 'Espejo',
       failed: 'Falló hace poco',
       hidden: 'Oculta por una regla',
+      filtered: 'Oculta por un filtro',
       group: 'Por encima del grupo de calidad',
     },
     stepHelp: {
@@ -93,6 +112,16 @@ const versions: typeof en = {
         'El mismo archivo de otra extensión, guardado como espejo oculto: una reproducción sigue en él cuando la fuente de la versión falla.',
       group:
         'El grupo de calidad del usuario deja fuera las versiones más altas mientras alguna quepa.',
+    },
+    filters: {
+      group: (group: string, what: string) => `Oculta por el grupo ${group}: ${what}`,
+      user: (what: string) => `Oculta por los filtros de este usuario: ${what}`,
+      larger: (gigabytes: string) => `más de ${gigabytes} GB`,
+      codec: (codec: string) => `códec de vídeo ${codec}`,
+      release: (kind: string) => `publicación de baja calidad, ${kind}`,
+      words: (word: string) => `etiqueta que contiene «${word}»`,
+      language: (languages: string) =>
+        `audio solo en ${languages}, fuera de los idiomas mantenidos`,
     },
     rules: {
       elsewhere: (marker: string) => `Nombra otro título (${marker})`,

@@ -226,6 +226,30 @@ const users = {
     addGenre: 'Add',
     removeGenre: (genre: string) => `Remove ${genre}`,
     noBlockedGenres: 'No genre is blocked.',
+    versionFiltersTitle: 'Versions',
+    versionFiltersHelp:
+      'Hides more of each title’s versions for this user, on top of Settings › Version choice, never fewer: the versions the server hides stay hidden. When these filters would hide every version left, none is hidden.',
+    versionReleases: 'Hide low-quality releases',
+    versionReleasesHelp:
+      'Hides the versions whose labels tag them as a kind ticked, read as Settings › Version choice reads them.',
+    versionCodecs: 'Hide these video codecs',
+    versionCodecsHelp: 'Hides the versions known to be in a codec ticked.',
+    versionLarger: 'Hide versions larger than (GB)',
+    versionLargerHelp: (max: string) =>
+      `Hides the versions known to be larger. 0 for no limit, up to ${max}.`,
+    versionWords: 'Hide versions whose labels contain',
+    versionWordsHelp: (max: number) =>
+      `One word a line, up to ${max}, in any letter case, read in each version’s name, description and file name.`,
+    versionWordsTooMany: (max: number) => `Up to ${max} lines.`,
+    versionLanguages: 'Keep only these audio languages',
+    versionLanguagesHelp:
+      'Hides the versions known to carry none of these languages, their regional variants included. Versions marked MULTI or DUAL without naming one, and those whose language is unknown, are kept.',
+    versionLanguage: 'Language',
+    versionLanguageHint: (max: number) => `Type a language’s name and pick it, up to ${max}.`,
+    addVersionLanguage: 'Add',
+    removeVersionLanguage: (name: string) => `Remove ${name}`,
+    noVersionLanguages: 'Every audio language is kept.',
+    versionNone: 'None',
     liveTvChannelsTitle: 'Live TV channels',
     liveTvChannelsHelp:
       'The channels of the server’s Live TV sources this user sees, chosen by group and by channel. Hidden channels are left out of the channel list, the guide, searches, Replay, recordings, timers and reminders, and do not play. The user’s own sources are not limited.',
@@ -809,6 +833,8 @@ const users = {
         'Titles of any of these genres are hidden from the group’s members everywhere, like titles above their parental control limit.',
       liveTvChannelsHelp:
         'The channels of the server’s Live TV sources the members see, chosen by group and by channel. Hidden channels are left out of the channel list, the guide, searches, Replay, recordings, timers and reminders, and do not play. The members’ own sources are not limited.',
+      versionFiltersHelp:
+        'Hides more of each title’s versions for the group’s members, on top of Settings › Version choice, never fewer: the versions the server hides stay hidden. When these filters would hide every version left, none is hidden.',
       allowedHoursHelp:
         'When hours are set, the group’s members can only sign in and use the server during them, in the server’s time zone. Outside them, their apps are refused.',
       noAllowedHours: 'No hours set: the group’s members can use the server at any time.',
