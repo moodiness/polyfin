@@ -222,6 +222,9 @@ type Handler struct {
 	// (see keepSubtitles).
 	subtitleFiles *cache.Cache[listedKey, listedSubtitles]
 	subtitleCache *cache.Cache[accounts.ID, subtitleText]
+	// ranking is the versions whose addon subtitles wait to be measured
+	// (see rankSubtitles).
+	ranking *subtitleRanking
 	// runtimes remembers, for the reports of a playback, the runtime of
 	// the version they name (see playedRuntime).
 	runtimes *cache.Cache[string, time.Duration]
@@ -376,6 +379,7 @@ func New(options Options) *Handler {
 		Options:          options,
 		subtitleFiles:    cache.New[listedKey, listedSubtitles](5000, 12*time.Hour).Sized(16<<20, cache.JSONSize),
 		subtitleCache:    cache.New[accounts.ID, subtitleText](200, time.Hour).Sized(32<<20, subtitleText.size),
+		ranking:          newSubtitleRanking(),
 		runtimes:         cache.New[string, time.Duration](2000, 12*time.Hour),
 		configurations:   cache.New[accounts.ID, UserConfiguration](1000, 12*time.Hour),
 		trackChoices:     newTrackChoices(),
@@ -440,6 +444,9 @@ func New(options Options) *Handler {
 	}
 	if options.Playback != nil {
 		options.Playback.OnAnalyzed(func(version library.Version) { h.tracksChanged(version.Item) })
+		// The addon subtitles waiting for a version's speech are measured once
+		// it is found.
+		options.Playback.OnSpeechFound(h.speechFound)
 		// Subtitle tracks are read into the source cache while no app
 		// plays, as next episodes are preloaded.
 		options.Playback.IdleWhen(func() bool { return len(h.sessions.All()) == 0 })

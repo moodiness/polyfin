@@ -939,6 +939,9 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 			notifier.UserDataSaved(user, item, data, reason)
 		},
 	})
+	// The subtitles measured in the background stop before the services they
+	// read close.
+	defer jellyfinAPI.Close()
 	// A subtitle made by speech recognition deleted is no longer listed.
 	speechSubtitles.OnRemoved(jellyfinAPI.ForgetSubtitles)
 	// DLNA devices on the local network browse and play the libraries of

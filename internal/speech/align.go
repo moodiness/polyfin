@@ -266,24 +266,18 @@ type standout struct {
 // full are looked at. False when they all score alike.
 func peakOf(fits []fit, reach, near, full int64) (standout, bool) {
 	top := int64(-1)
-	var sum, squares, n float64
 	for i, f := range fits {
 		if f.covered < full {
 			continue
 		}
-		score := f.score()
-		sum += float64(score)
-		squares += float64(score) * float64(score)
-		n++
-		if top < 0 || score > fits[top].score() || score == fits[top].score() && abs(int64(i)-reach) < abs(top-reach) {
+		if score := f.score(); top < 0 || score > fits[top].score() || score == fits[top].score() && abs(int64(i)-reach) < abs(top-reach) {
 			top = int64(i)
 		}
 	}
 	if top < 0 {
 		return standout{}, false
 	}
-	mean := sum / n
-	deviation := math.Sqrt(max(squares/n-mean*mean, 0))
+	mean, deviation := spread(fits, full)
 	if deviation == 0 {
 		return standout{}, false
 	}
@@ -295,6 +289,63 @@ func peakOf(fits []fit, reach, near, full int64) (standout, bool) {
 	}
 	score := float64(fits[top].score())
 	return standout{top: top, deviation: deviation, peak: (score - mean) / deviation, apart: (score - second) / deviation}, true
+}
+
+// spread is the mean and standard deviation of the scores of the fits
+// where the cues are covered for at least full.
+func spread(fits []fit, full int64) (mean, deviation float64) {
+	var sum, squares, n float64
+	for _, f := range fits {
+		if f.covered < full {
+			continue
+		}
+		score := float64(f.score())
+		sum += score
+		squares += score * score
+		n++
+	}
+	if n == 0 {
+		return 0, 0
+	}
+	mean = sum / n
+	return mean, math.Sqrt(max(squares/n-mean*mean, 0))
+}
+
+// Fit is how well a subtitle fits a reference at the timing it is served
+// with: Share is the share of its lines' time within the reference's
+// windows that falls on speech, and Peak how far its score there stands
+// above the scores of the subtitle shifted by up to a minute either way,
+// in their standard deviations, as Align scores shifts.
+type Fit struct {
+	Share, Peak float64
+}
+
+// Clear reports whether a subtitle fits clearly well: its timing stands
+// above the shifts around it by minPeak, as a shift Align finds must to
+// change a subtitle. A subtitle of another title, or timed otherwise,
+// stands out at no shift, however much speech its lines cover.
+func (f Fit) Clear() bool {
+	return f.Peak >= minPeak
+}
+
+// Measure is how well cues fit a reference once timed by timing; false
+// when their lines last less than minCovered within the windows, too
+// little for Align to judge them.
+func Measure(cues []subtitles.Cue, reference Reference, timing Timing) (Fit, bool) {
+	speech, windows := units(reference.Speech), units(reference.Windows)
+	if len(cues) == 0 || len(speech) == 0 || len(windows) == 0 {
+		return Fit{}, false
+	}
+	fits := newFitter(speech, windows, shifts).fitsAt(mapped(timing.Apply(cues), 1))
+	at := fits[shifts]
+	if time.Duration(at.covered)*unit < minCovered {
+		return Fit{}, false
+	}
+	result := Fit{Share: at.share()}
+	if mean, deviation := spread(fits, 0); deviation > 0 {
+		result.Peak = (float64(at.score()) - mean) / deviation
+	}
+	return result, true
 }
 
 // interval is a span in units.

@@ -625,7 +625,7 @@ const settings: typeof en = {
     },
     syncAddonSubtitles: 'Sincronizar legendas dos complementos',
     syncAddonSubtitlesHelp:
-      'Ajusta o tempo das legendas dos complementos à versão reproduzida, quando estão adiantadas, atrasadas, ou mais rápidas ou mais lentas que ela. Na primeira reprodução de uma versão, o Polyfin identifica em segundo plano quando há fala: a partir de uma legenda em texto dentro do arquivo, senão de três trechos do áudio, lendo no máximo 300 MB do arquivo de um complemento. As versões torrent ficam de fora, pois seria preciso baixá-las do swarm delas. A partir daí, uma legenda que se encaixa claramente melhor deslocada ou acelerada chega sincronizada, com o nome terminando em “(sincronizada)”.',
+      'Ajusta o tempo das legendas dos complementos à versão reproduzida, quando estão adiantadas, atrasadas, ou mais rápidas ou mais lentas que ela. Na primeira reprodução de uma versão, o Polyfin identifica em segundo plano quando há fala: a partir de uma legenda em texto dentro do arquivo, senão de três trechos do áudio, lendo no máximo 300 MB do arquivo de um complemento. As versões torrent ficam de fora, pois seria preciso baixá-las do swarm delas. A partir daí, uma legenda que se encaixa claramente melhor deslocada ou acelerada chega sincronizada, com o nome terminando em “(sincronizada)”. Entre as legendas do idioma do usuário, a que melhor se encaixa termina em “(melhor sincronia)” e é exibida por padrão.',
     speech: {
       group: 'Legendas por reconhecimento de fala',
       groupHelp:

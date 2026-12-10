@@ -618,7 +618,7 @@ func (h *Handler) renditions(ctx context.Context, req remuxRequest, selected, ra
 	if err != nil {
 		shown = -1
 	}
-	h.markSynced(ctx, req.remux.Version.ID, req.subtitles, streams, shown)
+	h.markSubtitles(ctx, req.remux.Version.ID, req.subtitles, streams, shown)
 	var renditions []hls.Rendition
 	for _, stream := range streams {
 		if stream.Type != "Subtitle" || !(stream.IsExternal && stream.IsTextSubtitleStream || playback.ExtractableSubtitle(req.analysis, stream.Index-len(files))) {

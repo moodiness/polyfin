@@ -281,24 +281,28 @@ func (h *Handler) sortListed(r *http.Request, user accounts.User, items []librar
 }
 
 // analyzedAhead reads, under ctx, the analyses of the versions known of
-// items at once (see playback.Service.AnalyzedAhead), rather than one by
-// one as each item's description asks for them, and returns the context
-// to describe them under.
+// items at once (see playback.Service.AnalyzedAhead), and their subtitle
+// syncs in one query (see prefetchSyncs), rather than one by one as each
+// item's description asks for them, and returns the context to describe
+// them under.
 func (h *Handler) analyzedAhead(ctx context.Context, user accounts.User, items []library.Item) context.Context {
 	if h.Playback == nil {
 		return ctx
 	}
-	var versions []accounts.ID
+	var versions []library.Version
 	for _, item := range items {
 		if !versioned(item.Kind) {
 			continue
 		}
 		known, _ := h.Library.CachedVersions(ctx, user, item.ID)
-		for _, version := range known {
-			versions = append(versions, version.ID)
-		}
+		versions = append(versions, known...)
 	}
-	return h.Playback.AnalyzedAhead(ctx, versions)
+	h.prefetchSyncs(ctx, versions)
+	ids := make([]accounts.ID, len(versions))
+	for i, version := range versions {
+		ids[i] = version.ID
+	}
+	return h.Playback.AnalyzedAhead(ctx, ids)
 }
 
 func (h *Handler) listDto(r *http.Request, user accounts.User, item library.Item, fields fieldSet, state userState) BaseItemDto {

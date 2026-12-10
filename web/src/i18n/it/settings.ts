@@ -631,7 +631,7 @@ const settings: typeof en = {
     },
     syncAddonSubtitles: 'Sincronizza i sottotitoli degli add-on',
     syncAddonSubtitlesHelp:
-      'Allinea i sottotitoli degli add-on alla versione riprodotta, quando sono in anticipo, in ritardo, o più veloci o più lenti. Alla prima riproduzione di una versione, Polyfin individua in background i momenti con parlato: da un sottotitolo testuale nel file, altrimenti da tre tratti del suo audio, leggendo al massimo 300 MB del file di un add-on. Le versioni torrent sono escluse, perché andrebbero scaricate dal loro swarm. Da quel momento, un sottotitolo che si adatta chiaramente meglio se spostato o accelerato viene fornito sincronizzato, con il nome che termina con «(sincronizzato)».',
+      'Allinea i sottotitoli degli add-on alla versione riprodotta, quando sono in anticipo, in ritardo, o più veloci o più lenti. Alla prima riproduzione di una versione, Polyfin individua in background i momenti con parlato: da un sottotitolo testuale nel file, altrimenti da tre tratti del suo audio, leggendo al massimo 300 MB del file di un add-on. Le versioni torrent sono escluse, perché andrebbero scaricate dal loro swarm. Da quel momento, un sottotitolo che si adatta chiaramente meglio se spostato o accelerato viene fornito sincronizzato, con il nome che termina con «(sincronizzato)». Tra i sottotitoli nella lingua dell’utente, quello che si adatta meglio termina con «(miglior sincronia)» e viene mostrato per impostazione predefinita.',
     speech: {
       group: 'Sottotitoli dal riconoscimento vocale',
       groupHelp:

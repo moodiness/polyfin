@@ -628,7 +628,7 @@ const settings: typeof en = {
     },
     syncAddonSubtitles: 'Sincronizar los subtítulos de las extensiones',
     syncAddonSubtitlesHelp:
-      'Ajusta los subtítulos de las extensiones a la versión reproducida cuando van adelantados, retrasados, o más rápidos o más lentos que ella. En la primera reproducción de una versión, Polyfin detecta en segundo plano cuándo se habla: a partir de un subtítulo de texto incluido en el archivo o, si no, de tres fragmentos de su audio, leyendo como máximo 300 MB del archivo de una extensión. Las versiones torrent quedan fuera, ya que habría que descargarlas de su enjambre. A partir de entonces, un subtítulo que encaja claramente mejor desplazado o acelerado llega sincronizado, con su nombre terminado en «(sincronizado)».',
+      'Ajusta los subtítulos de las extensiones a la versión reproducida cuando van adelantados, retrasados, o más rápidos o más lentos que ella. En la primera reproducción de una versión, Polyfin detecta en segundo plano cuándo se habla: a partir de un subtítulo de texto incluido en el archivo o, si no, de tres fragmentos de su audio, leyendo como máximo 300 MB del archivo de una extensión. Las versiones torrent quedan fuera, ya que habría que descargarlas de su enjambre. A partir de entonces, un subtítulo que encaja claramente mejor desplazado o acelerado llega sincronizado, con su nombre terminado en «(sincronizado)». Entre los subtítulos del idioma del usuario, el que mejor encaja termina en «(mejor ajustado)» y se muestra por defecto.',
     speech: {
       group: 'Subtítulos por reconocimiento de voz',
       groupHelp:

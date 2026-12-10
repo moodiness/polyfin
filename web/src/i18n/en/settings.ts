@@ -614,7 +614,7 @@ const settings = {
     },
     syncAddonSubtitles: 'Sync addon subtitles',
     syncAddonSubtitlesHelp:
-      'Times the addons’ subtitles to the version played, when they run early, late, or faster or slower than it. At a version’s first play, Polyfin finds in the background when it has speech: from a text subtitle inside the file, else from three stretches of its audio, reading at most 300 MB of an addon’s file. Torrent versions are left out, as that would download them from their swarm. From then on, a subtitle that fits clearly better shifted or sped up comes synced, its name ending with “(synced)”.',
+      'Times the addons’ subtitles to the version played, when they run early, late, or faster or slower than it. At a version’s first play, Polyfin finds in the background when it has speech: from a text subtitle inside the file, else from three stretches of its audio, reading at most 300 MB of an addon’s file. Torrent versions are left out, as that would download them from their swarm. From then on, a subtitle that fits clearly better shifted or sped up comes synced, its name ending with “(synced)”. Among the subtitles of the user’s language, the one that fits best ends with “(best timed)” and is shown by default.',
     speech: {
       group: 'Subtitles by speech recognition',
       groupHelp:

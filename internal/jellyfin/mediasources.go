@@ -173,10 +173,12 @@ func (h *Handler) offered(ctx context.Context, user accounts.User, item library.
 }
 
 // offer has p offer its title's versions, of versions, to user (see
-// offered), named as the setting has them (see versionNames).
+// offered), named as the setting has them (see versionNames). Their
+// subtitle syncs are read at once, for the answer describing them.
 func (h *Handler) offer(ctx context.Context, user accounts.User, p *playable, versions []library.Version) {
 	p.versions = h.offered(ctx, user, p.item, versions)
 	p.names = h.versionNames(ctx, p.item, p.versions)
+	h.prefetchSyncs(ctx, p.versions)
 }
 
 // pinnedFirst moves the version an administrator pinned for the title
@@ -204,22 +206,27 @@ func (h *Handler) pinnedFirst(ctx context.Context, versions []library.Version) [
 // for user (see titleSubtitles). front come first: the files of its title
 // first described, titles of them, then its own (see versionFiles). Its
 // tracks follow, then later, the title's files listed since, among the
-// text copies of its picture subtitles (see tailItems).
+// text copies of its picture subtitles (see tailItems). best are the
+// addon subtitles that fit the version best of their language (see
+// bestTimed).
 type versionSubtitles struct {
 	front  []library.ExternalSubtitle
 	titles int
 	later  []library.ExternalSubtitle
 	user   accounts.ID
+	best   map[accounts.ID]bool
 }
 
 // streams describes the files before the tracks as the streams they are.
 // Those a user added, those made by speech recognition and the version's
 // own are marked as made for the video, which ranks them before the
-// addons' files for the title (see trackPreferences.subtitle).
+// addons' files for the title, and the best timed are marked so (see
+// trackPreferences.subtitle).
 func (s versionSubtitles) streams() []playback.ExternalSubtitle {
 	streams := externalStreams(s.front)
 	for i := range streams {
 		streams[i].Own = i >= s.titles || madeForVideo(s.front[i])
+		streams[i].BestTimed = s.best[s.front[i].ID]
 	}
 	return streams
 }
@@ -236,21 +243,60 @@ func (h *Handler) externals(ctx context.Context, p playable, version library.Ver
 	return h.versionFiles(ctx, p.subtitles, version).streams()
 }
 
-// versionFiles lists the subtitle files of a version: first its title's
+// versionFiles lists the subtitle files of a version (see listedFiles),
+// the addon subtitles that fit the version best marked, in place (see
+// bestTimed), for the answers that show them or choose among them.
+func (h *Handler) versionFiles(ctx context.Context, titles titleSubtitles, version library.Version) versionSubtitles {
+	files := h.listedFiles(ctx, titles, version)
+	if rankedVersion(version) && len(files.front)+len(files.later) > 1 {
+		files.best = bestTimed(h.Playback.SubtitleSyncs(ctx, version.ID), files.front, files.later)
+	}
+	return files
+}
+
+// listedFiles lists the subtitle files of a version: first its title's
 // first described, those users added then the addons', followed by its
 // own: beside a local file or listed with its stream, then inside its
 // torrent (see playback.Service.TorrentSubtitles); after its tracks, its
 // title's listed since. A file an addon lists for the title once the list
 // was kept thus moves none of the version's own streams. The subtitles
 // made by speech recognition are listed with the title's files, by the
-// version they were made for alone (see speechOf).
-func (h *Handler) versionFiles(ctx context.Context, titles titleSubtitles, version library.Version) versionSubtitles {
+// version they were made for alone (see speechOf). None is marked best
+// timed, which reads the version's subtitle syncs: what only finds a
+// file by its place, or orders versions, lists them so.
+func (h *Handler) listedFiles(ctx context.Context, titles titleSubtitles, version library.Version) versionSubtitles {
 	first := h.speechOf(version, titles.files[:titles.first:titles.first])
 	files := versionSubtitles{front: first, titles: len(first), later: h.speechOf(version, titles.files[titles.first:]), user: titles.user}
 	if inside := h.Playback.TorrentSubtitles(ctx, version); len(version.Subtitles) > 0 || len(inside) > 0 {
 		files.front = slices.Concat(first, version.Subtitles, inside)
 	}
 	return files
+}
+
+// rankedVersion reports whether the addon subtitles of a version may be
+// ranked (see bestTimed): not a torrent's, whose speech is not looked
+// for, nor a placeholder standing for a title's versions, whose
+// identifier is the title's.
+func rankedVersion(version library.Version) bool {
+	return version.Torrent == nil && version.ID != version.Item
+}
+
+// prefetchSyncs reads at once the subtitle syncs of the versions an answer
+// describes, which versionFiles then finds kept, rather than one query
+// per version.
+func (h *Handler) prefetchSyncs(ctx context.Context, versions []library.Version) {
+	if h.Playback == nil {
+		return
+	}
+	ids := make([]accounts.ID, 0, len(versions))
+	for _, version := range versions {
+		if rankedVersion(version) {
+			ids = append(ids, version.ID)
+		}
+	}
+	if len(ids) > 0 {
+		h.Playback.PrefetchSubtitleSyncs(ctx, ids)
+	}
 }
 
 // speechOf leaves out of a title's files the subtitles made by speech
@@ -318,6 +364,7 @@ func (h *Handler) tailItems(ctx context.Context, item accounts.ID, version libra
 		switch slot := -1 - entry; {
 		case entry >= 0 && entry < len(later):
 			later[entry].Own = madeForVideo(files.later[entry])
+			later[entry].BestTimed = files.best[files.later[entry].ID]
 			items = append(items, playback.TailItem{File: later[entry], Later: entry})
 		case entry < 0 && analyzed && (!known || slices.Contains(slots, slot)):
 			// The original as the version's streams list it now.
@@ -394,7 +441,7 @@ func externalStreams(files []library.ExternalSubtitle) []playback.ExternalSubtit
 			codec = cmp.Or(subtitleCodecs[subtitle.Format], pictureCodecs[subtitle.Format])
 		}
 		result[i] = playback.ExternalSubtitle{Language: subtitle.Language, Title: subtitle.Title, Codec: codec,
-			Forced: subtitle.Forced, HearingImpaired: subtitle.HearingImpaired, Default: subtitle.Default}
+			Forced: subtitle.Forced, HearingImpaired: subtitle.HearingImpaired, Default: subtitle.Default, Addon: addonSubtitle(subtitle)}
 	}
 	return result
 }
@@ -531,8 +578,13 @@ func (h *Handler) baseSource(r *http.Request, p playable, version library.Versio
 // comes after them (see tailItems), numbered 0, 1, 2 and so on, as
 // Jellyfin numbers them, since some apps read a stream by its place.
 func (h *Handler) sourceStreams(ctx context.Context, p playable, version library.Version, analysis media.Analysis, known, analyzed bool) []playback.MediaStream {
+	return h.streamsOf(ctx, p, h.versionFiles(ctx, p.subtitles, version), version, analysis, known, analyzed)
+}
+
+// streamsOf is sourceStreams of the version's subtitle files, files.
+func (h *Handler) streamsOf(ctx context.Context, p playable, files versionSubtitles, version library.Version, analysis media.Analysis,
+	known, analyzed bool) []playback.MediaStream {
 	language := h.Accounts.Settings().Language
-	files := h.versionFiles(ctx, p.subtitles, version)
 	var streams []playback.MediaStream
 	if known {
 		streams = playback.MediaStreams(analysis, files.streams(), language)

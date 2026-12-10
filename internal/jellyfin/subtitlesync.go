@@ -6,7 +6,9 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/localization"
 	"github.com/moodiness/polyfin/internal/playback"
+	"github.com/moodiness/polyfin/internal/speech"
 )
 
 // Addons find subtitles for a title, not for the version played: Polyfin
@@ -47,13 +49,15 @@ func (h *Handler) syncedSubtitle(ctx context.Context, version accounts.ID, file 
 	return text.retimed(timing)
 }
 
-// markSynced ends the names of the addon subtitles synced to a version
-// with "(synced)" in the server language. files are the version's
-// subtitle files, which streams list, and shown the stream the app shows,
-// -1 for none. Once the version's speech is known, the subtitles not
-// synced yet are synced first when their text is at hand: those read
-// lately, and the one shown, read now.
-func (h *Handler) markSynced(ctx context.Context, version accounts.ID, files versionSubtitles, streams []playback.MediaStream, shown int) {
+// markSubtitles ends the names of the addon subtitles synced to a version
+// with "(synced)" in the server language, those its streams mark as best
+// timed (see bestTimed) with "(best timed)", and those both with
+// "(synced, best timed)" (see playback.MarkedTitle). files are the
+// version's subtitle files, which streams list, and shown the stream the
+// app shows, -1 for none. Once the version's speech is known, the
+// subtitles not synced or measured yet are synced and measured first when
+// their text is at hand: those read lately, and the one shown, read now.
+func (h *Handler) markSubtitles(ctx context.Context, version accounts.ID, files versionSubtitles, streams []playback.MediaStream, shown int) {
 	if !h.Accounts.Settings().SyncAddonSubtitles {
 		return
 	}
@@ -70,11 +74,11 @@ func (h *Handler) markSynced(ctx context.Context, version accounts.ID, files ver
 		}
 		return file, addonSubtitle(file)
 	}
-	timings := h.Playback.SubtitleTimings(ctx, version)
+	syncs := h.Playback.SubtitleSyncs(ctx, version)
 	if _, known := h.Playback.Speech(ctx, version); known {
 		for _, stream := range streams {
 			file, ok := addonFile(stream)
-			if _, synced := timings[file.ID]; !ok || synced {
+			if kept, synced := syncs[file.ID]; !ok || synced && kept.Measured {
 				continue
 			}
 			text, read := h.subtitleCache.Get(file.ID)
@@ -87,19 +91,68 @@ func (h *Handler) markSynced(ctx context.Context, version accounts.ID, files ver
 				h.Playback.SyncSubtitle(ctx, version, file.ID, text.cues)
 			}
 		}
-		timings = h.Playback.SubtitleTimings(ctx, version)
+		syncs = h.Playback.SubtitleSyncs(ctx, version)
 	}
-	if len(timings) == 0 {
+	if len(syncs) == 0 {
 		return
 	}
 	language := h.Accounts.Settings().Language
 	for i := range streams {
 		stream := &streams[i]
 		file, ok := addonFile(*stream)
-		if timing, synced := timings[file.ID]; ok && synced && timing.Changes() {
-			stream.DisplayTitle = playback.SyncedTitle(stream.DisplayTitle, language)
+		if !ok {
+			continue
+		}
+		kept, synced := syncs[file.ID]
+		if changed := synced && kept.Timing.Changes(); changed || stream.BestTimed {
+			stream.DisplayTitle = playback.MarkedTitle(stream.DisplayTitle, language, changed, stream.BestTimed)
 		}
 	}
+}
+
+// bestTimed are the addon subtitles of lists that fit their version best
+// of their language, by the fits measured as they are timed to it (see
+// playback.Service.SubtitleSyncs): per language, the one whose lines'
+// time falls most on speech, the first of equals, when at least two of
+// the language were judged and it fits clearly well (see speech.Fit.Clear).
+// A subtitle of no stated language is ranked with none.
+func bestTimed(syncs map[accounts.ID]playback.SubtitleSync, lists ...[]library.ExternalSubtitle) map[accounts.ID]bool {
+	type ranking struct {
+		best   accounts.ID
+		fit    speech.Fit
+		judged int
+	}
+	var languages map[string]*ranking
+	for _, files := range lists {
+		for _, file := range files {
+			kept, ok := syncs[file.ID]
+			if !ok || !kept.Judged || !addonSubtitle(file) || localization.Undetermined(file.Language) {
+				continue
+			}
+			code := localization.LanguageCode(file.Language)
+			r := languages[code]
+			if r == nil {
+				if languages == nil {
+					languages = map[string]*ranking{}
+				}
+				r = &ranking{best: file.ID, fit: kept.Fit}
+				languages[code] = r
+			} else if kept.Fit.Share > r.fit.Share {
+				r.best, r.fit = file.ID, kept.Fit
+			}
+			r.judged++
+		}
+	}
+	var best map[accounts.ID]bool
+	for _, r := range languages {
+		if r.judged >= 2 && r.fit.Clear() {
+			if best == nil {
+				best = map[accounts.ID]bool{}
+			}
+			best[r.best] = true
+		}
+	}
+	return best
 }
 
 // subtitleVersion is the version a subtitle URL names by its media

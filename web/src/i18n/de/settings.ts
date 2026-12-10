@@ -632,7 +632,7 @@ const settings: typeof en = {
     },
     syncAddonSubtitles: 'Add-on-Untertitel synchronisieren',
     syncAddonSubtitlesHelp:
-      'Passt die Untertitel der Add-ons an die abgespielte Version an, wenn sie zu früh, zu spät, schneller oder langsamer laufen. Bei der ersten Wiedergabe einer Version ermittelt Polyfin im Hintergrund, wann gesprochen wird: anhand eines Textuntertitels in der Datei, sonst anhand von drei Abschnitten ihrer Audiospur, wobei höchstens 300 MB der Datei eines Add-ons gelesen werden. Torrent-Versionen sind ausgenommen, da sie dafür aus ihrem Schwarm heruntergeladen werden müssten. Ab dann wird ein Untertitel, der verschoben oder beschleunigt deutlich besser passt, synchronisiert geliefert, und sein Name endet mit „(synchronisiert)“.',
+      'Passt die Untertitel der Add-ons an die abgespielte Version an, wenn sie zu früh, zu spät, schneller oder langsamer laufen. Bei der ersten Wiedergabe einer Version ermittelt Polyfin im Hintergrund, wann gesprochen wird: anhand eines Textuntertitels in der Datei, sonst anhand von drei Abschnitten ihrer Audiospur, wobei höchstens 300 MB der Datei eines Add-ons gelesen werden. Torrent-Versionen sind ausgenommen, da sie dafür aus ihrem Schwarm heruntergeladen werden müssten. Ab dann wird ein Untertitel, der verschoben oder beschleunigt deutlich besser passt, synchronisiert geliefert, und sein Name endet mit „(synchronisiert)“. Unter den Untertiteln in der Sprache des Benutzers endet der am besten passende mit „(bestes Timing)“ und wird standardmäßig angezeigt.',
     speech: {
       group: 'Untertitel per Spracherkennung',
       groupHelp:
