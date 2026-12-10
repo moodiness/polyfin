@@ -25,18 +25,24 @@ func patientRefusal(t *testing.T, recorder *httptest.ResponseRecorder) {
 	}
 }
 
-// A refusal written while a space is due waits for the goroutine sending
+// A refusal written once a space was sent waits for the goroutine sending
 // the spaces to stop and return: the space comes first, then the
-// refusal, and no space after it.
-func TestPatientWriterRefusalWhileASpaceIsDue(t *testing.T) {
+// refusal, and no space after it. A refusal racing the spaces is
+// TestPatientWriterRefusalRacingItsSpaces.
+func TestPatientWriterRefusalAfterASpace(t *testing.T) {
 	t.Parallel()
 	recorder := httptest.NewRecorder()
 	ticks := make(chan time.Time)
 	halted := false
 	p := newPatientWriterTicking(recorder, ticks, func() { halted = true })
-	// The goroutine took the tick: it sends the status and a space while
-	// the refusal is written.
+	// The goroutine takes the tick and sends the status and a space: a
+	// refusal written as it takes it could stop it before the space.
 	ticks <- time.Time{}
+	eventually(t, "the status and a space sent", func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.sent
+	})
 	(&Handler{}).refusePlay(p, httptest.NewRequest(http.MethodPost, "/Items/x/PlaybackInfo", nil), accounts.User{}, library.Item{},
 		"NoCompatibleStream", plays.FailedNoStream)
 	patientRefusal(t, recorder)
