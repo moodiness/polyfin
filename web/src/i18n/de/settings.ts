@@ -976,11 +976,15 @@ const settings: typeof en = {
     theIntroDbKey: 'TheIntroDB-Schlüssel (optional)',
     theIntroDbKeyHelp:
       'Erhöht das tägliche Limit von TheIntroDB und bezieht deine eigenen Einreichungen ein. Lesen funktioniert auch ohne.',
+    animeSkipKey: 'Anime-Skip-Client-ID',
+    animeSkipKeyHelp:
+      'Fügt Anime Skip als Quelle für Sprungmarken bei Anime hinzu. Erstelle eine Client-ID auf anime-skip.com, in deinen Kontoeinstellungen unter API clients.',
     segmentSources: {
       label: 'Quellen für Sprungmarken',
-      help: 'Für jede Art von Abschnitt (Intro, Rückblick, Abspann, Vorschau) gewinnt die erste aktivierte Quelle in dieser Liste, die ihn kennt; die nächsten füllen die Lücken. Deaktivierte Quellen werden nie abgefragt.',
+      help: 'Für jede Art von Abschnitt (Intro, Rückblick, Abspann, Vorschau) gewinnt die erste aktivierte Quelle in dieser Liste, die ihn kennt; die nächsten füllen die Lücken. Deaktivierte Quellen werden nie abgefragt. AniSkip und Anime Skip antworten nur für Anime.',
       turnOn: (name: string) => `${name} abfragen`,
       needsKey: 'Schlüssel erforderlich',
+      notAskedWithoutClientId: 'Ohne Client-ID nicht abgefragt',
     },
     audioIntros: 'Intros und Abspanne im Ton lokaler Folgen finden',
     audioIntrosHelp:

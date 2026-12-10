@@ -6,6 +6,8 @@ import { FieldError, IconButton, StatusPill, Switch } from '@/ui'
 
 /** The names the segment databases go by. */
 const sourceNames: Record<SegmentSource, string> = {
+  aniskip: 'AniSkip',
+  animeskip: 'Anime Skip',
   theintrodb: 'TheIntroDB',
   introdb: 'IntroDB',
   publicmetadb: 'PublicMetaDB',
@@ -15,12 +17,14 @@ const sourceNames: Record<SegmentSource, string> = {
 /**
  * The skip marker sources in their order of preference, moved with the arrows, each with its name
  * then a switch turning it on or off, as a setting row draws them. PublicMetaDB, on without a key,
- * says it needs one.
+ * says it needs one; Anime Skip, on without a client ID, says it is not asked, as information: it
+ * stays on, so that saving a client ID has it asked at once.
  */
 export default function SegmentSources({
   order,
   off,
   publicMetaDbKey,
+  animeSkipKey,
   onChange,
   error,
 }: {
@@ -28,6 +32,8 @@ export default function SegmentSources({
   off: SegmentSource[]
   /** Whether a PublicMetaDB key is saved or about to be. */
   publicMetaDbKey: boolean
+  /** Whether an Anime Skip client ID is saved or about to be. */
+  animeSkipKey: boolean
   onChange: (order: SegmentSource[], off: SegmentSource[]) => void
   error?: string
 }) {
@@ -73,6 +79,9 @@ export default function SegmentSources({
               </span>
               {on && source === 'publicmetadb' && !publicMetaDbKey && (
                 <StatusPill tone="warn">{text.needsKey}</StatusPill>
+              )}
+              {on && source === 'animeskip' && !animeSkipKey && (
+                <StatusPill tone="muted">{text.notAskedWithoutClientId}</StatusPill>
               )}
               <span className="ml-auto flex items-center gap-3">
                 <Switch

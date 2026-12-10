@@ -708,6 +708,7 @@ const system: typeof en = {
       secretNames: {
         publicMetaDbKey: 'Chave do PublicMetaDB',
         theIntroDbKey: 'Chave do TheIntroDB',
+        animeSkipKey: 'ID de cliente do Anime Skip',
         mdblistRatingsKey: 'Chave da API do MDBList para avaliações',
         tmdbKey: 'Chave da API do TMDB',
         traktClientSecret: 'Client secret do Trakt',

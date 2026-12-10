@@ -350,6 +350,10 @@ const common: typeof en = {
       'TheIntroDB no ha aceptado esta clave. Cópiela de nuevo desde su cuenta de TheIntroDB. No se ha guardado nada.',
     theintrodb_unreachable:
       'No se pudo contactar con TheIntroDB para comprobar la clave, o está limitando las solicitudes por ahora. No se ha guardado nada: inténtelo de nuevo más tarde.',
+    invalid_animeskip_client_id:
+      'Anime Skip no ha aceptado este ID de cliente. Cópielo de nuevo desde los ajustes de su cuenta de Anime Skip. No se ha guardado nada.',
+    animeskip_unreachable:
+      'No se pudo contactar con Anime Skip para comprobar el ID de cliente, o está limitando las solicitudes por ahora. No se ha guardado nada: inténtelo de nuevo más tarde.',
     invalid_mdblist_ratings_key:
       'MDBList no ha aceptado esta clave. Cópiela de nuevo desde su cuenta de MDBList. No se ha guardado nada.',
     mdblist_unreachable:

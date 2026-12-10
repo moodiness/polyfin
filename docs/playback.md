@@ -87,7 +87,7 @@ The title's page plays the version the app sends. Most apps (the web player, And
 - Apps that keep titles for offline viewing can download movies and episodes whose versions they were shown: the version's file under its name, sent to the source or relayed, or a smaller copy with [Converted downloads](transcoding.md#converted-downloads).
 - Jellyfin apps' dashboards show active playback.
 - Apps can control one another (play, pause, seek, messages) if the controlled app keeps Jellyfin's live connection (WebSocket) open.
-- Skip intro, recap and credits buttons come from four community databases, the version's chapters and, for local folders' episodes, their audio (see [The four databases](skip-segments.md#the-four-databases)). The databases get only titles' IDs, episode numbers and runtimes.
+- Skip intro, recap and credits buttons come from six community databases, the version's chapters and, for local folders' episodes, their audio (see [The six databases](skip-segments.md#the-six-databases)). The databases get only titles' IDs, episode numbers and runtimes.
 - Apps that ask for a title's intros play the clips your rules choose first (see [Pre-rolls](pre-rolls.md)).
 - **Describe versions from RemuxDB** shows versions' tracks before play, from what the community database [RemuxDB](https://remuxdb.1632022.xyz) found in the same files. It gets only titles' IDs. See [Tracks from RemuxDB](versions.md#tracks-from-remuxdb).
 

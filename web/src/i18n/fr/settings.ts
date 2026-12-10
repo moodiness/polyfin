@@ -983,11 +983,15 @@ const settings: typeof en = {
     theIntroDbKey: 'Clé TheIntroDB (facultative)',
     theIntroDbKeyHelp:
       'Relève la limite quotidienne de TheIntroDB et inclut vos propres contributions. La lecture fonctionne sans elle.',
+    animeSkipKey: 'Identifiant client Anime Skip',
+    animeSkipKeyHelp:
+      'Ajoute Anime Skip aux sources de repères pour les animés. Créez un identifiant client sur anime-skip.com, dans les paramètres de votre compte, rubrique API clients.',
     segmentSources: {
       label: 'Sources de repères',
-      help: 'Pour chaque type de passage (intro, résumé, générique, aperçu), la première source activée de cette liste qui le connaît l’emporte\u202f; les suivantes complètent. Les sources désactivées ne sont jamais consultées.',
+      help: 'Pour chaque type de passage (intro, résumé, générique, aperçu), la première source activée de cette liste qui le connaît l’emporte\u202f; les suivantes complètent. Les sources désactivées ne sont jamais consultées. AniSkip et Anime Skip ne répondent que pour les animés.',
       turnOn: (name: string) => `Consulter ${name}`,
       needsKey: 'Clé requise',
+      notAskedWithoutClientId: 'Pas consulté sans identifiant client',
     },
     audioIntros: 'Trouver les intros et les génériques dans l’audio des épisodes locaux',
     audioIntrosHelp:

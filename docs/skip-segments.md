@@ -35,18 +35,23 @@ flowchart TD
 
 API details: [Media segments for apps](jellyfin-api.md#media-segments-for-apps).
 
-## The four databases
+<a id="the-four-databases"></a>
 
-The segments come from four community databases: TheIntroDB, IntroDB, PublicMetaDB and SkipDB. Polyfin asks them about a title the first time an app asks for its segments.
+## The six databases
+
+The segments come from six community databases: AniSkip, Anime Skip, TheIntroDB, IntroDB, PublicMetaDB and SkipDB. Polyfin asks them about a title the first time an app asks for its segments.
 
 - For each type of segment (intro, recap, credits, preview), the first database that has one gives it.
 - The other databases fill the gaps.
+- AniSkip and Anime Skip know only anime. They are asked only about the episodes and movies the anime mapping knows (see [How anime are matched](#how-anime-are-matched)).
 - A segment that cannot be right is left out, and the next database may give its type:
   - credits or a preview starting at the very beginning, which TheIntroDB gives for none, and which some records of the other databases give too, such as credits over a whole episode;
   - a segment lasting more than half the title's listed runtime, when it is known.
 
 | Database | Key | Segment types |
 |---|---|---|
+| AniSkip | None (see [AniSkip](#aniskip)) | Intros, recaps and credits, of anime episodes and movies |
+| Anime Skip | Required: a client ID, without which it is not asked (see [Anime Skip client ID](#anime-skip-client-id)) | Intros, recaps, credits and previews, of anime episodes and movies |
 | TheIntroDB | Optional (see [TheIntroDB key](#theintrodb-key)) | Intros, recaps, credits and previews |
 | IntroDB | None | Intros, recaps and credits |
 | PublicMetaDB | Required: without one it is not asked (see [PublicMetaDB key](#publicmetadb-key)) | Intros, recaps, credits and previews, of movies and episodes |
@@ -235,13 +240,16 @@ Polyfin can find the commercial breaks of a Live TV recording, which apps then o
 
 ## Source order
 
-**Skip marker sources**, under **Settings › Content** below **Skip intro and credits buttons**, sets the order of the databases and which are on. It lists the four databases with arrows to move them and a switch to turn each on or off.
+**Skip marker sources**, under **Settings › Content** below **Skip intro and credits buttons**, sets the order of the databases and which are on. It lists the six databases with arrows to move them and a switch to turn each on or off.
 
-- The default order is TheIntroDB, IntroDB, PublicMetaDB, SkipDB, all on.
+- The default order is AniSkip, Anime Skip, TheIntroDB, IntroDB, PublicMetaDB, SkipDB, all on.
+- AniSkip and Anime Skip come first because they answer only about anime: for an anime, their segments win, and other titles go straight to the next databases.
 - At the first start, `POLYFIN_SEGMENTS` gives the order and which are on (see [Configuration](configuration.md)).
 - PublicMetaDB, on without a key, is marked as needing one.
+- Anime Skip, on without a client ID, is marked as not asked: it stays on, and saving a client ID has it asked at once.
 - A server upgraded from a version without SkipDB gets it last in its order, turned on.
-- If every other database was turned off, SkipDB stays off too.
+- A server upgraded from a version without AniSkip and Anime Skip gets them first in its order, turned on.
+- If every other database was turned off, the databases a server gets this way stay off too.
 - The order and the switches apply at once when saved, to the answers already kept too.
 - A database turned off is never asked, wherever it is in the list.
 
@@ -335,6 +343,85 @@ The skip segments from SkipDB are © SkipDB and its contributors, under the [Ope
 - The reciprocity term covers services that build their own database of skip segments from SkipDB's data.
 - Reading SkipDB to show skip buttons, as Polyfin does, is not affected.
 
+## How anime are matched
+
+AniSkip knows anime by their MyAnimeList entry, and Anime Skip by their AniList entry. Polyfin finds the entry of a title with the anime mapping that tracking uses (see [Anime](tracking.md#anime)), as it does to ask anime addons for streams (see [Identifiers addons accept](addons.md#identifiers-addons-accept)).
+
+| Title | Entry asked about | Episode asked about |
+|---|---|---|
+| An episode named by IMDb or TMDB | The entry that holds its TVDB season and number | Its number in that entry |
+| An episode an anime addon names (`kitsu:<id>:<episode>`) | The entry the addon names | The addon's number |
+| An anime movie | Its entry, by its IMDb or TMDB identifier, or the one the addon names | 1 |
+
+- An entry counts its episodes from 1: the third episode of a second season that the lists make an entry of its own is episode 3 of that entry.
+- Only titles the mapping knows, with one entry alone matching, are asked about. Other titles are never sent to AniSkip or Anime Skip.
+- AniSkip is asked only with a MyAnimeList entry, Anime Skip only with an AniList one.
+- A title an anime addon names that the mapping knows by its entry alone, with no IMDb or TMDB identifier, is asked of AniSkip and Anime Skip only.
+- Until the mapping's lists are read, at the first start, anime are not asked of them.
+- An answer is kept with the entry and episode it was asked about. When the mapping places the title elsewhere, the title is asked again.
+
+### Releases of different lengths
+
+AniSkip and Anime Skip give segments timed on releases of different lengths, and both give the length of each. For each type of segment, Polyfin takes the segment of the release closest to the version played.
+
+- The length compared is the version's, once it is analyzed, else the title's listed runtime.
+- With neither known, the first release listed is taken.
+- A release more than a tenth longer or shorter is left out: its times may not fit the version. The next database in the order may give that type instead.
+- AniSkip's plain intros and credits come before its mixed ones, which run over the episode's own scenes, as long as they fit.
+- The choice is made each time the segments are asked for, from the answer kept: two versions of the same episode may take two releases, without asking again.
+
+## AniSkip
+
+[AniSkip](https://aniskip.com/) answers without a key. Polyfin only reads it, and has no setting for a key.
+
+- Polyfin asks for every release at once (`episodeLength=0`), then picks one by its length (see [Releases of different lengths](#releases-of-different-lengths)).
+- AniSkip answers 404 for an episode it knows nothing of.
+
+| AniSkip's type | Segment |
+|---|---|
+| `op`, `mixed-op` | `Intro` |
+| `recap` | `Recap` |
+| `ed`, `mixed-ed` | `Outro` |
+
+### AniSkip data license
+
+AniSkip's skip times are available under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/) (see [AniSkip's public dataset](https://github.com/aniskip/sanitize-db-dump)). Polyfin credits them here, as the license asks: skip times from AniSkip (https://aniskip.com), available under the ODbL 1.0.
+
+## Anime Skip client ID
+
+Anime Skip asks every app for a client ID, by which its rate limit counts requests. Polyfin ships none: Anime Skip's shared test client ID, which every app trying the API may use, is heavily rate limited.
+
+To create one, sign in on [anime-skip.com](https://anime-skip.com/), open the account settings, then **API clients**, and create a client. Paste its ID in **Anime Skip client ID**.
+
+| Setting | Where | Default | What it does |
+|---|---|---|---|
+| **Anime Skip client ID** | **Settings › Content** | Empty | Client ID Anime Skip is asked with. Without one, Anime Skip is not asked. |
+
+- Polyfin checks the client ID with Anime Skip before saving it, with one short request.
+- It refuses a client ID Anime Skip refuses, or cannot be asked about.
+- The client ID is kept secret, shown and stored like the PublicMetaDB key, and applied at once.
+- Should Anime Skip refuse it later, Polyfin logs it once and asks no more until another client ID is saved.
+
+### How Anime Skip timestamps become segments
+
+Anime Skip finds shows by their AniList entry. Polyfin then reads the episodes of the shows linked to that entry, at most three.
+
+- Anime Skip also lists shows whose AniList identifier only starts with the one asked: those are left out.
+- Anime Skip answers all the episodes of a show at once. Polyfin keeps them an hour in memory, so the next episodes played are not asked again.
+- Its episodes are matched by their number. Several episodes may have the same number, timed on releases of different lengths (see [Releases of different lengths](#releases-of-different-lengths)).
+- A show may hold several seasons, each numbering its episodes from 1. When the episodes of a number belong to different seasons, only those of the episode's season on TVDB, as the anime mapping places it, are used.
+- That holds only when the anime entry numbers the episode as its TVDB season does, as an entry that starts at the season's first episode. For an entry that starts mid-season, its episode 3 being the season's episode 15 say, the season's episode 3 is another episode, and none is used.
+- When that season is unknown, matches none of them, or some of them have no season, Anime Skip gives that episode nothing, rather than another season's segments.
+- A timestamp is a point, in seconds, where a part of the episode starts. A part runs to the next timestamp of another type, and the last part to the end of the title.
+
+| Anime Skip's type | Segment |
+|---|---|
+| Intro, New Intro, Mixed Intro | `Intro` |
+| Recap | `Recap` |
+| Credits, New Credits, Mixed Credits | `Outro` |
+| Preview | `Preview` |
+| Any other type, such as Canon, Filler, Transition or Branding | None: it ends the segment before it |
+
 ## Caching
 
 Polyfin keeps the databases' answers:
@@ -346,3 +433,5 @@ Polyfin keeps the databases' answers:
 | A failure | An hour |
 
 A database that answers 429 with a `Retry-After` is asked about no title until then, for at most a day.
+
+Anime Skip's episodes of a show are also kept an hour in memory, for the next episodes played (see [How Anime Skip timestamps become segments](#how-anime-skip-timestamps-become-segments)).

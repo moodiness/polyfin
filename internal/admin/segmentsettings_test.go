@@ -35,7 +35,7 @@ func TestSettingsSegmentSources(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 10)
 	administrator := api.signedIn("administrator", true)
-	byDefault := []string{"theintrodb", "introdb", "publicmetadb", "skipdb"}
+	byDefault := []string{"aniskip", "animeskip", "theintrodb", "introdb", "publicmetadb", "skipdb"}
 	sources := func(body map[string]any) ([]string, []string) {
 		return names(body["segmentOrder"]), names(body["segmentSourcesOff"])
 	}
@@ -48,7 +48,7 @@ func TestSettingsSegmentSources(t *testing.T) {
 	}
 
 	base := map[string]any{"serverName": "Polyfin", "quickConnectEnabled": true, "language": "en"}
-	saved, off := []string{"skipdb", "publicmetadb", "theintrodb", "introdb"}, []string{"introdb"}
+	saved, off := []string{"skipdb", "publicmetadb", "aniskip", "theintrodb", "introdb", "animeskip"}, []string{"animeskip", "introdb"}
 	set := maps.Clone(base)
 	set["segmentOrder"], set["segmentSourcesOff"] = saved, off
 	if status, body, _ := administrator.call(http.MethodPut, "/settings", set); status != http.StatusOK {
@@ -229,4 +229,50 @@ func (l lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
+}
+
+// The Anime Skip client ID: checked with Anime Skip before it is saved,
+// kept when a PUT leaves it out, removed by an empty one, and never in an
+// answer.
+func TestSettingsAnimeSkipKey(t *testing.T) {
+	t.Parallel()
+	var status atomic.Int32
+	status.Store(http.StatusUnauthorized)
+	var asked atomic.Value
+	animeSkip := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Store(r.Method + " " + r.URL.Path + " " + r.Header.Get("X-Client-ID"))
+		w.WriteHeader(int(status.Load()))
+		_, _ = io.WriteString(w, `{"data":{"allTimestampTypes":[{"id":"t1"}]}}`)
+	}))
+	t.Cleanup(animeSkip.Close)
+	api := newTestAPI(t, 10, func(o *Options, deps testDeps) {
+		o.Segments = mediasegments.New(deps.pool, []mediasegments.Source{{Name: mediasegments.AnimeSkip, URL: animeSkip.URL}}, "test", o.Logger,
+			o.Accounts.Settings)
+	})
+	administrator := api.signedIn("administrator", true)
+	const clientID = "as-Client0123456789"
+	base := map[string]any{"serverName": "Polyfin", "quickConnectEnabled": true, "language": "en"}
+	set := maps.Clone(base)
+	set["animeSkipKey"] = clientID
+	if got, body, _ := administrator.call(http.MethodPut, "/settings", set); got != http.StatusBadRequest || body["error"] != "invalid_animeskip_client_id" {
+		t.Errorf("refused: %d %v", got, body)
+	}
+	status.Store(http.StatusOK)
+	got, body, _ := administrator.call(http.MethodPut, "/settings", set)
+	encoded, _ := json.Marshal(body)
+	if _, field := body["animeSkipKey"]; got != http.StatusOK || body["animeSkipKeySet"] != true || field || strings.Contains(string(encoded), clientID) {
+		t.Fatalf("accepted: %d %v", got, body)
+	}
+	if asked.Load() != "POST /graphql "+clientID || api.store.Settings().AnimeSkipKey != clientID {
+		t.Errorf("the client ID checked is not the one saved: %v", asked.Load())
+	}
+	if got, body, _ := administrator.call(http.MethodPut, "/settings", base); got != http.StatusOK || body["animeSkipKeySet"] != true {
+		t.Errorf("left out: %d %v", got, body)
+	}
+	removed := maps.Clone(base)
+	removed["animeSkipKey"] = ""
+	if got, body, _ := administrator.call(http.MethodPut, "/settings", removed); got != http.StatusOK || body["animeSkipKeySet"] != false ||
+		api.store.Settings().AnimeSkipKey != "" {
+		t.Errorf("removed: %d %v", got, body)
+	}
 }

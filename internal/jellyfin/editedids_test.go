@@ -140,7 +140,7 @@ func TestEditedTMDBIdentifiersAskTheSegmentDatabasesAgain(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		title, err := d.handler.segmentTitle(t.Context(), d.user, item)
+		title, err := d.handler.segmentTitle(t.Context(), d.user, item, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

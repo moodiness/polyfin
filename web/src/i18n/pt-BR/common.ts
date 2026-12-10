@@ -337,6 +337,10 @@ const common: typeof en = {
       'O TheIntroDB não aceitou esta chave. Copie-a novamente da sua conta TheIntroDB. Nada foi salvo.',
     theintrodb_unreachable:
       'Não foi possível acessar o TheIntroDB para verificar a chave, ou ele está limitando as solicitações no momento. Nada foi salvo: tente novamente mais tarde.',
+    invalid_animeskip_client_id:
+      'O Anime Skip não aceitou este ID de cliente. Copie-o novamente das configurações da sua conta Anime Skip. Nada foi salvo.',
+    animeskip_unreachable:
+      'Não foi possível acessar o Anime Skip para verificar o ID de cliente, ou ele está limitando as solicitações no momento. Nada foi salvo: tente novamente mais tarde.',
     invalid_mdblist_ratings_key:
       'O MDBList não aceitou esta chave. Copie-a novamente da sua conta MDBList. Nada foi salvo.',
     mdblist_unreachable:

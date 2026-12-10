@@ -31,6 +31,7 @@ import (
 var settingSecrets = []struct{ column, name string }{
 	{"publicmetadb_key", "publicMetaDbKey"},
 	{"theintrodb_key", "theIntroDbKey"},
+	{"animeskip_client_id", "animeSkipKey"},
 	{"mdblist_ratings_key", "mdblistRatingsKey"},
 	{"tmdb_key", "tmdbKey"},
 	{"trakt_client_secret", "traktClientSecret"},

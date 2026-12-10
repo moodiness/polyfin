@@ -258,7 +258,7 @@ These variables are now settings of the admin app, and are no longer read at eve
 | `POLYFIN_CACHE_SIZE` | **Disk space for files being read (GB)**, in **Settings › Playback** | Yes |
 | `POLYFIN_HWACCEL` | The GPU choice, in **Settings › Conversion (transcoding)** (see [Transcoding](transcoding.md)) | No |
 | `POLYFIN_VAAPI_DEVICE` | **Graphics card for VAAPI**, in **Settings › Conversion (transcoding)** | Yes |
-| `POLYFIN_SEGMENTS` | The databases turned on, and their order, in **Settings › Content** (see [Skip segments](skip-segments.md)) | No |
+| `POLYFIN_SEGMENTS` | The databases turned on, and their order, in **Settings › Content**: some of `aniskip`, `animeskip`, `theintrodb`, `introdb`, `publicmetadb` and `skipdb`, separated by commas, or `none` (see [Source order](skip-segments.md#source-order)). The others are turned off. | No |
 | `POLYFIN_RECORDINGS_DIR` | **Record Live TV**, turned on, and **Recordings folder**, in **Settings › Recordings** (see [Live TV](live-tv.md)) | Yes |
 | `POLYFIN_BACKUP_DIR` | **Back up the database**, turned on, and **Backups folder**, in **Settings › Backups** (see [Backups](backups.md)) | Yes |
 | `POLYFIN_LOG_LEVEL` | **Detailed log (to diagnose a problem)**, in **Settings › Diagnostics**. `debug` turns it on; the other levels are not copied. The variable is still read at each start, for what standard error shows (see [Detailed log](#detailed-log)). | No |
@@ -336,7 +336,7 @@ Polyfin stores a few secrets in its database. With `POLYFIN_SECRET_KEY` set, the
 
 | Whose | Secrets |
 | --- | --- |
-| The server's | PublicMetaDB key, TheIntroDB key, TMDB API key, MDBList API key for ratings, Trakt client secret, AniList client secret, MyAnimeList client secret, Spotify client secret, Last.fm shared secret, SMTP password, backup passphrase, metrics token and **Update tool token** (see [Restart and updates](updates-and-restarts.md#restart-and-updates)) |
+| The server's | PublicMetaDB key, TheIntroDB key, Anime Skip client ID, TMDB API key, MDBList API key for ratings, Trakt client secret, AniList client secret, MyAnimeList client secret, Spotify client secret, Last.fm shared secret, SMTP password, backup passphrase, metrics token and **Update tool token** (see [Restart and updates](updates-and-restarts.md#restart-and-updates)) |
 | Torrents | The SOCKS5 proxy password and the WireGuard configuration |
 | Each user's | Tracking tokens and API keys (Trakt, Simkl, MDBList, PublicMetaDB, Last.fm, ListenBrainz), the Spotify refresh token of their [playlist imports](music.md#playlist-imports), what their app connections sign in with (see [Staying connected](moving-to-polyfin.md#staying-connected)), the keys of their [two-step sign-in](sign-in-and-security.md#two-step-sign-in), and their app passwords for music apps (see [Music apps](subsonic-apps.md#app-passwords)) |
 | Notification targets | Their addresses, tokens and keys (see [Notifications](notifications.md#targets)) |

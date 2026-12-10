@@ -865,7 +865,16 @@ export const settingEntries: readonly SettingEntry[] = [
     anchor: 'segment-order',
     label: (t) => s(t).segmentSources.label,
     help: (t) => s(t).segmentSources.help,
-    keywords: ['TheIntroDB', 'IntroDB', 'PublicMetaDB', 'SkipDB', 'POLYFIN_SEGMENTS'],
+    keywords: [
+      'AniSkip',
+      'Anime Skip',
+      'TheIntroDB',
+      'IntroDB',
+      'PublicMetaDB',
+      'SkipDB',
+      'POLYFIN_SEGMENTS',
+      'anime',
+    ],
     codes: ['invalid_segment_order', 'invalid_segment_sources_off'],
   },
   {
@@ -883,6 +892,14 @@ export const settingEntries: readonly SettingEntry[] = [
     help: (t) => s(t).theIntroDbKeyHelp,
     keywords: ['TheIntroDB', 'api key'],
     codes: ['invalid_theintrodb_key', 'theintrodb_unreachable'],
+  },
+  {
+    section: 'content',
+    anchor: 'animeskip-client-id',
+    label: (t) => s(t).animeSkipKey,
+    help: (t) => s(t).animeSkipKeyHelp,
+    keywords: ['Anime Skip', 'client id', 'anime'],
+    codes: ['invalid_animeskip_client_id', 'animeskip_unreachable'],
   },
   {
     section: 'content',

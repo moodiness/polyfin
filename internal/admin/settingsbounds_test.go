@@ -47,7 +47,7 @@ func TestSettingsAnswerTheirBounds(t *testing.T) {
 	if got := entry("prepareAhead"); !reflect.DeepEqual(got, map[string]any{"default": true}) {
 		t.Errorf("prepareAhead: %v", got)
 	}
-	if got := entry("segmentOrder"); !reflect.DeepEqual(got["default"], []any{"theintrodb", "introdb", "publicmetadb", "skipdb"}) {
+	if got := entry("segmentOrder"); !reflect.DeepEqual(got["default"], []any{"aniskip", "animeskip", "theintrodb", "introdb", "publicmetadb", "skipdb"}) {
 		t.Errorf("segmentOrder: %v", got)
 	}
 	if got := entry("customCss"); got["max"] != float64(accounts.MaxCustomCodeBytes) {
@@ -64,13 +64,13 @@ func TestSettingsAnswerTheirBounds(t *testing.T) {
 	// Every setting a PUT saves has bounds, and every bounds a setting;
 	// the secrets are never answered, but have bounds.
 	readOnly := map[string]bool{"bounds": true, "conversionHardware": true, "recordingsFolderDefault": true, "backupFolderDefault": true,
-		"renderNodes": true, "publicMetaDbKeySet": true, "theIntroDbKeySet": true, "mdblistRatingsKeySet": true, "tmdbKeySet": true,
+		"renderNodes": true, "publicMetaDbKeySet": true, "theIntroDbKeySet": true, "animeSkipKeySet": true, "mdblistRatingsKeySet": true, "tmdbKeySet": true,
 		"traktClientSecretSet": true, "lastFmSecretSet": true, "aniListClientSecretSet": true, "myAnimeListClientSecretSet": true, "spotifyClientSecretSet": true,
 		"smtpPasswordSet": true, "metricsTokenSet": true, "versionSources": true, "torrentProxyPasswordSet": true, "torrentWireGuardSaved": true,
 		"interfaceRoutes": true, "lumaaGlaass": true, "updateToolTokenSet": true, "cacheFolderDefault": true, "speechKeySet": true,
 		"trackLanguages": true, "providerClientSecretSet": true, "providerRedirectUri": true, "backupPassphraseSet": true,
 		"sourceCachePresetLimits": true, "readingFree": true}
-	secrets := map[string]bool{"publicMetaDbKey": true, "theIntroDbKey": true, "mdblistRatingsKey": true, "tmdbKey": true,
+	secrets := map[string]bool{"publicMetaDbKey": true, "theIntroDbKey": true, "animeSkipKey": true, "mdblistRatingsKey": true, "tmdbKey": true,
 		"traktClientSecret": true, "lastFmSecret": true, "aniListClientSecret": true, "myAnimeListClientSecret": true, "spotifyClientSecret": true,
 		"smtpPassword": true, "metricsToken": true, "torrentProxyPassword": true, "torrentWireGuard": true, "updateToolToken": true,
 		"providerClientSecret": true, "backupPassphrase": true, "speechKey": true}

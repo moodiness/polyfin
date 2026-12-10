@@ -935,16 +935,18 @@ const (
 	MaxLoginDisclaimerBytes = 8 << 10
 )
 
-// ErrInvalidPublicMetaDBKey and ErrInvalidTheIntroDBKey report a
-// Settings.PublicMetaDBKey or TheIntroDBKey that is not a valid key (see
+// ErrInvalidPublicMetaDBKey, ErrInvalidTheIntroDBKey and
+// ErrInvalidAnimeSkipKey report a Settings.PublicMetaDBKey,
+// TheIntroDBKey or AnimeSkipKey that is not a valid key (see
 // ValidSegmentKey).
 var (
 	ErrInvalidPublicMetaDBKey = errors.New("invalid PublicMetaDB key")
 	ErrInvalidTheIntroDBKey   = errors.New("invalid TheIntroDB key")
+	ErrInvalidAnimeSkipKey    = errors.New("invalid Anime Skip client ID")
 )
 
-// MaxSegmentKeyBytes is the longest Settings.PublicMetaDBKey and
-// TheIntroDBKey.
+// MaxSegmentKeyBytes is the longest Settings.PublicMetaDBKey,
+// TheIntroDBKey and AnimeSkipKey.
 const MaxSegmentKeyBytes = 256
 
 // ValidSegmentKey reports whether key may be the API key of a segment
@@ -963,8 +965,9 @@ func ValidSegmentKey(key string) bool {
 }
 
 // SegmentSources are the segment databases, by the names POLYFIN_SEGMENTS
-// gives them, in the default order of preference.
-var SegmentSources = []string{"theintrodb", "introdb", "publicmetadb", "skipdb"}
+// gives them, in the default order of preference: the anime databases
+// first, as they answer only about anime.
+var SegmentSources = []string{"aniskip", "animeskip", "theintrodb", "introdb", "publicmetadb", "skipdb"}
 
 // ErrInvalidSegmentOrder reports a Settings.SegmentOrder that is not every
 // one of SegmentSources once, and ErrInvalidSegmentSourcesOff a
@@ -1703,6 +1706,10 @@ type Settings struct {
 	// its daily limit and adds its owner's own submissions; empty,
 	// TheIntroDB is asked without one. A secret, like PublicMetaDBKey.
 	TheIntroDBKey string
+	// AnimeSkipKey is the client ID Anime Skip is asked with, which
+	// its rate limit counts requests by; empty, Anime Skip is not asked.
+	// A secret, like PublicMetaDBKey.
+	AnimeSkipKey string
 	// SegmentOrder is the order of preference of the segment databases,
 	// every one of SegmentSources once, and SegmentSourcesOff those never
 	// asked, wherever they are in it. Both come from POLYFIN_SEGMENTS at
@@ -2592,7 +2599,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"update_check, local_discovery, local_address, " +
 	"include_prereleases, " +
 	"dlna, dlna_name, dlna_new_devices_user, dlna_mark_played, " +
-	"skip_buttons, publicmetadb_key, theintrodb_key, segment_order, segment_sources_off, audio_intros, similar_titles, generate_images, lyrics, even_volume, measure_loudness, played_percent, resume_percent, version_list_minutes, catalog_refresh_minutes, " +
+	"skip_buttons, publicmetadb_key, theintrodb_key, animeskip_client_id, segment_order, segment_sources_off, audio_intros, similar_titles, generate_images, lyrics, even_volume, measure_loudness, played_percent, resume_percent, version_list_minutes, catalog_refresh_minutes, " +
 	"mdblist_ratings_key, critic_rating_shows, tmdb_key, tmdb_cast_limit, " +
 	"wait_digital_release, " +
 	"personal_addons, server_imports, share_links, login_attempts, inactive_device_days, activity_log_days, known_proxies, known_proxy_names, " +
@@ -2650,7 +2657,7 @@ func (settings *Settings) fields() []any {
 		&settings.UpdateCheck, &settings.LocalDiscovery, &settings.LocalAddress,
 		&settings.IncludePrereleases,
 		&settings.DLNA, &settings.DLNAName, &settings.DLNANewDevicesUser, &settings.DLNAMarkPlayed,
-		&settings.SkipButtons, &settings.PublicMetaDBKey, &settings.TheIntroDBKey, &settings.SegmentOrder, &settings.SegmentSourcesOff, &settings.AudioIntros,
+		&settings.SkipButtons, &settings.PublicMetaDBKey, &settings.TheIntroDBKey, &settings.AnimeSkipKey, &settings.SegmentOrder, &settings.SegmentSourcesOff, &settings.AudioIntros,
 		&settings.SimilarTitles, &settings.GenerateImages, &settings.Lyrics, &settings.EvenVolume, &settings.MeasureLoudness, &settings.PlayedPercent, &settings.ResumePercent,
 		&settings.VersionListMinutes, &settings.CatalogRefreshMinutes,
 		&settings.MDBListRatingsKey, &settings.CriticRatingShows, &settings.TMDBKey, &settings.TMDBCastLimit,
@@ -2738,6 +2745,7 @@ func (settings *Settings) secrets() []struct {
 	}{
 		{"publicMetaDbKey", &settings.PublicMetaDBKey},
 		{"theIntroDbKey", &settings.TheIntroDBKey},
+		{"animeSkipKey", &settings.AnimeSkipKey},
 		{"mdblistRatingsKey", &settings.MDBListRatingsKey},
 		{"tmdbKey", &settings.TMDBKey},
 		{"traktClientSecret", &settings.TraktClientSecret},
@@ -2958,6 +2966,9 @@ func (s *Store) UpdateSettings(ctx context.Context, settings Settings) (Settings
 	}
 	if !ValidSegmentKey(settings.TheIntroDBKey) {
 		return Settings{}, ErrInvalidTheIntroDBKey
+	}
+	if !ValidSegmentKey(settings.AnimeSkipKey) {
+		return Settings{}, ErrInvalidAnimeSkipKey
 	}
 	if !ValidRatingsKey(settings.MDBListRatingsKey) {
 		return Settings{}, ErrInvalidMDBListRatingsKey

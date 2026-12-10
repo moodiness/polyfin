@@ -363,6 +363,10 @@ const common: typeof en = {
       'TheIntroDB hat diesen Schlüssel nicht akzeptiert. Kopiere ihn erneut aus deinem TheIntroDB-Konto. Es wurde nichts gespeichert.',
     theintrodb_unreachable:
       'TheIntroDB war zur Prüfung des Schlüssels nicht erreichbar oder begrenzt derzeit die Anfragen. Es wurde nichts gespeichert: Versuche es später erneut.',
+    invalid_animeskip_client_id:
+      'Anime Skip hat diese Client-ID nicht akzeptiert. Kopiere sie erneut aus deinen Anime-Skip-Kontoeinstellungen. Es wurde nichts gespeichert.',
+    animeskip_unreachable:
+      'Anime Skip war zur Prüfung der Client-ID nicht erreichbar oder begrenzt derzeit die Anfragen. Es wurde nichts gespeichert: Versuche es später erneut.',
     invalid_mdblist_ratings_key:
       'MDBList hat diesen Schlüssel nicht akzeptiert. Kopiere ihn erneut aus deinem MDBList-Konto. Es wurde nichts gespeichert.',
     mdblist_unreachable:

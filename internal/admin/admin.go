@@ -936,6 +936,7 @@ func accountError(w http.ResponseWriter, err error) bool {
 		{accounts.ErrInvalidCatalogRefreshMinutes, http.StatusBadRequest, "invalid_catalog_refresh_minutes"},
 		{accounts.ErrInvalidPublicMetaDBKey, http.StatusBadRequest, "invalid_publicmetadb_key"},
 		{accounts.ErrInvalidTheIntroDBKey, http.StatusBadRequest, "invalid_theintrodb_key"},
+		{accounts.ErrInvalidAnimeSkipKey, http.StatusBadRequest, "invalid_animeskip_client_id"},
 		{accounts.ErrInvalidMDBListRatingsKey, http.StatusBadRequest, "invalid_mdblist_ratings_key"},
 		{accounts.ErrInvalidTMDBKey, http.StatusBadRequest, "invalid_tmdb_key"},
 		{accounts.ErrInvalidTMDBCastLimit, http.StatusBadRequest, "invalid_tmdb_cast_limit"},

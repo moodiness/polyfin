@@ -20,6 +20,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/anime"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/mediasegments"
@@ -82,8 +83,9 @@ func skipAddon(t *testing.T, reads *atomic.Int64) string {
 	return server.URL + "/manifest.json"
 }
 
-// segmentDatabases stands in for TheIntroDB (/media), IntroDB (/segments)
-// and SkipDB (/api/segments), and records what they were asked.
+// segmentDatabases stands in for TheIntroDB (/media), IntroDB (/segments),
+// SkipDB (/api/segments) and AniSkip (/v2/skip-times), and records what
+// they were asked.
 type segmentDatabases struct {
 	url   string
 	mu    sync.Mutex
@@ -117,6 +119,21 @@ func newSegmentDatabases(t *testing.T) *segmentDatabases {
 			_, _ = io.WriteString(w, `{"imdb_id":"tt7654321","season":1,"episode":3,"segments":{
 				"recap":{"start_ms":0,"end_ms":20000,"match":"exact","confidence":0.85},
 				"intro":{"start_ms":321000,"end_ms":400000,"match":"exact","confidence":0.9}}}`)
+		// AniSkip, by the MyAnimeList entry the anime mapping gives the
+		// show, numbered as the entry numbers its episodes, and the movie
+		// as its entry's episode 1 (see animeSegmentMapping).
+		case r.URL.Path == "/v2/skip-times/22/2":
+			_, _ = io.WriteString(w, `{"found":true,"results":[
+				{"interval":{"startTime":2600,"endTime":2690},"skipType":"ed","skipId":"e2","episodeLength":2700.2}]}`)
+		case r.URL.Path == "/v2/skip-times/22/3":
+			_, _ = io.WriteString(w, `{"found":true,"results":[
+				{"interval":{"startTime":10,"endTime":100},"skipType":"op","skipId":"o1","episodeLength":1440},
+				{"interval":{"startTime":95,"endTime":185},"skipType":"mixed-op","skipId":"o2","episodeLength":3180},
+				{"interval":{"startTime":90,"endTime":180},"skipType":"op","skipId":"o3","episodeLength":3170.5},
+				{"interval":{"startTime":3000,"endTime":3090},"skipType":"ed","skipId":"e3","episodeLength":3170.5}]}`)
+		case r.URL.Path == "/v2/skip-times/24/1":
+			_, _ = io.WriteString(w, `{"found":true,"results":[
+				{"interval":{"startTime":100,"endTime":190},"skipType":"op","skipId":"m1","episodeLength":7150}]}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"error":"media not found"}`)
@@ -145,7 +162,17 @@ type skipSetup struct {
 // segment databases named, in that order, and signs a member in.
 func skipping(t *testing.T, names ...string) skipSetup {
 	t.Helper()
+	return skippingWith(t, nil, names...)
+}
+
+// skippingWith is skipping with the library using mapping, if any, as its
+// anime mapping.
+func skippingWith(t *testing.T, mapping *anime.Service, names ...string) skipSetup {
+	t.Helper()
 	s := newTestServer(t, 10)
+	if mapping != nil {
+		s.library.UseAnime(mapping)
+	}
 	d := newSegmentDatabases(t)
 	var sources []mediasegments.Source
 	for _, name := range names {
@@ -821,7 +848,7 @@ func TestSegmentTitlesCarryTMDBsNumbers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			title, err := p.handler.segmentTitle(t.Context(), p.user, item)
+			title, err := p.handler.segmentTitle(t.Context(), p.user, item, 0)
 			if err != nil {
 				t.Fatal(err)
 			}

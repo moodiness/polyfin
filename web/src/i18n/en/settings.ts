@@ -955,11 +955,15 @@ const settings = {
     theIntroDbKey: 'TheIntroDB key (optional)',
     theIntroDbKeyHelp:
       'Raises TheIntroDB’s daily limit and includes your own submissions. Reading works without it.',
+    animeSkipKey: 'Anime Skip client ID',
+    animeSkipKeyHelp:
+      'Adds Anime Skip as a source of skip markers for anime. Create a client ID on anime-skip.com, in your account settings under API clients.',
     segmentSources: {
       label: 'Skip marker sources',
-      help: 'For each kind of passage (intro, recap, credits, preview), the first source turned on in this list that has it wins; the next ones fill the gaps. Sources turned off are never asked.',
+      help: 'For each kind of passage (intro, recap, credits, preview), the first source turned on in this list that has it wins; the next ones fill the gaps. Sources turned off are never asked. AniSkip and Anime Skip answer only for anime.',
       turnOn: (name: string) => `Ask ${name}`,
       needsKey: 'Needs a key',
+      notAskedWithoutClientId: 'Not asked without a client ID',
     },
     audioIntros: 'Find intros and credits in local episodes’ audio',
     audioIntrosHelp:

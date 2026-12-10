@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/anime"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -19,8 +20,8 @@ import (
 const (
 	streamAnimeIDs = `[
 		{"type":"TV","anidb_id":1,"kitsu_id":11,"mal_id":21,"imdb_id":["tt0000100"],"tvdb_id":500},
-		{"type":"TV","anidb_id":2,"kitsu_id":12,"mal_id":22,"imdb_id":["tt0000100"],"tvdb_id":500},
-		{"type":"MOVIE","anidb_id":4,"kitsu_id":14,"mal_id":24,"imdb_id":["tt0000400"],"themoviedb_id":{"movie":[4000]}},
+		{"type":"TV","anidb_id":2,"kitsu_id":12,"mal_id":22,"anilist_id":32,"imdb_id":["tt0000100"],"tvdb_id":500},
+		{"type":"MOVIE","anidb_id":4,"kitsu_id":14,"mal_id":24,"anilist_id":34,"imdb_id":["tt0000400"],"themoviedb_id":{"movie":[4000]}},
 		{"type":"MOVIE","anidb_id":6,"kitsu_id":16,"imdb_id":["tt0000600"]},
 		{"type":"MOVIE","anidb_id":7,"kitsu_id":17,"imdb_id":["tt0000600"]}
 	]`
@@ -230,4 +231,101 @@ func TestAnAmbiguousMappingAsksNothing(t *testing.T) {
 	if got := kitsu.streamRequests(); !slices.Equal(got, []string{"stream/movie/kitsu:14"}) {
 		t.Errorf("the anime addon was asked %v", got)
 	}
+}
+
+// episodeItem is the item of episode number of season of the only series
+// of the library Top.
+func (e env) episodeItem(season, number int) Item {
+	e.t.Helper()
+	ctx := e.t.Context()
+	page, err := e.service.Children(ctx, e.member, e.library(e.member, "Top").ID, 0, 10, "")
+	if err != nil || len(page.Items) != 1 {
+		e.t.Fatalf("listing: %+v %v", page, err)
+	}
+	episodes, err := e.service.Episodes(ctx, e.member, page.Items[0].ID, nil)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	i := slices.IndexFunc(episodes, func(episode Item) bool { return episode.ParentIndexNumber == season && episode.IndexNumber == number })
+	if i < 0 {
+		e.t.Fatalf("no episode %d of season %d among %+v", number, season, episodes)
+	}
+	return episodes[i]
+}
+
+// The anime entry of an episode is the one holding its TVDB season, with
+// the entry's own number of it and that season, as an anime addon is asked
+// for it; that of an anime movie, its own; that of a title an anime addon
+// names, the entry it names, and the TVDB season the mapping places it in.
+// Other titles have none.
+func TestAnimeEntriesOfTitles(t *testing.T) {
+	t.Parallel()
+	type found struct{ mal, anilist, number, season, seasonEpisode int }
+	entry := func(e env, id accounts.ID) (found, bool) {
+		anime, ok := e.service.AnimeEntry(e.t.Context(), e.member, id)
+		return found{anime.Entry.MyAnimeList, anime.Entry.AniList, anime.Episode, anime.TVDBSeason, anime.TVDBEpisode}, ok
+	}
+	t.Run("episodes by IMDb", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		e.useAnimeMapping()
+		show := stremio.Meta{ID: "tt0000100", Type: "series", Name: "Show", Videos: []stremio.Video{
+			{ID: "tt0000100:1:1", Season: 1, Episode: 1}, {ID: "tt0000100:2:3", Season: 2, Episode: 3},
+		}}
+		e.install(addons.Shared(), catalogOf("series", "tt", show))
+		if got, ok := entry(e, e.episodeItem(2, 3).ID); !ok || got != (found{22, 32, 3, 2, 3}) {
+			t.Errorf("second season's third episode: %+v %t", got, ok)
+		}
+		if got, ok := entry(e, e.episodeItem(1, 1).ID); !ok || got != (found{21, 0, 1, 1, 1}) {
+			t.Errorf("first episode: %+v %t", got, ok)
+		}
+	})
+	t.Run("episode by Kitsu", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		e.useAnimeMapping()
+		show := stremio.Meta{ID: "kitsu:12", Type: "series", Name: "Second", Videos: []stremio.Video{{ID: "kitsu:12:3", Season: 1, Episode: 3}}}
+		e.install(addons.Shared(), catalogOf("series", "kitsu:", show))
+		if got, ok := entry(e, e.episodeItem(1, 3).ID); !ok || got != (found{22, 32, 3, 2, 3}) {
+			t.Errorf("episode: %+v %t", got, ok)
+		}
+	})
+	t.Run("movies", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		e.useAnimeMapping()
+		e.install(addons.Shared(), catalogOf("movie", "tt", stremio.Meta{ID: "tt0000400", Type: "movie", Name: "Mapped"},
+			stremio.Meta{ID: "tt0000900", Type: "movie", Name: "Other"}))
+		if _, err := e.service.Children(t.Context(), e.member, e.library(e.member, "Top").ID, 0, 10, ""); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := entry(e, itemID(titleKey(KindMovie, "tt0000400"))); !ok || got != (found{24, 34, 0, 0, 0}) {
+			t.Errorf("anime movie: %+v %t", got, ok)
+		}
+		if got, ok := entry(e, itemID(titleKey(KindMovie, "tt0000900"))); ok {
+			t.Errorf("another movie: %+v", got)
+		}
+	})
+	// Whether a title may be an anime is told from the mapping alone, by
+	// any identifier it knows, or an anime addon's.
+	t.Run("maybe anime", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		e.useAnimeMapping()
+		for _, tc := range []struct {
+			stremioID string
+			ids       map[string]string
+			want      bool
+		}{
+			{"tt0000400", map[string]string{"Imdb": "tt0000400"}, true},
+			{"tt0000900", map[string]string{"Imdb": "tt0000900", "Tmdb": "4000"}, true},
+			{"tt0000100:1:1", map[string]string{"Tvdb": "500"}, true},
+			{"kitsu:99:1", nil, true},
+			{"tt0000900", map[string]string{"Imdb": "tt0000900", "Tmdb": "9", "Tvdb": "9"}, false},
+		} {
+			if got := e.service.MaybeAnime(tc.stremioID, tc.ids); got != tc.want {
+				t.Errorf("%s %v: %t, want %t", tc.stremioID, tc.ids, got, tc.want)
+			}
+		}
+	})
 }

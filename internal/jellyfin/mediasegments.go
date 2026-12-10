@@ -160,17 +160,22 @@ func (h *Handler) titleSegments(ctx context.Context, user accounts.User, item li
 		return nil, nil
 	}
 	var segments []mediasegments.Segment
+	version, hasVersion := h.segmentVersion(ctx, user, item, opened)
+	var analysis media.Analysis
+	analyzed := false
+	if hasVersion {
+		analysis, analyzed = h.Playback.Analyzed(ctx, version)
+	}
 	if item.Kind == library.KindRecording {
 		segments = h.Commercials.Segments(ctx, item.ID)
 	} else if h.Segments.Asks() {
-		title, err := h.segmentTitle(ctx, user, item)
+		title, err := h.segmentTitle(ctx, user, item, analysis.Duration)
 		if err != nil {
 			return nil, err
 		}
 		segments = h.Segments.Segments(ctx, title)
 	}
-	if version, ok := h.segmentVersion(ctx, user, item, opened); ok {
-		analysis, analyzed := h.Playback.Analyzed(ctx, version)
+	if hasVersion {
 		if analyzed {
 			segments = versionSegments(segments, analysis, item.Runtime)
 		}
@@ -300,12 +305,13 @@ func (h *Handler) findInAudio(ctx context.Context, user accounts.User, item libr
 			return
 		}
 		var segments []mediasegments.Segment
+		analysis, analyzed := h.Playback.Analyzed(ctx, version.ID)
 		if h.Segments.Asks() {
-			if title, err := h.segmentTitle(ctx, user, item); err == nil {
+			if title, err := h.segmentTitle(ctx, user, item, analysis.Duration); err == nil {
 				segments = h.Segments.Segments(ctx, title)
 			}
 		}
-		if analysis, ok := h.Playback.Analyzed(ctx, version.ID); ok {
+		if analyzed {
 			segments = versionSegments(segments, analysis, item.Runtime)
 		}
 		if !hasSegment(segments, mediasegments.Intro) || !hasSegment(segments, mediasegments.Outro) {
@@ -484,9 +490,13 @@ func shortName(words []string, short string) bool {
 // asked for an episode of a series whose TMDB identifier is the
 // moviedb_id of its description when nothing tells TMDB's numbering of
 // it: the addon that gives it may number the series otherwise, and have
-// PublicMetaDB asked for another episode.
-func (h *Handler) segmentTitle(ctx context.Context, user accounts.User, item library.Item) (mediasegments.Title, error) {
-	title := mediasegments.Title{Item: item.ID, Runtime: item.Runtime}
+// PublicMetaDB asked for another episode. While AniSkip or Anime Skip is
+// asked, an anime is identified by its anime entry too, as anime addons
+// are asked for its streams (see library.Service.AnimeEntry), a movie
+// being its entry's episode 1. length is the length of the version the
+// segments are for, 0 when it is not analyzed.
+func (h *Handler) segmentTitle(ctx context.Context, user accounts.User, item library.Item, length time.Duration) (mediasegments.Title, error) {
+	title := mediasegments.Title{Item: item.ID, Runtime: item.Runtime, Length: length}
 	ids := item.ProviderIDs
 	if item.Kind == library.KindEpisode {
 		series, err := h.Library.Item(ctx, user, item.SeriesID)
@@ -506,6 +516,15 @@ func (h *Handler) segmentTitle(ctx context.Context, user accounts.User, item lib
 		}
 	}
 	title.IMDb, title.TMDB = ids["Imdb"], ids["Tmdb"]
+	// The mapping in memory tells first whether the title may be an anime:
+	// other titles cost no more reads.
+	if h.Segments.AsksAnime() && h.Library.MaybeAnime(item.StremioID, ids) {
+		if anime, ok := h.Library.AnimeEntry(ctx, user, item.ID); ok {
+			title.MyAnimeList, title.AniList = anime.Entry.MyAnimeList, anime.Entry.AniList
+			title.AnimeEpisode = max(anime.Episode, 1)
+			title.AnimeSeason, title.AnimeSeasonEpisode = anime.TVDBSeason, anime.TVDBEpisode
+		}
+	}
 	return title, nil
 }
 
