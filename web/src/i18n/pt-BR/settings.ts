@@ -965,11 +965,15 @@ const settings: typeof en = {
     theIntroDbKey: 'Chave do TheIntroDB (opcional)',
     theIntroDbKeyHelp:
       'Aumenta o limite diário do TheIntroDB e inclui seus próprios envios. A leitura funciona sem ela.',
+    animeSkipKey: 'ID de cliente do Anime Skip',
+    animeSkipKeyHelp:
+      'Adiciona o Anime Skip como fonte de marcadores para pular em animes. Crie um ID de cliente em anime-skip.com, nas configurações da sua conta, em API clients.',
     segmentSources: {
       label: 'Fontes de marcadores para pular',
-      help: 'Para cada tipo de trecho (abertura, recapitulação, créditos, prévia), vale a primeira fonte ativada nesta lista que o tiver; as seguintes preenchem as lacunas. Fontes desativadas nunca são consultadas.',
+      help: 'Para cada tipo de trecho (abertura, recapitulação, créditos, prévia), vale a primeira fonte ativada nesta lista que o tiver; as seguintes preenchem as lacunas. Fontes desativadas nunca são consultadas. AniSkip e Anime Skip só respondem para animes.',
       turnOn: (name: string) => `Consultar ${name}`,
       needsKey: 'Requer uma chave',
+      notAskedWithoutClientId: 'Não consultado sem ID de cliente',
     },
     audioIntros: 'Encontrar aberturas e créditos no áudio dos episódios locais',
     audioIntrosHelp:

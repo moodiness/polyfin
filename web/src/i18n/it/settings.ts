@@ -980,11 +980,15 @@ const settings: typeof en = {
     theIntroDbKey: 'Chiave TheIntroDB (facoltativa)',
     theIntroDbKeyHelp:
       'Aumenta il limite giornaliero di TheIntroDB e include i tuoi contributi. La lettura funziona anche senza.',
+    animeSkipKey: 'ID client di Anime Skip',
+    animeSkipKeyHelp:
+      'Aggiunge Anime Skip come origine di marcatori per saltare negli anime. Crea un ID client su anime-skip.com, nelle impostazioni del tuo account, alla voce API clients.',
     segmentSources: {
       label: 'Origini dei marcatori per saltare',
-      help: 'Per ogni tipo di passaggio (intro, riassunto, titoli di coda, anteprima), vince la prima origine attiva in questo elenco che lo conosce; le successive colmano le lacune. Le origini disattivate non vengono mai interpellate.',
+      help: 'Per ogni tipo di passaggio (intro, riassunto, titoli di coda, anteprima), vince la prima origine attiva in questo elenco che lo conosce; le successive colmano le lacune. Le origini disattivate non vengono mai interpellate. AniSkip e Anime Skip rispondono solo per gli anime.',
       turnOn: (name: string) => `Interpella ${name}`,
       needsKey: 'Richiede una chiave',
+      notAskedWithoutClientId: 'Non interpellato senza ID client',
     },
     audioIntros: 'Trova intro e titoli di coda nell’audio degli episodi locali',
     audioIntrosHelp:

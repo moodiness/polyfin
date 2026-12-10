@@ -1,10 +1,13 @@
 // Package mediasegments finds where the intro, recap, credits and preview of
 // a movie or an episode are, for the skip buttons of Jellyfin apps. It asks
 // community databases, TheIntroDB, IntroDB, PublicMetaDB and SkipDB, by the
-// title's IMDb or TMDB identifier, and keeps their answers in the database.
+// title's IMDb or TMDB identifier, and AniSkip and Anime Skip, by the
+// MyAnimeList or AniList entry the anime mapping gives an anime (see
+// package anime), and keeps their answers in the database.
 package mediasegments
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -33,6 +36,8 @@ import (
 
 // The databases, by the names POLYFIN_SEGMENTS gives them.
 const (
+	AniSkip      = "aniskip"
+	AnimeSkip    = "animeskip"
 	TheIntroDB   = "theintrodb"
 	IntroDB      = "introdb"
 	PublicMetaDB = "publicmetadb"
@@ -41,6 +46,8 @@ const (
 
 // publicURLs are the base URLs of the databases' APIs.
 var publicURLs = map[string]string{
+	AniSkip:      "https://api.aniskip.com",
+	AnimeSkip:    "https://api.anime-skip.com",
 	TheIntroDB:   "https://api.theintrodb.org/v3",
 	IntroDB:      "https://api.introdb.app",
 	PublicMetaDB: "https://publicmetadb.com",
@@ -68,6 +75,22 @@ const (
 	// skipRecords is how many PublicMetaDB records of a title are read,
 	// the most a page holds.
 	skipRecords = 200
+	// maxAnimeSkipAnswer bounds the bytes read of an Anime Skip answer,
+	// which lists every episode of a show: one of over a thousand
+	// episodes takes about 400 kB.
+	maxAnimeSkipAnswer = 8 << 20
+	// animeSkipShowsFor keeps the episodes Anime Skip gave of a show,
+	// for the next episodes played, and animeSkipShowsKept is how many
+	// shows are kept at most.
+	animeSkipShowsFor  = time.Hour
+	animeSkipShowsKept = 16
+	// animeSkipShowsAsked is how many of Anime Skip's shows of an AniList
+	// entry are read at most: it may list the same entry more than once.
+	animeSkipShowsAsked = 3
+	// releaseTolerance bounds how far the length of a release that AniSkip
+	// or Anime Skip timed segments on may be from the version's: by its
+	// length divided by releaseTolerance, a tenth.
+	releaseTolerance = 10
 )
 
 // Type is a kind of segment, named as Jellyfin names them.
@@ -141,6 +164,19 @@ type Title struct {
 	// segments were timed on, and ends the segments that last until the
 	// end.
 	Runtime time.Duration
+	// Length is the length of the version the segments are for once it is
+	// analyzed, 0 before: AniSkip's and Anime Skip's releases are picked
+	// by it, else by Runtime (see fitRelease).
+	Length time.Duration
+	// MyAnimeList and AniList identify the anime entry the movie or the
+	// episode is part of, as the anime mapping gives it (see package
+	// anime), 0 when unknown; AnimeEpisode is the episode's number in the
+	// entry, 1 for a movie. AniSkip knows anime by the first, Anime Skip
+	// by the second. AnimeSeason and AnimeSeasonEpisode are the episode's
+	// season and number on TVDB as the mapping places it, 0 when unknown:
+	// they tell the seasons of one Anime Skip show apart (see
+	// animeSkipRows).
+	MyAnimeList, AniList, AnimeEpisode, AnimeSeason, AnimeSeasonEpisode int
 }
 
 func (t Title) movie() bool { return t.Season == 0 && t.Episode == 0 }
@@ -173,14 +209,42 @@ func (t Title) tmdbPlace() (season, episode int, ok bool) {
 	return t.Season, t.Episode, true
 }
 
-// askedAs names the episode PublicMetaDB is asked about, as its answer
-// is kept with (see answer.Asked); empty for a movie.
-func (t Title) askedAs() string {
-	if t.movie() {
-		return ""
+// askedAs names what database is asked about t, as its answer is kept with
+// (see answer.Asked): for PublicMetaDB, the episode by TMDB's numbers,
+// empty for a movie; for AniSkip and Anime Skip, the anime entry and its
+// episode ("mal:5:3", "anilist:7:3"), with its TVDB season for Anime Skip
+// when known ("anilist:7:3:s2"), empty when unknown; empty for the others.
+func (t Title) askedAs(database string) string {
+	switch {
+	case database == PublicMetaDB && !t.movie():
+		season, episode, _ := t.tmdbPlace()
+		return placeName(season, episode)
+	case database == AniSkip && t.MyAnimeList > 0 && t.AnimeEpisode > 0:
+		return "mal:" + strconv.Itoa(t.MyAnimeList) + ":" + strconv.Itoa(t.AnimeEpisode)
+	case database == AnimeSkip && t.AniList > 0 && t.AnimeEpisode > 0:
+		asked := "anilist:" + strconv.Itoa(t.AniList) + ":" + strconv.Itoa(t.AnimeEpisode)
+		if t.AnimeSeason > 0 {
+			asked += ":s" + strconv.Itoa(t.AnimeSeason) + "e" + strconv.Itoa(t.AnimeSeasonEpisode)
+		}
+		return asked
 	}
-	season, episode, _ := t.tmdbPlace()
-	return placeName(season, episode)
+	return ""
+}
+
+// knownTo reports whether database may be asked about t: AniSkip by its
+// MyAnimeList entry, Anime Skip by its AniList one, the others by an IMDb
+// or TMDB identifier, an episode with its season and number, and
+// PublicMetaDB only when an episode of TMDB is surely t.
+func (t Title) knownTo(database string) bool {
+	switch database {
+	case AniSkip, AnimeSkip:
+		return t.askedAs(database) != ""
+	}
+	if t.IMDb == "" && t.TMDB == "" || !t.movie() && (t.Season < 1 || t.Episode < 1) {
+		return false
+	}
+	_, _, placed := t.tmdbPlace()
+	return database != PublicMetaDB || placed
 }
 
 // placeName names an episode's season and number: "2x3".
@@ -225,7 +289,8 @@ type Service struct {
 
 	mu sync.Mutex
 	// refused holds, by database, the last key it refused: PublicMetaDB
-	// is not asked with it again, and TheIntroDB is asked without it.
+	// and Anime Skip are not asked with it again, and TheIntroDB is asked
+	// without it.
 	refused map[string]string
 	// limited holds, by database, when one that answered 429 with a
 	// Retry-After may be asked again.
@@ -233,17 +298,22 @@ type Service struct {
 	// publicMetaDBPace spaces the requests to PublicMetaDB, nil none (see
 	// UsePublicMetaDBPace).
 	publicMetaDBPace *pace.Pace
+	// animeSkipShows keeps, by AniList identifier, the episodes Anime Skip
+	// gave lately of the shows of an anime entry: it answers a whole show
+	// at once, and the next episodes played are read from here.
+	animeSkipShows map[int]animeSkipShow
 }
 
 // New returns a service asking those of sources the settings turn on, in
 // the order of preference they save, and keeping their answers in db.
-// PublicMetaDB is asked only while settings hold a key for it. Its
-// transport is its own, a clone of the default one: whoever closes the
-// idle connections of http.DefaultTransport cannot break its requests
-// (#958).
+// PublicMetaDB is asked only while settings hold a key for it, and Anime
+// Skip only while they hold a client ID. Its transport is its own, a clone
+// of the default one: whoever closes the idle connections of
+// http.DefaultTransport cannot break its requests (#958).
 func New(db *pgxpool.Pool, sources []Source, version string, logger *slog.Logger, settings func() accounts.Settings) *Service {
 	return &Service{db: db, sources: sources, settings: settings, client: &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()},
-		userAgent: "Polyfin/" + version, logger: logger, now: time.Now, refused: map[string]string{}, limited: map[string]time.Time{}}
+		userAgent: "Polyfin/" + version, logger: logger, now: time.Now, refused: map[string]string{}, limited: map[string]time.Time{},
+		animeSkipShows: map[int]animeSkipShow{}}
 }
 
 // UsePublicMetaDBPace has each request to PublicMetaDB wait for its turn
@@ -287,6 +357,15 @@ func (s *Service) AsksPublicMetaDB() bool {
 	return s != nil && slices.ContainsFunc(s.used(s.settings()), func(source Source) bool { return source.Name == PublicMetaDB })
 }
 
+// AsksAnime reports whether the settings have AniSkip or Anime Skip asked,
+// which know anime by the entries the anime mapping gives (see
+// Title.MyAnimeList); a nil service asks neither.
+func (s *Service) AsksAnime() bool {
+	return s != nil && slices.ContainsFunc(s.used(s.settings()), func(source Source) bool {
+		return source.Name == AniSkip || source.Name == AnimeSkip
+	})
+}
+
 // on are the sources settings turn on, in the order of preference they
 // save; an empty order keeps that of the sources known.
 func (s *Service) on(settings accounts.Settings) []Source {
@@ -308,15 +387,24 @@ type mark struct {
 	// Confidence is the database's rating of the segment, from 0 to 1,
 	// when it gives one. Answers kept before it was read have none.
 	Confidence *float64 `json:"confidence,omitempty"`
+	// ReleaseMS is the length of the release the segment was timed on,
+	// for AniSkip and Anime Skip, which give segments of several releases
+	// (see fitRelease); 0 for the other databases.
+	ReleaseMS int64 `json:"release_ms,omitempty"`
+	// Mixed is set for AniSkip's mixed intros and credits, which run over
+	// the episode's own scenes: a plain one is preferred.
+	Mixed bool `json:"mixed,omitempty"`
 }
 
 // answer is what a database said about a title, and when to ask again.
 type answer struct {
 	Marks   []mark    `json:"marks"`
 	Expires time.Time `json:"expires"`
-	// Asked names the episode PublicMetaDB was asked about, by TMDB's
-	// numbers ("2x3", see Title.askedAs). Answers kept before it was
-	// written have none: they were asked with the episode's own numbers.
+	// Asked names what the database was asked about (see Title.askedAs):
+	// for PublicMetaDB the episode, by TMDB's numbers ("2x3"), and for
+	// AniSkip and Anime Skip the anime entry and its episode. PublicMetaDB
+	// answers kept before it was written have none: they were asked with
+	// the episode's own numbers.
 	Asked string `json:"asked,omitempty"`
 }
 
@@ -328,7 +416,10 @@ var (
 // Segments returns the segments of a title, sorted by start, from what the
 // databases answered: for each type, those of the first database in order
 // of preference that has any. A database that fails only leaves its
-// segments out.
+// segments out. Only the databases that know the title the way it is
+// identified are asked (see Title.knownTo): AniSkip and Anime Skip only
+// about the anime the mapping knows, the others never about a title
+// known by its anime entry alone.
 func (s *Service) Segments(ctx context.Context, title Title) []Segment {
 	if !imdbPattern.MatchString(title.IMDb) {
 		title.IMDb = ""
@@ -337,30 +428,25 @@ func (s *Service) Segments(ctx context.Context, title Title) []Segment {
 		title.TMDB = ""
 	}
 	settings := s.settings()
-	sources := s.used(settings)
-	if _, _, ok := title.tmdbPlace(); !ok {
-		// No episode of TMDB is surely this one: PublicMetaDB, which
-		// knows episodes by TMDB's numbers, is not asked.
-		sources = slices.DeleteFunc(sources, func(source Source) bool { return source.Name == PublicMetaDB })
-	}
-	if len(sources) == 0 || (title.IMDb == "" && title.TMDB == "") ||
-		(!title.movie() && (title.Season < 1 || title.Episode < 1)) {
+	sources := slices.DeleteFunc(s.used(settings), func(source Source) bool { return !title.knownTo(source.Name) })
+	if len(sources) == 0 {
 		return nil
 	}
 	answers := s.load(ctx, title.Item)
 	forgetOtherEpisode(answers, title)
-	if stale := s.stale(sources, answers, settings.PublicMetaDBKey); len(stale) > 0 {
-		// The numbers PublicMetaDB is asked with are part of the key, so
-		// that a request renumbered meanwhile is not given the answers
-		// about another episode.
-		result, _, _ := s.flight.Do(title.Item.String()+"|"+title.askedAs(), func() (any, error) {
+	if stale := s.stale(sources, answers, settings); len(stale) > 0 {
+		// What PublicMetaDB, AniSkip and Anime Skip are asked about is
+		// part of the key, so that a request renumbered meanwhile is not
+		// given the answers about another episode.
+		key := title.Item.String() + "|" + title.askedAs(PublicMetaDB) + "|" + title.askedAs(AniSkip) + "|" + title.askedAs(AnimeSkip)
+		result, _, _ := s.flight.Do(key, func() (any, error) {
 			// The answers are kept even once the request that asked is
 			// canceled, as when an app stops waiting.
 			return s.refresh(context.WithoutCancel(ctx), title, answers, stale, settings), nil
 		})
 		answers = result.(map[string]answer)
 	}
-	return merge(answers, sources, title.Runtime)
+	return merge(answers, sources, title.Runtime, cmp.Or(title.Length, title.Runtime))
 }
 
 // forgetOtherEpisode drops from the answers kept about an episode
@@ -368,25 +454,31 @@ func (s *Service) Segments(ctx context.Context, title Title) []Segment {
 // place of it now, as before its series' numbering was known or changed,
 // or when no episode of TMDB is surely it: it is then asked again, if at
 // all, and its segments of another episode are neither given nor kept.
+// AniSkip's and Anime Skip's go alike when the anime mapping now places
+// the title in another entry or episode.
 func forgetOtherEpisode(answers map[string]answer, title Title) {
+	for _, database := range []string{AniSkip, AnimeSkip} {
+		if kept, ok := answers[database]; ok && title.askedAs(database) != "" && kept.Asked != title.askedAs(database) {
+			delete(answers, database)
+		}
+	}
 	kept, ok := answers[PublicMetaDB]
 	if !ok || title.movie() {
 		return
 	}
 	_, _, placed := title.tmdbPlace()
-	if !placed || cmp.Or(kept.Asked, placeName(title.Season, title.Episode)) != title.askedAs() {
+	if !placed || cmp.Or(kept.Asked, placeName(title.Season, title.Episode)) != title.askedAs(PublicMetaDB) {
 		delete(answers, PublicMetaDB)
 	}
 }
 
 // used are the sources whose answers count: those the settings turn on, in
-// their order, but PublicMetaDB while no key for it is saved.
+// their order, but PublicMetaDB while no key for it is saved, and Anime
+// Skip while no client ID is.
 func (s *Service) used(settings accounts.Settings) []Source {
-	sources := s.on(settings)
-	if settings.PublicMetaDBKey == "" {
-		sources = slices.DeleteFunc(sources, func(source Source) bool { return source.Name == PublicMetaDB })
-	}
-	return sources
+	return slices.DeleteFunc(s.on(settings), func(source Source) bool {
+		return source.Name == PublicMetaDB && settings.PublicMetaDBKey == "" || source.Name == AnimeSkip && settings.AnimeSkipKey == ""
+	})
 }
 
 // rank is the place of name in order, past its end when missing.
@@ -417,9 +509,9 @@ func (s *Service) load(ctx context.Context, item accounts.ID) map[string]answer 
 
 // stale returns the sources to ask about a title: those never asked, or
 // whose answer expired. A database is not asked while the rate limit it set
-// lasts, nor PublicMetaDB with a key it refused; as they were not asked,
-// they are once they may be.
-func (s *Service) stale(sources []Source, answers map[string]answer, key string) []Source {
+// lasts, nor PublicMetaDB with a key it refused, nor Anime Skip with a
+// client ID it refused; as they were not asked, they are once they may be.
+func (s *Service) stale(sources []Source, answers map[string]answer, settings accounts.Settings) []Source {
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -428,7 +520,8 @@ func (s *Service) stale(sources []Source, answers map[string]answer, key string)
 		if kept, ok := answers[source.Name]; ok && now.Before(kept.Expires) {
 			continue
 		}
-		if now.Before(s.limited[source.Name]) || (source.Name == PublicMetaDB && key == s.refused[PublicMetaDB]) {
+		if now.Before(s.limited[source.Name]) || source.Name == PublicMetaDB && settings.PublicMetaDBKey == s.refused[PublicMetaDB] ||
+			source.Name == AnimeSkip && settings.AnimeSkipKey == s.refused[AnimeSkip] {
 			continue
 		}
 		stale = append(stale, source)
@@ -439,8 +532,9 @@ func (s *Service) stale(sources []Source, answers map[string]answer, key string)
 // refresh asks the stale sources, all at once, and keeps their answers with
 // the others'. A source that fails keeps the segments it gave before, if
 // any, and is asked again after failedFor, or once the rate limit its
-// Retry-After sets ends if later. A PublicMetaDB refusing the key leaves
-// no answer: the title is asked again with the next key.
+// Retry-After sets ends if later. A PublicMetaDB refusing the key, or an
+// Anime Skip refusing the client ID, leaves no answer: the title is asked
+// again with the next one.
 func (s *Service) refresh(ctx context.Context, title Title, answers map[string]answer, stale []Source, settings accounts.Settings) map[string]answer {
 	now := s.now()
 	fresh := maps.Clone(answers)
@@ -457,6 +551,9 @@ func (s *Service) refresh(ctx context.Context, title Title, answers map[string]a
 			case source.Name == PublicMetaDB && errors.Is(err, ErrKeyRefused):
 				s.refuse(PublicMetaDB, settings.PublicMetaDBKey)
 				return
+			case source.Name == AnimeSkip && errors.Is(err, ErrKeyRefused):
+				s.refuse(AnimeSkip, settings.AnimeSkipKey)
+				return
 			case errors.As(err, &limited):
 				s.logger.Info("A segment database limits requests", "database", source.Name, "until", limited.until)
 				s.limit(source.Name, limited.until)
@@ -467,9 +564,7 @@ func (s *Service) refresh(ctx context.Context, title Title, answers map[string]a
 			case len(marks) > 0:
 				result.Expires = now.Add(foundFor)
 			}
-			if source.Name == PublicMetaDB {
-				result.Asked = title.askedAs()
-			}
+			result.Asked = title.askedAs(source.Name)
 			mu.Lock()
 			fresh[source.Name] = result
 			mu.Unlock()
@@ -499,6 +594,8 @@ func (s *Service) refuse(database, key string) {
 	switch database {
 	case PublicMetaDB:
 		s.logger.Warn("PublicMetaDB refused the API key: it is not asked for segments until another key is saved in the settings")
+	case AnimeSkip:
+		s.logger.Warn("Anime Skip refused the client ID: it is not asked for segments until another client ID is saved in the settings")
 	case TheIntroDB:
 		s.logger.Warn("TheIntroDB refused the API key: it is asked without one until another key is saved in the settings")
 	}
@@ -527,13 +624,19 @@ func (s *Service) limit(name string, until time.Time) {
 // any, and places them in the title. Segments lasting until the end of a
 // title of unknown runtime are left out, as their end is unknown, and so
 // are those that cannot be right (see plausible); the next source may
-// then have that type.
-func merge(answers map[string]answer, sources []Source, runtime time.Duration) []Segment {
+// then have that type. Of the sources that time segments on several
+// releases, those of the release that fits length are taken (see
+// fitRelease).
+func merge(answers map[string]answer, sources []Source, runtime, length time.Duration) []Segment {
+	marks := make([][]mark, len(sources))
+	for i, source := range sources {
+		marks[i] = fitRelease(answers[source.Name].Marks, length)
+	}
 	var segments []Segment
 	for _, kind := range []Type{Recap, Intro, Outro, Preview} {
-		for _, source := range sources {
+		for i, source := range sources {
 			before := len(segments)
-			for _, m := range answers[source.Name].Marks {
+			for _, m := range marks[i] {
 				if m.Type != kind {
 					continue
 				}
@@ -555,6 +658,49 @@ func merge(answers map[string]answer, sources []Source, runtime time.Duration) [
 	return segments
 }
 
+// fitRelease leaves, of marks timed on releases of known lengths, as
+// AniSkip's and Anime Skip's are, those of one release for each type: the
+// release whose length is within a tenth of length, plain segments before
+// mixed ones, then the closest, then the first listed. A type no release
+// of which fits is left out, as its times may not fit the version played.
+// With length unknown, the first listed plain release of each type is
+// taken. Marks without a release length, as the other databases' are,
+// are kept as they are.
+func fitRelease(marks []mark, length time.Duration) []mark {
+	if !slices.ContainsFunc(marks, func(m mark) bool { return m.ReleaseMS > 0 }) {
+		return marks
+	}
+	target := length.Milliseconds()
+	off := func(m mark) int64 {
+		if target <= 0 {
+			return 0
+		}
+		return max(m.ReleaseMS-target, target-m.ReleaseMS)
+	}
+	var kept []mark
+	for _, kind := range []Type{Recap, Intro, Outro, Preview} {
+		var best *mark
+		for i := range marks {
+			m := &marks[i]
+			if m.Type != kind || m.ReleaseMS <= 0 || target > 0 && off(*m)*releaseTolerance > target {
+				continue
+			}
+			if best == nil || cmp.Or(compareBool(m.Mixed, best.Mixed), cmp.Compare(off(*m), off(*best))) < 0 {
+				best = m
+			}
+		}
+		if best == nil {
+			continue
+		}
+		for _, m := range marks {
+			if m.Type == kind && m.ReleaseMS == best.ReleaseMS && m.Mixed == best.Mixed {
+				kept = append(kept, m)
+			}
+		}
+	}
+	return kept
+}
+
 // plausible reports whether a database's segment can be what its type
 // says, in a title of runtime, 0 when unknown. Credits and previews never
 // start at the title's beginning: TheIntroDB gives such a start for none,
@@ -572,6 +718,10 @@ func plausible(segment Segment, runtime time.Duration) bool {
 // the title.
 func (s *Service) ask(ctx context.Context, source Source, title Title, settings accounts.Settings) ([]mark, error) {
 	switch source.Name {
+	case AniSkip:
+		return s.askAniSkip(ctx, source.URL, title)
+	case AnimeSkip:
+		return s.askAnimeSkip(ctx, source.URL, title, settings.AnimeSkipKey)
 	case TheIntroDB:
 		return s.askTheIntroDB(ctx, source.URL, title, settings.TheIntroDBKey)
 	case IntroDB:
@@ -883,10 +1033,296 @@ func (s *Service) askSkipDB(ctx context.Context, base string, title Title) ([]ma
 	return marks, nil
 }
 
-// CheckKey asks database, TheIntroDB or PublicMetaDB, one question with
-// key: ErrKeyRefused when it refuses the key, another error when it could
-// not be asked. A key it accepts is asked with again, even one it refused
-// before.
+// aniSkipTypes are AniSkip's skip types, as Polyfin asks for them, and
+// whether each is mixed: an intro or credits running over the episode's
+// own scenes.
+var aniSkipTypes = map[string]struct {
+	kind  Type
+	mixed bool
+}{"op": {Intro, false}, "ed": {Outro, false}, "recap": {Recap, false}, "mixed-op": {Intro, true}, "mixed-ed": {Outro, true}}
+
+// askAniSkip asks AniSkip, which knows anime by their MyAnimeList entry
+// and the entry's own numbering of its episodes, a movie being its
+// episode 1. It is asked for the segments of every release of the episode
+// (episodeLength=0): each keeps the length of the release it was timed on,
+// by which the release fitting the version is picked (see fitRelease).
+// AniSkip answers 404 about an episode it knows nothing of.
+func (s *Service) askAniSkip(ctx context.Context, base string, title Title) ([]mark, error) {
+	if title.askedAs(AniSkip) == "" {
+		return nil, nil
+	}
+	query := url.Values{"types": {"op", "ed", "recap", "mixed-op", "mixed-ed"}, "episodeLength": {"0"}}
+	var body struct {
+		Found   bool `json:"found"`
+		Results []struct {
+			Interval struct {
+				StartTime float64 `json:"startTime"`
+				EndTime   float64 `json:"endTime"`
+			} `json:"interval"`
+			SkipType      string  `json:"skipType"`
+			EpisodeLength float64 `json:"episodeLength"`
+		} `json:"results"`
+	}
+	target := base + "/v2/skip-times/" + strconv.Itoa(title.MyAnimeList) + "/" + strconv.Itoa(title.AnimeEpisode) + "?" + query.Encode()
+	if found, err := s.get(ctx, target, "", &body); err != nil || !found || !body.Found {
+		return nil, err
+	}
+	var marks []mark
+	for _, result := range body.Results {
+		skip, ok := aniSkipTypes[result.SkipType]
+		start, end, release := milliseconds(result.Interval.StartTime), milliseconds(result.Interval.EndTime), milliseconds(result.EpisodeLength)
+		if ok && start >= 0 && end > start && release > 0 {
+			marks = append(marks, mark{Type: skip.kind, StartMS: start, EndMS: &end, ReleaseMS: release, Mixed: skip.mixed})
+		}
+	}
+	return marks, nil
+}
+
+// milliseconds rounds seconds to milliseconds.
+func milliseconds(seconds float64) int64 {
+	return int64(math.Round(seconds * 1000))
+}
+
+// animeSkipTypes are the types of Anime Skip's timestamps that give
+// segments. Its other types, such as Canon, Filler or Branding, give none,
+// and end the segment before them.
+var animeSkipTypes = map[string]Type{
+	"Intro": Intro, "New Intro": Intro, "Mixed Intro": Intro, "Recap": Recap,
+	"Credits": Outro, "New Credits": Outro, "Mixed Credits": Outro, "Preview": Preview,
+}
+
+// animeSkipLink is a link of a show of Anime Skip to its entry on another
+// service: "anilist.co" and the entry's identifier there.
+type animeSkipLink struct {
+	Service   string `json:"service"`
+	ServiceID string `json:"serviceId"`
+}
+
+// animeSkipPoint is a timestamp of Anime Skip: where a part of an episode
+// starts, in seconds, and its type.
+type animeSkipPoint struct {
+	At   float64 `json:"at"`
+	Type struct {
+		Name string `json:"name"`
+	} `json:"type"`
+}
+
+// animeSkipEpisode is an episode of a show on Anime Skip, by its number and
+// its season, as Anime Skip writes it ("" when it gives none), and the
+// segments its timestamps give.
+type animeSkipEpisode struct {
+	number int
+	season string
+	marks  []mark
+}
+
+// animeSkipShow is what Anime Skip gave of the shows of an anime entry,
+// and when.
+type animeSkipShow struct {
+	episodes []animeSkipEpisode
+	at       time.Time
+}
+
+// askAnimeSkip asks Anime Skip, with the client ID, which knows anime by
+// their AniList entry, for the episode numbered as the entry numbers it, a
+// movie being its episode 1 (see animeSkipRows). Several of its episodes
+// may have that number, timed on releases of different lengths: each
+// segment keeps the length of its release, by which the release fitting
+// the version is picked (see fitRelease).
+func (s *Service) askAnimeSkip(ctx context.Context, base string, title Title, clientID string) ([]mark, error) {
+	if title.askedAs(AnimeSkip) == "" {
+		return nil, nil
+	}
+	episodes, err := s.animeSkipEpisodes(ctx, base, title.AniList, clientID)
+	if err != nil {
+		return nil, err
+	}
+	var marks []mark
+	for _, episode := range animeSkipRows(episodes, title.AnimeEpisode, title.AnimeSeason, title.AnimeSeasonEpisode) {
+		marks = append(marks, episode.marks...)
+	}
+	return marks, nil
+}
+
+// animeSkipRows are the episodes of an AniList entry's shows that may be
+// its episode number, which is episode seasonEpisode of season on TVDB
+// (0 when unknown). A show linked to one entry may hold several seasons,
+// each numbering its episodes from 1. When the episodes of that number
+// are all of one season, or all without one, they are all kept.
+// Otherwise only those of season are, if any, and only when the entry
+// numbers the episode as TVDB's season does: an entry that starts
+// mid-season numbers its episodes otherwise, and the season's episode of
+// that number is another one. None are kept when season is unknown, the
+// numbers differ, or some of them have no season, as which episode the
+// entry means cannot be told.
+func animeSkipRows(episodes []animeSkipEpisode, number, season, seasonEpisode int) []animeSkipEpisode {
+	var rows []animeSkipEpisode
+	for _, episode := range episodes {
+		if episode.number == number {
+			rows = append(rows, episode)
+		}
+	}
+	if !slices.ContainsFunc(rows, func(row animeSkipEpisode) bool { return row.season != rows[0].season }) {
+		return rows
+	}
+	if season <= 0 || seasonEpisode != number || slices.ContainsFunc(rows, func(row animeSkipEpisode) bool { return row.season == "" }) {
+		return nil
+	}
+	return slices.DeleteFunc(rows, func(row animeSkipEpisode) bool { return row.season != strconv.Itoa(season) })
+}
+
+// animeSkipEpisodes are the episodes giving segments of the shows Anime
+// Skip links to the AniList entry anilist, the first animeSkipShowsAsked
+// of them: those read lately, else asked. Anime Skip finds shows by the
+// start of the identifier, so only those whose link names the entry
+// exactly count. An episode of the same number, season and release as one
+// before is left out.
+func (s *Service) animeSkipEpisodes(ctx context.Context, base string, anilist int, clientID string) ([]animeSkipEpisode, error) {
+	now := s.now()
+	s.mu.Lock()
+	kept, ok := s.animeSkipShows[anilist]
+	s.mu.Unlock()
+	if ok && now.Sub(kept.at) < animeSkipShowsFor {
+		return kept.episodes, nil
+	}
+	id := strconv.Itoa(anilist)
+	var found struct {
+		Shows []struct {
+			ID    string          `json:"id"`
+			Links []animeSkipLink `json:"externalLinks"`
+		} `json:"findShowsByExternalId"`
+	}
+	if err := s.animeSkipQuery(ctx, base, clientID, `query ($id: String!) { findShowsByExternalId(service: ANILIST, serviceId: $id) { id externalLinks { service serviceId } } }`,
+		map[string]any{"id": id}, &found); err != nil {
+		return nil, err
+	}
+	var episodes []animeSkipEpisode
+	type row struct {
+		number  int
+		season  string
+		release int64
+	}
+	seen := map[row]bool{}
+	asked := 0
+	for _, show := range found.Shows {
+		named := slices.ContainsFunc(show.Links, func(link animeSkipLink) bool {
+			return link.ServiceID == id && strings.Contains(strings.ToLower(link.Service), "anilist")
+		})
+		if !named || asked == animeSkipShowsAsked {
+			continue
+		}
+		asked++
+		var body struct {
+			Episodes []struct {
+				Season       string           `json:"season"`
+				Number       string           `json:"number"`
+				BaseDuration float64          `json:"baseDuration"`
+				Timestamps   []animeSkipPoint `json:"timestamps"`
+			} `json:"findEpisodesByShowId"`
+		}
+		if err := s.animeSkipQuery(ctx, base, clientID,
+			`query ($show: ID!) { findEpisodesByShowId(showId: $show) { season number baseDuration timestamps { at type { name } } } }`,
+			map[string]any{"show": show.ID}, &body); err != nil {
+			return nil, err
+		}
+		for _, episode := range body.Episodes {
+			number, err := strconv.Atoi(strings.TrimSpace(episode.Number))
+			// Seasons are compared as numbers when they are: "01" is "1".
+			season := strings.TrimSpace(episode.Season)
+			if n, bad := strconv.Atoi(season); bad == nil {
+				season = strconv.Itoa(n)
+			}
+			key := row{number, season, milliseconds(episode.BaseDuration)}
+			if err != nil || number <= 0 || seen[key] {
+				continue
+			}
+			if marks := animeSkipMarks(episode.Timestamps, key.release); len(marks) > 0 {
+				seen[key] = true
+				episodes = append(episodes, animeSkipEpisode{number: number, season: season, marks: marks})
+			}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.animeSkipShows, func(_ int, show animeSkipShow) bool { return now.Sub(show.at) >= animeSkipShowsFor })
+	if len(s.animeSkipShows) >= animeSkipShowsKept {
+		oldest := 0
+		for key, show := range s.animeSkipShows {
+			if oldest == 0 || show.at.Before(s.animeSkipShows[oldest].at) {
+				oldest = key
+			}
+		}
+		delete(s.animeSkipShows, oldest)
+	}
+	s.animeSkipShows[anilist] = animeSkipShow{episodes: episodes, at: now}
+	return episodes, nil
+}
+
+// animeSkipMarks are the segments that an episode's timestamps give, timed
+// on a release lasting release milliseconds. A timestamp is where a part
+// starts: a part of a type that gives segments runs to the next timestamp
+// of another type, the last part to the end.
+func animeSkipMarks(points []animeSkipPoint, release int64) []mark {
+	if release <= 0 {
+		return nil
+	}
+	points = slices.Clone(points)
+	slices.SortStableFunc(points, func(a, b animeSkipPoint) int { return cmp.Compare(a.At, b.At) })
+	var marks []mark
+	for i := 0; i < len(points); {
+		kind := animeSkipTypes[points[i].Type.Name]
+		next := i + 1
+		for next < len(points) && animeSkipTypes[points[next].Type.Name] == kind {
+			next++
+		}
+		m := mark{Type: kind, StartMS: max(milliseconds(points[i].At), 0), ReleaseMS: release}
+		if next < len(points) {
+			m.EndMS = new(milliseconds(points[next].At))
+		}
+		if kind != "" && (m.EndMS == nil || *m.EndMS > m.StartMS) {
+			marks = append(marks, m)
+		}
+		i = next
+	}
+	return marks
+}
+
+// animeSkipQuery asks Anime Skip's GraphQL API query, with variables and
+// the client ID, and reads the data it answers into data. An answer
+// giving errors fails.
+func (s *Service) animeSkipQuery(ctx context.Context, base, clientID, query string, variables map[string]any, data any) error {
+	payload, err := json.Marshal(map[string]any{"query": query, "variables": variables})
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/graphql", bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Client-ID", clientID)
+	body := struct {
+		Data   any `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}{Data: data}
+	found, err := s.do(request, &body, maxAnimeSkipAnswer)
+	switch {
+	case err != nil:
+		return err
+	case !found:
+		return errors.New("HTTP 404")
+	case len(body.Errors) > 0:
+		return fmt.Errorf("the answer gives an error: %s", body.Errors[0].Message)
+	}
+	return nil
+}
+
+// CheckKey asks database, TheIntroDB, PublicMetaDB or Anime Skip, one
+// question with key, an API key or Anime Skip's client ID: ErrKeyRefused
+// when it refuses the key, another error when it could not be asked. A key
+// it accepts is asked with again, even one it refused before.
 func (s *Service) CheckKey(ctx context.Context, database, key string) error {
 	base := publicURLs[database]
 	for _, source := range s.sources {
@@ -904,6 +1340,10 @@ func (s *Service) CheckKey(ctx context.Context, database, key string) error {
 		_, err = s.getPublicMetaDB(ctx, base+"/api/external/skips?media_type=movie&perPage=1&tmdb_id=550", key, &body)
 	case TheIntroDB:
 		err = s.checkTheIntroDBKey(ctx, base, key)
+	case AnimeSkip:
+		// The types of timestamps, a short answer that takes a client ID.
+		var body json.RawMessage
+		err = s.animeSkipQuery(ctx, base, key, `{ allTimestampTypes { id } }`, map[string]any{}, &body)
 	default:
 		return fmt.Errorf("%s takes no key", database)
 	}
@@ -1000,11 +1440,17 @@ func (s *Service) get(ctx context.Context, target, key string, body any) (found 
 	if err != nil {
 		return false, err
 	}
-	request.Header.Set("User-Agent", s.userAgent)
-	request.Header.Set("Accept", "application/json")
 	if key != "" {
 		request.Header.Set("Authorization", "Bearer "+key)
 	}
+	return s.do(request, body, maxAnswer)
+}
+
+// do sends request, and reads the JSON answer into body, as get does, up to
+// limit bytes.
+func (s *Service) do(request *http.Request, body any, limit int64) (found bool, err error) {
+	request.Header.Set("User-Agent", s.userAgent)
+	request.Header.Set("Accept", "application/json")
 	response, err := s.client.Do(request)
 	if err != nil {
 		return false, err
@@ -1023,7 +1469,7 @@ func (s *Service) get(ctx context.Context, target, key string, body any) (found 
 	case status != http.StatusOK:
 		return false, fmt.Errorf("HTTP %d", status)
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, maxAnswer)).Decode(body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, limit)).Decode(body); err != nil {
 		return false, fmt.Errorf("read the answer: %w", err)
 	}
 	return true, nil

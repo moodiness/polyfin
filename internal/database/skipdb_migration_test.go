@@ -42,7 +42,7 @@ func TestSkipDBMigrationAddsTheFourthDatabase(t *testing.T) {
 			if _, err := pool.Exec(ctx, "UPDATE settings SET segment_order = $1, segment_sources_off = $2", tc.order, tc.off); err != nil {
 				t.Fatal(err)
 			}
-			if err := migrate(ctx, pool, migrations); err != nil {
+			if err := migrate(ctx, pool, migrations[:at+1]); err != nil {
 				t.Fatal(err)
 			}
 			var order, off string

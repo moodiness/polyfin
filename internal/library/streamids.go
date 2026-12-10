@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/anime"
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -206,19 +207,7 @@ func (s *Service) streamRequests(ctx context.Context, v view, t target) []stream
 	if movie {
 		contentType = "movie"
 	}
-	ids := t.ids
-	series := t.described
-	if !movie && series == nil && t.holder != nil {
-		// The series' complete description may give identifiers its
-		// listing does not, and lists the episodes absolute numbering
-		// counts.
-		if meta, _, ok := s.describedMeta(ctx, v, *t.holder, false, inDatabase); ok {
-			series = &meta
-		}
-	}
-	if series != nil {
-		ids = withMissing(ids, s.providerIDs(itemID(titleKey(KindSeries, series.ID)), *series))
-	}
+	ids, series := s.describedIDs(ctx, v, t)
 	var requests []streamRequest
 	add := func(id string) {
 		request := streamRequest{contentType, id}
@@ -283,6 +272,96 @@ func (s *Service) streamRequests(ctx context.Context, v view, t target) []stream
 		}
 	}
 	return requests
+}
+
+// describedIDs are the identifiers of t, a movie or an episode, with those
+// of its series' complete description, and that description, nil when
+// unknown: it lists the episodes absolute numbering counts.
+func (s *Service) describedIDs(ctx context.Context, v view, t target) (map[string]string, *stremio.Meta) {
+	ids := t.ids
+	series := t.described
+	if t.kind == KindEpisode && series == nil && t.holder != nil {
+		// The series' complete description may give identifiers its
+		// listing does not, and lists the episodes absolute numbering
+		// counts.
+		if meta, _, ok := s.describedMeta(ctx, v, *t.holder, false, inDatabase); ok {
+			series = &meta
+		}
+	}
+	if series != nil {
+		ids = withMissing(ids, s.providerIDs(itemID(titleKey(KindSeries, series.ID)), *series))
+	}
+	return ids, series
+}
+
+// AnimeTitle is the anime entry a movie or an episode is part of: the
+// entry's identifiers, the episode's number in it, 0 for a movie, and the
+// episode's season and number on TVDB as the anime mapping places it, 0
+// when unknown.
+type AnimeTitle struct {
+	Entry                            anime.IDs
+	Episode, TVDBSeason, TVDBEpisode int
+}
+
+// MaybeAnime reports, from the anime mapping in memory alone, whether the
+// movie or the episode named stremioID, with ids, its own or its series'
+// providers' identifiers (Imdb, Tmdb, Tvdb), may be an anime: whether an
+// anime addon names it, or the mapping knows one of those identifiers.
+// AnimeEntry, which reads the title again, is worth asking only then.
+func (s *Service) MaybeAnime(stremioID string, ids map[string]string) bool {
+	if s.anime == nil {
+		return false
+	}
+	if _, _, _, ok := anime.StremioID(stremioID); ok {
+		return true
+	}
+	knows := func(source anime.Source, id string) bool { return id != "" && len(s.anime.IDs(source, id)) > 0 }
+	return knows(anime.IMDb, ids["Imdb"]) || knows(anime.TMDBMovie, ids["Tmdb"]) || knows(anime.TMDBShow, ids["Tmdb"]) ||
+		knows(anime.TVDB, ids["Tvdb"])
+}
+
+// AnimeEntry finds the anime entry of the movie or the episode id that the
+// user sees, as its streams are asked of anime addons (see
+// streamRequests): the entry its own identifier names when an anime addon
+// lists it, else the one the anime mapping gives for its IMDb or TMDB
+// identifier, or, for an episode, for its TVDB season and number. It
+// reports false unless one entry alone matches, and for other titles.
+func (s *Service) AnimeEntry(ctx context.Context, user accounts.User, id accounts.ID) (AnimeTitle, bool) {
+	if s.anime == nil {
+		return AnimeTitle{}, false
+	}
+	t, v, err := s.target(ctx, user, id)
+	if err != nil || t.kind != KindMovie && t.kind != KindEpisode || strings.HasPrefix(t.id, PlainIDPrefix) || strings.HasPrefix(t.id, VideoIDPrefix) {
+		return AnimeTitle{}, false
+	}
+	if source, entry, number, ok := anime.StremioID(t.id); ok {
+		found := s.anime.IDs(source, strconv.Itoa(entry))
+		if len(found) != 1 || t.kind == KindEpisode && number <= 0 {
+			return AnimeTitle{}, false
+		}
+		if t.kind == KindMovie {
+			return AnimeTitle{Entry: found[0]}, true
+		}
+		title := AnimeTitle{Entry: found[0], Episode: number}
+		if mapped, known := s.anime.Title(source, entry, false, number, false); known && !mapped.Movie && !mapped.Absolute {
+			title.TVDBSeason, title.TVDBEpisode = mapped.Season, mapped.Number
+		}
+		return title, true
+	}
+	if t.kind == KindEpisode && (t.season < 0 || t.episode <= 0) {
+		return AnimeTitle{}, false
+	}
+	ids, series := s.describedIDs(ctx, v, t)
+	found, number, ok := s.animeEntry(t, ids["Imdb"], ids["Tmdb"], ids["Tvdb"], series)
+	if !ok {
+		return AnimeTitle{}, false
+	}
+	title := AnimeTitle{Entry: found, Episode: number}
+	if t.kind == KindEpisode {
+		// The entry was found by the episode's TVDB season and number.
+		title.TVDBSeason, title.TVDBEpisode = t.season, t.episode
+	}
+	return title, true
 }
 
 // animeEntry finds the anime entry of a movie or an episode named by IMDb

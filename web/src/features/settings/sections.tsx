@@ -816,6 +816,11 @@ function Content({ form, update, error, number, range, limits, saved, minMax }: 
                 ? form.publicMetaDbKeySet
                 : form.publicMetaDbKey.trim() !== ''
             }
+            animeSkipKey={
+              form.animeSkipKey === undefined
+                ? form.animeSkipKeySet
+                : form.animeSkipKey.trim() !== ''
+            }
             onChange={(segmentOrder, segmentSourcesOff) =>
               update({ segmentOrder, segmentSourcesOff })
             }
@@ -843,6 +848,17 @@ function Content({ form, update, error, number, range, limits, saved, minMax }: 
           onValue={(theIntroDbKey) => update({ theIntroDbKey })}
           error={error('theintrodb-key')}
           reveal={() => revealServerSecret('theIntroDbKey')}
+        />
+        <SettingRow
+          kind="secret"
+          anchor="animeskip-client-id"
+          label={s.animeSkipKey}
+          help={s.animeSkipKeyHelp}
+          saved={form.animeSkipKeySet}
+          value={form.animeSkipKey}
+          onValue={(animeSkipKey) => update({ animeSkipKey })}
+          error={error('animeskip-client-id')}
+          reveal={() => revealServerSecret('animeSkipKey')}
         />
         <SettingRow
           kind="switch"

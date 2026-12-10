@@ -355,6 +355,10 @@ const common: typeof en = {
       'TheIntroDB n’a pas accepté cette clé. Copiez-la de nouveau depuis votre compte TheIntroDB. Rien n’a été enregistré.',
     theintrodb_unreachable:
       'TheIntroDB n’a pas pu être joint pour vérifier la clé, ou limite les demandes pour le moment. Rien n’a été enregistré\u202f: réessayez plus tard.',
+    invalid_animeskip_client_id:
+      'Anime Skip n’a pas accepté cet identifiant client. Copiez-le de nouveau depuis les paramètres de votre compte Anime Skip. Rien n’a été enregistré.',
+    animeskip_unreachable:
+      'Anime Skip n’a pas pu être joint pour vérifier l’identifiant client, ou limite les demandes pour le moment. Rien n’a été enregistré\u202f: réessayez plus tard.',
     invalid_mdblist_ratings_key:
       'MDBList n’a pas accepté cette clé. Copiez-la de nouveau depuis votre compte MDBList. Rien n’a été enregistré.',
     mdblist_unreachable:

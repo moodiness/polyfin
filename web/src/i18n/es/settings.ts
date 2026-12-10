@@ -970,11 +970,15 @@ const settings: typeof en = {
     theIntroDbKey: 'Clave de TheIntroDB (opcional)',
     theIntroDbKeyHelp:
       'Aumenta el límite diario de TheIntroDB e incluye sus propias aportaciones. La lectura funciona sin ella.',
+    animeSkipKey: 'ID de cliente de Anime Skip',
+    animeSkipKeyHelp:
+      'Añade Anime Skip como fuente de marcas para omitir en el anime. Cree un ID de cliente en anime-skip.com, en los ajustes de su cuenta, en API clients.',
     segmentSources: {
       label: 'Fuentes de marcas para omitir',
-      help: 'Para cada tipo de fragmento (introducción, resumen, créditos, avance), prevalece la primera fuente activada de esta lista que lo tenga; las siguientes completan lo que falte. Las fuentes desactivadas nunca se consultan.',
+      help: 'Para cada tipo de fragmento (introducción, resumen, créditos, avance), prevalece la primera fuente activada de esta lista que lo tenga; las siguientes completan lo que falte. Las fuentes desactivadas nunca se consultan. AniSkip y Anime Skip solo responden para el anime.',
       turnOn: (name: string) => `Consultar ${name}`,
       needsKey: 'Requiere una clave',
+      notAskedWithoutClientId: 'No se consulta sin ID de cliente',
     },
     audioIntros: 'Detectar introducciones y créditos en el audio de los episodios locales',
     audioIntrosHelp:

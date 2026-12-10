@@ -329,6 +329,7 @@ func SettingsBounds() map[string]SettingBounds {
 		"skipButtons":           is(d.SkipButtons),
 		"publicMetaDbKey":       text(MaxSegmentKeyBytes, d.PublicMetaDBKey),
 		"theIntroDbKey":         text(MaxSegmentKeyBytes, d.TheIntroDBKey),
+		"animeSkipKey":          text(MaxSegmentKeyBytes, d.AnimeSkipKey),
 		"segmentOrder":          choice(d.SegmentOrder, anys(SegmentSources)),
 		"segmentSourcesOff":     choice(d.SegmentSourcesOff, anys(SegmentSources)),
 		"audioIntros":           is(d.AudioIntros),

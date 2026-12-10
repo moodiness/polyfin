@@ -607,6 +607,7 @@ var phrases = map[string]i18n.Text{
 	"secretRevealed":           {"%s revealed %s", "%s a affiché %s", "%s hat %s angezeigt", "%s ha mostrado %s", "%s ha mostrato %s", "%s exibiu %s"},
 	"secret.publicMetaDbKey":   {"the PublicMetaDB key", "la clé PublicMetaDB", "den PublicMetaDB-Schlüssel", "la clave de PublicMetaDB", "la chiave PublicMetaDB", "a chave do PublicMetaDB"},
 	"secret.theIntroDbKey":     {"the TheIntroDB key", "la clé TheIntroDB", "den TheIntroDB-Schlüssel", "la clave de TheIntroDB", "la chiave TheIntroDB", "a chave do TheIntroDB"},
+	"secret.animeSkipKey":      {"the Anime Skip client ID", "l’identifiant client Anime Skip", "die Anime-Skip-Client-ID", "el ID de cliente de Anime Skip", "l’ID client di Anime Skip", "o ID de cliente do Anime Skip"},
 	"secret.mdblistRatingsKey": {"the MDBList API key for ratings", "la clé d’API MDBList des notes", "den MDBList-API-Schlüssel für Bewertungen", "la clave API de MDBList para las valoraciones", "la chiave API MDBList per i voti", "a chave da API do MDBList para avaliações"},
 	"secret.tmdbKey":           {"the TMDB key", "la clé TMDB", "den TMDB-Schlüssel", "la clave de TMDB", "la chiave TMDB", "a chave do TMDB"},
 	"secret.traktClientSecret": {"the Trakt client secret", "le client secret Trakt", "das Trakt-Client-Secret", "el secreto de cliente de Trakt", "il client secret di Trakt", "o segredo do cliente do Trakt"},

@@ -691,6 +691,7 @@ const system = {
       secretNames: {
         publicMetaDbKey: 'PublicMetaDB key',
         theIntroDbKey: 'TheIntroDB key',
+        animeSkipKey: 'Anime Skip client ID',
         mdblistRatingsKey: 'MDBList API key for ratings',
         tmdbKey: 'TMDB API key',
         traktClientSecret: 'Trakt client secret',

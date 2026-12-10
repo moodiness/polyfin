@@ -216,6 +216,7 @@ func TestSegmentDatabasesKeepTheOrderOfPreference(t *testing.T) {
 		"PublicMetaDB,introdb,publicmetadb": {"publicmetadb", "introdb"},
 		"introdb,introdb":                   {"introdb"},
 		"SkipDB,theintrodb":                 {"skipdb", "theintrodb"},
+		"AnimeSkip, aniskip,skipdb":         {"animeskip", "aniskip", "skipdb"},
 	} {
 		cfg, err := Load(with(map[string]string{"POLYFIN_SEGMENTS": text}))
 		if err != nil || !slices.Equal(cfg.Environment.Segments, want) {

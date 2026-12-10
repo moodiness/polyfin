@@ -462,7 +462,7 @@ Fields that hold a key or a secret hide it. While you type one, an eye button (*
 
 | Where | Who | Keys that can be shown |
 |---|---|---|
-| **Settings** | Administrators | The server's **PublicMetaDB key**, **TheIntroDB key**, **Trakt client secret**, **Last.fm shared secret** and **Metrics token** |
+| **Settings** | Administrators | The server's **PublicMetaDB key**, **TheIntroDB key**, **Anime Skip client ID**, **Trakt client secret**, **Last.fm shared secret** and **Metrics token** |
 | **My account › Tracking** | Each user, their own | MDBList and PublicMetaDB API keys, and the **ListenBrainz user token** |
 
 Trakt, Simkl and Last.fm hold tokens or session keys rather than keys, which are never shown.

@@ -327,6 +327,10 @@ const common = {
       'TheIntroDB did not accept this key. Copy it again from your TheIntroDB account. Nothing was saved.',
     theintrodb_unreachable:
       'TheIntroDB could not be reached to check the key, or limits requests for now. Nothing was saved: try again later.',
+    invalid_animeskip_client_id:
+      'Anime Skip did not accept this client ID. Copy it again from your Anime Skip account settings. Nothing was saved.',
+    animeskip_unreachable:
+      'Anime Skip could not be reached to check the client ID, or limits requests for now. Nothing was saved: try again later.',
     invalid_mdblist_ratings_key:
       'MDBList did not accept this key. Copy it again from your MDBList account. Nothing was saved.',
     mdblist_unreachable:

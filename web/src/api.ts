@@ -395,7 +395,8 @@ export type QuickConnectRequest = {
 }
 
 /** The skip marker sources, by the names the server gives them. */
-export type SegmentSource = 'theintrodb' | 'introdb' | 'publicmetadb' | 'skipdb'
+export type SegmentSource =
+  'aniskip' | 'animeskip' | 'theintrodb' | 'introdb' | 'publicmetadb' | 'skipdb'
 
 /** What the server accepts for a setting, and its default. */
 export type SettingBounds = {
@@ -506,7 +507,11 @@ export type Settings = {
   theIntroDbKeySet: boolean
   /** Sent only to change the key: a new key, checked before it is saved, or "" to remove it. */
   theIntroDbKey?: string
-  /** The order of preference of the skip marker sources, all four. */
+  /** Whether an Anime Skip client ID is saved; without one, Anime Skip is not asked. */
+  animeSkipKeySet: boolean
+  /** Sent only to change the client ID: a new one, checked before it is saved, or "" to remove it. */
+  animeSkipKey?: string
+  /** The order of preference of the skip marker sources, all six. */
   segmentOrder: SegmentSource[]
   /** The skip marker sources never asked, wherever they are in the order. */
   segmentSourcesOff: SegmentSource[]
@@ -5097,6 +5102,7 @@ export const saveSettings = (settings: Settings) =>
 export type ServerSecretName =
   | 'publicMetaDbKey'
   | 'theIntroDbKey'
+  | 'animeSkipKey'
   | 'mdblistRatingsKey'
   | 'tmdbKey'
   | 'traktClientSecret'

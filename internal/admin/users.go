@@ -618,6 +618,10 @@ type settingsJSON struct {
 	// optional key.
 	TheIntroDBKeySet bool    `json:"theIntroDbKeySet"`
 	TheIntroDBKey    *string `json:"theIntroDbKey,omitempty"`
+	// AnimeSkipKeySet and AnimeSkipKey are the same for the client
+	// ID Anime Skip is asked with, without which it is not asked.
+	AnimeSkipKeySet bool    `json:"animeSkipKeySet"`
+	AnimeSkipKey    *string `json:"animeSkipKey,omitempty"`
 	// SegmentOrder is the order of preference of the segment databases,
 	// every one of them once, and SegmentSourcesOff those never asked. A
 	// PUT leaving either out keeps it; an empty order, which older pages
@@ -1072,6 +1076,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		SkipButtons:           &settings.SkipButtons,
 		PublicMetaDBKeySet:    settings.PublicMetaDBKey != "",
 		TheIntroDBKeySet:      settings.TheIntroDBKey != "",
+		AnimeSkipKeySet:       settings.AnimeSkipKey != "",
 		SegmentOrder:          settings.SegmentOrder,
 		SegmentSourcesOff:     &settings.SegmentSourcesOff,
 		AudioIntros:           &settings.AudioIntros,
@@ -1988,6 +1993,10 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	animeSkipKey, ok := h.segmentKey(w, r, mediasegments.AnimeSkip, body.AnimeSkipKey, current.AnimeSkipKey)
+	if !ok {
+		return
+	}
 	ratingsKey, ok := h.ratingsKey(w, r, body.MDBListRatingsKey, current.MDBListRatingsKey)
 	if !ok {
 		return
@@ -2032,6 +2041,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		SkipButtons:           valueOr(body.SkipButtons, current.SkipButtons),
 		PublicMetaDBKey:       publicMetaDBKey,
 		TheIntroDBKey:         theIntroDBKey,
+		AnimeSkipKey:          animeSkipKey,
 		SegmentOrder:          segmentOrder,
 		SegmentSourcesOff:     valueOr(body.SegmentSourcesOff, current.SegmentSourcesOff),
 		AudioIntros:           valueOr(body.AudioIntros, current.AudioIntros),
@@ -2370,6 +2380,7 @@ func (h *handler) unwritableFolder(next, current accounts.Settings) string {
 var segmentKeyErrors = map[string][2]string{
 	mediasegments.PublicMetaDB: {"invalid_publicmetadb_key", "publicmetadb_unreachable"},
 	mediasegments.TheIntroDB:   {"invalid_theintrodb_key", "theintrodb_unreachable"},
+	mediasegments.AnimeSkip:    {"invalid_animeskip_client_id", "animeskip_unreachable"},
 }
 
 // segmentKey is the key of a segment database a settings PUT saves: the
