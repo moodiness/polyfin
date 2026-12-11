@@ -1126,8 +1126,11 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	defer notifier.Close()
 	adminOptions.Notifications = notifier
 	// The movies and episodes scans of local folders and shares find new
-	// are told to the server's Jellyfin targets.
-	folders.UseAdded(notifier.LocalTitlesAdded)
+	// are told to the server's Jellyfin targets, and in the server events.
+	folders.UseAdded(func(items []accounts.ID) {
+		notifier.LocalTitlesAdded(items)
+		jellyfinAPI.LocalTitlesAdded(items)
+	})
 	registerSummaryTasks(registry, notifier)
 	// Each scheduled task's run that ends is told as task_completed.
 	registry.OnEnded(notifier.TaskEnded)

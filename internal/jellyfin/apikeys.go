@@ -59,6 +59,10 @@ func (h *Handler) administrationRoutes(rt *router) {
 	administrator(http.MethodGet, "/System/Logs", h.logFiles)
 	administrator(http.MethodGet, "/System/Logs/Log", h.logFile)
 	signedIn(http.MethodPost, "/ClientLog/Document", h.clientLog)
+	// The server events, at the address of the plugin that streams them
+	// from Jellyfin (see serverevents.go): every user's playback, kept to
+	// administrators and API keys.
+	administrator(http.MethodGet, serverEventsPath, h.serverEventStream)
 
 	signedIn(http.MethodGet, "/System/Configuration", h.serverConfiguration)
 	administrator(http.MethodPost, "/System/Configuration", h.updateServerConfiguration)

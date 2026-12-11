@@ -373,6 +373,9 @@ type Store struct {
 	// guards them.
 	signOutsMu sync.Mutex
 	signOuts   []func(SignOut)
+	// deviceSignIns are told of each device signed in (see
+	// OnDeviceSignIn), guarded by signOutsMu.
+	deviceSignIns []func(Device)
 	// backOnline is told of each device back online (see OnBackOnline);
 	// backs holds those found back that no served request told yet.
 	backOnline atomic.Pointer[func(User, Device)]

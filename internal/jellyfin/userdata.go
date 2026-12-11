@@ -647,7 +647,11 @@ var savedReasons = map[playbackEvent]string{
 // but for a podcast's episode, which is no listen.
 // playing is what the device was known to play before the report.
 // Every report, channels' too, goes to the playbacks Polyfin follows.
-func (h *Handler) track(ctx context.Context, user accounts.User, device accounts.Device, event playbackEvent, state playback.PlayState, positionKnown bool, playing playback.NowPlaying) {
+// It returns the item played, found false when there is none, and for a
+// stop whether it completed the item, as Jellyfin's PlayedToCompletion:
+// it marked the item played.
+func (h *Handler) track(ctx context.Context, user accounts.User, device accounts.Device, event playbackEvent, state playback.PlayState, positionKnown bool,
+	playing playback.NowPlaying) (item library.Item, completed, found bool) {
 	deviceID := device.ID
 	id, mediaSource := state.Item, state.MediaSourceID
 	if id == (accounts.ID{}) {
@@ -657,21 +661,21 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 		mediaSource = playing.MediaSourceID
 	}
 	if id == (accounts.ID{}) {
-		return
+		return library.Item{}, false, false
 	}
 	item, err := h.played(ctx, user, id)
 	if err != nil {
 		if !errors.Is(err, library.ErrNotFound) {
 			h.Logger.Warn("A playback report could not be recorded", "error", err)
 		}
-		return
+		return library.Item{}, false, false
 	}
 	// A pre-roll keeps no user data, no history nor statistics, and has no
 	// place in the activity log, which the playbacks Polyfin follows write;
 	// nothing is read from its stream (see prerolls.go). Its session still
 	// shows it playing.
 	if item.Kind == library.KindPreroll {
-		return
+		return item, false, true
 	}
 	starts := event == playbackStarted || playing.Item != id
 	// A song's length tells whether it played long enough to be listened
@@ -685,7 +689,7 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 	// Channels, and videos that play live, have no user data; nothing is
 	// read from their streams for thumbnails or speech.
 	if item.Kind == library.KindChannel || h.reportedLive(ctx, user, item, mediaSource) {
-		return
+		return item, false, true
 	}
 	// The tracks a report says play may be the user's choice, when they
 	// changed since the last report of the device.
@@ -729,24 +733,29 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 	// A song's plays are its listens, which Listened counts as it stops.
 	if !listenedTo(item) {
 		saved, err := h.UserData.Change(ctx, user.ID, []userdata.Item{stored(item)}, func(d *userdata.Data) {
+			completed = false
 			switch {
 			case event == playbackStarted:
 				// Podcasts' episodes and theme songs keep no resume point;
 				// videos and audiobooks do.
 				d.Start(now, !song(item.Kind))
 			case positionKnown && song(item.Kind):
-				d.Reached(d.ReachSong(state.Position, runtime, thresholds), now)
+				completed = d.ReachSong(state.Position, runtime, thresholds)
+				d.Reached(completed, now)
 			case positionKnown && item.Kind == library.KindAudiobook:
-				d.Reached(d.ReachAudiobook(state.Position, runtime), now)
+				completed = d.ReachAudiobook(state.Position, runtime)
+				d.Reached(completed, now)
 			case positionKnown:
-				d.Reached(d.ReachCredits(state.Position, runtime, credits, thresholds), now)
+				completed = d.ReachCredits(state.Position, runtime, credits, thresholds)
+				d.Reached(completed, now)
 			case event == playbackStopped:
 				d.Finish(now)
+				completed = true
 			}
 		})
 		if err != nil {
 			h.Logger.Warn("A playback report could not be recorded", "error", err)
-			return
+			return item, false, true
 		}
 		// Like Jellyfin, apps are not told of every position a player
 		// reports: starts and stops are enough for what they show.
@@ -754,6 +763,11 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 			h.userDataChanged(user, []library.Item{item})
 		}
 		h.userDataSaved(user, []library.Item{item}, saved, savedReasons[event])
+	} else if event == playbackStopped {
+		// A song's stop completes it as it would its user data (see
+		// userdata.Data.ReachSong); its listen is counted apart.
+		var listened userdata.Data
+		completed = !positionKnown || listened.ReachSong(state.Position, runtime, thresholds)
 	}
 	if h.Trackers != nil && (item.Kind == library.KindMovie || item.Kind == library.KindEpisode) {
 		h.Trackers.Playback(user.ID, trackers.Playback{
@@ -789,6 +803,7 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 			})
 		}
 	}
+	return item, completed, true
 }
 
 // playedRuntime is the runtime of the version a report names, as analyzed,

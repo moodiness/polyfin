@@ -93,7 +93,7 @@ func (h *Handler) record(r *http.Request, event playbackEvent, state playback.Pl
 
 // recorded follows a playback report the device's session took, before
 // being what the session held before it: the playbacks the device left,
-// its torrents, and the user's data.
+// its torrents, the user's data, and the server events.
 func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playback.PlayState, positionKnown bool, before playback.NowPlaying, had bool) {
 	c := callerFrom(ctx)
 	if event == playbackStopped {
@@ -113,11 +113,16 @@ func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playb
 	}
 	current, switched := h.leaveTitle(c.Device.ID, event, session)
 	h.followTorrents(c.Device.ID, c.User.ID, event, current, switched, had)
+	var item library.Item
+	var completed, found bool
 	if event == playbackStopped && state.Failed {
-		h.failedStop(ctx, c.User, c.Device, state, positionKnown, before)
-		return
+		item, found = h.failedStop(ctx, c.User, c.Device, state, positionKnown, before)
+	} else {
+		item, completed, found = h.track(ctx, c.User, c.Device, event, state, positionKnown, before)
 	}
-	h.track(ctx, c.User, c.Device, event, state, positionKnown, before)
+	if found {
+		h.publishPlayback(c, event, state, positionKnown, item, completed)
+	}
 }
 
 // failedStop follows a stop the app reports as failed. As with Jellyfin,
@@ -125,22 +130,26 @@ func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playb
 // it was, but for a song that played long enough before it failed: the
 // playbacks Polyfin follows, which learn that it stopped, record it in
 // the activity log and count it a listen (see Listened). playing is what
-// the device was known to play before.
+// the device was known to play before. It returns the item played, found
+// false when there is none.
 func (h *Handler) failedStop(ctx context.Context, user accounts.User, device accounts.Device, state playback.PlayState, positionKnown bool,
-	playing playback.NowPlaying) {
+	playing playback.NowPlaying) (item library.Item, found bool) {
 	id := state.Item
 	if id == (accounts.ID{}) {
 		id = playing.Item
 	}
 	if id == (accounts.ID{}) {
-		return
+		return library.Item{}, false
 	}
 	item, err := h.played(ctx, user, id)
-	// A pre-roll's play is followed nowhere (see prerolls.go).
-	if err != nil || item.Kind == library.KindPreroll {
-		return
+	if err != nil {
+		return library.Item{}, false
 	}
-	h.followPlayback(user, device, playbackStopped, state, positionKnown, playing, item, item.Runtime)
+	// A pre-roll's play is followed nowhere (see prerolls.go).
+	if item.Kind != library.KindPreroll {
+		h.followPlayback(user, device, playbackStopped, state, positionKnown, playing, item, item.Runtime)
+	}
+	return item, true
 }
 
 // sessionWindow is how recently a device must have been active to count as

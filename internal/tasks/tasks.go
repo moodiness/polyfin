@@ -132,6 +132,18 @@ func (e Ended) Describe(language string) Info {
 	return describe(e.task, e.id, language)
 }
 
+// Started is a run of a task that starts, as OnStarted tells it.
+type Started struct {
+	Start time.Time
+	task  Task
+	id    string
+}
+
+// Describe is the task of the run, in language, as Ended's.
+func (s Started) Describe(language string) Info {
+	return describe(s.task, s.id, language)
+}
+
 // Info is what the registry tells of a task, in one language.
 type Info struct {
 	ID          string
@@ -185,16 +197,26 @@ type Registry struct {
 	// schedule looks at it at least.
 	now   func() time.Time
 	check time.Duration
-	// ended is called with each run that ends, nil until OnEnded.
-	ended func(Ended)
+	// started and ended are called with each run that starts and ends
+	// (see OnStarted and OnEnded).
+	started []func(Started)
+	ended   []func(Ended)
 }
 
-// OnEnded calls fn with each run that ends from now on, once its result
-// is kept, in the run's goroutine.
+// OnStarted adds fn to those called with each run that starts from now
+// on, in the run's goroutine, before the task runs.
+func (r *Registry) OnStarted(fn func(Started)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.started = append(r.started, fn)
+}
+
+// OnEnded adds fn to those called with each run that ends from now on,
+// once its result is kept, in the run's goroutine.
 func (r *Registry) OnEnded(fn func(Ended)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.ended = fn
+	r.ended = append(r.ended, fn)
 }
 
 type entry struct {
@@ -427,8 +449,11 @@ func (r *Registry) start(e *entry, byHand bool, limit time.Duration) {
 		ctx, cancel = limited, func() { cancelLimit(); cancelRun() }
 	}
 	e.state, e.cancel = Running, cancel
-	started := r.now()
+	started, told := r.now(), slices.Clone(r.started)
 	go func() {
+		for _, fn := range told {
+			fn(Started{Start: started, task: e.Task, id: e.id})
+		}
 		err := e.Run(ctx)
 		result := Result{Start: started, End: r.now(), Status: Completed}
 		switch {
@@ -443,7 +468,7 @@ func (r *Registry) start(e *entry, byHand bool, limit time.Duration) {
 		cancel()
 		r.mu.Lock()
 		e.state, e.cancel, e.last = Idle, nil, &result
-		store, ended := r.store, r.ended
+		store, ended := r.store, slices.Clone(r.ended)
 		r.mu.Unlock()
 		if store != nil {
 			saveCtx, done := context.WithTimeout(context.WithoutCancel(r.ctx), 10*time.Second)
@@ -452,8 +477,8 @@ func (r *Registry) start(e *entry, byHand bool, limit time.Duration) {
 				r.logger.Warn("A task's last run could not be saved", "task", e.Key, "error", err)
 			}
 		}
-		if ended != nil {
-			ended(Ended{Result: result, task: e.Task, id: e.id})
+		for _, fn := range ended {
+			fn(Ended{Result: result, task: e.Task, id: e.id})
 		}
 	}()
 }
