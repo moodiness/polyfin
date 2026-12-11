@@ -371,6 +371,8 @@ type Handler struct {
 	// quickConnectRefusals logs why Quick Connect sign-ins and polls were
 	// refused.
 	quickConnectRefusals *quickConnectRefusals
+	// events are the server events' streams (see serverevents.go).
+	events *serverEvents
 }
 
 // New returns the Jellyfin API handler.
@@ -431,6 +433,7 @@ func New(options Options) *Handler {
 	h.nameBuilds = newNameBuilds()
 	h.foldedNames = cache.New[string, string](foldedNamesKept, time.Hour)
 	h.requests.ended = time.Now()
+	h.events = newServerEvents(func() time.Time { return h.now() }, options.Logger)
 	h.syncPlay = newSyncPlay(h.canPlay, h.writeSyncPlay, h.syncPlayConnected, func() time.Time { return h.now() }, options.Logger)
 	h.syncPlay.ended = h.groupEnded
 	h.quickConnectRefusals = newQuickConnectRefusals(options.Logger, func() time.Time { return h.now() })
@@ -461,10 +464,21 @@ func New(options Options) *Handler {
 	})
 	options.Accounts.OnSignOut(h.signedOut)
 	// The activity log records sign-outs once their sessions ended above,
-	// and apps back online.
+	// and apps back online; the server events tell both, and sign-ins.
 	if options.Activity != nil {
 		options.Accounts.OnSignOut(options.Activity.SignedOut)
-		options.Accounts.OnBackOnline(options.Activity.BackOnline)
+	}
+	options.Accounts.OnSignOut(h.sessionsEnded)
+	options.Accounts.OnDeviceSignIn(h.sessionStarted)
+	options.Accounts.OnBackOnline(func(user accounts.User, device accounts.Device) {
+		if options.Activity != nil {
+			options.Activity.BackOnline(user, device)
+		}
+		h.sessionStarted(device)
+	})
+	if options.Tasks != nil {
+		options.Tasks.OnStarted(h.taskStarted)
+		options.Tasks.OnEnded(h.taskEnded)
 	}
 	// What a user approved in Quick Connect ends with their devices when
 	// their account is signed out everywhere.

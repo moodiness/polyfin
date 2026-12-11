@@ -170,16 +170,21 @@ func (h *Handler) convertedDownload(w http.ResponseWriter, r *http.Request, exte
 	// From here the download counts by itself (see downloadPlays), not as
 	// the place its request took for its play session's device.
 	h.leavePlace(w)
-	done := h.downloads.add(&downloadPlay{session: remux.Session, user: req.user.ID, device: device,
-		item: req.item.ID, version: remux.Version.ID, method: method, started: h.now()})
+	play := &downloadPlay{session: remux.Session, user: req.user.ID, device: device,
+		item: req.item.ID, version: remux.Version.ID, method: method, started: h.now()}
+	done := h.downloads.add(play)
 	defer done()
+	// The server events tell it as it starts and ends, with what was sent.
+	out := &countedWriter{w: w}
+	described := context.WithoutCancel(r.Context())
+	h.publishDownload(described, "started", play, remux, extension, nil)
+	defer func() { h.publishDownload(described, "ended", play, remux, extension, new(out.n)) }()
 	// It ends once its play session no longer stands for its user, which
 	// remuxOf accepted (see endWithAccess).
 	asked := r.Context()
 	grant, _ := h.Playback.Signer().Verify(query(r, "playSessionId"))
 	r, cancel := h.endWithAccess(w, r, req.user.ID, grant)
 	defer cancel()
-	out := &countedWriter{w: w}
 	err := h.Playback.Progressive(r.Context(), remux, start, out)
 	if err != nil && r.Context().Err() != nil && asked.Err() == nil {
 		// Its access ended (see endWithAccess): the connection is closed

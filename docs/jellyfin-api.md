@@ -1517,6 +1517,62 @@ The web player's dashboard and other Jellyfin apps reach the server's administra
 - Writes Jellyfin would perform answer 403: saving plugin repositories, and the wizard's configuration, remote access and first user. Change server settings through `/System/Configuration` instead.
 - `/Environment/ValidatePath` answers 404 for every path.
 
+### Server events in the Jellyfin API
+
+`GET /api/sse/events` streams what happens on the server as [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html), in the wire format of the [Media Server SSE plugin](https://github.com/Tracearr/Media-Server-SSE) for Jellyfin, at its address: tools written for the plugin, such as Tracearr, read Polyfin's without one (see [Tracearr](metrics-and-api-keys.md#tracearr)).
+
+- **Who opens it:** an administrator's access token or an API key, in the `Authorization` header, as on the rest of the API. A member gets 403, a request without a valid token 401. `X-Emby-Token` counts with legacy authorization only; `ApiKey` and `api_key` in the address never do (see [Tokens in addresses](#tokens-in-addresses)).
+- **Under `/jellyfin`:** the stream answers there as at the root. Silo's API, under `/api/v2/`, is apart.
+- **The answer:** `Content-Type: text/event-stream`, `Cache-Control: no-cache` and `X-Accel-Buffering: no`, which keeps nginx from holding it back. Each event is sent at once.
+- **Each event:** a named event whose data is one line of JSON. A field Polyfin does not know is left out, never `null`. A client skips the events it does not know, as more may come.
+- **How long it lasts:** until the client closes it, it falls behind, or Polyfin stops. Polyfin's own write time limit, if any, applies to each event rather than to the stream.
+- **Falling behind:** each stream keeps 512 events waiting at most, as the plugin's. A client that reads too slowly to keep up has its stream closed, and opens it again to read the server's state anew.
+
+| Event | When | Data |
+|---|---|---|
+| `hello` | First, on every stream | `version`, Polyfin's release in dotted numbers, such as `0.114.0`, or `0.0.0.0` for a build without one; `server`, `jellyfin` |
+| `ping` | Every 30 seconds | `{}` |
+| `playing` | A Jellyfin app reports a playback's start | `sessionId`, `itemId`, `userId`, `state` (`playing`), `positionTicks` |
+| `progress` | A progress report while it plays, every report | The same, `state` `playing` |
+| `paused` | A progress report while it is paused | The same, `state` `paused` |
+| `stopped` | A stop the app reports, or Polyfin's stop of a playback whose app reported nothing for 5 minutes | The same, `state` `stopped`, and `playedToCompletion` |
+| `session.start` | A device signs in, or comes back online: unused for an hour, or from another address after a quiet minute | `sessionId`, `userId` |
+| `session.end` | A device is signed out: by its app, its user or an administrator, by the device limit, for being unused, or with its account | `sessionId`, `userId` |
+| `server.stats` | Every 6 seconds while a stream is open | `at`, in Unix seconds; `hostCpuUtilization`, `processCpuUtilization`, `hostMemoryUtilization` and `processMemoryUtilization`, in percent |
+| `task.started` | A scheduled task's run starts | `taskId`, `taskName`, `taskCategory`, as `/ScheduledTasks` names them |
+| `task.completed` | It ends | `state` (`Completed`, `Failed` or `Cancelled`), `taskId`, `taskName` |
+| `library.item.added` | A scan of a local folder or share finds a movie or an episode new | `itemId` |
+| `download.transcoded` | A [converted download](transcoding.md#converted-downloads) starts, `phase` `started`, and ends, `phase` `ended` | `itemId`, `userId`, `deviceId`, `phase`, `bitrate`, `width`, `height`, `videoCodec`, `audioCodec`, `container`, and on its end `bytesTranscoded` |
+
+An exchange, a movie played then stopped:
+
+```text
+event: hello
+data: {"version":"0.114.0","server":"jellyfin"}
+
+event: playing
+data: {"sessionId":"5f0c2d4e8a1b4c6d9e7f1a2b3c4d5e6f","itemId":"0a1b2c3d4e5f60718293a4b5c6d7e8f9","userId":"11223344556677889900aabbccddeeff","state":"playing","positionTicks":0}
+
+event: stopped
+data: {"sessionId":"5f0c2d4e8a1b4c6d9e7f1a2b3c4d5e6f","itemId":"0a1b2c3d4e5f60718293a4b5c6d7e8f9","userId":"11223344556677889900aabbccddeeff","state":"stopped","positionTicks":54000000000,"playedToCompletion":true}
+```
+
+The fields of each:
+
+- **Playbacks:** `sessionId` is the session's `Id` in `/Sessions`, the device's, and `itemId` the title's `Id`, also for a play of one of its versions. `positionTicks` is the report's, left out when it gives none. `playedToCompletion` tells whether the stop marked the title played, by the server's thresholds or its end credits, as the user's data shows it. A stop without a position is at the last position the playback reported; one that reported none plays the title through, as on Jellyfin. A failed stop, a channel and a video playing live are never completed.
+- **Playbacks left out:** theme songs, theme videos, trailers and pre-rolls, as the plugin leaves theme media out; the reports of an API key, which has no session in `/Sessions`; and the playbacks that are no Jellyfin app's, of DLNA devices, Subsonic and IPTV apps, and guests of share links.
+- **The load:** `processCpuUtilization` is Polyfin's share of all the processors, and `processMemoryUtilization` the memory it holds, of the host's. The host's are read from `/proc`, on Linux only, inside a container too, where `/proc` tells the host's. Elsewhere only `processCpuUtilization` is sent, which Tracearr does not chart: it keeps the samples that carry `processMemoryUtilization`, as with the plugin. The sampling runs only while a stream is open, and its first sample comes 6 seconds after the first stream opened.
+- **Converted downloads:** `deviceId` is the app's `DeviceId`, as `/Sessions` gives it; a download whose device is not known sends none. `bitrate`, `width` and `height` are what the video is converted to, the audio's bitrate counted in, and `videoCodec` and `audioCodec` the codecs converted to: left out for what is copied. `bytesTranscoded` is what was sent.
+
+**Compared with the plugin**
+
+- The plugin's `task.progress` is not sent: Polyfin's tasks tell no progress, and Tracearr reads none.
+- `library.item.removed` is not sent: Polyfin tells no title's removal as it happens.
+- `library.item.downloaded` is not sent. The plugin sends it for Jellyfin's `UserDownloadingContent` activity entries, which Tracearr then reads from the activity log; Polyfin's activity log keeps no such entry.
+- `library.item.added` carries `itemId` alone, without the plugin's `itemType` and `parentId`.
+- `download.transcoded` starts as the download starts, where the plugin waits 20 seconds to tell a download from a playback; it carries no `completionPercentage`.
+- `session.start` comes as a device signs in or comes back online, where Jellyfin starts a session at a device's first request after its start.
+
 ## Web player themes and branding
 
 The web player loads its theme, custom CSS and custom JavaScript through Jellyfin's branding routes and Polyfin's own script.

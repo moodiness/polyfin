@@ -254,7 +254,22 @@ func (s *Store) SignInDevice(ctx context.Context, user ID, info DeviceInfo) (str
 	// The device signs in anew: its sign-in is recorded, not its return.
 	s.backs.forget(device.ID)
 	s.notifySignOut(SignOut{Reason: SignedOutLimit, Devices: signedOut})
+	s.signOutsMu.Lock()
+	told := slices.Clone(s.deviceSignIns)
+	s.signOutsMu.Unlock()
+	for _, f := range told {
+		f(device)
+	}
 	return token, device, nil
+}
+
+// OnDeviceSignIn adds f to those told of each device signed in, once its
+// token works, through any of the Jellyfin apps' sign-ins or the identity
+// provider's. f must not wait.
+func (s *Store) OnDeviceSignIn(f func(Device)) {
+	s.signOutsMu.Lock()
+	defer s.signOutsMu.Unlock()
+	s.deviceSignIns = append(s.deviceSignIns, f)
 }
 
 // DeviceByToken resolves an access token to its device and enabled user, and

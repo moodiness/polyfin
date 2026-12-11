@@ -90,6 +90,28 @@ Keys made before Polyfin recorded who made them show **Made before keys had an o
 
 API details: [API keys](jellyfin-api.md#api-keys-in-the-jellyfin-api).
 
+### Tracearr
+
+[Tracearr](https://docs.tracearr.com/) follows what users watch. Polyfin streams it what happens as it happens, the way the Media Server SSE plugin does for a Jellyfin server, so there is nothing to install:
+
+1. Under **System › API keys**, make a key for Tracearr with **Create a key**.
+2. In Tracearr, add Polyfin as a **Jellyfin** server, with Polyfin's address and that key.
+
+Tracearr finds the stream at once and follows Polyfin in real time, rather than asking it every few seconds. Its server page shows Polyfin's version as the plugin's.
+
+What the stream tells:
+
+- every playback of the Jellyfin apps, as it starts, goes on, pauses and stops;
+- devices signing in, coming back online and being signed out;
+- the processor and memory Polyfin and its host use, every 6 seconds;
+- the scheduled tasks as they start and end;
+- the movies and episodes scans of local folders and shares find new;
+- converted downloads (see [Converted downloads](transcoding.md#converted-downloads)), as they start and end.
+
+The stream holds every user's playback: only an API key or an administrator's sign-in opens it. Reverse proxies pass it on as it comes, without settings of their own.
+
+API details: [Server events](jellyfin-api.md#server-events-in-the-jellyfin-api).
+
 ### Devices
 
 Administrators get Jellyfin's device list, with custom names. Deleting a device signs out every user on it. It also signs out the admin app sessions taken from their web player there (see [Signing in to the admin app](web-client.md#signing-in-to-the-admin-app)).

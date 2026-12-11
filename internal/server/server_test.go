@@ -147,6 +147,24 @@ func TestPathsReachTheirOwner(t *testing.T) {
 	}
 }
 
+// The server events Tracearr reads, at the address of Jellyfin's plugin,
+// are the Jellyfin API's, beside Silo's API under /api/v2/, at the root
+// as under /jellyfin.
+func TestServerEventsReachTheJellyfinAPIBesideSilo(t *testing.T) {
+	t.Parallel()
+	h := New(Options{Database: database{}, AdminAPI: owner("admin api"), Jellyfin: owner("jellyfin"), Silo: owner("silo"),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	for target, want := range map[string]string{
+		"/api/sse/events":          "jellyfin",
+		"/jellyfin/api/sse/events": "jellyfin",
+		"/api/v2/system/info":      "silo",
+	} {
+		if got := get(h, target).Body.String(); got != want {
+			t.Errorf("%s served by %q, want %q", target, got, want)
+		}
+	}
+}
+
 // Apps given an address without a path try it under /jellyfin first, where
 // Jellyfin behind a reverse proxy often lives, and keep whichever answers
 // as the base of every request: Polyfin answers there as at the root, with
