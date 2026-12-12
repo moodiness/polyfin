@@ -297,6 +297,11 @@ type registered struct {
 	budget *readBudget
 	asked  bool
 	bound  *source.Bound
+	// cached, unless nil, serves what the source cache holds of the source
+	// alone, src being nil, and cut tells whether it cut an answer short
+	// (see registerCached).
+	cached *source.Cached
+	cut    atomic.Bool
 	// head is what the source's first bytes were found to be once read:
 	// headUnread, headPlaylist or headFile.
 	head atomic.Int32
@@ -335,6 +340,16 @@ func (l *loopback) registerWithin(version library.Version, src *source.Source, b
 // cache holds, and waits for the rest.
 func (l *loopback) registerBounded(version library.Version, src *source.Source, bound *source.Bound) (string, func()) {
 	return l.add(&registered{version: version, src: src, bound: bound})
+}
+
+// registerCached serves what the source cache holds of a version's file,
+// and nothing else, at the returned URL until release is called (see
+// source.Cached.Serve): cut reports whether an answer stopped short at
+// bytes the cache does not hold.
+func (l *loopback) registerCached(version library.Version, cached source.Cached) (target string, release func(), cut func() bool) {
+	reg := &registered{version: version, cached: &cached}
+	target, release = l.add(reg)
+	return target, release, reg.cut.Load
 }
 
 // add serves reg until release is called, at the URL returned.
@@ -384,6 +399,12 @@ func (l *loopback) serve(w http.ResponseWriter, r *http.Request) {
 	l.mu.Unlock()
 	if !ok || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		http.NotFound(w, r)
+		return
+	}
+	if reg.cached != nil {
+		if reg.cached.Serve(w, r) {
+			reg.cut.Store(true)
+		}
 		return
 	}
 	if reg.budget != nil {
