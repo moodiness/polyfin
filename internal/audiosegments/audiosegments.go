@@ -22,6 +22,10 @@
 // its path, size and modification time: a file is read once, and again
 // only when it changes. A season is compared again when one of its
 // episodes plays once its files changed, as when an episode is added.
+//
+// The episodes of addons and IPTV sources, streamed, are compared from
+// what the source cache holds of their files alone, a version at a time
+// (see Listen), and found what their season's other episodes agree on.
 package audiosegments
 
 import (
@@ -39,6 +43,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/localfiles"
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/mediasegments"
 )
 
@@ -112,26 +117,33 @@ type Options struct {
 	// FFmpeg decodes the files' audio; FFprobe tells how long they last.
 	FFmpeg, FFprobe string
 	Files           Files
-	// Settings turn the search on: AudioIntros, with SkipButtons.
+	// Settings turn the searches on: AudioIntros for local episodes, and
+	// StreamIntros for streamed ones, with SkipButtons.
 	Settings func() accounts.Settings
 	Logger   *slog.Logger
 }
 
 // Service compares the seasons of the local episodes played, one at a
-// time, and gives the intros and the credits found.
+// time, and the streamed episodes listened to, and gives the intros and
+// the credits found.
 type Service struct {
 	Options
-	queue  chan localfiles.EpisodeFile
-	mu     sync.Mutex
-	queued map[string]bool
-	cancel context.CancelFunc
-	done   chan struct{}
+	queue chan localfiles.EpisodeFile
+	// streams are the batches of streams waiting to be listened to (see
+	// Listen), and listening their versions.
+	streams   chan []Stream
+	mu        sync.Mutex
+	queued    map[string]bool
+	listening map[accounts.ID]bool
+	cancel    context.CancelFunc
+	done      chan struct{}
 }
 
 // New starts a Service; Close stops it.
 func New(options Options) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{Options: options, queue: make(chan localfiles.EpisodeFile, queueLength), queued: map[string]bool{},
+		streams: make(chan []Stream, streamQueueLength), listening: map[accounts.ID]bool{},
 		cancel: cancel, done: make(chan struct{})}
 	go s.run(ctx)
 	return s
@@ -170,20 +182,8 @@ func (s *Service) Segments(ctx context.Context, address string) []mediasegments.
 		s.Logger.Warn("The segments found in a local episode's audio could not be read", "error", err)
 		return nil
 	}
-	var segments []mediasegments.Segment
-	for rows.Next() {
-		var kind string
-		var start, end int64
-		if err := rows.Scan(&kind, &start, &end); err != nil {
-			s.Logger.Warn("The segments found in a local episode's audio could not be read", "error", err)
-			rows.Close()
-			return nil
-		}
-		segments = append(segments, mediasegments.Segment{Type: mediasegments.Type(kind),
-			Start: time.Duration(start) * time.Millisecond, End: time.Duration(end) * time.Millisecond,
-			Origin: mediasegments.Origin{Found: mediasegments.InAudio}})
-	}
-	if err := rows.Err(); err != nil {
+	segments, err := foundSegments(rows)
+	if err != nil {
 		s.Logger.Warn("The segments found in a local episode's audio could not be read", "error", err)
 		return nil
 	}
@@ -252,13 +252,23 @@ func (s *Service) Played(ctx context.Context, address string) {
 	}
 }
 
-// run compares the seasons queued, one at a time, until ctx ends.
+// run compares the seasons queued, one at a time, and listens to the
+// streams queued, until ctx ends. Streams go first: the opening of the
+// next episode read ahead must be compared before that episode plays.
 func (s *Service) run(ctx context.Context) {
 	defer close(s.done)
 	for {
 		select {
+		case batch := <-s.streams:
+			s.listen(ctx, batch)
+			continue
+		default:
+		}
+		select {
 		case <-ctx.Done():
 			return
+		case batch := <-s.streams:
+			s.listen(ctx, batch)
 		case file := <-s.queue:
 			for _, l := range looks {
 				if !s.on() || ctx.Err() != nil {
@@ -371,7 +381,7 @@ func (s *Service) fingerprint(ctx context.Context, file localfiles.EpisodeFile, 
 	from, to := l.listened(length)
 	// Kept in whole milliseconds, as it is stored.
 	from = from.Truncate(time.Millisecond)
-	f, err := listen(ctx, s.FFmpeg, file.URL, from, to-from)
+	f, err := listen(ctx, s.FFmpeg, file.URL, media.Opens(file.URL, media.File), from, to-from)
 	if err != nil {
 		return Fingerprint{}, err
 	}
