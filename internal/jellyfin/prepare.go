@@ -479,9 +479,10 @@ func nextEpisodeLead(settings accounts.Settings) time.Duration {
 
 // prepareNearTheEnd prepares the episode after the one a user plays once
 // at most nextEpisodeLead of it is left, the bytes of its first segment
-// within what the user may read ahead (see warmAhead). runtime is that of
-// the version playing; an unknown runtime prepares nothing.
-func (h *Handler) prepareNearTheEnd(user accounts.User, device accounts.ID, item library.Item, runtime, position time.Duration) {
+// within what the user may read ahead (see warmAhead), and the opening its
+// intro may be found in (see listenAhead). runtime is that of the version
+// playing, mediaSource; an unknown runtime prepares nothing.
+func (h *Handler) prepareNearTheEnd(user accounts.User, device accounts.ID, item library.Item, mediaSource string, runtime, position time.Duration) {
 	settings := h.Accounts.Settings()
 	if item.Kind != library.KindEpisode || runtime <= 0 || runtime-position > nextEpisodeLead(settings) || !settings.PrepareAhead {
 		return
@@ -522,6 +523,7 @@ func (h *Handler) prepareNearTheEnd(user accounts.User, device accounts.ID, item
 		if h.Thumbnails != nil {
 			h.Thumbnails.Queue(versions[0], thumbnails.Title(next), device)
 		}
+		h.listenAhead(ctx, user, item, mediaSource, next, versions[0])
 		_, analyzed := h.Playback.Analyzed(ctx, versions[0].ID)
 		return analyzed
 	})

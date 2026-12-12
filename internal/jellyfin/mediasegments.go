@@ -180,7 +180,7 @@ func (h *Handler) titleSegments(ctx context.Context, user accounts.User, item li
 			segments = versionSegments(segments, analysis, item.Runtime)
 		}
 		if item.Kind == library.KindEpisode {
-			segments = h.audioSegments(ctx, segments, version, analysis.Duration, item.Runtime)
+			segments = h.audioSegments(ctx, segments, version, analysis, item.Runtime)
 		}
 		if analyzed {
 			segments = h.splitAtStingers(ctx, segments, version, analysis, item.Runtime)
@@ -243,11 +243,12 @@ func (h *Handler) segmentVersion(ctx context.Context, user accounts.User, item l
 
 // audioSegments adds to an episode's segments, shaped for its version (see
 // versionSegments), the intro and the credits found in the audio of the
-// version's file, if a local file (see package audiosegments), of the
-// types none of them is: its chapters and the databases come first. They
-// are fitted to the version lasting end, listed as lasting listed, as the
-// others are (see fitSegments); end is 0 for a version not analyzed.
-func (h *Handler) audioSegments(ctx context.Context, segments []mediasegments.Segment, version accounts.ID, end, listed time.Duration) []mediasegments.Segment {
+// version's file (see package audiosegments), a local file's or a streamed
+// one's, of the types none of them is: its chapters and the databases come
+// first. They are fitted to the version as analyzed, listed as lasting
+// listed, as the others are (see fitSegments); a version not analyzed has
+// a zero analysis.
+func (h *Handler) audioSegments(ctx context.Context, segments []mediasegments.Segment, version accounts.ID, analysis media.Analysis, listed time.Duration) []mediasegments.Segment {
 	if h.AudioSegments == nil {
 		return segments
 	}
@@ -255,11 +256,15 @@ func (h *Handler) audioSegments(ctx context.Context, segments []mediasegments.Se
 	if !ok {
 		return segments
 	}
-	found := slices.DeleteFunc(h.AudioSegments.Segments(ctx, known.URL), func(s mediasegments.Segment) bool { return hasSegment(segments, s.Type) })
+	found := h.AudioSegments.Segments(ctx, known.URL)
+	if len(found) == 0 && !known.LocalFolder {
+		found = h.AudioSegments.StreamSegments(ctx, version, analysis.Size)
+	}
+	found = slices.DeleteFunc(found, func(s mediasegments.Segment) bool { return hasSegment(segments, s.Type) })
 	if len(found) == 0 {
 		return segments
 	}
-	return fitSegments(append(segments, found...), end, listed)
+	return fitSegments(append(segments, found...), analysis.Duration, listed)
 }
 
 // hasSegment reports whether one of segments is of type kind.
@@ -270,7 +275,8 @@ func hasSegment(segments []mediasegments.Segment, kind mediasegments.Type) bool 
 // foundInAudio reports whether an intro or credits were found in the audio
 // of a version's file (see audioSegments).
 func (h *Handler) foundInAudio(ctx context.Context, version library.Version) bool {
-	return h.AudioSegments != nil && len(h.AudioSegments.Segments(ctx, version.URL)) > 0
+	return h.AudioSegments != nil && (len(h.AudioSegments.Segments(ctx, version.URL)) > 0 ||
+		!version.LocalFolder && len(h.AudioSegments.StreamSegments(ctx, version.ID, 0)) > 0)
 }
 
 // audioLookup bounds the look for the segments of an episode played,
@@ -285,36 +291,19 @@ func (h *Handler) findInAudio(ctx context.Context, user accounts.User, item libr
 	if h.AudioSegments == nil || item.Kind != library.KindEpisode || !h.Accounts.Settings().SkipButtons {
 		return
 	}
-	id, ok := parseGUID(mediaSource)
-	if !ok {
+	if _, ok := parseGUID(mediaSource); !ok {
 		return
 	}
 	go func() {
 		defer logPanic(h.Logger, "Finding an episode's segments in its audio ended on a panic")
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), audioLookup)
 		defer cancel()
-		// The title's own identifier stands for the version its first
-		// media source describes, as in PlaybackInfo (see
-		// firstWorkingVersion).
-		if id == item.ID {
-			id = h.firstWorkingVersion(ctx, user, item)
-		}
-		version, err := h.Library.Version(ctx, user, item.ID, id)
+		version, ok := h.reportedVersion(ctx, user, item, mediaSource)
 		// Only a local file is read: the databases are not asked for others.
-		if err != nil || !h.AudioSegments.Reads(ctx, version.URL) {
+		if !ok || !h.AudioSegments.Reads(ctx, version.URL) {
 			return
 		}
-		var segments []mediasegments.Segment
-		analysis, analyzed := h.Playback.Analyzed(ctx, version.ID)
-		if h.Segments.Asks() {
-			if title, err := h.segmentTitle(ctx, user, item, analysis.Duration); err == nil {
-				segments = h.Segments.Segments(ctx, title)
-			}
-		}
-		if analyzed {
-			segments = versionSegments(segments, analysis, item.Runtime)
-		}
-		if !hasSegment(segments, mediasegments.Intro) || !hasSegment(segments, mediasegments.Outro) {
+		if intro, credits := h.missingSegments(ctx, user, item, version); intro || credits {
 			h.AudioSegments.Played(ctx, version.URL)
 		}
 	}()

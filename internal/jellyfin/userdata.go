@@ -702,16 +702,20 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 	}
 	// Videos prepare the next episode near the end, make thumbnails and
 	// find their speech, and local episodes without an intro or credits
-	// have them looked for in their season's audio; tracks prepare the next
-	// track as they start, as it comes soon.
+	// have them looked for in their season's audio, streamed ones in what
+	// their play brought into the source cache once it stops; tracks
+	// prepare the next track as they start, as it comes soon.
 	audio := audioItem(item.Kind)
 	if !audio && event != playbackStopped && (positionKnown || event == playbackStarted) {
-		h.prepareNearTheEnd(user, deviceID, item, runtime, state.Position)
+		h.prepareNearTheEnd(user, deviceID, item, mediaSource, runtime, state.Position)
 	}
 	if !audio && event == playbackStarted {
 		h.queueImages(ctx, user, deviceID, item, mediaSource)
 		h.findInAudio(ctx, user, item, mediaSource)
 		h.findSpeech(ctx, user, item, mediaSource)
+	}
+	if !audio && event == playbackStopped {
+		h.listenToStream(ctx, user, item, mediaSource)
 	}
 	if audio && event == playbackStarted {
 		h.prepareNextTrack(user, item, state)
