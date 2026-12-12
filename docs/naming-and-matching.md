@@ -6,7 +6,7 @@ Files Polyfin could not match, Identify, failed searches and plain videos are on
 
 ## Naming files
 
-**Movies:** one file per movie, alone or in a folder of its own. A movie may also be a Blu-ray disc or a DVD copied as it is, or a disc image (see [Discs](discs.md)).
+**Movies:** one file per movie, alone or in a folder of its own. A movie may also be in several files, each holding a part of it (see [Movies in parts](#movies-in-parts)), a Blu-ray disc or a DVD copied as it is, or a disc image (see [Discs](discs.md)).
 
 ```
 /media/movies/Night of the Living Dead (1968).mkv
@@ -83,6 +83,24 @@ Each file plays as it is on an app that takes its container and codecs. Otherwis
 - A file whose keyframes cannot be read plays as an MPEG program stream does (see [HLS segments](transcoding.md#hls-segments)).
 
 **In apps:** the web player plays none of the MPEG-TS, MPEG program stream or AVI files as they are. The Android TV app and Swiftfin play MPEG-TS as it is. The Android TV app plays MPEG program streams and AVI files over HLS.
+
+### Movies in parts
+
+A movie may be in several files, each holding a part of it, as many older files are. Polyfin plays them as one version of the movie, as Jellyfin stacks them, when they are in one folder and a part marker ends their names:
+
+```
+/media/movies/Green Card (1990)/Green Card (1990) part1.avi
+/media/movies/Green Card (1990)/Green Card (1990) part2.avi
+/media/movies/Nosferatu (1922) - cd1.mkv
+/media/movies/Nosferatu (1922) - cd2.mkv
+```
+
+- **The marker:** `cd`, `dvd`, `part`, `pt`, `disc` or `disk`, in any letter case, then a number, or a letter from `a` to `d`, as in `part1`, `Part 2`, `cd.3` or `[Part A]`. It ends the name, before the extension, after a space, a dot, a dash, an underscore or a closing bracket. `Rampart2.mkv` has no marker, nor has `Dune Part 1 (2021).mkv`, whose year follows it.
+- **The parts:** the files of one folder named alike before the marker, in any letter case, with the same marker word and extension, numbered from 1, or from `a`, with no gap. With a part missing, or two files for one part, each file stays a movie of its own.
+- **Names:** the movie is matched by its name without the marker. Files named after their marker alone, as `CD1.avi` and `CD2.avi`, take their folder's name.
+- **Side files:** its NFO file, images and subtitle files are named after the movie without the marker, as `Green Card (1990).nfo`, `Green Card (1990)-poster.jpg` and `Green Card (1990).fr.srt`, or are its folder's own, such as `movie.nfo`. An NFO file or images named after its first part count too, as Jellyfin names them. Subtitle files named after one part, timed on that part alone, are left out.
+- **Playing:** its version is named after the movie, and its length and size are its parts' together. It plays over HLS only, its parts one after the other, with one resume point, and a seek lands in the part it falls in. The video of Matroska and MP4 parts is copied when the app takes it and the parts' videos match. That of other parts, such as AVI files, which have no index, is converted.
+- **Where:** only movies folders on the server's disk read parts. On a network share, and in shows and home videos folders, each part stays a video of its own. The parts must hold the same tracks, as the parts of one release do.
 
 ### Extras and theme media
 
@@ -200,6 +218,7 @@ How subtitle files reach apps: [Subtitles](subtitles.md#subtitle-files-beside-lo
 - Polyfin converts the video of an MPEG program stream in a browser. Jellyfin copies it into HLS. Both copy an MPEG-TS file's video, Polyfin once it has read its keyframes (see [HLS segments](transcoding.md#hls-segments)).
 - Polyfin reads only the subtitle files in the video's own folder. Both offer the subtitle files beside a video, named after it, text and pictures (`.sup`, and `.idx` with `.sub`).
 - Polyfin reads extras only beside movies in folders of their own, shows and seasons, not beside episodes. It reads only the files directly in an extras folder, and names an extra without its suffix. Both read extras, local trailers and theme media with the same names.
+- Polyfin reads movies in parts only in movies folders on the server's disk, and plays their parts as one video. Jellyfin also reads episodes in parts, and folders named as parts, such as `Disc 1` and `Disc 2`. Both read the same part markers.
 
 ## Matching
 

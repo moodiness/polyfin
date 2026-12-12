@@ -247,6 +247,7 @@ A matched file is one more version of its title, or of each of its episodes. The
 - It plays like any other version: direct play, repackaging or conversion.
 - It has its embedded audio and subtitle tracks, and the subtitle files beside it.
 - A Blu-ray disc's playlist, a DVD and a disc image play over HLS only. A Blu-ray disc's video is copied when the app takes it, a DVD's is converted (see [Discs](discs.md)).
+- A movie in several files plays over HLS only, as one version, its parts one after the other (see [Movies in parts](naming-and-matching.md#movies-in-parts)).
 - The folder's library lists its titles, the latest found first.
 
 Episodes the files hold that the catalog does not list: see [Episodes the metadata addon does not list](episode-numbering.md#episodes-the-metadata-addon-does-not-list).
