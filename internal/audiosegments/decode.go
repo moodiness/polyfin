@@ -30,15 +30,17 @@ func duration(ctx context.Context, ffprobe, address string) (time.Duration, erro
 	return time.Duration(seconds * float64(time.Second)), nil
 }
 
-// listen fingerprints the first audio track of the file at address from
-// start, for length, as FFmpeg decodes it to mono samples at sampleRate.
-// FFmpeg runs at the lowest priority, as it reads in the background.
-func listen(ctx context.Context, ffmpeg, address string, start, length time.Duration) (Fingerprint, error) {
+// listen fingerprints the first audio track of the file at address, read
+// with the input options given, from start, for length, as FFmpeg decodes
+// it to mono samples at sampleRate. FFmpeg runs at the lowest priority, as
+// it reads in the background. When FFmpeg fails, what it decoded before
+// is returned with the error.
+func listen(ctx context.Context, ffmpeg, address string, options []string, start, length time.Duration) (Fingerprint, error) {
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
 	if start > 0 {
 		args = append(args, "-ss", seconds(start))
 	}
-	args = append(args, media.Opens(address, media.File)...)
+	args = append(args, options...)
 	args = append(args, "-i", address, "-map", "0:a:0", "-t", seconds(length),
 		"-ac", "1", "-ar", strconv.Itoa(sampleRate), "-f", "s16le", "-")
 	cmd := exec.CommandContext(ctx, ffmpeg, args...)
@@ -57,7 +59,7 @@ func listen(ctx context.Context, ffmpeg, address string, start, length time.Dura
 		_ = cmd.Process.Kill()
 	}
 	if err := cmd.Wait(); err != nil {
-		return Fingerprint{}, fmt.Errorf("ffmpeg: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return f, fmt.Errorf("ffmpeg: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return f, readErr
 }
