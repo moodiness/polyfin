@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"net/url"
 	"os"
+	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/relayed"
 )
 
 // ErrNotCached reports bytes of a source the cache does not hold: Cached
@@ -110,6 +113,43 @@ func (c Cached) Fetch(ctx context.Context, off int64, n int) ([]byte, error) {
 		err = nil
 	}
 	return p[:read], err
+}
+
+// Serve answers a request for the source's bytes as ServeHTTP does, byte
+// ranges included, with what the cache holds alone: never a request to
+// its host, never a wait. An answer stops at the first block the cache
+// does not hold, cut short of its length, which FFmpeg reads as an error;
+// one for a source whose size is not known yet is Not Found. It reports
+// whether the answer was cut short so, or not given.
+func (c Cached) Serve(w http.ResponseWriter, r *http.Request) (cut bool) {
+	size, known := c.KnownSize()
+	if !known {
+		http.Error(w, ErrNotCached.Error(), http.StatusNotFound)
+		return true
+	}
+	// Set, the type is not sniffed from the first bytes, which the cache
+	// may not hold.
+	w.Header().Set("Content-Type", relayed.MediaType(c.s.ContentType()))
+	relayed.Sandbox(w.Header())
+	served := &cachedReader{cached: c, ctx: r.Context()}
+	http.ServeContent(w, r, "", time.Time{}, io.NewSectionReader(served, 0, size))
+	return served.cut
+}
+
+// cachedReader reads what the cache holds of a source on behalf of one
+// request, and tells whether it met a block it does not hold.
+type cachedReader struct {
+	cached Cached
+	ctx    context.Context
+	cut    bool
+}
+
+func (r *cachedReader) ReadAt(p []byte, off int64) (int, error) {
+	n, err := r.cached.ReadAt(r.ctx, p, off)
+	if errors.Is(err, ErrNotCached) {
+		r.cut = true
+	}
+	return n, err
 }
 
 func readFileAt(path string, p []byte, off int64) (int, error) {

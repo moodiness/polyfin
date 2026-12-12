@@ -3,6 +3,9 @@ package source
 import (
 	"bytes"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -47,6 +50,60 @@ func TestCachedReadsWithoutRequests(t *testing.T) {
 	}
 	if after := o.requests.Load(); after != requests {
 		t.Errorf("%d requests to the host", after-requests)
+	}
+}
+
+// Served from the cache alone, a request gets the blocks read so far, cut
+// short at the first that is not, and says so; one within them is whole.
+// The host is never asked, and a source that never answered is Not Found.
+func TestCachedServesWhatTheCacheHolds(t *testing.T) {
+	t.Parallel()
+	o, server := newOrigin(t, 8*blockSize)
+	cache := newCache(t, 1<<30)
+	id := accounts.ID{9}
+	src := cache.Open(id, Location{URL: server.URL + "/episode.mkv"}, nil)
+	defer src.Release()
+	ctx := t.Context()
+	if _, err := src.ReadAt(ctx, make([]byte, 2*blockSize), 0); err != nil {
+		t.Fatal(err)
+	}
+	requests := o.requests.Load()
+	cached, ok := cache.Cached(id)
+	if !ok {
+		t.Fatal("the source read is not cached")
+	}
+	serve := func(ranges string) ([]byte, int, bool) {
+		t.Helper()
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/episode", nil)
+		if ranges != "" {
+			r.Header.Set("Range", ranges)
+		}
+		w := httptest.NewRecorder()
+		cut := cached.Serve(w, r)
+		return w.Body.Bytes(), w.Code, cut
+	}
+
+	body, status, cut := serve("bytes=0-")
+	if status != http.StatusPartialContent || !cut || !bytes.Equal(body, o.data[:2*blockSize]) {
+		t.Errorf("from the start: %d, %d bytes, cut %v", status, len(body), cut)
+	}
+	body, status, cut = serve("bytes=100-1999")
+	if status != http.StatusPartialContent || cut || !bytes.Equal(body, o.data[100:2000]) {
+		t.Errorf("within the blocks read: %d, %d bytes, cut %v", status, len(body), cut)
+	}
+	if body, _, cut = serve("bytes=" + strconv.Itoa(5*blockSize) + "-"); len(body) != 0 || !cut {
+		t.Errorf("past the blocks read: %d bytes, cut %v", len(body), cut)
+	}
+	if after := o.requests.Load(); after != requests {
+		t.Errorf("%d requests to the host", after-requests)
+	}
+
+	unknown := cache.Open(accounts.ID{10}, Location{URL: server.URL + "/other.mkv"}, nil)
+	defer unknown.Release()
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/other", nil)
+	w := httptest.NewRecorder()
+	if cut := unknown.Cached().Serve(w, r); w.Code != http.StatusNotFound || !cut {
+		t.Errorf("a source that never answered: %d, cut %v", w.Code, cut)
 	}
 }
 
