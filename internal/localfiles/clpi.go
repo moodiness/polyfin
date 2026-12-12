@@ -196,8 +196,12 @@ func titleKeyframes(p playlist, points map[string][]uint64) ([]time.Duration, er
 // clips' EP maps, in its folder or in an image's file system (see
 // openDiscFS). Those of a DVD and of a title libbluray chooses are not
 // read. The disc's folders are listed once each, whatever the clips of
-// the title (see discReader and folderReader).
+// the title (see discReader and folderReader). A movie in parts has its
+// parts' own (see partsKeyframes).
 func (s *Service) Keyframes(ctx context.Context, key string) ([]time.Duration, error) {
+	if times, ok, err := s.partsKeyframes(ctx, key); ok || err != nil {
+		return times, err
+	}
 	d, err := s.disc(ctx, key)
 	if err != nil {
 		return nil, err

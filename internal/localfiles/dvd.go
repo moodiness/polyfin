@@ -175,8 +175,12 @@ func dvdEntries(parts map[string]found, read func(videoTS string) ([]dvdChoice, 
 // read from the image the same ways. A Blu-ray disc's title on a share,
 // in its folder or an image, is read as one MPEG-TS file the loopback
 // interface serves (see openTitle). Only the discs of movies folders, and
-// the titles of shows' discs, have one.
+// the titles of shows' discs, have one, and the movies in parts, their
+// parts read one after the other (see partsInput).
 func (s *Service) Input(ctx context.Context, key string) (media.Input, error) {
+	if in, ok, err := s.partsInput(ctx, key); ok || err != nil {
+		return in, err
+	}
 	d, err := s.disc(ctx, key)
 	if err != nil {
 		return media.Input{}, err

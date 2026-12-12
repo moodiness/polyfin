@@ -20,7 +20,8 @@ import (
 // TMDB (see library.Local): a scan probes each video it has no length of
 // with ffprobe, once, and again only once the file changes (see
 // storeDurations). A disc's title has the length its disc's tables tell
-// instead, read as the disc is.
+// instead, read as the disc is. A movie in parts plays as long as its
+// parts together, each probed.
 
 // storeDurations probes, after a scan of a movies or shows folder stored
 // its files, those of files, the scan's listing, that have neither a
@@ -30,7 +31,9 @@ import (
 // cannot be probed is stored with 0, not to be probed again until it
 // changes. Those of a share are read through the loopback server music
 // folders read tags through (see probeServer), started only when a video
-// is to be probed.
+// is to be probed. A movie in parts is stored with the length of each
+// part, which places the next when they play, and their sum; with 0 alone
+// when one of them cannot be probed or tells none.
 func (s *Service) storeDurations(ctx context.Context, id accounts.ID, list listing, files map[string]found) error {
 	rows, err := s.db.Query(ctx, "SELECT path FROM local_files WHERE addon_id = $1 AND duration IS NULL AND length IS NULL", id)
 	if err != nil {
@@ -63,7 +66,25 @@ func (s *Service) storeDurations(ctx context.Context, id accounts.ID, list listi
 	group.SetLimit(s.workers)
 	for _, rel := range wanted {
 		group.Go(func() error {
-			seconds, err := guarded(s.logger, "probing a video's length", rel, func() (float64, error) { return s.probeDuration(groupCtx, target(rel)) })
+			var parts []float64
+			seconds, err := guarded(s.logger, "probing a video's length", rel, func() (float64, error) {
+				if files[rel].parts == nil {
+					return s.probeDuration(groupCtx, target(rel))
+				}
+				total := 0.0
+				for _, part := range files[rel].parts {
+					probe, err := s.probePart(groupCtx, target(part))
+					if err != nil || probe.duration <= 0 {
+						return 0, err
+					}
+					parts = append(parts, probe.duration)
+					total += probe.duration
+				}
+				return total, nil
+			})
+			if err != nil || seconds == 0 {
+				parts = nil
+			}
 			if err != nil {
 				if groupCtx.Err() != nil {
 					return groupCtx.Err()
@@ -79,7 +100,8 @@ func (s *Service) storeDurations(ctx context.Context, id accounts.ID, list listi
 				}
 				s.logger.Debug("A video cannot be probed", "path", rel, "error", err)
 			}
-			_, err = s.db.Exec(groupCtx, "UPDATE local_files SET duration = $3 WHERE addon_id = $1 AND path = $2", id, rel, seconds)
+			_, err = s.db.Exec(groupCtx, "UPDATE local_files SET duration = $3, part_durations = $4 WHERE addon_id = $1 AND path = $2", id, rel,
+				seconds, parts)
 			return err
 		})
 	}

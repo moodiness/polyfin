@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -111,13 +112,18 @@ func deepTree(t *testing.T) string {
 	return dir
 }
 
+// sameFound reports whether two files a scan found are the same.
+func sameFound(a, b found) bool {
+	return a.size == b.size && a.modified.Equal(b.modified) && a.extra == b.extra && a.length == b.length && slices.Equal(a.parts, b.parts)
+}
+
 // sameListing reports how two walks of one share differ, empty when they
 // found the same files, side files and folders' prints.
 func sameListing(got, want listing) string {
 	switch {
-	case !maps.Equal(got.files, want.files):
+	case !maps.EqualFunc(got.files, want.files, sameFound):
 		return "files"
-	case !maps.Equal(got.sides, want.sides):
+	case !maps.EqualFunc(got.sides, want.sides, sameFound):
 		return "side files"
 	case !maps.Equal(got.prints, want.prints):
 		return "prints"

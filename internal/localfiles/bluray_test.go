@@ -430,7 +430,7 @@ func TestDiscsOfTooManyPlaylistsHaveNoneRead(t *testing.T) {
 		files := disc(tc.folder, tc.playlists)
 		opened = 0
 		collapseDiscs(tc.kind, files, open(tc.data))
-		if !maps.Equal(files, tc.want) || opened != tc.opened {
+		if !maps.EqualFunc(files, tc.want, sameFound) || opened != tc.opened {
 			t.Errorf("%s: %v, %d playlists opened", tc.name, files, opened)
 		}
 	}

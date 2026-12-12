@@ -171,9 +171,11 @@ func nfoID(imdb, tmdb string) string {
 // show's is its folder's tvshow.nfo, a disc's its folder's movie.nfo. A
 // movie file's is its own, its name with .nfo, else its folder's movie.nfo
 // when that folder is the movie's own: its video files all read as one
-// title, the versions of one movie. A home video's is the same, its folder
-// its own when it is the only video in it (see videoFolders). entries are
-// the folder's files, by path.
+// title, the versions of one movie. A movie in parts has its own named
+// after it, without its part marker, or after its first part (see
+// partsStem). A home video's is the same, its folder its own when it is
+// the only video in it (see videoFolders). entries are the folder's files,
+// by path.
 func unitNFOs(kind string, entries map[string]entry, sides map[string]found) map[string]string {
 	units := map[string]string{}
 	names := map[string]string{}
@@ -224,7 +226,12 @@ func unitNFOs(kind string, entries map[string]entry, sides map[string]found) map
 		case e.unit != rel:
 			nfo = in(e.unit, "movie.nfo")
 		default:
-			nfo = names[strings.ToLower(strings.TrimSuffix(rel, path.Ext(rel))+".nfo")]
+			if movie := partsStem(rel, ""); e.file.parts != nil && movie != "" {
+				nfo = in(path.Dir(rel), movie+".nfo")
+			}
+			if nfo == "" {
+				nfo = names[strings.ToLower(strings.TrimSuffix(rel, path.Ext(rel))+".nfo")]
+			}
 			if nfo == "" && own[path.Dir(rel)] {
 				nfo = in(path.Dir(rel), "movie.nfo")
 			}

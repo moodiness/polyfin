@@ -62,12 +62,18 @@ type sidecar struct {
 // subtitle file's path: a video in its folder whose name its own begins
 // with, followed by a dot or its extension, the longest such name when
 // several are; names are compared in any case. A disc's name is its
-// folder's, the folder's own (root) for a disc at its root. Subtitle files
-// that belong to no video are left out, and so are .idx files without
-// their .sub file; the titles of shows' discs have none. entries are the
-// folder's files, by path, as a scan reads them in a folder of kind.
+// folder's, the folder's own (root) for a disc at its root. A movie in
+// parts is named without its part marker (see partsStem): the subtitle
+// files named after one of its parts, timed on that part alone, are left
+// out. Subtitle files that belong to no video are left out, and so are
+// .idx files without their .sub file; the titles of shows' discs have
+// none. entries are the folder's files, by path, as a scan reads them in a
+// folder of kind.
 func sidecars(kind, root string, entries map[string]entry, sides map[string]found) map[string]sidecar {
-	type video struct{ name, path string }
+	type video struct {
+		name, path string
+		parts      bool
+	}
 	videos := map[string][]video{}
 	for rel, e := range entries {
 		dir, name := path.Dir(rel), stem(rel)
@@ -80,8 +86,11 @@ func sidecars(kind, root string, entries map[string]entry, sides map[string]foun
 				name = root
 			}
 		}
+		if e.file.parts != nil {
+			name = partsStem(rel, root)
+		}
 		if name != "" {
-			videos[dir] = append(videos[dir], video{name: name, path: rel})
+			videos[dir] = append(videos[dir], video{name: name, path: rel, parts: e.file.parts != nil})
 		}
 	}
 	// A VobSub pair's .sub file, by its .idx file's path, in any case.
@@ -107,6 +116,13 @@ func sidecars(kind, root string, entries map[string]entry, sides map[string]foun
 		}
 		if owner.path == "" {
 			continue
+		}
+		// "Movie.cd1.srt" is timed on the first part of "Movie.cd1.avi"
+		// and "Movie.cd2.avi" alone.
+		if word, _, _ := strings.Cut(strings.TrimPrefix(rest, "."), "."); owner.parts {
+			if _, ok := partOf(word); ok {
+				continue
+			}
 		}
 		side := sidecar{video: owner.path, file: f, format: format, subtitleTags: readSubtitleTags(rest)}
 		if format == "idx" {
