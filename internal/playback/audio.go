@@ -13,6 +13,7 @@ import (
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
+	"github.com/moodiness/polyfin/internal/source"
 )
 
 // AudioSource is a track's stream as an audio decision sees it, with
@@ -360,6 +361,26 @@ func (s *Service) ReadAudio(ctx context.Context, version library.Version, read f
 	defer free()
 	analysis, _ := s.Analyzed(ctx, version.ID)
 	return read(ctx, target, media.Opens(target, fileReading(version, analysis)))
+}
+
+// ReadCached has read run on what the source cache holds of a version's
+// file, and nothing else: FFmpeg reads it through the loopback interface,
+// which serves the blocks the cache holds and cuts a request short at the
+// first it does not (see source.Cached.Serve), asking the file's host for
+// nothing and taking none of its connections. It reports whether a
+// request was cut short so: what read got stops there. A file the cache
+// holds nothing of, such as a torrent's, which only its play reads, is
+// read as one cut short at its start.
+func (s *Service) ReadCached(ctx context.Context, version library.Version, read func(ctx context.Context, input string, options []string) error) (cut bool, err error) {
+	cached, ok := s.sources.Cached(version.ID)
+	if version.Torrent != nil || !ok {
+		return true, source.ErrNotCached
+	}
+	target, free, cutShort := s.loopback.registerCached(version, cached)
+	defer free()
+	analysis, _ := s.Analyzed(ctx, version.ID)
+	err = read(ctx, target, media.Opens(target, fileReading(version, analysis)))
+	return cutShort(), err
 }
 
 // audio describes a conversion to target, read from version.
