@@ -148,6 +148,7 @@ func (h *Handler) preloadEpisode(ctx context.Context, user accounts.User, episod
 			return 0, nil
 		}
 		fetched, err = h.Playback.Preload(ctx, p.versions[0], whole, limits)
+		h.preloaded(ctx, user, item, p.versions[0], err)
 		if err == nil || errors.Is(err, source.ErrPreloadHeld) || ctx.Err() != nil {
 			return fetched, err
 		}
@@ -161,5 +162,14 @@ func (h *Handler) preloadEpisode(ctx context.Context, user accounts.User, episod
 		return fetched, err
 	}
 	more, err := h.Playback.Preload(ctx, p.versions[0], whole, limits)
+	h.preloaded(ctx, user, item, p.versions[0], err)
 	return fetched + more, err
+}
+
+// preloaded has the opening a preload of an episode's version read,
+// whole or held back part of the way, listened to (see listenPreloaded).
+func (h *Handler) preloaded(ctx context.Context, user accounts.User, item library.Item, version library.Version, err error) {
+	if err == nil || errors.Is(err, source.ErrPreloadHeld) {
+		h.listenPreloaded(ctx, user, item, version)
+	}
 }
