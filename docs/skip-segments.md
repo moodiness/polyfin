@@ -1,6 +1,6 @@
 # Skip segments
 
-This page is for administrators who set up skip buttons. Viewers use them to skip intros, recaps, credits, previews, and the commercials of recordings. The page covers where the segments come from, how Polyfin finds intros and credits in the audio of local episodes and commercial breaks in Live TV recordings, and how to set up the databases.
+This page is for administrators who set up skip buttons. Viewers use them to skip intros, recaps, credits, previews, and the commercials of recordings. The page covers where the segments come from, how Polyfin finds intros and credits in the audio of local and streamed episodes and commercial breaks in Live TV recordings, and how to set up the databases.
 
 ## How skip buttons work
 
@@ -14,7 +14,7 @@ For each type of segment, a movie or an episode takes it from the first source t
 
 1. the version's own chapters, once the version is analyzed (see [Segments of each version](#segments-of-each-version));
 2. the databases, in the order set under **Skip marker sources** (see [Source order](#source-order));
-3. the audio, for intros and credits of episodes in local folders (see [Intros and credits found in the audio of local episodes](#intros-and-credits-found-in-the-audio-of-local-episodes)).
+3. the audio, for intros and credits of episodes: those of local folders (see [Intros and credits found in the audio of local episodes](#intros-and-credits-found-in-the-audio-of-local-episodes)), and those of addons and IPTV sources (see [Intros and credits found in the audio of streamed episodes](#intros-and-credits-found-in-the-audio-of-streamed-episodes)).
 
 A Live TV recording gets only the commercial breaks found in it (see [Commercials of recordings](#commercials-of-recordings)).
 
@@ -24,7 +24,7 @@ flowchart TD
   B -- Yes --> C[Chapters give it]
   B -- No --> D{A database<br>has this type?}
   D -- Yes --> E[First database<br>in the order gives it]
-  D -- No --> F{Intro or credits found<br>in a local episode's audio?}
+  D -- No --> F{Intro or credits found<br>in the episode's audio?}
   F -- Yes --> G[Audio gives it]
   F -- No --> H[No segment<br>of this type]
 ```
@@ -133,7 +133,7 @@ The dialogue is what Polyfin already has of the version: nothing is read or sync
 - A part of the credits shorter than 3 seconds, before or after a scene, is left out, as the web player ignores such segments.
 - The last part of the credits follows the rules above: when it runs to the end, it stops a second before it, or ends at the file's end when the listed runtime is shorter.
 - A chapter right after credits chapters needs no rule of its own: the credits chapters end where the next chapter starts.
-- Credits found in the audio of local episodes are split too (see [Intros and credits found in the audio of local episodes](#intros-and-credits-found-in-the-audio-of-local-episodes)).
+- Credits found in the audio of episodes are split too, local ones (see [Intros and credits found in the audio of local episodes](#intros-and-credits-found-in-the-audio-of-local-episodes)) and streamed ones (see [Intros and credits found in the audio of streamed episodes](#intros-and-credits-found-in-the-audio-of-streamed-episodes)).
 - A version not analyzed yet keeps the databases' credits whole.
 
 **Compared with Jellyfin**
@@ -191,10 +191,58 @@ Polyfin finds intros and credits in the audio of local episodes that have none f
 - An intro or credits whose music changes within a season may be missed, or found only between the episodes that share the same music.
 - Only episodes of local folders read as one file are compared, on the server's disk or on a share.
 - Discs and disc images, which FFmpeg reads through their input, are not compared.
-- Addons' files are not compared: their start and end would have to be downloaded for every episode.
+- The episodes of addons and IPTV sources are compared otherwise, from what the source cache holds of them (see [Intros and credits found in the audio of streamed episodes](#intros-and-credits-found-in-the-audio-of-streamed-episodes)).
 - An intro that starts after the first quarter of an episode, or after its first 10 minutes, is not found.
 - Credits are found only within an episode's last quarter and its last 10 minutes.
 - Credits that start earlier are found from there on. Credits that end earlier are not found.
+
+## Intros and credits found in the audio of streamed episodes
+
+Polyfin finds intros and credits in the audio of the episodes of addons and IPTV sources that have none from their chapters or the databases. It compares the parts of their files the source cache holds, never their whole files.
+
+| Setting | Where | Default | What it does |
+|---|---|---|---|
+| **Find intros and credits in streamed episodes’ audio** | **Settings › Content** | On | Compares what the source cache holds of a season's episodes, and reads ahead the opening of the next episode to find its intro before it plays. Off, or with the skip buttons off, nothing is read or compared, and the segments found are not given. |
+
+**What is compared:** the parts of an episode's file that the source cache holds (see [The source cache](reading-the-sources.md#the-source-cache)).
+
+- What a play read through Polyfin, once the play stops, and near its end.
+- The opening a preload read (see [Preloading the next episodes](reading-the-sources.md#preloading-the-next-episodes)).
+- The opening of the next episode, which Polyfin reads ahead near the end of the one before.
+- Nothing else is asked of the source for it.
+
+**Read ahead:** apps ask for an episode's segments as its play starts. So near the end of an episode, Polyfin reads the opening of the next one into the source cache, and compares it then.
+
+- It reads the version the next play would pick, when that version has no intro from its chapters or a database.
+- It reads to where the intros found in the season end, and a minute more. Before one is found, it reads the first 5 minutes, for 5 episodes of the season at most.
+- It never reads past the first quarter of the episode.
+- It reads within **Speed limit (Mbit/s)** and **Free space to keep (GB)**, in **Settings › Playback**, with preloading on or off.
+- An app sent to the source reads the file from there, so what Polyfin read ahead is downloaded twice (see [Who is sent to the source](playback.md#who-is-sent-to-the-source)).
+- A file that holds one of its source's connections, such as an IPTV account's, is never read ahead, nor is a torrent's.
+
+**How:** Polyfin fingerprints the start and the end of each file and compares them in pairs, as for local episodes (see [Intros and credits found in the audio of local episodes](#intros-and-credits-found-in-the-audio-of-local-episodes)). A season's episodes may come from different releases, and the cache may hold any part of them, so a stretch counts only where other episodes agree.
+
+| Rule | What it prevents |
+|---|---|
+| An intro, or credits, is a stretch at least two other episodes share with the episode, at the same place in it | A recap two episodes share taken for their intro |
+| It runs from the latest start to the earliest end those episodes agree on, around their middle | Skipping what a single episode shares next to it |
+| Two versions of the same episode, or two files of the same size, are not compared, and count once | The same file listed for two episodes agreeing with itself |
+| A part the cache holds less than 30 seconds of is not compared | Fingerprints too short to tell an intro |
+
+- Each version is compared with 10 episodes of its season at a time, the nearest first.
+- A part the cache holds only some of is compared as far as it goes. It is read again once a play brought more of it into the cache.
+- The end of an episode is compared only once its file is analyzed, as only then is its length known.
+- What is found is kept by version: another release of the same episode gets its own.
+
+**Kept:** the fingerprints of the 24 versions last read for each season's starts and ends, and the segments found, by version, which outlive the fingerprints.
+
+**Limits:**
+
+- A season needs three episodes sharing the intro, or the credits.
+- An intro is first found once three episodes of the season were compared. The episodes before that have none at their first play.
+- Credits are found only from the ends of files the cache holds, such as plays through Polyfin watched to the end, or whole files preloaded. Plays sent to the source leave none.
+- An intro that starts after the first quarter of an episode, or after its first 10 minutes, is not found.
+- Torrents' files are not compared: the source cache does not keep their pieces.
 
 ## Commercials of recordings
 
