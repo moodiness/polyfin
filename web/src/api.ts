@@ -517,6 +517,8 @@ export type Settings = {
   segmentSourcesOff: SegmentSource[]
   /** Whether local episodes without an intro or credits have them looked for in their season's audio; needs skipButtons. */
   audioIntros: boolean
+  /** Whether episodes of addons and IPTV sources without an intro or credits have them looked for in the audio already read of their season's episodes, and the opening of the next one read ahead once found; needs skipButtons. */
+  streamIntros: boolean
   /** Whether apps get similar titles, from the addons' catalogs. */
   similarTitles: boolean
   /** Whether addons' collections without a poster, and smart collections, get an image Polyfin draws. */

@@ -911,6 +911,14 @@ export const settingEntries: readonly SettingEntry[] = [
   },
   {
     section: 'content',
+    anchor: 'stream-intros',
+    setting: 'streamIntros',
+    label: (t) => s(t).streamIntros,
+    help: (t) => s(t).streamIntrosHelp,
+    keywords: ['intro', 'credits', 'audio', 'fingerprint', 'addon', 'IPTV'],
+  },
+  {
+    section: 'content',
     anchor: 'similar-titles',
     setting: 'similarTitles',
     label: (t) => s(t).similarTitles,

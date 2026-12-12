@@ -980,6 +980,9 @@ const settings: typeof en = {
       needsKey: 'Requiere una clave',
       notAskedWithoutClientId: 'No se consulta sin ID de cliente',
     },
+    streamIntros: 'Detectar introducciones y créditos en el audio de los episodios en streaming',
+    streamIntrosHelp:
+      'Cuando se reproduce un episodio de un addon o de una fuente IPTV sin introducción ni créditos procedentes de sus capítulos o de las fuentes anteriores, Polyfin compara en segundo plano las partes ya leídas de su archivo con las mismas partes de los demás episodios de su temporada. Solo toma un fragmento como introducción, o como créditos, cuando al menos tres episodios lo comparten. Unos minutos antes de que termine un episodio de una temporada así, Polyfin lee el principio del siguiente, dentro del límite de velocidad de la precarga, para que su introducción esté lista cuando empiece. Requiere los botones para omitir activados.',
     audioIntros: 'Detectar introducciones y créditos en el audio de los episodios locales',
     audioIntrosHelp:
       'Cuando se reproduce un episodio de una carpeta local sin introducción ni créditos procedentes de sus capítulos o de las fuentes anteriores, Polyfin compara en segundo plano el audio de los episodios de su temporada, y asigna a cada uno como introducción el fragmento que comparten cerca del principio, y como créditos el que comparten cerca del final. Los demás episodios de la temporada ya tienen los suyos, y el reproducido los tendrá a partir de su siguiente reproducción. Requiere los botones para omitir activados.',

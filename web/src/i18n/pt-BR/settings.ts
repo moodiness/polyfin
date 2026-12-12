@@ -975,6 +975,9 @@ const settings: typeof en = {
       needsKey: 'Requer uma chave',
       notAskedWithoutClientId: 'Não consultado sem ID de cliente',
     },
+    streamIntros: 'Encontrar aberturas e créditos no áudio dos episódios em streaming',
+    streamIntrosHelp:
+      'Quando um episódio de um addon ou de uma fonte IPTV é reproduzido sem abertura ou créditos vindos de seus capítulos ou das fontes acima, o Polyfin compara em segundo plano as partes já lidas do seu arquivo com as mesmas partes dos outros episódios da temporada. Ele só considera um trecho como abertura, ou como créditos, quando pelo menos três episódios o compartilham. Alguns minutos antes do fim de um episódio de uma temporada assim, o Polyfin lê o início do próximo, dentro do limite de velocidade do pré-carregamento, para que a abertura esteja pronta quando ele começar. Requer os botões de pular ativados.',
     audioIntros: 'Encontrar aberturas e créditos no áudio dos episódios locais',
     audioIntrosHelp:
       'Quando um episódio de uma pasta local é reproduzido sem abertura ou créditos vindos de seus capítulos ou das fontes acima, o Polyfin compara em segundo plano o áudio dos episódios da temporada e atribui a cada um o trecho que compartilham perto do início como abertura, e o que compartilham perto do fim como créditos. Os outros episódios da temporada passam então a ter os seus, e o episódio reproduzido os terá a partir da próxima reprodução. Requer os botões de pular ativados.',

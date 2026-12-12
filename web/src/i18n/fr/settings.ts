@@ -996,6 +996,9 @@ const settings: typeof en = {
     audioIntros: 'Trouver les intros et les génériques dans l’audio des épisodes locaux',
     audioIntrosHelp:
       'Quand un épisode d’un dossier local est lu sans intro ou sans générique donnés par ses chapitres ou par les sources ci-dessus, Polyfin compare en arrière-plan l’audio des épisodes de sa saison, et donne à chacun le passage qu’ils partagent près de leur début comme intro, et celui qu’ils partagent près de leur fin comme générique. Les autres épisodes de la saison ont alors les leurs, et celui qui a été lu les a dès sa prochaine lecture. Nécessite les boutons ci-dessus.',
+    streamIntros: 'Trouver les intros et les génériques dans l’audio des épisodes en streaming',
+    streamIntrosHelp:
+      'Quand un épisode d’un addon ou d’une source IPTV est lu sans intro ou sans générique donnés par ses chapitres ou par les sources ci-dessus, Polyfin compare en arrière-plan les parties de son fichier déjà lues avec les mêmes parties des autres épisodes de sa saison. Il ne retient un passage comme intro, ou comme générique, que si au moins trois épisodes le partagent. Quelques minutes avant la fin d’un épisode d’une telle saison, Polyfin lit le début du suivant, dans la limite de débit du préchargement, pour que son intro soit là quand il commence. Nécessite les boutons ci-dessus.',
     similarTitles: 'Titres similaires',
     similarTitlesHelp:
       'La page d’un titre montre des titres proches, trouvés dans les catalogues des addons. Si cette option est désactivée, la liste est vide et les addons reçoivent moins de demandes.',

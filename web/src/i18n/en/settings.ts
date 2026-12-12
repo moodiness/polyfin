@@ -968,6 +968,9 @@ const settings = {
     audioIntros: 'Find intros and credits in local episodes’ audio',
     audioIntrosHelp:
       'When an episode of a local folder plays without an intro or credits from its chapters or the sources above, Polyfin compares the audio of its season’s episodes in the background, and gives each the stretch they share near their start as its intro, and the one they share near their end as its credits. The season’s other episodes then have theirs, and the one played has them from its next play. Needs the skip buttons on.',
+    streamIntros: 'Find intros and credits in streamed episodes’ audio',
+    streamIntrosHelp:
+      'When an episode of an addon or an IPTV source plays without an intro or credits from its chapters or the sources above, Polyfin compares, in the background, the parts of its file already read with the same parts of its season’s other episodes. It keeps a stretch as the intro, or the credits, only when at least three episodes share it. A few minutes before an episode of such a season ends, Polyfin reads the opening of the next one, within the preloading speed limit, so that its intro is there when it starts. Needs the skip buttons on.',
     similarTitles: 'Similar titles',
     similarTitlesHelp:
       'A title’s page lists titles close to it, found in the addons’ catalogs. When off, the list is empty and the addons get fewer requests.',

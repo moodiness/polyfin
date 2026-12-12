@@ -1721,6 +1721,13 @@ type Settings struct {
 	// segment databases give them (see package audiosegments). It counts
 	// only with SkipButtons on.
 	AudioIntros bool
+	// StreamIntros finds the intros and the credits of streamed episodes,
+	// those of addons and IPTV sources, in the audio the source cache holds
+	// of them, where neither their chapters nor the segment databases give
+	// them, and reads the opening of the next episode of a season whose
+	// intro was found so, so that its own is there when it plays (see
+	// package audiosegments). It counts only with SkipButtons on.
+	StreamIntros bool
 	// SimilarTitles lists titles close to a movie or series from the
 	// addons' catalogs; off, titles have none.
 	SimilarTitles bool
@@ -2599,7 +2606,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"update_check, local_discovery, local_address, " +
 	"include_prereleases, " +
 	"dlna, dlna_name, dlna_new_devices_user, dlna_mark_played, " +
-	"skip_buttons, publicmetadb_key, theintrodb_key, animeskip_client_id, segment_order, segment_sources_off, audio_intros, similar_titles, generate_images, lyrics, even_volume, measure_loudness, played_percent, resume_percent, version_list_minutes, catalog_refresh_minutes, " +
+	"skip_buttons, publicmetadb_key, theintrodb_key, animeskip_client_id, segment_order, segment_sources_off, audio_intros, stream_intros, similar_titles, generate_images, lyrics, even_volume, measure_loudness, played_percent, resume_percent, version_list_minutes, catalog_refresh_minutes, " +
 	"mdblist_ratings_key, critic_rating_shows, tmdb_key, tmdb_cast_limit, " +
 	"wait_digital_release, " +
 	"personal_addons, server_imports, share_links, login_attempts, inactive_device_days, activity_log_days, known_proxies, known_proxy_names, " +
@@ -2658,6 +2665,7 @@ func (settings *Settings) fields() []any {
 		&settings.IncludePrereleases,
 		&settings.DLNA, &settings.DLNAName, &settings.DLNANewDevicesUser, &settings.DLNAMarkPlayed,
 		&settings.SkipButtons, &settings.PublicMetaDBKey, &settings.TheIntroDBKey, &settings.AnimeSkipKey, &settings.SegmentOrder, &settings.SegmentSourcesOff, &settings.AudioIntros,
+		&settings.StreamIntros,
 		&settings.SimilarTitles, &settings.GenerateImages, &settings.Lyrics, &settings.EvenVolume, &settings.MeasureLoudness, &settings.PlayedPercent, &settings.ResumePercent,
 		&settings.VersionListMinutes, &settings.CatalogRefreshMinutes,
 		&settings.MDBListRatingsKey, &settings.CriticRatingShows, &settings.TMDBKey, &settings.TMDBCastLimit,

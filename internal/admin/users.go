@@ -630,6 +630,7 @@ type settingsJSON struct {
 	SegmentOrder          []string  `json:"segmentOrder"`
 	SegmentSourcesOff     *[]string `json:"segmentSourcesOff"`
 	AudioIntros           *bool     `json:"audioIntros"`
+	StreamIntros          *bool     `json:"streamIntros"`
 	SimilarTitles         *bool     `json:"similarTitles"`
 	GenerateImages        *bool     `json:"generateImages"`
 	Lyrics                *bool     `json:"lyrics"`
@@ -1080,6 +1081,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		SegmentOrder:          settings.SegmentOrder,
 		SegmentSourcesOff:     &settings.SegmentSourcesOff,
 		AudioIntros:           &settings.AudioIntros,
+		StreamIntros:          &settings.StreamIntros,
 		SimilarTitles:         &settings.SimilarTitles,
 		GenerateImages:        &settings.GenerateImages,
 		MDBListRatingsKeySet:  settings.MDBListRatingsKey != "",
@@ -2045,6 +2047,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		SegmentOrder:          segmentOrder,
 		SegmentSourcesOff:     valueOr(body.SegmentSourcesOff, current.SegmentSourcesOff),
 		AudioIntros:           valueOr(body.AudioIntros, current.AudioIntros),
+		StreamIntros:          valueOr(body.StreamIntros, current.StreamIntros),
 		SimilarTitles:         valueOr(body.SimilarTitles, current.SimilarTitles),
 		GenerateImages:        valueOr(body.GenerateImages, current.GenerateImages),
 		MDBListRatingsKey:     ratingsKey,

@@ -990,6 +990,9 @@ const settings: typeof en = {
       needsKey: 'Richiede una chiave',
       notAskedWithoutClientId: 'Non interpellato senza ID client',
     },
+    streamIntros: 'Trova intro e titoli di coda nell’audio degli episodi in streaming',
+    streamIntrosHelp:
+      'Quando un episodio di un addon o di un’origine IPTV viene riprodotto senza intro o titoli di coda forniti dai suoi capitoli o dalle origini qui sopra, Polyfin confronta in background le parti già lette del suo file con le stesse parti degli altri episodi della sua stagione. Considera un tratto intro, o titoli di coda, solo quando almeno tre episodi lo hanno in comune. Qualche minuto prima della fine di un episodio di una stagione così, Polyfin legge l’inizio del successivo, entro il limite di velocità del precaricamento, perché la sua intro sia pronta quando parte. Richiede i pulsanti per saltare attivi.',
     audioIntros: 'Trova intro e titoli di coda nell’audio degli episodi locali',
     audioIntrosHelp:
       'Quando un episodio di una cartella locale viene riprodotto senza intro o titoli di coda forniti dai suoi capitoli o dalle origini qui sopra, Polyfin confronta in background l’audio degli episodi della sua stagione, e assegna a ciascuno il tratto che hanno in comune vicino all’inizio come intro, e quello che hanno in comune vicino alla fine come titoli di coda. Gli altri episodi della stagione li hanno subito, e quello riprodotto li avrà dalla riproduzione successiva. Richiede i pulsanti per saltare attivi.',
