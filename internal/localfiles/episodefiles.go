@@ -49,7 +49,7 @@ func (s *Service) scanEpisodeFile(row pgx.Row) (EpisodeFile, bool, error) {
 		return EpisodeFile{}, false, err
 	}
 	file.Path = strings.TrimSuffix(root, "/") + "/" + rel
-	file.URL = s.address(id, rel)
+	file.URL = s.address(id, rel, false)
 	return file, s.files != "" && strings.HasPrefix(file.URL, s.files) && !strmFile(rel), nil
 }
 

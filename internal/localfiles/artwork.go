@@ -265,6 +265,7 @@ func (images sideImages) episodeImage(f imagedFile) (string, bool) {
 type imagedFile struct {
 	path, unit, title string
 	season            *int
+	parts             bool
 }
 
 // artworkKey is an image of a unit, of one of its seasons for a show's,
@@ -335,7 +336,22 @@ func chooseArtwork(kind, root string, files []imagedFile, images sideImages) map
 			continue
 		}
 		done[f.unit] = true
-		keep(f.unit, -1, images.titleImages(p, moviePosterNames, true))
+		// A movie in parts takes the images named after it, without its
+		// part marker, then those named after its first part, as Jellyfin
+		// names them, then its folder's own.
+		places := []place{p}
+		if f.parts {
+			places = []place{{dir: p.dir, stem: partsStem(f.path, root)}, {dir: p.dir, stem: p.stem}, {dir: p.dir, whole: p.whole}}
+		}
+		found := map[string]string{}
+		for _, at := range places {
+			for imageType, rel := range images.titleImages(at, moviePosterNames, true) {
+				if _, ok := found[imageType]; !ok {
+					found[imageType] = rel
+				}
+			}
+		}
+		keep(f.unit, -1, found)
 	}
 	return chosen
 }
@@ -421,13 +437,13 @@ type storedArtwork struct {
 // but those in the folders the walk skipped. root is the folder's path or
 // address.
 func (s *Service) storeArtwork(ctx context.Context, id accounts.ID, kind, root string, list listing) error {
-	rows, err := s.db.Query(ctx, "SELECT path, unit, coalesce(stremio_id, ''), season FROM local_files WHERE addon_id = $1", id)
+	rows, err := s.db.Query(ctx, "SELECT path, unit, coalesce(stremio_id, ''), season, parts IS NOT NULL FROM local_files WHERE addon_id = $1", id)
 	if err != nil {
 		return err
 	}
 	files, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (imagedFile, error) {
 		var f imagedFile
-		err := row.Scan(&f.path, &f.unit, &f.title, &f.season)
+		err := row.Scan(&f.path, &f.unit, &f.title, &f.season, &f.parts)
 		return f, err
 	})
 	if err != nil {

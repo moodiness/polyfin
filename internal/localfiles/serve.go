@@ -379,22 +379,23 @@ func (s *Service) folderOfStreams(ctx context.Context, source accounts.ID) (stre
 
 // fileColumns are the columns of a file of alias f a stream is made of
 // (see streamFile).
-const fileColumns = `f.id, f.path, f.unit, f.size, f.height, f.stream_url`
+const fileColumns = `f.id, f.path, f.unit, f.size, f.height, f.stream_url, f.parts IS NOT NULL`
 
 // streamFile is a file as fileColumns read it: its identifier, its path
-// within its folder, its unit, its size, its height when known, and the
-// address a .strm file names.
+// within its folder, its unit, its size, its height when known, the
+// address a .strm file names, and whether it is a movie in parts.
 type streamFile struct {
 	id        accounts.ID
 	rel, unit string
 	size      int64
 	height    *int
 	address   *string
+	parts     bool
 }
 
 // fields are where a row of fileColumns is scanned to.
 func (f *streamFile) fields() []any {
-	return []any{&f.id, &f.rel, &f.unit, &f.size, &f.height, &f.address}
+	return []any{&f.id, &f.rel, &f.unit, &f.size, &f.height, &f.address, &f.parts}
 }
 
 // fileStream is the stream of file f of folder, as Streams describes it;
@@ -442,7 +443,10 @@ func (s *Service) fileStream(folder streamFolder, f streamFile) stremio.Stream {
 		ext := path.Ext(base)
 		filename = strings.TrimSuffix(path.Base(base), ext) + " - title " + strconv.Itoa(number) + ext
 	}
-	return stremio.Stream{Name: folder.name, Description: strings.Join(details, " · "), URL: s.address(f.id, f.rel),
+	if f.parts {
+		filename = partsStem(f.rel, locationName(folder.location)) + path.Ext(f.rel)
+	}
+	return stremio.Stream{Name: folder.name, Description: strings.Join(details, " · "), URL: s.address(f.id, f.rel, f.parts),
 		BehaviorHints: stremio.StreamBehavior{Filename: filename, VideoSize: stremio.Number64(f.size)}}
 }
 
@@ -470,9 +474,13 @@ func formatSize(size int64) string {
 }
 
 // address is where a file of a folder is read: through the loopback
-// interface as one file, but for a Blu-ray disc's playlist, a DVD and a
-// disc image, whose input FFmpeg reads them through (see Input).
-func (s *Service) address(file accounts.ID, rel string) string {
+// interface as one file, but for a Blu-ray disc's playlist, a DVD, a disc
+// image and a movie in parts, parts true, whose input FFmpeg reads them
+// through (see Input).
+func (s *Service) address(file accounts.ID, rel string, parts bool) string {
+	if parts {
+		return s.inputs + file.String()
+	}
 	base, _, titled := titleOf(rel)
 	if !titled {
 		base = rel

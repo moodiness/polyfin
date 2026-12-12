@@ -756,7 +756,7 @@ func (s *Service) matchedUnits(ctx context.Context, id accounts.ID) (map[string]
 // file names, the titles of a show's discs numbered as a scan numbers
 // them (see numberDiscs).
 func (s *Service) unitFiles(ctx context.Context, folder Folder, unit string) ([]entry, error) {
-	rows, err := s.db.Query(ctx, `SELECT path, size, modified, nfo_id, coalesce(length, 0), coalesce(stream_url, '') FROM local_files
+	rows, err := s.db.Query(ctx, `SELECT path, size, modified, nfo_id, coalesce(length, 0), coalesce(stream_url, ''), parts FROM local_files
 		WHERE addon_id = $1 AND unit = $2 ORDER BY path`, folder.Addon.ID, unit)
 	if err != nil {
 		return nil, err
@@ -765,7 +765,7 @@ func (s *Service) unitFiles(ctx context.Context, folder Folder, unit string) ([]
 		var rel, nfo, stream string
 		var f found
 		var seconds int
-		if err := row.Scan(&rel, &f.size, &f.modified, &nfo, &seconds, &stream); err != nil {
+		if err := row.Scan(&rel, &f.size, &f.modified, &nfo, &seconds, &stream, &f.parts); err != nil {
 			return entry{}, err
 		}
 		f.extra = folder.Kind == KindMovies && extraTitle(rel, unit)

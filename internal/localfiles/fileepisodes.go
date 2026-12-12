@@ -415,7 +415,7 @@ func (s *Service) episodeFrame(ctx context.Context, id accounts.ID) (io.ReadSeek
 		if s.files == "" {
 			return nil, time.Time{}, ErrGone
 		}
-		input = s.address(id, rel)
+		input = s.address(id, rel, false)
 	}
 	s.framesMu.Lock()
 	failed, known := s.failedFrames[id]
