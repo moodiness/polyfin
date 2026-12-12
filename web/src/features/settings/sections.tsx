@@ -870,6 +870,16 @@ function Content({ form, update, error, number, range, limits, saved, minMax }: 
           disabled={!form.skipButtons}
           saved={saved.audioIntros}
         />
+        <SettingRow
+          kind="switch"
+          anchor="stream-intros"
+          label={s.streamIntros}
+          help={s.streamIntrosHelp}
+          checked={form.streamIntros}
+          onChange={(streamIntros) => update({ streamIntros })}
+          disabled={!form.skipButtons}
+          saved={saved.streamIntros}
+        />
       </SettingsGroup>
       <SettingsGroup title={groups.titlePages}>
         <SettingRow

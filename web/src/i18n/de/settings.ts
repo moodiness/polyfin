@@ -986,6 +986,9 @@ const settings: typeof en = {
       needsKey: 'Schlüssel erforderlich',
       notAskedWithoutClientId: 'Ohne Client-ID nicht abgefragt',
     },
+    streamIntros: 'Intros und Abspanne im Ton gestreamter Folgen finden',
+    streamIntrosHelp:
+      'Wenn eine Folge eines Addons oder einer IPTV-Quelle ohne Intro oder Abspann aus ihren Kapiteln oder den obigen Quellen abgespielt wird, vergleicht Polyfin im Hintergrund die bereits gelesenen Teile ihrer Datei mit denselben Teilen der übrigen Folgen ihrer Staffel. Ein Abschnitt gilt nur dann als Intro oder Abspann, wenn mindestens drei Folgen ihn teilen. Einige Minuten vor dem Ende einer Folge einer solchen Staffel liest Polyfin den Anfang der nächsten, innerhalb der Geschwindigkeitsgrenze des Vorladens, damit ihr Intro beim Start bereitsteht. Erfordert die aktivierten Überspringen-Schaltflächen.',
     audioIntros: 'Intros und Abspanne im Ton lokaler Folgen finden',
     audioIntrosHelp:
       'Wenn eine Folge aus einem lokalen Ordner ohne Intro oder Abspann aus ihren Kapiteln oder den obigen Quellen abgespielt wird, vergleicht Polyfin im Hintergrund den Ton der Folgen ihrer Staffel und weist jeder den gemeinsamen Abschnitt nahe dem Anfang als Intro und den gemeinsamen Abschnitt nahe dem Ende als Abspann zu. Die übrigen Folgen der Staffel haben ihre dann sofort, die abgespielte ab ihrer nächsten Wiedergabe. Erfordert die aktivierten Überspringen-Schaltflächen.',
