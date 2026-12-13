@@ -541,13 +541,17 @@ func (h *Handler) baseSource(r *http.Request, p playable, version library.Versio
 	// the version says it has some: movies and episodes may, while the skip
 	// buttons are on and a segment database is asked, or the version's own
 	// chapters name an intro, a recap, a preview or credits (see
-	// versionSegments), or an intro or credits were found in the audio of
-	// an episode's local file (see audioSegments); recordings may when
-	// commercial breaks were found in them (see package commercials).
+	// versionSegments), or an episode's are only numbered, one of them as
+	// long as an anime's song (see songChapters), or an intro or credits
+	// were found in the audio of an episode's file (see audioSegments);
+	// recordings may when commercial breaks were found in them (see
+	// package commercials).
 	switch p.item.Kind {
 	case library.KindMovie, library.KindEpisode:
-		source.HasSegments = h.Accounts.Settings().SkipButtons && (h.Segments.Asks() || known && len(chapterSegments(analysis)) > 0 ||
-			p.item.Kind == library.KindEpisode && h.foundInAudio(r.Context(), version))
+		episode := p.item.Kind == library.KindEpisode
+		source.HasSegments = h.Accounts.Settings().SkipButtons && (h.Segments.Asks() ||
+			known && (len(chapterSegments(analysis)) > 0 || episode && len(songChapters(analysis)) > 0) ||
+			episode && h.foundInAudio(r.Context(), version))
 	case library.KindRecording:
 		source.HasSegments = h.Commercials.Has(r.Context(), p.item.ID)
 	}
