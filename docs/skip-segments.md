@@ -14,7 +14,8 @@ For each type of segment, a movie or an episode takes it from the first source t
 
 1. the version's own chapters, once the version is analyzed (see [Segments of each version](#segments-of-each-version));
 2. the databases, in the order set under **Skip marker sources** (see [Source order](#source-order));
-3. the audio, for intros and credits of episodes: those of local folders (see [Intros and credits found in the audio of local episodes](#intros-and-credits-found-in-the-audio-of-local-episodes)), and those of addons and IPTV sources (see [Intros and credits found in the audio of streamed episodes](#intros-and-credits-found-in-the-audio-of-streamed-episodes)).
+3. for an anime's episode, its version's chapters when they are only numbered, for the opening and ending songs (see [Chapters numbered only](#chapters-numbered-only));
+4. the audio, for intros and credits of episodes: those of local folders (see [Intros and credits found in the audio of local episodes](#intros-and-credits-found-in-the-audio-of-local-episodes)), and those of addons and IPTV sources (see [Intros and credits found in the audio of streamed episodes](#intros-and-credits-found-in-the-audio-of-streamed-episodes)).
 
 A Live TV recording gets only the commercial breaks found in it (see [Commercials of recordings](#commercials-of-recordings)).
 
@@ -24,7 +25,9 @@ flowchart TD
   B -- Yes --> C[Chapters give it]
   B -- No --> D{A database<br>has this type?}
   D -- Yes --> E[First database<br>in the order gives it]
-  D -- No --> F{Intro or credits found<br>in the episode's audio?}
+  D -- No --> N{An anime's episode, its chapters<br>only numbered, one as long as a song?}
+  N -- Yes --> O[That chapter gives it]
+  N -- No --> F{Intro or credits found<br>in the episode's audio?}
   F -- Yes --> G[Audio gives it]
   F -- No --> H[No segment<br>of this type]
 ```
@@ -86,7 +89,7 @@ The databases time a title once, but the versions addons offer may be cut differ
 - OP and ED count only as the whole name, maybe followed by a number.
 - "OP", "op 1", "ED2" and "ED - 2" count, while "Ed Wood" and "OP Center" do not.
 - A chapter named as a scene during or after the credits, such as "Post-Credits Scene", is not credits (see [Scenes during and after the credits](#scenes-during-and-after-the-credits)).
-- Chapters with other names, such as "Chapter 2", give no segment.
+- Chapters with other names, such as "Chapter 2", give no segment, but for an anime's episode whose chapters are all only numbered (see [Chapters numbered only](#chapters-numbered-only)).
 - Chapters give segments even with no database asked.
 - A chapter's segment runs from its start to the next chapter's start, or to the version's end for the last chapter.
 - Chapters of the same type in a row make one segment.
@@ -96,6 +99,17 @@ The databases time a title once, but the versions addons offer may be cut differ
 - Credits count as running to the end when they end within 2 seconds of it.
 - They stop early only when the listed runtime is at least the version's length.
 - They stop early only when they still last 3 seconds, as jellyfin-web ignores shorter segments.
+
+### Chapters numbered only
+
+Many releases of anime cut each episode in chapters with no name, such as "Chapter 01" to "Chapter 05", one of them the opening song and one the ending song. A TV anime's songs last a minute and a half, some with a title card after them.
+
+- It applies to the episodes of a series the anime mapping knows (see [How anime are matched](#how-anime-are-matched)), or that an anime addon names, whose version's chapters all have no name: empty, a number or a time, maybe after "Chapter", "Chapitre", "Kapitel", "Capítulo" or "Capitolo".
+- A chapter lasting 85 to 110 seconds is the intro when it ends in the version's first third, the credits when it starts in its last third.
+- Of several, the one closest to a minute and a half is kept, the first of equals: a cold open as long as the song, before it, still plays.
+- They come after the chapters' names and the databases: a type a database gives is the database's, unless its segment starts past the version's end.
+- Other series take nothing from numbered chapters: a minute and a half of their story would be skipped as often.
+- Jellyfin's Chapter Segments Provider reads chapters' names only.
 
 ### Scenes during and after the credits
 
