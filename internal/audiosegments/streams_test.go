@@ -82,8 +82,9 @@ func streamEpisode(t *testing.T, ffmpeg, dir, name string, length time.Duration,
 // streamOf is the stream of the version n of the file at path, of episode
 // number, read whole from the disk as if the source cache held all of it.
 // Its size tells it apart from the other versions', as the sizes of real
-// episodes' files do, which those of these short files may not. It is not
-// analyzed, so that only its start is listened to.
+// episodes' files do, which those of these short files may not, and is
+// over 4 GiB, as many episodes' files are. It is not analyzed, so that
+// only its start is listened to.
 func streamOf(t *testing.T, s *Service, path string, n, number int) Stream {
 	t.Helper()
 	info, err := os.Stat(path)
@@ -94,7 +95,7 @@ func streamOf(t *testing.T, s *Service, path string, n, number int) Stream {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Stream{Version: accounts.ID{0x51, byte(n)}, Size: info.Size() + int64(n)<<24, Episode: accounts.ID{0xe0, byte(number)},
+	return Stream{Version: accounts.ID{0x51, byte(n)}, Size: 5<<30 + info.Size() + int64(n)<<24, Episode: accounts.ID{0xe0, byte(number)},
 		Season: testSeason, Number: number, Duration: length, Again: true,
 		Read: func(ctx context.Context, read func(context.Context, string, []string) error) (bool, error) {
 			return false, read(ctx, path, media.Opens(path, media.File))

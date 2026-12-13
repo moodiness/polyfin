@@ -511,8 +511,10 @@ func (s *Service) StreamSegments(ctx context.Context, version accounts.ID, size 
 	if !s.streamsOn() {
 		return nil
 	}
+	// Typed as a bigint where first met: compared with 0, PostgreSQL would
+	// take it for an integer, which a file over 2 GiB does not fit.
 	rows, err := s.DB.Query(ctx, `SELECT type, start_ms, end_ms FROM stream_segments
-		WHERE version = $1 AND start_ms IS NOT NULL AND ($2 <= 0 OR abs(size - $2) <= $2 / 100) ORDER BY start_ms`, version, size)
+		WHERE version = $1 AND start_ms IS NOT NULL AND ($2::bigint <= 0 OR abs(size - $2) <= $2 / 100) ORDER BY start_ms`, version, size)
 	if err != nil {
 		s.Logger.Warn("The segments found in a streamed episode's audio could not be read", "error", err)
 		return nil
