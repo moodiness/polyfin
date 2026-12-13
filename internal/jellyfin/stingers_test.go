@@ -98,7 +98,7 @@ func TestChapterLayouts(t *testing.T) {
 			chapter("Chapter 1", 0, 7_100_000), chapter("After Credits", 7_100_000, 7_197_000), chapter("Logo", 7_197_000, 7_200_000)),
 			[]mediasegments.Segment{{Type: mediasegments.Outro, Start: ms(6_900_000), End: ms(7_100_000), Origin: database}}},
 	} {
-		segments := versionSegments(slices.Clone(databases), test.analysis, ms(7_200_000))
+		segments := versionSegments(slices.Clone(databases), test.analysis, ms(7_200_000), nil)
 		segments = splitCredits(segments, chapterStingers(test.analysis))
 		if got := fitSegments(segments, test.analysis.Duration, ms(7_200_000)); !slices.Equal(got, test.want) {
 			t.Errorf("%s: got %v, want %v", test.name, got, test.want)

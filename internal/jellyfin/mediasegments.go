@@ -177,7 +177,7 @@ func (h *Handler) titleSegments(ctx context.Context, user accounts.User, item li
 	}
 	if hasVersion {
 		if analyzed {
-			segments = versionSegments(segments, analysis, item.Runtime)
+			segments = versionSegments(segments, analysis, item.Runtime, h.songSegments(ctx, user, item, analysis))
 		}
 		if item.Kind == library.KindEpisode {
 			segments = h.audioSegments(ctx, segments, version, analysis, item.Runtime)
@@ -323,18 +323,121 @@ const (
 // title is listed with, which jellyfin-web queues it with. The version's
 // own chapters named as an intro, a recap, a preview or credits (see
 // chapterSegments) give its segments of those types in place of the
-// databases', which may be timed on another cut; all are then fitted to
-// the version (see fitSegments).
-func versionSegments(segments []mediasegments.Segment, analysis media.Analysis, listed time.Duration) []mediasegments.Segment {
+// databases', which may be timed on another cut; all are fitted to the
+// version (see fitSegments). songs, the intro and the credits its
+// numbered chapters tell (see songSegments), then give those of the types
+// none is, such as credits a database times past the version's end.
+func versionSegments(segments []mediasegments.Segment, analysis media.Analysis, listed time.Duration,
+	songs []mediasegments.Segment) []mediasegments.Segment {
 	own := chapterSegments(analysis)
-	shaped := make([]mediasegments.Segment, 0, len(segments)+len(own))
+	shaped := make([]mediasegments.Segment, 0, len(segments)+len(own)+len(songs))
 	for _, segment := range segments {
-		if !slices.ContainsFunc(own, func(o mediasegments.Segment) bool { return o.Type == segment.Type }) {
+		if !hasSegment(own, segment.Type) {
 			shaped = append(shaped, segment)
 		}
 	}
-	return fitSegments(append(shaped, own...), analysis.Duration, listed)
+	shaped = fitSegments(append(shaped, own...), analysis.Duration, listed)
+	fitted := len(shaped)
+	for _, song := range songs {
+		if !hasSegment(shaped[:fitted], song.Type) {
+			shaped = append(shaped, song)
+		}
+	}
+	if len(shaped) == fitted {
+		return shaped
+	}
+	return fitSegments(shaped, analysis.Duration, listed)
 }
+
+// A TV anime's opening and ending songs last a minute and a half, some
+// with a title card after them, and many releases of anime have chapters
+// numbered only, one of them the song: a chapter lasting from
+// songShortest to songLongest is taken for the song, of several the one
+// closest to songLength.
+const (
+	songShortest = 85 * time.Second
+	songLongest  = 110 * time.Second
+	songLength   = 90 * time.Second
+)
+
+// songSegments are the intro and the credits an episode of an anime takes
+// from its version's chapters when they are only numbered (see
+// songChapters); none for another title, whose numbered chapters a
+// minute and a half long would as often be its story.
+func (h *Handler) songSegments(ctx context.Context, user accounts.User, item library.Item, analysis media.Analysis) []mediasegments.Segment {
+	songs := songChapters(analysis)
+	if len(songs) == 0 || item.Kind != library.KindEpisode {
+		return nil
+	}
+	series, err := h.Library.Item(ctx, user, item.SeriesID)
+	if err != nil || !h.Library.MaybeAnime(item.StremioID, series.ProviderIDs) {
+		return nil
+	}
+	return songs
+}
+
+// songChapters guesses the intro and the credits of a version whose
+// chapters are all only numbered (see numberedChapter): a chapter as long
+// as an anime's song (see songShortest) is its intro when it ends within
+// the version's first third, its credits when it starts within its last
+// third, the one closest to songLength of each, the first of equals, so
+// that a cold open as long, before the intro, plays. None when a chapter
+// has a name, or when the version's length is unknown.
+func songChapters(analysis media.Analysis) []mediasegments.Segment {
+	if analysis.Duration <= 0 || len(analysis.Chapters) == 0 ||
+		slices.ContainsFunc(analysis.Chapters, func(c media.Chapter) bool { return !numberedChapter(c.Title) }) {
+		return nil
+	}
+	var songs []mediasegments.Segment
+	for i, chapter := range analysis.Chapters {
+		end := chapterEnd(analysis, i)
+		length := end - chapter.Start
+		if length < songShortest || length > songLongest {
+			continue
+		}
+		var kind mediasegments.Type
+		switch {
+		case end <= analysis.Duration/3:
+			kind = mediasegments.Intro
+		case chapter.Start >= analysis.Duration*2/3:
+			kind = mediasegments.Outro
+		default:
+			continue
+		}
+		song := mediasegments.Segment{Type: kind, Start: chapter.Start, End: end, Origin: mediasegments.Origin{Found: mediasegments.InChapters}}
+		if j := slices.IndexFunc(songs, func(s mediasegments.Segment) bool { return s.Type == kind }); j < 0 {
+			songs = append(songs, song)
+		} else if offSong(song) < offSong(songs[j]) {
+			songs[j] = song
+		}
+	}
+	return songs
+}
+
+// offSong is how far a segment's length is from a song's (see songLength).
+func offSong(s mediasegments.Segment) time.Duration {
+	off := s.End - s.Start - songLength
+	return max(off, -off)
+}
+
+// numberedChapter reports whether a chapter's name is no name: empty, a
+// number or a time, maybe after the word for a chapter, as "Chapter 01",
+// "Chapitre 3" or "00:01:30.000".
+func numberedChapter(name string) bool {
+	words, _ := chapterWords(name)
+	for i, word := range words {
+		if decimalDigits(word) || i == 0 && slices.Contains(chapterWordsForChapter, word) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// chapterWordsForChapter are the words for a chapter that numbered
+// chapters' names start with, in lower case and without accents, in the
+// languages of Polyfin's apps.
+var chapterWordsForChapter = []string{"chapter", "chapitre", "kapitel", "capitulo", "capitolo"}
 
 // fitSegments fits segments to a version lasting end, unknown when 0, of a
 // title listed as lasting listed, and sorts them by start. No segment

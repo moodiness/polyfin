@@ -55,7 +55,7 @@ func (h *Handler) missingSegments(ctx context.Context, user accounts.User, item 
 		}
 	}
 	if analyzed {
-		segments = versionSegments(segments, analysis, item.Runtime)
+		segments = versionSegments(segments, analysis, item.Runtime, h.songSegments(ctx, user, item, analysis))
 	}
 	return !hasSegment(segments, mediasegments.Intro), !hasSegment(segments, mediasegments.Outro)
 }
