@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/media"
 )
 
 // The videos of one folder that name the parts of one movie, as Jellyfin
@@ -129,6 +131,44 @@ func TestTheSideFilesOfAMovieInParts(t *testing.T) {
 	}
 	if got := chooseArtwork(KindMovies, "Movies", files, images); !maps.Equal(got, want) {
 		t.Errorf("artwork: %v", got)
+	}
+}
+
+// A part that is a symbolic link to a file of the folder whose name holds
+// a line break, which would end its line in FFmpeg's list of the parts and
+// have what follows read as more of the list, such as another file of the
+// server to open, makes the movie's input fail rather than play.
+func TestAPartLinkedToANameWithALineBreakIsRefused(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows names hold no line break")
+	}
+	ffmpeg, ffprobe := partsTools(t)
+	e := newEnv(t)
+	e.service.UseTools(ffprobe, ffmpeg)
+	dir := t.TempDir()
+	folder := filepath.Join(dir, "Nosferatu (1922)")
+	movie(t, ffmpeg, filepath.Join(folder, "Nosferatu (1922) part1.mkv"), 3)
+	// A video under no video's extension, which the scan does not list.
+	named := filepath.Join(folder, "a\nfile 'file:other.mkv'\n#")
+	movie(t, ffmpeg, filepath.Join(folder, "made.mkv"), 3)
+	if err := os.Rename(filepath.Join(folder, "made.mkv"), named); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(named, filepath.Join(folder, "Nosferatu (1922) part2.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	addon, err := e.service.Add(t.Context(), NewFolder{Name: "Shelf", Path: dir, Kind: KindMovies})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.idle(addon.ID)
+	streams, err := e.service.Streams(t.Context(), addon.ID, "tt0013442")
+	if err != nil || len(streams) != 1 || !strings.HasPrefix(streams[0].URL, "http://inputs.example/") {
+		t.Fatalf("streams: %+v %v", streams, err)
+	}
+	if in, err := e.service.Input(t.Context(), strings.TrimPrefix(streams[0].URL, "http://inputs.example/")); !errors.Is(err, media.ErrLineBreak) {
+		t.Errorf("input: %+v %v", in, err)
 	}
 }
 

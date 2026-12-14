@@ -236,7 +236,8 @@ func (s *Service) partsInput(ctx context.Context, key string) (in media.Input, o
 		}
 		lengths[i] = secondsDuration(seconds)
 	}
-	return media.ConcatInput(paths, lengths), true, nil
+	in, err = media.ConcatInput(paths, lengths)
+	return in, true, err
 }
 
 // partsKeyframes reads the keyframe times of the movie in parts the
