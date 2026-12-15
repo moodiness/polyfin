@@ -80,9 +80,9 @@ func TestSortPlacesSortsAsSortItems(t *testing.T) {
 			}
 			sortItems(r, want, state)
 			sortPlaces(r, titles, nameKeys, places, state, nil)
-			keys, sortOrders := listQuery(r, "sortBy"), listQuery(r, "sortOrder")
+			keys := compareBySortKeys(listQuery(r, "sortBy"), listQuery(r, "sortOrder"))
 			for i, place := range places {
-				if compareKeys(keys, sortOrders, titles[place], want[i], state) != 0 {
+				if compareKeys(keys, titles[place], want[i], state) != 0 {
 					t.Errorf("%s %s: at %d %s (%v), want %s (%v)", sortBy, sortOrder, i, titles[place].Name, titles[place].PremiereDate,
 						want[i].Name, want[i].PremiereDate)
 					break

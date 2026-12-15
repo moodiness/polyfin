@@ -154,16 +154,18 @@ func sortByDates(r *http.Request, items []library.Item, dates map[accounts.ID]ti
 		}
 		return len(orders) == 1 && strings.EqualFold(orders[0], "Descending")
 	}
+	// The keys after the first that compareBy compares by (see sortKeysOf).
+	var then []sortKey
+	if len(keys) > 1 {
+		then = sortKeysOf(keys[1:], func(i int) bool { return descending(i + 1) }, compareByKeys)
+	}
 	slices.SortStableFunc(items, func(a, b library.Item) int {
 		result := dates[a.ID].Compare(dates[b.ID])
 		if descending(0) {
 			result = -result
 		}
-		for i := 1; result == 0 && i < len(keys); i++ {
-			result = compareBy(keys[i], a, b, userState{})
-			if descending(i) {
-				result = -result
-			}
+		if result == 0 {
+			result = compareKeys(then, a, b, userState{})
 		}
 		if result == 0 {
 			result = compareBy("SortName", a, b, userState{})

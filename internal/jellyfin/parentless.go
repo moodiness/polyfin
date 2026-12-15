@@ -342,8 +342,8 @@ func (h *Handler) writePool(w http.ResponseWriter, r *http.Request, user account
 					return
 				}
 			}
-			orders := listQuery(r, "sortOrder")
-			slices.SortStableFunc(order, func(a, b library.Item) int { return compareKeys(sorts, orders, a, b, state) })
+			keys := compareBySortKeys(sorts, listQuery(r, "sortOrder"))
+			slices.SortStableFunc(order, func(a, b library.Item) int { return compareKeys(keys, a, b, state) })
 		case liked:
 			slices.SortStableFunc(order, func(a, b library.Item) int { return compareBy("IsFavoriteOrLiked", b, a, state) })
 		}

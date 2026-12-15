@@ -400,10 +400,14 @@ func sortMusic(items []library.Item, keys, orders []string, state userState) {
 		}
 		return artist(item)
 	}
+	// The keys compared below (see sortKeysOf): a key taught there goes
+	// here too.
+	sorts := sortKeysOf(keys, descending, []string{"sortname", "name", "album", "albumartist", "artist", "productionyear",
+		"premieredate", "runtime", "indexnumber", "parentindexnumber", "playcount", "dateplayed", "isfavoriteorliked"})
 	slices.SortStableFunc(items, func(a, b library.Item) int {
-		for i, key := range keys {
+		for _, key := range sorts {
 			var c int
-			switch strings.ToLower(key) {
+			switch key.name {
 			case "sortname", "name":
 				c = strings.Compare(sortName(a), sortName(b))
 			case "album":
@@ -428,7 +432,7 @@ func sortMusic(items []library.Item, keys, orders []string, state userState) {
 				c = compareFlags(state.of(a).IsFavorite, state.of(b).IsFavorite)
 			}
 			if c != 0 {
-				if descending(i) {
+				if key.descending {
 					return -c
 				}
 				return c

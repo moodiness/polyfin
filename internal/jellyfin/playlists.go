@@ -1176,16 +1176,19 @@ func (h *Handler) playlistListing(w http.ResponseWriter, r *http.Request, user a
 	}
 	keys := slices.DeleteFunc(listQuery(r, "sortBy"), func(key string) bool { return strings.EqualFold(key, "None") })
 	orders := listQuery(r, "sortOrder")
+	// The keys compared below (see sortKeysOf): a key taught there goes
+	// here too.
+	sorts := sortKeysOf(keys, func(i int) bool { return descendingAt(orders, i) }, []string{"sortname", "name", "datecreated"})
 	slices.SortStableFunc(rows, func(a, b row) int {
-		for i, key := range keys {
+		for _, key := range sorts {
 			var result int
-			switch strings.ToLower(key) {
+			switch key.name {
 			case "sortname", "name":
 				result = cmp.Compare(a.name, b.name)
 			case "datecreated":
 				result = a.created.Compare(b.created)
 			}
-			if descendingAt(orders, i) {
+			if key.descending {
 				result = -result
 			}
 			if result != 0 {

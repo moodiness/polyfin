@@ -1079,18 +1079,20 @@ func sortPlaces(r *http.Request, titles []library.Item, nameKeys []string, place
 	keys, orders := listQuery(r, "sortBy"), listQuery(r, "sortOrder")
 	random := slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, "Random") })
 	if len(keys) > 0 {
-		sortPlacesBy(keys, orders, titles, nameKeys, places, state, added)
+		sortPlacesBy(compareBySortKeys(keys, orders), titles, nameKeys, places, state, added)
 	}
 	if random {
 		rand.Shuffle(len(places), func(i, j int) { places[i], places[j] = places[j], places[i] })
 	}
 }
 
-// sortPlacesBy sorts places stably by keys, the sortBy keys, each the way
-// orders asks. SortName reads the dense rank of a title's key in nameKeys,
-// equal keys sharing one, so that the keys after it order the titles of
-// one name. Name compares the names shown, as compareBy does.
-func sortPlacesBy(keys, orders []string, titles []library.Item, nameKeys []string, places []int32, state userState, added map[accounts.ID]*time.Time) {
+// sortPlacesBy sorts places stably by sorts, the sortBy keys compareBy
+// compares by (see compareBySortKeys), each in its direction. SortName
+// reads the dense rank of a title's key in nameKeys, equal keys sharing
+// one, so that the keys after it order the titles of one name. Name
+// compares the names shown, as compareBy does. The values read are held
+// for SortName and the keys sortValue reads alone.
+func sortPlacesBy(sorts []sortKey, titles []library.Item, nameKeys []string, places []int32, state userState, added map[accounts.ID]*time.Time) {
 	var ranks []int32
 	rank := func(place int32) int64 {
 		if ranks == nil {
@@ -1104,22 +1106,26 @@ func sortPlacesBy(keys, orders []string, titles []library.Item, nameKeys []strin
 		}
 		return int64(ranks[place])
 	}
-	k := len(keys)
-	values := make([]int64, len(places)*k)
-	read := make([]bool, k)
-	for j, key := range keys {
-		// Lowered once, so that sortValue reads it without a copy per title.
-		key = strings.ToLower(key)
-		name := key == "sortname"
+	// The values of the j-th key, one for each place: nil for a key
+	// sortValue reads none of, which compareBy compares.
+	values := make([][]int64, len(sorts))
+	for j, key := range sorts {
+		// Lowered already, so that sortValue reads it without a copy per title.
+		name := key.name == "sortname"
 		for i, place := range places {
+			var value int64
 			if name {
-				values[i*k+j], read[j] = rank(place), true
-				continue
+				value = rank(place)
+			} else {
+				var read bool
+				if value, read = sortValue(key.name, &titles[place], state, added); !read {
+					break
+				}
 			}
-			values[i*k+j], read[j] = sortValue(key, &titles[place], state, added)
-			if !read[j] {
-				break
+			if values[j] == nil {
+				values[j] = make([]int64, len(places))
 			}
+			values[j][i] = value
 		}
 	}
 	positions := make([]int32, len(places))
@@ -1127,14 +1133,14 @@ func sortPlacesBy(keys, orders []string, titles []library.Item, nameKeys []strin
 		positions[i] = int32(i)
 	}
 	slices.SortStableFunc(positions, func(x, y int32) int {
-		for j, key := range keys {
+		for j, key := range sorts {
 			var result int
-			if read[j] {
-				result = cmp.Compare(values[int(x)*k+j], values[int(y)*k+j])
+			if read := values[j]; read != nil {
+				result = cmp.Compare(read[x], read[y])
 			} else {
-				result = compareBy(key, titles[places[x]], titles[places[y]], state)
+				result = compareBy(key.name, titles[places[x]], titles[places[y]], state)
 			}
-			if descendingAt(orders, j) {
+			if key.descending {
 				result = -result
 			}
 			if result != 0 {
@@ -1343,14 +1349,14 @@ func sortedOrder(r *http.Request, items []library.Item, state userState) []int {
 	if len(keys) == 0 {
 		keys = []string{"SortName"}
 	}
-	orders := listQuery(r, "sortOrder")
+	sorts := compareBySortKeys(keys, listQuery(r, "sortOrder"))
 	order := make([]int, len(items))
 	for i := range order {
 		order[i] = i
 	}
 	slices.SortStableFunc(order, func(x, y int) int {
 		a, b := &items[x], &items[y]
-		if result := compareKeys(keys, orders, *a, *b, state); result != 0 {
+		if result := compareKeys(sorts, *a, *b, state); result != 0 {
 			return result
 		}
 		return compareBy("SortName", *a, *b, state)
@@ -1361,12 +1367,13 @@ func sortedOrder(r *http.Request, items []library.Item, state userState) []int {
 	return order
 }
 
-// compareKeys orders a and b by the sort keys, in turn, each ascending
-// unless its sort order says Descending (see descendingAt).
-func compareKeys(keys, orders []string, a, b library.Item, state userState) int {
-	for i, key := range keys {
-		result := compareBy(key, a, b, state)
-		if descendingAt(orders, i) {
+// compareKeys orders a and b by sorts, the sort keys compareBy compares
+// by (see compareBySortKeys), in turn, each ascending unless it is
+// descending.
+func compareKeys(sorts []sortKey, a, b library.Item, state userState) int {
+	for _, key := range sorts {
+		result := compareBy(key.name, a, b, state)
+		if key.descending {
 			result = -result
 		}
 		if result != 0 {
@@ -1374,6 +1381,38 @@ func compareKeys(keys, orders []string, a, b library.Item, state userState) int 
 		}
 	}
 	return 0
+}
+
+// sortKey is a sortBy key a sort compares by, lowered, and whether the
+// request sorts by it descending.
+type sortKey struct {
+	name       string
+	descending bool
+}
+
+// sortKeysOf returns the sortBy keys a sort walks for each two items it
+// compares: of keys, those known names (lowered, as the sort's comparison
+// lowers them), the first time each is asked, lowered, each descending as
+// descending tells of the place keys asks it at. The others change no
+// order: a key known does not name compares no two items apart, and one
+// asked again none its first ask left equal. However many keys a request
+// sends, a sort so walks at most len(known) of them.
+func sortKeysOf(keys []string, descending func(i int) bool, known []string) []sortKey {
+	var sorts []sortKey
+	for i, key := range keys {
+		key = strings.ToLower(key)
+		if slices.Contains(known, key) && !slices.ContainsFunc(sorts, func(s sortKey) bool { return s.name == key }) {
+			sorts = append(sorts, sortKey{name: key, descending: descending(i)})
+		}
+	}
+	return sorts
+}
+
+// compareBySortKeys returns the sortBy keys compareBy compares by (see
+// sortKeysOf), each descending as orders, the sortOrder values, ask (see
+// descendingAt).
+func compareBySortKeys(keys, orders []string) []sortKey {
+	return sortKeysOf(keys, func(i int) bool { return descendingAt(orders, i) }, compareByKeys)
 }
 
 // descendingAt reports whether the sortOrder values orders sort the i-th
@@ -1385,6 +1424,12 @@ func descendingAt(orders []string, i int) bool {
 	}
 	return len(orders) == 1 && strings.EqualFold(orders[0], "Descending")
 }
+
+// compareByKeys are the sortBy keys compareBy compares by, lowered: a key
+// compareBy is taught goes here too, or sorts drop it (see sortKeysOf).
+var compareByKeys = []string{"sortname", "name", "seriessortname", "indexnumber", "parentindexnumber", "dateplayed", "seriesdateplayed",
+	"playcount", "isplayed", "isunplayed", "isfavoriteorliked", "premieredate", "productionyear", "datecreated", "communityrating",
+	"criticrating", "runtime"}
 
 func compareBy(key string, a, b library.Item, state userState) int {
 	da, db := state.data[a.ID], state.data[b.ID]
