@@ -25,73 +25,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
 
 jobs:
-  go-caches:
-    # Main's runs only, a push, the nightly run or a run by hand: the one
-    # job that may delete the repository's caches, which a pull request's
-    # run never gets to, its jobs restoring Go's caches read-only (a job's
-    # permissions cannot depend on the event).
-    # It tells whether the run keeps Go's caches. The nightly run keeps
-    # them for the day's runs, as a run by hand does, and so does a push
-    # that changes go.mod or go.sum, which the caches kept before no longer
-    # match; any other run only restores them. When each run of main kept
-    # its own, one run's 9 GB of them filled the repository's 10 GB, and
-    # evicted the small caches (2026-12-15).
-    # A run that keeps them drops the build caches kept on main first, as
-    # a key is written once and two generations would pass the 10 GB: its
-    # jobs build from none, and keep one generation, 4.4 GB with the
-    # modules, beside 0.5 GB of small caches. The modules of another
-    # go.sum go too; go.sum's own stay as they are.
-    name: Make room for the Go caches this run keeps
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: write
-    outputs:
-      keep: ${{ steps.keep.outputs.keep }}
-    steps:
-      - name: Tell whether this run keeps Go's caches
-        id: keep
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          SHA: ${{ github.sha }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          keep=true
-          if [ "$EVENT_NAME" = push ]; then
-            # An error of GitHub's API keeps them, as a change would.
-            files="$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename')" || files=go.mod
-            if ! grep -qxE 'go\.(mod|sum)' <<< "$files"; then keep=false; fi
-          fi
-          echo "Keeps Go's caches: ${keep}"
-          echo "keep=${keep}" >> "$GITHUB_OUTPUT"
-      - name: Check out go.sum
-        if: steps.keep.outputs.keep == 'true'
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-          sparse-checkout: go.sum
-          sparse-checkout-cone-mode: false
-      - name: Drop the Go caches this run replaces
-        if: steps.keep.outputs.keep == 'true'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          SUM: ${{ hashFiles('go.sum') }}
-        with:
-          script: |
-            const { owner, repo } = context.repo
-            const caches = await github.paginate(github.rest.actions.getActionsCacheList, {
-              owner, repo, key: 'go-', ref: 'refs/heads/main', per_page: 100,
-            })
-            for (const cache of caches) {
-              if (cache.key.startsWith('go-modules-') && cache.key.endsWith(`-${process.env.SUM}`)) continue
-              await github.rest.actions.deleteActionsCacheById({ owner, repo, cache_id: cache.id })
-              core.info(`Dropped ${cache.key}: ${cache.size_in_bytes} bytes`)
-            }
-
   tested:
     # What the run tests, and the version it builds:
     # - a pull request that changes only documentation tests nothing, the
@@ -100,12 +33,10 @@ jobs:
     #   passed, tests nothing more: the nightly run tests main in full;
     # - any other run tests everything, the macOS jobs outside pull
     #   requests only, and so does a run that keeps Go's caches, which
-    #   go-caches dropped for its jobs to keep them again.
+    #   go-caches drops as its jobs start, for them to keep new ones.
     # Each other job needs this one, so that a draft's run skips them all.
-    # It waits for go-caches, which a pull request's run skips.
     name: Decide what this run tests
-    needs: go-caches
-    if: ${{ !cancelled() && !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -118,7 +49,7 @@ jobs:
       tested: ${{ steps.scope.outputs.tested }}
       run: ${{ steps.scope.outputs.run }}
       macos: ${{ steps.scope.outputs.macos }}
-      keep-go-caches: ${{ needs.go-caches.outputs.keep == 'true' }}
+      keep-go-caches: ${{ steps.keep.outputs.keep }}
     steps:
       - name: Derive version from the release tag
         id: version
@@ -238,13 +169,40 @@ jobs:
           else
             echo "code=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Tell whether this run keeps Go's caches
+        # The nightly run keeps them for the day's runs, as a run by hand
+        # does, and so does a push to main that changes go.mod or go.sum,
+        # which the caches kept before no longer match; any other run only
+        # restores them (see go-caches).
+        id: keep
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          keep=false
+          if [ "$REF" = refs/heads/main ]; then
+            case "$EVENT_NAME" in
+              schedule | workflow_dispatch) keep=true ;;
+              push)
+                # An error of GitHub's API keeps them, as a change would.
+                files="$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename')" || files=go.mod
+                if grep -qxE 'go\.(mod|sum)' <<< "$files"; then keep=true; fi
+                ;;
+            esac
+          fi
+          echo "Keeps Go's caches: ${keep}"
+          echo "keep=${keep}" >> "$GITHUB_OUTPUT"
       - name: Choose the jobs
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
           TESTED: ${{ steps.merged.outputs.tested == 'true' }}
           CODE: ${{ steps.changes.outputs.code != 'false' }}
-          KEEP: ${{ needs.go-caches.outputs.keep == 'true' }}
+          KEEP: ${{ steps.keep.outputs.keep == 'true' }}
         run: |
           run=false
           macos=false
@@ -258,6 +216,55 @@ jobs:
             echo "run=${run}"
             echo "macos=${macos}"
           } >> "$GITHUB_OUTPUT"
+
+  go-caches:
+    # The one job that may delete the repository's caches, in the runs of
+    # main that keep Go's caches (see the tested job): a job's permissions
+    # cannot depend on the event, and a pull request's run, which only
+    # restores them, runs no job that may. No job needs this one: a job
+    # that needs a skipped one is skipped, and so are all the jobs after
+    # it, which would have skipped every pull request's.
+    # It drops the Go caches kept on main before the run started, as its
+    # jobs start: a key is written once, and two generations would pass
+    # the repository's 10 GB, evicting the small caches, as each run of
+    # main keeping its own did (2026-12-15). The jobs keep new ones at
+    # their end, from what they restored before or from none: one
+    # generation, 4.4 GB with the modules, beside 0.5 GB of small caches.
+    # The modules of another go.sum go too; go.sum's own stay.
+    name: Make room for the Go caches this run keeps
+    needs: tested
+    if: needs.tested.outputs.keep-go-caches == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Check out go.sum
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          sparse-checkout: go.sum
+          sparse-checkout-cone-mode: false
+      - name: Drop the Go caches this run replaces
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SUM: ${{ hashFiles('go.sum') }}
+        with:
+          script: |
+            const { owner, repo } = context.repo
+            // Only those kept before the run started: none of its own.
+            const { data: run } = await github.rest.actions.getWorkflowRun({ owner, repo, run_id: context.runId })
+            const started = new Date(run.run_started_at)
+            const caches = await github.paginate(github.rest.actions.getActionsCacheList, {
+              owner, repo, key: 'go-', ref: 'refs/heads/main', per_page: 100,
+            })
+            for (const cache of caches) {
+              if (new Date(cache.created_at) >= started) continue
+              if (cache.key.startsWith('go-modules-') && cache.key.endsWith(`-${process.env.SUM}`)) continue
+              await github.rest.actions.deleteActionsCacheById({ owner, repo, cache_id: cache.id })
+              core.info(`Dropped ${cache.key}: ${cache.size_in_bytes} bytes`)
+            }
 
   check:
     name: Lint, build, admin app and deployment checks
@@ -471,10 +478,11 @@ jobs:
         run: npx --yes --package=typescript@5.9.3 -- node scripts/i18n-check.mjs
       - &save-go-caches
         name: Keep Go's caches for the next runs
-        # From the runs go-caches tells keep them, once it dropped those
-        # they replace: main's nightly run, a run by hand and a push to
-        # main that changes go.mod or go.sum. Writing a cache needs no
-        # permission of the token: a pull request's run only restores.
+        # From the runs that keep them (see the tested job), main's nightly
+        # run, a run by hand and a push to main that changes go.mod or
+        # go.sum, whose go-caches job dropped by now those they replace.
+        # Writing a cache takes no permission of the token: a pull
+        # request's run only restores.
         if: needs.tested.outputs.keep-go-caches == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
