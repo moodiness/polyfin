@@ -347,6 +347,14 @@ func (s *Service) profilesChanged() {
 // Devices lists the devices seen, the latest first.
 func (s *Service) Devices(ctx context.Context) ([]Device, error) { return s.store.list(ctx) }
 
+// ForgetUnseenDevices forgets the devices not seen for UnseenFor that keep
+// the choices of new devices: the user the settings give new devices, no
+// block and no forced profile. Seen again, they are recorded alike. It
+// returns how many it forgot.
+func (s *Service) ForgetUnseenDevices(ctx context.Context) (int64, error) {
+	return s.store.forgetUnseen(ctx, s.now().Add(-UnseenFor), s.options.Settings().DLNANewDevicesUser)
+}
+
 // UpdateDevice changes a device's user, blocking or profile.
 func (s *Service) UpdateDevice(ctx context.Context, id accounts.ID, changes DeviceChanges) (Device, error) {
 	if changes.Profile != nil && !strings.HasPrefix(*changes.Profile, BuiltinPrefix) && *changes.Profile != "" {

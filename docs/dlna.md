@@ -33,6 +33,8 @@ Polyfin answers devices' searches from port 1900. It sends its announcements fro
 
 - A device is recorded the first time it asks Polyfin for anything.
 - From then on, Polyfin knows it by its address.
+- Polyfin records 32 new devices at once, then one every 2 minutes, and 4,096 in all. Past that, a new device is served as if recorded, with the choices of new devices, and is recorded at one of its next requests once there is room: a host that takes address after address turns no device away.
+- The daily task "Clean the DLNA devices" forgets the devices not seen for 30 days that keep the choices of new devices: the user chosen for new devices, not blocked, and **Automatic** profile. Seen again, they are new devices, with the same choices.
 
 Each device has three choices:
 

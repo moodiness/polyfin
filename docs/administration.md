@@ -320,6 +320,7 @@ With a mouse, from 768 px wide, a task shows **Triggers** and **Run now** once t
 |---|---|
 | Sign out unused devices | Every hour, for the apps left unused for the days the settings choose |
 | Clean the activity log | Every day: deletes the entries older than **Keep the activity log for (days)**, none while it is 0 |
+| Clean the DLNA devices | Every day: forgets the DLNA devices not seen for 30 days that keep the choices of new devices (see [Devices and users](dlna.md#devices-and-users)) |
 | Refresh Live TV guides | Polyfin looks every 5 minutes for the IPTV lists and guides due under **Settings › Live TV**. Started by hand, it fetches every list and guide. |
 | Read the libraries' first pages | For the libraries older than **Refresh catalogs after (minutes)** |
 | Read every collection | Never. Give it a daily trigger to read every collection of the server's collection libraries, then its smart lists, each day (see [Catalog limits and refresh](addons-and-libraries.md#catalog-limits-and-refresh)) |
@@ -373,7 +374,7 @@ Each task allows some types, and a shortest interval:
 | Record ended accounts, Record expired share links | interval, startup | 10 minutes |
 | Read the libraries' first pages, Add the episodes of watchlist series, Build taste profiles, Clean up removed sources | all four | 15 minutes |
 | Look for versions of watchlist titles, Make thumbnails, Analyze local movies, Time the graphics card, Refresh the sources | daily, weekly, interval | 1 hour |
-| Clean the activity log, Clean the playback history, Clean the kept subtitle tracks, Delete old recordings, Find commercials in recordings | all four | 1 hour |
+| Clean the activity log, Clean the DLNA devices, Clean the playback history, Clean the kept subtitle tracks, Delete old recordings, Find commercials in recordings | all four | 1 hour |
 | Read every collection | daily, weekly, interval | 12 hours |
 | Refresh ratings | daily, weekly, interval | 24 hours |
 | Empty the cache of files being read | all four | 6 hours |

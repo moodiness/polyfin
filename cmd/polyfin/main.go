@@ -962,6 +962,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		Version:  version,
 		Logger:   logger,
 	})
+	registerDLNATask(registry, sharing, logger)
 	// The copy of the files the web player's Custom texts load from
 	// elsewhere, kept in the data folder's themes.
 	themesDir := filepath.Join(cfg.DataDir, "themes")
@@ -1482,6 +1483,33 @@ func registerTasks(registry *tasks.Registry, store *accounts.Store, activityLog 
 			expired, err := store.ExpiredShareLinks(ctx)
 			for _, link := range expired {
 				activityLog.ShareLinkExpiredAt(ctx, link)
+			}
+			return err
+		},
+	})
+}
+
+// registerDLNATask registers the cleanup of the DLNA devices long unseen
+// that keep the choices of new devices, which a host taking address after
+// address would otherwise leave behind.
+func registerDLNATask(registry *tasks.Registry, sharing *dlna.Service, logger *slog.Logger) {
+	registry.Register(tasks.Task{
+		Key:      "CleanDLNADevices",
+		Category: tasks.CategoryMaintenance,
+		Text: map[string]tasks.Text{
+			"en":    {Name: "Clean the DLNA devices", Description: "Forgets the DLNA devices not seen for 30 days that keep the choices of new devices: the user they show the libraries of, not blocked, no forced profile. Seen again, they are new devices."},
+			"fr":    {Name: "Nettoyer les appareils DLNA", Description: "Oublie les appareils DLNA qui n’ont pas été vus depuis 30 jours et gardent les choix des nouveaux appareils\u202f: l’utilisateur dont ils montrent les médiathèques, non bloqués, sans profil imposé. Revus, ce sont de nouveaux appareils."},
+			"de":    {Name: "DLNA-Geräte bereinigen", Description: "Vergisst die DLNA-Geräte, die seit 30 Tagen nicht gesehen wurden und die Einstellungen neuer Geräte behalten: den Benutzer, dessen Bibliotheken sie zeigen, nicht gesperrt, kein erzwungenes Profil. Wieder gesehen, sind es neue Geräte."},
+			"es":    {Name: "Limpiar los dispositivos DLNA", Description: "Olvida los dispositivos DLNA que no se han visto en 30 días y conservan las opciones de los dispositivos nuevos: el usuario cuyas bibliotecas muestran, sin bloquear, sin perfil impuesto. Vistos de nuevo, son dispositivos nuevos."},
+			"it":    {Name: "Pulisci i dispositivi DLNA", Description: "Dimentica i dispositivi DLNA non visti da 30 giorni che mantengono le scelte dei nuovi dispositivi: l’utente di cui mostrano le librerie, non bloccati, nessun profilo imposto. Rivisti, sono nuovi dispositivi."},
+			"pt-BR": {Name: "Limpar os dispositivos DLNA", Description: "Esquece os dispositivos DLNA não vistos há 30 dias que mantêm as escolhas dos dispositivos novos: o usuário cujas bibliotecas mostram, não bloqueados, sem perfil imposto. Vistos de novo, são dispositivos novos."},
+		},
+		Triggers: []tasks.Trigger{tasks.AtStartup(), tasks.Every(24 * time.Hour)},
+		Limits:   tasks.Limits{MinInterval: time.Hour},
+		Run: func(ctx context.Context) error {
+			forgotten, err := sharing.ForgetUnseenDevices(ctx)
+			if forgotten > 0 {
+				logger.Info("Forgot DLNA devices not seen for 30 days", "devices", forgotten)
 			}
 			return err
 		},

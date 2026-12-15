@@ -2,6 +2,7 @@ package dlna
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/cache"
 )
 
 // Device is a DLNA device seen on the local network, by its address.
@@ -68,18 +70,47 @@ var (
 // keeps sending requests.
 const lastSeenEvery = time.Minute
 
+// Devices seen for the first time are recorded newDevicesAtOnce at once,
+// then one every newDeviceEvery, maxDevices in all: past them, a new
+// device is served as if recorded, with the choices of new devices, and
+// is recorded at one of its next requests once there is room. A host that
+// takes address after address so neither fills the table nor turns any
+// device away.
+const (
+	newDevicesAtOnce = 32
+	newDeviceEvery   = 2 * time.Minute
+	maxDevices       = 4096
+)
+
+// maxKept bounds the devices kept in memory, by address: the least
+// recently seen give way.
+const maxKept = 512
+
+// UnseenFor is how long a device keeping the choices of new devices stays
+// recorded unseen (see Service.ForgetUnseenDevices).
+const UnseenFor = 30 * 24 * time.Hour
+
 // store keeps the devices and the added profiles.
 type store struct {
 	db *pgxpool.Pool
-	mu sync.Mutex
-	// devices are the devices read or written lately, by address.
-	devices map[string]Device
-	// written is when each address's sighting was last written.
-	written map[string]time.Time
+	// kept are the devices read or written lately, by address.
+	kept *cache.Cache[string, keptDevice]
+	// mu guards room, the devices seen for the first time that may be
+	// recorded now, as counted at refilled.
+	mu       sync.Mutex
+	room     int
+	refilled time.Time
+}
+
+// keptDevice is a device kept in memory, with when its sighting was last
+// written.
+type keptDevice struct {
+	device  Device
+	written time.Time
 }
 
 func newStore(db *pgxpool.Pool) *store {
-	return &store{db: db, devices: map[string]Device{}, written: map[string]time.Time{}}
+	return &store{db: db, kept: cache.New[string, keptDevice](maxKept, lastSeenEvery), room: newDevicesAtOnce}
 }
 
 const deviceColumns = "id, address, name, manufacturer, model, user_agent, client_info, user_id, blocked, profile, first_seen, last_seen"
@@ -111,55 +142,116 @@ func clip(text string, max int) string {
 }
 
 // seen records a sighting: a device seen for the first time shows the
-// libraries of newUser; a known one keeps its user, and takes the names it
-// announces now when it announces any. The sighting is written at most
-// every lastSeenEvery when nothing changed.
+// libraries of newUser, recorded at the pace newDevicesAtOnce sets; a
+// known one keeps its user, and takes the names it announces now when it
+// announces any. The sighting is written at most every lastSeenEvery when
+// nothing changed.
 func (s *store) seen(ctx context.Context, sighting Sighting, newUser *accounts.ID, now time.Time) (Device, error) {
 	sighting.Name, sighting.Manufacturer, sighting.Model = clip(sighting.Name, 256), clip(sighting.Manufacturer, 256), clip(sighting.Model, 256)
 	sighting.UserAgent, sighting.ClientInfo = clip(sighting.UserAgent, 512), clip(sighting.ClientInfo, 512)
-	s.mu.Lock()
-	known, ok := s.devices[sighting.Address]
-	fresh := ok && now.Sub(s.written[sighting.Address]) < lastSeenEvery &&
-		(sighting.Name == "" || sighting.Name == known.Name) && (sighting.Model == "" || sighting.Model == known.Model) &&
-		(sighting.Manufacturer == "" || sighting.Manufacturer == known.Manufacturer) &&
-		(sighting.UserAgent == "" || sighting.UserAgent == known.UserAgent) && (sighting.ClientInfo == "" || sighting.ClientInfo == known.ClientInfo)
-	s.mu.Unlock()
-	if fresh {
-		return known, nil
+	known, ok := s.kept.Get(sighting.Address)
+	if ok && now.Sub(known.written) < lastSeenEvery &&
+		(sighting.Name == "" || sighting.Name == known.device.Name) && (sighting.Model == "" || sighting.Model == known.device.Model) &&
+		(sighting.Manufacturer == "" || sighting.Manufacturer == known.device.Manufacturer) &&
+		(sighting.UserAgent == "" || sighting.UserAgent == known.device.UserAgent) &&
+		(sighting.ClientInfo == "" || sighting.ClientInfo == known.device.ClientInfo) {
+		return known.device, nil
 	}
 	device, err := scanDevice(s.db.QueryRow(ctx, `
-		INSERT INTO dlna_devices (address, name, manufacturer, model, user_agent, client_info, user_id, first_seen, last_seen)
-		VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM users WHERE id = $7), $8, $8)
-		ON CONFLICT (address) DO UPDATE SET
-			name = COALESCE(NULLIF(EXCLUDED.name, ''), dlna_devices.name),
-			manufacturer = COALESCE(NULLIF(EXCLUDED.manufacturer, ''), dlna_devices.manufacturer),
-			model = COALESCE(NULLIF(EXCLUDED.model, ''), dlna_devices.model),
-			user_agent = COALESCE(NULLIF(EXCLUDED.user_agent, ''), dlna_devices.user_agent),
-			client_info = COALESCE(NULLIF(EXCLUDED.client_info, ''), dlna_devices.client_info),
-			last_seen = EXCLUDED.last_seen
+		UPDATE dlna_devices SET
+			name = COALESCE(NULLIF($2, ''), name),
+			manufacturer = COALESCE(NULLIF($3, ''), manufacturer),
+			model = COALESCE(NULLIF($4, ''), model),
+			user_agent = COALESCE(NULLIF($5, ''), user_agent),
+			client_info = COALESCE(NULLIF($6, ''), client_info),
+			last_seen = $7
+		WHERE address = $1
 		RETURNING `+deviceColumns, sighting.Address, sighting.Name, sighting.Manufacturer, sighting.Model, sighting.UserAgent,
-		sighting.ClientInfo, newUser, now))
+		sighting.ClientInfo, now))
+	if errors.Is(err, ErrNotFound) {
+		device, err = s.record(ctx, sighting, newUser, now)
+	}
 	if err != nil {
 		return Device{}, err
 	}
-	s.remember(device, now)
+	s.kept.Put(device.Address, keptDevice{device: device, written: now})
 	return device, nil
 }
 
-// remember keeps device as read or written at now.
-func (s *store) remember(device Device, now time.Time) {
+// record records the device of a sighting seen for the first time, when
+// there is room for it. Otherwise, it returns the device as it would be
+// recorded, under an ID made of its address, so that two such devices'
+// plays stay apart.
+func (s *store) record(ctx context.Context, sighting Sighting, newUser *accounts.ID, now time.Time) (Device, error) {
+	if s.takeRoom(now) {
+		device, err := scanDevice(s.db.QueryRow(ctx, `
+			INSERT INTO dlna_devices (address, name, manufacturer, model, user_agent, client_info, user_id, first_seen, last_seen)
+			SELECT $1, $2, $3, $4, $5, $6, (SELECT id FROM users WHERE id = $7), $8::timestamptz, $8::timestamptz
+			WHERE (SELECT count(*) FROM dlna_devices) < $9
+			ON CONFLICT (address) DO UPDATE SET
+				name = COALESCE(NULLIF(EXCLUDED.name, ''), dlna_devices.name),
+				manufacturer = COALESCE(NULLIF(EXCLUDED.manufacturer, ''), dlna_devices.manufacturer),
+				model = COALESCE(NULLIF(EXCLUDED.model, ''), dlna_devices.model),
+				user_agent = COALESCE(NULLIF(EXCLUDED.user_agent, ''), dlna_devices.user_agent),
+				client_info = COALESCE(NULLIF(EXCLUDED.client_info, ''), dlna_devices.client_info),
+				last_seen = EXCLUDED.last_seen
+			RETURNING `+deviceColumns, sighting.Address, sighting.Name, sighting.Manufacturer, sighting.Model, sighting.UserAgent,
+			sighting.ClientInfo, newUser, now, maxDevices))
+		if !errors.Is(err, ErrNotFound) {
+			return device, err
+		}
+	}
+	id := sha256.Sum256([]byte("dlna device " + sighting.Address))
+	device := Device{ID: accounts.ID(id[:16]), Address: sighting.Address, Name: sighting.Name, Manufacturer: sighting.Manufacturer,
+		Model: sighting.Model, UserAgent: sighting.UserAgent, ClientInfo: sighting.ClientInfo, FirstSeen: now, LastSeen: now}
+	if newUser != nil {
+		user := *newUser
+		device.User = &user
+	}
+	return device, nil
+}
+
+// takeRoom takes the room of a device seen for the first time at now, and
+// reports whether there was any: newDevicesAtOnce, one more coming back
+// every newDeviceEvery.
+func (s *store) takeRoom(now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.devices[device.Address] = device
-	s.written[device.Address] = now
+	if s.refilled.IsZero() || now.Before(s.refilled) {
+		s.refilled = now
+	}
+	if back := now.Sub(s.refilled) / newDeviceEvery; back > 0 {
+		s.room = int(min(newDevicesAtOnce, int64(s.room)+int64(back)))
+		s.refilled = s.refilled.Add(back * newDeviceEvery)
+	}
+	if s.room == 0 {
+		return false
+	}
+	s.room--
+	return true
 }
 
 // forget drops what is kept of the devices, which an update changed.
 func (s *store) forget() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	clear(s.devices)
-	clear(s.written)
+	s.kept.DeleteFunc(func(string, keptDevice) bool { return true })
+}
+
+// forgetUnseen deletes the devices unseen since before that keep the
+// choices of new devices: newUser's libraries, no block and no forced
+// profile. Seen again, they are recorded alike. It returns how many it
+// deleted.
+func (s *store) forgetUnseen(ctx context.Context, before time.Time, newUser *accounts.ID) (int64, error) {
+	tag, err := s.db.Exec(ctx, `
+		DELETE FROM dlna_devices
+		WHERE last_seen < $1 AND NOT blocked AND profile = '' AND user_id IS NOT DISTINCT FROM (SELECT id FROM users WHERE id = $2)`,
+		before, newUser)
+	if err != nil {
+		return 0, err
+	}
+	if tag.RowsAffected() > 0 {
+		s.forget()
+	}
+	return tag.RowsAffected(), nil
 }
 
 // list returns the devices, the latest seen first.
