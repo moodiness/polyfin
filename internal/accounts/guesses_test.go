@@ -84,6 +84,48 @@ func TestWrongPasswordsFromManyAddressesSlowTheAccountDown(t *testing.T) {
 	}
 }
 
+// A password refused before it is checked, while its client has
+// hashesPerLane hashes under way or waiting, takes back its guess, for a
+// name no account bears as for an account's: the account does not wait
+// after it, so that the wait tells nothing of which names exist.
+//
+//nolint:paralleltest // fills a client's lane of the package's hash queue
+func TestAPasswordNeverCheckedTakesBackItsGuess(t *testing.T) {
+	store, _ := openGuessed(t)
+	mustCreate(t, store, NewUser{Name: "alice", Password: "correct horse"})
+	const flooding = "198.51.100.77"
+	lane := clientLane(flooding)
+	for _, name := range []string{"alice", "nobody"} {
+		func() {
+			turns := make([]chan struct{}, 0, hashesPerLane)
+			defer func() {
+				for _, turn := range turns {
+					if turn == nil {
+						hashing.done(lane)
+					} else {
+						hashing.leave(lane, turn)
+					}
+				}
+			}()
+			for range hashesPerLane {
+				turn, err := hashing.enter(lane)
+				if err != nil {
+					t.Fatalf("filling the lane: %v", err)
+				}
+				turns = append(turns, turn)
+			}
+			for i := range freeGuesses + 1 {
+				if _, err := store.AuthenticateFrom(t.Context(), name, "wrong horse", sentFrom(flooding, "")); !errors.Is(err, ErrTooManyPasswordChecks) {
+					t.Fatalf("%s, password %d while the lane is full: %v, want it refused", name, i+1, err)
+				}
+			}
+		}()
+		if _, err := store.AuthenticateFrom(t.Context(), name, "wrong horse", sentFrom("192.0.2.1", "")); !errors.Is(err, ErrInvalidCredentials) {
+			t.Errorf("%s, a wrong password after %d never checked: %v, want it checked", name, freeGuesses+1, err)
+		}
+	}
+}
+
 // A wrong current password, to change it or to confirm a choice, slows the
 // account down as one at sign-in does, under the same count.
 func TestWrongCurrentPasswordsSlowTheAccountDownAsAtSignIn(t *testing.T) {

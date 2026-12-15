@@ -788,11 +788,14 @@ func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, fro
 		if err != nil {
 			return User{}, err
 		}
-		guess.Fail()
+		// A password never checked takes back its own guess, as for an
+		// account's name, so that the wait tells nothing of the name.
+		defer guess.Cancel()
 		s.hashVerified(unknownUserHash)
 		if _, err := verifyPassword(ctx, lane, password, unknownUserHash); err != nil {
 			return User{}, err
 		}
+		guess.Fail()
 		return User{}, ErrInvalidCredentials
 	}
 	if err != nil {
