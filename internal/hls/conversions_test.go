@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -76,5 +77,67 @@ func TestConversionsAreLimited(t *testing.T) {
 	limit = 0
 	if busy(dave, 0) {
 		t.Error("refused with no limit")
+	}
+}
+
+// A playback counts once for up to playbackEncodings encodings converting
+// its video: each one past them, as requests telling apart the play of one
+// version by device open, counts as a playback of its own, refused at the
+// limit, while those running go on.
+func TestAPlaybacksEncodingsPastTheAllowanceCount(t *testing.T) {
+	t.Parallel()
+	m, err := NewManager("ffmpeg-not-installed", t.TempDir(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	limit := 2
+	m.LimitConversions(func() int { return limit })
+	plan := NewPlan([]time.Duration{0, 6 * time.Second}, 12*time.Second)
+	open := func(context.Context) (Remux, func(), error) {
+		return Remux{Input: "http://127.0.0.1:1/movie.mkv", Audio: -1, Format: TS, Plan: plan}, func() {}, nil
+	}
+	// An encoding refused is never opened.
+	refused := func(context.Context) (Remux, func(), error) {
+		t.Error("an encoding refused was opened")
+		return Remux{}, nil, errors.New("opened")
+	}
+	// FFmpeg is not installed: what matters is whether the encoding may
+	// start at all.
+	busy := func(key Key, open Opener) bool {
+		t.Helper()
+		_, err := m.Segment(t.Context(), key, open, 0)
+		return errors.Is(err, ErrBusy)
+	}
+	device := func(i int) Key {
+		return Key{Session: "alice-" + strconv.Itoa(i), Audio: -1, Format: TS, User: "alice", Device: "device-" + strconv.Itoa(i),
+			Version: "v1", Converts: true}
+	}
+	bob := Key{Session: "bob-1", Audio: -1, Format: TS, User: "bob", Version: "v2", Converts: true}
+
+	if busy(bob, open) {
+		t.Fatal("refused below the limit")
+	}
+	for i := range playbackEncodings {
+		if busy(device(i), open) {
+			t.Fatalf("encoding %d of a playback refused", i+1)
+		}
+	}
+	if !busy(device(playbackEncodings), refused) || m.MayConvert("alice", "v1") {
+		t.Error("an encoding past a playback's allowance was admitted at the limit")
+	}
+	if busy(device(0), open) {
+		t.Error("an encoding running was refused at the limit")
+	}
+	// Below the limit, it counts as one more playback.
+	limit = 3
+	if busy(device(playbackEncodings), open) {
+		t.Error("an encoding past a playback's allowance was refused below the limit")
+	}
+	if running, _ := m.Conversions(); running != 3 {
+		t.Errorf("%d conversions counted, want 3", running)
+	}
+	if carol := (Key{Session: "carol-1", Audio: -1, Format: TS, User: "carol", Version: "v3", Converts: true}); !busy(carol, refused) {
+		t.Error("a conversion past a limit reached with a playback's extra encoding was not refused")
 	}
 }

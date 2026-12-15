@@ -1306,8 +1306,10 @@ func (m *Manager) MayConvertAlone() bool {
 // limit. A playback is what a user plays of a version, whatever the play
 // session: apps start a new one to switch audio track or quality, and stop
 // the old one once the new one plays. The playback key belongs to, which
-// counts already, and the live encoding leaving, about to be replaced, are
-// left out. The caller holds m.mu.
+// counts already, is left out while it runs fewer than playbackEncodings
+// encodings converting video: past them, each one counts as a playback of
+// its own. The live encoding leaving, about to be replaced, is left out.
+// The caller holds m.mu.
 func (m *Manager) admits(key Key, leaving *live) bool {
 	if !key.Converts {
 		return true
@@ -1338,20 +1340,33 @@ func (m *Manager) limit() int {
 
 // userVersion is what a user plays of a version, as the limit on
 // conversions counts it: every variant of a playback, and every play
-// session of it, counts once.
+// session of it, counts once, up to playbackEncodings encodings.
 type userVersion struct{ user, version string }
+
+// playbackEncodings is how many encodings converting video a playback runs
+// at once while counting once toward the conversions at once: its
+// variants, the first and the two lower ones apps may step down to (see
+// playback), in two play sessions, as an app switching audio track or
+// quality plays the new one before it stops the old. Each encoding past
+// them counts as a playback of its own: requests telling apart the play
+// of one version by device, conversion or play session, which nothing
+// else bounds, convert no more video past the limit than playbacks would.
+const playbackEncodings = 6
 
 // converting counts the conversions of video under way: the playbacks
 // of HLS encodings, files' and channels', each conversion streamed as
 // one file on its own, each file converted whole (see ConvertFile), and
-// each channel Polyfin airs (see Playout).
-// The playback shared, which counts already, and the viewers of the user
-// shared leaving a live encoding are left out. The caller holds m.mu.
+// each channel Polyfin airs (see Playout). A playback running more than
+// playbackEncodings encodings counts once more for each one past them.
+// The playback shared, which counts already, is left out but for the
+// encodings past playbackEncodings it runs with the one about to start;
+// the viewers of the user shared leaving a live encoding are left out.
+// The caller holds m.mu.
 func (m *Manager) converting(shared *userVersion, leaving *live) int {
-	playbacks := map[userVersion]bool{}
+	encodings := map[userVersion]int{}
 	count := func(k Key) {
-		if p := (userVersion{k.User, k.Version}); k.Converts && (shared == nil || p != *shared) {
-			playbacks[p] = true
+		if k.Converts {
+			encodings[userVersion{k.User, k.Version}]++
 		}
 	}
 	for k, e := range m.encodings {
@@ -1373,7 +1388,14 @@ func (m *Manager) converting(shared *userVersion, leaving *live) int {
 			count(k)
 		}
 	}
-	n := len(playbacks) + m.files + len(m.playouts)
+	n := m.files + len(m.playouts)
+	for p, e := range encodings {
+		if shared != nil && p == *shared {
+			n += max(e+1-playbackEncodings, 0)
+		} else {
+			n += max(e+1-playbackEncodings, 1)
+		}
+	}
 	for p := range m.progressives {
 		if p.key.Converts {
 			n++
