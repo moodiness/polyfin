@@ -13,6 +13,7 @@ import {
   type TwoStepConfirmation,
   type TwoStepSetup,
 } from '@/api'
+import { useSessionUser } from '@/app/session'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
 import {
@@ -27,6 +28,7 @@ import {
   TextInput,
   useToast,
 } from '@/ui'
+import OwnerPassword from './OwnerPassword'
 
 /** The light modules around a QR code that scanners need, in modules. */
 const quietZone = 4
@@ -138,12 +140,15 @@ export function RecoveryCodes({
 
 /**
  * My account › Two-step sign-in: turning it on with a code of the app, the recovery codes left,
- * new ones, and turning it off, both confirmed with a code or the password.
+ * new ones, and turning it off, both confirmed with a code or the password. A session the web
+ * client's sign-in opened gives the password before turning it on.
  */
 export default function TwoStep() {
   const { t } = useI18n()
   const text = t.account.twoStep
   const toast = useToast()
+  const user = useSessionUser()
+  const [askingPassword, setAskingPassword] = useState(false)
   const state = useQuery({
     queryKey: queryKeys.ownTwoStep,
     queryFn: ({ signal }) => fetchOwnTwoStep(signal),
@@ -153,7 +158,13 @@ export default function TwoStep() {
   const [asking, setAsking] = useState<'off' | 'codes' | null>(null)
   const refresh = () => void queryClient.invalidateQueries({ queryKey: queryKeys.ownTwoStep })
 
-  const start = useMutation({ mutationFn: startOwnTwoStep, onSuccess: () => setCode('') })
+  const start = useMutation({
+    mutationFn: (password: string | undefined) => startOwnTwoStep(password),
+    onSuccess: () => {
+      setAskingPassword(false)
+      setCode('')
+    },
+  })
   const confirm = useMutation({
     mutationFn: confirmOwnTwoStep,
     onSuccess: (answer) => {
@@ -252,7 +263,9 @@ export default function TwoStep() {
         </Notice>
       )}
       {current.unreadable && <Notice tone="danger">{text.unreadable}</Notice>}
-      {start.isError && <Notice tone="danger">{errorMessage(t, start.error)}</Notice>}
+      {start.isError && !askingPassword && (
+        <Notice tone="danger">{errorMessage(t, start.error)}</Notice>
+      )}
       <div className="flex flex-wrap gap-2">
         {current.on ? (
           <>
@@ -265,11 +278,28 @@ export default function TwoStep() {
           </>
         ) : (
           // Under the password's form, whose Change is the page's primary action.
-          <Button loading={start.isPending} onClick={() => start.mutate()}>
+          <Button
+            loading={start.isPending}
+            onClick={() => (user.fromDevice ? setAskingPassword(true) : start.mutate(undefined))}
+          >
             {start.isPending ? text.starting : text.turnOn}
           </Button>
         )}
       </div>
+      {askingPassword && (
+        <OwnerPassword
+          title={t.account.sections.twoStep}
+          action={start.isPending ? text.starting : text.turnOn}
+          pending={start.isPending}
+          error={start.error}
+          onPassword={(password) => start.mutate(password)}
+          onEdit={() => start.reset()}
+          onClose={() => {
+            start.reset()
+            setAskingPassword(false)
+          }}
+        />
+      )}
       {asking !== null && (
         <ConfirmChange
           change={asking}

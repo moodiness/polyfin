@@ -23,6 +23,8 @@ Then come ten recovery codes, shown this once, like `7k2m-q9xd-4tbh-z0ce`. Each 
 
 **Turn off** and **New recovery codes** first ask for an app code, a recovery code, or the password.
 
+Opened from the web player's sign-in, the admin app asks for the password before **Turn on** too: that session stands for the web player's token alone, which apps keep.
+
 ### Signing in with a code
 
 In the admin app, after a right password, the sign-in page asks for the code, or a recovery code in the same field.
@@ -152,6 +154,7 @@ Give an email only when the account is that person's, and only with a provider t
 
 A link from **My account** starts at the **Public address**, where the provider answers. Opened at another address, the page names that address instead of the button.
 
+- Opened from the web player's sign-in, the admin app asks for the password before the link, never a code: a Jellyfin app's token alone does not link the account. An account with **Identity provider only** has no password to give there.
 - The link opens no session and gives no rights. The administrators' group grants at the next sign-in through the provider.
 - A person is linked to one account, and an account to one person. A second link is refused.
 - The user's page shows **Identity provider link** as **Linked** once it is made, and **My account** says **Linked**.

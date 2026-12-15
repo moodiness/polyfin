@@ -627,6 +627,8 @@ const account: typeof en = {
       'Les applications connectées à votre compte. Déconnecter un appareil lui demande votre mot de passe à la prochaine ouverture.',
     passwordHelp: 'Changer de mot de passe déconnecte tous vos appareils Jellyfin.',
     currentPassword: 'Mot de passe actuel',
+    ownerPassword:
+      'Cette session vient de la connexion du lecteur web\u202f: saisissez votre mot de passe pour faire ce changement.',
     newPassword: 'Nouveau mot de passe',
     confirmPassword: 'Confirmer le nouveau mot de passe',
     changePassword: 'Changer le mot de passe',

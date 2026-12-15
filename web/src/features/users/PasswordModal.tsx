@@ -1,14 +1,19 @@
 import { KeyIcon } from '@phosphor-icons/react'
 import { useId, useState, type FormEvent } from 'react'
-import type { User } from '@/api'
+import { ApiError, type User } from '@/api'
+import { useSessionUser } from '@/app/session'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
 import { Button, Field, Modal, TextInput, useToast } from '@/ui'
 import { useUserPatch } from './shared'
 
+/** The refusals of the current password, shown under its field. */
+const currentPasswordErrors = ['password_required', 'wrong_password']
+
 /**
  * A new password for the user, set at once; it signs out their Jellyfin devices. Opened from the
- * user's page and from the "…" menu of their row in the list.
+ * user's page and from the "…" menu of their row in the list. One's own, from a session the web
+ * client's sign-in opened, needs the current one too.
  */
 export default function PasswordModal({
   user,
@@ -22,13 +27,23 @@ export default function PasswordModal({
   const { t } = useI18n()
   const toast = useToast()
   const formId = useId()
+  const self = useSessionUser()
+  const asksCurrent = self.fromDevice && self.id === user.id
   const [password, setPassword] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
   const resetPassword = useUserPatch(user)
-  const error = resetPassword.isError ? errorMessage(t, resetPassword.error) : undefined
+  const failure = resetPassword.isError ? errorMessage(t, resetPassword.error) : undefined
+  const currentError =
+    resetPassword.error instanceof ApiError &&
+    currentPasswordErrors.includes(resetPassword.error.code)
+      ? failure
+      : undefined
+  const error = currentError === undefined ? failure : undefined
 
   function close() {
     resetPassword.reset()
     setPassword('')
+    setCurrentPassword('')
     onClose()
   }
 
@@ -58,20 +73,37 @@ export default function PasswordModal({
       <form
         id={formId}
         noValidate
-        className="p-5"
+        className="space-y-4 p-5"
         onSubmit={(event: FormEvent<HTMLFormElement>) => {
           event.preventDefault()
-          resetPassword.mutate(
-            { password },
-            {
-              onSuccess: () => {
-                toast(t.users.passwordReset)
-                close()
-              },
+          resetPassword.mutate(asksCurrent ? { password, currentPassword } : { password }, {
+            onSuccess: () => {
+              toast(t.users.passwordReset)
+              close()
             },
-          )
+          })
         }}
       >
+        {asksCurrent && (
+          <Field
+            label={t.account.currentPassword}
+            help={t.account.ownerPassword}
+            error={currentError}
+          >
+            <TextInput
+              type="password"
+              revealable
+              value={currentPassword}
+              onValue={(value) => {
+                resetPassword.reset()
+                setCurrentPassword(value)
+              }}
+              autoComplete="current-password"
+              required
+              invalid={currentError !== undefined}
+            />
+          </Field>
+        )}
         <Field
           label={t.users.newPassword}
           help={`${t.common.passwordRule} ${t.users.resetPasswordHelp}`}

@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"math/big"
 	"net/http"
@@ -884,6 +885,17 @@ func writeError(w http.ResponseWriter, status int, code string) {
 
 func decode(w http.ResponseWriter, r *http.Request, into any) bool {
 	return decodeUpTo(w, r, into, maxBody)
+}
+
+// decodeOptional reads a JSON body as decode does, and leaves into as it is
+// without one.
+func decodeOptional(w http.ResponseWriter, r *http.Request, into any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(into)
+	if err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return false
+	}
+	return true
 }
 
 func decodeUpTo(w http.ResponseWriter, r *http.Request, into any, limit int64) bool {

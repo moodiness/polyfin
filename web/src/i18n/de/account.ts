@@ -618,6 +618,8 @@ const account: typeof en = {
       'Die Apps, die mit deinem Konto angemeldet sind. Ein Gerät, das du abmeldest, fragt beim nächsten Öffnen nach deinem Passwort.',
     passwordHelp: 'Wenn du dein Passwort änderst, werden alle deine Jellyfin-Geräte abgemeldet.',
     currentPassword: 'Aktuelles Passwort',
+    ownerPassword:
+      'Diese Sitzung stammt von der Anmeldung im Web-Player: Gib dein Passwort ein, um diese Änderung vorzunehmen.',
     newPassword: 'Neues Passwort',
     confirmPassword: 'Neues Passwort bestätigen',
     changePassword: 'Passwort ändern',

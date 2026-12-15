@@ -1668,11 +1668,15 @@ func (h *handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name            *string `json:"name"`
-		Password        *string `json:"password"`
-		IsAdministrator *bool   `json:"isAdministrator"`
-		IsHidden        *bool   `json:"isHidden"`
-		IsDisabled      *bool   `json:"isDisabled"`
+		Name     *string `json:"name"`
+		Password *string `json:"password"`
+		// CurrentPassword is the caller's own, for a change of their own
+		// password from a session opened from a device's sign-in (see
+		// confirmOwner). Another user's password needs none.
+		CurrentPassword string `json:"currentPassword"`
+		IsAdministrator *bool  `json:"isAdministrator"`
+		IsHidden        *bool  `json:"isHidden"`
+		IsDisabled      *bool  `json:"isDisabled"`
 		// The settings a group holds, see userJSON; refused while the user
 		// follows their group, unless ownSections makes their section own.
 		limitChanges
@@ -1754,6 +1758,9 @@ func (h *handler) updateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changes.EndsOn = &end
+	}
+	if id == session.User.ID && changes.Password != nil && !h.confirmOwner(w, r, session, body.CurrentPassword) {
+		return
 	}
 	before, err := h.Accounts.User(r.Context(), id)
 	var user accounts.User

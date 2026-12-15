@@ -49,6 +49,7 @@ const common: typeof en = {
     invalid_credentials: 'Nome o password errati.',
     account_disabled: 'Questo account è disabilitato. Chiedi a un amministratore di abilitarlo.',
     wrong_password: 'La password attuale non è corretta.',
+    password_required: 'Inserisci la tua password.',
     invalid_code:
       'Questo codice non è valido. Inserisci il codice a 6 cifre mostrato ora dalla tua applicazione, oppure uno dei tuoi codici di recupero.',
     two_step_expired: 'L’accesso ha richiesto troppo tempo. Inserisci di nuovo nome e password.',

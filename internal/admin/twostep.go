@@ -286,9 +286,20 @@ func (h *handler) ownTwoStep(w http.ResponseWriter, r *http.Request) {
 
 // startOwnTwoStep gives the signed-in user a new secret to add to their
 // authenticator app; two-step sign-in is on once confirmOwnTwoStep has a
-// code of it. 409 two_step_on: it is on already.
+// code of it. A session opened from a device's sign-in gives the password,
+// {"password": ...} (see confirmOwner). 409 two_step_on: it is on already.
 func (h *handler) startOwnTwoStep(w http.ResponseWriter, r *http.Request) {
-	setup, err := h.Accounts.StartTwoStep(r.Context(), sessionFrom(r.Context()).User)
+	var body struct {
+		Password string `json:"password"`
+	}
+	if !decodeOptional(w, r, &body) {
+		return
+	}
+	session := sessionFrom(r.Context())
+	if !h.confirmOwner(w, r, session, body.Password) {
+		return
+	}
+	setup, err := h.Accounts.StartTwoStep(r.Context(), session.User)
 	if accountError(w, err) {
 		return
 	}
@@ -375,6 +386,26 @@ func (h *handler) checkIdentity(w http.ResponseWriter, r *http.Request, user acc
 		return false
 	}
 	return true
+}
+
+// confirmOwner checks the password of the signed-in user before a change
+// only the account's owner may make, from a session opened from a
+// device's sign-in (see accounts.AdminSession.FromDevice): such a session
+// stands for a Jellyfin token alone, which apps keep and send, and a code
+// of two-step sign-in, which the token's holder may have set up, proves
+// no more. 400 password_required without one, 403 wrong_password for a
+// wrong one, counted as one at sign-in; an account that signs in through
+// the provider alone has no password it could give. A session opened with
+// the password, or through the provider, needs none.
+func (h *handler) confirmOwner(w http.ResponseWriter, r *http.Request, session accounts.AdminSession, password string) bool {
+	if !session.FromDevice {
+		return true
+	}
+	if password == "" {
+		writeError(w, http.StatusBadRequest, "password_required")
+		return false
+	}
+	return h.checkIdentity(w, r, session.User, identity{Password: password})
 }
 
 // newOwnRecoveryCodes gives the signed-in user new recovery codes, which

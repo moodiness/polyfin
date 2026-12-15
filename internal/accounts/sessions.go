@@ -43,6 +43,10 @@ type AdminSession struct {
 	// Renewed is true when this request extended the session: the cookie
 	// must be sent again with the new expiry.
 	Renewed bool
+	// FromDevice is true for a session opened from a device's sign-in (see
+	// CreateDeviceAdminSession): it stands for the device's token alone,
+	// which apps keep and send, not for the account's password.
+	FromDevice bool
 }
 
 // HashAdminToken returns the stored form of an admin session token.
@@ -103,8 +107,8 @@ func (s *Store) createAdminSession(ctx context.Context, user ID, device *ID) (st
 func (s *Store) AdminSession(ctx context.Context, token string) (AdminSession, error) {
 	session := AdminSession{TokenHash: HashAdminToken(token)}
 	var userID ID
-	err := s.db.QueryRow(ctx, "SELECT expires_at, user_id FROM admin_sessions WHERE token_hash = $1 AND expires_at > now()",
-		session.TokenHash).Scan(&session.ExpiresAt, &userID)
+	err := s.db.QueryRow(ctx, "SELECT expires_at, user_id, device IS NOT NULL FROM admin_sessions WHERE token_hash = $1 AND expires_at > now()",
+		session.TokenHash).Scan(&session.ExpiresAt, &userID, &session.FromDevice)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AdminSession{}, ErrNotFound
 	}

@@ -52,6 +52,7 @@ const common = {
     invalid_credentials: 'Incorrect name or password.',
     account_disabled: 'This account is disabled. Ask an administrator to enable it.',
     wrong_password: 'Your current password is incorrect.',
+    password_required: 'Enter your password.',
     invalid_code:
       'This code is not valid. Enter the 6-digit code your app shows now, or one of your recovery codes.',
     two_step_expired: 'The sign-in took too long. Enter your name and password again.',

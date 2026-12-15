@@ -34,6 +34,8 @@ The app the last activity came from follows the time, as in "Last activity: 3 mi
 | **Music apps** | The app passwords the user gave music apps, with **Revoke** (see [Music apps](subsonic-apps.md)) | Revoking a password asks first |
 | **Devices** | Signed-in devices | Signing out a device asks first |
 
+**Reset password** on your own page asks for your current password too when the admin app was opened from the web player's sign-in, as **My account** does.
+
 The sections saved with **Save** keep their changes until then: a changed row shows its saved value as "was …", and a dock under the section list counts the changes, with **Discard changes** and **Save**, which saves them all together. On a phone, the dock is a bar along the bottom. A section with an error, such as allowed hours that end before they start, keeps the page from saving until it is fixed.
 
 ![A member's page in Users, with its sections listed on the left and Name and password open](images/user-page.webp)

@@ -23,6 +23,11 @@ type sessionUser struct {
 	// accounts.InterfaceSizes: the admin app keeps a copy on the browser,
 	// so that the next page, even signed out, opens at it.
 	InterfaceSize string `json:"interfaceSize"`
+	// FromDevice is true for a session the web client's sign-in opened
+	// (see accounts.AdminSession.FromDevice): the admin app asks for the
+	// password before the changes only the account's owner may make (see
+	// confirmOwner).
+	FromDevice bool `json:"fromDevice"`
 }
 
 func newSessionUser(user accounts.User) sessionUser {
@@ -157,12 +162,12 @@ func (h *handler) startSession(w http.ResponseWriter, r *http.Request, status in
 		h.internalError(w, r, err)
 		return
 	}
-	sendSession(w, r, status, user, token, expires)
+	sendSession(w, r, status, newSessionUser(user), token, expires)
 }
 
-func sendSession(w http.ResponseWriter, r *http.Request, status int, user accounts.User, token string, expires time.Time) {
+func sendSession(w http.ResponseWriter, r *http.Request, status int, user sessionUser, token string, expires time.Time) {
 	setCookie(w, r, token, expires)
-	writeJSON(w, status, map[string]sessionUser{"user": newSessionUser(user)})
+	writeJSON(w, status, map[string]sessionUser{"user": user})
 }
 
 func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
@@ -363,7 +368,9 @@ func (h *handler) signInWithJellyfin(w http.ResponseWriter, r *http.Request) {
 	attempt.Succeed()
 	h.Accounts.TellBackOnline(user, device)
 	h.Activity.SignedIn(r.Context(), user, adminApp(r))
-	sendSession(w, r, http.StatusOK, user, sessionToken, expires)
+	answer := newSessionUser(user)
+	answer.FromDevice = true
+	sendSession(w, r, http.StatusOK, answer, sessionToken, expires)
 }
 
 // mediaBrowserToken reads the Token parameter of an Authorization header in
@@ -401,7 +408,10 @@ func mediaBrowserParam(header, name string) string {
 }
 
 func (h *handler) session(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]sessionUser{"user": newSessionUser(sessionFrom(r.Context()).User)})
+	session := sessionFrom(r.Context())
+	answer := newSessionUser(session.User)
+	answer.FromDevice = session.FromDevice
+	writeJSON(w, http.StatusOK, map[string]sessionUser{"user": answer})
 }
 
 func (h *handler) signOut(w http.ResponseWriter, r *http.Request) {

@@ -50,6 +50,7 @@ const common: typeof en = {
     invalid_credentials: 'Name oder Passwort ist falsch.',
     account_disabled: 'Dieses Konto ist deaktiviert. Bitte einen Administrator, es zu aktivieren.',
     wrong_password: 'Dein aktuelles Passwort ist falsch.',
+    password_required: 'Gib dein Passwort ein.',
     invalid_code:
       'Dieser Code ist ungültig. Gib den 6-stelligen Code ein, den deine App gerade anzeigt, oder einen deiner Wiederherstellungscodes.',
     two_step_expired:

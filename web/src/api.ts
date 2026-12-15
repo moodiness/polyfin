@@ -35,6 +35,12 @@ export type SessionUser = {
   imageTag: string | null
   /** The size the admin app shows in, kept on the browser too (see interfaceSize.ts). */
   interfaceSize: InterfaceSize
+  /**
+   * True for a session the web client's sign-in opened, which stands for its token alone: linking
+   * the account at the identity provider, turning two-step sign-in on and changing one's own
+   * password ask for the password (`password_required`, `wrong_password`).
+   */
+  fromDevice: boolean
 }
 
 /** The address of a user's profile picture, undefined without one. */
@@ -1136,6 +1142,8 @@ export type NewUser = {
 export type UserPatch = Partial<{
   name: string
   password: string
+  /** The caller's own, for a change of their own password from a session from a token. */
+  currentPassword: string
   isAdministrator: boolean
   isHidden: boolean
   isDisabled: boolean
@@ -2661,7 +2669,13 @@ export type TwoStepConfirmation = { code: string } | { password: string }
 export const fetchOwnTwoStep = (signal?: AbortSignal) =>
   request<TwoStepState>('GET', '/account/two-step', undefined, signal)
 
-export const startOwnTwoStep = () => request<TwoStepSetup>('POST', '/account/two-step/setup')
+/** Starts two-step sign-in; `password` is the account's, which a session from a token gives. */
+export const startOwnTwoStep = (password?: string) =>
+  request<TwoStepSetup>(
+    'POST',
+    '/account/two-step/setup',
+    password === undefined ? undefined : { password },
+  )
 
 export const confirmOwnTwoStep = (code: string) =>
   request<{ recoveryCodes: string[] }>('POST', '/account/two-step/confirm', { code })
@@ -2679,10 +2693,15 @@ export const fetchOwnProvider = (signal?: AbortSignal) =>
 /**
  * Starts the link of the signed-in user's account at the identity provider, and answers the
  * address of the provider's page: the browser opens it, and comes back to My account with
- * ?providerLink=, `linked` or what went wrong.
+ * ?providerLink=, `linked` or what went wrong. `password` is the account's, which a session from a
+ * token gives.
  */
-export const startOwnProviderLink = () =>
-  request<{ address: string }>('POST', '/account/provider/link')
+export const startOwnProviderLink = (password?: string) =>
+  request<{ address: string }>(
+    'POST',
+    '/account/provider/link',
+    password === undefined ? undefined : { password },
+  )
 
 /**
  * Returns the signed-in user, or null when there is no valid session. Without one, the web client's

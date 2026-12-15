@@ -621,6 +621,8 @@ const account: typeof en = {
       'Las aplicaciones con sesión iniciada en su cuenta. Un dispositivo cuya sesión cierre le pedirá la contraseña la próxima vez que se abra.',
     passwordHelp: 'Cambiar la contraseña cierra la sesión en todos sus dispositivos Jellyfin.',
     currentPassword: 'Contraseña actual',
+    ownerPassword:
+      'Esta sesión viene del inicio de sesión del reproductor web: introduzca su contraseña para hacer este cambio.',
     newPassword: 'Nueva contraseña',
     confirmPassword: 'Confirmar nueva contraseña',
     changePassword: 'Cambiar contraseña',

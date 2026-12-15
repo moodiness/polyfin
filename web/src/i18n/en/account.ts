@@ -617,6 +617,8 @@ const account = {
       'The apps signed in with your account. A device you sign out asks for your password the next time it opens.',
     passwordHelp: 'Changing your password signs out all your Jellyfin devices.',
     currentPassword: 'Current password',
+    ownerPassword:
+      'This session comes from the web player’s sign-in: enter your password to make this change.',
     newPassword: 'New password',
     confirmPassword: 'Confirm new password',
     changePassword: 'Change password',

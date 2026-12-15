@@ -2,9 +2,11 @@ import { IdentificationCardIcon, LinkIcon } from '@phosphor-icons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ApiError, fetchOwnProvider, queryKeys, startOwnProviderLink, type Status } from '@/api'
+import { useSessionUser } from '@/app/session'
 import { errorMessage } from '@/format'
 import { useI18n, type Messages } from '@/i18n'
 import { Button, InlineError, Notice, SkeletonText, StatusPill } from '@/ui'
+import OwnerPassword from './OwnerPassword'
 
 /**
  * What a link asked here came back with, as the server sends the browser back with
@@ -40,11 +42,14 @@ function refusal(t: Messages, outcome: string): string {
  * The button asks the server for the provider's page and opens it; the provider sends the browser
  * back here. The link is made for this session's account, so it starts where the session is: at
  * the server's public address, which the provider answers to. Opened at another address, the page
- * names that one instead of the button.
+ * names that one instead of the button. A session the web client's sign-in opened gives the
+ * password first.
  */
 export default function ProviderLink({ provider }: { provider: NonNullable<Status['provider']> }) {
   const { t } = useI18n()
   const text = t.account.provider
+  const user = useSessionUser()
+  const [asking, setAsking] = useState(false)
   const [outcome] = useState(() => {
     const taken = returned
     returned = null
@@ -55,7 +60,7 @@ export default function ProviderLink({ provider }: { provider: NonNullable<Statu
     queryFn: ({ signal }) => fetchOwnProvider(signal),
   })
   const start = useMutation({
-    mutationFn: startOwnProviderLink,
+    mutationFn: (password: string | undefined) => startOwnProviderLink(password),
     onSuccess: ({ address }) => window.location.assign(address),
   })
 
@@ -69,13 +74,14 @@ export default function ProviderLink({ provider }: { provider: NonNullable<Statu
   }
   const { linked } = state.data
   const publicAddress = new URL(provider.start).origin
-  const failed = start.isError
-    ? start.error instanceof ApiError
-      ? refusal(t, start.error.code)
-      : errorMessage(t, start.error)
-    : outcome !== null && outcome !== 'linked' && !linked
-      ? refusal(t, outcome)
-      : null
+  const failed =
+    start.isError && !asking
+      ? start.error instanceof ApiError
+        ? refusal(t, start.error.code)
+        : errorMessage(t, start.error)
+      : outcome !== null && outcome !== 'linked' && !linked
+        ? refusal(t, outcome)
+        : null
 
   return (
     <div className="space-y-4">
@@ -98,7 +104,7 @@ export default function ProviderLink({ provider }: { provider: NonNullable<Statu
           <Button
             icon={IdentificationCardIcon}
             loading={start.isPending || start.isSuccess}
-            onClick={() => start.mutate()}
+            onClick={() => (user.fromDevice ? setAsking(true) : start.mutate(undefined))}
           >
             {text.link(provider.name)}
           </Button>
@@ -113,6 +119,20 @@ export default function ProviderLink({ provider }: { provider: NonNullable<Statu
             </a>
           </p>
         ))}
+      {asking && (
+        <OwnerPassword
+          title={text.link(provider.name)}
+          action={text.link(provider.name)}
+          pending={start.isPending || start.isSuccess}
+          error={start.error}
+          onPassword={(password) => start.mutate(password)}
+          onEdit={() => start.reset()}
+          onClose={() => {
+            start.reset()
+            setAsking(false)
+          }}
+        />
+      )}
     </div>
   )
 }

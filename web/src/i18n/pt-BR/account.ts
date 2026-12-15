@@ -620,6 +620,8 @@ const account: typeof en = {
       'Os aplicativos conectados à sua conta. Um dispositivo que você desconectar pedirá sua senha na próxima vez que for aberto.',
     passwordHelp: 'Alterar sua senha desconecta todos os seus dispositivos Jellyfin.',
     currentPassword: 'Senha atual',
+    ownerPassword:
+      'Esta sessão vem do login do player web: digite sua senha para fazer esta alteração.',
     newPassword: 'Nova senha',
     confirmPassword: 'Confirmar nova senha',
     changePassword: 'Alterar senha',

@@ -264,17 +264,29 @@ func (h *handler) ownProvider(w http.ResponseWriter, r *http.Request) {
 // startProviderLink starts the link of the signed-in user's account to
 // whoever the provider signs in next in this browser: it answers the
 // address of the provider's sign-in page, for the browser to open, and
-// keeps with the flow the account and the session that asked. The session
-// stands for the account's own password and code, so an administrator
-// and an account with two-step sign-in link themselves this way. It is a
-// POST the session's cookie comes with, never a link another site can
-// send a browser to. 409 provider_link_taken when the account is linked
-// already, 409 provider_off without a provider, 502 provider_unreachable.
+// keeps with the flow the account and the session that asked. A session
+// opened with the password, or through the provider, stands for the
+// account's own password and code, so an administrator and an account
+// with two-step sign-in link themselves this way; one opened from a
+// device's sign-in gives the password as well, {"password": ...} (see
+// confirmOwner). It is a POST the session's cookie comes with, never a
+// link another site can send a browser to. 409 provider_link_taken when
+// the account is linked already, 409 provider_off without a provider, 502
+// provider_unreachable.
 func (h *handler) startProviderLink(w http.ResponseWriter, r *http.Request) {
 	providerAnswer(w)
+	var body struct {
+		Password string `json:"password"`
+	}
+	if !decodeOptional(w, r, &body) {
+		return
+	}
 	session := sessionFrom(r.Context())
 	if session.User.ProviderLinked(h.Accounts.Settings()) {
 		writeError(w, http.StatusConflict, "provider_link_taken")
+		return
+	}
+	if !h.confirmOwner(w, r, session, body.Password) {
 		return
 	}
 	address, outcome := h.beginProvider(w, r, providerFlow{app: providerLinkApp, user: session.User.ID, session: session.TokenHash})

@@ -616,6 +616,8 @@ const account: typeof en = {
       'Le applicazioni che hanno effettuato l’accesso con il tuo account. Un dispositivo che disconnetti ti chiederà la password alla prossima apertura.',
     passwordHelp: 'Cambiare la password disconnette tutti i tuoi dispositivi Jellyfin.',
     currentPassword: 'Password attuale',
+    ownerPassword:
+      'Questa sessione viene dall’accesso del lettore web: inserisci la tua password per fare questa modifica.',
     newPassword: 'Nuova password',
     confirmPassword: 'Conferma la nuova password',
     changePassword: 'Cambia password',
