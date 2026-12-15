@@ -114,6 +114,11 @@ func (h *Handler) quickConnectInitiate(w http.ResponseWriter, r *http.Request) {
 	// shown, and which bounds the requests one client holds.
 	from := quickconnect.Origin{Address: forwarded.Client(r), Local: forwarded.InLocalNetwork(r), Site: site}
 	request, err := h.QuickConnect.Initiate(from, c.DeviceID, c.Device, c.Client, c.Version)
+	if errors.Is(err, quickconnect.ErrFull) {
+		// The app asks again later: no one's request gave way to it.
+		processingError(w, http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -187,7 +192,12 @@ func (h *Handler) quickConnectAuthorize(w http.ResponseWriter, r *http.Request) 
 	}
 	defer attempt.Cancel()
 	code := query(r, "code")
-	if err := h.QuickConnect.Authorize(code, user); err != nil {
+	err := h.QuickConnect.Authorize(code, user)
+	if errors.Is(err, quickconnect.ErrTooManyApproved) {
+		processingError(w, http.StatusTooManyRequests)
+		return
+	}
+	if err != nil {
 		attempt.Fail()
 		request, err := h.QuickConnect.ByCode(code)
 		h.Logger.Info("A Quick Connect code was refused", "reason", quickconnect.Refusal(request, err), "user", caller.User.Name,

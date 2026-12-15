@@ -150,6 +150,10 @@ func (s *Server) deviceStart(w http.ResponseWriter, r *http.Request) {
 	}
 	request, err := s.options.QuickConnect.InitiateSilo(quickconnect.Origin{Address: forwarded.Client(r), Local: forwarded.InLocalNetwork(r)},
 		device.DeviceID, device.DeviceName, platform, device.Client, device.ClientVersion)
+	if errors.Is(err, quickconnect.ErrFull) {
+		problem(w, http.StatusTooManyRequests, "rate_limited", "Too many TVs are waiting to sign in; try again later.")
+		return
+	}
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -376,6 +380,9 @@ func (s *Server) decideDevice(w http.ResponseWriter, r *http.Request, v viewer, 
 	switch {
 	case errors.Is(err, quickconnect.ErrDecided):
 		problem(w, http.StatusConflict, "already_decided", "This code was already approved, declined or withdrawn.")
+		return
+	case errors.Is(err, quickconnect.ErrTooManyApproved):
+		problem(w, http.StatusTooManyRequests, "too_many_approvals", "Too many TVs you approved have not signed in yet; try again once they have.")
 		return
 	case err != nil:
 		problem(w, http.StatusNotFound, "not_found", "No TV is waiting with this code.")

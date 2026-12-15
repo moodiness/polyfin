@@ -23,20 +23,43 @@ import (
 // Lifetime is how long a request stays usable, approved or not.
 const Lifetime = 10 * time.Minute
 
-// maxPending bounds memory if requests are initiated faster than they
-// expire: past it, the oldest request gives way to a new one.
-const maxPending = 1000
+// maxPending bounds the requests the store holds, whatever their state:
+// past it, a new request is refused. Requests from outside the local
+// network hold all but localReserve of them, which the local network's
+// devices keep whoever floods the store.
+const (
+	maxPending   = 1000
+	localReserve = 100
+)
 
 // maxPerClient is how many requests one client address holds at a time,
 // whatever their state: past it, its oldest gives way to its new one, so
-// that one client cannot take the place of the others' requests.
+// that one client cannot take the place of the others' requests. An
+// approval no app signed in with yet never gives way.
 const maxPerClient = 5
+
+// maxPerNetwork is how many pending requests one network outside the local
+// one, an IPv4 /24 or an IPv6 /48 (see networkOf), holds at a time: past
+// it, a new request from there is refused, and none of the others' gives
+// way.
+const maxPerNetwork = 10
+
+// maxApproved is how many approvals one user holds that no app signed in
+// with yet (see Request.protected): they never give way to new requests,
+// so each counts against the store's room.
+const maxApproved = 10
 
 var (
 	ErrUnknown = errors.New("unknown or expired Quick Connect request")
 	// ErrDecided is a request already approved, denied, withdrawn or used:
 	// it is decided once, as Jellyfin refuses to authorize a request twice.
 	ErrDecided = errors.New("already decided Quick Connect request")
+	// ErrFull refuses a request when the store, or the requester's network,
+	// holds as many as it may: the app asks again later.
+	ErrFull = errors.New("too many Quick Connect requests waiting")
+	// ErrTooManyApproved refuses an approval of a user who holds
+	// maxApproved approvals no app signed in with yet.
+	ErrTooManyApproved = errors.New("too many Quick Connect approvals waiting for their apps")
 )
 
 // Kind is the apps a request comes from, which decides its code and how
@@ -141,9 +164,16 @@ type Request struct {
 	SignedIn string
 
 	// client is the client the request counts toward (see ClientOf), and
-	// order its rank among the requests opened: the lowest is the oldest.
-	client string
-	order  uint64
+	// network the network (see networkOf); order is its rank among the
+	// requests opened: the lowest is the oldest.
+	client, network string
+	order           uint64
+}
+
+// protected reports whether the request is an approval no app signed in
+// with yet, which never gives way to another request.
+func (r *Request) protected() bool {
+	return r.State == Approved && r.SignedIn == ""
 }
 
 // ExpiresAt is when the request ends, decided or not.
@@ -189,6 +219,23 @@ func ClientOf(address string) string {
 	return parsed.String()
 }
 
+// networkOf is the network the pending requests of address are counted by
+// (see maxPerNetwork): the /24 of an IPv4 address, the /48 of an IPv6 one,
+// where one household or one provider's customer is.
+func networkOf(address string) string {
+	parsed, err := netip.ParseAddr(address)
+	if err != nil {
+		return address
+	}
+	parsed = parsed.Unmap().WithZone("")
+	bits := 24
+	if parsed.Is6() {
+		bits = 48
+	}
+	prefix, _ := parsed.Prefix(bits)
+	return prefix.String()
+}
+
 // SameClient reports whether two addresses are one client's, as the store
 // counts clients. An address not known is no one's.
 func SameClient(a, b string) bool {
@@ -224,28 +271,47 @@ func (s *Store) InitiateSilo(from Origin, deviceID, deviceName, devicePlatform, 
 
 // initiate registers a request, and makes room for it first: a device has
 // one request, its new one replacing its last; a client address has
-// maxPerClient, and the store maxPending, the oldest giving way. A new
-// request is never refused for the number of the others.
+// maxPerClient, its oldest giving way, but an approval no app signed in
+// with yet. No one else's request gives way: past maxPerNetwork pending
+// requests of a network outside the local one, past the requests from
+// outside the local network the store holds, or past maxPending, a new
+// request is refused with ErrFull.
 func (s *Store) initiate(request Request) (Request, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
-	request.client = ClientOf(request.Origin.Address)
-	held := 0
+	request.client, request.network = ClientOf(request.Origin.Address), networkOf(request.Origin.Address)
+	held, pending, remote := 0, 0, 0
 	for _, other := range s.bySecret {
-		switch {
-		case other.client != request.client:
-		case request.DeviceID != "" && other.DeviceID == request.DeviceID:
+		if other.client == request.client && request.DeviceID != "" && other.DeviceID == request.DeviceID {
 			s.remove(other)
-		default:
+			continue
+		}
+		if other.client == request.client {
 			held++
+		}
+		if other.network == request.network && other.State == Pending {
+			pending++
+		}
+		if !other.Origin.Local {
+			remote++
 		}
 	}
 	for ; held >= maxPerClient; held-- {
-		s.remove(s.oldest(func(other *Request) bool { return other.client == request.client }))
+		oldest := s.oldest(func(other *Request) bool { return other.client == request.client && !other.protected() })
+		if oldest == nil {
+			return Request{}, ErrFull
+		}
+		if oldest.network == request.network && oldest.State == Pending {
+			pending--
+		}
+		if !oldest.Origin.Local {
+			remote--
+		}
+		s.remove(oldest)
 	}
-	for len(s.bySecret) >= maxPending {
-		s.remove(s.oldest(func(*Request) bool { return true }))
+	if !request.Origin.Local && (pending >= maxPerNetwork || remote >= maxPending-localReserve) || len(s.bySecret) >= maxPending {
+		return Request{}, ErrFull
 	}
 	raw := make([]byte, 32)
 	_, _ = rand.Read(raw)
@@ -273,7 +339,7 @@ func (s *Store) initiate(request Request) (Request, error) {
 	return request, nil
 }
 
-// oldest is the request opened first among those counted. There is one.
+// oldest is the request opened first among those counted, nil for none.
 func (s *Store) oldest(counted func(*Request) bool) *Request {
 	var first *Request
 	for _, request := range s.bySecret {
@@ -325,19 +391,33 @@ func (s *Store) ByCode(code string) (Request, error) {
 	return *request, nil
 }
 
-// Authorize approves a pending code for a user.
+// Authorize approves a pending code for a user, who holds maxApproved
+// approvals no app signed in with yet at most (ErrTooManyApproved).
 func (s *Store) Authorize(code string, user accounts.ID) error {
-	return s.decide(code, func(request *Request) {
+	return s.decide(code, func(request *Request) error {
+		approved := 0
+		for _, other := range s.bySecret {
+			if other.protected() && *other.User == user {
+				approved++
+			}
+		}
+		if approved >= maxApproved {
+			return ErrTooManyApproved
+		}
 		request.State, request.User = Approved, &user
+		return nil
 	})
 }
 
 // Deny turns a pending code down: its app signs in with nothing.
 func (s *Store) Deny(code string) error {
-	return s.decide(code, func(request *Request) { request.State = Denied })
+	return s.decide(code, func(request *Request) error {
+		request.State = Denied
+		return nil
+	})
 }
 
-func (s *Store) decide(code string, decision func(*Request)) error {
+func (s *Store) decide(code string, decision func(*Request) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
@@ -348,8 +428,7 @@ func (s *Store) decide(code string, decision func(*Request)) error {
 	case request.State != Pending:
 		return ErrDecided
 	}
-	decision(request)
-	return nil
+	return decision(request)
 }
 
 // Redeem returns the approved request the device deviceID signs in with.

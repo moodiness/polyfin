@@ -290,6 +290,8 @@ const common: typeof en = {
     invalid_acme_email: 'Die E-Mail muss eine E-Mail-Adresse sein oder leer bleiben.',
     acme_terms_required: 'Stimme den Nutzungsbedingungen von Let’s Encrypt zu, um es zu verwenden.',
     invalid_acme_challenge: 'Die Challenge muss HTTP-01 oder TLS-ALPN-01 sein.',
+    too_many_approvals:
+      'Zehn Geräte, die du bestätigt hast, haben sich noch nicht angemeldet. Bestätige dieses, sobald sich eines davon angemeldet hat, oder in 10 Minuten, wenn sie abgelaufen sind.',
     invalid_import_memory:
       'Der Speicher für einen Import muss 0 sein oder von 64 bis 65536 MiB reichen.',
     invalid_server_names:

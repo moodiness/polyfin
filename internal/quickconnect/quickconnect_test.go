@@ -278,38 +278,107 @@ func TestADevicesNewRequestReplacesItsLast(t *testing.T) {
 	}
 }
 
-// A full store gives way to a new request: the oldest request ends, and
-// no request is refused for the number of the others.
-func TestAFullStoreGivesWayToANewRequest(t *testing.T) {
+// No one's request gives way to another's: the store refuses a request
+// from outside the local network once those fill all but the local
+// network's reserve, whose devices still get codes; the requests opened
+// before all stay.
+func TestAFullStoreRefusesNewRequestsButFromTheLocalNetwork(t *testing.T) {
 	t.Parallel()
 	store := New()
 	var opened []Request
-	for n := range maxPending {
+	for n := range maxPending - localReserve {
 		request, err := store.Initiate(Origin{Address: fmt.Sprintf("10.%d.%d.1", n/250, n%250)}, "tv", "TV", "Jellyfin", "1")
 		if err != nil {
 			t.Fatalf("request %d: %v", n+1, err)
 		}
 		opened = append(opened, request)
 	}
+	if _, err := store.Initiate(Origin{Address: "203.0.113.1"}, "tv", "TV", "Jellyfin", "1"); !errors.Is(err, ErrFull) {
+		t.Errorf("a request from outside the local network once they fill the store: %v", err)
+	}
+	if latest, err := store.InitiateSilo(home, "tv", "Living room TV", "tvos", "Silo", "2"); err != nil || !waiting(store, latest) {
+		t.Errorf("a request of the local network: %v", err)
+	}
 	for n, request := range opened {
 		if !waiting(store, request) {
-			t.Fatalf("request %d ended before the store was full", n+1)
+			t.Fatalf("request %d gave way", n+1)
 		}
 	}
-	latest, err := store.InitiateSilo(home, "tv", "Living room TV", "tvos", "Silo", "2")
-	if err != nil || !waiting(store, latest) {
-		t.Fatalf("a request while the store is full: %v", err)
+}
+
+// A network outside the local one holds maxPerNetwork pending requests:
+// past them, a request from there is refused, and none gives way; another
+// network still gets codes. Once its requests are decided, it gets codes
+// again.
+func TestANetworkHoldsItsShareOfPendingRequests(t *testing.T) {
+	t.Parallel()
+	store := New()
+	var neighbours []Request
+	for n := range maxPerNetwork {
+		request, err := store.Initiate(Origin{Address: fmt.Sprintf("198.51.100.%d", n+1)}, "", "TV", "Jellyfin", "1")
+		if err != nil {
+			t.Fatalf("request %d: %v", n+1, err)
+		}
+		neighbours = append(neighbours, request)
 	}
-	if waiting(store, opened[0]) {
-		t.Error("the oldest request did not give way")
+	if _, err := store.Initiate(Origin{Address: "198.51.100.200"}, "", "TV", "Jellyfin", "1"); !errors.Is(err, ErrFull) {
+		t.Errorf("a request from a full network: %v", err)
 	}
-	if _, err := store.ByCode(opened[0].Code); !errors.Is(err, ErrUnknown) {
-		t.Errorf("the code of the request that gave way: %v", err)
-	}
-	for n, request := range opened[1:] {
+	for n, request := range neighbours {
 		if !waiting(store, request) {
-			t.Fatalf("request %d gave way too", n+2)
+			t.Fatalf("request %d gave way", n+1)
 		}
+	}
+	if _, err := store.Initiate(Origin{Address: "198.51.101.1"}, "", "TV", "Jellyfin", "1"); err != nil {
+		t.Errorf("a request from the next network: %v", err)
+	}
+	if err := store.Deny(neighbours[0].Code); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Initiate(Origin{Address: "198.51.100.200"}, "", "TV", "Jellyfin", "1"); err != nil {
+		t.Errorf("a request from the network once one of its requests was decided: %v", err)
+	}
+}
+
+// An approval no app signed in with yet never gives way: a client whose
+// requests are all such approvals is refused a new one. A user holds
+// maxApproved of them: their next approval is refused, until an app signs
+// in with one.
+func TestApprovalsWaitingForTheirAppsStay(t *testing.T) {
+	t.Parallel()
+	store := New()
+	alice := accounts.ID{1}
+	var approved []Request
+	for n := range maxApproved {
+		request, err := store.Initiate(Origin{Address: fmt.Sprintf("10.0.%d.1", n/maxPerClient)}, "", "TV", "Jellyfin", "1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Authorize(request.Code, alice); err != nil {
+			t.Fatalf("approval %d: %v", n+1, err)
+		}
+		approved = append(approved, request)
+	}
+	if _, err := store.Initiate(Origin{Address: "10.0.0.1"}, "", "TV", "Jellyfin", "1"); !errors.Is(err, ErrFull) {
+		t.Errorf("a request of a client whose requests are all approvals waiting: %v", err)
+	}
+	for n, request := range approved {
+		if !waiting(store, request) {
+			t.Fatalf("approval %d gave way", n+1)
+		}
+	}
+	next, err := store.Initiate(Origin{Address: "10.0.9.1"}, "", "TV", "Jellyfin", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Authorize(next.Code, alice); !errors.Is(err, ErrTooManyApproved) {
+		t.Errorf("an approval past the user's: %v", err)
+	}
+	if _, err := store.Redeem(approved[0].Secret, "tv"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Authorize(next.Code, alice); err != nil {
+		t.Errorf("an approval once an app signed in with one: %v", err)
 	}
 }
 

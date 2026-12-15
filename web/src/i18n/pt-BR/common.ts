@@ -266,6 +266,8 @@ const common: typeof en = {
     invalid_acme_email: 'O e-mail deve ser um endereço de e-mail ou ficar vazio.',
     acme_terms_required: 'Aceite os termos de serviço do Let’s Encrypt para usá-lo.',
     invalid_acme_challenge: 'O desafio deve ser HTTP-01 ou TLS-ALPN-01.',
+    too_many_approvals:
+      'Dez dispositivos que você aprovou ainda não entraram. Aprove este assim que um deles entrar, ou daqui a 10 minutos, quando tiverem expirado.',
     invalid_import_memory: 'A memória para uma importação deve ser 0, ou de 64 a 65536 MiB.',
     invalid_server_names:
       'Os nomes do servidor devem ser nomes de host como media.example.org, ou *. seguido de um como *.ts.net, um por linha, no máximo 64.',

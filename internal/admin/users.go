@@ -1543,7 +1543,12 @@ func (h *handler) quickConnectApprove(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Another approver may have decided it meanwhile.
-	if err := h.QuickConnect.Authorize(request.Code, user.ID); err != nil {
+	err := h.QuickConnect.Authorize(request.Code, user.ID)
+	if errors.Is(err, quickconnect.ErrTooManyApproved) {
+		writeError(w, http.StatusTooManyRequests, "too_many_approvals")
+		return
+	}
+	if err != nil {
 		request, err := h.QuickConnect.ByCode(request.Code)
 		h.quickConnectRefused(r, quickconnect.Refusal(request, err))
 		writeError(w, http.StatusNotFound, "unknown_code")

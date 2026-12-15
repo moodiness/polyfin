@@ -3,6 +3,7 @@ package jellyfin
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -361,24 +362,24 @@ func TestSiloTVCodesFollowTheSettings(t *testing.T) {
 	}
 }
 
-// While as many TVs wait with a code as the server keeps, another still
-// gets one: the oldest request gives way, and no TV is told to try again
-// later.
+// While TVs from outside the local network wait with as many codes as the
+// server keeps for them, one on the local network still gets a code, and
+// none of theirs gives way.
 func TestSiloTVGetsACodeWhileManyWait(t *testing.T) {
 	t.Parallel()
 	store := quickconnect.New()
-	var first, last quickconnect.Request
-	// More than the store keeps, each from an address of its own.
-	for n := range 1200 {
+	var opened []quickconnect.Request
+	// Until the store refuses them, each from a network of its own.
+	for n := 0; ; n++ {
 		from := quickconnect.Origin{Address: "10." + strconv.Itoa(n/250) + "." + strconv.Itoa(n%250) + ".1"}
 		request, err := store.InitiateSilo(from, "tv", "TV", "tvos", "Silo", "1")
+		if errors.Is(err, quickconnect.ErrFull) {
+			break
+		}
 		if err != nil {
 			t.Fatalf("request %d: %v", n+1, err)
 		}
-		if n == 0 {
-			first = request
-		}
-		last = request
+		opened = append(opened, request)
 	}
 	s := newProbingServer(t, 10, "ffprobe-not-installed", func(o *Options, _ *pgxpool.Pool) { o.QuickConnect = store })
 	allowSilo(t, s)
@@ -387,11 +388,10 @@ func TestSiloTVGetsACodeWhileManyWait(t *testing.T) {
 	if state, _ := a.poll(t, secret); state != "pending" {
 		t.Errorf("the TV's request while many wait: %s", state)
 	}
-	if _, err := store.BySecret(first.Secret); err == nil {
-		t.Error("the oldest request did not give way")
-	}
-	if _, err := store.BySecret(last.Secret); err != nil {
-		t.Errorf("the request opened just before the TV's: %v", err)
+	for n, request := range opened {
+		if _, err := store.BySecret(request.Secret); err != nil {
+			t.Fatalf("request %d gave way: %v", n+1, err)
+		}
 	}
 }
 
