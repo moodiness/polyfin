@@ -1887,6 +1887,11 @@ func (t *torrent) extended(p *peer, id byte, payload []byte) error {
 		defer t.mu.Unlock()
 		return t.receivedPEX(p, payload)
 	}
+	// The values are counted before any is decoded, whatever the ID; the
+	// bytes after the dictionary, a piece of ut_metadata, are not.
+	if !leadingValuesWithin(payload, maxExtendedValues) {
+		return errExtendedValues
+	}
 	d, rest, err := decodeDict(payload)
 	if err != nil {
 		return err

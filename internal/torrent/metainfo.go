@@ -227,6 +227,54 @@ func valuesWithin(data []byte, limit int) bool {
 	return true
 }
 
+// leadingValuesWithin is valuesWithin for the value data starts with
+// alone: the bytes that follow it, which decode leaves, are not read. It
+// is false where data starts with no whole value.
+func leadingValuesWithin(data []byte, limit int) bool {
+	depth := 0
+	for count := 0; len(data) > 0; {
+		switch c := data[0]; {
+		case c == 'e':
+			if depth == 0 {
+				return false
+			}
+			data = data[1:]
+			if depth--; depth == 0 {
+				return true
+			}
+			continue
+		case c == 'l' || c == 'd':
+			data = data[1:]
+			depth++
+		case c == 'i':
+			end := bytes.IndexByte(data, 'e')
+			if end < 0 {
+				return false
+			}
+			data = data[end+1:]
+		case c >= '0' && c <= '9':
+			colon := bytes.IndexByte(data, ':')
+			if colon < 0 {
+				return false
+			}
+			n, err := strconv.Atoi(string(data[:colon]))
+			if err != nil || n < 0 || n > len(data)-colon-1 {
+				return false
+			}
+			data = data[colon+1+n:]
+		default:
+			return false
+		}
+		if count++; count > limit {
+			return false
+		}
+		if depth == 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // size estimates the bytes info takes in memory: its pieces' hashes, and
 // its files with their paths.
 func (info Info) size() int {

@@ -39,6 +39,14 @@ const (
 	// maxMessage bounds a peer's message: a block and its header, or a
 	// bitfield of a torrent of many pieces.
 	maxMessage = 1 << 21
+	// maxExtendedValues bounds the values of the dictionary an extension
+	// message other than ut_pex starts with, counted as valuesWithin
+	// counts them before it is decoded: decoding keeps up to a hundred
+	// bytes and more for each, however short it is written (see
+	// maxInfoValues), and a message of maxMessage bytes holds a million.
+	// Clients' handshakes hold some tens, ut_metadata's messages seven.
+	// A message past the bound ends its connection.
+	maxExtendedValues = 1000
 	// maxOutbox bounds the bytes queued for a peer: what Polyfin answers
 	// is queued as the peer asks, and a peer that asks without reading
 	// would have it grow without end. Pieces and metadata are answered
@@ -56,6 +64,10 @@ const protocolName = "BitTorrent protocol"
 
 // errHandshake reports a peer that is not one of the torrent's.
 var errHandshake = errors.New("the peer's handshake is not the torrent's")
+
+// errExtendedValues reports an extension message whose dictionary holds
+// more than maxExtendedValues values, or that is malformed.
+var errExtendedValues = errors.New("an extended message of too many values, or malformed")
 
 // handshake sends Polyfin's handshake for hash and reads the peer's,
 // telling whether it speaks the extension protocol.
