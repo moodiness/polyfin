@@ -38,10 +38,11 @@ const (
 // approval no app signed in with yet never gives way.
 const maxPerClient = 5
 
-// maxPerNetwork is how many pending requests one network outside the local
-// one, an IPv4 /24 or an IPv6 /48 (see networkOf), holds at a time: past
-// it, a new request from there is refused, and none of the others' gives
-// way.
+// maxPerNetwork is how many requests one network outside the local one, an
+// IPv4 /24 or an IPv6 /48 (see networkOf), holds at a time, whatever their
+// state: waiting, decided, canceled or used, each holds its place until it
+// expires or gives way to its client's next. Past it, a new request from
+// there is refused, and none of the others' gives way.
 const maxPerNetwork = 10
 
 // maxApproved is how many approvals one user holds that no app signed in
@@ -272,16 +273,16 @@ func (s *Store) InitiateSilo(from Origin, deviceID, deviceName, devicePlatform, 
 // initiate registers a request, and makes room for it first: a device has
 // one request, its new one replacing its last; a client address has
 // maxPerClient, its oldest giving way, but an approval no app signed in
-// with yet. No one else's request gives way: past maxPerNetwork pending
-// requests of a network outside the local one, past the requests from
-// outside the local network the store holds, or past maxPending, a new
-// request is refused with ErrFull.
+// with yet. No one else's request gives way: past maxPerNetwork requests
+// of a network outside the local one, whatever their state, past the
+// requests from outside the local network the store holds, or past
+// maxPending, a new request is refused with ErrFull.
 func (s *Store) initiate(request Request) (Request, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
 	request.client, request.network = ClientOf(request.Origin.Address), networkOf(request.Origin.Address)
-	held, pending, remote := 0, 0, 0
+	held, network, remote := 0, 0, 0
 	for _, other := range s.bySecret {
 		if other.client == request.client && request.DeviceID != "" && other.DeviceID == request.DeviceID {
 			s.remove(other)
@@ -290,8 +291,8 @@ func (s *Store) initiate(request Request) (Request, error) {
 		if other.client == request.client {
 			held++
 		}
-		if other.network == request.network && other.State == Pending {
-			pending++
+		if other.network == request.network {
+			network++
 		}
 		if !other.Origin.Local {
 			remote++
@@ -302,15 +303,15 @@ func (s *Store) initiate(request Request) (Request, error) {
 		if oldest == nil {
 			return Request{}, ErrFull
 		}
-		if oldest.network == request.network && oldest.State == Pending {
-			pending--
+		if oldest.network == request.network {
+			network--
 		}
 		if !oldest.Origin.Local {
 			remote--
 		}
 		s.remove(oldest)
 	}
-	if !request.Origin.Local && (pending >= maxPerNetwork || remote >= maxPending-localReserve) || len(s.bySecret) >= maxPending {
+	if !request.Origin.Local && (network >= maxPerNetwork || remote >= maxPending-localReserve) || len(s.bySecret) >= maxPending {
 		return Request{}, ErrFull
 	}
 	raw := make([]byte, 32)

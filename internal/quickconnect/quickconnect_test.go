@@ -306,13 +306,14 @@ func TestAFullStoreRefusesNewRequestsButFromTheLocalNetwork(t *testing.T) {
 	}
 }
 
-// A network outside the local one holds maxPerNetwork pending requests:
-// past them, a request from there is refused, and none gives way; another
-// network still gets codes. Once its requests are decided, it gets codes
-// again.
-func TestANetworkHoldsItsShareOfPendingRequests(t *testing.T) {
+// A network outside the local one holds maxPerNetwork requests: past
+// them, a request from there is refused, and none gives way; another
+// network still gets codes. A request decided still holds its place, until
+// it expires: then the network gets codes again.
+func TestANetworkHoldsItsShareOfRequests(t *testing.T) {
 	t.Parallel()
-	store := New()
+	c := &clock{now: time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)}
+	store := NewAt(c.Now)
 	var neighbours []Request
 	for n := range maxPerNetwork {
 		request, err := store.Initiate(Origin{Address: fmt.Sprintf("198.51.100.%d", n+1)}, "", "TV", "Jellyfin", "1")
@@ -335,8 +336,38 @@ func TestANetworkHoldsItsShareOfPendingRequests(t *testing.T) {
 	if err := store.Deny(neighbours[0].Code); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.Initiate(Origin{Address: "198.51.100.200"}, "", "TV", "Jellyfin", "1"); !errors.Is(err, ErrFull) {
+		t.Errorf("a request from the network once one of its requests was denied: %v", err)
+	}
+	c.now = c.now.Add(Lifetime)
 	if _, err := store.Initiate(Origin{Address: "198.51.100.200"}, "", "TV", "Jellyfin", "1"); err != nil {
-		t.Errorf("a request from the network once one of its requests was decided: %v", err)
+		t.Errorf("a request from the network once its requests expired: %v", err)
+	}
+}
+
+// The requests its apps cancel hold a network's places as those waiting
+// do: a network cannot open requests past maxPerNetwork by canceling each
+// one it opened, from as many addresses as it holds.
+func TestCanceledRequestsHoldTheirNetworksPlaces(t *testing.T) {
+	t.Parallel()
+	store := New()
+	for n := range 3 * maxPerNetwork {
+		request, err := store.Initiate(Origin{Address: fmt.Sprintf("198.51.100.%d", n+1)}, "", "TV", "Jellyfin", "1")
+		if n >= maxPerNetwork {
+			if !errors.Is(err, ErrFull) {
+				t.Fatalf("request %d of a network whose requests were canceled: %v", n+1, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("request %d: %v", n+1, err)
+		}
+		if _, err := store.Cancel(request.Secret); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.Initiate(Origin{Address: "198.51.101.1"}, "", "TV", "Jellyfin", "1"); err != nil {
+		t.Errorf("a request from the next network: %v", err)
 	}
 }
 
