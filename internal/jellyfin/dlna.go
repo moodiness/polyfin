@@ -821,9 +821,13 @@ func (h *Handler) playDLNASong(w http.ResponseWriter, r *http.Request, play dlna
 	}
 	target := &playback.AudioTarget{Codec: "mp3", Bitrate: 192_000, Channels: 2}
 	began := h.now()
-	err = h.Playback.ConvertAudio(playback.ForUser(ctx, play.User.ID), version, target, "mp3", play.Start, w)
+	err = h.Playback.ConvertAudio(playback.ForUser(ctx, play.User.ID), play.User.ID, version, target, "mp3", play.Start, stallBounded(w))
 	h.reachedDLNA(ctx, current, play.Start+h.now().Sub(began))
-	if err != nil && ctx.Err() == nil {
+	switch {
+	case errors.Is(err, hls.ErrBusy):
+		h.Logger.Info("A DLNA device's song was refused: the server converts as many tracks as it may")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	case err != nil && ctx.Err() == nil:
 		h.Logger.Warn("A DLNA device's song could not be converted", "error", err)
 	}
 }

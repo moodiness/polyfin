@@ -174,10 +174,10 @@ func TestADASHTrackPlaysThroughTheLoopbackInterface(t *testing.T) {
 					t.Fatalf("FFmpeg itself reads %d bytes of the track, starting % x", len(wholeItself), wholeItself[:min(4, len(wholeItself))])
 				}
 				var whole, later bytes.Buffer
-				if err := s.ConvertAudio(t.Context(), version, nil, "adts", 0, &whole); err != nil {
+				if err := s.ConvertAudio(t.Context(), accounts.ID{1}, version, nil, "adts", 0, &whole); err != nil {
 					t.Fatalf("the track from its start: %v", err)
 				}
-				if err := s.ConvertAudio(t.Context(), version, nil, "adts", 2*time.Second, &later); err != nil {
+				if err := s.ConvertAudio(t.Context(), accounts.ID{1}, version, nil, "adts", 2*time.Second, &later); err != nil {
 					t.Fatalf("the track from two seconds in: %v", err)
 				}
 				if !bytes.Equal(whole.Bytes(), wholeItself) {
@@ -251,7 +251,7 @@ func TestADASHTrackIsReadWithinItsSourcesConfinement(t *testing.T) {
 				version := library.Version{ID: accounts.ID{0xA2, 3}, Name: "Track", URL: "https://music.example/album/1/manifest.mpd", Confined: confined,
 					Audio: &library.AudioSource{Manifest: "dash", Codec: "aac"}}
 				var played bytes.Buffer
-				err := s.ConvertAudio(t.Context(), version, nil, "adts", 0, &played)
+				err := s.ConvertAudio(t.Context(), accounts.ID{1}, version, nil, "adts", 0, &played)
 				if !confined {
 					if err != nil || played.Len() < 30_000 {
 						t.Errorf("the track plays %d bytes: %v", played.Len(), err)

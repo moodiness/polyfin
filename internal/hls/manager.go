@@ -920,6 +920,9 @@ type Manager struct {
 	// memory is what the encodings hold of FFmpeg's output (see
 	// LimitMemory).
 	memory room
+	// audioPool counts the conversions of tracks for players (see
+	// audioConversionsAtOnce).
+	audioPool audioPool
 	// ahead returns how far past the end of the last segment asked for
 	// FFmpeg makes segments before it waits; nil, or a value not above
 	// zero, keeps defaultAhead.

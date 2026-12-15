@@ -82,7 +82,16 @@ func (a Audio) args() []string {
 
 // Convert streams a track converted to format, an FFmpeg muxer (mp3, adts,
 // ogg, flac, wav, ipod for MP4 audio…), from start, to w, as it is made.
-func (m *Manager) Convert(ctx context.Context, audio Audio, format string, start time.Duration, w io.Writer) error {
+// A conversion for a player's user takes one of the places of the audio
+// conversions (see audioConversionsAtOnce), ErrBusy when there is none;
+// one of the server's own, user empty, takes none.
+func (m *Manager) Convert(ctx context.Context, user string, audio Audio, format string, start time.Duration, w io.Writer) error {
+	if user != "" {
+		if !m.audioPool.take(user) {
+			return ErrBusy
+		}
+		defer m.audioPool.give(user)
+	}
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
 	if start > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(start.Seconds(), 'f', 3, 64))

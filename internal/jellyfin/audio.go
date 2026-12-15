@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -483,9 +484,36 @@ func (h *Handler) convertTrack(w http.ResponseWriter, r *http.Request, req audio
 	if r.Method == http.MethodHead {
 		return
 	}
-	if err := h.Playback.ConvertAudio(r.Context(), req.version, req.target, muxer, start, w); err != nil && r.Context().Err() == nil {
+	err := h.Playback.ConvertAudio(r.Context(), req.user.ID, req.version, req.target, muxer, start, stallBounded(w))
+	switch {
+	case errors.Is(err, hls.ErrBusy):
+		// Nothing was sent yet: the app may ask again later.
+		h.Logger.Info("A track's conversion was refused: the server converts as many tracks as it may", "addon", req.version.AddonLog)
+		processingError(w, http.StatusServiceUnavailable)
+	case err != nil && r.Context().Err() == nil:
 		h.Logger.Warn("A track could not be converted", "addon", req.version.AddonLog, "error", err)
 	}
+}
+
+// audioStall is how long a player may leave a converted track unread:
+// a write blocked that long fails, which ends its conversion and frees its
+// place among the audio conversions at once.
+const audioStall = 2 * time.Minute
+
+// stallBounded is w, each of whose writes fails once blocked for
+// audioStall.
+func stallBounded(w http.ResponseWriter) io.Writer {
+	return &stallWriter{w: w, control: http.NewResponseController(w)}
+}
+
+type stallWriter struct {
+	w       io.Writer
+	control *http.ResponseController
+}
+
+func (s *stallWriter) Write(p []byte) (int, error) {
+	_ = s.control.SetWriteDeadline(time.Now().Add(audioStall))
+	return s.w.Write(p)
 }
 
 // audioRemux is the HLS remux of a request, its segments in format.

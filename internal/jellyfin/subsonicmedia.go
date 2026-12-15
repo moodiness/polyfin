@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/forwarded"
+	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/lyrics"
 	"github.com/moodiness/polyfin/internal/playback"
@@ -499,7 +501,13 @@ func (h *Handler) subsonicStream(c *subsonicCall, download bool) {
 		counted.WriteHeader(http.StatusOK)
 		return
 	}
-	if err := h.Playback.ConvertAudio(ctx, version, audio, target.muxer, offset, counted); err != nil && ctx.Err() == nil {
+	err = h.Playback.ConvertAudio(ctx, c.user.ID, version, audio, target.muxer, offset, stallBounded(counted))
+	switch {
+	case errors.Is(err, hls.ErrBusy):
+		// Nothing was sent yet: the app may ask again later.
+		h.Logger.Info("A song's conversion was refused: the server converts as many tracks as it may", "addon", version.AddonLog)
+		c.fail(ssGeneric, "The server converts as many songs as it may; try again later")
+	case err != nil && ctx.Err() == nil:
 		h.Logger.Warn("A song could not be converted for a Subsonic app", "addon", version.AddonLog, "error", err)
 	}
 }

@@ -412,7 +412,7 @@ func (s *Service) decodeSpeech(ctx context.Context, input string, options []stri
 	defer stop()
 	sink := &sampleSink{want: int((window.End-window.Start).Seconds()*speech.SampleRate) * 2, full: stop}
 	audio := hls.Audio{Input: input, InputOptions: options, Encoder: "pcm_s16le", SampleRate: speech.SampleRate, Channels: 1}
-	if err := s.segments.Convert(decoding, audio, "s16le", window.Start, sink); err != nil {
+	if err := s.segments.Convert(decoding, "", audio, "s16le", window.Start, sink); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {

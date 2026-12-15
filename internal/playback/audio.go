@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
@@ -405,11 +406,13 @@ func (target *AudioTarget) Downmix(channels int, layout string, t Tuning) {
 }
 
 // ConvertAudio streams a track converted to target in format, an FFmpeg
-// muxer, from start, to w.
-func (s *Service) ConvertAudio(ctx context.Context, version library.Version, target *AudioTarget, format string, start time.Duration, w io.Writer) error {
+// muxer, from start, to w, for user: hls.ErrBusy while the server, or the
+// user, converts as many tracks as they may.
+func (s *Service) ConvertAudio(ctx context.Context, user accounts.ID, version library.Version, target *AudioTarget, format string, start time.Duration,
+	w io.Writer) error {
 	input, options, release := s.audioInput(ctx, version)
 	defer release()
-	return s.segments.Convert(ctx, audioConversion(input, options, target), format, start, w)
+	return s.segments.Convert(ctx, user.String(), audioConversion(input, options, target), format, start, w)
 }
 
 // AudioRemux is a track an app plays converted, or copied, into HLS
