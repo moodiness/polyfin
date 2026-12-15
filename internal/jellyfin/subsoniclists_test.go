@@ -29,7 +29,7 @@ func TestAUsersSubsonicListsTakeTurns(t *testing.T) {
 	if _, err := slots.take(short, alex); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("a list past the user's: %v", err)
 	}
-	if release, err := slots.take(short, sam); err != nil {
+	if release, err := slots.take(t.Context(), sam); err != nil {
 		t.Errorf("another user's list: %v", err)
 	} else {
 		release()
