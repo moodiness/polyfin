@@ -30,5 +30,10 @@ Polyfin's go.mod replaces the module with. It is changed as follows:
     name; FileName returns nothing for a name longer than its record;
   - File.notify (notify.go) refuses records longer than the buffer it
     asked for.
+- A folder's listing is read as a change notification is:
+  FileIdBothDirectoryInformationDecoder.IsInvalid (internal/smb2/fscc.go)
+  adds the length of the name in 64 bits, and refuses a next record said
+  before the end of this one's name or past the records; File.readdir
+  (client.go) refuses records longer than the buffer it asked for.
 - The library's tests, examples, test data, README and CI files are left
   out.

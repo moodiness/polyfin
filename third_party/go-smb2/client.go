@@ -2147,6 +2147,11 @@ func (f *File) readdir(pattern string) (fi []os.FileInfo, err error) {
 	}
 
 	output := r.OutputBuffer()
+	// The records fit in the buffer asked for: a longer answer is not one
+	// to this request, and is not decoded.
+	if uint64(len(output)) > uint64(req.OutputBufferLength) {
+		return nil, &InvalidResponseError{"query directory response longer than the buffer asked for"}
+	}
 
 	for {
 		info := smb2.FileIdBothDirectoryInformationDecoder(output)

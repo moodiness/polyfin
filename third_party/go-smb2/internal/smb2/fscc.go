@@ -359,7 +359,24 @@ func (c FileIdBothDirectoryInformationDecoder) IsInvalid() bool {
 	if len(c) < 104 {
 		return true
 	}
-	return uint64(len(c)) < 104+uint64(c.FileNameLength())
+
+	// In 64 bits: in 32 bits, 104 plus a length near the top wraps.
+	end := 104 + uint64(c.FileNameLength())
+	if uint64(len(c)) < end {
+		return true
+	}
+
+	// A non-final record must not point outside the buffer, and must move
+	// forward, past its own name: records that overlap would each be
+	// decoded with the names of the next, so that a buffer could yield
+	// names of many times its own size.
+	if next := uint64(c.NextEntryOffset()); next != 0 {
+		if next < end || uint64(len(c)) < next {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (c FileIdBothDirectoryInformationDecoder) NextEntryOffset() uint32 {

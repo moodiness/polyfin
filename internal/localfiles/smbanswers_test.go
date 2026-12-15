@@ -286,6 +286,28 @@ func listAnswer(names ...string) []byte {
 	return append(body, buffer...)
 }
 
+// listRecords is the body of an answer to a folder's listing holding
+// records, as they are given.
+func listRecords(records ...[]byte) []byte {
+	buffer := slices.Concat(records...)
+	body := make([]byte, 8, 8+len(buffer))
+	binary.LittleEndian.PutUint16(body, 9)
+	binary.LittleEndian.PutUint16(body[2:], 64+8)
+	binary.LittleEndian.PutUint32(body[4:], uint32(len(buffer)))
+	return append(body, buffer...)
+}
+
+// listRecord is a record of an answer to a folder's listing: a file, the
+// next record said next further, the name said nameLength long.
+func listRecord(next, nameLength uint32, name []byte) []byte {
+	record := make([]byte, 104+len(name))
+	binary.LittleEndian.PutUint32(record[0:4], next)
+	binary.LittleEndian.PutUint32(record[56:60], 0x80)
+	binary.LittleEndian.PutUint32(record[60:64], nameLength)
+	copy(record[104:], name)
+	return record
+}
+
 // watchSMB watches the server's share until the watch ends, and returns
 // its error; changed gets the changes it tells of. The watch is ended by
 // what the server answers, never from here while a request is being sent.
@@ -539,4 +561,90 @@ func TestAnSMBListingIsReadWithinItsBounds(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An answer to a folder's listing whose records overlap, or that holds
+// more than the buffer asked for, fails the listing as a broken answer
+// does: no record is read as part of another, so that an answer yields
+// no more names than it holds. An answer that fills the buffer asked for
+// lists whole.
+func TestAnSMBListingRefusesAnswersWhoseRecordsDoNotHold(t *testing.T) {
+	t.Parallel()
+	// noMoreFiles is STATUS_NO_MORE_FILES.
+	const noMoreFiles = 0x80000006
+	// asked is the buffer a listing is asked in: 64 KiB, as the server
+	// does not offer larger messages.
+	const asked = 64 * 1024
+	name := notifyName("a.mkv", 0)
+	// full fills the buffer asked for: 430 records of 152 bytes, and a
+	// last one of 104 and a name of 72.
+	names := make([]string, 431)
+	for i := range 430 {
+		names[i] = fmt.Sprintf("Movie %06d (2020).mkv", i)
+	}
+	names[430] = strings.Repeat("b", 36)
+	full := listAnswer(names...)
+	if len(full) != 8+asked {
+		t.Fatalf("the full answer holds %d bytes of records, want %d", len(full)-8, asked)
+	}
+	// over is full and one byte more, past its last record.
+	over := append(slices.Clone(full), 0)
+	binary.LittleEndian.PutUint32(over[4:], asked+1)
+
+	// list lists a folder whose server gives answers, one each, then
+	// says there are no more files.
+	list := func(t *testing.T, answers ...[]byte) ([]remoteEntry, error) {
+		t.Helper()
+		var served atomic.Int64
+		server := serveSMBAs(t, &smbServer{list: func() (uint32, []byte) {
+			if i := int(served.Add(1)) - 1; i < len(answers) {
+				return 0, answers[i]
+			}
+			body := make([]byte, 9)
+			binary.LittleEndian.PutUint16(body, 9)
+			return noMoreFiles, body
+		}})
+		share := newSMB(server.url(), "reader", "pass phrase", slog.New(slog.DiscardHandler))
+		t.Cleanup(share.close)
+		return share.list(t.Context(), "")
+	}
+
+	for _, c := range []struct {
+		what   string
+		answer []byte
+		want   string
+	}{
+		{"a next record said inside this one's fields", listRecords(listRecord(8, uint32(len(name)), name), make([]byte, 8)),
+			"broken query directory response format"},
+		// The name is itself a last record: read apart, it would be listed too.
+		{"a next record said inside this one's name",
+			listRecords(listRecord(104, 104+uint32(len(name)), listRecord(0, uint32(len(name)), name))),
+			"broken query directory response format"},
+		{"a next record said past the records", listRecords(listRecord(512, uint32(len(name)), name)),
+			"broken query directory response format"},
+		{"more records than the buffer asked for holds", over, "longer than the buffer asked for"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			// The listing is asked again after a broken answer, as after
+			// a broken session, and gets the same answer.
+			entries, err := list(t, c.answer, c.answer)
+			if err == nil || !errors.Is(err, errShareUnreachable) || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("%d entries listed, %v; want %q", len(entries), err, c.want)
+			}
+		})
+	}
+
+	t.Run("records that fill the buffer asked for", func(t *testing.T) {
+		t.Parallel()
+		entries, err := list(t, full)
+		if err != nil || len(entries) != len(names) {
+			t.Fatalf("%d entries listed, %v; want %d", len(entries), err, len(names))
+		}
+		for i, entry := range entries {
+			if entry.name != names[i] {
+				t.Fatalf("entry %d listed as %q, want %q", i, entry.name, names[i])
+			}
+		}
+	})
 }
