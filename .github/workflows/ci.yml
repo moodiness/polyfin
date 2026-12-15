@@ -193,7 +193,9 @@ jobs:
         # go.sum, which the caches kept before no longer match. Any other
         # run only restores them: when each run of main kept its own, one
         # run's 9 GB of them filled the repository's 10 GB, and evicted the
-        # small caches (2026-12-15).
+        # small caches (2026-12-15). One generation, the build caches of 20
+        # jobs and legs and the modules of 3 systems, took 4.4 GB, with
+        # 0.5 GB of small caches beside it.
         id: keep
         env:
           GH_TOKEN: ${{ github.token }}
