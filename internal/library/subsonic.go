@@ -276,6 +276,11 @@ func (s *Service) KeptArtists(ctx context.Context, user accounts.User, folder ac
 // opened, a little at a time.
 const maxKeptIndex = 20_000
 
+// MaxMergedOffset bounds where a window of a music list read from its
+// start, two sides merged or a list the user's filters narrow, may begin
+// (see mergeWindow): a window past it is empty.
+const MaxMergedOffset = 200_000
+
 // KeptAlbums lists a window of the albums of the user's music folders, or
 // of the one q.Sources names, in q.Order: the local folders' and those
 // kept of the addons, each side in its own order, merged. A random window
@@ -400,6 +405,9 @@ func mergeWindow(q MusicWindow, restricted bool, sides [2]musicSide, order func(
 		}
 		items, _, err := side(start, end-start)
 		return items, err
+	}
+	if start > MaxMergedOffset {
+		return nil, nil
 	}
 	var lists [2][]Item
 	if q.Order == KeptRandom {

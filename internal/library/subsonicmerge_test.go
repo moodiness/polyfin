@@ -77,6 +77,29 @@ func TestMusicListsPageEachItemOnce(t *testing.T) {
 	}
 }
 
+// A window of a list read from its start begins at MaxMergedOffset at
+// most: past it, the list is empty, and neither side is read; a side
+// alone that nothing narrows is read at the window, wherever it is.
+func TestMergedMusicListsEndAtTheirOffsetBound(t *testing.T) {
+	t.Parallel()
+	read := 0
+	side := func(start, count int) ([]Item, bool, error) {
+		read += count
+		return []Item{{Name: fmt.Sprint(start)}}, true, nil
+	}
+	order := albumOrder(MusicWindow{Order: KeptByName})
+	past := MusicWindow{Order: KeptByName, Start: MaxMergedOffset + 1, Count: 10}
+	for name, sides := range map[string][2]musicSide{"merged": {side, side}, "filtered": {side, nil}} {
+		read = 0
+		if page, err := mergeWindow(past, true, sides, order); err != nil || len(page) != 0 || read != 0 {
+			t.Errorf("%s, past the bound: %v %v, %d rows read", name, page, err, read)
+		}
+	}
+	if page, err := mergeWindow(past, false, [2]musicSide{side, nil}, order); err != nil || len(page) != 1 {
+		t.Errorf("a side alone, past the bound: %v %v", page, err)
+	}
+}
+
 // Past maxKeptIndex too, a restricted user's page reads further until it
 // is full: one side of 25,000 items, every 1,000th hidden, paged 500 at a
 // time from the 19,000th item, lists each item the user may see in order.

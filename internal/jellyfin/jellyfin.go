@@ -333,6 +333,9 @@ type Handler struct {
 	// subsonicReport, which tests shorten (see subsonicmedia.go).
 	subsonic       *subsonicPlays
 	subsonicReport time.Duration
+	// subsonicLists are each user's places for the music lists their
+	// Subsonic apps read (see subsonicListsAtOnce).
+	subsonicLists *userSlots
 	// served are the playbacks the media routes send the devices of users
 	// with a limit of playbacks at once (see servedplays.go).
 	served *servedPlays
@@ -415,6 +418,7 @@ func New(options Options) *Handler {
 		decisions:        newPlayDecisions(),
 		subsonic:         newSubsonicPlays(),
 		subsonicReport:   subsonicReport,
+		subsonicLists:    &userSlots{},
 	}
 	// Sessions read the handler's clock, which tests set.
 	h.sessions = playback.NewSessions(func() time.Time { return h.now() })

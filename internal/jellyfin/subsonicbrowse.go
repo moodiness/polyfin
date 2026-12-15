@@ -350,6 +350,11 @@ func (h *Handler) subsonicAlbumList(c *subsonicCall, id3 bool) {
 	if !ok {
 		return
 	}
+	release, ok := h.subsonicListSlot(c)
+	if !ok {
+		return
+	}
+	defer release()
 	q := library.MusicWindow{Start: offset, Count: size}
 	if folder != (accounts.ID{}) {
 		q.Sources = []accounts.ID{folder}
@@ -440,7 +445,8 @@ func (h *Handler) ownAlbums(c *subsonicCall, folder accounts.ID, entries func() 
 // listenedAlbums is the window from offset of the albums the user
 // listened to most, or last, of the music folder asked for.
 func (h *Handler) listenedAlbums(c *subsonicCall, folder accounts.ID, recent bool, offset, size int) ([]library.Item, error) {
-	if h.History == nil {
+	// The list is read from its start, as a merged one is.
+	if h.History == nil || offset > library.MaxMergedOffset {
 		return nil, nil
 	}
 	var items []library.Item
@@ -477,6 +483,11 @@ func (h *Handler) subsonicRandomSongs(c *subsonicCall) {
 	if folder != (accounts.ID{}) {
 		q.Sources = []accounts.ID{folder}
 	}
+	release, ok := h.subsonicListSlot(c)
+	if !ok {
+		return
+	}
+	defer release()
 	songs, err := h.Library.KeptSongs(c.context(), c.user, q)
 	if err != nil {
 		c.failure(err)
@@ -499,6 +510,11 @@ func (h *Handler) subsonicSongsByGenre(c *subsonicCall) {
 	if folder != (accounts.ID{}) {
 		q.Sources = []accounts.ID{folder}
 	}
+	release, ok := h.subsonicListSlot(c)
+	if !ok {
+		return
+	}
+	defer release()
 	songs, err := h.Library.KeptSongs(c.context(), c.user, q)
 	if err != nil {
 		c.failure(err)
@@ -584,6 +600,11 @@ func (h *Handler) subsonicSearch(c *subsonicCall, id3 bool) {
 		{library.KindAlbum, c.number("albumCount", 20, 0, subsonicMaxList), c.number("albumOffset", 0, 0, 1<<20)},
 		{library.KindTrack, c.number("songCount", 20, 0, subsonicMaxList), c.number("songOffset", 0, 0, 1<<20)},
 	}
+	release, ok := h.subsonicListSlot(c)
+	if !ok {
+		return
+	}
+	defer release()
 	var items []library.Item
 	for _, w := range windows {
 		if w.count == 0 {
