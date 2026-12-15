@@ -317,19 +317,35 @@ type text struct {
 	Value string `xml:",chardata"`
 }
 
-// pick returns the text in language, else the first one.
+// pick returns the text in language, else the first one, trimmed (see
+// trimmed).
 func pick(texts []text, language string) string {
 	for _, t := range texts {
 		if language != "" && strings.EqualFold(primary(t.Lang), primary(language)) && strings.TrimSpace(t.Value) != "" {
-			return strings.TrimSpace(t.Value)
+			return trimmed(t.Value)
 		}
 	}
 	for _, t := range texts {
-		if value := strings.TrimSpace(t.Value); value != "" {
-			return value
+		if strings.TrimSpace(t.Value) != "" {
+			return trimmed(t.Value)
 		}
 	}
 	return ""
+}
+
+// own is part, a piece of whole that is kept: a copy of it when it is
+// shorter, so that what a reader keeps holds nothing more of the guide
+// than what it counts, whatever padding or length the guide gave whole.
+func own(part, whole string) string {
+	if len(part) == len(whole) {
+		return part
+	}
+	return strings.Clone(part)
+}
+
+// trimmed is text without the white space around it, owned (see own).
+func trimmed(text string) string {
+	return own(strings.TrimSpace(text), text)
 }
 
 // primary is the language of a tag without its region: "fr" for "fr-CA".
@@ -354,20 +370,25 @@ type channelElement struct {
 	Icons kept[iconElement] `xml:"icon"`
 }
 
+// channel is the channel e describes, each text it keeps owned (see own).
 func (e channelElement) channel() (Channel, bool) {
-	c := Channel{ID: strings.TrimSpace(e.ID)}
+	id := strings.TrimSpace(e.ID)
+	if id == "" || len(id) > maxID {
+		return Channel{}, false
+	}
+	c := Channel{ID: own(id, e.ID)}
 	for _, name := range e.Names {
 		if value := strings.TrimSpace(name.Value); value != "" && len(c.Names) < maxNames {
-			c.Names = append(c.Names, clip(value, maxName))
+			c.Names = append(c.Names, own(clip(value, maxName), name.Value))
 		}
 	}
 	for _, icon := range e.Icons {
 		if src := strings.TrimSpace(icon.Src); strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
-			c.Icon = src
+			c.Icon = own(src, icon.Src)
 			break
 		}
 	}
-	return c, c.ID != "" && len(c.ID) <= maxID
+	return c, true
 }
 
 // clip cuts text to n bytes at most, on a character boundary.
@@ -395,11 +416,17 @@ type programmeElement struct {
 	PreviouslyShown *struct{}            `xml:"previously-shown"`
 }
 
+// programme is the programme e describes, each text it keeps owned (see
+// own).
 func (e programmeElement) programme(language string) (Programme, bool) {
 	start, okStart := parseTime(e.Start)
 	stop, okStop := parseTime(e.Stop)
+	channel := strings.TrimSpace(e.Channel)
+	if channel == "" || len(channel) > maxID || !okStart || !okStop || !stop.After(start) {
+		return Programme{}, false
+	}
 	p := Programme{
-		Channel:         strings.TrimSpace(e.Channel),
+		Channel:         own(channel, e.Channel),
 		Start:           start,
 		Stop:            stop,
 		Title:           pick(e.Titles, language),
@@ -408,7 +435,7 @@ func (e programmeElement) programme(language string) (Programme, bool) {
 		New:             e.New != nil,
 		PreviouslyShown: e.PreviouslyShown != nil && e.New == nil,
 	}
-	if p.Channel == "" || len(p.Channel) > maxID || p.Title == "" || !okStart || !okStop || !stop.After(start) {
+	if p.Title == "" {
 		return Programme{}, false
 	}
 	seen := map[string]bool{}
@@ -416,7 +443,7 @@ func (e programmeElement) programme(language string) (Programme, bool) {
 		value := strings.TrimSpace(category.Value)
 		if value != "" && !seen[strings.ToLower(value)] {
 			seen[strings.ToLower(value)] = true
-			p.Categories = append(p.Categories, value)
+			p.Categories = append(p.Categories, own(value, category.Value))
 		}
 	}
 	// The xmltv_ns numbering, counted from 0, is the one meant for
@@ -436,7 +463,7 @@ func (e programmeElement) programme(language string) (Programme, bool) {
 	}
 	for _, icon := range e.Icons {
 		if src := strings.TrimSpace(icon.Src); strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
-			p.Icon = src
+			p.Icon = own(src, icon.Src)
 			break
 		}
 	}
