@@ -18,6 +18,7 @@ import (
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
+	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/source"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -215,11 +216,13 @@ func (k keptSources) analyzedAs(t *testing.T, item, format string, duration time
 }
 
 // keptAnswer is what an app received for a request, redirections not
-// followed.
+// followed. hop asks for the address a redirection names, as the player
+// would, when it is a ticket's (see playback.Service.SendAway).
 type keptAnswer struct {
 	status int
 	header http.Header
 	body   string
+	hop    func() keptAnswer
 }
 
 // ask sends a request as an app's player does, without credentials but
@@ -247,7 +250,11 @@ func (k keptSources) ask(t *testing.T, method, target string, header http.Header
 	} else {
 		body, _ = io.ReadAll(response.Body)
 	}
-	return keptAnswer{status: response.StatusCode, header: response.Header, body: string(body)}
+	answer := keptAnswer{status: response.StatusCode, header: response.Header, body: string(body)}
+	if location := response.Header.Get("Location"); strings.HasPrefix(location, playback.HopPath) {
+		answer.hop = func() keptAnswer { return k.ask(t, http.MethodGet, location, nil, 0) }
+	}
+	return answer
 }
 
 // keeps fails the test when an answer tells anything of the sources'
@@ -274,9 +281,20 @@ func (a keptAnswer) relayed(t *testing.T, what string, status int, want string) 
 	a.keeps(t, what)
 }
 
-// sent fails the test unless an answer sends the app to address.
+// sent fails the test unless an answer sends the app to address: at once,
+// or, for an address holding the token, through a ticket, with nothing
+// told to send a Referer on.
 func (a keptAnswer) sent(t *testing.T, what, address string) {
 	t.Helper()
+	if a.status == http.StatusFound && a.hop != nil {
+		if a.header.Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s: the redirection to the ticket lets a Referer on", what)
+		}
+		a = a.hop()
+		if a.header.Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s: the ticket's redirection lets a Referer on", what)
+		}
+	}
 	if a.status != http.StatusFound || a.header.Get("Location") != address {
 		t.Errorf("%s: %d to %q, want a redirection to %s", what, a.status, a.header.Get("Location"), address)
 	}

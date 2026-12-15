@@ -7,11 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/ratings"
 	"github.com/moodiness/polyfin/internal/tmdb"
 )
@@ -155,6 +157,8 @@ func TestMoonfinTMDBExtrasAnswerAsTheAppsReadThem(t *testing.T) {
 	}
 	// Moonfin loads the thumb as an image, with its token in the address,
 	// as ApiKey or api_key; the other extras take it in the header alone.
+	// The thumb's redirect then goes through a ticket, which leaves the
+	// token behind (see playback.Service.SendAway).
 	for _, tc := range []struct {
 		path   string
 		status int
@@ -171,6 +175,22 @@ func TestMoonfinTMDBExtrasAnswerAsTheAppsReadThem(t *testing.T) {
 		response.Body.Close()
 		if response.StatusCode != tc.status {
 			t.Errorf("%s: %d, want %d", tc.path, response.StatusCode, tc.status)
+		}
+		if tc.status != http.StatusFound {
+			continue
+		}
+		location := response.Header.Get("Location")
+		if !strings.HasPrefix(location, playback.HopPath) {
+			t.Errorf("%s: sent to %q, want a ticket's address", tc.path, location)
+			continue
+		}
+		request, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+location, nil)
+		if response, err = noRedirects.Do(request); err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusFound || response.Header.Get("Location") != "https://image.example/t/p/w780/titled.jpg" {
+			t.Errorf("%s, through its ticket: %d to %q", tc.path, response.StatusCode, response.Header.Get("Location"))
 		}
 	}
 }

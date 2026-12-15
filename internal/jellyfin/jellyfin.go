@@ -456,6 +456,9 @@ func New(options Options) *Handler {
 		// A user's own paused movie may be closed for their next stream
 		// of its provider (see playback.Service.Hold).
 		options.Playback.PausedWhen(h.sessions.Paused)
+		// A player sent to a source from an address holding its token is
+		// sent through a ticket, which leaves the token behind.
+		options.Playback.HopWhen(addressToken)
 	}
 	options.RemuxDB.OnDescribed(func(versions []library.Version) {
 		for _, version := range versions {
@@ -501,6 +504,7 @@ func New(options Options) *Handler {
 	signedIn(http.MethodGet, "/System/Configuration/{key}", h.namedConfiguration)
 	anonymous(http.MethodGet, "/System/Ping", h.ping)
 	anonymous(http.MethodPost, "/System/Ping", h.ping)
+	anonymous(http.MethodGet, playback.HopPath+"{ticket}", h.hop)
 
 	anonymous(http.MethodGet, "/Branding/Configuration", h.brandingConfiguration)
 	anonymous(http.MethodGet, "/Branding/Css", h.brandingCSS)

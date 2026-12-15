@@ -196,6 +196,10 @@ type Service struct {
 	paused atomic.Pointer[func(user, item accounts.ID) bool]
 	// analyzed is told each version analyzed (see OnAnalyzed).
 	analyzed atomic.Pointer[func(version library.Version)]
+	// hopWhen tells which requests SendAway sends on through a ticket, and
+	// hops holds the tickets (see hop.go).
+	hopWhen atomic.Pointer[func(r *http.Request) bool]
+	hops    *cache.Cache[string, string]
 	// fills read the subtitle tracks awaited into the source cache (see
 	// subtitlefill.go).
 	fills fillState
@@ -260,6 +264,7 @@ func New(db *pgxpool.Pool, opener source.Opener, ffprobePath string, signer Sign
 		unlocated:   cache.New[accounts.ID, error](2000, failureTTL),
 		locateTime:  locateTime,
 		numbered:    cache.New[accounts.ID, map[int]uint64](2000, time.Hour),
+		hops:        newHops(),
 		unnumbered:  cache.New[accounts.ID, error](2000, failureTTL),
 		tracks:      cache.New[trackKey, Track](100, time.Hour).Sized(maxKeptTracks, func(t Track) int { return len(t.Data) }),
 		untracked:   cache.New[trackKey, error](2000, failureTTL),
@@ -1521,7 +1526,7 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, version library.
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		setAttachment(w, delivery.Attachment)
-		http.Redirect(w, r, current.URL, http.StatusFound)
+		s.SendAway(w, r, current.URL)
 		return nil
 	}
 	return s.relay(w, r, version, delivery)

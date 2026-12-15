@@ -338,7 +338,9 @@ func (h *Handler) moonfinThumb(w http.ResponseWriter, r *http.Request) {
 			target = "http://" + rest
 		}
 	}
-	http.Redirect(w, r, target, http.StatusFound)
+	// The thumb's address may hold the token: it is left behind (see
+	// playback.Service.SendAway).
+	h.Playback.SendAway(w, r, target)
 }
 
 // extraSeason reads the tmdbId and season of a series' season, and

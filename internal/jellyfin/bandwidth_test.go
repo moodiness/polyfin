@@ -19,6 +19,7 @@ import (
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/bandwidth"
 	"github.com/moodiness/polyfin/internal/metrics"
+	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/plays"
 	"github.com/moodiness/polyfin/internal/source"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -331,6 +332,15 @@ func TestDirectPlaysCountForTheirPlayWhateverTheAddress(t *testing.T) {
 				}
 				got, _ := io.ReadAll(response.Body)
 				response.Body.Close()
+				// An address holding the token is sent on through a ticket
+				// (see playback.Service.SendAway).
+				if location := response.Header.Get("Location"); redirected && strings.HasPrefix(location, playback.HopPath) {
+					hop, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+location, nil)
+					if response, err = noRedirects.Do(hop); err != nil {
+						t.Fatal(err)
+					}
+					response.Body.Close()
+				}
 				switch {
 				case redirected && (response.StatusCode != http.StatusFound || response.Header.Get("Location") != "http://"+publicSource+"/files/redirected.mp4"):
 					t.Fatalf("%s: %d to %q, want a redirection to the source", p.versions[i].Name, response.StatusCode, response.Header.Get("Location"))
