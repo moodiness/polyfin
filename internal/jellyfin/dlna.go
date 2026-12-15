@@ -415,6 +415,10 @@ type dlnaChosen struct {
 	p       playable
 	chosen  decided
 	request playbackInfoRequest
+	// release ends the hold the version chosen takes of its source's
+	// connection, if any (see chosen.release): the caller ends it once it
+	// answered the request, as PlaybackInfo does once it answered.
+	release func()
 }
 
 // onlyVersion names the one version a play plays, among versions, the
@@ -442,7 +446,9 @@ func (h *Handler) onlyConversion(w http.ResponseWriter, r *http.Request, user ac
 // chooseDLNA chooses the version a DLNA device plays for request and how,
 // as PlaybackInfo chooses for an app (see planGuest): the one only names
 // when set, else one of those a playback lists. It answers the request
-// itself when nothing plays.
+// itself when nothing plays. The version chosen holds its source's
+// connection until the caller releases it (see dlnaChosen.release); a
+// choice made again, or that plays nothing, ends its own hold.
 func (h *Handler) chooseDLNA(w http.ResponseWriter, r *http.Request, play dlna.Play, request playbackInfoRequest, only *onlyVersion) (dlnaChosen, bool) {
 	ctx := r.Context()
 	var p playable
@@ -474,6 +480,12 @@ func (h *Handler) chooseDLNA(w http.ResponseWriter, r *http.Request, play dlna.P
 		return dlnaChosen{}, false
 	}
 	choice := h.choose(r, play.User, p, play.Item.ID, request, c, settings.PreferDirectPlay)
+	kept := false
+	defer func() {
+		if !kept {
+			choice.release()
+		}
+	}()
 	if choice.decided == nil && !complete && ctx.Err() == nil {
 		versions, err := h.Library.Versions(ctx, play.User, play.Item.ID)
 		if err != nil {
@@ -481,6 +493,7 @@ func (h *Handler) chooseDLNA(w http.ResponseWriter, r *http.Request, play dlna.P
 			return dlnaChosen{}, false
 		}
 		h.offer(ctx, play.User, &p, versions)
+		choice.release()
 		choice = h.choose(r, play.User, p, play.Item.ID, request, candidatesOf(p.versions), settings.PreferDirectPlay)
 	}
 	if choice.decided == nil || !choice.decided.decision.DirectPlay && !choice.decided.decision.HLS {
@@ -493,7 +506,8 @@ func (h *Handler) chooseDLNA(w http.ResponseWriter, r *http.Request, play dlna.P
 		w.WriteHeader(http.StatusUnsupportedMediaType)
 		return dlnaChosen{}, false
 	}
-	return dlnaChosen{p: p, chosen: *choice.decided, request: request}, true
+	kept = true
+	return dlnaChosen{p: p, chosen: *choice.decided, request: request, release: choice.release}, true
 }
 
 // playDLNAVideo serves a movie or an episode to a DLNA device: the file as
@@ -512,6 +526,7 @@ func (h *Handler) playVideo(w http.ResponseWriter, r *http.Request, play dlna.Pl
 	if !ok {
 		return
 	}
+	defer func() { choice.release() }()
 	chosen := choice.chosen
 	// The decision tells how the version is served, before any encoding
 	// runs: the reports' play session is not one an app opened.
@@ -555,6 +570,7 @@ func (h *Handler) playVideo(w http.ResponseWriter, r *http.Request, play dlna.Pl
 		if !ok {
 			return
 		}
+		choice.release()
 		choice, chosen = retry, retry.chosen
 		// The start was reported as the first decision served it: the
 		// progress reports carry what the time seek serves.

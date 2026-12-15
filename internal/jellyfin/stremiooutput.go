@@ -1320,6 +1320,7 @@ func (h *Handler) stremioHLS(w http.ResponseWriter, r *http.Request) {
 		if choice, ok = h.chooseDLNA(counted, r, play, h.stremioRequest(target.user, true), &target.only); !ok {
 			return
 		}
+		defer choice.release()
 		if !choice.chosen.decision.HLS {
 			counted.WriteHeader(http.StatusUnsupportedMediaType)
 			return
