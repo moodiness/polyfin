@@ -1412,16 +1412,20 @@ func (h *Handler) imageDir() string {
 
 // chapterImage serves the image of a chapter, by its index: of the version
 // the item was opened as, or of the title's version whose image has the
-// tag asked, else of the one used last. Like artwork, chapter images are
-// served without credentials, as Jellyfin serves them: apps load them
-// with none, by the tags of the items users can open.
+// tag asked, else of the one used last. Chapter images are frames of the
+// video, and item identifiers can be computed from what addons call
+// items: an image is served without credentials only to a request naming
+// its tag, which only the listings of its version give, as Jellyfin apps
+// load them, else to a signed-in user who can open the title (see
+// chapterImageShown). Any other request is answered as a missing image.
 func (h *Handler) chapterImage(w http.ResponseWriter, r *http.Request, id accounts.ID) {
 	index, err := strconv.Atoi(r.PathValue("imageIndex"))
 	if err != nil || index < 0 || h.Thumbnails == nil {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	image, err := h.Thumbnails.ChapterImageOf(r.Context(), id, index, query(r, "tag"))
+	tag := query(r, "tag")
+	image, err := h.Thumbnails.ChapterImageOf(r.Context(), id, index, tag)
 	switch {
 	case errors.Is(err, thumbnails.ErrNotFound):
 		w.WriteHeader(http.StatusNotFound)
@@ -1430,6 +1434,21 @@ func (h *Handler) chapterImage(w http.ResponseWriter, r *http.Request, id accoun
 		h.internalError(w, r, err)
 		return
 	}
+	cacheControl := "public, max-age=604800"
+	if tag == "" || tag != image.Tag {
+		shown, err := h.chapterImageShown(r, id)
+		switch {
+		case err != nil:
+			h.internalError(w, r, err)
+			return
+		case !shown:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		// Served for the caller's sign-in, at an address without its tag:
+		// no shared cache keeps it for others.
+		cacheControl = "private, max-age=604800"
+	}
 	if r.Header.Get("If-None-Match") == `"`+image.Tag+`"` {
 		w.WriteHeader(http.StatusNotModified)
 		return
@@ -1437,6 +1456,24 @@ func (h *Handler) chapterImage(w http.ResponseWriter, r *http.Request, id accoun
 	header := w.Header()
 	header.Set("Content-Type", "image/jpeg")
 	header.Set("ETag", `"`+image.Tag+`"`)
-	header.Set("Cache-Control", "public, max-age=604800")
+	header.Set("Cache-Control", cacheControl)
 	http.ServeContent(w, r, "", image.Made, bytes.NewReader(image.Data))
+}
+
+// chapterImageShown tells whether the chapter images of the item id, a
+// title or one of its versions, may be served to the request r, which
+// does not name the tag of the image found: to a signed-in user who can
+// open the title, as its scrubbing thumbnails are (see trickplayFile).
+// Whether the title is a user's own is not asked, so that the images kept
+// of one stay hidden once its addon is gone.
+func (h *Handler) chapterImageShown(r *http.Request, id accounts.ID) (bool, error) {
+	c, ok, err := h.signedInCaller(r)
+	if err != nil || !ok {
+		return false, err
+	}
+	_, err = h.title(r.Context(), c.User, id)
+	if errors.Is(err, library.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }

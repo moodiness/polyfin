@@ -328,7 +328,47 @@ func TestChapterImages(t *testing.T) {
 				response.Header.Get("Content-Type") != "image/jpeg" {
 				t.Errorf("chapter %d by %s: %d %q", i, id, response.StatusCode, data)
 			}
+			if cache := response.Header.Get("Cache-Control"); cache != "public, max-age=604800" {
+				t.Errorf("chapter %d by %s, with its tag: Cache-Control %q", i, id, cache)
+			}
 		}
+	}
+	// Chapter images are frames of the video, and item identifiers can be
+	// computed: without credentials, none is served without its tag, nor
+	// by another tag.
+	for _, asked := range []string{"", "?tag=", "?tag=0123456789abcdef0123456789abcdef"} {
+		for _, id := range []string{s.movie, s.versions[0].ID.String()} {
+			if response, data := fetchURL(t, s.url+"/Items/"+id+"/Images/Chapter/0"+asked, nil); response.StatusCode != http.StatusNotFound || data != "" {
+				t.Errorf("without credentials, %s by %q: %d %q", id, asked, response.StatusCode, data)
+			}
+		}
+	}
+	// A signed-in user who can open the title is served it without its tag,
+	// for their app alone to keep.
+	signedIn := http.Header{"Authorization": {app("tv", s.token)}}
+	response, data := fetchURL(t, s.url+"/Items/"+s.movie+"/Images/Chapter/0", signedIn)
+	if response.StatusCode != http.StatusOK || data != string(images[0]) || response.Header.Get("Cache-Control") != "private, max-age=604800" {
+		t.Errorf("signed in, without the tag: %d %q %q", response.StatusCode, data, response.Header.Get("Cache-Control"))
+	}
+	// The images kept of a title no one can open, as a user's own once its
+	// addon is gone, are served by their tag alone: not without it, signed
+	// in or not.
+	gone, _ := accounts.ParseID("00112233445566778899aabbccddeeff")
+	goneVersion, _ := accounts.ParseID("ffeeddccbbaa99887766554433221100")
+	if err := s.handler.Thumbnails.SaveChapterImages(t.Context(), goneVersion, gone, [][]byte{[]byte("\xff\xd8 kept")}); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := s.handler.Thumbnails.ChapterImages(t.Context(), goneVersion)
+	if err != nil || kept[0].Tag == "" {
+		t.Fatalf("kept images %v %v", kept, err)
+	}
+	for _, header := range []http.Header{nil, signedIn} {
+		if response, data := fetchURL(t, s.url+"/Items/"+gone.String()+"/Images/Chapter/0", header); response.StatusCode != http.StatusNotFound || data != "" {
+			t.Errorf("a title no one opens, without the tag (signed in: %t): %d %q", header != nil, response.StatusCode, data)
+		}
+	}
+	if response, data := fetchURL(t, s.url+"/Items/"+gone.String()+"/Images/Chapter/0?tag="+kept[0].Tag, nil); response.StatusCode != http.StatusOK || data != "\xff\xd8 kept" {
+		t.Errorf("a title no one opens, by the tag: %d %q", response.StatusCode, data)
 	}
 	if response, _ := fetchURL(t, s.url+"/Items/"+s.movie+"/Images/Chapter/"+string(rune('0'+len(images))), nil); response.StatusCode != http.StatusNotFound {
 		t.Errorf("a chapter past the last: %d", response.StatusCode)
