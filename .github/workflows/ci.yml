@@ -268,15 +268,26 @@ jobs:
         shell: bash
         run: |
           {
-            echo "paths<<PATHS"
-            go env GOCACHE GOMODCACHE
-            echo "PATHS"
+            echo "build=$(go env GOCACHE)"
+            echo "modules=$(go env GOMODCACHE)"
           } >> "$GITHUB_OUTPUT"
+      - &restore-go-modules
+        name: Restore Go's modules kept on main
+        id: go-modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.modules }}
+          # One cache a system for go.sum's modules, which its jobs all
+          # download alike, kept apart from their build caches (see
+          # keep-go-modules); else the system's of another go.sum.
+          key: go-modules-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-modules-${{ runner.os }}-
       - &restore-go-caches
         name: Restore Go's caches kept on main
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.go-env.outputs.paths }}
+          path: ${{ steps.go-env.outputs.build }}
           # Kept by main's nightly run, or by a push to main that changed
           # go.mod or go.sum, one a job's leg (see keep-go-caches); else
           # the leg's kept for another go.mod or go.sum, or a sibling leg's
@@ -285,6 +296,24 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-
             go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
+      - &download-go-modules
+        name: Download go.sum's modules, to keep them
+        # One job a system keeps the modules: check on Linux, the windows
+        # job's first part on Windows, and macos on macOS, early, before
+        # anything adds modules of its own, such as the tools go run
+        # fetches. Their key changes with go.sum: a run that keeps Go's
+        # caches keeps them only when it missed theirs.
+        if: needs.tested.outputs.keep-go-caches == 'true' && steps.go-modules.outputs.cache-hit != 'true' && strategy.job-index == 0
+        shell: bash
+        run: go mod download
+      - &keep-go-modules
+        name: Keep Go's modules for the next runs
+        if: needs.tested.outputs.keep-go-caches == 'true' && steps.go-modules.outputs.cache-hit != 'true' && strategy.job-index == 0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.modules }}
+          # The key the restore looked for, from go.sum as checked out.
+          key: ${{ steps.go-modules.outputs.cache-primary-key }}
       - &setup-node
         name: Set up Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -431,7 +460,7 @@ jobs:
         if: needs.tested.outputs.keep-go-caches == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.go-env.outputs.paths }}
+          path: ${{ steps.go-env.outputs.build }}
           key: *go-cache-key
 
   race:
@@ -460,6 +489,7 @@ jobs:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
       - *setup-go
       - *find-go-caches
+      - *restore-go-modules
       - *restore-go-caches
       - &setup-buildx
         name: Set up Buildx
@@ -669,6 +699,7 @@ jobs:
       - *checkout-with-base
       - *setup-go
       - *find-go-caches
+      - *restore-go-modules
       - *restore-go-caches
       - *setup-buildx
       - *find-ffmpeg-archives
@@ -707,6 +738,7 @@ jobs:
       - *checkout
       - *setup-go
       - *find-go-caches
+      - *restore-go-modules
       - *restore-go-caches
       - name: Build for 32-bit ARM, and vet every package for 386
         run: |
@@ -763,7 +795,10 @@ jobs:
       - *checkout
       - *setup-go
       - *find-go-caches
+      - *restore-go-modules
       - *restore-go-caches
+      - *download-go-modules
+      - *keep-go-modules
       - &choose-postgresql
         name: Choose PostgreSQL 18's server programs
         # EnterpriseDB's binaries for Windows and macOS, as postgresql.org
@@ -940,7 +975,10 @@ jobs:
       - *checkout
       - *setup-go
       - *find-go-caches
+      - *restore-go-modules
       - *restore-go-caches
+      - *download-go-modules
+      - *keep-go-modules
       - name: Start PostgreSQL 18
         run: |
           brew install postgresql@18
@@ -1167,6 +1205,7 @@ jobs:
       # restore and set up (CI runs 47888395071 and 48285439332).
       - *setup-go
       - *find-go-caches
+      - *restore-go-modules
       - *restore-go-caches
       - *choose-postgresql
       - *restore-postgresql
@@ -1368,6 +1407,7 @@ jobs:
       - *checkout
       - *setup-go
       - *find-go-caches
+      - *restore-go-modules
       - *restore-go-caches
       - name: Fetch the admin app
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

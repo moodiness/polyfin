@@ -78,14 +78,21 @@ jobs:
         id: go-env
         run: |
           {
-            echo "paths<<PATHS"
-            go env GOCACHE GOMODCACHE
-            echo "PATHS"
+            echo "build=$(go env GOCACHE)"
+            echo "modules=$(go env GOMODCACHE)"
           } >> "$GITHUB_OUTPUT"
+      - name: Restore Go's modules kept on main
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.modules }}
+          # The system's, as in the CI workflow, whose jobs keep them.
+          key: go-modules-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-modules-${{ runner.os }}-
       - name: Restore Go's caches kept on main
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.go-env.outputs.paths }}
+          path: ${{ steps.go-env.outputs.build }}
           # As in the CI workflow: kept by main's nightly run, or by a push
           # to main that changed go.mod or go.sum.
           key: &go-cache-key go-${{ runner.os }}-${{ runner.arch }}-desktop-package-${{ inputs.id }}-${{ hashFiles('go.mod', 'go.sum') }}
@@ -156,7 +163,7 @@ jobs:
         if: inputs.keep-go-caches
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.go-env.outputs.paths }}
+          path: ${{ steps.go-env.outputs.build }}
           key: *go-cache-key
 
   test:
