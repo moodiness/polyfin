@@ -291,7 +291,7 @@ func (t *track) run(ctx context.Context, j *trackJob) {
 	if t.remux.Format == TS {
 		err = splitAudioTS(output, take)
 	} else {
-		err = splitAudioMP4(output, take)
+		err = splitAudioMP4(output, take, &t.m.memory)
 	}
 	replaced := errors.Is(err, errStale) || ctx.Err() != nil
 	if err != nil && !replaced {

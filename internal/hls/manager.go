@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/media"
+	"github.com/moodiness/polyfin/internal/memory"
 	"github.com/moodiness/polyfin/internal/metrics"
 	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/subtitles"
@@ -1332,13 +1333,60 @@ func (m *Manager) admits(key Key, leaving *live) bool {
 	return limit <= 0 || m.converting(&userVersion{key.User, key.Version}, leaving) < limit
 }
 
+// admitsFile reports whether an encoding of a file, of key, may start: one
+// converting its video as admits tells, one copying it as admitsCopy does.
+// The caller holds m.mu.
+func (m *Manager) admitsFile(key Key) bool {
+	if !key.Converts {
+		return m.admitsCopy(key)
+	}
+	return m.admits(key, nil)
+}
+
+// copiesAtOnce are how many encodings of files copying their video may
+// run at once, HLS plays and files streamed as one alike, on the server
+// and for one user. Each costs little processing, but its FFmpeg holds
+// the video it copies until it writes it: one per 512 MiB of the memory
+// Polyfin may count on, from 8 to 128, a quarter of them for one user, 4
+// at least.
+func copiesAtOnce() (server, user int) {
+	server = int(min(max(memory.Total()/(512<<20), 8), 128))
+	return server, max(server/4, 4)
+}
+
+// admitsCopy reports whether an encoding of a file copying its video, of
+// key, may start: see copiesAtOnce. The caller holds m.mu.
+func (m *Manager) admitsCopy(key Key) bool {
+	server, user := copiesAtOnce()
+	return m.copying("") < server && m.copying(key.User) < user
+}
+
+// copying counts the encodings of files under way that copy their video,
+// those of user alone when it is set. One started ahead of its play counts
+// once the play takes it over (see Early). The caller holds m.mu.
+func (m *Manager) copying(user string) int {
+	n := 0
+	for k, e := range m.encodings {
+		if e != nil && !e.early && !k.Converts && !e.converts && (user == "" || k.User == user) {
+			n++
+		}
+	}
+	for p := range m.progressives {
+		if !p.key.Converts && (user == "" || p.key.User == user) {
+			n++
+		}
+	}
+	return n
+}
+
 // admitsAlone reports whether a conversion streamed as one file, of key,
-// may start: it copies the video, or the conversions under way are fewer
-// than the limit. It shares no playback: it runs an FFmpeg of its own,
-// next to the user's other plays of the version. The caller holds m.mu.
+// may start: it copies the video as admitsCopy allows, or the conversions
+// under way are fewer than the limit. It shares no playback: it runs an
+// FFmpeg of its own, next to the user's other plays of the version. The
+// caller holds m.mu.
 func (m *Manager) admitsAlone(key Key) bool {
 	if !key.Converts {
-		return true
+		return m.admitsCopy(key)
 	}
 	limit := m.limit()
 	return limit <= 0 || m.converting(nil, nil) < limit
@@ -1646,7 +1694,7 @@ func (m *Manager) encoding(ctx context.Context, key Key, open Opener) (*encoding
 		early = m.dropEarly(func(k Key, other *encoding) bool { return other != e && k.User == key.User && k.Device == key.Device })
 	}
 	switch {
-	case e != nil && e.early && !m.admits(key, nil):
+	case e != nil && e.early && !m.admitsFile(key):
 		delete(m.encodings, key)
 		m.mu.Unlock()
 		stopEncodings(append(early, e))
@@ -1657,7 +1705,7 @@ func (m *Manager) encoding(ctx context.Context, key Key, open Opener) (*encoding
 		stopEncodings(early)
 		go e.liftInput()
 	case e == nil:
-		if !m.admits(key, nil) {
+		if !m.admitsFile(key) {
 			m.mu.Unlock()
 			stopEncodings(early)
 			return nil, ErrBusy
@@ -2406,7 +2454,7 @@ func (e *encoding) run(ctx context.Context, j *job) {
 	if e.remux.Format == TS {
 		err = splitTS(output, take, &e.m.memory)
 	} else {
-		err = splitMP4(output, take)
+		err = splitMP4(output, take, &e.m.memory)
 	}
 	// A job replaced or stopped from outside is stale; one whose output
 	// could not be filed failed, and stops FFmpeg itself. An output cut
@@ -2824,16 +2872,14 @@ func (r Remux) args(n int, lookback time.Duration) []string {
 	if r.Format == TS {
 		args = append(args, "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", "pipe:1")
 	} else {
-		// A fragment per keyframe, with the real decode times: without an
-		// edit list, presentation times are those of the source, for video
-		// as for audio. The movie header waits for the first fragment, as
-		// some codecs, such as E-AC-3, describe themselves in their first
-		// packet.
+		// Fragments with the real decode times: without an edit list,
+		// presentation times are those of the source, for video as for
+		// audio (see fragmentArgs).
 		args = append(args, "-use_editlist", "0")
 		if r.timescale > 0 {
 			args = append(args, "-video_track_timescale", strconv.FormatUint(r.timescale, 10))
 		}
-		args = append(args, "-f", "mp4", "-movflags", "+frag_keyframe+empty_moov+delay_moov+default_base_moof+frag_discont", "pipe:1")
+		args = append(args, fragmentArgs("+frag_discont")...)
 	}
 	// Each subtitle stream is written as WebVTT, cue by cue, on its pipe.
 	for i, stream := range r.Subtitles {

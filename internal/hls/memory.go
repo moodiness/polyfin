@@ -52,3 +52,25 @@ func (r *room) give(n int64) {
 	defer r.mu.Unlock()
 	r.used -= n
 }
+
+// holding is what one reader of FFmpeg's output holds of a room, which
+// release gives back whole.
+type holding struct {
+	room  *room
+	bytes int64
+}
+
+func (h *holding) take(n int64) error {
+	if err := h.room.take(n); err != nil {
+		return err
+	}
+	h.bytes += n
+	return nil
+}
+
+func (h *holding) give(n int64) {
+	h.room.give(n)
+	h.bytes -= n
+}
+
+func (h *holding) release() { h.give(h.bytes) }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"time"
 )
 
@@ -25,8 +26,23 @@ type piece struct {
 }
 
 // maxBox bounds the boxes read from FFmpeg: a fragment holds the media
-// between two keyframes, a few seconds even at remux bitrates.
-const maxBox = 1 << 30
+// between two keyframes, fragmentDuration at most (see Remux.args), a few
+// seconds even at remux bitrates.
+const maxBox = maxPiece
+
+// fragmentDuration is the longest fragment FFmpeg writes of fMP4: past
+// it, a fragment ends before the next keyframe, and the next one goes on
+// with the same video.
+const fragmentDuration = 8 * time.Second
+
+// fragmentArgs are FFmpeg's options writing fMP4 a fragment per keyframe,
+// fragmentDuration at most, its movie header waiting for the first
+// fragment, as some codecs, such as E-AC-3, describe themselves in their
+// first packet; flags are the other movflags.
+func fragmentArgs(flags string) []string {
+	return []string{"-frag_duration", strconv.FormatInt(fragmentDuration.Microseconds(), 10), "-f", "mp4", "-movflags",
+		"+frag_keyframe+empty_moov+delay_moov+default_base_moof" + flags, "pipe:1"}
+}
 
 // errCut reports FFmpeg's output ending in the middle of a box or of a
 // transport packet: FFmpeg stopped writing mid-way, as when it dies.
@@ -35,9 +51,12 @@ var errCut = errors.New("the output was cut short")
 
 // splitMP4 reads a fragmented MP4 stream as FFmpeg writes it with
 // frag_keyframe: ftyp and moov, which make the initialization segment, then
-// a moof and an mdat for each video keyframe.
-func splitMP4(r io.Reader, emit func(piece) error) error {
+// a moof and an mdat for each video keyframe, or each fragmentDuration. A
+// fragment takes memory of held until it is emitted.
+func splitMP4(r io.Reader, emit func(piece) error, held *room) error {
 	in := bufio.NewReaderSize(r, 1<<16)
+	hold := &holding{room: held}
+	defer hold.release()
 	var header []byte
 	var video uint32
 	var timescale uint64
@@ -45,7 +64,7 @@ func splitMP4(r io.Reader, emit func(piece) error) error {
 	var keyframe, ends bool
 	var at, end time.Duration
 	for {
-		box, kind, err := readBox(in)
+		box, kind, err := readBox(in, fragment, hold)
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
@@ -67,28 +86,38 @@ func splitMP4(r io.Reader, emit func(piece) error) error {
 			if timescale == 0 {
 				return errors.New("a fragment came before the movie header")
 			}
+			// A fragment's header without its media data is dropped.
+			hold.give(int64(len(fragment)))
 			fragment = box
 			var presentation uint64
 			presentation, keyframe = fragmentStart(box[8:], video)
 			at = ticks(presentation, timescale) - timestampOffset
 			var duration uint64
-			duration, ends = fragmentDuration(box[8:], video)
+			duration, ends = fragmentLength(box[8:], video)
 			end = ticks(presentation+duration, timescale) - timestampOffset
+			continue
 		case "mdat":
 			if fragment == nil {
 				return errors.New("media data came without a fragment header")
 			}
-			if err := emit(piece{data: append(fragment, box...), keyframe: keyframe, at: at, end: end, ends: ends}); err != nil {
+			// box holds the fragment's header, then its media data.
+			if err := emit(piece{data: box, keyframe: keyframe, at: at, end: end, ends: ends}); err != nil {
 				return err
 			}
+			hold.give(int64(len(box)))
 			fragment = nil
+			continue
 		}
 		// Other boxes, such as the closing mfra, are not part of segments.
+		hold.give(int64(len(box)))
 	}
 }
 
-// readBox reads a whole top-level box and returns its type.
-func readBox(in *bufio.Reader) ([]byte, string, error) {
+// readBox reads a whole top-level box and returns it with its type: a
+// media data box after header, its fragment's header read whole, in one
+// slice. The box takes its size of held, before it is read; header was
+// counted when it was read.
+func readBox(in *bufio.Reader, header []byte, held *holding) ([]byte, string, error) {
 	head := make([]byte, 8, 16)
 	if _, err := io.ReadFull(in, head); err != nil {
 		if errors.Is(err, io.ErrUnexpectedEOF) {
@@ -107,12 +136,21 @@ func readBox(in *bufio.Reader) ([]byte, string, error) {
 	if size < uint64(len(head)) || size > maxBox {
 		return nil, "", fmt.Errorf("a %q box has an unsupported size: %d", head[4:8], size)
 	}
-	box := make([]byte, size)
-	copy(box, head)
-	if _, err := io.ReadFull(in, box[len(head):]); err != nil {
+	kind := string(head[4:8])
+	if kind != "mdat" {
+		header = nil
+	}
+	if err := held.take(int64(size)); err != nil {
+		return nil, "", err
+	}
+	box := make([]byte, len(header)+int(size))
+	copy(box, header)
+	copy(box[len(header):], head)
+	if _, err := io.ReadFull(in, box[len(header)+len(head):]); err != nil {
+		held.give(int64(size))
 		return nil, "", fmt.Errorf("read a %q box: %w", head[4:8], cut(err))
 	}
-	return box, string(head[4:8]), nil
+	return box, kind, nil
 }
 
 // cut marks an error of a read that reached the end of FFmpeg's output
@@ -317,12 +355,12 @@ func firstSample(content []byte) sample {
 	return s
 }
 
-// fragmentDuration reads how long the samples of the video track in a
+// fragmentLength reads how long the samples of the video track in a
 // moof's content last, in its timescale: the next fragment's first one
 // decodes that much after this one's, and, both keyframes, is presented
 // that much after it too, their composition offsets being the stream's
 // delay. False when the moof does not tell every sample's duration.
-func fragmentDuration(moof []byte, video uint32) (uint64, bool) {
+func fragmentLength(moof []byte, video uint32) (uint64, bool) {
 	var total uint64
 	var found bool
 	children(moof, func(kind string, traf []byte) {

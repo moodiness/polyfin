@@ -51,14 +51,17 @@ type sampleDefaults struct{ duration, size, flags uint32 }
 
 // splitAudioMP4 reads the fragmented MP4 FFmpeg writes of an audio track
 // alone, a fragment per frame (frag_every_frame), and emits its
-// initialization segment, then the samples of each fragment.
-func splitAudioMP4(r io.Reader, emit func(audioPiece) error) error {
+// initialization segment, then the samples of each fragment. A fragment
+// takes memory of held until it is emitted.
+func splitAudioMP4(r io.Reader, emit func(audioPiece) error, held *room) error {
 	in := bufio.NewReaderSize(r, 1<<16)
+	hold := &holding{room: held}
+	defer hold.release()
 	var header, fragment []byte
 	var timescale uint64
 	var defaults sampleDefaults
 	for {
-		box, kind, err := readBox(in)
+		box, kind, err := readBox(in, fragment, hold)
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
@@ -80,23 +83,27 @@ func splitAudioMP4(r io.Reader, emit func(audioPiece) error) error {
 			if timescale == 0 {
 				return errors.New("a fragment came before the movie header")
 			}
+			// A fragment's header without its media data is dropped.
+			hold.give(int64(len(fragment)))
 			fragment = box
+			continue
 		case "mdat":
 			if fragment == nil {
 				return errors.New("media data came without a fragment header")
 			}
-			decode, samples, err := fragmentSamples(append(fragment, box...), defaults)
+			// box holds the fragment's header, then its media data.
+			decode, samples, err := fragmentSamples(box, defaults)
 			if err != nil {
 				return err
 			}
 			fragment = nil
-			if len(samples) == 0 {
-				continue
-			}
-			if err := emit(audioPiece{at: ticks(decode, timescale) - timestampOffset, decode: decode, samples: samples}); err != nil {
-				return err
+			if len(samples) > 0 {
+				if err := emit(audioPiece{at: ticks(decode, timescale) - timestampOffset, decode: decode, samples: samples}); err != nil {
+					return err
+				}
 			}
 		}
+		hold.give(int64(len(box)))
 	}
 }
 

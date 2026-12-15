@@ -239,8 +239,6 @@ func (r Remux) progressiveArgs(start time.Duration) []string {
 	if r.Format == TS {
 		return append(args, "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", "pipe:1")
 	}
-	// An MP4 written as it is made: fragmented, a fragment per keyframe,
-	// its header waiting for the first, as some codecs, such as E-AC-3,
-	// describe themselves in their first packet.
-	return append(args, "-f", "mp4", "-movflags", "+frag_keyframe+empty_moov+delay_moov+default_base_moof", "pipe:1")
+	// An MP4 written as it is made: fragmented (see fragmentArgs).
+	return append(args, fragmentArgs("")...)
 }
