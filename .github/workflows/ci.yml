@@ -828,13 +828,15 @@ jobs:
         name: Restore PostgreSQL 18's server programs
         # The archive's bin, lib and share: its 22,000 files, most of them
         # pgAdmin's, took a minute to unzip on Windows on Arm, its download
-        # 4 s. A change to what is taken from it needs a new key.
+        # 4 s. A change to what is taken from it needs a new key. The key
+        # names the archive, not the runner's architecture: the Macs share
+        # the universal one, and Windows x64 and on Arm the x64 one.
         id: postgresql-cache
         if: steps.postgresql.outputs.url != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/install/postgresql
-          key: &postgresql-key postgresql-${{ runner.os }}-${{ runner.arch }}-${{ steps.postgresql.outputs.url }}-${{ steps.postgresql.outputs.sha256 }}
+          key: &postgresql-key postgresql-${{ runner.os }}-${{ steps.postgresql.outputs.url }}-${{ steps.postgresql.outputs.sha256 }}
       - &fetch-postgresql
         name: Fetch PostgreSQL 18's server programs, into an install folder
         # The install folder as the packages lay it out: postgresql/bin, lib
