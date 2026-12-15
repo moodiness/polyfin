@@ -12,6 +12,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/source"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -88,9 +89,12 @@ func TestAStreamFromItsStartIsAnalyzedFirst(t *testing.T) {
 	if err != nil || len(versions) != 2 {
 		t.Fatalf("versions: %+v %v", versions, err)
 	}
-	ask := func(query, ranged string) (int, string) {
+	// The token in the address sends the app through a ticket of Polyfin's,
+	// which the answer follows to the source.
+	var ask func(address, ranged string) (int, string)
+	ask = func(address, ranged string) (int, string) {
 		t.Helper()
-		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+"/Videos/"+movie+"/stream?static=true&api_key="+token+query, nil)
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, address, nil)
 		if ranged != "" {
 			request.Header.Set("Range", ranged)
 		}
@@ -98,20 +102,24 @@ func TestAStreamFromItsStartIsAnalyzedFirst(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer response.Body.Close()
+		response.Body.Close()
+		if location := response.Header.Get("Location"); strings.HasPrefix(location, playback.HopPath) {
+			return ask(s.url+location, ranged)
+		}
 		return response.StatusCode, response.Header.Get("Location")
 	}
+	stream := s.url + "/Videos/" + movie + "/stream?static=true&api_key=" + token
 	busy, real := "http://"+publicSource+"/files/busy.mkv", "http://"+publicSource+"/files/real.mkv"
 	named := "&mediaSourceId=" + versions[0].ID.String()
 	// Further into the file, the app is sent there as before: the
 	// player's first request decides.
-	if status, location := ask(named, "bytes=4-"); status != http.StatusFound || location != busy {
+	if status, location := ask(stream+named, "bytes=4-"); status != http.StatusFound || location != busy {
 		t.Fatalf("further into the first version: %d to %q, want a 302 to %s", status, location, busy)
 	}
-	if status, location := ask("", "bytes=0-"); status != http.StatusFound || location != real {
+	if status, location := ask(stream, "bytes=0-"); status != http.StatusFound || location != real {
 		t.Errorf("the title alone: %d to %q, want a 302 to the second version, %s", status, location, real)
 	}
-	if status, location := ask(named, ""); status != http.StatusBadGateway {
+	if status, location := ask(stream+named, ""); status != http.StatusBadGateway {
 		t.Errorf("the first version named: %d to %q, want 502", status, location)
 	}
 }
