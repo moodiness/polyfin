@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -119,11 +120,18 @@ func (m *Manager) Convert(ctx context.Context, user string, audio Audio, format 
 // a function releasing its input once the encoding stops.
 type AudioOpener func(ctx context.Context) (Audio, Plan, func(), error)
 
-// AudioKey identifies an audio encoding: what a play session plays.
+// AudioKey identifies an audio encoding: what a user's play session plays.
+// Another user naming the same session has an encoding of their own.
 type AudioKey struct {
+	User    string
 	Session string
 	Format  Format
 }
+
+// audioEncodingsPerUser is how many audio encodings a user keeps at most:
+// past them, or past their share of the audio conversions (see
+// audioConversionsAtOnce), the one they asked for least recently stops.
+const audioEncodingsPerUser = 8
 
 // audioEncoding is one conversion of a track into segments for a play
 // session.
@@ -138,13 +146,24 @@ type audioEncoding struct {
 	free   func()
 	err    error
 
+	// used is when a player last asked for a segment, in Unix
+	// nanoseconds; read without mu, under the manager's lock.
+	used atomic.Int64
+	// left gives back the encoding's place among the audio conversions,
+	// once (see Manager.audioFile).
+	left sync.Once
+
 	mu      sync.Mutex
 	job     *audioJob
-	used    time.Time
 	stopped bool
 	// pruned is the first segment not removed for being far behind the
 	// player.
 	pruned int
+}
+
+// leave gives back the encoding's place among the audio conversions.
+func (e *audioEncoding) leave() {
+	e.left.Do(func() { e.m.audioPool.give(e.key.User) })
 }
 
 // audioJob is one run of FFmpeg, from segment start onwards.
@@ -181,9 +200,27 @@ func (m *Manager) audioFile(ctx context.Context, key AudioKey, open AudioOpener,
 	}
 	e := m.audios[key]
 	if e == nil {
-		e = &audioEncoding{m: m, key: key, opened: make(chan struct{}), used: time.Now()}
+		// The encoding takes a place among the audio conversions: the
+		// user's least recently asked one gives way to it, past their
+		// encodings or their share.
+		var gone []*audioEncoding
+		for len(m.userAudios(key.User)) >= audioEncodingsPerUser || !m.audioPool.take(key.User) {
+			oldest := m.oldestAudio(key.User)
+			if oldest == nil {
+				m.mu.Unlock()
+				return nil, ErrBusy
+			}
+			delete(m.audios, oldest.key)
+			oldest.leave()
+			gone = append(gone, oldest)
+		}
+		e = &audioEncoding{m: m, key: key, opened: make(chan struct{})}
+		e.used.Store(time.Now().UnixNano())
 		m.audios[key] = e
 		m.mu.Unlock()
+		for _, old := range gone {
+			go old.stop()
+		}
 		e.open(ctx, open)
 	} else {
 		m.mu.Unlock()
@@ -197,6 +234,7 @@ func (m *Manager) audioFile(ctx context.Context, key AudioKey, open AudioOpener,
 		m.mu.Lock()
 		if m.audios[key] == e {
 			delete(m.audios, key)
+			e.leave()
 		}
 		m.mu.Unlock()
 		return nil, e.err
@@ -205,6 +243,30 @@ func (m *Manager) audioFile(ctx context.Context, key AudioKey, open AudioOpener,
 		return nil, ErrNotFound
 	}
 	return e.await(ctx, n)
+}
+
+// userAudios are user's audio encodings. The caller holds m.mu, and takes
+// no encoding's lock under it.
+func (m *Manager) userAudios(user string) []*audioEncoding {
+	var mine []*audioEncoding
+	for key, e := range m.audios {
+		if key.User == user {
+			mine = append(mine, e)
+		}
+	}
+	return mine
+}
+
+// oldestAudio is user's audio encoding asked for least recently, nil for
+// none. The caller holds m.mu.
+func (m *Manager) oldestAudio(user string) *audioEncoding {
+	var oldest *audioEncoding
+	for _, e := range m.userAudios(user) {
+		if oldest == nil || e.used.Load() < oldest.used.Load() {
+			oldest = e
+		}
+	}
+	return oldest
 }
 
 func (e *audioEncoding) open(ctx context.Context, open AudioOpener) {
@@ -247,7 +309,7 @@ func (e *audioEncoding) await(ctx context.Context, n int) (*os.File, error) {
 	defer ticker.Stop()
 	for {
 		e.mu.Lock()
-		e.used = time.Now()
+		e.used.Store(time.Now().UnixNano())
 		if e.stopped {
 			e.mu.Unlock()
 			return nil, ErrStopped
@@ -362,14 +424,16 @@ func (e *audioEncoding) run(ctx context.Context, j *audioJob) {
 	j.err = err
 }
 
+// idle reports whether no player asked for a segment for idleTimeout. It
+// takes no lock: the manager asks it under its own.
 func (e *audioEncoding) idle() bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return time.Since(e.used) > idleTimeout
+	return time.Since(time.Unix(0, e.used.Load())) > idleTimeout
 }
 
-// stop ends the encoding and removes its segments.
+// stop ends the encoding, gives back its place among the audio
+// conversions and removes its segments.
 func (e *audioEncoding) stop() {
+	e.leave()
 	<-e.opened
 	e.mu.Lock()
 	if e.stopped {

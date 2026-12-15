@@ -526,7 +526,7 @@ func (h *Handler) audioRemux(ctx context.Context, req audioRequest, format hls.F
 	if session == "" {
 		session = req.user.ID.String() + "|" + req.version.ID.String()
 	}
-	return playback.AudioRemux{Session: session, Version: req.version, Duration: duration, Target: req.target, Format: format}, nil
+	return playback.AudioRemux{User: req.user.ID, Session: session, Version: req.version, Duration: duration, Target: req.target, Format: format}, nil
 }
 
 // segmentFormat reads the segment container a request asks for: fMP4 by
@@ -641,6 +641,9 @@ func (h *Handler) audioSegment(w http.ResponseWriter, r *http.Request) {
 		case r.Context().Err() != nil:
 		case errors.Is(err, hls.ErrNotFound), errors.Is(err, hls.ErrStopped):
 			processingError(w, http.StatusNotFound)
+		case errors.Is(err, hls.ErrBusy):
+			h.Logger.Info("A track's conversion was refused: the server converts as many tracks as it may", "addon", req.version.AddonLog)
+			processingError(w, http.StatusServiceUnavailable)
 		default:
 			h.Logger.Warn("An audio segment could not be made", "addon", req.version.AddonLog, "error", err)
 			processingError(w, http.StatusInternalServerError)

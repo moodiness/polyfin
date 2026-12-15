@@ -312,6 +312,7 @@ Polyfin decides how to play a track with the app's device profile, as Jellyfin d
 - **As it is:** through the same source and relay rules as videos (see [Playback](playback.md)). A track whose link expires before the track ends is always relayed, so that Polyfin can renew the link while it plays.
 - **Converted:** with FFmpeg, to the codec, bitrate, sample rate and channels the app asks for. It is sent progressively or in 3-second HLS segments (see [Transcoding](transcoding.md)).
 - **Conversions at once:** the server converts four tracks per processor at once, eight at least, and a user's apps a quarter of them, four at least, whether Jellyfin apps, Subsonic apps or DLNA devices play them. Past either, a track converted progressively answers `503`, or a Subsonic error, without starting. A player that leaves a progressively converted track unread for 2 minutes has its conversion stopped.
+- **HLS conversions:** a track's conversion into segments is its user's own: another user naming the same play session gets one of theirs. A user keeps 8 at most, within their share: past it, the one they asked for least recently stops. When their share is taken by tracks converted progressively, the segment answers `503`.
 - **Playlists and manifests:** a track whose stream is an HLS playlist or a DASH manifest is read by FFmpeg through Polyfin, as a channel's is: each file it names is fetched with the stream's headers, within its source's address rules (see [What FFmpeg may open](playback.md#what-ffmpeg-may-open)).
 
 **Links:**

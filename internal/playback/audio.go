@@ -416,9 +416,10 @@ func (s *Service) ConvertAudio(ctx context.Context, user accounts.ID, version li
 }
 
 // AudioRemux is a track an app plays converted, or copied, into HLS
-// segments: its play session, version and duration, and what it is
-// converted to (nil to copy it).
+// segments: the user and play session it plays for, its version and
+// duration, and what it is converted to (nil to copy it).
 type AudioRemux struct {
+	User     accounts.ID
 	Session  string
 	Version  library.Version
 	Duration time.Duration
@@ -427,7 +428,7 @@ type AudioRemux struct {
 }
 
 func (r AudioRemux) key() hls.AudioKey {
-	return hls.AudioKey{Session: r.Session, Format: r.Format}
+	return hls.AudioKey{User: r.User.String(), Session: r.Session, Format: r.Format}
 }
 
 func (s *Service) audioOpener(r AudioRemux) hls.AudioOpener {
