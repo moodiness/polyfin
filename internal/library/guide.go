@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
@@ -43,10 +44,52 @@ const (
 	guideAhead = 8
 	// maxGuideProgrammes and maxGuideChannels bound what a download keeps;
 	// programmes are written as they are read, channels kept in memory
-	// until the guide's end.
-	maxGuideProgrammes = 3_000_000
-	maxGuideChannels   = 200_000
+	// until the guide's end, maxGuideChannelMemory of it at most (see
+	// channelMemory). The programmes read and not written yet take
+	// maxQueuedProgrammes at most.
+	maxGuideProgrammes    = 3_000_000
+	maxGuideChannels      = 200_000
+	maxGuideChannelMemory = 64 << 20
+	maxQueuedProgrammes   = 16 << 20
+	// maxFoldedTitle is how much of a programme's title is folded for
+	// searches (see iptv.Fold), which may make it many times longer.
+	maxFoldedTitle = 1 << 10
+	// guideDownloadsAtOnce is how many guides download at once, one of
+	// them at most of a user's own catalog: users' guides never hold back
+	// the server's.
+	guideDownloadsAtOnce = 2
 )
+
+// channelOverhead is about the memory a channel of a download takes until
+// the guide's end besides its texts: its row of six values, the boxes of
+// those, its place among the rows and its entry among the channels seen;
+// a name takes nameOverhead besides its bytes. programmeOverhead is the
+// same for a programme's row waiting for its write.
+const (
+	channelOverhead   = 320
+	nameOverhead      = 16
+	programmeOverhead = 512
+)
+
+// channelMemory is about the memory a channel of a download takes until
+// the guide's end.
+func channelMemory(id, icon, search string, names []string) int {
+	size := channelOverhead + len(id) + len(icon) + len(search)
+	for _, name := range names {
+		size += nameOverhead + len(name)
+	}
+	return size
+}
+
+// programmeMemory is about the memory a programme's row takes until it is
+// written, folded its title folded.
+func programmeMemory(p xmltv.Programme, folded string) int64 {
+	size := programmeOverhead + len(p.Channel) + len(p.Title) + len(p.SubTitle) + len(p.Description) + len(p.Icon) + len(folded)
+	for _, category := range p.Categories {
+		size += nameOverhead + len(category)
+	}
+	return int64(size)
+}
 
 // Codes of the reasons a guide could not be fetched, which the admin app
 // shows.
@@ -238,6 +281,21 @@ func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guid
 // a failure keeps the last download's and records why.
 func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons.Guide) error {
 	_, err, _ := s.flight.Do("guide "+g.ID.String(), func() (any, error) {
+		// A download waits for its place (see guideDownloadsAtOnce).
+		if c.Scope.Owner != nil {
+			select {
+			case s.memberGuideDownloads <- struct{}{}:
+				defer func() { <-s.memberGuideDownloads }()
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		select {
+		case s.guideDownloads <- struct{}{}:
+			defer func() { <-s.guideDownloads }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 		at := s.now()
 		generation := g.Generation + 1
 		// What an interrupted download left is dropped first.
@@ -339,19 +397,28 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 }
 
 // programmeRows feeds the programmes read from a guide to a COPY as they
-// come.
+// come; those waiting hold their memory of queued (see programmeMemory),
+// given back as the COPY takes the next.
 type programmeRows struct {
-	rows    <-chan []any
-	current []any
+	rows    <-chan queuedProgramme
+	queued  *semaphore.Weighted
+	current queuedProgramme
+}
+
+// queuedProgramme is a programme's row and the memory it takes.
+type queuedProgramme struct {
+	values []any
+	size   int64
 }
 
 func (p *programmeRows) Next() bool {
+	p.queued.Release(p.current.size)
 	row, ok := <-p.rows
 	p.current = row
 	return ok
 }
 
-func (p *programmeRows) Values() ([]any, error) { return p.current, nil }
+func (p *programmeRows) Values() ([]any, error) { return p.current.values, nil }
 
 func (p *programmeRows) Err() error { return nil }
 
@@ -364,8 +431,11 @@ func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g add
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	from, to := at.Add(-guidePast), at.AddDate(0, 0, guideAhead)
-	rows := make(chan []any, 256)
+	rows := make(chan queuedProgramme, 256)
+	queued := semaphore.NewWeighted(maxQueuedProgrammes)
 	var channels [][]any
+	// kept is the memory the channels take (see channelMemory).
+	kept := 0
 	var readErr error
 	done := make(chan struct{})
 	count := 0
@@ -393,7 +463,11 @@ func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g add
 				for _, name := range names {
 					search += "\n" + name
 				}
-				channels = append(channels, []any{g.ID, generation, channel.ID, names, channel.Icon, iptv.Fold(search)})
+				search = iptv.Fold(search)
+				if kept += channelMemory(channel.ID, channel.Icon, search, names); kept > s.guideChannelMemory {
+					return errTooManyProgrammes
+				}
+				channels = append(channels, []any{g.ID, generation, channel.ID, names, channel.Icon, search})
 				return nil
 			},
 			func(p xmltv.Programme) error {
@@ -404,21 +478,29 @@ func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g add
 					return errTooManyProgrammes
 				}
 				if !seen[p.Channel] && !programmeChannels[p.Channel] {
-					if len(programmeChannels) >= maxGuideChannels {
+					// The channel is written at the guide's end, its
+					// identifier folded for its search.
+					kept += channelMemory(p.Channel, "", p.Channel, nil)
+					if len(programmeChannels) >= maxGuideChannels || kept > s.guideChannelMemory {
 						return errTooManyProgrammes
 					}
 					programmeChannels[p.Channel] = true
 				}
+				folded := iptv.Fold(clipBytes(p.Title, maxFoldedTitle))
+				size := programmeMemory(p, folded)
+				if err := queued.Acquire(ctx, size); err != nil {
+					return err
+				}
 				select {
-				case rows <- []any{g.ID, generation, p.Channel, p.Start, p.Stop, p.Title, p.SubTitle, p.Description, nonNilStrings(p.Categories),
-					positive(p.Season), positive(p.Episode), p.Icon, p.New, p.PreviouslyShown, iptv.Fold(p.Title)}:
+				case rows <- queuedProgramme{values: []any{g.ID, generation, p.Channel, p.Start, p.Stop, p.Title, p.SubTitle, p.Description,
+					nonNilStrings(p.Categories), positive(p.Season), positive(p.Episode), p.Icon, p.New, p.PreviouslyShown, folded}, size: size}:
 					return nil
 				case <-ctx.Done():
 					return ctx.Err()
 				}
 			})
 	}()
-	source := &programmeRows{rows: rows}
+	source := &programmeRows{rows: rows, queued: queued}
 	written, copyErr := s.db.CopyFrom(ctx, pgx.Identifier{"live_guide_programmes"}, []string{"guide_id", "generation", "xmltv_id", "starts_at",
 		"ends_at", "title", "subtitle", "description", "categories", "season", "episode", "icon", "is_new", "previously_shown", "search"}, source)
 	if copyErr != nil {

@@ -309,6 +309,12 @@ type Service struct {
 	// catalogIndexes are where the pages of catalogs start in their
 	// listings (see catalogindex.go).
 	catalogIndexes *cache.Cache[indexKey, *catalogIndex]
+	// guideDownloads holds a place for each guide downloading, and
+	// memberGuideDownloads one for a user's own catalog's (see
+	// guideDownloadsAtOnce); guideChannelMemory is maxGuideChannelMemory,
+	// which tests lower.
+	guideDownloads, memberGuideDownloads chan struct{}
+	guideChannelMemory                   int
 	// pageReads holds a place for each catalog page read from the
 	// database, and pageReadHook, set by tests, runs in it (see pageRead).
 	pageReads    chan struct{}
@@ -558,39 +564,42 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 		settings: settings,
 		metas: cache.NewLasting[metaKey, fetched[stremio.Meta]](4000, func() time.Duration { return metaKept }, time.Now).
 			Sized(keptBytes, fetchedSize[stremio.Meta]),
-		versions:        cache.New[accounts.ID, Version](20000, versionsTTL),
-		asked:           cache.New[askedKey, *asked](maxAsked, askedFor),
-		followUps:       followUps{running: map[followKey]*followUp{}},
-		followUpDelays:  followUpDelays,
-		playGrace:       defaultPlayGrace,
-		ratingLookups:   make(chan struct{}, ratingFetches),
-		ratingWait:      ratingWait,
-		ratingEnd:       time.After,
-		wholeWait:       wholeListingWait,
-		keptWait:        keptListingWait,
-		wholeBound:      context.WithTimeout,
-		narrowedWait:    narrowedWait,
-		narrowedEnd:     time.After,
-		lifetime:        context.Background(),
-		creditsWait:     titleCreditsWait,
-		creditsBound:    context.WithTimeout,
-		searchGrace:     searchGrace,
-		musicGrace:      musicSearchGrace,
-		searchPatience:  searchPatience,
-		searchEmptyWait: searchEmptyWait,
-		searchBound:     searchBound,
-		storedNear:      storedNearBound,
-		music:           eclipse.NewClient(client),
-		watchlist:       watchlist.New(db),
-		smart:           smartlists.New(db),
-		userData:        userdata.New(db),
-		smartWait:       smartWait,
-		pageReads:       make(chan struct{}, pageReadsAtOnce),
-		saveLater:       func(wait time.Duration, save func()) { time.AfterFunc(wait, save) },
-		hintSpacing:     hintSpacing,
-		personLookups:   personLookups{slots: make(chan struct{}, personLookupsAtOnce)},
-		programs:        newProgramIndex(),
-		programRefs:     cache.New[accounts.ID, programRef](200_000, 24*time.Hour),
+		versions:             cache.New[accounts.ID, Version](20000, versionsTTL),
+		asked:                cache.New[askedKey, *asked](maxAsked, askedFor),
+		followUps:            followUps{running: map[followKey]*followUp{}},
+		followUpDelays:       followUpDelays,
+		playGrace:            defaultPlayGrace,
+		ratingLookups:        make(chan struct{}, ratingFetches),
+		ratingWait:           ratingWait,
+		ratingEnd:            time.After,
+		wholeWait:            wholeListingWait,
+		keptWait:             keptListingWait,
+		wholeBound:           context.WithTimeout,
+		narrowedWait:         narrowedWait,
+		narrowedEnd:          time.After,
+		lifetime:             context.Background(),
+		creditsWait:          titleCreditsWait,
+		creditsBound:         context.WithTimeout,
+		searchGrace:          searchGrace,
+		musicGrace:           musicSearchGrace,
+		searchPatience:       searchPatience,
+		searchEmptyWait:      searchEmptyWait,
+		searchBound:          searchBound,
+		storedNear:           storedNearBound,
+		music:                eclipse.NewClient(client),
+		watchlist:            watchlist.New(db),
+		smart:                smartlists.New(db),
+		userData:             userdata.New(db),
+		smartWait:            smartWait,
+		pageReads:            make(chan struct{}, pageReadsAtOnce),
+		guideDownloads:       make(chan struct{}, guideDownloadsAtOnce),
+		memberGuideDownloads: make(chan struct{}, 1),
+		guideChannelMemory:   maxGuideChannelMemory,
+		saveLater:            func(wait time.Duration, save func()) { time.AfterFunc(wait, save) },
+		hintSpacing:          hintSpacing,
+		personLookups:        personLookups{slots: make(chan struct{}, personLookupsAtOnce)},
+		programs:             newProgramIndex(),
+		programRefs:          cache.New[accounts.ID, programRef](200_000, 24*time.Hour),
 	}
 	clock := func() time.Time { return s.now() }
 	s.pages = cache.NewLasting[pageKey, fetched[[]stremio.Meta]](4000, s.keptCatalogLife, clock).Sized(keptBytes, fetchedSize[[]stremio.Meta])

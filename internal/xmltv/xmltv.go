@@ -36,6 +36,16 @@ const (
 	maxRepeated  = 64
 )
 
+// Of a channel, the first maxNames names are kept, each cut to maxName
+// bytes. A channel, or a programme, whose channel identifier passes maxID
+// bytes is left out: no guide names its channels so, and readers keep
+// identifiers and names for the whole guide.
+const (
+	maxNames = 8
+	maxName  = 256
+	maxID    = 256
+)
+
 var (
 	// ErrTooLarge reports a guide over the size limit, or holding an
 	// element over its own.
@@ -347,8 +357,8 @@ type channelElement struct {
 func (e channelElement) channel() (Channel, bool) {
 	c := Channel{ID: strings.TrimSpace(e.ID)}
 	for _, name := range e.Names {
-		if value := strings.TrimSpace(name.Value); value != "" {
-			c.Names = append(c.Names, value)
+		if value := strings.TrimSpace(name.Value); value != "" && len(c.Names) < maxNames {
+			c.Names = append(c.Names, clip(value, maxName))
 		}
 	}
 	for _, icon := range e.Icons {
@@ -357,7 +367,18 @@ func (e channelElement) channel() (Channel, bool) {
 			break
 		}
 	}
-	return c, c.ID != ""
+	return c, c.ID != "" && len(c.ID) <= maxID
+}
+
+// clip cuts text to n bytes at most, on a character boundary.
+func clip(text string, n int) string {
+	if len(text) <= n {
+		return text
+	}
+	for n > 0 && text[n]&0xc0 == 0x80 {
+		n--
+	}
+	return text[:n]
 }
 
 type programmeElement struct {
@@ -387,7 +408,7 @@ func (e programmeElement) programme(language string) (Programme, bool) {
 		New:             e.New != nil,
 		PreviouslyShown: e.PreviouslyShown != nil && e.New == nil,
 	}
-	if p.Channel == "" || p.Title == "" || !okStart || !okStop || !stop.After(start) {
+	if p.Channel == "" || len(p.Channel) > maxID || p.Title == "" || !okStart || !okStop || !stop.After(start) {
 		return Programme{}, false
 	}
 	seen := map[string]bool{}

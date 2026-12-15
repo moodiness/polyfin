@@ -146,8 +146,28 @@ func TestAnElementOfItsBoundIsKeptWhole(t *testing.T) {
 	}
 }
 
+// A channel's names are cut on a character boundary; a channel, or a
+// programme, whose channel identifier is longer than any guide's is left
+// out, and the guide read on.
+func TestChannelsKeepShortNamesAndIdentifiers(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", maxID+1)
+	document := `<tv><channel id="one"><display-name>a` + strings.Repeat("é", maxName) + `</display-name></channel>` +
+		`<channel id="` + long + `"><display-name>Two</display-name></channel>` +
+		`<programme channel="` + long + `" start="20260104200000" stop="20260104210000"><title>Long</title></programme>` +
+		programmeOpen + `</programme></tv>`
+	channels, programmes, err := read(t, []byte(document), Options{})
+	if err != nil || len(channels) != 1 || len(programmes) != 1 || programmes[0].Title != "News" {
+		t.Fatalf("read: %v, %d channels, %d programmes", err, len(channels), len(programmes))
+	}
+	if name := channels[0].Names[0]; name != "a"+strings.Repeat("é", maxName/2-1) {
+		t.Errorf("a long name is kept as %d bytes: %q", len(name), name)
+	}
+}
+
 // Of the children an element repeats, the first maxRepeated of each name
-// are kept, and the element after it is read as usual.
+// are kept, and the element after it is read as usual; a channel gives the
+// first maxNames of its names.
 func TestAnElementKeepsTheFirstOfWhatItRepeats(t *testing.T) {
 	t.Parallel()
 	const repeated = 4000
@@ -192,7 +212,7 @@ func TestAnElementKeepsTheFirstOfWhatItRepeats(t *testing.T) {
 	if err != nil || len(channels) != 2 || len(programmes) != 2 {
 		t.Fatalf("read: %v, %d channels, %d programmes", err, len(channels), len(programmes))
 	}
-	if len(channels[0].Names) != maxRepeated || channels[0].Names[maxRepeated-1] != fmt.Sprintf("Name %d", maxRepeated-1) {
+	if len(channels[0].Names) != maxNames || channels[0].Names[maxNames-1] != fmt.Sprintf("Name %d", maxNames-1) {
 		t.Errorf("the channel's names: %d, the last %q", len(channels[0].Names), channels[0].Names[len(channels[0].Names)-1])
 	}
 	first := programmes[0]
