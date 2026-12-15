@@ -11,7 +11,6 @@ import (
 
 	"github.com/moodiness/polyfin/internal/forwarded"
 	"github.com/moodiness/polyfin/internal/i18n"
-	"github.com/moodiness/polyfin/internal/logs"
 )
 
 // localSuffixes end the names of the local network, which its own resolver
@@ -92,7 +91,7 @@ func answeredHosts(next http.Handler, names func() []string, language func() str
 		}
 		if logged.first(host, time.Now()) {
 			logger.Warn("Refused requests for a host name the server does not answer to: if it is the server's, add it to Other server names under Settings › Security",
-				"host", host, "client", forwarded.Client(r), "path", logs.Route(r))
+				"host", host, "client", forwarded.Client(r))
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
