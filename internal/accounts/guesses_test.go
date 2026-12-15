@@ -234,6 +234,44 @@ func TestAnUnknownNameIsAnsweredAsAnAccountIs(t *testing.T) {
 	}
 }
 
+// The wrong passwords of two spellings of a name count together exactly
+// when the database takes them for one name, as lower() folds them in its
+// collation, whatever it is: for a name no account bears as for an
+// account's. Letters Go folds otherwise than some collations, a final
+// sigma or a capital I with a dot, change nothing.
+func TestSpellingsOfANameCountTogetherAsTheDatabaseFoldsThem(t *testing.T) {
+	t.Parallel()
+	pairs := [][2]string{{"ΟΔΥΣΣΕΑΣ", "οδυσσεας"}, {"İlker", "i̇lker"}, {"ÉLODIE", "élodie"}}
+	for _, account := range []bool{false, true} {
+		store, _ := openGuessed(t)
+		address := 0
+		try := func(name string) error {
+			address++
+			_, err := store.AuthenticateFrom(t.Context(), name, "wrong horse", sentFrom(fmt.Sprintf("203.0.113.%d", address), ""))
+			return err
+		}
+		for _, pair := range pairs {
+			var same bool
+			if err := store.db.QueryRow(t.Context(), "SELECT lower($1) = lower($2)", pair[0], pair[1]).Scan(&same); err != nil {
+				t.Fatal(err)
+			}
+			if account {
+				mustCreate(t, store, NewUser{Name: pair[0], Password: "correct horse"})
+			}
+			for i := range freeGuesses + 1 {
+				if err := try(pair[0]); !errors.Is(err, ErrInvalidCredentials) {
+					t.Fatalf("%q, wrong password %d: %v", pair[0], i+1, err)
+				}
+			}
+			err := try(pair[1])
+			if waited := waits(err) > 0; waited != same || !waited && !errors.Is(err, ErrInvalidCredentials) {
+				t.Errorf("an account %t: %q after %q's wrong passwords: %v, want a wait %t, as the database folds them alike: %t",
+					account, pair[1], pair[0], err, same, same)
+			}
+		}
+	}
+}
+
 // A wrong current password, to change it or to confirm a choice, slows the
 // account down as one at sign-in does, under the same count.
 func TestWrongCurrentPasswordsSlowTheAccountDownAsAtSignIn(t *testing.T) {

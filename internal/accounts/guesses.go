@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/throttle"
@@ -52,13 +51,15 @@ func (e *DelayError) Error() string {
 	return fmt.Sprintf("too many wrong passwords for the account lately: wait %s", e.Wait)
 }
 
-// guessKey is the key the wrong passwords given for the account named
-// name count under: a hash of the name, so that a name no account bears
-// waits as an account's does, and a long one takes no more room than a
-// short one. seen keeps apart those given from a device the account signed
-// in from before, so that nobody else has the owner's devices wait.
-func guessKey(name string, seen bool) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(name))))
+// guessKey is the key the wrong passwords given for a name count under:
+// a hash of folded, the name trimmed and folded as the database folds
+// names (lower), so that a name no account bears waits as an account's
+// does, the spellings the database takes for one name together, and a
+// long one takes no more room than a short one. seen keeps apart those
+// given from a device the account signed in from before, so that nobody
+// else has the owner's devices wait.
+func guessKey(folded string, seen bool) string {
+	sum := sha256.Sum256([]byte(folded))
 	key := base64.RawStdEncoding.EncodeToString(sum[:16])
 	if seen {
 		return "seen " + key
@@ -66,12 +67,13 @@ func guessKey(name string, seen bool) string {
 	return key
 }
 
-// guess counts a password given for the account named name, which waits
-// while it has had too many wrong ones lately: it then answers a
-// *DelayError, before the password is checked. The guess counts as a
-// wrong password until it is settled (see throttle.Delayed).
-func (s *Store) guess(name string, seen bool) (*throttle.Delayed, error) {
-	guess, wait := s.guesses.Reserve(guessKey(name, seen), s.now())
+// guess counts a password given for the name folded, as the database folds
+// it (see guessKey), which waits while it has had too many wrong ones
+// lately: it then answers a *DelayError, before the password is checked.
+// The guess counts as a wrong password until it is settled (see
+// throttle.Delayed).
+func (s *Store) guess(folded string, seen bool) (*throttle.Delayed, error) {
+	guess, wait := s.guesses.Reserve(guessKey(folded, seen), s.now())
 	if guess == nil {
 		return nil, &DelayError{Wait: wait}
 	}

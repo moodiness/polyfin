@@ -775,16 +775,26 @@ func (s *Store) Authenticate(ctx context.Context, name, password string) (User, 
 // under way or waiting, and ctx ending ends its wait.
 func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, from DeviceInfo) (User, error) {
 	lane := clientLane(from.RemoteAddress)
-	var hash string
+	// One row answers whether an account bears the name or not, in one
+	// query either way, with the name as the database folds it: wrong
+	// passwords count under that (see guessKey), so that two spellings
+	// count together exactly when the database takes them for one name.
+	var folded, hash string
+	var found, seen bool
 	var user User
-	var seen bool
-	err := s.db.QueryRow(ctx,
-		"SELECT password_hash, "+userColumns+`,
+	rows, err := s.db.Query(ctx,
+		"SELECT lower($1), users.id IS NOT NULL, password_hash, "+userColumns+`,
 			$2 <> '' AND EXISTS (SELECT FROM seen_devices s WHERE s.user_id = users.id AND s.device_id = $2)
-			FROM users WHERE lower(name) = lower($1)`,
-		strings.TrimSpace(name), from.DeviceID).Scan(append(append([]any{&hash}, user.fields()...), &seen)...)
-	if errors.Is(err, pgx.ErrNoRows) {
-		guess, err := s.guess(name, false)
+			FROM (SELECT) AS one LEFT JOIN users ON lower(users.name) = lower($1)`,
+		strings.TrimSpace(name), from.DeviceID)
+	if err == nil {
+		err = scanJoined(rows, []any{&folded, &found}, &found, append(append([]any{&hash}, user.fields()...), &seen))
+	}
+	if err != nil {
+		return User{}, err
+	}
+	if !found {
+		guess, err := s.guess(folded, false)
 		if err != nil {
 			return User{}, err
 		}
@@ -798,10 +808,7 @@ func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, fro
 		guess.Fail()
 		return User{}, ErrInvalidCredentials
 	}
-	if err != nil {
-		return User{}, err
-	}
-	guess, err := s.guess(user.Name, seen)
+	guess, err := s.guess(folded, seen)
 	if err != nil {
 		return User{}, err
 	}
@@ -839,6 +846,35 @@ func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, fro
 		return User{}, ErrDisabled
 	}
 	return user, nil
+}
+
+// scanJoined reads the one row of rows, a lookup whose LEFT JOIN leaves
+// its joined columns NULL when it finds nothing: first into always, then,
+// when found is true, into joined too, which a NULL would not fit. joined
+// stands for the columns after always.
+func scanJoined(rows pgx.Rows, always []any, found *bool, joined []any) error {
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return pgx.ErrNoRows
+	}
+	targets := make([]any, len(always)+len(joined))
+	copy(targets, always)
+	if err := rows.Scan(targets...); err != nil {
+		return err
+	}
+	if *found {
+		// The columns read already are skipped.
+		clear(targets)
+		copy(targets[len(always):], joined)
+		if err := rows.Scan(targets...); err != nil {
+			return err
+		}
+	}
+	rows.Close()
+	return rows.Err()
 }
 
 // hashVerified tells the test that counts them of a hash a sign-in's
@@ -1203,17 +1239,17 @@ func (s *Store) ChangePasswordFromDeviceAt(ctx context.Context, id ID, current, 
 // the account's next passwords down as at sign-in, and one given while the
 // account waits is a *DelayError.
 func (s *Store) changePassword(ctx context.Context, id ID, current, next string, keep signIn, address string) error {
-	var hash string
+	var folded, hash string
 	var user User
-	err := s.db.QueryRow(ctx, "SELECT password_hash, "+userColumns+" FROM users WHERE id = $1", id).
-		Scan(append([]any{&hash}, user.fields()...)...)
+	err := s.db.QueryRow(ctx, "SELECT lower(name), password_hash, "+userColumns+" FROM users WHERE id = $1", id).
+		Scan(append([]any{&folded, &hash}, user.fields()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	guess, err := s.guess(user.Name, false)
+	guess, err := s.guess(folded, false)
 	if err != nil {
 		return err
 	}

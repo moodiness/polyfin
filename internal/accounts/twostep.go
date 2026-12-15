@@ -204,14 +204,14 @@ func (s *Store) TurnOffTwoStep(ctx context.Context, user ID) (User, error) {
 // throttles them. They slow the account's next passwords down as at
 // sign-in, and one given while the account waits is a *DelayError.
 func (s *Store) CheckPassword(ctx context.Context, user ID, password string) (bool, error) {
-	var hash, name string
-	if err := s.db.QueryRow(ctx, "SELECT password_hash, name FROM users WHERE id = $1", user).Scan(&hash, &name); err != nil {
+	var hash, folded string
+	if err := s.db.QueryRow(ctx, "SELECT password_hash, lower(name) FROM users WHERE id = $1", user).Scan(&hash, &folded); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, ErrNotFound
 		}
 		return false, err
 	}
-	guess, err := s.guess(name, false)
+	guess, err := s.guess(folded, false)
 	if err != nil {
 		return false, err
 	}
