@@ -1,0 +1,79 @@
+package accounts
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/moodiness/polyfin/internal/throttle"
+)
+
+// The wrong passwords an account takes from anywhere, wherever they come
+// from, before it slows the next ones down: after freeGuesses in a row,
+// each one has the account wait before the next password is checked,
+// firstGuessWait, then twice as long after each further one, at most
+// longestGuessWait. The account forgets them guessesForgotten after the
+// last one. The blocks of each client (see passwordChecked) and the
+// failed attempts of each address (throttle.Failures) still apply: this
+// bounds the guesses that many addresses make together at one account,
+// where those bound each address's, and it never keeps the owner out for
+// longer than longestGuessWait at a time.
+const (
+	freeGuesses      = 3
+	firstGuessWait   = time.Second
+	longestGuessWait = time.Minute
+	guessesForgotten = 15 * time.Minute
+)
+
+func newGuesses() *throttle.Delays {
+	return throttle.NewDelays(freeGuesses, firstGuessWait, longestGuessWait, guessesForgotten)
+}
+
+// FreeGuesses has the store take free wrong passwords in a row for one
+// account, from anywhere, before it slows the next ones down, in place of
+// freeGuesses.
+func FreeGuesses(free int) Option {
+	return func(s *Store) {
+		s.guesses = throttle.NewDelays(free, firstGuessWait, longestGuessWait, guessesForgotten)
+	}
+}
+
+// DelayError refuses a password while the account it was given for waits
+// after wrong passwords (see Store.AuthenticateFrom): it was not checked,
+// and counts as no wrong password. Wait is how long the account still
+// waits.
+type DelayError struct {
+	Wait time.Duration
+}
+
+func (e *DelayError) Error() string {
+	return fmt.Sprintf("too many wrong passwords for the account lately: wait %s", e.Wait)
+}
+
+// guessKey is the key the wrong passwords given for the account named
+// name count under: a hash of the name, so that a name no account bears
+// waits as an account's does, and a long one takes no more room than a
+// short one. seen keeps apart those given from a device the account signed
+// in from before, so that nobody else has the owner's devices wait.
+func guessKey(name string, seen bool) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(name))))
+	key := base64.RawStdEncoding.EncodeToString(sum[:16])
+	if seen {
+		return "seen " + key
+	}
+	return key
+}
+
+// guess counts a password given for the account named name, which waits
+// while it has had too many wrong ones lately: it then answers a
+// *DelayError, before the password is checked. The guess counts as a
+// wrong password until it is settled (see throttle.Delayed).
+func (s *Store) guess(name string, seen bool) (*throttle.Delayed, error) {
+	guess, wait := s.guesses.Reserve(guessKey(name, seen), s.now())
+	if guess == nil {
+		return nil, &DelayError{Wait: wait}
+	}
+	return guess, nil
+}

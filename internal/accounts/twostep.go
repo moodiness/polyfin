@@ -201,19 +201,31 @@ func (s *Store) TurnOffTwoStep(ctx context.Context, user ID) (User, error) {
 
 // CheckPassword tells whether password is user's, for a choice they
 // confirm with it. Wrong passwords count toward no block here: the caller
-// throttles them.
+// throttles them. They slow the account's next passwords down as at
+// sign-in, and one given while the account waits is a *DelayError.
 func (s *Store) CheckPassword(ctx context.Context, user ID, password string) (bool, error) {
-	var hash string
-	if err := s.db.QueryRow(ctx, "SELECT password_hash FROM users WHERE id = $1", user).Scan(&hash); err != nil {
+	var hash, name string
+	if err := s.db.QueryRow(ctx, "SELECT password_hash, name FROM users WHERE id = $1", user).Scan(&hash, &name); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, ErrNotFound
 		}
 		return false, err
 	}
-	if len(password) > maxPasswordLength {
-		return false, nil
+	guess, err := s.guess(name, false)
+	if err != nil {
+		return false, err
 	}
-	return verifyPassword(password, hash)
+	defer guess.Cancel()
+	right := false
+	if len(password) <= maxPasswordLength {
+		if right, err = verifyPassword(password, hash); err != nil {
+			return false, err
+		}
+	}
+	if !right {
+		guess.Fail()
+	}
+	return right, nil
 }
 
 // recoveryEncoding writes recovery codes in lowercase Crockford base32,

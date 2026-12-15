@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -24,10 +25,13 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
+// newStore opens a store whose accounts never slow down their wrong
+// passwords from anywhere (see FreeGuesses): the tests give many in a row to
+// count each client's. Those of the account's wait open their own.
 func newStore(t *testing.T) *Store {
 	t.Helper()
 	pool := migrated.New(t)
-	store, err := Open(t.Context(), pool)
+	store, err := Open(t.Context(), pool, FreeGuesses(math.MaxInt))
 	if err != nil {
 		t.Fatal(err)
 	}

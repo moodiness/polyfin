@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/forwarded"
@@ -48,10 +49,16 @@ func (h *Handler) publicUsers(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) reserve(w http.ResponseWriter, failures *throttle.Failures, key string) *throttle.Attempt {
 	attempt, wait := failures.Reserve(key)
 	if attempt == nil {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		processingError(w, http.StatusTooManyRequests)
+		tooManyAttempts(w, wait)
 	}
 	return attempt
+}
+
+// tooManyAttempts answers a client that must wait before its next
+// attempt.
+func tooManyAttempts(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+	processingError(w, http.StatusTooManyRequests)
 }
 
 // signInFailures is the count the client's failed sign-ins and reset PINs
@@ -92,7 +99,13 @@ func (h *Handler) authenticateByName(w http.ResponseWriter, r *http.Request) {
 	if errors.As(err, &blocked) && h.AccountBlocked != nil {
 		h.AccountBlocked(blocked.User, from)
 	}
+	var delayed *accounts.DelayError
 	switch {
+	// The account waits after wrong passwords: the password was not
+	// checked, and counts as no failure of the client.
+	case errors.As(err, &delayed):
+		tooManyAttempts(w, delayed.Wait)
+		return
 	// A client blocked for wrong passwords answers as a wrong password
 	// does, the right password included. Jellyfin, which disables such an
 	// account instead, answers 403 to its right password.

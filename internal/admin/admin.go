@@ -920,8 +920,14 @@ func (h *handler) internalError(w http.ResponseWriter, r *http.Request, err erro
 }
 
 // accountError answers the client-facing account errors and reports
-// whether err was one of them.
+// whether err was one of them. A password given while its account waits
+// after wrong ones answers 429, as too many attempts of the client do.
 func accountError(w http.ResponseWriter, err error) bool {
+	if delayed, ok := errors.AsType[*accounts.DelayError](err); ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(delayed.Wait.Seconds())+1))
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts")
+		return true
+	}
 	for _, known := range []struct {
 		err    error
 		status int

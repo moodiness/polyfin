@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -200,7 +201,10 @@ func newServerSealing(t *testing.T, failures int, ffprobe, ffmpeg string, reach 
 	configure ...func(*Options, *pgxpool.Pool)) testServer {
 	t.Helper()
 	pool := migrated.New(t)
-	store, err := accounts.Open(t.Context(), pool)
+	// Accounts slow down their wrong passwords from anywhere only in the
+	// tests that open their own store (see accounts.FreeGuesses): the
+	// others give many in a row to count each client's.
+	store, err := accounts.Open(t.Context(), pool, accounts.FreeGuesses(math.MaxInt))
 	if err != nil {
 		t.Fatal(err)
 	}

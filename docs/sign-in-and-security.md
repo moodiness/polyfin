@@ -268,6 +268,7 @@ Polyfin counts each client's failed attempts by its address: wrong passwords, co
 | The failed attempts of a client address | 10 in 15 minutes | Every attempt from the address is refused (429), the right password included. |
 | The wrong two-step codes for an account, whatever the client | 10 in 15 minutes | Every code for the account is refused, the right one included. |
 | The wrong password reset PINs, whatever the client | 10 in 15 minutes | Every PIN is refused, the right one included. |
+| The wrong passwords for an account, whatever the client | 3 in a row | The account waits 1 second before its next password is checked, then twice as long after each further wrong one, a minute at most. |
 
 - **When a limit lifts:** once the oldest of the ten failures is 15 minutes old.
 - **A sign-in does not restart the count:** a right password, code or PIN leaves the failures before it counted, until each is 15 minutes old. A client that signs in to its own account between wrong passwords for another is refused all the same.
@@ -275,6 +276,9 @@ Polyfin counts each client's failed attempts by its address: wrong passwords, co
 - **Reset PINs:** a PIN names no account, so every client guesses at the same PINs, and wrong ones count for the whole server. A PIN refused past the limit stays valid for its 30 minutes: enter it again later. An administrator can also set a new password on the user's page under **Users** (see [Forgotten password](metrics-and-api-keys.md#forgotten-password)).
 - **Other sites' pages:** the Jellyfin API answers pages of any site, for the web apps served elsewhere. Wrong passwords and PINs that a page of another site has the browser send there (`Sec-Fetch-Site: cross-site`) count apart, with the same limit: past it, such attempts from the address are refused (429), and the address's own sign-ins, in apps and in the admin app, are not. They still count toward the block of the account (see [Blocking after wrong passwords](#blocking-after-wrong-passwords)) and toward the server's wrong PINs. A web app served on another site than Polyfin's counts its failures there too.
 - **Many addresses:** Polyfin counts the failures of 100,000 addresses at most. Past that, the address whose last failure is the oldest is forgotten first, so that nobody is refused because many others failed.
+- **An account's wrong passwords:** they count wherever they come from, so that many addresses together guess no faster than one. The current password given to change one's password or to confirm a choice counts too. While the account waits, a password for it is refused (429) without being checked, the right one included, and counts as no failed attempt of its address. The account forgets its wrong passwords 15 minutes after the last one.
+- **Names no account bears:** they wait the same way, so that the answers tell nothing of which names exist.
+- **Devices already used:** the passwords from a Jellyfin app the account signed in from before count apart, so that wrong passwords from elsewhere never have the owner's apps wait. The admin app names no device, so it waits with the others.
 - **Behind a reverse proxy:** list the proxy under **Known proxies**, in **Settings › Security**. Otherwise every client counts as the proxy (see [Known proxies](reverse-proxy.md#known-proxies)). The proxy must set `X-Forwarded-For` or `X-Real-IP` itself: through a known proxy that sets neither and passes on what its client sent, each client names the address its attempts count at.
 
 ### Blocking after wrong passwords

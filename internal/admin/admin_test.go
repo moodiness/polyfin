@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -63,7 +64,10 @@ type testDeps struct {
 func newTestAPI(t *testing.T, failures int, configure ...func(*Options, testDeps)) testAPI {
 	t.Helper()
 	pool := migrated.New(t)
-	store, err := accounts.Open(t.Context(), pool)
+	// Accounts never slow down their wrong passwords from anywhere (see
+	// accounts.FreeGuesses): the tests give many in a row to count each
+	// client's.
+	store, err := accounts.Open(t.Context(), pool, accounts.FreeGuesses(math.MaxInt))
 	if err != nil {
 		t.Fatal(err)
 	}

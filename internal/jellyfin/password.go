@@ -106,6 +106,12 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, wrongCurrentPassword)
 		return
 	}
+	// The account waits after wrong passwords: the current one was not
+	// checked.
+	if delayed, ok := errors.AsType[*accounts.DelayError](err); ok {
+		tooManyAttempts(w, delayed.Wait)
+		return
+	}
 	// The current password was right, even when the new one is refused.
 	attempt.Succeed()
 	h.passwordChanged(w, r, id, err)

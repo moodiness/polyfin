@@ -23,6 +23,7 @@ import (
 	"github.com/moodiness/polyfin/internal/i18n"
 	"github.com/moodiness/polyfin/internal/localization"
 	"github.com/moodiness/polyfin/internal/secrets"
+	"github.com/moodiness/polyfin/internal/throttle"
 )
 
 var (
@@ -385,6 +386,9 @@ type Store struct {
 	// verifying, when a test sets it, is told the hash each sign-in's
 	// password is about to be verified against.
 	verifying func(hash string)
+	// guesses slows down the wrong passwords given for one account from
+	// anywhere (see guessKey).
+	guesses *throttle.Delays
 	// logLevel follows the settings' DetailedLog (see FollowLogLevel).
 	logLevel atomic.Pointer[followedLevel]
 	// changed is closed at the next change of the settings, then made
@@ -487,7 +491,7 @@ func qualifiedUserColumns(alias string) string {
 
 // Open returns a store backed by db and loads the server settings.
 func Open(ctx context.Context, db *pgxpool.Pool, options ...Option) (*Store, error) {
-	store := &Store{db: db, now: time.Now}
+	store := &Store{db: db, now: time.Now, guesses: newGuesses()}
 	for _, option := range options {
 		option(store)
 	}
@@ -751,13 +755,28 @@ func (s *Store) Authenticate(ctx context.Context, name, password string) (User, 
 // Jellyfin disables the account instead, until an administrator enables it
 // again; Polyfin only blocks one client for a while, so that nobody keeps
 // an account's owner out with wrong passwords.
+//
+// The wrong passwords given for one account from anywhere slow its next
+// ones down (see freeGuesses): while it waits, a password is refused with
+// a *DelayError before it is checked. A name no account bears waits as an
+// account's does. The passwords given from a device the account signed in
+// from before count apart, so that nobody else has the owner's devices
+// wait.
 func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, from DeviceInfo) (User, error) {
 	var hash string
 	var user User
+	var seen bool
 	err := s.db.QueryRow(ctx,
-		"SELECT password_hash, "+userColumns+" FROM users WHERE lower(name) = lower($1)",
-		strings.TrimSpace(name)).Scan(append([]any{&hash}, user.fields()...)...)
+		"SELECT password_hash, "+userColumns+`,
+			$2 <> '' AND EXISTS (SELECT FROM seen_devices s WHERE s.user_id = users.id AND s.device_id = $2)
+			FROM users WHERE lower(name) = lower($1)`,
+		strings.TrimSpace(name), from.DeviceID).Scan(append(append([]any{&hash}, user.fields()...), &seen)...)
 	if errors.Is(err, pgx.ErrNoRows) {
+		guess, err := s.guess(name, false)
+		if err != nil {
+			return User{}, err
+		}
+		guess.Fail()
 		s.hashVerified(unknownUserHash)
 		_, _ = verifyPassword(password, unknownUserHash)
 		return User{}, ErrInvalidCredentials
@@ -765,6 +784,12 @@ func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, fro
 	if err != nil {
 		return User{}, err
 	}
+	guess, err := s.guess(user.Name, seen)
+	if err != nil {
+		return User{}, err
+	}
+	// The right password takes back its own guess.
+	defer guess.Cancel()
 	ok := false
 	if len(password) <= maxPasswordLength {
 		s.hashVerified(hash)
@@ -777,10 +802,14 @@ func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, fro
 		s.hashVerified(unknownUserHash)
 		_, _ = verifyPassword(password, unknownUserHash)
 	}
+	if !ok || user.ProviderOnly {
+		guess.Fail()
+	}
 	// An account that signs in through the provider alone refuses every
 	// password, as a wrong one, which counts toward the client's attempts
-	// but not toward the account's: nobody may block it with passwords
-	// that could never be right.
+	// but not toward the account's block: nobody may block it with
+	// passwords that could never be right. They slow its next ones down
+	// all the same, as for any name.
 	if user.ProviderOnly {
 		return User{}, ErrInvalidCredentials
 	}
@@ -1144,7 +1173,9 @@ func (s *Store) ChangePasswordFromDeviceAt(ctx context.Context, id ID, current, 
 // *BlockError when it blocks it; while that client is blocked, every
 // current password is refused as a wrong one. The device that asks does
 // not pass the block as it does at sign-in: whoever changes a password is
-// signed in, on a device the account used.
+// signed in, on a device the account used. A wrong current password slows
+// the account's next passwords down as at sign-in, and one given while the
+// account waits is a *DelayError.
 func (s *Store) changePassword(ctx context.Context, id ID, current, next string, keep signIn, address string) error {
 	var hash string
 	var user User
@@ -1156,9 +1187,17 @@ func (s *Store) changePassword(ctx context.Context, id ID, current, next string,
 	if err != nil {
 		return err
 	}
+	guess, err := s.guess(user.Name, false)
+	if err != nil {
+		return err
+	}
+	defer guess.Cancel()
 	ok, err := verifyPassword(current, hash)
 	if err != nil {
 		return err
+	}
+	if !ok {
+		guess.Fail()
 	}
 	if _, err := s.passwordChecked(ctx, user, ok, DeviceInfo{RemoteAddress: address}, ErrWrongPassword); err != nil {
 		return err
