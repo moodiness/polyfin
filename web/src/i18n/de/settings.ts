@@ -1136,6 +1136,9 @@ const settings: typeof en = {
     activityLogDays: 'Aktivitätsprotokoll behalten (Tage)',
     activityLogDaysHelp: (r: RangeText) =>
       `Einträge des Aktivitätsprotokolls, die älter als so viele Tage sind, werden einmal täglich gelöscht. 0 behält alle Einträge. Von ${r.min} bis ${r.max}, standardmäßig ${r.default}.`,
+    serverNames: 'Weitere Servernamen',
+    serverNamesHelp: (r: RangeText) =>
+      `Die Namen, unter denen Polyfin geöffnet wird, einer pro Zeile, zusätzlich zu seinen IP-Adressen, localhost, den Namen des lokalen Netzwerks (ein Wort oder auf .local, .lan, .home.arpa oder .internal endend), der öffentlichen Adresse, der lokalen Adresse und den Let’s-Encrypt-Namen: media.example.org oder *.ts.net für alle Namen unter ts.net. Polyfin lehnt Anfragen an jeden anderen Namen ab: Das kann eine Website sein, die ihren eigenen Namen auf deinen Server zeigen lässt, um ihn aus den Browsern ihrer Besucher zu lesen. Bis zu ${r.max}.`,
     knownProxies: 'Bekannte Proxys',
     knownProxiesHelp: (r: RangeText) =>
       `Die Reverse-Proxys vor Polyfin, einer pro Zeile: eine IP-Adresse, ein Netzwerk wie 172.18.0.0/16 oder ein Hostname wie der Name eines Containers in einem Docker-Netzwerk (traefik), bis zu ${r.max}. Ein Name wird jede Minute aufgelöst und jeder Adresse, zu der er auflöst, wird vertraut, also trage nur Namen ein, die dein eigenes Netzwerk auflöst. Eine Anfrage von einem davon stammt von dem Client, den ihr X-Forwarded-For- oder X-Real-IP-Header nennt: Diese Adresse begrenzt fehlgeschlagene Anmeldungen, wird bei Geräten angezeigt und bestimmt das lokale Netzwerk. Von jeder anderen Adresse nennen X-Forwarded-For und X-Real-IP keinen Client, und eine Anfrage mit diesen Headern zählt als außerhalb des lokalen Netzwerks. Lass das Feld leer, wenn nichts vor Polyfin steht.`,

@@ -1201,6 +1201,8 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 			SavedThemeOriginal: themeCopier.Original,
 			Proxies:            proxies,
 			HTTPS:              secure.Handler,
+			HostNames:          store.HostNames,
+			Language:           func() string { return store.Settings().Language },
 			Metrics: metrics.Handler(func() (bool, string) {
 				settings := store.Settings()
 				return settings.Metrics, settings.MetricsToken

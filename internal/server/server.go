@@ -113,6 +113,12 @@ type Options struct {
 	// answers the ACME server's checks over HTTP, and sends HTTP to HTTPS
 	// (see https.Service.Handler); nil wraps nothing.
 	HTTPS func(http.Handler) http.Handler
+	// HostNames returns the names the server answers to besides IP
+	// addresses, localhost and the local network's (see answered): a
+	// request for another name is refused, in Language, the server's
+	// language. nil answers every name.
+	HostNames func() []string
+	Language  func() string
 	// Metrics serves /metrics (see metrics.Handler); nil leaves it to the
 	// Jellyfin API, which answers 404.
 	Metrics http.Handler
@@ -214,6 +220,11 @@ func New(options Options) http.Handler {
 	mux.Handle("/", options.Jellyfin)
 
 	handler := countRequests(securityHeaders(compress(mux)))
+	// The challenges of Let's Encrypt and the way to HTTPS come first:
+	// they serve the names of the settings, and answer no page.
+	if options.HostNames != nil {
+		handler = answeredHosts(handler, options.HostNames, options.Language, options.Logger)
+	}
 	if options.HTTPS != nil {
 		handler = options.HTTPS(handler)
 	}

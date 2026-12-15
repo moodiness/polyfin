@@ -588,6 +588,11 @@ export type Settings = {
    */
   knownProxies: string[]
   /**
+   * The other host names the server answers to, besides IP addresses, localhost, the local
+   * network's names and those of the other settings, such as media.example.org or *.ts.net.
+   */
+  serverNames: string[]
+  /**
    * How Polyfin serves HTTPS itself, next to HTTP: not at all, with certificate files, or with a
    * certificate it obtains from Let's Encrypt.
    */

@@ -389,6 +389,9 @@ type Store struct {
 	// guesses slows down the wrong passwords given for one account from
 	// anywhere (see guessKey).
 	guesses *throttle.Delays
+	// hostNames are the names the server answers to, worked out for the
+	// settings last asked (see HostNames).
+	hostNames atomic.Pointer[workedOutNames]
 	// logLevel follows the settings' DetailedLog (see FollowLogLevel).
 	logLevel atomic.Pointer[followedLevel]
 	// changed is closed at the next change of the settings, then made

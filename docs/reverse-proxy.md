@@ -85,6 +85,10 @@ Then set **Public address**, in **Settings › Notifications**, to the address p
 - Apps do not need it: stream addresses come from the headers above.
 - A proxy that rewrites `Host` needs it: the Quick Connect page then knows the web player as Polyfin's own, at this address, rather than as a web page, which it marks with a warning (see [Approving a device](jellyfin-compatibility.md#approving-a-device)). `X-Forwarded-Host` cannot stand for it there, as a web page's request can carry that header too.
 
+## The names Polyfin answers to
+
+Polyfin answers only the names it knows (see [Names the server answers to](sign-in-and-security.md#names-the-server-answers-to)): it reads the name a request is for in `Host`, as the proxy passes it on. A proxy that passes on the name people open, such as `media.example.org`, needs it to be the host of the **Public address**, or one of the **Other server names** in **Settings › Security**. A proxy that sends Polyfin's own address in `Host`, such as `localhost:8096` or the container's name, needs nothing.
+
 ## Known proxies
 
 Without a known proxy, Polyfin takes each request to come from its connection's address. Behind a proxy, that is the proxy's address for everyone, and nothing tells where each client is, so:

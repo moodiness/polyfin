@@ -290,6 +290,8 @@ const common: typeof en = {
     invalid_acme_email: 'Die E-Mail muss eine E-Mail-Adresse sein oder leer bleiben.',
     acme_terms_required: 'Stimme den Nutzungsbedingungen von Let’s Encrypt zu, um es zu verwenden.',
     invalid_acme_challenge: 'Die Challenge muss HTTP-01 oder TLS-ALPN-01 sein.',
+    invalid_server_names:
+      'Servernamen müssen Hostnamen wie media.example.org sein, oder *. gefolgt von einem solchen wie *.ts.net, einer pro Zeile, höchstens 64.',
     invalid_known_proxies:
       'Bekannte Proxys müssen IP-Adressen, Netzwerke wie 172.18.0.0/16 oder Hostnamen wie traefik sein, einer pro Zeile, höchstens 64.',
     personal_addons_disabled:

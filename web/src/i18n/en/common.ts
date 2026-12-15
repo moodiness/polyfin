@@ -259,6 +259,8 @@ const common = {
     invalid_acme_email: 'The email must be an email address, or empty.',
     acme_terms_required: 'Agree to Let’s Encrypt’s terms of service to use it.',
     invalid_acme_challenge: 'The challenge must be HTTP-01 or TLS-ALPN-01.',
+    invalid_server_names:
+      'Server names must be host names such as media.example.org, or *. and one such as *.ts.net, one a line, 64 at most.',
     invalid_known_proxies:
       'Known proxies must be IP addresses, networks such as 172.18.0.0/16 or host names such as traefik, one a line, 64 at most.',
     personal_addons_disabled:

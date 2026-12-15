@@ -1311,6 +1311,14 @@ export const settingEntries: readonly SettingEntry[] = [
   },
   {
     section: 'security',
+    anchor: 'server-names',
+    label: (t) => s(t).serverNames,
+    help: (t, r) => s(t).serverNamesHelp(r('serverNames')),
+    keywords: ['host name', 'Host', 'domain', 'DNS', 'DNS rebinding', 'nom d’hôte', 'domaine'],
+    codes: ['invalid_server_names'],
+  },
+  {
+    section: 'security',
     anchor: 'signing-secret',
     label: (t) => s(t).signingSecret,
     help: (t) => s(t).signingSecretHelp,

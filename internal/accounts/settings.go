@@ -1847,6 +1847,12 @@ type Settings struct {
 	// case, trusted at the addresses they resolve to (see
 	// forwarded.Proxies.Lookup). Empty by default.
 	KnownProxyNames []string
+	// ServerNames are the other host names the server answers to, in
+	// lower case, besides IP addresses, localhost, the local network's
+	// names and those of the other settings (see Store.HostNames). An
+	// entry that starts with "*." stands for every name under the rest.
+	// Empty by default.
+	ServerNames []string
 	// HTTPSMode is how Polyfin serves HTTPS, one of HTTPSModes: off by
 	// default, with the certificate and private key files HTTPSCertificate
 	// and HTTPSPrivateKey name, or with a certificate it obtains from
@@ -2609,7 +2615,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"skip_buttons, publicmetadb_key, theintrodb_key, animeskip_client_id, segment_order, segment_sources_off, audio_intros, stream_intros, similar_titles, generate_images, lyrics, even_volume, measure_loudness, played_percent, resume_percent, version_list_minutes, catalog_refresh_minutes, " +
 	"mdblist_ratings_key, critic_rating_shows, tmdb_key, tmdb_cast_limit, " +
 	"wait_digital_release, " +
-	"personal_addons, server_imports, share_links, login_attempts, inactive_device_days, activity_log_days, known_proxies, known_proxy_names, " +
+	"personal_addons, server_imports, share_links, login_attempts, inactive_device_days, activity_log_days, known_proxies, known_proxy_names, server_names, " +
 	"two_step_administrators, " +
 	"https_mode, https_port, https_redirect, https_certificate, https_private_key, acme_hosts, acme_email, acme_terms, acme_challenge, detailed_log, " +
 	"analysis_timeout, version_attempts, prefer_direct_play, send_to_source, " +
@@ -2673,6 +2679,7 @@ func (settings *Settings) fields() []any {
 		&settings.PersonalAddons, &settings.ServerImports, &settings.ShareLinks, &settings.LoginAttempts, &settings.InactiveDeviceDays, &settings.ActivityLogDays,
 		&settings.KnownProxies,
 		&settings.KnownProxyNames,
+		&settings.ServerNames,
 		&settings.TwoStepAdministrators,
 		&settings.HTTPSMode, &settings.HTTPSPort, &settings.HTTPSRedirect, &settings.HTTPSCertificate, &settings.HTTPSPrivateKey,
 		&settings.ACMEHosts, &settings.ACMEEmail, &settings.ACMETerms, &settings.ACMEChallenge, &settings.DetailedLog,
@@ -3062,6 +3069,9 @@ func (s *Store) UpdateSettings(ctx context.Context, settings Settings) (Settings
 		return Settings{}, ErrInvalidKnownProxies
 	}
 	settings.KnownProxyNames = names
+	if settings.ServerNames, err = canonicalServerNames(settings.ServerNames); err != nil {
+		return Settings{}, err
+	}
 	if err := validHTTPS(&settings); err != nil {
 		return Settings{}, err
 	}

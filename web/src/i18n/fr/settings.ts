@@ -1147,6 +1147,9 @@ const settings: typeof en = {
     activityLogDays: 'Conserver le journal d’activité (jours)',
     activityLogDaysHelp: (r: RangeText) =>
       `Les entrées du journal d’activité plus anciennes que ce nombre de jours sont supprimées une fois par jour. 0 conserve toutes les entrées. De ${r.min} à ${r.max}, ${r.default} par défaut.`,
+    serverNames: 'Autres noms du serveur',
+    serverNamesHelp: (r: RangeText) =>
+      `Les noms auxquels on ouvre Polyfin, un par ligne, en plus de ses adresses IP, de localhost, des noms du réseau local (un seul mot, ou finissant par .local, .lan, .home.arpa ou .internal), de l’adresse publique, de l’adresse locale et des noms de Let’s Encrypt\u202f: media.example.org, ou *.ts.net pour tous les noms sous ts.net. Polyfin refuse les requêtes adressées à tout autre nom, qui peut être celui d’un site qui fait pointer son propre nom vers votre serveur pour le lire depuis le navigateur de ses visiteurs. Jusqu’à ${r.max}.`,
     knownProxies: 'Proxys connus',
     knownProxiesHelp: (r: RangeText) =>
       `Les proxys inverses placés devant Polyfin, un par ligne\u202f: une adresse IP, un réseau comme 172.18.0.0/16, ou un nom d’hôte comme le nom d’un conteneur sur un réseau Docker (traefik), jusqu’à ${r.max}. Un nom est résolu chaque minute et chaque adresse à laquelle il correspond est reconnue\u202f: ne listez que des noms que votre propre réseau résout. Une requête de l’un d’eux vient du client que nomme son en-tête X-Forwarded-For ou X-Real-IP\u202f: c’est cette adresse qui limite les connexions échouées, qui s’affiche pour les appareils et qui indique le réseau local. Venant de toute autre adresse, X-Forwarded-For et X-Real-IP ne nomment aucun client, et une requête qui les porte compte comme extérieure au réseau local. Laissez vide si rien ne se trouve devant Polyfin.`,

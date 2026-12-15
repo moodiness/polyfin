@@ -177,7 +177,7 @@ func TestSettingsBoundsAreThoseChecked(t *testing.T) {
 			var entries []any
 			for i := range int(b.Max) + 1 {
 				switch {
-				case name == "acmeHosts":
+				case name == "acmeHosts" || name == "serverNames":
 					entries = append(entries, "host-"+strconv.Itoa(i)+".example.org")
 				case name == "torrentTrackers":
 					entries = append(entries, "udp://tracker.example:"+strconv.Itoa(1000+i)+"/announce")

@@ -236,8 +236,22 @@ API details: [Identity provider sign-in](jellyfin-api.md#identity-provider-sign-
 | **Sign out devices unused for (days)** | **Settings › Security** | 0, never (or 1 to 365 days) | Signs out Jellyfin apps unused for that many days. |
 | **Keep the activity log for (days)** | **Settings › Security** | 30 (or 0, for ever, to 3650 days) | Deletes the [activity log](administration.md#activity-log)'s entries older than that, once a day. |
 | **Known proxies** | **Settings › Security** | None (up to 64 addresses, networks or host names) | Reverse proxies whose `X-Forwarded-For` or `X-Real-IP` header names their requests' client (see [Known proxies](reverse-proxy.md#known-proxies)). |
+| **Other server names** | **Settings › Security** | None (up to 64 names) | The names Polyfin answers to besides its addresses, localhost, the local network's names and those of the other settings (see [Names the server answers to](#names-the-server-answers-to)). |
 | **Identity provider** | **Settings › Security** | None | An OpenID Connect provider for signing in to the admin app and web player (see [Signing in with an identity provider](#signing-in-with-an-identity-provider) and [Identity provider](#identity-provider-settings)). |
 | **Detailed log (to diagnose a problem)** | **Settings › Diagnostics** | Off | Logs at the `debug` level until turned off (see [Detailed log](configuration.md#detailed-log)). |
+
+### Names the server answers to
+
+Polyfin answers only the requests that name it. A page of another site could otherwise point a name of its own at your server's address once it opened, and read the server from its visitors' browsers as one of its own pages (DNS rebinding). It answers:
+
+- its IP addresses, and localhost;
+- the names of the local network: one word, such as `nas`, or a name that ends in `.local`, `.lan`, `.home.arpa` or `.internal`;
+- the hosts of the **Public address** and of the **Address on the local network**, and the Let's Encrypt names;
+- the names listed in **Other server names**, one a line: `media.example.org`, or `*.ts.net` for every name under `ts.net`.
+
+A request for any other name gets 403 and a page that names it, in the server's language, with where to add it. The log names each refused name, once an hour. Open Polyfin at its IP address to add it.
+
+Behind a reverse proxy, the name is the one the proxy passes on in `Host` (see [The names Polyfin answers to](reverse-proxy.md#the-names-polyfin-answers-to)).
 
 ### Users' own addons
 

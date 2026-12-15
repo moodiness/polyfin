@@ -1114,6 +1114,9 @@ const settings = {
     activityLogDays: 'Keep the activity log for (days)',
     activityLogDaysHelp: (r: RangeText) =>
       `Entries of the activity log older than this many days are deleted once a day. 0 keeps every entry. From ${r.min} to ${r.max}, ${r.default} by default.`,
+    serverNames: 'Other server names',
+    serverNamesHelp: (r: RangeText) =>
+      `The names people open Polyfin at, one a line, besides its IP addresses, localhost, the local network’s names (one word, or ending in .local, .lan, .home.arpa or .internal), the public address, the local address and the Let’s Encrypt names: media.example.org, or *.ts.net for every name under ts.net. Polyfin refuses the requests for any other name, which may be a site that points its own name at your server to read it from its visitors’ browsers. Up to ${r.max}.`,
     knownProxies: 'Known proxies',
     knownProxiesHelp: (r: RangeText) =>
       `The reverse proxies in front of Polyfin, one a line: an IP address, a network such as 172.18.0.0/16, or a host name such as a container’s name on a Docker network (traefik), up to ${r.max}. A name is looked up every minute and each address it resolves to is trusted, so list only names your own network resolves. A request from one of them comes from the client its X-Forwarded-For or X-Real-IP header names: that address limits failed sign-ins, shows on devices and tells the local network. From any other address, X-Forwarded-For and X-Real-IP name no client, and a request that carries them counts as outside the local network. Leave it empty when nothing stands in front of Polyfin.`,

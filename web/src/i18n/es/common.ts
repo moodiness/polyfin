@@ -275,6 +275,8 @@ const common: typeof en = {
       'El correo electrónico debe ser una dirección de correo válida o quedar vacío.',
     acme_terms_required: 'Acepte las condiciones de servicio de Let’s Encrypt para usarlo.',
     invalid_acme_challenge: 'El desafío debe ser HTTP-01 o TLS-ALPN-01.',
+    invalid_server_names:
+      'Los nombres del servidor deben ser nombres de host como media.example.org, o *. seguido de uno como *.ts.net, uno por línea, 64 como máximo.',
     invalid_known_proxies:
       'Los proxies conocidos deben ser direcciones IP, redes como 172.18.0.0/16 o nombres de host como traefik, uno por línea, 64 como máximo.',
     personal_addons_disabled:

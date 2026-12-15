@@ -974,6 +974,7 @@ func accountError(w http.ResponseWriter, err error) bool {
 		{accounts.ErrInvalidInactiveDeviceDays, http.StatusBadRequest, "invalid_inactive_device_days"},
 		{accounts.ErrInvalidActivityLogDays, http.StatusBadRequest, "invalid_activity_log_days"},
 		{accounts.ErrInvalidKnownProxies, http.StatusBadRequest, "invalid_known_proxies"},
+		{accounts.ErrInvalidServerNames, http.StatusBadRequest, "invalid_server_names"},
 		{accounts.ErrInvalidHTTPSMode, http.StatusBadRequest, "invalid_https_mode"},
 		{accounts.ErrInvalidHTTPSPort, http.StatusBadRequest, "invalid_https_port"},
 		{accounts.ErrInvalidHTTPSCertificate, http.StatusBadRequest, "invalid_https_certificate"},

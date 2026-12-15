@@ -1420,6 +1420,18 @@ function Security({ form, update, error, number, range, saved, minMax }: Section
       >
         <ProxyList value={form.knownProxies} onValue={(knownProxies) => update({ knownProxies })} />
       </FieldRow>
+      <FieldRow
+        anchor="server-names"
+        label={s.serverNames}
+        help={s.serverNamesHelp(range('serverNames'))}
+        error={error('server-names')}
+      >
+        <ProxyList
+          value={form.serverNames}
+          onValue={(serverNames) => update({ serverNames })}
+          placeholder="*.ts.net"
+        />
+      </FieldRow>
       <SigningSecret />
     </SettingsGroup>
   )

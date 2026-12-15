@@ -1137,6 +1137,9 @@ const settings: typeof en = {
     activityLogDays: 'Conservar el registro de actividad (días)',
     activityLogDaysHelp: (r: RangeText) =>
       `Las entradas del registro de actividad con más de este número de días se borran una vez al día. 0 conserva todas las entradas. De ${r.min} a ${r.max}, ${r.default} por defecto.`,
+    serverNames: 'Otros nombres del servidor',
+    serverNamesHelp: (r: RangeText) =>
+      `Los nombres con los que se abre Polyfin, uno por línea, además de sus direcciones IP, localhost, los nombres de la red local (una sola palabra, o terminados en .local, .lan, .home.arpa o .internal), la dirección pública, la dirección local y los nombres de Let’s Encrypt: media.example.org, o *.ts.net para todos los nombres bajo ts.net. Polyfin rechaza las solicitudes dirigidas a cualquier otro nombre, que puede ser el de un sitio que apunta su propio nombre a su servidor para leerlo desde el navegador de sus visitantes. Hasta ${r.max}.`,
     knownProxies: 'Proxies conocidos',
     knownProxiesHelp: (r: RangeText) =>
       `Los proxies inversos situados delante de Polyfin, uno por línea: una dirección IP, una red como 172.18.0.0/16 o un nombre de host como el nombre de un contenedor en una red Docker (traefik), hasta ${r.max}. Un nombre se resuelve cada minuto y se confía en cada dirección a la que apunte, así que indique solo nombres que resuelva su propia red. Una solicitud de uno de ellos se atribuye al cliente que indique su cabecera X-Forwarded-For o X-Real-IP: esa dirección limita los inicios de sesión fallidos, aparece en los dispositivos e identifica la red local. Desde cualquier otra dirección, X-Forwarded-For y X-Real-IP no indican ningún cliente, y una solicitud que las lleve cuenta como externa a la red local. Déjelo vacío si no hay nada delante de Polyfin.`,
