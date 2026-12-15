@@ -112,6 +112,11 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 		tooManyAttempts(w, delayed.Wait)
 		return
 	}
+	// The user has as many passwords checked as they may at once.
+	if errors.Is(err, accounts.ErrTooManyPasswordChecks) {
+		tooManyAttempts(w, 0)
+		return
+	}
 	// The current password was right, even when the new one is refused.
 	attempt.Succeed()
 	h.passwordChanged(w, r, id, err)
@@ -123,6 +128,8 @@ func (h *Handler) passwordChanged(w http.ResponseWriter, r *http.Request, id acc
 	switch {
 	case errors.Is(err, accounts.ErrInvalidPassword):
 		validationProblem(w, map[string][]string{"NewPw": {"The new password must have at least 8 characters and at most 256 bytes."}})
+	case errors.Is(err, accounts.ErrTooManyPasswordChecks):
+		tooManyAttempts(w, 0)
 	case errors.Is(err, accounts.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, "User not found")
 	case err != nil:

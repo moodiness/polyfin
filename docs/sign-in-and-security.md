@@ -295,6 +295,15 @@ Polyfin counts each client's failed attempts by its address: wrong passwords, co
 - **Devices already used:** the passwords from a Jellyfin app the account signed in from before count apart, so that wrong passwords from elsewhere never have the owner's apps wait. The admin app names no device, so it waits with the others.
 - **Behind a reverse proxy:** list the proxy under **Known proxies**, in **Settings › Security**. Otherwise every client counts as the proxy (see [Known proxies](reverse-proxy.md#known-proxies)). The proxy must set `X-Forwarded-For` or `X-Real-IP` itself: through a known proxy that sets neither and passes on what its client sent, each client names the address its attempts count at.
 
+### Passwords checked at once
+
+Checking a password takes a processor a few hundredths of a second and 19 MiB of memory, so Polyfin checks one password for each two processors at once. The others wait their turn.
+
+- **Turns:** the passwords of a sign-in wait with their client address, the addresses of an IPv6 /48 together, and those a signed-in user gives or sets, Moonfin PINs included, with the user. Each address and each user with passwords waiting has one checked in turn, so that many passwords sent from one address delay another's by one check a turn.
+- **At most 4:** an address or a user with 4 passwords waiting or being checked has the next refused (429), without counting it as a failed attempt.
+- **Apps that stop waiting:** a password whose app gives up its request leaves its turn.
+- **Many addresses at once:** a sign-in waits for one check of every other address with passwords waiting, so thousands of addresses signing in at once still slow the sign-ins down.
+
 ### Blocking after wrong passwords
 
 After that many wrong passwords in a row from one address, from a Jellyfin app or the admin app, the account refuses the password sign-ins of that address for 15 minutes. The right password then gets a wrong password's answer there. Other addresses sign in to the account as before, so wrong passwords from one address do not keep the account's owner out from elsewhere.

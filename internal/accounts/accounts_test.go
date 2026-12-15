@@ -657,17 +657,18 @@ func TestAdminSessionsExpireAndRenew(t *testing.T) {
 
 func TestPasswordHashes(t *testing.T) {
 	t.Parallel()
-	hash := hashPassword("correct horse")
-	if ok, err := verifyPassword("correct horse", hash); !ok || err != nil {
+	ctx := t.Context()
+	hash := serverHash("correct horse")
+	if ok, err := verifyPassword(ctx, serverLane, "correct horse", hash); !ok || err != nil {
 		t.Fatalf("right password refused: %v", err)
 	}
-	if ok, _ := verifyPassword("correct horsf", hash); ok {
+	if ok, _ := verifyPassword(ctx, serverLane, "correct horsf", hash); ok {
 		t.Fatal("wrong password accepted")
 	}
-	if hashPassword("correct horse") == hash {
+	if serverHash("correct horse") == hash {
 		t.Fatal("two hashes of one password are identical: the salt is not random")
 	}
-	if _, err := verifyPassword("x", "$argon2id$v=19$m=1,t=1,p=1$bad"); err == nil {
+	if _, err := verifyPassword(ctx, serverLane, "x", "$argon2id$v=19$m=1,t=1,p=1$bad"); err == nil {
 		t.Fatal("malformed hash accepted")
 	}
 }
@@ -677,19 +678,20 @@ func TestPasswordHashes(t *testing.T) {
 // its own.
 func TestTheServerHashesAtOWASPsCost(t *testing.T) {
 	t.Parallel()
-	server := hashAt(serverPasswordCost, "correct horse")
-	if !strings.HasPrefix(server, "$argon2id$v=19$m=19456,t=2,p=1$") {
-		t.Errorf("the server's hash: %s", server)
+	ctx := t.Context()
+	server, err := hashAt(ctx, serverLane, serverPasswordCost, "correct horse")
+	if err != nil || !strings.HasPrefix(server, "$argon2id$v=19$m=19456,t=2,p=1$") {
+		t.Errorf("the server's hash: %s, %v", server, err)
 	}
-	tests := hashPassword("correct horse")
+	tests := serverHash("correct horse")
 	if strings.HasPrefix(tests, "$argon2id$v=19$m=19456,t=2,p=1$") {
 		t.Errorf("the tests hash at the server's cost: %s", tests)
 	}
 	for _, hash := range []string{server, tests} {
-		if ok, err := verifyPassword("correct horse", hash); !ok || err != nil {
+		if ok, err := verifyPassword(ctx, serverLane, "correct horse", hash); !ok || err != nil {
 			t.Errorf("%s: the right password is refused: %v", hash, err)
 		}
-		if ok, _ := verifyPassword("correct horsf", hash); ok {
+		if ok, _ := verifyPassword(ctx, serverLane, "correct horsf", hash); ok {
 			t.Errorf("%s: a wrong password is accepted", hash)
 		}
 	}

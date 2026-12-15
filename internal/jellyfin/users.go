@@ -106,6 +106,11 @@ func (h *Handler) authenticateByName(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &delayed):
 		tooManyAttempts(w, delayed.Wait)
 		return
+	// The client has as many passwords checked as it may at once: this
+	// one was not, and counts as no failure either.
+	case errors.Is(err, accounts.ErrTooManyPasswordChecks):
+		tooManyAttempts(w, 0)
+		return
 	// A client blocked for wrong passwords answers as a wrong password
 	// does, the right password included. Jellyfin, which disables such an
 	// account instead, answers 403 to its right password.

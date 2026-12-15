@@ -693,12 +693,16 @@ func createUser(ctx context.Context, db interface {
 	if err := checkPassword(password); err != nil {
 		return User{}, err
 	}
+	hash, err := hashPassword(ctx, serverLane, password)
+	if err != nil {
+		return User{}, err
+	}
 	// The administratorPermissions take is_administrator, the other
 	// settings a group holds their columns' defaults (see newUserValues).
 	created, err := scanUser(db.QueryRow(ctx,
 		"INSERT INTO users (name, password_hash, is_administrator, is_hidden, provider_only, "+strings.Join(administratorPermissions, ", ")+
 			") VALUES ($1, $2, $3, $4, $5, $3, $3, $3, $3, $3) RETURNING "+userColumns,
-		name, hashPassword(password), user.IsAdministrator, user.IsHidden, user.ProviderOnly))
+		name, hash, user.IsAdministrator, user.IsHidden, user.ProviderOnly))
 	if uniqueViolation(err) {
 		return User{}, ErrNameTaken
 	}
@@ -765,7 +769,12 @@ func (s *Store) Authenticate(ctx context.Context, name, password string) (User, 
 // account's does. The passwords given from a device the account signed in
 // from before count apart, so that nobody else has the owner's devices
 // wait.
+//
+// The password is checked in its turn in the client's lane (see hashing):
+// ErrTooManyPasswordChecks refuses it while the client has hashesPerLane
+// under way or waiting, and ctx ending ends its wait.
 func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, from DeviceInfo) (User, error) {
+	lane := clientLane(from.RemoteAddress)
 	var hash string
 	var user User
 	var seen bool
@@ -781,7 +790,9 @@ func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, fro
 		}
 		guess.Fail()
 		s.hashVerified(unknownUserHash)
-		_, _ = verifyPassword(password, unknownUserHash)
+		if _, err := verifyPassword(ctx, lane, password, unknownUserHash); err != nil {
+			return User{}, err
+		}
 		return User{}, ErrInvalidCredentials
 	}
 	if err != nil {
@@ -796,14 +807,16 @@ func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, fro
 	ok := false
 	if len(password) <= maxPasswordLength {
 		s.hashVerified(hash)
-		if ok, err = verifyPassword(password, hash); err != nil {
+		if ok, err = verifyPassword(ctx, lane, password, hash); err != nil {
 			return User{}, fmt.Errorf("user %s: %w", user.ID, err)
 		}
 	} else {
 		// A password over the bound is never right. It costs the hash an
 		// unknown name's does, so that the time tells nothing of the name.
 		s.hashVerified(unknownUserHash)
-		_, _ = verifyPassword(password, unknownUserHash)
+		if _, err := verifyPassword(ctx, lane, password, unknownUserHash); err != nil {
+			return User{}, err
+		}
 	}
 	if !ok || user.ProviderOnly {
 		guess.Fail()
@@ -867,7 +880,8 @@ type userUpdate struct {
 	versions   *VersionFilters
 }
 
-// prepare checks changes and normalizes what they set.
+// prepare checks changes and normalizes what they set, but for a new
+// password, which updateUser hashes once it is checked.
 func (changes UserChanges) prepare() (userUpdate, error) {
 	var u userUpdate
 	if changes.Parental != nil {
@@ -937,8 +951,6 @@ func (changes UserChanges) prepare() (userUpdate, error) {
 		if err := checkPassword(*changes.Password); err != nil {
 			return u, err
 		}
-		hashed := hashPassword(*changes.Password)
-		u.hash = &hashed
 	}
 	return u, nil
 }
@@ -947,6 +959,14 @@ func (s *Store) updateUser(ctx context.Context, id ID, changes UserChanges, keep
 	u, err := changes.prepare()
 	if err != nil {
 		return User{}, err
+	}
+	// A new password is hashed in the user's turn (see hashing).
+	if changes.Password != nil {
+		hashed, err := hashPassword(ctx, userLane(id), *changes.Password)
+		if err != nil {
+			return User{}, err
+		}
+		u.hash = &hashed
 	}
 	var updated User
 	var signedOut *SignOut
@@ -1195,7 +1215,7 @@ func (s *Store) changePassword(ctx context.Context, id ID, current, next string,
 		return err
 	}
 	defer guess.Cancel()
-	ok, err := verifyPassword(current, hash)
+	ok, err := verifyPassword(ctx, userLane(id), current, hash)
 	if err != nil {
 		return err
 	}

@@ -43,6 +43,10 @@ func moonfinPinError(w http.ResponseWriter, err error) bool {
 	case errors.As(err, &wait):
 		w.Header().Set("Retry-After", strconv.Itoa(wait.Seconds()))
 		writeError(w, http.StatusTooManyRequests, "moonfin_pin_wait")
+	// The user has as many PINs and passwords checked as they may at once.
+	case errors.Is(err, accounts.ErrTooManyPasswordChecks):
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts")
 	case errors.Is(err, moonfin.ErrWrongPIN):
 		writeError(w, http.StatusForbidden, "wrong_moonfin_pin")
 	case errors.Is(err, moonfin.ErrInvalidPIN):

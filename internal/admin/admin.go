@@ -928,6 +928,13 @@ func accountError(w http.ResponseWriter, err error) bool {
 		writeError(w, http.StatusTooManyRequests, "too_many_attempts")
 		return true
 	}
+	// The client, or the user, has as many passwords checked as it may at
+	// once: the password was not checked.
+	if errors.Is(err, accounts.ErrTooManyPasswordChecks) {
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts")
+		return true
+	}
 	for _, known := range []struct {
 		err    error
 		status int

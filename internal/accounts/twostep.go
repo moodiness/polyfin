@@ -218,7 +218,7 @@ func (s *Store) CheckPassword(ctx context.Context, user ID, password string) (bo
 	defer guess.Cancel()
 	right := false
 	if len(password) <= maxPasswordLength {
-		if right, err = verifyPassword(password, hash); err != nil {
+		if right, err = verifyPassword(ctx, userLane(user), password, hash); err != nil {
 			return false, err
 		}
 	}

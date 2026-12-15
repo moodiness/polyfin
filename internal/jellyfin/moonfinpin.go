@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/moonfin"
 )
 
@@ -74,6 +75,10 @@ func moonfinPinRefused(w http.ResponseWriter, err error) bool {
 	case errors.As(err, &wait):
 		w.Header().Set("Retry-After", strconv.Itoa(wait.Seconds()))
 		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": moonfinTooManyPins, "retryAfterSeconds": wait.Seconds()})
+	// The user has as many PINs and passwords checked as they may at once.
+	case errors.Is(err, accounts.ErrTooManyPasswordChecks):
+		w.Header().Set("Retry-After", "1")
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": moonfinTooManyPins, "retryAfterSeconds": 1})
 	case errors.Is(err, moonfin.ErrWrongPIN):
 		moonfinError(w, http.StatusForbidden, moonfinWrongPin)
 	case errors.Is(err, moonfin.ErrInvalidPIN):

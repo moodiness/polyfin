@@ -146,7 +146,7 @@ func (s *Store) guess(ctx context.Context, tx pgx.Tx, user accounts.ID, guess st
 	}
 	right := false
 	if ValidPIN(guess) {
-		if right, err = accounts.VerifySecret(guess, hash); err != nil {
+		if right, err = accounts.VerifySecret(ctx, user, guess, hash); err != nil {
 			return nil, err
 		}
 	}
@@ -180,8 +180,12 @@ func (s *Store) SetPIN(ctx context.Context, user accounts.ID, pin string) error 
 	if !ValidPIN(pin) {
 		return ErrInvalidPIN
 	}
+	hash, err := accounts.HashSecret(ctx, user, pin)
+	if err != nil {
+		return err
+	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		return s.savePIN(ctx, tx, user, accounts.HashSecret(pin))
+		return s.savePIN(ctx, tx, user, hash)
 	})
 }
 
@@ -199,7 +203,10 @@ func (s *Store) ChangePIN(ctx context.Context, user accounts.ID, pin, current st
 	if !ValidPIN(pin) {
 		return ErrInvalidPIN
 	}
-	hash := accounts.HashSecret(pin)
+	hash, err := accounts.HashSecret(ctx, user, pin)
+	if err != nil {
+		return err
+	}
 	return s.ownPIN(ctx, user, current, func(tx pgx.Tx) error { return s.savePIN(ctx, tx, user, hash) })
 }
 
