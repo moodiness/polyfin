@@ -419,7 +419,8 @@ func (s *Service) reachedCandidates(ctx context.Context, v view, candidates []lo
 
 // describedRecord is r, the record of a title no catalog listed, with the
 // name, release and poster of its description meta, which by gave: held
-// by by when it is one of the user's own addons (see view.others).
+// by by when it is one of the user's own addons (see view.others), and
+// confined as by is, whose poster it keeps.
 func describedRecord(r record, meta stremio.Meta, by installed) record {
 	preview := *r.Meta
 	preview.Name = cmp.Or(preview.Name, meta.Name)
@@ -430,5 +431,6 @@ func describedRecord(r record, meta stremio.Meta, by installed) record {
 	if !by.shared {
 		r.Addon = new(by.addon.ID)
 	}
+	r.Confined = r.Confined || by.confined
 	return r
 }
