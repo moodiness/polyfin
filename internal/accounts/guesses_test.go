@@ -126,6 +126,114 @@ func TestAPasswordNeverCheckedTakesBackItsGuess(t *testing.T) {
 	}
 }
 
+// A name no account bears is answered as an account's name is, password
+// for password: the same refusals and the same waits, to the nanosecond,
+// before the account waits, while it does, once it no longer does, for
+// passwords refused before they are checked, and once it forgot them. The
+// apps' answers follow from these: 401 for a password checked, 429 with
+// Retry-After for a wait or a refusal.
+//
+//nolint:paralleltest // fills a client's lane of the package's hash queue
+func TestAnUnknownNameIsAnsweredAsAnAccountIs(t *testing.T) {
+	store, now := openGuessed(t)
+	mustCreate(t, store, NewUser{Name: "alice", Password: "correct horse"})
+	type answer struct {
+		kind string
+		wait time.Duration
+	}
+	answerOf := func(err error) answer {
+		switch {
+		case errors.Is(err, ErrInvalidCredentials):
+			return answer{kind: "checked"}
+		case errors.Is(err, ErrTooManyPasswordChecks):
+			return answer{kind: "refused unchecked"}
+		case waits(err) > 0:
+			return answer{kind: "waits", wait: waits(err)}
+		}
+		return answer{kind: fmt.Sprint(err)}
+	}
+	checked, refused := answer{kind: "checked"}, answer{kind: "refused unchecked"}
+	waiting := func(wait time.Duration) answer { return answer{kind: "waits", wait: wait} }
+
+	// Each password comes from an address of its own, but those refused
+	// for their client's full lane.
+	const flooding = "198.51.100.77"
+	lane := clientLane(flooding)
+	fill := func() (release func()) {
+		turns := make([]chan struct{}, 0, hashesPerLane)
+		for range hashesPerLane {
+			turn, err := hashing.enter(lane)
+			if err != nil {
+				t.Fatalf("filling the lane: %v", err)
+			}
+			turns = append(turns, turn)
+		}
+		return func() {
+			for _, turn := range turns {
+				if turn == nil {
+					hashing.done(lane)
+				} else {
+					hashing.leave(lane, turn)
+				}
+			}
+		}
+	}
+	address := 0
+	try := func(name, password string, full bool) answer {
+		from := flooding
+		if full {
+			release := fill()
+			defer release()
+		} else {
+			address++
+			from = fmt.Sprintf("203.0.113.%d", address)
+		}
+		_, err := store.AuthenticateFrom(t.Context(), name, password, sentFrom(from, ""))
+		return answerOf(err)
+	}
+
+	type step struct {
+		what     string
+		elapse   time.Duration
+		password string
+		full     bool
+		want     answer
+	}
+	steps := []step{
+		{"wrong password 1", 0, "wrong horse", false, checked},
+		{"wrong password 2", 0, "wrong horse", false, checked},
+		{"wrong password 3", 0, "wrong horse", false, checked},
+		{"wrong password 4", 0, "wrong horse", false, checked},
+		{"the account's password while it waits", 0, "correct horse", false, waiting(time.Second)},
+		{"a wrong one half a second on", 500 * time.Millisecond, "wrong horse", false, waiting(500 * time.Millisecond)},
+		{"a wrong one once the wait is over", 500 * time.Millisecond, "wrong horse", false, checked},
+		{"a wrong one right after", 0, "wrong horse", false, waiting(2 * time.Second)},
+	}
+	for i := range freeGuesses + 1 {
+		elapse := time.Duration(0)
+		if i == 0 {
+			elapse = 2 * time.Second
+		}
+		steps = append(steps, step{fmt.Sprintf("refused before it is checked, %d", i+1), elapse, "wrong horse", true, refused})
+	}
+	steps = append(steps,
+		step{"a wrong one checked after those", 0, "wrong horse", false, checked},
+		step{"a wrong one right after", 0, "wrong horse", false, waiting(4 * time.Second)},
+		step{"a wrong one a quarter of an hour later", 15 * time.Minute, "wrong horse", false, checked},
+		step{"another", 0, "wrong horse", false, checked},
+		step{"another", 0, "wrong horse", false, checked},
+		step{"another", 0, "wrong horse", false, checked},
+		step{"one more", 0, "wrong horse", false, waiting(time.Second)},
+	)
+	for _, s := range steps {
+		*now = now.Add(s.elapse)
+		account, unknown := try("alice", s.password, s.full), try("nobody", s.password, s.full)
+		if account != s.want || unknown != s.want {
+			t.Fatalf("%s: the account %+v, the unknown name %+v, want %+v for both", s.what, account, unknown, s.want)
+		}
+	}
+}
+
 // A wrong current password, to change it or to confirm a choice, slows the
 // account down as one at sign-in does, under the same count.
 func TestWrongCurrentPasswordsSlowTheAccountDownAsAtSignIn(t *testing.T) {
