@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -273,6 +274,31 @@ func TestATermWithoutLettersReadsNoKeptTitle(t *testing.T) {
 				t.Errorf("%q read the kept titles: %s", term, s.sql)
 			}
 		}
+	}
+}
+
+// An episode search lists maxEpisodeSearch episodes at most, however many
+// it is asked for: the database is asked for no more than twice as many,
+// in a bound that an int of 32 bits holds.
+func TestEpisodeSearchesAreBounded(t *testing.T) {
+	t.Parallel()
+	e := newSearchEnv(t)
+	ran := e.traced.run(func() {
+		if _, err := e.service.SearchEpisodes(t.Context(), e.admin, "a", math.MaxInt32); err != nil {
+			t.Fatal(err)
+		}
+	})
+	asked := false
+	for _, s := range ran {
+		if strings.Contains(s.sql, "kind = 'episode'") {
+			asked = true
+			if limit := s.args[len(s.args)-1]; limit != 2*maxEpisodeSearch {
+				t.Errorf("the episodes asked for: %v", limit)
+			}
+		}
+	}
+	if !asked {
+		t.Error("no episode asked for")
 	}
 }
 

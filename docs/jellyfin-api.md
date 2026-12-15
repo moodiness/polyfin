@@ -580,7 +580,7 @@ Search hints answer from the same search as the main item search, in this order:
 
 All results stay within the user's libraries, parental control and blocked genres, and channels and programmes within the user's **Live TV** permission and channel rule. Within each of the groups above, titles and music are ranked by how their name matches the term (see [Order of results](addons-and-libraries.md#order-of-results)).
 
-- `/Search/Hints` answers from the same search as `/Items`. Its searches run together: it takes the time of the slowest.
+- `/Search/Hints` answers from the same search as `/Items`. Its searches run together: it takes the time of the slowest. The episodes found by name are 1,000 at most, whatever `startIndex` and `limit` ask.
   - A channel is a `TvChannel` hint, and a programme a `Program` hint with its `StartDate`, `EndDate`, `ChannelId` and `ChannelName`, and its `IndexNumber` and `ParentIndexNumber` when the guide numbers its episode, as Jellyfin gives them.
   - `IncludeItemTypes` and `ExcludeItemTypes` keep or leave out `TvChannel` and `LiveTvProgram`, and `IsMovie`, `IsSeries`, `IsNews`, `IsKids` and `IsSports` narrow the programmes to their guide categories, as in the item search. `IncludeMedia=false` leaves them out.
 - `/Items?searchTerm=` lists the titles, then the music, each ranked so.

@@ -89,6 +89,10 @@ type SearchHintResult struct {
 // limit: a search as the user types shows a few.
 const hintLimit = 50
 
+// maxHintStart bounds the start and the limit of search hints as they
+// make how many results each search lists.
+const maxHintStart = 1 << 20
+
 // searchHints answers Jellyfin's search hints from the search /Items
 // answers: the movies and series the user's addons find, then the other
 // videos and folders they find, then the episodes Polyfin knows by name
@@ -121,10 +125,12 @@ func (h *Handler) searchHints(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	people, media = people || !peopleSet, media || !mediaSet
-	// Enough beyond the page for the total to count the hints that follow.
-	count := max(start, 0) + hintLimit
+	// Enough beyond the page for the total to count the hints that follow:
+	// start and limit, each as large as a 32-bit int, are bounded first,
+	// so that their sum is one too.
+	count := min(max(start, 0), maxHintStart) + hintLimit
 	if limited && limit > hintLimit {
-		count = max(start, 0) + limit
+		count = min(max(start, 0), maxHintStart) + min(limit, maxHintStart)
 	}
 	keep := itemTypeFilter(r)
 	ctx := r.Context()

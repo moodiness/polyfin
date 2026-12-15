@@ -13,6 +13,10 @@ import (
 	"github.com/moodiness/polyfin/internal/database"
 )
 
+// maxEpisodeSearch bounds the episodes an episode search lists, whatever
+// it is asked: each is described from its series.
+const maxEpisodeSearch = 1000
+
 // SearchEpisodes lists up to count episodes whose name contains term,
 // without regard to case, among those Polyfin knows from the series users
 // opened, most recently seen first. Addons search titles, not episodes:
@@ -25,6 +29,7 @@ func (s *Service) SearchEpisodes(ctx context.Context, user accounts.User, term s
 	if term == "" || count <= 0 {
 		return nil, nil
 	}
+	count = min(count, maxEpisodeSearch)
 	// Twice as many as wanted leaves room for those the user cannot reach.
 	rows, err := s.db.Query(ctx, `SELECT id, data->>'seriesId' FROM items WHERE kind = 'episode'
 		AND `+episodeName+` LIKE lower($1)
