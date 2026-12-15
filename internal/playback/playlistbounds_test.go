@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A relayed playlist's addresses each become a link of Polyfin's, far
@@ -39,7 +40,7 @@ func TestPlaylistsNamingMoreAddressesThanTheBoundAreRefused(t *testing.T) {
 			calls++
 			return "LINK(" + target + ")"
 		}
-		got, err := rewritePlaylist([]byte("#EXTM3U\n"+tc.full), base, link)
+		got, err := rewritten([]byte("#EXTM3U\n"+tc.full), base, link)
 		if err != nil {
 			t.Errorf("%s, %d addresses: %v", tc.name, maxPlaylistAddresses, err)
 			continue
@@ -52,7 +53,7 @@ func TestPlaylistsNamingMoreAddressesThanTheBoundAreRefused(t *testing.T) {
 		}
 		// One more, followed by as many again, which are not read.
 		calls = 0
-		got, err = rewritePlaylist([]byte("#EXTM3U\n"+tc.full+tc.more+tc.full), base, link)
+		got, err = rewritten([]byte("#EXTM3U\n"+tc.full+tc.more+tc.full), base, link)
 		if !errors.Is(err, ErrUnsafePlaylist) || got != nil {
 			t.Errorf("%s, one address more: %d bytes and %v, want the playlist refused", tc.name, len(got), err)
 		}
@@ -77,7 +78,7 @@ func TestPlaylistsWrittenPastTheBoundAreRefusedBeforeTheyAreBuilt(t *testing.T) 
 		calls++
 		return long
 	}
-	got, err := rewritePlaylist([]byte(strings.Repeat("s\n", lines)), base, link)
+	got, err := rewritten([]byte(strings.Repeat("s\n", lines)), base, link)
 	if err != nil {
 		t.Fatalf("a playlist written as %d bytes: %v", maxPlaylistWritten, err)
 	}
@@ -91,7 +92,7 @@ func TestPlaylistsWrittenPastTheBoundAreRefusedBeforeTheyAreBuilt(t *testing.T) 
 		"three times in one tag":    "#EXT-X-KEY:" + strings.Repeat("URI=k,", 3*lines) + "\n",
 	} {
 		calls = 0
-		got, err := rewritePlaylist([]byte(playlist), base, link)
+		got, err := rewritten([]byte(playlist), base, link)
 		if !errors.Is(err, ErrUnsafePlaylist) || got != nil {
 			t.Errorf("%s: %d bytes and %v, want the playlist refused", name, len(got), err)
 		}
@@ -131,7 +132,7 @@ func TestOrdinaryPlaylistsAreRewrittenAsBefore(t *testing.T) {
 				"#EXT-X-KEY:METHOD=NONE\n#EXTINF:1.500,\nLINK(https://third.example/3.mp4 as " + segmentName("3.mp4") + ")\n#EXT-X-ENDLIST\n"},
 	} {
 		base, _ := url.Parse(tc.base)
-		got, err := rewritePlaylist([]byte(tc.playlist), base, link)
+		got, err := rewritten([]byte(tc.playlist), base, link)
 		if err != nil {
 			t.Errorf("%s: %v", tc.name, err)
 			continue
@@ -148,13 +149,43 @@ func TestAPlaylistStartingWithAByteOrderMarkIsRewrittenWithoutIt(t *testing.T) {
 	t.Parallel()
 	base, _ := url.Parse("https://tv.example/live/channel.m3u8")
 	link := func(target, name string) string { return "LINK(" + target + " as " + name + ")" }
-	got, err := rewritePlaylist([]byte("\xef\xbb\xbf#EXTM3U\r\n#EXTINF:2,\r\nseg1.ts\r\n"), base, link)
+	got, err := rewritten([]byte("\xef\xbb\xbf#EXTM3U\r\n#EXTINF:2,\r\nseg1.ts\r\n"), base, link)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := "#EXTM3U\n#EXTINF:2,\nLINK(https://tv.example/live/seg1.ts as " + segmentName("seg1.ts") + ")\n"
 	if string(got) != want {
 		t.Errorf("rewritten:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+// deadlineRecorder records the write deadline of its answer.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (d *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	d.deadline = deadline
+	return nil
+}
+
+// A player has playlistWriteWait to read a relayed playlist whole: one
+// that leaves it unread does not keep it held longer.
+func TestARelayedPlaylistIsSentWithinItsWait(t *testing.T) {
+	t.Parallel()
+	s := newService(t, &hlsProvider{playlist: "#EXTM3U\n#EXTINF:2,\ns.ts\n"}, "ffprobe-not-installed", nil)
+	recorder := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/live/index.m3u8", nil)
+	before := time.Now()
+	if err := s.ServeLive(recorder, request, providerVersion(), "http://10.0.0.1/live/0123-token/index.m3u8", relayedLink); err != nil || recorder.Code != http.StatusOK {
+		t.Fatalf("the playlist: %d and %v", recorder.Code, err)
+	}
+	if recorder.deadline.Before(before.Add(playlistWriteWait)) || recorder.deadline.After(time.Now().Add(playlistWriteWait)) {
+		t.Errorf("the answer's write deadline: %v after the request, want %v", recorder.deadline.Sub(before), playlistWriteWait)
+	}
+	if !strings.Contains(recorder.Body.String(), "/relayed/") {
+		t.Errorf("the playlist relayed: %q", recorder.Body)
 	}
 }
 

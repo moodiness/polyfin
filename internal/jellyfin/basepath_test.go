@@ -54,3 +54,28 @@ func TestAddressesKeepTheBasePath(t *testing.T) {
 		t.Errorf("baseURL %q, want the base as the app wrote it", got)
 	}
 }
+
+// The addresses Polyfin gives are built on a forwarded host only when it
+// is one: a name or an address, with a port or not, up to a DNS name's
+// length and a port's. Any other leaves the host the request reached.
+func TestAForwardedHostThatIsNoHostIsNotBuiltOn(t *testing.T) {
+	t.Parallel()
+	name := strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("b", 61)
+	for forwarded, want := range map[string]string{
+		name + ":65535":                    "http://" + name + ":65535",
+		"[2001:db8::1]:8920, proxy.lan":    "http://[2001:db8::1]:8920",
+		"media_server.lan":                 "http://media_server.lan",
+		name + ":655350":                   "http://127.0.0.1:8096",
+		"media.example.org/other":          "http://127.0.0.1:8096",
+		"user@media.example.org":           "http://127.0.0.1:8096",
+		"media.example.org\"><b":           "http://127.0.0.1:8096",
+		"media.example.org?x=1":            "http://127.0.0.1:8096",
+		strings.Repeat("a", 10_000) + ".a": "http://127.0.0.1:8096",
+	} {
+		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8096/Items/1/PlaybackInfo", nil)
+		r.Header.Set("X-Forwarded-Host", forwarded)
+		if got := baseURL(r); got != want {
+			t.Errorf("X-Forwarded-Host %.40q: baseURL %.60q, want %.60q", forwarded, got, want)
+		}
+	}
+}

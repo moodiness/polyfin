@@ -685,10 +685,32 @@ func refusesCrossProtocolRedirects(r *http.Request) bool {
 // Polyfin builds on it, as Jellyfin's own addresses carry its BaseUrl.
 func baseURL(r *http.Request) string {
 	host := r.Host
-	if forwarded := r.Header.Get("X-Forwarded-Host"); forwarded != "" {
-		host, _, _ = strings.Cut(forwarded, ",")
+	if forwarded, ok := forwardedHost(r); ok {
+		host = forwarded
 	}
 	return requestScheme(r) + "://" + strings.TrimSpace(host) + basepath.Of(r)
+}
+
+// maxForwardedHost bounds the X-Forwarded-Host Polyfin builds addresses
+// on: a DNS name's 253 bytes and a port.
+const maxForwardedHost = 253 + len(":65535")
+
+// forwardedHost is the first host of X-Forwarded-Host, when it is one: a
+// name or an address, with a port or not, of letters, digits, dots,
+// hyphens, underscores, colons and brackets only, maxForwardedHost bytes
+// at most. Any other value is no host an address can start with.
+func forwardedHost(r *http.Request) (string, bool) {
+	host, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
+	host = strings.TrimSpace(host)
+	if host == "" || len(host) > maxForwardedHost {
+		return "", false
+	}
+	for _, c := range []byte(host) {
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte(".-_:[]", c) >= 0) {
+			return "", false
+		}
+	}
+	return host, true
 }
 
 func requestScheme(r *http.Request) string {

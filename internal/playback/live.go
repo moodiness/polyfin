@@ -43,6 +43,15 @@ const (
 	maxPlaylistWritten   = 32 << 20
 )
 
+// playlistWriteWait is how long a player has to read a relayed playlist
+// whole: past it, the answer ends, and what it held is freed. The bound
+// rewritten, 32 MiB, takes it at 2.3 Mb/s.
+const playlistWriteWait = 2 * time.Minute
+
+// playlistBuffer is how much of a rewritten playlist is held as it is
+// sent.
+const playlistBuffer = 64 << 10
+
 // liveBandwidth stands for the bitrate of a live stream that announces
 // none, in a master playlist that must give one: players only compare it
 // with other variants, and there is one.
@@ -550,18 +559,24 @@ func (s *Service) serveLive(w http.ResponseWriter, r *http.Request, version libr
 		if response.Request != nil {
 			base = response.Request.URL
 		}
-		var rewritten []byte
+		// The playlist is rewritten into nothing first, so that a refusal
+		// is still an answer of its own, then again as it is sent: no more
+		// of it is held than a buffer.
 		if err == nil {
-			rewritten, err = rewritePlaylist(data, base, link)
+			err = rewritePlaylist(data, base, link, io.Discard)
 		}
 		if err != nil {
 			http.Error(w, "source unavailable", http.StatusBadGateway)
 			return err
 		}
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(playlistWriteWait))
 		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, err = w.Write(rewritten)
-		return err
+		out := bufio.NewWriterSize(w, playlistBuffer)
+		if err := rewritePlaylist(data, base, link, out); err != nil {
+			return err
+		}
+		return out.Flush()
 	}
 	// A DASH manifest is rewritten for FFmpeg however the source answered,
 	// a part of it from its first byte included, as FFmpeg asks for it.
@@ -651,21 +666,22 @@ var byteOrderMark = []byte("\xef\xbb\xbf")
 // relay, which FFmpeg would otherwise fetch itself, past the confinement.
 var ErrUnsafePlaylist = errors.New("the playlist names an address that cannot be relayed")
 
-// rewritePlaylist names every address of a playlist by link, resolved
-// against base, the playlist's own, with the name of its file: a
-// segment's as segmentName gives it, any other's its own (see FileName).
-// It reads the playlist as FFmpeg's HLS demuxer does, which reads it
-// through Polyfin too: a line ends at a carriage return, a line feed or a
-// NUL, a tag's URI attribute may be quoted or not, and an address line is
-// a segment but after #EXT-X-STREAM-INF, which names a variant's
-// playlist. Inline data: addresses stay as they are; any other address
-// that is not HTTP, or does not parse, refuses the playlist, as FFmpeg
-// would fetch it itself. So does a playlist past maxPlaylistAddresses or
-// maxPlaylistWritten, as soon as it passes one: nothing more is built.
-// The playlist is written whole before any of it is sent, so that a
-// refusal is still an answer of its own. A byte order mark before it,
+// rewritePlaylist writes a playlist to w with every address named by
+// link, resolved against base, the playlist's own, with the name of its
+// file: a segment's as segmentName gives it, any other's its own (see
+// FileName). It reads the playlist as FFmpeg's HLS demuxer does, which
+// reads it through Polyfin too: a line ends at a carriage return, a line
+// feed or a NUL, a tag's URI attribute may be quoted or not, and an
+// address line is a segment but after #EXT-X-STREAM-INF, which names a
+// variant's playlist. Inline data: addresses stay as they are; any other
+// address that is not HTTP, or does not parse, refuses the playlist, as
+// FFmpeg would fetch it itself. So does a playlist past
+// maxPlaylistAddresses or maxPlaylistWritten, as soon as it passes one:
+// nothing more is built. It is written a line at a time, holding no more
+// of it: a relay that must refuse it before sending any of it rewrites it
+// into io.Discard first (see serveLive). A byte order mark before it,
 // which playlist accepts, is dropped, so that its first line is a tag.
-func rewritePlaylist(data []byte, base *url.URL, link func(target, name string) string) ([]byte, error) {
+func rewritePlaylist(data []byte, base *url.URL, link func(target, name string) string, w io.Writer) error {
 	addresses, linked := 0, 0
 	rewrite := func(ref string, segment bool) (string, error) {
 		if addresses++; addresses > maxPlaylistAddresses {
@@ -690,9 +706,7 @@ func rewritePlaylist(data []byte, base *url.URL, link func(target, name string) 
 		}
 		return named, nil
 	}
-	var out bytes.Buffer
-	out.Grow(len(data))
-	variant := false
+	variant, written := false, 0
 	data = bytes.TrimPrefix(data, byteOrderMark)
 	// The lines are read in data, one at a time, not held as a list.
 	for read := range bytes.FieldsFuncSeq(data, func(r rune) bool { return r == '\r' || r == '\n' || r == 0 }) {
@@ -707,16 +721,23 @@ func rewritePlaylist(data []byte, base *url.URL, link func(target, name string) 
 			variant = false
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if out.Len()+len(line)+1 > maxPlaylistWritten {
-			return nil, fmt.Errorf("%w: more than %d bytes once rewritten", ErrUnsafePlaylist, maxPlaylistWritten)
+		if written += len(line) + 1; written > maxPlaylistWritten {
+			return fmt.Errorf("%w: more than %d bytes once rewritten", ErrUnsafePlaylist, maxPlaylistWritten)
 		}
-		out.WriteString(line)
-		out.WriteByte('\n')
+		if _, err := io.WriteString(w, line); err != nil {
+			return err
+		}
+		if _, err := w.Write(lineEnd); err != nil {
+			return err
+		}
 	}
-	return out.Bytes(), nil
+	return nil
 }
+
+// lineEnd ends each line of a rewritten playlist.
+var lineEnd = []byte{'\n'}
 
 // attributeSpace is the white space FFmpeg skips between the attributes of
 // a tag, and ends an unquoted value at (av_isspace).

@@ -1,12 +1,23 @@
 package playback
 
 import (
+	"bytes"
 	"errors"
 	"math/rand/v2"
 	"net/url"
 	"strings"
 	"testing"
 )
+
+// rewritten is the playlist rewritePlaylist writes, nil when it refuses
+// it.
+func rewritten(data []byte, base *url.URL, link func(target, name string) string) ([]byte, error) {
+	var out bytes.Buffer
+	if err := rewritePlaylist(data, base, link, &out); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
 
 // A user's own addon may only reach public addresses. Its channel's
 // playlist is read by FFmpeg through Polyfin, which fetches any address
@@ -26,14 +37,14 @@ func TestPlaylistsNamingAddressesPolyfinCannotRelayAreRefused(t *testing.T) {
 		"scheme-relative without a host":   "#EXTM3U\n#EXTINF:2,\nhttp:///x.ts\n",
 		"crypto protocol wrapping a fetch": "#EXTM3U\n#EXTINF:2,\ncrypto+http://10.0.0.1/x.ts\n",
 	} {
-		if _, err := rewritePlaylist([]byte(playlist), base, link); !errors.Is(err, ErrUnsafePlaylist) {
+		if _, err := rewritten([]byte(playlist), base, link); !errors.Is(err, ErrUnsafePlaylist) {
 			t.Errorf("%s: got %v, want the playlist refused", name, err)
 		}
 	}
 
 	playlist := "#EXTM3U\r\n#EXT-X-KEY:METHOD=AES-128,URI=key.bin,IV=0x1\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"720@0\"\n" +
 		"#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES,URI=\"data:text/plain;base64,AAAA\"\n#EXTINF:2.000,Title, with comma\nseg1.ts\r#EXTINF:2,\n https://cdn.example/seg2.ts \n"
-	got, err := rewritePlaylist([]byte(playlist), base, link)
+	got, err := rewritten([]byte(playlist), base, link)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +187,7 @@ func TestPlaylistLinesFFmpegWouldReadOtherwiseAreRefused(t *testing.T) {
 		"inline data holding a quote":     `#EXT-X-KEY:METHOD=AES-128,URI="data:text/plain,a\"b"`,
 		"inline data holding a backslash": `#EXT-X-KEY:METHOD=AES-128,URI="data:text/plain,a\\b"`,
 	} {
-		if _, err := rewritePlaylist([]byte("#EXTM3U\n"+line+"\n"), base, link); !errors.Is(err, ErrUnsafePlaylist) {
+		if _, err := rewritten([]byte("#EXTM3U\n"+line+"\n"), base, link); !errors.Is(err, ErrUnsafePlaylist) {
 			t.Errorf("%s: got %v, want the playlist refused", name, err)
 		}
 	}
@@ -188,7 +199,7 @@ func TestPlaylistLinesFFmpegWouldReadOtherwiseAreRefused(t *testing.T) {
 	}{{4000, false}, {4072, false}, {4073, false}, {4074, true}, {4090, true}, {4094, true}, {4095, false}, {5000, false}} {
 		prefix := "#EXT-X-KEY:METHOD=AES-128,X="
 		line := prefix + strings.Repeat("x", tc.start-len(prefix)-len(`,URI="`)) + ",URI=key.bin"
-		written, err := rewritePlaylist([]byte("#EXTM3U\n"+line+"\n"), base, link)
+		written, err := rewritten([]byte("#EXTM3U\n"+line+"\n"), base, link)
 		if refused := errors.Is(err, ErrUnsafePlaylist); refused != tc.refused || err != nil && !refused {
 			t.Errorf("a link from byte %d: got %v, want refused: %t", tc.start, err, tc.refused)
 		}
