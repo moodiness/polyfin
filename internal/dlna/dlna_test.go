@@ -3,6 +3,7 @@ package dlna
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/forwarded"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/playback"
 )
@@ -431,5 +433,41 @@ func TestDeviceDescriptionsAreReadOnceAtATime(t *testing.T) {
 	read("Renamed TV")
 	if n := reads.Load(); n != 2 {
 		t.Errorf("the description was read %d times, want 2", n)
+	}
+}
+
+// failingResolver fails its test when a name is looked up: known proxies
+// listed by address need none.
+type failingResolver struct{ t *testing.T }
+
+func (f failingResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	f.t.Error("a name was looked up")
+	return nil, errors.New("no lookups")
+}
+
+// A known proxy whose headers leave its client in doubt is named as the
+// client itself, and its local address would stand for every client on
+// the internet behind it: the request is refused before any device is
+// recorded.
+func TestDoubtedClientsOfKnownProxiesAreRefused(t *testing.T) {
+	t.Parallel()
+	s := &Service{}
+	proxies := forwarded.New(func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("172.18.0.2/32")} }, failingResolver{t})
+	for name, headers := range map[string][]string{
+		"X-Real-IP naming a device that X-Forwarded-For does not": {"X-Forwarded-For", "203.0.113.7", "X-Real-IP", "192.168.1.60"},
+		"X-Forwarded-For naming a device that X-Real-IP does not": {"X-Forwarded-For", "192.168.1.60", "X-Real-IP", "203.0.113.7"},
+		"an X-Forwarded-For that is no address":                   {"X-Forwarded-For", "x", "X-Real-IP", "203.0.113.7"},
+		"an X-Real-IP alone that is no address":                   {"X-Real-IP", "x"},
+	} {
+		request := httptest.NewRequest(http.MethodPost, "/dlna/control/ContentDirectory", nil)
+		request.RemoteAddr = "172.18.0.2:40000"
+		for i := 0; i+1 < len(headers); i += 2 {
+			request.Header.Set(headers[i], headers[i+1])
+		}
+		var err error
+		proxies.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { _, err = s.clientOf(r) })).ServeHTTP(httptest.NewRecorder(), request)
+		if !errors.Is(err, errRefused) {
+			t.Errorf("%s through a known proxy: %v", name, err)
+		}
 	}
 }

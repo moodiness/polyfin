@@ -237,14 +237,17 @@ var errRefused = errors.New("refused")
 // refused: devices never send them, so it comes through a reverse proxy
 // missing from Known proxies, whose own local address would stand for
 // every client on the internet behind it. So is one that names its client
-// in Forwarded alone, which Polyfin does not read, whatever proxy sends it.
+// in Forwarded alone, which Polyfin does not read, whatever proxy sends it,
+// and one from a known proxy whose headers leave its client in doubt, which
+// forwarded.Client names by the proxy's own address: the local network is
+// told by forwarded.InLocalNetwork, as everywhere else.
 func (s *Service) clientOf(r *http.Request) (client, error) {
 	named := r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != ""
 	if r.Header.Get("Forwarded") != "" && !named || named && !forwarded.ViaProxy(r) {
 		return client{}, errRefused
 	}
 	address, err := netip.ParseAddr(forwarded.Client(r))
-	if err != nil || !onLocalNetwork(address.Unmap()) {
+	if err != nil || !forwarded.InLocalNetwork(r) {
 		return client{}, errRefused
 	}
 	address = address.Unmap()

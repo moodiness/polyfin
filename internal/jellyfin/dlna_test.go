@@ -489,10 +489,14 @@ func TestForwardedDLNARequestsComeThroughKnownProxiesOnly(t *testing.T) {
 		`<u:Browse xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1"><ObjectID>0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag>` +
 		`<Filter>*</Filter><StartingIndex>0</StartingIndex><RequestedCount>0</RequestedCount><SortCriteria></SortCriteria></u:Browse>` +
 		`</s:Body></s:Envelope>`
-	ask := func(handler http.Handler, name, value string) (int, string) {
+	// ask sends the Browse from the proxy's address with headers, names
+	// and values in turn.
+	ask := func(handler http.Handler, headers ...string) (int, string) {
 		request := httptest.NewRequest(http.MethodPost, "/dlna/control/ContentDirectory", strings.NewReader(browse))
 		request.RemoteAddr = "172.18.0.2:40000"
-		request.Header.Set(name, value)
+		for i := 0; i+1 < len(headers); i += 2 {
+			request.Header.Set(headers[i], headers[i+1])
+		}
 		request.Header.Set("SOAPAction", `"urn:schemas-upnp-org:service:ContentDirectory:1#Browse"`)
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)
@@ -515,6 +519,24 @@ func TestForwardedDLNARequestsComeThroughKnownProxiesOnly(t *testing.T) {
 	// there only would stand for every client behind it.
 	if status, _ := ask(known, "Forwarded", "for=203.0.113.7"); status != http.StatusForbidden {
 		t.Errorf("Forwarded alone through a known proxy: %d", status)
+	}
+	// Headers that leave the client in doubt name the proxy itself, whose
+	// local address stands for no device: a proxy that sets one of
+	// X-Forwarded-For and X-Real-IP relays the other as its client sent it.
+	for _, doubt := range []struct {
+		name    string
+		headers []string
+	}{
+		{"X-Real-IP naming a device that X-Forwarded-For does not", []string{"X-Forwarded-For", "203.0.113.7", "X-Real-IP", "192.168.1.60"}},
+		{"X-Forwarded-For naming a device that X-Real-IP does not", []string{"X-Forwarded-For", "192.168.1.60", "X-Real-IP", "203.0.113.7"}},
+		{"an X-Forwarded-For that is no address", []string{"X-Forwarded-For", "x", "X-Real-IP", "203.0.113.7"}},
+	} {
+		if status, body := ask(known, doubt.headers...); status != http.StatusForbidden {
+			t.Errorf("%s through a known proxy: %d %.200s", doubt.name, status, body)
+		}
+	}
+	if status, body := ask(known, "X-Forwarded-For", "192.168.1.22", "X-Real-IP", "192.168.1.22"); status != http.StatusOK || !strings.Contains(body, "NumberReturned") {
+		t.Errorf("a device both headers name through a known proxy: %d %.200s", status, body)
 	}
 }
 
