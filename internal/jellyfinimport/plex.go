@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -70,6 +71,32 @@ type plexItemJSON struct {
 	OriginallyAvailableAt string `json:"originallyAvailableAt"`
 	// PlaylistType is a playlist's kind: video, audio or photo.
 	PlaylistType string `json:"playlistType"`
+}
+
+// bound bounds p's texts and identifiers as they are decoded (see
+// maxText).
+func (p *plexItemJSON) bound() {
+	p.RatingKey, p.Type, p.Title, p.PlexGUID = bounded(p.RatingKey), bounded(p.Type), bounded(p.Title), bounded(p.PlexGUID)
+	p.GrandparentRatingKey, p.GrandparentKey, p.GrandparentTitle = bounded(p.GrandparentRatingKey), bounded(p.GrandparentKey),
+		bounded(p.GrandparentTitle)
+	p.OriginallyAvailableAt, p.PlaylistType = bounded(p.OriginallyAvailableAt), bounded(p.PlaylistType)
+	if len(p.Guid) > maxProviderIDs {
+		p.Guid = slices.Clone(p.Guid[:maxProviderIDs])
+	}
+	for i := range p.Guid {
+		p.Guid[i].ID = bounded(p.Guid[i].ID)
+	}
+}
+
+// size is about the memory p takes once decoded, with the title an import
+// makes of it (see itemJSON.size).
+func (p plexItemJSON) size() int64 {
+	n := heldSize + refSize + len(p.RatingKey) + len(p.Type) + len(p.Title) + len(p.PlexGUID) + len(p.GrandparentRatingKey) +
+		len(p.GrandparentKey) + len(p.GrandparentTitle) + len(p.OriginallyAvailableAt) + len(p.PlaylistType)
+	for _, guid := range p.Guid {
+		n += 32 + len(guid.ID)
+	}
+	return int64(n)
 }
 
 // show is the rating key of an episode's show.
@@ -254,6 +281,10 @@ func (c *client) plexList(ctx context.Context, path string, query url.Values, fo
 		}
 		items := list.MediaContainer.Metadata
 		for _, item := range items {
+			item.bound()
+			if err := c.budget.take(item.size()); err != nil {
+				return err
+			}
 			found(item)
 		}
 		start += len(items)
@@ -360,17 +391,26 @@ func (c *client) plexWatched(ctx context.Context, user string, own, ratings bool
 		rated(item, p.UserRating)
 	}
 	if own {
-		for _, key := range lib.movieOrder {
+		for turn, key := range lib.movieOrder {
+			if !stillOn(ctx, turn) {
+				return h, ctx.Err()
+			}
 			add(lib.movies[key])
 		}
 		// A show's rating is the series'; a season's has no title in
 		// Polyfin to go to.
-		for _, key := range lib.showOrder {
+		for turn, key := range lib.showOrder {
+			if !stillOn(ctx, turn) {
+				return h, ctx.Err()
+			}
 			show := lib.shows[key]
 			rated(itemJSON{ID: show.RatingKey, Name: show.Title, Type: "Series", ProductionYear: show.Year, ProviderIDs: show.providers()},
 				show.UserRating)
 		}
-		for _, p := range lib.episodes {
+		for turn, p := range lib.episodes {
+			if !stillOn(ctx, turn) {
+				return h, ctx.Err()
+			}
 			h.source.listed++
 			add(p)
 		}
@@ -410,7 +450,10 @@ func (c *client) plexWatched(ctx context.Context, user string, own, ratings bool
 	if err != nil {
 		return h, err
 	}
-	for _, key := range order {
+	for turn, key := range order {
+		if !stillOn(ctx, turn) {
+			return h, ctx.Err()
+		}
 		p := plays[key]
 		item := lib.item(*p, series)
 		item.UserData.Played, item.UserData.PlayCount, item.UserData.LastPlayedDate = true, p.ViewCount, plexDate(p.LastViewedAt)

@@ -21,6 +21,18 @@ import (
 // batch is how many items an import resolves and writes at a time.
 const batch = 500
 
+// maxSourceEpisodes bounds the episodes an import reads of one series of
+// the server, which place each episode read among the addon's (see
+// library.SourceEpisodes): no series has that many.
+const maxSourceEpisodes = 30000
+
+// stillOn reports, every thousandth turn of a loop over what an import
+// read, whether the import still runs: stopped, or out of its time, it
+// works on no more.
+func stillOn(ctx context.Context, turn int) bool {
+	return turn%1000 != 0 || ctx.Err() == nil
+}
+
 // maxEpisodesPerFile bounds the episodes one file holding several counts
 // for, against a numbering gone wrong.
 const maxEpisodesPerFile = 10
@@ -141,7 +153,8 @@ type plexSource struct {
 // user imports the watch data of the i-th user, and returns the problem
 // that stops the import, if any: a user whose data the server does not let
 // the key read fails alone. Once read, the data is saved even if the
-// import is stopped meanwhile; stopped while reading, nothing is.
+// import is stopped meanwhile; stopped while reading, nothing is. A
+// user's own import out of its time, or of its memory, saves what it read.
 func (r *run) user(ctx context.Context, i int) string {
 	jellyfinID := r.status.Users[i].JellyfinID
 	c := r.client
@@ -150,7 +163,9 @@ func (r *run) user(ctx context.Context, i int) string {
 	}
 	r.update(i, func(u *UserStatus) { u.State = UserReading })
 	h, err := r.read(ctx, i, c, jellyfinID)
-	if ctx.Err() != nil {
+	// Out of its time, a user's own import saves what it read, as one the
+	// server failed does (see readProblem).
+	if ctx.Err() != nil && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		r.update(i, func(u *UserStatus) { u.State, u.Read = UserWaiting, 0 })
 		return ""
 	}
@@ -165,7 +180,9 @@ func (r *run) user(ctx context.Context, i int) string {
 		u.State = UserSaving
 		u.Sections, u.Listed, u.History = h.source.sections, h.source.listed, h.source.rows
 	})
-	if err := r.merge(context.WithoutCancel(ctx), i, h, problem == ""); err != nil {
+	if err := r.merge(ctx, i, h); errors.Is(err, context.DeadlineExceeded) {
+		problem = ProblemTooLong
+	} else if err != nil {
 		r.s.logger.Warn("A Jellyfin user's watch data could not be saved", "error", err)
 		problem = ProblemInternal
 	}
@@ -248,6 +265,10 @@ func readProblem(err error) string {
 		return ProblemForbidden
 	case errors.Is(err, ErrNotJellyfin):
 		return ProblemNotJellyfin
+	case errors.Is(err, errTooLarge):
+		return ProblemTooLarge
+	case errors.Is(err, context.DeadlineExceeded):
+		return ProblemTooLong
 	}
 	return ProblemUnreachable
 }
@@ -341,21 +362,38 @@ func (r *run) read(ctx context.Context, i int, c *client, user string) (history,
 		}
 		source := &library.SourceEpisodes{OtherOrder: otherOrder(series.DisplayOrder)}
 		r.sources[id] = source
-		err := c.episodesOf(ctx, user, id, func(item itemJSON) { source.Episodes = append(source.Episodes, heldEpisodes(item)...) })
+		err := c.episodesOf(ctx, user, id, func(item itemJSON) {
+			if len(source.Episodes) < maxSourceEpisodes {
+				source.Episodes = append(source.Episodes, heldEpisodes(item)...)
+			}
+		})
 		if err != nil {
 			return h, err
 		}
 	}
 	// The episodes read are held too, when the series' list left them out.
+	numbers := map[*library.SourceEpisodes]map[[2]int]bool{}
 	for _, items := range all {
-		for _, item := range items {
-			if source := r.sources[item.SeriesID]; source != nil && item.Type == "Episode" {
-				for _, e := range heldEpisodes(item) {
-					if !slices.ContainsFunc(source.Episodes, func(held library.SourceEpisode) bool {
-						return held.Season == e.Season && held.Number == e.Number
-					}) {
-						source.Episodes = append(source.Episodes, e)
-					}
+		for turn, item := range items {
+			if !stillOn(ctx, turn) {
+				return h, ctx.Err()
+			}
+			source := r.sources[item.SeriesID]
+			if source == nil || item.Type != "Episode" {
+				continue
+			}
+			held := numbers[source]
+			if held == nil {
+				held = make(map[[2]int]bool, len(source.Episodes))
+				for _, e := range source.Episodes {
+					held[[2]int{e.Season, e.Number}] = true
+				}
+				numbers[source] = held
+			}
+			for _, e := range heldEpisodes(item) {
+				if key := [2]int{e.Season, e.Number}; !held[key] && len(source.Episodes) < maxSourceEpisodes {
+					held[key] = true
+					source.Episodes = append(source.Episodes, e)
 				}
 			}
 		}
@@ -777,10 +815,22 @@ type point struct {
 // Watchlist, and the collections and playlists with the titles found. A
 // title linked by hand in the user's list of the server's kind is found
 // as its link names it. The titles it did not find are counted, and kept
-// in that list with what it would have brought of them, whole telling the
-// user's data was read whole (see importlinks.Store.Save); it counts those
-// it found, and what of theirs Polyfin already had.
-func (r *run) merge(ctx context.Context, i int, h history, whole bool) error {
+// in that list with what it would have brought of them, in place of those
+// the import before kept, whether it read the user's data whole or not
+// (see importlinks.Store.Save); it counts those it found, and what of
+// theirs Polyfin already had.
+//
+// It saves all it finds even once the import is stopped. A user's own
+// import finds titles for ownMatch at most: past it, those left are kept
+// as not found, and it returns context.DeadlineExceeded once all is saved.
+func (r *run) merge(ctx context.Context, i int, h history) error {
+	ctx = context.WithoutCancel(ctx)
+	match := ctx
+	if r.status.Own {
+		var cancel context.CancelFunc
+		match, cancel = context.WithTimeout(ctx, r.s.timing.ownMatch)
+		defer cancel()
+	}
 	user := r.status.Users[i].User
 	var linked importlinks.Linked
 	if r.s.links != nil {
@@ -827,8 +877,16 @@ func (r *run) merge(ctx context.Context, i int, h history, whole bool) error {
 	}
 	targets := make([][]library.TitleTarget, 0, len(refs))
 	unplaced := make([]bool, 0, len(refs))
+	outOfTime := false
 	for start := 0; start < len(refs); start += batch {
-		found, notPlaced, err := r.s.titles.ResolveFromSource(ctx, refs[start:min(start+batch, len(refs))])
+		found, notPlaced, err := r.s.titles.ResolveFromSource(match, refs[start:min(start+batch, len(refs))])
+		if match.Err() != nil {
+			// Out of time: the refs left find nothing.
+			targets = append(targets, make([][]library.TitleTarget, len(refs)-start)...)
+			unplaced = append(unplaced, make([]bool, len(refs)-start)...)
+			outOfTime = true
+			break
+		}
 		if err != nil {
 			return err
 		}
@@ -974,7 +1032,7 @@ func (r *run) merge(ctx context.Context, i int, h history, whole bool) error {
 		u.Matched, u.Undated = matched, undated
 	})
 	if r.s.links != nil {
-		if err := r.s.links.Save(ctx, user, string(r.status.Kind), r.unfound(h, noMatch, reasons), whole); err != nil {
+		if err := r.s.links.Save(ctx, user, string(r.status.Kind), r.unfound(h, noMatch, reasons), true); err != nil {
 			return err
 		}
 	}
@@ -1037,7 +1095,13 @@ func (r *run) merge(ctx context.Context, i int, h history, whole bool) error {
 		}
 		r.update(i, func(u *UserStatus) { u.Watchlist += added })
 	}
-	return r.saveLists(ctx, i, user, h, collectionItems, playlistItems)
+	if err := r.saveLists(ctx, i, user, h, collectionItems, playlistItems); err != nil {
+		return err
+	}
+	if outOfTime {
+		return context.DeadlineExceeded
+	}
+	return nil
 }
 
 // entries are the entries of lists, one list after the other.

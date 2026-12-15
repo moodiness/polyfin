@@ -514,6 +514,10 @@ const users = {
           `The server stopped answering like ${server} during the import. What was imported is kept.`,
         internal: () =>
           'Polyfin ran into an error during the import: the server log tells more. What was imported is kept.',
+        import_too_large: () =>
+          'The import read more than the memory one import of a user’s own watch history may take, set under Settings › Security: it stopped there. What it read is kept.',
+        import_too_long: () =>
+          'The import took longer than the two hours an import of a user’s own watch history may take: it stopped there. What it read is kept.',
         jellyfin_user_forbidden: () =>
           'The server does not let this key read this user’s data. Import it with an API key from the server’s dashboard, or with the user’s own key.',
       },

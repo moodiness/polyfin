@@ -677,6 +677,9 @@ type settingsJSON struct {
 	// ServerNames lists the other host names the server answers to, such
 	// as media.example.org or *.ts.net; 400 invalid_server_names.
 	ServerNames *[]string `json:"serverNames"`
+	// ImportMemoryMiB, 0 for a share of the server's memory, or 64 to
+	// 65536; 400 invalid_import_memory.
+	ImportMemoryMiB *int `json:"importMemoryMiB"`
 	// The HTTPS settings keep their current values when a PUT leaves them
 	// out. httpsMode is "off", "files" or "letsencrypt"; acmeChallenge
 	// "http-01" or "tls-alpn-01".
@@ -1112,6 +1115,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		ActivityLogDays:       &settings.ActivityLogDays,
 		KnownProxies:          new(accounts.FormatKnownProxies(settings.KnownProxies, settings.KnownProxyNames)),
 		ServerNames:           &settings.ServerNames,
+		ImportMemoryMiB:       &settings.ImportMemoryMiB,
 		HTTPSMode:             &settings.HTTPSMode,
 		HTTPSPort:             &settings.HTTPSPort,
 		HTTPSRedirect:         &settings.HTTPSRedirect,
@@ -2087,6 +2091,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		KnownProxies:          knownProxies,
 		KnownProxyNames:       knownProxyNames,
 		ServerNames:           valueOr(body.ServerNames, current.ServerNames),
+		ImportMemoryMiB:       valueOr(body.ImportMemoryMiB, current.ImportMemoryMiB),
 		HTTPSMode:             valueOr(body.HTTPSMode, current.HTTPSMode),
 		HTTPSPort:             valueOr(body.HTTPSPort, current.HTTPSPort),
 		HTTPSRedirect:         valueOr(body.HTTPSRedirect, current.HTTPSRedirect),

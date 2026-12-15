@@ -525,6 +525,10 @@ const users: typeof en = {
           `Le serveur a cessé de répondre comme ${server} pendant l’importation. Ce qui a été importé est gardé.`,
         internal: () =>
           'Polyfin a rencontré une erreur pendant l’importation\u202f: le journal du serveur donne le détail. Ce qui a été importé est gardé.',
+        import_too_large: () =>
+          'L’import a lu plus que la mémoire qu’un import de son propre historique peut prendre, réglée dans Paramètres › Sécurité\u202f: il s’est arrêté là. Ce qu’il a lu est conservé.',
+        import_too_long: () =>
+          'L’import a duré plus que les deux heures qu’un import de son propre historique peut prendre\u202f: il s’est arrêté là. Ce qu’il a lu est conservé.',
         jellyfin_user_forbidden: () =>
           'Le serveur ne laisse pas cette clé lire les données de cet utilisateur. Importez-les avec une clé d’API du tableau de bord du serveur, ou avec sa propre clé.',
       },

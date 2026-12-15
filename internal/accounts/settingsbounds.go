@@ -365,6 +365,7 @@ func SettingsBounds() map[string]SettingBounds {
 		"activityLogDays":    between(0, MaxActivityLogDays, d.ActivityLogDays),
 		"knownProxies":       between(0, MaxKnownProxies, d.KnownProxies),
 		"serverNames":        between(0, MaxServerNames, d.ServerNames),
+		"importMemoryMiB":    orZero(MinImportMemoryMiB, MaxImportMemoryMiB, d.ImportMemoryMiB),
 		"httpsMode":          choice(d.HTTPSMode, anys(HTTPSModes)),
 		"httpsPort":          between(1, 65535, d.HTTPSPort),
 		"httpsRedirect":      is(d.HTTPSRedirect),

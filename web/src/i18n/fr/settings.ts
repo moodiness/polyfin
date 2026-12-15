@@ -1116,6 +1116,9 @@ const settings: typeof en = {
       'Les utilisateurs peuvent importer leur historique depuis un autre serveur ou une appli',
     serverImportsHelp:
       'Sous Mon compte, chaque utilisateur peut importer ses films et épisodes vus, ses points de reprise et ses favoris depuis un serveur Jellyfin, Emby ou Plex, ou depuis son compte Stremio ou Nuvio, en s’y connectant avec ses propres identifiants, et ses films vus depuis un export Letterboxd. Sinon, ces sections sont masquées. Un administrateur peut toujours importer pour un utilisateur, sous Utilisateurs.',
+    importMemoryMiB: 'Mémoire pour un import de son propre historique (Mio)',
+    importMemoryMiBHelp: (r: RangeText) =>
+      `Ce qu’un import de son propre historique depuis un serveur Jellyfin, Emby ou Plex lit peut prendre autant de mémoire\u202f: au-delà, l’import s’arrête et garde ce qu’il a lu. 0 prend un huitième de la mémoire du serveur, entre 256 Mio et 2 Gio. 0, ou de ${r.min} à ${r.max}.`,
     importEveryMinutes: 'Importer les comptes connectés toutes les',
     importEveryMinutesHelp:
       'Tous les combien Polyfin importe de nouveau les comptes Stremio et Nuvio auxquels les utilisateurs restent connectés, et les historiques qu’ils importent depuis les services de suivi. Un changement s’applique tout de suite\u202f: chaque prochaine importation a lieu ce délai après la dernière. Chaque importation relit tout le compte\u202f: un intervalle court envoie plus de requêtes à ces services et, pour Stremio, dont les conditions interdisent l’extraction automatisée, rend cette zone grise plus marquée. 6 heures par défaut.',

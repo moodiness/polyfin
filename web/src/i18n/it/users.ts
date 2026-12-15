@@ -521,6 +521,10 @@ const users: typeof en = {
           `Durante l’importazione il server ha smesso di rispondere come ${server}. Ciò che è stato importato viene mantenuto.`,
         internal: () =>
           'Polyfin ha riscontrato un errore durante l’importazione: il log del server fornisce più dettagli. Ciò che è stato importato viene mantenuto.',
+        import_too_large: () =>
+          'L’importazione ha letto più della memoria che un’importazione della propria cronologia può occupare, impostata in Impostazioni › Sicurezza: si è fermata lì. Ciò che ha letto viene mantenuto.',
+        import_too_long: () =>
+          'L’importazione è durata più delle due ore che un’importazione della propria cronologia può durare: si è fermata lì. Ciò che ha letto viene mantenuto.',
         jellyfin_user_forbidden: () =>
           'Il server non consente a questa chiave di leggere i dati di questo utente. Importalo con una chiave API del pannello di controllo del server o con la chiave dell’utente stesso.',
       },

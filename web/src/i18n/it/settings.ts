@@ -1114,6 +1114,9 @@ const settings: typeof en = {
       'Gli utenti possono importare la cronologia di visione da un altro server o applicazione',
     serverImportsHelp:
       'In Il mio account, ogni utente può importare i film e gli episodi visti, i punti di ripresa e i preferiti da un server Jellyfin, Emby o Plex, o dal proprio account Stremio o Nuvio, accedendovi con le proprie credenziali, e i film visti da un’esportazione di Letterboxd. Se disattivato, queste sezioni sono nascoste. Un amministratore può comunque importare per conto di un utente, in Utenti.',
+    importMemoryMiB: 'Memoria per un’importazione della propria cronologia (MiB)',
+    importMemoryMiBHelp: (r: RangeText) =>
+      `Ciò che legge un’importazione della propria cronologia da un server Jellyfin, Emby o Plex può occupare questa memoria: oltre, l’importazione si ferma e conserva ciò che ha letto. 0 prende un ottavo della memoria del server, tra 256 MiB e 2 GiB. 0, oppure da ${r.min} a ${r.max}.`,
     importEveryMinutes: 'Importa gli account collegati ogni',
     importEveryMinutesHelp:
       'Ogni quanto Polyfin importa di nuovo gli account Stremio e Nuvio a cui gli utenti restano collegati e le cronologie di visione che importano dai servizi di tracciamento. Una modifica si applica subito: ogni importazione successiva avviene a questa distanza dall’ultima. Ogni importazione rilegge l’intero account, quindi un intervallo breve invia più richieste a quei servizi e, per Stremio, i cui termini vietano l’estrazione automatizzata, rende più marcata quella zona grigia. 6 ore per impostazione predefinita.',

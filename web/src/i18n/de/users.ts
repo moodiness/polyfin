@@ -520,6 +520,10 @@ const users: typeof en = {
           `Der Server hat während des Imports aufgehört, wie ${server} zu antworten. Was bereits importiert wurde, bleibt erhalten.`,
         internal: () =>
           'Bei Polyfin ist während des Imports ein Fehler aufgetreten: Details stehen im Serverprotokoll. Was bereits importiert wurde, bleibt erhalten.',
+        import_too_large: () =>
+          'Der Import hat mehr gelesen, als ein Import des eigenen Verlaufs an Speicher belegen darf (Einstellungen › Sicherheit): Er hat dort aufgehört. Was er gelesen hat, bleibt erhalten.',
+        import_too_long: () =>
+          'Der Import hat länger gedauert als die zwei Stunden, die ein Import des eigenen Verlaufs dauern darf: Er hat dort aufgehört. Was er gelesen hat, bleibt erhalten.',
         jellyfin_user_forbidden: () =>
           'Der Server erlaubt diesem Schlüssel nicht, die Daten dieses Benutzers zu lesen. Importiere sie mit einem API-Schlüssel aus der Übersicht des Servers oder mit dem eigenen Schlüssel des Benutzers.',
       },

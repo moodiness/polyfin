@@ -320,6 +320,11 @@ func (s *Service) resolve(ctx context.Context, refs []TitleRef) ([][]TitleTarget
 				key := sourceKey{series, ref.Source}
 				p, placed := placements[key]
 				if !placed {
+					// Placing a long series' episodes takes a while: an
+					// import out of its time places no more.
+					if err := ctx.Err(); err != nil {
+						return nil, nil, nil, err
+					}
 					p = placeSource(lists[series].episodes, ref.Source)
 					placements[key] = p
 				}

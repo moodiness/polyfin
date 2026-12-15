@@ -1083,6 +1083,9 @@ const settings = {
     serverImports: 'Users may import their watch history from another server or app',
     serverImportsHelp:
       'Under My account, each user can import their played movies and episodes, resume points and favorites from a Jellyfin, Emby or Plex server, or from their Stremio or Nuvio account, signing in there as themselves, and their watched movies from a Letterboxd export. When off, those sections are hidden. An administrator can still import for a user, under Users.',
+    importMemoryMiB: 'Memory for one import of a user’s own watch history (MiB)',
+    importMemoryMiBHelp: (r: RangeText) =>
+      `What an import of a user’s own watch history from a Jellyfin, Emby or Plex server reads may take this much memory: past it, the import stops and keeps what it read. 0 takes an eighth of the server’s memory, between 256 MiB and 2 GiB. 0, or from ${r.min} to ${r.max}.`,
     importEveryMinutes: 'Import connected accounts every',
     importEveryMinutesHelp:
       'How often Polyfin imports again the Stremio and Nuvio accounts users stay connected to, and the watch histories they import from tracking services. A change applies at once: each next import comes this long after the last one. Each import reads the whole account again, so a short interval sends more requests to those services, and, for Stremio, whose terms forbid automated extraction, makes that grey area more pronounced. 6 hours by default.',

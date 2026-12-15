@@ -515,6 +515,10 @@ const users: typeof en = {
           `O servidor deixou de responder como ${server} durante a importação. O que já foi importado foi mantido.`,
         internal: () =>
           'O Polyfin encontrou um erro durante a importação: o registro do servidor traz mais detalhes. O que já foi importado foi mantido.',
+        import_too_large: () =>
+          'A importação leu mais do que a memória que uma importação do próprio histórico pode ocupar, definida em Configurações › Segurança: ela parou aí. O que ela leu é mantido.',
+        import_too_long: () =>
+          'A importação durou mais que as duas horas que uma importação do próprio histórico pode durar: ela parou aí. O que ela leu é mantido.',
         jellyfin_user_forbidden: () =>
           'O servidor não permite que esta chave leia os dados deste usuário. Importe-os com uma chave da API do painel do servidor ou com a chave do próprio usuário.',
       },

@@ -593,6 +593,11 @@ export type Settings = {
    */
   serverNames: string[]
   /**
+   * The memory, in MiB, that what one import of a user's own watch data reads may take; 0 takes a
+   * share of the server's memory.
+   */
+  importMemoryMiB: number
+  /**
    * How Polyfin serves HTTPS itself, next to HTTP: not at all, with certificate files, or with a
    * certificate it obtains from Let's Encrypt.
    */
@@ -4449,6 +4454,8 @@ type JellyfinImportProblem =
   | 'not_jellyfin'
   | 'internal'
   | 'jellyfin_user_forbidden'
+  | 'import_too_large'
+  | 'import_too_long'
 
 /** How the import of one Jellyfin user's watch data goes. */
 export type JellyfinUserImport = {

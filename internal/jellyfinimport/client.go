@@ -11,9 +11,11 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/moodiness/polyfin/internal/redirect"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -97,6 +99,9 @@ type client struct {
 	last    time.Time
 	// plex is what was read of a Plex server's libraries, once.
 	plex *plexLibrary
+	// budget is the memory what a user's own import reads may take, nil
+	// for an administrator's import of the server's users.
+	budget *budget
 }
 
 // get reads path, with query, into into.
@@ -559,6 +564,94 @@ type pageJSON struct {
 	TotalRecordCount int
 }
 
+// maxText bounds each text an import keeps of an item, and maxProviderIDs
+// the identifiers it keeps of one: what an answer gives past them is
+// dropped as it is decoded, before anything works on it.
+const (
+	maxText        = 4 << 10
+	maxProviderIDs = 16
+)
+
+// bounded is text cut to maxText bytes at most, at the start of a
+// character.
+func bounded(text string) string {
+	if len(text) <= maxText {
+		return text
+	}
+	cut := maxText
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return strings.Clone(text[:cut])
+}
+
+// boundedIDs is providers bounded as maxText and maxProviderIDs tell: the
+// identifiers kept are those whose names sort first, nil for none.
+func boundedIDs(providers map[string]string) map[string]string {
+	if len(providers) == 0 {
+		return nil
+	}
+	names := slices.Sorted(maps.Keys(providers))
+	kept := make(map[string]string, min(len(names), maxProviderIDs))
+	for _, name := range names[:min(len(names), maxProviderIDs)] {
+		kept[bounded(name)] = bounded(providers[name])
+	}
+	return kept
+}
+
+// bound bounds item's texts and identifiers as they are decoded (see
+// maxText).
+func (item *itemJSON) bound() {
+	item.ID, item.Name, item.Type, item.SeriesID, item.SeriesName = bounded(item.ID), bounded(item.Name), bounded(item.Type),
+		bounded(item.SeriesID), bounded(item.SeriesName)
+	item.PremiereDate, item.DisplayOrder, item.MediaType = bounded(item.PremiereDate), bounded(item.DisplayOrder), bounded(item.MediaType)
+	item.UserData.LastPlayedDate = bounded(item.UserData.LastPlayedDate)
+	item.ProviderIDs = boundedIDs(item.ProviderIDs)
+}
+
+// heldSize is about the memory an item read takes once decoded, and
+// refSize what each title an import makes of it takes, up to its entry in
+// the list of titles not found (see run.refs and run.unfound).
+const (
+	heldSize = 512
+	refSize  = 1 << 10
+)
+
+// size is about the memory item takes, with the titles made of it: one,
+// or one of each episode a file holding several holds.
+func (item itemJSON) size() int64 {
+	n := heldSize + len(item.ID) + len(item.Name) + len(item.Type) + len(item.SeriesID) + len(item.SeriesName) + len(item.PremiereDate) +
+		len(item.DisplayOrder) + len(item.MediaType) + len(item.UserData.LastPlayedDate)
+	for name, id := range item.ProviderIDs {
+		n += 64 + len(name) + len(id)
+	}
+	return int64(n + refSize*max(len(episodeNumbers(item)), 1))
+}
+
+// errTooLarge stops an import whose reads took the memory it may take
+// (see budget).
+var errTooLarge = errors.New("the import read more than its memory allows")
+
+// budget counts the memory what an import of a user's own watch data
+// reads takes, as decoded (see itemJSON.size), against what it may take
+// (see accounts.Settings.ImportMemory): past it, the import reads no
+// further. A nil budget counts nothing.
+type budget struct {
+	left int64
+}
+
+// take counts n more bytes, and fails with errTooLarge once they are more
+// than the budget left.
+func (b *budget) take(n int64) error {
+	if b == nil {
+		return nil
+	}
+	if b.left -= n; b.left < 0 {
+		return errTooLarge
+	}
+	return nil
+}
+
 // items reads, page by page, the items of user that types and filter
 // select, handing each to found; an empty filter selects every item of
 // types. Emby leaves the play count and the date last played out of a
@@ -596,6 +689,10 @@ func (c *client) pages(ctx context.Context, path string, query url.Values, found
 			return err
 		}
 		for _, item := range list.Items {
+			item.bound()
+			if err := c.budget.take(item.size()); err != nil {
+				return err
+			}
 			found(item)
 		}
 		start += len(list.Items)
@@ -653,6 +750,10 @@ func (c *client) providers(ctx context.Context, user string, ids []string) (map[
 			return nil, err
 		}
 		for _, item := range page.Items {
+			item.bound()
+			if err := c.budget.take(item.size()); err != nil {
+				return nil, err
+			}
 			result[item.ID] = item
 		}
 	}

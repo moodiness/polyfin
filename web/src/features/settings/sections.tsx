@@ -1329,6 +1329,19 @@ function Security({ form, update, error, number, range, saved, minMax }: Section
         saved={saved.importEveryMinutes}
       />
       <SettingRow
+        kind="number"
+        anchor="import-memory"
+        label={s.importMemoryMiB}
+        help={s.importMemoryMiBHelp(range('importMemoryMiB'))}
+        error={error('import-memory')}
+        {...minMax('importMemoryMiB')}
+        step={1}
+        {...number('import-memory', form.importMemoryMiB, (value) =>
+          update({ importMemoryMiB: Math.trunc(value) }),
+        )}
+        saved={saved.importMemoryMiB}
+      />
+      <SettingRow
         kind="switch"
         anchor="share-links"
         label={s.shareLinks}

@@ -1106,6 +1106,9 @@ const settings: typeof en = {
       'Los usuarios pueden importar su historial de reproducción desde otro servidor o aplicación',
     serverImportsHelp:
       'En Mi cuenta, cada usuario puede importar sus películas y episodios vistos, puntos de reanudación y favoritos desde un servidor Jellyfin, Emby o Plex, o desde su cuenta de Stremio o Nuvio, iniciando sesión allí con sus propias credenciales, y sus películas vistas desde una exportación de Letterboxd. Si se desactiva, esas secciones se ocultan. Un administrador puede seguir importando para un usuario, en Usuarios.',
+    importMemoryMiB: 'Memoria para una importación del propio historial (MiB)',
+    importMemoryMiBHelp: (r: RangeText) =>
+      `Lo que lee una importación del propio historial desde un servidor Jellyfin, Emby o Plex puede ocupar esta memoria: más allá, la importación se detiene y conserva lo que leyó. 0 toma una octava parte de la memoria del servidor, entre 256 MiB y 2 GiB. 0, o de ${r.min} a ${r.max}.`,
     importEveryMinutes: 'Importar las cuentas conectadas cada',
     importEveryMinutesHelp:
       'Con qué frecuencia Polyfin vuelve a importar las cuentas de Stremio y Nuvio a las que los usuarios siguen conectados, y los historiales de reproducción que importan desde servicios de seguimiento. Un cambio se aplica de inmediato: cada siguiente importación se produce este tiempo después de la anterior. Cada importación vuelve a leer toda la cuenta, así que un intervalo corto envía más solicitudes a esos servicios y, en el caso de Stremio, cuyas condiciones prohíben la extracción automatizada, acentúa esa zona gris. 6 horas de forma predeterminada.',

@@ -50,6 +50,7 @@
 package jellyfinimport
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -191,6 +192,12 @@ type timing struct {
 	retries             int
 	// pageSize is how many items a request reads.
 	pageSize int
+	// ownRead bounds the reading of a user's own import, and ownMatch
+	// the finding of the titles it read: past them, it saves what it has
+	// (see run.user and run.merge). ownMemory, when set, is the memory its
+	// reads may take, in place of the settings' (see budget).
+	ownRead, ownMatch time.Duration
+	ownMemory         int64
 }
 
 var defaultTiming = timing{
@@ -200,6 +207,8 @@ var defaultTiming = timing{
 	maxWait:    time.Minute,
 	retries:    3,
 	pageSize:   200,
+	ownRead:    2 * time.Hour,
+	ownMatch:   30 * time.Minute,
 }
 
 // Service lists the users of Jellyfin, Emby and Plex servers and imports
@@ -331,6 +340,11 @@ const (
 	ProblemNotJellyfin = "not_jellyfin"
 	ProblemInternal    = "internal"
 	ProblemForbidden   = "jellyfin_user_forbidden"
+	// ProblemTooLarge stops a user's own import that read more than the
+	// memory it may take, and ProblemTooLong one that took longer than it
+	// may (see timing.ownRead): each keeps what it read.
+	ProblemTooLarge = "import_too_large"
+	ProblemTooLong  = "import_too_long"
 )
 
 // The reasons a title is not matched: it has no identifier at all, as a
@@ -746,7 +760,16 @@ func (s *Service) newStatus(server Server, by accounts.User, own bool, extras Ex
 // closed.
 func (s *Service) launch(status *Status, own *client, sessions map[string]*client, plex *ownPlex,
 	plexSignOut []string) (*Status, error) {
-	runCtx, stop := context.WithCancel(s.ctx)
+	// A user's own import reads for ownRead at most, what ImportMemory
+	// lets it hold.
+	var runCtx context.Context
+	var stop context.CancelFunc
+	if status.Own {
+		runCtx, stop = context.WithTimeout(s.ctx, s.timing.ownRead)
+		own.budget = &budget{left: cmp.Or(s.timing.ownMemory, s.settings().ImportMemory())}
+	} else {
+		runCtx, stop = context.WithCancel(s.ctx)
+	}
 	s.mu.Lock()
 	if s.ctx.Err() != nil {
 		s.mu.Unlock()

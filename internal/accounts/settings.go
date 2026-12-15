@@ -1853,6 +1853,11 @@ type Settings struct {
 	// entry that starts with "*." stands for every name under the rest.
 	// Empty by default.
 	ServerNames []string
+	// ImportMemoryMiB is the memory, in MiB, that what one import of a
+	// user's own watch data reads may take: past it, the import reads no
+	// further and saves what it read. 0, the default, takes a share of the
+	// server's memory (see ImportMemory).
+	ImportMemoryMiB int
 	// HTTPSMode is how Polyfin serves HTTPS, one of HTTPSModes: off by
 	// default, with the certificate and private key files HTTPSCertificate
 	// and HTTPSPrivateKey name, or with a certificate it obtains from
@@ -2616,6 +2621,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"mdblist_ratings_key, critic_rating_shows, tmdb_key, tmdb_cast_limit, " +
 	"wait_digital_release, " +
 	"personal_addons, server_imports, share_links, login_attempts, inactive_device_days, activity_log_days, known_proxies, known_proxy_names, server_names, " +
+	"import_memory_mib, " +
 	"two_step_administrators, " +
 	"https_mode, https_port, https_redirect, https_certificate, https_private_key, acme_hosts, acme_email, acme_terms, acme_challenge, detailed_log, " +
 	"analysis_timeout, version_attempts, prefer_direct_play, send_to_source, " +
@@ -2680,6 +2686,7 @@ func (settings *Settings) fields() []any {
 		&settings.KnownProxies,
 		&settings.KnownProxyNames,
 		&settings.ServerNames,
+		&settings.ImportMemoryMiB,
 		&settings.TwoStepAdministrators,
 		&settings.HTTPSMode, &settings.HTTPSPort, &settings.HTTPSRedirect, &settings.HTTPSCertificate, &settings.HTTPSPrivateKey,
 		&settings.ACMEHosts, &settings.ACMEEmail, &settings.ACMETerms, &settings.ACMEChallenge, &settings.DetailedLog,
@@ -3049,6 +3056,9 @@ func (s *Store) UpdateSettings(ctx context.Context, settings Settings) (Settings
 	settings.SegmentSourcesOff = off
 	if settings.LoginAttempts != 0 && (settings.LoginAttempts < MinLoginAttempts || settings.LoginAttempts > MaxLoginAttempts) {
 		return Settings{}, ErrInvalidLoginAttempts
+	}
+	if settings.ImportMemoryMiB != 0 && (settings.ImportMemoryMiB < MinImportMemoryMiB || settings.ImportMemoryMiB > MaxImportMemoryMiB) {
+		return Settings{}, ErrInvalidImportMemory
 	}
 	if settings.InactiveDeviceDays < 0 || settings.InactiveDeviceDays > MaxInactiveDeviceDays {
 		return Settings{}, ErrInvalidInactiveDeviceDays

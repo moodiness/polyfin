@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/moodiness/polyfin/internal/cache"
+	"github.com/moodiness/polyfin/internal/memory"
 )
 
 // The memory Polyfin takes in a container with a memory limit, and
@@ -82,6 +83,13 @@ func limitMemory(logger *slog.Logger) {
 	plan := planMemory(fromEnv, debug.SetMemoryLimit(-1), container)
 	if plan.set {
 		debug.SetMemoryLimit(plan.limit)
+	}
+	// The budgets of the work held in memory take their share of the
+	// container's, else of the machine's.
+	if container > 0 {
+		memory.SetTotal(container)
+	} else {
+		memory.SetTotal(memory.Machine())
 	}
 	cache.SetBudgetShare(plan.share)
 	share := strconv.FormatFloat(plan.share, 'g', 3, 64)

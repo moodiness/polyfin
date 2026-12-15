@@ -1226,6 +1226,15 @@ export const settingEntries: readonly SettingEntry[] = [
   },
   {
     section: 'security',
+    anchor: 'import-memory',
+    setting: 'importMemoryMiB',
+    label: (t) => s(t).importMemoryMiB,
+    help: (t, r) => s(t).importMemoryMiBHelp(r('importMemoryMiB')),
+    keywords: ['memory', 'RAM', 'mémoire', 'Jellyfin', 'Emby', 'Plex'],
+    codes: ['invalid_import_memory'],
+  },
+  {
+    section: 'security',
     anchor: 'share-links',
     setting: 'shareLinks',
     label: (t) => s(t).shareLinks,
