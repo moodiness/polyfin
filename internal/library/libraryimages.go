@@ -238,7 +238,7 @@ func (s *Service) LibraryImages(ctx context.Context, scope addons.Scope, confine
 	for _, addon := range list {
 		byID[addon.ID] = addon
 		if addon.Enabled {
-			v.addons = append(v.addons, installed{addon: addon, confined: addon.Confined(confined), shared: scope.Owner == nil})
+			v.addons = append(v.addons, installed{addon: addon, confined: addon.Confined(confined), shared: scope.Owner == nil, owner: ownerOf(scope)})
 		}
 	}
 	// The libraries' names, as apps list them.
@@ -272,7 +272,8 @@ func (s *Service) LibraryImages(ctx context.Context, scope addons.Scope, confine
 		if !ok || !addon.Enabled {
 			continue
 		}
-		l := library{item: Item{ID: id, Kind: KindLibrary, Name: names[i]}, serverName: names[i], addon: installed{addon: addon, confined: addon.Confined(confined), shared: scope.Owner == nil},
+		l := library{item: Item{ID: id, Kind: KindLibrary, Name: names[i]}, serverName: names[i], addon: installed{addon: addon,
+			confined: addon.Confined(confined), shared: scope.Owner == nil, owner: ownerOf(scope)},
 			catalog: c.Catalog, genre: c.Genre, maxItems: c.MaxItems, image: c.Image}
 		group.Go(func() error {
 			var image string

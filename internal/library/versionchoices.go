@@ -37,6 +37,12 @@ type VersionPin struct {
 	At time.Time
 }
 
+// Pins reports whether p pins v: the file p pinned, as the server's
+// addons list it or as a user's own addon does (see ownVersionID).
+func (p VersionPin) Pins(v Version) bool {
+	return v.fileID() == p.Version
+}
+
 // VersionBlock is a file an administrator blocked, for the title Item
 // names, or for every title when Item is zero; Name, Filename and Size
 // tell it as it was listed, and Reason why it was blocked.
@@ -235,7 +241,7 @@ func (s *Service) PinVersion(ctx context.Context, by accounts.ID, version Versio
 			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			ON CONFLICT (item_id) DO UPDATE SET version_id = excluded.version_id, name = excluded.name, file_name = excluded.file_name,
 				size = excluded.size, pinned_by = excluded.pinned_by, pinned_at = excluded.pinned_at`,
-			version.Item, version.ID, clipBytes(version.Name, maxChoiceText), clipBytes(version.Filename, maxChoiceText), max(version.Size, 0),
+			version.Item, version.fileID(), clipBytes(version.Name, maxChoiceText), clipBytes(version.Filename, maxChoiceText), max(version.Size, 0),
 			by, s.now())
 		return err
 	})

@@ -104,6 +104,9 @@ type Version struct {
 	// identity is the file the version is (see streamIdentity), which
 	// administrators' blocks name (see fileKey).
 	identity string
+	// owner is the user whose own addon lists the file, whose version it
+	// is alone (see ownVersionID); zero for the server's.
+	owner accounts.ID
 }
 
 // RequestHeaders are the headers Polyfin's own requests for the stream
@@ -665,6 +668,28 @@ const (
 // stream with nothing to play, and what became of it (see StepVersion).
 func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stremio.Stream, torrents bool, choices choiceSet,
 	note func(source int, stream stremio.Stream, version Version, step string)) []Version {
+	// A file one of the user's own addons lists is the user's: each of its
+	// links, the server's addons' too, is a version under the user's
+	// identifier (see ownVersionID).
+	owned := map[string]accounts.ID{}
+	if t.embeddedBy != nil && t.embeddedBy.owner != (accounts.ID{}) {
+		for _, stream := range t.embedded {
+			owned[streamIdentity(stream)] = t.embeddedBy.owner
+		}
+	}
+	for i, streams := range lists {
+		if owner := serving[i].owner; owner != (accounts.ID{}) {
+			for _, stream := range streams {
+				owned[streamIdentity(stream)] = owner
+			}
+		}
+	}
+	ownedBy := func(version Version) Version {
+		if owner, ok := owned[version.identity]; ok {
+			version.ID, version.owner = ownVersionID(version.Item, owner, version.identity), owner
+		}
+		return version
+	}
 	var versions []Version
 	seen, remembered := map[accounts.ID]bool{}, map[accounts.ID]bool{}
 	// kept are the versions remembered, and listed where each is among
@@ -718,7 +743,7 @@ func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stre
 			note(-1, stream, Version{}, StepNothing)
 			continue
 		}
-		version := embeddedVersion(t, stream)
+		version := ownedBy(embeddedVersion(t, stream))
 		note(-1, stream, version, add(version))
 	}
 	for i, streams := range lists {
@@ -727,7 +752,7 @@ func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stre
 				note(i, stream, Version{}, StepNothing)
 				continue
 			}
-			version := newVersion(t, serving[i], stream)
+			version := ownedBy(newVersion(t, serving[i], stream))
 			note(i, stream, version, add(version))
 		}
 	}
@@ -760,10 +785,12 @@ func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stre
 // reaches the versions their own sources list (see listedFor): one
 // remembered from another user's sources lists the item again as the
 // user, and a file none of their sources lists is ErrNotFound, as a
-// version that does not exist. A file an administrator blocked is
-// ErrNotFound.
+// version that does not exist. A version of a file another user's own
+// addon lists (see ownVersionID) is ErrNotFound too, whatever links it
+// holds. A file an administrator blocked is ErrNotFound.
 func (s *Service) Version(ctx context.Context, user accounts.User, item, id accounts.ID) (Version, error) {
 	if version, ok := s.versions.Get(id); ok && version.Item == item && version.fresh(s.now()) &&
+		(version.owner == (accounts.ID{}) || version.owner == user.ID) &&
 		(version.Torrent == nil || s.settings().TorrentsAllowed(user)) {
 		if _, blocked := s.versionChoices(ctx).blocked(version); blocked {
 			return Version{}, ErrNotFound
@@ -915,17 +942,18 @@ func (s *Service) renewedFromAnswer(t target, entry installed, key streamKey, ol
 }
 
 // renewed finds the version old among streams, and remembers it with the
-// link they give. It keeps what old's labels told, and the movie a
+// link they give. It keeps old's identifier, a user's for a file their own
+// addons list (see ownVersionID), what old's labels told, and the movie a
 // torrent's file was listed for, read knowing the title's name, which a
 // renewal does not load.
 func (s *Service) renewed(t target, entry installed, streams []stremio.Stream, old Version) (Version, bool) {
 	for _, stream := range streams {
 		// The stream's identity tells it before its labels are read.
-		if !listable(stream) && !tunerChannel(entry, stream) || versionID(t.item, streamIdentity(stream)) != old.ID {
+		if !listable(stream) && !tunerChannel(entry, stream) || streamIdentity(stream) != old.identity {
 			continue
 		}
 		version := newVersion(t, streamSource{entry, t.metaType, t.id}, stream)
-		version.Labels = old.Labels
+		version.ID, version.owner, version.Labels = old.ID, old.owner, old.Labels
 		if version.Torrent != nil && old.Torrent != nil {
 			version.Torrent.Title, version.Torrent.Year = old.Torrent.Title, old.Torrent.Year
 		}
@@ -1357,6 +1385,27 @@ func (s *Service) fetchStreams(ctx context.Context, entry installed, contentType
 // streamIdentity).
 func versionID(item accounts.ID, identity string) accounts.ID {
 	return itemID("version|" + item.String() + "|" + identity)
+}
+
+// ownVersionID identifies, in the listings of owner, the versions of a
+// file one of owner's own addons lists, whichever addon gives each link
+// (see buildVersions). What is learned of a version through its links, the
+// source cache's blocks, its analysis, keyframes and subtitles, all kept
+// by its identifier, is then owner's alone: an addon of owner's that gives
+// another file under the name and size a server's addon lists reaches
+// nothing another user plays, and reads nothing they cached.
+func ownVersionID(item, owner accounts.ID, identity string) accounts.ID {
+	return itemID("own version|" + item.String() + "|" + owner.String() + "|" + identity)
+}
+
+// fileID is the identifier of the file v is among the server's addons
+// (see versionID), whichever user's listing v comes from: v's own when it
+// has no file's identity.
+func (v Version) fileID() accounts.ID {
+	if v.identity == "" {
+		return v.ID
+	}
+	return versionID(v.Item, v.identity)
 }
 
 // streamIdentity is the file a stream is, the same in every answer of its

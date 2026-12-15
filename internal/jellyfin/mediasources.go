@@ -194,7 +194,7 @@ func (h *Handler) pinnedFirst(ctx context.Context, versions []library.Version) [
 	if !ok {
 		return versions
 	}
-	if i := slices.IndexFunc(versions, func(v library.Version) bool { return v.ID == pin.Version }); i > 0 {
+	if i := slices.IndexFunc(versions, pin.Pins); i > 0 {
 		pinned := versions[i]
 		copy(versions[1:i+1], versions[:i])
 		versions[0] = pinned

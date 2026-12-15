@@ -655,11 +655,22 @@ func (s *Service) keptListLife() time.Duration {
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
 // installed is an addon a user can use, with how to reach it. shared is
-// true for the server's addons, installed by an administrator.
+// true for the server's addons, installed by an administrator; owner is
+// the user whose own addon it is, zero for the server's.
 type installed struct {
 	addon    addons.Addon
 	confined bool
 	shared   bool
+	owner    accounts.ID
+}
+
+// ownerOf is the user whose own addons scope holds, zero for the
+// server's.
+func ownerOf(scope addons.Scope) accounts.ID {
+	if scope.Owner == nil {
+		return accounts.ID{}
+	}
+	return *scope.Owner
 }
 
 // library is a library of a user with its catalog, the genre it is
@@ -885,7 +896,7 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 			case scope.Owner == nil && !addon.UsedBy.Uses(user):
 				v.withheld = append(v.withheld, addon.ID)
 			default:
-				entry := installed{addon: addon, confined: addon.Confined(member), shared: scope.Owner == nil}
+				entry := installed{addon: addon, confined: addon.Confined(member), shared: scope.Owner == nil, owner: ownerOf(scope)}
 				v.addons = append(v.addons, entry)
 				byID[addon.ID] = entry
 			}

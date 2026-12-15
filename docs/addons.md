@@ -132,6 +132,7 @@ Its versions are refused on every path:
 What Polyfin keeps of a listing stays each user's own:
 
 - A version remembered from another user's listing keeps the mirrors that user's sources found, for the users who have them.
+- A file a user's own addon lists has a version of that user's own, whatever its name and size: what Polyfin reads through it never reaches another user's play (see [Which streams become versions](versions.md#which-streams-become-versions), step 5).
 - A library listed in random order is drawn again once who uses its source changes.
 
 Background work uses every server source, such as reading catalogs ahead or warming posters. So do requests made with an API key.

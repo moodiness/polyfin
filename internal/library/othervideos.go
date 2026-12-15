@@ -402,8 +402,9 @@ func (s *Service) renewEmbedded(ctx context.Context, entry installed, old Versio
 		if !listable(stream) {
 			continue
 		}
-		if version := embeddedVersion(t, stream); version.ID == old.ID {
-			version.Labels = old.Labels
+		if version := embeddedVersion(t, stream); version.identity == old.identity {
+			// The version keeps its identifier (see renewed).
+			version.ID, version.owner, version.Labels = old.ID, old.owner, old.Labels
 			s.versions.Put(version.ID, version)
 			return version, nil
 		}

@@ -60,7 +60,7 @@ func (s *Service) catalogChannels(ctx context.Context, c addons.LiveCatalog) ([]
 	settings := s.settings()
 	v := view{deadline: s.now(), lookups: new(atomic.Int32), held: new(atomic.Bool),
 		catalogLimit: settings.CatalogLimit, channelLimit: settings.ChannelLimit, country: settings.RatingCountry}
-	src := source{addon: installed{addon: c.Addon, confined: c.Confined, shared: c.Scope.Owner == nil}, catalog: c.Catalog}
+	src := source{addon: installed{addon: c.Addon, confined: c.Confined, shared: c.Scope.Owner == nil, owner: ownerOf(c.Scope)}, catalog: c.Catalog}
 	metas, complete, err := s.liveChannels(ctx, v, src)
 	if err != nil {
 		return nil, false, err

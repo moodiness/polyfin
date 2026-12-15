@@ -34,7 +34,8 @@ func TestSubtitleFillsMigrationKeepsTheIndexesKeptBefore(t *testing.T) {
 	if _, err := pool.Exec(ctx, "INSERT INTO media_subtitle_index (version_id, located) VALUES ($1, '{2}')", before); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(ctx, pool, migrations); err != nil {
+	// Later migrations read the indexes again (see reread_version_analyses).
+	if err := migrate(ctx, pool, migrations[:at+1]); err != nil {
 		t.Fatal(err)
 	}
 	var located []int32

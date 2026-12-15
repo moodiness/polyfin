@@ -1363,7 +1363,7 @@ func (s *Service) Warm(ctx context.Context) error {
 			if !ok || !l.Enabled || LiveCatalog(l.Catalog.Type) {
 				continue
 			}
-			entry := installed{addon: addon, confined: addon.Confined(scope.member), shared: scope.scope.Owner == nil}
+			entry := installed{addon: addon, confined: addon.Confined(scope.member), shared: scope.scope.Owner == nil, owner: ownerOf(scope.scope)}
 			// The page apps read first: of the library's genre, when it is
 			// narrowed to one.
 			src := source{addon: entry, catalog: l.Catalog, genre: l.Genre}

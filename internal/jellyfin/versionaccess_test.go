@@ -148,8 +148,9 @@ func (a accessSetup) remuxableFile(t *testing.T, version library.Version) {
 
 // A version only one user's own addon lists is theirs alone: another user
 // is refused it on every path, as a version that does not exist, and no
-// byte of it is read for them; the version of a file they share keeps
-// only the mirrors their sources list.
+// byte of it is read for them. So is the owner's version of a file their
+// own addon and the server's both list: the other user's is another, of
+// the server addon's link alone.
 func TestOneUsersOwnAddonVersionsAreRefusedToOthers(t *testing.T) {
 	t.Parallel()
 	a := accessOn(t)
@@ -163,13 +164,20 @@ func TestOneUsersOwnAddonVersionsAreRefusedToOthers(t *testing.T) {
 	if len(shared.Mirrors) != 1 || !strings.HasPrefix(shared.Mirrors[0].URL, a.own.url) {
 		t.Fatalf("the owner's Shared has mirrors %+v, want their own addon's link", shared.Mirrors)
 	}
-	a.remuxableFile(t, private)
-	a.remuxableFile(t, shared)
-
-	if _, err := a.library.Version(t.Context(), a.member, a.movieID, private.ID); !errors.Is(err, library.ErrNotFound) {
-		t.Errorf("the member's Private: %v, want ErrNotFound", err)
+	memberVersions, err := a.library.Versions(t.Context(), a.member, a.movieID)
+	if err != nil || len(memberVersions) != 1 {
+		t.Fatalf("the member's versions: %+v %v", memberVersions, err)
 	}
-	if mine, err := a.library.Version(t.Context(), a.member, a.movieID, shared.ID); err != nil ||
+	theirs := accessVersion(t, memberVersions, "Shared")
+	a.remuxableFile(t, private)
+	a.remuxableFile(t, theirs)
+
+	for name, id := range map[string]accounts.ID{"Private": private.ID, "Shared": shared.ID} {
+		if _, err := a.library.Version(t.Context(), a.member, a.movieID, id); !errors.Is(err, library.ErrNotFound) {
+			t.Errorf("the owner's %s opened by the member: %v, want ErrNotFound", name, err)
+		}
+	}
+	if mine, err := a.library.Version(t.Context(), a.member, a.movieID, theirs.ID); err != nil || theirs.ID == shared.ID ||
 		!strings.HasPrefix(mine.URL, a.server.url) || len(mine.Mirrors) != 0 {
 		t.Errorf("the member's Shared: %s with mirrors %+v, %v; want the server addon's link alone", mine.URL, mine.Mirrors, err)
 	}
@@ -195,12 +203,12 @@ func TestOneUsersOwnAddonVersionsAreRefusedToOthers(t *testing.T) {
 	refused("/Videos/"+a.movie+"/"+private.ID.String()+"/Attachments/0", func(_ int, body string) bool {
 		return !strings.Contains(body, "MediaSource "+private.ID.String()+" not found")
 	})
-	sharedHLS := a.hlsURL(t, "tv", memberToken, shared)
+	sharedHLS := a.hlsURL(t, "tv", memberToken, theirs)
 	if status, _, body := fetchText(t, sharedHLS); status != http.StatusOK {
 		t.Fatalf("the member's own conversion: %d %s", status, body)
 	}
 	// The same URL, made up for Private.
-	privateHLS := a.withGrant(t, strings.ReplaceAll(sharedHLS, shared.ID.String(), private.ID.String()), a.member, private)
+	privateHLS := a.withGrant(t, strings.ReplaceAll(sharedHLS, theirs.ID.String(), private.ID.String()), a.member, private)
 	if status, _, body := fetchText(t, privateHLS); status < 400 {
 		t.Errorf("the member's conversion of Private: %d %.80q", status, body)
 	}
@@ -209,7 +217,7 @@ func TestOneUsersOwnAddonVersionsAreRefusedToOthers(t *testing.T) {
 	}
 
 	// The member plays the file their sources list; the owner plays theirs.
-	if status, body := a.call(http.MethodGet, "/Videos/"+a.movie+"/stream?static=true&MediaSourceId="+shared.ID.String(),
+	if status, body := a.call(http.MethodGet, "/Videos/"+a.movie+"/stream?static=true&MediaSourceId="+theirs.ID.String(),
 		app("tv", memberToken), nil); status >= 300 {
 		t.Errorf("the member's Shared: %d %s", status, body)
 	}
@@ -239,7 +247,8 @@ func (a accessSetup) withGrant(t *testing.T, target string, user accounts.User, 
 // A user who turns the server's sources off gets no version of a server
 // addon, a URL kept from before included; one whose own addon lists the
 // same file gets it from their addon, its mirror, also over HLS after a
-// restart, while another user's listing is the one remembered.
+// restart, while another user's listing is the one remembered. The two
+// users' versions of the file are each their own.
 func TestServerSourcesOffLeaveTheServersVersions(t *testing.T) {
 	t.Parallel()
 	a := accessOn(t)
@@ -250,18 +259,24 @@ func TestServerSourcesOffLeaveTheServersVersions(t *testing.T) {
 		t.Fatalf("the owner's versions: %+v %v", versions, err)
 	}
 	shared := accessVersion(t, versions, "Shared")
+	carolVersions, err := a.library.Versions(t.Context(), carol, a.movieID)
+	if err != nil || len(carolVersions) != 1 {
+		t.Fatalf("Carol's versions: %+v %v", carolVersions, err)
+	}
+	carolShared := accessVersion(t, carolVersions, "Shared")
 	a.remuxableFile(t, shared)
-	carolHLS, ownerHLS := a.hlsURL(t, "laptop", carolToken, shared), a.hlsURL(t, "phone", ownerToken, shared)
+	a.remuxableFile(t, carolShared)
+	carolHLS, ownerHLS := a.hlsURL(t, "laptop", carolToken, carolShared), a.hlsURL(t, "phone", ownerToken, shared)
 	for _, user := range []accounts.User{carol, a.owner} {
 		a.limit(t, user, func(c *accounts.UserChanges) { c.UseSharedAddons = new(false) })
 	}
 	carol, _ = a.store.User(t.Context(), carol.ID)
 	owner, _ := a.store.User(t.Context(), a.owner.ID)
 
-	if _, err := a.library.Version(t.Context(), carol, a.movieID, shared.ID); !errors.Is(err, library.ErrNotFound) {
+	if _, err := a.library.Version(t.Context(), carol, a.movieID, carolShared.ID); !errors.Is(err, library.ErrNotFound) {
 		t.Errorf("Carol's Shared: %v, want ErrNotFound", err)
 	}
-	if status, body := a.call(http.MethodGet, "/Videos/"+a.movie+"/stream?static=true&MediaSourceId="+shared.ID.String(),
+	if status, body := a.call(http.MethodGet, "/Videos/"+a.movie+"/stream?static=true&MediaSourceId="+carolShared.ID.String(),
 		app("laptop", carolToken), nil); status < 300 {
 		t.Errorf("Carol's stream of Shared: %d %.80q", status, body)
 	}

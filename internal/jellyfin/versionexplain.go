@@ -225,7 +225,7 @@ func (h *Handler) ExplainVersions(ctx context.Context, user accounts.User, id ac
 	pin, pinned := h.Library.PinnedVersion(ctx, id)
 	if pinned {
 		explanation.Pin = &PinExplanation{VersionPin: pin,
-			Missing: !slices.ContainsFunc(versions, func(v library.Version) bool { return v.ID == pin.Version })}
+			Missing: !slices.ContainsFunc(versions, pin.Pins)}
 	}
 	explain := func(stream library.StreamExplained) StreamExplanation {
 		explained := StreamExplanation{Name: stream.Name, Filename: stream.Filename, Size: stream.Size, Torrent: stream.Torrent,
@@ -249,7 +249,7 @@ func (h *Handler) ExplainVersions(ctx context.Context, user accounts.User, id ac
 		if e, ok := h.Playback.ErrorFile(stream.Version); ok {
 			explained.ErrorFile = &e
 		}
-		explained.Pinned = pinned && stream.Version.ID == pin.Version && stream.Step == library.StepVersion
+		explained.Pinned = pinned && pin.Pins(stream.Version) && stream.Step == library.StepVersion
 		if stream.Step != library.StepVersion {
 			return explained
 		}
