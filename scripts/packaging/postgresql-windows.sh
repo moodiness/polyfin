@@ -24,7 +24,8 @@
 # Runs on Windows on Arm, in Git Bash, with Visual Studio 2022's ARM64
 # build tools, Python 3, a native Perl (such as Strawberry Perl) and Ninja,
 # as GitHub's windows-11-arm runners have them; Visual Studio is found with
-# vswhere. Every download is checked against its checksum.
+# vswhere. Every download is checked against its checksum. The script ends
+# with a whole build in folder, or fails naming the step it stopped at.
 source "$(dirname "$0")/common.sh"
 
 # Pinned inputs. PostgreSQL's source is postgresql-linux.Dockerfile's.
@@ -46,7 +47,13 @@ patch="$PACKAGING/postgresql-msvc-arm64.patch"
 grep -q "$POSTGRESQL_SHA256" "$PACKAGING/postgresql-linux.Dockerfile" \
 	|| { echo "postgresql-linux.Dockerfile builds another source than $POSTGRESQL_URL" >&2; exit 1; }
 inputs="$(sha256 "$PACKAGING/postgresql-windows.sh") $(sha256 "$patch")"
-if [ -f "$out/build-inputs" ] && [ "$(cat "$out/build-inputs")" = "$inputs" ]; then
+# built reports whether out holds a whole build of these inputs: what
+# windows.sh copies, and the inputs it was built from.
+built() {
+	[ -f "$out/build-inputs" ] && [ "$(< "$out/build-inputs")" = "$inputs" ] && [ -f "$out/bin/postgres.exe" ] \
+		&& [ -d "$out/lib" ] && [ -d "$out/share" ] && [ -d "$out/licenses" ]
+}
+if built; then
 	log "PostgreSQL for Windows arm64 is already built in $out"
 	exit 0
 fi
@@ -54,6 +61,27 @@ if [ "${OS:-}" != Windows_NT ]; then
 	echo "$0 runs on Windows on Arm, in Git Bash" >&2
 	exit 2
 fi
+
+# From here the script ends with a whole build in out, or fails saying
+# so: a step that fails, or a command that ends the script without a
+# word, as one did on a CI runner, fails it all the same, naming the step
+# it was at (see step). The cluster of the build's check is stopped too.
+doing="Starting the build"
+checking=
+finish() {
+	local status=$?
+	if [ -n "$checking" ]; then stop_check; fi
+	if ! built; then
+		echo "$0 stopped with status $status at \"$doing\": PostgreSQL for Windows arm64 is not built in $out" >&2
+		exit $((status == 0 ? 1 : status))
+	fi
+}
+trap finish EXIT
+# step logs what the build does next, which finish names.
+step() {
+	doing="$1"
+	log "$1"
+}
 
 work="$WORK/postgresql-windows-arm64-build"
 rm -rf "$work"
@@ -82,13 +110,14 @@ msvc_environment() {
 	done < <(grep -vxF -f "$work/before-lf.txt" "$work/after.txt")
 }
 if ! command -v cl > /dev/null || [ "${VSCMD_ARG_TGT_ARCH:-}" != arm64 ]; then
+	step "Loading Visual Studio's ARM64 environment"
 	msvc_environment
 fi
 if ! command -v cl > /dev/null || [ "${VSCMD_ARG_TGT_ARCH:-}" != arm64 ]; then
 	echo "Visual Studio has no ARM64 build tools for this computer" >&2
 	exit 1
 fi
-log "Building PostgreSQL 18 for Windows arm64 with $(cl 2>&1 | head -n1 | tr -d '\r')"
+step "Building PostgreSQL 18 for Windows arm64 with $(cl 2>&1 | head -n1 | tr -d '\r')"
 
 postgresql="$(fetch "$POSTGRESQL_URL" "$POSTGRESQL_SHA256" "$(basename "$POSTGRESQL_URL")")"
 icu="$(fetch "$ICU_URL" "$ICU_SHA256" "$(basename "$ICU_URL")")"
@@ -106,7 +135,7 @@ mkdir -p "$deps/include" "$deps/lib" "$work/icu" "$work/winflexbison"
 cp -R "$work/icu/include/." "$deps/include/"
 cp "$work/icu/libARM64/"*.lib "$deps/lib/"
 
-log "Building zlib"
+step "Building zlib"
 mkdir -p "$work/zlib"
 tar -xzf "$zlib" -C "$work/zlib" --strip-components=1
 # The static library, linked into the programs, with the DLL runtime.
@@ -138,13 +167,13 @@ tar -xjf "$postgresql" -C "$src" --strip-components=1
 # types into psql here). Meson finds both through CMake, never a
 # pkg-config of another toolchain's libraries.
 prefix="$work/pgsql"
-log "Configuring PostgreSQL"
+step "Configuring PostgreSQL"
 CC=cl PKG_CONFIG=pkg-config-not-used ICU_ROOT="$(cygpath -w "$deps")" "$meson" setup "$(cygpath -w "$work/build")" "$(cygpath -w "$src")" \
 	--prefix="$(cygpath -m "$prefix")" --buildtype=release --auto-features=disabled \
 	-Dicu=enabled -Dzlib=enabled -Dssl=none -Dcmake_prefix_path="$(cygpath -m "$deps")" \
 	-DPERL="$(cygpath -m "$perl")" -DBISON="$(cygpath -m "$work/winflexbison/win_bison.exe")" \
 	-DFLEX="$(cygpath -m "$work/winflexbison/win_flex.exe")"
-log "Compiling PostgreSQL"
+step "Compiling PostgreSQL"
 "$meson" compile -C "$(cygpath -w "$work/build")" > "$work/compile.log" || { tail -n 100 "$work/compile.log" >&2; exit 1; }
 "$meson" install -C "$(cygpath -w "$work/build")" --quiet
 
@@ -169,7 +198,7 @@ cp "$work/zlib/LICENSE" "$prefix/licenses/zlib/"
 
 # The cluster the app makes, with ICU's root collation, and a backup made
 # with pg_dump, compressed with zlib, restored with pg_restore.
-log "Checking the build: a cluster with ICU, and a backup restored"
+step "Checking the build: a cluster with ICU, and a backup restored"
 bin="$prefix/bin"
 check="$work/check"
 port=55439
@@ -179,7 +208,7 @@ port=55439
 "$bin/pg_ctl.exe" -D "$(cygpath -w "$check/data")" -l "$(cygpath -w "$check/postgresql.log")" \
 	-o "-p $port -c listen_addresses=127.0.0.1" -w start > /dev/null
 stop_check() { "$bin/pg_ctl.exe" -D "$(cygpath -w "$check/data")" -m fast -w stop > /dev/null || true; }
-trap 'stop_check' EXIT
+checking=1
 sql() { "$bin/psql.exe" -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$port" -U polyfin -d "$@" | tr -d '\r'; }
 order="$(sql postgres -c "SELECT string_agg(x, ',' ORDER BY x) FROM unnest(ARRAY['b', 'B', 'a', 'Z']) x")"
 test "$order" = "a,b,B,Z" || { echo "ICU's root collation sorts b, B, a, Z as $order" >&2; exit 1; }
@@ -192,7 +221,7 @@ sql original -c "CREATE TABLE movies (title text)" \
 restored="$(sql restored -c "SELECT count(*) FROM movies WHERE title LIKE 'Movie %'")"
 test "$restored" = 1000 || { echo "the restored database has $restored movies, not 1000" >&2; exit 1; }
 stop_check
-trap - EXIT
+checking=
 
 rm -rf "$out"
 mkdir -p "$out"

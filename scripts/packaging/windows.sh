@@ -46,8 +46,14 @@ setup="Polyfin-Desktop-$VERSION-windows-$arch-setup.exe"
 
 # PostgreSQL built from source, and NSIS, on Windows on Arm.
 package_arm64() {
-	local postgresql="$WORK/postgresql-windows-arm64" makensis
+	local postgresql="$WORK/postgresql-windows-arm64" makensis part
 	"$PACKAGING/postgresql-windows.sh" "$postgresql"
+	# Its build, whole: a script whose process ended with neither a build
+	# nor a failure would leave only cp's word for it.
+	for part in bin/postgres.exe lib share licenses; do
+		test -e "$postgresql/$part" \
+			|| { echo "postgresql-windows.sh left no PostgreSQL build in $postgresql: no $part" >&2; exit 1; }
+	done
 	mkdir -p "$install/postgresql" "$install/licenses"
 	cp -R "$postgresql/bin" "$postgresql/lib" "$postgresql/share" "$install/postgresql/"
 	cp -R "$postgresql/licenses/." "$install/licenses/"
