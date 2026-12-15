@@ -93,6 +93,19 @@ export default function ConversionSection(api: SectionFormApi) {
           )}
         />
         <SettingRow
+          kind="number"
+          anchor="remux-memory"
+          label={s.remuxMemoryMiB}
+          help={s.remuxMemoryMiBHelp(range('remuxMemoryMiB'))}
+          error={error('remux-memory')}
+          {...minMax('remuxMemoryMiB')}
+          step={1}
+          saved={saved.remuxMemoryMiB}
+          {...number('remux-memory', form.remuxMemoryMiB, (value) =>
+            update({ remuxMemoryMiB: Math.trunc(value) }),
+          )}
+        />
+        <SettingRow
           kind="choice"
           anchor="max-conversion-height"
           label={s.maxConversionHeight}

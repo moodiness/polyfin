@@ -976,6 +976,7 @@ func accountError(w http.ResponseWriter, err error) bool {
 		{accounts.ErrInvalidKnownProxies, http.StatusBadRequest, "invalid_known_proxies"},
 		{accounts.ErrInvalidServerNames, http.StatusBadRequest, "invalid_server_names"},
 		{accounts.ErrInvalidImportMemory, http.StatusBadRequest, "invalid_import_memory"},
+		{accounts.ErrInvalidRemuxMemory, http.StatusBadRequest, "invalid_remux_memory"},
 		{accounts.ErrInvalidHTTPSMode, http.StatusBadRequest, "invalid_https_mode"},
 		{accounts.ErrInvalidHTTPSPort, http.StatusBadRequest, "invalid_https_port"},
 		{accounts.ErrInvalidHTTPSCertificate, http.StatusBadRequest, "invalid_https_certificate"},

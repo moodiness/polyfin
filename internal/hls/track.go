@@ -62,10 +62,12 @@ type trackJob struct {
 	done   bool
 	err    error
 	// data are the MPEG-TS packets of the segment being made; samples, its
-	// fMP4 samples, the first decoded at decode.
+	// fMP4 samples, the first decoded at decode. held is the memory of
+	// the encodings they take (see hold).
 	data    []byte
 	samples []fragmentSample
 	decode  uint64
+	held    int64
 	// progressed is when FFmpeg last read or wrote, as far as it tells,
 	// or else when the job started.
 	progressed time.Time
@@ -356,14 +358,44 @@ func (t *track) take(ctx context.Context, j *trackJob, p audioPiece) error {
 		}
 	}
 	if t.remux.Format == TS {
+		if err := t.hold(j, len(p.data)); err != nil {
+			return err
+		}
 		j.data = append(j.data, p.data...)
 		return nil
+	}
+	size := 0
+	for _, sample := range p.samples {
+		size += len(sample.data)
+	}
+	if err := t.hold(j, size); err != nil {
+		return err
 	}
 	if len(j.samples) == 0 {
 		j.decode = p.decode
 	}
 	j.samples = append(j.samples, p.samples...)
 	return nil
+}
+
+// hold takes n more bytes of the encodings' memory for the segment job j
+// makes, maxPiece at most for one segment. The caller holds t.mu.
+func (t *track) hold(j *trackJob, n int) error {
+	if j.held+int64(n) > maxPiece {
+		return errPieceTooLarge
+	}
+	if err := t.m.memory.take(int64(n)); err != nil {
+		return err
+	}
+	j.held += int64(n)
+	return nil
+}
+
+// drop drops what job j holds of the segment it makes. The caller holds
+// t.mu.
+func (t *track) drop(j *trackJob) {
+	t.m.memory.give(j.held)
+	j.data, j.samples, j.held = nil, nil, 0
 }
 
 // close completes segment j.next and moves the job to the next. The caller
@@ -376,7 +408,7 @@ func (t *track) close(j *trackJob) error {
 	if err := writeFile(t.path(j.next), data); err != nil {
 		return err
 	}
-	j.data, j.samples = nil, nil
+	t.drop(j)
 	t.ready[j.next] = true
 	j.next++
 	t.signal()
@@ -391,6 +423,7 @@ func (t *track) finish(j *trackJob, err error) {
 	if err == nil && t.job == j && !t.stopped && j.begun {
 		err = t.close(j)
 	}
+	t.drop(j)
 	j.done, j.err = true, err
 	if t.job == j {
 		t.signal()

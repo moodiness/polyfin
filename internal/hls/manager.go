@@ -916,6 +916,9 @@ type Manager struct {
 	// conversions returns how many playbacks may have their video
 	// converted at once, 0 or less for no limit; nil sets no limit.
 	conversions func() int
+	// memory is what the encodings hold of FFmpeg's output (see
+	// LimitMemory).
+	memory room
 	// ahead returns how far past the end of the last segment asked for
 	// FFmpeg makes segments before it waits; nil, or a value not above
 	// zero, keeps defaultAhead.
@@ -1255,6 +1258,17 @@ func (m *Manager) LimitConversions(limit func() int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.conversions = limit
+}
+
+// LimitMemory bounds the memory the encodings hold FFmpeg's output in, all
+// together, until they write it to segments, to what limit returns, read
+// whenever one would hold more; 0 or less for no limit. A job that would
+// pass it fails with ErrMemory, which its player is told, and the next
+// request tries again.
+func (m *Manager) LimitMemory(limit func() int64) {
+	m.memory.mu.Lock()
+	defer m.memory.mu.Unlock()
+	m.memory.limit = limit
 }
 
 // LimitAhead bounds how far past the end of the last segment a player
@@ -2390,7 +2404,7 @@ func (e *encoding) run(ctx context.Context, j *job) {
 	e.m.logger.Debug("Started a remux", append([]any{"from", j.start, "variant", e.key.Variant, "fast", j.fast, "video", e.remux.loggedVideo(), "audio", e.remux.loggedAudio()}, e.m.toneMapAttrs(e.remux.Encode)...)...)
 	take := func(p piece) error { return e.take(ctx, j, p) }
 	if e.remux.Format == TS {
-		err = splitTS(output, take)
+		err = splitTS(output, take, &e.m.memory)
 	} else {
 		err = splitMP4(output, take)
 	}
@@ -2724,12 +2738,13 @@ func (e *encoding) ended(j *job) {
 // (ErrFailed). A failure of FFmpeg's own, sound being set as the job's
 // source did not fail, counts toward giving up on the job's first segment
 // (see giveUp): the first one there is a warning, the next ones are told
-// at debug level, and giving up is a warning again. The caller holds
+// at debug level, and giving up is a warning again. A job the memory of
+// the encodings stopped (ErrMemory) does not count. The caller holds
 // e.mu.
 func (e *encoding) failed(j *job, err error, sound bool) error {
 	metrics.EncodingFailed(j.input.Encode.method())
 	marked := fmt.Errorf("%w: %w", ErrFailed, err)
-	if !sound || errors.Is(err, errInputFailed) {
+	if !sound || errors.Is(err, errInputFailed) || errors.Is(err, ErrMemory) {
 		e.m.logger.Warn("A remux failed", "from", j.start, "error", err)
 		return marked
 	}

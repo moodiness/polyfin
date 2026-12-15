@@ -688,6 +688,8 @@ export type Settings = {
   speechJobs: number
   /** Playbacks whose video the server converts at once, 0 for no limit. */
   maxConversions: number
+  /** Memory, in MiB, the segments being made may take in all; 0 for a share of the server's memory. */
+  remuxMemoryMiB: number
   /** Height converted video is scaled down to at most, 0 to keep the original's. */
   maxConversionHeight: number
   /** Streams a title as one file, copied or converted within the user's quality, to apps saving it offline. */

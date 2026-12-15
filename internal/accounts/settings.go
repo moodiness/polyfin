@@ -1962,6 +1962,12 @@ type Settings struct {
 	// MaxConversions bounds the playbacks whose video the server converts
 	// at once, files and live alike, 0 for no limit.
 	MaxConversions int
+	// RemuxMemoryMiB is the memory, in MiB, the encodings may hold
+	// FFmpeg's output in, all together, until they write it to segments:
+	// past it, a play needing more fails, and its app may ask again. 0,
+	// the default, takes a share of the server's memory (see
+	// RemuxMemory).
+	RemuxMemoryMiB int
 	// MaxConversionHeight is the height converted video is scaled down to
 	// at most, keeping its shape, one of ConversionHeights; 0 keeps the
 	// original's.
@@ -2621,7 +2627,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"mdblist_ratings_key, critic_rating_shows, tmdb_key, tmdb_cast_limit, " +
 	"wait_digital_release, " +
 	"personal_addons, server_imports, share_links, login_attempts, inactive_device_days, activity_log_days, known_proxies, known_proxy_names, server_names, " +
-	"import_memory_mib, " +
+	"import_memory_mib, remux_memory_mib, " +
 	"two_step_administrators, " +
 	"https_mode, https_port, https_redirect, https_certificate, https_private_key, acme_hosts, acme_email, acme_terms, acme_challenge, detailed_log, " +
 	"analysis_timeout, version_attempts, prefer_direct_play, send_to_source, " +
@@ -2686,7 +2692,7 @@ func (settings *Settings) fields() []any {
 		&settings.KnownProxies,
 		&settings.KnownProxyNames,
 		&settings.ServerNames,
-		&settings.ImportMemoryMiB,
+		&settings.ImportMemoryMiB, &settings.RemuxMemoryMiB,
 		&settings.TwoStepAdministrators,
 		&settings.HTTPSMode, &settings.HTTPSPort, &settings.HTTPSRedirect, &settings.HTTPSCertificate, &settings.HTTPSPrivateKey,
 		&settings.ACMEHosts, &settings.ACMEEmail, &settings.ACMETerms, &settings.ACMEChallenge, &settings.DetailedLog,
@@ -3059,6 +3065,9 @@ func (s *Store) UpdateSettings(ctx context.Context, settings Settings) (Settings
 	}
 	if settings.ImportMemoryMiB != 0 && (settings.ImportMemoryMiB < MinImportMemoryMiB || settings.ImportMemoryMiB > MaxImportMemoryMiB) {
 		return Settings{}, ErrInvalidImportMemory
+	}
+	if settings.RemuxMemoryMiB != 0 && (settings.RemuxMemoryMiB < MinRemuxMemoryMiB || settings.RemuxMemoryMiB > MaxRemuxMemoryMiB) {
+		return Settings{}, ErrInvalidRemuxMemory
 	}
 	if settings.InactiveDeviceDays < 0 || settings.InactiveDeviceDays > MaxInactiveDeviceDays {
 		return Settings{}, ErrInvalidInactiveDeviceDays

@@ -720,6 +720,9 @@ const settings: typeof en = {
     maxConversions: 'Conversiones de vídeo simultáneas',
     maxConversionsHelp: (r: RangeText) =>
       `Convertir vídeo es el trabajo más pesado que realiza el servidor. Cuando se alcanza este número de reproducciones con el vídeo convertido (incluidos los subtítulos incrustados en la imagen), una nueva reproducción recibe una versión que no necesita conversión, o no se inicia. Las reproducciones en curso nunca se cortan. La televisión en directo también mantiene sus propios límites: 4 canales por usuario y 16 para el servidor. 0 significa sin límite. De ${r.min} a ${r.max}; ${r.default} de forma predeterminada.`,
+    remuxMemoryMiB: 'Memoria para los segmentos en preparación (MiB)',
+    remuxMemoryMiBHelp: (r: RangeText) =>
+      `Las reproducciones convertidas o simplemente reempaquetadas guardan en memoria el vídeo que escribe FFmpeg hasta su siguiente fotograma clave, y luego lo escriben en un segmento. Entre todas pueden guardar esta cantidad: por encima, la reproducción que necesita más se detiene y su aplicación puede volver a intentarlo. Un archivo cuyos fotogramas clave están a más de 256 MiB de distancia no se reproduce reempaquetado. 0 toma una cuarta parte de la memoria del servidor, entre 512 MiB y 4 GiB. 0, o de ${r.min} a ${r.max}.`,
     maxConversionHeight: 'Calidad máxima del vídeo convertido',
     maxConversionHeightHelp:
       'El vídeo convertido se reduce como máximo a esta altura, conservando sus proporciones, para que se reproduzca bien en una conexión más lenta. Los archivos reproducidos tal cual o simplemente reempaquetados conservan su calidad. Una tarjeta gráfica convierte hasta 4K; el procesador se detiene en 1080p y, cuando convierte HDR a SDR, en «Calidad máxima del HDR convertido por el procesador», en Conversión (transcodificación) › HDR.',

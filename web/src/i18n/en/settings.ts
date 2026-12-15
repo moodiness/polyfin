@@ -705,6 +705,9 @@ const settings = {
     maxConversions: 'Video conversions at once',
     maxConversionsHelp: (r: RangeText) =>
       `Converting video is the heaviest work the server does. Once this many playbacks have their video converted (subtitles burned into the picture included), a new playback gets a version that needs no conversion, or does not start. Playbacks already running are never cut. Live TV keeps its own limits too: 4 channels per user and 16 for the server. 0 means no limit. From ${r.min} to ${r.max}; ${r.default} by default.`,
+    remuxMemoryMiB: 'Memory for segments being made (MiB)',
+    remuxMemoryMiBHelp: (r: RangeText) =>
+      `Plays converted or simply repackaged keep the video FFmpeg writes in memory up to its next keyframe, then write it to a segment. All together, they may keep this much: past it, the play that needs more stops, and its app may try again. A file whose keyframes are more than 256 MiB apart does not play repackaged. 0 takes a quarter of the server’s memory, between 512 MiB and 4 GiB. 0, or from ${r.min} to ${r.max}.`,
     maxConversionHeight: 'Maximum quality of converted video',
     maxConversionHeightHelp:
       'Converted video is scaled down to this height at most, keeping its shape, so that it plays well over a slower connection. Files played as they are or simply repackaged keep their quality. A graphics card converts up to 4K; the processor stops at 1080p, and when it converts HDR to SDR, at "Maximum quality of HDR converted by the processor", under Conversion (transcoding) › HDR.',

@@ -601,6 +601,15 @@ export const settingEntries: readonly SettingEntry[] = [
   },
   {
     section: 'conversion',
+    anchor: 'remux-memory',
+    setting: 'remuxMemoryMiB',
+    label: (t) => s(t).remuxMemoryMiB,
+    help: (t, r) => s(t).remuxMemoryMiBHelp(r('remuxMemoryMiB')),
+    keywords: ['memory', 'RAM', 'mémoire', 'remux', 'HLS', 'keyframe'],
+    codes: ['invalid_remux_memory'],
+  },
+  {
+    section: 'conversion',
     anchor: 'max-conversion-height',
     label: (t) => s(t).maxConversionHeight,
     help: (t) => s(t).maxConversionHeightHelp,

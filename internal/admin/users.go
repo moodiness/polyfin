@@ -744,7 +744,10 @@ type settingsJSON struct {
 	SpeechJobs          *int    `json:"speechJobs"`
 	MaxConversions      *int    `json:"maxConversions"`
 	MaxConversionHeight *int    `json:"maxConversionHeight"`
-	ConvertedDownloads  *bool   `json:"convertedDownloads"`
+	// RemuxMemoryMiB, 0 for a share of the server's memory, or 256 to
+	// 65536; 400 invalid_remux_memory.
+	RemuxMemoryMiB     *int  `json:"remuxMemoryMiB"`
+	ConvertedDownloads *bool `json:"convertedDownloads"`
 	// SubtitleOCR ("off", "played" or "scans"), SubtitleOCRTracks and
 	// SubtitleOCRDownload keep their current values when a PUT leaves them
 	// out.
@@ -1149,6 +1152,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		SpeechJobs:            &settings.SpeechJobs,
 		MaxConversions:        &settings.MaxConversions,
 		MaxConversionHeight:   &settings.MaxConversionHeight,
+		RemuxMemoryMiB:        &settings.RemuxMemoryMiB,
 		ConvertedDownloads:    &settings.ConvertedDownloads,
 		SubtitleOCR:           &settings.SubtitleOCR,
 		SubtitleOCRTracks:     &settings.SubtitleOCRTracks,
@@ -2131,6 +2135,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		SpeechJobs:            valueOr(body.SpeechJobs, current.SpeechJobs),
 		MaxConversions:        valueOr(body.MaxConversions, current.MaxConversions),
 		MaxConversionHeight:   valueOr(body.MaxConversionHeight, current.MaxConversionHeight),
+		RemuxMemoryMiB:        valueOr(body.RemuxMemoryMiB, current.RemuxMemoryMiB),
 		ConvertedDownloads:    valueOr(body.ConvertedDownloads, current.ConvertedDownloads),
 		SubtitleOCR:           valueOr(body.SubtitleOCR, current.SubtitleOCR),
 		SubtitleOCRTracks:     valueOr(body.SubtitleOCRTracks, current.SubtitleOCRTracks),

@@ -262,6 +262,7 @@ const common = {
     too_many_approvals:
       'Ten devices you approved have not signed in yet. Approve this one once one of them has, or within 10 minutes once they expire.',
     invalid_import_memory: 'The memory for one import must be 0, or from 64 to 65536 MiB.',
+    invalid_remux_memory: 'The memory for segments being made must be 0, or from 256 to 65536 MiB.',
     invalid_server_names:
       'Server names must be host names such as media.example.org, or *. and one such as *.ts.net, one a line, 64 at most.',
     invalid_known_proxies:

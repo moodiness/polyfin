@@ -725,6 +725,9 @@ const settings: typeof en = {
     maxConversions: 'Conversioni video contemporanee',
     maxConversionsHelp: (r: RangeText) =>
       `Convertire il video è il lavoro più pesante che svolge il server. Quando questo numero di riproduzioni ha il video convertito (inclusi i sottotitoli impressi nell’immagine), una nuova riproduzione riceve una versione che non richiede conversione, oppure non parte. Le riproduzioni già in corso non vengono mai interrotte. Anche la Diretta TV mantiene i propri limiti: 4 canali per utente e 16 per il server. 0 significa nessun limite. Da ${r.min} a ${r.max}; ${r.default} per impostazione predefinita.`,
+    remuxMemoryMiB: 'Memoria per i segmenti in preparazione (MiB)',
+    remuxMemoryMiBHelp: (r: RangeText) =>
+      `Le riproduzioni convertite o semplicemente reimpacchettate tengono in memoria il video che FFmpeg scrive fino al fotogramma chiave successivo, poi lo scrivono in un segmento. Tutte insieme possono tenerne fino a questa quantità: oltre, la riproduzione che ne chiede di più si ferma e la sua app può riprovare. Un file i cui fotogrammi chiave distano più di 256 MiB non viene riprodotto reimpacchettato. 0 prende un quarto della memoria del server, tra 512 MiB e 4 GiB. 0, oppure da ${r.min} a ${r.max}.`,
     maxConversionHeight: 'Qualità massima del video convertito',
     maxConversionHeightHelp:
       'Il video convertito viene ridotto al massimo a questa altezza, mantenendone le proporzioni, così da essere riprodotto bene anche su una connessione più lenta. I file riprodotti così come sono o semplicemente reimpacchettati mantengono la loro qualità. Una scheda grafica converte fino al 4K; il processore si ferma a 1080p e, quando converte da HDR a SDR, a «Qualità massima dell’HDR convertito dal processore», in Conversione (transcodifica) › HDR.',

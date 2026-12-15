@@ -278,6 +278,8 @@ const common: typeof en = {
     too_many_approvals:
       'Diez dispositivos que aprobó aún no han iniciado sesión. Apruebe este en cuanto uno de ellos lo haga, o dentro de 10 minutos, cuando hayan caducado.',
     invalid_import_memory: 'La memoria para una importación debe ser 0, o de 64 a 65536 MiB.',
+    invalid_remux_memory:
+      'La memoria para los segmentos en preparación debe ser 0, o de 256 a 65536 MiB.',
     invalid_server_names:
       'Los nombres del servidor deben ser nombres de host como media.example.org, o *. seguido de uno como *.ts.net, uno por línea, 64 como máximo.',
     invalid_known_proxies:

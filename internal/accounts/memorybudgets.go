@@ -30,3 +30,30 @@ func (s Settings) ImportMemory() int64 {
 	}
 	return memory.Share(importMemoryShare, autoImportMemory, mostAutoImportMemory)
 }
+
+// ErrInvalidRemuxMemory reports a Settings.RemuxMemoryMiB other than 0
+// outside [MinRemuxMemoryMiB, MaxRemuxMemoryMiB].
+var ErrInvalidRemuxMemory = errors.New("invalid memory of the segments being made")
+
+// The bounds of Settings.RemuxMemoryMiB, in MiB; 0, its default, takes
+// remuxMemoryShare of the memory Polyfin may count on, between
+// autoRemuxMemory and mostAutoRemuxMemory. The least is what one piece of
+// a segment may take (see hls.maxPiece).
+const (
+	MinRemuxMemoryMiB = 256
+	MaxRemuxMemoryMiB = 65536
+
+	remuxMemoryShare    = 1.0 / 4
+	autoRemuxMemory     = 512 << 20
+	mostAutoRemuxMemory = 4 << 30
+)
+
+// RemuxMemory is the memory, in bytes, the encodings may hold FFmpeg's
+// output in, all together, until they write it to segments (see
+// RemuxMemoryMiB).
+func (s Settings) RemuxMemory() int64 {
+	if s.RemuxMemoryMiB > 0 {
+		return int64(s.RemuxMemoryMiB) << 20
+	}
+	return memory.Share(remuxMemoryShare, autoRemuxMemory, mostAutoRemuxMemory)
+}

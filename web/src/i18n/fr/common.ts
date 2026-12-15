@@ -286,6 +286,8 @@ const common: typeof en = {
     too_many_approvals:
       'Dix appareils que vous avez autorisés ne se sont pas encore connectés. Autorisez celui-ci dès que l’un d’eux l’a fait, ou dans 10 minutes quand ils auront expiré.',
     invalid_import_memory: 'La mémoire pour un import doit être 0, ou de 64 à 65536 Mio.',
+    invalid_remux_memory:
+      'La mémoire des segments en préparation doit être 0, ou de 256 à 65536 Mio.',
     invalid_server_names:
       'Les noms du serveur doivent être des noms d’hôte comme media.example.org, ou *. suivi d’un tel nom comme *.ts.net, un par ligne, 64 au plus.',
     invalid_known_proxies:

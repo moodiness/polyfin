@@ -423,12 +423,16 @@ const (
 // splitTS reads an MPEG-TS stream and cuts it before every video keyframe:
 // a PES of a video stream starting in a packet flagged as a random access
 // point. Each such piece begins with the last PAT and PMT seen, so that a
-// segment decodes on its own.
-func splitTS(r io.Reader, emit func(piece) error) error {
+// segment decodes on its own. A piece takes memory of held until it is
+// emitted, maxPiece at most.
+func splitTS(r io.Reader, emit func(piece) error, held *room) error {
 	in := bufio.NewReaderSize(r, 1<<16)
 	var pat, pmt []byte
 	var pmtPID uint16 = 0x1fff
 	var current []byte
+	// taken is what current takes of held: its capacity.
+	var taken int64
+	defer func() { held.give(taken) }()
 	var keyframe bool
 	var at time.Duration
 	packet := make([]byte, tsPacket)
@@ -458,12 +462,22 @@ func splitTS(r io.Reader, emit func(piece) error) error {
 					return err
 				}
 			}
-			current = make([]byte, 0, 1<<20)
+			held.give(taken)
+			current, taken = make([]byte, 0, 1<<20), 0
 			current = append(current, pat...)
 			current = append(current, pmt...)
 			keyframe, at = true, ticks(pts, 90000)-timestampOffset
 		}
+		if len(current)+tsPacket > maxPiece {
+			return errPieceTooLarge
+		}
 		current = append(current, packet...)
+		if size := int64(cap(current)); size > taken {
+			if err := held.take(size - taken); err != nil {
+				return err
+			}
+			taken = size
+		}
 	}
 	if len(current) > 0 {
 		return emit(piece{data: current, keyframe: keyframe, at: at})

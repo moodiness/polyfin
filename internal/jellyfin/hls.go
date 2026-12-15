@@ -851,6 +851,11 @@ func (h *Handler) remuxError(w http.ResponseWriter, r *http.Request, remux playb
 		logger.Warn("A segment could not be served in time: its source is slow or failed", "addon", remux.Version.AddonLog, "error", err)
 		processingError(w, http.StatusServiceUnavailable)
 		return true
+	case errors.Is(err, hls.ErrMemory):
+		// The encodings hold as much of FFmpeg's output as they may, which
+		// the encoding logged: the app may ask again once they hold less.
+		processingError(w, http.StatusServiceUnavailable)
+		return true
 	case errors.Is(err, hls.ErrFailed):
 		// FFmpeg failed, which its encoding logged.
 		processingError(w, http.StatusInternalServerError)

@@ -224,6 +224,7 @@ func New(db *pgxpool.Pool, opener source.Opener, ffprobePath string, signer Sign
 		return nil, fmt.Errorf("start the source server: %w", err)
 	}
 	segments.LimitConversions(func() int { return settings().MaxConversions })
+	segments.LimitMemory(func() int64 { return settings().RemuxMemory() })
 	segments.LimitAhead(func() time.Duration { return time.Duration(settings().AheadSeconds) * time.Second })
 	segments.KeepVideo(func() bool { return settings().KeepConvertedVideo })
 	segments.BufferLives(func() hls.LiveBuffer {

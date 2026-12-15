@@ -725,6 +725,9 @@ const settings: typeof en = {
     maxConversions: 'Gleichzeitige Videokonvertierungen',
     maxConversionsHelp: (r: RangeText) =>
       `Das Konvertieren von Video ist die aufwendigste Arbeit des Servers. Sobald bei so vielen Wiedergaben das Video konvertiert wird (einschließlich ins Bild eingebrannter Untertitel), erhält eine neue Wiedergabe eine Version, die keine Konvertierung braucht, oder sie startet nicht. Bereits laufende Wiedergaben werden nie abgebrochen. Live-TV behält außerdem eigene Grenzen: 4 Kanäle pro Benutzer und 16 für den Server. 0 bedeutet unbegrenzt. Von ${r.min} bis ${r.max}; standardmäßig ${r.default}.`,
+    remuxMemoryMiB: 'Speicher für Segmente in Arbeit (MiB)',
+    remuxMemoryMiBHelp: (r: RangeText) =>
+      `Konvertierte oder nur neu verpackte Wiedergaben halten das Video, das FFmpeg schreibt, bis zum nächsten Keyframe im Speicher und schreiben es dann in ein Segment. Zusammen dürfen sie so viel halten: darüber bricht die Wiedergabe ab, die mehr braucht, und ihre App kann es erneut versuchen. Eine Datei, deren Keyframes mehr als 256 MiB auseinanderliegen, wird nicht neu verpackt abgespielt. 0 nimmt ein Viertel des Serverspeichers, zwischen 512 MiB und 4 GiB. 0 oder von ${r.min} bis ${r.max}.`,
     maxConversionHeight: 'Maximale Qualität konvertierter Videos',
     maxConversionHeightHelp:
       'Konvertierte Videos werden höchstens auf diese Höhe verkleinert, ohne verzerrt zu werden, damit sie auch über eine langsamere Verbindung flüssig laufen. Unverändert abgespielte oder nur neu verpackte Dateien behalten ihre Qualität. Eine Grafikkarte konvertiert bis 4K; der Prozessor hört bei 1080p auf und, wenn er HDR in SDR konvertiert, bei „Maximale Qualität von vom Prozessor konvertiertem HDR“ unter Konvertierung (Transkodierung) › HDR.',

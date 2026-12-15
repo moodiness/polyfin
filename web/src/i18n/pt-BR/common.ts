@@ -269,6 +269,8 @@ const common: typeof en = {
     too_many_approvals:
       'Dez dispositivos que você aprovou ainda não entraram. Aprove este assim que um deles entrar, ou daqui a 10 minutos, quando tiverem expirado.',
     invalid_import_memory: 'A memória para uma importação deve ser 0, ou de 64 a 65536 MiB.',
+    invalid_remux_memory:
+      'A memória para os segmentos em preparo deve ser 0, ou de 256 a 65536 MiB.',
     invalid_server_names:
       'Os nomes do servidor devem ser nomes de host como media.example.org, ou *. seguido de um como *.ts.net, um por linha, no máximo 64.',
     invalid_known_proxies:

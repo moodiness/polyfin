@@ -273,6 +273,8 @@ const common: typeof en = {
     invalid_acme_challenge: 'La verifica deve essere HTTP-01 o TLS-ALPN-01.',
     too_many_approvals:
       'Dieci dispositivi che hai approvato non hanno ancora effettuato l’accesso. Approva questo appena uno di essi l’ha fatto, oppure tra 10 minuti, quando saranno scaduti.',
+    invalid_remux_memory:
+      'La memoria per i segmenti in preparazione deve essere 0, oppure da 256 a 65536 MiB.',
     invalid_import_memory:
       'La memoria per un’importazione deve essere 0, oppure da 64 a 65536 MiB.',
     invalid_server_names:

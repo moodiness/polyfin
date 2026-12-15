@@ -404,6 +404,7 @@ func SettingsBounds() map[string]SettingBounds {
 		"speechModel":         text(MaxSpeechModelBytes, d.SpeechModel),
 		"speechJobs":          between(MinSpeechJobs, MaxSpeechJobs, d.SpeechJobs),
 		"maxConversions":      between(MinMaxConversions, MaxMaxConversions, d.MaxConversions),
+		"remuxMemoryMiB":      orZero(MinRemuxMemoryMiB, MaxRemuxMemoryMiB, d.RemuxMemoryMiB),
 		"maxConversionHeight": choice(d.MaxConversionHeight, anys(ConversionHeights)),
 		"convertedDownloads":  is(d.ConvertedDownloads),
 		"subtitleOcr":         choice(d.SubtitleOCR, anys(SubtitleOCRModes)),

@@ -292,6 +292,8 @@ const common: typeof en = {
     invalid_acme_challenge: 'Die Challenge muss HTTP-01 oder TLS-ALPN-01 sein.',
     too_many_approvals:
       'Zehn Geräte, die du bestätigt hast, haben sich noch nicht angemeldet. Bestätige dieses, sobald sich eines davon angemeldet hat, oder in 10 Minuten, wenn sie abgelaufen sind.',
+    invalid_remux_memory:
+      'Der Speicher für Segmente in Arbeit muss 0 sein oder von 256 bis 65536 MiB reichen.',
     invalid_import_memory:
       'Der Speicher für einen Import muss 0 sein oder von 64 bis 65536 MiB reichen.',
     invalid_server_names:

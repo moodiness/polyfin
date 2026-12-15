@@ -729,6 +729,9 @@ const settings: typeof en = {
     maxConversions: 'Conversions vidéo en même temps',
     maxConversionsHelp: (r: RangeText) =>
       `Convertir l’image est le travail le plus lourd du serveur. Quand ce nombre de lectures avec image convertie est atteint (sous-titres incrustés dans l’image compris), une nouvelle lecture prend une version qui n’a pas besoin de conversion, ou ne démarre pas. Les lectures en cours ne sont jamais coupées. La TV en direct garde aussi ses propres limites\u202f: 4 chaînes par utilisateur et 16 pour le serveur. 0 signifie aucune limite. De ${r.min} à ${r.max}\u202f; ${r.default} par défaut.`,
+    remuxMemoryMiB: 'Mémoire des segments en préparation (Mio)',
+    remuxMemoryMiBHelp: (r: RangeText) =>
+      `Les lectures converties ou simplement présentées autrement gardent en mémoire la vidéo que FFmpeg écrit jusqu’à sa prochaine image clé, puis l’écrivent dans un segment. Toutes ensemble, elles peuvent en garder autant\u202f: au-delà, la lecture qui en demande plus s’arrête, et son application peut réessayer. Un fichier dont les images clés sont à plus de 256 Mio d’écart ne se lit pas présenté autrement. 0 prend un quart de la mémoire du serveur, entre 512 Mio et 4 Gio. 0, ou de ${r.min} à ${r.max}.`,
     maxConversionHeight: 'Qualité max des vidéos converties',
     maxConversionHeightHelp:
       'Les vidéos converties sont réduites à cette hauteur au plus, sans être déformées, pour passer mieux sur une connexion lente. Les fichiers lus tels quels ou simplement présentés autrement gardent leur qualité. La carte graphique convertit jusqu’en 4K\u202f; le processeur s’arrête à 1080p, et quand il convertit du HDR en SDR, à «\u202fQualité max du HDR converti par le processeur\u202f», sous Conversion (transcodage) › HDR.',

@@ -715,6 +715,9 @@ const settings: typeof en = {
     maxConversions: 'Conversões de vídeo simultâneas',
     maxConversionsHelp: (r: RangeText) =>
       `Converter vídeo é o trabalho mais pesado que o servidor faz. Quando esse número de reproduções estiver com o vídeo sendo convertido (incluindo legendas gravadas na imagem), uma nova reprodução recebe uma versão que não precisa de conversão, ou não é iniciada. Reproduções já em andamento nunca são interrompidas. A TV ao Vivo também mantém seus próprios limites: 4 canais por usuário e 16 para o servidor. 0 significa sem limite. De ${r.min} a ${r.max}; ${r.default} por padrão.`,
+    remuxMemoryMiB: 'Memória para os segmentos em preparo (MiB)',
+    remuxMemoryMiBHelp: (r: RangeText) =>
+      `As reproduções convertidas ou apenas reempacotadas guardam na memória o vídeo que o FFmpeg escreve até o próximo quadro-chave e depois o gravam em um segmento. Juntas, podem guardar até esta quantidade: acima disso, a reprodução que precisa de mais para, e o aplicativo pode tentar de novo. Um arquivo cujos quadros-chave ficam a mais de 256 MiB de distância não é reproduzido reempacotado. 0 usa um quarto da memória do servidor, entre 512 MiB e 4 GiB. 0, ou de ${r.min} a ${r.max}.`,
     maxConversionHeight: 'Qualidade máxima do vídeo convertido',
     maxConversionHeightHelp:
       'O vídeo convertido é reduzido no máximo a esta altura, mantendo suas proporções, para que seja reproduzido bem em uma conexão mais lenta. Arquivos reproduzidos como estão ou apenas reempacotados mantêm sua qualidade. Uma placa de vídeo converte até 4K; o processador vai até 1080p e, quando converte HDR para SDR, até “Qualidade máxima do HDR convertido pelo processador”, em Conversão (transcodificação) › HDR.',
