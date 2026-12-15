@@ -644,12 +644,18 @@ func (h *Handler) planGuest(r *http.Request, user accounts.User, item library.It
 		return c
 	}
 	choice := h.choose(r, user, p, item.ID, request, candidatesOf(p.versions), settings.PreferDirectPlay)
+	// The version chosen holds its source's connection, if it takes one,
+	// while the guest's play is planned, as PlaybackInfo's does: the play
+	// takes its own once the guest's player reads the version. A choice
+	// made again replaces the first, whose hold ends with it.
+	defer func() { choice.release() }()
 	if choice.decided == nil && !complete && ctx.Err() == nil {
 		versions, err := h.Library.Versions(ctx, user, item.ID)
 		if err != nil {
 			return guestPlan{}, shareRefusedUnavailable
 		}
 		h.offer(ctx, user, &p, versions)
+		choice.release()
 		choice = h.choose(r, user, p, item.ID, request, candidatesOf(p.versions), settings.PreferDirectPlay)
 	}
 	chosen := choice.decided
