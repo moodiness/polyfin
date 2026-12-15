@@ -32,6 +32,12 @@ import (
 
 const (
 	blockSize = 1 << 20
+	// maxSize is the largest file the cache reads, 4 TiB, far past any
+	// video's size. The blocks a source holds are a bit set as long as the
+	// number of the last one: a host telling a larger size is refused (see
+	// learn), and no block past it is kept (see store), so that the set
+	// holds 512 KiB at most, not the terabytes a size near 2^63 asks for.
+	maxSize = 1 << 42
 	// skipLimit is how many blocks a connection reads through to reach a
 	// block ahead of it, rather than opening a new connection.
 	skipLimit = 8
@@ -1359,8 +1365,12 @@ func (s *Source) sizeUnknown() bool {
 // A chunk of the source evicted or found gone while the block is written
 // may be the block's, the file written into gone with it: the block is
 // written again, into the file made again, as it is once into a chunk
-// whose file was found gone (see write).
+// whose file was found gone (see write). A block past the largest file the
+// cache reads (see maxSize) is refused, before anything is written.
 func (s *Source) store(block int64, data []byte, last bool) error {
+	if block < 0 || block >= maxSize/blockSize {
+		return fmt.Errorf("block %d is past the %d bytes a file may have", block, int64(maxSize))
+	}
 	index := block / s.cache.chunkBlocks
 	for lost := false; ; {
 		evictions := s.evictions.Load()
@@ -1667,7 +1677,8 @@ func (s *Source) Failure() error {
 
 // learn records what a response host sent tells about the source: its
 // status, its total size, when known, and its media type. errOtherFile
-// when the size is not the one an earlier response told, is the error
+// when the size is not the one an earlier response told, is larger than
+// any file the cache reads (see maxSize), is the error
 // file the host answers for other files (see noteAnswer), is more than 1%
 // from the one the file's analysis found, or the first one tells a size
 // more than 1% from the one its addon announced while that addon's sizes
@@ -1694,6 +1705,9 @@ func (s *Source) learn(host string, status int, total int64, contentType string)
 // removed, those a previous run kept of another file, for the cache to
 // stop counting them, and the sources to try again.
 func (s *Source) learnLocked(host string, status int, total int64, contentType string) (dropped []int64, recovered recovery, err error) {
+	if total > maxSize {
+		return nil, recovered, fmt.Errorf("%w: %d bytes, more than the %d a file may have", errOtherFile, total, int64(maxSize))
+	}
 	announced := total >= 0 && s.size < 0 && s.origin.Size > 0 && s.origin.Announcer != "" && !s.sizeChecked
 	// Trusted as before this answer counts.
 	trusted := announced && s.cache.sizeTrusted(s.origin.Announcer)

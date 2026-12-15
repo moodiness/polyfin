@@ -109,3 +109,48 @@ func TestAnnouncedSizesPast2GiBAreChecked(t *testing.T) {
 		t.Errorf("a file of 4000000000 bytes announced as 6000000000: %v", err)
 	}
 }
+
+// A host telling a size larger than any file the cache reads, as one near
+// 2^63, is refused: the blocks a source holds are a bit set as long as the
+// number of the last one, and a read near the end of such a size had it
+// allocate terabytes, which ended the process. A file of the largest size
+// is read to its end, and a block past it is never kept.
+func TestSizesPastTheLargestFileAreRefused(t *testing.T) {
+	t.Parallel()
+	server := largeFiles(t)
+	cache := newCache(t, 1<<30)
+	largest := cache.Open(accounts.ID{1}, Location{URL: server.URL + "/" + strconv.FormatInt(maxSize, 10)}, nil)
+	defer largest.Release()
+	off := int64(maxSize - 10)
+	got := make([]byte, 10)
+	if _, err := largest.ReadAt(t.Context(), got, off); err != nil {
+		t.Fatalf("the end of a file of %d bytes: %v", int64(maxSize), err)
+	}
+	for j, b := range got {
+		if b != largeByte(off+int64(j)) {
+			t.Fatalf("a file of %d bytes: byte %d is %d", int64(maxSize), off+int64(j), b)
+		}
+	}
+	for i, size := range []int64{maxSize + 1, 9223372036854775000} {
+		s := cache.Open(accounts.ID{byte(i + 2)}, Location{URL: server.URL + "/" + strconv.FormatInt(size, 10)}, nil)
+		_, err := s.ReadAt(t.Context(), make([]byte, 10), 0)
+		if !errors.Is(err, errOtherFile) {
+			t.Errorf("a file told of %d bytes: %v", size, err)
+		}
+		if known, ok := s.KnownSize(); ok {
+			t.Errorf("a file told of %d bytes taken as %d", size, known)
+		}
+		s.Release()
+	}
+	unread := cache.Open(accounts.ID{9}, Location{URL: server.URL + "/1000"}, nil)
+	defer unread.Release()
+	if err := unread.store(maxSize/blockSize, make([]byte, blockSize), false); err == nil {
+		t.Error("a block past the largest file was stored")
+	}
+	unread.mu.Lock()
+	words := len(unread.present)
+	unread.mu.Unlock()
+	if words != 0 {
+		t.Errorf("a block past the largest file grew the blocks held to %d words", words)
+	}
+}
