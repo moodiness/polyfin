@@ -2,6 +2,7 @@ package speech
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"sort"
 	"time"
@@ -158,13 +159,31 @@ func chunkRuns(lines []line, shifter *fitter) []run {
 	}
 	reach := sceneShifts / coarse
 	var runs []run
-	for from := lines[0].start; ; from += chunkStep {
+	// The chunks start every chunkStep from the first line's start up to
+	// the last's, the kth k steps on. The lines may start anywhere a
+	// time.Duration reaches, as a subtitle file can state: the steps are
+	// counted from the first line, unsigned, so that none overflows.
+	origin := uint64(lines[0].start)
+	steps := (uint64(lines[len(lines)-1].start) - origin) / uint64(chunkStep)
+	for k := uint64(0); k <= steps; k++ {
+		from := time.Duration(origin + k*uint64(chunkStep))
 		first := sort.Search(len(lines), func(i int) bool { return lines[i].start >= from })
-		if first == len(lines) {
-			return runs
+		// A chunk that ends past the latest time holds every line from
+		// first on.
+		end := len(lines)
+		if from <= math.MaxInt64-chunk {
+			end = sort.Search(len(lines), func(i int) bool { return lines[i].start >= from+chunk })
 		}
-		end := sort.Search(len(lines), func(i int) bool { return lines[i].start >= from+chunk })
 		if end-first < minPieceCues {
+			// The chunks that start up to next hold the same lines, as
+			// few: up to the first that leaves lines[first] behind or
+			// reaches lines[end], they are skipped, so that a gap
+			// between lines costs a step, not one a minute.
+			next := lines[first].start
+			if end < len(lines) {
+				next = min(next, lines[end].start-chunk)
+			}
+			k = (uint64(next) - origin) / uint64(chunkStep)
 			continue
 		}
 		// The shifts that take some of the chunk out of the version, where
@@ -185,6 +204,7 @@ func chunkRuns(lines []line, shifter *fitter) []run {
 		}
 		runs = append(runs, run{first: first, end: end, lastChunk: first, firstEnd: end, shift: shift})
 	}
+	return runs
 }
 
 // coarsened are spans, sorted, in steps of coarse units, those that

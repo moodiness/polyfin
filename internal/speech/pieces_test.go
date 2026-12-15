@@ -168,6 +168,55 @@ func TestOnlyACutAgainstTheWholeVersionIsFittedInPieces(t *testing.T) {
 	}
 }
 
+// A cue near either end of the time a time.Duration holds, as a subtitle
+// file can state, leaves a subtitle of another cut fitted in pieces at
+// once, rather than chunk by chunk, a minute at a time, up to it and past
+// that end; one after its last line leaves it timed as without it.
+func TestACueAtTheEndOfTimeLeavesASubtitleFittedAtOnce(t *testing.T) {
+	t.Parallel()
+	spoken := testspeech.Bursts(1, length)
+	var removed []speech.Span
+	for _, span := range spoken {
+		switch {
+		case span.End <= cutAt:
+			removed = append(removed, span)
+		case span.Start >= cutAt+scene:
+			removed = append(removed, speech.Span{Start: span.Start - scene, End: span.End - scene})
+		}
+	}
+	reference := whole(removed, length)
+	cues := testspeech.Cues(spoken, func(d time.Duration) time.Duration { return d })
+	want := speech.Align(cues, reference, frameRate)
+	if len(want.Cuts) != 1 {
+		t.Fatalf("timed %+v, want one cut", want)
+	}
+	// edge is 2562047:47:16,000, within a second of the latest time a
+	// time.Duration holds.
+	const edge = 2562047*time.Hour + 47*time.Minute + 16*time.Second
+	last := subtitles.Cue{Start: edge, End: edge + 50*time.Millisecond, Lines: []string{"Last"}}
+	first := subtitles.Cue{Start: -edge, End: -edge + 50*time.Millisecond, Lines: []string{"First"}}
+	for _, tc := range []struct {
+		name string
+		cues []subtitles.Cue
+		// same is set when the subtitle is to be timed as without the cue.
+		same bool
+	}{
+		{"a cue at the end of time", append(slices.Clone(cues), last), true},
+		{"a cue at each end of time", append([]subtitles.Cue{first}, append(slices.Clone(cues), last)...), false},
+	} {
+		done := make(chan speech.Timing, 1)
+		go func() { done <- speech.Align(tc.cues, reference, frameRate) }()
+		select {
+		case timing := <-done:
+			if tc.same && !reflect.DeepEqual(timing, want) {
+				t.Errorf("%s: timed %+v, want %+v as without it", tc.name, timing, want)
+			}
+		case <-time.After(time.Minute):
+			t.Fatalf("%s: still fitting after a minute", tc.name)
+		}
+	}
+}
+
 func line(i int) string {
 	return fmt.Sprintf("Line %d", i+1)
 }
