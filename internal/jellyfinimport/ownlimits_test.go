@@ -1,6 +1,7 @@
 package jellyfinimport
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -23,9 +24,10 @@ func played(n int, name string) []map[string]any {
 	return movies
 }
 
-// A user's own import reads what its memory holds, the texts of an item
-// bounded as they are decoded: past it, it stops and keeps the titles it
-// read, which take the place of those the import before kept.
+// A user's own import reads what its memory holds, each page counted as
+// it decodes before it is decoded, then each title as it is kept, its
+// texts bounded: past it, it stops and keeps the titles it read, which
+// take the place of those the import before kept.
 func TestAUsersOwnImportStopsAtItsMemory(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -43,30 +45,71 @@ func TestAUsersOwnImportStopsAtItsMemory(t *testing.T) {
 		return names
 	}
 
-	// The first import reads all of three.
-	h.f.items["jf-bob"] = map[string][]map[string]any{"IsPlayed": played(3, "")}
-	if _, err := h.ImportOwn(t.Context(), asBob, bob); err != nil {
-		t.Fatal(err)
-	}
-	if status := h.ended(t); status.State != StateDone || len(names()) != 3 {
-		t.Fatalf("the first import: %+v, kept %q", status, names())
-	}
-
-	// The next one meets six, the first named with a megabyte: it holds
-	// two, the first cut to 4 KiB.
+	// The first import reads all of three, the first named with a
+	// megabyte, which it keeps cut to 4 KiB.
 	long := strings.Repeat("é", 1<<19)
-	h.f.items["jf-bob"] = map[string][]map[string]any{"IsPlayed": played(6, long)}
-	h.timing.ownMemory = 8000
+	h.f.items["jf-bob"] = map[string][]map[string]any{"IsPlayed": played(3, long)}
 	if _, err := h.ImportOwn(t.Context(), asBob, bob); err != nil {
 		t.Fatal(err)
 	}
 	status := h.ended(t)
+	if kept := names(); status.State != StateDone || len(kept) != 3 || len(kept[2]) > maxText || !strings.HasPrefix(long, kept[2]) {
+		t.Fatalf("the first import: %+v, kept %.40q", status, kept)
+	}
+
+	// The next one meets six, two a page: its memory holds the first page
+	// as it decodes, then the two titles kept of it, but not the second
+	// page as it decodes. It keeps two.
+	movies := played(6, "")
+	h.f.items["jf-bob"] = map[string][]map[string]any{"IsPlayed": movies}
+	first, err := json.Marshal(map[string]any{"Items": movies[:2], "TotalRecordCount": len(movies), "StartIndex": 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.timing.ownMemory = decodedSize(first) + 64
+	if _, err := h.ImportOwn(t.Context(), asBob, bob); err != nil {
+		t.Fatal(err)
+	}
+	status = h.ended(t)
 	if status.State != StateFailed || status.Problem != ProblemTooLarge || status.Users[0].Problem != ProblemTooLarge {
 		t.Errorf("an import past its memory: %+v", status)
 	}
-	kept := names()
-	if len(kept) != 2 || kept[0] != "Movie 1" || len(kept[1]) > maxText || !strings.HasPrefix(long, kept[1]) {
+	if kept := names(); !slices.Equal(kept, []string{"Movie 0", "Movie 1"}) {
 		t.Errorf("an import past its memory kept %d titles: %.40q", len(kept), kept)
+	}
+}
+
+// A page whose decoding would take more memory than a user's own import
+// has left is not decoded, however many items the server crams into it:
+// the import stops before it, as past its memory, and keeps the titles of
+// the pages before.
+func TestAUsersOwnImportDecodesNoPagePastItsMemory(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	bob := h.user(t, "bob")
+	h.f.users = []map[string]any{{"Id": "jf-bob", "Name": "Bob"}}
+	h.f.passwords = map[string]string{"Bob": "bob's password"}
+	h.f.ignoresUser, h.f.noMe, h.f.adminsOnly = true, true, true
+	// Past its first page, the server answers with every item left, as a
+	// server ignoring the page size does: twenty thousand at once.
+	h.f.items["jf-bob"] = map[string][]map[string]any{"IsPlayed": played(20_002, "")}
+	h.f.wholeFrom = 2
+	h.timing.ownMemory = 1 << 20
+	asBob := Connection{Kind: Jellyfin, Address: h.f.url, Credentials: Credentials{Name: "Bob", Password: "bob's password"}}
+	if _, err := h.ImportOwn(t.Context(), asBob, bob); err != nil {
+		t.Fatal(err)
+	}
+	status := h.ended(t)
+	if status.State != StateFailed || status.Problem != ProblemTooLarge {
+		t.Errorf("an import meeting a page past its memory: %+v", status)
+	}
+	var kept []string
+	for _, row := range h.kept(t, bob.ID, Jellyfin) {
+		kept = append(kept, row.Name)
+	}
+	slices.Sort(kept)
+	if !slices.Equal(kept, []string{"Movie 0", "Movie 1"}) {
+		t.Errorf("an import meeting a page past its memory kept %d titles, want the first page's two", len(kept))
 	}
 }
 

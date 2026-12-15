@@ -81,6 +81,9 @@ type fakeJellyfin struct {
 	// in X-Emby-Token, a sign-in's app and device in X-Emby-Authorization,
 	// no /Users/Me, and the server's API keys under /Auth/Keys.
 	emby bool
+	// wholeFrom, when set, answers the items asked from that index on with
+	// every item left, as a server ignoring Limit does.
+	wholeFrom int
 }
 
 func newFakeJellyfin(t *testing.T) *fakeJellyfin {
@@ -246,7 +249,7 @@ func (f *fakeJellyfin) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		start, _ := strconv.Atoi(query.Get("StartIndex"))
 		limit, err := strconv.Atoi(query.Get("Limit"))
-		if err != nil {
+		if err != nil || f.wholeFrom > 0 && start >= f.wholeFrom {
 			limit = len(all)
 		}
 		page := all[min(start, len(all)):min(start+limit, len(all))]

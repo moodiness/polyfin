@@ -130,7 +130,19 @@ func (c *client) send(ctx context.Context, method, path string, query url.Values
 		case errors.Is(err, stremio.ErrPrivateNetwork):
 			return stremio.ErrPrivateNetwork
 		case err == nil && status == http.StatusOK:
-			if err := json.Unmarshal(answer, into); err != nil {
+			// What decoding the answer takes is counted before it is
+			// decoded, and given back once its items are counted one by
+			// one as they are kept (see decodedSize).
+			var decoding int64
+			if c.budget != nil {
+				decoding = decodedSize(answer)
+				if err := c.budget.hold(decoding); err != nil {
+					return err
+				}
+			}
+			err := json.Unmarshal(answer, into)
+			c.budget.give(decoding)
+			if err != nil {
 				// The path tells where, never the query or the key.
 				c.s.logger.Warn("An import could not read an answer", "kind", c.kind, "path", path, "error", err)
 				return ErrNotJellyfin
@@ -650,6 +662,92 @@ func (b *budget) take(n int64) error {
 		return errTooLarge
 	}
 	return nil
+}
+
+// hold counts n bytes until give gives them back, and fails with
+// errTooLarge, counting nothing, when they are more than the budget left.
+func (b *budget) hold(n int64) error {
+	if b == nil {
+		return nil
+	}
+	if n > b.left {
+		return errTooLarge
+	}
+	b.left -= n
+	return nil
+}
+
+// give gives back n bytes hold counted.
+func (b *budget) give(n int64) {
+	if b != nil {
+		b.left += n
+	}
+}
+
+// Decoding an answer takes memory its bytes do not tell: an empty object
+// of a list, three bytes, becomes an item of hundreds, and its list grows
+// by half again as it is decoded. decodedElement is about the most an
+// element of a list takes once decoded, as an item does (see heldSize);
+// decodedMember the most a member of an object takes, as an entry of a
+// map of identifiers does.
+const (
+	decodedElement = 1 << 10
+	decodedMember  = 256
+)
+
+// maxNesting is how deep encoding/json reads lists and objects; deeper
+// ones are counted as lists.
+const maxNesting = 10_000
+
+// decodedSize is about the most memory decoding answer may take, which a
+// user's own import counts before it decodes it: each element of its lists
+// and each member of its objects (see decodedElement), and its bytes, as
+// the texts they hold. It reads answer once, without decoding it.
+func decodedSize(answer []byte) int64 {
+	size := int64(len(answer))
+	// lists tells, of each list and object open, whether it is a list.
+	var lists []bool
+	deeper := 0
+	inString, escaped := false, false
+	value := func(list bool) {
+		if list {
+			size += decodedElement
+		} else {
+			size += decodedMember
+		}
+	}
+	for _, b := range answer {
+		switch {
+		case inString:
+			switch {
+			case escaped:
+				escaped = false
+			case b == '\\':
+				escaped = true
+			case b == '"':
+				inString = false
+			}
+		case b == '"':
+			inString = true
+		case b == '[' || b == '{':
+			// Its first element or member.
+			value(b == '[')
+			if len(lists) < maxNesting {
+				lists = append(lists, b == '[')
+			} else {
+				deeper++
+			}
+		case b == ']' || b == '}':
+			if deeper > 0 {
+				deeper--
+			} else if len(lists) > 0 {
+				lists = lists[:len(lists)-1]
+			}
+		case b == ',':
+			value(deeper > 0 || len(lists) == 0 || lists[len(lists)-1])
+		}
+	}
+	return size
 }
 
 // items reads, page by page, the items of user that types and filter
