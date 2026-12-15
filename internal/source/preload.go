@@ -3,6 +3,8 @@ package source
 import (
 	"context"
 	"errors"
+	"math"
+	"math/bits"
 	"time"
 )
 
@@ -106,17 +108,51 @@ func (s *Source) missingBytes(span Span) int64 {
 
 // Missing is how many bytes of spans the cache lacks, those Warm fetches
 // for them: their blocks not cached, whole, up to where each span ends,
-// which is within the file.
+// which is within the file. It counts the blocks of a span at once, less
+// those cached: what it walks under the source's lock is the blocks the
+// cache holds, not the span, which a host's size and a file's index may
+// make as large as an int64 goes. The count stops at math.MaxInt64.
 func (s *Source) Missing(spans ...Span) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var missing int64
 	for _, span := range spans {
-		for block := max(span.Off, 0) / blockSize; block*blockSize < span.End; block++ {
-			if s.missing(block) {
-				missing += min((block+1)*blockSize, span.End) - block*blockSize
-			}
+		first := max(span.Off, 0) / blockSize
+		// The blocks counted start before the span ends, within the file.
+		end := span.End
+		if extent := s.extentLocked(); extent >= 0 {
+			end = min(end, extent)
 		}
+		if end <= first*blockSize {
+			continue
+		}
+		last := (end - 1) / blockSize
+		// Each block counts whole but the last, up to where the span ends.
+		tail := min(blockSize, span.End-last*blockSize)
+		n := (last-first)*blockSize + tail
+		cached := s.cachedBlocks(first, last)
+		if s.has(last) {
+			cached, n = cached-1, n-tail
+		}
+		n -= cached * blockSize
+		missing = min(missing, math.MaxInt64-n) + n
 	}
 	return missing
+}
+
+// cachedBlocks counts the blocks cached from first to last, both
+// included. The source's lock is held.
+func (s *Source) cachedBlocks(first, last int64) int64 {
+	n := 0
+	for word := first / 64; word <= last/64 && word < int64(len(s.present)); word++ {
+		set := s.present[word]
+		if word == first/64 {
+			set &^= uint64(1)<<(first%64) - 1
+		}
+		if word == last/64 {
+			set &= ^uint64(0) >> (63 - last%64)
+		}
+		n += bits.OnesCount64(set)
+	}
+	return int64(n)
 }
