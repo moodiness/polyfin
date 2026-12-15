@@ -282,6 +282,21 @@ func (a keptAnswer) sent(t *testing.T, what, address string) {
 	}
 }
 
+// route is the stream route of item's version, as an app builds it, with
+// no token.
+func (k keptSources) route(item string) string {
+	return "/Videos/" + item + "/stream?static=true&mediaSourceId=" + k.versions[item].ID.String()
+}
+
+// asOdin asks target, which holds no token, as Odin's player does, with
+// token, which signed in a device of Odin, in its Authorization header:
+// the one way an app's own token is sent to the source, as one in the
+// address is relayed (see headerTokenRelay).
+func (k keptSources) asOdin(t *testing.T, target, token string) keptAnswer {
+	t.Helper()
+	return k.ask(t, http.MethodGet, target, http.Header{"Authorization": {signedInApp("Odin", "odin", token)}}, 0)
+}
+
 // playsRelayed asks for a relayed HLS playlist and each file it names, and
 // fails the test unless every line is one of Polyfin's addresses of item,
 // which answers the file.
@@ -387,13 +402,13 @@ func TestAMemberPlaysTheServersSourcesThroughPolyfin(t *testing.T) {
 	member := playbackSetup{testServer: k.testServer, user: k.member}
 	member.analyzed(t, k.versions[k.movie], "h264-aac-mp4")
 	member.analyzed(t, k.versions[k.episode], "h264-aac-mp4")
+	odin := k.signInAs(t, "member", signedInApp("Odin", "odin", ""))
 	for item, address := range map[string]string{k.played: keptResolved, k.movie: keptMovie, k.episode: keptEpisode, k.playlist: keptLive + "55.m3u8",
 		k.stream: keptLive + "56.ts"} {
-		k.ask(t, http.MethodGet, stream(item), nil, 0).sent(t, "with Send apps to the source, "+k.versions[item].URL, "http://"+publicSource+address)
+		k.asOdin(t, k.route(item), odin).sent(t, "with Send apps to the source, "+k.versions[item].URL, "http://"+publicSource+address)
 	}
 	k.ask(t, http.MethodGet, info.MediaSources[0].Path, nil, 0).sent(t, "with Send apps to the source, the media source's Path", "http://"+publicSource+keptResolved)
-	k.ask(t, http.MethodGet, "/Items/"+k.played+"/Download?ApiKey="+token, nil, 0).sent(t, "with Send apps to the source, a download",
-		"http://"+publicSource+keptResolved)
+	k.asOdin(t, "/Items/"+k.played+"/Download", odin).sent(t, "with Send apps to the source, a download", "http://"+publicSource+keptResolved)
 }
 
 // An administrator, who configured the server's addons, is still sent to
@@ -407,12 +422,18 @@ func TestAnAdministratorIsSentToAServerAddonNotToAnIPTVSource(t *testing.T) {
 	stream := func(item string) string {
 		return "/Videos/" + item + "/stream?static=true&mediaSourceId=" + k.versions[item].ID.String() + "&ApiKey=" + token
 	}
-	k.ask(t, http.MethodGet, stream(k.played), nil, 0).sent(t, "the addon's movie", "http://"+publicSource+keptResolved)
-	k.ask(t, http.MethodGet, "/Items/"+k.played+"/Download?ApiKey="+token, nil, 0).sent(t, "a download of the addon's movie", "http://"+publicSource+keptResolved)
+	odin := k.signInAs(t, "administrator", signedInApp("Odin", "odin", ""))
+	k.asOdin(t, k.route(k.played), odin).sent(t, "the addon's movie", "http://"+publicSource+keptResolved)
+	k.asOdin(t, "/Items/"+k.played+"/Download", odin).sent(t, "a download of the addon's movie", "http://"+publicSource+keptResolved)
+	// An address that holds the token is relayed: the player might send it
+	// on to the source's host in the Referer (see headerTokenRelay).
+	k.ask(t, http.MethodGet, stream(k.played), nil, 0).relayed(t, "the addon's movie, the token in the address", http.StatusOK, keptFile)
+	k.ask(t, http.MethodGet, "/Items/"+k.played+"/Download?api_key="+token, nil, 0).relayed(t, "a download of the addon's movie, the token in the address",
+		http.StatusOK, keptFile)
 	// A playlist the addon lists is the addon's too, once analyzed (see
 	// analyzedFirst).
 	k.analyzedAs(t, k.listed, "hls", time.Hour)
-	k.ask(t, http.MethodGet, stream(k.listed), nil, 0).sent(t, "the addon's playlist", "http://"+publicSource+keptPlaylist)
+	k.asOdin(t, k.route(k.listed), odin).sent(t, "the addon's playlist", "http://"+publicSource+keptPlaylist)
 
 	for name, item := range map[string]string{"the list's movie": k.movie, "the list's episode": k.episode} {
 		k.ask(t, http.MethodGet, stream(item), nil, 0).relayed(t, name, http.StatusOK, keptFile)
@@ -498,24 +519,33 @@ func TestNoOneIsSentToTheSource(t *testing.T) {
 	owned := versions[at]
 	playbackSetup{testServer: k.testServer, user: owner}.analyzed(t, owned, "h264-aac-mp4")
 	administrator, ownerToken := k.signIn("administrator", "tv"), k.signIn("owner", "tv")
-	stream := func(token, item string, version library.Version) string {
-		return "/Videos/" + item + "/stream?static=true&mediaSourceId=" + version.ID.String() + "&ApiKey=" + token
+	administratorOdin, ownerOdin := k.signInAs(t, "administrator", signedInApp("Odin", "odin", "")), k.signInAs(t, "owner", signedInApp("Odin", "odin", ""))
+	route := func(item string, version library.Version) string {
+		return "/Videos/" + item + "/stream?static=true&mediaSourceId=" + version.ID.String()
 	}
-	plays := map[string]struct{ target, source string }{
-		"an administrator, the server addon's movie": {stream(administrator, k.played, k.versions[k.played]), keptResolved},
-		"the owner, their own addon's movie":         {stream(ownerToken, k.played, owned), ownAddress},
+	stream := func(token, item string, version library.Version) string {
+		return route(item, version) + "&ApiKey=" + token
+	}
+	// Odin, with its token in a header, is sent to the source; an address
+	// that holds the token is relayed whatever the setting (see
+	// headerTokenRelay).
+	plays := map[string]struct{ target, route, odin, source string }{
+		"an administrator, the server addon's movie": {stream(administrator, k.played, k.versions[k.played]), route(k.played, k.versions[k.played]), administratorOdin,
+			keptResolved},
+		"the owner, their own addon's movie": {stream(ownerToken, k.played, owned), route(k.played, owned), ownerOdin, ownAddress},
 	}
 	for name, play := range plays {
-		k.ask(t, http.MethodGet, play.target, nil, 0).sent(t, "owners only, "+name, "http://"+publicSource+play.source)
+		k.asOdin(t, play.route, play.odin).sent(t, "owners only, "+name, "http://"+publicSource+play.source)
 	}
 
 	k.setting(t, func(settings *accounts.Settings) { settings.SendToSource = accounts.SendToSourceNone })
 	for name, play := range plays {
+		k.asOdin(t, play.route, play.odin).relayed(t, "Odin, "+name, http.StatusOK, keptFile)
 		k.ask(t, http.MethodGet, play.target, nil, 0).relayed(t, name, http.StatusOK, keptFile)
 		k.ask(t, http.MethodGet, play.target, http.Header{"Range": {"bytes=5-23"}}, 0).relayed(t, "a range, "+name, http.StatusPartialContent, keptFile[5:24])
 		k.ask(t, http.MethodHead, play.target, nil, 0).relayed(t, "the headers, "+name, http.StatusOK, "")
 	}
-	k.ask(t, http.MethodGet, "/Items/"+k.played+"/Download?ApiKey="+administrator, nil, 0).relayed(t, "an administrator's download", http.StatusOK, keptFile)
+	k.asOdin(t, "/Items/"+k.played+"/Download", administratorOdin).relayed(t, "an administrator's download", http.StatusOK, keptFile)
 
 	// The addon's playlist, to an administrator: refused until analyzed,
 	// then relayed with Polyfin's lines, and never downloaded.

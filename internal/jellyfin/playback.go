@@ -1657,13 +1657,37 @@ func keyedRelay(r *http.Request, relay bool) bool {
 // signed in with matched exactly without case, whatever its version, is
 // sent to the source; never by the User-Agent. A token that signs in no
 // device is relayed.
+//
+// A token in r's address relays too, whatever its headers hold, Odin's
+// included (see addressToken): a player following a redirect may send
+// the whole address on in the Referer, as Go's HTTP client does, and a
+// device's token there opens the whole API as its user, as an API key's
+// does (see streamAccess).
 func (h *Handler) headerTokenRelay(r *http.Request) bool {
+	if addressToken(r) {
+		return true
+	}
 	for token := range headerTokens(r) {
 		if token == "" {
 			return true
 		}
 		device, _, err := h.Accounts.DeviceByToken(r.Context(), token, forwarded.Client(r))
 		if err != nil || !strings.EqualFold(device.Client, "Odin") {
+			return true
+		}
+	}
+	return false
+}
+
+// addressToken reports whether r's address carries a token: a value in
+// ApiKey or api_key, in any letter case, as the media routes read them
+// (see readCredentials), whether or not the request is served for it, as
+// a grant or a play session in the same address stands first (see
+// streamAccess).
+func addressToken(r *http.Request) bool {
+	for name, values := range r.URL.Query() {
+		if (strings.EqualFold(name, "ApiKey") || strings.EqualFold(name, "api_key")) &&
+			slices.ContainsFunc(values, func(value string) bool { return value != "" }) {
 			return true
 		}
 	}
@@ -1800,10 +1824,10 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	// An app that may not be told where the version comes from gets it
 	// through Polyfin, whatever its grant asks (see keptFromSource). A
-	// player that authenticates with a header might send it to the source
-	// too (see headerTokenRelay), and one that refuses redirects across
-	// protocols cannot follow them (see mustRelay): relay instead of
-	// redirecting it.
+	// player that authenticates with a header, or whose address holds its
+	// token, might send it to the source too (see headerTokenRelay), and
+	// one that refuses redirects across protocols cannot follow them (see
+	// mustRelay): relay instead of redirecting it.
 	relayed := func(version library.Version) (kept, relay bool) {
 		kept = h.keptFromSource(r, user, version)
 		return kept, grant.Relay || kept || mustRelay(r, version) || h.headerTokenRelay(r)

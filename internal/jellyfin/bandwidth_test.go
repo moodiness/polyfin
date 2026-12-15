@@ -226,10 +226,10 @@ func directPlayAddon(t *testing.T, file string) (manifest, host string) {
 // session alone. A relayed source shows the play's rate to the app, and
 // its history keeps the bytes; a source the app is sent to shows that
 // the app reads it itself, and its history keeps none. The header of an
-// app other than Odin makes Polyfin relay even a public source (see
-// headerTokenRelay). The member plays from a server addon: Send apps to
-// the source is at everyone, without which both sources would be relayed
-// (see keptFromSource).
+// app other than Odin, and a token in the address, make Polyfin relay
+// even a public source (see headerTokenRelay). The member plays from a
+// server addon: Send apps to the source is at everyone, without which
+// both sources would be relayed (see keptFromSource).
 func TestDirectPlaysCountForTheirPlayWhateverTheAddress(t *testing.T) {
 	t.Parallel()
 	const file = "\x1a\x45\xdf\xa3 media bytes"
@@ -247,9 +247,11 @@ func TestDirectPlaysCountForTheirPlayWhateverTheAddress(t *testing.T) {
 		address func(p play) address
 	}{
 		{name: "the media source's Path", address: func(p play) address { return address{target: p.path} }},
-		{name: "ApiKey", address: func(p play) address { return address{target: p.stream + "&ApiKey=" + p.token} }},
-		{name: "api_key without legacy authorization", address: func(p play) address { return address{target: p.stream + "&api_key=" + p.token} }},
-		{name: "api_key with legacy authorization", legacy: true, address: func(p play) address { return address{target: p.stream + "&api_key=" + p.token} }},
+		{name: "ApiKey", relays: true, address: func(p play) address { return address{target: p.stream + "&ApiKey=" + p.token} }},
+		{name: "api_key without legacy authorization", relays: true, address: func(p play) address { return address{target: p.stream + "&api_key=" + p.token} }},
+		{name: "api_key with legacy authorization", legacy: true, relays: true, address: func(p play) address {
+			return address{target: p.stream + "&api_key=" + p.token}
+		}},
 		{name: "the Authorization header", relays: true, address: func(p play) address {
 			return address{target: p.stream, header: http.Header{"Authorization": {app(p.device, p.token)}}}
 		}},

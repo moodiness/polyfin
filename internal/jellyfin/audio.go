@@ -449,7 +449,8 @@ func (h *Handler) audioFile(w http.ResponseWriter, r *http.Request) {
 // serveTrack serves a track as it is: redirected to its source, or
 // relayed (see playback.Service.Serve), as it always is to an app kept
 // from its source (see keptFromSource), and to a player that might send
-// its token on to the source (see headerTokenRelay).
+// its token on to the source, from a header or its address (see
+// headerTokenRelay).
 func (h *Handler) serveTrack(w http.ResponseWriter, r *http.Request, req audioRequest, extension string) {
 	kept := h.keptFromSource(r, req.user, req.version)
 	relay := kept || req.grant.Relay || relayTrack(r, req.version) || h.headerTokenRelay(r)

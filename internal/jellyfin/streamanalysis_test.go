@@ -78,7 +78,9 @@ func TestAStreamFromItsStartIsAnalyzedFirst(t *testing.T) {
 	// A member is sent to a server addon's source only with Send apps to
 	// the source at everyone.
 	s.setting(t, func(settings *accounts.Settings) { settings.SendToSource = accounts.SendToSourceEveryone })
-	token := s.signIn("member", "tv")
+	// Odin's token, in its header, is sent to the source: a token in the
+	// address is relayed (see headerTokenRelay).
+	token := s.signInAs(t, "member", signedInApp("Odin", "tv", ""))
 	var views, page QueryResult
 	s.get(t, "/UserViews", token, &views)
 	s.get(t, "/Items?ParentId="+views.Items[0].Id, token, &page)
@@ -90,7 +92,8 @@ func TestAStreamFromItsStartIsAnalyzedFirst(t *testing.T) {
 	}
 	ask := func(query, ranged string) (int, string) {
 		t.Helper()
-		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+"/Videos/"+movie+"/stream?static=true&api_key="+token+query, nil)
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+"/Videos/"+movie+"/stream?static=true"+query, nil)
+		request.Header.Set("Authorization", signedInApp("Odin", "tv", token))
 		if ranged != "" {
 			request.Header.Set("Range", ranged)
 		}
