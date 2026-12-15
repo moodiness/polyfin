@@ -4200,12 +4200,15 @@ func (s *Service) Artwork(ctx context.Context, id accounts.ID, imageType string)
 	}
 	// An IPTV channel shows its line-up's logo at once, listed or not: the
 	// admin app shows those of hidden channels too. One without a logo
-	// shows its guide channel's icon (see guideIcons).
+	// shows its guide channel's icon (see guideIcons), reached as the
+	// guide's catalog may too.
 	if s.iptv != nil && strings.EqualFold(imageType, "Primary") && (errors.Is(err, ErrNotFound) || err == nil && r.Kind == KindChannel &&
 		r.Meta != nil && strings.HasPrefix(r.Meta.ID, iptv.IDPrefix)) {
 		logo, confined, lineupErr := s.iptv.Logo(ctx, id)
 		if lineupErr == nil && logo == "" {
-			logo, lineupErr = s.guideIcon(ctx, id)
+			var guideConfined bool
+			logo, guideConfined, lineupErr = s.guideIcon(ctx, id)
+			confined = confined || guideConfined
 		}
 		switch {
 		case lineupErr == nil && logo == "":
@@ -4237,7 +4240,7 @@ func (s *Service) Artwork(ctx context.Context, id accounts.ID, imageType string)
 		// than its channel: either one confines its artwork.
 		images.Primary = r.Video.Thumbnail
 		channel, err := s.load(ctx, itemID(channelKey(r.Channel)))
-		confined = r.Confined || err != nil || channel.Confined
+		confined = r.Confined || r.GuideConfined || err != nil || channel.Confined
 	case r.Meta != nil:
 		item := Item{ID: r.ID, Kind: r.Kind}
 		// Only the images and identifiers are read: no rating needed.

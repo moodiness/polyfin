@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/xmltv"
 )
@@ -117,16 +118,36 @@ func (s *Service) guideIcons(ctx context.Context, src source, ids []accounts.ID)
 }
 
 // guideIcon finds the icon of the guide channel a channel is mapped to, ""
-// for none (see guideIcons): that of its first catalog's mapping.
-func (s *Service) guideIcon(ctx context.Context, channel accounts.ID) (string, error) {
+// for none (see guideIcons): that of its first catalog's mapping, which
+// may be another catalog than the channel's, a member's own included. It
+// tells whether the icon is reached confined, as the addon of that
+// catalog, whose guide names it, is (see guideConfined).
+func (s *Service) guideIcon(ctx context.Context, channel accounts.ID) (string, bool, error) {
 	var icon string
-	err := s.db.QueryRow(ctx, `SELECT gc.icon FROM live_guide_maps m JOIN live_guides g ON g.id = m.guide_id
+	var confined bool
+	err := s.db.QueryRow(ctx, `SELECT gc.icon, `+addons.ConfinedSQL("a")+` FROM live_guide_maps m JOIN live_guides g ON g.id = m.guide_id
 		JOIN live_guide_channels gc ON gc.guide_id = g.id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
-		WHERE m.channel_id = $1 AND gc.icon <> '' ORDER BY m.addon_id, m.catalog_type, m.catalog_id LIMIT 1`, channel).Scan(&icon)
+		JOIN addons a ON a.id = m.addon_id
+		WHERE m.channel_id = $1 AND gc.icon <> '' ORDER BY m.addon_id, m.catalog_type, m.catalog_id LIMIT 1`, channel).Scan(&icon, &confined)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return "", false, nil
 	}
-	return icon, err
+	return icon, confined, err
+}
+
+// guideConfined reports whether the images a guide names are reached
+// confined: as the addon of the catalog the guide belongs to is, a
+// member's own or one not on the local network (see addons.ConfinedSQL),
+// whichever addon the channel it gives programmes is from. A guide gone
+// confines them.
+func (s *Service) guideConfined(ctx context.Context, guide accounts.ID) (bool, error) {
+	confined := true
+	err := s.db.QueryRow(ctx, `SELECT `+addons.ConfinedSQL("a")+` FROM live_guides g JOIN addons a ON a.id = g.addon_id WHERE g.id = $1`,
+		guide).Scan(&confined)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
+	}
+	return confined, err
 }
 
 // channel describes a channel listed before, from what Polyfin remembers
@@ -681,9 +702,10 @@ func (s *Service) unsavedProgram(ctx context.Context, v view, id accounts.ID) (I
 
 // ProgramArtwork returns the image of an XMLTV programme listed lately,
 // which no item keeps, and whether downloading it is confined, as its
-// channel's addon is; that of a programme of a channel Polyfin airs is its
-// title's. Other programmes are not searched for: images are served
-// without credentials, and apps list the programmes they show.
+// channel's addon or its guide is (see guideConfined); that of a programme
+// of a channel Polyfin airs is its title's. Other programmes are not
+// searched for: images are served without credentials, and apps list the
+// programmes they show.
 func (s *Service) ProgramArtwork(ctx context.Context, id accounts.ID, imageType string) (string, bool, error) {
 	if artwork, ok, err := s.virtualArtwork(ctx, id, imageType); ok {
 		return artwork.URL, artwork.Confined, err
@@ -700,7 +722,13 @@ func (s *Service) ProgramArtwork(ctx context.Context, id accounts.ID, imageType 
 		return "", false, ErrNotFound
 	}
 	channel, err := s.load(ctx, itemID(channelKey(ref.channel)))
-	return p.Icon, err != nil || channel.Confined, nil
+	confined := err != nil || channel.Confined
+	if !confined {
+		if confined, err = s.guideConfined(ctx, ref.guide); err != nil {
+			return "", false, err
+		}
+	}
+	return p.Icon, confined, nil
 }
 
 // guideProgramme reads the programme ref names in its guide's current

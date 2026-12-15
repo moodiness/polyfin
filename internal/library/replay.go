@@ -246,7 +246,20 @@ func (s *Service) replayProgrammes(ctx context.Context, v view, folder record) (
 		return nil, err
 	}
 	now := s.now()
-	programmes, err := s.guidePrograms(ctx, v, map[string]*Item{c.channel.StremioID: &c.channel}, nil,
+	channels := map[string]*Item{c.channel.StremioID: &c.channel}
+	// The thumbnails come from the guide the channel is mapped to, which
+	// may be a member's own catalog's: they are reached as it may.
+	guideConfined := true
+	mapped, _, err := s.guideMappings(ctx, v, channels, nil)
+	if err != nil {
+		return nil, err
+	}
+	if m, ok := mapped[c.channel.ID]; ok {
+		if guideConfined, err = s.guideConfined(ctx, m.guide); err != nil {
+			return nil, err
+		}
+	}
+	programmes, err := s.guidePrograms(ctx, v, channels, nil,
 		GuideQuery{From: now.Add(-time.Duration(c.days) * 24 * time.Hour), To: now}, func(Item) bool { return true })
 	if err != nil {
 		return nil, err
@@ -264,7 +277,7 @@ func (s *Service) replayProgrammes(ctx context.Context, v view, folder record) (
 		items = append(items, item)
 		records = append(records, record{ID: item.ID, Key: replayKey(c.channel.StremioID, *item.StartDate), Kind: KindReplay,
 			Addon: c.record.Addon, Parent: &item.ParentID, Channel: c.channel.StremioID, Video: &video, EpisodeTitle: p.EpisodeTitle,
-			Confined: c.record.Confined})
+			Confined: c.record.Confined, GuideConfined: guideConfined})
 	}
 	slices.Reverse(items)
 	return items, s.save(ctx, records)

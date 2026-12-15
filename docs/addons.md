@@ -58,6 +58,7 @@ Polyfin asks an addon for its catalogs and streams, then downloads what its answ
 - **Where a source is:** what Polyfin connected to when it last read the manifest or the list, not what a host name resolves to. It is told when the source is added, when its address changes and at each refresh. A name that leads to both is read on the local network when the source answers there, else on the internet.
 - **Redirects:** a source on the local network is asked on the local network only. When its manifest or its answers redirect to a public address, add it by that address instead.
 - **What you enter yourself:** a guide's address, a logo or a stream added to a channel and an image's address are yours, whatever the source. An administrator's may be on the local network.
+- **What a guide names:** the channel icons and programme images of a guide are reached as the source of the guide's catalog may, whatever catalog lists the channel. A guide of a user's own catalog, mapped to a channel a catalog of the server lists too, names images on public addresses only, in Replay as in the guide.
 - **The source's page:** **Network** tells where Polyfin found the source, for the server's sources and an administrator's own: under **Details** for an addon, beside the address of its list for an IPTV source.
 - **Sources added earlier:** a source added before Polyfin kept this is located when Polyfin starts: by its address when that is an IP address or a file, else by reading it. Until it is read, it counts as on a public address.
 

@@ -93,6 +93,10 @@ type record struct {
 	Genres   *[]string  `json:"genres,omitempty"`
 	// EpisodeTitle is the episode title of a programme from an XMLTV guide.
 	EpisodeTitle string `json:"episodeTitle,omitempty"`
+	// GuideConfined is true for a programme of Replay whose guide may name
+	// public addresses only (see guideConfined): its thumbnail is reached
+	// so, whatever its channel's Confined, which Reconfine rewrites.
+	GuideConfined bool `json:"guideConfined,omitempty"`
 	// Music describes an item of an Eclipse addon (see music.go).
 	Music *musicEntry `json:"music,omitempty"`
 }
