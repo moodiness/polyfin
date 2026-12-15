@@ -32,6 +32,10 @@ on:
         description: The version the package carries and the app reports.
         type: string
         required: true
+      keep-go-caches:
+        description: Whether the run keeps Go's caches for the next runs, as the CI workflow's tested job tells.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,6 +45,10 @@ jobs:
     name: Build
     runs-on: ${{ inputs.os }}
     timeout-minutes: 60
+    permissions:
+      contents: read
+      # To drop the Go caches this package's run of main replaces.
+      actions: write
     defaults:
       run:
         shell: bash
@@ -74,13 +82,14 @@ jobs:
             go env GOCACHE GOMODCACHE
             echo "PATHS"
           } >> "$GITHUB_OUTPUT"
-      - name: Restore Go's caches from main's latest run
+      - name: Restore Go's caches kept on main
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go-env.outputs.paths }}
-          key: &go-cache-key go-${{ runner.os }}-${{ runner.arch }}-desktop-package-${{ inputs.id }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.run_id }}
+          # As in the CI workflow: kept by main's nightly run, or by a push
+          # to main that changed go.mod or go.sum.
+          key: &go-cache-key go-${{ runner.os }}-${{ runner.arch }}-desktop-package-${{ inputs.id }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-${{ runner.arch }}-desktop-package-${{ inputs.id }}-${{ hashFiles('go.mod', 'go.sum') }}-
             go-${{ runner.os }}-${{ runner.arch }}-desktop-package-${{ inputs.id }}-
       - name: Set up Buildx
         if: runner.os == 'Linux'
@@ -124,9 +133,27 @@ jobs:
           if-no-files-found: error
           # Already compressed.
           compression-level: 0
+      - name: Drop the Go caches kept on main that this run replaces
+        # As in the CI workflow: a key is written once, and two generations
+        # would pass the repository's 10 GB.
+        if: inputs.keep-go-caches
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PREFIX: go-${{ runner.os }}-${{ runner.arch }}-desktop-package-${{ inputs.id }}-
+        with:
+          script: |
+            const { owner, repo } = context.repo
+            const caches = await github.paginate(github.rest.actions.getActionsCacheList, {
+              owner, repo, key: process.env.PREFIX, ref: 'refs/heads/main', per_page: 100,
+            })
+            for (const cache of caches) {
+              await github.rest.actions.deleteActionsCacheById({ owner, repo, cache_id: cache.id })
+              core.info(`Dropped ${cache.key}: ${cache.size_in_bytes} bytes`)
+            }
       - name: Keep Go's caches for the next runs
-        # From main's runs only, as in the CI workflow.
-        if: github.ref == 'refs/heads/main'
+        # From main's nightly run, and from a push to main that changes
+        # go.mod or go.sum, only, as in the CI workflow.
+        if: inputs.keep-go-caches
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go-env.outputs.paths }}

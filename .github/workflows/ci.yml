@@ -48,6 +48,7 @@ jobs:
       tested: ${{ steps.scope.outputs.tested }}
       run: ${{ steps.scope.outputs.run }}
       macos: ${{ steps.scope.outputs.macos }}
+      keep-go-caches: ${{ steps.keep.outputs.keep }}
     steps:
       - name: Derive version from the release tag
         id: version
@@ -186,11 +187,45 @@ jobs:
             echo "run=${run}"
             echo "macos=${macos}"
           } >> "$GITHUB_OUTPUT"
+      - name: Tell whether this run keeps Go's caches
+        # Main's nightly run keeps them for the day's runs, as a dispatched
+        # one does, and so does a push to main that changes go.mod or
+        # go.sum, which the caches kept before no longer match. Any other
+        # run only restores them: when each run of main kept its own, one
+        # run's 9 GB of them filled the repository's 10 GB, and evicted the
+        # small caches (2026-12-15).
+        id: keep
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          keep=false
+          if [ "$REF" = refs/heads/main ]; then
+            case "$EVENT_NAME" in
+              schedule | workflow_dispatch) keep=true ;;
+              push)
+                # An error of GitHub's API keeps them, as a change would.
+                files="$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename')" || files=go.mod
+                if grep -qxE 'go\.(mod|sum)' <<< "$files"; then keep=true; fi
+                ;;
+            esac
+          fi
+          echo "Keeps Go's caches: ${keep}"
+          echo "keep=${keep}" >> "$GITHUB_OUTPUT"
 
   check:
     name: Lint, build, admin app and deployment checks
     needs: tested
     if: needs.tested.outputs.run == 'true'
+    permissions: &go-cache-keeper
+      contents: read
+      # To drop the Go caches that a run of main keeping its own replaces
+      # (see drop-go-caches).
+      actions: write
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env: &test-environment
@@ -238,16 +273,16 @@ jobs:
             echo "PATHS"
           } >> "$GITHUB_OUTPUT"
       - &restore-go-caches
-        name: Restore Go's caches from main's latest run
+        name: Restore Go's caches kept on main
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go-env.outputs.paths }}
-          # Saved by each run on main under a key of its own, so that the
-          # next runs start from the latest build; else a sibling leg's on
-          # the same system, such as a new leg of a split job.
-          key: &go-cache-key go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.run_id }}
+          # Kept by main's nightly run, or by a push to main that changed
+          # go.mod or go.sum, one a job's leg (see keep-go-caches); else
+          # the leg's kept for another go.mod or go.sum, or a sibling leg's
+          # on the same system, such as a new leg of a split job.
+          key: &go-cache-key go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-${{ hashFiles('go.mod', 'go.sum') }}-
             go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-
             go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
       - &setup-node
@@ -368,11 +403,32 @@ jobs:
         # app's TypeScript 7 no longer has.
         working-directory: web
         run: npx --yes --package=typescript@5.9.3 -- node scripts/i18n-check.mjs
+      - &drop-go-caches
+        name: Drop the Go caches kept on main that this run replaces
+        # A cache's key is written once, and two generations of these
+        # caches would pass the repository's 10 GB, evicting the small
+        # ones: the leg's caches kept on main go first, the one under this
+        # key and those under a key of another go.mod or go.sum.
+        if: needs.tested.outputs.keep-go-caches == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PREFIX: go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-
+        with:
+          script: |
+            const { owner, repo } = context.repo
+            const caches = await github.paginate(github.rest.actions.getActionsCacheList, {
+              owner, repo, key: process.env.PREFIX, ref: 'refs/heads/main', per_page: 100,
+            })
+            for (const cache of caches) {
+              await github.rest.actions.deleteActionsCacheById({ owner, repo, cache_id: cache.id })
+              core.info(`Dropped ${cache.key}: ${cache.size_in_bytes} bytes`)
+            }
       - &save-go-caches
         name: Keep Go's caches for the next runs
-        # From main's runs only, the nightly one among them: a pull
-        # request's would serve only itself.
-        if: github.ref == 'refs/heads/main'
+        # From main's nightly run, and from a push to main that changes
+        # go.mod or go.sum, only (see the tested job): a pull request's
+        # would serve only itself.
+        if: needs.tested.outputs.keep-go-caches == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go-env.outputs.paths }}
@@ -384,6 +440,7 @@ jobs:
     name: Go tests under the race detector, part ${{ matrix.part }} of 2
     needs: tested
     if: needs.tested.outputs.run == 'true'
+    permissions: *go-cache-keeper
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -591,6 +648,7 @@ jobs:
             ${{ runner.temp }}/test-times
           if-no-files-found: ignore
           retention-days: 30
+      - *drop-go-caches
       - *save-go-caches
 
   jellyfin:
@@ -598,6 +656,7 @@ jobs:
     name: Jellyfin API tests under the race detector, part ${{ matrix.part }} of 2
     needs: tested
     if: needs.tested.outputs.run == 'true'
+    permissions: *go-cache-keeper
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -625,6 +684,7 @@ jobs:
         run: make "test-jellyfin-$PART" GOTEST="$GOTEST"
       - *test-times
       - *keep-test-times
+      - *drop-go-caches
       - *save-go-caches
 
   thirtytwo:
@@ -638,6 +698,7 @@ jobs:
     name: 32-bit build and playback tests, and 64-bit atomics
     needs: tested
     if: needs.tested.outputs.run == 'true'
+    permissions: *go-cache-keeper
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env: *test-environment
@@ -662,6 +723,7 @@ jobs:
         run: |
           go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run \
             --config .github/golangci-atomics.yml --max-issues-per-linter 0 --max-same-issues 0 ./...
+      - *drop-go-caches
       - *save-go-caches
 
   windows:
@@ -676,6 +738,7 @@ jobs:
     name: Windows build and system tests, part ${{ matrix.part }} of 2
     needs: tested
     if: needs.tested.outputs.run == 'true'
+    permissions: *go-cache-keeper
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
@@ -853,6 +916,7 @@ jobs:
           go test ./internal/admin -run '^(TestStatusTellsTheSystem|TestUnwatchedFolderText|TestHealthTellsWhyTorrentsDoNotPlay|TestWireGuardSettingsAndHealth)$'
           go test ./internal/database -run '^TestMigrationsEndTheirLinesWithLF$'
           go test ./internal/jellyfin -run '^TestOverloadedByAResetConnection$'
+      - *drop-go-caches
       - *save-go-caches
 
   macos:
@@ -864,6 +928,7 @@ jobs:
     name: macOS build and tests
     needs: tested
     if: needs.tested.outputs.macos == 'true'
+    permissions: *go-cache-keeper
     runs-on: macos-15
     # internal/jellyfin starts up to 10 minutes in, after the build and the
     # packages before it, and may take its 18 (see the Test step): the job
@@ -900,6 +965,7 @@ jobs:
         # slower run reached with no test failing: it keeps the larger bound
         # the Makefile gives it (see test-jellyfin-1).
         run: go test -p 2 -timeout 18m -skip '^TestLargeLineupsStayFast$' ./...
+      - *drop-go-caches
       - *save-go-caches
 
   image:
@@ -1066,6 +1132,7 @@ jobs:
     name: Polyfin Desktop on ${{ matrix.name }}
     needs: tested
     if: needs.tested.outputs.run == 'true'
+    permissions: *go-cache-keeper
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -1182,6 +1249,7 @@ jobs:
           if [ -d "$DESKTOP_TEMP/testdb" ] && "$bin/pg_ctl" -D "$DESKTOP_TEMP/testdb" status > /dev/null; then
             "$bin/pg_ctl" -D "$DESKTOP_TEMP/testdb" -m fast -w stop
           fi
+      - *drop-go-caches
       - *save-go-caches
 
   desktop-macos:
@@ -1189,6 +1257,7 @@ jobs:
     name: Polyfin Desktop on ${{ matrix.name }}
     needs: tested
     if: needs.tested.outputs.macos == 'true'
+    permissions: *go-cache-keeper
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -1290,6 +1359,7 @@ jobs:
     name: Sweep the admin app on the demo server
     needs: [tested, desktop-admin-app]
     if: needs.tested.outputs.run == 'true'
+    permissions: *go-cache-keeper
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # The PostgreSQL the demo creates its database on.
@@ -1342,6 +1412,7 @@ jobs:
           path: ${{ runner.temp }}/sweep
           if-no-files-found: ignore
           retention-days: 7
+      - *drop-go-caches
       - *save-go-caches
 
   desktop-package:
@@ -1354,6 +1425,7 @@ jobs:
     name: Package Polyfin Desktop for ${{ matrix.name }}
     needs: [tested, desktop-files, desktop-admin-app]
     if: needs.tested.outputs.run == 'true'
+    permissions: *go-cache-keeper
     strategy:
       fail-fast: false
       matrix:
@@ -1388,12 +1460,14 @@ jobs:
       script: ${{ matrix.script }}
       no-tray: ${{ matrix.no-tray == true }}
       version: ${{ needs.tested.outputs.version }}
+      keep-go-caches: ${{ needs.tested.outputs.keep-go-caches == 'true' }}
 
   desktop-package-macos:
     # The Macs' packages, outside pull requests only (see macos).
     name: Package Polyfin Desktop for ${{ matrix.name }}
     needs: [tested, desktop-files, desktop-admin-app]
     if: needs.tested.outputs.macos == 'true'
+    permissions: *go-cache-keeper
     strategy:
       fail-fast: false
       matrix:
