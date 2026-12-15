@@ -956,6 +956,9 @@ type Manager struct {
 	lives     map[Key]*live
 	// audios are the conversions of tracks into segments (see audio.go).
 	audios map[AudioKey]*audioEncoding
+	// audioAsks counts the requests for audio segments (see
+	// audioEncoding.touch).
+	audioAsks atomic.Int64
 	// kept are the playbacks whose video is kept, by the key of their
 	// first variant (see KeepVideo).
 	kept map[Key]*keeping

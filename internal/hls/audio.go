@@ -149,6 +149,11 @@ type audioEncoding struct {
 	// used is when a player last asked for a segment, in Unix
 	// nanoseconds; read without mu, under the manager's lock.
 	used atomic.Int64
+	// asked is the manager's count of requests at the last one for a
+	// segment, which orders a user's encodings: a clock that moves by
+	// ticks, as Windows's, reads the same for requests close together,
+	// and one set back reads earlier for later ones.
+	asked atomic.Int64
 	// left gives back the encoding's place among the audio conversions,
 	// once (see Manager.audioFile).
 	left sync.Once
@@ -215,7 +220,7 @@ func (m *Manager) audioFile(ctx context.Context, key AudioKey, open AudioOpener,
 			gone = append(gone, oldest)
 		}
 		e = &audioEncoding{m: m, key: key, opened: make(chan struct{})}
-		e.used.Store(time.Now().UnixNano())
+		e.touch()
 		m.audios[key] = e
 		m.mu.Unlock()
 		for _, old := range gone {
@@ -262,7 +267,7 @@ func (m *Manager) userAudios(user string) []*audioEncoding {
 func (m *Manager) oldestAudio(user string) *audioEncoding {
 	var oldest *audioEncoding
 	for _, e := range m.userAudios(user) {
-		if oldest == nil || e.used.Load() < oldest.used.Load() {
+		if oldest == nil || e.asked.Load() < oldest.asked.Load() {
 			oldest = e
 		}
 	}
@@ -309,7 +314,7 @@ func (e *audioEncoding) await(ctx context.Context, n int) (*os.File, error) {
 	defer ticker.Stop()
 	for {
 		e.mu.Lock()
-		e.used.Store(time.Now().UnixNano())
+		e.touch()
 		if e.stopped {
 			e.mu.Unlock()
 			return nil, ErrStopped
@@ -422,6 +427,13 @@ func (e *audioEncoding) run(ctx context.Context, j *audioJob) {
 		e.m.logger.Debug("An audio conversion reached the end", "from", j.start, "duration", time.Since(started))
 	}
 	j.err = err
+}
+
+// touch records a request for a segment: when it came, which idle reads,
+// and its place among the manager's requests, which oldestAudio compares.
+func (e *audioEncoding) touch() {
+	e.used.Store(time.Now().UnixNano())
+	e.asked.Store(e.m.audioAsks.Add(1))
 }
 
 // idle reports whether no player asked for a segment for idleTimeout. It

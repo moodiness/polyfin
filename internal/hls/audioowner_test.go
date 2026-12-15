@@ -38,6 +38,13 @@ func TestAudioEncodingsAreTheirUsersOwn(t *testing.T) {
 	if !kept("alex", "shared") || !kept("sam", "shared") {
 		t.Fatal("two users naming one play session share an encoding")
 	}
+	// A clock set back reads later for alex's first encoding than for the
+	// ones he asks for next, and one that moves by ticks, as Windows's,
+	// reads the same for them all: the order of his requests, not the
+	// clock, tells which gives way.
+	m.mu.Lock()
+	m.audios[AudioKey{User: "alex", Session: "shared", Format: TS}].used.Store(time.Now().Add(time.Minute).UnixNano())
+	m.mu.Unlock()
 	_, share := audioConversionsAtOnce()
 	most := min(audioEncodingsPerUser, share)
 	for i := range most {
