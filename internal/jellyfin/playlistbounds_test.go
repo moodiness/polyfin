@@ -326,3 +326,61 @@ func TestAListingOfPlaylistsReadsTheEntriesOfThoseItAnswers(t *testing.T) {
 		t.Errorf("the playlist's entries: %v", got)
 	}
 }
+
+// A watchlist is bounded as any playlist, at each route that adds to it:
+// more identifiers than it may hold are refused before any is looked up,
+// and nothing of the request is kept; an identifier named again counts
+// once; what would pass the bound is refused whole, a series added
+// through Polyfin's route among them, and an item it holds takes no room.
+func TestAWatchlistStopsAtItsBound(t *testing.T) {
+	t.Parallel()
+	s, token, views := browsing(t)
+	titles := titlesForPlaylists(t, s, token, views)
+	member, _ := s.store.Authenticate(t.Context(), "member", "correct horse")
+	const entryBound = "at most 10000 entries"
+	var held WatchlistDto
+	if status := s.get(t, "/Polyfin/UserItems/Watchlist", token, &held); status != http.StatusOK || held.PlaylistId == "" {
+		t.Fatalf("the member's watchlist: %d %+v", status, held)
+	}
+	id := held.PlaylistId
+	entries := func() int {
+		t.Helper()
+		_, count := s.playlistRows(t, member.ID, id)
+		return count
+	}
+
+	over := make([]string, playlists.MaxEntries+1)
+	for i := range over {
+		over[i] = accounts.ID{0x7e, 14: byte(i >> 8), 15: byte(i)}.String()
+	}
+	s.refused(t, http.MethodPost, "/Playlists/"+id+"/Items?ids="+strings.Join(over, ","), token, nil, entryBound)
+	s.refused(t, http.MethodPost, "/Playlists/"+id, token, map[string]any{"Name": "Other", "Ids": over}, entryBound)
+	var name *string
+	if err := s.pool.QueryRow(t.Context(), "SELECT name FROM playlists WHERE id = $1", mustID(t, id)).Scan(&name); err != nil || name != nil {
+		t.Errorf("the refused replacement renamed the watchlist: %v, %v", name, err)
+	}
+	again := slices.Repeat([]string{titles.series}, 500)
+	s.expectStatus(t, http.StatusNoContent, http.MethodPost, "/Playlists/"+id+"/Items?ids="+strings.Join(again, ","), token, nil)
+	s.expectStatus(t, http.StatusNoContent, http.MethodPost, "/Playlists/"+id, token, map[string]any{"Ids": again})
+	if got := itemNames(s.playlistEntries(t, token, id)); !slices.Equal(got, []string{"Pilot", "Second", "Return"}) {
+		t.Fatalf("the watchlist given the series again and again: %v", got)
+	}
+
+	// With room for one entry.
+	if _, err := s.pool.Exec(t.Context(), "DELETE FROM playlist_entries WHERE playlist_id = $1", mustID(t, id)); err != nil {
+		t.Fatal(err)
+	}
+	s.fillPlaylist(t, id, playlists.MaxEntries-1, titles.movies[0])
+	s.refused(t, http.MethodPost, "/Playlists/"+id+"/Items?ids="+titles.movies[1]+","+titles.movies[2], token, nil, entryBound)
+	s.refused(t, http.MethodPost, "/Polyfin/UserItems/"+titles.series+"/Watchlist", token, nil, entryBound)
+	s.expectStatus(t, http.StatusNoContent, http.MethodPost, "/Polyfin/UserItems/"+titles.movies[0]+"/Watchlist", token, nil)
+	if got := entries(); got != playlists.MaxEntries-1 {
+		t.Fatalf("after the refusals: %d entries, want %d", got, playlists.MaxEntries-1)
+	}
+	s.expectStatus(t, http.StatusNoContent, http.MethodPost, "/Polyfin/UserItems/"+titles.movies[1]+"/Watchlist", token, nil)
+	s.refused(t, http.MethodPost, "/Polyfin/UserItems/"+titles.movies[2]+"/Watchlist", token, nil, entryBound)
+	s.refused(t, http.MethodPost, "/Playlists/"+id+"/Items?ids="+titles.movies[2], token, nil, entryBound)
+	if got := entries(); got != playlists.MaxEntries {
+		t.Errorf("the full watchlist holds %d entries, want %d", got, playlists.MaxEntries)
+	}
+}

@@ -50,6 +50,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/playlists"
 )
 
 // Import is the list of the one-off imports, which have no next import:
@@ -363,7 +364,10 @@ type entry struct {
 // insertAt inserts entries, but those whose item playlist holds already,
 // at position, or after the last entry when position is past it; a
 // negative position counts as the first. It reports how many it inserted.
-func insertAt(ctx context.Context, tx pgx.Tx, playlist accounts.ID, entries []entry, position int) (int, error) {
+// The playlist, locked (see lock), then holds most entries at the most:
+// past them, insertAt inserts none and returns
+// playlists.ErrTooManyEntries, or, with cut, only the first that fit.
+func insertAt(ctx context.Context, tx pgx.Tx, playlist accounts.ID, entries []entry, position, most int, cut bool) (int, error) {
 	if len(entries) == 0 {
 		return 0, nil
 	}
@@ -376,12 +380,20 @@ func insertAt(ctx context.Context, tx pgx.Tx, playlist accounts.ID, entries []en
 	for _, item := range held {
 		holds[item] = true
 	}
+	room := max(most-len(held), 0)
 	var items, titles, series []accounts.ID
 	for _, e := range entries {
-		if !holds[e.item] {
-			holds[e.item] = true
-			items, titles, series = append(items, e.item), append(titles, e.title), append(series, e.series)
+		if holds[e.item] {
+			continue
 		}
+		if len(items) == room {
+			if !cut {
+				return 0, playlists.ErrTooManyEntries
+			}
+			break
+		}
+		holds[e.item] = true
+		items, titles, series = append(items, e.item), append(titles, e.title), append(series, e.series)
 	}
 	if len(items) == 0 {
 		return 0, nil
@@ -414,7 +426,8 @@ func own(ctx context.Context, tx pgx.Tx, user accounts.ID, titles []accounts.ID)
 // them, the latest title first, at the top of the playlist, a series'
 // episodes in order (see Entries), but the items the playlist holds. A
 // title whose entries cannot be told yet waits; with later, only those
-// due to be tried again are tried (see retried). It reports how many
+// due to be tried again are tried (see retried). The entries stop at
+// playlists.MaxEntries: those past it are not made. It reports how many
 // titles it made entries of.
 func (s *Store) Expand(ctx context.Context, user accounts.ID, later bool) (int, error) {
 	if s.entries == nil {
@@ -486,7 +499,7 @@ func (s *Store) Expand(ctx context.Context, user accounts.ID, later bool) (int, 
 				return err
 			}
 		}
-		_, err = insertAt(ctx, tx, playlist, entries, 0)
+		_, err = insertAt(ctx, tx, playlist, entries, 0, playlists.MaxEntries, true)
 		return err
 	})
 	return done, err
@@ -531,7 +544,9 @@ type Group struct {
 // first being 0, or last when position is past the last entry, in order;
 // those it holds keep their place. A playlist the user deleted comes back
 // once an entry goes in, not for a series that only waits for its
-// episodes.
+// episodes. It adds nothing, and returns playlists.ErrTooManyEntries,
+// when the playlist would then hold more than playlists.MaxEntries
+// entries.
 func (s *Store) Add(ctx context.Context, user accounts.ID, groups []Group, position int) error {
 	if len(groups) == 0 {
 		return nil
@@ -561,7 +576,7 @@ func (s *Store) Add(ctx context.Context, user accounts.ID, groups []Group, posit
 			ON CONFLICT (user_id, item_id) DO NOTHING`, user, waiting, s.now()); err != nil {
 			return err
 		}
-		_, err = insertAt(ctx, tx, playlist, entries, position)
+		_, err = insertAt(ctx, tx, playlist, entries, position, playlists.MaxEntries, false)
 		return err
 	})
 }
@@ -651,7 +666,10 @@ func (s *Store) Move(ctx context.Context, user, entry, before accounts.ID) error
 
 // Replace makes groups all user's watchlist holds, in order: the entries
 // it held that groups do not leave as Remove takes them off, the others
-// come as Add puts them.
+// come as Add puts them. It changes nothing, and returns
+// playlists.ErrTooManyEntries, when the playlist would then hold more than
+// playlists.MaxEntries entries, unless it holds as many already: one that
+// held more before the bound can be given fewer, never more.
 func (s *Store) Replace(ctx context.Context, user accounts.ID, groups []Group) error {
 	var items []accounts.ID
 	for _, g := range groups {
@@ -661,6 +679,14 @@ func (s *Store) Replace(ctx context.Context, user accounts.ID, groups []Group) e
 		playlist, err := lock(ctx, tx, user, len(items) > 0)
 		if err != nil {
 			return err
+		}
+		most := playlists.MaxEntries
+		if len(items) > most {
+			var held int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM playlist_entries WHERE playlist_id = $1", playlist).Scan(&held); err != nil {
+				return err
+			}
+			most = max(most, held)
 		}
 		rows, _ := tx.Query(ctx, "SELECT id FROM playlist_entries WHERE playlist_id = $1 AND item_id <> ALL($2)", playlist, items)
 		gone, err := pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
@@ -682,7 +708,7 @@ func (s *Store) Replace(ctx context.Context, user accounts.ID, groups []Group) e
 		if err := own(ctx, tx, user, titles); err != nil {
 			return err
 		}
-		if _, err := insertAt(ctx, tx, playlist, entries, len(items)); err != nil {
+		if _, err := insertAt(ctx, tx, playlist, entries, len(items), most, false); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE playlist_entries e SET position = o.position - 1

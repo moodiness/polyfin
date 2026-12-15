@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -48,7 +49,7 @@ func (h *Handler) watchlistRoutes(signedIn func(method, pattern string, handler 
 
 // watchlistTitle answers POST and DELETE /Polyfin/UserItems/{itemId}/Watchlist
 // with 204, and 400 for an item that is neither a movie, a series, a
-// season nor an episode.
+// season nor an episode, or one the watchlist has no room for.
 func (h *Handler) watchlistTitle(add bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, item, ok := h.userDataItem(w, r, bindErrors{})
@@ -70,7 +71,7 @@ func (h *Handler) watchlistTitle(add bool) http.HandlerFunc {
 		var err error
 		if add {
 			var groups []watchlist.Group
-			if groups, err = h.watchlistGroups(r.Context(), user, []library.Item{item}); err == nil {
+			if groups, err = h.watchlistGroups(r.Context(), user, []library.Item{item}, playlists.MaxEntries); err == nil {
 				change, err = h.Library.AddToWatchlist(r.Context(), user.ID, groups, 0)
 			}
 		} else {
@@ -78,7 +79,8 @@ func (h *Handler) watchlistTitle(add bool) http.HandlerFunc {
 		}
 		h.watchlistEdited(user, user.ID, change)
 		if err != nil {
-			h.browseError(w, r, err)
+			// A full watchlist is refused as a full playlist is.
+			h.titlesFailed(w, r, err)
 			return
 		}
 		h.userDataChanged(user, []library.Item{item})
@@ -208,10 +210,26 @@ func (h *Handler) watchlistSeasons(ctx context.Context, user accounts.User, held
 // watchlist.Group): a movie or an episode itself, a series its episodes
 // as playlistTitles tells, on the user's own list as a series, and a
 // season each of its episodes as titles of their own. Other items are
-// left out.
-func (h *Handler) watchlistGroups(ctx context.Context, user accounts.User, items []library.Item) ([]watchlist.Group, error) {
+// left out. It stops with playlists.ErrTooManyEntries once they make more
+// than most distinct entries, which no watchlist may hold.
+func (h *Handler) watchlistGroups(ctx context.Context, user accounts.User, items []library.Item, most int) ([]watchlist.Group, error) {
 	var groups []watchlist.Group
+	entries, counted := map[accounts.ID]bool{}, 0
+	// over counts the entries of the groups listed since it last did, and
+	// tells whether they are more than most.
+	over := func() bool {
+		for _, g := range groups[counted:] {
+			for _, id := range g.Items {
+				entries[id] = true
+			}
+		}
+		counted = len(groups)
+		return len(entries) > most
+	}
 	for _, item := range items {
+		if over() {
+			return nil, playlists.ErrTooManyEntries
+		}
 		switch item.Kind {
 		case library.KindMovie:
 			groups = append(groups, watchlist.Group{Title: item.ID, Items: []accounts.ID{item.ID}})
@@ -235,20 +253,36 @@ func (h *Handler) watchlistGroups(ctx context.Context, user accounts.User, items
 			groups = append(groups, group)
 		}
 	}
+	if over() {
+		return nil, playlists.ErrTooManyEntries
+	}
 	return groups, nil
 }
 
 // watchlistItems describes the items ids name that user can reach, in
-// order, to put them on a watchlist (see watchlistGroups).
-func (h *Handler) watchlistItems(ctx context.Context, user accounts.User, ids []accounts.ID) ([]watchlist.Group, error) {
+// order, to put them on a watchlist (see watchlistGroups), stopping with
+// playlists.ErrTooManyEntries once they make more than most entries. An
+// identifier named again is looked up once, as a watchlist holds each
+// item once, and nothing is looked up for more identifiers than a
+// playlist may hold, as playlistTitles does.
+func (h *Handler) watchlistItems(ctx context.Context, user accounts.User, ids []accounts.ID, most int) ([]watchlist.Group, error) {
+	seen := make(map[accounts.ID]bool, len(ids))
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id accounts.ID) bool {
+		again := seen[id]
+		seen[id] = true
+		return again
+	})
 	if len(ids) == 0 {
 		return nil, nil
+	}
+	if len(ids) > max(most, playlists.MaxEntries) {
+		return nil, playlists.ErrTooManyEntries
 	}
 	items, err := h.Library.Items(ctx, user, ids)
 	if err != nil {
 		return nil, err
 	}
-	return h.watchlistGroups(ctx, user, items)
+	return h.watchlistGroups(ctx, user, items, most)
 }
 
 // playlistName is the name of p as viewer sees it. A watchlist that keeps

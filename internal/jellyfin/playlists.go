@@ -21,6 +21,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/playlists"
+	"github.com/moodiness/polyfin/internal/watchlist"
 )
 
 // Playlists.
@@ -434,13 +435,18 @@ func (h *Handler) updatePlaylist(w http.ResponseWriter, r *http.Request) {
 		}
 		changes.Items = &titles
 	}
+	var groups []watchlist.Group
+	if request.Ids != nil && p.Watchlist {
+		// Before any change, so that entries past the bound change
+		// nothing; the store counts them again as it replaces.
+		var err error
+		if groups, err = h.watchlistItems(r.Context(), user, ids, max(playlists.MaxEntries, len(p.Entries))); err != nil {
+			h.titlesFailed(w, r, err)
+			return
+		}
+	}
 	if err := h.Playlists.Update(r.Context(), p.ID, changes); err != nil || request.Ids == nil || !p.Watchlist {
 		h.playlistChanged(w, r, err)
-		return
-	}
-	groups, err := h.watchlistItems(r.Context(), user, ids)
-	if err != nil {
-		h.browseError(w, r, err)
 		return
 	}
 	change, err := h.Library.ReplaceWatchlist(r.Context(), p.Owner, groups)
@@ -787,9 +793,10 @@ func (h *Handler) addToPlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.Watchlist {
-		groups, err := h.watchlistItems(r.Context(), user, queryIDs(r, "ids"))
+		// The store counts the entries the watchlist holds, as it adds.
+		groups, err := h.watchlistItems(r.Context(), user, queryIDs(r, "ids"), playlists.MaxEntries)
 		if err != nil {
-			h.browseError(w, r, err)
+			h.titlesFailed(w, r, err)
 			return
 		}
 		if !positioned {
