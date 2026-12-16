@@ -400,6 +400,10 @@ type Store struct {
 	changed   chan struct{}
 	// box seals the secrets of the settings; nil stores them as they are.
 	box *secrets.Box
+	// appPasswordDecoy is an app password no link has, sealed with box: a
+	// salted sign-in opens and compares it in place of each app password
+	// its user lacks (see AppLinkBySaltedPassword).
+	appPasswordDecoy string
 	// secretsMu guards unreadable, the secrets of the settings the box
 	// cannot open, as they are stored, by name.
 	secretsMu  sync.Mutex
@@ -498,6 +502,7 @@ func Open(ctx context.Context, db *pgxpool.Pool, options ...Option) (*Store, err
 	for _, option := range options {
 		option(store)
 	}
+	store.appPasswordDecoy = store.box.Seal(newAppPassword())
 	settings, err := store.loadSettings(ctx)
 	if err != nil {
 		return nil, err
