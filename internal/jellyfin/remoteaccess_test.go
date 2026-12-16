@@ -60,6 +60,13 @@ func TestRemoteAccess(t *testing.T) {
 		!slices.Equal(network.KnownProxies, []string{"127.0.0.0/8"}) {
 		t.Fatalf("network configuration: %d %+v", status, network)
 	}
+	// A member reads it too, without the known proxies, which are of the
+	// server's own network.
+	var members NetworkConfiguration
+	if status := p.get(t, "/System/Configuration/network", p.token, &members); status != http.StatusOK || !members.EnableRemoteAccess ||
+		members.KnownProxies == nil || len(members.KnownProxies) != 0 {
+		t.Fatalf("a member's network configuration: %d %+v", status, members)
+	}
 	// It reads the policy, unticks the checkbox and posts the policy back
 	// whole.
 	policy := func() map[string]any {

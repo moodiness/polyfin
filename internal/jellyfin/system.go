@@ -67,7 +67,7 @@ func (h *Handler) namedConfiguration(w http.ResponseWriter, r *http.Request) {
 	case strings.EqualFold(key, "livetv"):
 		h.liveTvConfiguration(w, r)
 	case strings.EqualFold(key, "network"):
-		writeJSON(w, http.StatusOK, h.networkConfiguration())
+		writeJSON(w, http.StatusOK, h.networkConfiguration(callerFrom(r.Context()).User.IsAdministrator))
 	default:
 		processingError(w, http.StatusNotFound)
 	}
@@ -105,14 +105,20 @@ type NetworkConfiguration struct {
 // local discovery and Known proxies. Polyfin answers outside the local
 // network, so EnableRemoteAccess is true, which has jellyfin-web's user
 // editor show each user's own remote access. The local network is
-// Jellyfin's default, the private ranges, so no subnet is listed.
-func (h *Handler) networkConfiguration() NetworkConfiguration {
+// Jellyfin's default, the private ranges, so no subnet is listed. Known
+// proxies are told to administrators only: they are the addresses and
+// host names of the server's own network, which members have no use for.
+func (h *Handler) networkConfiguration(administrator bool) NetworkConfiguration {
 	settings := h.Accounts.Settings()
+	knownProxies := []string{}
+	if administrator {
+		knownProxies = accounts.FormatKnownProxies(settings.KnownProxies, settings.KnownProxyNames)
+	}
 	return NetworkConfiguration{
 		InternalHttpPort: h.WebSocketPort, InternalHttpsPort: 8920, PublicHttpPort: h.WebSocketPort, PublicHttpsPort: 8920,
 		AutoDiscovery: settings.LocalDiscovery, EnableIPv4: true, EnableRemoteAccess: true,
 		LocalNetworkSubnets: []string{}, LocalNetworkAddresses: []string{},
-		KnownProxies:            accounts.FormatKnownProxies(settings.KnownProxies, settings.KnownProxyNames),
+		KnownProxies:            knownProxies,
 		IgnoreVirtualInterfaces: true, VirtualInterfaceNames: []string{"veth"},
 		PublishedServerUriBySubnet: []string{}, RemoteIPFilter: []string{},
 	}
