@@ -114,7 +114,7 @@ The media addresses Polyfin gives carry no token, for a user's access token as f
 ### Admin app sign-in from the web player for apps
 
 - The token goes to `POST /admin/api/session/jellyfin`, in the `Authorization` header only, never in the URL.
-- The admin app then sends the web player's current token with its requests, in `X-Emby-Token`. The session lasts while that is a token of the device it came from: a request with another device's token ends it, as does `GET /admin/api/session` without a token, and they answer 401 `unauthenticated`. Another user's sign-in naming the same `DeviceId` ends nothing.
+- The admin app then sends the web player's current token with its requests, in `X-Emby-Token`. The session lasts while that is a token of the device it came from: a request with another device's token, or without one, ends it, and answers 401 `unauthenticated`. Another user's sign-in naming the same `DeviceId` ends nothing.
 - The session it opens stands for the token alone: its user, from that route and `GET /admin/api/session`, has `fromDevice` true. Linking the account at the provider, turning two-step sign-in on, and `PATCH /admin/api/users/{id}` with `password` for the session's own account, which then takes `currentPassword`, ask it for the account's password: 400 `password_required` without it, 403 `wrong_password`. Another user's password needs none.
 - The web player's links to the admin app carry `?from=web`, which the admin app takes out of the address as it opens.
 

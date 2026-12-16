@@ -49,6 +49,7 @@ import {
   type UserWebTheme,
 } from '@/api'
 import { PageLayout } from '@/app/PageLayout'
+import { useDownload } from '@/app/download'
 import { useSessionUser } from '@/app/session'
 import { IptvLinkList } from '@/features/account/IptvLinks'
 import { ShareLinkList } from '@/features/account/SharedLinks'
@@ -185,6 +186,7 @@ function UserPage({ user }: { user: User }) {
     },
     onError: refreshIfGone,
   })
+  const download = useDownload()
 
   const userGroup = memberGroup(user)
   const following = groupSections.filter((section) => !user.ownSections.includes(section))
@@ -287,7 +289,10 @@ function UserPage({ user }: { user: User }) {
             </MenuItem>
           )}
           {/* Everything the server keeps about the user, downloaded as one JSON file. */}
-          <MenuItem icon={DownloadSimpleIcon} href={userDataExportUrl(user.id)} download="">
+          <MenuItem
+            icon={DownloadSimpleIcon}
+            onSelect={() => download.mutate(userDataExportUrl(user.id))}
+          >
             {t.users.exportData}
           </MenuItem>
           <MenuItem

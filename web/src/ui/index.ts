@@ -2,7 +2,7 @@
 export { AlertTile } from './AlertTile'
 export { ArtShelf, ArtTile } from './ArtTile'
 export { Badge, Count, StatusPill, type StatusTone } from './Badge'
-export { Button, ButtonLink, ExternalButtonLink, IconButton } from './Button'
+export { Button, ButtonLink, ExternalButtonLink, IconButton, type ButtonProps } from './Button'
 export { Checkbox } from './Checkbox'
 export { cx, rem, scaledPx, searchable } from './cx'
 export { ConfirmDialog, Modal } from './Dialog'

@@ -18,6 +18,7 @@ import {
   type StatisticsPeriod,
   type StatisticsScope,
 } from '@/api'
+import { DownloadButton } from '@/app/download'
 import { settingsPath } from '@/app/navigation'
 import {
   dateTime,
@@ -36,7 +37,6 @@ import {
   ButtonLink,
   cx,
   EmptyState,
-  ExternalButtonLink,
   FigureTile,
   InlineError,
   Notice,
@@ -124,14 +124,9 @@ export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
             {text.exportCsv}
           </Button>
         ) : (
-          <ExternalButtonLink
-            href={historyExportUrl(scope, query)}
-            download="playback-history.csv"
-            icon={DownloadSimpleIcon}
-            className="sm:ml-auto"
-          >
+          <DownloadButton url={historyExportUrl(scope, query)} className="sm:ml-auto">
             {text.exportCsv}
-          </ExternalButtonLink>
+          </DownloadButton>
         )}
       </div>
       {current.data && !current.data.historyEnabled && (

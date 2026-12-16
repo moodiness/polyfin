@@ -15,19 +15,21 @@ import {
   fetchBackupFiles,
   prepareRestore,
   queryKeys,
+  saveDownload,
   startRestore,
   unlockRestore,
   uploadRestore,
   type BackupFile,
   type RestorePlan,
 } from '@/api'
+import { DownloadButton } from '@/app/download'
+import { useSessionUser } from '@/app/session'
 import { dateTime, errorMessage, formatBytes } from '@/format'
 import { useI18n, type Messages } from '@/i18n'
 import {
   Badge,
   Button,
   cx,
-  ExternalButtonLink,
   Field,
   InlineError,
   Modal,
@@ -240,15 +242,9 @@ function FileList({
               </span>
             </span>
             {onDecrypted && (
-              <ExternalButtonLink
-                size="sm"
-                variant="ghost"
-                icon={DownloadSimpleIcon}
-                href={backupDownloadUrl(file.name)}
-                download={file.name}
-              >
+              <DownloadButton size="sm" variant="ghost" url={backupDownloadUrl(file.name)}>
                 {text.download}
-              </ExternalButtonLink>
+              </DownloadButton>
             )}
             {onDecrypted && file.encrypted && (
               <Button size="sm" variant="ghost" onClick={() => onDecrypted(file.name)}>
@@ -279,22 +275,20 @@ function FileList({
 }
 
 /**
- * Downloads the dump an encrypted backup of the folder holds: the passphrase is checked, then a
- * link with the ticket the server answers lets the browser save the dump as it comes.
+ * Downloads the dump an encrypted backup of the folder holds: the passphrase is checked, then the
+ * dump is saved with the ticket the server answers (see saveDownload).
  */
 function DownloadDecrypted({ file, onClose }: { file: string; onClose: () => void }) {
   const { t } = useI18n()
   const text = t.backups.restore
+  const user = useSessionUser()
   const [passphrase, setPassphrase] = useState('')
   const check = useMutation({
-    mutationFn: () => checkBackupPassphrase(file, passphrase),
-    onSuccess: ({ ticket }) => {
-      const link = document.createElement('a')
-      link.href = backupDecryptedUrl(file, ticket)
-      link.download = file.replace(/\.enc$/, '')
-      link.click()
-      onClose()
+    mutationFn: async () => {
+      const { ticket } = await checkBackupPassphrase(file, passphrase)
+      await saveDownload(backupDecryptedUrl(file, ticket), user.fromDevice)
     },
+    onSuccess: onClose,
   })
   const wrong = check.error instanceof ApiError && check.error.code === 'wrong_passphrase'
   function submit(event: FormEvent<HTMLFormElement>) {

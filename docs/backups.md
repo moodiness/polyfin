@@ -93,6 +93,8 @@ An encrypted backup also offers **Download decrypted**.
 - It asks for the backup's passphrase, and saves the `.dump` it holds. Keep that file as safe as the server.
 - A download stopped by a damaged chunk fails rather than save part of the dump.
 
+In an admin app opened from the web player, the browser saves a backup once it has all arrived (see [Signing in to the admin app](web-client.md#signing-in-to-the-admin-app)).
+
 ## Destinations
 
 In **Settings › Backups**, under **Destinations**, **Add a destination** offers three kinds. A server has at most 10 destinations in all.

@@ -2575,6 +2575,15 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 const apiBase = `${import.meta.env.BASE_URL}api`
 
+/**
+ * The headers of a request to the admin API: `headers`, and the web client's sign-in, which a
+ * session it handed over needs on every request, or ends (see webClientToken).
+ */
+function apiHeaders(headers: Record<string, string>): Record<string, string> {
+  const held = webClientToken(queryClient.getQueryData<Status>(queryKeys.status)?.serverId)
+  return held === null ? headers : { ...headers, 'X-Emby-Token': held }
+}
+
 async function request<T>(
   method: Method,
   path: string,
@@ -2582,13 +2591,7 @@ async function request<T>(
   signal?: AbortSignal,
   extraHeaders?: Record<string, string>,
 ): Promise<T> {
-  // The web client's sign-in, which a session it handed over lasts with (see webClientToken).
-  const held = webClientToken(queryClient.getQueryData<Status>(queryKeys.status)?.serverId)
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    ...(held === null ? {} : { 'X-Emby-Token': held }),
-    ...extraHeaders,
-  }
+  const headers = { ...apiHeaders({ Accept: 'application/json' }), ...extraHeaders }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   const response = await fetch(`${apiBase}${path}`, {
     method,
@@ -2640,6 +2643,39 @@ async function apiError(response: Response): Promise<ApiError> {
     // Non-JSON error body (proxy page, empty response): keep the generic code.
   }
   return new ApiError(response.status, code, jellyfinId, detail, wireGuard, unsaved)
+}
+
+/**
+ * Saves the file `url`, an address of the admin API, downloads. A session the web client handed
+ * over (`fromDevice`) needs the web client's sign-in on every request, which a link cannot send:
+ * the file is fetched with it, then saved under the server's name. For any other session, the
+ * browser saves the file as it comes, as from a link.
+ */
+export async function saveDownload(url: string, fromDevice: boolean): Promise<void> {
+  const link = document.createElement('a')
+  if (!fromDevice) {
+    link.href = url
+    link.download = ''
+    link.click()
+    return
+  }
+  const response = await fetch(url, { headers: apiHeaders({}) })
+  if (!response.ok) throw await apiError(response)
+  link.href = URL.createObjectURL(await response.blob())
+  link.download = attachmentName(response.headers.get('Content-Disposition'))
+  link.click()
+  // The browser reads the file after the click, in its own time.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+}
+
+/**
+ * The file name of a Content-Disposition header: its filename* (RFC 6266), in UTF-8, as the server
+ * names a user's export with accents, else its filename.
+ */
+function attachmentName(disposition: string | null): string {
+  const extended = disposition?.match(/filename\*=UTF-8''([^;\s]+)/i)
+  if (extended) return decodeURIComponent(extended[1])
+  return disposition?.match(/filename="([^"]*)"/i)?.[1] ?? ''
 }
 
 const seg = encodeURIComponent
@@ -3490,7 +3526,7 @@ export async function startPlaylistFileImport(file: File, userId?: string) {
   if (userId) query.set('userId', userId)
   const response = await fetch(`${apiBase}${playlistImportsPath}/file?${query.toString()}`, {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/octet-stream' },
+    headers: apiHeaders({ Accept: 'application/json', 'Content-Type': 'application/octet-stream' }),
     body: file,
   })
   if (!response.ok) throw await apiError(response)
@@ -4761,7 +4797,7 @@ async function uploadLetterboxd(path: string, upload: LetterboxdUpload) {
   // The browser writes the multipart Content-Type, with its boundary.
   const response = await fetch(`${apiBase}${path}`, {
     method: 'POST',
-    headers: { Accept: 'application/json' },
+    headers: apiHeaders({ Accept: 'application/json' }),
     body: form,
   })
   if (!response.ok) throw await apiError(response)
@@ -5445,8 +5481,11 @@ export function uploadPrerollClip(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `${apiBase}/prerolls/clips?${new URLSearchParams({ filename: file.name })}`)
-    xhr.setRequestHeader('Accept', 'application/json')
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    const headers = apiHeaders({
+      Accept: 'application/json',
+      'Content-Type': 'application/octet-stream',
+    })
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress(event.loaded / event.total)
     }
@@ -7301,7 +7340,11 @@ async function sendBackup(
 ): Promise<RestorePlan> {
   const response = await fetch(`${apiBase}${path}?name=${seg(file.name)}`, {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/octet-stream', ...headers },
+    headers: apiHeaders({
+      Accept: 'application/json',
+      'Content-Type': 'application/octet-stream',
+      ...headers,
+    }),
     body: file,
   })
   if (!response.ok) throw await apiError(response)
@@ -7328,7 +7371,7 @@ export const backupDownloadUrl = (name: string) => `${apiBase}/backup/files/${se
 
 /**
  * The address that downloads the dump an encrypted backup of the folder holds, with the ticket
- * `checkBackupPassphrase` gave: a plain link, which the browser saves as it comes.
+ * `checkBackupPassphrase` gave (see saveDownload).
  */
 export const backupDecryptedUrl = (name: string, ticket: string) =>
   `${apiBase}/backup/files/${seg(name)}/decrypted?ticket=${seg(ticket)}`
@@ -7450,7 +7493,7 @@ export const fetchDlnaProfiles = (signal?: AbortSignal) =>
 /** A DLNA profile's XML. */
 export async function fetchDlnaProfileXml(id: string, signal?: AbortSignal): Promise<string> {
   const response = await fetch(`${apiBase}/dlna/profiles/${seg(id)}`, {
-    headers: { Accept: 'application/xml' },
+    headers: apiHeaders({ Accept: 'application/xml' }),
     signal,
   })
   if (!response.ok) throw await apiError(response)
@@ -7465,7 +7508,7 @@ export async function saveDlnaProfile(xml: string, id?: string): Promise<DlnaPro
   const path = id === undefined ? '/dlna/profiles' : `/dlna/profiles/${seg(id)}`
   const response = await fetch(`${apiBase}${path}`, {
     method: id === undefined ? 'POST' : 'PUT',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/xml' },
+    headers: apiHeaders({ Accept: 'application/json', 'Content-Type': 'application/xml' }),
     body: xml,
   })
   if (!response.ok) throw await apiError(response)
