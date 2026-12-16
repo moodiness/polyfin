@@ -1,7 +1,9 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -14,6 +16,39 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 )
+
+// A member takes previewsAtOnce turns at IPTV previews at once: the next
+// waits for one of theirs, a wait their app leaving ends, while another
+// member takes theirs; a turn given back is taken again.
+func TestAMembersPreviewsTakeTurns(t *testing.T) {
+	t.Parallel()
+	var turns memberTurns
+	alex, sam := accounts.ID{1}, accounts.ID{2}
+	var releases []func()
+	for range previewsAtOnce {
+		release, err := turns.take(t.Context(), alex, previewsAtOnce)
+		if err != nil {
+			t.Fatal(err)
+		}
+		releases = append(releases, release)
+	}
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+	if _, err := turns.take(gone, alex, previewsAtOnce); !errors.Is(err, context.Canceled) {
+		t.Errorf("a turn past alex's, their app gone: %v", err)
+	}
+	release, err := turns.take(t.Context(), sam, previewsAtOnce)
+	if err != nil {
+		t.Fatalf("sam's turn while alex's are taken: %v", err)
+	}
+	release()
+	releases[0]()
+	if release, err := turns.take(t.Context(), alex, previewsAtOnce); err != nil {
+		t.Errorf("alex's turn once one was given back: %v", err)
+	} else {
+		release()
+	}
+}
 
 // newProvider serves an M3U playlist, and an Xtream Codes account (user /
 // secret-pw) with its XMLTV guide, all naming one channel.

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"sync"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
@@ -191,8 +192,59 @@ func (h *handler) previewAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_source_address")
 		return
 	}
+	release, ok := h.previewTurn(r)
+	if !ok {
+		return
+	}
+	defer release()
 	total, categories, err := h.IPTV.PreviewAccount(context.WithoutCancel(r.Context()), body.account(body.Kind), body.By, body.Q, confined(r))
 	h.answerPreview(w, r, total, categories, err)
+}
+
+// previewsAtOnce is how many IPTV previews one member runs at once: each
+// may read and keep a list as large as an IPTV source's.
+const previewsAtOnce = 2
+
+// memberTurns holds each member's turns at IPTV previews.
+type memberTurns struct {
+	mu    sync.Mutex
+	users map[accounts.ID]chan struct{}
+}
+
+// take waits for one of user's turns, of atOnce, which release gives
+// back; ctx ending ends the wait, with its error.
+func (m *memberTurns) take(ctx context.Context, user accounts.ID, atOnce int) (release func(), err error) {
+	m.mu.Lock()
+	turns, ok := m.users[user]
+	if !ok {
+		if m.users == nil {
+			m.users = map[accounts.ID]chan struct{}{}
+		}
+		turns = make(chan struct{}, atOnce)
+		m.users[user] = turns
+	}
+	m.mu.Unlock()
+	select {
+	case turns <- struct{}{}:
+		return func() { <-turns }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// previewTurn waits for the turn of a member's IPTV preview, of the
+// account's list or of a source's, whatever it groups by: a member runs
+// previewsAtOnce at once, and the next waits for one of theirs to end
+// rather than being refused, as the admin app asks a preview again when
+// its view changes. Administrators run any number. ok is false once the
+// request ended while it waited, whose app no longer waits for it.
+func (h *handler) previewTurn(r *http.Request) (release func(), ok bool) {
+	user := sessionFrom(r.Context()).User
+	if user.IsAdministrator {
+		return func() {}, true
+	}
+	release, err := h.previews.take(r.Context(), user.ID, previewsAtOnce)
+	return release, err == nil
 }
 
 // previewSource groups an IPTV source's stored list by group or by
@@ -206,6 +258,11 @@ func (h *handler) previewSource(w http.ResponseWriter, r *http.Request) {
 	if !validPreview(w, by) {
 		return
 	}
+	release, ok := h.previewTurn(r)
+	if !ok {
+		return
+	}
+	defer release()
 	total, categories, err := h.IPTV.Preview(r.Context(), scope, source, by, r.URL.Query().Get("q"))
 	h.answerPreview(w, r, total, categories, err)
 }

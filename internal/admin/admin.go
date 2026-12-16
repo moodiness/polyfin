@@ -332,6 +332,8 @@ type Options struct {
 type handler struct {
 	Options
 	now func() time.Time
+	// previews are the members' turns at IPTV previews (see previewTurn).
+	previews memberTurns
 	// checks spaces the checks of addons asked by hand.
 	checks spacing
 	// checkAll is the last Check all, or the one under way.
