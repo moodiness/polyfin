@@ -370,6 +370,74 @@ func TestSeriesTimersTakeOnlyTheTimersTheirMakerSees(t *testing.T) {
 	}
 }
 
+// Another user's series timer is listed, changed and cancelled within the
+// viewer's limits, as timers are: made on a channel they reach, one on any
+// channel too, from a programme their parental control and blocked genres
+// let them see. One made before its programme's rating was kept is
+// another user's for administrators alone. Its owner sees their own, and
+// the guide marks programmes with the series timers the viewer sees.
+func TestAnotherUsersSeriesTimersKeepToTheViewersLimits(t *testing.T) {
+	t.Parallel()
+	addon := newTVAddon(t, true, "")
+	s, _ := recordingServer(t, "ffprobe-not-installed", t.TempDir())
+	owner, _ := recordingMember(t, s, addon.url, true)
+	s.user("teen", func(c *accounts.UserChanges) {
+		c.LiveTvManagement, c.BlockedGenres = new(true), &[]string{"news"}
+	})
+	teen := s.signIn("teen", "phone")
+	s.user("boss", func(c *accounts.UserChanges) { c.IsAdministrator = new(true) })
+	boss := s.signIn("boss", "tv")
+	next := guidePrograms(t, s, owner)["Next"]
+	defaults := timerDefaults(t, s, owner, next.Id)
+	defaults["RecordAnyChannel"] = true
+	if status, body := s.call(http.MethodPost, "/LiveTv/SeriesTimers", app("tv", owner), defaults); status != http.StatusNoContent {
+		t.Fatalf("a series timer made: %d %s", status, body)
+	}
+	// Only the series timer marks programmes from here.
+	if _, err := s.pool.Exec(t.Context(), "DELETE FROM live_timers"); err != nil {
+		t.Fatal(err)
+	}
+	var listed struct{ Items []struct{ Id string } }
+	if status := s.get(t, "/LiveTv/SeriesTimers", owner, &listed); status != http.StatusOK || len(listed.Items) != 1 {
+		t.Fatalf("the owner's series timers: %d %+v", status, listed)
+	}
+	id := listed.Items[0].Id
+	sees := func(when, who, token string, want bool) {
+		t.Helper()
+		var shown struct{ Items []struct{ Id string } }
+		s.get(t, "/LiveTv/SeriesTimers", token, &shown)
+		status, _ := s.call(http.MethodGet, "/LiveTv/SeriesTimers/"+id, app("tv", token), nil)
+		if got := len(shown.Items) == 1 && status == http.StatusOK; got != want {
+			t.Errorf("%s: %s sees it %v (%d listed, %d), want %v", when, who, got, len(shown.Items), status, want)
+		}
+		if marked := guidePrograms(t, s, token)["Next"].SeriesTimerId == id; marked != want {
+			t.Errorf("%s: %s's guide marks it %v, want %v", when, who, marked, want)
+		}
+	}
+	change := func(when, assignments string) {
+		t.Helper()
+		if _, err := s.pool.Exec(t.Context(), "UPDATE live_series_timers SET "+assignments); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+	}
+	sees("as made", "the teen", teen, true)
+	change("of the news", "genres = '{News}'")
+	for who, token := range map[string]string{"the teen": teen, "the administrator": boss, "the owner": owner} {
+		sees("of the news", who, token, who != "the teen")
+	}
+	change("made before ratings were kept", "rating = NULL, genres = NULL")
+	for who, token := range map[string]string{"the teen": teen, "the administrator": boss, "the owner": owner} {
+		sees("made before ratings were kept", who, token, who != "the teen")
+	}
+	if status, _ := s.call(http.MethodDelete, "/LiveTv/SeriesTimers/"+id, app("phone", teen), nil); status != http.StatusNotFound {
+		t.Errorf("the teen cancelling a series timer they do not see: %d", status)
+	}
+	change("on a channel no one reaches", "rating = '', genres = '{}', channel_id = gen_random_uuid()")
+	for who, token := range map[string]string{"the teen": teen, "the administrator": boss, "the owner": owner} {
+		sees("on a channel no one reaches", who, token, who == "the owner")
+	}
+}
+
 // Recording needs Jellyfin's EnableLiveTvManagement, given to
 // administrators, and stays within the user's parental control and
 // allowed hours.

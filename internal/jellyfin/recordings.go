@@ -587,8 +587,12 @@ func (h *Handler) timerChanged(ctx context.Context, change recordings.Change) {
 	}
 }
 
-// visibleSeriesTimers keeps the series timers user sees: those recording
-// on a channel they reach, or on any channel.
+// visibleSeriesTimers keeps the series timers user sees: their own, made
+// on a channel they reach or recording on any channel; another user's
+// made on a channel they reach, any channel's too, from a programme their
+// parental control and blocked genres let them see, as timers are (see
+// visibleTimers). One made before its programme's rating was kept is
+// another user's for administrators alone.
 func (h *Handler) visibleSeriesTimers(ctx context.Context, user accounts.User, series []recordings.SeriesTimer) ([]recordings.SeriesTimer, map[accounts.ID]library.Item, error) {
 	ids := make([]accounts.ID, 0, len(series))
 	for _, st := range series {
@@ -598,9 +602,19 @@ func (h *Handler) visibleSeriesTimers(ctx context.Context, user accounts.User, s
 	if err != nil {
 		return nil, nil, err
 	}
+	country := h.Accounts.RatingCountry()
 	return slices.DeleteFunc(series, func(st recordings.SeriesTimer) bool {
 		_, reached := channels[st.Channel]
-		return !reached && !st.RecordAnyChannel
+		switch {
+		case st.User == user.ID:
+			return !reached && !st.RecordAnyChannel
+		case !reached:
+			return true
+		case !st.Rated:
+			return !user.IsAdministrator
+		default:
+			return !recordings.Allows(user, country, recordings.ProgramKind, st.Rating, st.Genres)
+		}
 	}), channels, nil
 }
 
@@ -1313,6 +1327,10 @@ func (h *Handler) markTimers(ctx context.Context, n int, programme func(i int) (
 	if err == nil {
 		series, err = h.Recordings.SeriesTimers(ctx)
 	}
+	if err == nil {
+		// The series timers the caller sees alone mark programmes.
+		series, _, err = h.visibleSeriesTimers(ctx, callerFrom(ctx).User, series)
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			h.Logger.Warn("The timers of programmes could not be listed", "error", err)
@@ -1329,7 +1347,7 @@ func (h *Handler) markTimers(ctx context.Context, n int, programme func(i int) (
 			if t.Status != recordings.StatusCancelled && t.Status != recordings.StatusError {
 				marks.timer, marks.status = t.ID.String(), string(t.Status)
 			}
-			if t.SeriesTimer != nil {
+			if t.SeriesTimer != nil && slices.ContainsFunc(series, func(st recordings.SeriesTimer) bool { return st.ID == *t.SeriesTimer }) {
 				marks.seriesTimer = t.SeriesTimer.String()
 			}
 		}
