@@ -1468,6 +1468,9 @@ func (h *Handler) filters2(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) genres(w http.ResponseWriter, r *http.Request) {
+	if h.musicLibraryGenres(w, r) {
+		return
+	}
 	genres, user, _, ok := h.libraryGenres(w, r)
 	if !ok {
 		return

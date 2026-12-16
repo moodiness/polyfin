@@ -996,10 +996,6 @@ func emptyPage(w http.ResponseWriter, r *http.Request, errs bindErrors) {
 	writeJSON(w, http.StatusOK, emptyResult{Items: []struct{}{}, StartIndex: startIndex})
 }
 
-func (h *Handler) emptyQueryResult(w http.ResponseWriter, r *http.Request) {
-	emptyPage(w, r, bindErrors{})
-}
-
 // itemRequest binds the item of an /Items/{itemId}/… endpoint, with the
 // parameters bind adds, and answers 404 for an item the caller cannot
 // reach. The empty identifier, which Jellyfin accepts, is returned as is.
