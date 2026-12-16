@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -34,24 +35,32 @@ func (s *statements) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.Tra
 
 func (s *statements) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
-// fakeAddon is an Eclipse music addon whose search finds the songs named
-// after the term's words, and counts its searches.
+// fakeAddon is an Eclipse music addon whose search finds the songs and
+// albums set for the term, and counts its searches and the album pages
+// read.
 type fakeAddon struct {
-	mu       sync.Mutex
-	songs    map[string][]map[string]any
+	mu    sync.Mutex
+	songs map[string][]map[string]any
+	// found are the albums a search finds, by term; albums their pages,
+	// by identifier.
+	found    map[string][]map[string]any
+	albums   map[string]map[string]any
 	searches atomic.Int64
+	pages    atomic.Int64
 }
 
 func (f *fakeAddon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	switch r.URL.Path {
-	case "/manifest.json":
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch id, album := strings.CutPrefix(r.URL.Path, "/album/"); {
+	case r.URL.Path == "/manifest.json":
 		answer(w, map[string]any{"id": "tunes", "name": "Tunes", "version": "1", "contentType": "music", "resources": []string{"search", "stream"}})
-	case "/search":
+	case r.URL.Path == "/search":
 		f.searches.Add(1)
-		f.mu.Lock()
-		tracks := f.songs[r.URL.Query().Get("q")]
-		f.mu.Unlock()
-		answer(w, map[string]any{"tracks": tracks})
+		answer(w, map[string]any{"tracks": f.songs[r.URL.Query().Get("q")], "albums": f.found[r.URL.Query().Get("q")]})
+	case album && f.albums[id] != nil:
+		f.pages.Add(1)
+		answer(w, f.albums[id])
 	default:
 		http.NotFound(w, r)
 	}
@@ -115,7 +124,7 @@ func newRealEnv(t *testing.T, dir, ffmpeg string) realEnv {
 	if err := folders.Scan(ctx, folder.ID); err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeAddon{songs: map[string][]map[string]any{}}
+	fake := &fakeAddon{songs: map[string][]map[string]any{}, found: map[string][]map[string]any{}, albums: map[string]map[string]any{}}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	if _, err := store.Install(ctx, addons.Shared(), server.URL+"/manifest.json", false); err != nil {
@@ -154,6 +163,47 @@ func (e realEnv) await(id accounts.ID) Import {
 			e.t.Fatalf("import still %s", imp.State)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A song named after its album, and a song whose title is an emoji the
+// addon writes with another symbol, are seldom among the songs the
+// addon's search finds: they are found on the page of the album the
+// search finds, read once for both.
+func TestSongsAreFoundOnTheirAlbumsPage(t *testing.T) {
+	t.Parallel()
+	e := newRealEnv(t, t.TempDir(), "")
+	ctx := t.Context()
+	e.addon.songs["Velmor Night Ferry"] = []map[string]any{{"id": "a1", "title": "Paper Lanterns", "artist": "Velmor", "album": "Night Ferry",
+		"duration": 215}}
+	e.addon.found["Velmor Night Ferry"] = []map[string]any{{"id": "b1", "title": "Night Ferry", "artist": "Somebody Else"},
+		{"id": "b2", "title": "Night Ferry (Deluxe Edition)", "artist": "Velmor"}}
+	e.addon.albums["b2"] = map[string]any{"title": "Night Ferry (Deluxe Edition)", "artist": "Velmor", "tracks": []map[string]any{
+		{"id": "a2", "title": "Night Ferry", "duration": 43}, {"id": "a3", "title": "♡", "artist": "Velmor & Amber Club", "duration": 189},
+		{"id": "a1", "title": "Paper Lanterns", "duration": 215}}}
+	csv := "Title,Artist,Album,Duration\nNight Ferry,Velmor;Amber Club,Night Ferry,0:42\n❤️,Velmor;Amber Club,Night Ferry,3:09\n"
+	imp, err := e.s.Begin(ctx, e.member, Request{Source: SourceFile, FileName: "ferry.csv", File: []byte(csv)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imp = e.await(imp.ID); imp.State != StateReady || imp.Counts != (Counts{Matched: 1, Likely: 1}) {
+		t.Fatalf("import %+v", imp)
+	}
+	rows, err := e.s.rows(ctx, imp.ID, 0, 10, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].Status != StatusMatched || rows[0].Candidates[0].Title != "Night Ferry" || rows[0].Candidates[0].Artist != "Velmor" ||
+		rows[1].Status != StatusLikely || rows[1].Candidates[0].Title != "♡" {
+		t.Fatalf("rows %+v", rows)
+	}
+	items, err := e.lib.Items(ctx, e.member, []accounts.ID{*rows[0].Item})
+	if err != nil || len(items) != 1 || items[0].Album != "Night Ferry (Deluxe Edition)" {
+		t.Errorf("the song found on its album: %+v %v", items, err)
+	}
+	// "Velmor Night Ferry" and "Velmor ❤️".
+	if searches, pages := e.addon.searches.Load(), e.addon.pages.Load(); searches != 2 || pages != 1 {
+		t.Errorf("%d searches and %d album pages", searches, pages)
 	}
 }
 

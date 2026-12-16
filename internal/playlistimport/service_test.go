@@ -36,8 +36,16 @@ type fakeSongs struct {
 	local []library.Item
 	// addon are the songs the addons find, by term.
 	addon map[string][]library.Item
-	terms []string
-	delay time.Duration
+	// albums are the albums the addons find, by term.
+	albums map[string][]fakeAlbum
+	terms  []string
+	delay  time.Duration
+}
+
+// fakeAlbum is an album an addon's search finds, and its songs.
+type fakeAlbum struct {
+	title, artist string
+	songs         []library.Item
 }
 
 func (f *fakeSongs) LocalSongs(_ context.Context, _ accounts.User, keep func(title, isrc string) bool) ([]library.Item, error) {
@@ -65,6 +73,20 @@ func (f *fakeSongs) AddonSongs(ctx context.Context, _ accounts.User, term string
 		}
 	}
 	return found, nil
+}
+
+// AddonAlbumSongs lists the songs of the first album found for term that
+// keep keeps; its term is recorded after "album:".
+func (f *fakeSongs) AddonAlbumSongs(_ context.Context, _ accounts.User, term string, keep func(title, artist string) bool) ([]library.Item, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.terms = append(f.terms, "album:"+term)
+	for _, a := range f.albums[term] {
+		if keep(a.title, a.artist) {
+			return a.songs, nil
+		}
+	}
+	return nil, nil
 }
 
 func (f *fakeSongs) searched() []string {
@@ -216,6 +238,33 @@ func (e env) allRows(id accounts.ID) []Row {
 		e.t.Fatal(err)
 	}
 	return rows
+}
+
+// An entry the first search finds nothing likely for is searched wider,
+// one search after the other until one finds a likely song: its title
+// without what a dash adds to it, its album, its title alone. A song by
+// another artist found so stays out.
+func TestEntriesNotFoundAreSearchedWider(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	remaster := song(1, "Paper Lanterns", []string{"Velmor"}, 216*time.Second, "", false)
+	e.songs.addon["Velmor Paper Lanterns"] = []library.Item{remaster}
+	e.songs.addon["Glass Harbour"] = []library.Item{song(2, "Glass Harbour", []string{"Somebody"}, 180*time.Second, "", false)}
+	csv := "Title,Artist,Album,Duration\nPaper Lanterns - Remastered 2011,Velmor,Night Ferry,3:35\nGlass Harbour,Velmor,Night Ferry,3:00\n"
+	imp, err := e.s.Begin(t.Context(), e.member, Request{Source: SourceFile, FileName: "wide.csv", File: []byte(csv)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imp = e.await(imp.ID); imp.State != StateReady || imp.Counts != (Counts{Matched: 1, NotFound: 1}) {
+		t.Fatalf("ready %+v", imp)
+	}
+	if rows := e.allRows(imp.ID); *rows[0].Item != remaster.ID || rows[1].Item != nil || len(rows[1].Candidates) != 0 {
+		t.Errorf("rows %+v", rows)
+	}
+	want := []string{"Velmor Paper Lanterns - Remastered 2011", "Velmor Paper Lanterns", "Velmor Glass Harbour", "album:Velmor Night Ferry", "Glass Harbour"}
+	if terms := e.songs.searched(); !slices.Equal(terms, want) {
+		t.Errorf("searched %q, want %q", terms, want)
+	}
 }
 
 // A file is read at once, its songs matched in the background: a music
