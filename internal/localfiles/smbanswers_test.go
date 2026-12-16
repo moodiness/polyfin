@@ -674,21 +674,31 @@ func TestAnSMBListingRefusesAnswersWhoseRecordsDoNotHold(t *testing.T) {
 // asks: an answer that is not signed, as one forged on the network path
 // is not, fails the sign-in, and so does a server that signs the user in
 // as a guest, who cannot sign, even when it tells so only in its last
-// answer to the sign-in. A share without a user is a guest's, unsigned.
+// answer to the sign-in: the share fails with guest_session. A share that
+// allows a guest's session takes it, unsigned, but still no unsigned
+// answer to its own user's session. A share without a user is a guest's,
+// unsigned.
 func TestAnSMBShareWithAUserTakesOnlySignedAnswers(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		what   string
-		server *smbServer
-		user   string
-		// want is in the sign-in's error; empty, the share is signed in to.
-		want string
+		what       string
+		server     *smbServer
+		user       string
+		allowGuest bool
+		// want is in the sign-in's error, failure its failure; empty,
+		// the share is signed in to.
+		want, failure string
 	}{
-		{"an account's unsigned answers", &smbServer{challenge: true}, "reader", "signature verification"},
-		{"a guest at once", &smbServer{}, "reader", "guest account"},
-		{"a guest after the challenge", &smbServer{challenge: true, flags: 1}, "reader", "guest account"},
-		{"anonymous after the challenge", &smbServer{challenge: true, flags: 2}, "reader", "anonymous account"},
-		{"a guest after the challenge, without a user", &smbServer{challenge: true, flags: 1}, "", ""},
+		{"an account's unsigned answers", &smbServer{challenge: true}, "reader", false, "signature verification", errUnreachable},
+		{"a guest at once", &smbServer{}, "reader", false, "guest account", errGuest},
+		{"a guest after the challenge", &smbServer{challenge: true, flags: 1}, "reader", false, "guest account", errGuest},
+		{"anonymous after the challenge", &smbServer{challenge: true, flags: 2}, "reader", false, "anonymous account", errGuest},
+		{"a guest after the challenge, without a user", &smbServer{challenge: true, flags: 1}, "", false, "", ""},
+		{"an account's unsigned answers, guests allowed", &smbServer{challenge: true}, "reader", true, "signature verification",
+			errUnreachable},
+		{"a guest at once, allowed", &smbServer{}, "reader", true, "", ""},
+		{"a guest after the challenge, allowed", &smbServer{challenge: true, flags: 1}, "reader", true, "", ""},
+		{"anonymous after the challenge, allowed", &smbServer{challenge: true, flags: 2}, "reader", true, "", ""},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			t.Parallel()
@@ -697,14 +707,55 @@ func TestAnSMBShareWithAUserTakesOnlySignedAnswers(t *testing.T) {
 				password = "pass phrase"
 			}
 			share := newSMB(serveSMBAs(t, c.server).url(), c.user, password, slog.New(slog.DiscardHandler))
+			share.allowGuest = c.allowGuest
 			t.Cleanup(share.close)
 			err := share.do(t.Context(), func(*smb2.Share, context.Context) error { return nil })
 			switch {
 			case c.want == "" && err != nil:
 				t.Fatalf("the sign-in: %v, want the share signed in to", err)
-			case c.want != "" && (!errors.Is(err, errShareUnreachable) || !strings.Contains(err.Error(), c.want)):
-				t.Fatalf("the sign-in: %v, want %q", err, c.want)
+			case c.want != "" && (shareFailure(err) != c.failure || !strings.Contains(err.Error(), c.want)):
+				t.Fatalf("the sign-in: %v, failing as %q; want %q, failing as %q", err, shareFailure(err), c.want, c.failure)
 			}
 		})
+	}
+}
+
+// A share whose server signs its user in as a guest fails with
+// guest_session, and is read once an administrator allows a guest's
+// session: the change scans it again. A share moved to another server
+// leaves the option off, unless it is given again.
+func TestASharesGuestSessionIsRefusedUntilAllowed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	// An empty folder: no more files at once.
+	server := serveSMBAs(t, &smbServer{challenge: true, flags: 1, list: func() (uint32, []byte) {
+		body := make([]byte, 9)
+		binary.LittleEndian.PutUint16(body, 9)
+		return 0x80000006, body
+	}})
+	addon, err := e.service.Add(t.Context(), NewFolder{Name: "NAS", Path: server.url().String(), Kind: KindMovies, User: "reader",
+		Password: "pass phrase"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.idle(addon.ID)
+	folder, err := e.service.Folder(t.Context(), addon.ID)
+	if err != nil || folder.Error != errGuest || folder.AllowGuest {
+		t.Fatalf("a guest's session: failure %q, allowed %v, %v; want guest_session, not allowed", folder.Error, folder.AllowGuest, err)
+	}
+	if _, err := e.service.Update(t.Context(), addon.ID, Changes{AllowGuest: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(addon.ID)
+	if folder, err = e.service.Folder(t.Context(), addon.ID); err != nil || folder.Error != "" || !folder.AllowGuest || folder.ScannedAt == nil {
+		t.Fatalf("a guest's session allowed: failure %q, allowed %v, scanned at %v, %v", folder.Error, folder.AllowGuest, folder.ScannedAt, err)
+	}
+	other := serveSMBAs(t, &smbServer{challenge: true, flags: 1})
+	if _, err := e.service.Update(t.Context(), addon.ID, Changes{Path: new(other.url().String())}); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(addon.ID)
+	if folder, err = e.service.Folder(t.Context(), addon.ID); err != nil || folder.Error != errGuest || folder.AllowGuest {
+		t.Errorf("moved to another server: failure %q, allowed %v, %v; want guest_session, not allowed", folder.Error, folder.AllowGuest, err)
 	}
 }

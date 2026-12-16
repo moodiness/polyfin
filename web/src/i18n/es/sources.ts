@@ -438,6 +438,11 @@ const sources: typeof en = {
     followLinks: 'Seguir los enlaces que salen de la carpeta',
     followLinksHelp:
       'Los enlaces simbólicos a archivos y carpetas situados en otro lugar del servidor, como los que crean los gestores de descargas hacia una unidad montada, se leen como archivos de esta carpeta y se reproducen para sus usuarios. Un enlace a otra carpeta del servidor solo se sigue si todos los usuarios de esta carpeta usan también aquella. Desactivado, solo se siguen los enlaces a archivos de esta carpeta.',
+    allowGuest: 'Permitir una sesión de invitado (sin firmar)',
+    allowGuestHelp:
+      'Para un servidor que inicia la sesión de este usuario como invitado, como hacen algunos NAS con un usuario que no conocen. Desactivado, Polyfin rechaza esa sesión.',
+    allowGuestWarning:
+      'Una sesión de invitado no está firmada: cualquiera en la red entre Polyfin y el servidor puede leer y cambiar lo que envía el recurso compartido. Es preferible una cuenta que el servidor acepte, y reservar esta opción a una red de confianza.',
     add: 'Añadir la carpeta',
     added: (name: string) => `Se ha añadido ${name}. Su primer escaneo ha comenzado.`,
     edit: 'Editar la carpeta',
@@ -518,6 +523,8 @@ const sources: typeof en = {
         'La clave de host del servidor SFTP es una clave DSA, que Polyfin ya no acepta. Si el servidor presenta otra clave, acéptela en «Editar la carpeta»; si no, dé al servidor una clave de host Ed25519, ECDSA o RSA.',
       dsa_private_key:
         'La clave privada de la carpeta es una clave DSA, que Polyfin ya no acepta. Pegue una clave Ed25519, ECDSA o RSA en «Editar la carpeta».',
+      guest_session:
+        'El servidor SMB inicia la sesión de este usuario como invitado, cuyos mensajes no se pueden firmar, y Polyfin rechaza esa sesión. Un servidor Samba lo hace con map to guest para un usuario que no conoce o una contraseña incorrecta: compruébelos. Si no, permita una sesión de invitado en «Editar la carpeta».',
       too_deep:
         'Las carpetas del recurso compartido tienen más de 32 niveles de profundidad, y Polyfin se ha detenido ahí. Un enlace en el servidor que lleva de vuelta a una carpeta situada por encima de él crea carpetas así: elimínelo, o añada una carpeta del recurso compartido que no lo contenga.',
       too_many_folders:

@@ -442,6 +442,11 @@ const sources: typeof en = {
     followLinks: 'Suivre les liens qui sortent du dossier',
     followLinksHelp:
       'Les liens symboliques vers des fichiers et des dossiers situés ailleurs sur le serveur, comme ceux que les gestionnaires de téléchargement créent vers un disque monté, sont lus comme des fichiers de ce dossier, et ses utilisateurs peuvent les lire. Un lien vers un autre dossier du serveur n’est suivi que si chaque utilisateur de ce dossier utilise aussi celui-là. Désactivé, seuls les liens vers les fichiers de ce dossier sont suivis.',
+    allowGuest: 'Autoriser une session invitée (non signée)',
+    allowGuestHelp:
+      'Pour un serveur qui connecte cet utilisateur en invité, comme certains NAS le font pour un utilisateur qu’ils ne connaissent pas. Désactivé, Polyfin refuse une telle session.',
+    allowGuestWarning:
+      'Une session invitée n’est pas signée\u202f: n’importe qui sur le réseau entre Polyfin et le serveur peut lire et modifier ce que le partage envoie. Préférez un compte que le serveur accepte, et réservez cette option à un réseau de confiance.',
     add: 'Ajouter le dossier',
     added: (name: string) => `${name} a été ajouté. Sa première analyse a commencé.`,
     edit: 'Modifier le dossier',
@@ -521,6 +526,8 @@ const sources: typeof en = {
         'La clé d’hôte du serveur SFTP est une clé DSA, que Polyfin n’accepte plus. Si le serveur présente une autre clé, acceptez-la sous Modifier le dossier\u202f; sinon, donnez au serveur une clé d’hôte Ed25519, ECDSA ou RSA.',
       dsa_private_key:
         'La clé privée du dossier est une clé DSA, que Polyfin n’accepte plus. Collez une clé Ed25519, ECDSA ou RSA sous Modifier le dossier.',
+      guest_session:
+        'Le serveur SMB connecte cet utilisateur en invité, dont les messages ne peuvent pas être signés, et Polyfin refuse une telle session. Un serveur Samba le fait avec map to guest pour un utilisateur qu’il ne connaît pas, ou un mauvais mot de passe\u202f: vérifiez-les. Sinon, autorisez une session invitée sous Modifier le dossier.',
       too_deep:
         'Les dossiers du partage s’emboîtent sur plus de 32 niveaux, et Polyfin s’est arrêté là. Un lien sur le serveur qui ramène à un dossier situé au-dessus de lui crée de tels dossiers\u202f: supprimez-le, ou ajoutez un dossier du partage qui ne le contient pas.',
       too_many_folders:

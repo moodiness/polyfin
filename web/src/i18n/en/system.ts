@@ -205,6 +205,8 @@ const system = {
           `${name}: the SFTP server offers another host key than the one saved, and Polyfin refuses it until it is accepted.`,
         shareDSA: (name: string) =>
           `${name}: this SFTP folder uses a DSA key, which Polyfin no longer accepts. Its page tells what to do.`,
+        shareGuest: (name: string) =>
+          `${name}: the server of this SMB share signs its user in as a guest, which Polyfin refuses. Its page tells what to do.`,
         shareTooLarge: (name: string) =>
           `${name}: this network share holds more than Polyfin reads in one scan. Its page tells which limit it met.`,
         shareTooSlow: (name: string) =>
@@ -491,6 +493,8 @@ const system = {
           'The SFTP server’s host key is a DSA key, which Polyfin no longer accepts. The folder’s page tells what to do.',
         dsa_private_key:
           'The folder’s private key is a DSA key, which Polyfin no longer accepts. Paste another under Edit the folder.',
+        guest_session:
+          'The SMB server signs the share’s user in as a guest, which Polyfin refuses. The folder’s page tells what to do.',
         failed: 'Polyfin cannot watch this share. It is still scanned on its schedule.',
       } as Record<string, string>,
       sharesOff:

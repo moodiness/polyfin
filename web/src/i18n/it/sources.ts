@@ -439,6 +439,11 @@ const sources: typeof en = {
     followLinks: 'Segui i collegamenti che escono dalla cartella',
     followLinksHelp:
       'I collegamenti simbolici a file e cartelle che si trovano altrove sul server, come quelli che i gestori di download creano verso un’unità montata, vengono letti come file di questa cartella e si riproducono per i suoi utenti. Un collegamento a un’altra cartella del server viene seguito solo se ogni utente di questa cartella usa anche quella. Se disattivato, vengono seguiti solo i collegamenti ai file di questa cartella.',
+    allowGuest: 'Consenti una sessione ospite (non firmata)',
+    allowGuestHelp:
+      'Per un server che fa accedere questo utente come ospite, come fanno alcuni NAS per un utente che non conoscono. Se disattivato, Polyfin rifiuta una sessione simile.',
+    allowGuestWarning:
+      'Una sessione ospite non è firmata: chiunque sulla rete tra Polyfin e il server può leggere e modificare ciò che la condivisione invia. Preferisci un account che il server accetta, e riserva questa opzione a una rete di fiducia.',
     add: 'Aggiungi la cartella',
     added: (name: string) => `${name} è stata aggiunta. La sua prima scansione è iniziata.`,
     edit: 'Modifica la cartella',
@@ -518,6 +523,8 @@ const sources: typeof en = {
         'La chiave host del server SFTP è una chiave DSA, che Polyfin non accetta più. Se il server presenta un’altra chiave, accettala in Modifica la cartella; altrimenti dai al server una chiave host Ed25519, ECDSA o RSA.',
       dsa_private_key:
         'La chiave privata della cartella è una chiave DSA, che Polyfin non accetta più. Incolla una chiave Ed25519, ECDSA o RSA in Modifica la cartella.',
+      guest_session:
+        'Il server SMB fa accedere questo utente come ospite, i cui messaggi non possono essere firmati, e Polyfin rifiuta una sessione simile. Un server Samba lo fa con map to guest per un utente che non conosce o una password errata: verificali. Altrimenti, consenti una sessione ospite in Modifica la cartella.',
       too_deep:
         'Le cartelle della condivisione sono annidate per più di 32 livelli, e Polyfin si è fermato lì. Un collegamento sul server che riporta a una cartella sopra di sé crea cartelle di questo tipo: rimuovilo, oppure aggiungi una cartella della condivisione che non lo contenga.',
       too_many_folders:

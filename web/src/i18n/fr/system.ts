@@ -218,6 +218,8 @@ const system: typeof en = {
           `${name}\u202f: le serveur SFTP présente une autre clé d’hôte que celle enregistrée, et Polyfin la refuse tant qu’elle n’est pas acceptée.`,
         shareDSA: (name: string) =>
           `${name}\u202f: ce dossier SFTP utilise une clé DSA, que Polyfin n’accepte plus. Sa page indique quoi faire.`,
+        shareGuest: (name: string) =>
+          `${name}\u202f: le serveur de ce partage SMB connecte son utilisateur en invité, ce que Polyfin refuse. Sa page indique quoi faire.`,
         shareTooLarge: (name: string) =>
           `${name}\u202f: ce partage réseau contient plus que ce que Polyfin lit en une analyse. Sa page indique la limite atteinte.`,
         shareTooSlow: (name: string) =>
@@ -506,6 +508,8 @@ const system: typeof en = {
           'La clé d’hôte du serveur SFTP est une clé DSA, que Polyfin n’accepte plus. La page du dossier indique quoi faire.',
         dsa_private_key:
           'La clé privée du dossier est une clé DSA, que Polyfin n’accepte plus. Collez-en une autre sous Modifier le dossier.',
+        guest_session:
+          'Le serveur SMB connecte l’utilisateur du partage en invité, ce que Polyfin refuse. La page du dossier indique quoi faire.',
         failed:
           'Polyfin ne peut pas surveiller ce partage. Il est toujours analysé selon sa planification.',
       },

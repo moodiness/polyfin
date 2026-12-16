@@ -436,6 +436,11 @@ const sources: typeof en = {
     followLinks: 'Seguir os links que saem da pasta',
     followLinksHelp:
       'Links simbólicos para arquivos e pastas em outro lugar do servidor, como os que gerenciadores de download criam para uma unidade montada, são lidos como arquivos desta pasta e reproduzidos para os usuários dela. Um link para outra pasta do servidor só é seguido quando todo usuário desta pasta também usa aquela. Desativado, só os links para arquivos desta pasta são seguidos.',
+    allowGuest: 'Permitir uma sessão de convidado (sem assinatura)',
+    allowGuestHelp:
+      'Para um servidor que conecta este usuário como convidado, como alguns NAS fazem com um usuário que não conhecem. Desativado, o Polyfin recusa essa sessão.',
+    allowGuestWarning:
+      'Uma sessão de convidado não é assinada: qualquer pessoa na rede entre o Polyfin e o servidor pode ler e alterar o que o compartilhamento envia. Prefira uma conta que o servidor aceite e reserve esta opção para uma rede confiável.',
     add: 'Adicionar a pasta',
     added: (name: string) => `${name} foi adicionada. O primeiro rastreamento foi iniciado.`,
     edit: 'Editar a pasta',
@@ -515,6 +520,8 @@ const sources: typeof en = {
         'A chave de host do servidor SFTP é uma chave DSA, que o Polyfin não aceita mais. Se o servidor apresentar outra chave, aceite-a em Editar a pasta; caso contrário, dê ao servidor uma chave de host Ed25519, ECDSA ou RSA.',
       dsa_private_key:
         'A chave privada da pasta é uma chave DSA, que o Polyfin não aceita mais. Cole uma chave Ed25519, ECDSA ou RSA em Editar a pasta.',
+      guest_session:
+        'O servidor SMB conecta este usuário como convidado, cujas mensagens não podem ser assinadas, e o Polyfin recusa essa sessão. Um servidor Samba faz isso com map to guest para um usuário que não conhece ou uma senha errada: verifique-os. Caso contrário, permita uma sessão de convidado em Editar a pasta.',
       too_deep:
         'As pastas do compartilhamento têm mais de 32 níveis de profundidade, e o Polyfin parou aí. Um link no servidor que leva de volta a uma pasta acima dele cria pastas assim: remova-o, ou adicione uma pasta do compartilhamento que não o contenha.',
       too_many_folders:

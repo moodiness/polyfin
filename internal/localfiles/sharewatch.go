@@ -286,7 +286,7 @@ func (w *watcher) unreachable(ctx context.Context, p *sharePoll, err error) {
 	}
 	reason := unwatchedFailed
 	switch failure := shareFailure(err); failure {
-	case errUnreachable, errRefused, errHostKey, errHostKeyDSA, errDSAKey:
+	case errUnreachable, errRefused, errHostKey, errHostKeyDSA, errDSAKey, errGuest:
 		reason = failure
 	}
 	if !p.failing {

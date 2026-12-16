@@ -36,6 +36,14 @@ type InvalidResponseError struct {
 	Message string
 }
 
+// ErrGuestSession and ErrAnonymousSession report a server that opens a
+// guest or anonymous session, which can't sign, while signing is required
+// and Negotiator.AllowGuestSession is not set.
+var (
+	ErrGuestSession     = &InvalidResponseError{"guest account doesn't support signing"}
+	ErrAnonymousSession = &InvalidResponseError{"anonymous account doesn't support signing"}
+)
+
 func (err *InvalidResponseError) Error() string {
 	return fmt.Sprintf("invalid response error: %s", err.Message)
 }
