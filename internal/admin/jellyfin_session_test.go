@@ -2,6 +2,7 @@ package admin
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"testing"
 	"time"
@@ -314,9 +315,8 @@ func TestASignInOnTheDeviceByItsUserEndsTheAdminSessionItOpened(t *testing.T) {
 
 // The admin app sends the token its browser's web client holds now: a
 // session the web client handed over lasts while that is a token of the
-// session's device. Once the web client holds another user's sign-in, at
-// the admin app's next request, or none, when it asks who is signed in,
-// the session ends, and stays ended.
+// session's device. Once the web client holds another user's sign-in, or
+// none, the session ends at the admin app's next request, and stays ended.
 func TestAnAdminSessionLastsWhileItsWebClientHoldsItsSignIn(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 100)
@@ -348,6 +348,60 @@ func TestAnAdminSessionLastsWhileItsWebClientHoldsItsSignIn(t *testing.T) {
 		if b.hasSession() {
 			t.Errorf("%s: the session ended comes back with the administrator's token", holds)
 		}
+	}
+}
+
+// Another user signs in to the web client of the browser an administrator
+// opened the admin app from, and a request comes with the administrator's
+// admin session but without the web client's token, which the admin app
+// sends with every request: whether it reads, changes or downloads, it is
+// refused, and the session ends, its cookie sent again included.
+func TestAnAdminSessionWithoutItsWebClientsTokenIsRefused(t *testing.T) {
+	t.Parallel()
+	api := newTestAPI(t, 100)
+	root := api.createUser("root", true)
+	alice := api.createUser("alice", false)
+	address, err := url.Parse(api.url + "/admin/api/session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, request := range []struct {
+		name, method, path string
+		body               any
+	}{
+		{"read", http.MethodGet, "/users", nil},
+		{"change", http.MethodPost, "/users", map[string]any{"name": "mallory", "password": "correct horse", "isAdministrator": true}},
+		{"download", http.MethodGet, "/logs/download", nil},
+	} {
+		b := api.browser()
+		device := "shared-" + request.name
+		rootToken, _ := api.signInOn(root, device)
+		if status, body := b.exchange(rootToken); status != http.StatusOK {
+			t.Fatalf("%s: administrator's token: %d %v", request.name, status, body)
+		}
+		api.signInOn(alice, device)
+		session := b.client.Jar.Cookies(address)
+		*b.web = ""
+		status, body, response := b.call(request.method, request.path, request.body)
+		if status != http.StatusUnauthorized || body["error"] != "unauthenticated" {
+			t.Errorf("%s without the web client's token: %d %v", request.name, status, body)
+		}
+		if cookies := response.Cookies(); len(cookies) != 1 || cookies[0].Name != cookieName || cookies[0].MaxAge >= 0 {
+			t.Errorf("%s: the session's cookie is kept: %v", request.name, cookies)
+		}
+		again := api.browser()
+		again.client.Jar.SetCookies(address, session)
+		*again.web = rootToken
+		if len(session) != 1 || again.hasSession() {
+			t.Errorf("%s: the session refused comes back with its cookie and the administrator's token", request.name)
+		}
+	}
+	users, err := api.store.Users(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(users, func(user accounts.User) bool { return user.Name == "mallory" }) {
+		t.Error("an administrator was made without the web client's token")
 	}
 }
 

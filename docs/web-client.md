@@ -351,11 +351,13 @@ The session lasts as long as the web player's sign-in it came from. It ends when
 - the web player signs out, with **Sign out**;
 - its device is signed out, from **Devices** in **My account** or on the user's page, for not being used (see [Signing out unused devices](sign-in-and-security.md#signing-out-unused-devices)), or as the user's device used longest ago when they sign in on more than 100 (see [Signed-in devices per user](sign-in-and-security.md#signed-in-devices-per-user));
 - the same user signs in to the web player in that browser again;
-- the web player in that browser no longer holds that sign-in, signed in as another user or signed out. The admin app sends the web player's current sign-in with its requests, and the session ends at the first one that does not match.
+- the web player in that browser no longer holds that sign-in, signed in as another user or signed out. The admin app sends the web player's current sign-in with every request, and the session ends at the first one that comes with another or none.
 
 Another user's sign-in naming the same device ends nothing: an app tells its device itself.
 
 An admin app left open then shows, at its next request, the user the web player is signed in as now. When the web player is signed out, it shows its sign-in page. The next person to use the browser never finds the admin app signed in as the one before.
+
+The downloads of such a session, such as **Export my data**, the log or a backup, go through the admin app, which sends that sign-in with them too. The browser saves the file once it has all arrived, while its button spins.
 
 Opened from the web player, the admin app shows the user signed in to the web player. A session of another user in the admin app, such as one opened with a password, is signed out first. This applies to every link from the web player:
 

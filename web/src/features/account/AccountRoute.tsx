@@ -1,4 +1,3 @@
-import { DownloadSimpleIcon } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
@@ -25,13 +24,14 @@ import {
   type SessionUser,
 } from '@/api'
 import { PageLayout } from '@/app/PageLayout'
+import { DownloadButton } from '@/app/download'
 import { useSessionUser } from '@/app/session'
 import DeviceList from '@/features/users/DeviceList'
 import { useWatching, WatchingLink } from '@/features/users/rows'
 import NotificationTargets from '@/features/notifications/NotificationTargets'
 import StatisticsView from '@/features/statistics/StatisticsView'
 import { useI18n } from '@/i18n'
-import { Avatar, ExternalButtonLink, SectionNav, type SectionNavItem } from '@/ui'
+import { Avatar, SectionNav, type SectionNavItem } from '@/ui'
 import AppImport, { AppConnections } from './AppImport'
 import PasswordForm from './PasswordForm'
 import ServerImport from './ServerImport'
@@ -552,9 +552,7 @@ function PersonBand({ user }: { user: SessionUser }) {
       </div>
       <div className="flex max-w-full flex-wrap gap-2">
         {/* Everything the server keeps about the user, downloaded as one JSON file. */}
-        <ExternalButtonLink href={ownDataExportUrl} download="" icon={DownloadSimpleIcon}>
-          {text.exportData}
-        </ExternalButtonLink>
+        <DownloadButton url={ownDataExportUrl}>{text.exportData}</DownloadButton>
         <ResetPreferences />
       </div>
     </header>

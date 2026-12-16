@@ -211,7 +211,6 @@ export function MenuItem({
   icon: Glyph,
   to,
   href,
-  download,
   external = false,
   onSelect,
   danger = false,
@@ -224,8 +223,6 @@ export function MenuItem({
   to?: string
   /** An address outside the app. */
   href?: string
-  /** Downloads `href` rather than opening it, under this name; empty keeps the server's name. */
-  download?: string
   /** Opens `href` in a new tab. */
   external?: boolean
   onSelect?: () => void
@@ -274,7 +271,6 @@ export function MenuItem({
         tabIndex={-1}
         className={className}
         target={external ? '_blank' : undefined}
-        download={download}
         rel={external ? 'noopener' : undefined}
         onClick={() => close(false)}
       >

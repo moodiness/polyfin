@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -132,14 +133,28 @@ type browser struct {
 	api    testAPI
 	client *http.Client
 	// web is the token the browser's web client holds, which the admin
-	// app sends with its requests (see webClientTokenHeader): the one it
+	// app sends with every request (see webClientTransport): the one it
 	// handed over last, empty for none.
 	web *string
 }
 
 func (api testAPI) browser() browser {
 	jar, _ := cookiejar.New(nil)
-	return browser{api: api, client: &http.Client{Jar: jar, Transport: testTransport}, web: new(string)}
+	web := new(string)
+	return browser{api: api, client: &http.Client{Jar: jar, Transport: webClientTransport{web: web}}, web: web}
+}
+
+// webClientTransport sends, as the admin app does, the token the browser's
+// web client holds with every request to the admin API that names none
+// itself (see webClientTokenHeader).
+type webClientTransport struct{ web *string }
+
+func (t webClientTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if *t.web != "" && strings.HasPrefix(request.URL.Path, "/admin/api/") && request.Header.Get(webClientTokenHeader) == "" {
+		request = request.Clone(request.Context())
+		request.Header.Set(webClientTokenHeader, *t.web)
+	}
+	return testTransport.RoundTrip(request)
 }
 
 func (b browser) call(method, path string, body any, header ...string) (int, map[string]any, *http.Response) {
@@ -151,9 +166,6 @@ func (b browser) call(method, path string, body any, header ...string) (int, map
 	}
 	request, _ := http.NewRequestWithContext(b.api.t.Context(), method, b.api.url+"/admin/api"+path, reader)
 	request.Header.Set("Content-Type", "application/json")
-	if *b.web != "" {
-		request.Header.Set(webClientTokenHeader, *b.web)
-	}
 	for i := 0; i+1 < len(header); i += 2 {
 		request.Header.Set(header[i], header[i+1])
 	}

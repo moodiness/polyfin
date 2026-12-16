@@ -92,8 +92,10 @@ func (h *handler) requireSession(next http.HandlerFunc, limited bool) http.Handl
 		}
 		// A session the web client's sign-in opened stands while the
 		// browser's web client holds a sign-in of the same device, whose
-		// token the admin app sends (see webClientHolds).
-		if session.FromDevice && r.Header.Get(webClientTokenHeader) != "" {
+		// token the admin app sends with every request (see
+		// webClientHolds): a request without it ends the session, as one
+		// with another device's token does.
+		if session.FromDevice {
 			held, err := h.webClientHolds(r, session)
 			if err != nil {
 				h.internalError(w, r, err)
@@ -460,23 +462,9 @@ func (h *handler) endWebClientSession(w http.ResponseWriter, r *http.Request, se
 	writeError(w, http.StatusUnauthorized, "unauthenticated")
 }
 
-// session tells who is signed in. A session the web client's sign-in
-// opened needs the web client's token here, whatever the other routes
-// were sent: the admin app asks this when it opens, and a web client
-// that signed out sends no token.
+// session tells who is signed in.
 func (h *handler) session(w http.ResponseWriter, r *http.Request) {
 	session := sessionFrom(r.Context())
-	if session.FromDevice {
-		held, err := h.webClientHolds(r, session)
-		if err != nil {
-			h.internalError(w, r, err)
-			return
-		}
-		if !held {
-			h.endWebClientSession(w, r, session)
-			return
-		}
-	}
 	answer := newSessionUser(session.User)
 	answer.FromDevice = session.FromDevice
 	writeJSON(w, http.StatusOK, map[string]sessionUser{"user": answer})

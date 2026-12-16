@@ -3,7 +3,6 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ArrowsClockwiseIcon,
   CalendarDotsIcon,
-  DownloadSimpleIcon,
   HardDrivesIcon,
   PuzzlePieceIcon,
   TelevisionSimpleIcon,
@@ -25,12 +24,12 @@ import {
   type ShareHealth,
   type Sources,
 } from '@/api'
+import { DownloadButton } from '@/app/download'
 import { settingsPath } from '@/app/navigation'
 import {
   Badge,
   cx,
   Button,
-  ExternalButtonLink,
   EmptyState,
   InlineError,
   Notice,
@@ -1454,9 +1453,7 @@ function Process({ health }: { health: Health }) {
       )}
       <div className="space-y-3">
         <Help>{text.goroutinesHelp}</Help>
-        <ExternalButtonLink href={goroutinesDownloadUrl} download icon={DownloadSimpleIcon}>
-          {text.goroutinesDownload}
-        </ExternalButtonLink>
+        <DownloadButton url={goroutinesDownloadUrl}>{text.goroutinesDownload}</DownloadButton>
       </div>
     </div>
   )

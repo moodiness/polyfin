@@ -9,7 +9,6 @@ import {
 } from 'react'
 import {
   BugIcon,
-  DownloadSimpleIcon,
   EraserIcon,
   InfoIcon,
   MagnifyingGlassIcon,
@@ -22,10 +21,10 @@ import {
 } from '@phosphor-icons/react'
 import { focusManager } from '@tanstack/react-query'
 import { ApiError, fetchLogLines, logDownloadUrl, sessionEnded } from '@/api'
+import { DownloadButton } from '@/app/download'
 import { PageLayout } from '@/app/PageLayout'
 import {
   Button,
-  ExternalButtonLink,
   cx,
   EmptyState,
   Field,
@@ -235,13 +234,7 @@ export default function LogsRoute() {
           >
             {following ? text.pause : text.follow}
           </Button>
-          <ExternalButtonLink
-            href={logDownloadUrl}
-            download="polyfin.log"
-            icon={DownloadSimpleIcon}
-          >
-            {text.download}
-          </ExternalButtonLink>
+          <DownloadButton url={logDownloadUrl}>{text.download}</DownloadButton>
         </>
       }
     >
