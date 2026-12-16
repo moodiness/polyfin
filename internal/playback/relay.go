@@ -17,6 +17,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/relayed"
 	"github.com/moodiness/polyfin/internal/source"
 )
@@ -246,6 +247,12 @@ type loopback struct {
 	listener net.Listener
 	server   *http.Server
 	live     func(w http.ResponseWriter, r *http.Request, version library.Version, target string, relay liveRelay) error
+	// allowed tells whether a request carries the loopback's credential,
+	// which FFmpeg and ffprobe are given in their environment (see
+	// media.Guard), until release; the sources and live channels answer
+	// those alone (see serve).
+	allowed func(w http.ResponseWriter, r *http.Request) bool
+	release func()
 
 	mu      sync.Mutex
 	sources map[string]*registered
@@ -274,6 +281,7 @@ func newLoopback() (*loopback, error) {
 	}
 	l := &loopback{listener: listener, sources: map[string]*registered{}, feeds: map[string]*liveTarget{},
 		files: map[accounts.ID]string{}, fileKey: randomKey()}
+	l.allowed, l.release = media.Guard(listener.Addr())
 	l.server = &http.Server{Handler: http.HandlerFunc(l.serve), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = l.server.Serve(listener) }()
 	return l, nil
@@ -377,10 +385,9 @@ func (l *loopback) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the loopback interface relays its own addresses only", http.StatusForbidden)
 		return
 	}
-	if rest, ok := strings.CutPrefix(r.URL.Path, "/live/"); ok {
-		l.serveLive(w, r, rest)
-		return
-	}
+	// The files of local folders, Polyfin's own and the playouts', under
+	// the server's fileKey, are read by Polyfin itself as well, which has
+	// no credential to give (see docs/playback.md).
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/file/"); ok {
 		l.serveFile(w, r, rest)
 		return
@@ -391,6 +398,18 @@ func (l *loopback) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/playout/"); ok {
 		l.servePlayout(w, r, rest)
+		return
+	}
+	// The sources and the live channels are read by FFmpeg and ffprobe
+	// alone, whose command lines, which any user of the host may read,
+	// name their keys: they answer the requests that carry the credential
+	// given in their environment, and so no address of a .strm file that
+	// Polyfin itself reads.
+	if !l.allowed(w, r) {
+		return
+	}
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/live/"); ok {
+		l.serveLive(w, r, rest)
 		return
 	}
 	l.mu.Lock()
@@ -494,5 +513,6 @@ func (l *loopback) servePlayout(w http.ResponseWriter, r *http.Request, rest str
 }
 
 func (l *loopback) Close() error {
+	l.release()
 	return l.server.Close()
 }

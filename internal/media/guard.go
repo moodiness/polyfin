@@ -1,6 +1,7 @@
 package media
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -9,6 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -105,6 +108,40 @@ func Environ(address string) []string {
 	if proxy == nil {
 		return nil
 	}
+	return environ(proxy, nil)
+}
+
+// EnvironOf is the environment of FFmpeg or ffprobe run with args, their
+// inputs following -i: Environ's for the first input on a guarded server,
+// nil when none is. The hosts of their other http and https inputs join
+// no_proxy, so that FFmpeg reads them directly, as before, rather than
+// asking that server, which relays its own addresses only.
+func EnvironOf(args []string) []string {
+	var proxy *url.URL
+	var direct []string
+	for i := 1; i < len(args); i++ {
+		if args[i-1] != "-i" {
+			continue
+		}
+		if found := Proxy(args[i]); found != nil {
+			proxy = cmp.Or(proxy, found)
+			continue
+		}
+		if u, err := url.Parse(args[i]); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" &&
+			!strings.HasPrefix(args[i], loopback) {
+			direct = append(direct, u.Hostname())
+		}
+	}
+	if proxy == nil {
+		return nil
+	}
+	return environ(proxy, direct)
+}
+
+// environ is Polyfin's environment with http_proxy naming proxy, and
+// no_proxy short of its entries for the loopback interface (see
+// withoutLoopback), with the hosts direct added.
+func environ(proxy *url.URL, direct []string) []string {
 	var environ []string
 	for _, variable := range os.Environ() {
 		// Windows' names are of any case.
@@ -117,6 +154,18 @@ func Environ(address string) []string {
 			}
 		default:
 			environ = append(environ, variable)
+		}
+	}
+	if len(direct) > 0 {
+		// FFmpeg reads no_proxy in lower case, Windows in any case.
+		i := slices.IndexFunc(environ, func(variable string) bool {
+			name, _, _ := strings.Cut(variable, "=")
+			return name == "no_proxy" || runtime.GOOS == "windows" && strings.EqualFold(name, "no_proxy")
+		})
+		if i < 0 {
+			environ = append(environ, "no_proxy="+strings.Join(direct, ","))
+		} else {
+			environ[i] += "," + strings.Join(direct, ",")
 		}
 	}
 	return append(environ, "http_proxy="+proxy.String())

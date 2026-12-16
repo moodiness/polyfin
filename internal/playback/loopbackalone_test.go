@@ -22,6 +22,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/source"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -511,7 +512,8 @@ func TestTheLoopbackInterfaceAnswersForItsOwnAddressesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: own.Host})}
+	// The proxy as FFmpeg is given it, with the credential.
+	transport := &http.Transport{Proxy: http.ProxyURL(media.Proxy(target))}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport}
 	get := func(address string) (int, []byte) {

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/process"
 )
 
@@ -116,6 +117,7 @@ func (m *Manager) Progressive(ctx context.Context, key Key, open Opener, start t
 		}
 	}
 	cmd := exec.CommandContext(ctx, m.ffmpegPath(), remux.progressiveArgs(start)...)
+	cmd.Env = media.EnvironOf(cmd.Args)
 	cmd.WaitDelay = 5 * time.Second
 	stderr := &tail{limit: 4096}
 	cmd.Stderr = stderr

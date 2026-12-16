@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/process"
 )
 
@@ -155,6 +156,7 @@ func (m *Manager) copyLive(ctx context.Context, key Key, open Opener, path strin
 	}
 	defer release()
 	cmd := exec.CommandContext(ctx, m.ffmpegPath(), remux.recordArgs(path)...)
+	cmd.Env = media.EnvironOf(cmd.Args)
 	interrupt, err := process.Interruptible(cmd)
 	if err != nil {
 		return err

@@ -860,6 +860,7 @@ func copyPictures(ctx context.Context, ffmpeg, dir string, in media.Input, strea
 		args = append(args, "-map", "0:"+strconv.Itoa(zeroAt), "-c", "copy", "-f", "null", "-")
 	}
 	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	cmd.Env = media.Environ(in.Path)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

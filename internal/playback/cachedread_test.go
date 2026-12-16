@@ -40,7 +40,7 @@ func TestReadCachedReadsOnlyWhatTheCacheHolds(t *testing.T) {
 			t.Fatal(err)
 		}
 		request.Header.Set("Range", ranges)
-		response, err := http.DefaultClient.Do(request)
+		response, err := http.DefaultClient.Do(credentialed(request))
 		if err != nil {
 			t.Fatal(err)
 		}

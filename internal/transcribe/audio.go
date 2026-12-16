@@ -81,6 +81,7 @@ func Extract(ctx context.Context, ffmpeg, input string, options []string, index 
 		"-af", "aresample=async=1:first_pts=0",
 		"-ac", "1", "-ar", strconv.Itoa(SampleRate), "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1")
 	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	cmd.Env = media.Environ(input)
 	cmd.WaitDelay = 5 * time.Second
 	// The samples follow the room left for the WAV header.
 	var file, stderr bytes.Buffer

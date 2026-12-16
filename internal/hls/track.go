@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/process"
 )
 
@@ -256,6 +257,7 @@ func (t *track) start(n int) {
 // run runs FFmpeg for a job and files the audio it writes into segments.
 func (t *track) run(ctx context.Context, j *trackJob) {
 	cmd := exec.CommandContext(ctx, t.m.ffmpegPath(), t.remux.trackArgs(j.start)...)
+	cmd.Env = media.EnvironOf(cmd.Args)
 	cmd.WaitDelay = 5 * time.Second
 	stderr := &tail{limit: 4096}
 	cmd.Stderr = stderr

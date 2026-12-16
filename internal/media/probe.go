@@ -414,6 +414,7 @@ func (p Prober) run(ctx context.Context, in Input, reconnect bool, options ...st
 		args = append(args, "-reconnect", "1", "-reconnect_streamed", "1")
 	}
 	command := exec.CommandContext(ctx, p.Path, append(args, "-i", url)...)
+	command.Env = Environ(url)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	if err := command.Run(); err != nil {

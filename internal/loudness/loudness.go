@@ -136,6 +136,7 @@ func (m *Meter) Measure(ctx context.Context, address string, options ...string) 
 	args := append([]string{"-nostdin", "-hide_banner", "-nostats", "-loglevel", "info"}, options...)
 	args = append(args, "-i", address, "-map", "0:a:0", "-af", "ebur128=framelog=quiet", "-f", "null", "-")
 	cmd := exec.CommandContext(ctx, m.ffmpeg, args...)
+	cmd.Env = media.Environ(address)
 	log := &tail{}
 	cmd.Stderr = log
 	if err := cmd.Start(); err != nil {

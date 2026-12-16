@@ -110,6 +110,7 @@ func (s *Service) decodeFile(ctx context.Context, version library.Version, analy
 	pick := "fps=fps=1000/" + strconv.FormatInt(interval.Milliseconds(), 10) + ":start_time=0:eof_action=pass"
 	args = append(args, outputArgs("0:"+strconv.Itoa(stream.Index), pick, filters)...)
 	cmd := exec.CommandContext(ctx, s.FFmpeg, args...)
+	cmd.Env = media.Environ(version.URL)
 	stderr := &bytes.Buffer{}
 	cmd.Stderr = &limitedBuffer{b: stderr, limit: 4 << 10}
 	stdout, err := cmd.StdoutPipe()

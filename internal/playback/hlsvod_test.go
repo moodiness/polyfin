@@ -96,7 +96,7 @@ func TestFinishedPlaylistsNameEveryFileThroughPolyfin(t *testing.T) {
 				request.Header.Set("Range", asked)
 			}
 			var err error
-			if response, err = client.Do(request); err != nil {
+			if response, err = client.Do(credentialed(request)); err != nil {
 				t.Fatal(err)
 			}
 		} else {
