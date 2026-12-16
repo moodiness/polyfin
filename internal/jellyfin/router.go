@@ -207,6 +207,11 @@ func isIdentifier(segment string) bool {
 		// An Xtream sign-in's user name or password, as the API's short
 		// addresses (/{user}/{password}/{n}, /timeshift/...) hold them.
 		return true
+	case accounts.WellFormedAppLinkToken(segment):
+		// A link's token, one shape for invites, share links and IPTV and
+		// Stremio app links, as their addresses hold it: requested under
+		// /jellyfin, they reach this router, which serves none of them.
+		return true
 	case strings.Trim(segment, "0123456789") == "":
 		return true
 	case len(segment) == 32:
