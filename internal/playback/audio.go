@@ -63,8 +63,10 @@ type AudioDecision struct {
 
 // AudioTarget is what a track is converted to: Codec is Jellyfin's codec
 // name (aac, mp3, opus, flac, wav…), Bitrate in bits per second (zero for
-// lossless codecs), SampleRate and Channels zero to keep the source's.
-// Filter is the downmix to stereo, empty for FFmpeg's own.
+// lossless codecs), SampleRate zero to keep the source's. Channels is the
+// most it keeps, a source with fewer keeping its own, as in Jellyfin;
+// zero keeps the source's. Filter is the downmix to stereo, empty for
+// FFmpeg's own.
 type AudioTarget struct {
 	Codec      string
 	Bitrate    int64

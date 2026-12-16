@@ -1,8 +1,11 @@
 package hls
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -152,8 +155,48 @@ func TestAudioConversionsTakeTheirDownmix(t *testing.T) {
 	if !slices.Equal(args[len(args)-4:], []string{"-ac", "2", "-af", filter}) {
 		t.Errorf("arguments: %q", args)
 	}
-	if args := (Audio{Encoder: "libmp3lame", Channels: 2}).args(); slices.Contains(args, "-af") {
-		t.Errorf("a filter without a downmix: %q", args)
+}
+
+// A track converted to at most a number of channels keeps fewer as they
+// are, as Jellyfin keeps them: a stereo song whose addon tells no channels
+// stays stereo for an app taking 5.1, and a 5.1 track is still mixed down
+// for an app taking stereo.
+func TestConvertedTracksAreNeverMixedUp(t *testing.T) {
+	t.Parallel()
+	ffmpeg, ffprobe := tools(t)
+	m, err := NewManager(ffmpeg, t.TempDir(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	for _, test := range []struct {
+		layout       string
+		most, want   int
+		wantedLayout string
+	}{
+		{"stereo", 6, 2, "stereo"},
+		{"stereo", 2, 2, "stereo"},
+		{"5.1", 2, 2, "stereo"},
+		{"5.1", 6, 6, "5.1"},
+		{"7.1", 6, 6, "5.1"},
+	} {
+		source := filepath.Join(t.TempDir(), "source.flac")
+		if out, err := exec.Command(ffmpeg, "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+			"-af", "aformat=channel_layouts="+test.layout, "-c:a", "flac", source).CombinedOutput(); err != nil {
+			t.Fatalf("source: %v %s", err, out)
+		}
+		var converted bytes.Buffer
+		if err := m.Convert(t.Context(), "", Audio{Input: source, Encoder: "aac", Bitrate: 384_000, Channels: test.most}, "adts", 0, &converted); err != nil {
+			t.Fatal(err)
+		}
+		output := filepath.Join(t.TempDir(), "converted.aac")
+		if err := os.WriteFile(output, converted.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(ffprobe, "-v", "error", "-show_entries", "stream=channels,channel_layout", "-of", "csv=p=0", output).Output()
+		if got := strings.TrimSpace(string(out)); err != nil || got != strconv.Itoa(test.want)+","+test.wantedLayout {
+			t.Errorf("%s converted to at most %d channels: %q, %v; want %d, %s", test.layout, test.most, got, err, test.want, test.wantedLayout)
+		}
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -50,9 +51,9 @@ func AudioPlan(duration time.Duration) Plan {
 
 // Audio is what a track is converted to: the FFmpeg encoder (aac,
 // libmp3lame, libopus, flac, pcm_s16le…), its bitrate (zero for lossless
-// codecs), sample rate and channels, zero keeping the source's, and the
-// filter graph it goes through, such as a downmix to stereo, empty for
-// none.
+// codecs), sample rate, zero keeping the source's, the most channels it
+// keeps (see atMost), zero keeping the source's, and the filter graph it
+// goes through, such as a downmix to stereo, empty for none.
 type Audio struct {
 	// Input is the URL FFmpeg reads the track from, with InputOptions
 	// before it, such as those of the HLS demuxer.
@@ -74,13 +75,31 @@ func (a Audio) args() []string {
 	if a.SampleRate > 0 {
 		args = append(args, "-ar", strconv.Itoa(a.SampleRate))
 	}
-	if a.Channels > 0 {
-		args = append(args, "-ac", strconv.Itoa(a.Channels))
-	}
-	if a.Filter != "" {
-		args = append(args, "-af", a.Filter)
+	switch {
+	case a.Filter != "":
+		args = append(args, "-ac", strconv.Itoa(a.Channels), "-af", a.Filter)
+	case a.Channels > 0:
+		args = append(args, "-af", atMost(a.Channels))
 	}
 	return args
+}
+
+// channelLayouts are FFmpeg's channel layouts by their number of
+// channels, those FFmpeg 4 already names.
+var channelLayouts = [...]string{1: "mono", 2: "stereo", 3: "2.1|3.0|3.0(back)", 4: "3.1|4.0|quad|quad(side)",
+	5: "4.1|5.0|5.0(side)", 6: "5.1|5.1(side)|6.0|6.0(front)|hexagonal", 7: "6.1|6.1(back)|6.1(front)|7.0|7.0(front)",
+	8: "7.1|7.1(wide)|7.1(wide-side)|octagonal"}
+
+// atMost is the filter keeping audio of up to channels as it is and
+// mixing more down to channels, with FFmpeg's own downmix, as Jellyfin
+// never converts audio to more channels than its source's: FFmpeg picks
+// the layout of the list closest to the source's. A track whose channels
+// are not known, as its addon gives none, would be mixed up by -ac, a
+// stereo song to 5.1 silent but for its front, its bitrate shared over
+// six channels.
+func atMost(channels int) string {
+	channels = min(channels, len(channelLayouts)-1)
+	return "aformat=channel_layouts=" + strings.Join(channelLayouts[1:channels+1], "|")
 }
 
 // Convert streams a track converted to format, an FFmpeg muxer (mp3, adts,
