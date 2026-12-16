@@ -2088,15 +2088,18 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 		processingError(w, http.StatusNotFound)
 		return
 	}
+	// The caller must still see the title, files kept for them included:
+	// a list is kept for hours, past a change of what they may see, as a
+	// parental limit or a library taken away.
+	title, err := h.title(r.Context(), user, item)
+	if err != nil {
+		processingError(w, http.StatusNotFound)
+		return
+	}
 	titles, ok := h.keptSubtitles(user, item)
 	if !ok {
 		// Not described for the caller since the server started: describe
 		// the item again for them.
-		title, err := h.title(r.Context(), user, item)
-		if err != nil {
-			processingError(w, http.StatusNotFound)
-			return
-		}
 		p, _ := h.playable(r.Context(), user, title)
 		titles = p.subtitles
 	}

@@ -54,6 +54,30 @@ func TestSubtitleFilesAnswerTheSameWithoutCredentialsOnceTheTitleWasOpened(t *te
 	}
 }
 
+// A subtitle file kept for a member, as their play keeps it, is served to
+// them no more once they may not see its title: the list stands for hours,
+// but what the member sees is asked again of each request.
+func TestKeptSubtitleFilesAreRefusedOnceTheTitleIsHidden(t *testing.T) {
+	t.Parallel()
+	p := playing(t)
+	movie, _ := accounts.ParseID(p.movie)
+	file := "/Videos/" + p.movie + "/" + p.movie + "/Subtitles/0/Stream.srt"
+	p.playbackInfo(t, "tv", p.token, p.movie, nil)
+	if got := askSigned(t, p.testServer, file, "ApiKey", p.token); got.status != http.StatusOK || !strings.Contains(got.body, "Bonjour") {
+		t.Fatalf("the member's file while they see the title: %d %q", got.status, got.body)
+	}
+	p.limit(t, p.user, func(c *accounts.UserChanges) { c.BlockedGenres = &[]string{"drama"} })
+	if status := p.get(t, "/Items/"+p.movie, p.token, nil); status != http.StatusNotFound {
+		t.Fatalf("the member opening the title they may not see: %d", status)
+	}
+	if _, kept := p.handler.keptSubtitles(p.user, movie); !kept {
+		t.Fatal("the files kept for the member were forgotten")
+	}
+	if got := askSigned(t, p.testServer, file, "ApiKey", p.token); got.status != http.StatusNotFound || strings.Contains(got.body, "Bonjour") {
+		t.Errorf("the member's kept file once they may not see the title: %d %q", got.status, got.body)
+	}
+}
+
 // The address PlaybackInfo gives for a subtitle file names the device that
 // asked. A player that follows it gets the file, an addon's as one a
 // member added: as it is, with the format swapped as jellyfin-web does to
