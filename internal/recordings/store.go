@@ -142,6 +142,9 @@ type SeriesTimer struct {
 	Options
 	SeriesOptions
 	Created time.Time
+	// Rated tells that the programme's Rating and Genres are known: a
+	// series timer made before they were kept has neither.
+	Rated bool
 }
 
 // SeriesOptions are what a series timer records, Jellyfin's fields.
@@ -194,14 +197,20 @@ func scanTimer(row pgx.Row) (Timer, error) {
 }
 
 const seriesColumns = "id, user_id, channel_id, program_id, name, overview, start_at, end_at, record_any_channel, record_any_time, " +
-	"record_new_only, skip_episodes_in_library, days, keep_up_to, keep_until, priority, pre_padding, post_padding, created_at"
+	"record_new_only, skip_episodes_in_library, days, keep_up_to, keep_until, priority, pre_padding, post_padding, created_at, rating, genres"
 
 func scanSeries(row pgx.Row) (SeriesTimer, error) {
 	var s SeriesTimer
+	var rating *string
+	var genres []string
 	err := row.Scan(&s.ID, &s.User, &s.Channel, &s.Program, &s.Name, &s.Overview, &s.Start, &s.End, &s.RecordAnyChannel, &s.RecordAnyTime,
-		&s.RecordNewOnly, &s.SkipEpisodesInLibrary, &s.Days, &s.KeepUpTo, &s.KeepUntil, &s.Priority, &s.PrePadding, &s.PostPadding, &s.Created)
+		&s.RecordNewOnly, &s.SkipEpisodesInLibrary, &s.Days, &s.KeepUpTo, &s.KeepUntil, &s.Priority, &s.PrePadding, &s.PostPadding, &s.Created,
+		&rating, &genres)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound
+	}
+	if rating != nil {
+		s.Rating, s.Genres, s.Rated = *rating, genres, true
 	}
 	return s, err
 }
@@ -371,10 +380,11 @@ func (s *Service) CreateSeriesTimer(ctx context.Context, user accounts.ID, p Pro
 		var err error
 		st, err = scanSeries(tx.QueryRow(ctx, `INSERT INTO live_series_timers (user_id, channel_id, program_id, name, overview, start_at, end_at,
 				record_any_channel, record_any_time, record_new_only, skip_episodes_in_library, days, keep_up_to, keep_until, priority,
-				pre_padding, post_padding)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING `+seriesColumns,
+				pre_padding, post_padding, rating, genres)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING `+seriesColumns,
 			user, p.Channel, p.Program, p.Name, p.Overview, p.Start, p.End, so.RecordAnyChannel, so.RecordAnyTime, so.RecordNewOnly,
-			so.SkipEpisodesInLibrary, nonNil(so.Days), so.KeepUpTo, o.KeepUntil, o.Priority, o.PrePadding, o.PostPadding))
+			so.SkipEpisodesInLibrary, nonNil(so.Days), so.KeepUpTo, o.KeepUntil, o.Priority, o.PrePadding, o.PostPadding,
+			p.Rating, nonNil(p.Genres)))
 		if err != nil {
 			return err
 		}

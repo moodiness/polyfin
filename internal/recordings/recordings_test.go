@@ -923,6 +923,42 @@ func TestTimersTakenByAnotherUsersSeriesTimerAreToldWithEitherUser(t *testing.T)
 	}
 }
 
+// A series timer keeps the rating and the genres of the programme it was
+// made from, which parental control and blocked genres judge it by; an
+// unrated programme's are kept too, known as none. One made before they
+// were kept tells that they are not known.
+func TestSeriesTimersKeepTheirProgrammesRating(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Minute)
+	x := id(t, channelX)
+	rated := ProgrammeOf(program(t, "01000000000000000000000000000000", "The Show", x, now.Add(time.Hour)))
+	rated.Rating, rated.Genres = "TV-MA", []string{"News"}
+	unrated := ProgrammeOf(program(t, "02000000000000000000000000000000", "Another", x, now.Add(2*time.Hour)))
+	unrated.Rating, unrated.Genres = "", nil
+	var made []SeriesTimer
+	for _, p := range []Programme{rated, unrated} {
+		st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, p, Options{KeepUntil: KeepUntil[0]}, SeriesOptions{RecordAnyTime: true}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made = append(made, st)
+	}
+	if got, err := f.service.SeriesTimer(ctx, made[0].ID); err != nil || !got.Rated || got.Rating != "TV-MA" || !slices.Equal(got.Genres, []string{"News"}) {
+		t.Errorf("the rated programme's series timer: %+v %v", got, err)
+	}
+	if got, err := f.service.SeriesTimer(ctx, made[1].ID); err != nil || !got.Rated || got.Rating != "" || len(got.Genres) != 0 {
+		t.Errorf("the unrated programme's series timer: %+v %v", got, err)
+	}
+	if _, err := f.service.db.Exec(ctx, "UPDATE live_series_timers SET rating = NULL, genres = NULL WHERE id = $1", made[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.service.SeriesTimer(ctx, made[0].ID); err != nil || got.Rated || got.Rating != "" || got.Genres != nil {
+		t.Errorf("a series timer made before ratings were kept: %+v %v", got, err)
+	}
+}
+
 // A series timer takes the timers of its title its maker sees alone:
 // another user's they do not see stays theirs, and cancelling the series
 // timer does not cancel it.
