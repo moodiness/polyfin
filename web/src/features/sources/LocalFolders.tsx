@@ -74,6 +74,7 @@ import {
   useToast,
 } from '@/ui'
 import { folderFailure, invalidateScope, replaceCachedAddon } from './model'
+import { rcloneAddress, rcloneInClear, rcloneParts } from './rcloneAddress'
 import { AddActions } from './addActions'
 import { Group } from './parts'
 import TitleSearch from './TitleSearch'
@@ -144,7 +145,7 @@ function shareOf(path: string): FolderShare {
   if (address.startsWith('http://') || address.startsWith('https://')) return 'webdav'
   if (address.startsWith('s3://')) return 's3'
   if (address.startsWith('sftp://')) return 'sftp'
-  if (address.startsWith('rclone://')) return 'rclone'
+  if (address.startsWith('rclone://') || address.startsWith('rclones://')) return 'rclone'
   return ''
 }
 
@@ -171,29 +172,6 @@ const isRemote = (share: FolderShare | null): share is RemoteShare =>
 
 /** How often a kind of remote share is listed again when the form leaves it empty. */
 const defaultPollMinutes: Record<RemoteShare, number> = { s3: 30, sftp: 2, rclone: 2 }
-
-/**
- * An rclone folder's address, rclone://host:port/path, as its form shows it: the address of the
- * rclone instance, reached over http://, and the path in the remote.
- */
-function rcloneParts(path: string): { instance: string; folder: string } {
-  const rest = path.trim().replace(/^rclone:\/\//i, '')
-  const slash = rest.indexOf('/')
-  const host = slash < 0 ? rest : rest.slice(0, slash)
-  return {
-    instance: host === '' ? '' : `http://${host}`,
-    folder: slash < 0 ? '' : rest.slice(slash),
-  }
-}
-
-/** The address of an rclone folder, from the rclone instance's address and the path in the remote. */
-function rcloneAddress(instance: string, folder: string): string {
-  const host = instance
-    .trim()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
-    .replace(/\/.*$/, '')
-  return `rclone://${host}/${folder.trim().replace(/^\/+/, '')}`
-}
 
 /**
  * Where a folder's stored secrets go, its password, private key and passphrase: its kind of share
@@ -642,24 +620,31 @@ function S3Endpoint({ draft, onDraft }: DraftProps) {
   )
 }
 
-/** The address of the rclone instance an rclone folder is read through, and the path in its remote. */
+/**
+ * The address of the rclone instance an rclone folder is read through, and the path in its remote.
+ * An instance reached over http:// outside the local network gets a warning: rclone's user and
+ * password would cross other networks unencrypted.
+ */
 function RcloneInstance({ draft, onDraft, moved }: DraftProps & { moved?: boolean }) {
   const { t } = useI18n()
   const text = t.localFolders
   return (
     <>
       <Field label={text.rcloneInstance} help={text.rcloneInstanceHint}>
-        <TextInput
-          type="url"
-          inputMode="url"
-          value={draft.rcloneInstance}
-          onValue={(rcloneInstance) => onDraft({ ...draft, rcloneInstance })}
-          placeholder="http://rclone:5572"
-          autoComplete="off"
-          spellCheck={false}
-          required
-          mono
-        />
+        <div className="flex flex-col gap-3">
+          <TextInput
+            type="url"
+            inputMode="url"
+            value={draft.rcloneInstance}
+            onValue={(rcloneInstance) => onDraft({ ...draft, rcloneInstance })}
+            placeholder="http://rclone:5572"
+            autoComplete="off"
+            spellCheck={false}
+            required
+            mono
+          />
+          {rcloneInClear(draft.rcloneInstance) && <Notice tone="warn">{text.rcloneInClear}</Notice>}
+        </div>
       </Field>
       <Field label={text.rcloneFolder} help={moved ? text.movedShareHint : text.rcloneFolderHint}>
         <TextInput

@@ -27,8 +27,9 @@ import (
 // S3 bucket, s3://bucket[/prefix], reached at an endpoint of its own, an
 // SFTP folder, sftp://host[:port]/path, or an rclone remote,
 // rclone://host[:port]/path, the address of an rclone instance serving its
-// remote control interface and the path in the remote it reads. A folder
-// whose address is a path in the container is no share.
+// remote control interface and the path in the remote it reads, or
+// rclones://host[:port]/path for an instance answering over HTTPS. A
+// folder whose address is a path in the container is no share.
 const (
 	ShareSMB    = "smb"
 	ShareWebDAV = "webdav"
@@ -52,7 +53,7 @@ const (
 
 var (
 	ErrInvalidAddress = errors.New("a share's address is smb://host/share/path, http(s)://host/path, s3://bucket/prefix, sftp://host/path " +
-		"or rclone://host:port/path, without a user or password in it")
+		"or rclone(s)://host:port/path, without a user or password in it")
 	ErrInvalidUser = errors.New("share users are at most 256 printable characters, passwords at most 1024")
 	// ErrInvalidEndpoint reports an S3 bucket without an endpoint, an
 	// http(s) address with a host and no user, query or fragment, or a
@@ -115,7 +116,7 @@ func shareKind(address string) string {
 		return ShareS3
 	case "sftp":
 		return ShareSFTP
-	case "rclone":
+	case "rclone", "rclones":
 		return ShareRclone
 	}
 	return ""
@@ -384,7 +385,8 @@ type hostKeys struct {
 
 // newRemote returns the reader of a share; it connects when first used.
 // logger logs what no request's handler or scan stands above to log (see
-// smbShare.panicked).
+// smbShare.panicked), and an rclone instance reached in clear outside the
+// local network (see rcloneShare.inClear).
 func newRemote(access shareAccess, keys hostKeys, logger *slog.Logger) (remote, error) {
 	u, err := url.Parse(access.address)
 	if err != nil {
@@ -398,7 +400,12 @@ func newRemote(access shareAccess, keys hostKeys, logger *slog.Logger) (remote, 
 	case ShareSFTP:
 		return newSFTP(u, access, keys, logger)
 	case ShareRclone:
-		return newRclone(u, access), nil
+		share := newRclone(u, access)
+		if share.inClear() {
+			logger.Warn("An rclone folder's instance is reached over plain HTTP outside the local network: rclone's user and "+
+				"password, and the files read, go unencrypted. Give it an https:// address", "instance", u.Host)
+		}
+		return share, nil
 	}
 	return newWebDAV(u, access.user, access.password), nil
 }

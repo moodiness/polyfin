@@ -353,7 +353,9 @@ const sources: typeof en = {
     hostKeyAccepted: 'Der neue Hostschlüssel wurde akzeptiert. Polyfin scannt den Ordner erneut.',
     rcloneInstance: 'rclone-Adresse',
     rcloneInstanceHint:
-      'Wo rclone rcd --rc-serve antwortet, erreichbar über http://, etwa http://rclone:5572 für einen Container neben Polyfin.',
+      'Wo rclone rcd --rc-serve antwortet, über http:// oder https://, etwa http://rclone:5572 für einen Container neben Polyfin.',
+    rcloneInClear:
+      'Diese Instanz liegt außerhalb des lokalen Netzwerks: Über http:// gehen Benutzer und Passwort von rclone sowie die gelesenen Dateien unverschlüsselt durch die Netzwerke dazwischen. Nimm lieber https://, mit einem Zertifikat für rclone (--rc-cert).',
     rcloneRemote: 'Remote',
     rcloneRemoteHint: 'Eines der Remotes aus der Konfiguration von rclone.',
     listRemotes: 'Remotes auflisten',

@@ -13,29 +13,20 @@ import (
 	"github.com/moodiness/polyfin/internal/i18n"
 )
 
-// localSuffixes end the names of the local network, which its own resolver
-// answers, and localhost's: no site on the internet points them anywhere.
-var localSuffixes = []string{".local", ".lan", ".home.arpa", ".internal", ".localhost"}
-
 // answered reports whether host, a request's Host, names the server: an IP
-// address, localhost, a name of the local network, of one label or under
-// localSuffixes, or one of names, where "*." stands for every name under
-// the rest. Any other name may be a site's own, pointed at the server's
+// address, a name of the local network (see forwarded.LocalName), or one
+// of names, where "*." stands for every name under the rest. Any other
+// name may be a site's own, pointed at the server's
 // address after its page opened, DNS rebinding: its page would count as
 // the server's, and read the answers of its users' browsers. A request
 // without Host names nothing.
 func answered(host string, names []string) bool {
 	host = hostOnly(host)
-	if host == "" || host == "localhost" || !strings.Contains(host, ".") {
+	if host == "" || forwarded.LocalName(host) {
 		return true
 	}
 	if _, err := netip.ParseAddr(host); err == nil {
 		return true
-	}
-	for _, suffix := range localSuffixes {
-		if strings.HasSuffix(host, suffix) {
-			return true
-		}
 	}
 	for _, name := range names {
 		if rest, wildcard := strings.CutPrefix(name, "*."); wildcard {
