@@ -1969,6 +1969,21 @@ func (s *Service) resolveTrack(ctx context.Context, entry installed, r record, r
 	})
 }
 
+// KeepLength keeps the length of a track or an audiobook whose addon gives
+// none, as its stream's analysis found it when it was played, so that
+// listings, details and music apps show it from then on: a listing that
+// gives none keeps it (see completeMusic). A length the addon gave, or one
+// kept before, is never replaced.
+func (s *Service) KeepLength(ctx context.Context, id accounts.ID, length time.Duration) error {
+	if length <= 0 {
+		return nil
+	}
+	_, err := s.db.Exec(ctx, `UPDATE items SET data = jsonb_set(data, '{music,duration}', to_jsonb($2::float8)), updated_at = now()
+		WHERE id = $1 AND kind IN ('track', 'audiobook') AND data ? 'music'
+			AND coalesce((data->'music'->>'duration')::float8, 0) = 0`, id, length.Seconds())
+	return err
+}
+
 // StreamError reports a track whose addon gave no stream: it could not be
 // reached, or its answer was no stream.
 type StreamError struct {
