@@ -351,6 +351,9 @@ type Handler struct {
 	// chosen is each device's choice for each title it played (see
 	// choseVersion).
 	chosen *cache.Cache[chosenKey, accounts.ID]
+	// trackConversions are what each device is sent of the tracks it
+	// plays converted (see sendsTrack).
+	trackConversions *cache.Cache[chosenKey, TrackConversion]
 	// titles are the play sessions devices reported for the title they
 	// play (see leftplayback.go).
 	titles *titleSessions
@@ -422,6 +425,7 @@ func New(options Options) *Handler {
 		served:           newServedPlays(),
 		torrents:         newTorrentPlays(),
 		chosen:           newChosenVersions(),
+		trackConversions: newTrackConversions(),
 		titles:           newTitleSessions(),
 		decisions:        newPlayDecisions(),
 		subsonic:         newSubsonicPlays(),

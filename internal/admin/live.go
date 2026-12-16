@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -138,7 +139,8 @@ type liveDeviceJSON struct {
 
 type liveItemJSON struct {
 	ID string `json:"id"`
-	// Kind is movie, episode, channel or recording.
+	// Kind is movie, episode, channel, recording, track or audiobook,
+	// among others.
 	Kind       string `json:"kind"`
 	Name       string `json:"name"`
 	SeriesName string `json:"seriesName"`
@@ -146,8 +148,12 @@ type liveItemJSON struct {
 	Episode    int    `json:"episode"`
 	Year       int    `json:"year"`
 	Runtime    int64  `json:"runtime"`
+	// Artist and Album are a track's artists, or an audiobook's authors,
+	// and its album or book; empty for other titles.
+	Artist string `json:"artist"`
+	Album  string `json:"album"`
 	// PosterID is the item whose Primary image is the poster: the series
-	// of an episode.
+	// of an episode, the album of a track with no artwork of its own.
 	PosterID string `json:"posterId"`
 	// Linked is true when the item's page opens in the web player for the
 	// user reading: the web player is served and the user reaches the
@@ -156,13 +162,18 @@ type liveItemJSON struct {
 }
 
 // streamJSON describes a video: its size, codecs and bitrate in bits per
-// second, any of them 0 or empty when not known.
+// second, any of them 0 or empty when not known. A stream with no video,
+// a track's, also tells its container, as music apps name it (m4a for
+// MP4's), its sample rate in Hz and its bit depth.
 type streamJSON struct {
 	Width      int    `json:"width"`
 	Height     int    `json:"height"`
 	VideoCodec string `json:"videoCodec"`
 	AudioCodec string `json:"audioCodec"`
 	Bitrate    int64  `json:"bitrate"`
+	Container  string `json:"container"`
+	SampleRate int    `json:"sampleRate"`
+	BitDepth   int    `json:"bitDepth"`
 }
 
 type videoConversionJSON struct {
@@ -201,10 +212,14 @@ type videoConversionJSON struct {
 	SteppedDownFrom int   `json:"steppedDownFrom"`
 }
 
+// audioConversionJSON is what the audio is converted to: the codec, as
+// FFmpeg's encoder or Jellyfin names it, its channels and bitrate, and for
+// a track its sample rate, 0 when the source's are kept.
 type audioConversionJSON struct {
-	Codec    string `json:"codec"`
-	Channels int    `json:"channels"`
-	Bitrate  int64  `json:"bitrate"`
+	Codec      string `json:"codec"`
+	Channels   int    `json:"channels"`
+	Bitrate    int64  `json:"bitrate"`
+	SampleRate int    `json:"sampleRate"`
 }
 
 // liveSessions lists the playbacks under way: every one to an
@@ -341,7 +356,12 @@ func newLiveSessionJSON(s jellyfin.LiveSession) liveSessionJSON {
 			result.Delivery = deliveryConversion
 		}
 	}
-	result.Sent = sentStream(result)
+	var container string
+	if track := s.Track; track != nil && result.Video == nil {
+		result.Delivery, container = deliveryConversion, track.Container
+		result.Audio = &audioConversionJSON{Codec: track.Codec, Channels: track.Channels, Bitrate: track.Bitrate, SampleRate: track.SampleRate}
+	}
+	result.Sent = sentStream(result, container)
 	result.Bandwidth, result.Origin = playBandwidth(s)
 	return result
 }
@@ -349,35 +369,65 @@ func newLiveSessionJSON(s jellyfin.LiveSession) liveSessionJSON {
 func newLiveItemJSON(item library.Item) *liveItemJSON {
 	result := &liveItemJSON{ID: item.ID.String(), Kind: string(item.Kind), Name: item.Name, Year: item.ProductionYear,
 		Runtime: int64(item.Runtime.Seconds()), PosterID: item.ID.String()}
-	if item.Kind == library.KindEpisode {
+	switch item.Kind {
+	case library.KindEpisode:
 		result.SeriesName, result.Season, result.Episode = item.SeriesName, item.ParentIndexNumber, item.IndexNumber
 		if item.SeriesID != (accounts.ID{}) {
 			result.PosterID = item.SeriesID.String()
+		}
+	case library.KindTrack, library.KindAudiobook:
+		names := make([]string, len(item.Artists))
+		for i, artist := range item.Artists {
+			names[i] = artist.Name
+		}
+		result.Artist, result.Album = strings.Join(names, ", "), item.Album
+		if item.Images.Primary == "" && item.AlbumPoster != "" && item.AlbumID != (accounts.ID{}) {
+			result.PosterID = item.AlbumID.String()
 		}
 	}
 	return result
 }
 
 // sourceStream describes an analyzed version: its first video and audio
-// tracks.
+// tracks, and for a version with no video, its container and the audio's
+// sample rate and bit depth.
 func sourceStream(analysis media.Analysis) *streamJSON {
 	result := &streamJSON{Bitrate: analysis.Bitrate}
+	var audio media.Stream
 	for _, stream := range analysis.Streams {
 		switch {
 		case stream.Type == "video" && !stream.AttachedPicture && result.VideoCodec == "":
 			result.Width, result.Height, result.VideoCodec = stream.Width, stream.Height, stream.Codec
 		case stream.Type == "audio" && result.AudioCodec == "":
-			result.AudioCodec = stream.Codec
+			result.AudioCodec, audio = stream.Codec, stream
 		}
+	}
+	if result.VideoCodec == "" && result.AudioCodec != "" {
+		result.Container = audioContainer(analysis)
+		result.SampleRate, result.BitDepth = audio.SampleRate, cmp.Or(audio.BitDepth, audio.SampleBits)
+		result.Bitrate = cmp.Or(result.Bitrate, audio.Bitrate)
 	}
 	return result
 }
 
+// audioContainer names the container of a version with no video as music
+// apps name it: m4a for MP4's family, else the first name FFmpeg gives.
+func audioContainer(analysis media.Analysis) string {
+	container := playback.Container(analysis)
+	if strings.Contains(container, "mp4") {
+		return "m4a"
+	}
+	first, _, _ := strings.Cut(container, ",")
+	return first
+}
+
 // sentStream describes what reaches the app: the source, with what is
 // converted replaced. Its bitrate is the converted video's and audio's,
-// or the source's.
-func sentStream(s liveSessionJSON) *streamJSON {
-	if s.Source == nil && s.Video == nil {
+// or the source's; a converted track's is its audio's, in container, with
+// the sample rate it is converted to, 0 when it keeps the source's, and
+// no bit depth, which its codec sets.
+func sentStream(s liveSessionJSON, container string) *streamJSON {
+	if s.Source == nil && s.Video == nil && container == "" {
 		return nil
 	}
 	sent := &streamJSON{}
@@ -393,6 +443,9 @@ func sentStream(s liveSessionJSON) *streamJSON {
 	}
 	if s.Audio != nil {
 		sent.AudioCodec = hls.AudioCodecOf(s.Audio.Codec)
+	}
+	if container != "" {
+		sent.Container, sent.Bitrate, sent.SampleRate, sent.BitDepth = container, s.Audio.Bitrate, s.Audio.SampleRate, 0
 	}
 	return sent
 }
