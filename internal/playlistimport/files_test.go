@@ -53,6 +53,18 @@ func TestCSVFilesAreRead(t *testing.T) {
 		{"a number too long for seconds is milliseconds", []byte("Title,Length\nLong,240000\n"),
 			[]Entry{{Title: "Long", Duration: 240 * time.Second}}},
 		{"rows without a title are left out", []byte("Title,Artist\n,Nobody\nKept,Somebody\n"), []Entry{{Title: "Kept", Artist: "Somebody"}}},
+		{"no header, artists joined by semicolons, quoted or not", []byte("Paper Lanterns,Velmor;Amber Club;Tide Choir;Glass Band;Night Bus,Night Ferry,3:35\n" +
+			"\"Glass Harbour\",\"Velmor;Amber Club\",\"Night Ferry\",\"0:42\"\nSlow Tide,Velmor,Night Ferry,4:00\n"),
+			[]Entry{{Title: "Paper Lanterns", Artist: "Velmor;Amber Club;Tide Choir;Glass Band;Night Bus", Album: "Night Ferry", Duration: 215 * time.Second},
+				{Title: "Glass Harbour", Artist: "Velmor;Amber Club", Album: "Night Ferry", Duration: 42 * time.Second},
+				{Title: "Slow Tide", Artist: "Velmor", Album: "Night Ferry", Duration: 240 * time.Second}}},
+		{"no header, semicolons, artists joined by commas", []byte("Paper Lanterns;Velmor, Amber Club, Tide Choir, Glass Band;Night Ferry;3:35\n" +
+			"Slow Tide;Velmor;Night Ferry;4:00\n"),
+			[]Entry{{Title: "Paper Lanterns", Artist: "Velmor, Amber Club, Tide Choir, Glass Band", Album: "Night Ferry", Duration: 215 * time.Second},
+				{Title: "Slow Tide", Artist: "Velmor", Album: "Night Ferry", Duration: 240 * time.Second}}},
+		{"a header naming the separator", []byte("Track Name,Artist Name(s),Album Name,Track Duration (ms)\n" +
+			"Paper Lanterns,Velmor;Amber Club;Tide Choir;Glass Band;Night Bus,Night Ferry,215000\n"),
+			[]Entry{{Title: "Paper Lanterns", Artist: "Velmor;Amber Club;Tide Choir;Glass Band;Night Bus", Album: "Night Ferry", Duration: 215 * time.Second}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

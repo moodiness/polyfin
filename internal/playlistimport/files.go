@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -100,7 +101,8 @@ var headerNames = map[string]int{
 	"artist": columnArtist, "artists": columnArtist, "creator": columnArtist, "performer": columnArtist, "track artist": columnArtist,
 	"artiste": columnArtist, "kunstler": columnArtist, "interpret": columnArtist, "artista": columnArtist, "interprete": columnArtist,
 	"album": columnAlbum, "release": columnAlbum, "album title": columnAlbum, "albo": columnAlbum,
-	"duration": columnDuration, "length": columnDuration, "time": columnDuration, "duree": columnDuration, "dauer": columnDuration,
+	"duration": columnDuration, "length": columnDuration, "time": columnDuration, "track duration": columnDuration,
+	"song duration": columnDuration, "track length": columnDuration, "song length": columnDuration, "duree": columnDuration, "dauer": columnDuration,
 	"lange": columnDuration, "duracion": columnDuration, "durata": columnDuration, "duracao": columnDuration,
 	"isrc": columnISRC, "track isrc": columnISRC,
 }
@@ -115,20 +117,12 @@ func headerKey(cell string) string {
 // readCSV reads a CSV file of songs: its header, when its first row
 // names a title column, tells its columns, in any order; without one, they
 // are title, artist, album, duration and ISRC. Cells are separated by
-// commas, semicolons or tabs, whichever the first line holds most of,
-// and may be quoted. A duration is in seconds, minutes and seconds
-// (3:25), or milliseconds when its header says so or it is too long to
-// be seconds.
+// commas, semicolons or tabs (see csvComma), and may be quoted. A
+// duration is in seconds, minutes and seconds (3:25), or milliseconds
+// when its header says so or it is too long to be seconds.
 func readCSV(text string) (Listing, error) {
-	firstLine, _, _ := strings.Cut(text, "\n")
-	comma := ','
-	for _, c := range []rune{';', '\t'} {
-		if strings.Count(firstLine, string(c)) > strings.Count(firstLine, string(comma)) {
-			comma = c
-		}
-	}
 	r := csv.NewReader(strings.NewReader(text))
-	r.Comma = comma
+	r.Comma = csvComma(text)
 	r.FieldsPerRecord = -1
 	r.LazyQuotes = true
 	r.ReuseRecord = true
@@ -166,6 +160,85 @@ func readCSV(text string) (Listing, error) {
 		}
 	}
 	return listing, nil
+}
+
+// csvSeparators are the separators of CSV files, the first preferred.
+var csvSeparators = []rune{',', ';', '\t'}
+
+// csvSample is how many rows csvComma reads with each separator.
+const csvSample = 20
+
+// csvComma is the separator of a CSV file's cells, as its first rows
+// tell. Artists joined by semicolons in a file of commas, or by commas
+// in a file of semicolons, may hold more of the other separator than
+// the file's own on a line, so the count alone does not tell it:
+//
+//   - the separator that reads the first row as a header naming the most
+//     columns, two at least;
+//   - else the only one that cuts each of the first rows into as many
+//     cells, more than one;
+//   - else the one the first line holds most of, outside quotes.
+func csvComma(text string) rune {
+	header, named := rune(0), 1
+	var even []rune
+	for _, c := range csvSeparators {
+		r := csv.NewReader(strings.NewReader(text))
+		r.Comma = c
+		r.FieldsPerRecord = -1
+		r.LazyQuotes = true
+		cells, same := 0, true
+		for row := range csvSample {
+			record, err := r.Read()
+			if err != nil {
+				break
+			}
+			if row == 0 {
+				if columns, _, ok := csvHeader(record); ok && namedColumns(columns) > named {
+					header, named = c, namedColumns(columns)
+				}
+				cells = len(record)
+			}
+			same = same && len(record) == cells
+		}
+		if same && cells > 1 {
+			even = append(even, c)
+		}
+	}
+	switch {
+	case header != 0:
+		return header
+	case len(even) == 1:
+		return even[0]
+	}
+	firstLine, _, _ := strings.Cut(text, "\n")
+	counts := make([]int, len(csvSeparators))
+	quoted := false
+	for _, r := range firstLine {
+		if r == '"' {
+			quoted = !quoted
+		}
+		if i := slices.Index(csvSeparators, r); i >= 0 && !quoted {
+			counts[i]++
+		}
+	}
+	best := 0
+	for i := range counts {
+		if counts[i] > counts[best] {
+			best = i
+		}
+	}
+	return csvSeparators[best]
+}
+
+// namedColumns counts the columns a header names.
+func namedColumns(columns [columnCount]int) int {
+	n := 0
+	for _, i := range columns {
+		if i >= 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // csvHeader reads a header row: the column of each field, -1 for those it
