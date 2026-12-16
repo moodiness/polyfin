@@ -251,7 +251,7 @@ func TestSeriesTimersMakeTimersFromTheGuide(t *testing.T) {
 		program(t, "04000000000000000000000000000000", "Another", x, now.Add(2*time.Hour)),
 	}
 	options := Options{KeepUntil: KeepUntil[0], PrePadding: 30}
-	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), options, SeriesOptions{RecordAnyTime: true})
+	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), options, SeriesOptions{RecordAnyTime: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +531,7 @@ func TestSeriesTimersSkipEpisodesRecordedInFull(t *testing.T) {
 	f.guide.programs = []library.Item{first, second,
 		airing("03000000000000000000000000000000", 1, 25*time.Hour), airing("04000000000000000000000000000000", 2, 26*time.Hour)}
 	if _, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), Options{KeepUntil: KeepUntil[0]},
-		SeriesOptions{RecordAnyTime: true, RecordNewOnly: true}); err != nil {
+		SeriesOptions{RecordAnyTime: true, RecordNewOnly: true}, nil); err != nil {
 		t.Fatal(err)
 	}
 	scheduled := func() []string {
@@ -690,7 +690,7 @@ func TestSeriesTimersTellTheTimersTheyMake(t *testing.T) {
 	first := program(t, "01000000000000000000000000000000", "The Show", x, now.Add(time.Hour))
 	f.guide.programs = []library.Item{first}
 	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), Options{KeepUntil: KeepUntil[0]},
-		SeriesOptions{RecordAnyTime: true})
+		SeriesOptions{RecordAnyTime: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -733,7 +733,7 @@ func TestASeriesTimerChangeTellsItsTimersAtOnce(t *testing.T) {
 			program(t, fmt.Sprintf("%02x000000000000000000000000000000", 0x10+i), "The Show", y, now.Add(time.Duration(2+i)*time.Hour)))
 	}
 	options := Options{KeepUntil: KeepUntil[0]}
-	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), options, SeriesOptions{RecordAnyTime: true})
+	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), options, SeriesOptions{RecordAnyTime: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -762,7 +762,7 @@ func TestCancellingATimerTwiceReportsItOnce(t *testing.T) {
 	second := program(t, "02000000000000000000000000000000", "The Show", x, now.Add(25*time.Hour))
 	f.guide.programs = []library.Item{first, second}
 	if _, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), Options{KeepUntil: KeepUntil[0]},
-		SeriesOptions{RecordAnyTime: true}); err != nil {
+		SeriesOptions{RecordAnyTime: true}, nil); err != nil {
 		t.Fatal(err)
 	}
 	timers, err := f.service.Timers(ctx)
@@ -802,7 +802,7 @@ func TestRecordingsThatGoWithTheirUserOrChannelAreTold(t *testing.T) {
 	first := program(t, "01000000000000000000000000000000", "The Show", x, now.Add(time.Hour))
 	alone := program(t, "02000000000000000000000000000000", "Another", y, now.Add(2*time.Hour))
 	f.guide.programs = []library.Item{first, program(t, "03000000000000000000000000000000", "The Show", x, now.Add(25*time.Hour)), alone}
-	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), Options{KeepUntil: KeepUntil[0]}, SeriesOptions{RecordAnyTime: true})
+	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), Options{KeepUntil: KeepUntil[0]}, SeriesOptions{RecordAnyTime: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -888,7 +888,8 @@ func TestTimersTakenByAnotherUsersSeriesTimerAreToldWithEitherUser(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := f.service.CreateSeriesTimer(ctx, recorder.ID, ProgrammeOf(first), options, SeriesOptions{RecordAnyTime: true, RecordAnyChannel: true})
+	st, err := f.service.CreateSeriesTimer(ctx, recorder.ID, ProgrammeOf(first), options, SeriesOptions{RecordAnyTime: true, RecordAnyChannel: true},
+		[]accounts.ID{mine.ID, theirs.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -919,5 +920,51 @@ func TestTimersTakenByAnotherUsersSeriesTimerAreToldWithEitherUser(t *testing.T)
 	}
 	if !slices.Equal(told, []string{"series", "mine"}) {
 		t.Errorf("told: %v", told)
+	}
+}
+
+// A series timer takes the timers of its title its maker sees alone:
+// another user's they do not see stays theirs, and cancelling the series
+// timer does not cancel it.
+func TestSeriesTimersTakeOnlyTheTimersTheirMakerSees(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	other, err := f.store.CreateUser(ctx, accounts.NewUser{Name: "other", Password: "correct horse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Minute)
+	x, y := id(t, channelX), id(t, channelY)
+	first := program(t, "01000000000000000000000000000000", "The Show", x, now.Add(time.Hour))
+	f.guide.programs = []library.Item{first}
+	options := Options{KeepUntil: KeepUntil[0]}
+	seen, err := f.service.CreateTimer(ctx, other.ID, ProgrammeOf(program(t, "02000000000000000000000000000000", "The Show", x, now.Add(25*time.Hour))), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unseen, err := f.service.CreateTimer(ctx, other.ID, ProgrammeOf(program(t, "03000000000000000000000000000000", "the show", y, now.Add(49*time.Hour))), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), options, SeriesOptions{RecordAnyTime: true, RecordAnyChannel: true},
+		[]accounts.ID{seen.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.service.Timer(ctx, seen.ID); err != nil || got.SeriesTimer == nil || *got.SeriesTimer != st.ID || !got.Manual {
+		t.Errorf("a timer its maker sees: %+v %v", got, err)
+	}
+	if got, err := f.service.Timer(ctx, unseen.ID); err != nil || got.SeriesTimer != nil {
+		t.Errorf("a timer its maker does not see: %+v %v", got, err)
+	}
+	if err := f.service.CancelSeriesTimer(ctx, st.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Timer(ctx, seen.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the timer it took, once it is cancelled: %v", err)
+	}
+	if got, err := f.service.Timer(ctx, unseen.ID); err != nil || got.User != other.ID || got.Status != StatusNew {
+		t.Errorf("the timer it did not take, once it is cancelled: %+v %v", got, err)
 	}
 }

@@ -688,9 +688,21 @@ func (h *Handler) createSeriesTimer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	program, err := h.guideProgram(r.Context(), user, body.ProgramId)
+	// The series timer takes only the timers of its title its maker sees.
+	var timers []recordings.Timer
+	if err == nil {
+		timers, err = h.Recordings.Timers(r.Context())
+	}
+	if err == nil {
+		timers, _, err = h.visibleTimers(r.Context(), user, timers)
+	}
 	var st recordings.SeriesTimer
 	if err == nil {
-		st, err = h.Recordings.CreateSeriesTimer(r.Context(), user.ID, recordings.ProgrammeOf(program), options, series)
+		seen := make([]accounts.ID, 0, len(timers))
+		for _, t := range timers {
+			seen = append(seen, t.ID)
+		}
+		st, err = h.Recordings.CreateSeriesTimer(r.Context(), user.ID, recordings.ProgrammeOf(program), options, series, seen)
 	}
 	if err != nil {
 		h.recordingError(w, r, err, func(w http.ResponseWriter) { processingError(w, http.StatusBadRequest) })
