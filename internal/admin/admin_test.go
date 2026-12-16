@@ -131,11 +131,15 @@ var testTransport = http.DefaultTransport.(*http.Transport).Clone()
 type browser struct {
 	api    testAPI
 	client *http.Client
+	// web is the token the browser's web client holds, which the admin
+	// app sends with its requests (see webClientTokenHeader): the one it
+	// handed over last, empty for none.
+	web *string
 }
 
 func (api testAPI) browser() browser {
 	jar, _ := cookiejar.New(nil)
-	return browser{api: api, client: &http.Client{Jar: jar, Transport: testTransport}}
+	return browser{api: api, client: &http.Client{Jar: jar, Transport: testTransport}, web: new(string)}
 }
 
 func (b browser) call(method, path string, body any, header ...string) (int, map[string]any, *http.Response) {
@@ -147,6 +151,9 @@ func (b browser) call(method, path string, body any, header ...string) (int, map
 	}
 	request, _ := http.NewRequestWithContext(b.api.t.Context(), method, b.api.url+"/admin/api"+path, reader)
 	request.Header.Set("Content-Type", "application/json")
+	if *b.web != "" {
+		request.Header.Set(webClientTokenHeader, *b.web)
+	}
 	for i := 0; i+1 < len(header); i += 2 {
 		request.Header.Set(header[i], header[i+1])
 	}

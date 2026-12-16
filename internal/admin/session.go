@@ -90,6 +90,20 @@ func (h *handler) requireSession(next http.HandlerFunc, limited bool) http.Handl
 			h.internalError(w, r, err)
 			return
 		}
+		// A session the web client's sign-in opened stands while the
+		// browser's web client holds a sign-in of the same device, whose
+		// token the admin app sends (see webClientHolds).
+		if session.FromDevice && r.Header.Get(webClientTokenHeader) != "" {
+			held, err := h.webClientHolds(r, session)
+			if err != nil {
+				h.internalError(w, r, err)
+				return
+			}
+			if !held {
+				h.endWebClientSession(w, r, session)
+				return
+			}
+		}
 		if session.Renewed {
 			setCookie(w, r, cookie.Value, session.ExpiresAt)
 		}
@@ -309,8 +323,7 @@ func locksOutCaller(r *http.Request, remote *bool) bool {
 // Connect. A device signed in through the identity provider is not
 // refused for it: the provider asked for its own second step (see
 // providerCallback). A block after wrong passwords refuses nothing here:
-// it is of a client's passwords, and lets through a device the account
-// signed in from before, as this one is.
+// it is of a client's passwords, and this hands a device's sign-in over.
 //
 // A token that is no device's counts as a wrong password does toward the
 // client's failed attempts; the token of someone who may not have a session
@@ -318,10 +331,13 @@ func locksOutCaller(r *http.Request, remote *bool) bool {
 // the activity log, as the admin app tries the token of whoever opens it.
 //
 // The session lasts as long as the device's sign-in: it ends when jellyfin-web
-// signs out, when the device is signed out from Devices, and when the device
-// signs in again, as the same user or another. A browser whose web client
-// signs out, or changes user, so keeps no admin session of the user before,
-// as with Jellyfin, whose dashboard shares jellyfin-web's sign-in.
+// signs out, when the device is signed out from Devices, and when its user
+// signs in on it again. It also lasts only while the browser's web client
+// holds that sign-in (see webClientHolds): a browser whose web client signs
+// out, or changes user, so keeps no admin session of the user before, as
+// with Jellyfin, whose dashboard shares jellyfin-web's sign-in. Another
+// user's sign-in naming the device's identifier ends nothing: an app tells
+// its device itself.
 func (h *handler) signInWithJellyfin(w http.ResponseWriter, r *http.Request) {
 	attempt := h.reserve(w, forwarded.Client(r))
 	if attempt == nil {
@@ -407,8 +423,60 @@ func mediaBrowserParam(header, name string) string {
 	return ""
 }
 
+// webClientTokenHeader carries, on the admin app's requests, the access
+// token the browser's web client holds now (see webClientHolds).
+const webClientTokenHeader = "X-Emby-Token"
+
+// webClientHolds reports whether the browser of a request still holds, in
+// its web client, the sign-in session came from (see signInWithJellyfin):
+// the admin app sends the web client's current token with its requests,
+// which must be a token of the session's device. A web client that signed
+// out sends none; one signed in as another user, another device's.
+func (h *handler) webClientHolds(r *http.Request, session accounts.AdminSession) (bool, error) {
+	token := r.Header.Get(webClientTokenHeader)
+	if token == "" || session.Device == nil {
+		return false, nil
+	}
+	device, _, err := h.Accounts.DeviceByToken(r.Context(), token, forwarded.Client(r))
+	if errors.Is(err, accounts.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return device.ID == *session.Device, nil
+}
+
+// endWebClientSession ends a session whose browser's web client no longer
+// holds the sign-in it came from, and answers as for no session: the admin
+// app then takes the web client's sign-in, if it has one, or shows its own
+// sign-in page.
+func (h *handler) endWebClientSession(w http.ResponseWriter, r *http.Request, session accounts.AdminSession) {
+	if err := h.Accounts.DeleteAdminSession(r.Context(), session.TokenHash); err != nil {
+		h.internalError(w, r, err)
+		return
+	}
+	clearCookie(w)
+	writeError(w, http.StatusUnauthorized, "unauthenticated")
+}
+
+// session tells who is signed in. A session the web client's sign-in
+// opened needs the web client's token here, whatever the other routes
+// were sent: the admin app asks this when it opens, and a web client
+// that signed out sends no token.
 func (h *handler) session(w http.ResponseWriter, r *http.Request) {
 	session := sessionFrom(r.Context())
+	if session.FromDevice {
+		held, err := h.webClientHolds(r, session)
+		if err != nil {
+			h.internalError(w, r, err)
+			return
+		}
+		if !held {
+			h.endWebClientSession(w, r, session)
+			return
+		}
+	}
 	answer := newSessionUser(session.User)
 	answer.FromDevice = session.FromDevice
 	writeJSON(w, http.StatusOK, map[string]sessionUser{"user": answer})

@@ -32,11 +32,15 @@ func (api testAPI) createUser(name string, administrator bool) accounts.User {
 }
 
 // exchange asks for an admin session with a Jellyfin token in the
-// Authorization header, as the admin app sends jellyfin-web's.
+// Authorization header, as the admin app sends jellyfin-web's, which the
+// browser's web client then holds.
 func (b browser) exchange(token string) (int, map[string]any) {
 	b.api.t.Helper()
 	status, body, _ := b.call(http.MethodPost, "/session/jellyfin", nil,
 		"Authorization", `MediaBrowser Client="Jellyfin Web", Device="Browser", DeviceId="browser", Version="12.4.0", Token="`+token+`"`)
+	if status == http.StatusOK {
+		*b.web = token
+	}
 	return status, body
 }
 
@@ -275,31 +279,74 @@ func TestWebClientSignOutEndsTheAdminSessionItOpened(t *testing.T) {
 	}
 }
 
-// A sign-in on the device the admin session came from ends it, whoever
-// signs in: another user, as when the web client changes user without
-// signing out, or the same user, whose former token is replaced.
-func TestASignInOnTheDeviceEndsTheAdminSessionItOpened(t *testing.T) {
+// A sign-in of the user on the device the admin session came from ends it:
+// its former token is replaced. Another user's sign-in naming the same
+// device identifier ends nothing, there or elsewhere: an app tells its
+// device itself.
+func TestASignInOnTheDeviceByItsUserEndsTheAdminSessionItOpened(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 100)
 	root := api.createUser("root", true)
 	alice := api.createUser("alice", false)
-	for _, who := range []accounts.User{alice, root} {
+	b := api.browser()
+	token, _ := api.signInOn(root, "browser")
+	if status, body := b.exchange(token); status != http.StatusOK {
+		t.Fatalf("administrator's token: %d %v", status, body)
+	}
+	other := api.browser()
+	otherToken, _ := api.signInOn(root, "elsewhere")
+	if status, body := other.exchange(otherToken); status != http.StatusOK {
+		t.Fatalf("administrator's token elsewhere: %d %v", status, body)
+	}
+	api.signInOn(alice, "browser")
+	if !b.hasSession() {
+		t.Error("another user's sign-in naming the device ended the administrator's admin session")
+	}
+	again, _ := api.signInOn(root, "browser")
+	*b.web = again
+	if b.hasSession() {
+		t.Error("the administrator signed in on the device again: the admin session of the sign-in before stays")
+	}
+	if !other.hasSession() {
+		t.Error("the administrator signed in on another device: the admin session there ended")
+	}
+}
+
+// The admin app sends the token its browser's web client holds now: a
+// session the web client handed over lasts while that is a token of the
+// session's device. Once the web client holds another user's sign-in, at
+// the admin app's next request, or none, when it asks who is signed in,
+// the session ends, and stays ended.
+func TestAnAdminSessionLastsWhileItsWebClientHoldsItsSignIn(t *testing.T) {
+	t.Parallel()
+	api := newTestAPI(t, 100)
+	root := api.createUser("root", true)
+	alice := api.createUser("alice", false)
+	for _, holds := range []string{"another user's sign-in", "no sign-in"} {
 		b := api.browser()
-		token, _ := api.signInOn(root, "browser-"+who.Name)
-		if status, body := b.exchange(token); status != http.StatusOK {
-			t.Fatalf("administrator's token: %d %v", status, body)
+		device := map[string]string{"another user's sign-in": "shared-other", "no sign-in": "shared-none"}[holds]
+		rootToken, _ := api.signInOn(root, device)
+		if status, body := b.exchange(rootToken); status != http.StatusOK {
+			t.Fatalf("%s: administrator's token: %d %v", holds, status, body)
 		}
-		other := api.browser()
-		otherToken, _ := api.signInOn(root, "elsewhere-"+who.Name)
-		if status, body := other.exchange(otherToken); status != http.StatusOK {
-			t.Fatalf("administrator's token elsewhere: %d %v", status, body)
+		if status, body, _ := b.call(http.MethodGet, "/users", nil); status != http.StatusOK {
+			t.Fatalf("%s: /users while the web client holds the sign-in: %d %v", holds, status, body)
 		}
-		api.signInOn(who, "browser-"+who.Name)
+		if holds == "no sign-in" {
+			*b.web = ""
+			if b.hasSession() {
+				t.Errorf("%s: the session asked for without the web client's token stays", holds)
+			}
+		} else {
+			aliceToken, _ := api.signInOn(alice, device)
+			*b.web = aliceToken
+			if status, _, _ := b.call(http.MethodGet, "/users", nil); status != http.StatusUnauthorized {
+				t.Errorf("%s: /users once the web client holds it: %d, want 401", holds, status)
+			}
+		}
+		*b.web = rootToken
 		if b.hasSession() {
-			t.Errorf("%s signed in on the device: the administrator's admin session stays", who.Name)
-		}
-		if !other.hasSession() {
-			t.Errorf("%s signed in on another device: the admin session there ended", who.Name)
+			t.Errorf("%s: the session ended comes back with the administrator's token", holds)
 		}
 	}
 }

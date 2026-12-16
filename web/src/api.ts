@@ -5,6 +5,7 @@ import {
   arrivedAsAnotherUser,
   takeWebClientToken,
   webClientCredentialsKey,
+  webClientToken,
 } from '@/webClientSession'
 
 export type Status = {
@@ -2572,7 +2573,13 @@ async function request<T>(
   signal?: AbortSignal,
   extraHeaders?: Record<string, string>,
 ): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json', ...extraHeaders }
+  // The web client's sign-in, which a session it handed over lasts with (see webClientToken).
+  const held = webClientToken(queryClient.getQueryData<Status>(queryKeys.status)?.serverId)
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(held === null ? {} : { 'X-Emby-Token': held }),
+    ...extraHeaders,
+  }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   const response = await fetch(`${apiBase}${path}`, {
     method,
@@ -2719,11 +2726,12 @@ export const startOwnProviderLink = (password?: string) =>
  * Returns the signed-in user, or null when there is no valid session. Without one, the web client's
  * sign-in on this server is tried first: it opens a session for its user, administrator or member.
  * Opened from the web client signed in as someone else, the admin app signs its session out and
- * takes the web client's, so that it never shows another user's pages than the web client's. It is
- * asked together with the status, whose server ID it waits for only once the session answered.
+ * takes the web client's, so that it never shows another user's pages than the web client's. It
+ * waits for the status first: the session is asked with the web client's current sign-in, without
+ * which one the web client handed over ends (see webClientToken).
  */
 export async function fetchSession(signal?: AbortSignal): Promise<SessionUser | null> {
-  const status = queryClient
+  const serverId = await queryClient
     .ensureQueryData({ queryKey: queryKeys.status, queryFn: ({ signal }) => fetchStatus(signal) })
     .then(
       (answer) => answer.serverId,
@@ -2731,12 +2739,12 @@ export async function fetchSession(signal?: AbortSignal): Promise<SessionUser | 
     )
   try {
     const user = (await request<{ user: SessionUser }>('GET', '/session', undefined, signal)).user
-    if (!arrivedAsAnotherUser(await status, user.id)) return user
+    if (!arrivedAsAnotherUser(serverId, user.id)) return user
     await request<void>('DELETE', '/session', undefined, signal)
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 401)) throw error
   }
-  const token = takeWebClientToken(await status)
+  const token = takeWebClientToken(serverId)
   if (token === null) return null
   try {
     const authorization = { Authorization: `MediaBrowser Token="${token}"` }
