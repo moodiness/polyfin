@@ -59,16 +59,18 @@ type folderJSON struct {
 	// its server offered since, whether the folder moved to another server
 	// since its key was saved, so that the next key is shown rather than
 	// saved, and how often the folder is listed again, 0 only at its
-	// scans, null for the other folders.
-	Endpoint         string `json:"endpoint"`
-	Region           string `json:"region"`
-	RcloneRemote     string `json:"rcloneRemote"`
-	PrivateKeySet    bool   `json:"privateKeySet"`
-	PassphraseSet    bool   `json:"passphraseSet"`
-	HostKey          string `json:"hostKey"`
-	OfferedHostKey   string `json:"offeredHostKey"`
-	HostKeyForgotten bool   `json:"hostKeyForgotten"`
-	PollMinutes      *int   `json:"pollMinutes"`
+	// scans, null for the other folders. allowGuestSession tells whether
+	// an SMB share takes a session its server opens as a guest, unsigned.
+	Endpoint          string `json:"endpoint"`
+	Region            string `json:"region"`
+	RcloneRemote      string `json:"rcloneRemote"`
+	PrivateKeySet     bool   `json:"privateKeySet"`
+	PassphraseSet     bool   `json:"passphraseSet"`
+	HostKey           string `json:"hostKey"`
+	OfferedHostKey    string `json:"offeredHostKey"`
+	HostKeyForgotten  bool   `json:"hostKeyForgotten"`
+	PollMinutes       *int   `json:"pollMinutes"`
+	AllowGuestSession bool   `json:"allowGuestSession"`
 	// SearchFailed counts the files left unmatched as their titles'
 	// searches failed, searchFailure tells the addon that failed most of
 	// them and why (null when none did), and searchRetryAt when the folder
@@ -192,7 +194,8 @@ func newFolderJSON(f localfiles.Folder) *folderJSON {
 		Links:   links, Episodes: episodes, UseArtwork: f.UseArtwork, ReadExtras: f.ReadExtras, Extras: f.Extras,
 		Endpoint: f.Endpoint, Region: f.Region, RcloneRemote: f.Remote, PrivateKeySet: f.PrivateKeySet, PassphraseSet: f.PassphraseSet,
 		HostKey: f.HostKey, OfferedHostKey: f.OfferedHostKey, HostKeyForgotten: f.HostKeyForgotten, PollMinutes: f.PollMinutes,
-		SearchFailed: f.SearchFailed, SearchFailure: newSearchFailureJSON(f.SearchAddon, f.SearchFailure), SearchRetryAt: f.SearchRetryAt,
+		AllowGuestSession: f.AllowGuest, SearchFailed: f.SearchFailed,
+		SearchFailure: newSearchFailureJSON(f.SearchAddon, f.SearchFailure), SearchRetryAt: f.SearchRetryAt,
 		NoSearch: f.NoSearch, UnlistedEpisodes: f.Unlisted, AbsoluteEpisodes: f.Absolute, UnmappedEpisodes: f.Unmapped,
 		FollowLinks: f.FollowLinks, SkippedLinks: skippedLinksJSON{Out: f.SkippedLinks.Out, Fenced: f.SkippedLinks.Fenced,
 			Broken: f.SkippedLinks.Broken, Unreadable: f.SkippedLinks.Unreadable}}
@@ -225,25 +228,28 @@ func (h *handler) folderScope(w http.ResponseWriter, r *http.Request) (addons.Sc
 // private key and its passphrase, kept and removed as the password is; an
 // rclone remote the remote's name; those three how often they are listed
 // again for changes, in minutes, 0 only at their scans, their kind's
-// default when left out on adding. acceptHostKey accepts the host key an
-// SFTP server offered in place of the one saved, named by its
-// fingerprint as offeredHostKey gave it.
+// default when left out on adding. allowGuestSession has an SMB share
+// take a session its server opens as a guest, unsigned, no when left out
+// on adding. acceptHostKey accepts the host key an SFTP server offered in
+// place of the one saved, named by its fingerprint as offeredHostKey gave
+// it.
 type folderRequest struct {
-	Name          *string `json:"name"`
-	Path          *string `json:"path"`
-	Kind          string  `json:"kind"`
-	User          *string `json:"user"`
-	Password      *string `json:"password"`
-	UseArtwork    *bool   `json:"useArtwork"`
-	ReadExtras    *bool   `json:"readExtras"`
-	FollowLinks   *bool   `json:"followLinks"`
-	Endpoint      *string `json:"endpoint"`
-	Region        *string `json:"region"`
-	PrivateKey    *string `json:"privateKey"`
-	Passphrase    *string `json:"passphrase"`
-	RcloneRemote  *string `json:"rcloneRemote"`
-	PollMinutes   *int    `json:"pollMinutes"`
-	AcceptHostKey string  `json:"acceptHostKey"`
+	Name              *string `json:"name"`
+	Path              *string `json:"path"`
+	Kind              string  `json:"kind"`
+	User              *string `json:"user"`
+	Password          *string `json:"password"`
+	UseArtwork        *bool   `json:"useArtwork"`
+	ReadExtras        *bool   `json:"readExtras"`
+	FollowLinks       *bool   `json:"followLinks"`
+	Endpoint          *string `json:"endpoint"`
+	Region            *string `json:"region"`
+	PrivateKey        *string `json:"privateKey"`
+	Passphrase        *string `json:"passphrase"`
+	RcloneRemote      *string `json:"rcloneRemote"`
+	PollMinutes       *int    `json:"pollMinutes"`
+	AllowGuestSession *bool   `json:"allowGuestSession"`
+	AcceptHostKey     string  `json:"acceptHostKey"`
 	// UsedBy is who uses the folder, on adding it; everyone when left
 	// out.
 	UsedBy *usedByJSON `json:"usedBy"`
@@ -261,7 +267,7 @@ func (h *handler) addFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	folder := localfiles.NewFolder{Kind: body.Kind, UseArtwork: body.UseArtwork, ReadExtras: body.ReadExtras, FollowLinks: body.FollowLinks,
-		PollMinutes: body.PollMinutes}
+		PollMinutes: body.PollMinutes, AllowGuest: body.AllowGuestSession != nil && *body.AllowGuestSession}
 	if folder.UsedBy, ok = usedBy(w, scope, body.UsedBy); !ok {
 		return
 	}
@@ -308,13 +314,14 @@ func (h *handler) updateFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Name == nil && body.Path == nil && body.User == nil && body.Password == nil && body.UseArtwork == nil && body.ReadExtras == nil &&
 		body.FollowLinks == nil && body.Kind == "" && body.Endpoint == nil && body.Region == nil && body.PrivateKey == nil && body.Passphrase == nil &&
-		body.RcloneRemote == nil && body.PollMinutes == nil && body.AcceptHostKey == "" {
+		body.RcloneRemote == nil && body.PollMinutes == nil && body.AllowGuestSession == nil && body.AcceptHostKey == "" {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	changes := localfiles.Changes{Name: body.Name, Path: body.Path, User: body.User, Password: body.Password, UseArtwork: body.UseArtwork,
 		ReadExtras: body.ReadExtras, FollowLinks: body.FollowLinks, Endpoint: body.Endpoint, Region: body.Region, PrivateKey: body.PrivateKey,
-		Passphrase: body.Passphrase, Remote: body.RcloneRemote, PollMinutes: body.PollMinutes, AcceptHostKey: body.AcceptHostKey}
+		Passphrase: body.Passphrase, Remote: body.RcloneRemote, PollMinutes: body.PollMinutes, AllowGuest: body.AllowGuestSession,
+		AcceptHostKey: body.AcceptHostKey}
 	if body.Kind != "" {
 		changes.Kind = &body.Kind
 	}

@@ -435,6 +435,11 @@ const sources: typeof en = {
     followLinks: 'Links aus dem Ordner heraus folgen',
     followLinksHelp:
       'Symbolische Links auf Dateien und Ordner an anderer Stelle des Servers, wie sie Download-Manager zu einem eingebundenen Laufwerk anlegen, werden als Dateien dieses Ordners gelesen und für seine Nutzer abgespielt. Einem Link in einen anderen Ordner des Servers wird nur gefolgt, wenn jeder Nutzer dieses Ordners auch jenen nutzt. Aus: Nur Links auf Dateien dieses Ordners wird gefolgt.',
+    allowGuest: 'Gastsitzung erlauben (unsigniert)',
+    allowGuestHelp:
+      'Für einen Server, der diesen Benutzer als Gast anmeldet, wie es manche NAS bei einem unbekannten Benutzer tun. Aus: Polyfin lehnt eine solche Sitzung ab.',
+    allowGuestWarning:
+      'Eine Gastsitzung ist nicht signiert: Jeder im Netzwerk zwischen Polyfin und dem Server kann mitlesen und ändern, was die Freigabe sendet. Nimm lieber ein Konto, das der Server akzeptiert, und nutze dies nur in einem vertrauenswürdigen Netzwerk.',
     add: 'Ordner hinzufügen',
     added: (name: string) => `${name} wurde hinzugefügt. Der erste Scan hat begonnen.`,
     edit: 'Ordner bearbeiten',
@@ -514,6 +519,8 @@ const sources: typeof en = {
         'Der Hostschlüssel des SFTP-Servers ist ein DSA-Schlüssel, den Polyfin nicht mehr akzeptiert. Bietet der Server einen anderen Schlüssel an, akzeptiere ihn unter „Ordner bearbeiten“; andernfalls gib dem Server einen Ed25519-, ECDSA- oder RSA-Hostschlüssel.',
       dsa_private_key:
         'Der private Schlüssel des Ordners ist ein DSA-Schlüssel, den Polyfin nicht mehr akzeptiert. Füge unter „Ordner bearbeiten“ einen Ed25519-, ECDSA- oder RSA-Schlüssel ein.',
+      guest_session:
+        'Der SMB-Server meldet diesen Benutzer als Gast an, dessen Nachrichten nicht signiert werden können, und Polyfin lehnt eine solche Sitzung ab. Ein Samba-Server tut das mit map to guest bei einem unbekannten Benutzer oder einem falschen Passwort: Prüfe beides. Andernfalls erlaube unter „Ordner bearbeiten“ eine Gastsitzung.',
       too_deep:
         'Die Ordner der Freigabe sind mehr als 32 Ebenen tief verschachtelt, und Polyfin hat dort aufgehört. Ein Link auf dem Server, der zu einem Ordner über ihm zurückführt, erzeugt solche Ordner: Entferne ihn oder füge einen Ordner der Freigabe hinzu, der ihn nicht enthält.',
       too_many_folders:

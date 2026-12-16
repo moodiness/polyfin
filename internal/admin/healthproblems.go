@@ -1016,6 +1016,19 @@ func (p healthProblemJSON) text(language string) string {
 		switch {
 		case p.Failure == "unreachable":
 			return say(i18n.Text{"%s: Polyfin cannot reach this network share.", "%s\u202f: Polyfin ne peut pas joindre ce partage réseau.", "%s: Polyfin kann diese Netzwerkfreigabe nicht erreichen.", "%s: Polyfin no puede acceder a este recurso compartido de red.", "%s: Polyfin non riesce a raggiungere questa condivisione di rete.", "%s: o Polyfin não consegue acessar este compartilhamento de rede."}, name)
+		case p.Failure == "guest_session":
+			return say(i18n.Text{"%s: the SMB server signs this share’s user in as a guest, whose messages cannot be signed, and Polyfin refuses " +
+				"such a session. Check the user and the password, or allow a guest session under Edit the folder.",
+				"%s\u202f: le serveur SMB connecte l’utilisateur de ce partage en invité, dont les messages ne peuvent pas être signés, et " +
+					"Polyfin refuse une telle session. Vérifiez l’utilisateur et le mot de passe, ou autorisez une session invitée sous Modifier le dossier.",
+				"%s: Der SMB-Server meldet den Benutzer dieser Freigabe als Gast an, dessen Nachrichten nicht signiert werden können, und " +
+					"Polyfin lehnt eine solche Sitzung ab. Prüfe Benutzer und Passwort oder erlaube eine Gastsitzung unter „Ordner bearbeiten“.",
+				"%s: el servidor SMB inicia la sesión del usuario de este recurso compartido como invitado, cuyos mensajes no se pueden " +
+					"firmar, y Polyfin rechaza esa sesión. Compruebe el usuario y la contraseña, o permita una sesión de invitado en «Editar la carpeta».",
+				"%s: il server SMB fa accedere l’utente di questa condivisione come ospite, i cui messaggi non possono essere firmati, e " +
+					"Polyfin rifiuta una sessione simile. Verifica l’utente e la password, oppure consenti una sessione ospite in Modifica la cartella.",
+				"%s: o servidor SMB conecta o usuário deste compartilhamento como convidado, cujas mensagens não podem ser assinadas, e " +
+					"o Polyfin recusa essa sessão. Verifique o usuário e a senha, ou permita uma sessão de convidado em Editar a pasta."}, name)
 		case p.Failure == "refused":
 			return say(i18n.Text{"%s: the network share refuses Polyfin’s user or password.",
 				"%s\u202f: le partage réseau refuse l’utilisateur ou le mot de passe de Polyfin.", "%s: Die Netzwerkfreigabe lehnt den Benutzer oder das Passwort von Polyfin ab.", "%s: el recurso compartido de red rechaza el usuario o la contraseña de Polyfin.", "%s: la condivisione di rete rifiuta l’utente o la password di Polyfin.", "%s: o compartilhamento de rede recusa o usuário ou a senha do Polyfin."}, name)
@@ -1047,6 +1060,19 @@ func (p healthProblemJSON) text(language string) string {
 					"It is scanned on its schedule, and again once it answers.",
 					"%s\u202f: Polyfin ne peut pas surveiller les changements de ce partage réseau\u202f: il est injoignable. " +
 						"Il est analysé selon sa planification, et de nouveau dès qu’il répond.", "%s: Polyfin kann diese Netzwerkfreigabe nicht auf Änderungen überwachen: Sie ist nicht erreichbar. Sie wird nach ihrem Zeitplan gescannt und erneut, sobald sie antwortet.", "%s: Polyfin no puede vigilar los cambios de este recurso compartido de red: no se puede acceder a él. Se escanea según su programación, y de nuevo en cuanto responda.", "%s: Polyfin non riesce a monitorare le modifiche di questa condivisione di rete: non è raggiungibile. Viene scansionata secondo la sua pianificazione e di nuovo non appena risponde.", "%s: o Polyfin não consegue monitorar alterações neste compartilhamento de rede: ele está inacessível. Ele é rastreado conforme o agendamento e novamente assim que responder."}, name)
+			case "guest_session":
+				return say(i18n.Text{"%s: Polyfin cannot watch this network share for changes: its SMB server signs its user in as a guest, " +
+					"which Polyfin refuses. Check the user and the password, or allow a guest session under Edit the folder.",
+					"%s\u202f: Polyfin ne peut pas surveiller les changements de ce partage réseau\u202f: son serveur SMB connecte son utilisateur " +
+						"en invité, ce que Polyfin refuse. Vérifiez l’utilisateur et le mot de passe, ou autorisez une session invitée sous Modifier le dossier.",
+					"%s: Polyfin kann diese Netzwerkfreigabe nicht auf Änderungen überwachen: Ihr SMB-Server meldet ihren Benutzer als Gast an, " +
+						"was Polyfin ablehnt. Prüfe Benutzer und Passwort oder erlaube eine Gastsitzung unter „Ordner bearbeiten“.",
+					"%s: Polyfin no puede vigilar los cambios de este recurso compartido de red: su servidor SMB inicia la sesión de su usuario " +
+						"como invitado, lo que Polyfin rechaza. Compruebe el usuario y la contraseña, o permita una sesión de invitado en «Editar la carpeta».",
+					"%s: Polyfin non riesce a monitorare le modifiche di questa condivisione di rete: il suo server SMB fa accedere il suo utente " +
+						"come ospite, cosa che Polyfin rifiuta. Verifica l’utente e la password, oppure consenti una sessione ospite in Modifica la cartella.",
+					"%s: o Polyfin não consegue monitorar alterações neste compartilhamento de rede: o servidor SMB dele conecta o usuário dele " +
+						"como convidado, o que o Polyfin recusa. Verifique o usuário e a senha, ou permita uma sessão de convidado em Editar a pasta."}, name)
 			case "refused":
 				return say(i18n.Text{"%s: Polyfin cannot watch this network share for changes: it refuses Polyfin’s user or password. " +
 					"Check them, and enter them again.",

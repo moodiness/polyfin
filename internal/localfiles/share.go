@@ -42,13 +42,16 @@ const (
 // cannot be reached, it refuses the user, password or key, an SFTP
 // server's host key is no longer the one saved at the first connection,
 // the SFTP server's saved host key, or the only one it offers, is a DSA
-// key, or the SFTP folder's private key is a DSA key, no longer accepted.
+// key, the SFTP folder's private key is a DSA key, no longer accepted, or
+// an SMB server signs the share's user in as a guest, or anonymously,
+// who cannot sign (see shareExtra.allowGuest).
 const (
 	errUnreachable = "unreachable"
 	errRefused     = "refused"
 	errHostKey     = "host_key_changed"
 	errHostKeyDSA  = "host_key_dsa"
 	errDSAKey      = "dsa_private_key"
+	errGuest       = "guest_session"
 )
 
 var (
@@ -82,6 +85,10 @@ var (
 	// errShareHostKeyDSA reports an SFTP server whose saved host key, or
 	// the only one it offers, is a DSA key.
 	errShareHostKeyDSA = errors.New("DSA host keys are no longer accepted")
+	// errShareGuest reports an SMB server that signs a share's user in as
+	// a guest, or anonymously, whose messages cannot be signed, while the
+	// share takes no such session.
+	errShareGuest = errors.New("the SMB server signs the user in as a guest, whose messages cannot be signed")
 	// errIsFile reports a share's address naming a file.
 	errIsFile = errors.New("not a folder")
 )
@@ -234,12 +241,15 @@ func validPollMinutes(minutes int) error {
 
 // shareExtra is what an S3 bucket, an SFTP folder or an rclone remote is
 // read with beside its user and password, the private key and passphrase
-// opened, and how often it is listed again for changes; the other folders
-// keep none of it.
+// opened, and how often it is listed again for changes; allowGuest tells
+// whether an SMB share with a user takes a session its server opens as a
+// guest, or anonymously, unsigned, which it refuses by default. The other
+// folders keep none of it.
 type shareExtra struct {
 	endpoint, region, remote string
 	privateKey, passphrase   string
 	pollMinutes              *int
+	allowGuest               bool
 }
 
 // same reports whether two shareExtra are the same.
@@ -253,12 +263,16 @@ func (e shareExtra) same(other shareExtra) bool {
 // validExtra checks what a folder of a kind of share is read with beside
 // its user and password, and keeps only what its kind reads: an S3
 // bucket's endpoint, required, and region; an SFTP folder's private key
-// and its passphrase; an rclone remote's name, required; and for those
-// three how often they are listed again, their kind's default when nil.
+// and its passphrase; an rclone remote's name, required; for those three
+// how often they are listed again, their kind's default when nil; and
+// whether an SMB share takes a guest's session.
 func validExtra(share string, e shareExtra) (shareExtra, error) {
 	kept := shareExtra{}
 	var err error
 	switch share {
+	case ShareSMB:
+		kept.allowGuest = e.allowGuest
+		return kept, nil
 	case ShareS3:
 		if kept.endpoint, err = validEndpoint(e.endpoint); err != nil {
 			return shareExtra{}, err
@@ -296,9 +310,9 @@ func (s *Service) storedExtra(ctx context.Context, q interface {
 }, id accounts.ID) (shareExtra, error) {
 	var e shareExtra
 	var sealedKey, sealedPassphrase string
-	if err := q.QueryRow(ctx, `SELECT share_endpoint, share_region, share_remote, share_private_key, share_passphrase, poll_minutes
-		FROM local_folders WHERE addon_id = $1`, id).Scan(&e.endpoint, &e.region, &e.remote, &sealedKey, &sealedPassphrase,
-		&e.pollMinutes); err != nil {
+	if err := q.QueryRow(ctx, `SELECT share_endpoint, share_region, share_remote, share_private_key, share_passphrase, poll_minutes,
+		share_allow_guest FROM local_folders WHERE addon_id = $1`, id).Scan(&e.endpoint, &e.region, &e.remote, &sealedKey, &sealedPassphrase,
+		&e.pollMinutes, &e.allowGuest); err != nil {
 		return shareExtra{}, err
 	}
 	e.privateKey, _ = s.box.Open(sealedKey)
@@ -365,6 +379,7 @@ type shareAccess struct {
 	address, user, password  string
 	endpoint, region, remote string
 	privateKey, passphrase   string
+	allowGuest               bool
 }
 
 // hostKeys keeps an SFTP server's host key: saved is the one saved,
@@ -394,7 +409,9 @@ func newRemote(access shareAccess, keys hostKeys, logger *slog.Logger) (remote, 
 	}
 	switch shareKind(access.address) {
 	case ShareSMB:
-		return newSMB(u, access.user, access.password, logger), nil
+		share := newSMB(u, access.user, access.password, logger)
+		share.allowGuest = access.allowGuest
+		return share, nil
 	case ShareS3:
 		return newS3(u, access)
 	case ShareSFTP:
@@ -422,6 +439,8 @@ func shareFailure(err error) string {
 		return errHostKey
 	case errors.Is(err, errShareHostKeyDSA):
 		return errHostKeyDSA
+	case errors.Is(err, errShareGuest):
+		return errGuest
 	case errors.Is(err, sshkeys.ErrDSAPrivateKey):
 		return errDSAKey
 	case errors.Is(err, errIsFile):
@@ -492,6 +511,15 @@ func (s *Service) folderRemote(ctx context.Context, id accounts.ID, address, use
 	}
 	access := shareAccess{address: address, user: user, password: password}
 	var keys hostKeys
+	if shareKind(address) == ShareSMB {
+		err := s.db.QueryRow(ctx, "SELECT share_allow_guest FROM local_folders WHERE addon_id = $1", id).Scan(&access.allowGuest)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fs.ErrNotExist
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	if cachedKind(shareKind(address)) {
 		var sealedKey, sealedPassphrase string
 		err := s.db.QueryRow(ctx, `SELECT share_endpoint, share_region, share_remote, share_private_key, share_passphrase, share_host_key,

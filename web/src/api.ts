@@ -1354,7 +1354,8 @@ export type LocalFolder = {
    * Why the last scan could not read the folder: 'missing', 'unreadable', 'not_folder', or for a
    * share 'unreachable', 'refused', for an SFTP folder 'host_key_changed', 'host_key_dsa' (its
    * server's saved host key, or the only one it offers, is a DSA key) or 'dsa_private_key' (its
-   * private key is), for a share that holds more than one scan reads 'too_deep',
+   * private key is), for an SMB share 'guest_session' (its server signs its user in as a guest the
+   * share does not allow), for a share that holds more than one scan reads 'too_deep',
    * 'too_many_folders', 'too_many_files' or 'listing_too_large', and for a share whose scan
    * lasted longer than one scan may 'too_slow'; else empty.
    */
@@ -1417,6 +1418,11 @@ export type LocalFolder = {
    * minutes, 0 only at its scans; null for the other folders.
    */
   pollMinutes: number | null
+  /**
+   * Whether an SMB share takes a session its server opens as a guest, unsigned, which it refuses
+   * otherwise (error 'guest_session').
+   */
+  allowGuestSession: boolean
   /**
    * The files left unmatched as their titles' searches failed, the addon that failed most of them
    * and why (null when none did), and when the folder is scanned again to search them again (null
@@ -1602,6 +1608,8 @@ export type NewLocalFolder = {
   rcloneRemote?: string
   /** Minutes between the listings for changes, 0 only at scans; the kind's default when left out. */
   pollMinutes?: number
+  /** Whether an SMB share takes a guest's session, unsigned; no when left out. */
+  allowGuestSession?: boolean
   /** Who uses the folder; everyone when left out. */
   usedBy?: UsedBy
 }
@@ -1627,6 +1635,7 @@ export type LocalFolderPatch = Partial<{
   passphrase: string
   rcloneRemote: string
   pollMinutes: number
+  allowGuestSession: boolean
   acceptHostKey: string
 }>
 

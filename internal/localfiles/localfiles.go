@@ -374,7 +374,9 @@ func (s *Service) Close() {
 // key and secret key; an SFTP folder a private key, with its passphrase
 // when it has one; an rclone remote the remote's name. PollMinutes is how
 // often such a folder is listed again for changes, 0 only at its scans,
-// nil for its kind's default (see defaultPollMinutes). FollowLinks tells
+// nil for its kind's default (see defaultPollMinutes). AllowGuest tells
+// whether an SMB share with a user takes a session its server opens as a
+// guest, unsigned (see shareExtra.allowGuest). FollowLinks tells
 // whether a folder in the container follows the symbolic links leading
 // out of it, nil for no. UsedBy is who uses it (see addons.UsedBy).
 type NewFolder struct {
@@ -391,6 +393,7 @@ type NewFolder struct {
 	PrivateKey  string
 	Passphrase  string
 	PollMinutes *int
+	AllowGuest  bool
 	FollowLinks *bool
 	UsedBy      addons.UsedBy
 }
@@ -404,10 +407,11 @@ type NewFolder struct {
 // "unreadable", "not_folder", or for a share "unreachable", "refused",
 // "host_key_changed", "host_key_dsa" when an SFTP server's saved host key,
 // or the only one it offers, is a DSA key, "dsa_private_key" when its
-// private key is, the bound a share that holds more than one scan
-// reads met, "too_deep", "too_many_folders", "too_many_files" or
-// "listing_too_large", or "too_slow" when its scan lasted longer than
-// one scan may),
+// private key is, "guest_session" when an SMB server signs the share's
+// user in as a guest the share does not allow, the bound a share that
+// holds more than one scan reads met, "too_deep", "too_many_folders",
+// "too_many_files" or "listing_too_large", or "too_slow" when its scan
+// lasted longer than one scan may),
 // whether a scan is under way, its files, those matched to a title, how,
 // and the others, the links made by hand, and the episodes given by hand
 // to the titles of shows' discs. Unwatched tells why a
@@ -417,8 +421,9 @@ type NewFolder struct {
 // macOS "open_files_limit" when its limit of open files is; for a share
 // "unreachable" when its last listing could not reach it, "refused" when
 // it refused the user or password, "host_key_changed" when an SFTP server
-// offered another host key, "host_key_dsa" or "dsa_private_key" as for
-// Error; "failed" otherwise; empty when it is watched or need not be.
+// offered another host key, "host_key_dsa", "dsa_private_key" or
+// "guest_session" as for Error; "failed" otherwise; empty when it is
+// watched or need not be.
 type Folder struct {
 	Addon       addons.Addon
 	Kind        string
@@ -472,12 +477,14 @@ type Folder struct {
 	// a folder moved to another server since: the key it offers is shown
 	// as OfferedHostKey, not saved. PollMinutes is how often the folder is
 	// listed again for changes, 0 only at its scans, nil for a folder
-	// whose kind has no such setting.
+	// whose kind has no such setting. AllowGuest tells whether an SMB
+	// share takes a guest's session (see shareExtra.allowGuest).
 	Endpoint, Region, Remote     string
 	PrivateKeySet, PassphraseSet bool
 	HostKey, OfferedHostKey      string
 	HostKeyForgotten             bool
 	PollMinutes                  *int
+	AllowGuest                   bool
 	// SearchFailed counts the files left unmatched as their titles'
 	// searches failed, SearchAddon and SearchFailure telling the addon
 	// that failed most of them and why (see library.SearchFailure).
@@ -565,7 +572,7 @@ func (s *Service) Add(ctx context.Context, folder NewFolder) (addons.Addon, erro
 		password = folder.Password
 	}
 	extra, err := validExtra(share, shareExtra{endpoint: folder.Endpoint, region: folder.Region, remote: folder.Remote,
-		privateKey: folder.PrivateKey, passphrase: folder.Passphrase, pollMinutes: folder.PollMinutes})
+		privateKey: folder.PrivateKey, passphrase: folder.Passphrase, pollMinutes: folder.PollMinutes, allowGuest: folder.AllowGuest})
 	if err != nil {
 		return addons.Addon{}, err
 	}
@@ -581,10 +588,11 @@ func (s *Service) Add(ctx context.Context, folder NewFolder) (addons.Addon, erro
 				checked, failure = &at, readable(location)
 			}
 			_, err := tx.Exec(ctx, `INSERT INTO local_folders (addon_id, kind, checked_at, error, share_user, share_password, use_artwork,
-					read_extras, share_endpoint, share_region, share_remote, share_private_key, share_passphrase, poll_minutes, follow_links)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`, addon.ID, folder.Kind, checked, failure, user,
+					read_extras, share_endpoint, share_region, share_remote, share_private_key, share_passphrase, poll_minutes, follow_links,
+					share_allow_guest)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`, addon.ID, folder.Kind, checked, failure, user,
 				s.box.Seal(password), useArtwork, readExtras, extra.endpoint, extra.region, extra.remote, s.box.Seal(extra.privateKey),
-				s.box.Seal(extra.passphrase), extra.pollMinutes, followLinks)
+				s.box.Seal(extra.passphrase), extra.pollMinutes, followLinks, extra.allowGuest)
 			if err != nil || !folder.UsedBy.Listed {
 				return err
 			}
@@ -607,8 +615,9 @@ func (s *Service) Add(ctx context.Context, folder NewFolder) (addons.Addon, erro
 // of it, and what it holds.
 //
 // An S3 bucket's endpoint and region, an rclone remote's name, an SFTP
-// folder's private key and passphrase, removed when empty, and how often
-// the folder is listed again for changes change too; AcceptHostKey is the
+// folder's private key and passphrase, removed when empty, how often
+// the folder is listed again for changes, and whether an SMB share takes
+// a guest's session change too; AcceptHostKey is the
 // fingerprint, as Folder gives it, of the host key an SFTP server offered
 // in place of the one saved, which it accepts.
 type Changes struct {
@@ -626,6 +635,7 @@ type Changes struct {
 	PrivateKey    *string
 	Passphrase    *string
 	PollMinutes   *int
+	AllowGuest    *bool
 	AcceptHostKey string
 }
 
@@ -715,6 +725,11 @@ func (s *Service) Update(ctx context.Context, id accounts.ID, changes Changes) (
 		if changes.Passphrase == nil {
 			extra.passphrase = ""
 		}
+		// So does a guest's session allowed for the former server.
+		extra.allowGuest = false
+	}
+	if changes.AllowGuest != nil {
+		extra.allowGuest = *changes.AllowGuest
 	}
 	if shareKind(current.Addon.ManifestURL) != share {
 		// Another kind of share starts from its own default.
@@ -758,8 +773,9 @@ func (s *Service) Update(ctx context.Context, id accounts.ID, changes Changes) (
 			if _, err := tx.Exec(ctx, "UPDATE local_folders SET share_user = $2 WHERE addon_id = $1", id, user); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE local_folders SET share_endpoint = $2, share_region = $3, share_remote = $4, poll_minutes = $5
-				WHERE addon_id = $1`, id, extra.endpoint, extra.region, extra.remote, extra.pollMinutes); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE local_folders SET share_endpoint = $2, share_region = $3, share_remote = $4, poll_minutes = $5,
+				share_allow_guest = $6 WHERE addon_id = $1`, id, extra.endpoint, extra.region, extra.remote, extra.pollMinutes,
+				extra.allowGuest); err != nil {
 				return err
 			}
 			if extra.privateKey != stored.privateKey || extra.passphrase != stored.passphrase {
@@ -876,7 +892,7 @@ func (s *Service) Folder(ctx context.Context, id accounts.ID) (Folder, error) {
 	err = s.db.QueryRow(ctx, `SELECT kind, checked_at, scanned_at, error, share_user, share_password, use_artwork, read_extras, follow_links,
 			links_out, links_fenced, links_broken, links_unreadable,
 			share_endpoint, share_region, share_remote, share_private_key <> '', share_passphrase <> '', share_host_key, share_offered_key,
-			share_host_key_forgotten, poll_minutes, search_retry_at, search_retries,
+			share_host_key_forgotten, poll_minutes, share_allow_guest, search_retry_at, search_retries,
 			(SELECT count(*) FROM local_extras WHERE addon_id = $1),
 			(SELECT count(*) FROM local_files WHERE addon_id = $1) + (SELECT count(*) FROM local_tracks WHERE addon_id = $1),
 			(SELECT count(*) FROM local_files WHERE addon_id = $1 AND stremio_id IS NOT NULL) +
@@ -889,7 +905,7 @@ func (s *Service) Folder(ctx context.Context, id accounts.ID) (Folder, error) {
 		FROM local_folders WHERE addon_id = $1`, id, loudness.Silence).Scan(&f.Kind, &f.CheckedAt, &f.ScannedAt, &f.Error, &f.User, &password,
 		&f.UseArtwork, &f.ReadExtras, &f.FollowLinks, &f.SkippedLinks.Out, &f.SkippedLinks.Fenced, &f.SkippedLinks.Broken,
 		&f.SkippedLinks.Unreadable, &f.Endpoint, &f.Region, &f.Remote, &f.PrivateKeySet, &f.PassphraseSet, &hostKey, &offeredKey, &f.HostKeyForgotten,
-		&f.PollMinutes, &f.SearchRetryAt, &f.SearchRetries, &f.Extras, &f.Files, &f.Matched, &f.Albums, &f.Artists, &f.Gained, &f.Measured,
+		&f.PollMinutes, &f.AllowGuest, &f.SearchRetryAt, &f.SearchRetries, &f.Extras, &f.Files, &f.Matched, &f.Albums, &f.Artists, &f.Gained, &f.Measured,
 		&f.Unlisted)
 	f.PasswordSet = password != ""
 	f.HostKey, f.OfferedHostKey = sshkeys.Fingerprint(hostKey), sshkeys.Fingerprint(offeredKey)

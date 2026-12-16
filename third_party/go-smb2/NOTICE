@@ -38,6 +38,8 @@ Polyfin's go.mod replaces the module with. It is changed as follows:
 - A client that requires signing (Negotiator.RequireMessageSigning)
   refuses a guest or anonymous session that the final SESSION_SETUP
   response tells of, whose flags nothing verifies, not only one the first
-  response tells of (session.go, conn.go).
+  response tells of (session.go, conn.go), with ErrGuestSession or
+  ErrAnonymousSession (errors.go), unless Negotiator.AllowGuestSession
+  takes such a session, unsigned.
 - The library's tests, examples, test data, README and CI files are left
   out.

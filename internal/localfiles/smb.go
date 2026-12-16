@@ -46,22 +46,29 @@ type smbShare struct {
 	addr, name, dir string
 	user, domain    string
 	password        string
+	// allowGuest takes a session the server opens as a guest, or
+	// anonymously, unsigned (see shareExtra.allowGuest).
+	allowGuest bool
 	// bounds bound what is kept of one folder's listing: its entries and
 	// their names.
 	bounds listBounds
 	// logger logs a panic of the SMB client under do or mounted, which no
-	// request's handler or scan stands above to recover.
+	// request's handler or scan stands above to recover, and a guest's
+	// session refused, once (guestTold).
 	logger *slog.Logger
 
-	mu      sync.Mutex
-	session *smb2.Session
-	share   *smb2.Share
+	mu        sync.Mutex
+	session   *smb2.Session
+	share     *smb2.Share
+	guestTold bool
 	// alive lasts as long as the session: the files opened in it are read
 	// with it, so that ending the session ends their reads too.
 	alive context.Context
 	end   context.CancelFunc
 }
 
+// newSMB reads the share of u as user, with password; its allowGuest is
+// set apart (see shareExtra.allowGuest).
 func newSMB(u *url.URL, user, password string, logger *slog.Logger) *smbShare {
 	port := u.Port()
 	if port == "" {
@@ -107,13 +114,22 @@ func (c *smbShare) mounted(ctx context.Context) (mounted *smb2.Share, alive cont
 	// A user's session signs its messages, and takes no answer whose
 	// signature does not hold, whatever the server asks: no one on the
 	// network path can then forge the server's answers. A server that
-	// signs the user in as a guest, who cannot sign, is refused. A share
-	// without a user is a guest's, unsigned.
-	dialer := &smb2.Dialer{Negotiator: smb2.Negotiator{RequireMessageSigning: c.user != ""},
+	// signs the user in as a guest, who cannot sign, is refused, unless
+	// the share allows it. A share without a user is a guest's, unsigned.
+	dialer := &smb2.Dialer{Negotiator: smb2.Negotiator{RequireMessageSigning: c.user != "", AllowGuestSession: c.allowGuest},
 		Initiator: &smb2.NTLMInitiator{User: c.user, Domain: c.domain, Password: c.password}}
 	session, err := dialer.Dial(ctx, c.addr)
 	if err != nil {
-		return nil, nil, smbError(err)
+		err = smbError(err)
+		if errors.Is(err, errShareGuest) && !c.guestTold {
+			// Told once a reader: the share fails so until it changes.
+			c.guestTold = true
+			c.logger.Warn("An SMB server signs a share's user in as a guest, whose messages cannot be signed: Polyfin refuses such a "+
+				"session, which anyone on the network could tamper with. A Samba server does so with map to guest for a user it does "+
+				"not know, or a wrong password: check them. Otherwise allow a guest session under the folder's Edit the folder",
+				"address", c.addr, "share", c.name, "user", c.user)
+		}
+		return nil, nil, err
 	}
 	share, err := session.WithContext(ctx).Mount(c.name)
 	if err != nil {
@@ -215,6 +231,9 @@ func smbError(err error) error {
 	var bound *shareBound
 	if err == nil || errors.As(err, &bound) {
 		return err
+	}
+	if errors.Is(err, smb2.ErrGuestSession) || errors.Is(err, smb2.ErrAnonymousSession) {
+		return fmt.Errorf("%w: %v", errShareGuest, err)
 	}
 	var response *smb2.ResponseError
 	if errors.As(err, &response) {

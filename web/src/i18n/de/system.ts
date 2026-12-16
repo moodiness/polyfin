@@ -215,6 +215,8 @@ const system: typeof en = {
           `${name}: Der SFTP-Server bietet einen anderen Hostschlüssel an als den gespeicherten, und Polyfin lehnt ihn ab, bis er akzeptiert wird.`,
         shareDSA: (name: string) =>
           `${name}: Dieser SFTP-Ordner verwendet einen DSA-Schlüssel, den Polyfin nicht mehr akzeptiert. Seine Seite sagt, was zu tun ist.`,
+        shareGuest: (name: string) =>
+          `${name}: Der Server dieser SMB-Freigabe meldet ihren Benutzer als Gast an, was Polyfin ablehnt. Ihre Seite sagt, was zu tun ist.`,
         shareTooLarge: (name: string) =>
           `${name}: Diese Netzwerkfreigabe enthält mehr, als Polyfin in einem Scan liest. Ihre Seite nennt das erreichte Limit.`,
         shareTooSlow: (name: string) =>
@@ -513,6 +515,8 @@ const system: typeof en = {
           'Der Hostschlüssel des SFTP-Servers ist ein DSA-Schlüssel, den Polyfin nicht mehr akzeptiert. Die Seite des Ordners sagt, was zu tun ist.',
         dsa_private_key:
           'Der private Schlüssel des Ordners ist ein DSA-Schlüssel, den Polyfin nicht mehr akzeptiert. Füge unter „Ordner bearbeiten“ einen anderen ein.',
+        guest_session:
+          'Der SMB-Server meldet den Benutzer der Freigabe als Gast an, was Polyfin ablehnt. Die Seite des Ordners sagt, was zu tun ist.',
         failed:
           'Polyfin kann diese Freigabe nicht überwachen. Sie wird weiterhin nach ihrem Zeitplan gescannt.',
       } as Record<string, string>,

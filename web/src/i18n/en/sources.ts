@@ -423,6 +423,11 @@ const sources = {
     followLinks: 'Follow links leading out of the folder',
     followLinksHelp:
       'Symbolic links to files and folders elsewhere on the server, as download managers make towards a mounted drive, are read as files of this folder, and play for its users. A link into another folder of the server is followed only when every user of this folder uses that one too. Off, only the links to files of this folder are followed.',
+    allowGuest: 'Allow a guest session (unsigned)',
+    allowGuestHelp:
+      'For a server that signs this user in as a guest, as some NAS do for a user they do not know. Off, Polyfin refuses such a session.',
+    allowGuestWarning:
+      'A guest session is not signed: anyone on the network between Polyfin and the server can read and change what the share sends. Prefer an account the server accepts, and keep this for a network you trust.',
     add: 'Add the folder',
     added: (name: string) => `${name} was added. Its first scan has started.`,
     edit: 'Edit the folder',
@@ -497,6 +502,8 @@ const sources = {
         'The SFTP server’s host key is a DSA key, which Polyfin no longer accepts. When the server offers another key, accept it under Edit the folder; otherwise give the server an Ed25519, ECDSA or RSA host key.',
       dsa_private_key:
         'The folder’s private key is a DSA key, which Polyfin no longer accepts. Paste an Ed25519, ECDSA or RSA key under Edit the folder.',
+      guest_session:
+        'The SMB server signs this user in as a guest, whose messages cannot be signed, and Polyfin refuses such a session. A Samba server does so with map to guest for a user it does not know, or a wrong password: check them. Otherwise, allow a guest session under Edit the folder.',
       too_deep:
         'The share’s folders go more than 32 deep, and Polyfin stopped there. A link on the server that leads back to a folder above it makes such folders: remove it, or add a folder of the share that leaves it out.',
       too_many_folders:

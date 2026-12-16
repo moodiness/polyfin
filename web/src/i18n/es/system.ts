@@ -215,6 +215,8 @@ const system: typeof en = {
           `${name}: el servidor SFTP presenta una clave de host distinta de la guardada, y Polyfin la rechaza hasta que se acepte.`,
         shareDSA: (name: string) =>
           `${name}: esta carpeta SFTP usa una clave DSA, que Polyfin ya no acepta. Su página indica qué hacer.`,
+        shareGuest: (name: string) =>
+          `${name}: el servidor de este recurso compartido SMB inicia la sesión de su usuario como invitado, lo que Polyfin rechaza. Su página indica qué hacer.`,
         shareTooLarge: (name: string) =>
           `${name}: este recurso compartido de red contiene más de lo que Polyfin lee en un escaneo. Su página indica el límite alcanzado.`,
         shareTooSlow: (name: string) =>
@@ -509,6 +511,8 @@ const system: typeof en = {
           'La clave de host del servidor SFTP es una clave DSA, que Polyfin ya no acepta. La página de la carpeta indica qué hacer.',
         dsa_private_key:
           'La clave privada de la carpeta es una clave DSA, que Polyfin ya no acepta. Pegue otra en «Editar la carpeta».',
+        guest_session:
+          'El servidor SMB inicia la sesión del usuario del recurso compartido como invitado, lo que Polyfin rechaza. La página de la carpeta indica qué hacer.',
         failed:
           'Polyfin no puede vigilar este recurso compartido. Se sigue escaneando según su programación.',
       } as Record<string, string>,

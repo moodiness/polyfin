@@ -259,6 +259,7 @@ export function LocalFolderAddForm({
   const [useArtwork, setUseArtwork] = useState(true)
   const [readExtras, setReadExtras] = useState(true)
   const [followLinks, setFollowLinks] = useState(false)
+  const [allowGuest, setAllowGuest] = useState(false)
   const [draft, setDraft] = useState<RemoteDraft>(() => remoteDraft())
   const share = location === 'local' ? null : location
   const system = useServerSystem()
@@ -274,6 +275,7 @@ export function LocalFolderAddForm({
             : path.trim(),
         kind,
         ...(share === null ? { followLinks } : { user: user.trim(), password }),
+        ...(share === 'smb' ? { allowGuestSession: allowGuest } : {}),
         ...(isRemote(share) ? remoteFields(share, draft, false) : {}),
         ...(kind === 'music' || kind === 'homevideos' ? {} : { useArtwork, readExtras }),
       }),
@@ -368,6 +370,7 @@ export function LocalFolderAddForm({
           </Field>
         </>
       )}
+      {share === 'smb' && <GuestSessionField allowed={allowGuest} onChange={setAllowGuest} />}
       {share === 'sftp' && <SFTPKey draft={draft} onDraft={setDraft} />}
       {share === 'rclone' && (
         <RcloneRemote draft={draft} onDraft={setDraft} user={user} password={password} />
@@ -426,6 +429,7 @@ export function LocalFolderEditForm({
   const [useArtwork, setUseArtwork] = useState(folder.useArtwork)
   const [readExtras, setReadExtras] = useState(folder.readExtras)
   const [followLinks, setFollowLinks] = useState(folder.followLinks)
+  const [allowGuest, setAllowGuest] = useState(folder.allowGuestSession)
   const [kind, setKind] = useState<FolderKind>(folder.kind)
   const [confirming, setConfirming] = useState(false)
   const [draft, setDraft] = useState<RemoteDraft>(() => remoteDraft(folder))
@@ -439,6 +443,7 @@ export function LocalFolderEditForm({
         name: name.trim(),
         path: address,
         ...(share === '' ? { followLinks } : { user: user.trim(), password }),
+        ...(share === 'smb' ? { allowGuestSession: allowGuest } : {}),
         ...(isRemote(share) ? remoteFields(share, draft, true) : {}),
         ...(kind === 'music' || kind === 'homevideos' ? {} : { useArtwork, readExtras }),
         ...(retyped ? { kind } : {}),
@@ -521,6 +526,7 @@ export function LocalFolderEditForm({
           />
         </>
       )}
+      {share === 'smb' && <GuestSessionField allowed={allowGuest} onChange={setAllowGuest} />}
       {share === 'sftp' && (
         <SFTPKey
           draft={draft}
@@ -837,6 +843,29 @@ function HostKey({ folder, addonId }: { folder: LocalFolder; addonId: string }) 
             {accept.isError && <InlineError>{errorMessage(t, accept.error)}</InlineError>}
           </Notice>
         )}
+      </div>
+    </Field>
+  )
+}
+
+/**
+ * Whether an SMB share takes a session its server opens as a guest, unsigned, as some NAS do for
+ * a user they do not know: off by default, with a warning while on.
+ */
+function GuestSessionField({
+  allowed,
+  onChange,
+}: {
+  allowed: boolean
+  onChange: (allowed: boolean) => void
+}) {
+  const { t } = useI18n()
+  const text = t.localFolders
+  return (
+    <Field label={text.allowGuest} help={text.allowGuestHelp}>
+      <div className="flex flex-col gap-3">
+        <Switch checked={allowed} onChange={onChange} stateText />
+        {allowed && <Notice tone="warn">{text.allowGuestWarning}</Notice>}
       </div>
     </Field>
   )

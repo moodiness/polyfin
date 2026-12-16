@@ -217,6 +217,8 @@ const system: typeof en = {
           `${name}: il server SFTP presenta una chiave host diversa da quella salvata e Polyfin la rifiuta finché non viene accettata.`,
         shareDSA: (name: string) =>
           `${name}: questa cartella SFTP usa una chiave DSA, che Polyfin non accetta più. La sua pagina indica cosa fare.`,
+        shareGuest: (name: string) =>
+          `${name}: il server di questa condivisione SMB fa accedere il suo utente come ospite, cosa che Polyfin rifiuta. La sua pagina indica cosa fare.`,
         shareTooLarge: (name: string) =>
           `${name}: questa condivisione di rete contiene più di quanto Polyfin legga in una scansione. La sua pagina indica il limite raggiunto.`,
         shareTooSlow: (name: string) =>
@@ -515,6 +517,8 @@ const system: typeof en = {
           'La chiave host del server SFTP è una chiave DSA, che Polyfin non accetta più. La pagina della cartella indica cosa fare.',
         dsa_private_key:
           'La chiave privata della cartella è una chiave DSA, che Polyfin non accetta più. Incollane un’altra in Modifica la cartella.',
+        guest_session:
+          'Il server SMB fa accedere l’utente della condivisione come ospite, cosa che Polyfin rifiuta. La pagina della cartella indica cosa fare.',
         failed:
           'Polyfin non può monitorare questa condivisione. Viene comunque scansionata secondo la sua pianificazione.',
       } as Record<string, string>,

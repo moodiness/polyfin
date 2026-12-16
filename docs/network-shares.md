@@ -24,7 +24,7 @@ Without this, such storage has to be mounted on the host, for example with `rclo
 
 | Kind | Address | Notes |
 |---|---|---|
-| SMB share | `smb://` then server, share, and folder if the videos are not at its root: `smb://nas.local/media/movies` | Another port than 445 follows the name: `smb://nas.local:4450/media`. SMB 2 and 3 with NTLM sign-in. With a **User**, every message is signed, so that no one on the network can change the server's answers, and a server that signs the user in as a guest is refused. SMB 1 is not supported. |
+| SMB share | `smb://` then server, share, and folder if the videos are not at its root: `smb://nas.local/media/movies` | Another port than 445 follows the name: `smb://nas.local:4450/media`. SMB 2 and 3 with NTLM sign-in. With a **User**, every message is signed, so that no one on the network can change the server's answers, and a server that signs the user in as a guest is refused, unless the share allows it (see [SMB guest sessions](#smb-guest-sessions)). SMB 1 is not supported. |
 | WebDAV folder | Its address: `https://nas.local/dav/movies` | HTTP Basic sign-in. Prefer `https://`: `http://` sends the password unencrypted. |
 | S3 bucket | `s3://` then bucket, and prefix if the videos are not at its root: `s3://media/movies` | Takes an **Endpoint** and a **Region** (below). |
 | SFTP folder | `sftp://` then server and the folder's full path: `sftp://nas.local/srv/media/movies` | Another port than 22 follows the name: `sftp://nas.local:2222/srv/media/movies`. Symbolic links on the server are followed, except a link to a folder that leads to its own folder or to one above it. |
@@ -85,6 +85,15 @@ A private key that cannot be read, or a passphrase that does not open it, is ref
 - **Edit the folder** then asks for them again. Those left empty are removed on save.
 - **List the remotes** uses the stored rclone password only at the folder's own rclone address, over `https://` for an `rclones://` folder.
 - Another folder or bucket on the same server or endpoint keeps them.
+
+## SMB guest sessions
+
+A share with a **User** signs every message, so that no one on the network can change what the server sends. A server that signs the user in as a guest, or anonymously, cannot sign: Polyfin refuses such a session, and the folder fails with `guest_session`. Its page, **System › Health** and the log say why and what to do.
+
+- **Why a server does so:** a Samba server with `map to guest = Bad User` signs in as a guest a user it does not know, and with `map to guest = Bad Password` a wrong password too. Check the user and the password first.
+- **Allow a guest session (unsigned):** under **Edit the folder** of an SMB share, off by default. Polyfin then takes such a session, unsigned. A session the server opens as the user is still signed.
+- **The risk:** a guest session is not signed. Anyone on the network between Polyfin and the server can read and change what the share sends. The server's answer that tells of a guest is not signed either, so they can also turn the user's session into an unsigned one. Keep the option for a network you trust, and prefer an account the server accepts.
+- A share moved to another server turns the option off, unless it is given again. A share without a user is a guest's, unsigned, as before.
 
 ## SFTP host keys
 
@@ -155,6 +164,7 @@ A share Polyfin cannot read is reported on its page and under **System › Healt
 | `host_key_changed` | An SFTP server offers another host key than the one saved (see [SFTP host keys](#sftp-host-keys)). |
 | `host_key_dsa` | The SFTP server's saved host key, or the only one it offers, is a DSA key, which is no longer accepted (see [SFTP host keys](#sftp-host-keys)). |
 | `dsa_private_key` | The SFTP folder's private key is a DSA key, which is no longer accepted. |
+| `guest_session` | The SMB server signs the share's user in as a guest, or anonymously, which Polyfin refuses (see [SMB guest sessions](#smb-guest-sessions)). |
 | `too_deep` | The share's folders go more than 32 deep. A link on the server that leads back to a folder above it makes such folders. |
 | `too_many_folders` | The share holds more than 1,000,000 folders. |
 | `too_many_files` | The share holds more than 4,000,000 files, counting those beside the videos or the tracks, such as subtitles and images. |
