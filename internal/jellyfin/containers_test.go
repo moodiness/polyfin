@@ -68,3 +68,66 @@ func TestContainersWithoutVisibleTitlesAreHidden(t *testing.T) {
 	}
 	e.expectStatus(t, http.StatusNotFound, http.MethodGet, "/Playlists/"+adultList+"/Items", e.child, nil)
 }
+
+// A playlist's description, GET /Playlists/{id}, keeps to what its viewer
+// is shown: the titles within their reach, missing when it holds none of
+// them, and of its users all of them to its owner only, their own share
+// to anyone else. A title its owner hid stays in their watchlist's.
+func TestAPlaylistsDescriptionKeepsToWhatItsViewerIsShown(t *testing.T) {
+	t.Parallel()
+	e := newEdited(t)
+	e.user("curator", func(c *accounts.UserChanges) { c.IsAdministrator = new(true) })
+	curator := e.signIn("curator", "tv")
+	allowed, restricted := e.ids["Allowed"], e.ids["Restricted"]
+	adultList := e.createPlaylist(t, curator, map[string]any{"Name": "Late", "Ids": []string{restricted}, "IsPublic": true})
+	mixedList := e.createPlaylist(t, curator, map[string]any{"Name": "Mix", "Ids": []string{allowed, restricted}, "IsPublic": true,
+		"Users": []map[string]any{{"UserId": e.memberID, "CanEdit": true}, {"UserId": e.childID, "CanEdit": false}}})
+	describe := func(token, id string) PlaylistDto {
+		t.Helper()
+		var dto PlaylistDto
+		if status := e.get(t, "/Playlists/"+id, token, &dto); status != http.StatusOK {
+			t.Fatalf("GET /Playlists/%s: %d", id, status)
+		}
+		return dto
+	}
+	if got := describe(e.member, mixedList).ItemIds; !slices.Equal(got, []string{allowed, restricted}) {
+		t.Errorf("the member's titles: %v", got)
+	}
+	if got := describe(e.child, mixedList).ItemIds; !slices.Equal(got, []string{allowed}) {
+		t.Errorf("the child's titles: %v", got)
+	}
+	e.expectStatus(t, http.StatusNotFound, http.MethodGet, "/Playlists/"+adultList, e.child, nil)
+	if got := describe(e.member, adultList).ItemIds; !slices.Equal(got, []string{restricted}) {
+		t.Errorf("the member's titles of the late playlist: %v", got)
+	}
+
+	memberShare := PlaylistUserPermissions{UserId: e.memberID, CanEdit: true}
+	childShare := PlaylistUserPermissions{UserId: e.childID, CanEdit: false}
+	if got := describe(curator, mixedList).Shares; len(got) != 2 || !slices.Contains(got, memberShare) || !slices.Contains(got, childShare) {
+		t.Errorf("the owner's shares: %+v", got)
+	}
+	for _, viewer := range []struct {
+		name, token string
+		want        []PlaylistUserPermissions
+	}{
+		{"the member, who may edit it", e.member, []PlaylistUserPermissions{memberShare}},
+		{"the child, who may not", e.child, []PlaylistUserPermissions{childShare}},
+		{"the administrator, who sees it open", e.admin, []PlaylistUserPermissions{}},
+	} {
+		if got := describe(viewer.token, mixedList).Shares; got == nil || !slices.Equal(got, viewer.want) {
+			t.Errorf("%s's shares: %+v, want %+v", viewer.name, got, viewer.want)
+		}
+	}
+
+	// The member hides a title of their watchlist: it still holds it.
+	for _, path := range []string{"/Polyfin/UserItems/" + allowed + "/Watchlist", "/Polyfin/UserItems/" + allowed + "/Hidden"} {
+		e.expectStatus(t, http.StatusNoContent, http.MethodPost, path, e.member, nil)
+	}
+	var held WatchlistDto
+	if e.get(t, "/Polyfin/UserItems/Watchlist", e.member, &held); held.PlaylistId == "" {
+		t.Fatal("no watchlist")
+	}
+	if got := describe(e.member, held.PlaylistId).ItemIds; !slices.Equal(got, []string{allowed}) {
+		t.Errorf("the member's watchlist, its title hidden: %v", got)
+	}
+}
