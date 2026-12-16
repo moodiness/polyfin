@@ -3,6 +3,7 @@ package admin
 import (
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -613,5 +614,44 @@ func TestProviderMakesNoAdministratorsByDefault(t *testing.T) {
 	b := api.browser()
 	if location, _ := b.providerSignIn("admin"); outcome(location) != "" || b.sessionUser()["isAdministrator"] != false {
 		t.Errorf("gina: sent to %s, %v", location, b.sessionUser())
+	}
+}
+
+// Sign-ins started in a loop, from the addresses of one network, the
+// IPv6 /64s of one /48 among them, fill the sign-ins kept, and then push
+// out the loop's oldest, never another network's sign-in under way.
+func TestProviderSignInsStartedInALoopPushOutTheirOwn(t *testing.T) {
+	t.Parallel()
+	var flows once[int]
+	now := time.Now()
+	flows.addFrom("198.51.100.7", "home", 1, now.Add(providerFlowLifetime), now)
+	flows.addFrom("2001:db8:1:2::7", "phone", 2, now.Add(providerFlowLifetime), now)
+	started := func(i int) string { return "loop-" + strconv.Itoa(i) }
+	last := maxProviderPending + 99
+	for i := range last + 1 {
+		address := "203.0.113." + strconv.Itoa(i%256)
+		if i%2 == 1 {
+			address = "2001:db8:ffff:" + strconv.FormatInt(int64(i), 16) + "::1"
+		}
+		flows.addFrom(address, started(i), 0, now.Add(providerFlowLifetime+time.Duration(i)*time.Millisecond), now)
+	}
+	held := 0
+	for _, n := range flows.held {
+		held += n
+	}
+	if len(flows.entries) != maxProviderPending || held != maxProviderPending {
+		t.Errorf("%d kept, %d counted", len(flows.entries), held)
+	}
+	if value, ok := flows.take("home", now); !ok || value != 1 {
+		t.Error("the sign-in from home was pushed out")
+	}
+	if value, ok := flows.take("phone", now); !ok || value != 2 {
+		t.Error("the sign-in from the phone was pushed out")
+	}
+	if _, ok := flows.take(started(0), now); ok {
+		t.Error("the loop's oldest sign-in was kept")
+	}
+	if _, ok := flows.take(started(last), now); !ok {
+		t.Error("the loop's newest sign-in was pushed out")
 	}
 }
