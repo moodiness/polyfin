@@ -245,7 +245,7 @@ func TestAPosterOverThePixelBoundIsAnsweredAsItIs(t *testing.T) {
 	scaled := image.NewRGBA(image.Rect(0, 0, 120, 180))
 	xdraw.BiLinear.Scale(scaled, scaled.Bounds(), source, source.Bounds(), xdraw.Src, nil)
 	var want bytes.Buffer
-	if err := jpeg.Encode(&want, scaled, &jpeg.Options{Quality: 85}); err != nil {
+	if err := jpeg.Encode(&want, scaled, &jpeg.Options{Quality: defaultQuality}); err != nil {
 		t.Fatal(err)
 	}
 	if status, body := p.poster(t, "Poster", "maxWidth=120"); status != http.StatusOK || !bytes.Equal(body, want.Bytes()) {

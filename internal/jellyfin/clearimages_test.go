@@ -21,7 +21,7 @@ func TestTheImageCacheCanBeCleared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if small := h.resized(t.Context(), art.URL+"/one.jpg", original, 100); len(small.body) >= len(original.body) {
+	if small := h.resized(t.Context(), art.URL+"/one.jpg", original, 100, defaultQuality); len(small.body) >= len(original.body) {
 		t.Fatal("the image was not resized")
 	}
 	if _, err := h.fetchArtwork(t.Context(), art.URL+"/missing.jpg", false, false); err == nil {

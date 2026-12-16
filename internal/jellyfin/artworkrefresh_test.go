@@ -119,7 +119,7 @@ func TestChangedArtworkGetsANewTagAfterTheMaxAge(t *testing.T) {
 
 			ask(t, h, target)
 			tag := library.ImageTag(target)
-			resized := resizedKey(target, 240)
+			resized := resizedKey(target, 240, defaultQuality)
 			art.show("/rated.jpg", after)
 			clock.advance(imageMaxAge - time.Second)
 			if image := ask(t, h, target); !bytes.Equal(image.body, before) {
@@ -140,7 +140,7 @@ func TestChangedArtworkGetsANewTagAfterTheMaxAge(t *testing.T) {
 			if library.ImageTag(target) == tag {
 				t.Fatal("the changed picture kept its tag")
 			}
-			if resizedKey(target, 240) == resized {
+			if resizedKey(target, 240, defaultQuality) == resized {
 				t.Error("the changed picture shares its resized copies with the one before")
 			}
 			if image := ask(t, h, target); !bytes.Equal(image.body, after) {

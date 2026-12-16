@@ -47,14 +47,14 @@ const (
 
 // warmedSizes are the sizes jellyfin-web asks for a poster's card in a
 // window 1,400 pixels wide, as its card builder computes them: in a home
-// row, then in a library's grid, at 1 and at 2 device pixels per pixel.
-// Nearby sizes share their resizes (see resizedWidth): for a poster of
-// 2 by 3, they are 240, 480 and 400 pixels wide.
+// row, then in a library's grid, at 1 and at 2 device pixels per pixel,
+// at its quality. Nearby sizes share their resizes (see resizedWidth): for
+// a poster of 2 by 3, they are 240, 480 and 400 pixels wide.
 var warmedSizes = []url.Values{
-	{"fillWidth": {"217"}, "fillHeight": {"326"}},
-	{"fillWidth": {"434"}, "fillHeight": {"652"}},
-	{"fillWidth": {"200"}, "fillHeight": {"300"}},
-	{"fillWidth": {"400"}, "fillHeight": {"600"}},
+	{"fillWidth": {"217"}, "fillHeight": {"326"}, "quality": {"96"}},
+	{"fillWidth": {"434"}, "fillHeight": {"652"}, "quality": {"96"}},
+	{"fillWidth": {"200"}, "fillHeight": {"300"}, "quality": {"96"}},
+	{"fillWidth": {"400"}, "fillHeight": {"600"}, "quality": {"96"}},
 }
 
 // warmedPoster is a poster to warm: relayed from url, or read from a local
@@ -186,14 +186,14 @@ func (h *Handler) warmImage(ctx context.Context, poster warmedPoster) ([]string,
 			return nil, false
 		}
 		for _, size := range warmedSizes {
-			width := resizedWidth(size, config.Width, config.Height)
-			if width == 0 || slices.Contains(keys, resizedKey(poster.url, width)) {
+			width, quality := resizedWidth(size, config.Width, config.Height), resizedQuality(size)
+			key := resizedKey(poster.url, width, quality)
+			if width == 0 || slices.Contains(keys, key) {
 				continue
 			}
-			key := resizedKey(poster.url, width)
 			keys = append(keys, key)
 			if !h.images.kept([]string{key}) && h.images.roomToWarm() && ctx.Err() == nil {
-				h.resizedFor(ctx, poster.url, original, width, true)
+				h.resizedFor(ctx, poster.url, original, width, quality, true)
 			}
 		}
 	}
