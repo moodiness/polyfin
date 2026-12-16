@@ -170,7 +170,7 @@ func Start(ctx context.Context, options Options) *Service {
 	// server's signer that is DLNA's own (see grantDomain).
 	options.Signer = options.Signer.Domain(grantDomain)
 	s := &Service{options: options, store: newStore(options.DB)}
-	s.ssdp = &ssdp{s: s, port: options.Port, described: map[netip.Addr]*described{}}
+	s.ssdp = &ssdp{s: s, port: options.Port, described: map[netip.Addr]*described{}, describe: describe}
 	changed := options.Changed()
 	s.ssdp.apply(ctx)
 	go func() {

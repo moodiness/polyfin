@@ -43,6 +43,12 @@ const (
 	describeEvery = 10 * time.Minute
 	// maxDescribed bounds the devices whose descriptions are kept.
 	maxDescribed = 256
+	// maxReading bounds the descriptions read at once, one a device: past
+	// it, an announcement is let go, and the device's next one read in its
+	// turn. Announcements forged from many addresses of the local network
+	// so start no more reads than that, and a device's own requests never
+	// wait for one.
+	maxReading = 8
 )
 
 // ssdp answers the searches of devices on the local network and announces
@@ -63,8 +69,13 @@ type ssdp struct {
 	// stopAnnouncing ends the announcements of the listening.
 	stopAnnouncing context.CancelFunc
 	// described are the names devices announced at their addresses, which
-	// their first request takes, and the reads of their descriptions.
+	// their first request takes, and the reads of their descriptions;
+	// reading counts those being read (see maxReading).
 	described map[netip.Addr]*described
+	reading   int
+	// describe reads a device's description (see describe), which tests
+	// replace.
+	describe func(location string, from netip.Addr) (Sighting, error)
 }
 
 // described is what a device's description gave, read at, unless it is
@@ -324,7 +335,8 @@ func (d *ssdp) notify(packet *ipv4.PacketConn, kind string, port int) {
 
 // heard notes what a device announces of itself: the names its
 // description gives, read from its own address only, once at a time, and
-// not again for describeEvery.
+// not again for describeEvery, while fewer than maxReading descriptions
+// are read at once.
 func (d *ssdp) heard(message []byte, from netip.Addr) {
 	location, ok := d.s.renderer(message, from)
 	if !ok {
@@ -333,7 +345,7 @@ func (d *ssdp) heard(message []byte, from netip.Addr) {
 	now := d.s.now()
 	d.mu.Lock()
 	entry, known := d.described[from]
-	if known && (entry.reading || now.Sub(entry.at) < describeEvery) {
+	if known && (entry.reading || now.Sub(entry.at) < describeEvery) || d.reading >= maxReading {
 		d.mu.Unlock()
 		return
 	}
@@ -345,11 +357,14 @@ func (d *ssdp) heard(message []byte, from netip.Addr) {
 		d.described[from] = entry
 	}
 	entry.reading = true
+	d.reading++
+	read := d.describe
 	d.mu.Unlock()
 	go func() {
-		sighting, err := describe(location, from)
+		sighting, err := read(location, from)
 		d.mu.Lock()
 		defer d.mu.Unlock()
+		d.reading--
 		entry.reading, entry.at = false, d.s.now()
 		if err == nil {
 			entry.sighting, entry.ok = sighting, true
