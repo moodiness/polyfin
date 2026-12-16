@@ -78,6 +78,16 @@ function webClientSignIn(serverId: string | undefined): { token: string; userId:
   return null
 }
 
+/**
+ * The access token the web client keeps for this server now, null when it has none. The admin app
+ * sends it with its requests: a session it handed over lasts only while the web client holds that
+ * sign-in, so that the next person to use the browser never finds the admin app signed in as the
+ * one before. Unlike takeWebClientToken, it hands nothing over.
+ */
+export function webClientToken(serverId: string | undefined): string | null {
+  return webClientSignIn(serverId)?.token ?? null
+}
+
 /** The web client's token last handed out or turned down, which is not handed out again. */
 let tried: string | null = null
 

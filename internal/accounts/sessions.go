@@ -47,6 +47,9 @@ type AdminSession struct {
 	// CreateDeviceAdminSession): it stands for the device's token alone,
 	// which apps keep and send, not for the account's password.
 	FromDevice bool
+	// Device is the device whose sign-in opened the session, nil for one
+	// opened with a password.
+	Device *ID
 }
 
 // HashAdminToken returns the stored form of an admin session token.
@@ -64,11 +67,13 @@ func (s *Store) CreateAdminSession(ctx context.Context, user ID) (string, time.T
 
 // CreateDeviceAdminSession signs a device's user in to the admin interface,
 // for as long as the device stays signed in: the session ends with the
-// device's sign-out, and when the device signs in again, as the same user or
-// another. So the admin app, which takes jellyfin-web's sign-in in the same
-// browser, never keeps a session the web client no longer has, as Jellyfin's
-// dashboard, part of jellyfin-web, shares its sign-in. ErrNotFound when the
-// device signed out meanwhile.
+// device's sign-out, and when its user signs in on it again. The admin app,
+// which takes jellyfin-web's sign-in in the same browser, keeps it only
+// while that web client holds a sign-in of the device (see the admin
+// package's session checks), as Jellyfin's dashboard, part of jellyfin-web,
+// shares its sign-in. Another user's sign-in naming the device's identifier
+// ends nothing: an app tells its device itself. ErrNotFound when the device
+// signed out meanwhile.
 func (s *Store) CreateDeviceAdminSession(ctx context.Context, device Device) (string, time.Time, error) {
 	token, expires, err := s.createAdminSession(ctx, device.UserID, &device.ID)
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
@@ -107,14 +112,15 @@ func (s *Store) createAdminSession(ctx context.Context, user ID, device *ID) (st
 func (s *Store) AdminSession(ctx context.Context, token string) (AdminSession, error) {
 	session := AdminSession{TokenHash: HashAdminToken(token)}
 	var userID ID
-	err := s.db.QueryRow(ctx, "SELECT expires_at, user_id, device IS NOT NULL FROM admin_sessions WHERE token_hash = $1 AND expires_at > now()",
-		session.TokenHash).Scan(&session.ExpiresAt, &userID, &session.FromDevice)
+	err := s.db.QueryRow(ctx, "SELECT expires_at, user_id, device FROM admin_sessions WHERE token_hash = $1 AND expires_at > now()",
+		session.TokenHash).Scan(&session.ExpiresAt, &userID, &session.Device)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AdminSession{}, ErrNotFound
 	}
 	if err != nil {
 		return AdminSession{}, err
 	}
+	session.FromDevice = session.Device != nil
 	if session.User, err = s.User(ctx, userID); err != nil {
 		return AdminSession{}, err
 	}
