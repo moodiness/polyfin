@@ -757,8 +757,12 @@ func (h *Handler) updateSeriesTimer(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) cancelSeriesTimer(w http.ResponseWriter, r *http.Request) {
 	user := callerFrom(r.Context()).User
 	st, _, err := h.visibleSeriesTimer(r.Context(), user, r.PathValue("timerId"))
+	var keep []accounts.ID
+	if err == nil && st.User != user.ID {
+		keep, err = h.unseenTimers(r.Context(), user, st.ID)
+	}
 	if err == nil {
-		err = h.Recordings.CancelSeriesTimer(r.Context(), st.ID)
+		err = h.Recordings.CancelSeriesTimer(r.Context(), st.ID, keep)
 	}
 	if err != nil {
 		h.recordingError(w, r, err, resourceNotFound)
@@ -767,6 +771,28 @@ func (h *Handler) cancelSeriesTimer(w http.ResponseWriter, r *http.Request) {
 	h.Activity.RecordingCancelled(r.Context(), user, st.Name)
 	h.timerChanged(r.Context(), recordings.Change{Series: &st, By: &user.ID, Cancelled: true})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// unseenTimers lists the timers series made that user does not see (see
+// visibleTimers): another user's series timer cancelled takes the others
+// with it, and leaves these to their user, who could cancel them alone.
+func (h *Handler) unseenTimers(ctx context.Context, user accounts.User, series accounts.ID) ([]accounts.ID, error) {
+	timers, err := h.Recordings.Timers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	timers = slices.DeleteFunc(timers, func(t recordings.Timer) bool { return t.SeriesTimer == nil || *t.SeriesTimer != series })
+	made := make([]accounts.ID, 0, len(timers))
+	for _, t := range timers {
+		made = append(made, t.ID)
+	}
+	seen, _, err := h.visibleTimers(ctx, user, timers)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(made, func(id accounts.ID) bool {
+		return slices.ContainsFunc(seen, func(t recordings.Timer) bool { return t.ID == id })
+	}), nil
 }
 
 // visibleRecordings keeps the recordings user sees: those of the timers

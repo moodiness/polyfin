@@ -54,6 +54,7 @@ Series timers:
 - **Other airings:** once an episode is recorded, the timers the series timer made for its other airings go.
 - **Keep up to** deletes a series' oldest recordings past that many.
 - **Who sees it:** its owner, while they reach its channel or when it records on any channel, and the other users who reach its channel, a series timer on any channel included, when their parental control and blocked genres let them see its programme, as with timers. Of the other users, only administrators see one made before Polyfin kept its programme's rating. The guide marks programmes with the series timers the user sees.
+- **Cancelling another user's:** it takes with it the timers the user who cancels it sees. Those on channels they cannot reach, or of programmes their parental control or blocked genres hide, stay its owner's, as timers made by hand.
 
 Timers, series timers and recordings are kept in the database.
 

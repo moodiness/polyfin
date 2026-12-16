@@ -923,6 +923,39 @@ func TestTimersTakenByAnotherUsersSeriesTimerAreToldWithEitherUser(t *testing.T)
 	}
 }
 
+// A series timer cancelled takes its timers with it, but those it is told
+// to keep: they stay their user's, as made by hand.
+func TestACancelledSeriesTimerLeavesTheTimersItKeeps(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Minute)
+	x := id(t, channelX)
+	first := program(t, "01000000000000000000000000000000", "The Show", x, now.Add(time.Hour))
+	f.guide.programs = []library.Item{first, program(t, "02000000000000000000000000000000", "The Show", x, now.Add(25*time.Hour))}
+	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(first), Options{KeepUntil: KeepUntil[0]}, SeriesOptions{RecordAnyTime: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	timers, err := f.service.Timers(ctx)
+	if err != nil || len(timers) != 2 {
+		t.Fatalf("the series timer's timers: %+v %v", timers, err)
+	}
+	kept := timers[1].ID
+	if err := f.service.CancelSeriesTimer(ctx, st.ID, []accounts.ID{kept}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.SeriesTimer(ctx, st.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the series timer once cancelled: %v", err)
+	}
+	if _, err := f.service.Timer(ctx, timers[0].ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the timer it took with it: %v", err)
+	}
+	if got, err := f.service.Timer(ctx, kept); err != nil || got.SeriesTimer != nil || !got.Manual || got.User != f.user.ID {
+		t.Errorf("the timer it kept: %+v %v", got, err)
+	}
+}
+
 // A series timer keeps the rating and the genres of the programme it was
 // made from, which parental control and blocked genres judge it by; an
 // unrated programme's are kept too, known as none. One made before they
@@ -994,7 +1027,7 @@ func TestSeriesTimersTakeOnlyTheTimersTheirMakerSees(t *testing.T) {
 	if got, err := f.service.Timer(ctx, unseen.ID); err != nil || got.SeriesTimer != nil {
 		t.Errorf("a timer its maker does not see: %+v %v", got, err)
 	}
-	if err := f.service.CancelSeriesTimer(ctx, st.ID); err != nil {
+	if err := f.service.CancelSeriesTimer(ctx, st.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.service.Timer(ctx, seen.ID); !errors.Is(err, ErrNotFound) {
