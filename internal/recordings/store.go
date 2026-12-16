@@ -424,24 +424,35 @@ func (s *Service) UpdateSeriesTimer(ctx context.Context, id accounts.ID, o Optio
 }
 
 // CancelSeriesTimer deletes a series timer and its timers, stopping their
-// recordings, which are kept.
-func (s *Service) CancelSeriesTimer(ctx context.Context, id accounts.ID) error {
-	rows, err := s.db.Query(ctx, "DELETE FROM live_timers WHERE series_timer_id = $1 RETURNING id", id)
-	if err != nil {
+// recordings, which are kept, but the timers in keep, which stay their
+// user's, as made by hand; nil keeps none.
+func (s *Service) CancelSeriesTimer(ctx context.Context, id accounts.ID, keep []accounts.ID) error {
+	var timers []accounts.ID
+	found := false
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// The timers kept stay their user's, as made by hand.
+		if _, err := tx.Exec(ctx, "UPDATE live_timers SET series_timer_id = NULL, is_manual = true WHERE series_timer_id = $1 AND id = ANY($2)",
+			id, keep); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "DELETE FROM live_timers WHERE series_timer_id = $1 RETURNING id", id)
+		if err != nil {
+			return err
+		}
+		if timers, err = pgx.CollectRows(rows, pgx.RowTo[accounts.ID]); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, "DELETE FROM live_series_timers WHERE id = $1", id)
+		found = tag.RowsAffected() > 0
 		return err
-	}
-	timers, err := pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
-	if err != nil {
-		return err
-	}
-	tag, err := s.db.Exec(ctx, "DELETE FROM live_series_timers WHERE id = $1", id)
+	})
 	if err != nil {
 		return err
 	}
 	for _, timer := range timers {
 		s.stop(timer)
 	}
-	if tag.RowsAffected() == 0 {
+	if !found {
 		return ErrNotFound
 	}
 	return nil
