@@ -1036,7 +1036,9 @@ func compareRatings(a, b, country string) int {
 // poster of the title among its own, or those of the collections in it,
 // that tag names, as a user's listing tagged it from the first title they
 // see, else its first title's poster, a collection in it before it giving
-// its own first. ok is false when id names no collection.
+// its own first; the poster of a user's own title the request may not be
+// shown is passed over (see ownArtworkShown). ok is false when id names
+// no collection.
 func (h *Handler) collectionArtwork(r *http.Request, id accounts.ID, imageType string) (found library.Artwork, ok bool, err error) {
 	c, err := h.Collections.Get(r.Context(), id)
 	if errors.Is(err, collections.ErrNotFound) {
@@ -1077,13 +1079,32 @@ func (h *Handler) collectionArtwork(r *http.Request, id accounts.ID, imageType s
 			if err != nil {
 				return false, err
 			}
-			if tag == "" || library.ImageTag(poster.URL) == tag {
+			if tag != "" && library.ImageTag(poster.URL) == tag {
 				found = poster
 				return true, nil
 			}
-			if first.URL == "" {
-				first = poster
+			if tag != "" && first.URL != "" {
+				continue
 			}
+			// A poster the tag does not name is served as its title's
+			// image route serves it (see ownArtworkShown): a user's own
+			// title's only to a request naming the tag of one of the
+			// title's images in a user's language, as their listing tags
+			// the collection (see library.TaggedArtwork), or to a
+			// signed-in user who reaches the title.
+			_, tagged := h.Library.TaggedArtwork(r.Context(), entry, tag)
+			shown, err := h.ownArtworkShown(r, entry, tagged)
+			if err != nil {
+				return false, err
+			}
+			if !shown {
+				continue
+			}
+			if tag == "" {
+				found = poster
+				return true, nil
+			}
+			first = poster
 		}
 		return false, nil
 	}
