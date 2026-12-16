@@ -157,6 +157,14 @@ Each tile shows its buttons at its top right, dimmed until the tile is under the
 
 Apps that take no remote control show no message or stop button, and the wide tile tells why.
 
+Songs and audiobooks show as tiles too, from Jellyfin apps, Subsonic apps and DLNA devices, with a square frame for their artwork:
+
+- under the title, the artists and the album; a song with no artwork of its own shows its album's;
+- what the file holds, as the addon or the music folder describe it, then as Polyfin analyzes it: the codec, the container when it is another, the sample rate, the bit depth and the bitrate, such as "FLAC · 96 kHz · 24-bit";
+- **Audio conversion** while Polyfin converts the song for the app, with what the app is sent: "FLAC · 96 kHz · 24-bit → MP3 · 128 kbps". A song a music app takes converted in one go, often long before it ends, shows so until the app asks for it as it is again;
+- **Stop** and **Send a message** for the apps that take remote control, as for videos. Subsonic apps take none, as the Subsonic API has none;
+- no quality group, which is about video heights.
+
 **Details** ends with the way the play goes, as its source sees it. Only administrators see these rows; a member's own tile shows none of them.
 
 - **App’s address**: where the app last reached Polyfin from, as [Known proxies](reverse-proxy.md#known-proxies) resolve it, with **local network** or **internet**. A loopback, private or link-local address is the local network; any other, a carrier-grade NAT or VPN address among them, is the internet. A reverse proxy missing from Known proxies shows its own address for every app, and Health says so; that address is then not told as the local network, since it stands for apps anywhere.

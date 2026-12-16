@@ -72,6 +72,7 @@ export function ArtTile({
   titleAs: Title = 'h3',
   poster,
   fit = 'cover',
+  square = false,
   fallback,
   backdrop,
   top,
@@ -92,9 +93,11 @@ export function ArtTile({
   poster?: string
   /**
    * `cover` fills the poster's frame, cropping it; `contain` shows the whole art on a dark fill,
-   * for channel logos and square art.
+   * for channel logos.
    */
   fit?: 'cover' | 'contain'
+  /** A square frame, as album artwork is, in place of a poster's. */
+  square?: boolean
   /**
    * What the poster's frame shows when there is no poster or it fails to load: an initial or a
    * Phosphor icon. A film strip by default when a poster failed.
@@ -141,7 +144,8 @@ export function ArtTile({
   const art = backdropSrc !== undefined && !failed.has(backdropSrc) ? backdropSrc : undefined
   const frame = poster !== undefined || fallback !== undefined
   const frameClass = cx(
-    'aspect-[400/560] rounded-art shadow-[0_18px_36px_-12px_rgb(0_0_0/0.6),0_0_0_1px_rgb(255_255_255/0.08)] transition-[width] duration-700 ease-nuit motion-reduce:transition-none max-md:w-20 max-md:rounded-control',
+    square ? 'aspect-square' : 'aspect-[400/560]',
+    'rounded-art shadow-[0_18px_36px_-12px_rgb(0_0_0/0.6),0_0_0_1px_rgb(255_255_255/0.08)] transition-[width] duration-700 ease-nuit motion-reduce:transition-none max-md:w-20 max-md:rounded-control',
     wide ? 'w-[clamp(6.75rem,16vh,9.25rem)]' : 'w-[clamp(5rem,11.5vh,6.5rem)]',
   )
   const posterFrame =

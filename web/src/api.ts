@@ -6327,13 +6327,20 @@ export function fetchActivity(query: ActivityQuery, signal?: AbortSignal) {
   return request<ActivityPage>('GET', `/activity?${params}`, undefined, signal)
 }
 
-/** A video's size, codecs and bitrate (bits per second); 0 or empty when not known. */
+/**
+ * A video's size, codecs and bitrate (bits per second); 0 or empty when not known. A stream with
+ * no video, a track's, also tells its container (m4a, flac, hls…), its sample rate in Hz and its
+ * bit depth.
+ */
 export type StreamInfo = {
   width: number
   height: number
   videoCodec: string
   audioCodec: string
   bitrate: number
+  container: string
+  sampleRate: number
+  bitDepth: number
 }
 
 /** How a playback reaches its app; `stream` is HLS whose encoding is idle, so details are unknown. */
@@ -6387,6 +6394,10 @@ export type LiveSession = {
     year: number
     /** Seconds, 0 when unknown. */
     runtime: number
+    /** A track's artists, or an audiobook's authors, and its album or book; empty otherwise. */
+    artist: string
+    album: string
+    /** The item whose image is the poster: a series' for an episode, an album's for a track. */
     posterId: string
     /**
      * Whether the item's page opens in the web player: it is served and the signed-in user
@@ -6425,7 +6436,8 @@ export type LiveSession = {
     /** The first quality's height when the app stepped down to a lower one, else 0. */
     steppedDownFrom: number
   } | null
-  audio: { codec: string; channels: number; bitrate: number } | null
+  /** For a track, `sampleRate` is the one it is converted to, 0 when it keeps the source's. */
+  audio: { codec: string; channels: number; bitrate: number; sampleRate: number } | null
   /** The version the play went on from once its version's source failed; empty when it did not. */
   switchedVersion: string
   bandwidth: PlayBandwidth
