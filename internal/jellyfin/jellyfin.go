@@ -336,6 +336,10 @@ type Handler struct {
 	// subsonicReport, which tests shorten (see subsonicmedia.go).
 	subsonic       *subsonicPlays
 	subsonicReport time.Duration
+	// lengthWait is how long a play waits for the analysis of a track
+	// whose addon gives no length, which tests lengthen (see
+	// analyzeForLength).
+	lengthWait time.Duration
 	// subsonicLists are each user's places for the music lists their
 	// Subsonic apps read (see subsonicListsAtOnce).
 	subsonicLists *userSlots
@@ -423,6 +427,7 @@ func New(options Options) *Handler {
 		subsonic:         newSubsonicPlays(),
 		subsonicReport:   subsonicReport,
 		subsonicLists:    &userSlots{atOnce: subsonicListsAtOnce},
+		lengthWait:       lengthWait,
 	}
 	// Sessions read the handler's clock, which tests set.
 	h.sessions = playback.NewSessions(func() time.Time { return h.now() })
