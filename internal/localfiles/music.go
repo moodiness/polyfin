@@ -315,19 +315,26 @@ type probeTarget func(rel string) string
 
 // probeServer serves the files of a share's listing on the loopback
 // interface for ffprobe and FFmpeg, with byte ranges, each at most
-// probeBudget bytes over every request for it. stop ends it. A panic of
-// a request, of what reads the share, is logged with its stack and ends
-// that request, which its reader sees cut short.
+// probeBudget bytes over every request for it. stop ends it. It is
+// guarded (see media.Guard): the commands reading a target are given
+// their environment by media.Environ, and another process of the host is
+// served nothing. A panic of a request, of what reads the share, is
+// logged with its stack and ends that request, which its reader sees cut
+// short.
 func probeServer(list listing, logger *slog.Logger) (probeTarget, func(), error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, nil, err
 	}
+	allowed, release := media.Guard(listener.Addr())
 	var mu sync.Mutex
 	paths := map[string]string{}
 	served := map[string]*int64{}
 	server := &http.Server{ReadHeaderTimeout: probeTimeout, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer logPanic(logger, "Serving a file of a share to ffprobe ended on a panic")
+		if !allowed(w, r) {
+			return
+		}
 		mu.Lock()
 		rel, ok := paths[strings.TrimPrefix(r.URL.Path, "/")]
 		count := served[rel]
@@ -361,7 +368,10 @@ func probeServer(list listing, logger *slog.Logger) (probeTarget, func(), error)
 		paths[key], served[rel] = rel, new(int64)
 		return base + key
 	}
-	return target, func() { _ = server.Close() }, nil
+	return target, func() {
+		_ = server.Close()
+		release()
+	}, nil
 }
 
 // budgeted reads a file until probeBudget bytes of it were served.
@@ -391,8 +401,10 @@ func (b *budgeted) Read(p []byte) (int, error) {
 func (s *Service) probeTrack(ctx context.Context, target string) (trackInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, s.ffprobe, append(append([]string{"-v", "error", "-print_format", "json", "-show_format", "-show_streams"},
-		media.Opens(target, media.File)...), target)...).Output()
+	cmd := exec.CommandContext(ctx, s.ffprobe, append(append([]string{"-v", "error", "-print_format", "json", "-show_format", "-show_streams"},
+		media.Opens(target, media.File)...), target)...)
+	cmd.Env = media.Environ(target)
+	out, err := cmd.Output()
 	if err != nil {
 		return trackInfo{}, err
 	}
@@ -406,6 +418,7 @@ func (s *Service) readCover(ctx context.Context, target string) ([]byte, string,
 	defer cancel()
 	cmd := exec.CommandContext(ctx, s.ffmpeg, append(append([]string{"-v", "error", "-nostdin"}, media.Opens(target, media.File)...),
 		"-i", target, "-map", "0:v:0", "-frames:v", "1", "-c", "copy", "-f", "image2pipe", "pipe:1")...)
+	cmd.Env = media.Environ(target)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, "", err

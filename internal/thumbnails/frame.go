@@ -23,6 +23,7 @@ func Frame(ctx context.Context, ffmpeg, input string, at time.Duration, hdr bool
 	args = append(args, "-ss", strconv.FormatFloat(at.Seconds(), 'f', 3, 64), "-i", input,
 		"-map", "0:v:0", "-vf", chapterFilter(hdr), "-frames:v", "1", "-f", "yuv4mpegpipe", "pipe:1")
 	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	cmd.Env = media.Environ(input)
 	stderr := &bytes.Buffer{}
 	cmd.Stderr = &limitedBuffer{b: stderr, limit: 4 << 10}
 	stdout, err := cmd.StdoutPipe()

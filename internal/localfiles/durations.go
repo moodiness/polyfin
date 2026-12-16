@@ -113,8 +113,10 @@ func (s *Service) storeDurations(ctx context.Context, id accounts.ID, list listi
 func (s *Service) probeDuration(ctx context.Context, target string) (float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, s.ffprobe, append(append([]string{"-v", "error", "-print_format", "json", "-show_entries", "format=duration"},
-		media.Opens(target, media.File)...), target)...).Output()
+	cmd := exec.CommandContext(ctx, s.ffprobe, append(append([]string{"-v", "error", "-print_format", "json", "-show_entries", "format=duration"},
+		media.Opens(target, media.File)...), target)...)
+	cmd.Env = media.Environ(target)
+	out, err := cmd.Output()
 	if err != nil {
 		return 0, err
 	}

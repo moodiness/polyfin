@@ -324,9 +324,11 @@ type partProbe struct {
 func (s *Service) probePart(ctx context.Context, target string) (partProbe, error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, s.ffprobe, append(append([]string{"-v", "error", "-print_format", "json", "-show_entries",
+	cmd := exec.CommandContext(ctx, s.ffprobe, append(append([]string{"-v", "error", "-print_format", "json", "-show_entries",
 		"format=duration,start_time:stream=codec_type,codec_name,profile,width,height,pix_fmt:stream_disposition=attached_pic"},
-		media.Opens(target, media.File)...), target)...).Output()
+		media.Opens(target, media.File)...), target)...)
+	cmd.Env = media.Environ(target)
+	out, err := cmd.Output()
 	if err != nil {
 		return partProbe{}, err
 	}

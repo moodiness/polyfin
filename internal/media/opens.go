@@ -78,10 +78,14 @@ const PictureDemuxers = "sup,vobsub,mpeg"
 //     file's alone for one (see PictureDemuxers);
 //   - the loopback interface as the HTTP proxy, which refuses a request
 //     for another host than its own: an address the rewriting left in a
-//     playlist or a manifest is asked there, not fetched by FFmpeg.
+//     playlist or a manifest is asked there, not fetched by FFmpeg. A
+//     guarded server is named so in the environment instead, with its
+//     credential (see Guard and Environ).
 //
 // FFmpeg skips its proxy for the hosts the server's no_proxy environment
-// variable names: for those the first two alone hold.
+// variable names: for those the first two alone hold. A guarded server's
+// input is read with no_proxy short of the entries that would name the
+// server itself (see Environ).
 //
 // A path, a file on the server's disk, is read with the file protocol
 // alone, by the demuxers of one file, or of a picture subtitle file: a
@@ -108,6 +112,11 @@ func Opens(address string, reads Reading) []string {
 		protocols, demuxers = "http,tcp,crypto,data", "hls,"+oneFile
 	case Manifest:
 		demuxers = "dash," + oneFile
+	}
+	if _, _, ok := guardedPort(address); ok {
+		// Its proxy, with its credential, is in the environment (see
+		// Environ).
+		return []string{"-protocol_whitelist", protocols, "-format_whitelist", demuxers}
 	}
 	return []string{"-protocol_whitelist", protocols, "-format_whitelist", demuxers, "-http_proxy", loopback + port}
 }
