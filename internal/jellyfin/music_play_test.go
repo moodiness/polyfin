@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -103,6 +105,40 @@ func TestTracksConvertToHLSSegments(t *testing.T) {
 	}
 	if response, _ := s.fetch(t, base+segments[2]); response.StatusCode != http.StatusForbidden {
 		t.Errorf("a segment without conversion: %d", response.StatusCode)
+	}
+}
+
+// A stereo song whose addon tells its codec but not its channels stays
+// stereo converted for an app taking up to 5.1, as the iOS app's native
+// player does: mixed up to 5.1, its front alone sounded, and the bitrate
+// was shared over six channels.
+func TestConvertedSongsKeepTheirChannels(t *testing.T) {
+	t.Parallel()
+	ffmpeg, flac := tone(t)
+	ffprobe := filepath.Join(filepath.Dir(ffmpeg), "ffprobe")
+	s := newProbingServer(t, 10, ffprobe)
+	token, _, views := listening(t, s, newFakeEclipse(t, flac).url)
+	song := firstSong(t, s, token, views["New Releases"])
+	profile := map[string]any{"MaxStreamingBitrate": 140000000, "MusicStreamingTranscodingBitrate": 384000,
+		"DirectPlayProfiles": []any{map[string]string{"Type": "Audio", "Container": "mp3"}},
+		"TranscodingProfiles": []any{map[string]string{"Type": "Audio", "Container": "aac", "AudioCodec": "aac", "Protocol": "http",
+			"Context": "Streaming", "MaxAudioChannels": "6"}}}
+	var info playbackInfoResponse
+	status, body := s.call(http.MethodPost, "/Items/"+song+"/PlaybackInfo", app("web", token), map[string]any{"DeviceProfile": profile})
+	if status != http.StatusOK || json.Unmarshal(body, &info) != nil || len(info.MediaSources) != 1 || info.MediaSources[0].TranscodingUrl == "" {
+		t.Fatalf("playback info: %d %s", status, body)
+	}
+	response, converted := s.fetch(t, info.MediaSources[0].TranscodingUrl)
+	if response.StatusCode != http.StatusOK || len(converted) < 10_000 {
+		t.Fatalf("converted: %d %d bytes", response.StatusCode, len(converted))
+	}
+	path := filepath.Join(t.TempDir(), "converted.aac")
+	if err := os.WriteFile(path, converted, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(ffprobe, "-v", "error", "-show_entries", "stream=codec_name,channels", "-of", "csv=p=0", path).Output()
+	if got := strings.TrimSpace(string(out)); err != nil || got != "aac,2" {
+		t.Errorf("converted song: %q, %v; want stereo AAC", got, err)
 	}
 }
 
