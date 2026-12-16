@@ -13,9 +13,10 @@ import (
 
 // The routes of My account › Playlists: the imports of playlists from
 // music services and files, their preview, and the syncs of those that
-// follow their source (see package playlistimport). Each user reaches the
-// imports of their own playlists and those they started; an
-// administrator any, and may import as another user's playlist.
+// follow their source (see package playlistimport), and the user's own
+// playlists, which they delete there. Each user reaches the imports of
+// their own playlists and those they started; an administrator any, and
+// may import as another user's playlist.
 
 func (h *handler) playlistImportRoutes(mux *http.ServeMux) {
 	const base = "/admin/api/account/playlist-imports"
@@ -33,6 +34,16 @@ func (h *handler) playlistImportRoutes(mux *http.ServeMux) {
 	mux.Handle("POST "+base+"/{id}/save", h.signedIn(h.savePlaylistImport))
 	mux.Handle("PUT "+base+"/{id}/follow", h.signedIn(h.followPlaylistImport))
 	mux.Handle("POST "+base+"/{id}/sync", h.signedIn(h.syncPlaylistImport))
+	mux.Handle("DELETE /admin/api/account/playlists/{id}", h.signedIn(h.deleteOwnPlaylist))
+}
+
+// ownPlaylistJSON is a playlist of the user's own, as My account ›
+// Playlists lists it.
+type ownPlaylistJSON struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	CreatedAt  time.Time `json:"createdAt"`
+	HasEntries bool      `json:"hasEntries"`
 }
 
 type playlistImportJSON struct {
@@ -166,18 +177,46 @@ func (h *handler) playlistImports(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
+	own, err := h.PlaylistImports.Playlists(r.Context(), user)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
 	result := struct {
-		Imports       []playlistImportJSON `json:"imports"`
-		LastFM        bool                 `json:"lastFm"`
-		Spotify       spotifyStatusJSON    `json:"spotify"`
-		LastFMPeriods []string             `json:"lastFmPeriods"`
-		MaxFileBytes  int                  `json:"maxFileBytes"`
-	}{Imports: make([]playlistImportJSON, len(list)), LastFM: h.Accounts.Settings().LastFMAPIKey != "", Spotify: spotifyStatusOf(spotify),
-		LastFMPeriods: playlistimport.LastFMPeriods, MaxFileBytes: playlistimport.MaxFileBytes}
+		Imports []playlistImportJSON `json:"imports"`
+		// Playlists are the user's own, imported or not.
+		Playlists     []ownPlaylistJSON `json:"playlists"`
+		LastFM        bool              `json:"lastFm"`
+		Spotify       spotifyStatusJSON `json:"spotify"`
+		LastFMPeriods []string          `json:"lastFmPeriods"`
+		MaxFileBytes  int               `json:"maxFileBytes"`
+	}{Imports: make([]playlistImportJSON, len(list)), Playlists: make([]ownPlaylistJSON, len(own)), LastFM: h.Accounts.Settings().LastFMAPIKey != "",
+		Spotify: spotifyStatusOf(spotify), LastFMPeriods: playlistimport.LastFMPeriods, MaxFileBytes: playlistimport.MaxFileBytes}
 	for i, imp := range list {
 		result.Imports[i] = playlistImportOf(imp)
 	}
+	for i, p := range own {
+		result.Playlists[i] = ownPlaylistJSON{ID: p.ID.String(), Name: p.Name, CreatedAt: p.Created, HasEntries: p.HasEntries}
+	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+// deleteOwnPlaylist deletes a playlist of the user's own, imported or
+// not, or one an administrator reaches the import of (see
+// playlistimport.Service.DeletePlaylist).
+func (h *handler) deleteOwnPlaylist(w http.ResponseWriter, r *http.Request) {
+	if !h.playlistImportsOffered(w) {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	if err := h.PlaylistImports.DeletePlaylist(r.Context(), sessionFrom(r.Context()).User, id); err != nil {
+		h.playlistImportProblem(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // importOwner reads the user an import is for: the zero identifier for
