@@ -25,7 +25,8 @@ const syncedLRC = "[ar:Tone Quartet]\n[00:01.50] First line\n[00:03.05]Second li
 
 // fakeLRCLIB answers as LRCLIB's /api/get, by track name: synced and
 // plain lyrics, plain lyrics only, a long line sung many times (see
-// longLine), an instrumental, an unknown track, a track it fails on while
+// longLine), an instrumental, an unknown track, a track it knows on no
+// album it is asked for (as a video's), a track it fails on while
 // failing is set (or limits with a Retry-After while limiting is set),
 // and one it answers once release is closed. It answers its search and
 // its tracks by identifier too (see answerSearch). It counts the requests
@@ -74,6 +75,12 @@ func newFakeLRCLIB(t *testing.T) *fakeLRCLIB {
 			answer(map[string]any{"instrumental": false, "plainLyrics": "Plain words", "syncedLyrics": longLine})
 		case "Interlude":
 			answer(map[string]any{"instrumental": true, "plainLyrics": nil, "syncedLyrics": nil})
+		case "Video Song":
+			if r.URL.Query().Has("album_name") {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			answer(map[string]any{"instrumental": false, "plainLyrics": "First line", "syncedLyrics": "[00:02.00] First line\n"})
 		case "Flaky Song":
 			switch {
 			case f.failing.Load():
@@ -193,16 +200,16 @@ func TestPlainLyricsAreUnsynced(t *testing.T) {
 	f := newFakeLRCLIB(t)
 	s, _, _ := newService(t, f)
 	track := song("Plain Song")
-	// Without an album nor a length, the track is asked about without them.
-	track.Album, track.Duration = "", 0
+	// Without an album, the track is asked about without it.
+	track.Album = ""
 
 	found, ok := s.Lyrics(t.Context(), track, 5*time.Second)
 	want := []Line{{Text: "Line one"}, {Text: "Line two"}, {Text: ""}, {Text: "Line three"}}
 	if !ok || found.Synced || !slices.Equal(found.Lines, want) {
 		t.Fatalf("lyrics: %v %+v, want plain %+v", ok, found, want)
 	}
-	if query, _ := f.last(); query.Has("album_name") || query.Has("duration") {
-		t.Errorf("query %v", query)
+	if query, _ := f.last(); query.Has("album_name") || query.Get("duration") != "184" || f.count("Plain Song") != 1 {
+		t.Errorf("query %v, asked %v", query, f.asked)
 	}
 	if !s.Known(t.Context(), []accounts.ID{track.ID})[track.ID] {
 		t.Error("plain lyrics are not known")
@@ -223,7 +230,8 @@ func TestTracksWithoutLyricsAreRemembered(t *testing.T) {
 			}
 		}
 	}
-	if f.count("Unknown Song") != 1 || f.count("Interlude") != 1 || f.count("Nameless") != 0 {
+	// A track LRCLIB does not know on its album is asked about without it.
+	if f.count("Unknown Song") != 2 || f.count("Interlude") != 1 || f.count("Nameless") != 0 {
 		t.Errorf("asked %v", f.asked)
 	}
 	if known := s.Known(t.Context(), []accounts.ID{unknown.ID, instrumental.ID}); len(known) != 0 {
@@ -236,8 +244,53 @@ func TestTracksWithoutLyricsAreRemembered(t *testing.T) {
 	c.advance(time.Minute)
 	s.Lyrics(t.Context(), unknown, 5*time.Second)
 	s.Lyrics(t.Context(), instrumental, 5*time.Second)
-	if f.count("Unknown Song") != 2 || f.count("Interlude") != 1 {
+	if f.count("Unknown Song") != 4 || f.count("Interlude") != 1 {
 		t.Errorf("a month later, asked %v", f.asked)
+	}
+}
+
+func TestTracksAreAskedAboutOnceTheirLengthIsKnown(t *testing.T) {
+	t.Parallel()
+	f := newFakeLRCLIB(t)
+	s, _, _ := newService(t, f)
+	track := song("Synced Song")
+	// Without its length, LRCLIB would answer any recording's lyrics.
+	track.Duration = 0
+	if found, ok := s.Lyrics(t.Context(), track, 5*time.Second); ok {
+		t.Errorf("lyrics of a track without a length: %+v", found)
+	}
+	if n := f.count("Synced Song"); n != 0 {
+		t.Fatalf("LRCLIB was asked %d times about a track without a length", n)
+	}
+	// Once played, the track has its length, and is asked about.
+	track.Duration = 183600 * time.Millisecond
+	if found, ok := s.Lyrics(t.Context(), track, 5*time.Second); !ok || !found.Synced || f.count("Synced Song") != 1 {
+		t.Errorf("lyrics once the length is known: %v %+v, asked %v", ok, found, f.asked)
+	}
+	if query, _ := f.last(); query.Get("duration") != "184" {
+		t.Errorf("query %v", query)
+	}
+}
+
+func TestTracksUnknownOnTheirAlbumAreAskedAboutWithoutIt(t *testing.T) {
+	t.Parallel()
+	f := newFakeLRCLIB(t)
+	s, _, _ := newService(t, f)
+	// An addon names a video's album by its views.
+	track := song("Video Song")
+	track.Album = "6.8M views"
+	found, ok := s.Lyrics(t.Context(), track, 5*time.Second)
+	if want := []Line{{"First line", 2 * time.Second}}; !ok || !found.Synced || !slices.Equal(found.Lines, want) {
+		t.Fatalf("lyrics: %v %+v, want synced %+v", ok, found, want)
+	}
+	// Asked on its album, then by its artist, title and length alone.
+	want := url.Values{"artist_name": {"Tone Quartet"}, "track_name": {"Video Song"}, "duration": {"184"}}
+	if query, _ := f.last(); query.Encode() != want.Encode() || f.count("Video Song") != 2 {
+		t.Errorf("query %v, want %v, asked %v", query, want, f.asked)
+	}
+	// The answer is kept: the track is not asked about again.
+	if _, ok := s.Lyrics(t.Context(), track, 5*time.Second); !ok || f.count("Video Song") != 2 {
+		t.Errorf("asked again: %v", f.asked)
 	}
 }
 

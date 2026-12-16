@@ -51,6 +51,7 @@ func TestUploadedLyricsStayWhateverTheSetting(t *testing.T) {
 	t.Parallel()
 	f := newFakeLRCLIB(t)
 	s, on, c := newService(t, f)
+	// Unknown on its album and without it: two requests.
 	track := song("Unknown Song")
 	if _, ok := s.Lyrics(t.Context(), track, 5*time.Second); ok {
 		t.Fatal("lyrics of an unknown song")
@@ -63,7 +64,7 @@ func TestUploadedLyricsStayWhateverTheSetting(t *testing.T) {
 		t.Fatalf("upload: %v %+v", err, synced)
 	}
 	c.advance(missingFor + time.Hour)
-	if got, ok := s.Lyrics(t.Context(), track, 5*time.Second); !ok || !slices.Equal(got.Lines, synced.Lines) || f.count("Unknown Song") != 1 {
+	if got, ok := s.Lyrics(t.Context(), track, 5*time.Second); !ok || !slices.Equal(got.Lines, synced.Lines) || f.count("Unknown Song") != 2 {
 		t.Errorf("a month later: %v %+v, asked %v", ok, got, f.asked)
 	}
 
@@ -109,7 +110,7 @@ func TestUploadedLyricsStayWhateverTheSetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	on.Store(true)
-	if _, ok := s.Lyrics(t.Context(), track, 5*time.Second); ok || f.count("Unknown Song") != 1 {
+	if _, ok := s.Lyrics(t.Context(), track, 5*time.Second); ok || f.count("Unknown Song") != 2 {
 		t.Errorf("removed upload served, asked %v", f.asked)
 	}
 
