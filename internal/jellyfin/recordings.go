@@ -13,6 +13,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/recordings"
 )
 
@@ -1126,7 +1127,10 @@ func (h *Handler) serveRecording(w http.ResponseWriter, r *http.Request, version
 // liveRecordingFile streams a recording under way as it is written, from
 // its start; recordingId names the recording or its timer. Jellyfin
 // serves it to anyone; Polyfin to the players of users who see it, as
-// other media (see streamAccess).
+// other media (see streamAccess), and only while the access it plays
+// under stands (see endWithAccess). It is the channel's stream as it is:
+// one taller than the user's quality group, or above their bitrate limit,
+// is refused, as the channel is (see liveRecordingRefused).
 func (h *Handler) liveRecordingFile(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseGUID(r.PathValue("recordingId"))
 	if !ok || !h.recordable() {
@@ -1138,6 +1142,8 @@ func (h *Handler) liveRecordingFile(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	r, cancel := h.endWithAccess(w, r, user.ID, grant)
+	defer cancel()
 	if !h.admitPlay(w, r, user, grant.Device) {
 		return
 	}
@@ -1168,35 +1174,64 @@ func (h *Handler) liveRecordingFile(w http.ResponseWriter, r *http.Request) {
 		notFoundProblem(w)
 		return
 	}
+	if analysis, known := h.Playback.Recorded(part); known && liveRecordingRefused(user, analysis, true) {
+		h.Logger.Info("A recording under way taller than the user's quality group, or above their bitrate limit, was refused")
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
 	buffer := make([]byte, 256<<10)
+	// The stream that wrote the first bytes read writes all the others
+	// (see playback.Service.Recorded): once they may be sent, so may the
+	// rest. A stream may yet start on the file while it is empty.
+	checked, ended := false, false
 	for {
 		n, err := file.Read(buffer)
 		if n > 0 {
+			if !checked {
+				if analysis, known := h.Playback.Recorded(part); liveRecordingRefused(user, analysis, known) {
+					h.Logger.Info("A recording under way taller than the user's quality group, or above their bitrate limit, was ended")
+					return
+				}
+				checked = true
+			}
 			if _, err := w.Write(buffer[:n]); err != nil {
 				return
 			}
 			continue
 		}
-		if err != nil && !errors.Is(err, io.EOF) {
+		if err != nil && !errors.Is(err, io.EOF) || ended {
 			return
 		}
 		if flusher != nil {
 			flusher.Flush()
 		}
-		// The end of what is written: more comes until the recording stops.
+		// The end of what is written: more comes until the recording
+		// stops, then what it wrote last is read to its end.
 		select {
 		case <-r.Context().Done():
 			return
 		case <-done:
-			_, _ = io.Copy(w, file)
-			return
+			ended = true
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+// liveRecordingRefused reports whether a recording under way, which copies
+// a channel's stream as it is, may not be sent to user: its stream, as it
+// was analyzed when it started writing (see playback.Service.Recorded),
+// is taller than their quality group or above their bitrate limit, as a
+// channel's stream sent as it is is refused (see streamChannel). One not
+// known is refused to a user who has either limit.
+func liveRecordingRefused(user accounts.User, analysis media.Analysis, known bool) bool {
+	if !known {
+		return user.QualityGroup > 0 || user.MaxBitrate > 0
+	}
+	return !user.FitsGroup(videoHeight(analysis)) || overUserLimit(int64(user.MaxBitrate), analysis.Bitrate)
 }
 
 // mayWatchActive reports whether user sees the recording under way id

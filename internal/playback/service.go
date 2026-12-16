@@ -112,7 +112,10 @@ type Service struct {
 	// silent are the versions whose analysis was logged as finding video
 	// and no audio, so that it is logged once (see keepAnalysis).
 	silent sync.Map
-	hosts  *cache.Cache[string, bool]
+	// recorded are the analyses of the live streams recordings copy, by
+	// the file each writes (see Recorded).
+	recorded sync.Map
+	hosts    *cache.Cache[string, bool]
 	// indexes are keyframe times, unindexed the versions whose index
 	// cannot be read, unscanned those whose keyframes could not be read
 	// from the whole file (see scannedKeyframes), and offsets where the

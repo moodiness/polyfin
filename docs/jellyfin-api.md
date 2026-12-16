@@ -1333,7 +1333,7 @@ Polyfin's own routes, under the Live TV permission:
 ### Recordings and timers for apps
 
 - Guide programmes show their timers (`TimerId`, `SeriesTimerId`).
-- A recording under way can be followed at `/LiveTv/LiveRecordings/{id}/stream`. Unlike Jellyfin, it needs a signed-in user's credentials or play session, like Polyfin's other media.
+- A recording under way can be followed at `/LiveTv/LiveRecordings/{id}/stream`. Unlike Jellyfin, it needs a signed-in user's credentials or play session, like Polyfin's other media. It is the channel's stream as it is: one taller than the user's quality group, or above their maximum quality, is refused (403), and the stream ends once its device is signed out, its API key revoked or its user disabled, as other streams do.
 - Recordings are listed under `/LiveTv/Recordings`, and the folder at `/LiveTv/Recordings/Folders`.
 - A recording is a `Video` item of the recordings folder, whatever its programme. Jellyfin 12.4 makes its recordings library titles: an `Episode` of a `Series` and a `Season` for a series' episode, a `Movie` for any other programme, identified with pictures and similar titles. Polyfin's recordings have neither, and jellyfin-web shows them better as videos (see [What items tell apps](jellyfin-compatibility.md#what-items-tell-apps)).
 - A finished recording carries `CanDownload` in its details, and in listings asked with `Fields=CanDownload`: `true` when the user has **Can download** and `/Items/{id}/Download` serves its file. A recording under way has no file yet, and one taller than the user's quality group is refused: both are `false`.

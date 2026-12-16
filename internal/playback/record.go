@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,8 +28,16 @@ import (
 // recording joins the stream's feed first, and holds it while it runs: on
 // a tuner, it takes the tuner of a channel only watched, and fails with
 // iptv.ErrTunersRecording when every tuner records (see makeRoom).
+// What the stream was analyzed to hold is kept for path before FFmpeg
+// writes it, and while path holds what it wrote (see Recorded).
 func (s *Service) Record(ctx context.Context, user accounts.ID, version library.Version, session, path string) error {
 	key := hls.Key{Session: "record " + session, User: user.String(), Version: version.ID.String()}
+	defer func() {
+		// A stream that wrote nothing leaves path to the next one tried.
+		if info, err := os.Stat(path); err != nil || info.Size() == 0 {
+			s.recorded.Delete(path)
+		}
+	}()
 	return s.segments.Record(ctx, key, func(ctx context.Context) (hls.Remux, func(), error) {
 		ctx = forRecording(ctx)
 		held, err := s.openFeed(ctx, version)
@@ -59,8 +68,25 @@ func (s *Service) Record(ctx context.Context, user accounts.ID, version library.
 			r.InputOptions = media.LiveOptions
 		}
 		r.InputOptions = slices.Concat(r.InputOptions, media.Opens(r.Input, s.loopback.liveReading(r.Input, analysis)))
+		s.recorded.Store(path, analysis)
 		return r, func() { release(); _ = held.Close() }, nil
 	}, path)
+}
+
+// Recorded returns what the live stream a recording copies into path was
+// analyzed to hold as Record started it, which no cache's lifetime takes
+// away. A recording starts a stream on a part only while the part is
+// empty, and the next part once it holds something (see
+// recordings.Service.record): once path holds bytes, this describes every
+// one of them. ok is false before a stream started on path, once the
+// last that did ended having written nothing, and once FinishRecording
+// joined path.
+func (s *Service) Recorded(path string) (media.Analysis, bool) {
+	analysis, ok := s.recorded.Load(path)
+	if !ok {
+		return media.Analysis{}, false
+	}
+	return analysis.(media.Analysis), true
 }
 
 // CopyLive copies the live stream of a channel's HLS playlist or DASH
@@ -131,8 +157,14 @@ func liveAudio(analysis media.Analysis) int {
 }
 
 // FinishRecording joins the MPEG-TS parts of a recording into one Matroska
-// file at path (see hls.Manager.Finish).
+// file at path (see hls.Manager.Finish), and forgets what they were
+// recorded from (see Recorded).
 func (s *Service) FinishRecording(ctx context.Context, parts []string, path string) error {
+	defer func() {
+		for _, part := range parts {
+			s.recorded.Delete(part)
+		}
+	}()
 	return s.segments.Finish(ctx, parts, path)
 }
 
