@@ -2,7 +2,10 @@ package notifications
 
 import (
 	"html"
+	"regexp"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // Discord bounds an embed's title to 256 characters and its description to
@@ -84,12 +87,55 @@ func discordMessage(ev Event) discordWebhook {
 			color = 0xef4444
 		}
 	}
-	embed := discordEmbed{Title: clip(ev.Title, discordTitle), Description: clip(ev.Message, discordDescription), Color: color,
-		Timestamp: ev.At, Footer: discordFooter{Text: clip(ev.Server.Name, discordFooterText)}}
+	// The title and the description are read as markdown, the footer is not.
+	embed := discordEmbed{Title: clip(discordText(ev.Title), discordTitle), Description: clip(discordText(ev.Message), discordDescription),
+		Color: color, Timestamp: ev.At, Footer: discordFooter{Text: clip(ev.Server.Name, discordFooterText)}}
 	if ev.URL != nil {
 		embed.URL = *ev.URL
 	}
 	return discordWebhook{Username: "Polyfin", Embeds: []discordEmbed{embed}, AllowedMentions: allowedMentions{Parse: []string{}}}
+}
+
+// discordAddress matches a web address in a text, which Discord links
+// whole, a backslash put in it included: of the characters an address is
+// written with, * [ and ] aside, and not ending on punctuation, so that
+// Discord's link holds all of it.
+var discordAddress = regexp.MustCompile(`\bhttps?://[\w\-.~:/?#@!$&'()+,;=%]+[\w\-~/?#@!$&(+=%]`)
+
+// discordText escapes s for Discord's markdown, so that it shows as it is
+// written: names and texts from users, apps and addons format nothing,
+// mention no one and hide no link. A backslash goes before each character
+// that formats, links or mentions, and before a mark that starts a
+// heading, a list or a quote at the start of a line; Discord shows the
+// character after it as it is. Web addresses are left as they are.
+func discordText(s string) string {
+	addresses := discordAddress.FindAllStringIndex(s, -1)
+	var b strings.Builder
+	lineStart, number := true, false
+	for i, r := range s {
+		for len(addresses) > 0 && i >= addresses[0][1] {
+			addresses = addresses[1:]
+		}
+		if len(addresses) > 0 && i >= addresses[0][0] {
+			b.WriteRune(r)
+			lineStart, number = false, false
+			continue
+		}
+		if strings.ContainsRune("\\*_~`|[]<", r) || lineStart && strings.ContainsRune("#->+", r) || number && r == '.' {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+		switch {
+		case strings.ContainsRune("\n\r\v\f\u0085\u2028\u2029", r):
+			lineStart, number = true, false
+		case lineStart && unicode.IsSpace(r):
+		case (lineStart || number) && r >= '0' && r <= '9':
+			lineStart, number = false, true
+		default:
+			lineStart, number = false, false
+		}
+	}
+	return b.String()
 }
 
 // ntfyPublish is a message published to ntfy as JSON, to its server's
