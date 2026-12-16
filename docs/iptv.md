@@ -172,6 +172,7 @@ The step then previews the **Categories to import**, to include or leave out:
 - Channel categories **By group** or **By country**, with their channel counts.
 - With movies or series on, their categories for each type, with title counts and search, and **Include all** and **Exclude all**.
 - The preview downloads the list once, and reuses it for 5 minutes.
+- A member runs two previews at once, of accounts or of sources, whatever they group by: a third waits for one of theirs to end. Administrators run any number.
 
 The step also shows the [import options](#import-options). For movies and series, it shows the libraries choice, whether the metadata addons describe titles, and whether titles take those addons' names once opened (see [Movies and series libraries](iptv-movies-and-series.md#movies-and-series-libraries) and [Names from the metadata addons](iptv-movies-and-series.md#names-from-the-metadata-addons)). For an Xtream account, an administrator also sees **Describe new titles after each download** (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)).
 
