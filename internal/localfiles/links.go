@@ -7,8 +7,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
@@ -18,10 +22,25 @@ import (
 // leading out of it: follow tells whether it follows them (see
 // Folder.FollowLinks); fenced are the paths of the server's other folders
 // in the container that a user of it may not reach, which no link is
-// followed into (see Service.linkRule).
+// followed into (see Service.linkRule), folded where the filesystem may
+// ignore case (see foldsPaths).
 type linkRule struct {
 	follow bool
 	fenced []string
+}
+
+// foldsPaths tells whether the folders in the container may lie on a
+// filesystem that ignores case, as macOS's and Windows' do by default, and
+// on macOS the form of accents too. There a link may name a fenced folder
+// otherwise than the folder's path is written, and lead into it all the
+// same: the paths are compared folded (see foldedPath), which fences more
+// on a volume that tells them apart, never less.
+var foldsPaths = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+
+// foldedPath is path with its case folded and its accents composed, as
+// such a filesystem tells one path from another (see foldsPaths).
+func foldedPath(path string) string {
+	return cases.Fold().String(norm.NFC.String(path))
 }
 
 // allows reports whether a link of the folder whose real path is real may
@@ -31,8 +50,12 @@ func (r linkRule) allows(real, target string) bool {
 	return within(real, target) || r.follow && !r.fences(target)
 }
 
-// fences reports whether target lies in a fenced folder.
+// fences reports whether target lies in a fenced folder, compared folded
+// where the filesystem may ignore case (see foldsPaths).
 func (r linkRule) fences(target string) bool {
+	if foldsPaths {
+		target = foldedPath(target)
+	}
 	return slices.ContainsFunc(r.fenced, func(folder string) bool { return within(folder, target) })
 }
 
@@ -93,15 +116,21 @@ func (s *Service) linkRule(ctx context.Context, id accounts.ID, follow bool) (li
 	}
 	self := installed[i]
 	rule := linkRule{follow: true}
+	fence := func(folder string) {
+		if foldsPaths {
+			folder = foldedPath(folder)
+		}
+		rule.fenced = append(rule.fenced, folder)
+	}
 	for _, other := range installed {
 		if !other.Local() || other.ID == id || shareKind(other.ManifestURL) != "" || other.Enabled && reaches(self.UsedBy, other.UsedBy) {
 			continue
 		}
 		// Links are resolved to real paths: the folder is fenced by its
 		// own, and by the path it was given, should it not resolve now.
-		rule.fenced = append(rule.fenced, filepath.Clean(other.ManifestURL))
+		fence(filepath.Clean(other.ManifestURL))
 		if real, err := filepath.EvalSymlinks(other.ManifestURL); err == nil {
-			rule.fenced = append(rule.fenced, real)
+			fence(real)
 		}
 	}
 	return rule, nil

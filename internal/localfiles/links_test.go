@@ -224,6 +224,54 @@ func TestLinksIntoFoldersOfOtherUsersAreFenced(t *testing.T) {
 	}
 }
 
+// Where the filesystem ignores case, as macOS's and Windows' do by
+// default, a link naming a fenced folder in another case leads into it all
+// the same: it is fenced as well, skipped and counted, and its file is
+// never served.
+func TestLinksIntoFencedFoldersNamedInAnotherCaseAreFenced(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	other, otherDir := e.folder(KindMovies, map[string]int{"The Gold Rush (1925).mkv": 10})
+	addon, dir := e.folder(KindMovies, map[string]int{"Night of the Living Dead (1968).mkv": 10})
+	// The folders' common parent, named after the test, in upper case.
+	parent := filepath.Dir(otherDir)
+	shouted := filepath.Join(filepath.Dir(parent), strings.ToUpper(filepath.Base(parent)), filepath.Base(otherDir))
+	if _, err := os.Stat(shouted); err != nil {
+		t.Skip("the filesystem of the temporary folder tells case apart:", err)
+	}
+	symlink(t, filepath.Join(shouted, "The Gold Rush (1925).mkv"), filepath.Join(dir, "The Gold Rush (1925).mkv"))
+	if _, err := e.addons.SetUsedBy(t.Context(), other.ID, addons.UsedBy{Listed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.Update(t.Context(), addon.ID, Changes{FollowLinks: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.Scan(t.Context(), addon.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := e.files(addon.ID), map[string]string{"Night of the Living Dead (1968).mkv": "tt0063350"}; !maps.Equal(got, want) {
+		t.Errorf("files: %v", got)
+	}
+	folder, err := e.service.Folder(t.Context(), addon.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if folder.SkippedLinks != (LinkCounts{Fenced: 1}) {
+		t.Errorf("skipped %+v", folder.SkippedLinks)
+	}
+	rule, err := e.service.linkRule(t.Context(), addon.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rule.resolve(real, "The Gold Rush (1925).mkv"); err == nil {
+		t.Error("the link resolves to a file of the fenced folder")
+	}
+}
+
 // reaches tells whether every user of a folder uses another.
 func TestReaches(t *testing.T) {
 	t.Parallel()

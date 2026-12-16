@@ -115,7 +115,7 @@ Symbolic links to files of the folder are followed. Links to folders of the fold
 - a folder reached through several links is read once, and a link that leads back into the folder, or to a folder that holds it, is not followed: no loop is read twice;
 - the folders reached through the links are read within the bounds of a share's scan: 32 folders deep, 1,000,000 folders and 4,000,000 files. Past them, the scan stops with `too_deep`, `too_many_folders` or `too_many_files`, and the files found before stay.
 
-Its files play for the folder's users, whoever else may reach the files the links lead to. A link into another folder of the server is followed only when every user of this folder uses that one too: when that folder is used by everyone, or by the same groups and users or more. A link into a folder that is off, or used by fewer, is skipped. This is checked again each time a file is served, so changing who uses a folder applies at once.
+Its files play for the folder's users, whoever else may reach the files the links lead to. A link into another folder of the server is followed only when every user of this folder uses that one too: when that folder is used by everyone, or by the same groups and users or more. A link into a folder that is off, or used by fewer, is skipped. This is checked again each time a file is served, so changing who uses a folder applies at once. On macOS and Windows, whose disks ignore case by default, a link naming that folder in another case, or on macOS with its accents written otherwise, is skipped the same way.
 
 The folder's page counts the links its last scan skipped, and the server's log tells them once per scan:
 
