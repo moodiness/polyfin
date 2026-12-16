@@ -271,13 +271,27 @@ func (s *Service) emailBody(settings accounts.Settings, ev Event) (text, page st
 	return text + "\n-- \n" + footer + "\n", html.String(), nil
 }
 
-// oneLine replaces the line breaks and other control characters of s with
-// spaces, for a header.
+// oneLine is s on one line, each run of its line breaks and other control
+// characters a space: for a header, and for the names apps and devices
+// give themselves in a message's text, which then start no line of their
+// own, as a heading, a list or a quote would in Discord (see lineBreak).
 func oneLine(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
+	breaks := func(r rune) bool { return unicode.IsControl(r) || lineBreak(r) }
+	if !strings.ContainsFunc(s, breaks) {
+		return s
+	}
+	var b strings.Builder
+	broken := false
+	for _, r := range s {
+		if breaks(r) {
+			if !broken {
+				b.WriteByte(' ')
+			}
+			broken = true
+			continue
 		}
-		return r
-	}, s)
+		broken = false
+		b.WriteRune(r)
+	}
+	return b.String()
 }

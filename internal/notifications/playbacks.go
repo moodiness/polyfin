@@ -80,11 +80,11 @@ func (s *Service) playbackEvent(c plays.Change) Event {
 	if t.Kind == plays.Episode && t.Name != "" {
 		parts = append(parts, t.Name)
 	}
-	switch {
-	case p.App != "" && p.DeviceName != "":
-		parts = append(parts, s.phrase(i18n.Text{"%s on %s", "%s sur %s", "%s auf %s", "%s en %s", "%s su %s", "%s em %s"}, p.App, p.DeviceName))
-	case p.App != "" || p.DeviceName != "":
-		parts = append(parts, p.App+p.DeviceName)
+	switch app, device := oneLine(p.App), oneLine(p.DeviceName); {
+	case app != "" && device != "":
+		parts = append(parts, s.phrase(i18n.Text{"%s on %s", "%s sur %s", "%s auf %s", "%s en %s", "%s su %s", "%s em %s"}, app, device))
+	case app != "" || device != "":
+		parts = append(parts, app+device)
 	}
 	if t.Kind != plays.Channel {
 		parts = append(parts, clock(p.Position))

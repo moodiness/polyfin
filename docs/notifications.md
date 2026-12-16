@@ -61,6 +61,7 @@ Targets have two kinds of owners:
 - A Discord webhook's address pasted in a new **Webhook** target makes it a **Discord** target, and the form says so.
 - Such an address is `https://discord.com/api/webhooks/…`, or the same on `discordapp.com` and their `ptb.` and `canary.` hosts.
 - A **Webhook** target saved before with such an address is sent Discord's message, since Discord refuses any other.
+- Discord reads a message's title and text as markdown. What users, apps and addons name there shows as written: it formats nothing and hides no link, and web addresses stay whole for Discord to link. The names apps and devices give themselves stay on one line in every message, each run of line breaks a space.
 - Without an SMTP server, the email kind cannot be added, and the form says why.
 - The Telegram bot must be a member of the chat.
 - A user who is not an administrator may only add targets on public addresses, as with their own addons. An address on the local network is refused, and messages never reach one.
