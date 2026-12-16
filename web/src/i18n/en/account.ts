@@ -1226,6 +1226,27 @@ const account = {
     saved: (name: string) => `${name} is saved.`,
     savedFor: (name: string) => `It is saved as ${name}’s playlist.`,
     close: 'Close',
+    ownTitle: 'Your playlists',
+    ownHelp:
+      'The playlists you own, made in your apps or imported here. Deleting one deletes it in every app, for the users it is shared with too.',
+    noOwn: 'You have no playlist yet.',
+    importedFrom: {
+      file: 'Imported from a file',
+      listenbrainz: 'Imported from ListenBrainz',
+      lastfm: 'Imported from Last.fm',
+      spotify: 'Imported from Spotify',
+    },
+    emptyPlaylist: 'Empty',
+    created: 'Created',
+    deletePlaylist: 'Delete',
+    deletePlaylistNamed: (name: string) => `Delete ${name}`,
+    deleting: 'Deleting…',
+    deleteTitle: (name: string) => `Delete the playlist ${name}?`,
+    deleteBody:
+      'It is deleted in every app, for the users it is shared with too. This cannot be undone.',
+    deleteImportedBody:
+      'It is deleted in every app, for the users it is shared with too, and its import is forgotten: it no longer follows its source. This cannot be undone.',
+    playlistDeleted: (name: string) => `${name} is deleted.`,
     /** What stopped an import or a sync, by the code the server keeps. */
     problems: {
       not_found: 'The source has no such playlist or user.',

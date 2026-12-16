@@ -317,9 +317,18 @@ A playlist from ListenBrainz, Last.fm or Spotify can follow its source, **Every 
 - **The user's changes stay:** songs they added to the playlist, removed from it, left out or picked stay as they left them.
 - **Its result:** each followed playlist shows its last sync, how many songs it added and removed and how many were not found, its next sync, and what stopped the last one, such as a playlist gone from its source or a Spotify connection refused.
 
-Deleting the playlist forgets its import. **Forget the source** keeps the playlist and forgets where it came from.
+Deleting the playlist forgets its import (see [Deleting playlists](#deleting-playlists)). **Forget the source** keeps the playlist and forgets where it came from.
 
 The [activity log](administration.md#activity-log) records the playlists imported, and for whom, the syncs that changed something or were asked, and the syncs that failed.
+
+### Deleting playlists
+
+**Your playlists**, under **My account › Playlists**, lists the playlists the user owns, made in their apps or imported, by name, with where an imported one came from. **Delete** deletes one once the user confirms it, in a dialog that names it:
+
+- **Everywhere:** the playlist is gone from every app, for the users it is shared with too, as when an app deletes it. This cannot be undone.
+- **Its import:** an imported playlist's import is forgotten, and the playlist no longer follows its source.
+- **From the imports:** a saved import has **Delete** too. An administrator deletes there the playlists they imported for another user under **Playlist of**, and no other playlist of that user's.
+- **The Watchlist:** it is not listed, as the user's lists fill it (see [The Watchlist playlist](tracking-imports.md#the-watchlist-playlist)).
 
 <a id="playback"></a>
 

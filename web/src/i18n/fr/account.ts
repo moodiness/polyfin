@@ -1248,6 +1248,27 @@ const account: typeof en = {
     saved: (name: string) => `${name} est enregistrée.`,
     savedFor: (name: string) => `Elle est enregistrée comme playlist de ${name}.`,
     close: 'Fermer',
+    ownTitle: 'Vos playlists',
+    ownHelp:
+      'Les playlists qui sont à vous, faites dans vos applications ou importées ici. En supprimer une la supprime dans toutes les applications, pour les utilisateurs avec qui elle est partagée aussi.',
+    noOwn: 'Vous n’avez encore aucune playlist.',
+    importedFrom: {
+      file: 'Importée d’un fichier',
+      listenbrainz: 'Importée de ListenBrainz',
+      lastfm: 'Importée de Last.fm',
+      spotify: 'Importée de Spotify',
+    },
+    emptyPlaylist: 'Vide',
+    created: 'Créée',
+    deletePlaylist: 'Supprimer',
+    deletePlaylistNamed: (name: string) => `Supprimer ${name}`,
+    deleting: 'Suppression…',
+    deleteTitle: (name: string) => `Supprimer la playlist ${name}\u202f?`,
+    deleteBody:
+      'Elle est supprimée dans toutes les applications, pour les utilisateurs avec qui elle est partagée aussi. C’est définitif.',
+    deleteImportedBody:
+      'Elle est supprimée dans toutes les applications, pour les utilisateurs avec qui elle est partagée aussi, et son import est oublié\u202f: elle ne suit plus sa source. C’est définitif.',
+    playlistDeleted: (name: string) => `${name} est supprimée.`,
     problems: {
       not_found: 'La source n’a pas cette playlist ou cet utilisateur.',
       private: 'Cette playlist est privée\u202f: seules les publiques peuvent être lues.',

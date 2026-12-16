@@ -3448,9 +3448,19 @@ export type SpotifyConnection = {
   problem: string | null
 }
 
-/** The user's playlist imports, and the sources the server offers. */
+/** A playlist of the user's own, imported or made in an app, as My account › Playlists lists it. */
+export type OwnPlaylist = {
+  id: string
+  name: string
+  createdAt: string
+  hasEntries: boolean
+}
+
+/** The user's playlist imports, their own playlists, and the sources the server offers. */
 export type PlaylistImports = {
   imports: PlaylistImport[]
+  /** By name, the Watchlist aside. */
+  playlists: OwnPlaylist[]
   /** The server has a Last.fm API key. */
   lastFm: boolean
   spotify: SpotifyConnection
@@ -3590,6 +3600,13 @@ export const fetchPlaylistImport = (
 /** Discards an import, or forgets the source of a saved one, whose playlist stays. */
 export const deletePlaylistImport = (id: string) =>
   request<void>('DELETE', `${playlistImportsPath}/${seg(id)}`)
+
+/**
+ * Deletes a playlist of the user's own, or one an administrator imported for a user: its import,
+ * if any, goes with it.
+ */
+export const deletePlaylist = (id: string) =>
+  request<void>('DELETE', `/account/playlists/${seg(id)}`)
 
 /**
  * Chooses an entry's song: another candidate (`itemId`), leaving it out, or neither to take back
