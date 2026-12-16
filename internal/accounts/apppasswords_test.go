@@ -200,6 +200,44 @@ func TestAppPasswordsAreSealedAndSignIn(t *testing.T) {
 	}
 }
 
+// A salted sign-in compares as many app passwords, of their shape, for a
+// name no user has, a user without app passwords and a user with one:
+// MaxAppLinks, a decoy in place of each the user lacks, so that its time
+// tells nothing of the name. A decoy signs no one in.
+func TestSaltedSignInTellsNothingOfTheName(t *testing.T) {
+	t.Parallel()
+	pool := migrated.New(t)
+	ctx := t.Context()
+	box, _ := secrets.New(bytes.Repeat([]byte{5}, secrets.KeySize))
+	store, err := Open(ctx, pool, Sealing(box))
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := musicListener(t, store, "alex")
+	musicListener(t, store, "sam")
+	if _, _, err := store.CreateAppLink(ctx, user.ID, AppLinkSubsonic, "Car"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"alex", "sam", "nobody"} {
+		given := 0
+		_, _, err := store.AppLinkBySaltedPassword(ctx, AppLinkSubsonic, name, func(password string) bool {
+			if _, ok := CanonicalAppPassword(password); !ok {
+				t.Errorf("%s: given %q", name, password)
+			}
+			given++
+			return false
+		})
+		if !errors.Is(err, ErrAppLinkUnknown) || given != MaxAppLinks {
+			t.Errorf("%s: %d app passwords compared: %v", name, given, err)
+		}
+	}
+	for _, name := range []string{"sam", "nobody"} {
+		if _, _, err := store.AppLinkBySaltedPassword(ctx, AppLinkSubsonic, name, func(string) bool { return true }); !errors.Is(err, ErrAppLinkUnknown) {
+			t.Errorf("%s: a decoy signed in: %v", name, err)
+		}
+	}
+}
+
 // Without a key, an app password is stored as the other secrets are, as
 // it is, and signs in; the key set later seals it.
 func TestAppPasswordsWithoutAKeyAreSealedLater(t *testing.T) {

@@ -341,17 +341,14 @@ func (s *Store) AppLinkByID(ctx context.Context, kind string, id ID) (AppLink, U
 // one an app signed in with, as AppLinkByToken does. matches is given each
 // of the user's app passwords, opened with the server's secret key; one
 // the key cannot open matches nothing. ErrAppLinkUnknown reports no such
-// user, or no app password of theirs that matches.
+// user, or no app password of theirs that matches, alike: one query reads
+// the app passwords whether or not the name is a user's, and matches is
+// given the store's decoy, opened as theirs are and its answer ignored, in
+// place of each of the MaxAppLinks the user lacks, so that the time tells
+// nothing of the name.
 func (s *Store) AppLinkBySaltedPassword(ctx context.Context, kind, name string, matches func(password string) bool) (AppLink, User, error) {
-	user, err := scanUser(s.db.QueryRow(ctx, "SELECT "+userColumns+" FROM users WHERE lower(name) = lower($1)", strings.TrimSpace(name)))
-	if errors.Is(err, ErrNotFound) {
-		return AppLink{}, User{}, ErrAppLinkUnknown
-	}
-	if err != nil {
-		return AppLink{}, User{}, err
-	}
-	rows, err := s.db.Query(ctx, "SELECT "+appLinkColumns+", password FROM app_links WHERE user_id = $1 AND kind = $2 AND password IS NOT NULL",
-		user.ID, kind)
+	rows, err := s.db.Query(ctx, "SELECT "+appLinkColumns+", password FROM app_links WHERE user_id = (SELECT u.id FROM users u WHERE lower(u.name) = lower($1)) AND kind = $2 AND password IS NOT NULL",
+		strings.TrimSpace(name), kind)
 	if err != nil {
 		return AppLink{}, User{}, err
 	}
@@ -371,8 +368,12 @@ func (s *Store) AppLinkBySaltedPassword(ctx context.Context, kind, name string, 
 	for _, l := range links {
 		password, err := s.box.Open(l.password)
 		if err == nil && matches(password) {
-			return s.openedAppLink(ctx, l.link, user)
+			return s.linkOfUser(ctx, l.link, nil)
 		}
+	}
+	for range MaxAppLinks - len(links) {
+		decoy, _ := s.box.Open(s.appPasswordDecoy)
+		_ = matches(decoy)
 	}
 	return AppLink{}, User{}, ErrAppLinkUnknown
 }
