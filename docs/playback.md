@@ -78,6 +78,14 @@ ffprobe and FFmpeg read a stream at an address of Polyfin's own, on the server's
 - **Discs** are read by their path, with FFmpeg's own disc readers.
 - **Channels of tuner boxes over RTSP** are read by Polyfin itself. FFmpeg reads them from Polyfin's address too, never over RTSP.
 
+### Files of local folders on a shared computer
+
+At Polyfin's address, the files of local folders and network shares, recordings and playouts are served under a key of the server, which the command lines of FFmpeg and ffprobe name. Another account of the same computer can read it there and read the library's files with it, those of network shares included.
+
+- **Who is concerned:** the desktop app on Linux, on a computer several accounts share, and Docker installs on the host's network (`network_mode: host`, as `compose.host.yaml` sets it).
+- **Who is not:** a Docker install without the host's network. Only the processes of the container reach its loopback interface.
+- **Until it is closed:** do not run Polyfin on a computer whose other accounts you do not trust, or run it in Docker without the host's network.
+
 ### Which version plays
 
 The title's page plays the version the app sends. Most apps (the web player, Android TV, Swiftfin) send the title's identifier, which names the first version, so Polyfin chooses among all versions. Only a version picked in the version menu, under its own identifier, plays alone.

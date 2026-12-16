@@ -357,6 +357,8 @@ The media addresses Polyfin gives apps carry no token at all, but a grant: it pl
 
 An API key also stands with the administrator who made it: a new password, being disabled, no longer being an administrator or a deleted account revokes the keys they made (see [Who a key belongs to](metrics-and-api-keys.md#who-a-key-belongs-to)).
 
+On a computer several accounts share, the command lines of FFmpeg and ffprobe name the key under which Polyfin serves the library's files on the loopback interface: the other accounts can read them with it (see [Files of local folders on a shared computer](playback.md#files-of-local-folders-on-a-shared-computer)).
+
 API details: [Tokens in addresses](jellyfin-api.md#tokens-in-addresses).
 
 ## Cryptography and post-quantum readiness
