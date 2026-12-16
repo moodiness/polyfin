@@ -908,6 +908,9 @@ Music libraries come from music addons and local folders. Jellyfin music apps br
 - Jellyfin music apps browse `/Artists`, `/Artists/AlbumArtists`, and `/Items` by `parentId`, `artistIds` or `albumIds`, with Jellyfin's sorting and paging.
 - The latest albums, search and search hints go through the addons' `/search`. Artwork comes from the addons (see [Artwork](music.md#artwork)).
 - A song's or audiobook's `AlbumPrimaryImageTag` is the tag of its album's Primary image, as on Jellyfin, which apps draw for a song without its own.
+- `/Genres` with a music library, album, artist or playlist as `ParentId`, and `/MusicGenres`, list `MusicGenre` items, as Jellyfin lists a music library's genres: those of its songs and albums, from music folders' tags and what addons give. With `ItemCounts` in `Fields`, or `IncludeItemTypes`, each gives its `SongCount`, `AlbumCount` and `ArtistCount`. `/MusicGenres` without a parent lists those of the user's music folders and of the music Polyfin keeps of their addons (see [My music](music.md#my-music)).
+- They sort by name, `Descending` with `SortOrder`, or at random with `SortBy=Random`, and take `SearchTerm`, `NameStartsWith`, `NameLessThan`, `StartIndex` and `Limit`, every genre without a `Limit`. `GenreIds` with a genre's `Id` lists its albums and songs.
+- Jellyfin gives genres of music an image; Polyfin's have none.
 
 ### Music playback for apps
 
