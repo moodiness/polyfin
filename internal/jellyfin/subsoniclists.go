@@ -14,10 +14,12 @@ import (
 // place.
 const subsonicListsAtOnce = 2
 
-// userSlots holds each user's places for those lists.
+// userSlots holds each user's places, atOnce of them, for those lists
+// or for the guides of IPTV apps (see iptvGuidesAtOnce).
 type userSlots struct {
-	mu    sync.Mutex
-	users map[accounts.ID]chan struct{}
+	atOnce int
+	mu     sync.Mutex
+	users  map[accounts.ID]chan struct{}
 }
 
 // take waits for one of user's places, which release gives back.
@@ -28,7 +30,7 @@ func (u *userSlots) take(ctx context.Context, user accounts.ID) (release func(),
 		if u.users == nil {
 			u.users = map[accounts.ID]chan struct{}{}
 		}
-		slots = make(chan struct{}, subsonicListsAtOnce)
+		slots = make(chan struct{}, u.atOnce)
 		u.users[user] = slots
 	}
 	u.mu.Unlock()

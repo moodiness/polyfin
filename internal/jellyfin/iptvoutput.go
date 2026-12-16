@@ -75,7 +75,10 @@ const (
 	// written; apps fetch it every few hours, so one that waits for a
 	// place loses little, while 4 at once bound the heap they take to
 	// about 260 MiB and leave the other cores of a small server to
-	// playback. The answers 304 take no place.
+	// playback. The answers 304 take no place. A user's guides are
+	// written one at a time, the next waiting before it takes a place:
+	// the apps of one user, however slowly they read, hold one place
+	// only, and leave the others to other users.
 	iptvGuidesAtOnce = 4
 )
 
@@ -439,6 +442,11 @@ func (h *Handler) serveGuide(w http.ResponseWriter, r *http.Request, link accoun
 		w.WriteHeader(http.StatusOK)
 		return
 	}
+	release, err := h.iptvGuideUsers.take(r.Context(), user.ID)
+	if err != nil {
+		return
+	}
+	defer release()
 	select {
 	case h.iptvGuides <- struct{}{}:
 		defer func() { <-h.iptvGuides }()
