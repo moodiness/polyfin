@@ -61,7 +61,7 @@ func (h *Handler) boxSetImage(w http.ResponseWriter, r *http.Request) {
 	if resizable(image.contentType) {
 		if config, _, err := image.decodeConfig(); err == nil {
 			if width := resizedWidth(r.URL.Query(), config.Width, config.Height); width > 0 {
-				image = h.resized(r.Context(), url, image, width)
+				image = h.resized(r.Context(), url, image, width, resizedQuality(r.URL.Query()))
 			}
 		}
 	}

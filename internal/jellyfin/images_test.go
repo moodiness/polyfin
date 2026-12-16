@@ -298,13 +298,13 @@ func TestArtworkIsResizedWhenMuchSmallerIsAsked(t *testing.T) {
 		values, _ := url.ParseQuery(raw)
 		return values
 	}
-	for raw, want := range map[string]int{"maxWidth=1920": 1920, "MaxHeight=300": 640, "maxWidth=3000": 0, "": 0, "fillWidth=100&fillHeight=4000": 120} {
+	for raw, want := range map[string]int{"maxWidth=1920": 1920, "MaxHeight=300": 640, "maxWidth=3000": 0, "": 0, "fillWidth=100&fillHeight=200": 400} {
 		if got := resizedWidth(query(raw), 3840, 2160); got != want {
 			t.Errorf("%q: width %d, want %d", raw, got, want)
 		}
 	}
 	h := imageHandler(t.TempDir())
-	resized := h.resized(t.Context(), "https://art.example/backdrop.jpg", original, 1920)
+	resized := h.resized(t.Context(), "https://art.example/backdrop.jpg", original, 1920, defaultQuality)
 	config, _, err := resized.decodeConfig()
 	if err != nil || config.Width != 1920 || config.Height != 1080 || len(resized.body) >= len(original.body) {
 		t.Errorf("resized: %+v %v, %d bytes of %d", config, err, len(resized.body), len(original.body))

@@ -366,7 +366,7 @@ func (h *Handler) remoteImage(w http.ResponseWriter, r *http.Request) {
 	}
 	if image.Width > 0 && resizable(found.contentType) {
 		if config, _, err := found.decodeConfig(); err == nil && config.Width > image.Width {
-			found = h.resized(r.Context(), image.URL, found, image.Width)
+			found = h.resized(r.Context(), image.URL, found, image.Width, defaultQuality)
 		}
 	}
 	w.Header().Set("Cache-Control", taggedImage)

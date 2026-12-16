@@ -481,6 +481,9 @@ func (h *Handler) badgedPrimary(ctx context.Context, user accounts.User, item li
 	return dto.ImageTags["Primary"]
 }
 
+// badgedQuality is the JPEG quality posters with badges are drawn at.
+const badgedQuality = 88
+
 // badgedKey is the key the image at url with badges over it, as tags carry
 // them, is kept by (see pictureKey).
 func badgedKey(url, badges string) string {
@@ -497,7 +500,7 @@ func (h *Handler) badged(ctx context.Context, url string, original artwork, badg
 	}
 	key := badgedKey(url, badges)
 	if width > 0 {
-		key = resizedKey(key, width)
+		key = resizedKey(key, width, badgedQuality)
 	}
 	image, err := h.images.fetch(ctx, key, func(context.Context) (artwork, error) {
 		h.images.resizes <- struct{}{}
@@ -547,7 +550,7 @@ func (h *Handler) drawBadges(original artwork, b mosaic.Badges, size mosaic.Badg
 		}
 		return artwork{body: out.Bytes(), contentType: "image/png"}, nil
 	}
-	if err := jpeg.Encode(&out, canvas, &jpeg.Options{Quality: 88}); err != nil {
+	if err := jpeg.Encode(&out, canvas, &jpeg.Options{Quality: badgedQuality}); err != nil {
 		return artwork{}, err
 	}
 	return artwork{body: out.Bytes(), contentType: "image/jpeg"}, nil

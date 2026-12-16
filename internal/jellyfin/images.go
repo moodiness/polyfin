@@ -68,8 +68,9 @@ import (
 // image downloaded is asked again of its server once it is older than
 // imageMaxAge, as its picture may change behind the same address (see
 // artworkrefresh.go). An app asking for an image much smaller than the
-// original (see resizedWidth) gets it resized, kept the same way. Posters
-// are also warmed ahead of any request (see warmedposters.go).
+// original (see resizedWidth) gets it resized, at the quality it asks for
+// (see resizedQuality), kept the same way. Posters are also warmed ahead
+// of any request (see warmedposters.go).
 
 const (
 	// imageCacheBytes bounds the memory used by recently relayed artwork.
@@ -1006,29 +1007,47 @@ func (h *Handler) iptvHost(ctx context.Context, target string) bool {
 var widthSteps = []int{120, 160, 240, 320, 400, 480, 640, 800, 960, 1280, 1600, 1920, 2560, 3200}
 
 // resizedWidth tells the width to resize an image of width by height to
-// for what query asks: Jellyfin's maxWidth, maxHeight, fillWidth,
-// fillHeight, width and height, bounds the image fits in keeping its
-// proportions, named in any case. It is 0 when the image is to be sent as
-// it is: when nothing is asked, or the size asked for, rounded up to
-// widthSteps, is not under three quarters of the image's width.
+// for what query asks, named in any case: Jellyfin's maxWidth, maxHeight,
+// width and height, bounds the image fits in keeping its proportions, and
+// fillWidth and fillHeight, a box it covers keeping them, as Jellyfin's
+// DrawingUtils.ResizeFill: an app that crops the image to the box, as
+// jellyfin-web's square music cards do with a wide image, gets enough of
+// it to fill the box. It is 0 when the image is to be sent as it is: when
+// nothing is asked, or the size asked for, rounded up to widthSteps, is
+// not under three quarters of the image's width.
 func resizedWidth(query url.Values, width, height int) int {
 	if width <= 0 || height <= 0 {
 		return 0
 	}
-	scale := math.Inf(1)
+	fit, fill := math.Inf(1), 0.0
 	for name, values := range query {
-		side := 0
+		var side int
+		var filled bool
 		switch strings.ToLower(name) {
-		case "maxwidth", "width", "fillwidth":
+		case "maxwidth", "width":
 			side = width
-		case "maxheight", "height", "fillheight":
+		case "maxheight", "height":
 			side = height
+		case "fillwidth":
+			side, filled = width, true
+		case "fillheight":
+			side, filled = height, true
 		default:
 			continue
 		}
-		if value, err := strconv.Atoi(values[0]); err == nil && value > 0 {
-			scale = min(scale, float64(value)/float64(side))
+		value, err := strconv.Atoi(values[0])
+		if err != nil || value <= 0 {
+			continue
 		}
+		if filled {
+			fill = max(fill, float64(value)/float64(side))
+		} else {
+			fit = min(fit, float64(value)/float64(side))
+		}
+	}
+	scale := fit
+	if fill > 0 {
+		scale = min(scale, fill)
 	}
 	if scale >= 1 {
 		return 0
@@ -1044,11 +1063,29 @@ func resizedWidth(query url.Values, width, height int) int {
 	return 0
 }
 
-// resizedKey is the key an image resized to width is kept by: a picture
-// that changed behind its address has its copies of its own (see
-// pictureKey).
-func resizedKey(target string, width int) string {
-	return pictureKey(target) + "\x00width=" + strconv.Itoa(width)
+// defaultQuality is the JPEG quality of a resize when the app names none,
+// Jellyfin's default.
+const defaultQuality = 90
+
+// resizedQuality tells the JPEG quality to resize an image at for what
+// query asks: Jellyfin's quality, from 1 to 100, named in any case, else
+// defaultQuality. jellyfin-web asks for 96, music apps for 90 or 100.
+func resizedQuality(query url.Values) int {
+	for name, values := range query {
+		if strings.EqualFold(name, "quality") {
+			if value, err := strconv.Atoi(values[0]); err == nil && value >= 1 && value <= 100 {
+				return value
+			}
+		}
+	}
+	return defaultQuality
+}
+
+// resizedKey is the key an image resized to width at quality is kept by:
+// a picture that changed behind its address has its copies of its own
+// (see pictureKey).
+func resizedKey(target string, width, quality int) string {
+	return pictureKey(target) + "\x00width=" + strconv.Itoa(width) + "\x00quality=" + strconv.Itoa(quality)
 }
 
 // pictureKey is what the copies drawn from the picture at target are kept
@@ -1062,24 +1099,25 @@ func pictureKey(target string) string {
 	return target
 }
 
-// resized returns the image at target resized to width, made once and
-// kept (see imageCache), or the original when it cannot be resized.
-func (h *Handler) resized(ctx context.Context, target string, original artwork, width int) artwork {
-	return h.resizedFor(ctx, target, original, width, false)
+// resized returns the image at target resized to width, encoded at
+// quality when it is a JPEG, made once and kept (see imageCache), or the
+// original when it cannot be resized.
+func (h *Handler) resized(ctx context.Context, target string, original artwork, width, quality int) artwork {
+	return h.resizedFor(ctx, target, original, width, quality, false)
 }
 
 // resizedFor is resized, for warming a poster when warming: the resize
 // then also takes a place among warmResizes, and is kept as warmed (see
 // fetchFor).
-func (h *Handler) resizedFor(ctx context.Context, target string, original artwork, width int, warming bool) artwork {
-	image, err := h.images.fetchFor(ctx, resizedKey(target, width), warming, func(context.Context) (artwork, error) {
+func (h *Handler) resizedFor(ctx context.Context, target string, original artwork, width, quality int, warming bool) artwork {
+	image, err := h.images.fetchFor(ctx, resizedKey(target, width, quality), warming, func(context.Context) (artwork, error) {
 		if warming {
 			h.images.warmResizes <- struct{}{}
 			defer func() { <-h.images.warmResizes }()
 		}
 		h.images.resizes <- struct{}{}
 		defer func() { <-h.images.resizes }()
-		return h.resize(original, width)
+		return h.resize(original, width, quality)
 	})
 	if err != nil {
 		if ctx.Err() == nil {
@@ -1091,9 +1129,10 @@ func (h *Handler) resizedFor(ctx context.Context, target string, original artwor
 }
 
 // resize scales an image down to width, keeping its proportions: as a
-// PNG when it was one, which may be transparent, else as a JPEG. An image
-// that may not be decoded is not resized (see decodePicture).
-func (h *Handler) resize(original artwork, width int) (artwork, error) {
+// PNG when it was one, which may be transparent, else as a JPEG of
+// quality. An image that may not be decoded is not resized (see
+// decodePicture).
+func (h *Handler) resize(original artwork, width, quality int) (artwork, error) {
 	source, format, err := h.decodePicture(original.body, func(p pictureCost) int64 { return p.resized(width) })
 	if err != nil {
 		return artwork{}, err
@@ -1109,7 +1148,7 @@ func (h *Handler) resize(original artwork, width int) (artwork, error) {
 		}
 		return artwork{body: out.Bytes(), contentType: "image/png"}, nil
 	}
-	if err := jpeg.Encode(&out, scaled, &jpeg.Options{Quality: 85}); err != nil {
+	if err := jpeg.Encode(&out, scaled, &jpeg.Options{Quality: quality}); err != nil {
 		return artwork{}, err
 	}
 	return artwork{body: out.Bytes(), contentType: "image/jpeg"}, nil
@@ -1345,7 +1384,7 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 	case drawn:
 		image = h.badged(r.Context(), source, image, badges, width)
 	case width > 0:
-		image = h.resized(r.Context(), source, image, width)
+		image = h.resized(r.Context(), source, image, width, resizedQuality(r.URL.Query()))
 	}
 	answerPicture(w, r, image.body)
 }
