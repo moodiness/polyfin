@@ -3,8 +3,11 @@ package jellyfin
 import (
 	"bytes"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
@@ -102,5 +105,50 @@ func TestArtworkFailuresAreRememberedByConfinement(t *testing.T) {
 	h.ForgetArtwork([]string{cover, missing})
 	if h.ArtworkFailing(cover) || h.ArtworkFailing(missing) {
 		t.Error("failures are still told once forgotten")
+	}
+}
+
+// A confined download refused a local address, however often, finds
+// nothing of the image itself: the address, which the dead mark keeps for
+// every title and user naming it, is not found dead, so that the titles
+// that may reach it keep advertising it. An image that the same
+// confinement finds missing is still found dead.
+func TestConfinedRefusalsDoNotFindArtworkDead(t *testing.T) {
+	t.Parallel()
+	clock := &artClock{now: time.Now()}
+	// No folder: the relay keeps nothing on disk.
+	h := &Handler{Options: Options{Stremio: stremio.NewClient("test"), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}}
+	h.images.now = clock.Now
+	h.images.open("", h.Logger)
+	local := newCountingArt(t)
+	cover := local.URL + "/cover.jpg"
+
+	for i := range imageDeadAfter {
+		_, err := h.fetchArtwork(t.Context(), cover, true, false)
+		failed, ok := errors.AsType[failedDownload](err)
+		if !ok || failed.status != http.StatusForbidden || !failed.refused() || failed.dead() != (i == imageDeadAfter-1) {
+			t.Fatalf("confined download %d of a local address: %v, %+v", i+1, err, failed)
+		}
+		if failed.dead() {
+			h.artworkDead(t.Context(), accounts.ID{}, library.Artwork{URL: cover, Confined: true}, cover, failed)
+		}
+		clock.advance(imageFailureMost)
+	}
+	if h.ArtworkDead(cover) || h.withoutDead(library.Images{Primary: cover}).Primary != cover {
+		t.Error("confined refusals found the local address dead for the titles that may reach it")
+	}
+	if _, err := h.fetchArtwork(t.Context(), cover, false, false); err != nil || local.requests("/cover.jpg") != 1 {
+		t.Errorf("the download that may reach the address: %v, %d requests", err, local.requests("/cover.jpg"))
+	}
+
+	// What a public server does not have is missing whoever asks.
+	public := "http://203.0.113.9/gone.jpg"
+	gone := h.images.failed(public, true, http.StatusNotFound, errors.New("the image is missing"))
+	if gone.refused() || !gone.dead() {
+		t.Fatalf("an image its server does not have, downloaded confined: refused %v, dead %v", gone.refused(), gone.dead())
+	}
+	h.artworkDead(t.Context(), accounts.ID{}, library.Artwork{URL: public, Confined: true}, public, gone)
+	if !h.ArtworkDead(public) {
+		t.Error("an image missing from its server, downloaded confined, is not found dead")
 	}
 }

@@ -211,10 +211,17 @@ func (h *Handler) withoutDead(images library.Images) library.Images {
 	return images
 }
 
-// artworkDead remembers the artwork at url of an item found dead: the item
-// stops advertising it, and a person stops showing it as their photo (see
-// library.Service.PhotoFailed), showing TMDB's, if any, in its place.
-func (h *Handler) artworkDead(ctx context.Context, id accounts.ID, found library.Artwork, url string) {
+// artworkDead remembers the artwork at url of an item found dead, as
+// failed tells: the item stops advertising it, and a person stops showing
+// it as their photo (see library.Service.PhotoFailed), showing TMDB's, if
+// any, in its place. Both are kept by the address alone, for every item
+// and user that names it: a confined download refused the local network
+// (see failedDownload.refused) found nothing of the artwork, which others
+// may reach, and remembers neither.
+func (h *Handler) artworkDead(ctx context.Context, id accounts.ID, found library.Artwork, url string, failed failedDownload) {
+	if failed.refused() {
+		return
+	}
 	if !h.images.isDead(url) {
 		h.images.markDead(url)
 		h.Logger.Debug("Artwork is dead: its item stops showing it", "item", id.String())
