@@ -4,12 +4,14 @@ import {
   FileTextIcon,
   MagnifyingGlassIcon,
   PlugsConnectedIcon,
+  TrashIcon,
 } from '@phosphor-icons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   ApiError,
   choosePlaylistEntry,
+  deletePlaylist,
   deletePlaylistImport,
   disconnectSpotify,
   fetchListenBrainzPlaylists,
@@ -27,6 +29,7 @@ import {
   startSpotifySignIn,
   syncPlaylistImport,
   type PlaylistEntryFilter,
+  type OwnPlaylist,
   type PlaylistFollow,
   type PlaylistImport,
   type PlaylistImportEntry,
@@ -39,6 +42,7 @@ import { errorMessage, formatBytes, formatClock } from '@/format'
 import { useI18n, type Messages } from '@/i18n'
 import {
   Button,
+  ConfirmDialog,
   EmptyState,
   Field,
   Notice,
@@ -100,9 +104,14 @@ const refresh = () => void queryClient.invalidateQueries({ queryKey: queryKeys.o
 const throughAnother = (imp: PlaylistImport, meId: string) =>
   imp.source === 'spotify' && imp.startedBy?.id !== meId
 
+/** The headings the focus goes to once a playlist of their list is deleted, with its row. */
+const importsTitleId = 'playlist-imports-list'
+const ownTitleId = 'own-playlists-list'
+
 /**
  * My account › Playlists: the form that imports a playlist, the imports with their progress, the
- * preview of one ready to save, and the saved playlists that follow their source.
+ * preview of one ready to save, the saved playlists that follow their source, and the user's own
+ * playlists, which they delete here.
  */
 export default function PlaylistImports() {
   const { t } = useI18n()
@@ -133,8 +142,8 @@ export default function PlaylistImports() {
       {previewed !== undefined && (
         <Preview current={previewed} onClose={() => setPreviewId(null)} />
       )}
-      <section aria-labelledby="playlist-imports-list" className="flex flex-col gap-2">
-        <h3 id="playlist-imports-list" className="text-h3 text-ink">
+      <section aria-labelledby={importsTitleId} className="flex flex-col gap-2">
+        <h3 id={importsTitleId} tabIndex={-1} className="text-h3 text-ink focus:outline-none">
           {text.listTitle}
         </h3>
         {data.imports.length === 0 ? (
@@ -145,6 +154,9 @@ export default function PlaylistImports() {
               <ImportRow
                 key={current.id}
                 current={current}
+                playlistName={
+                  data.playlists.find((p) => p.id === current.playlistId)?.name ?? current.name
+                }
                 previewing={current.id === previewId}
                 onPreview={() => setPreviewId(current.id)}
               />
@@ -152,7 +164,122 @@ export default function PlaylistImports() {
           </RowList>
         )}
       </section>
+      <OwnPlaylists playlists={data.playlists} imports={data.imports} />
     </div>
+  )
+}
+
+/** The user's own playlists, imported or made in an app, each with Delete. */
+function OwnPlaylists({
+  playlists,
+  imports,
+}: {
+  playlists: OwnPlaylist[]
+  imports: PlaylistImport[]
+}) {
+  const { t } = useI18n()
+  const text = t.playlistImports
+  return (
+    <section aria-labelledby={ownTitleId} className="flex flex-col gap-2">
+      <h3 id={ownTitleId} tabIndex={-1} className="text-h3 text-ink focus:outline-none">
+        {text.ownTitle}
+      </h3>
+      <p className="max-w-measure text-small text-ink-2">{text.ownHelp}</p>
+      {playlists.length === 0 ? (
+        <EmptyState title={text.noOwn} />
+      ) : (
+        <RowList variant="boxed">
+          {playlists.map((p) => {
+            const imported = imports.find((i) => i.playlistId === p.id)
+            return (
+              <Row
+                key={p.id}
+                title={p.name}
+                meta={
+                  <span>
+                    {[
+                      imported !== undefined ? text.importedFrom[imported.source] : null,
+                      p.hasEntries ? null : text.emptyPlaylist,
+                    ]
+                      .filter((part) => part !== null)
+                      .map((part) => `${part} · `)
+                      .join('')}
+                    {text.created}
+                    {t.common.colon} <RelativeTime iso={p.createdAt} />
+                  </span>
+                }
+                actions={
+                  <DeletePlaylist
+                    id={p.id}
+                    name={p.name}
+                    imported={imported !== undefined}
+                    focusAfter={ownTitleId}
+                  />
+                }
+              />
+            )
+          })}
+        </RowList>
+      )}
+    </section>
+  )
+}
+
+/**
+ * Delete for a playlist, once a dialog naming it is confirmed: its import, if any, goes with it.
+ * The focus then goes to the heading of its list, as its row is gone.
+ */
+function DeletePlaylist({
+  id,
+  name,
+  imported,
+  focusAfter,
+}: {
+  id: string
+  name: string
+  imported: boolean
+  focusAfter: string
+}) {
+  const { t } = useI18n()
+  const text = t.playlistImports
+  const toast = useToast()
+  const [asked, setAsked] = useState(false)
+  const remove = useMutation({
+    mutationFn: () => deletePlaylist(id),
+    onSuccess: async () => {
+      setAsked(false)
+      toast(text.playlistDeleted(name))
+      // Once the list no longer holds its row, where the dialog gave the focus back.
+      await queryClient.invalidateQueries({ queryKey: queryKeys.ownPlaylistImports })
+      document.getElementById(focusAfter)?.focus()
+    },
+  })
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        icon={TrashIcon}
+        aria-label={text.deletePlaylistNamed(name)}
+        onClick={() => {
+          remove.reset()
+          setAsked(true)
+        }}
+      >
+        {text.deletePlaylist}
+      </Button>
+      <ConfirmDialog
+        open={asked}
+        onClose={() => setAsked(false)}
+        onConfirm={() => remove.mutate()}
+        title={text.deleteTitle(name)}
+        confirmLabel={remove.isPending ? text.deleting : text.deletePlaylist}
+        busy={remove.isPending}
+        error={remove.isError ? importError(t, remove.error) : undefined}
+      >
+        {imported ? text.deleteImportedBody : text.deleteBody}
+      </ConfirmDialog>
+    </>
   )
 }
 
@@ -628,10 +755,13 @@ function SourcePlaylists({
 /** An import: its progress, then Check and save, or the playlist saved and how it follows. */
 function ImportRow({
   current,
+  playlistName,
   previewing,
   onPreview,
 }: {
   current: PlaylistImport
+  /** The saved playlist's name now, which its user may have changed in an app. */
+  playlistName: string
   previewing: boolean
   onPreview: () => void
 }) {
@@ -716,6 +846,16 @@ function ImportRow({
             </Button>
           </div>
         )}
+        {current.state === 'saved' && current.source === 'file' && current.playlistId !== null && (
+          <div className="flex flex-wrap items-center gap-2">
+            <DeletePlaylist
+              id={current.playlistId}
+              name={playlistName}
+              imported
+              focusAfter={importsTitleId}
+            />
+          </div>
+        )}
         {current.state === 'saved' && current.source !== 'file' && (
           <Following
             current={current}
@@ -752,6 +892,14 @@ function ImportRow({
               >
                 {text.forget}
               </Button>
+            )}
+            {current.playlistId !== null && (
+              <DeletePlaylist
+                id={current.playlistId}
+                name={playlistName}
+                imported
+                focusAfter={importsTitleId}
+              />
             )}
           </Following>
         )}

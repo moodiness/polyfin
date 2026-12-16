@@ -1236,6 +1236,27 @@ const account: typeof en = {
     saved: (name: string) => `${name} ist gespeichert.`,
     savedFor: (name: string) => `Sie wird als Playlist von ${name} gespeichert.`,
     close: 'Schließen',
+    ownTitle: 'Deine Playlists',
+    ownHelp:
+      'Die Playlists, die dir gehören, in deinen Apps erstellt oder hier importiert. Wenn du eine löschst, wird sie in allen Apps gelöscht, auch für die Benutzer, mit denen sie geteilt ist.',
+    noOwn: 'Du hast noch keine Playlist.',
+    importedFrom: {
+      file: 'Aus einer Datei importiert',
+      listenbrainz: 'Von ListenBrainz importiert',
+      lastfm: 'Von Last.fm importiert',
+      spotify: 'Von Spotify importiert',
+    },
+    emptyPlaylist: 'Leer',
+    created: 'Erstellt',
+    deletePlaylist: 'Löschen',
+    deletePlaylistNamed: (name: string) => `${name} löschen`,
+    deleting: 'Wird gelöscht…',
+    deleteTitle: (name: string) => `Die Playlist ${name} löschen?`,
+    deleteBody:
+      'Sie wird in allen Apps gelöscht, auch für die Benutzer, mit denen sie geteilt ist. Das lässt sich nicht rückgängig machen.',
+    deleteImportedBody:
+      'Sie wird in allen Apps gelöscht, auch für die Benutzer, mit denen sie geteilt ist, und ihr Import wird vergessen: Sie folgt ihrer Quelle nicht mehr. Das lässt sich nicht rückgängig machen.',
+    playlistDeleted: (name: string) => `${name} ist gelöscht.`,
     problems: {
       not_found: 'Die Quelle hat keine solche Playlist und keinen solchen Benutzer.',
       private: 'Diese Playlist ist privat: Nur öffentliche können gelesen werden.',
