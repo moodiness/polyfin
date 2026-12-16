@@ -234,7 +234,7 @@ make upgrade-check UPGRADE_FROM=0.88.0,latest   # from others
 go run ./scripts/upgradecheck -help             # every option, such as -databases embedded or -keep
 ```
 
-- **The releases:** 0.71.0, the first with an embedded database and the oldest database a single-container server can hold; 0.80.0 and 0.85.0, further along the migrations; and `latest`, the newest release tag of the remote `origin` other than the candidate's version. `defaultFrom` in `scripts/upgradecheck/main.go` lists them.
+- **The releases:** 0.71.0, the first with an embedded database and the oldest database a single-container server can hold; 0.80.0 and 0.85.0, further along the migrations; and `latest`, the newest release before the commit checked out whose image is published, other than the candidate's version. A release tagged on that commit, or whose image is not published yet, is passed over for the one before it: the pushes of a release's tag and of main start the check at once. The check reads the local tags, so fetch them first. `defaultFrom` in `scripts/upgradecheck/main.go` lists them.
 - **Time:** each update takes about 12 seconds, and four run at once (`-parallel`).
 - **Before a release:** `make image-check upgrade-check VERSION=<version>` builds the release's image, then updates to it from the releases above, the latest being the one before it.
 - **A change on purpose:** when the candidate answers a fact otherwise on purpose, such as a route's status, change what the check reads in `scripts/upgradecheck/checks.go`, in the same pull request, and say so in the release notes under **Upgrading**.

@@ -2,20 +2,68 @@ package main
 
 import (
 	"errors"
+	"os"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
 
-func TestLatestReleaseLeavesOutPrereleasesAndTheCandidate(t *testing.T) {
+func TestLatestReleaseLeavesOutPrereleasesTheCandidateAndUnpublishedImages(t *testing.T) {
 	t.Parallel()
-	tags := "a1\trefs/tags/v0.9.1\nb2\trefs/tags/v0.90.0\nc3\trefs/tags/v0.89.2\nd4\trefs/tags/v0.91.0-rc.1\ne5\trefs/tags/v0.91.0\n"
+	tags := []string{"v0.9.1", "v0.90.0", "v0.89.2", "v0.91.0-rc.1", "v0.91.0"}
+	published := func(string) bool { return true }
 	for except, want := range map[string]string{"dev": "0.91.0", "0.91.0": "0.90.0"} {
-		if got, err := latestRelease(tags, except); err != nil || got != want {
+		if got, err := latestRelease(tags, except, published); err != nil || got != want {
 			t.Errorf("latestRelease(tags, %q) = %q, %v; want %q", except, got, err, want)
 		}
 	}
-	if _, err := latestRelease("d4\trefs/tags/v0.91.0-rc.1\n", "dev"); err == nil {
+	// A release tagged before its image is published is passed over for
+	// the one before it, the newest asked first.
+	var asked []string
+	notYet := func(version string) bool {
+		asked = append(asked, version)
+		return version != "0.91.0"
+	}
+	if got, err := latestRelease(tags, "dev", notYet); err != nil || got != "0.90.0" || !slices.Equal(asked, []string{"0.91.0", "0.90.0"}) {
+		t.Errorf("with 0.91.0's image unpublished: %q, %v, asked %v; want 0.90.0, asked 0.91.0 then 0.90.0", got, err, asked)
+	}
+	if _, err := latestRelease(tags, "dev", func(string) bool { return false }); err == nil {
+		t.Error("releases none of whose images is published have a latest release")
+	}
+	if _, err := latestRelease([]string{"v0.91.0-rc.1"}, "dev", published); err == nil {
 		t.Error("a list of prereleases has a latest release")
+	}
+}
+
+// The tags before a commit are those of its history: not the commit's own,
+// which a release has before its image is published, nor another branch's.
+func TestTagsBeforeACommitAreThoseOfItsHistory(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.org"}, args...)...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "first")
+	git("tag", "v0.1.0")
+	git("commit", "-q", "--allow-empty", "-m", "second")
+	git("tag", "-a", "v0.2.0", "-m", "Polyfin 0.2.0")
+	git("switch", "-q", "-c", "other", "HEAD~1")
+	git("commit", "-q", "--allow-empty", "-m", "elsewhere")
+	git("tag", "v0.9.0")
+	git("switch", "-q", "main")
+	git("commit", "-q", "--allow-empty", "-m", "third")
+	git("tag", "-a", "v0.3.0", "-m", "Polyfin 0.3.0")
+	tags, err := tagsBefore(t.Context(), dir, "HEAD")
+	if slices.Sort(tags); err != nil || !slices.Equal(tags, []string{"v0.1.0", "v0.2.0"}) {
+		t.Errorf("tagsBefore = %v, %v; want v0.1.0 and v0.2.0", tags, err)
 	}
 }
 

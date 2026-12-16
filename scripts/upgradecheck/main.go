@@ -43,7 +43,9 @@ import (
 //     aio image (see releaseImage);
 //   - 0.80.0, 250 migrations;
 //   - 0.85.0, 266 migrations;
-//   - latest, the newest release, whose users the candidate updates next.
+//   - latest, the newest release before the commit checked out whose image
+//     is published (see latestRelease), whose users the candidate updates
+//     next.
 const defaultFrom = "0.71.0,0.80.0,0.85.0,latest"
 
 // postgresImage is the PostgreSQL the external database runs: the image
@@ -81,7 +83,7 @@ func main() {
 	var from, databases string
 	var parallel int
 	flag.StringVar(&opts.candidate, "candidate", "polyfin-local:check", "the `image` upgraded to, as make image-check builds it")
-	flag.StringVar(&from, "from", defaultFrom, "the `versions` upgraded from, comma-separated; latest is the newest release tag of the remote origin")
+	flag.StringVar(&from, "from", defaultFrom, "the `versions` upgraded from, comma-separated; latest is the newest release before the commit checked out whose image is published")
 	flag.StringVar(&databases, "databases", "embedded,external", "the `kinds` of database, comma-separated: embedded, external")
 	flag.IntVar(&parallel, "parallel", 4, "the number of upgrades run at once")
 	flag.StringVar(&opts.releases, "releases", "ghcr.io/moodiness/polyfin", "the `repository` of the releases' images")
@@ -114,7 +116,7 @@ func run(ctx context.Context, opts options, from, databases string, parallel int
 	if err != nil {
 		return fail("the candidate image %s: %v", opts.candidate, err)
 	}
-	versions, err := resolveVersions(ctx, from, candidateVersion)
+	versions, err := resolveVersions(ctx, from, candidateVersion, opts.releases)
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -190,24 +192,26 @@ func databaseKinds(list string) ([]string, error) {
 	return kinds, nil
 }
 
-// resolveVersions reads the list of -from, with latest as the newest
-// release tag of the remote origin other than the candidate's own
-// version, each version once: the release about to be published may be
-// tagged before its image is.
-func resolveVersions(ctx context.Context, list, candidate string) ([]string, error) {
+// resolveVersions reads the list of -from, each version once, with latest
+// as the newest release before the commit checked out whose image is
+// published in repository (see latestRelease).
+func resolveVersions(ctx context.Context, list, candidate, repository string) ([]string, error) {
 	var versions []string
 	for version := range strings.SplitSeq(list, ",") {
 		version = strings.TrimPrefix(strings.TrimSpace(version), "v")
 		if version == "latest" {
-			var stderr strings.Builder
-			cmd := exec.CommandContext(ctx, "git", "ls-remote", "--tags", "--refs", "origin", "v*")
-			cmd.Stderr = &stderr
-			out, err := cmd.Output()
+			tags, err := tagsBefore(ctx, "", "HEAD")
 			if err != nil {
-				return nil, fmt.Errorf("find the latest release among the tags of the remote origin (or name it in -from): %w: %s",
-					err, strings.TrimSpace(stderr.String()))
+				return nil, fmt.Errorf("find the latest release among the tags before the commit checked out (or name it in -from): %w", err)
 			}
-			if version, err = latestRelease(string(out), candidate); err != nil {
+			published := func(version string) bool {
+				_, err := docker(ctx, "manifest", "inspect", releaseImage(repository, version, external))
+				if err != nil {
+					fmt.Printf("Leaving out %s, whose image is not published: %v\n", version, err)
+				}
+				return err == nil
+			}
+			if version, err = latestRelease(tags, candidate, published); err != nil {
 				return nil, err
 			}
 		}
@@ -221,14 +225,33 @@ func resolveVersions(ctx context.Context, list, candidate string) ([]string, err
 	return versions, nil
 }
 
-// latestRelease is the newest release of git ls-remote's list of tags,
-// prereleases and the version except left out.
-func latestRelease(tags, except string) (string, error) {
-	var latest []int
-	var name string
-	for line := range strings.Lines(tags) {
-		_, ref, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		match := releaseVersion.FindStringSubmatch(strings.TrimPrefix(ref, "refs/tags/v"))
+// tagsBefore lists the tags of the commits before commit, in its history,
+// in the repository at dir: not commit's own, which a release has before
+// its image is published (the pushes of its tag and of main start the
+// check at once), nor those of other branches.
+func tagsBefore(ctx context.Context, dir, commit string) ([]string, error) {
+	var stderr strings.Builder
+	cmd := exec.CommandContext(ctx, "git", "tag", "--merged", commit, "--no-contains", commit, "--list", "v*")
+	cmd.Dir = dir
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git tag: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.Fields(string(out)), nil
+}
+
+// latestRelease is the newest release among tags whose image is published,
+// prereleases and the version except left out: a release tagged before its
+// image is published is passed over for the one before it.
+func latestRelease(tags []string, except string, published func(version string) bool) (string, error) {
+	type release struct {
+		numbers []int
+		name    string
+	}
+	var releases []release
+	for _, tag := range tags {
+		match := releaseVersion.FindStringSubmatch(strings.TrimPrefix(tag, "v"))
 		if match == nil || match[0] == except {
 			continue
 		}
@@ -236,14 +259,18 @@ func latestRelease(tags, except string) (string, error) {
 		for i := range numbers {
 			numbers[i], _ = strconv.Atoi(match[i+1])
 		}
-		if latest == nil || slices.Compare(numbers, latest) > 0 {
-			latest, name = numbers, match[0]
+		releases = append(releases, release{numbers, match[0]})
+	}
+	if len(releases) == 0 {
+		return "", errors.New("no release tag before the commit checked out")
+	}
+	slices.SortFunc(releases, func(a, b release) int { return slices.Compare(b.numbers, a.numbers) })
+	for _, r := range releases {
+		if published(r.name) {
+			return r.name, nil
 		}
 	}
-	if latest == nil {
-		return "", errors.New("the remote origin has no release tag")
-	}
-	return name, nil
+	return "", errors.New("no release before the commit checked out has its image published")
 }
 
 // report prints how each upgrade went, then the failures in full, and
