@@ -45,6 +45,16 @@ A row lists its own items. When an app asks for another kind, the library derive
 
 An album or artist that a song only names is found again through the addon's search when opened. So addons without catalogs still serve search, and album, artist and playlist pages. An artist whose page at the addon lists no albums shows the albums its top songs name.
 
+### In music apps
+
+Jellyfin music apps list each music library on its own, as on a Jellyfin server with several music libraries: its albums, artists, songs, genres and playlists.
+
+- **One library at a time:** apps that show the music library chosen in their settings show that row's music, or that folder's. Choose there which library to browse.
+- **An addon without rows** has only its "My music" library, which starts empty for each user and fills with the songs they find with the app's search and play or mark favorite (see [My music](#my-music)). Until then, an app browsing it shows nothing.
+- **Names:** every "My music" is named "My music" until it gets a name of its own under **Content › Libraries**, so that apps tell the addons' apart.
+- **Genres:** a music library lists the genres its songs and albums are tagged with: a music folder's tags, and the genres an addon gives. Most addons give none, so their libraries list no genres.
+- **Playlists:** your own playlists, those shared with you and public ones, and those of music folders (see [Your playlists](#your-playlists)).
+
 ### What Polyfin keeps
 
 | Answer | Read again after |
