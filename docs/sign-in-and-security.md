@@ -194,6 +194,7 @@ Jellyfin apps cannot open the provider's page. They use Quick Connect: the app s
 
 - Polyfin uses the authorization code flow with PKCE (S256), a state and a nonce, each 32 random bytes.
 - The state also goes in a browser cookie, and is taken once, within 10 minutes. A replayed, made up or expired state, or one brought back by another browser, is refused.
+- Polyfin keeps 10,000 sign-ins under way at most: past them, a new one takes the place of the oldest of the network that holds the most, an IPv4 /24 or an IPv6 /48, so that sign-ins started in a loop push out their own, not those of other networks.
 - The ID token must be signed by a key of the provider's JWKS, from the issuer set, exactly, for the client ID set, with the sign-in's nonce.
 - Its algorithm is RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384 or ES512, with the key it requires: RSA of 2048 bits or more, P-256 for ES256, P-384 for ES384, P-521 for ES512. A token whose key does not fit its algorithm is refused.
 - Its expiry must not have passed nor its issue time be in the future, with 2 minutes allowed either way for clock drift.

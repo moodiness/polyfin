@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -94,33 +95,94 @@ type providerFlow struct {
 type once[T any] struct {
 	mu      sync.Mutex
 	entries map[string]onceEntry[T]
+	// held is how many of the entries each network holds (see onceNetwork).
+	held map[string]int
 }
 
 type onceEntry[T any] struct {
 	value   T
 	expires time.Time
+	// network is the network of the client the value was kept for.
+	network string
 }
 
-// add keeps value under token, by its hash, until expires; expired values
-// are dropped, and one at random when the store is full.
+// add keeps value under token, by its hash, until expires, for no client
+// in particular (see addFrom).
 func (o *once[T]) add(token string, value T, expires, now time.Time) {
+	o.addFrom("", token, value, expires, now)
+}
+
+// addFrom keeps value under token, by its hash, until expires, for the
+// client at address, as forwarded.Client tells it. Expired values are
+// dropped. When the store is full, the one that gives way is the value
+// expiring first of the network that holds the most (see onceNetwork):
+// whoever fills the store, from one address or from many of one network,
+// pushes out their own values, not those of the others.
+func (o *once[T]) addFrom(address, token string, value T, expires, now time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.entries == nil {
 		o.entries = map[string]onceEntry[T]{}
+		o.held = map[string]int{}
 	}
 	for key, entry := range o.entries {
 		if !entry.expires.After(now) {
-			delete(o.entries, key)
+			o.drop(key, entry)
 		}
+	}
+	key := string(accounts.HashAdminToken(token))
+	if entry, ok := o.entries[key]; ok {
+		o.drop(key, entry)
 	}
 	if len(o.entries) >= maxProviderPending {
-		for key := range o.entries {
-			delete(o.entries, key)
-			break
+		busiest, most := "", 0
+		for network, held := range o.held {
+			if held > most {
+				busiest, most = network, held
+			}
+		}
+		first, found := "", false
+		var firstEntry onceEntry[T]
+		for other, entry := range o.entries {
+			if entry.network == busiest && (!found || entry.expires.Before(firstEntry.expires)) {
+				first, firstEntry, found = other, entry, true
+			}
+		}
+		if found {
+			o.drop(first, firstEntry)
 		}
 	}
-	o.entries[string(accounts.HashAdminToken(token))] = onceEntry[T]{value: value, expires: expires}
+	network := onceNetwork(address)
+	o.entries[key] = onceEntry[T]{value: value, expires: expires, network: network}
+	o.held[network]++
+}
+
+// drop forgets entry, kept under key.
+func (o *once[T]) drop(key string, entry onceEntry[T]) {
+	delete(o.entries, key)
+	o.held[entry.network]--
+	if o.held[entry.network] <= 0 {
+		delete(o.held, entry.network)
+	}
+}
+
+// onceNetwork is the network the values kept for the client at address
+// are counted in: the /24 of an IPv4 address, the /48 of an IPv6 one,
+// where one household or one provider's customer is, as Quick Connect
+// counts its requests' networks; an address that cannot be read is its
+// own.
+func onceNetwork(address string) string {
+	parsed, err := netip.ParseAddr(address)
+	if err != nil {
+		return address
+	}
+	parsed = parsed.Unmap().WithZone("")
+	bits := 24
+	if parsed.Is6() {
+		bits = 48
+	}
+	prefix, _ := parsed.Prefix(bits)
+	return prefix.String()
 }
 
 // take returns the value under token and forgets it, false when there is
@@ -130,7 +192,9 @@ func (o *once[T]) take(token string, now time.Time) (T, bool) {
 	defer o.mu.Unlock()
 	key := string(accounts.HashAdminToken(token))
 	entry, ok := o.entries[key]
-	delete(o.entries, key)
+	if ok {
+		o.drop(key, entry)
+	}
 	if !ok || !entry.expires.After(now) {
 		var zero T
 		return zero, false
@@ -241,7 +305,7 @@ func (h *handler) beginProvider(w http.ResponseWriter, r *http.Request, pending 
 		return "", "provider_unreachable"
 	}
 	now := h.now()
-	h.providerFlows.add(pending.flow.State, pending, now.Add(providerFlowLifetime), now)
+	h.providerFlows.addFrom(forwarded.Client(r), pending.flow.State, pending, now.Add(providerFlowLifetime), now)
 	http.SetCookie(w, &http.Cookie{
 		Name:     providerCookieName,
 		Value:    pending.app + "." + pending.flow.State,
