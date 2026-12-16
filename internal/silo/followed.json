@@ -2,13 +2,13 @@
   "contract": {
     "repository": "Silo-Server/silo-server",
     "path": "contracts/api/v2/openapi.json",
-    "commit": "256d1aff1a76a395242b694dcf8ded6fde057ce7",
-    "sha256": "27f157db7a126c117c4cdf3e5f6cb7f856cd1bc2a2234e821ec3353dbb352154"
+    "commit": "b59b8d57ec503aa215fd6b3a365f3cbd95c74590",
+    "sha256": "bc2b31a3c08c5a78b61d21c09b57a2be5f608aeaab1cae01504928fb2f7bada1"
   },
   "apps": [
     {
       "repository": "Silo-Server/silo-apple",
-      "commit": "b4da090b80b92ed06a2b740404a21bd28b6b8622",
+      "commit": "3765f4045b267c7cd0035159666d50c8ee9552eb",
       "files": [
         "iosApp/iosApp/Components/MediaCardPersonalState.swift",
         "iosApp/iosApp/Components/NotInterestedMenuButton.swift",
@@ -64,7 +64,7 @@
     },
     {
       "repository": "Silo-Server/silo-android",
-      "commit": "cb588a39f6e9d8cb28f998d01c93e1854a7e44d1",
+      "commit": "98df6383d2a64c9f1307ef9f04ebd017b6d5991f",
       "files": [
         "androidApp/src/androidMain/kotlin/org/siloserver/silo/android/ui/navigation/AppNavigation.kt",
         "androidApp/src/androidMain/kotlin/org/siloserver/silo/android/ui/navigation/DeviceLoginRouteParser.kt",

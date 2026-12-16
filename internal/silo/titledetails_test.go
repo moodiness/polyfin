@@ -35,3 +35,26 @@ func TestADetailGivesTheTaglineAndStudios(t *testing.T) {
 		t.Errorf("detail: %s", w.Body)
 	}
 }
+
+// A title's detail, as its cards, carries no keywords: Silo's contract
+// took them off cards, details and history cards, which name every member
+// they may carry.
+func TestADetailCarriesNoKeywords(t *testing.T) {
+	t.Parallel()
+	id := shelfID(1)
+	h := newHarness(t, func(w http.ResponseWriter, c call) {
+		if c.path == "/Items/"+id {
+			jsonAnswer(w, map[string]any{"Id": id, "Name": "Tidewater", "Type": "Series", "Genres": []string{"Drama"}})
+			return
+		}
+		jsonAnswer(w, map[string]any{"Items": []any{}, "TotalRecordCount": 0})
+	})
+	w := h.do(http.MethodGet, "/api/v2/catalog/items/"+id, nil)
+	var detail map[string]json.RawMessage
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &detail) != nil {
+		t.Fatalf("detail: %d %s", w.Code, w.Body)
+	}
+	if _, ok := detail["keywords"]; ok || detail["genres"] == nil {
+		t.Errorf("detail: %s", w.Body)
+	}
+}

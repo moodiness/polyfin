@@ -58,7 +58,8 @@ var deviceStates = map[quickconnect.State]string{quickconnect.Pending: "pending"
 	quickconnect.Denied: "denied", quickconnect.Canceled: "canceled", quickconnect.Collected: "consumed"}
 
 // deviceCapability tells the apps whether a TV signs in with a code: while
-// Quick Connect is on. A device may then withdraw its request.
+// Quick Connect is on. A device may then withdraw its request. No sign-in
+// is approved before the TV asks for it (preapprove).
 func (s *Server) deviceCapability(w http.ResponseWriter, _ *http.Request) {
 	state := "disabled"
 	if s.options.Accounts.Settings().QuickConnectEnabled {
@@ -73,6 +74,7 @@ func (s *Server) deviceCapability(w http.ResponseWriter, _ *http.Request) {
 		Cancel                bool   `json:"cancel"`
 		OpenedSignal          bool   `json:"opened_signal"`
 		SessionBinding        bool   `json:"session_binding"`
+		Preapprove            bool   `json:"preapprove"`
 	}{State: state, Revision: revision + "-" + state, ProtocolVersions: []int{}, Cancel: state == "available"})
 }
 
