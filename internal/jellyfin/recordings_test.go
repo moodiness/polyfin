@@ -321,6 +321,55 @@ func TestSeriesTimersMakeTimers(t *testing.T) {
 	}
 }
 
+// A series timer takes the timers of its title its maker sees, and leaves
+// those their parental control blocks to whoever made them: cancelling it
+// does not cancel those.
+func TestSeriesTimersTakeOnlyTheTimersTheirMakerSees(t *testing.T) {
+	t.Parallel()
+	addon := newTVAddon(t, true, "")
+	s, service := recordingServer(t, "ffprobe-not-installed", t.TempDir())
+	_, member := recordingMember(t, s, addon.url, true)
+	s.user("teen", func(c *accounts.UserChanges) {
+		yes := true
+		c.LiveTvManagement, c.BlockedGenres = &yes, &[]string{"news"}
+	})
+	teen := s.signIn("teen", "phone")
+	next := guidePrograms(t, s, teen)["Next"]
+	// The member's timers of the title, on its channel: one teen sees, and
+	// one of the news, which teen blocks.
+	timer := func(genres []string) accounts.ID {
+		t.Helper()
+		var id accounts.ID
+		if err := s.pool.QueryRow(t.Context(), `INSERT INTO live_timers (user_id, channel_id, name, genres, start_at, end_at)
+			VALUES ($1, $2, 'Next', $3, now() + interval '2 days', now() + interval '49 hours') RETURNING id`,
+			member.ID, *next.ChannelId, genres).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	seen, blocked := timer([]string{"Movie"}), timer([]string{"News"})
+	if status, body := s.call(http.MethodPost, "/LiveTv/SeriesTimers", app("phone", teen), timerDefaults(t, s, teen, next.Id)); status != http.StatusNoContent {
+		t.Fatalf("a series timer made: %d %s", status, body)
+	}
+	series, err := service.SeriesTimers(t.Context())
+	if err != nil || len(series) != 1 {
+		t.Fatalf("series timers: %+v %v", series, err)
+	}
+	if got, err := service.Timer(t.Context(), seen); err != nil || got.SeriesTimer == nil || *got.SeriesTimer != series[0].ID {
+		t.Errorf("a timer the series timer's maker sees: %+v %v", got, err)
+	}
+	if got, err := service.Timer(t.Context(), blocked); err != nil || got.SeriesTimer != nil {
+		t.Errorf("a timer the series timer's maker does not see: %+v %v", got, err)
+	}
+	if status, _ := s.call(http.MethodDelete, "/LiveTv/SeriesTimers/"+series[0].ID.String(), app("phone", teen), nil); status != http.StatusNoContent {
+		t.Fatalf("a series timer cancelled: %d", status)
+	}
+	timers, err := service.Timers(t.Context())
+	if err != nil || len(timers) != 1 || timers[0].ID != blocked || timers[0].User != member.ID || timers[0].Status != recordings.StatusNew {
+		t.Errorf("timers once the series timer is cancelled: %+v %v", timers, err)
+	}
+}
+
 // Recording needs Jellyfin's EnableLiveTvManagement, given to
 // administrators, and stays within the user's parental control and
 // allowed hours.

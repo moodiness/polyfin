@@ -355,9 +355,11 @@ func (s *Service) SeriesTimer(ctx context.Context, id accounts.ID) (SeriesTimer,
 
 // CreateSeriesTimer has user's series timer record the programmes of p's
 // title. The timers made already for p, or for its title, become its own,
-// kept as made by hand; then its timers are made from the guide, which
-// are not told to Changed: the series timer's own change tells of them.
-func (s *Service) CreateSeriesTimer(ctx context.Context, user accounts.ID, p Programme, o Options, so SeriesOptions) (SeriesTimer, error) {
+// kept as made by hand, of those in seen alone: the timers user sees,
+// which they could cancel themselves; nil takes none. Then its timers are
+// made from the guide, which are not told to Changed: the series timer's
+// own change tells of them.
+func (s *Service) CreateSeriesTimer(ctx context.Context, user accounts.ID, p Programme, o Options, so SeriesOptions, seen []accounts.ID) (SeriesTimer, error) {
 	if !s.Available() {
 		return SeriesTimer{}, ErrUnavailable
 	}
@@ -377,7 +379,8 @@ func (s *Service) CreateSeriesTimer(ctx context.Context, user accounts.ID, p Pro
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE live_timers SET series_timer_id = $1, is_manual = true
-			WHERE status <> 'Completed' AND (program_id = $2 OR lower(name) = lower($3))`, st.ID, p.Program, p.Name)
+			WHERE status <> 'Completed' AND (program_id = $2 OR lower(name) = lower($3)) AND id = ANY($4)`,
+			st.ID, p.Program, p.Name, seen)
 		return err
 	})
 	if err != nil {
