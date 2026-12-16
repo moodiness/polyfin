@@ -46,22 +46,36 @@ func TestAGuardedServerIsTheProxyOfItsEnvironment(t *testing.T) {
 	if proxy.Host != addr.String() || len(credential) < 32 || strings.Contains(strings.Join(options, " "), credential) {
 		t.Fatalf("the proxy is %v", proxy)
 	}
-	environ := Environ(address)
-	var proxies, direct []string
-	for _, variable := range environ {
-		name, value, _ := strings.Cut(variable, "=")
-		switch {
-		case strings.EqualFold(name, "http_proxy"):
-			proxies = append(proxies, value)
-		case strings.EqualFold(name, "no_proxy"):
-			direct = append(direct, value)
+	split := func(environ []string) (proxies, direct []string) {
+		for _, variable := range environ {
+			name, value, _ := strings.Cut(variable, "=")
+			switch {
+			case strings.EqualFold(name, "http_proxy"):
+				proxies = append(proxies, value)
+			case strings.EqualFold(name, "no_proxy"):
+				direct = append(direct, value)
+			}
 		}
+		return proxies, direct
 	}
+	proxies, direct := split(Environ(address))
 	if !slices.Equal(proxies, []string{"http://polyfin:" + credential + "@" + addr.String()}) {
 		t.Errorf("the environment names the proxies %q", proxies)
 	}
 	if !slices.Equal(direct, []string{"media.lan,.home.arpa"}) {
 		t.Errorf("the environment reads directly %q", direct)
+	}
+	// A run of several inputs: the guarded server's credential, and the
+	// hosts of the other http and https inputs read directly, as before,
+	// rather than asked of the server, which would refuse them.
+	proxies, direct = split(EnvironOf([]string{"ffmpeg", "-i", "https://subs.example/movie.sup", "-f", "lavfi", "-i", "anullsrc",
+		"-i", address, "-i", unguarded}))
+	if !slices.Equal(proxies, []string{"http://polyfin:" + credential + "@" + addr.String()}) ||
+		!slices.Equal(direct, []string{"media.lan,.home.arpa,subs.example"}) {
+		t.Errorf("several inputs: the proxies %q, read directly %q", proxies, direct)
+	}
+	if environ := EnvironOf([]string{"ffmpeg", "-i", unguarded, "-i", "https://subs.example/movie.sup"}); environ != nil {
+		t.Errorf("a run without a guarded server's input is given %q", environ)
 	}
 
 	ask := func(authorization string) (bool, *httptest.ResponseRecorder, *http.Request) {

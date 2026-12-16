@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/metrics"
 )
 
@@ -545,6 +546,7 @@ func (l *live) start() *liveRun {
 	go func() {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, l.m.ffmpegPath(), args...)
+		cmd.Env = media.EnvironOf(cmd.Args)
 		cmd.WaitDelay = 5 * time.Second
 		stderr := &tail{limit: 4096}
 		cmd.Stderr = stderr

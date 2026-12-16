@@ -58,7 +58,7 @@ func readingProbe(_ media.Prober, ctx context.Context, target string) (media.Ana
 		return media.Analysis{}, err
 	}
 	request.Header.Set("Range", "bytes=0-9")
-	response, err := http.DefaultClient.Do(request)
+	response, err := http.DefaultClient.Do(credentialed(request))
 	if err != nil {
 		return media.Analysis{}, err
 	}

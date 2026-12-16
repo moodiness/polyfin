@@ -301,7 +301,7 @@ func TestReadsWithinABudgetFetchNoMoreThanIt(t *testing.T) {
 					t.Fatal(err)
 				}
 				request.Header.Set("Range", fmt.Sprintf("bytes=%d-", off))
-				response, err := ffmpeg.Do(request)
+				response, err := ffmpeg.Do(credentialed(request))
 				if err != nil {
 					t.Fatal(err)
 				}

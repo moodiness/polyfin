@@ -120,7 +120,7 @@ func fetchRange(ctx context.Context, target string, first, last int64) ([]byte, 
 		return nil, err
 	}
 	request.Header.Set("Range", "bytes="+strconv.FormatInt(first, 10)+"-"+strconv.FormatInt(last, 10))
-	response, err := http.DefaultClient.Do(request)
+	response, err := http.DefaultClient.Do(credentialed(request))
 	if err != nil {
 		return nil, err
 	}

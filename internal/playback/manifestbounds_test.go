@@ -185,7 +185,7 @@ func TestTheLoopbackInterfaceRefusesAManifestPastTheBounds(t *testing.T) {
 		live := s.loopback.registerLiveFor(library.Version{ID: accounts.ID{0xDA}, URL: "https://tv.example/live/manifest.mpd"}, accounts.ID{9})
 		defer live.release()
 		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, live.target, nil)
-		response, err := http.DefaultClient.Do(request)
+		response, err := http.DefaultClient.Do(credentialed(request))
 		if err != nil {
 			t.Fatal(err)
 		}

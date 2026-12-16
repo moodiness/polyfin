@@ -2415,6 +2415,7 @@ func (e *encoding) progress(j *job) {
 func (e *encoding) run(ctx context.Context, j *job) {
 	input := e.burnInput(ctx, j.input)
 	cmd := exec.CommandContext(ctx, e.m.ffmpegPath(), input.args(j.start, j.lookback)...)
+	cmd.Env = media.EnvironOf(cmd.Args)
 	cmd.WaitDelay = 5 * time.Second
 	stderr := &tail{limit: 4096}
 	cmd.Stderr = stderr

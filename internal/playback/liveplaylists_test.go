@@ -41,7 +41,11 @@ func TestNewPlaylistsCountUpToTheirBound(t *testing.T) {
 	key := strings.Split(strings.TrimPrefix(u.Path, "/live/"), "/")[0]
 	get := func(target, name string) {
 		t.Helper()
-		resp, err := http.Get(s.loopback.liveURL(key, target, name))
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, s.loopback.liveURL(key, target, name), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(credentialed(request))
 		if err != nil {
 			t.Fatal(err)
 		}

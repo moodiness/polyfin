@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/moodiness/polyfin/internal/media"
 )
 
 // Tracks are converted for players that cannot take them as they are:
@@ -106,6 +108,7 @@ func (m *Manager) Convert(ctx context.Context, user string, audio Audio, format 
 	}
 	args = append(args, "-f", format, "pipe:1")
 	cmd := exec.CommandContext(ctx, m.ffmpegPath(), args...)
+	cmd.Env = media.EnvironOf(cmd.Args)
 	cmd.WaitDelay = 5 * time.Second
 	stderr := &tail{limit: 4096}
 	cmd.Stderr = stderr
@@ -411,6 +414,7 @@ func (e *audioEncoding) run(ctx context.Context, j *audioJob) {
 	}
 	args = append(args, hlsPlaylistPath(e.dir, "ffmpeg.m3u8"))
 	cmd := exec.CommandContext(ctx, e.m.ffmpegPath(), args...)
+	cmd.Env = media.EnvironOf(cmd.Args)
 	cmd.WaitDelay = 5 * time.Second
 	stderr := &tail{limit: 4096}
 	cmd.Stderr = stderr

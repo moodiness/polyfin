@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/moodiness/polyfin/internal/media"
 )
 
 // A playout airs a channel Polyfin makes itself (see package virtualtv):
@@ -348,6 +350,7 @@ func (p *playout) air(ctx context.Context, piece PlayoutPiece, burst time.Durati
 	args := piece.args(p.dir, p.number, burst, p.elapsed)
 	p.mu.Unlock()
 	cmd := exec.CommandContext(ctx, p.m.ffmpegPath(), args...)
+	cmd.Env = media.EnvironOf(cmd.Args)
 	cmd.WaitDelay = 5 * time.Second
 	stderr := &tail{limit: 4096}
 	cmd.Stderr = stderr

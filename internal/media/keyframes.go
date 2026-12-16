@@ -40,6 +40,7 @@ const timestampsBack = time.Second
 func (p Prober) Keyframes(ctx context.Context, url string) ([]time.Duration, error) {
 	command := exec.CommandContext(ctx, p.Path, slices.Concat([]string{"-v", "error", "-select_streams", "v:0",
 		"-show_entries", "packet=pts_time,flags:format=start_time", "-of", "csv=p=1"}, Opens(url, p.Reads), []string{"-i", url})...)
+	command.Env = Environ(url)
 	stdout, err := command.StdoutPipe()
 	if err != nil {
 		return nil, fmt.Errorf("ffprobe: %w", err)
