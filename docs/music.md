@@ -401,6 +401,8 @@ Other local songs have LRCLIB's.
 Polyfin looks a song up when it starts playing, when its details open, or when an app asks for its lyrics. It never looks up a whole album or list at once: listings only show what is already known.
 
 - **What it sends:** the song's artist, title, album and length, and nothing else. Its requests name Polyfin, its version and its repository, as LRCLIB asks.
+- **Albums:** LRCLIB finds a song on an album only under the album's exact name, and addons name albums their own way: a compilation, a single, or a video's views. A song LRCLIB does not know on its album is asked about again without it, by its artist, title and length.
+- **Lengths:** LRCLIB matches lengths to within 2 seconds, so that the lyrics found are timed for the recording played, not a live one or an edit. A song whose length is unknown is not looked up until its length is known, as for songs some addons list without one, until their first play (see [Music playback](#music-playback)).
 - **Once a song:** Polyfin keeps what LRCLIB answered, lyrics or not, in its database. A song LRCLIB did not know is asked about again after 30 days, as LRCLIB grows every day.
 - **Failures:** a request that fails is not taken for "no lyrics", and the song is asked about again later. That is when LRCLIB cannot be reached, answers an error, or does not answer within 10 seconds. After a failure, Polyfin leaves LRCLIB alone for a minute, or as long as LRCLIB asks, an hour at most.
 - **No waiting:** playback and listings never wait for LRCLIB. A song's details wait one second at most, and a request for its lyrics 5 seconds. A later answer serves the next request.
