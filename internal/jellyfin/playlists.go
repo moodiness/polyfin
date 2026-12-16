@@ -359,15 +359,49 @@ func (h *Handler) playlist(w http.ResponseWriter, r *http.Request) {
 		validationProblem(w, b)
 		return
 	}
-	p, ok := h.visiblePlaylist(w, r, callerFrom(r.Context()).User, id)
+	user := callerFrom(r.Context()).User
+	p, ok := h.visiblePlaylist(w, r, user, id)
 	if !ok {
 		return
 	}
-	dto := PlaylistDto{OpenAccess: p.OpenAccess, Shares: sharesOf(p), ItemIds: make([]string, 0, len(p.Entries))}
-	for _, entry := range p.Entries {
+	// As its other routes do, it answers as missing a playlist none of
+	// whose titles user may see, and lists only the titles within their
+	// reach (see reachable). A watchlist still lists the titles user hid,
+	// which open by their identifier.
+	shown, err := h.shownPlaylists(r.Context(), user, []playlists.Playlist{p})
+	var titles map[accounts.ID]library.Item
+	if err == nil && len(shown) > 0 {
+		titles, err = h.playlistContents(r.Context(), user, p)
+	}
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
+	if len(shown) == 0 {
+		playlistNotFound(w)
+		return
+	}
+	entries := reachable(p, titles)
+	dto := PlaylistDto{OpenAccess: p.OpenAccess, Shares: sharesSeenBy(user, p), ItemIds: make([]string, 0, len(entries))}
+	for _, entry := range entries {
 		dto.ItemIds = append(dto.ItemIds, entry.Item.String())
 	}
 	writeJSON(w, http.StatusOK, dto)
+}
+
+// sharesSeenBy lists the users p is shared with as user may be told of
+// them: all of them to its owner, as playlistUsers answers, and to anyone
+// else their own share only, if they have one, as playlistUser answers a
+// user who may not edit it.
+func sharesSeenBy(user accounts.User, p playlists.Playlist) []PlaylistUserPermissions {
+	if p.Owner == user.ID {
+		return sharesOf(p)
+	}
+	share, shared := p.Share(user.ID)
+	if !shared {
+		return []PlaylistUserPermissions{}
+	}
+	return []PlaylistUserPermissions{{UserId: share.User.String(), CanEdit: share.CanEdit}}
 }
 
 func sharesOf(p playlists.Playlist) []PlaylistUserPermissions {
