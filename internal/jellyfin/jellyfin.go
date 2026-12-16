@@ -326,6 +326,9 @@ type Handler struct {
 	iptvGuides  chan struct{}
 	iptvRecheck time.Duration
 	iptvReport  time.Duration
+	// iptvGuideUsers are each user's place among iptvGuides (see
+	// iptvGuidesAtOnce).
+	iptvGuideUsers *userSlots
 	// stremioPositions are where the pages of the catalogs of Stremio
 	// apps start (see stremiooutput.go).
 	stremioPositions *stremioPositions
@@ -408,6 +411,7 @@ func New(options Options) *Handler {
 		iptvAnswers:      newIPTVAnswers(),
 		iptvPlays:        newIPTVPlays(),
 		iptvGuides:       make(chan struct{}, iptvGuidesAtOnce),
+		iptvGuideUsers:   &userSlots{atOnce: 1},
 		iptvRecheck:      iptvRecheck,
 		iptvReport:       dlnaReport,
 		stremioPositions: newStremioPositions(),
@@ -418,7 +422,7 @@ func New(options Options) *Handler {
 		decisions:        newPlayDecisions(),
 		subsonic:         newSubsonicPlays(),
 		subsonicReport:   subsonicReport,
-		subsonicLists:    &userSlots{},
+		subsonicLists:    &userSlots{atOnce: subsonicListsAtOnce},
 	}
 	// Sessions read the handler's clock, which tests set.
 	h.sessions = playback.NewSessions(func() time.Time { return h.now() })

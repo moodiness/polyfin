@@ -3,6 +3,7 @@ package jellyfin
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -387,6 +388,47 @@ func TestIPTVAnswersAreNotSentAgainUnchanged(t *testing.T) {
 		if again, body := getIPTV(t, address, http.Header{"If-None-Match": {tag}}); again.StatusCode != http.StatusOK || strings.Contains(string(body), "Orbe") {
 			t.Errorf("%s once a channel left: %d %s", name, again.StatusCode, body)
 		}
+	}
+}
+
+// A user's guides are written one at a time: while one of alice's is
+// written, to an app however slow, her other apps wait for it without a
+// place among the guides written at once, and bob's guide is written.
+func TestIPTVGuidesTakeOnePlaceAUser(t *testing.T) {
+	t.Parallel()
+	s := newPlaylistServer(t, newPlaylistProvider(t, nil))
+	alice, aliceLink := s.viewer(t, "alice", nil)
+	_, bobLink := s.viewer(t, "bob", nil)
+	// The guide of alice's being written holds her place and one of the
+	// server's.
+	release, err := s.handler.iptvGuideUsers.take(t.Context(), alice.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.handler.iptvGuides <- struct{}{}
+	var waited sync.WaitGroup
+	for range iptvGuidesAtOnce {
+		waited.Go(func() {
+			short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+			defer cancel()
+			request, _ := http.NewRequestWithContext(short, http.MethodGet, s.url+"/iptv/"+aliceLink+"/guide.xml", nil)
+			if response, err := testClient.Do(request); err == nil {
+				response.Body.Close()
+				t.Errorf("another guide of alice's while hers is written: %d", response.StatusCode)
+			}
+		})
+	}
+	if response, _ := getIPTV(t, s.url+"/iptv/"+bobLink+"/guide.xml", nil); response.StatusCode != http.StatusOK {
+		t.Errorf("bob's guide while alice's apps wait: %d", response.StatusCode)
+	}
+	waited.Wait()
+	if taken := len(s.handler.iptvGuides); taken != 1 {
+		t.Errorf("places taken once alice's apps gave up: %d", taken)
+	}
+	<-s.handler.iptvGuides
+	release()
+	if response, _ := getIPTV(t, s.url+"/iptv/"+aliceLink+"/guide.xml", nil); response.StatusCode != http.StatusOK {
+		t.Errorf("alice's guide once hers was written: %d", response.StatusCode)
 	}
 }
 

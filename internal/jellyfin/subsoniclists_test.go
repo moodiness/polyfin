@@ -14,7 +14,7 @@ import (
 // user's reads at once.
 func TestAUsersSubsonicListsTakeTurns(t *testing.T) {
 	t.Parallel()
-	var slots userSlots
+	slots := userSlots{atOnce: subsonicListsAtOnce}
 	alex, sam := accounts.ID{1}, accounts.ID{2}
 	var releases []func()
 	for range subsonicListsAtOnce {
