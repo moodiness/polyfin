@@ -313,7 +313,7 @@ func (h *Handler) subsonicCreatePlaylist(c *subsonicCall) {
 			}
 		}
 		items = append(items, songs...)
-		changes := playlists.Changes{Items: &items}
+		changes := playlists.Changes{Items: &items, By: c.user.ID}
 		if name := strings.TrimSpace(c.param("name")); name != "" {
 			changes.Name = &name
 		}
@@ -345,7 +345,7 @@ func (h *Handler) subsonicUpdatePlaylist(c *subsonicCall) {
 	if !ok {
 		return
 	}
-	var changes playlists.Changes
+	changes := playlists.Changes{By: c.user.ID}
 	if name := strings.TrimSpace(c.param("name")); name != "" {
 		changes.Name = &name
 	}

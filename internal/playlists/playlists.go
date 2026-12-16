@@ -40,6 +40,10 @@ var (
 	// ErrTooMany reports a playlist its owner, who has MaxPerUser, cannot
 	// have besides.
 	ErrTooMany = errors.New("too many playlists for a user")
+	// ErrOwnerOnly reports a change only the playlist's owner may make:
+	// opening it to every user, sharing it with a user, or letting one
+	// edit it (see Changes.By).
+	ErrOwnerOnly = errors.New("only a playlist's owner opens or shares it")
 )
 
 // Playlist is a user's ordered list of titles.
@@ -363,6 +367,13 @@ type Changes struct {
 	Shares     *[]Share
 	// Items replaces every entry.
 	Items *[]accounts.ID
+	// By is who changes the playlist, zero for Polyfin itself. A user it
+	// is shared with to edit, not its owner, renames it, replaces its
+	// entries and closes it, but opens it to every user, shares it and
+	// lets anyone edit it never (ErrOwnerOnly): their Shares change their
+	// own share alone, kept, lowered to viewing or left out, and the
+	// others' stay as they are, which they are not told of.
+	By accounts.ID
 }
 
 // Update changes a playlist. A watchlist given an empty name takes the
@@ -374,6 +385,25 @@ func (s *Store) Update(ctx context.Context, id accounts.ID, c Changes) error {
 		return ErrNameTooLong
 	}
 	return s.change(ctx, id, func(tx pgx.Tx, owner accounts.ID) error {
+		// An editor's change is checked before anything is written, so
+		// that one it may not make changes nothing.
+		editor := c.By != (accounts.ID{}) && c.By != owner
+		if editor && c.OpenAccess != nil && *c.OpenAccess {
+			var open bool
+			if err := tx.QueryRow(ctx, "SELECT open_access FROM playlists WHERE id = $1", id).Scan(&open); err != nil {
+				return err
+			}
+			if !open {
+				return ErrOwnerOnly
+			}
+		}
+		var own *Share
+		if editor && c.Shares != nil {
+			var err error
+			if own, err = editorShare(ctx, tx, id, c.By, *c.Shares); err != nil {
+				return err
+			}
+		}
 		if c.Name != nil {
 			if _, err := tx.Exec(ctx, "UPDATE playlists SET name = CASE WHEN watchlist AND $2 = '' THEN NULL ELSE $2 END WHERE id = $1",
 				id, *c.Name); err != nil {
@@ -385,7 +415,16 @@ func (s *Store) Update(ctx context.Context, id accounts.ID, c Changes) error {
 				return err
 			}
 		}
-		if c.Shares != nil {
+		switch {
+		case editor && c.Shares != nil && own == nil:
+			if _, err := tx.Exec(ctx, "DELETE FROM playlist_shares WHERE playlist_id = $1 AND user_id = $2", id, c.By); err != nil {
+				return err
+			}
+		case editor && c.Shares != nil:
+			if _, err := tx.Exec(ctx, "UPDATE playlist_shares SET can_edit = $3 WHERE playlist_id = $1 AND user_id = $2", id, c.By, own.CanEdit); err != nil {
+				return err
+			}
+		case c.Shares != nil:
 			if _, err := tx.Exec(ctx, "DELETE FROM playlist_shares WHERE playlist_id = $1", id); err != nil {
 				return err
 			}
@@ -411,6 +450,35 @@ func (s *Store) Update(ctx context.Context, id accounts.ID, c Changes) error {
 		}
 		return nil
 	})
+}
+
+// editorShare checks the shares an editor, not the owner, gives for a
+// playlist (see Changes.By), and returns what their own share becomes,
+// nil when the list leaves it out. A user the playlist is not shared with,
+// or one who may only view it given edit, is ErrOwnerOnly; the others'
+// shares named as they are, or lower, stay as they are.
+func editorShare(ctx context.Context, tx pgx.Tx, id, editor accounts.ID, shares []Share) (*Share, error) {
+	held := map[accounts.ID]bool{}
+	var user accounts.ID
+	var canEdit bool
+	rows, _ := tx.Query(ctx, "SELECT user_id, can_edit FROM playlist_shares WHERE playlist_id = $1", id)
+	if _, err := pgx.ForEachRow(rows, []any{&user, &canEdit}, func() error {
+		held[user] = canEdit
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	var own *Share
+	for _, share := range shares {
+		edits, shared := held[share.User]
+		if !shared || share.CanEdit && !edits {
+			return nil, ErrOwnerOnly
+		}
+		if share.User == editor {
+			own = &share
+		}
+	}
+	return own, nil
 }
 
 // Add inserts items at position, or after the last entry when position is
@@ -489,10 +557,14 @@ func (s *Store) SetShare(ctx context.Context, id accounts.ID, share Share) error
 	})
 }
 
-// RemoveShare stops sharing a playlist with a user.
+// RemoveShare stops sharing a playlist with a user, locked against
+// concurrent changes as the others are: a share list replaced meanwhile
+// is replaced first, and then loses the share.
 func (s *Store) RemoveShare(ctx context.Context, id, user accounts.ID) error {
-	_, err := s.db.Exec(ctx, "DELETE FROM playlist_shares WHERE playlist_id = $1 AND user_id = $2", id, user)
-	return err
+	return s.change(ctx, id, func(tx pgx.Tx, _ accounts.ID) error {
+		_, err := tx.Exec(ctx, "DELETE FROM playlist_shares WHERE playlist_id = $1 AND user_id = $2", id, user)
+		return err
+	})
 }
 
 // Delete deletes a playlist.

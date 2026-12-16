@@ -1,9 +1,12 @@
 package playlists
 
 import (
+	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
@@ -42,6 +45,151 @@ func items(t *testing.T, store *Store, id accounts.ID) []accounts.ID {
 		result[i] = entry.Item
 	}
 	return result
+}
+
+// shares lists a playlist's shares, by user, as the store holds them.
+func shares(t *testing.T, store *Store, id accounts.ID) map[accounts.ID]bool {
+	t.Helper()
+	p, err := store.Get(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := map[accounts.ID]bool{}
+	for _, share := range p.Shares {
+		held[share.User] = share.CanEdit
+	}
+	return held
+}
+
+// A user a playlist is shared with to edit renames it, closes it and
+// changes their own share, kept, lowered to viewing or left out, but
+// opens it, shares it and lets anyone edit it never: only its owner does,
+// and a change that tries changes nothing. The others' shares, which the
+// editor is not told of, stay as they are.
+func TestAnEditorChangesItsOwnShareAlone(t *testing.T) {
+	t.Parallel()
+	store, users := setup(t)
+	ctx := t.Context()
+	owner, first, second := createUser(t, users, "owner"), createUser(t, users, "first"), createUser(t, users, "second")
+	viewer, stranger := createUser(t, users, "viewer"), createUser(t, users, "stranger")
+	id, err := store.Create(ctx, Draft{Owner: owner.ID, Name: "Mix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := []Share{{User: first.ID, CanEdit: true}, {User: second.ID, CanEdit: true}, {User: viewer.ID}}
+	if err := store.Update(ctx, id, Changes{Shares: &all, By: owner.ID}); err != nil {
+		t.Fatal(err)
+	}
+	opened, closed, renamed := true, false, "Renamed"
+	for name, c := range map[string]Changes{
+		"opening it":                 {OpenAccess: &opened},
+		"opening it as it renames":   {OpenAccess: &opened, Name: &renamed},
+		"sharing it with a stranger": {Shares: &[]Share{{User: first.ID, CanEdit: true}, {User: stranger.ID}}},
+		"letting the viewer edit":    {Shares: &[]Share{{User: first.ID, CanEdit: true}, {User: viewer.ID, CanEdit: true}}},
+	} {
+		c.By = first.ID
+		if err := store.Update(ctx, id, c); !errors.Is(err, ErrOwnerOnly) {
+			t.Errorf("the editor %s: %v", name, err)
+		}
+	}
+	if p, _ := store.Get(ctx, id); p.Name != "Mix" || p.OpenAccess || !maps.Equal(shares(t, store, id), map[accounts.ID]bool{first.ID: true, second.ID: true, viewer.ID: false}) {
+		t.Fatalf("after refused changes: %q, open %v, shares %v", p.Name, p.OpenAccess, p.Shares)
+	}
+
+	// Their own share named alone leaves the others' as they are.
+	if err := store.Update(ctx, id, Changes{Name: &renamed, Shares: &[]Share{{User: first.ID, CanEdit: true}}, By: first.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := shares(t, store, id); !maps.Equal(got, map[accounts.ID]bool{first.ID: true, second.ID: true, viewer.ID: false}) {
+		t.Errorf("after the editor named their own share alone: %v", got)
+	}
+	// The owner opens it; an editor closes it, and may not open it again.
+	if err := store.Update(ctx, id, Changes{OpenAccess: &opened, By: owner.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(ctx, id, Changes{OpenAccess: &closed, By: first.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(ctx, id, Changes{OpenAccess: &opened, By: first.ID}); !errors.Is(err, ErrOwnerOnly) {
+		t.Errorf("an editor opening it again: %v", err)
+	}
+	// The second lowers their own share, naming the viewer's as it is.
+	if err := store.Update(ctx, id, Changes{Shares: &[]Share{{User: second.ID}, {User: viewer.ID}}, By: second.ID}); err != nil {
+		t.Fatal(err)
+	}
+	// The first leaves it.
+	if err := store.Update(ctx, id, Changes{Shares: &[]Share{}, By: first.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := store.Get(ctx, id); p.Name != "Renamed" || p.OpenAccess || !maps.Equal(shares(t, store, id), map[accounts.ID]bool{second.ID: false, viewer.ID: false}) {
+		t.Errorf("at the end: %q, open %v, shares %v", p.Name, p.OpenAccess, p.Shares)
+	}
+	// The owner replaces the list whole.
+	if err := store.Update(ctx, id, Changes{Shares: &[]Share{{User: stranger.ID, CanEdit: true}}, By: owner.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := shares(t, store, id); !maps.Equal(got, map[accounts.ID]bool{stranger.ID: true}) {
+		t.Errorf("the owner's list: %v", got)
+	}
+}
+
+// A share removed while the list is being replaced waits for the
+// replacement, under the playlist's lock, and then leaves the list
+// replaced: the removal is never lost.
+func TestARemovedShareStaysRemovedWhileTheListIsReplaced(t *testing.T) {
+	t.Parallel()
+	store, users := setup(t)
+	ctx := t.Context()
+	owner, editor, other := createUser(t, users, "owner"), createUser(t, users, "editor"), createUser(t, users, "other")
+	id, err := store.Create(ctx, Draft{Owner: owner.ID, Name: "Mix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := []Share{{User: editor.ID, CanEdit: true}, {User: other.ID}}
+	if err := store.Update(ctx, id, Changes{Shares: &list, By: owner.ID}); err != nil {
+		t.Fatal(err)
+	}
+	// A replacement under way, as Update makes it: the playlist locked,
+	// its shares deleted and written again.
+	tx, err := store.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, "SELECT owner_id FROM playlists WHERE id = $1 FOR UPDATE", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM playlist_shares WHERE playlist_id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := setShares(ctx, tx, id, owner.ID, list); err != nil {
+		t.Fatal(err)
+	}
+	removed := make(chan error, 1)
+	go func() { removed <- store.RemoveShare(ctx, id, other.ID) }()
+	// The removal waits for a lock the replacement holds.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var waiting int
+		if err := store.db.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the removal never waited for the replacement")
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-removed; err != nil {
+		t.Fatal(err)
+	}
+	if got := shares(t, store, id); !maps.Equal(got, map[accounts.ID]bool{editor.ID: true}) {
+		t.Errorf("shares once the removal ran: %v", got)
+	}
 }
 
 func TestEntriesKeepTheirIdentityThroughChanges(t *testing.T) {
