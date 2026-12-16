@@ -104,7 +104,13 @@ func (c *smbShare) mounted(ctx context.Context) (mounted *smb2.Share, alive cont
 	}
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
-	dialer := &smb2.Dialer{Initiator: &smb2.NTLMInitiator{User: c.user, Domain: c.domain, Password: c.password}}
+	// A user's session signs its messages, and takes no answer whose
+	// signature does not hold, whatever the server asks: no one on the
+	// network path can then forge the server's answers. A server that
+	// signs the user in as a guest, who cannot sign, is refused. A share
+	// without a user is a guest's, unsigned.
+	dialer := &smb2.Dialer{Negotiator: smb2.Negotiator{RequireMessageSigning: c.user != ""},
+		Initiator: &smb2.NTLMInitiator{User: c.user, Domain: c.domain, Password: c.password}}
 	session, err := dialer.Dial(ctx, c.addr)
 	if err != nil {
 		return nil, nil, smbError(err)

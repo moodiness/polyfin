@@ -23,7 +23,7 @@ import (
 func TestAPanicUnderAnSMBRequestIsItsError(t *testing.T) {
 	t.Parallel()
 	var logs bytes.Buffer
-	share := newSMB(serveSMB(t).url(), "reader", "pass phrase", slog.New(slog.NewTextHandler(&logs, nil)))
+	share := newSMB(serveSMB(t).url(), "", "", slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(share.close)
 	err := share.do(t.Context(), func(*smb2.Share, context.Context) error {
 		panic("a broken answer")
