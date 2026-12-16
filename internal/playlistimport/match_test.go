@@ -1,6 +1,7 @@
 package playlistimport
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -84,6 +85,75 @@ func TestEntriesMatchSongs(t *testing.T) {
 	}
 }
 
+// What a dash or brackets add to a title that names the same recording,
+// a remaster or the release the song comes from, does not count; other
+// versions stay likely, whichever dash a service writes.
+func TestRemastersAreTheSameRecording(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		entry, song string
+		want        rank
+	}{
+		{"Paper Lanterns - Remastered 2011", "Paper Lanterns", rankMatched},
+		{"Paper Lanterns - 2017 Remaster", "Paper Lanterns (Remastered)", rankMatched},
+		{"Paper Lanterns", "Paper Lanterns [Digitally Remastered Version]", rankMatched},
+		{"Paper Lanterns \u2013 From the Motion Picture \"Night Ferry\"", "Paper Lanterns", rankMatched},
+		{"Paper Lanterns - Remastered 2011", "Paper Lanterns - Live", rankLikely},
+		{"Paper Lanterns - Single Version, 2017 Remaster", "Paper Lanterns", rankLikely},
+		{"Paper Lanterns \u2010 Radio Edit", "Paper Lanterns", rankLikely},
+		{"Paper Lanterns \u2212 Acoustic", "Paper Lanterns (Remastered)", rankLikely},
+	} {
+		w := wantedOf(Entry{Title: c.entry, Artist: "Velmor", Duration: 215 * time.Second})
+		if got := w.rankOf(song(1, c.song, []string{"Velmor"}, 216*time.Second, "", false)); got != c.want {
+			t.Errorf("%q for %q: rank %d, want %d", c.song, c.entry, got, c.want)
+		}
+	}
+}
+
+// A title of symbols only, such as an emoji, matches the same symbols
+// written with or without a variation selector; other symbols by the
+// same artist, as long, are likely the song on the same album, and
+// possible on another, never matched.
+func TestTitlesOfSymbolsMatch(t *testing.T) {
+	t.Parallel()
+	heart := Entry{Title: "\u2764\ufe0f", Artist: "Velmor;Amber Club;Tide Choir", Album: "Night Ferry", Duration: 189 * time.Second}
+	elsewhere := song(1, "\u2661", []string{"Velmor"}, 189*time.Second, "", false)
+	elsewhere.Album = "Glass Harbour"
+	for _, c := range []struct {
+		name  string
+		entry Entry
+		song  library.Item
+		want  rank
+	}{
+		{"the same symbol", heart, song(1, "\u2764", []string{"Velmor, Amber Club & Tide Choir"}, 190*time.Second, "", false), rankMatched},
+		{"another symbol on the same album", heart, song(1, "\u2661", []string{"Amber Club"}, 187*time.Second, "", false), rankLikely},
+		{"another symbol on another album", heart, elsewhere, rankWeak},
+		{"another symbol, longer", heart, song(1, "\u2661", []string{"Velmor"}, 200*time.Second, "", false), rankNone},
+		{"another symbol, another artist", heart, song(1, "\u2661", []string{"Somebody"}, 189*time.Second, "", false), rankNone},
+		{"a title of words", heart, song(1, "Heart", []string{"Velmor"}, 189*time.Second, "", false), rankNone},
+		{"words for symbols", Entry{Title: "Heart", Artist: "Velmor", Duration: 189 * time.Second},
+			song(1, "\u2661", []string{"Velmor"}, 189*time.Second, "", false), rankNone},
+		{"a version alone for symbols", Entry{Title: "(Remastered)", Artist: "Velmor", Duration: 189 * time.Second},
+			song(1, "\u2661", []string{"Velmor"}, 189*time.Second, "", false), rankNone},
+		{"another symbol without artist", Entry{Title: "\u2764", Album: "Night Ferry", Duration: 189 * time.Second},
+			song(1, "\u2661", []string{"Velmor"}, 189*time.Second, "", false), rankNone},
+	} {
+		if got := wantedOf(c.entry).rankOf(c.song); got != c.want {
+			t.Errorf("%s: rank %d, want %d", c.name, got, c.want)
+		}
+	}
+	// Two other symbols as long on the album: the user chooses.
+	w := wantedOf(Entry{Title: "\u2728", Artist: "Velmor", Album: "Night Ferry", Duration: 53 * time.Second})
+	sparkle, planet := song(1, "*\u2727", []string{"Velmor"}, 54*time.Second, "", false), song(2, "\u29b5", []string{"Velmor"}, 54*time.Second, "", false)
+	if m := matchedOf(w.candidates([]library.Item{planet, sparkle, planet})); m.Status != StatusNotFound || len(m.Candidates) != 2 ||
+		m.Candidates[0].Match != "possible" {
+		t.Errorf("two other symbols: %+v", m)
+	}
+	if m := matchedOf(w.candidates([]library.Item{sparkle})); m.Status != StatusLikely {
+		t.Errorf("one other symbol: %+v", m)
+	}
+}
+
 // Among songs that match as well, a music folder's comes first, then the
 // closest length; the best is chosen when it matches or likely, and the
 // others stay candidates.
@@ -117,5 +187,28 @@ func TestSearchTerms(t *testing.T) {
 	}
 	if got := searchTerm(Entry{Title: "Paper Lanterns"}); got != "Paper Lanterns" {
 		t.Errorf("term without artist %q", got)
+	}
+}
+
+// Searches wider than the first: the title without what a dash or
+// brackets add to it, the album, then the title alone; none twice, and
+// none of the title alone when it is symbols.
+func TestWiderSearches(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		entry Entry
+		want  []widerSearch
+	}{
+		{Entry{Title: "Paper Lanterns (feat. Amber Club) - Remastered 2011", Artist: "Velmor;Amber Club", Album: "Night Ferry (Deluxe)"},
+			[]widerSearch{{term: "Velmor Paper Lanterns"}, {term: "Velmor Night Ferry", album: true}, {term: "Paper Lanterns"}}},
+		{Entry{Title: "Night Ferry", Artist: "Velmor", Album: "Night Ferry"},
+			[]widerSearch{{term: "Velmor Night Ferry", album: true}, {term: "Night Ferry"}}},
+		{Entry{Title: "\u2764\ufe0f", Artist: "Velmor", Album: "Night Ferry"}, []widerSearch{{term: "Velmor Night Ferry", album: true}}},
+		{Entry{Title: "Paper Lanterns - Live"}, []widerSearch{{term: "Paper Lanterns"}}},
+		{Entry{Title: "Paper Lanterns"}, nil},
+	} {
+		if got := widerSearches(c.entry); !slices.Equal(got, c.want) {
+			t.Errorf("%+v: %+v, want %+v", c.entry, got, c.want)
+		}
 	}
 }

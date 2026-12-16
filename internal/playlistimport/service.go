@@ -37,11 +37,12 @@ import (
 	"github.com/moodiness/polyfin/internal/secrets"
 )
 
-// Songs finds the songs entries are matched to (see library.LocalSongs
-// and library.AddonSongs).
+// Songs finds the songs entries are matched to (see library.LocalSongs,
+// library.AddonSongs and library.AddonAlbumSongs).
 type Songs interface {
 	LocalSongs(ctx context.Context, user accounts.User, keep func(title, isrc string) bool) ([]library.Item, error)
 	AddonSongs(ctx context.Context, user accounts.User, term string) ([]library.Item, error)
+	AddonAlbumSongs(ctx context.Context, user accounts.User, term string, keep func(title, artist string) bool) ([]library.Item, error)
 }
 
 // Options are what a Service needs.
@@ -490,8 +491,9 @@ type matched struct {
 
 // match matches entries for owner: the songs of their music folders
 // first, all read at once; then, for each entry none of them matches
-// strictly, their music addons' searches, one term at a time. done is
-// told how many entries were matched so far.
+// strictly, their music addons' searches, one term at a time, and the
+// wider searches (see widerSearches) while none found a likely song.
+// done is told how many entries were matched so far.
 func (s *Service) match(ctx context.Context, owner accounts.User, entries []Entry, done func(int)) ([]matched, error) {
 	// The owner's view of the library is built once in a while, not for
 	// every search.
@@ -518,25 +520,50 @@ func (s *Service) match(ctx context.Context, owner accounts.User, entries []Entr
 			byISRC[strings.ToUpper(song.ISRC)] = append(byISRC[strings.ToUpper(song.ISRC)], song)
 		}
 	}
+	// searched keeps each search's songs, by term, and an album search's
+	// by "album:" and its term and album.
 	searched := map[string][]library.Item{}
+	search := func(w wanted, wide widerSearch) ([]library.Item, error) {
+		key := strings.ToLower(wide.term)
+		if wide.album {
+			key = "album:" + key + "|" + w.looseAlbum
+		}
+		if songs, ok := searched[key]; ok {
+			return songs, nil
+		}
+		var songs []library.Item
+		var err error
+		if wide.album {
+			songs, err = s.songs.AddonAlbumSongs(ctx, owner, wide.term, w.sameAlbum)
+		} else {
+			songs, err = s.songs.AddonSongs(ctx, owner, wide.term)
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			s.logger.Debug("The music addons could not search a song of a playlist import", "error", err)
+		}
+		searched[key] = songs
+		return songs, nil
+	}
 	results := make([]matched, len(entries))
 	for i, e := range entries {
 		w := ws[i]
 		songs := append(append([]library.Item{}, byTitle[w.loose]...), byISRC[e.ISRC]...)
 		found := w.candidates(songs)
 		if len(found) == 0 || found[0].rank < rankMatched {
-			term := searchTerm(e)
-			addon, ok := searched[strings.ToLower(term)]
-			if !ok {
-				if addon, err = s.songs.AddonSongs(ctx, owner, term); err != nil {
-					if ctx.Err() != nil {
-						return nil, ctx.Err()
-					}
-					s.logger.Debug("The music addons could not search a song of a playlist import", "error", err)
+			for j, wide := range append([]widerSearch{{term: searchTerm(e)}}, widerSearches(e)...) {
+				if j > 0 && len(found) > 0 && found[0].rank >= rankLikely {
+					break
 				}
-				searched[strings.ToLower(term)] = addon
+				addon, err := search(w, wide)
+				if err != nil {
+					return nil, err
+				}
+				songs = append(songs, addon...)
+				found = w.candidates(songs)
 			}
-			found = w.candidates(append(songs, addon...))
 		}
 		results[i] = matchedOf(found)
 		done(i + 1)

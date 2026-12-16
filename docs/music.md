@@ -263,17 +263,26 @@ Each user can bring their playlists from **My account › Playlists**: from a fi
 
 - **Spotify:** its Web API gives the songs of a playlist only to its owner and its collaborators. Playlists the user only follows are not listed. **Connect Spotify** opens Spotify's sign-in, which sends the browser back to `/admin/me/account/spotify`; **Disconnect** forgets the connection.
 - **Last.fm:** Polyfin asks Last.fm one request a second, with the server's API key. A playlist of 1,000 songs takes a few seconds to read.
+- **CSV files:** a header row names the columns, in any order; without one, they are the title, the artist, the album, the duration and the ISRC. The separator is the one the header row is read with, else the one that cuts each of the first rows into as many cells, so a file of commas whose artists are joined by semicolons, quoted or not, is read right, and a file of semicolons whose artists are joined by commas too. Durations are in seconds, in minutes and seconds (`3:09`), or in milliseconds.
 - **Limits:** a playlist holds 10,000 songs at most, and a user keeps 20 imports not saved at most.
 
 ### Matching
 
 Polyfin reads the playlist and looks for its songs in the background, a music folder's songs first, then the music addons'. **My account › Playlists** shows how far it has gone; the user can leave the page meanwhile.
 
-- **Matched:** the same ISRC, or the same title and artist and a length within 3 seconds. Letter case, accents, apostrophes, punctuation, "&" and featured artists do not count.
-- **Likely:** a length within 10 seconds, no length, another version of the title (such as a live one), or no artist with the same length.
+- **Matched:** the same ISRC, or the same title and artist and a length within 3 seconds. Letter case, accents, apostrophes, punctuation, "&", featured artists, and a remaster or the release named after a dash or in brackets ("- Remastered 2011", "(2017 Remaster)", "- From the Motion Picture …") do not count.
+- **Likely:** a length within 10 seconds, no length, another version of the title (such as a live one or a radio edit), no artist with the same length, or a title of symbols only, such as an emoji, that the addon writes with other symbols, by the same artist, on the same album and as long. When two songs of the album fit, the user chooses.
 - **Not found:** nothing close.
 
 An entry keeps up to 5 candidates, a music folder's first.
+
+The music addons are asked for an entry's first artist and its title. When they find nothing likely, Polyfin searches wider, one search after the other, until one finds a likely song:
+
+1. the first artist and the title without what a dash or brackets add to it ("- Remastered 2011", "(Live)");
+2. the first artist and the album, then the songs of that album, read from its page: a song named after its album, or titled with symbols, is seldom among the songs a search finds;
+3. the title alone.
+
+A song found so is matched or likely as above: the wider searches find more songs, never a looser match. Each search waits for its turn with the addon, as the first one does, and its answer is kept, so the songs of one album are read once for the whole playlist.
 
 Songs of music folders read before playlist imports came have no ISRC until their file changes: they match by title, artist and length meanwhile.
 

@@ -17,15 +17,20 @@ import (
 //
 // Strict first: the same ISRC when both have one; else the same title and
 // artist, names folded (letter case, accents, punctuation, "&" for
-// "and", and the artists a title or a name features left out), with
-// lengths within strictDiff. An entry matched so is "matched".
+// "and", and the artists a title or a name features left out, and what
+// brackets or a dash add to a title that names the same recording, such
+// as "- Remastered 2011"), with lengths within strictDiff. An entry
+// matched so is "matched".
 //
 // "Likely" is the same title and artist with a length a little further
 // (within likelyDiff), or unknown on either side, or a title that differs
-// only by what brackets or a dash add to it ("(Remastered)", "- Live"),
-// or an entry without artist whose title and length match. A song found
-// otherwise under the same titles and artist, too long or too short, is
-// a candidate the user may choose, never chosen.
+// only by what brackets or a dash add to it ("(Live)", "- Radio Edit"),
+// or an entry without artist whose title and length match, or a title
+// of symbols only (such as an emoji) that the song writes with other
+// symbols, by the same artist, on the same album and as long, unless
+// two such songs fit. A song found otherwise under the same titles and
+// artist, too long or too short, is a candidate the user may choose,
+// never chosen.
 //
 // Among songs that match as well, a song of a music folder comes first,
 // then the one whose length is closest, then the one of the same album.
@@ -56,9 +61,15 @@ var (
 	// featuring is a title's or name's mention of the artists it
 	// features: in brackets, or to its end.
 	featuring = regexp.MustCompile(`(?i)\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s[^)\]]*[)\]]|\s+(?:feat\.?|ft\.?|featuring)\s.*$`)
-	// version is what brackets or a dash (a hyphen, an en or em dash)
-	// add to a title: "(Remastered 2011)", "[Live]", "- Radio Edit".
-	version = regexp.MustCompile(`\s*[(\[][^)\]]*[)\]]|\s+[-\x{2013}\x{2014}]\s+.*$`)
+	// version is what brackets or a dash (a hyphen, a minus sign, or
+	// another of Unicode's dashes) add to a title: "(Remastered 2011)",
+	// "[Live]", "- Radio Edit".
+	version = regexp.MustCompile(`\s*[(\[][^)\]]*[)\]]|\s+[-\x{2010}-\x{2015}\x{2212}]\s+.*$`)
+	// sameRecording is what version adds, folded, that names the same
+	// recording: a remaster ("Remastered 2011", "2017 Remaster",
+	// "Digitally Remastered Version"), or the release it comes from
+	// ("From the Motion Picture …").
+	sameRecording = regexp.MustCompile(`^(?:(?:\d{4} )?(?:digital(?:ly)? )?remaster(?:ed)?(?: \d{4})?(?: version)?|from .+)$`)
 	// artistSeparator separates the artists a name gives together.
 	artistSeparator = regexp.MustCompile(`(?i)\s*(?:[,;/+&×]|\s(?:x|and|feat\.?|ft\.?|featuring|vs\.?|with)\s)\s*`)
 )
@@ -88,6 +99,28 @@ func fold(text string) string {
 // titleKey is a title folded without the artists it features.
 func titleKey(title string) string { return fold(featuring.ReplaceAllString(title, "")) }
 
+// recordingKey is a title folded without the artists it features, nor
+// what brackets or a dash add to it that names the same recording.
+func recordingKey(title string) string {
+	return fold(version.ReplaceAllStringFunc(featuring.ReplaceAllString(title, ""), func(added string) string {
+		if sameRecording.MatchString(fold(added)) {
+			return ""
+		}
+		return added
+	}))
+}
+
+// looseTitle is a title without the artists it features nor what
+// brackets or a dash add to it, as written; the title whole when nothing
+// is left.
+func looseTitle(title string) string {
+	title = strings.TrimSpace(featuring.ReplaceAllString(title, ""))
+	if loose := strings.TrimSpace(version.ReplaceAllString(title, "")); fold(loose) != "" {
+		return loose
+	}
+	return title
+}
+
 // looseKey is a title folded without what brackets or a dash add to it:
 // the key the songs of music folders are first chosen by.
 func looseKey(title string) string {
@@ -95,6 +128,24 @@ func looseKey(title string) string {
 		return loose
 	}
 	return titleKey(title)
+}
+
+// symbols is a title of symbols only, such as an emoji, as compared:
+// without its spaces, variation selectors and joiners, which the same
+// symbols are written with or without. Empty for a title that holds a
+// letter or a digit.
+func symbols(title string) string {
+	title = featuring.ReplaceAllString(title, "")
+	if fold(title) != "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range norm.NFKC.String(title) {
+		if !unicode.IsSpace(r) && !unicode.Is(unicode.Variation_Selector, r) && r != '\u200D' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // artistKeys are the artists names give, folded: each name whole, and
@@ -122,15 +173,16 @@ func firstArtist(name string) string {
 
 // wanted is what an entry is matched by.
 type wanted struct {
-	title, loose string
-	artists      map[string]bool
-	duration     time.Duration
-	isrc         string
-	album        string
+	title, recording, loose, symbols string
+	artists                          map[string]bool
+	duration                         time.Duration
+	isrc                             string
+	album, looseAlbum                string
 }
 
 func wantedOf(e Entry) wanted {
-	w := wanted{title: titleKey(e.Title), loose: looseKey(e.Title), duration: e.Duration, isrc: e.ISRC, album: fold(e.Album)}
+	w := wanted{title: titleKey(e.Title), recording: recordingKey(e.Title), loose: looseKey(e.Title), symbols: symbols(e.Title),
+		duration: e.Duration, isrc: e.ISRC, album: fold(e.Album), looseAlbum: looseKey(e.Album)}
 	if e.Artist != "" {
 		w.artists = artistKeys(e.Artist)
 	}
@@ -157,7 +209,17 @@ func (w wanted) rankOf(song library.Item) rank {
 	if sameISRC {
 		return rankMatched
 	}
-	title := w.title != "" && w.title == titleKey(song.Name)
+	title := w.title != "" && w.title == titleKey(song.Name) || w.recording != "" && w.recording == recordingKey(song.Name)
+	if w.symbols != "" {
+		other := symbols(song.Name)
+		if other == "" {
+			return rankNone
+		}
+		if other != w.symbols {
+			return w.otherSymbols(song)
+		}
+		title = true
+	}
 	if !title && (w.loose == "" || w.loose != looseKey(song.Name)) {
 		return rankNone
 	}
@@ -190,6 +252,29 @@ func (w wanted) rankOf(song library.Item) rank {
 		r = rankLikely
 	}
 	return r
+}
+
+// otherSymbols is how a song whose title is other symbols matches w, a
+// title of symbols only: services and addons write some symbols each
+// their own way (a heart filled or not, a planet or a circle), so the
+// same artist's song as long is likely the one on the same album, and
+// possible on another; never matched.
+func (w wanted) otherSymbols(song library.Item) rank {
+	if len(w.artists) == 0 || w.duration <= 0 || song.Runtime <= 0 || (w.duration-song.Runtime).Abs() > strictDiff ||
+		!overlap(w.artists, songArtists(song)) {
+		return rankNone
+	}
+	if w.looseAlbum != "" && w.looseAlbum == looseKey(song.Album) {
+		return rankLikely
+	}
+	return rankWeak
+}
+
+// sameAlbum reports whether an album an addon found is the one w names:
+// its title the same once what brackets or a dash add to it is left
+// out, and its artist one of w's, when it names one.
+func (w wanted) sameAlbum(title, artist string) bool {
+	return w.looseAlbum != "" && looseKey(title) == w.looseAlbum && (artist == "" || len(w.artists) == 0 || overlap(w.artists, artistKeys(artist)))
 }
 
 func overlap(a, b map[string]bool) bool {
@@ -235,12 +320,27 @@ func (w wanted) better(a, b candidate) int {
 }
 
 // candidates ranks songs for w, best first, those that match not at all
-// left out, each song once, maxCandidates at most.
+// left out, each song once, maxCandidates at most. Songs titled with
+// other symbols are likely only while one title fits: two (a sparkle and
+// a planet as long, say) leave the choice to the user.
 func (w wanted) candidates(songs []library.Item) []candidate {
 	var found []candidate
+	others := map[string]bool{}
 	for _, song := range songs {
 		if r := w.rankOf(song); r > rankNone && !slices.ContainsFunc(found, func(c candidate) bool { return c.song.ID == song.ID }) {
 			found = append(found, candidate{song: song, rank: r})
+			if w.symbols != "" && r == rankLikely {
+				if other := symbols(song.Name); other != w.symbols {
+					others[other] = true
+				}
+			}
+		}
+	}
+	if len(others) > 1 {
+		for i, c := range found {
+			if others[symbols(c.song.Name)] && c.rank == rankLikely {
+				found[i].rank = rankWeak
+			}
 		}
 	}
 	slices.SortStableFunc(found, w.better)
@@ -250,9 +350,53 @@ func (w wanted) candidates(songs []library.Item) []candidate {
 // searchTerm is what the music addons are asked for an entry: its first
 // artist and its title, without the artists it features.
 func searchTerm(e Entry) string {
-	title := strings.TrimSpace(featuring.ReplaceAllString(e.Title, ""))
+	return withArtist(e, strings.TrimSpace(featuring.ReplaceAllString(e.Title, "")))
+}
+
+// withArtist is text after an entry's first artist, when it names one.
+func withArtist(e Entry, text string) string {
 	if artist := firstArtist(e.Artist); artist != "" {
-		return artist + " " + title
+		return artist + " " + text
 	}
-	return title
+	return text
+}
+
+// widerSearch is a search wider than searchTerm's: of songs, or, when
+// album is set, of the album an entry names, whose songs are then read
+// from its page.
+type widerSearch struct {
+	term  string
+	album bool
+}
+
+// widerSearches are the searches asked, one after the other, for an
+// entry that searchTerm found nothing likely for:
+//
+//   - its first artist and its title without what brackets or a dash
+//     add to it, when they add something ("- Remastered 2011");
+//   - its first artist and its album, without what brackets or a dash
+//     add to it, for the songs of that album: a song named after its
+//     album, or titled with symbols another way, is seldom among the
+//     songs the search finds;
+//   - its title alone, without what brackets or a dash add to it, when
+//     it has an artist and a title of words: the artist's name as
+//     written may lead the search away.
+func widerSearches(e Entry) []widerSearch {
+	var wider []widerSearch
+	seen := map[string]bool{strings.ToLower(searchTerm(e)): true}
+	add := func(term string, album bool) {
+		if key := strings.ToLower(term); !seen[key] || album {
+			seen[key] = true
+			wider = append(wider, widerSearch{term: term, album: album})
+		}
+	}
+	title := looseTitle(e.Title)
+	add(withArtist(e, title), false)
+	if e.Album != "" {
+		add(withArtist(e, looseTitle(e.Album)), true)
+	}
+	if e.Artist != "" && fold(title) != "" {
+		add(title, false)
+	}
+	return wider
 }
