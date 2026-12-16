@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"math/rand/v2"
 	"net/http"
@@ -22,7 +23,10 @@ const drawLife = 2 * time.Minute
 // library, the genre it is narrowed to and the kinds of items the listing
 // keeps. order is the sort of a listing of series by their episodes (see
 // episodeOrderListing), empty for a draw at random, and what a listing
-// without a folder asks for (see poolDraw).
+// without a folder asks for (see poolDraw); for an order by name, what
+// names it (see orderKeys). kinds and order hold what a request sends
+// only by its print (see drawPrint): the caches' byte budgets count what
+// they keep, not their keys.
 type drawKey struct {
 	user   accounts.ID
 	limits string
@@ -81,7 +85,14 @@ func (h *Handler) newDrawKey(r *http.Request, user accounts.User, parent account
 		kinds = append(kinds, strings.ToLower(kind))
 	}
 	slices.Sort(kinds)
-	return drawKey{user: user.ID, limits: string(limits), parent: parent, genre: genre, kinds: strings.Join(kinds, ",")}, nil
+	return drawKey{user: user.ID, limits: string(limits), parent: parent, genre: genre, kinds: drawPrint(strings.Join(kinds, ","))}, nil
+}
+
+// drawPrint is what a drawKey keeps of text a request sends, however long
+// it is: its SHA-256 sum, which sets it apart from any other text.
+func drawPrint(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return string(sum[:])
 }
 
 // randomLibraryListing answers a listing of the titles of one of the

@@ -1,10 +1,12 @@
 package jellyfin
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -192,4 +194,60 @@ func TestRandomListingsOfACollectionLibraryDrawItsTitles(t *testing.T) {
 			t.Errorf("a collection among the titles at random: %s", item.Name)
 		}
 	}
+}
+
+// A print takes the same room whatever text it prints, and tells two
+// texts apart.
+func TestDrawPrintsTakeTheSameRoomWhateverTheirText(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("movie,", 1<<17)
+	for _, text := range []string{"", "movie", long} {
+		if n := len(drawPrint(text)); n != sha256.Size {
+			t.Errorf("the print of %d bytes takes %d", len(text), n)
+		}
+	}
+	if drawPrint(long) != drawPrint(strings.Clone(long)) {
+		t.Error("one text has two prints")
+	}
+	if drawPrint(long) == drawPrint(long+"series") || drawPrint("movie") == drawPrint("series") || drawPrint("") == drawPrint("|") {
+		t.Error("two texts have one print")
+	}
+}
+
+// The keys of the draws and of the orders by name hold what a listing
+// sends by its print alone (see drawPrint): listings that send tens of
+// kilobytes of types, sorts or ratings are kept under keys no larger than
+// those of the listings apps send.
+func TestDrawKeysHoldWhatListingsSendByItsPrint(t *testing.T) {
+	t.Parallel()
+	x, _ := nameOrderShelf(t)
+	movies := x.viewsByType(t, x.account)["movies"]
+	kinds := strings.Repeat("Movie,", 8<<10) + "Movie"
+	sorts := "DatePlayed" + strings.Repeat(",SortName", 4<<10)
+	rating := strings.Repeat("r", 32<<10)
+	for _, query := range []url.Values{
+		// A library's titles at random (see randomLibraryListing).
+		{"ParentId": {movies}, "Recursive": {"true"}, "IncludeItemTypes": {kinds}, "SortBy": {"Random"}, "Limit": {"10"}},
+		// Its series by their episodes (see episodeOrderListing).
+		{"ParentId": {movies}, "Recursive": {"true"}, "IncludeItemTypes": {"Series"}, "SortBy": {sorts}, "Limit": {"10"}},
+		// Its titles by name, narrowed to ratings (see orderKeys).
+		{"ParentId": {movies}, "Recursive": {"true"}, "IncludeItemTypes": {"Movie"}, "SortBy": {"SortName"}, "MinOfficialRating": {rating},
+			"Limit": {"10"}},
+		// The titles of every library at random (see writePool).
+		{"Recursive": {"true"}, "IncludeItemTypes": {"Movie"}, "SortBy": {"Random"}, "MinOfficialRating": {rating}, "Limit": {"10"}},
+	} {
+		if status, data := x.call(http.MethodGet, "/Items?"+query.Encode(), app("tv", x.account), nil); status != http.StatusOK {
+			t.Fatalf("%.200s: %d %s", query.Encode(), status, data)
+		}
+	}
+	if x.handler.draws.Len() == 0 || x.handler.nameOrders.Len() == 0 {
+		t.Fatalf("%d draws and %d orders kept", x.handler.draws.Len(), x.handler.nameOrders.Len())
+	}
+	held := func(key drawKey) {
+		if len(key.kinds) > sha256.Size || len(key.order) > sha256.Size {
+			t.Errorf("a key holds %d bytes of types and %d of order", len(key.kinds), len(key.order))
+		}
+	}
+	x.handler.draws.DeleteFunc(func(key drawKey, _ draw) bool { held(key); return false })
+	x.handler.nameOrders.DeleteFunc(func(key drawKey, _ nameOrder) bool { held(key); return false })
 }
