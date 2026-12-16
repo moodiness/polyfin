@@ -292,7 +292,8 @@ func TestChosenLyricsStay(t *testing.T) {
 	if !s.Known(t.Context(), []accounts.ID{track.ID})[track.ID] {
 		t.Error("chosen lyrics are not known")
 	}
-	if n := f.count("Unknown Song"); n != 1 {
+	// One look-up: on the song's album, then without it.
+	if n := f.count("Unknown Song"); n != 2 {
 		t.Errorf("LRCLIB was asked %d times about a song with lyrics chosen", n)
 	}
 	// Another choice replaces them, plain lyrics too.

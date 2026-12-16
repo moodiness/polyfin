@@ -1,6 +1,7 @@
 // Package lyrics finds the lyrics of music tracks on LRCLIB, a free and
 // open lyrics database, synced line by line when it has them. It asks
-// LRCLIB about one track at a time, by its artist, title, album and length,
+// LRCLIB about one track at a time, by its artist, title, album and length
+// (then without the album, see fetch), once its length is known (see ask),
 // and keeps what LRCLIB answered in the database, lyrics or not, so that
 // each track is asked about once. A request that fails is not an answer:
 // the track is asked about again later, once LRCLIB has been left alone
@@ -15,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -168,8 +170,9 @@ func (s *Service) on() bool {
 // waits for its answer wait at most, or until ctx is done: an answer that
 // comes later is kept for the next request. A track without lyrics, an
 // instrumental, one LRCLIB does not know or could not be asked about, or
-// one without an artist or title, has none, as do all tracks while the
-// settings turn lyrics off, but those whose lyrics were uploaded.
+// one without an artist, a title or a length (see ask), has none, as do
+// all tracks while the settings turn lyrics off, but those whose lyrics
+// were uploaded.
 func (s *Service) Lyrics(ctx context.Context, track Track, wait time.Duration) (Lyrics, bool) {
 	if s == nil {
 		return Lyrics{}, false
@@ -264,9 +267,13 @@ func (s *Service) due(kept answer) bool {
 // ask starts asking LRCLIB about track, or joins the request about it
 // under way. It starts none, and returns nil, for a track without an
 // artist or title, while LRCLIB is left alone after a failure, or while
-// maxAsking requests are under way.
+// maxAsking requests are under way. Nor does it for a track whose length
+// is unknown, as of an addon that lists none before the track's first
+// play: LRCLIB would answer the lyrics of any recording of the song, a
+// live one or an edit, timed for another length. The track is asked about
+// once its length is known.
 func (s *Service) ask(track Track) *lookup {
-	if strings.TrimSpace(track.Artist) == "" || strings.TrimSpace(track.Title) == "" {
+	if strings.TrimSpace(track.Artist) == "" || strings.TrimSpace(track.Title) == "" || track.Duration <= 0 {
 		return nil
 	}
 	s.mu.Lock()
@@ -376,17 +383,26 @@ func (a answer) parse() (Lyrics, bool) {
 }
 
 // fetch asks LRCLIB for the record of track: an empty one, without error,
-// when LRCLIB does not know it.
+// when LRCLIB does not know it. LRCLIB takes the album it is asked for as
+// written, and addons name albums as they like, a video's views or a
+// compilation's name: a track LRCLIB does not know on its album is asked
+// about again without it, by its artist, title and length.
 func (s *Service) fetch(ctx context.Context, track Track) (*record, error) {
 	query := url.Values{"artist_name": {track.Artist}, "track_name": {track.Title}}
-	if track.Album != "" {
-		query.Set("album_name", track.Album)
-	}
 	// LRCLIB matches lengths to within 2 seconds.
 	if seconds := int(math.Round(track.Duration.Seconds())); seconds > 0 {
 		query.Set("duration", strconv.Itoa(seconds))
 	}
-	body, err := s.get(ctx, "/api/get?"+query.Encode(), maxAnswer)
+	var body []byte
+	var err error
+	if track.Album != "" {
+		onAlbum := maps.Clone(query)
+		onAlbum.Set("album_name", track.Album)
+		body, err = s.get(ctx, "/api/get?"+onAlbum.Encode(), maxAnswer)
+	}
+	if track.Album == "" || errors.Is(err, errUnknown) {
+		body, err = s.get(ctx, "/api/get?"+query.Encode(), maxAnswer)
+	}
 	if errors.Is(err, errUnknown) {
 		return &record{}, nil
 	}
