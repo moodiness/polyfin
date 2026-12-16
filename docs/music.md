@@ -312,9 +312,17 @@ Polyfin decides how to play a track with the app's device profile, as Jellyfin d
 
 - It comes from the codec, container, sample rate and bit depth of the addon's stream reply.
 - When the reply or the track listing gives only a known format (`flac`, `mp3`, `aac`, `m4a`, `opus`, `ogg` or `wav`), Polyfin takes the codec and container from it.
-- The stream is analyzed, as an audio file, only when neither gives its codec and container. Tracks listed with a `streamURL` play from it the same way.
+- The stream is analyzed, as an audio file, only when neither gives its codec and container, or when the track has no length (see below). Tracks listed with a `streamURL` play from it the same way.
 - The reply does not give a lossless stream's bitrate. Polyfin takes it as the bitrate of its samples in stereo, so that a bitrate limit converts it.
 - **Local songs** play from the folder or the share through Polyfin, as other local files do. Their format, codec, sample rate and bit depth come from the scan, so playback decides without probing them.
+
+**The track's length:** apps show it to play the track, and its progress.
+
+- It comes from the addon's listing (`duration`, in seconds, or `durationMs`), or from the scan for local songs.
+- **Tracks listed without one:** some addons list tracks without a length. The first play of such a track analyzes its stream, and waits for the analysis 3 seconds at most: the app then gets the length to play it. Polyfin keeps the length found on the track: lists, details and music apps show it from then on. An analysis that takes longer goes on while the track plays, and its length shows from the next play. Until that first play, the track shows no length.
+- **Playing ahead:** with **Prepare playback in advance** on, the next track is analyzed while the one before it plays, so that it starts at once, its length known.
+- A live stream, such as a radio station, has no length, and shows none.
+- A length the addon gives is never replaced.
 
 **How it plays:**
 

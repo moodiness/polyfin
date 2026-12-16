@@ -34,6 +34,7 @@ The page lists the user's app passwords, with when each was made and last used, 
 - **Playlists:** a user's own playlists, those shared with them and public ones. Only their owner, or a user they are shared with to edit, changes a playlist; only its owner deletes it. An administrator lists another user's playlists by name.
 - **Favorites and ratings:** stars are the user's favorites, and a rating of 1 to 5 stars is their rating of 2 to 10.
 - **Play queue:** an app saves the user's play queue, with the song playing and where, for their other apps to take up.
+- **Lengths:** a song's `duration` is the length its addon lists, or its scan finds. A song an addon lists without one gets it at its first play, from any app (see [Music playback](music.md#music-playback)).
 - **Lyrics:** from the song's tags, or from LRCLIB as in the apps (see [Music](music.md)).
 
 ## How songs play
