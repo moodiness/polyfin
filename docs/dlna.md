@@ -35,6 +35,8 @@ Polyfin answers devices' searches from port 1900. It sends its announcements fro
 - From then on, Polyfin knows it by its address.
 - Polyfin records 32 new devices at once, then one every 2 minutes, and 4,096 in all. Past that, a new device is served as if recorded, with the choices of new devices, and is recorded at one of its next requests once there is room: a host that takes address after address turns no device away.
 - The daily task "Clean the DLNA devices" forgets the devices not seen for 30 days that keep the choices of new devices: the user chosen for new devices, not blocked, and **Automatic** profile. Seen again, they are new devices, with the same choices.
+- **Names announced:** a device's name, manufacturer and model come from the description its SSDP announcement points to, at its own address, read in the background: a device's requests never wait for it. Polyfin reads 8 descriptions at once, one a device, and a device's again after 10 minutes. Past 8, an announcement is let go, and the device's next one is read.
+- **Forged announcements:** SSDP has no sign-in, so a host of the local network can announce itself under another device's address. Polyfin then sends a GET, whose answer the host never sees, to that address, at the port and path the announcement names: 8 at once at most, one an address every 10 minutes. Keep DLNA off on a network you do not trust.
 
 Each device has three choices:
 

@@ -436,6 +436,52 @@ func TestDeviceDescriptionsAreReadOnceAtATime(t *testing.T) {
 	}
 }
 
+// Announcements from many addresses of the local network, forged or not,
+// start no more than maxReading reads of descriptions at once: past them,
+// an announcement is let go, and the device's next one is read in its
+// turn, once the others ended.
+func TestAnnouncementsFromManyAddressesReadFewDescriptionsAtOnce(t *testing.T) {
+	t.Parallel()
+	s, _, _ := startAt(t, 0, time.Now)
+	release := make(chan struct{})
+	var read atomic.Int32
+	s.ssdp.mu.Lock()
+	s.ssdp.describe = func(string, netip.Addr) (Sighting, error) {
+		read.Add(1)
+		<-release
+		return Sighting{}, errors.New("no description")
+	}
+	s.ssdp.mu.Unlock()
+	announce := func(i int) {
+		from := netip.AddrFrom4([4]byte{192, 168, 1, byte(20 + i)})
+		s.ssdp.heard([]byte(fmt.Sprintf("NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nNT: upnp:rootdevice\r\nNTS: ssdp:alive\r\n"+
+			"USN: uuid:device-%d::upnp:rootdevice\r\nLOCATION: http://%s:1400/desc.xml\r\n\r\n", i, from)), from)
+	}
+	reading := func() int {
+		s.ssdp.mu.Lock()
+		defer s.ssdp.mu.Unlock()
+		return s.ssdp.reading
+	}
+	for i := range 4 * maxReading {
+		announce(i)
+	}
+	if n := reading(); n != maxReading {
+		t.Fatalf("%d descriptions read at once, want %d", n, maxReading)
+	}
+	close(release)
+	for deadline := time.Now().Add(30 * time.Second); reading() > 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the reads did not end")
+		}
+	}
+	announce(4 * maxReading)
+	for deadline := time.Now().Add(30 * time.Second); read.Load() != maxReading+1; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d descriptions read, want %d", read.Load(), maxReading+1)
+		}
+	}
+}
+
 // failingResolver fails its test when a name is looked up: known proxies
 // listed by address need none.
 type failingResolver struct{ t *testing.T }
