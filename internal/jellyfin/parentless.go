@@ -285,7 +285,7 @@ func (h *Handler) writePool(w http.ResponseWriter, r *http.Request, user account
 			h.browseError(w, r, err)
 			return
 		}
-		key.order = poolDraw(r)
+		key.order = drawPrint(poolDraw(r))
 	}
 	var page []library.Item
 	var total int

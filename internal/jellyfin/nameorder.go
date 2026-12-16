@@ -572,11 +572,12 @@ func (h *Handler) orderKeys(ctx context.Context, user accounts.User, parent acco
 		return drawKey{}, drawKey{}, hidden, err
 	}
 	// One order holds every kind; hiding a title sorts again, so that
-	// positions follow at once.
+	// positions follow at once. The ratings a listing narrows to are its
+	// own text, which the keys hold by its print (see drawPrint).
 	byName = drawKey{limits: alike, parent: parent, genre: genre,
-		order: version + "name|" + hiddenFingerprint(hidden) + "|" + string(narrowed)}
+		order: drawPrint(version + "name|" + hiddenFingerprint(hidden) + "|" + string(narrowed))}
 	key = byName
-	key.order = version + sort.name() + "|" + hiddenFingerprint(hidden) + "|" + string(narrowed)
+	key.order = drawPrint(version + sort.name() + "|" + hiddenFingerprint(hidden) + "|" + string(narrowed))
 	return byName, key, hidden, nil
 }
 
