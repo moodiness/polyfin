@@ -111,8 +111,8 @@ func TestOtherSitesFailedSignInsMeetTheirOwnLimit(t *testing.T) {
 // Wrong passwords that a page of another site had the browser send count
 // toward the block of the account as any other: the one that makes the
 // limit blocks the client's address for the account, which its own
-// sign-in then meets (401, not the 429 of the client's limit), except
-// from a device the account used.
+// sign-in then meets (401, not the 429 of the client's limit), from a
+// device the account used too.
 func TestOtherSitesWrongPasswordsStillCountTowardTheBlock(t *testing.T) {
 	t.Parallel()
 	const limit = 3
@@ -138,7 +138,7 @@ func TestOtherSitesWrongPasswordsStillCountTowardTheBlock(t *testing.T) {
 	if status := signIn("same-origin", "browser", "correct horse"); status != http.StatusUnauthorized {
 		t.Errorf("the right password from the blocked address, on a new device: %d, want 401", status)
 	}
-	if status := signIn("", "alice-tv", "correct horse"); status != http.StatusOK {
-		t.Errorf("the right password from the blocked address, on a device the account used: %d, want 200", status)
+	if status := signIn("", "alice-tv", "correct horse"); status != http.StatusUnauthorized {
+		t.Errorf("the right password from the blocked address, on a device the account used: %d, want 401", status)
 	}
 }

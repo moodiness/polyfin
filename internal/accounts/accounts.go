@@ -752,28 +752,27 @@ func (s *Store) Authenticate(ctx context.Context, name, password string) (User, 
 }
 
 // AuthenticateFrom checks a name and password as Authenticate does, sent
-// by from: its RemoteAddress is the client's address and its DeviceID the
-// device's identifier, when the app names one. The time of the answer
-// reveals no more than the answer which names exist: every sign-in
+// by from: its RemoteAddress is the client's address. The time of the
+// answer reveals no more than the answer which names exist: every sign-in
 // verifies one hash, whatever the name and the password's length.
 //
 // While Settings.LoginAttempts is set, that many wrong passwords in a row
 // from one client, an address or the /64 of an IPv6 one, block that
 // client's sign-ins to the account for LoginBlock: each is then refused as
-// a wrong password is, the right password included, unless it comes from a
-// device the account signed in from before. The other clients sign in as
-// before. A sign-in from the client, a new password or Unblock starts the
-// count again. The wrong password that blocks a client is a *BlockError.
-// Jellyfin disables the account instead, until an administrator enables it
-// again; Polyfin only blocks one client for a while, so that nobody keeps
-// an account's owner out with wrong passwords.
+// a wrong password is, the right password included, whatever device the
+// app names, and takes back its guess of the account's wait either way, so
+// that neither the answer nor the next wait tells whether it was right.
+// The other clients sign in as before. A sign-in from the client, a new
+// password or Unblock starts the count again. The wrong password that
+// blocks a client is a *BlockError. Jellyfin disables the account instead,
+// until an administrator enables it again; Polyfin only blocks one client
+// for a while, so that nobody keeps an account's owner out with wrong
+// passwords.
 //
 // The wrong passwords given for one account from anywhere slow its next
 // ones down (see freeGuesses): while it waits, a password is refused with
 // a *DelayError before it is checked. A name no account bears waits as an
-// account's does. The passwords given from a device the account signed in
-// from before count apart, so that nobody else has the owner's devices
-// wait.
+// account's does.
 //
 // The password is checked in its turn in the client's lane (see hashing):
 // ErrTooManyPasswordChecks refuses it while the client has hashesPerLane
@@ -785,21 +784,20 @@ func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, fro
 	// passwords count under that (see guessKey), so that two spellings
 	// count together exactly when the database takes them for one name.
 	var folded, hash string
-	var found, seen bool
+	var found bool
 	var user User
 	rows, err := s.db.Query(ctx,
-		"SELECT lower($1), users.id IS NOT NULL, password_hash, "+userColumns+`,
-			$2 <> '' AND EXISTS (SELECT FROM seen_devices s WHERE s.user_id = users.id AND s.device_id = $2)
+		"SELECT lower($1), users.id IS NOT NULL, password_hash, "+userColumns+`
 			FROM (SELECT) AS one LEFT JOIN users ON lower(users.name) = lower($1)`,
-		strings.TrimSpace(name), from.DeviceID)
+		strings.TrimSpace(name))
 	if err == nil {
-		err = scanJoined(rows, []any{&folded, &found}, &found, append(append([]any{&hash}, user.fields()...), &seen))
+		err = scanJoined(rows, []any{&folded, &found}, &found, append([]any{&hash}, user.fields()...))
 	}
 	if err != nil {
 		return User{}, err
 	}
 	if !found {
-		guess, err := s.guess(folded, false)
+		guess, err := s.guess(folded)
 		if err != nil {
 			return User{}, err
 		}
@@ -813,11 +811,12 @@ func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, fro
 		guess.Fail()
 		return User{}, ErrInvalidCredentials
 	}
-	guess, err := s.guess(folded, seen)
+	guess, err := s.guess(folded)
 	if err != nil {
 		return User{}, err
 	}
-	// The right password takes back its own guess.
+	// The right password takes back its own guess, and so does any
+	// password of a blocked client (see settledBlocked).
 	defer guess.Cancel()
 	ok := false
 	if len(password) <= maxPasswordLength {
@@ -833,16 +832,20 @@ func (s *Store) AuthenticateFrom(ctx context.Context, name, password string, fro
 			return User{}, err
 		}
 	}
-	if !ok || user.ProviderOnly {
-		guess.Fail()
-	}
 	// An account that signs in through the provider alone refuses every
 	// password, as a wrong one, which counts toward the client's attempts
 	// but not toward the account's block: nobody may block it with
 	// passwords that could never be right. They slow its next ones down
 	// all the same, as for any name.
 	if user.ProviderOnly {
+		guess.Fail()
 		return User{}, ErrInvalidCredentials
+	}
+	if err := s.settledBlocked(ctx, user, from.RemoteAddress, ErrInvalidCredentials); err != nil {
+		return User{}, err
+	}
+	if !ok {
+		guess.Fail()
 	}
 	if user, err = s.passwordChecked(ctx, user, ok, from, ErrInvalidCredentials); err != nil {
 		return User{}, err
@@ -1238,11 +1241,10 @@ func (s *Store) ChangePasswordFromDeviceAt(ctx context.Context, id ID, current, 
 // their password. A wrong current password counts as a wrong password at
 // sign-in does toward the block of the client at address, and is a
 // *BlockError when it blocks it; while that client is blocked, every
-// current password is refused as a wrong one. The device that asks does
-// not pass the block as it does at sign-in: whoever changes a password is
-// signed in, on a device the account used. A wrong current password slows
-// the account's next passwords down as at sign-in, and one given while the
-// account waits is a *DelayError.
+// current password is refused as a wrong one, and takes back its guess of
+// the account's wait either way, as at sign-in. A wrong current password
+// slows the account's next passwords down as at sign-in, and one given
+// while the account waits is a *DelayError.
 func (s *Store) changePassword(ctx context.Context, id ID, current, next string, keep signIn, address string) error {
 	var folded, hash string
 	var user User
@@ -1254,13 +1256,16 @@ func (s *Store) changePassword(ctx context.Context, id ID, current, next string,
 	if err != nil {
 		return err
 	}
-	guess, err := s.guess(folded, false)
+	guess, err := s.guess(folded)
 	if err != nil {
 		return err
 	}
 	defer guess.Cancel()
 	ok, err := verifyPassword(ctx, userLane(id), current, hash)
 	if err != nil {
+		return err
+	}
+	if err := s.settledBlocked(ctx, user, address, ErrWrongPassword); err != nil {
 		return err
 	}
 	if !ok {

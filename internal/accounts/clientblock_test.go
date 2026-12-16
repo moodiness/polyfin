@@ -136,10 +136,10 @@ func TestAddressesOfOneIPv6NetworkAreBlockedTogether(t *testing.T) {
 }
 
 // A sign-in naming a device identifier the account signed in from before
-// is not refused by its client's block. It still needs the right password,
-// a wrong one from it still counts, and the block of the address lasts its
-// time for everyone else.
-func TestADeviceTheAccountUsedPassesItsClientsBlock(t *testing.T) {
+// is refused by its client's block as any other: the identifier is the
+// app's to tell. Its passwords, right or wrong, are refused and counted
+// no more, and the block lasts its time.
+func TestADeviceTheAccountUsedDoesNotPassItsClientsBlock(t *testing.T) {
 	t.Parallel()
 	store := newStore(t)
 	ctx := t.Context()
@@ -162,36 +162,20 @@ func TestADeviceTheAccountUsedPassesItsClientsBlock(t *testing.T) {
 			t.Fatalf("wrong password %d: %v", i+1, err)
 		}
 	}
-	for _, c := range []struct {
-		device string
-		passes bool
-	}{
-		{"", false},
-		{"never-seen", false},
-		// Another account's device is not this account's.
-		{"bob-tv", false},
-		{"alice-tv", true},
-	} {
-		err := signIn("correct horse", c.device)
-		if c.passes && err != nil || !c.passes && !errors.Is(err, ErrInvalidCredentials) {
-			t.Errorf("the right password during the block, from the device %q: %v", c.device, err)
+	for _, device := range []string{"", "never-seen", "bob-tv", "alice-tv"} {
+		if err := signIn("correct horse", device); !errors.Is(err, ErrInvalidCredentials) || blockedBy(err) {
+			t.Errorf("the right password during the block, from the device %q: %v", device, err)
 		}
 	}
-	// A wrong password from the device is refused and counted, and blocks
-	// nothing again.
 	if err := signIn("wrong password", "alice-tv"); !errors.Is(err, ErrInvalidCredentials) || blockedBy(err) {
 		t.Errorf("a wrong password from the device during the block: %v", err)
 	}
-	if user, err := store.User(ctx, alice.ID); err != nil || user.InvalidLoginAttempts != 4 || !user.Blocked(store.now()) {
+	if user, err := store.User(ctx, alice.ID); err != nil || user.InvalidLoginAttempts != 3 || !user.Blocked(store.now()) {
 		t.Errorf("after it: %d attempts, blocked until %v, %v", user.InvalidLoginAttempts, user.BlockedUntil, err)
 	}
-	// The device's sign-in did not end the block of its address.
-	if err := signIn("correct horse", ""); !errors.Is(err, ErrInvalidCredentials) {
-		t.Errorf("the right password without a device, after the device signed in: %v", err)
-	}
 	advance(LoginBlock)
-	if err := signIn("correct horse", "never-seen"); err != nil {
-		t.Errorf("another device once the block ended: %v", err)
+	if err := signIn("correct horse", "alice-tv"); err != nil {
+		t.Errorf("the device once the block ended: %v", err)
 	}
 }
 

@@ -34,8 +34,8 @@ func waits(err error) time.Duration {
 // Wrong passwords for one account from as many addresses as there are
 // passwords slow the account down after three: the next password waits,
 // the right one too, and is not checked; then each wrong one doubles the
-// wait. A name no account bears waits the same way, and a device the
-// account signed in from before does not wait for the others.
+// wait. A name no account bears waits the same way, and so does a device
+// the account signed in from before: its identifier is the app's to tell.
 func TestWrongPasswordsFromManyAddressesSlowTheAccountDown(t *testing.T) {
 	t.Parallel()
 	store, now := openGuessed(t)
@@ -59,7 +59,7 @@ func TestWrongPasswordsFromManyAddressesSlowTheAccountDown(t *testing.T) {
 			t.Fatalf("%s, a password a second after the fourth wrong one: %v", name, err)
 		}
 	}
-	if user, err := store.AuthenticateFrom(t.Context(), "alice", "correct horse", from("phone")); err != nil || user.ID != alice.ID {
+	if _, err := store.AuthenticateFrom(t.Context(), "alice", "correct horse", from("phone")); waits(err) != time.Second {
 		t.Fatalf("alice from her phone, while the others wait: %v", err)
 	}
 	*now = now.Add(time.Second)
@@ -81,6 +81,36 @@ func TestWrongPasswordsFromManyAddressesSlowTheAccountDown(t *testing.T) {
 		if _, err := store.AuthenticateFrom(t.Context(), "alice", "wrong horse", from("")); !errors.Is(err, ErrInvalidCredentials) {
 			t.Fatalf("wrong password %d a quarter of an hour later: %v", i+1, err)
 		}
+	}
+}
+
+// From a client the account blocks, a password is refused right or wrong,
+// and takes back its guess of the account's wait either way: the next
+// password, from anywhere, waits no more after a wrong one than after the
+// right one, so that the wait tells nothing of which was right.
+func TestABlockedClientsPasswordsLeaveTheAccountsWaitAlike(t *testing.T) {
+	t.Parallel()
+	for _, password := range []string{"correct horse", "wrong horse"} {
+		t.Run(password, func(t *testing.T) {
+			t.Parallel()
+			store, now := openGuessed(t)
+			mustCreate(t, store, NewUser{Name: "alice", Password: "correct horse"})
+			setLoginAttempts(t, store, 3)
+			const blocked = "203.0.113.5"
+			for i := range 3 {
+				if _, err := store.AuthenticateFrom(t.Context(), "alice", "wrong horse", sentFrom(blocked, "")); blockedBy(err) != (i == 2) {
+					t.Fatalf("wrong password %d: %v", i+1, err)
+				}
+			}
+			// The wait after the three is over.
+			*now = now.Add(time.Minute)
+			if _, err := store.AuthenticateFrom(t.Context(), "alice", password, sentFrom(blocked, "")); !errors.Is(err, ErrInvalidCredentials) || blockedBy(err) {
+				t.Fatalf("%q from the blocked client: %v", password, err)
+			}
+			if _, err := store.AuthenticateFrom(t.Context(), "alice", "correct horse", sentFrom("198.51.100.4", "")); err != nil {
+				t.Errorf("the right password from elsewhere, right after %q from the blocked client: %v", password, err)
+			}
+		})
 	}
 }
 

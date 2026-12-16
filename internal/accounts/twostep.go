@@ -211,7 +211,7 @@ func (s *Store) CheckPassword(ctx context.Context, user ID, password string) (bo
 		}
 		return false, err
 	}
-	guess, err := s.guess(folded, false)
+	guess, err := s.guess(folded)
 	if err != nil {
 		return false, err
 	}

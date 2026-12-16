@@ -55,16 +55,11 @@ func (e *DelayError) Error() string {
 // a hash of folded, the name trimmed and folded as the database folds
 // names (lower), so that a name no account bears waits as an account's
 // does, the spellings the database takes for one name together, and a
-// long one takes no more room than a short one. seen keeps apart those
-// given from a device the account signed in from before, so that nobody
-// else has the owner's devices wait.
-func guessKey(folded string, seen bool) string {
+// long one takes no more room than a short one. Every app counts there,
+// whatever device it names: a device's identifier is the app's to tell.
+func guessKey(folded string) string {
 	sum := sha256.Sum256([]byte(folded))
-	key := base64.RawStdEncoding.EncodeToString(sum[:16])
-	if seen {
-		return "seen " + key
-	}
-	return key
+	return base64.RawStdEncoding.EncodeToString(sum[:16])
 }
 
 // guess counts a password given for the name folded, as the database folds
@@ -72,8 +67,8 @@ func guessKey(folded string, seen bool) string {
 // lately: it then answers a *DelayError, before the password is checked.
 // The guess counts as a wrong password until it is settled (see
 // throttle.Delayed).
-func (s *Store) guess(folded string, seen bool) (*throttle.Delayed, error) {
-	guess, wait := s.guesses.Reserve(guessKey(folded, seen), s.now())
+func (s *Store) guess(folded string) (*throttle.Delayed, error) {
+	guess, wait := s.guesses.Reserve(guessKey(folded), s.now())
 	if guess == nil {
 		return nil, &DelayError{Wait: wait}
 	}

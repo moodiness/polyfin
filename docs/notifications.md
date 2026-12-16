@@ -315,7 +315,7 @@ Targets that chose **Health problem found** before this event existed have it ch
 
 ### Blocked accounts
 
-The wrong password that blocks an address for an account is told once, while **Block an account after this many wrong passwords** is set in **Settings › Security** (see [Blocking after wrong passwords](sign-in-and-security.md#blocking-after-wrong-passwords)). The block is of the address named as the last attempt's: the account still signs in from other addresses, and from devices it already used.
+The wrong password that blocks an address for an account is told once, while **Block an account after this many wrong passwords** is set in **Settings › Security** (see [Blocking after wrong passwords](sign-in-and-security.md#blocking-after-wrong-passwords)). The block is of the address named as the last attempt's: the account still signs in from other addresses.
 
 - Neither the attempts during the block nor the right password then tell it again.
 - A new block after the first one ends is told again, and so is the block of another address.

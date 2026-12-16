@@ -1,7 +1,6 @@
 package jellyfin
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -12,8 +11,9 @@ import (
 
 // Wrong passwords from one address block that address for the account,
 // the addresses of one IPv6 /64 together, and leave every other address
-// signing in. An app the account signed in from before signs in from the
-// blocked address too; one it never used does not.
+// signing in. Every app of the blocked address is refused, one the account
+// signed in from before included: the device an app names is its own to
+// tell. Its passwords then count no more.
 func TestWrongPasswordsFromAppsBlockTheirAddressAlone(t *testing.T) {
 	t.Parallel()
 	// The test signs in wrong on purpose, more often than the server lets an
@@ -45,14 +45,14 @@ func TestWrongPasswordsFromAppsBlockTheirAddressAlone(t *testing.T) {
 	if status := signIn(home, "alice-phone", "alice", "correct horse"); status != http.StatusOK {
 		t.Errorf("the right password from another address, on a new device: %d", status)
 	}
-	if status := signIn(stranger, "alice-tv", "alice", "correct horse"); status != http.StatusOK {
+	if status := signIn(stranger, "alice-tv", "alice", "correct horse"); status != http.StatusUnauthorized {
 		t.Errorf("the right password from the blocked address, on a device the account used: %d", status)
 	}
 	if status := signIn(stranger, "alice-tv", "alice", "wrong password"); status != http.StatusUnauthorized {
 		t.Errorf("a wrong password from the blocked address, on a device the account used: %d", status)
 	}
 	// The account still shows the block of that address.
-	if user, err := s.store.User(t.Context(), alice.ID); err != nil || user.InvalidLoginAttempts != 4 || user.BlockedUntil == nil {
+	if user, err := s.store.User(t.Context(), alice.ID); err != nil || user.InvalidLoginAttempts != 3 || user.BlockedUntil == nil {
 		t.Errorf("alice shows %d attempts, blocked until %v, %v", user.InvalidLoginAttempts, user.BlockedUntil, err)
 	}
 
@@ -110,14 +110,12 @@ func TestWrongCurrentPasswordsFromAppsCountTowardTheBlock(t *testing.T) {
 	if blocked, _ := told.counts(); blocked != 1 {
 		t.Errorf("%d blocks told after the right current password, want 1", blocked)
 	}
-	// The device, which the account used, still signs in with the
-	// password it had.
-	status, body := s.call(http.MethodPost, "/Users/AuthenticateByName", app("tv", ""), map[string]string{"Username": "alice", "Pw": "correct horse"})
-	var result AuthenticationResult
-	if status != http.StatusOK || json.Unmarshal(body, &result) != nil {
-		t.Fatalf("signing in on the device with the password kept: %d %s", status, body)
+	// The device, which the account used, is blocked as any other app:
+	// its sign-in with the password it had gets a wrong password's answer.
+	if status, body := s.call(http.MethodPost, "/Users/AuthenticateByName", app("tv", ""),
+		map[string]string{"Username": "alice", "Pw": "correct horse"}); status != http.StatusUnauthorized {
+		t.Fatalf("signing in on the device during the block: %d %s", status, body)
 	}
-	token = app("tv", result.AccessToken)
 
 	if _, err := s.store.Unblock(t.Context(), alice.ID); err != nil {
 		t.Fatal(err)
