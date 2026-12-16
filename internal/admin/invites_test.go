@@ -120,6 +120,33 @@ func TestJoiningWithTheWebClientLeavesTheSignInToIt(t *testing.T) {
 	}
 }
 
+// A taken name given to join, a hidden account's too, counts as a failure
+// of the address, as a token that is no link's does: names are guessed no
+// faster than passwords. The link stays unused.
+func TestTakenNamesGivenToJoinAreThrottled(t *testing.T) {
+	t.Parallel()
+	api := newTestAPI(t, 2)
+	administrator := api.signedIn("administrator", true)
+	if _, err := api.store.CreateUser(t.Context(), accounts.NewUser{Name: "ghost", Password: "correct horse", IsHidden: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, token := createInvite(t, administrator, map[string]any{})
+	guest := api.browser()
+	for _, name := range []string{"ghost", "administrator"} {
+		if status, body, _ := guest.call(http.MethodPost, "/invite/"+token, map[string]any{"name": name, "password": "battery staple"}); status != http.StatusConflict ||
+			body["error"] != "name_taken" {
+			t.Errorf("joining as %s: %d %v", name, status, body)
+		}
+	}
+	status, body, response := guest.call(http.MethodPost, "/invite/"+token, map[string]any{"name": "guest", "password": "battery staple"})
+	if status != http.StatusTooManyRequests || body["error"] != "too_many_attempts" || response.Header.Get("Retry-After") == "" {
+		t.Errorf("joining after two taken names: %d %v", status, body)
+	}
+	if listed := api.invites(t, administrator); len(listed) != 1 || listed[0]["uses"] != 0.0 {
+		t.Errorf("the link after the taken names: %v", listed)
+	}
+}
+
 // Guessing tokens is throttled like guessing passwords.
 func TestGuessedInviteTokensAreThrottled(t *testing.T) {
 	t.Parallel()

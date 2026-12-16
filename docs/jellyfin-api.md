@@ -201,6 +201,7 @@ Administrators manage users in the admin app, under `/admin/api/users` and `/adm
 - A user hidden from the sign-in screen, a disabled one and one whose account ended are left out of that list. `GET /Users/{id}` answers 404 for them, as for a user who does not exist. `isHidden` and `isDisabled` filter what is left.
 - `GET /Users/Public`, the sign-in screen's list, describes its users the same way.
 - `GET /Users/Me` and the sign-in answers are the caller's own, in full.
+- A user who is not an administrator renames themselves with `POST /Users/{id}` five times an hour at most, free names and taken ones alike: past them, it answers 429 with `Retry-After`, before the name is looked at. A taken name answers 400, a hidden account's too.
 - `GET /LiveTv/Info` names in `EnabledUsers`, to anyone but an administrator, the caller alone, when Live TV is enabled for them.
 - Sharing a playlist, `POST /Playlists/{id}/Users/{userId}`, with a user left out of that list answers 404 `"User not found"`, as for a user who does not exist. An administrator's playlist is shared with any user.
 
@@ -327,7 +328,7 @@ Invite links create accounts; share links let a guest watch one title without on
 - The guest's page uses two routes that need no session:
   - `GET /admin/api/invite/{token}` answers `serverName` while the link may create an account.
   - `POST /admin/api/invite/{token}` with `name` and `password` creates the account. It answers 201 with `user` (`id`, `name`, `isAdministrator`, `imageTag`) and `webClient`. Without the web player (`webClient` false), the answer opens an admin session, as signing in does. With it, the page signs in with `POST /Users/AuthenticateByName` as jellyfin-web does, naming jellyfin-web's app and device, and keeps the session where jellyfin-web 12.4 reads it, in `jellyfin_credentials` in the browser's local storage.
-  - A token that is no link's answers 404 `invite_unknown`, and a link used up, expired or revoked 410 `invite_used_up`, `invite_expired` or `invite_revoked`. A refused name or password answers as creating a user does: `invalid_name`, `invalid_password` or `name_taken`. Too many failures answer 429 `too_many_attempts`, with `Retry-After`.
+  - A token that is no link's answers 404 `invite_unknown`, and a link used up, expired or revoked 410 `invite_used_up`, `invite_expired` or `invite_revoked`. A refused name or password answers as creating a user does: `invalid_name`, `invalid_password` or `name_taken`. A taken name counts as a failure of the address, as an unknown token does. Too many failures answer 429 `too_many_attempts`, with `Retry-After`.
 
 ### Share links for apps
 

@@ -3,11 +3,50 @@ package jellyfin
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 )
+
+// A member renames themselves five times an hour at most, free names and
+// taken ones alike, a hidden account's included: the next answers 429,
+// before the name is looked at, and the name stays. An administrator
+// renames themselves as often as they like.
+func TestAMemberRenamesThemselvesFiveTimesAnHour(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, 10)
+	s.user("root", func(c *accounts.UserChanges) { c.IsAdministrator = new(true) })
+	s.user("ghost", func(c *accounts.UserChanges) { c.IsHidden = new(true) })
+	member := s.user("morgan", nil)
+	rename := func(who, device string, want ...int) {
+		t.Helper()
+		header := app(device, s.signIn(who, device))
+		status, body := s.call(http.MethodGet, "/Users/Me", header, nil)
+		var me UserDto
+		if status != http.StatusOK || json.Unmarshal(body, &me) != nil {
+			t.Fatalf("%s: %d %s", who, status, body)
+		}
+		id := me.Id
+		for i, status := range want {
+			me.Name = fmt.Sprintf("%s-%d", who, i)
+			if status == http.StatusBadRequest {
+				me.Name = "ghost"
+			}
+			if got, body := s.call(http.MethodPost, "/Users/"+id, header, me); got != status {
+				t.Errorf("%s's rename %d to %q: %d %s, want %d", who, i+1, me.Name, got, body, status)
+			}
+		}
+	}
+	rename("morgan", "laptop", http.StatusNoContent, http.StatusBadRequest, http.StatusNoContent, http.StatusBadRequest, http.StatusNoContent,
+		http.StatusTooManyRequests)
+	if got, err := s.store.User(t.Context(), member.ID); err != nil || got.Name != "morgan-4" {
+		t.Errorf("the member's name: %q, %v", got.Name, err)
+	}
+	rename("root", "desk", http.StatusNoContent, http.StatusNoContent, http.StatusNoContent, http.StatusNoContent, http.StatusNoContent,
+		http.StatusNoContent, http.StatusNoContent)
+}
 
 // A member renames their own account, as jellyfin-web's profile page
 // does, to the name or the verified email the identity provider gives for
