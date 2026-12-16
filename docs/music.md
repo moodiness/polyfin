@@ -320,6 +320,7 @@ Polyfin decides how to play a track with the app's device profile, as Jellyfin d
 
 - **As it is:** through the same source and relay rules as videos (see [Playback](playback.md)). A track whose link expires before the track ends is always relayed, so that Polyfin can renew the link while it plays.
 - **Converted:** with FFmpeg, to the codec, bitrate, sample rate and channels the app asks for. It is sent progressively or in 3-second HLS segments (see [Transcoding](transcoding.md)).
+- **Channels of a converted track:** the app's are the most it gets. A track with fewer keeps its own, as in Jellyfin. So a stereo song stays stereo for an app that takes 5.1, even when its addon does not say how many channels it has.
 - **Conversions at once:** the server converts four tracks per processor at once, eight at least, and a user's apps a quarter of them, four at least, whether Jellyfin apps, Subsonic apps or DLNA devices play them. Past either, a track converted progressively answers `503`, or a Subsonic error, without starting. A player that leaves a progressively converted track unread for 2 minutes has its conversion stopped.
 - **HLS conversions:** a track's conversion into segments is its user's own: another user naming the same play session gets one of theirs. A user keeps 8 at most, within their share: past it, the one they asked for least recently stops. When their share is taken by tracks converted progressively, the segment answers `503`.
 - **Playlists and manifests:** a track whose stream is an HLS playlist or a DASH manifest is read by FFmpeg through Polyfin, as a channel's is: each file it names is fetched with the stream's headers, within its source's address rules (see [What FFmpeg may open](playback.md#what-ffmpeg-may-open)).
@@ -460,6 +461,7 @@ The songs themselves are not changed: an app that ignores the gain plays them as
 **Gains:**
 
 - They are relative to -18 LUFS, the reference of ReplayGain 2.0 and of Jellyfin's gains.
+- Players of streaming services often bring songs to -14 LUFS, and lower loud songs only. So an app applying these gains plays a loud song about 4 dB quieter than such a player does. To play the songs as the addon gives them, leave **Measure the loudness of songs without a gain** off for addon songs, or turn off the app's normalization, such as the web player's Audio Normalization, in its playback settings.
 - A song's gain is its ReplayGain track tag (see [Files and tags](#files-and-tags)), else its measured loudness.
 - An album's gain is its album tag, when all its songs agree on one. Otherwise it is the loudness of all its songs together, each weighed by its length, once each one's is known.
 
