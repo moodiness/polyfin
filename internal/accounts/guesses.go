@@ -62,6 +62,24 @@ func guessKey(folded string) string {
 	return base64.RawStdEncoding.EncodeToString(sum[:16])
 }
 
+// RenamesPerHour is how many names a user who is not an administrator
+// tries for their own account in an hour (see Store.ReserveRename).
+const RenamesPerHour = 5
+
+// ReserveRename counts a rename that user, not an administrator, asks of
+// their own account, a free name or a taken one alike, before the name is
+// looked at: past RenamesPerHour in an hour, it answers false and how long
+// to wait. A taken name tells that an account bears it, a hidden one too,
+// so that a member tries no more names than that.
+func (s *Store) ReserveRename(user ID) (bool, time.Duration) {
+	attempt, wait := s.renames.Reserve("rename " + user.String())
+	if attempt == nil {
+		return false, wait
+	}
+	attempt.Fail()
+	return true, 0
+}
+
 // guess counts a password given for the name folded, as the database folds
 // it (see guessKey), which waits while it has had too many wrong ones
 // lately: it then answers a *DelayError, before the password is checked.

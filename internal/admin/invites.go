@@ -252,7 +252,9 @@ func (h *handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	defer attempt.Cancel()
 	user, invite, err := h.Accounts.AcceptInvite(r.Context(), r.PathValue("token"), body.Name, body.Password)
-	if errors.Is(err, accounts.ErrInviteUnknown) {
+	// A taken name counts as a failure too: it tells that an account,
+	// a hidden one too, bears the name.
+	if errors.Is(err, accounts.ErrInviteUnknown) || errors.Is(err, accounts.ErrNameTaken) {
 		attempt.Fail()
 	}
 	if inviteError(w, err) || accountError(w, err) {

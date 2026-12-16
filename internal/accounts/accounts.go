@@ -389,6 +389,9 @@ type Store struct {
 	// guesses slows down the wrong passwords given for one account from
 	// anywhere (see guessKey).
 	guesses *throttle.Delays
+	// renames counts the renames members ask of their own accounts (see
+	// ReserveRename).
+	renames *throttle.Failures
 	// hostNames are the names the server answers to, worked out for the
 	// settings last asked (see HostNames).
 	hostNames atomic.Pointer[workedOutNames]
@@ -498,7 +501,7 @@ func qualifiedUserColumns(alias string) string {
 
 // Open returns a store backed by db and loads the server settings.
 func Open(ctx context.Context, db *pgxpool.Pool, options ...Option) (*Store, error) {
-	store := &Store{db: db, now: time.Now, guesses: newGuesses()}
+	store := &Store{db: db, now: time.Now, guesses: newGuesses(), renames: throttle.New(RenamesPerHour, time.Hour)}
 	for _, option := range options {
 		option(store)
 	}

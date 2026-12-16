@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -242,6 +243,15 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 	nameValue, _ := property(fields, "Name")
 	name, _ := jsonText(nameValue)
 	if name != user.Name {
+		// A member renames themselves a few times an hour: a taken name
+		// tells that an account bears it, a hidden one too.
+		if !c.User.IsAdministrator {
+			if ok, wait := h.Accounts.ReserveRename(user.ID); !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+		}
 		updated, err := h.Accounts.UpdateUserFromDevice(r.Context(), user.ID, accounts.UserChanges{Name: &name}, c.Device.ID)
 		switch {
 		case errors.Is(err, accounts.ErrInvalidName), errors.Is(err, accounts.ErrNameTaken):
