@@ -131,3 +131,24 @@ func TestAPlaylistsDescriptionKeepsToWhatItsViewerIsShown(t *testing.T) {
 		t.Errorf("the member's watchlist, its title hidden: %v", got)
 	}
 }
+
+// A user a playlist is shared with to edit neither opens it nor shares it,
+// answered 403, and their list of users, which names their own share
+// alone as the playlist's description tells them, leaves the others'.
+func TestAPlaylistsEditorNeitherOpensNorSharesIt(t *testing.T) {
+	t.Parallel()
+	e := newEdited(t)
+	e.user("curator", func(c *accounts.UserChanges) { c.IsAdministrator = new(true) })
+	curator := e.signIn("curator", "tv")
+	id := e.createPlaylist(t, curator, map[string]any{"Name": "Mix", "Ids": []string{e.ids["Allowed"]},
+		"Users": []map[string]any{{"UserId": e.memberID, "CanEdit": true}, {"UserId": e.childID, "CanEdit": false}}})
+	e.expectStatus(t, http.StatusForbidden, http.MethodPost, "/Playlists/"+id, e.member, map[string]any{"IsPublic": true})
+	e.expectStatus(t, http.StatusForbidden, http.MethodPost, "/Playlists/"+id, e.member,
+		map[string]any{"Users": []map[string]any{{"UserId": e.memberID, "CanEdit": true}, {"UserId": e.childID, "CanEdit": true}}})
+	e.expectStatus(t, http.StatusNoContent, http.MethodPost, "/Playlists/"+id, e.member,
+		map[string]any{"Name": "Renamed", "Users": []map[string]any{{"UserId": e.memberID, "CanEdit": true}}})
+	var users []PlaylistUserPermissions
+	if status := e.get(t, "/Playlists/"+id+"/Users", curator, &users); status != http.StatusOK || len(users) != 2 {
+		t.Errorf("the playlist's users once the member changed it: %d %+v", status, users)
+	}
+}

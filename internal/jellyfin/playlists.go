@@ -145,6 +145,9 @@ func (h *Handler) playlistChanged(w http.ResponseWriter, r *http.Request, err er
 	case errors.Is(err, playlists.ErrTooManyEntries):
 		// Another request filled it meanwhile.
 		tooManyEntries(w)
+	case errors.Is(err, playlists.ErrOwnerOnly):
+		// Opening it, sharing it or letting a user edit it is the owner's.
+		w.WriteHeader(http.StatusForbidden)
 	case err != nil:
 		h.internalError(w, r, err)
 	default:
@@ -413,7 +416,8 @@ func sharesOf(p playlists.Playlist) []PlaylistUserPermissions {
 }
 
 // updatePlaylist renames a playlist, replaces its titles or users, or opens
-// or closes it.
+// or closes it. A user it is shared with to edit changes their own share
+// alone, and neither opens it nor shares it (see playlists.Changes.By).
 func (h *Handler) updatePlaylist(w http.ResponseWriter, r *http.Request) {
 	b := bindErrors{}
 	id := b.pathID(r, "playlistId")
@@ -426,7 +430,7 @@ func (h *Handler) updatePlaylist(w http.ResponseWriter, r *http.Request) {
 		requireBody(w, "updatePlaylistRequest")
 		return
 	}
-	changes := playlists.Changes{Name: request.Name, OpenAccess: request.IsPublic}
+	changes := playlists.Changes{Name: request.Name, OpenAccess: request.IsPublic, By: callerFrom(r.Context()).User.ID}
 	var ids []accounts.ID
 	if request.Ids != nil {
 		ids = b.bodyIDs("$.Ids", *request.Ids)
