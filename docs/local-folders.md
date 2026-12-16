@@ -128,6 +128,14 @@ The folder's page counts the links its last scan skipped, and the server's log t
 
 A link that leads nowhere is counted only when it is named as a file a scan reads, such as a video, or when the folder follows links leading out of it: another may have led to a folder.
 
+**What the link rules cannot hold:** Polyfin checks a path when it reads it. A few files are opened by FFmpeg instead, by their names, after that check:
+
+- the files of a DVD or Blu-ray folder, which libdvdread and libbluray open as playback reaches them;
+- the parts of a movie in parts, which FFmpeg opens one after the other;
+- on Windows, the files behind a directory junction inside a disc folder, which the check does not see through.
+
+Someone who can write to the folder can swap such a file, while it plays, for a link leading out of the folder, and the file it leads to plays. The discs of network shares are read by Polyfin itself and stay within their folder. Let only people trusted with what the server can read write to its folders.
+
 ### Watching for changes
 
 Folders mounted in the container are watched for changes, with inotify on Linux. When files are added, renamed or removed in a folder or any folder under it, Polyfin waits until they stop changing for a few seconds. Then it scans that folder again. A movie copied into a folder shows in its library within a minute of the copy's end, without **Scan now**.
