@@ -35,5 +35,9 @@ Polyfin's go.mod replaces the module with. It is changed as follows:
   adds the length of the name in 64 bits, and refuses a next record said
   before the end of this one's name or past the records; File.readdir
   (client.go) refuses records longer than the buffer it asked for.
+- A client that requires signing (Negotiator.RequireMessageSigning)
+  refuses a guest or anonymous session that the final SESSION_SETUP
+  response tells of, whose flags nothing verifies, not only one the first
+  response tells of (session.go, conn.go).
 - The library's tests, examples, test data, README and CI files are left
   out.

@@ -24,7 +24,7 @@ Without this, such storage has to be mounted on the host, for example with `rclo
 
 | Kind | Address | Notes |
 |---|---|---|
-| SMB share | `smb://` then server, share, and folder if the videos are not at its root: `smb://nas.local/media/movies` | Another port than 445 follows the name: `smb://nas.local:4450/media`. SMB 2 and 3 with NTLM sign-in. SMB 1 is not supported. |
+| SMB share | `smb://` then server, share, and folder if the videos are not at its root: `smb://nas.local/media/movies` | Another port than 445 follows the name: `smb://nas.local:4450/media`. SMB 2 and 3 with NTLM sign-in. With a **User**, every message is signed, so that no one on the network can change the server's answers, and a server that signs the user in as a guest is refused. SMB 1 is not supported. |
 | WebDAV folder | Its address: `https://nas.local/dav/movies` | HTTP Basic sign-in. Prefer `https://`: `http://` sends the password unencrypted. |
 | S3 bucket | `s3://` then bucket, and prefix if the videos are not at its root: `s3://media/movies` | Takes an **Endpoint** and a **Region** (below). |
 | SFTP folder | `sftp://` then server and the folder's full path: `sftp://nas.local/srv/media/movies` | Another port than 22 follows the name: `sftp://nas.local:2222/srv/media/movies`. Symbolic links on the server are followed, except a link to a folder that leads to its own folder or to one above it. |

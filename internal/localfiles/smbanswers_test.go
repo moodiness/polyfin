@@ -39,13 +39,19 @@ const (
 )
 
 // smbServer is an SMB server a test serves: it signs anyone in as a
-// guest, whose answers are not signed, opens any folder, and answers the
-// watches of a folder with its answers, one each, then with nothing.
-// With list set, what it opens is a folder, whose listing it answers
-// with list's answers, one each.
+// guest, whose answers are not signed, so that a share with a user
+// refuses it, opens any folder, and answers the watches of a folder with
+// its answers, one each, then with nothing. With list set, what it opens
+// is a folder, whose listing it answers with list's answers, one each.
+// With challenge set, it signs in after the NTLM challenge, as servers
+// do, rather than at once, with the session flags flags: 0 for an
+// account, whose answers it still does not sign, as one on the network
+// path forging them could not.
 type smbServer struct {
-	address string
-	list    func() (status uint32, body []byte)
+	address   string
+	list      func() (status uint32, body []byte)
+	challenge bool
+	flags     uint16
 
 	mu      sync.Mutex
 	answers [][]byte
@@ -154,13 +160,22 @@ func (s *smbServer) answer(request []byte) (status uint32, body []byte, ok bool)
 		binary.LittleEndian.PutUint16(body[56:], 128)
 		return 0, body, true
 	case smbSessionSetup:
+		at := bytes.Index(request, []byte("NTLMSSP\x00"))
+		if s.challenge && at >= 0 && len(request) >= at+12 && binary.LittleEndian.Uint32(request[at+8:]) == 3 {
+			// The answer to the challenge: the session, with its flags.
+			body := sized(9, 8)
+			binary.LittleEndian.PutUint16(body[2:], s.flags)
+			binary.LittleEndian.PutUint16(body[4:], 64+8)
+			return 0, body, true
+		}
 		// A guest's session, at once: the client still reads an NTLM
-		// challenge, here with its own flags and no name.
+		// challenge, here with its own flags and no name. With challenge
+		// set, the challenge alone.
 		challenge := make([]byte, 60)
 		copy(challenge, "NTLMSSP\x00")
 		binary.LittleEndian.PutUint32(challenge[8:], 2)
 		binary.LittleEndian.PutUint32(challenge[16:], 56)
-		if at := bytes.Index(request, []byte("NTLMSSP\x00")); at >= 0 && len(request) >= at+16 {
+		if at >= 0 && len(request) >= at+16 {
 			copy(challenge[20:24], request[at+12:at+16])
 		}
 		copy(challenge[24:32], "polyfin!")
@@ -176,10 +191,16 @@ func (s *smbServer) answer(request []byte) (status uint32, body []byte, ok bool)
 			return 0, nil, false
 		}
 		body := sized(9, 8)
-		binary.LittleEndian.PutUint16(body[2:], 1)
+		var status uint32
+		if s.challenge {
+			// STATUS_MORE_PROCESSING_REQUIRED.
+			status = 0xC0000016
+		} else {
+			binary.LittleEndian.PutUint16(body[2:], 1)
+		}
 		binary.LittleEndian.PutUint16(body[4:], 64+8)
 		binary.LittleEndian.PutUint16(body[6:], uint16(len(token)))
-		return 0, append(body, token...), true
+		return status, append(body, token...), true
 	case smbTreeConnect:
 		body := sized(16, 16)
 		body[2] = 1
@@ -313,7 +334,7 @@ func listRecord(next, nameLength uint32, name []byte) []byte {
 // what the server answers, never from here while a request is being sent.
 func watchSMB(t *testing.T, server *smbServer, changed func(paths []string)) error {
 	t.Helper()
-	share := newSMB(server.url(), "reader", "pass phrase", slog.New(slog.DiscardHandler))
+	share := newSMB(server.url(), "", "", slog.New(slog.DiscardHandler))
 	defer share.close()
 	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
 	defer stop()
@@ -445,7 +466,7 @@ func TestAPanicBelowAnSMBWatchLeavesTheSharePolled(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "movies", "Nosferatu (1922)", "Nosferatu (1922).mkv"), 10)
 	id := testID(1)
-	share := newSMB(serveSMB(t).url(), "reader", "pass phrase", slog.New(slog.DiscardHandler))
+	share := newSMB(serveSMB(t).url(), "", "", slog.New(slog.DiscardHandler))
 	t.Cleanup(share.close)
 	wt, shares, _ := newShareWatchTest(t, dir, func(string) func(context.Context) ([]watchFolder, error) { return one(id, testSMB) })
 	watched := &panickingSMB{remote: shares.r, smb: share, ended: make(chan error, 8)}
@@ -540,7 +561,7 @@ func TestAnSMBListingIsReadWithinItsBounds(t *testing.T) {
 				served.Add(int64(len(names)))
 				return 0, listAnswer(names...)
 			}})
-			share := newSMB(server.url(), "reader", "pass phrase", slog.New(slog.DiscardHandler))
+			share := newSMB(server.url(), "", "", slog.New(slog.DiscardHandler))
 			t.Cleanup(share.close)
 			if share.bounds != folderBounds {
 				t.Fatalf("an SMB folder is listed within %+v, want %+v", share.bounds, folderBounds)
@@ -604,7 +625,7 @@ func TestAnSMBListingRefusesAnswersWhoseRecordsDoNotHold(t *testing.T) {
 			binary.LittleEndian.PutUint16(body, 9)
 			return noMoreFiles, body
 		}})
-		share := newSMB(server.url(), "reader", "pass phrase", slog.New(slog.DiscardHandler))
+		share := newSMB(server.url(), "", "", slog.New(slog.DiscardHandler))
 		t.Cleanup(share.close)
 		return share.list(t.Context(), "")
 	}
@@ -647,4 +668,43 @@ func TestAnSMBListingRefusesAnswersWhoseRecordsDoNotHold(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A share with a user takes only signed answers, whatever the server
+// asks: an answer that is not signed, as one forged on the network path
+// is not, fails the sign-in, and so does a server that signs the user in
+// as a guest, who cannot sign, even when it tells so only in its last
+// answer to the sign-in. A share without a user is a guest's, unsigned.
+func TestAnSMBShareWithAUserTakesOnlySignedAnswers(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		what   string
+		server *smbServer
+		user   string
+		// want is in the sign-in's error; empty, the share is signed in to.
+		want string
+	}{
+		{"an account's unsigned answers", &smbServer{challenge: true}, "reader", "signature verification"},
+		{"a guest at once", &smbServer{}, "reader", "guest account"},
+		{"a guest after the challenge", &smbServer{challenge: true, flags: 1}, "reader", "guest account"},
+		{"anonymous after the challenge", &smbServer{challenge: true, flags: 2}, "reader", "anonymous account"},
+		{"a guest after the challenge, without a user", &smbServer{challenge: true, flags: 1}, "", ""},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			password := ""
+			if c.user != "" {
+				password = "pass phrase"
+			}
+			share := newSMB(serveSMBAs(t, c.server).url(), c.user, password, slog.New(slog.DiscardHandler))
+			t.Cleanup(share.close)
+			err := share.do(t.Context(), func(*smb2.Share, context.Context) error { return nil })
+			switch {
+			case c.want == "" && err != nil:
+				t.Fatalf("the sign-in: %v, want the share signed in to", err)
+			case c.want != "" && (!errors.Is(err, errShareUnreachable) || !strings.Contains(err.Error(), c.want)):
+				t.Fatalf("the sign-in: %v, want %q", err, c.want)
+			}
+		})
+	}
 }

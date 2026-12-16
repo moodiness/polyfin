@@ -142,6 +142,7 @@ retry:
 	}
 
 	conn.requireSigning = n.RequireMessageSigning || r.SecurityMode()&smb2.SMB2_NEGOTIATE_SIGNING_REQUIRED != 0
+	conn.clientRequiresSigning = n.RequireMessageSigning
 	conn.capabilities = clientCapabilities & r.Capabilities()
 	conn.dialect = r.DialectRevision()
 	conn.maxTransactSize = r.MaxTransactSize()
@@ -320,6 +321,7 @@ type conn struct {
 	maxReadSize               uint32
 	maxWriteSize              uint32
 	requireSigning            bool
+	clientRequiresSigning     bool // Negotiator.RequireMessageSigning: a session that can't sign is refused
 	capabilities              uint32
 	preauthIntegrityHashId    uint16
 	preauthIntegrityHashValue [64]byte

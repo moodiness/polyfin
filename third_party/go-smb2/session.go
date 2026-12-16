@@ -253,6 +253,19 @@ func sessionSetup(ctx context.Context, conn *conn, i Initiator) (*session, error
 
 	s.sessionFlags = r.SessionFlags()
 
+	// The final response, not only the first, tells a guest or anonymous
+	// session (as NTLM does), and nothing verifies its flags: a session the
+	// client requires signing on is refused here when it can't sign, or
+	// anyone on the network path could turn signing off by setting a flag.
+	if conn.clientRequiresSigning {
+		if s.sessionFlags&smb2.SMB2_SESSION_FLAG_IS_GUEST != 0 {
+			return nil, &InvalidResponseError{"guest account doesn't support signing"}
+		}
+		if s.sessionFlags&smb2.SMB2_SESSION_FLAG_IS_NULL != 0 {
+			return nil, &InvalidResponseError{"anonymous account doesn't support signing"}
+		}
+	}
+
 	// now, allow access from receiver
 	s.useSession.Store(true)
 
