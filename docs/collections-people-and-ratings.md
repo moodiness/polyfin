@@ -81,6 +81,7 @@ A collection:
 - takes their genres, their least restrictive rating and the earliest premiere date;
 - brings a series' released episodes when played as a whole;
 - uses as its poster that of the first title the user sees, as their listing tags it. An episode shows its series' poster. Without a tag, it uses its first title's poster.
+- shows the poster of a title only a user's own addon lists as that title's own image is served (see [Artwork](artwork-and-editing.md#artwork)): to a request naming the tag a listing gives one of that title's images, in the server's language or a user's, or signed in as a user who reaches the title. Otherwise it passes over that poster for the next title's, or has none.
 
 Nothing else is looked up for a collection.
 
