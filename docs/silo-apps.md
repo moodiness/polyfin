@@ -27,7 +27,7 @@ Polyfin makes each answer of Silo's API from the Jellyfin API's answer for the s
 - parental control, blocked genres, the libraries the user may see or hid, and the titles they hid;
 - allowed hours, disabled and ended accounts;
 - version rules, the user's [version filters](versions.md#version-filters-of-a-group-or-user), quality groups, the user's bitrate limit and conversion permissions;
-- the sign-in throttle, and two-step sign-in.
+- the sign-in throttle, and two-step sign-in. Wrong passwords that a page of another site has the browser send count apart, as the Jellyfin API's (see [Failed attempts](sign-in-and-security.md#failed-attempts)).
 
 Outside their allowed hours, a user's apps are refused, except an administrator's. They may still sign out.
 

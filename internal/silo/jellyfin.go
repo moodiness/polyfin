@@ -117,7 +117,10 @@ func (s *Server) callAs(r *http.Request, device accounts.DeviceInfo, token, meth
 		}
 	}
 	rec := &recorder{header: http.Header{}}
-	s.options.Jellyfin.ServeHTTP(rec, jellyfinRequest(r, method, target, authorization(device, token), data, "Accept-Language"))
+	// Sec-Fetch-Site tells a sign-in that a page of another site had the
+	// browser send, which counts in the client's cross-site count, as the
+	// Jellyfin API's own does (see jellyfin's signInFailures).
+	s.options.Jellyfin.ServeHTTP(rec, jellyfinRequest(r, method, target, authorization(device, token), data, "Accept-Language", "Sec-Fetch-Site"))
 	a := answer{status: cmp.Or(rec.status, http.StatusOK), header: rec.header, body: rec.body.Bytes()}
 	if a.ok() && out != nil && len(a.body) > 0 {
 		if err := json.Unmarshal(a.body, out); err != nil {

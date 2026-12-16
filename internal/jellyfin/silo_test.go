@@ -62,8 +62,8 @@ func allowSilo(t *testing.T, s testServer) {
 }
 
 // do sends a request as Silo's apps do: the bearer token, the profile,
-// and the device's identity.
-func (a siloApps) do(t *testing.T, method, path, token, profile string, body any) (int, []byte) {
+// and the device's identity, with the headers given, by pairs.
+func (a siloApps) do(t *testing.T, method, path, token, profile string, body any, header ...string) (int, []byte) {
 	t.Helper()
 	var reader io.Reader
 	if body != nil {
@@ -83,6 +83,9 @@ func (a siloApps) do(t *testing.T, method, path, token, profile string, body any
 	request.Header.Set("X-Silo-Client-Version", "1.2.3")
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
+	}
+	for i := 0; i+1 < len(header); i += 2 {
+		request.Header.Set(header[i], header[i+1])
 	}
 	response, err := testClient.Do(request)
 	if err != nil {
@@ -335,6 +338,33 @@ func TestSiloAppsSignInAsJellyfinAppsDo(t *testing.T) {
 	if status, _ := a.do(t, http.MethodGet, "/api/v2/account/me", token, "", nil); status != http.StatusUnauthorized {
 		t.Errorf("account after logout: %d", status)
 	}
+}
+
+// Sign-ins that a page of another site had the browser send to Silo's
+// API, as the browser tells, count in the client's cross-site count, as
+// the Jellyfin API's own do: they never refuse the visitor's own sign-ins
+// from the same address.
+func TestSiloAppsSignInsSentByAnotherSiteCountApart(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, 3)
+	allowSilo(t, s)
+	a := servingSilo(t, s)
+	s.user("alice", nil)
+	fromAnotherSite := func() int {
+		t.Helper()
+		status, _ := a.do(t, http.MethodPost, "/api/v2/auth/login", "", "", map[string]string{"username": "alice", "password": "wrong horse"},
+			"Sec-Fetch-Site", "cross-site")
+		return status
+	}
+	for i := range 3 {
+		if status := fromAnotherSite(); status != http.StatusUnauthorized {
+			t.Errorf("wrong password %d from another site: %d", i+1, status)
+		}
+	}
+	if status := fromAnotherSite(); status != http.StatusTooManyRequests {
+		t.Errorf("past the cross-site count: %d, want 429", status)
+	}
+	a.signIn(t, "alice")
 }
 
 // A signed-in session of an account disabled since is refused, as Jellyfin
