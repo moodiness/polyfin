@@ -338,7 +338,7 @@ func originOf(version library.Version, addon addons.Addon, found, live bool, set
 		origin.Kind = OriginIPTV
 	case found && addon.Local() && version.LocalFolder:
 		// A local folder's location is a path; a share's, an address with
-		// its scheme (smb://, https://, s3://, sftp:// or rclone://), whose
+		// its scheme (smb://, https://, s3://, sftp://, rclone://, rclones://), whose
 		// host is the share's server, but for an S3 bucket's, its name. The
 		// address a .strm file names is read as an addon's link is.
 		origin.Kind, origin.Host = OriginLocalFolder, ""

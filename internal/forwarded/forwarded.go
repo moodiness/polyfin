@@ -134,6 +134,25 @@ func LocalAddress(address string) bool {
 	return parsed.IsLoopback() || parsed.IsPrivate() || parsed.IsLinkLocalUnicast()
 }
 
+// localSuffixes end the names of the local network, which its own resolver
+// answers, and localhost's: no site on the internet points them anywhere.
+var localSuffixes = []string{".local", ".lan", ".home.arpa", ".internal", ".localhost"}
+
+// LocalName reports whether host, a name in lower case without its port
+// nor a final dot, is one of the local network: localhost, a name of one
+// label, or one under localSuffixes.
+func LocalName(host string) bool {
+	if host == "localhost" || !strings.Contains(host, ".") {
+		return true
+	}
+	for _, suffix := range localSuffixes {
+		if strings.HasSuffix(host, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 // carries reports whether r has the header name, even empty.
 func carries(r *http.Request, name string) bool {
 	return len(r.Header.Values(name)) > 0

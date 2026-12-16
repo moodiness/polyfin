@@ -280,6 +280,86 @@ func TestRcloneRemoteMissing(t *testing.T) {
 	}
 }
 
+// An rclones:// folder is read over HTTPS, its files too, signed in there.
+// rclone's user and password never go over plain HTTP to an https://
+// instance or an rclones:// folder: at an address answering HTTP, the TLS
+// handshake fails first, and the instance is unreachable. Nor does the
+// password stored for an rclones:// folder go to its instance over HTTP
+// when the remotes are listed there.
+func TestRcloneInstancesReachedOverHTTPS(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "movies", "Nosferatu (1922).mkv"), 10)
+	secure := httptest.NewTLSServer(http.HandlerFunc((&fakeRclone{remote: "media", dir: dir, user: "rc", password: "secret"}).serve))
+	t.Cleanup(secure.Close)
+	r := newRclone(must(url.Parse("rclones://"+must(url.Parse(secure.URL)).Host+"/movies")), shareAccess{user: "rc", password: "secret", remote: "media"})
+	// The test server's certificate is one only its own client trusts.
+	r.client = secure.Client()
+	if entries, err := r.list(t.Context(), ""); err != nil || len(entries) != 1 {
+		t.Fatalf("an rclones:// folder: %+v %v", entries, err)
+	}
+	file, _, err := r.open(t.Context(), "Nosferatu (1922).mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(file)
+	_ = file.Close()
+	if err != nil || len(data) != 10 {
+		t.Errorf("a file of an rclones:// folder: %d bytes, %v", len(data), err)
+	}
+
+	plain := catchBasic(t)
+	plainHost := must(url.Parse(plain.URL)).Host
+	e := newEnv(t)
+	if _, failure, err := e.service.RcloneRemotes(t.Context(), "https://"+plainHost, "rc", new("the rclone password"), nil); err != nil ||
+		failure != errUnreachable {
+		t.Errorf("an https:// instance answering HTTP: %q %v", failure, err)
+	}
+	addon, err := e.service.Add(t.Context(), NewFolder{Name: "Remote", Path: "rclones://" + plainHost + "/movies", Kind: KindMovies,
+		Remote: "media", User: "rc", Password: "the rclone password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.idle(addon.ID)
+	if folder, _ := e.service.Folder(t.Context(), addon.ID); folder.Error != errUnreachable || folder.Share != ShareRclone {
+		t.Errorf("an rclones:// folder answering HTTP: %+v", folder)
+	}
+	if _, failure, err := e.service.RcloneRemotes(t.Context(), "http://"+plainHost, "rc", nil, &addon.ID); err != nil || failure != errRefused {
+		t.Errorf("the folder's instance over HTTP: %q %v", failure, err)
+	}
+	if plain.got("the rclone password") {
+		t.Error("rclone's password went over plain HTTP")
+	}
+}
+
+// An rclone instance reached over plain HTTP outside the local network
+// is logged as such: not at a loopback, private or link-local address,
+// localhost, a name of one label or one of the local network's, nor over
+// HTTPS.
+func TestRcloneInstancesInClear(t *testing.T) {
+	t.Parallel()
+	for address, inClear := range map[string]bool{
+		"rclone://rclone:5572/movies":              false,
+		"rclone://localhost:5572/movies":           false,
+		"rclone://127.0.0.1:5572/movies":           false,
+		"rclone://192.168.1.20:5572/movies":        false,
+		"rclone://172.20.0.3:5572/movies":          false,
+		"rclone://[fd00::20]:5572/movies":          false,
+		"rclone://[fe80::1]:5572/movies":           false,
+		"rclone://nas.lan:5572/movies":             false,
+		"rclone://NAS.Home.Arpa.:5572/movies":      false,
+		"rclone://rclone.example.com:5572/movies":  true,
+		"rclone://203.0.113.5:5572/movies":         true,
+		"rclone://[2001:db8::5]:5572/movies":       true,
+		"rclones://rclone.example.com:5572/movies": false,
+		"rclones://203.0.113.5:5572/movies":        false,
+	} {
+		if got := newRclone(must(url.Parse(address)), shareAccess{}).inClear(); got != inClear {
+			t.Errorf("%s: in clear %v, want %v", address, got, inClear)
+		}
+	}
+}
+
 func must[T any](v T, err error) T {
 	if err != nil {
 		panic(err)

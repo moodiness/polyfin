@@ -28,7 +28,7 @@ Without this, such storage has to be mounted on the host, for example with `rclo
 | WebDAV folder | Its address: `https://nas.local/dav/movies` | HTTP Basic sign-in. Prefer `https://`: `http://` sends the password unencrypted. |
 | S3 bucket | `s3://` then bucket, and prefix if the videos are not at its root: `s3://media/movies` | Takes an **Endpoint** and a **Region** (below). |
 | SFTP folder | `sftp://` then server and the folder's full path: `sftp://nas.local/srv/media/movies` | Another port than 22 follows the name: `sftp://nas.local:2222/srv/media/movies`. Symbolic links on the server are followed, except a link to a folder that leads to its own folder or to one above it. |
-| rclone remote | `rclone://` then the instance's host and port, and the path: `rclone://rclone:5572/movies` | Read through an rclone instance (below). |
+| rclone remote | `rclone://` then the instance's host and port, and the path: `rclone://rclone:5572/movies`. `rclones://` for an instance answering over HTTPS. | Read through an rclone instance (below). Prefer `rclones://` outside the local network: `rclone://` sends rclone's password unencrypted. |
 
 The address holds no user or password. They have fields of their own, and an address holding them is refused.
 
@@ -43,7 +43,9 @@ The address holds no user or password. They have fields of their own, and an add
 **rclone remotes:** Polyfin reads them through an rclone instance rather than supporting each storage itself.
 
 1. Run rclone's remote control with `--rc-serve` (`rclone rcd --rc-serve`), such as in a container next to Polyfin (see [installation](installation.md#an-rclone-container)).
-2. Give the **rclone address**, such as `http://rclone:5572`. It is reached over `http://`.
+2. Give the **rclone address**, such as `http://rclone:5572`, or `https://` for an instance given a certificate (`--rc-cert` and `--rc-key`). The folder's address then starts with `rclones://`.
+   - Over `http://`, rclone's user and password, and the files read, go unencrypted. The form warns of it for an instance outside the local network: at neither a loopback, private or link-local address, nor `localhost`, a name of one word, or one ending in `.local`, `.lan`, `.home.arpa`, `.internal` or `.localhost`. Polyfin also logs a warning when it first reads such a folder after starting.
+   - Polyfin checks the instance's certificate as any HTTPS address's: an authority the system trusts must have signed it. In the container, `SSL_CERT_FILE` names a PEM file of the authorities to trust instead of the image's.
 3. Choose a **Remote** from rclone's configuration. **List the remotes** asks rclone for them (`config/listremotes`).
 4. Give the **Path in the remote**.
 
@@ -79,9 +81,9 @@ A private key that cannot be read, or a passphrase that does not open it, is ref
 
 **Where secrets go:** a stored secret is only sent to the server it was given for.
 
-- A folder moved to another server, port or kind of share keeps none of them. So does an S3 bucket given another endpoint.
+- A folder moved to another server, port or kind of share keeps none of them. So does an S3 bucket given another endpoint, and an rclone folder going from `rclone://` to `rclones://`, or back.
 - **Edit the folder** then asks for them again. Those left empty are removed on save.
-- **List the remotes** uses the stored rclone password only at the folder's own rclone address.
+- **List the remotes** uses the stored rclone password only at the folder's own rclone address, over `https://` for an `rclones://` folder.
 - Another folder or bucket on the same server or endpoint keeps them.
 
 ## SFTP host keys

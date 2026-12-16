@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path"
 	"slices"
@@ -19,14 +20,16 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/forwarded"
 	"github.com/moodiness/polyfin/internal/source"
 )
 
 // rcloneShare reads a folder of an rclone remote through an rclone
 // instance serving its remote control interface with --rc-serve (rclone
 // rcd --rc-serve): its folders listed with operations/list, its files read
-// by ranges from the objects the instance serves, over HTTP, signed in as
-// the instance's user (--rc-user and --rc-pass) when it has one.
+// by ranges from the objects the instance serves, over HTTP, or HTTPS for
+// an rclones:// address, signed in as the instance's user (--rc-user and
+// --rc-pass) when it has one.
 type rcloneShare struct {
 	// base is the instance's address; folder the folder's path in the
 	// remote, without its slashes.
@@ -47,14 +50,45 @@ const (
 	rcloneListBytes = 256 << 20
 )
 
+// newRclone reads the folder of u, rclone://host:port/path, or
+// rclones://host:port/path for an instance answering over HTTPS, whose
+// certificate is checked as any HTTPS address's.
 func newRclone(u *url.URL, access shareAccess) *rcloneShare {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = 8
 	transport.ResponseHeaderTimeout = 30 * time.Second
 	bounds := folderBounds
 	bounds.answer = rcloneListBytes
-	return &rcloneShare{base: &url.URL{Scheme: "http", Host: u.Host}, remote: access.remote, folder: strings.Trim(u.Path, "/"),
+	scheme := "http"
+	if rcloneTLS(u.Scheme) {
+		scheme = "https"
+	}
+	return &rcloneShare{base: &url.URL{Scheme: scheme, Host: u.Host}, remote: access.remote, folder: strings.Trim(u.Path, "/"),
 		user: access.user, password: access.password, client: &http.Client{Transport: transport}, bounds: bounds}
+}
+
+// rcloneTLS reports whether an address of an rclone instance, of the
+// scheme given, is reached over HTTPS: an rclones:// folder's, or an
+// https:// instance's.
+func rcloneTLS(scheme string) bool {
+	scheme = strings.ToLower(scheme)
+	return scheme == "rclones" || scheme == "https"
+}
+
+// inClear reports whether the instance is reached over plain HTTP outside
+// the local network, where rclone's user and password, and the files read,
+// cross other networks unencrypted: at neither a loopback, private or
+// link-local address, nor a name of the local network (see
+// forwarded.LocalName).
+func (c *rcloneShare) inClear() bool {
+	if c.base.Scheme != "http" {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(c.base.Hostname()), ".")
+	if _, err := netip.ParseAddr(host); err == nil {
+		return !forwarded.LocalAddress(host)
+	}
+	return !forwarded.LocalName(host)
 }
 
 func (c *rcloneShare) close() { c.client.CloseIdleConnections() }
@@ -157,10 +191,12 @@ func (c *rcloneShare) answered(ctx context.Context, method string, input any, re
 }
 
 // RcloneRemotes lists the remotes the rclone instance at address knows,
-// http://host:port or an rclone folder's address, signed in as user with
-// password; a password left out is the one stored for the folder, when
-// one is given, as a folder's form lists them again, but only toward the
-// instance the folder is read through: at another address, or for a
+// http://host:port, https://host:port or an rclone folder's address, over
+// HTTPS for https:// and rclones://, signed in as user with password; a
+// password left out is the one stored for the folder, when one is given,
+// as a folder's form lists them again, but only toward the instance the
+// folder is read through, and as it is reached: at another address, over
+// HTTP for a folder read over HTTPS or the other way round, or for a
 // folder of another kind, the instance is asked without a password.
 // failure tells why the instance could not list them, "unreachable" or
 // "refused", as a folder's Error; the error is the request's,
@@ -188,9 +224,10 @@ func (s *Service) RcloneRemotes(ctx context.Context, address, user string, passw
 		if err != nil {
 			return nil, "", err
 		}
-		if own, err := url.Parse(location); err != nil || shareKind(location) != ShareRclone || !strings.EqualFold(own.Host, u.Host) {
+		if own, err := url.Parse(location); err != nil || shareKind(location) != ShareRclone || !strings.EqualFold(own.Host, u.Host) ||
+			rcloneTLS(own.Scheme) != rcloneTLS(u.Scheme) {
 			// The stored password is the folder's instance's, sent nowhere
-			// else.
+			// else, and never in clear when given for HTTPS.
 			break
 		}
 		if secret, err = s.box.Open(sealed); err != nil {
@@ -199,7 +236,7 @@ func (s *Service) RcloneRemotes(ctx context.Context, address, user string, passw
 	}
 	listCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
-	c := newRclone(&url.URL{Host: u.Host}, shareAccess{user: user, password: secret})
+	c := newRclone(&url.URL{Scheme: u.Scheme, Host: u.Host}, shareAccess{user: user, password: secret})
 	defer c.close()
 	remotes, err = c.remotes(listCtx)
 	if err != nil {
