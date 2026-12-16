@@ -306,6 +306,14 @@ func TestARecordingReadsOneVariantOfAMasterPlaylist(t *testing.T) {
 	if info, err := os.Stat(recording); err != nil || info.Size() == 0 {
 		t.Fatalf("nothing recorded: %v", err)
 	}
+	// What the file holds stays known as the recording analyzed it, once
+	// the analyses kept in memory forget it.
+	s.analyses.Delete(version.ID)
+	if kept, known := s.Recorded(recording); !known {
+		t.Error("what the recording copies is not known")
+	} else if video, ok := LiveVideo(kept); !ok || video.Height != 360 {
+		t.Errorf("what the recording copies: %+v", kept.Streams)
+	}
 	// Its playlist and first segment as FFmpeg opens the stream, and a
 	// reload or two as it finds the tracks.
 	if read["small"] > 4 || read["large"] < 2*read["small"] {

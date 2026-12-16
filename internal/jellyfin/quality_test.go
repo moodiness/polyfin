@@ -526,3 +526,34 @@ func TestPolicyKeepsTheQualityGroup(t *testing.T) {
 		}
 	}
 }
+
+// A recording under way is its channel's stream as it is: one taller than
+// the user's quality group, or above their bitrate limit, is refused them,
+// and so is one whose stream is not known while they have either.
+func TestLiveRecordingsKeepToTheUsersLimits(t *testing.T) {
+	t.Parallel()
+	stream := func(height int, bitrate int64) media.Analysis {
+		return media.Analysis{Bitrate: bitrate, Streams: []media.Stream{{Type: "video", Height: height}, {Type: "audio"}}}
+	}
+	for _, tc := range []struct {
+		name     string
+		user     accounts.User
+		analysis media.Analysis
+		known    bool
+		refused  bool
+	}{
+		{"1080p under Original", accounts.User{}, stream(1080, 8_000_000), true, false},
+		{"not known under Original", accounts.User{}, media.Analysis{}, false, false},
+		{"1080p under 720p", accounts.User{QualityGroup: 720}, stream(1080, 8_000_000), true, true},
+		{"720p under 720p", accounts.User{QualityGroup: 720}, stream(720, 8_000_000), true, false},
+		{"8 Mbps under 4 Mbps", accounts.User{MaxBitrate: 4_000_000}, stream(720, 8_000_000), true, true},
+		{"3 Mbps under 4 Mbps", accounts.User{MaxBitrate: 4_000_000}, stream(1080, 3_000_000), true, false},
+		{"a bitrate not known under 4 Mbps", accounts.User{MaxBitrate: 4_000_000}, stream(1080, 0), true, false},
+		{"not known under 720p", accounts.User{QualityGroup: 720}, media.Analysis{}, false, true},
+		{"not known under 4 Mbps", accounts.User{MaxBitrate: 4_000_000}, media.Analysis{}, false, true},
+	} {
+		if refused := liveRecordingRefused(tc.user, tc.analysis, tc.known); refused != tc.refused {
+			t.Errorf("%s: refused %v, want %v", tc.name, refused, tc.refused)
+		}
+	}
+}
