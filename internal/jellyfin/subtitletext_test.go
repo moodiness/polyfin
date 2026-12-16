@@ -110,7 +110,8 @@ func tooLargeText() string {
 // for another reason is tried again.
 func TestASubtitleFileRefusedForItsSizeIsNotReadAgain(t *testing.T) {
 	t.Parallel()
-	s := newTestServer(t, 10)
+	p := playing(t)
+	s := p.testServer
 	events, large := tooManyEvents(), tooLargeText()
 	source := newSubtitleSource(t, func(path string, nth int) (int, string) {
 		switch {
@@ -125,17 +126,15 @@ func TestASubtitleFileRefusedForItsSizeIsNotReadAgain(t *testing.T) {
 		}
 		return http.StatusServiceUnavailable, ""
 	})
-	// The subtitle route answers as for a file that is not a subtitle,
-	// and asks the source for the script once.
-	user := s.user("member", nil)
-	token := s.signIn("member", "tv")
-	item := accounts.ID{9}
-	s.handler.subtitleFiles.Put(listedKey{user.ID, item}, listedSubtitles{Files: []library.ExternalSubtitle{
+	// The subtitle route answers, for a title the member sees, as for a
+	// file that is not a subtitle, and asks the source for the script once.
+	item, _ := accounts.ParseID(p.movie)
+	s.handler.subtitleFiles.Put(listedKey{p.user.ID, item}, listedSubtitles{Files: []library.ExternalSubtitle{
 		source.file(1, "/events.ass"), source.file(2, "/page.srt")}})
 	for range 2 {
 		for index, path := range []string{"/events.ass", "/page.srt"} {
 			address := fmt.Sprintf("/Videos/%s/%s/Subtitles/%d/Stream.vtt", item, item, index)
-			if status, body := s.call(http.MethodGet, address, app("tv", token), nil); status != http.StatusInternalServerError {
+			if status, body := s.call(http.MethodGet, address, app("tv", p.token), nil); status != http.StatusInternalServerError {
 				t.Errorf("%s through its route: %d %s", path, status, body)
 			}
 		}
