@@ -133,6 +133,15 @@ Every mix is shuffled.
 
 - Polyfin builds mixes from album and artist. Jellyfin's instant mixes pick songs that share genres, which addons rarely give.
 
+### Your playlists
+
+Users make playlists of songs in their music apps, from the songs of music addons and of music folders alike, and in Subsonic apps (see [Subsonic apps](subsonic-apps.md)).
+
+- **Music playlists:** a playlist whose first entry is a song is a music playlist, and so is a new one without entries. Music apps that list only music playlists, for their playlists or for "Add to playlist", list these. Playlists of movies and episodes, and the Watchlist, stay out (see [Playlists](watch-state.md#playlists)).
+- **Your own:** music apps list them as the user's own playlists, and the playlists of music folders as the library's (see [Playlists](#playlists)).
+- **Sharing:** a playlist is private, shared with chosen users to listen or to edit, or open to all, as any playlist (see [Playlists](watch-state.md#playlists)). Apps that offer it share with chosen users; Subsonic apps make a playlist public or private. A playlist is shared with users, not with groups.
+- **Favorites:** a song marked favorite in a Jellyfin app is starred in Subsonic apps, and the other way round. Apps that list favorites by library find a music addon's in its "My music" (see [My music](#my-music)), and a music folder's in its library.
+
 ## Music folders
 
 A folder or share added as holding **Music** is a music library of its own (see [Local folders](local-folders.md)). Its audio files are read with their tags, and grouped into albums and artists. The library answers as an Eclipse music addon's does:
