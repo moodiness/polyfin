@@ -66,6 +66,34 @@ func TestAccountBlockedIsToldToAdministratorsAndTheUser(t *testing.T) {
 	}
 }
 
+// The names an app and a device give themselves stay on their line in a
+// message's text, each run of line breaks a space, so that they start no
+// line of their own, as a heading or a quote would in Discord; the
+// message's sign-in keeps them as they were sent.
+func TestNamesAppsAndDevicesGiveThemselvesStayOnTheirLine(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.Service.zone = time.UTC
+	h.add(t, nil, h.webhook("/server", AccountBlocked))
+	blocked := h.member
+	until := time.Date(2026, 10, 4, 12, 15, 0, 0, time.UTC)
+	blocked.BlockedUntil, blocked.InvalidLoginAttempts = &until, 5
+	device := "Chrome\r\n\n# **Action required:** [Unblock here](https://203.0.113.7/)\u2028> now"
+	h.AccountBlocked(blocked, accounts.DeviceInfo{DeviceID: "pc-1", DeviceName: device, Client: "Jellyfin\nWeb", RemoteAddress: "203.0.113.5"})
+	body := h.targets.wait(t, "/server", 1)[0].body
+	want := "Last attempt from 203.0.113.5, with Jellyfin Web on Chrome # **Action required:** [Unblock here](https://203.0.113.7/) > now."
+	if message, _ := body["message"].(string); !strings.Contains(message, want) || strings.ContainsFunc(message, lineBreak) {
+		t.Errorf("message %q, want it to tell %q on one line", message, want)
+	}
+	if signIn, _ := body["signIn"].(map[string]any); signIn["device"] != device || signIn["app"] != "Jellyfin\nWeb" {
+		t.Errorf("the sign-in: %v", signIn)
+	}
+	embed := discordMessage(Event{Type: AccountBlocked, Message: body["message"].(string)}).Embeds[0]
+	if strings.ContainsFunc(embed.Description, lineBreak) || !strings.Contains(embed.Description, `Chrome # \*\*Action required:\*\* \[Unblock here\]`) {
+		t.Errorf("the Discord description: %q", embed.Description)
+	}
+}
+
 // A sign-in on a new device is told to the user's own targets only: not
 // to the server's, which cannot choose it, nor to administrators'.
 func TestNewDeviceIsToldToTheUserOnly(t *testing.T) {

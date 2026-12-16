@@ -126,7 +126,7 @@ func discordText(s string) string {
 		}
 		b.WriteRune(r)
 		switch {
-		case strings.ContainsRune("\n\r\v\f\u0085\u2028\u2029", r):
+		case lineBreak(r):
 			lineStart, number = true, false
 		case lineStart && unicode.IsSpace(r):
 		case (lineStart || number) && r >= '0' && r <= '9':
@@ -136,6 +136,12 @@ func discordText(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// lineBreak reports whether r ends a line, in Discord's markdown as in any
+// text: CR, LF, VT, FF, NEL, LS or PS.
+func lineBreak(r rune) bool {
+	return strings.ContainsRune("\n\r\v\f\u0085\u2028\u2029", r)
 }
 
 // ntfyPublish is a message published to ntfy as JSON, to its server's

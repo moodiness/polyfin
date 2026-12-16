@@ -95,11 +95,11 @@ func (s *Service) failureEvent(f plays.Failure) Event {
 	default:
 		parts = append(parts, s.phrase(i18n.Text{"None of its versions plays on this app now.", "Aucune de ses versions ne se lit sur cette appli pour l’instant.", "Keine seiner Versionen lässt sich derzeit in dieser App abspielen.", "Ninguna de sus versiones se reproduce ahora en esta aplicación.", "Nessuna delle sue versioni si riproduce ora su questa app.", "Nenhuma de suas versões é reproduzida neste app agora."}))
 	}
-	switch {
-	case f.App != "" && f.DeviceName != "":
-		parts = append(parts, s.phrase(i18n.Text{"%s on %s", "%s sur %s", "%s auf %s", "%s en %s", "%s su %s", "%s em %s"}, f.App, f.DeviceName))
-	case f.App != "" || f.DeviceName != "":
-		parts = append(parts, f.App+f.DeviceName)
+	switch app, device := oneLine(f.App), oneLine(f.DeviceName); {
+	case app != "" && device != "":
+		parts = append(parts, s.phrase(i18n.Text{"%s on %s", "%s sur %s", "%s auf %s", "%s en %s", "%s su %s", "%s em %s"}, app, device))
+	case app != "" || device != "":
+		parts = append(parts, app+device)
 	}
 	ev.Message = strings.Join(parts, " · ")
 	return ev

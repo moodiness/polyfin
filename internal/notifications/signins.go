@@ -89,8 +89,9 @@ func (s *Service) accountBlockedEvent(user accounts.User, attempt accounts.Devic
 }
 
 // appText names the app and device of a sign-in, such as "Jellyfin Web on
-// Chrome", or the admin app.
+// Chrome", or the admin app, each name on one line (see oneLine).
 func (s *Service) appText(info accounts.DeviceInfo) string {
+	info.Client, info.DeviceName = oneLine(info.Client), oneLine(info.DeviceName)
 	switch {
 	case info.Client == accounts.AdminApp:
 		return s.phrase(i18n.Text{"the admin app", "l’appli d’administration", "der Admin-App", "la aplicación de administración", "l’applicazione di amministrazione", "o aplicativo de administração"})
