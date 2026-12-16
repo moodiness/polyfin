@@ -26,10 +26,10 @@ import (
 
 // Playlists.
 //
-// Users make playlists of movies and episodes. The owner and the users a
-// playlist is shared with to edit change it; the users it is shared with,
-// or everyone when it is open, see it. To anyone else it does not exist, as
-// in Jellyfin.
+// Users make playlists of movies, episodes and songs. The owner and the
+// users a playlist is shared with to edit change it; the users it is
+// shared with, or everyone when it is open, see it. To anyone else it
+// does not exist, as in Jellyfin.
 
 func (h *Handler) playlistRoutes(rt *router) {
 	signedIn := func(method, pattern string, handler http.HandlerFunc) {
@@ -90,9 +90,54 @@ type updatePlaylistRequest struct {
 // playlistsViewID identifies the Playlists view, the same on every server.
 var playlistsViewID, _ = accounts.ParseID(nameID("view", "playlists"))
 
-// mediaTypes are the values of Jellyfin's MediaType. Polyfin's playlists
-// only hold videos, whatever an app names.
+// mediaTypes are the values of Jellyfin's MediaType. A playlist's is told
+// by what it holds (see playlistMediaType), whatever an app names.
 var mediaTypes = []string{"Unknown", "Video", "Audio", "Photo", "Book"}
+
+// playlistsPath is the folder a user's playlist is said to be in, as
+// Jellyfin keeps its users' playlists in the playlists folder of its data
+// folder: some music apps list as the user's own the playlists whose Path
+// holds "data", and the others as playlist files of a library.
+const playlistsPath = "/config/data/playlists/"
+
+// playlistMediaType is the MediaType of a playlist that shows entries of
+// titles: a watchlist's is Video; another's is that of its first entry,
+// Audio for a song, Video for a movie or an episode, as Jellyfin types a
+// playlist by the first item it is made with; and Audio while it holds
+// none, as Jellyfin types a playlist made without a type or items.
+func playlistMediaType(p playlists.Playlist, entries []playlists.Entry, titles map[accounts.ID]library.Item) string {
+	if p.Watchlist {
+		return "Video"
+	}
+	for _, entry := range entries {
+		if kind := mediaType(titles[entry.Item].Kind); kind != "Unknown" {
+			return kind
+		}
+	}
+	return "Audio"
+}
+
+// askedMedia are the media types a listing of playlists asks
+// (MediaTypes), empty for any.
+type askedMedia []string
+
+func (m askedMedia) has(mediaType string) bool {
+	return slices.ContainsFunc(m, func(t string) bool { return strings.EqualFold(t, mediaType) })
+}
+
+// narrows reports whether m leaves out some of the user's own playlists,
+// which are of audio or video.
+func (m askedMedia) narrows() bool {
+	return len(m) > 0 && !(m.has("Audio") && m.has("Video"))
+}
+
+// keeps reports whether a listing asking m lists playlist p, described as
+// dto. An empty playlist other than a watchlist is listed whatever m asks:
+// a music app makes one for songs and lists its audio playlists to add
+// them to it, as a video app does for videos.
+func (m askedMedia) keeps(p playlists.Playlist, dto BaseItemDto) bool {
+	return !m.narrows() || m.has(dto.MediaType) || !p.Watchlist && dto.ChildCount != nil && *dto.ChildCount == 0
+}
 
 func playlistNotFound(w http.ResponseWriter) {
 	writeJSON(w, http.StatusNotFound, "Playlist not found")
@@ -756,22 +801,25 @@ func (h *Handler) playItems(ctx context.Context, user accounts.User, ids []accou
 	return result, nil
 }
 
-// playlistsAsked tells whether a listing asks the user's own playlists
-// (videos) and those of local music folders, from its item and media
-// types and filters; asked is false when it asks for no playlist at all,
-// as a listing without parent that names no Playlist type does.
-func playlistsAsked(r *http.Request, hasParent bool) (own, folders, asked bool) {
+// playlistsAsked tells whether a listing asks the user's own playlists, of
+// videos or songs, and those of local music folders, of songs, from its
+// item and media types and filters; asked is false when it asks for no
+// playlist at all, as a listing without parent that names no Playlist
+// type does. media are the media types it asks, which narrow the user's
+// own playlists it lists (see askedMedia.keeps).
+func playlistsAsked(r *http.Request, hasParent bool) (own, folders, asked bool, media askedMedia) {
 	matches := func(list []string, value string) bool {
 		return slices.ContainsFunc(list, func(t string) bool { return strings.EqualFold(t, value) })
 	}
 	include := listQuery(r, "includeItemTypes")
 	if !hasParent && !matches(include, "Playlist") {
-		return false, false, false
+		return false, false, false, nil
 	}
-	media := listQuery(r, "mediaTypes")
+	media = listQuery(r, "mediaTypes")
 	excluded := len(include) > 0 && !matches(include, "Playlist") || matches(listQuery(r, "excludeItemTypes"), "Playlist") ||
 		matches(listQuery(r, "filters"), "IsNotFolder")
-	return !excluded && (len(media) == 0 || matches(media, "Video")), !excluded && (len(media) == 0 || matches(media, "Audio")), true
+	own = !excluded && (len(media) == 0 || media.has("Video") || media.has("Audio"))
+	return own, !excluded && (len(media) == 0 || media.has("Audio")), true, media
 }
 
 // searchPlaylists answers the playlists of user's own a search finds, by
@@ -786,7 +834,8 @@ func (h *Handler) searchPlaylists(r *http.Request, user accounts.User, term stri
 		// A search naming no type asks for playlists too.
 		hasParent = true
 	}
-	if own, _, _ := playlistsAsked(r, hasParent); !own {
+	own, _, _, media := playlistsAsked(r, hasParent)
+	if !own {
 		return nil, nil
 	}
 	lists, err := h.listedPlaylists(r.Context(), user)
@@ -795,12 +844,18 @@ func (h *Handler) searchPlaylists(r *http.Request, user accounts.User, term stri
 	}
 	folded := foldName(term)
 	lists = slices.DeleteFunc(lists, func(p playlists.Playlist) bool { return !strings.Contains(foldName(p.Name), folded) })
-	f, filtered := stateFilterOf(r)
+	f, _ := stateFilterOf(r)
 	dtos, err := h.listedDtos(r, user, lists, requestedFields(r))
-	if err != nil || !filtered {
-		return dtos, err
+	if err != nil {
+		return nil, err
 	}
-	return slices.DeleteFunc(dtos, func(dto BaseItemDto) bool { return !f.keepsData(dto.UserData, false) }), nil
+	kept := dtos[:0]
+	for i, dto := range dtos {
+		if f.keepsData(dto.UserData, false) && media.keeps(lists[i], dto) {
+			kept = append(kept, dto)
+		}
+	}
+	return kept, nil
 }
 
 // foldName is what playlists sort, narrow and are searched by: their name
@@ -1162,7 +1217,7 @@ func (h *Handler) playlistListing(w http.ResponseWriter, r *http.Request, user a
 		h.writePlaylistEntries(w, r, user, p, start, limit, true)
 		return true
 	}
-	own, folders, asked := playlistsAsked(r, hasParent)
+	own, folders, asked, media := playlistsAsked(r, hasParent)
 	if !asked {
 		return false
 	}
@@ -1199,13 +1254,18 @@ func (h *Handler) playlistListing(w http.ResponseWriter, r *http.Request, user a
 	}
 	rows = slices.DeleteFunc(rows, func(x row) bool { return !inRange(x.name) })
 	fields := requestedFields(r)
-	// Filtered, every playlist the filter may keep is described to tell
-	// what the user did with it; else only those of the page are.
+	// Filtered, by what the user did or by media type, every playlist the
+	// filter may keep is described to tell what the user did with it and
+	// what it holds; else only those of the page are.
 	var ownDtos map[int]BaseItemDto
-	if f, filtered := stateFilterOf(r); filtered {
-		state, err := h.userState(r.Context(), user, music)
+	if f, filtered := stateFilterOf(r); filtered || media.narrows() {
+		var state userState
+		var err error
+		if filtered {
+			state, err = h.userState(r.Context(), user, music)
+		}
 		if err == nil {
-			ownDtos, err = h.filteredDtos(r, user, lists, f, fields)
+			ownDtos, err = h.filteredDtos(r, user, lists, f, media, fields)
 		}
 		if err != nil {
 			h.internalError(w, r, err)
@@ -1216,7 +1276,7 @@ func (h *Handler) playlistListing(w http.ResponseWriter, r *http.Request, user a
 				_, kept := ownDtos[x.index]
 				return !kept
 			}
-			return !f.keeps(music[-1-x.index], state)
+			return filtered && !f.keeps(music[-1-x.index], state)
 		})
 	}
 	keys := slices.DeleteFunc(listQuery(r, "sortBy"), func(key string) bool { return strings.EqualFold(key, "None") })
@@ -1400,10 +1460,11 @@ func (h *Handler) listedDtos(r *http.Request, user accounts.User, lists []playli
 }
 
 // filteredDtos describes the playlists of lists that a filter on what the
-// user did keeps, by their index in lists. What the user marked a playlist
-// tells first, so that a listing of favorites reads the entries of the
-// user's favorites, not of every playlist they may see.
-func (h *Handler) filteredDtos(r *http.Request, user accounts.User, lists []playlists.Playlist, f stateFilter,
+// user did and the media types asked keep, by their index in lists. What
+// the user marked a playlist, and a watchlist's media type, tell first, so
+// that a listing of favorites reads the entries of the user's favorites,
+// not of every playlist they may see.
+func (h *Handler) filteredDtos(r *http.Request, user accounts.User, lists []playlists.Playlist, f stateFilter, media askedMedia,
 	fields fieldSet) (map[int]BaseItemDto, error) {
 	ids := make([]accounts.ID, len(lists))
 	for i, p := range lists {
@@ -1418,7 +1479,8 @@ func (h *Handler) filteredDtos(r *http.Request, user accounts.User, lists []play
 	var indexes []int
 	var marked []playlists.Playlist
 	for i, p := range lists {
-		if marks.keepsData(UserItemData{IsFavorite: data[p.ID].Favorite, Likes: data[p.ID].Likes()}, false) {
+		if marks.keepsData(UserItemData{IsFavorite: data[p.ID].Favorite, Likes: data[p.ID].Likes()}, false) &&
+			(!p.Watchlist || media.keeps(p, BaseItemDto{MediaType: "Video"})) {
 			indexes, marked = append(indexes, i), append(marked, p)
 		}
 	}
@@ -1428,7 +1490,7 @@ func (h *Handler) filteredDtos(r *http.Request, user accounts.User, lists []play
 	}
 	kept := make(map[int]BaseItemDto, len(dtos))
 	for n, dto := range dtos {
-		if f.keepsData(dto.UserData, false) {
+		if f.keepsData(dto.UserData, false) && media.keeps(marked[n], dto) {
 			kept[indexes[n]] = dto
 		}
 	}
@@ -1504,7 +1566,7 @@ func (h *Handler) playlistDtos(r *http.Request, user accounts.User, lists []play
 			BackdropImageTags: []string{},
 			ImageBlurHashes:   map[string]map[string]string{},
 			LocationType:      "FileSystem",
-			MediaType:         "Video",
+			MediaType:         playlistMediaType(p, entries, titles),
 			UserData: UserItemData{
 				Key: hyphenated(p.ID), ItemId: p.ID.String(),
 				PlayedPercentage: new(0.0), UnplayedItemCount: new(len(entries) - played),
@@ -1546,6 +1608,9 @@ func (h *Handler) playlistDtos(r *http.Request, user accounts.User, lists []play
 		}
 		if detail || fields.has("CanDelete") {
 			dto.CanDelete = new(p.Owner == user.ID || user.IsAdministrator)
+		}
+		if detail || fields.has("Path") {
+			dto.Path = playlistsPath + p.ID.String()
 		}
 		h.describeEdited(&dto, item, fields, detail)
 		if detail || fields.has("ParentId") {
