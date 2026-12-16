@@ -60,35 +60,51 @@ func blockClient(address string) string {
 	return netip.PrefixFrom(parsed, 64).Masked().String()
 }
 
-// passwordChecked applies the block to a password of user's account that
-// was just verified, right or not, sent by from: its RemoteAddress is the
-// client, and its DeviceID, when it names one, the device. It returns the
-// account as the check leaves it, or refusal, the error of a wrong
-// password there: for a wrong password, which it counts, as a *BlockError
-// when it blocks the client, and for any password of a blocked client,
-// unless it comes from a device the account signed in from before. A right
-// password starts its client's count again, except one that only its
-// device let through: the client's block then lasts its time.
+// clientBlocked reports whether user's account blocks the client at
+// address, an address or the /64 of an IPv6 one, after its wrong passwords
+// (see Settings.LoginAttempts). Every app of the client is blocked alike,
+// whatever device it names: a device's identifier is the app's to tell.
+func (s *Store) clientBlocked(ctx context.Context, user User, address string) (bool, error) {
+	now := s.now()
+	// The account's row tells whether one of its clients is blocked: only
+	// then is this client's own block read.
+	if s.Settings().LoginAttempts <= 0 || !user.Blocked(now) {
+		return false, nil
+	}
+	var blocked bool
+	err := s.db.QueryRow(ctx, "SELECT EXISTS (SELECT FROM wrong_passwords WHERE user_id = $1 AND client = $2 AND blocked_until > $3)",
+		user.ID, blockClient(address), now).Scan(&blocked)
+	return blocked, err
+}
+
+// settledBlocked answers a password of user's account sent from address,
+// verified and its guess (see Store.guess) not yet settled: refusal, the
+// error of a wrong password there, when the account blocks the client
+// (see clientBlocked), nil otherwise. A blocked client's password is
+// refused right or wrong, and its guess is taken back either way, as the
+// caller's deferred Cancel does: neither the answer nor the account's next
+// wait tells whether it was right.
+func (s *Store) settledBlocked(ctx context.Context, user User, address string, refusal error) error {
+	blocked, err := s.clientBlocked(ctx, user, address)
+	if err != nil {
+		return err
+	}
+	if blocked {
+		return refusal
+	}
+	return nil
+}
+
+// passwordChecked counts a password of user's account that was just
+// verified, right or not, sent by from, a client the account does not
+// block (see settledBlocked): its RemoteAddress is the client. It returns
+// the account as the check leaves it, or refusal, the error of a wrong
+// password there, for a wrong password, which it counts, as a *BlockError
+// when it blocks the client. A right password starts its client's count
+// again.
 func (s *Store) passwordChecked(ctx context.Context, user User, right bool, from DeviceInfo, refusal error) (User, error) {
 	limit, now := s.Settings().LoginAttempts, s.now()
 	client := blockClient(from.RemoteAddress)
-	// The account's row tells whether one of its clients is blocked: only
-	// then is this client's own block read.
-	passed := false
-	if limit > 0 && user.Blocked(now) {
-		var blocked, seen bool
-		err := s.db.QueryRow(ctx, `SELECT
-				EXISTS (SELECT FROM wrong_passwords WHERE user_id = $1 AND client = $2 AND blocked_until > $3),
-				$4 <> '' AND EXISTS (SELECT FROM seen_devices WHERE user_id = $1 AND device_id = $4)`,
-			user.ID, client, now, from.DeviceID).Scan(&blocked, &seen)
-		if err != nil {
-			return User{}, err
-		}
-		if blocked && !seen {
-			return User{}, refusal
-		}
-		passed = blocked
-	}
 	if !right {
 		if limit > 0 {
 			counted, blocked, err := s.countWrongPassword(ctx, user.ID, client, limit, now)
@@ -101,7 +117,7 @@ func (s *Store) passwordChecked(ctx context.Context, user User, right bool, from
 		}
 		return User{}, refusal
 	}
-	if !passed && (user.InvalidLoginAttempts > 0 || user.BlockedUntil != nil) {
+	if user.InvalidLoginAttempts > 0 || user.BlockedUntil != nil {
 		return s.changeWrongPasswords(ctx, user.ID, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, "DELETE FROM wrong_passwords WHERE user_id = $1 AND (client = $2 OR blocked_until <= $3)", user.ID, client, now)
 			return err

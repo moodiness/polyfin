@@ -293,7 +293,7 @@ Polyfin counts each client's failed attempts by its address: wrong passwords, co
 - **Many addresses:** Polyfin counts the failures of 100,000 addresses at most. Past that, the address whose last failure is the oldest is forgotten first, so that nobody is refused because many others failed.
 - **An account's wrong passwords:** they count wherever they come from, so that many addresses together guess no faster than one. The current password given to change one's password or to confirm a choice counts too. While the account waits, a password for it is refused (429) without being checked, the right one included, and counts as no failed attempt of its address. The account forgets its wrong passwords 15 minutes after the last one.
 - **Names no account bears:** they wait the same way, so that the answers tell nothing of which names exist. Spellings of a name in other letter cases count as the name exactly when the database takes them for it, as it compares names at sign-in, whatever its collation.
-- **Devices already used:** the passwords from a Jellyfin app the account signed in from before count apart, so that wrong passwords from elsewhere never have the owner's apps wait. The admin app names no device, so it waits with the others.
+- **Devices:** a Jellyfin app's passwords count with every other's, whatever device it names: an app tells its device itself, so naming one the account signed in from before proves nothing.
 - **Behind a reverse proxy:** list the proxy under **Known proxies**, in **Settings › Security**. Otherwise every client counts as the proxy (see [Known proxies](reverse-proxy.md#known-proxies)). The proxy must set `X-Forwarded-For` or `X-Real-IP` itself: through a known proxy that sets neither and passes on what its client sent, each client names the address its attempts count at.
 
 ### Passwords checked at once
@@ -310,7 +310,7 @@ Checking a password takes a processor a few hundredths of a second and 19 MiB of
 After that many wrong passwords in a row from one address, from a Jellyfin app or the admin app, the account refuses the password sign-ins of that address for 15 minutes. The right password then gets a wrong password's answer there. Other addresses sign in to the account as before, so wrong passwords from one address do not keep the account's owner out from elsewhere.
 
 - **Addresses:** an IPv6 address counts with its whole /64 network, which one client holds. Behind a reverse proxy missing from **Known proxies**, every client has the proxy's address, and one block is everyone's (see [Known proxies](reverse-proxy.md#known-proxies)).
-- **Devices already used:** a Jellyfin app the account signed in from before still signs in from a blocked address, with the right password. A wrong password from it is refused and counted. The admin app names no device, so it follows the address alone.
+- **Every app alike:** the apps of a blocked address are refused whatever device they name, one the account signed in from before included: an app tells its device itself. Their passwords, right or wrong, count no more, and leave the account's wait as it was, so that neither the answers nor the wait tell which one was right.
 - **Password changes:** the current password given to change one's password counts as a password at sign-in does, in the admin app and in Jellyfin apps. While the address is blocked, the right one is refused too.
 - **How many addresses:** Polyfin keeps the wrong passwords of 64 addresses per account. One more replaces the address whose last wrong password is the oldest.
 
