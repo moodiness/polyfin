@@ -815,6 +815,12 @@ func (f failedDownload) dead() bool {
 	return f.status == http.StatusNotFound || f.failures >= imageDeadAfter
 }
 
+// refused reports a download confined to public addresses refused the
+// local network address it would reach (see artworkKey): it found nothing
+// of the image itself, which a download that may reach the address can
+// still find.
+func (f failedDownload) refused() bool { return errors.Is(f.err, stremio.ErrPrivateNetwork) }
+
 // artworkKey is the key the artwork at target is kept by, and its failed
 // downloads remembered by. A download confined to public addresses has
 // its own: a confined request is answered neither an image nor a failure
@@ -1299,7 +1305,7 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 		// or series' gives way to TMDB's at once, which apps keep for a
 		// while only.
 		if failed, ok := errors.AsType[failedDownload](err); ok && failed.dead() {
-			h.artworkDead(r.Context(), id, found, url)
+			h.artworkDead(r.Context(), id, found, url, failed)
 			if replaced, ok := h.Library.TMDBArtwork(r.Context(), id, imageType); ok && replaced.URL != url && r.Context().Err() == nil {
 				source = replaced.URL
 				image, err = h.fetchArtwork(r.Context(), source, replaced.Confined, false)
@@ -1307,7 +1313,7 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 					header.Set("Cache-Control", taggedImage)
 				}
 				if failed, ok := errors.AsType[failedDownload](err); ok && failed.dead() {
-					h.artworkDead(r.Context(), id, replaced, source)
+					h.artworkDead(r.Context(), id, replaced, source, failed)
 				}
 			}
 		}
