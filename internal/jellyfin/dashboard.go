@@ -53,6 +53,10 @@ type LiveSession struct {
 	// version's source failed, empty when it did not (see
 	// playback.Service.SwitchedTo): Source describes that one then.
 	Switched string
+	// Track is what the device is sent of the track it plays, when it is
+	// converted (see sendsTrack); nil when it is sent as it is, and for
+	// other titles, whose conversions Encodings describe.
+	Track *TrackConversion
 	// Sent is the bytes per second Polyfin sends the app, and Received
 	// those the version's source sends Polyfin, averaged over
 	// bandwidth.Window (see measure); Redirected tells that the app was
@@ -140,6 +144,7 @@ func (h *Handler) LiveSessions(ctx context.Context) ([]LiveSession, error) {
 	}
 	for i := range sessions {
 		h.measure(ctx, &sessions[i])
+		h.describeTrack(&sessions[i])
 	}
 	slices.SortFunc(sessions, func(a, b LiveSession) int {
 		return cmp.Or(b.Playing.Started.Compare(a.Playing.Started), cmp.Compare(a.Device.ID.String(), b.Device.ID.String()))

@@ -336,7 +336,9 @@ func originOf(version library.Version, addon addons.Addon, found, live bool, set
 		origin.Route, origin.RouteName = settings().RouteName()
 	case live, found && addon.IPTV():
 		origin.Kind = OriginIPTV
-	case found && addon.Local() && version.LocalFolder:
+	case found && addon.Local() && (version.LocalFolder || version.Audio != nil):
+		// A local folder's track is one of its files, which Polyfin reads
+		// at its own loopback address (see localfiles.Service.UseFiles).
 		// A local folder's location is a path; a share's, an address with
 		// its scheme (smb://, https://, s3://, sftp://, rclone://, rclones://), whose
 		// host is the share's server, but for an S3 bucket's, its name. The

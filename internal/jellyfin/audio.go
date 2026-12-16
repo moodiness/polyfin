@@ -89,21 +89,7 @@ func (h *Handler) describeAudio(ctx context.Context, version library.Version, pl
 		}
 		return analyzedAudio(analysis), nil
 	}
-	if a := version.Audio; a != nil && a.Codec != "" && (a.Container != "" || a.Manifest == "hls" || a.Manifest == "dash") {
-		codec, profile := audioCodec(a.Codec)
-		container := audioContainer(a.Container, a.Manifest)
-		stream := media.Stream{Index: 0, Type: "audio", Codec: codec, Profile: profile, SampleRate: a.SampleRate, BitDepth: a.BitDepth}
-		source := playback.AudioSource{Container: container, Codec: codec, Profile: profile, SampleRate: a.SampleRate, BitDepth: a.BitDepth}
-		// The reply gives no bitrate: a lossless stream's is taken at most
-		// that of its samples in stereo, so that a bitrate limit converts it
-		// rather than letting it through. A lossy stream's stays unknown.
-		if losslessCodec(codec) && a.SampleRate > 0 && a.BitDepth > 0 {
-			source.Bitrate = int64(a.SampleRate) * int64(a.BitDepth) * 2
-		}
-		described := describedAudio{
-			source:   source,
-			analysis: media.Analysis{Format: container, Duration: version.Runtime, Streams: []media.Stream{stream}, Remote: true},
-		}
+	if described, ok := addonAudio(version); ok {
 		if !played || version.Runtime > 0 {
 			return described, nil
 		}
@@ -173,6 +159,30 @@ func (h *Handler) keepLength(ctx context.Context, version library.Version, analy
 	if err := h.Library.KeepLength(ctx, version.Item, analysis.Duration); err != nil && ctx.Err() == nil {
 		h.Logger.Warn("Keeping a track's length failed", "addon", version.AddonLog, "error", err)
 	}
+}
+
+// addonAudio describes a track's stream from its addon's routing fields,
+// when they give its codec and container, the format they name included:
+// ok is false when they do not.
+func addonAudio(version library.Version) (describedAudio, bool) {
+	a := version.Audio
+	if a == nil || a.Codec == "" || a.Container == "" && a.Manifest != "hls" && a.Manifest != "dash" {
+		return describedAudio{}, false
+	}
+	codec, profile := audioCodec(a.Codec)
+	container := audioContainer(a.Container, a.Manifest)
+	stream := media.Stream{Index: 0, Type: "audio", Codec: codec, Profile: profile, SampleRate: a.SampleRate, BitDepth: a.BitDepth}
+	source := playback.AudioSource{Container: container, Codec: codec, Profile: profile, SampleRate: a.SampleRate, BitDepth: a.BitDepth}
+	// The reply gives no bitrate: a lossless stream's is taken at most
+	// that of its samples in stereo, so that a bitrate limit converts it
+	// rather than letting it through. A lossy stream's stays unknown.
+	if losslessCodec(codec) && a.SampleRate > 0 && a.BitDepth > 0 {
+		source.Bitrate = int64(a.SampleRate) * int64(a.BitDepth) * 2
+	}
+	return describedAudio{
+		source:   source,
+		analysis: media.Analysis{Format: container, Duration: version.Runtime, Streams: []media.Stream{stream}, Remote: true},
+	}, true
 }
 
 func analyzedAudio(analysis media.Analysis) describedAudio {
@@ -417,6 +427,10 @@ func (h *Handler) audioOf(w http.ResponseWriter, r *http.Request, converted bool
 		processingError(w, http.StatusBadRequest)
 		return audioRequest{}, false
 	}
+	// The track's version is the one its device plays, which the app's
+	// report names by the track alone when it asked no PlaybackInfo, as
+	// /Audio/{id}/universal is asked (see playedVersion).
+	h.choseVersion(grant.Device, item.ID, version.ID)
 	req := audioRequest{user: user, grant: grant, item: item, version: version, session: query(r, "playSessionId")}
 	if !converted {
 		return req, true
@@ -532,6 +546,7 @@ func (h *Handler) serveTrack(w http.ResponseWriter, r *http.Request, req audioRe
 	if kept && h.namesSource(w, r, req.version, false) {
 		return
 	}
+	h.sendsTrack(req.grant.Device, req.item.ID, nil, "")
 	contentType := audioMimeTypes[extension]
 	if err := h.Playback.Serve(w, r, req.version, playback.Delivery{Relay: relay, ContentType: contentType}); err != nil && r.Context().Err() == nil {
 		h.Logger.Warn("A track could not be served", "addon", req.version.AddonLog, "error", err)
@@ -545,6 +560,7 @@ func (h *Handler) convertTrack(w http.ResponseWriter, r *http.Request, req audio
 	if muxer == "" {
 		muxer, extension = "mp3", "mp3"
 	}
+	h.sendsTrack(req.grant.Device, req.item.ID, req.target, extension)
 	var start time.Duration
 	if ticks, err := strconv.ParseInt(query(r, "startTimeTicks"), 10, 64); err == nil && ticks > 0 {
 		start = time.Duration(ticks) * 100
@@ -622,6 +638,7 @@ func (h *Handler) audioPlaylist(w http.ResponseWriter, r *http.Request, master b
 		processingError(w, http.StatusInternalServerError)
 		return
 	}
+	h.sendsTrack(req.grant.Device, req.item.ID, req.target, "hls")
 	var b bytes.Buffer
 	if master {
 		variant := hls.Variant{Bandwidth: 128_000, Codecs: audioCodecString(req.target), URI: "main.m3u8?" + r.URL.RawQuery}

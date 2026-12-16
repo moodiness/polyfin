@@ -469,6 +469,9 @@ func (h *Handler) subsonicStream(c *subsonicCall, download bool) {
 		}
 	}
 	if !convert {
+		if !download {
+			h.sendsTrack(c.link.ID, song.ID, nil, "")
+		}
 		delivery := playback.Delivery{Relay: true, ContentType: audioMimeTypes[described.source.Container]}
 		if download {
 			delivery.Attachment = song.Name + "." + cmpOr(described.source.Container, "audio")
@@ -492,6 +495,9 @@ func (h *Handler) subsonicStream(c *subsonicCall, download bool) {
 		audio.Bitrate = 0
 	}
 	audio.Downmix(described.source.Channels, described.source.ChannelLayout, h.Playback.Capabilities().Tuning)
+	if !download {
+		h.sendsTrack(c.link.ID, song.ID, audio, target.extension)
+	}
 	counted.Header().Set("Content-Type", audioMimeTypes[target.extension])
 	if target.extension == "aac" {
 		counted.Header().Set("Content-Type", "audio/aac")
