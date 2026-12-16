@@ -96,7 +96,9 @@ Polyfin relays pictures only: JPEG, PNG, GIF, WebP, BMP, ICO and AVIF. It tells 
 
 - The least recently used images go first.
 - **Clear the image cache**, in **System › Health**, empties both and forgets the failed downloads (see [Clearing the image cache](health.md#clearing-the-image-cache)).
-- An app asking for an image much smaller than the original gets it resized, as a JPEG, or a PNG when it was one. Sizes are rounded up to a few steps, which are kept too.
+- An app asking for an image much smaller than the original gets it resized, as a JPEG, or a PNG when it was one. Sizes are rounded up to a few steps, which are kept too, so that an app gets at least the size it asked for, unless the original is smaller.
+- **A box to fill:** an app that asks for a box to fill, as the web player does for its cards, gets an image that covers the box, as on Jellyfin. A wide image asked for a square card, such as a playlist's video still, is resized to the card's height, so that the part the app crops stays sharp.
+- **Quality:** a resized JPEG is saved at the quality the app asks for, else at 90, as on Jellyfin. The web player asks for 96.
 - Polyfin resizes as many images at once as half its processors, 2 at least.
 - An image of more than 16.7 million pixels (4,096 by 4,096) is not resized: apps get it as it is, as they get an animated GIF. Nor is one whose resize would hold more than 256 MiB of memory, which Polyfin counts from the image's size and format before it reads it. A poster of 2,000 by 3,000 pixels and a 4K backdrop are resized to every size. A larger image is resized to the smaller sizes only: as a rule, one of 4,000 by 4,000 up to 1,280 pixels wide, and a backdrop of 5,120 by 2,880 up to 1,920. A PNG of 16 bits a channel, or a progressive JPEG saved at the highest quality, counts more.
 
