@@ -34,9 +34,9 @@ func (h *Handler) musicRoutes(rt *router) {
 	for _, prefix := range []string{"/Items", "/Albums", "/Artists", "/Songs", "/Playlists", "/MusicGenres"} {
 		signedIn(http.MethodGet, prefix+"/{itemId}/InstantMix", h.instantMix)
 	}
-	// Addons give no genres per track: the music genre lists are empty, as
-	// on a Jellyfin server whose music has no genre tags.
-	signedIn(http.MethodGet, "/MusicGenres", h.emptyQueryResult)
+	// The genres of music folders' tags, and of what addons give their
+	// songs and albums (see musicgenres.go).
+	signedIn(http.MethodGet, "/MusicGenres", h.musicGenres)
 	signedIn(http.MethodGet, "/Audio/{itemId}/Lyrics", h.lyrics)
 	// Jellyfin keeps the lyrics search, its downloads, and the upload and
 	// removal of lyrics to users who may manage lyrics, and to API keys.
