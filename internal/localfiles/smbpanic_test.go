@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -227,7 +226,8 @@ func TestAPanicServingAShareFileIsLogged(t *testing.T) {
 	}
 	defer stop()
 	for range 2 {
-		response, err := http.Get(target("clip.mkv"))
+		address := target("clip.mkv")
+		response, err := probeClient(t, address).Get(address)
 		if err == nil {
 			_, err = io.ReadAll(response.Body)
 			response.Body.Close()
