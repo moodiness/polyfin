@@ -266,6 +266,7 @@ const home: typeof en = {
         conversion: 'Konvertierung',
         videoConversion: 'Videokonvertierung',
         audioConversion: 'Audiokonvertierung',
+        trackConversion: 'Audiokonvertierung',
         stream: 'Streaming',
       } as Record<string, string>,
       deliveryHelp: {
@@ -275,6 +276,8 @@ const home: typeof en = {
         videoConversion:
           'Polyfin konvertiert das Video und, wenn die App es braucht, auch den Ton.',
         audioConversion: 'Polyfin konvertiert nur den Ton. Das Video wird unverändert gesendet.',
+        trackConversion:
+          'Polyfin konvertiert den Titel in ein Format oder eine Bitrate, die die App abspielt.',
         stream:
           'Polyfin streamt die Datei an die App. Details werden wieder angezeigt, sobald die App mehr anfordert.',
       } as Record<string, string>,
@@ -336,6 +339,8 @@ const home: typeof en = {
         userBitrate: (rate: string) => `Maximale Qualität des Benutzers: ${rate}`,
       },
       unknown: 'Unbekannt',
+      sampleRate: (kilohertz: string) => `${kilohertz} kHz`,
+      bitDepth: (bits: number) => `${bits} Bit`,
       stop: 'Stoppen',
       stopFor: (user: string) => `Wiedergabe von ${user} stoppen`,
       stopTitle: 'Diese Wiedergabe stoppen?',

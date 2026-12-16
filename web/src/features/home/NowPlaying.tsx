@@ -2,12 +2,14 @@ import { useEffect, useId, useState, type FormEvent, type Ref } from 'react'
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  BookOpenTextIcon,
   ChatTextIcon,
   CpuIcon,
   DeviceMobileIcon,
   DownloadSimpleIcon,
   FilmStripIcon,
   InfoIcon,
+  MusicNotesIcon,
   PackageIcon,
   PauseIcon,
   PlayIcon,
@@ -81,6 +83,15 @@ const codecNames: Record<string, string> = {
   truehd: 'TrueHD',
   dts: 'DTS',
   mp3: 'MP3',
+  vorbis: 'Vorbis',
+  alac: 'ALAC',
+}
+
+/** How the dashboard names the containers of tracks. */
+const containerNames: Record<string, string> = {
+  m4a: 'M4A',
+  ogg: 'Ogg',
+  hls: 'HLS',
 }
 
 const deliveryIcons: Record<string, Icon> = {
@@ -306,6 +317,7 @@ function SessionTile({
       ? session.position
       : Math.min(session.position + elapsed, runtime || Number.POSITIVE_INFINITY)
   const isChannel = item?.kind === 'channel'
+  const audio = playsAudio(session)
   const art = item?.posterId || null
   const [confirming, setConfirming] = useState(false)
   const [messaging, setMessaging] = useState(false)
@@ -341,9 +353,11 @@ function SessionTile({
       ? `${formatEpisode(item.season, item.episode)}${item.seriesName ? ` · ${item.name}` : ''}`
       : item?.kind === 'movie'
         ? live.movie(item.year)
-        : item && !isChannel && item.year > 0
-          ? String(item.year)
-          : ''
+        : item && audio
+          ? [item.artist, item.album].filter(Boolean).join(' · ')
+          : item && !isChannel && item.year > 0
+            ? String(item.year)
+            : ''
   const app = [session.device.app, session.device.appVersion].filter(Boolean).join(' ')
   const DeliveryIcon = deliveryIcons[session.delivery] ?? PlayIcon
   /** Where the version is read from: "Torrent · Its addon · 12 peers". */
@@ -370,7 +384,18 @@ function SessionTile({
       // frame the icon of its kind.
       poster={art !== null ? posterUrl(art, 600) : undefined}
       fit={isChannel ? 'contain' : 'cover'}
-      fallback={isChannel ? <TelevisionSimpleIcon size="1em" /> : <FilmStripIcon size="1em" />}
+      square={audio}
+      fallback={
+        isChannel ? (
+          <TelevisionSimpleIcon size="1em" />
+        ) : item?.kind === 'audiobook' ? (
+          <BookOpenTextIcon size="1em" />
+        ) : audio ? (
+          <MusicNotesIcon size="1em" />
+        ) : (
+          <FilmStripIcon size="1em" />
+        )
+      }
       backdrop={art !== null ? posterUrl(art, 64) : undefined}
       onLight={onLight}
       link={link}
@@ -433,10 +458,15 @@ function SessionTile({
                 <dd className="min-w-0 break-words text-ink max-sm:mb-1">{origin}</dd>
               </>
             )}
-            <dt className="text-ink-3">{live.qualityGroup}</dt>
-            <dd className="text-ink">
-              {session.user.qualityGroup > 0 ? `${session.user.qualityGroup}p` : live.original}
-            </dd>
+            {/* Quality groups are video heights: they do not apply to audio. */}
+            {!audio && (
+              <>
+                <dt className="text-ink-3">{live.qualityGroup}</dt>
+                <dd className="text-ink">
+                  {session.user.qualityGroup > 0 ? `${session.user.qualityGroup}p` : live.original}
+                </dd>
+              </>
+            )}
           </dl>
         ) : (
           <div className="flex flex-col gap-1">
@@ -552,7 +582,7 @@ function SessionTile({
         <span className="max-w-[46ch]">
           {session.delivery === 'directPlay' || session.sent === null
             ? live.deliveryHelp[deliveryName(session)]
-            : `${streamText(session.source, language, live.unknown)} → ${streamText(session.sent, language, live.unknown)}`}
+            : `${streamText(session.source, language, live)} → ${streamText(session.sent, language, live)}`}
         </span>
       </p>
       {app && !mine && !session.shared && !session.download && (
@@ -601,17 +631,50 @@ export function MyPlayback({ onLight }: { onLight: (sessionId: string) => void }
   )
 }
 
-function streamText(stream: StreamInfo | null, language: string, unknown: string): string {
-  if (stream === null) return unknown
-  const parts = [
-    stream.height > 0 ? `${stream.height}p` : '',
-    [stream.videoCodec, stream.audioCodec]
-      .filter(Boolean)
-      .map((codec) => codecNames[codec] ?? codec.toUpperCase())
-      .join(' · '),
-    stream.bitrate > 0 ? formatBitrate(stream.bitrate, language) : '',
-  ].filter(Boolean)
-  return parts.length > 0 ? parts.join(' · ') : unknown
+/** Whether a playback plays sound only: a track, or an audiobook's chapter. */
+function playsAudio(session: LiveSession): boolean {
+  return session.item?.kind === 'track' || session.item?.kind === 'audiobook'
+}
+
+function codecName(codec: string): string {
+  return codecNames[codec] ?? codec.toUpperCase()
+}
+
+/**
+ * A stream as the dashboard tells it: a video's height, codecs and bitrate, "1080p · H.264 · AAC
+ * · 8 Mbps"; a track's codec, its container when it is another, sample rate, bit depth and
+ * bitrate, "AAC (M4A) · 44.1 kHz · 256 kbps".
+ */
+function streamText(
+  stream: StreamInfo | null,
+  language: string,
+  live: Messages['dashboard']['live'],
+): string {
+  if (stream === null) return live.unknown
+  const bitrate = stream.bitrate > 0 ? formatBitrate(stream.bitrate, language) : ''
+  const parts =
+    stream.videoCodec === '' && stream.audioCodec !== ''
+      ? [
+          stream.container !== '' && stream.container !== stream.audioCodec
+            ? `${codecName(stream.audioCodec)} (${containerNames[stream.container] ?? stream.container.toUpperCase()})`
+            : codecName(stream.audioCodec),
+          stream.sampleRate > 0
+            ? live.sampleRate(
+                new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(
+                  stream.sampleRate / 1000,
+                ),
+              )
+            : '',
+          stream.bitDepth > 0 ? live.bitDepth(stream.bitDepth) : '',
+          bitrate,
+        ]
+      : [
+          stream.height > 0 ? `${stream.height}p` : '',
+          [stream.videoCodec, stream.audioCodec].filter(Boolean).map(codecName).join(' · '),
+          bitrate,
+        ]
+  const shown = parts.filter(Boolean)
+  return shown.length > 0 ? shown.join(' · ') : live.unknown
 }
 
 /** A height as the dashboard names it: 4K, or 1080p. */
@@ -659,9 +722,11 @@ function HowItPlays({ session }: { session: LiveSession }) {
   const { language, t } = useI18n()
   const live = t.dashboard.live
   const video = session.video
+  const audio = playsAudio(session)
+  // A track has no video to encode or copy: what it is converted to shows under Sent.
   const encoder =
     video === null
-      ? session.delivery === 'directPlay'
+      ? session.delivery === 'directPlay' || audio
         ? null
         : live.copied
       : `${video.hardware ? live.gpu(video.hardware) : live.cpu} · ${video.encoder}${
@@ -674,20 +739,25 @@ function HowItPlays({ session }: { session: LiveSession }) {
       ? live.qualityAmong(heightName(video.height), video.qualities.map(heightName).join(' · '))
       : null
   const rows = [
-    { label: live.source, value: streamText(session.source, language, live.unknown) },
+    { label: live.source, value: streamText(session.source, language, live) },
     ...(session.switchedVersion === ''
       ? []
       : [{ label: live.switchedVersion, value: session.switchedVersion }]),
     ...(session.delivery === 'directPlay'
       ? []
-      : [{ label: live.sent, value: streamText(session.sent, language, live.unknown) }]),
+      : [{ label: live.sent, value: streamText(session.sent, language, live) }]),
     ...(quality === null ? [] : [{ label: live.qualityPlayed, value: quality }]),
     ...(sizeLimit === null ? [] : [{ label: live.sizeLimit, value: sizeLimit }]),
     ...(encoder === null ? [] : [{ label: live.encoder, value: encoder }]),
-    {
-      label: live.qualityGroup,
-      value: session.user.qualityGroup > 0 ? `${session.user.qualityGroup}p` : live.original,
-    },
+    // Quality groups are video heights: they do not apply to audio.
+    ...(audio
+      ? []
+      : [
+          {
+            label: live.qualityGroup,
+            value: session.user.qualityGroup > 0 ? `${session.user.qualityGroup}p` : live.original,
+          },
+        ]),
   ]
   const way = live.bandwidth
   const origin = session.origin
@@ -768,7 +838,8 @@ function HowItPlays({ session }: { session: LiveSession }) {
 function deliveryName(session: LiveSession): string {
   if (session.delivery !== 'conversion') return session.delivery
   if (session.video !== null) return 'videoConversion'
-  return session.audio !== null ? 'audioConversion' : 'conversion'
+  if (session.audio === null) return 'conversion'
+  return playsAudio(session) ? 'trackConversion' : 'audioConversion'
 }
 
 function MessageForm({

@@ -42,7 +42,7 @@ The page lists the user's app passwords, with when each was made and last used, 
 - **Through Polyfin:** an app is never sent to a source. A song plays as it is, with byte ranges, or converted to MP3, Opus, Ogg, AAC or FLAC when the app asks for another format, a lower bitrate or a start further on, or when the song is above the user's maximum bitrate. FLAC asked for under a bitrate, the user's maximum or the app's, is MP3.
 - **Limits:** each stream counts as one playback among the user's playbacks at once, per app password. The user's allowed hours and **Can connect from outside the local network** apply.
 - **Downloads:** a download is the file as it is, for a user with **Can download**.
-- **Sessions:** what an app plays shows among the dashboard's sessions, under the app's name and the password's device, and in the apps' now playing.
+- **Sessions:** what an app plays shows among the dashboard's sessions, under the app's name and the password's device, with the song's format and what it is converted to (see [Now playing](administration.md#now-playing)), and in the apps' now playing. The Subsonic API has no remote control: the dashboard shows no **Stop** or message for these apps.
 - **Listens:** Polyfin counts a song as listened to by the same rule as in the other apps, from what it saw play. A song an app streams from its start counts as played to its end, unless the app streams or reports another song first: a song stopped early becomes a listen once its length has passed. An app's report of a song it played without Polyfin seeing it, from its cache or offline, counts once.
 
 ## API details

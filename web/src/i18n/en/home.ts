@@ -274,6 +274,7 @@ const home = {
         conversion: 'Conversion',
         videoConversion: 'Video conversion',
         audioConversion: 'Audio conversion',
+        trackConversion: 'Audio conversion',
         stream: 'Streaming',
       } as Record<string, string>,
       deliveryHelp: {
@@ -282,6 +283,7 @@ const home = {
         conversion: 'Polyfin re-encodes what the app cannot play.',
         videoConversion: 'Polyfin converts the video, and the audio too when the app needs it.',
         audioConversion: 'Polyfin converts only the audio. The video is sent as it is.',
+        trackConversion: 'Polyfin converts the track to a format or bitrate the app takes.',
         stream:
           'Polyfin streams the file to the app. Details show again once the app asks for more.',
       } as Record<string, string>,
@@ -346,6 +348,9 @@ const home = {
         userBitrate: (rate: string) => `User’s maximum quality: ${rate}`,
       },
       unknown: 'Unknown',
+      /** A track's sample rate, given in kHz: "44.1 kHz". */
+      sampleRate: (kilohertz: string) => `${kilohertz} kHz`,
+      bitDepth: (bits: number) => `${bits}-bit`,
       stop: 'Stop',
       stopFor: (user: string) => `Stop ${user}’s playback`,
       stopTitle: 'Stop this playback?',
