@@ -287,13 +287,42 @@ func TestPathShape(t *testing.T) {
 		"/Audio/0123456789abcdef0123456789abcdef.mp3":              "/Audio/{id}.mp3",
 		"/Videos/abc/hls1/main/0.ts":                               "/Videos/abc/hls1/main/{id}.ts",
 		"/web/index.html":                                          "/web/index.html",
+		// A link's token, as its address under /jellyfin holds it.
+		"/share/" + testLinkToken + "/image/Primary":   "/share/{id}/image/Primary",
+		"/admin/api/invite/" + testLinkToken:           "/admin/api/invite/{id}",
+		"/iptv/" + testLinkToken + "/channels/12.ts":   "/iptv/{id}/channels/{id}.ts",
+		"/stremio/" + testLinkToken + "/manifest.json": "/stremio/{id}/manifest.json",
 		// Almost identifiers stay: they are endpoint names.
 		"/Items/0123456789abcdef0123456789abcdeg":       "/Items/0123456789abcdef0123456789abcdeg",
 		"/Items/0123-4567-89ab-cdef-0123456789abcdef-0": "/Items/0123-4567-89ab-cdef-0123456789abcdef-0",
+		"/Items/" + testLinkToken[:63]:                  "/Items/" + testLinkToken[:63],
 	} {
 		if got := pathShape(path); got != want {
 			t.Errorf("pathShape(%q) = %q, want %q", path, got, want)
 		}
+	}
+}
+
+// testLinkToken is made up, with the shape of a link's token: a link's ID
+// and its secret, 48 bytes in base64 for URLs.
+const testLinkToken = "yMnKy8zNzs_Q0dLT1NXW19jZ2tvc3d7f4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3"
+
+// The share, invite, IPTV and Stremio links answer at the root only:
+// under /jellyfin the Jellyfin API gets them, and logs none of their
+// tokens.
+func TestRouterLogsNoLinkToken(t *testing.T) {
+	t.Parallel()
+	var output bytes.Buffer
+	rt := &router{unmatched: newUnmatchedRequests(slog.New(slog.NewJSONHandler(&output, nil)))}
+	for _, path := range []string{"/share/" + testLinkToken, "/share/" + testLinkToken + "/play", "/admin/invite/" + testLinkToken,
+		"/admin/api/invite/" + testLinkToken, "/iptv/" + testLinkToken + "/playlist.m3u", "/stremio/" + testLinkToken + "/manifest.json"} {
+		rt.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+path, nil))
+	}
+	if strings.Contains(output.String(), testLinkToken) {
+		t.Fatalf("the log shows a link's token: %s", output.String())
+	}
+	if !strings.Contains(output.String(), `"path":"/share/{id}/play"`) || !strings.Contains(output.String(), `"path":"/iptv/{id}/playlist.m3u"`) {
+		t.Fatalf("logged %s", output.String())
 	}
 }
 
