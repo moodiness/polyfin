@@ -562,8 +562,9 @@ func TestEpisodeCardsCarryTheirParentsArtwork(t *testing.T) {
 // Discover rows of requests, no box sets in a library or a search, and
 // the members the contract added since, all off or empty: no notification
 // channels of plugins, no stable sign-in callback, no lists of an MDBList
-// account and no accounts that lose their way in without passwords among
-// them. The rating sources are not shown.
+// account, no accounts that lose their way in without passwords among
+// them, nor those left blocked, no upgrades of a party, and no sign-in
+// approved before a TV asks. The rating sources are not shown.
 func TestDocumentsSayWhatPolyfinDoesNotOffer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, browsing)
@@ -577,7 +578,9 @@ func TestDocumentsSayWhatPolyfinDoesNotOffer(t *testing.T) {
 		{"/api/v2/capabilities/ratings", "sources"}, {"/api/v2/notifications/capabilities", "plugin_destinations.available"},
 		{"/api/v2/auth/oauth/capabilities", "stable_callback"}, {"/api/v2/collections/capabilities", "mdblist_account_lists"},
 		{"/api/v2/collections/capabilities", "mdblist_account_lists_connectable"},
-		{"/api/v2/auth/external-sign-in/capabilities", "local_password_off_accounts"}} {
+		{"/api/v2/auth/external-sign-in/capabilities", "local_password_off_accounts"},
+		{"/api/v2/auth/external-sign-in/capabilities", "local_password_off_blocking"},
+		{"/api/v2/watch-together/capabilities", "party_upgrades"}, {"/api/v2/auth/device/capability", "preapprove"}} {
 		var doc map[string]any
 		w := h.do(http.MethodGet, tc.path, nil)
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &doc) != nil {
@@ -607,22 +610,26 @@ func TestDocumentsSayWhatPolyfinDoesNotOffer(t *testing.T) {
 }
 
 // The profile list holds the user's one profile, which may not make
-// requests, and says no other can be made, so that the apps' profile
-// menu offers no Add Profile.
+// requests and has no shared ID across servers, and says no other can be
+// made, so that the apps' profile menu offers no Add Profile, nor Silo's
+// bundled avatars.
 func TestProfileListOffersNoOtherProfile(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, browsing)
 	w := h.do(http.MethodGet, "/api/v2/profiles", nil, "X-Profile-Id", "")
 	var list struct {
 		Items []struct {
-			RequestsAllowed *bool `json:"requests_allowed"`
+			RequestsAllowed *bool           `json:"requests_allowed"`
+			SyncID          json.RawMessage `json:"sync_id"`
 		} `json:"items"`
 		RequestsAllowedSupported *bool `json:"requests_allowed_supported"`
 		MaxProfiles              *int  `json:"max_profiles"`
+		FarmAvatarsSupported     *bool `json:"farm_avatars_supported"`
 	}
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Items) != 1 ||
-		list.Items[0].RequestsAllowed == nil || *list.Items[0].RequestsAllowed || list.RequestsAllowedSupported == nil ||
-		*list.RequestsAllowedSupported || list.MaxProfiles == nil || *list.MaxProfiles != 1 {
+		list.Items[0].RequestsAllowed == nil || *list.Items[0].RequestsAllowed || string(list.Items[0].SyncID) != "null" ||
+		list.RequestsAllowedSupported == nil || *list.RequestsAllowedSupported || list.MaxProfiles == nil || *list.MaxProfiles != 1 ||
+		list.FarmAvatarsSupported == nil || *list.FarmAvatarsSupported {
 		t.Errorf("profiles: %d %s", w.Code, w.Body)
 	}
 	if err := silotest.CheckProfiles(w.Body.Bytes()); err != nil {

@@ -242,7 +242,7 @@ During and after a playback:
   - Polyfin knows a title's files only once it is asked to play it, and its catalogs tell none of the others.
   - The apps always show HDR and Dolby Vision anyway. A page filtered by one is refused as not supported, and the app says it could not load it until the filter is taken off.
   - Home's sections offer no filters.
-- **Profiles:** editing them, PINs, several profiles per user, avatars.
+- **Profiles:** editing them, PINs, several profiles per user, avatars, and an ID that lines one person's profiles up across servers.
 - **Features the apps hide:** downloads, Watch together, remote control, notifications and push, requests, subtitle searches, AI subtitles or translations, books, diagnostics uploads, external sign-in, settings synced from the app, and the app's welcome tour.
   - The app is told each is not supported, and hides it.
   - The account tells the apps downloads are not allowed, whatever the user's permission to download in Jellyfin apps.

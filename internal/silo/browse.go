@@ -54,7 +54,6 @@ type catalogItem struct {
 	Type              string     `json:"type"`
 	Status            string     `json:"status"`
 	Genres            []string   `json:"genres"`
-	Keywords          []string   `json:"keywords"`
 	Year              int        `json:"year,omitempty"`
 	ReleaseDate       string     `json:"release_date,omitempty"`
 	AddedAt           string     `json:"added_at,omitempty"`
@@ -162,7 +161,7 @@ func seconds(ticks *int64) float64 {
 // catalogItemOf describes an item of the Jellyfin API as a card.
 func catalogItemOf(r *http.Request, i item) catalogItem {
 	c := catalogItem{ContentID: i.Id, Title: i.Name, Type: cmp.Or(kinds[i.Type], strings.ToLower(i.Type)), Status: "matched",
-		Genres: []string{}, Keywords: []string{}, ContentRating: i.OfficialRating, ReleaseDate: date(i.PremiereDate),
+		Genres: []string{}, ContentRating: i.OfficialRating, ReleaseDate: date(i.PremiereDate),
 		SeriesID: i.SeriesId, SeriesTitle: i.SeriesName, ShowStatus: i.Status}
 	c.Genres = append(c.Genres, i.Genres...)
 	if i.ProductionYear != nil {
