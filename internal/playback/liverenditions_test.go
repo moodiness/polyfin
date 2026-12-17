@@ -149,13 +149,19 @@ func TestRefusedHLSSegmentsFailAtTheProbeCap(t *testing.T) {
 
 // Files that keep coming keep an HLS analysis going no further than the
 // time the source has to answer and the probe time together, from its
-// start, whatever the settings' analysis time allows.
+// start, whatever the settings' analysis time allows. Each file comes
+// 1.5 seconds after it is asked for, half the time the source has to
+// answer and the probe waits for a file: a margin a loaded machine under
+// the race detector keeps (2 seconds of each left 0.5, and the playlist
+// once came too late). Left without a bound, ffprobe knows the streams
+// only after some 15 files, past 20 seconds, so the analysis cannot end
+// before its bound.
 func TestHLSAnalysisStaysWithinItsBound(t *testing.T) {
 	t.Parallel()
 	dir, ffprobe := renditionsStream(t)
 	s := newService(t, slowFiles{dir: dir, delay: 1500 * time.Millisecond}, ffprobe, nil)
 	times := shortLiveTimes
-	times.answer, times.probe = 2*time.Second, 2*time.Second
+	times.answer, times.probe = 3*time.Second, 3*time.Second
 	s.feeds.times = times
 	settings := s.settings()
 	settings.AnalysisTimeout = 60
