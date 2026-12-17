@@ -5,7 +5,9 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/playlistimport"
@@ -31,6 +33,7 @@ func (h *handler) playlistImportRoutes(mux *http.ServeMux) {
 	mux.Handle("GET "+base+"/{id}", h.signedIn(h.playlistImport))
 	mux.Handle("DELETE "+base+"/{id}", h.signedIn(h.deletePlaylistImport))
 	mux.Handle("PUT "+base+"/{id}/entries/{position}", h.signedIn(h.choosePlaylistImportEntry))
+	mux.Handle("GET "+base+"/{id}/entries/{position}/songs", h.signedIn(h.searchPlaylistImportSongs))
 	mux.Handle("POST "+base+"/{id}/save", h.signedIn(h.savePlaylistImport))
 	mux.Handle("PUT "+base+"/{id}/follow", h.signedIn(h.followPlaylistImport))
 	mux.Handle("POST "+base+"/{id}/sync", h.signedIn(h.syncPlaylistImport))
@@ -417,6 +420,11 @@ type playlistCandidateJSON struct {
 	Match      string `json:"match"`
 }
 
+func playlistCandidateOf(c playlistimport.Candidate) playlistCandidateJSON {
+	return playlistCandidateJSON{ID: c.Item.String(), Title: c.Title, Artist: c.Artist, Album: c.Album, DurationMS: c.DurationMS,
+		Local: c.Local, Match: c.Match}
+}
+
 func playlistImportEntryOf(r playlistimport.Row) playlistImportEntryJSON {
 	j := playlistImportEntryJSON{Position: r.Position, Title: r.Entry.Title, Artist: r.Entry.Artist, Album: r.Entry.Album,
 		DurationMS: r.Entry.Duration.Milliseconds(), ISRC: r.Entry.ISRC, Choice: r.Choice,
@@ -428,10 +436,41 @@ func playlistImportEntryOf(r playlistimport.Row) playlistImportEntryJSON {
 		j.ItemID = new(r.Item.String())
 	}
 	for i, c := range r.Candidates {
-		j.Candidates[i] = playlistCandidateJSON{ID: c.Item.String(), Title: c.Title, Artist: c.Artist, Album: c.Album,
-			DurationMS: c.DurationMS, Local: c.Local, Match: c.Match}
+		j.Candidates[i] = playlistCandidateOf(c)
 	}
 	return j
+}
+
+// searchPlaylistImportSongs answers the songs a search (q) finds for the
+// user of an import being checked, for them to pick one as an entry's.
+func (h *handler) searchPlaylistImportSongs(w http.ResponseWriter, r *http.Request) {
+	if !h.playlistImportsOffered(w) {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	position, err := strconv.Atoi(r.PathValue("position"))
+	if err != nil || position < 0 {
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	}
+	term := strings.TrimSpace(r.URL.Query().Get("q"))
+	if term == "" || utf8.RuneCountInString(term) > playlistimport.MaxSearchLength {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	found, err := h.PlaylistImports.Search(r.Context(), sessionFrom(r.Context()).User, id, position, term)
+	if err != nil {
+		h.playlistImportProblem(w, r, err)
+		return
+	}
+	songs := make([]playlistCandidateJSON, len(found))
+	for i, c := range found {
+		songs[i] = playlistCandidateOf(c)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"songs": songs})
 }
 
 // maxEntriesPage bounds the entries a page of an import lists.

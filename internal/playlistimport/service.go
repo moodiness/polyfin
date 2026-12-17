@@ -38,11 +38,14 @@ import (
 )
 
 // Songs finds the songs entries are matched to (see library.LocalSongs,
-// library.AddonSongs and library.AddonAlbumSongs).
+// library.AddonSongs and library.AddonAlbumSongs), and those a user finds
+// by hand (see library.SearchMusic and library.ItemsOf, and entrysearch.go).
 type Songs interface {
 	LocalSongs(ctx context.Context, user accounts.User, keep func(title, isrc string) bool) ([]library.Item, error)
 	AddonSongs(ctx context.Context, user accounts.User, term string) ([]library.Item, error)
 	AddonAlbumSongs(ctx context.Context, user accounts.User, term string, keep func(title, artist string) bool) ([]library.Item, error)
+	SearchMusic(ctx context.Context, user accounts.User, term string, kinds []library.Kind, limit int) ([]library.Item, error)
+	ItemsOf(ctx context.Context, user accounts.User, ids []accounts.ID, kinds []library.Kind) ([]library.Item, error)
 }
 
 // Options are what a Service needs.

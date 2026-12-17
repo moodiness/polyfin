@@ -97,7 +97,9 @@ type Choice struct {
 }
 
 // Choose records by's choice for the entry at position of an import
-// ready to save. The song picked must be one of its candidates.
+// ready to save. The song picked is one of its candidates, or a song the
+// import's user reaches that a search found (see Search), which becomes
+// its candidate found by hand, in place of the one before.
 func (s *Service) Choose(ctx context.Context, by accounts.User, id accounts.ID, position int, c Choice) (Row, error) {
 	imp, err := s.reach(ctx, by, id)
 	if err != nil {
@@ -119,7 +121,12 @@ func (s *Service) Choose(ctx context.Context, by accounts.User, id accounts.ID, 
 		r.Choice = ChoiceLeftOut
 	case c.Item != nil:
 		if !slices.ContainsFunc(r.Candidates, func(candidate Candidate) bool { return candidate.Item == *c.Item }) {
-			return Row{}, ErrNotFound
+			found, err := s.searched(ctx, imp, *c.Item)
+			if err != nil {
+				return Row{}, err
+			}
+			r.Candidates = append(slices.DeleteFunc(r.Candidates, func(candidate Candidate) bool { return candidate.Match == MatchSearched }),
+				found)
 		}
 		r.Item, r.Choice = c.Item, ChoicePicked
 	default:
@@ -128,9 +135,13 @@ func (s *Service) Choose(ctx context.Context, by accounts.User, id accounts.ID, 
 			r.Item = &r.Candidates[0].Item
 		}
 	}
-	tag, err := s.db.Exec(ctx, `UPDATE playlist_import_entries SET item_id = $3, choice = $4
+	candidates, err := json.Marshal(nonNilCandidates(r.Candidates))
+	if err != nil {
+		return Row{}, err
+	}
+	tag, err := s.db.Exec(ctx, `UPDATE playlist_import_entries SET item_id = $3, choice = $4, candidates = $5::jsonb
 		WHERE import_id = $1 AND position = $2 AND EXISTS (SELECT FROM playlist_imports WHERE id = $1 AND state = 'ready')`,
-		id, position, r.Item, r.Choice)
+		id, position, r.Item, r.Choice, string(candidates))
 	if err != nil {
 		return Row{}, err
 	}
