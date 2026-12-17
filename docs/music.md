@@ -302,10 +302,11 @@ Songs of music folders read before playlist imports came have no ISRC until thei
 **Check and save** opens the import's entries, by **Matched**, **Likely**, **Not found** and **Left out**:
 
 - **Another song:** an entry with more candidates lets the user pick another one.
+- **Find the song:** for an entry not found, or matched to the wrong song, the user searches the songs of the playlist's user, in the server's music folders and in their music addons, as their apps search music. The search starts with the entry's artist and title, which the user can change. **Choose** makes a song found the entry's song, as a song picked; it then shows among the entry's candidates, until another song found takes its place.
 - **Leave out:** the entry stays out of the playlist. **Put back** takes it back.
-- **Take back the match:** an entry whose song the user picked goes back to the one Polyfin found.
+- **Take back the match:** an entry whose song the user picked or found goes back to the one Polyfin found, or to none.
 
-Choices are kept until the playlist is saved. **Save the playlist** names it and saves it with its matched and likely songs, in order. **Discard** forgets an import not saved.
+Choices are kept until the playlist is saved. **Save the playlist** names it and saves it with its matched and likely songs and those the user picked or found, in order. **Discard** forgets an import not saved.
 
 An administrator can import a playlist for another user, under **Playlist of**: the playlist is saved as that user's, and the import shows on the administrator's list as theirs. A Spotify playlist imported so reads the administrator's Spotify account: only that administrator can have it follow Spotify or sync it.
 
@@ -315,7 +316,7 @@ A playlist from ListenBrainz, Last.fm or Spotify can follow its source, **Every 
 
 - **New songs** of the source are added at the end of the playlist.
 - **Songs gone** from the source are removed from it.
-- **The user's changes stay:** songs they added to the playlist, removed from it, left out or picked stay as they left them.
+- **The user's changes stay:** songs they added to the playlist, removed from it, left out, picked or found stay as they left them.
 - **Its result:** each followed playlist shows its last sync, how many songs it added and removed and how many were not found, its next sync, and what stopped the last one, such as a playlist gone from its source or a Spotify connection refused.
 
 Deleting the playlist forgets its import (see [Deleting playlists](#deleting-playlists)). **Forget the source** keeps the playlist and forgets where it came from.

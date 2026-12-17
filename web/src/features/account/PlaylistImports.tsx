@@ -7,7 +7,7 @@ import {
   TrashIcon,
 } from '@phosphor-icons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   ApiError,
   choosePlaylistEntry,
@@ -23,6 +23,7 @@ import {
   queryClient,
   queryKeys,
   savePlaylistImport,
+  searchPlaylistEntrySongs,
   spotifyReturnAddress,
   startPlaylistFileImport,
   startPlaylistImport,
@@ -30,6 +31,7 @@ import {
   syncPlaylistImport,
   type PlaylistEntryFilter,
   type OwnPlaylist,
+  type PlaylistCandidate,
   type PlaylistFollow,
   type PlaylistImport,
   type PlaylistImportEntry,
@@ -1157,7 +1159,10 @@ function songLine(song: { title: string; artist?: string; album?: string; durati
     .join(' · ')
 }
 
-/** An entry of the preview: the source's song, the song chosen, its candidates and its choice. */
+/**
+ * An entry of the preview: the source's song, the song chosen, its candidates and its choice, and
+ * the search that finds its song by hand.
+ */
 function EntryRow({ importId, entry }: { importId: string; entry: PlaylistImportEntry }) {
   const { t } = useI18n()
   const text = t.playlistImports
@@ -1169,6 +1174,20 @@ function EntryRow({ importId, entry }: { importId: string; entry: PlaylistImport
       refresh()
     },
   })
+  const [searching, setSearching] = useState(false)
+  const toggleId = useId()
+  // Closing the search gives the focus back to the button that opened it.
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (!searching && refocus.current) {
+      refocus.current = false
+      document.getElementById(toggleId)?.focus()
+    }
+  }, [searching, toggleId])
+  const closeSearch = () => {
+    refocus.current = true
+    setSearching(false)
+  }
   const leftOut = entry.choice === 'left_out'
   const chosen = entry.candidates.find((c) => c.id === entry.itemId)
   const offer = candidateOffer(entry)
@@ -1216,9 +1235,9 @@ function EntryRow({ importId, entry }: { importId: string; entry: PlaylistImport
         ) : undefined
       }
     >
-      {!leftOut && offer !== 'none' && (
+      {!leftOut && (
         <div className="flex flex-col gap-1 pt-2">
-          {offer === 'pick' ? (
+          {offer === 'none' ? null : offer === 'pick' ? (
             <Select
               aria-label={text.song}
               size="sm"
@@ -1242,6 +1261,27 @@ function EntryRow({ importId, entry }: { importId: string; entry: PlaylistImport
               </p>
             )
           )}
+          {searching ? (
+            <EntrySearch
+              importId={importId}
+              entry={entry}
+              picking={choose.isPending}
+              onPick={(itemId) => choose.mutate({ itemId }, { onSuccess: closeSearch })}
+              onClose={closeSearch}
+            />
+          ) : (
+            <div>
+              <Button
+                id={toggleId}
+                variant="ghost"
+                size="sm"
+                icon={MagnifyingGlassIcon}
+                onClick={() => setSearching(true)}
+              >
+                {text.findSong}
+              </Button>
+            </div>
+          )}
         </div>
       )}
       {choose.isError && (
@@ -1250,5 +1290,116 @@ function EntryRow({ importId, entry }: { importId: string; entry: PlaylistImport
         </Notice>
       )}
     </Row>
+  )
+}
+
+/**
+ * Searches an entry's song among the songs of the music folders and music addons, its artist and
+ * title first, and picks one found as its song. Escape closes it.
+ */
+function EntrySearch({
+  importId,
+  entry,
+  picking,
+  onPick,
+  onClose,
+}: {
+  importId: string
+  entry: PlaylistImportEntry
+  picking: boolean
+  onPick: (itemId: string) => void
+  onClose: () => void
+}) {
+  const { t } = useI18n()
+  const text = t.playlistImports
+  const [term, setTerm] = useState(() =>
+    [entry.artist, entry.title].filter((part) => part !== '').join(' '),
+  )
+  const [asked, setAsked] = useState(() => term.trim())
+  const songs = useQuery({
+    queryKey: queryKeys.playlistImportSongs(importId, entry.position, asked),
+    queryFn: ({ signal }) => searchPlaylistEntrySongs(importId, entry.position, asked, signal),
+    enabled: asked !== '',
+  })
+  const found: PlaylistCandidate[] = songs.data ?? []
+  const status = songs.isFetching
+    ? text.searchingSongs
+    : songs.data === undefined
+      ? ''
+      : found.length === 0
+        ? text.noSongFound
+        : text.songsFound(found.length)
+
+  return (
+    <div
+      role="group"
+      aria-label={text.findSongOf(entry.title)}
+      className="flex max-w-[44rem] flex-col gap-3 rounded-control bg-s2 p-3"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation()
+          onClose()
+        }
+      }}
+    >
+      <form
+        noValidate
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (term.trim() !== '') setAsked(term.trim())
+        }}
+      >
+        <Field label={text.searchSong} className="min-w-[12rem] flex-1">
+          <TextInput
+            type="search"
+            icon={MagnifyingGlassIcon}
+            value={term}
+            onValue={setTerm}
+            maxLength={200}
+            autoFocus
+          />
+        </Field>
+        <div className="flex gap-2">
+          <Button type="submit" loading={songs.isFetching} disabled={term.trim() === ''}>
+            {text.search}
+          </Button>
+          <Button variant="ghost" onClick={onClose}>
+            {t.common.cancel}
+          </Button>
+        </div>
+      </form>
+      <p role="status" className="text-small text-ink-3">
+        {status}
+      </p>
+      {songs.isError && <Notice tone="danger">{importError(t, songs.error)}</Notice>}
+      {found.length > 0 && (
+        <RowList variant="plain" compact>
+          {found.map((song) => {
+            const current = song.id === entry.itemId
+            return (
+              <Row
+                key={song.id}
+                title={song.title}
+                titleAside={current ? <StatusPill tone="ok">{text.currentSong}</StatusPill> : null}
+                meta={[songLine(song), song.local ? text.musicFolder : text.addon]
+                  .filter((part) => part !== '')
+                  .join(' · ')}
+                actions={
+                  <Button
+                    size="sm"
+                    disabled={picking || current}
+                    aria-label={text.pickSongNamed(song.title)}
+                    onClick={() => onPick(song.id)}
+                  >
+                    {text.pickSong}
+                  </Button>
+                }
+              />
+            )
+          })}
+        </RowList>
+      )}
+    </div>
   )
 }

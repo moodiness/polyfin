@@ -1207,7 +1207,7 @@ const account: typeof en = {
     syncFailed: 'La última sincronización falló',
     previewTitle: (name: string) => `Revisar ${name}`,
     previewHelp:
-      'Las canciones encontradas son seguras: el mismo ISRC, o el mismo título y artista y una duración con 3 segundos de diferencia como mucho. Las probables se acercan: revíselas, elija otra canción o déjelas fuera. Las canciones no encontradas quedan fuera de la playlist.',
+      'Las canciones encontradas son seguras: el mismo ISRC, o el mismo título y artista y una duración con 3 segundos de diferencia como mucho. Las probables se acercan: revíselas, elija otra canción o déjelas fuera. Las canciones no encontradas quedan fuera de la playlist, salvo que las encuentre con Buscar la canción.',
     filters: {
       all: 'Todas',
       matched: 'Encontradas',
@@ -1230,6 +1230,17 @@ const account: typeof en = {
     leaveOut: 'Dejar fuera',
     putBack: 'Volver a incluir',
     takeBack: 'Recuperar la canción encontrada',
+    findSong: 'Buscar la canción',
+    findSongOf: (title: string) => `Buscar la canción de ${title}`,
+    searchSong: 'Canción que buscar',
+    search: 'Buscar',
+    searchingSongs: 'Buscando en las carpetas de música y los addons de música…',
+    noSongFound: 'No se encontró ninguna canción. Pruebe con otras palabras.',
+    songsFound: (count: number) =>
+      count === 1 ? '1 canción encontrada' : `${count} canciones encontradas`,
+    currentSong: 'Elegida',
+    pickSong: 'Elegir',
+    pickSongNamed: (title: string) => `Elegir ${title}`,
     previous: 'Anterior',
     next: 'Siguiente',
     page: (from: number, to: number, total: number) => `${from} a ${to} de ${total}`,
