@@ -3477,7 +3477,10 @@ export type SourcePlaylist = {
   kind: 'own' | 'collaborative' | 'made_for' | 'liked'
 }
 
-/** A song an entry may be matched to; `local` when a music folder holds it. */
+/**
+ * A song an entry may be matched to; `local` when a music folder holds it. `searched` is a song
+ * the user found by searching and picked.
+ */
 export type PlaylistCandidate = {
   id: string
   title: string
@@ -3485,7 +3488,7 @@ export type PlaylistCandidate = {
   album?: string
   durationMs?: number
   local?: boolean
-  match: 'matched' | 'likely' | 'possible'
+  match: 'matched' | 'likely' | 'possible' | 'searched'
 }
 
 /** How an entry matched: null until it is matched. */
@@ -3609,8 +3612,8 @@ export const deletePlaylist = (id: string) =>
   request<void>('DELETE', `/account/playlists/${seg(id)}`)
 
 /**
- * Chooses an entry's song: another candidate (`itemId`), leaving it out, or neither to take back
- * the song it matched.
+ * Chooses an entry's song: another candidate or a song a search found (`itemId`), leaving it out,
+ * or neither to take back the song it matched.
  */
 export const choosePlaylistEntry = (
   id: string,
@@ -3622,6 +3625,25 @@ export const choosePlaylistEntry = (
     `${playlistImportsPath}/${seg(id)}/entries/${position}`,
     choice,
   )
+
+/**
+ * The songs a search finds for an entry, among those the import's user reaches in the music
+ * folders and music addons; picking one is a choice of `itemId`.
+ */
+export const searchPlaylistEntrySongs = async (
+  id: string,
+  position: number,
+  term: string,
+  signal?: AbortSignal,
+) =>
+  (
+    await request<{ songs: PlaylistCandidate[] }>(
+      'GET',
+      `${playlistImportsPath}/${seg(id)}/entries/${position}/songs?${new URLSearchParams({ q: term }).toString()}`,
+      undefined,
+      signal,
+    )
+  ).songs
 
 export const savePlaylistImport = (id: string, name: string, follow: PlaylistFollow) =>
   request<PlaylistImport>('POST', `${playlistImportsPath}/${seg(id)}/save`, { name, follow })
@@ -7979,6 +8001,9 @@ export const queryKeys = {
   tracking: ['account', 'tracking'] as const,
   ownPlaylistImports: ['account', 'playlist-imports'] as const,
   playlistImport: (id: string) => ['account', 'playlist-imports', id] as const,
+  /** Apart from the imports': a choice made, which refreshes them, keeps the songs found. */
+  playlistImportSongs: (id: string, position: number, term: string) =>
+    ['account', 'playlist-import-songs', id, position, term] as const,
   users: ['users'] as const,
   /** Prefix of every group query: invalidating it refreshes the list and each group. */
   groups: ['groups'] as const,
