@@ -44,6 +44,7 @@ const sources: typeof en = {
     active: 'Active',
     off: 'Désactivée',
     failed: 'Échec du téléchargement',
+    refused: 'Refuse des requêtes',
     channelsShown: (count: string) => `${count} chaînes affichées`,
     notDownloaded: 'Pas encore téléchargée',
     moreActions: (name: string) => `Plus d’actions pour ${name}`,
@@ -746,6 +747,30 @@ const sources: typeof en = {
     looserUnlinkLabel: (unit: string) => `Dissocier ${unit} de son titre`,
     looserUnlinked: (unit: string) =>
       `${unit} a été dissocié\u202f: il n’est plus associé que d’après son nom et son année exacts.`,
+  },
+  addonRefusals: {
+    title: 'Cet addon refuse certaines requêtes de Polyfin',
+    healthLead: 'Refusées à la dernière demande\u202f:',
+    requests: {
+      manifest: 'Son manifeste',
+      search: 'Recherches',
+      catalog: 'Pages de catalogue',
+      meta: 'Descriptions',
+      stream: 'Flux',
+      subtitles: 'Sous-titres',
+      album: 'Pages d’album',
+      artist: 'Pages d’artiste',
+      playlist: 'Pages de playlist',
+      other: 'Autres requêtes',
+    },
+    answer: (status: number, reason: string) =>
+      reason === '' ? `HTTP ${status}` : `HTTP ${status} (${reason})`,
+    cause:
+      'L’addon, ou le site derrière lui, les refuse. Certains addons ne servent que leur propre appli, ou celle pour laquelle ils ont été faits, et refusent toutes les autres.',
+    fix: 'Vérifiez que la même adresse fonctionne dans l’appli de l’addon, sur le même réseau que Polyfin, ou demandez à l’auteur de l’addon. Polyfin ne se fait pas passer pour une autre appli.',
+    meanwhile:
+      'Les applis reçoivent ce que répondent les autres addons. Un type de requête quitte cette liste à la prochaine réponse de l’addon à ce type.',
+    docs: 'Pourquoi un addon refuse Polyfin',
   },
   mySources: {
     lede: 'Ajoutez vos propres sources Stremio, Eclipse et IPTV et choisissez quels catalogues apparaissent comme bibliothèques dans vos applications Jellyfin.',

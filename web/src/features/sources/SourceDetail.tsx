@@ -1,4 +1,5 @@
 import {
+  ArrowSquareOutIcon,
   ArrowsClockwiseIcon,
   DotsThreeIcon,
   GearIcon,
@@ -22,6 +23,7 @@ import {
   type LibraryChanges,
   type Scope,
 } from '@/api'
+import { docsUrl } from '@/app/Brand'
 import { useSessionUser } from '@/app/session'
 import { settingsPath } from '@/app/navigation'
 import { IptvSource } from '@/features/iptv/IptvSource'
@@ -70,7 +72,7 @@ import {
   useSourceToggle,
   type Entry,
 } from './model'
-import { Fact, Facts, Group, SourceMark, SourceStatus } from './parts'
+import { Fact, Facts, Group, RefusalList, SourceMark, SourceStatus } from './parts'
 import { SourceUsedBy } from './UsedBy'
 
 /** Who owns a source of the list: nothing for the server's, else the owner's initial and name. */
@@ -379,6 +381,29 @@ export function SourceDetail({
     ) : (
       folder !== null && <FolderAlert folder={folder} actions={fixes} className="mt-6" />
     )
+  // An addon that refused some of Polyfin's requests when last asked says which, and why it may.
+  const refused = addon.enabled && addon.refusals.length > 0 && (
+    <AlertTile
+      tone="warn"
+      title={t.addonRefusals.title}
+      cause={t.addonRefusals.cause}
+      fix={t.addonRefusals.fix}
+      meanwhile={t.addonRefusals.meanwhile}
+      actions={
+        <ExternalButtonLink
+          href={`${docsUrl}/addons#when-an-addon-refuses-polyfin`}
+          target="_blank"
+          rel="noopener noreferrer"
+          iconEnd={ArrowSquareOutIcon}
+        >
+          {t.addonRefusals.docs}
+        </ExternalButtonLink>
+      }
+      className="mt-6"
+    >
+      <RefusalList refusals={addon.refusals} />
+    </AlertTile>
+  )
 
   return (
     <article aria-labelledby={`source-${addon.id}`} className="min-w-0">
@@ -403,6 +428,7 @@ export function SourceDetail({
       </header>
       {failure}
       {alert}
+      {refused}
 
       {iptv && scope !== null ? (
         <IptvSource scope={scope} addon={addon} section={section} forWhom={forWhom} />

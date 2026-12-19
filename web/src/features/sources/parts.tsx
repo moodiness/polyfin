@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
-import type { Addon } from '@/api'
+import type { Addon, AddonRefusal } from '@/api'
 import { useI18n } from '@/i18n'
-import { cx, IconTile, Panel, StatusPill } from '@/ui'
+import { cx, IconTile, Panel, RelativeTime, StatusPill } from '@/ui'
 import { folderFailure, kindIcon } from './model'
 
 type LogoState = 'loading' | 'loaded' | 'failed'
@@ -85,9 +85,10 @@ export function SourceMark({ addon }: { addon: Addon }) {
 }
 
 /**
- * Whether a source works: on, off, its last IPTV download failed, or its local folder cannot be
- * read, as when its SFTP server offers another host key, or is being scanned. Always an icon and a
- * word. `quiet` says nothing while it works or is off, beside a switch that says it already.
+ * Whether a source works: on, off, its last IPTV download failed, its local folder cannot be read,
+ * as when its SFTP server offers another host key, or is being scanned, or its addon refused some
+ * of Polyfin's requests when last asked for them. Always an icon and a word. `quiet` says nothing
+ * while it works or is off, beside a switch that says it already.
  */
 export function SourceStatus({
   addon,
@@ -123,11 +124,38 @@ export function SourceStatus({
         {t.localFolders.scanning}
       </StatusPill>
     )
+  if (addon.refusals.length > 0)
+    return (
+      <StatusPill tone="warn" className={className}>
+        {t.sources.refused}
+      </StatusPill>
+    )
   if (quiet) return null
   return (
     <StatusPill tone="ok" className={className}>
       {t.sources.active}
     </StatusPill>
+  )
+}
+
+/**
+ * The kinds of requests an addon refused when last asked for them, one line each: the kind, what
+ * it answered, with its reason, and when.
+ */
+export function RefusalList({ refusals }: { refusals: AddonRefusal[] }) {
+  const { t } = useI18n()
+  const text = t.addonRefusals
+  return (
+    <ul className="space-y-0.5">
+      {refusals.map((refusal) => (
+        <li key={refusal.request} className="break-words">
+          <span className="font-medium text-ink">{text.requests[refusal.request]}</span>
+          {t.common.colon} {text.answer(refusal.status, refusal.reason)}
+          {' · '}
+          <RelativeTime iso={refusal.at} />
+        </li>
+      ))}
+    </ul>
   )
 }
 
