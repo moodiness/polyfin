@@ -436,7 +436,7 @@ Other local songs have LRCLIB's.
 
 ### How Polyfin asks LRCLIB
 
-Polyfin looks a song up when it starts playing, when its details open, or when an app asks for its lyrics. It never looks up a whole album or list at once: listings only show what is already known.
+Polyfin looks a song up when an app prepares its play or starts playing it, when its details open, or when an app asks for its lyrics. It never looks up a whole album or list at once: listings only show what is already known.
 
 - **What it sends:** the song's artist, title, album and length, and nothing else. Its requests name Polyfin, its version and its repository, as LRCLIB asks.
 - **Albums:** LRCLIB finds a song on an album only under the album's exact name, and addons name albums their own way: a compilation, a single, or a video's views. A song LRCLIB does not know on its album is asked about again without it, by its artist, title and length.
@@ -447,6 +447,8 @@ Polyfin looks a song up when it starts playing, when its details open, or when a
 - **Pace:** at most 4 requests go to LRCLIB at a time.
 
 Apps show their lyrics button once a song's lyrics are known. The web player takes it from the list the song was played from. A song looked up as it plays for the first time shows the button the next time it is played from a list, or at once on its own page.
+
+Some music apps ask for a song's lyrics only when the song's playback information lists them, as Jellyfin lists a song's lyrics file. Polyfin lists a song's lyrics there once they are known. A song is looked up while its addon is asked for its stream: when LRCLIB answers first, the song shows its lyrics from its first play, otherwise from its next one. Playback never waits for LRCLIB.
 
 ### Choosing lyrics
 

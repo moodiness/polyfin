@@ -16,6 +16,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/lyrics"
+	"github.com/moodiness/polyfin/internal/playback"
 )
 
 // The music of Eclipse addons reaches Jellyfin apps as Jellyfin's music
@@ -682,9 +683,31 @@ func lyricsTrack(item library.Item) (lyrics.Track, bool) {
 	return track, true
 }
 
+// withLyricStream adds to a song's streams the stream of type Lyric that
+// Jellyfin lists, after the audio, for a song with lyrics: some apps ask
+// for a song's lyrics only when its media source lists one. It names no
+// file, as Polyfin keeps lyrics in its database: apps read them from
+// /Audio/{id}/Lyrics.
+func withLyricStream(streams []playback.MediaStream) []playback.MediaStream {
+	index := 0
+	for _, s := range streams {
+		index = max(index, s.Index+1)
+	}
+	return append(slices.Clip(streams), playback.MediaStream{Type: "Lyric", Index: index,
+		VideoRange: "Unknown", VideoRangeType: "Unknown", AudioSpatialFormat: "None"})
+}
+
+// knownLyrics reports whether a song's lyrics are known, as HasLyrics
+// tells: its own in a local music folder, or those LRCLIB gave or an
+// administrator chose or uploaded. LRCLIB is not asked.
+func (h *Handler) knownLyrics(ctx context.Context, item library.Item) bool {
+	return item.Kind == library.KindTrack && (item.Lyrics || h.Lyrics.Known(ctx, []accounts.ID{item.ID})[item.ID])
+}
+
 // lookUpLyrics asks LRCLIB about a track played, in the background, so
-// that its lyrics are known when an app asks for them; never about a
-// track with lyrics of its own.
+// that its lyrics are known when an app asks for them, or by the time its
+// PlaybackInfo is answered (see audioPlaybackInfo); never about a track
+// with lyrics of its own.
 func (h *Handler) lookUpLyrics(item library.Item) {
 	if track, ok := lyricsTrack(item); ok && !item.Lyrics {
 		h.Lyrics.LookUp(track)
