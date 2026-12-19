@@ -425,7 +425,7 @@ func (h *Handler) subsonicStream(c *subsonicCall, download bool) {
 		return
 	}
 	version := versions[0]
-	described, err := h.describeAudio(ctx, version, true)
+	described, err := h.describeAudio(ctx, version, sentAudio)
 	if err != nil {
 		c.fail(ssGeneric, "The song cannot be read now")
 		return

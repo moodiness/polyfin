@@ -74,26 +74,49 @@ type describedAudio struct {
 	analysis media.Analysis
 }
 
+// audioUse is what a track's stream is described for (see describeAudio).
+type audioUse int
+
+const (
+	// listedAudio describes it for listings and details: as known, never
+	// analyzed for its length.
+	listedAudio audioUse = iota
+	// answeredAudio describes it for a play whose answer tells the track's
+	// length, as PlaybackInfo's does, and for the next track prepared
+	// ahead.
+	answeredAudio
+	// sentAudio describes it for a play whose answer is the track's bytes,
+	// which do not tell its length, as /Audio/{id}/universal's and
+	// Subsonic's stream's are.
+	sentAudio
+)
+
 // describeAudio describes a track's stream from its addon's routing
 // fields when they give its codec and container, the format they name
 // included (see library.AudioSource), and analyzes it as an audio file
-// otherwise. For a play (played), a track whose addon gives no length is
-// analyzed too, as players show a track's length (see analyzeForLength):
-// its stream then plays as analyzed, or as its addon describes it when the
-// analysis fails or takes longer. The length an analysis finds is kept on
-// the track for a play (see keepLength).
-func (h *Handler) describeAudio(ctx context.Context, version library.Version, played bool) (describedAudio, error) {
+// otherwise. For a play, a track whose addon gives no length is analyzed
+// too, as players show a track's length (see analyzeForLength): a play
+// that answers the length waits for it h.lengthWait at most, and its
+// stream then plays as analyzed, or as its addon describes it when the
+// analysis fails or takes longer; a play of the bytes does not wait for
+// it, as the bytes start as soon without it. The length an analysis finds
+// is kept on the track for a play (see keepLength).
+func (h *Handler) describeAudio(ctx context.Context, version library.Version, use audioUse) (describedAudio, error) {
 	if analysis, ok := h.Playback.Analyzed(ctx, version.ID); ok {
-		if played {
+		if use != listedAudio {
 			h.keepLength(ctx, version, analysis)
 		}
 		return analyzedAudio(analysis), nil
 	}
 	if described, ok := addonAudio(version); ok {
-		if !played || version.Runtime > 0 {
+		if use == listedAudio || version.Runtime > 0 {
 			return described, nil
 		}
-		if analysis, ok := h.analyzeForLength(ctx, version); ok {
+		wait := h.lengthWait
+		if use == sentAudio {
+			wait = 0
+		}
+		if analysis, ok := h.analyzeForLength(ctx, version, wait); ok {
 			return analyzedAudio(analysis), nil
 		}
 		return described, nil
@@ -102,23 +125,24 @@ func (h *Handler) describeAudio(ctx context.Context, version library.Version, pl
 	if err != nil {
 		return describedAudio{}, err
 	}
-	if played {
+	if use != listedAudio {
 		h.keepLength(ctx, version, analysis)
 	}
 	return analyzedAudio(analysis), nil
 }
 
-// lengthWait is how long a play waits for the analysis of a track whose
-// addon gives no length: a track's analysis usually takes a second or
-// two, and a slow host's much longer, which the play does not wait for.
+// lengthWait is how long a play that answers a track's length waits for
+// the analysis of a track whose addon gives none: a track's analysis
+// usually takes a second or two, and a slow host's much longer, which the
+// play does not wait for.
 const lengthWait = 3 * time.Second
 
 // analyzeForLength analyzes, for a play, the stream of a track whose addon
 // gives no length, for the length players show. The play waits for it
-// h.lengthWait at most: an analysis that takes longer goes on, and keeps
-// the length it finds for the track's next plays and listings; one that
-// fails leaves the track as its addon describes it.
-func (h *Handler) analyzeForLength(ctx context.Context, version library.Version) (media.Analysis, bool) {
+// wait at most, not at all for a wait of 0: an analysis that takes longer
+// goes on, and keeps the length it finds for the track's next plays and
+// listings; one that fails leaves the track as its addon describes it.
+func (h *Handler) analyzeForLength(ctx context.Context, version library.Version, wait time.Duration) (media.Analysis, bool) {
 	type result struct {
 		analysis media.Analysis
 		ok       bool
@@ -138,7 +162,10 @@ func (h *Handler) analyzeForLength(ctx context.Context, version library.Version)
 		h.keepLength(ctx, version, analysis)
 		r = result{analysis: analysis, ok: true}
 	}()
-	timer := time.NewTimer(h.lengthWait)
+	if wait <= 0 {
+		return media.Analysis{}, false
+	}
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case r := <-done:
@@ -302,7 +329,7 @@ func (h *Handler) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, user
 		h.browseError(w, r, err)
 		return
 	}
-	d, err := h.describeAudio(r.Context(), version, true)
+	d, err := h.describeAudio(r.Context(), version, answeredAudio)
 	if err != nil {
 		h.Logger.Info("A track could not be analyzed", "addon", version.AddonLog, "error", err)
 		h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedNoStream)
@@ -757,7 +784,7 @@ func (h *Handler) universalAudio(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d, err := h.describeAudio(r.Context(), req.version, true)
+	d, err := h.describeAudio(r.Context(), req.version, sentAudio)
 	if err != nil {
 		h.Logger.Info("A track could not be analyzed", "addon", req.version.AddonLog, "error", err)
 		processingError(w, http.StatusInternalServerError)
@@ -853,7 +880,7 @@ func (h *Handler) addAudioSources(r *http.Request, user accounts.User, dto *Base
 	streams := []playback.MediaStream{}
 	if len(versions) > 0 {
 		version := versions[0]
-		d, err := h.describeAudio(r.Context(), version, false)
+		d, err := h.describeAudio(r.Context(), version, listedAudio)
 		if err == nil || !detail {
 			if err != nil {
 				d = describedAudio{analysis: media.Analysis{Duration: version.Runtime}}
@@ -951,7 +978,7 @@ func (h *Handler) prepareNextTrack(user accounts.User, item library.Item, state 
 			h.Logger.Debug("The next track could not be resolved ahead of playback", "error", err)
 			return false
 		}
-		if _, err := h.describeAudio(ctx, versions[0], true); err != nil {
+		if _, err := h.describeAudio(ctx, versions[0], answeredAudio); err != nil {
 			h.Logger.Debug("The next track could not be analyzed ahead of playback", "addon", versions[0].AddonLog, "error", err)
 			return false
 		}

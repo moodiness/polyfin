@@ -336,9 +336,9 @@ type Handler struct {
 	// subsonicReport, which tests shorten (see subsonicmedia.go).
 	subsonic       *subsonicPlays
 	subsonicReport time.Duration
-	// lengthWait is how long a play waits for the analysis of a track
-	// whose addon gives no length, which tests lengthen (see
-	// analyzeForLength).
+	// lengthWait is how long a play that answers a track's length waits
+	// for the analysis of a track whose addon gives none, which tests
+	// lengthen (see describeAudio).
 	lengthWait time.Duration
 	// subsonicLists are each user's places for the music lists their
 	// Subsonic apps read (see subsonicListsAtOnce).
