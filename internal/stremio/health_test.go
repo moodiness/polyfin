@@ -448,6 +448,7 @@ func TestARefusalTellsTheAddonsReason(t *testing.T) {
 		"other":   {http.StatusForbidden, "application/json", `{"metas":[]}`},
 		"empty":   {http.StatusForbidden, "", ""},
 		"missing": {http.StatusNotFound, "application/json", `{"error":"No such track"}`},
+		"notice":  {http.StatusUnauthorized, "application/json", `{"notice":{"level":"error","title":"Sign in","message":"Open the addon's app to sign in."}}`},
 	}
 	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a := answers[r.URL.Query().Get("case")]
@@ -468,11 +469,91 @@ func TestARefusalTellsTheAddonsReason(t *testing.T) {
 		"other":   "addon refused the request: HTTP 403",
 		"empty":   "addon refused the request: HTTP 403",
 		"missing": "not found by the addon: HTTP 404",
+		"notice":  "addon refused the request: HTTP 401 (Sign in: Open the addon's app to sign in.)",
 	} {
 		_, err := client.Fetch(t.Context(), manifest, addon.URL+"/secret-config/search?case="+name, false)
 		if err == nil || err.Error() != want || !errors.Is(err, ErrUnreachable) && name != "missing" {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// Health keeps the last refusal of each kind of request, the latest
+// first, with its status and reason, until a request of that kind gets
+// an answer: the manifest answered, as a check asks for it, leaves the
+// searches refused, and a server error leaves the refusal it follows.
+func TestHealthKeepsTheLastRefusalOfEachKindOfRequest(t *testing.T) {
+	t.Parallel()
+	var search, stream atomic.Int32
+	search.Store(http.StatusForbidden)
+	stream.Store(http.StatusUnauthorized)
+	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(path, "/manifest.json"):
+			_, _ = w.Write([]byte(`{"id":"test.songs","name":"Songs","version":"1.0.0","resources":["search","stream"],"types":["track"]}`))
+		case strings.Contains(path, "/search"):
+			w.WriteHeader(int(search.Load()))
+			_, _ = w.Write([]byte(`{"error":"Unavailable"}`))
+		case strings.Contains(path, "/stream/"):
+			w.WriteHeader(int(stream.Load()))
+			_, _ = w.Write([]byte(`{"error":"another_app_auth"}`))
+		default:
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer addon.Close()
+	manifest := addon.URL + "/secret-config/manifest.json"
+	base := addon.URL + "/secret-config"
+	client := NewClient("test")
+	refusals := func() []Refusal {
+		health, _ := client.Health(manifest, false)
+		return health.Refusals
+	}
+
+	if _, err := client.Fetch(t.Context(), manifest, base+"/search?q=a", false); StatusOf(err) != http.StatusForbidden {
+		t.Fatalf("search: %v", err)
+	}
+	if _, err := client.Manifest(ByHand(t.Context()), manifest, false); err != nil {
+		t.Fatal(err)
+	}
+	got := refusals()
+	if len(got) != 1 || got[0].Request != "search" || got[0].Status != http.StatusForbidden || got[0].Reason != "Unavailable" || got[0].At.IsZero() {
+		t.Fatalf("after a refused search and a manifest answered: %+v", got)
+	}
+	if health, _ := client.Health(manifest, false); health.Failure != "" {
+		t.Errorf("the manifest answered leaves the failure %q", health.Failure)
+	}
+
+	if _, err := client.Fetch(t.Context(), manifest, base+"/stream/t1", false); StatusOf(err) != http.StatusUnauthorized {
+		t.Fatalf("stream: %v", err)
+	}
+	got = refusals()
+	if len(got) != 2 || got[0].Request != "stream" || got[0].Reason != "another_app_auth" || got[1].Request != "search" || got[0].At.Before(got[1].At) {
+		t.Fatalf("after a refused stream: %+v", got)
+	}
+	// A Stremio catalog's search is a search, the latest refusal of it.
+	if _, err := client.Catalog(t.Context(), manifest, "movie", "top", []ExtraValue{{Name: "search", Value: "a b"}}, false); StatusOf(err) != http.StatusForbidden {
+		t.Fatalf("catalog search: %v", err)
+	}
+	if got = refusals(); len(got) != 2 || got[0].Request != "search" || got[1].Request != "stream" {
+		t.Fatalf("after a refused catalog search: %+v", got)
+	}
+
+	// A server error is no answer to the stream: its refusal stays.
+	stream.Store(http.StatusBadGateway)
+	_, _ = client.Fetch(t.Context(), manifest, base+"/stream/t1", false)
+	// Not found is an answer to the search: its refusal goes.
+	search.Store(http.StatusNotFound)
+	_, _ = client.Fetch(t.Context(), manifest, base+"/search?q=a", false)
+	if got = refusals(); len(got) != 1 || got[0].Request != "stream" || got[0].Status != http.StatusUnauthorized {
+		t.Fatalf("after a server error to the stream and a search not found: %+v", got)
+	}
+	stream.Store(http.StatusOK)
+	_, _ = client.Fetch(t.Context(), manifest, base+"/stream/t1", false)
+	if got = refusals(); len(got) != 0 {
+		t.Errorf("after a stream answered: %+v", got)
 	}
 }
 

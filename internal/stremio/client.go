@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -308,7 +309,7 @@ func (c *Client) get(ctx context.Context, manifestURL, target string, confined b
 	response, err := send(client, request)
 	if err != nil {
 		if !offNetwork(ctx, err) {
-			c.health.record(ctx, manifestURL, target, confined, started, failureOf(ctx, err))
+			c.health.record(ctx, manifestURL, target, confined, started, failureOf(ctx, err), nil)
 		}
 		return nil, limitEnded(parent, ctx, timeout, err)
 	}
@@ -322,23 +323,25 @@ func (c *Client) get(ctx context.Context, manifestURL, target string, confined b
 		if waits {
 			failure = FailureRateLimited
 		}
-		c.health.record(ctx, manifestURL, target, confined, started, failure)
 		answer := answered{status: httpStatus(response.StatusCode), wait: wait, waits: waits}
+		var refusal *answered
 		if answer.refused() {
 			answer.reason = refusalReason(response)
+			refusal = &answer
 		}
+		c.health.record(ctx, manifestURL, target, confined, started, failure, refusal)
 		return nil, answer
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
-		c.health.record(ctx, manifestURL, target, confined, started, failureOf(ctx, err))
+		c.health.record(ctx, manifestURL, target, confined, started, failureOf(ctx, err), nil)
 		return nil, limitEnded(parent, ctx, timeout, fmt.Errorf("%w: %w", ErrUnreachable, err))
 	}
 	if len(body) > maxResponseBytes {
-		c.health.record(ctx, manifestURL, target, confined, started, FailureInvalidResponse)
+		c.health.record(ctx, manifestURL, target, confined, started, FailureInvalidResponse, nil)
 		return nil, fmt.Errorf("%w: %w", ErrInvalidResponse, ErrTooLarge)
 	}
-	c.health.record(ctx, manifestURL, target, confined, started, "")
+	c.health.record(ctx, manifestURL, target, confined, started, "", nil)
 	return body, nil
 }
 
@@ -424,8 +427,9 @@ var (
 )
 
 // refusalReason is the reason the body of a refusal gives: the "error" or
-// "message" of a JSON answer, or a short text, on one line, cut to
-// maxReasonLength, with what looks like an address, a token or a key
+// "message" of a JSON answer, else the title and message of the notice
+// an Eclipse addon may put in any answer, or a short text; on one line,
+// cut to maxReasonLength, with what looks like an address, a token or a key
 // redacted, as the reason may repeat the request. It is empty when the
 // body gives none.
 func refusalReason(response *http.Response) string {
@@ -437,6 +441,7 @@ func refusalReason(response *http.Response) string {
 	var fields struct {
 		Error   json.RawMessage `json:"error"`
 		Message json.RawMessage `json:"message"`
+		Notice  json.RawMessage `json:"notice"`
 	}
 	if json.Valid(body) {
 		if json.Unmarshal(body, &fields) != nil {
@@ -446,11 +451,17 @@ func refusalReason(response *http.Response) string {
 		var nested struct {
 			Message string `json:"message"`
 		}
+		var notice struct {
+			Title   string `json:"title"`
+			Message string `json:"message"`
+		}
 		switch {
 		case json.Unmarshal(fields.Error, &reason) == nil && strings.TrimSpace(reason) != "":
 		case json.Unmarshal(fields.Error, &nested) == nil && strings.TrimSpace(nested.Message) != "":
 			reason = nested.Message
-		case json.Unmarshal(fields.Message, &reason) == nil:
+		case json.Unmarshal(fields.Message, &reason) == nil && strings.TrimSpace(reason) != "":
+		case json.Unmarshal(fields.Notice, &notice) == nil:
+			reason = strings.Join(slices.DeleteFunc([]string{notice.Title, notice.Message}, func(s string) bool { return strings.TrimSpace(s) == "" }), ": ")
 		}
 	} else {
 		// A page, or a body too long to be a reason, says nothing short.

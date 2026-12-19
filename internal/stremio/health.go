@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +84,22 @@ type Health struct {
 	// Notices are the notices its answers carried within noticeLife, the
 	// latest first, noticesKept at most.
 	Notices []Notice
+	// Refusals are the kinds of requests whose last answer was a refusal
+	// (see answered.refused), the last refusal of each, the latest first.
+	// A kind leaves at the next answer to one of its requests, even "not
+	// found": a manifest answered leaves refused searches as they were.
+	Refusals []Refusal
+}
+
+// Refusal is an addon's last refusal of a kind of request (see
+// Health.Refusals): Request names the kind (see requestOf), Status is
+// the HTTP status, Reason the reason the addon gave, empty when none (see
+// refusalReason), and At when it answered.
+type Refusal struct {
+	Request string
+	Status  int
+	Reason  string
+	At      time.Time
 }
 
 // healthRecords keeps the record of each addon, by healthKey: the address
@@ -105,24 +123,29 @@ type healthKey struct {
 }
 
 // addonRecord is what is kept of an addon's requests: its Health but for
-// Traffic and Notices, which traffic and notices keep. traffic is counted
-// without healthRecords.mu (see traffic.count).
+// Traffic, Notices and Refusals, which traffic, notices and refusals keep,
+// the last by the kind of request. traffic is counted without
+// healthRecords.mu (see traffic.count).
 type addonRecord struct {
-	health  Health
-	traffic traffic
-	notices []Notice
+	health   Health
+	traffic  traffic
+	notices  []Notice
+	refusals map[string]Refusal
 }
 
 // record accounts for a request for target to the addon manifestURL
 // installs, confined to public addresses or not, started at started, which
 // failed with the code failure, or succeeded when it is empty, and counts
-// it in the metrics. A request the caller gave up on tells nothing of the
+// it in the metrics. refusal is the addon's answer when it refused the
+// request, nil otherwise: it is kept as the last refusal of its kind of
+// request, which the next success of that kind forgets (see
+// Health.Refusals). A request the caller gave up on tells nothing of the
 // addon. Nor does a refusal for its rate of background work's request, a
 // follow-up's included: it paces that work (see library's pacing), the
 // addon answering all the same. It is counted, as a failure of its origin,
 // and leaves the addon's Failure, its run and the time of its last
 // failure, which tells the run's, as they were.
-func (h *healthRecords) record(ctx context.Context, manifestURL, target string, confined bool, started time.Time, failure string) {
+func (h *healthRecords) record(ctx context.Context, manifestURL, target string, confined bool, started time.Time, failure string, refusal *answered) {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
@@ -163,6 +186,15 @@ func (h *healthRecords) record(ctx context.Context, manifestURL, target string, 
 		health.LastSuccess = now
 		health.ResponseTime = took
 	}
+	switch request := requestOf(manifestURL, target); {
+	case refusal != nil:
+		if record.refusals == nil {
+			record.refusals = map[string]Refusal{}
+		}
+		record.refusals[request] = Refusal{Request: request, Status: int(refusal.status), Reason: refusal.reason, At: now}
+	case failure == "":
+		delete(record.refusals, request)
+	}
 	h.mu.Unlock()
 	record.traffic.count(now, originOf(ctx), failure != "")
 }
@@ -200,6 +232,36 @@ func resourceOf(manifestURL, target string) string {
 	return "other"
 }
 
+// requestOf names the kind of request target is to the addon manifestURL
+// installs, as Health tells its refusals: manifest; search, an Eclipse
+// addon's or a Stremio catalog's with a search; catalog, a page of one
+// otherwise; meta, stream and subtitles; album, artist and playlist, an
+// Eclipse addon's pages; or other.
+func requestOf(manifestURL, target string) string {
+	if target == manifestURL {
+		return "manifest"
+	}
+	base, _ := SplitManifestURL(manifestURL)
+	rest, ok := strings.CutPrefix(target, base+"/")
+	if !ok {
+		return "other"
+	}
+	rest, _, _ = strings.Cut(rest, "?")
+	parts := strings.Split(rest, "/")
+	switch parts[0] {
+	case "catalog":
+		// A Stremio catalog's extra, after its type and identifier, holds
+		// the search.
+		if len(parts) == 4 && strings.Contains(parts[3], "search=") {
+			return "search"
+		}
+		return "catalog"
+	case "search", "meta", "stream", "subtitles", "album", "artist", "playlist":
+		return parts[0]
+	}
+	return "other"
+}
+
 // forgetOldest drops the addon asked least recently; h.mu is held.
 func (h *healthRecords) forgetOldest() {
 	var oldest healthKey
@@ -231,6 +293,9 @@ func (c *Client) Health(manifestURL string, confined bool) (Health, bool) {
 	now := time.Now()
 	result := record.health
 	result.Traffic, result.Notices = record.traffic.totals(now), recent(record.notices, now)
+	result.Refusals = slices.SortedFunc(maps.Values(record.refusals), func(a, b Refusal) int {
+		return cmp.Or(b.At.Compare(a.At), strings.Compare(a.Request, b.Request))
+	})
 	if until := c.health.waits[HostOf(manifestURL)]; now.Before(until) {
 		result.CatalogsWaitUntil = until
 	}
