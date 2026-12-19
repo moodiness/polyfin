@@ -32,7 +32,8 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 // route does, under the same permissions, but to be read rather than
 // saved, without a file name. Jellyfin serves any signed-in user the file
 // on its disk; Polyfin's files are the addons' streams, which the download
-// permissions guard.
+// permissions guard, but for audio, which plays from it (see
+// serveAudioFile).
 func (h *Handler) itemFile(w http.ResponseWriter, r *http.Request) {
 	h.serveFile(w, r, false)
 }
@@ -54,9 +55,11 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, attachment b
 	// The connection a counted file holds is the user's (see
 	// playback.Service.Hold).
 	r = r.WithContext(playback.ForUser(r.Context(), user.ID))
-	// Like Jellyfin's download policy, refused before anything is looked
-	// up, whatever the credentials.
-	if !h.Accounts.MayDownload(user) {
+	// Like Jellyfin's download policy, a download is refused before
+	// anything is looked up, whatever the credentials. A file to read is
+	// refused once it is known to be no audio (see serveAudioFile).
+	mayDownload := h.Accounts.MayDownload(user)
+	if !mayDownload && attachment {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
@@ -73,6 +76,10 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, attachment b
 		// A finished recording is a file of Polyfin's own, served as it
 		// is, under the same permissions.
 		if recording, ok := h.recordingTitle(r.Context(), user, opened); ok {
+			if !mayDownload {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
 			h.serveRecordingFile(w, r, user, recording, attachment)
 			return
 		}
@@ -89,6 +96,14 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, attachment b
 	// for streams of it.
 	if !hasSources(item.Kind) {
 		processingError(w, http.StatusBadRequest)
+		return
+	}
+	if !attachment && audioItem(item.Kind) {
+		h.serveAudioFile(w, r, user, grant, item)
+		return
+	}
+	if !mayDownload {
+		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 	wanted := opened
@@ -139,6 +154,30 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, attachment b
 	if err := h.Playback.Serve(w, r, version, delivery); err != nil && r.Context().Err() == nil {
 		h.Logger.Warn("A download could not be served", "addon", version.AddonLog, "error", err)
 	}
+}
+
+// serveAudioFile answers /Items/{itemId}/File for a track, an audiobook or
+// a theme song as /Audio/{itemId}/stream?static=true answers it (see
+// audioOf and serveTrack): to every user who may play it, under the limit
+// of playbacks at once, whatever their download permission. Music apps
+// that play without conversion read a song from it, which Jellyfin serves
+// any signed-in user, and the stream route already serves the same bytes
+// to every user who plays. A stream that is an HLS playlist or a DASH
+// manifest is not one file, and is refused as its download is.
+func (h *Handler) serveAudioFile(w http.ResponseWriter, r *http.Request, user accounts.User, grant playback.Grant, item library.Item) {
+	if !h.admitPlay(w, r, user, grant.Device) {
+		return
+	}
+	version, _, err := h.namedVersion(r, user, item)
+	if errors.Is(err, library.ErrNotFound) || err == nil && version.ID == (accounts.ID{}) {
+		version, err = h.version(r.Context(), user, item, item.ID)
+	}
+	if err != nil || version.Audio != nil && (version.Audio.Manifest == "hls" || version.Audio.Manifest == "dash") {
+		processingError(w, http.StatusBadRequest)
+		return
+	}
+	h.choseVersion(grant.Device, item.ID, version.ID)
+	h.serveTrack(w, r, audioRequest{user: user, grant: grant, item: item, version: version}, h.audioFileContainer(r.Context(), item, version))
 }
 
 // firstWorkingVersion is the version a title's own identifier stands for:
