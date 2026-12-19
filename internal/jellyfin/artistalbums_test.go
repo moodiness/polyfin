@@ -42,7 +42,8 @@ func soloistAddon(t *testing.T) string {
 }
 
 // An artist whose page lists no albums shows those its top tracks name,
-// each once, in Jellyfin apps; each opens through the addon's album page.
+// each once, in Jellyfin apps, and their details count them, which the web
+// player shows their albums by; each opens through the addon's album page.
 func TestAnArtistWithoutAlbumsShowsThoseItsTopTracksName(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t, 10)
@@ -64,6 +65,11 @@ func TestAnArtistWithoutAlbumsShowsThoseItsTopTracksName(t *testing.T) {
 	}
 	if want := []string{"First Album:MusicAlbum", "Second Album:MusicAlbum"}; !slices.Equal(names, want) {
 		t.Fatalf("the artist's albums: %v, want %v", names, want)
+	}
+	var details BaseItemDto
+	s.get(t, "/Items/"+artists.Items[0].Id, token, &details)
+	if albums, children := countOf(details.AlbumCount), countOf(details.ChildCount); albums != 2 || children != 2 {
+		t.Errorf("the artist's details count %d albums, %d children, want 2", albums, children)
 	}
 	var tracks QueryResult
 	s.get(t, "/Items?ParentId="+albums.Items[0].Id, token, &tracks)

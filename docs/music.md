@@ -43,7 +43,12 @@ A row lists its own items. When an app asks for another kind, the library derive
 - the albums and artists its songs name;
 - or the songs of its albums, playlists or artists, reading at most 50 of their pages, 8 at a time.
 
-An album or artist that a song only names is found again through the addon's search when opened. So addons without catalogs still serve search, and album, artist and playlist pages. An artist whose page at the addon lists no albums shows the albums its top songs name.
+An album or artist that a song only names is found again through the addon's search when opened. So addons without catalogs still serve search, and album, artist and playlist pages.
+
+- **Artists found by name:** an artist a song or an album names opens the page of the first artist of that name the addon's search finds whose page the addon gives, among the first three of that name. Polyfin keeps which one. Addons also find accounts or channels named after an artist, whose page they can't give: those are passed over.
+- **Pages that stop working:** when the addon no longer gives the page of the artist kept, the artist is looked for again by name, and the picture and genres that page gave are forgotten.
+- **Without a page:** an artist with no page at the addon, such as a name of several artists credited together ("Velmor & Amber Club"), or an artist the addon lists but whose page it can't give, shows the songs and albums the search finds by that name. A page the addon couldn't give is asked for again after 10 minutes.
+- **Albums:** an artist whose page at the addon lists no albums shows the albums its top songs name. The artist's details count the albums listed: the web player shows an artist's albums only when their details count some.
 
 ### In music apps
 

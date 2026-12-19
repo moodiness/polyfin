@@ -37,8 +37,13 @@ const (
 	// addonFetches those read from one addon at once, over every listing.
 	musicFetches = 8
 	addonFetches = 8
-	// searchTTL is how long a search's results are kept.
+	// searchTTL is how long a search's results are kept, and that an
+	// artist page the addon could not give is not asked for again (see
+	// readArtist).
 	searchTTL = 10 * time.Minute
+	// artistCandidates bounds the artists of a name whose pages are read to
+	// find the page of an artist tracks name (see foundArtist).
+	artistCandidates = 3
 	// staleMusic is how long a catalog, album, artist or playlist page is
 	// kept once it is due to be read again: it is served meanwhile, while
 	// the addon is asked again in the background.
@@ -420,14 +425,16 @@ type musicPage struct {
 // artist and playlist pages as long as descriptions, then, stale,
 // staleMusic more (see remember); searches briefly. Each is bounded in
 // bytes too, as the JSON of its answers measures them: a playlist can hold
-// hundreds of tracks. fetches bounds the requests for them under way to
-// each addon.
+// hundreds of tracks. pageless keeps briefly the artists whose page the
+// addon could not give (see readArtist). fetches bounds the requests for
+// them under way to each addon.
 type musicCaches struct {
 	pages     musicCache[musicPage]
 	albums    musicCache[eclipse.Album]
 	artists   musicCache[eclipse.Artist]
 	playlists musicCache[eclipse.Playlist]
 	searches  musicCache[eclipse.Results]
+	pageless  *cache.Cache[musicKey, struct{}]
 	fetches   *addonSlots[accounts.ID]
 }
 
@@ -440,6 +447,7 @@ func newMusicCaches(s *Service) musicCaches {
 		artists:   newMusicCache(2000, 8<<20, cache.JSONSize[eclipse.Artist], fixed(metaTTL), staleMusic, clock),
 		playlists: newMusicCache(1000, 16<<20, cache.JSONSize[eclipse.Playlist], fixed(metaTTL), staleMusic, clock),
 		searches:  newMusicCache(500, 4<<20, cache.JSONSize[eclipse.Results], fixed(searchTTL), 0, clock),
+		pageless:  cache.NewLasting[musicKey, struct{}](1000, fixed(searchTTL), clock),
 		fetches:   newAddonSlots[accounts.ID](addonFetches),
 	}
 }
@@ -838,50 +846,128 @@ func (s *Service) findAlbum(ctx context.Context, entry installed, title, artist 
 }
 
 // artistOf returns an artist's page: theirs, or, for an artist only named
-// by tracks, that of the artist of that name the addon's search finds,
-// else one made of the tracks and albums the search finds by that name.
+// by tracks and albums, the one found by their name (see foundArtist). An
+// artist an addon lists whose page it cannot give, such as an account
+// named after an artist that its search finds, has one made of the tracks
+// and albums the search finds by their name (see namedArtist). A music
+// folder's artist is as its scans list them.
 func (s *Service) artistOf(ctx context.Context, entry installed, r record) (eclipse.Artist, error) {
 	e := r.Music
-	id := e.ID
-	if id == "" {
-		id = e.Resolved
+	if e.ID == "" {
+		return s.foundArtist(ctx, entry, r)
 	}
-	if id != "" {
-		return s.artistPage(ctx, entry, id)
+	if s.localMusic(entry) {
+		return s.artistPage(ctx, entry, e.ID)
+	}
+	page, err := s.readArtist(ctx, entry, e.ID)
+	if err == nil || ctx.Err() != nil || strings.TrimSpace(e.Title) == "" {
+		return page, err
+	}
+	results, searchErr := s.musicSearch(ctx, entry, e.Title)
+	if searchErr != nil {
+		return eclipse.Artist{}, err
+	}
+	return namedArtist(results, e.Title), nil
+}
+
+// readArtist reads the page of the artist id of an addon, unless the addon
+// could not give it less than searchTTL ago: an artist the addon lists may
+// have no page, and is then not asked for again meanwhile.
+func (s *Service) readArtist(ctx context.Context, entry installed, id string) (eclipse.Artist, error) {
+	key := entry.musicKey("artist", id, 0)
+	if _, missing := s.musicCache.pageless.Get(key); missing {
+		return eclipse.Artist{}, stremio.ErrNotFound
+	}
+	page, err := s.artistPage(ctx, entry, id)
+	if err != nil && ctx.Err() == nil {
+		s.musicCache.pageless.Put(key, struct{}{})
+	}
+	return page, err
+}
+
+// foundArtist returns the page of an artist only named by tracks and
+// albums, r: that of the artist kept as theirs (Resolved), else that of
+// the first artist of their name the addon's search finds whose page the
+// addon gives, at most artistCandidates of them read, kept as theirs then.
+// Addons also list under a name artists that are not the one tracks name,
+// such as an account named after them, whose page they cannot give. An
+// artist kept whose page the addon no longer gives is looked for again:
+// found anew, or forgotten, with what their page told. Without a page, an
+// artist's is made of the tracks and albums the search finds by their
+// name, so that it follows them. A music folder's artist is as its scans
+// list them.
+func (s *Service) foundArtist(ctx context.Context, entry installed, r record) (eclipse.Artist, error) {
+	e := r.Music
+	local := s.localMusic(entry)
+	read := func(id string) (eclipse.Artist, error) {
+		if local {
+			return s.artistPage(ctx, entry, id)
+		}
+		return s.readArtist(ctx, entry, id)
+	}
+	if e.Resolved != "" {
+		found, err := read(e.Resolved)
+		if err == nil || ctx.Err() != nil || local {
+			return found, err
+		}
 	}
 	results, err := s.musicSearch(ctx, entry, e.Title)
 	if err != nil {
 		return eclipse.Artist{}, err
 	}
+	tried := 0
 	for _, artist := range results.Artists {
-		if musicName(artist.Name) != musicName(e.Title) {
+		if musicName(artist.Name) != musicName(e.Title) || artist.ID == e.Resolved {
 			continue
 		}
-		page, err := s.artistPage(ctx, entry, artist.ID)
+		if tried == artistCandidates {
+			break
+		}
+		tried++
+		found, err := read(artist.ID)
 		if err != nil {
-			// An addon without artist pages: the search's artist.
-			page = artist
+			if ctx.Err() != nil {
+				return eclipse.Artist{}, ctx.Err()
+			}
+			continue
 		}
-		resolved := *e
-		resolved.Resolved, resolved.Artwork, resolved.Genres = artist.ID, cmpOr(page.ArtworkURL, e.Artwork), page.Genres
-		if !s.localMusic(entry) {
-			resolved.Borrowed = cmpOr(s.artistCover(page), e.Borrowed)
-		}
-		_ = s.save(ctx, []record{{ID: r.ID, Key: r.Key, Kind: r.Kind, Addon: r.Addon, Parent: r.Parent, Music: &resolved, Confined: r.Confined}})
-		return page, nil
+		s.keepFound(ctx, entry, r, found)
+		return found, nil
 	}
-	page := eclipse.Artist{Name: e.Title}
+	if e.Resolved != "" {
+		s.keepFound(ctx, entry, r, eclipse.Artist{})
+	}
+	return namedArtist(results, e.Title), nil
+}
+
+// namedArtist is the page of an artist of name made of the tracks and
+// albums results name them on, for an artist without a page of their own.
+func namedArtist(results eclipse.Results, name string) eclipse.Artist {
+	page := eclipse.Artist{Name: name}
 	for _, t := range results.Tracks {
-		if musicName(t.Artist) == musicName(e.Title) {
+		if musicName(t.Artist) == musicName(name) {
 			page.TopTracks = append(page.TopTracks, t)
 		}
 	}
 	for _, album := range results.Albums {
-		if musicName(album.Artist) == musicName(e.Title) {
+		if musicName(album.Artist) == musicName(name) {
 			page.Albums = append(page.Albums, album)
 		}
 	}
-	return page, nil
+	return page
+}
+
+// keepFound stores the page found of an artist only named by tracks and
+// albums, r: its identifier, and what it tells of them, their picture and
+// genres, and the artwork they borrow from it. A page without identifier
+// forgets the one kept, with what it told.
+func (s *Service) keepFound(ctx context.Context, entry installed, r record, page eclipse.Artist) {
+	found := *r.Music
+	found.Resolved, found.Artwork, found.Genres, found.Overview = page.ID, page.ArtworkURL, page.Genres, page.Bio
+	if !s.localMusic(entry) {
+		found.Borrowed = cmpOr(s.artistCover(page), found.Borrowed)
+	}
+	_ = s.save(ctx, []record{{ID: r.ID, Key: r.Key, Kind: r.Kind, Addon: r.Addon, Parent: r.Parent, Music: &found, Confined: r.Confined}})
 }
 
 // artistCover is the artwork an artist borrows from their page, for an
@@ -909,23 +995,28 @@ func (s *Service) artistRecords(ctx context.Context, v view, entry installed, r 
 	if err != nil {
 		return nil, err
 	}
-	content := entry.content()
 	if !tracks {
-		if len(artist.Albums) == 0 {
-			return derived(entry, trackRecords(entry, artist.TopTracks, &r.ID, "", false), KindAlbum, &r.ID), nil
-		}
-		records := make([]record, 0, len(artist.Albums))
-		for _, album := range artist.Albums {
-			records = append(records, musicRecord(entry, albumEntry(album, content), &r.ID))
-		}
-		return records, nil
+		return artistAlbums(entry, artist, &r.ID), nil
 	}
 	records := trackRecords(entry, artist.TopTracks, &r.ID, "", false)
 	albums := make([]record, 0, len(artist.Albums))
 	for _, album := range artist.Albums {
-		albums = append(albums, musicRecord(entry, albumEntry(album, content), &r.ID))
+		albums = append(albums, musicRecord(entry, albumEntry(album, entry.content()), &r.ID))
 	}
 	return append(records, s.expand(ctx, v, entry, albums)...), nil
+}
+
+// artistAlbums lists the albums of an artist's page, listed in parent:
+// those it lists, else those its top tracks name.
+func artistAlbums(entry installed, artist eclipse.Artist, parent *accounts.ID) []record {
+	if len(artist.Albums) == 0 {
+		return derived(entry, trackRecords(entry, artist.TopTracks, parent, "", false), KindAlbum, parent)
+	}
+	records := make([]record, 0, len(artist.Albums))
+	for _, album := range artist.Albums {
+		records = append(records, musicRecord(entry, albumEntry(album, entry.content()), parent))
+	}
+	return records
 }
 
 // playlistTracks lists a playlist's tracks.
@@ -1618,9 +1709,10 @@ func (s *Service) musicDetails(ctx context.Context, v view, r record) (Item, err
 		}
 	case KindArtist:
 		if artist, err := s.artistOf(ctx, entry, r); err == nil {
-			if e.ID == "" {
-				// Found in the addon's search, as artistOf stored.
-				e.Resolved = cmpOr(artist.ID, e.Resolved)
+			if e.ID == "" && e.Resolved != artist.ID {
+				// Found in the addon's search, or forgotten, as foundArtist
+				// stored: what their page told goes with the page.
+				e.Resolved, e.Artwork, e.Genres, e.Overview = artist.ID, "", nil, ""
 			}
 			e.Overview = cmpOr(artist.Bio, e.Overview)
 			e.Artwork = cmpOr(artist.ArtworkURL, e.Artwork)
@@ -1630,7 +1722,15 @@ func (s *Service) musicDetails(ctx context.Context, v view, r record) (Item, err
 			if len(artist.Genres) > 0 {
 				e.Genres = artist.Genres
 			}
-			e.Count = len(artist.Albums)
+			// The albums the user reaches, as their listing lists them.
+			e.Count = 0
+			seen := map[accounts.ID]bool{}
+			for _, album := range artistAlbums(entry, artist, &r.ID) {
+				if !seen[album.ID] && v.allowsMusic(album) {
+					seen[album.ID] = true
+					e.Count++
+				}
+			}
 		}
 	case KindMusicPlaylist:
 		if playlist, err := s.playlistPage(ctx, entry, e.ID); err == nil {
