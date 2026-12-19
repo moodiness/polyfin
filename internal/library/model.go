@@ -369,14 +369,25 @@ func replayKey(channel string, start time.Time) string {
 	return "replay|" + channel + "|" + start.UTC().Format(time.RFC3339)
 }
 
+// ImageRenditions is the version of the copies apps get of artwork, folded
+// into every image tag (see ImageTag): the image resized for the size and
+// quality they ask for (see the jellyfin package's resizedWidth and
+// resize). Apps keep an image by its address, which names its tag, often
+// for good, and some ask whether it changed by its tag: raising it when
+// those copies change gives every image a new tag, so that apps ask for it
+// once more. 1, never folded in: the tags up to 0.119.0, which kept them
+// for the copies 0.119.0 changed. 2: those copies, a box to fill covered
+// and the quality asked.
+const ImageRenditions = "2"
+
 // ImageTag identifies a version of an artwork for HTTP caching; it is empty
-// when there is no artwork. It is the URL's, with the stamp of a picture
-// that changed behind it folded in (see StampImage).
+// when there is no artwork. It is the URL's, with ImageRenditions and the
+// stamp of a picture that changed behind it folded in (see StampImage).
 func ImageTag(url string) string {
 	if url == "" {
 		return ""
 	}
-	key := url
+	key := url + "\x00renditions=" + ImageRenditions
 	if stamp := ImageStamp(url); stamp != "" {
 		key += "\x00" + stamp
 	}
