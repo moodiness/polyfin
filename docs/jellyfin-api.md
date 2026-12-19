@@ -184,7 +184,7 @@ Administrators manage users in the admin app, under `/admin/api/users` and `/adm
 ### Conversion permissions for apps
 
 - With conversion off, PlaybackInfo picks the next version that plays without conversion.
-- Without the user's **Can download** permission, `/Items/{id}/Download` answers 403.
+- Without the user's **Can download** permission, `/Items/{id}/Download` answers 403, and so does `/Items/{id}/File` for a video or a recording. A track, an audiobook or a theme song plays from `/Items/{id}/File` for every user who may play it, as from `/Audio/{id}/stream?static=true` (see [Opening streams and downloading files](#opening-streams-and-downloading-files)).
 - Administrators' Jellyfin apps set the same permissions through the user policy (`EnableVideoPlaybackTranscoding`, `EnableAudioPlaybackTranscoding`, `EnableContentDownloading`). The admin API's user and group JSON carry the first two apart, as `videoTranscoding` and `audioTranscoding`, which `PATCH` takes one at a time.
 - The policy shows the user's own permissions, whatever the server's switches.
 
@@ -1116,6 +1116,7 @@ Sources need no opening. A title's file download serves its first working versio
 
 - `/LiveStreams/Open` answers 400, as Jellyfin does without an open token; `/LiveStreams/Close` answers 204.
 - `/Items/{id}/File` serves the first working version.
+- `/Items/{id}/File` of a track, an audiobook or a theme song answers as `/Audio/{id}/stream?static=true` does, under the same rules: to every user who may play it, whatever **Can download** says, as Jellyfin serves the file to any signed-in user ([LibraryController.cs, lines 109 to 133](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/LibraryController.cs#L109-L133)), and counted as a playback. Music apps that play songs without conversion read them there. A track whose stream is an HLS playlist or a DASH manifest answers `400`, as its download does.
 - PlaybackInfo, `/Videos/{id}/stream` and `/Items/{id}/Download` answer 400 `Error processing request.` for an item that plays nothing itself, such as a folder of videos, a series, a season or a collection, as Jellyfin does for an item without media sources ([MediaSourceManager.cs, lines 383 to 393](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/Library/MediaSourceManager.cs#L383-L393), answered 400 by [ExceptionMiddleware.cs, line 127](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Middleware/ExceptionMiddleware.cs#L127)). No addon is asked for streams of it. An item that does not exist, or that the user may not see, answers 404.
 - `/Videos/{id}/stream.mp4` and `/Videos/{id}/stream.ts` convert only for the `TranscodingUrl` of a converted download: with `static=true`, or without a play session and a `videoCodec`, or with **Converted downloads** off, they serve the version as it is.
 

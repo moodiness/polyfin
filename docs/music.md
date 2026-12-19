@@ -389,6 +389,7 @@ Polyfin decides how to play a track with the app's device profile, as Jellyfin d
 
 - **Streams not known yet:** a listing never asks the addon for a track's stream. Until Polyfin knows it, from the track's details or a play, `CanDownload` follows the permission alone, and the download asks the addon for the stream.
 - **Playlists and manifests:** a track whose stream is an HLS playlist or a DASH manifest is not one file. It does not download, and its `CanDownload` is `false` once its stream is known.
+- **Playing from the file:** some music apps play songs from the file route rather than the stream route when they do not convert. It plays a song to every user who may play it, with **Can download** or not, as the stream route does. Saving it for offline listening in those apps also goes through it.
 
 **Plays and resume points:**
 
