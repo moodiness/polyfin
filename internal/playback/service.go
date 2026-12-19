@@ -1610,16 +1610,18 @@ func tokenByte(c byte) bool {
 // check makes sure a source answers before a player is sent to it, as some
 // players give up on the first failure, and returns the version with the
 // link that answered. A source that answered the server's own reads at
-// that link lately, as PlaybackInfo's analysis, is not asked again. A
-// link that could not be renewed, or a host asking to slow down (429,
-// 503), is not kept as the file's failure: that tells nothing of the file.
-// Nor is, for long, a host that sent no headers within checkTimeout (see
-// slow).
+// that link lately, as PlaybackInfo's analysis, is not asked again, nor is
+// a track's link its addon just gave (see library.Version.JustGiven): the
+// player would wait for its first byte twice, and renewing it would ask
+// the addon for the link it just gave. A link that could not be renewed,
+// or a host asking to slow down (429, 503), is not kept as the file's
+// failure: that tells nothing of the file. Nor is, for long, a host that
+// sent no headers within checkTimeout (see slow).
 func (s *Service) check(ctx context.Context, version library.Version) (library.Version, error) {
 	if _, ok := s.live.Get(version.ID); ok {
 		return version, nil
 	}
-	if answered := s.sources.Answered(version.ID, version.URL); time.Since(answered) < liveTTL {
+	if answered := s.sources.Answered(version.ID, version.URL); time.Since(answered) < liveTTL || version.JustGiven(s.now()) {
 		return version, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)

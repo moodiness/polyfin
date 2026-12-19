@@ -373,6 +373,7 @@ Polyfin decides how to play a track with the app's device profile, as Jellyfin d
 
 - An expired link is asked for again a minute before it expires (`expiresAt`), or once it fails.
 - A link given less than 15 seconds ago is used until it expires, so one play asks for it once.
+- An app sent to the source goes there at once with a link the addon gave less than 15 seconds ago: Polyfin does not ask the link for its first byte before, as it does for other links, so the app does not wait for the source's first byte twice. A link the track is listed with (`streamURL`), which may be as old as its listing, is still asked first, and asked for again from the addon once it fails.
 - Plays of the same track at the same time share one request.
 
 **Tracks that cannot play:**

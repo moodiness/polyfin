@@ -1978,7 +1978,9 @@ func (s *Service) InstantMix(ctx context.Context, user accounts.User, id account
 // "dash"), sample rate and bit depth when it gives them, which playback
 // trusts without probing the stream, and the chapters of an audiobook. A
 // known format gives the codec and container the addon leaves out (see
-// audioFormats). Resolved is when the addon gave the link.
+// audioFormats). Resolved is when the addon's stream resource gave the
+// link, zero for the link the track is listed with, which is as old as
+// its listing.
 type AudioSource struct {
 	Format, Quality            string
 	Codec, Container, Manifest string
@@ -2045,7 +2047,7 @@ func (s *Service) resolveTrack(ctx context.Context, entry installed, r record, r
 		Runtime: time.Duration(e.Duration * float64(time.Second))}
 	if !renew && e.StreamURL != "" {
 		version.URL = e.StreamURL
-		version.Audio = &AudioSource{Format: e.Format, Resolved: s.now()}
+		version.Audio = &AudioSource{Format: e.Format}
 		version.Audio.completeFromFormat()
 		s.versions.Put(version.ID, version)
 		return version, nil
@@ -2096,6 +2098,13 @@ type StreamError struct {
 func (e *StreamError) Error() string { return e.Err.Error() }
 
 func (e *StreamError) Unwrap() error { return e.Err }
+
+// JustGiven reports whether, at now, a track's stream resource gave its
+// link less than justResolved ago, as for the play under way: asking the
+// link or the addon again tells no more (see playback.Service.Serve).
+func (v Version) JustGiven(now time.Time) bool {
+	return v.Audio != nil && !v.Audio.Resolved.IsZero() && now.Sub(v.Audio.Resolved) < justResolved
+}
 
 // fresh reports whether a version's link may still be used at now: until
 // streamMargin before it expires, or, given less than justResolved ago,
