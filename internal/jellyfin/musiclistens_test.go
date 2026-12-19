@@ -133,6 +133,71 @@ func TestListensMakeTheUserDataAndTheRowsOfPlayedSongs(t *testing.T) {
 	}
 }
 
+// Music apps' sections of recently and frequently played songs ask for a
+// library's songs by DatePlayed or PlayCount without keeping to the played
+// ones. The songs played come first, those the addon's library does not
+// list among them too, then its other songs, as Jellyfin lists them; a
+// song the user may not play stays out.
+func TestMusicAppsListThePlayedSongsFirst(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, 10)
+	addon := newFakeEclipse(t, "")
+	token, user, views := listening(t, s, addon.url)
+	child := s.user("child", func(c *accounts.UserChanges) { c.Parental = &accounts.ParentalControl{MaxRating: new(10)} })
+	childToken := s.signIn("child", "web")
+	ids := func(path string) map[string]string {
+		t.Helper()
+		var result QueryResult
+		s.get(t, path, token, &result)
+		found := map[string]string{}
+		for _, item := range result.Items {
+			found[item.Name] = item.Id
+		}
+		return found
+	}
+	albums := ids("/Items?ParentId=" + views["New Releases"])
+	songs := ids("/Items?ParentId=" + albums["Sine Studies"])
+	loud := ids("/Items?ParentId=" + albums["Loud Songs"])
+	start := time.Date(2026, 11, 2, 20, 0, 0, 0, time.UTC)
+	listen := func(user accounts.ID, song string, at time.Time) {
+		s.handler.Listened(t.Context(), plays.Listen{User: user, Song: mustID(t, song), Name: "song", Started: at, Ended: at.Add(3 * time.Minute),
+			Played: 3 * time.Minute})
+	}
+	listener := mustID(t, user)
+	listen(listener, songs["Second Wind"], start)
+	listen(listener, songs["Second Wind"], start.Add(time.Hour))
+	listen(listener, songs["First Light"], start.Add(2*time.Hour))
+	listen(child.ID, loud["Rude Words"], start)
+	listen(child.ID, songs["First Light"], start.Add(time.Hour))
+
+	list := func(token, query string) []string {
+		t.Helper()
+		var result QueryResult
+		s.get(t, "/Items?IncludeItemTypes=Audio&Recursive=true&SortOrder=Descending&"+query, token, &result)
+		return itemNames(result.Items)
+	}
+	// Top Songs lists First Light and Rude Words: Second Wind was played
+	// from its album.
+	top := "&ParentId=" + views["Top Songs"]
+	for _, c := range []struct {
+		query string
+		want  []string
+	}{
+		{"SortBy=DatePlayed&Limit=12" + top, []string{"First Light", "Second Wind", "Rude Words"}},
+		{"SortBy=PlayCount,SortName&Limit=12" + top, []string{"Second Wind", "First Light", "Rude Words"}},
+		{"SortBy=DatePlayed&Limit=1&StartIndex=1" + top, []string{"Second Wind"}},
+		{"SortBy=DatePlayed,SortName&Limit=12", []string{"First Light", "Second Wind", "Rude Words"}},
+	} {
+		if got := list(token, c.query); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.query, got, c.want)
+		}
+	}
+	// The child played an explicit song, which their limit leaves out.
+	if got, want := list(childToken, "SortBy=DatePlayed&Limit=12"+top), []string{"First Light"}; !slices.Equal(got, want) {
+		t.Errorf("the child's recently played: %v, want %v", got, want)
+	}
+}
+
 // A podcast's episode is no listen: its start counts a play, and its end,
 // past Marked played after (%), plays it, as before songs counted their
 // listens.

@@ -310,8 +310,60 @@ func (h *Handler) musicListing(w http.ResponseWriter, r *http.Request, user acco
 		h.browseError(w, r, err)
 		return true
 	}
+	if recursive && len(q.ArtistIDs) == 0 && len(q.AlbumIDs) == 0 && slices.Contains(kinds, library.KindTrack) {
+		if !hasParent {
+			parent = accounts.ID{}
+		}
+		if items, err = h.withPlayedSongs(r, user, parent, items, start, limit); err != nil {
+			h.internalError(w, r, err)
+			return true
+		}
+	}
 	h.writeMusic(w, r, user, items, start, limit, nil)
 	return true
+}
+
+// withPlayedSongs adds the songs the user played to the songs of a music
+// library, or of every one, listed by DatePlayed or PlayCount, the latest
+// or the most played first, as the sections of recently and frequently
+// played songs of music apps ask without keeping to the played ones. An
+// addon's library lists the songs of its rows, not those played from a
+// search, an artist's page or another row: the played ones come first,
+// as Jellyfin lists them, read as playedMusicListing reads them, as many
+// as reach the page, up to maxPlayedSongs.
+func (h *Handler) withPlayedSongs(r *http.Request, user accounts.User, parent accounts.ID, items []library.Item, start, limit int) ([]library.Item, error) {
+	sorts := listQuery(r, "sortBy")
+	if len(sorts) == 0 {
+		return items, nil
+	}
+	byCount := strings.EqualFold(sorts[0], "PlayCount")
+	if !byCount && !strings.EqualFold(sorts[0], "DatePlayed") {
+		return items, nil
+	}
+	if orders := listQuery(r, "sortOrder"); len(orders) == 0 || !strings.EqualFold(orders[0], "Descending") {
+		return items, nil
+	}
+	if f, _ := stateFilterOf(r); f.unplayed {
+		return items, nil
+	}
+	n := max(start, 0) + limit
+	if limit <= 0 || n > maxPlayedSongs {
+		n = maxPlayedSongs
+	}
+	played, ok, err := h.Library.PlayedSongs(r.Context(), user, parent, byCount, 0, n)
+	if err != nil || !ok {
+		return items, err
+	}
+	listed := make(map[accounts.ID]bool, len(items))
+	for _, item := range items {
+		listed[item.ID] = true
+	}
+	for _, song := range played {
+		if !listed[song.ID] {
+			items = append(items, song)
+		}
+	}
+	return items, nil
 }
 
 // writeMusic answers a page of music, kept by the request's type, name,
