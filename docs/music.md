@@ -80,7 +80,7 @@ Artwork comes from the addons: Polyfin relays the images they give. Where an add
 | Song | Its album's artwork, as on Jellyfin: apps draw the album's image for a song without its own. None when the user may not see the album. |
 | Album | The artwork of the first song listed with one that names it. Once opened, its page's own, else its page's first song's. |
 | Artist | The artwork of the first song or album listed with one that names them. Once opened, their picture at the addon, else their page's first album's, else their first song's. |
-| Playlist | Once opened, its page's own, else its first song's. |
+| Playlist | An addon's playlist, once opened: its page's own, else its first song's. A user's own playlist, made in an app or imported: each user's own square image of its first albums' covers, as Jellyfin draws one (see [Images of Polyfin's views](artwork-and-editing.md#images-of-polyfin-s-views)). |
 
 - **Kept:** lists show what an album, artist or playlist borrowed last, so that they show the same. Opening one borrows again from its page, so that it follows its songs when the addon changes their artwork.
 - **Dead images:** artwork its host no longer has is not borrowed, and an album or artist that borrowed it borrows another song's at the next list. A song does not name a dead album image: apps show their placeholder.
