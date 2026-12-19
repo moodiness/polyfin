@@ -76,12 +76,14 @@ const (
 
 // GeneratedImage is an image Polyfin draws: a poster or a wide image of
 // Name from Posters, in order, downloaded from public addresses only when
-// Confined; with Emblem set, the wide emblem of one of Polyfin's views
-// (see EmblemImage); or, with Logo set, the logo of a studio at that
-// address on a plate, wide or square, with a narrower margin when
-// NarrowMargin (see StudioArtwork).
+// Confined; with Square set, a square image of the covers Posters gives,
+// without a name (see mosaic.NewCoverDrawing); with Emblem set, the wide
+// emblem of one of Polyfin's views (see EmblemImage); or, with Logo set,
+// the logo of a studio at that address on a plate, wide or square, with
+// a narrower margin when NarrowMargin (see StudioArtwork).
 type GeneratedImage struct {
 	Wide         bool
+	Square       bool
 	Name         string
 	Posters      []string
 	Confined     bool
@@ -101,7 +103,10 @@ func (g GeneratedImage) URL() string {
 		return studioURL(g)
 	}
 	shape := "poster"
-	if g.Wide {
+	switch {
+	case g.Square:
+		shape = "square"
+	case g.Wide:
 		shape = "wide"
 	}
 	values := url.Values{"v": {generatedVersion}, "name": {g.Name}, "poster": g.Posters}
@@ -166,18 +171,25 @@ func withoutGenerated(meta *stremio.Meta) {
 }
 
 // generatedChoice is what an item's generated image shows: its name, and
-// its first titles with a poster, in order, with their posters.
+// its first titles with a poster, in order, with their posters; square
+// for a music playlist's covers (see personalImages).
 type generatedChoice struct {
 	name     string
 	titles   []accounts.ID
 	posters  []string
 	confined bool
+	square   bool
 }
 
-// generated is the image of the choice, nil when it shows no poster.
+// generated is the image of the choice, nil when it shows no poster: a
+// square one of covers, without a name, for a square choice, whatever
+// wide asks.
 func (c generatedChoice) generated(wide bool) *GeneratedImage {
 	if len(c.posters) == 0 {
 		return nil
+	}
+	if c.square {
+		return &GeneratedImage{Square: true, Posters: c.posters[:min(len(c.posters), mosaic.Covers)], Confined: c.confined}
 	}
 	return &GeneratedImage{Wide: wide, Name: c.name, Posters: c.posters[:min(len(c.posters), mosaic.Tiles(wide))],
 		Confined: c.confined}
@@ -198,14 +210,14 @@ type candidate struct {
 	poster string
 }
 
-// choose returns the choice an item named name keeps, given the one
-// remembered, if any, and its first titles as candidates, known when
-// known is set, and whether it changed. strict chooses again as soon as
-// one of the titles shown is no longer among the candidates, rather than
-// half of them.
-func choose(kept generatedChoice, found bool, name string, candidates []candidate, known, confined, strict bool) (generatedChoice, bool) {
+// choose returns the choice an item named name keeps, square or not, given
+// the one remembered, if any, and its first titles as candidates, known
+// when known is set, and whether it changed. strict chooses again as soon
+// as one of the titles shown is no longer among the candidates, rather
+// than half of them.
+func choose(kept generatedChoice, found bool, name string, square bool, candidates []candidate, known, confined, strict bool) (generatedChoice, bool) {
 	var fresh generatedChoice
-	fresh.name, fresh.confined = name, confined
+	fresh.name, fresh.confined, fresh.square = name, confined, square
 	for _, c := range candidates {
 		if c.poster != "" && len(fresh.titles) < mosaic.Tiles(true) {
 			fresh.titles, fresh.posters = append(fresh.titles, c.id), append(fresh.posters, c.poster)
@@ -215,11 +227,12 @@ func choose(kept generatedChoice, found bool, name string, candidates []candidat
 	case !found:
 		return fresh, len(fresh.titles) > 0
 	case !known || len(fresh.titles) == 0:
-		// Nothing to compare with: the titles shown stay, under the name.
-		renamed := kept.name != name
-		kept.name = name
-		return kept, renamed
-	case kept.name != name || kept.confined != confined || len(kept.titles) < len(fresh.titles):
+		// Nothing to compare with: the titles shown stay, under the name,
+		// in the shape asked.
+		changed := kept.name != name || kept.square != square
+		kept.name, kept.square = name, square
+		return kept, changed
+	case kept.name != name || kept.square != square || kept.confined != confined || len(kept.titles) < len(fresh.titles):
 		return fresh, true
 	}
 	listed := map[accounts.ID]bool{}
@@ -317,7 +330,7 @@ func (s *Service) generatedChoiceOf(ctx context.Context, id accounts.ID, name st
 		}
 		return generatedChoice{}, false
 	}
-	next, remember := s.rechoose(ctx, entry, name, find, false, func(choice generatedChoice) error {
+	next, remember := s.rechoose(ctx, entry, name, false, find, false, func(choice generatedChoice) error {
 		_, err := s.db.Exec(ctx, `INSERT INTO generated_images (item_id, name, titles, posters, confined) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (item_id) DO UPDATE SET name = excluded.name, titles = excluded.titles, posters = excluded.posters,
 				confined = excluded.confined, chosen_at = now()`, id, choice.name, choice.titles, choice.posters, choice.confined)
@@ -332,15 +345,15 @@ func (s *Service) generatedChoiceOf(ctx context.Context, id accounts.ID, name st
 }
 
 // rechoose returns entry, the choice remembered for an image named name,
-// compared with the first titles find gives once generatedCheck has passed
-// since it last was (see choose, which strict is passed to), and whether
-// it was: the entry to remember then. A choice that changes is saved
-// with save first; one that could not be is returned, not to be
-// remembered.
-func (s *Service) rechoose(ctx context.Context, entry generatedEntry, name string, find func() ([]candidate, bool, bool), strict bool,
-	save func(generatedChoice) error) (generatedEntry, bool) {
+// square or not, compared with the first titles find gives once
+// generatedCheck has passed since it last was (see choose, which strict
+// is passed to), and whether it was: the entry to remember then. A
+// choice that changes is saved with save first; one that could not be is
+// returned, not to be remembered.
+func (s *Service) rechoose(ctx context.Context, entry generatedEntry, name string, square bool, find func() ([]candidate, bool, bool),
+	strict bool, save func(generatedChoice) error) (generatedEntry, bool) {
 	now := s.now()
-	if entry.found && entry.choice.name == name && now.Sub(entry.checked) < generatedCheck {
+	if entry.found && entry.choice.name == name && entry.choice.square == square && now.Sub(entry.checked) < generatedCheck {
 		return entry, false
 	}
 	kept := s.generated.kept.Load()
@@ -348,7 +361,7 @@ func (s *Service) rechoose(ctx context.Context, entry generatedEntry, name strin
 		return generatedEntry{}, false
 	}
 	titles, known, confined := find()
-	choice, changed := choose(entry.choice, entry.found, name, titles, known, confined, strict)
+	choice, changed := choose(entry.choice, entry.found, name, square, titles, known, confined, strict)
 	found := entry.found || changed
 	if changed {
 		if err := save(choice); err != nil {

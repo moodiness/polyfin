@@ -1,7 +1,9 @@
 // Package mosaic draws the images Polyfin makes for the collections and
 // libraries that have none: the posters of their first titles side by
-// side, under a gradient, with their name written across them; and the
-// emblems of its views that list no titles of their own (see DrawEmblem).
+// side, under a gradient, with their name written across them; the
+// covers of a music playlist's first albums (see NewCoverDrawing); and
+// the emblems of its views that list no titles of their own (see
+// DrawEmblem).
 package mosaic
 
 import (
@@ -21,14 +23,18 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// The sizes images are drawn at: a 2:3 poster, and a 16:9 wide image.
-// Apps asking for smaller ones get them resized.
+// The sizes images are drawn at: a 2:3 poster, a 16:9 wide image, and a
+// square image of covers. Apps asking for smaller ones get them resized.
 const (
 	PosterWidth  = 1000
 	PosterHeight = 1500
 	WideWidth    = 1920
 	WideHeight   = 1080
+	CoverSize    = 1000
 )
+
+// Covers is how many covers a square image shows at most.
+const Covers = 4
 
 // Tiles is how many posters an image shows at most: four for a poster,
 // six for a wide image.
@@ -66,6 +72,8 @@ func Draw(name string, posters []image.Image, wide bool, fonts *Fonts) *image.RG
 type Drawing struct {
 	canvas *image.RGBA
 	wide   bool
+	// covers tells a square image of covers (see NewCoverDrawing).
+	covers bool
 	cells  []image.Rectangle
 }
 
@@ -81,6 +89,23 @@ func NewDrawing(posters int, wide bool) *Drawing {
 	return &Drawing{canvas: canvas, wide: wide, cells: cells(min(posters, Tiles(wide)), wide, canvas.Bounds())}
 }
 
+// NewCoverDrawing starts the square image of covers covers, as music apps
+// show a playlist: the first four in a 2 by 2 grid, or with fewer the
+// first alone, filling the image, rather than one repeated. It shows
+// the covers as they are, without a gradient or a name.
+func NewCoverDrawing(covers int) *Drawing {
+	canvas := image.NewRGBA(image.Rect(0, 0, CoverSize, CoverSize))
+	draw.Draw(canvas, canvas.Bounds(), image.NewUniform(background), image.Point{}, draw.Src)
+	var shown []image.Rectangle
+	switch {
+	case covers >= Covers:
+		shown = grid(2, 2, canvas.Bounds())
+	case covers > 0:
+		shown = grid(1, 1, canvas.Bounds())
+	}
+	return &Drawing{canvas: canvas, covers: true, cells: shown}
+}
+
 // Shown is how many of its posters the image shows, the first ones: as
 // many as its cells, which may be fewer than its posters, as three of
 // five on a wide image.
@@ -93,8 +118,11 @@ func (d *Drawing) Cover(i int, poster image.Image) {
 }
 
 // Finish ends the image, once its posters are drawn: it shades it and
-// writes name across it.
+// writes name across it. A square image of covers is left as drawn.
 func (d *Drawing) Finish(name string, fonts *Fonts) *image.RGBA {
+	if d.covers {
+		return d.canvas
+	}
 	shade(d.canvas)
 	write(d.canvas, name, d.wide, fonts)
 	return d.canvas
@@ -118,6 +146,12 @@ func cells(n int, wide bool, bounds image.Rectangle) []image.Rectangle {
 	case n >= 2:
 		columns = 2
 	}
+	return grid(columns, rows, bounds)
+}
+
+// grid divides bounds into columns by rows cells, row by row, a gap
+// between them.
+func grid(columns, rows int, bounds image.Rectangle) []image.Rectangle {
 	result := make([]image.Rectangle, 0, columns*rows)
 	for row := range rows {
 		for column := range columns {
