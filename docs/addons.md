@@ -283,6 +283,7 @@ With `POLYFIN_SECRET_KEY` set, Polyfin stores them encrypted, and the addresses 
 **Content › Sources** and **My sources** list the sources in two groups:
 
 - **Needs attention:** the sources with a problem, first, such as an addon that does not answer, a list that failed to download or a folder that cannot be read.
+- **Refuses requests:** an addon that refused some of Polyfin's requests the last time it was asked for them says so on its row, in its place in the order (see [When an addon refuses Polyfin](#when-an-addon-refuses-polyfin)).
 - **In their order:** the others, in the order of sources (see [The order of sources](#the-order-of-sources)). Without a problem, the list shows this group alone, untitled.
 
 Each row has its switch, and up and down arrows that move it among the sources of its kind of owner. The arrows show on the open row and on the row under the mouse or the keyboard, and always on a touch screen. A row under **Needs attention** has none: its page's **Order** moves it. Below 1024 px, where a row opens a page of its own, the page's **Order** moves the source too.
@@ -291,7 +292,7 @@ Each row has its switch, and up and down arrows that move it among the sources o
 
 Each source has its own page: select its row in **Content › Sources** or **My sources**, and the page opens beside the list, with the row lit.
 
-- **A problem first:** a source that does not work shows its alert first, before any of its settings, with what fixes it: **Refresh**, **Download again** or **Scan now** to read it again, and **Replace the address**, **Edit the address**, **Edit the account** or **Edit the folder** to change it.
+- **A problem first:** a source that does not work shows its alert first, before any of its settings, with what fixes it: **Refresh**, **Download again** or **Scan now** to read it again, and **Replace the address**, **Edit the address**, **Edit the account** or **Edit the folder** to change it. An addon that refuses some of Polyfin's requests says which, with what it answered and when (see [When an addon refuses Polyfin](#when-an-addon-refuses-polyfin)).
 - **Details:** read-only details, such as the version, the address and **Network**, are label and value pairs in one panel.
 - **Settings:** an addon's **Name**, the **Enabled** switch, **Used by** and **Order**, its place in the order. **Order** says what it decides, and links to **Settings › Version choice** for the order of versions.
 - **Remove**, in the more-actions menu, asks first (see [Removing a source](#removing-a-source)).
@@ -486,13 +487,13 @@ An addon that answers with an error was reached. The log and **System › Health
 | Cannot be reached | could not be reached | `addon unreachable: ...` |
 | Does not answer in time, or does not finish setting up its secure connection in that time: 30 seconds for streams, 15 for anything else | did not answer in time | `addon did not answer within 30s`, or `within 15s` |
 
-The reason of a refusal is the `error` or `message` of the addon's JSON answer. A short plain-text answer is the reason too. Polyfin puts it on one line and cuts it at 120 characters. It replaces with `<redacted>` anything that looks like an address, a token or a key.
+The reason of a refusal is the `error` or `message` of the addon's JSON answer, else the title and message of the `notice` an Eclipse addon may put in any answer. A short plain-text answer is the reason too. Polyfin puts it on one line and cuts it at 120 characters. It replaces with `<redacted>` anything that looks like an address, a token or a key.
 
 Other places that tell of a failure:
 
 - **Libraries:** a library whose addon fails shows nothing in the apps. The log tells each such request as `Browsing failed`, with the addon's name, the catalog and the error: `addon=Songs catalog=top error="addon refused the request: HTTP 403 (Unavailable)"`.
-- **Music search:** a music addon whose search fails logs `A music addon could not search`, with its name. The apps get the other addons' results.
-- **The Check button:** **Check**, in **System › Health**, asks for the manifest only. An addon that answers its manifest but refuses its catalogs or searches shows as answering, until the apps ask it for them again. A failed check is a warning at once, where other requests need two failures in a row (see [Addon failing](health.md#addon-failing)). **Check all** asks every addon for its manifest in the same way, a server's addons one after the other (see [Health](health.md)).
+- **Music search:** a music addon whose search fails logs `A music addon could not search`, with its name. The apps get the other addons' results. A refused search shows on the addon's page (see [When an addon refuses Polyfin](#when-an-addon-refuses-polyfin)).
+- **The Check button:** **Check**, in **System › Health**, asks for the manifest only. An addon that answers its manifest but refuses its catalogs or searches shows as answering, and its refusals stay listed until the apps ask it for them again. A failed check is a warning at once, where other requests need two failures in a row (see [Addon failing](health.md#addon-failing)). **Check all** asks every addon for its manifest in the same way, a server's addons one after the other (see [Health](health.md)).
 
 ### When an addon refuses Polyfin
 
@@ -504,7 +505,18 @@ A refusal comes from the addon, or from the site behind it. Polyfin cannot chang
 
 Check that the same address works in the addon's own app, on the same network as Polyfin. Or ask the addon's author.
 
-Some addons serve only their own app. That app adds to each request an access key, which its account server gives signed-in users only. Such an addon answers its manifest, and refuses everything else, usually with `403`. Polyfin cannot use it, and does not pose as another app.
+Some addons serve only their own app. That app adds to each request an access key, which its account server gives signed-in users only. Such an addon answers its manifest, and refuses everything else, usually with `401` or `403`. Polyfin cannot use it, and does not pose as another app.
+
+- **Eclipse addons:** the Eclipse protocol asks nothing more of a client than its address, the settings in the query and the request's own parameters, which Polyfin sends (see [How Polyfin asks an addon](#how-polyfin-asks-an-addon)). An addon may still choose to answer the Eclipse apps only: those apps then send an access key that Eclipse's server signs for a signed-in Eclipse account and that addon alone. Its searches and streams are refused anywhere else, Polyfin included.
+- **Addons made for another app:** some addons answer only an app they were made for, which proves itself in each request. Their manifest installs, and every search and stream is refused, often with `401` and a reason that names that app's sign-in.
+
+Polyfin shows such refusals where you manage the addon, from the requests apps and background work made since the server started:
+
+- **Its row:** in **Content › Sources** or **My sources**, it says "Refuses requests".
+- **Its page:** an alert lists each kind of request the addon refused the last time it was asked for it, such as "Searches: HTTP 403 (Unavailable) · 5 minutes ago", with the cause and what to do.
+- **Health:** in **System › Health › Addons**, its details list the same refusals, with a link to a server addon's page. Two failed requests in a row also make it a warning (see [Addon failing](health.md#addon-failing)).
+
+The kinds are the manifest, searches, catalog pages, descriptions, streams, subtitles, album, artist and playlist pages, and other requests. A kind leaves the list at the addon's next answer to it, even "not found". A failure of another sort, such as no answer in time, keeps it listed, and so do answers to the other kinds: an addon whose manifest answers, as **Check** asks for it, still shows its refused searches. The list starts empty at each start of Polyfin.
 
 ### Testing an addon outside Polyfin
 
