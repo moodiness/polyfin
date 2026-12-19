@@ -126,15 +126,15 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, attachment b
 	if kept && h.namesSource(w, r, version, false) {
 		return
 	}
-	name := h.downloadName(r, item, version)
+	container, contentType := h.fileType(r.Context(), item, version)
 	delivery := playback.Delivery{
 		// A player that authenticates with a header might send it to the
 		// source too (see headerTokenRelay): relay instead of redirecting it.
 		Relay:       kept || grant.Relay || h.headerTokenRelay(r),
-		ContentType: mimeTypes[h.versionContainer(r.Context(), version)],
+		ContentType: contentType,
 	}
 	if attachment {
-		delivery.Attachment = name
+		delivery.Attachment = downloadName(item, version, container)
 	}
 	if err := h.Playback.Serve(w, r, version, delivery); err != nil && r.Context().Err() == nil {
 		h.Logger.Warn("A download could not be served", "addon", version.AddonLog, "error", err)
@@ -200,7 +200,9 @@ func (h *Handler) setDownload(r *http.Request, user accounts.User, dto *BaseItem
 		dto.CanDownload = new(true)
 	}
 	if withPath {
-		dto.Path = h.downloadName(r, item, versions[openedIndex(opened, versions)])
+		version := versions[openedIndex(opened, versions)]
+		container, _ := h.fileType(r.Context(), item, version)
+		dto.Path = downloadName(item, version, container)
 	}
 }
 
@@ -218,9 +220,47 @@ func (h *Handler) setAudioDownload(ctx context.Context, user accounts.User, dto 
 	dto.CanDownload = new(h.Accounts.MayDownload(user) && (len(versions) == 0 || h.downloadRefusal(ctx, user, versions[0]) == 0))
 }
 
+// fileType is the container a version is served in as a file, and its
+// content type: a video's container, and for a track or an audiobook its
+// audio's (see audioFileContainer), as Jellyfin serves an audio file under
+// its own type. The content type is empty when unknown: the source's then
+// goes through.
+func (h *Handler) fileType(ctx context.Context, item library.Item, version library.Version) (string, string) {
+	if audioItem(item.Kind) {
+		container := h.audioFileContainer(ctx, item, version)
+		return container, audioMimeTypes[container]
+	}
+	container := h.versionContainer(ctx, version)
+	return container, mimeTypes[container]
+}
+
+// audioFileContainer is the container of a track's or an audiobook's
+// stream: as analyzed, else as its addon describes it, else as its addon
+// labels the item; of the names an analysis gives, the first an audio
+// file has, else the first. It is empty when none tells.
+func (h *Handler) audioFileContainer(ctx context.Context, item library.Item, version library.Version) string {
+	var container string
+	if analysis, ok := h.Playback.Analyzed(ctx, version.ID); ok {
+		container = analyzedAudio(analysis).source.Container
+	} else if described, ok := addonAudio(version); ok {
+		container = described.source.Container
+	} else {
+		container = audioContainer(item.Container, "")
+	}
+	for name := range strings.SplitSeq(container, ",") {
+		if audioMimeTypes[name] != "" {
+			return name
+		}
+	}
+	first, _, _ := strings.Cut(container, ",")
+	return first
+}
+
 // downloadName is the name a version is saved as: its file name, else one
-// made from the title and the version's container.
-func (h *Handler) downloadName(r *http.Request, item library.Item, version library.Version) string {
+// made from the title and container, the version's file type (see
+// fileType); "audio" stands for an audio container that is unknown, as in
+// a Subsonic download.
+func downloadName(item library.Item, version library.Version, container string) string {
 	if name := safeFileName(path.Base(strings.ReplaceAll(version.Filename, `\`, "/"))); name != "" && name != "." && name != "/" {
 		return name
 	}
@@ -228,7 +268,10 @@ func (h *Handler) downloadName(r *http.Request, item library.Item, version libra
 	if item.Kind == library.KindEpisode {
 		title = fmt.Sprintf("%s S%02dE%02d %s", item.SeriesName, item.ParentIndexNumber, item.IndexNumber, item.Name)
 	}
-	return safeFileName(strings.NewReplacer("/", "-", `\`, "-").Replace(title)) + "." + h.versionContainer(r.Context(), version)
+	if audioItem(item.Kind) {
+		container = cmpOr(container, "audio")
+	}
+	return safeFileName(strings.NewReplacer("/", "-", `\`, "-").Replace(title)) + "." + container
 }
 
 // safeFileName drops what a file name may not carry on the devices apps
