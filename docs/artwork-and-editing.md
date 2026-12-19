@@ -53,6 +53,7 @@ Polyfin's own views get an image of their own, with nothing to choose:
 |---|---|
 | A smart list shown as a library | Each user's own: a generated wide image of the first titles the list keeps for them, up to six, with the list's name across them |
 | A playlist, the [Watchlist playlist](tracking-imports.md#the-watchlist-playlist) included | Each viewer's own, the same way, from its first entries they can see, a series' poster standing for its episodes. An image uploaded with **Edit images** wins over it. |
+| A music playlist, whose first entry is a song | Each viewer's own, square, as music apps show playlists: the covers of its first albums they can see, each once. Four make a 2 by 2 grid; with fewer, the first fills the image alone. It has no name across it. An image uploaded with **Edit images** wins over it. |
 | Live TV, Replay, Collections and Playlists | An emblem, the same for every user and in every language: the view's sign in the colors of Polyfin's logo, without words |
 
 ![The emblems of Live TV, Replay, Collections and Playlists: a screen, a circle turning back, a pile of cases and the lines of a list, each with a play sign, in violet to cyan over a dark background](images/view-emblems.webp)
@@ -60,7 +61,9 @@ Polyfin's own views get an image of their own, with nothing to choose:
 **Each user's own image:**
 
 - It is drawn as other [generated images](#generated-images) are, from the titles the list or the playlist shows that user, and its tag is theirs.
+- **Music playlists:** a song stands for its album's cover, as the user's apps show it for the song, else for its own artwork. Songs of one album, or with the same picture, give it once; songs without artwork give none. The image is drawn 1,000 pixels square. Jellyfin draws a music playlist's image the same way, but repeats its covers to fill four places; Polyfin shows the first alone instead.
 - Image requests carry no user, and a list or a playlist has the same identifier for everyone. So Polyfin finds the image by its tag, and keeps what each one shows in the database: an app asking for it after a restart still gets it.
+- **Asked without the tag:** some music apps ask for a playlist's image by its identifier alone, with the user's sign-in. They get the image that user is shown. Subsonic apps get it through `getCoverArt` (see [Subsonic apps](subsonic-apps.md)).
 - Once the image changes, the one before it is still served until the next change, as jellyfin-web keeps the list of views it was given for a minute.
 - Polyfin compares the titles shown with the first titles at most once a minute for each user, when the list or the playlist is listed.
 - A smart list's image changes as a collection's does, once half its titles have left the list's first 20.
