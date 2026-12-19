@@ -44,6 +44,7 @@ const sources: typeof en = {
     active: 'Ativa',
     off: 'Desativada',
     failed: 'Falha no download',
+    refused: 'Recusa requisições',
     channelsShown: (count: string) => `${count} canais exibidos`,
     notDownloaded: 'Ainda não baixada',
     moreActions: (name: string) => `Mais ações para ${name}`,
@@ -733,6 +734,30 @@ const sources: typeof en = {
     looserUnlinkLabel: (unit: string) => `Desvincular ${unit} do título`,
     looserUnlinked: (unit: string) =>
       `${unit} foi desvinculado: ele passa a ser identificado só pelo nome e ano exatos.`,
+  },
+  addonRefusals: {
+    title: 'Este complemento recusa algumas requisições do Polyfin',
+    healthLead: 'Recusadas na última vez que foram pedidas:',
+    requests: {
+      manifest: 'O manifesto dele',
+      search: 'Buscas',
+      catalog: 'Páginas de catálogo',
+      meta: 'Descrições',
+      stream: 'Streams',
+      subtitles: 'Legendas',
+      album: 'Páginas de álbum',
+      artist: 'Páginas de artista',
+      playlist: 'Páginas de playlist',
+      other: 'Outras requisições',
+    },
+    answer: (status: number, reason: string) =>
+      reason === '' ? `HTTP ${status}` : `HTTP ${status} (${reason})`,
+    cause:
+      'O complemento, ou o site por trás dele, as recusa. Alguns complementos atendem só ao próprio aplicativo, ou ao aplicativo para o qual foram feitos, e recusam todos os outros.',
+    fix: 'Verifique se o mesmo endereço funciona no aplicativo do próprio complemento, na mesma rede que o Polyfin, ou pergunte ao autor do complemento. O Polyfin não se passa por outro aplicativo.',
+    meanwhile:
+      'Os aplicativos recebem o que os outros complementos respondem. Um tipo de requisição sai desta lista na próxima resposta do complemento a ele.',
+    docs: 'Por que um complemento recusa o Polyfin',
   },
   mySources: {
     lede: 'Adicione suas próprias fontes Stremio, Eclipse e IPTV e escolha quais dos catálogos delas aparecem como bibliotecas nos seus aplicativos Jellyfin.',

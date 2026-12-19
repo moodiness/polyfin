@@ -44,6 +44,7 @@ const sources: typeof en = {
     active: 'Activa',
     off: 'Desactivada',
     failed: 'Error en la descarga',
+    refused: 'Rechaza solicitudes',
     channelsShown: (count: string) => `${count} canales mostrados`,
     notDownloaded: 'Todavía no se ha descargado',
     moreActions: (name: string) => `Más acciones para ${name}`,
@@ -743,6 +744,30 @@ const sources: typeof en = {
     looserUnlinkLabel: (unit: string) => `Desvincular ${unit} de su título`,
     looserUnlinked: (unit: string) =>
       `${unit} se ha desvinculado: solo se asocia por su nombre y año exactos.`,
+  },
+  addonRefusals: {
+    title: 'Esta extensión rechaza algunas solicitudes de Polyfin',
+    healthLead: 'Rechazadas la última vez que se pidieron:',
+    requests: {
+      manifest: 'Su manifiesto',
+      search: 'Búsquedas',
+      catalog: 'Páginas de catálogo',
+      meta: 'Descripciones',
+      stream: 'Transmisiones',
+      subtitles: 'Subtítulos',
+      album: 'Páginas de álbum',
+      artist: 'Páginas de artista',
+      playlist: 'Páginas de lista',
+      other: 'Otras solicitudes',
+    },
+    answer: (status: number, reason: string) =>
+      reason === '' ? `HTTP ${status}` : `HTTP ${status} (${reason})`,
+    cause:
+      'La extensión, o el sitio que hay detrás, las rechaza. Algunas extensiones solo sirven a su propia aplicación, o a la aplicación para la que se hicieron, y rechazan cualquier otra.',
+    fix: 'Compruebe que la misma dirección funciona en la aplicación propia de la extensión, en la misma red que Polyfin, o pregunte al autor de la extensión. Polyfin no se hace pasar por otra aplicación.',
+    meanwhile:
+      'Las aplicaciones reciben lo que responden las demás extensiones. Un tipo de solicitud sale de esta lista con la siguiente respuesta de la extensión a ese tipo.',
+    docs: 'Por qué una extensión rechaza Polyfin',
   },
   mySources: {
     lede: 'Añada sus propias fuentes de Stremio, Eclipse e IPTV y elija cuáles de sus catálogos aparecen como bibliotecas en sus aplicaciones de Jellyfin.',

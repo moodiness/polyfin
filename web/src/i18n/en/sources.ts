@@ -43,6 +43,7 @@ const sources = {
     active: 'Active',
     off: 'Off',
     failed: 'Download failed',
+    refused: 'Refuses requests',
     channelsShown: (count: string) => `${count} channels shown`,
     notDownloaded: 'Not downloaded yet',
     moreActions: (name: string) => `More actions for ${name}`,
@@ -710,6 +711,31 @@ const sources = {
     looserUnlinkLabel: (unit: string) => `Unlink ${unit} from its title`,
     looserUnlinked: (unit: string) =>
       `${unit} was unlinked: it is matched by its exact name and year only.`,
+  },
+  /** The kinds of requests an addon refused when last asked for them, on its page and in Health. */
+  addonRefusals: {
+    title: 'This addon refuses some of Polyfin’s requests',
+    healthLead: 'Refused when last asked:',
+    requests: {
+      manifest: 'Its manifest',
+      search: 'Searches',
+      catalog: 'Catalog pages',
+      meta: 'Descriptions',
+      stream: 'Streams',
+      subtitles: 'Subtitles',
+      album: 'Album pages',
+      artist: 'Artist pages',
+      playlist: 'Playlist pages',
+      other: 'Other requests',
+    },
+    answer: (status: number, reason: string) =>
+      reason === '' ? `HTTP ${status}` : `HTTP ${status} (${reason})`,
+    cause:
+      'The addon, or the site behind it, refuses them. Some addons serve only their own app, or the app they were made for, and refuse every other one.',
+    fix: 'Check that the same address works in the addon’s own app, on the same network as Polyfin, or ask the addon’s author. Polyfin does not pose as another app.',
+    meanwhile:
+      'The apps get what the other addons answer. A kind of request leaves this list at the addon’s next answer to it.',
+    docs: 'Why an addon refuses Polyfin',
   },
   mySources: {
     lede: 'Add your own Stremio, Eclipse and IPTV sources and choose which of their catalogs appear as libraries in your Jellyfin apps.',

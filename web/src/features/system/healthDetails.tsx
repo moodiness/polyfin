@@ -43,6 +43,7 @@ import {
   type StatusTone,
 } from '@/ui'
 import { lineupPath } from '@/features/iptv/lineup'
+import { RefusalList } from '@/features/sources/parts'
 import { hdrPathText } from '@/features/settings/hdrPath'
 import { unreadableName } from '@/features/system/problems'
 import { dateTime, errorMessage, formatBytes, formatSpan, relativeTime } from '@/format'
@@ -358,6 +359,25 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
                       ),
                       addon.backgroundPause.reason,
                     )}
+                  </Notice>
+                )}
+                {addon.enabled && addon.refusals.length > 0 && (
+                  <Notice
+                    tone="warn"
+                    nested
+                    className="mt-4"
+                    action={
+                      addon.owner === null && (
+                        <TextLink to={`/sources/shared/${addon.id}`}>
+                          {text.problemAction.source}
+                        </TextLink>
+                      )
+                    }
+                  >
+                    <div className="text-small">
+                      <p>{t.addonRefusals.healthLead}</p>
+                      <RefusalList refusals={addon.refusals} />
+                    </div>
                   </Notice>
                 )}
                 <AddonTraffic addon={addon} />

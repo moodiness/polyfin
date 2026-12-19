@@ -696,6 +696,41 @@ type addonHealthJSON struct {
 	// BackgroundPause is the pause of the background requests to the
 	// addon's server, nil when none runs.
 	BackgroundPause *backgroundPauseJSON `json:"backgroundPause"`
+	// Refusals are the kinds of requests the addon refused when last
+	// asked for them, the latest first (see stremio.Health.Refusals).
+	Refusals []refusalJSON `json:"refusals"`
+}
+
+// refusalJSON is an addon's last refusal of a kind of request (see
+// stremio.Refusal): request is manifest, search, catalog, meta, stream,
+// subtitles, album, artist, playlist or other; reason is the reason it
+// gave, empty when none.
+type refusalJSON struct {
+	Request string    `json:"request"`
+	Status  int       `json:"status"`
+	Reason  string    `json:"reason"`
+	At      time.Time `json:"at"`
+}
+
+// newRefusalsJSON describes refusals, an empty list for none.
+func newRefusalsJSON(refusals []stremio.Refusal) []refusalJSON {
+	result := make([]refusalJSON, len(refusals))
+	for i, r := range refusals {
+		result[i] = refusalJSON{Request: r.Request, Status: r.Status, Reason: r.Reason, At: r.At}
+	}
+	return result
+}
+
+// addonRefusals are the refusals the requests to addon, confined to
+// public addresses or not, last met (see stremio.Health.Refusals): none
+// for a source of another kind than a Stremio or Eclipse addon, or one
+// not asked since the server started.
+func (h *handler) addonRefusals(addon addons.Addon, confined bool) []refusalJSON {
+	if h.Health.Addons == nil || !addon.Stremio() && !addon.Eclipse() {
+		return []refusalJSON{}
+	}
+	health, _ := h.Health.Addons.Health(addon.ManifestURL, confined)
+	return newRefusalsJSON(health.Refusals)
 }
 
 // originCountJSON counts the requests of an origin: apps, the requests
@@ -954,7 +989,7 @@ func (h *handler) health(w http.ResponseWriter, r *http.Request) {
 func (h *handler) addonHealth(addon addons.Addon, scope ownedScope) addonHealthJSON {
 	result := addonHealthJSON{ID: addon.ID.String(), Owner: scope.Owner, Name: addon.Name(), Enabled: addon.Enabled,
 		RefreshedAt: addon.RefreshedAt, Hour: originCounts(stremio.Counts{}), Day: originCounts(stremio.Counts{}),
-		Notices: []noticeJSON{}}
+		Notices: []noticeJSON{}, Refusals: []refusalJSON{}}
 	if h.Health.BackgroundPause != nil {
 		if until, reason, ok := h.Health.BackgroundPause(addon); ok {
 			result.BackgroundPause = &backgroundPauseJSON{Until: until, Reason: reason}
@@ -984,6 +1019,7 @@ func (h *handler) addonHealth(addon addons.Addon, scope ownedScope) addonHealthJ
 		result.Notices = append(result.Notices, noticeJSON{Text: notice.Text, RateLimited: notice.RateLimited,
 			Answers: notice.Answers, Background: notice.Background, FirstAt: notice.First, LastAt: notice.Last})
 	}
+	result.Refusals = newRefusalsJSON(health.Refusals)
 	return result
 }
 
@@ -1141,7 +1177,7 @@ func (h *handler) sources(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, addon := range list {
-			described, err := h.addonJSON(r, scope.Scope, addon)
+			described, err := h.addonJSON(r, scope.Scope, scope.Member, addon)
 			if err != nil {
 				h.internalError(w, r, err)
 				return

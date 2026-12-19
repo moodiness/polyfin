@@ -44,6 +44,7 @@ const sources: typeof en = {
     active: 'Aktiv',
     off: 'Aus',
     failed: 'Download fehlgeschlagen',
+    refused: 'Lehnt Anfragen ab',
     channelsShown: (count: string) => `${count} Kanäle angezeigt`,
     notDownloaded: 'Noch nicht heruntergeladen',
     moreActions: (name: string) => `Weitere Aktionen für ${name}`,
@@ -740,6 +741,30 @@ const sources: typeof en = {
     looserUnlinkLabel: (unit: string) => `Zuordnung von ${unit} aufheben`,
     looserUnlinked: (unit: string) =>
       `Die Zuordnung von ${unit} wurde aufgehoben: Sie erfolgt nur noch nach genauem Namen und Jahr.`,
+  },
+  addonRefusals: {
+    title: 'Dieses Add-on lehnt einige Anfragen von Polyfin ab',
+    healthLead: 'Bei der letzten Anfrage abgelehnt:',
+    requests: {
+      manifest: 'Sein Manifest',
+      search: 'Suchen',
+      catalog: 'Katalogseiten',
+      meta: 'Beschreibungen',
+      stream: 'Streams',
+      subtitles: 'Untertitel',
+      album: 'Albumseiten',
+      artist: 'Künstlerseiten',
+      playlist: 'Playlistseiten',
+      other: 'Andere Anfragen',
+    },
+    answer: (status: number, reason: string) =>
+      reason === '' ? `HTTP ${status}` : `HTTP ${status} (${reason})`,
+    cause:
+      'Das Add-on oder die Website dahinter lehnt sie ab. Manche Add-ons bedienen nur ihre eigene App oder die App, für die sie gemacht wurden, und lehnen jede andere ab.',
+    fix: 'Prüfe, ob dieselbe Adresse in der eigenen App des Add-ons im selben Netzwerk wie Polyfin funktioniert, oder frage den Autor des Add-ons. Polyfin gibt sich nicht als eine andere App aus.',
+    meanwhile:
+      'Die Apps erhalten, was die anderen Add-ons antworten. Eine Art von Anfrage verschwindet aus dieser Liste bei der nächsten Antwort des Add-ons darauf.',
+    docs: 'Warum ein Add-on Polyfin ablehnt',
   },
   mySources: {
     lede: 'Füge deine eigenen Stremio-, Eclipse- und IPTV-Quellen hinzu und wähle aus, welche ihrer Kataloge als Bibliotheken in deinen Jellyfin-Apps erscheinen.',

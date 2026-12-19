@@ -78,6 +78,10 @@ type addonJSON struct {
 	// new address only, which libraries followed their catalog's new
 	// identifier and which were removed with their catalog.
 	Libraries *catalogChangesJSON `json:"libraries,omitempty"`
+	// Refusals are the kinds of requests a Stremio or Eclipse addon
+	// refused when last asked for them, the latest first, as Health keeps
+	// them (see addonHealthJSON.Refusals); empty for other sources.
+	Refusals []refusalJSON `json:"refusals"`
 }
 
 // catalogChangesJSON is what a manifest downloaded again did to an
@@ -357,10 +361,12 @@ func newAddonJSON(addon addons.Addon) addonJSON {
 	}
 }
 
-// addonJSON describes an addon, an IPTV source's list, and a local
-// folder's scans.
-func (h *handler) addonJSON(r *http.Request, scope addons.Scope, addon addons.Addon) (addonJSON, error) {
+// addonJSON describes an addon, with the refusals of its requests, which
+// reach where those of a member's own addon may as member tells (see
+// addons.Member), an IPTV source's list, and a local folder's scans.
+func (h *handler) addonJSON(r *http.Request, scope addons.Scope, member bool, addon addons.Addon) (addonJSON, error) {
 	result := newAddonJSON(addon)
+	result.Refusals = h.addonRefusals(addon, addon.Confined(member))
 	if addon.Stremio() || addon.Eclipse() {
 		result.ConfigureLink = h.configureLink(r, scope, addon)
 		return result, nil
@@ -688,6 +694,12 @@ func (h *handler) scope(w http.ResponseWriter, r *http.Request) (addons.Scope, b
 	}
 }
 
+// sessionMember reports whether the sources of scope, the server's or the
+// caller's own (see scope), are a member's (see addons.Member).
+func sessionMember(r *http.Request, scope addons.Scope) bool {
+	return addons.Member(scope, sessionFrom(r.Context()).User.IsAdministrator)
+}
+
 // confined reports whether the caller's addon requests must stay on public
 // addresses: only administrators may make the server reach local networks.
 func confined(r *http.Request) bool {
@@ -831,7 +843,7 @@ func (h *handler) answerAddonChanges(w http.ResponseWriter, r *http.Request, sco
 		h.internalError(w, r, err)
 		return
 	}
-	result, err := h.addonJSON(r, scope, addon)
+	result, err := h.addonJSON(r, scope, sessionMember(r, scope), addon)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -853,8 +865,9 @@ func (h *handler) listAddons(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := make([]addonJSON, 0, len(installed))
+	member := sessionMember(r, scope)
 	for _, addon := range installed {
-		described, err := h.addonJSON(r, scope, addon)
+		described, err := h.addonJSON(r, scope, member, addon)
 		if err != nil {
 			h.internalError(w, r, err)
 			return
@@ -892,7 +905,7 @@ func (h *handler) installAddon(w http.ResponseWriter, r *http.Request) {
 	if addon.UsedBy.Listed {
 		h.usedByChanged(r.Context(), addon)
 	}
-	result, err := h.addonJSON(r, scope, addon)
+	result, err := h.addonJSON(r, scope, sessionMember(r, scope), addon)
 	if err != nil {
 		h.internalError(w, r, err)
 		return

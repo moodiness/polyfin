@@ -1287,7 +1287,37 @@ export type Addon = {
    * addresses; '' while it is not told.
    */
   network: 'local' | 'public' | ''
+  /**
+   * The kinds of requests a Stremio or Eclipse addon refused when last asked for them, the latest
+   * first, as System › Health keeps them since the server started; empty for other sources.
+   */
+  refusals: AddonRefusal[]
 }
+
+/**
+ * An addon's last refusal of a kind of request (HTTP 401, 403 or another client error but 404 and
+ * 429): `request` names the kind, `reason` is what the addon said, URLs and keys hidden, '' when
+ * it said nothing. A kind leaves at the next answer to one of its requests.
+ */
+export type AddonRefusal = {
+  request: AddonRequest
+  status: number
+  reason: string
+  at: string
+}
+
+/** A kind of request Polyfin makes to an addon, as its refusals name it. */
+export type AddonRequest =
+  | 'manifest'
+  | 'search'
+  | 'catalog'
+  | 'meta'
+  | 'stream'
+  | 'subtitles'
+  | 'album'
+  | 'artist'
+  | 'playlist'
+  | 'other'
 
 /**
  * What a manifest downloaded again did to an addon's libraries: a catalog whose identifier changed,
@@ -6764,6 +6794,8 @@ export type AddonHealth = {
   notices: AddonNotice[]
   /** The pause of the background requests to its server; null when none runs. */
   backgroundPause: { until: string; reason: 'rate_limited' | 'timeout' } | null
+  /** The kinds of requests it refused when last asked for them, the latest first. */
+  refusals: AddonRefusal[]
 }
 
 /** What a request to an addon was made for: `apps` when a user waits, else background work. */
