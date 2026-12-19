@@ -278,7 +278,10 @@ func (h *Handler) audioURL(r *http.Request, item accounts.ID, version library.Ve
 
 // audioPlaybackInfo answers PlaybackInfo for a track: its one version,
 // decided for the app's device profile. A track whose addon gives no
-// stream plays nowhere, as a title none of whose versions plays.
+// stream plays nowhere, as a title none of whose versions plays. A song
+// is looked up on LRCLIB while its addon is asked for its stream, and its
+// source lists a Lyric stream when its lyrics are known by the time the
+// answer is ready: the answer never waits for LRCLIB.
 func (h *Handler) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, user accounts.User, item library.Item, request playbackInfoRequest) {
 	if request.MediaSourceId != "" {
 		if requested, ok := parseGUID(request.MediaSourceId); !ok || requested != item.ID {
@@ -288,6 +291,7 @@ func (h *Handler) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, user
 			}
 		}
 	}
+	h.lookUpLyrics(item)
 	version, err := h.version(r.Context(), user, item, item.ID)
 	if failed, ok := errors.AsType[*library.StreamError](err); ok && r.Context().Err() == nil {
 		h.Logger.Info("A track's addon gave no stream", "addon", failed.Addon, "error", failed.Err)
@@ -309,6 +313,9 @@ func (h *Handler) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, user
 	source := h.audioSource(r, item, version, d)
 	// Jellyfin names the default track in a song's details, not here.
 	source.DefaultAudioStreamIndex = nil
+	if h.knownLyrics(r.Context(), item) {
+		source.MediaStreams = withLyricStream(source.MediaStreams)
+	}
 	decision := playback.AudioDecision{DirectPlay: true}
 	if request.DeviceProfile != nil {
 		decision = playback.DecideAudio(request.DeviceProfile, d.source, playback.AudioOptions{
@@ -852,6 +859,10 @@ func (h *Handler) addAudioSources(r *http.Request, user accounts.User, dto *Base
 				d = describedAudio{analysis: media.Analysis{Duration: version.Runtime}}
 			}
 			source := h.audioSource(r, item, version, d)
+			// As HasLyrics tells, which the DTO already carries.
+			if item.Kind == library.KindTrack && dto.HasLyrics != nil && *dto.HasLyrics {
+				source.MediaStreams = withLyricStream(source.MediaStreams)
+			}
 			sources, streams = []MediaSourceInfo{source}, source.MediaStreams
 			// Jellyfin gives a song's container, not an audiobook's.
 			if item.Kind == library.KindTrack {
