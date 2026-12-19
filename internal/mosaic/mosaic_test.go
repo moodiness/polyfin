@@ -377,3 +377,40 @@ func TestFontsComeFromTheFolderThenGoBold(t *testing.T) {
 		t.Error("Go Bold does not write Cyrillic without a folder")
 	}
 }
+
+// A square image of covers shows four in a 2 by 2 grid, the first four in
+// order, row by row; with fewer, the first alone, filling the image; as
+// they are, without shade nor name.
+func TestCoverDrawingsShowTheCoversAsTheyAre(t *testing.T) {
+	t.Parallel()
+	fonts := NewFonts(t.TempDir())
+	covers := []color.RGBA{{R: 200, A: 255}, {G: 200, A: 255}, {B: 200, A: 255}, {R: 200, G: 200, A: 255}, {G: 200, B: 200, A: 255}}
+	draw := func(n int) *image.RGBA {
+		drawing := NewCoverDrawing(n)
+		for i := range drawing.Shown() {
+			drawing.Cover(i, solid(covers[i]))
+		}
+		return drawing.Finish("Late Drive", fonts)
+	}
+	at := func(picture *image.RGBA, x, y int) color.RGBA { return picture.RGBAAt(x, y) }
+	grid := draw(5)
+	if grid.Bounds() != image.Rect(0, 0, CoverSize, CoverSize) {
+		t.Fatalf("bounds: %v", grid.Bounds())
+	}
+	for i, point := range []image.Point{{250, 250}, {750, 250}, {250, 750}, {750, 750}} {
+		if got := at(grid, point.X, point.Y); got != covers[i] {
+			t.Errorf("cell %d: %v, want %v", i, got, covers[i])
+		}
+	}
+	if got := at(grid, 999, 999); got != covers[3] {
+		t.Errorf("the last cell's corner is shaded: %v", got)
+	}
+	for _, n := range []int{1, 2, 3} {
+		alone := draw(n)
+		for _, point := range []image.Point{{0, 0}, {500, 500}, {999, 999}} {
+			if got := at(alone, point.X, point.Y); got != covers[0] {
+				t.Errorf("%d covers, at %v: %v, want the first alone", n, point, got)
+			}
+		}
+	}
+}

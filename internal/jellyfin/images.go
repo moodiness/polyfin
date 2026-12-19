@@ -1198,6 +1198,9 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 	}
 	imageType := r.PathValue("imageType")
 	var found library.Artwork
+	// callers tells an image that depends on the caller's sign-in (see
+	// callersPlaylistArtwork).
+	var callers bool
 	url, uploaded := h.Library.UploadedArtwork(id, imageType)
 	if uploaded {
 		found.URL = url
@@ -1256,6 +1259,14 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 			found, err = replaced, nil
 		}
 	}
+	// A playlist is none of the above: its image asked for without its tag
+	// is the one its caller is shown, looked up only for what nothing else
+	// is (see callersPlaylistArtwork).
+	if errors.Is(err, library.ErrNotFound) && tag == "" {
+		if view, ok := h.callersPlaylistArtwork(r, id, imageType); ok {
+			found, err, callers = view, nil, true
+		}
+	}
 	if errors.Is(err, library.ErrNotFound) {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -1300,6 +1311,10 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 	switch {
 	case drawn && preview:
 		header.Set("Cache-Control", "no-store")
+	case callers:
+		// Served for the caller's sign-in, at an address without its tag:
+		// no shared cache keeps it for others.
+		header.Set("Cache-Control", "private, max-age=604800")
 	case immutable && (drawn || !badged):
 		header.Set("Cache-Control", immutableImage)
 	default:

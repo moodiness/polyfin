@@ -25,9 +25,10 @@ import (
 // time an app asks for it, from the posters it shows, downloaded as any
 // artwork is relayed, then kept as relayed artwork is, in memory and in
 // the cache folder's images (see imageCache), at 1,000 by 1,500 pixels for
-// a poster and 1,920 by 1,080 for a wide image. Apps asking for smaller
-// ones get them resized, as artwork is. Its URL changes with what it
-// shows, which gives it a new tag.
+// a poster, 1,920 by 1,080 for a wide image and 1,000 by 1,000 for a
+// music playlist's covers. Apps asking for smaller ones get them resized,
+// as artwork is. Its URL changes with what it shows, which gives it a new
+// tag.
 //
 // The Live TV, Replay, Collections and Playlists views show an emblem of
 // their own (see library.EmblemImage), drawn without posters.
@@ -50,10 +51,11 @@ func withEmblem(item library.Item) library.Item {
 
 // viewArtwork returns the image of type imageType of a view of Polyfin's
 // that has one of its own: an emblem, the same for everyone, or, by its
-// tag, a user's image of a watchlist or of a smart list shown as a
-// library (see library.Service.PersonalArtwork). A playlist with nothing
-// to draw shows the Playlists emblem (see playlistDtos), which its tag
-// names whatever the playlist.
+// tag, a user's image of a playlist or of a smart list shown as a library
+// (see library.Service.PersonalArtwork). A playlist with nothing to draw
+// shows the Playlists emblem (see playlistImage), which its tag names
+// whatever the playlist. A playlist's image asked for without its tag is
+// found by callersPlaylistArtwork.
 func (h *Handler) viewArtwork(ctx context.Context, id accounts.ID, imageType, tag string) (library.Artwork, bool) {
 	if !strings.EqualFold(imageType, "Primary") {
 		return library.Artwork{}, false
@@ -65,6 +67,37 @@ func (h *Handler) viewArtwork(ctx context.Context, id accounts.ID, imageType, ta
 		return library.EmblemArtwork(mosaic.EmblemPlaylists), true
 	}
 	return h.Library.PersonalArtwork(ctx, id, tag)
+}
+
+// callersPlaylistArtwork returns the Primary image the signed-in caller of
+// r is shown of playlist id (see seenPlaylistImage): music apps ask for an
+// item's image by its identifier alone, with their sign-in, and a
+// playlist's image differs with whoever sees it. A request without a
+// sign-in, or for no playlist the caller sees, finds none. It is answered
+// for the caller only, never to a shared cache (see taggedArtwork).
+func (h *Handler) callersPlaylistArtwork(r *http.Request, id accounts.ID, imageType string) (library.Artwork, bool) {
+	if !strings.EqualFold(imageType, "Primary") {
+		return library.Artwork{}, false
+	}
+	p, err := h.Playlists.Get(r.Context(), id)
+	if err != nil {
+		return library.Artwork{}, false
+	}
+	c, ok, err := h.signedInCaller(r)
+	if err != nil || !ok || !p.Visible(c.User.ID) {
+		return library.Artwork{}, false
+	}
+	image, err := h.seenPlaylistImage(r.Context(), c.User, p)
+	if err != nil {
+		if r.Context().Err() == nil {
+			h.Logger.Debug("A playlist's image could not be found", "playlist", id.String(), "error", err)
+		}
+		return library.Artwork{}, false
+	}
+	if image == library.EmblemImage(mosaic.EmblemPlaylists).URL() {
+		return library.EmblemArtwork(mosaic.EmblemPlaylists), true
+	}
+	return h.Library.PersonalArtwork(r.Context(), id, library.ImageTag(image))
 }
 
 // fontsFor holds the fonts names are written with, read again when the
@@ -111,8 +144,9 @@ func (h *Handler) generatedArtwork(ctx context.Context, target string, g library
 		return h.studioLogoArtwork(ctx, target, g)
 	}
 	confined = confined || g.Confined
+	tiles, _, _ := drawnShape(g)
 	drawn, err := h.images.fetch(ctx, target, func(ctx context.Context) (artwork, error) {
-		bodies := make([][]byte, min(len(g.Posters), mosaic.Tiles(g.Wide)))
+		bodies := make([][]byte, min(len(g.Posters), tiles))
 		var missing bool
 		var mu sync.Mutex
 		var group errgroup.Group
@@ -163,6 +197,18 @@ func (h *Handler) generatedArtwork(ctx context.Context, target string, g library
 	return drawn, err
 }
 
+// drawnShape is how many posters the image of g shows at most, and its
+// size.
+func drawnShape(g library.GeneratedImage) (tiles int, width, height int64) {
+	switch {
+	case g.Square:
+		return mosaic.Covers, mosaic.CoverSize, mosaic.CoverSize
+	case g.Wide:
+		return mosaic.Tiles(true), mosaic.WideWidth, mosaic.WideHeight
+	}
+	return mosaic.Tiles(false), mosaic.PosterWidth, mosaic.PosterHeight
+}
+
 // drawPosters draws the image of g from the posters downloaded, bodies,
 // nil for one missing: each is decoded, then scaled into its cell and let
 // go before the next is decoded, so that the drawing holds one decoded
@@ -175,10 +221,7 @@ func (h *Handler) generatedArtwork(ctx context.Context, target string, g library
 // encoded once its posters are let go: it and its encoding hold 20 bytes
 // for each of its pixels, 41 MB at most.
 func (h *Handler) drawPosters(g library.GeneratedImage, bodies [][]byte) *image.RGBA {
-	width, height := int64(mosaic.PosterWidth), int64(mosaic.PosterHeight)
-	if g.Wide {
-		width, height = mosaic.WideWidth, mosaic.WideHeight
-	}
+	_, width, height := drawnShape(g)
 	held := func(p pictureCost) int64 {
 		return h.images.drawingBeside + 4*width*height + max(p.decoding, p.decoded+p.fitting(width, height))
 	}
@@ -190,7 +233,12 @@ func (h *Handler) drawPosters(g library.GeneratedImage, bodies [][]byte) *image.
 	}
 again:
 	for {
-		drawing := mosaic.NewDrawing(len(candidates), g.Wide)
+		var drawing *mosaic.Drawing
+		if g.Square {
+			drawing = mosaic.NewCoverDrawing(len(candidates))
+		} else {
+			drawing = mosaic.NewDrawing(len(candidates), g.Wide)
+		}
 		for i, body := range candidates[:drawing.Shown()] {
 			poster, _, err := h.decodePicture(body, held)
 			if err != nil {

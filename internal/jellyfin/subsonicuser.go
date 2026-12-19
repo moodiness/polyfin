@@ -85,7 +85,8 @@ func playlistSongs(p playlists.Playlist, songs map[accounts.ID]library.Item) ([]
 }
 
 // describePlaylist describes p and its songs, with its entries when
-// entries is set.
+// entries is set. Its cover is its own, as the user is shown it (see
+// subsonicPlaylistCover).
 func (h *Handler) describePlaylist(c *subsonicCall, p playlists.Playlist, songs []library.Item, entries bool) ssPlaylist {
 	owner := c.user.Name
 	if p.Owner != c.user.ID {
@@ -100,7 +101,7 @@ func (h *Handler) describePlaylist(c *subsonicCall, p playlists.Playlist, songs 
 	list := ssPlaylist{ID: p.ID.String(), Name: p.Name, Owner: owner, Public: p.OpenAccess, SongCount: len(songs),
 		Duration: songsLength(songs), Created: subsonicTime(p.Created), Changed: subsonicTime(changed), Readonly: !p.Editable(c.user.ID)}
 	if len(songs) > 0 {
-		list.CoverArt = songs[0].ID.String()
+		list.CoverArt = p.ID.String()
 	}
 	if entries {
 		list.Entries = c.songs(songs)
@@ -110,7 +111,7 @@ func (h *Handler) describePlaylist(c *subsonicCall, p playlists.Playlist, songs 
 
 // describeFolderPlaylist describes a local music folder's playlist, which
 // no app changes, and its songs, with its entries when entries is set: its
-// cover is its first song's, as for the other playlists.
+// cover is its first song's.
 func (h *Handler) describeFolderPlaylist(c *subsonicCall, item library.Item, songs []library.Item, entries bool) ssPlaylist {
 	created := subsonicTime(time.Unix(0, 0))
 	if since, err := h.Library.KeptSince(c.context(), []accounts.ID{item.ID}); err == nil {

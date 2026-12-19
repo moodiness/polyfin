@@ -14,6 +14,7 @@ import (
 	"github.com/moodiness/polyfin/internal/collections"
 	"github.com/moodiness/polyfin/internal/jellyfin"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/playlists"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
@@ -58,7 +59,7 @@ func TestEpisodeOrderSeriesCarryTheirPoster(t *testing.T) {
 		o.EpisodeOrders = lib
 		// Polyfin's image route, which the admin app's posters load from.
 		images = httptest.NewServer(jellyfin.New(jellyfin.Options{Accounts: o.Accounts, Library: lib, Stremio: deps.client,
-			Collections: collections.New(deps.pool), Logger: logger, CacheDir: t.TempDir()}))
+			Collections: collections.New(deps.pool), Playlists: playlists.New(deps.pool), Logger: logger, CacheDir: t.TempDir()}))
 		t.Cleanup(images.Close)
 	})
 	admin := api.signedIn("root", true)

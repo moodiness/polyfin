@@ -27,6 +27,12 @@ import (
 // has its images compared again at its next listing (see
 // AddToWatchlist).
 //
+// A music playlist's image is square instead, as Jellyfin draws its music
+// playlists': the covers of its first albums, each once, four in a grid,
+// or with fewer the first alone, without its name (see
+// mosaic.NewCoverDrawing). A song stands for its album's cover, or its
+// own artwork when its album has none.
+//
 // Image requests come without a user, and a playlist's image differs with
 // whoever sees it: the image is found by its tag (see PersonalArtwork),
 // which its URL gives. What each image shows is kept in the database, so
@@ -137,13 +143,13 @@ func (s *Service) loadPersonal(ctx context.Context) error {
 		return nil
 	}
 	p.entries, p.tags, p.previous = map[personalKey]generatedEntry{}, map[personalTag]*personalShared{}, map[personalKey]personalTag{}
-	rows, err := s.db.Query(ctx, "SELECT user_id, view_id, name, titles, posters, confined FROM personal_images")
+	rows, err := s.db.Query(ctx, "SELECT user_id, view_id, name, titles, posters, confined, square FROM personal_images")
 	if err != nil {
 		return err
 	}
 	var key personalKey
 	var c generatedChoice
-	if _, err := pgx.ForEachRow(rows, []any{&key.user, &key.view, &c.name, &c.titles, &c.posters, &c.confined}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&key.user, &key.view, &c.name, &c.titles, &c.posters, &c.confined, &c.square}, func() error {
 		p.remember(key, generatedEntry{choice: c, found: true})
 		c = generatedChoice{}
 		return nil
@@ -176,8 +182,9 @@ type personalSource struct {
 
 // personalImage returns the URL of the image of view, named name, as the
 // user of v is shown it, "" when there is none: from the first titles find
-// gives, compared as rechoose does, strict for a watchlist.
-func (s *Service) personalImage(ctx context.Context, v view, id accounts.ID, name string, source personalSource,
+// gives, compared as rechoose does, strict for a playlist, square for
+// covers.
+func (s *Service) personalImage(ctx context.Context, v view, id accounts.ID, name string, square bool, source personalSource,
 	find func() ([]candidate, bool, bool)) string {
 	if v.user == (accounts.ID{}) || v.restricted() {
 		return ""
@@ -190,12 +197,14 @@ func (s *Service) personalImage(ctx context.Context, v view, id accounts.ID, nam
 		}
 		return ""
 	}
-	next, remember := s.rechoose(ctx, entry, name, find, source.playlist != nil, func(choice generatedChoice) error {
-		_, err := s.db.Exec(ctx, `INSERT INTO personal_images (user_id, view_id, smart_list_id, playlist_id, home_row_id, name, titles, posters, confined)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	next, remember := s.rechoose(ctx, entry, name, square, find, source.playlist != nil, func(choice generatedChoice) error {
+		_, err := s.db.Exec(ctx, `INSERT INTO personal_images (user_id, view_id, smart_list_id, playlist_id, home_row_id, name, titles, posters, confined,
+				square)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (user_id, view_id) DO UPDATE SET name = excluded.name, titles = excluded.titles, posters = excluded.posters,
-				confined = excluded.confined, chosen_at = now()`,
-			key.user, key.view, source.smartList, source.playlist, source.homeRow, choice.name, choice.titles, choice.posters, choice.confined)
+				confined = excluded.confined, square = excluded.square, chosen_at = now()`,
+			key.user, key.view, source.smartList, source.playlist, source.homeRow, choice.name, choice.titles, choice.posters, choice.confined,
+			choice.square)
 		return err
 	})
 	if remember {
@@ -211,14 +220,15 @@ func (s *Service) personalImage(ctx context.Context, v view, id accounts.ID, nam
 
 // PlaylistImage returns the URL of the image of playlist, named name, as
 // user is shown it, whose first titles are ids, a series standing for its
-// episodes: "" when there is none.
-func (s *Service) PlaylistImage(ctx context.Context, user accounts.User, playlist accounts.ID, name string, ids []accounts.ID) string {
+// episodes: "" when there is none. A music playlist's is square, of its
+// first albums' covers.
+func (s *Service) PlaylistImage(ctx context.Context, user accounts.User, playlist accounts.ID, name string, ids []accounts.ID, music bool) string {
 	v, err := s.view(ctx, user)
 	if err != nil {
 		return ""
 	}
-	return s.personalImage(ctx, v, playlist, name, personalSource{playlist: &playlist}, func() ([]candidate, bool, bool) {
-		return s.posterCandidates(ctx, ids)
+	return s.personalImage(ctx, v, playlist, name, music, personalSource{playlist: &playlist}, func() ([]candidate, bool, bool) {
+		return s.posterCandidates(ctx, v, ids)
 	})
 }
 
@@ -237,24 +247,44 @@ func (s *Service) HomeRowImage(ctx context.Context, user accounts.User, folder, 
 	if playlist != (accounts.ID{}) {
 		source.playlist = &playlist
 	}
-	return s.personalImage(ctx, v, folder, name, source, func() ([]candidate, bool, bool) {
-		return s.posterCandidates(ctx, titles())
+	return s.personalImage(ctx, v, folder, name, false, source, func() ([]candidate, bool, bool) {
+		return s.posterCandidates(ctx, v, titles())
 	})
 }
 
 // posterCandidates describes the first of ids, in order, with their
-// posters, as candidates of a personal image.
-func (s *Service) posterCandidates(ctx context.Context, ids []accounts.ID) ([]candidate, bool, bool) {
+// posters, as candidates of a personal image of the user of v: a song
+// gives its album's cover, as the user is shown it, or its own artwork
+// when its album has none (see Service.albumArtwork). Each poster is
+// given once, by the first title that shows it: songs of one album, or
+// whose covers are the same image, show it once.
+func (s *Service) posterCandidates(ctx context.Context, v view, ids []accounts.ID) ([]candidate, bool, bool) {
 	ids = ids[:min(len(ids), generatedReach)]
 	records, err := s.loadAll(ctx, ids)
 	if err != nil {
 		return nil, false, false
 	}
 	byID := make(map[accounts.ID]record, len(records))
+	var albums []accounts.ID
 	for _, r := range records {
 		byID[r.ID] = r
+		if AudioKind(r.Kind) && r.Music != nil && r.Addon != nil {
+			if ref := r.Music.albumRef(*r.Addon); ref != "" {
+				albums = append(albums, itemID(ref))
+			}
+		}
+	}
+	if len(albums) > 0 {
+		found, err := s.loadAll(ctx, albums)
+		if err != nil {
+			return nil, false, false
+		}
+		for _, r := range found {
+			byID[r.ID] = r
+		}
 	}
 	confined := false
+	shown := map[string]bool{}
 	candidates := make([]candidate, 0, len(ids))
 	for _, id := range ids {
 		r, ok := byID[id]
@@ -262,8 +292,24 @@ func (s *Service) posterCandidates(ctx context.Context, ids []accounts.ID) ([]ca
 			continue
 		}
 		poster := ""
-		if r.Meta != nil && (strings.HasPrefix(r.Meta.Poster, "https://") || strings.HasPrefix(r.Meta.Poster, "http://")) {
+		switch {
+		case r.Meta != nil:
 			poster = r.Meta.Poster
+		case AudioKind(r.Kind) && r.Music != nil && r.Addon != nil:
+			if ref := r.Music.albumRef(*r.Addon); ref != "" {
+				if album, ok := byID[itemID(ref)]; ok && album.Music != nil {
+					poster = s.albumArtwork(v, album)
+				}
+			}
+			if poster == "" {
+				poster = s.musicArtwork(v, r.Music)
+			}
+		}
+		if !strings.HasPrefix(poster, "https://") && !strings.HasPrefix(poster, "http://") || shown[poster] {
+			poster = ""
+		}
+		if poster != "" {
+			shown[poster] = true
 			confined = confined || r.Confined
 		}
 		candidates = append(candidates, candidate{id, poster})
@@ -276,7 +322,7 @@ func (s *Service) posterCandidates(ctx context.Context, ids []accounts.ID) ([]ca
 // for them.
 func (s *Service) withSmartLibraryImage(ctx context.Context, v view, l smartList, item *Item) {
 	list := l.list.ID
-	image := s.personalImage(ctx, v, l.item.ID, s.shownName(l.item.ID, l.item.Name), personalSource{smartList: &list}, func() ([]candidate, bool, bool) {
+	image := s.personalImage(ctx, v, l.item.ID, s.shownName(l.item.ID, l.item.Name), false, personalSource{smartList: &list}, func() ([]candidate, bool, bool) {
 		return s.smartListCandidates(ctx, v, l.list)
 	})
 	if image != "" {

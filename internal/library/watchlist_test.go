@@ -247,7 +247,7 @@ func TestEachViewerGetsTheirOwnPlaylistMosaic(t *testing.T) {
 	first := []accounts.ID{movieID("tt41"), seriesID("tt31"), movieID("tt42")}
 	image := func(user accounts.User, name string, ids []accounts.ID) string {
 		t.Helper()
-		return e.service.PlaylistImage(ctx, user, playlist, name, ids)
+		return e.service.PlaylistImage(ctx, user, playlist, name, ids, false)
 	}
 	mine := image(e.member, "Watchlist", first)
 	theirs := image(e.admin, "Watchlist (member)", first)

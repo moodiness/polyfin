@@ -15,7 +15,9 @@ import (
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/lyrics"
+	"github.com/moodiness/polyfin/internal/mosaic"
 	"github.com/moodiness/polyfin/internal/playback"
+	"github.com/moodiness/polyfin/internal/playlists"
 	"github.com/moodiness/polyfin/internal/plays"
 )
 
@@ -564,13 +566,75 @@ func (h *Handler) touchSubsonic(c *subsonicCall, song library.Item) {
 }
 
 // subsonicCoverArt answers getCoverArt: the artwork of a song, an album or
-// an artist the user reaches, resized for size when asked as the Jellyfin
-// API resizes for maxWidth and maxHeight.
+// an artist the user reaches, or of a playlist they see (see
+// subsonicPlaylistCover), resized for size when asked as the Jellyfin API
+// resizes for maxWidth and maxHeight.
 func (h *Handler) subsonicCoverArt(c *subsonicCall) {
+	if h.subsonicPlaylistCover(c) {
+		return
+	}
 	item, ok := c.music("id", library.KindTrack, library.KindAlbum, library.KindArtist)
 	if !ok {
 		return
 	}
+	h.serveCoverArt(c, item.ID, "")
+}
+
+// subsonicPlaylistCover answers getCoverArt for a playlist of Polyfin's
+// the user sees, whose cover is the playlist's own (see describePlaylist):
+// the image they are shown of it through the Jellyfin API (see
+// seenPlaylistImage); for a user shown the Playlists emblem, who gets no
+// generated image, the artwork of its first song that shows one, its own
+// or its album's. It reports whether id named such a playlist.
+func (h *Handler) subsonicPlaylistCover(c *subsonicCall) bool {
+	id, err := accounts.ParseID(c.param("id"))
+	if err != nil {
+		return false
+	}
+	p, err := h.Playlists.Get(c.context(), id)
+	if errors.Is(err, playlists.ErrNotFound) || err == nil && (p.Watchlist || !p.Visible(c.user.ID)) {
+		return false
+	}
+	if err != nil {
+		c.internalError(err)
+		return true
+	}
+	image, err := h.seenPlaylistImage(c.context(), c.user, p)
+	if err != nil {
+		c.internalError(err)
+		return true
+	}
+	if image != library.EmblemImage(mosaic.EmblemPlaylists).URL() {
+		h.serveCoverArt(c, p.ID, library.ImageTag(image))
+		return true
+	}
+	found := map[accounts.ID]library.Item{}
+	ids := make([]accounts.ID, len(p.Entries))
+	for i, e := range p.Entries {
+		ids[i] = e.Item
+	}
+	if err := h.songsOf(c, ids, found); err != nil {
+		c.internalError(err)
+		return true
+	}
+	songs, _ := playlistSongs(p, found)
+	for _, song := range songs {
+		switch {
+		case song.Images.Primary != "":
+			h.serveCoverArt(c, song.ID, "")
+			return true
+		case song.AlbumPoster != "":
+			h.serveCoverArt(c, song.AlbumID, "")
+			return true
+		}
+	}
+	c.fail(ssNotFound, "The requested data was not found")
+	return true
+}
+
+// serveCoverArt answers getCoverArt with the Primary image of item id, by
+// its tag when tag is set, resized for size when asked.
+func (h *Handler) serveCoverArt(c *subsonicCall, id accounts.ID, tag string) {
 	image := c.r.Clone(c.context())
 	query := url.Values{}
 	if size := c.number("size", 0, 0, 4096); size > 0 {
@@ -578,10 +642,10 @@ func (h *Handler) subsonicCoverArt(c *subsonicCall) {
 		query.Set("maxHeight", strconv.Itoa(size))
 	}
 	image.URL = &url.URL{Path: c.r.URL.Path, RawQuery: query.Encode()}
-	image.SetPathValue("itemId", item.ID.String())
+	image.SetPathValue("itemId", id.String())
 	image.SetPathValue("imageType", "Primary")
 	image.SetPathValue("imageIndex", "")
-	h.taggedArtwork(c.w, image, "", false, true)
+	h.taggedArtwork(c.w, image, tag, false, true)
 }
 
 // subsonicLyrics answers getLyrics: the plain lyrics of the first song

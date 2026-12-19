@@ -1497,11 +1497,53 @@ func (h *Handler) filteredDtos(r *http.Request, user accounts.User, lists []play
 	return kept, nil
 }
 
+// playlistImage returns the Primary image user is shown of playlist p,
+// named name, whose entries user is shown are entries, of titles, and
+// whether it is wide: their own image of its first titles (see
+// library.Service.PlaylistImage), square, of its first albums' covers,
+// for a music playlist, whose first entry is a song, as Jellyfin draws
+// its music playlists' images. A playlist with nothing to draw, such as
+// a new member's empty Watchlist, shows the Playlists view's emblem,
+// wide, not a blank tile.
+func (h *Handler) playlistImage(ctx context.Context, user accounts.User, p accounts.ID, name string, entries []playlists.Entry,
+	titles map[accounts.ID]library.Item) (string, bool) {
+	music := len(entries) > 0 && library.AudioKind(titles[entries[0].Item].Kind)
+	if image := h.Library.PlaylistImage(ctx, user, p, name, posterTitles(entries, titles), music); image != "" {
+		return image, !music
+	}
+	return library.EmblemImage(viewEmblems[playlistsViewID]).URL(), true
+}
+
+// seenPlaylistImage returns the Primary image user, who sees playlist p,
+// is shown of it, as playlistDtos gives its tag: the image an
+// administrator uploaded, else the one playlistImage gives.
+func (h *Handler) seenPlaylistImage(ctx context.Context, user accounts.User, p playlists.Playlist) (string, error) {
+	titles, err := h.playlistContents(ctx, user, p)
+	if err != nil {
+		return "", err
+	}
+	entries, err := h.shownEntries(ctx, user, p, titles)
+	if err != nil {
+		return "", err
+	}
+	name, err := h.playlistName(ctx, user, p)
+	if err != nil {
+		return "", err
+	}
+	item := h.Library.Overridden(library.Item{ID: p.ID, Kind: library.KindMusicPlaylist, Name: name})[0]
+	if item.Images.Primary != "" {
+		return item.Images.Primary, nil
+	}
+	image, _ := h.playlistImage(ctx, user, p.ID, item.Name, entries, titles)
+	return image, nil
+}
+
 // playlistDtos describes playlists from the titles user can reach in them:
 // their number, runtime and genres, and how many the user played; whether
-// the user made them a favorite, or liked them, is their own. Each shows a
-// mosaic of its first titles user is shown, as Jellyfin draws one for its
-// playlists, unless an administrator uploaded an image for it.
+// the user made them a favorite, or liked them, is their own. Each shows
+// an image of its first titles user is shown, as Jellyfin draws one for
+// its playlists (see playlistImage), unless an administrator uploaded an
+// image for it.
 func (h *Handler) playlistDtos(r *http.Request, user accounts.User, lists []playlists.Playlist, fields fieldSet, detail bool) ([]BaseItemDto, error) {
 	titles, err := h.playlistContents(r.Context(), user, lists...)
 	if err != nil {
@@ -1547,13 +1589,7 @@ func (h *Handler) playlistDtos(r *http.Request, user accounts.User, lists []play
 		item := h.Library.Overridden(library.Item{ID: p.ID, Kind: library.KindMusicPlaylist, Name: name, Genres: genres})[0]
 		genres = item.Genres
 		if item.Images.Primary == "" {
-			// A playlist with nothing to draw, such as a new member's empty
-			// Watchlist, shows the Playlists view's emblem, not a blank tile.
-			image := h.Library.PlaylistImage(r.Context(), user, p.ID, item.Name, posterTitles(entries, titles))
-			if image == "" {
-				image = library.EmblemImage(viewEmblems[playlistsViewID]).URL()
-			}
-			item.Images.Primary, item.WidePrimary = image, true
+			item.Images.Primary, item.WidePrimary = h.playlistImage(r.Context(), user, p.ID, item.Name, entries, titles)
 		}
 		dto := BaseItemDto{
 			Name:              item.Name,
