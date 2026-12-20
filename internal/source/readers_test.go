@@ -15,6 +15,7 @@ import (
 )
 
 func TestBoundRoundsUpWithoutOverflow(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ end, blocks int64 }{
 		{-1, 0}, {0, 0}, {1, 1}, {blockSize, 1}, {blockSize + 1, 2}, {math.MaxInt64, maxSize / blockSize},
 	} {
@@ -55,6 +56,7 @@ func TestInterruptedSourceWaitsForResume(t *testing.T) {
 }
 
 func TestClosingOneReaderLeavesTheOtherWaiting(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		s := waitingSource(t)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -86,6 +88,7 @@ func TestClosingOneReaderLeavesTheOtherWaiting(t *testing.T) {
 }
 
 func TestCanceledReadAndWarmDoNotWakeAConnection(t *testing.T) {
+	t.Parallel()
 	s := waitingSource(t)
 	s.wake = make(chan struct{}, 1)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -102,8 +105,10 @@ func TestCanceledReadAndWarmDoNotWakeAConnection(t *testing.T) {
 }
 
 func TestBlockedReadersAndWarmStop(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{"close", "discard", "failure"} {
 		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				s := waitingSource(t)
 				r := s.reader(false, NewBound(0))

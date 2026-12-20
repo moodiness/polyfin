@@ -214,6 +214,7 @@ func TestAiringAtNinetySecondsIn(t *testing.T) {
 }
 
 func TestScheduleStopsAtListingLimit(t *testing.T) {
+	t.Parallel()
 	epoch := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	list := entries(time.Minute, time.Minute, time.Minute)
 	c := Channel{Epoch: epoch, Entries: list}

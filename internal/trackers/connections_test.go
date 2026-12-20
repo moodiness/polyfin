@@ -129,6 +129,7 @@ func TestDisconnectCancelsPendingCodeExchange(t *testing.T) {
 // Neither a key check nor a pasted AniList code needs a visible sign-in
 // page. Both can still be in flight when the user disconnects.
 func TestDisconnectCancelsAnUnfinishedSignIn(t *testing.T) {
+	t.Parallel()
 	for _, service := range []string{AniList, MDBList, Trakt} {
 		t.Run(service, func(t *testing.T) {
 			t.Parallel()

@@ -75,6 +75,7 @@ func TestMetadataKeepsTheBrowsableParent(t *testing.T) {
 		{"video", library.KindFolder, library.KindVideo, folderPrefix},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			parent := accounts.ID{1}
 			listed, total := objectPage([]library.Item{{Kind: tc.folder, ID: parent}}, rootID, 0, 1)
 			if total != 1 || len(listed) != 1 || !listed[0].container || listed[0].id != tc.prefix+parent.String() {
