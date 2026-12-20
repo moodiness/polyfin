@@ -20,6 +20,8 @@ func TestHealthFollowsTheRequestsMadeToAnAddon(t *testing.T) {
 	var status atomic.Int32
 	status.Store(http.StatusOK)
 	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// Make the measured response span a tick even on a coarse clock.
+		time.Sleep(time.Millisecond)
 		w.WriteHeader(int(status.Load()))
 		_, _ = w.Write([]byte(`{"metas":[]}`))
 	}))
@@ -507,6 +509,9 @@ func TestHealthKeepsTheLastRefusalOfEachKindOfRequest(t *testing.T) {
 	manifest := addon.URL + "/secret-config/manifest.json"
 	base := addon.URL + "/secret-config"
 	client := NewClient("test")
+	// Even refusals in the same clock tick have a definite order.
+	at := time.Now()
+	client.health.now = func() time.Time { return at }
 	refusals := func() []Refusal {
 		health, _ := client.Health(manifest, false)
 		return health.Refusals

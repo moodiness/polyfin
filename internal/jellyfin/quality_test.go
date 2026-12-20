@@ -257,19 +257,20 @@ func TestQualityGroupsConvertTheClosestVersionWhenNoneFits(t *testing.T) {
 func TestQualityGroupsSkipTallerVersionsWhenTrying(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
-		name, probe string
-		group       int
-		runs        int
-		played      int // -1 for none
+		name     string
+		failures int
+		group    int
+		runs     int
+		played   int // -1 for none
 	}{
 		// The first version plays: the second is never read.
-		{"Original", "exec cat \"$0.json\"\n", 0, 1, 0},
-		{"1080p", "exec cat \"$0.json\"\n", 1080, 1, 1},
-		{"1080p, the version that fits unreadable", unreadableFirst, 1080, 1, -1},
+		{"Original", 0, 0, 1, 0},
+		{"1080p", 0, 1080, 1, 1},
+		{"1080p, the version that fits unreadable", 1, 1080, 1, -1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			probe := scriptedProbe(t, test.probe)
+			probe := failingProbe(t, test.failures)
 			p := playingOn(t, newProbingServer(t, 10, probe.path))
 			p.setting(t, func(settings *accounts.Settings) { settings.VersionAttempts = 2 })
 			p.group(t, p.user, test.group)

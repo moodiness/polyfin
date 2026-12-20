@@ -12,6 +12,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/stremio"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // A file is matched to the one title the metadata addons find of its name
@@ -93,24 +94,20 @@ func TestScansAreIncremental(t *testing.T) {
 	}
 	outside := t.TempDir()
 	write(t, filepath.Join(outside, "Nosferatu (1922).mkv"), 10)
-	if err := os.Symlink(filepath.Join(outside, "Nosferatu (1922).mkv"), filepath.Join(dir, "Nosferatu (1922).mkv")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(dir, "Elsewhere")); err != nil {
-		t.Fatal(err)
-	}
-	// A link to a file of the folder is followed.
-	if err := os.Symlink(filepath.Join(dir, "The Gold Rush (1925).mkv"), filepath.Join(dir, "The Gold Rush (1925) - copy.mkv")); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.service.Scan(t.Context(), addon.ID); err != nil {
-		t.Fatal(err)
-	}
 	want := map[string]string{
 		"Night of the Living Dead (1968).mkv": "tt0063350",
 		"The General (1926).mkv":              "tt0017925",
 		"The Gold Rush (1925).mkv":            "tt0015864",
-		"The Gold Rush (1925) - copy.mkv":     "tt0015864",
+	}
+	t.Run("links", func(t *testing.T) {
+		testfs.Symlink(t, filepath.Join(outside, "Nosferatu (1922).mkv"), filepath.Join(dir, "Nosferatu (1922).mkv"))
+		testfs.Symlink(t, outside, filepath.Join(dir, "Elsewhere"))
+		// A link to a file of the folder is followed.
+		testfs.Symlink(t, filepath.Join(dir, "The Gold Rush (1925).mkv"), filepath.Join(dir, "The Gold Rush (1925) - copy.mkv"))
+		want["The Gold Rush (1925) - copy.mkv"] = "tt0015864"
+	})
+	if err := e.service.Scan(t.Context(), addon.ID); err != nil {
+		t.Fatal(err)
 	}
 	if got := e.files(addon.ID); !maps.Equal(got, want) {
 		t.Errorf("files: %v", got)

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ClockCounterClockwiseIcon, UserPlusIcon } from '@phosphor-icons/react'
 import { useMutation } from '@tanstack/react-query'
-import { queryClient, queryKeys, setup, type Status } from '@/api'
+import { queryClient, queryKeys, setSession, setup, type Status } from '@/api'
 import { errorMessage } from '@/format'
 import { computer, useServerSystem } from '@/features/sources/LocalFolders'
 import { useI18n } from '@/i18n'
@@ -28,7 +28,7 @@ export default function SetupRoute() {
     mutationFn: setup,
     meta: { public: true },
     onSuccess: (user) => {
-      queryClient.setQueryData(queryKeys.session, user)
+      setSession(user)
       queryClient.setQueryData<Status>(queryKeys.status, (old) =>
         old ? { ...old, setupRequired: false } : old,
       )
@@ -124,6 +124,7 @@ export default function SetupRoute() {
         <Button
           variant="ghost"
           icon={ClockCounterClockwiseIcon}
+          disabled={mutation.isPending}
           onClick={() => {
             mutation.reset()
             setRestoring(true)

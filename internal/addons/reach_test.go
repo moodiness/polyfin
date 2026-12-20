@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -360,7 +361,7 @@ func TestSourcesNotLocatedYetCountAsPublicAndAreLocatedAtStart(t *testing.T) {
 	if err != nil || folder.Network != NetworkLocal {
 		t.Fatalf("a local folder on %q: %v", folder.Network, err)
 	}
-	list, err := store.Create(ctx, Shared(), KindM3U, "/srv/iptv/list.m3u", func(accounts.ID) stremio.Manifest { return stremio.Manifest{} },
+	list, err := store.Create(ctx, Shared(), KindM3U, filepath.Join(t.TempDir(), "list.m3u"), func(accounts.ID) stremio.Manifest { return stremio.Manifest{} },
 		func(pgx.Tx, Addon) error { return nil })
 	if err != nil {
 		t.Fatal(err)

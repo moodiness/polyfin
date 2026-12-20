@@ -13,9 +13,10 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/testdb"
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
+	"github.com/moodiness/polyfin/internal/testdb/pgtools"
 )
 
-// fakeDump is what fakePgDump writes.
+// fakeDump is what the test pg_dump writes.
 const fakeDump = "PGDMP partial complete"
 
 // While a passphrase is set, every backup is encrypted as it is written:
@@ -29,7 +30,7 @@ func TestEncryptedBackupsAreSentAndOpened(t *testing.T) {
 	t.Parallel()
 	h := withDestinations(t)
 	h.kept = 3
-	h.service.cfg.PgRestore = fakePgRestore(t)
+	h.service.cfg.PgRestore = pgtools.Restore(t)
 	store := newTestS3(t, "backups", "AKIDEXAMPLE")
 	sftpServer := newTestSFTP(t, "polyfin", "sftp password", newHostKey(t), t.TempDir())
 	dav := newTestWebDAV(t, "polyfin", "dav password")
@@ -37,7 +38,7 @@ func TestEncryptedBackupsAreSentAndOpened(t *testing.T) {
 	destinations := []Destination{
 		h.create(t, Draft{Kind: KindS3, Address: new(store.url), Bucket: new("backups"), Username: new("AKIDEXAMPLE"), Secret: new("s3 secret"),
 			Kept: &two}),
-		h.create(t, Draft{Kind: KindSFTP, Address: new(sftpServer.host), Port: new(sftpServer.port), Folder: new(sftpServer.dir),
+		h.create(t, Draft{Kind: KindSFTP, Address: new(sftpServer.host), Port: new(sftpServer.port), Folder: sftpServer.folder(),
 			Username: new("polyfin"), Secret: new("sftp password"), Kept: &two}),
 		h.create(t, Draft{Kind: KindWebDAV, Address: new(dav.url), Username: new("polyfin"), Secret: new("dav password"), Kept: &two}),
 	}
@@ -178,7 +179,7 @@ func TestAnEncryptedBackupIsRestoredFromEachDestination(t *testing.T) {
 	dav := newTestWebDAV(t, "polyfin", "dav password")
 	destinations := []Destination{
 		h.create(t, Draft{Kind: KindS3, Address: new(store.url), Bucket: new("backups"), Username: new("AKIDEXAMPLE"), Secret: new("s3 secret")}),
-		h.create(t, Draft{Kind: KindSFTP, Address: new(sftpServer.host), Port: new(sftpServer.port), Folder: new(sftpServer.dir),
+		h.create(t, Draft{Kind: KindSFTP, Address: new(sftpServer.host), Port: new(sftpServer.port), Folder: sftpServer.folder(),
 			Username: new("polyfin"), Secret: new("sftp password")}),
 		h.create(t, Draft{Kind: KindWebDAV, Address: new(dav.url), Username: new("polyfin"), Secret: new("dav password")}),
 	}

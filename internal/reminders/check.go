@@ -81,7 +81,9 @@ func prefixed(prefix, columns string) string {
 // it when due. Before it is due, the guide is only looked at for a move:
 // what would give the reminder up waits until it is due.
 func (s *Service) follow(ctx context.Context, w watched, now time.Time) {
-	if !w.Start.After(now) {
+	// A server restart can put us past the original start of a programme
+	// that the guide moved to a later time.
+	if !w.Start.Add(moveReach).After(now) {
 		s.giveUp(ctx, w.Reminder, "its programme started")
 		return
 	}
@@ -99,7 +101,8 @@ func (s *Service) follow(ctx context.Context, w watched, now time.Time) {
 		}
 		return
 	}
-	programs, err := s.guide.Guide(ctx, user, library.GuideQuery{From: w.Start.Add(-moveReach), To: w.Start.Add(moveReach),
+	// Guide's upper bound is exclusive; include a shift of exactly an hour.
+	programs, err := s.guide.Guide(ctx, user, library.GuideQuery{From: w.Start.Add(-moveReach), To: w.Start.Add(moveReach + time.Microsecond),
 		Channels: []accounts.ID{w.Channel}})
 	if err != nil {
 		// Asked again at the next look, until the programme starts.
@@ -108,6 +111,7 @@ func (s *Service) follow(ctx context.Context, w watched, now time.Time) {
 		}
 		return
 	}
+	now = s.now()
 	program, ok := moved(w.Reminder, programs)
 	if !ok || !s.allowed(user, program.ParentalRating(), program.Genres) || !program.StartDate.After(now) {
 		if due {

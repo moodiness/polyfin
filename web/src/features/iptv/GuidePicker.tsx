@@ -56,6 +56,7 @@ export default function GuidePicker({
     placeholderData: keepPreviousData,
   })
   const time = new Intl.DateTimeFormat(language, { timeStyle: 'short' })
+  const changing = search.trim() !== q || channels.isPlaceholderData
 
   return (
     <section aria-labelledby={titleId} className="mt-2 mb-3 min-w-0 space-y-4">
@@ -117,10 +118,10 @@ export default function GuidePicker({
         </p>
       ) : (
         <ul
-          aria-busy={channels.isFetching}
+          aria-busy={changing || channels.isFetching}
           className={cx(
             '-mx-3 grid max-h-[50dvh] grid-cols-[minmax(0,1fr)] gap-1 overflow-y-auto overscroll-contain transition-opacity',
-            channels.isPlaceholderData && 'opacity-60',
+            changing && 'opacity-60',
           )}
         >
           {channels.data.items.map((channel) => {
@@ -153,7 +154,7 @@ export default function GuidePicker({
                 </div>
                 <Button
                   size="sm"
-                  disabled={busy}
+                  disabled={busy || changing}
                   aria-label={text.chooseLabel(channel.name)}
                   onClick={() => onPick(channel)}
                 >
@@ -169,7 +170,7 @@ export default function GuidePicker({
           offset={offset}
           limit={pageSize}
           total={channels.data.total}
-          busy={channels.isFetching}
+          busy={changing || channels.isFetching}
           onOffset={setOffset}
         />
       )}

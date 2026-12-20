@@ -263,14 +263,14 @@ func TestAPlayAnalyzesTheVersionsInTurn(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name     string
-		script   string
+		failures int
 		chosen   int
 		outcomes []string
 	}{
-		{"the first plays", "exec cat \"$0.json\"\n", 0, []string{TryPlays}},
-		{"the first cannot be read", unreadableFirst, 1, []string{TryUnreadable, TryPlays}},
+		{"the first plays", 0, 0, []string{TryPlays}},
+		{"the first cannot be read", 1, 1, []string{TryUnreadable, TryPlays}},
 	} {
-		probe := scriptedProbe(t, tc.script)
+		probe := failingProbe(t, tc.failures)
 		p := manyOn(t, newProbingServer(t, 10, probe.path), sizedVersionsAddon(t, 3))
 		p.waitForEveryVersion()
 		source := firstSource(t, p.ask(t, p.token, p.movie, p.profile(t, "jellyfin-web-chrome"), nil))
@@ -295,7 +295,7 @@ func TestAVersionAfterASilentOneIsNotHeldUp(t *testing.T) {
 	p.setting(t, func(settings *accounts.Settings) { settings.AnalysisTimeout = int(hungWait / time.Second) })
 	// The first wait ends as the first version's silence would, once its
 	// analysis is counted as the probe's first run, which hangs (see
-	// scriptedProbe): the second version's is never that run. The others
+	// runMediaTool): the second version's is never that run. The others
 	// never end.
 	var waits atomic.Int32
 	p.handler.patienceEnd = func(time.Duration) <-chan time.Time {

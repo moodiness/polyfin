@@ -134,7 +134,7 @@ func TestADSAPrivateKeyIsRefusedWithItsOwnError(t *testing.T) {
 	}
 
 	server := newTestSFTP(t, "polyfin", "sftp password", newHostKey(t), t.TempDir())
-	d := h.create(t, Draft{Kind: KindSFTP, Address: new(server.host), Port: new(server.port), Folder: new(server.dir),
+	d := h.create(t, Draft{Kind: KindSFTP, Address: new(server.host), Port: new(server.port), Folder: server.folder(),
 		Username: new("polyfin"), PrivateKey: new(newPrivateKey(t))})
 	if _, err := h.service.cfg.DB.Exec(t.Context(), "UPDATE backup_destinations SET private_key = $2 WHERE id = $1", d.ID,
 		h.service.cfg.Secrets.Seal(dsa.OpenSSL)); err != nil {
@@ -154,7 +154,7 @@ func TestASavedDSAHostKeyIsRefusedWithItsOwnError(t *testing.T) {
 	h := withDestinations(t)
 	key := newHostKey(t)
 	server := newTestSFTP(t, "polyfin", "sftp password", key, t.TempDir())
-	d := h.create(t, Draft{Kind: KindSFTP, Address: new(server.host), Port: new(server.port), Folder: new(server.dir),
+	d := h.create(t, Draft{Kind: KindSFTP, Address: new(server.host), Port: new(server.port), Folder: server.folder(),
 		Username: new("polyfin"), Secret: new("sftp password")})
 	dsa := testsshkeys.NewDSA(t)
 	if _, err := h.service.cfg.DB.Exec(t.Context(), "UPDATE backup_destinations SET host_key = $2 WHERE id = $1", d.ID,
@@ -214,7 +214,7 @@ func TestAPostQuantumHostKeyIsSavedFirstAndASavedKeyStillMatches(t *testing.T) {
 		config.AddHostKey(newECDSAHostKey(t))
 		config.AddHostKey(mldsaKey)
 	})
-	draft := Draft{Kind: KindSFTP, Address: new(server.host), Port: new(server.port), Folder: new(server.dir),
+	draft := Draft{Kind: KindSFTP, Address: new(server.host), Port: new(server.port), Folder: server.folder(),
 		Username: new("polyfin"), Secret: new("sftp password")}
 
 	first := h.create(t, draft)
@@ -247,7 +247,7 @@ func TestAServerOfferingOnlySSHRSAIsReached(t *testing.T) {
 	h := withDestinations(t)
 	key := newSHA1RSAHostKey(t)
 	server := newTestSFTP(t, "polyfin", "sftp password", key, t.TempDir())
-	d := h.create(t, Draft{Kind: KindSFTP, Address: new(server.host), Port: new(server.port), Folder: new(server.dir),
+	d := h.create(t, Draft{Kind: KindSFTP, Address: new(server.host), Port: new(server.port), Folder: server.folder(),
 		Username: new("polyfin"), Secret: new("sftp password")})
 	for _, connection := range []string{"first", "next"} {
 		if _, err := h.service.TestDestination(t.Context(), d.ID); err != nil {
@@ -267,7 +267,7 @@ func TestAServerWithoutTheSavedKeysTypeOffersAnotherKey(t *testing.T) {
 	h := withDestinations(t)
 	key := newHostKey(t)
 	server := newTestSFTP(t, "polyfin", "sftp password", key, t.TempDir())
-	d := h.create(t, Draft{Kind: KindSFTP, Address: new(server.host), Port: new(server.port), Folder: new(server.dir),
+	d := h.create(t, Draft{Kind: KindSFTP, Address: new(server.host), Port: new(server.port), Folder: server.folder(),
 		Username: new("polyfin"), Secret: new("sftp password")})
 	ecdsaLine := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(newECDSAHostKey(t).PublicKey())))
 	if _, err := h.service.cfg.DB.Exec(t.Context(), "UPDATE backup_destinations SET host_key = $2 WHERE id = $1", d.ID, ecdsaLine); err != nil {

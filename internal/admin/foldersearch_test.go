@@ -19,6 +19,36 @@ import (
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
+// addShelf sends the path as JSON, including any backslashes.
+func addShelf(t *testing.T, admin browser, dir string) string {
+	t.Helper()
+	status, result, _ := admin.call(http.MethodPost, "/scopes/shared/folders", map[string]string{"name": "Shelf", "kind": "movies", "path": dir})
+	if status != http.StatusCreated {
+		t.Fatalf("folder: %d %v", status, result)
+	}
+	return result["id"].(string)
+}
+
+func scannedShelf(t *testing.T, admin browser, dir string) (string, func() map[string]any) {
+	t.Helper()
+	id := addShelf(t, admin, dir)
+	folder := func() map[string]any {
+		t.Helper()
+		var list []map[string]any
+		if status := admin.raw(http.MethodGet, "/scopes/shared/addons", "", &list); status != http.StatusOK {
+			t.Fatalf("addons: %d", status)
+		}
+		i := slices.IndexFunc(list, func(a map[string]any) bool { return a["id"] == id })
+		f, _ := list[i]["folder"].(map[string]any)
+		return f
+	}
+	waitUntil(t, func() bool {
+		f := folder()
+		return f["scannedAt"] != nil && f["scanning"] == false
+	})
+	return id, folder
+}
+
 // A local folder whose titles' searches failed tells it: each file left
 // unmatched names the addon that failed and why, the folder counts them
 // and tells when they are searched again, and System › Health and its
@@ -54,27 +84,7 @@ func TestFolderSearchFailuresTold(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	if status := admin.raw(http.MethodPost, "/scopes/shared/folders", `{"name": "Shelf", "kind": "movies", "path": "`+dir+`"}`,
-		&created); status != http.StatusCreated {
-		t.Fatalf("folder: %d", status)
-	}
-	folder := func() map[string]any {
-		t.Helper()
-		var list []map[string]any
-		if status := admin.raw(http.MethodGet, "/scopes/shared/addons", "", &list); status != http.StatusOK {
-			t.Fatalf("addons: %d", status)
-		}
-		i := slices.IndexFunc(list, func(a map[string]any) bool { return a["id"] == created.ID })
-		f, _ := list[i]["folder"].(map[string]any)
-		return f
-	}
-	waitUntil(t, func() bool {
-		f := folder()
-		return f["scannedAt"] != nil && f["scanning"] == false
-	})
+	id, folder := scannedShelf(t, admin, dir)
 
 	f := folder()
 	if f["unmatched"] != 2.0 || f["searchFailed"] != 2.0 || f["searchRetryAt"] == nil {
@@ -86,7 +96,7 @@ func TestFolderSearchFailuresTold(t *testing.T) {
 	var unmatched struct {
 		Files []map[string]any `json:"files"`
 	}
-	if status := admin.raw(http.MethodGet, "/scopes/shared/folders/"+created.ID+"/unmatched", "", &unmatched); status != http.StatusOK ||
+	if status := admin.raw(http.MethodGet, "/scopes/shared/folders/"+id+"/unmatched", "", &unmatched); status != http.StatusOK ||
 		len(unmatched.Files) != 2 {
 		t.Fatalf("unmatched: %d %v", status, unmatched.Files)
 	}
@@ -107,7 +117,7 @@ func TestFolderSearchFailuresTold(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("problems: %v", problems.Problems)
 	}
-	if p := problems.Problems[i]; p["key"] != "folder_search:"+created.ID || p["tone"] != "warning" || p["to"] != "/sources/shared/"+created.ID ||
+	if p := problems.Problems[i]; p["key"] != "folder_search:"+id || p["tone"] != "warning" || p["to"] != "/sources/shared/"+id ||
 		p["name"] != "Shelf" || p["addon"] != "Meta" || p["failure"] != "rate_limited" {
 		t.Errorf("problem: %v", p)
 	}
@@ -115,7 +125,7 @@ func TestFolderSearchFailuresTold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i = slices.IndexFunc(told, func(p notifications.Problem) bool { return p.Key == "folder_search:"+created.ID })
+	i = slices.IndexFunc(told, func(p notifications.Problem) bool { return p.Key == "folder_search:"+id })
 	if i < 0 || !strings.HasPrefix(told[i].Text, "Shelf: the titles of its files could not be searched (Meta: asked to slow down (too many requests)).") {
 		t.Errorf("told: %+v", told)
 	}
@@ -139,27 +149,7 @@ func TestFoldersWithoutASearchTold(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "Nosferatu (1922).mkv"), []byte("video"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	if status := admin.raw(http.MethodPost, "/scopes/shared/folders", `{"name": "Shelf", "kind": "movies", "path": "`+dir+`"}`,
-		&created); status != http.StatusCreated {
-		t.Fatalf("folder: %d", status)
-	}
-	folder := func() map[string]any {
-		t.Helper()
-		var list []map[string]any
-		if status := admin.raw(http.MethodGet, "/scopes/shared/addons", "", &list); status != http.StatusOK {
-			t.Fatalf("addons: %d", status)
-		}
-		i := slices.IndexFunc(list, func(a map[string]any) bool { return a["id"] == created.ID })
-		f, _ := list[i]["folder"].(map[string]any)
-		return f
-	}
-	waitUntil(t, func() bool {
-		f := folder()
-		return f["scannedAt"] != nil && f["scanning"] == false
-	})
+	id, folder := scannedShelf(t, admin, dir)
 	if f := folder(); f["unmatched"] != 1.0 || f["noSearch"] != 1.0 || f["searchFailed"] != 0.0 {
 		t.Errorf("folder: unmatched %v, noSearch %v, searchFailed %v", f["unmatched"], f["noSearch"], f["searchFailed"])
 	}
@@ -174,14 +164,14 @@ func TestFoldersWithoutASearchTold(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("problems: %v", problems.Problems)
 	}
-	if p := problems.Problems[i]; p["key"] != "folder_no_search:"+created.ID || p["tone"] != "warning" || p["to"] != "/sources" || p["name"] != "Shelf" {
+	if p := problems.Problems[i]; p["key"] != "folder_no_search:"+id || p["tone"] != "warning" || p["to"] != "/sources" || p["name"] != "Shelf" {
 		t.Errorf("problem: %v", p)
 	}
 	told, err := HealthProblems(*options)(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(told, func(p notifications.Problem) bool { return p.Key == "folder_no_search:"+created.ID && p.Text != "" }) {
+	if !slices.ContainsFunc(told, func(p notifications.Problem) bool { return p.Key == "folder_no_search:"+id && p.Text != "" }) {
 		t.Errorf("told: %+v", told)
 	}
 }

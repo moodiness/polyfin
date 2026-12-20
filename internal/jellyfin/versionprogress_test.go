@@ -563,16 +563,14 @@ func TestPlaybackInfoPlaysExpiredVersionsWhileTheAddonIsAskedAgain(t *testing.T)
 // versions.
 func TestPlaybackInfoWaitsForTheAnswerWhenNoExpiredVersionPlays(t *testing.T) {
 	t.Parallel()
-	// The three versions listed before cannot be read; another can. A run
-	// that fails tells so in "$0.failed".
-	probe := scriptedProbe(t, "[ $n -gt 3 ] || { echo >> \"$0.failed\"; echo 'Invalid data found when processing input' >&2; exit 1; }\nexec cat \"$0.json\"\n")
+	// The three versions listed before cannot be read. The fourth can.
+	probe := failingProbe(t, 3)
 	h, gathering := expiredOnProbe(t, probe)
 	answered := h.askPlaybackInfo(t, "")
 	// Their three analyses fail first, however slow the probe is to start:
 	// the new version's is the fourth run.
 	eventually(t, "the versions listed before to fail", func() bool {
-		failed, _ := os.ReadFile(probe.path + ".failed")
-		return bytes.Count(failed, []byte("\n")) == 3
+		return probe.runs() == 3
 	})
 	select {
 	case got := <-answered:

@@ -11,34 +11,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
-
-// errPrivilegeNotHeld is ERROR_PRIVILEGE_NOT_HELD, Windows' answer to a
-// user without the right to make symbolic links, outside developer mode.
-const errPrivilegeNotHeld = syscall.Errno(1314)
-
-// symlink makes a symbolic link at link leading to target; the test is
-// skipped where the user may not make one.
-func symlink(t *testing.T, target, link string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	err := os.Symlink(target, link)
-	if runtime.GOOS == "windows" && errors.Is(err, errPrivilegeNotHeld) {
-		t.Skip("this user may not make symbolic links:", err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-}
 
 // realDir is a new temporary folder by its real path, as walks and
 // watches name what they find.
@@ -103,8 +83,8 @@ func TestLinksLeadingOutAreSkippedAndCounted(t *testing.T) {
 	if got := logs.with(skippedLinksMessage); len(got) != 0 {
 		t.Fatalf("logged before any link: %v", got)
 	}
-	symlink(t, filepath.Join(outside, "Nosferatu (1922).mkv"), filepath.Join(dir, "Nosferatu (1922).mkv"))
-	symlink(t, filepath.Join(outside, "Shelf"), filepath.Join(dir, "Shelf"))
+	testfs.Symlink(t, filepath.Join(outside, "Nosferatu (1922).mkv"), filepath.Join(dir, "Nosferatu (1922).mkv"))
+	testfs.Symlink(t, filepath.Join(outside, "Shelf"), filepath.Join(dir, "Shelf"))
 	if err := e.service.Scan(t.Context(), addon.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -134,8 +114,8 @@ func TestLinksLeadingOutAreFollowedWhenAsked(t *testing.T) {
 	write(t, filepath.Join(outside, "Nosferatu (1922).mkv"), 10)
 	write(t, filepath.Join(outside, "Shelf", "The General (1926)", "The General (1926).mkv"), 20)
 	addon, dir := e.folder(KindMovies, map[string]int{"Night of the Living Dead (1968).mkv": 10})
-	symlink(t, filepath.Join(outside, "Nosferatu (1922).mkv"), filepath.Join(dir, "Nosferatu (1922).mkv"))
-	symlink(t, filepath.Join(outside, "Shelf"), filepath.Join(dir, "Shelf"))
+	testfs.Symlink(t, filepath.Join(outside, "Nosferatu (1922).mkv"), filepath.Join(dir, "Nosferatu (1922).mkv"))
+	testfs.Symlink(t, filepath.Join(outside, "Shelf"), filepath.Join(dir, "Shelf"))
 	if _, err := e.service.Update(t.Context(), addon.ID, Changes{FollowLinks: new(true)}); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +165,7 @@ func TestLinksIntoFoldersOfOtherUsersAreFenced(t *testing.T) {
 	e := newEnv(t)
 	other, otherDir := e.folder(KindMovies, map[string]int{"The Gold Rush (1925).mkv": 10})
 	addon, dir := e.folder(KindMovies, map[string]int{"Night of the Living Dead (1968).mkv": 10})
-	symlink(t, filepath.Join(otherDir, "The Gold Rush (1925).mkv"), filepath.Join(dir, "The Gold Rush (1925).mkv"))
+	testfs.Symlink(t, filepath.Join(otherDir, "The Gold Rush (1925).mkv"), filepath.Join(dir, "The Gold Rush (1925).mkv"))
 	if _, err := e.service.Update(t.Context(), addon.ID, Changes{FollowLinks: new(true)}); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +219,7 @@ func TestLinksIntoFencedFoldersNamedInAnotherCaseAreFenced(t *testing.T) {
 	if _, err := os.Stat(shouted); err != nil {
 		t.Skip("the filesystem of the temporary folder tells case apart:", err)
 	}
-	symlink(t, filepath.Join(shouted, "The Gold Rush (1925).mkv"), filepath.Join(dir, "The Gold Rush (1925).mkv"))
+	testfs.Symlink(t, filepath.Join(shouted, "The Gold Rush (1925).mkv"), filepath.Join(dir, "The Gold Rush (1925).mkv"))
 	if _, err := e.addons.SetUsedBy(t.Context(), other.ID, addons.UsedBy{Listed: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -303,11 +283,11 @@ func TestLinkLoopsAreStopped(t *testing.T) {
 	base := realDir(t)
 	root, outside := filepath.Join(base, "root"), filepath.Join(base, "outside")
 	write(t, filepath.Join(outside, "Nosferatu (1922)", "Nosferatu (1922).mkv"), 10)
-	symlink(t, outside, filepath.Join(root, "Linked"))
-	symlink(t, outside, filepath.Join(outside, "Again"))
-	symlink(t, base, filepath.Join(outside, "Up"))
-	symlink(t, filepath.Join(outside, "Ring 2.mkv"), filepath.Join(outside, "Ring 1.mkv"))
-	symlink(t, filepath.Join(outside, "Ring 1.mkv"), filepath.Join(outside, "Ring 2.mkv"))
+	testfs.Symlink(t, outside, filepath.Join(root, "Linked"))
+	testfs.Symlink(t, outside, filepath.Join(outside, "Again"))
+	testfs.Symlink(t, base, filepath.Join(outside, "Up"))
+	testfs.Symlink(t, filepath.Join(outside, "Ring 2.mkv"), filepath.Join(outside, "Ring 1.mkv"))
+	testfs.Symlink(t, filepath.Join(outside, "Ring 1.mkv"), filepath.Join(outside, "Ring 2.mkv"))
 	list, err := walk(t.Context(), root, KindMovies, linkRule{follow: true})
 	if err != nil {
 		t.Fatal(err)
@@ -339,7 +319,7 @@ func TestLinkedFoldersAreBounded(t *testing.T) {
 		deep = filepath.Join(deep, "d")
 	}
 	write(t, filepath.Join(deep, "Nosferatu (1922).mkv"), 10)
-	symlink(t, outside, filepath.Join(root, "Linked"))
+	testfs.Symlink(t, outside, filepath.Join(root, "Linked"))
 	_, err := walk(t.Context(), root, KindMovies, linkRule{follow: true})
 	var bound *shareBound
 	if !errors.As(err, &bound) || bound.failure != errBoundDepth {
@@ -363,13 +343,13 @@ func TestLinksToUnreadableFilesAreReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(secret, 0o644) })
-	symlink(t, secret, filepath.Join(root, "The General (1926).mkv"))
+	testfs.Symlink(t, secret, filepath.Join(root, "The General (1926).mkv"))
 	// One inside the folder too.
 	if err := os.Chmod(filepath.Join(root, "Nosferatu (1922).mkv"), 0); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "Nosferatu (1922).mkv"), 0o644) })
-	symlink(t, filepath.Join(root, "Nosferatu (1922).mkv"), filepath.Join(root, "Nosferatu (1922) - copy.mkv"))
+	testfs.Symlink(t, filepath.Join(root, "Nosferatu (1922).mkv"), filepath.Join(root, "Nosferatu (1922) - copy.mkv"))
 	list, err := walk(t.Context(), root, KindMovies, linkRule{follow: true})
 	if err != nil {
 		t.Fatal(err)
@@ -394,8 +374,8 @@ func TestWatchFollowsLinksLeadingOut(t *testing.T) {
 	base := realDir(t)
 	root, plain, outside := filepath.Join(base, "root"), filepath.Join(base, "plain"), filepath.Join(base, "outside")
 	write(t, filepath.Join(outside, "Show", "Season 1", "Show - S01E01.mkv"), 10)
-	symlink(t, outside, filepath.Join(root, "Linked"))
-	symlink(t, outside, filepath.Join(plain, "Linked"))
+	testfs.Symlink(t, outside, filepath.Join(root, "Linked"))
+	testfs.Symlink(t, outside, filepath.Join(plain, "Linked"))
 	id, other := testID(1), testID(2)
 	fake := newFakeWatcher()
 	wt := newWatchTest(t, func(context.Context) ([]watchFolder, error) {
@@ -414,7 +394,7 @@ func TestWatchFollowsLinksLeadingOut(t *testing.T) {
 	// A link added leads to a folder watched from then on.
 	more := filepath.Join(base, "more")
 	write(t, filepath.Join(more, "Other", "Other - S01E01.mkv"), 10)
-	symlink(t, more, filepath.Join(root, "More"))
+	testfs.Symlink(t, more, filepath.Join(root, "More"))
 	fake.events <- fsnotify.Event{Name: filepath.Join(root, "More"), Op: fsnotify.Create}
 	wt.scanned(id)
 	if watched := fake.watched(); !slices.Contains(watched, filepath.Join(more, "Other")) {
@@ -429,8 +409,8 @@ func TestWatchKeepsFoldersLinkedFromOthers(t *testing.T) {
 	base := realDir(t)
 	first, second, outside := filepath.Join(base, "first"), filepath.Join(base, "second"), filepath.Join(base, "outside")
 	write(t, filepath.Join(outside, "Nosferatu (1922).mkv"), 10)
-	symlink(t, outside, filepath.Join(first, "Linked"))
-	symlink(t, outside, filepath.Join(second, "Linked"))
+	testfs.Symlink(t, outside, filepath.Join(first, "Linked"))
+	testfs.Symlink(t, outside, filepath.Join(second, "Linked"))
 	id, other := testID(1), testID(2)
 	var mu sync.Mutex
 	folders := []watchFolder{{id: id, root: first, follow: true}, {id: other, root: second, follow: true}}
@@ -465,7 +445,7 @@ func TestWatchScansThroughLinks(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(outside, "Nosferatu (1922)"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	symlink(t, outside, filepath.Join(root, "Linked"))
+	testfs.Symlink(t, outside, filepath.Join(root, "Linked"))
 	id := testID(1)
 	wt := newNotifyTest(t, func(context.Context) ([]watchFolder, error) {
 		return []watchFolder{{id: id, root: root, follow: true}}, nil

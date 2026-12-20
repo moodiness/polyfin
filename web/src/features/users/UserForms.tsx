@@ -56,8 +56,9 @@ import {
   TextLink,
   useToast,
 } from '@/ui'
-import { changedFields, countChanged, setDifference, useDraftPart } from './draft'
+import { changedFields, countChanged, useDraftPart } from './draft'
 import { PageSection } from './rows'
+import { sameSet, setDifference } from './selection'
 import {
   groupRatings,
   groupSaved,
@@ -599,9 +600,11 @@ function VisibleLibrariesRows({ id, view }: { id: string; view: SectionView }) {
   useSectionDraft(id, view, setDifference(hidden, savedHidden), () => {
     if (!choices.isSuccess) return null
     // Libraries removed from the server since are dropped.
-    const libraries = choices.data.libraries
-    return { hiddenLibraries: hidden.filter((id) => libraries.some((l) => l.id === id)) }
+    const libraries = new Set(choices.data.libraries.map((l) => l.id))
+    return { hiddenLibraries: hidden.filter((id) => libraries.has(id)) }
   })
+  const hiddenIds = new Set(hidden)
+  const savedIds = hidden === savedHidden ? hiddenIds : new Set(savedHidden)
 
   return (
     <>
@@ -623,8 +626,8 @@ function VisibleLibrariesRows({ id, view }: { id: string; view: SectionView }) {
           className="grid min-w-0 gap-x-6 rounded-row bg-s1 px-4 py-2 sm:grid-cols-2"
         >
           {choices.data.libraries.map((library) => {
-            const shown = !hidden.includes(library.id)
-            const savedShown = !savedHidden.includes(library.id)
+            const shown = !hiddenIds.has(library.id)
+            const savedShown = !savedIds.has(library.id)
             return (
               <Checkbox
                 key={library.id}
@@ -674,6 +677,7 @@ function BlockedGenresRows({ id, view }: { id: string; view: SectionView }) {
   })
   const savedGenres = (view.saved ?? view.values).blockedGenres
   const [genres, setGenres] = useState(view.values.blockedGenres)
+  const blocked = new Set(genres.map((genre) => genre.toLowerCase()))
   const [typed, setTyped] = useState('')
   useSectionDraft(id, view, setDifference(genres, savedGenres), () => ({
     blockedGenres: genres,
@@ -682,7 +686,7 @@ function BlockedGenresRows({ id, view }: { id: string; view: SectionView }) {
   function add(value = typed) {
     const genre = value.trim()
     setTyped('')
-    if (genre !== '' && !genres.some((g) => g.toLowerCase() === genre.toLowerCase())) {
+    if (genre !== '' && !blocked.has(genre.toLowerCase())) {
       setGenres([...genres, genre])
     }
   }
@@ -715,7 +719,7 @@ function BlockedGenresRows({ id, view }: { id: string; view: SectionView }) {
               value={typed}
               onValue={setTyped}
               suggestions={(choices.data?.genres ?? []).filter(
-                (genre) => !genres.some((g) => g.toLowerCase() === genre.toLowerCase()),
+                (genre) => !blocked.has(genre.toLowerCase()),
               )}
               onPick={add}
               maxLength={100}
@@ -784,11 +788,15 @@ function LiveTvChannelsRows({ id, view }: { id: string; view: SectionView }) {
     enabled: tickedKeys.length > 0,
     placeholderData: keepPreviousData,
   })
-  const added = (key: string) =>
-    mode === 'except' &&
-    initial.mode === 'except' &&
-    initial.hideNewGroups &&
-    !initial.knownGroups.includes(key)
+  const known =
+    mode === 'except' && initial.mode === 'except' && initial.hideNewGroups
+      ? new Set(initial.knownGroups)
+      : null
+  const added = (key: string) => known !== null && !known.has(key)
+  const groupKeys = new Set(groups)
+  const channelKeys = new Set(channels)
+  const releasedKeys = new Set(released)
+  const newlyHidden = (key: string) => added(key) && !releasedKeys.has(key)
   const allGroups = choices.data?.groups ?? []
   const groupNames = new Map(allGroups.map((group) => [group.key, group.name]))
   const filter = groupFilter.trim().toLowerCase()
@@ -806,7 +814,7 @@ function LiveTvChannelsRows({ id, view }: { id: string; view: SectionView }) {
       ? 0
       : setDifference(groups, saved.groups) +
         setDifference(channels, saved.channels) +
-        released.length +
+        (mode === 'except' ? released.length : 0) +
         Number(mode === 'except' && hideNew !== saved.hideNewGroups))
   useSectionDraft(id, view, changes, () => {
     if (mode !== 'all' && !choices.isSuccess) return null
@@ -816,7 +824,7 @@ function LiveTvChannelsRows({ id, view }: { id: string; view: SectionView }) {
             ...groups,
             ...allGroups
               .map((group) => group.key)
-              .filter((key) => added(key) && !released.includes(key) && !groups.includes(key)),
+              .filter((key) => newlyHidden(key) && !groupKeys.has(key)),
           ]
         : groups
     return {
@@ -831,9 +839,9 @@ function LiveTvChannelsRows({ id, view }: { id: string; view: SectionView }) {
   })
 
   function tickGroup(key: string, on: boolean) {
-    if (added(key) && !groups.includes(key)) {
+    if (added(key)) {
       setReleased(on ? released.filter((k) => k !== key) : [...released, key])
-      return
+      if (!groupKeys.has(key)) return
     }
     setGroups(on ? [...groups, key] : groups.filter((k) => k !== key))
   }
@@ -905,10 +913,7 @@ function LiveTvChannelsRows({ id, view }: { id: string; view: SectionView }) {
                         <span className="figures text-ink-3">{group.channels}</span>
                       </span>
                     }
-                    checked={
-                      groups.includes(group.key) ||
-                      (added(group.key) && !released.includes(group.key))
-                    }
+                    checked={groupKeys.has(group.key) || newlyHidden(group.key)}
                     onChange={(on) => tickGroup(group.key, on)}
                   />
                 ))}
@@ -969,7 +974,7 @@ function LiveTvChannelsRows({ id, view }: { id: string; view: SectionView }) {
                     key={channel.key}
                     label={`${channel.number} ${channel.name}`}
                     help={groupNames.get(channel.group)}
-                    checked={channels.includes(channel.key)}
+                    checked={channelKeys.has(channel.key)}
                     onChange={(on) => tickChannel(channel.key, on)}
                   />
                 ))}
@@ -1467,11 +1472,6 @@ export function PermissionRows({
       )}
     </fieldset>
   )
-}
-
-/** Whether a and b hold the same values, in any order. */
-function sameSet(a: readonly string[], b: readonly string[]) {
-  return a.length === b.length && a.every((value) => b.includes(value))
 }
 
 /**

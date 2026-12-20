@@ -18,6 +18,7 @@ import {
   type UpdateToolAnswer,
 } from '@/api'
 import { errorMessage } from '@/format'
+import { watchRestart } from '@/features/system/restartWatch'
 import { useI18n, type Messages } from '@/i18n'
 import {
   Avatar,
@@ -31,9 +32,6 @@ import {
   TextInput,
 } from '@/ui'
 import { titleOf, useLiveSessions } from './liveSessions'
-
-/** How often Polyfin is asked whether it answers again, in milliseconds. */
-const pollEvery = 2000
 
 /** How long Polyfin may take to answer again before the page says what to do, in seconds. */
 const longWait = 120
@@ -226,7 +224,7 @@ export function ActionDialog({
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={mutation.isPending ? undefined : onClose}
       title={title}
       width={560}
       footer={
@@ -249,9 +247,11 @@ export function ActionDialog({
       <form
         id={formId}
         noValidate
+        inert={mutation.isPending}
         className="space-y-4 p-5"
         onSubmit={(event: FormEvent<HTMLFormElement>) => {
           event.preventDefault()
+          if (mutation.isPending || value === '') return
           mutation.mutate(method === 'code' ? { code: value.trim() } : { password: value })
         }}
       >
@@ -348,19 +348,23 @@ function actionError(t: Messages, error: unknown): string {
  */
 function useComeBack(since: string, onState?: (state: ServerActions) => void): number {
   const [waited, setWaited] = useState(0)
-  useEffect(() => {
-    const started = Date.now()
-    const timer = window.setInterval(() => {
-      setWaited(Math.round((Date.now() - started) / 1000))
-      void fetchServerActions()
-        .then((state) => {
-          if (state.startedAt !== since) window.location.reload()
-          else onState?.(state)
-        })
-        .catch(() => undefined)
-    }, pollEvery)
-    return () => window.clearInterval(timer)
-  }, [since, onState])
+  useEffect(
+    () =>
+      watchRestart(
+        fetchServerActions,
+        (state) => {
+          if (!state) return false
+          if (state.startedAt !== since) {
+            window.location.reload()
+            return true
+          }
+          onState?.(state)
+          return false
+        },
+        setWaited,
+      ),
+    [since, onState],
+  )
   return waited
 }
 
@@ -385,14 +389,15 @@ function Waiting({
   const onState = useCallback((state: ServerActions) => setUpdate(state.desktopUpdate), [])
   const waited = useComeBack(since, installing ? onState : undefined)
   const failed = installing && update?.failed === true && !update.installing
+  const canClose = failed || waited >= longWait
   return (
     <Modal
       open
-      onClose={failed ? onClose : () => {}}
+      onClose={canClose ? onClose : undefined}
       title={title}
       width={480}
       footer={
-        failed ? (
+        canClose ? (
           <Button variant="ghost" onClick={onClose}>
             {text.close}
           </Button>

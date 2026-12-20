@@ -1093,6 +1093,90 @@ func TestSyncPlayGroupsTakeConcurrentRequests(t *testing.T) {
 	}
 }
 
+// A stale command can arrive after another member changed the playlist.
+// It must not start a wait with nobody buffering, or cancel an existing wait.
+func TestSyncPlayRejectedCommandsLeavePlaybackAlone(t *testing.T) {
+	t.Parallel()
+	for _, state := range []groupState{stateIdle, stateWaiting, statePaused, statePlaying} {
+		for _, request := range []syncRequest{
+			{kind: "NextItem", entry: randomID()},
+			{kind: "PreviousItem", entry: randomID()},
+			{kind: "SetPlaylistItem", entry: randomID()},
+			{kind: "Play", items: []accounts.ID{randomID()}},
+			{kind: "Play", allowed: true, items: []accounts.ID{randomID()}, index: 1},
+			{kind: "NextItem"},     // last entry
+			{kind: "PreviousItem"}, // first entry
+		} {
+			g := syncGroup{state: state, queue: newPlayQueue(), position: 100, lastActivity: time.Now(),
+				ignoreBuffering: state == statePlaying, positionJumped: state == stateWaiting}
+			g.queue.set([]accounts.ID{randomID()})
+			g.queue.playIndex(0)
+			entry, changed, last := g.queue.playingEntry(), g.queue.changed, g.lastActivity
+			if request.entry == (accounts.ID{}) {
+				request.entry = entry
+			}
+			g.handle(randomID(), request)
+			if g.state != state || g.queue.playingEntry() != entry || g.queue.changed != changed ||
+				g.position != 100 || g.lastActivity != last || g.ignoreBuffering != (state == statePlaying) ||
+				g.resumePlaying || g.positionJumped != (state == stateWaiting) || len(g.outbox) != 0 {
+				t.Errorf("%s in %s left state %s, entry %v, position %d", request.kind, state, g.state, g.queue.playingEntry(), g.position)
+			}
+		}
+	}
+}
+
+func TestSyncPlayWaitsOnlyForTheCurrentItemAndFollowingMembers(t *testing.T) {
+	t.Parallel()
+	device := randomID()
+	m := &groupMember{device: device}
+	g := syncGroup{sp: &syncPlay{waitTimeout: time.Hour}, members: []*groupMember{m}, queue: newPlayQueue()}
+	defer g.setWaitDeadline(time.Time{})
+	g.queue.set([]accounts.ID{randomID()})
+	g.queue.playIndex(0)
+	g.state, g.lastActivity = statePlaying, time.Now()
+	g.handle(device, syncRequest{kind: "Buffer", entry: randomID()})
+	if g.state != statePlaying || m.buffering || g.waitTimer != nil {
+		t.Fatal("buffering an old entry interrupted playback")
+	}
+	g.handle(device, syncRequest{kind: "IgnoreWait", ignoreWait: true})
+	g.handle(device, syncRequest{kind: "Buffer", entry: g.queue.playingEntry()})
+	if g.state != statePlaying {
+		t.Fatal("a member ignoring waits interrupted playback")
+	}
+	for _, r := range []syncRequest{
+		{kind: "Play", allowed: true, items: []accounts.ID{randomID()}},
+		{kind: "Seek", position: 100},
+	} {
+		g.handle(device, r)
+		if g.state != statePlaying || g.waitTimer != nil || g.position != r.position {
+			t.Errorf("%s left the group in %s at %d with nobody to wait for", r.kind, g.state, g.position)
+		}
+	}
+	g.handle(device, syncRequest{kind: "Pause"})
+	g.handle(device, syncRequest{kind: "Seek", position: 200})
+	if g.state != statePaused || g.position != 200 {
+		t.Errorf("seek while paused left the group in %s at %d", g.state, g.position)
+	}
+}
+
+func TestSyncPlayPauseDuringBufferingKeepsThePosition(t *testing.T) {
+	t.Parallel()
+	device := randomID()
+	g := syncGroup{sp: &syncPlay{waitTimeout: time.Hour}, members: []*groupMember{{device: device}}, queue: newPlayQueue()}
+	defer g.setWaitDeadline(time.Time{})
+	g.queue.set([]accounts.ID{randomID()})
+	g.queue.playIndex(0)
+	g.state, g.lastActivity = statePlaying, time.Now()
+	g.handle(device, syncRequest{kind: "Buffer", entry: g.queue.playingEntry()})
+	pausedAt := g.position
+	g.lastActivity = time.Now().Add(-time.Minute)
+	g.handle(device, syncRequest{kind: "Pause"})
+	g.handle(device, syncRequest{kind: "Ready", entry: g.queue.playingEntry(), position: pausedAt})
+	if g.state != statePaused || g.position != pausedAt {
+		t.Errorf("after buffering, %s at %d, want paused at %d", g.state, g.position, pausedAt)
+	}
+}
+
 // The queue keeps the entry playing through changes, as Jellyfin's does.
 func TestSyncPlayQueueKeepsTheEntryPlaying(t *testing.T) {
 	t.Parallel()

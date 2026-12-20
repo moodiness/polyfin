@@ -45,6 +45,9 @@ type NowPlaying struct {
 	// gives none was at it.
 	Progressed bool
 	Reported   time.Duration
+	// elapsed is time spent playing between reports since the last
+	// position. Only Playing adds it, never an idle stop's resume point.
+	elapsed time.Duration
 }
 
 // Sessions tracks what each signed-in device plays, from the reports
@@ -91,6 +94,12 @@ func (s *Sessions) Progress(device, user accounts.ID, state PlayState, positionK
 		s.devices[device] = current
 	} else {
 		now := s.now()
+		if !positionKnown {
+			state.Position = current.Position
+			if !current.Paused {
+				current.elapsed += now.Sub(current.CheckedIn)
+			}
+		}
 		switch {
 		case !state.Paused:
 			current.PausedAt = time.Time{}
@@ -101,7 +110,7 @@ func (s *Sessions) Progress(device, user accounts.ID, state PlayState, positionK
 		current.CheckedIn = now
 	}
 	if positionKnown {
-		current.Progressed, current.Reported = true, state.Position
+		current.Progressed, current.Reported, current.elapsed = true, state.Position, 0
 	}
 }
 
@@ -151,6 +160,7 @@ func (s *Sessions) Playing(device accounts.ID) (NowPlaying, bool) {
 		return NowPlaying{}, false
 	}
 	result := *current
+	result.Position += result.elapsed
 	if !result.Paused {
 		result.Position += s.now().Sub(result.CheckedIn)
 	}

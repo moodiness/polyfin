@@ -15,18 +15,10 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/backup"
-	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/secrets"
 	"github.com/moodiness/polyfin/internal/testdb"
+	"github.com/moodiness/polyfin/internal/testdb/pgtools"
 )
-
-// fakePgDump writes a file to its --file, as pg_dump writes a backup.
-const fakePgDump = `#!/bin/sh
-for arg; do
-	case $arg in --file=*) file=${arg#--file=} ;; esac
-done
-printf 'PGDMP' > "$file"
-`
 
 // backupServer is a test server backing up into dir, with an
 // administrator signed in on "dashboard" and a member, alice, on "tv";
@@ -87,10 +79,7 @@ func TestBackupsAreThoseOfTheFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	script := filepath.Join(t.TempDir(), "pg_dump")
-	if err := process.WriteExecutable(script, strings.NewReader(fakePgDump), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script := pgtools.Tool(t, t.TempDir(), "pg_dump")
 	s, admin, member, service := backupServer(t, dir, func(c *backup.Config, _ *pgxpool.Pool) { c.PgDump = script })
 	status, body := s.call(http.MethodGet, "/Backup", admin, nil)
 	var manifests []map[string]any
@@ -160,12 +149,9 @@ func TestBackupsAreThoseOfTheFolder(t *testing.T) {
 func TestAppsCannotRestoreAnEncryptedBackup(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	script := filepath.Join(t.TempDir(), "pg_dump")
-	if err := process.WriteExecutable(script, strings.NewReader("#!/bin/sh\nprintf 'PGDMP'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script := pgtools.Tool(t, t.TempDir(), "pg_dump")
 	s, admin, _, service := backupServer(t, dir, func(c *backup.Config, _ *pgxpool.Pool) {
-		c.PgDump, c.PgRestore, c.DatabaseURL = script, "true", "postgresql://polyfin@127.0.0.1:1/polyfin"
+		c.PgDump, c.PgRestore, c.DatabaseURL = script, pgtools.Tool(t, t.TempDir(), "pg_restore"), "postgresql://polyfin@127.0.0.1:1/polyfin"
 		c.Settings = func() accounts.Settings {
 			return accounts.Settings{BackupsKept: 7, BackupPassphrase: "correct horse battery"}
 		}
@@ -198,7 +184,7 @@ func TestAppsCannotRestoreABackupNamedEncryptedThatIsNot(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	s, admin, _, service := backupServer(t, dir, func(c *backup.Config, _ *pgxpool.Pool) {
-		c.PgRestore, c.DatabaseURL = "true", "postgresql://polyfin@127.0.0.1:1/polyfin"
+		c.PgRestore, c.DatabaseURL = pgtools.Tool(t, t.TempDir(), "pg_restore"), "postgresql://polyfin@127.0.0.1:1/polyfin"
 	})
 	name := "polyfin-20261001-040000.dump.enc"
 	if err := os.WriteFile(filepath.Join(dir, name), []byte("PGDMP a dump that is not encrypted"), 0o600); err != nil {

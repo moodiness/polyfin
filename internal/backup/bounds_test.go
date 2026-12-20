@@ -3,8 +3,6 @@ package backup
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -20,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/moodiness/polyfin/internal/process"
+	"github.com/moodiness/polyfin/internal/testdb/pgtools"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/net/webdav"
 )
@@ -182,7 +180,7 @@ func TestAStalledDestinationFailsAlone(t *testing.T) {
 	sftpServer := newStallingSFTP(t, "polyfin", "sftp password", t.TempDir(), 256<<10)
 	healthy := newTestWebDAV(t, "polyfin", "dav password")
 	stalledDAV := h.create(t, Draft{Kind: KindWebDAV, Address: new(stalled.url)})
-	stalledSFTP := h.create(t, Draft{Kind: KindSFTP, Address: new(sftpServer.host), Port: new(sftpServer.port), Folder: new(sftpServer.dir),
+	stalledSFTP := h.create(t, Draft{Kind: KindSFTP, Address: new(sftpServer.host), Port: new(sftpServer.port), Folder: sftpServer.folder(),
 		Username: new("polyfin"), Secret: new("sftp password")})
 	h.create(t, Draft{Kind: KindWebDAV, Address: new(healthy.url), Username: new("polyfin"), Secret: new("dav password")})
 
@@ -243,7 +241,7 @@ func TestDownloadsAreBounded(t *testing.T) {
 	t.Parallel()
 	h := withDestinations(t)
 	h.service.idle = testIdle
-	h.service.cfg.PgRestore = "true"
+	h.service.cfg.PgRestore = pgtools.Tool(t, t.TempDir(), "pg_restore")
 	dav := newStallingDAV(t)
 	name := "polyfin-20261001-040000.dump"
 	if err := os.WriteFile(filepath.Join(dav.dir, name), bytes.Repeat([]byte("PGDMP"), 1000), 0o600); err != nil {
@@ -327,7 +325,7 @@ func TestS3ListingEnds(t *testing.T) {
 func TestAnUnknownSizeIsDownloaded(t *testing.T) {
 	t.Parallel()
 	h := withDestinations(t)
-	h.service.cfg.PgRestore = fakePgRestore(t)
+	h.service.cfg.PgRestore = pgtools.Restore(t)
 	name := "polyfin-20261001-040000.dump"
 	data := bytes.Repeat([]byte("PGDMP"), 1000)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -364,7 +362,7 @@ func TestAnUnknownSizeIsDownloaded(t *testing.T) {
 func TestAPlanExpiredDuringAFailedStartIsDropped(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
-	h.service.cfg.PgRestore = fakePgRestore(t)
+	h.service.cfg.PgRestore = pgtools.Restore(t)
 	plan, err := h.service.PrepareUpload(t.Context(), "sent.dump", strings.NewReader("PGDMP"))
 	if err != nil {
 		t.Fatal(err)
@@ -448,30 +446,6 @@ func TestWritesKeepAPendingReadAlive(t *testing.T) {
 	}
 }
 
-// fakePgRestore is a pg_restore that describes every file as a backup
-// whose schema is the first migration's: a restore can be prepared from
-// any file.
-func fakePgRestore(t *testing.T) string {
-	t.Helper()
-	migration, err := os.ReadFile(filepath.Join("..", "database", "migrations", "0001_server_identity.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(migration)
-	script := `#!/bin/sh
-case "$1" in
---list) printf '1; 0 0 TABLE DATA public schema_migrations polyfin\n2; 1 1 TABLE public settings polyfin\n' ;;
-*) printf 'COPY public.schema_migrations (version, name, checksum, applied_at) FROM stdin;\n1\tserver_identity\t` +
-		hex.EncodeToString(sum[:]) + `\t2026-01-01\n\\.\n' ;;
-esac
-`
-	path := filepath.Join(t.TempDir(), "pg_restore")
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 // restoreFiles lists the files downloaded or sent to be restored in dir.
 func restoreFiles(t *testing.T, dir string) []string {
 	t.Helper()
@@ -489,7 +463,7 @@ func restoreFiles(t *testing.T, dir string) []string {
 func TestARestoreUnderWayKeepsItsFile(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
-	h.service.cfg.PgRestore = "true"
+	h.service.cfg.PgRestore = pgtools.Tool(t, t.TempDir(), "pg_restore")
 	underWay := filepath.Join(h.dir, ".polyfin-restore-0123456789abcdef.dump")
 	if err := os.WriteFile(underWay, []byte("PGDMP"), 0o600); err != nil {
 		t.Fatal(err)
@@ -511,9 +485,11 @@ func TestARestoreUnderWayKeepsItsFile(t *testing.T) {
 	}
 
 	reader, writer := io.Pipe()
+	defer writer.Close()
 	uploaded := make(chan error, 1)
 	go func() {
 		_, err := h.service.PrepareUpload(t.Context(), "slow.dump", reader)
+		reader.CloseWithError(err)
 		uploaded <- err
 	}()
 	if _, err := writer.Write([]byte("PGDMP")); err != nil {
@@ -540,7 +516,7 @@ func TestARestoreUnderWayKeepsItsFile(t *testing.T) {
 func TestRestoreFilesDoNotStay(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
-	h.service.cfg.PgRestore = fakePgRestore(t)
+	h.service.cfg.PgRestore = pgtools.Restore(t)
 	prepare := func() Plan {
 		t.Helper()
 		plan, err := h.service.PrepareUpload(t.Context(), "sent.dump", strings.NewReader("PGDMP"))

@@ -69,15 +69,15 @@ export default function Categories({ scope, id }: { scope: Scope; id: string }) 
         )
   const filtering = needle !== ''
 
+  // Apply successive moves immediately, but write them in order and refresh only after the last.
+  const orderKey = [...key, 'order']
   const order = useMutation({
+    mutationKey: orderKey,
+    scope: { id: `category-order-${scope}-${id}` },
     mutationFn: (ids: string[]) => orderLineupCategories(scope, id, ids),
-    onMutate: (ids) => {
-      const byId = new Map(items.map((c) => [c.id, c]))
-      queryClient.setQueryData(key, {
-        items: ids.map((categoryId, index) => ({ ...byId.get(categoryId)!, position: index + 1 })),
-      })
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: orderKey }) === 1) invalidateLineup(scope, id)
     },
-    onSettled: () => invalidateLineup(scope, id),
   })
   const bulk = useMutation({
     mutationFn: (enabled: boolean) =>
@@ -90,12 +90,16 @@ export default function Categories({ scope, id }: { scope: Scope; id: string }) 
   })
 
   function move(from: number, to: number) {
-    if (to < 0 || to >= items.length || from === to) return
-    const ids = items.map((c) => c.id)
-    const [moved] = ids.splice(from, 1)
-    ids.splice(to, 0, moved)
-    setAnnouncement(t.common.moved(items[from].name, to + 1, items.length))
-    order.mutate(ids)
+    if (filtering || to < 0 || to >= items.length || from === to) return
+    const next = [...items]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    void queryClient.cancelQueries({ queryKey: key })
+    queryClient.setQueryData(key, {
+      items: next.map((category, index) => ({ ...category, position: index + 1 })),
+    })
+    setAnnouncement(t.common.moved(moved.name, to + 1, next.length))
+    order.mutate(next.map((c) => c.id))
   }
 
   return (
@@ -120,14 +124,14 @@ export default function Categories({ scope, id }: { scope: Scope; id: string }) 
           <div className="ml-auto flex flex-wrap gap-2">
             <Button
               size="sm"
-              disabled={bulk.isPending || items.length === 0}
+              disabled={bulk.isPending || listed.length === 0}
               onClick={() => bulk.mutate(true)}
             >
               {filtering ? text.enableListed : text.enableAll}
             </Button>
             <Button
               size="sm"
-              disabled={bulk.isPending || items.length === 0}
+              disabled={bulk.isPending || listed.length === 0}
               onClick={() => bulk.mutate(false)}
             >
               {filtering ? text.disableListed : text.disableAll}
@@ -162,38 +166,35 @@ export default function Categories({ scope, id }: { scope: Scope; id: string }) 
               }
             }}
           >
-            {listed.map((category) => {
-              const index = items.indexOf(category)
-              return (
-                <CategoryRow
-                  key={category.id}
-                  scope={scope}
-                  id={id}
-                  category={category}
-                  index={index}
-                  count={items.length}
-                  reorder={!filtering}
-                  dragging={dragged === category.id}
-                  dropAbove={dropBefore === index}
-                  dropBelow={dropBefore === items.length && index === items.length - 1}
-                  onMove={(to) => move(index, to)}
-                  onDragStart={() => setDragged(category.id)}
-                  onDragEnd={() => {
-                    setDragged(null)
-                    setDropBefore(null)
-                  }}
-                  onDragOverHalf={(after) => setDropBefore(after ? index + 1 : index)}
-                  onDrop={() => {
-                    const from = items.findIndex((c) => c.id === dragged)
-                    if (from >= 0 && dropBefore !== null) {
-                      move(from, dropBefore > from ? dropBefore - 1 : dropBefore)
-                    }
-                    setDragged(null)
-                    setDropBefore(null)
-                  }}
-                />
-              )
-            })}
+            {listed.map((category, index) => (
+              <CategoryRow
+                key={category.id}
+                scope={scope}
+                id={id}
+                category={category}
+                index={index}
+                count={items.length}
+                reorder={!filtering}
+                dragging={dragged === category.id}
+                dropAbove={dropBefore === index}
+                dropBelow={dropBefore === items.length && index === items.length - 1}
+                onMove={(to) => move(index, to)}
+                onDragStart={() => setDragged(category.id)}
+                onDragEnd={() => {
+                  setDragged(null)
+                  setDropBefore(null)
+                }}
+                onDragOverHalf={(after) => setDropBefore(after ? index + 1 : index)}
+                onDrop={() => {
+                  const from = items.findIndex((c) => c.id === dragged)
+                  if (from >= 0 && dropBefore !== null) {
+                    move(from, dropBefore > from ? dropBefore - 1 : dropBefore)
+                  }
+                  setDragged(null)
+                  setDropBefore(null)
+                }}
+              />
+            ))}
           </ol>
         )}
       </Block>
@@ -468,15 +469,17 @@ function CategoryRow({
           <FieldError>{errorMessage(t, update.error)}</FieldError>
         </div>
       )}
-      <ConfirmDialog
-        open={confirming}
-        onClose={() => setConfirming(false)}
-        onConfirm={() => remove.mutate()}
-        title={text.deleteConfirm(shown)}
-        confirmLabel={text.delete}
-        busy={remove.isPending}
-        error={remove.isError ? errorMessage(t, remove.error) : undefined}
-      />
+      {category.custom && (
+        <ConfirmDialog
+          open={confirming}
+          onClose={() => setConfirming(false)}
+          onConfirm={() => remove.mutate()}
+          title={text.deleteConfirm(shown)}
+          confirmLabel={text.delete}
+          busy={remove.isPending}
+          error={remove.isError ? errorMessage(t, remove.error) : undefined}
+        />
+      )}
     </li>
   )
 }

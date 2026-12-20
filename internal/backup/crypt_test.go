@@ -8,6 +8,8 @@ import (
 	"io"
 	"slices"
 	"testing"
+
+	"github.com/moodiness/polyfin/internal/testdb/pgtools"
 )
 
 // serverKeyCost is the key's cost the package starts with, the server's,
@@ -16,6 +18,7 @@ var serverKeyCost int
 
 // The tests derive their keys at a small cost (see LowerKeyCostForTests).
 func TestMain(m *testing.M) {
+	pgtools.Run()
 	serverKeyCost = keyCost
 	LowerKeyCostForTests()
 	m.Run()

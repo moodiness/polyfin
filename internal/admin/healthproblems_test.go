@@ -86,14 +86,8 @@ func TestHealthProblemsAreThoseTheHealthPageShows(t *testing.T) {
 		return info.Last != nil
 	})
 	// A local folder whose mount is missing.
-	var folder struct {
-		ID string `json:"id"`
-	}
-	if status := admin.raw(http.MethodPost, "/scopes/shared/folders", `{"name": "Shelf", "kind": "movies", "path": "`+
-		filepath.Join(t.TempDir(), "gone")+`"}`, &folder); status != http.StatusCreated {
-		t.Fatalf("folder: %d", status)
-	}
-	folderID, err := accounts.ParseID(folder.ID)
+	shelf := addShelf(t, admin, filepath.Join(t.TempDir(), "gone"))
+	folderID, err := accounts.ParseID(shelf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +100,7 @@ func TestHealthProblemsAreThoseTheHealthPageShows(t *testing.T) {
 	want := []healthProblemJSON{
 		{Key: "secrets:unreadable", Code: problemSecretsUnreadable, Tone: "error", To: "/system/health#secrets",
 			Secrets: []unreadableJSON{{Target: &target}}},
-		{Key: "folder:" + folder.ID, Code: problemFolder, Tone: "error", To: "/sources/shared/" + folder.ID, Name: "Shelf", Failure: "missing"},
+		{Key: "folder:" + shelf, Code: problemFolder, Tone: "error", To: "/sources/shared/" + shelf, Name: "Shelf", Failure: "missing"},
 		{Key: "addon:" + own.ID.String(), Code: problemAddon, Tone: "warning", To: "/system/health#addons", Name: "Own TV",
 			Owner: &ownerJSON{ID: sam.ID.String(), Name: "sam"}, Failure: "private_network"},
 		{Key: "secrets:plaintext", Code: problemSecretsPlaintext, Tone: "warning", To: "/system/health#secrets"},
@@ -141,9 +135,9 @@ func TestHealthProblemsAreThoseTheHealthPageShows(t *testing.T) {
 	wantTold := []notifications.Problem{
 		{Key: "secrets:unreadable", Severity: notifications.SeverityError,
 			Text: "1 clé enregistrée ne peut pas être déchiffrée avec POLYFIN_SECRET_KEY et compte comme absente.", Page: "/system/health#secrets"},
-		{Key: "folder:" + folder.ID, Severity: notifications.SeverityError,
+		{Key: "folder:" + shelf, Severity: notifications.SeverityError,
 			Text: "Shelf\u202f: Polyfin ne peut pas lire ce dossier local. Vérifiez qu’il est monté et lisible par l’utilisateur 65532.",
-			Page: "/sources/shared/" + folder.ID},
+			Page: "/sources/shared/" + shelf},
 		{Key: "addon:" + own.ID.String(), Severity: notifications.SeverityWarning, Text: "Own TV (Addons de sam)\u202f: est sur un réseau local",
 			Page: "/system/health#addons"},
 		{Key: "secrets:plaintext", Severity: notifications.SeverityWarning,

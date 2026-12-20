@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/moodiness/polyfin/internal/testdb/pgtools"
 	"io"
 	"log/slog"
 	"math"
@@ -53,6 +54,8 @@ const testServerID = "0123456789abcdef0123456789abcdef"
 // The tests hash passwords and derive backup keys at a small cost (see
 // accounts.LowerPasswordCostForTests and backup.LowerKeyCostForTests).
 func TestMain(m *testing.M) {
+	pgtools.Run()
+	runMediaTool()
 	accounts.LowerPasswordCostForTests()
 	backup.LowerKeyCostForTests()
 	m.Run()

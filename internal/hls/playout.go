@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/media"
@@ -87,18 +86,15 @@ type playout struct {
 	name string
 	next PlayoutNext
 
-	mu sync.Mutex
+	changes
 	// segments are the last segments made, the oldest first; number is
 	// the next one's, and elapsed how long the segments made so far last
 	// in all, where the next run's timestamps start.
 	segments []playoutSegment
 	number   int
 	elapsed  time.Duration
-	// changed is closed, and replaced, when a segment is made, when the
-	// playout fails to find what to air (err), and when it stops.
-	changed chan struct{}
-	err     error
-	used    time.Time
+	err      error
+	used     time.Time
 	// answered is set once a playlist was answered (see ready).
 	answered bool
 	stopped  bool
@@ -126,44 +122,37 @@ func (m *Manager) Playout(ctx context.Context, key, name string, next PlayoutNex
 			m.mu.Unlock()
 			return nil, ErrBusy
 		}
-		run, cancel := context.WithCancel(context.Background())
-		p = &playout{m: m, key: key, dir: filepath.Join(m.dir, "playout-"+key), name: name, next: next, changed: make(chan struct{}),
-			used: time.Now(), cancel: cancel, done: make(chan struct{})}
-		m.playouts[key] = p
-		if err := errors.Join(os.RemoveAll(p.dir), os.MkdirAll(p.dir, 0o700)); err != nil {
-			delete(m.playouts, key)
+		// As for other live streams, an old playout still stopping must
+		// never remove a new one's segments.
+		dir, err := os.MkdirTemp(m.dir, "live-")
+		if err != nil {
 			m.mu.Unlock()
-			cancel()
 			return nil, err
 		}
+		run, cancel := context.WithCancel(context.Background())
+		p = &playout{m: m, key: key, dir: dir, name: name, next: next,
+			used: time.Now(), cancel: cancel, done: make(chan struct{})}
+		m.playouts[key] = p
 		go p.run(run)
 		go p.watchIdle()
 	}
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, liveWait)
 	defer cancel()
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	for {
-		p.mu.Lock()
 		p.used = time.Now()
-		stopped, err, changed := p.stopped, p.err, p.changed
-		var data []byte
-		if p.ready(minSegments) {
-			data = playoutPlaylist(p.segments, uri)
-		}
-		empty := len(p.segments) == 0
-		p.mu.Unlock()
 		switch {
-		case data != nil:
-			return data, nil
-		case stopped:
+		case p.stopped:
 			return nil, ErrStopped
-		case empty && err != nil:
-			return nil, err
+		case p.ready(minSegments):
+			return playoutPlaylist(p.segments, uri), nil
+		case len(p.segments) == 0 && p.err != nil:
+			return nil, p.err
 		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		if err := p.wait(ctx); err != nil {
+			return nil, err
 		}
 	}
 }
@@ -270,7 +259,7 @@ func (p *playout) run(ctx context.Context) {
 			}
 			if errors.Is(err, ErrStopped) {
 				p.m.logger.Info("A channel's playout stopped", "channel", p.name, "error", err)
-				go p.m.StopPlayout(p.key)
+				go p.retire()
 				return
 			}
 			p.m.logger.Warn("A channel's playout found nothing to air", "channel", p.name, "error", err)
@@ -325,8 +314,7 @@ func (p *playout) fail(err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.err = err
-	close(p.changed)
-	p.changed = make(chan struct{})
+	p.signal()
 }
 
 // air runs FFmpeg for a piece, collecting the segments it makes, and
@@ -432,8 +420,7 @@ func (p *playout) collect(runList string, started *bool) time.Duration {
 		p.segments = p.segments[1:]
 	}
 	p.err = nil
-	close(p.changed)
-	p.changed = make(chan struct{})
+	p.signal()
 	return added
 }
 
@@ -451,11 +438,16 @@ func (p *playout) watchIdle() {
 			idle := time.Since(p.used) > liveIdle
 			p.mu.Unlock()
 			if idle {
-				p.m.stopPlayouts(func(key string) bool { return key == p.key && p.m.playouts[key] == p })
+				p.retire()
 				return
 			}
 		}
 	}
+}
+
+// retire stops only this playout, even if its channel started again.
+func (p *playout) retire() {
+	p.m.stopPlayouts(func(key string) bool { return key == p.key && p.m.playouts[key] == p })
 }
 
 // stop ends the playout and removes its segments.
@@ -466,8 +458,7 @@ func (p *playout) stop() {
 		return
 	}
 	p.stopped = true
-	close(p.changed)
-	p.changed = make(chan struct{})
+	p.signal()
 	p.mu.Unlock()
 	p.cancel()
 	<-p.done

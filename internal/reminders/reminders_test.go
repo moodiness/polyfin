@@ -336,6 +336,27 @@ func TestRestartsSendNothingTwice(t *testing.T) {
 	}
 }
 
+// The original start passed while the server was down, but the guide
+// moved the programme to the end of the hour the reminder can follow.
+func TestRestartFollowsAMovedProgrammePastItsOldStart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	first := program(channelX, "Show", day.Add(time.Hour))
+	f.guide.set(first)
+	if _, err := f.Create(t.Context(), f.user, first.ID, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	later := program(channelX, "Show", first.StartDate.Add(time.Hour))
+	f.guide.set(later)
+	f.Service = f.restart()
+	f.at(first.StartDate.Add(time.Minute))
+	f.at(later.StartDate.Add(-5 * time.Minute))
+	f.at(*later.StartDate)
+	if told := f.teller.take(); len(told) != 1 || told[0].Reminder.Program != later.ID || told[0].Left != 5*time.Minute {
+		t.Fatalf("reminders after restart: %+v", told)
+	}
+}
+
 // Reminders need the Live TV permission, and follow parental control and
 // blocked genres: a user without it cannot set one, and one who loses it,
 // or is disabled, is told nothing.

@@ -230,13 +230,13 @@ type entry struct {
 	triggers []Trigger
 	custom   bool
 	// stop ends the schedule's goroutine; scheduled is when the schedule
-	// began, fired when a trigger last fired, and next when one fires
-	// next, by trigger, zero without one.
-	stop      context.CancelFunc
-	scheduled time.Time
-	fired     time.Time
-	next      time.Time
-	trigger   Trigger
+	// began, intervalFrom the last start or skipped trigger, and next
+	// when a trigger fires next, zero without one.
+	stop         context.CancelFunc
+	scheduled    time.Time
+	intervalFrom time.Time
+	next         time.Time
+	trigger      Trigger
 }
 
 // New returns an empty registry.
@@ -333,7 +333,13 @@ func (r *Registry) schedule(e *entry, atStart bool) {
 	}
 	ctx, stop := context.WithCancel(r.ctx)
 	e.stop = stop
-	e.scheduled, e.fired = r.now(), time.Time{}
+	e.scheduled = r.now()
+	if e.state == Idle {
+		e.intervalFrom = time.Time{}
+		if e.last != nil {
+			e.intervalFrom = e.last.Start
+		}
+	}
 	if atStart {
 		if i := slices.IndexFunc(e.triggers, func(t Trigger) bool { return t.Type == StartupTrigger }); i >= 0 {
 			r.start(e, false, e.triggers[i].MaxRuntime)
@@ -366,7 +372,7 @@ func (r *Registry) follow(ctx context.Context, e *entry) {
 		}
 		now := r.now()
 		if !now.Before(e.next) {
-			e.fired = now
+			e.intervalFrom = now
 			r.start(e, false, e.trigger.MaxRuntime)
 		}
 		e.next, e.trigger = r.nextRun(e, now)
@@ -394,14 +400,10 @@ func (r *Registry) nextRun(e *entry, after time.Time) (time.Time, Trigger) {
 		case WeeklyTrigger:
 			at = NextWeekly(after, t.Day, t.TimeOfDay)
 		case IntervalTrigger:
-			from := e.fired
-			if e.last != nil && e.last.Start.After(from) {
-				from = e.last.Start
-			}
-			if from.IsZero() {
+			if e.intervalFrom.IsZero() {
 				at = e.scheduled.Add(t.Interval + stagger(e.Key, t.Interval))
 			} else {
-				at = from.Add(t.Interval)
+				at = e.intervalFrom.Add(t.Interval)
 				if floor := e.scheduled.Add(stagger(e.Key, t.Interval)); at.Before(floor) {
 					at = floor
 				}
@@ -450,6 +452,11 @@ func (r *Registry) start(e *entry, byHand bool, limit time.Duration) {
 	}
 	e.state, e.cancel = Running, cancel
 	started, told := r.now(), slices.Clone(r.started)
+	e.intervalFrom = started
+	if byHand {
+		// A scheduled start already recalculates next in schedule or follow.
+		e.next, e.trigger = r.nextRun(e, started)
+	}
 	go func() {
 		for _, fn := range told {
 			fn(Started{Start: started, task: e.Task, id: e.id})
@@ -471,7 +478,7 @@ func (r *Registry) start(e *entry, byHand bool, limit time.Duration) {
 		store, ended := r.store, slices.Clone(r.ended)
 		r.mu.Unlock()
 		if store != nil {
-			saveCtx, done := context.WithTimeout(context.WithoutCancel(r.ctx), 10*time.Second)
+			saveCtx, done := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer done()
 			if err := store.SaveRun(saveCtx, e.Key, result); err != nil {
 				r.logger.Warn("A task's last run could not be saved", "task", e.Key, "error", err)

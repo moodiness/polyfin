@@ -4,8 +4,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ApiError,
   fetchStatus,
-  queryClient,
   queryKeys,
+  setSession,
   signIn,
   signInSecondStep,
   type SessionUser,
@@ -81,7 +81,7 @@ export default function LoginRoute() {
     meta: { public: true },
     onSuccess: (answer) => {
       if (answer.twoStep === undefined) {
-        queryClient.setQueryData(queryKeys.session, answer.user)
+        setSession(answer.user)
         return
       }
       setCode('')
@@ -96,7 +96,7 @@ export default function LoginRoute() {
         setStep({ kind: 'recovery', user: answer.user, codes: answer.recoveryCodes })
         return
       }
-      queryClient.setQueryData(queryKeys.session, answer.user)
+      setSession(answer.user)
     },
     onError: (error) => {
       // The step expired: the password is asked again.
@@ -121,7 +121,7 @@ export default function LoginRoute() {
         <RecoveryCodes
           codes={step.codes}
           doneLabel={text.continue}
-          onDone={() => queryClient.setQueryData(queryKeys.session, step.user)}
+          onDone={() => setSession(step.user)}
         />
       </AuthFrame>
     )
@@ -152,6 +152,7 @@ export default function LoginRoute() {
           >
             <TextInput
               value={code}
+              disabled={second.isPending}
               onValue={(value) => {
                 second.reset()
                 setCode(value)
@@ -175,7 +176,7 @@ export default function LoginRoute() {
           >
             {second.isPending ? text.verifying : text.verify}
           </Button>
-          <Button variant="ghost" onClick={restart} className="w-full">
+          <Button variant="ghost" onClick={restart} disabled={second.isPending} className="w-full">
             {text.restart}
           </Button>
         </form>

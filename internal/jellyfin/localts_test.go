@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // An H.264 MPEG-TS file of a local folder or a network share plays in
@@ -138,20 +136,10 @@ func TestLocalMPEGTSFilesPlayConvertedUntilTheirKeyframesAreRead(t *testing.T) {
 	if ffmpeg == "" {
 		t.Skip("POLYFIN_TEST_FFMPEG is not set")
 	}
-	if runtime.GOOS == "windows" {
-		t.Skip("the slow ffprobe is a shell script")
-	}
 	dir := t.TempDir()
-	// ffprobe, its read of a whole file held until the test releases it, or
-	// ends.
-	release := filepath.Join(dir, "release")
-	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o644) })
-	ffprobe := filepath.Join(dir, "ffprobe")
-	script := "#!/bin/sh\ncase \"$*\" in *packet=pts_time*) while [ ! -e '" + release + "' ] && [ -d '" + dir + "' ]; do sleep 0.05; done;; esac\nexec '" +
-		filepath.Join(filepath.Dir(ffmpeg), "ffprobe") + "' \"$@\"\n"
-	if err := process.WriteExecutable(ffprobe, strings.NewReader(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	probe := mediaTool(t, filepath.Join(filepath.Dir(ffmpeg), "ffprobe"))
+	probe.hold(t, "packet=pts_time")
+	ffprobe := probe.path
 	file := filepath.Join(dir, "movie.ts")
 	if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=10", "-f", "lavfi", "-i", "sine=sample_rate=48000",
 		"-t", "750", "-c:v", "libx264", "-preset", "veryfast", "-g", "1000", "-sc_threshold", "0",
@@ -184,9 +172,7 @@ func TestLocalMPEGTSFilesPlayConvertedUntilTheirKeyframesAreRead(t *testing.T) {
 		}
 	}
 
-	if err := os.WriteFile(release, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	probe.release(t)
 	// The next play waits for the read, released: it copies the video, cut
 	// on its keyframes.
 	next := playItemOn(t, p, p.movie, local, 750*time.Second, profile)

@@ -385,6 +385,38 @@ func TestAnIntervalCountsFromTheStoredLastRun(t *testing.T) {
 	}
 }
 
+// Neither a start at startup nor one by hand may leave an older interval
+// about to fire. The calendar triggers keep their times.
+func TestAnIntervalMovesWithTheStartOfARun(t *testing.T) {
+	t.Parallel()
+	registry := New(quiet())
+	now := time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
+	c := newClock(registry, now)
+	registry.check = time.Hour // No periodic recheck to repair a stale deadline.
+	store := newMemoryStore()
+	store.runs["Read"] = Result{Start: now.Add(-59 * time.Minute), Status: Completed}
+	registry.Register(Task{Key: "Read", Text: map[string]Text{"en": {Name: "Read"}},
+		Triggers: []Trigger{AtStartup(), Every(time.Hour), Daily(13*time.Hour + 30*time.Minute)},
+		Run:      func(context.Context) error { return nil }})
+	if err := registry.Load(t.Context(), store); err != nil {
+		t.Fatal(err)
+	}
+	registry.Start(t.Context())
+	check := func(want time.Time) {
+		t.Helper()
+		if info, _ := registry.Task(ID("Read"), "en"); info.Next == nil || !info.Next.Equal(want) {
+			t.Errorf("next run: %v, want %v", info.Next, want)
+		}
+		waitFor(t, func() bool { info, _ := registry.Task(ID("Read"), "en"); return info.State == Idle })
+	}
+	check(now.Add(time.Hour))
+	c.advance(59 * time.Minute)
+	if err := registry.Run(ID("Read")); err != nil {
+		t.Fatal(err)
+	}
+	check(now.Add(90 * time.Minute))
+}
+
 // A run ends with its time limit, and is told cancelled; its result is
 // saved for the next start.
 func TestATriggerTimeLimitCancelsTheRun(t *testing.T) {

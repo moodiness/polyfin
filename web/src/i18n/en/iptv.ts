@@ -358,13 +358,14 @@ const iptv = {
     },
     keyword: {
       title: 'Change by keyword',
-      help: 'Turns on or off every channel whose name, provider’s name or guide id contains a word, or shows it in apps or hides it from them, after counting them.',
+      help: 'Count channels whose name, provider name or guide ID contains the keyword. Then turn the matches on or off, or show or hide them in apps.',
       label: 'Keyword',
       hint: 'At least 2 characters, such as “4K” or “Sports”.',
-      inCategory: 'Only in the category chosen above',
+      inCategory: 'Only in the selected category',
       count: 'Count',
       counting: 'Counting…',
-      matched: (count: string) => `${count} channels match.`,
+      matched: (count: number, formatted: string) =>
+        count === 1 ? '1 channel matches.' : `${formatted} channels match.`,
       turnOn: (count: string) => `Turn ${count} on`,
       turnOff: (count: string) => `Turn ${count} off`,
       showInApps: (count: string) => `Show ${count} in apps`,

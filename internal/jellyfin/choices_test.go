@@ -17,25 +17,18 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/playback"
-	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
-// runNumber has a fake ffprobe's run take its number, from 1, as $n: the
-// first free, by making the folder run<n>, in one step, so that two runs
-// that overlap never take the same. A run started as its test's folder
-// goes ends there.
-const runNumber = "n=1\nwhile ! mkdir \"$0.run$n\" 2> /dev/null; do [ -e \"$0\" ] || exit 1; n=$((n + 1)); done\n"
-
-// scriptedProbe is a fake ffprobe that counts its runs, then runs body,
-// where $n is the number of the run (see runNumber): a run is counted once
-// it knows its number. `exec cat "$0.json"` answers the recorded analysis.
-func scriptedProbe(t *testing.T, body string) fakeProbe {
+// failingProbe rejects the first n reads, or every read for n < 0.
+func failingProbe(t *testing.T, n int) fakeProbe {
 	t.Helper()
 	f := newFakeProbe(t, true)
-	script := "#!/bin/sh\n" + runNumber + "echo run >> \"$0.runs\"\n" + body
-	if err := process.WriteExecutable(f.path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
+	if n < 0 {
+		f.mark(t, "fail", 0)
+	}
+	for i := 1; i <= n; i++ {
+		f.mark(t, "fail", i)
 	}
 	return f
 }
@@ -51,8 +44,9 @@ const hungWait = 30 * time.Second
 // it would hang on after the test.
 func hungProbe(t *testing.T) (probe fakeProbe, letGo func()) {
 	t.Helper()
-	probe = scriptedProbe(t, "[ $n -gt 1 ] || { while [ ! -e \"$0.let-go\" ] && [ -e \"$0\" ]; do sleep 0.01; done; exit 1; }\nexec cat \"$0.json\"\n")
-	letGo = func() { _ = os.WriteFile(probe.path+".let-go", nil, 0o600) }
+	probe = failingProbe(t, 1)
+	probe.mark(t, "hold", 1)
+	letGo = func() { _ = os.Remove(probe.path + ".hold1") }
 	t.Cleanup(letGo)
 	return probe, letGo
 }
@@ -78,19 +72,10 @@ func TestSlowAnalysesGiveWayToTheNextVersion(t *testing.T) {
 	}
 }
 
-// unreadableFirst makes a scripted ffprobe fail its first run, as on a
-// source that is not media, and answer the next ones.
-const unreadableFirst = "[ $n -gt 1 ] || { echo 'Invalid data found when processing input' >&2; exit 1; }\nexec cat \"$0.json\"\n"
-
-// unreadable makes a scripted ffprobe fail every run.
-const unreadable = "echo 'Invalid data found when processing input' >&2\nexit 1\n"
-
-// When the app chooses no version, PlaybackInfo analyzes VersionAttempts
-// of them at most, at once; the others play only when analyzed before.
 func TestVersionAttemptsBoundTheVersionsAnalyzed(t *testing.T) {
 	t.Parallel()
 	for _, attempts := range []int{1, 2, 3} {
-		probe := scriptedProbe(t, unreadable)
+		probe := failingProbe(t, -1)
 		p := playingOn(t, newProbingServer(t, 10, probe.path))
 		p.setting(t, func(settings *accounts.Settings) { settings.VersionAttempts = attempts })
 		// Unlike the first title's, the other title's two versions were
@@ -103,7 +88,7 @@ func TestVersionAttemptsBoundTheVersionsAnalyzed(t *testing.T) {
 	}
 	// The first title's second version, analyzed before, plays however
 	// few may be analyzed now.
-	probe := scriptedProbe(t, unreadable)
+	probe := failingProbe(t, -1)
 	p := playingOn(t, newProbingServer(t, 10, probe.path))
 	p.setting(t, func(settings *accounts.Settings) { settings.VersionAttempts = 1 })
 	if source := firstSource(t, p.ask(t, p.token, p.movie, p.profile(t, "jellyfin-web-chrome"), nil)); source.Id != p.versions[1].ID.String() || probe.runs() != 1 {
@@ -150,7 +135,7 @@ func TestVersionAttemptsBoundTheStreamsOfAChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, attempts := range []int{1, 2} {
-		probe := scriptedProbe(t, unreadableFirst)
+		probe := failingProbe(t, 1)
 		s := newProbingServer(t, 10, probe.path)
 		s.user("member", nil)
 		if _, err := s.addons.Install(t.Context(), addons.Shared(), threeStreamsTV(t), false); err != nil {

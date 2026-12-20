@@ -89,6 +89,53 @@ func TestAnAudioTrackInFragmentedMP4ServesItsInitializationSegment(t *testing.T)
 	startsWithFtyp(t, "the initialization segment", file)
 }
 
+// An audiobook that FFmpeg finished converting can still seek back to
+// its first segment after the player read far enough to drop it.
+func TestAudioSeeksBackAfterPruning(t *testing.T) {
+	t.Parallel()
+	ffmpeg, _ := tools(t)
+	m, err := NewManager(ffmpeg, t.TempDir(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	key := AudioKey{Session: "audiobook", Format: FMP4}
+	open := func(context.Context) (Audio, Plan, func(), error) {
+		return Audio{Input: "sine=duration=39", InputOptions: []string{"-f", "lavfi"}, Encoder: "aac"}, AudioPlan(39 * time.Second), func() {}, nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	read := func(n int) {
+		t.Helper()
+		file, err := m.AudioSegment(ctx, key, open, n)
+		if err != nil {
+			t.Fatalf("segment %d: %v", n, err)
+		}
+		file.Close()
+	}
+	read(0)
+	m.mu.Lock()
+	e := m.audios[key]
+	m.mu.Unlock()
+	e.mu.Lock()
+	job := e.job
+	e.mu.Unlock()
+	select {
+	case <-job.done:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	read(12)
+	if exists(e.path(0)) {
+		t.Fatal("the first segment was not pruned")
+	}
+	read(0)
+	read(12)
+	if exists(e.path(0)) {
+		t.Fatal("the first segment was not pruned again after seeking back")
+	}
+}
+
 // startsWithFtyp fails the test unless file, named name, starts with an
 // MP4 ftyp box, as an initialization segment does, and closes it.
 func startsWithFtyp(t *testing.T, name string, file *os.File) {

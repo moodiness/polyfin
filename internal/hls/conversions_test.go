@@ -9,6 +9,31 @@ import (
 	"time"
 )
 
+// A switch opens the replacement input before it knows whether the
+// server has room to convert its video.
+func TestRefusedSwitchReleasesTheReplacementInput(t *testing.T) {
+	t.Parallel()
+	m := newFoldersManager(t)
+	m.LimitConversions(func() int { return 1 })
+	m.mu.Lock()
+	m.files = 1
+	m.mu.Unlock()
+	released := 0
+	remux := Remux{Plan: NewGridPlan(time.Minute)}
+	remux.Switch = func(context.Context, int) (Remux, func(), error) {
+		return Remux{Encode: &VideoEncoding{}}, func() { released++ }, nil
+	}
+	e, err := m.encoding(t.Context(), Key{Version: "movie"}, func(context.Context) (Remux, func(), error) {
+		return remux, func() {}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.carryOn(e.input, errInputFailed) || released != 1 {
+		t.Errorf("a switch at the conversion limit released its input %d times, want once", released)
+	}
+}
+
 // The playbacks whose video is converted are limited, files and live
 // alike: one more is refused, while those running go on. A user's playback
 // of a version counts once, whatever its play sessions, and copies never

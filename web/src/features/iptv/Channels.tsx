@@ -9,7 +9,6 @@ import { useSearchParams } from 'react-router'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import {
   bulkLineupChannels,
-  bulkShowLineupChannels,
   fetchLineupCategories,
   fetchLineupChannels,
   moveLineupChannel,
@@ -46,6 +45,12 @@ import {
   MoveButtons,
 } from '@/ui'
 import ChannelEditor from './ChannelEditor'
+import {
+  channelChanges,
+  currentPreview,
+  type ChannelChange,
+  type KeywordSelector,
+} from './channelBulk'
 import { ChannelLogo, DragGrip, Pager, useDebounced, useNumber } from './shared'
 
 /** Rows of one page: enough to scan, few enough to draw at once without delay. */
@@ -55,8 +60,7 @@ type Tristate = 'any' | 'yes' | 'no'
 
 const asFilter = (value: Tristate) => (value === 'any' ? undefined : value === 'yes')
 
-/** A bulk change: turning channels on or off, or their Show in apps (`show`). */
-type BulkChange = { show: boolean; on: boolean }
+const changes = Object.keys(channelChanges) as ChannelChange[]
 
 /** A source's channels, a page at a time from the server, filtered, edited and reordered. */
 export default function Channels({ scope, id }: { scope: Scope; id: string }) {
@@ -97,6 +101,8 @@ export default function Channels({ scope, id }: { scope: Scope; id: string }) {
     placeholderData: keepPreviousData,
   })
   const items = channels.data?.items ?? []
+  // The rows still visible during a search or page change belong to the previous query.
+  const changing = search.trim() !== q || channels.isPlaceholderData
   const noFilter =
     q === '' && enabled === 'any' && shown === 'any' && mapped === 'any' && archive === 'any'
   const unfiltered = category === '' && noFilter
@@ -130,10 +136,8 @@ export default function Channels({ scope, id }: { scope: Scope; id: string }) {
     onSettled: () => invalidateLineup(scope, id),
   })
   const bulk = useMutation({
-    mutationFn: ({ show, on }: BulkChange) =>
-      show
-        ? bulkShowLineupChannels(scope, id, { ids: [...selected] }, on, false)
-        : bulkLineupChannels(scope, id, { ids: [...selected] }, on, false),
+    mutationFn: (action: ChannelChange) =>
+      bulkLineupChannels(scope, id, { ids: selectedIds }, channelChanges[action]),
     onSuccess: (result) => {
       setAnnouncement(text.bulkDone(result.changed))
       toast(text.bulkDone(result.changed))
@@ -141,13 +145,13 @@ export default function Channels({ scope, id }: { scope: Scope; id: string }) {
     },
     onSettled: () => invalidateLineup(scope, id),
   })
-  const allSelected = items.length > 0 && items.every((item) => selected.has(item.id))
-  const someSelected = !allSelected && items.some((item) => selected.has(item.id))
+  const selectedIds = items.filter((item) => selected.has(item.id)).map((item) => item.id)
+  const allSelected = items.length > 0 && selectedIds.length === items.length
   const paging = channels.data !== undefined && {
     offset,
     limit: pageSize,
     total: channels.data.total,
-    busy: channels.isFetching,
+    busy: changing || channels.isFetching,
     onOffset: (next: number) => {
       setOffset(next)
       setSelected(new Set())
@@ -238,56 +242,31 @@ export default function Channels({ scope, id }: { scope: Scope; id: string }) {
         <div className="mt-3.5 mb-1.5 flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pl-3.5">
           <Checkbox
             checked={allSelected}
-            indeterminate={someSelected}
-            disabled={items.length === 0}
+            indeterminate={!allSelected && selectedIds.length > 0}
+            disabled={changing || bulk.isPending || items.length === 0}
             label={text.selectPage}
             className="w-auto"
             onChange={(checked) =>
-              setSelected((current) => {
-                const next = new Set(current)
-                for (const item of items) {
-                  if (checked) next.add(item.id)
-                  else next.delete(item.id)
-                }
-                return next
-              })
+              setSelected(new Set(checked ? items.map((item) => item.id) : []))
             }
           />
-          {selected.size === 0 ? (
+          {selectedIds.length === 0 ? (
             paging && <Pager {...paging} />
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <span className="figures mr-1 text-control text-ink">
-                {text.selected(selected.size)}
+                {text.selected(selectedIds.length)}
               </span>
-              <Button
-                size="sm"
-                disabled={bulk.isPending}
-                onClick={() => bulk.mutate({ show: false, on: true })}
-              >
-                {text.turnOn}
-              </Button>
-              <Button
-                size="sm"
-                disabled={bulk.isPending}
-                onClick={() => bulk.mutate({ show: false, on: false })}
-              >
-                {text.turnOff}
-              </Button>
-              <Button
-                size="sm"
-                disabled={bulk.isPending}
-                onClick={() => bulk.mutate({ show: true, on: true })}
-              >
-                {text.showInApps}
-              </Button>
-              <Button
-                size="sm"
-                disabled={bulk.isPending}
-                onClick={() => bulk.mutate({ show: true, on: false })}
-              >
-                {text.hideFromApps}
-              </Button>
+              {changes.map((action) => (
+                <Button
+                  key={action}
+                  size="sm"
+                  disabled={changing || bulk.isPending}
+                  onClick={() => bulk.mutate(action)}
+                >
+                  {text[action]}
+                </Button>
+              ))}
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
                 {text.clearSelection}
               </Button>
@@ -319,10 +298,11 @@ export default function Channels({ scope, id }: { scope: Scope; id: string }) {
         ) : (
           <ul
             aria-label={text.title}
-            aria-busy={channels.isFetching}
+            inert={changing}
+            aria-busy={changing || channels.isFetching}
             className={cx(
               'grid grid-cols-[minmax(0,1fr)] gap-1.5 transition-opacity duration-160',
-              channels.isPlaceholderData && 'opacity-60',
+              changing && 'opacity-60',
             )}
           >
             {items.map((channel, index) => (
@@ -336,7 +316,7 @@ export default function Channels({ scope, id }: { scope: Scope; id: string }) {
                 total={channels.data.total}
                 selected={selected.has(channel.id)}
                 reorder={reorder}
-                busy={move.isPending}
+                busy={move.isPending || bulk.isPending}
                 dragging={dragged === offset + index}
                 onSelect={(checked) =>
                   setSelected((current) => {
@@ -456,7 +436,7 @@ function ChannelRow({
   const noGuide = channel.mapping === null || channel.mapping.guideChannelId === null
   return (
     <li
-      draggable={reorder}
+      draggable={reorder && !busy}
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = 'move'
         event.dataTransfer.setData('text/plain', channel.id)
@@ -476,6 +456,7 @@ function ChannelRow({
     >
       <Checkbox
         checked={selected}
+        disabled={busy}
         onChange={onSelect}
         label={text.select(channel.name)}
         hideLabel
@@ -624,32 +605,33 @@ function KeywordBulk({
   const text = t.lineup.keyword
   const [keyword, setKeyword] = useState('')
   const [inCategory, setInCategory] = useState(true)
-  const selector = {
+  const selector: KeywordSelector = {
     q: keyword.trim(),
     ...(category !== '' && inCategory ? { inCategory: category } : {}),
   }
   const count = useMutation({
-    mutationFn: () => bulkLineupChannels(scope, id, selector, true, true),
+    mutationFn: async (target: KeywordSelector) => {
+      const { matched } = await bulkLineupChannels(scope, id, target, channelChanges.turnOn, true)
+      return { selector: target, matched }
+    },
   })
+  const preview = currentPreview(count.data, selector)
   const apply = useMutation({
-    mutationFn: ({ show, on }: BulkChange) =>
-      show
-        ? bulkShowLineupChannels(scope, id, selector, on, false)
-        : bulkLineupChannels(scope, id, selector, on, false),
+    mutationFn: ({ target, action }: { target: KeywordSelector; action: ChannelChange }) =>
+      bulkLineupChannels(scope, id, target, channelChanges[action]),
     onSuccess: (result) => {
       count.reset()
       toast(text.done(result.changed))
     },
     onSettled: () => invalidateLineup(scope, id),
   })
-  const applying = (show: boolean, on: boolean) =>
-    apply.isPending && apply.variables.show === show && apply.variables.on === on
   const tooShort = keyword.trim().length < 2
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (tooShort || count.isPending || apply.isPending) return
     apply.reset()
-    if (!tooShort) count.mutate()
+    count.mutate(selector)
   }
 
   return (
@@ -667,6 +649,7 @@ function KeywordBulk({
           <TextInput
             size="sm"
             value={keyword}
+            disabled={apply.isPending}
             autoComplete="off"
             autoFocus
             onValue={(value) => {
@@ -680,7 +663,7 @@ function KeywordBulk({
           type="submit"
           className="mt-7 max-sm:mt-0"
           loading={count.isPending}
-          disabled={tooShort}
+          disabled={tooShort || apply.isPending}
         >
           {count.isPending ? text.counting : text.count}
         </Button>
@@ -689,9 +672,11 @@ function KeywordBulk({
         <Checkbox
           className="mt-3"
           checked={inCategory}
+          disabled={apply.isPending}
           label={text.inCategory}
           onChange={(checked) => {
             count.reset()
+            apply.reset()
             setInCategory(checked)
           }}
         />
@@ -700,42 +685,24 @@ function KeywordBulk({
         {count.isError && <FieldError>{errorMessage(t, count.error)}</FieldError>}
         {apply.isError && <FieldError>{errorMessage(t, apply.error)}</FieldError>}
         {apply.isSuccess && <p className="text-small text-ok">{text.done(apply.data.changed)}</p>}
-        {count.isSuccess && (
+        {preview && (
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <p className="figures mr-auto text-lead text-ink">
-              {text.matched(number(count.data.matched))}
+              {text.matched(preview.matched, number(preview.matched))}
             </p>
-            {count.data.matched > 0 && (
+            {preview.matched > 0 && (
               <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="primary"
-                  loading={applying(false, true)}
-                  disabled={apply.isPending}
-                  onClick={() => apply.mutate({ show: false, on: true })}
-                >
-                  {text.turnOn(number(count.data.matched))}
-                </Button>
-                <Button
-                  loading={applying(false, false)}
-                  disabled={apply.isPending}
-                  onClick={() => apply.mutate({ show: false, on: false })}
-                >
-                  {text.turnOff(number(count.data.matched))}
-                </Button>
-                <Button
-                  loading={applying(true, true)}
-                  disabled={apply.isPending}
-                  onClick={() => apply.mutate({ show: true, on: true })}
-                >
-                  {text.showInApps(number(count.data.matched))}
-                </Button>
-                <Button
-                  loading={applying(true, false)}
-                  disabled={apply.isPending}
-                  onClick={() => apply.mutate({ show: true, on: false })}
-                >
-                  {text.hideFromApps(number(count.data.matched))}
-                </Button>
+                {changes.map((action) => (
+                  <Button
+                    key={action}
+                    variant={action === 'turnOn' ? 'primary' : 'secondary'}
+                    loading={apply.isPending && apply.variables.action === action}
+                    disabled={apply.isPending}
+                    onClick={() => apply.mutate({ target: preview.selector, action })}
+                  >
+                    {text[action](number(preview.matched))}
+                  </Button>
+                ))}
               </div>
             )}
           </div>

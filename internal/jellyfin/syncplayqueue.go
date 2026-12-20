@@ -195,9 +195,12 @@ func (q *playQueue) playItem(item accounts.ID) {
 
 // playEntry plays an entry, and reports whether it was found.
 func (q *playQueue) playEntry(entry accounts.ID) bool {
-	q.playing = slices.IndexFunc(q.entries(), func(e queueEntry) bool { return e.entry == entry })
-	q.changed = time.Now()
-	return q.playing >= 0
+	index := slices.IndexFunc(q.entries(), func(e queueEntry) bool { return e.entry == entry })
+	if index < 0 {
+		return false
+	}
+	q.playIndex(index)
+	return true
 }
 
 // playIndex plays the entry at index, none when out of range.
@@ -242,7 +245,7 @@ func (q *playQueue) remove(entries []accounts.ID) bool {
 		}
 		return true
 	}
-	q.playEntry(current.entry)
+	q.playing -= before
 	return false
 }
 
@@ -284,24 +287,21 @@ func (q *playQueue) skip(step int) bool {
 	if count == 0 {
 		return false
 	}
-	if q.repeat == "RepeatOne" {
-		q.changed = time.Now()
-		return true
-	}
-	q.playing += step
-	if q.playing < 0 || q.playing >= count {
-		repeatAll := q.repeat == "RepeatAll"
-		switch {
-		case step > 0 && repeatAll:
-			q.playing = 0
-		case step < 0 && repeatAll:
-			q.playing = count - 1
-		default:
-			q.playing = min(max(q.playing, 0), count-1)
-			return false
+	index := q.playing + step
+	switch q.repeat {
+	case "RepeatOne":
+		index = q.playing
+	case "RepeatAll":
+		if index < 0 {
+			index = count - 1
+		} else if index >= count {
+			index = 0
 		}
 	}
-	q.changed = time.Now()
+	if index < 0 || index >= count {
+		return false
+	}
+	q.playIndex(index)
 	return true
 }
 

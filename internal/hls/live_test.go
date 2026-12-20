@@ -276,7 +276,7 @@ func TestLiveRestartsBackOffAndGiveUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	l := &live{m: m, key: Key{Session: "s"}, dir: t.TempDir(), opened: true, release: func() {}}
+	l := &live{m: m, key: Key{Session: "s"}, dir: t.TempDir(), release: func() {}}
 	now := time.Now()
 	for range liveRestarts {
 		l.restarts = append(l.restarts, now)
@@ -286,5 +286,92 @@ func TestLiveRestartsBackOffAndGiveUp(t *testing.T) {
 	l.run = &liveRun{started: now.Add(-time.Minute), ended: now.Add(-30 * time.Second), done: done, err: ErrInterrupted}
 	if _, err := l.ensure(t.Context(), nil); !errors.Is(err, ErrStopped) {
 		t.Errorf("past the restarts allowed: %v", err)
+	}
+}
+
+func TestFailedLiveReopenReleasesTheInputOnce(t *testing.T) {
+	t.Parallel()
+	m := newFoldersManager(t)
+	released := 0
+	l := &live{m: m, dir: t.TempDir(), release: func() { released++ }}
+	done := make(chan struct{})
+	close(done)
+	end := time.Now().Add(-time.Minute)
+	l.run = &liveRun{started: end.Add(-time.Second), ended: end, done: done, cancel: func() {}, err: errors.New("short probe failed")}
+	failed := errors.New("input no longer available")
+	open := func(context.Context) (Remux, func(), error) { return Remux{}, nil, failed }
+	if _, err := l.ensure(t.Context(), open); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	l.stop()
+	if released != 1 {
+		t.Errorf("released the input %d times, want once", released)
+	}
+}
+
+// Leaving a channel someone else watches frees a user's place, but the
+// server still has to run it for that other viewer.
+func TestLeavingASharedChannelDoesNotFreeAServerSlot(t *testing.T) {
+	t.Parallel()
+	m := newFoldersManager(t)
+	for _, user := range []string{"alice", "bob"} {
+		if _, _, err := m.watch(Key{Version: "shared", User: user, Session: user}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.mu.Lock()
+	for i := range serverLives - 1 {
+		user := "other" + strconv.Itoa(i)
+		if i < userLives-1 {
+			user = "alice"
+		}
+		m.recordings[Key{User: user, Session: strconv.Itoa(i)}] = func() {}
+	}
+	m.mu.Unlock()
+	next := Key{User: "alice", Session: "next", Version: "new"}
+	if _, _, err := m.watch(next); !errors.Is(err, ErrBusy) {
+		t.Errorf("another channel at the server limit: %v", err)
+	}
+	if release, err := m.takeLiveSlot(next, func() {}); !errors.Is(err, ErrBusy) {
+		if release != nil {
+			release()
+		}
+		t.Errorf("another recording at the server limit: %v", err)
+	}
+	m.Stop("bob")
+	if release, err := m.takeLiveSlot(next, func() {}); err == nil {
+		release()
+	} else {
+		t.Errorf("replacing a channel watched alone: %v", err)
+	}
+}
+
+// A resume takes a slot at admission, even before ensure opens the
+// input. Two concurrent requests cannot both take the last place.
+func TestResumingALiveBufferReservesItsSlot(t *testing.T) {
+	t.Parallel()
+	m := bufferedManager(t, "ffmpeg-not-installed", time.Minute, 0)
+	key := Key{User: "alice", Session: "play", Version: "channel"}
+	l, _, err := m.watch(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.mu.Lock()
+	l.buffer.segments = []bufferedSegment{{name: "0.ts"}}
+	l.mu.Unlock()
+	m.Stop(key.Session)
+	if !l.isSuspended() {
+		t.Fatal("buffer did not linger")
+	}
+	m.mu.Lock()
+	for i := range serverLives - 1 {
+		m.recordings[Key{User: strconv.Itoa(i)}] = func() {}
+	}
+	m.mu.Unlock()
+	if _, _, err := m.watch(key); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.watch(Key{User: "bob", Version: "other", Session: "new"}); !errors.Is(err, ErrBusy) {
+		t.Errorf("the last slot was taken twice: %v", err)
 	}
 }

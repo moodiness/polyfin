@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,7 +96,7 @@ func TestListsAreReadFromFilesOfTheServer(t *testing.T) {
 	// A file:// address names the same file.
 	other := filepath.Join(t.TempDir(), "other list.m3u")
 	writeList(t, other, groupsPlaylist, start)
-	address := (&url.URL{Scheme: "file", Path: other}).String()
+	address := (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(other), "/")}).String()
 	added, err := e.service.Add(t.Context(), addons.Shared(), NewSource{Name: "By address", Account: Account{Kind: addons.KindM3U, URL: address}}, false)
 	if err != nil || added.ManifestURL != other {
 		t.Errorf("%s: %q %v", address, added.ManifestURL, err)

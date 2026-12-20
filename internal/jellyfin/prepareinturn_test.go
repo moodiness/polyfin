@@ -2,61 +2,12 @@ package jellyfin
 
 import (
 	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
-	"github.com/moodiness/polyfin/internal/process"
 )
-
-// turnProbe is an ffprobe whose nth run fails when the file fail<n> is
-// there, and waits while the file hold<n> is, before answering the
-// analysis of probe. A run is counted by the folder run<n> it makes as it
-// takes its number (see runNumber): a run the test counts already knows
-// its number.
-type turnProbe struct{ path string }
-
-func newTurnProbe(t *testing.T) turnProbe {
-	t.Helper()
-	probe := newFakeProbe(t, true)
-	p := turnProbe{path: probe.path + "-turns"}
-	script := "#!/bin/sh\n" + runNumber +
-		"if [ -e \"$0.fail$n\" ]; then exit 1; fi\n" +
-		"while [ -e \"$0.hold$n\" ]; do sleep 0.01; done\n" +
-		"exec cat \"" + probe.path + ".json\"\n"
-	if err := process.WriteExecutable(p.path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	// A run still held ends with the test.
-	t.Cleanup(func() {
-		holds, _ := filepath.Glob(p.path + ".hold*")
-		for _, hold := range holds {
-			_ = os.Remove(hold)
-		}
-	})
-	return p
-}
-
-func (p turnProbe) mark(t *testing.T, what string, run int) {
-	t.Helper()
-	if err := os.WriteFile(p.path+"."+what+strconv.Itoa(run), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func (p turnProbe) runs() int {
-	n := 0
-	for {
-		if _, err := os.Stat(p.path + ".run" + strconv.Itoa(n+1)); err != nil {
-			return n
-		}
-		n++
-	}
-}
 
 // fresh are versions of the files the test addon serves, as copies no
 // test analyzed yet.
@@ -73,7 +24,7 @@ func fresh(p playbackSetup, tag byte) []library.Version {
 // up to tens of megabytes from a debrid host.
 func TestPreparationsAnalyzeTheNextVersionOnlyWhenTheFirstFails(t *testing.T) {
 	t.Parallel()
-	probe := newTurnProbe(t)
+	probe := newFakeProbe(t, true)
 	p := playingOn(t, newProbingServer(t, 10, probe.path))
 	t.Cleanup(func() { p.settle(t) })
 	silences := make(chan chan time.Time, 3)
@@ -163,7 +114,7 @@ func TestFirstSegmentsReadAheadStayWithinABudget(t *testing.T) {
 // of a play: reading it would take one of them while nobody plays it.
 func TestPreparationsLeaveCountedFilesToTheirPlays(t *testing.T) {
 	t.Parallel()
-	probe := newTurnProbe(t)
+	probe := newFakeProbe(t, true)
 	p := playingOn(t, newProbingServer(t, 10, probe.path))
 	t.Cleanup(func() { p.settle(t) })
 	before := probe.runs()

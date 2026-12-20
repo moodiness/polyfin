@@ -1,6 +1,9 @@
 import { useMutation } from '@tanstack/react-query'
 import { createContext, use } from 'react'
-import { queryClient, queryKeys, signOut, type SessionUser, type Status } from '@/api'
+import { queryClient, queryKeys, setSession, signOut, type SessionUser, type Status } from '@/api'
+import { errorMessage } from '@/format'
+import { useI18n } from '@/i18n'
+import { useToast } from '@/ui'
 import { declineWebClientToken } from '@/webClientSession'
 
 /** The signed-in user; the session gate provides it around every signed-in page. */
@@ -18,13 +21,14 @@ export function useSessionUser(): SessionUser {
  * this browser does not sign the admin app in again, until the web client signs in anew.
  */
 export function useSignOut() {
+  const { t } = useI18n()
+  const toast = useToast()
   return useMutation({
     mutationFn: signOut,
-    onSettled: () => {
+    onSuccess: () => {
       declineWebClientToken(queryClient.getQueryData<Status>(queryKeys.status)?.serverId)
-      // Update the mounted session query in place: removing it would detach its observer and keep
-      // the signed-in screen. The answers kept for the user go with it (see answersFor in api.ts).
-      queryClient.setQueryData(queryKeys.session, null)
+      setSession(null)
     },
+    onError: (error) => toast(errorMessage(t, error), { tone: 'danger' }),
   })
 }

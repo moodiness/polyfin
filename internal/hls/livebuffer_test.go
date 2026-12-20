@@ -482,3 +482,27 @@ func listing(from, to int) string {
 	}
 	return b.String()
 }
+
+// Turning rewind off while watching drops all but the live window on
+// the next segment. Measure the default and longest supported buffers.
+func BenchmarkTrimLiveBuffer(b *testing.B) {
+	for _, minutes := range []int{30, 240} {
+		b.Run(strconv.Itoa(minutes)+"m", func(b *testing.B) {
+			segments := make([]bufferedSegment, minutes*60/liveSegment)
+			for i := range segments {
+				segments[i] = bufferedSegment{number: i, name: strconv.Itoa(i) + ".ts", duration: liveSegment * time.Second, size: 1 << 20}
+			}
+			work := make([]bufferedSegment, len(segments))
+			doomed := make([]string, 0, len(segments))
+			l := live{m: &Manager{}}
+			for b.Loop() {
+				copy(work, segments)
+				l.buffer = segmentBuffer{segments: work, length: time.Duration(minutes) * time.Minute, bytes: int64(len(work)) << 20, doomed: doomed}
+				l.trim()
+			}
+			if len(l.buffer.segments) != liveWindow || l.buffer.first != len(segments)-liveWindow || l.buffer.bytes != liveWindow<<20 {
+				b.Fatal("trim did not keep just the live window")
+			}
+		})
+	}
+}

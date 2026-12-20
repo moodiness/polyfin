@@ -138,6 +138,22 @@ func exists(path string) bool {
 	return err == nil
 }
 
+func TestConversionCleanupKeepsUnrelatedFiles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	userFile := filepath.Join(f.dir, "holiday.hevc.mkv")
+	interrupted := copyPath(f.dir, accounts.ID{1})
+	for _, path := range []string{userFile, interrupted} {
+		if err := os.WriteFile(path, []byte("video"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.service.removeLeftovers(t.Context(), f.dir)
+	if !exists(userFile) || exists(interrupted) {
+		t.Errorf("user file kept: %v, interrupted copy kept: %v", exists(userFile), exists(interrupted))
+	}
+}
+
 // The hours run in the server's time zone, past midnight too.
 func TestTheConversionHours(t *testing.T) {
 	t.Parallel()

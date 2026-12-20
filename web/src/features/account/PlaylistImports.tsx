@@ -40,6 +40,7 @@ import {
   type SourcePlaylist,
 } from '@/api'
 import { useSessionUser } from '@/app/session'
+import { Pager } from '@/features/iptv/shared'
 import { errorMessage, formatBytes, formatClock } from '@/format'
 import { useI18n, type Messages } from '@/i18n'
 import {
@@ -47,6 +48,7 @@ import {
   ConfirmDialog,
   EmptyState,
   Field,
+  InlineError,
   Notice,
   NumberInput,
   Panel,
@@ -132,17 +134,24 @@ export default function PlaylistImports() {
   const data = imports.data
   if (data === undefined) {
     return imports.isError ? (
-      <Notice tone="danger">{errorMessage(t, imports.error)}</Notice>
+      <InlineError onRetry={() => void imports.refetch()} retrying={imports.isFetching}>
+        {errorMessage(t, imports.error)}
+      </InlineError>
     ) : (
       <SkeletonRows rows={3} />
     )
   }
   const previewed = data.imports.find((i) => i.id === previewId && i.state === 'ready')
+  const playlistNames = new Map(data.playlists.map((p) => [p.id, p.name]))
   return (
     <div className="flex flex-col gap-6">
       <ImportForm data={data} onStarted={setPreviewId} />
       {previewed !== undefined && (
-        <Preview current={previewed} onClose={() => setPreviewId(null)} />
+        <Preview
+          key={previewed.id}
+          current={previewed}
+          onClose={() => setPreviewId((id) => (id === previewed.id ? null : id))}
+        />
       )}
       <section aria-labelledby={importsTitleId} className="flex flex-col gap-2">
         <h3 id={importsTitleId} tabIndex={-1} className="text-h3 text-ink focus:outline-none">
@@ -156,9 +165,7 @@ export default function PlaylistImports() {
               <ImportRow
                 key={current.id}
                 current={current}
-                playlistName={
-                  data.playlists.find((p) => p.id === current.playlistId)?.name ?? current.name
-                }
+                playlistName={playlistNames.get(current.playlistId ?? '') ?? current.name}
                 previewing={current.id === previewId}
                 onPreview={() => setPreviewId(current.id)}
               />
@@ -181,6 +188,7 @@ function OwnPlaylists({
 }) {
   const { t } = useI18n()
   const text = t.playlistImports
+  const byPlaylist = new Map(imports.map((i) => [i.playlistId, i]))
   return (
     <section aria-labelledby={ownTitleId} className="flex flex-col gap-2">
       <h3 id={ownTitleId} tabIndex={-1} className="text-h3 text-ink focus:outline-none">
@@ -192,7 +200,7 @@ function OwnPlaylists({
       ) : (
         <RowList variant="boxed">
           {playlists.map((p) => {
-            const imported = imports.find((i) => i.playlistId === p.id)
+            const imported = byPlaylist.get(p.id)
             return (
               <Row
                 key={p.id}
@@ -1000,7 +1008,6 @@ function Preview({ current, onClose }: { current: PlaylistImport; onClose: () =>
   const page = useQuery({
     queryKey: [...queryKeys.playlistImport(current.id), filter, offset],
     queryFn: ({ signal }) => fetchPlaylistImport(current.id, filter, offset, pageSize, signal),
-    placeholderData: (previous) => previous,
   })
   const save = useMutation({
     mutationFn: () => savePlaylistImport(current.id, name.trim(), follow),
@@ -1050,8 +1057,11 @@ function Preview({ current, onClose }: { current: PlaylistImport; onClose: () =>
             count: counts[f],
           }))}
         />
-        {page.isError && <Notice tone="danger">{importError(t, page.error)}</Notice>}
-        {page.data === undefined ? (
+        {page.isError ? (
+          <InlineError onRetry={() => void page.refetch()} retrying={page.isFetching}>
+            {importError(t, page.error)}
+          </InlineError>
+        ) : page.isPending ? (
           <SkeletonRows rows={5} />
         ) : page.data.entries.length === 0 ? (
           <EmptyState title={text.noEntries} />
@@ -1062,29 +1072,13 @@ function Preview({ current, onClose }: { current: PlaylistImport; onClose: () =>
             ))}
           </RowList>
         )}
-        {total > pageSize && (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={offset === 0}
-              onClick={() => setOffset(Math.max(0, offset - pageSize))}
-            >
-              {text.previous}
-            </Button>
-            <span className="text-small text-ink-3 tabular-nums">
-              {text.page(offset + 1, Math.min(offset + pageSize, total), total)}
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={offset + pageSize >= total}
-              onClick={() => setOffset(offset + pageSize)}
-            >
-              {text.next}
-            </Button>
-          </div>
-        )}
+        <Pager
+          offset={offset}
+          limit={pageSize}
+          total={total}
+          busy={page.isFetching}
+          onOffset={setOffset}
+        />
       </div>
       <form
         noValidate
@@ -1347,7 +1341,10 @@ function EntrySearch({
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
           event.preventDefault()
-          if (term.trim() !== '') setAsked(term.trim())
+          const query = term.trim()
+          if (query === '') return
+          if (query === asked) void songs.refetch()
+          else setAsked(query)
         }}
       >
         <Field label={text.searchSong} className="min-w-[12rem] flex-1">

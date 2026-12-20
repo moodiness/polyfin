@@ -77,6 +77,11 @@ type testSFTP struct {
 	passwords atomic.Int32
 }
 
+// SFTP uses absolute slash paths, including /C:/... for a Windows drive.
+func (s *testSFTP) folder() *string {
+	return new("/" + strings.TrimPrefix(filepath.ToSlash(s.dir), "/"))
+}
+
 func newHostKey(t *testing.T) ssh.Signer {
 	t.Helper()
 	_, private, err := ed25519.GenerateKey(rand.Reader)

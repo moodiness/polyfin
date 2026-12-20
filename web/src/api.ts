@@ -2801,17 +2801,12 @@ export const startOwnProviderLink = (password?: string) =>
  * Returns the signed-in user, or null when there is no valid session. Without one, the web client's
  * sign-in on this server is tried first: it opens a session for its user, administrator or member.
  * Opened from the web client signed in as someone else, the admin app signs its session out and
- * takes the web client's, so that it never shows another user's pages than the web client's. It
- * waits for the status first: the session is asked with the web client's current sign-in, without
- * which one the web client handed over ends (see webClientToken).
+ * takes the web client's, so that it never shows another user's pages than the web client's.
  */
-export async function fetchSession(signal?: AbortSignal): Promise<SessionUser | null> {
-  const serverId = await queryClient
-    .ensureQueryData({ queryKey: queryKeys.status, queryFn: ({ signal }) => fetchStatus(signal) })
-    .then(
-      (answer) => answer.serverId,
-      () => undefined,
-    )
+export async function fetchSession(
+  serverId: string,
+  signal?: AbortSignal,
+): Promise<SessionUser | null> {
   try {
     const user = (await request<{ user: SessionUser }>('GET', '/session', undefined, signal)).user
     if (!arrivedAsAnotherUser(serverId, user.id)) return user
@@ -2838,7 +2833,20 @@ export async function fetchSession(signal?: AbortSignal): Promise<SessionUser | 
   }
 }
 
-export const signOut = () => request<void>('DELETE', '/session')
+/** Updating the mounted query keeps its observer. An older refresh must never undo a sign-in or sign-out. */
+export function setSession(user: SessionUser | null) {
+  void queryClient.cancelQueries({ queryKey: queryKeys.session })
+  queryClient.setQueryData(queryKeys.session, user)
+}
+
+export async function signOut() {
+  try {
+    await request<void>('DELETE', '/session')
+  } catch (error) {
+    // A session that already ended needs no further sign-out.
+    if (!(error instanceof ApiError && error.status === 401)) throw error
+  }
+}
 
 export const changePassword = (body: { currentPassword: string; newPassword: string }) =>
   request<void>('PUT', '/account/password', body)
@@ -6028,31 +6036,17 @@ export const moveLineupChannel = (
   before: string | null,
 ) => request<void>('POST', `${sourcePath(scope, id)}/channels/${seg(channelId)}/move`, { before })
 
-/** Turns the selected channels on or off; a dry run only counts them. */
+/** Changes enabled or Show in apps for the selected channels. A dry run only counts them. */
 export const bulkLineupChannels = (
   scope: Scope,
   id: string,
   selector: BulkSelector,
-  enabled: boolean,
-  dryRun: boolean,
+  change: { enabled: boolean } | { showInApps: boolean },
+  dryRun = false,
 ) =>
   request<{ matched: number; changed: number }>('POST', `${sourcePath(scope, id)}/channels/bulk`, {
     ...selector,
-    enabled,
-    dryRun,
-  })
-
-/** Turns Show in apps on or off for the selected channels; a dry run only counts them. */
-export const bulkShowLineupChannels = (
-  scope: Scope,
-  id: string,
-  selector: BulkSelector,
-  showInApps: boolean,
-  dryRun: boolean,
-) =>
-  request<{ matched: number; changed: number }>('POST', `${sourcePath(scope, id)}/channels/bulk`, {
-    ...selector,
-    showInApps,
+    ...change,
     dryRun,
   })
 

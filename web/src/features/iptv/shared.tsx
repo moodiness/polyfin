@@ -48,13 +48,15 @@ export function Pager({
       aria-label={end ? t.lineup.pager.labelEnd : t.lineup.pager.label}
       className="flex flex-wrap items-center gap-x-4 gap-y-2"
     >
-      <p aria-live="polite" className="figures text-small text-ink-2">
-        {t.lineup.pager.range(
-          number(offset + 1),
-          number(Math.min(offset + limit, total)),
-          number(total),
-        )}
-      </p>
+      {offset < total && (
+        <p aria-live="polite" className="figures text-small text-ink-2">
+          {t.lineup.pager.range(
+            number(offset + 1),
+            number(Math.min(offset + limit, total)),
+            number(total),
+          )}
+        </p>
+      )}
       <div className="ml-auto flex gap-2">
         <Button
           size="sm"

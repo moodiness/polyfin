@@ -366,13 +366,14 @@ const iptv: typeof en = {
     },
     keyword: {
       title: 'Nach Stichwort ändern',
-      help: 'Schaltet alle Kanäle ein oder aus, deren Name, Anbietername oder Programm-ID ein Wort enthält, oder zeigt sie in Apps an oder blendet sie dort aus, nachdem sie gezählt wurden.',
+      help: 'Zählen Sie die Kanäle, deren Name, Anbietername oder Programm-ID das Stichwort enthält. Anschließend können Sie diese Kanäle ein- oder ausschalten oder in Apps ein- oder ausblenden.',
       label: 'Stichwort',
       hint: 'Mindestens 2 Zeichen, etwa „4K“ oder „Sport“.',
-      inCategory: 'Nur in der oben gewählten Kategorie',
+      inCategory: 'Nur in der ausgewählten Kategorie',
       count: 'Zählen',
       counting: 'Wird gezählt…',
-      matched: (count: string) => `${count} Kanäle stimmen überein.`,
+      matched: (count: number, formatted: string) =>
+        count === 1 ? '1 Kanal stimmt überein.' : `${formatted} Kanäle stimmen überein.`,
       turnOn: (count: string) => `${count} einschalten`,
       turnOff: (count: string) => `${count} ausschalten`,
       showInApps: (count: string) => `${count} in Apps anzeigen`,

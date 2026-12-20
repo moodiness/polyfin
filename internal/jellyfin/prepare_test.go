@@ -1,7 +1,6 @@
 package jellyfin
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -9,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,7 +15,6 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/library"
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // fakeProbe is an ffprobe that counts its runs and, once released, answers
@@ -27,7 +24,7 @@ type fakeProbe struct{ path string }
 
 func newFakeProbe(t *testing.T, released bool) fakeProbe {
 	t.Helper()
-	f := fakeProbe{path: filepath.Join(t.TempDir(), "ffprobe")}
+	f := mediaTool(t, "")
 	data, err := os.ReadFile(filepath.Join(playbackFixtures, "probes", "h264-aac-mp4.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -38,31 +35,13 @@ func newFakeProbe(t *testing.T, released bool) fakeProbe {
 	}
 	output["format"].(map[string]any)["duration"] = "7200.000000"
 	data, _ = json.Marshal(output)
-	script := "#!/bin/sh\necho run >> \"$0.runs\"\nwhile [ ! -e \"$0.released\" ] && [ -e \"$0\" ]; do sleep 0.01; done\nexec cat \"$0.json\"\n"
 	if err := os.WriteFile(f.path+".json", data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := process.WriteExecutable(f.path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
+	if !released {
+		f.hold(t, "")
 	}
-	if released {
-		f.release(t)
-	}
-	// A run still waiting ends with the test.
-	t.Cleanup(func() { f.release(t) })
 	return f
-}
-
-func (f fakeProbe) runs() int {
-	data, _ := os.ReadFile(f.path + ".runs")
-	return bytes.Count(data, []byte("\n"))
-}
-
-func (f fakeProbe) release(t *testing.T) {
-	t.Helper()
-	if err := os.WriteFile(f.path+".released", nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // sized makes ffprobe's answer give size, that of the file a test title

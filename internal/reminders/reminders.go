@@ -460,7 +460,7 @@ func (s *Service) sameSeries(ctx context.Context, tx pgx.Tx, user accounts.ID, r
 	program := library.Item{Kind: library.KindProgram, Name: r.Name, StartDate: &r.Start, EndDate: &r.End,
 		Channel: &library.Item{ID: r.Channel}}
 	for _, series := range list {
-		if recordings.Matches(seriesTimer(series), program, nil, r.Start) {
+		if recordings.Matches(seriesTimer(series), program, nil, s.now()) {
 			return &series.ID, nil
 		}
 	}

@@ -68,11 +68,6 @@ export function changedFields<T extends object>(form: T, saved: T): Partial<T> {
   return patch
 }
 
-/** How many items of a and b are in one only. */
-export function setDifference(a: readonly string[], b: readonly string[]): number {
-  return a.filter((x) => !b.includes(x)).length + b.filter((x) => !a.includes(x)).length
-}
-
 /**
  * The form around the parts of a user's or a group's page that save as a whole, with the one dock:
  * "3 changes", Discard changes and Save, which sends every changed section in one PATCH. `version`

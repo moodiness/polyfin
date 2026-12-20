@@ -7,38 +7,21 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
-	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
+	"github.com/moodiness/polyfin/internal/testdb/pgtools"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // password is the database password of the tests, which must appear
 // nowhere but in pg_dump's PGPASSWORD.
 const password = "s3cret pa'ss@word"
-
-// fakePgDump is the body of a pg_dump that records its arguments, one per
-// line, and its environment in the folder $record names (newHarness sets
-// it to the harness's record), writes part of a dump to its --file, or its
-// standard output without one, then fails when that folder holds a file
-// named fail (see failDumps), and otherwise ends the dump.
-const fakePgDump = `printf '%s\n' "$@" > "$record/args"
-env > "$record/env"
-file=/dev/stdout
-for arg; do
-	case $arg in --file=*) file=${arg#--file=} ;; esac
-done
-printf 'PGDMP partial' > "$file"
-if [ -e "$record/fail" ]; then
-	echo "pg_dump: error: connection to server failed" >&2
-	exit 1
-fi
-printf ' complete' >> "$file"
-`
 
 type harness struct {
 	service *Service
@@ -54,14 +37,10 @@ type harness struct {
 func newHarness(t *testing.T, db DB) *harness {
 	t.Helper()
 	h := &harness{dir: t.TempDir(), record: t.TempDir(), logs: &bytes.Buffer{}, kept: 3}
-	script := filepath.Join(t.TempDir(), "pg_dump")
-	if err := process.WriteExecutable(script, strings.NewReader("#!/bin/sh\nrecord='"+h.record+"'\n"+fakePgDump), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	h.service = New(Config{
 		Folder:      func() string { return h.dir },
 		DatabaseURL: "postgresql://polyfin:" + strings.ReplaceAll(strings.ReplaceAll(password, " ", "%20"), "@", "%40") + "@db.example:5432/polyfin?sslmode=disable&pool_max_conns=4",
-		PgDump:      script,
+		PgDump:      pgtools.Tool(t, h.record, "pg_dump"),
 		DB:          db,
 		Settings: func() accounts.Settings {
 			return accounts.Settings{BackupsKept: h.kept, BackupPassphrase: h.passphrase}
@@ -136,7 +115,7 @@ func TestThePasswordStaysOutOfTheCommandLineAndTheLogs(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(h.dir, "polyfin-20261005-040001.dump")); string(data) != "PGDMP partial complete" {
 		t.Errorf("backup: %q", data)
 	}
-	if info, err := os.Stat(filepath.Join(h.dir, "polyfin-20261005-040001.dump")); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(filepath.Join(h.dir, "polyfin-20261005-040001.dump")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("backup mode: %v %v", info, err)
 	}
 }
@@ -237,9 +216,11 @@ func TestRetentionKeepsTheNewestBackupsOnly(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(h.dir, "polyfin-20000101-000000.dump"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(h.dir, "notes.txt"), filepath.Join(h.dir, "polyfin-20000102-000000.dump")); err != nil {
-		t.Fatal(err)
-	}
+	t.Run("link", func(t *testing.T) {
+		const link = "polyfin-20000102-000000.dump"
+		testfs.Symlink(t, filepath.Join(h.dir, "notes.txt"), filepath.Join(h.dir, link))
+		others = append(others, link)
+	})
 	old := []string{"polyfin-20250101-040000.dump", "polyfin-20250102-040000.dump", "polyfin-20251231-235959.dump"}
 	for _, name := range old {
 		if err := os.WriteFile(filepath.Join(h.dir, name), []byte("PGDMP"), 0o600); err != nil {
@@ -253,7 +234,7 @@ func TestRetentionKeepsTheNewestBackupsOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := append(slices.Clone(others), "polyfin-20000101-000000.dump", "polyfin-20000102-000000.dump",
+	want := append(slices.Clone(others), "polyfin-20000101-000000.dump",
 		"polyfin-20251231-235959.dump", "polyfin-20260101-040000.dump", "polyfin-20260102-040000.dump")
 	slices.Sort(want)
 	if got := h.files(t); !slices.Equal(got, want) {

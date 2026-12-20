@@ -27,6 +27,7 @@ import (
 	"github.com/moodiness/polyfin/internal/smartlists"
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
+	"github.com/moodiness/polyfin/internal/testdb/pgtools"
 	"github.com/moodiness/polyfin/internal/throttle"
 )
 
@@ -35,6 +36,7 @@ const setupCode = "ABCD-EFGH"
 // The tests hash passwords and derive backup keys at a small cost (see
 // accounts.LowerPasswordCostForTests and backup.LowerKeyCostForTests).
 func TestMain(m *testing.M) {
+	pgtools.Run()
 	accounts.LowerPasswordCostForTests()
 	backup.LowerKeyCostForTests()
 	m.Run()
