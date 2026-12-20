@@ -97,7 +97,7 @@ func TestBackupsAreSentToEachDestination(t *testing.T) {
 	s3Destination := h.create(t, Draft{Kind: KindS3, Address: new(store.url), Bucket: new("backups"), Folder: new("/polyfin/"),
 		Username: new("AKIDEXAMPLE"), Secret: new("s3 secret"), Kept: &two})
 	sftpDestination := h.create(t, Draft{Kind: KindSFTP, Address: new(sftpServer.host), Port: new(sftpServer.port),
-		Folder: new(sftpServer.dir), Username: new("polyfin"), Secret: new("sftp password"), Kept: &two})
+		Folder: sftpServer.folder(), Username: new("polyfin"), Secret: new("sftp password"), Kept: &two})
 	davDestination := h.create(t, Draft{Kind: KindWebDAV, Address: new(dav.url), Username: new("polyfin"), Secret: new("dav password"),
 		Kept: &two})
 	if s3Destination.Folder != "polyfin" || s3Destination.Port != 0 || sftpDestination.HostKey != "" || davDestination.Kept != 2 {
@@ -215,7 +215,7 @@ func TestDestinationTestAndHostKey(t *testing.T) {
 	s3Destination := h.create(t, Draft{Kind: KindS3, Address: new(store.url), Bucket: new("backups"), Username: new("AKIDEXAMPLE"),
 		Secret: new("s3 secret")})
 	davDestination := h.create(t, Draft{Kind: KindWebDAV, Address: new(dav.url), Username: new("polyfin"), Secret: new("dav password")})
-	sftpDestination := h.create(t, Draft{Kind: KindSFTP, Address: new(first.host), Port: new(first.port), Folder: new(first.dir),
+	sftpDestination := h.create(t, Draft{Kind: KindSFTP, Address: new(first.host), Port: new(first.port), Folder: first.folder(),
 		Username: new("polyfin"), Secret: new("sftp password")})
 	for _, d := range []Destination{s3Destination, davDestination, sftpDestination} {
 		if _, err := h.service.TestDestination(t.Context(), d.ID); err != nil {
@@ -279,7 +279,7 @@ func TestAForgottenHostKeyIsAcceptedByTheFingerprintShown(t *testing.T) {
 	firstKey, otherKey := newHostKey(t), newHostKey(t)
 	first := newTestSFTP(t, "polyfin", "sftp password", firstKey, t.TempDir())
 	other := newTestSFTP(t, "polyfin", "sftp password", otherKey, first.dir)
-	d := h.create(t, Draft{Kind: KindSFTP, Address: new(first.host), Port: new(first.port), Folder: new(first.dir),
+	d := h.create(t, Draft{Kind: KindSFTP, Address: new(first.host), Port: new(first.port), Folder: first.folder(),
 		Username: new("polyfin"), Secret: new("sftp password")})
 	if _, err := h.service.TestDestination(t.Context(), d.ID); err != nil {
 		t.Fatal(err)

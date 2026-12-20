@@ -96,7 +96,7 @@ func (m *Manager) Running() []Running {
 		r := Running{Key: l.key, Live: true}
 		// A live input being opened holds its lock: it is shown as such.
 		if l.mu.TryLock() {
-			if l.opened {
+			if l.release != nil {
 				r.describe(l.remux)
 			}
 			l.mu.Unlock()

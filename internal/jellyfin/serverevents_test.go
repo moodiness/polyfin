@@ -24,6 +24,7 @@ import (
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/serverstats"
 	"github.com/moodiness/polyfin/internal/tasks"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // streamedEvent is an event as a client of the server events reads it.
@@ -511,14 +512,7 @@ func TestAStreamThatFallsBehindIsClosed(t *testing.T) {
 // and what it is converted to, and as it ends, with the bytes sent.
 func TestConvertedDownloadsAreServerEvents(t *testing.T) {
 	t.Parallel()
-	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
-	if ffmpeg == "" {
-		t.Skip("POLYFIN_TEST_FFMPEG is not set: Polyfin converts video with the encoders FFmpeg has")
-	}
-	ffprobe := filepath.Join(filepath.Dir(ffmpeg), "ffprobe")
-	if _, err := os.Stat(ffprobe); err != nil {
-		t.Skip("no ffprobe next to POLYFIN_TEST_FFMPEG")
-	}
+	ffmpeg, ffprobe := testfs.MediaTools(t)
 	source := filepath.Join(t.TempDir(), "movie.mkv")
 	if out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
 		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2", "-c:v", "libx264", "-preset", "ultrafast", "-qp", "8",

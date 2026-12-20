@@ -12,7 +12,6 @@ import (
 
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/localfiles"
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // A show matched to a series whose metadata addon lists only some of its
@@ -78,23 +77,12 @@ func TestLocalEpisodesTheAddonDoesNotList(t *testing.T) {
 // one, or, when failing, fails.
 func heldFFmpeg(t *testing.T, failing bool) (path string, runs func() int, release func()) {
 	t.Helper()
-	path = filepath.Join(t.TempDir(), "ffmpeg")
-	end := "exec '" + os.Getenv("POLYFIN_TEST_FFMPEG") + "' \"$@\"\n"
+	f := mediaTool(t, os.Getenv("POLYFIN_TEST_FFMPEG"))
+	f.hold(t, "")
 	if failing {
-		end = "exit 1\n"
+		f.mark(t, "fail", 0)
 	}
-	script := "#!/bin/sh\necho run >> \"$0.runs\"\nwhile [ ! -e \"$0.released\" ] && [ -e \"$0\" ]; do sleep 0.01; done\n" + end
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	runs = func() int {
-		data, _ := os.ReadFile(path + ".runs")
-		return bytes.Count(data, []byte("\n"))
-	}
-	release = func() { _ = os.WriteFile(path+".released", nil, 0o600) }
-	// A run still waiting ends with the test.
-	t.Cleanup(release)
-	return path, runs, release
+	return f.path, f.runs, func() { f.release(t) }
 }
 
 // frameOf returns the episode of the addon's show without a still, whose

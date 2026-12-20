@@ -233,7 +233,9 @@ func (q ratingQuery) signature() string {
 // many may match once their description is read, and whether every
 // catalog was read to its maximum, without waiting past smartWait.
 type smartResult struct {
-	titles   []smartTitle
+	// Each listing builds its own candidates. Keep and reorder references
+	// to them, so sorting does not move whole records and their metadata.
+	titles   []*smartTitle
 	matched  int
 	unknown  int
 	complete bool
@@ -247,7 +249,7 @@ func (s *Service) smartChildren(ctx context.Context, v view, l smartList, start,
 	if err != nil {
 		return Page{}, err
 	}
-	titles := slices.DeleteFunc(result.titles, func(t smartTitle) bool { return !keepsKind(ctx, t.item.Kind) })
+	titles := slices.DeleteFunc(result.titles, func(t *smartTitle) bool { return !keepsKind(ctx, t.item.Kind) })
 	if start >= len(titles) {
 		return Page{Total: len(titles)}, nil
 	}
@@ -302,7 +304,8 @@ func (s *Service) smartMatches(ctx context.Context, v view, list smartlists.List
 	result := smartResult{complete: complete}
 	var undescribed []record
 	today := s.now()
-	for _, c := range candidates {
+	for i := range candidates {
+		c := &candidates[i]
 		// The titles read for a list are those of every user who reads its
 		// catalogs the same way (see smartCandidates): the caller's hidden
 		// ones leave at each listing, as their played titles do.
@@ -325,7 +328,7 @@ func (s *Service) smartMatches(ctx context.Context, v view, list smartlists.List
 		}
 	}
 	s.describeLater(ctx, v, list.Owner == nil, undescribed)
-	sortSmart(result.titles, list, v.user, s.now())
+	sortSmart(result.titles, list, v.user, today)
 	result.matched = len(result.titles)
 	if list.MaxItems > 0 && len(result.titles) > list.MaxItems {
 		result.titles = result.titles[:list.MaxItems]
@@ -714,8 +717,8 @@ func (s *Service) smartFacts(sources []source, lists [][]stremio.Meta, country s
 		}
 	}
 	items := make([]Item, len(titles))
-	for i, t := range titles {
-		items[i] = t.item
+	for i := range titles {
+		items[i] = titles[i].item
 	}
 	items = s.overridden(items)
 	for i := range titles {
@@ -823,19 +826,22 @@ func (t *smartTitle) narrow() {
 	}
 }
 
-// needsDescription reports whether a list looks at what a title's listing
-// does not give: its language or its countries, a series' episodes it
-// sorts by or its seasons, which only its description gives, or its
-// genres, year, rating, runtime, content rating, people, release date or
-// a series' status when its listing lacks them, a series' release date
-// standing for its home release.
-func needsDescription(list smartlists.List, t smartlists.Title) bool {
-	return list.Uses(smartlists.FieldLanguage) || list.Uses(smartlists.FieldCountry) || t.Series && sortsByEpisodes(list.Sort) ||
-		list.Uses(smartlists.FieldGenre) && !t.GenresKnown || list.Uses(smartlists.FieldYear) && t.Year == 0 ||
-		list.Uses(smartlists.FieldRating) && !t.Rated || list.Uses(smartlists.FieldRuntime) && t.Runtime == 0 ||
-		list.Uses(smartlists.FieldContentRating) && t.ContentRating == "" || list.Uses(smartlists.FieldPerson) && len(t.People) == 0 ||
-		(list.Uses(smartlists.FieldReleased) || t.Series && list.Uses(smartlists.FieldHomeRelease)) && t.Released.IsZero() ||
-		t.Series && (list.Uses(smartlists.FieldSeasons) || list.Uses(smartlists.FieldStatus) && t.Status == "")
+// descriptionTest checks the rules and exclusions once for the whole
+// listing. Only fields still missing from each title need a description.
+func descriptionTest(list smartlists.List) func(*smartlists.Title) bool {
+	always := list.Uses(smartlists.FieldLanguage) || list.Uses(smartlists.FieldCountry)
+	series := sortsByEpisodes(list.Sort) || list.Uses(smartlists.FieldSeasons)
+	genre, year := list.Uses(smartlists.FieldGenre), list.Uses(smartlists.FieldYear)
+	rating, runtime := list.Uses(smartlists.FieldRating), list.Uses(smartlists.FieldRuntime)
+	content, person := list.Uses(smartlists.FieldContentRating), list.Uses(smartlists.FieldPerson)
+	released, home := list.Uses(smartlists.FieldReleased), list.Uses(smartlists.FieldHomeRelease)
+	status := list.Uses(smartlists.FieldStatus)
+	return func(t *smartlists.Title) bool {
+		return always || t.Series && (series || status && t.Status == "") ||
+			genre && !t.GenresKnown || year && t.Year == 0 || rating && !t.Rated ||
+			runtime && t.Runtime == 0 || content && t.ContentRating == "" || person && len(t.People) == 0 ||
+			(released || t.Series && home) && t.Released.IsZero()
+	}
 }
 
 // smartDescribed completes the titles whose description the rules need,
@@ -844,14 +850,16 @@ func needsDescription(list smartlists.List, t smartlists.Title) bool {
 func (s *Service) smartDescribed(ctx context.Context, v view, list smartlists.List, titles []smartTitle) error {
 	var wanted []record
 	var indexes []int
-	for i, t := range titles {
-		if t.described || !needsDescription(list, t.title) {
+	needsDescription := descriptionTest(list)
+	for i := range titles {
+		t := &titles[i]
+		if t.described || !needsDescription(&t.title) {
 			continue
 		}
 		if !v.describable(t.record) {
-			titles[i].described, titles[i].title.Described = true, true
+			t.described, t.title.Described = true, true
 			if t.title.Status == "" {
-				titles[i].title.Status = seriesStatus(t.item, t.listedRelease())
+				t.title.Status = seriesStatus(t.item, t.listedRelease())
 			}
 			continue
 		}
@@ -918,8 +926,8 @@ func (s *Service) smartElsewhere(ctx context.Context, list smartlists.List, titl
 		return nil
 	}
 	items := make([]Item, len(titles))
-	for i, t := range titles {
-		items[i] = t.item
+	for i := range titles {
+		items[i] = titles[i].item
 	}
 	if votes || critics {
 		scores := s.keptScores(items)
@@ -991,7 +999,8 @@ func (s *Service) smartReleases(ctx context.Context, v view, list smartlists.Lis
 	enabled := s.tmdb.Enabled()
 	keys := make([][]releaseKey, len(titles))
 	var all []releaseKey
-	for i, t := range titles {
+	for i := range titles {
+		t := &titles[i]
 		if t.item.Kind == KindMovie && t.record.Meta != nil && enabled {
 			keys[i] = releaseKeys(s.providerIDs(t.record.ID, *t.record.Meta))
 			all = append(all, keys[i]...)
@@ -1331,7 +1340,8 @@ func (s *Service) smartStates(ctx context.Context, v view, list smartlists.List,
 	}
 	ids := make([]accounts.ID, 0, len(titles))
 	var series []accounts.ID
-	for _, t := range titles {
+	for i := range titles {
+		t := &titles[i]
 		ids = append(ids, t.item.ID)
 		if t.item.Kind == KindSeries {
 			series = append(series, t.item.ID)
@@ -1360,7 +1370,8 @@ func (s *Service) smartStates(ctx context.Context, v view, list smartlists.List,
 		}
 	}
 	states := make(map[accounts.ID]smartlists.State, len(data)+len(counts)+len(watchlisted))
-	for _, t := range titles {
+	for i := range titles {
+		t := &titles[i]
 		d, c := data[t.item.ID], counts[t.item.ID]
 		state := smartlists.State{Favorite: d.Favorite, Played: d.Played, Watchlist: watchlisted[t.item.ID]}
 		switch t.item.Kind {
@@ -1427,7 +1438,8 @@ func (s *Service) smartLocalFiles(ctx context.Context, v view, list smartlists.L
 	}
 	keys := make([]string, len(titles))
 	var ids []string
-	for i, t := range titles {
+	for i := range titles {
+		t := &titles[i]
 		if t.title.LocalFile {
 			continue
 		}
@@ -1462,8 +1474,8 @@ func (s *Service) smartAdded(ctx context.Context, v view, list smartlists.List, 
 		return nil
 	}
 	var undated []int
-	for i, t := range titles {
-		if t.item.Added == nil {
+	for i := range titles {
+		if titles[i].item.Added == nil {
 			undated = append(undated, i)
 		}
 	}
@@ -1495,33 +1507,51 @@ func (s *Service) smartAdded(ctx context.Context, v view, list smartlists.List, 
 // name; at random, in an order drawn again each day, the same for every
 // page of a listing; or by the date the user last played them, the latest
 // first, those never played last, as their catalogs list them.
-func sortSmart(titles []smartTitle, list smartlists.List, user accounts.ID, now time.Time) {
+func sortSmart(titles []*smartTitle, list smartlists.List, user accounts.ID, now time.Time) {
+	if len(titles) < 2 {
+		return
+	}
 	switch list.Sort {
-	case smartlists.SortPremiere:
-		slices.SortStableFunc(titles, func(a, b smartTitle) int { return releaseOf(b.item).Compare(releaseOf(a.item)) })
-	case smartlists.SortLatestEpisode, smartlists.SortSeasonPremiere:
-		latest := func(t smartTitle) time.Time {
+	case smartlists.SortPremiere, smartlists.SortLatestEpisode, smartlists.SortSeasonPremiere:
+		latest := func(t *smartTitle) time.Time {
 			switch {
-			case !t.title.Series:
+			case list.Sort == smartlists.SortPremiere || !t.title.Series:
 				return releaseOf(t.item)
 			case list.Sort == smartlists.SortLatestEpisode:
 				return t.episodes.latest
 			}
 			return t.episodes.premiere
 		}
-		slices.SortStableFunc(titles, func(a, b smartTitle) int { return latest(b).Compare(latest(a)) })
+		sortSmartBy(titles, latest, func(a, b time.Time) int { return b.Compare(a) })
 	case smartlists.SortRating:
-		slices.SortStableFunc(titles, func(a, b smartTitle) int { return cmp.Compare(b.item.CommunityRating, a.item.CommunityRating) })
+		slices.SortStableFunc(titles, func(a, b *smartTitle) int { return cmp.Compare(b.item.CommunityRating, a.item.CommunityRating) })
 	case smartlists.SortName:
-		name := func(item Item) string { return strings.ToLower(cmp.Or(item.SortName, item.Name)) }
-		slices.SortStableFunc(titles, func(a, b smartTitle) int { return strings.Compare(name(a.item), name(b.item)) })
+		sortSmartBy(titles, func(t *smartTitle) string {
+			return strings.ToLower(cmp.Or(t.item.SortName, t.item.Name))
+		}, strings.Compare)
 	case smartlists.SortRandom:
 		seed := fnv.New64a()
 		_, _ = seed.Write([]byte(list.ID.String() + user.String() + now.Format(time.DateOnly)))
 		random := rand.New(rand.NewPCG(seed.Sum64(), 0))
 		random.Shuffle(len(titles), func(i, j int) { titles[i], titles[j] = titles[j], titles[i] })
 	case smartlists.SortDatePlayed:
-		slices.SortStableFunc(titles, func(a, b smartTitle) int { return b.title.State.LastPlayed.Compare(a.title.State.LastPlayed) })
+		slices.SortStableFunc(titles, func(a, b *smartTitle) int { return b.title.State.LastPlayed.Compare(a.title.State.LastPlayed) })
+	}
+}
+
+// Compute each folded name or release date once. Ties keep catalog order.
+func sortSmartBy[K any](titles []*smartTitle, key func(*smartTitle) K, compare func(K, K) int) {
+	type keyed struct {
+		title *smartTitle
+		key   K
+	}
+	order := make([]keyed, len(titles))
+	for i, t := range titles {
+		order[i] = keyed{t, key(t)}
+	}
+	slices.SortStableFunc(order, func(a, b keyed) int { return compare(a.key, b.key) })
+	for i := range order {
+		titles[i] = order[i].title
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -132,6 +131,10 @@ func (v *viewer) active(now time.Time) bool {
 func (l *live) watched(now time.Time) bool {
 	l.vmu.Lock()
 	defer l.vmu.Unlock()
+	return l.watchedLocked(now)
+}
+
+func (l *live) watchedLocked(now time.Time) bool {
 	for _, v := range l.viewers {
 		if v.active(now) {
 			return true
@@ -228,7 +231,9 @@ func (l *live) trim() {
 func (l *live) dropOldest() int64 {
 	b := &l.buffer
 	s := b.segments[0]
-	b.segments = slices.Delete(b.segments, 0, 1)
+	// Advance the window without copying the whole buffer on each drop.
+	b.segments[0] = bufferedSegment{}
+	b.segments = b.segments[1:]
 	b.first++
 	b.length -= s.duration
 	b.bytes -= s.size

@@ -374,7 +374,7 @@ func copyPGS(w io.Writer, r io.Reader, at time.Duration) error {
 	ticks := max(uint64(at.Milliseconds())*90, uint64(latest)+90000)
 	if ticks > 0xFFFFFFFF {
 		// Within the clock, if still past the last segment.
-		if latest >= 0xFFFFFFFF {
+		if latest == 0xFFFFFFFF {
 			return errNoSentinel
 		}
 		ticks = 0xFFFFFFFF

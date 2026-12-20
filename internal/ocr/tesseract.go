@@ -121,20 +121,8 @@ func (t *Tesseract) Read(ctx context.Context, pictures []Picture, language strin
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	var list bytes.Buffer
-	for i, picture := range pictures {
-		name := filepath.Join(dir, strconv.Itoa(i)+".png")
-		var data bytes.Buffer
-		if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&data, picture.Image); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(name, data.Bytes(), 0o600); err != nil {
-			return nil, err
-		}
-		list.WriteString(name + "\n")
-	}
-	listFile := filepath.Join(dir, "pictures.txt")
-	if err := os.WriteFile(listFile, list.Bytes(), 0o600); err != nil {
+	listFile, err := writePictures(ctx, dir, pictures)
+	if err != nil {
 		return nil, err
 	}
 	// Each picture is a block of text; the pages are separated by a form
@@ -168,6 +156,39 @@ func (t *Tesseract) Read(ctx context.Context, pictures []Picture, language strin
 		}
 	}
 	return cues, nil
+}
+
+// Each track encodes its pictures serially. Reuse the encoder's deflate
+// buffers for this track only, including when the image size changes.
+type pictureBuffer struct{ saved *png.EncoderBuffer }
+
+func (b *pictureBuffer) Get() *png.EncoderBuffer    { return b.saved }
+func (b *pictureBuffer) Put(buf *png.EncoderBuffer) { b.saved = buf }
+
+// writePictures gives Tesseract a list of the track's pictures in order.
+func writePictures(ctx context.Context, dir string, pictures []Picture) (string, error) {
+	encoder := png.Encoder{CompressionLevel: png.BestSpeed, BufferPool: &pictureBuffer{}}
+	var list, data bytes.Buffer
+	for i, picture := range pictures {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		name := filepath.Join(dir, strconv.Itoa(i)+".png")
+		data.Reset()
+		if err := encoder.Encode(&data, picture.Image); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(name, data.Bytes(), 0o600); err != nil {
+			return "", err
+		}
+		list.WriteString(name)
+		list.WriteByte('\n')
+	}
+	listFile := filepath.Join(dir, "pictures.txt")
+	if err := os.WriteFile(listFile, list.Bytes(), 0o600); err != nil {
+		return "", err
+	}
+	return listFile, nil
 }
 
 // lastLine is the last line of a program's error output.

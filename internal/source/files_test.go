@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -53,6 +54,7 @@ func TestFileOpenerAnswersRanges(t *testing.T) {
 		header string
 	}{
 		{"bytes=10-19", http.StatusPartialContent, data[10:20], "bytes 10-19/" + strconv.Itoa(len(data))},
+		{"bytes=10-9223372036854775807", http.StatusPartialContent, data[10:], "bytes 10-" + strconv.Itoa(len(data)-1) + "/" + strconv.Itoa(len(data))},
 		{"bytes=" + strconv.Itoa(len(data)-5) + "-", http.StatusPartialContent, data[len(data)-5:], ""},
 		{"bytes=-3", http.StatusPartialContent, data[len(data)-3:], ""},
 		{"bytes=0-1,5-6", http.StatusOK, data, ""},
@@ -92,6 +94,55 @@ func TestFileOpenerAnswersRanges(t *testing.T) {
 	read(100)
 	if after := opens.Load(); before != 2 || after != before {
 		t.Errorf("opens: %d then %d", before, after)
+	}
+}
+
+func TestFirstReadPastEndOfLastBlock(t *testing.T) {
+	t.Parallel()
+	opener := FileOpener(func(context.Context, string) (RandomFile, int64, error) {
+		return memoryFile{bytes.NewReader([]byte("abc")), new(atomic.Int32)}, 3, nil
+	})
+	s := newCache(t, 1<<30).Open(accounts.ID{1}, Location{URL: "sftp://host/movie.mkv", Opener: opener}, nil)
+	defer s.Release()
+	if n, err := s.ReadAt(t.Context(), make([]byte, 1), 5); n != 0 || !errors.Is(err, io.EOF) {
+		t.Fatalf("read at 5 returned %d, %v", n, err)
+	}
+	for _, read := range []func(context.Context, []byte, int64) (int, error){s.ReadAt, s.Cached().ReadAt} {
+		if n, err := read(t.Context(), make([]byte, 1), -blockSize); n != 0 || !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("negative offset returned %d, %v", n, err)
+		}
+		if n, err := read(t.Context(), make([]byte, 1), math.MaxInt64); n != 0 || !errors.Is(err, io.EOF) {
+			t.Errorf("past the largest file returned %d, %v", n, err)
+		}
+	}
+}
+
+func TestShortFileReadReportsTruncation(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{3, 900} {
+		data := make([]byte, n)
+		var reads atomic.Int32
+		body := &fileBody{ctx: t.Context(), file: memoryFile{bytes.NewReader(data), &reads}, end: int64(n + 1)}
+		if _, err := body.Read(nil); err != nil || reads.Load() != 0 {
+			t.Errorf("empty read started a request or failed: %v", err)
+		}
+		got, err := io.ReadAll(body)
+		if !bytes.Equal(got, data) || !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("got %d of %d bytes, %v", len(got), n, err)
+		}
+	}
+}
+
+func BenchmarkFileBodyShortRange(b *testing.B) {
+	f := memoryFile{bytes.NewReader(make([]byte, 128)), new(atomic.Int32)}
+	dst := make([]byte, 128)
+	ctx := b.Context()
+	b.ReportAllocs()
+	for b.Loop() {
+		body := fileBody{ctx: ctx, file: f, end: int64(len(dst))}
+		if n, err := body.Read(dst); n != len(dst) || err != nil {
+			b.Fatal(n, err)
+		}
 	}
 }
 

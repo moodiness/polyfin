@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -22,7 +21,6 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/backup"
 	"github.com/moodiness/polyfin/internal/database"
-	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/testdb"
 )
 
@@ -295,16 +293,6 @@ func TestSameConnectionTellsConfigurationsApart(t *testing.T) {
 	}
 }
 
-// fakePgDump is the body of a pg_dump that records its arguments, one a
-// line, and its environment in the folder $record names, then writes a
-// dump to its --file.
-const fakePgDump = `printf '%s\n' "$@" > "$record/args"
-env > "$record/env"
-for arg; do
-	case $arg in --file=*) printf 'PGDMP' > "${arg#--file=}" ;; esac
-done
-`
-
 // A password carried in the connection string is where backups and
 // restores read one: pg_dump gets it in PGPASSWORD alone, never on its
 // command line nor in the log, and the driver reads it from the string at
@@ -312,9 +300,6 @@ done
 //
 //nolint:paralleltest // sets PGPASSWORD in the process's environment, which carryPassword takes out of it
 func TestBackupsAndRestoresReadThePasswordCarriedInTheConnectionString(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in for pg_dump is a shell script")
-	}
 	for _, connection := range []string{
 		"postgresql://polyfin@db.example:5432/polyfin?sslmode=disable",
 		"postgresql://db.example:5432/polyfin?sslmode=disable",
@@ -324,11 +309,8 @@ func TestBackupsAndRestoresReadThePasswordCarriedInTheConnectionString(t *testin
 		if err != nil || carried == connection {
 			t.Fatalf("%q: %q, %v", connection, carried, err)
 		}
-		dir, record := t.TempDir(), t.TempDir()
-		pgDump := filepath.Join(t.TempDir(), "pg_dump")
-		if err := process.WriteExecutable(pgDump, strings.NewReader("#!/bin/sh\nrecord='"+record+"'\n"+fakePgDump), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		dir := t.TempDir()
+		pgDump, seen := standIn(t, "pg_dump", "", 0)
 		logs := &bytes.Buffer{}
 		backups := backup.New(backup.Config{
 			Folder:      func() string { return dir },
@@ -340,8 +322,8 @@ func TestBackupsAndRestoresReadThePasswordCarriedInTheConnectionString(t *testin
 		if err := backups.Run(t.Context()); err != nil {
 			t.Fatalf("%q: %v", connection, err)
 		}
-		args, _ := os.ReadFile(filepath.Join(record, "args"))
-		env, _ := os.ReadFile(filepath.Join(record, "env"))
+		args, _ := os.ReadFile(pgDump + ".args")
+		env, _ := os.ReadFile(seen)
 		if !strings.Contains(string(args), "--dbname=") || strings.Contains(string(args), "s3cret") || strings.Contains(string(args), "password=") {
 			t.Errorf("%q: pg_dump's arguments:\n%s", connection, args)
 		}

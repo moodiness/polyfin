@@ -17,6 +17,47 @@ import (
 	"time"
 )
 
+// A change wakes everyone waiting at that moment. The next group
+// waits for another change, even after a request canceled.
+func TestChangesWakeAllCurrentWaiters(t *testing.T) {
+	t.Parallel()
+	var c changes
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	c.mu.Lock()
+	err := c.wait(stopped)
+	c.mu.Unlock()
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	for range 2 {
+		entered, done := make(chan struct{}, 2), make(chan error, 2)
+		for range 2 {
+			go func() {
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				entered <- struct{}{}
+				done <- c.wait(ctx)
+			}()
+		}
+		<-entered
+		<-entered
+		c.mu.Lock()
+		if len(done) != 0 {
+			t.Error("waiter returned before a change")
+		}
+		c.signal()
+		c.mu.Unlock()
+		for range 2 {
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // pacedSource serves path at rate bytes a second, or its first stallAt
 // bytes then nothing more until the test ends when stallAt is positive.
 func pacedSource(t *testing.T, path string, rate, stallAt int) *httptest.Server {

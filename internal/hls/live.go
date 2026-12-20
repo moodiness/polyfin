@@ -94,9 +94,9 @@ type live struct {
 	key Key
 	dir string
 
-	mu      sync.Mutex
-	opened  bool
-	remux   Remux
+	mu    sync.Mutex
+	remux Remux
+	// release owns the current input, nil while none is open.
 	release func()
 	// run is the current or last run of FFmpeg, nil before the first;
 	// restarts are when runs started again lately, quick how many runs in
@@ -119,9 +119,8 @@ type live struct {
 	// reopens; a resumed encoding, a new play, counts from 0.
 	unswitched *liveRun
 	switched   int
-	// suspending tells, once closed, that the encoding's last suspension
-	// stopped FFmpeg and released the input (see settleLocked), when they
-	// were at suspendedAt.
+	// suspending is set until ensure resumes the encoding. Closing it
+	// tells ensure the last run ended and released its input.
 	suspending  chan struct{}
 	suspendedAt time.Time
 
@@ -132,10 +131,8 @@ type live struct {
 	// viewers are the play sessions watching, by session. A viewer's from
 	// and answered are guarded by mu.
 	viewers map[string]*viewer
-	// suspended is set once no one watched for liveIdle, or the last
-	// viewer stopped, while the buffer is kept: FFmpeg is stopped and the
-	// input released, until the next playlist asked for resumes it. It is
-	// written under mu too.
+	// suspended means only the buffer is kept. The next watch reserves
+	// a live slot under the manager's lock before ensure starts FFmpeg.
 	suspended bool
 }
 
@@ -248,23 +245,15 @@ func (m *Manager) watch(key Key) (l, replaced *live, err error) {
 	now := time.Now()
 	channel := key.channel()
 	l = m.lives[channel]
-	if l == nil || !l.watchedBy(key.User, now) {
-		mine, oldest := m.userLives(key.User)
-		switch {
-		case mine >= userLives && oldest == nil:
-			return nil, nil, ErrBusy
-		case mine >= userLives:
-			replaced = oldest
+	starting := l == nil || l.isSuspended()
+	if starting || !l.watchedBy(key.User, now) {
+		replaced, err = m.liveReplacement(key.User, starting)
+		if err != nil {
+			return nil, nil, err
 		}
 	}
-	if l == nil || l.isSuspended() {
-		if replaced == nil && m.runningLives()+len(m.recordings)+len(m.playouts) >= serverLives {
-			return nil, nil, ErrBusy
-		}
-		// Nor does one converting the video of a playback past the limit.
-		if !m.admits(key, replaced) {
-			return nil, nil, ErrBusy
-		}
+	if starting && !m.admits(key, replaced) {
+		return nil, nil, ErrBusy
 	}
 	if l == nil {
 		// A folder of its own: one of the same key started as this one
@@ -279,6 +268,7 @@ func (m *Manager) watch(key Key) (l, replaced *live, err error) {
 	}
 	l.vmu.Lock()
 	defer l.vmu.Unlock()
+	l.suspended = false
 	v := l.viewers[key.Session]
 	if v == nil {
 		v = &viewer{user: key.User, device: key.Device, joined: now}
@@ -431,19 +421,17 @@ func (m *Manager) LiveSegment(key Key, name string) (*os.File, error) {
 func (l *live) ensure(ctx context.Context, open Opener) (*liveRun, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.stopped {
+	if l.stopped || l.isSuspended() {
 		return nil, ErrStopped
 	}
-	if l.suspended {
+	if l.suspending != nil {
 		select {
 		case <-l.suspending:
+			l.suspending = nil
 		default:
 			// Its FFmpeg is being stopped: the next request resumes it.
 			return l.run, nil
 		}
-		l.vmu.Lock()
-		l.suspended = false
-		l.vmu.Unlock()
 		l.run, l.restarts, l.quick, l.ended, l.gaveUp, l.switched = nil, nil, 0, 0, false, 0
 		l.m.logger.Debug("A live encoding resumes", "channel", l.remux.Channel)
 	}
@@ -468,11 +456,11 @@ func (l *live) ensure(ctx context.Context, open Opener) (*liveRun, error) {
 			(l.playedLocked() || run.err != nil && !errors.Is(run.err, ErrInterrupted) && len(l.restarts) > 0) {
 			next, release, err := l.remux.Switch(context.WithoutCancel(ctx), l.next)
 			if err == nil {
-				if l.opened {
+				if l.release != nil {
 					l.release()
 				}
 				reason := run.err
-				l.remux, l.release, l.opened = next, release, true
+				l.remux, l.release = next, release
 				l.restarts, l.quick, l.gaveUp = nil, 0, false
 				l.switched++
 				l.m.logger.Info("A live stream went on from another source", "channel", l.remux.Channel, "reason", reason)
@@ -504,16 +492,16 @@ func (l *live) ensure(ctx context.Context, open Opener) (*liveRun, error) {
 		l.restarts = append(l.restarts, ended)
 		l.m.logger.Info("A live stream is read again", "channel", l.remux.Channel, "reason", run.err, "restarts", len(l.restarts))
 	}
-	if reopen && l.opened {
+	if reopen && l.release != nil {
 		l.release()
-		l.opened = false
+		l.release = nil
 	}
-	if !l.opened {
+	if l.release == nil {
 		remux, release, err := open(context.WithoutCancel(ctx))
 		if err != nil {
 			return nil, err
 		}
-		l.remux, l.release, l.opened = remux, release, true
+		l.remux, l.release = remux, release
 	}
 	return l.start(), nil
 }
@@ -731,16 +719,15 @@ func (l *live) mayGoOnLocked(run *liveRun) bool {
 // none is active (see settleLocked).
 func (l *live) leave(match func(session string, v *viewer) bool, now time.Time) {
 	l.vmu.Lock()
-	removed := false
 	for session, v := range l.viewers {
 		if match(session, v) {
 			delete(l.viewers, session)
-			removed = true
 		}
 	}
+	watched := l.watchedLocked(now)
 	l.vmu.Unlock()
 	// One watched still waits for no input being opened.
-	if !removed && l.watched(now) {
+	if watched {
 		return
 	}
 	l.mu.Lock()
@@ -756,23 +743,30 @@ func (l *live) leave(match func(session string, v *viewer) bool, now time.Time) 
 // expired). It returns what finishes the suspension, to call once l.mu
 // is released, nil when it does not suspend. The caller holds l.mu.
 func (l *live) settleLocked(now time.Time) func() {
-	if l.stopped || l.suspended || l.watched(now) || !l.keepsLocked() {
+	if l.stopped || !l.keepsLocked() {
 		return nil
 	}
 	l.vmu.Lock()
+	if l.suspended || l.watchedLocked(now) {
+		l.vmu.Unlock()
+		return nil
+	}
 	l.suspended = true
 	l.vmu.Unlock()
 	l.suspendedAt = now
+	// A viewer can leave before the resume, or its input can fail to
+	// open. Neither case has another run to stop.
+	if l.suspending != nil || l.run == nil {
+		return nil
+	}
 	done := make(chan struct{})
 	l.suspending = done
 	run, release := l.run, l.release
-	l.opened, l.release = false, nil
+	l.release = nil
 	l.m.logger.Debug("A live encoding no one watches was suspended, its buffer kept", "channel", l.remux.Channel)
 	return func() {
-		if run != nil {
-			run.cancel()
-			<-run.done
-		}
+		run.cancel()
+		<-run.done
 		if release != nil {
 			release()
 		}
@@ -784,12 +778,15 @@ func (l *live) settleLocked(now time.Time) func() {
 // viewer is active, and it keeps no buffer, or it was suspended
 // liveLinger ago, or buffers were turned off since.
 func (l *live) expired(now time.Time) bool {
+	if l.watched(now) {
+		return false
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.watched(now) {
 		return false
 	}
-	if l.suspended {
+	if l.isSuspended() {
 		return now.Sub(l.suspendedAt) > liveLinger || l.m.bufferSettings().Length <= 0
 	}
 	return !l.keepsLocked()
@@ -803,14 +800,15 @@ func (l *live) stop() {
 		return
 	}
 	l.stopped = true
-	run := l.run
+	run, release := l.run, l.release
+	l.release = nil
 	l.mu.Unlock()
 	if run != nil {
 		run.cancel()
 		<-run.done
 	}
-	if l.release != nil {
-		l.release()
+	if release != nil {
+		release()
 	}
 	if err := removeAllShared(l.dir); err != nil {
 		l.m.logger.Warn("The segments of a live encoding could not be removed", "error", err)

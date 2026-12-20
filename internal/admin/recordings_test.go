@@ -3,6 +3,7 @@ package admin
 import (
 	"maps"
 	"net/http"
+	"path/filepath"
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -22,11 +23,12 @@ func TestSettingsRecordings(t *testing.T) {
 		t.Errorf("default settings: %v", body)
 	}
 	base := map[string]any{"serverName": "Polyfin", "quickConnectEnabled": true, "legacyAuthorization": false, "language": "en"}
+	dir := filepath.Join(t.TempDir(), "elsewhere")
 	settings := maps.Clone(base)
 	maps.Copy(settings, map[string]any{"recordingPrePadding": 120, "recordingPostPadding": 600, "recordingRetentionDays": 30,
-		"recordingsFolder": "/elsewhere", "recordingCommercials": true})
+		"recordingsFolder": dir, "recordingCommercials": true})
 	// Recording off, the folder is not looked at.
-	saved := [5]any{120.0, 600.0, 30.0, "/elsewhere", true}
+	saved := [5]any{120.0, 600.0, 30.0, dir, true}
 	if status, body, _ := administrator.call(http.MethodPut, "/settings", settings); status != http.StatusOK || recording(body) != saved {
 		t.Fatalf("saving the recording settings: %d %v", status, body)
 	}

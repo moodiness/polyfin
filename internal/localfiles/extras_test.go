@@ -3,6 +3,7 @@ package localfiles
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -105,13 +106,13 @@ func TestExtraOwners(t *testing.T) {
 	t.Parallel()
 	movies := map[string]entry{}
 	for _, rel := range []string{"Movie (2008)/Movie (2008) 1080p.mkv", "Movie (2008)/Movie (2008) 2160p.mkv", "Alone (2001).mkv", "Other (2002).mkv",
-		"Disc (2003)/BDMV/STREAM/00001.m2ts"} {
+		"Disc (2003)/BDMV/STREAM/00001.m2ts", "King.mkv", "King.mp4", "Other/King.mkv"} {
 		movies[rel] = readEntry(KindMovies, "Movies", rel, found{})
 	}
 	extras := map[string]extraFile{}
 	for _, rel := range []string{"Movie (2008)/Extras/Making of.mkv", "Movie (2008)/Movie (2008) 1080p-trailer.mkv", "Alone (2001)-trailer.mkv",
 		"trailer.mkv", "Extras/Lost.mkv", "Disc (2003)/Featurettes/Crew.mkv", "Nowhere/Extras/Lost.mkv", "Gone (1999)-featurette.mkv",
-		"Nowhere/Gone (1999)-trailer.mkv"} {
+		"Nowhere/Gone (1999)-trailer.mkv", "king-trailer.mkv"} {
 		e, _ := readExtra(rel)
 		extras[rel] = e
 	}
@@ -124,6 +125,7 @@ func TestExtraOwners(t *testing.T) {
 		"Movie (2008)/Movie (2008) 1080p-trailer.mkv": {"Movie (2008)/Movie (2008) 1080p.mkv"},
 		"Alone (2001)-trailer.mkv":                    {"Alone (2001).mkv"},
 		"Disc (2003)/Featurettes/Crew.mkv":            {"Disc (2003)"},
+		"king-trailer.mkv":                            {"King.mp4", "King.mkv"},
 	} {
 		if got := rows[rel].units; !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", rel, got, want)
@@ -163,6 +165,25 @@ func TestExtraOwners(t *testing.T) {
 		if row, ok := rows[rel]; ok {
 			t.Errorf("%s belongs to %v", rel, row.units)
 		}
+	}
+}
+
+func BenchmarkExtraOwners(b *testing.B) {
+	for _, n := range []int{20, 2000} {
+		movies := make(map[string]entry, n)
+		extras := make(map[string]extraFile, n)
+		for i := range n {
+			name := "Movie " + strconv.Itoa(i)
+			movies[name+".mkv"] = entry{unit: name + ".mkv"}
+			extras[name+"-trailer.mp4"] = extraFile{dir: ".", base: name}
+		}
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			for b.Loop() {
+				if got, lone := extraOwners(KindMovies, extras, movies); len(got) != n || len(lone) != 0 {
+					b.Fatalf("matched %d of %d trailers", len(got), n)
+				}
+			}
+		})
 	}
 }
 

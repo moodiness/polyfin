@@ -117,26 +117,40 @@ const columns = `item_id, coalesce(series_id, '00000000-0000-0000-0000-000000000
 	coalesce(season_id, '00000000-0000-0000-0000-000000000000'),
 	played, play_count, position_ticks, runtime_ticks, favorite, rating, last_played_at, resume_removed_at`
 
-func scanEntry(row pgx.Row) (Entry, error) {
-	var e Entry
-	var position, runtime int64
-	var rating pgtype.Float8
-	var lastPlayed, resumeRemoved pgtype.Timestamptz
-	if err := row.Scan(&e.Item, &e.Series, &e.Season, &e.Played, &e.PlayCount, &position, &runtime, &e.Favorite, &rating, &lastPlayed,
-		&resumeRemoved); err != nil {
-		return Entry{}, err
+// storedEntry holds the database values without pointers into the
+// caller's Data. A change can edit a rating or timestamp in place.
+type storedEntry struct {
+	item, series, season      accounts.ID
+	played, favorite          bool
+	count                     int
+	position, runtime         int64
+	rating                    pgtype.Float8
+	lastPlayed, resumeRemoved pgtype.Timestamptz
+}
+
+func readEntries(rows pgx.Rows, add func(storedEntry)) error {
+	var e storedEntry
+	_, err := pgx.ForEachRow(rows, []any{&e.item, &e.series, &e.season, &e.played, &e.count, &e.position, &e.runtime,
+		&e.favorite, &e.rating, &e.lastPlayed, &e.resumeRemoved}, func() error {
+		add(e)
+		return nil
+	})
+	return err
+}
+
+func (e storedEntry) data() Data {
+	d := Data{Played: e.played, PlayCount: e.count, Position: time.Duration(e.position) * tick, Runtime: time.Duration(e.runtime) * tick,
+		Favorite: e.favorite}
+	if e.rating.Valid {
+		d.Rating = new(e.rating.Float64)
 	}
-	e.Position, e.Runtime = time.Duration(position)*tick, time.Duration(runtime)*tick
-	if rating.Valid {
-		e.Rating = new(rating.Float64)
+	if e.lastPlayed.Valid {
+		d.LastPlayed = new(e.lastPlayed.Time.UTC())
 	}
-	if lastPlayed.Valid {
-		e.LastPlayed = new(lastPlayed.Time.UTC())
+	if e.resumeRemoved.Valid {
+		d.ResumeRemoved = new(e.resumeRemoved.Time.UTC())
 	}
-	if resumeRemoved.Valid {
-		e.ResumeRemoved = new(resumeRemoved.Time.UTC())
-	}
-	return e, nil
+	return d
 }
 
 func (s *Store) entries(ctx context.Context, query string, args ...any) ([]Entry, error) {
@@ -144,7 +158,14 @@ func (s *Store) entries(ctx context.Context, query string, args ...any) ([]Entry
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Entry, error) { return scanEntry(row) })
+	entries := []Entry{}
+	err = readEntries(rows, func(e storedEntry) {
+		entries = append(entries, Entry{Item: e.item, Series: e.series, Season: e.season, Data: e.data()})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return entries, nil
 }
 
 // The statements listings run on every request, prepared on each new
@@ -175,12 +196,12 @@ func (s *Store) Get(ctx context.Context, user accounts.ID, ids []accounts.ID) (m
 	if len(ids) == 0 {
 		return result, nil
 	}
-	entries, err := s.entries(ctx, itemsData, user, ids)
+	rows, err := s.db.Query(ctx, itemsData, user, ids)
 	if err != nil {
 		return nil, err
 	}
-	for _, e := range entries {
-		result[e.Item] = e.Data
+	if err := readEntries(rows, func(e storedEntry) { result[e.item] = e.data() }); err != nil {
+		return nil, err
 	}
 	return result, nil
 }
@@ -315,15 +336,64 @@ func (s *Store) Change(ctx context.Context, user accounts.ID, items []Item, chan
 
 // ChangeEach is Change with change told which item it changes.
 func (s *Store) ChangeEach(ctx context.Context, user accounts.ID, items []Item, change func(Item, *Data)) ([]Data, error) {
-	seen := make(map[accounts.ID]bool, len(items))
-	items = slices.DeleteFunc(slices.Clone(items), func(item Item) bool {
-		duplicate := seen[item.ID]
-		seen[item.ID] = true
-		return duplicate
-	})
 	if len(items) == 0 {
 		return nil, nil
 	}
+	index := make(map[accounts.ID]int, len(items))
+	unique := make([]Item, 0, len(items))
+	for _, item := range items {
+		if _, found := index[item.ID]; !found {
+			index[item.ID] = len(unique)
+			unique = append(unique, item)
+		}
+	}
+	items = unique
+	var result []Data
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		before := make([]storedEntry, len(items))
+		if err := lockEntries(ctx, tx, user, items, index, before); err != nil {
+			return err
+		}
+		result = make([]Data, len(items))
+		var changed []int
+		for i, item := range items {
+			result[i] = before[i].data()
+			change(item, &result[i])
+			if !before[i].same(result[i]) {
+				changed = append(changed, i)
+			}
+		}
+		if len(changed) == 0 {
+			return nil
+		}
+		if err := writeChanges(ctx, tx, user, items, result, changed); err != nil {
+			return err
+		}
+		return markNextUp(ctx, tx, user, items, before, result)
+	})
+	return result, err
+}
+
+// lockEntries fills before in the caller's order, creating missing rows
+// and keeping any new series, season or song information.
+func lockEntries(ctx context.Context, tx pgx.Tx, user accounts.ID, items []Item, index map[accounts.ID]int, before []storedEntry) error {
+	// Most progress reports need one existing row. Lock it directly when
+	// there is no metadata to add, skipping the upsert and its round trip.
+	if len(items) == 1 {
+		item := items[0]
+		rows, err := tx.Query(ctx, "SELECT "+columns+` FROM user_data WHERE user_id = $1 AND item_id = $2
+			AND ($3::uuid IS NULL OR series_id = $3) AND ($4::uuid IS NULL OR season_id = $4) AND (NOT $5::bool OR song)
+			FOR UPDATE`, user, item.ID, optionalID(item.Series), optionalID(item.Season), item.Song)
+		if err != nil {
+			return err
+		}
+		found := false
+		err = readEntries(rows, func(e storedEntry) { before[0], found = e, true })
+		if err != nil || found {
+			return err
+		}
+	}
+
 	ids := make([]accounts.ID, len(items))
 	series := make([]pgtype.UUID, len(items))
 	seasons := make([]pgtype.UUID, len(items))
@@ -331,62 +401,63 @@ func (s *Store) ChangeEach(ctx context.Context, user accounts.ID, items []Item, 
 	for i, item := range items {
 		ids[i], series[i], seasons[i], songs[i] = item.ID, optionalID(item.Series), optionalID(item.Season), item.Song
 	}
-	var result []Data
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		// Rows are created first, so that concurrent changes of a new item
-		// wait for each other below. Neither statement rewrites a row whose
-		// values stay the same: imports and app connections re-apply whole
-		// histories, mostly unchanged.
-		if _, err := tx.Exec(ctx, `INSERT INTO user_data (user_id, item_id, series_id, season_id, song)
-			SELECT $1, * FROM unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::bool[])
+	// The upsert locks even unchanged rows. Take those locks in ID
+	// order so overlapping histories sent in opposite orders cannot
+	// deadlock. The callback and results keep the caller's order.
+	batch := &pgx.Batch{}
+	batch.Queue(`INSERT INTO user_data (user_id, item_id, series_id, season_id, song)
+			SELECT $1, * FROM unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::bool[]) AS batch(item_id, series_id, season_id, song)
+			ORDER BY batch.item_id
 			ON CONFLICT (user_id, item_id) DO UPDATE
 			SET series_id = coalesce(excluded.series_id, user_data.series_id), season_id = coalesce(excluded.season_id, user_data.season_id),
 				song = user_data.song OR excluded.song
 			WHERE excluded.series_id IS NOT NULL AND excluded.series_id IS DISTINCT FROM user_data.series_id
 				OR excluded.season_id IS NOT NULL AND excluded.season_id IS DISTINCT FROM user_data.season_id
 				OR excluded.song AND NOT user_data.song`,
-			user, ids, series, seasons, songs); err != nil {
-			return err
+		user, ids, series, seasons, songs)
+	batch.Queue("SELECT "+columns+" FROM user_data WHERE user_id = $1 AND item_id = ANY($2) FOR UPDATE", user, ids).
+		Query(func(rows pgx.Rows) error {
+			return readEntries(rows, func(e storedEntry) { before[index[e.item]] = e })
+		})
+	return tx.SendBatch(ctx, batch).Close()
+}
+
+// same avoids sending unchanged history back to PostgreSQL. Values
+// changed by rounding or clamping are still checked by the UPDATE.
+func (e storedEntry) same(d Data) bool {
+	return e.played == d.Played && e.favorite == d.Favorite && e.count == d.PlayCount &&
+		time.Duration(e.position)*tick == d.Position && time.Duration(e.runtime)*tick == d.Runtime &&
+		e.rating.Valid == (d.Rating != nil) && (d.Rating == nil || e.rating.Float64 == *d.Rating) &&
+		e.lastPlayed.Valid == (d.LastPlayed != nil) && (d.LastPlayed == nil || e.lastPlayed.Time.Equal(*d.LastPlayed)) &&
+		e.resumeRemoved.Valid == (d.ResumeRemoved != nil) && (d.ResumeRemoved == nil || e.resumeRemoved.Time.Equal(*d.ResumeRemoved))
+}
+
+func writeChanges(ctx context.Context, tx pgx.Tx, user accounts.ID, items []Item, result []Data, changed []int) error {
+	ids := make([]accounts.ID, len(changed))
+	played := make([]bool, len(changed))
+	counts := make([]int32, len(changed))
+	positions := make([]int64, len(changed))
+	runtimes := make([]int64, len(changed))
+	favorites := make([]bool, len(changed))
+	ratings := make([]pgtype.Float8, len(changed))
+	lastPlayed := make([]pgtype.Timestamptz, len(changed))
+	resumeRemoved := make([]pgtype.Timestamptz, len(changed))
+	for i, j := range changed {
+		ids[i] = items[j].ID
+		data := result[j]
+		played[i], counts[i], favorites[i] = data.Played, int32(max(data.PlayCount, 0)), data.Favorite
+		positions[i], runtimes[i] = int64(max(data.Position, 0)/tick), int64(max(data.Runtime, 0)/tick)
+		if data.Rating != nil {
+			ratings[i] = pgtype.Float8{Float64: min(max(*data.Rating, 0), 10), Valid: true}
 		}
-		rows, err := tx.Query(ctx, "SELECT "+columns+" FROM user_data WHERE user_id = $1 AND item_id = ANY($2) FOR UPDATE", user, ids)
-		if err != nil {
-			return err
+		if data.LastPlayed != nil {
+			lastPlayed[i] = pgtype.Timestamptz{Time: *data.LastPlayed, Valid: true}
 		}
-		current, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Entry, error) { return scanEntry(row) })
-		if err != nil {
-			return err
+		if data.ResumeRemoved != nil {
+			resumeRemoved[i] = pgtype.Timestamptz{Time: *data.ResumeRemoved, Valid: true}
 		}
-		byID := make(map[accounts.ID]Data, len(current))
-		seriesOf := make(map[accounts.ID]accounts.ID, len(current))
-		for _, e := range current {
-			byID[e.Item], seriesOf[e.Item] = e.Data, e.Series
-		}
-		result = make([]Data, len(items))
-		played := make([]bool, len(items))
-		counts := make([]int32, len(items))
-		positions := make([]int64, len(items))
-		runtimes := make([]int64, len(items))
-		favorites := make([]bool, len(items))
-		ratings := make([]pgtype.Float8, len(items))
-		lastPlayed := make([]pgtype.Timestamptz, len(items))
-		resumeRemoved := make([]pgtype.Timestamptz, len(items))
-		for i, id := range ids {
-			data := byID[id]
-			change(items[i], &data)
-			result[i] = data
-			played[i], counts[i], favorites[i] = data.Played, int32(max(data.PlayCount, 0)), data.Favorite
-			positions[i], runtimes[i] = int64(max(data.Position, 0)/tick), int64(max(data.Runtime, 0)/tick)
-			if data.Rating != nil {
-				ratings[i] = pgtype.Float8{Float64: min(max(*data.Rating, 0), 10), Valid: true}
-			}
-			if data.LastPlayed != nil {
-				lastPlayed[i] = pgtype.Timestamptz{Time: *data.LastPlayed, Valid: true}
-			}
-			if data.ResumeRemoved != nil {
-				resumeRemoved[i] = pgtype.Timestamptz{Time: *data.ResumeRemoved, Valid: true}
-			}
-		}
-		_, err = tx.Exec(ctx, `UPDATE user_data SET played = c.played, play_count = c.play_count, position_ticks = c.position_ticks,
+	}
+	_, err := tx.Exec(ctx, `UPDATE user_data SET played = c.played, play_count = c.play_count, position_ticks = c.position_ticks,
 				runtime_ticks = c.runtime_ticks, favorite = c.favorite, rating = c.rating, last_played_at = c.last_played_at,
 				resume_removed_at = c.resume_removed_at
 			FROM unnest($2::uuid[], $3::bool[], $4::int[], $5::bigint[], $6::bigint[], $7::bool[], $8::float8[], $9::timestamptz[], $10::timestamptz[])
@@ -396,42 +467,39 @@ func (s *Store) ChangeEach(ctx context.Context, user accounts.ID, items []Item, 
 					user_data.rating, user_data.last_played_at, user_data.resume_removed_at)
 				IS DISTINCT FROM (c.played, c.play_count, c.position_ticks, c.runtime_ticks, c.favorite,
 					c.rating, c.last_played_at, c.resume_removed_at)`,
-			user, ids, played, counts, positions, runtimes, favorites, ratings, lastPlayed, resumeRemoved)
-		if err != nil {
-			return err
-		}
-		return markNextUp(ctx, tx, user, items, byID, seriesOf, result)
-	})
-	return result, err
+		user, ids, played, counts, positions, runtimes, favorites, ratings, lastPlayed, resumeRemoved)
+	return err
 }
 
 // markNextUp marks stale, in tx, the Next Up rows of the series whose
 // episodes' played marks or dates a change of items changed, and of the
 // items whose favorite mark it changed that name no series, made for
 // those without one: they are worked out again (see package library,
-// nextup.go). before holds the items' data before the change, after
-// afterwards in the order of items, and seriesOf the series their rows
-// name. A resume point, which changes at each progress report, counts
+// nextup.go). before and after hold the data in the order of items.
+// A resume point, which changes at each progress report, counts
 // for nothing: Next Up reads those as it answers. Nor does a play date
 // moved forward within the hour, the played mark unchanged, as the
 // reports of a play past its resume threshold move it: the row's date
 // alone moves, without working the row out again, so that Next Up still
 // places the series by its latest play, and brings it back after a
 // removal (see jellyfin's removalLifted).
-func markNextUp(ctx context.Context, tx pgx.Tx, user accounts.ID, items []Item, before map[accounts.ID]Data,
-	seriesOf map[accounts.ID]accounts.ID, after []Data) error {
+func markNextUp(ctx context.Context, tx pgx.Tx, user accounts.ID, items []Item, before []storedEntry, after []Data) error {
 	latest := map[accounts.ID]*time.Time{}
 	marked := map[accounts.ID]bool{}
 	for i, item := range items {
-		was, now := before[item.ID], after[i]
+		was, now := before[i], after[i]
 		series := item.Series
 		if series == (accounts.ID{}) {
-			series = seriesOf[item.ID]
+			series = was.series
 		}
-		moved := !sameTime(was.LastPlayed, now.LastPlayed)
-		played := was.Played != now.Played || moved && !movedOn(was.LastPlayed, now.LastPlayed)
+		var lastPlayed *time.Time
+		if was.lastPlayed.Valid {
+			lastPlayed = &was.lastPlayed.Time
+		}
+		moved := !sameTime(lastPlayed, now.LastPlayed)
+		played := was.played != now.Played || moved && !movedOn(lastPlayed, now.LastPlayed)
 		if series == (accounts.ID{}) {
-			series, played, moved = item.ID, was.Favorite != now.Favorite, false
+			series, played, moved = item.ID, was.favorite != now.Favorite, false
 		}
 		if !played && !moved {
 			continue

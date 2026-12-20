@@ -193,6 +193,9 @@ func (s *Service) Lyrics(ctx context.Context, track Track, wait time.Duration) (
 				if l.answered {
 					kept, ok = l.answer, true
 				}
+				if !kept.uploaded && !s.on() {
+					return Lyrics{}, false
+				}
 			case <-timer.C:
 			case <-ctx.Done():
 			}
@@ -214,7 +217,11 @@ func (s *Service) LookUp(track Track) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
 		defer cancel()
-		_, _ = s.Lyrics(ctx, track, 0)
+		// A preload only needs to know whether a lookup is due. There
+		// is no reader for the lines of a song already in the database.
+		if kept, ok := s.load(ctx, track.ID); (!ok || s.due(kept)) && s.on() {
+			s.ask(track)
+		}
 	}()
 }
 
@@ -307,14 +314,18 @@ func (s *Service) run(track Track, l *lookup) {
 	l.answer, l.answered = found.answer(s.now()), true
 	// Lyrics an administrator chose meanwhile stay.
 	ctx, cancel = context.WithTimeout(context.Background(), saveTimeout)
-	_, err = s.db.Exec(ctx, `INSERT INTO track_lyrics (item_id, kind, lyrics, looked_up_at) VALUES ($1, $2, $3, $4)
+	saved, err := s.db.Exec(ctx, `INSERT INTO track_lyrics (item_id, kind, lyrics, looked_up_at) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (item_id) DO UPDATE SET kind = excluded.kind, lyrics = excluded.lyrics, looked_up_at = excluded.looked_up_at
 		WHERE NOT track_lyrics.chosen`,
 		track.ID, l.answer.kind, l.answer.lyrics, l.answer.at)
-	cancel()
 	if err != nil {
 		s.logger.Warn("Saving a track's lyrics failed", "error", err)
+	} else if saved.RowsAffected() == 0 {
+		// An upload, choice or removal won while LRCLIB was answering.
+		// Callers waiting on this lookup must see that same choice.
+		l.answer, l.answered = s.load(ctx, track.ID)
 	}
+	cancel()
 	// Forgotten once kept, so that a request after this one reads the
 	// answer rather than asking again.
 	s.mu.Lock()
@@ -360,9 +371,9 @@ type record struct {
 // record without any is kept as a track LRCLIB does not know.
 func (r record) answer(at time.Time) answer {
 	switch {
-	case len(parseLRC(r.SyncedLyrics)) > 0:
+	case hasTimedLine(r.SyncedLyrics):
 		return answer{kind: kindSynced, lyrics: r.SyncedLyrics, at: at}
-	case strings.TrimSpace(r.PlainLyrics) != "":
+	case strings.TrimSpace(strings.TrimPrefix(r.PlainLyrics, "\ufeff")) != "":
 		return answer{kind: kindPlain, lyrics: r.PlainLyrics, at: at}
 	case r.Instrumental:
 		return answer{kind: kindInstrumental, at: at}
@@ -377,7 +388,8 @@ func (a answer) parse() (Lyrics, bool) {
 		lines := parseLRC(a.lyrics)
 		return Lyrics{Synced: true, Lines: lines}, len(lines) > 0
 	case kindPlain:
-		return Lyrics{Lines: plainLines(a.lyrics)}, true
+		lines := plainLines(a.lyrics)
+		return Lyrics{Lines: lines}, len(lines) > 0
 	}
 	return Lyrics{}, false
 }

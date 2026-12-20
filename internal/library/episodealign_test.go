@@ -273,6 +273,44 @@ func TestEpisodeDaysAreReadInUTC(t *testing.T) {
 	}
 }
 
+func TestEpisodeWindowsKeepTheProviderOrderOfRepeatedNumbers(t *testing.T) {
+	t.Parallel()
+	day := episodeDay("2026-02-02")
+	prev, next := day.AddDate(0, 0, -1), day.AddDate(0, 0, 1)
+	// Two pairs of candidates share the middle episode. The first
+	// episode with number 23 should keep its unambiguous match.
+	addon := []airedEpisode{
+		{place: episodePlace{1, 23}, day: next},
+		{place: episodePlace{1, 23}, day: day},
+		{place: episodePlace{1, 5}, day: prev},
+	}
+	aired := []airedEpisode{
+		{place: episodePlace{1, 1}, day: next},
+		{place: episodePlace{1, 2}, day: next},
+		{place: episodePlace{1, 3}, day: prev},
+		{place: episodePlace{1, 4}, day: prev},
+	}
+	got := alignEpisodes(addon, aired)
+	if len(got) != 2 || got[0] != [4]int{1, 1, 1, 23} || got[1] != [4]int{1, 3, 1, 5} {
+		t.Errorf("overlapping groups: %v", got)
+	}
+}
+
+func TestOutOfOrderEpisodesKeepTheFirstOccurrence(t *testing.T) {
+	t.Parallel()
+	listed := episodeList{
+		{season: 1, number: 2, name: "first"},
+		{season: 1, number: 3, name: "second"},
+		{season: 1, number: 1, name: "third"},
+		{season: 1, number: 2, name: "duplicate"},
+		{season: 1, number: 4, name: "last"},
+	}
+	got := listedEpisodes(listed)
+	if len(got) != 4 || got[0].name != "first" || got[2].name != "third" || got[3].name != "last" {
+		t.Errorf("first occurrence of each episode: %v", got)
+	}
+}
+
 // Two of TMDB's episodes aired the same day, as a double episode, pair
 // with as many of the addon's in order; one the addon does not have, aired
 // the same day as two of its own, pairs with none, and keeps nothing it

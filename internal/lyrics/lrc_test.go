@@ -1,12 +1,64 @@
 package lyrics
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestLyricsStartAfterTheByteOrderMark(t *testing.T) {
+	t.Parallel()
+	got, ok := Parse("\ufeff[00:01.1]First\r\n[00:02.03]Second")
+	want := []Line{{"First", 1100 * time.Millisecond}, {"Second", 2030 * time.Millisecond}}
+	if !ok || !got.Synced || !slices.Equal(got.Lines, want) {
+		t.Errorf("synced lyrics: %+v", got)
+	}
+	if got, ok := Parse("\ufeffFirst\rSecond"); !ok || !slices.Equal(got.Lines, []Line{{Text: "First"}, {Text: "Second"}}) {
+		t.Errorf("plain lyrics: %+v", got)
+	}
+}
+
+func TestMalformedTimeTagsAreNotPartlyConsumed(t *testing.T) {
+	t.Parallel()
+	for _, tag := range []string{"[1:", "[1:1", "[1:1.", "[1:1.2", "[01:]", "[:02]", "[1:2.]", "[1:234]", "[12345:2]", "[1:2.3456]"} {
+		if got := parseLRC("[0:0]" + tag + "words"); !slices.Equal(got, []Line{{Text: tag + "words"}}) {
+			t.Errorf("tag %q produced %+v", tag, got)
+		}
+	}
+}
+
+func BenchmarkLyricTiming(b *testing.B) {
+	var text strings.Builder
+	for i := range 120 {
+		fmt.Fprintf(&text, "[%02d:%02d.50]Line %d\n", i/30, i%30*2, i)
+	}
+	song := text.String()
+	tracks := make([]listed, 20)
+	for i := range tracks {
+		tracks[i] = listed{ID: int64(i + 1), record: record{SyncedLyrics: song}}
+	}
+	body, err := json.Marshal(tracks)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Run("one", func(b *testing.B) {
+		for b.Loop() {
+			if got, ok := Parse(song); !ok || len(got.Lines) != 120 {
+				b.Fatal("missing lyrics")
+			}
+		}
+	})
+	b.Run("search", func(b *testing.B) {
+		for b.Loop() {
+			if got, err := parseSearch(body, 0); err != nil || len(got) != min(len(tracks), maxResults) {
+				b.Fatalf("got %d lyrics: %v", len(got), err)
+			}
+		}
+	})
+}
 
 // sungLine is a line of LRC sung times times: as many time tags, then its
 // words.

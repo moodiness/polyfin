@@ -707,6 +707,7 @@ function JellyfinUsers({
   const { t } = useI18n()
   const text = t.notifications.jellyfin
   const users = useQuery({ queryKey: queryKeys.users, queryFn: ({ signal }) => fetchUsers(signal) })
+  const selected = new Set(chosen)
   return (
     <fieldset className="space-y-3">
       <legend className="mb-1 text-body font-semibold text-ink">{text.users}</legend>
@@ -722,7 +723,7 @@ function JellyfinUsers({
           <Checkbox
             key={user.id}
             label={user.name}
-            checked={chosen.includes(user.id)}
+            checked={selected.has(user.id)}
             onChange={(checked) =>
               onChange(checked ? [...chosen, user.id] : chosen.filter((id) => id !== user.id))
             }

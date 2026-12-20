@@ -14,6 +14,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
@@ -237,52 +238,61 @@ type extraRow struct {
 // the movies' extras named with a suffix that belong to none, which a
 // scan lists as unmatched files (see reasonLoneExtra).
 func extraOwners(kind string, extras map[string]extraFile, entries map[string]entry) (rows map[string]extraRow, lone []string) {
-	rows = map[string]extraRow{}
+	rows = make(map[string]extraRow, len(extras))
 	if len(extras) == 0 {
 		return rows, nil
 	}
-	// The units directly in each folder, with their names: a movie's file
-	// or disc, or a show's folder.
-	type named struct{ unit, name string }
-	units := map[string][]named{}
-	seen := map[string]bool{}
+	// Index a movie by folder and name, and under the empty name for
+	// extras shared by the folder. At the top only a named extra matches.
+	type movie struct{ dir, name string }
+	// Most movie files are separate units. A show's episodes share one.
+	movies := 0
+	if kind == KindMovies {
+		movies = len(entries)
+	}
+	units := make(map[movie][]string, movies)
+	seen := make(map[string]bool, movies)
 	for rel, e := range entries {
 		if e.file.extra || seen[e.unit] {
 			continue
 		}
 		seen[e.unit] = true
+		if kind != KindMovies {
+			continue
+		}
 		dir, name := path.Dir(rel), stem(rel)
-		switch {
-		case kind != KindMovies:
-			dir, name = e.unit, e.unit
-		case e.unit != rel:
+		if e.unit != rel {
 			// A disc: its folder is the movie's own, and its name.
 			if _, disc, ok := discEntry(rel); ok {
 				dir, name = cmpDir(disc), path.Base(cmpDir(disc))
 			}
 		}
-		units[dir] = append(units[dir], named{e.unit, name})
+		if name != "" {
+			key := movie{dir, playback.FoldVideoStem(name).Folded}
+			units[key] = append(units[key], e.unit)
+		}
+		if dir != "." {
+			key := movie{dir, ""}
+			units[key] = append(units[key], e.unit)
+		}
+	}
+	// Several extras can share the same sorted list.
+	for _, owners := range units {
+		slices.Sort(owners)
 	}
 	for rel, e := range extras {
 		row := extraRow{path: rel, file: e.file, extraType: e.extraType}
 		switch kind {
 		case KindMovies:
-			var all, prefixed []string
-			for _, u := range units[e.dir] {
-				all = append(all, u.unit)
-				if e.base != "" && strings.EqualFold(u.name, e.base) {
-					prefixed = append(prefixed, u.unit)
-				}
+			if e.base != "" {
+				row.units = units[movie{e.dir, playback.FoldVideoStem(e.base).Folded}]
 			}
-			switch {
-			case len(prefixed) > 0:
-				row.units = prefixed
-			case e.dir != ".":
-				row.units = all
+			if len(row.units) == 0 {
+				row.units = units[movie{e.dir, ""}]
 			}
 		case KindShows:
 			parts := strings.Split(e.dir, "/")
-			if e.dir == "." || len(parts) > 2 || len(units[parts[0]]) == 0 {
+			if e.dir == "." || len(parts) > 2 || !seen[parts[0]] {
 				continue
 			}
 			if len(parts) == 2 {
@@ -300,7 +310,6 @@ func extraOwners(kind string, extras map[string]extraFile, entries map[string]en
 			}
 			continue
 		}
-		slices.Sort(row.units)
 		rows[rel] = row
 	}
 	slices.Sort(lone)

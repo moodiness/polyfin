@@ -11,6 +11,30 @@ import (
 	"time"
 )
 
+// The same two minutes of buffered video for a movie, a day of
+// recordings, and the longest supported recording.
+func BenchmarkPruneSegments(b *testing.B) {
+	for _, length := range []time.Duration{2 * time.Hour, 24 * time.Hour, 240 * time.Hour} {
+		b.Run(length.String(), func(b *testing.B) {
+			plan := NewGridPlan(length)
+			e := &encoding{m: &Manager{dir: b.TempDir()}, opened: make(chan struct{})}
+			e.open(b.Context(), func(context.Context) (Remux, func(), error) {
+				return Remux{Plan: plan}, func() {}, nil
+			})
+			if e.err != nil {
+				b.Fatal(e.err)
+			}
+			n := plan.Len() / 2
+			for i := n - behind; i <= e.m.aheadLimit(plan, n); i++ {
+				e.ready[i] = true
+			}
+			for b.Loop() {
+				e.prune(n)
+			}
+		})
+	}
+}
+
 // contains reports whether args hold want, in a row.
 func contains(args []string, want ...string) bool {
 	for i := range args {
@@ -164,13 +188,7 @@ func TestSegmentsAheadFollowTheSettings(t *testing.T) {
 		m.mu.Unlock()
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		n := 0
-		for _, ready := range e.ready {
-			if ready {
-				n++
-			}
-		}
-		return n
+		return len(e.ready)
 	}
 	// Segment 0 ends at 2 s: those starting before 12 s, up to segment 3
 	// at 10 s. Segment 1 ends at 6 s: up to segment 4, at 14 s.

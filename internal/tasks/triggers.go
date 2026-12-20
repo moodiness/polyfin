@@ -171,6 +171,15 @@ func (t Trigger) MarshalJSON() ([]byte, error) {
 	return json.Marshal(out)
 }
 
+// minutes leaves values outside the largest trigger bound invalid for
+// Limits.Check. Multiplying an unchecked minute count can wrap to zero.
+func minutes(n int64) time.Duration {
+	if n < 0 || n > int64(MaxInterval/time.Minute) {
+		return -1
+	}
+	return time.Duration(n) * time.Minute
+}
+
 // UnmarshalJSON reads triggerJSON; a field its type needs and that is
 // missing is left out of bounds, for Limits.Check to refuse.
 func (t *Trigger) UnmarshalJSON(data []byte) error {
@@ -180,16 +189,16 @@ func (t *Trigger) UnmarshalJSON(data []byte) error {
 	}
 	*t = Trigger{Type: in.Type, TimeOfDay: -1, Day: -1}
 	if in.Time != nil {
-		t.TimeOfDay = time.Duration(*in.Time) * time.Minute
+		t.TimeOfDay = minutes(*in.Time)
 	}
 	if in.Day != nil {
 		t.Day = time.Weekday(*in.Day)
 	}
 	if in.Interval != nil {
-		t.Interval = time.Duration(*in.Interval) * time.Minute
+		t.Interval = minutes(*in.Interval)
 	}
 	if in.MaxRuntime != nil {
-		t.MaxRuntime = time.Duration(*in.MaxRuntime) * time.Minute
+		t.MaxRuntime = minutes(*in.MaxRuntime)
 	}
 	// Fields its type does not use are dropped, so that a trigger compares
 	// equal to the one it was read from.

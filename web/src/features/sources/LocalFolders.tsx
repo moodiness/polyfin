@@ -22,7 +22,6 @@ import {
   fetchLooserMatches,
   fetchRcloneRemotes,
   fetchShowNumberingGroups,
-  fetchStatus,
   fetchUnlistedEpisodes,
   fetchUnmatchedFiles,
   linkLocalFile,
@@ -39,13 +38,13 @@ import {
   type FolderShare,
   type LocalFolder,
   type MatchMethod,
-  type ServerSystem,
   type EpisodeRanges,
   type FolderShow,
   type ShowNumbering,
   type UnlistedShow,
   type UnmatchedFile,
 } from '@/api'
+import { computer, useServerSystem } from '@/app/serverSystem'
 import { dateTime, errorMessage, formatBytes } from '@/format'
 import { useI18n, type Messages } from '@/i18n'
 import {
@@ -148,19 +147,6 @@ function shareOf(path: string): FolderShare {
   if (address.startsWith('rclone://') || address.startsWith('rclones://')) return 'rclone'
   return ''
 }
-
-/** Where the server runs, which names its local folders: in its container until it tells. */
-export function useServerSystem(): ServerSystem {
-  const status = useQuery({
-    queryKey: queryKeys.status,
-    queryFn: ({ signal }) => fetchStatus(signal),
-  })
-  return status.data?.system ?? 'container'
-}
-
-/** Which texts name a local folder: the container's, or a computer's. */
-export const computer = (system: ServerSystem) =>
-  system === 'container' ? 'container' : 'computer'
 
 type Location = 'local' | 'smb' | 'webdav' | 's3' | 'sftp' | 'rclone'
 

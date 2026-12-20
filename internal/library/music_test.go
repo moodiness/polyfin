@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,6 +20,80 @@ import (
 	"github.com/moodiness/polyfin/internal/eclipse"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
+
+// A search can succeed without finding any songs. Only when every
+// provider fails should the caller receive the first error.
+func TestMusicImportKeepsAnEmptyAnswer(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	failing, _ := installMusic(e, &fakeMusic{id: "failing"}, false)
+	installMusic(e, &fakeMusic{id: "empty"}, false)
+	unavailable := errors.New("album unavailable")
+	for _, allFail := range []bool{false, true} {
+		calls := 0
+		songs, err := e.service.addonSongs(t.Context(), e.member, "Duets", func(_ context.Context, entry installed, _ eclipse.Results) ([]record, error) {
+			calls++
+			if allFail || entry.addon.ID == failing {
+				return nil, unavailable
+			}
+			return nil, nil
+		})
+		var want error
+		if allFail {
+			want = unavailable
+		}
+		if calls != 2 || len(songs) != 0 || !errors.Is(err, want) {
+			t.Errorf("all failed %t: %d calls, %d tracks, %v", allFail, calls, len(songs), err)
+		}
+	}
+}
+
+func TestMusicFoldersKeepTheFirstAlbumAndArtist(t *testing.T) {
+	t.Parallel()
+	manifest := &eclipse.Manifest{ContentType: eclipse.ContentMusic}
+	folder := installed{addon: addons.Addon{Kind: addons.KindLocal, Music: manifest}}
+	tracks := []eclipse.Track{
+		{ID: "one", Artist: "Velmor", Album: "Duets", AlbumID: "a", Year: 2005},
+		{ID: "two", Artist: "velmor", Album: "Duets", AlbumID: "a", Year: 2006, ArtworkURL: "cover"},
+		{ID: "three", Artist: "Velmor", Album: "Duets", AlbumID: "b"},
+	}
+	got := stubs(folder, songRecords(folder, tracks))
+	if len(got) != 3 || got[0].Music.ID != "a" || got[0].Music.Year != 2005 ||
+		got[1].Music.Title != "Velmor" || got[2].Music.ID != "b" {
+		t.Errorf("albums and artists in folder: %+v", got)
+	}
+	// A later track may be the only one to lend a remote album artwork.
+	remote := installed{addon: addons.Addon{Music: manifest}}
+	got = stubs(remote, songRecords(remote, tracks[:2]))
+	if len(got) != 4 || got[2].Music.Borrowed != "cover" || got[3].Music.Borrowed != "cover" {
+		t.Errorf("missing artwork from second track: %+v", got)
+	}
+}
+
+func BenchmarkMusicFolderStubs(b *testing.B) {
+	entry := installed{addon: addons.Addon{Kind: addons.KindLocal}}
+	for _, tc := range []struct {
+		name                string
+		perArtist, perAlbum int
+	}{
+		{"shared", 50, 10},
+		{"distinct", 1, 1},
+	} {
+		tracks := make([]record, 1000)
+		for i := range tracks {
+			track := eclipse.Track{ID: fmt.Sprint(i), Title: fmt.Sprintf("Song %d", i),
+				Artist: fmt.Sprintf("Artist %d", i/tc.perArtist), Album: fmt.Sprintf("Album %d", i/tc.perAlbum), AlbumID: fmt.Sprint(i / tc.perAlbum)}
+			tracks[i] = musicRecord(entry, trackEntry(track, 0, eclipse.ContentMusic), nil)
+		}
+		b.Run(tc.name, func(b *testing.B) {
+			for b.Loop() {
+				if len(stubs(entry, tracks)) == 0 {
+					b.Fatal("missing albums and artists")
+				}
+			}
+		})
+	}
+}
 
 // musicService is a service with only what music caching needs, on a
 // clock the test moves.

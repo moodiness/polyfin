@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/media"
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // The paths the timings at startup choose for HDR (see hls.HDRPath).
@@ -93,15 +91,8 @@ func TestHDRFollowsThePathTheTimingsChose(t *testing.T) {
 // libplacebo at 720p when the GPU keeps up only there.
 func TestFFmpegFollowsWhereHDRIsToneMapped(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake FFmpeg is a shell script")
-	}
-	dir := t.TempDir()
-	runs, script := filepath.Join(dir, "runs"), filepath.Join(dir, "ffmpeg")
-	if err := process.WriteExecutable(script, strings.NewReader("#!/bin/sh\ncase \"$*\" in\n*-encoders*|*-filters*) exit 0 ;;\nesac\necho \"$*\" >> '"+runs+
-		"'\necho 'no GPU here' >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script, _ := fakeProbe(t, "", true)
+	dir, runs := filepath.Dir(script), script+".args"
 	m, err := hls.NewManager(script, t.TempDir(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +116,9 @@ func TestFFmpegFollowsWhereHDRIsToneMapped(t *testing.T) {
 		r := hls.Remux{Input: filepath.Join(dir, "hdr.mkv"), Video: 0, Audio: -1, Format: hls.FMP4,
 			Plan: hls.NewPlan([]time.Duration{0}, 6*time.Second)}
 		remux.convert(&r, media.Stream{Codec: "hevc", BitDepth: 10, AverageRate: 24}, tuning)
-		_ = os.Remove(runs)
+		if err := os.WriteFile(runs, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
 		open := func(context.Context) (hls.Remux, func(), error) { return r, func() {}, nil }
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		if f, err := m.Segment(ctx, hls.Key{Session: tc.name, Audio: -1, Format: hls.FMP4, Converts: true}, open, 0); err == nil {

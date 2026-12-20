@@ -24,14 +24,7 @@ import (
 // watches. The box's tuners are the source's limit.
 func TestCableBoxChannelsPlay(t *testing.T) {
 	t.Parallel()
-	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
-	if ffmpeg == "" {
-		t.Skip("POLYFIN_TEST_FFMPEG is not set")
-	}
-	ffprobe := filepath.Join(filepath.Dir(ffmpeg), "ffprobe")
-	if _, err := os.Stat(ffprobe); err != nil {
-		t.Skip("no ffprobe next to POLYFIN_TEST_FFMPEG")
-	}
+	ffprobe := ffprobeNextToFFmpeg(t)
 	// The box starts first, to stop last: after the streams read from it.
 	box := rtsptest.Start(t, rtsptest.Options{Tuners: 2, TellTuners: true, Stream: tunertest.Stream(t)})
 	list := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

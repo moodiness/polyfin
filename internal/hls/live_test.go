@@ -5,14 +5,10 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // Live encodings read their source until the app leaves: a user starting
@@ -62,50 +58,13 @@ func TestLiveEncodingsAreCapped(t *testing.T) {
 	}
 }
 
-// fakeLiveFFmpeg writes a script that runs as FFmpeg's HLS muxer would for
-// a moment: it writes the segment numbered -start_number and a playlist
-// naming it, ending it unless omit_endlist is asked, records its arguments
-// in runs (those of live runs only are returned), then exits cleanly as when its input ends.
+// fakeLiveFFmpeg writes one numbered segment and records each live run.
 func fakeLiveFFmpeg(t *testing.T) (string, func() []string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake FFmpeg is a shell script")
-	}
-	dir := t.TempDir()
-	runs := filepath.Join(dir, "runs")
-	script := `#!/bin/sh
-echo "$*" >> ` + runs + `
-case "$*" in *"-f hls"*) ;; *) exit 0 ;; esac
-start=0; flags=""; playlist=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    -start_number) start=$2; shift ;;
-    -hls_flags) flags=$2; shift ;;
-  esac
-  playlist=$1
-  shift
-done
-dir=$(dirname "$playlist")
-printf 'segment' > "$dir/$start.ts"
-{ printf '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:%s\n' "$start"
-  case "$flags" in *discont_start*) printf '#EXT-X-DISCONTINUITY\n' ;; esac
-  printf '#EXTINF:3,\n%s.ts\n' "$start"
-  case "$flags" in *omit_endlist*) ;; *) printf '#EXT-X-ENDLIST\n' ;; esac
-} > "$playlist"
-`
-	path := filepath.Join(dir, "ffmpeg")
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFFmpeg(t, "live", "")
 	return path, func() []string {
-		data, _ := os.ReadFile(runs)
-		var lives []string
-		for line := range strings.Lines(string(data)) {
-			if strings.Contains(line, "-f hls") {
-				lives = append(lives, strings.TrimSpace(line))
-			}
-		}
-		return lives
+		data, _ := os.ReadFile(path + ".runs")
+		return strings.FieldsFunc(string(data), func(r rune) bool { return r == '\n' })
 	}
 }
 
@@ -158,42 +117,12 @@ func TestInterruptedLiveStreamsAreReadAgain(t *testing.T) {
 	}
 }
 
-// heldLiveFFmpeg writes a script that runs as FFmpeg's HLS muxer does on a
-// live stream: it writes a first segment of a second, then each next one
-// of three seconds once the file release names exists, numbering them on,
-// with a playlist listing them all, until it is stopped or its test's
-// folder is gone.
+// heldLiveFFmpeg writes its first segment immediately, then waits for
+// release.N before publishing each subsequent segment.
 func heldLiveFFmpeg(t *testing.T) (ffmpeg, release string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake FFmpeg is a shell script")
-	}
-	dir := t.TempDir()
-	release = filepath.Join(dir, "release")
-	script := `#!/bin/sh
-case "$*" in *"-f hls"*) ;; *) exit 0 ;; esac
-for playlist; do :; done
-dir=$(dirname "$playlist")
-printf 'segment' > "$dir/0.ts"
-list='#EXTINF:1.000000,
-0.ts'
-printf '#EXTM3U\n#EXT-X-TARGETDURATION:3\n%s\n' "$list" > "$dir/tmp.m3u8"; mv "$dir/tmp.m3u8" "$playlist"
-n=1
-while :; do
-  while [ ! -f ` + release + `.$n ]; do [ -e "$0" ] || exit 0; sleep 0.05; done
-  printf 'segment' > "$dir/$n.ts"
-  list="$list
-#EXTINF:3.000000,
-$n.ts"
-  printf '#EXTM3U\n#EXT-X-TARGETDURATION:3\n%s\n' "$list" > "$dir/tmp.m3u8"; mv "$dir/tmp.m3u8" "$playlist"
-  n=$((n+1))
-done
-`
-	ffmpeg = filepath.Join(dir, "ffmpeg")
-	if err := process.WriteExecutable(ffmpeg, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return ffmpeg, release
+	ffmpeg = fixtureFFmpeg(t, "held", "")
+	return ffmpeg, ffmpeg + ".release"
 }
 
 // The first playlist of a live encoding waits for the segments the app
@@ -276,7 +205,7 @@ func TestLiveRestartsBackOffAndGiveUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	l := &live{m: m, key: Key{Session: "s"}, dir: t.TempDir(), opened: true, release: func() {}}
+	l := &live{m: m, key: Key{Session: "s"}, dir: t.TempDir(), release: func() {}}
 	now := time.Now()
 	for range liveRestarts {
 		l.restarts = append(l.restarts, now)
@@ -286,5 +215,92 @@ func TestLiveRestartsBackOffAndGiveUp(t *testing.T) {
 	l.run = &liveRun{started: now.Add(-time.Minute), ended: now.Add(-30 * time.Second), done: done, err: ErrInterrupted}
 	if _, err := l.ensure(t.Context(), nil); !errors.Is(err, ErrStopped) {
 		t.Errorf("past the restarts allowed: %v", err)
+	}
+}
+
+func TestFailedLiveReopenReleasesTheInputOnce(t *testing.T) {
+	t.Parallel()
+	m := newFoldersManager(t)
+	released := 0
+	l := &live{m: m, dir: t.TempDir(), release: func() { released++ }}
+	done := make(chan struct{})
+	close(done)
+	end := time.Now().Add(-time.Minute)
+	l.run = &liveRun{started: end.Add(-time.Second), ended: end, done: done, cancel: func() {}, err: errors.New("short probe failed")}
+	failed := errors.New("input no longer available")
+	open := func(context.Context) (Remux, func(), error) { return Remux{}, nil, failed }
+	if _, err := l.ensure(t.Context(), open); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	l.stop()
+	if released != 1 {
+		t.Errorf("released the input %d times, want once", released)
+	}
+}
+
+// Leaving a channel someone else watches frees a user's place, but the
+// server still has to run it for that other viewer.
+func TestLeavingASharedChannelDoesNotFreeAServerSlot(t *testing.T) {
+	t.Parallel()
+	m := newFoldersManager(t)
+	for _, user := range []string{"alice", "bob"} {
+		if _, _, err := m.watch(Key{Version: "shared", User: user, Session: user}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.mu.Lock()
+	for i := range serverLives - 1 {
+		user := "other" + strconv.Itoa(i)
+		if i < userLives-1 {
+			user = "alice"
+		}
+		m.recordings[Key{User: user, Session: strconv.Itoa(i)}] = func() {}
+	}
+	m.mu.Unlock()
+	next := Key{User: "alice", Session: "next", Version: "new"}
+	if _, _, err := m.watch(next); !errors.Is(err, ErrBusy) {
+		t.Errorf("another channel at the server limit: %v", err)
+	}
+	if release, err := m.takeLiveSlot(next, func() {}); !errors.Is(err, ErrBusy) {
+		if release != nil {
+			release()
+		}
+		t.Errorf("another recording at the server limit: %v", err)
+	}
+	m.Stop("bob")
+	if release, err := m.takeLiveSlot(next, func() {}); err == nil {
+		release()
+	} else {
+		t.Errorf("replacing a channel watched alone: %v", err)
+	}
+}
+
+// A resume takes a slot at admission, even before ensure opens the
+// input. Two concurrent requests cannot both take the last place.
+func TestResumingALiveBufferReservesItsSlot(t *testing.T) {
+	t.Parallel()
+	m := bufferedManager(t, "ffmpeg-not-installed", time.Minute, 0)
+	key := Key{User: "alice", Session: "play", Version: "channel"}
+	l, _, err := m.watch(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.mu.Lock()
+	l.buffer.segments = []bufferedSegment{{name: "0.ts"}}
+	l.mu.Unlock()
+	m.Stop(key.Session)
+	if !l.isSuspended() {
+		t.Fatal("buffer did not linger")
+	}
+	m.mu.Lock()
+	for i := range serverLives - 1 {
+		m.recordings[Key{User: strconv.Itoa(i)}] = func() {}
+	}
+	m.mu.Unlock()
+	if _, _, err := m.watch(key); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.watch(Key{User: "bob", Version: "other", Session: "new"}); !errors.Is(err, ErrBusy) {
+		t.Errorf("the last slot was taken twice: %v", err)
 	}
 }

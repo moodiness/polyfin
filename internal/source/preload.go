@@ -140,6 +140,32 @@ func (s *Source) Missing(spans ...Span) int64 {
 	return missing
 }
 
+// firstMissing returns the first uncached block in [first, last) before
+// EOF, or last if none. Skip whole words of cached blocks under the lock.
+func (s *Source) firstMissing(first, last int64) int64 {
+	limit := last
+	if end := s.extentLocked(); end >= 0 {
+		limit = min(limit, blocksThrough(end))
+	}
+	if first >= limit {
+		return last
+	}
+	mask := ^uint64(0) << (uint(first) % 64)
+	for word := first / 64; word*64 < limit; word++ {
+		if word >= int64(len(s.present)) {
+			return max(first, word*64)
+		}
+		if gaps := ^s.present[word] & mask; gaps != 0 {
+			if gap := word*64 + int64(bits.TrailingZeros64(gaps)); gap < limit {
+				return gap
+			}
+			break
+		}
+		mask = math.MaxUint64
+	}
+	return last
+}
+
 // cachedBlocks counts the blocks cached from first to last, both
 // included. The source's lock is held.
 func (s *Source) cachedBlocks(first, last int64) int64 {

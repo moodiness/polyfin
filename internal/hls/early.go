@@ -51,7 +51,7 @@ func (m *Manager) Early(ctx context.Context, key Key, open Opener) error {
 		return ErrBusy
 	}
 	now := time.Now()
-	e := &encoding{m: m, key: key, opened: make(chan struct{}), changed: make(chan struct{}), quit: make(chan struct{}),
+	e := &encoding{m: m, key: key, opened: make(chan struct{}), quit: make(chan struct{}),
 		playback: &playback{used: now}, early: true, earlyAt: now}
 	m.encodings[key] = e
 	m.mu.Unlock()

@@ -366,3 +366,56 @@ func TestParse(t *testing.T) {
 		t.Errorf("overlaps: %v", both)
 	}
 }
+
+func TestLongLogLinesDoNotHideLaterBreaks(t *testing.T) {
+	t.Parallel()
+	log := "[silencedetect] silence_start: 10\n" +
+		strings.Repeat("x", 160<<10) + "[silencedetect] silence_end: 15\n" +
+		"[silencedetect] silence_end: 20\r\n" +
+		"[blackdetect] black_start:17 black_end:21\n" +
+		"last diagnostic\n  \n"
+	black, silent, last := parse(strings.NewReader(log), time.Minute)
+	if !slices.Equal(overlaps(black, silent), []span{{17 * time.Second, 20 * time.Second}}) || last != "last diagnostic" {
+		t.Errorf("black %v, silent %v, last %q", black, silent, last)
+	}
+}
+
+func TestBadTimestampsCannotExtendARecording(t *testing.T) {
+	t.Parallel()
+	log := "[silencedetect] silence_start: NaN\n[silencedetect] silence_end: 10\n" +
+		"[blackdetect] black_start:1e90 black_end:7\n" +
+		"[silencedetect] silence_start: 58\n[silencedetect] silence_end: 64\n" +
+		"[blackdetect] black_start:59 black_end:62"
+	black, silent, _ := parse(strings.NewReader(log), time.Minute)
+	if !slices.Equal(black, []span{{59 * time.Second, time.Minute}}) || !slices.Equal(silent, []span{{58 * time.Second, time.Minute}}) {
+		t.Errorf("black %v, silent %v", black, silent)
+	}
+}
+
+func BenchmarkCommercials(b *testing.B) {
+	var log strings.Builder
+	const count = 1000
+	for i := range count {
+		at := i * 10
+		fmt.Fprintf(&log, "[Parsed_silencedetect_0 @ 0x1] silence_start: %d.25\n", at)
+		fmt.Fprintf(&log, "[Parsed_blackdetect_1 @ 0x2] black_start:%d.5 black_end:%d.9 black_duration:0.4\n", at, at)
+		fmt.Fprintf(&log, "[Parsed_silencedetect_0 @ 0x1] silence_end: %d.75 | silence_duration: 0.5\n", at)
+	}
+	input := log.String()
+	const length = count * 10 * time.Second
+	black, silent, _ := parse(strings.NewReader(input), length)
+	moments := overlaps(black, silent)
+	if len(moments) != count {
+		b.Fatal(len(moments))
+	}
+	b.Run("parse", func(b *testing.B) {
+		for b.Loop() {
+			parse(strings.NewReader(input), length)
+		}
+	})
+	b.Run("breaks", func(b *testing.B) {
+		for b.Loop() {
+			breaks(moments)
+		}
+	})
+}

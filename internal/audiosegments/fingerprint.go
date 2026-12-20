@@ -18,6 +18,7 @@ const (
 	sampleRate = 8000
 	window     = 2048
 	hop        = 512
+	frameTime  = hop * time.Second / sampleRate
 )
 
 // bandEdges are the frequencies bounding the bands whose energies make a
@@ -56,19 +57,22 @@ func (f Fingerprint) at(i int) time.Duration {
 	return f.Start + (time.Duration(i*hop+hop/2+window/2)*time.Second)/sampleRate
 }
 
-// fingerprint reads 16-bit little-endian mono samples at sampleRate, as
-// FFmpeg decodes them for s16le, and fingerprints them.
-func fingerprint(samples io.Reader, start time.Duration) (Fingerprint, error) {
-	in := bufio.NewReaderSize(samples, 64<<10)
-	f := Fingerprint{Start: start}
+var windowShape = func() [window]float64 {
 	var shape [window]float64
 	for i := range shape {
 		shape[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/window)
 	}
+	return shape
+}()
+
+// fingerprint reads 16-bit little-endian mono samples at sampleRate, as
+// FFmpeg decodes them for s16le, and fingerprints them.
+func fingerprint(samples io.Reader, start time.Duration) (Fingerprint, error) {
+	in := bufio.NewReaderSize(samples, 16<<10)
+	f := Fingerprint{Start: start}
 	var (
 		buffer   [window]float64
 		spectrum [window]complex128
-		raw      [2]byte
 		previous [33]float64
 		filled   int
 		first    = true
@@ -76,19 +80,23 @@ func fingerprint(samples io.Reader, start time.Duration) (Fingerprint, error) {
 	for {
 		// The window moves by hop samples, after its first fill.
 		for filled < window {
-			if _, err := io.ReadFull(in, raw[:]); err != nil {
+			raw, err := in.Peek(2 * hop)
+			if err != nil {
 				if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 					return f, nil
 				}
 				return f, err
 			}
-			buffer[filled] = float64(int16(binary.LittleEndian.Uint16(raw[:])))
-			filled++
+			for i := range hop {
+				buffer[filled+i] = float64(int16(binary.LittleEndian.Uint16(raw[2*i:])))
+			}
+			_, _ = in.Discard(len(raw))
+			filled += hop
 		}
 		power := 0.0
 		for i, sample := range buffer {
 			power += sample * sample
-			spectrum[i] = complex(sample*shape[i], 0)
+			spectrum[i] = complex(sample*windowShape[i], 0)
 		}
 		transform(spectrum[:])
 		var energies [33]float64

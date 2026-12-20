@@ -37,15 +37,19 @@ func (s *Service) LocalSongs(ctx context.Context, user accounts.User, keep func(
 	if err != nil {
 		return nil, err
 	}
-	var records, named []record
+	count := 0
+	for _, tracks := range found {
+		count += len(tracks)
+	}
+	records := make([]record, 0, count)
+	var named []record
 	for _, id := range folders {
 		entry, _ := v.addon(id)
-		var list []record
+		start := len(records)
 		for _, t := range found[id] {
-			list = append(list, musicRecord(entry, trackEntry(t, 0, entry.content()), nil))
+			records = append(records, musicRecord(entry, trackEntry(t, 0, entry.content()), nil))
 		}
-		records = append(records, list...)
-		named = append(named, stubs(entry, list)...)
+		named = append(named, stubs(entry, records[start:])...)
 	}
 	if len(records) == 0 {
 		return nil, nil
@@ -116,12 +120,11 @@ func (s *Service) addonSongs(ctx context.Context, user accounts.User, term strin
 	}
 	var records, named []record
 	var failed error
-	asked := 0
+	answered := false
 	for _, entry := range v.addons {
 		if s.localMusic(entry) || !entry.addon.HasMusic() || !entry.addon.Music.Has("search") || entry.content() != eclipse.ContentMusic {
 			continue
 		}
-		asked++
 		results, err := s.pacedMusicSearch(ctx, entry, term)
 		var list []record
 		if err == nil {
@@ -134,10 +137,11 @@ func (s *Service) addonSongs(ctx context.Context, user accounts.User, term strin
 			failed = cmpOr(failed, err)
 			continue
 		}
+		answered = true
 		records = append(records, list...)
 		named = append(named, stubs(entry, list)...)
 	}
-	if failed != nil && len(records) == 0 && asked > 0 {
+	if !answered {
 		return nil, failed
 	}
 	if len(records) == 0 {

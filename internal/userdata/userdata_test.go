@@ -2,6 +2,7 @@ package userdata
 
 import (
 	"maps"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -10,7 +11,7 @@ import (
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
 )
 
-func setup(t *testing.T) (*Store, accounts.ID, accounts.ID) {
+func setup(t testing.TB) (*Store, accounts.ID, accounts.ID) {
 	t.Helper()
 	pool := migrated.New(t)
 	users, err := accounts.Open(t.Context(), pool)
@@ -153,6 +154,41 @@ func TestConcurrentChangesAreNotLost(t *testing.T) {
 	wg.Wait()
 	if stored, _ := store.Get(t.Context(), alice, []accounts.ID{{1}}); stored[accounts.ID{1}].PlayCount != 8 {
 		t.Errorf("play count: %d", stored[accounts.ID{1}].PlayCount)
+	}
+}
+
+// Two apps may send the same history newest or oldest first. Both
+// changes must complete and each caller must still see its own order.
+func TestConcurrentHistoriesInOppositeOrders(t *testing.T) {
+	t.Parallel()
+	store, user, _ := setup(t)
+	items, _ := marks(1600)
+	reversed := slices.Clone(items)
+	slices.Reverse(reversed)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for _, batch := range [][]Item{items, reversed} {
+		wg.Go(func() {
+			<-start
+			got, err := store.ChangeEach(t.Context(), user, batch, func(item Item, d *Data) {
+				d.PlayCount++
+				d.Runtime = time.Duration(item.ID[1]) * time.Second
+			})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if len(got) != len(batch) || got[0].Runtime != time.Duration(batch[0].ID[1])*time.Second {
+				t.Error("history out of order")
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	ids := []accounts.ID{items[0].ID, items[len(items)-1].ID}
+	stored, err := store.Get(t.Context(), user, ids)
+	if err != nil || stored[ids[0]].PlayCount != 2 || stored[ids[1]].PlayCount != 2 {
+		t.Errorf("play counts at both ends: %v, %v", stored, err)
 	}
 }
 

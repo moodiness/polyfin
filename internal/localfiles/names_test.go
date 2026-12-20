@@ -124,6 +124,8 @@ func TestEpisodeNamesAreRead(t *testing.T) {
 		{"The Prairie Ranger/Show S01E01E02.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 1, 1, 2, true},
 		{"The Prairie Ranger/Show S01E05-06 Title.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 1, 5, 6, true},
 		{"The Prairie Ranger/Show 3x04.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 3, 4, 4, true},
+		{"The_Prairie_Ranger_S03E04_1080p.mkv", "The Prairie Ranger", 0, "", "The_Prairie_Ranger_S03E04_1080p.mkv", 3, 4, 4, true},
+		{"The Prairie Ranger/Season_03/E04_Pilot.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 3, 4, 4, true},
 		// A number after the episode is not another episode.
 		{"The Prairie Ranger/Show - S01E01 - 1949 Pilot 1080p.mkv", "The Prairie Ranger", 0, "", "The Prairie Ranger", 1, 1, 1, true},
 		{"The Prairie Ranger {imdb-tt0040000}/Season 02/Episode 7.mkv", "The Prairie Ranger", 0, "tt0040000", "The Prairie Ranger {imdb-tt0040000}", 2, 7, 7, true},

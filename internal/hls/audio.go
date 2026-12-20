@@ -176,9 +176,6 @@ type audioEncoding struct {
 	// ticks, as Windows's, reads the same for requests close together,
 	// and one set back reads earlier for later ones.
 	asked atomic.Int64
-	// left gives back the encoding's place among the audio conversions,
-	// once (see Manager.audioFile).
-	left sync.Once
 
 	mu      sync.Mutex
 	job     *audioJob
@@ -186,11 +183,6 @@ type audioEncoding struct {
 	// pruned is the first segment not removed for being far behind the
 	// player.
 	pruned int
-}
-
-// leave gives back the encoding's place among the audio conversions.
-func (e *audioEncoding) leave() {
-	e.left.Do(func() { e.m.audioPool.give(e.key.User) })
 }
 
 // audioJob is one run of FFmpeg, from segment start onwards.
@@ -213,6 +205,9 @@ func (m *Manager) AudioInit(ctx context.Context, key AudioKey, open AudioOpener)
 // AudioSegment opens segment n of an audio encoding, starting or moving
 // FFmpeg to it when needed.
 func (m *Manager) AudioSegment(ctx context.Context, key AudioKey, open AudioOpener, n int) (*os.File, error) {
+	if n < 0 {
+		return nil, ErrNotFound
+	}
 	return m.audioFile(ctx, key, open, n)
 }
 
@@ -227,27 +222,21 @@ func (m *Manager) audioFile(ctx context.Context, key AudioKey, open AudioOpener,
 	}
 	e := m.audios[key]
 	if e == nil {
-		// The encoding takes a place among the audio conversions: the
-		// user's least recently asked one gives way to it, past their
-		// encodings or their share.
-		var gone []*audioEncoding
-		for len(m.userAudios(key.User)) >= audioEncodingsPerUser || !m.audioPool.take(key.User) {
-			oldest := m.oldestAudio(key.User)
+		// Each entry owns one pool slot. Transfer the oldest one's slot
+		// directly, so another conversion cannot take it in between.
+		count, oldest := m.userAudios(key.User)
+		if count >= audioEncodingsPerUser || !m.audioPool.take(key.User) {
 			if oldest == nil {
 				m.mu.Unlock()
 				return nil, ErrBusy
 			}
 			delete(m.audios, oldest.key)
-			oldest.leave()
-			gone = append(gone, oldest)
+			go oldest.stop()
 		}
 		e = &audioEncoding{m: m, key: key, opened: make(chan struct{})}
 		e.touch()
 		m.audios[key] = e
 		m.mu.Unlock()
-		for _, old := range gone {
-			go old.stop()
-		}
 		e.open(ctx, open)
 	} else {
 		m.mu.Unlock()
@@ -258,12 +247,6 @@ func (m *Manager) audioFile(ctx context.Context, key AudioKey, open AudioOpener,
 		return nil, ctx.Err()
 	}
 	if e.err != nil {
-		m.mu.Lock()
-		if m.audios[key] == e {
-			delete(m.audios, key)
-			e.leave()
-		}
-		m.mu.Unlock()
 		return nil, e.err
 	}
 	if n >= e.plan.Len() {
@@ -272,32 +255,34 @@ func (m *Manager) audioFile(ctx context.Context, key AudioKey, open AudioOpener,
 	return e.await(ctx, n)
 }
 
-// userAudios are user's audio encodings. The caller holds m.mu, and takes
-// no encoding's lock under it.
-func (m *Manager) userAudios(user string) []*audioEncoding {
-	var mine []*audioEncoding
+// userAudios counts user's encodings and finds the least recently asked
+// one. The caller holds m.mu, and takes no encoding's lock under it.
+func (m *Manager) userAudios(user string) (count int, oldest *audioEncoding) {
 	for key, e := range m.audios {
-		if key.User == user {
-			mine = append(mine, e)
+		if key.User != user {
+			continue
 		}
-	}
-	return mine
-}
-
-// oldestAudio is user's audio encoding asked for least recently, nil for
-// none. The caller holds m.mu.
-func (m *Manager) oldestAudio(user string) *audioEncoding {
-	var oldest *audioEncoding
-	for _, e := range m.userAudios(user) {
+		count++
 		if oldest == nil || e.asked.Load() < oldest.asked.Load() {
 			oldest = e
 		}
 	}
-	return oldest
+	return count, oldest
 }
 
 func (e *audioEncoding) open(ctx context.Context, open AudioOpener) {
-	defer close(e.opened)
+	// Return a failed input's place even if all waiters canceled.
+	defer func() {
+		if e.err != nil {
+			e.m.mu.Lock()
+			if e.m.audios[e.key] == e {
+				delete(e.m.audios, e.key)
+				e.m.audioPool.give(e.key.User)
+			}
+			e.m.mu.Unlock()
+		}
+		close(e.opened)
+	}()
 	audio, plan, free, err := open(context.WithoutCancel(ctx))
 	if err != nil {
 		e.err = err
@@ -341,32 +326,32 @@ func (e *audioEncoding) await(ctx context.Context, n int) (*os.File, error) {
 			e.mu.Unlock()
 			return nil, ErrStopped
 		}
-		for ; e.pruned < n-audioKeptBehind; e.pruned++ {
-			_ = os.Remove(e.path(e.pruned))
-		}
 		j := e.job
-		ready := exists(e.path(n))
-		if n < 0 {
-			ready = ready && j != nil && exists(e.path(j.start))
-		}
-		if ready {
-			e.mu.Unlock()
-			return os.Open(e.path(n))
+		done := j != nil && jobDone(j)
+		if n >= 0 || j != nil && (j.start < e.pruned || exists(e.path(j.start))) {
+			file, err := os.Open(e.path(n))
+			if err == nil {
+				e.prune(n)
+			}
+			if !errors.Is(err, os.ErrNotExist) {
+				e.mu.Unlock()
+				return file, err
+			}
 		}
 		target := max(n, 0)
 		switch {
 		case j == nil:
 			e.start(target)
-		case jobDone(j) && j.err != nil && j.start == target:
+		case done && j.err != nil && (j.start == target || n < 0):
 			// Reported once: the next request tries again.
 			e.job = nil
 			e.mu.Unlock()
 			return nil, j.err
-		case jobDone(j) && n >= j.start:
+		case done && j.err == nil && (n < 0 || n >= max(j.start, e.pruned)):
 			// FFmpeg reached the end before this segment.
 			e.mu.Unlock()
 			return nil, ErrNotFound
-		case n >= 0 && (n < j.start || n > e.made(j)+audioReach) || jobDone(j):
+		case done || n >= 0 && (n < max(j.start, e.pruned) || n > e.made(j)+audioReach):
 			e.start(target)
 		}
 		e.mu.Unlock()
@@ -375,6 +360,29 @@ func (e *audioEncoding) await(ctx context.Context, n int) (*os.File, error) {
 			return nil, ctx.Err()
 		case <-ticker.C:
 		}
+	}
+}
+
+// prune follows a segment the player actually received. A seek past the
+// end of a job must not mark unwritten segments as made. For a long seek
+// remove only files that exist, skipping the gap between the two runs.
+func (e *audioEncoding) prune(n int) {
+	until := n - audioKeptBehind
+	if until-e.pruned > audioKeptAhead {
+		entries, err := os.ReadDir(e.dir)
+		if err != nil {
+			return
+		}
+		for _, entry := range entries {
+			if i, ok := segmentNumber(entry.Name()); ok && i < until {
+				_ = os.Remove(e.path(i))
+			}
+		}
+		e.pruned = until
+		return
+	}
+	for ; e.pruned < until; e.pruned++ {
+		_ = os.Remove(e.path(e.pruned))
 	}
 }
 
@@ -389,7 +397,7 @@ func jobDone(j *audioJob) bool {
 
 // made is the last segment the job made. The caller holds e.mu.
 func (e *audioEncoding) made(j *audioJob) int {
-	n := j.start - 1
+	n := max(j.start, e.pruned) - 1
 	for n+1 < e.plan.Len() && exists(e.path(n+1)) {
 		n++
 	}
@@ -399,6 +407,7 @@ func (e *audioEncoding) made(j *audioJob) int {
 // start replaces the running job with one starting at segment n, after
 // removing the segments it would write again. The caller holds e.mu.
 func (e *audioEncoding) start(n int) {
+	e.pruned = min(e.pruned, n)
 	if e.job != nil {
 		e.job.cancel()
 		<-e.job.done
@@ -465,10 +474,8 @@ func (e *audioEncoding) idle() bool {
 	return time.Since(time.Unix(0, e.used.Load())) > idleTimeout
 }
 
-// stop ends the encoding, gives back its place among the audio
-// conversions and removes its segments.
+// stop ends the encoding and removes its segments.
 func (e *audioEncoding) stop() {
-	e.leave()
 	<-e.opened
 	e.mu.Lock()
 	if e.stopped {
@@ -499,6 +506,7 @@ func (m *Manager) stopAudios(match func(AudioKey, *audioEncoding) bool) {
 		if match(key, e) {
 			stopping = append(stopping, e)
 			delete(m.audios, key)
+			m.audioPool.give(key.User)
 		}
 	}
 	m.mu.Unlock()

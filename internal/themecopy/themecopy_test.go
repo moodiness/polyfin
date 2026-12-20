@@ -14,6 +14,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // cdn is a fake CDN serving a theme: a stylesheet importing another, which
@@ -321,16 +322,19 @@ func TestOnlyACopysFilesAreOpened(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Remove(outside) })
-	if err := os.Symlink(outside, filepath.Join(dir, id, "002-link.css")); err != nil {
-		t.Fatal(err)
-	}
 	file, err := OpenFile(dir, id+"/001-theme.css")
 	if err != nil {
 		t.Fatal(err)
 	}
 	file.Close()
+	t.Run("link", func(t *testing.T) {
+		testfs.Symlink(t, outside, filepath.Join(dir, id, "002-link.css"))
+		if file, err := OpenFile(dir, id+"/002-link.css"); err == nil {
+			file.Close()
+			t.Error("opened a link outside the folder")
+		}
+	})
 	for _, rest := range []string{
-		id + "/002-link.css",
 		id + "/../" + filepath.Base(outside),
 		"../" + filepath.Base(dir) + "-secret.css",
 		id + "/001-theme.html",

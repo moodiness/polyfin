@@ -9,6 +9,7 @@ import {
   fetchStatus,
   queryClient,
   queryKeys,
+  setSession,
   type Status,
 } from '@/api'
 import { errorMessage } from '@/format'
@@ -86,7 +87,7 @@ export default function InviteRoute() {
         window.location.assign('/web/')
         return
       }
-      queryClient.setQueryData(queryKeys.session, joined.user)
+      setSession(joined.user)
       void navigate('/', { replace: true })
     },
   })

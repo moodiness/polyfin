@@ -1,6 +1,11 @@
 package playback
 
-import "strings"
+import (
+	"iter"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
 
 // SubtitleTags is what a subtitle file's name tells past its video's: its
 // language as written ("fr", "fre", "French"), its title (the words that
@@ -55,4 +60,54 @@ func SubtitleNamed(video, name string) (rest string, ok bool) {
 		return "", false
 	}
 	return rest, true
+}
+
+// VideoStem names a video among those of a folder as SubtitleNamed
+// compares names, in any letter case: its name without its extension,
+// folded (see foldRune), and how long that name was before.
+type VideoStem struct {
+	Folded string
+	length int
+}
+
+// foldRune returns the first, in Unicode's order, of the letters r is
+// equal to in any letter case, so that two names strings.EqualFold tells
+// equal are written the same once each of their letters went through it.
+func foldRune(r rune) rune {
+	if r < utf8.RuneSelf {
+		if 'a' <= r && r <= 'z' {
+			r -= 'a' - 'A'
+		}
+		return r
+	}
+	first := r
+	for other := unicode.SimpleFold(r); other != r; other = unicode.SimpleFold(other) {
+		first = min(first, other)
+	}
+	return first
+}
+
+// FoldVideoStem makes a key for a video's name without its extension.
+func FoldVideoStem(name string) VideoStem {
+	return VideoStem{strings.Map(foldRune, name), len(name)}
+}
+
+// SubtitlePrefixes yields the possible video names of a subtitle file
+// without its extension, shortest first, with the remaining tags. A
+// letter may change length when folded, so track the dots in both names.
+func SubtitlePrefixes(name string) iter.Seq2[VideoStem, string] {
+	return func(yield func(VideoStem, string) bool) {
+		folded := strings.Map(foldRune, name)
+		for i, j := 0, 0; ; i, j = i+1, j+1 {
+			dot := strings.IndexByte(name[i:], '.')
+			if dot < 0 {
+				yield(VideoStem{folded, len(name)}, "")
+				return
+			}
+			i, j = i+dot, j+strings.IndexByte(folded[j:], '.')
+			if !yield(VideoStem{folded[:j], i}, name[i:]) {
+				return
+			}
+		}
+	}
 }

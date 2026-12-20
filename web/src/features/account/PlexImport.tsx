@@ -1,6 +1,6 @@
 import { ArrowSquareInIcon, ArrowSquareOutIcon, SignInIcon } from '@phosphor-icons/react'
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   ApiError,
   choosePlexProfile,
@@ -13,6 +13,7 @@ import {
   type PlexSignIn,
   type PlexSignInFor,
 } from '@/api'
+import { useLinkSignIn } from '@/features/imports/signIn'
 import { allExtras, ExtrasChoice } from '@/features/users/ImportExtras'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
@@ -37,53 +38,32 @@ const signInPollMs = 2000
  * drops it, signing it out.
  */
 export function usePlexSignIn(of: PlexSignInFor, onAccount: (account: PlexAccount) => void) {
-  const [link, setLink] = useState<PlexSignIn | null>(null)
-  const [failure, setFailure] = useState<unknown>(null)
-  const begin = useMutation({
-    mutationFn: () => startPlexSignIn(of),
-    onMutate: () => setFailure(null),
-    onSuccess: setLink,
-  })
-  const poll = useEffectEvent(() => pollPlexSignIn(of))
-  const received = useEffectEvent((read: PlexAccount) => {
-    setLink(null)
-    onAccount(read)
-  })
+  const approval = useLinkSignIn(
+    (signal) => startPlexSignIn(of, signal),
+    (signal) => pollPlexSignIn(of, signal),
+    onAccount,
+    signInPollMs,
+  )
+  const drop = useMutation({ mutationFn: () => dropPlexSignIn(of) })
 
-  useEffect(() => {
-    if (link === null) return
-    let stopped = false
-    let timer = 0
-    const next = () => {
-      timer = window.setTimeout(() => void once(), signInPollMs)
-    }
-    const once = async () => {
-      try {
-        const polled = await poll()
-        if (stopped) return
-        if ('pending' in polled) next()
-        else received(polled)
-      } catch (error) {
-        if (stopped) return
-        setLink(null)
-        setFailure(error)
-      }
-    }
-    next()
-    return () => {
-      stopped = true
-      window.clearTimeout(timer)
-    }
-  }, [link])
+  function begin() {
+    drop.reset()
+    approval.begin()
+  }
 
-  const cancel = useMutation({
-    mutationFn: () => dropPlexSignIn(of),
-    onSettled: () => {
-      setLink(null)
-      setFailure(null)
-    },
-  })
-  return { link, failure, begin, cancel }
+  function cancel(onDropped: () => void) {
+    approval.clear()
+    drop.mutate(undefined, { onSuccess: onDropped })
+  }
+
+  return {
+    link: approval.link,
+    failure: drop.error ?? approval.failure,
+    begin,
+    starting: approval.starting,
+    cancel,
+    cancelling: drop.isPending,
+  }
 }
 
 /** Where the user signs in to Plex, in a new tab, while the page waits for it. */
@@ -143,7 +123,7 @@ export function PlexImportForm({
     setServer((read.servers.find((s) => s.preselected) ?? read.servers[0])?.id ?? '')
   }
 
-  const { link, failure, begin: signIn, cancel } = usePlexSignIn('own', show)
+  const { link, failure, begin, starting, cancel, cancelling } = usePlexSignIn('own', show)
   const switchProfile = useMutation({
     mutationFn: () => choosePlexProfile(profile, pin),
     onSuccess: show,
@@ -161,15 +141,15 @@ export function PlexImportForm({
   })
 
   const chosen = account?.profiles.find((p) => p.id === profile)
+  const busy = switchProfile.isPending || start.isPending || cancelling
   const profileChanged = account !== null && profile !== account.profile
   // A member's server on a local network is refused as their addons are; the words are the server's.
   const serverError =
     start.error instanceof ApiError && start.error.code === 'private_network'
       ? text.privateNetwork
       : undefined
-  const error = signIn.isError
-    ? errorMessage(t, signIn.error)
-    : failure !== null
+  const error =
+    failure !== null
       ? errorMessage(t, failure)
       : switchProfile.isError
         ? errorMessage(t, switchProfile.error)
@@ -179,7 +159,7 @@ export function PlexImportForm({
 
   return (
     <>
-      <div className="flex max-w-[38rem] flex-col gap-4 px-5 max-md:px-4">
+      <div inert={busy} className="flex max-w-[38rem] flex-col gap-4 px-5 max-md:px-4">
         {header}
         {account === null && link === null && <p className="text-small text-ink-3">{text.help}</p>}
         {link !== null && <PlexSignInWaiting link={link} />}
@@ -198,6 +178,7 @@ export function PlexImportForm({
                   }))}
                   onValue={(value) => {
                     switchProfile.reset()
+                    start.reset()
                     setPin('')
                     setProfile(value)
                   }}
@@ -260,23 +241,22 @@ export function PlexImportForm({
         )}
       </div>
       <PanelFooter>
-        {account === null && link === null ? (
+        {account === null && link === null && !cancelling ? (
           // One section of My account among others: not the page's primary action.
-          <Button
-            icon={SignInIcon}
-            loading={signIn.isPending}
-            onClick={() => {
-              setAccount(null)
-              signIn.mutate()
-            }}
-          >
-            {signIn.isPending ? text.signingIn : text.signIn}
+          <Button icon={SignInIcon} loading={starting} onClick={begin}>
+            {starting ? text.signingIn : text.signIn}
           </Button>
         ) : (
           <>
             <Button
-              loading={cancel.isPending}
-              onClick={() => cancel.mutate(undefined, { onSettled: () => setAccount(null) })}
+              loading={cancelling}
+              disabled={start.isPending || switchProfile.isPending}
+              onClick={() => {
+                switchProfile.reset()
+                start.reset()
+                setPin('')
+                cancel(() => setAccount(null))
+              }}
             >
               {text.cancel}
             </Button>
@@ -285,7 +265,7 @@ export function PlexImportForm({
                 variant="primary"
                 icon={ArrowSquareInIcon}
                 loading={start.isPending}
-                disabled={profileChanged || server === ''}
+                disabled={busy || profileChanged || server === ''}
                 onClick={() => start.mutate()}
               >
                 {start.isPending ? t.account.serverImport.starting : t.account.serverImport.start}

@@ -486,19 +486,7 @@ func (s *Service) replace(ctx context.Context, dir string, id accounts.ID) {
 	if err != nil {
 		s.logger.Warn("A converted recording could not be marked converted", "error", err)
 	}
-	for _, query := range []string{
-		"DELETE FROM media_analyses WHERE version_id = $1",
-		"DELETE FROM media_keyframes WHERE version_id = $1",
-		"DELETE FROM media_subtitle_index WHERE version_id = $1",
-	} {
-		if _, err := s.db.Exec(ctx, query, id); err != nil {
-			s.logger.Warn("What was learned of a converted recording could not be forgotten", "error", err)
-		}
-	}
-	if _, err := s.db.Exec(ctx, "DELETE FROM seek_lookbacks WHERE kind = 'version' AND name = $1", id.String()); err != nil {
-		s.logger.Warn("The seek lookback of a converted recording could not be removed", "error", err)
-	}
-	s.recorder.ForgetFile(id)
+	s.forgetFile(ctx, id)
 	s.logger.Info("A recording was converted to HEVC", "recording", id.String(), "size", converted, "original", original)
 }
 
@@ -520,7 +508,7 @@ func (s *Service) removeLeftovers(ctx context.Context, dir string) {
 	}
 	for _, path := range copies {
 		id, err := accounts.ParseID(strings.TrimSuffix(filepath.Base(path), ".hevc.mkv"))
-		if err == nil && slices.Contains(pending, id) {
+		if err != nil || path != copyPath(dir, id) || slices.Contains(pending, id) {
 			continue
 		}
 		if err := os.Remove(path); err != nil {

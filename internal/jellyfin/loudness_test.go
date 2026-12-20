@@ -18,26 +18,14 @@ import (
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/localfiles"
 	"github.com/moodiness/polyfin/internal/loudness"
-	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
 // countedFFmpeg is an FFmpeg that runs ffmpeg and counts its runs.
 func countedFFmpeg(t *testing.T, ffmpeg string) (string, func() int) {
 	t.Helper()
-	dir := t.TempDir()
-	runs := filepath.Join(dir, "runs")
-	script := filepath.Join(dir, "ffmpeg")
-	if err := process.WriteExecutable(script, strings.NewReader("#!/bin/sh\necho run >> '"+runs+"'\nexec '"+ffmpeg+"' \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return script, func() int {
-		data, err := os.ReadFile(runs)
-		if err != nil {
-			return 0
-		}
-		return strings.Count(string(data), "run")
-	}
+	f := mediaTool(t, ffmpeg)
+	return f.path, f.runs
 }
 
 // gainsOf lists the gains of a listing's items by name, none for those

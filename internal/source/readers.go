@@ -26,6 +26,7 @@ type Reader struct {
 	// for, -1 for none, and from and last the blocks a run of sequential
 	// reads started at and last read.
 	closed     bool
+	done       chan struct{}
 	waiting    int64
 	from, last int64
 }
@@ -53,7 +54,12 @@ type Bound struct {
 
 // NewBound returns a bound at end, the first byte past it.
 func NewBound(end int64) *Bound {
-	return &Bound{blocks: (max(end, 0) + blockSize - 1) / blockSize, lifted: make(chan struct{})}
+	return &Bound{blocks: blocksThrough(end), lifted: make(chan struct{})}
+}
+
+// blocksThrough counts the blocks before end, including a partial one.
+func blocksThrough(end int64) int64 {
+	return (min(max(end, 0), maxSize) + blockSize - 1) / blockSize
 }
 
 // Lift lets the readers within b read on, as any other. It may be called
@@ -104,6 +110,9 @@ func (r *Reader) Close() {
 		return
 	}
 	r.closed = true
+	if r.done != nil {
+		close(r.done)
+	}
 	s.readers = slices.DeleteFunc(s.readers, func(other *Reader) bool { return other == r })
 	if r.streaming {
 		s.attached--
@@ -111,6 +120,15 @@ func (r *Reader) Close() {
 	if s.window.owner == r {
 		s.window = window{}
 	}
+}
+
+// doneLocked is closed when the reader closes. Only a reader that waits
+// needs the channel. The source's lock is held and the reader open.
+func (r *Reader) doneLocked() <-chan struct{} {
+	if r.done == nil {
+		r.done = make(chan struct{})
+	}
+	return r.done
 }
 
 // Size returns the size of the source, reaching it if needed: where its
@@ -131,15 +149,18 @@ func (r *Reader) Size(ctx context.Context) (int64, error) {
 // at most until ctx is done, and for those past its bound, until it is
 // lifted (see Bound).
 func (r *Reader) ReadAt(ctx context.Context, p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, fs.ErrInvalid
+	}
 	s := r.s
 	n := 0
 	for refetched := false; n < len(p); {
 		position := off + int64(n)
-		if size, known := s.extent(); known && position >= size {
+		if size, known := s.extent(); position >= maxSize || known && position >= size {
 			return n, io.EOF
 		}
 		block := position / blockSize
-		if err := r.within(ctx, block); err != nil {
+		if err := r.within(ctx, position); err != nil {
 			return n, err
 		}
 		if err := s.wait(ctx, r, block); err != nil {
@@ -149,7 +170,11 @@ func (r *Reader) ReadAt(ctx context.Context, p []byte, off int64) (int, error) {
 		if size, known := s.extent(); known {
 			end = min(end, size)
 		}
-		part := p[n:min(len(p), n+int(end-position))]
+		// The wait may have discovered the end inside this very block.
+		if position >= end {
+			return n, io.EOF
+		}
+		part := p[n:][:min(int64(len(p)-n), end-position)]
 		index := block / s.cache.chunkBlocks
 		read, err := s.readChunk(index, part, position-index*s.cache.chunkBlocks*blockSize)
 		if errors.Is(err, fs.ErrNotExist) && !refetched {
@@ -171,23 +196,38 @@ func (r *Reader) ReadAt(ctx context.Context, p []byte, off int64) (int, error) {
 	return n, nil
 }
 
-// within waits, for a block past the reader's bound that the cache does
-// not hold, until the bound is lifted, the cache holds it, or ctx is done.
-func (r *Reader) within(ctx context.Context, block int64) error {
+// within waits for a position past the bound until its block is cached,
+// the bound is lifted, the source ends or the read stops.
+func (r *Reader) within(ctx context.Context, position int64) error {
+	block := position / blockSize
 	if !r.bound.holding() || block < r.bound.blocks {
 		return nil
 	}
 	s := r.s
 	for {
 		s.mu.Lock()
-		if !s.missing(block) {
+		if r.closed {
+			s.mu.Unlock()
+			return fs.ErrClosed
+		}
+		if end := s.extentLocked(); end >= 0 && position >= end {
+			s.mu.Unlock()
+			return io.EOF
+		}
+		if s.has(block) {
 			s.mu.Unlock()
 			return nil
 		}
-		progress := s.progress
+		if err := s.waitErrorLocked(ctx); err != nil {
+			s.mu.Unlock()
+			return err
+		}
+		progress, closed := s.progressLocked(), r.doneLocked()
 		s.mu.Unlock()
 		select {
 		case <-progress:
+		case <-closed:
+			return fs.ErrClosed
 		case <-r.bound.lifted:
 			return nil
 		case <-ctx.Done():
@@ -242,12 +282,7 @@ func (s *Source) missingAhead() bool {
 	if s.window.owner == nil || !s.readsAhead() {
 		return false
 	}
-	for block := s.window.cursor; block < s.window.horizon && !s.pastEnd(block); block++ {
-		if !s.has(block) {
-			return true
-		}
-	}
-	return false
+	return s.firstMissing(s.window.cursor, s.window.horizon) < s.window.horizon
 }
 
 // Span is a range of a source's bytes, from Off to End, excluded.
@@ -268,8 +303,8 @@ type warmSpans struct {
 func (s *Source) Warm(ctx context.Context, spans ...Span) error {
 	warm := &warmSpans{}
 	for _, span := range spans {
-		if span.End > span.Off && span.Off >= 0 {
-			warm.spans = append(warm.spans, [2]int64{span.Off / blockSize, (span.End + blockSize - 1) / blockSize})
+		if span.End > span.Off && span.Off >= 0 && span.Off < maxSize {
+			warm.spans = append(warm.spans, [2]int64{span.Off / blockSize, blocksThrough(span.End)})
 		}
 	}
 	if len(warm.spans) == 0 {
@@ -283,8 +318,7 @@ func (s *Source) Warm(ctx context.Context, spans ...Span) error {
 		s.mu.Unlock()
 	}()
 	for {
-		if s.coolingLocked() {
-			err := s.failure
+		if err := s.waitErrorLocked(ctx); err != nil {
 			s.mu.Unlock()
 			return err
 		}
@@ -293,7 +327,7 @@ func (s *Source) Warm(ctx context.Context, spans ...Span) error {
 			return nil
 		}
 		s.kick()
-		progress := s.progress
+		progress := s.progressLocked()
 		s.mu.Unlock()
 		select {
 		case <-progress:
@@ -308,10 +342,8 @@ func (s *Source) Warm(ctx context.Context, spans ...Span) error {
 // The source's lock is held.
 func (s *Source) warmMissing(warm *warmSpans) bool {
 	for _, span := range warm.spans {
-		for block := span[0]; block < span[1]; block++ {
-			if s.missing(block) {
-				return true
-			}
+		if s.firstMissing(span[0], span[1]) < span[1] {
+			return true
 		}
 	}
 	return false

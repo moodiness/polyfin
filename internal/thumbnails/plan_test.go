@@ -76,6 +76,50 @@ func TestShownCoversEveryThumbnail(t *testing.T) {
 	}
 }
 
+func TestThumbnailOrderWithChaptersAndRepeatedTimes(t *testing.T) {
+	t.Parallel()
+	// Chapters follow the regular thumbnails and can send the search back
+	// to the start, even when the first target is well into the video.
+	times := secondsOf(0, 8, 16, 24, 32, 40)
+	targets := secondsOf(16, 24, 32, 40, 4, 9, 16)
+	if got, want := chooseKeyframes(times, targets), []int{0, 4, 2, 1, 5, 3}; !slices.Equal(got, want) {
+		t.Errorf("chosen %v, want %v", got, want)
+	}
+	// As in a stable sort, an exact hit uses the first of equal times,
+	// and a time after them looks back at the last.
+	read := secondsOf(8, 0, 8, 16)
+	for _, tc := range []struct {
+		asked []time.Duration
+		want  []int
+	}{
+		{secondsOf(0, 4, 8, 8, 12, 16, 20), []int{1, 1, 0, 0, 2, 3, 3}},
+		{secondsOf(20, 12, 8, 4, 0), []int{3, 2, 0, 1, 1}},
+	} {
+		if got := shown(read, tc.asked); !slices.Equal(got, tc.want) {
+			t.Errorf("shown %v, want %v", got, tc.want)
+		}
+	}
+}
+
+func BenchmarkThumbnailPlan(b *testing.B) {
+	keyframes := thumbnailTimes(2*time.Hour, 2*time.Second)
+	targets := thumbnailTimes(2*time.Hour, 5*time.Second)
+	var read []time.Duration
+	for _, index := range chooseKeyframes(keyframes, targets) {
+		read = append(read, keyframes[index])
+	}
+	b.Run("choose", func(b *testing.B) {
+		for b.Loop() {
+			chooseKeyframes(keyframes, targets)
+		}
+	})
+	b.Run("show", func(b *testing.B) {
+		for b.Loop() {
+			shown(read, targets)
+		}
+	})
+}
+
 // Each chapter keeps the image of the keyframe read nearest its start,
 // as shown chooses it among every keyframe read, the earlier of two as
 // near, whatever the order they come in: the others are dropped as they

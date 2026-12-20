@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,8 +15,13 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/eclipse"
 	"github.com/moodiness/polyfin/internal/loudness"
-	"github.com/moodiness/polyfin/internal/process"
+	"github.com/moodiness/polyfin/internal/testfs/mediatool"
 )
+
+func TestMain(m *testing.M) {
+	mediatool.Run()
+	m.Run()
+}
 
 // sine makes a mono sine of seconds at path, at amplitude, with tags, in
 // the format its extension tells: EBU R128 reads it at
@@ -145,22 +149,8 @@ func TestReplayGainTagsAreRead(t *testing.T) {
 // countedFFmpeg is an FFmpeg that runs ffmpeg and counts its runs.
 func countedFFmpeg(t *testing.T, ffmpeg string) (string, func() int) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the counting FFmpeg is a shell script")
-	}
-	dir := t.TempDir()
-	runs := filepath.Join(dir, "runs")
-	script := filepath.Join(dir, "ffmpeg")
-	if err := process.WriteExecutable(script, strings.NewReader("#!/bin/sh\necho run >> '"+runs+"'\nexec '"+ffmpeg+"' \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return script, func() int {
-		data, err := os.ReadFile(runs)
-		if err != nil {
-			return 0
-		}
-		return strings.Count(string(data), "run")
-	}
+	path := mediatool.New(t, ffmpeg)
+	return path, func() int { return mediatool.Runs(path) }
 }
 
 // serveFiles serves the folders' files to FFmpeg, as playback's loopback

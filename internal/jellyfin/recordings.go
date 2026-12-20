@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -1195,8 +1196,13 @@ func (h *Handler) liveRecordingFile(w http.ResponseWriter, r *http.Request) {
 	const liveWaitForFile = 30 * time.Second
 	// FFmpeg creates the file once the stream opens: it is waited for
 	// while the recording goes on.
-	file, err := os.Open(part)
-	for wait := time.Now().Add(liveWaitForFile); errors.Is(err, os.ErrNotExist) && time.Now().Before(wait); file, err = os.Open(part) {
+	// On Windows a rooted open shares delete access. The recorder can
+	// remove the part after joining it while a viewer reads its last bytes.
+	openPart := func() (*os.File, error) {
+		return os.OpenInRoot(filepath.Dir(part), filepath.Base(part))
+	}
+	file, err := openPart()
+	for wait := time.Now().Add(liveWaitForFile); errors.Is(err, os.ErrNotExist) && time.Now().Before(wait); file, err = openPart() {
 		select {
 		case <-r.Context().Done():
 			return

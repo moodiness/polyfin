@@ -22,6 +22,7 @@ import (
 	"github.com/moodiness/polyfin/internal/desktop"
 	"github.com/moodiness/polyfin/internal/desktop/keystore"
 	"github.com/moodiness/polyfin/internal/desktop/tools"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // The test binary is also the fake server the app runs, when
@@ -106,15 +107,20 @@ func install(t *testing.T) desktop.Install {
 		t.Skip("POLYFIN_TEST_POSTGRES_BIN is not set")
 	}
 	dir := t.TempDir()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(exe, filepath.Join(dir, desktop.Executable("polyfin"))); err != nil {
-		t.Skipf("no symbolic links: %v", err)
-	}
-	if err := os.Symlink(filepath.Dir(bin), filepath.Join(dir, "postgresql")); err != nil {
-		t.Fatal(err)
+	testfs.Executable(t, filepath.Join(dir, desktop.Executable("polyfin")))
+	pg := filepath.Dir(filepath.Clean(bin))
+	dest := filepath.Join(dir, "postgresql")
+	if err := os.Symlink(pg, dest); err != nil {
+		if runtime.GOOS != "windows" || !strings.EqualFold(filepath.Base(bin), "bin") {
+			t.Fatal(err)
+		}
+		// Unprivileged Windows accounts cannot always create symlinks.
+		// Lay out the same server files as a packaged installation.
+		for _, sub := range []string{"bin", "lib", "share"} {
+			if err := os.CopyFS(filepath.Join(dest, sub), os.DirFS(filepath.Join(pg, sub))); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	return desktop.Install{Dir: dir}
 }

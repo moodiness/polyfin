@@ -416,7 +416,7 @@ func (s *Service) UpdateSeriesTimer(ctx context.Context, id accounts.ID, o Optio
 		return err
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE live_timers SET pre_padding = $2, post_padding = $3, keep_until = $4, priority = $5
-		WHERE series_timer_id = $1 AND status = 'New'`, id, o.PrePadding, o.PostPadding, o.KeepUntil, o.Priority); err != nil {
+		WHERE series_timer_id = $1 AND status = 'New' AND NOT is_manual`, id, o.PrePadding, o.PostPadding, o.KeepUntil, o.Priority); err != nil {
 		return err
 	}
 	s.refreshSeries(ctx, st, true)
@@ -496,19 +496,21 @@ func (s *Service) delete(ctx context.Context, id accounts.ID) error {
 		return err
 	}
 	s.removeFiles(r)
-	s.recorder.ForgetFile(id)
-	// The analysis, keyframes and seek lookback of its file, which plays as
-	// a version named after it.
-	if _, err := s.db.Exec(ctx, "DELETE FROM media_analyses WHERE version_id = $1", id); err != nil {
-		s.logger.Warn("The analysis of a deleted recording could not be removed", "error", err)
-	}
-	if _, err := s.db.Exec(ctx, "DELETE FROM media_keyframes WHERE version_id = $1", id); err != nil {
-		s.logger.Warn("The keyframes of a deleted recording could not be removed", "error", err)
-	}
-	if _, err := s.db.Exec(ctx, "DELETE FROM seek_lookbacks WHERE kind = 'version' AND name = $1", id.String()); err != nil {
-		s.logger.Warn("The seek lookback of a deleted recording could not be removed", "error", err)
-	}
+	s.forgetFile(ctx, id)
 	return nil
+}
+
+// forgetFile drops what playback learned of a recording's file when it
+// is deleted or replaced.
+func (s *Service) forgetFile(ctx context.Context, id accounts.ID) {
+	s.recorder.ForgetFile(id)
+	if _, err := s.db.Exec(ctx, `WITH
+		analysis AS (DELETE FROM media_analyses WHERE version_id = $1),
+		keyframes AS (DELETE FROM media_keyframes WHERE version_id = $1),
+		subtitles AS (DELETE FROM media_subtitle_index WHERE version_id = $1)
+		DELETE FROM seek_lookbacks WHERE kind = 'version' AND name = $2`, id, id.String()); err != nil {
+		s.logger.Warn("What was learned of a recording's file could not be forgotten", "error", err)
+	}
 }
 
 func nonNil(values []string) []string {

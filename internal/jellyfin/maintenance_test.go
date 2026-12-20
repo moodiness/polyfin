@@ -2,7 +2,9 @@ package jellyfin
 
 import (
 	"encoding/json"
+	"math"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -39,6 +41,38 @@ func TestTaskTriggersRoundTripAsJellyfins(t *testing.T) {
 	}
 	if !slices.Equal(back, triggers) {
 		t.Errorf("read back: %+v", back)
+	}
+}
+
+func TestTickDurationsKeepTheirSignAndRange(t *testing.T) {
+	t.Parallel()
+	const limit = int64(math.MaxInt64 / 100)
+	for _, value := range []int64{-limit, -1, 0, 1, limit} {
+		if got, ok := parseTickDuration(strconv.FormatInt(value, 10)); !ok || ticks(got) != value {
+			t.Errorf("%d ticks read as %v, %v", value, got, ok)
+		}
+	}
+	for _, raw := range []string{"", "1.5", strconv.FormatInt(-limit-1, 10), strconv.FormatInt(limit+1, 10)} {
+		if got, ok := parseTickDuration(raw); ok || got != 0 {
+			t.Errorf("invalid ticks %q accepted as %v", raw, got)
+		}
+	}
+}
+
+func TestTaskTicksCannotWrap(t *testing.T) {
+	t.Parallel()
+	// Each tick is 100 ns. Without a range check, 2^62 ticks would
+	// disappear on conversion, turning the time into midnight.
+	const wrap = int64(1 << 62)
+	for _, info := range []TaskTriggerInfo{
+		{Type: "DailyTrigger", TimeOfDayTicks: new(wrap)},
+		{Type: "IntervalTrigger", IntervalTicks: new(wrap + ticks(time.Minute))},
+		{Type: "StartupTrigger", MaxRuntimeTicks: new(-wrap)},
+	} {
+		trigger, ok := info.trigger()
+		if !ok || (tasks.Limits{}).Check([]tasks.Trigger{trigger}) == nil {
+			t.Errorf("overflowing %s became %+v", info.Type, trigger)
+		}
 	}
 }
 

@@ -23,6 +23,7 @@ import {
   type LibraryChanges,
   type Scope,
 } from '@/api'
+import { computer, useServerSystem } from '@/app/serverSystem'
 import { docsUrl } from '@/app/Brand'
 import { useSessionUser } from '@/app/session'
 import { settingsPath } from '@/app/navigation'
@@ -56,13 +57,11 @@ import { AddonNameForm, AddonNameRow, isRenamable, useAddonName } from './AddonN
 import { AddonSettings, MusicBadge } from './AddonSettings'
 import { IptvEditForm } from './IptvForms'
 import {
-  computer,
   FolderAlert,
   LocalFolderEditForm,
   LocalFolderFigures,
   UnmatchedFiles,
   useFolderScanFollowed,
-  useServerSystem,
 } from './LocalFolders'
 import {
   invalidateScope,

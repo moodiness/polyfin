@@ -315,7 +315,7 @@ func TestErrorPagesDoNotCutSourcesShort(t *testing.T) {
 	if _, err := s.Once().FetchRanges(t.Context(), []container.Range{{Off: 0, N: 10}, {Off: blockSize, N: 10}}); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("ranges refused: %v", err)
 	}
-	if s.multiRangeUnsupported() {
+	if served, known := s.ServesRanges(); known && !served {
 		t.Error("an error page is taken for a host serving a range at a time")
 	}
 }
@@ -539,6 +539,62 @@ func TestFetchReportsIgnoredRanges(t *testing.T) {
 	defer s.Release()
 	if _, err := s.Fetch(t.Context(), 1000, 10); !errors.Is(err, ErrRangesIgnored) {
 		t.Errorf("got %v, want ErrRangesIgnored", err)
+	}
+}
+
+func TestCacheCloseStopsAnActiveFetch(t *testing.T) {
+	t.Parallel()
+	cache := newCache(t, 1<<30)
+	entered := make(chan struct{})
+	opener := FileOpener(func(ctx context.Context, _ string) (RandomFile, int64, error) {
+		close(entered)
+		<-ctx.Done()
+		return nil, 0, ctx.Err()
+	})
+	s := cache.Open(accounts.ID{1}, Location{URL: "sftp://host/movie", Opener: opener}, nil)
+	defer s.Release()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := s.Once().Fetch(ctx, 10, 16)
+		result <- err
+	}()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("the request did not start")
+	}
+	if err := cache.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, errDiscarded) {
+		t.Errorf("a fetch of a closed source returned %v", err)
+	}
+}
+
+func TestFetchRangesRemembersFallbackAfterSuccess(t *testing.T) {
+	t.Parallel()
+	o, server := newOrigin(t, 8192)
+	s := newCache(t, 1<<30).Open(accounts.ID{1}, Location{URL: server.URL + "/file"}, nil)
+	defer s.Release()
+	ranges := []container.Range{{Off: 0, N: 10}, {Off: 1024, N: 10}}
+	if _, err := s.FetchRanges(t.Context(), ranges); err != nil {
+		t.Fatal(err)
+	}
+	if served, known := s.ServesRanges(); !served || !known {
+		t.Fatalf("after success: served %t, known %t", served, known)
+	}
+	o.mu.Lock()
+	o.whole = 1
+	o.mu.Unlock()
+	for range 2 {
+		if _, err := s.FetchRanges(t.Context(), ranges); !errors.Is(err, container.ErrMultiRangeUnsupported) {
+			t.Fatalf("after refusal: %v", err)
+		}
+	}
+	if served, known := s.ServesRanges(); served || !known || o.requests.Load() != 2 {
+		t.Fatalf("after refusal: served %t, known %t, requests %d", served, known, o.requests.Load())
 	}
 }
 

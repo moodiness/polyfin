@@ -513,7 +513,7 @@ func comparePlaces(a, b episodePlace) int {
 
 // regularEpisodes are the regular episodes of videos, specials left out,
 // once each, by season then number: TVDB's absolute numbering, as
-// tracking counts it (see episodeList.absolute).
+// tracking counts it (see absoluteNumbers).
 func regularEpisodes(videos []stremio.Video) []episodePlace {
 	var regular []episodePlace
 	for _, video := range videos {

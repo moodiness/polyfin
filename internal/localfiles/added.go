@@ -2,7 +2,6 @@ package localfiles
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -84,30 +83,29 @@ func (s *Service) tellAdded(ctx context.Context, id accounts.ID, kind string, at
 		s.logger.Warn("The titles a scan added could not be listed", "error", err)
 		return
 	}
-	type found struct {
-		stremioID             string
-		season, episode, last *int
-	}
-	titles, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (found, error) {
-		var f found
-		err := row.Scan(&f.stremioID, &f.season, &f.episode, &f.last)
-		return f, err
+	// Overlapping episode ranges can name an item twice. Count every
+	// distinct item for the log but keep only the first ones to send.
+	seen := map[accounts.ID]bool{}
+	var items []accounts.ID
+	var stremioID string
+	var season, episode, last *int
+	_, err = pgx.ForEachRow(rows, []any{&stremioID, &season, &episode, &last}, func() error {
+		for _, item := range titleItems(kind, stremioID, season, episode, last) {
+			if !seen[item.ID] {
+				seen[item.ID] = true
+				if len(items) < maxAddedTold {
+					items = append(items, item.ID)
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		s.logger.Warn("The titles a scan added could not be listed", "error", err)
 		return
 	}
-	var items []accounts.ID
-	for _, t := range titles {
-		for _, item := range titleItems(kind, t.stremioID, t.season, t.episode, t.last) {
-			if !slices.Contains(items, item.ID) {
-				items = append(items, item.ID)
-			}
-		}
-	}
-	if len(items) > maxAddedTold {
-		s.logger.Info("A scan added more titles than are told one by one", "titles", len(items), "told", maxAddedTold)
-		items = items[:maxAddedTold]
+	if len(seen) > maxAddedTold {
+		s.logger.Info("A scan added more titles than are told one by one", "titles", len(seen), "told", maxAddedTold)
 	}
 	if len(items) > 0 {
 		added(items)

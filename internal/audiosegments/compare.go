@@ -48,13 +48,26 @@ type match struct {
 // frames that sound the same (see sameFrame) at that shift, closeBy frames
 // apart at most, but for gaps of maxGap frames at most.
 func shared(a, b Fingerprint, shortest, longest time.Duration) (match, bool) {
+	// A stretch includes both endpoints. Count whole frame intervals,
+	// rounding up, and never compare shifts with too little overlap.
+	n := min(len(a.Frames), len(b.Frames))
+	if n < 2 || shortest > time.Duration(n-1)*frameTime || longest < shortest {
+		return match{}, false
+	}
+	needed := 2
+	if shortest > 0 {
+		needed += int((shortest - 1) / frameTime)
+	}
 	var best match
 	found := false
 	consider := func(shift, first, last int) {
 		found, best = longer(a, b, shift, first, last, shortest, longest, found, best)
 	}
-	for shift := -(len(a.Frames) - 1); shift < len(b.Frames); shift++ {
+	for shift := needed - len(a.Frames); shift <= len(b.Frames)-needed; shift++ {
 		from, to := max(0, -shift), min(len(a.Frames), len(b.Frames)-shift)
+		if !mayShare(a.Frames[from:to], b.Frames[from+shift:to+shift], needed) {
+			continue
+		}
 		first, last, previous := -1, -1, -1
 		for i := from; i < to; i++ {
 			if !sameFrame(a.Frames[i], b.Frames[i+shift]) {
@@ -77,6 +90,30 @@ func shared(a, b Fingerprint, shortest, longest time.Duration) (match, bool) {
 		}
 	}
 	return best, found
+}
+
+// mayShare rules out shifts that cannot contain a stretch of needed
+// frames. Every maxGap+1 consecutive frames inside one must contain a
+// counted frame, with its partner at most closeBy frames to either side.
+// Space the windows so that any such stretch contains a whole window.
+// A hit still needs the full comparison, including the length limit.
+func mayShare(a, b []uint32, needed int) bool {
+	const width = maxGap + 1 + 2*closeBy
+	if needed < 2*width {
+		return true
+	}
+	for end := needed; end <= len(a); end += needed - width + 1 {
+		previous := -closeBy - 1
+		for i := end - width; i < end; i++ {
+			if sameFrame(a[i], b[i]) {
+				if i-previous <= closeBy {
+					return true
+				}
+				previous = i
+			}
+		}
+	}
+	return false
 }
 
 // longer keeps the stretch of frames first to last of a, at shift in b,

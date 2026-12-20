@@ -6,59 +6,18 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/moodiness/polyfin/internal/process"
 )
 
-// streamingFFmpeg writes a script that runs as FFmpeg's HLS muxer does on
-// a live stream sped up: it writes a segment of three seconds every
-// interval, numbered on from -start_number and holding its own number,
-// with a playlist listing every one of the run, so that none is missed
-// however fast they come, and a discontinuity first for a run after
-// another, until it is stopped or its test's folder is gone.
-func streamingFFmpeg(t *testing.T, interval string) string {
+// streamingFFmpeg publishes a numbered three-second segment every 20 ms.
+// Its playlist includes every segment from the run, including on restart.
+func streamingFFmpeg(t *testing.T) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake FFmpeg is a shell script")
-	}
-	script := `#!/bin/sh
-case "$*" in *"-f hls"*) ;; *) exit 0 ;; esac
-start=0; flags=""
-for argument; do
-  case "$previous" in
-    -start_number) start=$argument ;;
-    -hls_flags) flags=$argument ;;
-  esac
-  previous=$argument
-done
-playlist=$argument
-dir=$(dirname "$playlist")
-n=$start
-while [ -e "$0" ]; do
-  printf 'segment %s' "$n" > "$dir/$n.tmp"; mv "$dir/$n.tmp" "$dir/$n.ts"
-  from=$start
-  {
-    printf '#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:3\n#EXT-X-MEDIA-SEQUENCE:%s\n' "$from"
-    case "$flags" in *discont_start*) [ $from -eq $start ] && printf '#EXT-X-DISCONTINUITY\n' ;; esac
-    i=$from
-    while [ $i -le $n ]; do printf '#EXTINF:3.000000,\n%s.ts\n' "$i"; i=$((i+1)); done
-  } > "$dir/tmp.m3u8"
-  mv "$dir/tmp.m3u8" "$playlist"
-  n=$((n+1))
-  sleep ` + interval + `
-done
-`
-	path := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return fixtureFFmpeg(t, "stream", "")
 }
 
 // bufferedManager returns a manager running ffmpeg whose live encodings
@@ -128,7 +87,7 @@ func liveOf(m *Manager, key Key) *live {
 // as it watched.
 func TestTheLiveBufferKeepsItsLength(t *testing.T) {
 	t.Parallel()
-	m := bufferedManager(t, streamingFFmpeg(t, "0.02"), time.Minute, 1<<40)
+	m := bufferedManager(t, streamingFFmpeg(t), time.Minute, 1<<40)
 	var open atomic.Int32
 	uri := func(name string) string { return name }
 	alice := Key{Session: "alice", Audio: -1, Format: TS, User: "alice", Version: "channel"}
@@ -204,7 +163,7 @@ func TestTheLiveBufferKeepsItsLength(t *testing.T) {
 // a discontinuity. The buffer is removed once it lingered.
 func TestTheLiveBufferLingersAfterTheLastViewer(t *testing.T) {
 	t.Parallel()
-	m := bufferedManager(t, streamingFFmpeg(t, "0.02"), time.Hour, 1<<40)
+	m := bufferedManager(t, streamingFFmpeg(t), time.Hour, 1<<40)
 	var open atomic.Int32
 	uri := func(name string) string { return name }
 	key := Key{Session: "s", Audio: -1, Format: TS, User: "alice", Version: "channel"}
@@ -285,7 +244,7 @@ func TestTheLiveBufferLingersAfterTheLastViewer(t *testing.T) {
 // growing, though its player asks for nothing.
 func TestAPausedViewerKeepsTheBufferGrowing(t *testing.T) {
 	t.Parallel()
-	m := bufferedManager(t, streamingFFmpeg(t, "0.02"), time.Minute, 1<<40)
+	m := bufferedManager(t, streamingFFmpeg(t), time.Minute, 1<<40)
 	var open atomic.Int32
 	key := Key{Session: "s", Audio: -1, Format: TS, User: "alice", Version: "channel"}
 	if _, err := m.LivePlaylist(t.Context(), key, channelOpener(&open), func(name string) string { return name }, 1); err != nil {
@@ -306,7 +265,7 @@ func TestAPausedViewerKeepsTheBufferGrowing(t *testing.T) {
 // last viewer, as before.
 func TestALiveEncodingWithoutBufferStopsWithItsLastViewer(t *testing.T) {
 	t.Parallel()
-	m := bufferedManager(t, streamingFFmpeg(t, "0.02"), 0, 0)
+	m := bufferedManager(t, streamingFFmpeg(t), 0, 0)
 	var open atomic.Int32
 	uri := func(name string) string { return name }
 	key := Key{Session: "s", Audio: -1, Format: TS, User: "alice", Version: "channel"}
@@ -351,7 +310,7 @@ func TestLiveBuffersKeepWithinTheDisk(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			m := bufferedManager(t, streamingFFmpeg(t, "0.02"), time.Hour, tc.bytes)
+			m := bufferedManager(t, streamingFFmpeg(t), time.Hour, tc.bytes)
 			m.diskFree = func(string) (int64, int64, string, bool) {
 				free := tc.disk
 				for _, l := range m.liveList() {
@@ -481,4 +440,28 @@ func listing(from, to int) string {
 		b.WriteString("#EXTINF:2.500000,\n/" + strconv.Itoa(n) + ".mp4\n")
 	}
 	return b.String()
+}
+
+// Turning rewind off while watching drops all but the live window on
+// the next segment. Measure the default and longest supported buffers.
+func BenchmarkTrimLiveBuffer(b *testing.B) {
+	for _, minutes := range []int{30, 240} {
+		b.Run(strconv.Itoa(minutes)+"m", func(b *testing.B) {
+			segments := make([]bufferedSegment, minutes*60/liveSegment)
+			for i := range segments {
+				segments[i] = bufferedSegment{number: i, name: strconv.Itoa(i) + ".ts", duration: liveSegment * time.Second, size: 1 << 20}
+			}
+			work := make([]bufferedSegment, len(segments))
+			doomed := make([]string, 0, len(segments))
+			l := live{m: &Manager{}}
+			for b.Loop() {
+				copy(work, segments)
+				l.buffer = segmentBuffer{segments: work, length: time.Duration(minutes) * time.Minute, bytes: int64(len(work)) << 20, doomed: doomed}
+				l.trim()
+			}
+			if len(l.buffer.segments) != liveWindow || l.buffer.first != len(segments)-liveWindow || l.buffer.bytes != liveWindow<<20 {
+				b.Fatal("trim did not keep just the live window")
+			}
+		})
+	}
 }

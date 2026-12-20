@@ -6,7 +6,15 @@ import {
   PlusIcon,
 } from '@phosphor-icons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useState, type FormEvent } from 'react'
+import {
+  memo,
+  useId,
+  useMemo,
+  useState,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+} from 'react'
 import {
   createMoonfinMessage,
   deleteMoonfinMessage,
@@ -45,6 +53,7 @@ import {
   TextInput,
   useToast,
 } from '@/ui'
+import { audienceNames, audienceSearch } from './audience'
 import MessageMarkdown, { webLink } from './MessageMarkdown'
 
 /** The bounds of a message's texts, in characters, as the server checks them. */
@@ -97,6 +106,7 @@ export default function MoonfinMessages() {
     queryKey: queryKeys.users,
     queryFn: ({ signal }) => fetchUsers(signal),
   })
+  const names = useMemo(() => audienceNames(users.data), [users.data])
   const order = useMutation({
     mutationFn: (ids: string[]) => orderMoonfinMessages(ids),
     onSuccess: (answer) => queryClient.setQueryData(queryKeys.moonfinMessages, answer),
@@ -151,7 +161,7 @@ export default function MoonfinMessages() {
               count={list.length}
               moving={order.isPending}
               onMove={(to) => move(index, to)}
-              users={users.data ?? []}
+              names={names}
               onEdit={() => setEditing(message)}
             />
           ))}
@@ -188,7 +198,7 @@ function MessageEntry({
   count,
   moving,
   onMove,
-  users,
+  names,
   onEdit,
 }: {
   message: MoonfinMessage
@@ -196,7 +206,7 @@ function MessageEntry({
   count: number
   moving: boolean
   onMove: (to: number) => void
-  users: User[]
+  names: ReturnType<typeof audienceNames>
   onEdit: () => void
 }) {
   const { t, language } = useI18n()
@@ -217,9 +227,7 @@ function MessageEntry({
       ? text.shownToAll
       : message.audience === 'admins'
         ? text.shownToAdmins
-        : text.shownToUsers(
-            message.users.map((id) => users.find((user) => user.id === id)?.name ?? text.someone),
-          )
+        : text.shownToUsers(names(message.users, text.someone))
   const dates = [
     ...(message.start !== '' ? [text.from(dateTime(message.start, language))] : []),
     ...(message.end !== '' ? [text.until(dateTime(message.end, language))] : []),
@@ -593,26 +601,20 @@ function MessagePreview({
  * The users a message is shown to: a search over their names, then a checklist of those found,
  * the chosen ones first, with how many are chosen.
  */
-function UserPicker({
+const UserPicker = memo(function UserPicker({
   users,
   chosen,
   onChosen,
 }: {
   users: User[]
   chosen: string[]
-  onChosen: (chosen: string[]) => void
+  onChosen: Dispatch<SetStateAction<string[]>>
 }) {
   const { t, language } = useI18n()
   const text = t.settings.moonfinMessages
   const [search, setSearch] = useState('')
-  const needle = search.trim().toLocaleLowerCase(language)
-  const found = users
-    .filter((user) => needle === '' || user.name.toLocaleLowerCase(language).includes(needle))
-    .sort(
-      (a, b) =>
-        Number(chosen.includes(b.id)) - Number(chosen.includes(a.id)) ||
-        a.name.localeCompare(b.name, language),
-    )
+  const find = useMemo(() => audienceSearch(users, language), [users, language])
+  const { found, selected } = find(search, chosen)
   return (
     <fieldset className="space-y-3" data-testid="moonfin-message-users">
       <legend className="sr-only">{text.users}</legend>
@@ -635,18 +637,38 @@ function UserPicker({
       ) : (
         <div className="grid max-h-64 grid-cols-2 gap-x-4 overflow-y-auto max-sm:grid-cols-1">
           {found.map((user) => (
-            <Checkbox
+            <Recipient
               key={user.id}
-              label={user.name}
-              help={user.isAdministrator ? text.administrator : undefined}
-              checked={chosen.includes(user.id)}
-              onChange={(checked) =>
-                onChosen(checked ? [...chosen, user.id] : chosen.filter((id) => id !== user.id))
-              }
+              user={user}
+              checked={selected.has(user.id)}
+              onChosen={onChosen}
             />
           ))}
         </div>
       )}
     </fieldset>
   )
-}
+})
+
+/** Reuse rows that remain visible and unchanged when the search or selection changes. */
+const Recipient = memo(function Recipient({
+  user,
+  checked,
+  onChosen,
+}: {
+  user: User
+  checked: boolean
+  onChosen: Dispatch<SetStateAction<string[]>>
+}) {
+  const { t } = useI18n()
+  return (
+    <Checkbox
+      label={user.name}
+      help={user.isAdministrator ? t.settings.moonfinMessages.administrator : undefined}
+      checked={checked}
+      onChange={(on) =>
+        onChosen((current) => (on ? [...current, user.id] : current.filter((id) => id !== user.id)))
+      }
+    />
+  )
+})

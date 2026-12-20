@@ -98,6 +98,9 @@ let tried: string | null = null
  * again; null when there is none.
  */
 export function takeWebClientToken(serverId: string | undefined): string | null {
+  // A missing session or a successful sign-out settles the arrival, even when the web player's
+  // token is refused. A subsequent password sign-in is the user's own choice.
+  arrived = false
   const signIn = webClientSignIn(serverId)
   if (signIn === null || signIn.token === tried) return null
   tried = signIn.token
@@ -111,14 +114,17 @@ export function declineWebClientToken(serverId: string | undefined) {
 
 /**
  * Whether this page load came from the web client signed in as another user than `userId`, whose
- * session then gives way to the web client's: the browser is that user's now, as Jellyfin's
- * dashboard, part of jellyfin-web, is. Asked once per page load: false afterwards.
+ * session then gives way to the web client's. Keep that decision until the earlier session
+ * actually ends: its sign-out might fail and the session request run again.
  */
 export function arrivedAsAnotherUser(serverId: string | undefined, userId: string): boolean {
   if (!arrived) return false
-  arrived = false
   const signIn = webClientSignIn(serverId)
-  return signIn !== null && signIn.userId !== '' && signIn.userId !== userId.toLowerCase()
+  arrived =
+    signIn !== null &&
+    signIn.userId !== '' &&
+    signIn.userId !== userId.replaceAll('-', '').toLowerCase()
+  return arrived
 }
 
 /** The browser jellyfin-web names the device after, as it shows in a user's devices. */

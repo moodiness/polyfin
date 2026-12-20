@@ -53,7 +53,7 @@ func TestAudioEncodingsAreTheirUsersOwn(t *testing.T) {
 		}
 	}
 	m.mu.Lock()
-	mine := len(m.userAudios("alex"))
+	mine, _ := m.userAudios("alex")
 	m.mu.Unlock()
 	if mine != most || kept("alex", "shared") || !kept("alex", strconv.Itoa(most-1)) || !kept("sam", "shared") {
 		t.Errorf("alex keeps %d encodings, the oldest %t, want %d without it, and sam's", mine, kept("alex", "shared"), most)

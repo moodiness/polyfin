@@ -163,3 +163,41 @@ func TestCopyTree(t *testing.T) {
 	}
 	gone(t, filepath.Join(dst, "stale"))
 }
+
+func TestCopyTreeKeepsTheOriginalPermissions(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	src, dst := filepath.Join(root, "src"), filepath.Join(root, "dst")
+	file := filepath.Join("bundle", "app")
+	write(t, map[string]string{filepath.Join(src, file): "app"})
+	if err := os.Chmod(filepath.Join(src, file), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		// Copy the contents before making the destination read-only.
+		t.Cleanup(func() {
+			for _, dir := range []string{src, dst} {
+				_ = os.Chmod(filepath.Join(dir, "bundle"), 0o700)
+			}
+		})
+		if err := os.Chmod(filepath.Join(src, "bundle"), 0o550); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := CopyTree(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{file, "bundle"} {
+		before, err := os.Stat(filepath.Join(src, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := os.Stat(filepath.Join(dst, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.Mode().Perm() != before.Mode().Perm() {
+			t.Errorf("%s: copied mode %o, want %o", path, after.Mode().Perm(), before.Mode().Perm())
+		}
+	}
+}

@@ -300,14 +300,19 @@ func (s *Service) reachedTitles(ctx context.Context, v view, refs []TitleRef) []
 	if err != nil {
 		return result
 	}
+	byID := make(map[accounts.ID]*record, len(records))
+	for i := range records {
+		byID[records[i].ID] = &records[i]
+	}
+	lookup := titleLookup{titles: titles}
 	for i, ref := range refs {
-		for _, t := range titles {
+		for _, t := range lookup.candidates(ref, nil) {
 			if t.kind != ref.kind() || !t.matches(ref) {
 				continue
 			}
-			at := slices.IndexFunc(records, func(r record) bool { return r.ID == itemID(titleKey(t.kind, t.stremioID)) })
-			if at >= 0 && records[at].Meta != nil && v.reaches(records[at]) {
-				result[i] = &records[at]
+			r := byID[itemID(titleKey(t.kind, t.stremioID))]
+			if r != nil && r.Meta != nil && v.reaches(*r) {
+				result[i] = r
 				break
 			}
 		}

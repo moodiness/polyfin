@@ -4,6 +4,7 @@ import {
   use,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -12,9 +13,10 @@ import {
 import { useNavigate } from 'react-router'
 import { useSessionUser } from '@/app/session'
 import { loadSettingsMessages, useI18n } from '@/i18n'
-import { cx, Kbd, searchable } from '@/ui'
+import { cx, Kbd, useToast } from '@/ui'
 import './navigationEntries'
-import { paletteGroups, paletteSources, type PaletteEntry } from './registry'
+import { paletteSources, type PaletteEntry } from './registry'
+import { paletteSearch } from './search'
 
 // Each area registers its entries in `src/features/<area>/palette.ts`; loading them here is all
 // it takes for the palette to offer them. They load on the palette's first opening, not with the
@@ -26,7 +28,6 @@ const areaEntries = [
   () => import('./actionEntries'),
   loadSettingsMessages,
 ]
-let areaEntriesLoaded: Promise<unknown> | undefined
 
 const PaletteContext = createContext<() => void>(() => {})
 
@@ -49,15 +50,31 @@ function isTyping(target: EventTarget | null): boolean {
  * and "/" outside a text field.
  */
 export function CommandPaletteProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n()
+  const toast = useToast()
   const [open, setOpen] = useState(false)
   // Drawn once the areas' entries are in: each source is a hook, so the list of them must not
   // change while the palette is drawn.
   const [ready, setReady] = useState(false)
   useEffect(() => {
     if (!open || ready) return
-    areaEntriesLoaded ??= Promise.all(areaEntries.map((load) => load()))
-    void areaEntriesLoaded.then(() => setReady(true))
-  }, [open, ready])
+    // Imports and language downloads cache successful loads. A failure
+    // must let the next opening retry, even after a change of account.
+    let active = true
+    void Promise.all(areaEntries.map((load) => load())).then(
+      () => {
+        if (active) setReady(true)
+      },
+      () => {
+        if (!active) return
+        setOpen(false)
+        toast(t.errors.generic, { tone: 'danger' })
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [open, ready, t, toast])
 
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
@@ -120,62 +137,25 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
   )
 }
 
-/** How well an entry matches: -1 not at all, 0 by its hint or keywords, 1 in its label, 2 at its start. */
-function score(entry: PaletteEntry, words: readonly string[]): number {
-  if (words.length === 0) return 1
-  const label = searchable(entry.label)
-  const haystack = [
-    label,
-    searchable(entry.hint ?? ''),
-    ...(entry.keywords ?? []).map(searchable),
-  ].join(' ')
-  if (!words.every((word) => haystack.includes(word))) return -1
-  if (label.startsWith(words[0])) return 2
-  return words.every((word) => label.includes(word)) ? 1 : 0
-}
-
-/** Without a search, each group shows its first entries only. */
-const browseLimit = 6
-const searchLimit = 8
-
+/** Keep the source hooks above the input so typing and navigation cannot re-run them. */
 function PaletteBody({ onClose }: { onClose: () => void }) {
   const { t } = useI18n()
   const user = useSessionUser()
+  const entries = paletteSources().flatMap((source) => source.use({ t, user }))
+  return <PaletteResults entries={entries} onClose={onClose} />
+}
+
+function PaletteResults({ entries, onClose }: { entries: PaletteEntry[]; onClose: () => void }) {
+  const { t } = useI18n()
   const navigate = useNavigate()
   const id = useId()
   const list = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
 
-  // Each source is a hook: they run in registration order on every draw of the open palette. An
-  // entry that says what an earlier one says, on the same page (a setting named as its section),
-  // is left out.
-  const seen = new Set<string>()
-  const entries = paletteSources()
-    .flatMap((source) => source.use({ t, user }))
-    .filter((entry) => {
-      const key = `${entry.group}\n${entry.label}\n${entry.to.split('#')[0]}`
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-
-  // Every word typed must be found, without regard to accents or case.
-  const words = searchable(query.trim()).split(/\s+/).filter(Boolean)
-  const groups = paletteGroups
-    .map((group) => {
-      const matches = entries
-        .filter((entry) => entry.group === group)
-        .map((entry) => ({ entry, score: score(entry, words) }))
-        .filter((match) => match.score >= 0)
-        .sort((a, b) => b.score - a.score)
-        .map((match) => match.entry)
-      const limit = words.length === 0 ? (group === 'pages' ? Infinity : browseLimit) : searchLimit
-      return { group, entries: matches.slice(0, limit) }
-    })
-    .filter((group) => group.entries.length > 0)
-
-  const flat = groups.flatMap((group) => group.entries)
+  const search = useMemo(() => paletteSearch(entries), [entries])
+  const groups = useMemo(() => search(query), [query, search])
+  const flat = useMemo(() => groups.flatMap((group) => group.entries), [groups])
   const current = Math.min(selected, Math.max(0, flat.length - 1))
   const optionId = (index: number) => `${id}-option-${index}`
 

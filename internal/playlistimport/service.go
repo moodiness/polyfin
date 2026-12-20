@@ -22,6 +22,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -236,11 +237,13 @@ func (s *Service) Begin(ctx context.Context, by accounts.User, r Request) (Impor
 	name := truncate(cmpOr(strings.TrimSpace(r.Name), r.Source), playlists.MaxNameLength)
 	var id accounts.ID
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		// The user's account, locked, keeps imports started at once from
-		// passing the bound together.
+		// Count in a new statement after taking the lock, so the count
+		// sees imports committed while we waited for another request.
+		if _, err := tx.Exec(ctx, "SELECT FROM users WHERE id = $1 FOR NO KEY UPDATE", owner.ID); err != nil {
+			return err
+		}
 		var pending int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM playlist_imports
-			WHERE user_id = (SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE) AND state <> 'saved'`, owner.ID).Scan(&pending); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM playlist_imports WHERE user_id = $1 AND state <> 'saved'", owner.ID).Scan(&pending); err != nil {
 			return err
 		}
 		if pending >= maxPending {
@@ -498,6 +501,9 @@ type matched struct {
 // wider searches (see widerSearches) while none found a likely song.
 // done is told how many entries were matched so far.
 func (s *Service) match(ctx context.Context, owner accounts.User, entries []Entry, done func(int)) ([]matched, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
 	// The owner's view of the library is built once in a while, not for
 	// every search.
 	ctx = library.PerRequest(ctx)
@@ -506,30 +512,39 @@ func (s *Service) match(ctx context.Context, owner accounts.User, entries []Entr
 	for i, e := range entries {
 		ws[i] = wantedOf(e)
 		titles[ws[i].loose] = true
-		if e.ISRC != "" {
-			isrcs[e.ISRC] = true
+		if ws[i].isrc != "" {
+			isrcs[ws[i].isrc] = true
 		}
 	}
 	locals, err := s.songs.LocalSongs(ctx, owner, func(title, isrc string) bool {
-		return titles[looseKey(title)] || isrc != "" && isrcs[strings.ToUpper(isrc)]
+		return isrc != "" && isrcs[strings.ToUpper(isrc)] || titles[looseKey(title)]
 	})
 	if err != nil {
 		return nil, err
 	}
-	byTitle, byISRC := map[string][]library.Item{}, map[string][]library.Item{}
-	for _, song := range locals {
-		byTitle[looseKey(song.Name)] = append(byTitle[looseKey(song.Name)], song)
+	// Both indexes refer to the same songs. A local song can be found
+	// by both keys and can be a candidate for many entries.
+	byTitle, byISRC := map[string][]*library.Item{}, map[string][]*library.Item{}
+	for i := range locals {
+		song := &locals[i]
+		title := looseKey(song.Name)
+		byTitle[title] = append(byTitle[title], song)
 		if song.ISRC != "" {
-			byISRC[strings.ToUpper(song.ISRC)] = append(byISRC[strings.ToUpper(song.ISRC)], song)
+			isrc := strings.ToUpper(song.ISRC)
+			byISRC[isrc] = append(byISRC[isrc], song)
 		}
 	}
-	// searched keeps each search's songs, by term, and an album search's
-	// by "album:" and its term and album.
-	searched := map[string][]library.Item{}
-	search := func(w wanted, wide widerSearch) ([]library.Item, error) {
-		key := strings.ToLower(wide.term)
+	// Album searches apply sameAlbum before returning any tracks. The
+	// term only names the first artist, but the filter uses all of them.
+	type searchKey struct {
+		term, album, artists string
+		byAlbum              bool
+	}
+	searched := map[searchKey][]library.Item{}
+	search := func(w wanted, artist string, wide widerSearch) ([]library.Item, error) {
+		key := searchKey{term: strings.ToLower(wide.term), byAlbum: wide.album}
 		if wide.album {
-			key = "album:" + key + "|" + w.looseAlbum
+			key.album, key.artists = w.looseAlbum, artist
 		}
 		if songs, ok := searched[key]; ok {
 			return songs, nil
@@ -552,19 +567,28 @@ func (s *Service) match(ctx context.Context, owner accounts.User, entries []Entr
 	}
 	results := make([]matched, len(entries))
 	for i, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		w := ws[i]
-		songs := append(append([]library.Item{}, byTitle[w.loose]...), byISRC[e.ISRC]...)
+		// Appending ISRC or addon matches must not change the shared index.
+		songs := append(slices.Clip(byTitle[w.loose]), byISRC[w.isrc]...)
 		found := w.candidates(songs)
 		if len(found) == 0 || found[0].rank < rankMatched {
 			for j, wide := range append([]widerSearch{{term: searchTerm(e)}}, widerSearches(e)...) {
 				if j > 0 && len(found) > 0 && found[0].rank >= rankLikely {
 					break
 				}
-				addon, err := search(w, wide)
+				addon, err := search(w, e.Artist, wide)
 				if err != nil {
 					return nil, err
 				}
-				songs = append(songs, addon...)
+				if len(addon) == 0 {
+					continue
+				}
+				for k := range addon {
+					songs = append(songs, &addon[k])
+				}
 				found = w.candidates(songs)
 			}
 		}
@@ -587,7 +611,9 @@ func matchedOf(found []candidate) matched {
 			DurationMS: c.song.Runtime.Milliseconds(), Local: c.song.LocalFolder, Match: rankNames[c.rank]}
 	}
 	if len(found) > 0 && found[0].rank >= rankLikely {
-		m.Item = &found[0].song.ID
+		// Keep just the ID. A pointer into the local library would keep
+		// every song alive until this result is released.
+		m.Item = new(found[0].song.ID)
 		m.Status = StatusLikely
 		if found[0].rank == rankMatched {
 			m.Status = StatusMatched

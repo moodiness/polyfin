@@ -63,7 +63,7 @@ func Parse(text string, genres []string) (Query, bool) {
 		return Query{}, false
 	}
 	known := knownGenres(genres)
-	named := genreEntries(known)
+	named := genreEntries(known, strings.Join(words, " "))
 	for _, t := range tables() {
 		if q, ok := t.parse(words, known, named); ok {
 			return q, true
@@ -125,7 +125,7 @@ type entry struct {
 // table is a language's phrases, its number words, and its genre concepts'
 // phrases.
 type table struct {
-	entries []entry
+	entries map[string][]entry // by first word, with numeric starts together
 	numbers map[string]float64
 }
 
@@ -135,7 +135,7 @@ func (t *table) match(e entry, words []string, known map[string]string) (int, []
 	if len(e.slots) > len(words) {
 		return 0, nil
 	}
-	means := slices.Clone(e.means)
+	var date int
 	var amount float64
 	for i, s := range e.slots {
 		w := words[i]
@@ -159,14 +159,23 @@ func (t *table) match(e entry, words []string, known map[string]string) (int, []
 			if !ok {
 				return 0, nil
 			}
-			means[0].amount = first
+			date = first
 		case yearDigits:
-			y, err := strconv.Atoi(w)
-			if err != nil || len(w) != 4 || y < firstYear || y > lastYear {
+			if len(w) != 4 {
 				return 0, nil
 			}
-			means[0].amount = y
+			y, err := strconv.Atoi(w)
+			if err != nil || y < firstYear || y > lastYear {
+				return 0, nil
+			}
+			date = y
 		}
+	}
+	// Do not clone the meaning of every rejected phrase. Only the
+	// matched instance can receive a date, duration or library genres.
+	means := slices.Clone(e.means)
+	if date != 0 {
+		means[0].amount = date
 	}
 	for i, m := range means {
 		switch {
@@ -207,8 +216,11 @@ func (t *table) parse(words []string, known map[string]string, named []entry) (Q
 	var found []meaning
 	for i := 0; i < len(words); {
 		taken, means := 0, []meaning(nil)
-		for _, list := range [][]entry{t.entries, named, universal} {
+		for _, list := range [][]entry{t.entries[phraseKey(words[i])], named, universal} {
 			for _, e := range list {
+				if len(e.slots) <= taken {
+					continue
+				}
 				if n, m := t.match(e, words[i:], known); n > taken {
 					taken, means = n, m
 				}
@@ -317,10 +329,13 @@ func knownGenres(genres []string) map[string]string {
 
 // genreEntries are the phrases of the libraries' genres as they name them,
 // and with an s, as a plural.
-func genreEntries(known map[string]string) []entry {
-	keys := make([]string, 0, len(known))
+func genreEntries(known map[string]string, search string) []entry {
+	var keys []string
 	for key := range known {
-		keys = append(keys, key)
+		// The singular spelling must occur even in a plural match.
+		if strings.Contains(search, key) {
+			keys = append(keys, key)
+		}
 	}
 	slices.Sort(keys)
 	var entries []entry
@@ -361,36 +376,46 @@ func literals(words []string) []slot {
 // letters and digits meet ("80s" gives "80" and "s"). A number keeps its
 // decimal point or comma, as a point.
 func tokens(text string) []string {
-	runes := []rune(fold(text))
+	text = fold(text)
 	var result []string
-	var word []rune
-	flush := func() {
-		if len(word) > 0 {
-			result = append(result, string(word))
-			word = word[:0]
-		}
-	}
-	for i, r := range runes {
-		digit := unicode.IsDigit(r)
-		switch {
-		case unicode.IsLetter(r) || digit:
-			if len(word) > 0 && unicode.IsDigit(word[len(word)-1]) != digit {
-				flush()
+	start := -1
+	numeric := false
+	flush := func(end int) {
+		if start >= 0 {
+			word := text[start:end]
+			if numeric {
+				word = strings.ReplaceAll(word, ",", ".")
 			}
-			word = append(word, r)
-		case (r == '.' || r == ',') && len(word) > 0 && unicode.IsDigit(word[len(word)-1]) && i+1 < len(runes) && unicode.IsDigit(runes[i+1]):
-			word = append(word, '.')
-		default:
-			flush()
+			result = append(result, word)
+			start = -1
 		}
 	}
-	flush()
+	for i, r := range text {
+		digit := unicode.IsDigit(r)
+		if unicode.IsLetter(r) || digit {
+			if digit != numeric {
+				flush(i)
+			}
+			if start < 0 {
+				start, numeric = i, digit
+			}
+			continue
+		}
+		if (r == '.' || r == ',') && start >= 0 && numeric {
+			if next, _ := utf8.DecodeRuneInString(text[i+1:]); unicode.IsDigit(next) {
+				continue
+			}
+		}
+		flush(i)
+	}
+	flush(len(text))
 	return result
 }
 
 // fold is text in lower case, without accents.
 func fold(text string) string {
 	var folded strings.Builder
+	folded.Grow(len(text))
 	for _, r := range norm.NFKD.String(text) {
 		if !unicode.Is(unicode.Mn, r) {
 			folded.WriteRune(unicode.ToLower(r))
@@ -441,15 +466,31 @@ var tables = sync.OnceValue(func() []*table {
 	return compiled
 })
 
+// A leading decade slot and a literal that starts with digits must be
+// tried in their original order. They share the empty key.
+func phraseKey(word string) string {
+	if len(word) > 0 && word[0] >= '0' && word[0] <= '9' {
+		return ""
+	}
+	return word
+}
+
 // compile makes a language's table from its words.
 func (w words) compile() *table {
-	t := &table{numbers: map[string]float64{}}
+	t := &table{entries: map[string][]entry{}, numbers: map[string]float64{}}
+	index := func(e entry) {
+		if len(e.slots) == 0 {
+			return
+		}
+		key := phraseKey(e.slots[0].word)
+		t.entries[key] = append(t.entries[key], e)
+	}
 	for word, n := range w.numbers {
 		t.numbers[fold(word)] = n
 	}
 	add := func(list string, means ...meaning) {
 		for _, p := range phrases(list) {
-			t.entries = append(t.entries, entry{slots: literals(p), means: means})
+			index(entry{slots: literals(p), means: means})
 		}
 	}
 	add(w.links, meaning{sense: link})
@@ -476,7 +517,7 @@ func (w words) compile() *table {
 		}{{w.hours, 60}, {w.minutes, 1}} {
 			for _, p := range phrases(unit.list) {
 				slots := append(literals(under), slot{kind: number})
-				t.entries = append(t.entries, entry{slots: append(slots, literals(p)...), means: []meaning{{sense: runtime}}, unit: unit.minutes})
+				index(entry{slots: append(slots, literals(p)...), means: []meaning{{sense: runtime}}, unit: unit.minutes})
 			}
 		}
 	}
@@ -486,7 +527,7 @@ func (w words) compile() *table {
 			for _, first := range sortedKeys(w.decadeWords) {
 				for _, spelled := range phrases(w.decadeWords[first]) {
 					filled := slices.Concat(p[:i], spelled, p[i+1:])
-					t.entries = append(t.entries, entry{slots: literals(filled), means: []meaning{{sense: decade, amount: first}}})
+					index(entry{slots: literals(filled), means: []meaning{{sense: decade, amount: first}}})
 				}
 			}
 			continue
@@ -498,7 +539,7 @@ func (w words) compile() *table {
 				slots[i] = slot{kind: decadeDigits}
 			}
 		}
-		t.entries = append(t.entries, entry{slots: slots, means: []meaning{{sense: decade}}})
+		index(entry{slots: slots, means: []meaning{{sense: decade}}})
 	}
 	return t
 }

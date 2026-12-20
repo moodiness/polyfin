@@ -14,6 +14,30 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 )
 
+func TestSubsonicIndexesLettersWithoutCase(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"東京": "東", "عمر": "ع", "The\u00a0Beatles": "B", "Les\tÉtoiles": "É",
+		"los lobos": "L", "Le": "L", "Theodore": "T", "ëcho": "Ë",
+		"3 Doors": "#", " The + ": "#", " ": "#",
+	} {
+		if got := indexName(name); got != want {
+			t.Errorf("index %q under %q, want %q", name, got, want)
+		}
+	}
+}
+
+func BenchmarkArtistIndex(b *testing.B) {
+	artists := []string{"The Doors", "Arcade Fire", "Les Musiciens", "La Luz", "Adele", "El Cantante", "Élodie", "Theatre", "123", "Blue"}
+	for b.Loop() {
+		for range 100 {
+			for _, name := range artists {
+				indexName(name)
+			}
+		}
+	}
+}
+
 // with is params and the pairs of keys and values that follow.
 func with(params url.Values, pairs ...string) url.Values {
 	values := url.Values{}

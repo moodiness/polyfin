@@ -55,19 +55,15 @@ var labelledFiles = []struct {
 // the environment has.
 func fakeFFmpeg(t *testing.T, toneMaps bool) string {
 	t.Helper()
+	f := mediaTool(t, "")
 	filters := ""
 	if toneMaps {
-		filters = ` ... zscale V->V Apply resizing\n ... tonemap V->V Tone map\n`
+		filters = " ... zscale V->V Apply resizing\n ... tonemap V->V Tone map\n"
 	}
-	script := "#!/bin/sh\ncase \"$2\" in\n" +
-		"-encoders) printf ' V....D libx264 H.264\\n V....D libx265 HEVC\\n A....D aac AAC\\n' ;;\n" +
-		"-filters) printf '" + filters + "' ;;\n" +
-		"*) exit 1 ;;\nesac\n"
-	path := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(f.path+".filters", []byte(filters), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return path
+	return f.path
 }
 
 // labelledDescriptions is what a fake RemuxDB knows of the labelled

@@ -27,6 +27,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -186,6 +187,7 @@ type Registry struct {
 	logger *slog.Logger
 	mu     sync.Mutex
 	tasks  []*entry
+	byID   map[string]*entry
 	// ctx is the registry's context once started; nil before.
 	ctx context.Context
 	// store keeps triggers and runs once loaded, and triggers and runs
@@ -230,18 +232,18 @@ type entry struct {
 	triggers []Trigger
 	custom   bool
 	// stop ends the schedule's goroutine; scheduled is when the schedule
-	// began, fired when a trigger last fired, and next when one fires
-	// next, by trigger, zero without one.
-	stop      context.CancelFunc
-	scheduled time.Time
-	fired     time.Time
-	next      time.Time
-	trigger   Trigger
+	// began, intervalFrom the last start or skipped trigger, and next
+	// when a trigger fires next, zero without one.
+	stop         context.CancelFunc
+	scheduled    time.Time
+	intervalFrom time.Time
+	next         time.Time
+	trigger      Trigger
 }
 
 // New returns an empty registry.
 func New(logger *slog.Logger) *Registry {
-	return &Registry{logger: logger, now: time.Now, check: time.Minute}
+	return &Registry{logger: logger, byID: make(map[string]*entry), now: time.Now, check: time.Minute}
 }
 
 // ID is the Jellyfin identifier of the task key names: 32 hexadecimal
@@ -266,12 +268,19 @@ func (r *Registry) Register(task Task) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if slices.ContainsFunc(r.tasks, func(e *entry) bool { return e.Key == task.Key }) {
+	id := ID(task.Key)
+	if r.byID[id] != nil {
 		panic("tasks: " + task.Key + " is registered twice")
 	}
-	e := &entry{Task: task, id: ID(task.Key), state: Idle, triggers: task.Triggers}
+	// Own the defaults and constraints, including after a caller reuses
+	// the task to register another one.
+	task.Text = maps.Clone(task.Text)
+	task.Triggers = slices.Clone(task.Triggers)
+	task.Limits.Types = slices.Clone(task.Limits.Types)
+	e := &entry{Task: task, id: id, state: Idle, triggers: task.Triggers}
 	r.apply(e)
 	r.tasks = append(r.tasks, e)
+	r.byID[id] = e
 	if r.ctx != nil {
 		r.schedule(e, true)
 	}
@@ -333,7 +342,13 @@ func (r *Registry) schedule(e *entry, atStart bool) {
 	}
 	ctx, stop := context.WithCancel(r.ctx)
 	e.stop = stop
-	e.scheduled, e.fired = r.now(), time.Time{}
+	e.scheduled = r.now()
+	if e.state == Idle {
+		e.intervalFrom = time.Time{}
+		if e.last != nil {
+			e.intervalFrom = e.last.Start
+		}
+	}
 	if atStart {
 		if i := slices.IndexFunc(e.triggers, func(t Trigger) bool { return t.Type == StartupTrigger }); i >= 0 {
 			r.start(e, false, e.triggers[i].MaxRuntime)
@@ -366,7 +381,7 @@ func (r *Registry) follow(ctx context.Context, e *entry) {
 		}
 		now := r.now()
 		if !now.Before(e.next) {
-			e.fired = now
+			e.intervalFrom = now
 			r.start(e, false, e.trigger.MaxRuntime)
 		}
 		e.next, e.trigger = r.nextRun(e, now)
@@ -394,14 +409,10 @@ func (r *Registry) nextRun(e *entry, after time.Time) (time.Time, Trigger) {
 		case WeeklyTrigger:
 			at = NextWeekly(after, t.Day, t.TimeOfDay)
 		case IntervalTrigger:
-			from := e.fired
-			if e.last != nil && e.last.Start.After(from) {
-				from = e.last.Start
-			}
-			if from.IsZero() {
+			if e.intervalFrom.IsZero() {
 				at = e.scheduled.Add(t.Interval + stagger(e.Key, t.Interval))
 			} else {
-				at = from.Add(t.Interval)
+				at = e.intervalFrom.Add(t.Interval)
 				if floor := e.scheduled.Add(stagger(e.Key, t.Interval)); at.Before(floor) {
 					at = floor
 				}
@@ -450,6 +461,11 @@ func (r *Registry) start(e *entry, byHand bool, limit time.Duration) {
 	}
 	e.state, e.cancel = Running, cancel
 	started, told := r.now(), slices.Clone(r.started)
+	e.intervalFrom = started
+	if byHand {
+		// A scheduled start already recalculates next in schedule or follow.
+		e.next, e.trigger = r.nextRun(e, started)
+	}
 	go func() {
 		for _, fn := range told {
 			fn(Started{Start: started, task: e.Task, id: e.id})
@@ -471,7 +487,7 @@ func (r *Registry) start(e *entry, byHand bool, limit time.Duration) {
 		store, ended := r.store, slices.Clone(r.ended)
 		r.mu.Unlock()
 		if store != nil {
-			saveCtx, done := context.WithTimeout(context.WithoutCancel(r.ctx), 10*time.Second)
+			saveCtx, done := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer done()
 			if err := store.SaveRun(saveCtx, e.Key, result); err != nil {
 				r.logger.Warn("A task's last run could not be saved", "task", e.Key, "error", err)
@@ -613,12 +629,10 @@ func (r *Registry) ResetTriggers(ctx context.Context, id string) error {
 }
 
 func (r *Registry) find(id string) *entry {
-	for _, e := range r.tasks {
-		if strings.EqualFold(e.id, id) {
-			return e
-		}
+	if e := r.byID[id]; e != nil || len(id) != 32 {
+		return e
 	}
-	return nil
+	return r.byID[strings.ToLower(id)]
 }
 
 // describe is what never changes of task, of identifier id, in language.
@@ -638,6 +652,7 @@ func describe(task Task, id, language string) Info {
 func (e *entry) info(language string) Info {
 	info := describe(e.Task, e.id, language)
 	info.Triggers, info.Defaults, info.Custom, info.Limits, info.State = slices.Clone(e.triggers), slices.Clone(e.Task.Triggers), e.custom, e.Limits, e.state
+	info.Limits.Types = slices.Clone(e.Limits.Types)
 	if info.Triggers == nil {
 		info.Triggers = []Trigger{}
 	}

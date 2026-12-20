@@ -132,6 +132,31 @@ func (r renewal) check(t *testing.T, how string, signedOut ...string) {
 
 var leaving = []string{"signed in again", "disconnected", "deleted"}
 
+func TestShutdownSignsOutRenewalOfDisconnectedAccount(t *testing.T) {
+	t.Parallel()
+	var held *renewingSource
+	r := newRenewal(t, true, func(f *fakeSource) Source {
+		held = &renewingSource{fakeSource: f, renewed: make(chan struct{})}
+		return held
+	})
+	release, open := gate(t)
+	held.release = release
+	if _, err := r.ImportNow(t.Context(), r.alice, "stremio"); err != nil {
+		t.Fatal(err)
+	}
+	<-held.renewed
+	r.leave(t, "disconnected", true)
+	done := make(chan struct{})
+	go func() {
+		r.Close()
+		close(done)
+	}()
+	<-r.ctx.Done()
+	open()
+	<-done
+	r.check(t, "disconnected", "alice-first", "renewed-secret-b")
+}
+
 // The app renews the sign-in while its user signs in again, disconnects
 // or is deleted: the connection went, and the one it held was signed out,
 // when Polyfin comes to save the renewed one, which it then signs out too,

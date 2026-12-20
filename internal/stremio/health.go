@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -123,14 +122,12 @@ type healthKey struct {
 }
 
 // addonRecord is what is kept of an addon's requests: its Health but for
-// Traffic, Notices and Refusals, which traffic, notices and refusals keep,
-// the last by the kind of request. traffic is counted without
+// Traffic and Notices, which traffic and notices keep. Traffic is counted without
 // healthRecords.mu (see traffic.count).
 type addonRecord struct {
-	health   Health
-	traffic  traffic
-	notices  []Notice
-	refusals map[string]Refusal
+	health  Health
+	traffic traffic
+	notices []Notice
 }
 
 // record accounts for a request for target to the addon manifestURL
@@ -149,11 +146,12 @@ func (h *healthRecords) record(ctx context.Context, manifestURL, target string, 
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
-	now, took := h.now(), time.Since(started)
+	took := time.Since(started)
 	base := BaseURL(manifestURL)
 	metrics.AddonRequest(base, resourceOf(manifestURL, target), took, failure == "")
 	key := healthKey{base, confined}
 	h.mu.Lock()
+	now := h.now()
 	record := h.byAddon[key]
 	if record == nil {
 		if len(h.byAddon) >= healthLimit {
@@ -186,14 +184,14 @@ func (h *healthRecords) record(ctx context.Context, manifestURL, target string, 
 		health.LastSuccess = now
 		health.ResponseTime = took
 	}
-	switch request := requestOf(manifestURL, target); {
-	case refusal != nil:
-		if record.refusals == nil {
-			record.refusals = map[string]Refusal{}
+	// At most one refusal per kind. Keep the order of the answers even
+	// when the clock gives consecutive requests the same timestamp.
+	if refusal != nil || failure == "" && len(health.Refusals) > 0 {
+		request := requestOf(manifestURL, target)
+		health.Refusals = slices.DeleteFunc(health.Refusals, func(r Refusal) bool { return r.Request == request })
+		if refusal != nil {
+			health.Refusals = slices.Insert(health.Refusals, 0, Refusal{Request: request, Status: int(refusal.status), Reason: refusal.reason, At: now})
 		}
-		record.refusals[request] = Refusal{Request: request, Status: int(refusal.status), Reason: refusal.reason, At: now}
-	case failure == "":
-		delete(record.refusals, request)
 	}
 	h.mu.Unlock()
 	record.traffic.count(now, originOf(ctx), failure != "")
@@ -293,9 +291,7 @@ func (c *Client) Health(manifestURL string, confined bool) (Health, bool) {
 	now := time.Now()
 	result := record.health
 	result.Traffic, result.Notices = record.traffic.totals(now), recent(record.notices, now)
-	result.Refusals = slices.SortedFunc(maps.Values(record.refusals), func(a, b Refusal) int {
-		return cmp.Or(b.At.Compare(a.At), strings.Compare(a.Request, b.Request))
-	})
+	result.Refusals = slices.Clone(result.Refusals)
 	if until := c.health.waits[HostOf(manifestURL)]; now.Before(until) {
 		result.CatalogsWaitUntil = until
 	}

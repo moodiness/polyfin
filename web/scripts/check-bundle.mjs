@@ -4,7 +4,7 @@
 // messages of more than one language: each language is a file of its own, loaded alone.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 
 /** In gzip bytes, at the best level as the server sends them: 188,704 when #990 set it. */
@@ -53,7 +53,10 @@ for (const language of languages) {
     if (typeof value === 'string') found.add(value)
     else if (value && typeof value === 'object') Object.values(value).forEach(collect)
   }
-  for (const area of areas) collect((await import(join(web, 'src/i18n', language, area))).default)
+  for (const area of areas) {
+    const url = pathToFileURL(join(web, 'src/i18n', language, area))
+    collect((await import(url)).default)
+  }
   strings.set(language, found)
 }
 const markers = new Map(

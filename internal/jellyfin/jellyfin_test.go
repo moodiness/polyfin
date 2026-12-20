@@ -42,6 +42,8 @@ import (
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/tasks"
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
+	"github.com/moodiness/polyfin/internal/testdb/pgtools"
+	"github.com/moodiness/polyfin/internal/testfs/mediatool"
 	"github.com/moodiness/polyfin/internal/throttle"
 	"github.com/moodiness/polyfin/internal/thumbnails"
 	"github.com/moodiness/polyfin/internal/updates"
@@ -53,6 +55,8 @@ const testServerID = "0123456789abcdef0123456789abcdef"
 // The tests hash passwords and derive backup keys at a small cost (see
 // accounts.LowerPasswordCostForTests and backup.LowerKeyCostForTests).
 func TestMain(m *testing.M) {
+	pgtools.Run()
+	mediatool.Run()
 	accounts.LowerPasswordCostForTests()
 	backup.LowerKeyCostForTests()
 	m.Run()

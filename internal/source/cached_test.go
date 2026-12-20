@@ -3,12 +3,14 @@ package source
 import (
 	"bytes"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/container"
 )
 
 // What a playback read is served from the cache with no request, and
@@ -107,8 +109,7 @@ func TestCachedServesWhatTheCacheHolds(t *testing.T) {
 	}
 }
 
-// A range of a negative length, or starting before the source, is an
-// error from the cache as it is from the source, not an empty answer.
+// Cached, direct and multi-range reads reject invalid offsets and lengths.
 func TestCachedRefusesNegativeRanges(t *testing.T) {
 	t.Parallel()
 	_, server := newOrigin(t, 2*blockSize)
@@ -127,12 +128,15 @@ func TestCachedRefusesNegativeRanges(t *testing.T) {
 	for _, r := range []struct {
 		off int64
 		n   int
-	}{{0, -1}, {100, -1 << 20}, {-1, 10}} {
+	}{{0, -1}, {100, -1 << 20}, {-1, 10}, {math.MaxInt64 - 2, 10}} {
 		if got, err := cached.Fetch(ctx, r.off, r.n); err == nil || got != nil {
 			t.Errorf("%d bytes at %d from the cache: %d bytes, %v", r.n, r.off, len(got), err)
 		}
 		if got, err := src.Fetch(ctx, r.off, r.n); err == nil || got != nil {
 			t.Errorf("%d bytes at %d from the source: %d bytes, %v", r.n, r.off, len(got), err)
+		}
+		if got, err := src.FetchRanges(ctx, []container.Range{{Off: r.off, N: r.n}, {N: 5}}); err == nil || got != nil {
+			t.Errorf("%d bytes at %d in a batch: %d results, %v", r.n, r.off, len(got), err)
 		}
 	}
 }

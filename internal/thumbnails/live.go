@@ -184,12 +184,11 @@ func (s *Service) extend(ctx context.Context, version library.Version, analysis 
 	// The keyframe each following thumbnail shows, the nearest its time,
 	// read once each, in order.
 	times := thumbnailTimes(analysis.Duration, interval)[from:]
-	shows := make([]int, len(times))
+	shows := nearestAll(video.Keyframes, times)
 	var order []int
-	for i, at := range times {
-		shows[i] = nearest(video.Keyframes, at)
-		if len(order) == 0 || order[len(order)-1] != shows[i] {
-			order = append(order, shows[i])
+	for _, k := range shows {
+		if len(order) == 0 || order[len(order)-1] != k {
+			order = append(order, k)
 		}
 	}
 	hw, hdr := s.decoder(stream)

@@ -505,16 +505,12 @@ func (s *Source) askedUntil(c *conn, block int64) int64 {
 // long ones. For a connection to open, the stretch must hold minStretch
 // blocks. The source's lock is held.
 func (s *Source) pickSpan(c *conn, first, last int64, fresh bool) (target, end int64, split *conn, ok bool) {
-	for block := first; block < last && !s.pastEnd(block); {
-		if s.has(block) {
-			block++
-			continue
-		}
+	for block := s.firstMissing(first, last); block < last; {
 		if !fresh && c.next >= 0 && block >= c.next && block < c.end {
 			return block, c.end, nil, true
 		}
 		if o := s.covering(c, block, first); o != nil {
-			block = min(o.end, o.next+keep(o, first))
+			block = s.firstMissing(min(o.end, o.next+keep(o, first)), last)
 			continue
 		}
 		if fresh && !s.missingRun(block, min(last, block+minStretch)) {
@@ -1067,6 +1063,7 @@ func (s *Source) connect(c *conn, block int64, skip int) error {
 			response.Body.Close()
 			cancel()
 		case status == http.StatusRequestedRangeNotSatisfiable:
+			response.Body.Close()
 			cancel()
 			// Learned like the other answers: the size of another file is
 			// not taken for the file's.

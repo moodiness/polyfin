@@ -20,6 +20,7 @@ import {
   posterQualityStyles,
 } from '@/api'
 import type { SettingsSectionId } from '@/app/navigation'
+import { computer, useServerSystem } from '@/app/serverSystem'
 import { countryOptions, formatHour } from '@/format'
 import { languages, useI18n, type Language } from '@/i18n'
 import { jellyfinApp, webPlayerLink } from '@/jellyfinApps'
@@ -36,7 +37,6 @@ import {
 } from '@/ui'
 import NotificationTargets from '@/features/notifications/NotificationTargets'
 import SummaryPreview from '@/features/notifications/SummaryPreview'
-import { computer, useServerSystem } from '@/features/sources/LocalFolders'
 import CodeEditor from './CodeEditor'
 import CollectionLibraryApps from './CollectionLibraryApps'
 import BackupDestinations from './BackupDestinations'

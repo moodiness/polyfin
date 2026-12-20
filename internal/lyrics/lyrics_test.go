@@ -332,6 +332,54 @@ func TestFailuresAreRetriedLater(t *testing.T) {
 	}
 }
 
+// A caller already waiting on LRCLIB must see the same choice as
+// callers reading the database after the lookup.
+func TestAnAdministratorCanOverrideALookupInProgress(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"upload", "remove", "disable"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			f := newFakeLRCLIB(t)
+			s, on, _ := newService(t, f)
+			track := song("Slow Song")
+			done := make(chan Lyrics, 1)
+			go func() {
+				found, _ := s.Lyrics(t.Context(), track, 10*time.Second)
+				done <- found
+			}()
+			release := sync.OnceFunc(func() { close(f.release) })
+			defer release()
+			deadline := time.Now().Add(5 * time.Second)
+			for f.count(track.Title) == 0 {
+				if time.Now().After(deadline) {
+					t.Fatal("lookup did not start")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			var want []Line
+			switch action {
+			case "upload":
+				if _, err := s.Upload(t.Context(), track.ID, "own.txt", []byte("My words")); err != nil {
+					t.Fatal(err)
+				}
+				want = []Line{{Text: "My words"}}
+			case "remove":
+				if err := s.Remove(t.Context(), track.ID); err != nil {
+					t.Fatal(err)
+				}
+			case "disable":
+				on.Store(false)
+			}
+			release()
+			current := <-done
+			stored, _ := s.Lyrics(t.Context(), track, 0)
+			if !slices.Equal(current.Lines, want) || !slices.Equal(stored.Lines, want) {
+				t.Errorf("waiting caller %v, stored %v, want %v", current.Lines, stored.Lines, want)
+			}
+		})
+	}
+}
+
 func TestSlowAnswersDoNotHoldRequests(t *testing.T) {
 	t.Parallel()
 	f := newFakeLRCLIB(t)

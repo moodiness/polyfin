@@ -2801,17 +2801,12 @@ export const startOwnProviderLink = (password?: string) =>
  * Returns the signed-in user, or null when there is no valid session. Without one, the web client's
  * sign-in on this server is tried first: it opens a session for its user, administrator or member.
  * Opened from the web client signed in as someone else, the admin app signs its session out and
- * takes the web client's, so that it never shows another user's pages than the web client's. It
- * waits for the status first: the session is asked with the web client's current sign-in, without
- * which one the web client handed over ends (see webClientToken).
+ * takes the web client's, so that it never shows another user's pages than the web client's.
  */
-export async function fetchSession(signal?: AbortSignal): Promise<SessionUser | null> {
-  const serverId = await queryClient
-    .ensureQueryData({ queryKey: queryKeys.status, queryFn: ({ signal }) => fetchStatus(signal) })
-    .then(
-      (answer) => answer.serverId,
-      () => undefined,
-    )
+export async function fetchSession(
+  serverId: string,
+  signal?: AbortSignal,
+): Promise<SessionUser | null> {
   try {
     const user = (await request<{ user: SessionUser }>('GET', '/session', undefined, signal)).user
     if (!arrivedAsAnotherUser(serverId, user.id)) return user
@@ -2838,7 +2833,20 @@ export async function fetchSession(signal?: AbortSignal): Promise<SessionUser | 
   }
 }
 
-export const signOut = () => request<void>('DELETE', '/session')
+/** Updating the mounted query keeps its observer. An older refresh must never undo a sign-in or sign-out. */
+export function setSession(user: SessionUser | null) {
+  void queryClient.cancelQueries({ queryKey: queryKeys.session })
+  queryClient.setQueryData(queryKeys.session, user)
+}
+
+export async function signOut() {
+  try {
+    await request<void>('DELETE', '/session')
+  } catch (error) {
+    // A session that already ended needs no further sign-out.
+    if (!(error instanceof ApiError && error.status === 401)) throw error
+  }
+}
 
 export const changePassword = (body: { currentPassword: string; newPassword: string }) =>
   request<void>('PUT', '/account/password', body)
@@ -4689,7 +4697,8 @@ export type JellyfinCredentials =
 /** Reads a server's users with credentials, which the server never keeps. */
 export const connectJellyfin = (
   body: { kind: ServerKind; address: string } & JellyfinCredentials,
-) => request<JellyfinConnection>('POST', '/jellyfin-import/users', body)
+  signal: AbortSignal,
+) => request<JellyfinConnection>('POST', '/jellyfin-import/users', body, signal)
 
 /**
  * Creates the new users (all or none), then starts importing the watch data in the background;
@@ -4783,12 +4792,17 @@ const plexBases: Record<PlexSignInFor, string> = {
 }
 
 /** Starts the user's sign-in to Plex, dropping the one held before. */
-export const startPlexSignIn = (of: PlexSignInFor) =>
-  request<PlexSignIn>('POST', `${plexBases[of]}/sign-in`)
+export const startPlexSignIn = (of: PlexSignInFor, signal: AbortSignal) =>
+  request<PlexSignIn>('POST', `${plexBases[of]}/sign-in`, undefined, signal)
 
 /** The account once Plex signed the user in, else pending. */
-export const pollPlexSignIn = (of: PlexSignInFor) =>
-  request<PlexAccount | { pending: true }>('POST', `${plexBases[of]}/sign-in/poll`)
+export const pollPlexSignIn = (of: PlexSignInFor, signal: AbortSignal) =>
+  request<PlexAccount | { pending: true }>(
+    'POST',
+    `${plexBases[of]}/sign-in/poll`,
+    undefined,
+    signal,
+  )
 
 /** Reads the profile of the Plex Home chosen, with its PIN when it has one. */
 export const choosePlexProfile = (profile: string, pin: string) =>
@@ -4997,31 +5011,32 @@ export type StremioUnlock = { key: string; profile: string; pin: string }
  * when `stayConnected` asks for it.
  */
 export type AppReaders = {
-  nuvio: (body: NuvioSignIn) => Promise<AppAccount>
+  nuvio: (body: NuvioSignIn, signal: AbortSignal) => Promise<AppAccount>
   stremio: {
-    startLink: () => Promise<StremioLink>
-    pollLink: (stayConnected: boolean) => Promise<StremioLinkPoll>
-    password: (body: StremioSignIn) => Promise<AppAccount>
-    key: (key: string, stayConnected: boolean) => Promise<AppAccount>
+    startLink: (signal: AbortSignal) => Promise<StremioLink>
+    pollLink: (stayConnected: boolean, signal: AbortSignal) => Promise<StremioLinkPoll>
+    password: (body: StremioSignIn, signal: AbortSignal) => Promise<AppAccount>
+    key: (key: string, stayConnected: boolean, signal: AbortSignal) => Promise<AppAccount>
     /**
      * Opens, with its PIN, a profile of the account held under `key` that asks for it, and answers
      * the account with that profile read. The PIN goes to Stremio only, and is never kept.
      */
-    unlock: (body: StremioUnlock) => Promise<AppAccount>
+    unlock: (body: StremioUnlock, signal: AbortSignal) => Promise<AppAccount>
   }
 }
 
 /** The readers of the app import routes under `base`. */
 const appReaders = (base: string): AppReaders => ({
-  nuvio: (body) => request<AppAccount>('POST', `${base}/nuvio`, body),
+  nuvio: (body, signal) => request<AppAccount>('POST', `${base}/nuvio`, body, signal),
   stremio: {
-    startLink: () => request<StremioLink>('POST', `${base}/stremio/link`),
-    pollLink: (stayConnected) =>
-      request<StremioLinkPoll>('POST', `${base}/stremio/link/poll`, { stayConnected }),
-    password: (body) => request<AppAccount>('POST', `${base}/stremio/password`, body),
-    key: (key, stayConnected) =>
-      request<AppAccount>('POST', `${base}/stremio/key`, { key, stayConnected }),
-    unlock: (body) => request<AppAccount>('POST', `${base}/stremio/unlock`, body),
+    startLink: (signal) => request<StremioLink>('POST', `${base}/stremio/link`, undefined, signal),
+    pollLink: (stayConnected, signal) =>
+      request<StremioLinkPoll>('POST', `${base}/stremio/link/poll`, { stayConnected }, signal),
+    password: (body, signal) =>
+      request<AppAccount>('POST', `${base}/stremio/password`, body, signal),
+    key: (key, stayConnected, signal) =>
+      request<AppAccount>('POST', `${base}/stremio/key`, { key, stayConnected }, signal),
+    unlock: (body, signal) => request<AppAccount>('POST', `${base}/stremio/unlock`, body, signal),
   },
 })
 
@@ -6028,31 +6043,17 @@ export const moveLineupChannel = (
   before: string | null,
 ) => request<void>('POST', `${sourcePath(scope, id)}/channels/${seg(channelId)}/move`, { before })
 
-/** Turns the selected channels on or off; a dry run only counts them. */
+/** Changes enabled or Show in apps for the selected channels. A dry run only counts them. */
 export const bulkLineupChannels = (
   scope: Scope,
   id: string,
   selector: BulkSelector,
-  enabled: boolean,
-  dryRun: boolean,
+  change: { enabled: boolean } | { showInApps: boolean },
+  dryRun = false,
 ) =>
   request<{ matched: number; changed: number }>('POST', `${sourcePath(scope, id)}/channels/bulk`, {
     ...selector,
-    enabled,
-    dryRun,
-  })
-
-/** Turns Show in apps on or off for the selected channels; a dry run only counts them. */
-export const bulkShowLineupChannels = (
-  scope: Scope,
-  id: string,
-  selector: BulkSelector,
-  showInApps: boolean,
-  dryRun: boolean,
-) =>
-  request<{ matched: number; changed: number }>('POST', `${sourcePath(scope, id)}/channels/bulk`, {
-    ...selector,
-    showInApps,
+    ...change,
     dryRun,
   })
 
@@ -7719,14 +7720,15 @@ export type UpdateToolAnswer = { status: number; body: string }
 export const askUpdateTool = (confirmation: TwoStepConfirmation) =>
   request<UpdateToolAnswer>('POST', '/server/update-tool', confirmation)
 
-/** The log lines written after the first `after`, and the `after` of the next call. */
-export const fetchLogLines = (after: number, limit: number, signal?: AbortSignal) =>
-  request<{ lines: string[]; next: number }>(
-    'GET',
-    `/logs?after=${after}&limit=${limit}`,
-    undefined,
-    signal,
-  )
+/** The log instance is absent on older servers. */
+export type LogCursor = { next: number; instance?: string }
+export type LogPage = LogCursor & { lines: string[] }
+
+export function fetchLogLines(cursor: LogCursor, limit: number, signal?: AbortSignal) {
+  const query = new URLSearchParams({ after: String(cursor.next), limit: String(limit) })
+  if (cursor.instance) query.set('instance', cursor.instance)
+  return request<LogPage>('GET', `/logs?${query}`, undefined, signal)
+}
 
 export const logDownloadUrl = `${apiBase}/logs/download`
 

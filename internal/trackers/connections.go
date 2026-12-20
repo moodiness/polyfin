@@ -80,7 +80,9 @@ func (s *Service) connect(ctx context.Context, user accounts.ID, service string,
 	if err != nil {
 		return err
 	}
-	s.clearLane(laneKey{user, service})
+	key := laneKey{user, service}
+	s.clearLane(key)
+	s.stopImport(key)
 	s.logger.Info("A user connected a tracking service", "user_id", user.String(), "service", service)
 	return nil
 }
@@ -219,10 +221,10 @@ func (s *Service) status(ctx context.Context, user accounts.ID, service string) 
 	}
 	s.mu.Lock()
 	key := laneKey{user, service}
-	if p := s.pending[key]; p != nil && ByPaste(service) && !s.now().Before(p.expiresAt) {
+	if p := s.pending[key]; p != nil && !p.checking && ByPaste(service) && !s.now().Before(p.expiresAt) {
 		// A paste service's code is not polled: it ends when it expires.
 		delete(s.pending, key)
-	} else if p != nil {
+	} else if p != nil && !p.checking {
 		status.Code = &Code{UserCode: p.userCode, VerificationURL: p.verificationURL, ExpiresAt: p.expiresAt}
 	}
 	if refused, ok := s.refusedApps[key]; ok {
@@ -267,6 +269,11 @@ func (s *Service) ConnectKey(ctx context.Context, user accounts.ID, service, key
 	if !validKey(key) {
 		return Status{}, ErrInvalidKey
 	}
+	lane := laneKey{user, service}
+	s.mu.Lock()
+	check := s.beginCheck(lane)
+	s.mu.Unlock()
+	defer s.finishAttempt(lane, check)
 	account, err := s.checkKey(ctx, service, key)
 	if err != nil {
 		return Status{}, err
@@ -275,14 +282,16 @@ func (s *Service) ConnectKey(ctx context.Context, user accounts.ID, service, key
 	if account != "" {
 		c.account = &account
 	}
-	if err := s.connect(ctx, user, service, c); err != nil {
+	if err := s.saveApproval(ctx, lane, check, c); err != nil {
 		return Status{}, err
 	}
 	return s.status(ctx, user, service)
 }
 
-// pending is a code connection waiting for the user.
+// pending identifies one sign-in attempt. A check waits for the service
+// to accept a key or issue a code. Only an issued code is shown to users.
 type pending struct {
+	checking                  bool
 	user                      accounts.ID
 	service                   string
 	deviceCode                string
@@ -298,6 +307,25 @@ type pending struct {
 
 func (p *pending) cancel() {
 	p.once.Do(func() { close(p.done) })
+}
+
+// beginCheck supersedes the last attempt before making a remote request.
+// The service's lock is held.
+func (s *Service) beginCheck(key laneKey) *pending {
+	if old := s.pending[key]; old != nil {
+		old.cancel()
+	}
+	p := &pending{checking: true, done: make(chan struct{})}
+	s.pending[key] = p
+	return p
+}
+
+func (s *Service) finishAttempt(key laneKey, p *pending) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pending[key] == p {
+		delete(s.pending, key)
+	}
 }
 
 // codeAnswer is the answer of Trakt and Simkl to a request for a code.
@@ -328,16 +356,18 @@ func (s *Service) StartCode(ctx context.Context, user accounts.ID, service strin
 	key := laneKey{user, service}
 	s.mu.Lock()
 	delete(s.refusedApps, key)
+	check := s.beginCheck(key)
 	s.mu.Unlock()
+	defer s.finishAttempt(key, check)
 	if ByPaste(service) {
-		return s.startPaste(ctx, key, settings)
+		return s.wait(ctx, key, check, s.pasteCode(key, settings))
 	}
 	if service == LastFM {
 		p, err := s.lastFMToken(ctx, user, settings)
 		if err != nil {
 			return Status{}, err
 		}
-		return s.wait(ctx, key, p)
+		return s.wait(ctx, key, check, p)
 	}
 	var (
 		r   reply
@@ -375,23 +405,27 @@ func (s *Service) StartCode(ctx context.Context, user accounts.ID, service strin
 			p.verificationURL = answer.VerificationURI
 		}
 	}
-	return s.wait(ctx, key, p)
+	return s.wait(ctx, key, check, p)
 }
 
-// wait has p wait for its user in place of the code waiting for key, and
-// returns the status of the user's connection with p: the first poll,
-// which may end p at once, starts once the status shows p.
-func (s *Service) wait(ctx context.Context, key laneKey, p *pending) (Status, error) {
+// wait publishes a code only for the current attempt. The first poll,
+// which may end it at once, starts once the status shows the code.
+func (s *Service) wait(ctx context.Context, key laneKey, check, p *pending) (Status, error) {
 	s.mu.Lock()
-	if old := s.pending[key]; old != nil {
-		old.cancel()
+	if s.pending[key] != check {
+		s.mu.Unlock()
+		return Status{}, ErrInvalidCode
 	}
 	s.pending[key] = p
 	s.mu.Unlock()
 	status, err := s.status(ctx, p.user, p.service)
-	s.mu.Lock()
-	s.spawn(func() { s.poll(p) })
-	s.mu.Unlock()
+	if !ByPaste(key.service) {
+		s.mu.Lock()
+		if s.pending[key] == p && !s.spawn(func() { s.poll(p) }) {
+			delete(s.pending, key)
+		}
+		s.mu.Unlock()
+	}
 	return status, err
 }
 
@@ -434,13 +468,7 @@ func (s *Service) expiry(t tokens) *time.Time {
 // poll waits for the user to enter the code of p, at the pace the service
 // asks, until they do, refuse, or the code expires.
 func (s *Service) poll(p *pending) {
-	defer func() {
-		s.mu.Lock()
-		if s.pending[laneKey{p.user, p.service}] == p {
-			delete(s.pending, laneKey{p.user, p.service})
-		}
-		s.mu.Unlock()
-	}()
+	defer s.finishAttempt(laneKey{p.user, p.service}, p)
 	for {
 		timer := time.NewTimer(p.interval)
 		select {
@@ -464,31 +492,17 @@ func (s *Service) poll(p *pending) {
 		case appRefused:
 			key := laneKey{p.user, p.service}
 			s.mu.Lock()
-			s.refusedApps[key] = appCredentials(p.service, s.settings())
-			// The code ends with the refusal, in the same step: a status in
-			// between would show the code with the refused app.
-			if s.pending[key] == p {
-				delete(s.pending, key)
+			if s.pending[key] != p {
+				s.mu.Unlock()
+				return
 			}
+			s.refusedApps[key] = appCredentials(p.service, s.settings())
+			delete(s.pending, key)
 			s.mu.Unlock()
 			s.logger.Info("A tracking service refused this server's app: its credentials need checking under Settings › Tracking",
 				"user_id", p.user.String(), "service", p.service)
 			return
 		case approved:
-			// The code ends before the connection is saved, in the same step
-			// as the check that it still waits: a status after the saving
-			// would otherwise show the connection with its code.
-			key := laneKey{p.user, p.service}
-			s.mu.Lock()
-			current := s.pending[key] == p
-			if current {
-				delete(s.pending, key)
-			}
-			s.mu.Unlock()
-			if !current {
-				// Disconnected or started again meanwhile.
-				return
-			}
 			c := connection{token: t.AccessToken, refresh: t.RefreshToken, expires: s.expiry(t), connectedAt: s.now().UTC().Truncate(time.Second)}
 			account := t.account
 			if ByCode(p.service) {
@@ -497,12 +511,31 @@ func (s *Service) poll(p *pending) {
 			if account != "" {
 				c.account = &account
 			}
-			if err := s.connect(s.ctx, p.user, p.service, c); err != nil {
+			err := s.saveApproval(s.ctx, laneKey{p.user, p.service}, p, c)
+			if err != nil && !errors.Is(err, ErrInvalidCode) {
 				s.logger.Warn("A tracking connection could not be saved", "service", p.service, "error", err)
 			}
 			return
 		}
 	}
+}
+
+// saveApproval commits only the current attempt. Serialize the write with
+// Disconnect, leaving the remote token and account lookups cancellable.
+func (s *Service) saveApproval(ctx context.Context, key laneKey, p *pending, c connection) error {
+	defer s.changes.lock(key)()
+	s.mu.Lock()
+	if s.pending[key] != p {
+		s.mu.Unlock()
+		if ByKey(key.service) {
+			return ErrInvalidKey
+		}
+		return ErrInvalidCode
+	}
+	delete(s.pending, key)
+	delete(s.refusedApps, key)
+	s.mu.Unlock()
+	return s.connect(ctx, key.user, key.service, c)
 }
 
 // pollCode asks the service of p whether its user entered the code.
@@ -613,6 +646,7 @@ func (s *Service) Disconnect(ctx context.Context, user accounts.ID, service stri
 		return ErrUnknownService
 	}
 	key := laneKey{user, service}
+	defer s.changes.lock(key)()
 	s.mu.Lock()
 	if p := s.pending[key]; p != nil {
 		p.cancel()
@@ -725,26 +759,40 @@ func (s *Service) revoke(service, token, refresh string) {
 // errTokenRefused reports a refresh token the service refused.
 var errTokenRefused = errors.New("refresh token refused")
 
-// refreshLocks keeps one refresh of a connection at a time: Trakt's
-// refresh tokens work once.
-type refreshLocks struct {
+// connectionLocks serializes one kind of work per user and service.
+// Forget the lock when no caller holds or waits for it.
+type connectionLocks struct {
 	mu    sync.Mutex
-	locks map[laneKey]*sync.Mutex
+	locks map[laneKey]*connectionLock
 }
 
-func (r *refreshLocks) lock(key laneKey) func() {
+type connectionLock struct {
+	mu    sync.Mutex
+	users int
+}
+
+func (r *connectionLocks) lock(key laneKey) func() {
 	r.mu.Lock()
 	if r.locks == nil {
-		r.locks = map[laneKey]*sync.Mutex{}
+		r.locks = map[laneKey]*connectionLock{}
 	}
 	l := r.locks[key]
 	if l == nil {
-		l = &sync.Mutex{}
+		l = &connectionLock{}
 		r.locks[key] = l
 	}
+	l.users++
 	r.mu.Unlock()
-	l.Lock()
-	return l.Unlock
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		r.mu.Lock()
+		l.users--
+		if l.users == 0 {
+			delete(r.locks, key)
+		}
+		r.mu.Unlock()
+	}
 }
 
 // fresh returns the connection of key with a token that does not expire
@@ -806,10 +854,14 @@ func (s *Service) fresh(ctx context.Context, key laneKey, refusedToken string) (
 	if t.RefreshToken == "" {
 		t.RefreshToken = c.refresh
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE tracking_connections SET token = $4, refresh_token = $5, expires_at = $6
+	tag, err := s.db.Exec(ctx, `UPDATE tracking_connections SET token = $4, refresh_token = $5, expires_at = $6
 		WHERE user_id = $1 AND service = $2 AND token = $3`, key.user, key.service, c.stored,
-		s.box.Seal(t.AccessToken), s.box.Seal(t.RefreshToken), s.expiry(t)); err != nil {
+		s.box.Seal(t.AccessToken), s.box.Seal(t.RefreshToken), s.expiry(t))
+	if err != nil {
 		return c, err
+	}
+	if tag.RowsAffected() == 0 {
+		return c, ErrNotConnected
 	}
 	c.token, c.refresh, c.expires = t.AccessToken, t.RefreshToken, s.expiry(t)
 	return c, nil
@@ -836,8 +888,8 @@ func (s *Service) refreshDue() {
 		if !Available(key.service, s.settings()) {
 			continue
 		}
-		if _, err := s.fresh(s.ctx, key, ""); errors.Is(err, errTokenRefused) {
-			s.refusedToken(s.ctx, key)
+		if c, err := s.fresh(s.ctx, key, ""); errors.Is(err, errTokenRefused) {
+			s.refusedToken(s.ctx, key, c.token)
 		}
 	}
 }

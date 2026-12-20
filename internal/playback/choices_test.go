@@ -3,9 +3,7 @@ package playback
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"reflect"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,18 +12,13 @@ import (
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // An analysis that outlasts the settings' timeout is given up, of a file
 // as of a live stream, and the version is not tried again for a while.
 func TestAnalysesStopAtTheSettingsTimeout(t *testing.T) {
 	t.Parallel()
-	skipWithoutShell(t)
-	path := filepath.Join(t.TempDir(), "ffprobe")
-	if err := process.WriteExecutable(path, strings.NewReader("#!/bin/sh\nexec sleep 60\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	path := delayedProbe(t, "", time.Minute)
 	// The channel answers with a live playlist: its start is checked
 	// before ffprobe reads it. The file is read with ranges, as its
 	// keyframe index is read during the analysis.

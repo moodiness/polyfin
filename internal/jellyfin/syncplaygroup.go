@@ -144,10 +144,9 @@ type syncGroup struct {
 	state   groupState
 	// While waiting: whether to play once everyone is ready, the state
 	// the wait began in, and whether the position jumped meanwhile.
-	resumePlaying   bool
-	initialState    groupState
-	initialStateSet bool
-	positionJumped  bool
+	resumePlaying  bool
+	initialState   groupState
+	positionJumped bool
 	// While playing: whether playback was forced to start, so that
 	// buffering members do not stop it.
 	ignoreBuffering bool
@@ -261,11 +260,11 @@ func (g *syncGroup) info() GroupInfoDto {
 // and round from the queue's start, each once, maxListedTitles at most.
 // A queue of fewer titles is checked whole.
 func (g *syncGroup) listed() []accounts.ID {
-	items := g.queue.items()
+	items := g.queue.entries()
 	from := max(g.queue.playing, 0)
 	var titles []accounts.ID
 	for i := range items {
-		item := items[(from+i)%len(items)]
+		item := items[(from+i)%len(items)].item
 		if slices.Contains(titles, item) {
 			continue
 		}
@@ -278,40 +277,18 @@ func (g *syncGroup) listed() []accounts.ID {
 
 // setState changes the group's state, the next one starting afresh.
 func (g *syncGroup) setState(state groupState) {
-	g.state = state
-	switch state {
-	case stateWaiting:
-		g.resumePlaying, g.initialStateSet, g.positionJumped = false, false, false
-	case statePlaying:
-		g.ignoreBuffering = false
-	}
-	if state != stateWaiting {
+	if state == stateWaiting {
+		if g.state == stateWaiting {
+			return
+		}
+		g.initialState, g.resumePlaying, g.positionJumped = g.state, false, false
+	} else {
 		g.setWaitDeadline(time.Time{})
+		if state == statePlaying {
+			g.ignoreBuffering = false
+		}
 	}
-}
-
-// wait starts waiting, unless the group already does.
-func (g *syncGroup) wait(prev groupState) {
-	if prev != stateWaiting {
-		g.setState(stateWaiting)
-	}
-}
-
-// waitingSince remembers the state a wait began in.
-func (g *syncGroup) waitingSince(prev groupState) {
-	if !g.initialStateSet {
-		g.initialState, g.initialStateSet = prev, true
-	}
-}
-
-// fallBack returns to the state before a wait that changed nothing.
-func (g *syncGroup) fallBack(prev groupState) {
-	switch prev {
-	case statePlaying, statePaused:
-		g.setState(prev)
-	default:
-		g.setState(stateIdle)
-	}
+	g.state = state
 }
 
 // restart plays the current item from its start.
@@ -409,7 +386,7 @@ func (g *syncGroup) waitTimedOut() {
 	// may act for it.
 	from := g.members[i].device
 	if g.resumePlaying {
-		g.waitingUnpause(from, stateWaiting)
+		g.waitingUnpause(from)
 		return
 	}
 	g.setAllBuffering(false)
@@ -449,7 +426,10 @@ func (g *syncGroup) join(member *groupMember) {
 
 // leave takes a member out of the group.
 func (g *syncGroup) leave(member *groupMember) {
-	g.sessionLeaving(member.device)
+	if g.state == stateWaiting {
+		g.setBuffering(member.device, false)
+		g.finishWait(member.device)
+	}
 	g.members = slices.DeleteFunc(g.members, func(m *groupMember) bool { return m == member })
 	g.updateWaitDeadline(false)
 	// Jellyfin names the group in its usual form here, with hyphens.
@@ -462,8 +442,7 @@ func (g *syncGroup) sessionJoined(from accounts.ID) {
 	case stateIdle:
 		g.stopCommand(from, prev)
 	case statePaused, statePlaying, stateWaiting:
-		g.wait(prev)
-		g.waitingSince(prev)
+		g.setState(stateWaiting)
 		if prev == statePlaying {
 			g.resumePlaying = true
 			g.catchUp()
@@ -471,24 +450,23 @@ func (g *syncGroup) sessionJoined(from accounts.ID) {
 		g.update(from, toSession, "PlayQueue", g.queueUpdate("NewPlaylist"))
 		g.setBuffering(from, true)
 		g.command(from, toReady, g.newCommand("Pause"))
+		g.finishWait(from)
 	}
 }
 
-func (g *syncGroup) sessionLeaving(from accounts.ID) {
-	if g.state != stateWaiting {
+// A wait can end without a Ready request. The last member being waited
+// for can leave or opt out, or everyone can already be ignoring waits.
+func (g *syncGroup) finishWait(from accounts.ID) {
+	if g.state != stateWaiting || g.isBuffering() {
 		return
 	}
-	g.waitingSince(stateWaiting)
-	g.setBuffering(from, false)
-	if g.isBuffering() {
-		return
-	}
-	// The member the group waited for leaves.
+	g.setAllBuffering(false)
 	if g.resumePlaying {
 		g.setState(statePlaying)
 		g.playingUnpause(from, stateWaiting)
 	} else {
 		g.setState(statePaused)
+		g.pausedReady(from, stateWaiting)
 	}
 }
 
@@ -497,11 +475,16 @@ func (g *syncGroup) handle(from accounts.ID, r syncRequest) {
 	prev := g.state
 	switch r.kind {
 	case "Play":
-		g.wait(prev)
-		g.waitingPlay(from, prev, r)
+		if r.allowed && r.index >= 0 && r.index < len(r.items) {
+			g.queue.reset()
+			g.queue.set(r.items)
+			g.queue.playIndex(r.index)
+			g.loadEntry(from, "NewPlaylist", r.position)
+		}
 	case "SetPlaylistItem":
-		g.wait(prev)
-		g.waitingSetPlaylistItem(from, prev, r)
+		if g.queue.playEntry(r.entry) {
+			g.loadEntry(from, "SetCurrentItem", 0)
+		}
 	case "RemoveFromPlaylist":
 		g.removeFromPlaylist(from, r)
 	case "MovePlaylistItem":
@@ -513,15 +496,18 @@ func (g *syncGroup) handle(from accounts.ID, r syncRequest) {
 	case "Unpause":
 		switch prev {
 		case stateIdle:
-			g.setState(stateWaiting)
-			g.waitingUnpause(from, prev)
+			if g.queue.playing >= 0 {
+				g.loadEntry(from, "NewPlaylist", 0)
+			} else {
+				g.stopCommand(from, prev)
+			}
 		case statePaused:
 			g.setState(statePlaying)
 			g.playingUnpause(from, prev)
 		case statePlaying:
 			g.playingUnpause(from, prev)
 		case stateWaiting:
-			g.waitingUnpause(from, prev)
+			g.waitingUnpause(from)
 		}
 	case "Pause":
 		switch prev {
@@ -533,7 +519,6 @@ func (g *syncGroup) handle(from accounts.ID, r syncRequest) {
 			g.setState(statePaused)
 			g.pausedPause(from, prev)
 		case stateWaiting:
-			g.waitingSince(prev)
 			g.resumePlaying = false
 			g.stateUpdate(from, "Pause")
 		}
@@ -547,21 +532,23 @@ func (g *syncGroup) handle(from accounts.ID, r syncRequest) {
 			g.stopCommand(from, prev)
 			return
 		}
-		g.wait(prev)
+		g.setState(stateWaiting)
 		g.waitingSeek(from, prev, r)
 	case "Buffer":
-		switch prev {
-		case stateIdle:
+		if prev == stateIdle {
 			g.stopCommand(from, prev)
-		case statePlaying:
-			if g.ignoreBuffering {
-				return
-			}
-			fallthrough
-		default:
-			g.wait(prev)
-			g.waitingBuffer(from, prev, r)
+			return
 		}
+		if r.entry != g.queue.playingEntry() {
+			// A late report for a previous item only affects its sender.
+			g.update(from, toSession, "PlayQueue", g.queueUpdate("SetCurrentItem"))
+			return
+		}
+		if m := g.member(from); m == nil || m.ignoreWait || (prev == statePlaying && g.ignoreBuffering) {
+			return
+		}
+		g.setState(stateWaiting)
+		g.waitingBuffer(from, prev)
 	case "Ready":
 		switch prev {
 		case stateIdle:
@@ -574,8 +561,14 @@ func (g *syncGroup) handle(from accounts.ID, r syncRequest) {
 			g.waitingReady(from, r)
 		}
 	case "NextItem", "PreviousItem":
-		g.wait(prev)
-		g.waitingSkip(from, prev, r)
+		// Two members may have tried to skip the same entry.
+		skip := g.queue.next
+		if r.kind == "PreviousItem" {
+			skip = g.queue.previous
+		}
+		if r.entry == g.queue.playingEntry() && skip() {
+			g.loadEntry(from, r.kind, 0)
+		}
 	case "SetRepeatMode":
 		g.queue.setRepeat(r.mode)
 		g.update(from, toAll, "PlayQueue", g.queueUpdate("RepeatMode"))
@@ -589,16 +582,7 @@ func (g *syncGroup) handle(from accounts.ID, r syncRequest) {
 		}
 	case "IgnoreWait":
 		g.setIgnoreWait(from, r.ignoreWait)
-		if prev != stateWaiting || g.isBuffering() {
-			return
-		}
-		// The member the group waited for stopped following playback.
-		if g.resumePlaying {
-			g.setState(statePlaying)
-			g.playingUnpause(from, prev)
-		} else {
-			g.setState(statePaused)
-		}
+		g.finishWait(from)
 	}
 }
 
@@ -618,7 +602,9 @@ func (g *syncGroup) pausedPause(from accounts.ID, prev groupState) {
 		g.command(from, toSession, g.newCommand("Pause"))
 		return
 	}
-	g.catchUp()
+	if prev == statePlaying {
+		g.catchUp()
+	}
 	g.command(from, toAll, g.newCommand("Pause"))
 	g.stateUpdate(from, "Pause")
 }
@@ -655,38 +641,15 @@ func (g *syncGroup) playingReady(from accounts.ID, prev groupState) {
 	}
 }
 
-// waitingPlay replaces the queue. Jellyfin takes queues of any length;
-// Polyfin refuses those longer than maxQueueEntries.
-func (g *syncGroup) waitingPlay(from accounts.ID, prev groupState, r syncRequest) {
-	g.waitingSince(prev)
-	g.resumePlaying = true
-	ok := r.allowed && r.index >= 0 && r.index < len(r.items)
-	g.positionJumped = ok
-	if !ok {
-		g.fallBack(prev)
-		return
-	}
-	g.queue.reset()
-	g.queue.set(r.items)
-	g.queue.playIndex(r.index)
-	g.position = r.position
-	g.lastActivity = time.Now()
-	g.update(from, toAll, "PlayQueue", g.queueUpdate("NewPlaylist"))
+// loadEntry starts a new wait only after a playlist change succeeds.
+// A rejected command must preserve the current entry and any existing wait.
+func (g *syncGroup) loadEntry(from accounts.ID, reason string, position int64) {
+	g.setState(stateWaiting)
+	g.resumePlaying, g.positionJumped = true, true
+	g.position, g.lastActivity = position, time.Now()
+	g.update(from, toAll, "PlayQueue", g.queueUpdate(reason))
 	g.setAllBuffering(true)
-}
-
-func (g *syncGroup) waitingSetPlaylistItem(from accounts.ID, prev groupState, r syncRequest) {
-	g.waitingSince(prev)
-	g.resumePlaying = true
-	found := g.queue.playEntry(r.entry)
-	g.restart()
-	g.positionJumped = found
-	if !found {
-		g.fallBack(prev)
-		return
-	}
-	g.update(from, toAll, "PlayQueue", g.queueUpdate("SetCurrentItem"))
-	g.setAllBuffering(true)
+	g.finishWait(from)
 }
 
 func (g *syncGroup) removeFromPlaylist(from accounts.ID, r syncRequest) {
@@ -725,23 +688,15 @@ func (g *syncGroup) addToQueue(from accounts.ID, r syncRequest) {
 	g.update(from, toAll, "PlayQueue", g.queueUpdate(reason))
 }
 
-func (g *syncGroup) waitingUnpause(from accounts.ID, prev groupState) {
-	g.waitingSince(prev)
-	switch {
-	case prev == stateIdle:
-		g.resumePlaying = true
-		g.restart()
-		g.positionJumped = true
-		g.update(from, toAll, "PlayQueue", g.queueUpdate("NewPlaylist"))
-		g.setAllBuffering(true)
-	case g.resumePlaying:
+func (g *syncGroup) waitingUnpause(from accounts.ID) {
+	if g.resumePlaying {
 		// Playback is forced to start without the members not ready, who
 		// may not stop it until the group's state changes.
 		g.setAllBuffering(false)
 		g.setState(statePlaying)
 		g.ignoreBuffering = true
 		g.playingUnpause(from, stateWaiting)
-	default:
+	} else {
 		// The group would have paused once ready; it plays instead.
 		g.resumePlaying = true
 		g.stateUpdate(from, "Unpause")
@@ -755,7 +710,6 @@ func (g *syncGroup) waitingUnpause(from accounts.ID, prev groupState) {
 // maxPositionTicks, so that a seek into the last minutes of a longer
 // version holds.
 func (g *syncGroup) waitingSeek(from accounts.ID, prev groupState, r syncRequest) {
-	g.waitingSince(prev)
 	switch prev {
 	case statePlaying:
 		g.resumePlaying = true
@@ -768,30 +722,22 @@ func (g *syncGroup) waitingSeek(from accounts.ID, prev groupState, r syncRequest
 	g.command(from, toAll, g.newCommand("Seek"))
 	g.setAllBuffering(true)
 	g.stateUpdate(from, "Seek")
+	g.finishWait(from)
 }
 
 // waitingBuffer has the group wait for a member that buffers, the others
 // pausing meanwhile.
-func (g *syncGroup) waitingBuffer(from accounts.ID, prev groupState, r syncRequest) {
-	g.waitingSince(prev)
-	if r.entry != g.queue.playingEntry() {
-		// The member plays another item than the group's.
-		g.update(from, toSession, "PlayQueue", g.queueUpdate("SetCurrentItem"))
-		g.setBuffering(from, true)
-		return
-	}
+func (g *syncGroup) waitingBuffer(from accounts.ID, prev groupState) {
+	g.setBuffering(from, true)
 	switch prev {
 	case statePlaying:
 		g.resumePlaying = true
-		g.setBuffering(from, true)
 		g.catchUp()
 		g.command(from, toReady, g.newCommand("Pause"))
 	case statePaused:
 		g.resumePlaying = false
-		g.setBuffering(from, true)
 		g.command(from, toSession, g.newCommand("Pause"))
 	case stateWaiting:
-		g.setBuffering(from, true)
 		if !g.resumePlaying {
 			g.command(from, toSession, g.newCommand("Pause"))
 		}
@@ -803,7 +749,6 @@ func (g *syncGroup) waitingBuffer(from accounts.ID, prev groupState, r syncReque
 // everyone is, the group plays or pauses as it was to; a member too far
 // from the group's position is told to seek first.
 func (g *syncGroup) waitingReady(from accounts.ID, r syncRequest) {
-	g.waitingSince(stateWaiting)
 	if r.entry != g.queue.playingEntry() {
 		g.update(from, toSession, "PlayQueue", g.queueUpdate("SetCurrentItem"))
 		g.setBuffering(from, true)
@@ -835,7 +780,7 @@ func (g *syncGroup) waitingReady(from accounts.ID, r syncRequest) {
 		case statePlaying:
 			// A pause was asked while waiting.
 			g.pausedPause(from, stateWaiting)
-		case statePaused:
+		default:
 			g.pausedReady(from, stateWaiting)
 		}
 		return
@@ -877,29 +822,6 @@ func (g *syncGroup) waitingReady(from accounts.ID, r syncRequest) {
 	}
 	g.setState(statePlaying)
 	g.playingReady(from, stateWaiting)
-}
-
-func (g *syncGroup) waitingSkip(from accounts.ID, prev groupState, r syncRequest) {
-	g.waitingSince(prev)
-	g.resumePlaying = true
-	// A member that does not know what plays would skip twice.
-	if r.entry != g.queue.playingEntry() {
-		return
-	}
-	reason, moved := "NextItem", false
-	if r.kind == "NextItem" {
-		moved = g.queue.next()
-	} else {
-		reason, moved = "PreviousItem", g.queue.previous()
-	}
-	g.positionJumped = moved
-	if !moved {
-		g.fallBack(prev)
-		return
-	}
-	g.restart()
-	g.update(from, toAll, "PlayQueue", g.queueUpdate(reason))
-	g.setAllBuffering(true)
 }
 
 func abs(n int64) int64 {

@@ -58,6 +58,52 @@ func marks(n int) ([]Item, []Data) {
 	return items, data
 }
 
+func BenchmarkHistory(b *testing.B) {
+	store, user, _ := setup(b)
+	items, data := marks(1600)
+	ids := make([]accounts.ID, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+	}
+	apply := func(item Item, d *Data) { *d = data[int(item.ID[0])<<8|int(item.ID[1])] }
+	if _, err := store.ChangeEach(b.Context(), user, items, apply); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("read", func(b *testing.B) {
+		for b.Loop() {
+			if got, err := store.Get(b.Context(), user, ids); err != nil || len(got) != len(items) {
+				b.Fatalf("read %d: %v", len(got), err)
+			}
+		}
+	})
+	b.Run("reapply", func(b *testing.B) {
+		for b.Loop() {
+			if got, err := store.ChangeEach(b.Context(), user, items, apply); err != nil || len(got) != len(items) {
+				b.Fatalf("wrote %d: %v", len(got), err)
+			}
+		}
+	})
+	for _, tc := range []struct {
+		name        string
+		size, every int
+	}{
+		{"progress", 1, 1}, {"sparse", len(items), 100}, {"full", len(items), 1},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			advance := func(item Item, d *Data) {
+				if (int(item.ID[0])<<8|int(item.ID[1]))%tc.every == 0 {
+					d.Position += time.Second
+				}
+			}
+			for b.Loop() {
+				if got, err := store.ChangeEach(b.Context(), user, items[:tc.size], advance); err != nil || len(got) != tc.size {
+					b.Fatalf("wrote %d: %v", len(got), err)
+				}
+			}
+		})
+	}
+}
+
 // Imports and app connections re-apply whole histories: marks that did
 // not change write no row, as the database audit measured with 1,598.
 func TestReapplyingUnchangedMarksWritesNoRow(t *testing.T) {
@@ -146,6 +192,67 @@ func TestChangedMarksAreWritten(t *testing.T) {
 		if err != nil || len(entries) != 1 || !step.check(entries[0]) {
 			t.Errorf("%s: stored %+v %v", step.name, entries, err)
 		}
+	}
+}
+
+// A progress report can learn that an existing item is a song, and a
+// later report without that information must leave the mark alone.
+func TestProgressCanIdentifyASong(t *testing.T) {
+	t.Parallel()
+	store, user, _ := setup(t)
+	tx, updated := inTransaction(t, store, "user_data")
+	id := accounts.ID{1}
+	for _, song := range []bool{false, true, true, false} {
+		if _, err := tx.Change(t.Context(), user, []Item{{ID: id, Song: song}}, func(*Data) {}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := updated(); n != 1 {
+		t.Errorf("learning that an item is a song made %d updates, want one", n)
+	}
+	rows, err := tx.db.Query(t.Context(), "SELECT song FROM user_data WHERE user_id = $1 AND item_id = $2", user, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var song bool
+	if !rows.Next() || rows.Scan(&song) != nil || !song {
+		t.Error("song mark missing")
+	}
+}
+
+// The caller can update a timestamp in place. Next Up must compare it
+// with the stored timestamp even in a batch with unchanged items.
+func TestAnEditedPlayDateStillMovesNextUp(t *testing.T) {
+	t.Parallel()
+	store, user, _ := setup(t)
+	series := accounts.ID{9}
+	episode := Item{ID: accounts.ID{3}, Series: series}
+	items := []Item{{ID: accounts.ID{4}}, episode, {ID: accounts.ID{1}}, episode}
+	first := time.Date(2026, 9, 1, 20, 0, 0, 0, time.UTC)
+	later := first.Add(2 * time.Hour)
+	if _, err := store.Change(t.Context(), user, items, func(d *Data) {
+		d.LastPlayed, d.Rating = new(first), new(6.0)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tx, updated := inTransaction(t, store, "user_data")
+	got, err := tx.ChangeEach(t.Context(), user, items, func(item Item, d *Data) {
+		if item.ID == episode.ID {
+			*d.LastPlayed, *d.Rating = later, 8
+		}
+	})
+	if err != nil || len(got) != 3 || !got[1].LastPlayed.Equal(later) || *got[1].Rating != 8 || updated() != 1 {
+		t.Fatalf("changed data: %+v, %v", got, err)
+	}
+	rows, err := tx.db.Query(t.Context(), "SELECT watched_at FROM next_up_series WHERE user_id = $1 AND series_id = $2", user, series)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var watched time.Time
+	if !rows.Next() || rows.Scan(&watched) != nil || !watched.Equal(later) {
+		t.Errorf("Next Up still at %v, want %v", watched, later)
 	}
 }
 

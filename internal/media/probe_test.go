@@ -7,14 +7,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/moodiness/polyfin/internal/process"
+	"github.com/moodiness/polyfin/internal/testfs/mediatool"
 )
+
+func TestMain(m *testing.M) {
+	mediatool.Run()
+	m.Run()
+}
 
 func TestParseReadsWhatTheRecordedClipsLack(t *testing.T) {
 	t.Parallel()
@@ -193,14 +197,13 @@ func TestProbeFindsChapters(t *testing.T) {
 // ends while it is read fails at once; a file's analysis reconnects.
 func TestLiveAnalysesNeverReconnect(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake ffprobe is a shell script")
+	path := mediatool.New(t, "")
+	args := path + ".args"
+	if err := os.WriteFile(args, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	args := filepath.Join(dir, "args")
-	path := filepath.Join(dir, "ffprobe")
-	script := "#!/bin/sh\necho \"$*\" > " + args + "\necho '{\"streams\": [{\"index\": 0, \"codec_type\": \"video\", \"codec_name\": \"h264\"}], \"format\": {}}'\n"
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
+	output := `{"streams": [{"index": 0, "codec_type": "video", "codec_name": "h264"}], "format": {}}`
+	if err := os.WriteFile(path+".json", []byte(output), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	prober := Prober{Path: path, Timeout: 5 * time.Second}
@@ -209,13 +212,16 @@ func TestLiveAnalysesNeverReconnect(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(data)
+		return strings.TrimSpace(string(data))
 	}
 	if _, err := prober.ProbeLive(t.Context(), "http://127.0.0.1:1/live.ts"); err != nil {
 		t.Fatal(err)
 	}
 	if live := read(); strings.Contains(live, "-reconnect") || !strings.Contains(live, "-probesize 1M -analyzeduration 1M") {
 		t.Errorf("a live analysis: %s", live)
+	}
+	if err := os.Truncate(args, 0); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := prober.Probe(t.Context(), "http://127.0.0.1:1/movie.mkv"); err != nil {
 		t.Fatal(err)

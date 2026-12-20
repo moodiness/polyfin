@@ -30,10 +30,10 @@ const (
 	recordKill = 10 * time.Second
 )
 
-// userLives counts the live encodings user watches and the recordings of
-// user, with the live encoding user joined first of those, which a new
-// one may make them leave. The caller holds m.mu.
-func (m *Manager) userLives(user string) (int, *live) {
+// liveReplacement returns the oldest channel user must leave to watch
+// or record another, nil if none. Starting an encoding also needs a
+// server slot. Joining one that runs already does not. The caller holds m.mu.
+func (m *Manager) liveReplacement(user string, starting bool) (*live, error) {
 	var oldest *live
 	var oldestJoined time.Time
 	mine := 0
@@ -51,7 +51,21 @@ func (m *Manager) userLives(user string) (int, *live) {
 			mine++
 		}
 	}
-	return mine, oldest
+	if mine < userLives {
+		oldest = nil
+	} else if oldest == nil {
+		return nil, ErrBusy // recordings only
+	}
+	if starting && m.runningLives()+len(m.recordings)+len(m.playouts) >= serverLives {
+		if oldest == nil {
+			return nil, ErrBusy
+		}
+		// Someone else watching keeps the encoding running.
+		if _, shared := oldest.converter(&userVersion{user: user}, true); shared {
+			return nil, ErrBusy
+		}
+	}
+	return oldest, nil
 }
 
 // Record copies the stream open opens into the MPEG-TS file at path, as it
@@ -116,17 +130,10 @@ func (m *Manager) takeLiveSlot(key Key, cancel context.CancelFunc) (release func
 		m.mu.Unlock()
 		return nil, ErrBusy
 	}
-	mine, oldest := m.userLives(key.User)
-	var replaced *live
-	switch {
-	case mine >= userLives && oldest == nil:
+	replaced, err := m.liveReplacement(key.User, true)
+	if err != nil {
 		m.mu.Unlock()
-		return nil, ErrBusy
-	case mine >= userLives:
-		replaced = oldest
-	case m.runningLives()+len(m.recordings)+len(m.playouts) >= serverLives:
-		m.mu.Unlock()
-		return nil, ErrBusy
+		return nil, err
 	}
 	m.recordings[key] = cancel
 	m.mu.Unlock()

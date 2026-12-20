@@ -52,7 +52,9 @@ func Parse(data []byte) ([]Cue, error) {
 		}
 		return script.Cues(), nil
 	}
-	var cues []Cue
+	// Estimate a film's cue count without reserving the full limit for a
+	// malformed file made up of blank lines.
+	cues := make([]Cue, 0, min(4096, strings.Count(text, "\n\n")+1))
 	for block := range strings.SplitSeq(text, "\n\n") {
 		if cue, ok := parseBlock(strings.Split(strings.Trim(block, "\n"), "\n")); ok {
 			if len(cues) == MaxCues {
@@ -63,6 +65,9 @@ func Parse(data []byte) ([]Cue, error) {
 	}
 	if len(cues) == 0 && !strings.HasPrefix(strings.TrimSpace(text), "WEBVTT") {
 		return nil, ErrUnsupported
+	}
+	if len(cues) == 0 {
+		return nil, nil
 	}
 	return cues, nil
 }
@@ -76,6 +81,7 @@ func Scan(r io.Reader, cue func(Cue)) error {
 	flush := func() {
 		if parsed, ok := parseBlock(block); ok {
 			cue(parsed)
+			block = nil // The callback owns these lines now.
 		}
 		block = block[:0]
 	}
@@ -109,12 +115,13 @@ func parseBlock(lines []string) (Cue, bool) {
 	if !ok {
 		return Cue{}, false
 	}
-	var text []string
+	text := lines[:0]
 	for _, line := range lines[timing+1:] {
 		if line = strings.TrimRight(line, " \t"); line != "" {
 			text = append(text, line)
 		}
 	}
+	clear(lines[len(text):])
 	return Cue{Start: start, End: end, Lines: text}, len(text) > 0
 }
 
@@ -122,39 +129,41 @@ func parseBlock(lines []string) (Cue, bool) {
 // before milliseconds, optional hours, and WebVTT cue settings after.
 func parseTiming(line string) (time.Duration, time.Duration, bool) {
 	left, right, _ := strings.Cut(line, "-->")
-	fields := strings.Fields(right)
-	if len(fields) == 0 {
-		return 0, 0, false
-	}
 	start, ok := parseTimestamp(strings.TrimSpace(left))
-	if !ok {
-		return 0, 0, false
+	if ok {
+		for field := range strings.FieldsSeq(right) {
+			end, valid := parseTimestamp(field)
+			return start, end, valid && end >= start
+		}
 	}
-	end, ok := parseTimestamp(fields[0])
-	return start, end, ok && end >= start
+	return 0, 0, false
 }
 
 func parseTimestamp(value string) (time.Duration, bool) {
-	value = strings.Replace(value, ",", ".", 1)
-	clock, fraction, _ := strings.Cut(value, ".")
-	parts := strings.Split(clock, ":")
-	if len(parts) < 2 || len(parts) > 3 {
-		return 0, false
+	clock, fraction := value, ""
+	if i := strings.IndexAny(value, ".,"); i >= 0 {
+		clock, fraction = value[:i], value[i+1:]
 	}
 	var total time.Duration
-	for _, part := range parts {
+	parts := 0
+	const maxDuration = time.Duration(1<<63 - 1)
+	for part := range strings.SplitSeq(clock, ":") {
+		parts++
 		n, err := strconv.Atoi(part)
-		if err != nil || n < 0 {
+		if parts > 3 || err != nil || n < 0 || time.Duration(n) > maxDuration/time.Second-total*60 {
 			return 0, false
 		}
 		total = total*60 + time.Duration(n)
+	}
+	if parts < 2 {
+		return 0, false
 	}
 	total *= time.Second
 	if fraction != "" {
 		// Milliseconds, whatever the number of digits given.
 		fraction = (fraction + "000")[:3]
 		ms, err := strconv.Atoi(fraction)
-		if err != nil {
+		if err != nil || time.Duration(ms) > (maxDuration-total)/time.Millisecond {
 			return 0, false
 		}
 		total += time.Duration(ms) * time.Millisecond
@@ -165,25 +174,64 @@ func parseTimestamp(value string) (time.Duration, bool) {
 // WebVTT writes cues as a WebVTT file, with header lines after the
 // signature.
 func WebVTT(cues []Cue, headers ...string) []byte {
-	var out bytes.Buffer
-	out.WriteString("WEBVTT\n")
+	out := make([]byte, 0, cueSize(cues, 31)+len("WEBVTT\n"))
+	out = append(out, "WEBVTT\n"...)
 	for _, header := range headers {
-		out.WriteString(header)
-		out.WriteByte('\n')
+		out = append(out, header...)
+		out = append(out, '\n')
 	}
 	for _, cue := range cues {
-		fmt.Fprintf(&out, "\n%s --> %s\n", timestamp(cue.Start, '.'), timestamp(cue.End, '.'))
-		for _, line := range cue.Lines {
-			out.WriteString(line)
-			out.WriteByte('\n')
-		}
+		out = appendCue(append(out, '\n'), cue, '.')
 	}
-	return out.Bytes()
+	return out
 }
 
-func timestamp(d time.Duration, separator byte) string {
+// cueSize estimates the output from the timing and text of each cue.
+func cueSize(cues []Cue, overhead int) int {
+	size := len(cues) * overhead
+	for _, cue := range cues {
+		for _, line := range cue.Lines {
+			size += len(line) + 1
+		}
+	}
+	return size
+}
+
+func appendCue(out []byte, cue Cue, separator byte) []byte {
+	out = appendTime(out, cue.Start, separator)
+	out = append(out, " --> "...)
+	out = appendTime(out, cue.End, separator)
+	out = append(out, '\n')
+	for _, line := range cue.Lines {
+		out = append(out, line...)
+		out = append(out, '\n')
+	}
+	return out
+}
+
+// ASS uses centiseconds and an unpadded hour. WebVTT and SubRip use
+// milliseconds with a dot or comma and at least two hour digits.
+const assClock byte = 0
+
+func appendTime(out []byte, d time.Duration, separator byte) []byte {
 	ms := d.Milliseconds()
-	return fmt.Sprintf("%02d:%02d:%02d%c%03d", ms/3_600_000, ms/60_000%60, ms/1000%60, separator, ms%1000)
+	if ms < 0 {
+		if separator == assClock {
+			cs := ms / 10
+			return fmt.Appendf(out, "%d:%02d:%02d.%02d", cs/360_000, cs/6000%60, cs/100%60, cs%100)
+		}
+		return fmt.Appendf(out, "%02d:%02d:%02d%c%03d", ms/3_600_000, ms/60_000%60, ms/1000%60, separator, ms%1000)
+	}
+	hours, minutes, seconds := ms/3_600_000, ms/60_000%60, ms/1000%60
+	if separator != assClock && hours < 10 {
+		out = append(out, '0')
+	}
+	out = strconv.AppendInt(out, hours, 10)
+	out = append(out, ':', '0'+byte(minutes/10), '0'+byte(minutes%10), ':', '0'+byte(seconds/10), '0'+byte(seconds%10))
+	if separator == assClock {
+		return append(out, '.', '0'+byte(ms/100%10), '0'+byte(ms/10%10))
+	}
+	return append(out, separator, '0'+byte(ms/100%10), '0'+byte(ms/10%10), '0'+byte(ms%10))
 }
 
 // From keeps the cues that end after start, shifted so that start becomes
@@ -241,33 +289,43 @@ var assTags = strings.NewReplacer("<i>", `{\i1}`, "</i>", `{\i0}`, "<b>", `{\b1}
 // ASS writes cues as an Advanced SubStation Alpha script.
 func ASS(cues []Cue) []byte {
 	var out bytes.Buffer
+	out.Grow(len(assHeader) + cueSize(cues, 60))
 	out.WriteString(assHeader)
 	for _, cue := range cues {
-		fmt.Fprintf(&out, "Dialogue: 0,%s,%s,Default,,0,0,0,,%s\n", assTime(cue.Start), assTime(cue.End),
-			assTags.Replace(strings.Join(cue.Lines, `\N`)))
+		out.WriteString("Dialogue: 0,")
+		out.Write(appendTime(out.AvailableBuffer(), cue.Start, assClock))
+		out.WriteByte(',')
+		out.Write(appendTime(out.AvailableBuffer(), cue.End, assClock))
+		out.WriteString(",Default,,0,0,0,,")
+		for i, line := range cue.Lines {
+			if i != 0 {
+				out.WriteString("\\N")
+			}
+			if strings.Contains(line, "<") {
+				assTags.WriteString(&out, line)
+			} else {
+				out.WriteString(line)
+			}
+		}
+		out.WriteByte('\n')
 	}
 	return out.Bytes()
-}
-
-func assTime(d time.Duration) string {
-	cs := d.Milliseconds() / 10
-	return fmt.Sprintf("%d:%02d:%02d.%02d", cs/360_000, cs/6000%60, cs/100%60, cs%100)
 }
 
 // SubRip writes cues as a SubRip file.
 func SubRip(cues []Cue) []byte {
-	var out bytes.Buffer
+	var out []byte
+	if len(cues) != 0 {
+		out = make([]byte, 0, cueSize(cues, 38))
+	}
 	for i, cue := range cues {
 		if i > 0 {
-			out.WriteByte('\n')
+			out = append(out, '\n')
 		}
-		fmt.Fprintf(&out, "%d\n%s --> %s\n", i+1, timestamp(cue.Start, ','), timestamp(cue.End, ','))
-		for _, line := range cue.Lines {
-			out.WriteString(line)
-			out.WriteByte('\n')
-		}
+		out = strconv.AppendInt(out, int64(i+1), 10)
+		out = appendCue(append(out, '\n'), cue, ',')
 	}
-	return out.Bytes()
+	return out
 }
 
 // windows1252 maps the bytes 0x80 to 0x9F, where Windows-1252 differs from

@@ -12,7 +12,7 @@ import (
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
 )
 
-func setup(t *testing.T) (*Store, *accounts.Store) {
+func setup(t testing.TB) (*Store, *accounts.Store) {
 	t.Helper()
 	pool := migrated.New(t)
 	users, err := accounts.Open(t.Context(), pool)
@@ -22,7 +22,7 @@ func setup(t *testing.T) (*Store, *accounts.Store) {
 	return New(pool), users
 }
 
-func createUser(t *testing.T, users *accounts.Store, name string) accounts.User {
+func createUser(t testing.TB, users *accounts.Store, name string) accounts.User {
 	t.Helper()
 	user, err := users.CreateUser(t.Context(), accounts.NewUser{Name: name, Password: "correct horse"})
 	if err != nil {
@@ -256,6 +256,62 @@ func TestEntriesKeepTheirIdentityThroughChanges(t *testing.T) {
 	}
 	if got := items(t, store, id); !slices.Equal(got, []accounts.ID{item(8)}) {
 		t.Errorf("replaced titles: %v", got)
+	}
+}
+
+func TestMoveWithinPlaylistWithDuplicateItems(t *testing.T) {
+	t.Parallel()
+	store, users := setup(t)
+	user := createUser(t, users, "owner")
+	ctx := t.Context()
+	id, e, err := store.CreateWithEntries(ctx, Draft{Owner: user.ID, Name: "Mix", Items: repeated(5, item(1))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	move := func(entry, before accounts.ID, order ...int) {
+		t.Helper()
+		if err := store.Move(ctx, id, entry, before); err != nil {
+			t.Fatal(err)
+		}
+		p, err := store.Get(ctx, id)
+		if err != nil || len(p.Entries) != len(order) {
+			t.Fatalf("got %d entries after move: %v", len(p.Entries), err)
+		}
+		for i, original := range order {
+			if p.Entries[i].ID != e[original] {
+				t.Fatalf("position %d: wanted original entry %d, got %v", i, original, p.Entries[i].ID)
+			}
+		}
+	}
+	move(e[0], e[4], 1, 2, 3, 0, 4)
+	move(e[3], e[0], 1, 2, 3, 0, 4)
+	move(e[1], e[1], 1, 2, 3, 0, 4)
+	move(item(9), e[2], 1, 2, 3, 0, 4)
+	move(e[2], item(9), 1, 3, 0, 4, 2)
+	move(e[4], e[1], 4, 1, 3, 0, 2)
+}
+
+// Moving one song by one position should only involve the two entries,
+// even on a full playlist where the same song occurs many times.
+func BenchmarkMoveAdjacent(b *testing.B) {
+	store, users := setup(b)
+	owner := createUser(b, users, "owner")
+	ctx := b.Context()
+	id, entries, err := store.CreateWithEntries(ctx, Draft{Owner: owner.ID, Name: "Mix", Items: repeated(MaxEntries, item(1))})
+	if err != nil {
+		b.Fatal(err)
+	}
+	left, right := entries[MaxEntries/2], entries[MaxEntries/2+1]
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := store.Move(ctx, id, right, left); err != nil {
+			b.Fatal(err)
+		}
+		left, right = right, left
+	}
+	p, err := store.Get(ctx, id)
+	if err != nil || len(p.Entries) != MaxEntries || p.Entries[MaxEntries/2].ID != left || p.Entries[MaxEntries/2+1].ID != right {
+		b.Fatalf("adjacent entries out of order after %d moves: %v", b.N, err)
 	}
 }
 

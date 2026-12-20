@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -391,6 +392,26 @@ type playbackInfoRequest struct {
 	viewer accounts.User
 }
 
+// Jellyfin's ticks are 100 ns each. Check the range before converting
+// to nanoseconds, since even a value that fits int64 can wrap to zero.
+func ticksFitDuration(value int64) bool {
+	return value >= math.MinInt64/100 && value <= math.MaxInt64/100
+}
+
+func parseTickDuration(raw string) (time.Duration, bool) {
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || !ticksFitDuration(value) {
+		return 0, false
+	}
+	return time.Duration(value) * 100, true
+}
+
+// Converted tracks and downloads start at zero for an absent or invalid offset.
+func requestedStart(r *http.Request) time.Duration {
+	start, _ := parseTickDuration(query(r, "startTimeTicks"))
+	return max(0, start)
+}
+
 // playbackInfo answers what an app needs to play an item: its version's
 // description, whether the app can play it as it is, and a play session.
 func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
@@ -431,6 +452,9 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.logAppRequest(r, body)
+	if !ticksFitDuration(request.StartTimeTicks.value) {
+		b.add("startTimeTicks", notValid(strconv.FormatInt(request.StartTimeTicks.value, 10)))
+	}
 	request.directPlayOff = request.EnableDirectPlay != nil && !*request.EnableDirectPlay
 	// The Jellyfin iOS app's native player gets over HLS what Jellyfin
 	// would stream it as one file (see iosNativeOverHLS).
@@ -2068,12 +2092,11 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 	}
 	var start time.Duration
 	if raw := r.PathValue("startTicks"); raw != "" {
-		ticks, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
+		var ok bool
+		if start, ok = parseTickDuration(raw); !ok {
 			processingError(w, http.StatusNotFound)
 			return
 		}
-		start = time.Duration(ticks) * 100
 	}
 	item := opened
 	if owner, ok := h.Library.VersionOwner(opened); ok {
@@ -2439,7 +2462,7 @@ func (h *Handler) reportPlayback(parameter string, event playbackEvent) http.Han
 			return
 		}
 		var report playbackReport
-		if err := unmarshalBody(body, &report); err != nil {
+		if err := unmarshalBody(body, &report); err != nil || !ticksFitDuration(report.PositionTicks.value) {
 			validationProblem(w, map[string][]string{"$": {"The JSON value could not be converted."}, parameter: {"The " + parameter + " field is required."}})
 			return
 		}
@@ -2489,15 +2512,13 @@ func (h *Handler) legacyReport(event playbackEvent) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		b := bindErrors{}
 		item := b.pathID(r, "itemId")
-		// Positions in ticks overflow 32 bits after four minutes.
-		var position int64
+		var position time.Duration
 		positionKnown := false
 		if raw := strings.TrimSpace(query(r, "positionTicks")); raw != "" {
-			value, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil {
+			position, positionKnown = parseTickDuration(raw)
+			if !positionKnown {
 				b.add("positionTicks", notValid(raw))
 			}
-			position, positionKnown = value, true
 		}
 		paused, _ := b.bool(r, "isPaused")
 		if len(b) > 0 {
@@ -2508,7 +2529,7 @@ func (h *Handler) legacyReport(event playbackEvent) http.HandlerFunc {
 			Item:          item,
 			MediaSourceID: query(r, "mediaSourceId"),
 			PlaySessionID: query(r, "playSessionId"),
-			Position:      time.Duration(position) * 100,
+			Position:      position,
 			Paused:        paused,
 		}, positionKnown)
 		w.WriteHeader(http.StatusNoContent)

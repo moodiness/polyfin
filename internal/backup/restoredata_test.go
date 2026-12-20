@@ -21,8 +21,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moodiness/polyfin/internal/accounts"
-	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/testdb"
+	"github.com/moodiness/polyfin/internal/testdb/pgtools"
 )
 
 // strayStatement is what a backup must never get the database to run: it
@@ -218,7 +218,7 @@ func TestABackupNamedEncryptedThatIsNotIsRefused(t *testing.T) {
 	t.Parallel()
 	h := withDestinations(t)
 	h.passphrase = testPassphrase
-	h.service.cfg.PgRestore = fakePgRestore(t)
+	h.service.cfg.PgRestore = pgtools.Restore(t)
 	ctx := t.Context()
 	dav := newTestWebDAV(t, "polyfin", "dav password")
 	destination := h.create(t, Draft{Kind: KindWebDAV, Address: new(dav.url), Username: new("polyfin"), Secret: new("dav password")})
@@ -400,17 +400,7 @@ func scriptedPgRestore(t *testing.T, pool *pgxpool.Pool) (string, func(script st
 	if err := os.WriteFile(migrations, []byte(migrationsBlock(t, pool)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	script := `#!/bin/sh
-case " $* " in
-*" --list "*) printf '1; 0 0 TABLE DATA public schema_migrations polyfin\n2; 1 1 TABLE public settings polyfin\n' ;;
-*" --table=schema_migrations "*) cat '` + migrations + `' ;;
-*) cat '` + data + `' ;;
-esac
-`
-	path := filepath.Join(dir, "pg_restore")
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	path := pgtools.Tool(t, dir, "pg_restore")
 	return path, func(script string) {
 		t.Helper()
 		if err := os.WriteFile(data, []byte(script), 0o600); err != nil {

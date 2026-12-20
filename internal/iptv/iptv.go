@@ -824,13 +824,9 @@ func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Ent
 	}
 	keys := make([]string, len(entries))
 	former := make([]float64, len(entries))
-	seen := make(map[string]bool, len(entries))
+	seen := make(entryKeys, len(entries))
 	for i, e := range entries {
-		key := entryKey(e)
-		for n := 2; seen[key]; n++ {
-			key = entryKey(e) + "-" + strconv.Itoa(n)
-		}
-		seen[key] = true
+		key := seen.unique(entryKey(e))
 		keys[i], former[i] = key, stored[key]
 	}
 	positions := keptOrder(former)
@@ -859,6 +855,26 @@ func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Ent
 	}
 	_, err = tx.Exec(ctx, "UPDATE iptv_sources SET checked_at = $2, fetched_at = $2, error = '', failures = 0, next_try_at = NULL WHERE addon_id = $1", source, at)
 	return err
+}
+
+// entryKeys remembers the last suffix assigned to each key. A provider
+// can also supply a suffixed key, so skip any already in use.
+type entryKeys map[string]int
+
+func (keys entryKeys) unique(base string) string {
+	n := keys[base]
+	if n == 0 {
+		keys[base] = 1
+		return base
+	}
+	for {
+		n++
+		key := base + "-" + strconv.Itoa(n)
+		if keys[key] == 0 {
+			keys[base], keys[key] = n, 1
+			return key
+		}
+	}
 }
 
 // entryKey identifies an entry within its source: by the provider's own
@@ -1013,19 +1029,43 @@ const channelColumns = `l.id, coalesce(l.name, l.provider_name), coalesce(l.logo
 const channelJoins = `FROM iptv_lineup l JOIN iptv_sources i ON i.addon_id = l.addon_id
 	JOIN iptv_categories c ON c.id = coalesce(l.moved_to, l.category_id)`
 
-func scanMeta(source accounts.ID, row pgx.Row) (stremio.Meta, error) {
-	var id, name, logo, description, category, guide, guideNumber, group string
-	var number int
-	var show bool
-	if err := row.Scan(&id, &name, &logo, &description, &category, &number, &guide, &guideNumber, &group, &show); err != nil {
-		return stremio.Meta{}, err
+type channelRow struct {
+	id, name, logo, description, category, guide, guideNumber, group string
+	number                                                           int
+	show                                                             bool
+}
+
+func (c *channelRow) fields() []any {
+	return []any{&c.id, &c.name, &c.logo, &c.description, &c.category, &c.number, &c.guide, &c.guideNumber, &c.group, &c.show}
+}
+
+func (c *channelRow) meta(prefix string) stremio.Meta {
+	meta := stremio.Meta{ID: prefix + c.id, Type: "tv", Name: c.name, Logo: c.logo, Description: c.description, ChannelNumber: c.number, GuideID: c.guide,
+		GuideNumber: c.guideNumber, ChannelGroup: c.group, ChannelGroupName: c.category, Hidden: !c.show}
+	if c.category != "" {
+		meta.Genres = stremio.Names{c.category}
 	}
-	meta := stremio.Meta{ID: prefix(source) + id, Type: "tv", Name: name, Logo: logo, Description: description, ChannelNumber: number, GuideID: guide,
-		GuideNumber: guideNumber, ChannelGroup: group, ChannelGroupName: category, Hidden: !show}
-	if category != "" {
-		meta.Genres = stremio.Names{category}
+	return meta
+}
+
+// Only copy pointers as the list grows. A Meta is several times larger
+// than a channelRow, so allocate the full catalog once its size is known.
+func channelMetas(source accounts.ID, rows pgx.Rows) ([]stremio.Meta, error) {
+	var row channelRow
+	var channels []*channelRow
+	_, err := pgx.ForEachRow(rows, row.fields(), func() error {
+		channels = append(channels, new(row))
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return meta, nil
+	p := prefix(source)
+	metas := make([]stremio.Meta, len(channels))
+	for i := range channels {
+		metas[i] = channels[i].meta(p)
+	}
+	return metas, nil
 }
 
 // Channels lists the channels a source shows, in its line-up's order
@@ -1098,11 +1138,7 @@ func (s *Service) readChannels(ctx context.Context, source accounts.ID) ([]strem
 	if err != nil {
 		return nil, err
 	}
-	metas, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (stremio.Meta, error) { return scanMeta(source, row) })
-	if metas == nil {
-		metas = []stremio.Meta{}
-	}
-	return metas, err
+	return channelMetas(source, rows)
 }
 
 // MappingChannels lists every channel of a source's line-up, shown or not,
@@ -1115,7 +1151,7 @@ func (s *Service) MappingChannels(ctx context.Context, source accounts.ID) ([]st
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (stremio.Meta, error) { return scanMeta(source, row) })
+	return channelMetas(source, rows)
 }
 
 // Logo finds the logo a line-up channel shows, by its item identifier,
@@ -1187,12 +1223,16 @@ func (s *Service) Meta(ctx context.Context, source accounts.ID, id string) (stre
 		}
 		return stremio.Meta{}, stremio.ErrNotFound
 	}
-	meta, err := scanMeta(source, s.db.QueryRow(ctx, "SELECT "+channelColumns+" "+channelJoins+" WHERE l.addon_id = $1 AND l.id = $2 AND i.live_tv AND "+shownSQL,
-		source, key))
+	var row channelRow
+	err := s.db.QueryRow(ctx, "SELECT "+channelColumns+" "+channelJoins+" WHERE l.addon_id = $1 AND l.id = $2 AND i.live_tv AND "+shownSQL,
+		source, key).Scan(row.fields()...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return stremio.Meta{}, stremio.ErrNotFound
 	}
-	return meta, err
+	if err != nil {
+		return stremio.Meta{}, err
+	}
+	return row.meta(prefix(source)), nil
 }
 
 // streamOrder orders a channel's streams s: the administrator's order,

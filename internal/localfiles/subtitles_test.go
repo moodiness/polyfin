@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,48 @@ func TestSubtitleFilesBelongToTheirVideo(t *testing.T) {
 	}), map[string]want{
 		"Ranger Tales/Season 01/Ranger Tales - S01E01.fr.srt": {video: episode, format: "srt", subtitleTags: subtitleTags{language: "fr"}},
 	})
+	// Equal names always select the same path on successive scans.
+	check(read(KindMovies, []string{"Film.mp4", "Film.mkv"}, []string{"Film.fr.srt"}), map[string]want{
+		"Film.fr.srt": {video: "Film.mkv", format: "srt", subtitleTags: subtitleTags{language: "fr"}},
+	})
+	// A VobSub pair stays in its folder. Prefer the same spelling,
+	// then the first path when several files differ only in case.
+	check(read(KindMovies, []string{"A/Film.mkv"}, []string{
+		"A/Film.fr.idx", "A/FILM.fr.sub", "A/Film.fr.SUB",
+		"A/Film.en.idx", "A/FILM.en.sub", "A/film.EN.sub",
+		"A/Film.it.idx", "a/Film.it.sub",
+	}), map[string]want{
+		"A/Film.fr.idx": {video: "A/Film.mkv", format: "idx", pair: "A/Film.fr.SUB", subtitleTags: subtitleTags{language: "fr"}},
+		"A/Film.en.idx": {video: "A/Film.mkv", format: "idx", pair: "A/FILM.en.sub", subtitleTags: subtitleTags{language: "en"}},
+	})
+	// Prefixes end on dots in the original name. Case folding may
+	// change the byte offsets, and the longest match wins.
+	check(read(KindMovies, []string{"Film.mkv", "Film.Kk.mkv", "Film.Kk.Cut.mkv"}, []string{
+		"film.kK.cut.fr.forced.srt", "film.kK.en.srt", "film.kk.fr.srt",
+	}), map[string]want{
+		"film.kK.cut.fr.forced.srt": {video: "Film.Kk.Cut.mkv", format: "srt", subtitleTags: subtitleTags{language: "fr", forced: true}},
+		"film.kK.en.srt":            {video: "Film.Kk.mkv", format: "srt", subtitleTags: subtitleTags{language: "en"}},
+		"film.kk.fr.srt":            {video: "Film.mkv", format: "srt", subtitleTags: subtitleTags{language: "kk", title: "fr"}},
+	})
+}
+
+func BenchmarkSidecars(b *testing.B) {
+	for _, n := range []int{20, 2000} {
+		videos := make(map[string]entry, n)
+		subs := make(map[string]found, n)
+		for i := range n {
+			name := "Series/Series.S01E" + strconv.Itoa(i+1)
+			videos[name+".mkv"] = entry{unit: "Series"}
+			subs[name+".fr.srt"] = found{size: 1}
+		}
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			for b.Loop() {
+				if got := sidecars(KindShows, "Shelf", videos, subs); len(got) != n {
+					b.Fatalf("matched %d of %d files", len(got), n)
+				}
+			}
+		})
+	}
 }
 
 // subtitles lists what Streams offers of the subtitle files of a folder's

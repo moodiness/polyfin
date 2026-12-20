@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // The copy of a theme's files is served from its folder only: its files,
@@ -31,9 +33,6 @@ func TestSavedThemeIsServedFromItsFolderOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "secret.css"), []byte("secret"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(root, "secret.css"), filepath.Join(dir, id, "004-link.css")); err != nil {
-		t.Fatal(err)
-	}
 	h := New(Options{
 		Database:      database{},
 		Admin:         fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}},
@@ -55,8 +54,14 @@ func TestSavedThemeIsServedFromItsFolderOnly(t *testing.T) {
 			}
 		}
 	}
+	t.Run("link", func(t *testing.T) {
+		testfs.Symlink(t, filepath.Join(root, "secret.css"), filepath.Join(dir, id, "004-link.css"))
+		response := get(h, "/web/polyfin/themes/saved/"+id+"/004-link.css")
+		if response.Code != http.StatusNotFound || response.Body.String() == "secret" {
+			t.Errorf("link: %d %q", response.Code, response.Body.String())
+		}
+	})
 	for _, target := range []string{
-		"/web/polyfin/themes/saved/" + id + "/004-link.css",
 		"/web/polyfin/themes/saved/" + id + "/..%2f..%2fsecret.css",
 		"/web/polyfin/themes/saved/" + id + "/missing.css",
 		"/web/polyfin/themes/saved/" + id + "/005-missing.css",

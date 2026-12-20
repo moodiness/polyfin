@@ -368,13 +368,14 @@ const iptv: typeof en = {
     },
     keyword: {
       title: 'Modifica per parola chiave',
-      help: 'Attiva o disattiva tutti i canali il cui nome, nome del provider o ID della guida contiene una parola, o li mostra o nasconde nelle applicazioni, dopo averli contati.',
+      help: 'Conta i canali il cui nome, nome del provider o ID della guida contiene la parola chiave. Poi puoi attivarli o disattivarli, mostrarli o nasconderli nelle applicazioni.',
       label: 'Parola chiave',
       hint: 'Almeno 2 caratteri, ad esempio «4K» o «Sport».',
-      inCategory: 'Solo nella categoria scelta sopra',
+      inCategory: 'Solo nella categoria selezionata',
       count: 'Conta',
       counting: 'Conteggio…',
-      matched: (count: string) => `${count} canali corrispondono.`,
+      matched: (count: number, formatted: string) =>
+        count === 1 ? '1 canale corrisponde.' : `${formatted} canali corrispondono.`,
       turnOn: (count: string) => `Attiva ${count}`,
       turnOff: (count: string) => `Disattiva ${count}`,
       showInApps: (count: string) => `Mostra ${count} nelle applicazioni`,

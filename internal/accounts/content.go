@@ -150,14 +150,3 @@ func normalizedSchedules(schedules []AccessSchedule) ([]AccessSchedule, error) {
 	}
 	return result, nil
 }
-
-// normalizedLibraries keeps each hidden library once, in the order given.
-func normalizedLibraries(libraries []ID) []ID {
-	result := []ID{}
-	for _, library := range libraries {
-		if !slices.Contains(result, library) {
-			result = append(result, library)
-		}
-	}
-	return result
-}

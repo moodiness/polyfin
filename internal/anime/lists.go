@@ -209,7 +209,6 @@ func readIDs(r io.Reader) (*idList, error) {
 			continue
 		}
 		i := int32(len(l.entries))
-		l.entries = append(l.entries, ids)
 		for _, source := range [...]struct {
 			source Source
 			id     int
@@ -224,17 +223,27 @@ func readIDs(r io.Reader) (*idList, error) {
 		if ids.TMDBShow > 0 {
 			l.many[TMDBShow][ids.TMDBShow] = append(l.many[TMDBShow][ids.TMDBShow], i)
 		}
+		// A repeated number is still one movie. The index is built in
+		// entry order, so only its last element can be this entry.
+		movies := ids.TMDBMovies[:0]
 		for _, id := range ids.TMDBMovies {
-			if !slices.Contains(l.many[TMDBMovie][id], i) {
-				l.many[TMDBMovie][id] = append(l.many[TMDBMovie][id], i)
+			previous := l.many[TMDBMovie][id]
+			if len(previous) == 0 || previous[len(previous)-1] != i {
+				l.many[TMDBMovie][id] = append(previous, i)
+				movies = append(movies, id)
 			}
 		}
+		ids.TMDBMovies = movies
+		l.entries = append(l.entries, ids)
 		for _, id := range ids.IMDb {
 			l.imdb[id] = append(l.imdb[id], i)
 		}
 	}
 	if _, err := decoder.Token(); err != nil {
 		return nil, err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil, errors.New("unexpected data after the identifier list")
 	}
 	if len(l.entries) == 0 {
 		return nil, errNoEntries
@@ -277,30 +286,45 @@ type seriesMap struct {
 	season   int16
 	offset   int32
 	mappings []mapping
+	// Only explicit pairs are indexed. Ranges stay compact even when
+	// the list gives them very large endpoints.
+	named   map[episodeKey]episodeKey
+	reverse map[episodeKey]int32
 }
 
 // absoluteSeason marks an entry numbered as TVDB's absolute numbering.
 const absoluteSeason = -1
 
-// mapping is a mapping of the mapping-list: the AniDB episodes of
-// anidbSeason (1 regular, 0 specials) from start to end are those of
-// tvdbSeason after adding offset (when end is set), and pairs name
-// episodes one by one.
+// mapping maps a range of AniDB episodes to a TVDB season.
 type mapping struct {
 	anidbSeason, tvdbSeason int16
 	start, end, offset      int32
-	pairs                   []pair
 }
 
-// pair maps an AniDB episode to a TVDB episode, none when tvdb is 0.
-type pair struct {
-	anidb, tvdb int32
+type episodeKey struct {
+	season int16
+	number int32
+}
+
+// mapped reports an explicit mapping, including an exclusion (number
+// zero). It is also used to check whether a reverse lookup may fall back
+// to a range or default numbering.
+func (m *seriesMap) mapped(season int16, number int32) (episodeKey, bool) {
+	if to, ok := m.named[episodeKey{season, number}]; ok {
+		return to, true
+	}
+	for _, mp := range m.mappings {
+		if mp.anidbSeason == season && mp.start <= number && number <= mp.end {
+			return episodeKey{mp.tvdbSeason, number + mp.offset}, true
+		}
+	}
+	return episodeKey{}, false
 }
 
 // place finds where the episode number of anidb is on TVDB: the regular
 // episodes, or the specials when special.
 func (l *episodeList) place(anidb int, special bool, number int) (Place, bool) {
-	if l == nil || number <= 0 || anidb <= 0 || anidb > maxID {
+	if l == nil || number <= 0 || number > maxID || anidb <= 0 || anidb > maxID {
 		return Place{}, false
 	}
 	m := l.entries[int32(anidb)]
@@ -311,34 +335,18 @@ func (l *episodeList) place(anidb int, special bool, number int) (Place, bool) {
 	if special {
 		season = 0
 	}
-	// An episode named one by one wins over ranges and the default.
-	for _, mp := range m.mappings {
-		if mp.anidbSeason != season {
-			continue
-		}
-		for _, p := range mp.pairs {
-			if int(p.anidb) == number {
-				if p.tvdb <= 0 {
-					return Place{}, false
-				}
-				return Place{TVDB: int(m.tvdb), Season: int(mp.tvdbSeason), Number: int(p.tvdb)}, true
-			}
-		}
-	}
-	for _, mp := range m.mappings {
-		if mp.anidbSeason == season && mp.end > 0 && int(mp.start) <= number && number <= int(mp.end) {
-			if tvdb := number + int(mp.offset); tvdb > 0 {
-				return Place{TVDB: int(m.tvdb), Season: int(mp.tvdbSeason), Number: tvdb}, true
-			}
+	if to, ok := m.mapped(season, int32(number)); ok {
+		if to.number <= 0 {
 			return Place{}, false
 		}
+		return Place{TVDB: int(m.tvdb), Season: int(to.season), Number: int(to.number)}, true
 	}
 	// Specials are where the mapping-list puts them, nowhere else.
 	if special {
 		return Place{}, false
 	}
 	tvdb := number + int(m.offset)
-	if tvdb <= 0 {
+	if tvdb <= 0 || tvdb > maxID {
 		return Place{}, false
 	}
 	if m.season == absoluteSeason {
@@ -356,27 +364,28 @@ func (l *episodeList) place(anidb int, special bool, number int) (Place, bool) {
 // the one starting nearest before it wins, as a season split in parts
 // over entries is mapped.
 func (l *episodeList) entry(tvdb, season, number, absolute int) (anidb, episode int, ok bool) {
-	if l == nil || tvdb <= 0 || tvdb > maxID || season < 0 || number <= 0 {
+	if l == nil || tvdb <= 0 || tvdb > maxID || season < 0 || number <= 0 || number > maxID {
 		return 0, 0, false
 	}
 	ids := l.byTVDB[int32(tvdb)]
-	for _, id := range ids {
-		for _, mp := range l.entries[id].mappings {
-			if mp.anidbSeason != 1 || int(mp.tvdbSeason) != season {
-				continue
-			}
-			for _, p := range mp.pairs {
-				if int(p.tvdb) == number {
-					return int(id), int(p.anidb), true
-				}
+	if season < 1<<15 {
+		wanted := episodeKey{int16(season), int32(number)}
+		for _, id := range ids {
+			if n := l.entries[id].reverse[wanted]; n > 0 {
+				return int(id), int(n), true
 			}
 		}
-	}
-	for _, id := range ids {
-		for _, mp := range l.entries[id].mappings {
-			if mp.anidbSeason == 1 && int(mp.tvdbSeason) == season && mp.end > 0 {
-				if n := number - int(mp.offset); int(mp.start) <= n && n <= int(mp.end) {
-					return int(id), n, true
+		for _, id := range ids {
+			m := l.entries[id]
+			for _, mp := range m.mappings {
+				if mp.anidbSeason != 1 || mp.tvdbSeason != wanted.season {
+					continue
+				}
+				n := wanted.number - mp.offset
+				if mp.start <= n && n <= mp.end {
+					if to, _ := m.mapped(1, n); to == wanted {
+						return int(id), int(n), true
+					}
 				}
 			}
 		}
@@ -395,14 +404,21 @@ func (l *episodeList) entry(tvdb, season, number, absolute int) (anidb, episode 
 		if best == nil {
 			return 0, 0, false
 		}
-		return int(bestID), n - int(best.offset), true
+		candidate := n - int(best.offset)
+		if candidate > maxID {
+			return 0, 0, false
+		}
+		if _, overridden := best.mapped(1, int32(candidate)); overridden {
+			return 0, 0, false
+		}
+		return int(bestID), candidate, true
 	}
 	if season > 0 && season < 1<<15 {
 		if id, n, found := nearest(int16(season), number); found {
 			return id, n, true
 		}
 	}
-	if absolute > 0 {
+	if season > 0 && absolute > 0 && absolute <= maxID {
 		return nearest(absoluteSeason, absolute)
 	}
 	return 0, 0, false
@@ -494,11 +510,9 @@ func readEpisodes(r io.Reader) (*episodeList, error) {
 			if okStart && okEnd && start > 0 && end >= start {
 				offset, _ := number(raw.Offset)
 				mp.start, mp.end, mp.offset = int32(start), int32(end), int32(offset)
-			}
-			mp.pairs = pairs(raw.Pairs)
-			if mp.end > 0 || len(mp.pairs) > 0 {
 				m.mappings = append(m.mappings, mp)
 			}
+			m.addPairs(mp.anidbSeason, mp.tvdbSeason, raw.Pairs)
 		}
 		l.entries[int32(anidb)] = m
 	}
@@ -515,12 +529,11 @@ func readEpisodes(r io.Reader) (*episodeList, error) {
 	return l, nil
 }
 
-// pairs reads the episodes a mapping names one by one: ";1-5;2-6;", the
+// addPairs reads the episodes a mapping names one by one: ";1-5;2-6;", the
 // AniDB episode then the TVDB one, 0 for none. Of an AniDB episode that
 // spans several TVDB episodes ("1-1+2"), the first counts.
-func pairs(text string) []pair {
-	var result []pair
-	for _, item := range strings.Split(text, ";") {
+func (m *seriesMap) addPairs(fromSeason, toSeason int16, text string) {
+	for item := range strings.SplitSeq(text, ";") {
 		anidbText, tvdbText, ok := strings.Cut(strings.TrimSpace(item), "-")
 		if !ok {
 			continue
@@ -528,9 +541,25 @@ func pairs(text string) []pair {
 		tvdbText, _, _ = strings.Cut(tvdbText, "+")
 		anidb, ok1 := number(anidbText)
 		tvdb, ok2 := number(tvdbText)
-		if ok1 && ok2 && anidb > 0 && tvdb >= 0 {
-			result = append(result, pair{anidb: int32(anidb), tvdb: int32(tvdb)})
+		if !ok1 || !ok2 || anidb <= 0 || tvdb < 0 {
+			continue
+		}
+		from := episodeKey{fromSeason, int32(anidb)}
+		to := episodeKey{toSeason, int32(tvdb)}
+		// In both directions the first pair wins. Only regular AniDB
+		// episodes with a TVDB number are discoverable in reverse.
+		if _, taken := m.named[from]; taken {
+			continue
+		}
+		if m.named == nil {
+			m.named = make(map[episodeKey]episodeKey)
+		}
+		m.named[from] = to
+		if fromSeason == 1 && tvdb > 0 && m.reverse[to] == 0 {
+			if m.reverse == nil {
+				m.reverse = make(map[episodeKey]int32)
+			}
+			m.reverse[to] = from.number
 		}
 	}
-	return result
 }

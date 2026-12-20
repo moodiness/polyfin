@@ -945,7 +945,7 @@ func (changes UserChanges) prepare() (userUpdate, error) {
 		return u, err
 	}
 	if changes.HiddenLibraries != nil {
-		u.hidden = new(normalizedLibraries(*changes.HiddenLibraries))
+		u.hidden = new(DistinctIDs(*changes.HiddenLibraries))
 	}
 	if changes.BlockedGenres != nil {
 		normalized, err := normalizedGenres(*changes.BlockedGenres)

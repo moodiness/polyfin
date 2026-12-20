@@ -4,58 +4,17 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/moodiness/polyfin/internal/process"
 )
 
-// switchingFFmpeg writes a script that runs as FFmpeg's HLS muxer would
-// for a moment, as fakeLiveFFmpeg does, its input telling how: one naming
-// silent.ts fails before writing a segment, one naming fail.ts fails once
-// it wrote one, any other ends cleanly once it wrote one.
-func switchingFFmpeg(t *testing.T) string {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake FFmpeg is a shell script")
-	}
-	script := `#!/bin/sh
-case "$*" in *"-f hls"*) ;; *) exit 0 ;; esac
-case "$*" in *silent.ts*) exit 1 ;; esac
-input="$*"
-start=0; flags=""; playlist=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    -start_number) start=$2; shift ;;
-    -hls_flags) flags=$2; shift ;;
-  esac
-  playlist=$1
-  shift
-done
-dir=$(dirname "$playlist")
-printf 'segment' > "$dir/$start.ts"
-{ printf '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:%s\n' "$start"
-  case "$flags" in *discont_start*) printf '#EXT-X-DISCONTINUITY\n' ;; esac
-  printf '#EXTINF:3,\n%s.ts\n' "$start"
-} > "$playlist"
-case "$input" in *fail.ts*) exit 1 ;; esac
-exit 0
-`
-	path := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-// switchingManager is a Manager running switchingFFmpeg.
+// The switch fixture fails before a segment for silent.ts, after one for
+// fail.ts and ends cleanly after one for every other input.
 func switchingManager(t *testing.T) *Manager {
 	t.Helper()
-	m, err := NewManager(switchingFFmpeg(t), t.TempDir(), slog.New(slog.DiscardHandler))
+	m, err := NewManager(fixtureFFmpeg(t, "switch", ""), t.TempDir(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

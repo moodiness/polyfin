@@ -43,6 +43,37 @@ func ids(matches []*Match) []string {
 
 func one(Match) int { return 1 }
 
+func TestTitleCountsAreLimitedToTheWinningGuideAndRank(t *testing.T) {
+	t.Parallel()
+	m := NewMatcher("fr")
+	m.Add("", "", "Sport")
+	m.Add("", "", "Sport HD")
+	m.Add("direct", "", "Sport")
+	m.Add("", "", "News")
+	for _, id := range []string{"a", "b", "b"} {
+		m.Declare(0, Channel{ID: id, Names: []string{"Sport", "Sport HD", "News"}})
+	}
+	m.Declare(1, Channel{ID: "later", Names: []string{"Sport", "Sport HD"}})
+	m.Declare(1, Channel{ID: "direct"})
+	m.Declare(1, Channel{ID: "news.fr", Names: []string{"News"}})
+	ties := m.Ties()
+	if len(ties) != 1 || !slices.Equal(ties[0], []string{"a", "b"}) {
+		t.Fatalf("counts requested for %v", ties)
+	}
+	calls := 0
+	got := m.Choose(func(match Match) int {
+		calls++
+		if match.ID == "b" {
+			return 5
+		}
+		return 0
+	})
+	expect(t, "title counts", ids(got), "b", "b", "direct", "news.fr")
+	if calls != 2 {
+		t.Errorf("asked for %d counts, want 2", calls)
+	}
+}
+
 func cutID(channel string) (string, string, bool) {
 	for i := range channel {
 		if channel[i] == '=' {

@@ -58,7 +58,7 @@ func TestARuleTellsWhyItDoesNotPlay(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			got, next := judge(test.rule(all), test.clips, test.user, test.title, test.at, nil)
+			got, next := judge(test.rule(all), len(test.clips) != 0, test.user, test.title, test.at, nil)
 			if !slices.Equal(got, test.want) || next != nil {
 				t.Errorf("reasons %v, next %v; want %v", got, next, test.want)
 			}
@@ -75,15 +75,15 @@ func TestARuleWaitsItsHoursForAUser(t *testing.T) {
 	at := time.Date(2026, 12, 3, 20, 0, 0, 0, time.UTC)
 	last := &played{at: at}
 	rule := Rule{Enabled: true, Before: BeforeBoth, PerPlay: 1, EveryHours: 24}
-	reasons, next := judge(rule, clips, user, Title{}, at.Add(23*time.Hour), last)
+	reasons, next := judge(rule, len(clips) != 0, user, Title{}, at.Add(23*time.Hour), last)
 	if !slices.Equal(reasons, []string{ReasonWaiting}) || next == nil || !next.Equal(at.Add(24*time.Hour)) {
 		t.Errorf("a day later but an hour: %v %v", reasons, next)
 	}
-	if reasons, next = judge(rule, clips, user, Title{}, at.Add(24*time.Hour), last); reasons != nil || next != nil {
+	if reasons, next = judge(rule, len(clips) != 0, user, Title{}, at.Add(24*time.Hour), last); reasons != nil || next != nil {
 		t.Errorf("a day later: %v %v", reasons, next)
 	}
 	rule.EveryHours = 0
-	if reasons, _ = judge(rule, clips, user, Title{}, at.Add(time.Minute), last); reasons != nil {
+	if reasons, _ = judge(rule, len(clips) != 0, user, Title{}, at.Add(time.Minute), last); reasons != nil {
 		t.Errorf("every play: %v", reasons)
 	}
 }

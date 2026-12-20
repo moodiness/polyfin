@@ -56,10 +56,15 @@ func TestATorrentTheWebPlayerLeftMakesRoomAtTheCap(t *testing.T) {
 	}
 	// The peer holds the pieces past those read: the player's read stays
 	// open, as a player's does while it plays.
-	p.seeders["Iron Coast"].Hold()
-	defer p.seeders["Iron Coast"].Release()
+	seeder := p.seeders["Iron Coast"]
+	seeder.Hold()
+	defer seeder.Release()
+	before := seeder.Requests()
 	stop := p.streamOpen(t, token, "Iron Coast")
 	defer stop()
+	// streamOpen starts the HTTP request in a goroutine. A stop report
+	// sent before the first block request could release an idle torrent.
+	eventually(t, "the player to request a held block", func() bool { return seeder.Requests() > before })
 	p.reportAsWeb(t, "web", token, "/Sessions/Playing", "Iron Coast")
 	p.reportAsWeb(t, "web", token, "/Sessions/Playing/Stopped", "Iron Coast")
 

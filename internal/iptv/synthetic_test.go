@@ -622,6 +622,27 @@ func (c *statementCounter) TraceBatchQuery(context.Context, *pgx.Conn, pgx.Trace
 
 func (c *statementCounter) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEndData) {}
 
+// BenchmarkChannelCatalog reads an uncached catalog, including the query,
+// decoding the rows and indexing the channels. Import the line-up once.
+func BenchmarkChannelCatalog(b *testing.B) {
+	e := newEnv(b)
+	server := newSyntheticServer(newSynthetic(54_000, 420), nil)
+	server.Start()
+	b.Cleanup(server.Close)
+	account := Account{Kind: addons.KindXtream, Server: server.URL, Username: "user", Password: "secret"}
+	addon, err := e.service.Add(b.Context(), addons.Shared(), NewSource{Name: "TV", Account: account}, false)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		e.service.forget(addon.ID)
+		channels, err := e.service.Channels(b.Context(), addon.ID)
+		if err != nil || len(channels) != 54_000 {
+			b.Fatalf("got %d channels: %v", len(channels), err)
+		}
+	}
+}
+
 // A line-up of about 54,000 entries in hundreds of groups is imported,
 // refreshed, merged, listed and searched as one a tenth its size is: with
 // no more statements, in at most thirty times the time, processed in at

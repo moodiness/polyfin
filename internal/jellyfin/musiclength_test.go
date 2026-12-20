@@ -14,7 +14,6 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // untimedAddon is an Eclipse addon whose search lists three songs of a
@@ -156,15 +155,9 @@ func TestSubsonicAppsGetTheLengthOfSongsPlayed(t *testing.T) {
 // until the test releases them, which it does as it ends.
 func heldProbe(t *testing.T, real string) (ffprobe string, release func()) {
 	t.Helper()
-	ffprobe = t.TempDir() + "/ffprobe"
-	script := "#!/bin/sh\ncase \"$*\" in *http*) while [ ! -e \"$0.released\" ] && [ -e \"$0\" ]; do sleep 0.01; done;; esac\n" +
-		"exec '" + real + "' \"$@\"\n"
-	if err := process.WriteExecutable(ffprobe, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	release = func() { _ = os.WriteFile(ffprobe+".released", nil, 0o600) }
-	t.Cleanup(release)
-	return ffprobe, release
+	f := mediaTool(t, real)
+	f.hold(t, "http")
+	return f.path, func() { f.release(t) }
 }
 
 // startsWithin asks target and returns the answer's status and body,

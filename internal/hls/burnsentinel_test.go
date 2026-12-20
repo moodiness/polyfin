@@ -11,13 +11,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/testsubtitles"
 )
 
@@ -292,9 +290,6 @@ func TestBurnCopy(t *testing.T) {
 // a copy of its own, removed once it ends.
 func TestBurnCopyPerEncoding(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("FFmpeg's stand-in is a shell script")
-	}
 	dir := t.TempDir()
 	original := filepath.Join(dir, "rectangle.sup")
 	if err := os.WriteFile(original, sentinelRectangle.PGS(), 0o600); err != nil {
@@ -302,11 +297,8 @@ func TestBurnCopyPerEncoding(t *testing.T) {
 	}
 	// FFmpeg's stand-in writes down the subtitle file it is given, if it
 	// is there, and fails.
-	runs, ffmpeg := filepath.Join(dir, "runs"), filepath.Join(dir, "ffmpeg")
-	script := "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in *.sup) [ -f \"$a\" ] && echo \"$a\" >> '" + runs + "';; esac; done\nexit 1\n"
-	if err := process.WriteExecutable(ffmpeg, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	ffmpeg := fixtureFFmpeg(t, "subtitle", "")
+	runs := ffmpeg + ".runs"
 	folder := t.TempDir()
 	m, err := NewManager(ffmpeg, folder, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -315,7 +307,7 @@ func TestBurnCopyPerEncoding(t *testing.T) {
 	defer m.Close()
 	given := func() []string {
 		data, _ := os.ReadFile(runs)
-		return strings.Fields(string(data))
+		return strings.FieldsFunc(string(data), func(r rune) bool { return r == '\n' })
 	}
 	plan := NewGridPlan(30 * time.Second)
 	remux := Remux{Input: "source.mkv", Video: 0, Audio: -1, Format: FMP4, Plan: plan,

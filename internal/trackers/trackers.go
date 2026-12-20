@@ -369,11 +369,12 @@ type Service struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
-	refreshes refreshLocks
+	refreshes connectionLocks // one refresh at a time, as Trakt's refresh tokens work once
+	changes   connectionLocks // saves and disconnects, independent of a slow token refresh
 
 	mu     sync.Mutex
 	closed bool
-	// pending are the code connections waiting for users.
+	// pending holds the current attempt to connect each user and service.
 	pending map[laneKey]*pending
 	// refusedApps are the users whose code the service ended by refusing
 	// the server's app, with the app's credentials it refused.
@@ -386,7 +387,6 @@ type Service struct {
 	listens  map[sessionKey]*listen
 	// lanes are what waits to be sent, by user and service.
 	lanes map[laneKey]*lane
-	seq   int64
 	// paces space every turn to Last.fm and AniList (see PublicMetaDBGap).
 	paces map[string]*pace.Pace
 
@@ -537,21 +537,6 @@ func (s *Service) spawn(f func()) bool {
 		f()
 	}()
 	return true
-}
-
-// sleep waits for d, and reports false if the service stopped first.
-func (s *Service) sleep(d time.Duration) bool {
-	if d <= 0 {
-		return s.ctx.Err() == nil
-	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-s.ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
 }
 
 // Title identifies a movie, a series or an episode to the services.

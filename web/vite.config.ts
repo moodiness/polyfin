@@ -6,18 +6,19 @@ import tailwindcss from '@tailwindcss/vite'
 const apiTarget = process.env.API_PROXY_TARGET || 'http://127.0.0.1:8096'
 
 /**
- * Each icon of `@phosphor-icons/react` holds its six weights; the app draws only `regular`, and
- * `bold` in Checkbox. The build keeps those two: an icon drawn in another weight would show
- * nothing, so a weight the app starts using joins the list.
+ * The app uses regular icons everywhere except for the two bold marks in Checkbox.
+ * Keep the regular drawings as well, since these icons also appear outside Checkbox.
  */
-const iconWeights = ['regular', 'bold']
+const boldIcons = new Set(['Check', 'Minus'])
 
 function onlyIconWeights(): Plugin {
   return {
     name: 'polyfin-icon-weights',
     apply: 'build',
     transform(code, id) {
-      if (!/@phosphor-icons\/react\/dist\/defs\/\w+\.es\.js$/.test(id)) return null
+      const icon = /@phosphor-icons\/react\/dist\/defs\/(\w+)\.es\.js$/.exec(id)?.[1]
+      if (!icon) return null
+      const iconWeights = boldIcons.has(icon) ? ['regular', 'bold'] : ['regular']
       // A Map of [weight, drawing] entries, each starting on a line of its own.
       const start = code.indexOf('new Map([') + 'new Map(['.length
       const end = code.lastIndexOf('\n]);')
@@ -48,15 +49,17 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     rolldownOptions: {
-      // Everything the entry imports statically in one file, rather than a file per icon or
-      // module the pages share with it: each is loaded at start anyway, and each file costs a
-      // request. The languages, pages and palette entries stay files of their own. The icons that
-      // two files or more draw beyond the shell's are one file of a few kilobytes, rather than a
-      // file each of under one, of which a page's first load fetched a dozen; an icon one page
-      // alone draws stays in that page's file.
+      // Serve React alongside the shell so the browser can reuse it across app updates.
+      // Keep the remaining static imports together. Languages, pages and palette entries
+      // load separately. Group icons shared by lazy pages to avoid a request per icon.
       output: {
         codeSplitting: {
           groups: [
+            {
+              name: 'react',
+              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+              priority: 10,
+            },
             { name: 'shell', tags: ['$initial'] },
             { name: 'icons', test: /[\\/]@phosphor-icons[\\/]react[\\/]/, minShareCount: 2 },
           ],

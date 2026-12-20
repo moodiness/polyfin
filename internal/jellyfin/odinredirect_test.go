@@ -206,8 +206,7 @@ func TestOdinIsSentToATracksSourceWithItsTokenInAHeader(t *testing.T) {
 	// An MP3 header: bytes that read as no text, so that a user kept from
 	// the source gets them relayed (see namesSource).
 	const file = "ID3\x04\x00\x00\x00\x00\x00\x00\xff\xfb track bytes"
-	var addon *httptest.Server
-	addon = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		answer := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 		track := map[string]any{"id": "t1", "title": "Song", "artist": "Rig", "duration": 10, "format": "mp3"}
 		switch path := r.URL.Path; {

@@ -1,6 +1,7 @@
 package tmdb
 
 import (
+	"container/list"
 	"context"
 	"errors"
 	"log/slog"
@@ -73,12 +74,13 @@ type Queue struct {
 	passCheck time.Duration
 
 	mu sync.Mutex
-	// asked are the lookups requests wait for, before those of passes,
-	// ahead; queued holds both, and the one under way.
-	asked, ahead []string
-	queued       map[string]func(context.Context) error
-	busy         bool
-	// changed is closed, and replaced, whenever the queue changes.
+	// Requests (asked) run before passes (ahead). Each key is present
+	// exactly once until finished. Only pass entries can be promoted,
+	// so queued holds their list element and nil for a request or the
+	// running lookup.
+	asked, ahead list.List // Lookup
+	queued       map[string]*list.Element
+	// changed wakes waiters when a lookup leaves the queue.
 	changed chan struct{}
 	wake    chan struct{}
 	ctx     context.Context
@@ -100,7 +102,7 @@ func NewQueue(client *Client, options QueueOptions) *Queue {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	q := &Queue{client: client, logger: options.Logger, interval: options.Interval, passCheck: options.PassCheck,
-		queued: map[string]func(context.Context) error{}, changed: make(chan struct{}), wake: make(chan struct{}, 1), ctx: ctx, stop: stop}
+		queued: make(map[string]*list.Element), changed: make(chan struct{}), wake: make(chan struct{}, 1), ctx: ctx, stop: stop}
 	q.done.Go(q.run)
 	return q
 }
@@ -126,48 +128,36 @@ func (q *Queue) Add(lookups []Lookup, asked bool) {
 		return
 	}
 	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.ctx.Err() != nil {
+		return
+	}
 	added := false
 	for _, l := range lookups {
-		if _, ok := q.queued[l.Key]; ok {
-			if asked {
-				if i := index(q.ahead, l.Key); i >= 0 {
-					q.ahead = append(q.ahead[:i], q.ahead[i+1:]...)
-					q.asked = append(q.asked, l.Key)
-					added = true
-				}
+		if elem, ok := q.queued[l.Key]; ok {
+			if asked && elem != nil {
+				q.asked.PushBack(q.ahead.Remove(elem))
+				q.queued[l.Key] = nil
 			}
 			continue
 		}
-		if len(q.asked)+len(q.ahead) >= maxPending {
+		if q.asked.Len()+q.ahead.Len() >= maxPending {
 			continue
 		}
-		q.queued[l.Key] = l.Run
 		if asked {
-			q.asked = append(q.asked, l.Key)
+			q.asked.PushBack(l)
+			q.queued[l.Key] = nil
 		} else {
-			q.ahead = append(q.ahead, l.Key)
+			q.queued[l.Key] = q.ahead.PushBack(l)
 		}
 		added = true
 	}
-	if added {
-		q.changedLocked()
-	}
-	q.mu.Unlock()
 	if added {
 		select {
 		case q.wake <- struct{}{}:
 		default:
 		}
 	}
-}
-
-func index(keys []string, key string) int {
-	for i, k := range keys {
-		if k == key {
-			return i
-		}
-	}
-	return -1
 }
 
 // Wait waits, at most for d, until the lookups of keys, those queued, are
@@ -184,6 +174,7 @@ func (q *Queue) Wait(ctx context.Context, keys []string, d time.Duration) {
 		for _, key := range keys {
 			if _, ok := q.queued[key]; ok {
 				waiting = true
+				break
 			}
 		}
 		changed := q.changed
@@ -211,7 +202,7 @@ func (q *Queue) changedLocked() {
 func (q *Queue) Settled(ctx context.Context) error {
 	for {
 		q.mu.Lock()
-		idle, changed := len(q.asked)+len(q.ahead) == 0 && !q.busy, q.changed
+		idle, changed := len(q.queued) == 0, q.changed
 		q.mu.Unlock()
 		if idle {
 			return nil
@@ -224,44 +215,41 @@ func (q *Queue) Settled(ctx context.Context) error {
 	}
 }
 
-// next takes the first lookup waiting, a request's first, and marks the
-// queue busy.
-func (q *Queue) next() (string, func(context.Context) error, bool) {
+// next takes the first lookup waiting, a request's first. Keep its
+// key in queued so a request during Run cannot start another copy.
+func (q *Queue) next() (Lookup, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	var key string
-	switch {
-	case len(q.asked) > 0:
-		key, q.asked = q.asked[0], q.asked[1:]
-	case len(q.ahead) > 0:
-		key, q.ahead = q.ahead[0], q.ahead[1:]
-	default:
-		return "", nil, false
+	if e := q.asked.Front(); e != nil {
+		return q.asked.Remove(e).(Lookup), true
 	}
-	q.busy = true
-	q.changedLocked()
-	return key, q.queued[key], true
+	if e := q.ahead.Front(); e != nil {
+		l := q.ahead.Remove(e).(Lookup)
+		q.queued[l.Key] = nil
+		return l, true
+	}
+	return Lookup{}, false
 }
 
-// finished ends a lookup of key: again puts it back first in line, among
-// a request's.
-func (q *Queue) finished(key string, again bool) {
+func (q *Queue) finished(l Lookup, again bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if again {
-		q.asked = append([]string{key}, q.asked...)
-	} else {
-		delete(q.queued, key)
+		q.asked.PushFront(l)
+		return
 	}
-	q.busy = false
+	delete(q.queued, l.Key)
 	q.changedLocked()
 }
 
-// drop forgets every lookup waiting: without a key, none is made.
+// drop releases pending callbacks and wakes Wait and Settled, including
+// when shutdown interrupts a retry or the delay between lookups.
 func (q *Queue) drop() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.asked, q.ahead, q.queued = nil, nil, map[string]func(context.Context) error{}
+	q.asked.Init()
+	q.ahead.Init()
+	clear(q.queued)
 	q.changedLocked()
 }
 
@@ -269,9 +257,15 @@ func (q *Queue) drop() {
 // interval, until the queue is closed.
 func (q *Queue) run() {
 	ctx := q.ctx
+	defer q.drop()
 	var last time.Time
-	for {
-		key, lookUp, ok := q.next()
+	for ctx.Err() == nil {
+		// Choose the next lookup after the delay so a request arriving
+		// during it still takes precedence over a pass.
+		if wait := q.interval - time.Since(last); wait > 0 && !sleep(ctx, wait) {
+			return
+		}
+		l, ok := q.next()
 		if !ok {
 			select {
 			case <-q.wake:
@@ -281,19 +275,12 @@ func (q *Queue) run() {
 			}
 		}
 		if !q.Enabled() {
-			q.finished(key, false)
 			q.drop()
 			continue
 		}
-		if wait := q.interval - time.Since(last); wait > 0 {
-			if !sleep(ctx, wait) {
-				q.finished(key, false)
-				return
-			}
-		}
 		last = time.Now()
 		lookup, cancel := context.WithTimeout(ctx, lookupTime)
-		err := lookUp(lookup)
+		err := l.Run(lookup)
 		cancel()
 		var limited *RateLimited
 		switch {
@@ -303,15 +290,15 @@ func (q *Queue) run() {
 				pause = rateWait
 			}
 			q.logger.Info("TMDB asked to slow down: its background lookups wait", "wait", pause)
-			q.finished(key, true)
+			q.finished(l, true)
 			if !sleep(ctx, pause) {
 				return
 			}
 			continue
 		case err != nil && ctx.Err() == nil:
-			q.logger.Debug("A background lookup on TMDB failed", "lookup", key, "error", err)
+			q.logger.Debug("A background lookup on TMDB failed", "lookup", l.Key, "error", err)
 		}
-		q.finished(key, false)
+		q.finished(l, false)
 	}
 }
 

@@ -3,6 +3,7 @@ package reminders
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -24,11 +25,13 @@ type fakeGuide struct {
 	mu       sync.Mutex
 	programs []library.Item
 	channels []library.Item
+	reads    int
 }
 
 func (g *fakeGuide) Guide(_ context.Context, _ accounts.User, q library.GuideQuery) ([]library.Item, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.reads++
 	var found []library.Item
 	for _, p := range g.programs {
 		if p.EndDate.After(q.From) && p.StartDate.Before(q.To) && (q.Channels == nil || slices.Contains(q.Channels, p.Channel.ID)) {
@@ -131,7 +134,7 @@ type fixture struct {
 	user   accounts.User
 }
 
-func newFixture(t *testing.T) fixture {
+func newFixture(t testing.TB) fixture {
 	t.Helper()
 	pool := migrated.New(t)
 	store, err := accounts.Open(t.Context(), pool)
@@ -260,6 +263,115 @@ func TestSeriesReminderCoversTheSameTimeOfDayOnTheSameChannel(t *testing.T) {
 	}
 }
 
+func TestReminderFollowsCorrectedProgrammeDetails(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	first := program(channelX, "Daily news", day.Add(time.Hour))
+	f.guide.set(first)
+	state, err := f.Create(t.Context(), f.user, first.ID, false, "fr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel := channelX
+	channel.Name = "Renamed TV"
+	current := program(channel, "Daily News", *first.StartDate)
+	current.Genres = []string{"News"}
+	current.OfficialRating = "TV-PG"
+	f.guide.set(current)
+	f.at(day.Add(30 * time.Minute))
+	list, _, err := f.List(t.Context(), f.user)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("waiting: %v, %v", list, err)
+	}
+	want := reminderOf(f.user.ID, current, "fr")
+	want.ID = state.Reminder.ID
+	check := func(r Reminder) {
+		t.Helper()
+		if r.ID != want.ID || r.Name != want.Name || r.ChannelName != want.ChannelName || r.Language != want.Language ||
+			r.Rating != want.Rating || !slices.Equal(r.Genres, want.Genres) {
+			t.Errorf("reminder still has old details: %+v", r)
+		}
+	}
+	check(list[0])
+	f.at(first.StartDate.Add(-5 * time.Minute))
+	if told := f.teller.take(); len(told) == 1 {
+		check(told[0].Reminder)
+	} else {
+		t.Fatalf("sent %d reminders", len(told))
+	}
+}
+
+func TestSeriesRefreshReadsEachViewOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	other, err := f.store.CreateUser(t.Context(), accounts.NewUser{Name: "other", Password: "correct horse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := []string{"Drama"}
+	other, err = f.store.UpdateUser(t.Context(), other.ID, accounts.UserChanges{BlockedGenres: &blocked}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var programs []library.Item
+	for _, channel := range []library.Item{channelX, channelY} {
+		for i, title := range []string{"Noon", "Evening", "Night"} {
+			at := day.Add(time.Duration(i+1) * time.Hour)
+			tomorrow := program(channel, title, at.Add(24*time.Hour))
+			tomorrow.Genres = []string{"Drama"}
+			programs = append(programs, program(channel, title, at), tomorrow)
+		}
+	}
+	f.guide.set(programs...)
+	for _, user := range []accounts.User{f.user, other} {
+		for i := 0; i < len(programs); i += 2 {
+			if _, err := f.Create(t.Context(), user, programs[i].ID, true, "fr"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	f.RefreshSeries(t.Context())
+	for i := 1; i < len(programs); i += 2 {
+		if got, err := f.State(t.Context(), f.user, programs[i].ID); err != nil || got.Series == nil {
+			t.Fatalf("missing airing %d: %+v, %v", i, got, err)
+		}
+	}
+	var count int
+	if err := f.pool.QueryRow(t.Context(), "SELECT count(*) FROM programme_reminders WHERE user_id = $1", other.ID).Scan(&count); err != nil || count != 6 {
+		t.Fatalf("reminders for the user blocking drama: %d, %v", count, err)
+	}
+	if f.guide.reads != 4 {
+		t.Errorf("read the guide %d times for two users and two channels", f.guide.reads)
+	}
+}
+
+func BenchmarkSeriesRefresh(b *testing.B) {
+	f := newFixture(b)
+	var programs []library.Item
+	for d := range 8 {
+		for i := range 24 {
+			start := day.Add(time.Duration(d*24+i+1) * time.Hour)
+			programs = append(programs, program(channelX, fmt.Sprintf("Show %d", i), start))
+		}
+	}
+	f.guide.set(programs...)
+	for _, p := range programs[:16] {
+		if _, err := f.Create(b.Context(), f.user, p.ID, true, "fr"); err != nil {
+			b.Fatal(err)
+		}
+	}
+	f.RefreshSeries(b.Context())
+	var count int
+	if err := f.pool.QueryRow(b.Context(), "SELECT count(*) FROM programme_reminders").Scan(&count); err != nil || count != 128 {
+		b.Fatalf("made %d reminders: %v", count, err)
+	}
+	f.guide.reads = 0
+	for b.Loop() {
+		f.RefreshSeries(b.Context())
+	}
+	b.ReportMetric(float64(f.guide.reads)/float64(b.N), "guides/op")
+}
+
 // A programme the guide moves within the hour, later or earlier, is told
 // at its new start; one gone from the guide is not told.
 func TestRemindersFollowTheGuide(t *testing.T) {
@@ -333,6 +445,27 @@ func TestRestartsSendNothingTwice(t *testing.T) {
 	again.at(late.StartDate.Add(30 * time.Minute))
 	if got := names(f.teller.take()); len(got) != 0 {
 		t.Errorf("told after the second restart: %q", got)
+	}
+}
+
+// The original start passed while the server was down, but the guide
+// moved the programme to the end of the hour the reminder can follow.
+func TestRestartFollowsAMovedProgrammePastItsOldStart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	first := program(channelX, "Show", day.Add(time.Hour))
+	f.guide.set(first)
+	if _, err := f.Create(t.Context(), f.user, first.ID, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	later := program(channelX, "Show", first.StartDate.Add(time.Hour))
+	f.guide.set(later)
+	f.Service = f.restart()
+	f.at(first.StartDate.Add(time.Minute))
+	f.at(later.StartDate.Add(-5 * time.Minute))
+	f.at(*later.StartDate)
+	if told := f.teller.take(); len(told) != 1 || told[0].Reminder.Program != later.ID || told[0].Left != 5*time.Minute {
+		t.Fatalf("reminders after restart: %+v", told)
 	}
 }
 

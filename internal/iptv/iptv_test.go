@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -23,14 +24,14 @@ import (
 )
 
 type env struct {
-	t       *testing.T
+	t       testing.TB
 	service *Service
 	addons  *addons.Store
 	users   *accounts.Store
 	now     *atomic.Pointer[time.Time]
 }
 
-func newEnv(t *testing.T) env {
+func newEnv(t testing.TB) env {
 	t.Helper()
 	return envOn(t, migrated.New(t))
 }
@@ -49,7 +50,7 @@ func tracedEnv(t *testing.T, tracer pgx.QueryTracer) env {
 }
 
 // envOn is an env on pool.
-func envOn(t *testing.T, pool *pgxpool.Pool) env {
+func envOn(t testing.TB, pool *pgxpool.Pool) env {
 	t.Helper()
 	users, err := accounts.Open(t.Context(), pool)
 	if err != nil {
@@ -82,7 +83,7 @@ type playlistServer struct {
 	url       string
 }
 
-func newPlaylistServer(t *testing.T, body string) *playlistServer {
+func newPlaylistServer(t testing.TB, body string) *playlistServer {
 	t.Helper()
 	p := &playlistServer{body: body}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -147,6 +148,19 @@ func TestSourcesListTheirChannels(t *testing.T) {
 	if zeb.Type != "tv" || zeb.ChannelNumber != 5 || zeb.GuideID != "zeb.zz" || !slices.Equal(zeb.Genres, []string{"News"}) ||
 		!strings.HasPrefix(zeb.ID, IDPrefix+addon.ID.String()+":") || !addon.Manifest.Serves("stream", "tv", zeb.ID) {
 		t.Errorf("channel: %+v", zeb)
+	}
+	// With every channel enabled, the catalog, the mapping list and
+	// single-channel reads without a cached catalog must agree.
+	e.service.forget(addon.ID)
+	mapping, err := e.service.MappingChannels(t.Context(), addon.ID)
+	if err != nil || !reflect.DeepEqual(mapping, channels) {
+		t.Fatalf("mapping channels differ from the catalog: %v", err)
+	}
+	for _, want := range channels {
+		got, err := e.service.Meta(t.Context(), addon.ID, want.ID)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("channel %s differs from the catalog: %+v, %v", want.ID, got, err)
+		}
 	}
 	streams, err := e.service.Streams(t.Context(), addon.ID, channels[2].ID)
 	if err != nil || len(streams) != 1 || streams[0].URL != "https://live.example/3.ts" || streams[0].RequestHeaders()["User-Agent"] != "Player/1.0" {

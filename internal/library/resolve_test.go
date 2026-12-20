@@ -14,6 +14,116 @@ import (
 	"github.com/moodiness/polyfin/internal/tmdb"
 )
 
+// A history import resolves 500 references at a time. Include the cost
+// of building any indexes for each batch, but no network or disk access.
+func BenchmarkImportTitleMatches(b *testing.B) {
+	for _, count := range []int{1, 25, 500} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			refs := make([]TitleRef, count)
+			titles := make([]knownTitle, count)
+			for i := range refs {
+				refs[i] = TitleRef{TMDB: 10000 + i}
+				titles[count-i-1] = knownTitle{kind: KindMovie, stremioID: fmt.Sprintf("tt%07d", 10000+i), tmdb: fmt.Sprint(10000 + i)}
+			}
+			for b.Loop() {
+				lookup := titleLookup{titles: titles}
+				total := 0
+				for _, ref := range refs {
+					found, _ := ref.listedAmong(&lookup)
+					total += len(found)
+				}
+				if total != count {
+					b.Fatalf("matched %d of %d titles", total, count)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkImportAbsoluteEpisodes(b *testing.B) {
+	episodes := make(episodeList, 500)
+	for i := range episodes {
+		n := (i * 73) % len(episodes)
+		episodes[i] = knownEpisode{season: n/25 + 1, number: n%25 + 1}
+	}
+	for b.Loop() {
+		absolute := absoluteNumbers{}
+		for i := range episodes {
+			at, ok := absolute.place("series", episodes, i+1)
+			got, found := episodes.find(at.season, at.number)
+			if !ok || !found || got.season != i/25+1 || got.number != i%25+1 {
+				b.Fatalf("absolute episode %d resolved to %+v", i+1, got)
+			}
+		}
+	}
+}
+
+func TestTitleLookupPreservesMatchesAndOrder(t *testing.T) {
+	t.Parallel()
+	lookup := titleLookup{titles: []knownTitle{
+		{kind: KindSeries, stremioID: "tvdb:42", tvdb: "42", tmdb: "18"},
+		{kind: KindMovie, stremioID: "tt1234567", tmdb: "18"},
+		{kind: KindSeries, stremioID: "tt7654321", tmdb: "18"},
+		{kind: KindSeries, stremioID: "tmdb:18"},
+		{kind: KindSeries, stremioID: "kitsu:1", tvdb: "42"},
+		{kind: KindSeries, stremioID: "mal:2", imdb: "tt1234567"},
+		{kind: KindSeries, stremioID: "anidb:3", tmdb: "18"},
+		{kind: KindSeries, stremioID: "addon:4", imdb: "tt1234567", tmdb: "18", tvdb: "42"},
+	}}
+	for i := range 20 {
+		lookup.titles = append(lookup.titles, knownTitle{kind: KindSeries, stremioID: fmt.Sprintf("other:%d", i)})
+	}
+	// Match each title separately as a reference for the indexed batch.
+	check := func() {
+		t.Helper()
+		for _, ref := range []TitleRef{
+			{TMDB: 18}, {TVDB: 42}, {IMDb: "tt1234567", TMDB: 18, TVDB: 42, Series: true},
+			{TVDB: 42, Series: true}, {IMDb: "tt1234567", Series: true},
+			{Episode: true, TMDB: 18, Anime: AnimeRef{Kitsu: 1, MyAnimeList: 2}},
+			{Episode: true, Anime: AnimeRef{AniDB: 3}}, {TMDB: 9999},
+		} {
+			var want, wantAnime []knownTitle
+			for i := range lookup.titles {
+				matches, anime := ref.listedAmong(&titleLookup{titles: lookup.titles[i : i+1]})
+				want, wantAnime = append(want, matches...), append(wantAnime, anime...)
+			}
+			got, anime := ref.listedAmong(&lookup)
+			if !slices.Equal(got, want) || !slices.Equal(anime, wantAnime) {
+				t.Fatalf("%+v matched %v and %v, want %v and %v", ref, got, anime, want, wantAnime)
+			}
+		}
+	}
+	check()
+	more := knownTitle{kind: KindSeries, stremioID: "tt1234567", tvdb: "42"}
+	lookup.add([]knownTitle{more, more, {kind: KindMovie, stremioID: "tt1234567"}})
+	if len(lookup.titles) != 29 || lookup.titles[1].tmdb != "18" || lookup.titles[28] != more {
+		t.Fatal("added titles replaced or duplicated an existing title")
+	}
+	check()
+}
+
+func TestAbsoluteNumbersPerSeries(t *testing.T) {
+	t.Parallel()
+	a := absoluteNumbers{}
+	episodes := episodeList{
+		{season: 2, number: 1}, {season: 1, number: 4}, {season: 0, number: 1},
+		{season: 1, number: 0}, {season: 1, number: 4}, {season: 1, number: 3},
+	}
+	for i, want := range []episodePlace{{1, 3}, {1, 4}, {2, 1}} {
+		if got, ok := a.place("a", episodes, i+1); !ok || got != want {
+			t.Fatalf("episode %d at %v, want %v", i+1, got, want)
+		}
+	}
+	for _, n := range []int{-1, 0, 4, 7} {
+		if _, ok := a.place("a", episodes, n); ok {
+			t.Errorf("found out-of-range episode %d", n)
+		}
+	}
+	if _, ok := a.place("b", episodes[2:4], 1); ok {
+		t.Error("found a regular episode in a series containing only specials")
+	}
+}
+
 func TestResolveFindsTitlesByAnyOfTheirIdentifiers(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

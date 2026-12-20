@@ -38,9 +38,7 @@ import {
   Spinner,
   TextInput,
 } from '@/ui'
-
-/** How often Polyfin is asked whether it answers again after a restore, in milliseconds. */
-const pollEvery = 2000
+import { watchRestart } from './restartWatch'
 
 /** The files a restore takes: backups, plain or encrypted. */
 export const backupFileTypes = '.dump,.enc,application/octet-stream'
@@ -127,7 +125,7 @@ function RestoreModal({
     )
   }
   return (
-    <Modal open onClose={onClose} title={text.title} width={680}>
+    <Modal open onClose={prepare.isPending ? undefined : onClose} title={text.title} width={680}>
       <div className="space-y-5 p-5">
         <p className="text-small text-ink-2">{text.intro}</p>
         {unavailable !== '' && <Notice tone="danger">{t.errors[unavailable]}</Notice>}
@@ -140,7 +138,7 @@ function RestoreModal({
         <Choices
           disabled={unavailable !== '' || prepare.isPending}
           onChoose={(destination, file) => prepare.mutate({ destination, file })}
-          onDecrypted={setDecrypting}
+          onDecrypted={prepare.isPending ? undefined : setDecrypting}
         />
         <Upload
           disabled={unavailable !== '' || prepare.isPending}
@@ -159,7 +157,7 @@ function Choices({
 }: {
   disabled: boolean
   onChoose: (destination: string | null, file: string) => void
-  onDecrypted: (file: string) => void
+  onDecrypted?: (file: string) => void
 }) {
   const { t } = useI18n()
   const text = t.backups.restore
@@ -298,7 +296,7 @@ function DownloadDecrypted({ file, onClose }: { file: string; onClose: () => voi
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={check.isPending ? undefined : onClose}
       title={text.downloadTitle(file)}
       width={540}
       footer={
@@ -325,6 +323,7 @@ function DownloadDecrypted({ file, onClose }: { file: string; onClose: () => voi
             type="password"
             revealable
             value={passphrase}
+            disabled={check.isPending}
             onValue={(value) => {
               check.reset()
               setPassphrase(value)
@@ -365,7 +364,7 @@ function Unlock({
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={open.isPending ? undefined : onClose}
       title={text.unlockTitle(plan.file)}
       width={540}
       footer={
@@ -391,13 +390,14 @@ function Unlock({
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          if (passphrase !== '') open.mutate()
+          if (!open.isPending && passphrase !== '') open.mutate()
         }}
         className="space-y-4 p-5"
       >
         <p className="text-small text-ink-2">{text.unlockBody}</p>
         <UnlockField
           passphrase={passphrase}
+          disabled={open.isPending}
           onPassphrase={(value) => {
             open.reset()
             setPassphrase(value)
@@ -413,10 +413,12 @@ function Unlock({
 /** The passphrase field of an encrypted backup. */
 export function UnlockField({
   passphrase,
+  disabled,
   onPassphrase,
   error,
 }: {
   passphrase: string
+  disabled: boolean
   onPassphrase: (value: string) => void
   error?: string
 }) {
@@ -427,6 +429,7 @@ export function UnlockField({
         type="password"
         revealable
         value={passphrase}
+        disabled={disabled}
         onValue={onPassphrase}
         autoComplete="off"
         invalid={error !== undefined}
@@ -521,7 +524,7 @@ function Confirm({
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={start.isPending ? undefined : onClose}
       title={text.confirmTitle(plan.file)}
       width={600}
       footer={
@@ -558,6 +561,7 @@ function Confirm({
         <Field label={text.serverName(plan.serverName)} error={nameError}>
           <TextInput
             value={name}
+            disabled={start.isPending}
             onValue={(value) => {
               start.reset()
               setName(value)
@@ -584,23 +588,17 @@ export function useRestartWatch(onBack: () => void) {
   callback.current = onBack
   useEffect(() => {
     let down = false
-    let done = false
-    const started = Date.now()
-    const timer = window.setInterval(() => {
-      void fetch(`${import.meta.env.BASE_URL}../readyz`, { cache: 'no-store' })
-        .then((response) => {
-          if (!response.ok) down = true
-          else if (!done && (down || Date.now() - started > 60_000)) {
-            done = true
-            window.clearInterval(timer)
-            callback.current()
-          }
-        })
-        .catch(() => {
-          down = true
-        })
-    }, pollEvery)
-    return () => window.clearInterval(timer)
+    return watchRestart(
+      (signal) => fetch(`${import.meta.env.BASE_URL}../readyz`, { cache: 'no-store', signal }),
+      (response, seconds) => {
+        if (!response?.ok) down = true
+        else if (down || seconds >= 60) {
+          callback.current()
+          return true
+        }
+        return false
+      },
+    )
   }, [])
 }
 
@@ -610,7 +608,7 @@ function Restoring() {
   const text = t.backups.restore
   useRestartWatch(() => window.location.reload())
   return (
-    <Modal open onClose={() => {}} title={text.restoringTitle} width={480}>
+    <Modal open title={text.restoringTitle} width={480}>
       <p className="flex items-center gap-3 p-5 text-small text-ink-2">
         <Spinner size={20} /> {text.restoringBody}
       </p>

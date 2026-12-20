@@ -1,6 +1,69 @@
 package episodename
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
+
+func TestUnderscoresSeparateEpisodeTags(t *testing.T) {
+	t.Parallel()
+	for file, want := range map[string]Episodes{
+		"Show_S01E02.mkv":                       {1, 2, 2},
+		"Show_S02_E10_E11_1080p.mkv":            {2, 10, 11},
+		"Show_1x04_Pilot.mp4":                   {1, 4, 4},
+		"Show_S03_1080p/E05_The_End.mkv":        {3, 5, 5},
+		"Series\\Season_04\\Episode_03_End.mkv": {4, 3, 3},
+	} {
+		if got, ok := Of(file); !ok || got != want {
+			t.Errorf("%s: got %v, %v, want %v", file, got, ok, want)
+		}
+	}
+	for _, file := range []string{"ShowS01E02.mkv", "Show_1920x1080_HD.mp4", "Show_1x04p.mkv"} {
+		if got, ok := Of(file); ok {
+			t.Errorf("found %v in %s", got, file)
+		}
+	}
+	for _, stem := range []string{"Show_S01E02_12", "Show_1x04_12"} {
+		if _, _, ok := Absolute(stem); ok {
+			t.Errorf("read an absolute number in %q", stem)
+		}
+	}
+}
+
+func TestAbsoluteRequiresARealTitle(t *testing.T) {
+	t.Parallel()
+	for _, stem := range []string{"-\t - 05", "-\u00a0 - 05", "_\t_-_07"} {
+		if _, _, ok := Absolute(stem); ok {
+			t.Errorf("read an episode number in %q", stem)
+		}
+	}
+}
+
+func BenchmarkEpisodeNames(b *testing.B) {
+	var files, absolute []string
+	for i := 1; i <= 500; i++ {
+		files = append(files, fmt.Sprintf("Show/Season 1/Show.S01E%03d-E%03d.1080p.mkv", i, i+1))
+		absolute = append(absolute, fmt.Sprintf("Some Show - %03d", i))
+	}
+	b.Run("pack", func(b *testing.B) {
+		for b.Loop() {
+			for i, path := range files {
+				if e, ok := Of(path); !ok || e.First != i+1 || e.Last != i+2 {
+					b.Fatal(path)
+				}
+			}
+		}
+	})
+	b.Run("absolute", func(b *testing.B) {
+		for b.Loop() {
+			for i, name := range absolute {
+				if n, _, ok := Absolute(name); !ok || n != i+1 {
+					b.Fatal(name)
+				}
+			}
+		}
+	})
+}
 
 // A range of episodes ends, as Jellyfin 12.4 reads one, on an episode of
 // at most 3 digits, followed by no other digit nor a resolution's "p" or

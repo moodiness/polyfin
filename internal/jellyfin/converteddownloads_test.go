@@ -17,6 +17,7 @@ import (
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/stremio"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // heldFile serves a file, holding every request for its bytes while held:
@@ -114,14 +115,7 @@ func probeFile(t *testing.T, ffprobe, path string) probed {
 // the bitrate, then the TranscodingUrl, else /Items/{id}/Download.
 func TestConvertedDownloads(t *testing.T) {
 	t.Parallel()
-	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
-	if ffmpeg == "" {
-		t.Skip("POLYFIN_TEST_FFMPEG is not set: Polyfin converts video with the encoders FFmpeg has")
-	}
-	ffprobe := filepath.Join(filepath.Dir(ffmpeg), "ffprobe")
-	if _, err := os.Stat(ffprobe); err != nil {
-		t.Skip("no ffprobe next to POLYFIN_TEST_FFMPEG")
-	}
+	ffmpeg, ffprobe := testfs.MediaTools(t)
 	// Three seconds of H.264 at a high bitrate, AAC, and a PGS track.
 	dir := t.TempDir()
 	source := filepath.Join(dir, "movie.mkv")

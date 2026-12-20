@@ -43,6 +43,7 @@ export default function Mappings({
     placeholderData: keepPreviousData,
   })
   const filtered = state !== 'all' || q !== ''
+  const changing = search.trim() !== q || mappings.isPlaceholderData
 
   function changed(item: MappingItem) {
     setAnnouncement(text.changed(item.name, mappingWords(t, item)))
@@ -63,7 +64,7 @@ export default function Mappings({
     offset,
     limit: pageSize,
     total: mappings.data.total,
-    busy: mappings.isFetching,
+    busy: changing || mappings.isFetching,
     onOffset: setOffset,
   }
   // Paging shows only past one page.
@@ -132,11 +133,12 @@ export default function Mappings({
       ) : (
         <ul
           aria-label={text.title}
-          aria-busy={mappings.isFetching}
+          inert={changing}
+          aria-busy={changing || mappings.isFetching}
           className={cx(
             'grid grid-cols-[minmax(0,1fr)] gap-1.5 transition-opacity duration-160',
             !paged && 'mt-4',
-            mappings.isPlaceholderData && 'opacity-60',
+            changing && 'opacity-60',
           )}
         >
           {mappings.data.items.map((item) => (

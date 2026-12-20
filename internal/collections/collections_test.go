@@ -3,6 +3,7 @@ package collections
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -12,6 +13,32 @@ import (
 
 // title returns a distinct title identifier.
 func title(n byte) accounts.ID { return accounts.ID{15: n} }
+
+func BenchmarkCollectionChoices(b *testing.B) {
+	for _, n := range []int{25, 1000} {
+		all := make([]Collection, n)
+		for i := range all {
+			all[i].ID = accounts.ID{byte(i + 1), byte((i + 1) >> 8)}
+			if i%4 != 0 {
+				all[i].Collections = []accounts.ID{all[i-1].ID}
+			}
+		}
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			for b.Loop() {
+				refusals := Refusals(all, all[0].ID)
+				refused := 0
+				for _, c := range all[1:] {
+					if refusals[c.ID] != nil {
+						refused++
+					}
+				}
+				if refused != n-1 {
+					b.Fatal(refused)
+				}
+			}
+		})
+	}
+}
 
 func get(t *testing.T, store *Store, id accounts.ID) Collection {
 	t.Helper()
@@ -213,5 +240,27 @@ func TestRefusalTellsWhatNestingRefuses(t *testing.T) {
 		if got := Refusal(all, id(tc.into), id(tc.item)); !errors.Is(got, tc.want) || got != nil && tc.want == nil {
 			t.Errorf("%d into %d: %v, want %v", tc.item, tc.into, got, tc.want)
 		}
+	}
+}
+
+func TestRefusalsFollowTheDeepestSharedPath(t *testing.T) {
+	t.Parallel()
+	// 1 holds 3 directly and through 2. Putting 4 inside 3 would
+	// make five levels because 4 holds 5. A leaf still fits.
+	all := []Collection{
+		{ID: title(1), Collections: []accounts.ID{title(3), title(2)}},
+		{ID: title(2), Collections: []accounts.ID{title(3)}},
+		{ID: title(3)},
+		{ID: title(4), Collections: []accounts.ID{title(5)}},
+		{ID: title(5)},
+	}
+	for range 2 {
+		refused := Refusals(all, title(3))
+		for i, want := range []error{ErrCycle, ErrCycle, ErrCycle, ErrTooDeep, nil} {
+			if got := refused[title(byte(i+1))]; !errors.Is(got, want) {
+				t.Errorf("collection %d: %v, want %v", i+1, got, want)
+			}
+		}
+		slices.Reverse(all)
 	}
 }

@@ -5,6 +5,7 @@ export function keptAudience(
   chosen: readonly string[],
   present: readonly { id: string }[] | undefined,
 ): string[] {
-  if (present === undefined) return [...chosen]
-  return chosen.filter((id) => present.some((entry) => entry.id === id))
+  if (present === undefined || chosen.length === 0) return [...chosen]
+  const ids = new Set(present.map((entry) => entry.id))
+  return chosen.filter((id) => ids.has(id))
 }

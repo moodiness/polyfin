@@ -1,10 +1,9 @@
 import { ArrowLeftIcon } from '@phosphor-icons/react'
-import { useQuery } from '@tanstack/react-query'
-import { useLayoutEffect } from 'react'
+import { skipToken, useQuery } from '@tanstack/react-query'
+import { lazy, Suspense, useLayoutEffect } from 'react'
 import { Outlet, ScrollRestoration } from 'react-router'
 import { fetchSession, fetchStatus, queryKeys } from '@/api'
 import LoginRoute from '@/features/auth/LoginRoute'
-import SetupRoute from '@/features/auth/SetupRoute'
 import { ServerStatus } from '@/features/home/ServerStatus'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
@@ -14,6 +13,9 @@ import { InlineError, Spinner } from '@/ui'
 import { DeadEnd } from './DeadEnd'
 import { useSessionUser } from './session'
 import { AppShell, PublicShell } from './Shell'
+
+// An existing server never needs the setup form or its backup restore flow.
+const SetupRoute = lazy(() => import('@/features/auth/SetupRoute'))
 
 function Loading() {
   const { t } = useI18n()
@@ -42,11 +44,15 @@ export function SessionGate() {
     queryFn: ({ signal }) => fetchStatus(signal),
     refetchInterval: 10_000,
   })
-  const setupRequired = status.data?.setupRequired
-  // Asked together with the status, not after it: before setup, it answers no session.
+  const server = status.data
+  // A session handed over by the web player needs the token for this server even on its first
+  // request. Wait for status, including after a failed attempt, and skip it during setup.
   const session = useQuery({
     queryKey: queryKeys.session,
-    queryFn: ({ signal }) => fetchSession(signal),
+    queryFn:
+      server && !server.setupRequired
+        ? ({ signal }) => fetchSession(server.serverId, signal)
+        : skipToken,
     // Read again when the tab comes back after 30 s: a profile picture or a name changed in an
     // app shows on the account button.
     staleTime: 30_000,
@@ -58,13 +64,15 @@ export function SessionGate() {
     if (interfaceSize !== undefined) keepInterfaceSize(interfaceSize)
   }, [interfaceSize])
 
-  if (status.data === undefined) {
+  if (server === undefined) {
     return <PublicShell>{status.error === null ? <Loading /> : <ServerStatus />}</PublicShell>
   }
-  if (setupRequired) {
+  if (server.setupRequired) {
     return (
       <PublicShell>
-        <SetupRoute />
+        <Suspense fallback={<Loading />}>
+          <SetupRoute />
+        </Suspense>
       </PublicShell>
     )
   }
@@ -85,7 +93,7 @@ export function SessionGate() {
     return (
       <PublicShell>
         <LoginRoute />
-        {status.data.webClient === true && webPlayerInPlace() && (
+        {server.webClient === true && webPlayerInPlace() && (
           <p className="mt-8 text-center">
             <a
               {...webPlayerLink(true)}
@@ -100,7 +108,7 @@ export function SessionGate() {
     )
   }
   return (
-    <AppShell user={session.data}>
+    <AppShell key={session.data.id} user={session.data}>
       <ScrollRestoration />
       <Outlet />
     </AppShell>

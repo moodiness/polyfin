@@ -177,18 +177,22 @@ func newLayout(meta stremio.Meta, group *tmdb.EpisodeGroup, show int, specials s
 	})
 	l := &episodeLayout{}
 	var seasons []*shownSeason
+	bySeason := make(map[int]*shownSeason)
 	at := func(number int) *shownSeason {
-		if i := slices.IndexFunc(seasons, func(s *shownSeason) bool { return s.number == number }); i >= 0 {
-			return seasons[i]
+		if season := bySeason[number]; season != nil {
+			return season
 		}
 		season := &shownSeason{number: number, name: w.seasonName(number)}
+		bySeason[number] = season
 		seasons = append(seasons, season)
 		return season
 	}
 	if group == nil {
 		for _, video := range aired {
 			season := at(int(video.Season))
-			season.id = itemID(seasonKey(meta.ID, season.number))
+			if len(season.videos) == 0 {
+				season.id = itemID(seasonKey(meta.ID, season.number))
+			}
 			season.videos = append(season.videos, video.ID)
 		}
 	} else {
@@ -300,10 +304,12 @@ func (l *episodeLayout) place(episode *Item) {
 func (l *episodeLayout) arrange(episodes []Item, season *accounts.ID) (result []Item, found bool) {
 	order, found := l.arrangement(len(episodes), func(i int) string { return episodes[i].StremioID },
 		func(i int) accounts.ID { return episodes[i].SeasonID }, season)
-	for _, i := range order {
-		episode := episodes[i]
-		l.place(&episode)
-		result = append(result, episode)
+	if len(order) > 0 {
+		result = make([]Item, len(order))
+		for pos, i := range order {
+			result[pos] = episodes[i]
+			l.place(&result[pos])
+		}
 	}
 	return result, found
 }
@@ -313,33 +319,42 @@ func (l *episodeLayout) arrange(episodes []Item, season *accounts.ID) (result []
 // each episode it lists comes among them, in the order's order.
 func (l *episodeLayout) arrangement(count int, videoOf func(int) string, seasonID func(int) accounts.ID, season *accounts.ID) (order []int,
 	found bool) {
-	rank := map[string]int{}
-	for _, s := range l.seasons {
-		for _, video := range s.videos {
-			rank[video] = len(rank)
-		}
-	}
-	var own *shownSeason
+	// A season of this layout needs only its own ranks. In particular,
+	// asking for the hidden season explicitly lists its episodes.
+	var rank map[string]int
 	if season != nil {
 		if s, ok := l.season(*season); ok {
-			own = &s
+			rank = make(map[string]int, len(s.videos))
 			for i, video := range s.videos {
 				rank[video] = i
 			}
 		}
 	}
-	found = season == nil || own != nil
+	own := rank != nil
+	if !own {
+		rank = make(map[string]int, count)
+		for _, s := range l.seasons {
+			for _, video := range s.videos {
+				rank[video] = len(rank)
+			}
+		}
+		if l.hidden != nil {
+			for _, video := range l.hidden.videos {
+				if _, listed := rank[video]; !listed {
+					rank[video] = -1
+				}
+			}
+		}
+	}
+	found = season == nil || own
 	for i := range count {
-		_, listed := rank[videoOf(i)]
-		switch {
-		case own != nil && !slices.Contains(own.videos, videoOf(i)):
-			continue
-		case own == nil && season != nil && seasonID(i) != *season:
-			continue
-		case own == nil && season != nil:
+		if !own && season != nil {
+			if seasonID(i) != *season {
+				continue
+			}
 			found = true
 		}
-		if !listed && l.hidden != nil && slices.Contains(l.hidden.videos, videoOf(i)) {
+		if r, listed := rank[videoOf(i)]; r < 0 || own && !listed {
 			continue
 		}
 		order = append(order, i)

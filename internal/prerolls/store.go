@@ -194,7 +194,21 @@ func (s *Store) Rules(ctx context.Context) ([]Rule, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.Clone(kept.rules), nil
+	// A caller may edit what it read before saving it. None of the
+	// audience or clip slices may alias the live playback rules.
+	rules := slices.Clone(kept.rules)
+	for i := range rules {
+		r := &rules[i]
+		r.Genres, r.Ratings = slices.Clone(r.Genres), slices.Clone(r.Ratings)
+		r.Users, r.Groups = slices.Clone(r.Users), slices.Clone(r.Groups)
+		r.Clips = slices.Clone(r.Clips)
+	}
+	return rules, nil
+}
+
+func (kept *snapshot) available(id accounts.ID) bool {
+	c, ok := kept.clips[id]
+	return ok && !c.Missing
 }
 
 // playable lists the clips of rule that have a file, in order.
@@ -440,8 +454,18 @@ func (s *Store) OrderRules(ctx context.Context, ids []accounts.ID) error {
 		if err != nil {
 			return err
 		}
-		if len(distinct(ids)) != len(ids) || len(ids) != len(all) || slices.ContainsFunc(all, func(id accounts.ID) bool { return !slices.Contains(ids, id) }) {
+		if len(ids) != len(all) {
 			return ErrInvalidOrder
+		}
+		remaining := make(map[accounts.ID]bool, len(all))
+		for _, id := range all {
+			remaining[id] = true
+		}
+		for _, id := range ids {
+			if !remaining[id] {
+				return ErrInvalidOrder
+			}
+			delete(remaining, id)
 		}
 		_, err = tx.Exec(ctx, `UPDATE preroll_rules r SET position = n.position FROM unnest($1::uuid[]) WITH ORDINALITY AS n (id, position)
 			WHERE r.id = n.id`, ids)
@@ -526,10 +550,13 @@ func (s *Store) choose(ctx context.Context, user accounts.User, title Title, now
 func (s *Store) decide(kept *snapshot, plays map[accounts.ID]*played, choice Choice, user accounts.User, title Title, now time.Time) (Choice, int) {
 	local := now.In(s.cfg.Now().Location())
 	next := 0
+	choice.Verdicts = make([]Verdict, 0, len(kept.rules))
 	for _, rule := range kept.rules {
-		clips := kept.playable(rule)
+		// All verdicts need to know whether any clip exists. Only the
+		// winning rule needs a full list for rotation or shuffling.
+		available := slices.ContainsFunc(rule.Clips, kept.available)
 		last := plays[rule.ID]
-		reasons, nextAt := judge(rule, clips, user, title, local, last)
+		reasons, nextAt := judge(rule, available, user, title, local, last)
 		if len(reasons) == 0 && choice.Rule != nil {
 			reasons = []string{ReasonEarlier}
 		}
@@ -539,8 +566,8 @@ func (s *Store) decide(kept *snapshot, plays map[accounts.ID]*played, choice Cho
 			if last != nil {
 				from = last.next
 			}
-			choice.Rule = &rule.ID
-			choice.Clips, next = pick(clips, rule.PerPlay, rule.Shuffle, from, s.cfg.Random)
+			choice.Rule = new(rule.ID)
+			choice.Clips, next = pick(kept.playable(rule), rule.PerPlay, rule.Shuffle, from, s.cfg.Random)
 		}
 	}
 	if choice.OptedOut {

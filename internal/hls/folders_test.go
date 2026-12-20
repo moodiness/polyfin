@@ -105,3 +105,32 @@ func TestAStoppedLiveEncodingKeepsTheNextOnesSegments(t *testing.T) {
 		t.Errorf("the stopped one's folder: %v", err)
 	}
 }
+
+// A channel can be started again while its old playout is still
+// waiting for FFmpeg to exit.
+func TestAStoppedPlayoutKeepsTheNextOnesSegments(t *testing.T) {
+	t.Parallel()
+	m := newFoldersManager(t)
+	failed := errors.New("no programme")
+	next := func(context.Context, time.Time, error) (PlayoutPiece, func(), error) {
+		return PlayoutPiece{}, nil, failed
+	}
+	start := func() *playout {
+		t.Helper()
+		if _, err := m.Playout(t.Context(), "channel", "name", next, nil, 1); !errors.Is(err, failed) {
+			t.Fatal(err)
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.playouts["channel"]
+	}
+	old := start()
+	m.mu.Lock()
+	delete(m.playouts, old.key)
+	m.mu.Unlock()
+	t.Cleanup(old.stop)
+	current := start()
+	kept := keepsSegment(t, current.dir)
+	old.stop()
+	kept()
+}

@@ -3,6 +3,7 @@ package notifications
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,73 @@ func (h harness) tell(kind, title string) {
 	ev := h.newEvent(kind)
 	ev.Title = title
 	h.dispatch(ev, func(target) bool { return true })
+}
+
+func TestOverflowDropsOnlyWaitingMessages(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	target := h.add(t, nil, h.webhook("/busy", PlaybackStarted))
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	h.targets.then("/busy", func(w http.ResponseWriter) {
+		<-gate
+		w.WriteHeader(http.StatusNoContent)
+	})
+	h.tell(PlaybackStarted, "sending")
+	h.targets.wait(t, "/busy", 1)
+	for i := range maxQueue {
+		h.tell(PlaybackStarted, fmt.Sprint("waiting ", i))
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got, err := h.Deliveries(t.Context(), nil, target.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) > 0 {
+			if len(got) != 1 || got[0].Outcome != DeliveryDropped || got[0].Title != "waiting 0" {
+				t.Fatalf("overflow recorded %+v", got)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("overflow was never recorded")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	release()
+	h.idle(t)
+	if got := h.targets.at("/busy"); len(got) != maxQueue || got[1].body["title"] != "waiting 1" {
+		t.Errorf("unexpected delivery order after overflow (%d sends)", len(got))
+	}
+}
+
+func TestLateRefusalCannotMarkReplacementTargetBroken(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	target := h.add(t, nil, h.webhook("/old", PlaybackStarted))
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	h.targets.then("/old", func(w http.ResponseWriter) {
+		<-gate
+		w.WriteHeader(http.StatusGone)
+	})
+	h.tell(PlaybackStarted, "old")
+	h.targets.wait(t, "/old", 1)
+	if _, err := h.Update(t.Context(), nil, target.ID, Draft{Address: new(h.targets.url + "/new")}); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	h.idle(t)
+	current, err := h.load(t.Context(), nil, target.ID)
+	if err != nil || current.problem != "" {
+		t.Fatalf("the old reply marked the replacement target %q: %v", current.problem, err)
+	}
+	h.tell(PlaybackStarted, "new")
+	h.targets.wait(t, "/new", 1)
+	h.idle(t)
 }
 
 // A target that caps its messages a minute is sent no more: the others

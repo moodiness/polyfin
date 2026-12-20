@@ -1730,8 +1730,7 @@ func (m *Manager) encoding(ctx context.Context, key Key, open Opener) (*encoding
 		p.used = time.Now()
 		requested := p.requested
 		p.mu.Unlock()
-		e = &encoding{m: m, key: key, opened: make(chan struct{}),
-			changed: make(chan struct{}), quit: make(chan struct{}), playback: p, requested: requested}
+		e = &encoding{m: m, key: key, opened: make(chan struct{}), quit: make(chan struct{}), playback: p, requested: requested}
 		m.encodings[key] = e
 		stale := m.keepPlayback(key)
 		m.mu.Unlock()
@@ -1749,24 +1748,14 @@ func (m *Manager) encoding(ctx context.Context, key Key, open Opener) (*encoding
 	return e, nil
 }
 
-// waitOpen waits until the encoding is open, and forgets one that failed to
-// open, which the next request opens again.
+// waitOpen waits until the encoding is open or its input failed.
 func (e *encoding) waitOpen(ctx context.Context) error {
 	select {
 	case <-e.opened:
+		return e.err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if e.err != nil {
-		e.m.mu.Lock()
-		if e.m.encodings[e.key] == e {
-			delete(e.m.encodings, e.key)
-		}
-		e.m.mu.Unlock()
-		e.m.sweepKept()
-		return e.err
-	}
-	return nil
 }
 
 // encoding is one remux of a version for a play session.
@@ -1781,15 +1770,11 @@ type encoding struct {
 	release func()
 	err     error
 
-	mu sync.Mutex
-	// changed is closed, then replaced, whenever a segment is ready, a job
-	// ends, or a player asks for another segment. init and fastInit are
-	// set once the initialization segments of the segments other than the
-	// fast ones, and of those, are made; timescale and fastTimescale are
-	// the timescales of their video tracks, which an input switched to
-	// writes its own in (see start).
-	changed       chan struct{}
-	ready         []bool
+	changes
+	// ready lists the segments on disk. init and fastInit mark the
+	// initialization segments of ordinary and fast segments. The video
+	// tracks keep their timescales when the input switches (see start).
+	ready         map[int]bool
 	init          bool
 	fastInit      bool
 	timescale     uint64
@@ -1869,7 +1854,20 @@ func (e *encoding) gaveUp(start int) error {
 }
 
 func (e *encoding) open(ctx context.Context, open Opener) {
-	defer close(e.opened)
+	// A failure leaves room for a retry even if all waiters canceled.
+	defer func() {
+		if e.err != nil {
+			e.m.mu.Lock()
+			if e.m.encodings[e.key] == e {
+				delete(e.m.encodings, e.key)
+			}
+			e.m.mu.Unlock()
+		}
+		close(e.opened)
+		if e.err != nil {
+			e.m.sweepKept()
+		}
+	}()
 	remux, release, err := open(context.WithoutCancel(ctx))
 	if err != nil {
 		e.err = err
@@ -1886,7 +1884,7 @@ func (e *encoding) open(ctx context.Context, open Opener) {
 	e.dir = dir
 	input := remux
 	e.remux, e.release, e.lookback, e.input = remux, release, remux.Lookback, &input
-	e.ready = make([]bool, remux.Plan.Len())
+	e.ready = make(map[int]bool)
 	if remux.Failed != nil {
 		go e.watchInput()
 	}
@@ -1955,13 +1953,12 @@ func (e *encoding) carryOn(input *Remux, err error) bool {
 		e.mu.Unlock()
 		return true
 	}
-	n := min(e.requested, len(e.ready))
-	for n < len(e.ready) && e.ready[n] {
+	end := e.remux.Plan.Len()
+	n := min(e.requested, end)
+	for n < end && e.ready[n] {
 		n++
 	}
-	if n >= len(e.ready) {
-		n = len(e.ready) - 1
-	}
+	n = min(n, end-1)
 	e.switching = true
 	if e.job != nil {
 		e.job.cancel()
@@ -1978,7 +1975,8 @@ func (e *encoding) carryOn(input *Remux, err error) bool {
 		}
 	}()
 	next, release, switchErr := input.Switch(ctx, n)
-	if switchErr == nil && next.Encode != nil && !e.key.Converts {
+	opened := switchErr == nil
+	if opened && next.Encode != nil && !e.key.Converts {
 		e.m.mu.Lock()
 		if e.converts = e.converts || e.m.admits(Key{User: e.key.User, Version: e.key.Version, Converts: true}, nil); !e.converts {
 			switchErr = ErrBusy
@@ -1991,9 +1989,10 @@ func (e *encoding) carryOn(input *Remux, err error) bool {
 		stopped := e.stopped
 		e.signal()
 		e.mu.Unlock()
-		if switchErr == nil {
+		if opened {
 			release()
-		} else {
+		}
+		if switchErr != nil {
 			e.m.logger.Info("A playback could not go on from another version", "failure", err, "error", switchErr)
 		}
 		return stopped
@@ -2019,25 +2018,6 @@ func (j *job) inputFailed() bool {
 	}
 }
 
-// signal wakes whoever waits on the encoding. The caller holds e.mu.
-func (e *encoding) signal() {
-	close(e.changed)
-	e.changed = make(chan struct{})
-}
-
-// wait waits for a change, holding e.mu again when it returns.
-func (e *encoding) wait(ctx context.Context) error {
-	changed := e.changed
-	e.mu.Unlock()
-	defer e.mu.Lock()
-	select {
-	case <-changed:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
 // waitProgress waits for a change as wait does, or reports ErrStalled once
 // the running job made no progress for the stall timeout, counted from
 // since at the earliest: when the request began waiting. That job is
@@ -2051,27 +2031,13 @@ func (e *encoding) waitProgress(ctx context.Context, since time.Time) error {
 	if j != nil && j.progressed.After(last) {
 		last = j.progressed
 	}
-	left := time.Until(last.Add(e.m.stall))
-	if left <= 0 {
-		if j != nil && !j.done {
-			e.m.logger.Warn("FFmpeg made no progress: stopped, to start again on the next request", "from", j.start,
-				"for", time.Since(j.progressed).Round(time.Second))
-			j.cancel()
-		}
-		return ErrStalled
+	err := e.changes.waitProgress(ctx, last, e.m.stall)
+	if err == ErrStalled && j != nil && !j.done {
+		e.m.logger.Warn("FFmpeg made no progress: stopped, to start again on the next request", "from", j.start,
+			"for", time.Since(j.progressed).Round(time.Second))
+		j.cancel()
 	}
-	timer := time.NewTimer(left)
-	defer timer.Stop()
-	changed := e.changed
-	e.mu.Unlock()
-	defer e.mu.Lock()
-	select {
-	case <-changed:
-	case <-timer.C:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	return nil
+	return err
 }
 
 // idle reports whether no player asked anything of the encoding's
@@ -2273,12 +2239,18 @@ func (e *encoding) awaitCovered(ctx context.Context, n int) error {
 // it, or past what FFmpeg makes ahead of it and reach. The caller holds
 // e.mu.
 func (e *encoding) prune(n int) {
-	far := e.m.aheadLimit(e.remux.Plan, n) + reach
-	for i, ready := range e.ready {
-		if ready && (i < n-behind || i > far) {
-			e.ready[i] = false
-			if err := os.Remove(e.path(i)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				e.m.logger.Warn("A segment could not be removed", "error", err)
+	e.m.prune(e.ready, e.path, e.remux.Plan, n)
+}
+
+// Only the files on disk count, however long the plan. A kept video's
+// audio and its picture keep the same window around the player.
+func (m *Manager) prune(ready map[int]bool, path func(int) string, plan Plan, n int) {
+	far := m.aheadLimit(plan, n) + reach
+	for i := range ready {
+		if i < n-behind || i > far {
+			delete(ready, i)
+			if err := os.Remove(path(i)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				m.logger.Warn("A segment could not be removed", "error", err)
 			}
 		}
 	}

@@ -16,21 +16,14 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/eclipse"
 	"github.com/moodiness/polyfin/internal/secrets"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // musicTools returns the FFmpeg and ffprobe of POLYFIN_TEST_FFMPEG, which
 // make and read the tests' tracks, skipping the test without them.
 func musicTools(t *testing.T) (ffmpeg, ffprobe string) {
 	t.Helper()
-	ffmpeg = os.Getenv("POLYFIN_TEST_FFMPEG")
-	if ffmpeg == "" {
-		t.Skip("POLYFIN_TEST_FFMPEG is not set")
-	}
-	ffprobe = filepath.Join(filepath.Dir(ffmpeg), "ffprobe")
-	if _, err := os.Stat(ffprobe); err != nil {
-		t.Skip("no ffprobe next to POLYFIN_TEST_FFMPEG")
-	}
-	return ffmpeg, ffprobe
+	return testfs.MediaTools(t)
 }
 
 // image makes a small picture at path, PNG or JPEG by its extension.

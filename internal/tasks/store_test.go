@@ -1,12 +1,34 @@
 package tasks
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
 )
+
+func TestDelayedSaveKeepsTheLatestRun(t *testing.T) {
+	t.Parallel()
+	store := NewStore(migrated.New(t))
+	start := time.Date(2026, 10, 5, 4, 0, 0, 0, time.UTC)
+	latest := Result{Start: start.Add(time.Hour), End: start.Add(2 * time.Hour), Status: Failed, Error: "disk full"}
+	for _, run := range []Result{latest, {Start: start, End: start.Add(time.Minute), Status: Completed}} {
+		if err := store.SaveRun(t.Context(), "Index", run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := New(quiet())
+	if err := r.Load(t.Context(), store); err != nil {
+		t.Fatal(err)
+	}
+	r.Register(Task{Key: "Index", Text: map[string]Text{"en": {Name: "Index"}}, Run: func(context.Context) error { return nil }})
+	info, ok := r.Task(ID("Index"), "en")
+	if !ok || info.Last == nil || !info.Last.Start.Equal(latest.Start) || info.Last.Status != Failed || info.Last.Error != latest.Error {
+		t.Fatalf("run after restart: %+v", info.Last)
+	}
+}
 
 // The database keeps triggers and last runs, which a registry loads at its
 // next start; an empty list stays empty, a deleted one goes.

@@ -20,7 +20,7 @@ import {
   type Icon,
 } from '@phosphor-icons/react'
 import { focusManager } from '@tanstack/react-query'
-import { ApiError, fetchLogLines, logDownloadUrl, sessionEnded } from '@/api'
+import { type LogCursor, ApiError, fetchLogLines, logDownloadUrl, sessionEnded } from '@/api'
 import { DownloadButton } from '@/app/download'
 import { PageLayout } from '@/app/PageLayout'
 import {
@@ -37,14 +37,12 @@ import {
 } from '@/ui'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
+import { logFilter, readLogPage, type Level, type Line } from './logLines'
 
 /** Lines kept in the page, and drawn at most: the newest of those that match. */
 const keptLines = 5000
 const drawnLines = 2000
 const pollInterval = 2_000
-
-const levelRank = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 } as const
-type Level = keyof typeof levelRank
 
 /** The minimum level each filter shows. */
 const filters = { all: 'DEBUG', info: 'INFO', warn: 'WARN', error: 'ERROR' } as const
@@ -64,74 +62,12 @@ function useWide(): boolean {
   )
 }
 
-/**
- * A line of the log: its time, its level, its text, which the search reads, and that text as its
- * message and its other keys.
- */
-type Line = {
-  seq: number
-  time: string
-  level: Level
-  text: string
-  message: string
-  fields: [string, string][]
-}
-
 /** Each level as a state: an icon and the word, in the color of a warning or an error. */
 const levelLooks: Record<Level, { tone: StatusTone; icon: Icon }> = {
   DEBUG: { tone: 'muted', icon: BugIcon },
   INFO: { tone: 'muted', icon: InfoIcon },
   WARN: { tone: 'warn', icon: WarningIcon },
   ERROR: { tone: 'danger', icon: WarningCircleIcon },
-}
-
-/** Splits a line of Polyfin's text log into its time, its level and the rest. */
-function parse(raw: string, seq: number): Line {
-  let rest = raw
-  let time = ''
-  const timeMatch = /^time=(\S+)\s*/.exec(rest)
-  if (timeMatch) {
-    const date = new Date(timeMatch[1])
-    time = Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour12: false })
-    rest = rest.slice(timeMatch[0].length)
-  }
-  let level: Level = 'INFO'
-  const levelMatch = /^level=(DEBUG|INFO|WARN|ERROR)\S*\s*/.exec(rest)
-  if (levelMatch) {
-    level = levelMatch[1] as Level
-    rest = rest.slice(levelMatch[0].length)
-  }
-  return { seq, time, level, text: rest, ...splitFields(rest) }
-}
-
-/** One `key=value` of logfmt, the value bare or quoted as Go quotes it. */
-const logfmtPair = /([^\s="]+)=("(?:[^"\\]|\\.)*"|[^\s"]*)\s*/y
-
-/**
- * Splits the logfmt of a line into its message, `msg`, and its other keys in their order. A line
- * that is not logfmt, or has no message, is all message.
- */
-function splitFields(text: string): Pick<Line, 'message' | 'fields'> {
-  const pairs: [string, string][] = []
-  for (let at = 0; at < text.length; at = logfmtPair.lastIndex) {
-    logfmtPair.lastIndex = at
-    const match = logfmtPair.exec(text)
-    if (match === null) return { message: text, fields: [] }
-    pairs.push([match[1], unquote(match[2])])
-  }
-  const message = pairs.findIndex(([key]) => key === 'msg')
-  if (message < 0) return { message: text, fields: [] }
-  return { message: pairs[message][1], fields: pairs.filter((_, index) => index !== message) }
-}
-
-/** A logfmt value without its quotes and escapes; one JSON does not read keeps its escapes. */
-function unquote(value: string): string {
-  if (!value.startsWith('"')) return value
-  try {
-    return JSON.parse(value) as string
-  } catch {
-    return value.slice(1, -1)
-  }
 }
 
 /** `/system/logs`: the server's log, followed live, filtered by level and words. */
@@ -150,7 +86,7 @@ export default function LogsRoute() {
   const [error, setError] = useState<unknown>(null)
   const [loaded, setLoaded] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const next = useRef(0)
+  const cursor = useRef<LogCursor>({ next: 0 })
   const view = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
 
@@ -168,16 +104,18 @@ export default function LogsRoute() {
         return
       }
       try {
-        const page = await fetchLogLines(next.current, keptLines, controller.signal)
-        const first = page.next - page.lines.length
-        // Fewer lines than read so far: the server started again, with a new log.
-        const restarted = page.next < next.current
-        next.current = page.next
+        const page = await fetchLogLines(cursor.current, keptLines, controller.signal)
+        if (controller.signal.aborted) return
+        const { restarted, added } = readLogPage(cursor.current, page)
+        cursor.current = { next: page.next, instance: page.instance }
         setError(null)
         setLoaded(true)
-        if (page.lines.length > 0 || restarted) {
-          const added = page.lines.map((line, i) => parse(line, first + i))
-          setLines((current) => (restarted ? added : [...current, ...added].slice(-keptLines)))
+        if (added.length > 0 || restarted) {
+          setLines((current) =>
+            restarted || added.length >= keptLines
+              ? added.slice(-keptLines)
+              : current.slice(added.length - keptLines).concat(added),
+          )
         }
       } catch (caught) {
         if (controller.signal.aborted) return
@@ -202,18 +140,11 @@ export default function LogsRoute() {
     }
   }, [following, attempt])
 
-  const minimum = levelRank[filters[filter]]
-  const needle = search.trim().toLocaleLowerCase(language)
-  const matching = useMemo(
-    () =>
-      lines.filter(
-        (line) =>
-          levelRank[line.level] >= minimum &&
-          (needle === '' || line.text.toLocaleLowerCase(language).includes(needle)),
-      ),
-    [lines, minimum, needle, language],
+  const selectLines = useMemo(() => logFilter(language), [language])
+  const drawn = useMemo(
+    () => selectLines(lines, filters[filter], search, drawnLines),
+    [selectLines, lines, filter, search],
   )
-  const drawn = matching.slice(-drawnLines)
 
   // New lines keep the view at its end, unless the reader scrolled up.
   useLayoutEffect(() => {

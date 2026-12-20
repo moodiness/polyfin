@@ -85,7 +85,11 @@ func dashStream(t *testing.T, ffmpeg string, encrypted bool) string {
 	if encrypted {
 		args = append(args, "-format_options", "encryption_scheme=cenc-aes-ctr:encryption_key="+dashKey+":encryption_kid="+dashKID)
 	}
-	if output, err := exec.Command(ffmpeg, append(args, filepath.Join(dir, "manifest.mpd"))...).CombinedOutput(); err != nil {
+	// FFmpeg resolves the segments relative to the working directory
+	// when the manifest path uses Windows separators.
+	cmd := exec.Command(ffmpeg, append(args, "manifest.mpd")...)
+	cmd.Dir = dir
+	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, output)
 	}
 	return dir

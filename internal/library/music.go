@@ -263,7 +263,10 @@ func (e musicEntry) albumRef(addon accounts.ID) string {
 }
 
 func musicRecord(entry installed, e musicEntry, parent *accounts.ID) record {
-	key := e.key(entry.addon.ID)
+	return musicRecordWithKey(entry, e.key(entry.addon.ID), e, parent)
+}
+
+func musicRecordWithKey(entry installed, key string, e musicEntry, parent *accounts.ID) record {
 	addon := entry.addon.ID
 	return record{ID: itemID(key), Key: key, Kind: e.kind(), Addon: &addon, Parent: parent, Music: &e, Confined: entry.confined}
 }
@@ -277,15 +280,33 @@ func musicRecord(entry installed, e musicEntry, parent *accounts.ID) record {
 // artists are as its scans find them (see lendArtwork).
 func stubs(entry installed, records []record) []record {
 	var result []record
+	local := entry.addon.Local()
+	// A folder's tracks often name the same album and artists. Only
+	// their first records can be saved. Keep later mentions from remote
+	// addons too, since they may supply the first usable artwork.
+	seen := map[string]bool{}
+	add := func(stub musicEntry) {
+		key := stub.key(entry.addon.ID)
+		if local && len(records) > 1 {
+			if seen[key] {
+				return
+			}
+			seen[key] = true
+		}
+		if result == nil {
+			result = make([]record, 0, len(records))
+		}
+		result = append(result, musicRecordWithKey(entry, key, stub, nil))
+	}
 	lent := func(e *musicEntry) string {
-		if e.Explicit || entry.addon.Local() {
+		if e.Explicit || local {
 			return ""
 		}
 		return e.Artwork
 	}
 	artists := func(e *musicEntry, names ...string) {
 		for _, name := range uniqueNames(names...) {
-			result = append(result, musicRecord(entry, musicEntry{Type: eclipse.TypeArtist, Title: name, Borrowed: lent(e), Content: e.Content}, nil))
+			add(musicEntry{Type: eclipse.TypeArtist, Title: name, Borrowed: lent(e), Content: e.Content})
 		}
 	}
 	for _, r := range records {
@@ -296,9 +317,13 @@ func stubs(entry installed, records []record) []record {
 			if e.Album != "" {
 				album := musicEntry{Type: eclipse.TypeAlbum, ID: e.AlbumID, Title: e.Album, Artist: e.albumArtist(), Artists: e.AlbumArtists,
 					Borrowed: lent(e), Year: e.Year, Content: e.Content}
-				result = append(result, musicRecord(entry, album, nil))
+				add(album)
 			}
-			artists(e, slices.Concat(e.artistList(), e.albumArtistList())...)
+			if len(e.Artists) == 0 && len(e.AlbumArtists) == 0 && e.AlbumArtist == "" {
+				artists(e, e.Artist)
+			} else {
+				artists(e, slices.Concat(e.artistList(), e.albumArtistList())...)
+			}
 		case e.Type == eclipse.TypeAlbum:
 			artists(e, e.artistList()...)
 		}

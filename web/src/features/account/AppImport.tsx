@@ -7,7 +7,7 @@ import {
   SignInIcon,
 } from '@phosphor-icons/react'
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import {
   ApiError,
   type AppAccount,
@@ -18,12 +18,10 @@ import {
   type AppKind,
   type AppReaders,
   type ImportTitlesScope,
-  type NuvioSignIn,
-  type StremioLink,
-  type StremioUnlock,
 } from '@/api'
 import { docsUrl } from '@/app/Brand'
 import { useSessionUser } from '@/app/session'
+import { useImportReader, useLinkSignIn } from '@/features/imports/signIn'
 import { TitlesNotFound } from '@/features/imports/TitlesNotFound'
 import { dateTime, errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
@@ -116,6 +114,8 @@ export default function AppImport({
   const notice = begin.isError ? errorMessage(t, begin.error) : undefined
 
   function read(read: AppAccount) {
+    // The preference may have changed while Stremio was checking an approved code.
+    if (read.stayConnected !== stayConnected) return
     begin.reset()
     setAccount(read)
     setProfile(read.profiles[0]?.id ?? '')
@@ -198,7 +198,10 @@ export default function AppImport({
           titleAs="h3"
           description={text.chooseHelp[account.app]}
         >
-          <div className="flex max-w-[38rem] flex-col gap-4 px-5 max-md:px-4">
+          <div
+            inert={begin.isPending}
+            className="flex max-w-[38rem] flex-col gap-4 px-5 max-md:px-4"
+          >
             <Field
               label={text.profile}
               help={
@@ -281,6 +284,7 @@ export default function AppImport({
           </div>
           <PanelFooter>
             <Button
+              disabled={begin.isPending}
               onClick={() => {
                 begin.reset()
                 setAccount(null)
@@ -293,7 +297,9 @@ export default function AppImport({
               icon={ArrowSquareInIcon}
               loading={begin.isPending}
               disabled={chosen === undefined || chosen.locked}
-              onClick={() => begin.mutate({ key: account.key, profile, addons })}
+              onClick={() =>
+                begin.mutate({ key: account.key, profile, addons: addonsAllowed ? addons : [] })
+              }
             >
               {begin.isPending ? text.starting : text.start}
             </Button>
@@ -323,18 +329,12 @@ function StremioPinForm({
   const { t } = useI18n()
   const text = t.account.appImport
   const [pin, setPin] = useState('')
-  const opening = useMutation({
-    mutationFn: (body: StremioUnlock) => unlock(body),
-    onSuccess: (account) => {
-      setPin('')
-      onOpened(account)
-    },
-    onError: () => setPin(''),
-  })
+  const opening = useImportReader(unlock, onOpened)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    opening.mutate({ key: accountKey, profile, pin: pin.trim() })
+    if (opening.isPending || pin.trim() === '') return
+    opening.submit({ key: accountKey, profile, pin: pin.trim() }, () => setPin(''))
   }
 
   return (
@@ -343,6 +343,7 @@ function StremioPinForm({
         <TextInput
           type="password"
           value={pin}
+          disabled={opening.isPending}
           onValue={(value) => {
             opening.reset()
             setPin(value)
@@ -383,7 +384,7 @@ function NuvioSignInForm({
   stayConnected,
   submit: submitVariant,
 }: {
-  read: (body: NuvioSignIn) => Promise<AppAccount>
+  read: AppReaders['nuvio']
   onRead: (account: AppAccount) => void
   notice: string | undefined
   stayConnected: boolean
@@ -394,13 +395,7 @@ function NuvioSignInForm({
   const [backend, setBackend] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const signIn = useMutation({
-    mutationFn: read,
-    onSuccess: (account) => {
-      setPassword('')
-      onRead(account)
-    },
-  })
+  const signIn = useImportReader(read, onRead, stayConnected)
 
   const code = signIn.error instanceof ApiError ? signIn.error.code : null
   // A member's backend on a local network answers as their addons do; the words are the backend's.
@@ -424,7 +419,8 @@ function NuvioSignInForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    signIn.mutate({ backend: backend.trim(), email: email.trim(), password, stayConnected })
+    if (signIn.isPending || email.trim() === '' || password === '') return
+    signIn.submit({ backend: backend.trim(), email: email.trim(), password, stayConnected })
   }
 
   return (
@@ -577,49 +573,14 @@ function StremioLinkForm({
 }) {
   const { t } = useI18n()
   const text = t.account.appImport.stremio
-  const [link, setLink] = useState<StremioLink | null>(null)
-  const [failure, setFailure] = useState<unknown>(null)
-  const ask = useMutation({
-    mutationFn: readers.startLink,
-    onSuccess: (created) => {
-      setFailure(null)
-      setLink(created)
-    },
-  })
-  const poll = useEffectEvent(() => readers.pollLink(stayConnected))
-  const received = useEffectEvent((account: AppAccount) => onRead(account))
+  const { link, begin, starting, failure, clear } = useLinkSignIn(
+    readers.startLink,
+    (signal) => readers.pollLink(stayConnected, signal),
+    onRead,
+    linkPollMs,
+  )
 
-  useEffect(() => {
-    if (link === null) return
-    let stopped = false
-    let timer = 0
-    const next = () => {
-      timer = window.setTimeout(() => void once(), linkPollMs)
-    }
-    const once = async () => {
-      try {
-        const polled = await poll()
-        if (stopped) return
-        if ('pending' in polled) next()
-        else received(polled)
-      } catch (error) {
-        if (stopped) return
-        setLink(null)
-        setFailure(error)
-      }
-    }
-    next()
-    return () => {
-      stopped = true
-      window.clearTimeout(timer)
-    }
-  }, [link])
-
-  const error = ask.isError
-    ? errorMessage(t, ask.error)
-    : failure !== null
-      ? errorMessage(t, failure)
-      : notice
+  const error = failure !== null ? errorMessage(t, failure) : notice
 
   return (
     <>
@@ -659,19 +620,11 @@ function StremioLinkForm({
       </div>
       <PanelFooter>
         {link === null ? (
-          <Button
-            variant={submit}
-            icon={SignInIcon}
-            loading={ask.isPending}
-            onClick={() => {
-              setFailure(null)
-              ask.mutate()
-            }}
-          >
-            {ask.isPending ? text.gettingCode : text.getCode}
+          <Button variant={submit} icon={SignInIcon} loading={starting} onClick={begin}>
+            {starting ? text.gettingCode : text.getCode}
           </Button>
         ) : (
-          <Button onClick={() => setLink(null)}>{text.cancel}</Button>
+          <Button onClick={clear}>{text.cancel}</Button>
         )}
       </PanelFooter>
     </>
@@ -699,13 +652,7 @@ function StremioPasswordForm({
   const text = t.account.appImport.stremio
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const signIn = useMutation({
-    mutationFn: read,
-    onSuccess: (account) => {
-      setPassword('')
-      onRead(account)
-    },
-  })
+  const signIn = useImportReader(read, onRead, stayConnected)
 
   const refused =
     signIn.error instanceof ApiError && signIn.error.code === 'stremio_sign_in_refused'
@@ -718,7 +665,8 @@ function StremioPasswordForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    signIn.mutate({ email: email.trim(), password, stayConnected })
+    if (signIn.isPending || email.trim() === '' || password === '') return
+    signIn.submit({ email: email.trim(), password, stayConnected })
   }
 
   return (
@@ -785,20 +733,19 @@ function StremioKeyForm({
   const { t } = useI18n()
   const text = t.account.appImport.stremio
   const [key, setKey] = useState('')
-  const reading = useMutation({
-    mutationFn: (pasted: string) => read(pasted, stayConnected),
-    onSuccess: (account) => {
-      setKey('')
-      onRead(account)
-    },
-  })
+  const reading = useImportReader(
+    (pasted: string, signal) => read(pasted, stayConnected, signal),
+    onRead,
+    stayConnected,
+  )
 
   const refused = reading.error instanceof ApiError && reading.error.code === 'stremio_key_refused'
   const message = reading.isError ? errorMessage(t, reading.error) : undefined
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    reading.mutate(key.trim())
+    if (reading.isPending || key.trim() === '') return
+    reading.submit(key.trim())
   }
 
   return (

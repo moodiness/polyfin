@@ -9,7 +9,6 @@ import {
   queryClient,
   queryKeys,
   unlinkImportTitle,
-  type ImportTitle,
   type ImportTitleLink,
   type ImportTitlesScope,
 } from '@/api'
@@ -26,6 +25,7 @@ import {
   TextInput,
   useToast,
 } from '@/ui'
+import { groupImportTitles, type TitleGroup } from './titleGroups'
 
 /** The episodes of a series named in its row; the others are counted. */
 const shownPlaces = 6
@@ -157,10 +157,8 @@ function TitleList({ scope, source }: { scope: ImportTitlesScope; source: string
   const titles = useQuery({
     queryKey: queryKeys.importTitleList(scope, source),
     queryFn: ({ signal }) => fetchImportTitles(scope, source, signal),
+    select: groupImportTitles,
   })
-  const rows = new Map<string, ImportTitle[]>()
-  for (const title of titles.data ?? [])
-    rows.set(title.key, [...(rows.get(title.key) ?? []), title])
 
   return (
     <div className="flex flex-col gap-4 p-5">
@@ -173,12 +171,12 @@ function TitleList({ scope, source }: { scope: ImportTitlesScope; source: string
         <InlineError onRetry={() => void titles.refetch()} retrying={titles.isFetching}>
           {errorMessage(t, titles.error)}
         </InlineError>
-      ) : rows.size === 0 ? (
+      ) : titles.data.length === 0 ? (
         <p className="text-control text-ink-3">{text.none}</p>
       ) : (
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
-          {[...rows].map(([key, group]) => (
-            <TitleRow key={key} scope={scope} source={source} titles={group} />
+          {titles.data.map((group) => (
+            <TitleRow key={group.first.key} scope={scope} source={source} group={group} />
           ))}
         </ul>
       )}
@@ -194,17 +192,17 @@ function TitleList({ scope, source }: { scope: ImportTitlesScope; source: string
 function TitleRow({
   scope,
   source,
-  titles,
+  group,
 }: {
   scope: ImportTitlesScope
   source: string
-  titles: ImportTitle[]
+  group: TitleGroup
 }) {
   const { t } = useI18n()
   const text = t.importTitles
   const toast = useToast()
   const [target, setTarget] = useState('')
-  const first = titles[0]
+  const { first, episodes } = group
   const name = first.name === '' ? first.ids : first.name
   const heading = first.year === null ? name : `${name} (${first.year})`
   // Linking adds what the titles would import, and changes the counts: everything kept is read again.
@@ -232,16 +230,15 @@ function TitleRow({
         ? errorMessage(t, failed)
         : undefined
 
-  const places = titles
-    .filter((title) => title.kind === 'episode')
-    .sort((a, b) => a.season - b.season || a.episode - b.episode)
+  const places = episodes
+    .slice(0, shownPlaces)
     .map((title) => formatEpisode(title.season, title.episode))
-  const reasons = [...new Set(titles.map((title) => reasonLabel(t, source, title.reason)))]
+    .join(', ')
+  const remaining = episodes.length - shownPlaces
+  const reasons = new Set(Array.from(group.reasons, (reason) => reasonLabel(t, source, reason)))
   const details = [
     t.users.jellyfinImport.kinds[first.kind],
-    places.length > shownPlaces
-      ? `${places.slice(0, shownPlaces).join(', ')} ${text.morePlaces(places.length - shownPlaces)}`
-      : places.join(', '),
+    remaining > 0 ? `${places} ${text.morePlaces(remaining)}` : places,
     ...reasons,
   ].filter(Boolean)
 

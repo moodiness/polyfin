@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // grownShare is a share whose folders hold what holds tells, by their
@@ -323,9 +323,7 @@ func TestAnSFTPLinkLeadingBackIsNotEntered(t *testing.T) {
 		links[filepath.Join(movies, "Silent", "Whole")] = movies
 	}
 	for link, target := range links {
-		if err := os.Symlink(target, link); err != nil {
-			t.Fatal(err)
-		}
+		testfs.Symlink(t, target, link)
 	}
 	server := serveSFTP(t, "reader", "pass phrase", nil)
 	r, err := newRemote(shareAccess{address: "sftp://" + server.addr + sftpPath(movies), user: "reader", password: "pass phrase"}, hostKeys{}, nil)

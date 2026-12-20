@@ -11,7 +11,7 @@ import { FieldError } from './Field'
  * stays inside, and Escape or a click on the backdrop calls `onClose`. The focus returns to where
  * it was when it closes.
  */
-function useModal(open: boolean, onClose: () => void): RefObject<HTMLDialogElement | null> {
+function useModal(open: boolean, onClose?: () => void): RefObject<HTMLDialogElement | null> {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = dialog.current
@@ -24,10 +24,10 @@ function useModal(open: boolean, onClose: () => void): RefObject<HTMLDialogEleme
     if (!element) return
     function onCancel(event: Event) {
       event.preventDefault()
-      onClose()
+      onClose?.()
     }
     function onClick(event: MouseEvent) {
-      if (event.target === element) onClose()
+      if (event.target === element) onClose?.()
     }
     element.addEventListener('cancel', onCancel)
     element.addEventListener('click', onClick)
@@ -125,7 +125,8 @@ export function ConfirmDialog({
 
 export type ModalProps = {
   open: boolean
-  onClose: () => void
+  /** Omit while an action cannot be dismissed, such as a server restart. */
+  onClose?: () => void
   /** The heading of the panel and its accessible name. */
   title: ReactNode
   /** Hides the title visually, when the content starts with its own header (the phone menu). */
@@ -145,10 +146,9 @@ const firstTextField = [
 
 /**
  * A panel floating at the center of the page over a lightly blurred backdrop: the phone menu, a
- * form or an editor too large for a row. Modal like ConfirmDialog; the close button is always
- * there. The header and footer stay put while the body scrolls. A form opens on its first text
- * field, ready to type; a body without one opens on the panel itself, so nothing is lit before a
- * key or the pointer: Tab then reaches the close button first.
+ * form or an editor too large for a row. The header and footer stay put while the body scrolls.
+ * The first text field takes focus when a form opens. Without one, the panel takes focus,
+ * so Tab reaches the close button first when available.
  */
 export function Modal({
   open,
@@ -187,7 +187,9 @@ export function Modal({
         <h2 id={titleId} className={cx('text-group text-ink', hideTitle && 'sr-only')}>
           {title}
         </h2>
-        <IconButton label={t.ui.close} icon={XIcon} onClick={onClose} className="ml-auto" />
+        {onClose && (
+          <IconButton label={t.ui.close} icon={XIcon} onClick={onClose} className="ml-auto" />
+        )}
       </div>
       <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {children}

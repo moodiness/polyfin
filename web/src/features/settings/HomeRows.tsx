@@ -366,6 +366,7 @@ function HomeRowModal({
   const [place, setPlace] = useState<HomeRowPlace>(row?.place ?? 'top')
   const [everyone, setEveryone] = useState(row?.everyone ?? true)
   const [chosen, setChosen] = useState<string[]>(row?.users ?? [])
+  const selectedUsers = new Set(chosen)
   const [library, setLibrary] = useState(row?.library ?? false)
   const [note, setNote] = useState(row?.note ?? '')
   const [notify, setNotify] = useState(row?.notify ?? false)
@@ -603,7 +604,7 @@ function HomeRowModal({
               <Checkbox
                 key={user.id}
                 label={user.name}
-                checked={chosen.includes(user.id)}
+                checked={selectedUsers.has(user.id)}
                 onChange={(checked) =>
                   setChosen((current) =>
                     checked ? [...current, user.id] : current.filter((id) => id !== user.id),

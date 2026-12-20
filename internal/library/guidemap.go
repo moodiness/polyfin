@@ -113,12 +113,21 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 	}
 	matcher := xmltv.NewMatcher(s.settings().Language)
 	ids := make([]accounts.ID, len(metas))
+	var targets []accounts.ID
 	for i, meta := range metas {
-		ids[i] = itemID(channelKey(meta.ID))
+		id := itemID(channelKey(meta.ID))
+		ids[i] = id
+		current, mapped := existing[id]
+		if only != nil && !only[id] || mode == AutomapUnmapped && mapped || mode == automapAutomatic && current.manual {
+			continue
+		}
+		targets = append(targets, id)
 		matcher.AddNumbered(meta.ID, meta.GuideID, meta.Name, meta.GuideNumber)
 	}
-	titles := make([]map[string]int, len(c.Guides))
 	for position, g := range c.Guides {
+		if len(targets) == 0 {
+			break
+		}
 		rows, err := s.db.Query(ctx, `SELECT xmltv_id, names FROM live_guide_channels WHERE guide_id = $1 AND generation = $2 ORDER BY xmltv_id`,
 			g.ID, g.Generation)
 		if err != nil {
@@ -131,32 +140,33 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 		}); err != nil {
 			return AutomapResult{}, err
 		}
-		counts := map[string]int{}
-		rows, err = s.db.Query(ctx, `SELECT xmltv_id, count(DISTINCT title) FROM live_guide_programmes WHERE guide_id = $1 AND generation = $2
-			GROUP BY xmltv_id`, g.ID, g.Generation)
+	}
+	// Most channels have a unique winner. Only tied channels in the
+	// highest-ranked guide need a count of their distinct titles.
+	titles := make(map[xmltv.Match]int)
+	for position, tied := range matcher.Ties() {
+		g := c.Guides[position]
+		rows, err := s.db.Query(ctx, `SELECT xmltv_id, count(DISTINCT title) FROM live_guide_programmes
+			WHERE guide_id = $1 AND generation = $2 AND xmltv_id = ANY($3) GROUP BY xmltv_id`, g.ID, g.Generation, tied)
 		if err != nil {
 			return AutomapResult{}, err
 		}
 		var id string
 		var n int
-		if _, err := pgx.ForEachRow(rows, []any{&id, &n}, func() error { counts[id] = n; return nil }); err != nil {
+		if _, err := pgx.ForEachRow(rows, []any{&id, &n}, func() error {
+			titles[xmltv.Match{Guide: position, ID: id}] = n
+			return nil
+		}); err != nil {
 			return AutomapResult{}, err
 		}
-		titles[position] = counts
 	}
-	chosen := matcher.Choose(func(m xmltv.Match) int { return titles[m.Guide][m.ID] })
+	chosen := matcher.Choose(func(m xmltv.Match) int { return titles[m] })
 	var setChannels, setGuides []accounts.ID
 	var setIDs []string
 	var clear []accounts.ID
 	result := AutomapResult{Channels: len(metas)}
-	for i, id := range ids {
-		if only != nil && !only[id] {
-			continue
-		}
+	for i, id := range targets {
 		current, mapped := existing[id]
-		if mode == AutomapUnmapped && mapped || mode == automapAutomatic && current.manual {
-			continue
-		}
 		if chosen[i] == nil {
 			if mapped {
 				clear = append(clear, id)
@@ -178,7 +188,9 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 		if _, err := tx.Exec(ctx, `INSERT INTO live_guide_maps (addon_id, catalog_type, catalog_id, channel_id, guide_id, xmltv_id)
 			SELECT $1, $2, $3, c, g, x FROM unnest($4::uuid[], $5::uuid[], $6::text[]) AS t(c, g, x)
 			ON CONFLICT (addon_id, catalog_type, catalog_id, channel_id) DO UPDATE SET guide_id = excluded.guide_id,
-				xmltv_id = excluded.xmltv_id, manual = false`,
+				xmltv_id = excluded.xmltv_id, manual = false
+			WHERE live_guide_maps.manual OR live_guide_maps.guide_id IS DISTINCT FROM excluded.guide_id
+				OR live_guide_maps.xmltv_id IS DISTINCT FROM excluded.xmltv_id`,
 			c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, setChannels, setGuides, setIDs); err != nil {
 			return err
 		}

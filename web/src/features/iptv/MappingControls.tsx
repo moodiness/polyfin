@@ -60,22 +60,17 @@ export function MappingControls({
   const { t } = useI18n()
   const text = t.lineup.mapping
   const [picking, setPicking] = useState(false)
-  const set = useMutation({
-    mutationFn: (guide: { guideId: string; guideChannelId: string } | null) =>
-      setMapping(scope, target, channelId, guide),
+  const change = useMutation({
+    mutationFn: (guide: { guideId: string; guideChannelId: string } | null | 'automatic') =>
+      guide === 'automatic'
+        ? clearMapping(scope, target, channelId)
+        : setMapping(scope, target, channelId, guide),
     onSuccess: (item) => {
       setPicking(false)
       onChanged(item)
     },
   })
-  const clear = useMutation({
-    mutationFn: () => clearMapping(scope, target, channelId),
-    onSuccess: (item) => {
-      setPicking(false)
-      onChanged(item)
-    },
-  })
-  const busy = set.isPending || clear.isPending
+  const busy = change.isPending
   return (
     <>
       <Button
@@ -84,13 +79,16 @@ export function MappingControls({
         aria-expanded={picking}
         aria-label={text.changeLabel(channelName)}
         disabled={busy}
-        onClick={() => setPicking((open) => !open)}
+        onClick={() => {
+          change.reset()
+          setPicking((open) => !open)
+        }}
       >
         {text.change}
       </Button>
-      {(set.isError || clear.isError) && (
+      {change.isError && (
         <div className="w-full">
-          <FieldError>{errorMessage(t, set.error ?? clear.error)}</FieldError>
+          <FieldError>{errorMessage(t, change.error)}</FieldError>
         </div>
       )}
       {picking && (
@@ -101,9 +99,12 @@ export function MappingControls({
             channelName={channelName}
             busy={busy}
             onPick={(channel) =>
-              set.mutate({ guideId: channel.guideId, guideChannelId: channel.id })
+              change.mutate({ guideId: channel.guideId, guideChannelId: channel.id })
             }
-            onCancel={() => setPicking(false)}
+            onCancel={() => {
+              if (!busy) change.reset()
+              setPicking(false)
+            }}
             actions={
               <>
                 {!(mapping?.manual && mapping.guideChannelId === null) && (
@@ -112,7 +113,7 @@ export function MappingControls({
                     variant="ghost"
                     disabled={busy}
                     aria-label={text.noGuideLabel(channelName)}
-                    onClick={() => set.mutate(null)}
+                    onClick={() => change.mutate(null)}
                   >
                     {text.noGuide}
                   </Button>
@@ -123,7 +124,7 @@ export function MappingControls({
                     variant="ghost"
                     disabled={busy}
                     aria-label={text.automaticLabel(channelName)}
-                    onClick={() => clear.mutate()}
+                    onClick={() => change.mutate('automatic')}
                   >
                     {text.backToAutomatic}
                   </Button>

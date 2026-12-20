@@ -4,13 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // What FFmpeg 9 writes when the NVIDIA driver is older than 570: its API
@@ -37,7 +34,7 @@ func (l *lockedLog) String() string {
 	return l.buf.String()
 }
 
-// fakeOlderFFmpeg is the FFmpeg for older drivers, a script encoding
+// fakeOlderFFmpeg is the FFmpeg for older drivers, a fixture encoding
 // everything, downloaded when release is closed, or failing with err.
 type fakeOlderFFmpeg struct {
 	path    string
@@ -51,10 +48,7 @@ type fakeOlderFFmpeg struct {
 
 func newFakeOlderFFmpeg(t *testing.T, ready bool) *fakeOlderFFmpeg {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := process.WriteExecutable(path, strings.NewReader("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFFmpeg(t, "success", "")
 	return &fakeOlderFFmpeg{path: path, ready: ready, release: make(chan struct{})}
 }
 
@@ -208,9 +202,7 @@ func TestNVENCFailingWithTheFFmpegForOlderDriversIsTold(t *testing.T) {
 	m := failingFFmpeg(t, "linux", driverTooOld, &log)
 	defer m.Close()
 	older := newFakeOlderFFmpeg(t, true)
-	if err := process.WriteExecutable(older.path, strings.NewReader("#!/bin/sh\necho 'OpenEncodeSessionEx failed: no encode device' >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	older.path = fixtureFFmpeg(t, "failure", "OpenEncodeSessionEx failed: no encode device")
 	m.UseOlderDriverFFmpeg(older)
 	m.SelectHardware("nvenc", "")
 	status := m.OlderDriverFFmpeg()

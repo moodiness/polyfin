@@ -62,6 +62,12 @@ type Guide interface {
 	Versions(ctx context.Context, user accounts.User, id accounts.ID) ([]library.Version, error)
 }
 
+// A guide that can filter as it reads need not list a week of programmes
+// on every channel for each series.
+type filteredGuide interface {
+	Guide(ctx context.Context, user accounts.User, q library.GuideQuery) ([]library.Item, error)
+}
+
 // Recorder writes streams into files, and orders a channel's streams as
 // live playback tries them; playback.Service is one.
 type Recorder interface {
@@ -287,16 +293,39 @@ func (s *Service) startDue(ctx context.Context) time.Duration {
 	// Like Jellyfin, a timer whose programme ended goes once it does not
 	// record.
 	if _, err := s.db.Exec(ctx, `DELETE FROM live_timers
-		WHERE end_at + post_padding * interval '1 second' < $1 AND status <> 'InProgress'`, now); err != nil {
+		WHERE end_at <= $1 AND end_at + post_padding * interval '1 second' <= $1 AND status <> 'InProgress'`, now); err != nil {
 		if ctx.Err() == nil {
 			s.logger.Warn("Past timers could not be deleted", "error", err)
 		}
 		return maxWait
 	}
-	rows, err := s.db.Query(ctx, "SELECT "+timerColumns+" FROM live_timers WHERE status = 'New' ORDER BY start_at")
-	var timers []Timer
+	// Only timers within the next sleep can change the wait. Read the
+	// programme itself once, when record claims its timer.
+	rows, err := s.db.Query(ctx, `SELECT id, name, start_at - pre_padding * interval '1 second'
+		FROM live_timers WHERE status = 'New' AND start_at <= $1
+		AND start_at - pre_padding * interval '1 second' <= $2 ORDER BY start_at`,
+		now.Add(maxWait+MaxPadding*time.Second), now.Add(maxWait))
+	wait := maxWait
+	dir := s.Dir()
+	skipped := map[accounts.ID]bool{}
 	if err == nil {
-		timers, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Timer, error) { return scanTimer(row) })
+		var id accounts.ID
+		var name string
+		var from time.Time
+		_, err = pgx.ForEachRow(rows, []any{&id, &name, &from}, func() error {
+			switch {
+			case from.After(now):
+				wait = min(wait, from.Sub(now))
+			case dir != "":
+				s.start(ctx, id, dir)
+			default:
+				skipped[id] = true
+				if !s.skipped[id] {
+					s.logger.Info("A timer is due while recording is off: it does not record", "timer", id.String(), "name", name)
+				}
+			}
+			return nil
+		})
 	}
 	if err != nil {
 		if ctx.Err() == nil {
@@ -304,68 +333,49 @@ func (s *Service) startDue(ctx context.Context) time.Duration {
 		}
 		return maxWait
 	}
-	wait := maxWait
-	dir := s.Dir()
-	skipped := map[accounts.ID]bool{}
-	for _, t := range timers {
-		switch from := t.From(); {
-		case !from.After(now) && now.Before(t.Until()) && dir == "":
-			// While recording is off, a timer due does not record, said
-			// once; its programme ending deletes it.
-			skipped[t.ID] = true
-			if !s.skipped[t.ID] {
-				s.logger.Info("A timer is due while recording is off: it does not record", "timer", t.ID.String(), "name", t.Name)
-			}
-		case !from.After(now) && now.Before(t.Until()):
-			s.start(ctx, t, dir)
-		case from.After(now):
-			wait = min(wait, from.Sub(now))
-		}
-	}
 	s.skipped = skipped
 	return wait
 }
 
-// start records t into dir, unless it records already.
-func (s *Service) start(ctx context.Context, t Timer, dir string) {
+// start records timer into dir, unless it records already.
+func (s *Service) start(ctx context.Context, timer accounts.ID, dir string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, running := s.active[t.ID]; running {
+	if _, running := s.active[timer]; running {
 		return
 	}
 	recordCtx, cancel := context.WithCancelCause(ctx)
 	a := &active{cancel: cancel, done: make(chan struct{}), dir: dir}
-	s.active[t.ID] = a
+	s.active[timer] = a
 	s.wg.Go(func() {
 		defer close(a.done)
 		defer func() {
 			s.mu.Lock()
-			delete(s.active, t.ID)
+			delete(s.active, timer)
 			s.mu.Unlock()
 			cancel(nil)
 		}()
-		s.record(recordCtx, t, a)
+		s.record(recordCtx, timer, a)
 	})
 }
 
-// stop stops the recording of a timer, which is kept.
-func (s *Service) stop(timer accounts.ID) {
+// stop stops the recording of a timer, which is kept. It returns nil
+// when there is no recording to wait for.
+func (s *Service) stop(timer accounts.ID) <-chan struct{} {
 	s.mu.Lock()
 	a := s.active[timer]
 	s.mu.Unlock()
-	if a != nil {
-		a.cancel(errStopped)
+	if a == nil {
+		return nil
 	}
+	a.cancel(errStopped)
+	return a.done
 }
 
 // stopAndWait stops the recording of a timer and waits for it to finish.
 func (s *Service) stopAndWait(timer accounts.ID) {
-	s.mu.Lock()
-	a := s.active[timer]
-	s.mu.Unlock()
-	if a != nil {
-		a.cancel(errStopped)
-		<-a.done
+	if done := s.stop(timer); done != nil {
+		<-done
 	}
 }
 
@@ -388,22 +398,27 @@ func partPath(dir string, recording accounts.ID, n int) string {
 	return filepath.Join(dir, recording.String()+".part"+strconv.Itoa(n)+".ts")
 }
 
-// record writes t's recording until its end: the stream is read again
+// record writes the timer's recording until its end: the stream is read again
 // after a while when it stops before.
-func (s *Service) record(ctx context.Context, t Timer, a *active) {
+func (s *Service) record(ctx context.Context, timer accounts.ID, a *active) {
 	// The recording, its timer marked under way and the file it writes
 	// first show at once, when the transaction commits: whoever sees the
 	// recording under way finds its timer active and its stream.
 	var id accounts.ID
+	var t Timer
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `INSERT INTO live_recordings (timer_id, series_timer_id, user_id, channel_id, program_id, name, overview,
-				genres, rating, image, start_at, end_at, season, episode, episode_title)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
-			t.ID, t.SeriesTimer, t.User, t.Channel, t.Program, t.Name, t.Overview, nonNil(t.Genres), t.Rating, t.Image, t.Start, t.End,
-			t.Season, t.Episode, t.EpisodeTitle).Scan(&id)
-		if err == nil {
-			_, err = tx.Exec(ctx, "UPDATE live_timers SET status = 'InProgress' WHERE id = $1", t.ID)
+		// The timer may have changed, started or been cancelled since startDue.
+		var err error
+		t, err = scanTimer(tx.QueryRow(ctx, `UPDATE live_timers SET status = 'InProgress'
+			WHERE id = $1 AND status = 'New' AND start_at - pre_padding * interval '1 second' <= $2
+			AND end_at + post_padding * interval '1 second' > $2 RETURNING `+timerColumns, timer, s.now()))
+		if err != nil {
+			return err
 		}
+		err = tx.QueryRow(ctx, `INSERT INTO live_recordings (timer_id, series_timer_id, user_id, channel_id, program_id, name, overview,
+				genres, rating, image, start_at, end_at, season, episode, episode_title)
+			SELECT id, series_timer_id, user_id, channel_id, program_id, name, overview, genres, rating, image, start_at, end_at,
+				season, episode, episode_title FROM live_timers WHERE id = $1 RETURNING id`, timer).Scan(&id)
 		if err == nil {
 			s.mu.Lock()
 			a.recording, a.part = id, partPath(a.dir, id, 0)
@@ -415,7 +430,7 @@ func (s *Service) record(ctx context.Context, t Timer, a *active) {
 		s.mu.Lock()
 		a.recording, a.part = accounts.ID{}, ""
 		s.mu.Unlock()
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && !errors.Is(err, ErrNotFound) {
 			s.logger.Warn("A recording could not start", "error", err)
 		}
 		return
@@ -518,13 +533,12 @@ func (s *Service) finish(ctx context.Context, dir string, id accounts.ID, until 
 	}
 	file := id.String() + ".mkv"
 	if err := s.recorder.FinishRecording(ctx, parts, filepath.Join(dir, file)); err != nil {
-		// The parts stay readable as they are: the first is kept.
 		s.logger.Warn("A recording could not be made into one file; its first part is kept", "recording", id.String(), "error", err)
-		file = id.String() + ".ts"
-		if err := os.Rename(parts[0], filepath.Join(dir, file)); err != nil {
-			s.logger.Warn("A recording's part could not be kept", "error", err)
-		}
+		// The part is already a playable .ts file. Keep it in place so
+		// recovery can still find it if the database update fails.
+		file = filepath.Base(parts[0])
 		partial = partial || len(parts) > 1
+		parts = parts[1:]
 	}
 	var timer, series *accounts.ID
 	ended := Ended{Recording: id, Partial: partial}
@@ -532,16 +546,16 @@ func (s *Service) finish(ctx context.Context, dir string, id accounts.ID, until 
 		WHERE id = $1 RETURNING timer_id, series_timer_id, user_id, channel_id, name, start_at, end_at`,
 		id, s.now(), partial, file, size(filepath.Join(dir, file))).
 		Scan(&timer, &series, &ended.User, &ended.Channel, &ended.Name, &ended.Start, &ended.End)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		s.logger.Warn("A recording could not be marked complete", "error", err)
+		return
+	}
 	for _, part := range parts {
 		_ = os.Remove(part)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Deleted while it was finished.
 		_ = os.Remove(filepath.Join(dir, file))
-		return
-	}
-	if err != nil {
-		s.logger.Warn("A recording could not be marked complete", "error", err)
 		return
 	}
 	s.logger.Info("A recording finished", "recording", id.String(), "partial", partial)
@@ -709,25 +723,38 @@ func (s *Service) refreshSeries(ctx context.Context, st SeriesTimer, tell bool) 
 		return
 	}
 	now := s.now()
+	var recorded episodeHistory
+	if st.RecordNewOnly {
+		episodes, err := s.recordedEpisodes(ctx, st.ID)
+		if err != nil {
+			s.logger.Warn("A series timer's recorded episodes could not be read", "error", err)
+			return
+		}
+		recorded = indexEpisodes(episodes)
+	}
+	country := s.users.Settings().RatingCountry
+	q := library.GuideQuery{From: now, To: now.Add(guideReach), Keep: func(item library.Item) bool {
+		return matches(st, item, recorded, now) && Allows(user, country, programKind, item.ParentalRating(), item.Genres)
+	}}
 	// A series bound to its channel records there even when apps do not
 	// list it; one on any channel takes the channels apps list.
 	read := ctx
 	if !st.RecordAnyChannel {
 		read = library.ForRecordings(ctx)
+		q.Channels = []accounts.ID{st.Channel}
 	}
-	programs, err := s.guide.Programs(read, user, now, now.Add(guideReach))
+	var programs []library.Item
+	guide, filtered := s.guide.(filteredGuide)
+	if filtered {
+		programs, err = guide.Guide(read, user, q)
+	} else {
+		programs, err = s.guide.Programs(read, user, q.From, q.To)
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			s.logger.Warn("The guide could not be read for a series timer", "error", err)
 		}
 		return
-	}
-	var recorded []Episode
-	if st.RecordNewOnly {
-		if recorded, err = s.recordedEpisodes(ctx, st.ID); err != nil {
-			s.logger.Warn("A series timer's recorded episodes could not be read", "error", err)
-			return
-		}
 	}
 	matched := []accounts.ID{}
 	var made []Change
@@ -736,20 +763,19 @@ func (s *Service) refreshSeries(ctx context.Context, st SeriesTimer, tell bool) 
 			s.changed(ctx, made)
 		}
 	}()
-	country := s.users.Settings().RatingCountry
 	for _, item := range programs {
-		if !Matches(st, item, recorded, now) || !Allows(user, country, programKind, item.ParentalRating(), item.Genres) {
+		if !filtered && !q.Keep(item) {
 			continue
 		}
 		p := ProgrammeOf(item)
-		// A timer the programme had already, of the series timer or made
-		// by hand, is not made: the statement returns no row for it.
+		// Only CreateSeriesTimer knows which of another user's timers
+		// the caller may take. A refresh may adopt only their own.
 		t, err := scanTimer(s.db.QueryRow(ctx, `WITH made AS (INSERT INTO live_timers (user_id, series_timer_id, channel_id, program_id, name,
 				overview, genres, rating, image, start_at, end_at, season, episode, episode_title, pre_padding, post_padding, keep_until,
 				priority, is_manual)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, false)
 			ON CONFLICT (program_id) DO UPDATE SET series_timer_id = excluded.series_timer_id
-				WHERE live_timers.series_timer_id IS NULL
+				WHERE live_timers.series_timer_id IS NULL AND live_timers.user_id = excluded.user_id
 			RETURNING *, xmax = 0 AS inserted)
 			SELECT `+timerColumns+` FROM made WHERE inserted`,
 			st.User, st.ID, p.Channel, p.Program, p.Name, p.Overview, nonNil(p.Genres), p.Rating, p.Image, p.Start, p.End,
@@ -798,6 +824,37 @@ func (e Episode) same(o Episode) bool {
 	return false
 }
 
+// episodeHistory indexes the numbered episodes once per guide refresh.
+// If either episode lacks a number, same must still compare the titles
+// and descriptions. Never use a matching title to override two numbers.
+type episodeHistory struct {
+	all, unnumbered []Episode
+	numbers         map[[2]int]bool
+}
+
+func indexEpisodes(episodes []Episode) episodeHistory {
+	h := episodeHistory{all: episodes}
+	if !slices.ContainsFunc(episodes, func(e Episode) bool { return e.Episode > 0 }) {
+		return h
+	}
+	h.numbers = make(map[[2]int]bool, len(episodes))
+	for _, e := range episodes {
+		if e.Episode > 0 {
+			h.numbers[[2]int{e.Season, e.Episode}] = true
+		} else {
+			h.unnumbered = append(h.unnumbered, e)
+		}
+	}
+	return h
+}
+
+func (h episodeHistory) contains(e Episode) bool {
+	if e.Episode <= 0 || h.numbers == nil {
+		return slices.ContainsFunc(h.all, e.same)
+	}
+	return h.numbers[[2]int{e.Season, e.Episode}] || slices.ContainsFunc(h.unnumbered, e.same)
+}
+
 // recordedEpisodes lists the episodes a series timer recorded in full.
 func (s *Service) recordedEpisodes(ctx context.Context, series accounts.ID) ([]Episode, error) {
 	rows, err := s.db.Query(ctx, "SELECT season, episode, title, description FROM live_series_episodes WHERE series_timer_id = $1", series)
@@ -821,6 +878,10 @@ func (s *Service) recordedEpisodes(ctx context.Context, series accounts.ID) ([]E
 // those it marks new; an unmarked one is left out when it airs one of the
 // episodes recorded.
 func Matches(st SeriesTimer, program library.Item, recorded []Episode, now time.Time) bool {
+	return matches(st, program, episodeHistory{all: recorded}, now)
+}
+
+func matches(st SeriesTimer, program library.Item, recorded episodeHistory, now time.Time) bool {
 	if program.Kind != library.KindProgram || program.StartDate == nil || program.EndDate == nil || program.Channel == nil ||
 		!program.EndDate.After(now) || !strings.EqualFold(strings.TrimSpace(program.Name), strings.TrimSpace(st.Name)) {
 		return false
@@ -829,8 +890,10 @@ func Matches(st SeriesTimer, program library.Item, recorded []Episode, now time.
 		return false
 	}
 	if !st.RecordAnyTime {
-		a, b := timeOfDay(*program.StartDate), timeOfDay(st.Start)
-		if (a - b).Abs() >= timeOfDayTolerance {
+		// Compare wall clocks in the same zone as Days, across midnight
+		// and changes of UTC offset.
+		gap := (timeOfDay(program.StartDate.In(now.Location())) - timeOfDay(st.Start.In(now.Location()))).Abs()
+		if min(gap, 24*time.Hour-gap) >= timeOfDayTolerance {
 			return false
 		}
 	}
@@ -838,14 +901,14 @@ func Matches(st SeriesTimer, program library.Item, recorded []Episode, now time.
 		return false
 	}
 	if st.RecordNewOnly && !program.New {
-		return !program.Repeat && !slices.ContainsFunc(recorded, episodeOf(program).same)
+		return !program.Repeat && !recorded.contains(episodeOf(program))
 	}
 	return true
 }
 
 func timeOfDay(t time.Time) time.Duration {
-	t = t.UTC()
-	return t.Sub(time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC))
+	h, m, s := t.Clock()
+	return time.Duration(h)*time.Hour + time.Duration(m)*time.Minute + time.Duration(s)*time.Second + time.Duration(t.Nanosecond())
 }
 
 // removeFiles deletes a recording's file, parts and HEVC copy from the

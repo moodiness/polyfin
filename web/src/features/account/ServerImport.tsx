@@ -4,8 +4,6 @@ import { useState, type FormEvent } from 'react'
 import {
   ApiError,
   isLetterboxdImport,
-  queryClient,
-  queryKeys,
   startOwnImport,
   startOwnLetterboxdImport,
   type OwnImport,
@@ -31,7 +29,13 @@ type Kind = 'jellyfin' | 'emby' | 'plex' | 'letterboxd'
  * running or ended, shows above the form; another import running on the server, or into their
  * account, refuses theirs.
  */
-export default function ServerImport({ own }: { own: OwnImport }) {
+export default function ServerImport({
+  own,
+  onStarted,
+}: {
+  own: OwnImport
+  onStarted: (started: NonNullable<OwnImport['import']>) => void
+}) {
   const { t } = useI18n()
   const text = t.account.serverImport
   const servers = t.users.jellyfinImport.servers
@@ -43,17 +47,12 @@ export default function ServerImport({ own }: { own: OwnImport }) {
   // A user who may not manage collections brings none: the choice is not offered.
   const [extras, setExtras] = useState(allExtras)
   const asked = { ...extras, collections: own.collections && extras.collections }
-  const start = useMutation({
-    mutationFn: startOwnImport,
-    onSuccess: (started) => {
-      queryClient.setQueryData<OwnImport>(
-        queryKeys.ownImport,
-        (data) => data && { ...data, import: started },
-      )
-      setPassword('')
-      toast(text.started)
-    },
-  })
+  function started(result: NonNullable<OwnImport['import']>) {
+    onStarted(result)
+    setPassword('')
+    toast(text.started)
+  }
+  const start = useMutation({ mutationFn: startOwnImport, onSuccess: started })
   const current = own.import
   const running = current?.state === 'running'
   const kinds: readonly Kind[] = own.letterboxd
@@ -81,7 +80,7 @@ export default function ServerImport({ own }: { own: OwnImport }) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (kind === 'letterboxd' || kind === 'plex') return
+    if (start.isPending || kind === 'letterboxd' || kind === 'plex') return
     start.mutate({ kind, address: address.trim(), name: name.trim(), password, ...asked })
   }
 
@@ -119,28 +118,16 @@ export default function ServerImport({ own }: { own: OwnImport }) {
               searchable={own.searchable}
               own
               start={startOwnLetterboxdImport}
-              onStarted={(started) =>
-                queryClient.setQueryData<OwnImport>(
-                  queryKeys.ownImport,
-                  (data) => data && { ...data, import: started },
-                )
-              }
+              onStarted={onStarted}
             />
           ) : kind === 'plex' ? (
-            <PlexImportForm
-              collections={own.collections}
-              header={picker}
-              onStarted={(started) => {
-                queryClient.setQueryData<OwnImport>(
-                  queryKeys.ownImport,
-                  (data) => data && { ...data, import: started },
-                )
-                toast(text.started)
-              }}
-            />
+            <PlexImportForm collections={own.collections} header={picker} onStarted={started} />
           ) : (
             <form onSubmit={submit} noValidate>
-              <div className="flex max-w-[38rem] flex-col gap-4 px-5 max-md:px-4">
+              <div
+                inert={start.isPending}
+                className="flex max-w-[38rem] flex-col gap-4 px-5 max-md:px-4"
+              >
                 {picker}
                 <Field label={text.address} help={text.addressHelp} error={addressError}>
                   <TextInput

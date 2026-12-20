@@ -972,8 +972,9 @@ func (h *Handler) movePlaylistEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	others := slices.DeleteFunc(shown, func(e playlists.Entry) bool { return e.ID == entry })
 	var before accounts.ID
+	index = max(index, 0)
 	if index < len(others) {
-		before = others[max(index, 0)].ID
+		before = others[index].ID
 	}
 	if p.Watchlist {
 		h.playlistChanged(w, r, h.Library.MoveInWatchlist(r.Context(), p.Owner, entry, before))

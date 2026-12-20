@@ -2,8 +2,6 @@ package admin
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -17,51 +15,14 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/backup"
-	"github.com/moodiness/polyfin/internal/process"
+	"github.com/moodiness/polyfin/internal/testdb/pgtools"
 )
 
-// fakeDump is what the fake pg_dump of fakeBackupTools writes.
-const fakeDump = "PGDMP a fake dump"
+const fakeDump = "PGDMP partial complete"
 
-// fakeBackupTools writes a pg_dump that writes fakeDump to its --file, or
-// its output without one, and a pg_restore that describes any file as a
-// backup whose schema is the first migration's.
-func fakeBackupTools(t *testing.T) (pgDump, pgRestore string) {
-	t.Helper()
-	migration, err := os.ReadFile(filepath.Join("..", "database", "migrations", "0001_server_identity.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(migration)
-	dir := t.TempDir()
-	pgDump, pgRestore = filepath.Join(dir, "pg_dump"), filepath.Join(dir, "pg_restore")
-	scripts := map[string]string{
-		pgDump: `#!/bin/sh
-file=/dev/stdout
-for arg; do
-	case $arg in --file=*) file=${arg#--file=} ;; esac
-done
-printf '` + fakeDump + `' > "$file"
-`,
-		pgRestore: `#!/bin/sh
-case "$1" in
---list) printf '1; 0 0 TABLE DATA public schema_migrations polyfin\n2; 1 1 TABLE public settings polyfin\n' ;;
-*) printf 'COPY public.schema_migrations (version, name, checksum, applied_at) FROM stdin;\n1\tserver_identity\t` +
-			hex.EncodeToString(sum[:]) + `\t2026-01-01\n\\.\n' ;;
-esac
-`,
-	}
-	for path, script := range scripts {
-		if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return pgDump, pgRestore
-}
-
-// fakeTools completes a backup configuration with fakeBackupTools.
+// fakeTools runs pg_dump and pg_restore as test subprocesses.
 func fakeTools(t *testing.T) func(*backup.Config, testDeps) {
-	pgDump, pgRestore := fakeBackupTools(t)
+	pgDump, pgRestore := pgtools.Tool(t, t.TempDir(), "pg_dump"), pgtools.Restore(t)
 	return func(c *backup.Config, _ testDeps) {
 		c.PgDump, c.PgRestore, c.DatabaseURL = pgDump, pgRestore, "postgresql://polyfin@127.0.0.1:1/polyfin"
 	}
@@ -197,7 +158,7 @@ func TestEncryptedBackupsAreDownloadedAndRestored(t *testing.T) {
 // fake tools, and returns its name and content.
 func encryptedBackup(t *testing.T) (string, []byte) {
 	t.Helper()
-	pgDump, _ := fakeBackupTools(t)
+	pgDump := pgtools.Tool(t, t.TempDir(), "pg_dump")
 	dir := t.TempDir()
 	service := backup.New(backup.Config{Folder: func() string { return dir }, PgDump: pgDump, DatabaseURL: "postgresql://polyfin@127.0.0.1:1/polyfin",
 		Settings: func() accounts.Settings { return accounts.Settings{BackupsKept: 1, BackupPassphrase: testPassphrase} },
@@ -222,7 +183,7 @@ func encryptedBackup(t *testing.T) (string, []byte) {
 func TestTheSetupPageRestoresABackup(t *testing.T) {
 	t.Parallel()
 	name, sealed := encryptedBackup(t)
-	_, pgRestore := fakeBackupTools(t)
+	pgRestore := pgtools.Restore(t)
 	setupFolder := filepath.Join(t.TempDir(), "backups")
 	var service *backup.Service
 	api := newTestAPI(t, 10, func(o *Options, d testDeps) {

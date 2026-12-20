@@ -1,5 +1,5 @@
 import type { Settings } from '@/api'
-import { computer, useServerSystem } from '@/features/sources/LocalFolders'
+import { computer, useServerSystem } from '@/app/serverSystem'
 import { useI18n } from '@/i18n'
 import { SettingRow } from '@/ui'
 import type { SectionFormApi } from './SectionForm'

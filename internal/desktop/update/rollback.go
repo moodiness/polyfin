@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/moodiness/polyfin/internal/desktop"
@@ -206,12 +207,21 @@ func CopyTree(src, dst string) (err error) {
 	if err := os.RemoveAll(dst); err != nil {
 		return err
 	}
+	type folder struct {
+		path string
+		mode fs.FileMode
+	}
+	var folders []folder
 	defer func() {
 		if err != nil {
+			// A mode restored just before the failure may be read-only.
+			for _, dir := range folders {
+				_ = os.Chmod(dir.path, 0o700)
+			}
 			_ = os.RemoveAll(dst)
 		}
 	}()
-	return filepath.WalkDir(src, func(path string, entry fs.DirEntry, err error) error {
+	err = filepath.WalkDir(src, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -226,7 +236,11 @@ func CopyTree(src, dst string) (err error) {
 		}
 		switch {
 		case entry.IsDir():
-			return os.MkdirAll(target, info.Mode().Perm()|0o700)
+			if err := os.MkdirAll(target, 0o700); err != nil {
+				return err
+			}
+			folders = append(folders, folder{target, info.Mode().Perm()})
+			return nil
 		case info.Mode()&os.ModeSymlink != 0:
 			link, err := os.Readlink(path)
 			if err != nil {
@@ -240,6 +254,17 @@ func CopyTree(src, dst string) (err error) {
 		// database.
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	// Keep the copy writable and private until complete. Restore children
+	// before their parents, without applying the process's umask again.
+	for _, dir := range slices.Backward(folders) {
+		if err := os.Chmod(dir.path, dir.mode); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // copyKept copies the file src to dst, which must not exist, with mode.
@@ -249,11 +274,14 @@ func copyKept(src, dst string, mode os.FileMode) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Chmod(mode)
+	}
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
 	}

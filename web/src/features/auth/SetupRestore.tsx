@@ -43,29 +43,33 @@ export default function SetupRestore({
   const [file, setFile] = useState<File | null>(null)
   const [plan, setPlan] = useState<RestorePlan | null>(null)
   const [passphrase, setPassphrase] = useState('')
-  const [restoring, setRestoring] = useState(false)
-  const [failed, setFailed] = useState(false)
   const code = setupCode.trim()
 
-  const send = useMutation({
-    mutationFn: (chosen: File) => setupRestoreUpload(code, chosen),
-    meta: { public: true },
-    onSuccess: setPlan,
-  })
-  const unlock = useMutation({
-    mutationFn: (id: string) => setupRestoreUnlock(code, id, passphrase),
-    meta: { public: true },
-    onSuccess: setPlan,
-    // A damaged backup is dropped: it must be sent again.
-    onError: (error) => {
-      if (error instanceof ApiError && error.code !== 'wrong_passphrase') setPlan(null)
+  // Only one step can run or hold an error. Upload and unlock return the next plan.
+  // Once the server accepts the restore, no further input is needed.
+  const action = useMutation({
+    mutationFn: async (target: File | RestorePlan) => {
+      if (target instanceof File) return setupRestoreUpload(code, target)
+      if (target.locked) return setupRestoreUnlock(code, target.id, passphrase)
+      await setupRestoreStart(code, target.id, unreadableKinds(t, target).length > 0)
+      return null
     },
-  })
-  const start = useMutation({
-    mutationFn: (restore: RestorePlan) =>
-      setupRestoreStart(code, restore.id, unreadableKinds(t, restore).length > 0),
     meta: { public: true },
-    onSuccess: () => setRestoring(true),
+    onSuccess: (next) => {
+      setPlan(next)
+      setPassphrase('')
+    },
+    onError: (error, target) => {
+      if (!(error instanceof ApiError) || target instanceof File) return
+      // Discarded and expired plans must be sent again. A wrong passphrase can be retried.
+      if (
+        error.code === 'restore_expired' ||
+        (target.locked && error.code !== 'wrong_passphrase')
+      ) {
+        setPlan(null)
+        setPassphrase('')
+      }
+    },
   })
 
   function cancel() {
@@ -75,29 +79,30 @@ export default function SetupRestore({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (plan === null) {
-      if (file !== null) send.mutate(file)
-    } else if (plan.locked) {
-      if (passphrase !== '') unlock.mutate(plan.id)
-    } else start.mutate(plan)
+    if (action.isPending || code === '' || (plan?.locked && passphrase === '')) return
+    const target = plan ?? file
+    if (target !== null) action.mutate(target)
   }
 
-  if (restoring) return <Restoring onFailed={() => setFailed(true)} failed={failed} />
+  if (action.data === null) return <Restoring />
 
-  const wrong = unlock.error instanceof ApiError && unlock.error.code === 'wrong_passphrase'
-  const error = [send, unlock, start].find((mutation) => mutation.isError)?.error
+  const { error, isPending } = action
+  const wrong = error instanceof ApiError && error.code === 'wrong_passphrase'
   return (
     <form onSubmit={submit} noValidate className={authForm}>
       <Field label={text.setupCode} help={text.setupCodeHint}>
         <TextInput
           value={setupCode}
-          onValue={onSetupCode}
+          onValue={(value) => {
+            action.reset()
+            onSetupCode(value)
+          }}
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
           placeholder="XXXX-XXXX"
           mono
-          disabled={plan !== null}
+          disabled={plan !== null || isPending}
           autoFocus
           required
         />
@@ -107,6 +112,7 @@ export default function SetupRestore({
           <input
             ref={input}
             type="file"
+            disabled={plan !== null || isPending}
             accept={backupFileTypes}
             className="sr-only"
             tabIndex={-1}
@@ -114,7 +120,7 @@ export default function SetupRestore({
               const chosen = event.target.files?.[0]
               event.target.value = ''
               if (chosen) {
-                send.reset()
+                action.reset()
                 setFile(chosen)
               }
             }}
@@ -122,7 +128,7 @@ export default function SetupRestore({
           {/* A well like the fields: the file chosen, or the words to choose one. */}
           <button
             type="button"
-            disabled={plan !== null || send.isPending}
+            disabled={plan !== null || isPending}
             onClick={() => input.current?.click()}
             className="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-field bg-s2 px-3.5 py-2 text-start focus-lit [--lift:1.02] hover:bg-s3 disabled:cursor-not-allowed disabled:opacity-60"
           >
@@ -145,11 +151,12 @@ export default function SetupRestore({
           <p className="text-small text-ink-2">{text.restoreUnlockHelp}</p>
           <UnlockField
             passphrase={passphrase}
+            disabled={isPending}
             onPassphrase={(value) => {
-              unlock.reset()
+              action.reset()
               setPassphrase(value)
             }}
-            error={wrong ? errorMessage(t, unlock.error) : undefined}
+            error={wrong ? errorMessage(t, error) : undefined}
           />
         </>
       )}
@@ -164,45 +171,36 @@ export default function SetupRestore({
           <UnreadableKeys plan={plan} />
         </div>
       )}
-      {error !== undefined && !wrong && (
+      {action.isError && !wrong && (
         <Notice tone="danger" live>
           {failure(t, error)}
         </Notice>
       )}
-      {plan === null ? (
-        <Button
-          type="submit"
-          variant="primary"
-          icon={UploadSimpleIcon}
-          loading={send.isPending}
-          disabled={file === null || code === ''}
-          className={wideButton}
-        >
-          {send.isPending ? text.restoreSending : text.restoreSend}
-        </Button>
-      ) : plan.locked ? (
-        <Button
-          type="submit"
-          variant="primary"
-          icon={LockKeyIcon}
-          loading={unlock.isPending}
-          disabled={passphrase === ''}
-          className={wideButton}
-        >
-          {unlock.isPending ? t.backups.restore.unlocking : t.backups.restore.unlock}
-        </Button>
-      ) : (
-        <Button
-          type="submit"
-          variant="danger"
-          icon={ClockCounterClockwiseIcon}
-          loading={start.isPending}
-          className={wideButton}
-        >
-          {unreadableKinds(t, plan).length > 0 ? t.backups.restore.anyway : text.restoreStart}
-        </Button>
-      )}
-      <Button variant="ghost" onClick={cancel} className="w-full">
+      <Button
+        type="submit"
+        variant={plan && !plan.locked ? 'danger' : 'primary'}
+        icon={
+          plan === null ? UploadSimpleIcon : plan.locked ? LockKeyIcon : ClockCounterClockwiseIcon
+        }
+        loading={isPending}
+        disabled={file === null || code === '' || (plan?.locked && passphrase === '')}
+        className={wideButton}
+      >
+        {plan === null
+          ? isPending
+            ? text.restoreSending
+            : text.restoreSend
+          : plan.locked
+            ? isPending
+              ? t.backups.restore.unlocking
+              : t.backups.restore.unlock
+            : isPending
+              ? t.backups.restore.starting
+              : unreadableKinds(t, plan).length > 0
+                ? t.backups.restore.anyway
+                : text.restoreStart}
+      </Button>
+      <Button variant="ghost" onClick={cancel} disabled={isPending} className="w-full">
         {text.createInstead}
       </Button>
     </form>
@@ -213,12 +211,13 @@ export default function SetupRestore({
  * While Polyfin restores the backup and starts again: once it answers, the page reloads on the
  * sign-in when an administrator exists, and tells the restore failed otherwise.
  */
-function Restoring({ failed, onFailed }: { failed: boolean; onFailed: () => void }) {
+function Restoring() {
   const { t } = useI18n()
+  const [failed, setFailed] = useState(false)
   useRestartWatch(() => {
     void fetchStatus()
       .then((status) => {
-        if (status.setupRequired) onFailed()
+        if (status.setupRequired) setFailed(true)
         else window.location.reload()
       })
       .catch(() => window.location.reload())

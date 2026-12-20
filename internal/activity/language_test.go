@@ -25,16 +25,18 @@ func TestEntriesAreNamedInTheReadersLanguage(t *testing.T) {
 	language.Store("fr")
 	store := New(pool, func() accounts.Settings { return accounts.Settings{Language: language.Load().(string)} },
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if _, err := pool.Exec(ctx, `INSERT INTO activity_log (name, short_overview, type) VALUES ('Connexion de Alex', 'Adresse : 192.0.2.9', 'AuthenticationSucceeded')`); err != nil {
+	// Give older entries explicit dates. PostgreSQL's clock and the
+	// application's clock can differ slightly on the same host.
+	if _, err := pool.Exec(ctx, `INSERT INTO activity_log (date, name, short_overview, type) VALUES ('2020-01-01', 'Connexion de Alex', 'Adresse : 192.0.2.9', 'AuthenticationSucceeded')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO activity_log (name, type, name_phrase) VALUES ('Later entry', 'Later', '{"key": "later"}')`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO activity_log (date, name, type, name_phrase) VALUES ('2020-01-02', 'Later entry', 'Later', '{"key": "later"}')`); err != nil {
 		t.Fatal(err)
 	}
 	// A sign-in written before 0.96.0, which named no device: it keeps its
 	// text, in each language.
-	if _, err := pool.Exec(ctx, `INSERT INTO activity_log (name, short_overview, type, name_phrase, short_overview_phrase)
-		VALUES ('Connexion de Sam', 'Adresse : 192.0.2.8', 'AuthenticationSucceeded', '{"key": "signedIn", "args": [{"text": "Sam"}]}',
+	if _, err := pool.Exec(ctx, `INSERT INTO activity_log (date, name, short_overview, type, name_phrase, short_overview_phrase)
+		VALUES ('2020-01-03', 'Connexion de Sam', 'Adresse : 192.0.2.8', 'AuthenticationSucceeded', '{"key": "signedIn", "args": [{"text": "Sam"}]}',
 			'{"key": "address", "args": [{"text": "192.0.2.8"}]}')`); err != nil {
 		t.Fatal(err)
 	}

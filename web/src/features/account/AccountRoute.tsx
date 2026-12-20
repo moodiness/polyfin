@@ -21,11 +21,13 @@ import {
   startOwnAppImport,
   userImageUrl,
   type OwnAppImport,
+  type OwnImport,
   type SessionUser,
 } from '@/api'
 import { PageLayout } from '@/app/PageLayout'
 import { DownloadButton } from '@/app/download'
 import { useSessionUser } from '@/app/session'
+import { accountImports } from '@/features/imports/accountImports'
 import DeviceList from '@/features/users/DeviceList'
 import { useWatching, WatchingLink } from '@/features/users/rows'
 import NotificationTargets from '@/features/notifications/NotificationTargets'
@@ -145,15 +147,17 @@ export default function AccountRoute() {
   const { t } = useI18n()
   const text = t.account
   const user = useSessionUser()
+  const serverImports = accountImports<OwnImport>(queryClient, queryKeys.ownImport, user.id)
+  const appImports = accountImports<OwnAppImport>(queryClient, queryKeys.ownAppImport, user.id)
   const ownImport = useQuery({
-    queryKey: queryKeys.ownImport,
+    queryKey: serverImports.queryKey,
     queryFn: ({ signal }) => fetchOwnImport(signal),
     // React Query pauses this while the page is hidden, and stops it when the page is left.
     refetchInterval: (query) =>
       query.state.data?.import?.state === 'running' ? ownImportPollMs : false,
   })
   const ownAppImport = useQuery({
-    queryKey: queryKeys.ownAppImport,
+    queryKey: appImports.queryKey,
     queryFn: ({ signal }) => fetchOwnAppImport(signal),
     refetchInterval: (query) =>
       query.state.data?.import?.state === 'running' ||
@@ -479,7 +483,7 @@ export default function AccountRoute() {
       </AccountSection>
       {ownImport.data !== undefined && importing && (
         <AccountSection id="import" title={labels.import} help={text.serverImport.description}>
-          <ServerImport own={ownImport.data} />
+          <ServerImport own={ownImport.data} onStarted={serverImports.onStarted} />
         </AccountSection>
       )}
       {ownAppImport.data !== undefined && appImportShown && (
@@ -493,7 +497,7 @@ export default function AccountRoute() {
               connections={appConnections}
               actions={ownAppConnections}
               onChanged={() =>
-                void queryClient.invalidateQueries({ queryKey: queryKeys.ownAppImport })
+                void queryClient.invalidateQueries({ queryKey: appImports.queryKey })
               }
               scope="own"
               importEveryMinutes={ownAppImport.data.importEveryMinutes}
@@ -505,12 +509,7 @@ export default function AccountRoute() {
                 parentalControl={ownAppImport.data.parentalControl}
                 readers={ownAppReaders}
                 start={startOwnAppImport}
-                onStarted={(started) =>
-                  queryClient.setQueryData<OwnAppImport>(
-                    queryKeys.ownAppImport,
-                    (data) => data && { ...data, import: started },
-                  )
-                }
+                onStarted={appImports.onStarted}
                 own
                 importEveryMinutes={ownAppImport.data.importEveryMinutes}
                 secretKey={ownAppImport.data.secretKey}

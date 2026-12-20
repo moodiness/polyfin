@@ -391,8 +391,7 @@ func TestAStreamNotReadyForTheWebIsRelayedToBrowsers(t *testing.T) {
 // Polyfin's address, where they are no files.
 func TestAChannelNotReadyForTheWebIsRelayedWithItsFiles(t *testing.T) {
 	t.Parallel()
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch path := r.URL.EscapedPath(); path {
 		case "/manifest.json":
 			_ = json.NewEncoder(w).Encode(stremio.Manifest{ID: "tv", Name: "TV", Version: "1", Types: []string{"tv"},

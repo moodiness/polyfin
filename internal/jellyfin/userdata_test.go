@@ -748,6 +748,34 @@ func TestUserDataCanBeReadAndChanged(t *testing.T) {
 	}
 }
 
+func TestOverflowingTicksLeaveTheResumePointAlone(t *testing.T) {
+	t.Parallel()
+	tr := newTracking(t)
+	const halfway = int64(27_000_000_000)
+	const invalid = int64(1 << 62)
+	tr.report(t, "/Sessions/Playing", map[string]any{"ItemId": tr.movie, "PositionTicks": halfway})
+	tr.report(t, "/Sessions/Playing/Progress", map[string]any{"ItemId": tr.movie, "PositionTicks": halfway})
+	if got := tr.userData(t, tr.movie).PlaybackPositionTicks; got != halfway {
+		t.Fatalf("initial resume point: %d", got)
+	}
+	for _, req := range []struct {
+		path string
+		body map[string]any
+	}{
+		{"/UserItems/" + tr.movie + "/UserData", map[string]any{"PlaybackPositionTicks": invalid}},
+		{"/Sessions/Playing/Progress", map[string]any{"ItemId": tr.movie, "PositionTicks": invalid}},
+		{fmt.Sprintf("/PlayingItems/%s/Progress?positionTicks=%d", tr.movie, -invalid), nil},
+		{"/Items/" + tr.movie + "/PlaybackInfo", map[string]any{"StartTimeTicks": invalid}},
+	} {
+		if status, _ := tr.call(http.MethodPost, req.path, app("tv", tr.token), req.body); status != http.StatusBadRequest {
+			t.Errorf("%s returned %d for overflowing ticks", req.path, status)
+		}
+		if got := tr.userData(t, tr.movie).PlaybackPositionTicks; got != halfway {
+			t.Fatalf("%s changed the resume point to %d", req.path, got)
+		}
+	}
+}
+
 func TestUserDataRequestsAreChecked(t *testing.T) {
 	t.Parallel()
 	tr := newTracking(t)

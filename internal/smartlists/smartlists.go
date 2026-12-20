@@ -158,7 +158,7 @@ func (l List) UsesState(value string) bool {
 
 // Keeps tells whether the list keeps a title (see Keeps).
 func (l List) Keeps(t Title) Verdict {
-	return Keeps(l.Rules, l.Exclude, t)
+	return keeps(&l.Rules, &l.Exclude, &t)
 }
 
 // Validate checks a list before it is saved.

@@ -95,7 +95,7 @@ type fixture struct {
 	changed *[][]Change
 }
 
-func newFixture(t *testing.T) fixture {
+func newFixture(t testing.TB) fixture {
 	t.Helper()
 	pool := migrated.New(t)
 	store, err := accounts.Open(t.Context(), pool)
@@ -136,6 +136,45 @@ var (
 	channelY = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
+// A guide refresh checks many airings against the same recorded history.
+func BenchmarkSeriesHistory(b *testing.B) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	st := SeriesTimer{Programme: Programme{Name: "Daily"}, SeriesOptions: SeriesOptions{
+		RecordNewOnly: true, RecordAnyChannel: true, RecordAnyTime: true,
+	}}
+	for _, n := range []int{20, 2000} {
+		history := make([]Episode, n)
+		for i := range history {
+			history[i] = Episode{Season: 1, Episode: i + 1, Title: "Daily"}
+		}
+		airings := make([]library.Item, 200)
+		channel := &library.Item{Kind: library.KindChannel}
+		for i := range airings {
+			start := now.Add(time.Duration(i) * time.Hour)
+			episode := 1 + i%n
+			if i%2 == 1 {
+				episode += n
+			}
+			airings[i] = library.Item{Kind: library.KindProgram, Name: st.Name, Channel: channel, EpisodeTitle: "Daily",
+				StartDate: &start, EndDate: new(start.Add(time.Hour)), ParentIndexNumber: 1, IndexNumber: episode}
+		}
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			for b.Loop() {
+				index := indexEpisodes(history)
+				kept := 0
+				for i := range airings {
+					if matches(st, airings[i], index, now) {
+						kept++
+					}
+				}
+				if kept != len(airings)/2 {
+					b.Fatal(kept)
+				}
+			}
+		})
+	}
+}
+
 // A series timer records the programmes of its title, on its channel at
 // its time of day, or on any channel, or at any time, as Jellyfin's do.
 func TestSeriesTimersMatchProgrammesByTitle(t *testing.T) {
@@ -167,6 +206,29 @@ func TestSeriesTimersMatchProgrammesByTitle(t *testing.T) {
 	// Ten minutes from the time of day is too far.
 	if Matches(st, program(t, "06000000000000000000000000000000", "The Show", x, now.Add(8*time.Hour+10*time.Minute)), nil, now) {
 		t.Error("a programme ten minutes late matched")
+	}
+}
+
+func TestSeriesTimeOfDaySpansMidnightAndDaylightSaving(t *testing.T) {
+	t.Parallel()
+	paris, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 23, 12, 0, 0, 0, paris)
+	st := SeriesTimer{Programme: Programme{Channel: id(t, channelX), Name: "Show"}}
+	for _, tc := range []struct {
+		start, airing time.Time
+	}{
+		{now.Add(14*time.Hour - 3*time.Minute), now.Add(38*time.Hour + 3*time.Minute)}, // midnight UTC
+		{now.Add(12*time.Hour - 3*time.Minute), now.Add(12*time.Hour + 3*time.Minute)}, // midnight local
+		{now, now.AddDate(0, 0, 3)}, // the clocks go back on 25 October
+	} {
+		st.Start = tc.start.UTC()
+		p := program(t, "01000000000000000000000000000000", st.Name, st.Channel, tc.airing.UTC())
+		if !Matches(st, p, nil, now) {
+			t.Errorf("a series at %v missed %v", tc.start, tc.airing)
+		}
 	}
 }
 
@@ -227,6 +289,9 @@ func TestSeriesTimersRecordNewEpisodesOnly(t *testing.T) {
 	for _, tc := range cases {
 		if got := Matches(st, tc.program, recorded, now); got != tc.want {
 			t.Errorf("%s: recorded %v", tc.name, got)
+		}
+		if got := matches(st, tc.program, indexEpisodes(recorded), now); got != tc.want {
+			t.Errorf("%s: indexed history %v", tc.name, got)
 		}
 	}
 	// Recording every episode, a series timer records repeats too.
@@ -381,7 +446,7 @@ func TestOldRecordingsAreSwept(t *testing.T) {
 	var ids []accounts.ID
 	for _, age := range []int{10, 2} {
 		var recording accounts.ID
-		file := "rec" + string(rune('0'+age)) + ".mkv"
+		file := fmt.Sprintf("rec%d.mkv", age)
 		if err := f.service.db.QueryRow(ctx, `INSERT INTO live_recordings (channel_id, name, start_at, end_at, started_at, ended_at, status, file)
 			VALUES ($1, 'Old', $2, $2, $2, $2, 'Completed', $3) RETURNING id`, id(t, channelX), now.AddDate(0, 0, -age), file).Scan(&recording); err != nil {
 			t.Fatal(err)
@@ -426,6 +491,12 @@ func TestRecordingFollowsTheSettingsFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	now := time.Now().Truncate(time.Second)
+	f.service.now = func() time.Time { return now }
+	padded := program(t, "03000000000000000000000000000000", "Padded", id(t, channelX), now.Add(MaxPadding*time.Second+30*time.Second))
+	if _, err := f.service.CreateTimer(ctx, f.user.ID, ProgrammeOf(padded), Options{KeepUntil: KeepUntil[0], PrePadding: MaxPadding}); err != nil {
+		t.Fatal(err)
+	}
 	off := ""
 	f.folder.Store(&off)
 	if f.service.Available() || f.service.Dir() != "" || f.service.Path(Recording{File: "a.mkv"}) != "" {
@@ -435,7 +506,9 @@ func TestRecordingFollowsTheSettingsFolder(t *testing.T) {
 	if _, err := f.service.CreateTimer(ctx, f.user.ID, ProgrammeOf(later), Options{KeepUntil: KeepUntil[0]}); err != ErrUnavailable {
 		t.Errorf("a timer made while recording is off: %v", err)
 	}
-	f.service.startDue(ctx)
+	if wait := f.service.startDue(ctx); wait != 30*time.Second {
+		t.Errorf("wait for a padded recording: %v", wait)
+	}
 	f.service.mu.Lock()
 	started := len(f.service.active)
 	f.service.mu.Unlock()
@@ -446,6 +519,85 @@ func TestRecordingFollowsTheSettingsFolder(t *testing.T) {
 	f.folder.Store(&other)
 	if !f.service.Available() || f.service.Dir() != other || f.service.Path(Recording{File: "a.mkv"}) != filepath.Join(other, "a.mkv") {
 		t.Errorf("another folder: %q", f.service.Dir())
+	}
+}
+
+// A timer seen by the scheduler may have been cancelled or changed by
+// the time its goroutine starts.
+func TestRecordingRechecksItsTimerBeforeStarting(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	p := Programme{Channel: id(t, channelX), Name: "Show", Start: time.Now().Add(5 * time.Minute), End: time.Now().Add(time.Hour)}
+	for _, cancel := range []bool{false, true} {
+		timer, err := f.service.CreateTimer(ctx, f.user.ID, p, Options{KeepUntil: KeepUntil[0], PrePadding: 600})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cancel {
+			_, err = f.service.CancelTimer(ctx, timer.ID)
+		} else {
+			err = f.service.UpdateTimer(ctx, timer.ID, 0, 0)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, stop := context.WithTimeout(ctx, 3*time.Second)
+		f.service.record(run, timer.ID, &active{dir: f.dir})
+		stop()
+		if list, err := f.service.Recordings(ctx); err != nil || len(list) != 0 || len(*f.ended) != 0 {
+			t.Fatalf("cancelled=%t: recordings %+v, ended %+v, %v", cancel, list, *f.ended, err)
+		}
+	}
+}
+
+func BenchmarkRecordingTimerPoll(b *testing.B) {
+	f := newFixture(b)
+	ctx := b.Context()
+	if _, err := f.service.db.Exec(ctx, `INSERT INTO live_timers (user_id, channel_id, name, overview, start_at, end_at)
+		SELECT $1, $2, 'Upcoming show', repeat('Description ', 20), now() + n * interval '1 minute', now() + (n+60) * interval '1 minute'
+		FROM generate_series(120, 10119) n`, f.user.ID, accounts.ID{1}); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if wait := f.service.startDue(ctx); wait != maxWait {
+			b.Fatalf("wait = %v", wait)
+		}
+	}
+}
+
+func TestFinishKeepsVideoWhenJoiningAndRenamingFail(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	var recording accounts.ID
+	if err := f.service.db.QueryRow(ctx, `INSERT INTO live_recordings (channel_id, name, start_at, end_at)
+		VALUES ($1, 'Show', now(), now()) RETURNING id`, id(t, channelX)).Scan(&recording); err != nil {
+		t.Fatal(err)
+	}
+	for _, ext := range []string{".mkv", ".ts"} {
+		if err := os.Mkdir(filepath.Join(f.dir, recording.String()+ext), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(partPath(f.dir, recording, 0), []byte("video"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A failed database update must leave the part available to recovery.
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	f.service.finish(stopped, f.dir, recording, time.Now(), false, false)
+	if !exists(partPath(f.dir, recording, 0)) || len(*f.ended) != 0 {
+		t.Fatal("a failed save lost the part or announced a finished recording")
+	}
+	f.service.finish(ctx, f.dir, recording, time.Now(), false, false)
+	r, err := f.service.Recording(ctx, recording)
+	if err != nil || r.InProgress() {
+		t.Fatalf("finished recording: %+v %v", r, err)
+	}
+	if data, err := os.ReadFile(f.service.Path(r)); err != nil || string(data) != "video" || r.Size != 5 {
+		t.Fatalf("recording file: %q, size %d, %v", data, r.Size, err)
 	}
 }
 
@@ -474,7 +626,7 @@ func TestRecordingStartsWithItsTimer(t *testing.T) {
 	}
 	defer f.service.stopAndWait(timer.ID)
 	defer func() { _ = hold.Rollback(context.WithoutCancel(ctx)) }()
-	f.service.start(ctx, timer, f.dir)
+	f.service.start(ctx, timer.ID, f.dir)
 	for deadline, waiting := time.Now().Add(30*time.Second), 0; waiting == 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the recorder never waited on its timer")
@@ -621,7 +773,7 @@ func TestARecordingReadsTheStreamsInItsRecordersOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.service.stopAndWait(timer.ID)
-	f.service.start(ctx, timer, f.dir)
+	f.service.start(ctx, timer.ID, f.dir)
 	select {
 	case read := <-rec.read:
 		if read.ID != listed[1].ID {
@@ -1012,7 +1164,8 @@ func TestSeriesTimersTakeOnlyTheTimersTheirMakerSees(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unseen, err := f.service.CreateTimer(ctx, other.ID, ProgrammeOf(program(t, "03000000000000000000000000000000", "the show", y, now.Add(49*time.Hour))), options)
+	hidden := program(t, "03000000000000000000000000000000", "the show", y, now.Add(49*time.Hour))
+	unseen, err := f.service.CreateTimer(ctx, other.ID, ProgrammeOf(hidden), options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1021,7 +1174,14 @@ func TestSeriesTimersTakeOnlyTheTimersTheirMakerSees(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := f.service.Timer(ctx, seen.ID); err != nil || got.SeriesTimer == nil || *got.SeriesTimer != st.ID || !got.Manual {
+	// A later refresh can see the same programme, but may not adopt
+	// another user's timer or overwrite manual options.
+	f.guide.programs = append(f.guide.programs, hidden)
+	options.PrePadding = 60
+	if err := f.service.UpdateSeriesTimer(ctx, st.ID, options, st.SeriesOptions); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.service.Timer(ctx, seen.ID); err != nil || got.SeriesTimer == nil || *got.SeriesTimer != st.ID || !got.Manual || got.PrePadding != 0 {
 		t.Errorf("a timer its maker sees: %+v %v", got, err)
 	}
 	if got, err := f.service.Timer(ctx, unseen.ID); err != nil || got.SeriesTimer != nil {

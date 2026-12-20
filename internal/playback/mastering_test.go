@@ -3,7 +3,6 @@ package playback
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,30 +10,12 @@ import (
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
-	"github.com/moodiness/polyfin/internal/process"
 )
 
-// fakeFrameProbe is an ffprobe script answering a first frame with the
-// mastering display, or failing, and counting its runs in a file.
+// fakeFrameProbe answers with a first frame containing the mastering display.
 func fakeFrameProbe(t *testing.T, fails bool) (path string, runs func() int) {
-	skipWithoutShell(t)
 	t.Helper()
-	dir := t.TempDir()
-	count := filepath.Join(dir, "runs")
-	script := "#!/bin/sh\necho run >> " + count + "\n"
-	if fails {
-		script += "exit 1\n"
-	} else {
-		script += `echo '{"frames": [{"stream_index": 0, "side_data_list": [{"side_data_type": "Mastering display metadata"}]}]}'` + "\n"
-	}
-	path = filepath.Join(dir, "ffprobe")
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return path, func() int {
-		data, _ := os.ReadFile(count)
-		return strings.Count(string(data), "run")
-	}
+	return fakeProbe(t, `{"frames": [{"stream_index": 0, "side_data_list": [{"side_data_type": "Mastering display metadata"}]}]}`, fails)
 }
 
 // An analysis made before Polyfin recorded the mastering display has the
@@ -91,16 +72,12 @@ func TestTheMasteringDisplayIsLearnedOnceForIntel(t *testing.T) {
 // first frame, as for its analysis (see LocalInputs).
 func TestTheMasteringDisplayOfAnInput(t *testing.T) {
 	t.Parallel()
-	skipWithoutShell(t)
 	intel := &hls.Hardware{Method: "vaapi", Device: "/dev/dri/renderD128", Encoders: []string{"h264_vaapi"}, ToneMapping: true}
 	conversion := &VideoConversion{Codec: "h264", Encoder: "h264_vaapi", ToneMap: true, ToneMapOnCPU: true, Hardware: intel}
 	old := media.Analysis{Format: "mpegts", Streams: []media.Stream{{Index: 0, Type: "video", Codec: "hevc", ColorTransfer: "smpte2084"}}}
-	dir := t.TempDir()
-	args := filepath.Join(dir, "args")
-	script := "#!/bin/sh\necho \"$@\" > " + args + "\n" +
-		`echo '{"frames": [{"stream_index": 0, "side_data_list": [{"side_data_type": "Mastering display metadata"}]}]}'` + "\n"
-	ffprobe := filepath.Join(dir, "ffprobe")
-	if err := process.WriteExecutable(ffprobe, strings.NewReader(script), 0o700); err != nil {
+	ffprobe, _ := fakeFrameProbe(t, false)
+	args := ffprobe + ".args"
+	if err := os.WriteFile(args, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s := newService(t, &fakeSource{}, ffprobe, nil)

@@ -190,8 +190,40 @@ func equalPointers(a, b *int) bool {
 // SameLibraries reports whether a and b name the same libraries, in any
 // order.
 func SameLibraries(a, b []ID) bool {
-	return !slices.ContainsFunc(a, func(id ID) bool { return !slices.Contains(b, id) }) &&
-		!slices.ContainsFunc(b, func(id ID) bool { return !slices.Contains(a, id) })
+	if slices.Equal(a, b) {
+		return true
+	}
+	// Most users hide only a few libraries. Scanning those short lists
+	// is cheaper than hashing each identifier.
+	if max(len(a), len(b)) <= 32 {
+		return containsLibraries(a, b) && containsLibraries(b, a)
+	}
+	// Count distinct members, since a repeated ID changes neither set.
+	members := make(map[ID]bool, len(a))
+	for _, id := range a {
+		members[id] = false
+	}
+	left := len(members)
+	for _, id := range b {
+		seen, ok := members[id]
+		if !ok {
+			return false
+		}
+		if !seen {
+			members[id] = true
+			left--
+		}
+	}
+	return left == 0
+}
+
+func containsLibraries(have, want []ID) bool {
+	for _, id := range want {
+		if !slices.Contains(have, id) {
+			return false
+		}
+	}
+	return true
 }
 
 // Group holds the limits of several users at once, its members: they have

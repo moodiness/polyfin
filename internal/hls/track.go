@@ -34,11 +34,8 @@ type track struct {
 	remux   Remux
 	release func()
 
-	mu sync.Mutex
-	// changed is closed, then replaced, whenever a segment is ready, a job
-	// ends, a player asks for another segment, or the video moves on.
-	changed chan struct{}
-	ready   []bool
+	changes
+	ready map[int]bool
 	// init is set once the initialization segment of fragmented MP4 is
 	// made, or MPEG-TS's program map entry of the audio, entry, is known.
 	init      bool
@@ -83,8 +80,7 @@ func (m *Manager) newTrack(key Key, remux Remux, release func()) (*track, error)
 	if err != nil {
 		return nil, err
 	}
-	t := &track{m: m, dir: dir, session: key.Session, audio: key.Audio, remux: remux, release: release,
-		changed: make(chan struct{}), ready: make([]bool, remux.Plan.Len())}
+	t := &track{m: m, dir: dir, session: key.Session, audio: key.Audio, remux: remux, release: release, ready: make(map[int]bool)}
 	return t, nil
 }
 
@@ -100,12 +96,6 @@ func (t *track) path(n int) string {
 		return filepath.Join(t.dir, "init.mp4")
 	}
 	return filepath.Join(t.dir, strconv.Itoa(n)+".audio")
-}
-
-// signal wakes whoever waits on the track. The caller holds t.mu.
-func (t *track) signal() {
-	close(t.changed)
-	t.changed = make(chan struct{})
 }
 
 // advance records that the video began segment n.
@@ -145,7 +135,7 @@ func (t *track) await(ctx context.Context, n int) (*os.File, error) {
 	if n >= 0 {
 		t.requested = n
 		t.video = max(t.video, n)
-		t.prune(n)
+		t.m.prune(t.ready, t.path, t.remux.Plan, n)
 		t.signal()
 	}
 	for {
@@ -192,54 +182,13 @@ func (t *track) waitProgress(ctx context.Context, since time.Time) error {
 	if j != nil && j.progressed.After(last) {
 		last = j.progressed
 	}
-	left := time.Until(last.Add(t.m.stall))
-	if left <= 0 {
-		if j != nil && !j.done {
-			t.m.logger.Warn("FFmpeg made no progress on a kept video's audio: stopped, to start again on the next request", "from", j.start,
-				"for", time.Since(j.progressed).Round(time.Second))
-			j.cancel()
-		}
-		return ErrStalled
+	err := t.changes.waitProgress(ctx, last, t.m.stall)
+	if err == ErrStalled && j != nil && !j.done {
+		t.m.logger.Warn("FFmpeg made no progress on a kept video's audio: stopped, to start again on the next request", "from", j.start,
+			"for", time.Since(j.progressed).Round(time.Second))
+		j.cancel()
 	}
-	timer := time.NewTimer(left)
-	defer timer.Stop()
-	changed := t.changed
-	t.mu.Unlock()
-	defer t.mu.Lock()
-	select {
-	case <-changed:
-	case <-timer.C:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	return nil
-}
-
-// wait waits for a change, holding t.mu again when it returns.
-func (t *track) wait(ctx context.Context) error {
-	changed := t.changed
-	t.mu.Unlock()
-	defer t.mu.Lock()
-	select {
-	case <-changed:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// prune removes the segments far from segment n, as the video's are (see
-// encoding.prune). The caller holds t.mu.
-func (t *track) prune(n int) {
-	far := t.m.aheadLimit(t.remux.Plan, n) + reach
-	for i, ready := range t.ready {
-		if ready && (i < n-behind || i > far) {
-			t.ready[i] = false
-			if err := os.Remove(t.path(i)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				t.m.logger.Warn("A segment could not be removed", "error", err)
-			}
-		}
-	}
+	return err
 }
 
 // start replaces the running job with one starting at segment n. The

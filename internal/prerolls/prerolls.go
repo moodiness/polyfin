@@ -163,8 +163,8 @@ type played struct {
 
 // judge tells why rule plays nothing for user's play of title at now, in
 // the server's time zone, nil when it plays, and when it plays again for
-// a rule waiting. clips are the rule's clips that have a file.
-func judge(rule Rule, clips []Clip, user accounts.User, title Title, now time.Time, last *played) ([]string, *time.Time) {
+// a rule waiting. available reports whether any clip has a file.
+func judge(rule Rule, available bool, user accounts.User, title Title, now time.Time, last *played) ([]string, *time.Time) {
 	var reasons []string
 	if !rule.Enabled {
 		reasons = append(reasons, ReasonOff)
@@ -184,7 +184,7 @@ func judge(rule Rule, clips []Clip, user accounts.User, title Title, now time.Ti
 	if !rule.reaches(user) {
 		reasons = append(reasons, ReasonAudience)
 	}
-	if len(clips) == 0 {
+	if !available {
 		reasons = append(reasons, ReasonNoClips)
 	}
 	if rule.EveryHours > 0 && last != nil {
@@ -278,17 +278,6 @@ func words(list []string) ([]string, bool) {
 	return kept, true
 }
 
-// distinct drops the repeats of ids, in order.
-func distinct(ids []accounts.ID) []accounts.ID {
-	kept := make([]accounts.ID, 0, len(ids))
-	for _, id := range ids {
-		if !slices.Contains(kept, id) {
-			kept = append(kept, id)
-		}
-	}
-	return kept
-}
-
 // checked returns rule as it is saved: its name trimmed and its lists
 // without repeats, or the InvalidError of what is wrong. The clips it
 // names must be clips of the server, which the store checks.
@@ -312,8 +301,8 @@ func checked(rule Rule) (Rule, error) {
 	if len(rule.Users) > maxList || len(rule.Groups) > maxList {
 		return Rule{}, InvalidError{"invalid_audience"}
 	}
-	rule.Users, rule.Groups = distinct(rule.Users), distinct(rule.Groups)
-	if rule.Clips = distinct(rule.Clips); len(rule.Clips) == 0 || len(rule.Clips) > MaxClips {
+	rule.Users, rule.Groups = accounts.DistinctIDs(rule.Users), accounts.DistinctIDs(rule.Groups)
+	if rule.Clips = accounts.DistinctIDs(rule.Clips); len(rule.Clips) == 0 || len(rule.Clips) > MaxClips {
 		return Rule{}, InvalidError{"invalid_clips"}
 	}
 	if rule.PerPlay < 1 || rule.PerPlay > MaxPerPlay {

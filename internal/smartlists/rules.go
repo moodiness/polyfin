@@ -307,10 +307,21 @@ func (r Rule) UsesState(value string) bool {
 // of either. Only the lists whose rules do list the movies the wait for
 // their digital release holds back.
 func (r Rule) Upcoming() bool {
-	if r.Field == FieldHomeRelease && !r.Not && (r.Value == HomeUpcoming || r.Value == HomeEither) {
-		return true
+	return r.upcoming(false)
+}
+
+func (r *Rule) upcoming(negated bool) bool {
+	// A negated group reverses each condition, including nested groups.
+	negated = negated != r.Not
+	if r.Field == FieldHomeRelease {
+		return !negated && (r.Value == HomeUpcoming || r.Value == HomeEither)
 	}
-	return slices.ContainsFunc(r.Rules, Rule.Upcoming)
+	for i := range r.Rules {
+		if r.Rules[i].upcoming(negated) {
+			return true
+		}
+	}
+	return false
 }
 
 // Genres lists the genres every title the rules match has: those of the
@@ -457,6 +468,11 @@ func verdictOf(matches bool) Verdict {
 // Judge tells whether a title matches the rule. A negated rule matches
 // what the rule does not, and is as unknown, or as absent, as it.
 func (r Rule) Judge(t Title) Verdict {
+	return r.evaluate(&t)
+}
+
+// Share the same read-only title across the entire rule tree.
+func (r *Rule) evaluate(t *Title) Verdict {
 	v := r.judge(t)
 	if r.Not && (v == Yes || v == No) {
 		v = verdictOf(v == No)
@@ -469,10 +485,14 @@ func (r Rule) Judge(t Title) Verdict {
 // group without rules excludes nothing, and a title lacking what they
 // look at is not excluded for it.
 func (r Rule) Excludes(t Title) Verdict {
+	return r.excludes(&t)
+}
+
+func (r *Rule) excludes(t *Title) Verdict {
 	if len(r.Rules) == 0 {
 		return No
 	}
-	switch v := r.Judge(t); v {
+	switch v := r.evaluate(t); v {
 	case Yes, Unknown:
 		return v
 	}
@@ -482,20 +502,26 @@ func (r Rule) Excludes(t Title) Verdict {
 // Keeps tells whether a list with rules and exclusions keeps a title: it
 // matches the rules and not the exclusions.
 func Keeps(rules, exclusions Rule, t Title) Verdict {
-	v := rules.Judge(t)
-	if v != Yes {
+	return keeps(&rules, &exclusions, &t)
+}
+
+func keeps(rules, exclusions *Rule, t *Title) Verdict {
+	v := rules.evaluate(t)
+	if v == No || v == Absent {
 		return v
 	}
-	switch exclusions.Excludes(t) {
+	// An exclusion can settle the result even if an inclusion rule
+	// still needs the title's description.
+	switch exclusions.excludes(t) {
 	case Yes:
 		return No
 	case Unknown:
 		return Unknown
 	}
-	return Yes
+	return v
 }
 
-func (r Rule) judge(t Title) Verdict {
+func (r *Rule) judge(t *Title) Verdict {
 	within := func(value float64) bool {
 		return (r.Min == nil || value >= *r.Min) && (r.Max == nil || value <= *r.Max)
 	}
@@ -505,8 +531,9 @@ func (r Rule) judge(t Title) Verdict {
 		missing = Absent
 	}
 	named := func(names []string) bool {
+		want := strings.TrimSpace(r.Value)
 		return slices.ContainsFunc(names, func(name string) bool {
-			return strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(r.Value))
+			return strings.EqualFold(strings.TrimSpace(name), want)
 		})
 	}
 	switch r.Field {
@@ -660,7 +687,7 @@ func (r Rule) judge(t Title) Verdict {
 // added are days in UTC (see library.AddedOn): within the last Max days,
 // today included, as a home release rule counts them, or from From to
 // To.
-func (r Rule) judgeAdded(t Title) Verdict {
+func (r *Rule) judgeAdded(t *Title) Verdict {
 	if t.Added.IsZero() {
 		return Absent
 	}
@@ -668,7 +695,8 @@ func (r Rule) judgeAdded(t Title) Verdict {
 		days := daysAfter(t.Added.UTC(), t.Today.UTC())
 		return verdictOf(days <= 0 && days >= -*r.Max)
 	}
-	day := t.Added.UTC().Format(time.DateOnly)
+	var buffer [len(time.DateOnly)]byte
+	day := string(t.Added.UTC().AppendFormat(buffer[:0], time.DateOnly))
 	return verdictOf((r.From == "" || day >= r.From) && (r.To == "" || day <= r.To))
 }
 
@@ -697,7 +725,7 @@ func daysAfter(at, today time.Time) float64 {
 // of all, one matched a group of any, else one unknown leaves it unknown,
 // else one whose data is absent leaves it absent. An empty group matches
 // every title.
-func (r Rule) judgeGroup(t Title) Verdict {
+func (r *Rule) judgeGroup(t *Title) Verdict {
 	if len(r.Rules) == 0 {
 		return Yes
 	}
@@ -706,8 +734,8 @@ func (r Rule) judgeGroup(t Title) Verdict {
 		decides, otherwise = Yes, No
 	}
 	unknown, absent := false, false
-	for _, rule := range r.Rules {
-		switch rule.Judge(t) {
+	for i := range r.Rules {
+		switch r.Rules[i].evaluate(t) {
 		case decides:
 			return decides
 		case Unknown:

@@ -4,16 +4,12 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // The playlist of a playout starts a discontinuity where a piece starts,
@@ -144,48 +140,6 @@ func TestPlayoutAirsPiecesInTurn(t *testing.T) {
 	}
 }
 
-// unrenamedFFmpeg writes a script that runs as FFmpeg's HLS muxer does on
-// Windows when the playout reads a run's playlist the moment FFmpeg
-// renames its last one over it: for -t seconds, it writes segments of 3
-// seconds at most, numbered from -start_number, and after each the
-// playlist listing them to a temporary file, renamed over the run's
-// playlist but for the last one, then exits cleanly.
-func unrenamedFFmpeg(t *testing.T) string {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake FFmpeg is a shell script")
-	}
-	script := `#!/bin/sh
-case "$*" in *"-f hls"*) ;; *) exit 0 ;; esac
-for playlist; do :; done
-start=0; length=0
-while [ $# -gt 1 ]; do
-  case "$1" in
-    -start_number) start=$2 ;;
-    -t) length=${2%.*} ;;
-  esac
-  shift
-done
-dir=$(dirname "$playlist")
-n=$start; list=""
-while [ "$length" -gt 0 ]; do
-  d=3; [ "$length" -lt 3 ] && d=$length
-  printf 'segment' > "$dir/$n.ts"
-  list="$list#EXTINF:$d.000000,
-$n.ts
-"
-  printf '#EXTM3U\n%s' "$list" > "$playlist.tmp"
-  length=$((length-d)); n=$((n+1))
-  if [ "$length" -gt 0 ]; then mv "$playlist.tmp" "$playlist"; fi
-done
-`
-	path := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 // On Windows, FFmpeg cannot rename a run's playlist over the one the
 // playout is reading, and goes on: the last playlist of a run can stay in
 // its temporary file. The playout reads it once the run ended, so that a
@@ -194,7 +148,7 @@ done
 // TestPlayoutAirsPiecesInTurn found its 4 seconds piece aired 3).
 func TestPlayoutReadsTheLastPlaylistFFmpegCouldNotRename(t *testing.T) {
 	t.Parallel()
-	m, err := NewManager(unrenamedFFmpeg(t), t.TempDir(), slog.New(slog.DiscardHandler))
+	m, err := NewManager(fixtureFFmpeg(t, "unrenamed", ""), t.TempDir(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
