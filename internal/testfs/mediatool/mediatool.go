@@ -31,21 +31,25 @@ func New(t testing.TB, real string) string {
 // Hold blocks calls whose arguments contain the given text until Release.
 func Hold(t testing.TB, path, containing string) {
 	t.Helper()
+	// A subprocess may still be reading the filter when Release runs.
+	// Keep it separate from the marker, which subprocesses only stat.
 	if err := os.WriteFile(path+".hold", []byte(containing), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	Mark(t, path, "hold", 0)
 	t.Cleanup(func() { Release(t, path) })
 }
 
 // Release lets held calls proceed.
 func Release(t testing.TB, path string) {
 	t.Helper()
-	if err := os.Remove(path + ".hold"); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(path + ".hold0"); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 }
 
-// Mark holds or fails one numbered call. A failure at zero fails all calls.
+// Mark holds or fails one numbered call. At zero, a hold applies to
+// calls matching Hold's filter and a failure applies to all calls.
 func Mark(t testing.TB, path, what string, run int) {
 	t.Helper()
 	if err := os.WriteFile(path+"."+what+strconv.Itoa(run), nil, 0o600); err != nil {
@@ -120,7 +124,7 @@ func Run() {
 	}
 	filter, err := os.ReadFile(path + ".hold")
 	held := err == nil && strings.Contains(strings.Join(os.Args[1:], " "), string(filter))
-	for exists(".hold"+run) || (held && exists(".hold")) {
+	for exists(".hold"+run) || (held && exists(".hold0")) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if exists(".fail0") || exists(".fail"+run) {
