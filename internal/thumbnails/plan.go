@@ -4,23 +4,33 @@ import (
 	"cmp"
 	"math/bits"
 	"slices"
-	"sort"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 )
 
-// nearest returns the index of the time in times, ascending and not
-// empty, nearest t: the earlier of two as near.
-func nearest(times []time.Duration, t time.Duration) int {
-	i := sort.Search(len(times), func(i int) bool { return times[i] >= t })
-	switch {
-	case i == len(times):
-		return i - 1
-	case i > 0 && t-times[i-1] <= times[i]-t:
-		return i - 1
+// nearestAll returns the index in times (ascending, nonempty) nearest
+// each target, preferring the earlier time on a tie.
+func nearestAll(times, targets []time.Duration) []int {
+	// Walk both lists once for regular thumbnails. Search separately when
+	// chapters put targets out of order or a few reads cover a long video.
+	walk := len(times) <= len(targets)*bits.Len(uint(len(times))) && slices.IsSorted(targets)
+	chosen := make([]int, len(targets))
+	i := 0
+	for k, t := range targets {
+		if walk {
+			for i < len(times) && times[i] < t {
+				i++
+			}
+		} else {
+			i, _ = slices.BinarySearch(times, t)
+		}
+		chosen[k] = i
+		if i == len(times) || i > 0 && t-times[i-1] <= times[i]-t {
+			chosen[k]--
+		}
 	}
-	return i
+	return chosen
 }
 
 // longestVersion is the longest a version with thumbnails lasts at the
@@ -104,35 +114,31 @@ func stepFor(duration, asked time.Duration, reads int) time.Duration {
 // runtime, the next ones between them. Read in that order, the keyframes
 // read when the budget runs out still cover the version evenly.
 func chooseKeyframes(keyframes, targets []time.Duration) []int {
-	chosen := make([]int, 0, len(targets))
-	for _, t := range targets {
-		chosen = append(chosen, nearest(keyframes, t))
-	}
+	chosen := nearestAll(keyframes, targets)
 	slices.Sort(chosen)
 	chosen = slices.Compact(chosen)
 	order := coarseToFine(len(chosen))
-	result := make([]int, len(chosen))
 	for i, position := range order {
-		result[i] = chosen[position]
+		order[i] = chosen[position]
 	}
-	return result
+	return order
 }
 
 // coarseToFine orders the positions 0 to n-1 by their bits reversed: 0,
 // then n/2, then n/4 and 3n/4, and so on.
 func coarseToFine(n int) []int {
-	order := make([]int, n)
-	for i := range order {
-		order[i] = i
-	}
 	if n < 2 {
-		return order
+		return make([]int, n)
 	}
+	// Bit reversal is its own inverse. Enumerate the reversed ranks and
+	// skip the positions past n when n is not a power of two.
+	order := make([]int, 0, n)
 	width := bits.Len(uint(n - 1))
-	slices.SortFunc(order, func(a, b int) int {
-		ra, rb := bits.Reverse(uint(a))>>(bits.UintSize-width), bits.Reverse(uint(b))>>(bits.UintSize-width)
-		return cmp.Compare(ra, rb)
-	})
+	for rank := range 1 << width {
+		if i := int(bits.Reverse(uint(rank)) >> (bits.UintSize - width)); i < n {
+			order = append(order, i)
+		}
+	}
 	return order
 }
 
@@ -143,14 +149,16 @@ func shown(read, asked []time.Duration) []int {
 	for i := range sorted {
 		sorted[i] = i
 	}
-	slices.SortStableFunc(sorted, func(a, b int) int { return cmp.Compare(read[a], read[b]) })
+	slices.SortFunc(sorted, func(a, b int) int {
+		return cmp.Or(cmp.Compare(read[a], read[b]), cmp.Compare(a, b))
+	})
 	times := make([]time.Duration, len(sorted))
 	for i, position := range sorted {
 		times[i] = read[position]
 	}
-	result := make([]int, len(asked))
-	for i, t := range asked {
-		result[i] = sorted[nearest(times, t)]
+	result := nearestAll(times, asked)
+	for i, k := range result {
+		result[i] = sorted[k]
 	}
 	return result
 }

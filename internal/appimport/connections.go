@@ -228,12 +228,22 @@ func (s *Service) unclaim(key connectionKey, run *connectionRun) {
 	}
 }
 
-// signOut signs out, in the background, the session signIn of app keeps
-// open when Polyfin opened it.
+// signOut ends a session Polyfin opened. During shutdown an import can
+// still return an unused renewal. Finish that sign-out in the caller,
+// since Close no longer accepts new background work.
 func (s *Service) signOut(signIn SignIn, app string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.release(&signIn, app)
+	if !s.closed {
+		s.release(&signIn, app)
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	if source := s.sources[app]; source != nil && signIn.opened() {
+		ctx, cancel := context.WithTimeout(s.signOuts, s.closeWait)
+		defer cancel()
+		s.signOutNow(ctx, source, signIn, app)
+	}
 }
 
 // unkept is what of signIn, a sign-in no longer kept, Polyfin signs out

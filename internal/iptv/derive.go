@@ -196,20 +196,31 @@ func groupKey(group string) string { return "g:" + group }
 
 func countryKey(country string) string { return "c:" + country }
 
-// countries finds the country of each entry: its group's, else its own
-// name's, else otherCountry.
-func countries(entries []storedEntry) []string {
-	byGroup := map[string]string{}
-	result := make([]string, len(entries))
-	for i, e := range entries {
-		country, ok := byGroup[e.Group]
-		if !ok {
-			country = detectCountry(e.Group)
-			byGroup[e.Group] = country
+// compareCountries orders category names with OTHER last.
+func compareCountries(a, b string) int {
+	if (a == otherCountry) != (b == otherCountry) {
+		if a == otherCountry {
+			return 1
 		}
-		result[i] = cmp.Or(country, detectCountry(e.Name), otherCountry)
+		return -1
 	}
-	return result
+	return strings.Compare(a, b)
+}
+
+// groupCountries looks up each group's country once. Only an entry in
+// a group without a country needs its own name checked.
+type groupCountries map[string]string
+
+func (groups groupCountries) country(group, name string) string {
+	country, ok := groups[group]
+	if !ok {
+		country = detectCountry(group)
+		groups[group] = country
+	}
+	if country != "" {
+		return country
+	}
+	return cmp.Or(detectCountry(name), otherCountry)
 }
 
 // derivedCategory, derivedChannel and derivedStream are a line-up as a
@@ -250,8 +261,10 @@ type derivedChannel struct {
 // entries.
 func derive(entries []storedEntry, o Options) ([]derivedCategory, []derivedChannel) {
 	excluded := map[string]bool{}
+	needCountry := o.Categories == CategoriesCountry
 	for _, key := range o.Excluded {
 		excluded[key] = true
+		needCountry = needCountry || strings.HasPrefix(key, "c:")
 	}
 	patterns := groupPatterns(o)
 	matched := map[string]bool{}
@@ -267,17 +280,23 @@ func derive(entries []storedEntry, o Options) ([]derivedCategory, []derivedChann
 		}
 		return on
 	}
-	country := countries(entries)
+	countries := groupCountries{}
 	var categories []derivedCategory
 	seen := map[string]int{}
 	category := make([]string, len(entries))
 	for i, e := range entries {
-		if excluded[groupKey(e.Group)] || excluded[countryKey(country[i])] {
+		if excluded[groupKey(e.Group)] {
 			continue
 		}
 		key, name := groupKey(e.Group), e.Group
-		if o.Categories == CategoriesCountry {
-			key, name = countryKey(country[i]), country[i]
+		if needCountry {
+			country := countries.country(e.Group, e.Name)
+			if excluded[countryKey(country)] {
+				continue
+			}
+			if o.Categories == CategoriesCountry {
+				key, name = countryKey(country), country
+			}
 		}
 		category[i] = key
 		index, ok := seen[key]
@@ -292,13 +311,7 @@ func derive(entries []storedEntry, o Options) ([]derivedCategory, []derivedChann
 	}
 	if o.Categories == CategoriesCountry {
 		slices.SortStableFunc(categories, func(a, b derivedCategory) int {
-			if (a.name == otherCountry) != (b.name == otherCountry) {
-				if a.name == otherCountry {
-					return 1
-				}
-				return -1
-			}
-			return strings.Compare(a.name, b.name)
+			return compareCountries(a.name, b.name)
 		})
 	}
 	var channels []derivedChannel

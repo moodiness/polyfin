@@ -2,10 +2,27 @@ package testfs
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/process"
 )
+
+// MediaTools finds the test FFmpeg and its sibling ffprobe, including
+// the executable suffix on Windows.
+func MediaTools(t testing.TB) (ffmpeg, ffprobe string) {
+	t.Helper()
+	ffmpeg = os.Getenv("POLYFIN_TEST_FFMPEG")
+	if ffmpeg == "" {
+		t.Skip("POLYFIN_TEST_FFMPEG is not set")
+	}
+	ffprobe, err := exec.LookPath(filepath.Join(filepath.Dir(ffmpeg), "ffprobe"))
+	if err != nil {
+		t.Skip("no ffprobe next to POLYFIN_TEST_FFMPEG", err)
+	}
+	return ffmpeg, ffprobe
+}
 
 // Executable gives the running test program a new name. TestMain
 // dispatches on that name when a test runs it as a subprocess.

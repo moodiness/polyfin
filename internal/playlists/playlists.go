@@ -194,9 +194,7 @@ func (s *Store) Sync(ctx context.Context, id accounts.ID, decide func(held map[a
 				return err
 			}
 			removed = int(tag.RowsAffected())
-			if _, err := tx.Exec(ctx, `UPDATE playlist_entries e SET position = o.position
-				FROM (SELECT id, row_number() OVER (ORDER BY position) - 1 AS position FROM playlist_entries WHERE playlist_id = $1) o
-				WHERE e.id = o.id AND e.position <> o.position`, id); err != nil {
+			if err := CompactEntries(ctx, tx, id); err != nil {
 				return err
 			}
 		}
@@ -509,14 +507,20 @@ func (s *Store) Add(ctx context.Context, id accounts.ID, items []accounts.ID, po
 // Remove deletes entries; those the playlist does not have are ignored.
 func (s *Store) Remove(ctx context.Context, id accounts.ID, entries []accounts.ID) error {
 	return s.change(ctx, id, func(tx pgx.Tx, _ accounts.ID) error {
-		if _, err := tx.Exec(ctx, "DELETE FROM playlist_entries WHERE playlist_id = $1 AND id = ANY($2)", id, entries); err != nil {
+		tag, err := tx.Exec(ctx, "DELETE FROM playlist_entries WHERE playlist_id = $1 AND id = ANY($2)", id, entries)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE playlist_entries e SET position = o.position
-			FROM (SELECT id, row_number() OVER (ORDER BY position) - 1 AS position FROM playlist_entries WHERE playlist_id = $1) o
-			WHERE e.id = o.id AND e.position <> o.position`, id)
-		return err
+		return CompactEntries(ctx, tx, id)
 	})
+}
+
+// CompactEntries numbers a locked playlist's entries from zero after a removal.
+func CompactEntries(ctx context.Context, tx pgx.Tx, playlist accounts.ID) error {
+	_, err := tx.Exec(ctx, `UPDATE playlist_entries e SET position = o.position
+		FROM (SELECT id, row_number() OVER (ORDER BY position) - 1 AS position FROM playlist_entries WHERE playlist_id = $1) o
+		WHERE e.id = o.id AND e.position <> o.position`, playlist)
+	return err
 }
 
 // Move places entry just before the entry before, or last when before is
@@ -524,26 +528,35 @@ func (s *Store) Remove(ctx context.Context, id accounts.ID, entries []accounts.I
 // does not have is ignored.
 func (s *Store) Move(ctx context.Context, id, entry, before accounts.ID) error {
 	return s.change(ctx, id, func(tx pgx.Tx, _ accounts.ID) error {
-		rows, _ := tx.Query(ctx, "SELECT id FROM playlist_entries WHERE playlist_id = $1 ORDER BY position", id)
-		order, err := pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
-		if err != nil {
-			return err
-		}
-		from := slices.Index(order, entry)
-		if from < 0 || entry == before {
-			return nil
-		}
-		order = slices.Delete(order, from, from+1)
-		to := slices.Index(order, before)
-		if to < 0 {
-			to = len(order)
-		}
-		order = slices.Insert(order, to, entry)
-		_, err = tx.Exec(ctx, `UPDATE playlist_entries e SET position = o.position - 1
-			FROM unnest($2::uuid[]) WITH ORDINALITY AS o(id, position)
-			WHERE e.playlist_id = $1 AND e.id = o.id AND e.position <> o.position - 1`, id, order)
-		return err
+		return MoveEntry(ctx, tx, id, entry, before)
 	})
+}
+
+// MoveEntry does Move on a playlist already locked by tx. Only positions
+// between the old and new one change. Uniqueness is checked at commit.
+func MoveEntry(ctx context.Context, tx pgx.Tx, playlist, entry, before accounts.ID) error {
+	var from, to int
+	err := tx.QueryRow(ctx, `SELECT position, coalesce(
+		(SELECT position FROM playlist_entries WHERE playlist_id = $1 AND id = $3),
+		(SELECT max(position) + 1 FROM playlist_entries WHERE playlist_id = $1))
+		FROM playlist_entries WHERE playlist_id = $1 AND id = $2`, playlist, entry, before).Scan(&from, &to)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	shift := 1
+	if from < to {
+		to-- // Removing the entry first shifts its destination left.
+		shift = -1
+	}
+	if from == to {
+		return nil
+	}
+	_, err = tx.Exec(ctx, `UPDATE playlist_entries SET position = CASE WHEN id = $2 THEN $3 ELSE position + $4 END
+		WHERE playlist_id = $1 AND position BETWEEN $5 AND $6`, playlist, entry, to, shift, min(from, to), max(from, to))
+	return err
 }
 
 // SetShare shares a playlist with a user, or changes what they may do. Like

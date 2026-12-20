@@ -6,6 +6,8 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
@@ -372,31 +374,26 @@ func subsonicFolderID(addon accounts.ID) int {
 // Subsonic API's servers commonly leave out.
 const ignoredArticles = "The El La Los Las Le Les"
 
-// indexName is the letter an artist is indexed by: the first of their
-// name, the articles left out, "#" for a digit or a sign.
+var artistArticles = strings.Fields(ignoredArticles)
+
+// indexName indexes an artist by the first letter after an article.
+// Letters in scripts without case keep their own index. Signs and
+// numbers go under "#".
 func indexName(name string) string {
 	name = strings.TrimSpace(name)
-	for article := range strings.FieldsSeq(ignoredArticles) {
-		if rest, ok := cutPrefixFold(name, article+" "); ok && strings.TrimSpace(rest) != "" {
-			name = strings.TrimSpace(rest)
-			break
+	if i := strings.IndexFunc(name, unicode.IsSpace); i > 0 {
+		for _, article := range artistArticles {
+			if strings.EqualFold(name[:i], article) {
+				name = strings.TrimSpace(name[i:])
+				break
+			}
 		}
 	}
-	for _, r := range name {
-		upper := []rune(strings.ToUpper(string(r)))[0]
-		if upper >= 'A' && upper <= 'Z' || upper > 0x7f && strings.ToLower(string(r)) != string(upper) {
-			return string(upper)
-		}
+	r, _ := utf8.DecodeRuneInString(name)
+	if !unicode.IsLetter(r) {
 		return "#"
 	}
-	return "#"
-}
-
-func cutPrefixFold(s, prefix string) (string, bool) {
-	if len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix) {
-		return s[len(prefix):], true
-	}
-	return "", false
+	return string(unicode.ToUpper(r))
 }
 
 // userRating is a rating from 0 to 10 in the stars of Subsonic, from 1 to

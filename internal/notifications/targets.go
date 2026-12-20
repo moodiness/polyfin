@@ -82,6 +82,10 @@ type target struct {
 	users []accounts.ID
 }
 
+func (t target) sameDestination(other target) bool {
+	return t.address == other.address && t.topic == other.topic && t.secret == other.secret
+}
+
 const targetColumns = "id, user_id, kind, name, address, topic, secret, events, enabled, created_at, last_sent_at, coalesce(problem, ''), problem_status, problem_at, " +
 	"coalesce(per_minute, 0), coalesce(group_minutes, 0), user_filter"
 
@@ -341,7 +345,7 @@ func (s *Service) Update(ctx context.Context, owner *accounts.User, id accounts.
 	}
 	// A new address or token is another target as far as its problem
 	// goes.
-	clear := t.secret != before.secret || t.address != before.address || t.topic != before.topic
+	clear := !t.sameDestination(before)
 	row := s.db.QueryRow(ctx, `UPDATE notification_targets SET name = $2, address = $3, topic = $4, secret = $5, events = $6, enabled = $7,
 			per_minute = $9, group_minutes = $10, user_filter = $11,
 			problem = CASE WHEN $8 THEN NULL ELSE problem END,

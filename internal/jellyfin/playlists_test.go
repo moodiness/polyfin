@@ -71,6 +71,18 @@ func (s testServer) expectStatus(t *testing.T, want int, method, path, token str
 	}
 }
 
+func TestPlaylistNegativeMoveWithoutAnotherEntry(t *testing.T) {
+	t.Parallel()
+	s, token, views := browsing(t)
+	movie := titlesForPlaylists(t, s, token, views).movies[1]
+	id := s.createPlaylist(t, token, map[string]any{"Name": "One", "Ids": []string{movie}})
+	entry := s.playlistEntries(t, token, id)[0].PlaylistItemId
+	s.expectStatus(t, http.StatusNoContent, http.MethodPost, "/Playlists/"+id+"/Items/"+entry+"/Move/-1", token, nil)
+	if got := s.playlistEntries(t, token, id); len(got) != 1 || got[0].PlaylistItemId != entry {
+		t.Fatal("moving the only entry changed the playlist")
+	}
+}
+
 func TestPlaylistsExpandSeriesAndKeepTheirOrder(t *testing.T) {
 	t.Parallel()
 	s, token, views := browsing(t)

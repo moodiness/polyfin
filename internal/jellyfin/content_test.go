@@ -11,6 +11,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/userdata"
 )
 
@@ -328,5 +329,47 @@ func TestAllowedHours(t *testing.T) {
 	}
 	if got := signIn("member"); got != http.StatusOK {
 		t.Errorf("sign-in without hours: %d", got)
+	}
+}
+
+func TestLibraryChangesKeepGroupDefaultsForRemovedFolders(t *testing.T) {
+	t.Parallel()
+	a, b, removed := accounts.ID{1}, accounts.ID{2}, accounts.ID{3}
+	server := []library.ServerLibrary{{ID: a}, {ID: b}}
+	user := accounts.User{GroupID: new(accounts.ID{4}), HiddenLibraries: []accounts.ID{removed, a}}
+	if got := libraryChanges(server, user, false, []accounts.ID{b, b, removed}); got != nil {
+		t.Errorf("unchanged access overrides the group: %v", *got)
+	}
+	if got := libraryChanges(server, user, true, nil); got == nil || *got == nil || len(*got) != 0 {
+		t.Errorf("showing all libraries should clear the hidden list: %v", got)
+	}
+	if got := libraryChanges(server, user, false, []accounts.ID{a}); got == nil || !slices.Equal(*got, []accounts.ID{b}) {
+		t.Errorf("changed libraries: %v", got)
+	}
+	user.HiddenLibraries = []accounts.ID{removed}
+	if got := libraryChanges(server, user, true, nil); got != nil {
+		t.Error("removed library changed the group")
+	}
+	user.GroupID = nil
+	if got := libraryChanges(server, user, false, nil); got == nil || !slices.Equal(*got, []accounts.ID{a, b}) {
+		t.Errorf("no enabled folders: %v", got)
+	}
+}
+
+func BenchmarkLibraryAccess(b *testing.B) {
+	var user accounts.User
+	libraries := make([]library.ServerLibrary, 512)
+	for i := range libraries {
+		libraries[i].ID = accounts.ID{byte(i), byte(i >> 8)}
+		if i%2 == 0 {
+			user.HiddenLibraries = append(user.HiddenLibraries, libraries[i].ID)
+		}
+	}
+	for b.Loop() {
+		var policy UserPolicy
+		libraryAccess(&policy, user, libraries)
+		if len(policy.EnabledFolders) != 256 || policy.EnableAllFolders {
+			b.Fatal("unexpected access")
+		}
 	}
 }

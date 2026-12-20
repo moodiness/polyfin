@@ -67,15 +67,18 @@ func liveSections(src source) []string {
 	}
 	var sections []string
 	for _, option := range addons.Genres(src.catalog) {
-		if strings.TrimSpace(option) != "" && !slices.Contains(sections, option) {
-			sections = append(sections, option)
+		if strings.TrimSpace(option) == "" || slices.Contains(sections, option) {
+			continue
 		}
-	}
-	if len(sections) > liveSectionsMost {
-		if !genreRequired(src.catalog) {
+		// Once there is one more distinct section than we can use,
+		// nothing later in the manifest can change the choice.
+		if len(sections) == liveSectionsMost {
+			if genreRequired(src.catalog) {
+				return sections
+			}
 			return nil
 		}
-		sections = sections[:liveSectionsMost]
+		sections = append(sections, option)
 	}
 	return sections
 }

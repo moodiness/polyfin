@@ -2,7 +2,6 @@ package jellyfin
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -123,13 +122,24 @@ func scheduleDay(raw json.RawMessage) (string, bool) {
 	return "", false
 }
 
+func libraryIDs(ids []accounts.ID) map[accounts.ID]bool {
+	set := make(map[accounts.ID]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	return set
+}
+
 // libraryAccess reports the user's visible libraries in policy, as
 // Jellyfin's EnableAllFolders and EnabledFolders do: all while the user
 // hides none of libraries, the server's, else those they see.
 func libraryAccess(policy *UserPolicy, user accounts.User, libraries []library.ServerLibrary) {
-	policy.EnableAllFolders, policy.EnabledFolders = true, []string{}
+	policy.EnableAllFolders = true
+	hidden := libraryIDs(user.HiddenLibraries)
+	// A removed library can still be hidden, so this is a lower bound.
+	policy.EnabledFolders = make([]string, 0, max(0, len(libraries)-len(hidden)))
 	for _, l := range libraries {
-		if slices.Contains(user.HiddenLibraries, l.ID) {
+		if hidden[l.ID] {
 			policy.EnableAllFolders = false
 		} else {
 			policy.EnabledFolders = append(policy.EnabledFolders, l.ID.String())
@@ -140,26 +150,31 @@ func libraryAccess(policy *UserPolicy, user accounts.User, libraries []library.S
 	}
 }
 
-// hiddenLibraries returns the server's libraries a policy leaves out: none
-// with EnableAllFolders, else those EnabledFolders does not name. Like
-// Jellyfin's, a library added later is not among EnabledFolders; unlike
-// Jellyfin's, Polyfin keeps the libraries hidden rather than those shown,
-// so that the user sees it.
-func (h *Handler) hiddenLibraries(ctx context.Context, policy policyUpdate, enabled []accounts.ID) ([]accounts.ID, error) {
+// libraryChanges converts Jellyfin's list of visible libraries to the
+// hidden ones Polyfin stores. Compare only current libraries, in the same
+// snapshot: a library that is gone does not make a user leave its group.
+func libraryChanges(libraries []library.ServerLibrary, user accounts.User, all bool, enabled []accounts.ID) *[]accounts.ID {
+	visible := libraryIDs(enabled)
+	follows := user.FollowsGroup(accounts.SectionLibraries)
+	var current map[accounts.ID]bool
+	if follows {
+		current = libraryIDs(user.HiddenLibraries)
+	}
 	hidden := []accounts.ID{}
-	if policy.EnableAllFolders {
-		return hidden, nil
-	}
-	libraries, err := h.Library.ServerLibraries(ctx)
-	if err != nil {
-		return nil, err
-	}
+	changed := false
 	for _, l := range libraries {
-		if !slices.Contains(enabled, l.ID) {
+		hide := !all && !visible[l.ID]
+		if hide {
 			hidden = append(hidden, l.ID)
 		}
+		if hide != current[l.ID] {
+			changed = true
+		}
 	}
-	return hidden, nil
+	if follows && !changed {
+		return nil
+	}
+	return &hidden
 }
 
 // updatePolicy sets a user's policy from an administrator's app: whether
@@ -242,25 +257,15 @@ func (h *Handler) updatePolicy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, remoteAccessSelf.In(h.Accounts.Settings().Language))
 		return
 	}
-	hidden, err := h.hiddenLibraries(r.Context(), policy, enabled)
-	if err != nil {
-		h.internalError(w, r, err)
-		return
-	}
-	libraries := &hidden
-	if user.FollowsGroup(accounts.SectionLibraries) {
-		// The policy names only the server's libraries: one the group
-		// hides that is gone does not count as a change.
-		kept, err := h.hiddenLibraries(r.Context(), policyUpdate{}, nil)
+	var server []library.ServerLibrary
+	if !policy.EnableAllFolders || user.FollowsGroup(accounts.SectionLibraries) {
+		server, err = h.Library.ServerLibraries(r.Context())
 		if err != nil {
 			h.internalError(w, r, err)
 			return
 		}
-		kept = slices.DeleteFunc(kept, func(id accounts.ID) bool { return !slices.Contains(user.HiddenLibraries, id) })
-		if accounts.SameLibraries(kept, hidden) {
-			libraries = nil
-		}
 	}
+	libraries := libraryChanges(server, user, policy.EnableAllFolders, enabled)
 	// An account that ended shows disabled to apps (see newUserDto): sent
 	// back, that is not the administrator disabling it.
 	disabled := policy.IsDisabled && (user.IsDisabled || !user.Ended(h.now()))

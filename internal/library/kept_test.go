@@ -371,7 +371,7 @@ func refreshed(t *testing.T, e lifetimeEnv, what string, requests int) {
 			asked := slices.Clone(e.addon.requests)
 			e.addon.mu.Unlock()
 			t.Fatalf("%s: %d catalog requests, want %d; now %v, catalog life %v; requests %q; log:\n%s",
-				what, got, requests, e.service.now().Sub(time.Now()).Round(time.Second), e.service.catalogLife(), asked, e.log.String())
+				what, got, requests, time.Until(e.service.now()).Round(time.Second), e.service.catalogLife(), asked, e.log.String())
 		}
 	}
 }

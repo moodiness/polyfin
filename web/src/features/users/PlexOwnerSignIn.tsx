@@ -33,16 +33,14 @@ export function PlexOwnerSignIn({
   const [account, setAccount] = useState<PlexAccount | null>(null)
   const access = useMutation({
     mutationFn: () => fetchPlexOwnerAccess({ kind: 'plex', address, ...credentials }),
-    onSuccess: onAccess,
   })
-  const { link, failure, begin, cancel } = usePlexSignIn('owner', (read) => {
+  const { link, failure, begin, starting, cancel, cancelling } = usePlexSignIn('owner', (read) => {
     setAccount(read)
-    access.mutate()
+    access.mutate(undefined, { onSuccess: onAccess })
   })
 
-  const error = begin.isError
-    ? errorMessage(t, begin.error)
-    : failure !== null
+  const error =
+    failure !== null
       ? errorMessage(t, failure)
       : access.isError
         ? errorMessage(t, access.error)
@@ -74,30 +72,29 @@ export function PlexOwnerSignIn({
         </Notice>
       )}
       <div className="flex flex-wrap gap-2">
-        {account === null && link === null ? (
+        {account === null && link === null && !cancelling ? (
           <Button
             icon={SignInIcon}
-            loading={begin.isPending}
+            loading={starting}
             onClick={() => {
               access.reset()
-              begin.mutate()
+              begin()
             }}
           >
-            {begin.isPending ? t.account.plexImport.signingIn : text.signIn}
+            {starting ? t.account.plexImport.signingIn : text.signIn}
           </Button>
         ) : (
           <Button
             variant="ghost"
-            loading={cancel.isPending}
-            onClick={() =>
-              cancel.mutate(undefined, {
-                onSettled: () => {
-                  setAccount(null)
-                  access.reset()
-                  onAccess(null)
-                },
+            loading={cancelling}
+            onClick={() => {
+              if (access.isPending) access.reset()
+              cancel(() => {
+                setAccount(null)
+                access.reset()
+                onAccess(null)
               })
-            }
+            }}
           >
             {account === null ? t.account.plexImport.cancel : text.signOut}
           </Button>

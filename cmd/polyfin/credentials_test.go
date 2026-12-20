@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +18,7 @@ import (
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/ocr"
-	"github.com/moodiness/polyfin/internal/process"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // The credentials of the tests' environment: the key in base64, as
@@ -43,21 +42,52 @@ func setEnvironment(t *testing.T, variables map[string]string) []string {
 	return environ
 }
 
-// standIn is a program named name in a folder of its own, a shell script
-// that writes its environment to the file seen names, then output, and
-// exits with code.
-func standIn(t *testing.T, name, output string, code int) (program, seen string) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in programs are shell scripts")
+// Each stand-in runs this test executable in a private directory. Keep
+// its configuration outside the environment whose contents we check.
+func TestMain(m *testing.M) {
+	path := os.Args[0]
+	output, err := os.ReadFile(path + ".reply")
+	if os.IsNotExist(err) {
+		m.Run()
+		return
 	}
-	dir := t.TempDir()
-	program, seen = filepath.Join(dir, name), filepath.Join(dir, "environment")
-	script := "#!/bin/sh\nenv > '" + seen + "'\ncat <<'END'\n" + output + "\nEND\nexit " + strconv.Itoa(code) + "\n"
-	if err := process.WriteExecutable(program, strings.NewReader(script), 0o700); err != nil {
+	if err != nil {
+		panic(err)
+	}
+	write := func(name, text string) {
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			panic(err)
+		}
+	}
+	write(path+".env", strings.Join(os.Environ(), "\n"))
+	if strings.TrimSuffix(filepath.Base(path), ".exe") == "pg_dump" {
+		write(path+".args", strings.Join(os.Args[1:], "\n"))
+		for _, arg := range os.Args[1:] {
+			if file, ok := strings.CutPrefix(arg, "--file="); ok {
+				write(file, "PGDMP")
+			}
+		}
+	}
+	os.Stdout.Write(output[1:])
+	os.Exit(int(output[0]))
+}
+
+func programName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+
+// standIn records its environment, prints output and exits with code.
+func standIn(t *testing.T, name, output string, code byte) (program, seen string) {
+	t.Helper()
+	program = filepath.Join(t.TempDir(), programName(name))
+	testfs.Executable(t, program)
+	if err := os.WriteFile(program+".reply", append([]byte{code}, output+"\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return program, seen
+	return program, program + ".env"
 }
 
 // environmentOf is the environment the stand-in program wrote to seen,
@@ -99,7 +129,7 @@ func TestTheProgramsPolyfinRunsGetNoneOfItsCredentials(t *testing.T) {
 	// from the environment.
 	initdb, seenByInitdb := standIn(t, "initdb", "initdb: error: no cluster is made here", 1)
 	bin := filepath.Dir(initdb)
-	if err := os.WriteFile(filepath.Join(bin, "pg_ctl"), nil, 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, programName("pg_ctl")), nil, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	data := t.TempDir()
@@ -159,7 +189,10 @@ func TestTheProgramsPolyfinRunsGetNoneOfItsCredentials(t *testing.T) {
 				t.Errorf("%s is not given %s", program, name)
 			}
 		}
-		if !slices.ContainsFunc(environment, func(entry string) bool { return strings.HasPrefix(entry, "PATH=") }) {
+		if !slices.ContainsFunc(environment, func(entry string) bool {
+			name, _, ok := strings.Cut(entry, "=")
+			return ok && (name == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(name, "PATH"))
+		}) {
 			t.Errorf("%s is not given PATH", program)
 		}
 	}

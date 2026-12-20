@@ -16,6 +16,62 @@ type pick struct {
 
 func titleOf(p pick) Title { return p.title }
 
+func TestRankingCopiesAndReadsEachTitleAtMostOnce(t *testing.T) {
+	t.Parallel()
+	regular := Build([]Evidence{finished(now, "Drama"), finished(now, "Drama"), finished(now, "Comedy")}, now)
+	for _, profile := range []Profile{{}, regular} {
+		calls := 0
+		title := func(p pick) Title {
+			calls++
+			return p.title
+		}
+		if Pick(profile, nil, title) != nil || Order(profile, nil, title) != nil || Blend(profile, nil, title) == nil {
+			t.Fatal("empty results changed their nil representation")
+		}
+		items := slices.Clone(candidates)
+		got := Pick(profile, items, title)
+		want := 0
+		if profile.Confident() {
+			want = len(items)
+		}
+		if calls != want {
+			t.Fatalf("read %d titles, want %d", calls, want)
+		}
+		got[0].name = "changed"
+		if items[0].name != candidates[0].name {
+			t.Fatal("sorting shared the caller's slice")
+		}
+	}
+}
+
+func BenchmarkTopPicks(b *testing.B) {
+	items := make([]pick, 2000)
+	for i := range items {
+		p := candidates[i%len(candidates)]
+		p.title.Directors = []string{"Olive Abbott"}
+		p.title.Cast = []string{"Jules Meyer", "John Doe", "Agata Martin"}
+		p.title.Language, p.title.Year = "en", 1980+i%40
+		items[i] = p
+	}
+	regular := Build([]Evidence{
+		finished(now, "Drama"), finished(now, "Drama", "Thriller"), finished(now, "Thriller"),
+		disliked(now, "Horror"), disliked(now, "Horror"),
+	}, now)
+	for _, tc := range []struct {
+		name    string
+		profile Profile
+		want    int
+	}{{"new", Profile{}, len(items)}, {"regular", regular, 1600}} {
+		b.Run(tc.name, func(b *testing.B) {
+			for b.Loop() {
+				if got := Pick(tc.profile, items, titleOf); len(got) != tc.want {
+					b.Fatal(len(got))
+				}
+			}
+		})
+	}
+}
+
 func names(picks []pick) []string {
 	result := []string{}
 	for _, p := range picks {

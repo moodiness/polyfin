@@ -13,6 +13,61 @@ func group(match string, rules ...Rule) Rule {
 	return Rule{Field: FieldGroup, Match: match, Rules: rules}
 }
 
+func TestUpcomingAccountsForGroupNegation(t *testing.T) {
+	t.Parallel()
+	next := Rule{Field: FieldHomeRelease, Value: HomeUpcoming, Max: new(7.0)}
+	negated := group(MatchAll, next)
+	negated.Not = true
+	if group(MatchAll, negated).Upcoming() {
+		t.Error("excluding the next week must not reveal films held until their release")
+	}
+	next.Not = true
+	negated.Rules[0] = next
+	if !group(MatchAny, negated).Upcoming() {
+		t.Error("two negations restore the upcoming rule")
+	}
+}
+
+func TestKnownExclusionDecidesAnUnknownTitle(t *testing.T) {
+	t.Parallel()
+	needsDescription := group(MatchAll, Rule{Field: FieldLanguage, Value: "fr"})
+	excludeSeries := group(MatchAny, Rule{Field: FieldType, Value: "series"})
+	if got := Keeps(needsDescription, excludeSeries, Title{Series: true}); got != No {
+		t.Errorf("excluded series needs no description, got %v", got)
+	}
+	if got := Keeps(needsDescription, excludeSeries, Title{}); got != Unknown {
+		t.Errorf("movie still needs its description, got %v", got)
+	}
+}
+
+func BenchmarkSmartRules(b *testing.B) {
+	list := List{Rules: group(MatchAll,
+		group(MatchAny, Rule{Field: FieldGenre, Value: "Crime"}, Rule{Field: FieldGenre, Value: "Drama"}),
+		group(MatchAll, Rule{Field: FieldYear, Min: new(1980.0)}, Rule{Field: FieldRating, Min: new(6.5)}),
+		Rule{Field: FieldLanguage, Value: "fr"},
+		Rule{Field: FieldAdded, From: "2026-01-01", To: "2026-12-31"}),
+		Exclude: group(MatchAny, Rule{Field: FieldType, Value: "series"}, Rule{Field: FieldState, Value: StatePlayed})}
+	if err := list.Rules.Validate(); err != nil {
+		b.Fatal(err)
+	}
+	titles := make([]Title, 1000)
+	for i := range titles {
+		titles[i] = Title{Genres: []string{"Mystery", "Drama"}, Described: true, Year: 2000 + i%20, Rated: true, Rating: 8,
+			Languages: []string{"eng", "fre"}, Added: time.Date(2026, 1, 1+i%90, 0, 0, 0, 0, time.UTC), Series: i%5 == 0}
+	}
+	for b.Loop() {
+		count := 0
+		for i := range titles {
+			if list.Keeps(titles[i]) == Yes {
+				count++
+			}
+		}
+		if count != 800 {
+			b.Fatal(count)
+		}
+	}
+}
+
 // A rule on what a title's description gives is unknown, negated or not,
 // until the description is read; read, what it does not give the title
 // lacks, and a rule on it matches neither negated nor not. A group is

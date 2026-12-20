@@ -59,26 +59,29 @@ func (c Cached) Host() string {
 // ReadAt reads len(p) bytes at off from the blocks cached, failing with
 // ErrNotCached at the first that is not.
 func (c Cached) ReadAt(_ context.Context, p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, fs.ErrInvalid
+	}
 	s := c.s
 	n := 0
 	for n < len(p) {
 		position := off + int64(n)
-		size, known := s.knownSize()
-		if known && position >= size {
-			return n, io.EOF
-		}
 		block := position / blockSize
 		s.mu.Lock()
+		size := s.extentLocked()
 		has := s.has(block)
 		s.mu.Unlock()
+		if position >= maxSize || size >= 0 && position >= size {
+			return n, io.EOF
+		}
 		if !has {
 			return n, fmt.Errorf("%w: %d bytes at %d", ErrNotCached, len(p), off)
 		}
 		end := (block + 1) * blockSize
-		if known {
+		if size >= 0 {
 			end = min(end, size)
 		}
-		part := p[n:min(len(p), n+int(end-position))]
+		part := p[n:][:min(int64(len(p)-n), end-position)]
 		index := block / s.cache.chunkBlocks
 		read, err := readFileAt(s.chunkPath(index), part, position-index*s.cache.chunkBlocks*blockSize)
 		// A block evicted meanwhile may have left its chunk's file gone, or
@@ -101,8 +104,8 @@ func (c Cached) ReadAt(_ context.Context, p []byte, off int64) (int, error) {
 // range starting before the source or of a negative length is refused, as
 // Source refuses it.
 func (c Cached) Fetch(ctx context.Context, off int64, n int) ([]byte, error) {
-	if off < 0 || n < 0 {
-		return nil, fmt.Errorf("fetching %d bytes at %d: invalid range", n, off)
+	if err := checkRange(off, n); err != nil {
+		return nil, err
 	}
 	if size, known := c.KnownSize(); known {
 		n = int(max(0, min(int64(n), size-off)))

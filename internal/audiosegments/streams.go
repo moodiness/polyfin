@@ -101,16 +101,20 @@ func (s *Service) Listen(streams ...Stream) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	streams = slices.DeleteFunc(slices.Clone(streams), func(stream Stream) bool { return s.listening[stream.Version] })
-	if len(streams) == 0 {
+	// All senders hold mu, so a free slot stays available. Mark each
+	// version as it joins the batch to catch duplicates within it too.
+	if len(s.streams) == cap(s.streams) {
 		return
 	}
-	select {
-	case s.streams <- streams:
-		for _, stream := range streams {
+	var batch []Stream
+	for _, stream := range streams {
+		if !s.listening[stream.Version] && stream.Size > 0 && stream.Duration > 0 {
 			s.listening[stream.Version] = true
+			batch = append(batch, stream)
 		}
-	default:
+	}
+	if len(batch) > 0 {
+		s.streams <- batch
 	}
 }
 
@@ -380,6 +384,9 @@ func (s *Service) compareStream(ctx context.Context, stream Stream, l look) ([]a
 	}
 	batch := &pgx.Batch{}
 	for _, o := range others {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		m, ok := shared(own, o.print, l.shortest, l.longest)
 		a, b, inA, inB := stream.Version, o.version, m.a, m.b
 		if bytes.Compare(b[:], a[:]) < 0 {

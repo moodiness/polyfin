@@ -242,9 +242,14 @@ func (s *Service) Title(source Source, id int, special bool, number int, movie b
 		return Title{}, false
 	}
 	var entry IDs
-	found := s.IDs(source, strconv.Itoa(id))
-	if len(found) > 0 {
-		entry = found[0]
+	// A title needs just the first entry. Keep the numeric identifier
+	// and avoid building a list for each episode of the same show.
+	if l := s.ids.Load(); l != nil {
+		if i, ok := l.first[source][id]; ok {
+			entry = l.entries[i]
+		} else if many := l.many[source][id]; len(many) > 0 {
+			entry = l.entries[many[0]]
+		}
 	}
 	anidb := entry.AniDB
 	if source == AniDB {
@@ -287,25 +292,26 @@ func (s *Service) Title(source Source, id int, special bool, number int, movie b
 // "anidb:<id>"), or one of its episodes ("kitsu:<id>:<episode>"); episode
 // is 0 for the entry.
 func StremioID(id string) (source Source, entry, episode int, ok bool) {
-	parts := strings.Split(id, ":")
-	if len(parts) < 2 || len(parts) > 3 {
+	prefix, rest, found := strings.Cut(id, ":")
+	if !found {
 		return "", 0, 0, false
 	}
-	switch Source(parts[0]) {
+	switch Source(prefix) {
 	case Kitsu, MyAnimeList, AniDB:
 	default:
 		return "", 0, 0, false
 	}
-	entry, err := strconv.Atoi(parts[1])
+	key, part, hasEpisode := strings.Cut(rest, ":")
+	entry, err := strconv.Atoi(key)
 	if err != nil || entry <= 0 {
 		return "", 0, 0, false
 	}
-	if len(parts) == 3 {
-		if episode, err = strconv.Atoi(parts[2]); err != nil || episode <= 0 {
+	if hasEpisode {
+		if episode, err = strconv.Atoi(part); err != nil || episode <= 0 {
 			return "", 0, 0, false
 		}
 	}
-	return Source(parts[0]), entry, episode, true
+	return Source(prefix), entry, episode, true
 }
 
 // run reads the copies kept, then refreshes each list when due until the

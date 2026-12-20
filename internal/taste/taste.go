@@ -298,11 +298,15 @@ func (p Profile) Leanings(facet Facet, n int) (liked, disliked []Leaning) {
 func (p Profile) Score(t Title) float64 {
 	score := 0.0
 	for _, facet := range Facets {
+		values := p.Affinities[facet]
+		if len(values) == 0 {
+			continue
+		}
 		seen := map[string]bool{}
 		for _, value := range t.values(facet) {
 			if k := key(value); k != "" && !seen[k] {
 				seen[k] = true
-				score += p.contribution(facet, value)
+				score += facetWeights[facet] * squash(values[k].Weight)
 			}
 		}
 	}
@@ -329,8 +333,11 @@ type Match struct {
 // (see likes): its decade and language alone, or a genre of a single title
 // or of titles long ago, give no reason.
 func (p Profile) Match(t Title) (Match, bool) {
+	if !p.Confident() || p.Vetoed(t) {
+		return Match{}, false
+	}
 	score := p.Score(t)
-	if !p.Confident() || score <= 0 || p.Vetoed(t) {
+	if score <= 0 {
 		return Match{}, false
 	}
 	m := Match{Percent: minMatch + int(math.Round((maxMatch-minMatch)*score/(score+1)))}
@@ -349,17 +356,7 @@ func (p Profile) Match(t Title) (Match, bool) {
 // first, those of a vetoed genre last; items that score the same keep
 // their order. Below the confidence gate, only the vetoed move.
 func Order[T any](p Profile, items []T, title func(T) Title) []T {
-	scores := scored(p, items, title)
-	ordered := slices.Clone(items)
-	indexes := make([]int, len(items))
-	for i := range indexes {
-		indexes[i] = i
-	}
-	slices.SortStableFunc(indexes, func(a, b int) int { return compareScores(p, scores[a], scores[b]) })
-	for i, index := range indexes {
-		ordered[i] = items[index]
-	}
-	return ordered
+	return rank(p, items, title, false)
 }
 
 // Blend orders items, already ranked by another measure (similar titles
@@ -367,12 +364,18 @@ func Order[T any](p Profile, items []T, title func(T) Title) []T {
 // by the sum of the two ranks, the first rank breaking ties. Those of a
 // vetoed genre come last. Below the confidence gate, only the vetoed move.
 func Blend[T any](p Profile, items []T, title func(T) Title) []T {
+	if len(items) == 0 {
+		return []T{}
+	}
+	if !p.Confident() {
+		return Order(p, items, title)
+	}
 	scores := scored(p, items, title)
 	byTaste := make([]int, len(items))
 	for i := range byTaste {
 		byTaste[i] = i
 	}
-	slices.SortStableFunc(byTaste, func(a, b int) int { return compareScores(p, scores[a], scores[b]) })
+	slices.SortStableFunc(byTaste, func(a, b int) int { return compareScores(scores[a], scores[b]) })
 	tasteRank := make([]int, len(items))
 	for rank, index := range byTaste {
 		tasteRank[index] = rank
@@ -388,9 +391,6 @@ func Blend[T any](p Profile, items []T, title func(T) Title) []T {
 			}
 			return -1
 		}
-		if !p.Confident() {
-			return 0
-		}
 		return cmp.Compare(a+tasteRank[a], b+tasteRank[b])
 	})
 	ordered := make([]T, len(items))
@@ -404,8 +404,41 @@ func Blend[T any](p Profile, items []T, title func(T) Title) []T {
 // them: those of a vetoed genre are left out; below the confidence gate,
 // the others keep their order.
 func Pick[T any](p Profile, items []T, title func(T) Title) []T {
-	kept := slices.DeleteFunc(slices.Clone(items), func(item T) bool { return p.Vetoed(title(item)) })
-	return Order(p, kept, title)
+	return rank(p, items, title, true)
+}
+
+// rank extracts each title once, filtering picks by index before copying
+// the result. For a new user without vetoes the catalog already has the
+// right order, even when it contains thousands of titles.
+func rank[T any](p Profile, items []T, title func(T) Title, picksOnly bool) []T {
+	if len(items) == 0 {
+		return slices.Clone(items)
+	}
+	if !p.Confident() {
+		vetoes := false
+		for _, genre := range p.Affinities[FacetGenre] {
+			if genre.vetoes() {
+				vetoes = true
+				break
+			}
+		}
+		if !vetoes {
+			return slices.Clone(items)
+		}
+	}
+	scores := scored(p, items, title)
+	indexes := make([]int, 0, len(items))
+	for i := range scores {
+		if !picksOnly || !scores[i].vetoed {
+			indexes = append(indexes, i)
+		}
+	}
+	slices.SortStableFunc(indexes, func(a, b int) int { return compareScores(scores[a], scores[b]) })
+	ordered := make([]T, len(indexes))
+	for i, index := range indexes {
+		ordered[i] = items[index]
+	}
+	return ordered
 }
 
 // score is an item's score, and whether it is vetoed.
@@ -416,24 +449,24 @@ type score struct {
 
 func scored[T any](p Profile, items []T, title func(T) Title) []score {
 	scores := make([]score, len(items))
-	for i, item := range items {
-		t := title(item)
-		scores[i] = score{p.Score(t), p.Vetoed(t)}
+	confident := p.Confident()
+	for i := range items {
+		t := title(items[i])
+		scores[i].vetoed = p.Vetoed(t)
+		if confident {
+			scores[i].value = p.Score(t)
+		}
 	}
 	return scores
 }
 
-// compareScores orders the vetoed last and, above the confidence gate, the
-// higher scores first.
-func compareScores(p Profile, a, b score) int {
+// Below the confidence gate all scores are zero, so only vetoed items move.
+func compareScores(a, b score) int {
 	if a.vetoed != b.vetoed {
 		if a.vetoed {
 			return 1
 		}
 		return -1
-	}
-	if !p.Confident() {
-		return 0
 	}
 	return cmp.Compare(b.value, a.value)
 }

@@ -136,6 +136,45 @@ var (
 	channelY = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
+// A guide refresh checks many airings against the same recorded history.
+func BenchmarkSeriesHistory(b *testing.B) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	st := SeriesTimer{Programme: Programme{Name: "Daily"}, SeriesOptions: SeriesOptions{
+		RecordNewOnly: true, RecordAnyChannel: true, RecordAnyTime: true,
+	}}
+	for _, n := range []int{20, 2000} {
+		history := make([]Episode, n)
+		for i := range history {
+			history[i] = Episode{Season: 1, Episode: i + 1, Title: "Daily"}
+		}
+		airings := make([]library.Item, 200)
+		channel := &library.Item{Kind: library.KindChannel}
+		for i := range airings {
+			start := now.Add(time.Duration(i) * time.Hour)
+			episode := 1 + i%n
+			if i%2 == 1 {
+				episode += n
+			}
+			airings[i] = library.Item{Kind: library.KindProgram, Name: st.Name, Channel: channel, EpisodeTitle: "Daily",
+				StartDate: &start, EndDate: new(start.Add(time.Hour)), ParentIndexNumber: 1, IndexNumber: episode}
+		}
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			for b.Loop() {
+				index := indexEpisodes(history)
+				kept := 0
+				for i := range airings {
+					if matches(st, airings[i], index, now) {
+						kept++
+					}
+				}
+				if kept != len(airings)/2 {
+					b.Fatal(kept)
+				}
+			}
+		})
+	}
+}
+
 // A series timer records the programmes of its title, on its channel at
 // its time of day, or on any channel, or at any time, as Jellyfin's do.
 func TestSeriesTimersMatchProgrammesByTitle(t *testing.T) {
@@ -250,6 +289,9 @@ func TestSeriesTimersRecordNewEpisodesOnly(t *testing.T) {
 	for _, tc := range cases {
 		if got := Matches(st, tc.program, recorded, now); got != tc.want {
 			t.Errorf("%s: recorded %v", tc.name, got)
+		}
+		if got := matches(st, tc.program, indexEpisodes(recorded), now); got != tc.want {
+			t.Errorf("%s: indexed history %v", tc.name, got)
 		}
 	}
 	// Recording every episode, a series timer records repeats too.

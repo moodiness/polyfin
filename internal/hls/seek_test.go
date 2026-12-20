@@ -8,14 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // unindexedSource writes a 30-second file of 24 frames a second FFmpeg
@@ -145,15 +142,9 @@ func TestSeeksStartWithTheLookbackLearned(t *testing.T) {
 	ffmpeg, ffprobe := tools(t)
 	input, video, audio := unindexedSource(t, ffmpeg, ffprobe, "long.ts", "-c:v", "libx264", "-preset", "veryfast", "-bf", "3", "-g", "240",
 		"-keyint_min", "240", "-sc_threshold", "0", "-c:a", "aac")
-	// FFmpeg, through a script that writes down each command line.
-	if runtime.GOOS == "windows" {
-		t.Skip("the wrapper is a shell script")
-	}
-	dir := t.TempDir()
-	runs, wrapper := filepath.Join(dir, "runs"), filepath.Join(dir, "ffmpeg")
-	if err := process.WriteExecutable(wrapper, strings.NewReader("#!/bin/sh\necho \"$*\" >> '"+runs+"'\nexec '"+ffmpeg+"' \"$@\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	// Record the actual FFmpeg command lines for each seek.
+	wrapper := fixtureFFmpeg(t, "seek", ffmpeg)
+	runs := wrapper + ".runs"
 	m, err := NewManager(wrapper, t.TempDir(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

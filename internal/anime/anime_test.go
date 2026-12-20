@@ -2,6 +2,7 @@ package anime
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -194,6 +195,28 @@ func TestIdentifiersMapBetweenSources(t *testing.T) {
 	}
 }
 
+func TestARepeatedMovieIDStillNamesOneMovie(t *testing.T) {
+	t.Parallel()
+	ids, err := readIDs(strings.NewReader(`[{"type":"MOVIE","anidb_id":7,"themoviedb_id":{"movie":[42,"42"]}}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s Service
+	s.ids.Store(ids)
+	if title, ok := s.Title(AniDB, 7, false, 1, true); !ok || !title.Movie || title.TMDB != 42 {
+		t.Errorf("movie: %+v, %v", title, ok)
+	}
+}
+
+func TestTheWholeIdentifierListMustBeValid(t *testing.T) {
+	t.Parallel()
+	for _, tail := range []string{"[]", "null", "<html>", "]"} {
+		if _, err := readIDs(strings.NewReader(idsFixture + tail)); err == nil {
+			t.Errorf("a list followed by %q would replace the last good copy", tail)
+		}
+	}
+}
+
 func TestAniDBEpisodesMapToTVDB(t *testing.T) {
 	t.Parallel()
 	s := ready(t)
@@ -230,6 +253,78 @@ func TestAniDBEpisodesMapToTVDB(t *testing.T) {
 			t.Errorf("AniDB %d episode %d (special %v): %+v %v, want %+v %v", c.anidb, c.number, c.special, got, ok, c.want, c.ok)
 		}
 	}
+}
+
+func TestReverseLookupRespectsEpisodeOverrides(t *testing.T) {
+	t.Parallel()
+	episodes, err := readEpisodes(strings.NewReader(`<anime-list>
+		<anime anidbid="10" tvdbid="50" defaulttvdbseason="1">
+			<mapping-list>
+				<mapping anidbseason="1" tvdbseason="2" start="3" end="6" offset="-2"/>
+				<mapping anidbseason="1" tvdbseason="3">;1-0;2-9;4-0;5-8;7-7;8-7;</mapping>
+				<mapping anidbseason="1" tvdbseason="4">;2-1;</mapping>
+			</mapping-list>
+		</anime>
+		<anime anidbid="20" tvdbid="60" defaulttvdbseason="a">
+			<mapping-list><mapping anidbseason="1" tvdbseason="2">;10-0;</mapping></mapping-list>
+		</anime>
+	</anime-list>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ season, number, want int }{
+		{1, 1, 0}, {1, 2, 0}, {1, 3, 0}, {1, 9, 9},
+		{2, 1, 3}, {2, 2, 0}, {2, 3, 0}, {2, 4, 6},
+		{3, 8, 5}, {3, 9, 2}, {3, 7, 7}, {4, 1, 0},
+	} {
+		id, n, ok := episodes.entry(50, tc.season, tc.number, 0)
+		if n != tc.want || ok != (tc.want > 0) || ok && id != 10 {
+			t.Errorf("S%dE%d: got %d episode %d, %v, want episode %d", tc.season, tc.number, id, n, ok, tc.want)
+		}
+	}
+	if _, n, ok := episodes.entry(60, 1, 10, 10); ok {
+		t.Errorf("excluded absolute episode %d found", n)
+	}
+}
+
+func BenchmarkAnimeLookup(b *testing.B) {
+	var xml strings.Builder
+	xml.WriteString(`<anime-list><anime anidbid="100" tvdbid="5000"><mapping-list><mapping anidbseason="1" tvdbseason="2">`)
+	for i := 1; i <= 500; i++ {
+		fmt.Fprintf(&xml, ";%d-%d", i, i+10)
+	}
+	xml.WriteString(`;</mapping></mapping-list></anime></anime-list>`)
+	episodes, err := readEpisodes(strings.NewReader(xml.String()))
+	if err != nil {
+		b.Fatal(err)
+	}
+	ids, err := readIDs(strings.NewReader(idsFixture))
+	if err != nil {
+		b.Fatal(err)
+	}
+	var s Service
+	s.ids.Store(ids)
+	s.episodes.Store(episodes)
+	b.Run("episodes", func(b *testing.B) {
+		for b.Loop() {
+			for i := 1; i <= 500; i++ {
+				id, number, ok := s.Entry(5000, 2, i+10, 0)
+				if !ok || id != 100 || number != i {
+					b.Fatal(i)
+				}
+			}
+		}
+	})
+	b.Run("titles", func(b *testing.B) {
+		for b.Loop() {
+			for i := 1; i <= 500; i++ {
+				title, ok := s.Title(Kitsu, 200, false, i, false)
+				if !ok || title.Number != i+10 {
+					b.Fatal(i)
+				}
+			}
+		}
+	})
 }
 
 func TestTVDBEpisodesMapBackToAniDB(t *testing.T) {

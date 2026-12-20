@@ -35,6 +35,28 @@ func (e env) mappingsOf(key addons.LibraryKey, guides []addons.Guide) []string {
 	return result
 }
 
+func TestAutomapBreaksTiesByDistinctProgrammeTitles(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	key := e.tvCatalog(addons.Shared(), stremio.Meta{ID: "tv:sport", Type: "tv", Name: "Sport"})
+	now := time.Now().UTC().Truncate(time.Minute)
+	guide := newGuideServer(t, `<tv>
+		<channel id="a"><display-name>Sport</display-name></channel>
+		<channel id="b"><display-name>Sport</display-name></channel>
+		<channel id="c"><display-name>Sport</display-name></channel>`+
+		programme("a", now.Add(-time.Hour), now, "Preview")+
+		programme("a", now, now.Add(time.Hour), "Preview")+
+		programme("c", now.Add(-time.Hour), now, "News")+
+		programme("c", now, now.Add(time.Hour), "Match")+`</tv>`)
+	g, err := e.service.SetCatalogGuides(t.Context(), addons.Shared(), key, []addons.GuideAddress{{URL: guide.url}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.mappingsOf(key, g.Guides); !slices.Equal(got, []string{"Sport=1:c"}) {
+		t.Errorf("mapping with repeated and missing titles: %v", got)
+	}
+}
+
 // A catalog's channels map to its guides' channels by the identifier and
 // name rules, the first guide winning among equal candidates even over
 // one with more titles; manual mappings, "no guide" included, survive

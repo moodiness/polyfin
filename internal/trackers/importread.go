@@ -136,7 +136,7 @@ func (r *reader) refused(ctx context.Context) error {
 			return ErrUnreachable
 		}
 	}
-	r.s.refusedToken(ctx, r.key)
+	r.s.refusedToken(ctx, r.key, r.token)
 	return errTokenRefused
 }
 
@@ -170,7 +170,7 @@ func (r *reader) authorize(ctx context.Context) error {
 	}
 	conn, err := r.s.fresh(ctx, r.key, "")
 	if errors.Is(err, errTokenRefused) {
-		r.s.refusedToken(ctx, r.key)
+		r.s.refusedToken(ctx, r.key, conn.token)
 		return errTokenRefused
 	}
 	if err != nil {

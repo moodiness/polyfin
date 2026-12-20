@@ -563,7 +563,8 @@ func (h *Handler) updateUserData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var update userDataUpdate
-	if err := unmarshalBody(body, &update); err != nil {
+	if err := unmarshalBody(body, &update); err != nil ||
+		update.PlaybackPositionTicks != nil && !ticksFitDuration(*update.PlaybackPositionTicks) {
 		validationProblem(w, map[string][]string{"$": {"The JSON value could not be converted."}, "userDataDto": {"The userDataDto field is required."}})
 		return
 	}

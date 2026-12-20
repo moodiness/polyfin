@@ -77,6 +77,14 @@ func TestTorrentSubtitlesGoWithTheVideo(t *testing.T) {
 			{"Show.S01.1080p/Subs/Show.S01E02.1080p/3_French.Commentary.srt", SubtitleTags{Language: "French", Title: "Commentary"}},
 			{"Show.S01.1080p/Subs/Show.S01E02.Spanish.srt", SubtitleTags{Language: "Spanish"}},
 		}},
+		{"a pack with underscores", "Show/Show_S01E02_1080p.mkv", files(
+			"Show/Show_S01E01_1080p.mkv",
+			"Show/Show_S01E02_1080p.mkv",
+			"Show/Subs/Show_S01E01.fr.srt",
+			"Show/Subs/Show_S01E02.fr.srt",
+		), []want{
+			{"Show/Subs/Show_S01E02.fr.srt", SubtitleTags{Language: "fr"}},
+		}},
 		{"a longer name", "Movie/Movie.mkv", files(
 			"Movie/Movie.mkv",
 			"Movie/Movie.Extended.mkv",

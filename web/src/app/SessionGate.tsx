@@ -1,10 +1,9 @@
 import { ArrowLeftIcon } from '@phosphor-icons/react'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useLayoutEffect } from 'react'
+import { lazy, Suspense, useLayoutEffect } from 'react'
 import { Outlet, ScrollRestoration } from 'react-router'
 import { fetchSession, fetchStatus, queryKeys } from '@/api'
 import LoginRoute from '@/features/auth/LoginRoute'
-import SetupRoute from '@/features/auth/SetupRoute'
 import { ServerStatus } from '@/features/home/ServerStatus'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
@@ -14,6 +13,9 @@ import { InlineError, Spinner } from '@/ui'
 import { DeadEnd } from './DeadEnd'
 import { useSessionUser } from './session'
 import { AppShell, PublicShell } from './Shell'
+
+// An existing server never needs the setup form or its backup restore flow.
+const SetupRoute = lazy(() => import('@/features/auth/SetupRoute'))
 
 function Loading() {
   const { t } = useI18n()
@@ -68,7 +70,9 @@ export function SessionGate() {
   if (server.setupRequired) {
     return (
       <PublicShell>
-        <SetupRoute />
+        <Suspense fallback={<Loading />}>
+          <SetupRoute />
+        </Suspense>
       </PublicShell>
     )
   }

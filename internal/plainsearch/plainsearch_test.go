@@ -59,6 +59,8 @@ func TestParseUnderstandsPlainWords(t *testing.T) {
 		{"comedy drama movies of the 1990s", "type=movie genre=Comedy genre=Drama year=1990-1999"},
 		{"action movies of the '80s", "type=movie genre=Action|Action & Adventure year=1980-1989"},
 		{"movies under an hour", "type=movie runtime<=59"},
+		{"movies under 1.5 hours", "type=movie runtime<=89"},
+		{"movies under 1.5.2 hours", ""},
 		{"Kids", ""},
 		{"1907", ""},
 		{"Horror", ""},
@@ -74,6 +76,7 @@ func TestParseUnderstandsPlainWords(t *testing.T) {
 		{"films d’horreur des années quatre-vingt", "type=movie genre=Horror year=1980-1989"},
 		{"documentaires courts bien notés", "genre=Documentary runtime<=89 rating>=7.5"},
 		{"films de moins d’une heure", "type=movie runtime<=59"},
+		{"films de moins de 1,5 heure", "type=movie runtime<=89"},
 		{"Les Misérables", ""},
 		{"La Haine", ""},
 		// German.
@@ -116,6 +119,25 @@ func TestParseUnderstandsPlainWords(t *testing.T) {
 		if got != test.want {
 			t.Errorf("%q: %q, want %q", test.search, got, test.want)
 		}
+	}
+}
+
+func BenchmarkPlainSearch(b *testing.B) {
+	for _, tc := range []struct {
+		name, search string
+		ok           bool
+	}{
+		{"Title", "Les Misérables", false},
+		{"French", "comédies romantiques italiennes", true},
+		{"English", "80s sci-fi under 2 hours", true},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			for b.Loop() {
+				if _, ok := Parse(tc.search, libraryGenres); ok != tc.ok {
+					b.Fatal(tc.search)
+				}
+			}
+		})
 	}
 }
 

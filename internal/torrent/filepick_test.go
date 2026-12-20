@@ -29,6 +29,8 @@ func TestTheFileOfAnEpisodeInAPack(t *testing.T) {
 			Spec{File: -1, Season: 1, Episode: 2}, "Show/show.s1e2.mkv"},
 		{"1x02", pack("Show/Show - 1x01 - Pilot.mkv", "Show/Show - 1x02 - Second.mkv"),
 			Spec{File: -1, Season: 1, Episode: 2}, "Show/Show - 1x02 - Second.mkv"},
+		{"underscores", pack("Show/Show_S01E01.mkv", "Show/Show_S01E02_1080p.mkv", "Show/Show_S01E03.mkv"),
+			Spec{File: -1, Season: 1, Episode: 2}, "Show/Show_S01E02_1080p.mkv"},
 		{"two episodes in a file", pack("Show/Show.S01E01-E02.mkv", "Show/Show.S01E03.mkv"),
 			Spec{File: -1, Season: 1, Episode: 2}, "Show/Show.S01E01-E02.mkv"},
 		{"in a season's folder", pack("Show/Season 01/Episode 01.mkv", "Show/Season 01/Episode 02.mkv", "Show/Season 02/Episode 02.mkv"),

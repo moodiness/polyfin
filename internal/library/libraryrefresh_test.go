@@ -292,15 +292,21 @@ func TestCollectionLibraryRefreshesDescribeTheirKeptCollectionsAndTitles(t *test
 				{ID: "settwo", Type: "collection", Name: "Set settwo"},
 				{ID: "setthree", Type: "collection", Name: "Set setthree"},
 			},
-			"collection/picks": {{ID: "settwo", Type: "collection", Name: "Set settwo"}},
-			"movie/first":      first,
-			"movie/second":     second,
-			"movie/third":      {movie("tt6")},
+			"collection/picks": {
+				{ID: "setone", Type: "collection", Name: "Set setone"},
+				{ID: "settwo", Type: "collection", Name: "Set settwo"},
+			},
+			"movie/first":  first,
+			"movie/second": second,
+			"movie/third":  {movie("tt6")},
 		},
 		metas: metas,
 	}
 	p := newPacer(true)
 	e := newEnv(t)
+	// A clock tick can cover the old descriptions, both requests and
+	// the answers. Only answers after a request should count towards it.
+	e.service.SetClock(stillClock())
 	e.service.refreshes.wait = p.wait
 	e.install(addons.Shared(), addon)
 	e.chooseLibraries(libraryOf("collection", "sets", "", 0), libraryOf("collection", "picks", "", 0))
@@ -341,17 +347,18 @@ func TestCollectionLibraryRefreshesDescribeTheirKeptCollectionsAndTitles(t *test
 		t.Errorf("the refresh of Sets: %+v", state)
 	}
 	state = refreshEnded(t, e, picks)
-	if state.State != RefreshDone || state.Titles != 3 || state.Done != 3 || state.Failed != 0 {
+	if state.State != RefreshDone || state.Titles != 5 || state.Done != 5 || state.Failed != 0 {
 		t.Errorf("the refresh of Picks: %+v", state)
 	}
 	addon.mu.Lock()
 	asked := slices.Clone(addon.requests[from:])
 	addon.mu.Unlock()
-	want := []string{"meta/collection/setone", "meta/collection/settwo", "meta/movie/tt1", "meta/movie/tt2", "meta/movie/tt5"}
+	// Only setone had been described before Picks was queued.
+	want := []string{"meta/collection/setone", "meta/collection/settwo", "meta/movie/tt1", "meta/movie/tt2", "meta/movie/tt5", "meta/collection/setone"}
 	if !slices.Equal(asked, want) {
 		t.Errorf("asked %v, want %v", asked, want)
 	}
-	if waits := p.recorded(); len(waits) != 4 {
+	if waits := p.recorded(); len(waits) != 5 {
 		t.Errorf("waits between titles: %v", waits)
 	}
 	if item, err := e.service.Item(t.Context(), e.member, itemID(titleKey(KindMovie, "tt5"))); err != nil || item.Overview != "After." {

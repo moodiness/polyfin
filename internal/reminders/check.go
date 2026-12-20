@@ -3,6 +3,7 @@ package reminders
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +54,9 @@ func (s *Service) Check(ctx context.Context) {
 	}
 	kept := make(map[accounts.ID]bool, len(list))
 	for _, w := range list {
+		if ctx.Err() != nil {
+			return
+		}
 		kept[w.ID] = true
 		due := !w.Start.Add(-w.before).After(now)
 		if !due && now.Sub(s.looked[w.ID]) < lookEvery {
@@ -119,9 +123,16 @@ func (s *Service) follow(ctx context.Context, w watched, now time.Time) {
 		}
 		return
 	}
-	if program.ID != w.Program || !program.StartDate.Equal(w.Start) || !program.EndDate.Equal(w.End) {
-		_, err := s.db.Exec(ctx, `UPDATE programme_reminders SET program_id = $2, start_at = $3, end_at = $4 WHERE id = $1 AND handled_at IS NULL`,
-			w.ID, program.ID, *program.StartDate, *program.EndDate)
+	// A guide can also correct a programme without moving it. Keep the
+	// details used to list and send the reminder in step with the guide.
+	if program.ID != w.Program || !program.StartDate.Equal(w.Start) || !program.EndDate.Equal(w.End) ||
+		program.Channel.Name != w.ChannelName || strings.TrimSpace(program.Name) != w.Name ||
+		program.ParentalRating() != w.Rating || !slices.Equal(program.Genres, w.Genres) {
+		r := reminderOf(user.ID, program, w.Language)
+		r.ID, r.Series = w.ID, w.Series
+		tag, err := s.db.Exec(ctx, `UPDATE programme_reminders SET program_id = $2, start_at = $3, end_at = $4,
+			channel_name = $5, name = $6, genres = $7, rating = $8 WHERE id = $1 AND handled_at IS NULL`,
+			r.ID, r.Program, r.Start, r.End, r.ChannelName, r.Name, r.Genres, r.Rating)
 		if uniqueViolation(err) {
 			// Another reminder of the user's has the programme.
 			s.giveUp(ctx, w.Reminder, "another reminder has its programme")
@@ -131,10 +142,13 @@ func (s *Service) follow(ctx context.Context, w watched, now time.Time) {
 			s.logger.Warn("A programme reminder could not follow its programme", "error", err)
 			return
 		}
+		if tag.RowsAffected() == 0 {
+			return
+		}
 		if !program.StartDate.Equal(w.Start) {
 			s.logger.Info("A programme reminder follows its programme, moved", "reminder", w.ID.String(), "from", w.Start, "to", *program.StartDate)
 		}
-		w.Program, w.Start, w.End = program.ID, *program.StartDate, *program.EndDate
+		w.Reminder = r
 	}
 	if w.Start.Add(-w.before).After(now) {
 		return
@@ -208,7 +222,7 @@ func (s *Service) RefreshSeries(ctx context.Context) {
 		}
 		return
 	}
-	rows, err := s.db.Query(ctx, "SELECT user_id, "+seriesColumns+" FROM programme_series_reminders ORDER BY user_id, id")
+	rows, err := s.db.Query(ctx, "SELECT user_id, "+seriesColumns+" FROM programme_series_reminders ORDER BY user_id, channel_id, id")
 	if err != nil {
 		s.logger.Warn("The series reminders could not be read", "error", err)
 		return
@@ -226,37 +240,81 @@ func (s *Service) RefreshSeries(ctx context.Context) {
 		s.logger.Warn("The series reminders could not be read", "error", err)
 		return
 	}
-	for _, o := range list {
+	// Use a single view per user and channel, retaining only this channel's
+	// guide. Each account sees its own lineup and parental controls.
+	var user accounts.User
+	var known map[accounts.ID]bool
+	var airings []*library.Item
+	for i, o := range list {
 		if ctx.Err() != nil {
 			return
 		}
-		s.refreshSeries(ctx, o.user, o.SeriesReminder, now)
+		newUser := i == 0 || o.user != list[i-1].user
+		if newUser {
+			user, err = s.users.User(ctx, o.user)
+			if err != nil || user.Refused(now) {
+				user = accounts.User{}
+			}
+			if user.LiveTv {
+				known = s.scheduled(ctx, user.ID, now)
+			}
+		}
+		if !user.LiveTv {
+			continue
+		}
+		if newUser || o.Channel != list[i-1].Channel {
+			airings = s.airings(ctx, user, o.Channel, now, known)
+		}
+		s.refreshSeries(ctx, user, o.SeriesReminder, now, airings)
 	}
 }
 
-// refreshSeries makes reminders for the airings series reminds user of,
-// from now: the programmes of its title on its channel at its time of day,
-// within ten minutes, that the user may see. Airings that have a reminder,
-// waiting or handled, keep it.
-func (s *Service) refreshSeries(ctx context.Context, owner accounts.ID, series SeriesReminder, now time.Time) {
-	user, err := s.users.User(ctx, owner)
-	if err != nil || user.Refused(now) || !user.LiveTv {
-		return
+// scheduled includes dismissed airings. On a failed read, the insert's
+// conflict check still preserves existing reminders and concurrent changes.
+func (s *Service) scheduled(ctx context.Context, user accounts.ID, now time.Time) map[accounts.ID]bool {
+	rows, err := s.db.Query(ctx, `SELECT program_id FROM programme_reminders
+		WHERE user_id = $1 AND start_at > $2 AND start_at < $3`, user, now, now.Add(guideReach))
+	if err != nil {
+		return nil
 	}
-	programs, err := s.guide.Guide(ctx, user, library.GuideQuery{From: now, To: now.Add(guideReach), Channels: []accounts.ID{series.Channel}})
+	known := make(map[accounts.ID]bool)
+	var id accounts.ID
+	if _, err := pgx.ForEachRow(rows, []any{&id}, func() error {
+		known[id] = true
+		return nil
+	}); err != nil {
+		return nil
+	}
+	return known
+}
+
+func (s *Service) airings(ctx context.Context, user accounts.User, channel accounts.ID, now time.Time, known map[accounts.ID]bool) []*library.Item {
+	programs, err := s.guide.Guide(ctx, user, library.GuideQuery{From: now, To: now.Add(guideReach), Channels: []accounts.ID{channel}})
 	if err != nil {
 		if ctx.Err() == nil {
 			s.logger.Warn("The guide could not be read for a series reminder", "error", err)
 		}
-		return
+		return nil
 	}
+	var airings []*library.Item
+	for i := range programs {
+		if !known[programs[i].ID] {
+			airings = append(airings, &programs[i])
+		}
+	}
+	return airings
+}
+
+// refreshSeries matches a series by title and time of day, within ten
+// minutes, on the user's channel.
+func (s *Service) refreshSeries(ctx context.Context, user accounts.User, series SeriesReminder, now time.Time, airings []*library.Item) {
 	timer := seriesTimer(series)
 	made := 0
-	for _, program := range programs {
-		if !recordings.Matches(timer, program, nil, now) || !program.StartDate.After(now) || !s.allowed(user, program.ParentalRating(), program.Genres) {
+	for _, program := range airings {
+		if !recordings.Matches(timer, *program, nil, now) || !program.StartDate.After(now) || !s.allowed(user, program.ParentalRating(), program.Genres) {
 			continue
 		}
-		r := reminderOf(user.ID, program, series.Language)
+		r := reminderOf(user.ID, *program, series.Language)
 		r.Series = &series.ID
 		tag, err := s.db.Exec(ctx, `INSERT INTO programme_reminders (user_id, series_id, program_id, channel_id, channel_name, name, genres, rating,
 				start_at, end_at, language)

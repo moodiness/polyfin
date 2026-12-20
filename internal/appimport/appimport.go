@@ -348,6 +348,16 @@ func (s *Service) Hold(by accounts.ID, account Account) string {
 	_, _ = rand.Read(key[:])
 	h := &held{key: base64.RawURLEncoding.EncodeToString(key[:]), account: account}
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		if account.SignIn != nil {
+			s.signOut(*account.SignIn, account.App)
+		}
+		for _, p := range account.Profiles {
+			s.signOut(SignIn{Session: p.Session}, account.App)
+		}
+		return ""
+	}
 	defer s.mu.Unlock()
 	if previous := s.held[by]; previous != nil {
 		previous.timer.Stop()
@@ -402,13 +412,14 @@ func (s *Service) Unlock(ctx context.Context, by accounts.ID, key, profile, pin 
 		return Account{}, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	switch {
-	case s.held[by] != h:
+	if s.held[by] != h {
 		// Dropped, imported or replaced meanwhile.
-		s.release(&SignIn{Session: opened.Session}, h.account.App)
+		s.mu.Unlock()
+		s.signOut(SignIn{Session: opened.Session}, h.account.App)
 		return Account{}, ErrExpired
-	case !h.account.Profiles[i].Locked:
+	}
+	defer s.mu.Unlock()
+	if !h.account.Profiles[i].Locked {
 		// Opened by another request meanwhile.
 		s.release(&SignIn{Session: opened.Session}, h.account.App)
 		return h.account, nil

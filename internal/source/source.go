@@ -480,7 +480,7 @@ func (c *Cache) Open(id accounts.ID, location Location, renew Renewer) *Source {
 func (c *Cache) newSource(id accounts.ID) *Source {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Source{cache: c, id: id, dir: filepath.Join(c.dir, id.String()+".blocks"), ctx: ctx, cancel: cancel,
-		size: -1, wanted: map[int64]*want{}, wake: make(chan struct{}, 1), progress: make(chan struct{}),
+		size: -1, wanted: map[int64]*want{}, wake: make(chan struct{}, 1),
 		failed: make(chan struct{}), learned: make(chan struct{}), unsynced: map[int64]bool{}}
 	if c.received != nil && !c.closed {
 		s.received = c.received.Hold(id.String())
@@ -883,8 +883,8 @@ type Source struct {
 	// conns are the connections reading the source, or about to.
 	conns []*conn
 	// wake tells a lingering connection that a reader wants more;
-	// progress is closed, and replaced, when a block is stored or the
-	// source fails.
+	// progress wakes readers waiting for a block to be stored or the
+	// source to fail. It is nil until a reader waits.
 	wake     chan struct{}
 	progress chan struct{}
 	// rangeless marks a source that ignores ranges: it is read from its
@@ -892,12 +892,9 @@ type Source struct {
 	// range with it, which a whole file answered once does not make
 	// rangeless.
 	rangeless, ranged bool
-	// singleRanges marks a source that does not serve several ranges with
-	// one request: FetchRanges no longer asks it to.
-	singleRanges bool
-	// multiRanges marks a source that served several ranges with one
-	// request.
-	multiRanges bool
+	// ranges records the current host's support for several ranges in
+	// one request. A refusal stops further attempts.
+	ranges rangeSupport
 	// nextFetch is when Fetch and FetchRanges may send their next request.
 	nextFetch time.Time
 	// failure is why the source failed, at failedAt; failed is closed
@@ -967,7 +964,7 @@ func (s *Source) Urge() (done func()) {
 		stop = playing()
 		s.mu.Lock()
 		s.joined++
-		if s.failure != nil && (s.unplayed || errors.Is(s.failure, ErrStalled)) {
+		if !s.interrupted && s.failure != nil && (s.unplayed || errors.Is(s.failure, ErrStalled)) {
 			s.failure, s.failed, s.unplayed = nil, make(chan struct{}), false
 		}
 		s.mu.Unlock()
@@ -1249,12 +1246,16 @@ func (s *Source) firstRead(block int64, n int) int {
 // cached blocks included, when it is the newest one.
 func (s *Source) wait(ctx context.Context, r *Reader, block int64) error {
 	s.mu.Lock()
+	if r.closed {
+		s.mu.Unlock()
+		return fs.ErrClosed
+	}
 	if r.streaming {
 		s.moveWindow(r, block)
 	}
-	cooling := s.coolingLocked()
-	if s.has(block) {
-		if r.streaming && !cooling && s.missingAhead() {
+	err := s.waitErrorLocked(ctx)
+	if s.has(block) && err != errDiscarded && !s.interrupted {
+		if r.streaming && err == nil && s.missingAhead() {
 			s.kick()
 		}
 		s.mu.Unlock()
@@ -1264,14 +1265,9 @@ func (s *Source) wait(ctx context.Context, r *Reader, block int64) error {
 		s.mu.Unlock()
 		return io.EOF
 	}
-	if cooling {
-		err := s.failure
+	if err != nil {
 		s.mu.Unlock()
 		return err
-	}
-	if s.ctx.Err() != nil {
-		s.mu.Unlock()
-		return errDiscarded
 	}
 	w := s.wanted[block]
 	if w == nil {
@@ -1280,25 +1276,35 @@ func (s *Source) wait(ctx context.Context, r *Reader, block int64) error {
 	}
 	w.waiters++
 	r.waiting = block
+	closed := r.doneLocked()
 	s.kick()
 	s.mu.Unlock()
 	select {
 	case <-w.done:
-		s.mu.Lock()
-		r.waiting = -1
-		s.mu.Unlock()
-		return w.err
+		err = w.err
+	case <-closed:
+		err = fs.ErrClosed
 	case <-ctx.Done():
-		// The reader gave up: nobody else waiting, the block is no longer
-		// wanted.
-		s.mu.Lock()
-		r.waiting = -1
-		if w.waiters--; w.waiters == 0 && s.wanted[block] == w {
-			delete(s.wanted, block)
-		}
-		s.mu.Unlock()
-		return ctx.Err()
+		err = ctx.Err()
 	}
+	s.mu.Lock()
+	r.waiting = -1
+	if w.waiters--; w.waiters == 0 && s.wanted[block] == w {
+		delete(s.wanted, block)
+	}
+	s.mu.Unlock()
+	return err
+}
+
+// waitErrorLocked tells why a block cannot be fetched at present.
+func (s *Source) waitErrorLocked(ctx context.Context) error {
+	if s.ctx.Err() != nil {
+		return errDiscarded
+	}
+	if s.coolingLocked() {
+		return s.failure
+	}
+	return ctx.Err()
 }
 
 // coolingLocked reports whether a failure is reported to readers still;
@@ -1323,8 +1329,7 @@ func (s *Source) coolingLocked() bool {
 }
 
 func (s *Source) has(block int64) bool {
-	word := block / 64
-	return word < int64(len(s.present)) && s.present[word]&(1<<(block%64)) != 0
+	return hasBit(s.present, block)
 }
 
 // pastEnd reports whether block starts beyond the end of the source, or
@@ -1402,11 +1407,7 @@ func (s *Source) store(block int64, data []byte, last bool) error {
 	s.mu.Lock()
 	added := 0
 	if !s.has(block) {
-		word := block / 64
-		if grow := word + 1 - int64(len(s.present)); grow > 0 {
-			s.present = append(s.present, make([]uint64, grow)...)
-		}
-		s.present[word] |= 1 << (block % 64)
+		s.present = setBit(s.present, block)
 		if s.unread == nil {
 			s.unread = map[int64]int{}
 		}
@@ -1474,11 +1475,20 @@ func (s *Source) write(index, block int64, data []byte) error {
 	return err
 }
 
-// signal tells whoever waits for progress that there is some. The source's
-// lock is held.
+// progressLocked and signal share a channel among the current waiters.
+// The source's lock is held.
+func (s *Source) progressLocked() <-chan struct{} {
+	if s.progress == nil {
+		s.progress = make(chan struct{})
+	}
+	return s.progress
+}
+
 func (s *Source) signal() {
-	close(s.progress)
-	s.progress = make(chan struct{})
+	if s.progress != nil {
+		close(s.progress)
+		s.progress = nil
+	}
 }
 
 // end records that the source ends at size, learned from a connection
@@ -1626,7 +1636,7 @@ func (s *Source) toMirror(err error) bool {
 	s.left[s.origin.URL] = true
 	s.origin, s.renew, s.pinned = next.Location, next.Renew, nil
 	s.origin.Mirrors = nil
-	s.rangeless, s.ranged, s.singleRanges, s.multiRanges = false, false, false, false
+	s.rangeless, s.ranged, s.ranges = false, false, rangesUnknown
 	for _, c := range s.conns {
 		c.drop()
 	}
@@ -1659,7 +1669,7 @@ func (s *Source) Failed() <-chan struct{} {
 func (s *Source) Retry() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.failure != nil {
+	if !s.interrupted && s.failure != nil {
 		s.failure, s.failed = nil, make(chan struct{})
 	}
 }
@@ -1741,11 +1751,12 @@ func (s *Source) learnLocked(host string, status int, total int64, contentType s
 			s.adopt()
 		}
 	}
-	if total >= 0 {
+	if total >= 0 && s.size < 0 {
 		s.size = total
 		// Readers waiting past the end, as for the first bytes of an
 		// empty answer, wait for nothing that will come.
 		s.wakePastEnd()
+		s.signal()
 	}
 	if s.contentType == "" {
 		s.contentType = contentType

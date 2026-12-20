@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"slices"
@@ -74,28 +75,40 @@ func detect(ctx context.Context, ffmpeg, path string, length time.Duration) ([]s
 // the end ends at length. last is the last line of the log, which tells
 // a failure.
 func parse(log io.Reader, length time.Duration) (black, silent []span, last string) {
-	// What is left past a line too long is read to the end, so that
-	// FFmpeg never waits on its log.
-	defer io.Copy(io.Discard, log)
-	scanner := bufio.NewScanner(log)
+	// Drain even oversized diagnostics, but never interpret their tail as
+	// a separate event. FFmpeg must be able to keep writing to the pipe.
+	in := bufio.NewReaderSize(log, bufio.MaxScanTokenSize)
+	var diagnostic []byte
 	silenceStart := time.Duration(-1)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.TrimSpace(line) != "" {
-			last = strings.TrimSpace(line)
+	for {
+		line, more, err := in.ReadLine()
+		if err != nil {
+			break
 		}
+		if more {
+			for more {
+				_, more, _ = in.ReadLine()
+			}
+			continue
+		}
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		diagnostic = append(diagnostic[:0], line...)
 		switch {
-		case strings.Contains(line, "blackdetect"):
+		case bytes.Contains(line, []byte("blackdetect")):
 			start, okStart := value(line, "black_start:")
 			end, okEnd := value(line, "black_end:")
+			start, end = max(start, 0), min(end, length)
 			if okStart && okEnd && start < end {
 				black = append(black, span{start, end})
 			}
-		case strings.Contains(line, "silencedetect"):
+		case bytes.Contains(line, []byte("silencedetect")):
 			if start, ok := value(line, "silence_start:"); ok {
 				silenceStart = max(start, 0)
 			} else if end, ok := value(line, "silence_end:"); ok && silenceStart >= 0 {
-				if silenceStart < end {
+				if end = min(end, length); silenceStart < end {
 					silent = append(silent, span{silenceStart, end})
 				}
 				silenceStart = -1
@@ -105,24 +118,27 @@ func parse(log io.Reader, length time.Duration) (black, silent []span, last stri
 	if silenceStart >= 0 && silenceStart < length {
 		silent = append(silent, span{silenceStart, length})
 	}
-	return black, silent, last
+	return black, silent, string(diagnostic)
 }
 
-// value reads the time in seconds that follows key in line.
-func value(line, key string) (time.Duration, bool) {
-	_, after, found := strings.Cut(line, key)
-	if !found {
+// value reads the first field after key without splitting the rest of the line.
+func value(line []byte, key string) (time.Duration, bool) {
+	_, after, found := bytes.Cut(line, []byte(key))
+	if found {
+		for field := range bytes.FieldsSeq(after) {
+			return seconds(string(field))
+		}
+	}
+	return 0, false
+}
+
+// seconds rejects invalid or unrepresentable timestamps before conversion.
+func seconds(raw string) (time.Duration, bool) {
+	n, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(n) || math.Abs(n) >= float64(math.MaxInt64)/float64(time.Second) {
 		return 0, false
 	}
-	fields := strings.Fields(after)
-	if len(fields) == 0 {
-		return 0, false
-	}
-	seconds, err := strconv.ParseFloat(fields[0], 64)
-	if err != nil {
-		return 0, false
-	}
-	return time.Duration(seconds * float64(time.Second)), true
+	return time.Duration(n * float64(time.Second)), true
 }
 
 // overlaps returns the stretches both black and silent, by start.
@@ -153,37 +169,33 @@ func overlaps(black, silent []span) []span {
 // moment after it, those included, so that skipping it lands on the
 // programme.
 func breaks(moments []span) []span {
-	bounds := []span{{0, 0}}
+	var found []span
+	// The zero value of last is the start of the recording. Keep only the
+	// two bounds of the current run, merging flickers into its last one.
+	var first, last span
+	running := false
+	closeRun := func() {
+		if total := last.start - first.end; running && total >= shortestBreak && total <= longestBreak {
+			found = append(found, span{first.start, last.end})
+		}
+		running = false
+	}
 	for _, m := range moments {
-		if last := &bounds[len(bounds)-1]; m.start-last.end < joined {
+		gap := m.start - last.end
+		switch {
+		case gap < joined:
 			last.end = max(last.end, m.end)
 			continue
-		}
-		bounds = append(bounds, m)
-	}
-	var found []span
-	// run is the index of the moment the run of pieces starts after, -1
-	// outside a run.
-	run := -1
-	closeRun := func(last int) {
-		if run < 0 {
-			return
-		}
-		if total := bounds[last].start - bounds[run].end; total >= shortestBreak && total <= longestBreak {
-			found = append(found, span{bounds[run].start, bounds[last].end})
-		}
-		run = -1
-	}
-	for i := 1; i < len(bounds); i++ {
-		if piece := bounds[i].start - bounds[i-1].end; piece >= shortestPiece && piece <= longestPiece {
-			if run < 0 {
-				run = i - 1
+		case gap >= shortestPiece && gap <= longestPiece:
+			if !running {
+				first, running = last, true
 			}
-			continue
+		default:
+			closeRun()
 		}
-		closeRun(i - 1)
+		last = m
 	}
-	closeRun(len(bounds) - 1)
+	closeRun()
 	return found
 }
 
@@ -197,11 +209,11 @@ func duration(ctx context.Context, ffprobe, path string) (time.Duration, error) 
 	if err != nil {
 		return 0, fmt.Errorf("ffprobe: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	seconds, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
-	if err != nil || seconds <= 0 {
+	length, ok := seconds(strings.TrimSpace(string(out)))
+	if !ok || length <= 0 {
 		return 0, errors.New("ffprobe tells no duration")
 	}
-	return time.Duration(seconds * float64(time.Second)), nil
+	return length, nil
 }
 
 // exists reports whether a file is at path.

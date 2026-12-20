@@ -460,15 +460,23 @@ func (h *handler) collectionChoices(w http.ResponseWriter, r *http.Request) {
 			result.Titles = append(result.Titles, title)
 		}
 	}
+	held := make(map[accounts.ID]bool, len(c.Collections))
+	for _, child := range c.Collections {
+		held[child] = true
+	}
+	var refused map[accounts.ID]error
 	lower := strings.ToLower(term)
 	for _, other := range all {
 		if other.ID == id || term != "" && !strings.Contains(strings.ToLower(other.Name), lower) {
 			continue
 		}
 		choice := collectionChoiceJSON{ID: other.ID.String(), Name: other.Name, Entries: len(other.Entries),
-			Held: slices.Contains(c.Collections, other.ID)}
+			Held: held[other.ID]}
 		if !choice.Held {
-			switch err := collections.Refusal(all, id, other.ID); {
+			if refused == nil {
+				refused = collections.Refusals(all, id)
+			}
+			switch err := refused[other.ID]; {
 			case errors.Is(err, collections.ErrCycle):
 				choice.Refusal = new("holds")
 			case errors.Is(err, collections.ErrTooDeep):

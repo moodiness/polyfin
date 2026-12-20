@@ -898,42 +898,87 @@ func previewPart(by string) parts {
 	return livePart
 }
 
-// preview groups entries by group or by country, those whose name or key
-// holds q, in import order.
-func preview(entries []storedEntry, by, q string, excluded []string) []PreviewCategory {
-	var keys []string
-	categories := map[string]*PreviewCategory{}
-	country := countries(entries)
-	for i, e := range entries {
-		key, name := groupKey(e.Group), e.Group
-		if by == PreviewCountries {
-			key, name = countryKey(country[i]), country[i]
-		}
-		c := categories[key]
-		if c == nil {
-			c = &PreviewCategory{Key: key, Name: name, Excluded: slices.Contains(excluded, key)}
-			categories[key] = c
-			keys = append(keys, key)
-		}
-		c.Channels++
+// A preview needs counts in provider order, plus the same grouping of
+// series and countries as the import. It never needs stream details.
+type previewCounts struct {
+	by        string
+	names     []string
+	counts    map[string]int
+	total     int
+	countries groupCountries
+	series    seriesIndex
+}
+
+func newPreview(by string) *previewCounts {
+	return &previewCounts{by: by, counts: map[string]int{}, countries: groupCountries{}}
+}
+
+func (p *previewCounts) add(name string) {
+	if p.counts[name] == 0 {
+		p.names = append(p.names, name)
 	}
-	if by == PreviewCountries {
-		slices.SortStableFunc(keys, func(a, b string) int {
-			if (a == countryKey(otherCountry)) != (b == countryKey(otherCountry)) {
-				if a == countryKey(otherCountry) {
-					return 1
-				}
-				return -1
-			}
-			return strings.Compare(a, b)
-		})
+	p.counts[name]++
+	p.total++
+}
+
+func (p *previewCounts) entry(group, name, kind, series string) {
+	switch p.by {
+	case PreviewMovies:
+		if kind != KindMovie {
+			return
+		}
+	case PreviewSeries:
+		if kind != KindEpisode {
+			return
+		}
+		if _, _, _, first := p.series.identify(series); !first {
+			return
+		}
+	case PreviewCountries:
+		group = p.countries.country(group, name)
+	}
+	p.add(group)
+}
+
+func (p *previewCounts) list(d downloaded) {
+	var titles []Title
+	switch p.by {
+	case PreviewMovies:
+		titles = d.movies
+	case PreviewSeries:
+		titles = d.series
+	}
+	if titles != nil {
+		for i := range titles {
+			p.add(titles[i].Category)
+		}
+		return
+	}
+	for i := range d.entries {
+		e := &d.entries[i]
+		p.entry(e.Group, e.Name, e.Kind, e.Series)
+	}
+}
+
+func (p *previewCounts) categories(q string, excluded []string) []PreviewCategory {
+	prefix := p.by + ":"
+	switch p.by {
+	case PreviewGroups:
+		prefix = "g:"
+	case PreviewCountries:
+		prefix = "c:"
+		slices.SortFunc(p.names, compareCountries)
+	}
+	hidden := make(map[string]bool, len(excluded))
+	for _, key := range excluded {
+		hidden[key] = true
 	}
 	needle := Fold(strings.TrimSpace(q))
-	result := []PreviewCategory{}
-	for _, key := range keys {
-		c := categories[key]
-		if needle == "" || strings.Contains(Fold(c.Name), needle) || strings.Contains(Fold(c.Key), needle) {
-			result = append(result, *c)
+	result := make([]PreviewCategory, 0, len(p.names))
+	for _, name := range p.names {
+		key := prefix + name
+		if needle == "" || strings.Contains(Fold(name), needle) || strings.Contains(Fold(key), needle) {
+			result = append(result, PreviewCategory{Key: key, Name: name, Channels: p.counts[name], Excluded: hidden[key]})
 		}
 	}
 	return result
@@ -955,59 +1000,70 @@ func (s *Service) Preview(ctx context.Context, scope addons.Scope, source accoun
 	if err != nil {
 		return 0, nil, err
 	}
+	p := newPreview(by)
 	if by == PreviewMovies || by == PreviewSeries {
-		titles, err := s.previewedTitles(ctx, source, by, options)
-		if err != nil {
+		if err := s.previewTitles(ctx, source, options, p); err != nil {
 			return 0, nil, err
 		}
-		return len(titles), previewTitles(titles, by, q, options.VODExcluded), nil
+		return p.total, p.categories(q, options.VODExcluded), nil
 	}
 	entries, err := loadEntries(ctx, s.db, source)
 	if err != nil {
 		return 0, nil, err
 	}
-	entries = lineupEntries(entries, options)
-	return len(entries), preview(entries, by, q, options.Excluded), nil
+	for _, e := range lineupEntries(entries, options) {
+		p.entry(e.Group, e.Name, e.Kind, "")
+	}
+	return p.total, p.categories(q, options.Excluded), nil
 }
 
-// previewedTitles are a source's titles of a type, for a preview.
-func (s *Service) previewedTitles(ctx context.Context, source accounts.ID, typ string, o Options) ([]Title, error) {
+// previewTitles counts titles in order, reading only the fields needed
+// for grouping. M3U series count once, in the first episode's category.
+func (s *Service) previewTitles(ctx context.Context, source accounts.ID, o Options, p *previewCounts) error {
 	var kind, address, agent string
 	var confined bool
 	var network addons.Network
 	if err := s.db.QueryRow(ctx, `SELECT a.kind, a.manifest_url, `+addons.MemberSQL("a")+`, coalesce(a.network, ''), i.user_agent
 		FROM addons a JOIN iptv_sources i ON i.addon_id = a.id WHERE a.id = $1`, source).
 		Scan(&kind, &address, &confined, &network, &agent); err != nil {
-		return nil, err
+		return err
 	}
-	address = s.addons.OpenAddress(address)
-	on := typ == typeMovie && o.Movies || typ == typeSeries && o.Series
-	switch {
-	case kind != addons.KindXtream:
+	var category string
+	if kind != addons.KindXtream {
 		entryKind := KindMovie
-		if typ == typeSeries {
+		if p.by == PreviewSeries {
 			entryKind = KindEpisode
 		}
-		entries, err := loadVODEntries(ctx, s.db, source, entryKind)
+		rows, err := s.db.Query(ctx, "SELECT group_title, series_name FROM iptv_entries WHERE addon_id = $1 AND kind = $2 ORDER BY position", source, entryKind)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if typ == typeMovie {
-			return m3uMovies(entries), nil
-		}
-		titles, _ := m3uSeries(entries)
-		return titles, nil
-	case on:
-		return storedTitles(ctx, s.db, source, typ)
-	default:
-		account := accountOf(kind, address)
-		account.UserAgent = agent
-		list, err := s.fetchCached(ctx, account, confined, network, previewPart(typ), true)
-		if err != nil {
-			return nil, err
-		}
-		return titlesOf(list, typ), nil
+		var series string
+		_, err = pgx.ForEachRow(rows, []any{&category, &series}, func() error {
+			p.entry(category, "", entryKind, series)
+			return nil
+		})
+		return err
 	}
+	if p.by == PreviewMovies && o.Movies || p.by == PreviewSeries && o.Series {
+		rows, err := s.db.Query(ctx, "SELECT category FROM iptv_titles WHERE addon_id = $1 AND type = $2 ORDER BY position", source, p.by)
+		if err != nil {
+			return err
+		}
+		_, err = pgx.ForEachRow(rows, []any{&category}, func() error {
+			p.add(category)
+			return nil
+		})
+		return err
+	}
+	account := accountOf(kind, s.addons.OpenAddress(address))
+	account.UserAgent = agent
+	list, err := s.fetchCached(ctx, account, confined, network, previewPart(p.by), true)
+	if err != nil {
+		return err
+	}
+	p.list(list)
+	return nil
 }
 
 // PreviewAccount downloads an account's list and groups it by group or by
@@ -1032,13 +1088,7 @@ func (s *Service) PreviewAccount(ctx context.Context, account Account, by, q str
 	if err != nil {
 		return 0, nil, err
 	}
-	if by == PreviewMovies || by == PreviewSeries {
-		titles := titlesOf(list, by)
-		return len(titles), previewTitles(titles, by, q, nil), nil
-	}
-	entries := make([]storedEntry, len(list.entries))
-	for i, e := range list.entries {
-		entries[i] = storedEntry{Name: e.Name, Group: e.Group}
-	}
-	return len(entries), preview(entries, by, q, nil), nil
+	p := newPreview(by)
+	p.list(list)
+	return p.total, p.categories(q, nil), nil
 }

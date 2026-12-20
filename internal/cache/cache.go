@@ -165,6 +165,15 @@ func MemorySize[V any](value V) int {
 // caches keep, and what ends the reading of one that leads to itself.
 const maxDepth = 64
 
+// inlineOnly reports whether the elements are numbers or arrays of them.
+// Their storage is already counted, even for nested arrays such as IDs.
+func inlineOnly(t reflect.Type) bool {
+	for t.Kind() == reflect.Array {
+		t = t.Elem()
+	}
+	return t.Kind() <= reflect.Complex128
+}
+
 // beyond is the memory v leads to beyond its own size, depth deep in the
 // value measured.
 func beyond(v reflect.Value, depth int) int {
@@ -175,17 +184,14 @@ func beyond(v reflect.Value, depth int) int {
 	switch v.Kind() {
 	case reflect.String:
 		return v.Len()
-	case reflect.Slice:
+	case reflect.Slice, reflect.Array:
 		element := v.Type().Elem()
-		n = v.Cap() * int(element.Size())
-		if element.Kind() <= reflect.Complex128 {
-			// Numbers lead nowhere.
+		if v.Kind() == reflect.Slice {
+			n = v.Cap() * int(element.Size())
+		}
+		if v.Len() == 0 || inlineOnly(element) {
 			return n
 		}
-		for i := range v.Len() {
-			n += beyond(v.Index(i), depth+1)
-		}
-	case reflect.Array:
 		for i := range v.Len() {
 			n += beyond(v.Index(i), depth+1)
 		}
@@ -199,9 +205,22 @@ func beyond(v reflect.Value, depth int) int {
 			n = int(target.Type().Size()) + beyond(target, depth+1)
 		}
 	case reflect.Map:
+		if v.Len() == 0 {
+			return 0
+		}
+		key, value := v.Type().Key(), v.Type().Elem()
+		n = v.Len() * int(key.Size()+value.Size())
+		keys, values := !inlineOnly(key), !inlineOnly(value)
+		if !keys && !values {
+			return n
+		}
 		for entry := v.MapRange(); entry.Next(); {
-			key, value := entry.Key(), entry.Value()
-			n += int(key.Type().Size()+value.Type().Size()) + beyond(key, depth+1) + beyond(value, depth+1)
+			if keys {
+				n += beyond(entry.Key(), depth+1)
+			}
+			if values {
+				n += beyond(entry.Value(), depth+1)
+			}
 		}
 	}
 	return n
@@ -289,7 +308,7 @@ func (c *Cache[K, V]) roomFor(key K, size int) bool {
 	if _, kept := c.entries[key]; kept {
 		return false
 	}
-	return len(c.entries) < c.capacity && (c.size == nil || c.bytes+size <= c.maxBytes)
+	return len(c.entries) < c.capacity && size >= 0 && size <= c.maxBytes-c.bytes
 }
 
 // sizeOf is the size of value, 0 for a cache without a size.
@@ -307,7 +326,7 @@ func (c *Cache[K, V]) put(key K, value V, size int) bool {
 	now := c.now()
 	c.dropExpired(now)
 	e, ok := c.entries[key]
-	if size > c.maxBytes {
+	if c.capacity <= 0 || size < 0 || size > c.maxBytes {
 		if ok {
 			c.remove(e)
 		}
@@ -322,12 +341,13 @@ func (c *Cache[K, V]) put(key K, value V, size int) bool {
 		e = &entry[K, V]{key: key, value: value, stored: now, size: size}
 		c.entries[key] = e
 	}
+	// Make room before adding the new size so the sum cannot overflow.
+	for len(c.entries) > c.capacity || c.bytes > c.maxBytes-size {
+		c.remove(c.root.links[byUse].prev)
+	}
 	c.bytes += size
 	c.link(e, byUse)
 	c.link(e, byAge)
-	for len(c.entries) > 0 && (len(c.entries) > c.capacity || c.bytes > c.maxBytes) {
-		c.remove(c.root.links[byUse].prev)
-	}
 	return true
 }
 

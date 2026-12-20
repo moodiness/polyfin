@@ -37,6 +37,36 @@ func TestWebVTTBecomesSubRip(t *testing.T) {
 	}
 }
 
+func TestSubtitleClockLimits(t *testing.T) {
+	t.Parallel()
+	last := time.Duration(1<<63 - 1).Truncate(time.Millisecond)
+	if got, ok := parseTimestamp("2562047:47:16,854"); !ok || got != last {
+		t.Fatalf("last millisecond: %v, %v", got, ok)
+	}
+	for _, clock := range []string{"2562047:47:16.855", "2562047:47:17", "8290597:6:48", "999999999999999999:00:00"} {
+		if got, ok := parseTimestamp(clock); ok {
+			t.Errorf("%s overflowed to %v", clock, got)
+		}
+	}
+	if got := string(appendTime(nil, last, '.')); got != "2562047:47:16.854" {
+		t.Errorf("WebVTT: %q", got)
+	}
+	if got := string(appendTime(nil, last, assClock)); got != "2562047:47:16.85" {
+		t.Errorf("ASS: %q", got)
+	}
+}
+
+func TestScanCallbacksCanKeepTheirLines(t *testing.T) {
+	t.Parallel()
+	var got []Cue
+	err := Scan(strings.NewReader("00:00 --> 00:01\nFirst\n  \nline\n\n00:01 --> 00:02\nSecond"), func(c Cue) {
+		got = append(got, c)
+	})
+	if err != nil || len(got) != 2 || !slices.Equal(got[0].Lines, []string{"First", "line"}) || !slices.Equal(got[1].Lines, []string{"Second"}) {
+		t.Fatalf("streamed cues: %v, %v", got, err)
+	}
+}
+
 func TestWindows1252IsDecoded(t *testing.T) {
 	t.Parallel()
 	srt := []byte("1\n00:00:01,000 --> 00:00:02,000\nD\xe9j\xe0 vu \x85 \x93cool\x94\n")

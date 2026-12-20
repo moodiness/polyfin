@@ -695,8 +695,8 @@ func metaNumber(meta *stremio.Meta) string {
 // keepShown keeps the channels a source shows; s.mu is held.
 func (s *Service) keepShown(source accounts.ID, metas []stremio.Meta) {
 	at := make(map[string]int, len(metas))
-	for i, meta := range metas {
-		at[meta.ID] = i
+	for i := range metas {
+		at[metas[i].ID] = i
 	}
 	s.shown[source], s.shownAt[source] = metas, at
 }

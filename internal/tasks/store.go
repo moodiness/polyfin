@@ -81,10 +81,13 @@ func (s *DBStore) LoadRuns(ctx context.Context) (map[string]Result, error) {
 	return result, rows.Err()
 }
 
-// SaveRun keeps result as the last run of the task of key.
+// SaveRun keeps the latest run. A slow write can arrive after the next
+// run has already finished and saved its result.
 func (s *DBStore) SaveRun(ctx context.Context, key string, result Result) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO task_runs (task_key, started_at, ended_at, status, error) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (task_key) DO UPDATE SET started_at = excluded.started_at, ended_at = excluded.ended_at,
-			status = excluded.status, error = excluded.error`, key, result.Start, result.End, string(result.Status), result.Error)
+			status = excluded.status, error = excluded.error
+		WHERE (task_runs.started_at, task_runs.ended_at) <= (excluded.started_at, excluded.ended_at)`,
+		key, result.Start, result.End, string(result.Status), result.Error)
 	return err
 }

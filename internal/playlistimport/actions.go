@@ -406,6 +406,10 @@ func (s *Service) sync(ctx context.Context, id accounts.ID, now time.Time, byHan
 	if imp.State != StateSaved || imp.Playlist == nil || imp.Source == SourceFile {
 		return nil
 	}
+	// The user may have stopped following while this sync waited its turn.
+	if !byHand && imp.Follow == FollowNone {
+		return nil
+	}
 	owner, err := s.accounts.User(ctx, imp.User)
 	if err != nil {
 		return err
@@ -441,9 +445,11 @@ func (s *Service) sync(ctx context.Context, id accounts.ID, now time.Time, byHan
 		byKey[r.Entry.Key] = r
 	}
 	rows := make([]Row, len(listing.Entries))
+	changed := len(old) != len(rows)
 	var rematch []int
 	for i, e := range listing.Entries {
 		r, known := byKey[e.Key]
+		changed = changed || !known || r.Position != i || r.Entry != e
 		r.Position, r.Entry = i, e
 		rows[i] = r
 		// New entries, and those no song matched yet, are matched: a song
@@ -484,6 +490,7 @@ func (s *Service) sync(ctx context.Context, id accounts.ID, now time.Time, byHan
 			// An entry the user removed from the playlist stays out.
 			if r.PlaylistEntry != nil && !held[*r.PlaylistEntry] {
 				r.PlaylistEntry, r.Choice = nil, ChoiceLeftOut
+				changed = true
 			}
 			if r.PlaylistEntry == nil && r.Included() {
 				add, adding = append(add, *r.Item), append(adding, i)
@@ -502,11 +509,13 @@ func (s *Service) sync(ctx context.Context, id accounts.ID, now time.Time, byHan
 				unmatched++
 			}
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM playlist_import_entries WHERE import_id = $1", id); err != nil {
-			return err
-		}
-		if err := insertRows(ctx, tx, id, rows); err != nil {
-			return err
+		if changed || len(rematch) > 0 || len(added) > 0 {
+			if _, err := tx.Exec(ctx, "DELETE FROM playlist_import_entries WHERE import_id = $1", id); err != nil {
+				return err
+			}
+			if err := insertRows(ctx, tx, id, rows); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(ctx, `UPDATE playlist_imports SET synced_at = $2, sync_added = $3, sync_removed = $4, sync_unmatched = $5,
 			sync_problem = '', next_sync_at = `+nextSyncAt+`, total = $6, done = $6 WHERE id = $1`,

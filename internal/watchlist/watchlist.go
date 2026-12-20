@@ -342,16 +342,7 @@ func leave(ctx context.Context, tx pgx.Tx, user, playlist accounts.ID, rows pgx.
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
-	return compact(ctx, tx, playlist)
-}
-
-// compact numbers the entries of playlist from 0 again, in order, once
-// some left.
-func compact(ctx context.Context, tx pgx.Tx, playlist accounts.ID) error {
-	_, err := tx.Exec(ctx, `UPDATE playlist_entries e SET position = o.position
-		FROM (SELECT id, row_number() OVER (ORDER BY position) - 1 AS position FROM playlist_entries WHERE playlist_id = $1) o
-		WHERE e.id = o.id AND e.position <> o.position`, playlist)
-	return err
+	return playlists.CompactEntries(ctx, tx, playlist)
 }
 
 // entry is an entry about to go in a watchlist: its item, the title of
@@ -413,15 +404,6 @@ func insertAt(ctx context.Context, tx pgx.Tx, playlist accounts.ID, entries []en
 	return len(items), err
 }
 
-// own puts titles on user's own list, from now, those it holds keeping
-// their date.
-func own(ctx context.Context, tx pgx.Tx, user accounts.ID, titles []accounts.ID) error {
-	_, err := tx.Exec(ctx, `INSERT INTO watchlist (user_id, item_id, list, added_at)
-		SELECT $1, c.item_id, $2, now() FROM unnest($3::uuid[]) AS c (item_id)
-		ON CONFLICT (user_id, item_id, list) DO NOTHING`, user, Own, titles)
-	return err
-}
-
 // Expand makes the entries of the titles of user's watchlist that wait for
 // them, the latest title first, at the top of the playlist, a series'
 // episodes in order (see Entries), but the items the playlist holds. A
@@ -437,31 +419,36 @@ func (s *Store) Expand(ctx context.Context, user accounts.ID, later bool) (int, 
 	if later {
 		condition = retried("$2")
 	}
-	rows, err := s.db.Query(ctx, "SELECT item_id FROM watchlist_pending WHERE user_id = $1 AND "+condition+" ORDER BY added_at DESC, item_id",
+	// A title can be removed and re-added even at the same clock time
+	// while we ask the library. Only consume the row we actually read.
+	rows, err := s.db.Query(ctx, "SELECT item_id, xmin::text::bigint FROM watchlist_pending WHERE user_id = $1 AND "+condition+" ORDER BY added_at DESC, item_id",
 		user, s.now())
 	if err != nil {
 		return 0, err
 	}
-	waiting, err := pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
-	if err != nil || len(waiting) == 0 {
+	var titles []accounts.ID
+	var versions []int64
+	var title accounts.ID
+	var version int64
+	_, err = pgx.ForEachRow(rows, []any{&title, &version}, func() error {
+		titles = append(titles, title)
+		versions = append(versions, version)
+		return nil
+	})
+	if err != nil || len(titles) == 0 {
 		return 0, err
 	}
-	made := make(map[accounts.ID]Made, len(waiting))
-	var known, unknown []accounts.ID
-	for _, title := range waiting {
+	made := make([]Made, len(titles))
+	known := make([]bool, len(titles))
+	for i, title := range titles {
 		m, err := s.entries(ctx, user, title)
 		if err != nil {
 			if ctx.Err() != nil {
 				return 0, ctx.Err()
 			}
-			m = Made{}
+			continue
 		}
-		if m.Known {
-			made[title] = m
-			known = append(known, title)
-		} else {
-			unknown = append(unknown, title)
-		}
+		made[i], known[i] = m, m.Known
 	}
 	var done int
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -469,26 +456,27 @@ func (s *Store) Expand(ctx context.Context, user accounts.ID, later bool) (int, 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE watchlist_pending SET tried_at = $3 WHERE user_id = $1 AND item_id = ANY($2)", user, unknown, s.now()); err != nil {
-			return err
-		}
-		if len(known) == 0 {
-			return nil
-		}
-		// Only what still waits: a list may have dropped a title meanwhile.
-		rows, _ := tx.Query(ctx, "DELETE FROM watchlist_pending WHERE user_id = $1 AND item_id = ANY($2) RETURNING item_id", user, known)
-		still, err := pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
+		// Record retries and take ready rows together. The original order
+		// matters, even when some requests have since been replaced.
+		rows, _ := tx.Query(ctx, `WITH looked AS (
+			SELECT * FROM unnest($2::uuid[], $3::bigint[], $4::boolean[]) WITH ORDINALITY AS l(id, version, known, n)
+		), retried AS (
+			UPDATE watchlist_pending p SET tried_at = $5 FROM looked l
+			WHERE NOT l.known AND p.user_id = $1 AND p.item_id = l.id AND p.xmin::text::bigint = l.version
+		), finished AS (
+			DELETE FROM watchlist_pending p USING looked l
+			WHERE l.known AND p.user_id = $1 AND p.item_id = l.id AND p.xmin::text::bigint = l.version
+			RETURNING l.n
+		) SELECT n - 1 FROM finished ORDER BY n`, user, titles, versions, known, s.now())
+		ready, err := pgx.CollectRows(rows, pgx.RowTo[int])
 		if err != nil {
 			return err
 		}
-		done = len(still)
+		done = len(ready)
 		var entries []entry
-		for _, title := range known {
-			if !slices.Contains(still, title) {
-				continue
-			}
-			for _, item := range made[title].Items {
-				entries = append(entries, entry{item: item, title: title, series: made[title].Series})
+		for _, i := range ready {
+			for _, item := range made[i].Items {
+				entries = append(entries, entry{item: item, title: titles[i], series: made[i].Series})
 			}
 		}
 		if len(entries) == 0 {
@@ -539,6 +527,44 @@ type Group struct {
 	Items         []accounts.ID
 }
 
+func groupEntries(groups []Group) (titles, waiting []accounts.ID, entries []entry) {
+	titles = make([]accounts.ID, 0, len(groups))
+	waiting = []accounts.ID{}
+	for _, g := range groups {
+		titles = append(titles, g.Title)
+		if len(g.Items) == 0 {
+			waiting = append(waiting, g.Title)
+		}
+		for _, item := range g.Items {
+			entries = append(entries, entry{item: item, title: g.Title, series: g.Series})
+		}
+	}
+	return titles, waiting, entries
+}
+
+// saveGroups remembers the user's own titles. A series added before its
+// first airing waits for its episodes on both a replacement and an addition.
+func (s *Store) saveGroups(ctx context.Context, tx pgx.Tx, user accounts.ID, titles, waiting []accounts.ID) error {
+	if len(titles) == 0 {
+		return nil
+	}
+	// Once the episodes have been given explicitly, a pending lookup
+	// must not bring back removed episodes or add those that air later.
+	_, err := tx.Exec(ctx, `WITH added AS (
+			INSERT INTO watchlist (user_id, item_id, list, added_at)
+			SELECT $1, c.item_id, $2, now() FROM unnest($3::uuid[]) AS c (item_id)
+			ON CONFLICT (user_id, item_id, list) DO NOTHING
+		) DELETE FROM watchlist_pending
+		WHERE user_id = $1 AND item_id = ANY($3) AND item_id <> ALL($4)`, user, Own, titles, waiting)
+	if err != nil || len(waiting) == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO watchlist_pending (user_id, item_id, added_at, since)
+		SELECT $1, c.item_id, now(), $3 FROM unnest($2::uuid[]) AS c (item_id)
+		ON CONFLICT (user_id, item_id) DO NOTHING`, user, waiting, s.now())
+	return err
+}
+
 // Add puts groups on user's watchlist, their titles on their own list (see
 // Own): the entries the playlist does not hold go in at position, the
 // first being 0, or last when position is past the last entry, in order;
@@ -551,29 +577,13 @@ func (s *Store) Add(ctx context.Context, user accounts.ID, groups []Group, posit
 	if len(groups) == 0 {
 		return nil
 	}
-	titles := make([]accounts.ID, 0, len(groups))
-	var waiting []accounts.ID
-	var entries []entry
-	for _, g := range groups {
-		titles = append(titles, g.Title)
-		if len(g.Items) == 0 {
-			waiting = append(waiting, g.Title)
-		}
-		for _, item := range g.Items {
-			entries = append(entries, entry{item: item, title: g.Title, series: g.Series})
-		}
-	}
+	titles, waiting, entries := groupEntries(groups)
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		playlist, err := lock(ctx, tx, user, len(entries) > 0)
 		if err != nil {
 			return err
 		}
-		if err := own(ctx, tx, user, titles); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO watchlist_pending (user_id, item_id, added_at, since)
-			SELECT $1, c.item_id, now(), $3 FROM unnest($2::uuid[]) AS c (item_id)
-			ON CONFLICT (user_id, item_id) DO NOTHING`, user, waiting, s.now()); err != nil {
+		if err := s.saveGroups(ctx, tx, user, titles, waiting); err != nil {
 			return err
 		}
 		_, err = insertAt(ctx, tx, playlist, entries, position, playlists.MaxEntries, false)
@@ -620,7 +630,7 @@ func (s *Store) remove(ctx context.Context, user accounts.ID, titles []accounts.
 		if err := s.removeIn(ctx, tx, user, playlist, entries); err != nil {
 			return err
 		}
-		return compact(ctx, tx, playlist)
+		return playlists.CompactEntries(ctx, tx, playlist)
 	})
 }
 
@@ -633,34 +643,13 @@ func (s *Store) Move(ctx context.Context, user, entry, before accounts.ID) error
 		if err != nil || playlist == (accounts.ID{}) {
 			return err
 		}
-		rows, _ := tx.Query(ctx, "SELECT id FROM playlist_entries WHERE playlist_id = $1 ORDER BY position", playlist)
-		order, err := pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
-		if err != nil {
-			return err
-		}
-		from := slices.Index(order, entry)
-		if from < 0 {
-			return nil
-		}
 		if _, err := tx.Exec(ctx, `INSERT INTO watchlist (user_id, item_id, list, added_at)
 			SELECT $1, e.item_id, $3, coalesce((SELECT max(w.added_at) FROM watchlist w WHERE w.user_id = $1 AND w.item_id = e.title_id), now())
-			FROM playlist_entries e WHERE e.id = $2
-			ON CONFLICT (user_id, item_id, list) DO NOTHING`, user, entry, Own); err != nil {
+			FROM playlist_entries e WHERE e.id = $2 AND e.playlist_id = $4
+			ON CONFLICT (user_id, item_id, list) DO NOTHING`, user, entry, Own, playlist); err != nil {
 			return err
 		}
-		if entry == before {
-			return nil
-		}
-		order = slices.Delete(order, from, from+1)
-		to := slices.Index(order, before)
-		if to < 0 {
-			to = len(order)
-		}
-		order = slices.Insert(order, to, entry)
-		_, err = tx.Exec(ctx, `UPDATE playlist_entries e SET position = o.position - 1
-			FROM unnest($2::uuid[]) WITH ORDINALITY AS o (id, position)
-			WHERE e.playlist_id = $1 AND e.id = o.id AND e.position <> o.position - 1`, playlist, order)
-		return err
+		return playlists.MoveEntry(ctx, tx, playlist, entry, before)
 	})
 }
 
@@ -671,9 +660,11 @@ func (s *Store) Move(ctx context.Context, user, entry, before accounts.ID) error
 // playlists.MaxEntries entries, unless it holds as many already: one that
 // held more before the bound can be given fewer, never more.
 func (s *Store) Replace(ctx context.Context, user accounts.ID, groups []Group) error {
-	var items []accounts.ID
-	for _, g := range groups {
-		items = append(items, g.Items...)
+	titles, waiting, entries := groupEntries(groups)
+	// An empty array removes everything. A NULL array would match no rows.
+	items := make([]accounts.ID, len(entries))
+	for i, e := range entries {
+		items[i] = e.item
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		playlist, err := lock(ctx, tx, user, len(items) > 0)
@@ -693,19 +684,21 @@ func (s *Store) Replace(ctx context.Context, user accounts.ID, groups []Group) e
 		if err != nil {
 			return err
 		}
-		// Done in one transaction, as the store's own steps.
+		// A series the user added before it aired has no entry to remove
+		// yet. Leave unrelated pending imports alone.
+		if _, err := tx.Exec(ctx, `WITH omitted AS (
+				DELETE FROM watchlist w USING watchlist_pending p
+				WHERE w.user_id = $1 AND w.list = $2 AND w.item_id <> ALL($3)
+					AND p.user_id = w.user_id AND p.item_id = w.item_id
+				RETURNING w.item_id
+			) DELETE FROM watchlist_pending p USING omitted o
+			WHERE p.user_id = $1 AND p.item_id = o.item_id`, user, Own, titles); err != nil {
+			return err
+		}
 		if err := s.removeIn(ctx, tx, user, playlist, gone); err != nil {
 			return err
 		}
-		var entries []entry
-		titles := make([]accounts.ID, 0, len(groups))
-		for _, g := range groups {
-			titles = append(titles, g.Title)
-			for _, item := range g.Items {
-				entries = append(entries, entry{item: item, title: g.Title, series: g.Series})
-			}
-		}
-		if err := own(ctx, tx, user, titles); err != nil {
+		if err := s.saveGroups(ctx, tx, user, titles, waiting); err != nil {
 			return err
 		}
 		if _, err := insertAt(ctx, tx, playlist, entries, len(items), most, false); err != nil {
@@ -718,7 +711,7 @@ func (s *Store) Replace(ctx context.Context, user accounts.ID, groups []Group) e
 		if err != nil {
 			return err
 		}
-		return compact(ctx, tx, playlist)
+		return playlists.CompactEntries(ctx, tx, playlist)
 	})
 }
 

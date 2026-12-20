@@ -117,7 +117,9 @@ func fileRange(value string, size int64) (start, end int64, ranged bool) {
 		if err != nil || n < start {
 			return 0, size, false
 		}
-		end = min(size, n+1)
+		if n < size {
+			end = n + 1
+		}
 	}
 	return start, max(start, end), true
 }
@@ -135,7 +137,8 @@ type fileBody struct {
 	end    int64
 	buffer []byte
 	// pending is what the last read gave and Read did not yet.
-	pending []byte
+	pending    []byte
+	pendingErr error
 	// progress, when set, is called as a ProgressFile's read is fed.
 	progress func()
 }
@@ -147,6 +150,9 @@ func (b *fileBody) onProgress(progress func()) {
 }
 
 func (b *fileBody) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
 	if len(b.pending) == 0 {
 		if b.offset >= b.end {
 			return 0, io.EOF
@@ -154,33 +160,42 @@ func (b *fileBody) Read(p []byte) (int, error) {
 		if err := b.ctx.Err(); err != nil {
 			return 0, err
 		}
+		want := min(fileBlock, b.end-b.offset)
+		if int64(len(p)) >= want {
+			return b.readBlock(p[:want])
+		}
 		if b.buffer == nil {
-			b.buffer = make([]byte, fileBlock)
+			b.buffer = make([]byte, want)
 		}
-		want := b.buffer[:min(int64(len(b.buffer)), b.end-b.offset)]
-		var n int
-		var err error
-		if file, ok := b.file.(ProgressFile); ok && b.progress != nil {
-			n, err = file.ReadAtProgress(want, b.offset, b.progress)
-		} else {
-			n, err = b.file.ReadAt(want, b.offset)
-		}
-		b.offset += int64(n)
-		b.pending = want[:n]
-		if n < len(want) {
-			if err == nil || errors.Is(err, io.EOF) {
-				// The file is shorter than it was when opened.
-				err = io.ErrUnexpectedEOF
-			}
-			if n == 0 {
-				return 0, err
-			}
-			b.end = b.offset
-		}
+		n, err := b.readBlock(b.buffer[:want])
+		b.pending, b.pendingErr = b.buffer[:n], err
 	}
 	n := copy(p, b.pending)
 	b.pending = b.pending[n:]
+	if len(b.pending) == 0 {
+		return n, b.pendingErr
+	}
 	return n, nil
+}
+
+func (b *fileBody) readBlock(p []byte) (n int, err error) {
+	if file, ok := b.file.(ProgressFile); ok && b.progress != nil {
+		n, err = file.ReadAtProgress(p, b.offset, b.progress)
+	} else {
+		n, err = b.file.ReadAt(p, b.offset)
+	}
+	b.offset += int64(n)
+	if n < len(p) {
+		b.end = b.offset
+		if err == nil || errors.Is(err, io.EOF) {
+			// The file is shorter than it was when opened.
+			err = io.ErrUnexpectedEOF
+		}
+	} else if errors.Is(err, io.EOF) {
+		// ReaderAt may return EOF alongside a complete final read.
+		err = nil
+	}
+	return n, err
 }
 
 func (b *fileBody) Close() error {

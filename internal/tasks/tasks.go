@@ -27,6 +27,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -186,6 +187,7 @@ type Registry struct {
 	logger *slog.Logger
 	mu     sync.Mutex
 	tasks  []*entry
+	byID   map[string]*entry
 	// ctx is the registry's context once started; nil before.
 	ctx context.Context
 	// store keeps triggers and runs once loaded, and triggers and runs
@@ -241,7 +243,7 @@ type entry struct {
 
 // New returns an empty registry.
 func New(logger *slog.Logger) *Registry {
-	return &Registry{logger: logger, now: time.Now, check: time.Minute}
+	return &Registry{logger: logger, byID: make(map[string]*entry), now: time.Now, check: time.Minute}
 }
 
 // ID is the Jellyfin identifier of the task key names: 32 hexadecimal
@@ -266,12 +268,19 @@ func (r *Registry) Register(task Task) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if slices.ContainsFunc(r.tasks, func(e *entry) bool { return e.Key == task.Key }) {
+	id := ID(task.Key)
+	if r.byID[id] != nil {
 		panic("tasks: " + task.Key + " is registered twice")
 	}
-	e := &entry{Task: task, id: ID(task.Key), state: Idle, triggers: task.Triggers}
+	// Own the defaults and constraints, including after a caller reuses
+	// the task to register another one.
+	task.Text = maps.Clone(task.Text)
+	task.Triggers = slices.Clone(task.Triggers)
+	task.Limits.Types = slices.Clone(task.Limits.Types)
+	e := &entry{Task: task, id: id, state: Idle, triggers: task.Triggers}
 	r.apply(e)
 	r.tasks = append(r.tasks, e)
+	r.byID[id] = e
 	if r.ctx != nil {
 		r.schedule(e, true)
 	}
@@ -620,12 +629,10 @@ func (r *Registry) ResetTriggers(ctx context.Context, id string) error {
 }
 
 func (r *Registry) find(id string) *entry {
-	for _, e := range r.tasks {
-		if strings.EqualFold(e.id, id) {
-			return e
-		}
+	if e := r.byID[id]; e != nil || len(id) != 32 {
+		return e
 	}
-	return nil
+	return r.byID[strings.ToLower(id)]
 }
 
 // describe is what never changes of task, of identifier id, in language.
@@ -645,6 +652,7 @@ func describe(task Task, id, language string) Info {
 func (e *entry) info(language string) Info {
 	info := describe(e.Task, e.id, language)
 	info.Triggers, info.Defaults, info.Custom, info.Limits, info.State = slices.Clone(e.triggers), slices.Clone(e.Task.Triggers), e.custom, e.Limits, e.state
+	info.Limits.Types = slices.Clone(e.Limits.Types)
 	if info.Triggers == nil {
 		info.Triggers = []Trigger{}
 	}

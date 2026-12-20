@@ -323,7 +323,7 @@ func TestARefusedTokenAsksTheUserToReconnect(t *testing.T) {
 	}
 	// A refusal recorded again for a stopped connection, as an import
 	// running meanwhile ends refused, is not told again.
-	h.refusedToken(t.Context(), laneKey{user, Trakt})
+	h.refusedToken(t.Context(), laneKey{user, Trakt}, "trakt-frank")
 	if _, all := h.stops.of(user, Trakt); all != 2 {
 		t.Errorf("%d stops told after a second refusal", all)
 	}
@@ -345,6 +345,36 @@ func TestARefusedTokenAsksTheUserToReconnect(t *testing.T) {
 	if mdblist, all := h.stops.of(user, MDBList); mdblist != 2 || all != 3 {
 		t.Errorf("told %d stops of MDBList, %d in all", mdblist, all)
 	}
+}
+
+func TestOldTokenRefusalCannotStopReplacement(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	user := h.user(t, "alice")
+	h.connected(t, user, MDBList, "old")
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	h.f.on("POST", "/mdblist/sync/watched", func(r request) answer {
+		if r.query.Get("apikey") == "old" {
+			<-gate
+			return answer{status: http.StatusUnauthorized, body: `{"error":"Invalid API key"}`}
+		}
+		return answer{status: http.StatusOK, body: `{"updated":{"movies":1}}`}
+	})
+	h.Mark(user, Mark{Played: true, Titles: titles(movie)})
+	h.f.wait(t, 1, "mdblist", "/sync/watched")
+	h.connected(t, user, MDBList, "new")
+	release()
+	h.wg.Wait()
+	if status := h.status(t, user, MDBList); status.Problem != "" {
+		t.Fatalf("the old token stopped the new connection: %+v", status)
+	}
+	h.Mark(user, Mark{Played: true, Titles: titles(movie)})
+	if got := h.f.wait(t, 2, "mdblist", "/sync/watched"); got[1].query.Get("apikey") != "new" {
+		t.Fatal("the replacement key was not used")
+	}
+	h.idle(t)
 }
 
 func TestChangesAreRetriedAfterAnOutage(t *testing.T) {
@@ -403,6 +433,13 @@ func TestChangesAreRetriedAfterAnOutage(t *testing.T) {
 	if _, all := h.stops.of(user, MDBList); all != 0 {
 		t.Errorf("%d stops told", all)
 	}
+	// A replacement key need not wait for the old key's retry.
+	h.connected(t, user, MDBList, "new")
+	h.Mark(user, Mark{Played: true, Titles: titles(movie)})
+	if got := h.f.wait(t, 6, "mdblist", "/sync/watched"); got[5].query.Get("apikey") != "new" {
+		t.Fatal("the old key's retry blocked the new connection")
+	}
+	h.idle(t)
 }
 
 func TestQueuedChangesSurviveARestart(t *testing.T) {

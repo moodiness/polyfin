@@ -189,3 +189,52 @@ func TestPosterTemplatesNameAnIdentifier(t *testing.T) {
 		}
 	}
 }
+
+func TestLibrarySetsIgnoreOrderAndRepetitions(t *testing.T) {
+	t.Parallel()
+	a, b, c := ID{1}, ID{2}, ID{3}
+	for _, tc := range []struct {
+		left, right []ID
+		same        bool
+	}{
+		{nil, []ID{}, true},
+		{[]ID{a, b, b}, []ID{b, a}, true},
+		{[]ID{a, b}, []ID{c, a}, false},
+		{[]ID{a, b}, []ID{a, a}, false},
+		{[]ID{a, b, b}, []ID{b, a, c}, false},
+	} {
+		if SameLibraries(tc.left, tc.right) != tc.same || SameLibraries(tc.right, tc.left) != tc.same {
+			t.Errorf("unexpected equality for %v and %v", tc.left, tc.right)
+		}
+	}
+	input := []ID{b, c, b, a, c}
+	kept := DistinctIDs(input)
+	input[0] = a
+	if !slices.Equal(kept, []ID{b, c, a}) || DistinctIDs(nil) == nil {
+		t.Errorf("identifiers after removing repeats: %v", kept)
+	}
+	many := slices.Repeat([]ID{a, b}, 32)
+	pair := []ID{b, a}
+	if !SameLibraries(many, pair) || !SameLibraries(pair, many) ||
+		SameLibraries(many, kept) || SameLibraries(kept, many) {
+		t.Error("repeats changed a large set of libraries")
+	}
+}
+
+func BenchmarkLibrarySet(b *testing.B) {
+	for _, size := range []int{4, 128, 1024} {
+		left := make([]ID, size)
+		for i := range left {
+			left[i] = ID{byte(i), byte(i >> 8)}
+		}
+		right := slices.Clone(left)
+		slices.Reverse(right)
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			for b.Loop() {
+				if !SameLibraries(left, right) {
+					b.Fatal("different libraries")
+				}
+			}
+		})
+	}
+}

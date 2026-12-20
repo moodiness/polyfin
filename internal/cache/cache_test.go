@@ -2,12 +2,61 @@ package cache
 
 import (
 	"encoding/json"
+	"math"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 	"unsafe"
 )
+
+func TestCacheRejectsInvalidSizesAndAvoidsOverflow(t *testing.T) {
+	t.Parallel()
+	c := New[int, int](3, time.Hour).Sized(math.MaxInt, func(n int) int { return n })
+	c.Put(1, math.MaxInt)
+	if c.PutIfRoom(2, 1) || c.Bytes() != math.MaxInt {
+		t.Fatal("added an entry over the byte limit")
+	}
+	c.Put(2, 1)
+	if c.Len() != 1 || c.Bytes() != 1 {
+		t.Fatalf("kept %d entries of %d bytes", c.Len(), c.Bytes())
+	}
+	c.Put(2, -1)
+	if c.Len() != 0 || c.Bytes() != 0 || c.PutIfRoom(3, -1) {
+		t.Fatal("kept a negative size")
+	}
+	if New[int, int](0, time.Hour).Update(1, func(int, bool) (int, bool) { return 1, true }) {
+		t.Fatal("an update reported success in a cache with no capacity")
+	}
+}
+
+func BenchmarkMemorySizeIDs(b *testing.B) {
+	ids := make([][16]byte, 4096)
+	want := int(unsafe.Sizeof(ids)) + len(ids)*16
+	b.ReportAllocs()
+	for b.Loop() {
+		if got := MemorySize(ids); got != want {
+			b.Fatal(got)
+		}
+	}
+}
+
+func TestMemorySizeNestedArraysAndMaps(t *testing.T) {
+	t.Parallel()
+	type id [16]byte
+	ids := make([][2]id, 3, 5)
+	if got, want := MemorySize(ids), int(unsafe.Sizeof(ids))+5*32; got != want {
+		t.Errorf("IDs counted as %d bytes, want %d", got, want)
+	}
+	counts := map[id]int64{{1}: 42, {2}: 17}
+	if got, want := MemorySize(counts), int(unsafe.Sizeof(counts))+2*(16+8); got != want {
+		t.Errorf("counts counted as %d bytes, want %d", got, want)
+	}
+	names := map[id][2]string{{1}: {"one", "two"}}
+	if got, want := MemorySize(names), int(unsafe.Sizeof(names)+unsafe.Sizeof([2]string{}))+16+6; got != want {
+		t.Errorf("names counted as %d bytes, want %d", got, want)
+	}
+}
 
 func TestALifetimeChangeAppliesToKeptEntries(t *testing.T) {
 	t.Parallel()

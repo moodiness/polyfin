@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,7 +16,6 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/media"
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // burnRuns plays original burned in, a segment of an encoding then a
@@ -26,13 +24,8 @@ import (
 // encodings, and the last .idx file given that was there, as it was.
 func burnRuns(t *testing.T, original string) ([][]string, string, string) {
 	t.Helper()
-	dir := t.TempDir()
-	runs, ffmpeg := filepath.Join(dir, "runs"), filepath.Join(dir, "ffmpeg")
-	script := "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\" >> '" + runs + "'; case \"$a\" in *.idx) [ -f \"$a\" ] && cat \"$a\" > '" + runs +
-		".idx';; esac; done\necho -- >> '" + runs + "'\nexit 1\n"
-	if err := process.WriteExecutable(ffmpeg, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	ffmpeg := fixtureFFmpeg(t, "index", "")
+	runs := ffmpeg + ".runs"
 	folder := t.TempDir()
 	m, err := NewManager(ffmpeg, folder, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -84,9 +77,6 @@ func inputs(args []string) [][]string {
 // folder, and the pair's .sub file itself, named as it would name it.
 func TestBurnIndexIsAlwaysACopy(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("FFmpeg's stand-in is a shell script")
-	}
 	idx, sub := sentinelRectangle.VobSub()
 	unknown := strings.Split(idx, "timestamp:")[0]
 	files := map[string][]byte{"Movie.IDX": []byte(idx), "Odd.idx": []byte(unknown), "Odd.sub": sub}
@@ -184,9 +174,6 @@ func TestBurnIndexCopyReadsItsSubFile(t *testing.T) {
 // past its bound: FFmpeg reads the source alone.
 func TestBurnIndexUnreadIsNotBurned(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("FFmpeg's stand-in is a shell script")
-	}
 	_, sub := sentinelRectangle.VobSub()
 	share := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/Movie.sub" {

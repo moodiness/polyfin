@@ -18,7 +18,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
-	"github.com/moodiness/polyfin/internal/process"
+	"github.com/moodiness/polyfin/internal/testfs/mediatool"
 )
 
 // tsChunk is 16 MPEG-TS packets.
@@ -879,22 +879,6 @@ func (h *healthReports) of(version accounts.ID) []string {
 	return slices.Clone(h.reported[version])
 }
 
-// heldProbe writes an ffprobe stand-in that tells it started by creating
-// started, then fails once released exists or its test's folder is gone.
-func heldProbe(t *testing.T) (path, started, released string) {
-	skipWithoutShell(t)
-	t.Helper()
-	dir := t.TempDir()
-	started, released = filepath.Join(dir, "started"), filepath.Join(dir, "released")
-	script := "#!/bin/sh\ntouch " + started + "\nwhile [ ! -e " + released + " ] && [ -e \"$0\" ]; do sleep 0.05; done\n" +
-		"echo 'Invalid data found when processing input' >&2\nexit 1\n"
-	path = filepath.Join(dir, "ffprobe")
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return path, started, released
-}
-
 // A channel's start that its user replaces by another channel of a tuner
 // of one tuner, while the first opens or is analyzed, is no failure of
 // the stream's: its health is told nothing, so the tuner shows no problem,
@@ -915,9 +899,10 @@ func TestAReplacedStartIsNoFailure(t *testing.T) {
 		{name: "analyzed", stream: "1.ts", held: true},
 	} {
 		src := &liveSource{late: make(chan struct{}), interval: 5 * time.Millisecond}
-		probe, started, released := "ffprobe-not-installed", "", ""
+		probe := "ffprobe-not-installed"
 		if tc.held {
-			probe, started, released = heldProbe(t)
+			probe, _ = fakeProbe(t, "", true)
+			mediatool.Hold(t, probe, "")
 		}
 		s := newService(t, src, probe, nil)
 		s.feeds.times = liveTimes{grace: 200 * time.Millisecond, stall: time.Minute, answer: time.Minute, body: time.Minute,
@@ -934,7 +919,7 @@ func TestAReplacedStartIsNoFailure(t *testing.T) {
 			analyzed <- err
 		}()
 		if tc.held {
-			eventually(t, tc.name+": the analysis to start", func() bool { _, err := os.Stat(started); return err == nil })
+			eventually(t, tc.name+": the analysis to start", func() bool { return mediatool.Runs(probe) > 0 })
 		} else {
 			eventually(t, tc.name+": the stream to be asked for", func() bool { _, opened, _ := src.counts(); return opened == 1 })
 		}
@@ -943,9 +928,7 @@ func TestAReplacedStartIsNoFailure(t *testing.T) {
 			t.Fatalf("%s: switching channels: %v", tc.name, err)
 		}
 		if tc.held {
-			if err := os.WriteFile(released, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			mediatool.Release(t, probe)
 		}
 		if err := <-analyzed; !errors.Is(err, ErrSlotsInUse) {
 			t.Errorf("%s: the replaced start: %v, want the tuner in use", tc.name, err)

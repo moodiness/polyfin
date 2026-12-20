@@ -191,6 +191,9 @@ func (info TaskTriggerInfo) trigger() (tasks.Trigger, bool) {
 		if ticks == nil {
 			return missing
 		}
+		if !ticksFitDuration(*ticks) {
+			return -1
+		}
 		return time.Duration(*ticks) * 100
 	}
 	switch t.Type {

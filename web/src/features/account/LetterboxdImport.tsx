@@ -88,13 +88,13 @@ export function LetterboxdForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (file === null || tooLarge) return
+    if (send.isPending || file === null || tooLarge) return
     send.mutate({ file, watchlist, ratings, likesAsFavorites })
   }
 
   return (
     <form onSubmit={submit} noValidate>
-      <div className="flex max-w-[38rem] flex-col gap-4 px-5 max-md:px-4">
+      <div inert={send.isPending} className="flex max-w-[38rem] flex-col gap-4 px-5 max-md:px-4">
         {header}
         <p className="text-small text-ink-2">{text.help}</p>
         {!searchable &&

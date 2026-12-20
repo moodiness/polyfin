@@ -202,51 +202,55 @@ func (s *Store) Reorder(ctx context.Context, id accounts.ID, entries []accounts.
 	})
 }
 
-// Refusal tells why the collection into may not hold the collection item,
-// as Add would refuse it, from all, every collection: ErrCycle when item
-// is into or holds it at any depth, ErrTooDeep when they would nest
-// deeper than MaxDepth; nil when it may.
+// Refusal tells what Add would refuse for a single collection.
 func Refusal(all []Collection, into, item accounts.ID) error {
-	byID := make(map[accounts.ID]Collection, len(all))
-	parents := map[accounts.ID][]accounts.ID{}
+	return Refusals(all, into)[item]
+}
+
+// Refusals gives the collections that Add would refuse inside into,
+// by ID. The administrator's list of choices needs the whole set at once.
+func Refusals(all []Collection, into accounts.ID) map[accounts.ID]error {
+	parents := make(map[accounts.ID][]accounts.ID)
 	for _, c := range all {
-		byID[c.ID] = c
 		for _, inner := range c.Collections {
 			parents[inner] = append(parents[inner], c.ID)
 		}
 	}
-	// The levels from the outermost collection holding into down to into,
-	// and whether item is among them. Nesting never goes past MaxDepth,
-	// which bounds the walks.
-	above, cycle := 0, false
-	var up func(id accounts.ID, level int)
-	up = func(id accounts.ID, level int) {
-		above = max(above, level)
-		cycle = cycle || id == item
+	// A collection can have many parents. Follow shared paths again only
+	// when they give a deeper nesting. Bound the walk even on invalid data.
+	depth := make(map[accounts.ID]int, len(all))
+	var climb func(accounts.ID, int)
+	climb = func(id accounts.ID, level int) {
+		if depth[id] >= level {
+			return
+		}
+		depth[id] = level
 		if level <= MaxDepth {
 			for _, parent := range parents[id] {
-				up(parent, level+1)
+				climb(parent, level+1)
 			}
 		}
 	}
-	up(into, 1)
-	if cycle {
-		return ErrCycle
+	// The collection itself and all its ancestors would make a cycle.
+	climb(into, 1)
+	refused := make(map[accounts.ID]error)
+	above := 0
+	for id, level := range depth {
+		refused[id] = ErrCycle
+		above = max(above, level)
 	}
-	var down func(id accounts.ID, level int) int
-	down = func(id accounts.ID, level int) int {
-		deepest := level
-		if level <= MaxDepth {
-			for _, inner := range byID[id].Collections {
-				deepest = max(deepest, down(inner, level+1))
-			}
+	// Climbing from every collection gives each one's longest chain of
+	// descendants, including itself. Cycles take priority as in checkNesting.
+	clear(depth)
+	for i := range all {
+		climb(all[i].ID, 1)
+	}
+	for id, below := range depth {
+		if above+below > MaxDepth && refused[id] == nil {
+			refused[id] = ErrTooDeep
 		}
-		return deepest
 	}
-	if above+down(item, 1) > MaxDepth {
-		return ErrTooDeep
-	}
-	return nil
+	return refused
 }
 
 // load reads the collections a condition on the collections table selects,

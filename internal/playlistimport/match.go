@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
 )
 
@@ -79,6 +80,7 @@ var (
 // space.
 func fold(text string) string {
 	var b strings.Builder
+	b.Grow(len(text))
 	space := false
 	for _, r := range norm.NFKD.String(strings.ToLower(strings.ReplaceAll(text, "&", " and "))) {
 		switch {
@@ -96,13 +98,26 @@ func fold(text string) string {
 	return b.String()
 }
 
-// titleKey is a title folded without the artists it features.
-func titleKey(title string) string { return fold(featuring.ReplaceAllString(title, "")) }
+// Most titles name neither a featured artist nor a version. Avoid a
+// regexp replacement (and a copy of the title) when neither can occur.
+func withoutFeatures(title string) string {
+	if !strings.ContainsAny(title, "fFwW") {
+		return title
+	}
+	return featuring.ReplaceAllString(title, "")
+}
 
-// recordingKey is a title folded without the artists it features, nor
-// what brackets or a dash add to it that names the same recording.
+func mayHaveVersion(title string) bool {
+	return strings.ContainsAny(title, "([-‐‑‒–—―−")
+}
+
+// titleKey is a title folded without the artists it features.
+func titleKey(title string) string { return fold(withoutFeatures(title)) }
+
+// recordingKey folds a title already stripped of featured artists,
+// removing only the versions that name the same recording.
 func recordingKey(title string) string {
-	return fold(version.ReplaceAllStringFunc(featuring.ReplaceAllString(title, ""), func(added string) string {
+	return fold(version.ReplaceAllStringFunc(title, func(added string) string {
 		if sameRecording.MatchString(fold(added)) {
 			return ""
 		}
@@ -114,7 +129,7 @@ func recordingKey(title string) string {
 // brackets or a dash add to it, as written; the title whole when nothing
 // is left.
 func looseTitle(title string) string {
-	title = strings.TrimSpace(featuring.ReplaceAllString(title, ""))
+	title = strings.TrimSpace(withoutFeatures(title))
 	if loose := strings.TrimSpace(version.ReplaceAllString(title, "")); fold(loose) != "" {
 		return loose
 	}
@@ -124,10 +139,13 @@ func looseTitle(title string) string {
 // looseKey is a title folded without what brackets or a dash add to it:
 // the key the songs of music folders are first chosen by.
 func looseKey(title string) string {
-	if loose := fold(version.ReplaceAllString(featuring.ReplaceAllString(title, ""), "")); loose != "" {
-		return loose
+	title = withoutFeatures(title)
+	if mayHaveVersion(title) {
+		if loose := fold(version.ReplaceAllString(title, "")); loose != "" {
+			return loose
+		}
 	}
-	return titleKey(title)
+	return fold(title)
 }
 
 // symbols is a title of symbols only, such as an emoji, as compared:
@@ -135,7 +153,7 @@ func looseKey(title string) string {
 // symbols are written with or without. Empty for a title that holds a
 // letter or a digit.
 func symbols(title string) string {
-	title = featuring.ReplaceAllString(title, "")
+	title = withoutFeatures(title)
 	if fold(title) != "" {
 		return ""
 	}
@@ -156,7 +174,11 @@ func artistKeys(names ...string) map[string]bool {
 		if whole := fold(name); whole != "" {
 			keys[whole] = true
 		}
-		for _, part := range artistSeparator.Split(name, -1) {
+		parts := artistSeparator.Split(name, -1)
+		if len(parts) == 1 {
+			continue
+		}
+		for _, part := range parts {
 			if key := fold(part); key != "" {
 				keys[key] = true
 			}
@@ -181,35 +203,59 @@ type wanted struct {
 }
 
 func wantedOf(e Entry) wanted {
-	w := wanted{title: titleKey(e.Title), recording: recordingKey(e.Title), loose: looseKey(e.Title), symbols: symbols(e.Title),
-		duration: e.Duration, isrc: e.ISRC, album: fold(e.Album), looseAlbum: looseKey(e.Album)}
+	title := withoutFeatures(e.Title)
+	key := fold(title)
+	w := wanted{title: key, recording: key, loose: key, duration: e.Duration, isrc: strings.ToUpper(e.ISRC)}
+	if mayHaveVersion(title) {
+		w.recording, w.loose = recordingKey(title), looseKey(e.Title)
+	}
+	if key == "" {
+		w.symbols = symbols(e.Title)
+	}
+	if e.Album != "" {
+		w.album, w.looseAlbum = fold(e.Album), looseKey(e.Album)
+	}
 	if e.Artist != "" {
 		w.artists = artistKeys(e.Artist)
 	}
 	return w
 }
 
-// songArtists are the artists a song names, folded.
-func songArtists(song library.Item) map[string]bool {
-	names := make([]string, 0, len(song.Artists)+len(song.AlbumArtists))
-	for _, c := range song.Artists {
-		names = append(names, c.Name)
+// hasArtist checks the whole credit before splitting shared credits.
+func (w wanted) hasArtist(song *library.Item) bool {
+	credits := song.Artists
+	if len(credits) == 0 {
+		credits = song.AlbumArtists
 	}
-	if len(names) == 0 {
-		for _, c := range song.AlbumArtists {
-			names = append(names, c.Name)
+	for _, c := range credits {
+		if w.artists[fold(c.Name)] {
+			return true
+		}
+		for _, part := range artistSeparator.Split(c.Name, -1) {
+			if w.artists[fold(part)] {
+				return true
+			}
 		}
 	}
-	return artistKeys(names...)
+	return false
 }
 
 // rankOf is how song matches w.
-func (w wanted) rankOf(song library.Item) rank {
+func (w wanted) rankOf(song *library.Item) rank {
 	sameISRC := w.isrc != "" && song.ISRC != "" && strings.EqualFold(w.isrc, song.ISRC)
 	if sameISRC {
 		return rankMatched
 	}
-	title := w.title != "" && w.title == titleKey(song.Name) || w.recording != "" && w.recording == recordingKey(song.Name)
+	name := withoutFeatures(song.Name)
+	key := fold(name)
+	title := w.title != "" && w.title == key
+	if !title && w.recording != "" {
+		recording := key
+		if mayHaveVersion(name) {
+			recording = recordingKey(name)
+		}
+		title = w.recording == recording
+	}
 	if w.symbols != "" {
 		other := symbols(song.Name)
 		if other == "" {
@@ -234,7 +280,7 @@ func (w wanted) rankOf(song library.Item) rank {
 		}
 		return rankWeak
 	}
-	if !overlap(w.artists, songArtists(song)) {
+	if !w.hasArtist(song) {
 		return rankNone
 	}
 	r := rankWeak
@@ -259,9 +305,9 @@ func (w wanted) rankOf(song library.Item) rank {
 // their own way (a heart filled or not, a planet or a circle), so the
 // same artist's song as long is likely the one on the same album, and
 // possible on another; never matched.
-func (w wanted) otherSymbols(song library.Item) rank {
+func (w wanted) otherSymbols(song *library.Item) rank {
 	if len(w.artists) == 0 || w.duration <= 0 || song.Runtime <= 0 || (w.duration-song.Runtime).Abs() > strictDiff ||
-		!overlap(w.artists, songArtists(song)) {
+		!w.hasArtist(song) {
 		return rankNone
 	}
 	if w.looseAlbum != "" && w.looseAlbum == looseKey(song.Album) {
@@ -288,7 +334,7 @@ func overlap(a, b map[string]bool) bool {
 
 // candidate is a song an entry may be matched to, and how.
 type candidate struct {
-	song library.Item
+	song *library.Item
 	rank rank
 }
 
@@ -323,11 +369,16 @@ func (w wanted) better(a, b candidate) int {
 // left out, each song once, maxCandidates at most. Songs titled with
 // other symbols are likely only while one title fits: two (a sparkle and
 // a planet as long, say) leave the choice to the user.
-func (w wanted) candidates(songs []library.Item) []candidate {
+func (w wanted) candidates(songs []*library.Item) []candidate {
 	var found []candidate
 	others := map[string]bool{}
+	seen := map[accounts.ID]bool{}
 	for _, song := range songs {
-		if r := w.rankOf(song); r > rankNone && !slices.ContainsFunc(found, func(c candidate) bool { return c.song.ID == song.ID }) {
+		if seen[song.ID] {
+			continue
+		}
+		if r := w.rankOf(song); r > rankNone {
+			seen[song.ID] = true
 			found = append(found, candidate{song: song, rank: r})
 			if w.symbols != "" && r == rankLikely {
 				if other := symbols(song.Name); other != w.symbols {
@@ -350,7 +401,7 @@ func (w wanted) candidates(songs []library.Item) []candidate {
 // searchTerm is what the music addons are asked for an entry: its first
 // artist and its title, without the artists it features.
 func searchTerm(e Entry) string {
-	return withArtist(e, strings.TrimSpace(featuring.ReplaceAllString(e.Title, "")))
+	return withArtist(e, strings.TrimSpace(withoutFeatures(e.Title)))
 }
 
 // withArtist is text after an entry's first artist, when it names one.
@@ -384,19 +435,19 @@ type widerSearch struct {
 func widerSearches(e Entry) []widerSearch {
 	var wider []widerSearch
 	seen := map[string]bool{strings.ToLower(searchTerm(e)): true}
-	add := func(term string, album bool) {
-		if key := strings.ToLower(term); !seen[key] || album {
+	addSong := func(term string) {
+		if key := strings.ToLower(term); !seen[key] {
 			seen[key] = true
-			wider = append(wider, widerSearch{term: term, album: album})
+			wider = append(wider, widerSearch{term: term})
 		}
 	}
 	title := looseTitle(e.Title)
-	add(withArtist(e, title), false)
+	addSong(withArtist(e, title))
 	if e.Album != "" {
-		add(withArtist(e, looseTitle(e.Album)), true)
+		wider = append(wider, widerSearch{term: withArtist(e, looseTitle(e.Album)), album: true})
 	}
 	if e.Artist != "" && fold(title) != "" {
-		add(title, false)
+		addSong(title)
 	}
 	return wider
 }

@@ -5,7 +5,6 @@ import (
 	"iter"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -27,13 +26,10 @@ const (
 )
 
 var (
-	// timeTag matches the time tag starting a line of LRC, when the line
-	// is sung: [mm:ss], [mm:ss.xx] or [mm:ss.xxx], the fraction also
-	// after a colon. A line sung several times starts with several.
-	timeTag = regexp.MustCompile(`^\[(\d{1,4}):(\d{1,2})(?:[.:](\d{1,3}))?\]`)
 	// wordTag matches the time tags of words in enhanced LRC, which line
 	// by line lyrics leave out.
-	wordTag = regexp.MustCompile(`<\d{1,4}:\d{1,2}(?:[.:]\d{1,3})?>`)
+	wordTag    = regexp.MustCompile(`<\d{1,4}:\d{1,2}(?:[.:]\d{1,3})?>`)
+	lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 )
 
 // Parse reads a track's own lyrics, those of a lyrics file or tag beside
@@ -44,11 +40,19 @@ func Parse(text string) (Lyrics, bool) {
 	if lines := parseLRC(text); len(lines) > 0 {
 		return Lyrics{Synced: true, Lines: lines}, true
 	}
-	if strings.TrimSpace(text) == "" {
-		return Lyrics{}, false
-	}
 	lines := plainLines(text)
 	return Lyrics{Lines: lines}, len(lines) > 0
+}
+
+// A lookup only needs the first time tag to prefer synced lyrics. The
+// text in one LRCLIB answer is already bounded by maxText.
+func hasTimedLine(text string) bool {
+	for raw := range splitLines(text) {
+		if _, n := timeTag(strings.TrimSpace(raw)); n != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // parseLRC reads LRC lyrics into lines, sorted by their start, as Jellyfin
@@ -59,29 +63,36 @@ func Parse(text string) (Lyrics, bool) {
 // time tags, and reading stops at the line that would pass maxLines or
 // maxText: the lyrics read until then stay synced.
 func parseLRC(text string) []Line {
+	if !strings.Contains(text, "[") {
+		return nil
+	}
 	var lines []Line
+	var starts [maxLineTags]time.Duration
 	held := 0
 read:
 	for raw := range splitLines(text) {
 		rest := strings.TrimSpace(raw)
-		var starts []time.Duration
+		count := 0
 		for {
-			match := timeTag.FindStringSubmatch(rest)
-			if match == nil {
+			start, n := timeTag(rest)
+			if n == 0 {
 				break
 			}
-			// The tags past the bound are read too: left in the line,
-			// they would show as its words.
-			if len(starts) < maxLineTags {
-				starts = append(starts, tagTime(match[1], match[2], match[3]))
+			// Consume even the excess tags so they never become words.
+			if count < len(starts) {
+				starts[count] = start
+				count++
 			}
-			rest = rest[len(match[0]):]
+			rest = rest[n:]
 		}
-		if len(starts) == 0 {
+		if count == 0 {
 			continue
 		}
-		words := strings.TrimSpace(wordTag.ReplaceAllString(rest, ""))
-		for _, start := range starts {
+		if strings.Contains(rest, "<") {
+			rest = wordTag.ReplaceAllString(rest, "")
+		}
+		words := strings.TrimSpace(rest)
+		for _, start := range starts[:count] {
 			if !fits(lines, held, words) {
 				break read
 			}
@@ -93,21 +104,48 @@ read:
 	return lines
 }
 
-// tagTime is the time of a time tag's minutes, seconds and fraction of a
-// second, in hundredths for two digits as LRC usually writes it, tenths
-// for one and thousandths for three.
-func tagTime(minutes, seconds, fraction string) time.Duration {
-	m, _ := strconv.Atoi(minutes)
-	s, _ := strconv.Atoi(seconds)
-	at := time.Duration(m)*time.Minute + time.Duration(s)*time.Second
-	if fraction != "" {
-		f, _ := strconv.Atoi(fraction)
-		for range 3 - len(fraction) {
-			f *= 10
-		}
-		at += time.Duration(f) * time.Millisecond
+// timeTag reads one leading [mm:ss], [mm:ss.xx] or [mm:ss.xxx] tag.
+// The second separator may also be a colon. A zero width leaves the
+// input untouched, including a malformed tag after a valid one.
+func timeTag(s string) (time.Duration, int) {
+	if len(s) < len("[0:0]") || s[0] != '[' {
+		return 0, 0
 	}
-	return at
+	i := 1
+	number := func(width int) (time.Duration, int) {
+		start := i
+		var value time.Duration
+		for i < len(s) && i-start < width && s[i] >= '0' && s[i] <= '9' {
+			value = value*10 + time.Duration(s[i]-'0')
+			i++
+		}
+		return value, i - start
+	}
+	minutes, n := number(4)
+	if n == 0 || i == len(s) || s[i] != ':' {
+		return 0, 0
+	}
+	i++
+	seconds, n := number(2)
+	if n == 0 || i == len(s) {
+		return 0, 0
+	}
+	at := minutes*time.Minute + seconds*time.Second
+	if s[i] == '.' || s[i] == ':' {
+		i++
+		fraction, digits := number(3)
+		if digits == 0 {
+			return 0, 0
+		}
+		for range 3 - digits {
+			fraction *= 10
+		}
+		at += fraction * time.Millisecond
+	}
+	if i == len(s) || s[i] != ']' {
+		return 0, 0
+	}
+	return at, i + 1
 }
 
 // plainLines reads plain lyrics into lines, as Jellyfin reads a text
@@ -116,7 +154,11 @@ func tagTime(minutes, seconds, fraction string) time.Duration {
 func plainLines(text string) []Line {
 	var lines []Line
 	held := 0
-	for raw := range splitLines(strings.TrimSpace(text)) {
+	text = strings.TrimSpace(strings.TrimPrefix(text, "\ufeff"))
+	if text == "" {
+		return nil
+	}
+	for raw := range splitLines(text) {
 		words := strings.TrimSpace(raw)
 		if !fits(lines, held, words) {
 			break
@@ -136,5 +178,9 @@ func fits(lines []Line, held int, words string) bool {
 // splitLines splits text at its line breaks, of any system, one line
 // after the other, so that a reader that stops early splits no more.
 func splitLines(text string) iter.Seq[string] {
-	return strings.SplitSeq(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text), "\n")
+	text = strings.TrimPrefix(text, "\ufeff")
+	if strings.Contains(text, "\r") {
+		text = lineBreaks.Replace(text)
+	}
+	return strings.SplitSeq(text, "\n")
 }

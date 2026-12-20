@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,7 +18,6 @@ import (
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
-	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/source"
 )
 
@@ -49,11 +47,7 @@ func (c *changingSource) Open(ctx context.Context, method, target string, header
 // what its host answered.
 func TestAnalysesStopWhenTheirSourceFails(t *testing.T) {
 	t.Parallel()
-	skipWithoutShell(t)
-	path := filepath.Join(t.TempDir(), "ffprobe")
-	if err := process.WriteExecutable(path, strings.NewReader("#!/bin/sh\nexec sleep 60\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	path := delayedProbe(t, "", time.Minute)
 	host := &changingSource{file: make([]byte, 16<<20), other: make([]byte, 20<<20)}
 	s := newService(t, host, path, nil)
 	version := library.Version{ID: accounts.ID{21}, URL: "https://93.184.216.34/movie.mp4"}
@@ -83,7 +77,6 @@ func TestAnalysesStopWhenTheirSourceFails(t *testing.T) {
 // after: an HLS play finds it read.
 func TestMatroskaIndexesAreReadDuringTheAnalysis(t *testing.T) {
 	t.Parallel()
-	skipWithoutShell(t)
 	data, err := os.ReadFile(filepath.Join("testdata", "codecs.mkv"))
 	if err != nil {
 		t.Fatal(err)
@@ -92,16 +85,7 @@ func TestMatroskaIndexesAreReadDuringTheAnalysis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "output.json"), probe, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "ffprobe")
-	// ffprobe takes its time; it reads nothing here.
-	script := "#!/bin/sh\nsleep 1\ncat " + filepath.Join(dir, "output.json") + "\n"
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	path := delayedProbe(t, string(probe), time.Second)
 	for _, version := range []library.Version{
 		{ID: accounts.ID{22}, URL: "https://93.184.216.34/a", Filename: "Movie.mkv"},
 		// Named otherwise, the file's first bytes tell.
@@ -397,11 +381,7 @@ func (busyHost) Open(ctx context.Context, method, target string, _ http.Header, 
 // again at the next play rather than hidden for 15 minutes.
 func TestVersionsAreNeverHiddenForARateLimit(t *testing.T) {
 	t.Parallel()
-	skipWithoutShell(t)
-	path := filepath.Join(t.TempDir(), "ffprobe")
-	if err := process.WriteExecutable(path, strings.NewReader("#!/bin/sh\nexec sleep 60\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	path := delayedProbe(t, "", time.Minute)
 	s := newService(t, busyHost{}, path, nil)
 	version := library.Version{ID: accounts.ID{41}, URL: "https://93.184.216.34/movie.mkv", Filename: "movie.mkv"}
 	// Something reads the file while it is analyzed, as ffprobe does.

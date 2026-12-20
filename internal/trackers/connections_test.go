@@ -69,6 +69,175 @@ func TestTraktCodeConnectsOnceEnteredAndKeepsTheConnectionWhenDenied(t *testing.
 	}
 }
 
+func TestDisconnectDuringAccountLookupCancelsApproval(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	user := h.user(t, "alice")
+	h.f.reply("POST", "/trakt-auth/oauth/device/code", http.StatusOK,
+		`{"device_code":"test","user_code":"ABCD1234","verification_url":"https://trakt.example/activate","expires_in":600,"interval":1}`)
+	h.f.reply("POST", "/trakt-auth/oauth/device/token", http.StatusOK, `{"access_token":"approved","refresh_token":"refresh"}`)
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	h.f.on("GET", "/trakt/users/settings", func(request) answer {
+		<-gate
+		return answer{status: http.StatusOK, body: `{"user":{"username":"alice"}}`}
+	})
+	if _, err := h.StartCode(t.Context(), user, Trakt); err != nil {
+		t.Fatal(err)
+	}
+	h.f.wait(t, 1, "trakt", "/users/settings")
+	if err := h.Disconnect(t.Context(), user, Trakt); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	h.wg.Wait()
+	if status := h.status(t, user, Trakt); status.Connected || status.Code != nil {
+		t.Fatalf("the old approval undid the disconnect: %+v", status)
+	}
+}
+
+func TestDisconnectCancelsPendingCodeExchange(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	user := h.user(t, "alice")
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	h.f.on("POST", "/myanimelist-auth/token", func(request) answer {
+		<-gate
+		return answer{status: http.StatusOK, body: `{"access_token":"approved","refresh_token":"refresh"}`}
+	})
+	if _, err := h.StartCode(t.Context(), user, MyAnimeList); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := h.Exchange(t.Context(), user, MyAnimeList, "the-code")
+		result <- err
+	}()
+	h.f.wait(t, 1, "myanimelist-auth", "/token")
+	if err := h.Disconnect(t.Context(), user, MyAnimeList); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if err := <-result; !errors.Is(err, ErrInvalidCode) || h.status(t, user, MyAnimeList).Connected {
+		t.Fatalf("the cancelled exchange completed: %v", err)
+	}
+}
+
+// Neither a key check nor a pasted AniList code needs a visible sign-in
+// page. Both can still be in flight when the user disconnects.
+func TestDisconnectCancelsAnUnfinishedSignIn(t *testing.T) {
+	for _, service := range []string{AniList, MDBList, Trakt} {
+		t.Run(service, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			user := h.user(t, "alice")
+			gate := make(chan struct{})
+			release := sync.OnceFunc(func() { close(gate) })
+			defer release()
+			method, host, path, body := "POST", "anilist-auth", "/token", `{"access_token":"approved"}`
+			switch service {
+			case MDBList:
+				method, host, path, body = "GET", "mdblist", "/user", `{"user_id":3,"username":"alice"}`
+			case Trakt:
+				host, path = "trakt-auth", "/oauth/device/code"
+				body = `{"device_code":"one","user_code":"ABCD","verification_url":"https://trakt.example/activate","expires_in":600,"interval":60}`
+			}
+			h.f.on(method, "/"+host+path, func(request) answer {
+				<-gate
+				return answer{status: http.StatusOK, body: body}
+			})
+			result := make(chan error, 1)
+			go func() {
+				var err error
+				switch service {
+				case MDBList:
+					_, err = h.ConnectKey(t.Context(), user, service, "a-key")
+				case Trakt:
+					_, err = h.StartCode(t.Context(), user, service)
+				default:
+					_, err = h.Exchange(t.Context(), user, service, "a-code")
+				}
+				result <- err
+			}()
+			h.f.wait(t, 1, host, path)
+			if h.status(t, user, service).Code != nil {
+				t.Fatal("a code was shown before the request finished")
+			}
+			if err := h.Disconnect(t.Context(), user, service); err != nil {
+				t.Fatal(err)
+			}
+			release()
+			err := <-result
+			if status := h.status(t, user, service); err == nil || status.Connected || status.Code != nil {
+				t.Fatalf("the old request survived a disconnect: connected=%t, code=%v, error=%v", status.Connected, status.Code != nil, err)
+			}
+		})
+	}
+}
+
+func TestOlderKeyCheckCannotReplaceTheNewerConnection(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	user := h.user(t, "alice")
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	h.f.on("GET", "/mdblist/user", func(r request) answer {
+		if r.query.Get("apikey") == "first" {
+			<-gate
+		}
+		return answer{status: http.StatusOK, body: `{"user_id":3,"username":"alice"}`}
+	})
+	result := make(chan error, 1)
+	go func() {
+		_, err := h.ConnectKey(t.Context(), user, MDBList, "first")
+		result <- err
+	}()
+	h.f.wait(t, 1, "mdblist", "/user")
+	if _, err := h.ConnectKey(t.Context(), user, MDBList, "second"); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if err := <-result; !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("the earlier request returned %v", err)
+	}
+	if got, err := h.Key(t.Context(), user, MDBList); err != nil || got != "second" {
+		t.Fatalf("the newer connection was lost: %v", err)
+	}
+}
+
+func TestRefusedRefreshCannotStopReplacement(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	user := h.user(t, "alice")
+	h.connected(t, user, Trakt, "old")
+	if _, err := h.db.Exec(t.Context(), "UPDATE tracking_connections SET expires_at = $1 WHERE user_id = $2", clockStart, user); err != nil {
+		t.Fatal(err)
+	}
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	h.f.on("POST", "/trakt-auth/oauth/token", func(request) answer {
+		<-gate
+		return answer{status: http.StatusUnauthorized, body: `{"error":"invalid_grant"}`}
+	})
+	done := make(chan struct{})
+	go func() {
+		h.refreshDue()
+		close(done)
+	}()
+	h.f.wait(t, 1, "trakt-auth", "/oauth/token")
+	h.connected(t, user, Trakt, "new")
+	release()
+	<-done
+	if status := h.status(t, user, Trakt); status.Problem != "" {
+		t.Fatalf("the old refresh stopped the new connection: %+v", status)
+	}
+}
+
 func TestSimklCodeExpiresOrConnectsWithWriteAccess(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

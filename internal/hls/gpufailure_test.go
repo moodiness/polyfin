@@ -6,11 +6,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // What FFmpeg 9 writes when NVENC fails at startup, -loglevel error: with
@@ -33,21 +30,13 @@ Conversion failed!`
 Conversion failed!`
 )
 
-// failingFFmpeg is a Manager on system whose FFmpeg, a script, fails every
+// failingFFmpeg is a Manager on system whose FFmpeg fails every
 // encode: NVENC's writing nvenc to its standard error, the others' that
 // no device is there. It logs into log.
 func failingFFmpeg(t *testing.T, system, nvenc string, log io.Writer) *Manager {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake FFmpeg is a shell script")
-	}
-	dir := t.TempDir()
-	script := filepath.Join(dir, "ffmpeg")
-	if err := process.WriteExecutable(script, strings.NewReader("#!/bin/sh\ncase \"$*\" in\n*_nvenc*)\n\tcat >&2 <<'EOF'\n"+nvenc+"\nEOF\n\texit 1 ;;\nesac\n"+
-		"echo 'No device available for the encoder' >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return &Manager{system: system, ffmpeg: script, dir: t.TempDir(), logger: slog.New(slog.NewTextHandler(log, nil)),
+	ffmpeg := fixtureFFmpeg(t, "nvenc", nvenc)
+	return &Manager{system: system, ffmpeg: ffmpeg, dir: t.TempDir(), logger: slog.New(slog.NewTextHandler(log, nil)),
 		detected: map[string]*Hardware{}, done: make(chan struct{}), can: capabilities{encoders: everyEncoder, filters: everyFilter}}
 }
 
@@ -124,9 +113,6 @@ ffmpeg: libX11.so.6.tramp.S:42: _libX11_so_6_tramp_resolve: Assertion ` + "`0 &&
 // logged.
 func TestVAAPIIsNotOfferedOnArm64WithoutLibva(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake FFmpeg is a shell script")
-	}
 	for _, tc := range []struct {
 		arch        string
 		libva       bool
@@ -136,12 +122,7 @@ func TestVAAPIIsNotOfferedOnArm64WithoutLibva(t *testing.T) {
 		{"arm64", true, "libX11.so.6", "vaapi"},
 		{"amd64", false, "libX11.so.6", "vaapi"},
 	} {
-		dir := t.TempDir()
-		script, tried := filepath.Join(dir, "ffmpeg"), filepath.Join(dir, "tried")
-		if err := process.WriteExecutable(script, strings.NewReader("#!/bin/sh\ncase \"$*\" in\n*_vaapi*)\n\techo vaapi >> "+tried+"\n\tcat >&2 <<'EOF'\n"+noX11+
-			"\nEOF\n\texit 134 ;;\nesac\necho 'No device available for the encoder' >&2\nexit 1\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		ffmpeg := fixtureFFmpeg(t, "vaapi", noX11)
 		libraries := t.TempDir()
 		if tc.libva {
 			if err := os.WriteFile(filepath.Join(libraries, "libva.so.2"), nil, 0o600); err != nil {
@@ -149,12 +130,12 @@ func TestVAAPIIsNotOfferedOnArm64WithoutLibva(t *testing.T) {
 			}
 		}
 		var log bytes.Buffer
-		m := &Manager{system: "linux", arch: tc.arch, libraryDirs: []string{libraries}, ffmpeg: script, dir: t.TempDir(),
+		m := &Manager{system: "linux", arch: tc.arch, libraryDirs: []string{libraries}, ffmpeg: ffmpeg, dir: t.TempDir(),
 			logger: slog.New(slog.NewTextHandler(&log, nil)), detected: map[string]*Hardware{}, done: make(chan struct{}),
 			can: capabilities{encoders: everyEncoder, filters: everyFilter}}
 		m.SelectHardware("vaapi", "/dev/dri/renderD129")
 		m.Close()
-		ran, _ := os.ReadFile(tried)
+		ran, _ := os.ReadFile(ffmpeg + ".runs")
 		if line := logLine(log.String(), "level=WARN", "hwaccel=vaapi", tc.want); line == "" || strings.Contains(string(ran), "vaapi") != (tc.tried != "") {
 			t.Errorf("%s, libva %v: FFmpeg tried %q, log %s", tc.arch, tc.libva, ran, log.String())
 		}

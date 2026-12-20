@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -609,6 +610,67 @@ func TestTriggersRoundTripThroughJSON(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(`[{"type":"weekly","time":60}]`), &read); err != nil || (Limits{}).Check(read) == nil {
 		t.Errorf("a weekly trigger without day: %+v %v", read, err)
+	}
+}
+
+func TestTriggerMinutesCannotWrap(t *testing.T) {
+	t.Parallel()
+	// A multiple of 2^53 minutes wraps to zero as a Duration.
+	for _, raw := range []string{
+		`{"type":"daily","time":9007199254740992}`,
+		`{"type":"weekly","day":3,"time":-9007199254740992}`,
+		`{"type":"interval","interval":9007199254741052}`,
+		`{"type":"startup","maxRuntime":9007199254740992}`,
+	} {
+		var trigger Trigger
+		if err := json.Unmarshal([]byte(raw), &trigger); err != nil {
+			t.Fatal(err)
+		}
+		if err := (Limits{}).Check([]Trigger{trigger}); !errors.Is(err, ErrInvalidTriggers) {
+			t.Errorf("%s became a valid trigger %+v", raw, trigger)
+		}
+	}
+}
+
+func TestTaskDescriptionsLeaveTheScheduleAlone(t *testing.T) {
+	t.Parallel()
+	r := New(quiet())
+	task := Task{Key: "Index", Text: map[string]Text{"en": {Name: "Index"}},
+		Triggers: []Trigger{Every(time.Hour)}, Limits: Limits{Types: []TriggerType{IntervalTrigger}},
+		Run: func(context.Context) error { return nil }}
+	r.Register(task)
+	id := ID(task.Key)
+	got, ok := r.Task(strings.ToUpper(id), "en")
+	if !ok {
+		t.Fatal("uppercase task id not found")
+	}
+	got.Limits.Types[0] = DailyTrigger
+	if err := r.SetTriggers(t.Context(), id, []Trigger{Daily(0)}); !errors.Is(err, ErrInvalidTriggers) {
+		t.Errorf("a description changed the permitted triggers: %v", err)
+	}
+	task.Triggers[0] = Daily(0)
+	task.Limits.Types[0] = WeeklyTrigger
+	task.Text["en"] = Text{Name: "Changed"}
+	info, ok := r.Task(id, "en")
+	if !ok || info.Name != "Index" || info.Defaults[0] != Every(time.Hour) || info.Limits.Types[0] != IntervalTrigger {
+		t.Errorf("a registered task changed: %+v", info)
+	}
+}
+
+func BenchmarkTaskLookup(b *testing.B) {
+	r := New(quiet())
+	ids := make([]string, 64)
+	for i := range ids {
+		key := "Task" + strconv.Itoa(i)
+		r.Register(Task{Key: key, Text: map[string]Text{"en": {Name: key}}, Run: func(context.Context) error { return nil }})
+		ids[i] = ID(key)
+	}
+	for b.Loop() {
+		for _, id := range ids {
+			if _, ok := r.Task(id, "en"); !ok {
+				b.Fatal(id)
+			}
+		}
 	}
 }
 

@@ -183,11 +183,12 @@ func (s *Service) resolve(ctx context.Context, refs []TitleRef) ([][]TitleTarget
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	refs, titles, described, err := s.describeUnlisted(ctx, refs, titles)
+	lookup := titleLookup{titles: titles}
+	refs, described, err := s.describeUnlisted(ctx, refs, &lookup)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	refs, titles, err = s.imdbFromTMDB(ctx, refs, titles, described)
+	refs, err = s.imdbFromTMDB(ctx, refs, &lookup, described)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -197,16 +198,18 @@ func (s *Service) resolve(ctx context.Context, refs []TitleRef) ([][]TitleTarget
 	seriesOf := make([][]string, len(refs))
 	animeOf := make([][]string, len(refs))
 	tmdbNumbered := map[string]int{}
-	var seriesIDs []string
+	var seriesIDs, sourced []string
 	var unlisted []record
 	result := make([][]TitleTarget, len(refs))
+	listedSeries, sourcedSeries := map[string]bool{}, map[string]bool{}
 	addSeries := func(id string) {
-		if !slices.Contains(seriesIDs, id) {
+		if !listedSeries[id] {
+			listedSeries[id] = true
 			seriesIDs = append(seriesIDs, id)
 		}
 	}
 	runtimes := map[string]time.Duration{}
-	for _, title := range titles {
+	for _, title := range lookup.titles {
 		if title.kind == KindSeries {
 			runtimes[title.stremioID] = title.runtime
 		}
@@ -216,7 +219,7 @@ func (s *Service) resolve(ctx context.Context, refs []TitleRef) ([][]TitleTarget
 	videos := map[string][]stremio.Video{}
 	for i, ref := range refs {
 		kind := ref.kind()
-		found, anime := ref.listedAmong(titles)
+		found, anime := ref.listedAmong(&lookup)
 		// An episode numbered absolutely is placed among those listed only.
 		if len(found) == 0 && !(ref.Episode && ref.Absolute) {
 			var title knownTitle
@@ -245,6 +248,10 @@ func (s *Service) resolve(ctx context.Context, refs []TitleRef) ([][]TitleTarget
 			}
 			seriesOf[i] = append(seriesOf[i], title.stremioID)
 			addSeries(title.stremioID)
+			if ref.Source != nil && !ref.Absolute && !ref.TMDBNumbered && !sourcedSeries[title.stremioID] {
+				sourcedSeries[title.stremioID] = true
+				sourced = append(sourced, title.stremioID)
+			}
 			if ref.TMDBNumbered && !ref.Absolute {
 				tmdbNumbered[title.stremioID] = cmp.Or(tmdbNumbered[title.stremioID], ref.TMDB, describedNumber(stremio.Text(title.tmdb)))
 			}
@@ -279,17 +286,6 @@ func (s *Service) resolve(ctx context.Context, refs []TitleRef) ([][]TitleTarget
 		}
 		numberings = numbered
 	}
-	var sourced []string
-	for i, ref := range refs {
-		if ref.Source == nil || ref.Absolute || ref.TMDBNumbered {
-			continue
-		}
-		for _, series := range seriesOf[i] {
-			if !slices.Contains(sourced, series) {
-				sourced = append(sourced, series)
-			}
-		}
-	}
 	var lists map[string]addonList
 	if len(sourced) > 0 {
 		if lists, err = s.addonLists(ctx, sourced, known, videos); err != nil {
@@ -297,13 +293,14 @@ func (s *Service) resolve(ctx context.Context, refs []TitleRef) ([][]TitleTarget
 		}
 	}
 	placements := map[sourceKey]placement{}
+	absolute := absoluteNumbers{}
 	for i, ref := range refs {
 		for _, series := range seriesOf[i] {
 			episodes := known[series]
 			season, number := ref.Season, ref.Number
 			switch {
 			case ref.Absolute:
-				episode, ok := episodes.absolute(ref.Number)
+				episode, ok := absolute.place(series, episodes, ref.Number)
 				if !ok {
 					continue
 				}
@@ -386,10 +383,10 @@ func (s *Service) resolve(ctx context.Context, refs []TitleRef) ([][]TitleTarget
 // listedAmong finds among titles the movies or series r names: found by
 // one of its identifiers, and anime, those an anime catalog listed under
 // its AnimeRef.
-func (r TitleRef) listedAmong(titles []knownTitle) (found, anime []knownTitle) {
+func (r TitleRef) listedAmong(titles *titleLookup) (found, anime []knownTitle) {
 	kind := r.kind()
 	animeIDs := r.Anime.ids()
-	for _, title := range titles {
+	for _, title := range titles.candidates(r, animeIDs) {
 		switch {
 		case title.kind != kind:
 		case slices.Contains(animeIDs, title.stremioID):
@@ -438,11 +435,12 @@ type description struct {
 // describedID: each title once, a few at a time, from the kept
 // descriptions when they are (see keptMeta). It returns the refs with the
 // identifiers the descriptions give, IMDb, TMDB and, for a series, TVDB,
-// and the description's name, titles with those Polyfin listed under
-// them, and the description of each ref, nil for the refs not described.
+// and the description's name, and the description of each ref, nil for
+// the refs not described. It adds any newly identified titles to titles.
 // An addon that fails leaves its refs as they are.
-func (s *Service) describeUnlisted(ctx context.Context, refs []TitleRef, titles []knownTitle) ([]TitleRef, []knownTitle, []*description, error) {
+func (s *Service) describeUnlisted(ctx context.Context, refs []TitleRef, titles *titleLookup) ([]TitleRef, []*description, error) {
 	var asked []askedTitle
+	byTitle := map[askedTitle]int{}
 	// The title each ref asks for, by its place in asked, -1 for none.
 	asks := make([]int, len(refs))
 	for i, ref := range refs {
@@ -455,19 +453,21 @@ func (s *Service) describeUnlisted(ctx context.Context, refs []TitleRef, titles 
 			continue
 		}
 		title := askedTitle{ref.kind(), id}
-		asks[i] = slices.Index(asked, title)
-		if asks[i] < 0 {
-			asks[i], asked = len(asked), append(asked, title)
+		if j, ok := byTitle[title]; ok {
+			asks[i] = j
+		} else {
+			asks[i], byTitle[title] = len(asked), len(asked)
+			asked = append(asked, title)
 		}
 	}
 	described := make([]*description, len(refs))
 	if len(asked) == 0 {
-		return refs, titles, described, nil
+		return refs, described, nil
 	}
 	// A view without a user is the server's addons'.
 	v, err := s.view(ctx, accounts.User{})
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	descriptions := make([]*description, len(asked))
 	// A lookup waits for the addons a while only (see LookUp).
@@ -509,19 +509,10 @@ func (s *Service) describeUnlisted(ctx context.Context, refs []TitleRef, titles 
 	}
 	more, err := s.knownTitles(ctx, completed)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	return refs, withTitles(titles, more), described, nil
-}
-
-// withTitles adds to titles those of more it does not hold.
-func withTitles(titles, more []knownTitle) []knownTitle {
-	for _, title := range more {
-		if !slices.ContainsFunc(titles, func(t knownTitle) bool { return t.kind == title.kind && t.stremioID == title.stremioID }) {
-			titles = append(titles, title)
-		}
-	}
-	return titles
+	titles.add(more)
+	return refs, described, nil
 }
 
 // imdbFromTMDB completes, when the server has a TMDB key, the refs that
@@ -529,18 +520,19 @@ func withTitles(titles, more []knownTitle) []knownTitle {
 // under and that no addon described (described[i] nil), with the IMDb
 // identifier TMDB gives their title: the answer kept, found or not (see
 // learntIMDb), else TMDB's, asked a few at a time and kept (see
-// lookUpIMDb). It returns the refs completed, and titles with those
-// Polyfin listed under the IMDb identifiers found. A lookup that fails
+// lookUpIMDb). It returns the completed refs and adds
+// titles listed under the IMDb identifiers found to titles. A lookup that fails
 // leaves its ref as it is, for the next time. A lookup's (see LookUp)
 // waits for TMDB as long as for the addons: the answers that come later
 // are kept for the next one.
-func (s *Service) imdbFromTMDB(ctx context.Context, refs []TitleRef, titles []knownTitle, described []*description) ([]TitleRef, []knownTitle, error) {
+func (s *Service) imdbFromTMDB(ctx context.Context, refs []TitleRef, titles *titleLookup, described []*description) ([]TitleRef, error) {
 	if !s.tmdb.Enabled() {
-		return refs, titles, nil
+		return refs, nil
 	}
 	// The TMDB title of each ref asked for, zero for the others.
 	of := make([]tmdbTitle, len(refs))
 	var asked []personCredit
+	seen := map[tmdbTitle]bool{}
 	for i, ref := range refs {
 		if ref.IMDb != "" || ref.TMDB <= 0 || described[i] != nil {
 			continue
@@ -552,16 +544,17 @@ func (s *Service) imdbFromTMDB(ctx context.Context, refs []TitleRef, titles []kn
 		if ref.kind() == KindSeries {
 			of[i].kind = tmdb.TV
 		}
-		if !slices.ContainsFunc(asked, func(c personCredit) bool { return c.title() == of[i] }) {
+		if !seen[of[i]] {
+			seen[of[i]] = true
 			asked = append(asked, personCredit{Kind: string(of[i].kind), ID: ref.TMDB})
 		}
 	}
 	if len(asked) == 0 {
-		return refs, titles, nil
+		return refs, nil
 	}
 	known, err := s.learntIMDb(ctx, asked)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	unknown := slices.DeleteFunc(slices.Clone(asked), func(c personCredit) bool { return hasKey(known, c.title()) })
 	if len(unknown) > 0 {
@@ -589,7 +582,7 @@ func (s *Service) imdbFromTMDB(ctx context.Context, refs []TitleRef, titles []kn
 			}
 		}
 		if known, err = s.learntIMDb(ctx, asked); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	refs = slices.Clone(refs)
@@ -602,9 +595,10 @@ func (s *Service) imdbFromTMDB(ctx context.Context, refs []TitleRef, titles []kn
 	}
 	more, err := s.knownTitles(ctx, completed)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return refs, withTitles(titles, more), nil
+	titles.add(more)
+	return refs, nil
 }
 
 // describedNumber reads an identifier a description gives as a number,
@@ -646,26 +640,23 @@ type knownTitle struct {
 // addon may give a title another title's (see stremio.Meta's
 // TmdbFromMoviedb), and a mark taken once is never taken back.
 func (t knownTitle) matches(ref TitleRef) bool {
-	tmdb, tvdb := "", ""
+	if ref.IMDb != "" {
+		if t.stremioID == ref.IMDb || t.imdb == ref.IMDb {
+			return true
+		}
+		if t.imdb != "" || imdbID.MatchString(t.stremioID) {
+			return false
+		}
+	}
 	if ref.TMDB > 0 {
-		tmdb = strconv.Itoa(ref.TMDB)
+		id := strconv.Itoa(ref.TMDB)
+		if t.tmdb == id || t.stremioID == "tmdb:"+id {
+			return true
+		}
 	}
 	if ref.TVDB > 0 && ref.kind() == KindSeries {
-		tvdb = strconv.Itoa(ref.TVDB)
-	}
-	imdb := t.imdb
-	if imdb == "" && imdbID.MatchString(t.stremioID) {
-		imdb = t.stremioID
-	}
-	switch {
-	case ref.IMDb != "" && (t.stremioID == ref.IMDb || t.imdb == ref.IMDb):
-		return true
-	case ref.IMDb != "" && imdb != "":
-		return false
-	case tmdb != "" && (t.stremioID == "tmdb:"+tmdb || t.tmdb == tmdb):
-		return true
-	case tvdb != "" && (t.stremioID == "tvdb:"+tvdb || t.tvdb == tvdb):
-		return true
+		id := strconv.Itoa(ref.TVDB)
+		return t.tvdb == id || t.stremioID == "tvdb:"+id
 	}
 	return false
 }
@@ -745,7 +736,7 @@ func (s *Service) knownTitles(ctx context.Context, refs []TitleRef) ([]knownTitl
 		return nil, err
 	}
 	reaches, _ := ctx.Value(reachingOnlyKey{}).(func(record) bool)
-	var unreached []accounts.ID
+	unreached := map[accounts.ID]bool{}
 	titles, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (knownTitle, error) {
 		var id accounts.ID
 		var kind, key string
@@ -769,14 +760,17 @@ func (s *Service) knownTitles(ctx context.Context, refs []TitleRef) ([]knownTitl
 				}
 			}
 			if !reaches(r) {
-				unreached = append(unreached, id)
+				unreached[id] = true
 			}
 		}
 		ids := set.fields[id].identifiers(meta)
 		title.tmdb, title.tvdb = strings.TrimSpace(ids["Tmdb"]), strings.TrimSpace(ids["Tvdb"])
 		return title, nil
 	})
-	return slices.DeleteFunc(titles, func(t knownTitle) bool { return slices.Contains(unreached, t.id) }), err
+	if len(unreached) > 0 {
+		titles = slices.DeleteFunc(titles, func(t knownTitle) bool { return unreached[t.id] })
+	}
+	return titles, err
 }
 
 type reachingOnlyKey struct{}
@@ -805,11 +799,12 @@ type knownEpisode struct {
 type episodeList []knownEpisode
 
 func (l episodeList) find(season, number int) (knownEpisode, bool) {
-	i := slices.IndexFunc(l, func(e knownEpisode) bool { return e.season == season && e.number == number })
-	if i < 0 {
-		return knownEpisode{}, false
+	for i := range l {
+		if l[i].season == season && l[i].number == number {
+			return l[i], true
+		}
 	}
-	return l[i], true
+	return knownEpisode{}, false
 }
 
 // video finds the episode whose video identifier is id.
@@ -821,22 +816,29 @@ func (l episodeList) video(id string) (knownEpisode, bool) {
 	return l[i], true
 }
 
-// absolute finds the episode numbered n in the absolute numbering of its
-// series: the nth of its regular episodes listed, by season then number.
-func (l episodeList) absolute(n int) (knownEpisode, bool) {
-	regular := make([]knownEpisode, 0, len(l))
-	for _, e := range l {
-		if e.season > 0 && e.number > 0 {
-			regular = append(regular, e)
+// absoluteNumbers keeps the ordering for one import batch. Multiple
+// references to the same series share the sort, with specials left out
+// and each regular episode counted once.
+type absoluteNumbers map[string][]episodePlace
+
+func (a absoluteNumbers) place(series string, episodes episodeList, n int) (episodePlace, bool) {
+	if n <= 0 || n > len(episodes) {
+		return episodePlace{}, false
+	}
+	regular, ok := a[series]
+	if !ok {
+		regular = make([]episodePlace, 0, len(episodes))
+		for _, e := range episodes {
+			if e.season > 0 && e.number > 0 {
+				regular = append(regular, episodePlace{e.season, e.number})
+			}
 		}
+		slices.SortFunc(regular, comparePlaces)
+		regular = slices.Compact(regular)
+		a[series] = regular
 	}
-	place := func(a, b knownEpisode) int {
-		return cmp.Or(cmp.Compare(a.season, b.season), cmp.Compare(a.number, b.number))
-	}
-	slices.SortFunc(regular, place)
-	regular = slices.CompactFunc(regular, func(a, b knownEpisode) bool { return place(a, b) == 0 })
-	if n <= 0 || n > len(regular) {
-		return knownEpisode{}, false
+	if n > len(regular) {
+		return episodePlace{}, false
 	}
 	return regular[n-1], true
 }

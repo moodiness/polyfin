@@ -300,8 +300,8 @@ func (h *Handler) remuxFor(w http.ResponseWriter, r *http.Request, user accounts
 	// A play PlaybackInfo started with fast segments, which convert the
 	// video: a user who may not have it converted gets none, as from a URL
 	// kept from before the permission was taken away, or made up.
-	if ticks, err := strconv.ParseInt(query(r, "fastStartTicks"), 10, 64); err == nil && ticks >= 0 && !live && allowed.Video {
-		remux.FastStart, remux.Start = true, time.Duration(ticks)*100
+	if start, ok := parseTickDuration(query(r, "fastStartTicks")); ok && start >= 0 && !live && allowed.Video {
+		remux.FastStart, remux.Start = true, start
 	}
 	// The conversions PlaybackInfo chose follow from the URL, as they
 	// would for Jellyfin, through the same functions, under the limit it

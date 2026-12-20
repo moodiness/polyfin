@@ -9,14 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // earlyEnd is a version and what FFmpeg makes of it from its start: 30
@@ -24,8 +20,9 @@ import (
 // fifth from 14 to 18 seconds; and its fragmented MP4 output, with the
 // offsets of its fragments by their second.
 type earlyEnd struct {
-	ffmpeg, source, output string
-	plan                   Plan
+	ffmpeg, source string
+	output         []byte
+	plan           Plan
 	// fragments are the offsets of the fragments' moof boxes, and middles
 	// those of the middle of their media data, by the fragments' second.
 	fragments, middles map[int]int
@@ -36,12 +33,9 @@ type earlyEnd struct {
 // gets it.
 func earlyEndVersion(t *testing.T) earlyEnd {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("FFmpeg's stand-in is a shell script")
-	}
 	ffmpeg, _ := tools(t)
 	dir := t.TempDir()
-	v := earlyEnd{ffmpeg: ffmpeg, source: filepath.Join(dir, "source.mkv"), output: filepath.Join(dir, "output.mp4"),
+	v := earlyEnd{ffmpeg: ffmpeg, source: filepath.Join(dir, "source.mkv"),
 		fragments: map[int]int{}, middles: map[int]int{}}
 	if out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24", "-t", "30",
 		"-c:v", "libx264", "-preset", "veryfast", "-bf", "0", "-g", "24", "-keyint_min", "24", "-sc_threshold", "0", v.source).CombinedOutput(); err != nil {
@@ -61,14 +55,16 @@ func earlyEndVersion(t *testing.T) earlyEnd {
 	if i := slices.Index(args, "-progress"); i >= 0 {
 		args = slices.Delete(args, i, i+2)
 	}
-	args[len(args)-1] = v.output
+	output := filepath.Join(dir, "output.mp4")
+	args[len(args)-1] = output
 	if out, err := exec.Command(ffmpeg, args...).CombinedOutput(); err != nil {
 		t.Fatalf("make the output: %v: %s", err, out)
 	}
-	data, err := os.ReadFile(v.output)
+	data, err := os.ReadFile(output)
 	if err != nil {
 		t.Fatal(err)
 	}
+	v.output = data
 	var video uint32
 	var timescale uint64
 	second := -1
@@ -97,18 +93,17 @@ func earlyEndVersion(t *testing.T) earlyEnd {
 	return v
 }
 
-// standIn is an FFmpeg that runs the real one for what is not a job, and
-// does as body says for a job, writing down each run.
-func (v earlyEnd) standIn(t *testing.T, body string) (*Manager, *syncBuffer, func() int) {
+// standIn forwards real probes to FFmpeg. For jobs it writes the first
+// end bytes of the prepared MP4, then fails according to mode.
+func (v earlyEnd) standIn(t *testing.T, mode string, end int) (*Manager, *syncBuffer, func() int) {
 	t.Helper()
-	dir := t.TempDir()
-	runs, script := filepath.Join(dir, "runs"), filepath.Join(dir, "ffmpeg")
-	text := "#!/bin/sh\ncase \"$*\" in *pipe:1*) ;; *) exec '" + v.ffmpeg + "' \"$@\" ;; esac\necho run >> '" + runs + "'\n" + body
-	if err := process.WriteExecutable(script, strings.NewReader(text), 0o700); err != nil {
+	ffmpeg := fixtureFFmpeg(t, mode, v.ffmpeg)
+	runs := ffmpeg + ".runs"
+	if err := os.WriteFile(ffmpeg+".mp4", v.output[:end], 0o600); err != nil {
 		t.Fatal(err)
 	}
 	log := &syncBuffer{}
-	m, err := NewManager(script, t.TempDir(), slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	m, err := NewManager(ffmpeg, t.TempDir(), slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +139,7 @@ func (v earlyEnd) segment(ctx context.Context, m *Manager, session string, n int
 func TestFFmpegDyingTwiceAtTheSamePointEndsTheVersionThere(t *testing.T) {
 	t.Parallel()
 	v := earlyEndVersion(t)
-	m, log, runs := v.standIn(t, "head -c "+strconv.Itoa(v.middles[15])+" '"+v.output+"'\necho 'Invalid NAL unit size' >&2\nexit 134\n")
+	m, log, runs := v.standIn(t, "cut", v.middles[15])
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	for n := range 5 {
@@ -196,7 +191,7 @@ func TestFFmpegDyingTwiceAtTheSamePointEndsTheVersionThere(t *testing.T) {
 func TestFFmpegFailingFromTheSameSegmentIsGivenUpOn(t *testing.T) {
 	t.Parallel()
 	v := earlyEndVersion(t)
-	m, log, runs := v.standIn(t, "head -c "+strconv.Itoa(v.fragments[14])+" '"+v.output+"'\necho 'a fault' >&2\nexit 1\n")
+	m, log, runs := v.standIn(t, "fault", v.fragments[14])
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -229,9 +224,7 @@ func TestFFmpegFailingFromTheSameSegmentIsGivenUpOn(t *testing.T) {
 func TestFFmpegDyingOnceIsNotTheVersionsEnd(t *testing.T) {
 	t.Parallel()
 	v := earlyEndVersion(t)
-	marker := filepath.Join(t.TempDir(), "died")
-	m, log, runs := v.standIn(t, "if [ ! -f '"+marker+"' ]; then\n\t: > '"+marker+"'\n\thead -c "+strconv.Itoa(v.middles[15])+" '"+v.output+
-		"'\n\techo 'Invalid NAL unit size' >&2\n\texit 134\nfi\nexec '"+v.ffmpeg+"' \"$@\"\n")
+	m, log, runs := v.standIn(t, "cut-once", v.middles[15])
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	for n := range v.plan.Len() {

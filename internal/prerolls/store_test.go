@@ -17,6 +17,54 @@ import (
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
 )
 
+func TestListingRulesCannotChangeWhoSeesAClip(t *testing.T) {
+	t.Parallel()
+	s := New(Config{})
+	s.kept = &snapshot{
+		clips: map[accounts.ID]Clip{id(2): {ID: id(2)}, id(3): {ID: id(3), Missing: true}},
+		rules: []Rule{{ID: id(1), Enabled: true, Before: BeforeBoth, PerPlay: 1, Clips: []accounts.ID{id(3), id(2)},
+			Users: []accounts.ID{id(4)}, Groups: []accounts.ID{id(5)}, Genres: []string{"Drama"}, Ratings: []string{"G"}}},
+	}
+	rules, err := s.Rules(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules[0].Clips[1], rules[0].Users[0], rules[0].Groups[0] = id(6), id(7), id(8)
+	rules[0].Genres[0], rules[0].Ratings[0] = "Action", "R"
+	title := Title{Genres: []string{"Drama"}, Rating: "G"}
+	for _, viewer := range []accounts.User{{ID: id(4)}, {ID: id(9), GroupID: new(id(5))}} {
+		got, _ := s.decide(s.kept, nil, Choice{}, viewer, title, time.Now())
+		if len(got.Clips) != 1 || got.Clips[0].ID != id(2) {
+			t.Errorf("the original rule changed: %+v", got)
+		}
+	}
+}
+
+func BenchmarkPrerollChoice(b *testing.B) {
+	for _, size := range []struct{ rules, clips int }{{1, 1}, {20, 20}, {MaxRules, MaxClips}} {
+		b.Run(fmt.Sprintf("%dx%d", size.rules, size.clips), func(b *testing.B) {
+			s := New(Config{})
+			now := time.Now()
+			kept := &snapshot{clips: map[accounts.ID]Clip{}}
+			var clips []accounts.ID
+			for i := range size.clips {
+				key := id(byte(i + 1))
+				kept.clips[key] = Clip{ID: key, Missing: i%5 == 4}
+				clips = append(clips, key)
+			}
+			for i := range size.rules {
+				kept.rules = append(kept.rules, Rule{ID: id(byte(i + 1)), Enabled: true, Before: BeforeBoth, Clips: clips, PerPlay: 1})
+			}
+			for b.Loop() {
+				got, _ := s.decide(kept, nil, Choice{}, accounts.User{}, Title{}, now)
+				if len(got.Verdicts) != size.rules || len(got.Clips) != 1 || got.Clips[0].ID != clips[0] {
+					b.Fatal(got)
+				}
+			}
+		})
+	}
+}
+
 // fakeProbe reads the length a test clip's text gives, "video 12s", and
 // refuses any other file as no video.
 func fakeProbe(_ context.Context, path string) (time.Duration, error) {

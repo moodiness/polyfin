@@ -279,6 +279,83 @@ func TestOneOffImportsOnlyAdd(t *testing.T) {
 	h.want(t, "after the connection's list emptied", items(3, 1, 2)...)
 }
 
+func TestReplaceClearsAllEntriesAndQueuesUnairedSeries(t *testing.T) {
+	t.Parallel()
+	h := setup(t)
+	ctx := t.Context()
+	must(t, h.Add(ctx, h.user, []Group{{Title: item(1), Items: items(1)}}, 0))
+	must(t, h.Replace(ctx, h.user, nil))
+	h.want(t, "empty replacement")
+	if got := h.lists(t, item(1)); len(got) != 0 {
+		t.Fatalf("the replaced title is still held by %v", got)
+	}
+	series := item(101)
+	must(t, h.Replace(ctx, h.user, []Group{{Title: series, Series: series}}))
+	if got := h.pending(t); !slices.Equal(got, items(101)) {
+		t.Fatalf("waiting for an episode: %v", got)
+	}
+	h.lib.air(series, episodes(101, 1)...)
+	h.expandAll(t)
+	h.want(t, "after the first episode aired", episodes(101, 1)...)
+}
+
+func TestReplaceCancelsOmittedOwnSeriesButKeepsUnrelatedImports(t *testing.T) {
+	t.Parallel()
+	h := setup(t)
+	ctx := t.Context()
+	h.lib.air(item(101))
+	h.lib.air(item(102))
+	h.save(t, Import, false, dated(102, 3))
+	must(t, h.Add(ctx, h.user, []Group{{Title: item(101), Series: item(101)}}, 0))
+	must(t, h.Replace(ctx, h.user, nil))
+	if got := h.lists(t, item(101)); len(got) > 0 {
+		t.Errorf("the omitted series still belongs to %v", got)
+	}
+	h.lib.air(item(101), episodes(101, 1)...)
+	h.lib.air(item(102), episodes(102, 1)...)
+	h.anHourPasses(t)
+	h.expandAll(t)
+	h.want(t, "only the imported series should appear", episodes(102, 1)...)
+}
+
+func TestAddingAiredEpisodesFinishesAPendingSeries(t *testing.T) {
+	t.Parallel()
+	h := setup(t)
+	ctx := t.Context()
+	series := item(101)
+	must(t, h.Add(ctx, h.user, []Group{{Title: series, Series: series}}, 0))
+	must(t, h.Add(ctx, h.user, []Group{{Title: series, Series: series, Items: episodes(101, 1)}}, 0))
+	h.lib.air(series, episodes(101, 1, 2)...)
+	h.expandAll(t)
+	h.want(t, "later episodes are not added", episodes(101, 1)...)
+}
+
+func TestExpandLeavesAReaddedSeriesForItsNewLookup(t *testing.T) {
+	t.Parallel()
+	h := setup(t)
+	ctx := t.Context()
+	series := item(101)
+	groups := []Group{{Title: series, Series: series}}
+	must(t, h.Add(ctx, h.user, groups, 0))
+	// The user removes and adds the series again while its old lookup
+	// is in flight. Both requests can have the same timestamp.
+	h.WithEntries(func(context.Context, accounts.ID, accounts.ID) (Made, error) {
+		must(t, h.Remove(ctx, h.user, nil, items(101)))
+		must(t, h.Add(ctx, h.user, groups, 0))
+		return Made{Known: true, Series: series, Items: episodes(101, 1)}, nil
+	})
+	made, err := h.Expand(ctx, h.user, false)
+	must(t, err)
+	if made != 0 || !slices.Equal(h.pending(t), items(101)) {
+		t.Fatalf("an earlier lookup consumed the new request: made %d, pending %v", made, h.pending(t))
+	}
+	h.want(t, "the old result was discarded")
+	h.WithEntries(h.lib.entries)
+	h.lib.air(series, episodes(101, 1, 2)...)
+	h.expandAll(t)
+	h.want(t, "the new request", episodes(101, 1, 2)...)
+}
+
 // What a list newly holds waits, then goes at the top: the latest title
 // first, a series' episodes in order, those the playlist holds keeping
 // their place. An import never moves an entry.

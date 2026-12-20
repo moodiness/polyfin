@@ -723,16 +723,18 @@ func (s *Service) refreshSeries(ctx context.Context, st SeriesTimer, tell bool) 
 		return
 	}
 	now := s.now()
-	var recorded []Episode
+	var recorded episodeHistory
 	if st.RecordNewOnly {
-		if recorded, err = s.recordedEpisodes(ctx, st.ID); err != nil {
+		episodes, err := s.recordedEpisodes(ctx, st.ID)
+		if err != nil {
 			s.logger.Warn("A series timer's recorded episodes could not be read", "error", err)
 			return
 		}
+		recorded = indexEpisodes(episodes)
 	}
 	country := s.users.Settings().RatingCountry
 	q := library.GuideQuery{From: now, To: now.Add(guideReach), Keep: func(item library.Item) bool {
-		return Matches(st, item, recorded, now) && Allows(user, country, programKind, item.ParentalRating(), item.Genres)
+		return matches(st, item, recorded, now) && Allows(user, country, programKind, item.ParentalRating(), item.Genres)
 	}}
 	// A series bound to its channel records there even when apps do not
 	// list it; one on any channel takes the channels apps list.
@@ -822,6 +824,37 @@ func (e Episode) same(o Episode) bool {
 	return false
 }
 
+// episodeHistory indexes the numbered episodes once per guide refresh.
+// If either episode lacks a number, same must still compare the titles
+// and descriptions. Never use a matching title to override two numbers.
+type episodeHistory struct {
+	all, unnumbered []Episode
+	numbers         map[[2]int]bool
+}
+
+func indexEpisodes(episodes []Episode) episodeHistory {
+	h := episodeHistory{all: episodes}
+	if !slices.ContainsFunc(episodes, func(e Episode) bool { return e.Episode > 0 }) {
+		return h
+	}
+	h.numbers = make(map[[2]int]bool, len(episodes))
+	for _, e := range episodes {
+		if e.Episode > 0 {
+			h.numbers[[2]int{e.Season, e.Episode}] = true
+		} else {
+			h.unnumbered = append(h.unnumbered, e)
+		}
+	}
+	return h
+}
+
+func (h episodeHistory) contains(e Episode) bool {
+	if e.Episode <= 0 || h.numbers == nil {
+		return slices.ContainsFunc(h.all, e.same)
+	}
+	return h.numbers[[2]int{e.Season, e.Episode}] || slices.ContainsFunc(h.unnumbered, e.same)
+}
+
 // recordedEpisodes lists the episodes a series timer recorded in full.
 func (s *Service) recordedEpisodes(ctx context.Context, series accounts.ID) ([]Episode, error) {
 	rows, err := s.db.Query(ctx, "SELECT season, episode, title, description FROM live_series_episodes WHERE series_timer_id = $1", series)
@@ -845,6 +878,10 @@ func (s *Service) recordedEpisodes(ctx context.Context, series accounts.ID) ([]E
 // those it marks new; an unmarked one is left out when it airs one of the
 // episodes recorded.
 func Matches(st SeriesTimer, program library.Item, recorded []Episode, now time.Time) bool {
+	return matches(st, program, episodeHistory{all: recorded}, now)
+}
+
+func matches(st SeriesTimer, program library.Item, recorded episodeHistory, now time.Time) bool {
 	if program.Kind != library.KindProgram || program.StartDate == nil || program.EndDate == nil || program.Channel == nil ||
 		!program.EndDate.After(now) || !strings.EqualFold(strings.TrimSpace(program.Name), strings.TrimSpace(st.Name)) {
 		return false
@@ -864,7 +901,7 @@ func Matches(st SeriesTimer, program library.Item, recorded []Episode, now time.
 		return false
 	}
 	if st.RecordNewOnly && !program.New {
-		return !program.Repeat && !slices.ContainsFunc(recorded, episodeOf(program).same)
+		return !program.Repeat && !recorded.contains(episodeOf(program))
 	}
 	return true
 }

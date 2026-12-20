@@ -18,6 +18,33 @@ import (
 // testSeason is the season of the streamed episodes of the tests.
 var testSeason = accounts.ID{0x5e}
 
+func TestListenQueuesEachVersionOnlyOnce(t *testing.T) {
+	t.Parallel()
+	s := &Service{
+		Options: Options{Settings: func() accounts.Settings { return accounts.Settings{SkipButtons: true, StreamIntros: true} }},
+		streams: make(chan []Stream, 1), listening: map[accounts.ID]bool{},
+	}
+	first := Stream{Version: accounts.ID{1}, Duration: time.Hour, Size: 100}
+	second := Stream{Version: accounts.ID{2}, Duration: time.Hour, Size: 200}
+	s.Listen(first, first)
+	s.Listen(second) // No room. It must still be possible to queue it later.
+	if len(s.streams) != 1 || s.listening[second.Version] {
+		t.Fatal("a full queue lost track of which versions are waiting")
+	}
+	if batch := <-s.streams; len(batch) != 1 || batch[0].Version != first.Version {
+		t.Fatalf("queued %d entries for the same version", len(batch))
+	}
+	s.Listen(first, second, second)
+	select {
+	case batch := <-s.streams:
+		if len(batch) != 1 || batch[0].Version != second.Version {
+			t.Fatalf("queued %d entries, want the second version alone", len(batch))
+		}
+	default:
+		t.Fatal("the second version could not be queued")
+	}
+}
+
 // The streamed episodes of the tests last streamLength, in 8 kHz PCM, the
 // rate of the fingerprints, so that they are quick to make and to hear:
 // their first and last quarters, 40 seconds, hold their tune, an intro or

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -150,18 +151,48 @@ func airedName(name string) string {
 	return b.String()
 }
 
+// Most lists arrive in episode order. Only build an index when the
+// first repeated or out-of-order place makes a duplicate possible.
+type episodePositions map[episodePlace]int
+
+func indexPlaces(episodes []airedEpisode) episodePositions {
+	index := make(episodePositions, len(episodes))
+	for i := len(episodes) - 1; i >= 0; i-- {
+		index[episodes[i].place] = i
+	}
+	return index
+}
+
+func (index *episodePositions) accept(episodes []airedEpisode, place episodePlace) bool {
+	if place.season < 0 || place.number <= 0 {
+		return false
+	}
+	if *index == nil {
+		if len(episodes) == 0 || comparePlaces(episodes[len(episodes)-1].place, place) < 0 {
+			return true
+		}
+		*index = indexPlaces(episodes)
+	}
+	if _, seen := (*index)[place]; seen {
+		return false
+	}
+	(*index)[place] = len(episodes)
+	return true
+}
+
 // videoEpisodes are the episodes of videos, each place once, at the
 // places tmdbNumbers gives them when tmdb, as an addon numbering as TMDB
 // does names them, else as the addon numbers them.
 func videoEpisodes(videos []stremio.Video, tmdb bool) []airedEpisode {
 	episodes := make([]airedEpisode, 0, len(videos))
+	var seen episodePositions
 	for _, video := range videos {
 		place := episodePlace{int(video.Season), video.EpisodeNumber()}
 		if tmdb {
 			numbers := tmdbNumbers(video)
 			place = episodePlace{numbers[0], numbers[1]}
 		}
-		if place.season < 0 || place.number <= 0 || slices.ContainsFunc(episodes, func(e airedEpisode) bool { return e.place == place }) {
+		if !seen.accept(episodes, place) {
 			continue
 		}
 		episodes = append(episodes, airedEpisode{place: place, day: episodeDay(video.Released), name: airedName(video.DisplayName())})
@@ -182,9 +213,10 @@ func listedEpisodes(listed episodeList) []airedEpisode {
 		return []airedEpisode{}
 	}
 	episodes := make([]airedEpisode, 0, len(listed))
+	var seen episodePositions
 	for _, e := range listed {
 		place := episodePlace{e.season, e.number}
-		if place.season < 0 || place.number <= 0 || slices.ContainsFunc(episodes, func(a airedEpisode) bool { return a.place == place }) {
+		if !seen.accept(episodes, place) {
 			continue
 		}
 		episodes = append(episodes, airedEpisode{place: place, day: e.day, name: e.name})
@@ -249,15 +281,33 @@ func sameCounts(a, b map[int]int) bool {
 // TMDB hold as many episodes, each aired within a day of its namesake
 // when both tell the day.
 func episodesAgree(addon, aired []airedEpisode) bool {
+	// When both lists already have the same increasing places, there
+	// is no need to count seasons or look up a place by number.
+	if len(addon) == len(aired) {
+		same := true
+		for i, a := range addon {
+			if a.place != aired[i].place || i > 0 && comparePlaces(addon[i-1].place, a.place) >= 0 {
+				same = false
+				break
+			}
+			if a.place.season > 0 && !a.day.IsZero() && !aired[i].day.IsZero() && !nearDays(a, aired[i]) {
+				return false
+			}
+		}
+		if same {
+			return true
+		}
+	}
 	if !sameCounts(regularCounts(addon), regularCounts(aired)) {
 		return false
 	}
+	byPlace := indexPlaces(addon)
 	for _, t := range aired {
 		if t.place.season <= 0 {
 			continue
 		}
-		i := slices.IndexFunc(addon, func(a airedEpisode) bool { return a.place == t.place })
-		if i < 0 || !addon[i].day.IsZero() && !t.day.IsZero() && !nearDays(addon[i], t) {
+		i, ok := byPlace[t.place]
+		if !ok || !addon[i].day.IsZero() && !t.day.IsZero() && !nearDays(addon[i], t) {
 			return false
 		}
 	}
@@ -277,18 +327,16 @@ func seasonsAgree(addon []airedEpisode, seasons []tmdb.SeasonSummary) bool {
 	if !sameCounts(regularCounts(addon), counts) {
 		return false
 	}
+	earliest := make(map[int]airedEpisode, len(counts))
+	for _, a := range addon {
+		if prev := earliest[a.place.season]; !a.day.IsZero() && (prev.day.IsZero() || a.day.Before(prev.day)) {
+			earliest[a.place.season] = a
+		}
+	}
 	for _, s := range seasons {
 		first := airedEpisode{day: episodeDay(s.AirDate)}
-		if s.Season <= 0 || first.day.IsZero() {
-			continue
-		}
-		var earliest airedEpisode
-		for _, a := range addon {
-			if a.place.season == s.Season && !a.day.IsZero() && (earliest.day.IsZero() || a.day.Before(earliest.day)) {
-				earliest = a
-			}
-		}
-		if !earliest.day.IsZero() && !nearDays(earliest, first) {
+		a := earliest[s.Season]
+		if s.Season > 0 && !first.day.IsZero() && !a.day.IsZero() && !nearDays(a, first) {
 			return false
 		}
 	}
@@ -324,41 +372,50 @@ func alignEpisodes(addon, aired []airedEpisode) [][4]int {
 			taken[j] = true
 		}
 	}
-	// byDay pairs in order TMDB's episodes left within a day of the same
-	// episodes of the addon left, as many of them, and at least least.
+	// Episodes within a day form a contiguous window in air-date order.
+	// Equal windows mean exactly the same candidates, even when two
+	// different dates have the same neighbours. Drop claimed episodes
+	// between passes, never while a pass is gathering its claims.
+	available := make([]int, 0, len(addon))
+	for j := range addon {
+		if !addon[j].day.IsZero() {
+			available = append(available, j)
+		}
+	}
+	slices.SortFunc(available, func(a, b int) int { return addon[a].day.Compare(addon[b].day) })
+	type window struct{ start, end int }
+	within := func(day time.Time) window {
+		if day.IsZero() {
+			return window{}
+		}
+		from, to := day.Add(-24*time.Hour), day.Add(24*time.Hour)
+		start := sort.Search(len(available), func(i int) bool { return !addon[available[i]].day.Before(from) })
+		end := sort.Search(len(available), func(i int) bool { return addon[available[i]].day.After(to) })
+		return window{start, end}
+	}
+	// Pair groups of equal size in episode order.
 	byDay := func(least int) {
-		near := map[string][]int{}
-		candidates := map[string][]int{}
-		var groups []string
+		available = slices.DeleteFunc(available, func(j int) bool { return taken[j] })
+		groups := map[window][]int{}
 		for i, t := range aired {
-			if paired[i] >= 0 {
-				continue
-			}
-			var nearest []int
-			var key strings.Builder
-			for j, a := range addon {
-				if !taken[j] && nearDays(a, t) {
-					nearest = append(nearest, j)
-					key.WriteString(strconv.Itoa(j))
-					key.WriteByte(',')
+			if paired[i] < 0 {
+				w := within(t.day)
+				if w.end-w.start >= least {
+					groups[w] = append(groups[w], i)
 				}
 			}
-			if len(nearest) < least {
-				continue
-			}
-			if _, ok := near[key.String()]; !ok {
-				groups = append(groups, key.String())
-			}
-			near[key.String()] = append(near[key.String()], i)
-			candidates[key.String()] = nearest
 		}
 		claims := map[int]int{}
-		for _, key := range groups {
-			tmdbSide, addonSide := near[key], candidates[key]
+		for w, tmdbSide := range groups {
+			addonSide := available[w.start:w.end]
 			if len(tmdbSide) != len(addonSide) {
 				continue
 			}
 			slices.SortFunc(tmdbSide, func(a, b int) int { return comparePlaces(aired[a].place, aired[b].place) })
+			addonSide = slices.Clone(addonSide)
+			// Restore provider order before comparing episode numbers.
+			// Repeated numbers can have different names and dates.
+			slices.Sort(addonSide)
 			slices.SortFunc(addonSide, func(a, b int) int { return comparePlaces(addon[a].place, addon[b].place) })
 			for k, i := range tmdbSide {
 				claims[i] = addonSide[k]
@@ -375,8 +432,9 @@ func alignEpisodes(addon, aired []airedEpisode) [][4]int {
 			continue
 		}
 		found := -1
-		for j, a := range addon {
-			if taken[j] || a.name != t.name || !nearDays(a, t) {
+		w := within(t.day)
+		for _, j := range available[w.start:w.end] {
+			if taken[j] || addon[j].name != t.name {
 				continue
 			}
 			if found >= 0 {

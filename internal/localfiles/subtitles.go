@@ -61,72 +61,102 @@ type sidecar struct {
 // sidecars finds the video each subtitle file found belongs to, by the
 // subtitle file's path: a video in its folder whose name its own begins
 // with, followed by a dot or its extension, the longest such name when
-// several are; names are compared in any case. A disc's name is its
-// folder's, the folder's own (root) for a disc at its root. A movie in
-// parts is named without its part marker (see partsStem): the subtitle
-// files named after one of its parts, timed on that part alone, are left
-// out. Subtitle files that belong to no video are left out, and so are
-// .idx files without their .sub file; the titles of shows' discs have
-// none. entries are the folder's files, by path, as a scan reads them in a
-// folder of kind.
+// several are, the first path in a tie; names are compared in any case.
+// A disc's name is its folder's, the folder's own (root) for a disc at
+// its root. A movie in parts is named without its part marker (see
+// partsStem): the subtitle files named after one of its parts, timed
+// on that part alone, are left out. Subtitle files that belong to no
+// video are left out, as are .idx files without their .sub file. The
+// titles of shows' discs have none. entries are the folder's files, by
+// path, as a scan reads them in a folder of kind.
 func sidecars(kind, root string, entries map[string]entry, sides map[string]found) map[string]sidecar {
-	type video struct {
-		name, path string
-		parts      bool
+	// Only index videos in folders with subtitle files. Look up a VobSub
+	// pair in its own folder, first by the exact name, then in any case.
+	dirs := map[string]bool{}
+	type subName struct {
+		dir, name string
+		folded    bool
 	}
-	videos := map[string][]video{}
+	subs := map[subName]string{}
+	count := 0
+	for rel := range sides {
+		ext := path.Ext(rel)
+		if strings.EqualFold(ext, ".sub") {
+			dir, name := path.Dir(rel), stem(rel)
+			for _, key := range [...]subName{{dir, name, false}, {dir, strings.ToLower(name), true}} {
+				if old := subs[key]; old == "" || rel < old {
+					subs[key] = rel
+				}
+			}
+		} else if subtitleFormats[strings.ToLower(ext)] != "" {
+			dirs[path.Dir(rel)] = true
+			count++
+		}
+	}
+	result := make(map[string]sidecar, count)
+	if count == 0 {
+		return result
+	}
+	type video struct {
+		dir  string
+		name playback.VideoStem
+	}
+	videos := make(map[video]string, min(len(entries), count))
 	for rel, e := range entries {
 		dir, name := path.Dir(rel), stem(rel)
-		if _, _, ok := showTitle(rel); ok && kind == KindShows {
-			continue
-		}
 		if kind == KindMovies && e.unit != rel {
 			dir, name = e.unit, path.Base(e.unit)
 			if e.unit == "." {
 				name = root
 			}
 		}
+		if !dirs[dir] {
+			continue
+		}
+		if kind == KindShows {
+			if _, _, ok := showTitle(rel); ok {
+				continue
+			}
+		}
 		if e.file.parts != nil {
 			name = partsStem(rel, root)
 		}
 		if name != "" {
-			videos[dir] = append(videos[dir], video{name: name, path: rel, parts: e.file.parts != nil})
+			key := video{dir, playback.FoldVideoStem(name)}
+			if old := videos[key]; old == "" || rel < old {
+				videos[key] = rel
+			}
 		}
 	}
-	// A VobSub pair's .sub file, by its .idx file's path, in any case.
-	subs := map[string]string{}
-	for rel := range sides {
-		if strings.EqualFold(path.Ext(rel), ".sub") {
-			subs[strings.ToLower(strings.TrimSuffix(rel, path.Ext(rel)))] = rel
-		}
-	}
-	result := map[string]sidecar{}
 	for rel, f := range sides {
 		format := subtitleFormats[strings.ToLower(path.Ext(rel))]
 		if format == "" {
 			continue
 		}
-		name := stem(rel)
-		var owner video
-		var rest string
-		for _, v := range videos[path.Dir(rel)] {
-			if after, ok := playback.SubtitleNamed(v.name, name); ok && len(v.name) > len(owner.name) {
+		dir, name := path.Dir(rel), stem(rel)
+		var owner, rest string
+		for prefix, after := range playback.SubtitlePrefixes(name) {
+			if v := videos[video{dir, prefix}]; v != "" {
 				owner, rest = v, after
 			}
 		}
-		if owner.path == "" {
+		if owner == "" {
 			continue
 		}
 		// "Movie.cd1.srt" is timed on the first part of "Movie.cd1.avi"
 		// and "Movie.cd2.avi" alone.
-		if word, _, _ := strings.Cut(strings.TrimPrefix(rest, "."), "."); owner.parts {
+		if word, _, _ := strings.Cut(strings.TrimPrefix(rest, "."), "."); entries[owner].file.parts != nil {
 			if _, ok := partOf(word); ok {
 				continue
 			}
 		}
-		side := sidecar{video: owner.path, file: f, format: format, subtitleTags: readSubtitleTags(rest)}
+		side := sidecar{video: owner, file: f, format: format, subtitleTags: readSubtitleTags(rest)}
 		if format == "idx" {
-			if side.pair = subs[strings.ToLower(strings.TrimSuffix(rel, path.Ext(rel)))]; side.pair == "" {
+			side.pair = subs[subName{dir, name, false}]
+			if side.pair == "" {
+				side.pair = subs[subName{dir, strings.ToLower(name), true}]
+			}
+			if side.pair == "" {
 				continue
 			}
 			sub := sides[side.pair]

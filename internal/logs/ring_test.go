@@ -1,13 +1,95 @@
 package logs
 
 import (
+	"bytes"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 )
+
+func TestEmptyWritesAndDisabledRingsKeepNoLines(t *testing.T) {
+	t.Parallel()
+	for _, capacity := range []int{1024, 0, -1} {
+		var echo bytes.Buffer
+		ring := NewEchoingRing(capacity, &echo)
+		var p []byte
+		if capacity <= 0 {
+			p = []byte("a log message\n")
+		}
+		if n, err := ring.Write(p); n != len(p) || err != nil {
+			t.Errorf("wrote %d of %d: %v", n, len(p), err)
+		}
+		if lines, next := ring.Since(0, 0); len(lines) != 0 || next != 0 || echo.Len() != 0 {
+			t.Errorf("capacity %d: %q, next %d, echo %q", capacity, lines, next, echo.String())
+		}
+	}
+}
+
+func TestConcurrentRecordsHaveTheSameOrderInTheEcho(t *testing.T) {
+	t.Parallel()
+	var echo bytes.Buffer
+	ring := NewEchoingRing(Capacity, &echo)
+	var wg sync.WaitGroup
+	for writer := range 12 {
+		wg.Go(func() {
+			for i := range 50 {
+				fmt.Fprintf(ring, "%d first %d\n%d second %d\n", writer, i, writer, i)
+			}
+		})
+	}
+	wg.Wait()
+	if !bytes.Equal(ring.Contents(), echo.Bytes()) {
+		t.Error("concurrent records appeared in a different order in the echo")
+	}
+}
+
+func TestReadingAndEvictingLogLinesLeavesOlderReadsAlone(t *testing.T) {
+	t.Parallel()
+	ring := NewRing(16)
+	input := []byte("first\n\nlast\n")
+	_, _ = ring.Write(input)
+	clear(input)
+	lines, next := ring.Since(0, 0)
+	if len(lines) != 3 || next != 3 {
+		t.Fatalf("read %q at %d", lines, next)
+	}
+	lines[0] = "changed"
+	clear(ring.Contents())
+	if got := string(ring.Contents()); got != "first\n\nlast\n" {
+		t.Errorf("changed log content: %q", got)
+	}
+	_, _ = ring.Write([]byte("another message\n"))
+	if lines[2] != "last" {
+		t.Errorf("evicted line became %q", lines[2])
+	}
+}
+
+func BenchmarkLogRing(b *testing.B) {
+	ring := NewRing(Capacity)
+	line := []byte("time=2026-10-10T12:34:56Z level=INFO msg=\"Playback started\" player=TV version=1 stream=video\n")
+	for range 5000 {
+		_, _ = ring.Write(line)
+	}
+	for _, limit := range []int{500, 5000} {
+		b.Run(fmt.Sprint(limit), func(b *testing.B) {
+			for b.Loop() {
+				if lines, _ := ring.Since(0, limit); len(lines) != limit {
+					b.Fatal(len(lines))
+				}
+			}
+		})
+	}
+	b.Run("write", func(b *testing.B) {
+		for b.Loop() {
+			_, _ = ring.Write(line)
+		}
+	})
+}
 
 func TestALongLineIsCutAndKeepsTheLinesBeforeIt(t *testing.T) {
 	t.Parallel()

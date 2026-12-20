@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -14,6 +15,58 @@ import (
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/userdata"
 )
+
+// Each listing selects a fresh ordering from the same catalog titles.
+func BenchmarkSmartOrder(b *testing.B) {
+	catalog := make([]smartTitle, 2000)
+	for i := range catalog {
+		n := (i * 173) % len(catalog)
+		catalog[i].item = Item{Name: fmt.Sprintf("Épisode %04d", n), ProductionYear: 1980 + n%40}
+	}
+	for _, order := range []string{smartlists.SortName, smartlists.SortPremiere} {
+		list := smartlists.List{Sort: order}
+		b.Run(order, func(b *testing.B) {
+			for b.Loop() {
+				titles := make([]*smartTitle, len(catalog))
+				for i := range catalog {
+					titles[i] = &catalog[i]
+				}
+				sortSmart(titles, list, accounts.ID{}, time.Time{})
+				if order == smartlists.SortName && titles[0].item.Name != "Épisode 0000" || order == smartlists.SortPremiere && titles[0].item.ProductionYear != 2019 {
+					b.Fatal(titles[0].item.Name)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkSmartDescriptions(b *testing.B) {
+	list := smartlists.List{
+		Rules: group(smartlists.MatchAll,
+			group(smartlists.MatchAny, smartlists.Rule{Field: smartlists.FieldGenre, Value: "Comedy"}, smartlists.Rule{Field: smartlists.FieldGenre, Value: "Action"}),
+			smartlists.Rule{Field: smartlists.FieldRating, Min: new(6.5)}, smartlists.Rule{Field: smartlists.FieldYear, Min: new(1980.0)}),
+		Exclude: group(smartlists.MatchAny, smartlists.Rule{Field: smartlists.FieldRuntime, Max: new(15.0)}),
+	}
+	titles := make([]smartlists.Title, 2000)
+	for i := range titles {
+		titles[i] = smartlists.Title{Series: i%2 == 0, Year: 2005, GenresKnown: true, Rated: true, Runtime: 50}
+		if i%10 == 0 {
+			titles[i].Runtime = 0
+		}
+	}
+	for b.Loop() {
+		needsDescription := descriptionTest(list)
+		count := 0
+		for i := range titles {
+			if needsDescription(&titles[i]) {
+				count++
+			}
+		}
+		if count != 200 {
+			b.Fatal(count)
+		}
+	}
+}
 
 // cinemaAddon serves Popular, a movie catalog that offers a genre filter,
 // and Shows, a series catalog that offers none, in pages of 2. Their

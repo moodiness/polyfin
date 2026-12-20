@@ -69,46 +69,49 @@ type object struct {
 	container  bool
 	// class is its UPnP class.
 	class string
-	item  library.Item
-	// hasItem tells item describes it.
-	hasItem bool
+	// item is nil for the server's own lists and the root.
+	item *library.Item
 	// children is the count of a container's children, -1 unknown.
 	children int
 }
 
-// objectOf names an item listed under parent, and tells whether a device
-// can browse or play it.
-func objectOf(item library.Item, parent string) (object, bool) {
-	o := object{parent: parent, title: item.Name, item: item, hasItem: true, children: -1}
-	id := item.ID.String()
+// objectClass tells how a device browses or plays item. An empty prefix
+// means the item has no place in the ContentDirectory.
+func objectClass(item *library.Item) (prefix, class string) {
 	switch item.Kind {
 	case library.KindMovie:
-		o.id, o.class = leafPrefix+id, "object.item.videoItem.movie"
+		return leafPrefix, "object.item.videoItem.movie"
 	case library.KindEpisode, library.KindVideo, library.KindRecording, library.KindReplay:
-		o.id, o.class = leafPrefix+id, "object.item.videoItem"
+		return leafPrefix, "object.item.videoItem"
 	case library.KindChannel:
-		o.id, o.class = leafPrefix+id, "object.item.videoItem.videoBroadcast"
+		return leafPrefix, "object.item.videoItem.videoBroadcast"
 	case library.KindTrack, library.KindAudiobook:
-		o.id, o.class = leafPrefix+id, "object.item.audioItem.musicTrack"
+		return leafPrefix, "object.item.audioItem.musicTrack"
 	case library.KindSeries:
-		o.id, o.class, o.container = seriesPrefix+id, "object.container.storageFolder", true
+		return seriesPrefix, "object.container.storageFolder"
 	case library.KindSeason:
-		o.id, o.class, o.container = seasonPrefix+item.SeriesID.String()+"."+id, "object.container.storageFolder", true
+		return seasonPrefix, "object.container.storageFolder"
 	case library.KindAlbum:
-		o.id, o.class, o.container = musicPrefix+id, "object.container.album.musicAlbum", true
+		return musicPrefix, "object.container.album.musicAlbum"
 	case library.KindArtist:
-		o.id, o.class, o.container = musicPrefix+id, "object.container.person.musicArtist", true
+		return musicPrefix, "object.container.person.musicArtist"
 	case library.KindMusicPlaylist:
-		o.id, o.class, o.container = musicPrefix+id, "object.container.playlistContainer", true
-	case library.KindLibrary, library.KindCollection, library.KindFolder:
-		o.id, o.class, o.container = folderPrefix+id, "object.container.storageFolder", true
+		return musicPrefix, "object.container.playlistContainer"
+	case library.KindLibrary, library.KindCollection, library.KindFolder, library.KindReplayFolder:
 		if item.CollectionType == "music" {
-			o.id = musicPrefix + id
+			return musicPrefix, "object.container.storageFolder"
 		}
-	default:
-		return o, false
+		return folderPrefix, "object.container.storageFolder"
 	}
-	return o, true
+	return "", ""
+}
+
+func objectOf(item *library.Item, parent, prefix, class string) object {
+	id := item.ID.String()
+	if prefix == seasonPrefix {
+		id = item.SeriesID.String() + "." + id
+	}
+	return object{id: prefix + id, parent: parent, title: item.Name, item: item, class: class, container: prefix != leafPrefix, children: -1}
 }
 
 // listText are the names of the server's own lists, by language.
@@ -139,24 +142,27 @@ func (s *Service) roots(ctx context.Context, user accounts.User) ([]object, erro
 	if err != nil {
 		return nil, err
 	}
-	var objects []object
-	for _, l := range libraries {
-		if o, ok := objectOf(l, rootID); ok {
-			objects = append(objects, o)
-		}
-	}
+	objects, _ := objectPage(libraries, rootID, 0, len(libraries))
 	if has, err := s.options.Library.HasChannels(ctx, user); err != nil {
 		return nil, err
 	} else if has {
 		objects = append(objects, s.list(liveTvID))
 	}
-	name, err := s.options.Library.WatchlistName(ctx, user)
+	watchlist, err := s.watchlist(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	watchlist := s.list(watchlistID)
-	watchlist.title = name
 	return append(objects, watchlist, s.list(resumeID), s.list(nextUpID)), nil
+}
+
+func (s *Service) watchlist(ctx context.Context, user accounts.User) (object, error) {
+	name, err := s.options.Library.WatchlistName(ctx, user)
+	if err != nil {
+		return object{}, err
+	}
+	o := s.list(watchlistID)
+	o.title = name
+	return o, nil
 }
 
 // window returns the part of a list a request asks for.
@@ -165,16 +171,22 @@ func window(objects []object, start, count int) []object {
 	return objects[start:min(start+count, len(objects))]
 }
 
-// objects returns the objects of items under parent that a device can
-// browse or play.
-func objects(items []library.Item, parent string) []object {
-	var result []object
-	for _, item := range items {
-		if o, ok := objectOf(item, parent); ok {
-			result = append(result, o)
+// objectPage counts every browsable item, but formats IDs and keeps
+// objects only for the requested page. Apply the offset after filtering.
+func objectPage(items []library.Item, parent string, start, count int) ([]object, int) {
+	page := make([]object, 0, min(count, max(0, len(items)-start)))
+	total := 0
+	for i := range items {
+		prefix, class := objectClass(&items[i])
+		if prefix == "" {
+			continue
 		}
+		if total >= start && len(page) < count {
+			page = append(page, objectOf(&items[i], parent, prefix, class))
+		}
+		total++
 	}
-	return result
+	return page, total
 }
 
 // children lists a container's children from start, count of them, and
@@ -184,10 +196,12 @@ func (s *Service) children(ctx context.Context, user accounts.User, id string, s
 		if err != nil {
 			return nil, 0, err
 		}
-		all := objects(items, id)
-		return window(all, start, count), len(all), nil
+		page, total := objectPage(items, id, start, count)
+		return page, total, nil
 	}
 	switch {
+	case id == "":
+		return nil, 0, library.ErrNotFound
 	case id == rootID:
 		all, err := s.roots(ctx, user)
 		if err != nil {
@@ -202,7 +216,8 @@ func (s *Service) children(ctx context.Context, user accounts.User, id string, s
 		if err != nil {
 			return nil, 0, err
 		}
-		return objects(items, id), total, nil
+		page, _ := objectPage(items, id, 0, len(items))
+		return page, total, nil
 	case id == liveTvID:
 		return whole(s.options.Library.Channels(ctx, user))
 	case id == watchlistID:
@@ -221,7 +236,8 @@ func (s *Service) children(ctx context.Context, user accounts.User, id string, s
 		}
 		// What cannot be browsed nor played is left out of the page, not
 		// of the total, which the catalogs alone know.
-		return objects(page.Items, id), page.Total, nil
+		listed, _ := objectPage(page.Items, id, 0, len(page.Items))
+		return listed, page.Total, nil
 	case seriesPrefix:
 		series, err := accounts.ParseID(rest)
 		if err != nil {
@@ -253,21 +269,12 @@ func (s *Service) children(ctx context.Context, user accounts.User, id string, s
 	return nil, 0, library.ErrNotFound
 }
 
-// item reads the item an ID's rest names: a library among the user's, or
-// any other item.
+// Item resolves a user's libraries as well as their contents. Listing
+// all libraries here would fetch unrelated artwork on each metadata read.
 func (s *Service) item(ctx context.Context, user accounts.User, rest string) (library.Item, error) {
 	id, err := accounts.ParseID(rest)
 	if err != nil {
 		return library.Item{}, library.ErrNotFound
-	}
-	libraries, err := s.options.Library.Libraries(ctx, user)
-	if err != nil {
-		return library.Item{}, err
-	}
-	for _, l := range libraries {
-		if l.ID == id {
-			return l, nil
-		}
 	}
 	return s.options.Library.Item(ctx, user, id)
 }
@@ -277,6 +284,8 @@ func (s *Service) metadata(ctx context.Context, user accounts.User, id string) (
 	switch id {
 	case rootID:
 		return object{id: rootID, parent: "-1", title: s.name(), container: true, class: "object.container", children: -1}, nil
+	case watchlistID:
+		return s.watchlist(ctx, user)
 	case resumeID, nextUpID, liveTvID:
 		return s.list(id), nil
 	case "":
@@ -290,26 +299,26 @@ func (s *Service) metadata(ctx context.Context, user accounts.User, id string) (
 	if err != nil {
 		return object{}, err
 	}
-	o, ok := objectOf(item, s.parentOf(item))
-	if !ok {
+	prefix, class := objectClass(&item)
+	if prefix == "" {
 		return object{}, library.ErrNotFound
 	}
-	return o, nil
+	return objectOf(&item, parentOf(&item), prefix, class), nil
 }
 
 // parentOf names the container an item is listed in, as far as it tells.
-func (s *Service) parentOf(item library.Item) string {
+func parentOf(item *library.Item) string {
 	switch {
 	case item.Kind == library.KindEpisode && item.SeasonID != (accounts.ID{}):
 		return seasonPrefix + item.SeriesID.String() + "." + item.SeasonID.String()
 	case item.Kind == library.KindSeason:
 		return seriesPrefix + item.SeriesID.String()
-	case item.Kind == library.KindLibrary:
+	case item.Kind == library.KindLibrary || item.ParentID == (accounts.ID{}):
 		return rootID
-	case item.ParentID != (accounts.ID{}):
-		return folderPrefix + item.ParentID.String()
+	case library.MusicKind(item.Kind) || item.CollectionType == "music":
+		return musicPrefix + item.ParentID.String()
 	}
-	return rootID
+	return folderPrefix + item.ParentID.String()
 }
 
 // contentDirectoryAction answers ContentDirectory.
@@ -397,7 +406,8 @@ func (s *Service) browse(r *http.Request, action soapAction) ([][2]string, *upnp
 
 // result is a Browse or Search answer.
 func (s *Service) result(r *http.Request, c client, listed []object, total int) [][2]string {
-	return [][2]string{{"Result", s.didl(r, c, listed)}, {"NumberReturned", strconv.Itoa(len(listed))},
+	xml, returned := s.didl(r, c, listed)
+	return [][2]string{{"Result", xml}, {"NumberReturned", strconv.Itoa(returned)},
 		{"TotalMatches", strconv.Itoa(max(total, len(listed)))}, {"UpdateID", "1"}}
 }
 
@@ -420,8 +430,9 @@ func (s *Service) search(r *http.Request, action soapAction) ([][2]string, *upnp
 		return s.result(r, c, nil, 0), nil
 	}
 	term := strings.ReplaceAll(strings.TrimSpace(match[1]), `\"`, `"`)
-	audio := strings.Contains(strings.ToLower(criteria), "audioitem") || strings.Contains(strings.ToLower(criteria), "musicalbum")
-	video := strings.Contains(strings.ToLower(criteria), "videoitem")
+	lower := strings.ToLower(criteria)
+	audio := strings.Contains(lower, "audioitem") || strings.Contains(lower, "musicalbum")
+	video := strings.Contains(lower, "videoitem")
 	limit := start + count
 	var items []library.Item
 	var err error
@@ -437,13 +448,14 @@ func (s *Service) search(r *http.Request, action soapAction) ([][2]string, *upnp
 		}
 		return nil, &errActionFailed
 	}
-	all := objects(items, action.args["ContainerID"])
-	return s.result(r, c, window(all, start, count), len(all)), nil
+	page, total := objectPage(items, action.args["ContainerID"], start, count)
+	return s.result(r, c, page, total), nil
 }
 
 // didl writes objects as DIDL-Lite: containers with their posters, and
 // items with the one resource the device is offered.
-func (s *Service) didl(r *http.Request, c client, listed []object) string {
+func (s *Service) didl(r *http.Request, c client, listed []object) (string, int) {
+	returned := 0
 	base := "http://" + r.Host
 	var b strings.Builder
 	b.WriteString(`<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" ` +
@@ -459,9 +471,10 @@ func (s *Service) didl(r *http.Request, c client, listed []object) string {
 			writeElement(&b, "upnp:class", o.class)
 			s.writeArt(&b, base, o)
 			b.WriteString("</container>")
+			returned++
 			continue
 		}
-		resource, ok := s.options.Player.Resource(r.Context(), c.user, o.item, c.profile)
+		resource, ok := s.options.Player.Resource(r.Context(), c.user, *o.item, c.profile)
 		if !ok {
 			continue
 		}
@@ -535,9 +548,10 @@ func (s *Service) didl(r *http.Request, c client, listed []object) string {
 			b.WriteString(`</sec:CaptionInfoEx>`)
 		}
 		b.WriteString("</item>")
+		returned++
 	}
 	b.WriteString("</DIDL-Lite>")
-	return b.String()
+	return b.String(), returned
 }
 
 // itemTitle is the title an item shows: an episode outside its season
@@ -555,7 +569,7 @@ func itemTitle(o object) string {
 
 // writeArt writes an object's poster, for those that have one.
 func (s *Service) writeArt(b *strings.Builder, base string, o object) {
-	if !o.hasItem || o.item.Images.Primary == "" && o.item.SeriesPoster == "" && o.item.AlbumPoster == "" {
+	if o.item == nil || o.item.Images.Primary == "" && o.item.SeriesPoster == "" && o.item.AlbumPoster == "" {
 		return
 	}
 	b.WriteString(`<upnp:albumArtURI dlna:profileID="JPEG_TN">`)

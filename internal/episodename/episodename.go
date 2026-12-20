@@ -26,20 +26,20 @@ func Video(name string) bool {
 }
 
 var (
-	// Tag matches S01E02, s01e02, S01E01-E02, S01E01E02 and S01E01-02,
-	// Extra each episode past the first in its third group, of which Last
-	// keeps those that end a range; Cross matches 1x02; Alone E02 or
-	// Episode 2, in a season folder.
-	Tag   = regexp.MustCompile(`(?i)\bs(\d{1,3})[ ._-]?e(\d{1,4})((?:(?:-e?|[ ._]?-?[ ._]?e)\d{1,4})*)`)
-	Extra = regexp.MustCompile(`(?i)(?:-e?|[ ._]?-?[ ._]?e)(\d{1,4})`)
-	Cross = regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{2,3})\b`)
-	Alone = regexp.MustCompile(`(?i)(?:^|[ ._-])(?:e|ep|episode)[ ._]?(\d{1,4})\b`)
+	// An underscore separates words in release names, though a regexp
+	// word boundary treats it as part of a word.
+	// Tag matches S01E02, s01e02, S01E01-E02, S01E01E02 and S01E01-02.
+	// Last reads its third group to find the end of a range. Cross
+	// matches 1x02 and Alone matches E02 or Episode 2 in a season folder.
+	Tag   = regexp.MustCompile(`(?i)(?:\b|_)s(\d{1,3})[ ._-]?e(\d{1,4})((?:(?:-e?|[ ._]?-?[ ._]?e)\d{1,4})*)`)
+	Cross = regexp.MustCompile(`(?i)(?:\b|_)(\d{1,2})x(\d{2,3})(?:\b|_)`)
+	Alone = regexp.MustCompile(`(?i)(?:^|[ ._-])(?:e|ep|episode)[ ._]?(\d{1,4})(?:\b|_)`)
 	// SeasonFolder names a season's folder: Season 01, Saison 1, S01;
 	// "Specials" is season 0.
 	SeasonFolder = regexp.MustCompile(`(?i)^(?:season|series|saison|staffel|temporada|s)[ ._-]*(\d{1,3})$`)
 	// seasonWord is a season told among a folder's words, as a season's
 	// pack names it: Show.S01.1080p, Show Season 1.
-	seasonWord = regexp.MustCompile(`(?i)\b(?:s|season[ ._-]?)(\d{1,3})\b`)
+	seasonWord = regexp.MustCompile(`(?i)(?:\b|_)(?:s|season[ ._-]?)(\d{1,3})(?:\b|_)`)
 )
 
 // Episodes are the episodes a file holds: those from First to Last of
@@ -64,16 +64,35 @@ func (e Episodes) Holds(season, episode int) bool {
 // hold one episode, "S01E01-E02", "S01E01-02" and "S01E01E02" two.
 func Last(name string, first, from, to int) int {
 	last := first
-	for _, m := range Extra.FindAllStringSubmatchIndex(name[from:to], -1) {
-		start, end := from+m[2], from+m[3]
-		if end-start > 3 || end < len(name) && strings.ContainsRune("0123456789iIpP", rune(name[end])) {
+	// Tag has already validated each separator and digit group. Read
+	// those digits directly instead of matching the same text again.
+	for i := from; i < to; {
+		if name[i] < '0' || name[i] > '9' {
+			i++
 			continue
 		}
-		if number, _ := strconv.Atoi(name[start:end]); number > last {
-			last = number
+		start := i
+		for i < to && name[i] >= '0' && name[i] <= '9' {
+			i++
 		}
+		if i-start > 3 || i < len(name) && strings.ContainsRune("0123456789iIpP", rune(name[i])) {
+			continue
+		}
+		n, _ := strconv.Atoi(name[start:i])
+		last = max(last, n)
 	}
 	return last
+}
+
+// hasMarker is a quick check before matching Tag or Cross. Both require
+// a marker (E or X, in either case) immediately followed by a digit.
+func hasMarker(text string, lower byte) bool {
+	for i := 1; i < len(text); i++ {
+		if text[i-1]|0x20 == lower && text[i] >= '0' && text[i] <= '9' {
+			return true
+		}
+	}
+	return false
 }
 
 // Of reads the episodes a video's path tells: its name's S01E02 or 1x02,
@@ -84,22 +103,29 @@ func Of(rel string) (Episodes, bool) {
 	rel = strings.ReplaceAll(rel, `\`, "/")
 	base := path.Base(rel)
 	stem := strings.TrimSuffix(base, path.Ext(base))
-	if loc := Tag.FindStringSubmatchIndex(stem); loc != nil {
-		var e Episodes
-		e.Season, _ = strconv.Atoi(stem[loc[2]:loc[3]])
-		e.First, _ = strconv.Atoi(stem[loc[4]:loc[5]])
-		e.Last = Last(stem, e.First, loc[6], loc[7])
-		return e, true
+	if hasMarker(stem, 'e') {
+		if loc := Tag.FindStringSubmatchIndex(stem); loc != nil {
+			var e Episodes
+			e.Season, _ = strconv.Atoi(stem[loc[2]:loc[3]])
+			e.First, _ = strconv.Atoi(stem[loc[4]:loc[5]])
+			e.Last = Last(stem, e.First, loc[6], loc[7])
+			return e, true
+		}
 	}
-	if m := Cross.FindStringSubmatch(stem); m != nil {
-		var e Episodes
-		e.Season, _ = strconv.Atoi(m[1])
-		e.First, _ = strconv.Atoi(m[2])
-		e.Last = e.First
-		return e, true
+	if hasMarker(stem, 'x') {
+		if m := Cross.FindStringSubmatch(stem); m != nil {
+			var e Episodes
+			e.Season, _ = strconv.Atoi(m[1])
+			e.First, _ = strconv.Atoi(m[2])
+			e.Last = e.First
+			return e, true
+		}
+	}
+	if !strings.Contains(rel, "/") {
+		return Episodes{}, false
 	}
 	m := Alone.FindStringSubmatch(stem)
-	if m == nil || !strings.Contains(rel, "/") {
+	if m == nil {
 		return Episodes{}, false
 	}
 	season, ok := folderSeason(path.Base(path.Dir(rel)))
@@ -180,33 +206,45 @@ var (
 // the 41st episode of "Show". It is false for a name telling none, or a
 // season and an episode.
 func Absolute(stem string) (number int, title string, ok bool) {
-	if Tag.MatchString(stem) || Cross.MatchString(stem) {
+	if hasMarker(stem, 'e') && Tag.MatchString(stem) || hasMarker(stem, 'x') && Cross.MatchString(stem) {
 		return 0, "", false
 	}
-	text := bracketedTag.ReplaceAllString(stem, " ")
+	text := stem
+	if strings.ContainsAny(text, "[{") {
+		text = bracketedTag.ReplaceAllString(text, " ")
+	}
 	tagged := text != stem
 	text = strings.TrimSpace(text)
-	for _, m := range absoluteDash.FindAllStringSubmatchIndex(text, -1) {
-		title := strings.Trim(strings.ReplaceAll(text[:m[0]], "_", " "), " -")
+	for offset := 0; offset < len(text); {
+		m := absoluteDash.FindStringSubmatchIndex(text[offset:])
+		if m == nil {
+			break
+		}
+		start, end := offset+m[0], offset+m[1]
+		digits := text[offset+m[6] : offset+m[7]]
+		offset = end
 		spaced := m[3] > m[2] && m[5] > m[4]
-		if title == "" || !spaced && (!tagged || strings.ContainsRune("0123456789", rune(text[m[0]-1]))) {
+		if start == 0 || !spaced && (!tagged || strings.ContainsRune("0123456789", rune(text[start-1]))) {
 			continue
 		}
 		// The number ends the name, or a separator follows it: "Show -
 		// 1080p", "Show - 41.5" and "Show - 41-42" tell none.
-		if end := m[1]; end < len(text) {
+		if end < len(text) {
 			next := text[end]
 			digit := end+1 < len(text) && text[end+1] >= '0' && text[end+1] <= '9'
 			if !strings.ContainsRune(" _-.", rune(next)) || (next == '.' || next == '-') && digit {
 				continue
 			}
 		}
-		digits := text[m[6]:m[7]]
 		n, _ := strconv.Atoi(digits)
 		if year(digits) || n == 0 {
 			continue
 		}
+		title := strings.Trim(strings.ReplaceAll(text[:start], "_", " "), " -")
 		words := strings.Fields(title)
+		if len(words) == 0 {
+			continue
+		}
 		if seasonEnd.MatchString(title) || numberedWord.MatchString(words[len(words)-1]) {
 			return 0, "", false
 		}

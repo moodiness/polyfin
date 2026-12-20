@@ -46,6 +46,7 @@ import (
 type Matcher struct {
 	country  string
 	channels []matchChannel
+	pending  []int // channels considered by the current declaration
 	// byID, exact and loose index the channels by Stremio ID and guide
 	// identifier, and by names; folded, base and foldedBase by their guide
 	// identifier in lower case, before its last "@", and both; numbers by
@@ -70,7 +71,8 @@ type matchChannel struct {
 	// guide identifier; otherwise candidates are the guide channels of the
 	// best rank, in the order they were declared.
 	byID       *Match
-	rank       int
+	rank       uint8
+	kind, tier uint8 // best identifier and name in the current declaration
 	candidates []Match
 }
 
@@ -84,8 +86,14 @@ func NewMatcher(language string) *Matcher {
 
 // index adds channel i to the channels of key in index, once.
 func index(m map[string][]int, key string, i int) {
-	if key != "" && !slices.Contains(m[key], i) {
-		m[key] = append(m[key], i)
+	if key == "" {
+		return
+	}
+	// AddNumbered indexes channels in increasing order. Only this
+	// channel's own earlier aliases can have indexed it already.
+	channels := m[key]
+	if len(channels) == 0 || channels[len(channels)-1] != i {
+		m[key] = append(channels, i)
 	}
 }
 
@@ -115,8 +123,10 @@ func (m *Matcher) AddNumbered(stremioID, guideID, name, number string) {
 		}
 	}
 	names := []Name{parsed}
-	if full := FrenchName(name); full != "" && m.channels[i].country == "fr" {
-		names = append(names, ParseName(full))
+	if m.channels[i].country == "fr" {
+		if full := FrenchName(name); full != "" {
+			names = append(names, ParseName(full))
+		}
 	}
 	// Identifiers write "&" as "And" ("ZebAndCo.fr" for "Zeb & Co").
 	if strings.Contains(name, "&") {
@@ -147,6 +157,21 @@ const (
 	countryBonus = 4
 )
 
+// consider combines aliases of a guide channel before ranking it. A
+// number can come from one display name and the best tier from another.
+func (m *Matcher) consider(channels []int, kind, tier uint8) {
+	for _, i := range channels {
+		c := &m.channels[i]
+		if c.byID != nil {
+			continue
+		}
+		if c.kind == 0 && c.tier == 0 {
+			m.pending = append(m.pending, i)
+		}
+		c.kind, c.tier = max(c.kind, kind), max(c.tier, tier)
+	}
+}
+
 // Declare ranks a channel of the guide at position guide against the
 // channels whose guide identifiers or names it shares. Guides are declared
 // in their order, and a guide's channels in its order.
@@ -157,60 +182,63 @@ func (m *Matcher) Declare(guide int, channel Channel) {
 			c.byID, c.candidates = &match, nil
 		}
 	}
-	countries := []string{IDCountry(channel.ID)}
-	tiers := map[int]int{}
-	for _, i := range m.exact[IDName(channel.ID)] {
-		tiers[i] = byIDName
+	m.consider(m.exact[IDName(channel.ID)], 0, byIDName)
+	if len(m.folded) > 0 {
+		lower := strings.ToLower(channel.ID)
+		m.consider(m.foldedBase[lower], byFoldedBase, 0)
+		m.consider(m.base[channel.ID], byBase, 0)
+		m.consider(m.folded[lower], byFolded, 0)
 	}
-	numbered := map[int]bool{}
+	var countries []string
 	for _, raw := range channel.Names {
-		number, _, _ := strings.Cut(strings.TrimSpace(raw), " ")
-		for _, i := range m.numbers[number] {
-			numbered[i] = true
+		if len(m.numbers) > 0 {
+			number, _, _ := strings.Cut(strings.TrimSpace(raw), " ")
+			m.consider(m.numbers[number], byNumber, 0)
 		}
 		name := ParseName(raw)
-		countries = append(countries, name.Country)
-		for _, i := range m.loose[name.Loose] {
-			tiers[i] = max(tiers[i], byLooseName)
+		if name.Country != "" {
+			countries = append(countries, name.Country)
 		}
-		for _, i := range m.exact[name.Exact] {
-			tiers[i] = byExactName
-		}
+		m.consider(m.loose[name.Loose], 0, byLooseName)
+		m.consider(m.exact[name.Exact], 0, byExactName)
 	}
-	// An identifier's kind outranks every name; the country and the name's
-	// tier rank candidates of the same kind.
-	kinds := map[int]int{}
-	lower := strings.ToLower(channel.ID)
-	for kind, channels := range map[int][]int{byFoldedBase: m.foldedBase[lower], byBase: m.base[channel.ID], byFolded: m.folded[lower]} {
-		for _, i := range channels {
-			kinds[i] = max(kinds[i], kind)
-		}
-	}
-	for i := range numbered {
-		kinds[i] = max(kinds[i], byNumber)
-	}
-	for i := range kinds {
-		if _, ok := tiers[i]; !ok {
-			tiers[i] = 0
-		}
-	}
-	for i, tier := range tiers {
+	country := IDCountry(channel.ID)
+	for _, i := range m.pending {
 		c := &m.channels[i]
-		if c.byID != nil {
-			continue
-		}
 		// The identifier's kind first, then the country, then the tier.
-		rank := kinds[i]*10 + tier
-		if c.country != "" && slices.Contains(countries, c.country) {
+		rank := c.kind*10 + c.tier
+		c.kind, c.tier = 0, 0
+		if c.country != "" && (c.country == country || slices.Contains(countries, c.country)) {
 			rank += countryBonus
 		}
+		// Only the first guide of this rank can win a title tie.
 		switch {
-		case rank > c.rank:
+		case rank > c.rank || rank == c.rank && guide < c.candidates[0].Guide:
 			c.rank, c.candidates = rank, []Match{match}
-		case rank == c.rank && !slices.Contains(c.candidates, match):
+		case rank == c.rank && guide == c.candidates[0].Guide && !slices.Contains(c.candidates, match):
 			c.candidates = append(c.candidates, match)
 		}
 	}
+	m.pending = m.pending[:0]
+}
+
+// Ties lists the identifiers for which Choose will need programme title
+// counts, once per guide even when several catalog channels share a tie.
+func (m *Matcher) Ties() map[int][]string {
+	ties := map[int][]string{}
+	seen := map[Match]bool{}
+	for _, c := range m.channels {
+		if len(c.candidates) < 2 {
+			continue
+		}
+		for _, match := range c.candidates {
+			if !seen[match] {
+				seen[match] = true
+				ties[match.Guide] = append(ties[match.Guide], match.ID)
+			}
+		}
+	}
+	return ties
 }
 
 // Choose returns the guide channel of each channel, in the order they were
@@ -235,7 +263,7 @@ func (m *Matcher) Choose(titles func(Match) int) []*Match {
 		for j := range c.candidates {
 			candidate := c.candidates[j]
 			best := chosen[i]
-			if best == nil || candidate.Guide < best.Guide || candidate.Guide == best.Guide && count(candidate) > count(*best) {
+			if best == nil || count(candidate) > count(*best) {
 				chosen[i] = &c.candidates[j]
 			}
 		}

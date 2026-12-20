@@ -10,8 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -66,31 +64,6 @@ type torrentSubtitle struct {
 	SubtitleTags
 }
 
-// videoStem names a video among those of a folder as SubtitleNamed
-// compares names, in any letter case: its name without its extension,
-// folded (see foldRune), and how long that name was before.
-type videoStem struct {
-	folded string
-	length int
-}
-
-// foldRune returns the first, in Unicode's order, of the letters r is
-// equal to in any letter case, so that two names strings.EqualFold tells
-// equal are written the same once each of their letters went through it.
-func foldRune(r rune) rune {
-	if r < utf8.RuneSelf {
-		if 'a' <= r && r <= 'z' {
-			r -= 'a' - 'A'
-		}
-		return r
-	}
-	first := r
-	for other := unicode.SimpleFold(r); other != r; other = unicode.SimpleFold(other) {
-		first = min(first, other)
-	}
-	return first
-}
-
 // torrentSubtitles lists, among a torrent's files, in their order, the
 // text subtitle files that go with played, the video a version plays:
 //   - in its folder, those whose name begins with its own, as Jellyfin
@@ -116,7 +89,7 @@ func foldRune(r rune) rune {
 func torrentSubtitles(ctx context.Context, played torrent.File, files []torrent.File) (list []torrentSubtitle, lookups int, err error) {
 	dir, stem := path.Dir(played.Path), fileStem(played.Path)
 	episode, isEpisode := episodename.Of(played.Path)
-	longer := map[videoStem]bool{}
+	longer := map[VideoStem]bool{}
 	videos := 0
 	for i, f := range files {
 		if i%1024 == 0 {
@@ -129,37 +102,25 @@ func torrentSubtitles(ctx context.Context, played torrent.File, files []torrent.
 		}
 		videos++
 		if other := fileStem(f.Path); len(other) > len(stem) {
-			longer[videoStem{strings.Map(foldRune, other), len(other)}] = true
+			longer[FoldVideoStem(other)] = true
 		}
 	}
 	// named reads the name of a file named after the video, not after a
-	// video whose longer name begins with the same: what the name holds
-	// before each of its dots past the video's name, then the whole name,
-	// is looked up among the longer names. A dot is the same byte in the
-	// name and in the folded one, and no letter's bytes hold one.
+	// video whose longer name begins with the same.
 	named := func(name string) (string, bool) {
 		rest, ok := SubtitleNamed(stem, name)
 		if !ok || len(longer) == 0 {
 			return rest, ok
 		}
-		folded := strings.Map(foldRune, name)
-		for i, j := 0, 0; ; i, j = i+1, j+1 {
-			dot := strings.IndexByte(name[i:], '.')
-			if dot < 0 {
-				i, j = len(name), len(folded)
-			} else {
-				i, j = i+dot, j+strings.IndexByte(folded[j:], '.')
-			}
-			if i > len(stem) {
+		for prefix := range SubtitlePrefixes(name) {
+			if prefix.length > len(stem) {
 				lookups++
-				if longer[videoStem{folded[:j], i}] {
+				if longer[prefix] {
 					return "", false
 				}
 			}
-			if dot < 0 {
-				return rest, ok
-			}
 		}
+		return rest, ok
 	}
 	// ofEpisode reads what a name tells past the episode it tells, and
 	// reports whether it tells one, and whether that one is the video's.

@@ -41,7 +41,9 @@ const (
 type Ring struct {
 	mu       sync.Mutex
 	capacity int
-	lines    [][]byte
+	// Lines include their newline and are immutable after redaction.
+	// Since can return the text without copying it under the lock.
+	lines []string
 	// head is the index of the oldest line in lines.
 	head int
 	size int
@@ -58,7 +60,8 @@ type Ring struct {
 	echoing sync.Mutex
 }
 
-// NewRing returns an empty ring keeping up to capacity bytes.
+// NewRing returns an empty ring keeping up to capacity bytes. A
+// nonpositive capacity discards writes.
 func NewRing(capacity int) *Ring {
 	now := time.Now()
 	return &Ring{capacity: capacity, created: now, modified: now, now: time.Now, redact: Redact}
@@ -96,21 +99,26 @@ func (u unechoed) Write(p []byte) (int, error) {
 // write keeps p's lines, and echoes them when echo is set and the ring has
 // an echo.
 func (r *Ring) write(p []byte, echo bool) (int, error) {
-	text := strings.TrimSuffix(string(p), "\n")
+	if len(p) == 0 || r.capacity <= 0 {
+		return len(p), nil
+	}
 	// The lines are redacted before the lock is taken: readers and other
 	// writers do not wait for it.
 	limit := min(r.capacity, max(r.capacity/lineFraction, minLine))
-	var lines [][]byte
-	for line := range strings.SplitSeq(text, "\n") {
-		lines = append(lines, r.bounded(line, limit))
+	var lines []string
+	for line := range bytes.SplitSeq(bytes.TrimSuffix(p, []byte("\n")), []byte("\n")) {
+		// Copy only the part that redaction will inspect.
+		lines = append(lines, r.bounded(string(line[:min(len(line), limit+lookAhead)]), limit))
 	}
 	if echo && r.echo != nil {
 		r.echoing.Lock()
+		// Keep the order until the lines are in the ring too. Readers
+		// can still use the ring while the echo blocks.
+		defer r.echoing.Unlock()
 		for _, line := range lines {
 			// A line standard error refuses is kept all the same.
-			_, _ = r.echo.Write(line)
+			_, _ = io.WriteString(r.echo, line)
 		}
-		r.echoing.Unlock()
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -120,7 +128,7 @@ func (r *Ring) write(p []byte, echo bool) (int, error) {
 		r.written++
 		for r.size > r.capacity {
 			r.size -= len(r.lines[r.head])
-			r.lines[r.head] = nil
+			r.lines[r.head] = ""
 			r.head++
 		}
 		// The dropped lines' slots are reclaimed once they are half of
@@ -137,7 +145,7 @@ func (r *Ring) write(p []byte, echo bool) (int, error) {
 // bounded returns line redacted, with its line end, in limit bytes at
 // most: a longer one keeps its start and ends with cutMark, when limit
 // has room for it.
-func (r *Ring) bounded(line string, limit int) []byte {
+func (r *Ring) bounded(line string, limit int) string {
 	var redacted string
 	cut := len(line) > limit
 	if !cut {
@@ -147,7 +155,7 @@ func (r *Ring) bounded(line string, limit int) []byte {
 		// work. What remains of a secret the cut splits may no longer
 		// look like one: the line's start is redacted twice, alone and
 		// with lookAhead bytes more, and only what both give is kept.
-		alone, further := r.redact(line[:limit]), r.redact(line[:min(len(line), limit+lookAhead)])
+		alone, further := r.redact(line[:limit]), r.redact(line)
 		same := 0
 		for same < len(alone) && same < len(further) && alone[same] == further[same] {
 			same++
@@ -155,7 +163,7 @@ func (r *Ring) bounded(line string, limit int) []byte {
 		redacted = alone[:same]
 	}
 	if !cut && len(redacted) < limit {
-		return []byte(redacted + "\n")
+		return redacted + "\n"
 	}
 	keep, mark := limit-1-len(cutMark), cutMark
 	if keep < 0 {
@@ -169,14 +177,18 @@ func (r *Ring) bounded(line string, limit int) []byte {
 		}
 		keep--
 	}
-	return []byte(redacted[:keep] + mark + "\n")
+	return redacted[:keep] + mark + "\n"
 }
 
 // Contents returns the lines kept, oldest first.
 func (r *Ring) Contents() []byte {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return bytes.Join(r.lines[r.head:], nil)
+	content := make([]byte, 0, r.size)
+	for _, line := range r.lines[r.head:] {
+		content = append(content, line...)
+	}
+	return content
 }
 
 // Since returns the lines kept among those written after the first after
@@ -204,7 +216,7 @@ func (r *Ring) Since(after uint64, limit int) (lines []string, next uint64) {
 	}
 	lines = make([]string, 0, len(kept)-from)
 	for _, line := range kept[from:] {
-		lines = append(lines, string(line[:len(line)-1]))
+		lines = append(lines, line[:len(line)-1])
 	}
 	return lines, r.written
 }

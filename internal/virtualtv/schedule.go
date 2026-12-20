@@ -73,7 +73,7 @@ type stream struct {
 	seed    uint64
 	cycle   time.Duration
 	// round, pos and orderOf follow a stream through its times (see
-	// daily): the entry next is orderOf[pos] of round.
+	// daily): the entry next is pos of round, or orderOf[pos] if shuffled.
 	round   int64
 	pos     int
 	orderOf []int
@@ -81,31 +81,29 @@ type stream struct {
 
 func newStream(entries []Entry, shuffle bool, seed int64, salt uint64) *stream {
 	s := &stream{entries: entries, shuffle: shuffle, seed: mix(uint64(seed) ^ mix(salt))}
-	for _, e := range entries {
-		s.cycle += e.Runtime
+	for i := range entries {
+		s.cycle += entries[i].Runtime
 	}
-	s.orderOf = s.order(0)
 	return s
 }
 
-// order is the order of the entries in a round: theirs, or shuffled by
-// the seed and the round with Fisher and Yates's shuffle, whose numbers
-// come from SplitMix64, the same on every machine.
-func (s *stream) order(round int64) []int {
-	order := make([]int, len(s.entries))
+// order shuffles the entries for the current round with Fisher and
+// Yates's shuffle, whose numbers come from SplitMix64. Reuse the buffer
+// but start from the original order, independent of the rounds skipped.
+func (s *stream) order() {
+	if s.orderOf == nil {
+		s.orderOf = make([]int, len(s.entries))
+	}
+	order := s.orderOf
 	for i := range order {
 		order[i] = i
 	}
-	if !s.shuffle {
-		return order
-	}
-	state := s.seed ^ mix(uint64(round))
+	state := s.seed ^ mix(uint64(s.round))
 	for i := len(order) - 1; i > 0; i-- {
 		state = mix(state)
 		j := int(state % uint64(i+1))
 		order[i], order[j] = order[j], order[i]
 	}
-	return order
 }
 
 // mix is SplitMix64's step.
@@ -122,35 +120,38 @@ func (s *stream) continuous(epoch, from, to time.Time) []Airing {
 	if s.cycle <= 0 {
 		return nil
 	}
-	round := int64(from.Sub(epoch) / s.cycle)
-	cursor := epoch.Add(time.Duration(round) * s.cycle)
+	s.round = int64(from.Sub(epoch) / s.cycle)
+	cursor := epoch.Add(time.Duration(s.round) * s.cycle)
 	var airings []Airing
-	for ; cursor.Before(to) && len(airings) < maxAirings; round++ {
-		for _, i := range s.order(round) {
-			e := s.entries[i]
-			end := cursor.Add(e.Runtime)
-			if end.After(from) {
-				airings = append(airings, Airing{Entry: e, Start: cursor, End: end})
-			}
-			cursor = end
-			if !cursor.Before(to) {
-				break
-			}
+	for cursor.Before(to) && len(airings) < maxAirings {
+		e := s.next()
+		end := cursor.Add(e.Runtime)
+		if end.After(from) {
+			airings = append(airings, Airing{Entry: e, Start: cursor, End: end})
 		}
+		cursor = end
+		s.advance()
 	}
 	return airings
 }
 
 // next is the entry the stream airs next.
-func (s *stream) next() Entry { return s.entries[s.orderOf[s.pos]] }
+func (s *stream) next() Entry {
+	if !s.shuffle {
+		return s.entries[s.pos]
+	}
+	if s.pos == 0 {
+		s.order()
+	}
+	return s.entries[s.orderOf[s.pos]]
+}
 
 // advance moves the stream to its next entry, into the next round after
 // the last.
 func (s *stream) advance() {
-	if s.pos++; s.pos == len(s.orderOf) {
+	if s.pos++; s.pos == len(s.entries) {
 		s.round++
 		s.pos = 0
-		s.orderOf = s.order(s.round)
 	}
 }
 
@@ -212,17 +213,27 @@ func (c Channel) daily(from, to time.Time, loc *time.Location) []Airing {
 // full in the stream's next time, unless it started this one.
 func (s *stream) fill(airings []Airing, start, end, from, to time.Time) []Airing {
 	cursor := start
-	for first := true; cursor.Before(end); first = false {
+	for cursor.Before(end) && cursor.Before(to) && len(airings) < maxAirings {
+		// A whole round lasts the same however it shuffles. Skip only
+		// complete rounds before the window and within this slot, so a
+		// clipped entry still determines where the next slot resumes.
+		if s.pos == 0 && s.cycle > 0 && cursor.Before(from) {
+			if rounds := min(end.Sub(cursor), from.Sub(cursor)) / s.cycle; rounds > 0 {
+				s.round += int64(rounds)
+				cursor = cursor.Add(rounds * s.cycle)
+				continue
+			}
+		}
 		e := s.next()
 		finish := cursor.Add(e.Runtime)
 		cut := finish.After(end)
 		if cut {
 			finish = end
 		}
-		if finish.After(from) && cursor.Before(to) {
+		if finish.After(from) {
 			airings = append(airings, Airing{Entry: e, Start: cursor, End: finish})
 		}
-		if !cut || first {
+		if !cut || cursor.Equal(start) {
 			s.advance()
 		}
 		cursor = finish

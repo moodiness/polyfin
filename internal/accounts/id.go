@@ -12,6 +12,20 @@ import (
 // 32 lowercase hexadecimal characters and sometimes send them hyphenated.
 type ID [16]byte
 
+// DistinctIDs returns each identifier once in its original order, in a
+// new non-nil slice for storage or JSON.
+func DistinctIDs(ids []ID) []ID {
+	result := make([]ID, 0, len(ids))
+	seen := make(map[ID]bool, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			result = append(result, id)
+			seen[id] = true
+		}
+	}
+	return result
+}
+
 // ErrInvalidID reports a value that is not a 32-character hexadecimal ID,
 // hyphenated or not.
 var ErrInvalidID = errors.New("invalid ID")

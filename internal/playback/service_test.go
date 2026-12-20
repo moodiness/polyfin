@@ -11,8 +11,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -24,9 +22,9 @@ import (
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
-	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/source"
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
+	"github.com/moodiness/polyfin/internal/testfs/mediatool"
 )
 
 // fakeSource answers like a remote file server, recording requests. Links
@@ -240,31 +238,31 @@ func TestExpiredLinksAreRenewedBeforeServing(t *testing.T) {
 	}
 }
 
-// fakeProbe writes an ffprobe stand-in that prints output and counts its
-// runs, or fails.
+func TestMain(m *testing.M) {
+	mediatool.Run()
+	m.Run()
+}
+
+// fakeProbe answers with a recorded analysis or a failure.
 func fakeProbe(t *testing.T, output string, fail bool) (string, func() int) {
-	skipWithoutShell(t)
 	t.Helper()
-	dir := t.TempDir()
-	runs := filepath.Join(dir, "runs")
-	result := filepath.Join(dir, "output.json")
-	if err := os.WriteFile(result, []byte(output), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	script := "#!/bin/sh\necho run >> " + runs + "\n"
+	path := mediatool.New(t, "")
 	if fail {
-		script += "echo 'Invalid data found when processing input' >&2\nexit 1\n"
-	} else {
-		script += "cat " + result + "\n"
-	}
-	path := filepath.Join(dir, "ffprobe")
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
+		mediatool.Mark(t, path, "fail", 0)
+	} else if err := os.WriteFile(path+".json", []byte(output), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return path, func() int {
-		data, _ := os.ReadFile(runs)
-		return strings.Count(string(data), "run")
+	return path, func() int { return mediatool.Runs(path) }
+}
+
+// delayedProbe leaves time for an index read, a failure or a timeout.
+func delayedProbe(t *testing.T, output string, delay time.Duration) string {
+	t.Helper()
+	path, _ := fakeProbe(t, output, false)
+	if err := os.WriteFile(path+".delay", []byte(delay.String()), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	return path
 }
 
 func TestAnalysesAreKept(t *testing.T) {
@@ -305,16 +303,7 @@ func TestAnalysesAreSavedWhenTheAppStopsWaiting(t *testing.T) {
 		t.Fatal(err)
 	}
 	path, runs := fakeProbe(t, string(probe), false)
-	// ffprobe answers once released.
-	released := filepath.Join(t.TempDir(), "released")
-	script, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	held := strings.Replace(string(script), "cat ", "while [ ! -f "+released+" ] && [ -e \"$0\" ]; do sleep 0.05; done\ncat ", 1)
-	if err := process.WriteExecutable(path, strings.NewReader(held), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mediatool.Hold(t, path, "")
 	s := newService(t, &fileSource{data: make([]byte, 1000)}, path, nil)
 	version := library.Version{ID: accounts.ID{8}, URL: "https://93.184.216.34/movie.mp4", Size: 1234}
 	// The app stops waiting once the analysis started, before it ended.
@@ -333,9 +322,7 @@ func TestAnalysesAreSavedWhenTheAppStopsWaiting(t *testing.T) {
 	if err := <-analyzed; !errors.Is(err, context.Canceled) {
 		t.Fatalf("the request that stopped waiting got %v", err)
 	}
-	if err := os.WriteFile(released, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mediatool.Release(t, path)
 	// Polyfin, once restarted, finds it in the database.
 	restarted, err := New(s.db, &fakeSource{}, path, s.signer, s.sources, s.segments, nil, s.logger, s.settings)
 	if err != nil {
@@ -576,15 +563,5 @@ func TestRetryItemForgetsTheFailuresOfAChannel(t *testing.T) {
 		if s.Failed(versions[i].ID) != want {
 			t.Errorf("version %d: failed %v, want %v", i, !want, want)
 		}
-	}
-}
-
-// skipWithoutShell skips a test whose fake ffprobe is a shell script, which
-// Windows cannot run; internal/process tests how Polyfin runs and stops
-// programs there.
-func skipWithoutShell(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake ffprobe is a shell script")
 	}
 }

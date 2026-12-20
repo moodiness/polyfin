@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/moodiness/polyfin/internal/activity"
+	"github.com/moodiness/polyfin/internal/testfs"
 	"io"
 	"log/slog"
 	"maps"
@@ -636,14 +637,7 @@ func recordingAddon(t *testing.T, dir string, start, end time.Time) string {
 // HLS, and is deleted with its file.
 func TestProgrammeIsRecordedAndPlays(t *testing.T) {
 	t.Parallel()
-	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
-	if ffmpeg == "" {
-		t.Skip("POLYFIN_TEST_FFMPEG is not set")
-	}
-	ffprobe := filepath.Join(filepath.Dir(ffmpeg), "ffprobe")
-	if _, err := os.Stat(ffprobe); err != nil {
-		t.Skip("no ffprobe next to POLYFIN_TEST_FFMPEG")
-	}
+	ffmpeg, ffprobe := testfs.MediaTools(t)
 	// A live stream, long enough to air past the recording's end: FFmpeg
 	// records it as it comes, and stops at the recording's end.
 	stream := t.TempDir()

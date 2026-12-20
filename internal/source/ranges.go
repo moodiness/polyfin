@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -16,6 +17,21 @@ import (
 	"github.com/moodiness/polyfin/internal/bandwidth"
 	"github.com/moodiness/polyfin/internal/container"
 )
+
+type rangeSupport uint8
+
+const (
+	rangesUnknown rangeSupport = iota
+	rangesSupported
+	rangesUnsupported
+)
+
+func checkRange(off int64, n int) error {
+	if off < 0 || n < 0 || off > math.MaxInt64-int64(n) {
+		return fmt.Errorf("fetching %d bytes at %d: invalid range", n, off)
+	}
+	return nil
+}
 
 // Fetch reads the n bytes at off with one request for that range alone,
 // past the block cache: for small reads scattered over a file, such as its
@@ -70,8 +86,8 @@ func (o Once) Release() {
 
 // fetchRange is Fetch, with one attempt when once is set.
 func (s *Source) fetchRange(ctx context.Context, off int64, n int, once bool) ([]byte, error) {
-	if off < 0 || n < 0 {
-		return nil, fmt.Errorf("fetching %d bytes at %d: invalid range", n, off)
+	if err := checkRange(off, n); err != nil {
+		return nil, err
 	}
 	if size, known := s.knownSize(); known && off >= size {
 		return nil, io.EOF
@@ -150,10 +166,14 @@ func (s *Source) fetchRanges(ctx context.Context, ranges []container.Range, once
 	var asked []int
 	var length int64
 	for i, r := range ranges {
-		if r.Off < 0 || r.N < 0 {
-			return nil, fmt.Errorf("fetching %d bytes at %d: invalid range", r.N, r.Off)
+		if err := checkRange(r.Off, r.N); err != nil {
+			return nil, err
 		}
 		if r.N > 0 && (!known || r.Off < size) {
+			// The budget for merged parts is twice the bytes asked plus 1 MiB.
+			if int64(r.N) > (math.MaxInt64-(1<<20))/2-length {
+				return nil, errors.New("fetching ranges: too many bytes")
+			}
 			asked = append(asked, i)
 			length += int64(r.N)
 		}
@@ -168,7 +188,8 @@ func (s *Source) fetchRanges(ctx context.Context, ranges []container.Range, once
 		}
 		result[asked[0]] = data
 		return result, nil
-	case s.multiRangeUnsupported():
+	}
+	if served, known := s.ServesRanges(); known && !served {
 		return nil, container.ErrMultiRangeUnsupported
 	}
 	var header strings.Builder
@@ -190,12 +211,15 @@ func (s *Source) fetchRanges(ctx context.Context, ranges []container.Range, once
 	switch {
 	case err == nil:
 		s.mu.Lock()
-		s.multiRanges = true
+		// A concurrent refusal already stopped further attempts.
+		if s.ranges == rangesUnknown {
+			s.ranges = rangesSupported
+		}
 		s.mu.Unlock()
 		return result, nil
 	case errors.Is(err, container.ErrMultiRangeUnsupported):
 		s.mu.Lock()
-		s.singleRanges = true
+		s.ranges = rangesUnsupported
 		s.mu.Unlock()
 		s.cache.logger.Debug("A source does not serve several ranges at once", "source", s.id)
 	}
@@ -208,18 +232,12 @@ func (s *Source) fetchRanges(ctx context.Context, ranges []container.Range, once
 func (s *Source) ServesRanges() (served, known bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.multiRanges, s.multiRanges || s.singleRanges
+	return s.ranges == rangesSupported, s.ranges != rangesUnknown
 }
 
 // KnownSize is the source's size, when an answer told it.
 func (s *Source) KnownSize() (int64, bool) {
 	return s.knownSize()
-}
-
-func (s *Source) multiRangeUnsupported() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.singleRanges
 }
 
 // multiRange is the answer to a request for several ranges being read.
@@ -391,7 +409,18 @@ func (m *multiRange) part(value string, body io.Reader, alone bool) error {
 // slow down or overloaded fails it with ErrSlowDown. Each request holds a
 // slot of its host (see slots.go): read once, it is background work, which
 // waits for one.
-func (s *Source) exchange(ctx context.Context, ranges string, length int64, once bool, read func(*http.Response) error) error {
+func (s *Source) exchange(ctx context.Context, ranges string, length int64, once bool, read func(*http.Response) error) (err error) {
+	// The caller and the cache can both stop a request, including while
+	// the host holds the connection open or during the delay before a retry.
+	ctx, stop := context.WithCancel(ctx)
+	unwatch := context.AfterFunc(s.ctx, stop)
+	defer func() {
+		unwatch()
+		stop()
+		if errors.Is(err, context.Canceled) && s.ctx.Err() != nil {
+			err = errDiscarded
+		}
+	}()
 	timeout := s.cache.attemptTime + time.Duration(float64(length)/attemptRate*float64(time.Second))
 	renewed := once
 	tries := attempts
@@ -412,7 +441,7 @@ func (s *Source) exchange(ctx context.Context, ranges string, length int64, once
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			return fmt.Errorf("%w: the source was closed", ErrUnavailable)
+			return errDiscarded
 		}
 		header := to.header
 		header.Set("Range", ranges)
@@ -533,12 +562,11 @@ func (s *Source) renewLink(ctx context.Context) error {
 	return nil
 }
 
-// unsatisfiable reads a 416 answer to a request for the range at off,
-// and closes it: io.EOF when it tells the file ends before off, which it
+// unsatisfiable reads a 416 answer to a request for the range at off:
+// io.EOF when it tells the file ends before off, which it
 // records, errOtherFile when the size it tells is not the file's, or
 // when it refuses a range the file holds.
 func (s *Source) unsatisfiable(response *http.Response, off int64) error {
-	response.Body.Close()
 	if _, _, total, ok := contentRange(response.Header.Get("Content-Range")); ok && total >= 0 {
 		if err := s.learn(respondent(response), 0, total, ""); err != nil {
 			return fmt.Errorf("%w: %w", ErrUnavailable, err)

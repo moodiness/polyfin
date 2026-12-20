@@ -88,8 +88,10 @@ func TestFirstSegmentsReadAheadStayWithinABudget(t *testing.T) {
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	p.now = func() time.Time { return now }
 	alice, bob := accounts.ID{1}, accounts.ID{2}
-	if !p.spend(alice, aheadBytes/2) || !p.spend(alice, aheadBytes/2) {
-		t.Fatal("within the budget: declined")
+	for range 2 {
+		if !p.spend(alice, aheadBytes/2) {
+			t.Fatal("within the budget: declined")
+		}
 	}
 	if p.spend(alice, 1) {
 		t.Error("past the budget: allowed")

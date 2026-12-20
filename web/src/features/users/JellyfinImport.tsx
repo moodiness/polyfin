@@ -21,6 +21,7 @@ import {
   type ServerKind,
 } from '@/api'
 import { PageLayout } from '@/app/PageLayout'
+import { useImportReader } from '@/features/imports/signIn'
 import { TitlesNotFound } from '@/features/imports/TitlesNotFound'
 import { errorMessage } from '@/format'
 import { useI18n, type Messages } from '@/i18n'
@@ -381,10 +382,11 @@ function ConnectForm({
 }) {
   const { t } = useI18n()
   const text = t.users.jellyfinImport
-  const mutation = useMutation({ mutationFn: connectJellyfin, onSuccess: onConnected })
+  const mutation = useImportReader(connectJellyfin, onConnected)
   const plex = login.kind === 'plex'
   const byKey = login.method === 'key' || plex
   const product = text.servers[login.kind]
+  const incomplete = address.trim() === '' || (byKey ? login.apiKey : login.name).trim() === ''
 
   const code = mutation.error instanceof ApiError ? mutation.error.code : null
   const message = mutation.isError ? serverError(t, login.kind, mutation.error) : undefined
@@ -400,7 +402,8 @@ function ConnectForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    mutation.mutate({ kind: login.kind, address: address.trim(), ...credentialsOf(login) })
+    if (mutation.isPending || incomplete) return
+    mutation.submit({ kind: login.kind, address: address.trim(), ...credentialsOf(login) })
   }
 
   return (
@@ -526,7 +529,7 @@ function ConnectForm({
             variant="primary"
             icon={PlugsConnectedIcon}
             loading={mutation.isPending}
-            disabled={address.trim() === '' || (byKey ? login.apiKey : login.name).trim() === ''}
+            disabled={incomplete}
           >
             {mutation.isPending ? text.connecting : text.connect}
           </Button>
@@ -656,6 +659,7 @@ function ChooseUsers({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (start.isPending || !users.isSuccess || entries.length === 0) return
     start.mutate({
       kind,
       address: connection.server.address,
@@ -671,7 +675,7 @@ function ChooseUsers({
       title={text.chooseTitle}
       description={text.chooseHelp(connection.server.name, product, connection.server.version)}
       actions={
-        <Button variant="ghost" onClick={onBack}>
+        <Button variant="ghost" onClick={onBack} disabled={start.isPending}>
           {text.changeServer}
         </Button>
       }
@@ -690,7 +694,13 @@ function ChooseUsers({
         </PanelFooter>
       }
     >
-      <form id={formId} onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <form
+        id={formId}
+        onSubmit={submit}
+        noValidate
+        inert={start.isPending}
+        className="flex flex-col gap-4"
+      >
         {users.isPending ? (
           <SkeletonRows rows={3} label={t.common.loading} />
         ) : users.isError ? (
@@ -713,7 +723,7 @@ function ChooseUsers({
                 address={connection.server.address}
                 credentials={credentials}
                 onAccess={(read) => {
-                  start.reset()
+                  if (start.isError) start.reset()
                   setAccess(read)
                 }}
               />

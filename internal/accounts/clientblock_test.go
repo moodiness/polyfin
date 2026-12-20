@@ -331,8 +331,10 @@ func TestWrongCurrentPasswordsCountAsWrongPasswordsAtSignIn(t *testing.T) {
 	}
 
 	setLoginAttempts(t, store, 3)
-	if signsIn(address, "wrong password") || signsIn(address, "wrong password") {
-		t.Fatal("a wrong password signed in")
+	for range 2 {
+		if signsIn(address, "wrong password") {
+			t.Fatal("a wrong password signed in")
+		}
 	}
 	err = change("wrong password", "battery staple", address)
 	var blocked *BlockError

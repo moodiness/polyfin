@@ -80,9 +80,10 @@ type DescriptionRun struct {
 	// asked is when it was asked for; name names what it describes in
 	// the log of its end, and noID counts an IPTV source's titles whose
 	// list gives no id, which it does not describe.
-	asked time.Time
-	name  string
-	noID  int
+	asked  time.Time
+	ticket uint64
+	name   string
+	noID   int
 }
 
 // descriptionRuns holds the runs of a kind asked for since the server
@@ -114,6 +115,11 @@ type runQueue struct {
 	running bool
 	stop    context.CancelFunc
 	current queuedRun
+	// A clock tick can cover several requests and replies. A successful
+	// library refresh counts for the requests already queued at that
+	// point, up to and including the last ticket issued.
+	ticket    uint64
+	refreshed map[accounts.ID]uint64
 }
 
 // queuedRun is the run of id among runs'.
@@ -254,7 +260,8 @@ func (s *Service) queueRun(ctx context.Context, r *descriptionRuns, id accounts.
 		}
 		return *state
 	}
-	state := &DescriptionRun{State: RefreshQueued, asked: s.now()}
+	r.ticket++
+	state := &DescriptionRun{State: RefreshQueued, asked: s.now(), ticket: r.ticket}
 	r.states[id] = state
 	r.queued = append(r.queued, queuedRun{runs: r, id: id})
 	if !r.running {
@@ -326,6 +333,7 @@ func (s *Service) runQueued(ctx context.Context, q *runQueue) {
 		q.mu.Lock()
 		if len(q.queued) == 0 {
 			q.running, q.stop, q.current = false, nil, queuedRun{}
+			q.refreshed = nil
 			q.mu.Unlock()
 			return
 		}
@@ -388,10 +396,11 @@ func (s *Service) refreshLibrary(ctx context.Context, id accounts.ID, state *Des
 	r := &s.refreshes
 	r.mu.Lock()
 	state.Titles = len(titles)
-	wait, since := r.wait, state.asked
+	wait, since, refreshed := r.wait, state.asked, r.refreshed
 	r.mu.Unlock()
 	for _, title := range titles {
-		if at, ok := s.describedAt(ctx, v, l, title); ok && at.After(since) {
+		// Only the queue's single runner reads and writes refreshed.
+		if at, ok := s.describedAt(ctx, v, l, title); ok && (at.After(since) || refreshed[title.ID] >= state.ticket) {
 			r.mu.Lock()
 			state.Done++
 			r.mu.Unlock()
@@ -415,6 +424,12 @@ func (s *Service) refreshLibrary(ctx context.Context, id accounts.ID, state *Des
 		r.mu.Lock()
 		if described {
 			state.Done++
+			if len(r.queued) > 0 {
+				if r.refreshed == nil {
+					r.refreshed = make(map[accounts.ID]uint64)
+				}
+				r.refreshed[title.ID] = r.ticket
+			}
 		} else {
 			state.Failed++
 		}

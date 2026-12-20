@@ -284,13 +284,9 @@ func loadVODEntries(ctx context.Context, db queryer, source accounts.ID, kind st
 // m3uMovies makes movies of an M3U source's movie entries.
 func m3uMovies(entries []vodEntry) []Title {
 	titles := make([]Title, 0, len(entries))
-	seen := map[string]bool{}
+	seen := make(entryKeys, len(entries))
 	for _, e := range entries {
-		key := vodKey(e.url, e.key)
-		for n := 2; seen[key]; n++ {
-			key = vodKey(e.url, e.key) + "-" + strconv.Itoa(n)
-		}
-		seen[key] = true
+		key := seen.unique(vodKey(e.url, e.key))
 		name, year := titleName(e.name)
 		t := Title{Type: typeMovie, Key: key, Name: name, Year: year, Category: e.group, Poster: e.logo, URL: e.url, Headers: e.headers}
 		t.Quality, _ = streamQuality(e.name)
@@ -299,28 +295,47 @@ func m3uMovies(entries []vodEntry) []Title {
 	return titles
 }
 
+// seriesIndex normalizes each spelling once per list. Different spellings
+// may still name one series, whose first entry gives its display details
+// and category both in the preview and on import.
+type seriesIndex struct {
+	byName map[string]string
+	seen   map[string]bool
+}
+
+func (s *seriesIndex) identify(raw string) (key, name string, year int, first bool) {
+	if key, ok := s.byName[raw]; ok {
+		return key, "", 0, false
+	}
+	if s.byName == nil {
+		s.byName, s.seen = map[string]string{}, map[string]bool{}
+	}
+	name, year = titleName(raw)
+	key = shortHash(Fold(strings.Join(strings.Fields(name), " ")))
+	s.byName[raw] = key
+	first = !s.seen[key]
+	s.seen[key] = true
+	return
+}
+
 // m3uSeries groups an M3U source's episode entries into series, by their
 // series' name once dressing is left out, and numbers the episodes whose
 // names gave no number by their place in their season.
 func m3uSeries(entries []vodEntry) ([]Title, []episodeEntry) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
 	var titles []Title
-	var episodes []episodeEntry
-	bySeries := map[string]int{}
-	seen := map[string]bool{}
+	episodes := make([]episodeEntry, 0, len(entries))
+	var series seriesIndex
+	seen := make(entryKeys, len(entries))
 	next := map[string]int{}
 	for _, e := range entries {
-		name, year := titleName(e.series)
-		folded := Fold(strings.Join(strings.Fields(name), " "))
-		key := shortHash(folded)
-		if _, ok := bySeries[key]; !ok {
-			bySeries[key] = len(titles)
+		key, name, year, first := series.identify(e.series)
+		if first {
 			titles = append(titles, Title{Type: typeSeries, Key: key, Name: name, Year: year, Category: e.group, Poster: e.logo})
 		}
-		episodeKey := vodKey(e.url, e.key)
-		for n := 2; seen[key+":"+episodeKey]; n++ {
-			episodeKey = vodKey(e.url, e.key) + "-" + strconv.Itoa(n)
-		}
-		seen[key+":"+episodeKey] = true
+		episodeKey := seen.unique(key + ":" + vodKey(e.url, e.key))[len(key)+1:]
 		season, number := e.season, e.episode
 		if season == 0 && number == 0 {
 			season = 1

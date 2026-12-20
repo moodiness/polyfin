@@ -28,6 +28,7 @@ import (
 	"github.com/moodiness/polyfin/internal/localfiles"
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/stremio"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // xtreamMetaAddon describes the movies tt1000, rated PG, and tt1001, rated
@@ -663,14 +664,7 @@ func (zeros) Read(p []byte) (int, error) {
 // skips the test without one.
 func ffprobeNextToFFmpeg(t *testing.T) string {
 	t.Helper()
-	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
-	if ffmpeg == "" {
-		t.Skip("set POLYFIN_TEST_FFMPEG to play files")
-	}
-	ffprobe := filepath.Join(filepath.Dir(ffmpeg), "ffprobe")
-	if _, err := os.Stat(ffprobe); err != nil {
-		t.Skip("no ffprobe next to POLYFIN_TEST_FFMPEG")
-	}
+	_, ffprobe := testfs.MediaTools(t)
 	return ffprobe
 }
 

@@ -37,6 +37,40 @@ type sectionsAddon struct {
 
 const wholeLive = "catalog/tv/live"
 
+func TestLiveSectionLimitCountsOnlyDistinctNonblankOptions(t *testing.T) {
+	t.Parallel()
+	var options []string
+	for i := range liveSectionsMost {
+		options = append(options, fmt.Sprintf("Channel %d", i))
+	}
+	withDuplicates := append([]string{" ", options[0]}, options...)
+	src := source{catalog: stremio.Catalog{Extra: []stremio.Extra{{Name: "genre", Options: withDuplicates}}}}
+	if got := liveSections(src); !slices.Equal(got, options) {
+		t.Errorf("at limit: %v", got)
+	}
+	src.catalog.Extra[0].Options = append(withDuplicates, "Another")
+	if got := liveSections(src); got != nil {
+		t.Errorf("too many optional sections: %v", got)
+	}
+	src.catalog.Extra[0].IsRequired = true
+	if got := liveSections(src); !slices.Equal(got, options) {
+		t.Errorf("first required sections: %v", got)
+	}
+}
+
+func BenchmarkLiveSections(b *testing.B) {
+	var options []string
+	for i := range 5000 {
+		options = append(options, fmt.Sprintf("section %04d", i))
+	}
+	src := source{catalog: stremio.Catalog{Extra: []stremio.Extra{{Name: "genre", IsRequired: true, Options: options}}}}
+	for b.Loop() {
+		if got := liveSections(src); len(got) != liveSectionsMost {
+			b.Fatal(len(got))
+		}
+	}
+}
+
 func newSectionsAddon(sections []string, paged bool, pages map[string][]stremio.Meta) *sectionsAddon {
 	extra := []stremio.Extra{{Name: "genre", Options: sections}}
 	if paged {

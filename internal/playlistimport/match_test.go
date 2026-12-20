@@ -79,7 +79,7 @@ func TestEntriesMatchSongs(t *testing.T) {
 			song(1, "Paper Lanterns", []string{"Velmor"}, 216*time.Second, "", false), rankLikely},
 		{"no artist, no length", Entry{Title: "Paper Lanterns"}, song(1, "Paper Lanterns", []string{"Velmor"}, 216*time.Second, "", false), rankWeak},
 	} {
-		if got := wantedOf(c.entry).rankOf(c.song); got != c.want {
+		if got := wantedOf(c.entry).rankOf(&c.song); got != c.want {
 			t.Errorf("%s: rank %d, want %d", c.name, got, c.want)
 		}
 	}
@@ -104,7 +104,7 @@ func TestRemastersAreTheSameRecording(t *testing.T) {
 		{"Paper Lanterns \u2212 Acoustic", "Paper Lanterns (Remastered)", rankLikely},
 	} {
 		w := wantedOf(Entry{Title: c.entry, Artist: "Velmor", Duration: 215 * time.Second})
-		if got := w.rankOf(song(1, c.song, []string{"Velmor"}, 216*time.Second, "", false)); got != c.want {
+		if got := w.rankOf(new(song(1, c.song, []string{"Velmor"}, 216*time.Second, "", false))); got != c.want {
 			t.Errorf("%q for %q: rank %d, want %d", c.song, c.entry, got, c.want)
 		}
 	}
@@ -138,18 +138,18 @@ func TestTitlesOfSymbolsMatch(t *testing.T) {
 		{"another symbol without artist", Entry{Title: "\u2764", Album: "Night Ferry", Duration: 189 * time.Second},
 			song(1, "\u2661", []string{"Velmor"}, 189*time.Second, "", false), rankNone},
 	} {
-		if got := wantedOf(c.entry).rankOf(c.song); got != c.want {
+		if got := wantedOf(c.entry).rankOf(&c.song); got != c.want {
 			t.Errorf("%s: rank %d, want %d", c.name, got, c.want)
 		}
 	}
 	// Two other symbols as long on the album: the user chooses.
 	w := wantedOf(Entry{Title: "\u2728", Artist: "Velmor", Album: "Night Ferry", Duration: 53 * time.Second})
 	sparkle, planet := song(1, "*\u2727", []string{"Velmor"}, 54*time.Second, "", false), song(2, "\u29b5", []string{"Velmor"}, 54*time.Second, "", false)
-	if m := matchedOf(w.candidates([]library.Item{planet, sparkle, planet})); m.Status != StatusNotFound || len(m.Candidates) != 2 ||
+	if m := matchedOf(w.candidates([]*library.Item{&planet, &sparkle, &planet})); m.Status != StatusNotFound || len(m.Candidates) != 2 ||
 		m.Candidates[0].Match != "possible" {
 		t.Errorf("two other symbols: %+v", m)
 	}
-	if m := matchedOf(w.candidates([]library.Item{sparkle})); m.Status != StatusLikely {
+	if m := matchedOf(w.candidates([]*library.Item{&sparkle})); m.Status != StatusLikely {
 		t.Errorf("one other symbol: %+v", m)
 	}
 }
@@ -164,7 +164,7 @@ func TestTheBestCandidateIsChosen(t *testing.T) {
 	local := song(2, "Paper Lanterns", []string{"Velmor"}, 217*time.Second, "", true)
 	live := song(3, "Paper Lanterns (Live)", []string{"Velmor"}, 215*time.Second, "", true)
 	other := song(4, "Paper Lanterns", []string{"Tide Choir"}, 215*time.Second, "", true)
-	m := matchedOf(w.candidates([]library.Item{addon, live, other, local, addon}))
+	m := matchedOf(w.candidates([]*library.Item{&addon, &live, &other, &local, &addon}))
 	if m.Status != StatusMatched || m.Item == nil || *m.Item != local.ID {
 		t.Fatalf("chosen %+v", m)
 	}
@@ -172,7 +172,7 @@ func TestTheBestCandidateIsChosen(t *testing.T) {
 		!m.Candidates[0].Local || m.Candidates[0].Artist != "Velmor" {
 		t.Errorf("candidates %+v", m.Candidates)
 	}
-	weak := matchedOf(w.candidates([]library.Item{song(5, "Paper Lanterns", []string{"Velmor"}, 400*time.Second, "", false)}))
+	weak := matchedOf(w.candidates([]*library.Item{new(song(5, "Paper Lanterns", []string{"Velmor"}, 400*time.Second, "", false))}))
 	if weak.Status != StatusNotFound || weak.Item != nil || len(weak.Candidates) != 1 || weak.Candidates[0].Match != "possible" {
 		t.Errorf("a possible song alone: %+v", weak)
 	}

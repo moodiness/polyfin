@@ -323,6 +323,9 @@ func (s *Service) compare(ctx context.Context, played localfiles.EpisodeFile, l 
 			if !read[i] || !read[j] || files[i].First <= files[j].Last && files[j].First <= files[i].Last {
 				continue
 			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			m, ok := shared(prints[i], prints[j], l.shortest, l.longest)
 			if !ok {
 				continue

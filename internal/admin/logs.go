@@ -15,7 +15,8 @@ const (
 
 // logLines returns the log lines written after the first `after`, redacted
 // as they were kept, the newest when there are more than `limit`, with the
-// `after` of the next request.
+// `after` of the next request. The cursor belongs to one log instance.
+// A restart can leave the new log longer than the old cursor already.
 func (h *handler) logLines(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	var after uint64
@@ -37,10 +38,16 @@ func (h *handler) logLines(w http.ResponseWriter, r *http.Request) {
 		limit = value
 	}
 	lines, next := []string{}, uint64(0)
+	instance := ""
 	if h.Logs != nil {
+		created, _, _ := h.Logs.Stat()
+		instance = strconv.FormatInt(created.UnixNano(), 10)
+		if previous := query.Get("instance"); previous != "" && previous != instance {
+			after = 0
+		}
 		lines, next = h.Logs.Since(after, limit)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"lines": lines, "next": next})
+	writeJSON(w, http.StatusOK, map[string]any{"lines": lines, "next": next, "instance": instance})
 }
 
 // downloadLog answers every log line kept, as a text file.

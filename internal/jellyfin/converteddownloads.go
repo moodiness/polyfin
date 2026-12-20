@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -148,10 +147,7 @@ func (h *Handler) convertedDownload(w http.ResponseWriter, r *http.Request, exte
 	}
 	remux := req.remux
 	remux.Format, _ = hls.ParseFormat(extension)
-	var start time.Duration
-	if ticks, err := strconv.ParseInt(query(r, "startTimeTicks"), 10, 64); err == nil && ticks > 0 {
-		start = time.Duration(ticks) * 100
-	}
+	start := requestedStart(r)
 	if reasons := query(r, "transcodeReasons"); reasons != "" {
 		h.reasons.Put(remux.Session, strings.Split(reasons, ","))
 	}

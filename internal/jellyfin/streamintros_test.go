@@ -34,8 +34,7 @@ func streamedSeries(t *testing.T, dir string, count int) (manifest, host string)
 		show.Videos = append(show.Videos, stremio.Video{ID: fmt.Sprintf("tt0200:1:%d", n), Title: fmt.Sprintf("Episode %d", n),
 			Season: 1, Episode: stremio.Number(n), Released: fmt.Sprintf("2020-01-%02dT00:00:00.000Z", n), Runtime: "4min"})
 	}
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch path := r.URL.Path; {
 		case path == "/manifest.json":
 			_ = json.NewEncoder(w).Encode(stremio.Manifest{ID: "streamed", Name: "Streamed", Version: "1", Types: []string{"series"},

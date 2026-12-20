@@ -27,8 +27,7 @@ var notAVideo = strings.Repeat("\x00\x01\x00\xfe", 4096)
 // listens at, which the server reaches publicSource at.
 func brokenFirstAddon(t *testing.T) (manifest, host string) {
 	t.Helper()
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		movie := stremio.Meta{ID: "tt5100", Type: "movie", Name: "Harbour", Year: "2011"}
 		switch path := r.URL.EscapedPath(); {
 		case path == "/manifest.json":

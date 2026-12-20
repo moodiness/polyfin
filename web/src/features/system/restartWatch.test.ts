@@ -1,18 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { pending } from '../../test/pending.ts'
 import { watchRestart } from './restartWatch.ts'
-
-function pending() {
-  let resolve!: (ready: boolean) => void
-  const promise = new Promise<boolean>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
 
 test('slow readiness checks never overlap and a restart completes only once', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'] })
-  const first = pending()
+  const first = pending<boolean>()
   const answers: (boolean | undefined)[] = []
   let probes = 0
   const stop = watchRestart(
@@ -36,7 +29,7 @@ test('slow readiness checks never overlap and a restart completes only once', as
 
 test('leaving the page aborts the request and ignores its late answer', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
-  const request = pending()
+  const request = pending<boolean>()
   let signal: AbortSignal | undefined
   let observations = 0
   const stop = watchRestart(

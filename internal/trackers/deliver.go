@@ -22,7 +22,6 @@ type laneKey struct {
 // ticket is a change waiting in a lane: a durable one by its row in
 // tracking_events, another with its event.
 type ticket struct {
-	seq    int64
 	id     int64
 	kind   string
 	event  event
@@ -31,11 +30,11 @@ type ticket struct {
 
 // lane sends one user's changes to one service, one at a time, in order.
 type lane struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
 	tickets []ticket
-	running bool
-	// last is when the lane last sent; notBefore holds it back after the
-	// service asked to wait.
-	last, notBefore time.Time
+	// next is the earliest time the driver may send again.
+	next time.Time
 }
 
 // push queues t in the lane of key, and starts the lane.
@@ -47,33 +46,32 @@ func (s *Service) push(key laneKey, t ticket) {
 	}
 	l := s.lanes[key]
 	if l == nil {
-		l = &lane{}
+		ctx, cancel := context.WithCancel(s.ctx)
+		l = &lane{ctx: ctx, cancel: cancel}
 		s.lanes[key] = l
+		s.spawn(func() { s.drive(key, l) })
 	}
-	s.seq++
-	t.seq = s.seq
 	l.tickets = append(l.tickets, t)
-	if !l.running {
-		l.running = s.spawn(func() { s.drive(key, l) })
-	}
 }
 
-// clearLane forgets what waits in the lane of key.
+// clearLane stops the old connection's request or retry wait. Its driver
+// owns its tickets until it exits. A new connection gets its own lane.
 func (s *Service) clearLane(key laneKey) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if l := s.lanes[key]; l != nil {
-		l.tickets = nil
+		delete(s.lanes, key)
+		l.cancel()
 	}
 }
 
 // drive sends the changes of a lane until none waits.
 func (s *Service) drive(key laneKey, l *lane) {
+	defer l.cancel()
 	for {
 		s.mu.Lock()
-		if len(l.tickets) == 0 || s.ctx.Err() != nil {
-			l.running = false
-			if len(l.tickets) == 0 && s.lanes[key] == l {
+		if len(l.tickets) == 0 || l.ctx.Err() != nil {
+			if s.lanes[key] == l {
 				delete(s.lanes, key)
 			}
 			s.mu.Unlock()
@@ -81,28 +79,21 @@ func (s *Service) drive(key laneKey, l *lane) {
 		}
 		t := l.tickets[0]
 		s.mu.Unlock()
-		wait := s.deliver(key, l, t)
-		if wait == 0 {
-			s.mu.Lock()
-			if len(l.tickets) > 0 && l.tickets[0].seq == t.seq {
-				l.tickets = l.tickets[1:]
-			}
-			s.mu.Unlock()
+		if wait := s.deliver(key, l, t); wait > 0 {
+			sleep(l.ctx, wait)
 			continue
 		}
-		if !s.sleep(wait) {
-			s.mu.Lock()
-			l.running = false
-			s.mu.Unlock()
-			return
-		}
+		s.mu.Lock()
+		l.tickets[0] = ticket{}
+		l.tickets = l.tickets[1:]
+		s.mu.Unlock()
 	}
 }
 
 // deliver sends t, and returns how long to wait before sending it again,
 // zero once it is done with.
 func (s *Service) deliver(key laneKey, l *lane, t ticket) time.Duration {
-	ctx := s.ctx
+	ctx := l.ctx
 	kind, ev := t.kind, t.event
 	attempts := 0
 	if t.id != 0 {
@@ -162,17 +153,15 @@ func (s *Service) deliver(key laneKey, l *lane, t ticket) time.Duration {
 			return 0
 		}
 	}
-	if !s.waitTurn(key, l) {
+	if !sleep(ctx, time.Until(l.next)) || s.waitPace(ctx, key.service) != nil {
 		return time.Second
 	}
-	res := s.send(ctx, key, conn, settings, kind, ev)
+	res := s.send(ctx, key, &conn, settings, kind, ev)
 	metrics.TrackingSent(key.service, res.outcome == delivered)
-	s.mu.Lock()
-	l.last = time.Now()
-	if res.after > 0 {
-		l.notBefore = l.last.Add(res.after)
+	if ctx.Err() != nil && res.outcome != delivered {
+		return 0
 	}
-	s.mu.Unlock()
+	l.next = time.Now().Add(max(s.timing.gaps[key.service], res.after))
 	if res.after > 0 {
 		s.holdPace(key.service, res.after)
 	}
@@ -187,7 +176,7 @@ func (s *Service) deliver(key laneKey, l *lane, t ticket) time.Duration {
 		}
 		return 0
 	case reconnect:
-		s.refusedToken(ctx, key)
+		s.refusedToken(ctx, key, conn.token)
 		return 0
 	case refused:
 		s.forget(t.id)
@@ -220,30 +209,9 @@ func (s *Service) deliver(key laneKey, l *lane, t ticket) time.Duration {
 	return max(backoff, res.after)
 }
 
-// waitTurn waits until the lane may send again: the gap its service asks
-// for since its last request, and the wait it asked for. It reports false
-// if the service stopped meanwhile.
-func (s *Service) waitTurn(key laneKey, l *lane) bool {
-	s.mu.Lock()
-	next := latest(l.last.Add(s.timing.gaps[key.service]), l.notBefore)
-	s.mu.Unlock()
-	if !s.sleep(time.Until(next)) {
-		return false
-	}
-	return s.waitPace(s.ctx, key.service) == nil
-}
-
-// latest is the later of a and b.
-func latest(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a
-	}
-	return b
-}
-
 // send sends a change with a fresh token, refreshing it once more if the
-// service refuses it.
-func (s *Service) send(ctx context.Context, key laneKey, conn connection, settings accounts.Settings, kind string, ev event) result {
+// service refuses it. Leave the token used in conn for refusedToken.
+func (s *Service) send(ctx context.Context, key laneKey, conn *connection, settings accounts.Settings, kind string, ev event) result {
 	if !refreshes(key.service) {
 		if conn.refresh == "" && conn.expires != nil && !s.now().Before(*conn.expires) {
 			// AniList's token expired: the user connects again.
@@ -251,7 +219,8 @@ func (s *Service) send(ctx context.Context, key laneKey, conn connection, settin
 		}
 		return s.sendTo(ctx, key.service, conn.token, settings, kind, ev)
 	}
-	conn, err := s.fresh(ctx, key, "")
+	var err error
+	*conn, err = s.fresh(ctx, key, "")
 	switch {
 	case errors.Is(err, errTokenRefused):
 		return result{outcome: reconnect}
@@ -262,7 +231,7 @@ func (s *Service) send(ctx context.Context, key laneKey, conn connection, settin
 	if res.outcome != reconnect {
 		return res
 	}
-	conn, err = s.fresh(ctx, key, conn.token)
+	*conn, err = s.fresh(ctx, key, conn.token)
 	switch {
 	case errors.Is(err, errTokenRefused):
 		return result{outcome: reconnect}
@@ -277,7 +246,11 @@ func (s *Service) forget(id int64) {
 	if id == 0 {
 		return
 	}
-	if _, err := s.db.Exec(s.ctx, "DELETE FROM tracking_events WHERE id = $1", id); err != nil {
+	// If shutdown starts after the service accepted the request, still
+	// acknowledge it so a restart won't replay it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), s.timing.request)
+	defer cancel()
+	if _, err := s.db.Exec(ctx, "DELETE FROM tracking_events WHERE id = $1", id); err != nil {
 		s.logger.Warn("A sent change to a tracking service could not be dropped from the queue", "error", err)
 	}
 }
@@ -358,19 +331,23 @@ func (s *Service) failed(ctx context.Context, key laneKey, status int) {
 // refusedToken records that the service of key refused the user's token or
 // key: nothing more is sent until they connect again. The connection
 // stopping is told once, as it stops.
-func (s *Service) refusedToken(ctx context.Context, key laneKey) {
+func (s *Service) refusedToken(ctx context.Context, key laneKey, token string) {
 	var stopped bool
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var was *string
-		err := tx.QueryRow(ctx, "SELECT problem FROM tracking_connections WHERE user_id = $1 AND service = $2 FOR UPDATE",
-			key.user, key.service).Scan(&was)
+		c, err := s.scanConnection(tx.QueryRow(ctx, "SELECT "+connectionColumns+" FROM tracking_connections WHERE user_id = $1 AND service = $2 FOR UPDATE",
+			key.user, key.service))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		stopped = was == nil || *was != ProblemReconnect
+		// A refresh or a new connection may have replaced the token
+		// while the service was answering.
+		if c.token != token || c.problem == ProblemReconnect {
+			return nil
+		}
+		stopped = true
 		if _, err := tx.Exec(ctx, "UPDATE tracking_connections SET problem = 'reconnect' WHERE user_id = $1 AND service = $2",
 			key.user, key.service); err != nil {
 			return err
@@ -382,10 +359,10 @@ func (s *Service) refusedToken(ctx context.Context, key laneKey) {
 		s.logger.Warn("A refused tracking connection could not be recorded", "error", err)
 		return
 	}
-	s.clearLane(key)
 	if !stopped {
 		return
 	}
+	s.clearLane(key)
 	s.logger.Info("A tracking service refused the user's token or key: nothing is sent until they connect it again",
 		"user_id", key.user.String(), "service", key.service)
 	if s.stopped != nil {

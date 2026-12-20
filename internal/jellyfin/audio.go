@@ -595,10 +595,7 @@ func (h *Handler) convertTrack(w http.ResponseWriter, r *http.Request, req audio
 		muxer, extension = "mp3", "mp3"
 	}
 	h.sendsTrack(req.grant.Device, req.item.ID, req.target, extension)
-	var start time.Duration
-	if ticks, err := strconv.ParseInt(query(r, "startTimeTicks"), 10, 64); err == nil && ticks > 0 {
-		start = time.Duration(ticks) * 100
-	}
+	start := requestedStart(r)
 	w.Header().Set("Content-Type", audioMimeTypes[extension])
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodHead {

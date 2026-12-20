@@ -213,6 +213,65 @@ func TestAiringAtNinetySecondsIn(t *testing.T) {
 	}
 }
 
+func TestScheduleStopsAtListingLimit(t *testing.T) {
+	epoch := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	list := entries(time.Minute, time.Minute, time.Minute)
+	c := Channel{Epoch: epoch, Entries: list}
+	for _, blocks := range [][]Block{nil, {{Start: 10, End: 20, Entries: list}}} {
+		c.Blocks = blocks
+		got := c.Airings(epoch, epoch.AddDate(0, 0, 36), time.UTC)
+		if len(got) != maxAirings {
+			t.Errorf("%d blocks: got %d airings, want %d", len(blocks), len(got), maxAirings)
+		}
+		contiguous(t, got, epoch, epoch.Add(maxAirings*time.Minute))
+	}
+}
+
+// Looking up an airing from a later day can skip whole rounds. It must
+// agree with playing the channel from the start, even when a slot clips
+// the first entry of the next round and the clocks change overnight.
+func TestScheduleLookupAcrossRounds(t *testing.T) {
+	t.Parallel()
+	paris, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Skip("no time zone data:", err)
+	}
+	for _, month := range []time.Month{time.March, time.October} {
+		epoch := time.Date(2026, month, 24, 0, 0, 0, 0, paris)
+		end := epoch.AddDate(0, 0, 7)
+		for _, shuffle := range []bool{false, true} {
+			c := Channel{Epoch: epoch, Seed: 19, Shuffle: shuffle, Entries: entries(minutes(11, 13, 17)...),
+				Blocks: []Block{{Start: 90, End: 236, Entries: entries(minutes(8, 15, 21)...), Shuffle: shuffle}}}
+			week := c.Airings(epoch, end, paris)
+			contiguous(t, week, epoch, end)
+			for _, a := range week {
+				for _, at := range []time.Time{a.Start, a.End.Add(-time.Nanosecond)} {
+					got, ok := c.AiringAt(at, paris)
+					if !ok || !reflect.DeepEqual(got, a) {
+						t.Fatalf("shuffle %t at %v: got %+v, want %+v", shuffle, at, got, a)
+					}
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkAiringAt(b *testing.B) {
+	epoch := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	at := epoch.AddDate(1, 0, 0).Add(18*time.Hour + 17*time.Minute)
+	for _, shuffle := range []bool{false, true} {
+		c := Channel{Epoch: epoch, Entries: entries(minutes(3, 5, 4, 2, 4)...), Shuffle: shuffle, Seed: 17,
+			Blocks: []Block{{Start: 18 * 60, End: 20 * 60, Entries: entries(minutes(37, 22, 43)...), Shuffle: shuffle}}}
+		b.Run(fmt.Sprintf("YearOfBlocks/Shuffle=%t", shuffle), func(b *testing.B) {
+			for b.Loop() {
+				if a, ok := c.AiringAt(at, time.UTC); !ok || a.Start.After(at) || !a.End.After(at) {
+					b.Fatal("missing airing")
+				}
+			}
+		})
+	}
+}
+
 func TestValidateBlocks(t *testing.T) {
 	t.Parallel()
 	valid := Channel{Name: "Evenings", Source: Source{Kind: SourceSeries, Items: []SourceItem{{ID: accounts.ID{1}}}}, Entries: entries(minutes(30)...),

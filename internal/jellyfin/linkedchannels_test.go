@@ -208,7 +208,7 @@ func TestALinkedChannelFailsOverAsItStarts(t *testing.T) {
 		t.Errorf("sources asked: %d %d %d", alpha.streams.Load(), beta.streams.Load(), gamma.streams.Load())
 	}
 	until, held := s.handler.Playback.HeldBack(failed.Origin.ID)
-	if !held || until.Sub(time.Now()) > 5*time.Minute || until.Sub(time.Now()) < 4*time.Minute {
+	if remaining := time.Until(until); !held || remaining > 5*time.Minute || remaining < 4*time.Minute {
 		t.Errorf("the source that failed is held back until %v (%v)", until, held)
 	}
 	if _, held := s.handler.Playback.HeldBack(sourceVersion(t, s.testServer, alice, lead, gammaID).Origin.ID); held {

@@ -204,14 +204,7 @@ func TestATunerUnderAPathIsAdded(t *testing.T) {
 // tells it to ask again later, and nothing is logged as a failure.
 func TestARecordingTakingTheViewersTunerAnswers503(t *testing.T) {
 	t.Parallel()
-	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
-	if ffmpeg == "" {
-		t.Skip("POLYFIN_TEST_FFMPEG is not set")
-	}
-	ffprobe := filepath.Join(filepath.Dir(ffmpeg), "ffprobe")
-	if _, err := os.Stat(ffprobe); err != nil {
-		t.Skip("no ffprobe next to POLYFIN_TEST_FFMPEG")
-	}
+	ffprobe := ffprobeNextToFFmpeg(t)
 	// The tuner starts first, to stop last: after the streams read from it.
 	tuner := tunertest.Start(t, tunertest.Options{DeviceID: 0x2468ACE0, Name: "Porch Tuner", Model: "HDHR5-2US", Tuners: 1,
 		Channels: []tunertest.Channel{{Number: "5.1", Name: "KSTL"}, {Number: "7.2", Name: "HRNH"}}})

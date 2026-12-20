@@ -52,6 +52,28 @@ func TestMissingCountsBlocks(t *testing.T) {
 	}
 }
 
+func TestFirstMissingMatchesBlockScan(t *testing.T) {
+	t.Parallel()
+	for _, present := range [][]uint64{nil, {0, 0}, {math.MaxUint64, math.MaxUint64, 0x7f}, {1<<63 - 1, 0xf0f0}} {
+		for _, size := range []int64{-1, 0, 64 * blockSize, 64*blockSize + 1, 200 * blockSize} {
+			for _, cut := range []int64{0, 63*blockSize + 1} {
+				s := &Source{present: present, size: size, cut: cut}
+				for first := range int64(140) {
+					for last := first; last <= 140; last++ {
+						want := first
+						for want < last && !s.missing(want) {
+							want++
+						}
+						if got := s.firstMissing(first, last); got != want {
+							t.Fatalf("cached %x, size %d, cut %d, [%d,%d): got %d, want %d", present, size, cut, first, last, got, want)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 // Missing counts spans as large as an int64 goes, of a source whose host
 // tells such a size, without walking their blocks: the count stops at
 // math.MaxInt64.

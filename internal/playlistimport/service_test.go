@@ -133,7 +133,7 @@ func (f *fakeSource) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type env struct {
-	t                    *testing.T
+	t                    testing.TB
 	pool                 *pgxpool.Pool
 	users                *accounts.Store
 	s                    *Service
@@ -146,7 +146,7 @@ type env struct {
 // testKey seals the secrets of the tests.
 var testKey = []byte("0123456789abcdef0123456789abcdef")
 
-func newEnv(t *testing.T) env {
+func newEnv(t testing.TB) env {
 	t.Helper()
 	pool := migrated.New(t)
 	ctx := t.Context()
@@ -264,6 +264,105 @@ func TestEntriesNotFoundAreSearchedWider(t *testing.T) {
 	want := []string{"Velmor Paper Lanterns - Remastered 2011", "Velmor Paper Lanterns", "Velmor Glass Harbour", "album:Velmor Night Ferry", "Glass Harbour"}
 	if terms := e.songs.searched(); !slices.Equal(terms, want) {
 		t.Errorf("searched %q, want %q", terms, want)
+	}
+}
+
+// The same search term can name two albums when the first artist is
+// the same. The featured artists decide which album's songs are read.
+func TestAlbumSearchRespectsAllArtists(t *testing.T) {
+	t.Parallel()
+	const length = 3 * time.Minute
+	first := song(1, "Dawn", []string{"Amber"}, length, "", false)
+	second := song(2, "Dusk", []string{"Tide"}, length, "", false)
+	source := &fakeSongs{albums: map[string][]fakeAlbum{"Velmor Duets": {
+		{title: "Duets", artist: "Amber", songs: []library.Item{first}},
+		{title: "Duets", artist: "Tide", songs: []library.Item{second}},
+	}}}
+	s := Service{songs: source}
+	entries := []Entry{
+		{Title: first.Name, Artist: "Velmor & Amber", Album: "Duets", Duration: length},
+		{Title: second.Name, Artist: "Velmor & Tide", Album: "Duets", Duration: length},
+	}
+	entries = append(entries, entries[1])
+	results, err := s.match(t.Context(), accounts.User{}, entries, func(int) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []accounts.ID{first.ID, second.ID, second.ID} {
+		if got := results[i]; got.Item == nil || *got.Item != want || got.Status != StatusMatched {
+			t.Errorf("entry %d: %+v, want %s", i, got, want)
+		}
+	}
+	var albums int
+	for _, term := range source.searched() {
+		if term == "album:Velmor Duets" {
+			albums++
+		}
+	}
+	if albums != 2 {
+		t.Errorf("wanted one album search per set of artists, got %d", albums)
+	}
+}
+
+func TestAlbumAndSongSearchCanUseTheSameTerm(t *testing.T) {
+	t.Parallel()
+	entry := Entry{Title: "Velmor Duets", Artist: "Velmor", Album: "Duets", Duration: time.Minute}
+	track := song(1, entry.Title, []string{entry.Artist}, entry.Duration, "", false)
+	source := &fakeSongs{addon: map[string][]library.Item{entry.Title: {track}}}
+	s := Service{songs: source}
+	results, err := s.match(t.Context(), accounts.User{}, []Entry{entry}, func(int) {})
+	if err != nil || len(results) != 1 || results[0].Status != StatusMatched {
+		t.Fatalf("matched %+v, %v, searched %q", results, err, source.searched())
+	}
+}
+
+func TestMatchingStopsEvenWhenEverySongIsLocal(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	entry := Entry{Title: "Sails", Artist: "Velmor", Duration: time.Minute}
+	s := Service{songs: &fakeSongs{local: []library.Item{song(1, entry.Title, []string{entry.Artist}, entry.Duration, "", true)}}}
+	done := 0
+	_, err := s.match(ctx, accounts.User{}, []Entry{entry, entry}, func(n int) {
+		done = n
+		cancel()
+	})
+	if !errors.Is(err, context.Canceled) || done != 1 {
+		t.Errorf("after cancellation: %d entries matched, %v", done, err)
+	}
+}
+
+func BenchmarkImportSongs(b *testing.B) {
+	for _, tc := range []struct {
+		name            string
+		tracks, entries int
+	}{
+		{"distinct", 1000, 1000},
+		{"identicalTitles", 200, 15},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			source := &fakeSongs{}
+			s := Service{songs: source}
+			var entries []Entry
+			for i := range tc.tracks {
+				title := "Intro"
+				if tc.name == "distinct" {
+					title = fmt.Sprintf("Night Ferry %d", i)
+				}
+				track := song(0, title, []string{"Velmor"}, 3*time.Minute, fmt.Sprintf("GBABC26%05d", i), true)
+				track.ID = accounts.ID{byte(i + 1), byte((i + 1) >> 8)}
+				source.local = append(source.local, track)
+				if i < tc.entries {
+					entries = append(entries, Entry{Title: title, Artist: "Velmor", Duration: track.Runtime, ISRC: track.ISRC})
+				}
+			}
+			for b.Loop() {
+				results, err := s.match(b.Context(), accounts.User{}, entries, func(int) {})
+				if err != nil || len(results) != tc.entries || results[tc.entries-1].Status != StatusMatched || *results[tc.entries-1].Item != source.local[tc.entries-1].ID {
+					b.Fatalf("match failed: %v", err)
+				}
+			}
+		})
 	}
 }
 
@@ -640,6 +739,126 @@ func TestPendingImportsAreBounded(t *testing.T) {
 	}
 	if _, err := e.s.Begin(t.Context(), e.member, Request{Source: SourceFile, FileName: "a.csv", File: file}); !errors.Is(err, ErrTooManyPending) {
 		t.Errorf("import %d: %v", maxPending+1, err)
+	}
+}
+
+// The count must see imports committed by the owner of the lock while
+// another request was waiting to start.
+func TestPendingLimitAfterWaitingForAnotherImport(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "SELECT FROM users WHERE id = $1 FOR NO KEY UPDATE", e.member.ID); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := e.s.Begin(ctx, e.member, Request{Source: SourceFile, FileName: "a.csv", File: []byte("Paper Lanterns,Velmor,215\n")})
+		result <- err
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var waiting bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted
+			AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("import never waited for the owner lock")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO playlist_imports (user_id, source, name)
+		SELECT $1, 'file', 'pending' FROM generate_series(1, $2::integer)`, e.member.ID, maxPending); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, ErrTooManyPending) {
+		t.Fatalf("concurrent import beyond the limit returned %v", err)
+	}
+}
+
+func TestStoppingFollowSkipsQueuedSyncButAllowsManualSync(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	e.s.listenBrainzPace.gap = 0
+	alpha := Entry{Key: recordingMBID, Title: "Alpha", Artist: "Velmor"}
+	e.songs.local = []library.Item{song(1, "Alpha", []string{"Velmor"}, 0, "", true), song(2, "Beta", []string{"Velmor"}, 0, "", true)}
+	e.source.set(false, alpha)
+	imp, err := e.s.Begin(ctx, e.member, Request{Source: SourceListenBrainz, Ref: playlistMBID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.await(imp.ID)
+	saved, err := e.s.Save(ctx, e.member, imp.ID, "", FollowDaily)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.source.set(false, alpha, Entry{Key: privateMBID, Title: "Beta", Artist: "Velmor"})
+	for range cap(e.s.runs) {
+		e.s.runs <- struct{}{}
+	}
+	e.s.goSync(imp.ID, false)
+	if _, err := e.s.Follow(ctx, e.member, imp.ID, FollowNone); err != nil {
+		t.Fatal(err)
+	}
+	for range cap(e.s.runs) {
+		<-e.s.runs
+	}
+	e.await(imp.ID)
+	if got := e.items(*saved.Playlist); len(got) != 1 {
+		t.Fatalf("queued sync changed a playlist after it stopped following: %v", got)
+	}
+	if _, err := e.s.SyncNow(ctx, e.member, imp.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.await(imp.ID)
+	if got := e.items(*saved.Playlist); len(got) != 2 {
+		t.Errorf("manual sync failed to add the new song: %v", got)
+	}
+}
+
+func BenchmarkUnchangedPlaylistSync(b *testing.B) {
+	e := newEnv(b)
+	ctx := b.Context()
+	e.s.listenBrainzPace.gap = 0
+	entries := make([]Entry, 100)
+	e.songs.local = make([]library.Item, 10_000)
+	for i := range e.songs.local {
+		title := fmt.Sprintf("Track %d", i)
+		e.songs.local[i] = song(byte(i+1), title, []string{"Velmor"}, 200*time.Second, "", true)
+		e.songs.local[i].ID[1] = byte((i + 1) >> 8)
+		if i < len(entries) {
+			entries[i] = Entry{Key: fmt.Sprintf("0f0c2d6e-0000-4000-8000-%012d", i+1), Title: title, Artist: "Velmor", Duration: 200 * time.Second}
+		}
+	}
+	e.source.set(false, entries...)
+	imp, err := e.s.Begin(ctx, e.member, Request{Source: SourceListenBrainz, Ref: playlistMBID})
+	if err != nil {
+		b.Fatal(err)
+	}
+	if ready := e.await(imp.ID); ready.Counts.Matched != len(entries) {
+		b.Fatalf("matched %d tracks", ready.Counts.Matched)
+	}
+	if _, err := e.s.Save(ctx, e.member, imp.ID, "", FollowDaily); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := e.s.sync(ctx, imp.ID, time.Now(), false); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

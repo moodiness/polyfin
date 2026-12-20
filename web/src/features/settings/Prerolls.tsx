@@ -7,7 +7,7 @@ import {
   WarningIcon,
 } from '@phosphor-icons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ApiError,
   createPrerollRule,
@@ -58,6 +58,7 @@ import {
   TextInput,
   useToast,
 } from '@/ui'
+import { audienceNames } from './audience'
 import { keptAudience } from './prerollAudience'
 import WordList from './WordList'
 
@@ -382,12 +383,10 @@ function ruleSummary(
   t: Messages,
   language: string,
   rule: PrerollRule,
-  users: User[],
-  groups: GroupSummary[],
+  userNames: ReturnType<typeof audienceNames>,
+  groupNames: ReturnType<typeof audienceNames>,
 ): string {
   const text = t.settings.prerolls
-  const named = (ids: string[], all: { id: string; name: string }[]) =>
-    ids.map((id) => all.find((one) => one.id === id)?.name ?? text.someone)
   return [
     text.befores[rule.before],
     ...(rule.genres.length > 0 ? [text.genresSummary(rule.genres.join(', '))] : []),
@@ -397,7 +396,9 @@ function ruleSummary(
       : text.allYear,
     rule.users.length + rule.groups.length > 0
       ? text.audienceSummary(
-          [...named(rule.groups, groups), ...named(rule.users, users)].join(', '),
+          [...groupNames(rule.groups, text.someone), ...userNames(rule.users, text.someone)].join(
+            ', ',
+          ),
         )
       : text.everyone,
     text.clipsSummary(Math.min(rule.perPlay, rule.clips.length), rule.clips.length, rule.shuffle),
@@ -419,6 +420,8 @@ export function PrerollRules() {
     queryKey: queryKeys.groups,
     queryFn: ({ signal }) => fetchGroups(signal),
   })
+  const userNames = useMemo(() => audienceNames(users.data), [users.data])
+  const groupNames = useMemo(() => audienceNames(groups.data), [groups.data])
   const [editing, setEditing] = useState<PrerollRule | 'new' | null>(null)
   const order = useMutation({
     mutationFn: orderPrerollRules,
@@ -446,15 +449,15 @@ export function PrerollRules() {
   }
   const { rules, clips } = prerolls.data
   const move = (from: number, to: number) => {
-    const ids = rules.map((rule) => rule.id)
-    const [moved] = ids.splice(from, 1)
-    ids.splice(to, 0, moved)
+    const reordered = [...rules]
+    const [moved] = reordered.splice(from, 1)
+    reordered.splice(to, 0, moved)
     // The list moves at once; the server's order comes back after.
     queryClient.setQueryData<Prerolls>(queryKeys.prerolls, {
       ...prerolls.data,
-      rules: ids.map((id) => rules.find((rule) => rule.id === id)!),
+      rules: reordered,
     })
-    order.mutate(ids)
+    order.mutate(reordered.map((rule) => rule.id))
   }
   return (
     <div className="flex flex-col gap-4" data-testid="preroll-rules">
@@ -473,8 +476,8 @@ export function PrerollRules() {
               count={rules.length}
               moving={order.isPending}
               onMove={(to) => move(index, to)}
-              users={users.data ?? []}
-              groups={groups.data ?? []}
+              userNames={userNames}
+              groupNames={groupNames}
               onEdit={() => setEditing(rule)}
             />
           ))}
@@ -504,8 +507,8 @@ function RuleEntry({
   count,
   moving,
   onMove,
-  users,
-  groups,
+  userNames,
+  groupNames,
   onEdit,
 }: {
   rule: PrerollRule
@@ -513,8 +516,8 @@ function RuleEntry({
   count: number
   moving: boolean
   onMove: (to: number) => void
-  users: User[]
-  groups: GroupSummary[]
+  userNames: ReturnType<typeof audienceNames>
+  groupNames: ReturnType<typeof audienceNames>
   onEdit: () => void
 }) {
   const { t, language } = useI18n()
@@ -542,7 +545,9 @@ function RuleEntry({
       title={rule.name}
       titleAside={!rule.enabled ? <Badge>{text.ruleOff}</Badge> : undefined}
       meta={
-        <span className="min-w-0 break-words">{ruleSummary(t, language, rule, users, groups)}</span>
+        <span className="min-w-0 break-words">
+          {ruleSummary(t, language, rule, userNames, groupNames)}
+        </span>
       }
       trailing={
         <div className="flex flex-wrap items-center justify-end gap-2 max-md:gap-1">
@@ -681,8 +686,11 @@ function RuleModal({
 
   const noName = name.trim() === ''
   const badDays = someDays && (!validDay(from) || !validDay(to))
-  const keptUsers = keptAudience(chosenUsers, users)
-  const keptGroups = keptAudience(chosenGroups, groups)
+  const keptUsers = useMemo(() => keptAudience(chosenUsers, users), [chosenUsers, users])
+  const keptGroups = useMemo(() => keptAudience(chosenGroups, groups), [chosenGroups, groups])
+  const selectedUsers = new Set(keptUsers)
+  const selectedGroups = new Set(keptGroups)
+  const selectedClips = new Set(chosenClips)
   const noAudience = someone && keptUsers.length + keptGroups.length === 0
   const noClip = chosenClips.length === 0
   const badHours = waits && (everyHours === null || everyHours < 1 || everyHours > maxEveryHours)
@@ -706,7 +714,7 @@ function RuleModal({
       users: someone ? keptUsers : [],
       groups: someone ? keptGroups : [],
       // In the order of the list, which plays them in turn.
-      clips: clips.filter((clip) => chosenClips.includes(clip.id)).map((clip) => clip.id),
+      clips: clips.filter((clip) => selectedClips.has(clip.id)).map((clip) => clip.id),
       perPlay,
       shuffle,
       everyHours: waits ? (everyHours ?? 0) : 0,
@@ -824,7 +832,7 @@ function RuleModal({
                       <Checkbox
                         key={group.id}
                         label={group.name}
-                        checked={chosenGroups.includes(group.id)}
+                        checked={selectedGroups.has(group.id)}
                         onChange={(on) => setChosenGroups(toggle(chosenGroups, group.id, on))}
                       />
                     ))}
@@ -838,7 +846,7 @@ function RuleModal({
                     <Checkbox
                       key={user.id}
                       label={user.name}
-                      checked={chosenUsers.includes(user.id)}
+                      checked={selectedUsers.has(user.id)}
                       onChange={(on) => setChosenUsers(toggle(chosenUsers, user.id, on))}
                     />
                   ))}
@@ -857,7 +865,7 @@ function RuleModal({
                 key={clip.id}
                 label={clip.name}
                 help={clip.missing ? text.missing : formatClock(clip.runtime)}
-                checked={chosenClips.includes(clip.id)}
+                checked={selectedClips.has(clip.id)}
                 onChange={(on) => setChosenClips(toggle(chosenClips, clip.id, on))}
               />
             ))}

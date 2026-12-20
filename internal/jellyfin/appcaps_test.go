@@ -13,6 +13,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/media"
+	"github.com/moodiness/polyfin/internal/testfs"
 )
 
 // sentVideo is what ffprobe reads of the video of a segment.
@@ -45,14 +46,7 @@ func probeSegment(t *testing.T, ffprobe string, segment []byte) sentVideo {
 // master playlist and the video FFmpeg writes agree.
 func TestConversionKeepsWithinTheAppsCodecProfiles(t *testing.T) {
 	t.Parallel()
-	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
-	if ffmpeg == "" {
-		t.Skip("POLYFIN_TEST_FFMPEG is not set: Polyfin converts video with the encoders FFmpeg has")
-	}
-	ffprobe := filepath.Join(filepath.Dir(ffmpeg), "ffprobe")
-	if _, err := os.Stat(ffprobe); err != nil {
-		t.Skip("no ffprobe next to POLYFIN_TEST_FFMPEG")
-	}
+	ffmpeg, ffprobe := testfs.MediaTools(t)
 	// Twelve seconds of 1080p H.264 High and AAC.
 	source := filepath.Join(t.TempDir(), "movie.mkv")
 	if out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=24",

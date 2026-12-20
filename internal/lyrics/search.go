@@ -144,34 +144,28 @@ func parseSearch(body []byte, length time.Duration) ([]Result, error) {
 	}
 	for _, track := range tracks[:min(len(tracks), maxResults)] {
 		result := Result{Artist: track.ArtistName, Album: track.AlbumName, Title: track.TrackName, Duration: track.length()}
-		if lyrics, ok := track.lyrics(true); ok && room(lyrics) {
-			result.ID, result.Lyrics = resultID(track.ID, true), lyrics
-			results = append(results, result)
-		}
-		if lyrics, ok := track.lyrics(false); ok && room(lyrics) {
-			result.ID, result.Lyrics = resultID(track.ID, false), lyrics
+		for _, synced := range []bool{true, false} {
+			lyrics, ok := track.kept(synced).parse()
+			if !ok {
+				continue
+			}
+			if !room(lyrics) {
+				return results, nil
+			}
+			result.ID, result.Lyrics = resultID(track.ID, synced), lyrics
 			results = append(results, result)
 		}
 	}
 	return results, nil
 }
 
-// kept is what is kept of a track's lyrics, synced or plain, and whether
-// it has them.
-func (l listed) kept(synced bool) (answer, bool) {
+// kept selects the requested text. Parsing it also tells whether the
+// track has lyrics of that kind.
+func (l listed) kept(synced bool) answer {
 	if synced {
-		return answer{kind: kindSynced, lyrics: l.SyncedLyrics}, len(parseLRC(l.SyncedLyrics)) > 0
+		return answer{kind: kindSynced, lyrics: l.SyncedLyrics}
 	}
-	return answer{kind: kindPlain, lyrics: l.PlainLyrics}, strings.TrimSpace(l.PlainLyrics) != ""
-}
-
-// lyrics are a track's lyrics, synced or plain, and whether it has them.
-func (l listed) lyrics(synced bool) (Lyrics, bool) {
-	kept, ok := l.kept(synced)
-	if !ok {
-		return Lyrics{}, false
-	}
-	return kept.parse()
+	return answer{kind: kindPlain, lyrics: l.PlainLyrics}
 }
 
 // resultID identifies the synced or plain lyrics of LRCLIB's track id, as
@@ -229,11 +223,11 @@ func (s *Service) Choose(ctx context.Context, track accounts.ID, id string) (Lyr
 	if err != nil || found.ID != number {
 		return Lyrics{}, ErrNotFound
 	}
-	kept, ok := found.kept(synced)
+	kept := found.kept(synced)
+	lyrics, ok := kept.parse()
 	if !ok {
 		return Lyrics{}, ErrNotFound
 	}
-	lyrics, _ := kept.parse()
 	if err := s.keep(ctx, track, kept.kind, kept.lyrics, false); err != nil {
 		return Lyrics{}, fmt.Errorf("save the lyrics chosen: %w", err)
 	}

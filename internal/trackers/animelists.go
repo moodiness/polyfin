@@ -60,10 +60,9 @@ func randomToken(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// startPaste opens, for key, the page of a paste service where its user
-// allows Polyfin, in place of the one waiting: it waits for them to paste
-// back its code until it expires.
-func (s *Service) startPaste(ctx context.Context, key laneKey, settings accounts.Settings) (Status, error) {
+// pasteCode prepares the page where the user allows Polyfin and the
+// pending request that accepts the code they paste back.
+func (s *Service) pasteCode(key laneKey, settings accounts.Settings) *pending {
 	p := &pending{user: key.user, service: key.service, expiresAt: s.now().UTC().Add(s.timing.signInTime).Truncate(time.Second),
 		done: make(chan struct{})}
 	query := url.Values{"response_type": {"code"}}
@@ -82,13 +81,7 @@ func (s *Service) startPaste(ctx context.Context, key laneKey, settings accounts
 		query.Set("state", p.state)
 	}
 	p.verificationURL = s.authURLs[key.service] + "/authorize?" + query.Encode()
-	s.mu.Lock()
-	if old := s.pending[key]; old != nil {
-		old.cancel()
-	}
-	s.pending[key] = p
-	s.mu.Unlock()
-	return s.status(ctx, key.user, key.service)
+	return p
 }
 
 // pastedCode reads what a user pasted: the address a service sent their
@@ -135,9 +128,15 @@ func (s *Service) Exchange(ctx context.Context, user accounts.ID, service, paste
 	key := laneKey{user, service}
 	s.mu.Lock()
 	p := s.pending[key]
-	if p != nil && !s.now().Before(p.expiresAt) {
+	if p != nil && !p.checking && !s.now().Before(p.expiresAt) {
 		delete(s.pending, key)
 		p = nil
+	}
+	if service == AniList && (p == nil || p.checking) {
+		// AniList accepts a code pasted without first opening a page here.
+		// Disconnect must still be able to cancel that exchange.
+		p = s.beginCheck(key)
+		defer s.finishAttempt(key, p)
 	}
 	s.mu.Unlock()
 	var (
@@ -151,7 +150,7 @@ func (s *Service) Exchange(ctx context.Context, user accounts.ID, service, paste
 			"client_secret": settings.AniListClientSecret, "redirect_uri": anilistPIN, "code": code})
 		r, err = s.call(redirect.SecretBody(ctx), http.MethodPost, s.authURLs[AniList]+"/token", header, body)
 	} else {
-		if p == nil || state != "" && state != p.state {
+		if p == nil || p.checking || state != "" && state != p.state {
 			return Status{}, ErrInvalidCode
 		}
 		r, err = s.oauthForm(ctx, MyAnimeList, url.Values{"grant_type": {"authorization_code"}, "client_id": {settings.MyAnimeListClientID},
@@ -162,7 +161,9 @@ func (s *Service) Exchange(ctx context.Context, user accounts.ID, service, paste
 		return Status{}, ErrUnreachable
 	case r.status == http.StatusUnauthorized || errorCode(r.body) == "invalid_client":
 		s.mu.Lock()
-		s.refusedApps[key] = appCredentials(service, settings)
+		if s.pending[key] == p {
+			s.refusedApps[key] = appCredentials(service, settings)
+		}
 		s.mu.Unlock()
 		s.logger.Info("A tracking service refused this server's app: its credentials need checking under Settings › Tracking",
 			"user_id", user.String(), "service", service)
@@ -182,14 +183,7 @@ func (s *Service) Exchange(ctx context.Context, user accounts.ID, service, paste
 	if account := s.listAccount(ctx, service, t.AccessToken); account != "" {
 		c.account = &account
 	}
-	s.mu.Lock()
-	delete(s.refusedApps, key)
-	if p != nil && s.pending[key] == p {
-		p.cancel()
-		delete(s.pending, key)
-	}
-	s.mu.Unlock()
-	if err := s.connect(ctx, user, service, c); err != nil {
+	if err := s.saveApproval(ctx, key, p, c); err != nil {
 		return Status{}, err
 	}
 	return s.status(ctx, user, service)

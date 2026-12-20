@@ -43,6 +43,9 @@ type Name struct {
 // a country prefix never is.
 func ParseName(name string) Name {
 	name = html.UnescapeString(name)
+	if !strings.ContainsAny(name, "])|:") {
+		return foldName(name)
+	}
 	if prefix := listPrefix.FindStringSubmatch(name); prefix != nil {
 		parsed := foldName(name[len(prefix[0]):])
 		if parsed.Country = Country(prefix[1]); parsed.Country != "" || parsed.Loose != "" {
@@ -54,38 +57,38 @@ func ParseName(name string) Name {
 
 // foldName folds a name without its prefix (see Name).
 func foldName(name string) Name {
-	var folded strings.Builder
-	for _, r := range name {
-		switch {
-		// Modifier letters (ᴴᴰ), superscripts and subscripts (⁴, ²),
-		// symbols (★, ●) and invisible characters mark a stream, not the
-		// channel; drop them before compatibility folding turns them into
-		// letters.
-		case unicode.In(r, unicode.Lm, unicode.Sk, unicode.So, unicode.Co, unicode.Cf),
-			r >= 0x2070 && r <= 0x209f, r == 0xb2 || r == 0xb3 || r == 0xb9:
-			folded.WriteRune(' ')
-		default:
-			folded.WriteRune(r)
+	// Drop marker characters before compatibility folding can turn
+	// superscripts and modifier letters into ordinary digits and letters.
+	name = strings.Map(func(r rune) rune {
+		if r >= unicode.MaxASCII && (unicode.In(r, unicode.Lm, unicode.Sk, unicode.So, unicode.Co, unicode.Cf) ||
+			r >= 0x2070 && r <= 0x209f || r == 0xb2 || r == 0xb3 || r == 0xb9) {
+			return ' '
 		}
-	}
-	var exact, loose, word strings.Builder
+		return r
+	}, name)
+	var exact, loose strings.Builder
+	exact.Grow(len(name))
+	// The current word is already in Exact. Copy only words that also
+	// belong to Loose, without allocating a temporary string per word.
+	start := 0
 	flush := func() {
-		if word.Len() > 0 {
-			exact.WriteString(word.String())
-			if !qualityTags[word.String()] {
-				loose.WriteString(word.String())
+		if start < exact.Len() {
+			word := exact.String()[start:]
+			if !qualityTags[word] {
+				loose.WriteString(word)
 			}
-			word.Reset()
+			start = exact.Len()
 		}
 	}
-	for _, r := range norm.NFKD.String(folded.String()) {
+	for _, r := range norm.NFKD.String(name) {
 		switch {
-		case unicode.Is(unicode.Mn, r):
+		case r >= unicode.MaxASCII && unicode.Is(unicode.Mn, r):
 		case r == '+':
 			flush()
 			exact.WriteString("plus")
+			start = exact.Len()
 		case unicode.IsLetter(r) || unicode.IsDigit(r):
-			word.WriteRune(unicode.ToLower(r))
+			exact.WriteRune(unicode.ToLower(r))
 		default:
 			flush()
 		}
@@ -103,6 +106,9 @@ var frenchShortName = regexp.MustCompile(`^\s*F([2-5])(?:\s*:)?(\s|$)`)
 // Zebria"), or "" when it has none. "F1" is not one of these networks.
 func FrenchName(name string) string {
 	name = html.UnescapeString(name)
+	if !strings.Contains(name, "F") {
+		return ""
+	}
 	prefix := ""
 	// "F3:" reads as a list prefix too: the network comes first.
 	if found := listPrefix.FindString(name); found != "" && !frenchShortName.MatchString(name) {

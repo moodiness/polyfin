@@ -5,14 +5,10 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/moodiness/polyfin/internal/process"
 )
 
 // Live encodings read their source until the app leaves: a user starting
@@ -62,50 +58,13 @@ func TestLiveEncodingsAreCapped(t *testing.T) {
 	}
 }
 
-// fakeLiveFFmpeg writes a script that runs as FFmpeg's HLS muxer would for
-// a moment: it writes the segment numbered -start_number and a playlist
-// naming it, ending it unless omit_endlist is asked, records its arguments
-// in runs (those of live runs only are returned), then exits cleanly as when its input ends.
+// fakeLiveFFmpeg writes one numbered segment and records each live run.
 func fakeLiveFFmpeg(t *testing.T) (string, func() []string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake FFmpeg is a shell script")
-	}
-	dir := t.TempDir()
-	runs := filepath.Join(dir, "runs")
-	script := `#!/bin/sh
-echo "$*" >> ` + runs + `
-case "$*" in *"-f hls"*) ;; *) exit 0 ;; esac
-start=0; flags=""; playlist=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    -start_number) start=$2; shift ;;
-    -hls_flags) flags=$2; shift ;;
-  esac
-  playlist=$1
-  shift
-done
-dir=$(dirname "$playlist")
-printf 'segment' > "$dir/$start.ts"
-{ printf '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:%s\n' "$start"
-  case "$flags" in *discont_start*) printf '#EXT-X-DISCONTINUITY\n' ;; esac
-  printf '#EXTINF:3,\n%s.ts\n' "$start"
-  case "$flags" in *omit_endlist*) ;; *) printf '#EXT-X-ENDLIST\n' ;; esac
-} > "$playlist"
-`
-	path := filepath.Join(dir, "ffmpeg")
-	if err := process.WriteExecutable(path, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFFmpeg(t, "live", "")
 	return path, func() []string {
-		data, _ := os.ReadFile(runs)
-		var lives []string
-		for line := range strings.Lines(string(data)) {
-			if strings.Contains(line, "-f hls") {
-				lives = append(lives, strings.TrimSpace(line))
-			}
-		}
-		return lives
+		data, _ := os.ReadFile(path + ".runs")
+		return strings.FieldsFunc(string(data), func(r rune) bool { return r == '\n' })
 	}
 }
 
@@ -158,42 +117,12 @@ func TestInterruptedLiveStreamsAreReadAgain(t *testing.T) {
 	}
 }
 
-// heldLiveFFmpeg writes a script that runs as FFmpeg's HLS muxer does on a
-// live stream: it writes a first segment of a second, then each next one
-// of three seconds once the file release names exists, numbering them on,
-// with a playlist listing them all, until it is stopped or its test's
-// folder is gone.
+// heldLiveFFmpeg writes its first segment immediately, then waits for
+// release.N before publishing each subsequent segment.
 func heldLiveFFmpeg(t *testing.T) (ffmpeg, release string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake FFmpeg is a shell script")
-	}
-	dir := t.TempDir()
-	release = filepath.Join(dir, "release")
-	script := `#!/bin/sh
-case "$*" in *"-f hls"*) ;; *) exit 0 ;; esac
-for playlist; do :; done
-dir=$(dirname "$playlist")
-printf 'segment' > "$dir/0.ts"
-list='#EXTINF:1.000000,
-0.ts'
-printf '#EXTM3U\n#EXT-X-TARGETDURATION:3\n%s\n' "$list" > "$dir/tmp.m3u8"; mv "$dir/tmp.m3u8" "$playlist"
-n=1
-while :; do
-  while [ ! -f ` + release + `.$n ]; do [ -e "$0" ] || exit 0; sleep 0.05; done
-  printf 'segment' > "$dir/$n.ts"
-  list="$list
-#EXTINF:3.000000,
-$n.ts"
-  printf '#EXTM3U\n#EXT-X-TARGETDURATION:3\n%s\n' "$list" > "$dir/tmp.m3u8"; mv "$dir/tmp.m3u8" "$playlist"
-  n=$((n+1))
-done
-`
-	ffmpeg = filepath.Join(dir, "ffmpeg")
-	if err := process.WriteExecutable(ffmpeg, strings.NewReader(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return ffmpeg, release
+	ffmpeg = fixtureFFmpeg(t, "held", "")
+	return ffmpeg, ffmpeg + ".release"
 }
 
 // The first playlist of a live encoding waits for the segments the app

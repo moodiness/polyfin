@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +32,7 @@ type delivery struct {
 // lane sends one target's messages, one at a time, in order.
 type lane struct {
 	queue   []*delivery
-	running bool
+	sending bool // queue[0] is being sent and cannot be dropped
 	// failures counts the deliveries in a row that failed.
 	failures int
 }
@@ -75,17 +76,19 @@ func (s *Service) enqueue(id accounts.ID, ev Event) {
 	if l == nil {
 		l = &lane{}
 		s.lanes[id] = l
+		s.spawn(func() { s.drive(id, l) })
 	}
 	if len(l.queue) >= maxQueue {
 		s.logger.Warn("Too many notifications wait for a target: the oldest was dropped", "target", id.String())
-		dropped := l.queue[0]
-		l.queue = l.queue[1:]
+		oldest := 0
+		if l.sending {
+			oldest = 1
+		}
+		dropped := l.queue[oldest]
+		l.queue = slices.Delete(l.queue, oldest, oldest+1)
 		s.spawn(func() { s.record(id, dropped, DeliveryDropped, result{}) })
 	}
 	l.queue = append(l.queue, &delivery{event: ev, queued: s.now()})
-	if !l.running {
-		l.running = s.spawn(func() { s.drive(id, l) })
-	}
 }
 
 // group is the events a target holds for its next grouped message.
@@ -186,42 +189,31 @@ func (s *Service) sent(id accounts.ID, t target) {
 func (s *Service) drive(id accounts.ID, l *lane) {
 	for {
 		s.mu.Lock()
-		if len(l.queue) == 0 || s.ctx.Err() != nil {
-			l.running = false
-			if len(l.queue) == 0 && s.lanes[id] == l {
-				delete(s.lanes, id)
-			}
+		t := s.targets[id]
+		if len(l.queue) == 0 || s.ctx.Err() != nil || !t.enabled {
+			delete(s.lanes, id)
 			s.mu.Unlock()
 			return
 		}
 		d := l.queue[0]
-		t, ok := s.targets[id]
-		confined := ok && t.owner != nil && !s.admins[*t.owner]
-		// The cap holds the message until it allows one more; a target
-		// deleted or turned off drops it.
-		wait := time.Duration(0)
-		if ok && t.enabled {
-			if wait = s.capWait(id, t); wait == 0 {
-				s.begin(id, t)
-			}
+		confined := t.owner != nil && !s.admins[*t.owner]
+		wait := s.capWait(id, t)
+		if wait == 0 {
+			l.sending = true
+			s.begin(id, t)
 		}
 		s.mu.Unlock()
-		if wait == 0 && ok && t.enabled {
-			wait = s.attempt(id, l, t, d, confined)
-		}
 		if wait == 0 {
+			wait = s.attempt(id, l, t, d, confined)
 			s.mu.Lock()
-			if len(l.queue) > 0 && l.queue[0] == d {
+			l.sending = false
+			if wait == 0 && len(l.queue) > 0 && l.queue[0] == d {
 				l.queue = l.queue[1:]
 			}
 			s.mu.Unlock()
-			continue
 		}
-		if !s.sleep(wait) {
-			s.mu.Lock()
-			l.running = false
-			s.mu.Unlock()
-			return
+		if wait > 0 {
+			s.sleep(wait)
 		}
 	}
 }
@@ -244,14 +236,14 @@ func (s *Service) attempt(id accounts.ID, l *lane, t target, d *delivery, confin
 	s.mu.Unlock()
 	switch res.outcome {
 	case delivered:
-		s.delivered(id)
+		s.recordTarget(t, res)
 		s.record(id, d, DeliveryDelivered, res)
 		return 0
 	case unreadable:
 		s.record(id, d, DeliveryUnreadable, res)
 		return 0
 	case refused, rejected:
-		s.failing(id, res)
+		s.recordTarget(t, res)
 		s.logger.Warn("A notification target refused a message, which was dropped", "target", id.String(), "kind", t.kind,
 			"event", d.event.Type, "status", res.status)
 		s.record(id, d, outcomeOf(res), res)
@@ -266,11 +258,11 @@ func (s *Service) attempt(id accounts.ID, l *lane, t target, d *delivery, confin
 		}
 	}
 	wait := max(backoff, res.after)
-	if failures >= s.timing.unreachableAfter {
-		s.failing(id, res)
+	giveUp := s.now().Add(wait).Sub(d.queued) > s.timing.giveUp
+	if failures >= s.timing.unreachableAfter || giveUp {
+		s.recordTarget(t, res)
 	}
-	if s.now().Add(wait).Sub(d.queued) > s.timing.giveUp {
-		s.failing(id, res)
+	if giveUp {
 		s.logger.Warn("A notification could not be delivered in time and was dropped", "target", id.String(), "kind", t.kind,
 			"event", d.event.Type, "attempts", d.attempts, "status", res.status, "error", res.err)
 		s.record(id, d, DeliveryFailed, res)
@@ -440,47 +432,48 @@ func retryAfter(header http.Header, body []byte) time.Duration {
 	return 0
 }
 
-// delivered records that the target id accepted a message, which clears
-// its problem.
-func (s *Service) delivered(id accounts.ID) {
+// recordTarget records success or a problem only if the destination that
+// answered is still the target's. A user can edit it during the request.
+func (s *Service) recordTarget(sent target, res result) {
 	now := s.now()
-	ctx := context.WithoutCancel(s.ctx)
-	if _, err := s.db.Exec(ctx, `UPDATE notification_targets SET last_sent_at = $2, problem = NULL, problem_status = NULL, problem_at = NULL
-		WHERE id = $1`, id, now); err != nil {
-		s.logger.Warn("A delivered notification could not be recorded", "target", id.String(), "error", err)
-	}
-	s.mu.Lock()
-	if t, ok := s.targets[id]; ok {
-		t.lastSent, t.problem, t.problemStatus, t.problemAt = &now, "", nil, nil
-		s.targets[id] = t
-	}
-	s.mu.Unlock()
-}
-
-// failing records the problem res shows with the target id, for the admin
-// app: it refused Polyfin, rejected a message, or could not be reached.
-func (s *Service) failing(id accounts.ID, res result) {
-	problem := ProblemUnreachable
-	switch res.outcome {
-	case refused:
-		problem = ProblemRefused
-	case rejected:
-		problem = ProblemRejected
-	}
+	var lastSent, problemAt *time.Time
+	var problem string
 	var status *int
-	if res.status != 0 {
-		status = &res.status
+	if res.outcome == delivered {
+		lastSent = &now
+	} else {
+		problemAt = &now
+		problem = ProblemUnreachable
+		switch res.outcome {
+		case refused:
+			problem = ProblemRefused
+		case rejected:
+			problem = ProblemRejected
+		}
+		if res.status != 0 {
+			status = &res.status
+		}
 	}
-	now := s.now()
-	ctx := context.WithoutCancel(s.ctx)
-	if _, err := s.db.Exec(ctx, "UPDATE notification_targets SET problem = $2, problem_status = $3, problem_at = $4 WHERE id = $1",
-		id, problem, status, now); err != nil {
-		s.logger.Warn("A notification target's problem could not be recorded", "target", id.String(), "error", err)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), s.timing.request)
+	defer cancel()
+	tag, err := s.db.Exec(ctx, `UPDATE notification_targets SET last_sent_at = coalesce($5, last_sent_at),
+		problem = nullif($6, ''), problem_status = $7, problem_at = $8
+		WHERE id = $1 AND address = $2 AND topic = $3 AND secret = $4`,
+		sent.id, sent.address, sent.topic, sent.secret, lastSent, problem, status, problemAt)
+	if err != nil {
+		s.logger.Warn("A notification target's status could not be recorded", "target", sent.id.String(), "error", err)
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		return
 	}
 	s.mu.Lock()
-	if t, ok := s.targets[id]; ok {
-		t.problem, t.problemStatus, t.problemAt = problem, status, &now
-		s.targets[id] = t
+	if t, ok := s.targets[sent.id]; ok && t.sameDestination(sent) {
+		if lastSent != nil {
+			t.lastSent = lastSent
+		}
+		t.problem, t.problemStatus, t.problemAt = problem, status, problemAt
+		s.targets[sent.id] = t
 	}
 	s.mu.Unlock()
 }
@@ -598,13 +591,11 @@ func (s *Service) Test(ctx context.Context, owner *accounts.User, id accounts.ID
 	s.mu.Lock()
 	s.sent(id, t)
 	s.mu.Unlock()
-	switch res.outcome {
-	case unreadable:
+	if res.outcome == unreadable {
 		return TestResult{}, ErrUnreadable
-	case delivered:
-		s.delivered(id)
-	default:
-		s.failing(id, res)
+	}
+	s.recordTarget(t, res)
+	if res.outcome != delivered {
 		s.logger.Info("A notification target did not accept a test message", "target", id.String(), "kind", t.kind,
 			"status", res.status, "error", res.err)
 	}

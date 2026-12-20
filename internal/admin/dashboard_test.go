@@ -487,8 +487,9 @@ func TestLogsAreFollowedAndDownloadedRedacted(t *testing.T) {
 	_, _ = ring.Write([]byte(`level=WARN msg="An addon failed" url=https://user:pw@addon.example/secret-config/manifest.json token=abc123` + "\n"))
 
 	var page struct {
-		Lines []string `json:"lines"`
-		Next  uint64   `json:"next"`
+		Lines    []string `json:"lines"`
+		Next     uint64   `json:"next"`
+		Instance string   `json:"instance"`
 	}
 	if status := admin.raw(http.MethodGet, "/logs", "", &page); status != http.StatusOK || len(page.Lines) == 0 {
 		t.Fatalf("logs: %d %+v", status, page)
@@ -503,11 +504,24 @@ func TestLogsAreFollowedAndDownloadedRedacted(t *testing.T) {
 		t.Errorf("the addon's host is missing: %s", all)
 	}
 	// Following the log returns the new lines only.
+	if page.Instance == "" {
+		t.Error("no log instance")
+	}
+	instance := page.Instance
 	_, _ = ring.Write([]byte("level=INFO msg=\"Polyfin started\"\n"))
 	next := page.Next
-	if status := admin.raw(http.MethodGet, "/logs?after="+strconv.FormatUint(next, 10), "", &page); status != http.StatusOK ||
-		len(page.Lines) != 1 || !strings.Contains(page.Lines[0], "Polyfin started") || page.Next != next+1 {
+	if status := admin.raw(http.MethodGet, "/logs?instance="+instance+"&after="+strconv.FormatUint(next, 10), "", &page); status != http.StatusOK ||
+		len(page.Lines) != 1 || !strings.Contains(page.Lines[0], "Polyfin started") || page.Next != next+1 || page.Instance != instance {
 		t.Errorf("new lines: %d %+v", status, page)
+	}
+	// A paused reader can come back to a new log that is already longer
+	// than the previous one. Its old cursor must not hide the first lines.
+	if status := admin.raw(http.MethodGet, "/logs?instance=old&after="+strconv.FormatUint(next, 10), "", &page); status != http.StatusOK ||
+		len(page.Lines) != int(next+1) || page.Instance != instance {
+		t.Errorf("lines after restart: %d, got %d lines", status, len(page.Lines))
+	}
+	if status := admin.raw(http.MethodGet, "/logs?after="+strconv.FormatUint(next, 10), "", &page); status != http.StatusOK || len(page.Lines) != 1 {
+		t.Errorf("reader without an instance: %d, got %d lines", status, len(page.Lines))
 	}
 	if status := admin.raw(http.MethodGet, "/logs?limit=0", "", nil); status != http.StatusBadRequest {
 		t.Errorf("limit 0: %d", status)

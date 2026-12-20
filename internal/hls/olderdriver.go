@@ -34,7 +34,7 @@ const OlderDriverMinimum = "570.0"
 
 // olderDriverAPI is NVENC's API that FFmpeg is built for, 13.0, as FFmpeg
 // counts versions: major << 4 | minor.
-const olderDriverAPI = 13<<4 | 0
+const olderDriverAPI = 13 << 4
 
 // nvencAPI matches the NVENC API versions FFmpeg's NVENC was built for and
 // the driver offers, when it refuses the driver.
