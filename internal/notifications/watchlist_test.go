@@ -17,6 +17,22 @@ type titleLibrary struct {
 	series library.Item
 }
 
+func TestRequestCheckNotifiesOnlyRequester(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	item := library.Item{ID: accounts.ID{10}, Kind: library.KindSeries, Name: "Autumn"}
+	h.Service.library = &titleLibrary{series: item}
+	h.add(t, &h.admin, h.webhook("/admin", TitleAvailable))
+	h.add(t, &h.member, h.webhook("/member", TitleAvailable))
+	h.RequestAvailable(t.Context(), h.member, accounts.ID{11}, "unavailable")
+	h.RequestAvailable(t.Context(), h.member, item.ID, "S02E04 · Audio in Korean · 4K")
+	body := h.targets.wait(t, "/member", 1)[0].body
+	h.idle(t)
+	if len(h.targets.at("/member")) != 1 || len(h.targets.at("/admin")) != 0 || !strings.Contains(body["message"].(string), "Autumn · S02E04 · Audio in Korean · 4K") {
+		t.Fatal(body)
+	}
+}
+
 func (l *titleLibrary) Item(_ context.Context, _ accounts.User, id accounts.ID) (library.Item, error) {
 	if id == l.series.ID {
 		return l.series, nil

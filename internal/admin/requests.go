@@ -5,11 +5,14 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/localization"
 )
 
 type Discovery interface {
@@ -62,12 +65,43 @@ func (h *handler) requestResult(w http.ResponseWriter, r *http.Request, err erro
 	}
 }
 
+// Requesters need only the language choices, never the administrator's
+// list of libraries or genres.
+func (h *handler) requestLanguages(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, struct {
+		Languages    []languageChoiceJSON `json:"languages"`
+		AudioRegions []string             `json:"audioRegions"`
+	}{languageChoices(), localization.AudioVariants})
+}
+
+func (h *handler) requestTitles(w http.ResponseWriter, r *http.Request) {
+	if h.Sharing == nil || h.FindRequest == nil {
+		writeJSON(w, http.StatusOK, []*liveItemJSON{})
+		return
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(r.URL.Query().Get("search"))) > 200 {
+		h.requestResult(w, r, accounts.ErrInvalidRequest)
+		return
+	}
+	h.searchAccountTitles(w, r, sessionFrom(r.Context()).User)
+}
+
 func (h *handler) requestContent(w http.ResponseWriter, r *http.Request) {
 	var body accounts.RequestTitle
 	if !decode(w, r, &body) {
 		return
 	}
-	item, err := h.Accounts.RequestContent(r.Context(), sessionFrom(r.Context()).User.ID, body)
+	user := sessionFrom(r.Context()).User
+	var item accounts.ContentRequest
+	var err error
+	if body.Match == nil {
+		item, err = h.Accounts.RequestContent(r.Context(), user.ID, body)
+	} else if strings.TrimSpace(body.Details) != "" {
+		// Free-form requirements cannot be verified automatically.
+		err = accounts.ErrInvalidRequest
+	} else {
+		item, err = h.Accounts.RequestFromCatalog(r.Context(), user, *body.Match, h.FindRequest)
+	}
 	if err != nil {
 		h.requestResult(w, r, err)
 		return
@@ -123,8 +157,7 @@ func (h *handler) setRequestGroup(w http.ResponseWriter, r *http.Request) {
 	h.requestResult(w, r, h.Accounts.SetRequestGroup(r.Context(), id, *body.Automatic))
 }
 
-// Fetch only on demand. These are suggestions for a text field, never an
-// instruction to change the playlist or the user's tracking services.
+// Picking a title never changes the playlist or the user's tracking services.
 func (h *handler) waitingTitles(w http.ResponseWriter, r *http.Request) {
 	items := []*liveItemJSON{}
 	if h.Discovery != nil {

@@ -21,20 +21,23 @@ var (
 // RequestTitle is a movie or series someone wants. Details may specify
 // episodes, language or quality, including for titles outside the catalog.
 type RequestTitle struct {
-	Kind    string `json:"kind"`
-	Title   string `json:"title"`
-	Year    int    `json:"year"`
-	Details string `json:"details"`
+	Kind    string        `json:"kind"`
+	Title   string        `json:"title"`
+	Year    int           `json:"year"`
+	Details string        `json:"details"`
+	Match   *RequestMatch `json:"match,omitempty"`
 }
 
 type ContentRequest struct {
 	RequestTitle
-	ID        string    `json:"id"`
-	Requester string    `json:"requester,omitempty"`
-	Status    string    `json:"status"`
-	Reply     string    `json:"reply"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID        string        `json:"id"`
+	Requester string        `json:"requester,omitempty"`
+	Status    string        `json:"status"`
+	Reply     string        `json:"reply"`
+	CreatedAt time.Time     `json:"createdAt"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+	Check     *RequestCheck `json:"check,omitempty"`
+	CheckedAt *time.Time    `json:"checkedAt,omitempty"`
 }
 
 func validRequestText(text string, limit int) bool {
@@ -46,13 +49,20 @@ func validRequestText(text string, limit int) bool {
 // RequestContent serializes the daily limit per account. The group policy
 // and membership are read together, at submission rather than at sign-in.
 func (s *Store) RequestContent(ctx context.Context, user ID, title RequestTitle) (ContentRequest, error) {
+	if title.Match != nil {
+		return ContentRequest{}, ErrInvalidRequest
+	}
+	return s.saveRequest(ctx, user, title, nil)
+}
+
+func (s *Store) saveRequest(ctx context.Context, user ID, title RequestTitle, check *RequestCheck) (ContentRequest, error) {
 	title.Title = strings.Join(strings.Fields(title.Title), " ")
 	title.Details = strings.TrimSpace(strings.ReplaceAll(title.Details, "\r\n", "\n"))
 	if (title.Kind != "movie" && title.Kind != "series") || title.Title == "" || !validRequestText(title.Title, 200) ||
 		!validRequestText(title.Details, 500) || title.Year != 0 && (title.Year < 1870 || title.Year > 2200) {
 		return ContentRequest{}, ErrInvalidRequest
 	}
-	request := ContentRequest{RequestTitle: title}
+	request := ContentRequest{RequestTitle: title, Check: check}
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", user); err != nil {
 			return err
@@ -66,11 +76,13 @@ func (s *Store) RequestContent(ctx context.Context, user ID, title RequestTitle)
 			return ErrRequestLimit
 		}
 		var id ID
-		err := tx.QueryRow(ctx, `INSERT INTO content_requests (user_id, kind, title, year, details, status)
-            SELECT u.id, $2, $3, $4, $5, CASE WHEN g.auto_approve_requests THEN 'approved' ELSE 'pending' END
+		err := tx.QueryRow(ctx, `INSERT INTO content_requests (user_id, kind, title, year, details, status, criteria, availability, checked_at)
+            SELECT u.id, $2, $3, $4, $5, CASE WHEN $7::jsonb->>'state'='available' THEN 'fulfilled'
+                WHEN g.auto_approve_requests THEN 'approved' ELSE 'pending' END,
+                $6::jsonb, $7::jsonb, CASE WHEN $6::jsonb IS NOT NULL THEN now() END
             FROM users u LEFT JOIN user_groups g ON u.group_id=g.id WHERE u.id=$1
-            ON CONFLICT DO NOTHING RETURNING id,status,created_at,updated_at`, user, title.Kind, title.Title, title.Year, title.Details).
-			Scan(&id, &request.Status, &request.CreatedAt, &request.UpdatedAt)
+            ON CONFLICT DO NOTHING RETURNING id,status,created_at,updated_at,checked_at`, user, title.Kind, title.Title, title.Year, title.Details, title.Match, check).
+			Scan(&id, &request.Status, &request.CreatedAt, &request.UpdatedAt, &request.CheckedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrOpenRequest
 		}
@@ -85,7 +97,7 @@ const RequestPageSize = 25
 // ContentRequests only names requesters in the administrators' queue.
 // A missing owner selects that queue, never a zero-valued account ID.
 func (s *Store) ContentRequests(ctx context.Context, owner *ID, closed bool, offset int) ([]ContentRequest, bool, error) {
-	query := `SELECT r.id, r.kind, r.title, r.year, r.details, r.status, r.reply, r.created_at, r.updated_at, `
+	query := `SELECT r.id, r.kind, r.title, r.year, r.details, r.status, r.reply, r.created_at, r.updated_at, r.criteria, r.availability, r.checked_at, `
 	args := []any{RequestPageSize + 1, offset}
 	if owner == nil {
 		query += `u.name FROM content_requests r JOIN users u ON u.id=r.user_id WHERE `
@@ -110,7 +122,8 @@ func (s *Store) ContentRequests(ctx context.Context, owner *ID, closed bool, off
 		}
 		var id ID
 		var item ContentRequest
-		if err := rows.Scan(&id, &item.Kind, &item.Title, &item.Year, &item.Details, &item.Status, &item.Reply, &item.CreatedAt, &item.UpdatedAt, &item.Requester); err != nil {
+		if err := rows.Scan(&id, &item.Kind, &item.Title, &item.Year, &item.Details, &item.Status, &item.Reply, &item.CreatedAt, &item.UpdatedAt,
+			&item.Match, &item.Check, &item.CheckedAt, &item.Requester); err != nil {
 			return nil, false, err
 		}
 		item.ID = id.String()
@@ -128,7 +141,8 @@ func (s *Store) ReviewRequest(ctx context.Context, id ID, from, to, reply string
 	if !allowed || !validRequestText(reply, 500) {
 		return ErrInvalidRequest
 	}
-	result, err := s.db.Exec(ctx, `UPDATE content_requests SET status=$3, reply=$4, updated_at=now() WHERE id=$1 AND status=$2`, id, from, to, reply)
+	result, err := s.db.Exec(ctx, `UPDATE content_requests SET status=$3, reply=$4, updated_at=now()
+		WHERE id=$1 AND status=$2 AND ($3 <> 'fulfilled' OR criteria IS NULL)`, id, from, to, reply)
 	if err == nil && result.RowsAffected() == 0 {
 		return ErrRequestChanged
 	}

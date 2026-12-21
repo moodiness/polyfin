@@ -67,6 +67,12 @@ func (h *Handler) FindWatchlistVersions(ctx context.Context, user accounts.User,
 	default:
 		return watchlist.Unseen, nil
 	}
+	return h.findVersions(ctx, user, asked, nil)
+}
+
+// A request applies its extra conditions to each version that survives
+// the same visibility, filter and quality checks as the watchlist.
+func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked accounts.ID, match *versionMatch) (watchlist.Found, error) {
 	versions, complete, err := h.Library.WatchlistVersions(ctx, user, asked)
 	if errors.Is(err, library.ErrNotFound) {
 		return watchlist.Unseen, nil
@@ -75,11 +81,21 @@ func (h *Handler) FindWatchlistVersions(ctx context.Context, user accounts.User,
 		return watchlist.Unknown, err
 	}
 	rules := h.userRules(user)
-	if slices.ContainsFunc(versions, func(v library.Version) bool {
-		facts := h.versionFacts(ctx, v)
-		return (!rules.hides() || !rules.hidden(v, facts)) && !rules.filters.hidden(v, facts) && user.FitsGroup(facts.height)
-	}) {
-		return watchlist.Available, nil
+	for _, v := range versions {
+		known := h.knownAnalyses(ctx, v)
+		facts := factsFromAnalyses(v, known)
+		if rules.hides() && rules.hidden(v, facts) || rules.filters.hidden(v, facts) || !user.FitsGroup(facts.height) {
+			continue
+		}
+		if match == nil {
+			return watchlist.Available, nil
+		}
+		switch match.version(v, facts, known) {
+		case watchlist.Available:
+			return watchlist.Available, nil
+		case watchlist.Unknown:
+			complete = false
+		}
 	}
 	if !complete {
 		return watchlist.Unknown, nil

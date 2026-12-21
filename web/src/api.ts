@@ -3179,8 +3179,27 @@ export type OwnTaste = {
 
 export type ContentKind = 'movie' | 'series'
 export type RequestState = 'pending' | 'approved' | 'declined' | 'fulfilled' | 'cancelled'
-export type RequestedTitle = { title: string; kind: ContentKind; year: number; details: string }
+export type RequestMatch = {
+  itemId: string
+  /** A language tag, a regional dub or 'original'. */
+  audioLanguage?: string
+  subtitleLanguage?: string
+  minHeight?: 0 | 1080 | 2160
+  hdr?: boolean
+  season?: number
+  first?: number
+  last?: number
+}
+export type RequestedTitle = {
+  title: string
+  kind: ContentKind
+  year: number
+  details: string
+  match?: RequestMatch
+}
 export type ContentRequest = RequestedTitle & {
+  check?: { state: 'available' | 'missing' | 'unknown'; waiting?: number[] }
+  checkedAt?: string
   id: string
   requester?: string
   status: RequestState
@@ -3208,7 +3227,20 @@ export const fetchRequests = (
     undefined,
     signal,
   )
-export const requestContent = (title: RequestedTitle) =>
+export type RequestLanguages = {
+  languages: UserContentChoices['languages']
+  audioRegions: string[]
+}
+export const fetchRequestLanguages = (signal?: AbortSignal) =>
+  request<RequestLanguages>('GET', '/account/request-languages', undefined, signal)
+export const searchRequestTitles = (term: string, signal?: AbortSignal) =>
+  request<AccountTitle[]>(
+    'GET',
+    `/account/request-titles?${new URLSearchParams({ search: term })}`,
+    undefined,
+    signal,
+  )
+export const requestContent = (title: RequestedTitle | { match: RequestMatch }) =>
   request<ContentRequest>('POST', '/account/requests', title)
 export const cancelRequest = (id: string) => request<void>('DELETE', `/account/requests/${seg(id)}`)
 export const reviewRequest = ({ id, ...decision }: RequestDecision) =>
@@ -8115,6 +8147,8 @@ export const queryKeys = {
   requests: ['content-requests'] as const,
   requestGroups: ['request-groups'] as const,
   waitingTitles: ['account', 'waiting'] as const,
+  requestTitles: ['account', 'request-titles'] as const,
+  requestLanguages: ['account', 'request-languages'] as const,
   family: ['account', 'family'] as const,
   familyPicks: ['account', 'family-picks'] as const,
   homeRows: ['home-rows'] as const,

@@ -2,11 +2,72 @@ package admin
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/userexport"
 )
+
+type requestCatalog struct{ Sharing }
+
+func (requestCatalog) ShareTitles(_ context.Context, user accounts.User, term string, _ int) ([]library.Item, error) {
+	if user.Name != "Alex" || term != "bay" {
+		return nil, nil
+	}
+	return []library.Item{{ID: accounts.ID{1}, Name: "Bay", Kind: library.KindMovie}, {ID: accounts.ID{2}, Name: "Hidden", Kind: library.KindMovie}}, nil
+}
+
+func (requestCatalog) HiddenTitles(context.Context, accounts.User) (library.HiddenTitles, error) {
+	return library.HiddenTitles{{2}: true}, nil
+}
+
+func TestRequestCheckAccountSearchAndPrivateExport(t *testing.T) {
+	t.Parallel()
+	api := newTestAPI(t, 10, func(o *Options, deps testDeps) {
+		o.UserData = userexport.New(deps.pool, deps.addons.OpenAddress)
+		o.Sharing = requestCatalog{}
+		o.FindRequest = func(_ context.Context, user accounts.User, m accounts.RequestMatch) (accounts.RequestTitle, accounts.RequestCheck, error) {
+			if user.Name != "Alex" || m.ItemID != (accounts.ID{1}).String() {
+				return accounts.RequestTitle{}, accounts.RequestCheck{}, accounts.ErrInvalidRequest
+			}
+			return accounts.RequestTitle{Title: "Bay", Year: 2011, Kind: "movie"}, accounts.RequestCheck{State: accounts.RequestUnknown}, nil
+		}
+	})
+	member, other := api.signedIn("Alex", false), api.signedIn("Other", false)
+	const languages = "/account/request-languages"
+	expectRequest(t, api.browser(), "GET", languages, nil, 401)
+	choices := expectRequest(t, member, "GET", languages, nil, 200)
+	if len(choices) != 2 || len(choices["languages"].([]any)) != len(languageChoices()) || len(choices["audioRegions"].([]any)) != 6 {
+		t.Fatal("account must see only the language and dub choices")
+	}
+	const search = "/account/request-titles?search=bay"
+	const own = "/account/requests"
+	expectRequest(t, api.browser(), "GET", search, nil, 401)
+	if status, body, _ := fetchExport(t, member, search); status != 200 || !bytes.Contains(body, []byte("Bay")) || bytes.Contains(body, []byte("Hidden")) {
+		t.Fatalf("catalog: %d %s", status, body)
+	}
+	if status, body, _ := fetchExport(t, other, search); status != 200 || strings.TrimSpace(string(body)) != "[]" {
+		t.Fatalf("another user: %d %s", status, body)
+	}
+	body := accounts.RequestTitle{Title: "Forged", Details: "Extra criteria", Match: &accounts.RequestMatch{ItemID: accounts.ID{1}.String(), AudioLanguage: "es-419", SubtitleLanguage: "ko", MinHeight: 2160}}
+	expectRequest(t, member, "POST", own, body, 400)
+	body.Details = ""
+	expectRequest(t, other, "POST", own, body, 400)
+	created := expectRequest(t, member, "POST", own, body, 201)
+	if created["title"] != "Bay" || created["status"] != "pending" || created["check"].(map[string]any)["state"] != "unknown" {
+		t.Fatal(created)
+	}
+	expectRequest(t, member, "POST", own, body, 409)
+	for _, b := range []browser{member, other} {
+		status, data, _ := fetchExport(t, b, "/account/export")
+		if status != 200 || bytes.Contains(data, []byte("es-419")) != (b == member) || bytes.Contains(data, []byte("Forged")) {
+			t.Fatalf("export visibility, status %d", status)
+		}
+	}
+}
 
 func expectRequest(t *testing.T, b browser, method, path string, body any, want int) map[string]any {
 	t.Helper()

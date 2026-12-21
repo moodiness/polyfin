@@ -3,6 +3,33 @@ import type en from '../en/account'
 const account: typeof en = {
   account: {
     requests: {
+      search: 'Buscar en el catálogo',
+      searchHelp:
+        'Elige un título para seguir su disponibilidad. Para otros títulos o requisitos puedes enviar una solicitud manual.',
+      noMatches: 'Sin resultados. Puedes introducir tu solicitud manualmente.',
+      manual: 'Introducir manualmente',
+      changeTitle: 'Cambiar título',
+      audioLanguage: 'Idioma del audio',
+      subtitleLanguage: 'Idioma de los subtítulos',
+      originalAudio: 'Audio original',
+      audioIn: (name: string) => `Audio en ${name}`,
+      subtitlesIn: (name: string) => `Subtítulos en ${name}`,
+      quality: 'Resolución mínima',
+      any: 'Sin preferencia',
+      hdr: 'Exigir HDR',
+      season: 'Temporada',
+      firstEpisode: 'Primer episodio',
+      lastEpisode: 'Último episodio',
+      rangeHelp:
+        'Para un solo episodio, escribe su número dos veces. Hasta 32 episodios consecutivos por solicitud.',
+      checkHelp:
+        'Polyfin comprueba tus archivos y extensiones. Si ya hay una versión que cumple los requisitos, la solicitud se cierra de inmediato. En caso contrario, permanece abierta.',
+      checkSubmit: 'Comprobar y enviar',
+      alreadyAvailable: 'Ya disponible en tus fuentes',
+      available: 'Versión compatible encontrada',
+      missing: 'Ninguna versión cumple los requisitos',
+      unknown: 'Comprobación incompleta',
+      waitingEpisodes: 'Episodios pendientes',
       title: 'Mis solicitudes',
       help: 'Pide una película o una serie. Solo tú y los administradores podéis ver la solicitud y la respuesta.',
       newRequest: 'Solicitar un título',

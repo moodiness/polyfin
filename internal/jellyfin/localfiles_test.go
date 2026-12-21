@@ -37,14 +37,7 @@ import (
 // it from the disk with byte ranges.
 func TestLocalFilesAreVersions(t *testing.T) {
 	t.Parallel()
-	var folders *localfiles.Service
-	s := newProbingServer(t, 10, "ffprobe-not-installed", func(o *Options, pool *pgxpool.Pool) {
-		folders = localfiles.New(pool, addons.New(pool, stremio.NewClient("test")), o.Library, slog.New(slog.NewTextHandler(io.Discard, nil)),
-			o.Accounts.Settings, nil)
-		t.Cleanup(folders.Close)
-		o.Library.UseLocal(folders)
-		folders.UseFiles(o.Playback.LocalFiles(folders.Open), o.Playback.LocalInputs(folders))
-	})
+	s, folders := serverWithLocalMovies(t)
 	p := playingOn(t, s)
 	file, err := os.ReadFile(filepath.Join("..", "container", "testdata", "forced.mkv"))
 	if err != nil {
@@ -116,14 +109,7 @@ func TestLocalFilesAreVersions(t *testing.T) {
 func TestLocalMPEGTSVersionsAreNamedAsTheyPlay(t *testing.T) {
 	t.Parallel()
 	needsEncoders(t)
-	var folders *localfiles.Service
-	s := newProbingServer(t, 10, "ffprobe-not-installed", func(o *Options, pool *pgxpool.Pool) {
-		folders = localfiles.New(pool, addons.New(pool, stremio.NewClient("test")), o.Library, slog.New(slog.NewTextHandler(io.Discard, nil)),
-			o.Accounts.Settings, nil)
-		t.Cleanup(folders.Close)
-		o.Library.UseLocal(folders)
-		folders.UseFiles(o.Playback.LocalFiles(folders.Open), o.Playback.LocalInputs(folders))
-	})
+	s, folders := serverWithLocalMovies(t)
 	p := playingOn(t, s)
 	// MPEG-TS packets, which hold no index; their tracks are the
 	// analysis's.
@@ -1315,5 +1301,57 @@ func TestShareDVDsPlayOverHLS(t *testing.T) {
 				t.Errorf("the segments play %.1f s from %.3f s", seconds, start)
 			}
 		})
+	}
+}
+
+func serverWithLocalMovies(t *testing.T) (testServer, *localfiles.Service) {
+	t.Helper()
+	var folders *localfiles.Service
+	s := newProbingServer(t, 10, "ffprobe-not-installed", func(o *Options, pool *pgxpool.Pool) {
+		folders = localfiles.New(pool, addons.New(pool, stremio.NewClient("test")), o.Library, slog.New(slog.NewTextHandler(io.Discard, nil)),
+			o.Accounts.Settings, nil)
+		t.Cleanup(folders.Close)
+		o.Library.UseLocal(folders)
+		folders.UseFiles(o.Playback.LocalFiles(folders.Open), o.Playback.LocalInputs(folders))
+	})
+	return s, folders
+}
+
+func TestRequestCheckLocalFileAndRemoval(t *testing.T) {
+	t.Parallel()
+	s, folders := serverWithLocalMovies(t)
+	p := playingOn(t, s)
+	ctx := t.Context()
+	file, err := os.ReadFile(filepath.Join("..", "container", "testdata", "forced.mkv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	const name = "Movie (2008) 2160p VFF HDR.mkv"
+	if err := os.WriteFile(filepath.Join(dir, name), file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := folders.Add(ctx, localfiles.NewFolder{Name: "Shelf", Path: dir, Kind: localfiles.KindMovies})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := folders.Scan(ctx, folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := folders.Link(ctx, folder.ID, name, "tt1000"); err != nil {
+		t.Fatal(err)
+	}
+	match := accounts.RequestMatch{ItemID: p.movie, AudioLanguage: "fr-FR", MinHeight: 2160, HDR: true}
+	if _, got, err := s.handler.FindRequest(ctx, p.user, match); err != nil || got.State != accounts.RequestAvailable {
+		t.Fatalf("linked file: %+v %v", got, err)
+	}
+	if err := os.Remove(filepath.Join(dir, name)); err != nil {
+		t.Fatal(err)
+	}
+	if err := folders.Scan(ctx, folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, got, err := s.handler.FindRequest(ctx, p.user, match); err != nil || got.State == accounts.RequestAvailable {
+		t.Fatalf("missing file: %+v %v", got, err)
 	}
 }

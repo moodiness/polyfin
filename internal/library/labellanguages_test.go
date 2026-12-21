@@ -75,3 +75,26 @@ func TestLabelsTellSubtitlesApartFromAudio(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestCheckSubtitleLabels(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		label    string
+		want     []string
+		original bool
+	}{
+		{"Audio Japanese | Subtitles: English, German", []string{"eng", "ger"}, false},
+		{"PT-BR Legendado", []string{"por"}, false},
+		{"VOST FR", []string{"fre"}, true},
+		{"VOSE", []string{"spa"}, true},
+		{"VOSTDE", []string{"ger"}, true},
+		{"SUB ITA Forced", nil, false},
+		{"MULTi-SUBS", nil, false},
+		{"VOSTOK", nil, false},
+	} {
+		got := ReadLabels("Movie", tc.label)
+		if !slices.Equal(got.SubtitleLanguages, tc.want) || got.OriginalAudio != tc.original {
+			t.Errorf("%s: subtitles %q, original audio %v", tc.label, got.SubtitleLanguages, got.OriginalAudio)
+		}
+	}
+}

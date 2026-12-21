@@ -184,16 +184,19 @@ func array[T any](ctx context.Context, tx pgx.Tx, o *writer, scan func(pgx.Rows)
 func contentRequests(ctx context.Context, tx pgx.Tx, out *writer, user accounts.ID) error {
 	type request struct {
 		accounts.RequestTitle
-		Status    string `json:"status"`
-		Reply     string `json:"reply"`
-		CreatedAt moment `json:"createdAt"`
-		UpdatedAt moment `json:"updatedAt"`
+		Check     *accounts.RequestCheck `json:"check,omitempty"`
+		CheckedAt *moment                `json:"checkedAt,omitempty"`
+		Status    string                 `json:"status"`
+		Reply     string                 `json:"reply"`
+		CreatedAt moment                 `json:"createdAt"`
+		UpdatedAt moment                 `json:"updatedAt"`
 	}
 	return list(ctx, tx, out, "contentRequests", func(rows pgx.Rows) (request, error) {
 		var item request
-		err := rows.Scan(&item.Kind, &item.Title, &item.Year, &item.Details, &item.Status, &item.Reply, &item.CreatedAt, &item.UpdatedAt)
+		err := rows.Scan(&item.Kind, &item.Title, &item.Year, &item.Details, &item.Status, &item.Reply, &item.CreatedAt, &item.UpdatedAt,
+			&item.Match, &item.Check, &item.CheckedAt)
 		return item, err
-	}, `SELECT kind, title, year, details, status, reply, created_at, updated_at
+	}, `SELECT kind, title, year, details, status, reply, created_at, updated_at, criteria, availability, checked_at
         FROM content_requests WHERE user_id=$1 ORDER BY created_at,id`, user)
 }
 

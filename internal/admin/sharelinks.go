@@ -231,6 +231,11 @@ func (h *handler) shareTitles(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "share_links_off")
 		return
 	}
+	h.searchAccountTitles(w, r, user)
+}
+
+// Searching one's catalog grants no permission to share a title.
+func (h *handler) searchAccountTitles(w http.ResponseWriter, r *http.Request, user accounts.User) {
 	term := strings.TrimSpace(r.URL.Query().Get("search"))
 	if term == "" {
 		writeJSON(w, http.StatusOK, []*liveItemJSON{})
