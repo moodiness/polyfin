@@ -3,6 +3,7 @@
 // in an isolated world, as a manager's content world runs it.
 
 import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -24,6 +25,9 @@ function within<T>(promise: Promise<T>, what: string): Promise<T> {
   const timer = setTimeout(() => late.reject(failure), deadline)
   return Promise.race([promise, late.promise]).finally(() => clearTimeout(timer))
 }
+
+/** How long a new profile may take to publish its DevTools port. */
+const startupWait = 20_000
 
 /** How long Chrome may take to exit once asked, then once killed. */
 const exitWait = 5_000
@@ -97,6 +101,17 @@ export class Chrome {
   }
 
   static async launch(path: string): Promise<Chrome> {
+    // Chrome can hang on a runner before publishing its port. Give only that case a fresh
+    // process and profile. A launch error, a crash or a failed test still fails the run.
+    const first = await Chrome.#start(path)
+    if (first) return first
+    console.warn(`Chrome gave no DevTools port in ${startupWait} ms. Trying a fresh profile.`)
+    const second = await Chrome.#start(path)
+    if (second) return second
+    throw new Error(`Chrome gave no DevTools port in ${startupWait} ms on either start: ${path}`)
+  }
+
+  static async #start(path: string): Promise<Chrome | undefined> {
     const profile = await mkdtemp(join(tmpdir(), 'polyfin-companion-'))
     const args = [
       '--headless=new',
@@ -122,23 +137,35 @@ export class Chrome {
     // containers restrict; the pages it opens here are the tests' own.
     if (process.platform === 'linux') args.unshift('--no-sandbox')
     const child = spawn(path, args, { stdio: 'ignore' })
-    const portFile = join(profile, 'DevToolsActivePort')
-    let lines: string[] = []
-    for (let waited = 0; lines.length < 2 || !lines[1]; waited += 50) {
-      if (waited > 20_000 || child.exitCode !== null) {
-        await stop(child)
-        await removeProfile(profile)
-        throw new Error(`Chrome did not start: ${path}`)
+    let browser: Chrome | undefined
+    try {
+      await once(child, 'spawn')
+      const portFile = join(profile, 'DevToolsActivePort')
+      const until = performance.now() + startupWait
+      let lines: string[] = []
+      while (!lines[1]) {
+        if (child.exitCode !== null || child.signalCode !== null) {
+          throw new Error(
+            `Chrome exited before giving its port (${child.signalCode ?? child.exitCode}): ${path}`,
+          )
+        }
+        if (performance.now() >= until) return
+        await sleep(50)
+        if (existsSync(portFile)) lines = (await readFile(portFile, 'utf8')).split('\n')
       }
-      await sleep(50)
-      if (existsSync(portFile)) lines = (await readFile(portFile, 'utf8')).split('\n')
+      const socket = new WebSocket(`ws://127.0.0.1:${lines[0]}${lines[1]}`)
+      const opened = Promise.withResolvers<unknown>()
+      socket.addEventListener('open', opened.resolve, { once: true })
+      socket.addEventListener('error', opened.reject, { once: true })
+      await within(opened.promise, 'Opening the DevTools connection')
+      browser = new Chrome(child, profile, socket)
+      return browser
+    } finally {
+      if (!browser) {
+        if (child.pid !== undefined) await stop(child)
+        await removeProfile(profile)
+      }
     }
-    const socket = new WebSocket(`ws://127.0.0.1:${lines[0]}${lines[1]}`)
-    const opened = Promise.withResolvers<unknown>()
-    socket.addEventListener('open', opened.resolve, { once: true })
-    socket.addEventListener('error', opened.reject, { once: true })
-    await opened.promise
-    return new Chrome(child, profile, socket)
   }
 
   send(method: string, params: object = {}, sessionId?: string): Promise<Message> {
