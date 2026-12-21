@@ -1341,7 +1341,7 @@ func TestRequestCheckLocalFileAndRemoval(t *testing.T) {
 	if err := folders.Link(ctx, folder.ID, name, "tt1000"); err != nil {
 		t.Fatal(err)
 	}
-	match := accounts.RequestMatch{ItemID: p.movie, Language: "VFF", MinHeight: 2160, HDR: true}
+	match := accounts.RequestMatch{ItemID: p.movie, AudioLanguage: "fr-FR", MinHeight: 2160, HDR: true}
 	if _, got, err := s.handler.FindRequest(ctx, p.user, match); err != nil || got.State != accounts.RequestAvailable {
 		t.Fatalf("linked file: %+v %v", got, err)
 	}

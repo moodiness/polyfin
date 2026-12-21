@@ -271,7 +271,7 @@ In the admin app, open **My account › My requests** and choose **Request a tit
 
 1. Enter a title and choose **Search catalog**. Select the right movie or series by name and year. **Choose from Still waiting** also offers up to 20 titles from your Watchlist.
 2. For a series, specify the season and the first and last episode. Enter the same number twice for a single episode. For a season longer than 32 episodes, send consecutive ranges separately.
-3. Optionally require French audio (**VF**), the French dub from France (**VFF**) or Quebec (**VFQ**), or original audio with French subtitles (**VOSTFR**). You can also set a minimum resolution and require HDR.
+3. Choose an **Audio language** or **Original audio** and, independently, a **Subtitle language**. Both lists are searchable. Leave either at **Any** if it does not matter. You can also set a minimum resolution and require HDR.
 4. Choose **Check and send**. Polyfin checks the local files and stream addons available to your account. When every requested episode already has a match, or the movie does, the request goes straight to **Closed** without waiting for review.
 
 For a title outside the catalog or requirements you need to describe in your own words, choose **Enter manually**. Enter the title, type, optional year and details, then choose **Send request**. Administrators review these requests manually. Earlier requests keep their original details and status.
@@ -280,7 +280,9 @@ Only you and the administrators see the request and its reply. A request leaves 
 
 **What counts as a match**
 
-All conditions must hold for the same version of each requested movie or episode. A 4K English file and a 1080p French file leave a request for 4K with French audio open. A French audio tag alone cannot confirm a regional dub. Forced subtitles alone cannot confirm VOSTFR.
+All conditions must hold for the same version of each requested movie or episode. A 4K English file and a 1080p Japanese file leave a request for 4K with Japanese audio open. A request for original audio with German subtitles needs both on the same version. Forced subtitles alone do not qualify.
+
+For audio, you may choose a language regardless of region or a particular dub. Polyfin distinguishes Spanish from Spain and Latin America, Portuguese from Brazil and Portugal, and French from France and Canada. A generic language tag cannot confirm a region. Polyfin uses the title’s original language and explicit release labels to identify original audio.
 
 The check uses known tracks and release labels without starting playback. It respects parental controls, hidden titles, version filters, quality groups and addon wait times. If reliability ranking is on, repeated source failures can leave a match unconfirmed. When a provider is unavailable or information is incomplete, the request stays open. The list shows the latest check and any episodes still waiting.
 

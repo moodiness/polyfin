@@ -527,6 +527,7 @@ func New(options Options) http.Handler {
 	mux.Handle("PUT /admin/api/account/home-rows/{id}", h.signedIn(h.setOwnHomeRow))
 	mux.Handle("GET /admin/api/account/requests", h.signedIn(h.requests(false)))
 	mux.Handle("GET /admin/api/account/request-titles", h.signedIn(h.requestTitles))
+	mux.Handle("GET /admin/api/account/request-languages", h.signedIn(h.requestLanguages))
 	mux.Handle("POST /admin/api/account/requests", h.signedIn(h.requestContent))
 	mux.Handle("DELETE /admin/api/account/requests/{id}", h.signedIn(h.cancelRequest))
 	mux.Handle("GET /admin/api/account/waiting", h.signedIn(h.waitingTitles))

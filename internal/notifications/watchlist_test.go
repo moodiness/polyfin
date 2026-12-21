@@ -25,10 +25,10 @@ func TestRequestCheckNotifiesOnlyRequester(t *testing.T) {
 	h.add(t, &h.admin, h.webhook("/admin", TitleAvailable))
 	h.add(t, &h.member, h.webhook("/member", TitleAvailable))
 	h.RequestAvailable(t.Context(), h.member, accounts.ID{11}, "unavailable")
-	h.RequestAvailable(t.Context(), h.member, item.ID, "S02E04 · VF · 4K")
+	h.RequestAvailable(t.Context(), h.member, item.ID, "S02E04 · Audio in Korean · 4K")
 	body := h.targets.wait(t, "/member", 1)[0].body
 	h.idle(t)
-	if len(h.targets.at("/member")) != 1 || len(h.targets.at("/admin")) != 0 || !strings.Contains(body["message"].(string), "Autumn · S02E04 · VF · 4K") {
+	if len(h.targets.at("/member")) != 1 || len(h.targets.at("/admin")) != 0 || !strings.Contains(body["message"].(string), "Autumn · S02E04 · Audio in Korean · 4K") {
 		t.Fatal(body)
 	}
 }

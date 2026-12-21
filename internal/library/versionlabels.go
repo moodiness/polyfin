@@ -58,21 +58,21 @@ const (
 // estimate of how an app plays the version reads while its tracks are
 // unknown (see LabelAnalyses).
 type Labels struct {
-	Codec     string
-	Range     DynamicRange
-	HDR       string
-	HDR10Base bool
-	Languages []string
-	// VOSTFR explicitly announces original audio with French subtitles.
-	VOSTFR      bool
-	Multi       bool
-	Regions     []string
-	Releases    []string
-	Elsewhere   string
-	Tier        string
-	Audio       AudioFormat
-	Edition     string
-	AudioCodecs []string
+	Codec             string
+	Range             DynamicRange
+	HDR               string
+	HDR10Base         bool
+	Languages         []string
+	OriginalAudio     bool
+	SubtitleLanguages []string
+	Multi             bool
+	Regions           []string
+	Releases          []string
+	Elsewhere         string
+	Tier              string
+	Audio             AudioFormat
+	Edition           string
+	AudioCodecs       []string
 }
 
 // labelCodecs are the video codecs labels name, by the words naming them;
@@ -195,6 +195,7 @@ func ReadLabels(title string, labels ...string) Labels {
 		}
 		words := labelWords(label)
 		subtitles := subtitleWords(words, inTitle)
+		forced := slices.ContainsFunc(words, func(word string) bool { return strings.EqualFold(word, "forced") })
 		for i, word := range words {
 			lower := strings.ToLower(word)
 			next := ""
@@ -218,10 +219,16 @@ func ReadLabels(title string, labels ...string) Labels {
 				standard = true
 			case multiWords[lower] && !subtitles[i]:
 				read.Multi = true
-			case lower == "vostfr" && !inTitle[lower]:
-				read.VOSTFR = true
 			}
-			if inTitle[lower] || subtitles[i] {
+			if inTitle[lower] {
+				continue
+			}
+			if subtitles[i] || lower == "vose" || strings.HasPrefix(lower, "vost") {
+				code, original := subtitleLabel(words, i, lower)
+				read.OriginalAudio = read.OriginalAudio || original
+				if !forced && code != "" && !slices.Contains(read.SubtitleLanguages, code) {
+					read.SubtitleLanguages = append(read.SubtitleLanguages, code)
+				}
 				continue
 			}
 			for _, variant := range localization.ReleaseVariants(lower) {

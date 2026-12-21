@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/moodiness/polyfin/internal/localization"
 )
 
 func TestRequestCheckConcurrentExpiryAndCancellation(t *testing.T) {
@@ -17,8 +19,8 @@ func TestRequestCheckConcurrentExpiryAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	match := RequestMatch{ItemID: ID{7}.String(), Language: "VFF", MinHeight: 2160, HDR: true, Season: 2, First: 2, Last: 5}
-	if got := match.Summary(); got != "S02E02–E05 · VFF · 4K · HDR" {
+	match := RequestMatch{ItemID: ID{7}.String(), AudioLanguage: "ja", SubtitleLanguage: "de", MinHeight: 2160, HDR: true, Season: 2, First: 2, Last: 5}
+	if got := match.Summary("en"); got != "S02E02–E05 · Audio in Japanese · Subtitles in German · 4K · HDR" {
 		t.Fatal(got)
 	}
 	calls := 0
@@ -33,7 +35,9 @@ func TestRequestCheckConcurrentExpiryAndCancellation(t *testing.T) {
 	if err != nil || r.Status != "pending" || r.CheckedAt == nil {
 		t.Fatalf("submitted: %+v %v", r, err)
 	}
-	if _, err := s.RequestFromCatalog(ctx, user, match, missing); !errors.Is(err, ErrOpenRequest) || calls != 1 {
+	alias := match
+	alias.AudioLanguage, alias.SubtitleLanguage = "jpn", "deu"
+	if _, err := s.RequestFromCatalog(ctx, user, alias, missing); !errors.Is(err, ErrOpenRequest) || calls != 1 {
 		t.Fatalf("duplicate: %d calls, %v", calls, err)
 	}
 	id, _ := ParseID(r.ID)
@@ -126,16 +130,41 @@ func TestRequestCheckBounds(t *testing.T) {
 	valid := ID{12}.String()
 	for _, m := range []RequestMatch{
 		{}, {ItemID: "bad"}, {ItemID: valid, First: -1}, {ItemID: valid, Season: 1}, {ItemID: valid, First: 3, Last: 2},
-		{ItemID: valid, First: 1, Last: requestBudget + 1}, {ItemID: valid, Language: "VF+EN"}, {ItemID: valid, MinHeight: 123},
+		{ItemID: valid, First: 1, Last: requestBudget + 1}, {ItemID: valid, AudioLanguage: "fr+en"}, {ItemID: valid, MinHeight: 123},
+		{ItemID: valid, AudioLanguage: "und"}, {ItemID: valid, AudioLanguage: "es-nonsense"}, {ItemID: valid, AudioLanguage: "mul"},
+		{ItemID: valid, SubtitleLanguage: "original"}, {ItemID: valid, SubtitleLanguage: "es-419"}, {ItemID: valid, SubtitleLanguage: "mis"},
 	} {
 		if m.valid() {
 			t.Errorf("accepted %+v", m)
 		}
 	}
-	for _, m := range []RequestMatch{{ItemID: valid}, {ItemID: valid, Language: "VOSTFR", First: 1, Last: requestBudget}, {ItemID: valid, Language: "VFQ", MinHeight: 1080}} {
+	for _, m := range []RequestMatch{{ItemID: valid}, {ItemID: valid, AudioLanguage: "original", SubtitleLanguage: "uk", First: 1, Last: requestBudget}, {ItemID: valid, AudioLanguage: "fr-CA", MinHeight: 1080}} {
 		if !m.valid() {
 			t.Errorf("rejected %+v", m)
 		}
+	}
+}
+
+func TestRequestCheckAllLanguages(t *testing.T) {
+	t.Parallel()
+	for _, lang := range localization.Languages() {
+		if !FilterLanguage(lang.Bibliographic) {
+			continue
+		}
+		tag := localization.LanguageTag(lang.Bibliographic)
+		m := RequestMatch{ItemID: ID{1}.String(), AudioLanguage: tag, SubtitleLanguage: tag}
+		if !m.valid() {
+			t.Errorf("language not accepted: %s", tag)
+		}
+	}
+	for _, region := range localization.AudioVariants {
+		if !(RequestMatch{ItemID: ID{1}.String(), AudioLanguage: region}).valid() {
+			t.Errorf("dub not accepted: %s", region)
+		}
+	}
+	m := RequestMatch{AudioLanguage: "original", SubtitleLanguage: "ja"}
+	if got := m.Summary("fr"); got != "Version originale · Sous-titres en japonais" {
+		t.Error(got)
 	}
 }
 

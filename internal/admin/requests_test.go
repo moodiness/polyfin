@@ -37,6 +37,12 @@ func TestRequestCheckAccountSearchAndPrivateExport(t *testing.T) {
 		}
 	})
 	member, other := api.signedIn("Alex", false), api.signedIn("Other", false)
+	const languages = "/account/request-languages"
+	expectRequest(t, api.browser(), "GET", languages, nil, 401)
+	choices := expectRequest(t, member, "GET", languages, nil, 200)
+	if len(choices) != 2 || len(choices["languages"].([]any)) != len(languageChoices()) || len(choices["audioRegions"].([]any)) != 6 {
+		t.Fatal("account must see only the language and dub choices")
+	}
 	const search = "/account/request-titles?search=bay"
 	const own = "/account/requests"
 	expectRequest(t, api.browser(), "GET", search, nil, 401)
@@ -46,7 +52,7 @@ func TestRequestCheckAccountSearchAndPrivateExport(t *testing.T) {
 	if status, body, _ := fetchExport(t, other, search); status != 200 || strings.TrimSpace(string(body)) != "[]" {
 		t.Fatalf("another user: %d %s", status, body)
 	}
-	body := accounts.RequestTitle{Title: "Forged", Details: "Extra criteria", Match: &accounts.RequestMatch{ItemID: accounts.ID{1}.String(), Language: "VFQ", MinHeight: 2160}}
+	body := accounts.RequestTitle{Title: "Forged", Details: "Extra criteria", Match: &accounts.RequestMatch{ItemID: accounts.ID{1}.String(), AudioLanguage: "es-419", SubtitleLanguage: "ko", MinHeight: 2160}}
 	expectRequest(t, member, "POST", own, body, 400)
 	body.Details = ""
 	expectRequest(t, other, "POST", own, body, 400)
@@ -57,7 +63,7 @@ func TestRequestCheckAccountSearchAndPrivateExport(t *testing.T) {
 	expectRequest(t, member, "POST", own, body, 409)
 	for _, b := range []browser{member, other} {
 		status, data, _ := fetchExport(t, b, "/account/export")
-		if status != 200 || bytes.Contains(data, []byte("VFQ")) != (b == member) || bytes.Contains(data, []byte("Forged")) {
+		if status != 200 || bytes.Contains(data, []byte("es-419")) != (b == member) || bytes.Contains(data, []byte("Forged")) {
 			t.Fatalf("export visibility, status %d", status)
 		}
 	}

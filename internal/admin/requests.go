@@ -12,6 +12,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/localization"
 )
 
 type Discovery interface {
@@ -62,6 +63,15 @@ func (h *handler) requestResult(w http.ResponseWriter, r *http.Request, err erro
 	default:
 		h.internalError(w, r, err)
 	}
+}
+
+// Requesters need only the language choices, never the administrator's
+// list of libraries or genres.
+func (h *handler) requestLanguages(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, struct {
+		Languages    []languageChoiceJSON `json:"languages"`
+		AudioRegions []string             `json:"audioRegions"`
+	}{languageChoices(), localization.AudioVariants})
 }
 
 func (h *handler) requestTitles(w http.ResponseWriter, r *http.Request) {

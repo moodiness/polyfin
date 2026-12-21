@@ -3181,7 +3181,9 @@ export type ContentKind = 'movie' | 'series'
 export type RequestState = 'pending' | 'approved' | 'declined' | 'fulfilled' | 'cancelled'
 export type RequestMatch = {
   itemId: string
-  language?: '' | 'VF' | 'VFF' | 'VFQ' | 'VOSTFR'
+  /** A language tag, a regional dub or 'original'. */
+  audioLanguage?: string
+  subtitleLanguage?: string
   minHeight?: 0 | 1080 | 2160
   hdr?: boolean
   season?: number
@@ -3225,6 +3227,12 @@ export const fetchRequests = (
     undefined,
     signal,
   )
+export type RequestLanguages = {
+  languages: UserContentChoices['languages']
+  audioRegions: string[]
+}
+export const fetchRequestLanguages = (signal?: AbortSignal) =>
+  request<RequestLanguages>('GET', '/account/request-languages', undefined, signal)
 export const searchRequestTitles = (term: string, signal?: AbortSignal) =>
   request<AccountTitle[]>(
     'GET',
@@ -8140,6 +8148,7 @@ export const queryKeys = {
   requestGroups: ['request-groups'] as const,
   waitingTitles: ['account', 'waiting'] as const,
   requestTitles: ['account', 'request-titles'] as const,
+  requestLanguages: ['account', 'request-languages'] as const,
   family: ['account', 'family'] as const,
   familyPicks: ['account', 'family-picks'] as const,
   homeRows: ['home-rows'] as const,

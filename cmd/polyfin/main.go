@@ -1989,7 +1989,7 @@ func registerWatchlistTasks(registry *tasks.Registry, store *accounts.Store, lis
 				select {
 				case <-notifier.Loaded():
 					title, _ := accounts.ParseID(m.ItemID)
-					notifier.RequestAvailable(ctx, user, title, m.Summary())
+					notifier.RequestAvailable(ctx, user, title, m.Summary(store.Settings().Language))
 					notified(title)
 				case <-ctx.Done():
 				}

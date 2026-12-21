@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,18 +9,26 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/text/language"
+	"golang.org/x/text/language/display"
+
+	"github.com/moodiness/polyfin/internal/i18n"
+	"github.com/moodiness/polyfin/internal/localization"
 )
 
 // A series request names a fixed, inclusive episode range. The last episode
 // in a partial catalog is not necessarily the end of the season.
 type RequestMatch struct {
-	ItemID    string `json:"itemId"`
-	Language  string `json:"language,omitempty"`
-	MinHeight int    `json:"minHeight,omitempty"`
-	HDR       bool   `json:"hdr,omitempty"`
-	Season    int    `json:"season,omitempty"`
-	First     int    `json:"first,omitempty"`
-	Last      int    `json:"last,omitempty"`
+	ItemID string `json:"itemId"`
+	// Either language may be left open. Audio also accepts "original"
+	// and the regional dubs in localization.AudioVariants.
+	AudioLanguage    string `json:"audioLanguage,omitempty"`
+	SubtitleLanguage string `json:"subtitleLanguage,omitempty"`
+	MinHeight        int    `json:"minHeight,omitempty"`
+	HDR              bool   `json:"hdr,omitempty"`
+	Season           int    `json:"season,omitempty"`
+	First            int    `json:"first,omitempty"`
+	Last             int    `json:"last,omitempty"`
 }
 
 const (
@@ -41,9 +50,10 @@ func (m RequestMatch) valid() bool {
 	if err != nil || id == (ID{}) || id.String() != m.ItemID || m.MinHeight != 0 && m.MinHeight != 1080 && m.MinHeight != 2160 {
 		return false
 	}
-	switch m.Language {
-	case "", "VF", "VFF", "VFQ", "VOSTFR":
-	default:
+	validLanguage := func(code string) bool {
+		return code == "" || len(code) <= 3 && localization.KnownLanguage(code) && FilterLanguage(code)
+	}
+	if !validLanguage(m.SubtitleLanguage) || !validLanguage(m.AudioLanguage) && m.AudioLanguage != "original" && !localization.AudioVariantOffered(m.AudioLanguage) {
 		return false
 	}
 	if m.First == 0 {
@@ -52,8 +62,8 @@ func (m RequestMatch) valid() bool {
 	return m.Season >= 0 && m.Season <= 9999 && m.First > 0 && m.Last >= m.First && m.Last <= 99999 && m.Last-m.First < requestBudget
 }
 
-// Summary uses only the validated labels, never a user's private note.
-func (m RequestMatch) Summary() string {
+// Summary uses only the validated criteria, never a user's private note.
+func (m RequestMatch) Summary(locale string) string {
 	var parts []string
 	if m.First != 0 {
 		episode := fmt.Sprintf("S%02dE%02d", m.Season, m.First)
@@ -62,8 +72,18 @@ func (m RequestMatch) Summary() string {
 		}
 		parts = append(parts, episode)
 	}
-	if m.Language != "" {
-		parts = append(parts, m.Language)
+	name := func(code string) string {
+		return cmp.Or(display.Tags(language.Make(locale)).Name(language.Make(code)), code)
+	}
+	if m.AudioLanguage == "original" {
+		parts = append(parts, i18n.Text{"Original audio", "Version originale", "Originalton", "Audio original", "Audio originale", "Áudio original"}.In(locale))
+	} else if m.AudioLanguage != "" {
+		audio := i18n.Text{"Audio in %s", "Audio en %s", "Audio auf %s", "Audio en %s", "Audio in %s", "Áudio em %s"}
+		parts = append(parts, fmt.Sprintf(audio.In(locale), name(m.AudioLanguage)))
+	}
+	if m.SubtitleLanguage != "" {
+		subs := i18n.Text{"Subtitles in %s", "Sous-titres en %s", "Untertitel auf %s", "Subtítulos en %s", "Sottotitoli in %s", "Legendas em %s"}
+		parts = append(parts, fmt.Sprintf(subs.In(locale), name(m.SubtitleLanguage)))
 	}
 	switch m.MinHeight {
 	case 1080:
@@ -86,6 +106,14 @@ type RequestFinder func(context.Context, User, RequestMatch) (RequestTitle, Requ
 func (s *Store) RequestFromCatalog(ctx context.Context, user User, match RequestMatch, find RequestFinder) (ContentRequest, error) {
 	if find == nil || !match.valid() || user.Refused(s.now()) {
 		return ContentRequest{}, ErrInvalidRequest
+	}
+	// Different ISO codes for the same language must share a duplicate
+	// key. Keep regional dubs distinct from the language as a whole.
+	if localization.KnownLanguage(match.AudioLanguage) {
+		match.AudioLanguage = localization.LanguageTag(match.AudioLanguage)
+	}
+	if match.SubtitleLanguage != "" {
+		match.SubtitleLanguage = localization.LanguageTag(match.SubtitleLanguage)
 	}
 	var limited, duplicate bool
 	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT FROM content_requests WHERE user_id=$1 AND created_at>=now()-interval '24 hours' OFFSET 19),

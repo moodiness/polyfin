@@ -56,7 +56,10 @@ func (h *Handler) findRequest(ctx context.Context, user accounts.User, m account
 	if title.Year < 1870 || title.Year > 2200 {
 		title.Year = 0
 	}
-	match := versionMatch{want: m, original: localization.LanguageCode(item.Language), history: h.sourceHistory(user.ID, h.userRules(user))}
+	match := versionMatch{want: m, history: h.sourceHistory(user.ID, h.userRules(user))}
+	if m.AudioLanguage == "original" {
+		match.original = slices.DeleteFunc(localization.LanguageCodes(item.Language), func(code string) bool { return !accounts.FilterLanguage(code) })
+	}
 	// A slow provider must not hold up the form or block the whole pass.
 	work, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -104,7 +107,7 @@ func (h *Handler) findRequest(ctx context.Context, user accounts.User, m account
 
 type versionMatch struct {
 	want     accounts.RequestMatch
-	original string
+	original []string
 	history  map[plays.SourceKey]plays.SourceStats
 }
 
@@ -120,28 +123,13 @@ func (m versionMatch) version(v library.Version, f versionFacts, known []media.A
 	if f.height < m.want.MinHeight || m.want.HDR && f.hdr != library.HighRange {
 		return watchlist.Missing
 	}
-	switch m.want.Language {
-	case "VF", "VFF", "VFQ":
-		if len(f.languages) == 0 {
-			return watchlist.Unknown
+	if m.want.AudioLanguage != "" {
+		if state := m.audio(v, f, len(known) > 0); state != watchlist.Available {
+			return state
 		}
-		if !slices.Contains(f.languages, "fre") {
-			return watchlist.Missing
-		}
-		if m.want.Language != "VF" {
-			region := "fr-FR"
-			if m.want.Language == "VFQ" {
-				region = "fr-CA"
-			}
-			if !slices.Contains(f.variants, region) {
-				if slices.Contains(f.variants, "fre") {
-					return watchlist.Unknown
-				}
-				return watchlist.Missing
-			}
-		}
-	case "VOSTFR":
-		if state := m.subtitled(v, f, known); state != watchlist.Available {
+	}
+	if m.want.SubtitleLanguage != "" {
+		if state := m.subtitled(v, known); state != watchlist.Available {
 			return state
 		}
 	}
@@ -153,30 +141,64 @@ func (m versionMatch) version(v library.Version, f versionFacts, known []media.A
 	return watchlist.Available
 }
 
-func (m versionMatch) subtitled(v library.Version, f versionFacts, known []media.Analysis) watchlist.Found {
-	originalKnown := !localization.Undetermined(m.original)
-	if originalKnown && len(f.languages) > 0 && !slices.Contains(f.languages, m.original) {
+// A release can explicitly advertise an original soundtrack even if
+// the catalog does not say which language it is. Actual tracks take
+// precedence, and a generic language tag cannot confirm a regional dub.
+func (m versionMatch) audio(v library.Version, f versionFacts, analyzed bool) watchlist.Found {
+	want := m.want.AudioLanguage
+	uncertain := len(f.languages) == 0 || f.multi || slices.ContainsFunc(f.languages, func(code string) bool { return !accounts.FilterLanguage(code) })
+	if want == "original" {
+		if !analyzed && v.Labels.OriginalAudio && (len(f.languages) == 0 || len(m.original) == 0) {
+			return watchlist.Available
+		}
+		if slices.ContainsFunc(m.original, func(code string) bool { return slices.Contains(f.languages, code) }) {
+			return watchlist.Available
+		}
+		if len(m.original) == 0 || uncertain {
+			return watchlist.Unknown
+		}
 		return watchlist.Missing
 	}
-	if v.Labels.VOSTFR && len(known) == 0 {
-		return watchlist.Available
+	code := localization.LanguageCode(want)
+	if !slices.Contains(f.languages, code) {
+		if uncertain {
+			return watchlist.Unknown
+		}
+		return watchlist.Missing
 	}
-	if !originalKnown || len(f.languages) == 0 {
-		return watchlist.Unknown
+	if localization.AudioVariantOffered(want) && !slices.Contains(f.variants, want) {
+		if slices.Contains(f.variants, code) || f.multi {
+			return watchlist.Unknown
+		}
+		return watchlist.Missing
 	}
-	french := func(lang string, forced bool) bool { return !forced && localization.LanguageCode(lang) == "fre" }
+	return watchlist.Available
+}
+
+func (m versionMatch) subtitled(v library.Version, known []media.Analysis) watchlist.Found {
+	code := localization.LanguageCode(m.want.SubtitleLanguage)
 	for _, sub := range v.Subtitles {
-		if french(sub.Language, sub.Forced) {
+		if !sub.Forced && localization.LanguageCode(sub.Language) == code {
 			return watchlist.Available
 		}
 	}
 	if len(known) == 0 {
-		return watchlist.Unknown
-	}
-	for _, track := range known[0].Streams {
-		if track.Type == "subtitle" && french(track.Language, track.Forced) {
+		if slices.Contains(v.Labels.SubtitleLanguages, code) {
 			return watchlist.Available
 		}
+		return watchlist.Unknown
 	}
-	return watchlist.Missing
+	state := watchlist.Missing
+	for _, track := range known[0].Streams {
+		if track.Type != "subtitle" || track.Forced {
+			continue
+		}
+		if localization.LanguageCode(track.Language) == code {
+			return watchlist.Available
+		}
+		if localization.Undetermined(track.Language) {
+			state = watchlist.Unknown
+		}
+	}
+	return state
 }

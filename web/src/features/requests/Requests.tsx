@@ -5,10 +5,11 @@ import {
   TelevisionSimpleIcon,
 } from '@phosphor-icons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   ApiError,
   cancelRequest,
+  fetchRequestLanguages,
   fetchRequests,
   fetchWaitingTitles,
   queryClient,
@@ -18,6 +19,7 @@ import {
   searchRequestTitles,
   type AccountTitle,
   type RequestMatch,
+  type RequestLanguages,
   type ContentRequest,
   type RequestDecision,
   type RequestState,
@@ -42,7 +44,14 @@ import {
   type StatusTone,
 } from '@/ui'
 import { titleName, TitlePoster } from '../account/WatchingLists'
-import { catalogMatch, criteriaLabel, episodeRange, fromWaiting, emptyTitle } from './waiting'
+import {
+  catalogMatch,
+  criteriaLabel,
+  episodeRange,
+  fromWaiting,
+  emptyTitle,
+  requestLanguages,
+} from './waiting'
 
 const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.requests })
 
@@ -181,6 +190,21 @@ function PickRequestTitle({
   )
 }
 
+function useRequestLanguages(enabled: boolean) {
+  const { t, language } = useI18n()
+  const text = t.account.requests
+  return useQuery({
+    queryKey: queryKeys.requestLanguages,
+    queryFn: ({ signal }) => fetchRequestLanguages(signal),
+    enabled,
+    staleTime: Infinity,
+    select: useCallback(
+      (data: RequestLanguages) => requestLanguages(data, language, text),
+      [language, text],
+    ),
+  })
+}
+
 function MatchFields({
   match,
   update,
@@ -188,7 +212,10 @@ function MatchFields({
   match: RequestMatch
   update: (value: RequestMatch) => void
 }) {
-  const text = useI18n().t.account.requests
+  const { t } = useI18n()
+  const text = t.account.requests
+  const choices = useRequestLanguages(true)
+  const options = choices.data
   const first = match.first ?? 1
   return (
     <>
@@ -231,20 +258,29 @@ function MatchFields({
           <p className="text-small text-ink-2">{text.rangeHelp}</p>
         </div>
       )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={text.language}>
-          <Select<NonNullable<RequestMatch['language']>>
-            value={match.language ?? ''}
-            onValue={(language) => update({ ...match, language })}
-            options={[
-              { value: '', label: text.any },
-              { value: 'VF', label: 'VF' },
-              { value: 'VFF', label: 'VFF' },
-              { value: 'VFQ', label: 'VFQ' },
-              { value: 'VOSTFR', label: 'VOSTFR' },
-            ]}
-          />
-        </Field>
+      {options ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={text.audioLanguage}>
+            <Select
+              value={match.audioLanguage ?? ''}
+              onValue={(audioLanguage) => update({ ...match, audioLanguage })}
+              options={options.audio}
+            />
+          </Field>
+          <Field label={text.subtitleLanguage}>
+            <Select
+              value={match.subtitleLanguage ?? ''}
+              onValue={(subtitleLanguage) => update({ ...match, subtitleLanguage })}
+              options={options.subtitles}
+            />
+          </Field>
+        </div>
+      ) : choices.isError ? (
+        <InlineError error={choices.error} onRetry={() => void choices.refetch()} />
+      ) : (
+        <SkeletonRows rows={1} label={t.common.loading} />
+      )}
+      <div className="grid items-end gap-3 sm:grid-cols-2">
         <Field label={text.quality}>
           <Select<0 | 1080 | 2160>
             value={match.minHeight ?? 0}
@@ -256,12 +292,12 @@ function MatchFields({
             ]}
           />
         </Field>
+        <Checkbox
+          label={text.hdr}
+          checked={!!match.hdr}
+          onChange={(hdr) => update({ ...match, hdr })}
+        />
       </div>
-      <Checkbox
-        label={text.hdr}
-        checked={!!match.hdr}
-        onChange={(hdr) => update({ ...match, hdr })}
-      />
       <p className="text-small text-ink-2">{text.checkHelp}</p>
     </>
   )
@@ -418,6 +454,10 @@ function List({
     queryKey: [...queryKeys.requests, admin, closed, page],
     queryFn: ({ signal }) => fetchRequests(admin, closed, page, signal),
   })
+  const languages = useRequestLanguages(
+    requests.data?.items.some(({ match }) => match?.audioLanguage || match?.subtitleLanguage) ??
+      false,
+  )
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -452,7 +492,13 @@ function List({
       ) : (
         <RowList>
           {requests.data.items.map((item) => (
-            <RequestRow key={item.id + item.status} item={item} admin={admin} closed={closed} />
+            <RequestRow
+              key={item.id + item.status}
+              item={item}
+              admin={admin}
+              closed={closed}
+              names={languages.data?.names}
+            />
           ))}
         </RowList>
       )}
@@ -479,16 +525,19 @@ const tones: Record<RequestState, StatusTone> = {
 }
 
 function RequestRow({
+  names,
   item,
   admin,
   closed,
 }: {
+  names: ReadonlyMap<string, string> | undefined
   item: ContentRequest
   admin: boolean
   closed: boolean
 }) {
   const { t } = useI18n()
   const text = t.account.requests
+  const criteria = item.match && criteriaLabel(item.match, text, names)
   const toast = useToast()
   const [editing, setEditing] = useState(false)
   const [reply, setReply] = useState(item.reply)
@@ -535,9 +584,7 @@ function RequestRow({
         <div className="grid gap-2 py-2 text-small text-ink-2">
           {item.match && item.check && (
             <div className="space-y-1">
-              {criteriaLabel(item.match) && (
-                <p className="font-medium text-ink">{criteriaLabel(item.match)}</p>
-              )}
+              {criteria && <p className="font-medium text-ink">{criteria}</p>}
               <p>
                 {text[item.check.state]}
                 {item.checkedAt && (

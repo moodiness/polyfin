@@ -95,3 +95,29 @@ func languageWord(word string) bool {
 	}
 	return multiWords[word] || word == "and" || word == "419" || len(word) == 2 && !strings.ContainsAny(word, "0123456789")
 }
+
+// subtitleLabel reads the language after a subtitle marker, or within
+// one (VOSTFR, VOSE). The BR of PT-BR is a region, not Breton subtitles.
+func subtitleLabel(words []string, i int, word string) (code string, original bool) {
+	switch word {
+	case "vose":
+		return "spa", true
+	case "vost":
+		return "", true
+	case "and":
+		return "", false
+	}
+	if suffix, ok := strings.CutPrefix(word, "vost"); ok {
+		word, original = suffix, true
+	}
+	if code := labelLanguages[word]; code != "" {
+		return code, original
+	}
+	if i > 0 && localization.TagVariant(words[i-1]+"-"+word) != "" {
+		return "", false
+	}
+	if localization.KnownLanguage(word) && !localization.Undetermined(word) {
+		return localization.LanguageCode(word), original
+	}
+	return "", false
+}

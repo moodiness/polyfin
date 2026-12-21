@@ -51,7 +51,7 @@ func TestRequestCheckCatalogAndEpisodeRange(t *testing.T) {
 	a.setStreams("tt7001", stream("Open.Door.2160p.ENG.HDR"), stream("Open.Door.1080p.VFF.HDR"))
 	a.setStreams("tt7003", stream("Tall.Tale.2160p.VFQ.HDR"))
 	a.setStreams("tt7005:1:1", stream("Start.1080p.VFF"))
-	want := accounts.RequestMatch{ItemID: ids["Open Door"], Language: "VF", MinHeight: 2160, HDR: true}
+	want := accounts.RequestMatch{ItemID: ids["Open Door"], AudioLanguage: "fr", MinHeight: 2160, HDR: true}
 	req, err := s.store.RequestFromCatalog(ctx, member, want, s.handler.FindRequest)
 	if err != nil || req.Title != "Open Door" || req.Check.State != accounts.RequestMissing || req.Status != "pending" {
 		t.Fatalf("combined separate files: %+v %+v %v", req, req.Check, err)
@@ -77,7 +77,7 @@ func TestRequestCheckCatalogAndEpisodeRange(t *testing.T) {
 	if _, check, err = s.handler.FindRequest(ctx, member, want); err != nil || check.State != accounts.RequestMissing || a.requests("tt7004") != 0 {
 		t.Fatalf("unreleased: %+v %v", check, err)
 	}
-	season := accounts.RequestMatch{ItemID: ids["Slow Show"], Season: 1, First: 1, Last: 3, Language: "VFF", MinHeight: 1080}
+	season := accounts.RequestMatch{ItemID: ids["Slow Show"], Season: 1, First: 1, Last: 3, AudioLanguage: "fr-FR", MinHeight: 1080}
 	if _, check, err = s.handler.findRequest(ctx, member, season, 0); err != nil || check.State != accounts.RequestUnknown {
 		t.Fatalf("short check must stay open: %+v %v", check, err)
 	}
@@ -94,25 +94,37 @@ func TestRequestCheckCatalogAndEpisodeRange(t *testing.T) {
 func TestRequestCheckEvidence(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		label, lang string
-		want        watchlist.Found
+		label, audio, subtitles string
+		want                    watchlist.Found
 	}{
-		{"film.VFF", "VF", watchlist.Available},
-		{"film.TRUEFRENCH", "VFF", watchlist.Available},
-		{"film.VFQ", "VFF", watchlist.Missing},
-		{"film.VFQ", "VFQ", watchlist.Available},
-		{"film.FRENCH", "VFQ", watchlist.Unknown},
-		{"film.MULTI", "VF", watchlist.Unknown},
-		{"film.VOSTFR", "VOSTFR", watchlist.Available},
-		{"film.VF", "VOSTFR", watchlist.Missing},
+		{"film.VFF", "fr", "", watchlist.Available},
+		{"film.TRUEFRENCH", "fr-FR", "", watchlist.Available},
+		{"film.VFQ", "fr-FR", "", watchlist.Missing},
+		{"film.VFQ", "fr-CA", "", watchlist.Available},
+		{"film.FRENCH", "fr-CA", "", watchlist.Unknown},
+		{"film.MULTI", "ja", "", watchlist.Unknown},
+		{"film.MULTI.ENG", "ja", "", watchlist.Unknown},
+		{"film.VOSTFR", "original", "fr", watchlist.Available},
+		{"film.VF", "original", "fr", watchlist.Missing},
+		{"film.VOSE", "original", "es", watchlist.Available},
+		{"film.VOSTDE", "original", "de", watchlist.Available},
+		{"film.ENG.Sub.ITA", "en", "it", watchlist.Available},
+		{"film.ENG.Sub.ITA", "it", "", watchlist.Missing},
+		{"film.JPN.Sub.ENG", "ja", "de", watchlist.Unknown},
+		{"film.ENG.Sub.ITA.Forced", "", "it", watchlist.Unknown},
+		{"film.Latino", "es-419", "", watchlist.Available},
+		{"film.Latino", "es-ES", "", watchlist.Missing},
+		{"film.Castellano", "es", "", watchlist.Available},
+		{"film.PTBR", "pt-BR", "", watchlist.Available},
+		{"film.PTBR", "pt-PT", "", watchlist.Missing},
 	} {
-		m := versionMatch{original: "eng", want: accounts.RequestMatch{Language: tc.lang}}
+		m := versionMatch{original: []string{"eng"}, want: accounts.RequestMatch{AudioLanguage: tc.audio, SubtitleLanguage: tc.subtitles}}
 		v := library.Version{Labels: library.ReadLabels("film", tc.label)}
 		if got := m.version(v, factsFromAnalyses(v, nil), nil); got != tc.want {
-			t.Errorf("%s %s: %v, want %v", tc.label, tc.lang, got, tc.want)
+			t.Errorf("%s %s/%s: %v, want %v", tc.label, tc.audio, tc.subtitles, got, tc.want)
 		}
 	}
-	m := versionMatch{original: "eng", want: accounts.RequestMatch{Language: "VOSTFR"}}
+	m := versionMatch{original: []string{"eng"}, want: accounts.RequestMatch{AudioLanguage: "original", SubtitleLanguage: "fr"}}
 	v := library.Version{LocalFolder: true, Labels: library.ReadLabels("Movie", "Movie.VFF.2160p")}
 	known := []media.Analysis{{Streams: []media.Stream{{Type: "audio", Language: "en"}, {Type: "video", Height: 1080}, {Type: "subtitle", Language: "fr-CA", Forced: true}}}}
 	f := factsFromAnalyses(v, known)
@@ -123,7 +135,7 @@ func TestRequestCheckEvidence(t *testing.T) {
 	if m.version(v, f, known) != watchlist.Available {
 		t.Fatal("original audio with full French subtitles")
 	}
-	m.want = accounts.RequestMatch{Language: "VF", MinHeight: 2160}
+	m.want = accounts.RequestMatch{AudioLanguage: "fr", MinHeight: 2160}
 	if m.version(v, f, known) != watchlist.Missing {
 		t.Fatal("label overrode real tracks")
 	}
@@ -140,5 +152,41 @@ func TestRequestCheckEvidence(t *testing.T) {
 	v.Cached = new(false)
 	if m.version(v, f, nil) != watchlist.Missing {
 		t.Fatal("uncached file")
+	}
+}
+
+func TestRequestCheckAudioAndSubtitleTracks(t *testing.T) {
+	t.Parallel()
+	v := library.Version{Labels: library.ReadLabels("Movie", "Movie.VOSTFR")}
+	known := []media.Analysis{{Streams: []media.Stream{{Type: "audio", Language: "es-MX"}, {Type: "subtitle", Language: "deu"}}}}
+	f := factsFromAnalyses(v, known)
+	m := versionMatch{original: []string{"ita", "spa"}, want: accounts.RequestMatch{AudioLanguage: "es-419", SubtitleLanguage: "de"}}
+	if m.version(v, f, known) != watchlist.Available {
+		t.Fatal("Mexican audio and German subtitles")
+	}
+	m.want.SubtitleLanguage = "fr"
+	if m.version(v, f, known) != watchlist.Missing {
+		t.Fatal("label overrode actual subtitles")
+	}
+	m.want.SubtitleLanguage = "ar"
+	v.Subtitles = []library.ExternalSubtitle{{Language: "ara", Forced: true}}
+	if m.version(v, f, known) != watchlist.Missing {
+		t.Fatal("forced sidecar")
+	}
+	v.Subtitles[0].Forced = false
+	if m.version(v, f, known) != watchlist.Available {
+		t.Fatal("full Arabic sidecar")
+	}
+	m.want.AudioLanguage = "original"
+	if m.version(v, f, known) != watchlist.Available {
+		t.Fatal("one of the original languages")
+	}
+	m.original = nil
+	if m.version(v, f, known) != watchlist.Unknown {
+		t.Fatal("unknown original language")
+	}
+	m.want.AudioLanguage = ""
+	if m.version(v, f, known) != watchlist.Available {
+		t.Fatal("subtitles alone do not require specific audio")
 	}
 }
