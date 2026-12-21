@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/cache"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/userdata"
@@ -35,11 +36,11 @@ const (
 // written, which never waits for them, and shares the view the row's
 // request, ctx's, built (see library.SharedViews).
 func (h *Handler) listRowAhead(ctx context.Context, user accounts.User, items []library.Item) {
-	if !h.Accounts.Settings().PrepareAhead {
+	if !h.Accounts.Settings().PrepareAhead || !h.playbackIdle() {
 		return
 	}
 	var titles, series []library.RowTitle
-	for place, item := range items[:min(len(items), rowAheadTitles)] {
+	for place, item := range items[:min(len(items), cache.Budget(rowAheadTitles))] {
 		switch item.Kind {
 		case library.KindMovie, library.KindEpisode:
 			titles = append(titles, library.RowTitle{ID: item.ID, Place: place})
@@ -74,7 +75,7 @@ type rowsAhead struct {
 func (r *rowsAhead) start() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.running >= maxRowsAhead {
+	if r.running >= cache.Budget(maxRowsAhead) {
 		return false
 	}
 	r.running++

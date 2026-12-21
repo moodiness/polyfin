@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -131,10 +132,19 @@ func (s *Service) WaitRowAhead() {
 	s.rowAhead.workers.Wait()
 }
 
+// ListRowsWhen lets home row requests yield to playbacks even after
+// they were queued. A user opening the title still asks immediately.
+func (s *Service) ListRowsWhen(idle func() bool) {
+	s.rowAhead.idle.Store(&idle)
+}
+
 // rowAheadPaused reports whether host's server is asked nothing ahead
 // now: its background requests pause (see pacing), or it asked to wait
 // (see catalogWaits).
 func (s *Service) rowAheadPaused(host string) bool {
+	if idle := s.rowAhead.idle.Load(); idle != nil && !(*idle)() {
+		return true
+	}
 	_, waits := s.catalogWaitLeft(host)
 	return waits || s.pace.paused(host)
 }
@@ -178,6 +188,7 @@ func rowAheadOf(ctx context.Context) bool {
 // nothing ahead (see Service.rowAheadPaused), needless whether a title's
 // list is not to be asked (see Service.rowAheadNeedless), and ask asks it.
 type rowAhead struct {
+	idle     atomic.Pointer[func() bool]
 	now      func() time.Time
 	paused   func(host string) bool
 	needless func(source streamSource) bool

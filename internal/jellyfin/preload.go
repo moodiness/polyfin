@@ -55,8 +55,13 @@ func (h *Handler) preloadLoop(ctx context.Context) {
 // source.Source.Preload).
 func (h *Handler) preloadNext(ctx context.Context) {
 	settings := h.Accounts.Settings()
-	idle := func() bool { return len(h.sessions.All()) == 0 }
+	idle := h.playbackIdle
 	if !settings.PreloadNextEpisodes || !idle() {
+		return
+	}
+	limits := source.Preloading{Rate: int64(settings.PreloadMbps) * 1e6 / 8, Reserve: int64(settings.PreloadReserveGB) * 1e9, Idle: idle}
+	budget := h.Playback.PreloadBudget(limits.Reserve)
+	if budget == 0 {
 		return
 	}
 	users, err := h.Accounts.Users(ctx)
@@ -64,15 +69,16 @@ func (h *Handler) preloadNext(ctx context.Context) {
 		h.Logger.Debug("The users could not be listed to preload their next episodes", "error", err)
 		return
 	}
-	limits := source.Preloading{Rate: int64(settings.PreloadMbps) * 1e6 / 8, Reserve: int64(settings.PreloadReserveGB) * 1e9, Idle: idle}
-	budget := int64(settings.CacheSizeGB) * 1e9 / 4
 	cutoff := h.now().Add(-preloadRecent)
 	for _, user := range users {
+		if !idle() || ctx.Err() != nil {
+			return
+		}
 		if user.IsDisabled {
 			continue
 		}
 		for _, episode := range h.episodesToPreload(ctx, user, cutoff, settings.PreloadEpisodes) {
-			if budget <= 0 {
+			if budget <= 0 || !idle() || ctx.Err() != nil {
 				return
 			}
 			limits.Budget = budget
@@ -142,14 +148,13 @@ func (h *Handler) preloadEpisode(ctx context.Context, user accounts.User, episod
 	}
 	var fetched int64
 	if versions, known := h.Library.CachedVersions(ctx, user, item.ID); known {
-		p := playable{item: item}
-		h.offer(ctx, user, &p, versions)
-		if len(p.versions) == 0 {
+		versions = h.offered(ctx, user, item, versions)
+		if len(versions) == 0 {
 			return 0, nil
 		}
-		fetched, err = h.Playback.Preload(ctx, p.versions[0], whole, limits)
-		h.preloaded(ctx, user, item, p.versions[0], err)
-		if err == nil || errors.Is(err, source.ErrPreloadHeld) || ctx.Err() != nil {
+		fetched, err = h.Playback.Preload(ctx, versions[0], whole, limits)
+		h.preloaded(ctx, user, item, versions[0], err)
+		if err == nil || errors.Is(err, source.ErrPreloadHeld) || errors.Is(err, source.ErrPreloadUnsupported) || ctx.Err() != nil {
 			return fetched, err
 		}
 		h.Logger.Debug("A known version could not be preloaded: the addons are asked again", "user", user.Name, "error", err)
@@ -157,12 +162,15 @@ func (h *Handler) preloadEpisode(ctx context.Context, user accounts.User, episod
 			return fetched, source.ErrPreloadHeld
 		}
 	}
-	p, err := h.playable(ctx, user, item)
-	if len(p.versions) == 0 {
+	// A preload needs the ordered streams alone. The play will choose
+	// tracks and ask for subtitles, names and synchronization offsets.
+	versions, err := h.Library.Versions(ctx, user, item.ID)
+	versions = h.offered(ctx, user, item, versions)
+	if len(versions) == 0 {
 		return fetched, err
 	}
-	more, err := h.Playback.Preload(ctx, p.versions[0], whole, limits)
-	h.preloaded(ctx, user, item, p.versions[0], err)
+	more, err := h.Playback.Preload(ctx, versions[0], whole, limits)
+	h.preloaded(ctx, user, item, versions[0], err)
 	return fetched + more, err
 }
 

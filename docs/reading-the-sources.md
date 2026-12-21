@@ -8,7 +8,7 @@ For administrators: preparing playback, reading and keeping addon and remote sto
 |---|---|---|---|
 | **Prepare playback in advance** | **Settings › Playback** | On | Does the reads a first play waits for before the user presses Play. |
 
-Playback then starts at once, not after a second or two. Polyfin prepares:
+Polyfin can do some of the work a play needs before you press Play.
 
 - **A title opened in an app:** it analyzes the version a play would read first, again if a later addon answer puts another first. The next one, up to 3, only when the one before fails, or has no analysis after 3 seconds.
 - **A title an app asks for:** an app that shows a title without opening it, such as a browser extension, can ask for it to be prepared as if it were opened: a series as its Next Up episode. The listing of its versions counts as part of the preparation, within the limits below. The app can also name one of the user's devices, whose play then starts as below.
@@ -16,17 +16,29 @@ Playback then starts at once, not after a second or two. Polyfin prepares:
 - **Each prepared version:** its keyframe index and subtitle track positions, which HLS playback needs. Only what the analysis and the index read is fetched: the file's head and its index (see [How reads are served](#how-reads-are-served)).
 - **The next episode:** with its versions and subtitles, once the episode playing has 9 minutes left, and its first segment's bytes within the user's budget below.
 - **The next track:** as a song or audiobook starts, the next in the app's queue (else the album): its stream, and its analysis if the addon does not describe it.
-- **Continue Watching and Next Up:** in the background, once the row is answered, the versions of each row's first 10 movies and episodes. Titles opened there list versions without a placeholder (see [Title pages](versions.md#title-pages)). The first version of each row's first 2 titles is analyzed, and the bytes of the segment its play starts at, where the user stopped, are read within the user's budget below, for instant resumes.
-- **The other home rows:** in the background, once the row is answered, the stream lists of the first 3 titles of each row an app asks for: a library's latest titles, and the rows added under **Settings › Web player › Home rows**. For a series, it is the episode its Play starts with, as Next Up picks it. A title opened from them lists its versions at once rather than waiting for the addons, about 1.5 seconds with an addon that gathers others. Only the lists are asked: nothing is analyzed or read, and each addon keeps within the bounds below.
+- **Continue Watching and Next Up**. After sending a row, Polyfin lists versions for up to 10 movies or episodes. It analyzes the first version of 2 titles and reads the segment at each resume point within the budget below.
+- **The other home rows**. Polyfin asks for stream lists for up to 3 titles per row, including a library's latest titles. For a series, it asks about the episode Next Up would play. These requests skip analysis and file reads.
 
-This costs a few source requests, even for titles never played: about 1 to 3 MiB a title opened. A play started for the title opened last costs more when Play does not come: its first segment's bytes, up to a second past where the next segment starts, about 12 MiB for a 1080p file cut every 10 seconds, or 3 MiB with **Start remote plays faster**, and, converted, the conversion of that segment.
+### How Polyfin chooses titles
+
+Each user's rows start in screen order. A play within 30 minutes of seeing a row counts once toward the position chosen. After 2 choices at the same position, Polyfin gives that position priority the next time it prepares the row. For example, a viewer who often picks the fifth title can have it ready alongside the first.
+
+Polyfin counts up to 8 recent choices per user and row over 7 days. These preferences stay in memory and clear on restart. The screen order stays the same. Each play checks the user's current permissions and addons.
+
+Home rows skip new background work during playback startup and while a session is playing or paused. Opening a title still prepares it. Preparation for the next episode near the end of playback also continues.
+
+Servers with a smaller memory budget can prepare fewer titles. Polyfin keeps at least 2 places for each Continue Watching or Next Up row and 1 for other rows.
+
+### Preparation limits
+
+Preparation costs a few source requests, even for titles never played: about 1 to 3 MiB a title opened. A play started for the title opened last costs more when Play does not come: its first segment's bytes, up to a second past where the next segment starts, about 12 MiB for a 1080p file cut every 10 seconds, or 3 MiB with **Start remote plays faster**, and, converted, the conversion of that segment.
 
 | Limit | Value |
 |---|---|
 | Preparations at once | 2; others wait newest first, so the title opened last goes first |
 | Preparations waiting | 4; beyond that, the oldest is skipped |
 | Same title and user | Once per 10 minutes, unless it failed |
-| Row titles listed at once | 2 over the server, apart from preparations, in the order rows asked |
+| Row titles listed at once | 2 across Continue Watching and Next Up, with room for 20 to 320 titles including those waiting, depending on the memory budget |
 | First segments read ahead for rows and next episodes | 32 MiB per user an hour; what the cache holds costs nothing, and a segment past the rest of the budget is not read |
 | Plays started for a title opened | One per user and device: opening another title stops it, and what it made is removed 30 to 60 seconds after it started when Play did not come. Once Play came, the title opened again starts none for 30 seconds. It never starts while the server converts video, and counts toward **Video conversions at once** only once Play takes it over |
 
@@ -39,7 +51,7 @@ The other home rows ask each stream addon within bounds of its own. Every user o
 
 | Bound per addon | Value |
 |---|---|
-| Titles of each row | The first 3 movies, episodes and series |
+| Titles of each row | Up to the first 3 movies, episodes and series |
 | Requests at once | 1 |
 | Requests | 12 a minute and 120 an hour, the requests asked again after each answer included; past the hour's, the titles waiting are dropped until a row is asked again |
 | Order | The first title of every row first, then the second, behind every other background request |
@@ -143,7 +155,10 @@ Preloading reads ahead each user's next episodes, so they start from disk, even 
 - **Which version:** the one Play would pick, under the user's parental control, hidden titles, [version order](versions.md#version-order) and quality group. Never a torrent, a file of an Xtream account with a connection limit, or a version that failed lately.
 - **Addons asked:** only for an episode whose versions are not known, or whose version known cannot be read, its link having expired. Otherwise a pass picks from the versions known, an expired list's too, as Play does, so passes do not ask the addons for the same episodes again every 15 minutes.
 - **Addons with nothing for it:** an addon that answered the episode with nothing to play, notices alone included, such as the summary of an addon that gathers other addons whose filters left every stream out, is not asked again for an hour, then 2, 4, 8 and 16 hours after each further such answer, 24 hours at most: 5 times the first day at most, then once a day. Notices alone keep no list, so every pass asked again before. Opening or playing the episode starts the waits again (see [Title pages](versions.md#title-pages)).
-- **How much:** the first 128 MiB and last 4 MiB (where many files keep their index), or the whole file. Per pass, at most a quarter of **Disk space for files being read (GB)**, so played parts stay.
+- **How much**. Polyfin reads the first 128 MiB and last 4 MiB, or the whole file. A pass uses at most a quarter of the cache limit. When free space is known, it also uses at most a quarter of the space above **Free space to keep (GB)**.
+- **Sources without a known length**. If the first 1 MiB block leaves the file size unknown, Polyfin skips the rest until playback.
+- **Sources that ignore ranges**. If reaching the index would also download the middle of the file, Polyfin leaves that read to playback.
+- **Subtitles**. Preloading an episode only requests its streams. When you play it, Polyfin checks for subtitle addons that serve the title before looking up the file's video hash.
 - **Subtitle tracks:** while preloading is on, its speed limit and free space to keep also bound the subtitle tracks read into the cache for hosts that answer one range at a time; with it off, their defaults do (see [Tracks read into the source cache](subtitles.md#tracks-read-into-the-source-cache)).
 - **Openings for intros:** near the end of an episode, Polyfin may read the opening of the next one to find its intro, within this speed limit and free space to keep, with preloading on or off (see [Intros and credits found in the audio of streamed episodes](skip-segments.md#intros-and-credits-found-in-the-audio-of-streamed-episodes)).
 

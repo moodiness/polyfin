@@ -122,7 +122,7 @@ API details: [Web player theme loading](jellyfin-api.md#web-player-theme-loading
 
 ## LumaaGlaass
 
-The theme **LumaaGlaass** is [LumaaGlaass](https://github.com/Dyhlio/LumaaGlaass), a theme for jellyfin-web: its stylesheet and its script. Polyfin bundles its files at commit `89b25b5` of its repository (November 8, 2026, after its version 1.1.0), with patches of Polyfin's, listed below. The theme is updated with Polyfin's releases.
+Polyfin bundles the stylesheet and scripts of [LumaaGlaass](https://github.com/Dyhlio/LumaaGlaass) for jellyfin-web at commit [`0555edd`](https://github.com/Dyhlio/LumaaGlaass/commit/0555edd0f6af6e823b49923ffa15ea86379d45fe) (December 21, 2026), with the patches listed below. The theme is updated with Polyfin's releases.
 
 - **Served by Polyfin:** the web player serves the theme's files itself, under `/web/polyfin/themes/lumaaglaass/`. No browser loads them from elsewhere, and the theme works on a server cut off from the internet.
 - **Cached:** their address carries a version that changes with them. A browser keeps each file for a year, and gets the new ones with the Polyfin release that brings them.
@@ -197,6 +197,7 @@ The patches are in [`third_party/lumaaglaass`](../third_party/lumaaglaass), with
 - The theme's script loads another extension of Polyfin's, which gives the pages of studios and genres their heading (see [List headings](#list-headings)).
 - The theme draws less on modest devices: no blur behind the buttons of cards on touch screens, and none at all on a low-end device or with reduced transparency. Its script runs no pass for the player's changes while a video plays, and asks the page backgrounds at the window's size (see [Modest devices](#modest-devices)).
 - The home carousel is borderless, and loads the artwork of its slides as they come (see [Home carousel](#home-carousel)).
+- On landscape screens up to 480 pixels wide, a title's page shows its playback buttons above the poster. Wider landscape screens have room to show them side by side.
 
 `scripts/lumaaglaass.sh` makes the bundled copy from a commit of the theme's repository and applies the patches again. Each update is thus a change to review.
 
@@ -247,6 +248,7 @@ In **Custom JavaScript**, the bundled theme's loader with the address of the the
 - **List headings:** without Polyfin's patches, the page of a studio or a genre has no heading.
 - **Modest devices:** without Polyfin's patches, the theme blurs behind the buttons of every card on touch screens, and blurs on low-end devices and with reduced transparency. Its script also goes over the page while a video plays.
 - **Borderless carousel:** without Polyfin's patches, the home carousel is a framed panel with rounded corners, and loads the artwork of all its slides at once.
+- On **small screens in landscape**, the original theme puts the poster first at widths of 480 pixels or less. You may need to scroll to reach Play.
 - **Coming back:** to come back to the bundled copy, choose **LumaaGlaass**. The **Custom** texts stay for later.
 
 ## Use another theme

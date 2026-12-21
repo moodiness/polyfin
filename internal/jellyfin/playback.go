@@ -122,6 +122,10 @@ func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playb
 		item, completed, found = h.track(ctx, c.User, c.Device, event, state, positionKnown, before)
 	}
 	if found {
+		if event != playbackStopped && (!had || state.Item != before.Item && state.Item != (accounts.ID{})) &&
+			(item.Kind == library.KindEpisode || item.Kind == library.KindMovie) && h.Accounts.Settings().PrepareAhead {
+			h.pickedFromRow(c.User.ID, item.ID)
+		}
 		h.publishPlayback(c, event, state, positionKnown, item, completed)
 	}
 }
@@ -484,12 +488,15 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// Whether the device's profile was known before this request: item
 	// details then listed the versions for it (see appOrder).
 	_, _, profileKnown := h.knownPlay(r.Context(), user)
+	h.startingPlays.Add(1)
+	defer h.startingPlays.Add(-1)
 	h.rememberPlay(r, request)
 	limitBitrate(&request, user)
 	h.limitHeight(&request, user)
 	request.convertSound = user.ConvertSound
 	request.viewer = user
 	request.progressive = h.downloadsConverted(user)
+	r = r.WithContext(h.Library.WithPlayRecord(r.Context(), opened))
 	item, err := h.played(r.Context(), user, opened)
 	// Jellyfin cannot process the request for an item without media
 	// sources, such as a folder (see errNoSources).

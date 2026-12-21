@@ -202,8 +202,8 @@ In apps:
   - Several pages opening the same title wait together, and the addons are asked once. At most 8 pages wait at once on the server: more open as when off.
   - Closing the page while it waits does not stop the addons: their versions are there when it opens again.
   - Titles that list a version, lists, home rows, search and Play answer as before. The web player never waits: it adds versions as they come.
-- In every app, with [Prepare playback in advance](reading-the-sources.md#preparing-playback-in-advance) on, Continue Watching and Next Up titles get versions listed when an app asks for these rows, and open with all of them. An addon failing, or silent 30 seconds, only leaves its versions out.
-- So do the first 3 titles of the other home rows, a library's latest and the rows added under **Settings › Web player › Home rows**, within each addon's bounds: opened before their addons answered, they list them as any other title.
+- [Prepare playback in advance](reading-the-sources.md#preparing-playback-in-advance) lists up to 10 Continue Watching or Next Up titles when the server is idle. Positions the user often plays get priority. An addon that fails or stays silent for 30 seconds leaves its versions out.
+- Polyfin can also list up to 3 titles from each other home row within each addon's limits. Opening a title before its addons answer works as usual.
 - Addon subtitles work alike: known ones at once, others on Play or reopening. Play waits for them 1 second at most after the versions; later ones come with the next play or track change.
 
 | Setting | Where | Default | What it does |

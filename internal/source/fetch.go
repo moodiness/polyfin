@@ -253,7 +253,10 @@ func (s *Source) work(c *conn) {
 			}
 			partial, have = target, c.skip
 		}
-		block := s.nextOf(c)
+		block, read := s.nextOf(c, target)
+		if !read {
+			continue
+		}
 		if block != partial {
 			have = 0
 		}
@@ -728,10 +731,32 @@ func (s *Source) dropped(c *conn) bool {
 	return false
 }
 
-func (s *Source) nextOf(c *conn) int64 {
+// nextOf checks where the response starts before reading through to
+// target. A host ignoring a range for a file's index can otherwise fill
+// the cache with the entire file. Drop only the preloads that would read
+// outside their piece and pick again, leaving readers and ordinary warms
+// free to read through as before.
+func (s *Source) nextOf(c *conn, target int64) (int64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return c.next
+	if c.next >= target {
+		return c.next, true
+	}
+	read := true
+	for _, warm := range s.warms {
+		if !warm.preload {
+			continue
+		}
+		for _, span := range warm.spans {
+			if c.next < span[0] && span[0] <= target && target < span[1] {
+				warm.spans, warm.err = nil, ErrPreloadUnsupported
+				s.signal()
+				read = false
+				break
+			}
+		}
+	}
+	return c.next, read
 }
 
 // disconnected records that connection c's request ended.

@@ -18,6 +18,12 @@ func SourcePolicy(s accounts.Settings) source.Policy {
 		Credit: time.Duration(s.SourceCacheCreditDays) * day}
 }
 
+// PreloadBudget returns how many bytes the next pass may read, zero
+// when even its first block would exceed the available space.
+func (s *Service) PreloadBudget(reserve int64) int64 {
+	return s.sources.PreloadBudget(reserve)
+}
+
 // What a preload reads of a file but for a whole one: its opening, the
 // first minutes of a 1080p episode, and its end, where many files keep
 // their index, which a play's analysis reads.

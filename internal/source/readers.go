@@ -294,6 +294,9 @@ type Span struct {
 // excluded, by span.
 type warmSpans struct {
 	spans [][2]int64
+	// A preload must stay in the spans it budgeted (see nextOf).
+	preload bool
+	err     error
 }
 
 // Warm reads spans of the source into the cache ahead of any reader, after
@@ -301,7 +304,11 @@ type warmSpans struct {
 // reads first. It returns once they are all cached, the source failed, or
 // ctx is done.
 func (s *Source) Warm(ctx context.Context, spans ...Span) error {
-	warm := &warmSpans{}
+	return s.warm(ctx, false, spans...)
+}
+
+func (s *Source) warm(ctx context.Context, preload bool, spans ...Span) error {
+	warm := &warmSpans{preload: preload}
 	for _, span := range spans {
 		if span.End > span.Off && span.Off >= 0 && span.Off < maxSize {
 			warm.spans = append(warm.spans, [2]int64{span.Off / blockSize, blocksThrough(span.End)})
@@ -323,8 +330,9 @@ func (s *Source) Warm(ctx context.Context, spans ...Span) error {
 			return err
 		}
 		if !s.warmMissing(warm) {
+			err := warm.err
 			s.mu.Unlock()
-			return nil
+			return err
 		}
 		s.kick()
 		progress := s.progressLocked()
