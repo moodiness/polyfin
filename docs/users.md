@@ -115,6 +115,7 @@ The file is one JSON object:
 | `preferences` | Metadata language, web player theme, audio region, interface size, the Next Up and On Now choices, reminder settings, the preferences Jellyfin apps saved (audio and subtitle languages, subtitle mode, home screen, display preferences), home rows turned off and track choices |
 | `watchState` | Each title with a watch state: played, play count, last played, resume position in seconds, favorite and rating |
 | `hiddenTitles` | The titles hidden, with when |
+| `contentRequests` | The user's [content requests](tracking-imports.md#content-requests), details, status, reply and dates |
 | `playlists` | The user's playlists, the Watchlist first, each with its titles in order |
 | `collections` | The collections the user imported from another server, each with its titles in order. Polyfin keeps no maker for the collections made on it, which are the server's |
 | `smartLists` | The user's own smart lists, with their catalogs and rules |

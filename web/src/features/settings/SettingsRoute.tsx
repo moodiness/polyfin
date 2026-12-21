@@ -247,23 +247,30 @@ function SearchResults({ query, settings }: { query: string; settings: Settings 
     `${t.nav.settings} › ${t.nav.settingsSections[sectionOf(id).key]}`
   const matches = [
     ...settingEntries
-      .map((entry) => ({ entry, label: entry.label(t), help: entry.help?.(t, range) ?? '' }))
-      .filter(({ entry, label, help }) =>
-        searchable(
-          [
-            label,
-            help,
-            ...(entry.keywords ?? []),
-            t.nav.settingsSections[sectionOf(entry.section).key],
-          ].join(' '),
-        ).includes(words),
+      .map((entry) => ({
+        entry,
+        label: entry.label(t),
+        help: entry.help?.(t, range) ?? '',
+        choice: entry.choices?.(t).find((name) => searchable(name).includes(words)),
+      }))
+      .filter(
+        ({ entry, label, help, choice }) =>
+          choice !== undefined ||
+          searchable(
+            [
+              label,
+              help,
+              ...(entry.keywords ?? []),
+              t.nav.settingsSections[sectionOf(entry.section).key],
+            ].join(' '),
+          ).includes(words),
       )
       .sort((a, b) => sectionOrder.get(a.entry.section)! - sectionOrder.get(b.entry.section)!)
-      .map(({ entry, label, help }) => ({
+      .map(({ entry, label, help, choice }) => ({
         key: `${entry.section}:${entry.anchor}`,
         title: <Marked text={label} words={words} />,
         trail: trail(entry.section),
-        excerpt: excerpt(help, words),
+        excerpt: choice ?? excerpt(help, words),
         value: settingValue(entry, settings, t, language),
         icon: sectionOf(entry.section).icon,
         to: settingsPath(entry.section, entry.anchor),

@@ -22,6 +22,8 @@ export type SettingEntry = {
   anchor: string
   label: (text: SettingsText) => string
   help?: (text: SettingsText, range: RangeOf) => string
+  /** Visible choices by which someone may look up the setting before choosing one. */
+  choices?: (text: SettingsText) => readonly string[]
   /** More words that find it: service names, technical terms. */
   keywords?: readonly string[]
   /** Server error codes about this setting, shown under it. */
@@ -406,6 +408,7 @@ export const settingEntries: readonly SettingEntry[] = [
     anchor: 'version-order',
     label: (t) => s(t).versionOrder.label,
     help: (t) => s(t).versionOrder.help,
+    choices: (t) => Object.values(s(t).versionOrder.criteria),
     keywords: [
       'language',
       'langue',

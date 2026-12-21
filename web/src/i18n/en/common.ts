@@ -37,6 +37,15 @@ const common = {
       `${name} moved to position ${position} of ${count}.`,
   },
   errors: {
+    invalid_request_title: 'Check the title, year and details.',
+    request_already_open: 'You already have an open request for this title.',
+    request_changed: 'This request has changed. Check its current status.',
+    request_limit: 'You can send up to 20 requests in 24 hours.',
+    family_joined: 'Leave your current group before joining another.',
+    family_unavailable: 'Check the code. The group may be full or have expired.',
+    family_member_unavailable:
+      'A participant can no longer access the server. Try again when everyone can sign in.',
+    family_changed: 'The group has changed. Refresh the suggestions.',
     generic: 'Something went wrong. Please try again.',
     network: 'The server could not be reached. Check that Polyfin is running.',
     internal:

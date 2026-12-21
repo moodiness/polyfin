@@ -265,6 +265,32 @@ The first time versions are found for a title that earlier checks found none for
 
 - Polyfin checks the Watchlist playlist for versions. Jellyfin has no watchlist and no such check. The rows reach other Jellyfin apps as libraries, through **Also a library in other apps**.
 
+## Content requests
+
+In the admin app, open **My account › My requests** and choose **Request a title**.
+
+1. Enter a movie or series title, even one missing from the catalog. **Choose from Still waiting** offers up to 20 titles from your own Watchlist.
+2. Add the year to distinguish releases. Use **Details** for missing episodes, an audio language, subtitles or a particular quality.
+3. Choose **Send request**. Only you and the administrators see your request and its reply.
+
+A request leaves your Watchlist and connected services unchanged. You can send up to 20 requests in 24 hours. Only one request per type, title and year can be open at a time for your account.
+
+Under **Open**, you can withdraw a pending or approved request. **Closed** keeps requests that became available, were declined or were withdrawn.
+
+### Reviewing requests
+
+Administrators open **Content › Requests** and choose **Review**. Add a reply if useful.
+
+| Action | What changes |
+|---|---|
+| **Approve** | Records your decision. The request stays open. |
+| **Mark available** | Closes the request. First check that the requester can play the title. |
+| **Decline** | Closes the request with your reply. |
+
+Under **Automatic approval**, turn on the [user groups](users.md#user-groups) whose new requests should start approved. By default every request waits for review. Existing requests keep their status.
+
+Approval neither downloads a file nor changes anyone's access. The administrator still makes the title available through the server's usual sources.
+
 ## Recommended on Trakt
 
 Trakt recommends movies and series to each of its users, from what they watched and rated. An administrator can add a **Recommended on Trakt** row to the web player's home page (see [Home rows](home-rows.md#home-rows)). Users who connected Trakt then see there what Trakt recommends to them, read with their connection.

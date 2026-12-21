@@ -3177,6 +3177,64 @@ export type OwnTaste = {
   taglines: boolean
 }
 
+export type ContentKind = 'movie' | 'series'
+export type RequestState = 'pending' | 'approved' | 'declined' | 'fulfilled' | 'cancelled'
+export type RequestedTitle = { title: string; kind: ContentKind; year: number; details: string }
+export type ContentRequest = RequestedTitle & {
+  id: string
+  requester?: string
+  status: RequestState
+  reply: string
+  createdAt: string
+  updatedAt: string
+}
+export type RequestDecision = {
+  id: string
+  from: RequestState
+  status: 'approved' | 'fulfilled' | 'declined'
+  reply: string
+}
+export type RequestGroup = { id: string; name: string; automatic: boolean }
+
+export const fetchRequests = (
+  admin: boolean,
+  closed: boolean,
+  page: number,
+  signal?: AbortSignal,
+) =>
+  request<{ items: ContentRequest[]; more: boolean }>(
+    'GET',
+    `${admin ? '/requests' : '/account/requests'}?page=${page}&closed=${closed}`,
+    undefined,
+    signal,
+  )
+export const requestContent = (title: RequestedTitle) =>
+  request<ContentRequest>('POST', '/account/requests', title)
+export const cancelRequest = (id: string) => request<void>('DELETE', `/account/requests/${seg(id)}`)
+export const reviewRequest = ({ id, ...decision }: RequestDecision) =>
+  request<void>('PATCH', `/requests/${seg(id)}`, decision)
+export const fetchRequestGroups = (signal?: AbortSignal) =>
+  request<{ groups: RequestGroup[] }>('GET', '/requests/groups', undefined, signal)
+export const saveRequestGroup = ({ id, automatic }: Pick<RequestGroup, 'id' | 'automatic'>) =>
+  request<void>('PUT', `/requests/groups/${seg(id)}`, { automatic })
+export const fetchWaitingTitles = (signal?: AbortSignal) =>
+  request<{ items: AccountTitle[] }>('GET', '/account/waiting', undefined, signal)
+
+export type FamilyRoom = { revision: string; code: string; members: number; expires: string }
+type FamilyState = { room: FamilyRoom | null }
+export const fetchFamily = (signal?: AbortSignal) =>
+  request<FamilyState>('GET', '/account/family', undefined, signal)
+export const joinFamily = (body: { code: string } | { create: true }) =>
+  request<FamilyState>('POST', '/account/family', body)
+export const leaveFamily = () => request<void>('DELETE', '/account/family')
+export const fetchFamilyPicks = (signal?: AbortSignal) =>
+  request<{ revision: string; items: AccountTitle[] }>(
+    'GET',
+    '/account/family/picks',
+    undefined,
+    signal,
+  )
+
 export const fetchOwnTaste = (signal?: AbortSignal) =>
   request<OwnTaste>('GET', '/account/taste', undefined, signal)
 
@@ -8054,6 +8112,11 @@ export const queryKeys = {
   ownHomeRows: ['account', 'home-rows'] as const,
   ownTrackChoices: ['account', 'track-choices'] as const,
   ownTaste: ['account', 'taste'] as const,
+  requests: ['content-requests'] as const,
+  requestGroups: ['request-groups'] as const,
+  waitingTitles: ['account', 'waiting'] as const,
+  family: ['account', 'family'] as const,
+  familyPicks: ['account', 'family-picks'] as const,
   homeRows: ['home-rows'] as const,
   homeRowChoices: ['home-rows', 'choices'] as const,
   /** Under homeRows: refreshed with the rows. */

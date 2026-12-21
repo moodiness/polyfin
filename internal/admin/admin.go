@@ -245,6 +245,8 @@ type Options struct {
 	// Taste keeps the users' taste profiles, which My account shows each
 	// their own; nil keeps none.
 	Taste *taste.Service
+	// Discovery reads only the listings visible to the account that asks.
+	Discovery Discovery
 	// Moonfin keeps what Moonfin's apps sync, which the administrator's
 	// defaults, each user's page and My account show; nil shows none.
 	Moonfin *moonfin.Store
@@ -341,7 +343,8 @@ type handler struct {
 	// actions spaces the server's actions: a restart, an update.
 	actions spacing
 	// steps are the sign-ins waiting for their second step.
-	steps pendingSteps
+	steps  pendingSteps
+	family familyRooms
 	// provider reaches the identity provider; providerFlows are the
 	// sign-ins under way there, by their state, and providerTickets the
 	// web client's sign-ins waiting to be traded (see providerStart).
@@ -521,6 +524,18 @@ func New(options Options) http.Handler {
 	mux.Handle("GET /admin/api/account/hidden", h.signedIn(h.ownHidden))
 	mux.Handle("GET /admin/api/account/home-rows", h.signedIn(h.ownHomeRows))
 	mux.Handle("PUT /admin/api/account/home-rows/{id}", h.signedIn(h.setOwnHomeRow))
+	mux.Handle("GET /admin/api/account/requests", h.signedIn(h.requests(false)))
+	mux.Handle("POST /admin/api/account/requests", h.signedIn(h.requestContent))
+	mux.Handle("DELETE /admin/api/account/requests/{id}", h.signedIn(h.cancelRequest))
+	mux.Handle("GET /admin/api/account/waiting", h.signedIn(h.waitingTitles))
+	mux.Handle("GET /admin/api/requests", h.administrator(h.requests(true)))
+	mux.Handle("PATCH /admin/api/requests/{id}", h.administrator(h.reviewRequest))
+	mux.Handle("GET /admin/api/requests/groups", h.administrator(h.requestGroups))
+	mux.Handle("PUT /admin/api/requests/groups/{id}", h.administrator(h.setRequestGroup))
+	mux.Handle("GET /admin/api/account/family", h.signedIn(h.familyStatus))
+	mux.Handle("POST /admin/api/account/family", h.signedIn(h.joinFamily))
+	mux.Handle("DELETE /admin/api/account/family", h.signedIn(h.leaveFamily))
+	mux.Handle("GET /admin/api/account/family/picks", h.signedIn(h.familyPicks))
 	mux.Handle("GET /admin/api/account/taste", h.signedIn(h.ownTaste))
 	mux.Handle("PUT /admin/api/account/taste", h.signedIn(h.setOwnTaste))
 	mux.Handle("DELETE /admin/api/account/hidden/{id}", h.signedIn(h.showOwnHidden))

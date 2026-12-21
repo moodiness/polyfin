@@ -281,6 +281,28 @@ Before the profile is confident, the section says the lists keep their usual ord
 - Jellyfin has no taste profile. Its suggestions are at random ([SuggestionsController.cs, lines 82 to 93](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/SuggestionsController.cs#L82-L93)), and its similar titles are ordered by their score alone ([SimilarItemsManager.cs, lines 245 to 249](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/Library/SimilarItems/SimilarItemsManager.cs#L245-L249)). Polyfin orders them by the user's taste once it knows it, and the row reaches other apps through **Also a library in other apps**.
 - jellyfin-web already shows "Ends at" on a title's page, which the tagline does not repeat.
 
+## What to watch together
+
+In the admin app, open **My account › What to watch together**. Each person joins from their own account.
+
+1. Choose **Create a group** and give the invitation code to the people watching with you.
+2. On the other accounts, enter the code and choose **Join**.
+3. Once at least two people have joined, choose **Show suggestions**. Select a title to open its details when the web player is available.
+
+The group holds up to six people. Anyone with an account and the code can join while there is room. Only the creator sees the code in Polyfin.
+
+Each person sees the number of participants and up to twelve shared suggestions. Names, taste profiles, scores and individual watch histories stay private.
+
+- Polyfin considers up to 48 titles per shared library and 480 per person, using catalog pages it already has.
+- A movie or series must appear for everyone. Each person's parental controls, blocked genres, hidden libraries, hidden titles and played marks apply.
+- A [vetoed genre](#vetoed-genres) leaves a title out even if only one person vetoed it.
+- Polyfin gives equal weight to the average and the lowest score among confident profiles. With no confident profile, the combined catalog order decides.
+- If suggestions are empty, open a shared library, then refresh. Polyfin never fills the list with titles visible to just one member.
+
+**Leave** takes your preferences out of the group. The creator can choose **End for everyone**. A group lasts two hours at most and ends if the server restarts.
+
+These groups are separate from [user groups](users.md#user-groups), which administrators use to manage account settings.
+
 ## Row schedules
 
 A row's **Schedule** tells when it shows, in the server's time zone, as users' [allowed hours](user-limits.md#allowed-hours) do.

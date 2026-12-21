@@ -220,6 +220,10 @@ export const router = createBrowserRouter(
                               lazy: page(() => import('@/features/livetv/ChannelGroups')),
                             },
                             {
+                              path: 'requests',
+                              lazy: page(() => import('@/features/requests/RequestsRoute')),
+                            },
+                            {
                               path: 'versions',
                               lazy: page(() => import('@/features/versions/VersionsRoute')),
                             },
