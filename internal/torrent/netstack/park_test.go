@@ -10,6 +10,7 @@ import (
 // implementation once compared the replacement instead of the old value,
 // so workers could spin even when the tunnel had no packets to deliver.
 func TestWorkerParkingCompareAndSwap(t *testing.T) {
+	t.Parallel()
 	const preparing, waiting = uintptr(1), uintptr(2)
 	state := preparing
 	if !gsync.RaceUncheckedAtomicCompareAndSwapUintptr(&state, preparing, waiting) || state != waiting {
