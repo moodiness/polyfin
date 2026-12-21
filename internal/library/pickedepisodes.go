@@ -164,9 +164,13 @@ func (s *Service) listedItems(ctx context.Context, l *outlinedEpisodes, places [
 // series' seasons, of its episodes as aired, the hidden specials
 // included, and of the seasons of its order. With keep set, those of
 // the episodes it keeps only.
-func (l *outlinedEpisodes) records(keep func(accounts.ID) bool) []record {
+func (l *outlinedEpisodes) records(keep map[accounts.ID]bool) []record {
 	numbers := seasonNumbers(l.meta)
-	records := make([]record, 0, len(numbers)+len(l.aired))
+	count := len(l.aired)
+	if keep != nil {
+		count = min(count, len(keep))
+	}
+	records := make([]record, 0, len(numbers)+count)
 	for _, number := range numbers {
 		records = append(records, record{ID: itemID(seasonKey(l.meta.ID, number)), Key: seasonKey(l.meta.ID, number), Kind: KindSeason,
 			Addon: &l.recorded.addon, Parent: &l.series.ID, SeriesID: l.meta.ID, Season: number, Poster: l.posters[number],
@@ -175,7 +179,9 @@ func (l *outlinedEpisodes) records(keep func(accounts.ID) bool) []record {
 	// The record of an episode keeps the description's video of the same
 	// identifier, the last one of it as orderedEpisodes reads them.
 	var videos map[string]int
-	if keep == nil {
+	// A few selections need no index. A large selection, like a whole
+	// series picked by Upcoming, must not scan the list for every video.
+	if keep == nil || count > 16 {
 		videos = make(map[string]int, len(l.meta.Videos))
 		for i, video := range l.meta.Videos {
 			videos[video.ID] = i
@@ -196,11 +202,18 @@ func (l *outlinedEpisodes) records(keep func(accounts.ID) bool) []record {
 		return stremio.Video{}
 	}
 	for place := range l.aired {
-		shown := l.video(place)
-		id := itemID(episodeKey(shown.ID))
-		if keep != nil && !keep(id) {
+		// In aired order, the outlines already hold every episode's ID.
+		// An alternate order can move or omit episodes, including specials.
+		var id accounts.ID
+		if l.layout == nil {
+			id = l.outlines[place].ID
+		} else {
+			id = itemID(episodeKey(l.video(place).ID))
+		}
+		if keep != nil && !keep[id] {
 			continue
 		}
+		shown := l.video(place)
 		video := described(shown.ID)
 		season := itemID(seasonKey(l.shown.ID, int(shown.Season)))
 		records = append(records, record{ID: id, Key: episodeKey(video.ID), Kind: KindEpisode, Addon: &l.recorded.addon, Parent: &season,
@@ -294,7 +307,7 @@ func (s *Service) recordPicked(ctx context.Context, series []accounts.ID, found 
 		for _, id := range ids {
 			keep[id] = true
 		}
-		records = append(records, l.records(func(id accounts.ID) bool { return keep[id] })...)
+		records = append(records, l.records(keep)...)
 		if len(keep) < len(l.outlines) {
 			later[id] = l
 		}

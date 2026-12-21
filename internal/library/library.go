@@ -3832,18 +3832,20 @@ func listEpisodes(series Item, shown, meta stremio.Meta, recorded seriesRecords,
 // among the titles Polyfin keeps (see search), for titles of the given
 // kinds, then among the titles administrators renamed.
 func (s *Service) Search(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int) ([]Item, error) {
-	return s.searchFor(ctx, user, term, kinds, limit, false)
+	return s.searchFor(ctx, user, term, kinds, limit, searchOptions{})
 }
 
-// searchFor is Search; within keeps the kept titles holding a long word
-// of the term within one of their words, which the share search finds
-// (see storedTitles).
-func (s *Service) searchFor(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int, within bool) ([]Item, error) {
+type searchOptions struct {
+	within bool // find long words within a word of a kept title
+	copies bool // keep separately playable IDs for the availability catalog
+}
+
+func (s *Service) searchFor(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int, options searchOptions) ([]Item, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.search(ctx, v, term, kinds, limit, within)
+	items, err := s.search(ctx, v, term, kinds, limit, options)
 	if err != nil {
 		return nil, err
 	}
@@ -3897,15 +3899,15 @@ const peopleGrace = 300 * time.Millisecond
 // Polyfin keeps (see storedTitles). What both found is listed once a
 // title (see oneEach), ranked by how its name matches the term (see
 // searchrank.go), the addons' titles before the kept ones of the same
-// match, and limit at most are kept; within is passed on to storedTitles.
-func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind, limit int, within bool) ([]Item, error) {
+// match, and limit at most are kept.
+func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind, limit int, options searchOptions) ([]Item, error) {
 	limit = min(limit, searchLimit)
 	var stored []record
 	var storedErr error
 	storing := make(chan struct{})
 	go func() {
 		defer close(storing)
-		stored, storedErr = s.storedTitles(ctx, v, term, kinds, limit, within)
+		stored, storedErr = s.storedTitles(ctx, v, term, kinds, limit, options.within)
 	}()
 	// The catalogs of folders are those of videos (see titleKind).
 	catalogKinds := kinds
@@ -3961,7 +3963,7 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 			continue
 		}
 		items, matches, places = append(items, found[i]), append(matches, t.match(r.Meta.Name)), append(places, sourced[i])
-		owned = append(owned, owns[i])
+		owned = append(owned, owns[i] || options.copies)
 		if translators[i] {
 			// What a translator found is described in its language: it
 			// stands for the title only until another addon lists it, and
@@ -3978,7 +3980,7 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 	// kept titles come last in the order of sources.
 	for _, item := range s.titleItems(ctx, v, stored, kinds) {
 		items, matches, places = append(items, item), append(matches, t.match(item.Name, item.OriginalTitle)), append(places, len(v.addons))
-		owned = append(owned, false)
+		owned = append(owned, options.copies)
 	}
 	items, matches = oneEach(items, matches, places, owned)
 	s.translate(ctx, v, items)

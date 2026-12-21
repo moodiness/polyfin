@@ -2,6 +2,35 @@ import type en from '../en/account'
 
 const account: typeof en = {
   account: {
+    catalog: {
+      title: 'Disponibilidade no catálogo',
+      help: 'Confira os arquivos e complementos disponíveis para seu perfil. Para séries, o Polyfin verifica até três episódios lançados. Abra uma temporada para ver os demais.',
+      source: 'Pesquisar ou escolher uma biblioteca',
+      browse: 'Explorar biblioteca',
+      back: 'Voltar aos resultados',
+      specials: 'Especiais',
+      only: 'Mostrar apenas títulos disponíveis nesta página',
+      noneAvailable:
+        'Nenhum título com disponibilidade confirmada nesta página. Desative o filtro para ver todos os resultados.',
+      empty: 'Nenhum título encontrado nesta página.',
+      alternative: 'Outra entrada do catálogo',
+      page: 'Página',
+      evidence:
+        'Uma versão listada pode falhar na reprodução. A análise confirma que o servidor leu o arquivo. Com o histórico ativado, a reprodução recente considera apenas o progresso do seu perfil.',
+      available: 'Disponível',
+      unknown: 'A verificar',
+      missing: 'Nenhuma versão compatível',
+      upcoming: 'Em breve',
+      numbering: 'Ano ou numeração divergente. Confira o título antes de reproduzir.',
+      versions: 'Versões',
+      local: 'Arquivo local',
+      remote: 'Transmissão',
+      listed: 'Listada',
+      analyzed: 'Analisada',
+      played: 'Reproduzida recentemente',
+      checked: 'Última verificação',
+      episodes: 'Ver episódios',
+    },
     requests: {
       search: 'Pesquisar no catálogo',
       searchHelp:

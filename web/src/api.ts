@@ -3178,6 +3178,37 @@ export type OwnTaste = {
 }
 
 export type ContentKind = 'movie' | 'series'
+export type CatalogTitle = {
+  id: string
+  name: string
+  kind: 'movie' | 'series' | 'episode'
+  year?: number
+  season: number
+  episode?: number
+  state: 'available' | 'unknown' | 'missing' | 'upcoming'
+  checkedAt?: string
+  numbering?: boolean
+  versions?: {
+    count: number
+    height: number
+    hdr: boolean
+    local: boolean
+    evidence: 'listed' | 'analyzed' | 'played'
+  }[]
+  alternatives?: CatalogTitle[]
+}
+
+export type CatalogPage = {
+  libraries?: { id: string; name: string }[]
+  seasons?: number[]
+  season: number
+  items: CatalogTitle[]
+  more: boolean
+}
+
+export const fetchAccountCatalog = (params: string, signal?: AbortSignal) =>
+  request<CatalogPage>('GET', '/account/catalog' + (params ? '?' + params : ''), undefined, signal)
+
 export type RequestState = 'pending' | 'approved' | 'declined' | 'fulfilled' | 'cancelled'
 export type RequestMatch = {
   itemId: string
@@ -8147,6 +8178,7 @@ export const queryKeys = {
   requests: ['content-requests'] as const,
   requestGroups: ['request-groups'] as const,
   waitingTitles: ['account', 'waiting'] as const,
+  accountCatalog: ['account', 'catalog'] as const,
   requestTitles: ['account', 'request-titles'] as const,
   requestLanguages: ['account', 'request-languages'] as const,
   family: ['account', 'family'] as const,

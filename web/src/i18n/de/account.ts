@@ -2,6 +2,35 @@ import type en from '../en/account'
 
 const account: typeof en = {
   account: {
+    catalog: {
+      title: 'Verfügbarkeit im Katalog',
+      help: 'Prüfe die Dateien und Add-ons für dein Profil. Bei Serien prüft Polyfin bis zu drei veröffentlichte Folgen. Öffne eine Staffel, um die anderen Folgen zu sehen.',
+      source: 'Suchen oder Bibliothek wählen',
+      browse: 'Bibliothek ansehen',
+      back: 'Zurück zu den Ergebnissen',
+      specials: 'Extras',
+      only: 'Auf dieser Seite nur verfügbare Titel anzeigen',
+      noneAvailable:
+        'Auf dieser Seite ist keine Verfügbarkeit bestätigt. Deaktiviere den Filter, um alle Ergebnisse zu sehen.',
+      empty: 'Keine Titel auf dieser Seite gefunden.',
+      alternative: 'Weiterer Katalogeintrag',
+      page: 'Seite',
+      evidence:
+        'Ein Eintrag garantiert keine Wiedergabe. Bei einer Analyse hat der Server die Datei gelesen. Bei aktivem Wiedergabeverlauf zählt nur der gemeldete Fortschritt deines Profils.',
+      available: 'Verfügbar',
+      unknown: 'Ungeprüft',
+      missing: 'Keine passende Version',
+      upcoming: 'Noch nicht erschienen',
+      numbering: 'Jahr oder Folgennummern widersprechen sich. Prüfe den Titel vor der Wiedergabe.',
+      versions: 'Versionen',
+      local: 'Lokale Datei',
+      remote: 'Stream',
+      listed: 'Gelistet',
+      analyzed: 'Analysiert',
+      played: 'Kürzlich abgespielt',
+      checked: 'Zuletzt geprüft',
+      episodes: 'Folgen anzeigen',
+    },
     requests: {
       search: 'Katalog durchsuchen',
       searchHelp:

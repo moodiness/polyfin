@@ -91,6 +91,10 @@ func (h *Handler) followPlayback(user accounts.User, device accounts.Device, eve
 		var received func(accounts.ID) float64
 		if h.Playback != nil && !state.Paused && report == plays.ReportProgress {
 			received = h.Playback.ReceivedRate
+			if positionKnown && !state.Failed && playing.Item == item.ID &&
+				playing.PlaySessionID == state.PlaySessionID && state.Position > playing.Reported {
+				report = plays.ReportAdvancing
+			}
 		}
 		h.History.ReportAttempt(state.PlaySessionID, user.ID, device.ID, item.ID, report, switched, received)
 	}

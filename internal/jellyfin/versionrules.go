@@ -497,14 +497,21 @@ func factsFromAnalyses(version library.Version, known []media.Analysis) versionF
 // knownAnalyses are what describes a version's file without reading it,
 // best first: its analysis, then RemuxDB's description; each when there.
 func (h *Handler) knownAnalyses(ctx context.Context, version library.Version) []media.Analysis {
+	known, _ := h.versionEvidence(ctx, version)
+	return known
+}
+
+// Only an analysis by this server is evidence that it read the file.
+func (h *Handler) versionEvidence(ctx context.Context, version library.Version) ([]media.Analysis, bool) {
 	var known []media.Analysis
-	if analysis, ok := h.Playback.Analyzed(ctx, version.ID); ok {
+	analysis, analyzed := h.Playback.Analyzed(ctx, version.ID)
+	if analyzed {
 		known = append(known, analysis)
 	}
 	if described, ok := h.RemuxDB.Described(version); ok {
 		known = append(known, described)
 	}
-	return known
+	return known, analyzed
 }
 
 // audioLanguages are the languages of an analysis's audio tracks, by ISO

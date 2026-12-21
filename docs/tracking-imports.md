@@ -1,6 +1,6 @@
 # Tracking imports and the Watchlist
 
-This page is for users who connected a tracking service (see [Tracking services](tracking.md)). It covers importing your watch history and watchlist from those services, the Watchlist playlist, the Now available and Still waiting rows, and Trakt's recommendations.
+This page covers imports from [tracking services](tracking.md), the Watchlist playlist, the Now available and Still waiting rows, and Trakt's recommendations. You can also [check your catalog](#catalog-availability) and [request a title](#content-requests) without connecting a tracking service.
 
 ## Importing your watch history
 
@@ -264,6 +264,20 @@ The first time versions are found for a title that earlier checks found none for
 **Compared with Jellyfin**
 
 - Polyfin checks the Watchlist playlist for versions. Jellyfin has no watchlist and no such check. The rows reach other Jellyfin apps as libraries, through **Also a library in other apps**.
+
+## Catalog availability
+
+Open **My account › Catalog availability**. Search by title or choose a library and select **Browse library**. The check uses your files, addons, parental controls, hidden titles, version filters and quality group. Opening the account page alone does not start a check.
+
+**Show only available titles on this page** keeps matches for your profile. The filter applies to the current page of up to eight titles or twelve episodes. You can still go to the next page when the filter leaves this one empty. Copies with matching provider IDs appear together on the page. Each keeps its own link, versions and episode order.
+
+For a series, Polyfin checks up to three released regular episodes and shows the first match. Choose **View episodes** to check a season, including specials. **Unverified** can mean there are more episodes to check, a source did not answer or numbering conflicts. A file labeled for another movie or episode cannot confirm a match. **Refresh** checks again using the server's usual cache and addon wait times. The date shows when Polyfin last checked the entry.
+
+Expand **Versions** to see counts by source, format and the strongest evidence for each version.
+
+- **Listed** means a source offers the version. The check does not open the stream.
+- **Analyzed** means this server has already read the file and identified its tracks.
+- **Played recently** means your device reported progress for that version in a session without a known failure or switch. This uses only your profile's entries in the server's temporary playback history, when enabled. The history holds up to 512 attempts for up to 24 hours and clears on restart.
 
 ## Content requests
 

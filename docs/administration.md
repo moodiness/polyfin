@@ -73,6 +73,8 @@ The admin app is in English, French, German, Spanish, Italian and Brazilian Port
 | | **Home rows** | Your rows of the web player's home (see [Home rows](home-rows.md#rows-each-user-turns-off)) |
 | | **Pre-rolls** | **Play pre-rolls**, while the server lets users turn them off (see [Turning pre-rolls off](pre-rolls.md#turning-pre-rolls-off)) |
 | | **Taste profile** | What your recommendations follow (see [Taste profile](home-rows.md#the-taste-profile)) |
+| | **Catalog availability** | Check versions and episodes in your libraries and search results (see [Catalog availability](tracking-imports.md#catalog-availability)) |
+| | **My requests** | Request a title or track a missing version (see [Content requests](tracking-imports.md#content-requests)) |
 | | **Shared links** | The share links you made, while you may share or have links (see [Share links](invite-and-share-links.md#share-links)) |
 | | **Reminders** | The programmes and series you asked to be reminded of from the web player, with **Delete**, shown with the **Live TV** permission (see [Programme reminders](live-tv.md#programme-reminders)) |
 | **Languages and sound** | **Languages** | **Metadata language**: the language of titles' names and overviews in your apps (see [Metadata language](watch-state.md#metadata-language)). **Audio region**: the region of the audio you prefer (see [Audio region](watch-state.md#audio-region)). |

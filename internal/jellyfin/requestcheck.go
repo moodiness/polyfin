@@ -71,7 +71,12 @@ func (h *Handler) findRequest(ctx context.Context, user accounts.User, m account
 		}
 		for _, e := range list {
 			if e.ParentIndexNumber == m.Season && e.IndexNumber >= m.First && e.IndexNumber <= m.Last && e.Available && !hidden.Hides(e) {
-				episodes[e.IndexNumber] = e.ID
+				if other, ok := episodes[e.IndexNumber]; ok && other != e.ID {
+					// Conflicting catalog entries cannot confirm a request.
+					episodes[e.IndexNumber] = accounts.ID{}
+				} else {
+					episodes[e.IndexNumber] = e.ID
+				}
 			}
 		}
 	} else if item.PremiereDate == nil || !item.PremiereDate.After(h.now()) {
@@ -81,10 +86,10 @@ func (h *Handler) findRequest(ctx context.Context, user accounts.User, m account
 	for number := m.First; number <= m.Last; number++ {
 		found := watchlist.Missing
 		if target, ok := episodes[number]; ok {
-			if work.Err() != nil {
+			if work.Err() != nil || target == (accounts.ID{}) {
 				found = watchlist.Unknown
 			} else {
-				found, err = h.findVersions(work, user, target, &match)
+				found, err = h.findVersions(work, user, target, &match, nil)
 				if err != nil {
 					found = watchlist.Unknown
 				}

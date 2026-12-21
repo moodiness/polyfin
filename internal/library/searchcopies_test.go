@@ -9,6 +9,39 @@ import (
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
+func TestCatalogGroupsKeepConflictingCopiesApart(t *testing.T) {
+	t.Parallel()
+	movie := func(id byte, year int, imdb, tmdb string) Item {
+		return Item{ID: accounts.ID{id}, Kind: KindMovie, Name: "Light", ProductionYear: year, ProviderIDs: map[string]string{"Imdb": imdb, "Tmdb": tmdb}}
+	}
+	items := []Item{
+		movie(1, 1999, "tt1", "2"), movie(2, 0, "tt1", ""),
+		movie(3, 2020, "tt1", "2"), movie(4, 2020, "tt1", "2"),
+		movie(5, 1999, "tt1", "3"), movie(6, 1999, "", ""),
+		movie(7, 1999, "tt1", "2"), movie(8, 1999, "", "2"),
+	}
+	items[6].Kind = KindSeries
+	if got := CatalogGroups(items); !slices.Equal(got, []int{0, 0, 2, 2, 4, 5, 6, 0}) {
+		t.Fatalf("group slots %v", got)
+	}
+	places := []int{1, 0, 2, 3, 4, 5, 6, 7}
+	owned := make([]bool, len(items))
+	check := func(want ...byte) {
+		t.Helper()
+		got, _ := oneEach(items, make([]match, len(items)), places, owned)
+		var ids []byte
+		for _, i := range got {
+			ids = append(ids, i.ID[0])
+		}
+		if !slices.Equal(ids, want) {
+			t.Fatalf("copies %v, want %v", ids, want)
+		}
+	}
+	check(2, 3, 5, 6, 7)
+	owned[7] = true
+	check(2, 3, 5, 6, 7, 8)
+}
+
 // A search lists a movie two sources found once when its copies share an
 // identifier, as the source first in the order found it: a copy of an
 // addon's search, before the titles Polyfin keeps. It ranks as the best

@@ -53,6 +53,7 @@ import { OwnSoundOptions } from './Sound'
 import ResetPreferences from './ResetPreferences'
 import TasteProfile from './TasteProfile'
 import Family from './Family'
+import Catalog from './Catalog'
 import { MyRequests } from '../requests/Requests'
 import { HiddenList, HomeRowList, NextUpList, ResumeList } from './WatchingLists'
 import { OwnOnNow, useOwnOnNow } from './OnNow'
@@ -78,6 +79,7 @@ type SectionId =
   | 'live-tv'
   | 'taste'
   | 'family'
+  | 'catalog'
   | 'requests'
   | 'shared-links'
   | 'iptv-apps'
@@ -114,6 +116,7 @@ const sectionGroups: readonly { id: GroupId; sections: readonly SectionId[] }[] 
       'live-tv',
       'taste',
       'family',
+      'catalog',
       'requests',
       'shared-links',
       'iptv-apps',
@@ -266,6 +269,7 @@ export default function AccountRoute() {
     'pre-rolls': prerollsShown,
     taste: true,
     family: true,
+    catalog: true,
     requests: true,
     'shared-links': sharing,
     'iptv-apps': iptvShown,
@@ -298,6 +302,7 @@ export default function AccountRoute() {
     'pre-rolls': text.sections.prerolls,
     taste: text.sections.taste,
     family: text.family.title,
+    catalog: text.catalog.title,
     requests: text.requests.title,
     'shared-links': text.sections.sharedLinks,
     'iptv-apps': text.sections.iptvLinks,
@@ -408,6 +413,9 @@ export default function AccountRoute() {
       </AccountSection>
       <AccountSection id="family" title={labels.family} help={text.family.help}>
         <Family />
+      </AccountSection>
+      <AccountSection id="catalog" title={labels.catalog} help={text.catalog.help}>
+        <Catalog key={user.id} userId={user.id} />
       </AccountSection>
       <AccountSection id="requests" title={labels.requests} help={text.requests.help}>
         <MyRequests />

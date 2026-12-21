@@ -1657,6 +1657,7 @@
       "utp": "uTP"
     },
     "tracking-imports": {
+      "catalog-availability": "Catalog availability",
       "how-the-history-merges-with-polyfin-s": "How the history merges with Polyfin's",
       "how-the-history-merges-with-polyfins": "How the history merges with Polyfin's",
       "importing-your-watch-history": "Importing your watch history",

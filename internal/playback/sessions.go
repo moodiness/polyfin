@@ -41,8 +41,8 @@ type NowPlaying struct {
 	// PausedAt is when the current pause began, zero while playing.
 	PausedAt time.Time
 	// Progressed reports whether a progress report of the playback gave
-	// its position, and Reported is the last such position: a stop that
-	// gives none was at it.
+	// its position. Reported holds the start position until then, and
+	// the last reported position afterwards, without elapsed time.
 	Progressed bool
 	Reported   time.Duration
 	// elapsed is time spent playing between reports since the last
@@ -74,7 +74,7 @@ func (s *Sessions) Start(device, user accounts.ID, state PlayState) {
 
 func (s *Sessions) started(user accounts.ID, state PlayState) *NowPlaying {
 	now := s.now()
-	playing := &NowPlaying{PlayState: withDefaults(state, PlayState{}), User: user, Started: now, CheckedIn: now}
+	playing := &NowPlaying{PlayState: withDefaults(state, PlayState{}), User: user, Started: now, CheckedIn: now, Reported: state.Position}
 	if state.Paused {
 		playing.PausedAt = now
 	}

@@ -1,6 +1,34 @@
 /** My account: password, devices and tracking services. */
 const account = {
   account: {
+    catalog: {
+      title: 'Catalog availability',
+      help: 'Check the files and addons available to your profile. For a series, Polyfin checks up to three released episodes. Open a season to see the rest.',
+      source: 'Search or choose a library',
+      browse: 'Browse library',
+      back: 'Back to results',
+      specials: 'Specials',
+      only: 'Show only available titles on this page',
+      noneAvailable: 'No confirmed matches on this page. Clear the filter to see all results.',
+      empty: 'No titles found on this page.',
+      alternative: 'Another catalog entry',
+      page: 'Page',
+      evidence:
+        'A listing alone does not guarantee playback. Analysis means the server read the file. Recent playback uses only your profile’s progress reports when playback history is on.',
+      available: 'Available',
+      unknown: 'Unverified',
+      missing: 'No matching version',
+      upcoming: 'Not yet released',
+      numbering: 'Conflicting year or episode numbers. Check the title before playing.',
+      versions: 'Versions',
+      local: 'Local file',
+      remote: 'Stream',
+      listed: 'Listed',
+      analyzed: 'Analyzed',
+      played: 'Played recently',
+      checked: 'Last checked',
+      episodes: 'View episodes',
+    },
     requests: {
       search: 'Search catalog',
       searchHelp:
