@@ -77,6 +77,12 @@ func (h *Handler) meteredStream(next http.HandlerFunc) http.HandlerFunc {
 func (h *Handler) metered(delivery string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		counted := &meteredWriter{ResponseWriter: w, h: h, r: r, delivery: delivery}
+		if h.History != nil && r.Method == http.MethodGet && r.PathValue("itemId") != "" {
+			file := r.PathValue("file")
+			if _, extension, _ := strings.Cut(file, "."); file != "" && !strings.EqualFold(extension, "m3u8") {
+				counted.requested = time.Now()
+			}
+		}
 		defer counted.release()
 		next(counted, r)
 	}
@@ -103,8 +109,12 @@ type meteredWriter struct {
 	// key, when set, is whose playback the answer serves (see meterKey).
 	key     string
 	started bool
-	meter   *bandwidth.Meter
-	sent    prometheus.Counter
+	// requested is cleared after the first actual media write. A redirect,
+	// playlist, HEAD or error is not evidence that media bytes were sent.
+	requested   time.Time
+	mediaDevice accounts.ID
+	meter       *bandwidth.Meter
+	sent        prometheus.Counter
 	// place, when set, is the place the answer holds among its user's
 	// playbacks at once, given back as it ends (see admitPlay); answered
 	// tells that it went out, as a success or a redirection to the source.
@@ -127,6 +137,11 @@ func (w *meteredWriter) Write(p []byte) (int, error) {
 	}
 	w.start(http.StatusOK)
 	n, err := w.ResponseWriter.Write(p)
+	if n > 0 && !w.requested.IsZero() {
+		item, _ := accounts.ParseID(w.r.PathValue("itemId"))
+		w.h.History.MediaStarted(query(w.r, "playSessionId"), w.mediaDevice, item, w.requested)
+		w.requested = time.Time{}
+	}
 	if w.meter != nil {
 		w.meter.Add(n)
 	}
@@ -154,6 +169,9 @@ func (w *meteredWriter) start(status int) {
 	w.started = true
 	success := status >= 200 && status < 300
 	redirected := status >= 300 && status < 400 && w.Header().Get("Location") != ""
+	if !success {
+		w.requested = time.Time{}
+	}
 	if !success && !redirected {
 		return
 	}
@@ -162,6 +180,9 @@ func (w *meteredWriter) start(status int) {
 		key := w.key
 		if key == "" {
 			key = w.h.meterKey(w.r)
+			if !w.requested.IsZero() {
+				w.mediaDevice, _ = accounts.ParseID(key)
+			}
 		}
 		if key != "" {
 			// A redirection's own few bytes are not the playback's.

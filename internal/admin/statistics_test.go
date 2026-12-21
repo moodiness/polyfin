@@ -52,13 +52,31 @@ func TestMembersReadOnlyTheirOwnPlaybacks(t *testing.T) {
 	if !strings.Contains(csv, "Movie of member") || strings.Contains(csv, "Movie of admin") {
 		t.Errorf("the member's CSV:\n%s\nwant their movie alone", csv)
 	}
-	for _, path := range []string{"/statistics", "/history", "/history/export"} {
+	for _, path := range []string{"/statistics", "/statistics/attempts", "/history", "/history/export"} {
 		if status, _, _ := member.call(http.MethodGet, path, nil); status != http.StatusForbidden {
 			t.Errorf("a member reading %s: %d, want 403", path, status)
 		}
 	}
 
 	_, all, _ := administrator.call(http.MethodGet, "/statistics?period=7d", nil)
+	history.RecordAttempt(plays.Attempt{Started: start, User: ids["member"], Name: "Failed movie", Failure: plays.FailedNoStream}, "")
+	history.RecordAttempt(plays.Attempt{Started: start, User: ids["admin"], Name: "Playing movie", FirstByte: start.Add(15 * time.Millisecond), Analysis: time.Microsecond}, "private-grant")
+	history.RecordAttempt(plays.Attempt{Started: start, User: accounts.ID{1}, Name: "Deleted user"}, "")
+	status, diagnostics, _ := administrator.call(http.MethodGet, "/statistics/attempts", nil)
+	rows, _ := diagnostics["items"].([]any)
+	if status != 200 || len(rows) != 2 || rows[0].(map[string]any)["firstByteMs"] != float64(15) || rows[1].(map[string]any)["firstByteMs"] != nil {
+		t.Fatalf("diagnostic measurements: %d %+v", status, diagnostics)
+	}
+	if rows[0].(map[string]any)["analysisMs"] != float64(0) || rows[1].(map[string]any)["analysisMs"] != nil {
+		t.Fatal("an analysis under one millisecond must be distinct from a missing one")
+	}
+	_, filtered, _ := administrator.call(http.MethodGet, "/statistics/attempts?user="+ids["member"].String(), nil)
+	if filteredRows := filtered["items"].([]any); len(filteredRows) != 1 || filteredRows[0].(map[string]any)["failure"] != plays.FailedNoStream {
+		t.Fatalf("member's diagnostic: %+v", filtered)
+	}
+	if status, _, _ := administrator.call(http.MethodGet, "/statistics/attempts?user=invalid", nil); status != http.StatusBadRequest {
+		t.Errorf("invalid user: %d", status)
+	}
 	if all["played"] != float64(3*3600) || len(all["users"].([]any)) != 2 {
 		t.Errorf("everyone's statistics: %v by %v, want 10800 by both", all["played"], all["users"])
 	}

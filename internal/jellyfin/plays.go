@@ -18,7 +18,8 @@ import (
 // jellyfin-web tells as media that cannot be played at this time), and
 // tells PlayFailed of it for reason. item is the title opened, empty when
 // it is not known.
-func (h *Handler) refusePlay(w http.ResponseWriter, r *http.Request, user accounts.User, item library.Item, code, reason string) {
+func (h *Handler) refusePlay(w http.ResponseWriter, r *http.Request, user accounts.User, item library.Item, trace *playTrace, code, reason string) {
+	trace.Failure = reason
 	writeJSON(w, http.StatusOK, noCompatibleStream{MediaSources: []MediaSourceInfo{}, ErrorCode: code})
 	h.playFailed(r, user, callerFrom(r.Context()).Device, item, reason)
 }
@@ -27,7 +28,7 @@ func (h *Handler) refusePlay(w http.ResponseWriter, r *http.Request, user accoun
 // on the app of the device whose identifier deviceID is, as the stream's
 // address carries it: stream requests carry no other credentials.
 func (h *Handler) streamFailed(r *http.Request, user accounts.User, item library.Item, deviceID string) {
-	if h.PlayFailed == nil {
+	if h.PlayFailed == nil && h.History == nil {
 		return
 	}
 	device := callerFrom(r.Context()).Device
@@ -40,6 +41,9 @@ func (h *Handler) streamFailed(r *http.Request, user accounts.User, item library
 				}
 			}
 		}
+	}
+	if h.History != nil && r.Context().Err() == nil {
+		h.History.ReportAttempt(query(r, "playSessionId"), user.ID, device.ID, item.ID, plays.ReportFailure, false)
 	}
 	h.playFailed(r, user, device, item, plays.FailedStream)
 }
@@ -74,6 +78,17 @@ func (h *Handler) followPlayback(user accounts.User, device accounts.Device, eve
 	if playing.Item == state.Item || state.Item == (accounts.ID{}) {
 		state.PlayMethod = cmp.Or(state.PlayMethod, playing.PlayMethod)
 		state.PlaySessionID = cmp.Or(state.PlaySessionID, playing.PlaySessionID)
+	}
+	if h.History != nil {
+		switched := false
+		if h.Playback != nil && state.PlaySessionID != "" {
+			_, switched = h.Playback.SwitchedTo(state.PlaySessionID)
+		}
+		report := playsReports[event]
+		if event == playbackStopped && state.Failed {
+			report = plays.ReportFailedStop
+		}
+		h.History.ReportAttempt(state.PlaySessionID, user.ID, device.ID, item.ID, report, switched)
 	}
 	method, converted := h.playMethod(state)
 	h.Plays.Report(plays.Report{

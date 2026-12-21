@@ -29,6 +29,7 @@ const maxText = 512
 // History keeps the videos played, while the settings keep a playback
 // history (see accounts.Settings.PlaybackHistory).
 type History struct {
+	attempts attempts
 	db       *pgxpool.Pool
 	settings func() accounts.Settings
 	logger   *slog.Logger
@@ -97,7 +98,9 @@ func clip(s string) string {
 // than the settings keep, and the days of bytes received as old (see
 // ReceivedDays), and reports how many playbacks.
 func (h *History) Sweep(ctx context.Context) (int64, error) {
-	oldest := h.now().AddDate(0, 0, -h.settings().PlaybackHistoryDays)
+	now := h.now()
+	h.attempts.sweep(now)
+	oldest := now.AddDate(0, 0, -h.settings().PlaybackHistoryDays)
 	tag, err := h.db.Exec(ctx, "DELETE FROM playback_history WHERE started_at < $1", oldest)
 	if err != nil {
 		return 0, err

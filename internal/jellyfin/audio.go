@@ -313,26 +313,32 @@ func (h *Handler) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, user
 	if request.MediaSourceId != "" {
 		if requested, ok := parseGUID(request.MediaSourceId); !ok || requested != item.ID {
 			if owner, isVersion := h.Library.VersionOwner(requested); !isVersion || owner != item.ID {
-				h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedNoStream)
+				h.refusePlay(w, r, user, item, request.trace, "NoCompatibleStream", plays.FailedNoStream)
 				return
 			}
 		}
 	}
 	h.lookUpLyrics(item)
+	sourcesAt := time.Now()
 	version, err := h.version(r.Context(), user, item, item.ID)
+	request.trace.Sources = time.Since(sourcesAt)
 	if failed, ok := errors.AsType[*library.StreamError](err); ok && r.Context().Err() == nil {
 		h.Logger.Info("A track's addon gave no stream", "addon", failed.Addon, "error", failed.Err)
-		h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedNoStream)
+		h.refusePlay(w, r, user, item, request.trace, "NoCompatibleStream", plays.FailedNoStream)
 		return
 	}
 	if err != nil {
 		h.browseError(w, r, err)
 		return
 	}
+	selecting := time.Now()
+	request.trace.Tries++
 	d, err := h.describeAudio(r.Context(), version, answeredAudio)
+	request.trace.Analysis = time.Since(selecting)
+	request.trace.Selection = request.trace.Analysis
 	if err != nil {
 		h.Logger.Info("A track could not be analyzed", "addon", version.AddonLog, "error", err)
-		h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedNoStream)
+		h.refusePlay(w, r, user, item, request.trace, "NoCompatibleStream", plays.FailedNoStream)
 		return
 	}
 	session := h.grant(playback.Grant{Version: version.ID, User: user.ID, Device: callerFrom(r.Context()).Device.ID, Key: apiKeyOf(r),
@@ -360,7 +366,7 @@ func (h *Handler) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, user
 	if !decision.DirectPlay {
 		if decision.Transcoding == nil || decision.Target != nil && !h.Accounts.Conversions(user).Audio {
 			h.Logger.Info("A track would need a conversion the user may not have, or that the app does not take", "addon", version.AddonLog)
-			h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedNoStream)
+			h.refusePlay(w, r, user, item, request.trace, "NoCompatibleStream", plays.FailedNoStream)
 			return
 		}
 		source.SupportsDirectPlay, source.SupportsDirectStream = false, false
@@ -371,6 +377,17 @@ func (h *Handler) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, user
 			source.TranscodingSubProtocol = "hls"
 		}
 	}
+	request.trace.Selection = time.Since(selecting)
+	request.trace.Source = version.Addon
+	request.trace.Reasons = strings.Join(decision.Reasons, ",")
+	request.trace.Delivery = DeliveryDirectPlay
+	if !decision.DirectPlay {
+		request.trace.Delivery = DeliveryDirectStream
+		if decision.Target != nil {
+			request.trace.Delivery = DeliveryConverted
+		}
+	}
+	request.trace.save(session)
 	writeJSON(w, http.StatusOK, playbackInfoResponse{MediaSources: []MediaSourceInfo{source}, PlaySessionId: session})
 }
 

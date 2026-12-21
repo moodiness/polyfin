@@ -256,7 +256,9 @@ POLYFIN_SYNTHETIC_XTREAM=1 go test -run TestServeSyntheticXtream -v -timeout 0 .
 
 ### The large-library bench
 
-Before each minor release, `docs/scripts/bench/bench.mjs` replays what the web player asks for its home page, its live TV guide and its search, against a library of 8,111 movies, 8,267 series with 1.15 million episodes and 2,360 channels with four days of guide. It fails when a screen is slower than its budget. CI does not run it. `docs/scripts/bench/README.md` tells how to run it.
+Pull requests that run the code checks also compare the merged change with its base on the same runner. The performance job replays the web player's home page, live TV guide and search against a library of 8,111 movies, 8,267 series with 1.15 million episodes and 2,360 channels with four days of guide. It also starts four direct plays together. Its summary shows p50, p95 and p99 and the server resources used. A p50 increase above 25% and at least 20 ms fails the comparison.
+
+Before each minor release, run `docs/scripts/bench/bench.mjs` on a quiet machine for cold starts, the first import and the absolute warm p95 budgets. See `docs/scripts/bench/README.md` for the commands and how to interpret the results.
 
 ## Jellyfin fixtures
 
@@ -276,7 +278,7 @@ Most fixtures keep shapes only: values are replaced by their type. `values/items
 
 - **Drafts:** a pull request is opened as a draft, whose runs skip every job. CI runs once it is marked ready for review, and on each push after.
 - **Pushes to a pull request:** a push cancels the run of the push before.
-- **Documentation only:** a pull request that changes only documentation runs nothing more. Documentation means `docs/`, the Markdown files at the top of the repository, the issue, discussion and pull request templates, and the website's workflow. The website's workflow checks and builds the changes to `docs/`, `README.md` and `CONTRIBUTING.md` (see [Website](#website)).
+- **Documentation only** covers `docs/`, the Markdown files at the top of the repository, the issue, discussion and pull request templates, and the website's workflow. The website's workflow checks and builds the changes to `docs/`, `README.md` and `CONTRIBUTING.md` (see [Website](#website)). Changes to `.mjs` or `.json` in `docs/scripts/bench/` also run the code checks, including the performance job.
 - **macOS:** pull requests skip the macOS jobs. GitHub has few macOS runners, and a job that waits 15 minutes for one fails. They run on pushes to `main`, on release tags, each night and when CI is run by hand.
 - **Nightly:** each night at 03:17 UTC, a full run tests `main`, the macOS jobs included. GitHub may start a scheduled run hours late, or drop it when Actions is busy. Running CI by hand on `main` runs the same jobs.
 

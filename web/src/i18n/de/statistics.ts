@@ -2,6 +2,63 @@ import type en from '../en/statistics'
 
 const statistics: typeof en = {
   statistics: {
+    diagnostics: {
+      title: 'Diagnose',
+      help: (limit: number) =>
+        `Bis zu ${limit} PlaybackInfo-Anfragen der letzten 24 Stunden, beim Neustart gelöscht. Apps können Titel abfragen, ohne sie abzuspielen.`,
+      refresh: 'Aktualisieren',
+      allApps: 'Alle Apps',
+      empty: 'Noch keine Anfragen',
+      emptyHint:
+        'Öffnen Sie einen Titel in einer Jellyfin-App und aktualisieren Sie diese Ansicht.',
+      requests: 'Anfragen',
+      errors: 'Fehler',
+      confirmed: 'Von der App gemeldet',
+      switches: 'Quellenwechsel',
+      timings: 'Startzeiten',
+      stage: 'Schritt',
+      samples: 'Messwerte',
+      median: 'Median',
+      preparation: 'Quelle ausgewählt',
+      firstByte: 'Erstes Medienbyte gesendet',
+      report: 'Erste App-Meldung',
+      explanation:
+        'Zeiten ab der PlaybackInfo-Anfrage. Nur beobachtete Schritte zählen. Das erste Byte kann vor dem ersten Bild gesendet werden. P95 umfasst 95 % der Werte.',
+      recent: 'Letzte Anfragen',
+      all: 'Alle',
+      noFailures: 'Keine Fehler für diese Auswahl.',
+      lookup: 'Titel und Zugriff',
+      sources: 'Quellensuche',
+      selection: 'Auswahl inklusive Analyse',
+      analysis: 'Davon Analyse der letzten Version',
+      mediaWait: 'Medienanfrage bis zum ersten Byte',
+      stop: 'Sitzungsende',
+      tries: 'Geprüfte Versionen',
+      switched: 'Quelle gewechselt',
+      unknown: 'Unbekannter Titel',
+      states: {
+        prepared: 'Vorbereitet',
+        served: 'Daten gesendet',
+        reported: 'Gemeldet',
+        stopped: 'Gestoppt',
+        failed: 'Fehler',
+        cancelled: 'Abgebrochen',
+      },
+      helpFor: {
+        app_error:
+          'Die App meldet einen Wiedergabefehler. Versuchen Sie eine andere App oder eine andere Spur für diesen Titel.',
+        no_compatible_stream:
+          'Kein kompatibler Stream. Prüfen Sie die Versionen des Titels und die Konvertierungsrechte des Benutzers.',
+        limit:
+          'Wiedergabe- oder Anbieterlimit erreicht. Prüfen Sie vor dem nächsten Versuch die aktiven Streams.',
+        stream_error: 'Stream unterbrochen. Prüfen Sie Quelle und Transcoder im Systemzustand.',
+        unreleased: 'Der Titel wartet auf die digitale Veröffentlichung. Prüfen Sie das Datum.',
+        timeout:
+          'Zeitlimit der App erreicht. Versuchen Sie eine andere Version oder prüfen Sie den Torrent im Systemzustand.',
+        request_error:
+          'Vorbereitung fehlgeschlagen. Prüfen Sie das Serverprotokoll zum Zeitpunkt der Anfrage.',
+      },
+    },
     title: 'Statistiken',
     description:
       'Wie der Server genutzt wird: angesehene und gehörte Stunden, Titel, Songs, Apps und Geräte sowie die Art, wie Videos zu den Apps gelangen. Hörbücher werden nicht gezählt.',

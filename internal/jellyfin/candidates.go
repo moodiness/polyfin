@@ -164,6 +164,7 @@ func (p *playHolds) finish(i int) func() {
 // hold until result.release; the others' end as the play chose.
 func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened accounts.ID, request playbackInfoRequest,
 	c candidates, prefer bool) (result chosen) {
+	selecting := time.Now()
 	result = chosen{unreadable: map[int]bool{}}
 	held := &playHolds{held: map[int]func(){}}
 	defer func() {
@@ -188,7 +189,16 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 	outcomes := newPlayTries(p.versions, c.order)
 	started := 0
 	defer func() {
+		if t := request.trace; t != nil {
+			t.Selection += time.Since(selecting)
+			if result.decided != nil {
+				t.Analysis = result.decided.analysisTime
+			}
+		}
 		if r.Context().Err() != nil {
+			if t := request.trace; t != nil {
+				t.Tries += started
+			}
 			return
 		}
 		device := callerFrom(r.Context()).Device
@@ -196,6 +206,9 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 			Tries: outcomes.reached(started)}
 		if result.decided != nil {
 			decision.Chosen, decision.Delivery = result.decided.version.ID, delivery(result.decided.decision)
+		}
+		if t := request.trace; t != nil {
+			t.Tries += len(decision.Tries)
 		}
 		h.recordDecision(p.item.ID, decision)
 	}()
@@ -237,6 +250,7 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 			}
 		}
 		var analysis media.Analysis
+		var analysisTime time.Duration
 		if !analyze {
 			var known bool
 			if analysis, known = h.Playback.Analyzed(detached.Context(), version.ID); !known {
@@ -269,6 +283,7 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 		// tracks now, and the user's preferences choose instead.
 		files := len(h.Playback.TorrentSubtitles(detached.Context(), version))
 		if analyze {
+			analyzing := time.Now()
 			if analysis, err = h.Playback.Analyze(detached.Context(), version); err != nil {
 				if detached.Context().Err() != nil {
 					// The play is decided, or gave up: it waits no more.
@@ -284,6 +299,7 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 				}
 				return tried{n: n, unreadable: true, unstarted: unstarted}
 			}
+			analysisTime = time.Since(analyzing)
 		}
 		listed := len(h.Playback.TorrentSubtitles(detached.Context(), version)) != files
 		permits := h.convertible(allowed, user, version)
@@ -305,6 +321,7 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 			}
 			return tried{n: n}
 		}
+		d.analysisTime = analysisTime
 		outcomes.note(n, TryPlays, nil)
 		held.keep(i, release)
 		release = nil

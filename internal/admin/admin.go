@@ -732,6 +732,7 @@ func New(options Options) http.Handler {
 	mux.Handle("GET /admin/api/notifications/preview", h.administrator(h.summaryPreview))
 	allPlays := statisticsRoutes{h: h, scope: func(*http.Request) *accounts.ID { return nil }}
 	mux.Handle("GET /admin/api/statistics", h.administrator(allPlays.statistics))
+	mux.Handle("GET /admin/api/statistics/attempts", h.administrator(allPlays.attempts))
 	mux.Handle("GET /admin/api/history", h.administrator(allPlays.history))
 	mux.Handle("GET /admin/api/history/export", h.administrator(allPlays.export))
 	mux.Handle("GET /admin/api/statistics/music", h.administrator(allPlays.musicStatistics))

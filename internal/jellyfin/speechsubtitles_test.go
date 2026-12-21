@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -150,10 +151,10 @@ func newSpeechSetup(t *testing.T) speechSetup {
 	sp := speechSetup{testServer: s, speech: service, endpoint: newFakeSpeechEndpoint(t), sizeA: sizeA, listA: listA,
 		removedMu: &sync.Mutex{}, removedFor: &[]accounts.ID{}}
 	service.OnRemoved(func(item accounts.ID) {
+		s.handler.ForgetSubtitles(item)
 		sp.removedMu.Lock()
 		*sp.removedFor = append(*sp.removedFor, item)
 		sp.removedMu.Unlock()
-		s.handler.ForgetSubtitles(item)
 	})
 	if err := service.Start(t.Context()); err != nil {
 		t.Fatal(err)
@@ -354,9 +355,11 @@ func TestASubtitleMadeBySpeechRecognitionFromTheSearch(t *testing.T) {
 		t.Fatal("the version changed identifier with its size")
 	}
 	sp.speechStreams(t, sp.alexToken)
-	eventually(t, "the subtitle's deletion", func() bool {
+	// Seen commits the deletion before calling OnRemoved in its worker.
+	// A missing row alone does not mean the cache has been invalidated.
+	eventually(t, "the subtitle's deletion and notification", func() bool {
 		_, err := sp.speech.Job(ctx, job.ID)
-		return err != nil
+		return errors.Is(err, transcribe.ErrNotFound) && len(sp.removed()) != 0
 	})
 	if removed := sp.removed(); !slices.Equal(removed, []accounts.ID{sp.a.Item}) {
 		t.Errorf("told of %v", removed)
