@@ -1,0 +1,23 @@
+diff --git a/assets/lumaaglaass.css b/assets/lumaaglaass.css
+index fcc3a3e..36590ea 100644
+--- a/assets/lumaaglaass.css
++++ b/assets/lumaaglaass.css
+@@ -5632,6 +5632,18 @@ body #itemDetailPage.itemDetailPage[data-lg-detail-poster] {
+         }
+     }
+
++    /* On a narrow landscape screen the poster still needs its own row. Keep Play above it. */
++    @media (max-width: 480px) and (orientation: landscape) {
++        & .detailRibbon {
++            grid-row: 1;
++        }
++
++        & .detailPagePrimaryContainer > .detailImageContainer {
++            grid-row: 2;
++            margin-block: 16px 0 !important;
++        }
++    }
++
+     @media (min-width: 1000px) {
+         &[data-lg-detail-poster="portrait"] .detailPagePrimaryContainer {
+             grid-template-columns: clamp(220px,22vw,340px) minmax(0,1fr);
