@@ -74,16 +74,16 @@ func TestContentRequestGroupOnlyAffectsNewSubmissions(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 10)
 	admin := api.signedIn("Admin", true)
-	member := api.signedIn("Alex", false)
+	user := api.createUser("Alex", false)
 	group, err := api.store.CreateGroup(t.Context(), "Family", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := api.store.AddGroupMembers(t.Context(), group.ID, []accounts.ID{api.userID("Alex")}); err != nil {
+	if _, err := api.store.AddGroupMembers(t.Context(), group.ID, []accounts.ID{user.ID}); err != nil {
 		t.Fatal(err)
 	}
-	member = api.browser()
-	expectRequest(t, member, "POST", "/session", map[string]string{"name": "Alex", "password": "correct horse"}, 200)
+	member := api.browser()
+	expectRequest(t, member, "POST", "/session", map[string]string{"name": user.Name, "password": "correct horse"}, 200)
 	path := "/requests/groups/" + group.ID.String()
 	submit := func(name string) any {
 		return expectRequest(t, member, "POST", "/account/requests", accounts.RequestTitle{Title: name, Kind: "movie"}, 201)["status"]
