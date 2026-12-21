@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/forwarded"
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
@@ -289,12 +290,33 @@ func (h *Handler) remuxFor(w http.ResponseWriter, r *http.Request, user accounts
 		// The versions the play may go on from once its version's source
 		// fails: those the user is offered, in their order, from what is
 		// known already (see playback.Remux.Alternates).
-		remux.Alternates = func(ctx context.Context) []library.Version {
-			versions, ok := h.Library.CachedVersions(ctx, user, item.ID)
-			if ok && (h.reordered(ctx, user) || slices.ContainsFunc(versions, uncached)) {
+		local := forwarded.InLocalNetwork(r)
+		alternates := func(ctx context.Context, prepare bool) []library.Version {
+			// A media URL can carry a signed session without any app
+			// headers. Never use an unverified deviceId for its settings.
+			var device accounts.Device
+			grant, err := h.Playback.Signer().Verify(session)
+			if err == nil && grant.Device != (accounts.ID{}) && grant.User == user.ID && grant.Version == version.ID {
+				if d, err := h.Accounts.Device(ctx, grant.Device); err == nil && d.UserID == user.ID {
+					device = d
+				}
+			}
+			profile := device.Playback.For(local)
+			if prepare && !profile.Adaptive {
+				return nil
+			}
+			if profile != (accounts.NetworkPlayback{}) {
+				ctx = context.WithValue(ctx, callerKey{}, caller{User: user, Device: device, local: local})
+			}
+			versions, _ := h.Library.CachedVersions(ctx, user, item.ID)
+			if h.reordered(ctx, user) || slices.ContainsFunc(versions, uncached) {
 				versions = h.ordered(ctx, user, item, versions)
 			}
 			return h.pinnedFirst(ctx, versions)
+		}
+		remux.Alternates = func(ctx context.Context) []library.Version { return alternates(ctx, false) }
+		if item.Kind == library.KindMovie || item.Kind == library.KindEpisode {
+			remux.PrepareAlternate = func(ctx context.Context) []library.Version { return alternates(ctx, true) }
 		}
 	}
 	// A play PlaybackInfo started with fast segments, which convert the

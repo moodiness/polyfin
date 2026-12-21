@@ -197,3 +197,60 @@ func TestMustRelayOnlyPlayersThatRefuseCrossProtocolRedirects(t *testing.T) {
 		}
 	}
 }
+
+// A player behind an HTTPS reverse proxy must receive the requested
+// bytes at the same URL on a seek, including after a fresh PlaybackInfo.
+func TestAndroidHTTPSSeekAndResume(t *testing.T) {
+	t.Parallel()
+	const file = "\x00\x00\x00\x18ftypmp42abcdefghijklmnopqrstuv"
+	s, _ := httpsSourceServer(t, file)
+	for i, client := range []string{"Jellyfin Android TV", "Moonfin"} {
+		name := strings.ReplaceAll(client, " ", "")
+		u := s.user(name, func(c *accounts.UserChanges) { c.IsAdministrator = new(true) })
+		header := func(token string) string {
+			return strings.Replace(strings.Replace(androidTVClient(token), "Android TV client", client, 1), "tv-1536", name, 1)
+		}
+		token := s.signInAs(t, name, header(""))
+		var views, page QueryResult
+		s.get(t, "/UserViews", token, &views)
+		s.get(t, "/Items?ParentId="+views.Items[0].Id, token, &page)
+		movie := page.Items[0].Id
+		id, err := accounts.ParseID(movie)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.listed(t, u, movie)
+		versions, err := s.library.Versions(t.Context(), u, id)
+		if err != nil || len(versions) != 1 {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			playbackSetup{testServer: s, user: u}.analyzed(t, versions[0], "h264-aac-mp4")
+		}
+		for _, start := range []time.Duration{0, 7 * time.Minute} {
+			answer := s.androidPlaybackInfo(t, header(token), movie, "", "android-tv-exoplayer", start)
+			for _, seek := range []struct{ header, want string }{{"bytes=21-24", file[21:25]}, {"bytes=12-", file[12:]}} {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, answer.MediaSources[0].Path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("X-Forwarded-Proto", "https")
+				agent := dalvikAgent
+				if start > 0 {
+					agent = "okhttp/4.12.0"
+				}
+				req.Header.Set("User-Agent", agent)
+				req.Header.Set("Range", seek.header)
+				resp, err := noRedirects.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if err != nil || resp.StatusCode != 206 || resp.Header.Get("Content-Range") == "" || string(got) != seek.want {
+					t.Errorf("%s %s start %v: code %d, range %s, len %d, error %v", client, seek.header, start, resp.StatusCode, resp.Header.Get("Content-Range"), len(got), err)
+				}
+			}
+		}
+	}
+}

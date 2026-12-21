@@ -269,3 +269,63 @@ func TestTheExplanationListsOnlyTheUsersSources(t *testing.T) {
 		t.Errorf("pinning, as alice, a version only bob's source lists: %v", err)
 	}
 }
+
+func TestDevicePlaybackSimulationMatchesThePlayer(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p := versionRulesOn(t, newTestServer(t, 10))
+	p.waitForEveryVersion()
+	movie, _ := accounts.ParseID(p.movie)
+	d, _, err := p.handler.Accounts.DeviceByToken(ctx, p.token, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Playback = accounts.DevicePlayback{Home: accounts.NetworkPlayback{MaxMbps: 3}, Remote: accounts.NetworkPlayback{MaxMbps: 10}}
+	if err := p.handler.Accounts.SetDevicePlayback(ctx, p.user.ID, d.ID, d.Playback); err != nil {
+		t.Fatal(err)
+	}
+	check := func(local bool, target int64, want accounts.ID) {
+		t.Helper()
+		sim := WithPlaybackDevice(ctx, p.user, d, local)
+		result, err := p.handler.ExplainVersions(sim, p.user, movie)
+		if err != nil || result.Preview == nil || result.Preview.Target != target || len(result.Decisions) != 0 {
+			t.Fatalf("preview %+v, decisions %d (%v)", result.Preview, len(result.Decisions), err)
+		}
+		for _, source := range result.Sources {
+			for _, s := range source.Streams {
+				if s.Place == 1 {
+					if s.Version != want {
+						t.Fatalf("local %t got %s want %s, facts %+v", local, s.Name, want, s.Facts)
+					}
+					return
+				}
+			}
+		}
+		t.Fatal("no first version")
+	}
+	check(true, 3_000_000, p.versions[3].ID)
+	check(false, 10_000_000, p.versions[0].ID)
+	if got := p.detailed(t, p.user, p.token); len(got) != len(p.versions) || got[0].ETag != p.versions[3].ID.String() {
+		t.Fatalf("player order %v", firstWords(got))
+	}
+	if err := p.handler.PinVersion(ctx, p.user, p.user, movie, p.versions[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	check(true, 3_000_000, p.versions[2].ID)
+}
+
+func TestDeviceMaximumOnlyLowersTheExistingLimit(t *testing.T) {
+	t.Parallel()
+	u := accounts.User{ID: accounts.ID{1}}
+	d := accounts.Device{ID: accounts.ID{2}, UserID: u.ID, Playback: accounts.DevicePlayback{Remote: accounts.NetworkPlayback{MaxMbps: 10, Adaptive: true}}}
+	for _, example := range []struct {
+		local     bool
+		app, want int64
+	}{{false, 0, 10e6}, {false, 4e6, 4e6}, {false, 20e6, 10e6}, {true, 20e6, 20e6}} {
+		r := playbackInfoRequest{MaxStreamingBitrate: looseInt{value: example.app, set: example.app > 0}}
+		limitDevice(WithPlaybackDevice(t.Context(), u, d, example.local), u, &r)
+		if got := r.MaxStreamingBitrate.value; got != example.want {
+			t.Errorf("%+v got %d", example, got)
+		}
+	}
+}

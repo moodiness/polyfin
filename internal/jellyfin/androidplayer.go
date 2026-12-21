@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/playback"
 )
@@ -78,6 +79,30 @@ func integratedPlayer(r *http.Request, request playbackInfoRequest) (integrated,
 		return true, true
 	}
 	return false, false
+}
+
+// Keep Android's byte requests for HTTPS files on the same endpoint.
+// Redirecting the range hands seeking to the origin, which may ignore it.
+// A signed media URL often carries only the player's user agent.
+func (h *Handler) androidRange(r *http.Request, version library.Version, device accounts.ID) bool {
+	if !strings.HasPrefix(version.URL, "https:") || r.Header.Get("Range") == "" {
+		return false
+	}
+	agent := strings.ToLower(r.Header.Get("User-Agent"))
+	if strings.HasPrefix(agent, "dalvik/") || strings.Contains(agent, "exoplayer") || strings.Contains(agent, "moonfin") {
+		return true
+	}
+	// The media endpoint authenticates a signed grant or token directly.
+	// An OkHttp user agent alone does not identify an Android TV app.
+	if device == (accounts.ID{}) {
+		return false
+	}
+	d, err := h.Accounts.Device(r.Context(), device)
+	if err != nil {
+		return false
+	}
+	client := strings.ToLower(d.Client)
+	return strings.Contains(client, "android tv") || strings.Contains(client, "moonfin")
 }
 
 // atLeast reports whether version, such as 2.6.3 or 2.6.3-beta.1, is at

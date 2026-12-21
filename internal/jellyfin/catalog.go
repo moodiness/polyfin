@@ -6,8 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/watchlist"
@@ -21,11 +19,19 @@ const (
 	seriesSample    = 3
 )
 
+// CatalogCheckLimit caps concurrent title checks across a viewer's pages.
+const CatalogCheckLimit = 3
+
 type CatalogQuery struct {
 	Search          string
 	Library, Series accounts.ID
 	Season          *int
 	Page            int
+	// Progress receives the visible titles first, then completed checks
+	// in page order. Only the returned page is final.
+	Progress func(CatalogPage) error
+	// TakeCheck reserves a turn shared with the viewer's other active page.
+	TakeCheck func(context.Context) (release func(), err error)
 }
 
 type CatalogPage struct {
@@ -136,16 +142,66 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 	match := versionMatch{history: h.sourceHistory(user.ID, h.userRules(user))}
 	work, cancel := context.WithTimeout(library.Background(ctx), 12*time.Second)
 	defer cancel()
-	var workers errgroup.Group
-	workers.SetLimit(3)
 	titles := make([]CatalogTitle, len(items))
-	for i, item := range items {
-		workers.Go(func() error {
-			titles[i] = h.catalogTitle(work, user, item, match, played, conflicts[item.ID])
+	progress := func() error {
+		if q.Progress == nil {
 			return nil
-		})
+		}
+		page := out
+		page.Items = groupCatalog(items, slices.Clone(titles))
+		return q.Progress(page)
 	}
-	_ = workers.Wait()
+	if q.Progress != nil {
+		for i, item := range items {
+			titles[i] = catalogIdentity(item)
+			titles[i].State = "checking"
+		}
+		if err := progress(); err != nil {
+			return out, err
+		}
+	}
+	// Only the request goroutine writes the page. A disconnected reader
+	// cancels the checks and no worker can block on sending its result.
+	type result struct {
+		index int
+		title CatalogTitle
+	}
+	jobs := make(chan int, len(items))
+	results := make(chan result, len(items))
+	for i := range items {
+		jobs <- i
+	}
+	close(jobs)
+	check := func(item library.Item) CatalogTitle {
+		if q.TakeCheck != nil {
+			release, err := q.TakeCheck(work)
+			if err != nil {
+				return catalogIdentity(item)
+			}
+			defer release()
+		}
+		return h.catalogTitle(work, user, item, match, played, conflicts[item.ID])
+	}
+	for range min(CatalogCheckLimit, len(items)) {
+		go func() {
+			for i := range jobs {
+				results <- result{i, check(items[i])}
+			}
+		}()
+	}
+	var sendErr error
+	for remaining := len(items); remaining > 0; remaining-- {
+		r := <-results
+		titles[r.index] = r.title
+		if sendErr == nil && remaining > 1 && ctx.Err() == nil {
+			if sendErr = progress(); sendErr != nil {
+				cancel()
+			}
+		}
+	}
+	if sendErr != nil {
+		return out, sendErr
+	}
 	if ctx.Err() != nil {
 		return out, ctx.Err()
 	}
@@ -213,11 +269,16 @@ func (p *CatalogPage) episodePage(items []library.EpisodeOutline, q CatalogQuery
 	return season[start:end]
 }
 
-func (h *Handler) catalogTitle(ctx context.Context, user accounts.User, item library.Item, match versionMatch, played map[accounts.ID]bool, conflict bool) (title CatalogTitle) {
-	title = CatalogTitle{ID: item.ID.String(), Kind: string(item.Kind), Name: item.Name, Year: item.ProductionYear, State: accounts.RequestUnknown}
+func catalogIdentity(item library.Item) CatalogTitle {
+	title := CatalogTitle{ID: item.ID.String(), Kind: string(item.Kind), Name: item.Name, Year: item.ProductionYear, State: accounts.RequestUnknown}
 	if item.Kind == library.KindEpisode {
 		title.Season, title.Episode = catalogNumbers(item)
 	}
+	return title
+}
+
+func (h *Handler) catalogTitle(ctx context.Context, user accounts.User, item library.Item, match versionMatch, played map[accounts.ID]bool, conflict bool) (title CatalogTitle) {
+	title = catalogIdentity(item)
 	if ctx.Err() != nil {
 		return title
 	}

@@ -149,3 +149,24 @@ func TestRepeatsCountAndGuestsDoNot(t *testing.T) {
 		}
 	}
 }
+
+func TestServerTimedSongKeepsTheTimeBetweenSamples(t *testing.T) {
+	t.Parallel()
+	c := newClock()
+	tracker, told := c.tracker(t)
+	song := songOf(32 * time.Second)
+	started := c.at()
+	// A busy server delivers the first sample a second late. Its position
+	// still came from the same clock as the start and stop.
+	for _, point := range []struct{ kind, position, delay int }{
+		{ReportStart, 0, 0}, {ReportProgress, 8, 1}, {ReportProgress, 12, 0}, {ReportProgress, 9, 4}, {ReportStop, 16, 0},
+	} {
+		position := time.Duration(point.position) * time.Second
+		when := started.Add(position)
+		c.now = when.Add(time.Duration(point.delay) * time.Second)
+		tracker.ReportAt(report(point.kind, song, position, false, ""), when)
+	}
+	if got := listensOf(*told); len(got) != 1 || got[0].Played != 16*time.Second {
+		t.Fatalf("delayed progress changed listening time: %+v", got)
+	}
+}

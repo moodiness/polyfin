@@ -565,3 +565,37 @@ func TestRetryItemForgetsTheFailuresOfAChannel(t *testing.T) {
 		}
 	}
 }
+
+func TestPreparingAnAlternateUsesTheSharedAnalysisWithoutSwitching(t *testing.T) {
+	t.Parallel()
+	probe, err := os.ReadFile(filepath.Join(playbackFixtures, "probes", "h264-aac-mp4.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, runs := fakeProbe(t, string(probe), false)
+	s := newService(t, &fileSource{data: make([]byte, 1000)}, path, nil)
+	start := library.Version{ID: accounts.ID{1}, URL: "https://93.184.216.34/a.mp4"}
+	next := library.Version{ID: accounts.ID{2}, URL: "https://93.184.216.34/b.mp4"}
+	enabled := false
+	c := carry{s: s, remux: Remux{Session: "warm", Version: start, PrepareAlternate: func(context.Context) []library.Version {
+		if !enabled {
+			return nil
+		}
+		return []library.Version{start, {ID: accounts.ID{3}, HoldsConnection: true}, {ID: accounts.ID{4}, Cached: new(false)}, next, {ID: accounts.ID{5}}}
+	}}}
+	c.prepare(t.Context())
+	if runs() != 0 {
+		t.Fatal("device not opted in")
+	}
+	enabled = true
+	c.prepare(t.Context())
+	if _, ok := s.Analyzed(t.Context(), next.ID); !ok {
+		t.Fatal("eligible backup was not analyzed")
+	}
+	if _, err := s.Analyze(t.Context(), next); err != nil || runs() != 1 {
+		t.Fatalf("analysis was not reused, runs %d (%v)", runs(), err)
+	}
+	if _, ok := s.SwitchedTo("warm"); ok {
+		t.Fatal("preparation changed the playing version")
+	}
+}

@@ -744,6 +744,23 @@ const common: typeof en = {
     updatedAt: (time: string) => `Última atualização às ${time}`,
   },
   devices: {
+    playback: 'Reprodução',
+    saved: 'Preferências de reprodução salvas.',
+    home: 'Em casa',
+    remote: 'Fora de casa',
+    limit: 'Taxa de bits máxima',
+    limitHelp:
+      'Digite 0 para manter os limites atuais ou de 1 a 1000 Mbps para reduzi-los em filmes e episódios.',
+    adaptive: 'Adaptar a reprodução a esta conexão',
+    adaptiveHelp:
+      'Com o histórico de reprodução ativado, a velocidade recente ajuda a ordenar as versões. Se o HLS travar, o Polyfin pode verificar outra fonte com antecedência. A reprodução direta mantém a mesma fonte.',
+    simulate: 'Simular reprodução',
+    device: 'Dispositivo',
+    network: 'Conexão',
+    first: 'Primeira versão oferecida',
+    none: 'Nenhuma versão disponível no momento.',
+    target: 'Taxa de bits desejada',
+    measured: 'Velocidade medida',
     empty: 'Nenhum dispositivo conectado.',
     lastActivity: 'Última atividade',
     address: 'Endereço',

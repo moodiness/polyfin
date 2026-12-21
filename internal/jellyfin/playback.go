@@ -148,7 +148,7 @@ func (h *Handler) failedStop(ctx context.Context, user accounts.User, device acc
 	}
 	// A pre-roll's play is followed nowhere (see prerolls.go).
 	if item.Kind != library.KindPreroll {
-		h.followPlayback(user, device, playbackStopped, state, positionKnown, playing, item, item.Runtime)
+		h.followPlayback(ctx, user, device, playbackStopped, state, positionKnown, playing, item, item.Runtime)
 	}
 	return item, true
 }
@@ -367,7 +367,7 @@ type playbackInfoRequest struct {
 	EnableDirectStream   *bool
 	AllowAudioStreamCopy *bool
 	AllowVideoStreamCopy *bool
-	// userLimit is the user's MaxBitrate, 0 for none (see limitBitrate).
+	// userLimit is the lower of the account and device limits, 0 for none.
 	userLimit int64
 	// group is the user's quality group, 0 for none, and conversionHeight
 	// the settings' cap on the height of converted video (see limitHeight).
@@ -531,6 +531,9 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	if audioItem(item.Kind) {
 		h.audioPlaybackInfo(w, r, user, item, request)
 		return
+	}
+	if item.Kind == library.KindMovie || item.Kind == library.KindEpisode {
+		limitDevice(r.Context(), user, &request)
 	}
 	// The web client tells how the torrents this play tries start, until it
 	// answers, then how the one it chose goes on (see startprogress.go).
@@ -1849,7 +1852,8 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	// redirecting it.
 	relayed := func(version library.Version) (kept, relay bool) {
 		kept = h.keptFromSource(r, user, version)
-		return kept, grant.Relay || kept || mustRelay(r, version) || h.headerTokenRelay(r)
+		return kept, grant.Relay || kept || mustRelay(r, version) || h.headerTokenRelay(r) ||
+			versioned(item.Kind) && h.androidRange(r, version, grant.Device)
 	}
 	kept, relay := relayed(version)
 	// A player with no play session about to be sent from the start to a

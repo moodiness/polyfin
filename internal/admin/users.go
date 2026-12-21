@@ -568,13 +568,14 @@ func (h *handler) parentalRatings(w http.ResponseWriter, _ *http.Request) {
 }
 
 type deviceJSON struct {
-	ID             string    `json:"id"`
-	DeviceName     string    `json:"deviceName"`
-	Client         string    `json:"client"`
-	ClientVersion  string    `json:"clientVersion"`
-	RemoteAddress  string    `json:"remoteAddress"`
-	CreatedAt      time.Time `json:"createdAt"`
-	LastActivityAt time.Time `json:"lastActivityAt"`
+	Playback       accounts.DevicePlayback `json:"playback"`
+	ID             string                  `json:"id"`
+	DeviceName     string                  `json:"deviceName"`
+	Client         string                  `json:"client"`
+	ClientVersion  string                  `json:"clientVersion"`
+	RemoteAddress  string                  `json:"remoteAddress"`
+	CreatedAt      time.Time               `json:"createdAt"`
+	LastActivityAt time.Time               `json:"lastActivityAt"`
 }
 
 // settingsJSON are the settings the admin interface reads and saves. A
@@ -1405,6 +1406,7 @@ func (h *handler) writeDevices(w http.ResponseWriter, r *http.Request, user acco
 	result := make([]deviceJSON, 0, len(devices))
 	for _, device := range devices {
 		result = append(result, deviceJSON{
+			Playback:       device.Playback,
 			ID:             device.ID.String(),
 			DeviceName:     device.DeviceName,
 			Client:         device.Client,

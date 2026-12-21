@@ -1,4 +1,35 @@
-import type { CatalogTitle } from '../../api.ts'
+import type { CatalogPage, CatalogTitle } from '../../api.ts'
+
+// A response can also be ordinary JSON, including from an older server.
+// Only a complete page may enter the query cache.
+export async function readCatalog(
+  response: Response,
+  progress: (page: CatalogPage) => void,
+): Promise<CatalogPage> {
+  if (!response.body || !response.headers.get('Content-Type')?.startsWith('application/x-ndjson'))
+    return response.json()
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) throw new Error('Incomplete catalog page')
+      buffer += decoder.decode(value, { stream: true })
+      let end: number
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        const { done: complete, ...page } = JSON.parse(buffer.slice(0, end)) as CatalogPage & {
+          done: boolean
+        }
+        buffer = buffer.slice(end + 1)
+        if (complete) return page
+        progress(page)
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+}
 
 export type CatalogSelection = {
   source: 'library' | 'search' | 'series'

@@ -783,6 +783,23 @@ const common: typeof en = {
     updatedAt: (time: string) => `Zuletzt aktualisiert um ${time}`,
   },
   devices: {
+    playback: 'Wiedergabe',
+    saved: 'Wiedergabeeinstellungen gespeichert.',
+    home: 'Zu Hause',
+    remote: 'Unterwegs',
+    limit: 'Maximale Bitrate',
+    limitHelp:
+      'Mit 0 bleiben die bisherigen Grenzen erhalten. Mit 1 bis 1000 Mbit/s kannst du sie für Filme und Folgen senken.',
+    adaptive: 'Wiedergabe an diese Verbindung anpassen',
+    adaptiveHelp:
+      'Bei aktiviertem Wiedergabeverlauf fließt die zuletzt gemessene Datenrate in die Reihenfolge ein. Stockt HLS, kann Polyfin vorab eine andere Quelle prüfen. Die Direktwiedergabe behält ihre Quelle.',
+    simulate: 'Wiedergabe simulieren',
+    device: 'Gerät',
+    network: 'Verbindung',
+    first: 'Erste angebotene Version',
+    none: 'Noch keine Version verfügbar.',
+    target: 'Zielbitrate',
+    measured: 'Gemessene Datenrate',
     empty: 'Kein Gerät ist angemeldet.',
     lastActivity: 'Letzte Aktivität',
     address: 'Adresse',

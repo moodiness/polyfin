@@ -68,7 +68,7 @@ func (o FileOpener) Open(ctx context.Context, method, target string, header http
 	}
 	answered.Set("Content-Type", contentType)
 	answered.Set("Accept-Ranges", "bytes")
-	start, end, ranged := fileRange(header.Get("Range"), size)
+	start, end, ranged := FileRange(header.Get("Range"), size)
 	status := http.StatusOK
 	switch {
 	case ranged && start >= size:
@@ -87,10 +87,10 @@ func (o FileOpener) Open(ctx context.Context, method, target string, header http
 	return answer(status, answered, end-start, &fileBody{ctx: ctx, file: file, offset: start, end: end}), nil
 }
 
-// fileRange reads the one range a Range header asks of a file of size:
+// FileRange reads the one range a Range header asks of a file of size:
 // its start and its end, excluded, and whether it asks for one. Without
 // one, or asking for several, it is the whole file.
-func fileRange(value string, size int64) (start, end int64, ranged bool) {
+func FileRange(value string, size int64) (start, end int64, ranged bool) {
 	spec, ok := strings.CutPrefix(strings.TrimSpace(value), "bytes=")
 	if !ok || strings.Contains(spec, ",") {
 		return 0, size, false

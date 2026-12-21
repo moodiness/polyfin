@@ -1,6 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { fetchAccountCatalog, fetchStatus, queryKeys, type CatalogTitle } from '@/api'
+import {
+  fetchAccountCatalog,
+  fetchStatus,
+  queryKeys,
+  type CatalogPage,
+  type CatalogTitle,
+} from '@/api'
 import { formatEpisode } from '@/format'
 import { useI18n } from '@/i18n'
 import { webPlayerInPlace, webPlayerLink, webPlayerPath } from '@/jellyfinApps'
@@ -15,25 +21,46 @@ import {
   TextInput,
 } from '@/ui'
 import { TitlePoster } from './WatchingLists'
-import { catalogGroups, catalogParams, type CatalogSelection } from './catalogPage'
+import { catalogGroups, catalogParams, readCatalog, type CatalogSelection } from './catalogPage'
 
-function useCatalog(userId: string, selection: CatalogSelection | null) {
-  const params = catalogParams(selection)
-  return useQuery({
+function useCatalog(userId: string, selection?: CatalogSelection | null) {
+  const params = catalogParams(selection ?? null)
+  const [preview, setPreview] = useState<{
+    page: CatalogPage
+    userId: string
+    params: string
+    signal: AbortSignal
+  }>()
+  const query = useQuery({
     queryKey: [...queryKeys.accountCatalog, userId, params],
-    queryFn: ({ signal }) => fetchAccountCatalog(params, signal),
+    enabled: selection !== null,
+    queryFn: async ({ signal }) => {
+      try {
+        return await readCatalog(await fetchAccountCatalog(params, signal), (page) => {
+          if (!signal.aborted) setPreview({ page, userId, params, signal })
+        })
+      } finally {
+        setPreview((old) => (old?.signal === signal ? undefined : old))
+      }
+    },
     staleTime: 60_000,
     gcTime: 120_000,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
+  const partial =
+    query.isFetching &&
+    preview?.userId === userId &&
+    preview.params === params &&
+    !preview.signal.aborted
+  return { ...query, data: query.data ?? (partial ? preview.page : undefined) }
 }
 
 export default function Catalog({ userId }: { userId: string }) {
   const { t } = useI18n()
   const { catalog: text, requests } = t.account
-  const picker = useCatalog(userId, null)
+  const picker = useCatalog(userId)
   const [library, setLibrary] = useState('')
   const [term, setTerm] = useState('')
   const [browse, setBrowse] = useState<CatalogSelection | null>(null)
@@ -45,7 +72,11 @@ export default function Catalog({ userId }: { userId: string }) {
   useEffect(() => {
     if (selected) heading.current?.focus()
   }, [selected])
-  const results = useCatalog(userId, selected)
+  // Keep the parent page subscribed while an episode list is open.
+  // An early Back then reuses even a still-arriving page.
+  const titles = useCatalog(userId, browse)
+  const episodes = useCatalog(userId, series)
+  const results = series ? episodes : titles
   const libraries = picker.data?.libraries ?? []
   const value = library || term.trim()
   const page = results.data
@@ -133,7 +164,7 @@ export default function Catalog({ userId }: { userId: string }) {
             </Button>
           </div>
           <Checkbox checked={only} onChange={setOnly} label={text.only} />
-          {results.isPending ? (
+          {results.isPending && !page ? (
             <SkeletonRows rows={3} label={t.common.loading} />
           ) : results.isError ? (
             <InlineError error={results.error} onRetry={() => void results.refetch()} />
@@ -141,7 +172,11 @@ export default function Catalog({ userId }: { userId: string }) {
             <>
               {groups.length === 0 ? (
                 <p role="status" className="text-small text-ink-2">
-                  {page?.items.length ? text.noneAvailable : text.empty}
+                  {results.isPending
+                    ? t.common.loading
+                    : page?.items.length
+                      ? text.noneAvailable
+                      : text.empty}
                 </p>
               ) : (
                 <ul className={series ? 'grid gap-3 sm:grid-cols-2 xl:grid-cols-3' : 'space-y-2'}>
@@ -196,7 +231,13 @@ export default function Catalog({ userId }: { userId: string }) {
   )
 }
 
-const tones = { available: 'ok', unknown: 'warn', missing: 'muted', upcoming: 'muted' } as const
+const tones = {
+  available: 'ok',
+  unknown: 'warn',
+  missing: 'muted',
+  upcoming: 'muted',
+  checking: 'muted',
+} as const
 
 function CatalogEntry({
   item,
@@ -228,7 +269,9 @@ function CatalogEntry({
           ) : (
             <span className="font-semibold text-ink wrap-anywhere">{name}</span>
           )}
-          <StatusPill tone={tones[item.state]}>{text[item.state]}</StatusPill>
+          <StatusPill tone={tones[item.state]}>
+            {item.state === 'checking' ? t.common.loading : text[item.state]}
+          </StatusPill>
         </div>
         <p className="text-small text-ink-2">
           {item.kind === 'episode'

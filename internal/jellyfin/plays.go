@@ -70,7 +70,7 @@ var playsReports = map[playbackEvent]int{
 // followPlayback tells the playbacks Polyfin follows (see Options.Plays)
 // of a report about item, whose length is runtime for a song. playing is
 // what the device was known to play before it.
-func (h *Handler) followPlayback(user accounts.User, device accounts.Device, event playbackEvent, state playback.PlayState, positionKnown bool,
+func (h *Handler) followPlayback(ctx context.Context, user accounts.User, device accounts.Device, event playbackEvent, state playback.PlayState, positionKnown bool,
 	playing playback.NowPlaying, item library.Item, runtime time.Duration) {
 	if h.Plays == nil {
 		return
@@ -97,6 +97,13 @@ func (h *Handler) followPlayback(user accounts.User, device accounts.Device, eve
 			}
 		}
 		h.History.ReportAttempt(state.PlaySessionID, user.ID, device.ID, item.ID, report, switched, received)
+		if report == plays.ReportAdvancing && state.PlaySessionID != "" && h.Sent != nil {
+			local := callerFrom(ctx).local
+			if device.Playback.For(local).Adaptive {
+				rate := h.Sent.Rate(device.ID.String(), state.PlaySessionID)
+				h.History.ObserveDelivery(state.PlaySessionID, user.ID, device.ID, item.ID, local, rate)
+			}
+		}
 	}
 	method, converted := h.playMethod(state)
 	h.Plays.Report(plays.Report{

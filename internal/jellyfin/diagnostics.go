@@ -41,7 +41,7 @@ func (h *Handler) newPlayTrace(r *http.Request, user accounts.User, item library
 		learn = settings.PlaybackHistory && slices.Contains(settings.VersionOrder, "reliability")
 	}
 	return &playTrace{history: h.History, learn: learn, Attempt: plays.Attempt{
-		Started: arrived, Lookup: time.Since(arrived), User: user.ID, Item: item.ID, Device: device.ID,
+		Started: arrived, Local: callerFrom(r.Context()).local, Lookup: time.Since(arrived), User: user.ID, Item: item.ID, Device: device.ID,
 		Name: name, App: device.Client, DeviceName: device.DeviceName,
 		HasVersions: item.Kind == library.KindMovie || item.Kind == library.KindEpisode,
 	}}

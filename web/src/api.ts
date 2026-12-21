@@ -373,7 +373,11 @@ export type ParentalControl = {
 
 export type ParentalRating = { name: string; score: number; subScore: number | null }
 
+export type PlaybackNetwork = 'home' | 'remote'
+export type DevicePlayback = Record<PlaybackNetwork, { maxMbps: number; adaptive: boolean }>
+
 export type Device = {
+  playback?: DevicePlayback
   id: string
   deviceName: string
   client: string
@@ -2990,6 +2994,13 @@ export const forgetOwnTrackChoices = () => request<void>('DELETE', '/account/tra
 export const fetchMyDevices = (signal?: AbortSignal) =>
   request<Device[]>('GET', '/account/devices', undefined, signal)
 
+export const saveDevicePlayback = (id: string, playback: DevicePlayback, user?: string) =>
+  request<void>(
+    'PUT',
+    `${user ? '/users/' + seg(user) : '/account'}/devices/${seg(id)}/playback`,
+    playback,
+  )
+
 export const signOutMyDevice = (id: string) =>
   request<void>('DELETE', `/account/devices/${seg(id)}`)
 
@@ -3185,7 +3196,7 @@ export type CatalogTitle = {
   year?: number
   season: number
   episode?: number
-  state: 'available' | 'unknown' | 'missing' | 'upcoming'
+  state: 'available' | 'unknown' | 'missing' | 'upcoming' | 'checking'
   checkedAt?: string
   numbering?: boolean
   versions?: {
@@ -3206,8 +3217,15 @@ export type CatalogPage = {
   more: boolean
 }
 
-export const fetchAccountCatalog = (params: string, signal?: AbortSignal) =>
-  request<CatalogPage>('GET', '/account/catalog' + (params ? '?' + params : ''), undefined, signal)
+export async function fetchAccountCatalog(params: string, signal: AbortSignal) {
+  const headers = apiHeaders({ Accept: params ? 'application/x-ndjson' : 'application/json' })
+  const response = await fetch(apiBase + '/account/catalog' + (params ? '?' + params : ''), {
+    headers,
+    signal,
+  })
+  if (!response.ok) throw await apiError(response)
+  return response
+}
 
 export type RequestState = 'pending' | 'approved' | 'declined' | 'fulfilled' | 'cancelled'
 export type RequestMatch = {
@@ -4486,6 +4504,7 @@ export type PlayDecision = {
 
 /** A title's versions explained for a user, on Content › Versions. */
 export type TitleVersions = {
+  preview?: { target: number; measured: number }
   sources: TitleVersionSource[]
   /** How many addons are still asked. */
   pending: number
@@ -4541,6 +4560,18 @@ export const fetchVersionEpisodes = (user: string, seriesId: string, signal?: Ab
 
 export const fetchTitleVersions = (id: string, user: string, signal?: AbortSignal) =>
   request<TitleVersions>('GET', `/titles/${seg(id)}/versions${asUser(user)}`, undefined, signal)
+
+export function previewTitleVersions(
+  id: string,
+  user: string,
+  device: string,
+  network: PlaybackNetwork,
+  signal: AbortSignal,
+) {
+  const params = new URLSearchParams({ device, network })
+  if (user) params.set('user', user)
+  return request<TitleVersions>('GET', `/titles/${seg(id)}/versions?${params}`, undefined, signal)
+}
 
 /** Asks the user's addons again for the title's streams; 429 asked_lately when asked within 20 seconds. */
 export const askVersionsAgain = (id: string, user: string) =>

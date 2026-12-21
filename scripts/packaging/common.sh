@@ -79,7 +79,12 @@ fetch() {
 	local url="$1" want="$2" file="$CACHE/$3"
 	if [ ! -f "$file" ] || [ "$(sha256 "$file")" != "$want" ]; then
 		log "Downloading $url"
-		curl -fsSL --retry 3 -o "$file.partial" "$url"
+		# A truncated transfer (curl 18) needs --retry-all-errors. Check
+		# the exit status explicitly as callers run fetch inside $(...).
+		if ! curl -fsSL --retry 3 --retry-all-errors -o "$file.partial" "$url"; then
+			rm -f "$file.partial"
+			return 1
+		fi
 		local got
 		got="$(sha256 "$file.partial")"
 		if [ "$got" != "$want" ]; then
@@ -87,7 +92,7 @@ fetch() {
 			echo "checksum of $url: $got, expected $want" >&2
 			exit 1
 		fi
-		mv "$file.partial" "$file"
+		mv "$file.partial" "$file" || return 1
 	fi
 	printf '%s\n' "$file"
 }

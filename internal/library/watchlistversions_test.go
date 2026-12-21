@@ -5,6 +5,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/moodiness/polyfin/internal/stremio"
 )
 
 // The watchlist checks keep within the addons' wait rules: an addon that
@@ -91,4 +93,29 @@ func TestWatchlistChecksSettleOnNoticesThatRefuseNothing(t *testing.T) {
 	e.wait(time.Hour)
 	mode.Store(1)
 	check("a refusal after a list", 0, 5, false)
+}
+
+func TestAHostWaitKeepsFreshVersionsOfOtherTitles(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	e := repliedEnv(t, func(w http.ResponseWriter, _ *http.Request, resource string) { answerNumbered(w, resource, []int{1}) })
+	check := func(want int, complete bool) {
+		t.Helper()
+		versions, done, err := e.service.WatchlistVersions(ctx, e.member, e.movie)
+		if err != nil || len(versions) != want || done != complete || e.asked("stream") != 1 {
+			t.Fatalf("versions %d, complete %v, requests %d (%v)", len(versions), done, e.asked("stream"), err)
+		}
+	}
+	check(1, true)
+	target, v, err := e.service.target(ctx, e.member, e.movie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := stremio.HostOf(e.service.streamServing(ctx, v, target)[0].addon.ManifestURL)
+	e.service.catalogWaits.mu.Lock()
+	e.service.catalogWaits.hosts = map[string]catalogWait{host: {until: e.service.now().Add(48 * time.Hour)}}
+	e.service.catalogWaits.mu.Unlock()
+	check(1, true)
+	e.wait(24 * time.Hour)
+	check(0, false)
 }

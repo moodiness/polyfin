@@ -66,7 +66,7 @@ The admin app is in English, French, German, Spanish, Italian and Brazilian Port
 | **Account** | **Password** | **Change password** |
 | | **Two-step sign-in** | A code from an authenticator app after the password (see [Two-step sign-in](sign-in-and-security.md#two-step-sign-in)) |
 | | **Identity provider** | **Link with …**, while the server offers a provider (see [Linking an existing account](sign-in-and-security.md#linking-an-existing-account)) |
-| | **Devices** | The apps signed in with the account. Signing out a device asks first. |
+| | **Devices** | The apps signed in with the account. Choose [Playback](versions.md#playback-by-device) for separate home and away settings. Signing out a device asks first. |
 | | **Appearance** | **Interface size**: the admin app's size on every browser you sign in with, **Compact**, the default, or **Large**, which keeps a phone's sizes on a computer, a tablet or a TV, easier to read from across a room. A phone shows both alike, and a browser signed out keeps the last size it showed. **Web player theme**: the web player's look on every browser you sign in with (see [Web player theme](themes-and-custom-code.md#theme-per-user)). |
 | **What I watch** | **Statistics** | The hours you watched, your most played titles, apps and devices, and your recent playbacks, with **Export CSV** (see [Statistics](statistics.md#my-account)) |
 | | **Continue Watching**, **Next Up** and **Hidden titles** | What your apps resume and suggest next, and the titles you hid (see [Continue Watching and Next Up](watch-state.md#continue-watching-and-next-up)) |

@@ -31,7 +31,7 @@ type Attempt struct {
 	Delivery, Reasons, Failure                        string
 	FirstByte, Reported, Stopped                      time.Time
 	MediaWait                                         time.Duration
-	Switched, HasVersions                             bool
+	Local, Switched, HasVersions                      bool
 }
 
 type attemptKey struct{ device, item accounts.ID }
@@ -41,6 +41,9 @@ type attemptEntry struct {
 	session [sha256.Size]byte
 	sources *AttemptSources
 	peak    int64
+	sent    [5]int64
+	samples int
+	sampled time.Time
 	// Kept inside the diagnostic ring only. A playback report for the
 	// item alone cannot tell which of its versions the device played.
 	version    accounts.ID

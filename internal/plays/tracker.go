@@ -288,13 +288,27 @@ func NewTracker(listen func(Change)) *Tracker {
 // report that neither pauses nor resumes is told as Progressed, with its
 // position.
 func (t *Tracker) Report(r Report) {
+	t.ReportAt(r, time.Time{})
+}
+
+// ReportAt records a position computed by the server at the given instant.
+// Client reports use Report so that an app cannot set the clock. Using the
+// time at which the server computed the position avoids losing listening
+// time to the delay between making a report and acquiring the tracker lock.
+func (t *Tracker) ReportAt(r Report, now time.Time) {
 	if r.User == (accounts.ID{}) || r.Title.Item == (accounts.ID{}) {
 		return
 	}
 	t.mu.Lock()
-	now := t.now()
+	if now.IsZero() {
+		now = t.now()
+	}
 	var changes []Change
 	p := t.playing[r.Device]
+	if p != nil && r.Kind == ReportProgress && now.Before(p.LastReport) {
+		t.mu.Unlock()
+		return
+	}
 	held := p != nil && p.Title.Item == r.Title.Item
 	last, ended := t.lastEnded[r.Device]
 	ended = ended && last.item == r.Title.Item

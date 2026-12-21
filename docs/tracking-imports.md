@@ -269,6 +269,8 @@ The first time versions are found for a title that earlier checks found none for
 
 Open **My account › Catalog availability**. Search by title or choose a library and select **Browse library**. The check uses your files, addons, parental controls, hidden titles, version filters and quality group. Opening the account page alone does not start a check.
 
+The titles appear as soon as the library or search returns them. **Loading…** beside a title means its availability is still being checked. You can open a title or a season during the checks. Going back to the list reuses the page already loading. The list and the season share up to three checks at a time. If an addon asks Polyfin to wait, a fresh stream list it already returned can still count.
+
 **Show only available titles on this page** keeps matches for your profile. The filter applies to the current page of up to eight titles or twelve episodes. You can still go to the next page when the filter leaves this one empty. Copies with matching provider IDs appear together on the page. Each keeps its own link, versions and episode order.
 
 For a series, Polyfin checks up to three released regular episodes and shows the first match. Choose **View episodes** to check a season, including specials. **Unverified** can mean there are more episodes to check, a source did not answer or numbering conflicts. A file labeled for another movie or episode cannot confirm a match. **Refresh** checks again using the server's usual cache and addon wait times. The date shows when Polyfin last checked the entry.

@@ -127,7 +127,30 @@ func TestCatalogAvailabilityForEachViewer(t *testing.T) {
 	if len(kids) != 3 || open.State != "available" || open.CheckedAt == nil || len(open.Versions) != 1 || open.Versions[0].Height != 1080 || open.Versions[0].Evidence != "listed" || kids["Tall Tale"].State != "missing" || kids["Far Off"].State != "upcoming" || a.requests("tt7002") != 0 || a.requests("tt7004") != 0 {
 		t.Fatalf("child results: %+v", kids)
 	}
+	var snapshots []CatalogPage
+	movies.Progress = func(page CatalogPage) error {
+		snapshots = append(snapshots, page)
+		return nil
+	}
 	adult := rows(member)
+	movies.Progress = nil
+	if len(snapshots) != 4 {
+		t.Fatalf("got %d updates", len(snapshots))
+	}
+	for i, page := range snapshots {
+		count := 0
+		for j, item := range page.Items {
+			if item.ID != snapshots[0].Items[j].ID || item.ID != adult[item.Name].ID {
+				t.Fatal("title changed position or identity")
+			}
+			if item.State == "checking" {
+				count++
+			}
+		}
+		if count != 4-i {
+			t.Fatalf("snapshot %d: %d pending", i, count)
+		}
+	}
 	if len(adult) != 4 || len(adult["Open Door"].Versions) != 2 || adult["Tall Tale"].State != "available" {
 		t.Fatalf("member results: %+v", adult)
 	}
