@@ -12,7 +12,7 @@ It sits next to the screenshot tools because it is the same kind of tool: Node s
 - **Go,** to build Polyfin and the synthetic provider of `internal/iptv`, a test binary.
 - **A PostgreSQL server** the tool may create a database on, such as the one of `compose.yaml`. The bench database is kept between runs (about 130 MB).
 - `capture.mjs` and the browser cases of `fluidity.mjs` need Chrome or Chromium and a built jellyfin-web, such as the one in the image (`/usr/share/polyfin/jellyfin-web`). The `--parallel` case needs neither.
-- **For `fluidity.mjs`:** FFmpeg in `PATH`, or `POLYFIN_FFMPEG`, which makes the versions' files once.
+- **For `fluidity.mjs`:** FFmpeg and ffprobe 9.1, the versions used in the Polyfin image and CI. Put both in `PATH` or set `POLYFIN_FFMPEG` and `POLYFIN_FFPROBE`. FFmpeg generates the test files and Polyfin uses ffprobe to analyze them over HTTP.
 
 ## Run it
 

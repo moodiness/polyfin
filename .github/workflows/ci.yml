@@ -730,10 +730,14 @@ jobs:
         run: |
           node --test docs/scripts/bench/compare.test.mjs
           npm --prefix docs/scripts/bench ci --no-audit --no-fund
-          if ! command -v ffmpeg || ! command -v ffprobe; then
-            scripts/ci-apt.sh update
-            scripts/ci-apt.sh install -y --no-install-recommends ffmpeg
-          fi
+      # Use the same tools as the image and the playback tests. Ubuntu
+      # 24.04's ffprobe lacks the HTTP request limits Polyfin uses.
+      - *setup-buildx
+      - *find-ffmpeg-archives
+      - *restore-ffmpeg-archives
+      - *fetch-ffmpeg-archives
+      - *keep-ffmpeg-archives
+      - *install-ffmpeg
       - name: Build the merge commit and its first parent
         run: |
           mkdir "$RUNNER_TEMP/base-src" "$RUNNER_TEMP/results"
@@ -753,7 +757,11 @@ jobs:
           docker exec polyfin-bench psql -U polyfin -d postgres -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION pg_stat_statements'
       - name: Seed once, then measure each server from a fresh process
         working-directory: docs/scripts/bench
+        env:
+          POLYFIN_FFMPEG: ${{ runner.temp }}/ffmpeg/bin/ffmpeg
+          POLYFIN_FFPROBE: ${{ runner.temp }}/ffmpeg/bin/ffprobe
         run: |
+          "$POLYFIN_FFPROBE" -hide_banner -h protocol=http | grep -F -- '-initial_request_size'
           node bench.mjs --polyfin "$RUNNER_TEMP/base" --fresh --runs 5 --cold-runs 0 --report-only
           for build in base candidate; do
             node bench.mjs --polyfin "$RUNNER_TEMP/$build" --runs 100 --cold-runs 0 --sql --report-only \
