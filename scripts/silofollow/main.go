@@ -64,11 +64,12 @@ type contractReport struct {
 }
 
 type appReport struct {
-	pin     silo.AppPin
-	current string
-	link    string
-	commits int
-	files   []fileChange
+	pin          silo.AppPin
+	current      string
+	link         string
+	commits      int
+	diffTimedOut bool
+	files        []fileChange
 }
 
 type fileChange struct {
@@ -154,7 +155,8 @@ func followApp(ctx context.Context, gh *github, pin silo.AppPin, ref string) (ap
 		return app, nil
 	}
 	c, err := gh.compare(ctx, pin.Repository, pin.Commit, current)
-	if err != nil {
+	app.diffTimedOut = errors.Is(err, errDiffTimeout)
+	if err != nil && !app.diffTimedOut {
 		return appReport{}, err
 	}
 	app.link, app.commits = c.HTMLURL, c.TotalCommits
@@ -173,11 +175,11 @@ func followApp(ctx context.Context, gh *github, pin silo.AppPin, ref string) (ap
 			app.files = append(app.files, fileChange{path: path, change: change, link: c.HTMLURL + "#diff-" + hex.EncodeToString(digest[:])})
 			continue
 		}
-		if len(c.Files) < compareLimit {
+		if !app.diffTimedOut && len(c.Files) < compareLimit {
 			continue
 		}
-		// The comparison lists only some of the files changed: their blobs
-		// tell the others.
+		// GitHub caps the list at 300 files and can time out computing it.
+		// Compare the blobs for any followed paths the diff cannot cover.
 		if after == nil {
 			if after, err = gh.tree(ctx, pin.Repository, current); err != nil {
 				return appReport{}, err
@@ -233,7 +235,9 @@ func (r report) write(w io.Writer) {
 	for _, app := range r.apps {
 		fmt.Fprintf(w, "\n### %s\n\n", app.pin.Repository)
 		fmt.Fprintf(w, "Followed at `%s`, now at `%s`", short(app.pin.Commit), short(app.current))
-		if app.link != "" {
+		if app.diffTimedOut {
+			fmt.Fprint(w, ". GitHub timed out generating the diff, so the files were compared by blob ID")
+		} else if app.link != "" {
 			fmt.Fprintf(w, ", %d %s later ([compare](%s))", app.commits, plural(app.commits, "commit", "commits"), app.link)
 		}
 		fmt.Fprintf(w, ". Of the %d files the rules cite, ", len(app.pin.Files))

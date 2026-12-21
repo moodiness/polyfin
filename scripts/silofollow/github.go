@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,8 @@ import (
 
 // maxWait is the longest the tool waits for GitHub's rate limit to reset.
 const maxWait = 15 * time.Minute
+
+var errDiffTimeout = errors.New("GitHub timed out generating the diff")
 
 // github reads GitHub's REST API, with the token of GITHUB_TOKEN or
 // GH_TOKEN when one is set: without, GitHub allows 60 requests an hour,
@@ -57,6 +60,11 @@ func (g *github) get(ctx context.Context, path, accept string) ([]byte, error) {
 		if !limited || attempt == 3 {
 			var problem struct{ Message string }
 			_ = json.Unmarshal(body, &problem)
+			// A 422 can also mean an invalid request. Only the diff timeout
+			// can be answered by comparing the trees instead.
+			if response.StatusCode == http.StatusUnprocessableEntity && strings.Contains(problem.Message, "diff is taking too long to generate") {
+				return nil, fmt.Errorf("GET %s: %w", path, errDiffTimeout)
+			}
 			return nil, fmt.Errorf("GET %s: %s: %s", path, response.Status, problem.Message)
 		}
 		if wait > maxWait {
@@ -158,6 +166,9 @@ func (g *github) tree(ctx context.Context, repository, commit string) (map[strin
 	}
 	if tree.Truncated {
 		return nil, fmt.Errorf("the tree of %s at %s is too large for GitHub's API", repository, commit)
+	}
+	if tree.Tree == nil {
+		return nil, fmt.Errorf("GitHub did not return the tree of %s at %s", repository, commit)
 	}
 	files := map[string]string{}
 	for _, entry := range tree.Tree {
