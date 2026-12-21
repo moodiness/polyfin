@@ -217,6 +217,9 @@ type Handler struct {
 	// fontsFor).
 	fonts    fontsFor
 	sessions *playback.Sessions
+	// startingPlays covers the wait before a player reports its start.
+	startingPlays atomic.Int64
+	visits        *cache.Cache[accounts.ID, homeVisits]
 	// subtitleFiles remembers the subtitle files described for each item
 	// and user: a subtitle address names a file by its index among them
 	// (see keepSubtitles).
@@ -455,11 +458,13 @@ func New(options Options) *Handler {
 	h.syncPlay.ended = h.groupEnded
 	h.quickConnectRefusals = newQuickConnectRefusals(options.Logger, func() time.Time { return h.now() })
 	h.listings = newListings(h.listVersions)
+	h.visits = newHomeVisits(func() time.Time { return h.now() })
 	// The tags of the images that changed behind their address are given
 	// from the first listing (see imageStamps).
 	h.images.stamps.load(h.imageDir(), options.Logger)
 	if options.Library != nil {
 		options.Library.OnVersionsChanged(h.versionsChanged)
+		options.Library.ListRowsWhen(h.playbackIdle)
 		options.Library.OnFirstPagesRead(h.firstPagesRead)
 	}
 	if options.Playback != nil {
@@ -469,7 +474,7 @@ func New(options Options) *Handler {
 		options.Playback.OnSpeechFound(h.speechFound)
 		// Subtitle tracks are read into the source cache while no app
 		// plays, as next episodes are preloaded.
-		options.Playback.IdleWhen(func() bool { return len(h.sessions.All()) == 0 })
+		options.Playback.IdleWhen(h.playbackIdle)
 		// A user's own paused movie may be closed for their next stream
 		// of its provider (see playback.Service.Hold).
 		options.Playback.PausedWhen(h.sessions.Paused)

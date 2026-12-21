@@ -435,20 +435,29 @@ const (
 // streams are in: known, and not asked again. A movie waiting for its
 // digital release has none, and its addons are not asked.
 func (s *Service) versionsOf(ctx context.Context, user accounts.User, id accounts.ID, mode listing) ([]Version, bool, error) {
-	// A channel Polyfin airs has one version: its playout.
-	if version, ok, err := s.virtualVersion(ctx, user, id); err != nil {
-		return nil, false, err
-	} else if ok {
-		return []Version{version}, true, nil
-	}
-	// A clip played before titles has one version: its file.
-	if versions, ok, err := s.prerollVersions(ctx, id); ok || err != nil {
+	if versions, ok, err := s.fixedVersions(ctx, user, id); ok || err != nil {
 		return versions, err == nil, err
 	}
 	t, v, err := s.target(ctx, user, id)
 	if err != nil {
 		return nil, false, err
 	}
+	return s.resolvedVersions(ctx, user, t, v, mode)
+}
+
+// fixedVersions handles the playout of a channel Polyfin airs and the file
+// of a clip played before titles. Neither needs a stream or subtitle addon.
+func (s *Service) fixedVersions(ctx context.Context, user accounts.User, id accounts.ID) ([]Version, bool, error) {
+	if version, ok, err := s.virtualVersion(ctx, user, id); err != nil {
+		return nil, false, err
+	} else if ok {
+		return []Version{version}, true, nil
+	}
+	return s.prerollVersions(ctx, id)
+}
+
+func (s *Service) resolvedVersions(ctx context.Context, user accounts.User, t target, v view, mode listing) ([]Version, bool, error) {
+	id := t.item
 	if t.kind == KindMovie {
 		if _, held, err := s.upcoming(ctx, v, id); err != nil || held {
 			return nil, err == nil, err
@@ -1788,12 +1797,23 @@ func (s *Service) subtitlesOf(ctx context.Context, user accounts.User, id accoun
 	if err != nil {
 		return nil, false, err
 	}
+	return s.resolvedSubtitles(ctx, t, subtitleAddons(t, v), hints, mode, func() ([]ExternalSubtitle, error) {
+		return s.keptFiles(ctx, id)
+	})
+}
+
+func subtitleAddons(t target, v view) []installed {
 	var serving []installed
 	for _, entry := range v.addons {
 		if serves(entry, "subtitles", t.metaType, t.id) {
 			serving = append(serving, entry)
 		}
 	}
+	return serving
+}
+
+func (s *Service) resolvedSubtitles(ctx context.Context, t target, serving []installed, hints SubtitleHints, mode listing,
+	kept func() ([]ExternalSubtitle, error)) ([]ExternalSubtitle, bool, error) {
 	lists := make([][]stremio.Subtitle, len(serving))
 	complete := true
 	if mode == waitAll {
@@ -1830,7 +1850,7 @@ func (s *Service) subtitlesOf(ctx context.Context, user accounts.User, id accoun
 			}
 		}
 	}
-	result, err := s.keptFiles(ctx, id)
+	result, err := kept()
 	if err != nil {
 		return nil, false, err
 	}

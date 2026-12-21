@@ -230,7 +230,7 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 	}
 	h.writeItems(w, r, user, page, start, total)
 	// The titles are queued once the answer is written (see listAhead).
-	h.listAhead(r.Context(), user, page)
+	h.listAhead(r.Context(), user, page, continueRow)
 }
 
 // playingItems lists what the user's devices play now.
@@ -333,7 +333,7 @@ func (h *Handler) nextUp(w http.ResponseWriter, r *http.Request) {
 		total = 0
 	}
 	h.writeListed(w, r, user, page, start, total, options)
-	h.listAhead(r.Context(), user, page)
+	h.listAhead(r.Context(), user, page, nextUpRow)
 }
 
 // nextUpItems lists Next Up for user, whole (see nextUpPage).

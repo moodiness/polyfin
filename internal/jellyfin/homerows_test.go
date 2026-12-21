@@ -313,7 +313,7 @@ func TestHomeRowsListTheirTitlesAhead(t *testing.T) {
 	movies3 := []accounts.ID{{3}, {4}, {5}}
 	rs.handler.listAhead(t.Context(), rs.member, []library.Item{{ID: accounts.ID{1}, Kind: library.KindChannel},
 		{ID: accounts.ID{2}, Kind: library.KindTrack}, {ID: movies3[0], Kind: library.KindMovie},
-		{ID: movies3[1], Kind: library.KindEpisode}, {ID: movies3[2], Kind: library.KindMovie}})
+		{ID: movies3[1], Kind: library.KindEpisode}, {ID: movies3[2], Kind: library.KindMovie}}, continueRow)
 	rs.listedAhead(t)
 	mu.Lock()
 	defer mu.Unlock()

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/cache"
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -16,8 +17,8 @@ import (
 // an app's request for those rows is answered, so that a title opened
 // from them lists its versions at once rather than a placeholder until
 // the addons answer.
-// The first version of the first homeRowPrepared titles is analyzed too,
-// those a user is most likely to play next, and the bytes of the segment
+// The first version of the homeRowPrepared titles a user is most likely
+// to play next is analyzed too (see visitRow), and the bytes of the segment
 // its play starts at read within the user's budget (see prepareRowTitle);
 // item details analyze the version a title opens with (see
 // prepareOpened).
@@ -38,13 +39,16 @@ const (
 // time, in the order they were asked for. Unlike preparations, it queues
 // what it cannot start yet: a row's titles come together, and dropping all
 // but two would leave most of them unlisted. Each title waits once per
-// user, which bounds the queue by the titles of the rows asked for.
+// user. The queue also has a server-wide limit, as each page holds a view.
 type listings struct {
 	list func(row context.Context, user accounts.User, title accounts.ID, prepare bool)
 
-	mu      sync.Mutex
-	running int
-	queue   []listing
+	// perRow limits how many stream lists to keep warm and capacity how
+	// many titles may hold a place, including the workers' current ones.
+	perRow, capacity int
+	mu               sync.Mutex
+	running          int
+	queue            []listing
 	// waiting holds the titles queued or being listed, for a row asked
 	// again meanwhile to queue none of them twice.
 	waiting map[preparationKey]bool
@@ -61,7 +65,14 @@ type listing struct {
 }
 
 func newListings(list func(row context.Context, user accounts.User, title accounts.ID, prepare bool)) *listings {
-	return &listings{list: list, waiting: map[preparationKey]bool{}}
+	// Use the same share as the memory caches. Always leave room for
+	// both rows of one home screen, and for the titles to be prepared.
+	const screen = int(rowKinds) * homeRowTitles
+	return &listings{
+		list: list, waiting: map[preparationKey]bool{},
+		perRow:   max(homeRowPrepared, cache.Budget(homeRowTitles)),
+		capacity: max(screen, cache.Budget(screen*maxRowsAhead)),
+	}
 }
 
 // add queues a user's title, unless it waits already, and starts a worker
@@ -79,6 +90,9 @@ func (l *listings) add(row context.Context, user accounts.User, title accounts.I
 				}
 			}
 		}
+		return
+	}
+	if len(l.waiting) >= l.capacity {
 		return
 	}
 	l.waiting[key] = true
@@ -110,29 +124,32 @@ func (l *listings) work() {
 	}
 }
 
-// listAhead lists, in the background, the versions of the movies and
-// episodes among the first homeRowTitles items of a row's answer, with
-// playback prepared ahead, and prepares the first homeRowPrepared of them.
-// It is called once the answer is written, which never waits for them,
-// and the queued titles do not hold the database while the home screen's
-// other rows are asked; they share the view the row's request, ctx's,
-// built (see library.SharedViews). Channels and music are left out: these
-// rows list neither, and their sources are not the version lists a
-// title's page waits for.
-func (h *Handler) listAhead(ctx context.Context, user accounts.User, items []library.Item) {
-	if !h.Accounts.Settings().PrepareAhead {
+// playbackIdle lets speculative work give way as soon as PlaybackInfo
+// starts, before the app reports its session. A paused session still
+// holds off preloading.
+func (h *Handler) playbackIdle() bool {
+	return h.startingPlays.Load() == 0 && h.sessions.Empty()
+}
+
+// listAhead queues a row's movies and episodes once the answer is
+// written. The order only decides what to list and prepare first.
+func (h *Handler) listAhead(ctx context.Context, user accounts.User, items []library.Item, kind homeRowKind) {
+	if !h.Accounts.Settings().PrepareAhead || !h.playbackIdle() {
 		return
 	}
-	var row context.Context
-	titles := 0
+	var titles []accounts.ID
 	for _, item := range items[:min(len(items), homeRowTitles)] {
 		if versioned(item.Kind) {
-			if row == nil {
-				row = library.SharedViews(ctx)
-			}
-			h.listings.add(row, user, item.ID, titles < homeRowPrepared)
-			titles++
+			titles = append(titles, item.ID)
 		}
+	}
+	if len(titles) == 0 {
+		return
+	}
+	row := library.SharedViews(ctx)
+	order := h.visitRow(user.ID, kind, titles)
+	for i, place := range order[:min(len(order), h.listings.perRow)] {
+		h.listings.add(row, user, titles[place], i < homeRowPrepared)
 	}
 }
 
@@ -145,6 +162,9 @@ func (h *Handler) listAhead(ctx context.Context, user accounts.User, items []lib
 // library.Background). An IPTV source is checked once for the listing,
 // which describes its title more than once (see iptv.CheckOnce).
 func (h *Handler) listVersions(row context.Context, user accounts.User, title accounts.ID, prepare bool) {
+	if !h.playbackIdle() || !h.Accounts.Settings().PrepareAhead {
+		return
+	}
 	ctx, cancel := context.WithTimeout(iptv.CheckOnce(library.Background(stremio.WithOrigin(row, stremio.OriginCatalogs))), preparationTimeout)
 	defer cancel()
 	versions, err := h.Library.Versions(ctx, user, title)
@@ -152,7 +172,10 @@ func (h *Handler) listVersions(row context.Context, user accounts.User, title ac
 		h.Logger.Debug("The versions of a title in a home row could not be listed ahead", "error", err)
 		return
 	}
-	if versions = h.offered(ctx, user, library.Item{ID: title}, versions); prepare && len(versions) > 0 {
+	if !prepare || !h.playbackIdle() {
+		return
+	}
+	if versions = h.offered(ctx, user, library.Item{ID: title}, versions); len(versions) > 0 {
 		h.prepareRowTitle(user, title, versions[0])
 	}
 }
@@ -168,12 +191,18 @@ func (h *Handler) prepareRowTitle(user accounts.User, title accounts.ID, version
 		return
 	}
 	h.prepare(preparationKey{user: user.ID, title: title, version: version.ID}, func(ctx context.Context) bool {
+		if !h.playbackIdle() {
+			return false
+		}
 		if _, analyzed := h.Playback.Analyzed(ctx, version.ID); !analyzed && !h.analyzeInTurn(ctx, []library.Version{version}) {
 			return false
 		}
 		var start time.Duration
 		if data, err := h.UserData.Get(ctx, user.ID, []accounts.ID{title}); err == nil {
 			start = data[title].Position
+		}
+		if !h.playbackIdle() {
+			return false
 		}
 		h.warmAhead(ctx, user, version, start)
 		return true

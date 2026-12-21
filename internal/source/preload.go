@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"errors"
+	"io"
 	"math"
 	"math/bits"
 	"time"
@@ -29,6 +30,24 @@ type Preloading struct {
 // played, the disk reached its reserve, or the budget was spent.
 var ErrPreloadHeld = errors.New("the preload was held back")
 
+// ErrPreloadUnsupported leaves a source to an actual play if finding
+// its length or reaching a span requires reading through unbudgeted bytes.
+var ErrPreloadUnsupported = errors.New("the source cannot preload just the requested bytes")
+
+// PreloadBudget leaves most of the cache and of the disk space above
+// reserve for actual plays. Preload checks the reserve again at each read.
+// A zero budget here means to skip the pass.
+func (c *Cache) PreloadBudget(reserve int64) int64 {
+	limit := c.policy().Limit
+	if free, ok := c.free(); ok {
+		limit = min(limit, free-reserve)
+	}
+	if limit/4 < blockSize {
+		return 0
+	}
+	return limit / 4
+}
+
 // Preload reads into the cache the spans of the source that spans gives
 // for its size, for a play that may come: in the background, as Warm
 // does, in pieces of preloadPiece. Before each piece, nothing may play,
@@ -38,21 +57,37 @@ var ErrPreloadHeld = errors.New("the preload was held back")
 // returns the bytes fetched, with ErrPreloadHeld when a check stopped it.
 func (s *Source) Preload(ctx context.Context, p Preloading, spans func(size int64) []Span) (int64, error) {
 	c := s.cache
-	s.mu.Lock()
-	sized, head := s.size >= 0, !s.has(0)
-	s.mu.Unlock()
-	if !sized && !c.mayPreload(p, blockSize) {
-		return 0, ErrPreloadHeld
-	}
 	started := c.now()
-	size, err := s.Size(ctx)
-	if err != nil {
-		return 0, err
-	}
 	var fetched int64
-	if !sized && head {
-		// Reaching the source read its first block.
-		fetched = min(blockSize, size)
+	size, sized := s.extent()
+	if !sized {
+		// Size would keep reading until EOF on a chunked response.
+		// A speculative read may only discover the size from the head.
+		s.mu.Lock()
+		head := !s.has(0)
+		s.mu.Unlock()
+		if head {
+			if p.Budget > 0 && p.Budget < blockSize || !c.mayPreload(p, blockSize) {
+				return 0, ErrPreloadHeld
+			}
+			r := s.reader(false, nil)
+			err := s.wait(ctx, r, 0)
+			r.Close()
+			if err != nil && !errors.Is(err, io.EOF) {
+				return 0, err
+			}
+			fetched = blockSize
+		}
+		size, sized = s.extent()
+		if sized {
+			fetched = min(fetched, size)
+		}
+		if err := c.pacePreload(ctx, started, fetched, p.Rate); err != nil {
+			return fetched, err
+		}
+		if !sized {
+			return fetched, ErrPreloadUnsupported
+		}
 	}
 	for _, span := range spans(size) {
 		span.Off, span.End = max(span.Off, 0), min(span.End, size)
@@ -65,21 +100,31 @@ func (s *Source) Preload(ctx context.Context, p Preloading, spans func(size int6
 			if p.Budget > 0 && fetched+missing > p.Budget || !c.mayPreload(p, missing) {
 				return fetched, ErrPreloadHeld
 			}
-			if err := s.Warm(ctx, piece); err != nil {
+			if err := s.warm(ctx, true, piece); err != nil {
+				// Only complete pieces count. A subtitle fill interrupted by
+				// playback checks the cache again before resuming.
 				return fetched, err
 			}
 			fetched += missing
-			if p.Rate > 0 {
-				due := started.Add(time.Duration(float64(fetched) / float64(p.Rate) * float64(time.Second)))
-				if wait := due.Sub(c.now()); wait > 0 {
-					if err := c.sleep(ctx, wait); err != nil {
-						return fetched, err
-					}
-				}
+			if err := c.pacePreload(ctx, started, fetched, p.Rate); err != nil {
+				return fetched, err
 			}
 		}
 	}
 	return fetched, nil
+}
+
+// pacePreload counts the first block too, even for short files or a
+// source that never supplied its length.
+func (c *Cache) pacePreload(ctx context.Context, started time.Time, fetched, rate int64) error {
+	if rate <= 0 || fetched == 0 {
+		return nil
+	}
+	due := started.Add(time.Duration(float64(fetched) / float64(rate) * float64(time.Second)))
+	if wait := due.Sub(c.now()); wait > 0 {
+		return c.sleep(ctx, wait)
+	}
+	return nil
 }
 
 // mayPreload reports whether Preload may fetch n bytes more: nothing

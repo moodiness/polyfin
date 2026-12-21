@@ -25,10 +25,11 @@ import (
 // the links of the addon's latest answers: renew makes those given before
 // expire.
 type readEpisodes struct {
-	mu    sync.Mutex
-	read  map[string]int
-	asked int
-	links int
+	mu        sync.Mutex
+	read      map[string]int
+	asked     int
+	subtitles atomic.Int64
+	links     int
 }
 
 func newReadEpisodes(t *testing.T) (*readEpisodes, string) {
@@ -39,7 +40,10 @@ func newReadEpisodes(t *testing.T) (*readEpisodes, string) {
 		switch path := r.URL.Path; {
 		case path == "/manifest.json":
 			_ = json.NewEncoder(w).Encode(stremio.Manifest{ID: "episodes", Name: "Episodes", Version: "1", Types: []string{"series"},
-				IDPrefixes: []string{"tt"}, Resources: []stremio.Resource{{Name: "stream"}}})
+				IDPrefixes: []string{"tt"}, Resources: []stremio.Resource{{Name: "stream"}, {Name: "subtitles"}}})
+		case strings.HasPrefix(path, "/subtitles/"):
+			e.subtitles.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"subtitles": []stremio.Subtitle{}})
 		case strings.HasPrefix(path, "/stream/series/"):
 			id := strings.TrimSuffix(strings.TrimPrefix(path, "/stream/series/"), ".json")
 			e.mu.Lock()
@@ -134,7 +138,11 @@ func TestTheNextEpisodesArePreloaded(t *testing.T) {
 	}
 	tr.report(t, "/Sessions/Playing/Stopped", map[string]any{"ItemId": tr.movie, "PositionTicks": 0})
 
+	before := episodes.subtitles.Load()
 	tr.handler.preloadNext(t.Context())
+	if n := episodes.subtitles.Load() - before; n != 0 {
+		t.Errorf("preloading made %d subtitle requests", n)
+	}
 	want := []string{numbered(tr.episodes[1]), numbered(tr.episodes[2])}
 	slices.Sort(want)
 	if files := episodes.files(); !slices.Equal(files, want) {

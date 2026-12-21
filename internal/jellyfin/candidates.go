@@ -553,16 +553,20 @@ func (h *Handler) playableToPlay(ctx context.Context, user accounts.User, item l
 		p.versions = h.recordingVersions(ctx, item)
 		return p, true, nil
 	}
-	title := h.listSubtitles(ctx, user, item, library.SubtitleHints{})
-	versions, complete, err := h.Library.VersionsToPlay(ctx, user, item.ID)
+	lists, err := h.Library.ListsToPlay(ctx, user, item.ID)
+	if err != nil {
+		return p, false, err
+	}
+	title := h.listSubtitles(lists, library.SubtitleHints{})
+	versions, complete, err := lists.Versions()
 	// Before offered, which leaves the failed out of versions in place.
 	p.unstarted = h.unstartedTorrent(versions)
 	h.offer(ctx, user, &p, versions)
 	var hinted <-chan []library.ExternalSubtitle
-	if len(p.versions) > 0 {
+	if lists.WantsHints && len(p.versions) > 0 {
 		played := p.versions[playedIndex(p.versions, opened, mediaSource)]
 		if hints := h.Playback.SubtitleHints(ctx, played); hints != (library.SubtitleHints{}) {
-			hinted = h.listSubtitles(ctx, user, item, hints)
+			hinted = h.listSubtitles(lists, hints)
 		}
 	}
 	grace := time.NewTimer(subtitleGrace)
@@ -593,11 +597,9 @@ func awaitSubtitles(grace <-chan time.Time, hinted, title <-chan []library.Exter
 	return fromHints, fromTitle, titleCame
 }
 
-// listSubtitles lists in the background the subtitle files of item for
-// user, asked with hints (see library.Service.SubtitlesFor), and sends
-// them, none when they could not be listed.
-func (h *Handler) listSubtitles(ctx context.Context, user accounts.User, item library.Item,
-	hints library.SubtitleHints) <-chan []library.ExternalSubtitle {
+// listSubtitles sends the files of a play in the background, none when
+// they could not be listed.
+func (h *Handler) listSubtitles(lists library.PlayLists, hints library.SubtitleHints) <-chan []library.ExternalSubtitle {
 	listed := make(chan []library.ExternalSubtitle, 1)
 	go func() {
 		var subtitles []library.ExternalSubtitle
@@ -607,7 +609,7 @@ func (h *Handler) listSubtitles(ctx context.Context, user accounts.User, item li
 			}
 			listed <- subtitles
 		}()
-		subtitles, err := h.Library.SubtitlesFor(ctx, user, item.ID, hints)
+		subtitles, err := lists.Subtitles(hints)
 		if err != nil {
 			subtitles = nil
 		}

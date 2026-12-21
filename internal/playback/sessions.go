@@ -184,6 +184,14 @@ func (s *Sessions) Paused(user, item accounts.ID) bool {
 	return paused
 }
 
+// Empty reports whether no device has an ongoing session, paused ones
+// included, without copying the devices and their play states.
+func (s *Sessions) Empty() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.devices) == 0
+}
+
 // All returns what every device plays, by device, as last reported.
 func (s *Sessions) All() map[accounts.ID]NowPlaying {
 	s.mu.Lock()
