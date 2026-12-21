@@ -215,8 +215,14 @@ func CheckImageCapabilities(data []byte) error {
 // Android RatingsCapability (shared network/api/RatingsCapabilityApi.kt),
 // which show no source unless it is available.
 var appRequired = map[string]map[string]string{
-	"/api/v2/subtitles/providers/status": {"enabled": "b", "revision": "s", "state": "s", "allowed": "b"},
-	"/api/v2/subtitles/ai/status":        {"enabled": "b", "transcribe_enabled": "b", "revision": "s", "state": "s", "allowed": "b"},
+	// Apple APIv2Client (Networking/APIv2/APIv2Client.swift) and Android
+	// CatalogV2Api (shared network/apiv2/CatalogV2Api.kt) check for
+	// unavailable episodes before requesting them. Android also checks
+	// the supported trailer types before offering a refresh.
+	"/api/v2/capabilities/unavailable-episodes": {"allowed": "b"},
+	"/api/v2/capabilities/trailers":             {"allowed": "b", "supported_types": "a", "statuses": "a", "cooldown_seconds": "i"},
+	"/api/v2/subtitles/providers/status":        {"enabled": "b", "revision": "s", "state": "s", "allowed": "b"},
+	"/api/v2/subtitles/ai/status":               {"enabled": "b", "transcribe_enabled": "b", "revision": "s", "state": "s", "allowed": "b"},
 	"/api/v2/diagnostics/capabilities": {"allowed": "b", "revision": "s", "state": "s", "server_instance_id": "s",
 		"accepted_schema_versions": "a", "max_bundle_bytes": "i", "max_manifest_bytes": "i", "retention_days": "i",
 		"consent_notice_version": "i", "upload_chunk_bytes": "i"},

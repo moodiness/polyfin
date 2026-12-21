@@ -609,10 +609,14 @@ func TestSystemInfoLinksAndRequestIDs(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, playable)
 	var info struct {
-		Links map[string]string `json:"links"`
+		ContractDigest string            `json:"contract_digest"`
+		Links          map[string]string `json:"links"`
 	}
 	if w := h.do(http.MethodGet, "/api/v2/system/info", nil); json.Unmarshal(w.Body.Bytes(), &info) != nil {
 		t.Fatalf("info: %s", w.Body)
+	}
+	if info.ContractDigest == "" || info.ContractDigest != Followed.Contract.SHA256 {
+		t.Errorf("contract_digest %q, want %q", info.ContractDigest, Followed.Contract.SHA256)
 	}
 	for _, link := range []string{"openapi", "capabilities", "identity"} {
 		if info.Links[link] == "" {

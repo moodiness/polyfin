@@ -252,6 +252,7 @@ type profile struct {
 	AutoPlayNextPreview        bool     `json:"auto_play_next_preview"`
 	LibraryRestrictionsEnabled bool     `json:"library_restrictions_enabled"`
 	AllowedLibraryIDs          []string `json:"allowed_library_ids"`
+	ExcludedTags               []string `json:"excluded_tags"`
 	CreatedAt                  string   `json:"created_at"`
 	UpdatedAt                  string   `json:"updated_at"`
 	// SyncID would line one person's profiles up across servers: Polyfin's
@@ -261,10 +262,10 @@ type profile struct {
 
 // profiles lists the one profile each user has, named after them. The
 // user's limits are the server's to apply, wherever they browse: the
-// profile itself restricts nothing more. A user has no more profiles, and
-// none makes requests, which Polyfin does not offer. With max_profiles at
-// 1, the apps' profile menu offers no Add Profile, whose creation Polyfin
-// refuses (see silotest.CheckProfiles), nor the avatars Silo bundles.
+// profile itself restricts nothing more. In particular it excludes no
+// custom tags. Polyfin accepts no requests from Silo's apps. Setting
+// max_profiles to 1 keeps Add Profile out of the apps' menu
+// (see silotest.CheckProfiles). Polyfin offers no bundled avatars.
 func (s *Server) profiles(w http.ResponseWriter, _ *http.Request, v viewer) {
 	created := instant(v.user.CreatedAt)
 	writeJSON(w, http.StatusOK, struct {
@@ -273,10 +274,11 @@ func (s *Server) profiles(w http.ResponseWriter, _ *http.Request, v viewer) {
 		MaxAdvisoryAgeSupported     bool      `json:"max_advisory_age_supported"`
 		RequireAdvisoryAgeSupported bool      `json:"require_advisory_age_supported"`
 		RequestsAllowedSupported    bool      `json:"requests_allowed_supported"`
+		ExcludedTagsSupported       bool      `json:"excluded_tags_supported"`
 		MaxProfiles                 int       `json:"max_profiles"`
 		FarmAvatarsSupported        bool      `json:"farm_avatars_supported"`
 	}{Items: []profile{{ID: v.user.ID.String(), Name: v.user.Name, AvatarSource: "none", IsPrimary: true,
-		QualityPreference: "auto", AllowedLibraryIDs: []string{}, CreatedAt: created, UpdatedAt: created}}, MaxProfiles: 1})
+		QualityPreference: "auto", AllowedLibraryIDs: []string{}, ExcludedTags: []string{}, CreatedAt: created, UpdatedAt: created}}, MaxProfiles: 1})
 }
 
 // instant writes a time as the API does: RFC 3339 in UTC, to the

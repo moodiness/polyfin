@@ -16,6 +16,12 @@ import (
 // DELETE, either taking any answer but 204 as a failure
 // (APIv2Client.setNotInterested and setMembership,
 // Networking/APIv2/APIv2Client.swift).
+//
+// Android also reads user_state.not_interested on cards and details
+// (shared model/catalog/CatalogModels.kt and network/apiv2/
+// CatalogDetailReadV2Models.kt). MembershipV2Api.notInterestedAvailable
+// (network/apiv2/MembershipV2Api.kt) requires state available and
+// allowed other than false before sending the individual changes.
 
 // markableTypes are the card types NotInterestedSync.canMark takes.
 var markableTypes = []string{"movie", "series"}

@@ -37,7 +37,7 @@ func (s *Server) notInterestedRoutes() {
 
 // notInterestedCapability tells the apps users may mark titles.
 func (s *Server) notInterestedCapability(w http.ResponseWriter, _ *http.Request, _ viewer) {
-	writeJSON(w, http.StatusOK, map[string]any{"state": "available", "allowed": true, "revision": revision})
+	writeJSON(w, http.StatusOK, map[string]any{"state": "available", "allowed": true, "revision": revision, "batch_not_interested": false})
 }
 
 // markable tells whether an item takes the mark: a movie, a video the

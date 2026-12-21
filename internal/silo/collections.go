@@ -217,6 +217,8 @@ func (s *Server) collectionCapabilities(w http.ResponseWriter, _ *http.Request, 
 		ImportSources             []string `json:"import_sources"`
 		Imports                   bool     `json:"imports"`
 		ItemReorder               bool     `json:"item_reorder"`
+		ItemsBatch                bool     `json:"items_batch"`
+		MaxItemsPerPatch          int      `json:"max_items_per_patch"`
 		LoginSharing              bool     `json:"login_sharing"`
 		AccountLists              bool     `json:"mdblist_account_lists"`
 		AccountListsConnectable   bool     `json:"mdblist_account_lists_connectable"`

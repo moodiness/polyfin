@@ -2,15 +2,14 @@ package silotest
 
 import "encoding/json"
 
-// CheckLibraryCount checks a library's count as the Android app shows it
-// in its phone library dock: CatalogRepository.libraryCount (shared
-// repository/CatalogRepository.kt) reads a page of one title of the
-// library (GET /api/v2/catalog with limit 1) and keeps its total unless
-// total_exact is false, which LibraryDock (androidApp
-// ui/screens/libraries/LibraryDock.kt) shows as the library's number of
-// titles. page is that page and titles the number of titles the library
-// lists when paged through to its end: a total marked exact is that
-// number, and one that is not leaves the dock without a count.
+// CheckLibraryCount checks the Android library header. The app asks for
+// one title in CatalogRepository.libraryCount (shared repository/
+// CatalogRepository.kt) and keeps the total unless total_exact is false.
+// With Browse filters active, headerCount uses the filtered page's
+// total under the same rule (androidApp ui/screens/libraries/
+// LibrariesScreen.kt).
+// An exact total must equal the number of titles listed across all
+// pages in that scope. Otherwise the header shows the library kind.
 func CheckLibraryCount(page []byte, titles int) error {
 	var doc object
 	if err := json.Unmarshal(page, &doc); err != nil {

@@ -15,7 +15,7 @@ import (
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
-// The count the Android app's library bar shows: a library's total, from
+// The count the Android app's library header shows: a library's total, from
 // a page of one title, unless total_exact is false (see
 // silotest.CheckLibraryCount).
 
@@ -51,8 +51,7 @@ func countedCatalog(t *testing.T, count int) string {
 
 // count reads the library's first title in the sort asked, as the
 // Android app reads its count, narrowed by facets, and returns the total
-// and whether it is exact, once the page meets the dock's rule for a
-// library of titles.
+// and whether it is exact, once the page meets the library header's rule.
 func (x shelf) count(t *testing.T, library, sort string, facets silotest.Facets, titles int) (int, bool) {
 	t.Helper()
 	status, data := x.do(t, http.MethodGet, "/api/v2/catalog?"+silotest.AppleCatalog(library, facets, sort, 1).Encode(), x.token, x.profile, nil)

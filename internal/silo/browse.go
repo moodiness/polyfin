@@ -1059,7 +1059,8 @@ func (s *Server) searchCapabilities(w http.ResponseWriter, _ *http.Request, _ vi
 		PeopleMediaScope bool   `json:"people_media_scope"`
 		BoxSets          bool   `json:"box_sets"`
 		LetterIndex      bool   `json:"letter_index"`
-	}{true, "available", "polyfin-1", true, s.boxSetsOn(), true})
+		ItemsBatch       bool   `json:"items_batch"`
+	}{Allowed: true, State: "available", Revision: revision, PeopleMediaScope: true, BoxSets: s.boxSetsOn(), LetterIndex: true})
 }
 
 // itemOf reads an item's description, answering the request when the
