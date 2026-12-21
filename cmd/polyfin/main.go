@@ -1028,6 +1028,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		Taste:       tastes,
 		Discovery:   lib,
 		FindRequest: jellyfinAPI.FindRequest,
+		Catalog:     jellyfinAPI.CatalogAvailability,
 		// Settings › Content › Posters previews the badges over real
 		// titles' posters.
 		PosterPreviews: jellyfinAPI,

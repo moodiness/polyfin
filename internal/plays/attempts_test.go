@@ -10,6 +10,47 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 )
 
+func TestPlayedVersionsRequireProgressForThisSessionAndUser(t *testing.T) {
+	t.Parallel()
+	now, enabled := time.Now(), true
+	h := NewHistory(nil, func() accounts.Settings { return accounts.Settings{PlaybackHistory: enabled} }, nil)
+	h.now = func() time.Time { return now }
+	u, d, i, v := accounts.ID{1}, accounts.ID{2}, accounts.ID{3}, accounts.ID{4}
+	start := func(session string) {
+		h.RecordSourceAttempt(Attempt{Started: now, User: u, Device: d, Item: i}, session, AttemptSources{Version: v})
+	}
+	start("cold")
+	h.MediaStarted("cold", d, i, now)
+	h.ReportAttempt("cold", u, d, i, ReportStart, false, nil)
+	h.ReportAttempt("cold", u, d, i, ReportProgress, false, nil)
+	h.ReportAttempt("", u, d, i, ReportAdvancing, false, nil)
+	h.ReportAttempt("cold", d, d, i, ReportAdvancing, false, nil)
+	h.ReportAttempt("cold", u, d, i, ReportStop, false, nil)
+	start("switched")
+	h.ReportAttempt("switched", u, d, i, ReportAdvancing, true, nil)
+	start("failed")
+	h.ReportAttempt("failed", u, d, i, ReportAdvancing, false, nil)
+	h.ReportAttempt("failed", u, d, i, ReportFailedStop, false, nil)
+	if got := h.PlayedVersions(u); len(got) != 0 {
+		t.Fatalf("unconfirmed play counted: %v", got)
+	}
+	start("played")
+	h.ReportAttempt("played", u, d, i, ReportAdvancing, false, nil)
+	h.ReportAttempt("played", u, d, i, ReportStop, false, nil)
+	if got := h.PlayedVersions(u); len(got) != 1 || !got[v] || len(h.PlayedVersions(d)) != 0 {
+		t.Fatalf("wrong user or version: %v", got)
+	}
+	enabled = false
+	if len(h.PlayedVersions(u)) != 0 {
+		t.Fatal("history off")
+	}
+	enabled = true
+	now = now.Add(AttemptLife + time.Second)
+	if len(h.PlayedVersions(u)) != 0 {
+		t.Fatal("expired version")
+	}
+}
+
 func TestAttemptCorrelation(t *testing.T) {
 	t.Parallel()
 	now := time.Now()

@@ -67,12 +67,12 @@ func (h *Handler) FindWatchlistVersions(ctx context.Context, user accounts.User,
 	default:
 		return watchlist.Unseen, nil
 	}
-	return h.findVersions(ctx, user, asked, nil)
+	return h.findVersions(ctx, user, asked, nil, nil)
 }
 
 // A request applies its extra conditions to each version that survives
 // the same visibility, filter and quality checks as the watchlist.
-func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked accounts.ID, match *versionMatch) (watchlist.Found, error) {
+func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked accounts.ID, match *versionMatch, catalog *catalogCheck) (watchlist.Found, error) {
 	versions, complete, err := h.Library.WatchlistVersions(ctx, user, asked)
 	if errors.Is(err, library.ErrNotFound) {
 		return watchlist.Unseen, nil
@@ -81,8 +81,32 @@ func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked ac
 		return watchlist.Unknown, err
 	}
 	rules := h.userRules(user)
+	if catalog != nil && len(versions) > 1 {
+		ids := make([]accounts.ID, len(versions))
+		for i, v := range versions {
+			ids[i] = v.ID
+		}
+		ctx = h.Playback.AnalyzedAhead(ctx, ids)
+	}
 	for _, v := range versions {
-		known := h.knownAnalyses(ctx, v)
+		if ctx.Err() != nil {
+			complete = false
+			break
+		}
+		// OtherTitle already accounts for season packs, numbering overrides
+		// on local files and remakes. Enforce it even without hide rules.
+		if elsewhere(v) {
+			complete = false
+			if catalog != nil {
+				catalog.title.Numbering = true
+			}
+			continue
+		}
+		if catalog != nil && h.Playback.Failed(v.ID) && !h.didNotStart(v) {
+			complete = false
+			continue
+		}
+		known, analyzed := h.versionEvidence(ctx, v)
 		facts := factsFromAnalyses(v, known)
 		if rules.hides() && rules.hidden(v, facts) || rules.filters.hidden(v, facts) || !user.FitsGroup(facts.height) {
 			continue
@@ -92,10 +116,16 @@ func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked ac
 		}
 		switch match.version(v, facts, known) {
 		case watchlist.Available:
-			return watchlist.Available, nil
+			if catalog == nil {
+				return watchlist.Available, nil
+			}
+			catalog.add(v, facts, analyzed)
 		case watchlist.Unknown:
 			complete = false
 		}
+	}
+	if catalog != nil && len(catalog.title.Versions) != 0 {
+		return watchlist.Available, nil
 	}
 	if !complete {
 		return watchlist.Unknown, nil

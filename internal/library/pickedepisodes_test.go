@@ -120,7 +120,7 @@ func TestPickedEpisodesListAsEpisodesDo(t *testing.T) {
 				wantKept = append(wantKept, r)
 			}
 		}
-		if got := list.records(func(id accounts.ID) bool { return id == want[0].ID || id == want[2].ID }); !reflect.DeepEqual(got, wantKept) {
+		if got := list.records(map[accounts.ID]bool{want[0].ID: true, want[2].ID: true}); !reflect.DeepEqual(got, wantKept) {
 			t.Errorf("%s: records kept\n%+v\nwant\n%+v", order, got, wantKept)
 		}
 	}

@@ -248,6 +248,7 @@ type Options struct {
 	// Discovery reads only the listings visible to the account that asks.
 	Discovery   Discovery
 	FindRequest accounts.RequestFinder
+	Catalog     CatalogFinder
 	// Moonfin keeps what Moonfin's apps sync, which the administrator's
 	// defaults, each user's page and My account show; nil shows none.
 	Moonfin *moonfin.Store
@@ -337,6 +338,8 @@ type handler struct {
 	now func() time.Time
 	// previews are the members' turns at IPTV previews (see previewTurn).
 	previews memberTurns
+	// A member opening another season cannot multiply stream checks.
+	catalogs memberTurns
 	// checks spaces the checks of addons asked by hand.
 	checks spacing
 	// checkAll is the last Check all, or the one under way.
@@ -527,6 +530,7 @@ func New(options Options) http.Handler {
 	mux.Handle("PUT /admin/api/account/home-rows/{id}", h.signedIn(h.setOwnHomeRow))
 	mux.Handle("GET /admin/api/account/requests", h.signedIn(h.requests(false)))
 	mux.Handle("GET /admin/api/account/request-titles", h.signedIn(h.requestTitles))
+	mux.Handle("GET /admin/api/account/catalog", h.signedIn(h.accountCatalog))
 	mux.Handle("GET /admin/api/account/request-languages", h.signedIn(h.requestLanguages))
 	mux.Handle("POST /admin/api/account/requests", h.signedIn(h.requestContent))
 	mux.Handle("DELETE /admin/api/account/requests/{id}", h.signedIn(h.cancelRequest))

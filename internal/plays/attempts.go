@@ -41,6 +41,10 @@ type attemptEntry struct {
 	session [sha256.Size]byte
 	sources *AttemptSources
 	peak    int64
+	// Kept inside the diagnostic ring only. A playback report for the
+	// item alone cannot tell which of its versions the device played.
+	version    accounts.ID
+	progressed bool
 }
 
 // The ring and both indexes are bounded together. A delayed segment or
@@ -70,7 +74,7 @@ func (h *History) RecordSourceAttempt(a Attempt, session string, sources Attempt
 	a.DeviceName = clip(logs.Redact(a.DeviceName))
 	a.Source = clip(logs.Redact(a.Source))
 	a.Reasons = clip(a.Reasons)
-	e := &attemptEntry{Attempt: a}
+	e := &attemptEntry{Attempt: a, version: sources.Version}
 	if sources.Chosen != (SourceKey{}) || len(sources.Missed) > 0 {
 		sources.Missed = maps.Clone(sources.Missed)
 		e.sources = &sources
@@ -185,6 +189,8 @@ func (h *History) MediaStarted(session string, device, item accounts.ID, request
 const (
 	ReportFailure    = -1
 	ReportFailedStop = -2
+	// ReportAdvancing is a non-paused report past the last known position.
+	ReportAdvancing = -3
 )
 
 // ReportAttempt updates the same attempt on a start, progress, stop or
@@ -202,6 +208,12 @@ func (h *History) ReportAttempt(session string, user, device, item accounts.ID, 
 		return
 	}
 	e.Switched = e.Switched || switched
+	if event == ReportAdvancing {
+		if session != "" {
+			e.progressed = true
+		}
+		event = ReportProgress
+	}
 	switch event {
 	case ReportFailure:
 		e.Failure = FailedStream
@@ -217,7 +229,7 @@ func (h *History) ReportAttempt(session string, user, device, item accounts.ID, 
 		}
 	}
 	// The meter has its own lock. Never read it under the history lock.
-	if received == nil || e.sources == nil || e.sources.Version == (accounts.ID{}) || e.Switched || event != ReportProgress {
+	if received == nil || e.sources == nil || e.sources.Chosen == (SourceKey{}) || e.sources.Version == (accounts.ID{}) || e.Switched || event != ReportProgress {
 		s.mu.Unlock()
 		return
 	}
@@ -228,4 +240,24 @@ func (h *History) ReportAttempt(session string, user, device, item accounts.ID, 
 		e.peak = max(e.peak, rate)
 		s.mu.Unlock()
 	}
+}
+
+// PlayedVersions takes one snapshot per catalog page. The version ID is
+// specific to the item. A failed or switched session cannot vouch for it.
+func (h *History) PlayedVersions(user accounts.ID) map[accounts.ID]bool {
+	if user == (accounts.ID{}) || !h.settings().PlaybackHistory {
+		return nil
+	}
+	cutoff := h.now().Add(-AttemptLife)
+	s := &h.attempts
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	played := make(map[accounts.ID]bool)
+	for _, e := range s.ring {
+		if e != nil && e.User == user && e.progressed && !e.Started.Before(cutoff) &&
+			e.Failure == "" && !e.Switched && e.version != (accounts.ID{}) {
+			played[e.version] = true
+		}
+	}
+	return played
 }
