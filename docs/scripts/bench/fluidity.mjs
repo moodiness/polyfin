@@ -117,9 +117,6 @@ const cells = [
   },
 ]
 
-/** The cases with a catalog: all but the home page's. */
-const cataloged = cells.filter((cell) => cell.scenario !== 'home')
-
 const values = parseArgs({
   options: {
     'database-url': { type: 'string', default: process.env.BENCH_DATABASE_URL },
@@ -128,6 +125,8 @@ const values = parseArgs({
     web: { type: 'string', default: process.env.POLYFIN_WEB_DIR },
     chrome: { type: 'string', default: process.env.CHROME_PATH ?? defaultChrome() },
     runs: { type: 'string', default: '10' },
+    parallel: { type: 'string' },
+    'verify-diagnostics': { type: 'boolean', default: false },
     modes: { type: 'string', default: 'warm,cold' },
     only: { type: 'string', default: '' },
     'stream-delay': { type: 'string', default: '1500' },
@@ -155,6 +154,10 @@ const values = parseArgs({
   },
 }).values
 
+const cataloged = cells.filter((cell) =>
+  values.parallel ? cell.id === 'native-now' : cell.scenario !== 'home',
+)
+
 function defaultChrome() {
   const candidates = {
     darwin: [
@@ -181,7 +184,10 @@ const ffmpeg = process.env.POLYFIN_FFMPEG ?? 'ffmpeg'
  * so that Polyfin takes the files for the title rather than for a clip.
  */
 async function makeMedia() {
-  const dir = join(tmpdir(), 'polyfin-fluidity-media')
+  const dir = join(
+    tmpdir(),
+    values.parallel ? 'polyfin-concurrent-media' : 'polyfin-fluidity-media',
+  )
   await mkdir(dir, { recursive: true })
   const make = (name, args) => {
     const path = join(dir, name)
@@ -199,11 +205,15 @@ async function makeMedia() {
   // prettier-ignore
   make('direct.mp4', [
     '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=24',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '180',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', values.parallel ? '18' : '180',
     '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high',
     '-b:v', '8M', '-maxrate', '10M', '-bufsize', '16M',
     '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-movflags', '+faststart',
   ])
+  if (values.parallel) {
+    const path = join(dir, kinds.direct.file)
+    return { dir, files: { direct: { path, size: statSync(path).size } } }
+  }
   make('repack.mkv', ['-i', join(dir, 'direct.mp4'), '-c', 'copy'])
   // prettier-ignore
   make('convert.mkv', [
@@ -256,7 +266,7 @@ async function startFixture({ media, runs, latency, streamDelay, sourceRate, str
     ...(full
       ? {
           description: `A title of the fluidity bench, case ${title.cell.id}.`,
-          runtime: '20 min',
+          runtime: values.parallel ? '1 min' : '20 min',
           released: '2024-03-14T00:00:00.000Z',
         }
       : {}),
@@ -332,7 +342,7 @@ async function startFixture({ media, runs, latency, streamDelay, sourceRate, str
         event.kind = 'image'
         const { index } = byId.get(match[2])
         const file =
-          match[1] === 'posters'
+          match[1] === 'posters' || values.parallel
             ? join(posterDir, posters[index % posters.length])
             : join(media.dir, `backdrop-${index % 6}.jpg`)
         return send(response, 'image/jpeg', await readFile(file))
@@ -577,17 +587,19 @@ async function nativeRun(app, base, title, wait) {
     return answer.bytes
   })
   const source = info.MediaSources?.[0]
-  if (!source) throw new Error(`no version of ${title.name}`)
+  if (!source) throw new Error(`no version of ${title.name} (${info.ErrorCode ?? 'unknown'})`)
   const url = source.SupportsDirectPlay
     ? `${base}/Videos/${title.itemId}/stream?static=true&mediaSourceId=${source.Id}&playSessionId=${info.PlaySessionId}&api_key=${app.token}`
     : `${base}${source.TranscodingUrl}`
   await step('Stream, first MiB', async () => {
     const response = await fetch(url, { headers: { range: 'bytes=0-' } })
+    if (!response.ok) throw new Error(`media request returned HTTP ${response.status}`)
     let read = 0
     for await (const chunk of response.body) {
       read += chunk.length
       if (read >= 1 << 20) break
     }
+    if (values.parallel && read < 1 << 20) throw new Error('incomplete first MiB')
     return read
   })
   const play = steps.slice(1).reduce((total, each) => total + each.ms, 0)
@@ -1006,6 +1018,43 @@ function fixtureEvents(fixture, from, to, t0) {
     }))
 }
 
+/** Start a different title on each device together, with one warm-up round.
+ * The native clients do not decode or report progress. Keep only timings. */
+async function concurrentStarts() {
+  const clients = Number(values.parallel)
+  const rounds = Number(values.runs)
+  if (!Number.isInteger(clients) || clients < 2 || clients > 32)
+    throw new Error('give --parallel a device count from 2 to 32')
+  if (!Number.isInteger(rounds) || rounds < 1) throw new Error('give --runs a positive integer')
+  const { polyfin, fixture, api } = await startStage(await makeMedia(), clients - 1)
+  const apps = []
+  for (let i = 0; i < clients; i++)
+    apps.push(await nativeApp(polyfin.url, users.themed, `device-${i}`))
+  const samples = []
+  for (let n = 0; n <= rounds; n++) {
+    const runs = await Promise.all(
+      apps.map((app, i) => nativeRun(app, polyfin.url, fixture.titles[i], 0)),
+    )
+    for (const run of runs) {
+      if (run.method !== 'DirectPlay') throw new Error(`expected DirectPlay, got ${run.method}`)
+      if (n > 0) samples.push({ ms: run.playMs, info: run.steps[1].ms, stream: run.steps[2].ms })
+    }
+  }
+  if (values['verify-diagnostics']) {
+    const { items, limit } = await api.get('/admin/api/statistics/attempts')
+    const expected = Math.min((rounds + 1) * clients, limit)
+    const served = items.filter((a) => !a.failure && a.firstByteMs != null && a.reportedMs == null)
+    if (items.length !== expected || served.length !== expected)
+      throw new Error(
+        `expected ${expected} served attempts, got ${served.length} of ${items.length}`,
+      )
+  }
+  log(`${samples.length} direct starts on ${clients} devices, through the first MiB`)
+  if (values.json)
+    await writeFile(values.json, JSON.stringify({ clients, rounds, samples }, null, 2))
+  return 0
+}
+
 async function main() {
   if (values.from) {
     // The report of earlier runs, from their --json files, measuring nothing.
@@ -1021,6 +1070,7 @@ async function main() {
   if (!values['database-url']) throw new Error('give --database-url or BENCH_DATABASE_URL')
   if (!existsSync(values.polyfin))
     throw new Error(`${values.polyfin} not found: build Polyfin first`)
+  if (values.parallel) return concurrentStarts()
   if (!values.web || !existsSync(join(values.web, 'index.html'))) {
     throw new Error('give --web or POLYFIN_WEB_DIR: a folder of jellyfin-web, built')
   }

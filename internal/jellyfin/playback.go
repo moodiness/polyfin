@@ -356,6 +356,7 @@ func (n *looseInt) UnmarshalJSON(data []byte) error {
 
 // playbackInfoRequest is the PlaybackInfoDto apps post.
 type playbackInfoRequest struct {
+	trace                *playTrace
 	MaxStreamingBitrate  looseInt
 	AudioStreamIndex     looseInt
 	SubtitleStreamIndex  looseInt
@@ -472,10 +473,12 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	} else if reached {
 		// The title is named to the notifications, as far as it is found.
 		var item library.Item
-		if h.PlayFailed != nil {
+		if h.PlayFailed != nil || h.History != nil {
 			item, _ = h.played(r.Context(), user, opened)
 		}
-		h.refusePlay(w, r, user, item, "RateLimitExceeded", plays.FailedLimit)
+		request.trace = h.newPlayTrace(r, user, item, arrived)
+		defer request.trace.finish(r.Context())
+		h.refusePlay(w, r, user, item, request.trace, "RateLimitExceeded", plays.FailedLimit)
 		return
 	}
 	// Whether the device's profile was known before this request: item
@@ -498,6 +501,8 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		h.browseError(w, r, err)
 		return
 	}
+	request.trace = h.newPlayTrace(r, user, item, arrived)
+	defer request.trace.finish(r.Context())
 	// A movie waiting for its digital release does not play: Jellyfin's
 	// NotAllowed, which jellyfin-web tells as playback not allowed, while
 	// its page tells when it is out.
@@ -513,6 +518,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 				out = day.Format(time.DateOnly)
 			}
 			h.Logger.Info("A movie waiting for its digital release was not played", "item", item.ID, "out", out)
+			request.trace.Failure = "unreleased"
 			writeJSON(w, http.StatusOK, noCompatibleStream{MediaSources: []MediaSourceInfo{}, ErrorCode: "NotAllowed"})
 			return
 		}
@@ -534,7 +540,9 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	defer func() { start.answer(picked) }()
 	// A stale list is played as it is, while its addon is asked again: the
 	// new answers are waited for only when none of its versions plays.
+	sourcesAt := time.Now()
 	p, complete, err := h.playableToPlay(r.Context(), user, item, opened, request.MediaSourceId)
+	request.trace.Sources = time.Since(sourcesAt)
 	if err != nil {
 		h.browseError(w, r, err)
 		return
@@ -653,10 +661,12 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	unstarted, full := choice.unstarted || p.unstarted, choice.limited
 	// A play that stopped waiting for a torrent does not wait for it again.
 	if choice.decided == nil && !complete && !choice.late && r.Context().Err() == nil {
+		sourcesAt = time.Now()
 		versions, err := h.Library.Versions(r.Context(), user, item.ID)
+		request.trace.Sources += time.Since(sourcesAt)
 		if err != nil && !appLimitReached(r) {
 			if patient != nil {
-				h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedNoStream)
+				h.refusePlay(w, r, user, item, request.trace, "NoCompatibleStream", plays.FailedNoStream)
 				return
 			}
 			h.browseError(w, r, err)
@@ -675,6 +685,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// the torrents go on starting and their analyses on being read, which
 	// its next try finds done (see limitedWait).
 	if choice.decided == nil && appLimitReached(r) {
+		request.trace.Failure = "timeout"
 		h.Logger.Info("A torrent version is still starting as the app's time limit nears: the app is told to try again", "item", item.ID)
 		writeJSON(w, http.StatusOK, noCompatibleStream{MediaSources: []MediaSourceInfo{}, ErrorCode: "RateLimitExceeded"})
 		return
@@ -687,17 +698,17 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 			// tells as media that cannot be played at this time, rather than
 			// as media no app plays.
 			h.Logger.Info("No version plays now: a torrent version could not start, see System › Health", "item", item.ID)
-			h.refusePlay(w, r, user, item, "RateLimitExceeded", plays.FailedNoStream)
+			h.refusePlay(w, r, user, item, request.trace, "RateLimitExceeded", plays.FailedNoStream)
 			return
 		}
 		if full {
 			// A version of a source whose connections were all in use was
 			// passed over, and none other plays.
 			h.Logger.Info("No version plays now: a version's provider has all its connections in use", "item", item.ID)
-			h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedLimit)
+			h.refusePlay(w, r, user, item, request.trace, "NoCompatibleStream", plays.FailedLimit)
 			return
 		}
-		h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedNoStream)
+		h.refusePlay(w, r, user, item, request.trace, "NoCompatibleStream", plays.FailedNoStream)
 		return
 	}
 	chosen, unreadable, versions, at := choice.decided, choice.unreadable, p.versions, openedIndex(opened, p.versions)
@@ -715,6 +726,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// FFmpeg starts as the app reads the answer (see startWithPlay).
 	fromStart := chosen.decision.HLS && !chosen.decision.Progressive && request.StartTimeTicks.value == 0
 	session, early := h.playSession(item.ID, grant, fromStart)
+	request.trace.Source = chosen.version.Addon
 	chosenSource := h.decidedSource(r, p, *chosen, request, session)
 	// Every version listed is named for the profile sent: the one chosen
 	// from its decision, the others from what is known of them.
@@ -736,6 +748,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// An app that named a version, the title's own identifier included,
 	// gets the version chosen alone, as from Jellyfin.
 	if request.MediaSourceId != "" {
+		request.trace.ready(session, chosen.decision)
 		writeJSON(w, http.StatusOK, playbackInfoResponse{MediaSources: []MediaSourceInfo{chosenSource}, PlaySessionId: session})
 		return
 	}
@@ -783,6 +796,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 			sources = append(sources, described)
 		}
 	}
+	request.trace.ready(session, chosen.decision)
 	writeJSON(w, http.StatusOK, playbackInfoResponse{MediaSources: sources, PlaySessionId: session})
 }
 
@@ -921,12 +935,13 @@ func (h *Handler) readPlaybackInfoBody(w http.ResponseWriter, r *http.Request, b
 // index is its place among the title's versions, id the media source it
 // is, and source its description so far.
 type decided struct {
-	index    int
-	version  library.Version
-	id       accounts.ID
-	analysis media.Analysis
-	source   MediaSourceInfo
-	decision playback.Decision
+	analysisTime time.Duration
+	index        int
+	version      library.Version
+	id           accounts.ID
+	analysis     media.Analysis
+	source       MediaSourceInfo
+	decision     playback.Decision
 	// unstarted tells, of a version decide refused, a torrent whose index
 	// could not be read in time for the play (see
 	// playback.TorrentUnstarted).

@@ -2,6 +2,62 @@ import type en from '../en/statistics'
 
 const statistics: typeof en = {
   statistics: {
+    diagnostics: {
+      title: 'Diagnostic',
+      help: (limit: number) =>
+        `Jusqu’à ${limit} requêtes PlaybackInfo sur 24 h, effacées au redémarrage. Une appli peut interroger un titre sans le lire.`,
+      refresh: 'Actualiser',
+      allApps: 'Toutes les applis',
+      empty: 'Aucune requête',
+      emptyHint: 'Ouvrez un titre dans une appli Jellyfin, puis actualisez cette page.',
+      requests: 'Requêtes',
+      errors: 'Échecs',
+      confirmed: 'Lectures signalées par l’appli',
+      switches: 'Changements de source',
+      timings: 'Temps de démarrage',
+      stage: 'Étape',
+      samples: 'Mesures',
+      median: 'Médiane',
+      preparation: 'Source sélectionnée',
+      firstByte: 'Premier octet média envoyé',
+      report: 'Premier signal de l’appli',
+      explanation:
+        'Délais depuis la requête PlaybackInfo. Seules les étapes observées comptent. Le premier octet envoyé peut précéder la première image. Le P95 couvre 95 % des mesures.',
+      recent: 'Requêtes récentes',
+      all: 'Toutes',
+      noFailures: 'Aucun échec pour cette sélection.',
+      lookup: 'Titre et droits d’accès',
+      sources: 'Recherche des sources',
+      selection: 'Sélection, analyse comprise',
+      analysis: 'Dont analyse de la dernière version',
+      mediaWait: 'De la demande du média au premier octet',
+      stop: 'Fin de session',
+      tries: 'Versions essayées',
+      switched: 'Source modifiée',
+      unknown: 'Titre inconnu',
+      states: {
+        prepared: 'Préparée',
+        served: 'Données envoyées',
+        reported: 'Signalée',
+        stopped: 'Arrêtée',
+        failed: 'Échec',
+        cancelled: 'Annulée',
+      },
+      helpFor: {
+        app_error:
+          'L’appli a signalé un échec. Essayez le même titre dans une autre appli ou avec une autre piste.',
+        no_compatible_stream:
+          'Aucun flux compatible. Vérifiez les versions du titre et les droits de conversion de l’utilisateur.',
+        limit:
+          'Limite de lecture ou du fournisseur atteinte. Vérifiez les flux actifs avant de réessayer.',
+        stream_error: 'Flux interrompu. Vérifiez la source et le transcodeur dans Santé.',
+        unreleased: 'Ce titre attend sa sortie numérique. Vérifiez sa date de sortie.',
+        timeout:
+          'Le délai de l’appli est écoulé. Essayez une autre version ou vérifiez le torrent dans Santé.',
+        request_error:
+          'La préparation a échoué. Consultez le journal du serveur à l’heure de cette requête.',
+      },
+    },
     title: 'Statistiques',
     description:
       'Comment le serveur est utilisé\u202f: heures regardées et écoutées, titres, morceaux, applis et appareils, et comment les vidéos arrivent aux applis. Les livres audio ne sont pas comptés.',

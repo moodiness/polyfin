@@ -978,7 +978,9 @@ func windowApp(r *http.Request) bool {
 // each within the versions tried, past those held back or with no
 // connection or tuner free (see playback.Service.TuneOrder).
 func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user accounts.User, channel library.Item, opened accounts.ID, request playbackInfoRequest) {
+	sourcesAt := time.Now()
 	versions, err := h.Library.Versions(r.Context(), user, channel.ID)
+	request.trace.Sources = time.Since(sourcesAt)
 	if err != nil {
 		h.browseError(w, r, err)
 		return
@@ -1028,8 +1030,12 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 		}
 		// A stream that answers no live stream fails within seconds: the
 		// next one is tried at once.
+		request.trace.Tries++
 		_, kept := h.Playback.KnownLive(r.Context(), version.ID)
+		analyzing := time.Now()
 		analysis, err := h.Playback.AnalyzeLive(playback.ForUser(r.Context(), user.ID), version)
+		request.trace.Analysis = time.Since(analyzing)
+		request.trace.Selection = time.Since(sourcesAt) - request.trace.Sources
 		if err != nil {
 			if passingFailure(err) {
 				passing = true
@@ -1081,7 +1087,7 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 		}
 		h.Library.ChannelUnplayable(user.ID, channel.ID, everyone)
 	}
-	h.refusePlay(w, r, user, channel, "NoCompatibleStream", plays.FailedNoStream)
+	h.refusePlay(w, r, user, channel, request.trace, "NoCompatibleStream", plays.FailedNoStream)
 }
 
 // passingFailure reports whether a channel's stream failed for the moment
@@ -1349,6 +1355,9 @@ func (h *Handler) liveSource(r *http.Request, channel library.Item, version libr
 	if decision.AudioStreamIndex >= 0 {
 		source.DefaultAudioStreamIndex = new(decision.AudioStreamIndex)
 	}
+	request.trace.Selection = time.Since(request.trace.Started) - request.trace.Lookup - request.trace.Sources
+	request.trace.Source = version.Addon
+	request.trace.ready(session, decision)
 	return source, true
 }
 

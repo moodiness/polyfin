@@ -2,7 +2,7 @@
 
 `bench.mjs` measures what a user of a large library waits for in the web player: its home page, its live TV guide and its search. It replays the requests jellyfin-web sends for those screens against Polyfin built from this repository, filled with a large IPTV library, prints their times, and exits with 1 when a screen's warm p95 passes its budget. `fluidity.mjs` measures how fast a title opens and plays, in jellyfin-web and for a native app (see [Fluidity](#fluidity)).
 
-Run it before each minor release. CI does not run it: it takes several minutes and needs a quiet machine.
+Run the full bench on a quiet machine before each minor release. Pull requests also run the [comparison](#pull-request-comparison) on a single runner.
 
 It sits next to the screenshot tools because it is the same kind of tool: Node scripts with a `package.json` of their own, so that the documentation's `npm ci` never installs them, run against a local build and a PostgreSQL server, and formatted with the documentation's Prettier (`npm --prefix docs run format:check` covers `docs/scripts`).
 
@@ -11,7 +11,7 @@ It sits next to the screenshot tools because it is the same kind of tool: Node s
 - **Node 24** or later.
 - **Go,** to build Polyfin and the synthetic provider of `internal/iptv`, a test binary.
 - **A PostgreSQL server** the tool may create a database on, such as the one of `compose.yaml`. The bench database is kept between runs (about 130 MB).
-- **For `capture.mjs` and `fluidity.mjs`:** Chrome or Chromium, and a built jellyfin-web, such as the one in the image (`/usr/share/polyfin/jellyfin-web`).
+- `capture.mjs` and the browser cases of `fluidity.mjs` need Chrome or Chromium and a built jellyfin-web, such as the one in the image (`/usr/share/polyfin/jellyfin-web`). The `--parallel` case needs neither.
 - **For `fluidity.mjs`:** FFmpeg in `PATH`, or `POLYFIN_FFMPEG`, which makes the versions' files once.
 
 ## Run it
@@ -44,6 +44,8 @@ node docs/scripts/bench/bench.mjs \
 | `--cold-runs`     | 20                              | The cold runs of each screen, each right after a restart of Polyfin; 0 for none.                                                   |
 | `--during-import` | off                             | Seeds afresh and replays the screens while the first import runs, then measures as usual. The import is short: few runs fit in it. |
 | `--requests`      | off                             | Prints each request's times too.                                                                                                   |
+| `--sql`           | off                             | Counts top-level PostgreSQL statements on the bench database during the settled warm phase.                                        |
+| `--report-only`   | off                             | Reports absolute budget overruns and lets the separate comparison decide whether to fail. Errors still fail the run.               |
 | `--json`          | none                            | A file to write every time measured, with the seed's counts.                                                                       |
 | `--provider-port` | 47391                           | The port of the synthetic provider. The bench database keeps its address: keep the same port.                                      |
 
@@ -54,6 +56,34 @@ PostgreSQL's autovacuum counts a table's rows a minute or more after they are wr
 So each run that seeds, the first one, `--fresh` or `--during-import`, keeps autovacuum away from every table of the bench database, from Polyfin's first start until the users' history is filled. It then replays the screens, warm only, and prints the tables whose statistics count less than half their rows (`Statistics behind`). Autovacuum is let back and the database analyzed before the settled runs. A run that reuses the bench database skips it: its window has passed.
 
 The run fails when a screen passes its budget there, or when its warm p50 there is more than a quarter, and at least 20 ms, above the settled one: the statistics Polyfin takes itself should plan its reads as autovacuum's do. Before a release, run it with `--fresh --during-import`, which covers both. The window the IPTV titles had before Polyfin analyzed them fails it: each title lookup of Next Up read every title of its type, and Home's warm p50 was 293 to 304 ms against 188 to 212 settled.
+
+## Pull request comparison
+
+The performance job builds the merge commit and its first parent with the same Go toolchain. It seeds a disposable PostgreSQL server once using the base and restarts the server process for each measurement. Each build runs 100 warm samples of every screen and 25 rounds of four simultaneous direct plays, after one warm-up per case. The step summary shows p50, p95 and p99 by nearest rank. GitHub keeps the four JSON files as the `performance` artifact for seven days.
+
+To reproduce the job, set `BENCH_DATABASE_URL` to an isolated maintenance database such as `postgres`. Its PostgreSQL server must have `pg_stat_statements` in `shared_preload_libraries` and the extension installed in the maintenance database. The tool reads the counters without resetting them. Use a disposable instance because the bench replaces the databases named `polyfin_bench` and `polyfin_fluidity`. Set `BASE` and `CANDIDATE` to absolute paths of the executables and run from this directory in Bash.
+
+```bash
+mkdir -p results
+node bench.mjs --polyfin "$BASE" --fresh --runs 5 --cold-runs 0 --report-only
+for build in base candidate; do
+  bin="$BASE"
+  extra=()
+  if [ "$build" = candidate ]; then
+    bin="$CANDIDATE"
+    extra+=(--verify-diagnostics)
+  fi
+  node bench.mjs --polyfin "$bin" --runs 100 --cold-runs 0 --sql --report-only \
+    --json "results/$build.json"
+  node fluidity.mjs --polyfin "$bin" --parallel 4 --runs 25 --latency 5 --stream-delay 30 \
+    --json "results/$build-play.json" "${extra[@]}"
+done
+node compare.mjs results
+```
+
+The comparison rejects different seeds, mismatched samples, missing counters and failed or unresolved screen requests. A p50 increase above 25% **and** at least 20 ms fails the check. Tail times, CPU time, peak resident memory, peak heap in use, bytes allocated, allocations and SQL calls are reported for investigation. The resources cover the warm screen phase, including warm-ups, metrics reads and any background work on the same database. Heap and resident peaks are sampled, so a short spike may be missed. Absolute p95 budgets still apply to regular runs without `--report-only`.
+
+`--parallel` signs in separate devices for one user. Each opens its own title, asks for PlaybackInfo and reads the first MiB of an 18-second H.264/AAC MP4. Only the last two operations are timed. A short read, failed request or unexpected conversion fails the run. This measures delivery before decoding. `--verify-diagnostics` checks the candidate's administrator view for every successful transfer, including warm-ups, with no start report from these clients.
 
 ## The library
 

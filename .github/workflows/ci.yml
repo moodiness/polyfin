@@ -163,7 +163,8 @@ jobs:
           # GitHub lists 3,000 files at most: a longer list counts as code.
           files="$(gh api --paginate "repos/$REPO/pulls/$NUMBER/files?per_page=100" --jq '.[].filename')" || files=""
           docs='^(docs/|[^/]+\.md$|\.github/(ISSUE_TEMPLATE|DISCUSSION_TEMPLATE)/|\.github/pull_request_template\.md$|\.github/workflows/pages\.yml$)'
-          if [ -n "$files" ] && [ "$(wc -l <<< "$files")" -lt 3000 ] && ! grep -qvE "$docs" <<< "$files"; then
+          if [ -n "$files" ] && [ "$(wc -l <<< "$files")" -lt 3000 ] && ! grep -qvE "$docs" <<< "$files" &&
+            ! grep -qE '^docs/scripts/bench/.*\.(mjs|json)$' <<< "$files"; then
             echo "Only documentation changes"
             echo "code=false" >> "$GITHUB_OUTPUT"
           else
@@ -704,6 +705,75 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
       - *save-go-caches
+
+  performance:
+    name: Large-library and concurrent playback performance
+    needs: tested
+    if: needs.tested.outputs.run == 'true' && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      BENCH_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/postgres
+      CGO_ENABLED: '0'
+    steps:
+      - *checkout-with-base
+      - *setup-go
+      - *find-go-caches
+      - *restore-go-modules
+      - *restore-go-caches
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the comparison and install the bench
+        run: |
+          node --test docs/scripts/bench/compare.test.mjs
+          npm --prefix docs/scripts/bench ci --no-audit --no-fund
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            scripts/ci-apt.sh update
+            scripts/ci-apt.sh install -y --no-install-recommends ffmpeg
+          fi
+      - name: Build the merge commit and its first parent
+        run: |
+          mkdir "$RUNNER_TEMP/base-src" "$RUNNER_TEMP/results"
+          git archive HEAD^1 | tar -x -C "$RUNNER_TEMP/base-src"
+          (cd "$RUNNER_TEMP/base-src" && go build -trimpath -o "$RUNNER_TEMP/base" ./cmd/polyfin)
+          go build -trimpath -o "$RUNNER_TEMP/candidate" ./cmd/polyfin
+      - name: Start an isolated PostgreSQL with statement counts
+        run: |
+          docker run -d --rm --name polyfin-bench -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=polyfin -e POSTGRES_PASSWORD=polyfin --tmpfs /var/lib/postgresql \
+            mirror.gcr.io/library/postgres:18.6@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722 \
+            -c shared_preload_libraries=pg_stat_statements
+          for _ in {1..60}; do
+            if docker exec polyfin-bench pg_isready -h 127.0.0.1 -U polyfin -d postgres; then break; fi
+            sleep 1
+          done
+          docker exec polyfin-bench psql -U polyfin -d postgres -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION pg_stat_statements'
+      - name: Seed once, then measure each server from a fresh process
+        working-directory: docs/scripts/bench
+        run: |
+          node bench.mjs --polyfin "$RUNNER_TEMP/base" --fresh --runs 5 --cold-runs 0 --report-only
+          for build in base candidate; do
+            node bench.mjs --polyfin "$RUNNER_TEMP/$build" --runs 100 --cold-runs 0 --sql --report-only \
+              --json "$RUNNER_TEMP/results/$build.json"
+            extra=()
+            if [ "$build" = candidate ]; then extra+=(--verify-diagnostics); fi
+            node fluidity.mjs --polyfin "$RUNNER_TEMP/$build" --parallel 4 --runs 25 --latency 5 --stream-delay 30 \
+              --json "$RUNNER_TEMP/results/$build-play.json" "${extra[@]}"
+          done
+      - name: Compare timings and resource use
+        shell: bash
+        run: node docs/scripts/bench/compare.mjs "$RUNNER_TEMP/results" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the raw measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performance
+          path: ${{ runner.temp }}/results/*.json
+          retention-days: 7
+          if-no-files-found: ignore
 
   jellyfin:
     # By far the longest package's tests, in two halves of their own.

@@ -7852,6 +7852,43 @@ export type HistoryPage = { items: HistoryEntry[]; total: number }
 /** Which playbacks to read: a period, and, for administrators, one user. */
 export type PlaybacksQuery = { period: StatisticsPeriod; user?: string }
 
+/** One PlaybackInfo request. A missing observation differs from one under 1 ms. */
+export type PlaybackAttempt = {
+  id: number
+  started: string
+  userId: string
+  titleId?: string
+  name: string
+  user: string
+  app: string
+  device: string
+  source: string
+  tries: number
+  delivery: string
+  reasons: string[]
+  failure: string
+  switched: boolean
+  lookupMs: number
+  sourcesMs: number | null
+  selectionMs: number | null
+  analysisMs: number | null
+  preparationMs: number
+  mediaWaitMs: number | null
+  firstByteMs: number | null
+  reportedMs: number | null
+  stoppedMs: number | null
+}
+
+export function fetchPlaybackAttempts(user: string, signal?: AbortSignal) {
+  const suffix = user ? '?' + new URLSearchParams({ user }) : ''
+  return request<{ items: PlaybackAttempt[]; historyEnabled: boolean; limit: number }>(
+    'GET',
+    '/statistics/attempts' + suffix,
+    undefined,
+    signal,
+  )
+}
+
 const playbacksBase = (scope: StatisticsScope) => (scope === 'own' ? '/account' : '')
 
 function playbacksParams(query: PlaybacksQuery) {
@@ -8170,6 +8207,7 @@ export const queryKeys = {
     ['statistics', scope, query] as const,
   history: (scope: StatisticsScope, query: PlaybacksQuery & { start: number }) =>
     ['history', scope, query] as const,
+  playbackAttempts: (user: string) => ['playbackAttempts', user] as const,
   musicStatistics: (scope: StatisticsScope, query: PlaybacksQuery) =>
     ['musicStatistics', scope, query] as const,
   listens: (scope: StatisticsScope, query: PlaybacksQuery & { start: number }) =>

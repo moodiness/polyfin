@@ -44,7 +44,7 @@ func TestPatientWriterRefusalAfterASpace(t *testing.T) {
 		return p.sent
 	})
 	(&Handler{}).refusePlay(p, httptest.NewRequest(http.MethodPost, "/Items/x/PlaybackInfo", nil), accounts.User{}, library.Item{},
-		"NoCompatibleStream", plays.FailedNoStream)
+		&playTrace{}, "NoCompatibleStream", plays.FailedNoStream)
 	patientRefusal(t, recorder)
 	if !strings.HasPrefix(recorder.Body.String(), " ") || recorder.Header().Get("Content-Type") != "application/json; charset=utf-8" {
 		t.Errorf("the space and the status before the refusal: %q %v", recorder.Body.String(), recorder.Header())
@@ -81,7 +81,7 @@ func TestPatientWriterRefusalRacingItsSpaces(t *testing.T) {
 		recorder := httptest.NewRecorder()
 		p := newPatientWriter(recorder, time.Nanosecond)
 		(&Handler{}).refusePlay(p, httptest.NewRequest(http.MethodPost, "/Items/x/PlaybackInfo", nil), accounts.User{}, library.Item{},
-			"NoCompatibleStream", plays.FailedNoStream)
+			&playTrace{}, "NoCompatibleStream", plays.FailedNoStream)
 		p.stop()
 		patientRefusal(t, recorder)
 	}

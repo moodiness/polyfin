@@ -1744,6 +1744,16 @@ The admin API serves the statistics, the history and the CSV, everyone's to admi
 - Errors: `invalid_period`, `invalid_user`, `invalid_time_zone`, `invalid_limit` (400). A member asking for everyone's gets 403.
 - `GET /admin/api/settings` answers `playbackHistory` and `playbackHistoryDays`, which `PUT` takes; a number of days out of bounds is `invalid_playback_history_days`.
 
+### Playback diagnostics
+
+Administrators can read `GET /admin/api/statistics/attempts`, optionally with `?user=<id>`. An invalid ID returns 400 and a member gets 403. The response has `Cache-Control: no-store`, `historyEnabled`, `limit` and `items`, the latest preparations first. Its fixed window covers [the last 24 hours](statistics.md#playback-diagnostics) on this server. It has no account route or CSV.
+
+Each item has an in-memory `id`, `started` (RFC 3339), `name`, `user`, `userId`, `app`, `device`, the initially selected `source`, `tries`, `delivery`, `reasons`, `failure` and `switched`. Movies and episodes also have `titleId` for opening their versions. No play session token or media address is returned.
+
+- `preparationMs` is the elapsed preparation time, including title lookup (`lookupMs`), listing sources (`sourcesMs`) and selection (`selectionMs`). Selection includes `analysisMs` when measured.
+- `firstByteMs`, `reportedMs` and `stoppedMs` are offsets from `started`. The app and the server can report in either order. `mediaWaitMs` runs from the media request to its first successful body write.
+- A missing observation is `null`. A duration below one millisecond is 0. A nonempty `failure` names a refusal, timeout, cancellation, preparation error, stream error or failed stop reported by the app.
+
 ### DLNA routes in the admin API
 
 - Settings: `/admin/api/settings` holds `dlna`, `dlnaName`, `dlnaNewDevicesUser` (a user's ID, or `null` for no one) and `dlnaMarkPlayed`; a `PUT` naming a user that does not exist answers 400 `invalid_dlna_user`, a name longer than 256 bytes 400 `invalid_dlna_name`.

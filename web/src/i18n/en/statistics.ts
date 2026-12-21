@@ -1,6 +1,61 @@
 /** System › Statistics, and each user's own under My account. */
 const statistics = {
   statistics: {
+    diagnostics: {
+      title: 'Diagnostics',
+      help: (limit: number) =>
+        `Up to ${limit} PlaybackInfo requests in the past 24 hours, cleared on restart. Apps can ask about a title without playing it.`,
+      refresh: 'Refresh',
+      allApps: 'All apps',
+      empty: 'No requests yet',
+      emptyHint: 'Open a title in a Jellyfin app and refresh this view.',
+      requests: 'Requests',
+      errors: 'Failures',
+      confirmed: 'Reported by the app',
+      switches: 'Changed source',
+      timings: 'Start times',
+      stage: 'Step',
+      samples: 'Samples',
+      median: 'Median',
+      preparation: 'Source selected',
+      firstByte: 'First media byte sent',
+      report: 'First app report',
+      explanation:
+        'Times start at PlaybackInfo. Only observed steps count. The first byte sent by the server can precede the first picture. P95 covers 95% of the samples.',
+      recent: 'Recent requests',
+      all: 'All',
+      noFailures: 'No failures for this selection.',
+      lookup: 'Title and access',
+      sources: 'Finding sources',
+      selection: 'Selection including analysis',
+      analysis: 'Of which, last version analysis',
+      mediaWait: 'Media request to first byte',
+      stop: 'End of session',
+      tries: 'Versions tried',
+      switched: 'Source changed',
+      unknown: 'Unknown title',
+      states: {
+        prepared: 'Prepared',
+        served: 'Data sent',
+        reported: 'Reported',
+        stopped: 'Stopped',
+        failed: 'Failed',
+        cancelled: 'Cancelled',
+      },
+      helpFor: {
+        app_error:
+          'The app reported a playback error. Try another app or a different track for this title.',
+        no_compatible_stream:
+          'No compatible stream. Check the versions of the title and the user’s conversion permissions.',
+        limit:
+          'A playback or provider limit was reached. Check the active streams before trying again.',
+        stream_error: 'The stream broke. Check the source and the transcoder in Health.',
+        unreleased: 'This title is waiting for its digital release. Check the release date.',
+        timeout:
+          'The app’s time limit was reached. Try another version or check the torrent in Health.',
+        request_error: 'Preparation failed. Check the server log at the time of this request.',
+      },
+    },
     title: 'Statistics',
     description:
       'How the server is used: hours watched and listened, the titles, songs, apps and devices, and how videos reach the apps. Audiobooks are not counted.',

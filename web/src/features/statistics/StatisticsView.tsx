@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { ChartBarIcon, DownloadSimpleIcon, MusicNotesIcon } from '@phosphor-icons/react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import {
@@ -50,10 +50,11 @@ import {
 import { BarList, HourGrid, MethodShare, seriesColor, TimeChart, timeColumns } from './charts'
 import { ListenHistory, MusicFigures } from './MusicStatistics'
 
+const Diagnostics = lazy(() => import('./Diagnostics'))
+
 const historyPage = 20
 
-/** What the page shows: the videos played, or the songs listened to. */
-type Shown = 'video' | 'music'
+type Shown = 'video' | 'music' | 'attempts'
 
 /**
  * The statistics of a period, its playbacks or listens, and its CSV: everyone's, or one user's, for
@@ -62,13 +63,16 @@ type Shown = 'video' | 'music'
 export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
   const { t } = useI18n()
   const text = t.statistics
-  const [shown, setShown] = useState<Shown>('video')
+  const [selected, setShown] = useState<Shown>('video')
+  const shown = selected === 'attempts' && scope !== 'server' ? 'video' : selected
+  const attempts = shown === 'attempts'
   const [period, setPeriod] = useState<StatisticsPeriod>('30d')
   const [user, setUser] = useState('')
   const query: PlaybacksQuery = { period, ...(user ? { user } : {}) }
   const statistics = useQuery({
     queryKey: queryKeys.statistics(scope, query),
     queryFn: ({ signal }) => fetchStatistics(scope, query, signal),
+    enabled: !attempts,
     placeholderData: (previous) => previous,
   })
   // The music's figures are read when Music shows, or when the period has no playback: the CSV
@@ -77,7 +81,7 @@ export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
     queryKey: queryKeys.musicStatistics(scope, query),
     queryFn: ({ signal }) => fetchMusicStatistics(scope, query, signal),
     placeholderData: (previous) => previous,
-    enabled: shown === 'music' || statistics.data?.plays === 0,
+    enabled: !attempts && (shown === 'music' || statistics.data?.plays === 0),
   })
   const users = useQuery({
     queryKey: queryKeys.users,
@@ -96,17 +100,22 @@ export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
           label={text.shown}
           value={shown}
           onChange={setShown}
-          options={(['video', 'music'] as const).map((value) => ({
-            value,
-            label: text.shownNames[value],
-          }))}
+          options={[
+            { value: 'video', label: text.shownNames.video },
+            { value: 'music', label: text.shownNames.music },
+            ...(scope === 'server'
+              ? [{ value: 'attempts' as const, label: text.diagnostics.title }]
+              : []),
+          ]}
         />
-        <Segmented
-          label={text.period}
-          value={period}
-          onChange={setPeriod}
-          options={statisticsPeriods.map((value) => ({ value, label: text.periods[value] }))}
-        />
+        {!attempts && (
+          <Segmented
+            label={text.period}
+            value={period}
+            onChange={setPeriod}
+            options={statisticsPeriods.map((value) => ({ value, label: text.periods[value] }))}
+          />
+        )}
         {scope === 'server' && (
           <Select
             aria-label={text.user}
@@ -119,7 +128,7 @@ export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
             className="sm:w-56"
           />
         )}
-        {nothing ? (
+        {attempts ? null : nothing ? (
           <Button icon={DownloadSimpleIcon} disabled className="sm:ml-auto">
             {text.exportCsv}
           </Button>
@@ -129,46 +138,58 @@ export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
           </DownloadButton>
         )}
       </div>
-      {current.data && !current.data.historyEnabled && (
-        <Notice
-          tone="warn"
-          action={
-            scope === 'server' ? (
-              <ButtonLink size="sm" to={settingsPath('playback', 'playback-history')}>
-                {text.openSettings}
-              </ButtonLink>
-            ) : undefined
-          }
-        >
-          {text.historyOff[scope]}
-        </Notice>
-      )}
-      {current.isPending ? (
-        <div role="status" aria-label={t.common.loading} className="grid gap-2.5 sm:grid-cols-3">
-          {[0, 1, 2].map((index) => (
-            <Skeleton key={index} className="h-[5.75rem] rounded-row" />
-          ))}
-        </div>
-      ) : current.isError ? (
-        <InlineError onRetry={() => void current.refetch()} retrying={current.isFetching}>
-          {errorMessage(t, current.error)}
-        </InlineError>
-      ) : empty ? (
-        <EmptyState
-          icon={shown === 'video' ? ChartBarIcon : MusicNotesIcon}
-          title={text.empty[shown]}
-        >
-          {text.emptyHint[shown]}
-        </EmptyState>
-      ) : shown === 'video' && statistics.data ? (
-        <Figures scope={scope} statistics={statistics.data} />
+      {attempts ? (
+        <Suspense fallback={<SkeletonRows rows={4} />}>
+          <Diagnostics key={user} user={user} />
+        </Suspense>
       ) : (
-        music.data && <MusicFigures scope={scope} statistics={music.data} />
-      )}
-      {shown === 'video' ? (
-        <History scope={scope} query={query} hideEmpty={empty} />
-      ) : (
-        <ListenHistory scope={scope} query={query} hideEmpty={empty} />
+        <>
+          {current.data && !current.data.historyEnabled && (
+            <Notice
+              tone="warn"
+              action={
+                scope === 'server' ? (
+                  <ButtonLink size="sm" to={settingsPath('playback', 'playback-history')}>
+                    {text.openSettings}
+                  </ButtonLink>
+                ) : undefined
+              }
+            >
+              {text.historyOff[scope]}
+            </Notice>
+          )}
+          {current.isPending ? (
+            <div
+              role="status"
+              aria-label={t.common.loading}
+              className="grid gap-2.5 sm:grid-cols-3"
+            >
+              {[0, 1, 2].map((index) => (
+                <Skeleton key={index} className="h-[5.75rem] rounded-row" />
+              ))}
+            </div>
+          ) : current.isError ? (
+            <InlineError onRetry={() => void current.refetch()} retrying={current.isFetching}>
+              {errorMessage(t, current.error)}
+            </InlineError>
+          ) : empty ? (
+            <EmptyState
+              icon={shown === 'video' ? ChartBarIcon : MusicNotesIcon}
+              title={text.empty[shown]}
+            >
+              {text.emptyHint[shown]}
+            </EmptyState>
+          ) : shown === 'video' && statistics.data ? (
+            <Figures scope={scope} statistics={statistics.data} />
+          ) : (
+            music.data && <MusicFigures scope={scope} statistics={music.data} />
+          )}
+          {shown === 'video' ? (
+            <History scope={scope} query={query} hideEmpty={empty} />
+          ) : (
+            <ListenHistory scope={scope} query={query} hideEmpty={empty} />
+          )}
+        </>
       )}
     </>
   )

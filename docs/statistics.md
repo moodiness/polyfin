@@ -6,6 +6,24 @@ This page is for administrators, and for users curious about their own viewing a
 - Each user sees their own figures under **My account › Statistics**.
 - The same playbacks feed the playback events of [notifications](notifications.md#playbacks).
 
+## Playback diagnostics
+
+When a title fails to start, open **System › Statistics › Diagnostics** as an administrator. Choose the user and app, press **Refresh**, then open the request for the title at the time of the problem. **Failures** narrows the list to errors. A cancellation means the app closed the request. For a movie or episode, choose **Versions** to inspect the available streams as that user.
+
+The view follows Jellyfin `PlaybackInfo` requests for videos, songs and Live TV. Apps sometimes ask for a title in advance. A request can end at preparation, and a failed start can be visible here even if it never reached ten seconds of playback. These requests add nothing to watch time or listen counts.
+
+| What you see | How to read it |
+|---|---|
+| Source selected | Polyfin found a version the app can play. Open the row for the source, versions tried, delivery method and any conversion reasons. Selection includes the analysis time. Several versions can be analyzed at once. |
+| First media byte sent | Polyfin started writing the file or a media segment. A playlist or redirect alone leaves this blank. The media request's own wait excludes the time the app took to ask for the file. |
+| First app report | The app sent a start or progress report. This can arrive before Polyfin sends media, or without it if the app reads the source directly. Only the player knows when the first picture appeared. |
+| Changed source | The server observed a switch to another version during playback when processing an app report. |
+| Failed | Preparation failed, a stream broke or the app reported a failed stop. Open the row for a suggested check. |
+
+The median, P95 and P99 use only the samples shown for each step, timed from the start of the request. P95 means 95% of the samples took at most that long. With few samples P99 can be the slowest one.
+
+The view covers up to 512 requests across all users in the last 24 hours. It lives in server memory and clears on restart. Turning off **Keep a playback history** stops recording and hides the view's data. Pre-rolls, theme songs and audiobooks are excluded.
+
 ## Playbacks
 
 Apps report a playback when it starts, as it goes on, and when it stops. The web player reports every ten seconds or so as it goes on, with whether it is paused.

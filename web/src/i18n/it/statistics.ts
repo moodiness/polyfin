@@ -2,6 +2,62 @@ import type en from '../en/statistics'
 
 const statistics: typeof en = {
   statistics: {
+    diagnostics: {
+      title: 'Diagnostica',
+      help: (limit: number) =>
+        `Fino a ${limit} richieste PlaybackInfo nelle ultime 24 ore, cancellate al riavvio. Le app possono richiedere un titolo senza riprodurlo.`,
+      refresh: 'Aggiorna',
+      allApps: 'Tutte le app',
+      empty: 'Ancora nessuna richiesta',
+      emptyHint: 'Apri un titolo in un’app Jellyfin e aggiorna la pagina.',
+      requests: 'Richieste',
+      errors: 'Errori',
+      confirmed: 'Riproduzioni segnalate',
+      switches: 'Cambi di origine',
+      timings: 'Tempi di avvio',
+      stage: 'Fase',
+      samples: 'Campioni',
+      median: 'Mediana',
+      preparation: 'Origine selezionata',
+      firstByte: 'Primo byte multimediale inviato',
+      report: 'Prima segnalazione dell’app',
+      explanation:
+        'Tempi dalla richiesta PlaybackInfo. Contano solo le fasi osservate. Il primo byte può precedere la prima immagine. P95 copre il 95% dei campioni.',
+      recent: 'Richieste recenti',
+      all: 'Tutte',
+      noFailures: 'Nessun errore per questa selezione.',
+      lookup: 'Titolo e autorizzazioni',
+      sources: 'Ricerca delle origini',
+      selection: 'Selezione con analisi',
+      analysis: 'Di cui analisi dell’ultima versione',
+      mediaWait: 'Dalla richiesta del contenuto al primo byte',
+      stop: 'Fine sessione',
+      tries: 'Versioni provate',
+      switched: 'Origine cambiata',
+      unknown: 'Titolo sconosciuto',
+      states: {
+        prepared: 'Preparata',
+        served: 'Dati inviati',
+        reported: 'Segnalata',
+        stopped: 'Interrotta',
+        failed: 'Errore',
+        cancelled: 'Annullata',
+      },
+      helpFor: {
+        app_error:
+          'L’app ha segnalato un errore di riproduzione. Prova un’altra app o una traccia diversa per questo titolo.',
+        no_compatible_stream:
+          'Nessun flusso compatibile. Controlla le versioni del titolo e i permessi di conversione dell’utente.',
+        limit:
+          'Limite di riproduzione o del fornitore raggiunto. Verifica i flussi attivi prima di riprovare.',
+        stream_error: 'Flusso interrotto. Verifica l’origine e il transcodificatore in Stato.',
+        unreleased: 'Questo titolo attende l’uscita digitale. Controlla la data.',
+        timeout:
+          'Tempo limite dell’app scaduto. Prova un’altra versione o controlla il torrent in Stato.',
+        request_error:
+          'Preparazione non riuscita. Controlla il registro del server all’ora della richiesta.',
+      },
+    },
     title: 'Statistiche',
     description:
       'Come viene usato il server: ore guardate e ascoltate, titoli, brani, applicazioni e dispositivi, e come i video arrivano alle applicazioni. Gli audiolibri non vengono conteggiati.',

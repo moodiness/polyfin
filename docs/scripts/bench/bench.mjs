@@ -9,6 +9,7 @@ import {
   jellyfinClient,
   log,
   options,
+  query,
   run,
   screensFile,
   sleep,
@@ -26,6 +27,8 @@ await run(async () => {
     'cold-runs': { type: 'string', default: '20' },
     'during-import': { type: 'boolean', default: false },
     requests: { type: 'boolean', default: false },
+    sql: { type: 'boolean', default: false },
+    'report-only': { type: 'boolean', default: false },
     json: { type: 'string' },
   })
   const file = JSON.parse(await readFile(screensFile, 'utf8'))
@@ -55,6 +58,10 @@ await run(async () => {
   // every request meanwhile: the warm runs measure the server once it has done.
   await polyfin.conversionsDone()
   log(`Warm: ${runs} runs of each screen, after one to warm up`)
+  // Enable metrics before the SQL and heap samples so the first run does
+  // not include creating the metrics token.
+  await readHeap(polyfin)
+  const calls = values.sql ? await statements(values) : 0
   await measured(polyfin, settled.process, 'warm', async () => {
     for (const screen of file.screens) {
       await replayScreen(screen, client)
@@ -63,6 +70,7 @@ await run(async () => {
       }
     }
   })
+  if (values.sql) settled.process.warm.sqlCalls = (await statements(values)) - calls
   if (coldRuns > 0) {
     log(`Cold: ${coldRuns} runs of each screen, each right after a restart`)
     await measured(polyfin, settled.process, 'cold', async () => {
@@ -107,11 +115,22 @@ await run(async () => {
     log(`Wrote ${values.json}`)
   }
   if (failed.length) {
-    console.log(`\nFailed: ${failed.join(', ')}`)
-    return 1
+    console.log(`\nOver budget: ${failed.join(', ')}`)
+    if (!values['report-only']) return 1
   }
   return 0
 })
+
+/** Count only the scratch database. Never reset a shared server's counters. */
+async function statements(values) {
+  const { rows } = await query(
+    values['database-url'],
+    `SELECT coalesce(sum(calls), 0) AS calls FROM pg_stat_statements
+     WHERE dbid = (SELECT oid FROM pg_database WHERE datname = $1) AND toplevel`,
+    [values.database],
+  )
+  return Number(rows[0].calls)
+}
 
 /** jellyfin-web's client, signed in as the bench's viewer, for the replays. */
 async function signIn(polyfin) {
@@ -239,6 +258,7 @@ async function measured(polyfin, process, name, task) {
       .finally(() => (reading = null))
     return reading
   }
+  if (name === 'warm') await sampleHeap()
   const timer = setInterval(() => {
     sample()
     sampleHeap()
@@ -253,6 +273,10 @@ async function measured(polyfin, process, name, task) {
   }
   const seconds = (performance.now() - started) / 1000
   const peak = (list) => (list.length ? Math.max(...list) : null)
+  const delta = (key) =>
+    name === 'warm' && heaps.length >= 2 && heaps[0][key] != null && heaps.at(-1)[key] != null
+      ? heaps.at(-1)[key] - heaps[0][key]
+      : null
   process[name] = {
     seconds,
     cpuSeconds: cpu,
@@ -262,6 +286,8 @@ async function measured(polyfin, process, name, task) {
     heapInusePeakMb: peak(heaps.map((heap) => heap.inuse)),
     heapInuseLastMb: heaps.at(-1)?.inuse ?? null,
     heapSysPeakMb: peak(heaps.map((heap) => heap.sys)),
+    allocatedMb: delta('allocatedMb'),
+    allocations: delta('allocations'),
   }
 }
 
@@ -288,13 +314,19 @@ async function readHeap(polyfin) {
     })
     if (!response.ok) return null
     const text = await response.text()
-    const mb = (metric) => {
+    const read = (metric, scale = 1) => {
       const line = text.match(new RegExp(`^${metric} (\\S+)$`, 'm'))
-      return line ? Number(line[1]) / 2 ** 20 : null
+      return line ? Number(line[1]) / scale : null
     }
-    const inuse = mb('go_memstats_heap_inuse_bytes')
-    const sys = mb('go_memstats_heap_sys_bytes')
-    return inuse === null || sys === null ? null : { inuse, sys }
+    const inuse = read('go_memstats_heap_inuse_bytes', 2 ** 20)
+    const sys = read('go_memstats_heap_sys_bytes', 2 ** 20)
+    if (inuse === null || sys === null) return null
+    return {
+      inuse,
+      sys,
+      allocatedMb: read('go_memstats_alloc_bytes_total', 2 ** 20),
+      allocations: read('go_memstats_mallocs_total'),
+    }
   } catch {
     return null
   }
