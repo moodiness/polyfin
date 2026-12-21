@@ -1,6 +1,7 @@
 /** The shell: top bar, section tabs, account menu, phone menu and command palette. */
 const nav = {
   nav: {
+    requests: 'Requests',
     label: 'Main navigation',
     home: 'Home',
     content: 'Content',

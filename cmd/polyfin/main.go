@@ -1025,7 +1025,8 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		HomeRowChoices:  jellyfinAPI,
 		HomeRowPreviews: jellyfinAPI,
 		// Each user's taste profile, which My account shows them.
-		Taste: tastes,
+		Taste:     tastes,
+		Discovery: lib,
 		// Settings › Content › Posters previews the badges over real
 		// titles' posters.
 		PosterPreviews: jellyfinAPI,

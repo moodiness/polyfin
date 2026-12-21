@@ -57,6 +57,7 @@ export const contentPages: readonly NavPage[] = [
   { id: 'libraries', to: '/libraries', label: (t) => t.nav.libraries, icon: FilmStripIcon },
   { id: 'live-tv', to: '/live-tv', label: (t) => t.nav.liveTv, icon: TelevisionSimpleIcon },
   { id: 'versions', to: '/versions', label: (t) => t.nav.versions, icon: StackIcon },
+  { id: 'requests', to: '/requests', label: (t) => t.nav.requests, icon: ListChecksIcon },
 ]
 
 export const systemPages: readonly NavPage[] = [
@@ -120,7 +121,7 @@ export const adminSections: readonly NavSection[] = [
   {
     id: 'content',
     to: '/sources',
-    match: ['/sources', '/libraries', '/live-tv', '/versions'],
+    match: ['/sources', '/libraries', '/live-tv', '/versions', '/requests'],
     label: (t) => t.nav.content,
     icon: PuzzlePieceIcon,
     pages: contentPages,

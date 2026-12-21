@@ -33,6 +33,15 @@ const common: typeof en = {
       `${name} an Position ${position} von ${count} verschoben.`,
   },
   errors: {
+    invalid_request_title: 'Prüfe Titel, Jahr und Details.',
+    request_already_open: 'Für diesen Titel hast du bereits eine offene Anfrage.',
+    request_changed: 'Diese Anfrage hat sich geändert. Prüfe ihren aktuellen Status.',
+    request_limit: 'Du kannst in 24 Stunden bis zu 20 Anfragen senden.',
+    family_joined: 'Verlasse deine aktuelle Gruppe, bevor du einer anderen beitrittst.',
+    family_unavailable: 'Prüfe den Code. Die Gruppe ist möglicherweise voll oder abgelaufen.',
+    family_member_unavailable:
+      'Eine Person hat keinen Zugriff mehr auf den Server. Versuche es erneut, wenn sich alle anmelden können.',
+    family_changed: 'Die Gruppe hat sich geändert. Aktualisiere die Vorschläge.',
     generic: 'Etwas ist schiefgelaufen. Bitte versuche es erneut.',
     network: 'Der Server ist nicht erreichbar. Prüfe, ob Polyfin läuft.',
     internal:

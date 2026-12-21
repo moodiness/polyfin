@@ -33,6 +33,15 @@ const common: typeof en = {
       `${name} movido para a posição ${position} de ${count}.`,
   },
   errors: {
+    invalid_request_title: 'Confira o título, o ano e os detalhes.',
+    request_already_open: 'Você já tem um pedido aberto para esse título.',
+    request_changed: 'O pedido mudou. Confira o status atual.',
+    request_limit: 'Você pode enviar até 20 pedidos em 24 horas.',
+    family_joined: 'Saia do grupo atual antes de entrar em outro.',
+    family_unavailable: 'Confira o código. O grupo pode estar cheio ou ter expirado.',
+    family_member_unavailable:
+      'Um participante perdeu o acesso ao servidor. Tente novamente quando todos puderem entrar.',
+    family_changed: 'O grupo mudou. Atualize as sugestões.',
     generic: 'Algo deu errado. Tente novamente.',
     network: 'Não foi possível acessar o servidor. Verifique se o Polyfin está em execução.',
     internal:

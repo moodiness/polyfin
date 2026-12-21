@@ -52,6 +52,8 @@ import { OwnBrowserScript } from './BrowserScript'
 import { OwnSoundOptions } from './Sound'
 import ResetPreferences from './ResetPreferences'
 import TasteProfile from './TasteProfile'
+import Family from './Family'
+import { MyRequests } from '../requests/Requests'
 import { HiddenList, HomeRowList, NextUpList, ResumeList } from './WatchingLists'
 import { OwnOnNow, useOwnOnNow } from './OnNow'
 import { OwnPrerollsChoice, useOwnPrerolls } from './Prerolls'
@@ -75,6 +77,8 @@ type SectionId =
   | 'pre-rolls'
   | 'live-tv'
   | 'taste'
+  | 'family'
+  | 'requests'
   | 'shared-links'
   | 'iptv-apps'
   | 'stremio-apps'
@@ -109,6 +113,8 @@ const sectionGroups: readonly { id: GroupId; sections: readonly SectionId[] }[] 
       'pre-rolls',
       'live-tv',
       'taste',
+      'family',
+      'requests',
       'shared-links',
       'iptv-apps',
       'stremio-apps',
@@ -259,6 +265,8 @@ export default function AccountRoute() {
     'live-tv': onNowShown,
     'pre-rolls': prerollsShown,
     taste: true,
+    family: true,
+    requests: true,
     'shared-links': sharing,
     'iptv-apps': iptvShown,
     'stremio-apps': stremioShown,
@@ -289,6 +297,8 @@ export default function AccountRoute() {
     'live-tv': text.sections.liveTv,
     'pre-rolls': text.sections.prerolls,
     taste: text.sections.taste,
+    family: text.family.title,
+    requests: text.requests.title,
     'shared-links': text.sections.sharedLinks,
     'iptv-apps': text.sections.iptvLinks,
     'stremio-apps': text.sections.stremioLinks,
@@ -395,6 +405,12 @@ export default function AccountRoute() {
       )}
       <AccountSection id="taste" title={labels.taste} help={text.taste.help}>
         <TasteProfile />
+      </AccountSection>
+      <AccountSection id="family" title={labels.family} help={text.family.help}>
+        <Family />
+      </AccountSection>
+      <AccountSection id="requests" title={labels.requests} help={text.requests.help}>
+        <MyRequests />
       </AccountSection>
       {sharing && (
         <AccountSection

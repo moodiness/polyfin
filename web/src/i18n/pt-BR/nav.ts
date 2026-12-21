@@ -2,6 +2,7 @@ import type en from '../en/nav'
 
 const nav: typeof en = {
   nav: {
+    requests: 'Pedidos',
     label: 'Navegação principal',
     home: 'Início',
     content: 'Conteúdo',
