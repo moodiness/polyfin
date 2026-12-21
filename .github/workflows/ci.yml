@@ -1092,6 +1092,11 @@ jobs:
         run: |
           go build ./...
           go vet ./...
+      # gVisor uses separate assembly to park workers under the ARM64
+      # race detector. Neither the regular suite below nor Linux x64
+      # race tests exercise that implementation.
+      - name: Check tunnel synchronization under the ARM64 race detector
+        run: go test -race -count=1 ./internal/torrent/netstack
       - name: Test
         # TestLargeLineupsStayFast is the check job's (make bounds): a
         # minute of large IPTV line-ups, which runs alone, for nothing a

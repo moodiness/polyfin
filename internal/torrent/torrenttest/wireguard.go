@@ -88,7 +88,12 @@ func StartWireGuardServer(tb testing.TB, names map[string]netip.Addr) *WireGuard
 	ip.AddRoute(tcpip.Route{Destination: header.IPv4EmptySubnet, NIC: 1})
 	tcpForwarder := tcp.NewForwarder(ip, 0, 256, s.forwardTCP)
 	ip.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
-	udpForwarder := udp.NewForwarder(ip, s.forwardUDP)
+	udpForwarder := udp.NewForwarder(ip, func(r *udp.ForwarderRequest) bool {
+		s.forwardUDP(r)
+		// The tunnel silently drops destinations it does not forward.
+		// Returning false would let the stack send an ICMP error.
+		return true
+	})
 	ip.SetTransportProtocolHandler(udp.ProtocolNumber, udpForwarder.HandlePacket)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -304,6 +309,8 @@ func (s *WireGuardServer) forwardUDP(r *udp.ForwarderRequest) {
 	if dns {
 		if s.track(here) {
 			go s.serveDNS(here)
+		} else {
+			here.Close()
 		}
 		return
 	}
