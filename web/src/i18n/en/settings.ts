@@ -527,6 +527,8 @@ const settings = {
       criterion: (position: number) => `Criterion ${position}`,
       sourceTiesOnly: (position: number) =>
         `“Source, in the order below” is Criterion ${position}: it only orders the versions the criteria above it tie on, so the versions of a folder at the top of Order of sources can still come after others. Move it up to Criterion 1 to put a source’s versions first.`,
+      reliabilityHelp:
+        'Uses up to 12 recent attempts per user, addon and host over the last 24 hours. Requires playback history. Repeated errors on one device affect that device only. Removing this criterion stops learning.',
       criteria: {
         language: 'Preferred audio language',
         'resolution-high': 'Resolution, highest first',
@@ -544,6 +546,7 @@ const settings = {
         labels: 'Score of the label rules, highest first',
         cached: 'Cached by the provider first',
         seeders: 'Most seeders first',
+        reliability: 'Source reliability',
       },
     },
     versionCodecOrder: {

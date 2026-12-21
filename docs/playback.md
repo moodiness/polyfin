@@ -54,7 +54,7 @@ A title's details list each addon stream as a version (see [Title pages](version
 
 ### Addon order of versions
 
-Versions keep the addons' order: the server's sources as in **Content › Sources**, folders included, then the user's own addons. The [version order](versions.md#version-order) settings can reorder them, also by source, or hide some. Picking or playing a version never moves it.
+Versions keep the addons' order: the server's sources as in **Content › Sources**, folders included, then the user's own addons. The [version order](versions.md#version-order) settings can reorder them, also by source, or hide some. With [Source reliability](versions.md#source-reliability) enabled, recent playback results can affect the order the next time a title opens.
 
 ### Skipped versions
 
@@ -62,7 +62,7 @@ When the app picked no version, Polyfin skips and leaves out of its list any ver
 
 ### Analysis timing
 
-Up to 3 versions are analyzed at once, taken in order. When a later one is ready, Polyfin waits 3 more seconds for earlier ones, then plays it. A silent source thus costs 3 seconds, not the whole analysis. Unfinished analyses continue in the background for the next play.
+Polyfin tries up to 3 versions by default. It starts the next analysis when the previous version fails or stays silent for 3 seconds. With [Source reliability](versions.md#source-reliability), a source with repeated problems can get a shorter first wait of 750 ms. Unfinished analyses continue in the background for the next play.
 
 ### What FFmpeg may open
 

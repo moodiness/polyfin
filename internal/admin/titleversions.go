@@ -290,18 +290,19 @@ type versionLabelsJSON struct {
 // its size in bytes a minute of runtime, its score under the label rules
 // and the text of those matching it.
 type versionFactsJSON struct {
-	Height     int              `json:"height"`
-	Size       int64            `json:"size"`
-	Codec      string           `json:"codec"`
-	Range      string           `json:"range"`
-	Languages  []string         `json:"languages"`
-	Multi      bool             `json:"multi"`
-	Tier       string           `json:"tier"`
-	Audio      versionAudioJSON `json:"audio"`
-	Edition    string           `json:"edition"`
-	PerMinute  int64            `json:"perMinute"`
-	Score      int              `json:"score"`
-	LabelRules []string         `json:"labelRules"`
+	Height      int                         `json:"height"`
+	Size        int64                       `json:"size"`
+	Codec       string                      `json:"codec"`
+	Range       string                      `json:"range"`
+	Languages   []string                    `json:"languages"`
+	Multi       bool                        `json:"multi"`
+	Tier        string                      `json:"tier"`
+	Audio       versionAudioJSON            `json:"audio"`
+	Edition     string                      `json:"edition"`
+	PerMinute   int64                       `json:"perMinute"`
+	Score       int                         `json:"score"`
+	LabelRules  []string                    `json:"labelRules"`
+	Reliability *jellyfin.SourceReliability `json:"reliability,omitempty"`
 }
 
 // versionAudioJSON is an audio format: lossless, object based, and its
@@ -439,7 +440,8 @@ func (h *handler) titleVersions(w http.ResponseWriter, r *http.Request) {
 				Facts: versionFactsJSON{Height: stream.Facts.Height, Size: stream.Facts.Size, Codec: stream.Facts.Codec,
 					Range: rangeName(stream.Facts.Range), Languages: nonNil(stream.Facts.Languages), Multi: stream.Facts.Multi,
 					Tier: stream.Facts.Tier, Audio: newVersionAudioJSON(stream.Facts.Audio), Edition: stream.Facts.Edition,
-					PerMinute: stream.Facts.PerMinute, Score: stream.Facts.Score, LabelRules: nonNil(stream.Facts.LabelRules)}}
+					PerMinute: stream.Facts.PerMinute, Score: stream.Facts.Score, LabelRules: nonNil(stream.Facts.LabelRules),
+					Reliability: stream.Facts.Reliability}}
 			if stream.Block != nil {
 				block := h.newVersionBlockJSON(r.Context(), *stream.Block, names)
 				listed.Block = &block

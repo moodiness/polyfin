@@ -2,6 +2,7 @@ package plays
 
 import (
 	"crypto/sha256"
+	"maps"
 	"sync"
 	"time"
 
@@ -38,6 +39,8 @@ type attemptKey struct{ device, item accounts.ID }
 type attemptEntry struct {
 	Attempt
 	session [sha256.Size]byte
+	sources *AttemptSources
+	peak    int64
 }
 
 // The ring and both indexes are bounded together. A delayed segment or
@@ -53,6 +56,12 @@ type attempts struct {
 // RecordAttempt stores no URLs, grants, request bodies or raw errors. A
 // session is itself a credential, so keep only its digest for correlation.
 func (h *History) RecordAttempt(a Attempt, session string) {
+	h.RecordSourceAttempt(a, session, AttemptSources{})
+}
+
+// RecordSourceAttempt associates source observations with this request
+// without exposing any source identifier through Attempts.
+func (h *History) RecordSourceAttempt(a Attempt, session string, sources AttemptSources) {
 	if !h.settings().PlaybackHistory || a.User == (accounts.ID{}) {
 		return
 	}
@@ -62,6 +71,10 @@ func (h *History) RecordAttempt(a Attempt, session string) {
 	a.Source = clip(logs.Redact(a.Source))
 	a.Reasons = clip(a.Reasons)
 	e := &attemptEntry{Attempt: a}
+	if sources.Chosen != (SourceKey{}) || len(sources.Missed) > 0 {
+		sources.Missed = maps.Clone(sources.Missed)
+		e.sources = &sources
+	}
 	if session != "" {
 		e.session = sha256.Sum256([]byte(session))
 	}
@@ -176,16 +189,16 @@ const (
 
 // ReportAttempt updates the same attempt on a start, progress, stop or
 // stream error. A stop alone does not confirm that playback ever started.
-func (h *History) ReportAttempt(session string, user, device, item accounts.ID, event int, switched bool) {
+func (h *History) ReportAttempt(session string, user, device, item accounts.ID, event int, switched bool, received func(accounts.ID) float64) {
 	if !h.settings().PlaybackHistory {
 		return
 	}
 	now := h.now()
 	s := &h.attempts
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	e := s.find(session, device, item, now)
 	if e == nil || e.User != user {
+		s.mu.Unlock()
 		return
 	}
 	e.Switched = e.Switched || switched
@@ -202,5 +215,17 @@ func (h *History) ReportAttempt(session string, user, device, item accounts.ID, 
 		if e.Reported.IsZero() {
 			e.Reported = now
 		}
+	}
+	// The meter has its own lock. Never read it under the history lock.
+	if received == nil || e.sources == nil || e.sources.Version == (accounts.ID{}) || e.Switched || event != ReportProgress {
+		s.mu.Unlock()
+		return
+	}
+	version := e.sources.Version
+	s.mu.Unlock()
+	if rate := int64(received(version)); rate > 0 {
+		s.mu.Lock()
+		e.peak = max(e.peak, rate)
+		s.mu.Unlock()
 	}
 }

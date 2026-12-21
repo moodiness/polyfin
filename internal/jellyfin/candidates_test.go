@@ -225,6 +225,11 @@ func (p playbackSetup) triesOf(t *testing.T, item string) []string {
 // source.ErrorFiles).
 func sizedVersionsAddon(t *testing.T, n int) string {
 	t.Helper()
+	return sizedVersionsAt(t, n, func(_ int, base string) string { return base })
+}
+
+func sizedVersionsAt(t *testing.T, n int, host func(int, string) string) string {
+	t.Helper()
 	var server *httptest.Server
 	movie := stremio.Meta{ID: "tt4100", Type: "movie", Name: "Movie", Year: "2008"}
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +246,7 @@ func sizedVersionsAddon(t *testing.T, n int) string {
 			var streams []stremio.Stream
 			for i := 1; i <= n; i++ {
 				file := fmt.Sprintf("Movie.%d.mkv", i)
-				streams = append(streams, stremio.Stream{Name: fmt.Sprintf("Version %d", i), URL: server.URL + "/files/" + file,
+				streams = append(streams, stremio.Stream{Name: fmt.Sprintf("Version %d", i), URL: host(i, server.URL) + "/files/" + file,
 					BehaviorHints: stremio.StreamBehavior{Filename: file, VideoSize: stremio.Number64(len(mediaBytes) + i)}})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"streams": streams})

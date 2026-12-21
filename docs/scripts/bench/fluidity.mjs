@@ -127,6 +127,7 @@ const values = parseArgs({
     runs: { type: 'string', default: '10' },
     parallel: { type: 'string' },
     'verify-diagnostics': { type: 'boolean', default: false },
+    'verify-reliability': { type: 'boolean', default: false },
     modes: { type: 'string', default: 'warm,cold' },
     only: { type: 'string', default: '' },
     'stream-delay': { type: 'string', default: '1500' },
@@ -1048,6 +1049,35 @@ async function concurrentStarts() {
       throw new Error(
         `expected ${expected} served attempts, got ${served.length} of ${items.length}`,
       )
+  }
+  // Check learning after timing so both builds run under the same settings.
+  if (values['verify-reliability']) {
+    const settings = await api.get('/admin/api/settings')
+    const order = ['language', 'cached', 'reliability', 'resolution-high', 'codec', 'source']
+    await api.put('/admin/api/settings', { ...settings, versionOrder: order })
+    const path = `/admin/api/titles/${fixture.titles[0].itemId}/versions`
+    const asViewer = `${path}?user=${apps[0].userId}`
+    const stats = async (url) => {
+      const result = await api.get(url)
+      const offered = result.sources.flatMap((s) => s.streams).find((s) => s.place === 1)
+      if (!offered || result.criteria.join() !== order.join())
+        throw new Error('version order or offered version missing')
+      return offered.facts.reliability
+    }
+    if (await stats(asViewer)) throw new Error('learned before reliability was enabled')
+    for (let i = 0; i < 3; i++)
+      await nativeRun(apps[i % clients], polyfin.url, fixture.titles[i % clients], 0)
+    const observed = await stats(asViewer)
+    if (observed?.samples !== 3 || observed.failures || observed.meanStartMs == null)
+      throw new Error('missing source observations across titles')
+    if (await stats(path)) throw new Error('shared source history across users')
+    await api.put('/admin/api/settings', {
+      ...settings,
+      versionOrder: order,
+      playbackHistory: false,
+    })
+    if (await stats(asViewer)) throw new Error('source history still visible when disabled')
+    log('Verified source reliability, user isolation and history opt-out')
   }
   log(`${samples.length} direct starts on ${clients} devices, through the first MiB`)
   if (values.json)

@@ -1061,6 +1061,7 @@ export type VersionCriterion =
   | 'labels'
   | 'cached'
   | 'seeders'
+  | 'reliability'
 /** A movie's editions: the theatrical cut, an extended cut, the director's cut, an IMAX cut. */
 export type VersionEdition = 'theatrical' | 'extended' | 'directors' | 'imax'
 /**
@@ -4297,6 +4298,16 @@ export type VersionStream = {
     /** Its score under the label rules, and the text of each rule matching it. */
     score: number
     labelRules: string[]
+    /** The selected user's recent observations across devices, when available. */
+    reliability?: {
+      samples: number
+      failures: number
+      interruptions: number
+      slow: number
+      meanStartMs?: number
+      peakMbps?: number
+      reason: 'neutral' | 'reliable' | 'failures' | 'device' | 'slow' | 'bitrate'
+    }
   }
   analyzed: boolean
   /** Its scrubbing thumbnails, for a local folder's version only; null for any other. */

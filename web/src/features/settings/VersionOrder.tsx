@@ -91,6 +91,9 @@ export default function VersionOrder({
           ))}
         </ol>
       )}
+      {order.includes('reliability') && (
+        <p className="mt-2 max-w-measure text-small text-ink-2">{text.reliabilityHelp}</p>
+      )}
       {sourceAt > 0 && (
         <p className="mt-2 max-w-measure text-small text-ink-2">
           {text.sourceTiesOnly(sourceAt + 1)}

@@ -767,7 +767,7 @@ jobs:
             node bench.mjs --polyfin "$RUNNER_TEMP/$build" --runs 100 --cold-runs 0 --sql --report-only \
               --json "$RUNNER_TEMP/results/$build.json"
             extra=()
-            if [ "$build" = candidate ]; then extra+=(--verify-diagnostics); fi
+            if [ "$build" = candidate ]; then extra+=(--verify-diagnostics --verify-reliability); fi
             node fluidity.mjs --polyfin "$RUNNER_TEMP/$build" --parallel 4 --runs 25 --latency 5 --stream-delay 30 \
               --json "$RUNNER_TEMP/results/$build-play.json" "${extra[@]}"
           done

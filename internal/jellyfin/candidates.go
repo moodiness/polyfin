@@ -11,6 +11,7 @@ import (
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/playback"
+	"github.com/moodiness/polyfin/internal/plays"
 )
 
 // A play chooses among a title's versions, in their order: the first that
@@ -104,14 +105,15 @@ type chosen struct {
 // could not be analyzed, unstarted when it is a torrent that could not
 // start, limited when its source's connections were all in use.
 type tried struct {
-	n          int
-	decided    decided
-	plays      bool
-	cost       playCost
-	languages  playedLanguages
-	unreadable bool
-	unstarted  bool
-	limited    bool
+	n              int
+	decided        decided
+	plays          bool
+	cost           playCost
+	languages      playedLanguages
+	unreadable     bool
+	analysisFailed bool
+	unstarted      bool
+	limited        bool
 }
 
 // playHolds are the holds of their sources' connections the versions a
@@ -297,7 +299,7 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 				} else {
 					outcomes.note(n, TryUnreadable, err)
 				}
-				return tried{n: n, unreadable: true, unstarted: unstarted}
+				return tried{n: n, unreadable: true, analysisFailed: true, unstarted: unstarted}
 			}
 			analysisTime = time.Since(analyzing)
 		}
@@ -343,7 +345,11 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 		started++
 		silence = nil
 		if started < attempted {
-			silence = h.patienceEnd(versionPatience)
+			wait := versionPatience
+			if n == 0 {
+				wait = h.firstPatience(r.Context(), p, c, request, opened)
+			}
+			silence = h.patienceEnd(wait)
 		}
 		go func() {
 			// A try that panicked, in what reads the version, is one whose
@@ -379,7 +385,7 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 	}
 	waitingOn := map[int]bool{}
 	unsettled := func(t *tried) bool { return t == nil }
-	plays := func(t *tried) bool { return t != nil && t.plays }
+	playableTry := func(t *tried) bool { return t != nil && t.plays }
 	for started > 0 {
 		n, done := pick(states[:started], sides, prefer, patient)
 		// The play is settled once it has a version that plays, without
@@ -388,13 +394,19 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 		// version analyzed before, which costs nothing to try.
 		settled := done && n >= 0 && (!prefer || states[n].cost <= costCopied)
 		if !settled && patient && started < attempted && !result.late && !slices.ContainsFunc(states[silentBefore:started], unsettled) &&
-			(!slices.ContainsFunc(states[:started], plays) || h.analyzedBefore(detached.Context(), p.versions[c.order[started]])) {
+			(!slices.ContainsFunc(states[:started], playableTry) || h.analyzedBefore(detached.Context(), p.versions[c.order[started]])) {
 			start()
 			continue
 		}
 		if done {
 			if n >= 0 {
 				result.decided = &states[n].decided
+				// Do not let a shorter head start reinforce its own warning.
+				// Count a stalled first analysis only after a full wait and
+				// only if a later candidate actually won.
+				if n > 0 && states[0] == nil && time.Since(selecting) >= versionPatience {
+					request.trace.missed(p.versions[c.order[0]], plays.SourceSlow)
+				}
 				if n > 0 && states[0] != nil && states[0].plays {
 					h.Logger.Info("Prefer versions the app plays without conversion passed over the first version for one that costs the app less to play",
 						"item", p.item.ID, "passed", p.versions[c.order[0]].AddonLog, "passedPlays", delivery(states[0].decided.decision),
@@ -406,6 +418,9 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 		select {
 		case t := <-results:
 			states[t.n] = &t
+			if t.analysisFailed {
+				request.trace.missed(p.versions[c.order[t.n]], plays.SourceUnreadable)
+			}
 			if t.n == started-1 {
 				silence = nil
 			}

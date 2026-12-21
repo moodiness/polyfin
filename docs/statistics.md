@@ -24,6 +24,8 @@ The median, P95 and P99 use only the samples shown for each step, timed from the
 
 The view covers up to 512 requests across all users in the last 24 hours. It lives in server memory and clears on restart. Turning off **Keep a playback history** stops recording and hides the view's data. Pre-rolls, theme songs and audiobooks are excluded.
 
+If you enable [Source reliability](versions.md#source-reliability), Polyfin also uses these requests to rank sources for each user. The optional observations share the same memory limit and lifetime. Turning off playback history stops both recording and ranking by reliability.
+
 ## Playbacks
 
 Apps report a playback when it starts, as it goes on, and when it stops. The web player reports every ten seconds or so as it goes on, with whether it is paused.

@@ -540,6 +540,8 @@ const settings: typeof en = {
       criterion: (position: number) => `Criterio ${position}`,
       sourceTiesOnly: (position: number) =>
         `«Fuente, en el orden de abajo» es el criterio ${position}: solo ordena las versiones en las que empatan los criterios de arriba, así que las versiones de una carpeta situada en primer lugar en el orden de las fuentes pueden quedar detrás de otras. Muévalo al criterio 1 para poner primero las versiones de una fuente.`,
+      reliabilityHelp:
+        'Polyfin usa hasta 12 intentos de las últimas 24 horas por usuario, complemento y servidor. Requiere el historial de reproducción. Los errores del reproductor solo afectan al dispositivo en cuestión. Quitar el criterio detiene el aprendizaje.',
       criteria: {
         language: 'Idioma de audio preferido',
         'resolution-high': 'Resolución, la más alta primero',
@@ -557,6 +559,7 @@ const settings: typeof en = {
         labels: 'Puntuación de las reglas de etiquetas, la más alta primero',
         cached: 'En caché en el proveedor primero',
         seeders: 'Más seeders primero',
+        reliability: 'Fiabilidad de las fuentes',
       },
     },
     versionCodecOrder: {

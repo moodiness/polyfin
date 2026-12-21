@@ -52,8 +52,10 @@ type versionRules struct {
 	labels []labelRule
 	// set tells criteria are set: without, the versions known not to be
 	// ready on their debrid service come last (see compare). Label rules
-	// that score alone add the labels criterion, but set none.
+	// that score alone and reliability alone keep this default.
 	set bool
+	// Device-specific playback errors apply even without a saved profile.
+	device accounts.ID
 	// filters are the user's version filters, their own or their group's,
 	// which hide more of the versions the rules above leave.
 	filters versionFilters
@@ -194,7 +196,7 @@ const maxLabelBytes = 4096
 func newVersionRules(settings accounts.Settings) versionRules {
 	rules := versionRules{order: settings.VersionOrder, codecs: settings.VersionCodecOrder, sources: settings.VersionSourceOrder,
 		hideRules: newHideRules(settings.HideVersionsLargerGB, settings.HiddenVersionCodecs, settings.HiddenReleases, settings.HiddenVersionWords),
-		editions:  settings.VersionEditionOrder, perMinute: int64(settings.VersionMBPerMinute) * 1e6, set: len(settings.VersionOrder) > 0}
+		editions:  settings.VersionEditionOrder, perMinute: int64(settings.VersionMBPerMinute) * 1e6, set: slices.ContainsFunc(settings.VersionOrder, func(c string) bool { return c != "reliability" })}
 	scored := false
 	for _, setting := range settings.VersionLabelRules {
 		rule := labelRule{VersionLabelRule: setting, word: strings.ToLower(setting.Text)}
@@ -231,6 +233,9 @@ func (h *Handler) userRules(user accounts.User) versionRules {
 // criterion reads them.
 func (h *Handler) rulesFor(ctx context.Context, user accounts.User) versionRules {
 	rules := h.userRules(user)
+	if slices.Contains(rules.order, "reliability") {
+		rules.device = callerFrom(ctx).Device.ID
+	}
 	if slices.Contains(rules.order, "language") {
 		preferences := h.trackPreferences(ctx, user)
 		rules.language, rules.region = preferences.audioLanguage, preferences.audioRegion
@@ -261,7 +266,11 @@ func (r versionRules) key() string {
 // files first, and the app the order is made for (see appOrder). A page
 // keeps the versions it lists in place only while it stays the same.
 func orderKey(rules versionRules, user accounts.User, app *appOrder) string {
-	return rules.key() + "|" + strconv.Itoa(user.QualityGroup) + "|" + strconv.FormatBool(user.LocalFirst) + "|" + app.key()
+	device := app.key()
+	if rules.device != (accounts.ID{}) && app == nil {
+		device = "history:" + rules.device.String()
+	}
+	return rules.key() + "|" + strconv.Itoa(user.QualityGroup) + "|" + strconv.FormatBool(user.LocalFirst) + "|" + device
 }
 
 // pageKey is the orderKey of the versions a user's app is offered.
@@ -392,21 +401,23 @@ func (h *Handler) hiddenVersion(ctx context.Context, user accounts.User, version
 // cache is its rank for the cached criterion (see cacheRank), and seeders
 // its torrent's seeders, 0 when unknown.
 type versionFacts struct {
-	height    int
-	size      int64
-	codec     string
-	hdr       library.DynamicRange
-	languages []string
-	multi     bool
-	variants  []string
-	source    int
-	tier      string
-	audio     library.AudioFormat
-	edition   string
-	perMinute int64
-	score     int
-	cache     int
-	seeders   int
+	height      int
+	size        int64
+	codec       string
+	hdr         library.DynamicRange
+	languages   []string
+	multi       bool
+	variants    []string
+	source      int
+	tier        string
+	audio       library.AudioFormat
+	edition     string
+	perMinute   int64
+	score       int
+	cache       int
+	seeders     int
+	bitrate     int64
+	reliability int
 }
 
 // versionFacts finds what is known of a version without reading it: each
@@ -420,6 +431,9 @@ func (h *Handler) versionFacts(ctx context.Context, version library.Version) ver
 	ranged, spoken, heard := false, false, false
 	var runtime time.Duration
 	for _, analysis := range known {
+		if facts.bitrate == 0 && analysis.Bitrate > 0 {
+			facts.bitrate = analysis.Bitrate
+		}
 		if runtime == 0 {
 			runtime = analysis.Duration
 		}
@@ -470,6 +484,9 @@ func (h *Handler) versionFacts(ctx context.Context, version library.Version) ver
 	facts.cache, facts.seeders = cacheRank(version.Cached), version.Seeders
 	if facts.size > 0 && runtime >= time.Minute {
 		facts.perMinute = int64(float64(facts.size) / runtime.Minutes())
+		if facts.bitrate == 0 {
+			facts.bitrate = int64(float64(facts.size) * 8 / runtime.Seconds())
+		}
 	}
 	return facts
 }
@@ -594,6 +611,8 @@ func (r versionRules) criterion(criterion string, a, b versionFacts) int {
 		return cmp.Compare(b.score, a.score)
 	case "cached":
 		return cmp.Compare(a.cache, b.cache)
+	case "reliability":
+		return cmp.Compare(a.reliability, b.reliability)
 	case "seeders":
 		return knownFirst(a.seeders, b.seeders, -1)
 	}
@@ -825,8 +844,9 @@ func (h *Handler) ordered(ctx context.Context, user accounts.User, item library.
 		}
 		return cmp.Compare(place[a.ID], place[b.ID])
 	}
-	slices.SortFunc(kept, compare)
 	if app != nil {
+		// Anchor the app's cost and language checks to the original order.
+		slices.SortFunc(kept, compare)
 		// The versions the app plays at the least cost move first, those
 		// whose languages are as good as the first version's known in the
 		// order above, on each side of Play local files first.
@@ -851,8 +871,19 @@ func (h *Handler) ordered(ctx context.Context, user accounts.User, item library.
 				costs[version.ID] = costOverCap
 			}
 		}
-		slices.SortFunc(kept, compare)
 	}
+	// Use a single snapshot. Parsing links inside the comparator would
+	// repeat the work and allow the order to change during a sort.
+	if len(kept) > 1 {
+		if stats := h.sourceHistory(user.ID, rules); len(stats) > 0 {
+			for _, v := range kept {
+				f := facts[v.ID]
+				f.reliability = reliabilityRank(stats[sourceKey(v)], f.bitrate)
+				facts[v.ID] = f
+			}
+		}
+	}
+	slices.SortFunc(kept, compare)
 	if (len(rules.order) > 0 || app != nil) && len(kept) > 0 {
 		if shown := h.watched.shown(user.ID, kept[0].Item, orderKey(rules, user, app)); len(shown) > 0 {
 			kept = keptInPlace(kept, shown, compare)
