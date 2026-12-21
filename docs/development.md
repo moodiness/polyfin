@@ -309,7 +309,7 @@ Polyfin answers Silo's apps from Silo's contract, and from the rules its apps ap
 Each Monday, and when run by hand, the workflow `.github/workflows/silo-follow.yml` runs `scripts/silofollow`. It compares that record with the main branches of Silo-Server/silo-server, silo-apple and silo-android, keeping none of their code:
 
 - **In the contract:** the operations Polyfin's routes serve (`silo.Operations`), with their parameters, request bodies and answers, through the schemas they name. It leaves out descriptions, summaries and examples.
-- **In each app:** the files the record lists, through GitHub's compare API.
+- **In each app:** the files the record lists, through GitHub's compare API. If GitHub times out generating the diff or reaches its 300-file limit, the tool compares blob IDs in both Git trees for the remaining files. A path missing from the new tree is reported as removed or renamed. An incomplete tree fails the check.
 
 What the workflow does:
 
