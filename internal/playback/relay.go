@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -109,6 +110,38 @@ func (s *Service) relay(w http.ResponseWriter, r *http.Request, version library.
 		w.Header().Set("Content-Type", delivery.ContentType)
 	}
 	setAttachment(w, delivery.Attachment)
+	// Before an analysis gives the cache a file size, an origin may
+	// ignore Range and send the entire file. Do not restart a seek at
+	// byte zero. An If-Range mismatch must still get the whole response.
+	if response.StatusCode == http.StatusOK && response.ContentLength > 0 &&
+		r.Header.Get("If-Range") == "" && response.Header.Get("Content-Range") == "" &&
+		!response.Uncompressed && response.Header.Get("Content-Encoding") == "" {
+		size := response.ContentLength
+		if start, end, ok := source.FileRange(r.Header.Get("Range"), size); ok {
+			if start >= size {
+				w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
+				w.Header().Set("Content-Length", "0")
+				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+				return nil
+			}
+			if r.Method != http.MethodHead && start > 0 {
+				if _, err := io.CopyN(io.Discard, body, start); err != nil {
+					w.Header().Del("Content-Length")
+					http.Error(w, "source unavailable", http.StatusBadGateway)
+					return err
+				}
+			}
+			w.Header().Set("Accept-Ranges", "bytes")
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end-1, size))
+			w.Header().Set("Content-Length", strconv.FormatInt(end-start, 10))
+			w.WriteHeader(http.StatusPartialContent)
+			if r.Method == http.MethodHead {
+				return nil
+			}
+			_, err = io.CopyN(w, body, end-start)
+			return err
+		}
+	}
 	w.WriteHeader(response.StatusCode)
 	if r.Method == http.MethodHead {
 		return nil

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -76,12 +77,42 @@ func (h *handler) accountCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := sessionFrom(r.Context()).User
-	release, err := h.catalogs.take(r.Context(), user.ID, 1)
+	release, err := h.catalogs.take(r.Context(), user.ID, 2)
 	if err != nil {
 		return
 	}
 	defer release()
+	q.TakeCheck = func(ctx context.Context) (func(), error) {
+		return h.catalogChecks.take(ctx, user.ID, jellyfin.CatalogCheckLimit)
+	}
+	stream := r.Header.Get("Accept") == "application/x-ndjson"
+	started := false
+	send := func(page jellyfin.CatalogPage, done bool) error {
+		if !started {
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			w.Header().Set("Cache-Control", "private, no-store")
+			w.Header().Set("X-Accel-Buffering", "no")
+			started = true
+		}
+		if err := json.NewEncoder(w).Encode(struct {
+			jellyfin.CatalogPage
+			Done bool `json:"done"`
+		}{page, done}); err != nil {
+			return err
+		}
+		if !done {
+			return http.NewResponseController(w).Flush()
+		}
+		return nil
+	}
+	if stream {
+		q.Progress = func(page jellyfin.CatalogPage) error { return send(page, false) }
+	}
 	page, err := h.Catalog(r.Context(), user, q)
+	if err != nil && started {
+		// The missing final record prevents a partial page being cached.
+		return
+	}
 	if errors.Is(err, library.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found")
 		return
@@ -90,6 +121,9 @@ func (h *handler) accountCatalog(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "private, no-store")
+	if stream {
+		_ = send(page, true)
+		return
+	}
 	writeJSON(w, http.StatusOK, page)
 }

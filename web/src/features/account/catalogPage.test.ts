@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CatalogTitle } from '../../api.ts'
-import { catalogGroups, catalogParams } from './catalogPage.ts'
+import { catalogGroups, catalogParams, readCatalog } from './catalogPage.ts'
 
 test('availability applies to each playable copy and does not change the page', () => {
   const film: CatalogTitle = { id: 'a', kind: 'movie', name: 'Moon', season: 0, state: 'missing' }
@@ -29,5 +29,41 @@ test('browsing is explicit and keeps a search or a season, including specials', 
   assert.equal(
     catalogParams({ ...browse, source: 'series', value: 'b', page: 1, season: 0 }),
     'series=b&page=1&season=0',
+  )
+})
+
+test('catalog updates survive split characters and multiple frames in a chunk', async () => {
+  const page = { season: 0, more: false, items: [{ name: 'Étoile', state: 'checking' }] }
+  const finalPage = { ...page, items: [{ name: 'Étoile', state: 'available' }] }
+  const data = new TextEncoder().encode(
+    [page, page, finalPage].map((p, i) => JSON.stringify({ ...p, done: i === 2 }) + '\n').join(''),
+  )
+  const split = data.indexOf(0xc3) + 1
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(data.slice(0, split))
+      controller.enqueue(data.slice(split))
+      controller.close()
+    },
+  })
+  const seen: unknown[] = []
+  const result = await readCatalog(
+    new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson' } }),
+    (p) => seen.push(p),
+  )
+  assert.deepEqual(seen, [page, page])
+  assert.deepEqual(result, finalPage)
+  assert.deepEqual(await readCatalog(Response.json(finalPage), () => assert.fail()), finalPage)
+})
+
+test('interrupted catalog responses cannot become a completed page', async () => {
+  await assert.rejects(
+    readCatalog(
+      new Response('{"items":[],"done":false}\n', {
+        headers: { 'Content-Type': 'application/x-ndjson' },
+      }),
+      () => {},
+    ),
+    /Incomplete catalog/,
   )
 })

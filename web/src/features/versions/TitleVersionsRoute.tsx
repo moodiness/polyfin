@@ -52,6 +52,7 @@ import {
 } from '@/ui'
 import { HostErrorFile } from './HostErrorFile'
 import { TitleEntries } from './TitleEntries'
+import PlaybackSimulation from './PlaybackSimulation'
 import { userQuery, UserPicker, useVersionsUser } from './parts'
 
 /**
@@ -179,7 +180,10 @@ export default function TitleVersionsRoute() {
         </Button>
       }
     >
-      <UserPicker user={user} onUser={setUser} />
+      <div className="flex flex-wrap items-end gap-3">
+        <UserPicker user={user} onUser={setUser} />
+        {versions.data && <PlaybackSimulation key={user} user={user} id={id} />}
+      </div>
       {notFound ? (
         <Notice tone="warn">{text.notFound}</Notice>
       ) : versions.isPending ? (

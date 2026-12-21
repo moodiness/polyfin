@@ -347,6 +347,7 @@ function UserPage({ user }: { user: User }) {
                 <ImportTitlesSection user={user} />
                 <PageSection id="devices" title={t.users.devicesTitle}>
                   <DeviceList
+                    userId={user.id}
                     queryKey={queryKeys.userDevices(user.id)}
                     load={(signal) => fetchUserDevices(user.id, signal)}
                     signOut={(deviceId) => signOutUserDevice(user.id, deviceId)}

@@ -42,10 +42,7 @@ func limitBitrate(request *playbackInfoRequest, user accounts.User) {
 		return
 	}
 	request.userLimit = limit
-	app := request.MaxStreamingBitrate.value
-	if app <= 0 && request.DeviceProfile != nil && request.DeviceProfile.MaxStreamingBitrate != nil {
-		app = *request.DeviceProfile.MaxStreamingBitrate
-	}
+	app := appLimit(*request)
 	if app <= 0 || app > limit {
 		request.MaxStreamingBitrate = looseInt{value: limit, set: true}
 	}
@@ -59,7 +56,7 @@ func beyondUserLimit(request playbackInfoRequest, bitrate int64, decision playba
 }
 
 // overUserLimit reports whether bitrate is known and above limit, a
-// user's MaxBitrate, 0 for none.
+// user or device maximum, 0 for none.
 func overUserLimit(limit, bitrate int64) bool {
 	return limit > 0 && bitrate > limit
 }

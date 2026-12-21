@@ -114,8 +114,9 @@ func (c Capabilities) Bounded() bool {
 // Device is a Jellyfin app signed in as a user: it holds the access tokens
 // of its sign-ins that overlapped (see SignInDevice), one most of the time.
 type Device struct {
-	ID     ID
-	UserID ID
+	Playback DevicePlayback
+	ID       ID
+	UserID   ID
 	DeviceInfo
 	Capabilities   Capabilities
 	CreatedAt      time.Time
@@ -125,13 +126,14 @@ type Device struct {
 	Unfamiliar bool
 }
 
-const deviceColumns = "d.id, d.user_id, d.device_id, d.device_name, d.client, d.client_version, d.remote_address, d.capabilities, d.created_at, d.last_activity_at, d.provider"
+const deviceColumns = "d.id, d.user_id, d.device_id, d.device_name, d.client, d.client_version, d.remote_address, d.capabilities, d.created_at, d.last_activity_at, d.provider, d.home_mbps, d.remote_mbps, d.home_adaptive, d.remote_adaptive"
 
 func scanDevice(row pgx.Row, extra ...any) (Device, error) {
 	var device Device
 	var capabilities []byte
 	err := row.Scan(append([]any{&device.ID, &device.UserID, &device.DeviceID, &device.DeviceName, &device.Client,
-		&device.ClientVersion, &device.RemoteAddress, &capabilities, &device.CreatedAt, &device.LastActivityAt, &device.Provider}, extra...)...)
+		&device.ClientVersion, &device.RemoteAddress, &capabilities, &device.CreatedAt, &device.LastActivityAt, &device.Provider,
+		&device.Playback.Home.MaxMbps, &device.Playback.Remote.MaxMbps, &device.Playback.Home.Adaptive, &device.Playback.Remote.Adaptive}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return device, ErrNotFound
 	}

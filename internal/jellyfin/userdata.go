@@ -686,7 +686,7 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 	if measured {
 		runtime = h.playedRuntime(ctx, user, item, mediaSource, starts)
 	}
-	h.followPlayback(user, device, event, state, positionKnown, playing, item, runtime)
+	h.followPlayback(ctx, user, device, event, state, positionKnown, playing, item, runtime)
 	// Channels, and videos that play live, have no user data; nothing is
 	// read from their streams for thumbnails or speech.
 	if item.Kind == library.KindChannel || h.reportedLive(ctx, user, item, mediaSource) {

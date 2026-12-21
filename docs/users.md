@@ -32,7 +32,7 @@ The app the last activity came from follows the time, as in "Last activity: 3 mi
 | **IPTV apps** | The playlist links and Xtream sign-ins the user gave IPTV apps, each with its kind and **Revoke** (see [Playlists for IPTV apps](live-tv.md#playlists-for-iptv-apps)) | Revoking a link asks first |
 | **Stremio apps** | The links the user gave Stremio and Nuvio apps, with **Revoke** (see [Stremio addon for apps](stremio-addon.md)) | Revoking a link asks first |
 | **Music apps** | The app passwords the user gave music apps, with **Revoke** (see [Music apps](subsonic-apps.md)) | Revoking a password asks first |
-| **Devices** | Signed-in devices | Signing out a device asks first |
+| **Devices** | Signed-in devices and [playback by device](versions.md#playback-by-device) | Signing out a device asks first |
 
 **Reset password** on your own page asks for your current password too when the admin app was opened from the web player's sign-in, as **My account** does.
 

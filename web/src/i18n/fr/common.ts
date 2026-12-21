@@ -773,6 +773,23 @@ const common: typeof en = {
     updatedAt: (time: string) => `Dernière mise à jour à ${time}`,
   },
   devices: {
+    playback: 'Lecture',
+    saved: 'Préférences de lecture enregistrées.',
+    home: 'À domicile',
+    remote: 'À distance',
+    limit: 'Débit maximal',
+    limitHelp:
+      'Pour les films et les épisodes, choisissez une limite de 1 à 1 000 Mbps. Gardez 0 pour conserver les limites actuelles.',
+    adaptive: 'Adapter la lecture à cette connexion',
+    adaptiveHelp:
+      'Si l’historique de lecture est activé, le débit récent aide à classer les versions. Si la lecture HLS se bloque, Polyfin peut vérifier une autre source à l’avance. La lecture directe garde sa source.',
+    simulate: 'Simuler la lecture',
+    device: 'Appareil',
+    network: 'Connexion',
+    first: 'Première version proposée',
+    none: 'Aucune version disponible pour le moment.',
+    target: 'Débit cible',
+    measured: 'Débit mesuré',
     empty: 'Aucun appareil connecté.',
     lastActivity: 'Dernière activité',
     address: 'Adresse',

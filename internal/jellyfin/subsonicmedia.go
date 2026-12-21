@@ -49,10 +49,6 @@ const (
 	// subsonicStale ends a playback of a song of unknown length once its
 	// app asked for nothing about it that long.
 	subsonicStale = 10 * time.Minute
-	// subsonicMargin is how short of the listens' rule a playback still
-	// counts as the tracker's to decide: a scrobble trusts only those that
-	// played clearly less.
-	subsonicMargin = 5 * time.Second
 	// subsonicDefaultBitrate is the bitrate a song is converted to when the
 	// app names a format but no bitrate.
 	subsonicDefaultBitrate = 192_000
@@ -140,9 +136,9 @@ func (h *Handler) reportSubsonic(p *subsonicPlay, kind int, position time.Durati
 	if h.Plays == nil {
 		return
 	}
-	h.Plays.Report(plays.Report{Kind: kind, Device: p.link.ID, DeviceID: "subsonic-" + p.link.ID.String(), User: p.user.ID,
+	h.Plays.ReportAt(plays.Report{Kind: kind, Device: p.link.ID, DeviceID: "subsonic-" + p.link.ID.String(), User: p.user.ID,
 		UserName: p.user.Name, App: p.app, DeviceName: p.link.Name, Title: playedTitle(p.song), Position: position, PositionKnown: true,
-		Method: p.method, Converted: p.converted, Sent: h.sentSoFar(p.link.ID.String())})
+		Method: p.method, Converted: p.converted, Sent: h.sentSoFar(p.link.ID.String())}, p.started.Add(position))
 }
 
 // beginSubsonic makes song what the app of c plays, unless it plays it
@@ -240,7 +236,7 @@ func (h *Handler) stopSubsonic(link accounts.ID) {
 // whether Polyfin trusts the app's scrobble of it: the tracker counts it
 // by the listens' rule, else the app's scrobble counts.
 func (h *Handler) endedSubsonic(p *subsonicPlay, now time.Time) bool {
-	counted := listenedBy(p.song.Runtime, p.position(now)+subsonicMargin)
+	counted := plays.Listened(p.song.Runtime, p.position(now))
 	h.subsonic.ended[p.link.ID] = subsonicEnded{song: p.song.ID, started: p.started, counted: counted || p.submitted, claimed: p.submitted}
 	return p.submitted && !counted
 }
@@ -254,12 +250,6 @@ func (h *Handler) endSubsonic(p *subsonicPlay, now time.Time, trust bool) {
 	if trust {
 		h.trustListen(p.user, p.song, p.app, p.link.Name, p.started)
 	}
-}
-
-// listenedBy reports whether a song of length that played for played is a
-// listen by the rule.
-func listenedBy(length, played time.Duration) bool {
-	return plays.Listened(length, played)
 }
 
 // trustListen keeps a listen of song an app scrobbled, which Polyfin did

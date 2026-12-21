@@ -299,6 +299,18 @@ Three more settings change how Polyfin picks a version; two more, about converte
 - The next playable version can start as soon as it is ready. The silent version has already had its turn.
 - Later versions already analyzed are still tried, as they cost nothing.
 
+### Playback by device
+
+In **My account › Devices**, choose **Playback** beside a signed-in app. An administrator can also open a user's **Devices**. Set **At home** and **Away from home** separately. Polyfin uses the client's [local network](user-limits.md#connections-from-outside-the-local-network) status for each request. When a proxy leaves the address in doubt, the away settings apply.
+
+- **Maximum bitrate** applies to movies and episodes. Leave it at zero to keep the current limits. A value from 1 to 1000 Mbps can lower the limit. The app and account can still set lower limits. If no version fits, playback may require permission to convert video.
+- **Adapt playback to this connection** is off by default. With playback history on, Polyfin measures data sent to this device while a movie or episode advances. A player fetching the file directly from an addon gives Polyfin no delivery measurement.
+- After at least three readings spaced three seconds apart, Polyfin uses the median of the latest five or fewer readings from the most recent qualifying play on this connection. The target is 85% of this speed, within the applicable limits. The speed reflects what the player read, which may be less than the connection can carry. The measurements only affect the order of versions. They stay in memory with the last 512 playback attempts for at most 24 hours.
+- With a target, versions whose known or estimated bitrate fits come first, then versions of unknown bitrate, then those above the target. An explicit selection or a pin still takes priority. The [order steps](#order-steps) still apply.
+- During an eligible HLS play, the adaptive option can also [prepare another source](reading-the-sources.md#another-version-over-hls). A player reading a single file keeps its source.
+
+In **Content › Versions**, choose the user and a title, then **Simulate playback**. Select the device and connection to see the first version Polyfin would offer and any target and measurement. The simulation uses what Polyfin knows about the device. It does not start a player or change the device settings. The actual choice can change as addons answer or the app reports new capabilities.
+
 ### How Play waits for addons
 
 Play lists a title's versions as its details do, and asks the addons whose lists Polyfin does not keep (see [Title pages](#title-pages)):
@@ -479,7 +491,7 @@ These follow steps 1 to 5 of [Which streams become versions](#which-streams-beco
 | 1 | Versions that failed lately are left out (see [Sources that fail](reading-the-sources.md#sources-that-fail)), except torrents that did not start in time (step 6 [there](#which-streams-become-versions)) |
 | 2 | Hide rules apply, [label rules](#label-rules) last; [another title's](#versions-of-another-title) versions are always hidden. Then the user's [version filters](#version-filters-of-a-group-or-user), their own or their group's, hide more of what is left |
 | 3 | The user's [quality group](user-limits.md#quality-groups) leaves out taller versions |
-| 4 | The criteria order the rest |
+| 4 | Within the default preference for ready versions, the [device target](#playback-by-device) applies when set, then the criteria order the rest |
 | 5 | Versions cheapest for the app to play move first, once known (see [Prefer versions the app plays without conversion](#prefer-versions-the-app-plays-without-conversion)) |
 | 6 | For **Play local files first** users, local folders and network shares move first (see [Local files first for some users](#local-files-first-for-some-users)) |
 

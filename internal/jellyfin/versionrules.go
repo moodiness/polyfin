@@ -55,7 +55,9 @@ type versionRules struct {
 	// that score alone and reliability alone keep this default.
 	set bool
 	// Device-specific playback errors apply even without a saved profile.
-	device accounts.ID
+	device       accounts.ID
+	budget       PlaybackPreview
+	localNetwork bool
 	// filters are the user's version filters, their own or their group's,
 	// which hide more of the versions the rules above leave.
 	filters versionFilters
@@ -233,7 +235,11 @@ func (h *Handler) userRules(user accounts.User) versionRules {
 // criterion reads them.
 func (h *Handler) rulesFor(ctx context.Context, user accounts.User) versionRules {
 	rules := h.userRules(user)
-	if slices.Contains(rules.order, "reliability") {
+	rules.budget = h.deviceBudget(ctx, user)
+	if rules.budget.Target > 0 {
+		rules.localNetwork = callerFrom(ctx).local
+	}
+	if rules.budget.Target > 0 || slices.Contains(rules.order, "reliability") {
 		rules.device = callerFrom(ctx).Device.ID
 	}
 	if slices.Contains(rules.order, "language") {
@@ -269,6 +275,9 @@ func orderKey(rules versionRules, user accounts.User, app *appOrder) string {
 	device := app.key()
 	if rules.device != (accounts.ID{}) && app == nil {
 		device = "history:" + rules.device.String()
+	}
+	if rules.budget.Target > 0 {
+		device += ":" + strconv.FormatBool(rules.localNetwork) + ":" + strconv.FormatInt(rules.budget.Target, 10)
 	}
 	return rules.key() + "|" + strconv.Itoa(user.QualityGroup) + "|" + strconv.FormatBool(user.LocalFirst) + "|" + device
 }
@@ -353,7 +362,7 @@ func elsewhere(version library.Version) bool {
 // filters, or an order for the app asking (see appOrder, and offered).
 func (h *Handler) reordered(ctx context.Context, user accounts.User) bool {
 	rules := h.userRules(user)
-	return user.QualityGroup > 0 || user.LocalFirst || len(rules.order) > 0 || rules.hides() || rules.filters.hides() ||
+	return networkPlayback(ctx, user) != (accounts.NetworkPlayback{}) || user.QualityGroup > 0 || user.LocalFirst || len(rules.order) > 0 || rules.hides() || rules.filters.hides() ||
 		h.appOrderFor(ctx, user) != nil
 }
 
@@ -575,6 +584,11 @@ func (r versionRules) compare(a, b versionFacts) int {
 			return 1
 		}
 		return -1
+	}
+	if target := r.budget.Target; target > 0 {
+		if c := cmp.Compare(bitrateRank(a.bitrate, target), bitrateRank(b.bitrate, target)); c != 0 {
+			return c
+		}
 	}
 	for _, criterion := range r.order {
 		if c := r.criterion(criterion, a, b); c != 0 {
@@ -894,7 +908,7 @@ func (h *Handler) ordered(ctx context.Context, user accounts.User, item library.
 		}
 	}
 	slices.SortFunc(kept, compare)
-	if (len(rules.order) > 0 || app != nil) && len(kept) > 0 {
+	if !callerFrom(ctx).preview && (len(rules.order) > 0 || app != nil || rules.budget.Target > 0) && len(kept) > 0 {
 		if shown := h.watched.shown(user.ID, kept[0].Item, orderKey(rules, user, app)); len(shown) > 0 {
 			kept = keptInPlace(kept, shown, compare)
 		}

@@ -37,6 +37,7 @@ const (
 
 // VersionsExplanation explains a title's versions for a user.
 type VersionsExplanation struct {
+	Preview *PlaybackPreview
 	// Sources are the addons and folders asked, in order, with what each
 	// listed; Pending is how many addons are still asked.
 	Sources []SourceExplanation
@@ -152,7 +153,15 @@ func (h *Handler) ExplainVersions(ctx context.Context, user accounts.User, id ac
 	rules := h.rulesFor(ctx, user)
 	explanation := VersionsExplanation{Pending: listed.Pending, Criteria: slices.Clone(rules.order), Group: user.QualityGroup,
 		Blocks: h.Library.VersionBlocks(ctx, id), Decisions: h.PlayDecisions(id)}
-	offered := h.offered(ctx, user, library.Item{ID: id}, slices.Clone(versions))
+	item := library.Item{ID: id}
+	if callerFrom(ctx).preview {
+		explanation.Preview = &rules.budget
+		item, err = h.Library.Item(ctx, user, id)
+		if err != nil {
+			return VersionsExplanation{}, err
+		}
+	}
+	offered := h.offered(ctx, user, item, slices.Clone(versions))
 	place := make(map[accounts.ID]int, len(offered))
 	for i, version := range offered {
 		place[version.ID] = i + 1

@@ -199,6 +199,7 @@ func (h *handler) versionEpisodes(w http.ResponseWriter, r *http.Request) {
 // version filters the user follows, null when the filters are the user's
 // own.
 type versionsJSON struct {
+	Preview        *jellyfin.PlaybackPreview    `json:"preview,omitempty"`
 	Sources        []versionSourceExplainedJSON `json:"sources"`
 	Pending        int                          `json:"pending"`
 	Criteria       []string                     `json:"criteria"`
@@ -407,7 +408,27 @@ func (h *handler) titleVersions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	explained, err := h.Versions.ExplainVersions(r.Context(), user, id)
+	ctx := r.Context()
+	query := r.URL.Query()
+	if query.Has("device") || query.Has("network") {
+		network := query.Get("network")
+		deviceID, err := accounts.ParseID(query.Get("device"))
+		if err != nil || len(query["device"]) != 1 || len(query["network"]) != 1 || (network != "home" && network != "remote") {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		device, err := h.Accounts.Device(ctx, deviceID)
+		if errors.Is(err, accounts.ErrNotFound) || (err == nil && device.UserID != user.ID) {
+			writeError(w, http.StatusNotFound, "not_found")
+			return
+		}
+		if err != nil {
+			h.internalError(w, r, err)
+			return
+		}
+		ctx = jellyfin.WithPlaybackDevice(ctx, user, device, network == "home")
+	}
+	explained, err := h.Versions.ExplainVersions(ctx, user, id)
 	if titleError(w, err) {
 		return
 	}
@@ -416,7 +437,7 @@ func (h *handler) titleVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	names := map[accounts.ID]string{}
-	result := versionsJSON{Pending: explained.Pending, Criteria: explained.Criteria, Group: explained.Group, KeptAll: explained.KeptAll,
+	result := versionsJSON{Preview: explained.Preview, Pending: explained.Pending, Criteria: explained.Criteria, Group: explained.Group, KeptAll: explained.KeptAll,
 		FiltersKeptAll: explained.FiltersKeptAll, Closest: explained.Closest, Sources: []versionSourceExplainedJSON{}, Blocks: []versionBlockJSON{},
 		Decisions: []playDecisionJSON{}}
 	if user.FollowsGroup(accounts.SectionVersions) {

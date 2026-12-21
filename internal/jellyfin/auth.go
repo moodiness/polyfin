@@ -145,9 +145,10 @@ func atMost(value string, bound int) string {
 
 // caller is the signed-in user and device of an authenticated request.
 type caller struct {
-	User   accounts.User
-	Device accounts.Device
-	Token  string
+	local, preview bool
+	User           accounts.User
+	Device         accounts.Device
+	Token          string
 	// APIKey is set for a request made with an API key, which Jellyfin
 	// serves with administrator rights and no user: User is then keyUser,
 	// and Device the server itself, under the key's app name.
@@ -189,7 +190,7 @@ func (h *Handler) signedInCaller(r *http.Request) (c caller, ok bool, err error)
 	if err != nil {
 		return caller{}, false, err
 	}
-	return caller{User: user, Device: device, Token: credentials.Token, Client: readCredentials(r, true).Client}, true, nil
+	return caller{User: user, Device: device, local: forwarded.InLocalNetwork(r), Token: credentials.Token, Client: readCredentials(r, true).Client}, true, nil
 }
 
 // keyCaller resolves an API key. Like Jellyfin, the request comes from the

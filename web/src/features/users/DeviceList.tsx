@@ -1,12 +1,29 @@
-import { BrowserIcon, DevicesIcon, SignOutIcon, TelevisionIcon } from '@phosphor-icons/react'
+import {
+  SlidersHorizontalIcon,
+  BrowserIcon,
+  DevicesIcon,
+  SignOutIcon,
+  TelevisionIcon,
+} from '@phosphor-icons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { ApiError, queryClient, type Device } from '@/api'
+import {
+  ApiError,
+  queryClient,
+  queryKeys,
+  saveDevicePlayback,
+  type Device,
+  type DevicePlayback,
+} from '@/api'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
 import {
   Button,
   ConfirmDialog,
+  Checkbox,
+  Field,
+  NumberInput,
+  Modal,
   EmptyState,
   InlineError,
   Notice,
@@ -18,6 +35,7 @@ import {
 } from '@/ui'
 
 export type DeviceListProps = {
+  userId?: string
   /** The query key of the list; it is refreshed after a sign-out. */
   queryKey: readonly unknown[]
   /** Loads the devices. */
@@ -38,9 +56,10 @@ function deviceIcon(device: Device) {
  * The Jellyfin devices signed in as one user, each with a Sign out action asked in a dialog.
  * Used on a user's page and on My account.
  */
-export default function DeviceList({ queryKey, load, signOut }: DeviceListProps) {
+export default function DeviceList({ queryKey, load, signOut, userId }: DeviceListProps) {
   const { t } = useI18n()
   const toast = useToast()
+  const [editing, setEditing] = useState<Device | null>(null)
   const [asked, setAsked] = useState<Device | null>(null)
   const devices = useQuery({ queryKey, queryFn: ({ signal }) => load(signal) })
   const mutation = useMutation({
@@ -93,7 +112,7 @@ export default function DeviceList({ queryKey, load, signOut }: DeviceListProps)
                 </span>
               }
               trailing={
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center justify-end gap-1 sm:gap-3">
                   <div className="text-right text-small max-sm:hidden">
                     <p className="text-ink-2">
                       <span className="sr-only">{t.devices.lastActivity} </span>
@@ -104,6 +123,16 @@ export default function DeviceList({ queryKey, load, signOut }: DeviceListProps)
                       {device.remoteAddress}
                     </p>
                   </div>
+                  {device.playback && (
+                    <Button
+                      size="sm"
+                      icon={SlidersHorizontalIcon}
+                      aria-label={`${t.devices.playback} · ${device.deviceName}`}
+                      onClick={() => setEditing(device)}
+                    >
+                      {t.devices.playback}
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -123,6 +152,14 @@ export default function DeviceList({ queryKey, load, signOut }: DeviceListProps)
           ))}
         </RowList>
       )}
+      {editing?.playback && (
+        <PlaybackDialog
+          device={editing}
+          initial={editing.playback}
+          user={userId}
+          close={() => setEditing(null)}
+        />
+      )}
       <ConfirmDialog
         open={asked !== null}
         onClose={() => setAsked(null)}
@@ -135,5 +172,91 @@ export default function DeviceList({ queryKey, load, signOut }: DeviceListProps)
         {asked && t.devices.signOutConfirm(asked.deviceName)}
       </ConfirmDialog>
     </div>
+  )
+}
+
+function PlaybackDialog({
+  device,
+  initial,
+  user,
+  close,
+}: {
+  device: Device
+  initial: DevicePlayback
+  user?: string
+  close: () => void
+}) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const [draft, setDraft] = useState(initial)
+  const networks = ['home', 'remote'] as const
+  const valid = (n: number) => Number.isInteger(n) && n >= 0 && n <= 1000
+  const save = useMutation({
+    mutationFn: () => saveDevicePlayback(device.id, draft, user),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myDevices })
+      if (user) void queryClient.invalidateQueries({ queryKey: queryKeys.userDevices(user) })
+      void queryClient.invalidateQueries({ queryKey: ['title-versions'] })
+      toast(t.devices.saved)
+      close()
+    },
+  })
+  const text = t.devices
+  return (
+    <Modal
+      open
+      onClose={save.isPending ? undefined : close}
+      title={
+        <span className="line-clamp-2 wrap-anywhere">
+          {text.playback + ' · ' + device.deviceName}
+        </span>
+      }
+      footer={
+        <>
+          <Button disabled={save.isPending} onClick={close}>
+            {t.common.cancel}
+          </Button>
+          <Button
+            variant="primary"
+            loading={save.isPending}
+            disabled={!networks.every((key) => valid(draft[key].maxMbps))}
+            onClick={() => save.mutate()}
+          >
+            {t.common.save}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-5 px-5 pb-5">
+        <p className="text-small text-ink-2">{text.limitHelp}</p>
+        {networks.map((key) => {
+          const profile = draft[key]
+          return (
+            <fieldset key={key} className="min-w-0 space-y-3" disabled={save.isPending}>
+              <legend className="font-semibold">{text[key]}</legend>
+              <Field label={text.limit} error={valid(profile.maxMbps) ? undefined : text.limitHelp}>
+                <NumberInput
+                  min={0}
+                  max={1000}
+                  step={1}
+                  value={Number.isNaN(profile.maxMbps) ? null : profile.maxMbps}
+                  suffix="Mbps"
+                  onValue={(value) =>
+                    setDraft({ ...draft, [key]: { ...profile, maxMbps: value ?? NaN } })
+                  }
+                />
+              </Field>
+              <Checkbox
+                checked={profile.adaptive}
+                label={text.adaptive}
+                onChange={(adaptive) => setDraft({ ...draft, [key]: { ...profile, adaptive } })}
+              />
+            </fieldset>
+          )
+        })}
+        <p className="text-small text-ink-2">{text.adaptiveHelp}</p>
+        {save.isError && <Notice tone="danger">{errorMessage(t, save.error)}</Notice>}
+      </div>
+    </Modal>
   )
 }

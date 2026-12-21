@@ -71,6 +71,9 @@ type Remux struct {
 	// offered them, in order, which the play may go on from once its
 	// version's source fails for good (see carry); nil for none.
 	Alternates func(ctx context.Context) []library.Version
+	// PrepareAlternate returns eligible alternatives after checking the
+	// device's opt-in. It runs only if an active HLS playback slows down.
+	PrepareAlternate func(context.Context) []library.Version
 	// FastStart marks a play that asked to start with fast segments, as
 	// PlaybackInfo decided (see FastStarts), and Start is where it starts:
 	// it gets them there when they can be made (see RemuxPlan).
@@ -883,6 +886,9 @@ func (s *Service) remuxOpener(remux Remux) hls.Opener {
 		}
 		if carried {
 			r.Switch = c.switchFrom(remux.Version, 0)
+			if remux.PrepareAlternate != nil {
+				r.Prepare = c.prepare
+			}
 		}
 		return r, release, nil
 	}

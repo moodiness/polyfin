@@ -74,12 +74,13 @@ type versionSwitch struct {
 // switchState keeps the play sessions' switches: by the version each
 // left, and the version each plays now.
 type switchState struct {
-	by     *cache.Cache[switchKey, versionSwitch]
-	latest *cache.Cache[string, library.Version]
+	by      *cache.Cache[switchKey, versionSwitch]
+	latest  *cache.Cache[string, library.Version]
+	warming chan struct{}
 }
 
 func newSwitchState() switchState {
-	return switchState{by: cache.New[switchKey, versionSwitch](2000, switchesKept),
+	return switchState{warming: make(chan struct{}, 2), by: cache.New[switchKey, versionSwitch](2000, switchesKept),
 		latest: cache.New[string, library.Version](2000, switchesKept)}
 }
 
@@ -190,7 +191,7 @@ func (c *carry) choose(ctx context.Context, from library.Version, n int) (versio
 			}
 			played[sw.to.ID], version = true, sw.to.ID
 		}
-		for _, candidate := range c.candidates(ctx, from) {
+		for _, candidate := range switchCandidates(c.remux.Alternates(ctx), from) {
 			if played[candidate.ID] || candidate.Torrent != nil || c.s.Failed(candidate.ID) || c.s.ReadsInput(candidate) {
 				continue
 			}
@@ -214,10 +215,34 @@ func (c *carry) choose(ctx context.Context, from library.Version, n int) (versio
 	return v.(versionSwitch), nil
 }
 
-// candidates are the versions the user is offered after from, then those
+// prepare shares the normal analysis cache with choose. It neither
+// opens a second player nor commits the session to a replacement. A
+// subsequent failure still checks the current list and compatibility.
+func (c *carry) prepare(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	select {
+	case c.s.switches.warming <- struct{}{}:
+		defer func() { <-c.s.switches.warming }()
+	default:
+		return
+	}
+	ctx = Background(ForUser(ctx, c.remux.User))
+	for _, v := range switchCandidates(c.remux.PrepareAlternate(ctx), c.remux.Version) {
+		if v.ID == c.remux.Version.ID || v.Torrent != nil || v.HoldsConnection || v.Cached != nil && !*v.Cached || c.s.Failed(v.ID) || c.s.ReadsInput(v) {
+			continue
+		}
+		if ctx.Err() == nil {
+			_, _ = c.s.Analyze(ctx, v)
+		}
+		return
+	}
+}
+
+// switchCandidates are the versions the user is offered after from, then those
 // before it, from left out.
-func (c *carry) candidates(ctx context.Context, from library.Version) []library.Version {
-	versions := c.remux.Alternates(ctx)
+func switchCandidates(versions []library.Version, from library.Version) []library.Version {
 	i := slices.IndexFunc(versions, func(v library.Version) bool { return v.ID == from.ID })
 	if i < 0 {
 		return versions

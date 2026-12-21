@@ -59,6 +59,10 @@ func (s *Service) WatchlistVersions(ctx context.Context, user accounts.User, id 
 		}
 		host := stremio.HostOf(entry.addon.ManifestURL)
 		if _, waits := s.catalogWaitLeft(host); waits || s.pace.paused(host) {
+			// A wait affects the whole host. A fresh answer for another
+			// title remains usable without making a request. Never count
+			// a stale list as a new confirmation while the host is paused.
+			_, answered[i], _ = s.streamListOf(ctx, entry.key())
 			continue
 		}
 		wg.Go(func() {

@@ -128,3 +128,49 @@ func TestAttemptsBoundedWhileServing(t *testing.T) {
 		t.Fatalf("ring or indexes grew past %d", AttemptLimit)
 	}
 }
+
+func TestDeviceRateNeedsThreeSpacedSamplesOfTheSameAdvancingPlay(t *testing.T) {
+	t.Parallel()
+	now, enabled := time.Now(), true
+	h := NewHistory(nil, func() accounts.Settings { return accounts.Settings{PlaybackHistory: enabled} }, nil)
+	h.now = func() time.Time { return now }
+	u, d, i := accounts.ID{1}, accounts.ID{2}, accounts.ID{3}
+	h.RecordSourceAttempt(Attempt{Started: now, User: u, Device: d, Item: i, Local: true, HasVersions: true}, "play", AttemptSources{Version: accounts.ID{4}})
+	sample := func() { h.ObserveDelivery("play", u, d, i, true, 2e6) }
+	sample()
+	h.ReportAttempt("play", u, d, i, ReportAdvancing, false, nil)
+	for range 2 {
+		now = now.Add(4 * time.Second)
+		h.ObserveDelivery("play", u, d, i, false, 9e6)
+		h.ObserveDelivery("wrong", u, d, i, true, 8e6)
+		sample()
+		sample()
+	}
+	if got := h.DeviceRate(u, d, true); got != 0 {
+		t.Fatalf("early estimate %d", got)
+	}
+	now = now.Add(4 * time.Second)
+	sample()
+	if got := h.DeviceRate(u, d, true); got != 16_000_000 || h.DeviceRate(d, d, true) != 0 || h.DeviceRate(u, i, true) != 0 || h.DeviceRate(u, d, false) != 0 {
+		t.Fatalf("bad device rate %d", got)
+	}
+	now = now.Add(5 * time.Second)
+	h.RecordSourceAttempt(Attempt{Started: now, User: u, Device: d, Item: i, Local: true, HasVersions: true}, "slower", AttemptSources{})
+	h.ReportAttempt("slower", u, d, i, ReportAdvancing, false, nil)
+	for _, speed := range []float64{90e6, 1e6, 1e6} {
+		h.ObserveDelivery("slower", u, d, i, true, speed)
+		now = now.Add(4 * time.Second)
+	}
+	if got := h.DeviceRate(u, d, true); got != 8_000_000 {
+		t.Fatalf("an older connection or one burst won: %d", got)
+	}
+	enabled = false
+	if h.DeviceRate(u, d, true) != 0 {
+		t.Fatal("history off")
+	}
+	enabled = true
+	now = now.Add(AttemptLife)
+	if h.DeviceRate(u, d, true) != 0 {
+		t.Fatal("expired rate")
+	}
+}

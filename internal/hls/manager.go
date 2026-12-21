@@ -186,6 +186,9 @@ type Remux struct {
 	// playlist goes on after a discontinuity from the input returned, and
 	// an error reads the same input again (see live.ensure).
 	Switch func(ctx context.Context, n int) (Remux, func(), error)
+	// Prepare can warm one alternative while the input has stalled. It
+	// never replaces the input or publishes a discontinuity.
+	Prepare func(context.Context)
 	// Lift, when set, lets FFmpeg read Input past the bytes of the plan's
 	// first segment, which an encoding started ahead of its play reads
 	// alone (see Manager.Early): a play taking the encoding over calls it.
@@ -1810,6 +1813,7 @@ type encoding struct {
 	// manager's lock: it counts toward the conversions at once.
 	input     *Remux
 	switching bool
+	prepared  bool
 	switches  int
 	converts  bool
 	// burns are the copies of the subtitle files the jobs burn in, by
@@ -2030,6 +2034,24 @@ func (e *encoding) waitProgress(ctx context.Context, since time.Time) error {
 	last := since
 	if j != nil && j.progressed.After(last) {
 		last = j.progressed
+	}
+	// Wake early just once per encoding. As for a full stall, recheck
+	// the progress clock under the lock after each wakeup.
+	if !e.prepared && !e.early && !e.stopped && !e.switching && j != nil && !j.done && e.input != nil && e.input.Prepare != nil {
+		if left := time.Until(last.Add(e.m.stall / 4)); left > 0 {
+			timer := time.NewTimer(left)
+			defer timer.Stop()
+			return e.changes.waitUntil(ctx, timer.C)
+		}
+		if ctx.Err() == nil && time.Since(last) < e.m.stall {
+			e.prepared = true
+			prepare := e.input.Prepare
+			e.jobs.Go(func() {
+				warm, cancel := context.WithTimeout(ctx, 8*time.Second)
+				defer cancel()
+				prepare(warm)
+			})
+		}
 	}
 	err := e.changes.waitProgress(ctx, last, e.m.stall)
 	if err == ErrStalled && j != nil && !j.done {

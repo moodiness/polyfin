@@ -338,8 +338,8 @@ type handler struct {
 	now func() time.Time
 	// previews are the members' turns at IPTV previews (see previewTurn).
 	previews memberTurns
-	// A member opening another season cannot multiply stream checks.
-	catalogs memberTurns
+	// An episode list and its parent share one budget for stream checks.
+	catalogs, catalogChecks memberTurns
 	// checks spaces the checks of addons asked by hand.
 	checks spacing
 	// checkAll is the last Check all, or the one under way.
@@ -442,6 +442,8 @@ func New(options Options) http.Handler {
 	mux.Handle("POST /admin/api/account/two-step/confirm", h.signedIn(h.confirmOwnTwoStep))
 	mux.Handle("POST /admin/api/account/two-step/recovery-codes", h.signedIn(h.newOwnRecoveryCodes))
 	mux.Handle("POST /admin/api/account/two-step/off", h.signedIn(h.turnOffOwnTwoStep))
+	mux.Handle("PUT /admin/api/account/devices/{deviceId}/playback", h.signedIn(h.setDevicePlayback))
+	mux.Handle("PUT /admin/api/users/{id}/devices/{deviceId}/playback", h.administrator(h.setDevicePlayback))
 	mux.Handle("GET /admin/api/account/devices", h.signedIn(h.ownDevices))
 	mux.Handle("DELETE /admin/api/account/devices/{id}", h.signedIn(h.revokeOwnDevice))
 	mux.Handle("GET /admin/api/account/tracking", h.signedIn(h.ownTracking))

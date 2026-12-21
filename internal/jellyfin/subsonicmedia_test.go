@@ -14,11 +14,20 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 )
+
+// listeningClock advances the server's Subsonic clock. Playback reports
+// and database writes still run on the normal paths.
+func (s subsonicSuite) listeningClock() func(time.Duration) {
+	var elapsed atomic.Int64
+	s.handler.now = func() time.Time { return time.Now().Add(time.Duration(elapsed.Load())) }
+	return func(d time.Duration) { elapsed.Add(int64(d)) }
+}
 
 // songIDs are the identifiers of the songs of the music folder, by title.
 func (s subsonicSuite) songIDs(me url.Values) map[string]string {
@@ -219,6 +228,7 @@ func (s subsonicSuite) listens(user accounts.ID, song string) (int, time.Time) {
 func TestSubsonicScrobblesMakeListens(t *testing.T) {
 	t.Parallel()
 	s := newSubsonicSuite(t, 100, true)
+	advance := s.listeningClock()
 	alex, password := s.listener("alex", "Car", nil)
 	me := signedIn("alex", password)
 	ids := s.songIDs(me)
@@ -290,7 +300,7 @@ func TestSubsonicScrobblesMakeListens(t *testing.T) {
 		t.Fatalf("a stream: %d", answer.status)
 	}
 	s.ok("scrobble", with(me, "id", far, "submission", "false"))
-	time.Sleep(16500 * time.Millisecond)
+	advance(16500 * time.Millisecond)
 	s.ok("scrobble", with(me, "id", second, "submission", "false"))
 	if count, _ := s.listens(alex.ID, far); count != 2 {
 		t.Errorf("listens of a song played half its length: %d", count)
@@ -307,6 +317,7 @@ func TestSubsonicScrobblesMakeListens(t *testing.T) {
 func TestSubsonicCountsATrackChangeOnce(t *testing.T) {
 	t.Parallel()
 	s := newSubsonicSuite(t, 100, true)
+	advance := s.listeningClock()
 	type device struct {
 		user accounts.User
 		me   url.Values
@@ -322,7 +333,7 @@ func TestSubsonicCountsATrackChangeOnce(t *testing.T) {
 		s.ok("scrobble", with(d.me, "id", first, "submission", "false"))
 	}
 	// Past half of its 32 seconds, a listen by the rule.
-	time.Sleep(17 * time.Second)
+	advance(17 * time.Second)
 	var wg sync.WaitGroup
 	for _, d := range devices {
 		for _, params := range []url.Values{with(d.me, "id", second, "submission", "false"), with(d.me, "id", first)} {
@@ -348,6 +359,7 @@ func TestSubsonicCountsATrackChangeOnce(t *testing.T) {
 func TestSubsonicCountsACachedSongOnce(t *testing.T) {
 	t.Parallel()
 	s := newSubsonicSuite(t, 100, true)
+	advance := s.listeningClock()
 	alex, password := s.listener("alex", "Car", nil)
 	me := signedIn("alex", password)
 	first := s.songIDs(me)["First Light"]
@@ -355,9 +367,17 @@ func TestSubsonicCountsACachedSongOnce(t *testing.T) {
 	if answer := s.request(http.MethodGet, "stream", with(me, "id", first), nil); answer.status != http.StatusOK {
 		t.Fatalf("a stream: %d", answer.status)
 	}
-	time.Sleep(34 * time.Second)
-	if count, _ := s.listens(alex.ID, first); count != 1 {
-		t.Fatalf("listens once it played its length: %d", count)
+	advance(34 * time.Second)
+	// followSubsonic reports the end on its next tick.
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		count, _ := s.listens(alex.ID, first)
+		if count == 1 {
+			break
+		}
+		if count > 1 || time.Now().After(deadline) {
+			t.Fatalf("listens once it played its length: %d", count)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	s.ok("scrobble", with(me, "id", first, "time", strconv.FormatInt(started.Add(12*time.Minute).UnixMilli(), 10)))
 	if count, _ := s.listens(alex.ID, first); count != 1 {

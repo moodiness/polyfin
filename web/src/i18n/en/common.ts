@@ -719,6 +719,23 @@ const common = {
     updatedAt: (time: string) => `Last updated at ${time}`,
   },
   devices: {
+    playback: 'Playback',
+    saved: 'Playback preferences saved.',
+    home: 'At home',
+    remote: 'Away from home',
+    limit: 'Maximum bitrate',
+    limitHelp:
+      'Enter 0 to keep the current limits, or 1 to 1000 Mbps to lower them for movies and episodes.',
+    adaptive: 'Adapt playback to this connection',
+    adaptiveHelp:
+      'With playback history on, recent delivery speeds help rank versions. If HLS stalls, Polyfin can check another source in advance. Direct play keeps its source.',
+    simulate: 'Simulate playback',
+    device: 'Device',
+    network: 'Connection',
+    first: 'First version offered',
+    none: 'No version is available yet.',
+    target: 'Target bitrate',
+    measured: 'Measured speed',
     empty: 'No device is signed in.',
     lastActivity: 'Last activity',
     address: 'Address',
