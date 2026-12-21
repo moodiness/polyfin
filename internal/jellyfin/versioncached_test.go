@@ -97,6 +97,7 @@ func TestVersionsOrderByCacheAndSeeders(t *testing.T) {
 		want  []string
 	}{
 		{nil, []string{"Unknown", "Cached", "Seedless", "Uncached"}},
+		{[]string{"reliability"}, []string{"Unknown", "Cached", "Seedless", "Uncached"}},
 		{[]string{"cached"}, []string{"Cached", "Seedless", "Unknown", "Uncached"}},
 		{[]string{"seeders"}, []string{"Uncached", "Cached", "Unknown", "Seedless"}},
 		{[]string{"cached", "seeders"}, []string{"Cached", "Seedless", "Unknown", "Uncached"}},

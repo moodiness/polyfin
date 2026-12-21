@@ -3,6 +3,7 @@ package jellyfin
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,8 @@ import (
 type playTrace struct {
 	plays.Attempt
 	history *plays.History
+	learn   bool
+	sources plays.AttemptSources
 }
 
 func (h *Handler) newPlayTrace(r *http.Request, user accounts.User, item library.Item, arrived time.Time) *playTrace {
@@ -32,7 +35,12 @@ func (h *Handler) newPlayTrace(r *http.Request, user accounts.User, item library
 	if item.SeriesName != "" {
 		name = item.SeriesName + " · " + name
 	}
-	return &playTrace{history: h.History, Attempt: plays.Attempt{
+	learn := false
+	if h.History != nil && h.Accounts != nil && (item.Kind == library.KindMovie || item.Kind == library.KindEpisode) {
+		settings := h.Accounts.Settings()
+		learn = settings.PlaybackHistory && slices.Contains(settings.VersionOrder, "reliability")
+	}
+	return &playTrace{history: h.History, learn: learn, Attempt: plays.Attempt{
 		Started: arrived, Lookup: time.Since(arrived), User: user.ID, Item: item.ID, Device: device.ID,
 		Name: name, App: device.Client, DeviceName: device.DeviceName,
 		HasVersions: item.Kind == library.KindMovie || item.Kind == library.KindEpisode,
@@ -50,7 +58,10 @@ func (p *playTrace) save(session string) {
 		return
 	}
 	p.Preparation = time.Since(p.Started)
-	p.history.RecordAttempt(p.Attempt, session)
+	if p.Failure != "" && p.Failure != plays.FailedNoStream {
+		p.sources = plays.AttemptSources{}
+	}
+	p.history.RecordSourceAttempt(p.Attempt, session, p.sources)
 	p.history = nil
 }
 

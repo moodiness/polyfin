@@ -544,6 +544,8 @@ const settings: typeof en = {
       criterion: (position: number) => `Kriterium ${position}`,
       sourceTiesOnly: (position: number) =>
         `„Quelle, in der Reihenfolge unten“ ist Kriterium ${position}: Es sortiert nur die Versionen, bei denen die Kriterien darüber gleichauf liegen, sodass die Versionen eines Ordners ganz oben in der Reihenfolge der Quellen trotzdem nach anderen kommen können. Verschiebe es auf Kriterium 1, um die Versionen einer Quelle zuerst zu zeigen.`,
+      reliabilityHelp:
+        'Polyfin berücksichtigt pro Benutzer, Add-on und Host bis zu 12 Versuche der letzten 24 Stunden. Dazu muss der Wiedergabeverlauf aktiviert sein. Playerfehler betreffen nur das jeweilige Gerät. Ohne dieses Kriterium endet das Lernen.',
       criteria: {
         language: 'Bevorzugte Audiosprache',
         'resolution-high': 'Auflösung, höchste zuerst',
@@ -561,6 +563,7 @@ const settings: typeof en = {
         labels: 'Punkte der Bezeichnungsregeln, höchste zuerst',
         cached: 'Im Cache des Anbieters zuerst',
         seeders: 'Meiste Seeder zuerst',
+        reliability: 'Zuverlässigkeit der Quellen',
       },
     },
     versionCodecOrder: {

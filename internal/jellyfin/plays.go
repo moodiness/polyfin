@@ -43,7 +43,7 @@ func (h *Handler) streamFailed(r *http.Request, user accounts.User, item library
 		}
 	}
 	if h.History != nil && r.Context().Err() == nil {
-		h.History.ReportAttempt(query(r, "playSessionId"), user.ID, device.ID, item.ID, plays.ReportFailure, false)
+		h.History.ReportAttempt(query(r, "playSessionId"), user.ID, device.ID, item.ID, plays.ReportFailure, false, nil)
 	}
 	h.playFailed(r, user, device, item, plays.FailedStream)
 }
@@ -88,7 +88,11 @@ func (h *Handler) followPlayback(user accounts.User, device accounts.Device, eve
 		if event == playbackStopped && state.Failed {
 			report = plays.ReportFailedStop
 		}
-		h.History.ReportAttempt(state.PlaySessionID, user.ID, device.ID, item.ID, report, switched)
+		var received func(accounts.ID) float64
+		if h.Playback != nil && !state.Paused && report == plays.ReportProgress {
+			received = h.Playback.ReceivedRate
+		}
+		h.History.ReportAttempt(state.PlaySessionID, user.ID, device.ID, item.ID, report, switched, received)
 	}
 	method, converted := h.playMethod(state)
 	h.Plays.Report(plays.Report{

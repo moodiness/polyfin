@@ -123,18 +123,19 @@ type StreamExplanation struct {
 // rules, and LabelRules the text of every label rule matching it, in the
 // settings' order (see versionRules.labelScore).
 type ExplainedFacts struct {
-	Height     int
-	Size       int64
-	Codec      string
-	Range      library.DynamicRange
-	Languages  []string
-	Multi      bool
-	Tier       string
-	Audio      library.AudioFormat
-	Edition    string
-	PerMinute  int64
-	Score      int
-	LabelRules []string
+	Height      int
+	Size        int64
+	Codec       string
+	Range       library.DynamicRange
+	Languages   []string
+	Multi       bool
+	Tier        string
+	Audio       library.AudioFormat
+	Edition     string
+	PerMinute   int64
+	Score       int
+	LabelRules  []string
+	Reliability *SourceReliability
 }
 
 // ExplainVersions explains a movie's, a home video's or an episode's
@@ -227,6 +228,7 @@ func (h *Handler) ExplainVersions(ctx context.Context, user accounts.User, id ac
 		explanation.Pin = &PinExplanation{VersionPin: pin,
 			Missing: !slices.ContainsFunc(versions, pin.Pins)}
 	}
+	stats := h.sourceHistory(user.ID, rules)
 	explain := func(stream library.StreamExplained) StreamExplanation {
 		explained := StreamExplanation{Name: stream.Name, Filename: stream.Filename, Size: stream.Size, Torrent: stream.Torrent,
 			Version: stream.Version.ID, Step: stream.Step, Height: stream.Version.Height, Labels: stream.Version.Labels}
@@ -252,6 +254,9 @@ func (h *Handler) ExplainVersions(ctx context.Context, user accounts.User, id ac
 		explained.Pinned = pinned && pin.Pins(stream.Version) && stream.Step == library.StepVersion
 		if stream.Step != library.StepVersion {
 			return explained
+		}
+		if len(stats) > 0 {
+			explained.Facts.Reliability = reliability(stats[sourceKey(stream.Version)], known.bitrate)
 		}
 		explained.Unstarted = h.didNotStart(stream.Version)
 		if n, ok := place[stream.Version.ID]; ok {

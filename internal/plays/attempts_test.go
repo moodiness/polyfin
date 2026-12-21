@@ -22,12 +22,12 @@ func TestAttemptCorrelation(t *testing.T) {
 	now = now.Add(time.Second)
 	a.Started = now
 	h.RecordAttempt(a, "retry")
-	h.ReportAttempt("first", u, d, i, ReportFailure, false)
-	h.ReportAttempt("first", u, d, i, ReportStart, false)
-	h.ReportAttempt("unknown", u, d, i, ReportFailure, false)
-	h.ReportAttempt("retry", d, d, i, ReportFailure, false)
-	h.ReportAttempt("retry", u, u, i, ReportFailure, false)
-	h.ReportAttempt("", u, d, d, ReportFailure, false)
+	h.ReportAttempt("first", u, d, i, ReportFailure, false, nil)
+	h.ReportAttempt("first", u, d, i, ReportStart, false, nil)
+	h.ReportAttempt("unknown", u, d, i, ReportFailure, false, nil)
+	h.ReportAttempt("retry", d, d, i, ReportFailure, false, nil)
+	h.ReportAttempt("retry", u, u, i, ReportFailure, false, nil)
+	h.ReportAttempt("", u, d, d, ReportFailure, false, nil)
 	h.MediaStarted("", d, i, now.Add(-time.Millisecond))
 	early := h.Attempts(nil)
 	if len(early) != 2 || early[1].Failure != FailedStream || !early[1].Reported.IsZero() || early[0].Failure != "" || !early[0].FirstByte.IsZero() || strings.Contains(early[0].App, "private") {
@@ -36,12 +36,12 @@ func TestAttemptCorrelation(t *testing.T) {
 	requested := now
 	now = now.Add(75 * time.Millisecond)
 	h.MediaStarted("retry", d, i, requested)
-	h.ReportAttempt("", u, d, i, ReportStart, false)
+	h.ReportAttempt("", u, d, i, ReportStart, false, nil)
 	now = now.Add(time.Minute)
 	h.MediaStarted("retry", d, i, now)
-	h.ReportAttempt("retry", u, d, i, ReportProgress, true)
-	h.ReportAttempt("retry", u, d, i, ReportStop, false)
-	h.ReportAttempt("retry", u, d, i, ReportFailure, false)
+	h.ReportAttempt("retry", u, d, i, ReportProgress, true, nil)
+	h.ReportAttempt("retry", u, d, i, ReportStop, false, nil)
+	h.ReportAttempt("retry", u, d, i, ReportFailure, false, nil)
 	row := h.Attempts(&u)[0]
 	if row.FirstByte.Sub(row.Started) != 75*time.Millisecond || row.MediaWait != 75*time.Millisecond || !row.Reported.Equal(row.FirstByte) || !row.Switched || !row.Stopped.Equal(now) || row.Failure != "" || len(h.Attempts(&i)) != 0 || !early[0].Reported.IsZero() {
 		t.Fatalf("incorrect timestamps or state: %+v", row)
@@ -74,7 +74,7 @@ func TestAttemptsBoundedWhileServing(t *testing.T) {
 				a := Attempt{Started: time.Now(), User: accounts.ID{1}, Device: accounts.ID{byte(worker + 1)}, Item: accounts.ID{byte(i), byte(i >> 8)}}
 				h.RecordAttempt(a, key)
 				h.MediaStarted(key, a.Device, a.Item, time.Now())
-				h.ReportAttempt(key, a.User, a.Device, a.Item, ReportStart, false)
+				h.ReportAttempt(key, a.User, a.Device, a.Item, ReportStart, false, nil)
 				if i%50 == 0 {
 					_ = h.Attempts(nil)
 				}

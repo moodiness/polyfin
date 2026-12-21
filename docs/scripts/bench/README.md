@@ -71,7 +71,7 @@ for build in base candidate; do
   extra=()
   if [ "$build" = candidate ]; then
     bin="$CANDIDATE"
-    extra+=(--verify-diagnostics)
+    extra+=(--verify-diagnostics --verify-reliability)
   fi
   node bench.mjs --polyfin "$bin" --runs 100 --cold-runs 0 --sql --report-only \
     --json "results/$build.json"
@@ -83,7 +83,7 @@ node compare.mjs results
 
 The comparison rejects different seeds, mismatched samples, missing counters and failed or unresolved screen requests. A p50 increase above 25% **and** at least 20 ms fails the check. Tail times, CPU time, peak resident memory, peak heap in use, bytes allocated, allocations and SQL calls are reported for investigation. The resources cover the warm screen phase, including warm-ups, metrics reads and any background work on the same database. Heap and resident peaks are sampled, so a short spike may be missed. Absolute p95 budgets still apply to regular runs without `--report-only`.
 
-`--parallel` signs in separate devices for one user. Each opens its own title, asks for PlaybackInfo and reads the first MiB of an 18-second H.264/AAC MP4. Only the last two operations are timed. A short read, failed request or unexpected conversion fails the run. This measures delivery before decoding. `--verify-diagnostics` checks the candidate's administrator view for every successful transfer, including warm-ups, with no start report from these clients.
+`--parallel` signs in separate devices for one user. Each opens its own title, asks for PlaybackInfo and reads the first MiB of an 18-second H.264/AAC MP4. Only the last two operations are timed. A short read, failed request or unexpected conversion fails the run. This measures delivery before decoding. `--verify-diagnostics` checks the candidate's administrator view for every successful transfer, including warm-ups, with no start report from these clients. After timing, `--verify-reliability` enables source reliability and checks that three more starts on the same host appear for the viewer alone and disappear with playback history off.
 
 ## The library
 

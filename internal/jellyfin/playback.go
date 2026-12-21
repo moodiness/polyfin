@@ -727,6 +727,12 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	fromStart := chosen.decision.HLS && !chosen.decision.Progressive && request.StartTimeTicks.value == 0
 	session, early := h.playSession(item.ID, grant, fromStart)
 	request.trace.Source = chosen.version.Addon
+	if request.trace.learn {
+		request.trace.sources.Chosen = sourceKey(chosen.version)
+		if request.trace.sources.Chosen != (plays.SourceKey{}) {
+			request.trace.sources.Version = chosen.version.ID
+		}
+	}
 	chosenSource := h.decidedSource(r, p, *chosen, request, session)
 	// Every version listed is named for the profile sent: the one chosen
 	// from its decision, the others from what is known of them.

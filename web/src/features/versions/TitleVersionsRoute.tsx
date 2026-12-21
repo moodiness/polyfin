@@ -431,6 +431,26 @@ function languageNames(codes: string[], language: string): string {
     .join(', ')
 }
 
+function sourceReliability(
+  stats: NonNullable<VersionStream['facts']['reliability']>,
+  t: Messages,
+  language: string,
+) {
+  const text = t.versions.reliability
+  return [
+    text[stats.reason],
+    text.observations(stats.samples),
+    stats.failures > 0 && text.failed(stats.failures),
+    stats.interruptions > 0 && text.interrupted(stats.interruptions),
+    stats.slow > 0 && text.stalled(stats.slow),
+    stats.meanStartMs != null && text.mean(stats.meanStartMs.toLocaleString(language)),
+    stats.peakMbps != null &&
+      text.peak(stats.peakMbps.toLocaleString(language, { maximumSignificantDigits: 3 })),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 /** What a stream's labels, or what the rules know, tell of it, as short tags. */
 function tags(facts: VersionStream['facts'] | VersionStream['labels'], t: Messages): string[] {
   return [
@@ -715,6 +735,9 @@ function SourceStreams({
                       <span>
                         {text.facts} {known.join(' · ')}
                       </span>
+                    )}
+                    {stream.facts.reliability && (
+                      <span>{sourceReliability(stream.facts.reliability, t, language)}</span>
                     )}
                     {stream.facts.labelRules.length > 0 && (
                       <span>{text.labelRules(stream.facts.labelRules, stream.facts.score)}</span>

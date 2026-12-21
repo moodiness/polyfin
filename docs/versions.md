@@ -295,8 +295,8 @@ Three more settings change how Polyfin picks a version; two more, about converte
 - A channel is analyzed for 8 seconds at most, or, for an HLS stream whose files keep coming, until none came for 8 seconds, within 28 seconds of the request (see [Starting a channel](live-tv.md#starting-a-channel)).
 - A link that never answered and sends no headers within 15 seconds is given up for that play, and left out for a minute, so Polyfin moves on sooner. At 15 seconds or less, this setting runs out before that wait, and the link is left out for a minute the same way.
 - Versions tried counts titles and channels alike.
-- A title's versions are analyzed one after another, so that a first play reads only the version it plays when that one works. The next starts when the one before cannot be read or does not play, or when it stays silent for 3 seconds: the silent one is read on alongside it (`A version is slow to analyze`, at Info).
-- A version that plays after a silent one is taken as soon as it is ready, the silent one passed over: it already had its 3 seconds. A source that never answers thus delays a play by 3 seconds plus the next version's analysis, as when both were read at once.
+- Polyfin starts with one version. A failed analysis or an incompatible version lets the next one start immediately. If analysis stays silent, Polyfin normally starts the next version after 3 seconds and keeps reading the first one alongside it. [Source reliability](#source-reliability) can shorten the first wait to 750 ms.
+- The next playable version can start as soon as it is ready. The silent version has already had its turn.
 - Later versions already analyzed are still tried, as they cost nothing.
 
 ### How Play waits for addons
@@ -375,16 +375,33 @@ Before Polyfin knows the app, after a restart and until its first play, the app 
 | **Hide low-quality releases** | **Settings › Version choice** | None | Hides versions tagged as a kind ticked. |
 | **Label rules** | **Settings › Version choice** | None (up to 40 rules) | Hide versions or score them (see [Label rules](#label-rules)). |
 
-- Each criterion groups versions, and the next sorts within them. Ties keep the addons' order. With no criterion, the versions an addon says are not cached come after the others; with criteria, only **Cached by the provider first** reads it.
-- The criteria: **Preferred audio language**; **Resolution, highest first** or **Resolution, lowest first**; **File size, largest first**, **File size, smallest first** or **Size per minute of runtime, as set below**; **Video codec, in the order below**; **HDR and Dolby Vision first** or **HDR and Dolby Vision last**; **Source, in the order below**; **Source: disc copy, Blu-ray, web, DVD, then TV**; **Audio: lossless and Atmos first, then most channels**; **Edition, in the order below**; **Score of the label rules, highest first**; **Cached by the provider first**, then those it says nothing of, then those not cached; **Most seeders first**.
+- Each criterion groups versions, and the next sorts within them. Ties keep the addons' order. With no criterion or **Source reliability** alone, versions marked as uncached come last. For other orders, add **Cached by the provider first** to consider cache status.
+- The criteria: **Preferred audio language**; **Resolution, highest first** or **Resolution, lowest first**; **File size, largest first**, **File size, smallest first** or **Size per minute of runtime, as set below**; **Video codec, in the order below**; **HDR and Dolby Vision first** or **HDR and Dolby Vision last**; **Source, in the order below**; **Source: disc copy, Blu-ray, web, DVD, then TV**; **Audio: lossless and Atmos first, then most channels**; **Edition, in the order below**; **Score of the label rules, highest first**; **Cached by the provider first**, then those it says nothing of, then those not cached; **Most seeders first**. You can also add [Source reliability](#source-reliability).
 - **Order of sources** lists the server's addons and folders giving movie and episode versions; reorder by drag or arrows.
 - Size per minute counts megabytes of 10^6 bytes; 0 puts the largest a minute first.
 - **Hide versions whose labels contain** reads name, description and file name, one word a line, any letter case. It serves addons whose labels say a file is not ready yet.
 - **Hide low-quality releases** offers **Camera copies (CAM, HDCAM)**, **Telesyncs (TS, HDTS, TELESYNC)**, **Telecines (TC, TELECINE)**, **Screeners (SCR, DVDSCR)** and **Early copies (R5, WORKPRINT)** (see [Low-quality tags](#low-quality-tags)).
 
+#### Source reliability
+
+To favor sources that recently worked for each viewer, add **Source reliability** under **Settings › Version choice › Order versions by**. Place **Preferred audio language** above it to prefer that language first. Leave **Keep a playback history** on. Reliability starts learning when you add it and stops when you remove it.
+
+Polyfin groups HTTP and HTTPS links by installed addon and host. It uses up to 12 recent attempts per user and source from [playback diagnostics](statistics.md#playback-diagnostics). A refreshed link or another episode on the same host can benefit from that history. Local files, torrents and providers with a connection limit are excluded. The source key uses only the addon identifier and host name. It stays in memory and expires with the diagnostics, within 24 hours or on restart.
+
+- **Repeated problems** lower a source's priority. Two failed starts or interruptions must account for at least a third of the attempts. The same threshold applies to analyses still silent when a later version won after a full 3-second wait. A switch of source counts as one interruption. Player errors apply only to the device reporting them.
+- **Slow starts** lower priority after three timed starts averaging at least 2 seconds. Startup time includes the chosen version's analysis and the server's wait to send media. The time the viewer took to request it is excluded.
+- **Low throughput** lowers priority for a version when even the highest receive rate sampled across at least three plays falls below its known bitrate. Samples come from active progress reports. They reflect traffic reaching Polyfin and can depend on player demand and caching.
+- **Reliable sources** come first within a tie. They need three timed starts or three playback confirmations on this device, no failures, interruptions or stalled analyses, and a mean start of at most 1 second when measured. Other sources keep a neutral rank until the evidence changes.
+
+Reliability never removes a version. Explicit choices, pins, quality limits, local-first and the app's existing conversion and language rules still apply. A menu already open keeps the versions it showed in place.
+
+If another rule still puts a struggling source first, an automatic play can try the next source after 750 ms. This needs a different eligible source with no recent warning. It applies only to the first wait, within the configured attempt limit, when the app names no version and the first version is unpinned.
+
+Open **Content › Versions** and choose a user to see the reason and the observations across that user's devices. The app can show a different order because it uses its own playback profile and player errors.
+
 #### What the rules know of a version
 
-Nothing is read from the source. Each property comes from the version's analysis, else its [RemuxDB](#tracks-from-remuxdb) description when on, else its addon's labels.
+Polyfin can rank versions without reading the stream. Each file property comes from the version's analysis, else its [RemuxDB](#tracks-from-remuxdb) description when on, else its addon's labels.
 
 | Property | Read from labels as |
 |---|---|
