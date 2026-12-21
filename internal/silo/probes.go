@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"net/http"
 	"slices"
-	"strings"
 )
 
 // What the server offers: the documents the apps read to show or hide
@@ -26,11 +25,15 @@ func (s *Server) probeRoutes() {
 	s.mux.HandleFunc("GET /api/v2/auth/providers", s.authProviders)
 	for path, doc := range unsupportedDocuments {
 		handler := func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, doc) }
-		if strings.HasPrefix(path, "/api/v2/auth/") || path == "/api/v2/invitations/capabilities" {
+		if slices.Contains(publicDocuments, path) {
 			// Read before signing in.
 			s.mux.HandleFunc("GET "+path, handler)
 		} else {
-			s.mux.HandleFunc("GET "+path, s.signedIn(func(w http.ResponseWriter, r *http.Request, _ viewer) { handler(w, r) }))
+			wrap := s.signedIn
+			if path == "/api/v2/capabilities/unavailable-episodes" || path == "/api/v2/capabilities/trailers" {
+				wrap = s.profiled
+			}
+			s.mux.HandleFunc("GET "+path, wrap(func(w http.ResponseWriter, r *http.Request, _ viewer) { handler(w, r) }))
 		}
 	}
 	for _, pattern := range unsupportedOperations {
@@ -54,7 +57,8 @@ const revision = "polyfin-1"
 // apps offer that Polyfin does not: downloads, AI translations and
 // subtitles, books, diagnostics uploads, push notifications and the
 // notification inbox, remote control, subtitle searches and their timing,
-// requests, external sign-in, invitations, watch-together, theme music,
+// requests, unavailable episodes, trailer refresh, external sign-in,
+// invitations, watch-together, theme music,
 // settings synced from the apps, the apps' onboarding tour, the realtime
 // events socket, and the rating sources shown, which the apps' sort menus
 // read to list the sorts by a source's rating. Each holds what the
@@ -74,7 +78,7 @@ var unsupportedDocuments = map[string]map[string]any{
 		"accepted_crash_sources": []any{}},
 	"/api/v2/devices/push/apple/capabilities":         {"registration_available": false, "installation_reset_available": false},
 	"/api/v2/notifications/push/devices/capabilities": {"registration_available": false, "platforms": []any{}, "binds_login_session": false},
-	"/api/v2/notifications/capabilities": {"in_app": map[string]any{"enabled": false},
+	"/api/v2/notifications/capabilities": {"in_app": map[string]any{"enabled": false}, "batch_read": false,
 		"apple_push":          map[string]any{"available": false, "provider": "", "supported_modes": []any{}},
 		"android_push":        map[string]any{"available": false, "provider": "", "supported_modes": []any{}},
 		"web_push":            map[string]any{"available": false},
@@ -105,11 +109,14 @@ var unsupportedDocuments = map[string]map[string]any{
 		"grant_lifetime_seconds": 0},
 	"/api/v2/settings/contract/capabilities": {"api_version": 0, "manifest_revision": 0, "contract_etag": "", "definition_count": 0,
 		"scopes": []any{}, "client_families": []any{}, "supports_batched_effective": false, "supports_idempotent_writes": false,
-		"supports_atomic_shortcuts": false, "supports_device_rename": false, "supports_overlay_images": false},
+		"supports_atomic_shortcuts": false, "supports_device_rename": false, "supports_overlay_images": false,
+		"supports_batched_writes": false, "supports_custom_overlays": false},
 	"/api/v2/onboarding/capabilities": {"available": false, "revision_guarded": false},
 	"/api/v2/events/capabilities": {"schema_version": 1, "subscribe_frame": false, "declared_channels": false,
 		"subscribe_grace_period_seconds": 0, "max_requested_channels": 0, "channels": []any{}},
-	"/api/v2/capabilities/ratings": {"sources": []any{}},
+	"/api/v2/capabilities/ratings":              {"sources": []any{}, "batch_ratings": false},
+	"/api/v2/capabilities/unavailable-episodes": {},
+	"/api/v2/capabilities/trailers":             {"cooldown_seconds": 0, "statuses": []any{}, "supported_types": []any{}},
 }
 
 // publicDocuments are the documents read before signing in, which carry
@@ -261,6 +268,7 @@ func (s *Server) overlayConfig(w http.ResponseWriter, _ *http.Request, _ viewer)
 		QuickActionsEnabled   bool   `json:"quick_actions_enabled"`
 		QuickActionsDefault   string `json:"quick_actions_default"`
 		Images                []any  `json:"images"`
+		CustomOverlays        []any  `json:"custom_overlays"`
 		ImageUploadsAvailable bool   `json:"image_uploads_available"`
-	}{false, false, "both", []any{}, false})
+	}{QuickActionsDefault: "both", Images: []any{}, CustomOverlays: []any{}})
 }

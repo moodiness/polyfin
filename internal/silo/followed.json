@@ -2,13 +2,13 @@
   "contract": {
     "repository": "Silo-Server/silo-server",
     "path": "contracts/api/v2/openapi.json",
-    "commit": "b59b8d57ec503aa215fd6b3a365f3cbd95c74590",
-    "sha256": "bc2b31a3c08c5a78b61d21c09b57a2be5f608aeaab1cae01504928fb2f7bada1"
+    "commit": "a12a0d609bc0908f49ae41b0b2cb502a98d132fb",
+    "sha256": "6e15788fc0de2d5b0d5a6fdd52790fc9cd395e4b611e8875b8329211b62e2129"
   },
   "apps": [
     {
       "repository": "Silo-Server/silo-apple",
-      "commit": "3765f4045b267c7cd0035159666d50c8ee9552eb",
+      "commit": "08483678a9a293fe75d2057d6c9477013b1c8e78",
       "files": [
         "iosApp/iosApp/Components/MediaCardPersonalState.swift",
         "iosApp/iosApp/Components/NotInterestedMenuButton.swift",
@@ -64,13 +64,12 @@
     },
     {
       "repository": "Silo-Server/silo-android",
-      "commit": "98df6383d2a64c9f1307ef9f04ebd017b6d5991f",
+      "commit": "f91885807205ac86543fdd7c8f78ed79d7666a6b",
       "files": [
         "androidApp/src/androidMain/kotlin/org/siloserver/silo/android/ui/navigation/AppNavigation.kt",
         "androidApp/src/androidMain/kotlin/org/siloserver/silo/android/ui/navigation/DeviceLoginRouteParser.kt",
         "androidApp/src/androidMain/kotlin/org/siloserver/silo/android/ui/screens/browse/CatalogLetterJump.kt",
         "androidApp/src/androidMain/kotlin/org/siloserver/silo/android/ui/screens/libraries/LibrariesScreen.kt",
-        "androidApp/src/androidMain/kotlin/org/siloserver/silo/android/ui/screens/libraries/LibraryDock.kt",
         "androidTvApp/src/androidMain/kotlin/org/siloserver/silo/tv/ui/screens/browse/TvBrowseViewModel.kt",
         "androidTvApp/src/androidMain/kotlin/org/siloserver/silo/tv/watchnext/WatchNextHomeSync.kt",
         "shared/src/commonMain/kotlin/org/siloserver/silo/catalog/filter/CatalogFilterState.kt",

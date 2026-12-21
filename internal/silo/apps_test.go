@@ -574,6 +574,10 @@ func TestDocumentsSayWhatPolyfinDoesNotOffer(t *testing.T) {
 		{"/api/v2/requests/status", "remove_failed_supported"},
 		{"/api/v2/notifications/push/devices/capabilities", "binds_login_session"},
 		{"/api/v2/settings/contract/capabilities", "supports_overlay_images"}, {"/api/v2/settings/overlay-config", "images"},
+		{"/api/v2/settings/contract/capabilities", "supports_batched_writes"}, {"/api/v2/settings/contract/capabilities", "supports_custom_overlays"},
+		{"/api/v2/settings/overlay-config", "custom_overlays"}, {"/api/v2/notifications/capabilities", "batch_read"},
+		{"/api/v2/catalog/search/capabilities", "items_batch"}, {"/api/v2/collections/capabilities", "items_batch"},
+		{"/api/v2/capabilities/ratings", "batch_ratings"}, {"/api/v2/capabilities/not-interested", "batch_not_interested"},
 		{"/api/v2/settings/overlay-config", "image_uploads_available"}, {"/api/v2/notifications/capabilities", "series.bulk_mute"},
 		{"/api/v2/capabilities/ratings", "sources"}, {"/api/v2/notifications/capabilities", "plugin_destinations.available"},
 		{"/api/v2/auth/oauth/capabilities", "stable_callback"}, {"/api/v2/collections/capabilities", "mdblist_account_lists"},
@@ -599,6 +603,13 @@ func TestDocumentsSayWhatPolyfinDoesNotOffer(t *testing.T) {
 	if w := h.do(http.MethodGet, "/api/v2/capabilities/ratings", nil); silotest.CheckUnsupported(w.Body.Bytes(), "/api/v2/capabilities/ratings") != nil {
 		t.Errorf("the rating sources: %s", w.Body)
 	}
+	var collections struct {
+		MaxItemsPerPatch *int `json:"max_items_per_patch"`
+	}
+	if w := h.do(http.MethodGet, "/api/v2/collections/capabilities", nil); json.Unmarshal(w.Body.Bytes(), &collections) != nil ||
+		collections.MaxItemsPerPatch == nil || *collections.MaxItemsPerPatch != 0 {
+		t.Errorf("collection patch limit: %s", w.Body)
+	}
 	w := h.do(http.MethodGet, "/api/v2/user/libraries", nil)
 	var libraries struct {
 		Items []map[string]any `json:"items"`
@@ -606,6 +617,29 @@ func TestDocumentsSayWhatPolyfinDoesNotOffer(t *testing.T) {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &libraries) != nil || len(libraries.Items) != 1 ||
 		libraries.Items[0]["box_sets_enabled"] != false || silotest.CheckLibraries(w.Body.Bytes()) != nil {
 		t.Errorf("libraries: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestEpisodeAndTrailerDiscovery(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, browsing)
+	for _, path := range []string{"/api/v2/capabilities/unavailable-episodes", "/api/v2/capabilities/trailers"} {
+		w := h.do(http.MethodGet, path, nil)
+		if err := silotest.CheckUnsupported(w.Body.Bytes(), path); w.Code != http.StatusOK || err != nil {
+			t.Errorf("%s: %d %s: %v", path, w.Code, w.Body, err)
+		}
+		for _, tc := range []struct {
+			header, value string
+			status        int
+		}{
+			{"Authorization", "", http.StatusUnauthorized},
+			{"X-Profile-Id", "", http.StatusUnprocessableEntity},
+			{"X-Profile-Id", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", http.StatusForbidden},
+		} {
+			if w := h.do(http.MethodGet, path, nil, tc.header, tc.value); w.Code != tc.status {
+				t.Errorf("%s with %s %q: %d, want %d", path, tc.header, tc.value, w.Code, tc.status)
+			}
+		}
 	}
 }
 
@@ -620,14 +654,17 @@ func TestProfileListOffersNoOtherProfile(t *testing.T) {
 	var list struct {
 		Items []struct {
 			RequestsAllowed *bool           `json:"requests_allowed"`
+			ExcludedTags    []string        `json:"excluded_tags"`
 			SyncID          json.RawMessage `json:"sync_id"`
 		} `json:"items"`
 		RequestsAllowedSupported *bool `json:"requests_allowed_supported"`
+		ExcludedTagsSupported    *bool `json:"excluded_tags_supported"`
 		MaxProfiles              *int  `json:"max_profiles"`
 		FarmAvatarsSupported     *bool `json:"farm_avatars_supported"`
 	}
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Items) != 1 ||
 		list.Items[0].RequestsAllowed == nil || *list.Items[0].RequestsAllowed || string(list.Items[0].SyncID) != "null" ||
+		list.ExcludedTagsSupported == nil || *list.ExcludedTagsSupported || list.Items[0].ExcludedTags == nil || len(list.Items[0].ExcludedTags) != 0 ||
 		list.RequestsAllowedSupported == nil || *list.RequestsAllowedSupported || list.MaxProfiles == nil || *list.MaxProfiles != 1 ||
 		list.FarmAvatarsSupported == nil || *list.FarmAvatarsSupported {
 		t.Errorf("profiles: %d %s", w.Code, w.Body)
@@ -635,10 +672,26 @@ func TestProfileListOffersNoOtherProfile(t *testing.T) {
 	if err := silotest.CheckProfiles(w.Body.Bytes()); err != nil {
 		t.Error(err)
 	}
-	for _, data := range []string{`{"items":[{"id":"1","requests_allowed":false}],"requests_allowed_supported":false}`,
-		`{"items":[{"id":"1","requests_allowed":false}],"requests_allowed_supported":false,"max_profiles":5}`} {
+}
+
+func TestProfileListRequiresTheLimitAndTagFields(t *testing.T) {
+	t.Parallel()
+	const valid = `{"items":[{"id":"1","requests_allowed":false,"excluded_tags":[]}],
+		"requests_allowed_supported":false,"excluded_tags_supported":false,"max_profiles":1}`
+	if err := silotest.CheckProfiles([]byte(valid)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range [][2]string{
+		{`"max_profiles":1`, `"max_profiles":5`},
+		{`"max_profiles":1`, `"other":1`},
+		{`"excluded_tags_supported":false`, `"other":false`},
+		{`"excluded_tags":[]`, `"other":[]`},
+		{`"excluded_tags":[]`, `"excluded_tags":null`},
+		{`"excluded_tags":[]`, `"excluded_tags":[1]`},
+	} {
+		data := strings.Replace(valid, tc[0], tc[1], 1)
 		if silotest.CheckProfiles([]byte(data)) == nil {
-			t.Errorf("%s offers Add Profile, and passes", data)
+			t.Errorf("profile check did not reject replacing %s with %s", tc[0], tc[1])
 		}
 	}
 }

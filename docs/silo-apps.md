@@ -92,7 +92,7 @@ A library opens on its titles, page by page.
 - **The first page:** what the user is watching in the library, and its latest titles. A library of collections shows instead a row for each of its first 24 collections.
 - **Shuffle:** a library, a series, a season or a collection. No title plays twice until all have played, and a series plays one of its episodes.
   - Each user keeps their 8 most recent shuffles, and the server 1,024 in all. One more ends the one unused the longest, and a shuffle nobody used for a day is forgotten too. A shuffle no longer kept answers as unknown (404).
-- **Its count:** the Android app's library bar on phones shows how many titles a library holds when Polyfin knows it whole: always for an IPTV source's movies or series, and for a catalog read to its end, such as one that fits on a page. While an addon's catalog, or a local folder, is known only as far as it was read, the bar shows no count rather than a short one.
+- **Title counts.** On Android the library header shows the number of titles in the selected movie or series view. With Browse filters active, it shows the filtered count. The header shows the library kind while Polyfin has only a partial count, for example while reading an addon catalog.
 
 #### Title order and A to Z
 
@@ -181,7 +181,7 @@ Tapping someone in a cast opens their page, with their titles that the user may 
   - The Watchlist screen lists the playlist, in its order, as Jellyfin apps show it. Started and played titles stay on it.
 - **Your rating:** the stars on a movie's or a series' page in the Apple apps are the user's own rating, the one Jellyfin apps keep from 0 to 10, which goes to the [tracking services](tracking-imports.md) that keep ratings. A like from a Jellyfin app shows as five stars, a dislike as half a star.
 - **History:** what the user played, the latest first.
-- **Not interested:** the Apple apps mark a movie or a series Not interested from its card or page, a series for all its episodes.
+- **Not interested.** Apple and Android apps can mark or unmark one movie or series at a time. Marking a series covers all its episodes.
   - The title leaves the user's For You and similar titles at once.
   - It stays in their libraries, searches, its page, playback, favorites and watchlist, and the list of the titles marked shows it, the latest marked first.
   - Silo's server also ranks the titles similar to a marked one lower. Polyfin does not: its recommendations are ranked as for Jellyfin apps, which know nothing of the mark.
@@ -242,7 +242,9 @@ During and after a playback:
   - Polyfin knows a title's files only once it is asked to play it, and its catalogs tell none of the others.
   - The apps always show HDR and Dolby Vision anyway. A page filtered by one is refused as not supported, and the app says it could not load it until the filter is taken off.
   - Home's sections offer no filters.
-- **Profiles:** editing them, PINs, several profiles per user, avatars, and an ID that lines one person's profiles up across servers.
+- **Profiles.** Editing profiles, PINs, several profiles per user, custom tag exclusions, avatars and IDs shared across servers. Polyfin still applies each user’s viewing restrictions.
+- **Unavailable episodes and trailer refresh.** The apps can check both features for the active profile. Polyfin reports both as unsupported.
+- **Batch operations and custom overlays.** Polyfin advertises no batch reads of catalog items, batch changes to collections, ratings, marks, notifications or settings, or custom badges.
 - **Features the apps hide:** downloads, Watch together, remote control, notifications and push, requests, subtitle searches, AI subtitles or translations, books, diagnostics uploads, external sign-in, settings synced from the app, and the app's welcome tour.
   - The app is told each is not supported, and hides it.
   - The account tells the apps downloads are not allowed, whatever the user's permission to download in Jellyfin apps.
