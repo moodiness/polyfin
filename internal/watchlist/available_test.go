@@ -22,6 +22,43 @@ type fakeFinds struct {
 	told    []accounts.ID
 }
 
+func TestRequestCheckSharesScheduleAndNotification(t *testing.T) {
+	t.Parallel()
+	h := setup(t)
+	h.save(t, Import, false, dated(1, 1))
+	ctx := t.Context()
+	now := time.Now()
+	if _, err := h.Record(ctx, h.user, item(1), false, now.Add(-7*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	hours, calls := 0, 0
+	checker := NewChecker(CheckerOptions{Store: h.Store, Now: func() time.Time { return now }, Hours: func() int { return hours },
+		Users: func(context.Context) ([]accounts.User, error) {
+			return []accounts.User{{ID: h.user}, {IsDisabled: true}}, nil
+		},
+		Find: func(context.Context, accounts.User, accounts.ID) (Found, error) { return Available, nil },
+		Requests: func(_ context.Context, u accounts.User, before time.Time, notified func(accounts.ID)) error {
+			calls++
+			if u.ID != h.user || !before.Equal(now.Add(-6*time.Hour)) {
+				t.Error("wrong schedule")
+			}
+			notified(item(1))
+			return nil
+		},
+		Tell: func(context.Context, accounts.User, accounts.ID) { t.Error("duplicate notification") },
+	})
+	if err := checker.Check(ctx); err != nil || calls != 0 {
+		t.Fatalf("off: %v, %d checks", err, calls)
+	}
+	hours = 6
+	if err := checker.Check(ctx); err != nil || calls != 1 {
+		t.Fatalf("on: %v, %d checks", err, calls)
+	}
+	if got, err := h.Store.Available(ctx, h.user); err != nil || !slices.Equal(got, []accounts.ID{item(1)}) {
+		t.Fatalf("availability: %v %v", got, err)
+	}
+}
+
 func (f *fakeFinds) find(_ context.Context, _ accounts.User, title accounts.ID) (Found, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

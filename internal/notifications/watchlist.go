@@ -65,6 +65,16 @@ func (s *Service) titleAvailableEvent(user accounts.User, title library.Item) Ev
 // title the user may no longer see is not told of. The message is sent in
 // the background.
 func (s *Service) WatchlistTitleAvailable(ctx context.Context, user accounts.User, title accounts.ID) {
+	s.tellAvailable(ctx, user, title, nil)
+}
+
+// RequestAvailable uses the requester's private availability targets. The
+// optional description contains only episode numbers and version labels.
+func (s *Service) RequestAvailable(ctx context.Context, user accounts.User, title accounts.ID, criteria string) {
+	s.tellAvailable(ctx, user, title, &criteria)
+}
+
+func (s *Service) tellAvailable(ctx context.Context, user accounts.User, title accounts.ID, criteria *string) {
 	item, err := s.library.Item(ctx, user, title)
 	if err != nil {
 		if !errors.Is(err, library.ErrNotFound) && ctx.Err() == nil {
@@ -72,5 +82,23 @@ func (s *Service) WatchlistTitleAvailable(ctx context.Context, user accounts.Use
 		}
 		return
 	}
-	s.dispatch(s.titleAvailableEvent(user, item), func(t target) bool { return t.owner != nil && *t.owner == user.ID })
+	ev := s.titleAvailableEvent(user, item)
+	if criteria != nil {
+		name := item.Name
+		if item.ProductionYear > 0 {
+			name += " (" + strconv.Itoa(item.ProductionYear) + ")"
+		}
+		if *criteria != "" {
+			name += " · " + *criteria
+		}
+		ev.Message = s.phrase(i18n.Text{
+			"Your request for %s has a match. Playback has not been tested.",
+			"Une version correspond à votre demande pour %s. La lecture reste à vérifier.",
+			"Für deine Anfrage zu %s wurde eine passende Version gefunden. Die Wiedergabe wurde noch nicht getestet.",
+			"Se encontró una versión para tu solicitud de %s. Aún no se ha probado la reproducción.",
+			"È stata trovata una versione per la tua richiesta di %s. La riproduzione non è stata verificata.",
+			"Encontramos uma versão para seu pedido de %s. A reprodução ainda não foi testada.",
+		}, name)
+	}
+	s.dispatch(ev, func(t target) bool { return t.owner != nil && *t.owner == user.ID })
 }

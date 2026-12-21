@@ -68,6 +68,9 @@ type CheckerOptions struct {
 	Hours func() int
 	// Find checks one title for a user.
 	Find func(ctx context.Context, user accounts.User, title accounts.ID) (Found, error)
+	// Requests checks linked requests even for a user with no watchlist.
+	// It reports the titles it already notified during this pass.
+	Requests func(ctx context.Context, user accounts.User, before time.Time, notified func(accounts.ID)) error
 	// Tell tells the user that versions were found for title; nil tells
 	// nobody.
 	Tell   func(ctx context.Context, user accounts.User, title accounts.ID)
@@ -105,12 +108,23 @@ func (c *Checker) Check(ctx context.Context) error {
 		if user.Refused(now) {
 			continue
 		}
-		due, err := c.Store.Due(ctx, user.ID, now.Add(-time.Duration(hours)*time.Hour), PerPass)
+		before := now.Add(-time.Duration(hours) * time.Hour)
+		var notified map[accounts.ID]bool
+		if c.Requests != nil {
+			notified = make(map[accounts.ID]bool)
+			if err := c.Requests(ctx, user, before, func(id accounts.ID) { notified[id] = true }); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				c.Logger.Warn("Content requests could not be checked", "user_id", user.ID.String(), "error", err)
+			}
+		}
+		due, err := c.Store.Due(ctx, user.ID, before, PerPass)
 		if err != nil {
 			return err
 		}
 		for _, title := range due {
-			if err := c.check(ctx, user, title); err != nil {
+			if err := c.check(ctx, user, title, notified[title]); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
@@ -123,7 +137,7 @@ func (c *Checker) Check(ctx context.Context) error {
 }
 
 // check checks one title of user's watchlist, and records what it found.
-func (c *Checker) check(ctx context.Context, user accounts.User, title accounts.ID) error {
+func (c *Checker) check(ctx context.Context, user accounts.User, title accounts.ID, notified bool) error {
 	found, err := c.Find(ctx, user, title)
 	if err != nil {
 		return err
@@ -136,7 +150,7 @@ func (c *Checker) check(ctx context.Context, user accounts.User, title accounts.
 		return c.Store.Checked(ctx, user.ID, title, now)
 	}
 	told, err := c.Store.Record(ctx, user.ID, title, found == Available, now)
-	if err == nil && told && c.Tell != nil {
+	if err == nil && told && !notified && c.Tell != nil {
 		c.Tell(ctx, user, title)
 	}
 	return err

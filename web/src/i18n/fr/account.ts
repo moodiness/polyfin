@@ -3,6 +3,29 @@ import type en from '../en/account'
 const account: typeof en = {
   account: {
     requests: {
+      search: 'Rechercher dans le catalogue',
+      searchHelp:
+        'Choisissez un titre pour suivre sa disponibilité. Pour un titre absent ou des critères particuliers, utilisez la saisie libre.',
+      noMatches: 'Aucun résultat. Vous pouvez saisir votre demande librement.',
+      manual: 'Saisie libre',
+      changeTitle: 'Changer de titre',
+      language: 'Version linguistique',
+      quality: 'Résolution minimale',
+      any: 'Sans préférence',
+      hdr: 'HDR requis',
+      season: 'Saison',
+      firstEpisode: 'Premier épisode',
+      lastEpisode: 'Dernier épisode',
+      rangeHelp:
+        'Pour un seul épisode, indiquez deux fois son numéro. Jusqu’à 32 épisodes consécutifs par demande.',
+      checkHelp:
+        'Polyfin vérifie vos fichiers et vos extensions. Si une version correspond déjà, la demande passe directement dans les demandes clôturées. Sinon, elle reste ouverte.',
+      checkSubmit: 'Vérifier et envoyer',
+      alreadyAvailable: 'Déjà disponible dans vos sources',
+      available: 'Version correspondante trouvée',
+      missing: 'Aucune version correspondante',
+      unknown: 'Vérification incomplète',
+      waitingEpisodes: 'Épisodes en attente',
       title: 'Mes demandes',
       help: 'Demandez un film ou une série. Seuls les administrateurs et vous pouvez voir votre demande et la réponse.',
       newRequest: 'Demander un titre',

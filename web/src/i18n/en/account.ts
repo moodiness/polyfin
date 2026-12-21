@@ -2,6 +2,29 @@
 const account = {
   account: {
     requests: {
+      search: 'Search catalog',
+      searchHelp:
+        'Choose a title to track its availability. Enter a request manually for other titles or requirements.',
+      noMatches: 'No matches. You can still enter your request manually.',
+      manual: 'Enter manually',
+      changeTitle: 'Change title',
+      language: 'Language version',
+      quality: 'Minimum resolution',
+      any: 'Any',
+      hdr: 'Require HDR',
+      season: 'Season',
+      firstEpisode: 'First episode',
+      lastEpisode: 'Last episode',
+      rangeHelp:
+        'For one episode, enter its number twice. Request up to 32 consecutive episodes at a time.',
+      checkHelp:
+        'Polyfin checks your files and addons. If a matching version is already listed, the request goes straight to Closed. Otherwise it stays open.',
+      checkSubmit: 'Check and send',
+      alreadyAvailable: 'Already available from your sources',
+      available: 'Matching version found',
+      missing: 'No matching version',
+      unknown: 'Check incomplete',
+      waitingEpisodes: 'Episodes still waiting',
       title: 'My requests',
       help: 'Ask the administrators for a movie or series. Only you and the administrators see your request and the reply.',
       newRequest: 'Request a title',

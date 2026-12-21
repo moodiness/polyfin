@@ -1025,8 +1025,9 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		HomeRowChoices:  jellyfinAPI,
 		HomeRowPreviews: jellyfinAPI,
 		// Each user's taste profile, which My account shows them.
-		Taste:     tastes,
-		Discovery: lib,
+		Taste:       tastes,
+		Discovery:   lib,
+		FindRequest: jellyfinAPI.FindRequest,
 		// Settings › Content › Posters previews the badges over real
 		// titles' posters.
 		PosterPreviews: jellyfinAPI,
@@ -1983,6 +1984,17 @@ func registerWatchlistTasks(registry *tasks.Registry, store *accounts.Store, lis
 		Users: store.Users,
 		Hours: func() int { return store.Settings().WatchlistCheckHours },
 		Find:  api.FindWatchlistVersions,
+		Requests: func(ctx context.Context, user accounts.User, before time.Time, notified func(accounts.ID)) error {
+			return store.CheckRequests(ctx, user, before, api.RecheckRequest, func(ctx context.Context, user accounts.User, m accounts.RequestMatch) {
+				select {
+				case <-notifier.Loaded():
+					title, _ := accounts.ParseID(m.ItemID)
+					notifier.RequestAvailable(ctx, user, title, m.Summary())
+					notified(title)
+				case <-ctx.Done():
+				}
+			})
+		},
 		Tell: func(ctx context.Context, user accounts.User, title accounts.ID) {
 			select {
 			case <-notifier.Loaded():

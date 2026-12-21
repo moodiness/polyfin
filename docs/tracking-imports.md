@@ -269,11 +269,22 @@ The first time versions are found for a title that earlier checks found none for
 
 In the admin app, open **My account › My requests** and choose **Request a title**.
 
-1. Enter a movie or series title, even one missing from the catalog. **Choose from Still waiting** offers up to 20 titles from your own Watchlist.
-2. Add the year to distinguish releases. Use **Details** for missing episodes, an audio language, subtitles or a particular quality.
-3. Choose **Send request**. Only you and the administrators see your request and its reply.
+1. Enter a title and choose **Search catalog**. Select the right movie or series by name and year. **Choose from Still waiting** also offers up to 20 titles from your Watchlist.
+2. For a series, specify the season and the first and last episode. Enter the same number twice for a single episode. For a season longer than 32 episodes, send consecutive ranges separately.
+3. Optionally require French audio (**VF**), the French dub from France (**VFF**) or Quebec (**VFQ**), or original audio with French subtitles (**VOSTFR**). You can also set a minimum resolution and require HDR.
+4. Choose **Check and send**. Polyfin checks the local files and stream addons available to your account. When every requested episode already has a match, or the movie does, the request goes straight to **Closed** without waiting for review.
 
-A request leaves your Watchlist and connected services unchanged. You can send up to 20 requests in 24 hours. Only one request per type, title and year can be open at a time for your account.
+For a title outside the catalog or requirements you need to describe in your own words, choose **Enter manually**. Enter the title, type, optional year and details, then choose **Send request**. Administrators review these requests manually. Earlier requests keep their original details and status.
+
+Only you and the administrators see the request and its reply. A request leaves your Watchlist and connected services unchanged. Each account can send up to 20 requests in 24 hours. An open catalog request blocks another with the same title ID and criteria. For manual requests, the type, title and year identify duplicates.
+
+**What counts as a match**
+
+All conditions must hold for the same version of each requested movie or episode. A 4K English file and a 1080p French file leave a request for 4K with French audio open. A French audio tag alone cannot confirm a regional dub. Forced subtitles alone cannot confirm VOSTFR.
+
+The check uses known tracks and release labels without starting playback. It respects parental controls, hidden titles, version filters, quality groups and addon wait times. If reliability ranking is on, repeated source failures can leave a match unconfirmed. When a provider is unavailable or information is incomplete, the request stays open. The list shows the latest check and any episodes still waiting.
+
+The scheduled task **Look for versions of watchlist titles** checks open catalog requests on the same schedule as Watchlist titles, with a separate budget of 32 movies or episodes per account per run. Setting the interval to zero turns off these follow-up checks. When all requirements are met, Polyfin closes the request and sends one availability event to your own subscribed notification targets.
 
 Under **Open**, you can withdraw a pending or approved request. **Closed** keeps requests that became available, were declined or were withdrawn.
 
@@ -284,7 +295,7 @@ Administrators open **Content › Requests** and choose **Review**. Add a reply 
 | Action | What changes |
 |---|---|
 | **Approve** | Records your decision. The request stays open. |
-| **Mark available** | Closes the request. First check that the requester can play the title. |
+| **Mark available** | Closes a manual request. First check that the requester can play the title. Catalog requests close automatically when all criteria are met. |
 | **Decline** | Closes the request with your reply. |
 
 Under **Automatic approval**, turn on the [user groups](users.md#user-groups) whose new requests should start approved. By default every request waits for review. Existing requests keep their status.

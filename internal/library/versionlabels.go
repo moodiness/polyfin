@@ -58,11 +58,13 @@ const (
 // estimate of how an app plays the version reads while its tracks are
 // unknown (see LabelAnalyses).
 type Labels struct {
-	Codec       string
-	Range       DynamicRange
-	HDR         string
-	HDR10Base   bool
-	Languages   []string
+	Codec     string
+	Range     DynamicRange
+	HDR       string
+	HDR10Base bool
+	Languages []string
+	// VOSTFR explicitly announces original audio with French subtitles.
+	VOSTFR      bool
 	Multi       bool
 	Regions     []string
 	Releases    []string
@@ -216,6 +218,8 @@ func ReadLabels(title string, labels ...string) Labels {
 				standard = true
 			case multiWords[lower] && !subtitles[i]:
 				read.Multi = true
+			case lower == "vostfr" && !inTitle[lower]:
+				read.VOSTFR = true
 			}
 			if inTitle[lower] || subtitles[i] {
 				continue

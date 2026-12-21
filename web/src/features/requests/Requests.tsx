@@ -15,6 +15,9 @@ import {
   queryKeys,
   requestContent,
   reviewRequest,
+  searchRequestTitles,
+  type AccountTitle,
+  type RequestMatch,
   type ContentRequest,
   type RequestDecision,
   type RequestState,
@@ -23,6 +26,7 @@ import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
 import {
   Button,
+  Checkbox,
   Field,
   InlineError,
   RelativeTime,
@@ -38,7 +42,7 @@ import {
   type StatusTone,
 } from '@/ui'
 import { titleName, TitlePoster } from '../account/WatchingLists'
-import { fromWaiting, emptyTitle } from './waiting'
+import { catalogMatch, criteriaLabel, episodeRange, fromWaiting, emptyTitle } from './waiting'
 
 const reload = () => queryClient.invalidateQueries({ queryKey: queryKeys.requests })
 
@@ -55,7 +59,7 @@ export function MyRequests() {
           close={(sent) => {
             setForm(false)
             if (sent) {
-              setClosed(false)
+              setClosed(sent === 'closed')
               setPage(0)
             }
           }}
@@ -76,98 +80,287 @@ export function Queue() {
   return <List admin page={page} closed={closed} setPage={setPage} setClosed={setClosed} />
 }
 
-function CreateRequest({ close }: { close: (sent: boolean) => void }) {
+type Choice =
+  | { mode: 'search' }
+  | { mode: 'manual' }
+  | { mode: 'catalog'; item: AccountTitle; match: RequestMatch }
+
+function PickRequestTitle({
+  initial,
+  choose,
+  manual,
+  cancel,
+}: {
+  initial: string
+  choose: (item: AccountTitle) => void
+  manual: (term: string) => void
+  cancel: () => void
+}) {
+  const { t } = useI18n()
+  const text = t.account.requests
+  const [term, setTerm] = useState(initial)
+  const [source, setSource] = useState<'waiting' | 'catalog' | null>(null)
+  const query = term.trim()
+  const titles = useQuery({
+    queryKey: source === 'waiting' ? queryKeys.waitingTitles : [...queryKeys.requestTitles, query],
+    queryFn: async ({ signal }) =>
+      source === 'waiting'
+        ? (await fetchWaitingTitles(signal)).items
+        : searchRequestTitles(query, signal),
+    enabled: source !== null,
+    gcTime: 0,
+    retry: false,
+  })
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!query) return
+        if (source === 'catalog') void titles.refetch()
+        else setSource('catalog')
+      }}
+    >
+      <Field label={text.name} help={text.searchHelp}>
+        <TextInput
+          value={term}
+          maxLength={200}
+          onValue={(next) => {
+            setTerm(next)
+            setSource(null)
+          }}
+        />
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={!query}
+          loading={source === 'catalog' && titles.isFetching}
+        >
+          {text.search}
+        </Button>
+        <Button
+          aria-expanded={source === 'waiting'}
+          onClick={() => setSource(source === 'waiting' ? null : 'waiting')}
+        >
+          {text.fromWaiting}
+        </Button>
+      </div>
+      {source &&
+        (titles.isPending ? (
+          <SkeletonRows rows={2} label={t.common.loading} />
+        ) : titles.isError ? (
+          <InlineError error={titles.error} onRetry={() => void titles.refetch()} />
+        ) : !titles.data.length ? (
+          <p className="text-small text-ink-2" role="status">
+            {source === 'waiting' ? text.noWaiting : text.noMatches}
+          </p>
+        ) : (
+          <RowList compact>
+            {titles.data.map((item) => (
+              <Row
+                key={item.id}
+                leading={<TitlePoster title={item} />}
+                title={titleName(item)}
+                meta={[item.kind === 'movie' ? text.movie : text.series, item.year || null]
+                  .filter(Boolean)
+                  .join(' · ')}
+                onClick={() => choose(item)}
+              />
+            ))}
+          </RowList>
+        ))}
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => manual(query)}>{text.manual}</Button>
+        <Button variant="ghost" onClick={cancel}>
+          {t.common.cancel}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+function MatchFields({
+  match,
+  update,
+}: {
+  match: RequestMatch
+  update: (value: RequestMatch) => void
+}) {
+  const text = useI18n().t.account.requests
+  const first = match.first ?? 1
+  return (
+    <>
+      {match.season !== undefined && (
+        <div className="space-y-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label={text.season}>
+              <TextInput
+                required
+                type="number"
+                min={0}
+                max={9999}
+                value={Number.isNaN(match.season) ? '' : match.season}
+                onValue={(value) =>
+                  update({ ...match, season: value === '' ? NaN : Number(value) })
+                }
+              />
+            </Field>
+            <Field label={text.firstEpisode}>
+              <TextInput
+                required
+                type="number"
+                min={1}
+                max={99999}
+                value={match.first || ''}
+                onValue={(value) => update(episodeRange(match, Number(value)))}
+              />
+            </Field>
+            <Field label={text.lastEpisode}>
+              <TextInput
+                required
+                type="number"
+                min={Math.max(1, first)}
+                max={Math.min(99999, first + 31)}
+                value={match.last || ''}
+                onValue={(value) => update({ ...match, last: Number(value) })}
+              />
+            </Field>
+          </div>
+          <p className="text-small text-ink-2">{text.rangeHelp}</p>
+        </div>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={text.language}>
+          <Select<NonNullable<RequestMatch['language']>>
+            value={match.language ?? ''}
+            onValue={(language) => update({ ...match, language })}
+            options={[
+              { value: '', label: text.any },
+              { value: 'VF', label: 'VF' },
+              { value: 'VFF', label: 'VFF' },
+              { value: 'VFQ', label: 'VFQ' },
+              { value: 'VOSTFR', label: 'VOSTFR' },
+            ]}
+          />
+        </Field>
+        <Field label={text.quality}>
+          <Select<0 | 1080 | 2160>
+            value={match.minHeight ?? 0}
+            onValue={(minHeight) => update({ ...match, minHeight })}
+            options={[
+              { value: 0, label: text.any },
+              { value: 1080, label: '1080p' },
+              { value: 2160, label: '4K' },
+            ]}
+          />
+        </Field>
+      </div>
+      <Checkbox
+        label={text.hdr}
+        checked={!!match.hdr}
+        onChange={(hdr) => update({ ...match, hdr })}
+      />
+      <p className="text-small text-ink-2">{text.checkHelp}</p>
+    </>
+  )
+}
+
+function CreateRequest({ close }: { close: (result?: 'open' | 'closed') => void }) {
   const { t } = useI18n()
   const text = t.account.requests
   const toast = useToast()
   const [draft, setDraft] = useState(emptyTitle)
-  const [showWaiting, setWaiting] = useState(false)
-  const waiting = useQuery({
-    queryKey: queryKeys.waitingTitles,
-    queryFn: ({ signal }) => fetchWaitingTitles(signal),
-    enabled: showWaiting,
-    gcTime: 0,
-  })
+  const [choice, setChoice] = useState<Choice>({ mode: 'search' })
   const send = useMutation({
     mutationFn: requestContent,
     onSuccess: (item) => {
-      toast(item.status === 'approved' ? text.approved : text.sent, { tone: 'ok' })
-      close(true)
+      const ready = item.status === 'fulfilled'
+      toast(
+        ready ? text.alreadyAvailable : item.status === 'approved' ? text.approved : text.sent,
+        { tone: 'ok' },
+      )
+      close(ready ? 'closed' : 'open')
       void reload()
     },
   })
+  if (choice.mode === 'search')
+    return (
+      <PickRequestTitle
+        initial={draft.title}
+        choose={(item) => {
+          setDraft(fromWaiting(item))
+          setChoice({ mode: 'catalog', item, match: catalogMatch(item) })
+        }}
+        manual={(title) => {
+          setDraft({ ...emptyTitle, title })
+          setChoice({ mode: 'manual' })
+        }}
+        cancel={() => close()}
+      />
+    )
   return (
     <form
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!send.isPending && draft.title.trim())
-          send.mutate({ ...draft, year: Number(draft.year) })
+        if (send.isPending) return
+        if (choice.mode === 'catalog') send.mutate({ match: choice.match })
+        else if (draft.title.trim()) send.mutate({ ...draft, year: Number(draft.year) })
       }}
     >
-      <Button size="sm" aria-expanded={showWaiting} onClick={() => setWaiting(!showWaiting)}>
-        {text.fromWaiting}
-      </Button>
-      {showWaiting &&
-        (waiting.isPending ? (
-          <SkeletonRows rows={2} label={t.common.loading} />
-        ) : waiting.isError ? (
-          <InlineError error={waiting.error} onRetry={() => void waiting.refetch()} />
-        ) : waiting.data.items.length === 0 ? (
-          <p className="text-small text-ink-2">{text.noWaiting}</p>
-        ) : (
-          <RowList compact>
-            {waiting.data.items.map((item) => (
-              <Row
-                key={item.id}
-                leading={<TitlePoster title={item} />}
-                title={titleName(item)}
-                onClick={() => {
-                  setDraft(fromWaiting(item))
-                  setWaiting(false)
-                  send.reset()
-                }}
+      {choice.mode === 'catalog' ? (
+        <>
+          <div className="flex items-center gap-3">
+            <TitlePoster title={choice.item} />
+            <p className="min-w-0 break-words font-medium">
+              {[draft.title, draft.year].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+          <MatchFields match={choice.match} update={(match) => setChoice({ ...choice, match })} />
+        </>
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)_8rem]">
+            <Field label={text.kind}>
+              <Select
+                value={draft.kind}
+                onValue={(kind) => setDraft({ ...draft, kind })}
+                options={[
+                  { value: 'movie', label: text.movie },
+                  { value: 'series', label: text.series },
+                ]}
               />
-            ))}
-          </RowList>
-        ))}
-      <div className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)_8rem]">
-        <Field label={text.kind}>
-          <Select
-            value={draft.kind}
-            onValue={(kind) => setDraft({ ...draft, kind })}
-            options={[
-              { value: 'movie', label: text.movie },
-              { value: 'series', label: text.series },
-            ]}
-          />
-        </Field>
-        <Field label={text.name}>
-          <TextInput
-            required
-            maxLength={200}
-            value={draft.title}
-            onValue={(title) => setDraft({ ...draft, title })}
-          />
-        </Field>
-        <Field label={text.year}>
-          <TextInput
-            type="number"
-            min={1870}
-            max={2200}
-            value={draft.year}
-            onValue={(year) => setDraft({ ...draft, year })}
-          />
-        </Field>
-      </div>
-      <Field label={text.details} help={text.detailsHelp}>
-        <Textarea
-          rows={2}
-          maxLength={500}
-          value={draft.details}
-          onValue={(details) => setDraft({ ...draft, details })}
-        />
-      </Field>
+            </Field>
+            <Field label={text.name}>
+              <TextInput
+                required
+                maxLength={200}
+                value={draft.title}
+                onValue={(title) => setDraft({ ...draft, title })}
+              />
+            </Field>
+            <Field label={text.year}>
+              <TextInput
+                type="number"
+                min={1870}
+                max={2200}
+                value={draft.year}
+                onValue={(year) => setDraft({ ...draft, year })}
+              />
+            </Field>
+          </div>
+          <Field label={text.details} help={text.detailsHelp}>
+            <Textarea
+              rows={2}
+              maxLength={500}
+              value={draft.details}
+              onValue={(details) => setDraft({ ...draft, details })}
+            />
+          </Field>
+        </>
+      )}
       {send.isError && <InlineError error={send.error} />}
       <div className="flex flex-wrap gap-2">
         <Button
@@ -176,9 +369,29 @@ function CreateRequest({ close }: { close: (sent: boolean) => void }) {
           disabled={!draft.title.trim()}
           loading={send.isPending}
         >
-          {text.send}
+          {choice.mode === 'catalog' ? text.checkSubmit : text.send}
         </Button>
-        <Button disabled={send.isPending} onClick={() => close(false)}>
+        <Button
+          disabled={send.isPending}
+          onClick={() => {
+            send.reset()
+            setChoice({ mode: 'search' })
+          }}
+        >
+          {text.changeTitle}
+        </Button>
+        {choice.mode === 'catalog' && (
+          <Button
+            disabled={send.isPending}
+            onClick={() => {
+              send.reset()
+              setChoice({ mode: 'manual' })
+            }}
+          >
+            {text.manual}
+          </Button>
+        )}
+        <Button variant="ghost" disabled={send.isPending} onClick={() => close()}>
           {t.common.cancel}
         </Button>
       </div>
@@ -318,8 +531,29 @@ function RequestRow({
         )
       }
     >
-      {(item.details || item.reply || editing) && (
+      {(item.match || item.details || item.reply || editing) && (
         <div className="grid gap-2 py-2 text-small text-ink-2">
+          {item.match && item.check && (
+            <div className="space-y-1">
+              {criteriaLabel(item.match) && (
+                <p className="font-medium text-ink">{criteriaLabel(item.match)}</p>
+              )}
+              <p>
+                {text[item.check.state]}
+                {item.checkedAt && (
+                  <>
+                    {' '}
+                    · <RelativeTime iso={item.checkedAt} />
+                  </>
+                )}
+              </p>
+              {!!item.check.waiting?.length && (
+                <p>
+                  {text.waitingEpisodes} · {item.check.waiting.join(', ')}
+                </p>
+              )}
+            </div>
+          )}
           {item.details && <p className="whitespace-pre-wrap break-words">{item.details}</p>}
           {item.reply && !editing && (
             <p className="whitespace-pre-wrap break-words">
@@ -343,13 +577,15 @@ function RequestRow({
                       {text.approve}
                     </Button>
                   )}
-                  <Button
-                    size="sm"
-                    disabled={change.isPending}
-                    onClick={() => change.mutate('fulfilled')}
-                  >
-                    {text.fulfil}
-                  </Button>
+                  {!item.match && (
+                    <Button
+                      size="sm"
+                      disabled={change.isPending}
+                      onClick={() => change.mutate('fulfilled')}
+                    >
+                      {text.fulfil}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="danger"

@@ -426,7 +426,10 @@ type versionFacts struct {
 // its size given by the addon (videoSize), and the words of its labels
 // (see library.ReadLabels).
 func (h *Handler) versionFacts(ctx context.Context, version library.Version) versionFacts {
-	known := h.knownAnalyses(ctx, version)
+	return factsFromAnalyses(version, h.knownAnalyses(ctx, version))
+}
+
+func factsFromAnalyses(version library.Version, known []media.Analysis) versionFacts {
 	var facts versionFacts
 	ranged, spoken, heard := false, false, false
 	var runtime time.Duration

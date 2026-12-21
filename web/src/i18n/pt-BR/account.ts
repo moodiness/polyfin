@@ -3,6 +3,29 @@ import type en from '../en/account'
 const account: typeof en = {
   account: {
     requests: {
+      search: 'Pesquisar no catálogo',
+      searchHelp:
+        'Escolha um título para acompanhar a disponibilidade. Para outros títulos ou requisitos, insira um pedido manualmente.',
+      noMatches: 'Nenhum resultado. Você pode inserir seu pedido manualmente.',
+      manual: 'Inserir manualmente',
+      changeTitle: 'Alterar título',
+      language: 'Versão de idioma',
+      quality: 'Resolução mínima',
+      any: 'Sem preferência',
+      hdr: 'Exigir HDR',
+      season: 'Temporada',
+      firstEpisode: 'Primeiro episódio',
+      lastEpisode: 'Último episódio',
+      rangeHelp:
+        'Para um só episódio, digite o número duas vezes. Até 32 episódios consecutivos por pedido.',
+      checkHelp:
+        'O Polyfin verifica seus arquivos e complementos. Se já houver uma versão correspondente, o pedido será encerrado na hora. Caso contrário, ficará aberto.',
+      checkSubmit: 'Verificar e enviar',
+      alreadyAvailable: 'Já disponível nas suas fontes',
+      available: 'Versão correspondente encontrada',
+      missing: 'Nenhuma versão correspondente',
+      unknown: 'Verificação incompleta',
+      waitingEpisodes: 'Episódios pendentes',
       title: 'Meus pedidos',
       help: 'Peça um filme ou uma série. Só você e os administradores podem ver o pedido e a resposta.',
       newRequest: 'Pedir um título',
