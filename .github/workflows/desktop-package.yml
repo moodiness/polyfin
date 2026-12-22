@@ -169,6 +169,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /scripts/ci-apt.sh
             /scripts/desktop-smoke.py
             /scripts/packaging/common.sh
             /scripts/packaging/test.sh
