@@ -140,9 +140,8 @@ func (p playbackSetup) versionsOf(t *testing.T, item string) []library.Version {
 	return versions
 }
 
-// analyzed stores the analysis of a recorded clip for a version. Polyfin's
-// ffprobe reads every source over HTTP: analyses are of remote sources.
-func (p playbackSetup) analyzed(t *testing.T, version library.Version, clip string) {
+// clipAnalysis reads a recorded probe. Polyfin probes sources over HTTP.
+func clipAnalysis(t *testing.T, clip string) media.Analysis {
 	t.Helper()
 	probe, err := os.ReadFile(filepath.Join(playbackFixtures, "probes", clip+".json"))
 	if err != nil {
@@ -153,6 +152,13 @@ func (p playbackSetup) analyzed(t *testing.T, version library.Version, clip stri
 		t.Fatal(err)
 	}
 	analysis.Remote = true
+	return analysis
+}
+
+// analyzed stores the analysis of a recorded clip for a version.
+func (p playbackSetup) analyzed(t *testing.T, version library.Version, clip string) {
+	t.Helper()
+	analysis := clipAnalysis(t, clip)
 	data, _ := json.Marshal(analysis)
 	if _, err := p.pool.Exec(t.Context(), "INSERT INTO media_analyses (version_id, analysis) VALUES ($1, $2)", version.ID, data); err != nil {
 		t.Fatal(err)

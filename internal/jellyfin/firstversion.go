@@ -1,8 +1,10 @@
 package jellyfin
 
 import (
+	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,10 +15,8 @@ import (
 // Jellyfin apps other than the web player cannot be told of the versions
 // that come to a title's page while it is open: one that opens a title
 // before any version is known shows the placeholder until it opens the
-// title again. With Settings.FirstVersionWait on, the details of a movie or
-// an episode such an app opens wait for the first version, at most that
-// many seconds, joining the requests to its addons that opening it started
-// (see library.Service.VersionsNow).
+// title again. Details can join the requests that opening the title
+// started (see library.Service.VersionsNow). They ask no further addon.
 
 // maxFirstVersionWaits bounds the details waiting for a title's first
 // version at once, over every title and user: past it, details answer at
@@ -43,8 +43,8 @@ type titleWaits struct {
 }
 
 // enter records a wait for title, unless maxFirstVersionWaits wait
-// already, and returns how long a wait of seconds lasts.
-func (w *firstVersionWaits) enter(title accounts.ID, seconds int) (time.Duration, bool) {
+// already, and returns the length of one second for this wait.
+func (w *firstVersionWaits) enter(title accounts.ID) (time.Duration, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.waiting >= maxFirstVersionWaits {
@@ -60,11 +60,7 @@ func (w *firstVersionWaits) enter(title accounts.ID, seconds int) (time.Duration
 	}
 	waits.waits++
 	w.waiting++
-	second := w.second
-	if second == 0 {
-		second = time.Second
-	}
-	return time.Duration(seconds) * second, true
+	return cmp.Or(w.second, time.Second), true
 }
 
 // leave ends a wait for title that enter recorded.
@@ -97,40 +93,45 @@ func (w *firstVersionWaits) changed(title accounts.ID) {
 	}
 }
 
-// waitsForFirstVersion reports whether the details of item, asked by the
-// request's caller, may wait for its first version: with
-// Settings.FirstVersionWait on, for a movie or an episode, asked by a
-// signed-in app other than the web player, which adds versions to the
-// page as they come (see VersionProgress). A request made with an API key
-// answers at once.
-func (h *Handler) waitsForFirstVersion(ctx context.Context, item library.Item) (int, bool) {
-	seconds := h.Accounts.Settings().FirstVersionWait
-	if seconds == 0 || item.Kind != library.KindMovie && item.Kind != library.KindEpisode {
-		return 0, false
-	}
-	c := callerFrom(ctx)
-	return seconds, c.APIKey == nil && !webClient(c.Device.Client) && !webClient(c.Client)
-}
-
-// awaitFirstVersion waits, for the details of item, for its first version
-// the user is offered, when none of versions, those known when they
-// opened, is offered and addons are still asked for it (see
-// library.Service.Asking): until one is offered, every addon asked
-// answered without one, the request ends, or the wait the settings give
-// ends. It returns the versions then known, and whether no addon is still
-// asked. The requests to the addons go on whatever ends the wait.
+// awaitFirstVersion joins the requests already in progress for a movie
+// or episode. The web player adds versions as they arrive. Moonfin needs
+// two in the initial response to show its selector. After a placeholder
+// it keeps only sources with tracks, often just the one prepared first.
+// Give it up to one second for a pair, within the configured wait when
+// enabled. After that only the first version can hold up the response.
 func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, item library.Item, versions []library.Version, complete bool) ([]library.Version, bool) {
-	seconds, ok := h.waitsForFirstVersion(ctx, item)
-	if !ok || complete || len(h.offered(ctx, user, item, slices.Clone(versions))) > 0 {
+	if complete || item.Kind != library.KindMovie && item.Kind != library.KindEpisode {
 		return versions, complete
 	}
-	wait, ok := h.firstVersions.enter(item.ID, seconds)
+	c := callerFrom(ctx)
+	if c.APIKey != nil || webClient(c.Device.Client) || webClient(c.Client) {
+		return versions, complete
+	}
+	seconds := h.Accounts.Settings().FirstVersionWait
+	want := 1
+	client, _, _ := strings.Cut(cmp.Or(c.Client, c.Device.Client), " ")
+	if strings.EqualFold(client, "Moonfin") {
+		want = 2
+	} else if seconds == 0 {
+		return versions, complete
+	}
+	ready := func() bool {
+		return len(versions) >= want && len(h.offered(ctx, user, item, slices.Clone(versions))) >= want
+	}
+	if ready() {
+		return versions, complete
+	}
+	second, ok := h.firstVersions.enter(item.ID)
 	if !ok {
 		return versions, complete
 	}
 	defer h.firstVersions.leave(item.ID)
-	deadline := time.NewTimer(wait)
+	deadline := time.NewTimer(time.Duration(max(seconds, 1)) * second)
 	defer deadline.Stop()
+	var firstOnly <-chan time.Time
+	if want == 2 && seconds > 1 {
+		firstOnly = time.After(second)
+	}
 	for {
 		// Taken before the versions are read, so that a change while they
 		// are read wakes the wait.
@@ -143,11 +144,13 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 		} else if known, err := h.Library.KnownVersions(ctx, user, item.ID); err == nil {
 			versions = known
 		}
-		if !asking || len(h.offered(ctx, user, item, slices.Clone(versions))) > 0 {
+		if !asking || ready() {
 			return versions, !asking
 		}
 		select {
 		case <-changed:
+		case <-firstOnly:
+			want = 1
 		case <-deadline.C:
 			return versions, false
 		case <-ctx.Done():

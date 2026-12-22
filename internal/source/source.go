@@ -911,6 +911,8 @@ type Source struct {
 	answeredAt time.Time
 	// attached counts the streaming readers open.
 	attached int
+	// relays counts direct file responses that can use a block as it arrives.
+	relays atomic.Int32
 	// urged counts the playbacks reading the source (see Urge);
 	// heldBack is when its host last asked it to slow down, or a
 	// connection of it stopped waiting for a slot, and slotWaits counts
@@ -1059,6 +1061,7 @@ func (s *Source) nudgeConns() {
 
 type want struct {
 	done chan struct{}
+	more chan struct{} // the next part of this block arrived for a relay
 	err  error
 	// waiters counts the readers waiting, since when the first did.
 	waiters int
@@ -1245,10 +1248,18 @@ func (s *Source) firstRead(block int64, n int) int {
 // of r. A streaming reader's read moves the window read ahead of it,
 // cached blocks included, when it is the newest one.
 func (s *Source) wait(ctx context.Context, r *Reader, block int64) error {
+	_, err := s.waitRead(ctx, r, block, 0, nil)
+	return err
+}
+
+// waitRead waits for a complete cached block, or for a direct relay only,
+// copies p from a fetch in progress. No bytes copied means the caller
+// should read the cached block. Size passes nil and needs only the length.
+func (s *Source) waitRead(ctx context.Context, r *Reader, block int64, off int, p []byte) (int, error) {
 	s.mu.Lock()
 	if r.closed {
 		s.mu.Unlock()
-		return fs.ErrClosed
+		return 0, fs.ErrClosed
 	}
 	if r.streaming {
 		s.moveWindow(r, block)
@@ -1259,15 +1270,15 @@ func (s *Source) wait(ctx context.Context, r *Reader, block int64) error {
 			s.kick()
 		}
 		s.mu.Unlock()
-		return nil
+		return 0, nil
 	}
 	if s.pastEnd(block) {
 		s.mu.Unlock()
-		return io.EOF
+		return 0, io.EOF
 	}
 	if err != nil {
 		s.mu.Unlock()
-		return err
+		return 0, err
 	}
 	w := s.wanted[block]
 	if w == nil {
@@ -1278,22 +1289,61 @@ func (s *Source) wait(ctx context.Context, r *Reader, block int64) error {
 	r.waiting = block
 	closed := r.doneLocked()
 	s.kick()
-	s.mu.Unlock()
-	select {
-	case <-w.done:
-		err = w.err
-	case <-closed:
-		err = fs.ErrClosed
-	case <-ctx.Done():
-		err = ctx.Err()
+	var copied int
+	for {
+		var more <-chan struct{}
+		if r.relay && !r.closed && ctx.Err() == nil && s.wanted[block] == w {
+			if s.size >= 0 {
+				if len(p) == 0 {
+					break
+				}
+				if copied = s.copyPrefix(block, off, p); copied > 0 {
+					break
+				}
+			}
+			if w.more == nil {
+				w.more = make(chan struct{})
+			}
+			more = w.more
+		}
+		s.mu.Unlock()
+		select {
+		case <-more:
+			s.mu.Lock()
+			continue
+		case <-w.done:
+			err = w.err
+		case <-closed:
+			err = fs.ErrClosed
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
+		s.mu.Lock()
+		break
 	}
-	s.mu.Lock()
 	r.waiting = -1
 	if w.waiters--; w.waiters == 0 && s.wanted[block] == w {
 		delete(s.wanted, block)
 	}
 	s.mu.Unlock()
-	return err
+	return copied, err
+}
+
+// copyPrefix reads only from the current block of a live connection.
+// The source lock protects the bytes until the copy completes.
+func (s *Source) copyPrefix(block int64, off int, p []byte) int {
+	for _, c := range s.conns {
+		if c.dropped || c.next != block || off+len(p) > len(c.prefix) {
+			continue
+		}
+		n := copy(p, c.prefix[off:])
+		first := min(n, len(c.prefix)-c.served)
+		c.served += first
+		s.cache.misses.Add(int64(first))
+		s.cache.hits.Add(int64(n - first))
+		return n
+	}
+	return 0
 }
 
 // waitErrorLocked tells why a block cannot be fetched at present.
@@ -1373,6 +1423,10 @@ func (s *Source) sizeUnknown() bool {
 // whose file was found gone (see write). A block past the largest file the
 // cache reads (see maxSize) is refused, before anything is written.
 func (s *Source) store(block int64, data []byte, last bool) error {
+	return s.storeBlock(block, data, last, 0)
+}
+
+func (s *Source) storeBlock(block int64, data []byte, last bool, served int) error {
 	if block < 0 || block >= maxSize/blockSize {
 		return fmt.Errorf("block %d is past the %d bytes a file may have", block, int64(maxSize))
 	}
@@ -1408,10 +1462,12 @@ func (s *Source) store(block int64, data []byte, last bool) error {
 	added := 0
 	if !s.has(block) {
 		s.present = setBit(s.present, block)
-		if s.unread == nil {
-			s.unread = map[int64]int{}
+		if served < len(data) {
+			if s.unread == nil {
+				s.unread = map[int64]int{}
+			}
+			s.unread[block] = len(data) - served
 		}
-		s.unread[block] = len(data)
 		added = len(data)
 	}
 	if s.failure != nil && !s.interrupted {
@@ -1511,7 +1567,7 @@ func (s *Source) end(size int64) {
 // it. It outlasts the cooldown: a play stops where its version ends
 // anyway (see hls.Manager.End), and asking the host again would hold
 // each read of the end for the tries.
-func (s *Source) cutShort(block int64, data []byte) error {
+func (s *Source) cutShort(block int64, data []byte, served int) error {
 	at := block*blockSize + int64(len(data))
 	s.mu.Lock()
 	if s.cut == 0 || at < s.cut {
@@ -1527,7 +1583,7 @@ func (s *Source) cutShort(block int64, data []byte) error {
 	if len(data) == 0 || stored {
 		return nil
 	}
-	return s.store(block, data, false)
+	return s.storeBlock(block, data, false, served)
 }
 
 // wakePastEnd answers the readers waiting for blocks past the end.
@@ -1925,7 +1981,7 @@ func (s *Source) ServeWithin(w http.ResponseWriter, r *http.Request, bound *Boun
 }
 
 func (s *Source) serveHTTP(w http.ResponseWriter, r *http.Request, streaming bool, bound *Bound) {
-	if sending, err := s.serve(w, r, streaming, bound); err != nil && sending && r.Context().Err() == nil {
+	if sending, err := s.serve(w, r, s.reader(streaming, bound)); err != nil && sending && r.Context().Err() == nil {
 		timer := time.NewTimer(failedHold)
 		defer timer.Stop()
 		select {
@@ -1944,20 +2000,22 @@ const failedHold = time.Second
 // content type set on w is kept. The error, for logs, is what made the
 // answer fail or end early.
 func (s *Source) Relay(w http.ResponseWriter, r *http.Request) error {
-	_, err := s.serve(w, r, true, nil)
+	reader := s.NewReader()
+	reader.relay = true
+	s.relays.Add(1)
+	defer s.relays.Add(-1)
+	_, err := s.serve(w, r, reader)
 	return err
 }
 
-// serve answers a request for the source's bytes, read by a streaming
-// reader or not, within bound unless nil, and tells whether the error, if
-// any, came once the answer was being sent.
-func (s *Source) serve(w http.ResponseWriter, r *http.Request, streaming bool, bound *Bound) (sending bool, err error) {
+// serve answers a request with reader and tells whether an error came
+// once the answer was being sent.
+func (s *Source) serve(w http.ResponseWriter, r *http.Request, reader *Reader) (sending bool, err error) {
+	defer reader.Close()
 	if err := s.Failure(); err != nil {
 		http.Error(w, "source unavailable", http.StatusBadGateway)
 		return false, err
 	}
-	reader := s.reader(streaming, bound)
-	defer reader.Close()
 	size, err := reader.Size(r.Context())
 	if err != nil {
 		http.Error(w, "source unavailable", http.StatusBadGateway)

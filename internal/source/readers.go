@@ -19,6 +19,7 @@ import (
 type Reader struct {
 	s         *Source
 	streaming bool
+	relay     bool // a player reading a file directly through Polyfin
 	// bound holds the reader within the source's first bytes until lifted
 	// (see Bound), nil for none.
 	bound *Bound
@@ -119,6 +120,12 @@ func (r *Reader) Close() {
 	}
 	if s.window.owner == r {
 		s.window = window{}
+		// If a player is still waiting when a newer request leaves,
+		// keep its retry open-ended instead of asking for a single
+		// block and immediately reconnecting for the rest.
+		if other := s.newestStreaming(); other != nil && other.waiting >= 0 && other.relay {
+			s.moveWindow(other, other.waiting)
+		}
 	}
 }
 
@@ -163,18 +170,23 @@ func (r *Reader) ReadAt(ctx context.Context, p []byte, off int64) (int, error) {
 		if err := r.within(ctx, position); err != nil {
 			return n, err
 		}
-		if err := s.wait(ctx, r, block); err != nil {
+		end := (block + 1) * blockSize
+		part := p[n:][:min(int64(len(p)-n), end-position)]
+		copied, err := s.waitRead(ctx, r, block, int(position%blockSize), part)
+		if err != nil {
 			return n, err
 		}
-		end := (block + 1) * blockSize
+		if copied > 0 {
+			n += copied
+			continue
+		}
 		if size, known := s.extent(); known {
-			end = min(end, size)
+			// The wait may have discovered the end inside this very block.
+			if position >= size {
+				return n, io.EOF
+			}
+			part = part[:min(int64(len(part)), size-position)]
 		}
-		// The wait may have discovered the end inside this very block.
-		if position >= end {
-			return n, io.EOF
-		}
-		part := p[n:][:min(int64(len(p)-n), end-position)]
 		index := block / s.cache.chunkBlocks
 		read, err := s.readChunk(index, part, position-index*s.cache.chunkBlocks*blockSize)
 		if errors.Is(err, fs.ErrNotExist) && !refetched {

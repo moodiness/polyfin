@@ -531,7 +531,7 @@ const settings: typeof en = {
     firstVersionGroup: 'Titelseiten in Apps',
     firstVersionWait: 'Auf die erste Version warten',
     firstVersionWaitHelp:
-      'Andere Apps als der Web-Player öffnen einen Film oder eine Folge, die noch keine Version auflistet, sobald die erste gefunden ist, statt ohne Version. Standardmäßig aus.',
+      'Apps außer dem Web-Player können auf die erste Version eines Films oder einer Folge warten. Die Option ist standardmäßig deaktiviert. Auch dann kann Moonfin bis zu einer Sekunde auf zwei Versionen warten.',
     firstVersionWaitSeconds: 'Längste Wartezeit (Sekunden)',
     firstVersionWaitSecondsHelp: (r: RangeText) =>
       `Danach öffnet sich die Seite ohne Version, wie wenn die Einstellung aus ist. Von ${r.min} bis ${r.max} Sekunden.`,

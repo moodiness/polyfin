@@ -24,6 +24,8 @@ Moonfin's apps find the companion on their own once they are signed in:
 
 Moonfin's setup offers to install Moonbase on a Jellyfin server. That offer can't succeed on Polyfin, which has no plugin catalog, and it is not needed: skip it.
 
+When you open a movie or episode through the Jellyfin API, Moonfin shows its version selector if the page lists at least two versions. Polyfin waits up to one second for two choices while addons respond. If a second choice arrives later, reopen the title to see it. See [Title pages](versions.md#title-pages) for the wait settings.
+
 ## What Moonfin gets
 
 | Feature | What Polyfin serves |

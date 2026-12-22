@@ -530,7 +530,7 @@ const settings: typeof en = {
     firstVersionGroup: 'Pagine dei titoli nelle app',
     firstVersionWait: 'Attendi la prima versione',
     firstVersionWaitHelp:
-      'Le app diverse dal lettore web aprono un film o un episodio che non elenca ancora nessuna versione appena viene trovata la prima, invece che senza. Disattivato per impostazione predefinita.',
+      'Le app, tranne il lettore web, possono attendere la prima versione di un film o di un episodio. L’opzione è disattivata per impostazione predefinita. Anche in questo caso, Moonfin può attendere fino a un secondo per mostrare due versioni.',
     firstVersionWaitSeconds: 'Attesa massima (secondi)',
     firstVersionWaitSecondsHelp: (r: RangeText) =>
       `Oltre, la pagina si apre senza versione, come se fosse disattivato. Da ${r.min} a ${r.max} secondi.`,

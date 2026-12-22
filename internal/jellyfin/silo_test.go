@@ -22,7 +22,6 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/homerows"
-	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/mediasegments"
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/silo"
@@ -844,15 +843,8 @@ func TestSiloAppsPlayAMovieAsItIs(t *testing.T) {
 	p := playing(t)
 	// The version lasts as long as a movie, so that a stop keeps a resume
 	// point.
-	probe, err := os.ReadFile(filepath.Join(playbackFixtures, "probes", "h264-aac-mp4.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	analysis, err := media.Parse(probe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	analysis.Remote, analysis.Duration = true, 2*time.Hour
+	analysis := clipAnalysis(t, "h264-aac-mp4")
+	analysis.Duration = 2 * time.Hour
 	p.storeAnalysis(t, p.versions[1], analysis)
 	allowSilo(t, p.testServer)
 	a := servingSilo(t, p.testServer)

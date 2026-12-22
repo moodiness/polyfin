@@ -105,7 +105,7 @@ Background reads wait for a free connection and yield theirs to playback: read-a
 - Polyfin reads 4 keyframe indexes of Matroska and MP4 files at once at most, 2 from one host: a large index takes tens of MiB of memory while read. A play whose index is not read yet waits for its turn; indexes read before, kept in the database, never wait.
 - Once the keyframe index is known, Polyfin reads the first segment's bytes (64 MiB at most) before the app asks, for the version `PlaybackInfo` chose. With [Prepare playback in advance](#preparing-playback-in-advance) on, it also reads them for the title a device opened last, and for the first titles of Continue Watching and Next Up and the next episode, within the user's budget.
 - For a resume, it reads the file's head, which FFmpeg probes, and the resume segment. A Matroska index is read during analysis.
-- Relayed files use the same cache: earlier reads cost no request; seeks fetch only what is missing.
+- Relayed files use the same cache. A seek fetches only missing blocks. When the file size is known, Polyfin can send a player data in 32 KiB steps while the source fills a 1 MiB block. This lets a slow connection deliver data more evenly. The cache still saves only complete blocks, and the smaller steps require no extra requests to the host.
 - Before direct play, Polyfin checks the source answers, unless it answered Polyfin at that address within 2 minutes, as after an analysis, or it is a track's link its addon gave less than 15 seconds ago (see [Music playback](music.md#music-playback)).
 
 ### Keeping the files read across restarts

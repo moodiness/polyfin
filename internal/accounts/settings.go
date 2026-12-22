@@ -1954,7 +1954,8 @@ type Settings struct {
 	// FirstVersionWait is how many seconds at most the details of a movie
 	// or an episode an app opens wait for its first version, when none is
 	// offered and its addons are asked, 0 for none, the default. The web
-	// player, which adds versions to an open page, never waits.
+	// player, which adds versions to an open page, never waits. Moonfin
+	// can wait up to one second for two versions even when this is off.
 	FirstVersionWait int
 	// SyncAddonSubtitles times the addons' subtitles to the version played,
 	// against when the version has speech (see playback.Service.FindSpeech).
