@@ -448,8 +448,6 @@ func TestAWrongInfoIsItsPeersAlone(t *testing.T) {
 func TestTheInfoBeingReceivedStaysWithinItsRoom(t *testing.T) {
 	t.Parallel()
 	tr, info := infoless(t, false)
-	// A copy no piece of which came is stale at once.
-	tr.engine.dropWait = time.Nanosecond
 	tr.mu.Lock()
 	var large []*peer
 	for _, ip := range []string{"127.0.0.2", "127.0.0.3", "127.0.0.4"} {
@@ -465,6 +463,15 @@ func TestTheInfoBeingReceivedStaysWithinItsRoom(t *testing.T) {
 	}
 	if a, b, c := large[0].queued(), large[1].queued(), large[2].queued(); a != pieces || b != pieces || c != 0 {
 		t.Fatalf("%d, %d and %d pieces asked of the peers announcing the largest info, want %d of two and the third waiting", a, b, c, pieces)
+	}
+	// The requests and reask can share one clock tick. Check that the
+	// first copy keeps its place until the deadline, then age just it.
+	tr.mu.Lock()
+	tr.askWaiting(large[0].metadataHeard.Add(stallWait - time.Nanosecond))
+	large[0].metadataHeard = time.Now().Add(-stallWait)
+	tr.mu.Unlock()
+	if n := large[2].queued(); n != 0 {
+		t.Fatalf("%d pieces asked of the waiting peer before the first copy went stale", n)
 	}
 	tr.reask()
 	if n := large[2].queued(); n != pieces {
