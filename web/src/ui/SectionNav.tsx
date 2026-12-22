@@ -60,8 +60,8 @@ const linkClass = cx(
  * The list of a split page's sections on the left (Settings, My account, a user), with an
  * optional search and optional groups under a heading. Place it in the first column of
  * `PageLayout`'s `nav`; it stays in view while the page scrolls. Below 768 px it becomes a strip
- * of words under the title that scrolls sideways, sticky at the top, with the current one
- * underlined and kept in view.
+ * of words under the title that scrolls sideways, with the current one underlined and kept
+ * in view. On short screens the strip scrolls away so it cannot cover the form controls.
  */
 export function SectionNav({ label, items, current, search, className }: SectionNavProps) {
   const row = useRef<HTMLDivElement>(null)
@@ -134,7 +134,7 @@ export function SectionNav({ label, items, current, search, className }: Section
       )}
       <nav
         aria-label={label}
-        className="max-md:sticky max-md:top-0 max-md:z-10 max-md:-mx-5 max-md:bg-bg/85 max-md:backdrop-blur-[14px]"
+        className="max-md:[@media(min-height:26rem)]:sticky max-md:top-0 max-md:z-10 max-md:-mx-5 max-md:bg-bg/85 max-md:backdrop-blur-[14px]"
       >
         <div
           ref={row}

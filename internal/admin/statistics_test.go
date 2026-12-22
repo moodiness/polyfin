@@ -59,7 +59,7 @@ func TestMembersReadOnlyTheirOwnPlaybacks(t *testing.T) {
 	}
 
 	_, all, _ := administrator.call(http.MethodGet, "/statistics?period=7d", nil)
-	history.RecordAttempt(plays.Attempt{Started: start, User: ids["member"], Name: "Failed movie", Failure: plays.FailedNoStream}, "")
+	history.RecordAttempt(plays.Attempt{Started: start, User: ids["member"], Name: "Failed movie", Source: "private source", DeviceName: "private device", HasVersions: true, Failure: plays.FailedNoStream}, "")
 	history.RecordAttempt(plays.Attempt{Started: start, User: ids["admin"], Name: "Playing movie", FirstByte: start.Add(15 * time.Millisecond), Analysis: time.Microsecond}, "private-grant")
 	history.RecordAttempt(plays.Attempt{Started: start, User: accounts.ID{1}, Name: "Deleted user"}, "")
 	status, diagnostics, _ := administrator.call(http.MethodGet, "/statistics/attempts", nil)
@@ -69,6 +69,17 @@ func TestMembersReadOnlyTheirOwnPlaybacks(t *testing.T) {
 	}
 	if rows[0].(map[string]any)["analysisMs"] != float64(0) || rows[1].(map[string]any)["analysisMs"] != nil {
 		t.Fatal("an analysis under one millisecond must be distinct from a missing one")
+	}
+	for _, q := range []string{"", other, "?user=invalid"} {
+		status, personal, _ := member.call(http.MethodGet, "/account/statistics/attempts"+q, nil)
+		ownRows, _ := personal["items"].([]any)
+		if status != 200 || len(ownRows) != 1 {
+			t.Fatalf("own attempts: %d %+v", status, personal)
+		}
+		row := ownRows[0].(map[string]any)
+		if row["name"] != "Failed movie" || row["failure"] != plays.FailedNoStream || row["userId"] != "" || row["source"] != "" || row["user"] != "" || row["device"] != "" || row["titleId"] != nil {
+			t.Fatalf("member's attempt: %+v", row)
+		}
 	}
 	_, filtered, _ := administrator.call(http.MethodGet, "/statistics/attempts?user="+ids["member"].String(), nil)
 	if filteredRows := filtered["items"].([]any); len(filteredRows) != 1 || filteredRows[0].(map[string]any)["failure"] != plays.FailedNoStream {

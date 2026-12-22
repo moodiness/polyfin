@@ -834,7 +834,9 @@ const common: typeof en = {
       'Cet onglet utilise encore la version d’avant la mise à jour. Rechargez pour passer à la nouvelle.',
     reload: 'Recharger',
     home: 'Retour à l’accueil',
-    details: 'Détails pour signaler le problème',
+    details: 'Signaler un problème',
+    privacy:
+      'Vérifiez ces informations techniques avant de les copier. Rien n’est envoyé automatiquement.',
     copy: 'Copier les détails',
     copied: 'Détails copiés.',
     copyFailed: 'Impossible de copier les détails. Sélectionnez-les et copiez-les vous-même.',

@@ -1633,6 +1633,10 @@ const settings = {
     codeKeys: 'Tab inserts spaces; press Escape, then Tab, to leave the field.',
   },
   settingsPage: {
+    expert: 'Expert mode',
+    commonOptions: 'Showing common settings. Search also finds advanced options.',
+    allOptions: 'All settings in this section are visible.',
+    finishEditing: 'Save or discard your changes before leaving expert mode.',
     searchHint: 'By name or description.',
     noMatch: 'No setting matches this search.',
     sections: {

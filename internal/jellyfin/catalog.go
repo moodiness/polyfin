@@ -142,13 +142,19 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 	match := versionMatch{history: h.sourceHistory(user.ID, h.userRules(user))}
 	work, cancel := context.WithTimeout(library.Background(ctx), 12*time.Second)
 	defer cancel()
+	// Copies and their positions are fixed for the whole page, including
+	// every progress update. Each update still gets its own title slice.
+	var groups []int
+	if items[0].Kind != library.KindEpisode {
+		groups = library.CatalogGroups(items)
+	}
 	titles := make([]CatalogTitle, len(items))
 	progress := func() error {
 		if q.Progress == nil {
 			return nil
 		}
 		page := out
-		page.Items = groupCatalog(items, slices.Clone(titles))
+		page.Items = groupCatalog(groups, slices.Clone(titles))
 		return q.Progress(page)
 	}
 	if q.Progress != nil {
@@ -205,7 +211,7 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 	if ctx.Err() != nil {
 		return out, ctx.Err()
 	}
-	out.Items = groupCatalog(items, titles)
+	out.Items = groupCatalog(groups, titles)
 	return out, nil
 }
 
@@ -350,11 +356,10 @@ func (h *Handler) catalogTitle(ctx context.Context, user accounts.User, item lib
 
 // Keep each playable ID, including its own season grid. Never pool
 // episode numbers or playback evidence from different catalog entries.
-func groupCatalog(items []library.Item, titles []CatalogTitle) []CatalogTitle {
-	if len(items) == 0 || items[0].Kind == library.KindEpisode {
+func groupCatalog(groups []int, titles []CatalogTitle) []CatalogTitle {
+	if len(groups) == 0 {
 		return titles
 	}
-	groups := library.CatalogGroups(items)
 	for i, first := range groups {
 		if first != i {
 			titles[first].Alternatives = append(titles[first].Alternatives, titles[i])

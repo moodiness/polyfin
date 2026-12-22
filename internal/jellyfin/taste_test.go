@@ -69,14 +69,17 @@ func TestTopPicksFollowTheUsersTaste(t *testing.T) {
 			t.Fatalf("played: %d", status)
 		}
 	}
+	popular := []string{"Top picks for you @Top: Comedy A, Horror A, Drama A, Thriller D, Comedy B, Thriller E, Horror B"}
+	if got := rowSummary(s.customRowsOf(t, token)); !slices.Equal(got, popular) {
+		t.Fatalf("before the profile is built: %q", got)
+	}
 	for _, name := range []string{"Horror A", "Horror B"} {
 		if status, _ := s.call(http.MethodPost, "/UserItems/"+ids[name]+"/Rating?likes=false", app("tv", token), nil); status != http.StatusOK {
 			t.Fatalf("disliked: %d", status)
 		}
 	}
-	popular := []string{"Top picks for you @Top: Comedy A, Horror A, Drama A, Thriller D, Comedy B, Thriller E, Horror B"}
-	if got := rowSummary(s.customRowsOf(t, token)); !slices.Equal(got, popular) {
-		t.Fatalf("before the profile is built: %q", got)
+	if got := rowSummary(s.customRowsOf(t, token)); !slices.Equal(got, []string{"Top picks for you @Top: Comedy A, Drama A, Thriller D, Comedy B, Thriller E"}) {
+		t.Fatalf("direct feedback before the profile is built: %q", got)
 	}
 	if _, err := tastes.Build(t.Context(), user); err != nil {
 		t.Fatal(err)
@@ -189,5 +192,39 @@ func TestTaglineNamesOnlyAGenreTheUserLikes(t *testing.T) {
 	}
 	if got := taglines("Comedy B"); len(got) != 0 {
 		t.Errorf("a comedy's taglines: %q", got)
+	}
+}
+
+func TestTopPicksUseLiveFeedbackOnlyFromTheViewer(t *testing.T) {
+	t.Parallel()
+	s, _, _, token, ids := tasteServer(t)
+	_ = s.user("another", nil)
+	other := s.signIn("another", "tv")
+	s.addRow(t, homerows.Row{Name: "Picks", Kind: homerows.KindPicks, Place: homerows.PlaceTop, Everyone: true})
+	initial := rowSummary(s.customRowsOf(t, other))
+	vote := func(method, path string) {
+		t.Helper()
+		if status, _ := s.call(method, path, app("tv", token), nil); status != http.StatusOK {
+			t.Fatalf("%s %s: %d", method, path, status)
+		}
+	}
+	like := "/UserItems/" + ids["Thriller B"] + "/Rating"
+	hide := "/UserItems/" + ids["Comedy A"] + "/Rating"
+	fav := "/UserFavoriteItems/" + ids["Drama A"]
+	vote(http.MethodPost, like+"?likes=true")
+	vote(http.MethodPost, hide+"?likes=false")
+	vote(http.MethodPost, fav)
+	got := rowSummary(s.customRowsOf(t, token))
+	if len(got) != 1 || !strings.Contains(got[0], ": Drama A, Thriller B, Horror A") || strings.Contains(got[0], "Comedy A") {
+		t.Fatalf("feedback: %v", got)
+	}
+	if otherRows := rowSummary(s.customRowsOf(t, other)); !slices.Equal(otherRows, initial) {
+		t.Fatalf("affected another profile: %v", otherRows)
+	}
+	for _, path := range []string{like, hide, fav} {
+		vote(http.MethodDelete, path)
+	}
+	if restored := rowSummary(s.customRowsOf(t, token)); !slices.Equal(restored, initial) {
+		t.Fatalf("feedback not undone: %v", restored)
 	}
 }

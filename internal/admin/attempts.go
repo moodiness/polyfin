@@ -80,7 +80,16 @@ func (s statisticsRoutes) attempts(w http.ResponseWriter, r *http.Request) {
 	}
 	attempts := s.h.Plays.Attempts(f.User)
 	items := make([]attemptJSON, 0, len(attempts))
-	if len(attempts) > 0 {
+	if s.scope(r) != nil {
+		// Members choose a request by its title, date and app. Keep source
+		// names, version links and server-wide sequence numbers private.
+		for i, a := range attempts {
+			d := attemptDetails(a, "")
+			d.UserID, d.TitleID, d.Source, d.Device = "", "", "", ""
+			d.ID = uint64(i + 1)
+			items = append(items, d)
+		}
+	} else if len(attempts) > 0 {
 		users, err := s.h.Accounts.Users(r.Context())
 		if err != nil {
 			s.h.internalError(w, r, err)

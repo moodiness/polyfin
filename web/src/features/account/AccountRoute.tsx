@@ -604,7 +604,10 @@ function AccountSection({
         {title}
       </h2>
       {help !== undefined && <p className="mt-1 max-w-measure text-small text-ink-2">{help}</p>}
-      <div className="mt-3">{children}</div>
+      {/* Keep controls scrolled into view clear of the sticky section links on phones. */}
+      <div className="mt-3 max-md:[&_:is(a,button,input,label,select,summary,textarea)]:scroll-mt-12">
+        {children}
+      </div>
     </section>
   )
 }

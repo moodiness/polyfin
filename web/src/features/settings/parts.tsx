@@ -9,8 +9,17 @@ const flash =
  * A titled group of settings in a section, like « Passer l'intro et le générique »: its rows,
  * `SettingRow`s of `@/ui` or `PlainRow`s, go 6 px apart.
  */
-export function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
+export function SettingsGroup({
+  title,
+  children,
+  show = true,
+}: {
+  title?: string
+  children: ReactNode
+  show?: boolean
+}) {
   const id = useId()
+  if (!show) return null
   return (
     <section
       aria-labelledby={title === undefined ? undefined : id}

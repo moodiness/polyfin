@@ -298,7 +298,7 @@ export default function ConversionSection(api: SectionFormApi) {
         </PlainRow>
       </SettingsGroup>
 
-      <SettingsGroup title={c.groups.video}>
+      <SettingsGroup show={api.expert} title={c.groups.video}>
         <SettingRow
           kind="choice"
           anchor="encoder-preset"
@@ -369,7 +369,7 @@ export default function ConversionSection(api: SectionFormApi) {
         />
       </SettingsGroup>
 
-      <SettingsGroup title={c.groups.hdr}>
+      <SettingsGroup show={api.expert} title={c.groups.hdr}>
         <SettingRow
           kind="switch"
           anchor="tone-mapping"
@@ -468,7 +468,7 @@ export default function ConversionSection(api: SectionFormApi) {
         )}
       </SettingsGroup>
 
-      <SettingsGroup title={c.groups.interlaced}>
+      <SettingsGroup show={api.expert} title={c.groups.interlaced}>
         <SettingRow
           kind="choice"
           anchor="deinterlace-method"
@@ -495,7 +495,7 @@ export default function ConversionSection(api: SectionFormApi) {
         />
       </SettingsGroup>
 
-      <SettingsGroup title={c.groups.audio}>
+      <SettingsGroup show={api.expert} title={c.groups.audio}>
         <SettingRow
           kind="choice"
           anchor="downmix-algorithm"
@@ -575,7 +575,7 @@ export default function ConversionSection(api: SectionFormApi) {
         />
       </SettingsGroup>
 
-      <SettingsGroup title={c.groups.performance}>
+      <SettingsGroup show={api.expert} title={c.groups.performance}>
         <SettingRow
           kind="number"
           anchor="encoding-threads"

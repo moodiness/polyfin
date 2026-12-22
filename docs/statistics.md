@@ -8,7 +8,13 @@ This page is for administrators, and for users curious about their own viewing a
 
 ## Playback diagnostics
 
-When a title fails to start, open **System › Statistics › Diagnostics** as an administrator. Choose the user and app, press **Refresh**, then open the request for the title at the time of the problem. **Failures** narrows the list to errors. A cancellation means the app closed the request. For a movie or episode, choose **Versions** to inspect the available streams as that user.
+Open **My account › Statistics › Diagnostics** to check your own playback requests. Choose an app, refresh the list and open the affected title. **Report a problem** previews the technical details you can share with your administrator.
+
+- **Copy the details** copies the preview. Nothing is sent automatically.
+- It includes the release number, playback method, outcome, attempts, source switch and measured times. A missing measurement appears as `null`.
+- It omits names, identifiers, dates, devices, titles, file locations, source labels, links and raw error messages.
+
+For all users, open **System › Statistics › Diagnostics** as an administrator. Choose the user and app, press **Refresh**, then open the request for the title at the time of the problem. **Failures** narrows the list to errors. A cancellation means the app closed the request. For a movie or episode, choose **Versions** to inspect the available streams as that user.
 
 The view follows Jellyfin `PlaybackInfo` requests for videos, songs and Live TV. Apps sometimes ask for a title in advance. A request can end at preparation, and a failed start can be visible here even if it never reached ten seconds of playback. These requests add nothing to watch time or listen counts.
 

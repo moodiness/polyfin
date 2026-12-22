@@ -115,7 +115,8 @@ A page of the admin app that runs into an error shows **This page could not be s
 
 - **Reload** loads the page again. **Back to the home page** opens **Home**.
 - **Polyfin was updated:** a tab left open over an update may ask for a file of the version before, which is gone. The admin app then loads the new version by itself, at most once a minute. When a file is still missing within that minute, the page says **Polyfin was updated** instead of the error, and **Reload** loads the new version.
-- **Details for a bug report** unfolds what a report needs: Polyfin's version, the page's address without its query, the browser, and the error with its stack. **Copy the details** copies them, to paste into the [bug report form](https://github.com/moodiness/polyfin/issues/new?template=bug_report.yml) with what you did just before. A browser that does not allow copying, as on a plain `http` address other than `localhost`, gets the details selected instead: copy them with ⌘C on a Mac, or Ctrl C.
+- **Report a problem** shows a preview with the release number and the kind of error. It leaves out the page address, browser identifier, message and stack trace. Nothing is sent automatically.
+- **Copy the details** copies the preview. Paste it into the [bug report form](https://github.com/moodiness/polyfin/issues/new?template=bug_report.yml) and describe the steps that led to the error. If your browser blocks clipboard access, the app selects the details for you to copy.
 - **Language:** when the admin app's language could not load, the message shows in English.
 
 **Compared with Jellyfin**
@@ -461,6 +462,8 @@ API details: [Server logs](jellyfin-api.md#server-logs-in-the-jellyfin-api).
 
 **Settings** has one page per section, listed on its left, with a search box over all of them (**Search a setting**).
 
+- **Expert mode** reveals advanced controls in **General**, **Playback**, **Version choice**, **Conversion (transcoding)**, **Content** and **Catalogs**. These sections start with common settings. The tab remembers your choice.
+- Search includes all settings. Opening a direct link displays the full section without changing your preference. Save or discard edits before leaving expert mode.
 - Each section page saves only its own changes.
 - Leaving a page with unsaved changes asks first.
 - **Settings › Diagnostics** ends with the `POLYFIN_*` variables in effect, read only. Secrets are hidden, and the database URL shows its host and database only.

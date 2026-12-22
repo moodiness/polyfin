@@ -1680,6 +1680,11 @@ const settings: typeof en = {
     codeKeys: 'Tab insère des espaces\u202f; appuyez sur Échap puis Tab pour quitter le champ.',
   },
   settingsPage: {
+    expert: 'Mode expert',
+    commonOptions:
+      'Les réglages courants sont affichés. La recherche inclut aussi les options avancées.',
+    allOptions: 'Tous les réglages de cette section sont affichés.',
+    finishEditing: 'Enregistrez ou annulez vos modifications avant de quitter le mode expert.',
     searchHint: 'Par nom ou par description.',
     noMatch: 'Aucun paramètre ne correspond à cette recherche.',
     sections: {

@@ -164,7 +164,7 @@ function PrerollsSection({ form, update, saved }: SectionFormApi) {
   )
 }
 
-function General({ form, update, error, range, limits, saved }: SectionFormApi) {
+function General({ expert, form, update, error, range, limits, saved }: SectionFormApi) {
   const { t, language } = useI18n()
   const s = t.settings
   // Polyfin Desktop starts Polyfin again itself: nothing to confirm.
@@ -217,19 +217,23 @@ function General({ form, update, error, range, limits, saved }: SectionFormApi) 
         onChange={(quickConnectEnabled) => update({ quickConnectEnabled })}
         saved={saved.quickConnectEnabled}
       />
-      <SettingRow
-        kind="switch"
-        anchor="legacy-authorization"
-        label={s.legacyAuthorization}
-        help={s.legacyAuthorizationHelp}
-        checked={form.legacyAuthorization}
-        onChange={(legacyAuthorization) => update({ legacyAuthorization })}
-        saved={saved.legacyAuthorization}
-      >
-        <Notice tone="warn">
-          <strong className="font-medium">{s.legacyWarningTitle}.</strong> {s.legacyWarning}
-        </Notice>
-      </SettingRow>
+      {expert && (
+        <>
+          <SettingRow
+            kind="switch"
+            anchor="legacy-authorization"
+            label={s.legacyAuthorization}
+            help={s.legacyAuthorizationHelp}
+            checked={form.legacyAuthorization}
+            onChange={(legacyAuthorization) => update({ legacyAuthorization })}
+            saved={saved.legacyAuthorization}
+          >
+            <Notice tone="warn">
+              <strong className="font-medium">{s.legacyWarningTitle}.</strong> {s.legacyWarning}
+            </Notice>
+          </SettingRow>
+        </>
+      )}
       <SettingRow
         kind="switch"
         anchor="silo-apps"
@@ -267,76 +271,80 @@ function General({ form, update, error, range, limits, saved }: SectionFormApi) 
         onChange={(localDiscovery) => update({ localDiscovery })}
         saved={saved.localDiscovery}
       />
-      <SettingRow
-        kind="text"
-        anchor="local-address"
-        label={s.localAddress}
-        help={s.localAddressHelp}
-        error={error('local-address')}
-        value={form.localAddress}
-        onChange={(localAddress) => update({ localAddress })}
-        placeholder="http://192.168.1.10:8096"
-        maxLength={limits('localAddress').max}
-        mono
-        saved={saved.localAddress}
-      />
-      <SettingRow
-        kind="switch"
-        anchor="metrics"
-        label={s.metrics}
-        help={s.metricsHelp}
-        checked={form.metrics}
-        onChange={(metrics) => update({ metrics })}
-        saved={saved.metrics}
-      />
-      {form.metrics && (
-        <PlainRow anchor="metrics-token">
-          <MetricsToken saved={form.metricsTokenSet} />
-        </PlainRow>
+      {expert && (
+        <>
+          <SettingRow
+            kind="text"
+            anchor="local-address"
+            label={s.localAddress}
+            help={s.localAddressHelp}
+            error={error('local-address')}
+            value={form.localAddress}
+            onChange={(localAddress) => update({ localAddress })}
+            placeholder="http://192.168.1.10:8096"
+            maxLength={limits('localAddress').max}
+            mono
+            saved={saved.localAddress}
+          />
+          <SettingRow
+            kind="switch"
+            anchor="metrics"
+            label={s.metrics}
+            help={s.metricsHelp}
+            checked={form.metrics}
+            onChange={(metrics) => update({ metrics })}
+            saved={saved.metrics}
+          />
+          {form.metrics && (
+            <PlainRow anchor="metrics-token">
+              <MetricsToken saved={form.metricsTokenSet} />
+            </PlainRow>
+          )}
+          {!desktop && (
+            <SettingRow
+              kind="switch"
+              anchor="restart-confirmed"
+              label={s.restartConfirmed}
+              help={s.restartConfirmedHelp}
+              checked={form.restartConfirmed}
+              onChange={(restartConfirmed) => update({ restartConfirmed })}
+              saved={saved.restartConfirmed}
+            />
+          )}
+          <SettingRow
+            kind="text"
+            anchor="update-tool-url"
+            label={s.updateToolUrl}
+            help={s.updateToolUrlHelp}
+            error={error('update-tool-url')}
+            value={form.updateToolUrl}
+            onChange={(updateToolUrl) => update({ updateToolUrl })}
+            placeholder="http://updater:8080/v1/update"
+            maxLength={limits('updateToolUrl').max}
+            mono
+            saved={saved.updateToolUrl}
+          />
+          <SettingRow
+            kind="secret"
+            anchor="update-tool-token"
+            label={s.updateToolToken}
+            help={s.updateToolTokenHelp}
+            saved={form.updateToolTokenSet}
+            value={form.updateToolToken}
+            onValue={(updateToolToken) => update({ updateToolToken })}
+            reveal={() => revealServerSecret('updateToolToken')}
+            error={error('update-tool-token')}
+          />
+          <WorkFolderRow
+            folder="cacheFolder"
+            form={form}
+            saved={saved}
+            update={update}
+            error={error}
+            limits={limits}
+          />
+        </>
       )}
-      {!desktop && (
-        <SettingRow
-          kind="switch"
-          anchor="restart-confirmed"
-          label={s.restartConfirmed}
-          help={s.restartConfirmedHelp}
-          checked={form.restartConfirmed}
-          onChange={(restartConfirmed) => update({ restartConfirmed })}
-          saved={saved.restartConfirmed}
-        />
-      )}
-      <SettingRow
-        kind="text"
-        anchor="update-tool-url"
-        label={s.updateToolUrl}
-        help={s.updateToolUrlHelp}
-        error={error('update-tool-url')}
-        value={form.updateToolUrl}
-        onChange={(updateToolUrl) => update({ updateToolUrl })}
-        placeholder="http://updater:8080/v1/update"
-        maxLength={limits('updateToolUrl').max}
-        mono
-        saved={saved.updateToolUrl}
-      />
-      <SettingRow
-        kind="secret"
-        anchor="update-tool-token"
-        label={s.updateToolToken}
-        help={s.updateToolTokenHelp}
-        saved={form.updateToolTokenSet}
-        value={form.updateToolToken}
-        onValue={(updateToolToken) => update({ updateToolToken })}
-        reveal={() => revealServerSecret('updateToolToken')}
-        error={error('update-tool-token')}
-      />
-      <WorkFolderRow
-        folder="cacheFolder"
-        form={form}
-        saved={saved}
-        update={update}
-        error={error}
-        limits={limits}
-      />
     </SettingsGroup>
   )
 }
@@ -375,7 +383,17 @@ function Moonfin({ form, update, saved, side }: SectionFormApi) {
   )
 }
 
-function Playback({ form, update, error, number, range, limits, saved, minMax }: SectionFormApi) {
+function Playback({
+  expert,
+  form,
+  update,
+  error,
+  number,
+  range,
+  limits,
+  saved,
+  minMax,
+}: SectionFormApi) {
   const { t } = useI18n()
   const s = t.settings
   return (
@@ -445,76 +463,84 @@ function Playback({ form, update, error, number, range, limits, saved, minMax }:
           onChange={(syncAddonSubtitles) => update({ syncAddonSubtitles })}
           saved={saved.syncAddonSubtitles}
         />
-        <SettingRow
-          kind="number"
-          anchor="analysis-timeout"
-          label={s.analysisTimeout}
-          help={s.analysisTimeoutHelp(range('analysisTimeout'))}
-          error={error('analysis-timeout')}
-          {...minMax('analysisTimeout')}
-          step={1}
-          {...number('analysis-timeout', form.analysisTimeout, (value) =>
-            update({ analysisTimeout: Math.trunc(value) }),
-          )}
-          saved={saved.analysisTimeout}
-        />
-        <SettingRow
-          kind="number"
-          anchor="version-attempts"
-          label={s.versionAttempts}
-          help={s.versionAttemptsHelp(range('versionAttempts'))}
-          error={error('version-attempts')}
-          {...minMax('versionAttempts')}
-          step={1}
-          {...number('version-attempts', form.versionAttempts, (value) =>
-            update({ versionAttempts: Math.trunc(value) }),
-          )}
-          saved={saved.versionAttempts}
-        />
-        <SettingRow
-          kind="switch"
-          anchor="remuxdb"
-          label={s.remuxDb}
-          help={s.remuxDbHelp}
-          checked={form.remuxDb}
-          onChange={(remuxDb) => update({ remuxDb })}
-          saved={saved.remuxDb}
-        />
-        <SettingRow
-          kind="text"
-          anchor="remuxdb-url"
-          label={s.remuxDbUrl}
-          help={s.remuxDbUrlHelp}
-          error={error('remuxdb-url')}
-          inputMode="url"
-          value={form.remuxDbUrl}
-          onChange={(remuxDbUrl) => update({ remuxDbUrl })}
-          disabled={!form.remuxDb}
-          maxLength={limits('remuxDbUrl').max}
-          mono
-          saved={saved.remuxDbUrl}
-        />
+        {expert && (
+          <>
+            <SettingRow
+              kind="number"
+              anchor="analysis-timeout"
+              label={s.analysisTimeout}
+              help={s.analysisTimeoutHelp(range('analysisTimeout'))}
+              error={error('analysis-timeout')}
+              {...minMax('analysisTimeout')}
+              step={1}
+              {...number('analysis-timeout', form.analysisTimeout, (value) =>
+                update({ analysisTimeout: Math.trunc(value) }),
+              )}
+              saved={saved.analysisTimeout}
+            />
+            <SettingRow
+              kind="number"
+              anchor="version-attempts"
+              label={s.versionAttempts}
+              help={s.versionAttemptsHelp(range('versionAttempts'))}
+              error={error('version-attempts')}
+              {...minMax('versionAttempts')}
+              step={1}
+              {...number('version-attempts', form.versionAttempts, (value) =>
+                update({ versionAttempts: Math.trunc(value) }),
+              )}
+              saved={saved.versionAttempts}
+            />
+            <SettingRow
+              kind="switch"
+              anchor="remuxdb"
+              label={s.remuxDb}
+              help={s.remuxDbHelp}
+              checked={form.remuxDb}
+              onChange={(remuxDb) => update({ remuxDb })}
+              saved={saved.remuxDb}
+            />
+            <SettingRow
+              kind="text"
+              anchor="remuxdb-url"
+              label={s.remuxDbUrl}
+              help={s.remuxDbUrlHelp}
+              error={error('remuxdb-url')}
+              inputMode="url"
+              value={form.remuxDbUrl}
+              onChange={(remuxDbUrl) => update({ remuxDbUrl })}
+              disabled={!form.remuxDb}
+              maxLength={limits('remuxDbUrl').max}
+              mono
+              saved={saved.remuxDbUrl}
+            />
+          </>
+        )}
       </SettingsGroup>
-      <SourceCache
-        form={form}
-        saved={saved}
-        minMax={minMax}
-        update={update}
-        error={error}
-        number={number}
-        range={range}
-        limits={limits}
-      />
-      <SpeechSubtitles
-        form={form}
-        saved={saved}
-        minMax={minMax}
-        update={update}
-        error={error}
-        number={number}
-        range={range}
-        limits={limits}
-      />
+      {expert && (
+        <>
+          <SourceCache
+            form={form}
+            saved={saved}
+            minMax={minMax}
+            update={update}
+            error={error}
+            number={number}
+            range={range}
+            limits={limits}
+          />
+          <SpeechSubtitles
+            form={form}
+            saved={saved}
+            minMax={minMax}
+            update={update}
+            error={error}
+            number={number}
+            range={range}
+            limits={limits}
+          />
+        </>
+      )}
       <SettingsGroup title={s.playbackHistoryGroup}>
         <SettingRow
           kind="switch"
@@ -571,7 +597,17 @@ function Playback({ form, update, error, number, range, limits, saved, minMax }:
  * Settings › Version choice: which of a title's versions comes first (the criteria and the orders
  * they follow) and which are hidden.
  */
-function Versions({ form, update, error, number, range, limits, saved, minMax }: SectionFormApi) {
+function Versions({
+  expert,
+  form,
+  update,
+  error,
+  number,
+  range,
+  limits,
+  saved,
+  minMax,
+}: SectionFormApi) {
   const { t } = useI18n()
   const s = t.settings
   const firstVersionWait = number('first-version-wait-seconds', form.firstVersionWait, (value) =>
@@ -602,7 +638,7 @@ function Versions({ form, update, error, number, range, limits, saved, minMax }:
           saved={saved.versionMbPerMinute}
         />
       </SettingsGroup>
-      <SettingsGroup title={s.versionCodecOrder.label}>
+      <SettingsGroup show={expert} title={s.versionCodecOrder.label}>
         <ListRows anchor="version-codec-order" help={s.versionCodecOrder.help}>
           <CodecOrder
             order={form.versionCodecOrder}
@@ -611,7 +647,7 @@ function Versions({ form, update, error, number, range, limits, saved, minMax }:
           />
         </ListRows>
       </SettingsGroup>
-      <SettingsGroup title={s.versionSourceOrder.label}>
+      <SettingsGroup show={expert} title={s.versionSourceOrder.label}>
         <ListRows anchor="version-source-order" help={s.versionSourceOrder.help}>
           <SourceOrder
             order={form.versionSourceOrder}
@@ -621,7 +657,7 @@ function Versions({ form, update, error, number, range, limits, saved, minMax }:
           />
         </ListRows>
       </SettingsGroup>
-      <SettingsGroup title={s.versionEditionOrder.label}>
+      <SettingsGroup show={expert} title={s.versionEditionOrder.label}>
         <ListRows anchor="version-edition-order" help={s.versionEditionOrder.help}>
           <EditionOrder
             order={form.versionEditionOrder}
@@ -681,7 +717,7 @@ function Versions({ form, update, error, number, range, limits, saved, minMax }:
           error={error('hidden-releases')}
         />
       </SettingsGroup>
-      <SettingsGroup title={s.versionLabelRules.label}>
+      <SettingsGroup show={expert} title={s.versionLabelRules.label}>
         <ListRows
           anchor="version-label-rules"
           help={s.versionLabelRules.help(String(limits('versionLabelRules').max ?? 0))}
@@ -694,7 +730,7 @@ function Versions({ form, update, error, number, range, limits, saved, minMax }:
           />
         </ListRows>
       </SettingsGroup>
-      <SettingsGroup title={s.firstVersionGroup}>
+      <SettingsGroup show={expert} title={s.firstVersionGroup}>
         <SettingRow
           kind="switch"
           anchor="first-version-wait"
@@ -791,7 +827,17 @@ function trackLanguageOptions(languages: TrackLanguage[], none: string) {
   ]
 }
 
-function Content({ form, update, error, number, range, limits, saved, minMax }: SectionFormApi) {
+function Content({
+  expert,
+  form,
+  update,
+  error,
+  number,
+  range,
+  limits,
+  saved,
+  minMax,
+}: SectionFormApi) {
   const { t } = useI18n()
   const s = t.settings
   const groups = t.settingsPage.groups
@@ -928,7 +974,7 @@ function Content({ form, update, error, number, range, limits, saved, minMax }: 
           saved={saved.tmdbCastLimit}
         />
       </SettingsGroup>
-      <SettingsGroup title={groups.releases}>
+      <SettingsGroup show={expert} title={groups.releases}>
         <SettingRow
           kind="switch"
           anchor="wait-digital-release"
@@ -940,7 +986,7 @@ function Content({ form, update, error, number, range, limits, saved, minMax }: 
           saved={saved.waitDigitalRelease}
         />
       </SettingsGroup>
-      <SettingsGroup title={groups.ratings}>
+      <SettingsGroup show={expert} title={groups.ratings}>
         <SettingRow
           kind="secret"
           anchor="mdblist-ratings-key"
@@ -1050,7 +1096,7 @@ function Content({ form, update, error, number, range, limits, saved, minMax }: 
           saved={saved.posterTemplate}
         />
       </SettingsGroup>
-      <SettingsGroup title={groups.music}>
+      <SettingsGroup show={expert} title={groups.music}>
         <SettingRow
           kind="switch"
           anchor="lyrics"
@@ -1085,7 +1131,7 @@ function Content({ form, update, error, number, range, limits, saved, minMax }: 
           saved={saved.measureLoudness}
         />
       </SettingsGroup>
-      <SettingsGroup title={groups.thresholds}>
+      <SettingsGroup show={expert} title={groups.thresholds}>
         <div className="grid gap-x-8 sm:grid-cols-2">
           <SettingRow
             kind="number"
@@ -1122,7 +1168,7 @@ function Content({ form, update, error, number, range, limits, saved, minMax }: 
   )
 }
 
-function Catalogs({ form, update, error, number, range, saved, minMax }: SectionFormApi) {
+function Catalogs({ expert, form, update, error, number, range, saved, minMax }: SectionFormApi) {
   const { t } = useI18n()
   const s = t.settings
   const host = computer(useServerSystem())
@@ -1141,32 +1187,36 @@ function Catalogs({ form, update, error, number, range, saved, minMax }: Section
         )}
         saved={saved.catalogLimit}
       />
-      <SettingRow
-        kind="number"
-        anchor="channel-limit"
-        label={s.channelLimit}
-        help={s.channelLimitHelp(range('channelLimit'))}
-        error={error('channel-limit')}
-        {...minMax('channelLimit')}
-        step={1}
-        {...number('channel-limit', form.channelLimit, (value) =>
-          update({ channelLimit: Math.trunc(value) }),
-        )}
-        saved={saved.channelLimit}
-      />
-      <SettingRow
-        kind="number"
-        anchor="version-list-minutes"
-        label={s.versionListMinutes}
-        help={s.versionListMinutesHelp(range('versionListMinutes'))}
-        error={error('version-list-minutes')}
-        {...minMax('versionListMinutes')}
-        step={1}
-        {...number('version-list-minutes', form.versionListMinutes, (value) =>
-          update({ versionListMinutes: Math.trunc(value) }),
-        )}
-        saved={saved.versionListMinutes}
-      />
+      {expert && (
+        <>
+          <SettingRow
+            kind="number"
+            anchor="channel-limit"
+            label={s.channelLimit}
+            help={s.channelLimitHelp(range('channelLimit'))}
+            error={error('channel-limit')}
+            {...minMax('channelLimit')}
+            step={1}
+            {...number('channel-limit', form.channelLimit, (value) =>
+              update({ channelLimit: Math.trunc(value) }),
+            )}
+            saved={saved.channelLimit}
+          />
+          <SettingRow
+            kind="number"
+            anchor="version-list-minutes"
+            label={s.versionListMinutes}
+            help={s.versionListMinutesHelp(range('versionListMinutes'))}
+            error={error('version-list-minutes')}
+            {...minMax('versionListMinutes')}
+            step={1}
+            {...number('version-list-minutes', form.versionListMinutes, (value) =>
+              update({ versionListMinutes: Math.trunc(value) }),
+            )}
+            saved={saved.versionListMinutes}
+          />
+        </>
+      )}
       <SettingRow
         kind="number"
         anchor="catalog-refresh-minutes"

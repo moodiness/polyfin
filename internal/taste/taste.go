@@ -132,6 +132,9 @@ type Affinity struct {
 	// those that weighed for it.
 	Against int `json:"against,omitempty"`
 	For     int `json:"for,omitempty"`
+	// For genres only. Each title contributes at most once, even a
+	// series with many plays. Neither timestamps nor IDs are kept.
+	Periods [4]uint16 `json:"periods,omitzero"`
 }
 
 // vetoes reports whether a genre's affinity vetoes its titles.
@@ -156,6 +159,8 @@ type Profile struct {
 	Titles   int     `json:"titles"`
 	// Built is when the profile was built, zero if never.
 	Built time.Time `json:"built"`
+	// One-based only on a copy used for the home row.
+	homePeriod int
 }
 
 // Evidence is what a user did with a title.
@@ -174,6 +179,9 @@ func Build(evidence []Evidence, now time.Time) Profile {
 			continue
 		}
 		p.Titles++
+		played := e.Activity.Finished > 0 && !e.Activity.Hidden && !e.Activity.At.IsZero() &&
+			!e.Activity.At.After(now) && now.Sub(e.Activity.At) <= 90*24*time.Hour &&
+			(e.Activity.Rating == nil || *e.Activity.Rating >= 5)
 		if w > 0 {
 			p.Positive += w
 			p.Liked++
@@ -200,6 +208,9 @@ func Build(evidence []Evidence, now time.Time) Profile {
 					a.Against++
 				} else {
 					a.For++
+					if facet == FacetGenre && played {
+						a.Periods[daypart(e.Activity.At)]++
+					}
 				}
 				values[k] = a
 			}
@@ -293,10 +304,44 @@ func (p Profile) Leanings(facet Facet, n int) (liked, disliked []Leaning) {
 	return liked, disliked
 }
 
+// Match the server clock used for scheduled home rows. The night
+// runs across midnight, then morning, afternoon and evening start
+// at 05:00, 11:00 and 17:00.
+func daypart(at time.Time) int {
+	return (at.In(time.Local).Hour() + 1) % 24 / 6
+}
+
+// ForHome gives repeated viewing habits a small, bounded influence on
+// Top picks only. Keep the saved profile and other recommendations intact.
+func (p Profile) ForHome(at time.Time) Profile {
+	if p.Confident() {
+		p.homePeriod = daypart(at) + 1
+	}
+	return p
+}
+
+func (p Profile) timely(a Affinity) bool {
+	return p.homePeriod != 0 && a.Weight > 0 && a.Periods[p.homePeriod-1] >= 2
+}
+
+// HomeGenres lists the genres with a bonus on this user's home row.
+// Only names are sent to the account page.
+func (p Profile) HomeGenres(at time.Time) []string {
+	p = p.ForHome(at)
+	var genres []string
+	for _, a := range p.Affinities[FacetGenre] {
+		if p.timely(a) {
+			genres = append(genres, a.Name)
+		}
+	}
+	slices.Sort(genres)
+	return genres
+}
+
 // Score tells how much the user should like t: the more positive, the
 // more; 0 for a title nothing is known of.
 func (p Profile) Score(t Title) float64 {
-	score := 0.0
+	score, bonus := 0.0, 0.0
 	for _, facet := range Facets {
 		values := p.Affinities[facet]
 		if len(values) == 0 {
@@ -306,11 +351,15 @@ func (p Profile) Score(t Title) float64 {
 		for _, value := range t.values(facet) {
 			if k := key(value); k != "" && !seen[k] {
 				seen[k] = true
-				score += facetWeights[facet] * squash(values[k].Weight)
+				a := values[k]
+				score += facetWeights[facet] * squash(a.Weight)
+				if facet == FacetGenre && p.timely(a) {
+					bonus = 0.25
+				}
 			}
 		}
 	}
-	return score
+	return score + bonus
 }
 
 // Vetoed reports whether t is of a genre the user dislikes.

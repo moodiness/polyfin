@@ -515,6 +515,7 @@ func New(options Options) http.Handler {
 	mux.Handle("PUT /admin/api/account/interface-size", h.signedIn(h.setOwnInterfaceSize))
 	ownPlays := statisticsRoutes{h: h, scope: ownPlaybacks}
 	mux.Handle("GET /admin/api/account/statistics", h.signedIn(ownPlays.statistics))
+	mux.Handle("GET /admin/api/account/statistics/attempts", h.signedIn(ownPlays.attempts))
 	mux.Handle("GET /admin/api/account/history", h.signedIn(ownPlays.history))
 	mux.Handle("GET /admin/api/account/history/export", h.signedIn(ownPlays.export))
 	mux.Handle("GET /admin/api/account/statistics/music", h.signedIn(ownPlays.musicStatistics))

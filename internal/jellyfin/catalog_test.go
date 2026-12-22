@@ -221,7 +221,8 @@ func TestCatalogPageFollowsDisplayedOrderAndKeepsCopies(t *testing.T) {
 	a := library.Item{ID: accounts.ID{1}, Kind: library.KindMovie, ProviderIDs: map[string]string{"Imdb": "tt12"}}
 	b := a
 	b.ID = accounts.ID{2}
-	titles := groupCatalog([]library.Item{a, b}, []CatalogTitle{{ID: a.ID.String(), State: "missing"}, {ID: b.ID.String(), State: "available"}})
+	groups := library.CatalogGroups([]library.Item{a, b})
+	titles := groupCatalog(groups, []CatalogTitle{{ID: a.ID.String(), State: "missing"}, {ID: b.ID.String(), State: "available"}})
 	if len(titles) != 1 || len(titles[0].Alternatives) != 1 || titles[0].Alternatives[0].ID != b.ID.String() || titles[0].State != "missing" {
 		t.Fatalf("lost an alternative: %+v", titles)
 	}

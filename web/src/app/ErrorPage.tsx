@@ -1,15 +1,11 @@
-import {
-  ArrowClockwiseIcon,
-  CaretRightIcon,
-  CheckIcon,
-  CopyIcon,
-  HouseIcon,
-} from '@phosphor-icons/react'
-import { use, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowClockwiseIcon, HouseIcon } from '@phosphor-icons/react'
+import { use, useLayoutEffect, type ReactNode } from 'react'
 import { isRouteErrorResponse, useRouteError } from 'react-router'
 import { queryClient, queryKeys, type Status } from '@/api'
 import { useShownLanguage, type UpFrontMessages } from '@/i18n'
 import { Button, ButtonLink, cx, ExternalButtonLink, rem } from '@/ui'
+import { ProblemReport } from './ProblemReport'
+import { pageReport } from './report'
 import { SubAreaContext } from './PageLayout'
 import { pageFrame } from './shellParts'
 
@@ -19,7 +15,7 @@ type Words = UpFrontMessages['appError']
  * The words when no language is shown, as when the language's own file could not load: English,
  * as in `en/common.ts`.
  */
-const fallback: { words: Words; colon: string } = {
+const fallback: { words: Words } = {
   words: {
     title: 'This page could not be shown',
     description: 'Polyfin ran into an error while showing it. Reload to try again.',
@@ -28,7 +24,8 @@ const fallback: { words: Words; colon: string } = {
       'This tab still runs the version from before the update. Reload to use the new one.',
     reload: 'Reload',
     home: 'Back to the home page',
-    details: 'Details for a bug report',
+    details: 'Report a problem',
+    privacy: 'Review these technical details before copying them. Nothing is sent automatically.',
     copy: 'Copy the details',
     copied: 'Details copied.',
     copyFailed: 'The details could not be copied. Select them and copy them by hand.',
@@ -36,7 +33,6 @@ const fallback: { words: Words; colon: string } = {
     address: 'Address',
     browser: 'Browser',
   },
-  colon: ':',
 }
 
 /**
@@ -46,90 +42,6 @@ const fallback: { words: Words; colon: string } = {
  */
 const missingFile =
   /dynamically imported module|Importing a module script failed|Unable to preload CSS/i
-
-/** The error as a bug report wants it: its name and message, then its stack. */
-function describe(error: unknown): string {
-  if (isRouteErrorResponse(error)) return `${error.status} ${error.statusText}`.trim()
-  if (!(error instanceof Error)) return String(error)
-  const head = `${error.name}: ${error.message}`
-  const stack = error.stack ?? ''
-  // Chrome's stack starts with the name and message; Firefox's and Safari's hold the frames only.
-  if (stack.startsWith(head)) return stack
-  return stack === '' ? head : `${head}\n${stack}`
-}
-
-/**
- * What a bug report needs: Polyfin's version, from the status the shell reads (absent when it
- * never answered), the page's address, the browser, and the error. The address leaves out its
- * query, which may hold a code a sign-in sent back.
- */
-function report(error: unknown, words: Words, colon: string): string {
-  const version = queryClient.getQueryData<Status>(queryKeys.status)?.version
-  return [
-    ...(version ? [`${words.version}${colon} ${version}`] : []),
-    `${words.address}${colon} ${window.location.pathname}`,
-    `${words.browser}${colon} ${navigator.userAgent}`,
-    '',
-    describe(error),
-  ].join('\n')
-}
-
-/**
- * The details, folded under a quiet button: the report, and a button that copies it. Where the
- * browser refuses the clipboard (plain http on a local network), the report is selected instead.
- */
-function Details({ error, words, colon }: { error: unknown; words: Words; colon: string }) {
-  const [open, setOpen] = useState(false)
-  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const text = useRef<HTMLPreElement>(null)
-  const id = useId()
-  const content = report(error, words, colon)
-
-  async function copyReport() {
-    try {
-      await navigator.clipboard.writeText(content)
-      setCopy('copied')
-    } catch {
-      setCopy('failed')
-      if (text.current) window.getSelection()?.selectAllChildren(text.current)
-    }
-  }
-
-  return (
-    <div className="mt-6">
-      <Button
-        variant="ghost"
-        icon={CaretRightIcon}
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-        className="-ml-3.5 [&>svg]:transition-transform [&>svg]:duration-200 [&>svg]:ease-nuit aria-expanded:[&>svg]:rotate-90"
-      >
-        {words.details}
-      </Button>
-      <div id={id} hidden={!open} className="mt-3 max-w-[60rem] rounded-panel bg-s1 p-5 max-sm:p-4">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button
-            size="sm"
-            icon={copy === 'copied' ? CheckIcon : CopyIcon}
-            onClick={() => void copyReport()}
-          >
-            {words.copy}
-          </Button>
-          <p role="status" className="text-small text-ink-2">
-            {copy === 'copied' ? words.copied : copy === 'failed' ? words.copyFailed : ''}
-          </p>
-        </div>
-        <pre
-          ref={text}
-          className="mt-4 font-mono text-micro leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-ink-2"
-        >
-          {content}
-        </pre>
-      </div>
-    </div>
-  )
-}
 
 /**
  * What happened in one sentence, Reload, the way home, and the details folded. A file of the app
@@ -144,7 +56,7 @@ function ErrorView({ error, home }: { error: unknown; home: (words: Words) => Re
   const claim = subArea?.claim
   useLayoutEffect(() => claim?.(), [claim])
   const words = shown?.t.appError ?? fallback.words
-  const colon = shown?.t.common.colon ?? fallback.colon
+  const version = queryClient.getQueryData<Status>(queryKeys.status)?.version
   const isUpdate = error instanceof Error && missingFile.test(error.message)
   return (
     <div
@@ -170,7 +82,17 @@ function ErrorView({ error, home }: { error: unknown; home: (words: Words) => Re
         </Button>
         {home(words)}
       </div>
-      <Details error={error} words={words} colon={colon} />
+      <div className="mt-6">
+        <ProblemReport
+          words={words}
+          content={pageReport(
+            version,
+            error,
+            isUpdate,
+            isRouteErrorResponse(error) ? error.status : undefined,
+          )}
+        />
+      </div>
     </div>
   )
 }

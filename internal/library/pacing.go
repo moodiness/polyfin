@@ -123,6 +123,9 @@ const (
 // server whose background requests pause after a refusal: it is not sent.
 var errLookupPaused = errors.New("the addon's server asked to wait: the request is sent later")
 
+// No request was sent. In particular this is not a timeout of the addon.
+var errTurnTooLate = errors.New("the next addon request would start past its deadline")
+
 // pacing holds each server's pace.
 type pacing struct {
 	now func() time.Time
@@ -231,6 +234,7 @@ func (k *kindPace) trim(now time.Time, window time.Duration) {
 // later request waits behind every other, and one not later goes before
 // the later ones waiting.
 func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later bool) (release func(), err error) {
+	deadline, bounded := ctx.Deadline()
 	turn := &paceTurn{later: later}
 	p.mu.Lock()
 	h := p.host(host)
@@ -240,19 +244,36 @@ func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later boo
 		at = i
 	}
 	k.queue = slices.Insert(k.queue, at, turn)
+	rate := p.rates[kind]
 	for {
 		now := p.now()
-		k.trim(now, p.rates[kind].window)
+		k.trim(now, rate.window)
+		// A refusal can arrive while we wait behind another request.
+		// Check even the tail of the queue. Unlike a refusal, a pause
+		// for slow answers may end early when a request succeeds.
+		next := h.until
+		if i := len(k.sent) - rate.most; i >= 0 {
+			// Foreground requests can take the count above the limit.
+			if slot := k.sent[i].Add(rate.window); slot.After(next) {
+				next = slot
+			}
+		}
+		if bounded && next.After(now) && next.Sub(now) >= time.Until(deadline) {
+			k.queue = slices.DeleteFunc(k.queue, func(t *paceTurn) bool { return t == turn })
+			h.change()
+			p.mu.Unlock()
+			return nil, errTurnTooLate
+		}
 		var left time.Duration
 		ready := false
 		switch {
 		case k.queue[0] != turn:
 			// The head goes first, and wakes the next once gone.
-		case now.Before(h.pausedUntil()):
-			left = h.pausedUntil().Sub(now)
+		case now.Before(next):
+			left = next.Sub(now)
+		case now.Before(h.slowUntil):
+			left = h.slowUntil.Sub(now)
 		case k.running >= paceAtOnce:
-		case len(k.sent) >= p.rates[kind].most:
-			left = k.sent[0].Add(p.rates[kind].window).Sub(now)
 		default:
 			ready = true
 		}
@@ -305,9 +326,13 @@ func (p *pacing) sent(host string, kind paceKind) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
-	k := &p.host(host).kinds[kind]
+	h := p.host(host)
+	k := &h.kinds[kind]
 	k.trim(now, p.rates[kind].window)
 	k.sent = append(k.sent, now)
+	if len(k.queue) > 0 && len(k.sent) >= p.rates[kind].most {
+		h.change()
+	}
 }
 
 // refused pauses host's background requests for wait, unless a longer
@@ -320,6 +345,7 @@ func (p *pacing) refused(host string, wait time.Duration) (started bool) {
 	running := now.Before(h.until)
 	if until := now.Add(min(wait, paceWaitMost)); until.After(h.until) {
 		h.until = until
+		h.change()
 	}
 	return !running
 }
