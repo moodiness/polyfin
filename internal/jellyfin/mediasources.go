@@ -163,13 +163,13 @@ func (h *Handler) cachedPlayable(ctx context.Context, user accounts.User, item l
 // group, versions naming another title, or versions known not to be ready
 // on their debrid service, those they hide, ordering the others (see
 // ordered), for the app asking (see appOrder). The version an
-// administrator pinned for the title comes first (see pinnedFirst).
+// administrator pinned wins over the viewer's preference (see preferredFirst).
 func (h *Handler) offered(ctx context.Context, user accounts.User, item library.Item, versions []library.Version) []library.Version {
 	versions = slices.DeleteFunc(versions, func(v library.Version) bool { return h.Playback.Failed(v.ID) && !h.didNotStart(v) })
 	if h.reordered(ctx, user) || slices.ContainsFunc(versions, elsewhere) || slices.ContainsFunc(versions, uncached) {
 		versions = h.ordered(ctx, user, item, versions)
 	}
-	return h.pinnedFirst(ctx, versions)
+	return h.preferredFirst(ctx, user, versions)
 }
 
 // offer has p offer its title's versions, of versions, to user (see
@@ -181,23 +181,31 @@ func (h *Handler) offer(ctx context.Context, user accounts.User, p *playable, ve
 	h.prefetchSyncs(ctx, p.versions)
 }
 
-// pinnedFirst moves the version an administrator pinned for the title
-// first among its versions, the others keeping their order. A pin moves
-// only a version offered: it brings back none that failed lately, that a
-// rule hides or that the user's quality group leaves out, and a pinned
-// file no addon lists any more leaves the order as it is.
-func (h *Handler) pinnedFirst(ctx context.Context, versions []library.Version) []library.Version {
+// preferredFirst moves one offered version to the front, preserving the
+// order of all others. A server pin wins over a personal choice. Neither
+// can bring back a hidden, failed or unavailable version.
+func (h *Handler) preferredFirst(ctx context.Context, user accounts.User, versions []library.Version) []library.Version {
 	if len(versions) < 2 {
 		return versions
 	}
-	pin, ok := h.Library.PinnedVersion(ctx, versions[0].Item)
-	if !ok {
-		return versions
+	item := versions[0].Item
+	i := -1
+	if pin, ok := h.Library.PinnedVersion(ctx, item); ok {
+		i = slices.IndexFunc(versions, pin.Pins)
 	}
-	if i := slices.IndexFunc(versions, pin.Pins); i > 0 {
-		pinned := versions[i]
+	if i < 0 {
+		if choices, err := h.versionChoices(ctx, user.ID); err == nil {
+			if id, ok := choices[item]; ok {
+				i = slices.IndexFunc(versions, func(v library.Version) bool {
+					return v.ID == id && (!user.LocalFirst || !versions[0].LocalFolder || v.LocalFolder)
+				})
+			}
+		}
+	}
+	if i > 0 {
+		first := versions[i]
 		copy(versions[1:i+1], versions[:i])
-		versions[0] = pinned
+		versions[0] = first
 	}
 	return versions
 }

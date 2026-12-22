@@ -226,6 +226,11 @@ Administrators manage users in the admin app, under `/admin/api/users` and `/adm
 - `GET /admin/api/account/track-choices` answers `{"titles": n}`, the number of series and movies with a choice of the user signed in to the admin app.
 - `DELETE /admin/api/account/track-choices` forgets them, answering 204.
 
+The [version preference](versions.md#remember-my-last-version) also belongs to the account signed in to the admin app.
+
+- `GET /admin/api/account/version-choice` returns `{"enabled":false}` by default.
+- `PUT /admin/api/account/version-choice` accepts a JSON boolean in `enabled` and returns the saved setting. Setting it to `false` clears the account's version choices. A missing or null value returns 400.
+
 ### Web player theme per user for apps
 
 - A user's JSON in the admin API has `webTheme`, `lumaaglaass`, `none` or `custom`, empty for the server's, and `webThemeLocked`, `true` while **Let them change it** is off; `PATCH /admin/api/users/{id}` sets them. A theme not offered is `400 invalid_web_theme`.

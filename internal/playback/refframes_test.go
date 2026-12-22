@@ -20,12 +20,12 @@ func TestRemoteVideoRefFramesReachTheDecisionOnly(t *testing.T) {
 			Conditions:      []ProfileCondition{{Condition: "LessThanEqual", Property: "RefFrames", Value: "4", IsRequired: true}},
 			ApplyConditions: []ProfileCondition{{Condition: "GreaterThanEqual", Property: "Width", Value: "1900", IsRequired: true}}}},
 	}
-	for refs, reasons := range map[string][]string{"4": nil, "5": {"RefFramesNotSupported"}} {
+	for refs, reasons := range map[string][]string{"0": {"UnknownVideoStreamInfo"}, "4": nil, "5": {"RefFramesNotSupported"}} {
 		streams := MediaStreams(remoteProbe(t,
 			`{"index":0,"codec_type":"video","codec_name":"h264","profile":"High","width":1920,"height":1080,"refs":`+refs+`}`,
 			`{"index":1,"codec_type":"audio","codec_name":"aac","channels":2,"disposition":{"default":1}}`), nil, "en")
 		video := streams[0]
-		if video.RefFrames != nil || video.KnownRefFrames == nil {
+		if video.RefFrames != nil || (video.KnownRefFrames == nil) != (refs == "0") {
 			t.Fatalf("%s reference frames: RefFrames %v, KnownRefFrames %v", refs, video.RefFrames, video.KnownRefFrames)
 		}
 		sent, err := json.Marshal(video)
@@ -33,6 +33,11 @@ func TestRemoteVideoRefFramesReachTheDecisionOnly(t *testing.T) {
 			t.Errorf("%s reference frames sent: %s %v", refs, sent, err)
 		}
 		got := Decide(profile, MediaSource{Container: "mkv", Bitrate: 8_000_000, Streams: streams}, Options{EnableDirectPlay: true, EnableDirectStream: true})
+		directOnly := *profile
+		directOnly.TranscodingProfiles = nil
+		if d := Decide(&directOnly, MediaSource{Container: "mkv", Streams: streams}, Options{EnableDirectPlay: true}); d.NeedsReferenceCount != (refs == "0") {
+			t.Errorf("direct only with %s references: lookup %t", refs, d.NeedsReferenceCount)
+		}
 		if got.DirectPlay != (reasons == nil) || !slices.Equal(got.Reasons, reasons) {
 			t.Errorf("%s reference frames: DirectPlay %v, Reasons %v; want reasons %v", refs, got.DirectPlay, got.Reasons, reasons)
 		}

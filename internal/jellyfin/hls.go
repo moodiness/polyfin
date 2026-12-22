@@ -312,7 +312,7 @@ func (h *Handler) remuxFor(w http.ResponseWriter, r *http.Request, user accounts
 			if h.reordered(ctx, user) || slices.ContainsFunc(versions, uncached) {
 				versions = h.ordered(ctx, user, item, versions)
 			}
-			return h.pinnedFirst(ctx, versions)
+			return h.preferredFirst(ctx, user, versions)
 		}
 		remux.Alternates = func(ctx context.Context) []library.Version { return alternates(ctx, false) }
 		if item.Kind == library.KindMovie || item.Kind == library.KindEpisode {

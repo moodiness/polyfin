@@ -141,6 +141,9 @@ func (s *Store) Reset(ctx context.Context, user accounts.ID) error {
 		if _, err := tx.Exec(ctx, forgetTrackChoices, user); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, forgetVersions, user); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, "DELETE FROM user_configurations WHERE user_id = $1", user)
 		return err
 	})

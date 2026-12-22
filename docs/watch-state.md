@@ -45,8 +45,9 @@ Other apps see the change at their next refresh.
 
 **Continue Watching** lists movies, episodes and videos stopped part way, last played first.
 
-- The stop must fall between **Resume point kept after (%)** and **Marked played after (%)**: 5% and 90% by default (see [Played and resume thresholds](#played-and-resume-thresholds)).
-- So a 45-minute episode stopped in its first 2 minutes 15 seconds does not show.
+- By default a new resume point starts at 5% and the title counts as played at 90% (see [Played and resume thresholds](#played-and-resume-thresholds)).
+- On a 45-minute episode, the first 2 minutes 15 seconds do not create a resume point. If you already stopped at 20 minutes, reopening the episode and pausing or stopping at 42 seconds keeps the 20-minute point. Watching to 5 minutes replaces it with 5 minutes.
+- To clear the saved point immediately, use **Remove from Continue Watching**. The rule also protects a movie or episode when a player reports zero while changing versions.
 - The resume point is the movie's or episode's, whatever version plays, a torrent's or another.
 
 **Next Up** lists one episode per series watched, or two for a series being rewatched.
@@ -134,12 +135,12 @@ Polyfin keeps, for each user and each series they watched or marked favorite, th
 
 ### Track choices
 
-**My account › Track choices** shows how many series and movies have remembered audio and subtitle tracks. Next plays use them by default in every app (see [Remembered track choices](audio-and-subtitle-tracks.md#remembered-track-choices)).
+**My account › Tracks and versions** shows how many series and movies have remembered audio and subtitle tracks. Next plays use them by default in every app (see [Remembered track choices](audio-and-subtitle-tracks.md#remembered-track-choices)).
 
 - **Forget my track choices** forgets them all, after asking. Titles then play the tracks the user's language preferences choose.
 - **Reset my preferences** forgets them too (see [Your own preferences](users.md#your-own-preferences)).
 
-API details: [Track choices](jellyfin-api.md#track-choices-for-apps).
+The same section lets you [remember the version you last chose](versions.md#remember-my-last-version) for a movie or episode. Apps can also [read or change these choices](jellyfin-api.md#track-choices-for-apps).
 
 ### Played and resume thresholds
 
@@ -148,7 +149,7 @@ Two settings decide when a title counts as played and when a resume point is kep
 | Setting | Where | Default | What it does |
 |---|---|---|---|
 | **Marked played after (%)** | **Settings › Content** | 90 (from 50 to 100) | A position past this marks the title played. |
-| **Resume point kept after (%)** | **Settings › Content** | 5 (from 0 to 50) | A position before this keeps no resume point. |
+| **Resume point kept after (%)** | **Settings › Content** | 5 (from 0 to 50) | A position before this creates no resume point. Movies and episodes keep an existing one. |
 
 - The resume threshold must be below the played one, or Polyfin refuses it.
 - A title under 5 minutes is marked played once past the resume threshold, as in Jellyfin.

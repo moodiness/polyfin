@@ -440,17 +440,20 @@ func collectionType(catalogType string) string {
 
 var (
 	yearPattern    = regexp.MustCompile(`\d{4}`)
-	runtimePattern = regexp.MustCompile(`(?i)(\d+)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)?`)
+	runtimePattern = regexp.MustCompile(`(?i)(\d+)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s(?:ec(?:ond)?s?)?\b)?`)
 )
 
-// parseRuntime reads durations such as "142 min", "1h 42min", "55min" or "102".
+// parseRuntime reads durations such as "142 min", "1h 42min", "6m 22s" or "102".
 func parseRuntime(text string) time.Duration {
 	var total time.Duration
 	for _, match := range runtimePattern.FindAllStringSubmatch(text, -1) {
 		value, _ := strconv.Atoi(match[1])
-		if unit := strings.ToLower(match[2]); strings.HasPrefix(unit, "h") {
+		switch unit := strings.ToLower(match[2]); {
+		case strings.HasPrefix(unit, "h"):
 			total += time.Duration(value) * time.Hour
-		} else {
+		case strings.HasPrefix(unit, "s"):
+			total += time.Duration(value) * time.Second
+		default:
 			total += time.Duration(value) * time.Minute
 		}
 	}

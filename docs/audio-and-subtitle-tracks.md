@@ -113,7 +113,7 @@ When a user picks audio or subtitles other than the default, Polyfin remembers i
 - Subtitles equally forced come first; hearing-impaired first if chosen so.
 - Choices leave the version order alone (see [Version order](versions.md#version-order)). A version lacking the track plays by preferences; the choice stays for next episodes.
 - The subtitle mode still applies: `None` shows no remembered subtitle; `OnlyForced` only a remembered forced track, or none.
-- **My account › Track choices** counts series and movies with a choice; **Forget my track choices** or **Reset my preferences** clears them (see [Track choices](watch-state.md#track-choices)).
+- **My account › Tracks and versions** counts series and movies with a choice; **Forget my track choices** or **Reset my preferences** clears them (see [Track choices](watch-state.md#track-choices)).
 
 **Compared with Jellyfin**
 

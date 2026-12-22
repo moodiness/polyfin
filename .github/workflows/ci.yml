@@ -1408,25 +1408,37 @@ jobs:
           if [ -d "$DESKTOP_TEMP/testdb" ] && "$bin/pg_ctl" -D "$DESKTOP_TEMP/testdb" status > /dev/null; then
             "$bin/pg_ctl" -D "$DESKTOP_TEMP/testdb" -m fast -w stop
           fi
+      - name: Build and test the macOS package
+        if: runner.os == 'macOS'
+        uses: ./.github/actions/desktop-package
+        with:
+          id: macos-${{ env.MACOS_ARCH }}
+          script: macos.sh ${{ env.MACOS_ARCH }}
+          version: ${{ needs.tested.outputs.version }}
       - *save-go-caches
 
   desktop-macos:
-    # The desktop job on the Macs, outside pull requests only (see macos).
-    name: Polyfin Desktop on ${{ matrix.name }}
-    needs: tested
+    # Reuse each Mac for Desktop tests, packaging and installation. This
+    # also lets each architecture finish independently of the other.
+    name: Polyfin Desktop and package on ${{ matrix.name }}
+    needs: [tested, desktop-files, desktop-admin-app]
     if: needs.tested.outputs.macos == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 90
+    env:
+      MACOS_ARCH: ${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: macOS on Apple silicon
             os: macos-15
+            arch: arm64
             # Their notification area takes icons.
             no-tray: false
           - name: macOS on Intel
             os: macos-15-intel
+            arch: x64
             no-tray: false
     defaults: *bash
     steps: *desktop-steps
@@ -1568,7 +1580,7 @@ jobs:
     # test waits for that package only. The Windows x64 installer is made
     # on Linux, with NSIS, and installed on Windows; the arm64 one on
     # Windows on Arm, which builds its PostgreSQL from source. The Macs'
-    # are desktop-package-macos.
+    # are built and tested in desktop-macos.
     name: Package Polyfin Desktop for ${{ matrix.name }}
     needs: [tested, desktop-files, desktop-admin-app]
     if: needs.tested.outputs.run == 'true'
@@ -1599,7 +1611,7 @@ jobs:
             test-os: ubuntu-24.04-arm
             script: linux.sh arm64
     uses: ./.github/workflows/desktop-package.yml
-    with: &package
+    with:
       id: ${{ matrix.id }}
       os: ${{ matrix.os }}
       test-os: ${{ matrix.test-os }}
@@ -1607,31 +1619,6 @@ jobs:
       no-tray: ${{ matrix.no-tray == true }}
       version: ${{ needs.tested.outputs.version }}
       keep-go-caches: ${{ needs.tested.outputs.keep-go-caches == 'true' }}
-
-  desktop-package-macos:
-    # Let the Desktop tests release their Mac runners first. Only the
-    # server suite competes for Apple silicon during packaging.
-    name: Package Polyfin Desktop for ${{ matrix.name }}
-    needs: [tested, desktop-files, desktop-admin-app, desktop-macos]
-    if: needs.tested.outputs.macos == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS on Apple silicon
-            id: macos-arm64
-            os: macos-15
-            test-os: macos-15
-            script: macos.sh arm64
-            no-tray: false
-          - name: macOS on Intel
-            id: macos-x64
-            os: macos-15-intel
-            test-os: macos-15-intel
-            script: macos.sh x64
-            no-tray: false
-    uses: ./.github/workflows/desktop-package.yml
-    with: *package
 
   desktop-release:
     # The packages go with the release the release job creates, with their
@@ -1641,7 +1628,7 @@ jobs:
     # desktop-manifests workflow renews the manifest every week.
     name: Attach Polyfin Desktop's packages to the release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [tested, release, desktop-package, desktop-package-macos]
+    needs: [tested, release, desktop-package, desktop-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

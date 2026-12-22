@@ -52,6 +52,33 @@ const stepWidths = [1440, 1024, 768, 390]
  */
 const steps = [
   {
+    // The demo visits share an administrator. Change the preference on
+    // just one visit, and leave the account as it was.
+    name: 'remember and forget versions',
+    url: '/me/account',
+    languages: ['en'],
+    widths: [390],
+    async act(page) {
+      const control = '#track-choices [role="switch"]'
+      const waitFor = (checked) =>
+        page.waitForSelector(`${control}[aria-checked="${checked}"]:enabled`, { timeout: 5000 })
+      await waitFor(false)
+      await page.click(control)
+      await waitFor(true)
+      await page.reload()
+      await waitFor(true)
+      await page.click(control)
+      await page.waitForSelector('dialog[open]')
+      await page.keyboard.press('Escape')
+      await page.waitForSelector('dialog[open]', { hidden: true })
+      await waitFor(true)
+      await page.click(control)
+      await page.waitForSelector('dialog[open] button:last-child')
+      await page.click('dialog[open] button:last-child')
+      await waitFor(false)
+    },
+  },
+  {
     // Home loaded anew, so that only the messages every page has are there: the menu reads none
     // of Settings' own, which download with its pages.
     name: 'phone menu',

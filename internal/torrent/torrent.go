@@ -166,6 +166,8 @@ type torrent struct {
 	meter  atomic.Pointer[bandwidth.Meter]
 	meters []*bandwidth.Meter
 	refs   int
+	// Each join invalidates any linger callback that has already started.
+	joins  uint64
 	linger *time.Timer
 	// ending tells that the torrent stops once its playbacks end, without
 	// the linger (see Engine.End).

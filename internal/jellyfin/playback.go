@@ -152,6 +152,7 @@ func (h *Handler) failedStop(ctx context.Context, user accounts.User, device acc
 	}
 	// A pre-roll's play is followed nowhere (see prerolls.go).
 	if item.Kind != library.KindPreroll {
+		h.confirmVersion(ctx, user.ID, device.ID, item.ID, playbackStopped, state, playing)
 		h.followPlayback(ctx, user, device, playbackStopped, state, positionKnown, playing, item, item.Runtime)
 	}
 	return item, true
@@ -736,6 +737,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// FFmpeg starts as the app reads the answer (see startWithPlay).
 	fromStart := chosen.decision.HLS && !chosen.decision.Progressive && request.StartTimeTicks.value == 0
 	session, early := h.playSession(item.ID, grant, fromStart)
+	h.awaitVersion(r.Context(), item, grant, session, explicit && requested == grant.Version)
 	request.trace.Source = chosen.version.Addon
 	request.trace.sources.Version = chosen.version.ID
 	if request.trace.learn {
@@ -979,6 +981,15 @@ func (h *Handler) decide(r *http.Request, p playable, index int, version library
 	}
 	source := h.baseSource(r, p, version, id, analysis, true, true)
 	decision, options, described := h.trackDecision(p, version, source.MediaStreams, analysis, request, allowed, named)
+	// An app requiring the H.264 reference count may otherwise convert
+	// a file it could play as is. Do this only for an actual play.
+	if decision.NeedsReferenceCount {
+		if learned, ok := h.Playback.LearnReferences(r.Context(), version, analysis); ok {
+			analysis = learned
+			source = h.baseSource(r, p, version, id, analysis, true, true)
+			decision, options, described = h.trackDecision(p, version, source.MediaStreams, analysis, request, allowed, named)
+		}
+	}
 	// Over HLS, a version is cut into segments: on its keyframes, or,
 	// for a file without an index such as MPEG-TS, every few seconds,
 	// which only converted video allows (see hls.NewGridPlan). Such a

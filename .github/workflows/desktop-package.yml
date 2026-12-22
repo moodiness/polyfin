@@ -1,6 +1,6 @@
 name: Polyfin Desktop package
 
-# One package of Polyfin Desktop, built by scripts/packaging as anyone
+# One Linux or Windows package, built by scripts/packaging as anyone
 # builds it, kept as the run's artifact, then installed and smoked on its
 # system. The CI workflow calls it for each package, after its
 # desktop-files and desktop-admin-app jobs, so that each package's test
@@ -49,10 +49,6 @@ jobs:
       run:
         shell: bash
     env:
-      VERSION: ${{ inputs.version }}
-      POLYFIN_DESKTOP_FILES: ${{ github.workspace }}/dist/packaging/files
-      # The admin app of the desktop-admin-app job, in web/dist.
-      SKIP_WEB: "1"
       # Debian's image, for the packaging tools, as the Dockerfile's.
       DOCKER_HUB_MIRROR: mirror.gcr.io
     steps:
@@ -102,16 +98,6 @@ jobs:
           buildkitd-config-inline: |
             [registry."docker.io"]
               mirrors = ["mirror.gcr.io"]
-      - name: Fetch the files from the image
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desktop-files
-          path: dist/packaging/files
-      - name: Fetch the admin app
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desktop-admin-app
-          path: web/dist
       - name: Restore PostgreSQL's build for Windows on Arm
         # postgresql-windows.sh's, kept while the script and the patch it
         # applies, which pin its inputs, stay the same.
@@ -120,21 +106,12 @@ jobs:
         with:
           path: dist/packaging/postgresql-windows-arm64
           key: postgresql-windows-arm64-${{ hashFiles('scripts/packaging/postgresql-windows.sh', 'scripts/packaging/postgresql-msvc-arm64.patch') }}
-      - name: Build the package
-        env:
-          SCRIPT: ${{ inputs.script }}
-          POLYFIN_PACKAGING_CACHE: ${{ runner.temp }}/downloads
-        run: |
-          read -r script arch <<< "$SCRIPT"
-          "scripts/packaging/$script" ${arch:+"$arch"}
-      - name: Keep the package
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Build and keep the package
+        uses: ./.github/actions/desktop-package
         with:
-          name: desktop-package-${{ inputs.id }}
-          path: dist/packages/*
-          if-no-files-found: error
-          # Already compressed.
-          compression-level: 0
+          id: ${{ inputs.id }}
+          script: ${{ inputs.script }}
+          version: ${{ inputs.version }}
       - name: Keep Go's caches for the next runs
         # From main's nightly run, and from a push to main that changes
         # go.mod or go.sum, only, as in the CI workflow, whose go-caches

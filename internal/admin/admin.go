@@ -292,7 +292,8 @@ type Options struct {
 	Preferences PreferencesReset
 	// TrackChoices counts and forgets the tracks a user chose on titles,
 	// for My account; nil has none.
-	TrackChoices TrackChoices
+	TrackChoices   TrackChoices
+	VersionChoices VersionChoices
 	// LibraryOrders counts and clears the orders of libraries users saved
 	// from Jellyfin apps, for Apply this order to every user under Content
 	// › Libraries; nil has none.
@@ -551,6 +552,8 @@ func New(options Options) http.Handler {
 	mux.Handle("DELETE /admin/api/account/hidden/{id}", h.signedIn(h.showOwnHidden))
 	mux.Handle("POST /admin/api/account/preferences/reset", h.signedIn(h.resetOwnPreferences))
 	mux.Handle("GET /admin/api/account/export", h.signedIn(h.exportOwnData))
+	mux.Handle("GET /admin/api/account/version-choice", h.signedIn(h.ownVersionChoice))
+	mux.Handle("PUT /admin/api/account/version-choice", h.signedIn(h.ownVersionChoice))
 	mux.Handle("GET /admin/api/account/track-choices", h.signedIn(h.ownTrackChoices))
 	mux.Handle("DELETE /admin/api/account/track-choices", h.signedIn(h.forgetOwnTrackChoices))
 	mux.Handle("GET /admin/api/account/share-links", h.signedIn(h.ownShareLinks))

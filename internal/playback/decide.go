@@ -80,6 +80,9 @@ type Decision struct {
 	// direct play is refused. They are empty when the app cannot transcode
 	// either, since Jellyfin reports them nowhere then.
 	Reasons []string
+	// NeedsReferenceCount is also set for direct-play-only profiles,
+	// which have no conversion and thus no TranscodeReasons.
+	NeedsReferenceCount bool
 	// DirectPlayOff is set when the app turned direct play off for a
 	// source that would have played as it is (see Options.DirectPlayOff):
 	// DirectPlayError is then among the Reasons.
@@ -282,6 +285,7 @@ func Decide(profile *DeviceProfile, source MediaSource, options Options) Decisio
 			decision.DirectPlayOff = refused
 			decision.Reasons = reasons.names()
 		}
+		decision.NeedsReferenceCount = reasons&unknownVideoStreamInfo != 0
 	}
 
 	for i := range source.Streams {
@@ -538,7 +542,7 @@ var hlsVideoCodecs = []string{"h264", "hevc", "vp9", "av1"}
 
 // videoReasonBits are Jellyfin's VideoReasons: those about the video.
 const videoReasonBits = videoCodecNotSupported | videoResolutionNotSupported | anamorphicVideoNotSupported | interlacedVideoNotSupported |
-	videoBitDepthNotSupported | videoBitrateNotSupported | videoFramerateNotSupported | videoLevelNotSupported | refFramesNotSupported |
+	videoBitDepthNotSupported | videoBitrateNotSupported | videoFramerateNotSupported | videoLevelNotSupported | refFramesNotSupported | unknownVideoStreamInfo |
 	videoRangeTypeNotSupported | videoProfileNotSupported
 
 // appCaps are what the app's profile allows video converted with t, as
@@ -1077,6 +1081,9 @@ func (s subject) property(name string) (value, reason) {
 		refs := video.RefFrames
 		if refs == nil {
 			refs = video.KnownRefFrames
+		}
+		if refs == nil {
+			return value{}, unknownVideoStreamInfo
 		}
 		return number(refs), refFramesNotSupported
 	case "IsAnamorphic":

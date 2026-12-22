@@ -142,7 +142,7 @@ const account: typeof en = {
       nextUp: 'À suivre',
       hidden: 'Titres masqués',
       homeRows: 'Rangées d’accueil',
-      trackChoices: 'Choix des pistes',
+      trackChoices: 'Pistes et versions',
       taste: 'Profil de goûts',
       metadataLanguage: 'Langue des métadonnées',
       webTheme: 'Thème du lecteur web',
@@ -359,6 +359,12 @@ const account: typeof en = {
       off: (name: string) => `${name} est retirée de votre page d’accueil.`,
     },
     trackChoices: {
+      versions: 'Mémoriser la dernière version choisie',
+      versionsHelp:
+        'Quand vous choisissez et regardez une version d’un film ou d’un épisode, elle apparaît en premier sur tous vos appareils si elle reste disponible. L’épinglage de l’administrateur reste prioritaire.',
+      forgetVersions: 'Oublier vos choix de versions\u202f?',
+      forgetVersionsHelp:
+        'La désactivation efface les versions mémorisées pour tous vos films et épisodes. Vos choix de pistes audio et de sous-titres sont conservés.',
       help: 'Quand vous choisissez une autre piste audio ou d’autres sous-titres que ceux qu’une série ou un film lit par défaut, ses lectures suivantes gardent cette langue, sur chaque épisode et dans n’importe quelle version, dans toutes les applications. Cela suit «\u202fDéfinir la piste audio en fonction de l’élément précédent\u202f» et «\u202fDéfinir la piste de sous-titre en fonction de l’élément précédent\u202f» dans les réglages de lecture du lecteur web, activés sauf si vous les avez désactivés.',
       none: 'Aucun choix de piste n’est gardé.',
       kept: (count: number) =>
@@ -1181,7 +1187,8 @@ const account: typeof en = {
       'Retirer de «\u202fContinuer de regarder\u202f»\u202f: laisse «\u202fÀ suivre\u202f» tel quel',
     onNowFavoritesOnly:
       'Chaînes favorites seulement\u202f: désactivé, «\u202fEn ce moment\u202f» affiche toutes les chaînes, vos favorites en premier',
-    trackChoices: 'Choix des pistes\u202f: oubliés pour chaque série et chaque film',
+    trackChoices:
+      'Oublier tous les choix de pistes et de versions et désactiver la mémorisation des versions',
     appPreferences:
       'Les préférences que les applications Jellyfin ont enregistrées dans votre compte\u202f: langues et mode de l’audio et des sous-titres, préférences de l’écran d’accueil et d’affichage',
     browserSettings:

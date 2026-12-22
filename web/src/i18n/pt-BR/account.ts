@@ -141,7 +141,7 @@ const account: typeof en = {
       nextUp: 'A seguir',
       hidden: 'Títulos ocultos',
       homeRows: 'Fileiras do início',
-      trackChoices: 'Escolha de faixas',
+      trackChoices: 'Faixas e versões',
       taste: 'Perfil de gosto',
       metadataLanguage: 'Idioma dos metadados',
       webTheme: 'Tema do player web',
@@ -356,6 +356,12 @@ const account: typeof en = {
       off: (name: string) => `${name} foi removida da sua página inicial.`,
     },
     trackChoices: {
+      versions: 'Lembrar a última versão escolhida',
+      versionsHelp:
+        'Quando você escolhe e reproduz uma versão de um filme ou episódio, ela aparece primeiro em todos os seus dispositivos enquanto estiver disponível. A versão fixada pelo administrador tem prioridade.',
+      forgetVersions: 'Esquecer as versões escolhidas?',
+      forgetVersionsHelp:
+        'Desativar esta opção apaga as versões salvas de todos os filmes e episódios. Suas escolhas de áudio e legendas são mantidas.',
       help: 'Quando você escolhe outra faixa de áudio ou outras legendas além das que uma série ou um filme reproduz por padrão, as próximas reproduções mantêm esse idioma, em cada episódio e em qualquer versão, em todos os apps. Isso segue “Definir faixa de áudio baseado no item anterior” e “Definir legenda baseado no item anterior” nas configurações de reprodução do player web, ativadas a menos que você as tenha desativado.',
       none: 'Nenhuma escolha de faixas guardada.',
       kept: (count: number) =>
@@ -1165,7 +1171,7 @@ const account: typeof en = {
     nextUpWithResume: 'Remover de Continuar assistindo: deixa A seguir como está',
     onNowFavoritesOnly:
       'Somente canais favoritos: desativado, Em Exibição mostra todos os canais, seus favoritos primeiro',
-    trackChoices: 'Escolha de faixas: esquecida para cada série e filme',
+    trackChoices: 'Esquecer todas as faixas e versões escolhidas e parar de lembrar as versões',
     appPreferences:
       'As preferências que os apps Jellyfin salvaram na sua conta: idiomas e modo do áudio e das legendas, preferências da tela inicial e de exibição',
     browserSettings:
