@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { useBlocker } from 'react-router'
+import { useBlocker, useLocation } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
 import { ApiError, queryClient, queryKeys, saveSettings, type Settings } from '@/api'
 import type { SettingsSectionId } from '@/app/navigation'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
 import type { RangeText } from '@/i18n/en/settings'
-import { ConfirmDialog, SaveBar, useToast } from '@/ui'
+import { ConfirmDialog, SaveBar, Switch, useToast } from '@/ui'
 import { numberLimits, rangeText } from './bounds'
 import { settingEntries } from './catalog'
 
 /** What a section page draws its fields from. */
 export type SectionFormApi = {
+  expert: boolean
   form: Settings
   /** The settings as saved: a changed row shows "was …" from them. */
   saved: Settings
@@ -64,6 +65,26 @@ export type SideEdits = {
   discard: () => void
 }
 
+// Only these sections offer a shorter set of controls. Search and
+// deep links always open the complete form, without changing the preference.
+const compactSections = new Set<SettingsSectionId>([
+  'general',
+  'playback',
+  'versions',
+  'content',
+  'catalogs',
+  'conversion',
+])
+const modeKey = 'polyfin.settings.expert'
+
+function preferredMode() {
+  try {
+    return sessionStorage.getItem(modeKey) === 'true'
+  } catch {
+    return false
+  }
+}
+
 /**
  * The form of one settings section: its fields, one save bar that saves them, and a guard
  * (in-app navigation and closing the tab) while changes are not saved.
@@ -79,6 +100,24 @@ export default function SectionForm({
 }) {
   const { t, language } = useI18n()
   const toast = useToast()
+  const location = useLocation()
+  const switchable = compactSections.has(section)
+  const [expanded, setExpanded] = useState(() => Boolean(location.hash) || preferredMode())
+  const [opened, setOpened] = useState(location)
+  // Browser hash changes can reuse the same history key. Keep all
+  // fields open when returning from a link with unsaved edits.
+  if (opened !== location) {
+    setOpened(location)
+    if (location.hash) setExpanded(true)
+  }
+  function selectMode(next: boolean) {
+    setExpanded(next)
+    try {
+      sessionStorage.setItem(modeKey, String(next))
+    } catch {
+      // The form still works without browser storage.
+    }
+  }
   const [saved, setSaved] = useState(initial)
   const [form, setForm] = useState(initial)
   /** The anchors of the number fields left empty. */
@@ -147,6 +186,11 @@ export default function SectionForm({
       : undefined
   const failureText = failure === null ? undefined : errorMessage(t, failure)
 
+  // Keep the failed setting visible even if the server rejects an
+  // advanced field while the common settings are open.
+  if (failedEntry && !expanded) setExpanded(true)
+  const expert = !switchable || expanded
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (empty.size > 0 || (side !== null && side.changes > 0 && !side.check())) {
@@ -172,7 +216,33 @@ export default function SectionForm({
 
   return (
     <form onSubmit={submit} noValidate>
+      {switchable && (
+        <div className="mt-4 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <label htmlFor="expert-settings" className="cursor-pointer font-semibold text-ink">
+              {t.settingsPage.expert}
+            </label>
+            <p id="expert-description" className="mt-0.5 max-w-measure text-small text-ink-2">
+              {expert && dirty
+                ? t.settingsPage.finishEditing
+                : expert
+                  ? t.settingsPage.allOptions
+                  : t.settingsPage.commonOptions}
+            </p>
+          </div>
+          <Switch
+            className="min-h-11"
+            id="expert-settings"
+            checked={expert}
+            onChange={selectMode}
+            stateText={false}
+            describedById="expert-description"
+            disabled={expert && dirty}
+          />
+        </div>
+      )}
       {children({
+        expert,
         form,
         saved,
         update,

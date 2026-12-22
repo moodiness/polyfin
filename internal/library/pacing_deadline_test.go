@@ -1,0 +1,77 @@
+package library
+
+import (
+	"context"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+// A refusal can arrive after the check saw a free host, while the
+// request waits behind two others. The rest of the page can still run.
+func TestRefusalWhileWaitingForACatalogCheck(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		p := newPacing(time.Now)
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		for range paceAtOnce {
+			release, err := p.wait(ctx, "host", paceStreams, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+		}
+		results := make(chan error, 2)
+		for range 2 {
+			go func() { _, err := p.wait(ctx, "host", paceStreams, false); results <- err }()
+		}
+		synctest.Wait()
+		p.refused("host", time.Minute)
+		synctest.Wait()
+		if len(results) != 2 {
+			t.Fatal("checks still wait for a host that cannot answer in time")
+		}
+		for range 2 {
+			if err := <-results; err == nil {
+				t.Fatal("sent a request during a pause")
+			}
+		}
+		k := p.hosts["host"].kinds[paceStreams]
+		if k.running != paceAtOnce || len(k.queue) != 0 || len(k.sent) != paceAtOnce || k.parked != 0 {
+			t.Fatalf("queue after refusal: %+v", k)
+		}
+		release, err := p.wait(ctx, "other", paceStreams, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+	})
+}
+
+func TestPacingWaitsOnlyForReachableTurns(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		p := newPacing(time.Now)
+		p.rates[paceStreams] = paceRate{most: 1, window: 15 * time.Second}
+		start := time.Now()
+		p.sent("host", paceStreams)
+		time.Sleep(5 * time.Second)
+		p.sent("host", paceStreams)
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		if _, err := p.wait(ctx, "host", paceStreams, false); err == nil || ctx.Err() != nil || time.Since(start) != 5*time.Second {
+			t.Fatalf("unreachable turn took %v, error %v", time.Since(start), err)
+		}
+		longer, stop := context.WithTimeout(t.Context(), 16*time.Second)
+		defer stop()
+		release, err := p.wait(longer, "host", paceStreams, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+		if elapsed := time.Since(start); elapsed != 20*time.Second {
+			t.Fatalf("sent after %v, want 20s", elapsed)
+		}
+	})
+}

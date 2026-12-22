@@ -326,8 +326,12 @@ const account: typeof en = {
       certainty: 'À quel point il vous connaît',
       builtFrom: (titles: number) =>
         `Construit à partir de ${titles <= 1 ? `${titles} titre` : `${titles} titres`},`,
+      home: 'Pour vous',
+      homeHelp:
+        'Les favoris et les titres bien notés passent en premier. Un pouce vers le bas retire une suggestion. Une fois votre profil prêt, les genres que vous regardez souvent à cette heure remontent dans la liste.',
+      atThisHour: (genres: string) => 'Les genres privilégiés en ce moment sont ' + genres,
       belowGate:
-        'Polyfin ne vous connaît pas encore assez\u202f: terminez ou aimez encore quelques films et séries. D’ici là, Sélection pour vous montre les titres les plus populaires, et les autres listes gardent leur ordre habituel.',
+        'Terminez ou aimez quelques titres de plus pour personnaliser vos suggestions. Vos favoris et vos notes influencent déjà la sélection.',
       facets: {
         genre: 'Genres',
         director: 'Réalisateurs',

@@ -26,11 +26,14 @@ const badgeTones: Record<BadgeTone, string> = {
 export function Badge({
   tone = 'neutral',
   icon: Glyph,
+  wrap = false,
   children,
   className,
 }: {
   /** Color; `neutral` by default. Colored tones still need words that say the meaning. */
   tone?: BadgeTone
+  /** Allow long names and translated labels to use multiple lines. */
+  wrap?: boolean
   /** A Phosphor icon before the word. */
   icon?: Icon
   children: ReactNode
@@ -39,7 +42,10 @@ export function Badge({
   return (
     <span
       className={cx(
-        'inline-flex h-5.5 shrink-0 items-center gap-1 rounded-full px-2.5 text-micro leading-none font-semibold whitespace-nowrap',
+        'inline-flex items-center gap-1 px-2.5 text-micro font-semibold',
+        wrap
+          ? 'min-h-5.5 max-w-full rounded-chip py-0.5 leading-tight wrap-anywhere'
+          : 'h-5.5 shrink-0 rounded-full leading-none whitespace-nowrap',
         Glyph && 'pl-2',
         badgeTones[tone],
         className,

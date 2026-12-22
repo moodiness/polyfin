@@ -323,8 +323,12 @@ const account = {
       notBuiltHelp: 'Polyfin builds your profile in the background, every hour.',
       certainty: 'How well it knows you',
       builtFrom: (titles: number) => `Built from ${titles === 1 ? '1 title' : `${titles} titles`},`,
+      home: 'Top picks for you',
+      homeHelp:
+        'Favorites and highly rated titles come first. A thumbs down removes a suggestion. Once your profile is ready, genres you often watch at this time of day move up.',
+      atThisHour: (genres: string) => 'Genres favored right now include ' + genres,
       belowGate:
-        'Polyfin does not know you well enough yet: finish or like a few more movies and series. Until then, Top picks for you shows the most popular titles, and other lists keep their usual order.',
+        'Finish or like a few more titles to personalize your suggestions. Your favorites and ratings already affect Top picks.',
       facets: {
         genre: 'Genres',
         director: 'Directors',

@@ -63,8 +63,7 @@ type Shown = 'video' | 'music' | 'attempts'
 export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
   const { t } = useI18n()
   const text = t.statistics
-  const [selected, setShown] = useState<Shown>('video')
-  const shown = selected === 'attempts' && scope !== 'server' ? 'video' : selected
+  const [shown, setShown] = useState<Shown>('video')
   const attempts = shown === 'attempts'
   const [period, setPeriod] = useState<StatisticsPeriod>('30d')
   const [user, setUser] = useState('')
@@ -103,9 +102,7 @@ export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
           options={[
             { value: 'video', label: text.shownNames.video },
             { value: 'music', label: text.shownNames.music },
-            ...(scope === 'server'
-              ? [{ value: 'attempts' as const, label: text.diagnostics.title }]
-              : []),
+            { value: 'attempts', label: text.diagnostics.title },
           ]}
         />
         {!attempts && (
@@ -140,7 +137,7 @@ export default function StatisticsView({ scope }: { scope: StatisticsScope }) {
       </div>
       {attempts ? (
         <Suspense fallback={<SkeletonRows rows={4} />}>
-          <Diagnostics key={user} user={user} />
+          <Diagnostics key={scope + user} scope={scope} user={user} />
         </Suspense>
       ) : (
         <>

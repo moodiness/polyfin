@@ -3180,6 +3180,7 @@ export type TasteLeaning = { name: string; weight: number; vetoed?: boolean }
  * dislike of each facet, and whether their titles' details tell why a title is for them.
  */
 export type OwnTaste = {
+  homeGenres?: string[]
   built: string | null
   titles: number
   certainty: number
@@ -8042,11 +8043,11 @@ export type PlaybackAttempt = {
   stoppedMs: number | null
 }
 
-export function fetchPlaybackAttempts(user: string, signal?: AbortSignal) {
+export function fetchPlaybackAttempts(scope: StatisticsScope, user: string, signal?: AbortSignal) {
   const suffix = user ? '?' + new URLSearchParams({ user }) : ''
   return request<{ items: PlaybackAttempt[]; historyEnabled: boolean; limit: number }>(
     'GET',
-    '/statistics/attempts' + suffix,
+    playbacksBase(scope) + '/statistics/attempts' + suffix,
     undefined,
     signal,
   )
@@ -8378,7 +8379,8 @@ export const queryKeys = {
     ['statistics', scope, query] as const,
   history: (scope: StatisticsScope, query: PlaybacksQuery & { start: number }) =>
     ['history', scope, query] as const,
-  playbackAttempts: (user: string) => ['playbackAttempts', user] as const,
+  playbackAttempts: (scope: StatisticsScope, user: string) =>
+    ['playbackAttempts', scope, user] as const,
   musicStatistics: (scope: StatisticsScope, query: PlaybacksQuery) =>
     ['musicStatistics', scope, query] as const,
   listens: (scope: StatisticsScope, query: PlaybacksQuery & { start: number }) =>

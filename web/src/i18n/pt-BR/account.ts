@@ -323,8 +323,12 @@ const account: typeof en = {
       certainty: 'Quanto ele conhece você',
       builtFrom: (titles: number) =>
         `Criado a partir de ${titles === 1 ? '1 título' : `${titles} títulos`},`,
+      home: 'Escolhas para você',
+      homeHelp:
+        'Os favoritos e os títulos com notas altas aparecem primeiro. Marque «Não gostei» para remover uma sugestão. Quando seu perfil estiver pronto, os gêneros que você costuma assistir neste horário ganham prioridade.',
+      atThisHour: (genres: string) => 'Os gêneros em destaque agora são ' + genres,
       belowGate:
-        'O Polyfin ainda não conhece você o suficiente: termine ou curta mais alguns filmes e séries. Até lá, Escolhas para você mostra os títulos mais populares, e as outras listas mantêm a ordem de sempre.',
+        'Termine de assistir ou curta mais alguns títulos para personalizar as sugestões. Seus favoritos e suas avaliações já influenciam a seleção.',
       facets: {
         genre: 'Gêneros',
         director: 'Direção',

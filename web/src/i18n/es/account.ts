@@ -323,8 +323,12 @@ const account: typeof en = {
       certainty: 'Cuánto lo conoce',
       builtFrom: (titles: number) =>
         `Creado a partir de ${titles === 1 ? '1 título' : `${titles} títulos`},`,
+      home: 'Selección para usted',
+      homeHelp:
+        'Los favoritos y los títulos mejor valorados aparecen primero. Marque «No me gusta» para retirar una sugerencia. Cuando su perfil esté listo, tendrán prioridad los géneros que suele ver a esta hora.',
+      atThisHour: (genres: string) => 'Ahora se da prioridad a ' + genres,
       belowGate:
-        'Polyfin aún no lo conoce lo suficiente: termine o marque con «Me gusta» algunas películas y series más. Mientras tanto, Recomendados para usted muestra los títulos más populares, y las demás listas mantienen su orden habitual.',
+        'Termine de ver algunos títulos más o márquelos con «Me gusta» para personalizar las sugerencias. Sus favoritos y valoraciones ya influyen en la selección.',
       facets: {
         genre: 'Géneros',
         director: 'Dirección',

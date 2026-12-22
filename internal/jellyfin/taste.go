@@ -73,8 +73,35 @@ func (h *Handler) topPicksRow(ctx context.Context, user accounts.User, start, co
 	if err != nil {
 		return library.Page{}, err
 	}
-	pool = slices.DeleteFunc(pool, func(item library.Item) bool { return state.of(item).Played })
-	return pageOfItems(taste.Pick(h.tasteProfile(ctx, user), pool, taste.TitleOf), start, count), nil
+	// Use the latest explicit feedback even between profile builds.
+	// Keep neutral ratings. A thumbs down is 1 and a thumbs up is 10.
+	pool = slices.DeleteFunc(pool, func(item library.Item) bool {
+		rating := state.data[item.ID].Rating
+		return rating != nil && *rating <= 2 || state.of(item).Played
+	})
+	profile := h.tasteProfile(ctx, user).ForHome(h.now())
+	picks := taste.Pick(profile, pool, taste.TitleOf)
+	// Pick returns a copy. Partition it into the original buffer without
+	// sorting large items again or changing the order within either group.
+	preferred := func(item *library.Item) bool {
+		data := state.data[item.ID]
+		return data.Favorite || data.Rating != nil && *data.Rating >= 8
+	}
+	ordered := pool[:0]
+	for i := range picks {
+		if preferred(&picks[i]) {
+			ordered = append(ordered, picks[i])
+		}
+	}
+	if len(ordered) > 0 {
+		for i := range picks {
+			if !preferred(&picks[i]) {
+				ordered = append(ordered, picks[i])
+			}
+		}
+		picks = ordered
+	}
+	return pageOfItems(picks, start, count), nil
 }
 
 // tasteTagline is the text for a matched title.

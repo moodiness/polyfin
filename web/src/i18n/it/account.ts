@@ -322,8 +322,12 @@ const account: typeof en = {
       notBuiltHelp: 'Polyfin crea il tuo profilo in background, ogni ora.',
       certainty: 'Quanto ti conosce',
       builtFrom: (titles: number) => `Creato da ${titles === 1 ? '1 titolo' : `${titles} titoli`},`,
+      home: 'Scelti per te',
+      homeHelp:
+        'I preferiti e i titoli con voti alti vengono prima. Un pollice in giù rimuove un suggerimento. Quando il profilo è pronto, salgono i generi che guardi spesso a quest’ora.',
+      atThisHour: (genres: string) => 'In questo momento hanno la precedenza i generi ' + genres,
       belowGate:
-        'Polyfin non ti conosce ancora abbastanza: finisci o metti «Mi piace» ad altri film e serie. Fino ad allora, Scelti per te mostra i titoli più popolari, e le altre liste mantengono il loro ordine abituale.',
+        'Guarda altri titoli fino alla fine o aggiungi un «Mi piace» per personalizzare i suggerimenti. I preferiti e i voti influenzano già la selezione.',
       facets: {
         genre: 'Generi',
         director: 'Regia',

@@ -299,3 +299,50 @@ func TestEarly(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeFollowsRepeatedViewingAtTheSameTimeOfDay(t *testing.T) {
+	t.Parallel()
+	evening := time.Date(2026, 12, 4, 20, 0, 0, 0, time.Local)
+	morning := evening.Add(-12 * time.Hour)
+	p := Build([]Evidence{
+		finished(morning.AddDate(0, 0, -1), "Comedy"), finished(morning, "Comedy"),
+		finished(evening.AddDate(0, 0, -1), "Drama"), finished(evening, "Drama"),
+	}, evening)
+	if !p.Confident() {
+		t.Fatal("expected a confident profile")
+	}
+	two := []pick{{"D", Title{Genres: []string{"Drama"}}}, {"C", Title{Genres: []string{"Comedy"}}}}
+	for _, tc := range []struct {
+		at           time.Time
+		genre, first string
+	}{
+		{morning, "Comedy", "C"}, {evening, "Drama", "D"},
+	} {
+		if got := p.HomeGenres(tc.at); !slices.Equal(got, []string{tc.genre}) {
+			t.Errorf("at %v: %v", tc.at, got)
+		}
+		if got := Pick(p.ForHome(tc.at), two, titleOf); got[0].name != tc.first {
+			t.Errorf("at %v got %v", tc.at, got)
+		}
+	}
+	if p.homePeriod != 0 || p.Score(two[0].title) >= p.ForHome(evening).Score(two[0].title) {
+		t.Error("the home copy changed the base score")
+	}
+	if daypart(evening.Add(3*time.Hour)) != daypart(evening.Add(5*time.Hour)) {
+		t.Error("night split at midnight")
+	}
+}
+
+func TestHomeDoesNotLearnFromOneTitleOldOrNegativeActivity(t *testing.T) {
+	t.Parallel()
+	one := finished(now, "Drama", "DRAMA")
+	one.Activity.Finished = 6
+	veto := finished(now, "Drama")
+	veto.Activity.Rating = new(1.0)
+	hidden := finished(now, "Drama")
+	hidden.Activity.Hidden = true
+	p := Build([]Evidence{one, hidden, veto, finished(now.AddDate(0, 0, -91), "Drama"), finished(now, "A"), finished(now, "B")}, now)
+	if !p.Confident() || len(p.HomeGenres(now)) != 0 || p.Affinities[FacetGenre]["drama"].Periods[daypart(now)] != 1 {
+		t.Fatalf("unexpected habit: %+v", p)
+	}
+}

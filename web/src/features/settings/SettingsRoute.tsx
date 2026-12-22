@@ -38,7 +38,7 @@ export default function SettingsRoute() {
   const { section } = useParams()
   const { hash } = useLocation()
   if (!isSettingsSection(section)) return <NotFoundRoute />
-  const anchor = decodeURIComponent(hash.slice(1))
+  const anchor = settingAnchor(hash)
   const home = anchor === '' ? undefined : settingEntries.find((entry) => entry.anchor === anchor)
   if (home !== undefined && home.section !== section) {
     return <Navigate to={settingsPath(home.section, anchor)} replace />
@@ -48,6 +48,14 @@ export default function SettingsRoute() {
 
 /** How long a setting opened by its anchor stays highlighted. */
 const flashFor = 2_000
+
+function settingAnchor(hash: string) {
+  try {
+    return decodeURIComponent(hash.slice(1))
+  } catch {
+    return ''
+  }
+}
 
 function SettingsPage({ section }: { section: SettingsSectionId }) {
   const { t } = useI18n()
@@ -71,7 +79,7 @@ function SettingsPage({ section }: { section: SettingsSectionId }) {
   const loaded = settings.data !== undefined
   useEffect(() => {
     if (!loaded || location.hash === '') return
-    const target = document.getElementById(decodeURIComponent(location.hash.slice(1)))
+    const target = document.getElementById(settingAnchor(location.hash))
     if (target === null) return
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     target.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })

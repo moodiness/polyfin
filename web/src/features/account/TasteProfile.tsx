@@ -101,6 +101,15 @@ export default function TasteProfile() {
           )}
         </div>
       )}
+      <div className="space-y-2 max-w-measure">
+        <h3 className="text-h3 text-ink">{text.home}</h3>
+        <p className="text-small text-ink-2">{text.homeHelp}</p>
+        {taste.homeGenres?.length ? (
+          <p className="text-small text-ink">
+            {text.atThisHour(new Intl.ListFormat(language).format(taste.homeGenres))}
+          </p>
+        ) : null}
+      </div>
       <SettingRow
         kind="switch"
         label={text.taglines}
@@ -122,6 +131,7 @@ function Leanings({ label, leanings }: { label: string; leanings: TasteLeaning[]
       <span className="sr-only">{label}</span>
       {leanings.map((leaning) => (
         <Badge
+          wrap
           key={leaning.name}
           tone={leaning.weight > 0 ? 'accent' : leaning.vetoed ? 'danger' : 'neutral'}
         >

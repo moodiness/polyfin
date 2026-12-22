@@ -110,6 +110,14 @@ func TestProfileIsBuiltFromTheUsersData(t *testing.T) {
 	if err != nil || !kept.Built.Equal(profile.Built) || kept.weight(FacetGenre, "Thriller") != profile.weight(FacetGenre, "Thriller") {
 		t.Errorf("kept: %+v %v", kept, err)
 	}
+	// A repeated movie and three episodes each count as one title.
+	var once [4]uint16
+	once[daypart(now.Add(-day))] = 1
+	for _, genre := range []string{"thriller", "crime"} {
+		if got := kept.Affinities[FacetGenre][genre].Periods; got != once {
+			t.Errorf("saved %s viewing periods: %v, want %v", genre, got, once)
+		}
+	}
 	if on, err := again.Taglines(t.Context(), user.ID); err != nil || on {
 		t.Errorf("taglines: %v %v", on, err)
 	}

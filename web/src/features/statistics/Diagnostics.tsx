@@ -1,7 +1,15 @@
 import { useState } from 'react'
 import { ArrowClockwiseIcon, PulseIcon } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
-import { fetchPlaybackAttempts, queryKeys, type PlaybackAttempt } from '@/api'
+import {
+  fetchPlaybackAttempts,
+  queryClient,
+  queryKeys,
+  type PlaybackAttempt,
+  type Status,
+  type StatisticsScope,
+} from '@/api'
+import { ProblemReport } from '@/app/ProblemReport'
 import { settingsPath } from '@/app/navigation'
 import { dateTime, errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
@@ -21,17 +29,17 @@ import {
   SkeletonRows,
   StatusPill,
 } from '@/ui'
-import { attemptState, timings } from './attempts'
+import { attemptState, playbackReport, timings } from './attempts'
 
 const page = 20
 
-export default function Diagnostics({ user }: { user: string }) {
+export default function Diagnostics({ scope, user }: { scope: StatisticsScope; user: string }) {
   const { t } = useI18n()
   const text = t.statistics.diagnostics
   const [app, setApp] = useState('')
   const query = useQuery({
-    queryKey: queryKeys.playbackAttempts(user),
-    queryFn: ({ signal }) => fetchPlaybackAttempts(user, signal),
+    queryKey: queryKeys.playbackAttempts(scope, user),
+    queryFn: ({ signal }) => fetchPlaybackAttempts(scope, user, signal),
     gcTime: 0,
   })
   if (query.isPending) return <SkeletonRows rows={4} />
@@ -47,12 +55,14 @@ export default function Diagnostics({ user }: { user: string }) {
       <Notice
         tone="warn"
         action={
-          <ButtonLink size="sm" to={settingsPath('playback', 'playback-history')}>
-            {t.statistics.openSettings}
-          </ButtonLink>
+          scope === 'server' && (
+            <ButtonLink size="sm" to={settingsPath('playback', 'playback-history')}>
+              {t.statistics.openSettings}
+            </ButtonLink>
+          )
         }
       >
-        {t.statistics.historyOff.server}
+        {t.statistics.historyOff[scope]}
       </Notice>
     )
   const apps = [...new Set(items.map((a) => a.app).filter(Boolean))].sort()
@@ -61,7 +71,7 @@ export default function Diagnostics({ user }: { user: string }) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <p className="min-w-52 flex-1 text-small text-ink-2">{text.help(limit)}</p>
+        <p className="min-w-0 flex-auto basis-52 text-small text-ink-2">{text.help(limit)}</p>
         {apps.length > 0 && (
           <Select
             className="sm:w-52"
@@ -122,7 +132,27 @@ function AttemptList({ rows }: { rows: PlaybackAttempt[] }) {
         />
       </div>
       <Block title={text.timings}>
-        <div className="overflow-x-auto rounded-row bg-s1">
+        <div className="space-y-2 sm:hidden">
+          {stages.map(([label, series]) => (
+            <section key={label} className="rounded-row bg-s1 p-3">
+              <h4 className="font-semibold text-ink wrap-anywhere">{label}</h4>
+              <dl className="mt-2 grid grid-cols-2 gap-3 text-small figures">
+                {[text.samples, text.median, 'P95', 'P99'].map((key, i) => {
+                  const value = [series.count, series.median, series.p95, series.p99][i]
+                  return (
+                    <div key={key} className="min-w-0 wrap-anywhere">
+                      <dt className="text-ink-2">{key}</dt>
+                      <dd className="font-semibold text-ink">
+                        {value == null ? '—' : number.format(value) + (i ? ' ms' : '')}
+                      </dd>
+                    </div>
+                  )
+                })}
+              </dl>
+            </section>
+          ))}
+        </div>
+        <div className="hidden overflow-x-auto rounded-row bg-s1 sm:block">
           <table className="w-full text-right text-small figures">
             <thead className="text-ink-2">
               <tr>
@@ -197,6 +227,7 @@ function AttemptRow({ a }: { a: PlaybackAttempt }) {
   const { t, language } = useI18n()
   const text = t.statistics.diagnostics
   const state = attemptState(a)
+  const version = queryClient.getQueryData<Status>(queryKeys.status)?.version
   const number = new Intl.NumberFormat(language)
   const values = [
     [text.lookup, a.lookupMs],
@@ -230,26 +261,33 @@ function AttemptRow({ a }: { a: PlaybackAttempt }) {
             {text.tries} · {a.tries}
           </span>
           {a.source && (
-            <Badge>
+            <Badge wrap>
               {t.dashboard.live.source} · {a.source}
             </Badge>
           )}
-          {a.delivery && <Badge>{t.versions.deliveries[a.delivery]}</Badge>}
-          {a.switched && <Badge tone="warn">{text.switched}</Badge>}
+          {a.delivery && <Badge wrap>{t.versions.deliveries[a.delivery]}</Badge>}
+          {a.switched && (
+            <Badge wrap tone="warn">
+              {text.switched}
+            </Badge>
+          )}
           {a.reasons.map((reason) => (
-            <Badge key={reason}>{t.dashboard.reasons[reason] ?? reason}</Badge>
+            <Badge wrap key={reason}>
+              {t.dashboard.reasons[reason] ?? reason}
+            </Badge>
           ))}
         </div>
         <dl className="grid gap-1.5 text-small">
           {values.map(([label, value]) =>
             value === null ? null : (
-              <div key={label} className="flex justify-between gap-3">
+              <div key={label} className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
                 <dt className="text-ink-2">{label}</dt>
                 <dd className="whitespace-nowrap figures">{number.format(value)} ms</dd>
               </div>
             ),
           )}
         </dl>
+        <ProblemReport words={t.appError} content={playbackReport(version, a)} />
         {a.titleId && (
           <ButtonLink
             size="sm"

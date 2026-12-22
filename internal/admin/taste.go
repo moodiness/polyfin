@@ -17,12 +17,13 @@ const tasteLeanings = 8
 // confidence gate, what the user likes and dislikes of each facet, and
 // whether their titles' details tell why a title is for them.
 type tasteJSON struct {
-	Built     *time.Time       `json:"built"`
-	Titles    int              `json:"titles"`
-	Certainty float64          `json:"certainty"`
-	Confident bool             `json:"confident"`
-	Facets    []tasteFacetJSON `json:"facets"`
-	Taglines  bool             `json:"taglines"`
+	HomeGenres []string         `json:"homeGenres,omitempty"`
+	Built      *time.Time       `json:"built"`
+	Titles     int              `json:"titles"`
+	Certainty  float64          `json:"certainty"`
+	Confident  bool             `json:"confident"`
+	Facets     []tasteFacetJSON `json:"facets"`
+	Taglines   bool             `json:"taglines"`
 }
 
 // tasteFacetJSON is what the user likes and dislikes of a facet: genre,
@@ -84,6 +85,7 @@ func (h *handler) ownTaste(w http.ResponseWriter, r *http.Request) {
 	if !profile.Built.IsZero() {
 		result.Built = &profile.Built
 	}
+	result.HomeGenres = profile.HomeGenres(h.now())
 	result.Titles, result.Certainty, result.Confident = profile.Titles, profile.Certainty(), profile.Confident()
 	for _, facet := range taste.Facets {
 		liked, disliked := profile.Leanings(facet, tasteLeanings)

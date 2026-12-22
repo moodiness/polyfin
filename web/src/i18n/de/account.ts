@@ -323,8 +323,12 @@ const account: typeof en = {
       certainty: 'Wie gut es dich kennt',
       builtFrom: (titles: number) =>
         `Erstellt aus ${titles === 1 ? '1 Titel' : `${titles} Titeln`},`,
+      home: 'Empfehlungen für dich',
+      homeHelp:
+        'Favoriten und hoch bewertete Titel erscheinen zuerst. Ein Daumen nach unten entfernt einen Vorschlag. Sobald dein Profil bereit ist, rücken Genres nach vorn, die du zu dieser Tageszeit häufig ansiehst.',
+      atThisHour: (genres: string) => 'Momentan bevorzugte Genres sind ' + genres,
       belowGate:
-        'Polyfin kennt dich noch nicht gut genug: Sieh dir noch ein paar Filme und Serien zu Ende an oder markiere sie mit „Gefällt mir“. Bis dahin zeigt Top-Tipps für dich die beliebtesten Titel, und die anderen Listen behalten ihre gewohnte Reihenfolge.',
+        'Schau noch ein paar Titel zu Ende oder bewerte sie positiv. Deine Favoriten und Bewertungen beeinflussen die Auswahl bereits.',
       facets: {
         genre: 'Genres',
         director: 'Regie',

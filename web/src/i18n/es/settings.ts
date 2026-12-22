@@ -1670,6 +1670,11 @@ const settings: typeof en = {
     codeKeys: 'Tab inserta espacios; pulse Escape y luego Tab para salir del campo.',
   },
   settingsPage: {
+    expert: 'Modo experto',
+    commonOptions:
+      'Se muestran los ajustes habituales. La búsqueda también incluye las opciones avanzadas.',
+    allOptions: 'Se muestran todos los ajustes de esta sección.',
+    finishEditing: 'Guarde o descarte los cambios antes de salir del modo experto.',
     searchHint: 'Por nombre o descripción.',
     noMatch: 'Ningún ajuste coincide con esta búsqueda.',
     sections: {

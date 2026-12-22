@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -8,6 +9,33 @@ import (
 
 	"github.com/moodiness/polyfin/internal/stremio"
 )
+
+// A quota that outlasts this page leaves the result unknown. It must
+// neither send a request nor cache an empty answer for the next page.
+func TestWatchlistChecksCanRetryAfterThePageDeadline(t *testing.T) {
+	t.Parallel()
+	e := repliedEnv(t, func(w http.ResponseWriter, _ *http.Request, resource string) {
+		answerNumbered(w, resource, []int{1})
+	})
+	e.service.SetPacing(1, time.Minute)
+	target, v, err := e.service.target(t.Context(), e.member, e.movie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := e.service.streamServing(t.Context(), v, target)[0]
+	e.service.pace.sent(stremio.HostOf(source.addon.ManifestURL), paceStreams)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	found, done, err := e.service.WatchlistVersions(ctx, e.member, e.movie)
+	if err != nil || done || len(found) != 0 || e.asked("stream") != 0 || ctx.Err() != nil {
+		t.Fatalf("during quota: %d versions, complete %v, %d requests, %v", len(found), done, e.asked("stream"), err)
+	}
+	e.wait(time.Minute + time.Second)
+	found, done, err = e.service.WatchlistVersions(t.Context(), e.member, e.movie)
+	if err != nil || !done || len(found) != 1 || e.asked("stream") != 1 {
+		t.Fatalf("after quota: %d versions, complete %v, %d requests, %v", len(found), done, e.asked("stream"), err)
+	}
+}
 
 // The watchlist checks keep within the addons' wait rules: an addon that
 // answers its streams "too many requests" is not asked again until the

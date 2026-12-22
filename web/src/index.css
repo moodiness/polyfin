@@ -44,11 +44,11 @@
 
   /* The periwinkle of the logo, white on it (4.6 to 1), hovered and pressed. */
   --color-accent: #5b63f6;
-  --color-accent-hover: #6970ff;
+  --color-accent-hover: #555ce8;
   --color-accent-press: #4f57ec;
   --color-on-accent: #fff;
   /* Links, the changed-row mark and value; `link-lit` on a lit surface (6.1 to 1). */
-  --color-link: #9ea4ff;
+  --color-link: #aeb4ff;
   --color-link-hover: #c3c6ff;
   --color-link-lit: #4c3fd9;
   /* Behind dialogs and the palette. */
@@ -58,7 +58,7 @@
      variants are for a lit surface, where `lit` swaps them in by itself. */
   --color-ok: #7fe0b0;
   --color-warn: #f3c46e;
-  --color-danger: #ff958c;
+  --color-danger: #ffa299;
   --color-ok-lit: #12663f;
   --color-warn-lit: #7a5200;
   --color-danger-lit: #b42d22;
@@ -235,7 +235,7 @@
   --color-ink-2: rgb(241 239 248 / 0.8);
   --color-ink-3: rgb(241 239 248 / 0.8);
   --color-link: var(--color-focus);
-  --color-danger: #ff958c;
+  --color-danger: #ffa299;
 }
 
 /*

@@ -54,7 +54,7 @@ function useCatalog(userId: string, selection?: CatalogSelection | null) {
     preview?.userId === userId &&
     preview.params === params &&
     !preview.signal.aborted
-  return { ...query, data: query.data ?? (partial ? preview.page : undefined) }
+  return { ...query, data: partial ? preview.page : query.data }
 }
 
 export default function Catalog({ userId }: { userId: string }) {
@@ -96,7 +96,7 @@ export default function Catalog({ userId }: { userId: string }) {
     <div className="space-y-4">
       {!series && (
         <form
-          className="flex flex-wrap items-end gap-3"
+          className="flex flex-wrap items-end gap-3 max-sm:flex-col max-sm:items-stretch"
           onSubmit={(event) => {
             event.preventDefault()
             if (!value) return
@@ -125,7 +125,7 @@ export default function Catalog({ userId }: { userId: string }) {
             </div>
           )}
           {!library && (
-            <div className="min-w-0 flex-1 basis-48">
+            <div className="min-w-0 sm:flex-1 sm:basis-48">
               <Field label={requests.name}>
                 <TextInput value={term} maxLength={200} onValue={setTerm} />
               </Field>
@@ -172,7 +172,7 @@ export default function Catalog({ userId }: { userId: string }) {
             <>
               {groups.length === 0 ? (
                 <p role="status" className="text-small text-ink-2">
-                  {results.isPending
+                  {results.isFetching
                     ? t.common.loading
                     : page?.items.length
                       ? text.noneAvailable
@@ -208,11 +208,14 @@ export default function Catalog({ userId }: { userId: string }) {
                 </ul>
               )}
               {(selected.page > 0 || page?.more) && (
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2">
                   <Button disabled={!selected.page} onClick={() => move(selected.page - 1)}>
                     {requests.previous}
                   </Button>
-                  <span className="text-small text-ink-2" role="status">
+                  <span
+                    className="text-small text-ink-2 max-sm:order-first max-sm:col-span-2"
+                    role="status"
+                  >
                     {text.page} {selected.page + 1}
                   </span>
                   <Button disabled={!page?.more} onClick={() => move(selected.page + 1)}>
@@ -256,7 +259,7 @@ function CatalogEntry({
   return (
     <div className="flex items-start gap-3">
       {!entry && <TitlePoster title={{ kind: item.kind, posterId: item.id }} />}
-      <div className="min-w-0 flex-1 space-y-1">
+      <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {serverId ? (
             <a
@@ -284,7 +287,7 @@ function CatalogEntry({
         {item.numbering && <p className="text-small text-ink">{text.numbering}</p>}
         {count > 0 && (
           <details className="text-small">
-            <summary className="focus-lit w-fit cursor-pointer rounded-control font-medium text-link">
+            <summary className="focus-lit w-fit max-w-full cursor-pointer rounded-control font-medium text-link max-sm:py-2">
               {text.versions} ({count})
             </summary>
             <ul className="mt-1 space-y-1 text-ink-2">

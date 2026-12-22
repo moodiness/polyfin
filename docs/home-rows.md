@@ -232,11 +232,11 @@ Addons describe titles with genres, years and sometimes their directors and cast
 
 The profile is confident once the titles the user liked, three at least, weigh 2.5 together: three movies finished in the last months, say.
 
-Until then, **Top picks for you** lists the libraries' first titles as their catalogs give them, the most popular first, one library after the other. Nothing else is reordered.
+Before the profile is confident, the row follows the catalogs, taking turns between libraries. Direct feedback applies even then. Favorites and titles rated at least 8 out of 10 come first. A thumbs down or a rating of 2 or less removes a title from this row. Undoing your vote updates the row on its next request. The profile learns from ratings at the next build.
 
 Once confident:
 
-- **Top picks for you** lists the titles in the order of the profile. Those it ranks the same keep the order above.
+- **Top picks for you** ranks titles within each group by the profile. Ties keep their catalog order. Genres you often watch at this time of day get a small boost in this row alone.
 - A movie's or series' similar titles, **Because you watched** rows and [movie recommendations](jellyfin-compatibility.md#movie-recommendations) are ordered half by how close each title is, and half by the profile. The sum of the two ranks decides. An album's similar albums keep their order: the profile knows nothing of music.
 - `/Items/Suggestions` puts the titles the profile ranks first first, and the others at random as before.
 - A movie's or series' page adds to its taglines why it is for the user, when the user likes one of its genres, directors or actors: "87% for you · because you like Thriller". It comes after the title's own tagline, from TMDB (see [Studios and taglines from TMDB](collections-people-and-ratings.md#studios-and-taglines-from-tmdb)) or the metadata editor, and first when the title has none.
@@ -251,6 +251,14 @@ The tagline:
 - is never saved by the metadata editor, which sends the taglines it was shown.
 
 With no history, or too little for the profile to be confident, no title has a tagline.
+
+### Viewing habits
+
+Polyfin uses the server clock. Morning starts at 05:00, afternoon at 11:00, evening at 17:00 and night at 23:00.
+
+A genre needs a positive weight and two different finished titles in the same period over the last 90 days. Each movie or series counts once, at its last playback. Hidden titles and ratings below 5 do not count toward this preference. Matching more genres gives no extra boost.
+
+**My account › Taste profile** lists the genres favored at the current time. The profile keeps counts for each period, without a list of viewing times.
 
 ### Vetoed genres
 
@@ -270,7 +278,7 @@ The profile stays on the server. Only its user sees it, under **My account › T
 - of genres, directors, cast, decades and languages, up to eight values they like and eight they like less, the weightiest first;
 - a genre whose titles leave **Top picks for you**, which says so.
 
-Before the profile is confident, the section says the lists keep their usual order.
+Before the profile is confident, the section explains how to personalize suggestions.
 
 | Setting | Where | Default | What it does |
 |---|---|---|---|
