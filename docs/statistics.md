@@ -21,16 +21,30 @@ The view follows Jellyfin `PlaybackInfo` requests for videos, songs and Live TV.
 | What you see | How to read it |
 |---|---|
 | Source selected | Polyfin found a version the app can play. Open the row for the source, versions tried, delivery method and any conversion reasons. Selection includes the analysis time. Several versions can be analyzed at once. |
-| First media byte sent | Polyfin started writing the file or a media segment. A playlist or redirect alone leaves this blank. The media request's own wait excludes the time the app took to ask for the file. |
+| Media request to first byte | How long Polyfin took to start sending the file or segment after the app requested it. This excludes the time the app waited before requesting media. |
+| First media byte sent | Time from `PlaybackInfo` until Polyfin started writing the file or a media segment. A playlist or redirect alone leaves this blank. |
 | First app report | The app sent a start or progress report. This can arrive before Polyfin sends media, or without it if the app reads the source directly. Only the player knows when the first picture appeared. |
 | Changed source | The server observed a switch to another version during playback when processing an app report. |
 | Failed | Preparation failed, a stream broke or the app reported a failed stop. Open the row for a suggested check. |
 
-The median, P95 and P99 use only the samples shown for each step, timed from the start of the request. P95 means 95% of the samples took at most that long. With few samples P99 can be the slowest one.
+The median, P95 and P99 use only the samples recorded for each step. Times start at `PlaybackInfo` except for **Media request to first byte**. P95 means 95% of the samples took at most that long. With few samples P99 can be the slowest one.
 
 The view covers up to 512 requests across all users in the last 24 hours. It lives in server memory and clears on restart. Turning off **Keep a playback history** stops recording and hides the view's data. Pre-rolls, theme songs and audiobooks are excluded.
 
 If you enable [Source reliability](versions.md#source-reliability), Polyfin also uses these requests to rank sources for each user. The optional observations share the same memory limit and lifetime. Turning off playback history stops both recording and ranking by reliability.
+
+### Recent playback changes
+
+When failures become more frequent or starts slow down, choose **Compare requests** to see the five most recent qualifying requests and the previous five. Open any row for its details. The comparison uses the current user and app filters. Choose **Refresh** to check again after a change.
+
+Polyfin compares requests from the same named app in preparation order. It skips cancellations, titles awaiting release and requests with no failure, media transfer or app report. Each comparison needs ten observations.
+
+- **Failures** appears when at least three of the latest five requests failed and there were at least two more failures than in the previous five. If a single error accounts for more than half of the recent failures, the view suggests a check for that error.
+- **Source selected** and **Media request to first byte** appear when the median at least doubles and rises by at least one second. Each step uses its own measurements from requests with the same delivery method and no recorded failure. For example, an app that reads the source directly can contribute to preparation times without providing a media wait time.
+
+For slower preparation, compare title and access checks, source discovery and selection. If media delivery slowed down, check the source and, for converted streams, transcoder load. A longer wait before the app asks for media can raise **First media byte sent** without raising **Media request to first byte**.
+
+The view shows the most recent warning for each measure. Choose an app to check it separately. The comparisons run in your browser when you view the data. They add no stored history and send no notifications.
 
 ## Playbacks
 

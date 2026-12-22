@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { ArrowClockwiseIcon, PulseIcon } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -12,7 +12,7 @@ import {
 import { ProblemReport } from '@/app/ProblemReport'
 import { settingsPath } from '@/app/navigation'
 import { dateTime, errorMessage } from '@/format'
-import { useI18n } from '@/i18n'
+import { useI18n, type Messages } from '@/i18n'
 import {
   Badge,
   Block,
@@ -30,6 +30,12 @@ import {
   StatusPill,
 } from '@/ui'
 import { attemptState, playbackReport, timings } from './attempts'
+import {
+  commonFailure,
+  playbackChanges,
+  preparationCheck,
+  type PlaybackChange,
+} from './playbackChanges'
 
 const page = 20
 
@@ -108,13 +114,16 @@ function AttemptList({ rows }: { rows: PlaybackAttempt[] }) {
   const text = t.statistics.diagnostics
   const [filter, setFilter] = useState<'all' | 'failed'>('all')
   const [count, setCount] = useState(page)
+  const changes = useMemo(() => playbackChanges(rows), [rows])
   const failed = rows.filter((a) => attemptState(a) === 'failed')
   const visible = filter === 'all' ? rows : failed
   const number = new Intl.NumberFormat(language)
+  const reports = timings(rows.map((a) => a.reportedMs))
   const stages = [
     [text.preparation, timings(rows.filter((a) => a.delivery).map((a) => a.preparationMs))],
+    [text.mediaWait, timings(rows.map((a) => a.mediaWaitMs))],
     [text.firstByte, timings(rows.map((a) => a.firstByteMs))],
-    [text.report, timings(rows.map((a) => a.reportedMs))],
+    [text.report, reports],
   ] as const
   return (
     <>
@@ -125,12 +134,24 @@ function AttemptList({ rows }: { rows: PlaybackAttempt[] }) {
           value={number.format(failed.length)}
           tone={failed.length ? 'danger' : undefined}
         />
-        <FigureTile label={text.confirmed} value={number.format(stages[2][1].count)} />
+        <FigureTile label={text.confirmed} value={number.format(reports.count)} />
         <FigureTile
           label={text.switches}
           value={number.format(rows.filter((a) => a.switched).length)}
         />
       </div>
+      {changes.length > 0 && (
+        <Block title={text.changes.title}>
+          <div className="space-y-3">
+            {changes.map((change) => (
+              <ChangeNotice
+                key={change.metric + change.recent[0].started + '-' + change.recent[0].id}
+                change={change}
+              />
+            ))}
+          </div>
+        </Block>
+      )}
       <Block title={text.timings}>
         <div className="space-y-2 sm:hidden">
           {stages.map(([label, series]) => (
@@ -223,7 +244,83 @@ function AttemptList({ rows }: { rows: PlaybackAttempt[] }) {
   )
 }
 
-function AttemptRow({ a }: { a: PlaybackAttempt }) {
+function failureHelp(text: Messages['statistics']['diagnostics'], code?: string) {
+  return code && Object.hasOwn(text.helpFor, code)
+    ? text.helpFor[code as keyof typeof text.helpFor]
+    : ''
+}
+
+function ChangeNotice({ change }: { change: PlaybackChange }) {
+  const { t, language } = useI18n()
+  const text = t.statistics.diagnostics
+  const words = text.changes
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const { metric, recent, previous, now, before } = change
+  const first = recent[0]
+  const number = new Intl.NumberFormat(language)
+  const label = {
+    failures: text.errors,
+    preparationMs: text.preparation,
+    mediaWaitMs: text.mediaWait,
+  }[metric]
+  const delivery = metric === 'failures' ? '' : t.versions.deliveries[first.delivery]
+  const suggestion =
+    metric === 'failures'
+      ? failureHelp(text, commonFailure(recent)) || words.mixed
+      : metric === 'mediaWaitMs'
+        ? words.mediaWaitMs
+        : words[preparationCheck(change)]
+  return (
+    <div>
+      <Notice
+        tone="warn"
+        action={
+          <Button
+            size="sm"
+            aria-expanded={open}
+            aria-describedby={id + '-title'}
+            aria-controls={open ? id : undefined}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? words.hide : words.compare}
+          </Button>
+        }
+      >
+        <h3 id={id + '-title'} className="font-semibold wrap-anywhere">
+          {[label, first.app, delivery].filter(Boolean).join(' · ')}
+        </h3>
+        <p className="figures">
+          {metric === 'failures'
+            ? words.failures(now, before, recent.length)
+            : words.timing(number.format(now), number.format(before), recent.length)}
+        </p>
+        <p className="mt-1 text-small text-ink-2">{suggestion}</p>
+      </Notice>
+      {open && (
+        <div id={id} className="mt-3 space-y-3">
+          {(
+            [
+              [words.latest, recent],
+              [words.previous, previous],
+            ] as const
+          ).map(([title, sample]) => (
+            <section key={title}>
+              <h4 className="mb-1.5 text-small font-semibold text-ink-2">{title}</h4>
+              <Panel flush>
+                {sample.map((a) => (
+                  <AttemptRow key={a.started + '-' + a.id} a={a} metric={metric} />
+                ))}
+              </Panel>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AttemptRow({ a, metric }: { a: PlaybackAttempt; metric?: PlaybackChange['metric'] }) {
   const { t, language } = useI18n()
   const text = t.statistics.diagnostics
   const state = attemptState(a)
@@ -240,14 +337,20 @@ function AttemptRow({ a }: { a: PlaybackAttempt }) {
     [text.report, a.reportedMs],
     [text.stop, a.stoppedMs],
   ] as const
-  const suggestion =
-    a.failure && Object.hasOwn(text.helpFor, a.failure)
-      ? text.helpFor[a.failure as keyof typeof text.helpFor]
-      : ''
+  const suggestion = failureHelp(text, a.failure)
+  const ms = metric && metric !== 'failures' ? a[metric] : null
   return (
     <OpenRow
       label={a.name || text.unknown}
-      help={[dateTime(a.started, language), a.user, a.app, a.device].filter(Boolean).join(' · ')}
+      help={[
+        ms !== null && number.format(ms) + ' ms',
+        dateTime(a.started, language),
+        a.user,
+        a.app,
+        a.device,
+      ]
+        .filter(Boolean)
+        .join(' · ')}
       value={
         <StatusPill tone={state === 'failed' ? 'danger' : a.reportedMs !== null ? 'ok' : 'muted'}>
           {text.states[state]}

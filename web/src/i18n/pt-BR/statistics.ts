@@ -22,7 +22,28 @@ const statistics: typeof en = {
       firstByte: 'Primeiro byte de mídia enviado',
       report: 'Primeiro aviso do aplicativo',
       explanation:
-        'Tempos desde a solicitação PlaybackInfo. Só contam as etapas observadas. O primeiro byte pode vir antes da primeira imagem. P95 abrange 95% das amostras.',
+        'Os tempos começam com PlaybackInfo, exceto a espera pela mídia, que começa quando o aplicativo solicita o arquivo ou segmento. Só contam as etapas observadas. O primeiro byte pode vir antes da primeira imagem. P95 abrange 95% das amostras.',
+      changes: {
+        title: 'Mudanças recentes na reprodução',
+        compare: 'Comparar solicitações',
+        hide: 'Ocultar comparação',
+        latest: 'Últimas solicitações',
+        previous: 'Solicitações anteriores',
+        failures: (now: number, before: number, n: number) =>
+          `Das últimas ${n} solicitações, ${now} falharam, em comparação com ${before} das ${n} anteriores.`,
+        timing: (now: string, before: string, n: number) =>
+          `A mediana das últimas ${n} solicitações subiu para ${now} ms, em comparação com ${before} ms nas ${n} anteriores.`,
+        mixed: 'Abra as solicitações que falharam para ver cada erro e a verificação sugerida.',
+        preparation: 'Compare as versões testadas e a duração de cada etapa da preparação.',
+        lookupMs:
+          'A verificação do título e das permissões está mais lenta. Confira a carga do servidor e os tempos de resposta do banco de dados.',
+        sourcesMs:
+          'A busca de fontes está mais lenta. Verifique quanto tempo a biblioteca ou as extensões levam para retornar as versões.',
+        selectionMs:
+          'A seleção está mais lenta. Compare o número de versões testadas e o tempo de análise.',
+        mediaWaitMs:
+          'Verifique o tempo de resposta da fonte e, em caso de conversão, a carga do transcodificador.',
+      },
       recent: 'Solicitações recentes',
       all: 'Todas',
       noFailures: 'Nenhuma falha nesta seleção.',

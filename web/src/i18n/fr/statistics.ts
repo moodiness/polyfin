@@ -22,7 +22,28 @@ const statistics: typeof en = {
       firstByte: 'Premier octet média envoyé',
       report: 'Premier signal de l’appli',
       explanation:
-        'Délais depuis la requête PlaybackInfo. Seules les étapes observées comptent. Le premier octet envoyé peut précéder la première image. Le P95 couvre 95 % des mesures.',
+        'Les délais partent de PlaybackInfo, sauf l’attente du média qui commence à la demande du fichier ou du segment. Seules les étapes observées comptent. Le premier octet peut précéder la première image. Le P95 couvre 95 % des mesures.',
+      changes: {
+        title: 'Évolution récente des lectures',
+        compare: 'Comparer les requêtes',
+        hide: 'Masquer la comparaison',
+        latest: 'Dernières requêtes',
+        previous: 'Requêtes précédentes',
+        failures: (now: number, before: number, n: number) =>
+          `Sur les ${n} dernières requêtes, ${now} ont échoué, contre ${before} sur les ${n} précédentes.`,
+        timing: (now: string, before: string, n: number) =>
+          `La médiane atteint ${now} ms sur les ${n} dernières requêtes, contre ${before} ms sur les ${n} précédentes.`,
+        mixed: 'Ouvrez les requêtes en échec pour voir chaque erreur et la vérification proposée.',
+        preparation: 'Comparez les versions essayées et la durée de chaque étape de préparation.',
+        lookupMs:
+          'La vérification du titre et des droits prend plus de temps. Vérifiez la charge du serveur et les temps de réponse de la base de données.',
+        sourcesMs:
+          'La recherche des sources prend plus de temps. Vérifiez le délai de réponse de la médiathèque ou des extensions.',
+        selectionMs:
+          'La sélection prend plus de temps. Comparez le nombre de versions essayées et leur temps d’analyse.',
+        mediaWaitMs:
+          'Vérifiez le temps de réponse de la source et, en cas de conversion, la charge du transcodeur.',
+      },
       recent: 'Requêtes récentes',
       all: 'Toutes',
       noFailures: 'Aucun échec pour cette sélection.',
