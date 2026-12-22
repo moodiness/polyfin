@@ -93,6 +93,11 @@ type conn struct {
 	runBytes, runBlocks int64
 	rate                float64
 	host                string
+	// prefix is the part of next already read into the fetch buffer.
+	// Relays copy from it under the source lock, before the fetch can
+	// reuse it. Served bytes count towards the block's first read.
+	prefix []byte
+	served int
 	// via is the address pinned the connection reads, nil for the origin.
 	via *pin
 	// The fetch's own: the slot held of the host, the body read, the
@@ -261,7 +266,7 @@ func (s *Source) work(c *conn) {
 			have = 0
 		}
 		length := s.blockLength(block)
-		n, err := s.readBlock(c, buffer[have:length])
+		n, err := s.readBlock(c, buffer[:length], have)
 		n += have
 		have = 0
 		if s.dropped(c) {
@@ -276,7 +281,7 @@ func (s *Source) work(c *conn) {
 		var wait time.Duration
 		switch {
 		case n == length:
-			if err := s.store(block, buffer[:n], false); err != nil {
+			if err := s.storeBlock(block, buffer[:n], false, c.served); err != nil {
 				s.fail(c, err)
 				return
 			}
@@ -315,7 +320,7 @@ func (s *Source) work(c *conn) {
 			}
 			if c.failures++; c.failures >= attempts || stalledAgain {
 				if c.cuts >= attempts && c.cutAt > 0 {
-					if err := s.cutShort(block, buffer[:n]); err != nil {
+					if err := s.cutShort(block, buffer[:n], c.served); err != nil {
 						s.fail(c, err)
 						return
 					}
@@ -829,10 +834,15 @@ func (s *Source) advance(c *conn, n int) {
 
 // readBlock reads one block over connection c, closing it once it goes
 // the stall timeout without a byte.
-func (s *Source) readBlock(c *conn, p []byte) (int, error) {
+func (s *Source) readBlock(c *conn, block []byte, have int) (int, error) {
 	s.mu.Lock()
 	cancel := c.cancel
 	stall := cmp.Or(s.origin.StallTimeout, s.cache.stallTimeout)
+	// A retry starting inside the block keeps the bytes already served.
+	if have == 0 {
+		c.served = 0
+	}
+	known := s.size >= 0
 	meter := s.meter()
 	s.mu.Unlock()
 	var stalled atomic.Bool
@@ -846,7 +856,12 @@ func (s *Source) readBlock(c *conn, p []byte) (int, error) {
 	if progressing != nil {
 		progressing.onProgress(func() { timer.Reset(stall) })
 	}
-	n, err := io.ReadFull(watched{c.body, timer, stall, meter}, p)
+	body := watched{body: c.body, timer: timer, after: stall, meter: meter}
+	if known {
+		body.source, body.conn, body.block, body.end = s, c, block, have
+	}
+	p := block[have:]
+	n, err := io.ReadFull(&body, p)
 	timer.Stop()
 	if progressing != nil {
 		progressing.onProgress(nil)
@@ -854,27 +869,59 @@ func (s *Source) readBlock(c *conn, p []byte) (int, error) {
 	if stalled.Load() && n < len(p) {
 		err = fmt.Errorf("%w: no byte for %s", ErrStalled, stall)
 	}
+	if c.prefix != nil {
+		s.mu.Lock()
+		c.prefix = nil
+		s.mu.Unlock()
+	}
 	return n, err
 }
 
 // watched is a body whose reads push back a watchdog, and are counted by
 // meter unless it is nil.
 type watched struct {
-	body  io.Reader
-	timer *time.Timer
-	after time.Duration
-	meter *bandwidth.Meter
+	body   io.Reader
+	timer  *time.Timer
+	after  time.Duration
+	meter  *bandwidth.Meter
+	source *Source
+	conn   *conn
+	block  []byte
+	end    int
 }
 
-func (w watched) Read(p []byte) (int, error) {
+func (w *watched) Read(p []byte) (int, error) {
 	n, err := w.body.Read(p)
 	if n > 0 {
 		w.timer.Reset(w.after)
 		if w.meter != nil {
 			w.meter.Add(n)
 		}
+		if w.block != nil {
+			w.publish(n)
+		}
 	}
 	return n, err
+}
+
+// publish lets players read a slow block in 32 KiB steps. ReadFull
+// writes only after the bytes already returned by Read. The last part
+// goes through the cache, where only whole blocks are visible.
+func (w *watched) publish(n int) {
+	const step = 32 << 10
+	start := w.end
+	w.end += n
+	if w.end == len(w.block) || start/step == w.end/step || w.source.relays.Load() == 0 {
+		return
+	}
+	s := w.source
+	s.mu.Lock()
+	w.conn.prefix = w.block[:w.end:w.end]
+	if wait := s.wanted[w.conn.next]; wait != nil && wait.more != nil {
+		close(wait.more)
+		wait.more = nil
+	}
+	s.mu.Unlock()
 }
 
 // meter counts the bytes the source receives: nil when the cache counts

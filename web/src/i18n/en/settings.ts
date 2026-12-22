@@ -514,7 +514,7 @@ const settings = {
     firstVersionGroup: 'Title pages in apps',
     firstVersionWait: 'Wait for the first version',
     firstVersionWaitHelp:
-      'In apps other than the web player, the page of a movie or an episode that lists no version yet waits for the first one found instead of opening without one. Off by default.',
+      'Apps other than the web player can wait for the first version of a movie or episode. Off by default. Even when this is off, Moonfin can wait up to one second for two versions.',
     firstVersionWaitSeconds: 'Longest wait (seconds)',
     firstVersionWaitSecondsHelp: (r: RangeText) =>
       `Past it, the page opens without a version, as when off. From ${r.min} to ${r.max} seconds.`,

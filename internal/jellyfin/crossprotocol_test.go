@@ -44,13 +44,20 @@ func (o securelyReached) Open(ctx context.Context, method, target string, header
 	if err != nil || parsed.Scheme != "https" || parsed.Host != publicSource {
 		return o.Opener.Open(ctx, method, target, header, confined)
 	}
-	parsed.Host = strings.TrimPrefix(o.secure.URL, "https://")
-	request, err := http.NewRequestWithContext(ctx, method, parsed.String(), nil)
+	request, err := http.NewRequestWithContext(ctx, method, target, nil)
 	if err != nil {
 		return nil, err
 	}
 	request.Header = header.Clone()
-	return o.secure.Client().Do(request)
+	// The local TLS server stands in for publicSource. Reporting its
+	// address as a redirect would make later ranges bypass this opener.
+	local := request.Clone(ctx)
+	local.URL.Host = strings.TrimPrefix(o.secure.URL, "https://")
+	response, err := o.secure.Client().Do(local)
+	if err == nil {
+		response.Request = request
+	}
+	return response, err
 }
 
 // httpsSourceServer is a server whose one addon, the server's, lists one
@@ -199,7 +206,8 @@ func TestMustRelayOnlyPlayersThatRefuseCrossProtocolRedirects(t *testing.T) {
 }
 
 // A player behind an HTTPS reverse proxy must receive the requested
-// bytes at the same URL on a seek, including after a fresh PlaybackInfo.
+// bytes on a seek, including after stopping, reading the resume point
+// from the title and asking for a fresh PlaybackInfo.
 func TestAndroidHTTPSSeekAndResume(t *testing.T) {
 	t.Parallel()
 	const file = "\x00\x00\x00\x18ftypmp42abcdefghijklmnopqrstuv"
@@ -225,12 +233,20 @@ func TestAndroidHTTPSSeekAndResume(t *testing.T) {
 			t.Fatal(err)
 		}
 		if i == 0 {
-			playbackSetup{testServer: s, user: u}.analyzed(t, versions[0], "h264-aac-mp4")
+			// Match the movie's runtime. Short clips have no resume point.
+			analysis := clipAnalysis(t, "h264-aac-mp4")
+			analysis.Duration = 2 * time.Hour
+			s.storeAnalysis(t, versions[0], analysis)
 		}
-		for _, start := range []time.Duration{0, 7 * time.Minute} {
+		var start time.Duration
+		for attempt := range 2 {
 			answer := s.androidPlaybackInfo(t, header(token), movie, "", "android-tv-exoplayer", start)
+			source := answer.MediaSources[0]
+			if source.ETag != versions[0].ID.String() {
+				t.Fatalf("%s resumed another version", client)
+			}
 			for _, seek := range []struct{ header, want string }{{"bytes=21-24", file[21:25]}, {"bytes=12-", file[12:]}} {
-				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, answer.MediaSources[0].Path, nil)
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, source.Path, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -249,6 +265,23 @@ func TestAndroidHTTPSSeekAndResume(t *testing.T) {
 				resp.Body.Close()
 				if err != nil || resp.StatusCode != 206 || resp.Header.Get("Content-Range") == "" || string(got) != seek.want {
 					t.Errorf("%s %s start %v: code %d, range %s, len %d, error %v", client, seek.header, start, resp.StatusCode, resp.Header.Get("Content-Range"), len(got), err)
+				}
+			}
+			if attempt == 0 {
+				const stop = 7 * time.Minute
+				report := map[string]any{"ItemId": movie, "MediaSourceId": source.Id, "PlaySessionId": answer.PlaySessionId,
+					"PlayMethod": "DirectPlay", "PositionTicks": 0}
+				for _, path := range []string{"/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped"} {
+					if status, _ := s.call(http.MethodPost, path, header(token), report); status != http.StatusNoContent {
+						t.Fatalf("%s %s: %d", client, path, status)
+					}
+					report["PositionTicks"] = ticks(stop)
+				}
+				var details BaseItemDto
+				s.get(t, "/Users/"+u.ID.String()+"/Items/"+movie, token, &details)
+				start = time.Duration(details.UserData.PlaybackPositionTicks) * 100
+				if start != stop {
+					t.Fatalf("%s resume point %v, want %v", client, start, stop)
 				}
 			}
 		}

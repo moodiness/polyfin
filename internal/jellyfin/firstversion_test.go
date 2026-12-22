@@ -105,7 +105,8 @@ func (h heldSetup) waiting() int {
 
 // placeholder reports whether sources are the title's placeholder alone.
 func (h heldSetup) placeholder(sources []MediaSourceInfo) bool {
-	return len(sources) == 1 && sources[0].Id == h.movie
+	// A real first version can share the title's Id. Its ETag is its own.
+	return len(sources) == 1 && sources[0].Id == h.movie && sources[0].ETag == h.movie
 }
 
 func TestColdDetailsWaitForTheFirstVersion(t *testing.T) {
@@ -130,6 +131,94 @@ func TestColdDetailsWaitForTheFirstVersion(t *testing.T) {
 	if got := h.progress(t); got.Pending != 1 || got.Known != 2 {
 		t.Errorf("progress once the details answered: %+v", got)
 	}
+}
+
+// Moonfin asks for tracks when the details list a placeholder. It then
+// keeps only analyzed sources, even when two versions are already listed.
+func TestMoonfinDetailsListTwoVersionsBeforeAnalysis(t *testing.T) {
+	t.Parallel()
+	first, next, slow := newScriptedAddon(t, "First"), newScriptedAddon(t, "Next"), newScriptedAddon(t, "Slow")
+	h := coldOn(t, 0, 10*time.Second, first.url, next.url, slow.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin for Android", 1)
+	answer := h.askDetails(t.Context(), auth)
+	eventually(t, "the addons to be asked", func() bool { return slow.asked.Load() == 1 })
+	first.replies <- 1
+	eventually(t, "one version", func() bool { return h.progress(t).Known == 1 })
+	next.replies <- 1
+	check := func(answer <-chan detailsAnswer) {
+		t.Helper()
+		select {
+		case got := <-answer:
+			if got.err != nil || len(got.sources) != 2 || got.sources[0].ETag == got.sources[1].ETag {
+				t.Fatalf("details before the last addon answered: %d versions, error %v", len(got.sources), got.err)
+			}
+			for _, s := range got.sources {
+				if len(s.MediaStreams) != 0 {
+					t.Fatalf("unexpected tracks for %s", s.Name)
+				}
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("details waited for a third version")
+		}
+	}
+	check(answer)
+	check(h.askDetails(t.Context(), auth))
+	slow.replies <- 0
+	if first.asked.Load() != 1 || next.asked.Load() != 1 || slow.asked.Load() != 1 {
+		t.Fatal("reopening the title asked the addons again")
+	}
+}
+
+func TestMoonfinDetailsGiveUpAfterOneSecondByDefault(t *testing.T) {
+	t.Parallel()
+	const second = 300 * time.Millisecond
+	slow := newHeldAddon(t, "Slow", false)
+	h := coldOn(t, 0, second, slow.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin", 1)
+	select {
+	case got := <-h.askDetails(t.Context(), auth):
+		if got.err != nil || !h.placeholder(got.sources) || got.took < second || h.waiting() != 0 {
+			t.Fatalf("got %d sources after %v, error %v", len(got.sources), got.took, got.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("details still waiting for the slow addon")
+	}
+	slow.answer()
+	h.reaches(t, VersionProgress{Count: 2, Known: 2}, "Slow", "Slow")
+	if slow.asked.Load() != 1 {
+		t.Fatal("the timeout started another request")
+	}
+}
+
+// A second source cannot hold up an available first version for the
+// whole configured wait. A missing first version still gets that wait.
+func TestMoonfinWaitForASecondVersionIsBounded(t *testing.T) {
+	t.Parallel()
+	const second = 300 * time.Millisecond
+	first, slow := newScriptedAddon(t, "First"), newScriptedAddon(t, "Slow")
+	h := coldOn(t, 30, second, first.url, slow.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin", 1)
+	answer := h.askDetails(t.Context(), auth)
+	eventually(t, "the details to wait", func() bool { return h.waiting() == 1 })
+	select {
+	case <-answer:
+		t.Fatal("gave up on the first version after just one second")
+	case <-time.After(2 * second):
+	}
+	first.replies <- 1
+	check := func(answer <-chan detailsAnswer) {
+		t.Helper()
+		select {
+		case got := <-answer:
+			if got.err != nil || len(got.sources) != 1 || h.placeholder(got.sources) || got.took < second {
+				t.Fatalf("got %d sources after %v, error %v", len(got.sources), got.took, got.err)
+			}
+		case <-time.After(4 * time.Second):
+			t.Fatal("waited for the slow addon despite a version being available")
+		}
+	}
+	check(answer)
+	check(h.askDetails(t.Context(), auth))
 }
 
 func TestColdDetailsAnswerOnceTheAddonsHaveNothing(t *testing.T) {
