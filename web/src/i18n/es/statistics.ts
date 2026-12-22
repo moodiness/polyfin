@@ -22,7 +22,28 @@ const statistics: typeof en = {
       firstByte: 'Primer byte de contenido enviado',
       report: 'Primer informe de la aplicación',
       explanation:
-        'Tiempos desde la solicitud PlaybackInfo. Solo cuentan las etapas observadas. El primer byte puede preceder a la primera imagen. P95 abarca el 95 % de las muestras.',
+        'Los tiempos empiezan con PlaybackInfo, salvo la espera del contenido, que empieza al solicitar el archivo o segmento. Solo cuentan las etapas observadas. El primer byte puede preceder a la primera imagen. P95 abarca el 95 % de las muestras.',
+      changes: {
+        title: 'Cambios recientes en la reproducción',
+        compare: 'Comparar solicitudes',
+        hide: 'Ocultar comparación',
+        latest: 'Últimas solicitudes',
+        previous: 'Solicitudes anteriores',
+        failures: (now: number, before: number, n: number) =>
+          `Fallaron ${now} de las últimas ${n} solicitudes, frente a ${before} de las ${n} anteriores.`,
+        timing: (now: string, before: string, n: number) =>
+          `La mediana de las últimas ${n} solicitudes subió a ${now} ms, frente a ${before} ms en las ${n} anteriores.`,
+        mixed: 'Abre las solicitudes fallidas para ver cada error y la comprobación sugerida.',
+        preparation: 'Compara las versiones probadas y la duración de cada etapa de preparación.',
+        lookupMs:
+          'La comprobación del título y de los permisos tarda más. Revisa la carga del servidor y los tiempos de respuesta de la base de datos.',
+        sourcesMs:
+          'La búsqueda de fuentes tarda más. Comprueba cuánto tardan la biblioteca o los complementos en devolver las versiones.',
+        selectionMs:
+          'La selección tarda más. Compara el número de versiones probadas y el tiempo de análisis.',
+        mediaWaitMs:
+          'Comprueba el tiempo de respuesta de la fuente y, si hay conversión, la carga del transcodificador.',
+      },
       recent: 'Solicitudes recientes',
       all: 'Todas',
       noFailures: 'Ningún fallo en esta selección.',

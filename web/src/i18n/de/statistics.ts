@@ -23,7 +23,30 @@ const statistics: typeof en = {
       firstByte: 'Erstes Medienbyte gesendet',
       report: 'Erste App-Meldung',
       explanation:
-        'Zeiten ab der PlaybackInfo-Anfrage. Nur beobachtete Schritte zählen. Das erste Byte kann vor dem ersten Bild gesendet werden. P95 umfasst 95 % der Werte.',
+        'Die Zeiten beginnen mit PlaybackInfo. Die Wartezeit auf Medien beginnt erst mit der Anfrage nach der Datei oder dem Segment. Nur beobachtete Schritte zählen. Das erste Byte kann vor dem ersten Bild eintreffen. P95 umfasst 95 % der Werte.',
+      changes: {
+        title: 'Änderungen bei der Wiedergabe',
+        compare: 'Anfragen vergleichen',
+        hide: 'Vergleich ausblenden',
+        latest: 'Neueste Anfragen',
+        previous: 'Vorherige Anfragen',
+        failures: (now: number, before: number, n: number) =>
+          `Von den letzten ${n} Anfragen schlugen ${now} fehl, bei den ${n} davor waren es ${before}.`,
+        timing: (now: string, before: string, n: number) =>
+          `Der Median der letzten ${n} Anfragen stieg auf ${now} ms. Bei den ${n} davor lag er bei ${before} ms.`,
+        mixed:
+          'Öffnen Sie die fehlgeschlagenen Anfragen, um die Fehler und die empfohlenen Schritte zu sehen.',
+        preparation:
+          'Vergleichen Sie die geprüften Versionen und die Dauer der einzelnen Vorbereitungsschritte.',
+        lookupMs:
+          'Die Prüfung von Titel und Zugriff dauert länger. Prüfen Sie die Serverauslastung und die Antwortzeiten der Datenbank.',
+        sourcesMs:
+          'Die Quellensuche dauert länger. Prüfen Sie, wie schnell die Bibliothek oder die Erweiterungen Versionen liefern.',
+        selectionMs:
+          'Die Auswahl dauert länger. Vergleichen Sie die Anzahl der geprüften Versionen und deren Analysezeiten.',
+        mediaWaitMs:
+          'Prüfen Sie die Antwortzeit der Quelle und bei einer Konvertierung die Auslastung des Transcoders.',
+      },
       recent: 'Letzte Anfragen',
       all: 'Alle',
       noFailures: 'Keine Fehler für diese Auswahl.',

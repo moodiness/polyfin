@@ -1,3 +1,6 @@
+# Only static assets are copied from this platform. See jellyfin-web below.
+ARG JELLYFIN_WEB_PLATFORM=linux/amd64
+
 # The web and Go stages run natively on the builder and cross-compile; only
 # the final stage installs packages for the target platform, under emulation
 # when it differs.
@@ -30,10 +33,14 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -tags productio
 # - its built files, taken unmodified from the official Jellyfin image,
 #   pinned by the digest of its multi-platform index: the very files
 #   Jellyfin 12.4 serves, with no Node.js build to reproduce. They are the
-#   same on every platform, so the builder's are taken;
+#   same on every platform, but their modification times differ. Always
+#   copy from the same platform as the release builder to keep Last-Modified
+#   and the layer digest stable when building on a different architecture.
+#   No program from this image runs during the build.
 # - its source code (GPL-2.0), which the release workflow attaches to every
 #   Polyfin release; no image build reads it.
-FROM --platform=$BUILDPLATFORM jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771 AS jellyfin-web
+# hadolint ignore=DL3029
+FROM --platform=$JELLYFIN_WEB_PLATFORM jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771 AS jellyfin-web
 
 # The downloads from GitHub: curl retries its passing failures, which ADD
 # does not, then each file is checked against its pinned SHA-256, from a
@@ -256,14 +263,16 @@ COPY --from=users /etc/passwd /etc/group /tools/etc/
 COPY --from=pg-dump /pg-dump/ /client/
 COPY --from=postgresql-server /usr/ /server/usr/
 COPY --from=tesseract /tesseract/ /ocr/
-COPY --from=jellyfin-web /jellyfin/jellyfin-web/ /web/usr/share/polyfin/jellyfin-web/
+# COPY cache keys ignore modification times. Use a new staging path so
+# builders with an older /web layer also pick up the release timestamps.
+COPY --from=jellyfin-web /jellyfin/jellyfin-web/ /player/usr/share/polyfin/jellyfin-web/
 COPY third_party/jellyfin-web/LICENSE third_party/jellyfin-web/NOTICE /notices/usr/share/doc/jellyfin-web/
 COPY third_party/hls.js/LICENSE third_party/hls.js/NOTICE /notices/usr/share/doc/hls.js/
 COPY third_party/lumaaglaass/LICENSE third_party/lumaaglaass/NOTICE /notices/usr/share/doc/lumaaglaass/
 COPY third_party/figtree/LICENSE third_party/figtree/NOTICE /notices/usr/share/doc/figtree/
 RUN mkdir -p /volume/data \
 	&& find /tools /client /server /notices /volume -exec touch -h -d @0 {} + \
-	&& find /web /ocr -type d -exec touch -h -d @0 {} +
+	&& find /player /ocr -type d -exec touch -h -d @0 {} +
 
 # The same Debian on both platforms. amd64 adds libva and the VA drivers of
 # AMD and Intel GPUs, Intel's from non-free, and what NVIDIA's Vulkan driver
@@ -277,14 +286,15 @@ FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee
 # Packages are left unpinned so that each build gets Debian's security fixes.
 # Only normalize files and directories touched by this install. Touching
 # every file in the base image would copy it into this layer a second time.
+# Keep Rosetta's cache under /root out of the driver layer on Apple silicon.
 # hadolint ignore=DL3008
-RUN --mount=type=tmpfs,target=/tmp touch -d '1 minute ago' /tmp/before-install \
+RUN --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/root touch -d '1 minute ago' /tmp/before-install \
 	&& sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
 	&& apt-get update -o Acquire::Retries=5 -o APT::Update::Error-Mode=any \
 	&& apt-get install -y --no-install-recommends -o Acquire::Retries=5 libva2 libva-drm2 mesa-va-drivers intel-media-va-driver-non-free \
 		libvulkan1 libegl1 libxext6 \
 	&& rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log /var/cache/ldconfig/aux-cache \
-	&& find /etc /root /usr /var -newer /tmp/before-install \
+	&& find /etc /usr /var -newer /tmp/before-install \
 		! -path /etc/hosts ! -path /etc/hostname ! -path /etc/resolv.conf -exec touch -h -d @0 {} +
 
 # A stage of this file, chosen by platform: no tag to give.
@@ -296,7 +306,7 @@ COPY --from=runtime-files /client/ /
 COPY --from=runtime-files /ocr/ /
 # As before, PostgreSQL's libxml2 takes precedence over OCR's symlink.
 COPY --from=runtime-files /server/ /
-COPY --from=runtime-files /web/ /
+COPY --from=runtime-files /player/ /
 COPY --from=runtime-files /notices/ /
 # A new named volume takes the ownership of /data from the image. Keep
 # the directory independent of the executable, the last layer to change.

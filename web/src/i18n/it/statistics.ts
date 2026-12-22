@@ -22,7 +22,28 @@ const statistics: typeof en = {
       firstByte: 'Primo byte multimediale inviato',
       report: 'Prima segnalazione dell’app',
       explanation:
-        'Tempi dalla richiesta PlaybackInfo. Contano solo le fasi osservate. Il primo byte può precedere la prima immagine. P95 copre il 95% dei campioni.',
+        'I tempi partono da PlaybackInfo, tranne l’attesa del contenuto che inizia alla richiesta del file o del segmento. Contano solo le fasi osservate. Il primo byte può precedere la prima immagine. P95 copre il 95% dei campioni.',
+      changes: {
+        title: 'Cambiamenti recenti nella riproduzione',
+        compare: 'Confronta richieste',
+        hide: 'Nascondi confronto',
+        latest: 'Ultime richieste',
+        previous: 'Richieste precedenti',
+        failures: (now: number, before: number, n: number) =>
+          `Sono fallite ${now} delle ultime ${n} richieste, rispetto a ${before} delle ${n} precedenti.`,
+        timing: (now: string, before: string, n: number) =>
+          `La mediana delle ultime ${n} richieste è salita a ${now} ms, rispetto a ${before} ms delle ${n} precedenti.`,
+        mixed: 'Apri le richieste non riuscite per vedere ogni errore e il controllo suggerito.',
+        preparation: 'Confronta le versioni provate e la durata di ogni fase di preparazione.',
+        lookupMs:
+          'La verifica del titolo e dei permessi richiede più tempo. Controlla il carico del server e i tempi di risposta del database.',
+        sourcesMs:
+          'La ricerca delle origini richiede più tempo. Verifica quanto impiegano la libreria o le estensioni a restituire le versioni.',
+        selectionMs:
+          'La selezione richiede più tempo. Confronta il numero di versioni provate e il tempo di analisi.',
+        mediaWaitMs:
+          'Verifica il tempo di risposta dell’origine e, in caso di conversione, il carico del transcodificatore.',
+      },
       recent: 'Richieste recenti',
       all: 'Tutte',
       noFailures: 'Nessun errore per questa selezione.',

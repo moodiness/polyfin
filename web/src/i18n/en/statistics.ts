@@ -21,7 +21,28 @@ const statistics = {
       firstByte: 'First media byte sent',
       report: 'First app report',
       explanation:
-        'Times start at PlaybackInfo. Only observed steps count. The first byte sent by the server can precede the first picture. P95 covers 95% of the samples.',
+        'Times start at PlaybackInfo, except the wait for media, which starts when the app requests the file or segment. Only observed steps count. The first byte can precede the first picture. P95 covers 95% of samples.',
+      changes: {
+        title: 'Recent playback changes',
+        compare: 'Compare requests',
+        hide: 'Hide comparison',
+        latest: 'Latest requests',
+        previous: 'Previous requests',
+        failures: (now: number, before: number, n: number) =>
+          `${now} of the last ${n} requests failed, up from ${before} of the previous ${n}.`,
+        timing: (now: string, before: string, n: number) =>
+          `The median for the last ${n} requests rose to ${now} ms from ${before} ms for the previous ${n}.`,
+        mixed: 'Open the failed requests to check each error and the suggested next step.',
+        preparation: 'Compare the versions tried and the time spent on each preparation step.',
+        lookupMs:
+          'Title and access checks took longer. Check the server load and database response times.',
+        sourcesMs:
+          'Finding sources took longer. Check how quickly the library or add-ons return versions.',
+        selectionMs:
+          'Selection took longer. Compare the number of versions tried and the time spent analyzing them.',
+        mediaWaitMs:
+          'Check how quickly the source responds and, for converted streams, the load on the transcoder.',
+      },
       recent: 'Recent requests',
       all: 'All',
       noFailures: 'No failures for this selection.',
