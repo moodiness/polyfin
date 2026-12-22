@@ -145,8 +145,11 @@ func TestAVersionRefusedForAnErrorFileIsAskedAgainAfterAMinute(t *testing.T) {
 	const size = 20 << 20
 	host := &outageHost{file: make([]byte, size), errorFile: make([]byte, errorFileSize)}
 	s := newService(t, host, "ffprobe", nil)
-	var clock clockAhead
-	s.now = clock.now
+	// All failures start at the same instant, even if the reads take
+	// longer than a second under the race detector.
+	start := time.Now()
+	var elapsed atomic.Int64
+	s.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
 	version := func(id byte) library.Version {
 		return library.Version{ID: accounts.ID{id}, Addon: "addon", Origin: library.Origin{Addon: accounts.ID{9}},
 			URL: "https://93.184.216.34/" + string('a'+rune(id)) + ".mkv", Size: size}
@@ -173,7 +176,7 @@ func TestAVersionRefusedForAnErrorFileIsAskedAgainAfterAMinute(t *testing.T) {
 		// As the play's watch keeps it.
 		s.fail(v, err)
 	}
-	clock.advance(slowFailureTTL - time.Second)
+	elapsed.Store(int64(slowFailureTTL - time.Nanosecond))
 	for _, v := range refused {
 		if !s.Failed(v.ID) {
 			t.Errorf("the version %d is tried again before a minute", v.ID[0])
@@ -181,7 +184,7 @@ func TestAVersionRefusedForAnErrorFileIsAskedAgainAfterAMinute(t *testing.T) {
 	}
 
 	host.down.Store(false)
-	clock.advance(time.Second)
+	elapsed.Store(int64(slowFailureTTL))
 	// All three before any is read: the first file of its own answered
 	// has the others tried again at once.
 	for _, v := range refused {
