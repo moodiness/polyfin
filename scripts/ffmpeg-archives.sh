@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 # The FFmpeg archives the Dockerfile builds the image with, one for each
 # platform: the stage ffmpeg-<platform>-archive downloads it, and the stage
-# ffmpeg-<platform> checks it against its SHA-256. CI keeps them in its
-# cache, under their URLs and SHA-256, and gives them to its builds in
-# place of the download stages, so that an outage of the download fails no
-# run (see .github/workflows/ci.yml):
+# ffmpeg-<platform> checks it against its SHA-256. CI caches each archive
+# by platform and SHA-256. The builds take the verified files in place of
+# the download stages (see .github/actions/ffmpeg/action.yml).
 #   docker buildx build --build-context ffmpeg-amd64-archive=DIR/amd64 ...
 #
 # Without arguments, prints each archive as "platform URL SHA-256", read
-# from the Dockerfile. With fetch DIR, downloads into DIR/<platform>/
-# ffmpeg.tar.xz each archive DIR lacks, or holds with another SHA-256, and
-# fails on a download that differs from it.
+# from the Dockerfile. With fetch DIR [PLATFORM], checks each requested
+# DIR/<platform>/ffmpeg.tar.xz, fetching missing or mismatched files and
+# failing on a download with the wrong checksum.
 #
 # Requirements: awk, curl, sha256sum or shasum.
-# Usage: scripts/ffmpeg-archives.sh [fetch DIR]
+# Usage: scripts/ffmpeg-archives.sh [fetch DIR [amd64|arm64]]
 set -euo pipefail
 
 dockerfile="$(cd "$(dirname "$0")/.." && pwd)/Dockerfile"
@@ -43,9 +42,10 @@ archives() {
 case "${1:-}" in
 '') archives ;;
 fetch)
-	[[ $# == 2 ]] || { echo "usage: $0 [fetch DIR]" >&2; exit 2; }
+	[[ $# == 2 || ( $# == 3 && $3 =~ ^(amd64|arm64)$ ) ]] || { echo "usage: $0 [fetch DIR [amd64|arm64]]" >&2; exit 2; }
 	list=$(archives)
 	while read -r platform url sum; do
+		if [[ -n ${3:-} && $platform != "$3" ]]; then continue; fi
 		file="$2/$platform/ffmpeg.tar.xz"
 		if [[ -f $file && $(sha256 "$file") == "$sum" ]]; then continue; fi
 		mkdir -p "$2/$platform"
@@ -61,7 +61,7 @@ fetch)
 	done <<<"$list"
 	;;
 *)
-	echo "usage: $0 [fetch DIR]" >&2
+	echo "usage: $0 [fetch DIR [amd64|arm64]]" >&2
 	exit 2
 	;;
 esac

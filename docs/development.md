@@ -194,11 +194,15 @@ The SMB share tests run when `POLYFIN_TEST_SMB` names a share holding video file
 
 `make image-check` builds the image and checks the version it prints.
 
+CI exports both platforms in one OCI archive. It checks the index digest before loading the runner's platform and running the version and health checks below. Only a tag build passes the archive to the publishing job. That job checks the digest again, copies the index with all its platforms and attestations to GHCR, then sets the version tag and, for stable releases, `latest`.
+
+The Dockerfile keeps the Polyfin executable in its own layer. It fixes the timestamps of generated files and directories so that rebuilding with the same dependencies lets Docker reuse their layers. To measure an update, build twice with different `VERSION` values and compare the compressed layer digests for the same platform. Count only the blobs missing from the first build.
+
 `make image-health` then starts it against the PostgreSQL of `IMAGE_DATABASE_URL`, and waits for its health check to report it healthy, as CI does. By default, `IMAGE_DATABASE_URL` is the host's PostgreSQL on port 5432, with the user, password and database `polyfin`.
 
 `make image-health-embedded` starts the same image with `POLYFIN_DATABASE=embedded` and its own database, as CI does too: it must become healthy, stop cleanly at `docker stop` so that the next start needs no recovery, and recover after `docker kill`.
 
-The image's FFmpeg comes from an archive the Dockerfile downloads for each platform, and checks against its SHA-256. CI keeps those archives in its cache, so that an outage of the download fails no run, and builds with them; `make image-check FFMPEG_ARCHIVES=<folder>` does the same with a folder `scripts/ffmpeg-archives.sh fetch <folder>` filled.
+The Dockerfile pins the URL and SHA-256 of each platform's FFmpeg archive. CI caches each archive separately and checks its SHA-256 on every use. To supply both archives locally, run `scripts/ffmpeg-archives.sh fetch <folder>` and then `make image-check FFMPEG_ARCHIVES=<folder>`. For just one platform, add `amd64` or `arm64` to the fetch command.
 
 The FFmpeg for NVIDIA drivers older than 610 is built from the same archive's build recipe by `scripts/ffmpeg-nvenc13.sh`, with the workflow `ffmpeg-nvenc13`. The recipe's commit is recorded in `scripts/ffmpeg-nvenc13.pin`, beside the release tag the Dockerfile's archive comes from. The workflow builds nothing when the Dockerfile names another tag, or when the recipe's repository answers another commit for the tag. So, when the Dockerfile's FFmpeg changes:
 
@@ -279,7 +283,7 @@ Most fixtures keep shapes only: values are replaced by their type. `values/items
 - **Drafts:** a pull request is opened as a draft, whose runs skip every job. CI runs once it is marked ready for review, and on each push after.
 - **Pushes to a pull request:** a push cancels the run of the push before.
 - **Documentation only** covers `docs/`, the Markdown files at the top of the repository, the issue, discussion and pull request templates, and the website's workflow. The website's workflow checks and builds the changes to `docs/`, `README.md` and `CONTRIBUTING.md` (see [Website](#website)). Changes to `.mjs` or `.json` in `docs/scripts/bench/` also run the code checks, including the performance job.
-- **macOS:** pull requests skip the macOS jobs. GitHub has few macOS runners, and a job that waits 15 minutes for one fails. They run on pushes to `main`, on release tags, each night and when CI is run by hand.
+- **macOS:** the Mac jobs run on pushes to `main`, on release tags, each night and when CI is run by hand. Desktop packaging waits for the Mac Desktop tests to release their runners. The server job starts the longest packages first, runs up to two packages at a time and saves the timings in `test-times-macos`.
 - **Nightly:** each night at 03:17 UTC, a full run tests `main`, the macOS jobs included. GitHub may start a scheduled run hours late, or drop it when Actions is busy. Running CI by hand on `main` runs the same jobs.
 
 A push to `main` runs nothing more when its pull request's last run tested its tree, and passed.
@@ -292,15 +296,16 @@ A push to `main` runs nothing more when its pull request's last run tested its t
 How the jobs are set up:
 
 - **Go caches:** every run restores Go's caches: a build cache for each job's leg, and the modules of `go.sum`, one cache for each system. Only three runs of `main` keep them: the nightly run, a run by hand, and a push that changes `go.mod` or `go.sum`. Such a run drops the caches it replaces as its jobs start, in a job of its own, the only one that may delete caches, which no other job waits for; its jobs keep new ones at their end. The repository keeps one generation, about 4.4 GB of its 10 GB. A pull request's run only restores them, with a read-only token. A job's leg with no cache of its own, such as a new leg of a split job, starts from another leg's on the same system.
-- **PostgreSQL:** in the Linux test jobs, the tests' PostgreSQL keeps its data in memory.
-- **Image tools:** in the Linux test jobs, `pg_dump` and `pg_restore` are the image's, from the Dockerfile's `postgresql-client` stage. Their FFmpeg comes from its `ffmpeg` stage.
+- **PostgreSQL:** the Linux test jobs keep the test database in memory. The disposable macOS test cluster skips disk synchronization and keeps the default `synchronous_commit`. The embedded database recovery test uses a separate cluster with its usual durability settings.
+- **Image tools:** the Linux test jobs take `pg_dump` and `pg_restore` from the Dockerfile's `postgresql-client` stage. They extract FFmpeg, ffprobe and their libraries directly from the same verified amd64 archive the image uses.
+- **Release notes:** add the user-facing changes and upgrade instructions to `.github/release-notes/<version>.md`, omitting the leading `v` from the filename. The release job includes them between the image digest and the generated changelog and attaches the verified jellyfin-web source.
 - **Tesseract:** the race jobs keep the Tesseract packages apt fetches in a cache, keyed by their checksums, as Ubuntu's mirror sometimes sends them at a few kB/s. A cached package without the checksum apt expects is fetched again, and a cached set that fails to install is fetched in full.
 - **Windows:** the Windows tests run in two jobs, balanced by the packages' times on the Windows runner. `internal/playback` and the smaller packages run in one, `internal/localfiles` and `internal/hls` in the other.
 - **Polyfin Desktop's packages:** `.github/workflows/desktop-package.yml` builds each package, then installs and smokes it. The CI workflow calls it for each package, so that each test waits for its own package only. Every package embeds the admin app one Linux job builds, through the scripts' `SKIP_WEB=1`: `npm ci` alone takes about a minute and a half on Windows on Arm.
 - **The web player script's anchors:** the job that takes Polyfin Desktop's files from the image checks them in its jellyfin-web, in about 2 seconds (see [The web player script](#the-web-player-script)).
 - **The admin app's bundle:** after the build, `npm --prefix web run check:bundle` fails when the JavaScript the first page loads, the entry file with the files it imports, passes its gzip budget, or when one file holds the messages of more than one language. The budget is in `web/scripts/check-bundle.mjs`; raise it on purpose, in the change that needs it.
 - **The browser script:** `npm --prefix web test` runs its tests (see [The browser script](#the-browser-script)).
-- **Updates from older releases:** `.github/workflows/upgrade.yml` builds the native image and runs `make upgrade-check` (see [Updates from older releases](#updates-from-older-releases)). It runs on pull requests that change a migration or the check itself, on each push to `main` but of documentation, and when run by hand, which may name the releases to update from. Drafts skip it, as they skip CI.
+- **Updates from older releases:** `.github/workflows/upgrade.yml` builds the native image and runs `make upgrade-check` (see [Updates from older releases](#updates-from-older-releases)). It runs on ready pull requests that change migrations, the Dockerfile, FFmpeg archive preparation or the check itself. It also runs on pushes to `main` beyond documentation changes and by hand, with an optional list of releases to update from.
 
 ## Following Silo
 
@@ -360,7 +365,7 @@ npm --prefix docs run check     # anchors (GitHub and site slugs), old anchors a
 npm --prefix docs run format    # formats the website's configuration, theme and scripts, and the landing page
 ```
 
-CI checks and builds the website for each pull request that changes `docs/`, `README.md`, `CONTRIBUTING.md`, `web/src/i18n/en/nav.ts` or the website's workflow. Each push of such a change to `main` publishes it on GitHub Pages (`.github/workflows/pages.yml`).
+CI checks and builds the website for each ready pull request that changes `docs/`, `README.md`, `CONTRIBUTING.md`, `web/src/i18n/en/nav.ts` or the website's workflow. A new push to the pull request cancels its previous build. Each push of such a change to `main` publishes it on GitHub Pages (`.github/workflows/pages.yml`).
 
 ## Polyfin Desktop packages
 

@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/moodiness/polyfin/internal/silo"
 )
@@ -16,6 +20,53 @@ type roundTrip func(*http.Request) (*http.Response, error)
 func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 const diffTimeout = `{"message":"Server Error: Sorry, this diff is taking too long to generate."}`
+
+func TestFollowOverlapsAppsAndKeepsTheirOrder(t *testing.T) {
+	t.Parallel()
+	body, err := json.Marshal(contract())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pins := silo.Pins{
+		Contract: silo.ContractPin{Repository: "org/server", Path: "api", Commit: "base", SHA256: fmt.Sprintf("%x", sha256.Sum256(body))},
+		Apps: []silo.AppPin{
+			{Repository: "org/first", Commit: "base"},
+			{Repository: "org/second", Commit: "base"},
+		},
+	}
+	// The first app cannot finish until the second reaches its tree.
+	second := make(chan struct{})
+	client := &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+		reply := "base"
+		switch req.URL.RequestURI() {
+		case "/repos/org/server/commits/main", "/repos/org/first/commits/main", "/repos/org/second/commits/branch":
+		case "/repos/org/server/contents/api?ref=base":
+			reply = string(body)
+		case "/repos/org/first/git/trees/base?recursive=1":
+			select {
+			case <-second:
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			}
+			reply = `{"tree":[]}`
+		case "/repos/org/second/git/trees/base?recursive=1":
+			close(second)
+			reply = `{"tree":[]}`
+		default:
+			return nil, fmt.Errorf("unexpected request %s", req.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(reply))}, nil
+	})}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	got, err := follow(ctx, &github{client: client}, pins, served, map[string]string{"second": "branch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.changed() || len(got.apps) != 2 || got.apps[0].pin.Repository != "org/first" || got.apps[1].pin.Repository != "org/second" {
+		t.Fatalf("unexpected report %+v", got)
+	}
+}
 
 func compareApp(t *testing.T, status int, diff, currentTree string) (appReport, error) {
 	t.Helper()

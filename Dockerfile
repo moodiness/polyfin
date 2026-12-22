@@ -22,10 +22,7 @@ COPY --from=web /build/web/dist/ ./web/dist/
 ARG VERSION=dev
 ARG TARGETOS
 ARG TARGETARCH
-# The final stage runs nothing, so as to need no emulation on arm64: the
-# data directory is copied.
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -tags production -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /polyfin ./cmd/polyfin \
-	&& mkdir /data
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -tags production -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /polyfin ./cmd/polyfin
 
 # jellyfin-web 12.4, the web client of the Jellyfin version Polyfin speaks.
 # Its two pins are here, to change together when the client is updated
@@ -244,6 +241,30 @@ RUN if [ "$TARGETARCH" != "$(dpkg --print-architecture)" ]; then dpkg --add-arch
 	&& find /tesseract/usr/share/doc -mindepth 1 -type d -empty -delete \
 	&& test -x /tesseract/usr/bin/tesseract
 
+# Stage the files in their final directory trees on the build platform.
+# A COPY that has to create a parent gives it the time of the build, so
+# even a new /usr/share/polyfin directory made clients download all of
+# jellyfin-web again. Keep each large dependency in its own layer. Keep
+# jellyfin-web's own file times for HTTP Last-Modified.
+FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runtime-files
+COPY --from=ffmpeg /bin/ /tools/usr/local/bin/
+COPY --from=certificates /etc/ssl/certs/ca-certificates.crt /tools/etc/ssl/certs/ca-certificates.crt
+COPY --from=fonts /usr/share/fonts/truetype/dejavu/ /tools/usr/share/fonts/truetype/dejavu/
+COPY --from=tini /tini/usr/bin/tini /tools/usr/bin/tini
+COPY --from=tini /tini/usr/share/doc/tini/copyright /tools/usr/share/doc/tini/copyright
+COPY --from=users /etc/passwd /etc/group /tools/etc/
+COPY --from=pg-dump /pg-dump/ /client/
+COPY --from=postgresql-server /usr/ /server/usr/
+COPY --from=tesseract /tesseract/ /ocr/
+COPY --from=jellyfin-web /jellyfin/jellyfin-web/ /web/usr/share/polyfin/jellyfin-web/
+COPY third_party/jellyfin-web/LICENSE third_party/jellyfin-web/NOTICE /notices/usr/share/doc/jellyfin-web/
+COPY third_party/hls.js/LICENSE third_party/hls.js/NOTICE /notices/usr/share/doc/hls.js/
+COPY third_party/lumaaglaass/LICENSE third_party/lumaaglaass/NOTICE /notices/usr/share/doc/lumaaglaass/
+COPY third_party/figtree/LICENSE third_party/figtree/NOTICE /notices/usr/share/doc/figtree/
+RUN mkdir -p /volume/data \
+	&& find /tools /client /server /notices /volume -exec touch -h -d @0 {} + \
+	&& find /web /ocr -type d -exec touch -h -d @0 {} +
+
 # The same Debian on both platforms. amd64 adds libva and the VA drivers of
 # AMD and Intel GPUs, Intel's from non-free, and what NVIDIA's Vulkan driver
 # loads besides itself (the Vulkan loader, EGL, X11's extension library),
@@ -254,50 +275,33 @@ FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee
 
 FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runtime-amd64
 # Packages are left unpinned so that each build gets Debian's security fixes.
+# Only normalize files and directories touched by this install. Touching
+# every file in the base image would copy it into this layer a second time.
 # hadolint ignore=DL3008
-RUN sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
+RUN --mount=type=tmpfs,target=/tmp touch -d '1 minute ago' /tmp/before-install \
+	&& sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
 	&& apt-get update -o Acquire::Retries=5 -o APT::Update::Error-Mode=any \
 	&& apt-get install -y --no-install-recommends -o Acquire::Retries=5 libva2 libva-drm2 mesa-va-drivers intel-media-va-driver-non-free \
 		libvulkan1 libegl1 libxext6 \
-	&& rm -rf /var/lib/apt/lists/*
+	&& rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log /var/cache/ldconfig/aux-cache \
+	&& find /etc /root /usr /var -newer /tmp/before-install \
+		! -path /etc/hosts ! -path /etc/hostname ! -path /etc/resolv.conf -exec touch -h -d @0 {} +
 
 # A stage of this file, chosen by platform: no tag to give.
 # hadolint ignore=DL3006
 FROM runtime-${TARGETARCH}
-COPY --from=ffmpeg /bin/ffmpeg /bin/ffprobe /usr/local/bin/
 COPY --from=ffmpeg /lib/ /usr/local/lib/
-COPY --from=certificates /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=fonts /usr/share/fonts/truetype/dejavu/ /usr/share/fonts/truetype/dejavu/
-COPY --from=pg-dump /pg-dump/ /
-COPY --from=tesseract /tesseract/ /
-# PostgreSQL 18's server, which Polyfin starts in /data/postgresql as it
-# starts and stops after it with POLYFIN_DATABASE=embedded, so that one
-# container runs both; tini; and the user Polyfin runs as, which initdb
-# looks up.
-COPY --from=postgresql-server /usr/ /usr/
-COPY --from=tini /tini/usr/bin/tini /usr/bin/tini
-COPY --from=tini /tini/usr/share/doc/tini/copyright /usr/share/doc/tini/copyright
-COPY --from=users /etc/passwd /etc/group /etc/
-# jellyfin-web, a separate GPL-2.0 program, unmodified, in the folder
-# POLYFIN_WEB_DIR names by default; its license, and a notice saying where
-# its source is, in the usual documentation folder.
-COPY --from=jellyfin-web /jellyfin/jellyfin-web/ /usr/share/polyfin/jellyfin-web/
-COPY third_party/jellyfin-web/LICENSE third_party/jellyfin-web/NOTICE /usr/share/doc/jellyfin-web/
-# hls.js, embedded in Polyfin for the page of share links (Apache-2.0): its
-# license and a notice.
-COPY third_party/hls.js/LICENSE third_party/hls.js/NOTICE /usr/share/doc/hls.js/
-# LumaaGlaass, the default web player theme, embedded in Polyfin (MIT): its
-# license and a notice.
-COPY third_party/lumaaglaass/LICENSE third_party/lumaaglaass/NOTICE /usr/share/doc/lumaaglaass/
-# Figtree, the font of the admin app and of the page of share links,
-# embedded in Polyfin (OFL-1.1): its license and a notice.
-COPY third_party/figtree/LICENSE third_party/figtree/NOTICE /usr/share/doc/figtree/
+COPY --from=runtime-files /tools/ /
+COPY --from=runtime-files /client/ /
+COPY --from=runtime-files /ocr/ /
+# As before, PostgreSQL's libxml2 takes precedence over OCR's symlink.
+COPY --from=runtime-files /server/ /
+COPY --from=runtime-files /web/ /
+COPY --from=runtime-files /notices/ /
+# A new named volume takes the ownership of /data from the image. Keep
+# the directory independent of the executable, the last layer to change.
+COPY --from=runtime-files --chown=65532:65532 /volume/ /
 COPY --from=build /polyfin /polyfin
-# Polyfin's files: the parts of the files being read, which it empties
-# when it starts, and by default the Live TV recordings and the database
-# backups. A volume, so that it stays writable in a read-only container,
-# owned by the user Polyfin runs as, which a new named volume copies.
-COPY --from=build --chown=65532:65532 /data /data
 VOLUME /data
 # NVIDIA's runtime exposes the GPUs and the video and Vulkan libraries to
 # containers that ask for it; other runtimes ignore these. Mesa would keep

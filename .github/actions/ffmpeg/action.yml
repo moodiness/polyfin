@@ -1,0 +1,50 @@
+name: Prepare the image's FFmpeg archive
+description: Cache only the requested platform and check the archive even on a hit.
+inputs:
+  platform:
+    description: amd64 or arm64
+    required: true
+  extract:
+    description: Also install the programs and libraries for native Linux tests
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Read the pinned checksum
+      id: archive
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        sum=$(scripts/ffmpeg-archives.sh | awk -v p="$PLATFORM" '$1 == p {print $3}')
+        [[ $sum =~ ^[0-9a-f]{64}$ ]]
+        echo "key=ffmpeg-linux-$PLATFORM-$sum" >> "$GITHUB_OUTPUT"
+    - name: Restore the archive
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ffmpeg-archives/${{ inputs.platform }}
+        key: ${{ steps.archive.outputs.key }}
+    - name: Verify the archive and fetch it if needed
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+      run: scripts/ffmpeg-archives.sh fetch "$RUNNER_TEMP/ffmpeg-archives" "$PLATFORM"
+    - name: Keep the verified archive
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ffmpeg-archives/${{ inputs.platform }}
+        key: ${{ steps.archive.outputs.key }}
+    - name: Extract the same files as the image's ffmpeg stage
+      if: inputs.extract == 'true'
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        dir="$RUNNER_TEMP/ffmpeg"
+        mkdir -p "$dir"
+        tar -xJf "$RUNNER_TEMP/ffmpeg-archives/$PLATFORM/ffmpeg.tar.xz" -C "$dir" --strip-components=1 \
+          --wildcards '*/bin/ffmpeg' '*/bin/ffprobe' '*/lib/*'
+        "$dir/bin/ffprobe" -version
+        echo "POLYFIN_TEST_FFMPEG=$dir/bin/ffmpeg" >> "$GITHUB_ENV"
