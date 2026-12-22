@@ -16,6 +16,9 @@ on:
       - internal/database/migrations/**
       - scripts/upgradecheck/**
       - .github/workflows/upgrade.yml
+      - .github/actions/ffmpeg/**
+      - scripts/ffmpeg-archives.sh
+      - Dockerfile
   push:
     branches: [main]
     paths-ignore:
@@ -69,33 +72,14 @@ jobs:
           buildkitd-config-inline: |
             [registry."docker.io"]
               mirrors = ["mirror.gcr.io"]
-      # The FFmpeg archives the Dockerfile takes, kept in GitHub's cache
-      # under the same key as CI's image job, as ci.yml explains.
-      - name: Find the FFmpeg archives the Dockerfile takes
-        id: ffmpeg-archives
-        run: |
-          scripts/ffmpeg-archives.sh | tee "$RUNNER_TEMP/ffmpeg-archives.txt"
-          echo "key=ffmpeg-linux-$(sha256sum < "$RUNNER_TEMP/ffmpeg-archives.txt" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Restore the FFmpeg archives
-        id: ffmpeg-archives-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Fetch the native FFmpeg archive
+        uses: ./.github/actions/ffmpeg
         with:
-          path: ${{ runner.temp }}/ffmpeg-archives
-          key: ${{ steps.ffmpeg-archives.outputs.key }}
-      - name: Fetch the FFmpeg archives
-        if: steps.ffmpeg-archives-cache.outputs.cache-hit != 'true'
-        run: scripts/ffmpeg-archives.sh fetch "$RUNNER_TEMP/ffmpeg-archives"
-      - name: Keep the FFmpeg archives for the next runs
-        if: steps.ffmpeg-archives-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ffmpeg-archives
-          key: ${{ steps.ffmpeg-archives.outputs.key }}
+          platform: amd64
       - name: Build the native image
         run: |
           docker buildx build --load --build-arg VERSION=dev \
             --build-context ffmpeg-amd64-archive="$RUNNER_TEMP/ffmpeg-archives/amd64" \
-            --build-context ffmpeg-arm64-archive="$RUNNER_TEMP/ffmpeg-archives/arm64" \
             --tag polyfin-local:check .
       - name: Update to it from older releases
         env:

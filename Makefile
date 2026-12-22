@@ -13,13 +13,15 @@ IMAGE_DATABASE_URL ?= postgresql://polyfin:polyfin@host.docker.internal:5432/pol
 FFMPEG_ARCHIVES ?=
 FFMPEG_CONTEXTS = $(if $(FFMPEG_ARCHIVES),--build-context ffmpeg-amd64-archive=$(FFMPEG_ARCHIVES)/amd64 --build-context ffmpeg-arm64-archive=$(FFMPEG_ARCHIVES)/arm64)
 
-.PHONY: web build dev check lint test test-race-1 test-race-2 test-jellyfin-1 test-jellyfin-2 bounds compose-check image-check image-health image-health-embedded upgrade-check
+.PHONY: web build server dev check lint test test-race-1 test-race-2 test-jellyfin-1 test-jellyfin-2 bounds compose-check image-check image-health image-health-embedded upgrade-check
 
 web:
 	$(NPM) --prefix web ci --no-audit --no-fund
 	$(NPM) --prefix web run build
 
+# CI calls server directly after it has built and tested web/dist.
 build: web
+build server:
 	CGO_ENABLED=0 $(GO) build -tags production -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/polyfin ./cmd/polyfin
 
 # Serves web/dist from disk; set POLYFIN_DATABASE_URL first.

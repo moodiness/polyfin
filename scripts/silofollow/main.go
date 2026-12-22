@@ -26,6 +26,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/moodiness/polyfin/internal/silo"
 )
 
@@ -104,12 +106,20 @@ func follow(ctx context.Context, gh *github, pins silo.Pins, operations []string
 	if r.contract, err = followContract(ctx, gh, pins.Contract, operations, ref(pins.Contract.Repository)); err != nil {
 		return report{}, err
 	}
-	for _, pin := range pins.Apps {
-		app, err := followApp(ctx, gh, pin, ref(pin.Repository))
-		if err != nil {
-			return report{}, err
-		}
-		r.apps = append(r.apps, app)
+	// The apps have independent trees. Allow two requests at a time,
+	// but report them in followed.json order even if one diff times out.
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(2)
+	r.apps = make([]appReport, len(pins.Apps))
+	for i, pin := range pins.Apps {
+		group.Go(func() error {
+			app, err := followApp(ctx, gh, pin, ref(pin.Repository))
+			r.apps[i] = app
+			return err
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return report{}, err
 	}
 	return r, nil
 }
