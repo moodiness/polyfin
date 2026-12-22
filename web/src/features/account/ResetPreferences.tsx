@@ -28,6 +28,7 @@ export default function ResetPreferences() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.ownNextUp })
       void queryClient.invalidateQueries({ queryKey: queryKeys.ownOnNow })
       void queryClient.invalidateQueries({ queryKey: queryKeys.ownTrackChoices })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.ownVersionChoice })
       void queryClient.invalidateQueries({ queryKey: queryKeys.session })
       // An administrator's own page under Users shows their metadata language, theme and audio region.
       void queryClient.invalidateQueries({ queryKey: queryKeys.users })

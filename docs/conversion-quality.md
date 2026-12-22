@@ -49,7 +49,9 @@ A condition applies whether `IsRequired` is set or not. One about another codec,
 
 The other conditions decide only whether the source plays as it is or its video is copied, as in Jellyfin, whose encoder does not read them either. They cover reference frames, bit depth, dynamic range, codec tag, and anamorphic or interlaced video.
 
-A version from an addon or a link reports no `RefFrames` in its `MediaStreams`, as a remote source has none in Jellyfin. The decision still reads the reference frames its analysis counted: an app that requires `RefFrames` at most 4 for 1080p H.264, as Moonfin for Android TV does, plays a version with 4 or fewer as it is, rather than getting it converted or copied for want of the count.
+For a remote file, Polyfin uses the H.264 reference frame count internally and omits `RefFrames` from the `MediaStreams` it sends to apps. When the analysis lacks a count and the app requires one, Polyfin gives ffprobe up to two seconds to read the selected video track's decoder configuration through the file cache. This lookup skips playlists, disc inputs and providers with connection limits. A successful lookup updates the stored analysis. An unreadable header leaves the count unknown.
+
+For example, if the app allows four reference frames, a video that needs two can play directly when all other conditions fit. Five requires conversion. An unknown count cannot satisfy a required limit. An optional limit allows an unknown count.
 
 **Compared with Jellyfin**
 

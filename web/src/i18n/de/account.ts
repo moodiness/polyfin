@@ -141,7 +141,7 @@ const account: typeof en = {
       nextUp: 'Als Nächstes',
       hidden: 'Ausgeblendete Titel',
       homeRows: 'Startseitenzeilen',
-      trackChoices: 'Spurauswahl',
+      trackChoices: 'Spuren und Versionen',
       taste: 'Geschmacksprofil',
       metadataLanguage: 'Metadatensprache',
       webTheme: 'Theme des Web-Players',
@@ -356,6 +356,12 @@ const account: typeof en = {
       off: (name: string) => `${name} ist nicht mehr auf deiner Startseite.`,
     },
     trackChoices: {
+      versions: 'Meine letzte Versionsauswahl merken',
+      versionsHelp:
+        'Wenn du eine Version eines Films oder einer Folge auswählst und abspielst, wird sie auf allen deinen Geräten zuerst angezeigt, solange sie verfügbar ist. Vom Administrator angeheftete Versionen haben Vorrang.',
+      forgetVersions: 'Deine Versionsauswahl vergessen?',
+      forgetVersionsHelp:
+        'Beim Ausschalten wird die gespeicherte Versionsauswahl für alle Filme und Folgen gelöscht. Deine Audio- und Untertitelauswahl bleibt erhalten.',
       help: 'Wenn Sie eine andere Tonspur oder andere Untertitel wählen als die, die eine Serie oder ein Film standardmäßig abspielt, behalten die nächsten Wiedergaben diese Sprache bei, in jeder Folge und in jeder Version, in allen Apps. Das folgt „Tonspur auf Basis des letzten Objekt auswählen“ und „Untertitel auf Basis des letzten Objekts auswählen“ in den Wiedergabeeinstellungen des Webplayers, die eingeschaltet sind, sofern Sie sie nicht ausgeschaltet haben.',
       none: 'Keine Spurauswahl gespeichert.',
       kept: (count: number) =>
@@ -1168,7 +1174,8 @@ const account: typeof en = {
     nextUpWithResume: 'Aus Weiterschauen entfernen: lässt „Als Nächstes“ unverändert',
     onNowFavoritesOnly:
       'Nur Lieblingssender: aus, „Gerade läuft“ zeigt alle Sender, Ihre Lieblingssender zuerst',
-    trackChoices: 'Spurauswahl: für alle Serien und Filme vergessen',
+    trackChoices:
+      'Alle gewählten Spuren und Versionen vergessen und das Speichern der Versionsauswahl ausschalten',
     appPreferences:
       'Die Einstellungen, die Jellyfin-Apps in Ihrem Konto gespeichert haben: Audio- und Untertitelsprachen und -modus, Startbildschirm- und Anzeigeeinstellungen',
     browserSettings:

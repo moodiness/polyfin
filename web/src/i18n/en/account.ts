@@ -139,7 +139,7 @@ const account = {
       nextUp: 'Next Up',
       hidden: 'Hidden titles',
       homeRows: 'Home rows',
-      trackChoices: 'Track choices',
+      trackChoices: 'Tracks and versions',
       taste: 'Taste profile',
       metadataLanguage: 'Metadata language',
       webTheme: 'Web player theme',
@@ -357,6 +357,12 @@ const account = {
     },
     /** My account › Track choices. */
     trackChoices: {
+      versions: 'Remember my last version',
+      versionsHelp:
+        'After you choose and play a version of a movie or episode, show it first on all your devices when available. An administrator’s pin takes priority.',
+      forgetVersions: 'Forget your version choices?',
+      forgetVersionsHelp:
+        'Turning this off removes your saved versions for all movies and episodes. Your audio and subtitle choices stay the same.',
       help: 'When you pick another audio track or other subtitles than those a series or a movie plays by default, its next plays keep that language, on every episode and in whichever version, in every app. This follows “Set audio track based on previous item” and “Set subtitle track based on previous item” in the web player’s playback settings, which are on unless you turned them off.',
       none: 'No track choice is kept.',
       kept: (count: number) =>
@@ -1157,7 +1163,7 @@ const account = {
     nextUpWithResume: 'Remove from Continue Watching: leaves Next Up as it is',
     onNowFavoritesOnly:
       'Favorite channels only: off, On Now lists every channel, your favorites first',
-    trackChoices: 'Track choices: forgotten for every series and movie',
+    trackChoices: 'Forget all track and version choices and turn off version memory',
     appPreferences:
       'The preferences Jellyfin apps saved in your account: audio and subtitle languages and mode, home screen and display preferences',
     browserSettings:

@@ -2982,6 +2982,12 @@ export const saveOwnSound = (change: Partial<Pick<OwnSound, 'boostVolume' | 'con
  */
 export const resetOwnPreferences = () => request<void>('POST', '/account/preferences/reset')
 
+export const fetchOwnVersionChoice = (signal?: AbortSignal) =>
+  request<{ enabled: boolean }>('GET', '/account/version-choice', undefined, signal)
+
+export const saveOwnVersionChoice = (enabled: boolean) =>
+  request<{ enabled: boolean }>('PUT', '/account/version-choice', { enabled })
+
 /** How many series and movies the signed-in user chose audio or subtitle tracks on. */
 export type TrackChoices = { titles: number }
 
@@ -8205,6 +8211,7 @@ export const queryKeys = {
   ownNextUp: ['account', 'next-up'] as const,
   ownOnNow: ['account', 'on-now'] as const,
   ownHomeRows: ['account', 'home-rows'] as const,
+  ownVersionChoice: ['account', 'version-choice'] as const,
   ownTrackChoices: ['account', 'track-choices'] as const,
   ownTaste: ['account', 'taste'] as const,
   requests: ['content-requests'] as const,

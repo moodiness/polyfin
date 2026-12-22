@@ -59,6 +59,7 @@ import { HiddenList, HomeRowList, NextUpList, ResumeList } from './WatchingLists
 import { OwnOnNow, useOwnOnNow } from './OnNow'
 import { OwnPrerollsChoice, useOwnPrerolls } from './Prerolls'
 import OwnTrackChoices from './TrackChoices'
+import VersionChoice from './VersionChoice'
 import TwoStep from './TwoStep'
 import ProviderLink from './ProviderLink'
 import PlaylistImports from './PlaylistImports'
@@ -476,7 +477,10 @@ export default function AccountRoute() {
         title={labels['track-choices']}
         help={text.trackChoices.help}
       >
-        <OwnTrackChoices />
+        <div className="flex flex-col gap-3">
+          <OwnTrackChoices />
+          <VersionChoice />
+        </div>
       </AccountSection>
       <AccountSection id="sound" title={labels.sound} help={text.sound.help}>
         <OwnSoundOptions />

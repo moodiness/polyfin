@@ -104,7 +104,9 @@ type Service struct {
 	// unmastered are the versions whose first HDR frame could not be read
 	// (see LearnMasteringDisplay).
 	unmastered *cache.Cache[accounts.ID, error]
-	live       *cache.Cache[accounts.ID, struct{}]
+	// Do not keep probing a missing or unreadable H.264 header on each play.
+	unknownRefs *cache.Cache[accounts.ID, struct{}]
+	live        *cache.Cache[accounts.ID, struct{}]
 	// hashes are the video hashes of versions' files, and unhashed
 	// the versions whose ends could not be read for it (see SubtitleHints).
 	hashes   *cache.Cache[accounts.ID, hashedVideo]
@@ -251,6 +253,7 @@ func New(db *pgxpool.Pool, opener source.Opener, ffprobePath string, signer Sign
 		unanswered:  cache.New[accounts.ID, struct{}](2000, failureTTL),
 		now:         time.Now,
 		unmastered:  cache.New[accounts.ID, error](2000, failureTTL),
+		unknownRefs: cache.New[accounts.ID, struct{}](2000, failureTTL),
 		live:        cache.New[accounts.ID, struct{}](2000, liveTTL),
 		hashes:      cache.New[accounts.ID, hashedVideo](4000, 24*time.Hour),
 		unhashed:    cache.New[accounts.ID, error](2000, failureTTL),

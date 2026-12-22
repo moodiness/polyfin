@@ -383,9 +383,9 @@ func TestOnlyAPlaybackStartsATorrent(t *testing.T) {
 	if _, err := e.Open(context.Background(), spec); !errors.Is(err, ErrNotPlaying) {
 		t.Fatalf("after the playback: got %v, want ErrNotPlaying", err)
 	}
-	if e.Usage() != 0 {
-		t.Fatalf("the stopped torrent's pieces take %d bytes", e.Usage())
-	}
+	// The stopped announce and file removal run independently after
+	// cancellation. Wait for both before the test returns.
+	waitFor(t, "the stopped torrent's pieces to be removed", func() bool { return e.Usage() == 0 })
 }
 
 func TestUploads(t *testing.T) {
@@ -695,5 +695,37 @@ func TestAReadTellsTheBytesComingBeforeItsPiece(t *testing.T) {
 	seeder.Release()
 	if err := <-read; err != nil || !bytes.Equal(got, tor.Data[:len(got)]) {
 		t.Fatalf("the piece was not read: %v", err)
+	}
+}
+
+// A timer may already have fired when a new playback joins. Deliver its
+// callback after that playback has ended and started a new linger.
+func TestAnExpiredLingerCannotEndTheNextPlayback(t *testing.T) {
+	t.Parallel()
+	e := newEngine(t, &testSettings{}, 64<<20)
+	e.config.Linger = time.Hour
+	spec := Spec{Hash: Hash{1}}
+	tor := newTorrent(e, spec, nil, false)
+	tor.joined()
+	e.torrents[tor.hash] = tor
+	tor.run = e.store.started(tor.hash)
+	e.release(tor)
+	joins := tor.joins
+	expired := func() { e.stop(tor, joins) }
+	if e.join(spec, nil) != tor {
+		t.Fatal("the second playback did not join the same torrent")
+	}
+	expired()
+	if !e.Running(tor.hash) {
+		t.Fatal("an old timer stopped an active playback")
+	}
+	e.release(tor)
+	expired()
+	if !e.Running(tor.hash) {
+		t.Fatal("an old timer ended the next playback's linger")
+	}
+	e.End(tor.hash)
+	if e.Running(tor.hash) {
+		t.Fatal("the current linger could not be ended")
 	}
 }

@@ -300,6 +300,15 @@ Three more settings change how Polyfin picks a version; two more, about converte
 - The next playable version can start as soon as it is ready. The silent version has already had its turn.
 - Later versions already analyzed are still tried, as they cost nothing.
 
+### Remember my last version
+
+In **My account › Tracks and versions**, turn on **Remember my last version** to share your choice across your devices. It starts off. Choose a version of a movie or episode and start watching it. The next time you open that title, the chosen version appears first if it is still offered. Each episode has its own choice.
+
+- The app must request a specific version and report progress or a successful stop past the beginning. Opening a menu, starting a preview without progress or letting the server choose a version saves nothing. A player that sends only the title identifier cannot tell Polyfin which version you picked.
+- A server pin takes priority. **Play local files first** keeps local files ahead of a remembered remote file. The choice cannot restore a file that disappeared, failed, was blocked or fell outside the viewer's filters. All other versions keep their relative order.
+- Your choice changes the list. An app can still request another version, and playback still follows the app's capabilities and the server's conversion and fallback rules.
+- Turning the option off asks you to confirm, then forgets every version choice for your account. Your [audio and subtitle choices](watch-state.md#track-choices) stay in place. **Reset my preferences** clears both.
+
 ### Playback by device
 
 In **My account › Devices**, choose **Playback** beside a signed-in app. An administrator can also open a user's **Devices**. Set **At home** and **Away from home** separately. Polyfin uses the client's [local network](user-limits.md#connections-from-outside-the-local-network) status for each request. When a proxy leaves the address in doubt, the away settings apply.

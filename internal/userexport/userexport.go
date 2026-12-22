@@ -226,7 +226,13 @@ func readAccount(ctx context.Context, tx pgx.Tx, user accounts.ID) (account, err
 	return a, err
 }
 
+type versionChoice struct {
+	Title   title  `json:"title"`
+	Version string `json:"versionId"`
+}
+
 type preferenceValues struct {
+	RememberVersions   bool   `json:"rememberVersions"`
 	MetadataLanguage   string `json:"metadataLanguage"`
 	WebTheme           string `json:"webTheme"`
 	AudioRegion        string `json:"audioRegion"`
@@ -268,11 +274,12 @@ func preferences(ctx context.Context, tx pgx.Tx, o *writer, user accounts.ID) er
 	var before *int
 	var onApps *bool
 	err := tx.QueryRow(ctx, `SELECT u.metadata_language, u.web_theme, u.audio_region, u.interface_size, u.next_up_with_resume,
-			u.on_now_favorites_only, c.value, r.before_minutes, r.on_apps
+			u.on_now_favorites_only, c.value, r.before_minutes, r.on_apps,
+			EXISTS (SELECT 1 FROM version_choice_users WHERE user_id = u.id)
 		FROM users u LEFT JOIN user_configurations c ON c.user_id = u.id LEFT JOIN reminder_settings r ON r.user_id = u.id
 		WHERE u.id = $1`, user).
 		Scan(&p.MetadataLanguage, &p.WebTheme, &p.AudioRegion, &p.InterfaceSize, &p.NextUpWithResume, &p.OnNowFavoritesOnly,
-			&p.AppConfiguration, &before, &onApps)
+			&p.AppConfiguration, &before, &onApps, &p.RememberVersions)
 	if err != nil {
 		return err
 	}
@@ -299,6 +306,14 @@ func preferences(ctx context.Context, tx pgx.Tx, o *writer, user accounts.ID) er
 		var name string
 		return name, rows.Scan(&name)
 	}, "SELECT r.name FROM home_rows_off o JOIN home_rows r ON r.id = o.row_id WHERE o.user_id = $1 ORDER BY r.position, r.name", user); err != nil {
+		return err
+	}
+	if err := list(ctx, tx, o, "versionChoices", func(rows pgx.Rows) (versionChoice, error) {
+		var t titleRow
+		var version accounts.ID
+		err := rows.Scan(append(t.fields(), &version)...)
+		return versionChoice{Title: t.title(), Version: version.String()}, err
+	}, "SELECT c.item_id, "+titleColumns+", c.version_id FROM version_choices c"+titleJoin("c.item_id")+" WHERE c.user_id = $1 ORDER BY c.item_id", user); err != nil {
 		return err
 	}
 	if err := list(ctx, tx, o, "trackChoices", func(rows pgx.Rows) (trackChoice, error) {

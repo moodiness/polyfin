@@ -7,12 +7,15 @@ import (
 )
 
 // ResetPreferences forgets the display preferences and the configuration
-// user saved from Jellyfin apps, and the tracks they chose on titles, with
+// user saved from Jellyfin apps, and the tracks and versions they chose, with
 // what is remembered of them: their apps read a new user's from their next
 // request (My account › Reset my preferences).
 func (h *Handler) ResetPreferences(ctx context.Context, user accounts.ID) error {
 	h.trackChoices.mu.Lock()
 	defer h.trackChoices.mu.Unlock()
+	h.versionMemory.mu.Lock()
+	defer h.versionMemory.mu.Unlock()
+	h.versionMemory.forget(user)
 	err := h.Preferences.Reset(ctx, user)
 	h.configurations.Delete(user)
 	h.trackChoices.cache.Delete(user)

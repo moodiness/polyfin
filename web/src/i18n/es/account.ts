@@ -141,7 +141,7 @@ const account: typeof en = {
       nextUp: 'A continuación',
       hidden: 'Títulos ocultos',
       homeRows: 'Filas de inicio',
-      trackChoices: 'Elección de pistas',
+      trackChoices: 'Pistas y versiones',
       taste: 'Perfil de gustos',
       metadataLanguage: 'Idioma de los metadatos',
       webTheme: 'Tema del reproductor web',
@@ -356,6 +356,12 @@ const account: typeof en = {
       off: (name: string) => `${name} se ha quitado de su página de inicio.`,
     },
     trackChoices: {
+      versions: 'Recordar la última versión elegida',
+      versionsHelp:
+        'Cuando eliges y reproduces una versión de una película o un episodio, aparece primero en todos tus dispositivos mientras esté disponible. La versión fijada por el administrador tiene prioridad.',
+      forgetVersions: '¿Olvidar las versiones elegidas?',
+      forgetVersionsHelp:
+        'Al desactivar esta opción se borran las versiones guardadas para todas las películas y episodios. Se conservan tus pistas de audio y subtítulos.',
       help: 'Cuando eliges otra pista de audio u otros subtítulos distintos de los que una serie o una película reproduce de forma predeterminada, sus siguientes reproducciones mantienen ese idioma, en cada episodio y en cualquier versión, en todas las aplicaciones. Esto sigue «Establecer pista de audio basándose en el elemento anterior» y «Seleccionar la pista de subtítulos basado en el anterior ítem» en los ajustes de reproducción del reproductor web, activados salvo que los hayas desactivado.',
       none: 'No se guarda ninguna elección de pistas.',
       kept: (count: number) =>
@@ -1171,7 +1177,7 @@ const account: typeof en = {
     nextUpWithResume: 'Eliminar de «Seguir viendo»: deja «A continuación» como está',
     onNowFavoritesOnly:
       'Solo canales favoritos: desactivado, «Transmitiendo ahora» muestra todos los canales, sus favoritos primero',
-    trackChoices: 'Elección de pistas: olvidada para cada serie y película',
+    trackChoices: 'Olvidar todas las pistas y versiones elegidas y dejar de recordar las versiones',
     appPreferences:
       'Las preferencias que las aplicaciones de Jellyfin guardaron en tu cuenta: idiomas y modo del audio y los subtítulos, preferencias de la pantalla de inicio y de visualización',
     browserSettings:

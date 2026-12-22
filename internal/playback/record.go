@@ -191,6 +191,7 @@ func (s *Service) ForgetFile(id accounts.ID) {
 	s.analyses.Delete(id)
 	s.failures.Delete(id)
 	s.unmastered.Delete(id)
+	s.unknownRefs.Delete(id)
 	s.indexes.Delete(id)
 	s.unindexed.Delete(id)
 	s.offsets.Delete(id)

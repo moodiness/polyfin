@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -692,6 +693,9 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 	if item.Kind == library.KindChannel || h.reportedLive(ctx, user, item, mediaSource) {
 		return item, false, true
 	}
+	if positionKnown || event == playbackStopped {
+		h.confirmVersion(ctx, user.ID, deviceID, item.ID, event, state, playing)
+	}
 	// The tracks a report says play may be the user's choice, when they
 	// changed since the last report of the device.
 	if event == playbackStarted || playing.Item != id || !equalIndex(playing.AudioStreamIndex, state.AudioStreamIndex) ||
@@ -750,6 +754,12 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 			case positionKnown && item.Kind == library.KindAudiobook:
 				completed = d.ReachAudiobook(state.Position, runtime)
 				d.Reached(completed, now)
+			case positionKnown && d.Position > 0 && (item.Kind == library.KindMovie || item.Kind == library.KindEpisode) &&
+				(state.Position <= 0 || thresholds.BeforeResume(state.Position, cmp.Or(runtime, d.Runtime))):
+				// A player can report the beginning while it reopens or
+				// changes versions. Keep the saved point until there is
+				// another to save, or the user explicitly removes it.
+				return
 			case positionKnown:
 				completed = d.ReachCredits(state.Position, runtime, credits, thresholds)
 				d.Reached(completed, now)

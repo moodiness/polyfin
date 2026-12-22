@@ -464,7 +464,7 @@ func (e *Engine) start(spec Spec) *torrent {
 	e.mu.Unlock()
 	udp := e.carriesUDP(ctx, route)
 	t := newTorrent(e, spec, route, udp)
-	t.refs = 1
+	t.joined()
 	e.mu.Lock()
 	if old := e.torrents[spec.Hash]; old != nil && old != t {
 		old.mu.Lock()
@@ -704,6 +704,7 @@ func (e *Engine) carriesUDP(ctx context.Context, route Route) bool {
 // end asked for it, is called off. t's lock is held.
 func (t *torrent) joined() {
 	t.refs++
+	t.joins++
 	t.ending = false
 	if t.linger != nil {
 		t.linger.Stop()
@@ -720,12 +721,13 @@ func (e *Engine) release(t *torrent) {
 		t.mu.Unlock()
 		return
 	}
+	joins := t.joins
 	if t.ending {
 		t.mu.Unlock()
-		e.stop(t)
+		e.stop(t, joins)
 		return
 	}
-	t.linger = time.AfterFunc(e.config.Linger, func() { e.stop(t) })
+	t.linger = time.AfterFunc(e.config.Linger, func() { e.stop(t, joins) })
 	t.mu.Unlock()
 }
 
@@ -750,19 +752,24 @@ func (e *Engine) End(hash Hash) {
 		t.linger.Stop()
 		t.linger = nil
 	}
+	joins := t.joins
 	t.mu.Unlock()
-	e.stop(t)
+	e.stop(t, joins)
 }
 
-// stop stops a torrent no playback reads: no more peers, no more sharing.
-func (e *Engine) stop(t *torrent) {
+// stop ends only the idle period that requested it. Hold the engine lock
+// through removal so a new playback cannot join between the check and
+// the removal. A playback that has joined and left has its own linger.
+func (e *Engine) stop(t *torrent, joins uint64) {
+	e.mu.Lock()
 	t.mu.Lock()
-	if t.refs > 0 {
-		t.mu.Unlock()
+	idle := t.refs == 0 && t.joins == joins && e.torrents[t.hash] == t
+	t.mu.Unlock()
+	if !idle {
+		e.mu.Unlock()
 		return
 	}
-	t.mu.Unlock()
-	e.remove(t, errStopped)
+	e.removeLocked(t, errStopped)
 }
 
 // remove stops a torrent, telling its readers why. What it learned is kept
@@ -773,6 +780,11 @@ func (e *Engine) stop(t *torrent) {
 // run of the torrent reads them (see store.mark).
 func (e *Engine) remove(t *torrent, err error) {
 	e.mu.Lock()
+	e.removeLocked(t, err)
+}
+
+// removeLocked unlists t and releases e.mu before network or disk work.
+func (e *Engine) removeLocked(t *torrent, err error) {
 	if e.torrents[t.hash] == t {
 		delete(e.torrents, t.hash)
 		close(e.removed)

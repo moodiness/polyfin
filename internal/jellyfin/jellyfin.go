@@ -236,7 +236,8 @@ type Handler struct {
 	configurations *cache.Cache[accounts.ID, UserConfiguration]
 	// trackChoices remembers the tracks each user chose on titles (see
 	// trackmemory.go).
-	trackChoices *trackChoices
+	trackChoices  *trackChoices
+	versionMemory *versionMemory
 	// sockets are the WebSockets apps keep open.
 	sockets *sockets
 	// syncPlay holds the groups apps watch together in, invites the
@@ -401,6 +402,7 @@ func New(options Options) *Handler {
 		runtimes:         cache.New[string, time.Duration](2000, 12*time.Hour),
 		configurations:   cache.New[accounts.ID, UserConfiguration](1000, 12*time.Hour),
 		trackChoices:     newTrackChoices(),
+		versionMemory:    newVersionMemory(),
 		sockets:          newSockets(),
 		invites:          newSyncPlayInvites(),
 		preparations:     newPreparations(options.Logger),

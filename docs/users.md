@@ -112,7 +112,7 @@ The file is one JSON object:
 | `exportedAt` | When the file was made, in UTC, as every time in the file |
 | `server` | The server's `name` and Polyfin's `version` |
 | `account` | Name, creation date, role (`administrator` or `member`), group name, last activity and the app it came from |
-| `preferences` | Metadata language, web player theme, audio region, interface size, the Next Up and On Now choices, reminder settings, the preferences Jellyfin apps saved (audio and subtitle languages, subtitle mode, home screen, display preferences), home rows turned off and track choices |
+| `preferences` | Metadata language, web player theme, audio region, interface size, the Next Up and On Now choices, reminder settings, the preferences Jellyfin apps saved (audio and subtitle languages, subtitle mode, home screen, display preferences), home rows turned off, track choices, the version preference and saved item and version identifiers |
 | `watchState` | Each title with a watch state: played, play count, last played, resume position in seconds, favorite and rating |
 | `hiddenTitles` | The titles hidden, with when |
 | `contentRequests` | The user's [content requests](tracking-imports.md#content-requests), details, version criteria, latest check, pending episodes, status, reply and dates |
@@ -283,7 +283,7 @@ An administrator can put a user's or group's limits back to a new user's setting
 - **Web player theme** goes back to the server's, unless the administrator turned off **Let them change it** (see [Web player theme](themes-and-custom-code.md#theme-per-user));
 - **Audio region** goes back to **None** (see [Audio region](watch-state.md#audio-region));
 - every **Home rows** row shows again (see [Home rows](home-rows.md#home-rows));
-- track choices on series and movies are forgotten (see [Track choices](watch-state.md#track-choices));
+- saved [track choices](watch-state.md#track-choices) and [version choices](versions.md#remember-my-last-version) are cleared and **Remember my last version** turns off
 - **Remove from Continue Watching also takes the series off Next Up** turns off (see [Continue Watching and Next Up](watch-state.md#continue-watching-and-next-up));
 - **Favorite channels only** turns off: On Now lists every channel again, the favorites first (see [On Now](live-tv.md#on-now));
 - preferences Jellyfin apps saved in the account are forgotten: audio and subtitle languages, subtitle mode, home screen (library order, hidden libraries and the sections of jellyfin-web's "Settings › Home"), display preferences such as each library's sorting and view, and LumaaGlaass's own settings;

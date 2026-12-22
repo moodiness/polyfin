@@ -1036,7 +1036,8 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		// the Jellyfin API remembers of it.
 		Preferences: jellyfinAPI,
 		// My account's track choices are those the Jellyfin API remembers.
-		TrackChoices: jellyfinAPI,
+		TrackChoices:   jellyfinAPI,
+		VersionChoices: jellyfinAPI,
 		// Apply this order to every user clears the orders of libraries
 		// users saved, with what the Jellyfin API remembers of them.
 		LibraryOrders: jellyfinAPI,
