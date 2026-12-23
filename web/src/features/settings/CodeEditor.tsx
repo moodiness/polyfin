@@ -85,9 +85,10 @@ export default function CodeEditor({
         <pre
           ref={gutter}
           aria-hidden="true"
-          // Its bottom padding outlasts the text area's horizontal scrollbar, so the last numbers
-          // can scroll as far as the last lines.
-          className="figures m-0 shrink-0 overflow-hidden py-2.5 pr-1 pb-8 pl-4 text-right text-ink-3 select-none"
+          tabIndex={-1}
+          // Only the text area takes input. Extra padding lets the numbers follow it to the
+          // last line even when a horizontal scrollbar takes up some of the text area's height.
+          className="figures pointer-events-none m-0 shrink-0 overflow-y-auto py-2.5 pr-1 pb-8 pl-4 text-right text-ink-3 select-none scrollbar-none"
         >
           {lines}
         </pre>

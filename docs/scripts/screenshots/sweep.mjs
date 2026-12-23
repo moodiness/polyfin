@@ -93,6 +93,33 @@ const steps = [
     check: settingsGroupsShown,
   },
   {
+    // Exercise scrolling even when the bundled theme's script fits in its editor.
+    name: 'code editor line numbers',
+    url: '/settings/web-player',
+    widths: [1440, 390],
+    languages: ['en', 'de'],
+    async act(page) {
+      const field = '#login-disclaimer textarea'
+      await page.focus(field)
+      await page.keyboard.sendCharacter('Line\n'.repeat(12) + 'Last line')
+      await page.$eval(field, (editor) => {
+        editor.scrollTop = editor.scrollHeight
+      })
+    },
+    check() {
+      const editor = document.querySelector('#login-disclaimer textarea')
+      const numbers = document.querySelector('#login-disclaimer pre')
+      if (!editor.scrollTop || numbers?.scrollTop !== editor.scrollTop) {
+        return [{ kind: 'step', detail: 'the line numbers do not follow the scrolled editor' }]
+      }
+      const last = editor.value.split('\n').length
+      if (numbers.textContent.split('\n').at(-1) !== String(last)) {
+        return [{ kind: 'step', detail: `the editor is missing line number ${last}` }]
+      }
+      return []
+    },
+  },
+  {
     name: 'unsaved',
     url: '/settings/conversion',
     async act(page) {
