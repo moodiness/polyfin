@@ -191,6 +191,9 @@ func TestALateStopOfTheTitleBeforeIsLoggedOnce(t *testing.T) {
 	reportPlayback(t, p.testServer, p.token, "/Sessions/Playing", map[string]any{"ItemId": p.remote, "PositionTicks": 0})
 	reportPlayback(t, p.testServer, p.token, "/Sessions/Playing/Stopped", map[string]any{"ItemId": p.movie, "PositionTicks": 100_000_000})
 	reportPlayback(t, p.testServer, p.token, "/Sessions/Playing/Progress", map[string]any{"ItemId": p.movie, "PositionTicks": 100_000_000})
+	if sessions := p.sessions(t, p.token, ""); len(sessions) != 1 || sessions[0].NowPlayingItem == nil || sessions[0].NowPlayingItem.Id != p.remote {
+		t.Error("the session no longer shows the second title")
+	}
 	if remote := mustID(t, p.remote); !p.handler.Plays.Playing(remote) {
 		t.Error("the title playing was ended by the late stop, or the last progress, of the one before")
 	}

@@ -737,6 +737,13 @@ jobs:
       - name: Compare timings and resource use
         shell: bash
         run: node docs/scripts/bench/compare.mjs "$RUNNER_TEMP/results" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify independent seeks and resume points across accounts
+        env:
+          POLYFIN_FFMPEG: ${{ runner.temp }}/ffmpeg/bin/ffmpeg
+          POLYFIN_FFPROBE: ${{ runner.temp }}/ffmpeg/bin/ffprobe
+        run: |
+          node docs/scripts/bench/fluidity.mjs --polyfin "$RUNNER_TEMP/candidate" \
+            --viewers 4 --runs 3 --latency 5 --stream-delay 30 --json "$RUNNER_TEMP/results/viewers.json"
       - name: Keep the raw measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

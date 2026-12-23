@@ -4,6 +4,7 @@
 // is run warm and cold, and each run's requests are kept, to tell where the time goes. See
 // README.md.
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -11,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import puppeteer from 'puppeteer-core'
+import { endurance } from './endurance.mjs'
 import { adminClient, atExit, log, query, repoDir, run, sleep, startPolyfin } from './lib.mjs'
 
 /** The users: one keeps the server's theme, LumaaGlaass, the other has jellyfin-web's own look. */
@@ -126,6 +128,7 @@ const values = parseArgs({
     chrome: { type: 'string', default: process.env.CHROME_PATH ?? defaultChrome() },
     runs: { type: 'string', default: '10' },
     parallel: { type: 'string' },
+    viewers: { type: 'string' },
     'verify-diagnostics': { type: 'boolean', default: false },
     'verify-reliability': { type: 'boolean', default: false },
     modes: { type: 'string', default: 'warm,cold' },
@@ -155,8 +158,9 @@ const values = parseArgs({
   },
 }).values
 
+const nativeOnly = values.parallel !== undefined || values.viewers !== undefined
 const cataloged = cells.filter((cell) =>
-  values.parallel ? cell.id === 'native-now' : cell.scenario !== 'home',
+  nativeOnly ? cell.id === 'native-now' : cell.scenario !== 'home',
 )
 
 function defaultChrome() {
@@ -187,7 +191,11 @@ const ffmpeg = process.env.POLYFIN_FFMPEG ?? 'ffmpeg'
 async function makeMedia() {
   const dir = join(
     tmpdir(),
-    values.parallel ? 'polyfin-concurrent-media' : 'polyfin-fluidity-media',
+    values.viewers
+      ? 'polyfin-endurance-media'
+      : values.parallel
+        ? 'polyfin-concurrent-media'
+        : 'polyfin-fluidity-media',
   )
   await mkdir(dir, { recursive: true })
   const make = (name, args) => {
@@ -203,15 +211,27 @@ async function makeMedia() {
     ])
     execFileSync('mv', [`${path}.part.${name.split('.').pop()}`, path])
   }
-  // prettier-ignore
-  make('direct.mp4', [
-    '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=24',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', values.parallel ? '18' : '180',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high',
-    '-b:v', '8M', '-maxrate', '10M', '-bufsize', '16M',
-    '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-movflags', '+faststart',
-  ])
-  if (values.parallel) {
+  // Resume points need at least five minutes of actual runtime. Keep the
+  // file small enough for repeated seeks in the pull request check.
+  if (values.viewers) {
+    // prettier-ignore
+    make('direct.mp4', [
+      '-f', 'lavfi', '-i', 'testsrc2=size=480x270:rate=24',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '360',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '600k',
+      '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart',
+    ])
+  } else {
+    // prettier-ignore
+    make('direct.mp4', [
+      '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=24',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', values.parallel ? '18' : '180',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high',
+      '-b:v', '8M', '-maxrate', '10M', '-bufsize', '16M',
+      '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-movflags', '+faststart',
+    ])
+  }
+  if (nativeOnly) {
     const path = join(dir, kinds.direct.file)
     return { dir, files: { direct: { path, size: statSync(path).size } } }
   }
@@ -267,7 +287,7 @@ async function startFixture({ media, runs, latency, streamDelay, sourceRate, str
     ...(full
       ? {
           description: `A title of the fluidity bench, case ${title.cell.id}.`,
-          runtime: values.parallel ? '1 min' : '20 min',
+          runtime: values.viewers ? '6 min' : values.parallel ? '1 min' : '20 min',
           released: '2024-03-14T00:00:00.000Z',
         }
       : {}),
@@ -283,7 +303,7 @@ async function startFixture({ media, runs, latency, streamDelay, sourceRate, str
   const handle = async (request, response) => {
     const path = decodeURIComponent(new URL(request.url, 'http://x').pathname)
     const event = { path, method: request.method, range: request.headers.range, at: Date.now() }
-    events.push(event)
+    if (!nativeOnly) events.push(event)
     response.on('close', () => (event.end = Date.now()))
     try {
       await sleep(latency)
@@ -343,7 +363,7 @@ async function startFixture({ media, runs, latency, streamDelay, sourceRate, str
         event.kind = 'image'
         const { index } = byId.get(match[2])
         const file =
-          match[1] === 'posters' || values.parallel
+          match[1] === 'posters' || nativeOnly
             ? join(posterDir, posters[index % posters.length])
             : join(media.dir, `backdrop-${index % 6}.jpg`)
         return send(response, 'image/jpeg', await readFile(file))
@@ -424,11 +444,13 @@ async function sendVideo(request, response, file, type, rate, event) {
 // ---------------------------------------------------------------------------------------------
 // The stage: a scratch database, Polyfin with jellyfin-web, the users and the addon.
 
-async function startStage(media, runs) {
-  const name = values.database
+async function startStage(media, runs, viewers = Object.values(users)) {
+  const name = values.viewers
+    ? 'polyfin_endurance_' + randomUUID().replaceAll('-', '')
+    : values.database
   if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error(`invalid database name ${name}`)
   const server = values['database-url']
-  await query(server, `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)
+  if (!values.viewers) await query(server, `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)
   await query(server, `CREATE DATABASE ${name}`)
   atExit(() => query(server, `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`))
   const own = new URL(server)
@@ -458,7 +480,7 @@ async function startStage(media, runs) {
       if (!code) await sleep(100)
     }
     await api.post('/admin/api/setup', { setupCode: code, ...admin, language: 'en' })
-    for (const user of Object.values(users)) {
+    for (const user of viewers) {
       const made = await api.post('/admin/api/users', {
         name: user.name,
         password: user.password,
@@ -472,7 +494,7 @@ async function startStage(media, runs) {
 
     // The titles' identifiers, as each user's libraries list them: listing them stores them.
     const ids = new Map()
-    const app = await nativeApp(polyfin.url, users.themed, 'fluidity-setup')
+    const app = await nativeApp(polyfin.url, viewers[0], 'fluidity-setup')
     for (let tries = 0; ids.size < fixture.titles.length; tries++) {
       if (tries > 150) throw new Error(`only ${ids.size} of ${fixture.titles.length} titles listed`)
       const views = (await app.get(`/UserViews?userId=${app.userId}`)).Items
@@ -532,6 +554,17 @@ async function nativeApp(base, user, deviceId) {
     call,
     get: async (path) => (await call('GET', path)).json,
     authorization: () => header(token),
+    playbackInfo: (itemId, position = 0) =>
+      call(
+        'POST',
+        `/Items/${itemId}/PlaybackInfo?userId=${signedIn.json.User.Id}&autoOpenLiveStream=true`,
+        {
+          UserId: signedIn.json.User.Id,
+          AutoOpenLiveStream: true,
+          DeviceProfile: nativeProfile,
+          ...(position ? { StartTimeTicks: position } : {}),
+        },
+      ),
   }
 }
 
@@ -579,11 +612,7 @@ async function nativeRun(app, base, title, wait) {
   const playStart = Date.now()
   let info
   await step('PlaybackInfo', async () => {
-    const answer = await app.call(
-      'POST',
-      `/Items/${title.itemId}/PlaybackInfo?userId=${app.userId}&autoOpenLiveStream=true`,
-      { UserId: app.userId, AutoOpenLiveStream: true, DeviceProfile: nativeProfile },
-    )
+    const answer = await app.playbackInfo(title.itemId)
     info = answer.json
     return answer.bytes
   })
@@ -1100,7 +1129,35 @@ async function main() {
   if (!values['database-url']) throw new Error('give --database-url or BENCH_DATABASE_URL')
   if (!existsSync(values.polyfin))
     throw new Error(`${values.polyfin} not found: build Polyfin first`)
-  if (values.parallel) return concurrentStarts()
+  if (values.viewers !== undefined) {
+    if (values.parallel !== undefined) throw new Error('choose --viewers or --parallel')
+    const count = Number(values.viewers)
+    const rounds = Number(values.runs)
+    if (!Number.isInteger(count) || count < 2 || count > 32)
+      throw new Error('give --viewers an account count from 2 to 32')
+    if (!Number.isSafeInteger(rounds) || rounds < 1)
+      throw new Error('give --runs a positive integer')
+    const viewers = Array.from({ length: count }, (_, i) => ({
+      name: `Viewer${i}`,
+      password: randomUUID(),
+    }))
+    const media = await makeMedia()
+    const { polyfin, fixture, api } = await startStage(media, 0, viewers)
+    const apps = []
+    for (const [i, user] of viewers.entries())
+      apps.push(await nativeApp(polyfin.url, user, `viewer-${i}`))
+    const result = await endurance(
+      polyfin,
+      api,
+      apps,
+      fixture.titles[0].itemId,
+      media.files.direct,
+      rounds,
+    )
+    if (values.json) await writeFile(values.json, JSON.stringify(result, null, 2))
+    return 0
+  }
+  if (values.parallel !== undefined) return concurrentStarts()
   if (!values.web || !existsSync(join(values.web, 'index.html'))) {
     throw new Error('give --web or POLYFIN_WEB_DIR: a folder of jellyfin-web, built')
   }

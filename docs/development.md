@@ -262,6 +262,8 @@ POLYFIN_SYNTHETIC_XTREAM=1 go test -run TestServeSyntheticXtream -v -timeout 0 .
 
 Pull requests that run the code checks also compare the merged change with its base on the same runner. The performance job replays the web player's home page, live TV guide and search against a library of 8,111 movies, 8,267 series with 1.15 million episodes and 2,360 channels with four days of guide. It also starts four direct plays together. Its summary shows p50, p95 and p99 and the server resources used. A p50 increase above 25% and at least 20 ms fails the comparison.
 
+The same job checks that four accounts can play one title together, seek to different positions and stop without losing their resume points. For a longer run, set `BENCH_DATABASE_URL` to an isolated PostgreSQL server and run `node docs/scripts/bench/fluidity.mjs --viewers 8 --runs 300 --latency 5 --stream-delay 30` from the repository root after building Polyfin and installing the bench dependencies.
+
 Before each minor release, run `docs/scripts/bench/bench.mjs` on a quiet machine for cold starts, the first import and the absolute warm p95 budgets. See `docs/scripts/bench/README.md` for the commands and how to interpret the results.
 
 ## Jellyfin fixtures
