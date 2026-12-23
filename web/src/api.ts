@@ -2982,11 +2982,13 @@ export const saveOwnSound = (change: Partial<Pick<OwnSound, 'boostVolume' | 'con
  */
 export const resetOwnPreferences = () => request<void>('POST', '/account/preferences/reset')
 
-export const fetchOwnVersionChoice = (signal?: AbortSignal) =>
-  request<{ enabled: boolean }>('GET', '/account/version-choice', undefined, signal)
+type VersionSettings = { enabled: boolean; seriesGroups: boolean }
 
-export const saveOwnVersionChoice = (enabled: boolean) =>
-  request<{ enabled: boolean }>('PUT', '/account/version-choice', { enabled })
+export const fetchOwnVersionChoice = (signal?: AbortSignal) =>
+  request<VersionSettings>('GET', '/account/version-choice', undefined, signal)
+
+export const saveOwnVersionChoice = (settings: { enabled: boolean; seriesGroups?: boolean }) =>
+  request<VersionSettings>('PUT', '/account/version-choice', settings)
 
 /** How many series and movies the signed-in user chose audio or subtitle tracks on. */
 export type TrackChoices = { titles: number }

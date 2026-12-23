@@ -359,9 +359,15 @@ const account: typeof en = {
       versions: 'Meine letzte Versionsauswahl merken',
       versionsHelp:
         'Wenn du eine Version eines Films oder einer Folge auswählst und abspielst, wird sie auf allen deinen Geräten zuerst angezeigt, solange sie verfügbar ist. Vom Administrator angeheftete Versionen haben Vorrang.',
+      seriesGroups: 'Dieselbe Release-Gruppe für weitere Folgen bevorzugen',
+      seriesGroupsHelp:
+        'Bei Folgen ohne gespeicherte Auswahl erscheint eine Version der am häufigsten von dir gewählten Gruppe zuerst. Ihr Name muss in den Dateinamen von mindestens zwei Folgen dieser Serie stehen, die du ausgewählt und angesehen hast.',
+      forgetGroups: 'Bevorzugte Release-Gruppen vergessen?',
+      forgetGroupsHelp:
+        'Die Gruppenpräferenzen für alle Serien werden gelöscht. Deine Versionsauswahl für einzelne Filme und Folgen bleibt erhalten.',
       forgetVersions: 'Deine Versionsauswahl vergessen?',
       forgetVersionsHelp:
-        'Beim Ausschalten wird die gespeicherte Versionsauswahl für alle Filme und Folgen gelöscht. Deine Audio- und Untertitelauswahl bleibt erhalten.',
+        'Beim Ausschalten werden alle gespeicherten Versionsauswahlen und Gruppenpräferenzen gelöscht. Deine Audio- und Untertitelauswahl bleibt erhalten.',
       help: 'Wenn Sie eine andere Tonspur oder andere Untertitel wählen als die, die eine Serie oder ein Film standardmäßig abspielt, behalten die nächsten Wiedergaben diese Sprache bei, in jeder Folge und in jeder Version, in allen Apps. Das folgt „Tonspur auf Basis des letzten Objekt auswählen“ und „Untertitel auf Basis des letzten Objekts auswählen“ in den Wiedergabeeinstellungen des Webplayers, die eingeschaltet sind, sofern Sie sie nicht ausgeschaltet haben.',
       none: 'Keine Spurauswahl gespeichert.',
       kept: (count: number) =>

@@ -78,7 +78,7 @@ The admin app is in English, French, German, Spanish, Italian and Brazilian Port
 | | **Shared links** | The share links you made, while you may share or have links (see [Share links](invite-and-share-links.md#share-links)) |
 | | **Reminders** | The programmes and series you asked to be reminded of from the web player, with **Delete**, shown with the **Live TV** permission (see [Programme reminders](live-tv.md#programme-reminders)) |
 | **Languages and sound** | **Languages** | **Metadata language**: the language of titles' names and overviews in your apps (see [Metadata language](watch-state.md#metadata-language)). **Audio region**: the region of the audio you prefer (see [Audio region](watch-state.md#audio-region)). |
-| | **Tracks and versions** | [Audio and subtitle choices](watch-state.md#track-choices) and the option to [remember a movie or episode version](versions.md#remember-my-last-version) across your devices |
+| | **Tracks and versions** | [Audio and subtitle choices](watch-state.md#track-choices) and the options to [remember a movie or episode version](versions.md#remember-my-last-version) and [prefer a release group for a series](versions.md#prefer-the-same-release-group-across-episodes) across your devices |
 | | **Sound** | Ways to make your videos louder (see [Louder sound](loudness.md#louder-sound)) |
 | **Services** | **Tracking** | Your tracking services (see [Tracking services](tracking.md)) |
 | | **Notifications** | Your notification targets, with **Remind me before** and **Also show reminders on my apps** under them (see [Notifications](notifications.md)) |

@@ -71,7 +71,12 @@ func skipAddon(t *testing.T, reads *atomic.Int64) string {
 			if strings.HasPrefix(path, "/stream/series/tt7654321") {
 				var streams []stremio.Stream
 				for _, cut := range []string{"a", "b", "c", "d"} {
-					streams = append(streams, stremio.Stream{Name: "Cut " + cut, URL: server.URL + "/files/" + cut + ".mkv"})
+					stream := stremio.Stream{Name: "Cut " + cut, URL: server.URL + "/files/" + cut + ".mkv"}
+					// Two different versions by the same group (see versionmemory_test.go).
+					if cut == "b" || cut == "d" {
+						stream.BehaviorHints.Filename = "[North7] Show " + cut + ".mkv"
+					}
+					streams = append(streams, stream)
 				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"streams": streams})
 				return

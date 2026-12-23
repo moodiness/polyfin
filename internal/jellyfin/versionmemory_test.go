@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/library"
 )
 
 func TestVersionChoiceFollowsConfirmedPlayAcrossDevices(t *testing.T) {
@@ -52,7 +53,7 @@ func TestVersionChoiceFollowsConfirmedPlayAcrossDevices(t *testing.T) {
 	v := p.versions[3]
 	report(p.token, "/Stopped", pick(3), v.ID.String(), 30, false)
 	check(original)
-	if err := h.SetRememberVersions(ctx, p.user.ID, true); err != nil {
+	if _, err := h.SetVersionSettings(ctx, p.user.ID, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	report(p.token, "/Stopped", pick(3), v.ID.String(), 30, true)
@@ -103,7 +104,7 @@ func TestVersionChoiceFollowsConfirmedPlayAcrossDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(original)
-	if err := h.SetRememberVersions(ctx, p.user.ID, true); err != nil {
+	if _, err := h.SetVersionSettings(ctx, p.user.ID, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	report(p.token, "/Stopped", stale, p.versions[1].ID.String(), 30, false)
@@ -111,7 +112,7 @@ func TestVersionChoiceFollowsConfirmedPlayAcrossDevices(t *testing.T) {
 	pick(1)
 	report(p.token, "/Stopped", "", p.versions[1].ID.String(), 60, false)
 	check([]string{"Source", "English", "MULTI", "FRENCH", "Downloading", "ITA"})
-	if err := h.SetRememberVersions(ctx, p.user.ID, false); err != nil {
+	if _, err := h.SetVersionSettings(ctx, p.user.ID, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	check(original)
@@ -122,7 +123,7 @@ func TestAutomaticVersionIsNeverLearned(t *testing.T) {
 	p := versionRulesOn(t, newTestServer(t, 10))
 	p.waitForEveryVersion()
 	ctx := t.Context()
-	if err := p.handler.SetRememberVersions(ctx, p.user.ID, true); err != nil {
+	if _, err := p.handler.SetVersionSettings(ctx, p.user.ID, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, v := range p.versions {
@@ -131,20 +132,20 @@ func TestAutomaticVersionIsNeverLearned(t *testing.T) {
 	a := p.ask(t, p.token, p.movie, p.profile(t, "jellyfin-web-chrome"), map[string]any{"MediaSourceId": p.movie})
 	tr := tracking{testServer: p.testServer, token: p.token}
 	tr.report(t, "/Sessions/Playing/Stopped", map[string]any{"ItemId": p.movie, "PlaySessionId": a.PlaySessionId, "MediaSourceId": firstSource(t, a).ETag, "PositionTicks": 200000000})
-	if choices, err := p.handler.Preferences.VersionChoices(ctx, p.user.ID); err != nil || len(choices) != 0 {
+	if choices, err := p.handler.Preferences.VersionChoices(ctx, p.user.ID); err != nil || len(choices.ByItem) != 0 {
 		t.Fatalf("automatic selection: %v %v", choices, err)
 	}
 }
 
 // A player can name the file at start and report progress without
 // repeating the source or a play session. Track language preferences can
-// follow a series, but its version choices belong to individual episodes.
+// follow a series, but each exact version belongs to one episode.
 func TestVersionChoiceStaysWithTheEpisode(t *testing.T) {
 	t.Parallel()
 	p := skipping(t)
 	ctx := t.Context()
 	p.setting(t, func(s *accounts.Settings) { s.PreferDirectPlay = false })
-	if err := p.handler.SetRememberVersions(ctx, p.user.ID, true); err != nil {
+	if _, err := p.handler.SetVersionSettings(ctx, p.user.ID, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	second, third := p.versions(t, p.episode), p.versions(t, p.third)
@@ -165,4 +166,109 @@ func TestVersionChoiceStaysWithTheEpisode(t *testing.T) {
 	}
 	check(p.episode, chosen.ID)
 	check(p.third, third[0].ID)
+}
+
+// A group comes from confirmed, explicit plays on different episodes.
+// Once learned, it moves one file in the existing order on other devices.
+func TestSeriesGroupsFollowConfirmedSelectionsAcrossDevices(t *testing.T) {
+	t.Parallel()
+	p := skipping(t)
+	ctx := t.Context()
+	p.setting(t, func(s *accounts.Settings) { s.PreferDirectPlay = false })
+	h := p.handler
+	groups := func(on bool) {
+		t.Helper()
+		if _, err := h.SetVersionSettings(ctx, p.user.ID, true, &on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	groups(true)
+	laptop := p.signIn("member", "laptop")
+	other := p.testServer.user("neighbor", nil)
+	second, third, fourth := p.versions(t, p.episode), p.versions(t, p.third), p.versions(t, p.fourth)
+	setup := playbackSetup{testServer: p.testServer}
+	profile := setup.profile(t, "jellyfin-web-chrome")
+	for _, list := range [][]library.Version{second, third, fourth} {
+		for _, v := range list {
+			setup.analyzed(t, v, "h264-aac-mp4")
+		}
+	}
+	check := func(item string, versions []library.Version, order ...int) {
+		t.Helper()
+		var dto BaseItemDto
+		p.get(t, "/Users/"+p.user.ID.String()+"/Items/"+item, laptop, &dto)
+		if dto.MediaSources == nil || len(*dto.MediaSources) != len(order) {
+			t.Fatalf("unexpected selection for %s: %v", item, dto.MediaSources)
+		}
+		for i, index := range order {
+			if (*dto.MediaSources)[i].ETag != versions[index].ID.String() {
+				t.Fatalf("item %s at %d got %s, want version %d", item, i, (*dto.MediaSources)[i].ETag, index)
+			}
+		}
+	}
+	pick := func(v library.Version) func(bool) {
+		t.Helper()
+		id := v.ID.String()
+		reply := p.ask(t, p.token, v.Item.String(), profile, map[string]any{"MediaSourceId": id})
+		if firstSource(t, reply).ETag != id {
+			t.Fatal("explicit choice did not win")
+		}
+		return func(failed bool) {
+			t.Helper()
+			tr := tracking{testServer: p.testServer, token: p.token}
+			tr.report(t, "/Sessions/Playing/Stopped", map[string]any{
+				"ItemId": v.Item.String(), "PlaySessionId": reply.PlaySessionId, "MediaSourceId": id,
+				"PositionTicks": 200000000, "Failed": failed,
+			})
+		}
+	}
+	pick(second[3])(false)
+	pick(second[3])(false)
+	check(p.fourth, fourth, 0, 1, 2, 3)
+	pick(third[3])(true)
+	check(p.fourth, fourth, 0, 1, 2, 3)
+	finish := pick(third[3])
+	check(p.fourth, fourth, 0, 1, 2, 3)
+	finish(false)
+	h.versionMemory.choices.Delete(p.user.ID)
+	check(p.fourth, fourth, 1, 0, 2, 3)
+	check(p.episode, second, 3, 0, 1, 2)
+	if firstSource(t, p.ask(t, laptop, p.fourth, profile, nil)).ETag != fourth[1].ID.String() {
+		t.Fatal("playback did not follow the group")
+	}
+	if h.preferredFirst(ctx, other, slices.Clone(fourth))[0].ID != fourth[0].ID {
+		t.Fatal("another user inherited the group")
+	}
+	local := slices.Clone(fourth)
+	local[0].LocalFolder = true
+	user := p.user
+	user.LocalFirst = true
+	if !h.preferredFirst(ctx, user, local)[0].LocalFolder {
+		t.Fatal("group overrode local files first")
+	}
+	if err := h.PinVersion(ctx, p.user, p.user, fourth[0].Item, fourth[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	check(p.fourth, fourth, 2, 0, 1, 3)
+	if err := h.UnpinVersion(ctx, fourth[0].Item); err != nil {
+		t.Fatal(err)
+	}
+	p.setting(t, func(s *accounts.Settings) { s.HiddenVersionWords = []string{"north7"} })
+	check(p.fourth, fourth, 0, 2)
+	p.setting(t, func(s *accounts.Settings) { s.HiddenVersionWords = nil })
+	pick(fourth[2])(false)
+	check(p.fourth, fourth, 2, 0, 1, 3)
+	if h.preferredFirst(ctx, p.user, slices.Clone(fourth[:2]))[0].ID != fourth[0].ID {
+		t.Fatal("a missing exact choice should leave the usual order")
+	}
+	stale := pick(second[1])
+	groups(false)
+	groups(true)
+	stale(false)
+	pick(third[3])(false)
+	check(p.episode, second, 1, 0, 2, 3)
+	choices, err := h.versionChoices(ctx, p.user.ID)
+	if err != nil || len(choices.BySeries) != 0 {
+		t.Fatalf("a pending play restored a forgotten vote: %v, %v", choices, err)
+	}
 }

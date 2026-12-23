@@ -737,7 +737,11 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// FFmpeg starts as the app reads the answer (see startWithPlay).
 	fromStart := chosen.decision.HLS && !chosen.decision.Progressive && request.StartTimeTicks.value == 0
 	session, early := h.playSession(item.ID, grant, fromStart)
-	h.awaitVersion(r.Context(), item, grant, session, explicit && requested == grant.Version)
+	var selection *library.Version
+	if explicit && requested == grant.Version {
+		selection = &chosen.version
+	}
+	h.awaitVersion(r.Context(), item, grant, session, selection)
 	request.trace.Source = chosen.version.Addon
 	request.trace.sources.Version = chosen.version.ID
 	if request.trace.learn {

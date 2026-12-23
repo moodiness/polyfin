@@ -194,13 +194,7 @@ func (h *Handler) preferredFirst(ctx context.Context, user accounts.User, versio
 		i = slices.IndexFunc(versions, pin.Pins)
 	}
 	if i < 0 {
-		if choices, err := h.versionChoices(ctx, user.ID); err == nil {
-			if id, ok := choices[item]; ok {
-				i = slices.IndexFunc(versions, func(v library.Version) bool {
-					return v.ID == id && (!user.LocalFirst || !versions[0].LocalFolder || v.LocalFolder)
-				})
-			}
-		}
+		i = h.personalVersion(ctx, user, versions)
 	}
 	if i > 0 {
 		first := versions[i]

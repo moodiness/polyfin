@@ -359,9 +359,15 @@ const account: typeof en = {
       versions: 'Lembrar a última versão escolhida',
       versionsHelp:
         'Quando você escolhe e reproduz uma versão de um filme ou episódio, ela aparece primeiro em todos os seus dispositivos enquanto estiver disponível. A versão fixada pelo administrador tem prioridade.',
+      seriesGroups: 'Preferir o mesmo grupo de lançamento nos outros episódios',
+      seriesGroupsHelp:
+        'Nos episódios sem uma escolha salva, mostrar primeiro uma versão do grupo que você mais escolhe nesta série. O nome do grupo deve aparecer nos nomes dos arquivos de pelo menos dois episódios que você escolheu e assistiu.',
+      forgetGroups: 'Esquecer seus grupos de lançamento preferidos?',
+      forgetGroupsHelp:
+        'Isso apaga as preferências de grupo de todas as séries. As versões escolhidas para cada filme e episódio continuam salvas.',
       forgetVersions: 'Esquecer as versões escolhidas?',
       forgetVersionsHelp:
-        'Desativar esta opção apaga as versões salvas de todos os filmes e episódios. Suas escolhas de áudio e legendas são mantidas.',
+        'Desativar esta opção apaga todas as versões salvas e as preferências de grupo. Suas escolhas de áudio e legendas são mantidas.',
       help: 'Quando você escolhe outra faixa de áudio ou outras legendas além das que uma série ou um filme reproduz por padrão, as próximas reproduções mantêm esse idioma, em cada episódio e em qualquer versão, em todos os apps. Isso segue “Definir faixa de áudio baseado no item anterior” e “Definir legenda baseado no item anterior” nas configurações de reprodução do player web, ativadas a menos que você as tenha desativado.',
       none: 'Nenhuma escolha de faixas guardada.',
       kept: (count: number) =>

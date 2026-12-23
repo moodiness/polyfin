@@ -309,6 +309,17 @@ In **My account › Tracks and versions**, turn on **Remember my last version** 
 - Your choice changes the list. An app can still request another version, and playback still follows the app's capabilities and the server's conversion and fallback rules.
 - Turning the option off asks you to confirm, then forgets every version choice for your account. Your [audio and subtitle choices](watch-state.md#track-choices) stay in place. **Reset my preferences** clears both.
 
+### Prefer the same release group across episodes
+
+With **Remember my last version** on, you can also turn on **Prefer the same release group across episodes**. A release group is the team that prepared a version. Polyfin looks for its tag in the video file name, for example `Show.S01E02.1080p.x264-North7.mkv` or `[North7] Show - 03.mkv`. Files from the same group can differ in quality or language.
+
+If you choose and play versions from North7 on two different episodes of a series, Polyfin can put the first North7 version at the top for another episode. The other versions keep their order and each appears once.
+
+- Only choices made while this setting is on count. Each episode contributes its most recent choice. Replaying a single episode cannot establish a preference. Choosing a file without a recognizable group removes that episode's contribution.
+- A group must lead on its own with at least two episodes. If groups tie or the leading group has no eligible file, the usual order stays in place. Each series and each viewer has a separate preference.
+- A server pin comes first, then your exact choice for that episode. If that choice disappears, you see the usual order. The group only helps on episodes where you have yet to choose a version. The same filters and local file priority apply.
+- Turning off the group setting asks for confirmation and clears all your group preferences. Your exact choices stay. Turning off **Remember my last version** clears both. The account export includes the settings and identifiers for the saved choices. Polyfin stores no file names or links in these preferences.
+
 ### Playback by device
 
 In **My account › Devices**, choose **Playback** beside a signed-in app. An administrator can also open a user's **Devices**. Set **At home** and **Away from home** separately. Polyfin uses the client's [local network](user-limits.md#connections-from-outside-the-local-network) status for each request. When a proxy leaves the address in doubt, the away settings apply.

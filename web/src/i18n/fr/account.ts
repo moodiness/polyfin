@@ -362,9 +362,15 @@ const account: typeof en = {
       versions: 'Mémoriser la dernière version choisie',
       versionsHelp:
         'Quand vous choisissez et regardez une version d’un film ou d’un épisode, elle apparaît en premier sur tous vos appareils si elle reste disponible. L’épinglage de l’administrateur reste prioritaire.',
+      seriesGroups: 'Privilégier le même groupe de publication dans une série',
+      seriesGroupsHelp:
+        'Pour les épisodes sans choix mémorisé, proposer d’abord une version du groupe que vous choisissez le plus souvent. Polyfin le repère dans les noms des fichiers que vous avez choisis et lus pour au moins deux épisodes de la même série.',
+      forgetGroups: 'Oublier vos groupes de publication préférés\u202f?',
+      forgetGroupsHelp:
+        'Cette action efface vos préférences de groupe pour toutes les séries. Vos choix de versions par film et par épisode sont conservés.',
       forgetVersions: 'Oublier vos choix de versions\u202f?',
       forgetVersionsHelp:
-        'La désactivation efface les versions mémorisées pour tous vos films et épisodes. Vos choix de pistes audio et de sous-titres sont conservés.',
+        'La désactivation efface toutes les versions mémorisées et vos préférences de groupe. Vos choix de pistes audio et de sous-titres sont conservés.',
       help: 'Quand vous choisissez une autre piste audio ou d’autres sous-titres que ceux qu’une série ou un film lit par défaut, ses lectures suivantes gardent cette langue, sur chaque épisode et dans n’importe quelle version, dans toutes les applications. Cela suit «\u202fDéfinir la piste audio en fonction de l’élément précédent\u202f» et «\u202fDéfinir la piste de sous-titre en fonction de l’élément précédent\u202f» dans les réglages de lecture du lecteur web, activés sauf si vous les avez désactivés.',
       none: 'Aucun choix de piste n’est gardé.',
       kept: (count: number) =>
