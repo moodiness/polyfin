@@ -169,8 +169,8 @@ func TestDefaultThemeLoadsNothingFromOutside(t *testing.T) {
 
 // The theme's settings page starts from the options the default Custom
 // JavaScript gives the theme: a user who never saved it gets the home
-// carousel off, the server's choice, and the page's other choices as the
-// theme recommends them; what a user saved stays theirs, and a script
+// carousel off and its shape set to full width. Saved settings take
+// precedence over the server's choices. A script
 // without options keeps the theme's own defaults. The theme's settings
 // extension runs in Node.js, in a context that stands for the browser and
 // for the theme's main script, after the default Custom JavaScript.
@@ -219,9 +219,9 @@ const run = async ({ script, saved }) => {
   vm.runInNewContext(script ? loader : '', context)
   // The main script hands over the options that change its own defaults.
   const options = context.LumaaGlaassOptions || {}
-  const own = { homeCarousel: true, homeLibraryNamesOnly: false, collectionFilter: true }
+  const own = { homeCarousel: true, homeCarouselShape: 'card', homeLibraryNamesOnly: false, collectionFilter: true }
   const loaderChoices = Object.freeze(Object.fromEntries(Object.entries(own)
-    .filter(([name, fallback]) => typeof options[name] === 'boolean' && options[name] !== fallback)
+    .filter(([name, fallback]) => typeof options[name] === typeof fallback && options[name] !== fallback)
     .map(([name]) => [name, options[name]])))
   context.__lumaaGlaass = {
     selects: { create: () => ({}) },
@@ -243,18 +243,23 @@ const run = async ({ script, saved }) => {
   process.stdout.write(JSON.stringify(results))
 })()
 `
-	type settings struct{ HomeCarousel, HomeLibraryNamesOnly, CollectionFilter bool }
+	type settings struct {
+		HomeCarousel, HomeLibraryNamesOnly, CollectionFilter bool
+		HomeCarouselShape                                    string
+	}
 	type testCase struct {
 		Script bool           `json:"script"`
 		Saved  map[string]any `json:"saved"`
 		want   settings
 	}
 	cases := map[string]testCase{
-		"never saved":      {Script: true, want: settings{false, true, true}},
-		"saved":            {Script: true, Saved: map[string]any{"homeCarousel": true, "collectionFilter": false}, want: settings{true, true, false}},
-		"saved, partly":    {Script: true, Saved: map[string]any{"homeLibraryNamesOnly": false}, want: settings{false, false, true}},
-		"without options":  {want: settings{true, true, true}},
-		"saved, no option": {Saved: map[string]any{"homeCarousel": false}, want: settings{false, true, true}},
+		"never saved":      {Script: true, want: settings{false, true, true, "full"}},
+		"saved":            {Script: true, Saved: map[string]any{"homeCarousel": true, "collectionFilter": false}, want: settings{true, true, false, "full"}},
+		"saved, partly":    {Script: true, Saved: map[string]any{"homeLibraryNamesOnly": false}, want: settings{false, false, true, "full"}},
+		"saved shape":      {Script: true, Saved: map[string]any{"homeCarouselShape": "fade"}, want: settings{false, true, true, "fade"}},
+		"unknown shape":    {Script: true, Saved: map[string]any{"homeCarouselShape": "invalid"}, want: settings{false, true, true, "full"}},
+		"without options":  {want: settings{true, true, true, "card"}},
+		"saved, no option": {Saved: map[string]any{"homeCarousel": false}, want: settings{false, true, true, "card"}},
 	}
 	input, _ := json.Marshal(map[string]any{"loader": accounts.LumaaGlaassJs, "extension": extension, "cases": cases})
 	command := exec.CommandContext(t.Context(), node, "-e", harness)

@@ -18,10 +18,12 @@
     const host = root?.preferences;
     const selects = root?.selects;
     if (!host || !selects) return;
-    const assetUrl = typeof host.assetUrl === 'function' ? host.assetUrl : path => host.assets + path;
-
+    const { assetUrl, element, setAttribute, translate: nativeTranslate, language, params, route, sameId } = host;
     let stopped = false;
-    const { element, setAttribute, translate: nativeTranslate, language, params, route, sameId } = host;
+
+    // =====================================================================
+    // Shared helpers
+    // =====================================================================
     const listeners = [];
     const listen = (target, event, fn, options) => {
         target.addEventListener(event, fn, options);
@@ -49,8 +51,9 @@
             SettingsIntro: 'Choose the LumaaGlaass features for this account. They are saved on the server and follow ' +
                 'the account on every device.',
             SettingsProfiles: 'Profiles',
-            SettingsProfilesHelp: 'Apply the recommended settings, import a JSON profile from a file or URL, or export the current settings. ' +
-                'URL imports need a CORS-enabled HTTP(S) endpoint. Save writes changes to the account; Recommended leaves theme variables unchanged.',
+            SettingsProfilesHelp: 'Apply the recommended settings, import a JSON profile from a file or URL, or export the current ' +
+                'settings. URL imports need a CORS-enabled HTTP(S) endpoint. Save writes changes to the account; ' +
+                'Recommended leaves theme variables unchanged.',
             SettingsProfile: 'Profile',
             SettingsProfileFileActions: 'JSON file',
             SettingsProfileRecommended: 'Recommended',
@@ -68,9 +71,11 @@
             SettingsProfileCustom: 'Custom',
             SettingsProfileImportedName: 'Imported profile',
             SettingsProfileApplied: 'Recommended settings loaded. Save to apply them to this account.',
-            SettingsProfileAppliedPartial: 'Recommended settings loaded. Some options are controlled by the server and were left unchanged.',
+            SettingsProfileAppliedPartial: 'Recommended settings loaded. Some options are controlled by the server and were left ' +
+                'unchanged.',
             SettingsProfileImported: 'Profile loaded into the form. Review it, then save to apply it.',
-            SettingsProfileImportedPartial: 'Profile loaded. Unsupported or invalid entries were ignored; review it before saving.',
+            SettingsProfileImportedPartial: 'Profile loaded. Unsupported, invalid or server-controlled entries were ignored; ' +
+                'review it before saving.',
             SettingsProfileExported: 'Profile downloaded.',
             SettingsProfileInvalid: 'This is not a supported LumaaGlaass profile.',
             SettingsProfileTooLarge: 'The profile exceeds the 256 KB size limit.',
@@ -78,8 +83,13 @@
             SettingsProfileReadError: 'Could not read the profile. Check that it is a valid JSON file.',
             SettingsProfileExportError: 'The profile could not be exported.',
             SettingsTheme: 'Theme',
+            SettingsHeaderButtons: 'Navigation bar buttons',
             SettingsHomeCarousel: 'Home carousel',
             SettingsHomeCarouselHelp: 'Rotating artwork on the home page. Off, a still media background remains.',
+            SettingsHomeCarouselShape: 'Carousel shape',
+            SettingsHomeCarouselIndicators: 'Carousel indicators',
+            SettingsHomeCarouselProgress: 'Carousel progress',
+            SettingsHomeCarouselProgressHelp: 'The current slide’s bar fills until the next one. Off, it stays full.',
             SettingsHomeLibraryNamesOnly: 'Recently added titles',
             SettingsHomeLibraryNamesOnlyHelp: 'Shows only the library name on Recently Added rows on the home page.',
             SettingsCollectionFilter: 'Collection filter',
@@ -124,6 +134,14 @@
             SettingsModeHide: 'Hidden',
             SettingsModePanel: 'Panel',
             SettingsModeDialog: 'Dialog',
+            SettingsModeSeparate: 'Separate',
+            SettingsModeGroup: 'Grouped',
+            SettingsModeMenu: 'In the menu',
+            SettingsModeCard: 'Card',
+            SettingsModeFade: 'Fade',
+            SettingsModeFull: 'Full width',
+            SettingsModeDots: 'Dots',
+            SettingsModeSegments: 'Segments',
             SettingsExternal: 'Loaded by the server’s Custom JavaScript or CSS, which sets it for every account. ' +
                 'Remove that loader or import to choose it here.',
             SettingsLoading: 'Loading settings…',
@@ -136,13 +154,14 @@
                 'click is needed. It discards unsaved edits on this page and cannot be undone. Other Jellyfin preferences are kept.',
             SettingsDeleting: 'Deleting…',
             SettingsDeleted: 'Saved LumaaGlaass settings deleted. Default settings are now active.',
-            SettingsDeletedOther: 'Saved LumaaGlaass settings deleted. They apply the next time this account opens the web client.',
+            SettingsDeletedOther: 'Saved LumaaGlaass settings deleted. This account returns to its starting settings the next ' +
+                'time it opens the web client.',
             SettingsDeleteError: 'Could not confirm deletion. Reload the page and check this account’s settings before ' +
                 'trying again.',
             SettingsDeleteAll: 'Delete for every user',
             SettingsDeleteAllConfirm: 'Delete the saved LumaaGlaass settings of every user on this server now? Each account ' +
-                'returns to its starting settings the next time it opens the web client. This cannot be undone; other ' +
-                'Jellyfin preferences are kept.',
+                'returns to its starting settings the next time it opens the web client. It discards unsaved edits on ' +
+                'this page and cannot be undone; other Jellyfin preferences are kept.',
             SettingsDeletedAll: 'Saved LumaaGlaass settings deleted: {deleted} account(s); {untouched} account(s) had none.',
             SettingsDeletedAllFailed: '{failed} account(s) could not be changed: try again.',
             SettingsDeleteAllError: 'The user list could not be read: nothing was deleted.',
@@ -191,9 +210,8 @@
             '--lg-color-background': 'Page background behind the artwork.',
             '--lg-color-panel': 'Home carousel panel shown while artwork loads.',
             '--lg-surface': 'Glass tint of every panel and control; hover and open states derive from it.',
-            '--lg-surface-hover': 'Hovered glass (8% white mixed in); keep it under the open glass.',
+            '--lg-surface-hover': 'Hovered controls and rows (8% white mixed in); keep it under the open glass.',
             '--lg-surface-open': 'Open or pressed glass (14% white mixed in).',
-            '--lg-surface-row-hover': 'Hover of list and menu rows.',
             '--lg-surface-row-selected': 'Selection of list and menu rows.',
             '--lg-surface-artwork-veil': 'Darkening behind actions drawn over posters.',
             '--lg-edge': 'Borders and dividers.',
@@ -237,8 +255,9 @@
             SettingsIntro: 'Choisissez les fonctions LumaaGlaass de ce compte. Elles sont enregistrées sur le serveur et ' +
                 'suivent le compte sur tous les appareils.',
             SettingsProfiles: 'Profils',
-            SettingsProfilesHelp: 'Appliquez les réglages recommandés, importez un profil JSON depuis un fichier ou une URL, ou exportez les réglages actuels. ' +
-                'Une URL doit autoriser l’accès du navigateur (CORS) en HTTP(S). Enregistrer applique les changements au compte ; Recommandé conserve les variables du thème.',
+            SettingsProfilesHelp: 'Appliquez les réglages recommandés, importez un profil JSON depuis un fichier ou une URL, ou ' +
+                'exportez les réglages actuels. Une URL doit autoriser l’accès du navigateur (CORS) en HTTP(S). ' +
+                'Enregistrer applique les changements au compte ; Recommandé conserve les variables du thème.',
             SettingsProfile: 'Profil',
             SettingsProfileFileActions: 'Fichier JSON',
             SettingsProfileRecommended: 'Recommandé',
@@ -250,24 +269,32 @@
             SettingsProfileUrlRequired: 'Saisissez l’URL d’un profil.',
             SettingsProfileUrlInvalid: 'Saisissez une URL HTTP ou HTTPS valide, sans identifiants intégrés.',
             SettingsProfileUrlLoading: 'Chargement du profil depuis l’URL…',
-            SettingsProfileUrlReadError: 'Impossible de charger cette URL. Vérifiez qu’elle fournit du JSON et autorise l’accès du navigateur (CORS).',
-            SettingsProfileExport: 'Exporter JSON',
+            SettingsProfileUrlReadError: 'Impossible de charger cette URL. Vérifiez qu’elle fournit du JSON et autorise l’accès du ' +
+                'navigateur (CORS).',
+            SettingsProfileExport: 'Exporter en JSON',
             SettingsProfileActive: 'Réglages actuels : ',
             SettingsProfileCustom: 'Personnalisé',
             SettingsProfileImportedName: 'Profil importé',
             SettingsProfileApplied: 'Réglages recommandés chargés. Enregistrez pour les appliquer à ce compte.',
-            SettingsProfileAppliedPartial: 'Réglages recommandés chargés. Certaines options gérées par le serveur sont restées inchangées.',
+            SettingsProfileAppliedPartial: 'Réglages recommandés chargés. Certaines options gérées par le serveur sont restées ' +
+                'inchangées.',
             SettingsProfileImported: 'Profil chargé dans le formulaire. Vérifiez-le, puis enregistrez pour l’appliquer.',
-            SettingsProfileImportedPartial: 'Profil chargé. Les champs invalides ou non pris en charge ont été ignorés ; vérifiez avant d’enregistrer.',
+            SettingsProfileImportedPartial: 'Profil chargé. Les champs invalides, non pris en charge ou gérés par le serveur ont été ' +
+                'ignorés ; vérifiez avant d’enregistrer.',
             SettingsProfileExported: 'Profil téléchargé.',
-            SettingsProfileInvalid: 'Ce fichier n’est pas un profil LumaaGlaass pris en charge.',
+            SettingsProfileInvalid: 'Ce n’est pas un profil LumaaGlaass pris en charge.',
             SettingsProfileTooLarge: 'Le profil dépasse la taille maximale de 256 Ko.',
             SettingsProfileNoSettings: 'Le profil ne contient aucun réglage pris en charge.',
             SettingsProfileReadError: 'Impossible de lire le profil. Vérifiez qu’il s’agit d’un fichier JSON valide.',
             SettingsProfileExportError: 'Le profil n’a pas pu être exporté.',
             SettingsTheme: 'Thème',
+            SettingsHeaderButtons: 'Boutons de la barre de navigation',
             SettingsHomeCarousel: 'Carrousel d’accueil',
             SettingsHomeCarouselHelp: 'Images défilantes sur l’accueil. Désactivé, un fond fixe reste affiché.',
+            SettingsHomeCarouselShape: 'Forme du carrousel',
+            SettingsHomeCarouselIndicators: 'Indicateurs du carrousel',
+            SettingsHomeCarouselProgress: 'Progression du carrousel',
+            SettingsHomeCarouselProgressHelp: 'La barre de l’image en cours se remplit jusqu’à la suivante. Désactivé, elle reste pleine.',
             SettingsHomeLibraryNamesOnly: 'Titres des ajouts récents',
             SettingsHomeLibraryNamesOnlyHelp: 'Affiche uniquement le nom de la médiathèque sur les rangées Ajouts récents de l’accueil.',
             SettingsCollectionFilter: 'Filtre des collections',
@@ -278,7 +305,7 @@
             SettingsPlayerControlsHelp: 'Boutons ajoutés au lecteur intégré.',
             SettingsVersions: 'Changement de version',
             SettingsEpisodes: 'Changement d’épisode',
-            SettingsSourceSelection: 'Version et pistes',
+            SettingsSourceSelection: 'Versions et pistes',
             SettingsSourceSelectionHelp: 'Choix de l’interface pour sélectionner les versions, les pistes audio et les ' +
                 'sous-titres sur les pages de détails.',
             SettingsSourceMode: 'Mode',
@@ -312,12 +339,20 @@
             SettingsModeHide: 'Masqué',
             SettingsModePanel: 'Panneau',
             SettingsModeDialog: 'Fenêtre',
+            SettingsModeSeparate: 'Séparés',
+            SettingsModeGroup: 'Groupés',
+            SettingsModeMenu: 'Dans le menu',
+            SettingsModeCard: 'Carte',
+            SettingsModeFade: 'Fondu',
+            SettingsModeFull: 'Pleine largeur',
+            SettingsModeDots: 'Points',
+            SettingsModeSegments: 'Segments',
             SettingsExternal: 'Chargé par le JavaScript ou le CSS personnalisé du serveur, qui le fixe pour tous les ' +
                 'comptes. Retirez ce chargeur ou cet import pour le choisir ici.',
-            SettingsLoading: 'Chargement des paramètres…',
-            SettingsLoadError: 'Les paramètres n’ont pas pu être chargés. Vérifiez la connexion, puis réessayez.',
+            SettingsLoading: 'Chargement des réglages…',
+            SettingsLoadError: 'Les réglages n’ont pas pu être chargés. Vérifiez la connexion, puis réessayez.',
             SettingsRetry: 'Réessayer',
-            SettingsResetDefaults: 'Réinitialiser par défaut',
+            SettingsResetDefaults: 'Rétablir les réglages par défaut',
             SettingsDefaultsRestored: 'Réglages par défaut rétablis. Enregistrez pour les conserver.',
             SettingsDeleteSaved: 'Supprimer les réglages enregistrés',
             SettingsDeleteConfirm: 'Supprimer immédiatement les réglages LumaaGlaass enregistrés pour ce compte ? Aucun clic sur ' +
@@ -325,23 +360,24 @@
                 'pas être annulée et conserve les autres préférences Jellyfin.',
             SettingsDeleting: 'Suppression…',
             SettingsDeleted: 'Réglages LumaaGlaass supprimés. Les réglages par défaut sont maintenant actifs.',
-            SettingsDeletedOther: 'Réglages LumaaGlaass supprimés. Ils s’appliqueront à la prochaine ouverture du client ' +
-                'web par ce compte.',
+            SettingsDeletedOther: 'Réglages LumaaGlaass supprimés. Ce compte retrouvera ses réglages de départ à la prochaine ' +
+                'ouverture du client web.',
             SettingsDeleteError: 'Impossible de confirmer la suppression. Rechargez la page et vérifiez les réglages de ce ' +
                 'compte avant de réessayer.',
             SettingsDeleteAll: 'Supprimer pour tous les utilisateurs',
             SettingsDeleteAllConfirm: 'Supprimer immédiatement les réglages LumaaGlaass enregistrés de tous les utilisateurs ' +
                 'de ce serveur ? Chaque compte retrouvera ses réglages de départ à la prochaine ouverture du client web. ' +
-                'Cette action ne peut pas être annulée et conserve les autres préférences Jellyfin.',
+                'Cette action annule les modifications non enregistrées de cette page, ne peut pas être annulée et ' +
+                'conserve les autres préférences Jellyfin.',
             SettingsDeletedAll: 'Réglages LumaaGlaass supprimés : {deleted} compte(s) ; {untouched} compte(s) sans réglages ' +
                 'enregistrés.',
             SettingsDeletedAllFailed: '{failed} compte(s) n’ont pas pu être modifiés : réessayez.',
             SettingsDeleteAllError: 'La liste des utilisateurs n’a pas pu être lue : rien n’a été supprimé.',
             SettingsSaving: 'Enregistrement…',
-            SettingsSaved: 'Paramètres enregistrés.',
-            SettingsSavedOther: 'Paramètres enregistrés. Ils s’appliqueront à la prochaine ouverture du client web par cet ' +
+            SettingsSaved: 'Réglages enregistrés.',
+            SettingsSavedOther: 'Réglages enregistrés. Ils s’appliqueront à la prochaine ouverture du client web par cet ' +
                 'utilisateur.',
-            SettingsSaveError: 'Les paramètres n’ont pas pu être enregistrés. Veuillez réessayer.',
+            SettingsSaveError: 'Les réglages n’ont pas pu être enregistrés. Veuillez réessayer.',
             SettingsVariables: 'Variables du thème',
             SettingsVariablesHelp: 'Chaque couleur, effet de verre, coin, espacement et durée du thème. Un champ vide ou ' +
                 'réinitialisé garde la valeur du thème ; les changements s’affichent aussitôt, Enregistrer les garde. ' +
@@ -385,9 +421,8 @@
             '--lg-color-background': 'Fond de page derrière les images.',
             '--lg-color-panel': 'Panneau du carrousel d’accueil pendant le chargement des images.',
             '--lg-surface': 'Teinte du verre de chaque panneau et contrôle ; survol et ouverture en dérivent.',
-            '--lg-surface-hover': 'Verre survolé (8 % de blanc mêlé) ; gardez-le sous le verre ouvert.',
+            '--lg-surface-hover': 'Contrôles et lignes survolés (8 % de blanc mêlé) ; gardez-le sous le verre ouvert.',
             '--lg-surface-open': 'Verre ouvert ou pressé (14 % de blanc mêlé).',
-            '--lg-surface-row-hover': 'Survol des lignes de listes et de menus.',
             '--lg-surface-row-selected': 'Sélection des lignes de listes et de menus.',
             '--lg-surface-artwork-veil': 'Assombrissement derrière les actions posées sur les affiches.',
             '--lg-edge': 'Bordures et séparateurs.',
@@ -448,18 +483,21 @@
     };
 
     // =====================================================================
-    // User preferences
+    // Settings
     // =====================================================================
-    // Preferences - Each user's choices, made on the LumaaGlaass page of Jellyfin's settings menu
-    // (#/mypreferenceslumaaglaass), live in the server's display preferences: they follow the account
-    // on every device. The browser keeps the last answer, applied at start before the server's.
+    // Settings - Each user's choices live in the server's display preferences and follow the account;
+    // the browser keeps the last answer, applied at start before the server's.
     const PREFERENCES_ID = 'lumaaglaass', PREFERENCES_CLIENT = 'lumaaglaass', PREFERENCES_ENTRY = 'settings';
     const PREFERENCES_ROUTE = '#/mypreferenceslumaaglaass', PREFERENCES_TITLE = 'LumaaGlaass';
     const PREFERENCES_CACHE = 'lumaaglaass-settings:';
     const ACTION_MODES = ['native', 'details', 'hide'], BUTTON_MODES = ['native', 'hide'];
     // Recommended - Explicit per-account starting choices; it does not set public theme variables.
     const RECOMMENDED_VALUES = Object.freeze({
+        headerButtons: 'separate',
         homeCarousel: true,
+        homeCarouselShape: 'card',
+        homeCarouselIndicators: 'dots',
+        homeCarouselProgress: true,
         homeLibraryNamesOnly: true,
         collectionFilter: true,
         hideCountIndicators: true,
@@ -490,86 +528,96 @@
         'mediaActions.mainButtons.series': 'details',
         'mediaActions.mainButtons.seasons': 'details'
     });
-    const recommendedMedia = path => RECOMMENDED_VALUES['mediaActions.' + path];
     const MODE_LABELS = {
         native: 'SettingsModeNative', details: 'SettingsModeDetails', hide: 'SettingsModeHide',
-        panel: 'SettingsModePanel', dialog: 'SettingsModeDialog'
+        panel: 'SettingsModePanel', dialog: 'SettingsModeDialog',
+        separate: 'SettingsModeSeparate', group: 'SettingsModeGroup', menu: 'SettingsModeMenu',
+        card: 'SettingsModeCard', fade: 'SettingsModeFade', full: 'SettingsModeFull',
+        dots: 'SettingsModeDots', segments: 'SettingsModeSegments'
     };
+    // Defaults - The Recommended profile, except the main options the loader changes itself.
+    const startingValue = path => host.loaderChoices?.[path] ?? RECOMMENDED_VALUES[path];
     // Fields - One control each, by its path in the saved object: choices make a select, no choices a
-    // switch. requires names the switch that enables a field; asset, the file it loads (Assets).
-    // Defaults are the Recommended profile, except the main options the loader sets itself (loaderChoices).
-    const startingValue = path => typeof host.loaderChoices?.[path] === 'boolean' ? host.loaderChoices[path] : RECOMMENDED_VALUES[path];
+    // switch; asset names the file it loads (Assets).
     const PREFERENCE_SECTIONS = [
         {
             title: 'SettingsTheme', fields: [
                 {
-                    path: 'homeCarousel', label: 'SettingsHomeCarousel', help: 'SettingsHomeCarouselHelp',
-                    fallback: startingValue('homeCarousel')
+                    path: 'headerButtons', label: 'SettingsHeaderButtons', choices: ['separate', 'group', 'menu']
+                },
+                {
+                    path: 'homeCarousel', label: 'SettingsHomeCarousel', help: 'SettingsHomeCarouselHelp'
+                },
+                {
+                    path: 'homeCarouselShape', label: 'SettingsHomeCarouselShape', choices: ['card', 'fade', 'full']
+                },
+                {
+                    path: 'homeCarouselIndicators', label: 'SettingsHomeCarouselIndicators', choices: ['dots', 'segments']
+                },
+                {
+                    path: 'homeCarouselProgress', label: 'SettingsHomeCarouselProgress', help: 'SettingsHomeCarouselProgressHelp'
                 },
                 {
                     path: 'homeLibraryNamesOnly', label: 'SettingsHomeLibraryNamesOnly',
-                    help: 'SettingsHomeLibraryNamesOnlyHelp', fallback: startingValue('homeLibraryNamesOnly')
+                    help: 'SettingsHomeLibraryNamesOnlyHelp'
                 },
                 {
-                    path: 'collectionFilter', label: 'SettingsCollectionFilter', help: 'SettingsCollectionFilterHelp',
-                    fallback: startingValue('collectionFilter')
+                    path: 'collectionFilter', label: 'SettingsCollectionFilter', help: 'SettingsCollectionFilterHelp'
                 },
                 {
                     path: 'hideCountIndicators', label: 'SettingsCountIndicators', help: 'SettingsCountIndicatorsHelp',
-                    fallback: RECOMMENDED_VALUES.hideCountIndicators, asset: 'countIndicators'
+                    asset: 'countIndicators'
                 }
             ]
         },
         {
             title: 'SettingsPlayerControls', help: 'SettingsPlayerControlsHelp', asset: 'playerControls', fields: [
-                { path: 'playerControls.versions', label: 'SettingsVersions', fallback: RECOMMENDED_VALUES['playerControls.versions'] },
-                { path: 'playerControls.episodes', label: 'SettingsEpisodes', fallback: RECOMMENDED_VALUES['playerControls.episodes'] }
+                { path: 'playerControls.versions', label: 'SettingsVersions' },
+                { path: 'playerControls.episodes', label: 'SettingsEpisodes' }
             ]
         },
         {
             title: 'SettingsSourceSelection', help: 'SettingsSourceSelectionHelp', asset: 'sourceSelection', fields: [
                 {
-                    path: 'sourceSelection.mode', label: 'SettingsSourceMode', choices: ['native', 'panel', 'dialog'],
-                    fallback: RECOMMENDED_VALUES['sourceSelection.mode']
+                    path: 'sourceSelection.mode', label: 'SettingsSourceMode', choices: ['native', 'panel', 'dialog']
                 }
             ]
         },
         {
             title: 'SettingsMediaActions', help: 'SettingsMediaActionsHelp', asset: 'mediaActions', fields: [
                 ...[
-                    ['thumbnails.movies', 'SettingsThumbnailsMovies', recommendedMedia('thumbnails.movies')],
-                    ['thumbnails.episodes', 'SettingsThumbnailsEpisodes', recommendedMedia('thumbnails.episodes')],
-                    ['thumbnails.series', 'SettingsThumbnailsSeries', recommendedMedia('thumbnails.series')],
-                    ['thumbnails.seasons', 'SettingsThumbnailsSeasons', recommendedMedia('thumbnails.seasons')],
-                    ['thumbnails.collections', 'SettingsThumbnailsCollections', recommendedMedia('thumbnails.collections')],
-                    ['thumbnails.libraries', 'SettingsThumbnailsLibraries', recommendedMedia('thumbnails.libraries')],
-                    ['thumbnails.folders', 'SettingsThumbnailsFolders', recommendedMedia('thumbnails.folders')],
-                    ['seasonEpisodeThumbnails', 'SettingsSeasonEpisodes', recommendedMedia('seasonEpisodeThumbnails')],
-                    ['nextUpThumbnails', 'SettingsNextUpEpisodes', recommendedMedia('nextUpThumbnails')],
-                    ['resumeThumbnails.home.movies', 'SettingsResumeHomeMovies', recommendedMedia('resumeThumbnails.home.movies')],
-                    ['resumeThumbnails.home.episodes', 'SettingsResumeHomeEpisodes', recommendedMedia('resumeThumbnails.home.episodes')],
-                    ['resumeThumbnails.elsewhere.movies', 'SettingsResumeElsewhereMovies', recommendedMedia('resumeThumbnails.elsewhere.movies')],
-                    ['resumeThumbnails.elsewhere.episodes', 'SettingsResumeElsewhereEpisodes', recommendedMedia('resumeThumbnails.elsewhere.episodes')],
-                    ['cornerButtons.movies', 'SettingsCornerMovies', recommendedMedia('cornerButtons.movies'), BUTTON_MODES],
-                    ['cornerButtons.episodes', 'SettingsCornerEpisodes', recommendedMedia('cornerButtons.episodes'), BUTTON_MODES],
-                    ['cornerButtons.series', 'SettingsCornerSeries', recommendedMedia('cornerButtons.series'), BUTTON_MODES],
-                    ['cornerButtons.seasons', 'SettingsCornerSeasons', recommendedMedia('cornerButtons.seasons'), BUTTON_MODES],
-                    ['cornerButtons.collections', 'SettingsCornerCollections', recommendedMedia('cornerButtons.collections'), BUTTON_MODES],
-                    ['cornerButtons.libraries', 'SettingsCornerLibraries', recommendedMedia('cornerButtons.libraries'), BUTTON_MODES],
-                    ['cornerButtons.folders', 'SettingsCornerFolders', recommendedMedia('cornerButtons.folders'), BUTTON_MODES],
-                    ['mainButtons.collections', 'SettingsMainButtonCollections', recommendedMedia('mainButtons.collections')],
-                    ['mainButtons.series', 'SettingsMainButtonSeries', recommendedMedia('mainButtons.series')],
-                    ['mainButtons.seasons', 'SettingsMainButtonSeasons', recommendedMedia('mainButtons.seasons')]
-                ].map(([path, label, fallback, choices = ACTION_MODES]) =>
-                    ({ path: 'mediaActions.' + path, label, choices, fallback }))
+                    ['thumbnails.movies', 'SettingsThumbnailsMovies'],
+                    ['thumbnails.episodes', 'SettingsThumbnailsEpisodes'],
+                    ['thumbnails.series', 'SettingsThumbnailsSeries'],
+                    ['thumbnails.seasons', 'SettingsThumbnailsSeasons'],
+                    ['thumbnails.collections', 'SettingsThumbnailsCollections'],
+                    ['thumbnails.libraries', 'SettingsThumbnailsLibraries'],
+                    ['thumbnails.folders', 'SettingsThumbnailsFolders'],
+                    ['seasonEpisodeThumbnails', 'SettingsSeasonEpisodes'],
+                    ['nextUpThumbnails', 'SettingsNextUpEpisodes'],
+                    ['resumeThumbnails.home.movies', 'SettingsResumeHomeMovies'],
+                    ['resumeThumbnails.home.episodes', 'SettingsResumeHomeEpisodes'],
+                    ['resumeThumbnails.elsewhere.movies', 'SettingsResumeElsewhereMovies'],
+                    ['resumeThumbnails.elsewhere.episodes', 'SettingsResumeElsewhereEpisodes'],
+                    ['cornerButtons.movies', 'SettingsCornerMovies', BUTTON_MODES],
+                    ['cornerButtons.episodes', 'SettingsCornerEpisodes', BUTTON_MODES],
+                    ['cornerButtons.series', 'SettingsCornerSeries', BUTTON_MODES],
+                    ['cornerButtons.seasons', 'SettingsCornerSeasons', BUTTON_MODES],
+                    ['cornerButtons.collections', 'SettingsCornerCollections', BUTTON_MODES],
+                    ['cornerButtons.libraries', 'SettingsCornerLibraries', BUTTON_MODES],
+                    ['cornerButtons.folders', 'SettingsCornerFolders', BUTTON_MODES],
+                    ['mainButtons.collections', 'SettingsMainButtonCollections'],
+                    ['mainButtons.series', 'SettingsMainButtonSeries'],
+                    ['mainButtons.seasons', 'SettingsMainButtonSeasons']
+                ].map(([path, label, choices = ACTION_MODES]) => ({ path: 'mediaActions.' + path, label, choices }))
             ]
         }
     ];
     const PREFERENCE_FIELDS = PREFERENCE_SECTIONS.flatMap(section => section.fields);
+    const validChoice = (field, value) => field.choices ? field.choices.includes(value) : typeof value === 'boolean';
     const nonNative = value => typeof value === 'string' ? value !== 'native' : Object.values(value).some(nonNative);
     // Assets - The optional files the settings load, by the element id their documented loaders use.
-    // A script reads its options object when it runs and its key's stop() ends it; options() is null
-    // while the file is not wanted.
+    // A script reads its options when it runs; options() is null while the file is not wanted.
     const PREFERENCE_ASSETS = {
         countIndicators: {
             id: 'lg-hide-count-indicators-style', file: 'extensions/hide-count-indicators.css', rule: '.countIndicator',
@@ -591,16 +639,20 @@
             options: ({ mediaActions }) => nonNative(mediaActions) ? mediaActions : null
         }
     };
-    // Theme variables - Every public variable of customization.md#theme-variables, by its table. type
-    // picks the control and unit; css variables name the property a value must be valid for, and
-    // fallback is the documented default shown while the theme's own value applies, else Auto.
+
+    // =====================================================================
+    // Theme variables
+    // =====================================================================
+    // Variables - The tables of customization.md#theme-variables: type picks the control and the unit, check
+    // the property a css value must suit, fallback the documented default (none shows Auto).
     const number = (unit, step, min = 0) => ({
         control: 'number', unit, step, min,
-        valid: value => new RegExp('^\\d+(?:\\.\\d+)?' + unit + '$').test(value),
+        valid: value => new RegExp('^\\d+(?:\\.\\d+)?' + unit + '$').test(value) && parseFloat(value) >= min,
         toCss: input => input.trim() === '' ? '' : Number(input) + unit,
         fromCss: value => String(parseFloat(value))
     });
-    const plain = value => !/[;{}<>\\]/.test(value);
+    // Plain - No way out of the declaration, and no image: var() would let a profile load a remote one.
+    const plain = value => !/[;{}<>\\]|\b(?:url|src|image|image-set)\(/i.test(value);
     const THEME_TYPES = {
         color: { control: 'color', valid: value => plain(value) && CSS.supports('color', value) },
         px: number('px', 1),
@@ -623,7 +675,7 @@
             ['color-background', 'color'], ['color-panel', 'color']
         ]],
         ['SettingsGlass', [
-            ['surface', 'color'], ['surface-hover', 'color'], ['surface-open', 'color'], ['surface-row-hover', 'color'],
+            ['surface', 'color'], ['surface-hover', 'color'], ['surface-open', 'color'],
             ['surface-row-selected', 'color'], ['surface-artwork-veil', 'color'], ['edge', 'color'], ['edge-open', 'color'],
             ['blur-control', 'px', '18px'], ['blur-panel', 'px', '32px'], ['blur-backdrop', 'px', '12px'],
             ['shadow-panel', 'css', '0 12px 36px rgba(0,0,0,.3)', 'box-shadow'],
@@ -674,14 +726,15 @@
         ['SettingsRecipeBiggerPosters', { 'poster-min-width': '240px' }],
         ['SettingsRecipeSmallerPosters', { 'poster-min-width': '150px' }]
     ];
-    // Accessibility - The variables each system preference sets in the stylesheet keep its values
-    // there, as the documentation's no-preference wrapper would: a choice never undoes them.
+    // Accessibility - The variables each system preference sets in the stylesheet, and those derived from
+    // them, keep its values there: a choice never undoes them.
     const THEME_GUARDS = [
         ['(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)',
-            ['surface', 'blur-control', 'blur-panel']],
+            ['surface', 'surface-hover', 'surface-open', 'blur-control', 'blur-panel']],
         ['(prefers-reduced-transparency: reduce)', ['blur-backdrop']],
-        ['(prefers-contrast: more)', ['edge', 'edge-open']],
-        ['(forced-colors: active)', ['color-text', 'color-text-secondary', 'color-text-on-primary', 'color-focus']]
+        ['(prefers-contrast: more), (forced-colors: active)', ['edge', 'edge-open']],
+        ['(forced-colors: active)',
+            ['color-text', 'color-text-secondary', 'color-text-on-primary', 'color-focus', 'surface-primary-hover']]
     ].map(([query, names]) => [matchMedia(query), names]);
     function normalizeTheme(saved) {
         const result = {};
@@ -736,6 +789,10 @@
         return channels;
     }
     const hex = ({ r, g, b }) => '#' + [r, g, b].map(channel => channel.toString(16).padStart(2, '0')).join('');
+
+    // =====================================================================
+    // Storage
+    // =====================================================================
     const readPath = (object, path) => path.split('.').reduce((value, part) => value?.[part], object);
     const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
     function writePath(object, path, value) {
@@ -764,8 +821,7 @@
             const value = isCornerButton && typeof legacyCornerButtons === 'string'
                 ? legacyCornerButtons
                 : readPath(saved, field.path);
-            const valid = field.choices ? field.choices.includes(value) : typeof value === 'boolean';
-            writePath(result, field.path, valid ? value : field.fallback);
+            writePath(result, field.path, validChoice(field, value) ? value : startingValue(field.path));
         }
         result.theme = normalizeTheme(saved?.theme);
         return result;
@@ -794,30 +850,32 @@
         }
         return { dto: { ...dto, CustomPrefs: customPrefs }, existed };
     }
+    // Cache - undefined until this browser has seen the account's settings, null when it saved none.
     const cachedPreferences = key => {
         try {
-            return JSON.parse(localStorage.getItem(PREFERENCES_CACHE + key) || 'null');
-        } catch { return null; }
+            const saved = localStorage.getItem(PREFERENCES_CACHE + key);
+            return saved === null ? undefined : JSON.parse(saved);
+        } catch { return undefined; }
     };
     const cachePreferences = (key, saved) => {
         try {
             localStorage.setItem(PREFERENCES_CACHE + key, JSON.stringify(saved));
         } catch { /* Private modes may refuse storage: the server's answer still applies. */ }
     };
-    const forgetCachedPreferences = key => {
-        try {
-            localStorage.removeItem(PREFERENCES_CACHE + key);
-        } catch { /* The server copy is still removed when local storage is unavailable. */ }
-    };
-    // External - A file the theme did not add came from the server's Custom JavaScript or CSS, which
-    // decides for every account: the settings leave it alone. A pasted script has no element, only its
-    // running instance, with options the settings did not write (a script still loading when they
-    // stopped runs anyway); a stylesheet is its import (any query) or its pasted rule.
+
+    // =====================================================================
+    // Session
+    // =====================================================================
+    // Managed - Marks the options the settings write, which a script of theirs outlives them with when
+    // it was still loading as they stopped.
     const MANAGED = Symbol.for('lumaaGlaass.managed');
+    // External - A file from the server's Custom JavaScript or CSS decides for every account: the
+    // settings leave it alone. A pasted script has no element, only its instance and unmarked options.
     function externalAsset(asset) {
         const node = document.getElementById(asset.id);
-        if (node) return !node.hasAttribute('data-lg-managed');
-        if (asset.key) return Boolean(window[asset.key]) && !window[asset.global]?.[MANAGED];
+        if (node && !node.hasAttribute('data-lg-managed')) return true;
+        if (asset.key) return !node && Boolean(window[asset.key]) && !window[asset.global]?.[MANAGED];
+        // A stylesheet is its import (any query) or its pasted rule.
         for (const sheet of document.styleSheets) {
             if (sheet.ownerNode instanceof Element && sheet.ownerNode.hasAttribute('data-lg-managed')) continue;
             let rules;
@@ -835,6 +893,10 @@
     // preferencesRun drops answers for an earlier session or older than a save.
     let activePreferences = null, preferencesSession = '', preferencesRun = 0, preferencesState = 'idle';
     let preferencesRetryAt = 0;
+    // Ready - Once per session, when the account's settings are known and their files have settled: the
+    // main theme holds the page until then. A later save applies in place, on the shown page.
+    let preferencesKnown = false, preferencesReady = false;
+    let preferencesPage = null;
     const assetStates = new Map();
     // Assets - One load at a time per file: a change made while one loads waits for it, so an older
     // script can never run after a newer one. A failed load is not retried until the choice changes.
@@ -861,7 +923,11 @@
             node.href = assetUrl(asset.file);
         }
         const settle = loaded => {
-            if (stopped) return;
+            // Removing its element does not cancel a script: it ends here, unless a new instance took over.
+            if (stopped) {
+                if (asset.key && !window[KEY]) window[asset.key]?.stop();
+                return;
+            }
             state.loading = false;
             state.running = loaded ? wanted : '';
             state.failed = loaded ? '' : wanted;
@@ -870,24 +936,27 @@
                 console.error('LumaaGlaass could not load ' + asset.file + '.');
             }
             syncAsset(name);
+            if (!preferencesReady) applyCore();
         };
         node.onload = () => settle(true);
         node.onerror = () => settle(false);
         state.loading = true;
         document.head.append(node);
     }
+    function applyCore() {
+        preferencesReady ||= preferencesKnown && ![...assetStates.values()].some(state => state.loading);
+        host.applyCore(activePreferences, preferencesReady);
+    }
     // Apply - Main-theme preferences change in place; files load or stop;
     // theme variables apply unless the open page previews its own.
     function applyPreferences(saved) {
         activePreferences = preferencesSession ? normalizePreferences(saved) : null;
-        // Variables first: applyCore runs a theme pass, which reads them (the poster grid mark).
+        preferencesKnown ||= saved !== undefined;
+        // applyCore last: its theme pass reads the variables (the poster grid mark), and it needs to
+        // know which files are loading.
         if (!preferencesPage) applyThemeVariables(activePreferences?.theme);
-        host.applyCore(activePreferences ? {
-            homeCarousel: activePreferences.homeCarousel,
-            homeLibraryNamesOnly: activePreferences.homeLibraryNamesOnly,
-            collectionFilter: activePreferences.collectionFilter
-        } : null);
         Object.keys(PREFERENCE_ASSETS).forEach(syncAsset);
+        applyCore();
     }
     // Session - A new account applies its cached settings at once, then the server's.
     function syncPreferences(api, key) {
@@ -896,6 +965,8 @@
             preferencesRun++;
             preferencesState = key ? 'stale' : 'idle';
             preferencesRetryAt = 0;
+            preferencesKnown = false;
+            preferencesReady = false;
             applyPreferences(key ? cachedPreferences(key) : null);
         }
         if (preferencesState !== 'stale' || Date.now() < preferencesRetryAt) return;
@@ -912,15 +983,19 @@
             preferencesRetryAt = Date.now() + 30000;
         });
     }
-    // Own save - The page's save for the signed-in user applies at once; a load already in flight
-    // carries the older values and is dropped.
+    // Own save - The page's save or delete for the signed-in user applies at once; a load already in
+    // flight carries the older values and is dropped.
     function adoptPreferences(key, saved) {
+        cachePreferences(key, saved);
         if (key !== preferencesSession) return;
         preferencesRun++;
         preferencesState = 'loaded';
-        cachePreferences(key, saved);
         applyPreferences(saved);
     }
+
+    // =====================================================================
+    // Settings page
+    // =====================================================================
     // Menu - The entry follows Controls in Jellyfin's settings menu, or ends the user section where
     // Controls is not offered (mobile, nothing to control). It keeps the user being edited (?userId=).
     function syncPreferencesLink() {
@@ -949,7 +1024,6 @@
     }
     // Page - Jellyfin has no route for it and shows its "page not found" view there: while the route
     // lasts, the theme hides that view's content, adds the form after it and names the page.
-    let preferencesPage = null;
     function syncPreferencesPage(api, key) {
         const page = key && route() === PREFERENCES_ROUTE ? document.getElementById('fallbackPage') : null;
         const userId = page ? params().get('userId') || api.getCurrentUserId() : '';
@@ -1049,7 +1123,9 @@
             importedProfile: null, profileBusy: false });
         apply.addEventListener('click', () => applySelectedProfile(state));
         importButton.addEventListener('click', () => input.click());
-        input.addEventListener('change', () => {
+        input.addEventListener('change', event => {
+            // Not a setting: the form's own change handler would replace the import's message.
+            event.stopPropagation();
             const file = input.files?.[0];
             input.value = '';
             if (file) void importProfile(state, file);
@@ -1071,6 +1147,8 @@
         const container = element('div', 'lg-preferences padded-left padded-right padded-bottom-page padded-top');
         container.id = 'lg-preferences';
         const form = element('form', 'readOnlyContent');
+        // The browser's own check would refuse valid values between two steps, and the profile address.
+        form.noValidate = true;
         const fields = element('fieldset', 'lg-preferences-fields');
         fields.disabled = true;
         const own = sameId(userId, api.getCurrentUserId());
@@ -1116,7 +1194,7 @@
                     label.htmlFor = select.trigger.id;
                     select.sync();
                     row.append(label, select.shell);
-                    state.controls.set(field.path, { field, control, row, asset: field.asset || section.asset });
+                    state.controls.set(field.path, { field, control, asset: field.asset || section.asset });
                 } else {
                     row = element('label', 'lg-preference lg-preference-switch');
                     const text = element('span', 'lg-preference-text');
@@ -1127,7 +1205,7 @@
                     control.setAttribute('role', 'switch');
                     row.append(text, control);
                     control.id = id;
-                    state.controls.set(field.path, { field, control, row, asset: field.asset || section.asset });
+                    state.controls.set(field.path, { field, control, asset: field.asset || section.asset });
                 }
                 control.name = field.path;
                 block.append(row);
@@ -1145,11 +1223,10 @@
         form.append(fields, state.status, state.secondary, state.submit);
         container.append(form);
         form.addEventListener('change', () => {
-            setText(state.status, '');
             syncPreferenceControls(state);
             updateProfileStatus(state);
         });
-        // Theme - Every edit previews at once; Save keeps it, leaving the page restores the saved values.
+        // Theme - Every edit previews at once; leaving the page without saving restores the saved values.
         form.addEventListener('input', event => {
             const entry = state.theme.get(event.target.dataset?.lgVariable);
             if (entry) {
@@ -1159,7 +1236,6 @@
                 }
                 previewTheme(state);
             }
-            setText(state.status, '');
             updateProfileStatus(state);
         });
         form.addEventListener('submit', event => {
@@ -1204,6 +1280,10 @@
         syncPreferenceControls(state);
         updateProfileStatus(state);
     }
+
+    // =====================================================================
+    // Profiles
+    // =====================================================================
     function profileMatchesForm(state, profileSettings) {
         for (const [path, { field, control }] of state.controls) {
             const expected = readPath(profileSettings, path);
@@ -1223,16 +1303,16 @@
         if (state.importedProfile && profileMatchesForm(state, state.importedProfile.settings)) return state.importedProfile.name;
         return translate('SettingsProfileCustom');
     }
+    // Status - Every change of the form names its profile again and ends the last save's message.
     function updateProfileStatus(state) {
-        if (state.profileStatus) setText(state.profileStatus, translate('SettingsProfileActive') + currentProfileName(state));
+        setText(state.status, '');
+        setText(state.profileStatus, translate('SettingsProfileActive') + currentProfileName(state));
     }
     function applyProfileSettings(state, settings) {
         let skipped = 0;
         for (const [path, { field, control }] of state.controls) {
             const value = readPath(settings, path);
             if (value === undefined) continue;
-            const valid = field.choices ? field.choices.includes(value) : typeof value === 'boolean';
-            if (!valid) continue;
             if (control.disabled) {
                 skipped++;
                 continue;
@@ -1263,38 +1343,31 @@
         }
     }
     function decodeProfile(payload) {
-        if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
-            payload.format !== PROFILE_FORMAT || payload.version !== PROFILE_VERSION ||
-            !payload.settings || typeof payload.settings !== 'object' || Array.isArray(payload.settings)) return null;
+        const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+        if (!isObject(payload) || payload.format !== PROFILE_FORMAT || payload.version !== PROFILE_VERSION ||
+            !isObject(payload.settings)) {
+            return null;
+        }
 
         const settings = {}, raw = payload.settings;
         let accepted = 0, skipped = false;
         for (const field of PREFERENCE_FIELDS) {
             const value = readPath(raw, field.path);
             if (value === undefined) continue;
-            const valid = field.choices ? field.choices.includes(value) : typeof value === 'boolean';
-            if (valid) {
+            if (validChoice(field, value)) {
                 writePath(settings, field.path, value);
                 accepted++;
             } else skipped = true;
         }
-        if (raw.theme !== undefined) {
-            if (!raw.theme || typeof raw.theme !== 'object' || Array.isArray(raw.theme)) skipped = true;
-            else for (const [name, value] of Object.entries(raw.theme)) {
-                const variable = THEME_VARIABLES_BY_NAME.get(name);
-                if (!variable) {
-                    skipped = true;
-                    continue;
-                }
-                if (value === '') {
-                    settings.theme ||= {};
-                    settings.theme[name] = '';
-                    accepted++;
-                } else if (typeof value === 'string' && variable.type.valid(value.trim(), variable)) {
-                    settings.theme ||= {};
-                    settings.theme[name] = value.trim();
-                    accepted++;
-                } else skipped = true;
+        if (raw.theme !== undefined && !isObject(raw.theme)) skipped = true;
+        for (const [name, value] of Object.entries(isObject(raw.theme) ? raw.theme : {})) {
+            const variable = THEME_VARIABLES_BY_NAME.get(name), text = typeof value === 'string' ? value.trim() : null;
+            if (variable && (value === '' || (text !== null && variable.type.valid(text, variable)))) {
+                settings.theme ||= {};
+                settings.theme[name] = text;
+                accepted++;
+            } else {
+                skipped = true;
             }
         }
 
@@ -1302,12 +1375,8 @@
         while (pending.length) {
             const [path, value] = pending.pop();
             if (PROFILE_FIELD_PATHS.has(path)) continue;
-            if (path === 'theme') {
-                if (value && typeof value === 'object' && !Array.isArray(value)) {
-                    for (const name of Object.keys(value)) if (!THEME_VARIABLES_BY_NAME.has(name)) skipped = true;
-                } else skipped = true;
-            } else if ((path === '' || PROFILE_FIELD_PREFIXES.has(path)) && value &&
-                typeof value === 'object' && !Array.isArray(value)) {
+            if (path === 'theme') continue;
+            if ((path === '' || PROFILE_FIELD_PREFIXES.has(path)) && isObject(value)) {
                 for (const [key, child] of Object.entries(value)) pending.push([path ? path + '.' + key : key, child]);
             } else if (path) skipped = true;
         }
@@ -1318,7 +1387,7 @@
             : '';
         return {
             name: safeName || translate('SettingsProfileImportedName'),
-            settings, skipped, accepted
+            settings, skipped
         };
     }
     function loadImportedProfile(state, payload) {
@@ -1426,7 +1495,8 @@
 
         state.profileBusy = true;
         const busyControls = [state.profileApply, state.profileImportButton, state.profileImport,
-            state.profileExport, state.profileUrlInput, state.profileUrlImport, state.submit].filter(Boolean);
+            state.profileExport, state.profileUrlInput, state.profileUrlImport, state.profileDelete,
+            state.profileDeleteAll, state.submit];
         const priorDisabled = busyControls.map(control => control.disabled);
         busyControls.forEach(control => { control.disabled = true; });
         setText(state.profileStatus, translate('SettingsProfileUrlLoading'));
@@ -1440,8 +1510,6 @@
                 signal: controller.signal
             });
             if (!response.ok) throw new Error('request-failed');
-            const finalUrl = new URL(response.url || url.href, url.href);
-            if (!['http:', 'https:'].includes(finalUrl.protocol)) throw new Error('invalid-redirect');
             const payload = JSON.parse(await readProfileResponse(response));
             loadImportedProfile(state, payload);
         } catch (error) {
@@ -1490,6 +1558,10 @@
             setText(state.profileStatus, translate('SettingsProfileExportError'));
         }
     }
+
+    // =====================================================================
+    // Theme form
+    // =====================================================================
     // Theme - The variables section: recipes, then one table of the documentation per section. Each
     // row names its variable, says what it does and holds its control and a reset to the theme's value.
     function themeBlocks(state) {
@@ -1505,7 +1577,6 @@
                     const name = entry.variable.name;
                     if (!values || name in values) setThemeEntry(entry, values ? values[name] : '');
                 }
-                setText(state.status, '');
                 previewTheme(state);
                 updateProfileStatus(state);
             });
@@ -1568,6 +1639,7 @@
             entry.select.trigger.setAttribute('aria-labelledby', label.id);
             control.append(entry.select.shell);
         }
+        text.htmlFor = entry.select ? entry.select.trigger.id : id;
         entry.reset.type = 'button';
         entry.reset.setAttribute('aria-label', translate('SettingsReset') + ' ' + name);
         const icon = element('span', 'material-icons undo');
@@ -1619,7 +1691,7 @@
         const values = {}, invalid = [];
         for (const entry of state.theme.values()) {
             const value = themeEntryValue(entry);
-            const bad = Boolean(value) && !entry.variable.type.valid(value, entry.variable);
+            const bad = entry.input.validity.badInput || (Boolean(value) && !entry.variable.type.valid(value, entry.variable));
             if (bad) invalid.push(entry.input);
             else if (value) values[entry.variable.name] = value;
             if (bad) setAttribute(entry.input, 'aria-invalid', 'true');
@@ -1628,20 +1700,22 @@
         }
         return { values, invalid };
     }
+    // Preview - A color left to the theme may derive from the one just changed: its swatch follows.
     function previewTheme(state) {
         applyThemeVariables(collectTheme(state).values);
+        for (const entry of state.theme.values()) {
+            if (entry.variable.type.control === 'color' && !entry.set) setThemeEntry(entry, '');
+        }
     }
-    // Controls - A field waits for the switch it requires; inactive dependent rows stay out of the
-    // way. A file the server loads locks its fields instead, with a note explaining why.
+
+    // =====================================================================
+    // Save and delete
+    // =====================================================================
+    // Controls - A file the server loads locks its fields, with a note explaining why.
     function syncPreferenceControls(state) {
         const locked = new Map();
         for (const asset of state.notes.keys()) locked.set(asset, externalAsset(PREFERENCE_ASSETS[asset]));
-        for (const { field, control, row, asset } of state.controls.values()) {
-            const required = !field.requires || state.controls.get(field.requires).control.checked;
-            const externallyManaged = Boolean(asset && locked.get(asset));
-            row.hidden = !externallyManaged && !required;
-            control.disabled = externallyManaged || !required;
-        }
+        for (const { control, asset } of state.controls.values()) control.disabled = Boolean(asset && locked.get(asset));
         for (const select of preferenceSelects) select.sync();
         for (const [asset, node] of state.notes) node.hidden = !locked.get(asset);
     }
@@ -1654,7 +1728,6 @@
         setText(state.status, translate('SettingsDefaultsRestored'));
     }
     // Secondary action - Reset after a successful load, or retry only when loading failed.
-    // The secondary action never competes with the primary Save action.
     function setSecondaryAction(state, action) {
         state.secondary.dataset.lgAction = action;
         setText(state.secondary, translate(action === 'retry' ? 'SettingsRetry' : 'SettingsResetDefaults'));
@@ -1712,11 +1785,18 @@
             if (own) adoptPreferences(state.key, values);
             message = own ? 'SettingsSaved' : 'SettingsSavedOther';
         } catch { /* The form keeps the choices for another try. */ }
-        if (preferencesPage !== state) return;
+        if (preferencesPage !== state) {
+            // Closed and opened again meanwhile: the new page may have read the values before this save.
+            if (preferencesPage?.key === state.key && sameId(preferencesPage.userId, state.userId)) {
+                loadPagePreferences(preferencesPage, api, own);
+            }
+            return;
+        }
         state.fields.disabled = false;
         state.submit.disabled = false;
         state.secondary.disabled = false;
         syncPreferenceControls(state);
+        if (message !== 'SettingsSaveError') updateProfileStatus(state);
         state.submit.removeAttribute('aria-busy');
         setText(state.submitText, translate('Save'));
         setText(state.status, translate(message));
@@ -1733,21 +1813,14 @@
         setText(button, translate(busy ? 'SettingsDeleting' : label));
         if (!busy) syncPreferenceControls(state);
     }
-    // Deleted - The page's account has no entry left: its own session forgets the cached copy and
-    // applies its starting settings, and the open page shows them. Returns whether it is the viewer's.
+    // Deleted - The page's account has no entry left: its own session and the open page return to its
+    // starting settings. Returns whether it is the viewer's.
     function showDeleted(state, api, dto) {
         state.dto = dto;
         state.hasSavedSettings = false;
         state.profileDelete.hidden = true;
         const own = sameId(state.userId, api.getCurrentUserId());
-        if (own) {
-            forgetCachedPreferences(state.key);
-            if (state.key === preferencesSession) {
-                preferencesRun++;
-                preferencesState = 'loaded';
-                applyPreferences(null);
-            }
-        }
+        if (own) adoptPreferences(state.key, null);
         if (preferencesPage === state) {
             fillPreferences(state, normalizePreferences(null));
             previewTheme(state);
@@ -1813,6 +1886,10 @@
             node.remove();
         }
     }
+
+    // =====================================================================
+    // Scheduler
+    // =====================================================================
     function sync() {
         const api = host.api();
         const key = host.sessionKey(api);
@@ -1828,20 +1905,23 @@
             sync();
         });
     };
-    // Playback - While the main script marks the player (lg-is-playback-page), the player's many
-    // changes a second sync nothing: a route still does, and so does any change once it is gone.
-    const observer = new MutationObserver(() => {
-        if (!document.documentElement.classList.contains('lg-is-playback-page')) schedule();
+    // Playback - The player's many changes concern no setting: they are skipped, as in media-actions.js.
+    const inPlayer = record => record.target instanceof Element && record.target.closest('#videoOsdPage,.videoPlayerContainer');
+    const observer = new MutationObserver(records => {
+        if (!records.every(inPlayer)) schedule();
     });
     observer.observe(document.documentElement, { childList: true, subtree: true });
-    window.addEventListener('hashchange', schedule);
+    listen(window, 'hashchange', schedule);
     ensureStyle();
+
+    // =====================================================================
+    // Lifecycle
+    // =====================================================================
     window[KEY] = {
         stop() {
             stopped = true;
             cancelAnimationFrame(scheduled);
             observer.disconnect();
-            window.removeEventListener('hashchange', schedule);
             listeners.forEach(fn => fn());
             for (const select of preferenceSelects) select.destroy();
             preferenceSelects.clear();

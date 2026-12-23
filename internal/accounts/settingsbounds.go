@@ -14,7 +14,8 @@ import (
 // serves to the web player when its theme is WebThemeLumaaGlaass, the
 // default: they load the LumaaGlaass theme Polyfin bundles (see webtheme),
 // from the web client's own address, with its settings page for each user
-// and its home carousel off. The page takes the script's options as its
+// and its home carousel off. When enabled it fills the width of the page
+// unless the user chooses another shape. The page takes the script's options as its
 // defaults. Their addresses carry the version of the bundled files, which
 // changes with them; they are not stored, so a new copy of the theme takes
 // no migration.
@@ -24,6 +25,7 @@ var LumaaGlaassJs = `(() => {
     window.LumaaGlaassOptions = {
         preferences: true,
         homeCarousel: false,
+        homeCarouselShape: 'full',
         collectionFilter: true
     };
 

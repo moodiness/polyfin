@@ -6,9 +6,9 @@
     // =====================================================================
     // Configuration
     // =====================================================================
-    // Options - window.LumaaGlaassMediaActionsOptions: native, details or hide (cornerButtons: native or hide per item group).
+    // Options - window.LumaaGlaassMediaActionsOptions: native, details or hide (cornerButtons: native or hide).
     // Docs: customization.md#media-actions.
-    // Item groups - Shared by thumbnail and corner-button settings; changing one setting never changes the other.
+    // Item groups - Shared by the thumbnail and corner-button settings.
     const TYPE_GROUPS = Object.freeze({
         Movie: 'movies', Episode: 'episodes', Series: 'series', Season: 'seasons', BoxSet: 'collections',
         CollectionFolder: 'libraries', UserView: 'libraries', Folder: 'folders'
@@ -22,8 +22,7 @@
             home: { movies: 'native', episodes: 'native' },
             elsewhere: { movies: 'native', episodes: 'native' }
         },
-        // Corner buttons - Watched, favorite and more actions in a thumbnail's corner.
-        // This remains independent from the central thumbnail Play shortcut.
+        // Corner buttons - Watched, favorite and more, apart from the thumbnail's central Play.
         cornerButtons: nativeGroup(),
         mainButtons: { collections: 'native', series: 'native', seasons: 'native' }
     };
@@ -34,7 +33,7 @@
     const group = (values, fallbacks, allowed) => Object.freeze(Object.fromEntries(
         Object.entries(fallbacks).map(([name, fallback]) => [name, choice(values?.[name], fallback, allowed)])));
     const thumbnails = group(configured.thumbnails, defaults.thumbnails, MODES);
-    // Compatibility - A previous scalar applied one corner-button mode to every item group.
+    // Corner buttons - A single mode applies to every item group.
     const configuredCornerButtons = typeof configured.cornerButtons === 'string'
         ? Object.fromEntries(GROUP_KEYS.map(name => [name, configured.cornerButtons]))
         : configured.cornerButtons;
@@ -130,31 +129,14 @@
     };
     const route = () => location.hash.split('?')[0].replace(/\.html$/, '');
     const home = () => route() === '#/home';
-    const isNextUpLink = value => {
-        if (!value) return false;
-        try {
-            const hash = new URL(value, location.href).hash;
-            const separator = hash.indexOf('?');
-            const path = (separator < 0 ? hash : hash.slice(0, separator)).replace(/\.html$/, '').toLowerCase();
-            const query = new URLSearchParams(separator < 0 ? '' : hash.slice(separator + 1));
-            return path === '#/list' && query.get('type')?.toLowerCase() === 'nextup';
-        } catch { return false; }
-    };
-    // Next Up - Match the home shelf by its own link, not by episode type or playback progress.
-    const nextUp = card => {
-        if (route() === '#/list' && params().get('type')?.toLowerCase() === 'nextup') return true;
-        if (!home()) return false;
-        const section = card?.closest('.homeSectionsContainer .verticalSection');
-        const link = section?.querySelector('.sectionTitleContainer a[href]');
-        return isNextUpLink(link?.getAttribute('href'));
-    };
     const currentClient = () => {
         try {
             return window.ApiClient || window.ConnectionManager?.currentApiClient?.();
         } catch { return null; }
     };
     const params = () => new URLSearchParams(location.hash.split('?')[1] || '');
-    const sameId = (a, b) => !!a && !!b && String(a).replace(/-/g, '').toLowerCase() === String(b).replace(/-/g, '').toLowerCase();
+    const idKey = value => String(value || '').replace(/-/g, '').toLowerCase();
+    const sameId = (a, b) => !!a && !!b && idKey(a) === idKey(b);
     const visible = node => node && !node.closest('.hide,[hidden]') && node.getClientRects().length > 0;
     // Writes - Only real changes: the main theme's page observer and tooltip claim react to each write.
     const setText = (node, value) => {
@@ -163,10 +145,7 @@
     const setAttribute = (node, name, value) => {
         if (node && node.getAttribute(name) !== value) node.setAttribute(name, value);
     };
-    const setDisabled = (node, value) => {
-        if (node.disabled !== value) node.disabled = value;
-    };
-    // Titles - The main theme moves title to data-lg-tooltip for its styled hint: a title is read from
+    // Titles - The main theme moves title to data-lg-tooltip for its hint: a title is read from
     // either, and written (removed for null) only when it changes.
     const titleOf = node => node.hasAttribute('title') ? node.getAttribute('title') : node.getAttribute('data-lg-tooltip');
     const setTitle = (node, value) => {
@@ -190,10 +169,15 @@
             display: none !important;
         }
 
-        /* Corner actions - Hide the desktop action group or only More in the mobile group, which also contains Play. */
+        /* Corner actions - The desktop group, or only More in the mobile group, which also holds Play. */
         [data-lg-media-hide-corner-buttons] .cardOverlayContainer > .cardOverlayButton-br:not(.cardIndicators),
         [data-lg-media-hide-corner-buttons] .cardOverlayButton-br:not(.cardIndicators) > [data-action="menu"] {
             display: none !important;
+        }
+
+        /* First frame - The row waits for the item's type, which decides its main button. */
+        #itemDetailPage[data-lg-media-pending] .mainDetailButtons {
+            opacity: 0;
         }
 
         html body #itemDetailPage#itemDetailPage .mainDetailButtons .lg-media-details {
@@ -222,6 +206,7 @@
             display: none;
         }
     `);
+
     // =====================================================================
     // Card actions
     // =====================================================================
@@ -232,8 +217,8 @@
     // pages) draw MUI's PlayArrow svg, whose path takes the outline of MUI's Info icon.
     const PLAY_ICONS = '.material-icons:is(.play_arrow,.info),svg[data-testid="PlayArrowIcon"] > path';
     const INFO_PATH = 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m1 15h-2v-6h2zm0-8h-2V7h2z';
-    // State - Rewritten thumbnail buttons with their card identity and icon, and cards whose thumbnail
-    // actions are hidden, for stop().
+    // State - Rewritten thumbnail buttons with their card identity and icon, and the cards whose central
+    // or corner actions are hidden, for stop().
     const cards = new Map();
     const hiddenThumbnails = new Set();
     const hiddenCornerButtons = new Set();
@@ -277,11 +262,28 @@
         }
         return TYPE_GROUPS[card.dataset.type];
     }
+    const isNextUpLink = value => {
+        if (!value) return false;
+        try {
+            const hash = new URL(value, location.href).hash;
+            const separator = hash.indexOf('?');
+            const path = (separator < 0 ? hash : hash.slice(0, separator)).replace(/\.html$/, '').toLowerCase();
+            const query = new URLSearchParams(separator < 0 ? '' : hash.slice(separator + 1));
+            return path === '#/list' && query.get('type')?.toLowerCase() === 'nextup';
+        } catch { return false; }
+    };
+    // Next Up - Match the home shelf by its own link, not by episode type or playback progress.
+    const nextUp = card => {
+        if (isNextUpLink(location.href)) return true;
+        if (!home()) return false;
+        const section = card?.closest('.homeSectionsContainer .verticalSection');
+        const link = section?.querySelector('.sectionTitleContainer a[href]');
+        return isNextUpLink(link?.getAttribute('href'));
+    };
     function cornerButtonMode(card) {
         const group = cardGroup(card);
         return group ? settings.cornerButtons[group] : 'native';
     }
-    // Cards - "details" reuses Jellyfin's native link action rather than its router.
     function thumbnailMode(card) {
         const group = cardGroup(card);
         if (!group) return 'native';
@@ -337,6 +339,7 @@
         hiddenThumbnails.forEach(releaseThumbnail);
         hiddenCornerButtons.forEach(releaseCornerButtons);
     }
+    // Cards - "details" reuses Jellyfin's native link action rather than its router.
     function syncCard(button) {
         const saved = cards.get(button);
         const ctx = button.isConnected ? cardContext(button) : null;
@@ -492,21 +495,29 @@
         setText(state.label, label);
         setTitle(state.button, [translate('ItemDetails'), name].filter(Boolean).join(': '));
         setAttribute(state.button, 'aria-label', [label, name].filter(Boolean).join(': '));
-        setDisabled(state.button, state.busy);
         setAttribute(state.button, 'aria-busy', String(state.busy));
         setText(state.status, state.message ? translate(state.message) : '');
     }
+    // Target - Looked up as the button shows, for its hint, then on each click; a click during a lookup
+    // waits for its answer. The button stays enabled, or it would lose the focus.
     async function loadEpisode(state, navigate) {
-        if (state.busy || !valid(state)) return;
+        if (!valid(state)) return;
+        if (navigate) {
+            state.navigate = true;
+            state.message = 'MessagePleaseWait';
+        }
+        if (state.busy) {
+            render(state);
+            return;
+        }
         state.busy = true;
-        state.message = navigate ? 'MessagePleaseWait' : null;
         render(state);
         try {
             const episode = await resolveTarget(state);
             if (!valid(state)) return;
             state.episode = episode;
             state.message = episode ? null : 'MessageNoItemsAvailable';
-            if (navigate && episode) {
+            if (state.navigate && episode) {
                 const query = new URLSearchParams({ id: episode.Id, serverId: state.server });
                 location.hash = '#/details?' + query;
             }
@@ -514,6 +525,7 @@
             if (valid(state)) state.message = 'ErrorDefault';
         } finally {
             state.busy = false;
+            state.navigate = false;
             if (valid(state)) render(state);
         }
     }
@@ -531,6 +543,7 @@
         button.append(icon, label);
         const status = element('p', 'lg-media-details-status');
         status.setAttribute('role', 'status');
+        const focused = originals.includes(document.activeElement);
         state.originals = originals.map(node => ({ node, hidden: node.getAttribute('hidden') }));
         for (const { node } of state.originals) {
             node.setAttribute('data-lg-media-replaced', '');
@@ -538,13 +551,29 @@
         }
         originals[0].before(button);
         actions.after(status);
+        if (focused) button.focus({ preventScroll: true });
         Object.assign(state, { button, label, status });
         render(state);
         void loadEpisode(state, false);
     }
+    // Waiting - Jellyfin may render its buttons after the item's answer: the row stays hidden until Info
+    // replaces Play, or until that rendering shows the item has none.
+    const actionsObserver = new MutationObserver(() => {
+        if (current) current.rendered = true;
+        syncDetails();
+    });
+    function awaitActions(state) {
+        const actions = state.page.querySelector('.mainDetailButtons');
+        const waiting = Boolean(actions && infoLabel()) && !state.rendered && Date.now() < state.pendingUntil;
+        state.page.toggleAttribute('data-lg-media-pending', waiting);
+        if (waiting) actionsObserver.observe(actions, { subtree: true, attributes: true, attributeFilter: ['class'] });
+        else actionsObserver.disconnect();
+    }
     function clearDetails() {
         if (!current) return;
+        actionsObserver.disconnect();
         current.page.removeAttribute('data-lg-media-hide-main');
+        current.page.removeAttribute('data-lg-media-pending');
         current.button?.remove();
         current.status?.remove();
         for (const { node, hidden } of current.originals || []) {
@@ -572,9 +601,11 @@
     function syncDetails() {
         const ctx = context();
         if (!matches(current, ctx)) {
+            // Left - The page stays on screen until Jellyfin swaps views: its native buttons must not return.
+            if (!ctx && visible(current?.page)) return;
             clearDetails();
             if (!ctx) return;
-            current = { ...ctx, loading: false };
+            current = { ...ctx, loading: false, pendingUntil: Date.now() + 2000 };
         }
         const state = current;
         if (!state.item) {
@@ -582,13 +613,14 @@
                 state.loading = true;
                 void inspect(state);
             }
+            state.page.toggleAttribute('data-lg-media-pending', state.loading && Date.now() < state.pendingUntil);
             return;
         }
+        state.page.removeAttribute('data-lg-media-pending');
         const position = Number(state.item.UserData?.PlaybackPositionTicks ?? 0);
         if (!['Series', 'Season', 'BoxSet'].includes(state.item.Type)) return;
         if (!Number.isFinite(position) || position !== 0) return;
         const mode = settings.mainButtons[TYPE_GROUPS[state.item.Type]];
-        // hide wins over details: no target is resolved for a hidden button.
         if (mode === 'hide') {
             state.page.toggleAttribute('data-lg-media-hide-main', true);
             return;
@@ -598,11 +630,13 @@
             clearDetails();
             return;
         }
-        if (!state.button) {
-            mount(state);
-        } else {
+        if (state.button) {
             render(state);
+            return;
         }
+        mount(state);
+        if (state.button) actionsObserver.disconnect();
+        else awaitActions(state);
     }
     // Clicks - The Info button never reaches a native playback handler.
     function onDetailsClick(event) {
@@ -610,7 +644,7 @@
         if (!button) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (current?.button === button && !button.disabled) void loadEpisode(current, true);
+        if (current?.button === button) void loadEpisode(current, true);
     }
     function onViewShow(event) {
         if (event.target instanceof Element && event.target.matches('#itemDetailPage') && event.detail?.params?.id) {
@@ -630,9 +664,10 @@
         if (DETAILS_ACTIVE) syncDetails();
     }
     // Cards - Added or changed cards are synchronized once per frame; the timer covers the rest
-    // (Jellyfin's translator becoming available).
-    const observer = new MutationObserver(() => {
-        if (stopped || scheduled) return;
+    // (Jellyfin's translator becoming available). The player holds none: its many changes are skipped.
+    const inPlayer = record => record.target instanceof Element && record.target.closest('#videoOsdPage,.videoPlayerContainer');
+    const observer = new MutationObserver(records => {
+        if (stopped || scheduled || records.every(inPlayer)) return;
         scheduled = requestAnimationFrame(() => {
             scheduled = 0;
             syncCards();

@@ -344,7 +344,7 @@ jobs:
       - &download-go-modules
         name: Download go.sum's modules, to keep them
         # One job a system keeps the modules: check on Linux, the windows
-        # job's first part on Windows, and macos on macOS, early, before
+        # job's first part on Windows, and macos on Apple silicon, before
         # anything adds modules of its own, such as the tools go run
         # fetches. Their key changes with go.sum: a run that keeps Go's
         # caches keeps them only when it missed theirs.
@@ -411,6 +411,8 @@ jobs:
           docker run --rm -i \
             ghcr.io/hadolint/hadolint@sha256:27086352fd5e1907ea2b934eb1023f217c5ae087992eb59fde121dce9c9ff21e \
             < Dockerfile
+      - name: Test macOS artifact retries and integrity checks
+        run: scripts/ci-macos-dmg-test.sh
       - name: Look for Go functions nothing reaches, on Linux, Windows and macOS
         # deadcode -test: functions neither a program nor a test calls. Each
         # GOOS is analyzed without cgo, as a Linux runner can build no other
@@ -855,36 +857,21 @@ jobs:
       - *keep-go-modules
       - &choose-postgresql
         name: Choose PostgreSQL 18's server programs
-        # EnterpriseDB's binaries for Windows and macOS, as postgresql.org
-        # links them, each download checked against its checksum. What the
-        # jobs take from the archive is cached under both. Linux's come
-        # from PostgreSQL's packages.
+        # Windows on Arm emulates EnterpriseDB's x64 binaries. Linux
+        # uses PostgreSQL's packages instead.
         id: postgresql
         run: |
-          case "$RUNNER_OS" in
-            Windows)
-              # x64, which Windows on Arm emulates.
-              url=https://get.enterprisedb.com/postgresql/postgresql-18.6-2-windows-x64-binaries.zip
-              sha256=41bb1496f60666d3745ae8a855753b877d14fa9e34667f266867635b790fc323
-              ;;
-            macOS)
-              # For Apple silicon and Intel alike.
-              url=https://get.enterprisedb.com/postgresql/postgresql-18.6-2-osx-binaries.zip
-              sha256=21c0432b3cb45ab763aab2b4efe9edfa91f658c3be09cddf272c7b52eb2aa3fc
-              ;;
-            *) exit 0 ;;
-          esac
+          if [ "$RUNNER_OS" != Windows ]; then exit 0; fi
           {
-            echo "url=$url"
-            echo "sha256=$sha256"
+            echo "url=https://get.enterprisedb.com/postgresql/postgresql-18.6-2-windows-x64-binaries.zip"
+            echo "sha256=41bb1496f60666d3745ae8a855753b877d14fa9e34667f266867635b790fc323"
           } >> "$GITHUB_OUTPUT"
       - &restore-postgresql
         name: Restore PostgreSQL 18's server programs
         # The archive's bin, lib and share: its 22,000 files, most of them
         # pgAdmin's, took a minute to unzip on Windows on Arm, its download
         # 4 s. A change to what is taken from it needs a new key. The key
-        # names the archive, not the runner's architecture: the Macs share
-        # the universal one, and Windows x64 and on Arm the x64 one.
+        # names the archive shared by Windows x64 and Windows on Arm.
         id: postgresql-cache
         if: steps.postgresql.outputs.url != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -918,17 +905,11 @@ jobs:
             exit 0
           fi
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$temp/postgresql.zip" "$URL"
-          if [ "$RUNNER_OS" = macOS ]; then sum=(shasum -a 256); else sum=(sha256sum); fi
-          echo "$SHA256  $temp/postgresql.zip" | "${sum[@]}" -c -
-          # Its bin, lib and share only, with all they hold, by bsdtar, which
-          # reads zip archives: Windows' own tar, as Git for Windows no
-          # longer brings unzip on every runner image, and macOS's.
+          echo "$SHA256  $temp/postgresql.zip" | sha256sum -c -
+          # Windows' own tar reads zip archives. Git for Windows no
+          # longer brings unzip on every runner image.
           mkdir "$temp/edb"
-          if [ "$RUNNER_OS" = Windows ]; then
-            /c/Windows/System32/tar.exe -xf "$(cygpath -w "$temp/postgresql.zip")" -C "$(cygpath -w "$temp/edb")" pgsql/bin pgsql/lib pgsql/share
-          else
-            /usr/bin/tar -xf "$temp/postgresql.zip" -C "$temp/edb" pgsql/bin pgsql/lib pgsql/share
-          fi
+          /c/Windows/System32/tar.exe -xf "$(cygpath -w "$temp/postgresql.zip")" -C "$(cygpath -w "$temp/edb")" pgsql/bin pgsql/lib pgsql/share
           mkdir "$temp/install/postgresql"
           mv "$temp/edb/pgsql/bin" "$temp/edb/pgsql/lib" "$temp/edb/pgsql/share" "$temp/install/postgresql/"
           rm -rf "$temp/edb" "$temp/postgresql.zip"
@@ -1007,77 +988,6 @@ jobs:
           go test ./internal/admin -run '^(TestStatusTellsTheSystem|TestUnwatchedFolderText|TestHealthTellsWhyTorrentsDoNotPlay|TestWireGuardSettingsAndHealth)$'
           go test ./internal/database -run '^TestMigrationsEndTheirLinesWithLF$'
           go test ./internal/jellyfin -run '^TestOverloadedByAResetConnection$'
-      - *save-go-caches
-
-  macos:
-    # polyfin serve on an Apple silicon Mac, as the desktop version runs it:
-    # the whole suite, against a PostgreSQL 18 from Homebrew. The FFmpeg
-    # tests skip, Homebrew's FFmpeg not being the image's. Outside pull
-    # requests only, as every macOS job: macOS runners are few, and a job
-    # that waits 15 minutes for one fails.
-    name: macOS build and tests
-    needs: tested
-    if: needs.tested.outputs.macos == 'true'
-    runs-on: macos-15
-    # Leave room for cold builds and go test's own package timeout.
-    timeout-minutes: 35
-    env:
-      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin
-    steps:
-      - *checkout
-      - *setup-go
-      - *find-go-caches
-      - *restore-go-modules
-      - *restore-go-caches
-      - *download-go-modules
-      - *keep-go-modules
-      - name: Start PostgreSQL 18
-        run: |
-          test -x "$(brew --prefix postgresql@18)/bin/postgres" || brew install postgresql@18
-          bin="$(brew --prefix postgresql@18)/bin"
-          printf polyfin > "$RUNNER_TEMP/password"
-          # This disposable test cluster never has to recover after a
-          # crash. Keep synchronous_commit at its default for the tests
-          # that check individual transactions. No packaged server or
-          # crash-recovery test uses this cluster.
-          "$bin/initdb" --no-sync -D "$RUNNER_TEMP/pgdata" -U polyfin --pwfile="$RUNNER_TEMP/password" -A scram-sha-256 -E UTF8 --locale=C
-          "$bin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/postgresql.log" -o "-p 5432 -k $RUNNER_TEMP -F -c checkpoint_timeout=15min -c max_wal_size=3GB" -w start
-          PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -U polyfin polyfin
-          {
-            echo "POLYFIN_TEST_PG_DUMP=$bin/pg_dump"
-            echo "POLYFIN_TEST_PG_RESTORE=$bin/pg_restore"
-          } >> "$GITHUB_ENV"
-      - name: Build and vet
-        run: |
-          go build ./...
-          go vet ./...
-      # gVisor uses separate assembly to park workers under the ARM64
-      # race detector. Neither the regular suite below nor Linux x64
-      # race tests exercise that implementation.
-      - name: Check tunnel synchronization under the ARM64 race detector
-        run: go test -race -count=1 ./internal/torrent/netstack
-      - name: Test
-        # Start the longest packages first. Go deduplicates these against
-        # ./..., which still picks up new packages. The Linux bounds job
-        # runs the large IPTV timing test alone.
-        env:
-          GOTEST: *gotestsum
-        run: |
-          $GOTEST -p 2 -timeout 18m -skip '^TestLargeLineupsStayFast$' \
-            ./internal/jellyfin ./internal/library ./internal/backup ./...
-      - name: Report macOS test times
-        if: ${{ !cancelled() }}
-        env:
-          TITLE: macOS tests
-        run: *report-times
-      - name: Keep the tests' times
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-times-macos
-          path: *time-files
-          if-no-files-found: ignore
-          retention-days: 30
       - *save-go-caches
 
   image:
@@ -1287,7 +1197,7 @@ jobs:
     # Polyfin Desktop on each system it is packaged for: its tests against a
     # PostgreSQL 18 of its own, then the app started on a data folder of its
     # own, behind a local proxy that refuses every request for outside, and
-    # quit, twice, leaving no process behind. The Macs' are desktop-macos.
+    # quit, twice, leaving no process behind. The Macs reuse these steps.
     name: Polyfin Desktop on ${{ matrix.name }}
     needs: tested
     if: needs.tested.outputs.run == 'true'
@@ -1313,10 +1223,12 @@ jobs:
             # windows-latest (CI run 39293223088). The smoke expects the
             # app to run without its icon there.
             no-tray: true
+    env:
+      DESKTOP_SMOKE_NO_TRAY: ${{ matrix.no-tray && '1' || '' }}
     defaults: &bash
       run:
         shell: bash
-    steps: &desktop-steps
+    steps:
       - *checkout
       # Windows on Arm: setup-go installs the toolchain on the runner's D:
       # drive and links it into the tool cache, in about 25 s; the cache
@@ -1331,7 +1243,8 @@ jobs:
       - *restore-postgresql
       - *fetch-postgresql
       - *keep-postgresql
-      - name: Start a test database
+      - &start-desktop-db
+        name: Start a test database
         run: |
           if [ "$RUNNER_OS" = Windows ]; then temp="$(cygpath -u "$RUNNER_TEMP")"; else temp="$RUNNER_TEMP"; fi
           bin="$temp/install/postgresql/bin"
@@ -1350,7 +1263,8 @@ jobs:
             echo "POLYFIN_TEST_POSTGRES_BIN=$go_temp/install/postgresql/bin"
             echo "POLYFIN_TEST_DATABASE_URL=postgresql://polyfin:polyfin@127.0.0.1:55432/polyfin"
           } >> "$GITHUB_ENV"
-      - name: Vet and build
+      - &build-desktop
+        name: Vet and build
         run: |
           go vet ./internal/desktop/... ./internal/cluster ./cmd/polyfin-desktop
           if [ "$RUNNER_OS" = Windows ]; then exe=.exe; else exe=; fi
@@ -1363,13 +1277,15 @@ jobs:
           esac
           # The tray needs no cgo on Linux.
           if [ "$RUNNER_OS" = Linux ]; then CGO_ENABLED=0 go build -o /dev/null ./cmd/polyfin-desktop; fi
-      - name: Test
+      - &test-desktop
+        name: Test
         # The cluster's tests, and those of polyfin serve running its own
         # database, take the PostgreSQL above too.
         run: |
           go test -count=1 ./internal/desktop/... ./internal/cluster ./cmd/polyfin-desktop
           go test -count=1 -run 'Embedded|ServeRunsItsOwnDatabase' ./cmd/polyfin
-      - name: Stop the test database before the smoke
+      - &stop-desktop-db
+        name: Stop the test database before the smoke
         # It runs from the install folder, which the smoke checks is left
         # with no process.
         run: '"$DESKTOP_TEMP/install/postgresql/bin/pg_ctl" -D "$DESKTOP_TEMP/testdb" -m fast -w stop'
@@ -1382,9 +1298,9 @@ jobs:
           "This session: $([System.Diagnostics.Process]::GetCurrentProcess().SessionId), interactive: $([Environment]::UserInteractive)"
           $explorer = Get-Process explorer -ErrorAction SilentlyContinue
           if ($explorer) { $explorer | Format-Table Id, SessionId, StartTime } else { "explorer.exe does not run" }
-      - name: Start the app twice, and quit it
+      - &smoke-desktop
+        name: Start the app twice, and quit it
         env:
-          DESKTOP_SMOKE_NO_TRAY: ${{ matrix.no-tray && '1' || '' }}
           # The smoke's lines as they come, so that the log's times are
           # theirs.
           PYTHONUNBUFFERED: "1"
@@ -1395,21 +1311,128 @@ jobs:
           else
             python3 scripts/desktop-smoke.py "$DESKTOP_TEMP/polyfin-desktop" "$DESKTOP_TEMP/install" "$DESKTOP_TEMP/smoke"
           fi
-      - name: Show the app's logs
+      - &desktop-logs
+        name: Show the app's logs
         if: failure()
         run: |
           for log in "$DESKTOP_TEMP"/smoke/data/log/*.log "$DESKTOP_TEMP/testdb.log"; do
             if [ -f "$log" ]; then echo "== $log"; tail -n 100 "$log"; fi
           done
-      - name: Stop the test database, if a failure left it running
+      - &cleanup-desktop-db
+        name: Stop the test database, if a failure left it running
         if: always()
         run: |
           bin="$DESKTOP_TEMP/install/postgresql/bin"
           if [ -d "$DESKTOP_TEMP/testdb" ] && "$bin/pg_ctl" -D "$DESKTOP_TEMP/testdb" status > /dev/null; then
             "$bin/pg_ctl" -D "$DESKTOP_TEMP/testdb" -m fast -w stop
           fi
-      - name: Build and test the macOS package
-        if: runner.os == 'macOS'
+      - *save-go-caches
+
+  macos:
+    # A full run needs just one Apple silicon runner. Run the server suite
+    # on Homebrew PostgreSQL before Desktop uses the packaged distribution.
+    # The FFmpeg tests skip here, as the image's build runs on Linux.
+    name: Server, Desktop and package on macOS on Apple silicon
+    needs: &mac-needs [tested, desktop-files, desktop-admin-app]
+    if: needs.tested.outputs.macos == 'true'
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions: &mac-permissions
+      contents: read
+      actions: read
+    outputs: &mac-outputs
+      artifact-id: ${{ steps.dmg.outputs.artifact-id }}
+      artifact-digest: ${{ steps.dmg.outputs.artifact-digest }}
+    defaults: *bash
+    env:
+      MACOS_ARCH: arm64
+    steps:
+      - *checkout
+      - *setup-go
+      - *find-go-caches
+      - *restore-go-modules
+      - *restore-go-caches
+      - *download-go-modules
+      - *keep-go-modules
+      - name: Start PostgreSQL 18 for the server suite
+        id: server-db
+        run: |
+          test -x "$(brew --prefix postgresql@18)/bin/postgres" || brew install postgresql@18
+          bin="$(brew --prefix postgresql@18)/bin"
+          printf polyfin > "$RUNNER_TEMP/password"
+          # This disposable test cluster never has to recover after a
+          # crash. Keep synchronous_commit at its default for the tests
+          # that check individual transactions. No packaged server or
+          # crash-recovery test uses this cluster.
+          "$bin/initdb" --no-sync -D "$RUNNER_TEMP/pgdata" -U polyfin --pwfile="$RUNNER_TEMP/password" -A scram-sha-256 -E UTF8 --locale=C
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/postgresql.log" -o "-p 5432 -k $RUNNER_TEMP -F -c checkpoint_timeout=15min -c max_wal_size=3GB" -w start
+          PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -U polyfin polyfin
+          echo "bin=$bin" >> "$GITHUB_OUTPUT"
+      - name: Build and vet
+        run: |
+          go build ./...
+          go vet ./...
+      # gVisor uses separate assembly to park workers under the ARM64
+      # race detector. Neither the regular suite below nor Linux x64
+      # race tests exercise that implementation.
+      - name: Check tunnel synchronization under the ARM64 race detector
+        run: go test -race -count=1 ./internal/torrent/netstack
+      - name: Test the server
+        # Start the longest packages first. Go deduplicates these against
+        # ./..., which still picks up new packages. The Linux bounds job
+        # runs the large IPTV timing test alone.
+        env:
+          GOTEST: *gotestsum
+          POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin
+          POLYFIN_TEST_PG_DUMP: ${{ steps.server-db.outputs.bin }}/pg_dump
+          POLYFIN_TEST_PG_RESTORE: ${{ steps.server-db.outputs.bin }}/pg_restore
+        run: |
+          $GOTEST -p 2 -timeout 18m -skip '^TestLargeLineupsStayFast$' \
+            ./internal/jellyfin ./internal/library ./internal/backup ./...
+      - name: Report macOS test times
+        if: ${{ !cancelled() }}
+        env:
+          TITLE: macOS tests
+        run: *report-times
+      - name: Keep the tests' times
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-times-macos
+          path: *time-files
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Stop the server database before Desktop starts its own
+        if: always() && steps.server-db.outcome == 'success'
+        env:
+          BIN: ${{ steps.server-db.outputs.bin }}
+        run: '"$BIN/pg_ctl" -D "$RUNNER_TEMP/pgdata" -m fast -w stop'
+      - &cache-mac-postgresql
+        name: Cache the universal PostgreSQL archive for Desktop and packaging
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/downloads
+          key: postgresql-macOS-zip-${{ hashFiles('scripts/packaging/common.sh') }}
+      - &install-mac-postgresql
+        name: Verify and extract PostgreSQL for Desktop
+        env:
+          POLYFIN_PACKAGING_CACHE: ${{ runner.temp }}/downloads
+        run: |
+          source scripts/packaging/common.sh
+          zip="$(fetch "$EDB_MACOS_URL" "$EDB_MACOS_SHA256" "$(basename "$EDB_MACOS_URL")")"
+          mkdir -p "$RUNNER_TEMP/install"
+          unzip -q "$zip" 'pgsql/bin/*' 'pgsql/lib/*' 'pgsql/share/*' -d "$RUNNER_TEMP/install"
+          mv "$RUNNER_TEMP/install/pgsql" "$RUNNER_TEMP/install/postgresql"
+      - *start-desktop-db
+      - *build-desktop
+      - *test-desktop
+      - *stop-desktop-db
+      - *smoke-desktop
+      - *desktop-logs
+      - *cleanup-desktop-db
+      - &package-macos
+        name: Build and test the macOS package
+        id: dmg
         uses: ./.github/actions/desktop-package
         with:
           id: macos-${{ env.MACOS_ARCH }}
@@ -1418,30 +1441,35 @@ jobs:
       - *save-go-caches
 
   desktop-macos:
-    # Reuse each Mac for Desktop tests, packaging and installation. This
-    # also lets each architecture finish independently of the other.
-    name: Polyfin Desktop and package on ${{ matrix.name }}
-    needs: [tested, desktop-files, desktop-admin-app]
+    # Independent job outputs keep each successful upload's ID and digest
+    # even when the other architecture needs another attempt.
+    name: Polyfin Desktop and package on macOS on Intel
+    needs: *mac-needs
     if: needs.tested.outputs.macos == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15-intel
     timeout-minutes: 90
-    env:
-      MACOS_ARCH: ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS on Apple silicon
-            os: macos-15
-            arch: arm64
-            # Their notification area takes icons.
-            no-tray: false
-          - name: macOS on Intel
-            os: macos-15-intel
-            arch: x64
-            no-tray: false
+    permissions: *mac-permissions
+    outputs: *mac-outputs
     defaults: *bash
-    steps: *desktop-steps
+    env:
+      MACOS_ARCH: x64
+    steps:
+      - *checkout
+      - *setup-go
+      - *find-go-caches
+      - *restore-go-modules
+      - *restore-go-caches
+      - *cache-mac-postgresql
+      - *install-mac-postgresql
+      - *start-desktop-db
+      - *build-desktop
+      - *test-desktop
+      - *stop-desktop-db
+      - *smoke-desktop
+      - *desktop-logs
+      - *cleanup-desktop-db
+      - *package-macos
+      - *save-go-caches
 
   desktop-files:
     # What every package of Polyfin Desktop takes from the Docker image:
@@ -1580,7 +1608,7 @@ jobs:
     # test waits for that package only. The Windows x64 installer is made
     # on Linux, with NSIS, and installed on Windows; the arm64 one on
     # Windows on Arm, which builds its PostgreSQL from source. The Macs'
-    # are built and tested in desktop-macos.
+    # are built and tested on the same runners as their Desktop apps.
     name: Package Polyfin Desktop for ${{ matrix.name }}
     needs: [tested, desktop-files, desktop-admin-app]
     if: needs.tested.outputs.run == 'true'
@@ -1628,21 +1656,33 @@ jobs:
     # desktop-manifests workflow renews the manifest every week.
     name: Attach Polyfin Desktop's packages to the release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [tested, release, desktop-package, desktop-macos]
+    needs: [tested, release, desktop-package, macos, desktop-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
     environment: release
     steps:
       - *checkout
       - *setup-go
-      - name: Fetch the packages
+      - name: Fetch the Linux and Windows packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: desktop-package-*
           merge-multiple: true
           path: packages
+      - name: Fetch only the disk images that passed installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.tested.outputs.version }}
+          ARM_ID: ${{ needs.macos.outputs.artifact-id }}
+          ARM_DIGEST: ${{ needs.macos.outputs.artifact-digest }}
+          INTEL_ID: ${{ needs.desktop-macos.outputs.artifact-id }}
+          INTEL_DIGEST: ${{ needs.desktop-macos.outputs.artifact-digest }}
+        run: |
+          scripts/ci-macos-dmg.sh arm64 "$ARM_ID" "$ARM_DIGEST" packages
+          scripts/ci-macos-dmg.sh x64 "$INTEL_ID" "$INTEL_DIGEST" packages
       - name: Sign their manifest
         env:
           POLYFIN_RELEASE_SIGNING_KEY: ${{ secrets.POLYFIN_RELEASE_SIGNING_KEY }}

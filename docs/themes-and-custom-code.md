@@ -122,7 +122,7 @@ API details: [Web player theme loading](jellyfin-api.md#web-player-theme-loading
 
 ## LumaaGlaass
 
-Polyfin bundles the stylesheet and scripts of [LumaaGlaass](https://github.com/Dyhlio/LumaaGlaass) for jellyfin-web at commit [`0555edd`](https://github.com/Dyhlio/LumaaGlaass/commit/0555edd0f6af6e823b49923ffa15ea86379d45fe) (December 21, 2026), with the patches listed below. The theme is updated with Polyfin's releases.
+Polyfin bundles [LumaaGlaass 1.2.0](https://github.com/Dyhlio/LumaaGlaass/releases/tag/v1.2.0) for jellyfin-web at commit [`b085251`](https://github.com/Dyhlio/LumaaGlaass/commit/b085251bdd6a666fe63cd675935580986edde54b), with the patches listed below. The theme is updated with Polyfin's releases.
 
 - **Served by Polyfin:** the web player serves the theme's files itself, under `/web/polyfin/themes/lumaaglaass/`. No browser loads them from elsewhere, and the theme works on a server cut off from the internet.
 - **Cached:** their address carries a version that changes with them. A browser keeps each file for a year, and gets the new ones with the Polyfin release that brings them.
@@ -140,12 +140,13 @@ Polyfin bundles the stylesheet and scripts of [LumaaGlaass](https://github.com/D
 
 The theme's home carousel is the large rotating artwork above the home rows. It is off by default: the home starts with its rows, over a still background.
 
-- **Borderless:** the carousel spans the page's width, with no frame, rounded corners or shadow, so that the artwork fills it. Its text, its buttons and its dots keep the margin of the rows below.
-- **Light:** it loads the artwork of the slide shown and of the next one, rather than of all its slides at once: two images when the home opens, then one more with each slide.
-- **Pausing it:** a pause button before the dots stops the slides until it is pressed again or the page is loaded again. The carousel also waits while the pointer is over it, while a finger touches it and while keyboard focus is inside it. When the system asks for reduced motion, the carousel never moves by itself, and the button is hidden.
+- **Carousel shape** defaults to **Full width**. The artwork extends across the page and behind the header. Choose **Card** for a framed panel or **Fade** to blend the edges into the page.
+- **Carousel indicators** lets you choose **Dots** or **Segments**. Turn off **Carousel progress** to keep the current indicator filled until the slide changes.
+- The carousel loads the current slide and the next slide when it opens. As it advances, it preloads one more image at a time.
+- The pause button after the indicators stops the slides until you press it again or reload the page. The carousel also pauses while the pointer is over it, a finger touches it or the keyboard focus is inside it. With reduced motion turned on, slides advance only when you choose one and the pause button stays hidden.
 - **Play:** the banner's "Play" opens the title's page, or a series' next episode, where the user starts playback.
 - **Turning it on:** a user turns it on with "Home carousel" on the LumaaGlaass page, then "Save". An administrator can do it for another user from that user's settings.
-- **The defaults:** the page starts from the options of the theme's script, `window.LumaaGlaassOptions`. `homeCarousel: false` there is the default for every user who never saved it. The options it leaves out keep the theme's own recommended values.
+- The page starts from the loader options in `window.LumaaGlaassOptions`. Polyfin sets `homeCarousel: false` and `homeCarouselShape: 'full'`. Each saved choice takes precedence over its default. Accounts that already enabled the carousel keep it enabled.
 - **Changing them for the whole server:** use **Edit as Custom**, and change them in **Custom JavaScript**.
 - **Going back to the defaults:** "Delete saved settings", and "Reset to defaults" or the "Recommended" profile followed by "Save", bring back these defaults, carousel off. The settings a user saved stay theirs.
 - **Its picks:** the carousel picks up to 8 movies and series when the web player loads, a share from each library. It rotates through them until the page is loaded again.
@@ -192,12 +193,12 @@ The patches are in [`third_party/lumaaglaass`](../third_party/lumaaglaass), with
 
 - The LumaaGlaass page's "Recommended" profile takes the options of the script's loader, as the defaults of a user who never saved do. The theme's own profile ignores them, so it would turn the carousel on.
 - The theme's script, pasted rather than loaded, takes its extensions from Polyfin. Otherwise it would take them from the main branch of the theme's repository.
-- The theme's script goes over the page once per frame, rather than after each of jellyfin-web's changes to it, which made the web player slower to start and to change pages.
+- The script reads layout values before changing the page and groups repeated events on the same route into one pass per frame. A new route gets an immediate pass.
 - The theme's script loads one more extension, Polyfin's, which shows the studios' logos on a title's page (see [Studio logos](#studio-logos)). Its tooltips may ask to show above their control.
 - The theme's script loads another extension of Polyfin's, which gives the pages of studios and genres their heading (see [List headings](#list-headings)).
-- The theme draws less on modest devices: no blur behind the buttons of cards on touch screens, and none at all on a low-end device or with reduced transparency. Its script runs no pass for the player's changes while a video plays, and asks the page backgrounds at the window's size (see [Modest devices](#modest-devices)).
-- The home carousel is borderless, and loads the artwork of its slides as they come (see [Home carousel](#home-carousel)).
-- On landscape screens up to 480 pixels wide, a title's page shows its playback buttons above the poster. Wider landscape screens have room to show them side by side.
+- Low-end devices use opaque panels. Blurred page backgrounds use a size suited to the window. Polyfin's extensions skip updates for the playback controls. See [Modest devices](#modest-devices).
+- The [home carousel](#home-carousel) preloads just the next slide, including on touch screens and when the indicators receive keyboard focus.
+- With reduced motion turned on, the title and its buttons take their final horizontal position immediately. This keeps Play visible on narrow screens in right-to-left languages.
 
 `scripts/lumaaglaass.sh` makes the bundled copy from a commit of the theme's repository and applies the patches again. Each update is thus a change to review.
 
@@ -221,6 +222,7 @@ In **Custom JavaScript**, the bundled theme's loader with the address of the the
     window.LumaaGlaassOptions = {
         preferences: true,
         homeCarousel: false,
+        homeCarouselShape: 'full',
         collectionFilter: true
     };
 
@@ -243,12 +245,11 @@ In **Custom JavaScript**, the bundled theme's loader with the address of the the
 - **Privacy:** the CDN sees the address of every browser that opens the web player.
 - **Offline:** a browser that cannot reach the CDN shows the web player's own look.
 - **Delays:** the CDN takes up to 12 hours to serve a change to the theme. A browser keeps the files it loaded for up to 7 days.
-- **The carousel:** without Polyfin's patches, users who never saved also start with `homeCarousel: false`, but the "Recommended" profile of the LumaaGlaass page turns the carousel on.
+- With the loader above, accounts with no saved settings start with the carousel off. In the repository version, applying the "Recommended" profile enables the carousel and selects **Card**.
 - **Studio logos:** without Polyfin's patches, a title's page shows the studios' names, not their logos.
 - **List headings:** without Polyfin's patches, the page of a studio or a genre has no heading.
-- **Modest devices:** without Polyfin's patches, the theme blurs behind the buttons of every card on touch screens, and blurs on low-end devices and with reduced transparency. Its script also goes over the page while a video plays.
-- **Borderless carousel:** without Polyfin's patches, the home carousel is a framed panel with rounded corners, and loads the artwork of all its slides at once.
-- On **small screens in landscape**, the original theme puts the poster first at widths of 480 pixels or less. You may need to scroll to reach Play.
+- The repository version follows the system's reduced transparency setting. Polyfin also turns off blur on low-end devices and sizes background downloads to the window.
+- On touch screens, the repository version preloads the rest of the carousel after the first slide loads. On a computer, it does this when the pointer or keyboard focus reaches the indicators.
 - **Coming back:** to come back to the bundled copy, choose **LumaaGlaass**. The **Custom** texts stay for later.
 
 ## Use another theme

@@ -1,0 +1,16 @@
+diff --git a/assets/lumaaglaass.css b/assets/lumaaglaass.css
+index 1ff806b..c006a45 100644
+--- a/assets/lumaaglaass.css
++++ b/assets/lumaaglaass.css
+@@ -6898,6 +6898,11 @@ html.lg-is-low-end {
+             transition-duration: 0.01ms !important;
+         }
+
++        /* The native poster padding can survive for one frame and push Play outside an RTL viewport. */
++        body #itemDetailPage.itemDetailPage:is(.lg-collection-page,[data-lg-detail-poster]) .infoWrapper {
++            transition-property: none;
++        }
++
+         /* Home - The banner never advances on its own here, so it has nothing to pause. */
+         .lg-hero-pause {
+             display: none !important;

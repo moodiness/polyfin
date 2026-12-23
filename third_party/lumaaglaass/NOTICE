@@ -2,7 +2,7 @@ LumaaGlaass, a theme for jellyfin-web, by Om Gupta and Dyhlio.
 Licensed under the MIT License: see LICENSE.
 
 Polyfin bundles the theme's assets/ folder (its stylesheet, its script and
-their extensions) at commit 0555edd0f6af6e823b49923ffa15ea86379d45fe of
+their extensions) at commit b085251bdd6a666fe63cd675935580986edde54b of
 its repository, at internal/webtheme/lumaaglaass, with Polyfin's patches
 (patches/), applied by scripts/lumaaglaass.sh:
 - 0001-bundled-assets.patch
@@ -10,13 +10,12 @@ its repository, at internal/webtheme/lumaaglaass, with Polyfin's patches
 - 0003-pass-per-frame.patch
 - 0004-studio-logos.patch
 - 0005-list-headings.patch
-- 0006-random-carousel-pool.patch
 - 0007-low-end-devices.patch
-- 0008-borderless-carousel.patch
-- 0009-play-on-small-screens.patch
+- 0008-carousel-preload.patch
+- 0010-details-reduced-motion.patch
 
 The web client serves them at /web/polyfin/themes/lumaaglaass/, where the
 custom CSS and script Polyfin serves for the LumaaGlaass theme load them:
 nothing is loaded from elsewhere.
 
-Source: https://github.com/Dyhlio/LumaaGlaass/tree/0555edd0f6af6e823b49923ffa15ea86379d45fe
+Source: https://github.com/Dyhlio/LumaaGlaass/tree/b085251bdd6a666fe63cd675935580986edde54b

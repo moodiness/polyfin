@@ -2,7 +2,7 @@ name: Build and keep a Polyfin Desktop package
 description: Package the same admin app, web player and fonts on every system.
 inputs:
   id:
-    description: Package name after desktop-package- in the run's artifacts.
+    description: Platform and architecture in the package name.
     required: true
   script:
     description: Packaging script and architecture.
@@ -10,6 +10,13 @@ inputs:
   version:
     description: Version the installed app must report.
     required: true
+outputs:
+  artifact-id:
+    description: ID of this job's upload, including on partial reruns.
+    value: ${{ steps.upload.outputs.artifact-id }}
+  artifact-digest:
+    description: SHA-256 of the uploaded archive.
+    value: ${{ steps.upload.outputs.artifact-digest }}
 runs:
   using: composite
   steps:
@@ -35,9 +42,12 @@ runs:
         read -r filename arch <<< "$SCRIPT"
         "scripts/packaging/$filename" ${arch:+"$arch"}
     - name: Keep the package
+      id: upload
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: desktop-package-${{ inputs.id }}
+        # The release fetches the two Macs by ID. Keep every attempt
+        # outside its desktop-package-* selection for Linux and Windows.
+        name: ${{ runner.os == 'macOS' && format('desktop-{0}-{1}', inputs.id, github.run_attempt) || format('desktop-package-{0}', inputs.id) }}
         path: dist/packages/*
         if-no-files-found: error
         # Already compressed.
@@ -47,10 +57,14 @@ runs:
     # uploaded bytes, using a fresh directory with only the test scripts.
     - name: Fetch the uploaded disk image
       if: runner.os == 'macOS'
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      with:
-        name: desktop-package-${{ inputs.id }}
-        path: ${{ runner.temp }}/mac-install
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+        PACKAGE_ID: ${{ inputs.id }}
+        ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+      run: scripts/ci-macos-dmg.sh "${PACKAGE_ID#macos-}" "$ARTIFACT_ID" "$DIGEST" "$RUNNER_TEMP/mac-install"
     - name: Verify, mount, smoke and detach the disk image
       if: runner.os == 'macOS'
       shell: bash

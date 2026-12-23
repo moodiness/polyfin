@@ -95,7 +95,7 @@
         }
     };
     const language = () => (document.documentElement.lang || navigator.language).slice(0, 2).toLowerCase();
-    // Localization - Theme strings never go through Jellyfin; other keys use Jellyfin's string, else English.
+    // Localization - Theme strings never go through Jellyfin; other keys use its string, else English.
     const translate = key => key in THEME_STRINGS.en ?
         THEME_STRINGS[language()]?.[key] || THEME_STRINGS.en[key] :
         nativeI18n.translate(key) || ENGLISH[key] || key;
@@ -114,7 +114,8 @@
             return window.ApiClient || window.ConnectionManager?.currentApiClient?.();
         } catch { return null; }
     };
-    const sameId = (a, b) => !!a && !!b && String(a).replace(/-/g, '').toLowerCase() === String(b).replace(/-/g, '').toLowerCase();
+    const idKey = value => String(value || '').replace(/-/g, '').toLowerCase();
+    const sameId = (a, b) => !!a && !!b && idKey(a) === idKey(b);
     // Writes - Only real changes: the main theme's page observer and tooltip claim react to each write.
     const setText = (node, value) => {
         if (node && node.textContent !== value) node.textContent = value;
@@ -125,7 +126,7 @@
     const setDisabled = (node, value) => {
         if (node.disabled !== value) node.disabled = value;
     };
-    // Titles - The main theme moves title to data-lg-tooltip for its styled hint: a title is read from
+    // Titles - The main theme moves title to data-lg-tooltip for its hint: a title is read from
     // either, and written (removed for null) only when it changes.
     const titleOf = node => node.hasAttribute('title') ? node.getAttribute('title') : node.getAttribute('data-lg-tooltip');
     const setTitle = (node, value) => {
@@ -312,10 +313,10 @@
     function syncSeasonArrows(seasons) {
         const select = seasons?.querySelector('.lg-player-season-select');
         if (!select) return;
+        const focused = document.activeElement;
         for (const [direction, className, key] of [[-1, '.lg-player-season-previous', 'PreviousSeason'],
             [1, '.lg-player-season-next', 'NextSeason']]) {
             const arrow = seasons.querySelector(className);
-            if (!arrow) continue;
             const target = select.options[select.selectedIndex + direction];
             setDisabled(arrow, busy || select.disabled || !target);
             const action = translate(key);
@@ -323,6 +324,10 @@
                 translate('SeasonTarget').replace('{action}', action).replace('{season}', target.textContent.trim()) : action;
             setAttribute(arrow, 'aria-label', name);
             setTitle(arrow, name);
+        }
+        // The first or last season disables the arrow that led there: the other one takes its focus.
+        if (focused?.matches('.lg-player-season-arrow:disabled') && seasons.contains(focused)) {
+            seasons.querySelector('.lg-player-season-arrow:not(:disabled)')?.focus({ preventScroll: true });
         }
     }
     // Dialog - Closed once its playback ends or changes item (not during a switch, which closes it
@@ -350,8 +355,7 @@
         if (busy || active || typeof HTMLDialogElement === 'undefined') return;
         const ctx = context();
         if (!ctx) return;
-        if (mode === 'episodes' && (!settings.episodes || ctx.item.Type !== 'Episode' || !ctx.item.SeriesId)) return;
-        if (mode === 'versions' && !settings.versions) return;
+        if (mode === 'episodes' && (ctx.item.Type !== 'Episode' || !ctx.item.SeriesId)) return;
         const api = currentClient();
         if (!api || api.serverId() !== ctx.item.ServerId) return;
         opener = trigger;
@@ -403,11 +407,11 @@
             await loadVersions(api, ctx, dialog, list, status);
         }
     }
-    // Playback - play() may resolve before the new stream runs: poll every 200 ms for up to 20 s.
-    // started(next) returns true once it runs, false when another item took over, else nothing.
+    // Playback - play() may resolve before the new stream runs: poll for 20 s (without a token, past the
+    // dialog). started(next) returns true once it runs, false when another item took over, else nothing.
     async function waitForPlayback(token, started) {
         const until = Date.now() + 20000;
-        while (!stopped && token === generation && Date.now() < until) {
+        while (!stopped && (token === null || token === generation) && Date.now() < until) {
             const verdict = started(context());
             if (verdict !== undefined) return verdict;
             await new Promise(resolve => setTimeout(resolve, 200));
@@ -418,7 +422,7 @@
     // it started, or null when playback moved on by itself, which also closes the obsolete dialog.
     async function switchPlayback(status, failure, play) {
         const controls = '.lg-player-dialog-option,.lg-player-season-select,.lg-player-season-arrow';
-        const token = generation;
+        const token = generation, focused = document.activeElement;
         busy = true;
         active.dialog.querySelectorAll(controls).forEach(node => { node.disabled = true; });
         setStatus(status, 'MessagePleaseWait');
@@ -432,6 +436,7 @@
             if (active && token === generation) {
                 setStatus(status, failure);
                 active.dialog.querySelectorAll(controls).forEach(node => { node.disabled = false; });
+                if (active.dialog.contains(focused)) focused.focus({ preventScroll: true });
             }
         } finally {
             busy = false;
@@ -514,12 +519,17 @@
                 items, startIndex, mediaSourceId: source.Id, startPositionTicks: ticks,
                 enableRemotePlayers: false, fullscreen: false, ...trackOptions(now, source)
             });
-            return waitForPlayback(token, next => {
+            const running = next => {
                 if (next && next.item.Id !== original.item.Id) return false;
-                if (next?.state.PlayState.MediaSourceId !== source.Id) return undefined;
-                if (paused) next.player.pause();
-                return true;
-            });
+                return next?.state.PlayState.MediaSourceId === source.Id || undefined;
+            };
+            // A paused film stays paused, even if the dialog closes before the new version runs.
+            if (paused) {
+                void waitForPlayback(null, running).then(started => {
+                    if (started) context()?.player.pause();
+                });
+            }
+            return waitForPlayback(token, running);
         });
     }
 
@@ -626,7 +636,7 @@
             controlClass: 'lg-player-season-select', shellClass: 'lg-player-season-select-shell', portal: dialog
         });
         const select = seasonPicker?.control || element('select', 'emby-select lg-player-season-select');
-        if (active?.dialog === dialog) active.seasonPicker = seasonPicker;
+        active.seasonPicker = seasonPicker;
         select.setAttribute('aria-label', translate('Season'));
         if (seasonPicker) seasonPicker.trigger.setAttribute('aria-label', translate('Season'));
         for (const season of entries) {
@@ -647,7 +657,8 @@
             setStatus(status, 'MessagePleaseWait');
             try {
                 const items = [];
-                const query = { SeasonId: season.Id, IsMissing: false, Fields: 'UserData,SeriesId' };
+                // The list becomes the queue: Jellyfin's own queue fields, for chapters and seek previews.
+                const query = { SeasonId: season.Id, IsMissing: false, Fields: 'Chapters,MediaSources,Trickplay' };
                 for await (const episodes of episodePages(read, ctx.item.SeriesId, query)) {
                     if (!valid() || request !== episodeRequest) return;
                     items.push(...episodes.map(item => ({ ...item, ServerId: ctx.item.ServerId })));
