@@ -157,6 +157,9 @@ A restore never waits for an upload. The backup made before it only waits for a 
 
 Open **Restore**, in the **Database backups** panel of **System › Schedule**. It lists the backups of the folder and of each destination, with their date and size. It also takes a `.dump` or `.dump.enc` file sent from your computer.
 
+Choose **Review backup** to inspect a file. To go back to the state before an earlier restore, look under **Backups made before a restore**.
+The newest local copy in that group comes first. Check its date and the server's time zone before choosing it.
+
 An encrypted backup asks for its passphrase first.
 
 - Polyfin decrypts it into the backups folder, checking every chunk.
@@ -169,7 +172,7 @@ Then, as for any backup, Polyfin checks it without changing anything:
 - neither a newer Polyfin, nor a Polyfin whose database migrations differ, may have made it: update Polyfin first;
 - the keys and passwords it stores must be readable with the current `POLYFIN_SECRET_KEY`.
 
-The confirmation then says what happens, and asks you to type the server's name.
+You can [test the restore](#testing-a-restore) before deciding. To replace the live database, type the server's name and confirm the restore.
 
 Some stored keys of the backup may not decrypt with the current key. The confirmation then counts them by kind:
 
@@ -205,6 +208,26 @@ So backups must be on, into a folder with room for the backup.
   - as soon as a restore started past that hour fails;
   - at Polyfin's next start, if it stopped meanwhile.
 - **`pg_restore`:** a restore needs `pg_restore` 18, which the Docker image includes. Without it, **Restore** says so.
+
+### Testing a restore
+
+Choose **Test restore** after selecting a backup and entering its passphrase if needed.
+Polyfin stays online, including any playback or recording in progress.
+
+1. Polyfin starts a separate PostgreSQL database on the server. It accepts connections only on the loopback address.
+2. The test loads the backup with the same reader as a real restore. It checks the table data and relationships, applies migrations and checks pictures.
+3. Polyfin shows the counts of users, active administrators, libraries and items. It stops the temporary database and removes its files.
+
+Check those numbers against what you expect for the backup date. With no active administrator, you may lose access to the admin app.
+The test does not sign in as any of those users or check their access to media files.
+
+- **Disk space.** Leave room in the data folder for another database and its transaction log. A local backup also needs room for a private copy in the backups folder.
+- **Requirements.** The Docker image and Polyfin Desktop include PostgreSQL 18. Other installations need `pg_ctl`, `initdb` and `postgres` in the same folder on `PATH` for the test.
+- **One test at a time.** Use **Cancel** to stop the test and discard its files. The one-hour limit on the selected backup still applies.
+- **After a successful test.** Cancel to leave the server as it is, or confirm to restore the exact copy tested. The live database still needs enough space, locks and permissions.
+- **If the test fails.** The live database stays as it was. Check the reported problem and choose a backup again.
+
+Testing is optional. Only administrators can run it, after setup.
 
 ### Restoring from the setup page
 
@@ -251,6 +274,7 @@ What a restore takes from a backup:
 
 - **Rows only:** the rows of Polyfin's tables, and the values of their sequences. Polyfin reads them from the file and writes them itself. No statement of the file is run.
 - **Polyfin's own schema:** the tables, indexes, constraints, functions and triggers are made by Polyfin's migrations, never from the file.
+- **Complete table data.** Every table in the backup's schema must have a data block, including empty tables. Polyfin refuses partial dumps that omit a table.
 - **Nothing else:** a backup that holds rows of a table Polyfin does not have, or anything other than rows in its data, is refused as not being a backup of Polyfin's database. Nothing is restored from it.
 - A table, an index or a view added to Polyfin's database by hand is therefore not restored. A backup that holds such a table is refused: restore it by hand (see [Restoring a backup by hand](#restoring-a-backup-by-hand)).
 - **Large objects:** Polyfin makes none, and its backups leave them out. A backup made by an earlier version may hold some, made by other means. The restore leaves them out, checks the rest as for any backup, and the log says so.

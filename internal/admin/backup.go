@@ -193,6 +193,10 @@ func backupError(w http.ResponseWriter, err error) bool {
 		{backup.ErrNoPlan, http.StatusConflict, "restore_expired"},
 		{backup.ErrUnreadableSecrets, http.StatusConflict, "unreadable_secrets"},
 		{backup.ErrRestoring, http.StatusConflict, "restoring"},
+		{backup.ErrCheckingRestore, http.StatusConflict, "restore_check_busy"},
+		{backup.ErrCheckUnavailable, http.StatusConflict, "restore_check_unavailable"},
+		{backup.ErrCheckDatabase, http.StatusInternalServerError, "restore_check_database"},
+		{backup.ErrCheckFailed, http.StatusBadRequest, "restore_check_failed"},
 		{backup.ErrPassphraseRequired, http.StatusConflict, "passphrase_required"},
 		{backup.ErrWrongPassphrase, http.StatusBadRequest, "wrong_passphrase"},
 		{backup.ErrDamagedBackup, http.StatusBadRequest, "damaged_backup"},
@@ -405,12 +409,13 @@ type restorePlanJSON struct {
 	Unreadable  map[string]int `json:"unreadable"`
 	Encrypted   bool           `json:"encrypted"`
 	Locked      bool           `json:"locked"`
+	CanCheck    bool           `json:"canCheck"`
 	ServerName  string         `json:"serverName"`
 }
 
 func (h *handler) newRestorePlanJSON(plan backup.Plan) restorePlanJSON {
 	result := restorePlanJSON{ID: plan.ID, File: plan.File, Uploaded: plan.Uploaded, Size: plan.Size, Unreadable: plan.Unreadable,
-		Encrypted: plan.Encrypted, Locked: plan.Locked, ServerName: h.Accounts.Settings().ServerName}
+		Encrypted: plan.Encrypted, Locked: plan.Locked, CanCheck: plan.CanCheckRestore(), ServerName: h.Accounts.Settings().ServerName}
 	if plan.MadeAt != nil {
 		result.MadeAt = new(plan.MadeAt.UTC())
 	}
@@ -471,6 +476,29 @@ func (h *handler) answerPlan(w http.ResponseWriter, r *http.Request, plan backup
 		return
 	}
 	writeJSON(w, http.StatusOK, h.newRestorePlanJSON(plan))
+}
+
+// checkRestore tries an unlocked backup in isolation. Return only counts
+// and known errors, never diagnostic output containing backup rows.
+func (h *handler) checkRestore(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID string `json:"id"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	result, err := h.Backups.CheckRestore(r.Context(), body.ID)
+	if backupError(w, err) {
+		return
+	}
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{
+		"users": result.Users, "administrators": result.Administrators,
+		"libraries": result.Libraries, "items": result.Items,
+	})
 }
 
 // discardRestore drops the backup prepared, when the restore dialog is

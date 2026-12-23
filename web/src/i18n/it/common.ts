@@ -452,6 +452,13 @@ const common: typeof en = {
       'Questo backup è stato creato da una versione più recente di Polyfin: prima aggiorna Polyfin.',
     changed_backup:
       'Questo backup è stato creato da un Polyfin le cui migrazioni del database sono diverse da quelle di questo.',
+    restore_check_busy: 'È in corso un’altra prova di ripristino. Attendi che finisca.',
+    restore_check_unavailable:
+      'Per la prova servono i programmi server di PostgreSQL 18. Puoi comunque ripristinare questo backup.',
+    restore_check_database:
+      'Polyfin non ha potuto usare il database temporaneo. Controlla lo spazio su disco, i permessi delle cartelle e PostgreSQL 18, poi scegli di nuovo il backup.',
+    restore_check_failed:
+      'Il caricamento o l’aggiornamento del database non è riuscito durante la prova. Il database in uso è rimasto invariato. Scegli un altro backup.',
     restore_expired: 'Il backup scelto non è più pronto: sceglilo di nuovo.',
     unreadable_secrets:
       'Questo backup contiene chiavi che POLYFIN_SECRET_KEY non riesce a decifrare: conferma con Ripristina comunque.',

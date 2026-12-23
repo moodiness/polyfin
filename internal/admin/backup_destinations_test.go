@@ -127,7 +127,8 @@ func TestBackupDestinationRoutes(t *testing.T) {
 	for _, request := range []struct{ method, path string }{
 		{http.MethodGet, "/backup/destinations"}, {http.MethodPost, "/backup/destinations"},
 		{http.MethodPost, "/backup/destinations/" + id + "/test"}, {http.MethodDelete, "/backup/destinations/" + id},
-		{http.MethodGet, "/backup/files"}, {http.MethodPost, "/backup/restore/prepare"}, {http.MethodPost, "/backup/restore"},
+		{http.MethodGet, "/backup/files"}, {http.MethodPost, "/backup/restore/prepare"},
+		{http.MethodPost, "/backup/restore/check"}, {http.MethodPost, "/backup/restore"},
 	} {
 		if status, _, _ := member.call(request.method, request.path, map[string]any{}); status != http.StatusForbidden {
 			t.Errorf("a member's %s %s: %d", request.method, request.path, status)

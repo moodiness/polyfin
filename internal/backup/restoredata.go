@@ -151,10 +151,9 @@ func buildSchema(ctx context.Context, tx pgx.Tx, applied map[int]string) (*resto
 
 // load puts into schema what the script holds, on tx: the rows of each
 // COPY block, with a COPY statement of Polyfin's own naming a table and
-// columns the schema has, and the value of each of its sequences. A
-// script asking for anything else is not a backup of Polyfin's.
+// columns the schema has, and the value of each of its sequences. Mark
+// each table loaded by clearing its columns, including for an empty COPY.
 func (s *script) load(ctx context.Context, tx pgx.Tx, schema *restoreSchema) error {
-	loaded := map[string]bool{}
 	for {
 		next, err := s.next()
 		if errors.Is(err, errScript) {
@@ -185,10 +184,10 @@ func (s *script) load(ctx context.Context, tx pgx.Tx, schema *restoreSchema) err
 			if !known {
 				return fmt.Errorf("%w: it holds rows of %q, which is no table of Polyfin's", ErrNotABackup, next.name)
 			}
-			if loaded[next.name] {
+			if columns == nil {
 				return fmt.Errorf("%w: it holds the rows of %q twice", ErrNotABackup, next.name)
 			}
-			loaded[next.name] = true
+			schema.tables[next.name] = nil
 			names := make([]string, len(next.columns))
 			for i, column := range next.columns {
 				if !columns[column] {
@@ -235,6 +234,14 @@ func (r *restoreSchema) finish(ctx context.Context, tx pgx.Tx, applied map[int]s
 	}
 	if !maps.Equal(loaded, applied) {
 		return fmt.Errorf("%w: its migrations are not those it told of", ErrNotABackup)
+	}
+	// pg_restore can succeed on a partial dump. A missing table would
+	// silently become empty because buildSchema truncated it. Require
+	// exactly the tables of the backup's migrations, before upgrading.
+	for name, columns := range r.tables {
+		if columns != nil {
+			return fmt.Errorf("%w: it omits the data of %q", ErrNotABackup, name)
+		}
 	}
 	return nil
 }

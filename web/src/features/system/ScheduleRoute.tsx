@@ -367,8 +367,8 @@ function Backups({ tasks, act }: { tasks: Task[] | undefined; act: Act }) {
     <Anchor id="backups">
       <Panel
         title={text.backupsTitle}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
+        titleAside={
+          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
             {health.data?.backup && <RestoreBackup unavailable={health.data.backup.restore} />}
             {task && <TaskButton task={task} act={act} label={text.backUpNow} />}
           </div>

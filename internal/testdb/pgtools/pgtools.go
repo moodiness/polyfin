@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,24 @@ import (
 
 	"github.com/moodiness/polyfin/internal/testfs"
 )
+
+// ServerPath gives a test restore a PATH with the PostgreSQL 18 server
+// programs. Some runners supply the server alongside the client tools.
+func ServerPath(t *testing.T) string {
+	t.Helper()
+	bin := os.Getenv("POLYFIN_TEST_POSTGRES_BIN")
+	if bin == "" {
+		restore := os.Getenv("POLYFIN_TEST_PG_RESTORE")
+		if restore == "" {
+			t.Skip("no PostgreSQL 18 tools configured")
+		}
+		bin = filepath.Dir(restore)
+	}
+	if _, err := exec.LookPath(filepath.Join(bin, "pg_ctl")); err != nil {
+		t.Skip("a test restore needs PostgreSQL 18's server programs")
+	}
+	return bin + string(os.PathListSeparator) + os.Getenv("PATH")
+}
 
 // Tool gives the test binary a name of its own in dir. The name selects
 // its behavior, the folder keeps each parallel test's files separate.

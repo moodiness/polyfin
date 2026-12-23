@@ -100,10 +100,23 @@ const backups = {
       none: 'No backup here.',
       beforeRestore: 'before a restore',
       encrypted: 'encrypted',
-      choose: 'Restore this backup',
+      choose: 'Review backup',
+      previous: 'Backups made before a restore',
+      test: 'Test restore',
+      testHelp:
+        'Try this backup in a temporary database. The server stays online. Leave enough disk space for a second database.',
+      testing: 'Testing the restore in a temporary database… Cancel to stop the test.',
+      testPassed: 'Test passed. The live database is unchanged.',
+      counts: {
+        users: 'Users',
+        administrators: 'Active admins',
+        libraries: 'Libraries',
+        items: 'Items',
+      },
+      noAdmin:
+        'No active administrator was found. You may lose access to the admin app after restoring.',
       download: 'Download',
       downloadDecrypted: 'Download decrypted',
-      downloadTitle: (file: string) => `Download ${file} decrypted`,
       downloadBody:
         'Type the passphrase this backup was encrypted with. The dump is saved unencrypted on this computer: keep it as safe as the server.',
       passphrase: 'Backup passphrase',
@@ -111,13 +124,11 @@ const backups = {
       upload: 'Send a backup file',
       uploadHelp:
         'A .dump file of Polyfin’s database, made by Polyfin or with pg_dump --format=custom, or a .dump.enc file Polyfin encrypted.',
-      unlockTitle: (file: string) => `Open ${file}`,
       unlockBody:
         'This backup is encrypted. Type the passphrase it was made with: Polyfin decrypts it, checks every part of it, then tells what restoring it does.',
       unlock: 'Open',
       unlocking: 'Decrypting and checking…',
       checking: 'Checking the backup…',
-      confirmTitle: (file: string) => `Restore ${file}?`,
       made: (date: string) => `Made ${date}.`,
       from: (name: string) => `From ${name}.`,
       uploaded: 'Sent from this computer.',

@@ -207,6 +207,8 @@ type Plan struct {
 	path      string
 	temporary bool
 	dir       string
+	// source identifies the local file chosen before a test takes its copy.
+	source os.FileInfo
 	// setup tells a restore from the setup page, of a database without an
 	// administrator, which has nothing to back up first.
 	setup bool
@@ -273,7 +275,7 @@ func (s *Service) Prepare(ctx context.Context, destination *accounts.ID, name st
 		if err := s.CanRestore(); err != nil {
 			return Plan{}, err
 		}
-		plan.Size = info.Size()
+		plan.Size, plan.source = info.Size(), info
 		return s.prepare(ctx, plan)
 	}
 	if err := s.CanRestore(); err != nil {
@@ -465,11 +467,11 @@ func (s *Service) prepare(ctx context.Context, plan Plan) (Plan, error) {
 	plan.ID = hex.EncodeToString(random)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.restoring {
+	if busy := s.busyLocked(); busy != nil {
 		if plan.temporary {
 			_ = os.Remove(plan.path)
 		}
-		return Plan{}, ErrRestoring
+		return Plan{}, busy
 	}
 	if s.plan != nil && s.plan.temporary && s.plan.path != plan.path {
 		_ = os.Remove(s.plan.path)
@@ -494,10 +496,11 @@ func (s *Service) Unlock(ctx context.Context, id, passphrase string) (Plan, erro
 	s.unlocks.Lock()
 	defer s.unlocks.Unlock()
 	s.mu.Lock()
-	switch {
-	case s.restoring:
+	if busy := s.busyLocked(); busy != nil {
 		s.mu.Unlock()
-		return Plan{}, ErrRestoring
+		return Plan{}, busy
+	}
+	switch {
 	case s.plan == nil || s.plan.ID != id:
 		s.mu.Unlock()
 		return Plan{}, ErrNoPlan
@@ -525,7 +528,7 @@ func (s *Service) Unlock(ctx context.Context, id, passphrase string) (Plan, erro
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.restoring || s.plan == nil || s.plan.ID != id {
+	if s.busyLocked() != nil || s.plan == nil || s.plan.ID != id {
 		_ = os.Remove(path)
 		return Plan{}, ErrNoPlan
 	}
@@ -575,27 +578,43 @@ const PlanLifetime = time.Hour
 
 // Discard drops the backup prepared as id, and deletes its file when it
 // was downloaded or sent, unless its restore was started. It reports
-// whether it dropped it.
+// whether it dropped it. An ongoing test stops first and removes its file
+// as soon as the test no longer needs it.
 func (s *Service) Discard(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.restoring || s.plan == nil || s.plan.ID != id {
 		return false
 	}
+	if s.check != nil {
+		s.check.cancel()
+		return true
+	}
+	s.discardLocked()
+	return true
+}
+
+func (s *Service) discardLocked() {
 	if s.plan.temporary {
 		_ = os.Remove(s.plan.path)
 	}
 	s.plan = nil
-	return true
 }
 
-// checkNotRestoring fails with ErrRestoring while a restore is under way:
-// nothing is downloaded nor written then.
+// checkNotRestoring keeps a new download from starting during a restore
+// or a test of one.
 func (s *Service) checkNotRestoring() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.busyLocked()
+}
+
+func (s *Service) busyLocked() error {
 	if s.restoring {
 		return ErrRestoring
+	}
+	if s.check != nil {
+		return ErrCheckingRestore
 	}
 	return nil
 }
@@ -735,20 +754,28 @@ func (s *Service) StartSetup(ctx context.Context, id string, anyway bool) error 
 	return s.start(ctx, id, anyway, "", true)
 }
 
+// readyLocked checks the same plan for both a test and a real restore.
+func (s *Service) readyLocked(id string, setup bool) error {
+	if err := s.busyLocked(); err != nil {
+		return err
+	}
+	if s.plan == nil || s.plan.ID != id || s.plan.setup != setup {
+		return ErrNoPlan
+	}
+	if s.plan.Locked {
+		return ErrPassphraseRequired
+	}
+	return nil
+}
+
 func (s *Service) start(ctx context.Context, id string, anyway bool, administrator string, setup bool) error {
 	s.mu.Lock()
+	if err := s.readyLocked(id, setup); err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	plan := s.plan
-	switch {
-	case s.restoring:
-		s.mu.Unlock()
-		return ErrRestoring
-	case plan == nil || plan.ID != id || plan.setup != setup:
-		s.mu.Unlock()
-		return ErrNoPlan
-	case plan.Locked:
-		s.mu.Unlock()
-		return ErrPassphraseRequired
-	case plan.UnreadableCount() > 0 && !anyway:
+	if plan.UnreadableCount() > 0 && !anyway {
 		s.mu.Unlock()
 		return ErrUnreadableSecrets
 	}
@@ -763,10 +790,7 @@ func (s *Service) start(ctx context.Context, id string, anyway bool, administrat
 			// Its time passed while the backup was made: the timer could
 			// not drop it then.
 			if s.plan != nil && s.plan.ID == id && !time.Now().Before(s.plan.expires) {
-				if s.plan.temporary {
-					_ = os.Remove(s.plan.path)
-				}
-				s.plan = nil
+				s.discardLocked()
 			}
 			s.mu.Unlock()
 			return fmt.Errorf("the current database could not be backed up first, so nothing was restored: %w", err)
@@ -831,25 +855,8 @@ func (s *Service) Restore(ctx context.Context, plan Plan) error {
 	}
 	defer pool.Close()
 	if err == nil {
-		// The backup's schema may be older: it is brought to this
-		// Polyfin's before anything is written to it.
-		if migrateErr := database.Migrate(ctx, pool, s.cfg.Logger); migrateErr != nil {
-			return fmt.Errorf("the backup was restored, but could not be migrated: %w", migrateErr)
-		}
-		// The backup holds the signing secret of the server it was made
-		// on, as every copy of it does: the restored server gets a new
-		// one, so that the backup's signs nothing for it.
-		if secretErr := database.ReplaceSecret(ctx, pool); secretErr != nil {
-			return fmt.Errorf("the backup was restored, but its signing secret could not be replaced: %w", secretErr)
-		}
-		// A backup is a file anyone may have written: its pictures are
-		// kept only as Polyfin keeps them, JPEG or PNG.
-		dropped, picturesErr := keepPictures(ctx, pool)
-		if picturesErr != nil {
-			return fmt.Errorf("the backup was restored, but its pictures could not be checked: %w", picturesErr)
-		}
-		if dropped > 0 {
-			s.cfg.Logger.Warn("Pictures of the backup that are no JPEG or PNG picture were left out", "count", dropped)
+		if err := s.finishRestore(ctx, pool); err != nil {
+			return err
 		}
 	}
 	message := ""
@@ -875,6 +882,32 @@ func (s *Service) Restore(ctx context.Context, plan Plan) error {
 		s.recordBeforeRestore(ctx, pool, plan.BeforeRestore)
 	}
 	return err
+}
+
+// finishRestore applies the same upgrades and checks to the restored rows
+// in both a test database and the server's database.
+func (s *Service) finishRestore(ctx context.Context, pool *pgxpool.Pool) error {
+	// The backup's schema may be older: it is brought to this
+	// Polyfin's before anything is written to it.
+	if migrateErr := database.Migrate(ctx, pool, s.cfg.Logger); migrateErr != nil {
+		return fmt.Errorf("the backup was restored, but could not be migrated: %w", migrateErr)
+	}
+	// The backup holds the signing secret of the server it was made
+	// on, as every copy of it does: the restored server gets a new
+	// one, so that the backup's signs nothing for it.
+	if secretErr := database.ReplaceSecret(ctx, pool); secretErr != nil {
+		return fmt.Errorf("the backup was restored, but its signing secret could not be replaced: %w", secretErr)
+	}
+	// A backup is a file anyone may have written: its pictures are
+	// kept only as Polyfin keeps them, JPEG or PNG.
+	dropped, picturesErr := keepPictures(ctx, pool)
+	if picturesErr != nil {
+		return fmt.Errorf("the backup was restored, but its pictures could not be checked: %w", picturesErr)
+	}
+	if dropped > 0 {
+		s.cfg.Logger.Warn("Pictures of the backup that are no JPEG or PNG picture were left out", "count", dropped)
+	}
+	return nil
 }
 
 // recordBeforeRestore records, in the database restored, the backup made

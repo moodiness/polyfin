@@ -103,10 +103,23 @@ const backups: typeof en = {
       none: 'Nessun backup qui.',
       beforeRestore: 'prima di un ripristino',
       encrypted: 'cifrato',
-      choose: 'Ripristina questo backup',
+      choose: 'Esamina backup',
+      previous: 'Backup prima di un ripristino',
+      test: 'Prova il ripristino',
+      testHelp:
+        'Prova questo backup in un database temporaneo. Il server resta online. Lascia spazio su disco per un secondo database.',
+      testing: 'Ripristino in un database temporaneo… Annulla per interrompere la prova.',
+      testPassed: 'Prova riuscita. Il database in uso è rimasto invariato.',
+      counts: {
+        users: 'Utenti',
+        administrators: 'Admin attivi',
+        libraries: 'Librerie',
+        items: 'Elementi',
+      },
+      noAdmin:
+        'Nessun amministratore attivo. Dopo il ripristino potresti perdere l’accesso all’app di amministrazione.',
       download: 'Scarica',
       downloadDecrypted: 'Scarica decifrato',
-      downloadTitle: (file: string) => `Scarica ${file} decifrato`,
       downloadBody:
         'Digita la passphrase con cui è stato cifrato questo backup. Il dump viene salvato non cifrato su questo computer: custodiscilo con la stessa cura del server.',
       passphrase: 'Passphrase dei backup',
@@ -114,13 +127,11 @@ const backups: typeof en = {
       upload: 'Invia un file di backup',
       uploadHelp:
         'Un file .dump del database di Polyfin, creato da Polyfin o con pg_dump --format=custom, oppure un file .dump.enc cifrato da Polyfin.',
-      unlockTitle: (file: string) => `Apri ${file}`,
       unlockBody:
         'Questo backup è cifrato. Digita la passphrase con cui è stato creato: Polyfin lo decifra, ne verifica ogni parte, poi indica cosa fa il ripristino.',
       unlock: 'Apri',
       unlocking: 'Decifratura e verifica…',
       checking: 'Verifica del backup…',
-      confirmTitle: (file: string) => `Ripristinare ${file}?`,
       made: (date: string) => `Creato il ${date}.`,
       from: (name: string) => `Da ${name}.`,
       uploaded: 'Inviato da questo computer.',

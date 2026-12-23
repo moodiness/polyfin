@@ -724,6 +724,7 @@ func New(options Options) http.Handler {
 	mux.Handle("POST /admin/api/backup/restore/prepare", backups(h.prepareRestore))
 	mux.Handle("POST /admin/api/backup/restore/upload", backups(h.uploadRestore))
 	mux.Handle("POST /admin/api/backup/restore/unlock", backups(h.unlockRestore))
+	mux.Handle("POST /admin/api/backup/restore/check", backups(h.checkRestore))
 	mux.Handle("POST /admin/api/backup/restore/discard", backups(h.discardRestore))
 	mux.Handle("POST /admin/api/backup/restore", backups(h.startRestore))
 	// The setup page restores a backup instead of creating the first

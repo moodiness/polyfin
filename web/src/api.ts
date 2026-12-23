@@ -7581,6 +7581,7 @@ export type RestorePlan = {
   >
   encrypted: boolean
   locked: boolean
+  canCheck: boolean
   serverName: string
 }
 
@@ -7613,6 +7614,15 @@ export const uploadRestore = (file: File) => sendBackup('/backup/restore/upload'
 /** Opens the encrypted backup prepared with its passphrase, then checks it. */
 export const unlockRestore = (id: string, passphrase: string) =>
   request<RestorePlan>('POST', '/backup/restore/unlock', { id, passphrase })
+
+/** Only the counts from a temporary database. The live server keeps running. */
+export const checkRestore = (id: string, signal: AbortSignal) =>
+  request<{ users: number; administrators: number; libraries: number; items: number }>(
+    'POST',
+    '/backup/restore/check',
+    { id },
+    signal,
+  )
 
 /** Restores the backup checked: Polyfin stops, restores it, and starts again. */
 export const startRestore = (id: string, serverName: string, anyway: boolean) =>

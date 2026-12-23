@@ -485,6 +485,7 @@ func TestABackupAskingForMoreThanRowsIsRefusedWhole(t *testing.T) {
 	migrations := migrationsBlock(t, pool)
 	was := databaseState(t, pool)
 	for name, script := range map[string]string{
+		"only the migrations":        migrations,
 		"a statement":                "SET statement_timeout = 0;\nCREATE TABLE public.left_by_a_backup (line text);\n" + migrations,
 		"rows a program prints":      migrations + "COPY public.users (name) FROM PROGRAM 'id';\n",
 		"rows of a table of its own": migrations + "COPY public.left_by_a_backup (line) FROM stdin;\nrow\n\\.\n",

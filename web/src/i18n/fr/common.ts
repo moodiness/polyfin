@@ -463,6 +463,13 @@ const common: typeof en = {
       'Cette sauvegarde a été faite par un Polyfin plus récent\u202f: mettez d’abord Polyfin à jour.',
     changed_backup:
       'Cette sauvegarde a été faite par un Polyfin dont les migrations de la base de données diffèrent de celles de celui-ci.',
+    restore_check_busy: 'Un autre test de restauration est en cours. Attendez la fin du test.',
+    restore_check_unavailable:
+      'Le test nécessite les outils serveur de PostgreSQL 18. Vous pouvez toujours restaurer cette sauvegarde.',
+    restore_check_database:
+      'Impossible d’utiliser la base temporaire. Vérifiez l’espace disque, les droits sur les dossiers et PostgreSQL 18, puis sélectionnez à nouveau la sauvegarde.',
+    restore_check_failed:
+      'Le chargement ou la mise à niveau de la base a échoué pendant le test. La base en service reste inchangée. Choisissez une autre sauvegarde.',
     restore_expired: 'La sauvegarde choisie n’est plus prête\u202f: choisissez-la à nouveau.',
     unreadable_secrets:
       'Cette sauvegarde contient des clés que POLYFIN_SECRET_KEY ne peut pas déchiffrer\u202f: confirmez avec Restaurer quand même.',
