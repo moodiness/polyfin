@@ -304,6 +304,47 @@ func TestMusicAnswersAreBoundedInBytes(t *testing.T) {
 	}
 }
 
+// A listing read the track before its play learned the length, and saves
+// it afterwards. It can update the title without losing that length.
+func TestALateListingKeepsTheLengthLearnedDuringPlayback(t *testing.T) {
+	t.Parallel()
+	s := newEnv(t).service
+	ctx := t.Context()
+	entry := installed{addon: addons.Addon{ID: accounts.ID{1}}}
+	for _, content := range []string{eclipse.ContentMusic, eclipse.ContentAudiobook} {
+		track := musicEntry{Type: eclipse.TypeTrack, Content: content, ID: content, Title: "Original"}
+		save := func() record {
+			t.Helper()
+			r := musicRecord(entry, track, nil)
+			if err := s.save(ctx, []record{r}); err != nil {
+				t.Fatal(err)
+			}
+			return r
+		}
+		r := save()
+		if err := s.KeepLength(ctx, r.ID, 10500*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		track.Title = "Updated"
+		save()
+		check := func(want float64) {
+			t.Helper()
+			got, err := s.load(ctx, r.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Music == nil || got.Music.Title != track.Title || got.Music.Duration != want {
+				t.Errorf("%s: saved %+v, want %q lasting %g seconds", content, got.Music, track.Title, want)
+			}
+		}
+		check(10.5)
+		// An explicit duration from the addon still takes precedence.
+		track.Duration = 12
+		save()
+		check(12)
+	}
+}
+
 func TestPlaysOfOneTrackShareItsResolution(t *testing.T) {
 	t.Parallel()
 	s, _ := musicService(t)

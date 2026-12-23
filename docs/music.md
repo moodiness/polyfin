@@ -358,7 +358,7 @@ Polyfin decides how to play a track with the app's device profile, as Jellyfin d
 - **Tracks listed without one:** some addons list tracks without a length. The first play of such a track analyzes its stream. When the app asks for the length to play it, as Jellyfin apps ask `PlaybackInfo` first, the play waits for the analysis 3 seconds at most, and the app gets the length. When the app asks for the track's bytes only, as through `/Audio/{id}/universal` or a Subsonic app's stream, which carry no length, the track starts at once and the analysis goes on while it plays. Polyfin keeps the length found on the track: lists, details and music apps show it from then on. An analysis that takes longer than the play waits goes on while the track plays, and its length shows from the next play. Until that first play, the track shows no length.
 - **Playing ahead:** with **Prepare playback in advance** on, the next track is analyzed while the one before it plays, so that it starts at once, its length known.
 - A live stream, such as a radio station, has no length, and shows none.
-- A length the addon gives is never replaced.
+- A catalog refresh without a length keeps the measured length, even when playback and the refresh overlap. A length supplied by the addon takes precedence.
 
 **How it plays:**
 

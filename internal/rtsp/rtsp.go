@@ -139,10 +139,9 @@ type Stream struct {
 	// first is closed once a datagram came from the server.
 	first     chan struct{}
 	firstOnce sync.Once
-	// answers are the answers the pump read on the RTSP connection of a
-	// stream over TCP; pumped is closed once the pump stopped.
-	answers chan answer
-	pumped  chan struct{}
+	// pumped is closed when the TCP pump sees the answer to TEARDOWN
+	// or the connection ends.
+	pumped chan struct{}
 
 	// life ends with the stream, and the requests it bounds.
 	life       context.Context
@@ -220,7 +219,7 @@ func open(ctx context.Context, target *url.URL, address string, transport Transp
 		return nil, err
 	}
 	s := &Stream{transport: transport, ctl: ctl, dial: dial, data: make(chan []byte, 1024), first: make(chan struct{}),
-		answers: make(chan answer, 8), pumped: make(chan struct{}), done: make(chan struct{}), closed: make(chan struct{})}
+		pumped: make(chan struct{}), done: make(chan struct{}), closed: make(chan struct{})}
 	s.life, s.cancelLife = context.WithCancel(context.Background())
 	ok := false
 	defer func() {
@@ -466,9 +465,13 @@ func (s *Stream) pump() {
 			s.end(ErrSessionLost)
 			return
 		}
-		select {
-		case s.answers <- a:
-		default:
+		// Discard keep-alive replies as they come. Queuing them could
+		// leave no room for the one answer Close waits for.
+		if last := s.ctl.teardown.Load(); last != 0 {
+			if n, _ := strconv.ParseInt(strings.TrimSpace(a.header.Get("CSeq")), 10, 64); n == last {
+				close(s.pumped)
+				return
+			}
 		}
 	}
 }
@@ -519,6 +522,9 @@ func (s *Stream) keepAlive() {
 func (s *Stream) request(ctx context.Context, method string) (answer, error) {
 	s.ctlMu.Lock()
 	defer s.ctlMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return answer{}, err
+	}
 	a, err := s.ctl.exchange(ctx, answerWait, method, s.play, header{"Session", s.session})
 	if err == nil || ctx.Err() != nil {
 		return a, err
@@ -533,7 +539,7 @@ func (s *Stream) request(ctx context.Context, method string) (answer, error) {
 }
 
 // teardown ends the session, within closeWait. Over TCP while the pump
-// reads the connection, the pump hands it the answer.
+// reads the connection, the pump stops on the answer.
 func (s *Stream) teardown(pumped bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), closeWait)
 	defer cancel()
@@ -541,21 +547,15 @@ func (s *Stream) teardown(pumped bool) {
 		_, _ = s.request(ctx, "TEARDOWN")
 		return
 	}
-	cseq, err := s.ctl.write("TEARDOWN", s.play, header{"Session", s.session})
-	if err != nil {
+	// Bound a keep-alive still writing as well as TEARDOWN itself.
+	deadline, _ := ctx.Deadline()
+	_ = s.ctl.conn.SetWriteDeadline(deadline)
+	if _, err := s.ctl.write("TEARDOWN", s.play, header{"Session", s.session}); err != nil {
 		return
 	}
-	for {
-		select {
-		case a := <-s.answers:
-			if n, _ := strconv.Atoi(strings.TrimSpace(a.header.Get("CSeq"))); n >= cseq {
-				return
-			}
-		case <-s.pumped:
-			return
-		case <-ctx.Done():
-			return
-		}
+	select {
+	case <-s.pumped:
+	case <-ctx.Done():
 	}
 }
 

@@ -700,8 +700,14 @@ func inLockOrder(records []record) []*record {
 
 // keptData is the record an upsert stores: the new one, with the stored
 // folder, rating, genres and date added when the new one has none.
+// Keep a track's or audiobook's length here too. A play can save it
+// after completeMusic read the track and before this update locks it.
 const keptData = `coalesce((SELECT jsonb_object_agg(key, value) FROM jsonb_each(items.data)
-	WHERE key IN ('parent', 'rating', 'ratedAt', 'ratedFor', 'genres', 'added')), '{}'::jsonb) || excluded.data`
+	WHERE key IN ('parent', 'rating', 'ratedAt', 'ratedFor', 'genres', 'added')), '{}'::jsonb) ||
+	CASE WHEN items.kind IN ('track', 'audiobook') AND items.data->'addon' = excluded.data->'addon'
+		AND items.data->'music' ? 'duration' AND NOT (excluded.data->'music' ? 'duration')
+	THEN jsonb_set(excluded.data, '{music,duration}', items.data #> '{music,duration}')
+	ELSE excluded.data END`
 
 // isPreloaded reports whether withPreloaded read the row of id ahead in
 // ctx.
