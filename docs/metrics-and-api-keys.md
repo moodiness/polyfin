@@ -26,6 +26,7 @@ The metrics name no user, title, address, device or token. Their labels take a f
 | `polyfin_encoding_failures_total` | counter | `method`: as above, or `copy` for a repackaging | Repackagings and conversions FFmpeg failed. |
 | `polyfin_segments_total` | counter | `method`: as above | HLS segments made of files. |
 | `polyfin_addon_request_duration_seconds` | histogram | `addon`; `resource`: `manifest`, `catalog`, `meta`, `stream`, `subtitles`, `other`; `outcome`: `success`, `failure` | Requests to addons and how long their answers took. An answer, even "not found", is a success, as on **System › Health**. |
+| `polyfin_catalog_availability_duration_seconds` | histogram | `view` (`search`, `library` or `season`) and `stage` (`titles`, `first_available` or `complete`) | Time from starting a nonempty [catalog availability](tracking-imports.md#catalog-availability) page to each [stage](#catalog-availability-timing) reached. |
 | `polyfin_imports_total` | counter | `service`: the app (`stremio`, `nuvio`), the tracking service (`trakt`, `simkl`, …) or `letterboxd`; `outcome` | Imports of app connections, of watch histories and of Letterboxd exports. One that could not read the account whole counts as a failure. |
 | `polyfin_tracking_sent_total` | counter | `service`; `outcome` | What was sent to tracking services, such as a title watched, each try counted. |
 | `polyfin_notifications_total` | counter | `target`: `webhook`, `discord`, `ntfy`, `email`, `telegram`, `gotify`, `pushover`; `outcome` | Notifications sent, each try counted. |
@@ -58,6 +59,16 @@ scrape_configs:
 `/healthz` and `/readyz` tell whether Polyfin answers and reaches PostgreSQL (see [Health check](installation.md#health-check)).
 
 API details: [Metrics settings](jellyfin-api.md#metrics-settings-in-the-admin-api).
+
+### Catalog availability timing
+
+Each stage measures elapsed time on the server from the same starting point. Read the stages separately.
+
+- `titles` measures when the list is ready, before Polyfin checks versions.
+- `first_available` measures when the first matching title or copy is ready. A page with no match contributes no sample here.
+- `complete` measures when Polyfin finishes the page, including any titles left unverified. A canceled check contributes no completion sample.
+
+For example, if titles appear quickly but the first match takes several seconds, compare `polyfin_addon_request_duration_seconds` by addon and resource over the same period. Look at `catalog` for searches, `meta` for series descriptions and `stream` for version lists. Those requests can overlap and include other activity on the server. A cached answer may need no request at all.
 
 ## API keys and integrations
 

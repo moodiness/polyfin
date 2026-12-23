@@ -8,6 +8,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/metrics"
 	"github.com/moodiness/polyfin/internal/watchlist"
 )
 
@@ -101,11 +102,14 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 	if q.Page < 0 || q.Page > 1000000 || user.Refused(h.now()) {
 		return out, library.ErrNotFound
 	}
+	started := time.Now()
 	ctx = library.PerRequest(ctx)
+	view := "library"
 	var items []library.Item
 	var conflicts map[accounts.ID]bool
 	switch {
 	case q.Series != (accounts.ID{}):
+		view = "season"
 		var err error
 		items, err = h.Library.CatalogEpisodes(ctx, user, q.Series, func(episodes []library.EpisodeOutline) []int {
 			conflicts = conflictingEpisodes(episodes)
@@ -115,6 +119,9 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 			return out, err
 		}
 	case q.Search != "" || q.Library != (accounts.ID{}):
+		if q.Search != "" {
+			view = "search"
+		}
 		start := q.Page * catalogPageSize
 		page, err := h.Library.AvailabilityTitles(ctx, user, q.Search, q.Library, start, catalogPageSize)
 		if err != nil {
@@ -135,11 +142,6 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 	if len(items) == 0 {
 		return out, nil
 	}
-	var played map[accounts.ID]bool
-	if h.History != nil {
-		played = h.History.PlayedVersions(user.ID)
-	}
-	match := versionMatch{history: h.sourceHistory(user.ID, h.userRules(user))}
 	work, cancel := context.WithTimeout(library.Background(ctx), 12*time.Second)
 	defer cancel()
 	// Copies and their positions are fixed for the whole page, including
@@ -157,48 +159,75 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 		page.Items = groupCatalog(groups, slices.Clone(titles))
 		return q.Progress(page)
 	}
-	if q.Progress != nil {
-		for i, item := range items {
-			titles[i] = catalogIdentity(item)
+	// One job per title, in exactly one place at a time. Even if the
+	// reader disconnects, every worker can return its job to either
+	// channel without waiting for another worker or the reader.
+	jobs := make(chan *catalogJob, len(items))
+	results := make(chan *catalogJob, len(items))
+	defer close(jobs)
+	for i, item := range items {
+		job := &catalogJob{index: i, title: catalogIdentity(item), pending: items[i : i+1], complete: true}
+		if q.Progress != nil {
+			titles[i] = job.title
 			titles[i].State = "checking"
 		}
-		if err := progress(); err != nil {
-			return out, err
+		switch {
+		case conflicts[item.ID]:
+			job.title.Numbering = true
+		case item.Kind == library.KindMovie && item.PremiereDate != nil && item.PremiereDate.After(h.now()),
+			item.Kind == library.KindEpisode && !item.Available:
+			job.title.State = "upcoming"
+		default:
+			jobs <- job
+			continue
 		}
+		// These answers need no source or turn, even on a busy page.
+		job.title.CheckedAt = new(h.now().UTC())
+		results <- job
 	}
-	// Only the request goroutine writes the page. A disconnected reader
-	// cancels the checks and no worker can block on sending its result.
-	type result struct {
-		index int
-		title CatalogTitle
+	metrics.CatalogAvailability(view, "titles", time.Since(started))
+	if err := progress(); err != nil {
+		return out, err
 	}
-	jobs := make(chan int, len(items))
-	results := make(chan result, len(items))
-	for i := range items {
-		jobs <- i
+	var played map[accounts.ID]bool
+	if h.History != nil {
+		played = h.History.PlayedVersions(user.ID)
 	}
-	close(jobs)
-	check := func(item library.Item) CatalogTitle {
+	match := versionMatch{history: h.sourceHistory(user.ID, h.userRules(user))}
+	check := func(job *catalogJob) bool {
+		if work.Err() != nil {
+			return false
+		}
 		if q.TakeCheck != nil {
 			release, err := q.TakeCheck(work)
 			if err != nil {
-				return catalogIdentity(item)
+				return false
 			}
 			defer release()
 		}
-		return h.catalogTitle(work, user, item, match, played, conflicts[item.ID])
+		return h.checkCatalogItem(work, user, job, match, played)
 	}
-	for range min(CatalogCheckLimit, len(items)) {
+	for range min(CatalogCheckLimit, len(jobs)) {
 		go func() {
-			for i := range jobs {
-				results <- result{i, check(items[i])}
+			for job := range jobs {
+				if check(job) {
+					// Try another episode after the titles still in line.
+					jobs <- job
+				} else {
+					results <- job
+				}
 			}
 		}()
 	}
 	var sendErr error
+	available := false
 	for remaining := len(items); remaining > 0; remaining-- {
 		r := <-results
 		titles[r.index] = r.title
+		if !available && r.title.State == accounts.RequestAvailable {
+			available = true
+			metrics.CatalogAvailability(view, "first_available", time.Since(started))
+		}
 		if sendErr == nil && remaining > 1 && ctx.Err() == nil {
 			if sendErr = progress(); sendErr != nil {
 				cancel()
@@ -212,6 +241,7 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 		return out, ctx.Err()
 	}
 	out.Items = groupCatalog(groups, titles)
+	metrics.CatalogAvailability(view, "complete", time.Since(started))
 	return out, nil
 }
 
@@ -283,75 +313,78 @@ func catalogIdentity(item library.Item) CatalogTitle {
 	return title
 }
 
-func (h *Handler) catalogTitle(ctx context.Context, user accounts.User, item library.Item, match versionMatch, played map[accounts.ID]bool, conflict bool) (title CatalogTitle) {
-	title = catalogIdentity(item)
+// A series yields its turn after each episode. Keep the sample and
+// numbering evidence private to the job until it has a final answer.
+type catalogJob struct {
+	index    int
+	title    CatalogTitle
+	pending  []library.Item
+	complete bool
+}
+
+func (job *catalogJob) sample(episodes []library.EpisodeOutline) []int {
+	var indexes []int
+	conflicts := conflictingEpisodes(episodes)
+	job.complete = len(episodes) > 0
+	for i, e := range episodes {
+		if !e.Available || e.Place.Season == 0 {
+			continue
+		}
+		if conflicts[e.ID] {
+			job.title.Numbering = true
+			job.complete = false
+			continue
+		}
+		if len(indexes) == seriesSample {
+			job.complete = false
+			break
+		}
+		indexes = append(indexes, i)
+	}
+	return indexes
+}
+
+// checkCatalogItem checks one movie or episode. It returns true if the
+// series needs another turn. Never report a partially checked series as
+// missing or sample a later episode once an earlier one matches.
+func (h *Handler) checkCatalogItem(ctx context.Context, user accounts.User, job *catalogJob, match versionMatch, played map[accounts.ID]bool) bool {
 	if ctx.Err() != nil {
-		return title
+		return false
 	}
-	defer func() { title.CheckedAt = new(h.now().UTC()) }()
-	if conflict {
-		title.Numbering = true
-		return title
-	}
-	if item.Kind == library.KindMovie && item.PremiereDate != nil && item.PremiereDate.After(h.now()) ||
-		item.Kind == library.KindEpisode && !item.Available {
-		title.State = "upcoming"
-		return title
-	}
-	// A positive result needs just one episode. If a series has more
-	// candidates than we checked, don't call the entire series unavailable.
-	complete := true
-	candidates := []library.Item{item}
-	if item.Kind == library.KindSeries {
+	defer func() { job.title.CheckedAt = new(h.now().UTC()) }()
+	if item := job.pending[0]; item.Kind == library.KindSeries {
 		var err error
-		candidates, err = h.Library.CatalogEpisodes(ctx, user, item.ID, func(episodes []library.EpisodeOutline) []int {
-			var indexes []int
-			conflicts := conflictingEpisodes(episodes)
-			complete = len(episodes) > 0
-			for i, e := range episodes {
-				if !e.Available || e.Place.Season == 0 {
-					continue
-				}
-				if conflicts[e.ID] {
-					title.Numbering = true
-					complete = false
-					continue
-				}
-				if len(indexes) == seriesSample {
-					complete = false
-					break
-				}
-				indexes = append(indexes, i)
+		job.pending, err = h.Library.CatalogEpisodes(ctx, user, item.ID, job.sample)
+		if err != nil || len(job.pending) == 0 {
+			if err == nil && job.complete {
+				job.title.State = "upcoming"
 			}
-			return indexes
-		})
-		if err != nil || len(candidates) == 0 {
-			if err == nil && complete {
-				title.State = "upcoming"
-			}
-			return title
+			return false
 		}
 	}
-	for _, e := range candidates {
-		if ctx.Err() != nil {
-			return title
-		}
-		found, err := h.findVersions(ctx, user, e.ID, &match, &catalogCheck{title: &title, played: played})
-		if err == nil && found == watchlist.Available {
-			title.State = accounts.RequestAvailable
-			if item.Kind == library.KindSeries {
-				title.Season, title.Episode = catalogNumbers(e)
-			}
-			return title
-		}
-		if err != nil || found != watchlist.Missing {
-			complete = false
-		}
+	if ctx.Err() != nil {
+		return false
 	}
-	if complete {
-		title.State = accounts.RequestMissing
+	e := job.pending[0]
+	job.pending = job.pending[1:]
+	found, err := h.findVersions(ctx, user, e.ID, &match, &catalogCheck{title: &job.title, played: played})
+	if err == nil && found == watchlist.Available {
+		job.title.State = accounts.RequestAvailable
+		if e.Kind == library.KindEpisode {
+			job.title.Season, job.title.Episode = catalogNumbers(e)
+		}
+		return false
 	}
-	return title
+	if err != nil || found != watchlist.Missing {
+		job.complete = false
+	}
+	if len(job.pending) > 0 {
+		return ctx.Err() == nil
+	}
+	if job.complete {
+		job.title.State = accounts.RequestMissing
+	}
+	return false
 }
 
 // Keep each playable ID, including its own season grid. Never pool

@@ -45,6 +45,11 @@ var (
 		Help:    "HTTP requests, by API (jellyfin, admin, web, other) and status class, and how long their answers took.",
 		Buckets: []float64{0.005, 0.025, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60},
 	}, []string{"api", "status"})
+	catalogAvailability = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "polyfin_catalog_availability_duration_seconds",
+		Help:    "Time from starting a catalog availability page to each stage reached, by view and stage.",
+		Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 12, 15, 30},
+	}, []string{"view", "stage"})
 	segments = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "polyfin_segments_total",
 		Help: "HLS segments made of files, by method: nvidia, vaapi, videotoolbox, qsv, amf or processor when the video is converted, copy when it is copied.",
@@ -90,7 +95,7 @@ const (
 func init() {
 	registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		httpRequests, segments, encodingFailures, imports, trackingSent, notifications, scansRunning, scanDurations, addonRequests,
-		bytesSent)
+		bytesSent, catalogAvailability)
 	// Every delivery is listed from the start, at 0.
 	for _, delivery := range []string{DeliveryDirectPlay, DeliveryRemux, DeliveryConversion} {
 		bytesSent.WithLabelValues(delivery)
@@ -115,6 +120,12 @@ func outcome(ok bool) string {
 // took to answer.
 func HTTPRequest(api string, status int, took time.Duration) {
 	httpRequests.WithLabelValues(api, strconv.Itoa(status/100)+"xx").Observe(took.Seconds())
+}
+
+// CatalogAvailability counts a page of a view (search, library or season)
+// once per stage reached (titles, first_available or complete).
+func CatalogAvailability(view, stage string, took time.Duration) {
+	catalogAvailability.WithLabelValues(view, stage).Observe(took.Seconds())
 }
 
 // SegmentMade counts a segment made by method (see the hls package).

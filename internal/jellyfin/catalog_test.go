@@ -1,11 +1,14 @@
 package jellyfin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +17,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/metrics"
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/plays"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -154,6 +158,27 @@ func TestCatalogAvailabilityForEachViewer(t *testing.T) {
 	if len(adult) != 4 || len(adult["Open Door"].Versions) != 2 || adult["Tall Tale"].State != "available" {
 		t.Fatalf("member results: %+v", adult)
 	}
+	// Even when other requests hold every turn, a known release date
+	// can be sent immediately. Disconnect before any turn is granted.
+	blocked := movies
+	blocked.TakeCheck = func(ctx context.Context) (func(), error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	frames := 0
+	blocked.Progress = func(page CatalogPage) error {
+		frames++
+		if frames == 1 {
+			return nil
+		}
+		if item := page.Items[3]; item.Name != "Far Off" || item.State != "upcoming" || item.CheckedAt == nil {
+			t.Errorf("first result: %+v", page.Items)
+		}
+		return context.Canceled
+	}
+	if _, err := s.handler.CatalogAvailability(ctx, member, blocked); !errors.Is(err, context.Canceled) || frames != 2 {
+		t.Fatalf("reader disconnected after %d frames: %v", frames, err)
+	}
 	id := parse(adult["Open Door"].ID)
 	versions, err := s.library.Versions(ctx, member, id)
 	if err != nil || len(versions) != 2 {
@@ -225,5 +250,101 @@ func TestCatalogPageFollowsDisplayedOrderAndKeepsCopies(t *testing.T) {
 	titles := groupCatalog(groups, []CatalogTitle{{ID: a.ID.String(), State: "missing"}, {ID: b.ID.String(), State: "available"}})
 	if len(titles) != 1 || len(titles[0].Alternatives) != 1 || titles[0].Alternatives[0].ID != b.ID.String() || titles[0].State != "missing" {
 		t.Fatalf("lost an alternative: %+v", titles)
+	}
+}
+
+func sampleCatalog(t *testing.T, count int) (testServer, *waitingAddon, accounts.User, CatalogQuery) {
+	t.Helper()
+	s := newTestServer(t, 10)
+	a := newWaitingAddon(t)
+	if _, err := s.addons.Install(t.Context(), addons.Shared(), a.url, false); err != nil {
+		t.Fatal(err)
+	}
+	var shows []stremio.Meta
+	details := map[string]stremio.Meta{}
+	for i := range count {
+		id := fmt.Sprintf("tt8%03d", i)
+		show := stremio.Meta{ID: id, Type: "series", Name: fmt.Sprintf("Series %d", i)}
+		shows = append(shows, show)
+		for n := 1; n <= seriesSample+1; n++ {
+			show.Videos = append(show.Videos, stremio.Video{ID: fmt.Sprintf("%s:1:%d", id, n),
+				Season: 1, Episode: stremio.Number(n), Released: "2010-01-01T00:00:00.000Z"})
+		}
+		details[id] = show
+	}
+	s.withLibrary(t, addons.Shared(), libraryAddon(t, "Shows", "series", shows, details), "series")
+	user := s.user("member", nil)
+	ctx := t.Context()
+	libs, err := s.library.MovieCatalogs(ctx, user)
+	if err != nil || len(libs) != 1 {
+		t.Fatalf("libraries: %v, %v", libs, err)
+	}
+	return s, a, user, CatalogQuery{Library: libs[0].ID}
+}
+
+// A page has eight titles, enough for one request each under the usual
+// stream limit. Three series without matches used to spend all eight
+// requests on their own before the rest of the page got a turn.
+func TestCatalogSharesStreamRequestsAcrossSeries(t *testing.T) {
+	t.Parallel()
+	s, a, user, q := sampleCatalog(t, catalogPageSize)
+	page, err := s.handler.CatalogAvailability(t.Context(), user, q)
+	if err != nil || len(page.Items) != catalogPageSize {
+		t.Fatalf("page: %v, %v", page, err)
+	}
+	first, total := 0, 0
+	for i, title := range page.Items {
+		id := fmt.Sprintf("tt8%03d", i)
+		first += a.requests(id + ":1:1")
+		for n := 1; n <= seriesSample+1; n++ {
+			total += a.requests(fmt.Sprintf("%s:1:%d", id, n))
+		}
+		if title.Name != fmt.Sprintf("Series %d", i) || title.State != accounts.RequestUnknown || a.requests(id+":1:4") != 0 {
+			t.Fatalf("incomplete sample at %d: %+v", i, title)
+		}
+	}
+	// The other workers can still be fetching their series descriptions
+	// when a worker starts the second episode of an earlier series.
+	if total != 8 || first < catalogPageSize-(CatalogCheckLimit-1) {
+		t.Fatalf("checked %d distinct series in %d stream requests", first, total)
+	}
+}
+
+//nolint:paralleltest // reads process-wide histogram counts before and after each request
+func TestCatalogReturnsTheFirstMatchingEpisodeAndCountsEachStageOnce(t *testing.T) {
+	s, a, user, q := sampleCatalog(t, 2)
+	stream := stremio.Stream{Name: "1080p", URL: "http://127.0.0.1:9/file"}
+	a.setStreams("tt8000:1:2", stream)
+	a.setStreams("tt8001:1:1", stream)
+	var turns, released atomic.Int32
+	q.TakeCheck = func(context.Context) (func(), error) {
+		turns.Add(1)
+		return func() { released.Add(1) }, nil
+	}
+	counts := func() [3]float64 {
+		var n [3]float64
+		for i, stage := range []string{"titles", "first_available", "complete"} {
+			n[i] = metrics.Value("polyfin_catalog_availability_duration_seconds", map[string]string{"view": "library", "stage": stage})
+		}
+		return n
+	}
+	before := counts()
+	page, err := s.handler.CatalogAvailability(t.Context(), user, q)
+	if err != nil || len(page.Items) != 2 || page.Items[0].Episode != 2 || page.Items[1].Episode != 1 {
+		t.Fatalf("episodes: %+v, %v", page, err)
+	}
+	if turns.Load() != 3 || released.Load() != 3 || a.requests("tt8000:1:3")+a.requests("tt8001:1:2") != 0 {
+		t.Fatalf("turns taken %d, released %d", turns.Load(), released.Load())
+	}
+	if got := counts(); got != [3]float64{before[0] + 1, before[1] + 1, before[2] + 1} {
+		t.Fatalf("stage counts before %v, after %v", before, got)
+	}
+	// A reader that leaves after the first frame has seen only titles.
+	q.Progress = func(CatalogPage) error { return context.Canceled }
+	if _, err := s.handler.CatalogAvailability(t.Context(), user, q); !errors.Is(err, context.Canceled) || turns.Load() != 3 {
+		t.Fatalf("after disconnect: %v, %d turns", err, turns.Load())
+	}
+	if got := counts(); got != [3]float64{before[0] + 2, before[1] + 1, before[2] + 1} {
+		t.Fatalf("stage counts after disconnect: %v", got)
 	}
 }
