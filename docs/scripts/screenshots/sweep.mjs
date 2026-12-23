@@ -82,6 +82,10 @@ const steps = [
       await page.reload()
       await waitFor(exact, true)
       await waitFor(groups, true)
+      // The track choices above the switches can finish loading after them
+      // and move the click target. Let the reloaded page settle as on entry.
+      await page.waitForNetworkIdle({ timeout: 10000 })
+      await rest(page)
       await forget(groups)
       await waitFor(exact, true)
       await forget(exact)
