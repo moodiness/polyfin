@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -35,6 +36,9 @@ type control struct {
 
 	mu   sync.Mutex
 	cseq int
+	// teardown is the last request's CSeq, zero until TEARDOWN. The
+	// reader can see its answer even before the write returns.
+	teardown atomic.Int64
 }
 
 func newControl(conn net.Conn, userAgent string) *control {
@@ -48,7 +52,15 @@ type header [2]string
 func (c *control) write(method, uri string, headers ...header) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// A keep-alive may have passed its timer just before Close. Check
+	// here, where the order of the requests on the wire is decided.
+	if c.teardown.Load() != 0 {
+		return 0, ErrClosed
+	}
 	c.cseq++
+	if method == "TEARDOWN" {
+		c.teardown.Store(int64(c.cseq))
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s RTSP/1.0\r\nCSeq: %d\r\n", method, uri, c.cseq)
 	if c.userAgent != "" {
@@ -130,9 +142,18 @@ func (c *control) exchange(ctx context.Context, wait time.Duration, method, uri 
 		deadline = d
 	}
 	_ = c.conn.SetDeadline(deadline)
-	defer c.conn.SetDeadline(time.Time{})
-	stop := context.AfterFunc(ctx, func() { _ = c.conn.SetDeadline(time.Unix(1, 0)) })
-	defer stop()
+	interrupted := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		_ = c.conn.SetDeadline(time.Unix(1, 0))
+		close(interrupted)
+	})
+	defer func() {
+		// A canceled OPTIONS must not expire the next request, TEARDOWN.
+		if !stop() {
+			<-interrupted
+		}
+		_ = c.conn.SetDeadline(time.Time{})
+	}()
 	cseq, err := c.write(method, uri, headers...)
 	if err != nil {
 		return answer{}, c.failed(ctx, err)

@@ -142,7 +142,7 @@ How a channel plays:
 1. Polyfin asks the box for the channel at the line's address, as written, then for its stream.
 2. The box sends the stream over UDP. When nothing comes within 3 seconds, and the box offers it, the stream comes over the box's RTSP connection instead.
 3. One session of the box, and one of its tuners, serves each channel, whoever watches it (see [How a channel plays](live-tv.md#how-a-channel-plays)). FFmpeg reads the stream from Polyfin, never from the box.
-4. Polyfin keeps the session alive while the channel plays, and ends it 20 seconds after the last viewer left.
+4. Polyfin keeps the session alive while the channel plays. It sends the final request to the box 20 seconds after the last viewer leaves. Over TCP, sending that request and waiting for the reply take at most 2 seconds in total.
 
 Tuners:
 
