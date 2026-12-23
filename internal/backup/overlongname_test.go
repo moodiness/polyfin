@@ -40,8 +40,16 @@ func TestABackupHoldingAnOverlongTitleNameRestores(t *testing.T) {
 		sum := sha256.Sum256([]byte(strconv.Itoa(i)))
 		name.WriteString(hex.EncodeToString(sum[:]))
 	}
-	write(migrationsBlock(t, pool) + "COPY public.items (id, key, kind, data) FROM stdin;\n" +
-		"6f1c2a4e-3b5d-4e7f-8a9b-0c1d2e3f4a5b\tmovie|tt0000001\tmovie\t{\"meta\": {\"id\": \"tt0000001\", \"name\": \"" + name.String() + "\"}}\n\\.\n")
+	// Write the full set of COPY blocks, including the empty tables.
+	if _, err := pool.Exec(ctx, `INSERT INTO items (id, key, kind, data)
+		VALUES ('6f1c2a4e-3b5d-4e7f-8a9b-0c1d2e3f4a5b','movie|tt0000001','movie',
+			jsonb_build_object('meta', jsonb_build_object('id','tt0000001','name',$1::text)))`, name.String()); err != nil {
+		t.Fatal(err)
+	}
+	write(dataScript(t, pool))
+	if _, err := pool.Exec(ctx, "DELETE FROM items WHERE key = 'movie|tt0000001'"); err != nil {
+		t.Fatal(err)
+	}
 	if err := service.Restore(ctx, Plan{File: filepath.Base(file), path: file, By: "root"}); err != nil {
 		t.Fatalf("the restore ends with %v\n%s", err, logs)
 	}

@@ -102,10 +102,23 @@ const backups: typeof en = {
       none: 'Nenhum backup aqui.',
       beforeRestore: 'antes de uma restauração',
       encrypted: 'criptografado',
-      choose: 'Restaurar este backup',
+      choose: 'Revisar backup',
+      previous: 'Backups anteriores a uma restauração',
+      test: 'Testar restauração',
+      testHelp:
+        'Teste este backup em um banco de dados temporário. O servidor continua online. Reserve espaço em disco para um segundo banco de dados.',
+      testing: 'Restaurando em um banco de dados temporário… Cancele para interromper o teste.',
+      testPassed: 'Teste concluído com sucesso. O banco de dados em uso continua intacto.',
+      counts: {
+        users: 'Usuários',
+        administrators: 'Admins ativos',
+        libraries: 'Bibliotecas',
+        items: 'Itens',
+      },
+      noAdmin:
+        'Nenhum administrador ativo encontrado. Você pode perder o acesso ao aplicativo de administração após a restauração.',
       download: 'Baixar',
       downloadDecrypted: 'Baixar descriptografado',
-      downloadTitle: (file: string) => `Baixar ${file} descriptografado`,
       downloadBody:
         'Digite a frase secreta com que este backup foi criptografado. O dump é salvo sem criptografia neste computador: guarde-o com o mesmo cuidado que o servidor.',
       passphrase: 'Frase secreta dos backups',
@@ -113,13 +126,11 @@ const backups: typeof en = {
       upload: 'Enviar um arquivo de backup',
       uploadHelp:
         'Um arquivo .dump do banco de dados do Polyfin, feito pelo Polyfin ou com pg_dump --format=custom, ou um arquivo .dump.enc criptografado pelo Polyfin.',
-      unlockTitle: (file: string) => `Abrir ${file}`,
       unlockBody:
         'Este backup está criptografado. Digite a frase secreta com que ele foi feito: o Polyfin o descriptografa, verifica cada parte dele e depois mostra o que a restauração faz.',
       unlock: 'Abrir',
       unlocking: 'Descriptografando e verificando…',
       checking: 'Verificando o backup…',
-      confirmTitle: (file: string) => `Restaurar ${file}?`,
       made: (date: string) => `Feito em ${date}.`,
       from: (name: string) => `De ${name}.`,
       uploaded: 'Enviado deste computador.',

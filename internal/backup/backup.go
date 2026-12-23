@@ -107,7 +107,10 @@ type Config struct {
 	// SetupFolder is the folder a backup sent from the setup page is
 	// written to, backups being off then (see PrepareSetupUpload).
 	SetupFolder string
-	Logger      *slog.Logger
+	// CheckDir is where a test restore can make a temporary cluster. It
+	// defaults to the backup's folder when empty.
+	CheckDir string
+	Logger   *slog.Logger
 }
 
 // Service makes the backups.
@@ -124,13 +127,15 @@ type Service struct {
 	// idle is how long a destination may move no byte (see
 	// DefaultIdleTimeout).
 	idle time.Duration
-	// mu guards the backup prepared to be restored, and whether a restore
-	// was started. A plan not started is dropped after planLifetime.
-	mu           sync.Mutex
-	plan         *Plan
-	restoring    bool
-	requests     chan Plan
-	planLifetime time.Duration
+	// mu guards the plan. A test and a real restore each need exclusive
+	// use of its file. Only a test can be cancelled by Discard.
+	mu            sync.Mutex
+	plan          *Plan
+	restoring     bool
+	check         *runningCheck
+	checksStopped bool
+	requests      chan Plan
+	planLifetime  time.Duration
 }
 
 // New returns the backup service of cfg.

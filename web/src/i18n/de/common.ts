@@ -472,6 +472,14 @@ const common: typeof en = {
       'Dieses Backup wurde von einer neueren Polyfin-Version erstellt: Aktualisiere zuerst Polyfin.',
     changed_backup:
       'Dieses Backup wurde von einer Polyfin-Version erstellt, deren Datenbankmigrationen sich von denen dieser Version unterscheiden.',
+    restore_check_busy:
+      'Ein anderer Wiederherstellungstest läuft. Warten Sie, bis er abgeschlossen ist.',
+    restore_check_unavailable:
+      'Für den Test sind die Serverprogramme von PostgreSQL 18 erforderlich. Sie können dieses Backup weiterhin wiederherstellen.',
+    restore_check_database:
+      'Polyfin konnte die temporäre Datenbank nicht verwenden. Prüfen Sie Speicherplatz, Ordnerrechte und PostgreSQL 18 und wählen Sie das Backup erneut aus.',
+    restore_check_failed:
+      'Der Test ist beim Laden oder Aktualisieren der Datenbank fehlgeschlagen. Die aktive Datenbank bleibt unverändert. Wählen Sie ein anderes Backup.',
     restore_expired: 'Das gewählte Backup ist nicht mehr bereit: Wähle es erneut.',
     unreadable_secrets:
       'Dieses Backup enthält Schlüssel, die POLYFIN_SECRET_KEY nicht entschlüsseln kann: Bestätige mit „Trotzdem wiederherstellen“.',

@@ -103,10 +103,23 @@ const backups: typeof en = {
       none: 'No hay ninguna copia de seguridad aquí.',
       beforeRestore: 'antes de una restauración',
       encrypted: 'cifrada',
-      choose: 'Restaurar esta copia de seguridad',
+      choose: 'Revisar copia',
+      previous: 'Copias previas a una restauración',
+      test: 'Probar restauración',
+      testHelp:
+        'Pruebe esta copia en una base de datos temporal. El servidor seguirá en línea. Reserve espacio en disco para una segunda base de datos.',
+      testing: 'Restaurando en una base de datos temporal… Cancele para detener la prueba.',
+      testPassed: 'Prueba superada. La base de datos en uso sigue intacta.',
+      counts: {
+        users: 'Usuarios',
+        administrators: 'Admins. activos',
+        libraries: 'Bibliotecas',
+        items: 'Elementos',
+      },
+      noAdmin:
+        'No hay administradores activos. Podría perder el acceso a la aplicación de administración después de restaurar.',
       download: 'Descargar',
       downloadDecrypted: 'Descargar descifrada',
-      downloadTitle: (file: string) => `Descargar ${file} descifrada`,
       downloadBody:
         'Escriba la frase de contraseña con la que se cifró esta copia de seguridad. El volcado se guarda sin cifrar en este equipo: guárdelo con el mismo cuidado que el servidor.',
       passphrase: 'Frase de contraseña de las copias de seguridad',
@@ -114,13 +127,11 @@ const backups: typeof en = {
       upload: 'Enviar un archivo de copia de seguridad',
       uploadHelp:
         'Un archivo .dump de la base de datos de Polyfin, hecho por Polyfin o con pg_dump --format=custom, o un archivo .dump.enc cifrado por Polyfin.',
-      unlockTitle: (file: string) => `Abrir ${file}`,
       unlockBody:
         'Esta copia de seguridad está cifrada. Escriba la frase de contraseña con la que se hizo: Polyfin la descifra, comprueba cada parte y luego indica lo que hace su restauración.',
       unlock: 'Abrir',
       unlocking: 'Descifrando y comprobando…',
       checking: 'Comprobando la copia de seguridad…',
-      confirmTitle: (file: string) => `¿Restaurar ${file}?`,
       made: (date: string) => `Hecha el ${date}.`,
       from: (name: string) => `Desde ${name}.`,
       uploaded: 'Enviada desde este equipo.',

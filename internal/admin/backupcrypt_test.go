@@ -15,6 +15,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/backup"
+	"github.com/moodiness/polyfin/internal/testdb"
 	"github.com/moodiness/polyfin/internal/testdb/pgtools"
 )
 
@@ -256,5 +257,55 @@ func TestTheSetupPageRestoresABackup(t *testing.T) {
 	if status, body, _ := b.call(http.MethodPost, "/setup/restore", map[string]any{"setupCode": setupCode, "id": plan["id"]}); status != http.StatusConflict ||
 		body["error"] != "setup_complete" {
 		t.Errorf("started once an administrator exists: %d %v", status, body)
+	}
+}
+
+// A test restores the decrypted file once it has been unlocked. It
+// neither stops the server nor relaxes the confirmation of a real restore.
+func TestCheckRestoreOfAnEncryptedBackup(t *testing.T) {
+	t.Setenv("PATH", pgtools.ServerPath(t))
+	dump, restore := os.Getenv("POLYFIN_TEST_PG_DUMP"), os.Getenv("POLYFIN_TEST_PG_RESTORE")
+	if dump == "" || restore == "" {
+		t.Skip("no pg_dump or pg_restore configured")
+	}
+	dir := t.TempDir()
+	api, _, service := backupAPI(t, dir, func(c *backup.Config, d testDeps) {
+		c.PgDump, c.PgRestore, c.DatabaseURL = dump, restore, testdb.CopyURL(t, d.pool)
+		c.Settings = func() accounts.Settings { return accounts.Settings{BackupPassphrase: testPassphrase, BackupsKept: 7} }
+	})
+	admin := api.signedIn("administrator", true)
+	if err := service.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	made, err := service.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, plan, _ := admin.call(http.MethodPost, "/backup/restore/prepare", map[string]string{"file": made.File})
+	if status != http.StatusOK || plan["locked"] != true || plan["canCheck"] != false {
+		t.Fatalf("prepare: %d %v", status, plan)
+	}
+	body := map[string]any{"id": plan["id"]}
+	const path = "/backup/restore/check"
+	if status, b, _ := admin.call(http.MethodPost, path, body); status != http.StatusConflict || b["error"] != "passphrase_required" {
+		t.Fatalf("locked: %d %v", status, b)
+	}
+	if status, b, _ := admin.call(http.MethodPost, "/backup/restore/unlock", map[string]any{"id": plan["id"], "passphrase": testPassphrase}); status != http.StatusOK || b["canCheck"] != true {
+		t.Fatalf("unlock: %d %v", status, b)
+	}
+	if status, b, _ := admin.call(http.MethodPost, path, body); status != http.StatusOK || len(b) != 4 || b["administrators"] != 1.0 || b["users"] != 1.0 || b["items"] != 0.0 || b["libraries"] != 0.0 {
+		t.Fatalf("test restore: %d %v", status, b)
+	}
+	if status, b, _ := admin.call(http.MethodPost, "/backup/restore", map[string]any{"id": plan["id"], "serverName": "other"}); status != http.StatusBadRequest || b["error"] != "wrong_server_name" {
+		t.Errorf("server name: %d %v", status, b)
+	}
+	if status, _, _ := admin.call(http.MethodPost, "/backup/restore/discard", body); status != http.StatusNoContent {
+		t.Errorf("discard: %d", status)
+	}
+	if status, b, _ := admin.call(http.MethodPost, path, body); status != http.StatusConflict || b["error"] != "restore_expired" {
+		t.Errorf("expired plan: %d %v", status, b)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 || files[0].Name() != made.File || len(service.Requested()) != 0 {
+		t.Errorf("unexpected stop or leftover files: %v, %v", files, err)
 	}
 }

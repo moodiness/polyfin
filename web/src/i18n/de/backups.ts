@@ -104,10 +104,24 @@ const backups: typeof en = {
       none: 'Hier gibt es kein Backup.',
       beforeRestore: 'vor einer Wiederherstellung',
       encrypted: 'verschlüsselt',
-      choose: 'Dieses Backup wiederherstellen',
+      choose: 'Backup prüfen',
+      previous: 'Backups vor einer Wiederherstellung',
+      test: 'Wiederherstellung testen',
+      testHelp:
+        'Testen Sie dieses Backup in einer temporären Datenbank. Der Server bleibt online. Planen Sie genügend Speicherplatz für eine zweite Datenbank ein.',
+      testing:
+        'Wiederherstellung in einer temporären Datenbank läuft… Mit Abbrechen beenden Sie den Test.',
+      testPassed: 'Test erfolgreich. Die aktive Datenbank bleibt unverändert.',
+      counts: {
+        users: 'Benutzer',
+        administrators: 'Aktive Admins',
+        libraries: 'Bibliotheken',
+        items: 'Einträge',
+      },
+      noAdmin:
+        'Kein aktiver Administrator gefunden. Nach der Wiederherstellung verlieren Sie möglicherweise den Zugriff auf die Verwaltung.',
       download: 'Herunterladen',
       downloadDecrypted: 'Entschlüsselt herunterladen',
-      downloadTitle: (file: string) => `${file} entschlüsselt herunterladen`,
       downloadBody:
         'Gib die Passphrase ein, mit der dieses Backup verschlüsselt wurde. Der Dump wird unverschlüsselt auf diesem Computer gespeichert: Bewahre ihn so sicher auf wie den Server.',
       passphrase: 'Backup-Passphrase',
@@ -115,13 +129,11 @@ const backups: typeof en = {
       upload: 'Backup-Datei senden',
       uploadHelp:
         'Eine .dump-Datei der Polyfin-Datenbank, erstellt von Polyfin oder mit pg_dump --format=custom, oder eine von Polyfin verschlüsselte .dump.enc-Datei.',
-      unlockTitle: (file: string) => `${file} öffnen`,
       unlockBody:
         'Dieses Backup ist verschlüsselt. Gib die Passphrase ein, mit der es erstellt wurde: Polyfin entschlüsselt es, prüft jeden Teil davon und zeigt dann, was die Wiederherstellung bewirkt.',
       unlock: 'Öffnen',
       unlocking: 'Wird entschlüsselt und geprüft…',
       checking: 'Backup wird geprüft…',
-      confirmTitle: (file: string) => `${file} wiederherstellen?`,
       made: (date: string) => `Erstellt am ${date}.`,
       from: (name: string) => `Von ${name}.`,
       uploaded: 'Von diesem Computer gesendet.',

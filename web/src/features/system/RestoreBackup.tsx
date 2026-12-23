@@ -11,6 +11,7 @@ import {
   backupDecryptedUrl,
   backupDownloadUrl,
   checkBackupPassphrase,
+  checkRestore,
   discardRestore,
   fetchBackupFiles,
   prepareRestore,
@@ -173,15 +174,19 @@ function Choices({
       </InlineError>
     )
   }
+  const previous = files.data.folder.filter((file) => file.beforeRestore)
+  const regular = files.data.folder.filter((file) => !file.beforeRestore)
+  const local = {
+    disabled,
+    onChoose: (file: string) => onChoose(null, file),
+    onDecrypted,
+  }
   return (
     <div className="space-y-5">
-      <FileList
-        title={text.folder}
-        files={files.data.folder}
-        disabled={disabled}
-        onChoose={(file) => onChoose(null, file)}
-        onDecrypted={onDecrypted}
-      />
+      {previous.length > 0 && <FileList title={text.previous} files={previous} {...local} />}
+      {(regular.length > 0 || previous.length === 0) && (
+        <FileList title={text.folder} files={regular} {...local} />
+      )}
       {files.data.destinations.map(({ destination, files: there, error }) => (
         <FileList
           key={destination.id}
@@ -230,7 +235,7 @@ function FileList({
             key={file.name}
             className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-row bg-s1 py-3.5 pr-4 pl-5"
           >
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 flex-[1_1_14rem]">
               <code className="font-mono text-small break-all text-ink">{file.name}</code>
               <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-ink-2">
                 {dateTime(file.madeAt, language)} ·{' '}
@@ -272,6 +277,11 @@ function FileList({
   )
 }
 
+// A long file name can wrap in the body without hiding the dialog's close button.
+function BackupName({ file }: { file: string }) {
+  return <code className="block font-mono text-small break-all text-ink">{file}</code>
+}
+
 /**
  * Downloads the dump an encrypted backup of the folder holds: the passphrase is checked, then the
  * dump is saved with the ticket the server answers (see saveDownload).
@@ -297,7 +307,7 @@ function DownloadDecrypted({ file, onClose }: { file: string; onClose: () => voi
     <Modal
       open
       onClose={check.isPending ? undefined : onClose}
-      title={text.downloadTitle(file)}
+      title={text.downloadDecrypted}
       width={540}
       footer={
         <>
@@ -317,6 +327,7 @@ function DownloadDecrypted({ file, onClose }: { file: string; onClose: () => voi
       }
     >
       <form onSubmit={submit} className="space-y-4 p-5">
+        <BackupName file={file} />
         <p className="text-small text-ink-2">{text.downloadBody}</p>
         <Field label={text.passphrase} error={wrong ? errorMessage(t, check.error) : undefined}>
           <TextInput
@@ -365,7 +376,7 @@ function Unlock({
     <Modal
       open
       onClose={open.isPending ? undefined : onClose}
-      title={text.unlockTitle(plan.file)}
+      title={text.unlock}
       width={540}
       footer={
         <>
@@ -394,6 +405,7 @@ function Unlock({
         }}
         className="space-y-4 p-5"
       >
+        <BackupName file={plan.file} />
         <p className="text-small text-ink-2">{text.unlockBody}</p>
         <UnlockField
           passphrase={passphrase}
@@ -515,21 +527,30 @@ function Confirm({
   const text = t.backups.restore
   const [name, setName] = useState('')
   const anyway = unreadableKinds(t, plan).length > 0
+  const request = useRef<AbortController | null>(null)
+  useEffect(() => () => request.current?.abort(), [])
+  const check = useMutation({
+    mutationFn: () => {
+      request.current = new AbortController()
+      return checkRestore(plan.id, request.current.signal)
+    },
+  })
   const start = useMutation({
     mutationFn: () => startRestore(plan.id, name.trim(), anyway),
     onSuccess: onStarted,
   })
   const code = start.error instanceof ApiError ? start.error.code : null
   const nameError = code === 'wrong_server_name' ? errorMessage(t, start.error) : undefined
+  const blocked = check.isPending || check.isError || start.isPending || code === 'restore_expired'
   return (
     <Modal
       open
       onClose={start.isPending ? undefined : onClose}
-      title={text.confirmTitle(plan.file)}
+      title={text.title}
       width={600}
       footer={
         <>
-          <Button variant="ghost" onClick={onBack} disabled={start.isPending}>
+          <Button variant="ghost" onClick={onBack} disabled={start.isPending || check.isPending}>
             {text.back}
           </Button>
           <Button variant="ghost" onClick={onClose} disabled={start.isPending}>
@@ -538,7 +559,7 @@ function Confirm({
           <Button
             variant="danger"
             loading={start.isPending}
-            disabled={name.trim() !== plan.serverName}
+            disabled={blocked || name.trim() !== plan.serverName}
             onClick={() => start.mutate()}
           >
             {start.isPending ? text.starting : anyway ? text.anyway : text.confirm}
@@ -548,10 +569,55 @@ function Confirm({
     >
       <div className="space-y-5 p-5">
         <p className="text-small text-ink-2">
+          <BackupName file={plan.file} />
           {plan.madeAt !== null && text.made(dateTime(plan.madeAt, language))}{' '}
           {plan.destination !== null && text.from(plan.destination)}
           {plan.uploaded && text.uploaded} {formatBytes(plan.size, language)}
         </p>
+        {!plan.canCheck ? (
+          <Notice>{t.errors.restore_check_unavailable}</Notice>
+        ) : check.isError ? (
+          <Notice tone="danger" live>
+            {errorMessage(t, check.error)}
+          </Notice>
+        ) : check.isSuccess ? (
+          <Notice tone={check.data.administrators ? 'ok' : 'warn'} live>
+            <strong className="font-semibold">{text.testPassed}</strong>
+            <dl className="mt-2 grid gap-x-4 sm:grid-cols-2 gap-y-1 text-small">
+              {(['users', 'administrators', 'libraries', 'items'] as const).map((field) => (
+                <div key={field} className="flex flex-wrap justify-between gap-x-2">
+                  <dt>{text.counts[field]}</dt>
+                  <dd className="font-semibold tabular-nums">
+                    {check.data[field].toLocaleString(language)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {!check.data.administrators && <p className="mt-2">{text.noAdmin}</p>}
+          </Notice>
+        ) : check.isPending ? (
+          <p role="status" className="flex items-center gap-2 text-small text-ink-2">
+            <Spinner /> {text.testing}
+          </p>
+        ) : (
+          <Notice
+            action={
+              <Button
+                size="sm"
+                disabled={blocked}
+                onClick={() => {
+                  start.reset()
+                  setName('')
+                  check.mutate()
+                }}
+              >
+                {text.test}
+              </Button>
+            }
+          >
+            {text.testHelp}
+          </Notice>
+        )}
         <ul className="list-disc space-y-1.5 pl-5 text-small text-ink-2">
           {text.steps.map((step) => (
             <li key={step}>{step}</li>
@@ -561,7 +627,7 @@ function Confirm({
         <Field label={text.serverName(plan.serverName)} error={nameError}>
           <TextInput
             value={name}
-            disabled={start.isPending}
+            disabled={blocked}
             onValue={(value) => {
               start.reset()
               setName(value)

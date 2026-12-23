@@ -722,7 +722,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	// backup sent from the setup page is written to the default folder.
 	backups := backup.New(backup.Config{Folder: func() string { return store.Settings().BackupDir(cfg.DataDir) }, DatabaseURL: cfg.DatabaseURL,
 		DB: pool, Secrets: box, Settings: store.Settings, PassphraseUnreadable: func() bool { return store.SecretUnreadable("backupPassphrase") },
-		SetupFolder: accounts.DefaultBackupFolder(cfg.DataDir), Logger: logger})
+		SetupFolder: accounts.DefaultBackupFolder(cfg.DataDir), CheckDir: cfg.DataDir, Logger: logger})
 	if backups.Available() {
 		logger.Info("Database backups are on", "folder", backups.Dir())
 		if _, err := exec.LookPath(backups.PgDump()); err != nil {
@@ -1293,9 +1293,10 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	logger.Info("Polyfin started", "version", version, "address", listener.Addr().String(), "server_id", serverID)
 
 	restarting := false
+	var serveErr error
 	select {
-	case err := <-served:
-		return err
+	case serveErr = <-served:
+		stopAll()
 	case <-ctx.Done():
 		logger.Info("Polyfin is stopping")
 	case <-restartRequested:
@@ -1311,6 +1312,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		*restore = pendingRestore{plan: &plan, backups: backups, listen: cfg.Listen, logger: logger}
 		stopAll()
 	}
+	backups.StopChecks()
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	// HTTPS stops with ctx, which ended either way.
@@ -1326,7 +1328,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	if restarting {
 		return errRestart
 	}
-	return nil
+	return serveErr
 }
 
 // registerTasks registers Polyfin's own periodic jobs, which Jellyfin apps

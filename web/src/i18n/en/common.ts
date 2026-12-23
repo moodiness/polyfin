@@ -428,6 +428,13 @@ const common = {
     newer_backup: 'This backup was made by a newer Polyfin: update Polyfin first.',
     changed_backup:
       'This backup was made by a Polyfin whose database migrations differ from this one’s.',
+    restore_check_busy: 'Another test restore is running. Wait for it to finish.',
+    restore_check_unavailable:
+      'Test restores need the PostgreSQL 18 server programs. You can still restore this backup.',
+    restore_check_database:
+      'Polyfin could not run the temporary database. Check disk space, folder permissions and PostgreSQL 18, then select the backup again.',
+    restore_check_failed:
+      'The test restore failed while loading or upgrading the database. The live database is unchanged. Choose another backup.',
     restore_expired: 'The backup chosen is no longer ready: choose it again.',
     unreadable_secrets:
       'This backup holds keys that POLYFIN_SECRET_KEY cannot decrypt: confirm with Restore anyway.',

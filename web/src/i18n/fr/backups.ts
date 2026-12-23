@@ -104,10 +104,23 @@ const backups: typeof en = {
       none: 'Aucune sauvegarde ici.',
       beforeRestore: 'avant une restauration',
       encrypted: 'chiffrée',
-      choose: 'Restaurer cette sauvegarde',
+      choose: 'Examiner la sauvegarde',
+      previous: 'Sauvegardes avant restauration',
+      test: 'Tester la restauration',
+      testHelp:
+        'Essayez cette sauvegarde dans une base temporaire. Le serveur reste en ligne. Prévoyez assez d’espace disque pour une seconde base.',
+      testing: 'Restauration dans une base temporaire… Annulez pour arrêter le test.',
+      testPassed: 'Test réussi. La base en service reste inchangée.',
+      counts: {
+        users: 'Utilisateurs',
+        administrators: 'Admins actifs',
+        libraries: 'Bibliothèques',
+        items: 'Éléments',
+      },
+      noAdmin:
+        'Aucun administrateur actif trouvé. Vous risquez de perdre l’accès à l’administration après la restauration.',
       download: 'Télécharger',
       downloadDecrypted: 'Télécharger déchiffrée',
-      downloadTitle: (file: string) => `Télécharger ${file} déchiffrée`,
       downloadBody:
         'Saisissez la phrase de passe avec laquelle cette sauvegarde a été chiffrée. Le dump est enregistré en clair sur cet ordinateur\u202f: gardez-le aussi bien que le serveur.',
       passphrase: 'Phrase de passe des sauvegardes',
@@ -115,13 +128,11 @@ const backups: typeof en = {
       upload: 'Envoyer un fichier de sauvegarde',
       uploadHelp:
         'Un fichier .dump de la base de données de Polyfin, fait par Polyfin ou avec pg_dump --format=custom, ou un fichier .dump.enc chiffré par Polyfin.',
-      unlockTitle: (file: string) => `Ouvrir ${file}`,
       unlockBody:
         'Cette sauvegarde est chiffrée. Saisissez la phrase de passe avec laquelle elle a été faite\u202f: Polyfin la déchiffre, en vérifie chaque partie, puis indique ce que fait sa restauration.',
       unlock: 'Ouvrir',
       unlocking: 'Déchiffrement et vérification…',
       checking: 'Vérification de la sauvegarde…',
-      confirmTitle: (file: string) => `Restaurer ${file}\u202f?`,
       made: (date: string) => `Faite le ${date}.`,
       from: (name: string) => `Depuis ${name}.`,
       uploaded: 'Envoyée depuis cet ordinateur.',

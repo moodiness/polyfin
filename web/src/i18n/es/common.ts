@@ -458,6 +458,13 @@ const common: typeof en = {
       'Esta copia de seguridad la creó una versión más reciente de Polyfin: actualice Polyfin primero.',
     changed_backup:
       'Esta copia de seguridad la creó un Polyfin cuyas migraciones de la base de datos difieren de las de este.',
+    restore_check_busy: 'Hay otra prueba de restauración en curso. Espere a que termine.',
+    restore_check_unavailable:
+      'La prueba requiere los programas de servidor de PostgreSQL 18. Aún puede restaurar esta copia.',
+    restore_check_database:
+      'Polyfin no pudo usar la base de datos temporal. Revise el espacio en disco, los permisos de las carpetas y PostgreSQL 18. Vuelva a elegir la copia.',
+    restore_check_failed:
+      'La carga o la actualización de la base de datos falló durante la prueba. La base de datos en uso sigue intacta. Elija otra copia.',
     restore_expired: 'La copia de seguridad elegida ya no está lista: vuelva a elegirla.',
     unreadable_secrets:
       'Esta copia de seguridad contiene claves que POLYFIN_SECRET_KEY no puede descifrar: confirme con «Restaurar de todos modos».',
