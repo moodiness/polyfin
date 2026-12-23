@@ -78,8 +78,6 @@ type realEnv struct {
 	s       *Service
 	member  accounts.User
 	counted *statements
-	// polls counts the statements await sent.
-	polls *atomic.Int64
 }
 
 // newRealEnv makes a realEnv whose music folder is dir, scanned with the
@@ -133,8 +131,7 @@ func newRealEnv(t *testing.T, dir, ffmpeg string) realEnv {
 	s := New(Options{DB: pool, Songs: lib, Playlists: playlists.New(pool), Accounts: users, Activity: activity.New(pool, users.Settings, logger),
 		Logger: logger, Version: "test"})
 	t.Cleanup(s.Close)
-	return realEnv{t: t, pool: pool, lib: lib, folders: folders, folder: folder.ID, addon: fake, s: s, member: member, counted: counted,
-		polls: &atomic.Int64{}}
+	return realEnv{t: t, pool: pool, lib: lib, folders: folders, folder: folder.ID, addon: fake, s: s, member: member, counted: counted}
 }
 
 // track writes a song of the music folder, as a scan would.
@@ -149,21 +146,7 @@ func (e realEnv) track(path, title, artist, album string, seconds float64, isrc 
 
 func (e realEnv) await(id accounts.ID) Import {
 	e.t.Helper()
-	deadline := time.Now().Add(5 * time.Minute)
-	for {
-		e.polls.Add(1)
-		imp, err := e.s.load(e.t.Context(), id)
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		if imp.State != StateReading && imp.State != StateMatching && !e.s.isWorking(id) {
-			return imp
-		}
-		if time.Now().After(deadline) {
-			e.t.Fatalf("import still %s", imp.State)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	return awaitImport(e.t, e.s, id, 5*time.Minute)
 }
 
 // A song named after its album, and a song whose title is an emoji the

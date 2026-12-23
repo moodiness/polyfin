@@ -76,7 +76,8 @@ type Import struct {
 	NextSyncAt    *time.Time
 	CreatedAt     time.Time
 	Counts        Counts
-	// Syncing tells that a sync runs now.
+	// Syncing tells the client to poll again. A sync that finished
+	// during this read may have a newer result than the one returned.
 	Syncing bool
 }
 

@@ -114,10 +114,8 @@ type Service struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	mu sync.Mutex
-	// working are the imports reading, matching or syncing in this
-	// process, with what stops their work.
-	working map[accounts.ID]context.CancelFunc
+	mu      sync.Mutex
+	working map[accounts.ID]job
 	// spotify are the Spotify sign-ins under way (see spotify.go).
 	spotify spotifyFlows
 }
@@ -140,7 +138,7 @@ func New(o Options) *Service {
 		logger: o.Logger, settings: o.Accounts.Settings, client: client,
 		userAgent: "Polyfin/" + o.Version + " (+https://github.com/moodiness/polyfin)", now: time.Now, batch: matchBatch,
 		listenBrainzURL: listenBrainzURL, lastFMURL: lastFMURL, spotifyAPIURL: spotifyAPIURL, spotifyAccountsURL: spotifyAccountsURL,
-		runs: make(chan struct{}, runsAtOnce), wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, working: map[accounts.ID]context.CancelFunc{},
+		runs: make(chan struct{}, runsAtOnce), wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, working: map[accounts.ID]job{},
 		spotify: spotifyFlows{flows: map[string]spotifyFlow{}}}
 	for _, p := range []*pace{&s.listenBrainzPace, &s.lastFMPace, &s.spotifyPace} {
 		p.now = s.now
@@ -264,7 +262,7 @@ func (s *Service) Begin(ctx context.Context, by accounts.User, r Request) (Impor
 
 // goRun runs an import in the background, unless it runs already.
 func (s *Service) goRun(id accounts.ID) {
-	ctx, ok := s.claim(id)
+	ctx, ok := s.claim(id, importing)
 	if !ok {
 		return
 	}
@@ -274,24 +272,40 @@ func (s *Service) goRun(id accounts.ID) {
 	})
 }
 
+// Saving and syncing both hold the import until after its state is saved.
+// Only a sync should tell a client to keep polling for a new sync result.
+type operation uint8
+
+const (
+	idle operation = iota
+	importing
+	saving
+	syncing
+)
+
+type job struct {
+	op     operation
+	cancel context.CancelFunc
+}
+
 // claim marks an import as worked on in this process, false when it is;
 // its work runs under the context returned, which stop cancels.
-func (s *Service) claim(id accounts.ID) (context.Context, bool) {
+func (s *Service) claim(id accounts.ID, op operation) (context.Context, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.working[id] != nil {
+	if _, busy := s.working[id]; busy {
 		return nil, false
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	s.working[id] = cancel
+	s.working[id] = job{op: op, cancel: cancel}
 	return ctx, true
 }
 
 func (s *Service) release(id accounts.ID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if cancel := s.working[id]; cancel != nil {
-		cancel()
+	if j, ok := s.working[id]; ok {
+		j.cancel()
 	}
 	delete(s.working, id)
 }
@@ -301,16 +315,26 @@ func (s *Service) stop(ids ...accounts.ID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, id := range ids {
-		if cancel := s.working[id]; cancel != nil {
-			cancel()
+		if j, ok := s.working[id]; ok {
+			j.cancel()
 		}
 	}
 }
 
-func (s *Service) isWorking(id accounts.ID) bool {
+func (s *Service) current(id accounts.ID) operation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.working[id] != nil
+	return s.working[id].op
+}
+
+func (s *Service) addSyncs(ids map[accounts.ID]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, j := range s.working {
+		if j.op == syncing {
+			ids[id] = true
+		}
+	}
 }
 
 // Leaving stops the imports and syncs of user's playlists, as user is

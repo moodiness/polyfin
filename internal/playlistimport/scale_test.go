@@ -118,14 +118,14 @@ func TestImportScale(t *testing.T) {
 	close(stop)
 	sampling.Wait()
 	runtime.ReadMemStats(&after)
-	polls := e.polls.Load()
-	statements := e.counted.n.Load() - statementsBefore - polls
+	// Exclude await's one read of the completed import.
+	statements := e.counted.n.Load() - statementsBefore - 1
 	if imp.State != StateReady || imp.Counts.Matched != n {
 		t.Fatalf("import %+v", imp)
 	}
-	t.Logf("%d entries: the request answered in %v; matched in %v, %d statements (and %d polls of the test), %.0f MiB allocated, "+
+	t.Logf("%d entries: the request answered in %v; matched in %v, %d statements, %.0f MiB allocated, "+
 		"heap at most %.0f MiB (%.0f MiB before), %d searches of the addon",
-		n, begun, matched, statements, polls, float64(after.TotalAlloc-before.TotalAlloc)/(1<<20), float64(peak.Load())/(1<<20),
+		n, begun, matched, statements, float64(after.TotalAlloc-before.TotalAlloc)/(1<<20), float64(peak.Load())/(1<<20),
 		float64(before.HeapInuse)/(1<<20), e.addon.searches.Load())
 
 	statementsBefore = e.counted.n.Load()

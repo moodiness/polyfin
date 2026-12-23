@@ -17,6 +17,9 @@ import (
 // reach returns an import by may see and change: their own playlist's,
 // or any for an administrator. ErrNotFound for any other.
 func (s *Service) reach(ctx context.Context, by accounts.User, id accounts.ID) (Import, error) {
+	// A sync may commit and release the import after the SELECT took
+	// its snapshot. Keep polling if it was active at either end of the read.
+	started := s.current(id) == syncing
 	imp, err := s.load(ctx, id)
 	if err != nil {
 		return Import{}, err
@@ -24,13 +27,16 @@ func (s *Service) reach(ctx context.Context, by accounts.User, id accounts.ID) (
 	if imp.User != by.ID && !by.IsAdministrator {
 		return Import{}, ErrNotFound
 	}
-	imp.Syncing = imp.State == StateSaved && s.isWorking(id)
+	imp.Syncing = imp.State == StateSaved && (started || s.current(id) == syncing)
 	return imp, nil
 }
 
 // List lists the imports of by's playlists, and those by started for
 // other users, the latest first.
 func (s *Service) List(ctx context.Context, by accounts.User) ([]Import, error) {
+	// As in reach, sample both sides of the query, once for the whole list.
+	active := make(map[accounts.ID]bool)
+	s.addSyncs(active)
 	rows, err := s.db.Query(ctx, "SELECT "+importColumns+" WHERE i.user_id = $1 OR i.started_by = $1 ORDER BY i.created_at DESC, i.id", by.ID)
 	if err != nil {
 		return nil, err
@@ -39,8 +45,9 @@ func (s *Service) List(ctx context.Context, by accounts.User) ([]Import, error) 
 	if err != nil {
 		return nil, err
 	}
+	s.addSyncs(active)
 	for i := range list {
-		list[i].Syncing = list[i].State == StateSaved && s.isWorking(list[i].ID)
+		list[i].Syncing = list[i].State == StateSaved && active[list[i].ID]
 	}
 	return list, nil
 }
@@ -166,7 +173,7 @@ func (s *Service) Save(ctx context.Context, by accounts.User, id accounts.ID, na
 	if follow != FollowNone && throughAnother(imp, by) {
 		return Import{}, ErrForbidden
 	}
-	if _, ok := s.claim(id); !ok {
+	if _, ok := s.claim(id, saving); !ok {
 		return Import{}, ErrState
 	}
 	defer s.release(id)
@@ -356,7 +363,7 @@ func (s *Service) syncLoop() {
 // internal problem, and the next is due a period later, as when its
 // source fails.
 func (s *Service) goSync(id accounts.ID, byHand bool) {
-	ctx, ok := s.claim(id)
+	ctx, ok := s.claim(id, syncing)
 	if !ok {
 		return
 	}

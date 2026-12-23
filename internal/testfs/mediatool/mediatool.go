@@ -74,6 +74,16 @@ func Runs(path string) int {
 func Run() {
 	path := os.Args[0]
 	if filepath.Base(path) != "test-media.exe" {
+		// The helpers run this same test binary. Under -race its default
+		// one-second exit sleep counts against ffprobe's deadline, even
+		// after it has written the entire reply. TestMain runs after the
+		// parent's race runtime has read its options, so only children
+		// inherit this default. Keep any explicit settings.
+		if flags := os.Getenv("GORACE"); !strings.Contains(flags, "atexit_sleep_ms=") {
+			if err := os.Setenv("GORACE", strings.TrimSpace("atexit_sleep_ms=0 "+flags)); err != nil {
+				panic(err)
+			}
+		}
 		return
 	}
 	if filters, err := os.ReadFile(path + ".filters"); err == nil {
