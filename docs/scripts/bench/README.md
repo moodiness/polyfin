@@ -11,7 +11,7 @@ It sits next to the screenshot tools because it is the same kind of tool: Node s
 - **Node 24** or later.
 - **Go,** to build Polyfin and the synthetic provider of `internal/iptv`, a test binary.
 - **A PostgreSQL server** the tool may create a database on, such as the one of `compose.yaml`. The bench database is kept between runs (about 130 MB).
-- `capture.mjs` and the browser cases of `fluidity.mjs` need Chrome or Chromium and a built jellyfin-web, such as the one in the image (`/usr/share/polyfin/jellyfin-web`). The `--parallel` case needs neither.
+- `capture.mjs` and the browser cases of `fluidity.mjs` need Chrome or Chromium and a built jellyfin-web, such as the one in the image (`/usr/share/polyfin/jellyfin-web`). The `--parallel` and `--viewers` cases need neither.
 - **For `fluidity.mjs`:** FFmpeg and ffprobe 9.1, the versions used in the Polyfin image and CI. Put both in `PATH` or set `POLYFIN_FFMPEG` and `POLYFIN_FFPROBE`. FFmpeg generates the test files and Polyfin uses ffprobe to analyze them over HTTP.
 
 ## Run it
@@ -59,7 +59,7 @@ The run fails when a screen passes its budget there, or when its warm p50 there 
 
 ## Pull request comparison
 
-The performance job builds the merge commit and its first parent with the same Go toolchain. It seeds a disposable PostgreSQL server once using the base and restarts the server process for each measurement. Each build runs 100 warm samples of every screen and 25 rounds of four simultaneous direct plays, after one warm-up per case. The step summary shows p50, p95 and p99 by nearest rank. GitHub keeps the four JSON files as the `performance` artifact for seven days.
+The performance job builds the merge commit and its first parent with the same Go toolchain. It seeds a disposable PostgreSQL server once using the base and restarts the server process for each measurement. Each build runs 100 warm samples of every screen and 25 rounds of four simultaneous direct plays, after one warm-up per case. The step summary shows p50, p95 and p99 by nearest rank. The candidate also runs three [multi-user playback rounds](#multi-user-playback) with four accounts. GitHub keeps the five JSON files as the `performance` artifact for seven days.
 
 To reproduce the job, set `BENCH_DATABASE_URL` to an isolated maintenance database such as `postgres`. Its PostgreSQL server must have `pg_stat_statements` in `shared_preload_libraries` and the extension installed in the maintenance database. The tool reads the counters without resetting them. Use a disposable instance because the bench replaces the databases named `polyfin_bench` and `polyfin_fluidity`. Set `BASE` and `CANDIDATE` to absolute paths of the executables and run from this directory in Bash.
 
@@ -79,11 +79,30 @@ for build in base candidate; do
     --json "results/$build-play.json" "${extra[@]}"
 done
 node compare.mjs results
+node fluidity.mjs --polyfin "$CANDIDATE" --viewers 4 --runs 3 --latency 5 --stream-delay 30 \
+  --json results/viewers.json
 ```
 
 The comparison rejects different seeds, mismatched samples, missing counters and failed or unresolved screen requests. A p50 increase above 25% **and** at least 20 ms fails the check. Tail times, CPU time, peak resident memory, peak heap in use, bytes allocated, allocations and SQL calls are reported for investigation. The resources cover the warm screen phase, including warm-ups, metrics reads and any background work on the same database. Heap and resident peaks are sampled, so a short spike may be missed. Absolute p95 budgets still apply to regular runs without `--report-only`.
 
 `--parallel` signs in separate devices for one user. Each opens its own title, asks for PlaybackInfo and reads the first MiB of an 18-second H.264/AAC MP4. Only the last two operations are timed. A short read, failed request or unexpected conversion fails the run. This measures delivery before decoding. `--verify-diagnostics` checks the candidate's administrator view for every successful transfer, including warm-ups, with no start report from these clients. After timing, `--verify-reliability` enables source reliability and checks that three more starts on the same host appear for the viewer alone and disappear with playback history off.
+
+## Multi-user playback
+
+Run a longer check from this directory with the same `BENCH_DATABASE_URL` and a local Polyfin build. The following command runs at least five minutes.
+
+```bash
+node fluidity.mjs --viewers 8 --runs 300 --latency 5 --stream-delay 30 --json viewers.json
+```
+
+`--viewers` accepts 2 to 32 accounts and runs 10 rounds by default. It creates a separate, randomly named PostgreSQL database and removes it on exit. The users share one six-minute H.264/AAC movie from a local fixture addon. Each round tests that the server can do all of the following at once.
+
+- Reopen the title with the right resume point for each account and start Direct Play.
+- Serve three 128 KiB ranges per viewer, at the beginning, after a forward seek and after a backward seek. Each response must match the requested offsets and the original file byte for byte.
+- Show a different paused position for each viewer even if a stop for the previous stream arrives late.
+- Resume, stop without sending a final position, and keep the last reported point in **Continue Watching**. A delayed progress message must leave every session stopped.
+
+A failed request or a mismatch fails the run. The JSON gives each round's elapsed milliseconds for the whole group to start, seek and stop, and the server's resident memory in MiB after the round. The one-second wait after starting is excluded from the three timings. This checks server delivery and account isolation. The clients do not decode video or measure frame drops.
 
 ## The library
 

@@ -67,19 +67,41 @@ func (h *Handler) playbackRoutes(rt *router) {
 // Jellyfin would mark the item played. An app that never reported its
 // progress keeps Jellyfin's rule.
 func (h *Handler) record(r *http.Request, event playbackEvent, state playback.PlayState, positionKnown bool) {
-	c := callerFrom(r.Context())
+	// The report is saved even if the app hangs up after sending it.
+	ctx := context.WithoutCancel(r.Context())
+	c := callerFrom(ctx)
+	played := h.titles.device(c.Device.ID)
+	played.mu.Lock()
+	defer played.mu.Unlock()
 	before, had := h.sessions.Playing(c.Device.ID)
+	session := h.ownedSession(ctx, state.PlaySessionID)
+	title := state.Item
+	if title == (accounts.ID{}) && event != playbackStarted {
+		title = before.Item
+	}
+	title = h.titleOf(title)
+	if !played.accept(event, session, title, had, h.now()) {
+		// An old stream can still have a conversion of its own to end.
+		if event == playbackStopped && session != played.latest {
+			h.stopConversion(played, session)
+		}
+		return
+	}
+	current, switched := true, false
+	if event != playbackStopped {
+		current, switched = h.leaveTitle(played, title, event, session)
+	}
 	switch event {
 	case playbackStarted:
 		h.sessions.Start(c.Device.ID, c.User.ID, state)
 	case playbackProgressed:
 		h.sessions.Progress(c.Device.ID, c.User.ID, state, positionKnown)
-		// A channel paused keeps its buffer growing for the session, whose
-		// player may ask for nothing meanwhile.
-		if state.PlaySessionID != "" && h.ownsPlaySession(r.Context(), state.PlaySessionID) {
-			h.Playback.KeepWatching(state.PlaySessionID)
+		// A paused channel keeps its buffer growing.
+		if session != "" {
+			h.Playback.KeepWatching(session)
 		}
 	case playbackStopped:
+		h.stopConversion(played, session)
 		h.sessions.Stop(c.Device.ID)
 		// Another of the user's devices may go on from it at once.
 		h.served.stopped(c.User.ID, c.Device.ID)
@@ -87,33 +109,31 @@ func (h *Handler) record(r *http.Request, event playbackEvent, state playback.Pl
 			state.Position, positionKnown = before.Reported, true
 		}
 	}
-	// The report has arrived: it is recorded even when the app hangs up
-	// right after sending it, as when it closes once playback stops.
-	h.recorded(context.WithoutCancel(r.Context()), event, state, positionKnown, before, had)
+	h.followTorrents(c.Device.ID, c.User.ID, event, current, switched, had)
+	h.recorded(ctx, event, state, positionKnown, before, had)
 }
 
-// recorded follows a playback report the device's session took, before
-// being what the session held before it: the playbacks the device left,
-// its torrents, the user's data, and the server events.
+// ownedSession leaves another user's conversions and buffers alone.
+func (h *Handler) ownedSession(ctx context.Context, session string) string {
+	if session != "" && h.ownsPlaySession(ctx, session) {
+		return session
+	}
+	return ""
+}
+
+func (h *Handler) stopConversion(played *titlePlay, session string) {
+	if session != "" {
+		h.Playback.StopRemux(session)
+		played.sessions = slices.DeleteFunc(played.sessions, func(s string) bool { return s == session })
+	}
+}
+
+// recorded follows a report accepted by the device, with its lock held.
 func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playback.PlayState, positionKnown bool, before playback.NowPlaying, had bool) {
 	c := callerFrom(ctx)
-	if event == playbackStopped {
-		// Images waiting for this playback may start.
-		if h.Thumbnails != nil {
-			h.Thumbnails.Wake()
-		}
-		if state.PlaySessionID != "" && h.ownsPlaySession(ctx, state.PlaySessionID) {
-			h.Playback.StopRemux(state.PlaySessionID)
-		}
+	if event == playbackStopped && h.Thumbnails != nil {
+		h.Thumbnails.Wake()
 	}
-	// The device leaves only its user's own play sessions (see
-	// ownsPlaySession): another user's that a report names stops nothing.
-	session := state.PlaySessionID
-	if session != "" && !h.ownsPlaySession(ctx, session) {
-		session = ""
-	}
-	current, switched := h.leaveTitle(c.Device.ID, event, session)
-	h.followTorrents(c.Device.ID, c.User.ID, event, current, switched, had)
 	var item library.Item
 	var completed, found bool
 	if event == playbackStopped && state.Failed {
@@ -742,6 +762,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		selection = &chosen.version
 	}
 	h.awaitVersion(r.Context(), item, grant, session, selection)
+	h.titles.offered(grant.Device, session)
 	request.trace.Source = chosen.version.Addon
 	request.trace.sources.Version = chosen.version.ID
 	if request.trace.learn {
