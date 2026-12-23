@@ -121,8 +121,8 @@ func runTheme(t *testing.T, steps string) []string {
 	return got
 }
 
-// The theme's script runs one pass per frame, whatever the number of
-// jellyfin-web's batches of changes, routes and clock ticks in it: each
+// On the same route the theme runs one pass per frame, whatever the number
+// of DOM changes, history events and clock ticks in it. Each
 // pass reads the layout, which costs a style recalculation after each
 // batch's writes. A page shown (viewbeforeshow, viewshow) still gets its
 // pass at once, which leaves nothing due for the frame. A hidden page has
@@ -203,11 +203,75 @@ log.push('three batches: ' + (passes - before) + ' passes')
 	}
 }
 
+// The preferences extension needs both the on/off option and the string
+// choice for accounts saved before the carousel had a shape setting.
+func TestThemePassesCarouselChoicesToPreferences(t *testing.T) {
+	t.Parallel()
+	got := runTheme(t, `
+context.LumaaGlaassOptions = { homeCarousel: false, homeCarouselShape: 'full', collectionFilter: true }
+start()
+const choices = theme().preferences.loaderChoices
+log.push(String(choices.homeCarousel), choices.homeCarouselShape, String('collectionFilter' in choices))
+theme().stop()
+`)
+	if want := []string{"false", "full", "false"}; !slices.Equal(got, want) {
+		t.Errorf("loader choices %q, want %q", got, want)
+	}
+}
+
+// A touch screen should fetch the current slide and the next one, even
+// after the first image has loaded. Advancing adds just one new image.
+func TestCarouselLoadsOneSlideAheadOnTouchScreens(t *testing.T) {
+	t.Parallel()
+	got := runTheme(t, `
+const api = {
+  getCurrentUserId: () => 'user', serverId: () => 'server',
+  getUserViews: async () => ({ Items: [{ Id: 'movies' }] }),
+  getItems: async (_, q) => ({
+    Items: Array.from({ length: Math.min(8, q.Limit) }, (_, i) =>
+      ({ Id: String(i), Name: 'Film ' + i, Type: 'Movie', BackdropImageTags: ['tag'] })),
+    TotalRecordCount: 8
+  }),
+  getUrl: path => '/' + path,
+}
+context.ConnectionManager = { currentApiClient: () => api }
+context.performance = performance
+const media = context.matchMedia
+context.matchMedia = query => ({ ...media(), matches: query === '(hover: none)' })
+const images = new Set()
+context.Image = class {
+  set src(url) { images.add(url); this.naturalWidth = 100; this.onload() }
+}
+const page = make('div'), sections = make('div')
+page.append(sections)
+page.getClientRects = sections.getClientRects = () => [{}]
+sections.before = node => page.append(node)
+document.querySelectorAll = selector => selector === '.homePage' ? [page] : []
+page.querySelectorAll = selector => selector === '.homeSectionsContainer' ? [sections] : []
+const dots = []
+Element.prototype.addEventListener = function (type, fn) {
+  if (type === 'click' && this.className === 'lg-hero-dot') dots.push(fn)
+}
+let mount
+context.setTimeout = (fn, delay) => { if (delay === 150) mount = fn; return 1 }
+start()
+mount()
+await new Promise(setImmediate)
+log.push(dots.length + ' slides, ' + images.size + ' images')
+dots[1]()
+await new Promise(setImmediate)
+log.push(images.size + ' images')
+theme().stop()
+`)
+	if want := []string{"8 slides, 2 images", "3 images"}; !slices.Equal(got, want) {
+		t.Errorf("carousel %q, want %q", got, want)
+	}
+}
+
 // The random carousel reads its total from the random listing its window
 // pages through: Polyfin draws among a library's first titles and reports
 // those as the listing's total, so a window placed under the total of the
-// unsorted library (8,111 titles) would be past the draw and empty
-// (patches/0006-random-carousel-pool.patch in third_party/lumaaglaass).
+// unsorted library (8,111 titles) would be past the draw and empty.
 func TestTheRandomCarouselStaysInTheDraw(t *testing.T) {
 	t.Parallel()
 	got := runTheme(t, `
@@ -257,8 +321,8 @@ const count = (name, change) => {
 
 // While the player shows, its controls change many times a second: those
 // changes, image loads in it and the clock run no pass of the theme. What
-// opens over the player (outside it) and leaving it still do
-// (patches/0007-low-end-devices.patch in third_party/lumaaglaass).
+// opens over the player and changes to the container still need a pass.
+// Leaving for another route needs one before the first frame.
 func TestTheThemeRunsNoPassesDuringPlayback(t *testing.T) {
 	t.Parallel()
 	got := runTheme(t, themeMarks+`
@@ -267,14 +331,20 @@ start()
 frame()
 log.push('marks: ' + marks())
 // An element of the player's controls.
+const player = make('div')
+player.closest = selector => selector.includes('.videoPlayerContainer') ? player : null
 const control = make('div')
-control.closest = () => control
+control.parentElement = player
 count('the controls change, the clock ticks, an image loads', () => {
   for (const o of observers) o.fn([{ type: 'childList', target: control, addedNodes: [make('div')], removedNodes: [] }])
   for (const fn of clocks) fn()
   fire(documentListeners, 'load', { type: 'load', target: control })
 })
 count('their frame', frame)
+count('the player container changes', () => {
+  for (const o of observers) o.fn([{ type: 'attributes', target: player, attributeName: 'class' }])
+})
+count('its frame', frame)
 count('a menu opens over the player', batch)
 count('its frame', frame)
 context.location.hash = '#/details'
@@ -288,10 +358,12 @@ count('its frame', frame)
 		"marks: lg-is-playback-page",
 		"the controls change, the clock ticks, an image loads: 0 passes",
 		"their frame: 0 passes",
+		"the player container changes: 0 passes",
+		"its frame: 1 pass",
 		"a menu opens over the player: 0 passes",
 		"its frame: 1 pass",
-		"the player closes: 0 passes",
-		"its frame: 1 pass",
+		"the player closes: 1 pass",
+		"its frame: 0 passes",
 		"marks: none",
 		"a clock tick: 0 passes",
 		"its frame: 1 pass",

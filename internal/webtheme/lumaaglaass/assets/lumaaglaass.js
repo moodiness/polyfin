@@ -6,46 +6,60 @@
     // =====================================================================
     // Configuration
     // =====================================================================
-    // Options - window.LumaaGlaassOptions = { preferences, homeCarousel, homeLibraryNamesOnly, collectionFilter }.
-    // homeCarousel and collectionFilter default to true. homeLibraryNamesOnly and preferences default to false.
-    // Docs: customization.md#home-carousel, #home-library-titles, #collection-filter, #settings-page.
-    const defaults = { preferences: false, homeCarousel: true, homeLibraryNamesOnly: false, collectionFilter: true };
+    // Options - window.LumaaGlaassOptions = { preferences, headerButtons (HEADER_BUTTONS), homeCarousel,
+    // homeCarouselShape (SHAPES), homeCarouselIndicators (INDICATORS), homeCarouselProgress,
+    // homeLibraryNamesOnly, collectionFilter }.
+    // Docs: customization.md#settings-page, #navigation-bar, #home-carousel, #home-library-titles,
+    // #collection-filter.
+    const defaults = {
+        preferences: false, headerButtons: 'separate', homeCarousel: true, homeCarouselShape: 'card',
+        homeCarouselIndicators: 'dots', homeCarouselProgress: true, homeLibraryNamesOnly: false, collectionFilter: true
+    };
     const configured = window.LumaaGlaassOptions || {};
     const flag = (value, fallback) => typeof value === 'boolean' ? value : fallback;
-    const loaderSettings = Object.freeze({
-        homeCarousel: flag(configured.homeCarousel, defaults.homeCarousel),
-        homeLibraryNamesOnly: flag(configured.homeLibraryNamesOnly, defaults.homeLibraryNamesOnly),
-        collectionFilter: flag(configured.collectionFilter, defaults.collectionFilter)
+    const choice = (value, fallback, allowed) => allowed.includes(value) ? value : fallback;
+    const HEADER_BUTTONS = ['separate', 'group', 'menu'];
+    const SHAPES = ['card', 'fade', 'full'], INDICATORS = ['dots', 'segments'];
+    const readSettings = (values, fallback) => Object.freeze({
+        headerButtons: choice(values.headerButtons, fallback.headerButtons, HEADER_BUTTONS),
+        homeCarousel: flag(values.homeCarousel, fallback.homeCarousel),
+        homeCarouselShape: choice(values.homeCarouselShape, fallback.homeCarouselShape, SHAPES),
+        homeCarouselIndicators: choice(values.homeCarouselIndicators, fallback.homeCarouselIndicators, INDICATORS),
+        homeCarouselProgress: flag(values.homeCarouselProgress, fallback.homeCarouselProgress),
+        homeLibraryNamesOnly: flag(values.homeLibraryNamesOnly, fallback.homeLibraryNamesOnly),
+        collectionFilter: flag(values.collectionFilter, fallback.collectionFilter)
     });
+    const loaderSettings = readSettings(configured, defaults);
     const preferencesEnabled = flag(configured.preferences, defaults.preferences);
-    // Loader choices - The options the loader changes from their defaults: the settings page starts
-    // accounts that saved nothing from them rather than from its Recommended profile. A default the
-    // loader repeats (the README loader writes them all) is not a choice.
+    // Loader choices - The options the loader changes from their defaults: accounts that saved nothing
+    // start from them. A default it repeats (the README loader writes them all) is not a choice.
     const loaderChoices = Object.freeze(Object.fromEntries(
         Object.entries(loaderSettings).filter(([name, value]) => value !== defaults[name])));
     let settings = loaderSettings;
-    // Assets - Extensions load from this script's folder when it comes from the repository, so a pinned
-    // revision stays pinned. A query suffix also follows every extension, which makes a cache-busted
-    // main script and its dependent files update as one unit. A pasted copy uses the copy Polyfin
-    // bundles, from the web client's own address, in the version of the running server.
+    // Assets - Extensions load from this script's folder with its query, so a pinned or cache-busted
+    // revision stays whole. Pasted scripts use the files bundled with this server.
     const ASSET_SOURCE = (() => {
         const source = document.currentScript?.src || '';
         const match = source.match(/^(.*\/assets\/)lumaaglaass\.js([?#].*)?$/);
         return match ? { root: match[1], suffix: match[2] || '' } :
             { root: 'polyfin/themes/lumaaglaass/latest/assets/', suffix: '' };
     })();
-    const ASSETS = ASSET_SOURCE.root;
-    const assetUrl = path => ASSETS + path + ASSET_SOURCE.suffix;
-    // Settings - Used by the optional preferences extension. It changes only the main-theme options that
-    // belong to the main theme; all extension-specific choices stay in that extension.
-    function applyCoreSettings(values) {
-        const next = values ? Object.freeze({
-            homeCarousel: flag(values.homeCarousel, loaderSettings.homeCarousel),
-            homeLibraryNamesOnly: flag(values.homeLibraryNamesOnly, loaderSettings.homeLibraryNamesOnly),
-            collectionFilter: flag(values.collectionFilter, loaderSettings.collectionFilter)
-        }) : loaderSettings;
+    const assetUrl = path => ASSET_SOURCE.root + path + ASSET_SOURCE.suffix;
+    // Settings - The preferences extension changes the main theme's own options here. ready is false
+    // while the account's own values, or the files they load, are still on their way.
+    function applyCoreSettings(values, ready = true) {
+        const next = values ? readSettings(values, loaderSettings) : loaderSettings;
         if (next.homeCarousel !== settings.homeCarousel) clearHome();
         settings = next;
+        if (!values) {
+            pendingSession = '';
+        } else if (ready) {
+            settingsPending = false;
+        } else {
+            holdForSettings();
+        }
+        syncHeroLook();
+        syncHeroProgress();
         schedule();
     }
 
@@ -54,6 +68,10 @@
     // =====================================================================
     const KEY = '__lumaaGlaass';
     window[KEY]?.stop();
+    // Low-end devices - Under 4 GB of memory (navigator.deviceMemory, Chromium only) or under 4
+    // logical processors: the stylesheet draws them as for reduced transparency, with no blur at all.
+    const lowEnd = navigator.deviceMemory < 4 || navigator.hardwareConcurrency < 4;
+    document.documentElement.classList.toggle('lg-is-low-end', lowEnd);
     let stopped = false;
 
     // =====================================================================
@@ -124,7 +142,7 @@
         }
     };
     const language = () => (document.documentElement.lang || navigator.language).slice(0, 2).toLowerCase();
-    // Localization - Theme strings never go through Jellyfin; other keys use Jellyfin's string, else English.
+    // Localization - Theme strings never go through Jellyfin; other keys use its string, else English.
     const translate = key => key in THEME_STRINGS.en ?
         THEME_STRINGS[language()]?.[key] || THEME_STRINGS.en[key] :
         nativeI18n.translate(key) || ENGLISH[key] || key;
@@ -146,12 +164,8 @@
     };
     const route = () => location.hash.split('?')[0].replace(/\.html$/, '');
     const home = () => route() === '#/home';
-    // Theme - Only the stylesheet defines --lg-motion: the settings page writes other tokens inline on <html>.
+    // Theme - Only the stylesheet defines --lg-motion; the settings page writes other tokens on <html>.
     const enabled = () => getComputedStyle(document.documentElement).getPropertyValue('--lg-motion').trim() !== '';
-    // Low-end devices - Under 4 GB of memory (navigator.deviceMemory, Chromium only) or under 4
-    // logical processors: the stylesheet draws them as for reduced transparency, with no blur at all.
-    const lowEnd = navigator.deviceMemory < 4 || navigator.hardwareConcurrency < 4;
-    document.documentElement.classList.toggle('lg-is-low-end', lowEnd);
     const currentClient = () => {
         try {
             return window.ApiClient || window.ConnectionManager?.currentApiClient?.();
@@ -175,364 +189,6 @@
         if (node && node.getAttribute(name) !== value) node.setAttribute(name, value);
     };
 
-    // Selects - The browser's customizable picker can lose its anchor inside a scrolling host view.
-    // Managed selects share one viewport-positioned picker, while their native controls remain the
-    // source of truth for values, forms and change events.
-    function createSelectController() {
-        let active = null;
-        let generatedId = 0;
-        const states = new Set();
-        const stateByControl = new WeakMap();
-        // Native lists - Without customizable selects (Firefox, Safari) the browser draws its own list,
-        // one line per option and as wide as the longest: with a mouse or the keyboard, the picker opens
-        // instead and the select keeps showing its value. Phones and tablets keep the system list.
-        const ownLists = !CSS.supports('appearance', 'base-select');
-        const NATIVE_LISTS = 'select:is(.emby-select,.emby-select-withcolor,.detailTrackSelect)';
-        const nativeStates = new WeakMap();
-        const coarsePointer = matchMedia('(pointer: coarse)');
-        const picker = element('div', 'lg-select-picker');
-        picker.id = 'lg-select-picker';
-        picker.setAttribute('role', 'listbox');
-        picker.hidden = true;
-        const selectedIndex = state => {
-            const index = state.control.selectedIndex;
-            return index >= 0 && !state.control.options[index]?.disabled ? index :
-                [...state.control.options].findIndex(option => !option.disabled);
-        };
-        const choices = () => [...picker.querySelectorAll('.lg-select-option:not(:disabled)')];
-        const focusChoice = (index, direction) => {
-            const options = choices();
-            (options.find(node => Number(node.dataset.lgSelectIndex) === index) ||
-                options[direction === 'up' ? options.length - 1 : 0])?.focus();
-        };
-        const close = focus => {
-            const state = active;
-            if (!state) return;
-            active = null;
-            optionsObserver.disconnect();
-            picker.hidden = true;
-            picker.replaceChildren();
-            if (state.native) state.trigger.removeAttribute('data-lg-menu-open');
-            else state.trigger.setAttribute('aria-expanded', 'false');
-            if (focus && state.trigger.isConnected) state.trigger.focus();
-        };
-        const sync = state => {
-            if (!states.has(state)) return;
-            setText(state.trigger, state.control.selectedOptions[0]?.textContent || '');
-            if (state.trigger.disabled !== state.control.disabled) state.trigger.disabled = state.control.disabled;
-        };
-        const position = () => {
-            const state = active;
-            if (!state || picker.hidden) return;
-            const rect = state.trigger.getBoundingClientRect();
-            const inset = 12, gap = 8;
-            const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
-            const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
-            const width = Math.min(rect.width, Math.max(0, viewportWidth - inset * 2));
-            const left = Math.min(Math.max(inset, rect.left), viewportWidth - inset - width);
-            picker.style.width = width + 'px';
-            picker.style.maxHeight = Math.min(360, viewportHeight * .55) + 'px';
-            picker.style.left = '0px';
-            picker.style.right = 'auto';
-            picker.style.top = '0px';
-            picker.style.bottom = 'auto';
-            picker.style.visibility = 'hidden';
-            const origin = picker.getBoundingClientRect();
-            const host = origin.left || origin.top ? state.portal.getBoundingClientRect() : null;
-            const minX = Math.max(inset, host?.left ?? -Infinity);
-            const maxX = Math.min(viewportWidth - inset, host?.right ?? Infinity);
-            const boundedLeft = Math.max(minX, Math.min(left, maxX - width));
-            const minY = Math.max(inset, host?.top ?? 0) + inset;
-            const maxY = Math.min(viewportHeight - inset, host?.bottom ?? Infinity) - inset;
-            const height = picker.getBoundingClientRect().height;
-            const below = Math.max(0, maxY - rect.bottom - gap);
-            const above = Math.max(0, rect.top - minY - gap);
-            const top = below < Math.min(height, 160) && above > below ? rect.top - height - gap : rect.bottom + gap;
-            picker.style.left = Math.round(boundedLeft - origin.left) + 'px';
-            picker.style.top = Math.round(Math.max(minY, Math.min(top, maxY - height)) - origin.top) + 'px';
-            picker.style.visibility = '';
-        };
-        const choose = (state, index) => {
-            const option = state.control.options[index];
-            if (!option || option.disabled) return;
-            if (state.control.selectedIndex !== index) {
-                state.control.selectedIndex = index;
-                state.control.dispatchEvent(new Event('input', { bubbles: true }));
-                state.control.dispatchEvent(new Event('change', { bubbles: true }));
-            }
-            sync(state);
-            close(true);
-        };
-        // The list mirrors the options as the browser shows them (label, hidden ones left out).
-        const render = state => {
-            picker.replaceChildren(...[...state.control.options].flatMap((option, index) => {
-                if (option.hidden) return [];
-                const choice = element('button', 'lg-select-option', option.label);
-                choice.type = 'button';
-                choice.dataset.lgSelectIndex = String(index);
-                choice.setAttribute('role', 'option');
-                choice.setAttribute('aria-selected', String(option.selected));
-                choice.tabIndex = option.selected ? 0 : -1;
-                choice.disabled = option.disabled;
-                choice.addEventListener('click', () => choose(state, index));
-                return [choice];
-            }));
-        };
-        // Options that change while the list is open (Polyfin adds sources as it finds them) show at
-        // once, as in a customizable picker; the focused option keeps the focus.
-        const optionsObserver = new MutationObserver(() => {
-            const state = active;
-            if (!state) return;
-            if (state.control.disabled || !state.control.options.length) {
-                close(true);
-                return;
-            }
-            const focused = picker.contains(document.activeElement) ? Number(document.activeElement.dataset.lgSelectIndex) : -1;
-            render(state);
-            position();
-            if (focused >= 0) focusChoice(focused);
-        });
-        const open = (state, direction) => {
-            if (!(states.has(state) || state.native) || state.control.disabled || !state.control.options.length) return;
-            if (active === state) {
-                close(true);
-                return;
-            }
-            close(false);
-            active = state;
-            if (picker.parentElement !== state.portal) state.portal.append(picker);
-            if (state.native) state.trigger.setAttribute('data-lg-menu-open', '');
-            else state.trigger.setAttribute('aria-expanded', 'true');
-            // A native list takes its options' text size (the track fields' is smaller).
-            picker.style.fontSize = state.native ? getComputedStyle(state.control.options[0]).fontSize : '';
-            render(state);
-            optionsObserver.observe(state.control, {
-                childList: true, subtree: true, characterData: true, attributes: true,
-                attributeFilter: ['disabled', 'hidden', 'label', 'selected']
-            });
-            picker.hidden = false;
-            position();
-            focusChoice(selectedIndex(state), direction);
-        };
-        // A native list's state is kept per select, so a second press closes it; the picker joins the
-        // select's dialog, whose focus trap would otherwise take the focus back.
-        const nativeState = target => {
-            const control = target instanceof Element ? target.closest(NATIVE_LISTS) : null;
-            if (!ownLists || !control || control.multiple || control.size > 1 || control.disabled || stateByControl.has(control) ||
-                control.querySelector('optgroup') || !enabled()) {
-                return null;
-            }
-            let state = nativeStates.get(control);
-            if (!state) {
-                state = { control, shell: control, trigger: control, portal: document.body, native: true };
-                nativeStates.set(control, state);
-            }
-            state.portal = control.closest('.dialog,dialog') || document.body;
-            return state;
-        };
-        const triggerElement = triggerClass => {
-            const trigger = element('button', 'emby-button lg-select-trigger' + (triggerClass ? ' ' + triggerClass : ''));
-            trigger.type = 'button';
-            trigger.setAttribute('aria-haspopup', 'listbox');
-            trigger.setAttribute('aria-expanded', 'false');
-            return trigger;
-        };
-        const register = ({ control, shell, trigger, portal, restore = null }) => {
-            const state = { control, shell, trigger, portal, sync: () => sync(state) };
-            states.add(state);
-            stateByControl.set(control, state);
-            trigger.addEventListener('click', () => open(state));
-            trigger.addEventListener('keydown', event => {
-                if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-                event.preventDefault();
-                open(state, event.key === 'ArrowDown' ? 'down' : 'up');
-            });
-            control.addEventListener('change', state.sync);
-            const observer = new MutationObserver(state.sync);
-            observer.observe(control, { attributes: true, attributeFilter: ['disabled'], childList: true, subtree: true });
-            state.destroy = () => {
-                if (!states.delete(state)) return;
-                if (active === state) close(false);
-                control.removeEventListener('change', state.sync);
-                observer.disconnect();
-                stateByControl.delete(control);
-                restore?.();
-            };
-            return state;
-        };
-        const create = ({ shellClass = '', controlClass = '', triggerClass = '', portal = document.body } = {}) => {
-            const control = element('select', 'lg-select-native' + (controlClass ? ' ' + controlClass : ''));
-            const shell = element('div', 'lg-select' + (shellClass ? ' ' + shellClass : ''));
-            const trigger = triggerElement(triggerClass);
-            control.tabIndex = -1;
-            control.setAttribute('aria-hidden', 'true');
-            shell.append(control, trigger);
-            return register({ control, shell, trigger, portal });
-        };
-        const adopt = (control, { shellClass = '', triggerClass = '', portal = document.body } = {}) => {
-            const existing = stateByControl.get(control);
-            if (existing) return existing;
-            if (!(control instanceof HTMLSelectElement) || !control.parentElement) return null;
-            const parent = control.parentElement;
-            const shell = element('div', 'lg-select' + (shellClass ? ' ' + shellClass : ''));
-            const trigger = triggerElement(triggerClass);
-            const original = {
-                tabIndex: control.tabIndex,
-                ariaHidden: control.getAttribute('aria-hidden'),
-                labels: []
-            };
-            const triggerId = control.id ? control.id + '-trigger' : 'lg-select-trigger-' + ++generatedId;
-            trigger.id = triggerId;
-            if (control.id) {
-                const labels = [...document.querySelectorAll('label[for]')].filter(label => label.htmlFor === control.id);
-                labels.forEach((label, index) => {
-                    original.labels.push({ label, htmlFor: label.htmlFor, id: label.id });
-                    if (!label.id) label.id = control.id + '-label-' + index;
-                    label.htmlFor = triggerId;
-                });
-                if (labels.length) trigger.setAttribute('aria-labelledby', labels.map(label => label.id).join(' '));
-            }
-            if (!trigger.hasAttribute('aria-labelledby') && control.hasAttribute('aria-labelledby')) {
-                trigger.setAttribute('aria-labelledby', control.getAttribute('aria-labelledby'));
-            }
-            if (!trigger.hasAttribute('aria-labelledby') && control.hasAttribute('aria-label')) {
-                trigger.setAttribute('aria-label', control.getAttribute('aria-label'));
-            }
-            control.classList.add('lg-select-native');
-            control.tabIndex = -1;
-            control.setAttribute('aria-hidden', 'true');
-            parent.insertBefore(shell, control);
-            shell.append(control, trigger);
-            return register({
-                control, shell, trigger, portal,
-                restore: () => {
-                    original.labels.forEach(({ label, htmlFor, id }) => {
-                        label.htmlFor = htmlFor;
-                        if (id) label.id = id;
-                        else label.removeAttribute('id');
-                    });
-                    control.classList.remove('lg-select-native');
-                    control.tabIndex = original.tabIndex;
-                    if (original.ariaHidden === null) control.removeAttribute('aria-hidden');
-                    else control.setAttribute('aria-hidden', original.ariaHidden);
-                    if (shell.parentElement) shell.before(control);
-                    shell.remove();
-                }
-            });
-        };
-        listen(document, 'pointerdown', event => {
-            if (active && !active.shell.contains(event.target) && !picker.contains(event.target)) close(false);
-        }, true);
-        // Keys - Only while focus is in the open picker (Escape also on its trigger); Tab closes it and
-        // moves on from the trigger, and focus that lands anywhere else closes it.
-        listen(document, 'keydown', event => {
-            if (!active) return;
-            const focused = document.activeElement;
-            if (event.key === 'Escape' && (picker.contains(focused) || focused === active.trigger)) {
-                event.preventDefault();
-                close(true);
-                return;
-            }
-            if (!picker.contains(focused)) return;
-            if (event.key === 'Tab') {
-                close(true);
-                return;
-            }
-            const options = choices();
-            const current = options.indexOf(document.activeElement);
-            if (event.key === 'Home' || event.key === 'End' || event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault();
-                const index = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 :
-                    Math.min(options.length - 1, Math.max(0, current + (event.key === 'ArrowDown' ? 1 : -1)));
-                options[index]?.focus();
-                return;
-            }
-            if ((event.key === 'Enter' || event.key === ' ') && document.activeElement?.dataset.lgSelectIndex !== undefined) {
-                event.preventDefault();
-                choose(active, Number(document.activeElement.dataset.lgSelectIndex));
-            }
-        });
-        // Native lists - Jellyfin's own sheet (TV layouts) prevents these events first and stays.
-        listen(document, 'mousedown', event => {
-            if (event.button !== 0 || event.defaultPrevented || coarsePointer.matches) return;
-            const state = nativeState(event.target);
-            if (!state) return;
-            event.preventDefault();
-            state.control.focus({ preventScroll: true });
-            open(state);
-        });
-        listen(document, 'keydown', event => {
-            if (active || event.defaultPrevented || event.ctrlKey || event.metaKey ||
-                !['ArrowDown', 'ArrowUp', 'Enter', ' ', 'F4'].includes(event.key)) {
-                return;
-            }
-            const state = nativeState(event.target);
-            if (!state) return;
-            event.preventDefault();
-            open(state, event.key === 'ArrowUp' ? 'up' : 'down');
-        });
-        listen(document, 'focusin', event => {
-            if (active && !picker.contains(event.target) && !active.shell.contains(event.target)) close(false);
-        });
-        listen(window, 'resize', position);
-        // Scrolling - Placement from a scroll handler lags the compositor by a frame: a scrolling view
-        // closes the picker, as it hides the tooltip; the picker's own list scrolls freely.
-        listen(window, 'scroll', event => {
-            if (active && !(event.target instanceof Node && picker.contains(event.target))) close(false);
-        }, true);
-        listen(document, 'visibilitychange', () => { if (document.hidden) close(false); });
-        return {
-            create,
-            adopt,
-            get: control => stateByControl.get(control) || null,
-            stop() {
-                close(false);
-                [...states].forEach(state => state.destroy());
-                picker.remove();
-            }
-        };
-    }
-    const selectController = createSelectController();
-    // Preference selects - Host pages use native selects inside a scrolling view. Adopt each regular
-    // field on those pages so the shared picker keeps its viewport position; media-track selects keep
-    // their dedicated playback behavior.
-    const preferenceSelects = new Set();
-    function clearPreferenceSelects() {
-        for (const select of preferenceSelects) select.destroy();
-        preferenceSelects.clear();
-    }
-    function syncPreferenceSelects() {
-        if (!route().startsWith('#/mypreferences')) {
-            clearPreferenceSelects();
-            return;
-        }
-        const current = new Set();
-        for (const control of document.querySelectorAll('select.emby-select,select.emby-select-withcolor')) {
-            if (!(control instanceof HTMLSelectElement)) continue;
-            const existing = selectController.get(control);
-            if (existing) {
-                if (existing.shell.classList.contains('lg-host-select')) {
-                    existing.sync();
-                    preferenceSelects.add(existing);
-                    current.add(existing);
-                }
-                continue;
-            }
-            if (control.multiple || control.size > 1 || control.classList.contains('detailTrackSelect') ||
-                control.classList.contains('lg-select-native')) continue;
-            const select = selectController.adopt(control, { shellClass: 'lg-host-select' });
-            if (!select) continue;
-            select.sync();
-            preferenceSelects.add(select);
-            current.add(select);
-        }
-        for (const select of [...preferenceSelects]) {
-            if (!select.control.isConnected || !current.has(select)) {
-                select.destroy();
-                preferenceSelects.delete(select);
-            }
-        }
-    }
     // Owned attributes - Attributes written on native controls keep the value they replaced and one
     // value per owner; releasing one shows the next, unless the page has written its own since.
     const ownedAttributes = new Map();
@@ -578,7 +234,7 @@
     function pruneOwnedAttributes() {
         for (const node of ownedAttributes.keys()) if (!node.isConnected) ownedAttributes.delete(node);
     }
-    // Names - The text a control gives assistive technology: hidden parts (aria-hidden icons) do not count.
+    // Names - The text a control gives assistive technology, without its aria-hidden icons.
     const ownText = node => [...node.childNodes].map(child => child.nodeType === Node.TEXT_NODE ? child.nodeValue :
         child instanceof Element && !child.matches('[aria-hidden="true"],.hide,[hidden]') ? ownText(child) : '').join('');
     // Names - The theme names a control only while it has no name of its own: no text, no
@@ -658,6 +314,12 @@
         }
         return null;
     }
+    // Variables - Written on the element that paints them ('' removes them): from <html>, every node
+    // would inherit them, and each slide would restyle the whole page.
+    function setBackdrop(name, art) {
+        const style = document.querySelector('.backgroundContainer')?.style;
+        if (style && style.getPropertyValue(name) !== art) style.setProperty(name, art);
+    }
     function rememberBackdrop(art, key, page) {
         if (stopped || !key) return;
         const match = /^url\(["']?(.*?)["']?\)$/.exec(art || '');
@@ -688,12 +350,11 @@
         lastBackdropKey = '';
         cancelBackdropRequest();
         document.documentElement.classList.toggle('lg-has-last-backdrop', false);
-        document.documentElement.style.removeProperty('--lg-last-backdrop');
+        setBackdrop('--lg-backdrop', '');
     }
     // Backdrops - Reuse the session's last backdrop on pages without their own (search, settings).
     // key is empty while the theme is inactive or nobody is signed in.
     function syncLastBackdrop(key) {
-        const root = document.documentElement;
         if (!key || (lastBackdropKey && key !== lastBackdropKey)) {
             clearLastBackdrop();
             return;
@@ -707,12 +368,8 @@
         // Loading routes may have no page: keep this boolean, or the class toggle below would loop.
         const eligible = currentRoute === '#/search' || Boolean(page && !excluded && !hasOwnBackdrop);
         const active = eligible && !!lastBackdrop && key === lastBackdropKey;
-        root.classList.toggle('lg-has-last-backdrop', active);
-        if (!active) {
-            root.style.removeProperty('--lg-last-backdrop');
-        } else if (root.style.getPropertyValue('--lg-last-backdrop') !== lastBackdrop) {
-            root.style.setProperty('--lg-last-backdrop', lastBackdrop);
-        }
+        document.documentElement.classList.toggle('lg-has-last-backdrop', active);
+        if (active) setBackdrop('--lg-backdrop', lastBackdrop);
     }
     const shuffle = list => {
         for (let i = list.length - 1; i > 0; i--) {
@@ -721,11 +378,8 @@
         }
         return list;
     };
-    // Random items - A one-item probe of the random listing gives its total, then a window at a random
-    // index under it reaches the whole listing even when a client ignores random sorting. The probe
-    // sorts at random too, as the window does: Jellyfin's total is the whole library, while Polyfin
-    // draws among a library's first titles, reports those as the total and keeps the draw, which the
-    // window then pages through. A total of the unsorted library would put the window past the draw.
+    // Random items - A one-item probe gives the total, then a window at a random index reaches the whole
+    // catalog on servers that ignore random sorting. Same sort in both: Polyfin draws among fewer titles.
     async function randomItems(api, userId, query, limit) {
         const probe = await api.getItems(userId, { ...query, SortBy: 'Random', Limit: 1 });
         if (!probe?.Items?.length) return [];
@@ -770,7 +424,7 @@
     // nodes (null for the empty shell); heroEmpty: nothing to show.
     let hero = null, heroParts = null, homeScene = null, items = [], client = null, identity = '', index = 0;
     let loading = false, retryAt = 0, generation = 0, lastError = '', heroEmpty = false;
-    let elapsed = 0, lastTick = 0, frame = 0, wasRunning = false, hovered = false, touching = false;
+    let elapsed = 0, lastTick = 0, clock = 0, wasRunning = false, hovered = false, touching = false;
     let action = 0;
     const SLIDE_COUNT = 8, SLIDE_DURATION = 9000, COLLECTION_BUDGET = 60;
     // Pause - The viewer's choice outlives rebuilds of the banner, until the page reloads.
@@ -778,17 +432,9 @@
     // Sharpness - The sizes slides are asked in: few, so the server resizes and caches each once.
     const SLIDE_WIDTHS = [1920, 2560, 3840];
     let slideWidth = SLIDE_WIDTHS[0];
+    // Slides - The images already whole in this session: a rebuilt banner shows them at once.
+    const loadedSlides = new Set();
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    // Details pages - The item id each page last showed (viewbeforeshow, in the task that shows the page;
-    // viewshow comes frames later): the collection mark waits for the page of its item.
-    const viewIds = new WeakMap();
-    const rememberViewId = e => {
-        if (e.target instanceof Element && e.target.matches('.itemDetailPage') && e.detail?.params?.id) {
-            viewIds.set(e.target, e.detail.params.id);
-        }
-    };
-    listen(document, 'viewbeforeshow', rememberViewId, true);
-    listen(document, 'viewshow', rememberViewId, true);
     const details = item => {
         const q = new URLSearchParams({ id: item.Id });
         const server = client?.serverId?.();
@@ -801,10 +447,11 @@
         hero?.remove();
         hero = null;
         heroParts = null;
-        cancelAnimationFrame(frame);
-        frame = 0;
+        clearTimeout(clock);
         document.documentElement.classList.toggle('lg-has-home-backdrop', false);
-        document.documentElement.style.removeProperty('--lg-backdrop');
+        document.documentElement.classList.toggle('lg-has-frameless-hero', false);
+        // Off home, search and settings keep the session's last backdrop in the same variable.
+        if (!document.documentElement.classList.contains('lg-has-last-backdrop')) setBackdrop('--lg-backdrop', '');
         hovered = touching = false;
     }
     // Reset - Drops in-flight loads and Play requests: the next mount loads again.
@@ -824,8 +471,8 @@
         heroEmpty = false;
         identity = key;
     }
+    const homePage = () => [...document.querySelectorAll('.homePage')].find(visible);
     const homeSections = page => page && [...page.querySelectorAll('.homeSectionsContainer')].find(visible);
-    const shownHomePage = () => [...document.querySelectorAll('.homePage')].find(visible);
     // Recent titles - A home row links to tab=1 of one library. Its matching navigation link provides
     // the library label already chosen by Jellyfin, so simplification never needs translated title text.
     const RECENT_TITLES = '.verticalSection .sectionTitleContainer > a.more.sectionTitleTextButton[href] > .sectionTitle';
@@ -838,11 +485,12 @@
             delete heading.dataset.lgHomeRecentLabel;
         });
     }
-    function syncHomeLibraryTitles(page) {
-        if (!enabled() || !settings.homeLibraryNamesOnly || !home()) {
+    function syncHomeLibraryTitles(on, page) {
+        if (!on || !settings.homeLibraryNamesOnly) {
             clearHomeLibraryTitles();
             return;
         }
+        // By the page shown, not the route: on the way out, home stays on screen for a moment.
         if (!page) return;
         const labels = new Map();
         for (const link of document.querySelectorAll('.lnkMediaFolder[href]')) {
@@ -863,7 +511,6 @@
     }
     // Banner - A shell of its final size holds its place from the first home frame, filled by the
     // session's items or a load; none after an empty load (a later find then moves the rows once).
-    // The home page and its rows are read by the caller, before its writes.
     function syncHero(sections) {
         if (!settings.homeCarousel || !home() || !identity || (!items.length && heroEmpty)) return;
         if (!sections) return;
@@ -893,10 +540,10 @@
             if (!visible(hero)) removeHero();
             return;
         }
-        const page = shownHomePage();
+        const page = homePage();
         const sections = homeSections(page);
         if (!sections) return;
-        if (!settings.homeCarousel && homeScene?.page === page && homeScene.key === key) return;
+        if (!settings.homeCarousel && items.length && homeScene?.page === page && homeScene.key === key) return;
         if (heroParts && hero?.isConnected && hero.parentNode === sections.parentNode) return;
         if (!items.length) {
             if (loading || Date.now() < retryAt) return;
@@ -908,8 +555,7 @@
                     IncludeItemTypes: 'Movie,Series', Recursive: true, EnableImages: true, ImageTypes: 'Backdrop,Primary',
                     Fields: 'Overview,Genres,CommunityRating,OfficialRating,ProductionYear,ProviderIds,' + BACKDROP_FIELDS
                 };
-                // Library-scoped queries make each library contribute. Ten
-                // items per view give every library a share instead of the largest one.
+                // Ten items per view give every library a share instead of the largest one.
                 const views = (await api.getUserViews({}, userId))?.Items || [];
                 const parts = views.map(() => []);
                 const direct = views.map((view, i) => randomItems(api, userId, { ...query, ParentId: view.Id }, 10)
@@ -935,6 +581,8 @@
                 if (run === generation) {
                     loading = false;
                     retryAt = Date.now() + 30000;
+                    // Known even if home is left meanwhile: coming back must not wait on an empty shell.
+                    heroEmpty = !items.length;
                 }
             }
         }
@@ -944,18 +592,16 @@
             return;
         }
         // No item to show: the shell leaves, and the rows move up once.
-        heroEmpty = !items.length;
         if (heroEmpty) {
             removeHero();
             return;
         }
-        syncHero(homeSections(page));
+        syncHero(homeSections(homePage()));
     }
     // Home backdrop - --lg-backdrop and the class that shows it, for the banner and the still backdrop.
     function showHomeBackdrop(art) {
-        const root = document.documentElement;
-        if (root.style.getPropertyValue('--lg-backdrop') !== art) root.style.setProperty('--lg-backdrop', art);
-        root.classList.toggle('lg-has-home-backdrop', true);
+        setBackdrop('--lg-backdrop', art);
+        document.documentElement.classList.toggle('lg-has-home-backdrop', true);
     }
     // Still backdrop - Show the first of four candidates whose image loads; no retries.
     async function mountHomeBackdrop(page, key) {
@@ -974,8 +620,9 @@
     function createHero() {
         hero = element('section', 'lg-hero');
         hero.id = 'lg-hero';
-        hero.addEventListener('mouseenter', () => { hovered = true; });
-        hero.addEventListener('mouseleave', () => {
+        // Hover - A tap is no hover: its leave would only come with a tap elsewhere.
+        hero.addEventListener('pointerenter', e => { hovered = e.pointerType !== 'touch'; });
+        hero.addEventListener('pointerleave', () => {
             hovered = false;
             resumeClock();
         });
@@ -999,7 +646,9 @@
                 return;
             }
             suppressClickUntil = 0;
-            if (items.length < 2) return;
+            if (!heroParts || items.length < 2) return;
+            // A swipe back shows the one slide not loaded ahead.
+            loadSlide((index - 1 + items.length) % items.length);
             gesture = { id: e.pointerId, x: e.clientX, y: e.clientY };
             touching = true;
         }, { passive: true });
@@ -1025,12 +674,21 @@
                 suppressClickUntil = 0;
             }
         }, true);
+        syncHeroLook();
         return hero;
     }
-    // Sharpness - A backdrop covers the banner: it fills its width, or its height when the banner is
-    // narrower than 16:9 (phones). Device pixels count up to a ratio of 2; a hidden page uses the window.
-    function slideImageWidth() {
-        const box = hero.getBoundingClientRect();
+    // Look - Shape and indicators change in place: account settings can arrive while the banner loads,
+    // and a rebuild would start that load again.
+    function syncHeroLook() {
+        if (!hero) return;
+        setAttribute(hero, 'data-lg-hero-shape', settings.homeCarouselShape);
+        document.documentElement.classList.toggle('lg-has-frameless-hero', settings.homeCarouselShape !== 'card');
+        hero.classList.toggle('lg-has-segments', settings.homeCarouselIndicators === 'segments');
+    }
+    // Sharpness - A backdrop covers its layer, not always the banner's size: its width, or its height when
+    // narrower than 16:9 (phones). Pixel ratios count up to 2; a hidden page uses the window.
+    function slideImageWidth(backdrops) {
+        const box = backdrops.getBoundingClientRect();
         const width = box.width || document.documentElement.clientWidth;
         const needed = Math.max(width, box.height * 16 / 9) * Math.min(window.devicePixelRatio || 1, 2);
         return SLIDE_WIDTHS.find(size => size >= needed) || SLIDE_WIDTHS[SLIDE_WIDTHS.length - 1];
@@ -1038,14 +696,15 @@
     function fillHero() {
         const backdrops = element('div', 'lg-hero-backdrops');
         backdrops.setAttribute('aria-hidden', 'true');
-        slideWidth = slideImageWidth();
-        // Slides - Empty until shown (render): the artwork of one loads with the slide before it.
-        for (let i = 0; i < items.length; i++) backdrops.append(element('div'));
+        backdrops.append(...items.map(() => element('div')));
+        hero.append(backdrops, element('div', 'lg-hero-scrim'));
+        slideWidth = slideImageWidth(backdrops);
         const parts = {
             slides: [...backdrops.children], kicker: element('div', 'lg-hero-kicker'), title: element('a'),
             meta: element('div', 'lg-hero-meta'), overview: element('p', 'lg-hero-overview'),
             play: element('button', 'lg-hero-button lg-hero-play'), info: element('a', 'lg-hero-button lg-hero-info'),
-            dots: [], status: element('p', 'lg-hero-status'), pause: element('button', 'lg-hero-pause')
+            dotRow: element('div', 'lg-hero-dots'), dots: [], pause: element('button', 'lg-hero-pause'),
+            status: element('p', 'lg-hero-status')
         };
         const inner = element('div', 'lg-hero-content'), title = element('h1', 'lg-hero-title');
         title.append(parts.title);
@@ -1058,7 +717,7 @@
         parts.info.append(infoIcon);
         actions.append(parts.play, parts.info);
         inner.append(actions);
-        const controls = element('div', 'lg-hero-controls'), dots = element('div', 'lg-hero-dots');
+        const controls = element('div', 'lg-hero-controls'), dots = parts.dotRow;
         items.forEach((item, i) => {
             const button = element('button', 'lg-hero-dot');
             button.type = 'button';
@@ -1075,10 +734,10 @@
             syncHeroLabels();
             resumeClock();
         });
-        controls.append(parts.pause, dots);
+        controls.append(dots, parts.pause);
         parts.status.setAttribute('role', 'status');
         parts.status.hidden = true;
-        hero.append(backdrops, element('div', 'lg-hero-scrim'), inner, controls, parts.status);
+        hero.append(inner, controls, parts.status);
         heroParts = parts;
     }
     // Labels - Written by every render and language pass, so a language change needs no rebuild.
@@ -1097,6 +756,25 @@
         setAttribute(parts.pause, parts.pause.hasAttribute('data-lg-tooltip') ? 'data-lg-tooltip' : 'title', pauseLabel);
         setText(parts.status, parts.status.dataset.lgHeroStatus ? translate(parts.status.dataset.lgHeroStatus) : '');
     }
+    // Slides - Each asks for its image once: the shown slide and the next, not the whole banner at once.
+    // A slide stays hidden until its image is whole (stylesheet); a failed one is asked again next lap.
+    const slideUrl = i => backdropUrl(client, items[i], slideWidth);
+    function loadSlide(i) {
+        const slide = heroParts.slides[i];
+        if (slide.style.backgroundImage) return;
+        const url = slideUrl(i);
+        slide.style.backgroundImage = backdropArt(url);
+        if (loadedSlides.has(url)) return;
+        slide.classList.toggle('lg-is-loading', true);
+        void loadImage(url).loaded.then(image => {
+            if (!image) {
+                slide.style.backgroundImage = '';
+                return;
+            }
+            loadedSlides.add(url);
+            slide.classList.toggle('lg-is-loading', false);
+        });
+    }
     function render(next) {
         if (!heroParts || !items.length) return;
         elapsed = 0;
@@ -1105,16 +783,12 @@
         index = (next + items.length) % items.length;
         const item = items[index], parts = heroParts;
         // The page backdrop reuses the slide's own URL: one download per image.
-        const art = backdropArt(backdropUrl(client, item, slideWidth));
+        const art = backdropArt(slideUrl(index));
         showHomeBackdrop(art);
         rememberBackdrop(art, identity, hero);
-        // Slides - The one shown and the next load their artwork, rather than every slide at once:
-        // two backdrops when the home opens, a third with each slide. A low-end device keeps its
-        // memory and its data for the rows.
-        for (const i of [index, (index + 1) % items.length]) {
-            const slide = parts.slides[i];
-            if (!slide.style.backgroundImage) slide.style.backgroundImage = i === index ? art : backdropArt(backdropUrl(client, items[i], slideWidth));
-        }
+        // Keep only one slide ahead, including on touch screens and when the indicators receive focus.
+        loadSlide(index);
+        loadSlide((index + 1) % items.length);
         parts.slides.forEach((n, i) => n.classList.toggle('lg-is-active', i === index));
         parts.dots.forEach((n, i) => {
             n.classList.toggle('lg-is-active', i === index);
@@ -1131,26 +805,41 @@
         syncHeroLabels();
         resumeClock();
     }
-    // Carousel - The clock runs on animation frames only while the banner can advance; whatever
-    // paused it (the pause button, hover, touch, focus, a Play request, a hidden tab) resumes it.
+    // Carousel - The clock ticks only while the banner can advance; whatever paused it resumes it. Not on
+    // animation frames: they would keep the browser drawing an idle page.
     function resumeClock() {
-        if (!frame && hero) frame = requestAnimationFrame(tick);
+        clearTimeout(clock);
+        if (hero) tick();
     }
-    function tick(now) {
-        frame = 0;
+    function tick() {
+        const now = performance.now();
         // Keyboard focus inside the banner pauses it; a dot or arrow clicked with the pointer does not.
         const focused = document.documentElement.dataset.lgInput === 'keyboard' && !!hero?.contains(document.activeElement);
         const running = !!(hero?.isConnected && items.length > 1 && home() && !document.hidden && !motion.matches &&
             !viewerPaused && !hovered && !touching && !focused && !hero.querySelector('[aria-busy="true"]'));
         if (running && wasRunning && lastTick) {
             const delta = now - lastTick;
-            // A gap over 250 ms means the tab or device was suspended: do not count it.
-            if (delta < 250) elapsed += delta;
-            if (elapsed >= SLIDE_DURATION) render(index + 1);
+            // A gap over 1 s means the tab or device was suspended: do not count it.
+            if (delta < 1000) elapsed += delta;
+            if (elapsed >= SLIDE_DURATION) {
+                render(index + 1);
+                return;
+            }
         }
+        syncHeroProgress();
         wasRunning = running;
         lastTick = now;
-        if (running) resumeClock();
+        if (running) clock = setTimeout(tick, settings.homeCarouselProgress ? 100 : 250);
+    }
+    // Progress - The current dot fills in steps of the clock, half a pixel each: a CSS animation would
+    // keep the browser drawing an idle page. Without the property, the bar is full (stylesheet).
+    function syncHeroProgress() {
+        if (!heroParts) return;
+        if (settings.homeCarouselProgress && items.length > 1 && !motion.matches) {
+            heroParts.dotRow.style.setProperty('--lg-hero-progress', (elapsed / SLIDE_DURATION).toFixed(3));
+        } else {
+            heroParts.dotRow.style.removeProperty('--lg-hero-progress');
+        }
     }
     // Playback - Open the details page (a series' next episode); playback stays the user's choice there.
     async function play(item, button) {
@@ -1249,9 +938,41 @@
         root.style.setProperty('--lg-scrollbar-width', `${scrollbar}px`);
         return true;
     }
-    // Playback - The app navigation belongs to browsing, never to the player or its startup spinner:
-    // the player mounts before Jellyfin opens #/video, and this pass lands before that frame paints.
-    // Only fullscreen playback is -onTop; a theme video plays behind a details page without it.
+    // Pending - Jellyfin draws before the preferences extension brings the account's choices: the bar
+    // waits for them, then the page once a user is signed in, 2 s at most and once per session.
+    let settingsPending = preferencesEnabled, pendingSession = '';
+    let settingsPendingTimer = settingsPending ? setTimeout(releaseSettings, 2000) : 0;
+    function releaseSettings() {
+        settingsPending = false;
+        pendingSession = sessionKey(currentClient());
+        schedule();
+    }
+    // Hold - Settings asked for a user not waited for yet: the first wait keeps its end, a sign-in without
+    // a reload starts one, marked at once since the pass of this frame has already run.
+    function holdForSettings() {
+        const key = sessionKey(currentClient());
+        if (key === pendingSession) return;
+        pendingSession = key;
+        if (!settingsPending) {
+            settingsPending = true;
+            clearTimeout(settingsPendingTimer);
+            settingsPendingTimer = setTimeout(releaseSettings, 2000);
+        }
+        syncSettingsPending(enabled(), key);
+    }
+    function syncSettingsPending(on, key) {
+        const root = document.documentElement;
+        if (on && settingsPending) setAttribute(root, 'data-lg-settings-pending', key ? 'page' : 'header');
+        else root.removeAttribute('data-lg-settings-pending');
+    }
+    // Buttons - The stylesheet paints the layout: React owns the row, so no node moves.
+    function syncHeaderButtons(on) {
+        const layout = on ? settings.headerButtons : 'separate', root = document.documentElement;
+        if (layout === 'separate') root.removeAttribute('data-lg-header-buttons');
+        else setAttribute(root, 'data-lg-header-buttons', layout);
+    }
+    // Playback - No navigation over the player or its startup spinner: it mounts before Jellyfin opens
+    // #/video. Only fullscreen playback is -onTop; a theme video plays behind a details page.
     function syncPlaybackPage(on) {
         const playing = route() === '#/video' || document.querySelector('.videoPlayerContainer-onTop') !== null;
         document.documentElement.classList.toggle('lg-is-playback-page', on && playing);
@@ -1281,9 +1002,7 @@
     const COLLECTION_ITEMS = '.collectionItems:not(.hide):not([hidden])';
     // Items - Name, image and type of the route's library or details item, asked once per session and
     // id as soon as the route shows it, before the page's own image requests queue up ahead of it.
-    // Types - A details item's type, also read from the card that opened it: React removes a
-    // library's cards before Jellyfin shows the details page.
-    const routeItems = new Map(), itemTypes = new Map();
+    const routeItems = new Map();
     let routeItemsKey = '';
     // Posters - --lg-poster-min-width (Custom CSS, or the settings page on <html>) turns Jellyfin's poster
     // grids into columns: the stylesheet needs this mark, an unset variable keeps Jellyfin's widths.
@@ -1322,8 +1041,9 @@
         });
         return null;
     }
-    // Collections - A details item's type: from the card that opened it, read while it is still in
-    // the document (the route changes first), else from the route's item.
+    // Types - A details item's type, from the card that opened it, else from the route's item. The card is
+    // read as the route changes: React removes it before Jellyfin shows the details page.
+    const itemTypes = new Map();
     function detailsType(api, key, id) {
         if (!key) return '';
         const name = routeItemName(key, id);
@@ -1331,12 +1051,22 @@
         if (card) itemTypes.set(name, card.getAttribute('data-type'));
         return itemTypes.get(name) || routeItem(api, key, id)?.Type || '';
     }
-    // Context - The library page shown (v12 libraries use topParentId; item links may still use
-    // #/list), or a collection's details page.
+    // Views - The item id each details page last showed (viewbeforeshow, in the task that shows it;
+    // viewshow comes frames later): the collection mark waits for the page of its item.
+    const viewIds = new WeakMap();
+    const rememberViewId = e => {
+        if (e.target instanceof Element && e.target.matches('.itemDetailPage') && e.detail?.params?.id) {
+            viewIds.set(e.target, e.detail.params.id);
+        }
+    };
+    listen(document, 'viewbeforeshow', rememberViewId, true);
+    listen(document, 'viewshow', rememberViewId, true);
+    // Context - The library page shown, or a collection's details page. v12 libraries use topParentId;
+    // item links may still use #/list and parentId.
+    const routeLibraryId = () => route() === '#/details' ? '' : params().get('topParentId') || params().get('parentId') || '';
     function pageCardContext() {
-        const path = route(), api = currentClient(), key = sessionKey(api);
-        const libraryId = path !== '#/details' && (params().get('topParentId') || params().get('parentId'));
-        const id = path === '#/details' && params().get('id');
+        const api = currentClient(), key = sessionKey(api), libraryId = routeLibraryId();
+        const id = route() === '#/details' && params().get('id');
         if (libraryId) {
             routeItem(api, key, libraryId);
             // Every library route shares this layout, so the page is recognized by it, not by route;
@@ -1373,7 +1103,7 @@
         document.documentElement.classList.toggle('lg-has-library-card', false);
         document.documentElement.classList.toggle('lg-has-alpha-picker', false);
         document.documentElement.classList.toggle('lg-has-page-card-backdrop', false);
-        document.documentElement.style.removeProperty('--lg-page-card-backdrop');
+        setBackdrop('--lg-page-card-backdrop', '');
     }
     function syncPageCard(context) {
         if (!context) {
@@ -1401,7 +1131,7 @@
         // Jellyfin's letter picker shows on the library page: content reserves its width.
         root.classList.toggle('lg-has-alpha-picker', kind === 'library' && Boolean(page.querySelector('.alphaPicker-fixed-right')));
         rememberBackdrop(art, key, page);
-        if (root.style.getPropertyValue('--lg-page-card-backdrop') !== art) root.style.setProperty('--lg-page-card-backdrop', art);
+        setBackdrop('--lg-page-card-backdrop', art);
         root.classList.toggle('lg-has-page-card-backdrop', true);
         if (!scene.loading && scene.art === 'none' && Date.now() >= scene.retry && typeof api.getItems === 'function') {
             void loadPageCardBackdrop(scene, api);
@@ -1489,7 +1219,7 @@
     function clearLibraryCard() {
         clearLibraryControls();
         document.querySelectorAll('.lg-library-section,.lg-library-title,.lg-library-image').forEach(node => node.remove());
-        // Legacy layouts keep their toolbar (the card) in the cached page: a return asks for its image again.
+        // Legacy layouts keep the card in the cached page: a return asks for its image again.
         document.querySelectorAll('.lg-library-card').forEach(node => {
             libraryImageCards.delete(node);
             node.classList.remove('lg-library-card', 'lg-has-image');
@@ -1544,8 +1274,9 @@
     }
     function syncPendingControls(on) {
         const toolbar = libraryToolbar();
-        const library = on && route() !== '#/details' && Boolean(params().get('topParentId') || params().get('parentId'));
-        if (library && location.hash !== pendingRoute) {
+        const library = on && Boolean(routeLibraryId());
+        if (!library) pendingRoute = '';
+        else if (location.hash !== pendingRoute) {
             pendingRoute = location.hash;
             pendingUntil = Date.now() + 2000;
         }
@@ -1582,7 +1313,7 @@
         if (!compact) return clearLibraryPrimaryLabels(toolbar);
         for (const button of toolbar.querySelectorAll('button.MuiButton-containedPrimary')) {
             if (button.textContent.trim() || button.querySelector('.MuiButton-startIcon') ||
-                button.matches('.MuiButtonGroup-grouped:not(.MuiButtonGroup-firstButton)')) {
+                button.matches('.MuiButtonGroup-grouped:not(:first-child)')) {
                 clearLibraryPrimaryLabel(button);
                 continue;
             }
@@ -1670,8 +1401,7 @@
         const borderTop = parseFloat(cardStyle.borderTopWidth) || 0;
         const borderBottom = parseFloat(cardStyle.borderBottomWidth) || 0;
         const headerRect = header.getBoundingClientRect();
-        // Offsets run from the inline-start edge (the right one in RTL), as the stylesheet places
-        // them; their -left names stay so either file can reach users first from the CDN.
+        // Offsets run from the inline-start edge (the right one in RTL), as the stylesheet places them.
         const rtl = getComputedStyle(toolbar).direction === 'rtl';
         const fromStart = (rect, box) => rtl ? box.right - rect.right : rect.left - box.left;
         if (compact) {
@@ -1929,7 +1659,7 @@
         });
     }
     listen(document, 'change', () => { if (enabled()) syncTrackLabels(); }, true);
-    // Play - Phones show the script's Play or Resume label (data-lg-play-label) in the button.
+    // Play - The button shows the script's Play or Resume label (data-lg-play-label).
     function syncPlayLabels() {
         document.querySelectorAll('.itemDetailPage .btnPlay .detailButton-content').forEach(node => {
             const resume = node.closest('.itemDetailPage').querySelector('.btnReplay:not(.hide)');
@@ -1984,6 +1714,369 @@
     function syncLanguage() {
         syncHeroLabels();
         document.querySelectorAll('.lg-detail-metadata > summary').forEach(node => setText(node, translate('ItemDetails')));
+    }
+
+    // =====================================================================
+    // Selects
+    // =====================================================================
+    // Controller - The browser's own picker can lose its anchor in a scrolling view: managed selects share
+    // one placed in the window, and the native controls keep the values, forms and change events.
+    function createSelectController() {
+        let active = null;
+        let generatedId = 0;
+        const states = new Set();
+        const stateByControl = new WeakMap();
+        // Native lists - Without customizable selects (Firefox, Safari), the browser's list is as wide as
+        // its longest option: a mouse or keyboard press opens the picker instead, touch keeps that list.
+        const ownLists = !CSS.supports('appearance', 'base-select');
+        const NATIVE_LISTS = 'select:is(.emby-select,.emby-select-withcolor,.detailTrackSelect)';
+        const nativeStates = new WeakMap();
+        const coarsePointer = matchMedia('(pointer: coarse)');
+        const picker = element('div', 'lg-select-picker');
+        picker.id = 'lg-select-picker';
+        picker.setAttribute('role', 'listbox');
+        picker.hidden = true;
+        const selectedIndex = state => {
+            const index = state.control.selectedIndex;
+            return index >= 0 && !state.control.options[index]?.disabled ? index :
+                [...state.control.options].findIndex(option => !option.disabled);
+        };
+        const choices = () => [...picker.querySelectorAll('.lg-select-option:not(:disabled)')];
+        const focusChoice = (index, direction) => {
+            const options = choices();
+            (options.find(node => Number(node.dataset.lgSelectIndex) === index) ||
+                options[direction === 'up' ? options.length - 1 : 0])?.focus();
+        };
+        const close = focus => {
+            const state = active;
+            if (!state) return;
+            active = null;
+            optionsObserver.disconnect();
+            picker.hidden = true;
+            picker.replaceChildren();
+            if (state.native) state.trigger.removeAttribute('data-lg-menu-open');
+            else state.trigger.setAttribute('aria-expanded', 'false');
+            if (focus && state.trigger.isConnected) state.trigger.focus();
+        };
+        const sync = state => {
+            if (!states.has(state)) return;
+            setText(state.trigger, state.control.selectedOptions[0]?.textContent || '');
+            if (state.trigger.disabled !== state.control.disabled) state.trigger.disabled = state.control.disabled;
+        };
+        const position = () => {
+            const state = active;
+            if (!state || picker.hidden) return;
+            const rect = state.trigger.getBoundingClientRect();
+            const inset = 12, gap = 8;
+            const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+            const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+            const width = Math.min(rect.width, Math.max(0, viewportWidth - inset * 2));
+            const left = Math.min(Math.max(inset, rect.left), viewportWidth - inset - width);
+            picker.style.width = width + 'px';
+            picker.style.maxHeight = Math.min(360, viewportHeight * .55) + 'px';
+            picker.style.left = '0px';
+            picker.style.right = 'auto';
+            picker.style.top = '0px';
+            picker.style.bottom = 'auto';
+            picker.style.visibility = 'hidden';
+            const origin = picker.getBoundingClientRect();
+            const host = origin.left || origin.top ? state.portal.getBoundingClientRect() : null;
+            const minX = Math.max(inset, host?.left ?? -Infinity);
+            const maxX = Math.min(viewportWidth - inset, host?.right ?? Infinity);
+            const boundedLeft = Math.max(minX, Math.min(left, maxX - width));
+            const minY = Math.max(inset, host?.top ?? 0) + inset;
+            const maxY = Math.min(viewportHeight - inset, host?.bottom ?? Infinity) - inset;
+            const height = picker.getBoundingClientRect().height;
+            const below = Math.max(0, maxY - rect.bottom - gap);
+            const above = Math.max(0, rect.top - minY - gap);
+            const top = below < Math.min(height, 160) && above > below ? rect.top - height - gap : rect.bottom + gap;
+            picker.style.left = Math.round(boundedLeft - origin.left) + 'px';
+            picker.style.top = Math.round(Math.max(minY, Math.min(top, maxY - height)) - origin.top) + 'px';
+            picker.style.visibility = '';
+        };
+        const choose = (state, index) => {
+            const option = state.control.options[index];
+            if (!option || option.disabled) return;
+            if (state.control.selectedIndex !== index) {
+                state.control.selectedIndex = index;
+                state.control.dispatchEvent(new Event('input', { bubbles: true }));
+                state.control.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            sync(state);
+            close(true);
+        };
+        // The list mirrors the options as the browser shows them (label, hidden ones left out).
+        const render = state => {
+            picker.replaceChildren(...[...state.control.options].flatMap((option, index) => {
+                if (option.hidden) return [];
+                const choice = element('button', 'lg-select-option', option.label);
+                choice.type = 'button';
+                choice.dataset.lgSelectIndex = String(index);
+                choice.setAttribute('role', 'option');
+                choice.setAttribute('aria-selected', String(option.selected));
+                choice.tabIndex = option.selected ? 0 : -1;
+                choice.disabled = option.disabled;
+                choice.addEventListener('click', () => choose(state, index));
+                return [choice];
+            }));
+        };
+        // Options that change while the list is open (Polyfin adds sources as it finds them) show at
+        // once, as in a customizable picker; the focused option keeps the focus.
+        const optionsObserver = new MutationObserver(() => {
+            const state = active;
+            if (!state) return;
+            if (state.control.disabled || !state.control.options.length) {
+                close(true);
+                return;
+            }
+            const focused = picker.contains(document.activeElement) ? Number(document.activeElement.dataset.lgSelectIndex) : -1;
+            render(state);
+            position();
+            if (focused >= 0) focusChoice(focused);
+        });
+        const open = (state, direction) => {
+            if (!(states.has(state) || state.native) || state.control.disabled || !state.control.options.length) return;
+            if (active === state) {
+                close(true);
+                return;
+            }
+            close(false);
+            active = state;
+            if (picker.parentElement !== state.portal) state.portal.append(picker);
+            if (state.native) state.trigger.setAttribute('data-lg-menu-open', '');
+            else state.trigger.setAttribute('aria-expanded', 'true');
+            // A native list takes its options' text size (the track fields' is smaller).
+            picker.style.fontSize = state.native ? getComputedStyle(state.control.options[0]).fontSize : '';
+            render(state);
+            optionsObserver.observe(state.control, {
+                childList: true, subtree: true, characterData: true, attributes: true,
+                attributeFilter: ['disabled', 'hidden', 'label', 'selected']
+            });
+            picker.hidden = false;
+            position();
+            focusChoice(selectedIndex(state), direction);
+        };
+        // A native list's state is kept per select, so a second press closes it; the picker joins the
+        // select's dialog, whose focus trap would otherwise take the focus back.
+        const nativeState = target => {
+            const control = target instanceof Element ? target.closest(NATIVE_LISTS) : null;
+            if (!ownLists || !control || control.multiple || control.size > 1 || control.disabled || stateByControl.has(control) ||
+                control.querySelector('optgroup') || !enabled()) {
+                return null;
+            }
+            let state = nativeStates.get(control);
+            if (!state) {
+                state = { control, shell: control, trigger: control, portal: document.body, native: true };
+                nativeStates.set(control, state);
+            }
+            state.portal = control.closest('.dialog,dialog') || document.body;
+            return state;
+        };
+        const triggerElement = () => {
+            const trigger = element('button', 'emby-button lg-select-trigger');
+            trigger.type = 'button';
+            trigger.setAttribute('aria-haspopup', 'listbox');
+            trigger.setAttribute('aria-expanded', 'false');
+            return trigger;
+        };
+        const register = ({ control, shell, trigger, portal, restore = null }) => {
+            const state = { control, shell, trigger, portal, sync: () => sync(state) };
+            states.add(state);
+            stateByControl.set(control, state);
+            trigger.addEventListener('click', () => open(state));
+            trigger.addEventListener('keydown', event => {
+                if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+                event.preventDefault();
+                open(state, event.key === 'ArrowDown' ? 'down' : 'up');
+            });
+            control.addEventListener('change', state.sync);
+            const observer = new MutationObserver(state.sync);
+            observer.observe(control, { attributes: true, attributeFilter: ['disabled'], childList: true, subtree: true });
+            state.destroy = () => {
+                if (!states.delete(state)) return;
+                if (active === state) close(false);
+                control.removeEventListener('change', state.sync);
+                observer.disconnect();
+                stateByControl.delete(control);
+                restore?.();
+            };
+            return state;
+        };
+        const create = ({ shellClass = '', controlClass = '', portal = document.body } = {}) => {
+            const control = element('select', 'lg-select-native' + (controlClass ? ' ' + controlClass : ''));
+            const shell = element('div', 'lg-select' + (shellClass ? ' ' + shellClass : ''));
+            const trigger = triggerElement();
+            control.tabIndex = -1;
+            control.setAttribute('aria-hidden', 'true');
+            shell.append(control, trigger);
+            return register({ control, shell, trigger, portal });
+        };
+        const adopt = (control, { shellClass = '' } = {}) => {
+            const existing = stateByControl.get(control);
+            if (existing) return existing;
+            if (!(control instanceof HTMLSelectElement) || !control.parentElement) return null;
+            const parent = control.parentElement;
+            const shell = element('div', 'lg-select' + (shellClass ? ' ' + shellClass : ''));
+            const trigger = triggerElement();
+            const original = {
+                tabIndex: control.tabIndex,
+                ariaHidden: control.getAttribute('aria-hidden'),
+                labels: []
+            };
+            const triggerId = control.id ? control.id + '-trigger' : 'lg-select-trigger-' + ++generatedId;
+            trigger.id = triggerId;
+            if (control.id) {
+                const labels = [...document.querySelectorAll('label[for]')].filter(label => label.htmlFor === control.id);
+                labels.forEach((label, index) => {
+                    original.labels.push({ label, htmlFor: label.htmlFor, id: label.id });
+                    if (!label.id) label.id = control.id + '-label-' + index;
+                    label.htmlFor = triggerId;
+                });
+                if (labels.length) trigger.setAttribute('aria-labelledby', labels.map(label => label.id).join(' '));
+            }
+            if (!trigger.hasAttribute('aria-labelledby') && control.hasAttribute('aria-labelledby')) {
+                trigger.setAttribute('aria-labelledby', control.getAttribute('aria-labelledby'));
+            }
+            if (!trigger.hasAttribute('aria-labelledby') && control.hasAttribute('aria-label')) {
+                trigger.setAttribute('aria-label', control.getAttribute('aria-label'));
+            }
+            control.classList.add('lg-select-native');
+            control.tabIndex = -1;
+            control.setAttribute('aria-hidden', 'true');
+            parent.insertBefore(shell, control);
+            shell.append(control, trigger);
+            return register({
+                control, shell, trigger, portal: document.body,
+                restore: () => {
+                    original.labels.forEach(({ label, htmlFor, id }) => {
+                        label.htmlFor = htmlFor;
+                        if (id) label.id = id;
+                        else label.removeAttribute('id');
+                    });
+                    control.classList.remove('lg-select-native');
+                    control.tabIndex = original.tabIndex;
+                    if (original.ariaHidden === null) control.removeAttribute('aria-hidden');
+                    else control.setAttribute('aria-hidden', original.ariaHidden);
+                    if (shell.parentElement) shell.before(control);
+                    shell.remove();
+                }
+            });
+        };
+        listen(document, 'pointerdown', event => {
+            if (active && !active.shell.contains(event.target) && !picker.contains(event.target)) close(false);
+        }, true);
+        // Keys - Only while focus is in the open picker (Escape also on its trigger). Captured: the press
+        // that opens it moves no option, and dialogs that keep their keys from the player still work.
+        listen(document, 'keydown', event => {
+            if (!active) return;
+            const focused = document.activeElement;
+            if (event.key === 'Escape' && (picker.contains(focused) || focused === active.trigger)) {
+                event.preventDefault();
+                close(true);
+                return;
+            }
+            if (!picker.contains(focused)) return;
+            if (event.key === 'Tab') {
+                close(true);
+                return;
+            }
+            const options = choices();
+            const current = options.indexOf(document.activeElement);
+            if (event.key === 'Home' || event.key === 'End' || event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const index = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 :
+                    Math.min(options.length - 1, Math.max(0, current + (event.key === 'ArrowDown' ? 1 : -1)));
+                options[index]?.focus();
+                return;
+            }
+            if ((event.key === 'Enter' || event.key === ' ') && document.activeElement?.dataset.lgSelectIndex !== undefined) {
+                event.preventDefault();
+                choose(active, Number(document.activeElement.dataset.lgSelectIndex));
+            }
+        }, true);
+        // Native lists - Jellyfin's own sheet (TV layouts) prevents these events first and stays.
+        listen(document, 'mousedown', event => {
+            if (event.button !== 0 || event.defaultPrevented || coarsePointer.matches) return;
+            const state = nativeState(event.target);
+            if (!state) return;
+            event.preventDefault();
+            state.control.focus({ preventScroll: true });
+            open(state);
+        });
+        listen(document, 'keydown', event => {
+            if (active || event.defaultPrevented || event.ctrlKey || event.metaKey ||
+                !['ArrowDown', 'ArrowUp', 'Enter', ' ', 'F4'].includes(event.key)) {
+                return;
+            }
+            const state = nativeState(event.target);
+            if (!state) return;
+            event.preventDefault();
+            open(state, event.key === 'ArrowUp' ? 'up' : 'down');
+        });
+        listen(document, 'focusin', event => {
+            if (active && !picker.contains(event.target) && !active.shell.contains(event.target)) close(false);
+        });
+        listen(window, 'resize', position);
+        // Scrolling - Placement from a scroll handler lags the compositor by a frame: a scrolling view
+        // closes the picker, as it hides the tooltip; the picker's own list scrolls freely.
+        listen(window, 'scroll', event => {
+            if (active && !(event.target instanceof Node && picker.contains(event.target))) close(false);
+        }, true);
+        listen(document, 'visibilitychange', () => { if (document.hidden) close(false); });
+        return {
+            create,
+            adopt,
+            get: control => stateByControl.get(control) || null,
+            // A page that leaves with its picker open reports nothing else.
+            sync() {
+                if (active && !visible(active.trigger)) close(false);
+            },
+            stop() {
+                close(false);
+                [...states].forEach(state => state.destroy());
+                picker.remove();
+            }
+        };
+    }
+    const selectController = createSelectController();
+    // Preference selects - Jellyfin's settings pages scroll in a view of their own: their selects are
+    // adopted, except track fields.
+    const preferenceSelects = new Set();
+    function clearPreferenceSelects() {
+        for (const select of preferenceSelects) select.destroy();
+        preferenceSelects.clear();
+    }
+    function syncPreferenceSelects() {
+        if (!route().startsWith('#/mypreferences')) {
+            clearPreferenceSelects();
+            return;
+        }
+        const current = new Set();
+        for (const control of document.querySelectorAll('select.emby-select,select.emby-select-withcolor')) {
+            if (!(control instanceof HTMLSelectElement)) continue;
+            const existing = selectController.get(control);
+            if (existing) {
+                if (existing.shell.classList.contains('lg-host-select')) {
+                    existing.sync();
+                    preferenceSelects.add(existing);
+                    current.add(existing);
+                }
+                continue;
+            }
+            if (control.multiple || control.size > 1 || control.classList.contains('detailTrackSelect') ||
+                control.classList.contains('lg-select-native')) continue;
+            const select = selectController.adopt(control, { shellClass: 'lg-host-select' });
+            if (!select) continue;
+            select.sync();
+            preferenceSelects.add(select);
+            current.add(select);
+        }
+        for (const select of [...preferenceSelects]) {
+            if (!current.has(select)) {
+                select.destroy();
+                preferenceSelects.delete(select);
+            }
+        }
     }
 
     // =====================================================================
@@ -2053,13 +2146,18 @@
             shield?.remove();
             if (node.hasAttribute('data-lg-tooltip-held')) node.removeAttribute('data-lg-tooltip-held');
         }
-        function keepHeldTooltip(node, label) {
+        // Title - Moved to the themed hint; it also names an unnamed control, as natively, until it
+        // empties or the page names the control.
+        function takeTitle(node, label) {
             setAttribute(node, 'data-lg-tooltip', label);
             if (label.trim() && node.matches('button,a,[role="button"]') && mayName(node)) {
                 setOwnedAttribute(node, 'aria-label', label, 'tooltip');
             } else {
                 releaseOwnedAttribute(node, 'aria-label', 'tooltip');
             }
+        }
+        function keepHeldTooltip(node, label) {
+            takeTitle(node, label);
             if (!node.querySelector(':scope > [data-lg-tooltip-shield]')) {
                 const shield = element('span');
                 shield.setAttribute('data-lg-tooltip-shield', '');
@@ -2102,8 +2200,7 @@
             rivals.set(node, value);
             return true;
         }
-        // An empty title still moves: it stops a parent hint, as natively. A title also names an
-        // unnamed control, as natively, until it empties or the page names the control.
+        // An empty title still moves: it stops a parent hint, as natively.
         function claim(node) {
             if (!claiming || !(node instanceof Element) || !claimable(node)) return;
             if (heldPlay(node)) {
@@ -2119,12 +2216,7 @@
                 return;
             }
             node.removeAttribute('title');
-            setAttribute(node, 'data-lg-tooltip', fresh);
-            if (fresh.trim() && node.matches('button,a,[role="button"]') && mayName(node)) {
-                setOwnedAttribute(node, 'aria-label', fresh, 'tooltip');
-            } else {
-                releaseOwnedAttribute(node, 'aria-label', 'tooltip');
-            }
+            takeTitle(node, fresh);
             if (node === active && !popup.hidden) show();
         }
         const claimTree = root => {
@@ -2300,7 +2392,7 @@
     // =====================================================================
     // Scheduler
     // =====================================================================
-    let scheduled = 0;
+    let scheduled = 0, mountTimer = 0, passHash = '';
     // Stylesheet pending - Jellyfin adds Custom CSS after this script starts (after its branding
     // request): the app, not its splash, waits up to 2 s for the theme's styles.
     let styleGate = null, styleGateTimer = 0;
@@ -2323,16 +2415,16 @@
     let layoutNodes = [];
     const layoutObserver = new ResizeObserver(() => {
         if (stopped) return;
-        placeLibraryControlsIf(syncHeaderInset(enabled()), false);
+        placeMovedControls(syncHeaderInset(enabled()));
     });
-    // Controls - Placed before the frame paints when the header gap moved the card or a card first shows
-    // (not from the layout observer: it watches the row this resizes); other changes wait one frame.
-    function placeLibraryControlsIf(moved, first) {
+    // Controls - The layout observer places them before the frame paints only when the header gap moved
+    // their card: it watches the row this resizes, so other changes wait one frame.
+    function placeMovedControls(moved) {
         const toolbar = libraryToolbar();
         const card = document.querySelector('.lg-library-page .lg-library-section .lg-library-title');
         const placed = toolbar?.classList.contains('lg-is-in-card') &&
             toolbar.classList.contains('lg-is-compact') === compactLibrary.matches;
-        if (card && toolbar && (placed ? moved : first)) {
+        if (card && placed && moved) {
             placeLibraryControls();
         } else {
             syncLibraryControls();
@@ -2348,20 +2440,26 @@
         nodes.forEach(node => layoutObserver.observe(node));
         layoutNodes = nodes;
     }
-    // Schedule - Cheap syncs run in one pass (a page's first frame is final), home mounting at most once
-    // per 150 ms. State, session, page, the header, the home page and the poster width are read before
-    // any write: a layout read after a write forces a style recalculation.
-    const schedule = () => {
+    // Pass - Cheap syncs run together (a page's first frame is final), home mounting at most once per
+    // 150 ms; state, session and page are read before any write, which would force a style recalc.
+    const runPass = () => {
+        if (scheduled) cancelAnimationFrame(scheduled);
+        scheduled = 0;
         if (stopped) return;
+        passHash = location.hash;
         const on = enabled(), api = on ? currentClient() : null, key = on ? sessionKey(api) : '';
         const context = key ? pageCardContext() : null;
-        const homePage = on && home() ? shownHomePage() : undefined, homeRows = homeSections(homePage);
         const posterWidth = posterWidthSet(on);
-        observeLayout(on);
-        const moved = syncHeaderInset(on);
+        const carousel = on && settings.homeCarousel && home();
+        const page = carousel || (on && settings.homeLibraryNamesOnly) ? homePage() : undefined;
+        const sections = carousel ? homeSections(page) : undefined;
         if (on && styleGate) openStyleGate();
         tooltipController.sync(on);
         pruneOwnedAttributes();
+        observeLayout(on);
+        syncSettingsPending(on, key);
+        syncHeaderButtons(on);
+        syncHeaderInset(on);
         syncPageMarks(on);
         syncPlaybackPage(on);
         syncPosterWidth(posterWidth);
@@ -2372,10 +2470,11 @@
         }
         syncLanguage();
         syncPageCard(context);
-        placeLibraryControlsIf(moved, true);
+        placeLibraryControls();
         syncPendingControls(on);
         if (on) syncPreferenceSelects();
         else clearPreferenceSelects();
+        selectController.sync();
         if (on) {
             syncLibraryPopovers();
             syncMenuTriggers();
@@ -2390,72 +2489,69 @@
         } else {
             collectionFilterController.stop();
         }
-        syncHomeLibraryTitles(homePage);
+        syncHomeLibraryTitles(on, page);
         if (on) {
             syncHomeSession(api, key);
-            syncHero(homeRows);
+            syncHero(sections);
         }
         resumeClock();
-        if (scheduled) return;
-        scheduled = setTimeout(() => {
-            scheduled = 0;
+        if (mountTimer) return;
+        mountTimer = setTimeout(() => {
+            mountTimer = 0;
             void mount();
         }, 150);
     };
-    // Frames - Jellyfin changes the page in many batches per frame, and each pass reads the layout:
-    // a pass after each batch paid a style recalculation for it. The page observer, the routes, image
-    // loads and the clock only mark a pass as due; it runs once, in the next frame, before it paints.
-    // A hidden page has no frames: its due pass runs as it shows or hides. Without frames, at once.
-    let passDue = false, passFrame = 0;
-    const runPass = () => {
-        passDue = false;
-        if (passFrame) cancelAnimationFrame(passFrame);
-        passFrame = 0;
-        schedule();
-    };
-    const schedulePass = () => {
+    // Schedule - Jellyfin changes the page many times per frame and every pass reads the layout: one
+    // pass, before the frame paints, covers them all. A hidden page gets it as it shows again.
+    const schedule = () => {
         if (stopped) return;
-        passDue = true;
         if (typeof requestAnimationFrame !== 'function') runPass();
-        else if (!passFrame) passFrame = requestAnimationFrame(runPass);
+        else if (!scheduled) scheduled = requestAnimationFrame(runPass);
     };
-    listen(document, 'visibilitychange', () => { if (passDue) runPass(); });
-    // Observer - One for the whole page. The banner, the tooltip popup (written on every hover) and the
-    // settings form are ignored: their own writes would run the passes again, and mount the banner in a loop.
+    listen(document, 'visibilitychange', () => { if (scheduled) runPass(); });
+    const routeChanged = () => {
+        if (location.hash === passHash) schedule();
+        else runPass();
+    };
+    // Observer - One for the whole page. The banner, the tooltip popup and the settings form are ignored:
+    // their own writes would run the passes again, and mount the banner in a loop.
     const ownMutation = record => record.target instanceof Element &&
         (record.target.closest('#lg-hero,#lg-tooltip,#lg-preferences') !== null ||
         (record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].every(node => node === tooltipController.popup)));
-    // Playback - While the player shows (lg-is-playback-page), its controls change many times a second
-    // (its clock, its slider): changes and image loads inside it mark no pass, nor does the clock. The
-    // player coming or going, a route, a page shown and the menus opened over it still do.
-    const PLAYER = '#videoOsdPage,.videoPlayerContainer';
-    const playback = () => document.documentElement.classList.contains('lg-is-playback-page');
-    const inPlayer = node => node instanceof Element && node.closest(PLAYER) !== null;
+    // Playback - The player's clock and controls change many times a second: while it shows, what happens
+    // inside it runs no pass. Its own container still does, as it comes, goes or leaves the front.
+    const playing = () => document.documentElement.classList.contains('lg-is-playback-page');
+    const inPlayer = node => playing() && node instanceof Element &&
+        Boolean(node.parentElement?.closest('#videoOsdPage,.videoPlayerContainer'));
     const observer = new MutationObserver(records => {
-        const playing = playback();
-        if (!records.every(record => ownMutation(record) || (playing && inPlayer(record.target)))) schedulePass();
+        if (records.every(record => ownMutation(record) || inPlayer(record.target))) return;
+        routeChanged();
     });
     observer.observe(document.documentElement, {
         childList: true, subtree: true, attributes: true,
         attributeFilter: ['class', 'hidden', 'data-id', 'data-type', 'disabled', 'lang', 'data-culture', 'data-theme']
     });
-    listen(window, 'hashchange', schedulePass);
-    listen(window, 'popstate', schedulePass);
+    // Route - A pass at once: the card that opened a page, still in the document, tells its item's type.
+    // Jellyfin's router fires no event (pushState): its first page change runs it (observer above).
+    listen(window, 'hashchange', routeChanged);
+    listen(window, 'popstate', routeChanged);
     listen(window, 'resize', () => {
         syncHeaderInset(enabled());
         syncLibraryControls();
     });
-    // Pages - Jellyfin shows a legacy page, then names its item (viewbeforeshow) in a later microtask
-    // of the same task: a pass then marks the page before its first frame. This pass runs at once, not
-    // in a frame: a frame asked for from a frame callback comes after that frame paints, so a page shown
-    // from one would first paint unmarked.
+    // Pages - Jellyfin shows a legacy page, then names its item (viewbeforeshow) in a later microtask of
+    // the same task: a pass at once marks the page before its first frame.
     listen(document, 'viewbeforeshow', runPass, true);
     listen(document, 'viewshow', runPass, true);
     // Images - Posters and the library image change the layout when they load, without a mutation.
-    listen(document, 'load', e => { if (!(playback() && inPlayer(e.target))) schedulePass(); }, true);
+    listen(document, 'load', event => {
+        if (!inPlayer(event.target)) schedule();
+    }, true);
     // Clock - Once a second for what nothing reports: the 30 s and 60 s retries, a paused carousel,
-    // layout changes the layout observer does not watch. None of them shows during playback.
-    const poll = setInterval(() => { if (!playback()) schedulePass(); }, 1000);
+    // layout changes the layout observer does not watch. The player shows none of them.
+    const poll = setInterval(() => {
+        if (!playing()) schedule();
+    }, 1000);
 
     // =====================================================================
     // Lifecycle
@@ -2468,7 +2564,6 @@
         },
         selects: selectController,
         preferences: {
-            assets: ASSETS,
             assetUrl,
             loaderChoices,
             api: currentClient,
@@ -2480,14 +2575,14 @@
             params,
             route,
             sameId,
-            enabled,
             applyCore: applyCoreSettings
         },
         stop() {
             stopped = true;
+            document.documentElement.classList.toggle('lg-is-low-end', false);
             openStyleGate();
-            clearTimeout(scheduled);
-            if (passFrame) cancelAnimationFrame(passFrame);
+            if (scheduled) cancelAnimationFrame(scheduled);
+            clearTimeout(mountTimer);
             clearInterval(poll);
             observer.disconnect();
             layoutObserver.disconnect();
@@ -2495,9 +2590,11 @@
             clearLastBackdrop();
             clearHome();
             clearHomeLibraryTitles();
+            clearTimeout(settingsPendingTimer);
+            syncSettingsPending(false);
+            syncHeaderButtons(false);
             clearHeaderInset();
             syncPlaybackPage(false);
-            document.documentElement.classList.toggle('lg-is-low-end', false);
             syncPosterWidth(false);
             clearPageMarks();
             clearPendingControls();
@@ -2523,7 +2620,7 @@
             delete window[KEY];
         }
     };
-    schedule();
+    runPass();
     if (preferencesEnabled && !document.getElementById('lg-preferences-script')) {
         const script = document.createElement('script');
         script.id = 'lg-preferences-script';
@@ -2531,6 +2628,7 @@
         script.setAttribute('data-lg-managed', '');
         script.onerror = () => {
             script.remove();
+            releaseSettings();
             console.error('LumaaGlaass could not load the preferences extension.');
         };
         document.head.append(script);

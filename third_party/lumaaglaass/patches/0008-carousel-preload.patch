@@ -1,0 +1,30 @@
+diff --git a/assets/lumaaglaass.js b/assets/lumaaglaass.js
+index 2affce4..f14af11 100644
+--- a/assets/lumaaglaass.js
++++ b/assets/lumaaglaass.js
+@@ -734,17 +734,6 @@
+             syncHeroLabels();
+             resumeClock();
+         });
+-        // Any slide is one press away once the pointer or the focus reaches the dots. A touch screen
+-        // announces no press: there, the other slides load once the first image has.
+-        const loadSlides = () => items.forEach((_, i) => loadSlide(i));
+-        for (const type of ['mouseenter', 'focusin']) {
+-            dots.addEventListener(type, loadSlides);
+-        }
+-        if (matchMedia('(hover: none)').matches) {
+-            void loadImage(slideUrl(0)).loaded.then(() => {
+-                if (heroParts === parts) loadSlides();
+-            });
+-        }
+         controls.append(dots, parts.pause);
+         parts.status.setAttribute('role', 'status');
+         parts.status.hidden = true;
+@@ -797,6 +786,7 @@
+         const art = backdropArt(slideUrl(index));
+         showHomeBackdrop(art);
+         rememberBackdrop(art, identity, hero);
++        // Keep only one slide ahead, including on touch screens and when the indicators receive focus.
+         loadSlide(index);
+         loadSlide((index + 1) % items.length);
+         parts.slides.forEach((n, i) => n.classList.toggle('lg-is-active', i === index));

@@ -82,7 +82,6 @@
         if (text) node.textContent = text;
         return node;
     };
-    const route = () => location.hash.split('?')[0].replace(/\.html$/, '');
     const visible = node => node && !node.closest('.hide,[hidden]') && node.getClientRects().length > 0;
     // Writes - Only real changes: the main theme's page observer and tooltip claim react to each write.
     const setText = (node, value) => {
@@ -94,8 +93,7 @@
     const setDisabled = (node, value) => {
         if (node.disabled !== value) node.disabled = value;
     };
-    // Titles - The main theme moves title to data-lg-tooltip for its styled hint: a title is read from
-    // either, and written (removed for null) only when it changes.
+    // Titles - The main theme moves title to data-lg-tooltip for its hint: a title is read from either.
     const titleOf = node => node.hasAttribute('title') ? node.getAttribute('title') : node.getAttribute('data-lg-tooltip');
 
     // =====================================================================
@@ -281,7 +279,9 @@
             content: '';
             display: inline-block;
             border-block: 6px solid transparent;
-            border-inline-start: 9px solid currentColor;
+            border-left: 9px solid currentColor;
+            /* Triangle - Forced colors paint the transparent borders: the shape is clipped too. */
+            clip-path: polygon(0 0, 100% 50%, 0 100%);
             margin-inline-end: 12px;
             vertical-align: -1px;
         }
@@ -306,12 +306,13 @@
         select.getAttribute('label') || select.getAttribute('aria-label') || '';
     const optionSignature = select => JSON.stringify(Array.from(select.options,
         option => [option.value, option.textContent, option.disabled, Boolean(option.parentElement.disabled)]));
+    // Context - By the page shown, not the route: on the way out, it stays on screen for a moment.
     function context() {
         const page = Array.from(document.querySelectorAll('#itemDetailPage')).find(visible);
         const select = page?.querySelector('.selectSource');
         const form = select?.closest('.trackSelections');
         const label = select && labelFor(select);
-        if (route() !== '#/details' || !form || !unhidden(form) || !select.options.length || !label ||
+        if (!form || !unhidden(form) || !select.options.length || !label ||
             page.classList.contains('lg-collection-page')) {
             return null;
         }
@@ -336,6 +337,12 @@
             setDisabled(button, !selectable(select, select.options[index]));
             setAttribute(button, 'aria-pressed', String(index === select.selectedIndex));
         });
+    }
+    // Rebuild - Polyfin adds sources as it finds them: the focus keeps its place in the list.
+    function replaceRows(list, rows) {
+        const focused = Array.from(list.children).indexOf(document.activeElement);
+        list.replaceChildren(...rows);
+        list.children[focused]?.focus({ preventScroll: true });
     }
 
     // =====================================================================
@@ -405,8 +412,7 @@
             setAttribute(list, 'aria-label', label);
             const signature = optionSignature(select);
             if (current.signature !== signature) {
-                const fragment = document.createDocumentFragment();
-                Array.from(select.options).forEach((option, index) => {
+                replaceRows(list, Array.from(select.options, (option, index) => {
                     const button = element('button', 'lg-source-panel-option');
                     button.type = 'button';
                     button.dataset.lgSourceIndex = String(index);
@@ -419,9 +425,8 @@
                     } else {
                         button.textContent = text;
                     }
-                    fragment.append(button);
-                });
-                list.replaceChildren(fragment);
+                    return button;
+                }));
                 current.signature = signature;
             }
             syncRows(list, select);
@@ -491,7 +496,7 @@
             const { list, fields, launch } = active;
             const signature = optionSignature(ctx.select);
             if (signature !== active.signature) {
-                list.replaceChildren(...Array.from(ctx.select.options, (option, index) => {
+                replaceRows(list, Array.from(ctx.select.options, (option, index) => {
                     const button = element('button', 'lg-source-dialog-option', option.textContent);
                     button.type = 'button';
                     button.addEventListener('click', () => {
@@ -563,9 +568,10 @@
             sourceArea.append(list);
             const tracks = element('div', 'lg-source-dialog-tracks');
             const fields = ['.selectAudio', '.selectSubtitles'].map(selector => {
-                const wrapper = element('label', 'lg-source-dialog-field');
-                const label = element('span');
                 const picker = selects()?.create({ portal: dialog });
+                // A label would pass its clicks to the picker's hidden native select.
+                const wrapper = element(picker ? 'div' : 'label', 'lg-source-dialog-field');
+                const label = element('span');
                 const select = picker?.control || element('select', 'emby-select');
                 label.id = 'lg-source-dialog-' + selector.slice(1) + '-label';
                 if (picker) picker.trigger.setAttribute('aria-labelledby', label.id);

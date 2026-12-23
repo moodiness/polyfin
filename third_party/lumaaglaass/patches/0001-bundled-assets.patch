@@ -1,14 +1,13 @@
 diff --git a/assets/lumaaglaass.js b/assets/lumaaglaass.js
-index 294394e..998b73d 100644
+index 3b7dd9e..53fe91b 100644
 --- a/assets/lumaaglaass.js
 +++ b/assets/lumaaglaass.js
-@@ -21,12 +21,13 @@
+@@ -37,12 +37,12 @@
+         Object.entries(loaderSettings).filter(([name, value]) => value !== defaults[name])));
      let settings = loaderSettings;
-     // Assets - Extensions load from this script's folder when it comes from the repository, so a pinned
-     // revision stays pinned. A query suffix also follows every extension, which makes a cache-busted
--    // main script and its dependent files update as one unit. A pasted copy uses the main branch.
-+    // main script and its dependent files update as one unit. A pasted copy uses the copy Polyfin
-+    // bundles, from the web client's own address, in the version of the running server.
+     // Assets - Extensions load from this script's folder with its query, so a pinned or cache-busted
+-    // revision stays whole. A pasted copy uses the main branch.
++    // revision stays whole. Pasted scripts use the files bundled with this server.
      const ASSET_SOURCE = (() => {
          const source = document.currentScript?.src || '';
          const match = source.match(/^(.*\/assets\/)lumaaglaass\.js([?#].*)?$/);
@@ -16,5 +15,5 @@ index 294394e..998b73d 100644
 -            { root: 'https://cdn.jsdelivr.net/gh/Dyhlio/LumaaGlaass@main/assets/', suffix: '' };
 +            { root: 'polyfin/themes/lumaaglaass/latest/assets/', suffix: '' };
      })();
-     const ASSETS = ASSET_SOURCE.root;
-     const assetUrl = path => ASSETS + path + ASSET_SOURCE.suffix;
+     const assetUrl = path => ASSET_SOURCE.root + path + ASSET_SOURCE.suffix;
+     // Settings - The preferences extension changes the main theme's own options here. ready is false
