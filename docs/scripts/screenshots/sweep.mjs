@@ -63,25 +63,37 @@ const steps = [
       const groups = '#remember-seriesGroups'
       const waitFor = (control, checked) =>
         page.waitForSelector(`${control}[aria-checked="${checked}"]:enabled`, { timeout: 5000 })
+      const toggle = async (control) => {
+        // Restoring the scroll position can still move a visible switch after
+        // reload. Stop the scroll and let the locator check the target is stable.
+        await page.$eval(control, (button) =>
+          button.scrollIntoView({ block: 'center', behavior: 'instant' }),
+        )
+        await page.locator(control).click()
+      }
       const forget = async (control) => {
-        await page.click(control)
+        await toggle(control)
         await page.waitForSelector('dialog[open]')
         await page.keyboard.press('Escape')
         await page.waitForSelector('dialog[open]', { hidden: true })
         await waitFor(control, true)
-        await page.click(control)
-        await page.waitForSelector('dialog[open] button:last-child')
-        await page.click('dialog[open] button:last-child')
+        await toggle(control)
+        await page.locator('dialog[open] button:last-child').click()
+        await page.waitForSelector('dialog[open]', { hidden: true })
         await waitFor(control, false)
       }
       await waitFor(exact, false)
-      await page.click(exact)
+      await toggle(exact)
       await waitFor(groups, false)
-      await page.click(groups)
+      await toggle(groups)
       await waitFor(groups, true)
       await page.reload()
       await waitFor(exact, true)
       await waitFor(groups, true)
+      // The track choices above the switches can finish loading after them
+      // and move the click target. Let the reloaded page settle as on entry.
+      await page.waitForNetworkIdle({ timeout: 10000 })
+      await rest(page)
       await forget(groups)
       await waitFor(exact, true)
       await forget(exact)

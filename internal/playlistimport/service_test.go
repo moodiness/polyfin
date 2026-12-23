@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -179,23 +180,30 @@ func newEnv(t testing.TB) env {
 	return e
 }
 
-// await waits for an import to be done reading and matching.
 func (e env) await(id accounts.ID) Import {
 	e.t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		imp, err := e.s.load(e.t.Context(), id)
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		if imp.State != StateReading && imp.State != StateMatching && !e.s.isWorking(id) {
-			return imp
-		}
+	return awaitImport(e.t, e.s, id, 10*time.Second)
+}
+
+// A sync leaves the import in StateSaved throughout. Wait for the worker
+// to release it before reading the result, even if the state looks final.
+func awaitImport(t testing.TB, s *Service, id accounts.ID, timeout time.Duration) Import {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for s.current(id) != idle {
 		if time.Now().After(deadline) {
-			e.t.Fatalf("import still %s", imp.State)
+			t.Fatalf("import %s still busy after %v", id, timeout)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	imp, err := s.load(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imp.State == StateReading || imp.State == StateMatching {
+		t.Fatalf("worker stopped with import still %s", imp.State)
+	}
+	return imp
 }
 
 // items are the songs a playlist holds, in order.
@@ -727,6 +735,93 @@ func TestAFailedSyncChangesNothing(t *testing.T) {
 	}
 }
 
+// afterRead lets a sync finish after PostgreSQL has returned a row but
+// before the service reports whether the client should poll again.
+type afterRead struct{}
+
+func (afterRead) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	return ctx
+}
+
+func (afterRead) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	if finish, ok := ctx.Value(afterRead{}).(func()); ok {
+		finish()
+	}
+}
+
+func TestSyncFinishingDuringAReadKeepsTheClientPolling(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	e.s.listenBrainzPace.gap = 0
+	e.songs.local = []library.Item{song(1, "Alpha", []string{"Velmor"}, 0, "", true)}
+	track := Entry{Key: recordingMBID, Title: "Alpha", Artist: "Velmor"}
+	e.source.set(false, track)
+	imp, err := e.s.Begin(ctx, e.member, Request{Source: SourceListenBrainz, Ref: playlistMBID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.await(imp.ID)
+	saved, err := e.s.Save(ctx, e.member, imp.ID, "", FollowDaily)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Syncing {
+		t.Error("saving a playlist reported a sync")
+	}
+
+	config := e.pool.Config()
+	config.MaxConns = 2 // the read holds one while the sync uses the other
+	config.ConnConfig.Tracer = afterRead{}
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	e.s.db = pool
+	check := func(wantProblem string, read func(context.Context) Import) {
+		t.Helper()
+		e.source.set(wantProblem == ProblemPlaylistGone, track)
+		// Hold the sync until the query has read the previous result.
+		for range cap(e.s.runs) {
+			e.s.runs <- struct{}{}
+		}
+		finish := sync.OnceFunc(func() {
+			for range cap(e.s.runs) {
+				<-e.s.runs
+			}
+			e.s.wg.Wait() // only this sync runs, the scheduler is off
+		})
+		defer finish() // release the slots even if the read never reaches PostgreSQL
+		started, err := e.s.SyncNow(ctx, e.member, imp.ID)
+		if err != nil || !started.Syncing {
+			t.Fatalf("queued sync: %+v, %v", started, err)
+		}
+		during := read(context.WithValue(ctx, afterRead{}, finish))
+		if !during.Syncing || during.SyncProblem != started.SyncProblem {
+			t.Errorf("previous result must keep polling: syncing %t, problem %q", during.Syncing, during.SyncProblem)
+		}
+		if after := read(ctx); after.Syncing || after.SyncProblem != wantProblem {
+			t.Errorf("final result: syncing %t, problem %q, want %q", after.Syncing, after.SyncProblem, wantProblem)
+		}
+	}
+	// The detail view sees the failure, then the list sees the recovery.
+	check(ProblemPlaylistGone, func(ctx context.Context) Import {
+		got, err := e.s.Get(ctx, e.member, imp.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	})
+	check("", func(ctx context.Context) Import {
+		imports, err := e.s.List(ctx, e.member)
+		if err != nil || len(imports) != 1 {
+			t.Fatalf("list: %+v, %v", imports, err)
+		}
+		return imports[0]
+	})
+}
+
 // A user has at most maxPending imports not saved.
 func TestPendingImportsAreBounded(t *testing.T) {
 	t.Parallel()
@@ -990,7 +1085,7 @@ func TestDeletingStopsTheWork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for deadline := time.Now().Add(time.Second); e.s.isWorking(imp.ID); time.Sleep(10 * time.Millisecond) {
+		for deadline := time.Now().Add(time.Second); e.s.current(imp.ID) != idle; time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(deadline) {
 				t.Fatalf("deleting the %s left its import working", how)
 			}
