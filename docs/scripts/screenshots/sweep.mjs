@@ -59,23 +59,33 @@ const steps = [
     languages: ['en'],
     widths: [390],
     async act(page) {
-      const control = '#track-choices [role="switch"]'
-      const waitFor = (checked) =>
+      const exact = '#remember-versions'
+      const groups = '#remember-seriesGroups'
+      const waitFor = (control, checked) =>
         page.waitForSelector(`${control}[aria-checked="${checked}"]:enabled`, { timeout: 5000 })
-      await waitFor(false)
-      await page.click(control)
-      await waitFor(true)
+      const forget = async (control) => {
+        await page.click(control)
+        await page.waitForSelector('dialog[open]')
+        await page.keyboard.press('Escape')
+        await page.waitForSelector('dialog[open]', { hidden: true })
+        await waitFor(control, true)
+        await page.click(control)
+        await page.waitForSelector('dialog[open] button:last-child')
+        await page.click('dialog[open] button:last-child')
+        await waitFor(control, false)
+      }
+      await waitFor(exact, false)
+      await page.click(exact)
+      await waitFor(groups, false)
+      await page.click(groups)
+      await waitFor(groups, true)
       await page.reload()
-      await waitFor(true)
-      await page.click(control)
-      await page.waitForSelector('dialog[open]')
-      await page.keyboard.press('Escape')
-      await page.waitForSelector('dialog[open]', { hidden: true })
-      await waitFor(true)
-      await page.click(control)
-      await page.waitForSelector('dialog[open] button:last-child')
-      await page.click('dialog[open] button:last-child')
-      await waitFor(false)
+      await waitFor(exact, true)
+      await waitFor(groups, true)
+      await forget(groups)
+      await waitFor(exact, true)
+      await forget(exact)
+      await page.waitForSelector(groups, { hidden: true })
     },
   },
   {

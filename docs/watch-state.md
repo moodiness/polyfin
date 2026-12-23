@@ -140,7 +140,7 @@ Polyfin keeps, for each user and each series they watched or marked favorite, th
 - **Forget my track choices** forgets them all, after asking. Titles then play the tracks the user's language preferences choose.
 - **Reset my preferences** forgets them too (see [Your own preferences](users.md#your-own-preferences)).
 
-The same section lets you [remember the version you last chose](versions.md#remember-my-last-version) for a movie or episode. Apps can also [read or change these choices](jellyfin-api.md#track-choices-for-apps).
+The same section lets you [remember the version you last chose](versions.md#remember-my-last-version) for a movie or episode and [prefer a release group across episodes](versions.md#prefer-the-same-release-group-across-episodes). Apps can also [read or change these choices](jellyfin-api.md#track-choices-for-apps).
 
 ### Played and resume thresholds
 

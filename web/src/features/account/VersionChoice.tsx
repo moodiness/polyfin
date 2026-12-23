@@ -1,16 +1,16 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { fetchOwnVersionChoice, queryClient, queryKeys, saveOwnVersionChoice } from '@/api'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
 import { ConfirmDialog, InlineError, SkeletonRows, Switch } from '@/ui'
 
+type Choice = 'versions' | 'seriesGroups'
+
 export default function VersionChoice() {
   const { t } = useI18n()
   const text = t.account.trackChoices
-  const label = useId()
-  const help = useId()
-  const [asking, setAsking] = useState(false)
+  const [forget, setForget] = useState<Choice>()
   const current = useQuery({
     queryKey: queryKeys.ownVersionChoice,
     queryFn: ({ signal }) => fetchOwnVersionChoice(signal),
@@ -19,7 +19,7 @@ export default function VersionChoice() {
     mutationFn: saveOwnVersionChoice,
     onSuccess: (value) => {
       queryClient.setQueryData(queryKeys.ownVersionChoice, value)
-      setAsking(false)
+      setForget(undefined)
     },
   })
 
@@ -32,43 +32,59 @@ export default function VersionChoice() {
     )
   }
   const error = save.isError ? errorMessage(t, save.error) : undefined
-  return (
-    <>
+  const groupsOnly = forget === 'seriesGroups'
+  const row = (choice: Choice, checked: boolean, help: string) => {
+    const id = 'remember-' + choice
+    return (
       <div className="flex items-center justify-between gap-5 rounded-row bg-s1 px-4 py-3">
         <div className="min-w-0">
-          <p id={label} className="text-h3 text-ink">
-            {text.versions}
+          <p id={id + '-label'} className="text-h3 text-ink">
+            {text[choice]}
           </p>
-          <p id={help} className="mt-1 text-small text-ink-3">
-            {text.versionsHelp}
+          <p id={id + '-help'} className="mt-1 text-small text-ink-3">
+            {help}
           </p>
         </div>
         <Switch
-          checked={current.data.enabled}
-          labelledBy={label}
-          describedById={help}
+          id={id}
+          checked={checked}
+          labelledBy={id + '-label'}
+          describedById={id + '-help'}
           disabled={save.isPending}
           onChange={(enabled) => {
             save.reset()
-            if (enabled) save.mutate(true)
-            else setAsking(true)
+            // Another device may already have turned on series groups.
+            // Only an explicit reset should remove those choices.
+            if (!enabled) setForget(choice)
+            else if (choice === 'seriesGroups') save.mutate({ enabled, seriesGroups: true })
+            else save.mutate({ enabled })
           }}
         />
       </div>
-      {!asking && error && <InlineError onRetry={() => save.mutate(true)}>{error}</InlineError>}
+    )
+  }
+  const retry = save.variables
+  return (
+    <>
+      {row('versions', current.data.enabled, text.versionsHelp)}
+      {current.data.enabled &&
+        row('seriesGroups', current.data.seriesGroups, text.seriesGroupsHelp)}
+      {!forget && error && retry && (
+        <InlineError onRetry={() => save.mutate(retry)}>{error}</InlineError>
+      )}
       <ConfirmDialog
-        open={asking}
+        open={forget !== undefined}
         onClose={() => {
           save.reset()
-          setAsking(false)
+          setForget(undefined)
         }}
-        onConfirm={() => save.mutate(false)}
-        title={text.forgetVersions}
+        onConfirm={() => save.mutate({ enabled: groupsOnly, seriesGroups: false })}
+        title={groupsOnly ? text.forgetGroups : text.forgetVersions}
         confirmLabel={save.isPending ? text.forgetting : text.confirm}
         busy={save.isPending}
         error={error}
       >
-        <p>{text.forgetVersionsHelp}</p>
+        <p>{groupsOnly ? text.forgetGroupsHelp : text.forgetVersionsHelp}</p>
       </ConfirmDialog>
     </>
   )

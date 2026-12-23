@@ -358,9 +358,15 @@ const account: typeof en = {
       versions: 'Ricorda l’ultima versione scelta',
       versionsHelp:
         'Quando scegli e riproduci una versione di un film o di un episodio, appare per prima su tutti i tuoi dispositivi finché è disponibile. Le versioni fissate dall’amministratore hanno la precedenza.',
+      seriesGroups: 'Preferisci lo stesso gruppo di distribuzione per gli altri episodi',
+      seriesGroupsHelp:
+        'Per gli episodi senza una scelta salvata, mostra prima una versione del gruppo che scegli più spesso per questa serie. Il nome del gruppo deve comparire nei nomi dei file di almeno due episodi che hai scelto e guardato.',
+      forgetGroups: 'Dimenticare i gruppi di distribuzione preferiti?',
+      forgetGroupsHelp:
+        'Le preferenze sui gruppi vengono cancellate per tutte le serie. Le versioni scelte per i singoli film ed episodi restano memorizzate.',
       forgetVersions: 'Dimenticare le versioni scelte?',
       forgetVersionsHelp:
-        'La disattivazione cancella le versioni memorizzate per tutti i film e gli episodi. Le scelte audio e dei sottotitoli restano invariate.',
+        'La disattivazione cancella tutte le versioni memorizzate e le preferenze sui gruppi. Le scelte audio e dei sottotitoli restano invariate.',
       help: 'Quando scegli una traccia audio o dei sottotitoli diversi da quelli che una serie o un film riproduce in modo predefinito, le riproduzioni successive mantengono quella lingua, in ogni episodio e in qualsiasi versione, in tutte le app. Segue «Imposta la traccia audio sulla base dell’elemento precedente» e «Imposta la traccia sottotitoli sulla base dell’elemento precedente» nelle impostazioni di riproduzione del player web, attive a meno che tu non le abbia disattivate.',
       none: 'Nessuna scelta di tracce salvata.',
       kept: (count: number) =>

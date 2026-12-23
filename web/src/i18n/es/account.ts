@@ -359,9 +359,15 @@ const account: typeof en = {
       versions: 'Recordar la última versión elegida',
       versionsHelp:
         'Cuando eliges y reproduces una versión de una película o un episodio, aparece primero en todos tus dispositivos mientras esté disponible. La versión fijada por el administrador tiene prioridad.',
+      seriesGroups: 'Preferir el mismo grupo de publicación en otros episodios',
+      seriesGroupsHelp:
+        'En los episodios sin una elección guardada, mostrar primero una versión del grupo que más eliges para esta serie. Su nombre debe aparecer en los nombres de archivo de al menos dos episodios que hayas elegido y visto.',
+      forgetGroups: '¿Olvidar tus grupos de publicación preferidos?',
+      forgetGroupsHelp:
+        'Se borran las preferencias de grupo de todas las series. Se conservan las versiones elegidas para cada película y episodio.',
       forgetVersions: '¿Olvidar las versiones elegidas?',
       forgetVersionsHelp:
-        'Al desactivar esta opción se borran las versiones guardadas para todas las películas y episodios. Se conservan tus pistas de audio y subtítulos.',
+        'Al desactivar esta opción se borran todas las versiones guardadas y las preferencias de grupo. Se conservan tus pistas de audio y subtítulos.',
       help: 'Cuando eliges otra pista de audio u otros subtítulos distintos de los que una serie o una película reproduce de forma predeterminada, sus siguientes reproducciones mantienen ese idioma, en cada episodio y en cualquier versión, en todas las aplicaciones. Esto sigue «Establecer pista de audio basándose en el elemento anterior» y «Seleccionar la pista de subtítulos basado en el anterior ítem» en los ajustes de reproducción del reproductor web, activados salvo que los hayas desactivado.',
       none: 'No se guarda ninguna elección de pistas.',
       kept: (count: number) =>

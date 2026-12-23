@@ -5,13 +5,13 @@ import (
 	"net/http"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/preferences"
 )
 
-// VersionChoices controls whether the caller's devices share a preferred
-// version for each movie and episode.
+// VersionChoices controls which version choices the caller's devices share.
 type VersionChoices interface {
-	RememberVersions(context.Context, accounts.ID) (bool, error)
-	SetRememberVersions(context.Context, accounts.ID, bool) error
+	VersionSettings(context.Context, accounts.ID) (preferences.VersionSettings, error)
+	SetVersionSettings(context.Context, accounts.ID, bool, *bool) (preferences.VersionSettings, error)
 }
 
 func (h *handler) ownVersionChoice(w http.ResponseWriter, r *http.Request) {
@@ -21,28 +21,27 @@ func (h *handler) ownVersionChoice(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	user := sessionFrom(ctx).User.ID
-	var body struct {
-		Enabled *bool `json:"enabled"`
-	}
+	var settings preferences.VersionSettings
+	var err error
 	if r.Method == http.MethodPut {
+		var body struct {
+			Enabled      *bool `json:"enabled"`
+			SeriesGroups *bool `json:"seriesGroups"`
+		}
 		if !decode(w, r, &body) {
 			return
 		}
-		if body.Enabled == nil {
+		if body.Enabled == nil || (!*body.Enabled && body.SeriesGroups != nil && *body.SeriesGroups) {
 			writeError(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
-		if err := h.VersionChoices.SetRememberVersions(ctx, user, *body.Enabled); err != nil {
-			h.internalError(w, r, err)
-			return
-		}
+		settings, err = h.VersionChoices.SetVersionSettings(ctx, user, *body.Enabled, body.SeriesGroups)
 	} else {
-		enabled, err := h.VersionChoices.RememberVersions(ctx, user)
-		if err != nil {
-			h.internalError(w, r, err)
-			return
-		}
-		body.Enabled = &enabled
+		settings, err = h.VersionChoices.VersionSettings(ctx, user)
 	}
-	writeJSON(w, http.StatusOK, body)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
 }

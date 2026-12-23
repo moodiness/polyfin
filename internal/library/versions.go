@@ -31,6 +31,9 @@ type Version struct {
 	// addon gives for it this time.
 	ID   accounts.ID
 	Item accounts.ID
+	// SeriesID lets even a listing with only the item ID apply the
+	// viewer's series preference. It is zero for everything but episodes.
+	SeriesID accounts.ID `json:"-"`
 	// Name is one line describing the stream, as the addon formats it.
 	Name string
 	URL  string
@@ -962,7 +965,7 @@ func (s *Service) renewed(t target, entry installed, streams []stremio.Stream, o
 			continue
 		}
 		version := newVersion(t, streamSource{entry, t.metaType, t.id}, stream)
-		version.ID, version.owner, version.Labels = old.ID, old.owner, old.Labels
+		version.ID, version.owner, version.Labels, version.SeriesID = old.ID, old.owner, old.Labels, old.SeriesID
 		if version.Torrent != nil && old.Torrent != nil {
 			version.Torrent.Title, version.Torrent.Year = old.Torrent.Title, old.Torrent.Year
 		}
@@ -1003,6 +1006,9 @@ func newVersion(t target, source streamSource, stream stremio.Stream) Version {
 		// counts against the account's connections.
 		HoldsConnection: t.kind == KindReplay || stream.HoldsConnection,
 		NotWebReady:     stream.BehaviorHints.NotWebReady,
+	}
+	if t.kind == KindEpisode && t.holder != nil {
+		version.SeriesID = t.holder.ID
 	}
 	version.Labels.Releases = ReleaseKinds([]string{t.name, t.videoName}, stream.Name, stream.Title, stream.Description, stream.BehaviorHints.Filename)
 	version.Labels.Tier, version.Labels.Audio, version.Labels.Edition = ReadRelease([]string{t.name, t.videoName}, stream.Name, stream.Title,

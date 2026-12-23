@@ -72,3 +72,42 @@ func TestWriteRefusesAnUnknownUserBeforeWriting(t *testing.T) {
 		t.Errorf("Write = %v after %d bytes, want ErrNotFound before any", err, len(out.data))
 	}
 }
+
+func TestSeriesGroupsExportOnlyTheViewersChoices(t *testing.T) {
+	t.Parallel()
+	pool := migrated.New(t)
+	ctx := t.Context()
+	var viewer accounts.ID
+	for _, name := range []string{"kim", "alex"} {
+		var user accounts.ID
+		if err := pool.QueryRow(ctx, `WITH person AS (
+			INSERT INTO users (name, password_hash) VALUES ($1, 'x') RETURNING id
+		), enabled AS (
+			INSERT INTO version_choice_users (user_id, series_groups) SELECT id, true FROM person RETURNING user_id
+		) INSERT INTO version_choices (user_id, item_id, version_id, series_id, group_id)
+			SELECT user_id, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), user_id FROM enabled RETURNING user_id`, name).Scan(&user); err != nil {
+			t.Fatal(err)
+		}
+		viewer = user
+	}
+	out := &chunks{}
+	if err := New(pool, func(s string) string { return s }).Write(ctx, out, viewer, Server{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Preferences struct {
+			RememberVersions, SeriesGroups bool
+			VersionChoices                 []struct{ VersionID, SeriesID, ReleaseGroupID string }
+		}
+	}
+	if err := json.Unmarshal(out.data, &got); err != nil {
+		t.Fatal(err)
+	}
+	p := got.Preferences
+	if !p.RememberVersions || !p.SeriesGroups || len(p.VersionChoices) != 1 {
+		t.Fatalf("unexpected preferences %+v", p)
+	}
+	if c := p.VersionChoices[0]; c.VersionID == "" || c.SeriesID == "" || c.ReleaseGroupID != viewer.String() {
+		t.Fatalf("unexpected choice %+v", c)
+	}
+}

@@ -404,7 +404,7 @@ func (s *Service) renewEmbedded(ctx context.Context, entry installed, old Versio
 		}
 		if version := embeddedVersion(t, stream); version.identity == old.identity {
 			// The version keeps its identifier (see renewed).
-			version.ID, version.owner, version.Labels = old.ID, old.owner, old.Labels
+			version.ID, version.owner, version.Labels, version.SeriesID = old.ID, old.owner, old.Labels, old.SeriesID
 			s.versions.Put(version.ID, version)
 			return version, nil
 		}

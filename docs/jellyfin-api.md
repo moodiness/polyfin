@@ -228,8 +228,9 @@ Administrators manage users in the admin app, under `/admin/api/users` and `/adm
 
 The [version preference](versions.md#remember-my-last-version) also belongs to the account signed in to the admin app.
 
-- `GET /admin/api/account/version-choice` returns `{"enabled":false}` by default.
-- `PUT /admin/api/account/version-choice` accepts a JSON boolean in `enabled` and returns the saved setting. Setting it to `false` clears the account's version choices. A missing or null value returns 400.
+- `GET /admin/api/account/version-choice` returns `{"enabled":false,"seriesGroups":false}` by default.
+- `PUT /admin/api/account/version-choice` takes a required boolean `enabled` and an optional boolean `seriesGroups`. It returns both saved settings. A missing or null `enabled`, or enabling groups with `enabled` set to `false`, returns 400.
+- Send `{"enabled":true,"seriesGroups":true}` to learn a [release group per series](versions.md#prefer-the-same-release-group-across-episodes). With `enabled` set to `true`, omitting `seriesGroups` preserves the group setting. Setting `seriesGroups` to `false` forgets the groups and keeps the exact choices. Setting `enabled` to `false` clears both.
 
 ### Web player theme per user for apps
 

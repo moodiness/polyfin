@@ -360,9 +360,15 @@ const account = {
       versions: 'Remember my last version',
       versionsHelp:
         'After you choose and play a version of a movie or episode, show it first on all your devices when available. An administrator’s pin takes priority.',
+      seriesGroups: 'Prefer the same release group across episodes',
+      seriesGroupsHelp:
+        'When you haven’t picked a version, show your most frequently chosen group first. Polyfin looks for its name in the files you chose and played on at least two different episodes of the same series.',
+      forgetGroups: 'Forget your release group preferences?',
+      forgetGroupsHelp:
+        'This clears your group preferences for all series. Your exact choices for movies and episodes stay in place.',
       forgetVersions: 'Forget your version choices?',
       forgetVersionsHelp:
-        'Turning this off removes your saved versions for all movies and episodes. Your audio and subtitle choices stay the same.',
+        'Turning this off clears all saved versions and release group preferences. Your audio and subtitle choices stay the same.',
       help: 'When you pick another audio track or other subtitles than those a series or a movie plays by default, its next plays keep that language, on every episode and in whichever version, in every app. This follows “Set audio track based on previous item” and “Set subtitle track based on previous item” in the web player’s playback settings, which are on unless you turned them off.',
       none: 'No track choice is kept.',
       kept: (count: number) =>
