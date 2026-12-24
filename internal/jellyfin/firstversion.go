@@ -110,7 +110,8 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 	want := 1
 	client := strings.TrimSpace(cmp.Or(c.Client, c.Device.Client))
 	name, _, _ := strings.Cut(client, " ")
-	if strings.EqualFold(name, "Moonfin") || strings.EqualFold(client, "Jellyfin for Android TV") || strings.EqualFold(client, "Android TV") {
+	moonfin := strings.EqualFold(name, "Moonfin")
+	if moonfin || strings.EqualFold(client, "Jellyfin for Android TV") || strings.EqualFold(client, "Android TV") {
 		want = 2
 	} else if seconds == 0 {
 		return versions, complete
@@ -118,7 +119,7 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 	ready := func() bool {
 		return len(versions) >= want && len(h.offered(ctx, user, item, slices.Clone(versions))) >= want
 	}
-	if ready() {
+	if !moonfin && ready() {
 		return versions, complete
 	}
 	second, ok := h.firstVersions.enter(item.ID)
@@ -128,7 +129,7 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 	defer h.firstVersions.leave(item.ID)
 	deadline := time.NewTimer(time.Duration(max(seconds, 1)) * second)
 	defer deadline.Stop()
-	var firstOnly <-chan time.Time
+	var firstOnly, batch <-chan time.Time
 	if want == 2 && seconds > 1 {
 		firstOnly = time.After(second)
 	}
@@ -144,13 +145,24 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 		} else if known, err := h.Library.KnownVersions(ctx, user, item.ID); err == nil {
 			versions = known
 		}
-		if !asking || ready() {
-			return versions, !asking
+		if !asking {
+			return versions, true
+		}
+		if batch == nil && ready() {
+			if !moonfin || want == 1 {
+				return versions, false
+			}
+			// Moonfin keeps the first list until the viewer leaves the page.
+			// Collect nearby replies once, within the same one-second limit.
+			batch = time.After(second / 5)
 		}
 		select {
 		case <-changed:
+		case <-batch:
+			return versions, false
 		case <-firstOnly:
 			want = 1
+			batch = nil
 		case <-deadline.C:
 			return versions, false
 		case <-ctx.Done():

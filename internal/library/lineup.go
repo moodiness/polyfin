@@ -3,7 +3,6 @@ package library
 import (
 	"cmp"
 	"context"
-	"strconv"
 
 	"golang.org/x/sync/errgroup"
 
@@ -256,7 +255,7 @@ func (l *lineup) outline(index int) Item {
 		return virtualChannelItem(l.v.virtual[e.at], e.number)
 	}
 	meta := &l.lists[e.src][e.at]
-	return Item{ID: e.id, Kind: KindChannel, Number: cmp.Or(meta.GuideNumber, strconv.Itoa(e.number)), Available: true,
+	return Item{ID: e.id, Kind: KindChannel, Number: l.number(e), Available: true,
 		StremioType: cmp.Or(meta.Type, l.v.channels[e.src].catalog.Type), StremioID: meta.ID, linked: meta.Linked}
 }
 

@@ -31,12 +31,12 @@ const runScript = (script, context) => {
 }
 `
 
-// Seven parts of the script follow the whole page as jellyfin-web renders
+// Eight parts of the script follow the whole page as jellyfin-web renders
 // it (see webclient/core/page-changes.js): the menus' entry, the
 // home page's rows, the play buttons while they may be held, the
 // reminders, the recent searches, the version badges, these once a
 // title's badges were answered or while a video plays, and the type
-// filter, once jellyfin-web listed a collection's page. One observer of
+// filter on a collection's page, and the Live TV controls. One observer of
 // the body serves them all, whatever the route, rather than one each; each
 // part listens to the page's changes only on the routes it follows, and
 // the changes of a frame, however many, are told once, as the frame is
@@ -45,13 +45,13 @@ const runScript = (script, context) => {
 // TestTheHomePageGetsTheServersRows, TestPlayButtonsWaitForASource,
 // TestProgrammePagesGetReminders,
 // TestSearchPageListsTheUsersRecentSearches,
-// TestVersionBadgesShowForTheVersionPickedAndPlayed and
-// TestCollectionPagesFilterByType.
+// TestVersionBadgesShowForTheVersionPickedAndPlayed,
+// TestCollectionPagesFilterByType and TestLiveTVControlsAndCaptions.
 //
 // Each step logs the route, the observers of the whole body, the parts
 // listening, and, after the page changed 40 times, how many times each
 // listening part was told before the frame was drawn and after.
-func TestOnePageObserverServesTheFiveParts(t *testing.T) {
+func TestOnePageObserverServesTheWebPlayer(t *testing.T) {
 	t.Parallel()
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -60,19 +60,19 @@ func TestOnePageObserverServesTheFiveParts(t *testing.T) {
 	const title = "#/details?id=0123456789abcdef0123456789abcdef"
 	scenarios := map[string][]string{
 		"in a browser": {
-			"#/home: 1 observer, 2 parts, told 0,0 then 1,1",
-			title + ": 1 observer, 4 parts, told 0,0,0,0 then 1,1,1,1",
-			"#/search?query=heat: 1 observer, 3 parts, told 0,0,0 then 1,1,1",
-			"#/home: 1 observer, 2 parts, told 0,0 then 1,1",
+			"#/home: 1 observer, 3 parts, told 0,0,0 then 1,1,1",
+			title + ": 1 observer, 5 parts, told 0,0,0,0,0 then 1,1,1,1,1",
+			"#/search?query=heat: 1 observer, 4 parts, told 0,0,0,0 then 1,1,1,1",
+			"#/home: 1 observer, 3 parts, told 0,0,0 then 1,1,1",
 		},
 		// The script runs in the head: the observer waits for the body, as
-		// the home page's rows do; the menus' entry listens from the start.
+		// the home page's rows do; the menu entry and Live TV listen from the start.
 		"the body made after the script": {
-			"#/home: 0 observers, 1 part",
-			"#/home: 1 observer, 2 parts, told 0,0 then 1,1",
+			"#/home: 0 observers, 2 parts",
+			"#/home: 1 observer, 3 parts, told 0,0,0 then 1,1,1",
 		},
 		"without requestAnimationFrame, told at once": {
-			"#/home: 1 observer, 2 parts, told 40,40",
+			"#/home: 1 observer, 3 parts, told 40,40,40",
 		},
 	}
 	names := slices.Sorted(maps.Keys(scenarios))

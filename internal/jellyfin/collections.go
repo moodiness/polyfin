@@ -13,7 +13,6 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/collections"
-	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/localization"
 	"github.com/moodiness/polyfin/internal/userdata"
@@ -94,8 +93,7 @@ func (h *Handler) CollectionSearch(ctx context.Context, user accounts.User, term
 		return nil, err
 	}
 	if has {
-		folded := iptv.Fold(term)
-		channels, err := h.Library.SearchChannels(ctx, user, func(name string) bool { return strings.Contains(iptv.Fold(name), folded) }, limit)
+		channels, err := h.Library.SearchChannels(ctx, user, library.ChannelQuery{Term: term, Fold: h.searchFold}, limit)
 		if err != nil {
 			return nil, err
 		}

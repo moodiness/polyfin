@@ -46,6 +46,7 @@ func (h *Handler) liveTvRoutes(rt *router) {
 	signedIn(http.MethodGet, "/LiveTv/Info", h.liveTvInfo)
 	signedIn(http.MethodGet, "/LiveTv/GuideInfo", h.guideInfo)
 	signedIn(http.MethodGet, "/LiveTv/Channels", h.liveChannels)
+	signedIn(http.MethodGet, "/Polyfin/LiveTv/ChannelIds", h.matchingChannels)
 	signedIn(http.MethodGet, "/LiveTv/Channels/{channelId}", h.liveChannel)
 	signedIn(http.MethodGet, "/LiveTv/Programs", h.programs(false))
 	signedIn(http.MethodPost, "/LiveTv/Programs", h.programs(false))
@@ -268,37 +269,25 @@ func (h *Handler) liveTvViewDescription(r *http.Request, user accounts.User, fie
 // as the Favorites page asks for the favorite channels. It reports
 // whether it answered.
 func (h *Handler) channelListing(w http.ResponseWriter, r *http.Request, user accounts.User, parent accounts.ID, hasParent bool, start, limit int) bool {
-	if hasParent && parent == liveTvViewID {
+	include := listQuery(r, "includeItemTypes")
+	asks := slices.ContainsFunc(include, func(t string) bool { return namesType(t, library.KindChannel) })
+	if hasParent && parent == liveTvViewID && !asks {
 		writeJSON(w, http.StatusOK, QueryResult{Items: []BaseItemDto{}, StartIndex: start})
 		return true
 	}
-	include := listQuery(r, "includeItemTypes")
-	if hasParent || !slices.ContainsFunc(include, func(t string) bool { return namesType(t, library.KindChannel) }) {
+	if !asks || hasParent && parent != liveTvViewID {
 		return false
 	}
-	channels, err := h.Library.Channels(r.Context(), user)
+	filter, _ := stateFilterOf(r)
+	page, err := h.channelPage(r, user, h.channelQuery(r, ""), filter, start, limit)
 	if err != nil {
 		h.browseError(w, r, err)
 		return true
 	}
-	if filter, ok := stateFilterOf(r); ok {
-		state, err := h.userState(r.Context(), user, channels)
-		if err != nil {
-			h.internalError(w, r, err)
-			return true
-		}
-		channels = slices.DeleteFunc(channels, func(c library.Item) bool { return !filter.keeps(c, state) })
-	}
-	from, to := bounds(len(channels), start, limit)
-	dtos, err := h.dtos(r, user, channels[from:to], requestedFields(r), nil)
-	if err == nil {
-		h.addCurrentPrograms(r, user, dtos, requestedFields(r))
-	}
-	if err != nil {
-		h.internalError(w, r, err)
-		return true
-	}
-	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: len(channels), StartIndex: start})
+	fields := requestedFields(r)
+	dtos := h.listDtos(r, user, page.channels, fields, page.state)
+	h.addCurrentPrograms(r, user, dtos, fields)
+	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: page.total, StartIndex: start})
 	return true
 }
 
@@ -317,13 +306,35 @@ func (h *Handler) searchFold(name string) string {
 	return folded
 }
 
-// searchLiveTv finds, for a search, the user's channels whose name holds
-// term, and the programmes of their guides not ended yet whose name holds
-// it, those of the categories asked, when keep keeps channels, and
-// programmes when keep keeps them and programs is set (an item search
-// sets it as asksPrograms tells): Live TV comes from no addon search.
-// Case and accents do not count. It finds at most limit channels, and
-// limit programmes, the first to air.
+// channelQuery uses the same genre names and identifiers as /Items.
+// A group name containing the separator can be selected by identifier.
+func (h *Handler) channelQuery(r *http.Request, term string) library.ChannelQuery {
+	q := library.ChannelQuery{Term: term, Fold: h.searchFold}
+	if names, _ := nameFilterOf(r); len(names.genres) > 0 || len(names.genreIDs) > 0 {
+		q.Genre = nameFilter{names: names.genres, genreIDs: names.genreIDs}.matches
+	}
+	if ids := listQuery(r, "channelIds"); len(ids) > 0 {
+		q.IDs = channelIDSet(ids)
+	}
+	return q
+}
+
+// A channel number typed into a mixed search should still be visible on
+// the first page when there are many matching movies. SearchChannels
+// lists an exact number first. Keep other hits in their usual order.
+func prioritizeChannelNumber(items []library.Item, at int, term string) {
+	if at == 0 || at >= len(items) || items[at].Kind != library.KindChannel || items[at].Number != term {
+		return
+	}
+	channel := items[at]
+	copy(items[1:at+1], items[:at])
+	items[0] = channel
+}
+
+// searchLiveTv finds channels by name or number and programmes by name
+// in the user's guides, for the types and categories requested. Case and
+// accents do not count. It finds at most limit channels and limit
+// programmes, the first to air.
 func (h *Handler) searchLiveTv(r *http.Request, user accounts.User, term string, keep func(library.Item) bool, categories programQuery,
 	programs bool, limit int) ([]library.Item, error) {
 	channels := keep(library.Item{Kind: library.KindChannel})
@@ -338,12 +349,21 @@ func (h *Handler) searchLiveTv(r *http.Request, user accounts.User, term string,
 	holds := func(name string) bool { return strings.Contains(h.searchFold(name), folded) }
 	var found []library.Item
 	if channels {
-		// Only the channels found are recorded, not every channel tested.
-		matched, err := h.Library.SearchChannels(r.Context(), user, holds, limit)
-		if err != nil {
-			return nil, err
+		q := h.channelQuery(r, term)
+		if filter, ok := stateFilterOf(r); ok {
+			// A favorite may come after the first page of name or number matches.
+			page, err := h.channelPage(r, user, q, filter, 0, limit)
+			if err != nil {
+				return nil, err
+			}
+			found = page.channels
+		} else {
+			matched, err := h.Library.SearchChannels(r.Context(), user, q, limit)
+			if err != nil {
+				return nil, err
+			}
+			found = matched
 		}
-		found = append(found, matched...)
 	}
 	if programs {
 		now := time.Now()
@@ -376,6 +396,62 @@ func asksPrograms(r *http.Request, categories programQuery) bool {
 	return slices.ContainsFunc(include, func(name string) bool { return namesType(name, library.KindProgram) })
 }
 
+type channelPage struct {
+	channels []library.Item
+	state    userState
+	total    int
+}
+
+// Filter the visible lineup before paging. Channels have no episodes or
+// tracks, so their marks can be read directly by identifier. Only the
+// requested page needs descriptions, guide icons and saved records.
+func (h *Handler) channelPage(r *http.Request, user accounts.User, q library.ChannelQuery, filter stateFilter, start, limit int) (channelPage, error) {
+	ctx := r.Context()
+	lineup, err := h.Library.ChannelLineup(ctx, user)
+	if err != nil {
+		return channelPage{}, err
+	}
+	ids := lineup.MatchingIDs(q)
+	state := userState{reader: user.ID}
+	if filter != (stateFilter{}) {
+		state.data, err = h.UserData.Get(ctx, user.ID, ids)
+		if err != nil {
+			return channelPage{}, err
+		}
+		ids = slices.DeleteFunc(ids, func(id accounts.ID) bool {
+			d := state.data[id]
+			return !filter.keepsData(UserItemData{IsFavorite: d.Favorite, Likes: d.Likes()}, d.Position > 0)
+		})
+	}
+	from, to := bounds(len(ids), start, limit)
+	if state.data == nil {
+		state.data, err = h.UserData.Get(ctx, user.ID, ids[from:to])
+		if err != nil {
+			return channelPage{}, err
+		}
+	}
+	channels, err := lineup.Describe(ctx, ids[from:to])
+	return channelPage{channels: channels, state: state, total: len(ids)}, err
+}
+
+// matchingChannels filters the cards already loaded by the web player.
+// It needs neither a second copy of the channels nor their guide.
+func (h *Handler) matchingChannels(w http.ResponseWriter, r *http.Request) {
+	user := callerFrom(r.Context()).User
+	lineup, err := h.Library.ChannelLineup(r.Context(), user)
+	if err != nil {
+		h.browseError(w, r, err)
+		return
+	}
+	ids := lineup.MatchingIDs(h.channelQuery(r, strings.TrimSpace(query(r, "searchTerm"))))
+	matches := make([]string, len(ids))
+	for i, id := range ids {
+		matches[i] = id.String()
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusOK, matches)
+}
+
 // liveChannels lists the user's channels, with the programme each airs
 // now when the guide has it.
 func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
@@ -387,40 +463,14 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Only the channels of the page asked are described and recorded, and
-	// their state read, but when only favorites are listed.
-	lineup, err := h.Library.ChannelLineup(r.Context(), user)
+	filter := stateFilter{favorite: favoriteSet && favorite, notFavorite: favoriteSet && !favorite}
+	q := h.channelQuery(r, strings.TrimSpace(query(r, "searchTerm")))
+	result, err := h.channelPage(r, user, q, filter, start, limit)
 	if err != nil {
 		h.browseError(w, r, err)
 		return
 	}
-	ids := lineup.IDs()
-	var state userState
-	if favoriteSet {
-		listed := make([]library.Item, len(ids))
-		for i, id := range ids {
-			listed[i] = library.Item{ID: id, Kind: library.KindChannel}
-		}
-		if state, err = h.userState(r.Context(), user, listed); err != nil {
-			h.internalError(w, r, err)
-			return
-		}
-		ids = slices.DeleteFunc(ids, func(id accounts.ID) bool {
-			return state.of(library.Item{ID: id, Kind: library.KindChannel}).IsFavorite != favorite
-		})
-	}
-	from, to := bounds(len(ids), start, limit)
-	channels, err := lineup.Describe(r.Context(), ids[from:to])
-	if err != nil {
-		h.browseError(w, r, err)
-		return
-	}
-	if !favoriteSet {
-		if state, err = h.userState(r.Context(), user, channels); err != nil {
-			h.internalError(w, r, err)
-			return
-		}
-	}
+	channels := result.channels
 	fields := requestedFields(r)
 	var airing map[accounts.ID]library.Item
 	if current || !currentSet {
@@ -435,7 +485,7 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 	}
 	dtos := make([]BaseItemDto, 0, len(channels))
 	for _, channel := range channels {
-		dto := h.newItemDto(channel, fields, false, state)
+		dto := h.newItemDto(channel, fields, false, result.state)
 		if fields.has("MediaSources") || fields.has("MediaStreams") {
 			h.addListedSources(r, user, &dto, channel, fields)
 		}
@@ -444,7 +494,7 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 		}
 		dtos = append(dtos, dto)
 	}
-	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: len(ids), StartIndex: start})
+	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: result.total, StartIndex: start})
 }
 
 // addCurrentPrograms adds to the DTOs of channels the programme each airs
@@ -636,12 +686,17 @@ func readCategories(b bindErrors, r *http.Request, q *programQuery) {
 // readChannels parses the channels asked once, rather than for each
 // programme: the guide asks a page of channels at a time, hundreds.
 func (q *programQuery) readChannels() {
-	q.channels = make(map[accounts.ID]bool, len(q.ChannelIds))
-	for _, raw := range q.ChannelIds {
+	q.channels = channelIDSet(q.ChannelIds)
+}
+
+func channelIDSet(ids []string) map[accounts.ID]bool {
+	channels := make(map[accounts.ID]bool, len(ids))
+	for _, raw := range ids {
 		if id, ok := parseGUID(raw); ok {
-			q.channels[id] = true
+			channels[id] = true
 		}
 	}
+	return channels
 }
 
 // programs lists programmes of the user's guides that match the query,
@@ -753,6 +808,10 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 			slices.Reverse(programs)
 		}
 		fields := requestedFields(r)
+		// On Now cards need the channel even when the app omits Fields.
+		if recommended && airing {
+			fields["channelinfo"] = true
+		}
 		for _, field := range q.Fields {
 			fields[strings.ToLower(field)] = true
 		}

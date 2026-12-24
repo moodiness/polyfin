@@ -1,7 +1,7 @@
 // Polyfin (MIT License). The web player script, served at /web/polyfin.js
 // and loaded by the index.html of jellyfin-web, which Polyfin ships
 // unmodified. It is assembled from the files of this folder, a file for
-// each of its 24 parts, numbered, and the core they share, in the order of
+// each of its 25 parts, numbered, and the core they share, in the order of
 // webScriptGroups (internal/server/webclientminify_test.go); this file runs
 // first. Each part's file tells what it does, and what it relies on in
 // jellyfin-web, its anchors (see docs/development.md).
@@ -13,15 +13,16 @@
 // and falls back where a later API (WeakMap, WeakSet, isConnected) is
 // missing.
 //
-// Seven parts follow the whole page as jellyfin-web renders it, through one
+// Eight parts follow the whole page as jellyfin-web renders it, through one
 // observer of the body that serves them all, rather than one each: it
 // gathers the page's changes until the browser next draws the page, then
 // tells them once, as a "polyfinpagechange" event on the document.
 // jellyfin-web changes the page many times as it renders a route; each
 // part then looks at the page once a frame, before it is drawn, and only
-// while it listens: the menus' entry (the eighth) and the home page's rows
-// (the eleventh) always, the play buttons (the third) on a title's page
-// while they are or may be held, the reminders (the thirteenth) on a title's
+// while it listens. The menus' entry (the eighth), the home page's rows
+// (the eleventh) and Live TV (the twenty-fifth) always listen. The play
+// buttons (the third) listen on a title's page while they are or may be
+// held, the reminders (the thirteenth) on a title's
 // page, which may be a programme's, the recent searches (the fifteenth)
 // on the search page, the version badges (the twenty-first) on a title's
 // page once its badges came, and while a video plays, and the type filter
