@@ -507,6 +507,13 @@ func (h *Handler) newItemDto(item library.Item, fields fieldSet, detail bool, st
 		dto.ProductionYear = new(item.ProductionYear)
 	}
 	switch item.Kind {
+	case library.KindFolder, library.KindVideo:
+		if item.IndexNumber > 0 {
+			dto.IndexNumber = new(item.IndexNumber)
+		}
+		if item.ParentIndexNumber > 0 {
+			dto.ParentIndexNumber = new(item.ParentIndexNumber)
+		}
 	case library.KindSeason:
 		dto.IndexNumber = new(item.IndexNumber)
 		dto.SeriesPrimaryImageTag = library.ImageTag(item.SeriesPoster)

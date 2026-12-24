@@ -43,9 +43,19 @@ var (
 // nfoInfo is what an NFO file gives: the IMDb and TMDB identifiers, and a
 // title, a plot, a date and a year, empty or zero for none.
 type nfoInfo struct {
+	details                 *nfoDetails
 	imdb, tmdb, title, plot string
 	released                *time.Time
 	year                    int
+}
+
+// nfoDetails keeps the structure of personal recordings without assigning
+// them an external show or episode identifier.
+type nfoDetails struct {
+	Original string   `json:"original,omitempty"`
+	Genres   []string `json:"genres,omitempty"`
+	Season   int      `json:"season,omitempty"`
+	Episode  int      `json:"episode,omitempty"`
 }
 
 // id is the identifier a unit is matched by from what its NFO file gives
@@ -64,7 +74,7 @@ var nfoDates = []string{"premiered", "aired", "releasedate"}
 // file that is not XML. A file that stops being well-formed gives what was
 // read before.
 func readNFO(r io.Reader) (nfoInfo, error) {
-	var info nfoInfo
+	info := nfoInfo{details: &nfoDetails{}}
 	data, err := io.ReadAll(io.LimitReader(r, maxNFO))
 	if err != nil {
 		return info, err
@@ -121,6 +131,18 @@ func readNFO(r io.Reader) (nfoInfo, error) {
 					olderTMDB = value
 				case element == "title" && info.title == "":
 					info.title = raw
+				case element == "originaltitle" && info.details.Original == "":
+					info.details.Original = raw
+				case element == "genre" && raw != "" && len(info.details.Genres) < 64 && !slices.Contains(info.details.Genres, raw):
+					info.details.Genres = append(info.details.Genres, raw)
+				case element == "seasonnumber" || element == "season" || element == "episode":
+					if number, err := strconv.ParseInt(raw, 10, 32); err == nil && number > 0 {
+						if element == "episode" {
+							info.details.Episode = int(number)
+						} else {
+							info.details.Season = int(number)
+						}
+					}
 				case element == "plot" && info.plot == "":
 					info.plot = raw
 				case element == "year" && info.year == 0:
@@ -166,18 +188,9 @@ func nfoID(imdb, tmdb string) string {
 	return ""
 }
 
-// unitNFOs finds the NFO file of each unit of a folder of kind among its
-// side files, by unit, empty for none; names are compared in any case. A
-// show's is its folder's tvshow.nfo, a disc's its folder's movie.nfo. A
-// movie file's is its own, its name with .nfo, else its folder's movie.nfo
-// when that folder is the movie's own: its video files all read as one
-// title, the versions of one movie. A movie in parts has its own named
-// after it, without its part marker, or after its first part (see
-// partsStem). A home video's is the same, its folder its own when it is
-// the only video in it (see videoFolders). entries are the folder's files,
-// by path.
-func unitNFOs(kind string, entries map[string]entry, sides map[string]found) map[string]string {
-	units := map[string]string{}
+// nfoNames makes case-insensitive matches deterministic, on disk and
+// when rebuilding a home video index from the scan.
+func nfoNames[T any](sides map[string]T) map[string]string {
 	names := map[string]string{}
 	for rel := range sides {
 		if !strings.EqualFold(path.Ext(rel), ".nfo") {
@@ -188,6 +201,20 @@ func unitNFOs(kind string, entries map[string]entry, sides map[string]found) map
 			names[key] = rel
 		}
 	}
+	return names
+}
+
+// unitNFOs finds the NFO file of each unit of a folder of kind among its
+// side files, by unit, empty for none; names are compared in any case. A
+// show's is its folder's tvshow.nfo, a disc's its folder's movie.nfo. A
+// movie file's is its own, its name with .nfo, else its folder's movie.nfo
+// when that folder is the movie's own: its video files all read as one
+// title, the versions of one movie. A movie in parts has its own named
+// after it, without its part marker, or after its first part (see
+// partsStem). entries are the folder's files, by path.
+func unitNFOs(kind string, entries map[string]entry, sides map[string]found) map[string]string {
+	units := map[string]string{}
+	names := nfoNames(sides)
 	if len(names) == 0 {
 		return units
 	}
@@ -209,8 +236,6 @@ func unitNFOs(kind string, entries map[string]entry, sides map[string]found) map
 				own[dir] = false
 			}
 		}
-	case KindHomeVideos:
-		own = videoFolders(entries)
 	}
 	for rel, e := range entries {
 		if _, done := units[e.unit]; done {
@@ -254,8 +279,8 @@ type storedNFO struct {
 // folders the walk skipped. It returns what each file gives, by path. A
 // file that cannot be read gives what it gave before, and is read again at
 // the next scan.
-func (s *Service) readNFOs(ctx context.Context, id accounts.ID, list listing, places map[string]string) (map[string]nfoInfo, error) {
-	rows, err := s.db.Query(ctx, "SELECT path, size, modified, imdb_id, tmdb_id, title, plot, released, year FROM local_side_files WHERE addon_id = $1", id)
+func (s *Service) readNFOs(ctx context.Context, id accounts.ID, list listing, places map[string]string, home bool) (map[string]nfoInfo, error) {
+	rows, err := s.db.Query(ctx, "SELECT path, size, modified, imdb_id, tmdb_id, title, plot, released, year, details FROM local_side_files WHERE addon_id = $1", id)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +289,7 @@ func (s *Service) readNFOs(ctx context.Context, id accounts.ID, list listing, pl
 		var rel string
 		var n storedNFO
 		if err := rows.Scan(&rel, &n.file.size, &n.file.modified, &n.info.imdb, &n.info.tmdb, &n.info.title, &n.info.plot, &n.info.released,
-			&n.info.year); err != nil {
+			&n.info.year, &n.info.details); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -285,7 +310,7 @@ func (s *Service) readNFOs(ctx context.Context, id accounts.ID, list listing, pl
 		old, known := stored[rel]
 		infos[rel] = old.info
 		f := list.sides[rel]
-		if known && old.file.size == f.size && old.file.modified.Equal(f.modified) {
+		if known && (!home || old.info.details != nil) && old.file.size == f.size && old.file.modified.Equal(f.modified) {
 			continue
 		}
 		group.Go(func() error {
@@ -327,11 +352,11 @@ func (s *Service) readNFOs(ctx context.Context, id accounts.ID, list listing, pl
 	}
 	batch := &pgx.Batch{}
 	for rel, n := range read {
-		batch.Queue(`INSERT INTO local_side_files (addon_id, path, size, modified, imdb_id, tmdb_id, title, plot, released, year)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		batch.Queue(`INSERT INTO local_side_files (addon_id, path, size, modified, imdb_id, tmdb_id, title, plot, released, year, details)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 			ON CONFLICT (addon_id, path) DO UPDATE SET size = $3, modified = $4, imdb_id = $5, tmdb_id = $6, title = $7, plot = $8,
-				released = $9, year = $10`,
-			id, rel, n.file.size, n.file.modified, n.info.imdb, n.info.tmdb, n.info.title, n.info.plot, n.info.released, n.info.year)
+				released = $9, year = $10, details = $11`,
+			id, rel, n.file.size, n.file.modified, n.info.imdb, n.info.tmdb, n.info.title, n.info.plot, n.info.released, n.info.year, n.info.details)
 	}
 	if len(forgotten) > 0 {
 		batch.Queue("DELETE FROM local_side_files WHERE addon_id = $1 AND path = ANY($2)", id, forgotten)

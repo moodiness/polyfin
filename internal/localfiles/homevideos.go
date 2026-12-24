@@ -123,7 +123,7 @@ func readFingerprint(ctx context.Context, list listing, rel string, size int64) 
 // videoFolders are the folders of a home videos folder that are a video's
 // own: those holding exactly one video directly, the folder's top left
 // out. entries are the folder's videos, by path.
-func videoFolders(entries map[string]entry) map[string]bool {
+func videoFolders[T any](entries map[string]T) map[string]bool {
 	counts := map[string]int{}
 	for rel := range entries {
 		counts[path.Dir(rel)]++
@@ -356,12 +356,11 @@ func (s *Service) scanHomeVideos(ctx context.Context, id accounts.ID, root strin
 	for rel, f := range files {
 		entries[rel] = entry{path: rel, file: f, unit: rel}
 	}
-	places := unitNFOs(KindHomeVideos, entries, list.sides)
-	infos, err := s.readNFOs(ctx, id, list, places)
+	_, own, places := homeLayout(entries, list.sides)
+	infos, err := s.readNFOs(ctx, id, list, places, true)
 	if err != nil {
 		return err
 	}
-	own := videoFolders(entries)
 	target := probeTarget(func(rel string) string { return filepath.Join(list.root, filepath.FromSlash(rel)) })
 	if list.root == "" {
 		var stop func()
@@ -725,10 +724,22 @@ func videoMeta(id, name, plot string, released time.Time, duration float64) stre
 // latest recorded first, those whose name holds search when given, limit
 // of them from skip.
 func (s *Service) homeCatalog(ctx context.Context, source accounts.ID, skip, limit int, search string) ([]stremio.Meta, error) {
-	rows, err := s.db.Query(ctx, `SELECT f.stremio_id, f.name, v.plot, v.released, v.duration FROM local_files f
+	return s.homeMetas(ctx, source, skip, limit, search, nil)
+}
+
+func (s *Service) homeMetas(ctx context.Context, source accounts.ID, skip, limit int, search string, ids []string) ([]stremio.Meta, error) {
+	const base = `SELECT f.stremio_id, f.name, v.plot, v.released, v.duration FROM local_files f
 		JOIN local_videos v ON v.addon_id = f.addon_id AND v.path = f.path
-		WHERE f.addon_id = $1 AND f.stremio_id IS NOT NULL AND ($2 = '' OR strpos(lower(f.name), lower($2)) > 0)
-		ORDER BY v.released DESC, f.stremio_id OFFSET $3 LIMIT $4`, source, strings.TrimSpace(search), max(skip, 0), max(limit, 0))
+		WHERE f.addon_id = $1 AND f.stremio_id IS NOT NULL`
+	var rows pgx.Rows
+	var err error
+	if ids != nil {
+		// Directory browsing already knows which videos it needs.
+		rows, err = s.db.Query(ctx, base+" AND f.stremio_id = ANY($2)", source, ids)
+	} else {
+		rows, err = s.db.Query(ctx, base+` AND ($2 = '' OR strpos(lower(f.name), lower($2)) > 0)
+			ORDER BY v.released DESC, f.stremio_id OFFSET $3 LIMIT $4`, source, strings.TrimSpace(search), max(skip, 0), max(limit, 0))
+	}
 	if err != nil {
 		return nil, err
 	}

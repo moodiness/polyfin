@@ -305,6 +305,16 @@ func TestARefusedTokenAsksTheUserToReconnect(t *testing.T) {
 		t.Errorf("Simkl: %+v", status)
 	}
 	h.idle(t)
+	// refusedToken clears its lane before notifying the listener. Empty
+	// queues alone do not mean both notifications have arrived.
+	waitForStops := func(want int) {
+		t.Helper()
+		eventually(t, "the refused connections being reported", func() bool {
+			_, all := h.stops.of(user, MDBList)
+			return all >= want
+		})
+	}
+	waitForStops(2)
 	// Each refusal is told once, as the connection stops.
 	trakt, _ := h.stops.of(user, Trakt)
 	if mdblist, all := h.stops.of(user, MDBList); trakt != 1 || mdblist != 1 || all != 2 {
@@ -342,6 +352,7 @@ func TestARefusedTokenAsksTheUserToReconnect(t *testing.T) {
 	h.Playback(user, play(Stopped, movie, 90, false, false))
 	eventually(t, "MDBList asking to reconnect again", func() bool { return h.status(t, user, MDBList).Problem == ProblemReconnect })
 	h.idle(t)
+	waitForStops(3)
 	if mdblist, all := h.stops.of(user, MDBList); mdblist != 2 || all != 3 {
 		t.Errorf("told %d stops of MDBList, %d in all", mdblist, all)
 	}

@@ -25,7 +25,7 @@ func inked(picture *image.RGBA) int {
 // others; an unknown one is the background alone.
 func TestEmblemsDrawTheirSign(t *testing.T) {
 	t.Parallel()
-	emblems := []string{EmblemLiveTV, EmblemReplay, EmblemCollections, EmblemPlaylists}
+	emblems := []string{EmblemLiveTV, EmblemRecordings, EmblemReplay, EmblemCollections, EmblemPlaylists}
 	var drawn []*image.RGBA
 	for _, name := range emblems {
 		picture := DrawEmblem(name)

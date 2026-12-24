@@ -1202,7 +1202,25 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 	// callersPlaylistArtwork).
 	var callers bool
 	url, uploaded := h.Library.UploadedArtwork(id, imageType)
-	if uploaded {
+	if library.IsHomeFolder(id) {
+		// A client may fetch the tagged URL without its token. A signed-in
+		// viewer must still be able to open the directory.
+		c, signed, err := h.signedInCaller(r)
+		if err != nil {
+			h.internalError(w, r, err)
+			return
+		}
+		folder, err := h.Library.Item(r.Context(), c.User, id)
+		if err != nil && !errors.Is(err, library.ErrNotFound) {
+			h.internalError(w, r, err)
+			return
+		}
+		found.URL = folder.Images.URL(imageType)
+		if found.URL == "" || !signed && !reached && tag != library.ImageTag(found.URL) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+	} else if uploaded {
 		found.URL = url
 	} else if view, ok := h.viewArtwork(r.Context(), id, imageType, tag); ok {
 		found = view

@@ -166,6 +166,7 @@ func versionFields(fields fieldSet) bool {
 // their catalog (see withFirstSeen); asked for their trailers or extras
 // counts, the titles tell those of their details (see addListedExtras).
 func (h *Handler) listDtos(r *http.Request, user accounts.User, items []library.Item, fields fieldSet, state userState) []BaseItemDto {
+	items = h.Library.HomeVideoPlaces(r.Context(), user, items)
 	if fields.has("ChildCount") || fields.has("RecursiveItemCount") {
 		// A series listed from its catalog counts its seasons and episodes
 		// once Polyfin knows its description.
@@ -462,6 +463,9 @@ func (h *Handler) serverOrderedViews(r *http.Request, user accounts.User) ([]Bas
 		items, err = h.addLiveTvView(r, user, items)
 	}
 	if err == nil {
+		items, err = h.addRecordingsView(r, user, items)
+	}
+	if err == nil {
 		items, err = h.addReplayView(r, user, items)
 	}
 	if err == nil {
@@ -649,6 +653,18 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, QueryResult{Items: items, TotalRecordCount: len(items)})
 		return
 	}
+	if hasParent && parent == recordingsFolderID && h.recordable() {
+		page, err := h.recordingPage(r, user, start, limit, false)
+		if err != nil {
+			h.internalError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, page)
+		return
+	}
+	if hasParent && h.homeVideoListing(w, r, user, parent, start, limit, names, keep) {
+		return
+	}
 	if term := strings.TrimSpace(query(r, "searchTerm")); term != "" {
 		// What the user's music addons find comes after the titles, then
 		// the channels and programmes of their Live TV; all are asked at
@@ -733,9 +749,6 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.channelListing(w, r, user, parent, hasParent, start, limit) {
-		return
-	}
-	if h.recordingListing(w, r, user, parent, hasParent, start, limit) {
 		return
 	}
 	if filter, ok := stateFilterOf(r); ok {
@@ -956,6 +969,15 @@ func (h *Handler) latest(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
+	if hasParent && parent == recordingsFolderID {
+		page, err := h.recordingPage(r, user, 0, limit, configuration.HidePlayedInLatest)
+		if err != nil {
+			h.internalError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, page.Items)
+		return
+	}
 	var items []library.Item
 	// lists are the libraries' latest, for a listing without a library.
 	var lists [][]library.Item
@@ -972,6 +994,15 @@ func (h *Handler) latest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		items = slices.Concat(lists...)
+	} else if library.IsHomeFolder(parent) {
+		items, _, err = h.Library.HomeChildren(r.Context(), user, parent, true)
+		if err != nil && !errors.Is(err, library.ErrNotFound) {
+			h.browseError(w, r, err)
+			return
+		}
+		keep := itemTypeFilter(r)
+		items = slices.DeleteFunc(items, func(item library.Item) bool { return !keep(item) })
+		slices.SortStableFunc(items, func(a, b library.Item) int { return compareDates(b.Added, a.Added) })
 	} else if folder, err := h.Library.MusicFolder(r.Context(), user, parent); err != nil {
 		h.internalError(w, r, err)
 		return
@@ -1240,7 +1271,7 @@ func (h *Handler) ancestors(w http.ResponseWriter, r *http.Request) {
 	}
 	folders, err := h.Library.Ancestors(r.Context(), user, id)
 	if errors.Is(err, library.ErrNotFound) && (h.collectionAncestors(w, r, user, id) || h.playlistAncestors(w, r, user, id) ||
-		h.customRowAncestors(w, r, user, id)) {
+		h.customRowAncestors(w, r, user, id) || h.recordingAncestors(w, r, user, id)) {
 		return
 	}
 	if err != nil {

@@ -210,6 +210,9 @@ type Service struct {
 	artwork        atomic.Pointer[artworkSet]
 	artworkChanges atomic.Uint64
 	artworkMu      sync.Mutex
+	homeMu         sync.Mutex
+	homeChanges    uint64
+	homeTrees      map[accounts.ID]*library.HomeTree
 
 	// tmdb searches TMDB for a title when every metadata addon's search
 	// failed, nil until set (see tmdbmatch.go).

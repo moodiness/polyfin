@@ -151,7 +151,9 @@ Once converted:
 
 Recordings are listed newest first, and in a **Recordings** folder. Stremio and Nuvio apps list the finished ones in the **Recordings** catalog of the [Stremio addon for apps](stremio-addon.md).
 
-- They are shown to the users who reach the channel they come from, and to the user who scheduled them.
+Jellyfin apps that show library rows on Home can show **Recordings** alongside your other libraries. The library appears when recording is on and you have Live TV access and at least one visible recording. Open it to see all your recordings, including those you have watched. The latest row follows your preference for hiding played videos.
+
+- You can see recordings of channels you can reach and those you scheduled. A channel rule that hides a channel also hides its recordings, including yours.
 - Parental control and blocked genres apply to recordings as to titles, and to the programmes users schedule.
 
 **Compared with Jellyfin**

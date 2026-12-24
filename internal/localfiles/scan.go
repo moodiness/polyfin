@@ -585,7 +585,7 @@ func (s *Service) scanFolder(ctx context.Context, id accounts.ID, folder Folder)
 			places[extraPlace(rel)] = nfo
 		}
 	}
-	infos, err := s.readNFOs(ctx, id, list, places)
+	infos, err := s.readNFOs(ctx, id, list, places, false)
 	if err != nil {
 		return err
 	}

@@ -78,7 +78,7 @@ func TestAPanicReadingAnNFOFileFailsThatFileOnly(t *testing.T) {
 	e.service.logger = slog.New(slog.NewTextHandler(&logs, nil))
 	list := listing{sides: map[string]found{"Nosferatu (1922)/movie.nfo": {size: 10}},
 		open: func(context.Context, string) (io.ReadCloser, error) { return panicReader{}, nil }}
-	infos, err := e.service.readNFOs(t.Context(), testID(1), list, map[string]string{"Nosferatu (1922)": "Nosferatu (1922)/movie.nfo"})
+	infos, err := e.service.readNFOs(t.Context(), testID(1), list, map[string]string{"Nosferatu (1922)": "Nosferatu (1922)/movie.nfo"}, false)
 	if err != nil {
 		t.Fatalf("the scan's NFO files: %v, want the scan to go on", err)
 	}

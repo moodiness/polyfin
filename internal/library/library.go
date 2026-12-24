@@ -436,6 +436,7 @@ func (s *Service) UseIPTV(iptv IPTV) { s.iptv = iptv }
 // callers. Open opens one of those images by its key (see
 // LocalArtworkKey).
 type Local interface {
+	HomeVideos(ctx context.Context, source accounts.ID) (*HomeTree, error)
 	Catalog(ctx context.Context, source accounts.ID, catalogType, catalogID string, skip int, search string) ([]stremio.Meta, error)
 	// CatalogWindow lists the titles [start, start+count) of a folder's
 	// catalog, those search names when given, as Catalog orders them, in
@@ -2820,6 +2821,11 @@ func (s *Service) Item(ctx context.Context, user accounts.User, id accounts.ID) 
 	if err != nil {
 		return Item{}, err
 	}
+	if item.Kind == KindVideo && strings.HasPrefix(item.StremioID, VideoIDPrefix) {
+		if _, tree, err := s.homeTree(ctx, v, item.ParentID); err == nil && tree != nil {
+			tree.place(&item)
+		}
+	}
 	item = s.overriddenItem(item)
 	if item.Kind == KindMovie {
 		day, held, err := s.upcoming(ctx, v, id)
@@ -3167,6 +3173,16 @@ func (s *Service) goneVideos(ctx context.Context, records []record) (map[account
 }
 
 func (s *Service) item(ctx context.Context, v view, id accounts.ID) (Item, error) {
+	if IsHomeFolder(id) {
+		l, tree, err := s.homeTree(ctx, v, id)
+		if err != nil {
+			return Item{}, err
+		}
+		if tree == nil {
+			return Item{}, ErrNotFound
+		}
+		return tree.folder(id, l.item.ID), nil
+	}
 	if l, ok := v.library(id); ok {
 		item := l.item
 		switch {
