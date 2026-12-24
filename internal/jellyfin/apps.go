@@ -76,6 +76,7 @@ type SearchHint struct {
 	Artists                 []string
 	ChannelId               *string  // null but for a programme's channel
 	ChannelName             string   `json:",omitempty"`
+	ChannelNumber           string   `json:",omitempty"`
 	PrimaryImageAspectRatio *float64 `json:",omitempty"`
 }
 
@@ -192,6 +193,7 @@ func (h *Handler) searchHints(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	found := slices.Concat(titles, episodes, music, live, credited)
+	prioritizeChannelNumber(found, len(titles)+len(episodes)+len(music), term)
 	found = slices.DeleteFunc(found, func(item library.Item) bool { return !keep(item) })
 	hints := make([]SearchHint, 0, len(found))
 	badges := h.posterBadges(r.Context(), user, found)
@@ -250,6 +252,8 @@ func (h *Handler) searchHint(item library.Item, badges map[accounts.ID]string) S
 		parent = item.SeriesID
 	case library.KindSeries:
 		hint.Status = item.Status
+	case library.KindChannel:
+		hint.ChannelNumber = item.Number
 	case library.KindProgram:
 		// As Jellyfin's SearchController: a programme's times, its season
 		// and episode, and its channel by identifier and name.

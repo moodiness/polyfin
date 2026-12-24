@@ -233,6 +233,17 @@ func TestAWholeListTooLargeOrTooSlowIsReadBySection(t *testing.T) {
 			if want := []string{"News 1: News", "Both: News", "Sports 1: Football"}; !slices.Equal(channels, want) {
 				t.Errorf("channels' groups: %q, want %q", channels, want)
 			}
+			lineup, err := e.service.ChannelLineup(t.Context(), e.member)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := lineup.Groups(); !slices.Equal(got, []string{"News", "Football"}) {
+				t.Errorf("section categories in apps: %q", got)
+			}
+			ids := lineup.MatchingIDs(ChannelQuery{Genre: func(g string) bool { return g == "News" }})
+			if !slices.Equal(ids, lineup.IDs()[:2]) {
+				t.Errorf("channels in News: %v", ids)
+			}
 		})
 	}
 }

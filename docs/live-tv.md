@@ -309,7 +309,11 @@ A [linked channel](iptv.md#linked-channels) plays from its sources in order.
 
 ### Searching
 
-An app's search finds the user's channels by name, as their apps list them, from TV catalogs and IPTV sources alike.
+In the web player, open **Live TV › Channels** to search by name or displayed channel number. Choose **All categories** to see groups from your playlists and genres from TV addons. You can combine a category with a search and the player's favorites filter. **Clear** resets the search and category. The category menu appears only when at least one visible channel has a category.
+
+A channel with several genres appears under each one. A channel that has no category is still searchable by name or number. Editing a channel's name or genres changes what viewers can search for.
+
+Global search and suggestions in apps that ask for channels use the same names and numbers. An exact channel number comes first, even when movies and series also match. For example, entering `5` finds channel 5 before 5.1 and 50.
 
 - **Programmes:** a search that asks for programmes also finds those of the guides that have not ended, airing now or in the guide's days ahead. Search hints, which apps ask for as the user types, list them unless their types leave them out (see [Search hints](jellyfin-api.md#search-hints)).
 - **Case and accents:** they do not count. "tele" finds "Télé Orbe".
@@ -323,7 +327,7 @@ jellyfin-web 12.4 lists the results by where the search starts. Selecting a chan
 | The home page | "Channels" | "Programs" |
 | The Live TV page | "Channels" | "Movies", "Episodes", "Sports", "Kids", "News" and "Programs", by their guide categories |
 
-Polyfin adds nothing to the web player for this. From the home page, jellyfin-web asks for channels in the same request as movies, shows, music and the other types. It lists each type found under its own heading, which it labels itself.
+From the home page, jellyfin-web asks for channels in the same request as movies, shows, music and the other types. It lists each type found under its own heading, which it labels itself.
 
 jellyfin-web's search also asks for every video but movies, episodes and channels, listed under "Videos". Polyfin leaves programmes out of that answer, so that each programme shows once, under "Programs".
 
@@ -596,7 +600,7 @@ Many guides list the same channel for several countries, so the candidates are r
 Several channels can take their programmes from one guide channel, such as a list's quality variants that share a `tvg-id` in categories by quality, which **Merge quality variants** keeps apart (see [Merged channels](iptv.md#merged-channels)), or a channel two catalogs, or two sections of one, list under identifiers of their own.
 
 - **Guide:** each of these channels shows the programmes on its own row.
-- **On Now and the other recommended programmes:** jellyfin-web shows them as cards without a channel name, on its home and its Live TV page, and apps play the card's channel. So a programme is listed once, on the first of these channels that plays: in On Now a favorite one first, then by number. It is the same programme the guide shows on that channel's row.
+- **On Now and other recommendations** show the programme once. The card plays the first of these channels that works. On Now prefers favorites, then goes by channel number. The guide shows the same programme on that channel's row.
 - **Channels passed over:** an IPTV channel whose streams were all found dead or silent, while they are left out (see [Stream health](iptv.md#stream-health)). Also a channel whose last play found no stream that plays, for 6 hours or until it plays. A refusal by the provider, a silence, a start another stream replaced or the server converting as many videos as it may does not count, as for stream health. A play that failed only for what one user may play, such as a conversion, their quality group, or a server addon listing the channel's streams that they do not use, passes the channel over for that user alone.
 - **Before any play:** a channel counts as playing. The first play of a dead one fails once, then the programme moves to the next one. What plays found is kept in memory: after a restart, only IPTV stream health is known.
 - **None plays:** the first one keeps the programme.
@@ -638,6 +642,8 @@ XMLTV programmes appear wherever Native EPG programmes do, with the same filters
 API details: [Programme guide fields for apps](jellyfin-api.md#programme-guide-fields-for-apps).
 
 ### On Now
+
+On **Home** and **Live TV**, the web player shows each programme's title, the local start and end times, and the number and name of the channel the card plays. Other apps can choose which of these details to show.
 
 jellyfin-web's home page shows a Live TV section, with what airs now (On Now), to users with the **Live TV** permission. It fills none of its other rows, Continue Watching, Next Up and each library's latest titles, before that section has its answer.
 

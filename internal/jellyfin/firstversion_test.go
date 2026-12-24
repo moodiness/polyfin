@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/library"
 )
 
 // coldOn is heldOn with the details of a title an app opens waiting
@@ -376,5 +377,79 @@ func TestTwoColdDetailsShareTheAddonsAsked(t *testing.T) {
 	}
 	if n := addon.asked.Load(); n != 1 {
 		t.Errorf("addon asked %d times", n)
+	}
+}
+
+// A fast addon may answer with a couple of versions just before another
+// answers with the rest. The first page is the only one this client uses
+// until the viewer leaves the title.
+func TestMoonfinDetailsCollectTheNextBatch(t *testing.T) {
+	t.Parallel()
+	first, more := newScriptedAddon(t, "First"), newScriptedAddon(t, "More")
+	h := coldOn(t, 0, 4*time.Second, first.url, more.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin for Android TV", 1)
+	answer := h.askDetails(t.Context(), auth)
+	eventually(t, "both addons to be asked", func() bool { return first.asked.Load() == 1 && more.asked.Load() == 1 })
+	first.replies <- 2
+	eventually(t, "the first batch", func() bool { return h.progress(t).Known == 2 })
+	more.replies <- 60
+	got := <-answer
+	if got.err != nil || len(got.sources) != 62 {
+		t.Fatalf("first page: %d versions, %v", len(got.sources), got.err)
+	}
+	if h.waiting() != 0 || first.asked.Load() != 1 || more.asked.Load() != 1 {
+		t.Fatal("extra wait or addon request")
+	}
+}
+
+func TestMoonfinStopKeepsTheWholeVersionMenu(t *testing.T) {
+	t.Parallel()
+	addon := newScriptedAddon(t, "Batch")
+	h := coldOn(t, 0, 4*time.Second, addon.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin for Android TV", 1)
+	addon.replies <- 64
+	before := <-h.askDetails(t.Context(), auth)
+	if before.err != nil || len(before.sources) != 64 {
+		t.Fatalf("initial page: %d versions, %v", len(before.sources), before.err)
+	}
+	selected := before.sources[9]
+	p := playbackSetup{testServer: h.testServer}
+	id, err := accounts.ParseID(selected.ETag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.analyzed(t, library.Version{ID: id}, "remote-h264-aac-mkv")
+	status, data := h.call(http.MethodPost, "/Items/"+h.movie+"/PlaybackInfo", auth, map[string]any{"UserId": h.user.ID.String(), "MediaSourceId": selected.Id, "DeviceProfile": p.profile(t, "android-tv-exoplayer")})
+	var info playbackInfoResponse
+	if status != http.StatusOK || json.Unmarshal(data, &info) != nil || len(info.MediaSources) != 1 || info.MediaSources[0].ETag != selected.ETag {
+		t.Fatalf("selected playback: HTTP %d, %d sources", status, len(info.MediaSources))
+	}
+	for _, route := range []string{"/Sessions/Playing", "/Sessions/Playing/Stopped"} {
+		report := map[string]any{"ItemId": h.movie, "MediaSourceId": selected.Id, "PlaySessionId": info.PlaySessionId, "PositionTicks": int64(6_000_000_000)}
+		if code, _ := h.call(http.MethodPost, route, auth, report); code != http.StatusNoContent {
+			t.Fatalf("%s: HTTP %d", route, code)
+		}
+	}
+	check := func(sources []MediaSourceInfo) {
+		t.Helper()
+		seen := map[string]bool{}
+		for _, s := range sources {
+			seen[s.ETag] = true
+		}
+		for _, s := range before.sources {
+			if !seen[s.ETag] {
+				t.Fatalf("lost %q after stop, %d sources left", s.Name, len(sources))
+			}
+		}
+	}
+	check((<-h.askDetails(t.Context(), auth)).sources)
+	var page QueryResult
+	code, data := h.call(http.MethodGet, "/Items?Ids="+h.movie+"&Fields=MediaSources,MediaStreams", auth, nil)
+	if code != http.StatusOK || json.Unmarshal(data, &page) != nil || len(page.Items) != 1 || page.Items[0].MediaSources == nil {
+		t.Fatalf("refresh after stop: HTTP %d, %d items", code, len(page.Items))
+	}
+	check(*page.Items[0].MediaSources)
+	if n := addon.asked.Load(); n != 1 {
+		t.Fatalf("addon asked %d times", n)
 	}
 }

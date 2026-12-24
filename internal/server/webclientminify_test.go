@@ -59,6 +59,7 @@ var webScriptGroups = [][]string{
 	{"22-scroll-back.js"},
 	{"23-trailers.js"},
 	{"24-collection-types.js"},
+	{"25-live-tv.js"},
 }
 
 // webScriptPart is where a file of webScriptFolder starts in the script

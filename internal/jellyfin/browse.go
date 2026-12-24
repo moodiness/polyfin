@@ -680,7 +680,9 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 			found, err = append(found, music...), musicErr
 		}
 		if err == nil {
+			at := len(found)
 			found, err = append(found, live...), liveErr
+			prioritizeChannelNumber(found, at, term)
 		}
 		// A search in plain words comes first as the collection it stands
 		// for, across the user's libraries.

@@ -158,6 +158,22 @@ func (h *Handler) filterMenu(w http.ResponseWriter, r *http.Request, menu filter
 		parent = &id
 	}
 	keep := itemTypeFilter(r)
+	// TV catalogs are separate from movie and series libraries. The
+	// selector covers the whole visible lineup without saving every item.
+	include := listQuery(r, "includeItemTypes")
+	channelsOnly := len(include) > 0 && !slices.ContainsFunc(include, func(t string) bool { return !namesType(t, library.KindChannel) })
+	if id == liveTvViewID || (!hasParent && channelsOnly) {
+		names := filterNames{}
+		if user.LiveTv && keep(library.Item{Kind: library.KindChannel}) {
+			lineup, err := h.Library.ChannelLineup(r.Context(), user)
+			if err != nil {
+				h.browseError(w, r, err)
+				return f, user, false
+			}
+			names.add(lineup.Groups())
+		}
+		return videoFilters{Genres: names.sorted(), Tags: []string{}, Years: []int{}, OfficialRatings: []string{}}, user, true
+	}
 	var ratings []accounts.ID
 	pages, err := h.filterPages(r, user, parent, menu == genresMenu)
 	if errors.Is(err, library.ErrNotFound) && hasParent {
