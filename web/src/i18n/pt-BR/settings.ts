@@ -525,7 +525,7 @@ const settings: typeof en = {
     firstVersionGroup: 'Páginas de títulos nos aplicativos',
     firstVersionWait: 'Aguardar a primeira versão',
     firstVersionWaitHelp:
-      'Os aplicativos, exceto o player web, podem aguardar a primeira versão de um filme ou episódio. A opção vem desativada por padrão. Mesmo assim, o Moonfin pode aguardar até um segundo para exibir duas versões.',
+      'Os aplicativos, exceto o player web, podem aguardar a primeira versão de um filme ou episódio. A opção vem desativada por padrão. Mesmo assim, o Moonfin e o Jellyfin para Android TV podem aguardar até um segundo para exibir duas versões.',
     firstVersionWaitSeconds: 'Espera máxima (segundos)',
     firstVersionWaitSecondsHelp: (r: RangeText) =>
       `Depois disso, a página abre sem versão, como quando desativado. De ${r.min} a ${r.max} segundos.`,

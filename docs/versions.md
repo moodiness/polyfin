@@ -199,10 +199,10 @@ In apps:
   - Nothing changes during a video; leaving the page restores the buttons.
 - Other Jellyfin apps show the versions available when the page opens. To see versions that arrive later, reopen the title or press Play. A title can be played even before its versions are known (see [How Play waits for addons](#how-play-waits-for-addons)).
   - With **Wait for the first version** on under **Settings › Version choice**, a movie or episode page can wait up to **Longest wait (seconds)** for a version the user can choose. Versions hidden by rules, excluded by the user's quality group or unavailable after recent failures do not count.
-  - Moonfin needs two versions to show its version selector. When addons are still answering, Polyfin gives them up to one second to supply two choices, even with **Wait for the first version** off. With the setting on, this second counts toward the limit. After that, the page waits only if it still has no version.
+  - For Jellyfin for Android TV and Moonfin, Polyfin gives addons already answering up to one second to supply two choices, even with **Wait for the first version** off. With the setting on, this second counts toward the limit. After that, the page waits only if it still has no version.
   - The page opens as soon as the addons finish or the wait expires, even if they found nothing. Pages opening the same title share the requests. At most 8 pages wait at once on the server. Others open immediately.
   - Closing the page leaves the addon requests running. Their results are available next time.
-  - Lists, home rows, search and Play keep their own timing. The web player adds versions as they arrive.
+  - Lists, home rows and search can show versions already found while another addon is still answering. They start no extra requests to fill a version list. Play keeps its own timing. The web player adds versions as they arrive.
 - [Prepare playback in advance](reading-the-sources.md#preparing-playback-in-advance) lists up to 10 Continue Watching or Next Up titles when the server is idle. Positions the user often plays get priority. An addon that fails or stays silent for 30 seconds leaves its versions out.
 - Polyfin can also list up to 3 titles from each other home row within each addon's limits. Opening a title before its addons answer works as usual.
 - Addon subtitles work alike: known ones at once, others on Play or reopening. Play waits for them 1 second at most after the versions; later ones come with the next play or track change.
@@ -210,7 +210,7 @@ In apps:
 | Setting | Where | Default | What it does |
 |---|---|---|---|
 | **Add versions to an open title's page** | **Settings › Web player** | On | Has the web player add the versions that come to a title's page while it is open. Off, it only has the placeholder give way to the versions known then. |
-| **Wait for the first version** | **Settings › Version choice** | Off (10 seconds when turned on, 5 to 30) | Lets movie and episode pages in other Jellyfin apps wait for the first version. Moonfin can wait up to one second for two versions even when this is off. |
+| **Wait for the first version** | **Settings › Version choice** | Off (10 seconds when turned on, 5 to 30) | Lets movie and episode pages in other Jellyfin apps wait for the first version. Jellyfin for Android TV and Moonfin can wait up to one second for two versions even when this is off. |
 
 **Compared with Jellyfin**
 

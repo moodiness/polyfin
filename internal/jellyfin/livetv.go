@@ -1071,7 +1071,7 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 		// stream it plays (see playedVersion).
 		h.choseVersion(callerFrom(r.Context()).Device.ID, channel.ID, version.ID)
 		h.Library.ChannelPlayed(user.ID, channel.ID)
-		writeJSON(w, http.StatusOK, playbackInfoResponse{MediaSources: []MediaSourceInfo{source}, PlaySessionId: session})
+		writePlaybackInfo(w, []MediaSourceInfo{source}, session)
 		return
 	}
 	// A channel that plays nothing leaves the programmes of its guide

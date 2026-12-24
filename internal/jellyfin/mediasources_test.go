@@ -1,10 +1,54 @@
 package jellyfin
 
 import (
+	"encoding/json"
+	"math"
+	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/playback"
 )
+
+// Jellyfin uses 64 bits for file sizes, but 32 for the bitrate of a
+// source and of each track. One outlier can make the whole list unreadable.
+func TestVersionListBitratesFitTheJellyfinClient(t *testing.T) {
+	t.Parallel()
+	p := playing(t)
+	a := p.remuxable(t)
+	a.Size, a.Bitrate = 9_000_000_000, 3_000_000_000
+	for i := range a.Streams {
+		if a.Streams[i].Type == "video" {
+			a.Streams[i].Bitrate = a.Bitrate
+		}
+	}
+	p.storeAnalysis(t, p.versions[0], a)
+	type track struct {
+		BitRate int32
+	}
+	type reply struct {
+		MediaStreams []track
+		MediaSources []struct {
+			Size         int64
+			Bitrate      int32
+			MediaStreams []track
+		}
+	}
+	for _, path := range []string{"/Items/" + p.movie, "/Items/" + p.movie + "/PlaybackInfo"} {
+		status, body := p.call(http.MethodGet, path, app("tv", p.token), nil)
+		var response reply
+		if err := json.Unmarshal(body, &response); err != nil || status != http.StatusOK || len(response.MediaSources) != 2 {
+			t.Fatalf("%s: reading the two versions: status %d, error %v", path, status, err)
+		}
+		first := response.MediaSources[0]
+		if first.Size != a.Size || first.Bitrate != math.MaxInt32 || !slices.Contains(first.MediaStreams, track{BitRate: math.MaxInt32}) {
+			t.Errorf("%s: size %d, bitrate %d, tracks %+v", path, first.Size, first.Bitrate, first.MediaStreams)
+		}
+	}
+	if known, ok := p.handler.Playback.Analyzed(t.Context(), p.versions[0].ID); !ok || known.Bitrate != a.Bitrate {
+		t.Fatal("the analysis used for playback changed")
+	}
+}
 
 func TestTheDefaultSubtitleAvoidsBurningIn(t *testing.T) {
 	t.Parallel()

@@ -298,6 +298,10 @@ func (h *Handler) analyzedAhead(ctx context.Context, user accounts.User, items [
 		versions = append(versions, known...)
 	}
 	h.prefetchSyncs(ctx, versions)
+	return h.analysesOf(ctx, versions)
+}
+
+func (h *Handler) analysesOf(ctx context.Context, versions []library.Version) context.Context {
 	ids := make([]accounts.ID, len(versions))
 	for i, version := range versions {
 		ids[i] = version.ID
@@ -307,40 +311,43 @@ func (h *Handler) analyzedAhead(ctx context.Context, user accounts.User, items [
 
 func (h *Handler) listDto(r *http.Request, user accounts.User, item library.Item, fields fieldSet, state userState) BaseItemDto {
 	dto := h.newItemDto(item, fields, false, state)
-	sources, streams := fields.has("MediaSources"), fields.has("MediaStreams")
-	if sources || streams {
-		h.addListedSources(r, user, &dto, item, fields)
-	} else if dto.Chapters != nil && versioned(item.Kind) {
-		// Only what is known: a listing never asks addons for streams.
-		h.setChapters(r.Context(), &dto, h.cachedPlayable(r.Context(), user, item).versions, item.ID)
-	}
-	if path := fields.has("Path"); (path || fields.has("CanDownload")) &&
-		versioned(item.Kind) {
-		// Only what is known, as MediaSources in the same listing: a listing
-		// never asks addons for streams.
-		h.setDownload(r, user, &dto, item, h.cachedPlayable(r.Context(), user, item).versions, item.ID, path)
-	} else if fields.has("CanDownload") && audioItem(item.Kind) && !sources && !streams {
-		// As addMediaSources tells it when the listing asks for the item's
-		// stream: from what is known.
+	// Use a single view of the offered versions for every field. A new
+	// addon reply or a changed preference must not mix two versions.
+	var versions []library.Version
+	path, download, trickplay := fields.has("Path"), fields.has("CanDownload"), fields.has("Trickplay")
+	video := versioned(item.Kind)
+	if fields.has("MediaSources") || fields.has("MediaStreams") {
+		versions = h.addListedSources(r, user, &dto, item, fields)
+	} else if video && (dto.Chapters != nil || path || download || trickplay) {
+		versions = h.listedVersions(r.Context(), user, item)
+		h.setChapters(r.Context(), &dto, versions, item.ID)
+	} else if download && audioItem(item.Kind) {
 		versions, _ := h.Library.CachedVersions(r.Context(), user, item.ID)
 		h.setAudioDownload(r.Context(), user, &dto, versions)
 	}
-	if fields.has("Trickplay") && versioned(item.Kind) {
-		dto.Trickplay = h.trickplayManifest(r.Context(), user, item, h.cachedPlayable(r.Context(), user, item).versions, item.ID)
+	if video && (path || download) {
+		h.setDownload(r, user, &dto, item, versions, item.ID, path)
+	}
+	if video && trickplay {
+		dto.Trickplay = h.trickplayManifest(r.Context(), user, item, versions, item.ID)
 	}
 	return dto
 }
 
 // addListedSources gives a listed item the MediaSources and MediaStreams a
 // listing asks for, from what is known (see addMediaSources).
-func (h *Handler) addListedSources(r *http.Request, user accounts.User, dto *BaseItemDto, item library.Item, fields fieldSet) {
-	h.addMediaSources(r, user, dto, item, item.ID, false)
+func (h *Handler) addListedSources(r *http.Request, user accounts.User, dto *BaseItemDto, item library.Item, fields fieldSet) []library.Version {
+	if !fields.has("MediaSources") && versioned(item.Kind) {
+		return h.addCachedStreams(r, user, dto, item, item.ID)
+	}
+	versions := h.addMediaSources(r, user, dto, item, item.ID, false)
 	if !fields.has("MediaSources") {
 		dto.MediaSources = nil
 	}
 	if !fields.has("MediaStreams") {
 		dto.MediaStreams = nil
 	}
+	return versions
 }
 
 // folderDtos describes libraries and ancestors, which Jellyfin always
