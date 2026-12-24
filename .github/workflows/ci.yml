@@ -31,6 +31,8 @@ jobs:
     #   website's workflow building it;
     # - a push to main whose tree its pull request's last run tested, and
     #   passed, tests nothing more: the nightly run tests main in full;
+    # - a pull request limited to selected server packages and translations
+    #   tests the apps and skips the installers;
     # - any other run tests everything, the macOS jobs outside pull
     #   requests only, and so does a run that keeps Go's caches, which
     #   go-caches drops as its jobs start, for them to keep new ones.
@@ -49,6 +51,7 @@ jobs:
       tested: ${{ steps.scope.outputs.tested }}
       run: ${{ steps.scope.outputs.run }}
       macos: ${{ steps.scope.outputs.macos }}
+      packages: ${{ steps.scope.outputs.packages }}
       keep-go-caches: ${{ steps.keep.outputs.keep }}
     steps:
       - name: Derive version from the release tag
@@ -152,23 +155,32 @@ jobs:
             echo "Full run: $reason"
             echo "tested=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Look for a change outside the documentation
-        id: changes
+      # Compare the merge commit we actually test with its base. The PR's
+      # live file list can change after the run starts and omits old names
+      # on renames. Only the two trees and the scope script are needed.
+      - name: Fetch the pull request merge and its parents
+        id: merge
         if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: /scripts/ci-pr-scope.sh
+          sparse-checkout-cone-mode: false
+      - name: Identify documentation, server and translation changes
+        id: changes
+        if: github.event_name == 'pull_request' && steps.merge.outcome == 'success'
+        continue-on-error: true
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # GitHub lists 3,000 files at most: a longer list counts as code.
-          files="$(gh api --paginate "repos/$REPO/pulls/$NUMBER/files?per_page=100" --jq '.[].filename')" || files=""
-          docs='^(docs/|[^/]+\.md$|\.github/(ISSUE_TEMPLATE|DISCUSSION_TEMPLATE)/|\.github/pull_request_template\.md$|\.github/workflows/pages\.yml$)'
-          if [ -n "$files" ] && [ "$(wc -l <<< "$files")" -lt 3000 ] && ! grep -qvE "$docs" <<< "$files" &&
-            ! grep -qE '^docs/scripts/bench/.*\.(mjs|json)$' <<< "$files"; then
-            echo "Only documentation changes"
-            echo "code=false" >> "$GITHUB_OUTPUT"
+          # A change to the selector cannot opt itself out of checks.
+          if git diff --quiet "$BASE" HEAD -- scripts/ci-pr-scope.sh; then
+            bash scripts/ci-pr-scope.sh "$BASE" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
           else
-            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "scope=full" >> "$GITHUB_OUTPUT"
           fi
       - name: Tell whether this run keeps Go's caches
         # The nightly run keeps them for the day's runs, as a run by hand
@@ -202,20 +214,23 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           TESTED: ${{ steps.merged.outputs.tested == 'true' }}
-          CODE: ${{ steps.changes.outputs.code != 'false' }}
+          SCOPE: ${{ steps.changes.outcome == 'success' && steps.changes.outputs.scope || 'full' }}
           KEEP: ${{ steps.keep.outputs.keep == 'true' }}
         run: |
           run=false
           macos=false
-          if { [ "$TESTED" != true ] && [ "$CODE" = true ]; } || [ "$KEEP" = true ]; then
+          packages=false
+          if { [ "$TESTED" != true ] && [ "$SCOPE" != docs ]; } || [ "$KEEP" = true ]; then
             run=true
             if [ "$EVENT_NAME" != pull_request ]; then macos=true; fi
+            if [ "$EVENT_NAME" != pull_request ] || [ "$SCOPE" != server ]; then packages=true; fi
           fi
-          echo "Tested already: ${TESTED}, tests: ${run}, macOS: ${macos}, keeps Go's caches: ${KEEP}"
+          echo "Tested already: ${TESTED}, scope: ${SCOPE}, tests: ${run}, packages: ${packages}, macOS: ${macos}, keeps Go's caches: ${KEEP}"
           {
             echo "tested=${TESTED}"
             echo "run=${run}"
             echo "macos=${macos}"
+            echo "packages=${packages}"
           } >> "$GITHUB_OUTPUT"
 
   go-caches:
@@ -413,6 +428,8 @@ jobs:
             < Dockerfile
       - name: Test macOS artifact retries and integrity checks
         run: scripts/ci-macos-dmg-test.sh
+      - name: Test pull request build selection
+        run: scripts/ci-pr-scope-test.sh
       - name: Look for Go functions nothing reaches, on Linux, Windows and macOS
         # deadcode -test: functions neither a program nor a test calls. Each
         # GOOS is analyzed without cgo, as a Linux runner can build no other
@@ -1514,6 +1531,7 @@ jobs:
           POLYFIN_DESKTOP_FILES_CACHE: type=gha,scope=desktop-files
         run: scripts/packaging/files.sh "$RUNNER_TEMP/files"
       - name: Keep them for the packages
+        if: needs.tested.outputs.packages == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-files
@@ -1618,7 +1636,7 @@ jobs:
     # are built and tested on the same runners as their Desktop apps.
     name: Package Polyfin Desktop for ${{ matrix.name }}
     needs: [tested, desktop-files, desktop-admin-app]
-    if: needs.tested.outputs.run == 'true'
+    if: needs.tested.outputs.packages == 'true'
     strategy:
       fail-fast: false
       matrix:
