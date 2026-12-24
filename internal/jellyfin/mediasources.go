@@ -579,7 +579,7 @@ func (h *Handler) baseSource(r *http.Request, p playable, version library.Versio
 		RequiredHttpHeaders:    map[string]string{},
 		TranscodingSubProtocol: "http",
 	}
-	source.Path = h.streamURL(r, p.item.ID, id, version, source.Container, mustRelay(r, version) || h.boostRelay(r))
+	source.Path = h.streamURL(r, p.item.ID, id, version.ID, source.Container, mustRelay(r, version) || h.boostRelay(r))
 	// jellyfin-web asks for the segments of the version it plays only when
 	// the version says it has some: movies and episodes may, while the skip
 	// buttons are on and a segment database is asked, or the version's own
@@ -676,12 +676,12 @@ func textCopyOf(streams []playback.MediaStream, index int) int {
 // one also says so in relayParameter, for Polyfin's script (see
 // boostRelay). The grant names the caller's device: the bytes of the
 // address are that device's playback's (see mediaDevice).
-func (h *Handler) streamURL(r *http.Request, item, sourceID accounts.ID, version library.Version, container string, relay bool) string {
+func (h *Handler) streamURL(r *http.Request, item, sourceID, version accounts.ID, container string, relay bool) string {
 	query := url.Values{
 		"static":        {"true"},
 		"mediaSourceId": {sourceID.String()},
-		"Tag":           {version.ID.String()},
-		grantParameter:  {h.grant(keyedGrant(r, version.ID, relay))},
+		"Tag":           {version.String()},
+		grantParameter:  {h.grant(keyedGrant(r, version, relay))},
 	}
 	if relay {
 		query.Set(relayParameter, "1")

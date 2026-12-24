@@ -238,7 +238,7 @@ API details: [Remote images for apps](jellyfin-api.md#remote-images-for-apps).
 
 ### Trailers, channels and theme media
 
-Trailer items and plugin channels answer empty lists, as on a Jellyfin server without them. Addons give trailers only with their titles: a trailer on a video site is one of the title's `RemoteTrailers`, and a trailer given as a link to the video is one of its local trailers (see [Trailers](addons-and-libraries.md#trailers)).
+Trailer items and plugin channels answer empty lists, as on a Jellyfin server without them. Addons give trailers with their titles. A video site link goes in `RemoteTrailers`, and a video file counts as a local trailer. Odin also looks for playable videos in `RemoteTrailers`, so Polyfin gives it signed playback links there when an addon supplies videos that need no custom request headers (see [Trailers](addons-and-libraries.md#trailers)).
 
 The extras, local trailers and theme media local folders keep beside their titles are served as Jellyfin serves them (see [Extras and theme media](naming-and-matching.md#extras-and-theme-media)): each is a `Video` item, a `Trailer` item for a local trailer, or `Audio` for a theme song, with its `ExtraType` (`Trailer`, `BehindTheScenes`, `DeletedScene`, `Interview`, `Scene`, `Sample`, `Short`, `Featurette`, `Clip`, `Unknown`, `ThemeSong` or `ThemeVideo`) and its title, or season, as `ParentId`. No listing holds them; they play, with their own user data, as the title's local versions do.
 

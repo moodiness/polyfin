@@ -195,18 +195,55 @@ func (h *Handler) theme(r *http.Request, user accounts.User, id accounts.ID, ext
 	return result, nil
 }
 
-// setExtraCounts gives a title's details the number of its local
-// trailers and special features.
-func (h *Handler) setExtraCounts(r *http.Request, user accounts.User, dto *BaseItemDto, item library.Item) {
+// addTitleExtras gives a title's details its trailers and extra counts.
+func (h *Handler) addTitleExtras(r *http.Request, user accounts.User, dto *BaseItemDto, item library.Item) {
 	if dto.LocalTrailerCount == nil {
 		return
 	}
-	trailers, features, err := h.Library.ExtraCounts(r.Context(), user, item)
+	extras, err := h.Library.ExtrasOfTitle(r.Context(), user, item, odinTrailers(r, user))
 	if err != nil {
 		if r.Context().Err() == nil {
 			h.Logger.Warn("The extras of a title could not be counted", "error", err)
 		}
 		return
 	}
-	*dto.LocalTrailerCount, *dto.SpecialFeatureCount = trailers, features
+	h.setExtras(r, dto, extras)
+}
+
+// setExtras fills just the requested fields, in listings and details alike.
+func (h *Handler) setExtras(r *http.Request, dto *BaseItemDto, extras library.ListedExtras) {
+	if dto.LocalTrailerCount != nil {
+		*dto.LocalTrailerCount = extras.LocalTrailers
+	}
+	if dto.SpecialFeatureCount != nil {
+		*dto.SpecialFeatureCount = extras.SpecialFeatures
+	}
+	if dto.RemoteTrailers != nil {
+		switch {
+		case len(extras.Videos) > 0:
+			dto.RemoteTrailers = new(h.trailerURLs(r, extras.Videos))
+		case extras.Described:
+			dto.RemoteTrailers = new(trailers(extras.Trailers))
+		}
+	}
+}
+
+// Odin looks for playable videos in RemoteTrailers and never asks for
+// LocalTrailers. Only give these addresses to its signed-in device, for
+// its own library. Other apps keep the video site links.
+func odinTrailers(r *http.Request, user accounts.User) bool {
+	c := callerFrom(r.Context())
+	return c.APIKey == nil && c.Device.ID != (accounts.ID{}) && c.User.ID == user.ID && strings.EqualFold(c.Device.Client, "Odin")
+}
+
+// trailerURLs names each trailer by its item, which plays its one
+// version. Sign at request time and relay the video so the app needs no
+// headers and the addon's address stays with Polyfin.
+func (h *Handler) trailerURLs(r *http.Request, videos []library.TrailerVideo) []MediaUrl {
+	result := make([]MediaUrl, 0, len(videos))
+	for _, video := range videos {
+		link := h.streamURL(r, video.ID, video.ID, video.ID, containerOfName(video.Extension), true)
+		result = append(result, MediaUrl{Url: link, Name: video.Name})
+	}
+	return result
 }

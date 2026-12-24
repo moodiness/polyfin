@@ -265,6 +265,21 @@ func TestTheSwitchSilencesTheAnswers(t *testing.T) {
 	}
 }
 
+// Health reads the switch as soon as it changes, even before follow has
+// had a chance to release the port and clear the previous bind error.
+func TestStatusClearsThePortWarningBeforeDiscoveryStops(t *testing.T) {
+	t.Parallel()
+	settings := newFakeSettings()
+	s := &Service{options: Options{Settings: settings.get}, port: Port, failure: errors.New("port in use")}
+	if status := s.Status(); !status.Unavailable || status.Port != Port {
+		t.Fatalf("on: %+v", status)
+	}
+	settings.set(func(current *Settings) { current.Enabled = false })
+	if status := s.Status(); status.Unavailable || status.Port != Port {
+		t.Errorf("off: %+v", status)
+	}
+}
+
 // A port another program uses does not stop the start: Status tells it,
 // and a change of the settings tries the port again.
 //

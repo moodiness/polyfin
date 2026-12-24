@@ -273,7 +273,7 @@ func (s *Service) Status() Status {
 	settings := s.options.Settings()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	status := Status{Port: s.port, Unavailable: s.failure != nil}
+	status := Status{Port: s.port, Unavailable: settings.Enabled && s.failure != nil}
 	if settings.Enabled && settings.Address == "" {
 		status.ContainerAddress = s.container
 	}
