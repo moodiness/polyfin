@@ -29,7 +29,18 @@ import (
 // rememberedAnswer). A movie waiting for its digital release has none,
 // and its addons are not asked.
 func (s *Service) WatchlistVersions(ctx context.Context, user accounts.User, id accounts.ID) (versions []Version, complete bool, err error) {
-	ctx = Background(ctx)
+	return s.watchlistVersions(Background(ctx), user, id)
+}
+
+// CatalogVersions uses the same visibility, freshness and refusal rules as
+// WatchlistVersions. Only the stream requests of a page the viewer opened
+// can use a third turn on an otherwise idle host.
+func (s *Service) CatalogVersions(ctx context.Context, user accounts.User, id accounts.ID) ([]Version, bool, error) {
+	ctx = context.WithValue(stremio.InBackground(ctx), paceKey{}, paceMark{background: true, catalog: true})
+	return s.watchlistVersions(ctx, user, id)
+}
+
+func (s *Service) watchlistVersions(ctx context.Context, user accounts.User, id accounts.ID) (versions []Version, complete bool, err error) {
 	t, v, err := s.target(ctx, user, id)
 	if err != nil {
 		return nil, false, err

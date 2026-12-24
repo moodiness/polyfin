@@ -2,10 +2,104 @@ package library
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/moodiness/polyfin/internal/accounts"
 )
+
+func TestCatalogSharesTheHostsStreamWindow(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		p := newPacing(time.Now)
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		view := context.WithValue(ctx, paceKey{}, paceMark{background: true, catalog: true})
+		take := func(ctx context.Context) func() {
+			release, err := p.wait(ctx, "host", paceStreams, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return release
+		}
+		one, two, three := take(view), take(view), take(view)
+		waiting := make(chan func(), 1)
+		go func() {
+			release, _ := p.wait(view, "host", paceStreams, false)
+			waiting <- release
+		}()
+		synctest.Wait()
+		if len(waiting) != 0 {
+			t.Fatal("sent four catalog requests at once")
+		}
+		one()
+		one() // A second release must not open another turn.
+		four := <-waiting
+		if four == nil {
+			t.Fatal("fourth request did not get its turn")
+		}
+		two()
+		three()
+		four()
+		// A play, background work and explicit checks use the same eight.
+		p.sent("host", paceStreams)
+		take(Background(ctx))()
+		take(view)()
+		take(view)()
+		if _, err := p.wait(view, "host", paceStreams, false); !errors.Is(err, errTurnTooLate) || ctx.Err() != nil {
+			t.Fatalf("ninth request: %v", err)
+		}
+		k := p.hosts["host"].kinds[paceStreams]
+		if len(k.sent) != 8 || k.running != 0 || k.catalog != 0 || len(k.queue) != 0 {
+			t.Fatalf("after the page: %+v", k)
+		}
+	})
+}
+
+func TestThirdCatalogTurnIsOnlyForStreamsOnAResponsiveHost(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"mixed", "metadata", "timeout", "background"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				p := newPacing(time.Now)
+				ctx, cancel := context.WithCancel(t.Context())
+				view := context.WithValue(ctx, paceKey{}, paceMark{background: true, catalog: true})
+				kind := paceStreams
+				first, third := view, view
+				switch mode {
+				case "mixed":
+					first = Background(ctx)
+				case "metadata":
+					kind = paceMetas
+				case "timeout":
+					p.streamsTimedOut("host", accounts.ID{1})
+				case "background":
+					third = Background(ctx)
+				}
+				for _, c := range []context.Context{first, view} {
+					release, err := p.wait(c, "host", kind, false)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer release()
+				}
+				result := make(chan error, 1)
+				go func() { _, err := p.wait(third, "host", kind, false); result <- err }()
+				synctest.Wait()
+				cancel()
+				if err := <-result; !errors.Is(err, context.Canceled) {
+					t.Fatalf("third turn: %v", err)
+				}
+				if _, err := p.wait(view, "idle", kind, false); !errors.Is(err, context.Canceled) {
+					t.Fatalf("canceled caller on a free host: %v", err)
+				}
+			})
+		})
+	}
+}
 
 // A refusal can arrive after the check saw a free host, while the
 // request waits behind two others. The rest of the page can still run.

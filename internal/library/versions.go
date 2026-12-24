@@ -1130,8 +1130,7 @@ func (s *Service) streamAnswer(ctx context.Context, entry installed, key streamK
 			release()
 			return answered()
 		}
-		streams, err := s.askStreamsOf(asking, entry, key)
-		release()
+		streams, err := s.askStreamsOf(asking, entry, key, release)
 		if errors.Is(err, errOnlyNotices) {
 			// Shared requests pass no answer with an error: the list kept
 			// is read here.
@@ -1147,14 +1146,14 @@ func (s *Service) streamAnswer(ctx context.Context, entry installed, key streamK
 
 // streamTurn waits, for background work's request for an addon's streams
 // for a title, for its turn (see pacing), and returns the context to ask
-// on, with what ends the turn. A request under way for them is joined at
-// once instead. When another request answered while this one waited,
+// on, with what ends the turn (nil when no turn was taken). A request
+// under way is joined at once. If another request answered while this one waited,
 // answered returns that answer, as streamAnswer would. Any other request
 // asks at once.
 func (s *Service) streamTurn(ctx context.Context, entry installed, key streamKey) (asking context.Context, release func(),
 	answered func() ([]stremio.Stream, error), err error) {
 	if !paces(ctx, entry.addon) || s.askingFor(followKey{listStreams, key}) {
-		return ctx, func() {}, nil, nil
+		return ctx, nil, nil, nil
 	}
 	waited := s.now()
 	if asking, release, err = s.turn(ctx, entry.addon, paceStreams); err != nil {
@@ -1175,10 +1174,10 @@ func (s *Service) streamTurn(ctx context.Context, entry installed, key streamKey
 // notices remembered (see rememberedAnswer), as is the failure (see
 // failedFor) until the addon answers, and an empty answer (see
 // streamsListed).
-func (s *Service) askStreamsOf(ctx context.Context, entry installed, key streamKey) ([]stremio.Stream, error) {
+func (s *Service) askStreamsOf(ctx context.Context, entry installed, key streamKey, release func()) ([]stremio.Stream, error) {
 	flight := streamsFlight(key)
 	s.streamLogs.waits(ctx, flight)
-	return shared(ctx, s, flight, func(ctx context.Context) ([]stremio.Stream, error) {
+	return sharedOnTurn(ctx, s, flight, release, func(ctx context.Context) ([]stremio.Stream, error) {
 		asked, done := s.ask(followKey{listStreams, key})
 		defer done()
 		s.logger.Debug("An addon is asked for streams", "addon", entry.addon.LogName(), "type", key.contentType, "id", key.id)
@@ -1346,29 +1345,18 @@ func (s *Service) KnownSubtitles(ctx context.Context, user accounts.User, id acc
 // server stopping does (see detached). A caller that gave up already
 // starts no fetch.
 func shared[T any](ctx context.Context, s *Service, key string, fetch func(context.Context) (T, error)) (T, error) {
-	if err := ctx.Err(); err != nil {
+	return sharedOnTurn(ctx, s, key, nil, fetch)
+}
+
+func sharedOnTurn[T any](ctx context.Context, s *Service, key string, release func(), fetch func(context.Context) (T, error)) (T, error) {
+	value, err := s.sharedRead(ctx, key, release, s.joined, func(ctx context.Context) (any, error) {
+		return fetch(ctx)
+	})
+	if err != nil {
 		var zero T
 		return zero, err
 	}
-	answer := s.doShared(key, func() (any, error) {
-		detached, done := s.detached(ctx)
-		defer done()
-		return fetch(detached)
-	})
-	if s.joined != nil {
-		s.joined(key)
-	}
-	select {
-	case result := <-answer:
-		if result.Err != nil {
-			var zero T
-			return zero, result.Err
-		}
-		return result.Val.(T), nil
-	case <-ctx.Done():
-		var zero T
-		return zero, ctx.Err()
-	}
+	return value.(T), nil
 }
 
 // fetchStreams asks an addon, an IPTV source or a local folder for the

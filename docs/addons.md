@@ -593,10 +593,12 @@ Some addons limit how many requests one address may send, commonly 10 stream req
 | Requests | At once, at most | None while |
 |---|---|---|
 | Background streams | 2 | 8 stream requests went to the server in the last 15 seconds |
+| Streams for [catalog availability](tracking-imports.md#catalog-availability) | 3 when only catalog checks are asking for streams, 2 with other background work | The same 8 stream requests in 15 seconds, shared across accounts |
 | Background descriptions | 2 | 12 descriptions were asked of the server in the last 5 seconds |
 | Ratings looked up for a limited user's listing | 4 | the server asked Polyfin to wait (see below) |
 | Next Up's reads of the series users watch | 4 | 12 descriptions, those under way included, were asked of the server in the last 5 seconds; or the server asked Polyfin to wait, its series then tried again 10 minutes later |
 
+- **Catalog checks** drop back to two simultaneous requests after a stream request times out, until the server answers again. Closing a page stops its wait. A shared request keeps its turn until the addon answers or the request ends.
 - **In order:** background requests take their turn in the order they came. The requests asked again after an answer wait behind the others: a title's first answer comes before another title's longer one.
 - **Users first:** what a user waits for is never queued: opening a title, playback info, a play. It is sent at once, joining a request for the same title already under way. It counts in these figures, which leave it room below such limits.
 - **Ratings for limited users:** the descriptions a limited user's listings ask for their ratings (see [Ratings looked up for limited users](user-limits.md#ratings-looked-up-for-limited-users)) have a lane of their own: the listing waits a few seconds for them, so they neither wait behind background requests nor are held to their figures, but go 4 at a time to each server. They count in those figures, as what users open does.

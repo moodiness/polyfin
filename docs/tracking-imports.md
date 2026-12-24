@@ -273,6 +273,8 @@ The titles appear as soon as the library or search returns them. **Loading…** 
 
 You can open a title or a season during the checks. Going back to the list reuses the page already loading. The list and the season share up to three checks at a time. If an addon asks Polyfin to wait, a fresh stream list it already returned can still count.
 
+When only catalog checks are asking a server for streams, all three checks can run together. They share the [same request limits](addons.md#how-polyfin-paces-addons) with other accounts. If you leave the page, a request already under way can still supply the answer when you return.
+
 Polyfin allows up to 12 seconds for availability checks on each page. If a source cannot be asked before then, Polyfin checks the remaining sources without waiting for that turn. A title stays **Unverified** if a skipped check leaves its availability uncertain. Try **Refresh** after the source resumes.
 
 **Show only available titles on this page** keeps matches for your profile. The filter applies to the current page of up to eight titles or twelve episodes. You can still go to the next page when the filter leaves this one empty. Copies with matching provider IDs appear together on the page. Each keeps its own link, versions and episode order.

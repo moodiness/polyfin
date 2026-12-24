@@ -8,6 +8,10 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 )
 
+// CatalogCheckLimit caps checks across a viewer's pages and stream
+// requests to a host serving only interactive catalog checks.
+const CatalogCheckLimit = 3
+
 func (l library) showsCatalogTitles() bool {
 	return !l.hideInMenus && (l.item.CollectionType == "movies" || l.item.CollectionType == "tvshows" || l.item.CollectionType == "")
 }

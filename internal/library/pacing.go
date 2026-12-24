@@ -26,8 +26,10 @@ import (
 // it serves shares (see stremio.HostOf), and by resource: while fewer than
 // paceAtOnce of the server's background requests for it are under way,
 // and fewer than its pace's most were sent to the server within its
-// window, the requests users wait for included. Those, opening a title,
-// PlaybackInfo, a play, are never paced: they are sent at once, and count
+// window, the requests users wait for included. When only explicit catalog
+// checks are looking for streams, they can use all three turns of a page
+// (see CatalogCheckLimit), within the same window. Opening a title,
+// PlaybackInfo and playback are never paced. They go at once and count
 // for the background requests that follow. A background request joins a
 // request for the same list under way rather than waiting, and one that
 // waited uses the answer another request brought meanwhile.
@@ -174,6 +176,7 @@ func (h *hostPace) pausedUntil() time.Time {
 type kindPace struct {
 	sent    []time.Time
 	running int
+	catalog int // of running, how many are explicit catalog stream checks
 	queue   []*paceTurn
 	parked  int
 }
@@ -234,6 +237,7 @@ func (k *kindPace) trim(now time.Time, window time.Duration) {
 // later request waits behind every other, and one not later goes before
 // the later ones waiting.
 func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later bool) (release func(), err error) {
+	catalog := kind == paceStreams && markOf(ctx).catalog
 	deadline, bounded := ctx.Deadline()
 	turn := &paceTurn{later: later}
 	p.mu.Lock()
@@ -258,11 +262,21 @@ func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later boo
 				next = slot
 			}
 		}
-		if bounded && next.After(now) && next.Sub(now) >= time.Until(deadline) {
+		err := ctx.Err()
+		if err == nil && bounded && next.After(now) && next.Sub(now) >= time.Until(deadline) {
+			err = errTurnTooLate
+		}
+		if err != nil {
 			k.queue = slices.DeleteFunc(k.queue, func(t *paceTurn) bool { return t == turn })
 			h.change()
 			p.mu.Unlock()
-			return nil, errTurnTooLate
+			return nil, err
+		}
+		// Share the queue and rate window with all other work. Never
+		// add a third request to a mixed batch or after a timeout.
+		atOnce := paceAtOnce
+		if catalog && k.catalog == k.running && h.timeouts == 0 && h.slowPause == 0 {
+			atOnce = CatalogCheckLimit
 		}
 		var left time.Duration
 		ready := false
@@ -273,7 +287,7 @@ func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later boo
 			left = next.Sub(now)
 		case now.Before(h.slowUntil):
 			left = h.slowUntil.Sub(now)
-		case k.running >= paceAtOnce:
+		case k.running >= atOnce:
 		default:
 			ready = true
 		}
@@ -281,6 +295,9 @@ func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later boo
 			k.queue = k.queue[1:]
 			k.sent = append(k.sent, now)
 			k.running++
+			if catalog {
+				k.catalog++
+			}
 			h.change()
 			p.mu.Unlock()
 			var once sync.Once
@@ -288,6 +305,9 @@ func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later boo
 				once.Do(func() {
 					p.mu.Lock()
 					k.running--
+					if catalog {
+						k.catalog--
+					}
 					h.change()
 					p.mu.Unlock()
 				})
@@ -305,12 +325,7 @@ func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later boo
 		case <-changed:
 		case <-timeout:
 		case <-ctx.Done():
-			stop()
-			p.mu.Lock()
-			k.queue = slices.DeleteFunc(k.queue, func(t *paceTurn) bool { return t == turn })
-			h.change()
-			p.mu.Unlock()
-			return nil, ctx.Err()
+			// Remove this turn at the top, even on a simultaneous wake.
 		}
 		stop()
 		p.mu.Lock()
@@ -511,7 +526,7 @@ func (p *pacing) lane(ctx context.Context, host string, kind laneKind, most int)
 // others when later; those of a rating lookup go by their lane (see
 // lane).
 type paceMark struct {
-	background, paced, later, lookup bool
+	background, paced, later, lookup, catalog bool
 }
 
 type paceKey struct{}

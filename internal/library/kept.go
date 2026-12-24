@@ -129,7 +129,17 @@ func (s *Service) keptCatalogLife() time.Duration { return s.catalogLife() + sta
 // already starts no fetch. Addon requests bound themselves (see
 // stremio.Client).
 func (s *Service) shared(ctx context.Context, key string, fetch func(context.Context) (any, error)) (any, error) {
+	return s.sharedRead(ctx, key, nil, nil, fetch)
+}
+
+// A paced read owns its turn until the shared fetch finishes. Each waiter
+// has a separate result channel, so a departing reader can hand its turn
+// to a waiter without delaying cancellation or consuming another's answer.
+func (s *Service) sharedRead(ctx context.Context, key string, release func(), joined func(string), fetch func(context.Context) (any, error)) (any, error) {
 	if err := ctx.Err(); err != nil {
+		if release != nil {
+			release()
+		}
 		return nil, err
 	}
 	results := s.doShared(key, func() (any, error) {
@@ -137,10 +147,22 @@ func (s *Service) shared(ctx context.Context, key string, fetch func(context.Con
 		defer done()
 		return fetch(detached)
 	})
+	if joined != nil {
+		joined(key)
+	}
 	select {
 	case result := <-results:
+		if release != nil {
+			release()
+		}
 		return result.Val, result.Err
 	case <-ctx.Done():
+		if release != nil {
+			go func() {
+				<-results
+				release()
+			}()
+		}
 		return nil, ctx.Err()
 	}
 }
@@ -771,6 +793,7 @@ func (s *Service) keptMeta(ctx context.Context, addon installed, metaType, id st
 		}
 		return kept, nil
 	}
+	var release func()
 	if paces(ctx, addon.addon) {
 		// A description kept in the database takes no turn.
 		if kept, ok := s.loadMeta(ctx, addon, key); ok {
@@ -779,17 +802,16 @@ func (s *Service) keptMeta(ctx context.Context, addon installed, metaType, id st
 			}
 			return kept, nil
 		}
-		var release func()
 		var err error
 		if ctx, release, err = s.turn(ctx, addon.addon, paceMetas); err != nil {
 			return fetched[stremio.Meta]{}, err
 		}
-		defer release()
 		if kept, ok := s.metas.Get(key); ok {
+			release()
 			return kept, nil
 		}
 	}
-	result, err := s.shared(ctx, fmt.Sprintf("meta %v", key), func(ctx context.Context) (any, error) {
+	result, err := s.sharedRead(ctx, fmt.Sprintf("meta %v", key), release, nil, func(ctx context.Context) (any, error) {
 		if kept, ok := s.loadMeta(ctx, addon, key); ok {
 			if s.metaStale(ctx, kept) {
 				s.refreshMeta(ctx, addon, key, kept.at)

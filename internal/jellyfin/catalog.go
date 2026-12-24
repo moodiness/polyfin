@@ -21,7 +21,7 @@ const (
 )
 
 // CatalogCheckLimit caps concurrent title checks across a viewer's pages.
-const CatalogCheckLimit = 3
+const CatalogCheckLimit = library.CatalogCheckLimit
 
 type CatalogQuery struct {
 	Search          string
