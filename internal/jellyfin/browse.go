@@ -752,13 +752,8 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 	}
 	genre, ok := h.genreFilter(r, user, parent)
 	if !ok {
-		// Genres or tags its catalog does not offer narrow a library's
-		// first titles by their own genres or tags (see titleGenreListing
-		// and titleTagListing).
-		if names.genresOnly() && h.titleGenreListing(w, r, user, parent, names, fields, keep, start, limit) {
-			return
-		}
-		if names.tagsOnly() && h.titleTagListing(w, r, user, parent, names, fields, keep, start, limit) {
+		if names.genresOnly() || names.tagsOnly() || names.yearsOnly() {
+			h.titleNameListing(w, r, user, &parent, names, fields, keep, start, limit)
 			return
 		}
 		// The library cannot be narrowed to the requested genre, studio,
@@ -1328,47 +1323,6 @@ func (h *Handler) episodes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, pageOf(items, start, limit, len(items)))
 }
 
-// libraryGenres returns the genres a library's catalog offers, with the
-// user and the folder asked, zero for none; a library whose catalog
-// offers none has those of its first titles (see titleGenres). Other
-// folders have none, Polyfin's own among them; a folder that does not
-// exist is refused, as Jellyfin does.
-func (h *Handler) libraryGenres(w http.ResponseWriter, r *http.Request) ([]string, accounts.User, accounts.ID, bool) {
-	b := bindErrors{}
-	id, hasParent := b.guid(r, "parentId")
-	user, ok := h.viewer(w, r, b, unknownListingUser)
-	if !ok || !hasParent {
-		return nil, user, accounts.ID{}, ok
-	}
-	genres, err := h.Library.Genres(r.Context(), user, id)
-	if errors.Is(err, library.ErrNotFound) {
-		if _, err := h.Library.Item(r.Context(), user, id); err == nil {
-			return nil, user, id, true
-		}
-		exists, err := h.ownItemExists(r.Context(), user, id)
-		if err != nil {
-			h.internalError(w, r, err)
-			return nil, user, id, false
-		}
-		if exists {
-			return nil, user, id, true
-		}
-		processingError(w, http.StatusBadRequest)
-		return nil, user, id, false
-	}
-	if err == nil && len(genres) == 0 {
-		if genres, err = h.titleGenres(r, user, id); err != nil {
-			h.browseError(w, r, err)
-			return nil, user, id, false
-		}
-	}
-	if err != nil {
-		h.internalError(w, r, err)
-		return nil, user, id, false
-	}
-	return genres, user, id, true
-}
-
 // CatalogGenres returns the genres a library's catalog offers, as
 // /Items/Filters lists them, and none for another folder: what Silo's
 // filter sheet offers, without reading the library's titles.
@@ -1378,108 +1332,6 @@ func (h *Handler) CatalogGenres(ctx context.Context, user accounts.User, library
 		return nil, nil
 	}
 	return genres, err
-}
-
-// filters lists the genres a library's catalog offers, the tags of its
-// first titles (see titleTags), and the official ratings of the titles the
-// user sees in the folder, among the first ones listed (scanLimit), as
-// the rating filter judges them (see library.Service.OfficialRatings).
-func (h *Handler) filters(w http.ResponseWriter, r *http.Request) {
-	genres, user, parent, ok := h.libraryGenres(w, r)
-	if !ok {
-		return
-	}
-	ratings, err := h.officialRatings(r, user, parent)
-	var tags []string
-	if err == nil {
-		tags, err = h.titleTags(r, user, parent)
-	}
-	if err != nil {
-		h.browseError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string][]any{
-		"Genres":          toAny(nonNil(genres)),
-		"Tags":            toAny(tags),
-		"OfficialRatings": toAny(ratings),
-		"Years":           {},
-	})
-}
-
-// scanLimit bounds how many of a folder's children /Items/Filters reads
-// for their official ratings.
-const scanLimit = 2000
-
-// officialRatings lists the official ratings of the children of parent
-// the request's item types keep, among the first scanLimit, as the user
-// sees them. A folder that is not one of the library's has none.
-func (h *Handler) officialRatings(r *http.Request, user accounts.User, parent accounts.ID) ([]string, error) {
-	if parent == (accounts.ID{}) {
-		return []string{}, nil
-	}
-	keep := itemTypeFilter(r)
-	ctx := listingContext(r, keep)
-	var titles []library.Item
-	for offset := 0; offset < scanLimit; {
-		page, err := h.Library.Children(ctx, user, parent, offset, defaultPageSize, "")
-		if errors.Is(err, library.ErrNotFound) {
-			return []string{}, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range page.Items {
-			if keep(item) {
-				titles = append(titles, item)
-			}
-		}
-		offset += len(page.Items)
-		if !page.More || len(page.Items) == 0 {
-			break
-		}
-	}
-	return h.Library.OfficialRatings(r.Context(), user, titles)
-}
-
-func toAny(values []string) []any {
-	result := make([]any, len(values))
-	for i, value := range values {
-		result[i] = value
-	}
-	return result
-}
-
-func (h *Handler) filters2(w http.ResponseWriter, r *http.Request) {
-	genres, user, parent, ok := h.libraryGenres(w, r)
-	if !ok {
-		return
-	}
-	tags, err := h.titleTags(r, user, parent)
-	if err != nil {
-		h.browseError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"Genres":            h.namedPairs(user.ID, genreNamed, genres),
-		"Tags":              tags,
-		"AudioLanguages":    []NameValuePair{},
-		"SubtitleLanguages": []NameValuePair{},
-	})
-}
-
-func (h *Handler) genres(w http.ResponseWriter, r *http.Request) {
-	if h.musicLibraryGenres(w, r) {
-		return
-	}
-	genres, user, _, ok := h.libraryGenres(w, r)
-	if !ok {
-		return
-	}
-	items := make([]BaseItemDto, 0, len(genres))
-	for _, genre := range h.namedPairs(user.ID, genreNamed, genres) {
-		items = append(items, h.namedListDto(genre, genreNamed))
-	}
-	writeJSON(w, http.StatusOK, QueryResult{Items: items, TotalRecordCount: len(items), StartIndex: 0})
 }
 
 // namedListDto describes a genre or a studio as listings do.

@@ -454,23 +454,18 @@ API details: [Library description refresh](jellyfin-api.md#library-description-r
 
 ## Genres within a library
 
-In jellyfin-web, a library's **Genres** tab and the genres of its filter menu are those its catalog offers in its genre filter, and the addon narrows the catalog to the genre chosen.
+In jellyfin-web, a library's **Genres** tab and filter menu show the choices its catalog offers. Choosing one asks the addon to narrow the catalog.
 
-A catalog without a genre filter, as lists users keep often are, is narrowed by its titles' own genres instead:
+When the catalog has no genre filter, Polyfin uses the genres of the movies and series you can see. It can fill in missing genres and years from details it saved when a title was opened. Selecting a genre or year filters those titles.
 
-- **Genres offered:** those of the library's first 100 titles, each once, by name.
-- **Titles listed:** those among its first 100 titles that have one of the genres chosen, or among as many as an app asks for from its first title, up to 500. They come in the catalog's order, or in the order the library's sort asks.
-- A genre the catalog's filter does not offer, such as one a title's page links to, narrows the library's first titles the same way.
-- Jellyfin narrows a whole library by its titles' genres. Polyfin reads a catalog a page at a time from its addon, so it looks at the library's first titles only.
-
-API details: [Library genres without a genre filter](jellyfin-api.md#library-genres-without-a-genre-filter-for-apps).
+Local and IPTV video libraries use their stored listings. For remote catalogs, the menu uses pages Polyfin already has, or the first page of a new catalog. Browsing further can add more choices. See [Filter coverage and API parameters](jellyfin-api.md#library-genres-without-a-genre-filter-for-apps).
 
 ## Genre, studio and year pages
 
 A genre, studio or year page lists the titles of the catalogs that offer that name in their genre filter. Those are the catalogs you reach, as libraries or through collections.
 
 - Addons use the genre filter for genres, and some for years or studios.
-- A catalog that cannot be filtered by that name adds none of its titles itself.
+- When no catalog returns results for a year, Polyfin also checks the titles used for the year filter.
 - A genre's page goes on after them: the movies and series of that genre that Polyfin keeps and you reach, at most 1,000, the most recently seen, by name. Polyfin keeps every title a list or a page showed to anyone, so a genre no catalog filters by still lists titles.
   - **A title's genres:** those its catalog listed it with, those of its full description by one of the server's addons, and those an administrator set, which win over the addons'.
   - **Names:** letter case does not count, spelling does. "Drama" and "Drame" are two genres, as are "Sci-Fi" and "Science Fiction". With a PostgreSQL older than 17, or a database not in UTF-8, case counts for letters beyond A to Z: "COMÉDIE" then finds no "Comédie".

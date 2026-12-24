@@ -541,6 +541,15 @@ func (s *Service) ProviderIDs(kind Kind, meta stremio.Meta) map[string]string {
 	return s.providerIDs(itemID(titleKey(kind, meta.ID)), meta)
 }
 
+// releaseYears keeps the years of a title's page and its filters in sync.
+func releaseYears(meta stremio.Meta) (int, int) {
+	first, last := parseYears(string(meta.ReleaseInfo))
+	if first == 0 {
+		first, _ = parseYears(string(meta.Year))
+	}
+	return first, last
+}
+
 // fromMeta fills an item with a title's or collection's metadata, rated
 // as country rates it, and a movie's or series' provider identifiers with
 // what administrators set of them (see providerIDs).
@@ -551,10 +560,7 @@ func (s *Service) fromMeta(item *Item, meta stremio.Meta, country string) {
 	}
 	item.Overview = stremio.Cut(nonBlank(meta.Description), stremio.MaxOverview)
 	item.Genres = slices.Clip(meta.Genres)
-	first, last := parseYears(string(meta.ReleaseInfo))
-	if first == 0 {
-		first, _ = parseYears(string(meta.Year))
-	}
+	first, last := releaseYears(meta)
 	item.ProductionYear = first
 	item.PremiereDate = parseDate(meta.Released)
 	if item.PremiereDate == nil && first > 0 {

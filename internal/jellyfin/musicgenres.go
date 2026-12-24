@@ -157,23 +157,9 @@ func (h *Handler) folderMusicGenres(r *http.Request, user accounts.User, parent 
 // a Limit, as Jellyfin answers. With ItemCounts in Fields, or an item type
 // asked, each tells how many songs, albums and artists are of it.
 func (h *Handler) writeMusicGenres(w http.ResponseWriter, r *http.Request, user accounts.User, genres []musicGenre) {
-	b := bindErrors{}
-	start, limit := b.paging(r, math.MaxInt32)
-	if len(b) > 0 {
-		validationProblem(w, b)
+	start, limit, ok := genreQuery(w, r, &genres, func(g musicGenre) string { return g.name })
+	if !ok {
 		return
-	}
-	term := strings.ToLower(strings.TrimSpace(query(r, "searchTerm")))
-	inRange := letterRange(r)
-	genres = slices.DeleteFunc(genres, func(g musicGenre) bool {
-		name := strings.ToLower(g.name)
-		return !inRange(name) || term != "" && !strings.Contains(name, term)
-	})
-	slices.SortStableFunc(genres, func(a, b musicGenre) int { return cmp.Compare(strings.ToLower(a.name), strings.ToLower(b.name)) })
-	if sorts := listQuery(r, "sortBy"); len(sorts) > 0 && strings.EqualFold(sorts[0], "Random") {
-		rand.Shuffle(len(genres), func(i, j int) { genres[i], genres[j] = genres[j], genres[i] })
-	} else if descendingAt(listQuery(r, "sortOrder"), 0) {
-		slices.Reverse(genres)
 	}
 	counts := requestedFields(r).has("ItemCounts") || len(listQuery(r, "includeItemTypes")) > 0
 	items := make([]BaseItemDto, 0, len(genres))
@@ -188,4 +174,30 @@ func (h *Handler) writeMusicGenres(w http.ResponseWriter, r *http.Request, user 
 		items = append(items, dto)
 	}
 	writeJSON(w, http.StatusOK, pageOf(items, start, limit, len(items)))
+}
+
+// genreQuery applies the same name filters, ordering and paging to
+// /Genres and /MusicGenres.
+func genreQuery[T any](w http.ResponseWriter, r *http.Request, genres *[]T, get func(T) string) (int, int, bool) {
+	b := bindErrors{}
+	start, limit := b.paging(r, math.MaxInt32)
+	if len(b) > 0 {
+		validationProblem(w, b)
+		return 0, 0, false
+	}
+	term := strings.ToLower(strings.TrimSpace(query(r, "searchTerm")))
+	inRange := letterRange(r)
+	list := slices.DeleteFunc(*genres, func(g T) bool {
+		name := strings.ToLower(get(g))
+		return !inRange(name) || term != "" && !strings.Contains(name, term)
+	})
+	slices.SortStableFunc(list, func(a, b T) int { return cmp.Compare(strings.ToLower(get(a)), strings.ToLower(get(b))) })
+	if sorts := listQuery(r, "sortBy"); len(sorts) > 0 && strings.EqualFold(sorts[0], "Random") {
+		rand.Shuffle(len(list), func(i, j int) { list[i], list[j] = list[j], list[i] })
+	} else if descendingAt(listQuery(r, "sortOrder"), 0) {
+		slices.Reverse(list)
+	}
+
+	*genres = list
+	return start, limit, true
 }
