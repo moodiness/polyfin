@@ -243,50 +243,50 @@ func (s *Service) ratingFiltered(ctx context.Context, v view, items []Item) ([]I
 // country. No rating is looked up: a title whose rating is not known yet
 // has none here. They are sorted by their score under the server's
 // rating country, then by name, those Polyfin cannot score last.
-func (s *Service) OfficialRatings(ctx context.Context, user accounts.User, items []Item) ([]string, error) {
+func (s *Service) OfficialRatings(ctx context.Context, user accounts.User, ids []accounts.ID) ([]string, error) {
 	result := []string{}
-	if len(items) == 0 {
+	if len(ids) == 0 {
 		return result, nil
 	}
 	v, err := s.view(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]accounts.ID, 0, len(items))
-	for _, item := range items {
-		ids = append(ids, item.ID)
-	}
-	records, err := s.loadAll(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	titles := make([]record, len(records))
-	for i, r := range records {
-		titles[i] = r
-		var holder accounts.ID
-		switch {
-		case r.Kind == KindSeason || r.Kind == KindEpisode:
-			holder = r.seriesItemID()
-		case r.folderVideo():
-			holder = r.folderItemID()
+	// A server-wide menu can cover many libraries. Keep the records of
+	// only one batch in memory, and order the combined ratings once.
+	seen := map[string]bool{}
+	for batch := range slices.Chunk(ids, 2000) {
+		records, err := s.loadAll(ctx, batch)
+		if err != nil {
+			return nil, err
 		}
-		if holder != (accounts.ID{}) {
-			if title, err := s.load(ctx, holder); err == nil {
-				titles[i] = title
+		titles := make([]record, len(records))
+		for i, r := range records {
+			titles[i] = r
+			var holder accounts.ID
+			switch {
+			case r.Kind == KindSeason || r.Kind == KindEpisode:
+				holder = r.seriesItemID()
+			case r.folderVideo():
+				holder = r.folderItemID()
+			}
+			if holder != (accounts.ID{}) {
+				if title, err := s.load(ctx, holder); err == nil {
+					titles[i] = title
+				}
 			}
 		}
-	}
-	s.storedTraits(ctx, titles)
-	seen := map[string]bool{}
-	for i, r := range titles {
-		if _, ok := unratedKind(r.Kind); !ok {
-			continue
-		}
-		t, _ := s.knownTraits(ctx, v, r)
-		official := strings.TrimSpace(s.officialRating(records[i], t.rating))
-		if official != "" && !seen[official] {
-			seen[official] = true
-			result = append(result, official)
+		s.storedTraits(ctx, titles)
+		for i, r := range titles {
+			if _, ok := unratedKind(r.Kind); !ok {
+				continue
+			}
+			t, _ := s.knownTraits(ctx, v, r)
+			official := strings.TrimSpace(s.officialRating(records[i], t.rating))
+			if official != "" && !seen[official] {
+				seen[official] = true
+				result = append(result, official)
+			}
 		}
 	}
 	slices.SortFunc(result, func(a, b string) int {

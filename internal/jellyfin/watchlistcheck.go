@@ -73,7 +73,11 @@ func (h *Handler) FindWatchlistVersions(ctx context.Context, user accounts.User,
 // A request applies its extra conditions to each version that survives
 // the same visibility, filter and quality checks as the watchlist.
 func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked accounts.ID, match *versionMatch, catalog *catalogCheck) (watchlist.Found, error) {
-	versions, complete, err := h.Library.WatchlistVersions(ctx, user, asked)
+	list := h.Library.WatchlistVersions
+	if catalog != nil {
+		list = h.Library.CatalogVersions
+	}
+	versions, complete, err := list(ctx, user, asked)
 	if errors.Is(err, library.ErrNotFound) {
 		return watchlist.Unseen, nil
 	}

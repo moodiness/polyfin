@@ -548,7 +548,7 @@ The web player's [type filter on collection pages](web-client.md#type-filter-on-
 - `officialRatings`, separated by `|`, keeps the titles whose official rating is one of them, and `hasOfficialRating` those with or without one. The official rating is the one the title shows, not the custom rating. Seasons and episodes have none, unless an administrator rated them or their series.
 - The filters apply to a folder's listing, the titles of a collection or playlist made by users, titles asked by `ids`, searches and listings by what the user did. `TotalRecordCount` counts the titles kept, and a listing pages through them, as a limited user's listing does (see [Ratings looked up for limited users](user-limits.md#ratings-looked-up-for-limited-users)).
 - `maxOfficialRating` also hides a collection or playlist made by users none of whose titles it keeps, as a limited user's are hidden (see [What a limited user sees](user-limits.md#what-a-limited-user-sees)), as in Jellyfin ([BaseItemRepository.QueryBuilding.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Item/BaseItemRepository.QueryBuilding.cs#L663-L688)). It hides a collection from an addon whose catalogs' first pages hold no title it keeps, or whose own rating is above it, and a smart list shown as a collection that keeps no title under it. A hidden collection's details and listing answer 404. The other filters judge titles, not whether a collection shows.
-- `/Items/Filters` lists in `OfficialRatings` the official ratings of the first 2,000 titles the user sees in the folder, judged as `officialRatings` judges them, by score under the Rating country, those Polyfin cannot score last by name. Only ratings Polyfin already knows are listed: none is looked up for it, so a library browsed little lists few. Unlike Jellyfin, seasons and episodes add none of their own, as `officialRatings` finds none in them, and the ratings are not sorted as text.
+- `/Items/Filters` lists the known `OfficialRatings` of up to 2,000 visible titles per library. It scores them under the Rating country, then lists unscored ratings by name. Seasons and episodes inherit the series rating.
 
 ### Smart lists for apps
 
@@ -708,15 +708,16 @@ The web player's TV shows tab sorts a series library by "Date Episode Added" and
 
 ### Library genres without a genre filter for apps
 
-A library's genres are the options of its catalog's genre filter, which its addon narrows the catalog to. A library whose catalog offers none is narrowed by its titles' own genres (see [Genres within a library](addons-and-libraries.md#genres-within-a-library)):
+With `ParentId`, `/Genres`, `/Items/Filters` and `/Items/Filters2` describe one library. Omit it to combine the viewer's video libraries. The routes respect `UserId`, `IncludeItemTypes`, `ExcludeItemTypes`, hidden libraries and parental controls.
 
-- `/Genres`, `/Items/Filters` and `/Items/Filters2` with `ParentId`, such a library, list the genres of its first 100 titles that `IncludeItemTypes` keeps, each once, by name.
-- `/Items` with `ParentId`, a library, and `Genres` or `GenreIds` its catalog does not offer, lists its titles that have any of them, among its first 100, or as many as the listing asks for from its first title, up to 500. They come in the catalog's order, or as `SortBy` asks, `Random` shuffling them. `TotalRecordCount` is their number.
-- With `Studios`, `StudioIds` or `Years` its catalog does not offer, a listing lists nothing, as before.
+- `/Genres` returns each genre once, ignoring case. It accepts `SearchTerm`, the alphabet picker, `SortBy` (name or random), `SortOrder`, `StartIndex` and `Limit`. The total counts the matching genres before paging.
+- `/Items/Filters` returns genre names, tags, official ratings and production years. `Years` contains distinct positive integers in ascending order. `/Items/Filters2` returns the same genres as name and ID pairs, and the same tags.
+- When a catalog provides genre options, its addon handles those choices. Other catalogs supply the genres of the titles the viewer can see. A saved description can fill a genre or year missing from a preview. Opening a menu does not ask the metadata addon to describe every title.
+- `/Items` accepts a library's `Genres` or `GenreIds`, or a `Years` filter. If the catalog has no matching option, Polyfin checks the titles that supplied the menu. A request for years alone without a parent also uses these titles when no catalog returns results. Multiple choices within one filter match any of those choices.
 
-**Compared with Jellyfin**
+**Coverage**
 
-- Jellyfin narrows the whole library by its titles' genres, any of those asked ([`ItemsController.cs`, lines 425 to 429](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/ItemsController.cs#L425-L429), Jellyfin 12.4); Polyfin its first titles, as for titles at random, since a remote catalog is read a page at a time.
+[Jellyfin filters the library in its database](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/ItemsController.cs#L425-L429). Polyfin uses its stored listing for local and IPTV video libraries, up to 50,000 titles per library. For a remote catalog it reads up to 2,000 titles from saved pages, asking for the first page if none is available. A server-wide menu allows three seconds for those first pages. As more pages are browsed, more choices can appear. See [Genres within a library](addons-and-libraries.md#genres-within-a-library).
 
 ### Live TV in item search
 
@@ -763,7 +764,7 @@ A title's details come from metadata addons, local files and TMDB. These notes c
 
 - A movie's or series' `Tags` are the streaming services TMDB lists for it in the Rating country, unless an administrator set its tags (see [Streaming services from TMDB](collections-people-and-ratings.md#streaming-services-from-tmdb)). They show in its details, `/Items/{id}` and `/Users/{userId}/Items/{id}`; a library's listing gives the tags an administrator set only.
 - `/Items` with `tags` (names separated by `|`) and no `parentId` lists the service's titles, as its page does (see [Service pages](collections-people-and-ratings.md#service-pages)). jellyfin-web asks it with `IncludeItemTypes=tag`: as in Jellyfin, an item type that is none of Jellyfin's is ignored ([CommaDelimitedArrayModelBinder.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/ModelBinders/CommaDelimitedArrayModelBinder.cs)).
-- `/Items/Filters` and `/Items/Filters2` with a library's `parentId` give, in `Tags`, the tags of its first 100 titles, sorted by name. `/Items` with that `parentId` and `tags` keeps those of its first titles that have one of them, as for genres the library's catalog does not offer, unless its catalog offers the name as a genre option.
+- `/Items/Filters` and `/Items/Filters2` give the visible titles' tags in `Tags`, sorted by name, across libraries or within `ParentId`. A library listing with `Tags` keeps titles showing any of the chosen tags unless the catalog offers the name as a genre option. The [same title limits as for genres](#library-genres-without-a-genre-filter-for-apps) apply.
 
 ### Artwork requests for apps
 

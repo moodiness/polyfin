@@ -284,11 +284,15 @@ Most fixtures keep shapes only: values are replaced by their type. `values/items
 
 - **Drafts:** a pull request is opened as a draft, whose runs skip every job. CI runs once it is marked ready for review, and on each push after.
 - **Pushes to a pull request:** a push cancels the run of the push before.
+- **Server and translation changes** limited to the Go packages and translation files listed in `scripts/ci-pr-scope.sh` skip building and installing the Windows and Linux packages. The PR can also include documentation and release notes. The Docker image, server tests, performance checks and native Desktop builds and startup tests still run.
+- **Package checks** run for other code changes, including changes to packaging, Desktop, dependencies, the workflows and platform-specific files. CI checks both sides of a rename against the merge commit's first parent. A missing comparison or unexpected parent runs the full set of PR checks.
 - **Documentation only** covers `docs/`, the Markdown files at the top of the repository, the issue, discussion and pull request templates, and the website's workflow. The website's workflow checks and builds the changes to `docs/`, `README.md` and `CONTRIBUTING.md` (see [Website](#website)). Changes to `.mjs` or `.json` in `docs/scripts/bench/` also run the code checks, including the performance job.
 - **macOS** uses one Apple silicon runner and one Intel runner on full runs outside pull requests. The Apple silicon runner builds and tests the server, starting the longest packages first and running up to two packages at a time. It saves the timings in `test-times-macos` and stops its test database before starting Desktop. Each Mac runs the Desktop tests, builds its package and verifies the uploaded disk image in a clean folder. Either job can be rerun independently.
 - **Nightly:** each night at 03:17 UTC, a full run tests `main`, the macOS jobs included. GitHub may start a scheduled run hours late, or drop it when Actions is busy. Running CI by hand on `main` runs the same jobs.
 
-A push to `main` runs nothing more when its pull request's last run tested its tree, and passed.
+Several pull requests can ship together. Merge each after its checks pass and collect their changes in one set of release notes. Pushing one version tag on the resulting commit runs the full release build, including both Macs and every installer. Only that tag build publishes the image and packages.
+
+A push to `main` normally runs nothing more in this workflow when its pull request's last run tested its tree and passed.
 
 - The merge set `main` to a commit with the tree of the pull request's head.
 - That head descends from `main`'s commit before the push.

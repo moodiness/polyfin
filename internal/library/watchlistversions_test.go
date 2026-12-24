@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -9,6 +10,49 @@ import (
 
 	"github.com/moodiness/polyfin/internal/stremio"
 )
+
+// A caller can leave before the shared request ends. A new page must
+// still count that request against the host's concurrency limit.
+func TestLeavingACatalogPageKeepsTheTurnUntilTheAddonAnswers(t *testing.T) {
+	t.Parallel()
+	e := newFollowEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := e.service.CatalogVersions(ctx, e.member, e.movie)
+		done <- err
+	}()
+	e.eventually("the addon to receive the check", func() bool { return e.asked("stream") == 1 })
+	cancel()
+	if err := next(t, done, "the reader to leave"); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled check returned %v", err)
+	}
+	running := func() (int, int) {
+		p := e.service.pace
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		var total, catalog int
+		for _, h := range p.hosts {
+			k := h.kinds[paceStreams]
+			total += k.running
+			catalog += k.catalog
+		}
+		return total, catalog
+	}
+	if total, catalog := running(); total != 1 || catalog != 1 {
+		t.Errorf("while the addon still worked, %d active requests, %d for the catalog", total, catalog)
+	}
+	e.replies <- 1
+	e.eventually("the turn to end", func() bool {
+		total, catalog := running()
+		return total == 0 && catalog == 0
+	})
+	versions, complete, err := e.service.WatchlistVersions(t.Context(), e.member, e.movie)
+	if err != nil || !complete || len(versions) != 1 || e.asked("stream") != 1 {
+		t.Fatalf("reused %d versions, complete %v, %d requests, %v", len(versions), complete, e.asked("stream"), err)
+	}
+}
 
 // A quota that outlasts this page leaves the result unknown. It must
 // neither send a request nor cache an empty answer for the next page.

@@ -337,6 +337,10 @@ func (h *Handler) narrowedListing(w http.ResponseWriter, r *http.Request, user a
 		page, err = h.Library.GenreTitles(r.Context(), user, genres, f.matches, kinds, max(start, 0), limit)
 	default:
 		page, err = h.Library.Narrowed(r.Context(), user, f.matches, kinds, max(start, 0), limit)
+		if err == nil && page.Total == 0 && f.yearsOnly() {
+			h.titleNameListing(w, r, user, nil, f, requestedFields(r), keep, start, limit)
+			return
+		}
 	}
 	if err != nil {
 		h.browseError(w, r, err)
