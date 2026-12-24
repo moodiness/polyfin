@@ -17,6 +17,7 @@ import (
 // corner.
 const (
 	EmblemLiveTV      = "livetv"
+	EmblemRecordings  = "recordings"
 	EmblemReplay      = "replay"
 	EmblemCollections = "collections"
 	EmblemPlaylists   = "playlists"
@@ -53,6 +54,8 @@ func DrawEmblem(name string) *image.RGBA {
 	switch name {
 	case EmblemLiveTV:
 		liveTV(canvas, sign)
+	case EmblemRecordings:
+		recordings(canvas, sign)
 	case EmblemReplay:
 		replay(canvas, sign)
 	case EmblemCollections:
@@ -296,6 +299,16 @@ func liveTV(canvas *image.RGBA, k emblemInk) {
 	p.stroke(middleX, middleY-145, middleX+90, middleY-230, line)
 	p.fill(canvas, k)
 	p.play(middleX+8, middleY+40, 150)
+	p.fill(canvas, k)
+}
+
+// recordings draws the record button inside a screen.
+func recordings(canvas *image.RGBA, k emblemInk) {
+	var p pen
+	p.frame(middleX-250, middleY-170, middleX+250, middleY+170, 48, line)
+	p.fill(canvas, k)
+	const r = 82
+	p.rounded(middleX-r, middleY-r, middleX+r, middleY+r, r, false)
 	p.fill(canvas, k)
 }
 

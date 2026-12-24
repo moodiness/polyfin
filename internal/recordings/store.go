@@ -458,6 +458,20 @@ func (s *Service) CancelSeriesTimer(ctx context.Context, id accounts.ID, keep []
 	return nil
 }
 
+// RecordingAccess reads just the fields needed to count a user's
+// recordings in UserViews. No file names, artwork or programme text.
+func (s *Service) RecordingAccess(ctx context.Context) ([]Recording, error) {
+	rows, err := s.db.Query(ctx, "SELECT user_id, channel_id, rating, genres FROM live_recordings")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Recording, error) {
+		var rec Recording
+		err := row.Scan(&rec.User, &rec.Channel, &rec.Rating, &rec.Genres)
+		return rec, err
+	})
+}
+
 // Recordings lists the recordings, the latest first, as Jellyfin lists
 // them.
 func (s *Service) Recordings(ctx context.Context) ([]Recording, error) {

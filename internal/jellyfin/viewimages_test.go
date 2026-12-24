@@ -124,7 +124,7 @@ func TestPolyfinsViewsShowTheirEmblem(t *testing.T) {
 			t.Errorf("%s: %d %v %s", emblem, status, picture, etag)
 		}
 	}
-	if len(tags) != 4 {
+	if len(tags) != len(viewEmblems) {
 		t.Errorf("the emblems share tags: %v", tags)
 	}
 }

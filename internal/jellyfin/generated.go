@@ -30,13 +30,14 @@ import (
 // as artwork is. Its URL changes with what it shows, which gives it a new
 // tag.
 //
-// The Live TV, Replay, Collections and Playlists views show an emblem of
+// The Live TV, Recordings, Replay, Collections and Playlists views show an emblem of
 // their own (see library.EmblemImage), drawn without posters.
 
 // viewEmblems are the emblems of Polyfin's views that list no titles to
 // draw an image from.
 var viewEmblems = map[accounts.ID]string{
 	liveTvViewID:         mosaic.EmblemLiveTV,
+	recordingsFolderID:   mosaic.EmblemRecordings,
 	library.ReplayViewID: mosaic.EmblemReplay,
 	collectionsViewID:    mosaic.EmblemCollections,
 	playlistsViewID:      mosaic.EmblemPlaylists,

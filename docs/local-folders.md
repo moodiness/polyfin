@@ -374,11 +374,47 @@ Some cases make a new title:
 
 A video replaced at the same path, its contents changed, keeps its title. A video found again keeps the time it was first found: the weekly summary does not count it as added.
 
+### Browse by year and season
+
+Open **Folders** to follow the directories inside a Home videos library. You can put as many levels as you need between the programme and its videos. For example, this collection has a year and a round inside that year.
+
+```text
+Quiz Show/
+  tvshow.nfo
+  folder.jpg
+  backdrop.jpg
+  banner.png
+  2026/
+    season.nfo
+    Spring/
+      Game 1.mp4
+      Game 1.nfo
+      Game 2.mp4
+      Game 2.nfo
+```
+
+- A directory uses its name unless its NFO file gives a title. In `tvshow.nfo`, use `<title>`, `<originaltitle>`, `<year>`, `<plot>` and a `<genre>` for each genre. Folder artwork follows the [usual image names](naming-and-matching.md#artwork).
+- Put `season.nfo` in the folder it describes. Its `<title>` and `<plot>` describe the season. Its `<seasonnumber>` also applies to videos in subfolders unless they give their own season. If both NFO files are in one folder, Polyfin uses `season.nfo`.
+- Only directories leading to videos appear. A folder holding a single video and its side files still stands for that video. A folder with a show or season NFO, or with videos in subfolders, stays a folder.
+- Scan the library after adding the files. A scan reads the NFO files and indexes the images. Opening a folder then uses the index, including on a network share.
+
+For example, `Game 1.nfo` can give the recording a title and a place in the season.
+
+```xml
+<episodedetails>
+  <title>Opening game</title>
+  <season>2026</season>
+  <episode>1</episode>
+</episodedetails>
+```
+
+Polyfin orders the videos by season and episode when the app leaves the order to the server. You can still choose another sort in the app.
+
 ### In apps
 
 The folder is a library of Jellyfin's `homevideos` type, and its titles are `Video` items, as Jellyfin's home videos are.
 
-- The web player shows it with its Folders and Videos views, newest recording first in the Folders view.
+- **Folders** follows the directories. **Videos** lists the videos together, including those inside subfolders.
 - Search, watch state, resume points, Continue Watching, collections, the libraries a user sees, allowed hours and downloads work as for other titles.
 - The videos play, seek and show their scrubbing thumbnails as other local files do.
 
@@ -397,7 +433,7 @@ The folder's page counts its videos, and how many are dated by an NFO file, by t
 
 ### Home video limits
 
-- Polyfin reads no other field of NFO files, such as people, tags or ratings, and does not write them.
+- Polyfin leaves people, tags and ratings in NFO files out of the library. It does not write to the files.
 - A video is one title. Several files of one recording are not joined, and a folder holding several videos is no title of its own.
 - A frame is made once per video as it is. One that cannot be made, from an unreadable video, is tried again only once the video changes.
 - A video renamed or moved and changed at once, or before a scan read its contents, is another title.

@@ -101,6 +101,16 @@ func TestChannelRuleHidesChannelsEverywhere(t *testing.T) {
 		c.LiveTvChannels = &accounts.ChannelRule{Mode: accounts.ChannelsExcept, Groups: []string{news}}
 	})
 
+	// Knowing the folder identifier must not reveal a recording of a
+	// hidden channel, even to the member who scheduled it.
+	var views QueryResult
+	var latest []BaseItemDto
+	s.get(t, "/UserViews", token, &views)
+	s.get(t, "/Items/Latest?ParentId="+recordingsFolderID.String(), token, &latest)
+	if slices.ContainsFunc(views.Items, func(item BaseItemDto) bool { return item.Id == recordingsFolderID.String() }) || len(latest) != 0 {
+		t.Error("the recording of a hidden channel appeared on Home")
+	}
+
 	s.get(t, "/LiveTv/Channels", token, &channels)
 	if len(channels.Items) != 1 || channels.Items[0].Name != "Orbe Junior" || channels.Items[0].Number != "2" {
 		t.Errorf("channels without the news, numbered as for everyone: %+v", channels.Items)

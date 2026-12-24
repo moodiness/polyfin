@@ -299,6 +299,15 @@ func chooseArtwork(kind, root string, files []imagedFile, images sideImages) map
 		}
 		return chosen
 	}
+	if kind == KindHomeVideos && len(images) > 0 {
+		seen := map[string]bool{}
+		for _, file := range files {
+			for dir := path.Dir(file.path); dir != "." && !seen[dir]; dir = path.Dir(dir) {
+				seen[dir] = true
+				keep(dir, -1, images.titleImages(place{dir: dir, stem: path.Base(dir), whole: true}, moviePosterNames, false))
+			}
+		}
+	}
 	// The titles of the videos directly in each folder, an unmatched one
 	// counting as a title of its own.
 	titles := map[string]map[string]bool{}

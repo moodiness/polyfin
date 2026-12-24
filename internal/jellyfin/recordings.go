@@ -250,8 +250,7 @@ func readTimer(w http.ResponseWriter, r *http.Request, parameter string) (timerU
 
 // reachedChannels maps the channels of ids user reaches to their items.
 func (h *Handler) reachedChannels(ctx context.Context, user accounts.User, ids []accounts.ID) (map[accounts.ID]library.Item, error) {
-	slices.SortFunc(ids, func(a, b accounts.ID) int { return strings.Compare(a.String(), b.String()) })
-	items, err := h.Library.Items(library.ForRecordings(ctx), user, slices.Compact(ids))
+	items, err := h.Library.Items(library.ForRecordings(ctx), user, ids)
 	result := map[accounts.ID]library.Item{}
 	for _, item := range items {
 		if item.Kind == library.KindChannel {
@@ -269,7 +268,7 @@ func (h *Handler) visibleTimers(ctx context.Context, user accounts.User, timers 
 	for _, t := range timers {
 		ids = append(ids, t.Channel)
 	}
-	channels, err := h.reachedChannels(ctx, user, ids)
+	channels, err := h.reachedChannels(ctx, user, accounts.DistinctIDs(ids))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -599,7 +598,7 @@ func (h *Handler) visibleSeriesTimers(ctx context.Context, user accounts.User, s
 	for _, st := range series {
 		ids = append(ids, st.Channel)
 	}
-	channels, err := h.reachedChannels(ctx, user, ids)
+	channels, err := h.reachedChannels(ctx, user, accounts.DistinctIDs(ids))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -802,10 +801,14 @@ func (h *Handler) unseenTimers(ctx context.Context, user accounts.User, series a
 // channel rule hides is not shown, even to the user who scheduled it. It
 // returns the channels they reach.
 func (h *Handler) visibleRecordings(ctx context.Context, user accounts.User, list []recordings.Recording) ([]recordings.Recording, map[accounts.ID]library.Item, error) {
+	if len(list) == 0 {
+		return list, nil, nil
+	}
 	ids := make([]accounts.ID, 0, len(list))
 	for _, rec := range list {
 		ids = append(ids, rec.Channel)
 	}
+	ids = accounts.DistinctIDs(ids)
 	channels, err := h.reachedChannels(ctx, user, ids)
 	if err != nil {
 		return nil, nil, err
@@ -990,17 +993,51 @@ func (h *Handler) recordings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: len(list), StartIndex: start})
 }
 
-// recordingsFolder describes the folder recordings are listed in, as
-// Jellyfin describes its recordings library (see viewDto), its ChildCount
-// the recordings user sees.
-func (h *Handler) recordingsFolder(r *http.Request, user accounts.User, fields fieldSet, detail bool) (BaseItemDto, error) {
-	list, _, err := h.listedRecordings(r.Context(), user)
-	var folder BaseItemDto
+// recordingCount counts only recordings the viewer can open, without
+// loading every programme's description or the recording files.
+func (h *Handler) recordingCount(ctx context.Context, user accounts.User) (int, error) {
+	list, err := h.Recordings.RecordingAccess(ctx)
 	if err == nil {
-		folder, err = h.viewDto(r, user, library.Item{ID: recordingsFolderID, Kind: library.KindLibrary, Name: "Recordings"}, fields, detail)
+		list, _, err = h.visibleRecordings(ctx, user, list)
+	}
+	return len(list), err
+}
+
+func recordingsFolderItem() library.Item {
+	return library.Item{ID: recordingsFolderID, Kind: library.KindLibrary, Name: "Recordings"}
+}
+
+// addRecordingsView presents the same folder as a video library to apps
+// building their home rows from UserViews. Omit an empty row.
+func (h *Handler) addRecordingsView(r *http.Request, user accounts.User, views []BaseItemDto) ([]BaseItemDto, error) {
+	if !h.recordable() || !user.LiveTv {
+		return views, nil
+	}
+	count, err := h.recordingCount(r.Context(), user)
+	if err != nil || count == 0 {
+		return views, err
+	}
+	item := withEmblem(recordingsFolderItem())
+	item.CollectionType = "homevideos"
+	folder, err := h.viewDto(r, user, item, nil, true)
+	if err != nil {
+		return nil, err
 	}
 	folder.DateLastMediaAdded = nil
-	folder.ChildCount = new(len(list))
+	folder.ChildCount = &count
+	return append(views, folder), nil
+}
+
+// recordingsFolder preserves Jellyfin's untyped folder on the Live TV
+// and item routes, including when there are no recordings yet.
+func (h *Handler) recordingsFolder(r *http.Request, user accounts.User, fields fieldSet, detail bool) (BaseItemDto, error) {
+	count, err := h.recordingCount(r.Context(), user)
+	if err != nil {
+		return BaseItemDto{}, err
+	}
+	folder, err := h.viewDto(r, user, recordingsFolderItem(), fields, detail)
+	folder.DateLastMediaAdded = nil
+	folder.ChildCount = &count
 	return folder, err
 }
 
@@ -1023,24 +1060,91 @@ func (h *Handler) recordingFolders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-// recordingListing answers listings of the recordings folder. It reports
-// whether it answered.
-func (h *Handler) recordingListing(w http.ResponseWriter, r *http.Request, user accounts.User, parent accounts.ID, hasParent bool, start, limit int) bool {
-	if !hasParent || parent != recordingsFolderID || !h.recordable() {
-		return false
+// recordingPage serves both the library and its latest row. Filter
+// before paging so a played or inaccessible video takes up no slot.
+func (h *Handler) recordingPage(r *http.Request, user accounts.User, start, limit int, hidePlayed bool) (QueryResult, error) {
+	page := QueryResult{Items: []BaseItemDto{}, StartIndex: start}
+	if !itemTypeFilter(r)(library.Item{Kind: library.KindRecording}) {
+		return page, nil
 	}
 	list, channels, err := h.listedRecordings(r.Context(), user)
+	if err != nil || len(list) == 0 {
+		return page, err
+	}
+	if term := strings.ToLower(strings.TrimSpace(query(r, "searchTerm"))); term != "" {
+		list = slices.DeleteFunc(list, func(rec recordings.Recording) bool { return !strings.Contains(strings.ToLower(rec.Name), term) })
+	}
+	f, filtered := stateFilterOf(r)
+	if hidePlayed && !f.played {
+		f.unplayed, filtered = true, true
+	}
+	fields := requestedFields(r)
+	sort := len(listQuery(r, "sortBy")) > 0
+	if !sort {
+		// The latest row can skip many played recordings. Read their
+		// marks by ID and build full descriptions for just the page.
+		if filtered {
+			key := library.Item{Kind: library.KindRecording}
+			state, err := h.userMarksOf(r.Context(), user, len(list), func(i int) *library.Item { key.ID = list[i].ID; return &key })
+			if err != nil {
+				return page, err
+			}
+			list = slices.DeleteFunc(list, func(rec recordings.Recording) bool {
+				key.ID = rec.ID
+				return !f.keeps(key, state)
+			})
+		}
+		from, to := bounds(len(list), start, limit)
+		page.TotalRecordCount = len(list)
+		page.Items, err = h.recordingDtos(r, user, list[from:to], channels, fields)
+		return page, err
+	}
+	items := make([]library.Item, len(list))
+	for i, rec := range list {
+		items[i] = recordingItem(rec, channels[rec.Channel])
+		items[i].Added = &rec.Started
+	}
+	state, err := h.userState(r.Context(), user, items)
+	if err != nil {
+		return page, err
+	}
+	for _, i := range sortedOrder(r, items, state) {
+		if filtered && !f.keeps(items[i], state) {
+			continue
+		}
+		page.TotalRecordCount++
+		if page.TotalRecordCount <= start || limit >= 0 && len(page.Items) >= limit {
+			continue
+		}
+		rec := list[i]
+		page.Items = append(page.Items, h.recordingDto(r, user, rec, channels[rec.Channel], fields, false, state))
+	}
+	return page, nil
+}
+
+// recordingAncestors lets a player return to the same folder it opened
+// from Home, subject to the permissions for the recording itself.
+func (h *Handler) recordingAncestors(w http.ResponseWriter, r *http.Request, user accounts.User, id accounts.ID) bool {
+	if !h.recordable() || !user.LiveTv {
+		return false
+	}
+	if id == recordingsFolderID {
+		writeJSON(w, http.StatusOK, []BaseItemDto{})
+		return true
+	}
+	if _, _, err := h.visibleRecording(r.Context(), user, id); err != nil {
+		if errors.Is(err, recordings.ErrNotFound) {
+			return false
+		}
+		h.internalError(w, r, err)
+		return true
+	}
+	folder, err := h.recordingsFolder(r, user, nil, true)
 	if err != nil {
 		h.internalError(w, r, err)
 		return true
 	}
-	from, to := bounds(len(list), start, limit)
-	dtos, err := h.recordingDtos(r, user, list[from:to], channels, requestedFields(r))
-	if err != nil {
-		h.internalError(w, r, err)
-		return true
-	}
-	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: len(list), StartIndex: start})
+	writeJSON(w, http.StatusOK, []BaseItemDto{folder})
 	return true
 }
 

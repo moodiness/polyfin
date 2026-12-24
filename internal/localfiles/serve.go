@@ -137,8 +137,19 @@ func (s *Service) Meta(ctx context.Context, source accounts.ID, id string) (stre
 // missing. A home videos folder's are left to Meta.
 func (s *Service) MetasAhead(ctx context.Context, source accounts.ID, ids []string) (map[string]stremio.Meta, error) {
 	kind, err := s.folderKind(ctx, source)
-	if err != nil || kind == KindHomeVideos {
+	if err != nil {
 		return nil, err
+	}
+	if kind == KindHomeVideos {
+		metas, err := s.homeMetas(ctx, source, 0, len(ids), "", ids)
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[string]stremio.Meta, len(metas))
+		for _, meta := range metas {
+			out[meta.ID] = meta
+		}
+		return out, nil
 	}
 	return s.titleMetas(ctx, source, kind, ids)
 }
