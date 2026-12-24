@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net/url"
+	"path"
 	"strconv"
 	"strings"
 
@@ -71,6 +73,33 @@ func trailerStreams(meta stremio.Meta) []stremio.Stream {
 	return streams
 }
 
+// TrailerVideo identifies a trailer the app can play by its item alone.
+// The addon's address and headers stay with the stream.
+type TrailerVideo struct {
+	ID        accounts.ID
+	Name      string
+	Extension string
+}
+
+// addVideo keeps the trailer's original position among all the videos,
+// including those that need request headers and play as local extras only.
+func (e *ListedExtras) addVideo(owner accounts.ID, n int, stream stremio.Stream) {
+	if len(stream.RequestHeaders()) != 0 {
+		return
+	}
+	extension := path.Ext(stream.BehaviorHints.Filename)
+	if extension == "" {
+		// TrailerLinks has already checked that this is a web address.
+		link, _ := url.Parse(stream.URL)
+		extension = path.Ext(link.Path)
+	}
+	e.Videos = append(e.Videos, TrailerVideo{ID: addonTrailerID(owner, n), Name: trailerName(stream), Extension: extension})
+}
+
+func trailerName(stream stremio.Stream) string {
+	return strings.TrimSpace(cmp.Or(stream.Title, stream.Name))
+}
+
 // trailerNumber reads the number of an addon trailer from its Stremio
 // identifier; false for another identifier.
 func trailerNumber(id string) (int, bool) {
@@ -103,7 +132,7 @@ func (s *Service) addonTrailers(ctx context.Context, v view, owner Item) ([]addo
 	streams := trailerStreams(meta)
 	trailers := make([]addonTrailer, 0, len(streams))
 	for n, stream := range streams {
-		name := cmp.Or(strings.TrimSpace(cmp.Or(stream.Title, stream.Name)), owner.Name)
+		name := cmp.Or(trailerName(stream), owner.Name)
 		item := extraItem(Extra{ID: addonTrailerID(owner.ID, n), Type: ExtraTrailer, Name: name}, owner)
 		item.StremioType, item.StremioID = meta.Type, TrailerIDPrefix+strconv.Itoa(n)
 		trailers = append(trailers, addonTrailer{item: item, stream: stream, by: by, title: meta.ID})

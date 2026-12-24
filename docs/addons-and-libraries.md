@@ -519,6 +519,8 @@ A movie's or a series' page shows the trailers its addon's description gives:
 
 Addons give trailers in their descriptions' `trailers`, and as trailer streams (`trailerStreams`), each with its title and a video's identifier or a link. Trailer streams come first. A trailer given twice shows once.
 
+Odin looks for a trailer link on the movie or series itself. Polyfin gives Odin playback links for addon videos that need no custom request headers. These links play through Polyfin and expire when the device signs out. If no video qualifies, Odin gets the usual video site links. The videos still appear in the local trailers list.
+
 A local trailer is a link of the addon that described its title:
 
 - It plays, is relayed and is sent to its source as that addon's streams are (see [Who is sent to the source](playback.md#who-is-sent-to-the-source)). No addon is asked for its streams.

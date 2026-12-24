@@ -76,10 +76,7 @@ Both are warnings, with a link to the setting (see [Known proxies](reverse-proxy
 
 ### Local network discovery problems
 
-Two warnings, linked to its settings (see [Local network discovery](https-and-networking.md#local-network-discovery)):
-
-- its UDP port is used by another program, such as a Jellyfin server on the same host;
-- its answers give an address of Polyfin's container, which apps on the local network cannot reach.
+While [local network discovery](https-and-networking.md#local-network-discovery) is on, Health warns you if another program is using UDP port 7359 or if Polyfin announces a container address that apps on the local network cannot reach. Both warnings clear as soon as you turn off **Answer local network discovery** in **Settings › General**.
 
 ### HTTPS problems on Health
 

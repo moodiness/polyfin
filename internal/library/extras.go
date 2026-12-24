@@ -104,30 +104,40 @@ func (s *Service) Extras(ctx context.Context, user accounts.User, id accounts.ID
 	if err != nil {
 		return nil, err
 	}
-	return s.extrasOf(ctx, v, item)
+	items, trailers, err := s.extrasOf(ctx, v, item)
+	for _, trailer := range trailers {
+		items = append(items, trailer.item)
+	}
+	return items, err
 }
 
-// ExtraCounts counts the local trailers, addon trailers included, and the
-// special features of a movie, a series or a season the user sees, as its
-// details show them.
-func (s *Service) ExtraCounts(ctx context.Context, user accounts.User, item Item) (trailers, features int, err error) {
+// ExtrasOfTitle counts a title's local trailers and special features for
+// its details. With videos it also identifies the addon trailers an app
+// can play without request headers.
+func (s *Service) ExtrasOfTitle(ctx context.Context, user accounts.User, item Item, videos bool) (ListedExtras, error) {
 	if _, ok := extraOwner(item); !ok {
-		return 0, 0, nil
+		return ListedExtras{}, nil
 	}
 	v, err := s.view(ctx, user)
 	if err != nil {
-		return 0, 0, err
+		return ListedExtras{}, err
 	}
-	extras, err := s.extrasOf(ctx, v, item)
-	for _, extra := range extras {
+	local, trailers, err := s.extrasOf(ctx, v, item)
+	extras := ListedExtras{LocalTrailers: len(trailers)}
+	for _, extra := range local {
 		switch {
 		case extra.ExtraType == ExtraTrailer:
-			trailers++
+			extras.LocalTrailers++
 		case specialFeature(extra.ExtraType):
-			features++
+			extras.SpecialFeatures++
 		}
 	}
-	return trailers, features, err
+	if videos {
+		for n, trailer := range trailers {
+			extras.addVideo(item.ID, n, trailer.stream)
+		}
+	}
+	return extras, err
 }
 
 // ExtraCount counts the local trailers and the special features of a
@@ -135,7 +145,7 @@ func (s *Service) ExtraCounts(ctx context.Context, user accounts.User, item Item
 type ExtraCount struct{ Trailers, Features int }
 
 // ListedExtras is what the details of a listed movie, series or season
-// tell of its trailers and special features (see ExtraCounts).
+// tell of its trailers and special features (see ExtrasOfTitle).
 type ListedExtras struct {
 	// Trailers are a movie's or a series' trailers on video sites, as the
 	// description of an addon kept of it gives them, when Described: then
@@ -143,6 +153,8 @@ type ListedExtras struct {
 	// descriptions, such as a catalog's.
 	Trailers  []Trailer
 	Described bool
+	// Videos are the requested addon trailers playable without headers.
+	Videos []TrailerVideo
 	// LocalTrailers counts its local trailers, addon trailers included,
 	// and SpecialFeatures its special features.
 	LocalTrailers, SpecialFeatures int
@@ -153,9 +165,10 @@ type ListedExtras struct {
 // by item; other items have none. It asks no addon: what their details
 // read title by title, their records, the descriptions kept of them and,
 // when counts is set, the extras of the user's local folders, it reads
-// for them all, in one statement each. It returns what it could tell
+// for them all, in one statement each. With videos it also identifies the
+// same addon trailers as ExtrasOfTitle. It returns what it could tell
 // when a read fails.
-func (s *Service) ExtrasOfListed(ctx context.Context, user accounts.User, items []Item, counts bool) (map[accounts.ID]ListedExtras, error) {
+func (s *Service) ExtrasOfListed(ctx context.Context, user accounts.User, items []Item, counts, videos bool) (map[accounts.ID]ListedExtras, error) {
 	var owners []ExtraOwner
 	var titles []accounts.ID
 	for _, item := range items {
@@ -198,7 +211,13 @@ func (s *Service) ExtrasOfListed(ctx context.Context, user accounts.User, items 
 			continue
 		}
 		extras := result[r.ID]
-		extras.LocalTrailers += len(trailerStreams(meta))
+		streams := trailerStreams(meta)
+		extras.LocalTrailers += len(streams)
+		if videos {
+			for n, stream := range streams {
+				extras.addVideo(r.ID, n, stream)
+			}
+		}
 		switch trailers := siteTrailers(meta); {
 		case !own(by.addon):
 			extras.Trailers, extras.Described = trailers, true
@@ -246,16 +265,16 @@ func extraOwner(item Item) (ExtraOwner, bool) {
 // extrasOf lists the extras of item, described in v: those of its local
 // folders, by name, then its addon trailers (see addontrailers.go), in
 // its description's order.
-func (s *Service) extrasOf(ctx context.Context, v view, item Item) ([]Item, error) {
+func (s *Service) extrasOf(ctx context.Context, v view, item Item) ([]Item, []addonTrailer, error) {
 	owner, ok := extraOwner(item)
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var items []Item
 	if folders := localFolders(v); s.local != nil && len(folders) > 0 {
 		extras, err := s.local.Extras(ctx, folders, owner)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		seen := map[accounts.ID]bool{}
 		for _, extra := range extras {
@@ -269,12 +288,9 @@ func (s *Service) extrasOf(ctx context.Context, v view, item Item) ([]Item, erro
 	}
 	trailers, err := s.addonTrailers(ctx, v, item)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	for _, trailer := range trailers {
-		items = append(items, trailer.item)
-	}
-	return items, nil
+	return items, trailers, nil
 }
 
 // extraItem describes an extra of the title, or season, owner. It shows

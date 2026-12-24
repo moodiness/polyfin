@@ -30,6 +30,11 @@ import (
 // descriptions it is asked for.
 func traileredAddon(t *testing.T, count, shows int, metas *atomic.Int64) string {
 	t.Helper()
+	return trailerCatalog(t, count, shows, metas, nil)
+}
+
+func trailerCatalog(t *testing.T, count, shows int, metas *atomic.Int64, customize func(*stremio.Meta, int)) string {
+	t.Helper()
 	var server *httptest.Server
 	title := func(kind string, i int, described bool) stremio.Meta {
 		meta := stremio.Meta{ID: fmt.Sprintf("tt7%04d", i), Type: kind, Name: fmt.Sprintf("Movie %d", i), Year: "2015"}
@@ -38,6 +43,10 @@ func traileredAddon(t *testing.T, count, shows int, metas *atomic.Int64) string 
 			if described {
 				meta.Videos = []stremio.Video{{ID: meta.ID + ":1:1", Title: "Pilot", Season: 1, Episode: 1, Released: "2015-01-01T00:00:00Z"}}
 			}
+		}
+		if customize != nil {
+			customize(&meta, i)
+			return meta
 		}
 		if described && i%3 != 2 {
 			meta.Trailers = []stremio.Trailer{{Source: fmt.Sprintf("trailer%04d", i), Type: "Trailer"}}
@@ -107,6 +116,142 @@ func (f trailerFields) equal(other trailerFields) bool {
 
 // trailersAsked are the fields a listing asks for its titles' trailers.
 const trailersAsked = "RemoteTrailers,LocalTrailerCount,SpecialFeatureCount"
+
+// Odin opens a series by Ids and plays a RemoteTrailers URL directly,
+// without asking for LocalTrailers or sending its token (#1863).
+func TestOdinPlaysAnAddonTrailerFromTheListingAndDetails(t *testing.T) {
+	t.Parallel()
+	const file = "\x00\x00\x00\x18ftypmp42 media bytes of the trailer"
+	s, stream := httpsSourceServer(t, file)
+	user := s.user("member", nil)
+	var metas atomic.Int64
+	manifest := trailerCatalog(t, 0, 1, &metas, func(m *stremio.Meta, _ int) {
+		m.TrailerStreams = []stremio.Stream{{Title: "Preview", URL: stream + "?secret=private"}}
+	})
+	if _, err := s.addons.Install(t.Context(), addons.Shared(), manifest, false); err != nil {
+		t.Fatal(err)
+	}
+	token := s.signInAs(t, "member", signedInApp("Odin", "iphone", ""))
+	var page QueryResult
+	s.get(t, "/Items?ParentId="+s.viewIDs(t, token)["Shows"], token, &page)
+	if len(page.Items) != 1 {
+		t.Fatalf("series: %d", len(page.Items))
+	}
+	id := page.Items[0].Id
+	listing := "/Items?UserId=" + user.ID.String() + "&Ids=" + id + "&Limit=1&Fields="
+	details := "/Users/" + user.ID.String() + "/Items/" + id
+	var byID QueryResult
+	s.get(t, listing+"RemoteTrailers", token, &byID)
+	if len(byID.Items) != 1 || byID.Items[0].LocalTrailerCount != nil {
+		t.Fatal("expected a single title without counts")
+	}
+	var item BaseItemDto
+	s.get(t, details, token, &item)
+	if got := trailersOf(item); !got.counts || got.local != 1 {
+		t.Fatalf("local trailers: %d", got.local)
+	}
+	var link string
+	for _, dto := range []BaseItemDto{byID.Items[0], item} {
+		got := trailersOf(dto)
+		if len(got.remote) != 1 || got.remote[0].Name != "Preview" {
+			t.Fatalf("remote trailers: %d", len(got.remote))
+		}
+		link = got.remote[0].Url
+		if !strings.HasPrefix(link, s.url+"/Videos/") || !strings.Contains(link, "/stream.mp4?") ||
+			strings.Contains(link, publicSource) || strings.Contains(link, "private") || strings.Contains(link, token) {
+			t.Fatal("expected a Polyfin MP4 URL without the source address or login token")
+		}
+		if resp, body := askWith(t, link, nil); resp.StatusCode != http.StatusPartialContent || body != file {
+			t.Fatalf("playing the trailer: %d, %d bytes", resp.StatusCode, len(body))
+		}
+	}
+	// Another app signing in as the same user keeps the original response.
+	other := s.signIn("member", "tv")
+	var tv BaseItemDto
+	s.get(t, details, other, &tv)
+	if !trailersOf(tv).equal(trailerFields{hasRemote: true, counts: true, local: 1}) {
+		t.Error("changed another app's trailers")
+	}
+	if code, _ := s.call(http.MethodPost, "/Sessions/Logout", signedInApp("Odin", "iphone", token), nil); code != http.StatusNoContent {
+		t.Fatalf("sign-out: %d", code)
+	}
+	if resp, _ := askWith(t, link, nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("trailer after sign-out: %d", resp.StatusCode)
+	}
+}
+
+// A protected trailer keeps its place in LocalTrailers. A playable one
+// takes precedence over a video site link, which remains the fallback.
+func TestOdinKeepsTheSiteLinkWhenTrailersNeedHeaders(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, 10)
+	user := s.user("member", nil)
+	var metas atomic.Int64
+	manifest := trailerCatalog(t, 2, 0, &metas, func(m *stremio.Meta, i int) {
+		m.Trailers = []stremio.Trailer{{Source: "site", Name: "On site"}}
+		m.TrailerStreams = []stremio.Stream{{Title: "Protected", URL: "https://example.org/first.mp4",
+			BehaviorHints: stremio.StreamBehavior{ProxyHeaders: &stremio.ProxyHeaders{Request: map[string]string{"Referer": "private"}}}}}
+		if i == 0 {
+			m.TrailerStreams = append(m.TrailerStreams, stremio.Stream{Title: "Second", URL: "https://example.org/second.mp4"})
+		}
+	})
+	if _, err := s.addons.Install(t.Context(), addons.Shared(), manifest, false); err != nil {
+		t.Fatal(err)
+	}
+	token := s.signInAs(t, "member", signedInApp("odin", "iphone", ""))
+	list := "/Items?ParentId=" + s.viewIDs(t, token)["Top"]
+	var page QueryResult
+	s.get(t, list, token, &page)
+	if len(page.Items) != 2 {
+		t.Fatalf("movies: %d", len(page.Items))
+	}
+	check := func(dto BaseItemDto) {
+		t.Helper()
+		base := "/Users/" + user.ID.String() + "/Items/" + dto.Id
+		var local []BaseItemDto
+		s.get(t, base+"/LocalTrailers", token, &local)
+		f := trailersOf(dto)
+		if !f.counts || f.local != len(local) || len(f.remote) != 1 {
+			t.Fatalf("%s: %d local, %d listed, %d remote", dto.Name, len(local), f.local, len(f.remote))
+		}
+		switch dto.Name {
+		case "Movie 0":
+			if len(local) != 2 || f.remote[0].Name != "Second" || !strings.HasPrefix(f.remote[0].Url, s.url+"/Videos/"+local[1].Id+"/stream.mp4?") {
+				t.Error("expected the second trailer's item")
+			}
+		case "Movie 1":
+			if len(local) != 1 || f.remote[0].Name != "On site" || !strings.Contains(f.remote[0].Url, "youtube.com/watch?v=site") {
+				t.Error("expected the video site link")
+			}
+		default:
+			t.Fatalf("unexpected movie %q", dto.Name)
+		}
+	}
+	for _, movie := range page.Items {
+		var dto BaseItemDto
+		s.get(t, "/Users/"+user.ID.String()+"/Items/"+movie.Id, token, &dto)
+		check(dto)
+	}
+	before := metas.Load()
+	var listed QueryResult
+	s.get(t, list+"&Fields="+trailersAsked, token, &listed)
+	if len(listed.Items) != 2 || metas.Load() != before {
+		t.Fatal("expected both titles without new requests for metadata")
+	}
+	for _, movie := range listed.Items {
+		check(movie)
+	}
+	var counts QueryResult
+	s.get(t, list+"&Fields=LocalTrailerCount", token, &counts)
+	if len(counts.Items) != 2 {
+		t.Fatal("missing movies in the counts listing")
+	}
+	for _, movie := range counts.Items {
+		if movie.LocalTrailerCount == nil || movie.RemoteTrailers != nil {
+			t.Error("expected only the trailer count")
+		}
+	}
+}
 
 // A listing asked for RemoteTrailers, LocalTrailerCount and
 // SpecialFeatureCount gives its titles those their details give, the

@@ -1251,7 +1251,7 @@ func (h *Handler) liveSource(r *http.Request, channel library.Item, version libr
 	if analysis.Bitrate > 0 {
 		source.Bitrate = new(analysis.Bitrate)
 	}
-	source.Path = h.streamURL(r, channel.ID, id, version, container, relay)
+	source.Path = h.streamURL(r, channel.ID, id, version.ID, container, relay)
 	options := playback.Options{
 		MaxStreamingBitrate: request.MaxStreamingBitrate.value,
 		UserBitrate:         request.userLimit,
