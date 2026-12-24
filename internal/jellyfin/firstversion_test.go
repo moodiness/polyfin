@@ -169,6 +169,25 @@ func TestMoonfinDetailsListTwoVersionsBeforeAnalysis(t *testing.T) {
 	}
 }
 
+func TestAndroidTVDetailsWaitForTwoOfferedVersions(t *testing.T) {
+	t.Parallel()
+	first, next := newScriptedAddon(t, "First"), newScriptedAddon(t, "Next")
+	h := coldOn(t, 0, 10*time.Second, first.url, next.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Jellyfin for Android TV", 1)
+	answer := h.askDetails(t.Context(), auth)
+	eventually(t, "the first version request", func() bool { return first.asked.Load() == 1 })
+	first.replies <- 1
+	eventually(t, "one version", func() bool { return h.progress(t).Known == 1 })
+	next.replies <- 1
+	got := <-answer
+	if got.err != nil || len(got.sources) != 2 || got.sources[0].ETag == got.sources[1].ETag {
+		t.Fatalf("first visit: %d versions, placeholder %t, error %v", len(got.sources), h.placeholder(got.sources), got.err)
+	}
+	if first.asked.Load() != 1 || next.asked.Load() != 1 || h.waiting() != 0 {
+		t.Fatal("duplicate requests or a wait left behind")
+	}
+}
+
 func TestMoonfinDetailsGiveUpAfterOneSecondByDefault(t *testing.T) {
 	t.Parallel()
 	const second = 300 * time.Millisecond

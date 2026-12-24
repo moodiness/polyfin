@@ -94,11 +94,10 @@ func (w *firstVersionWaits) changed(title accounts.ID) {
 }
 
 // awaitFirstVersion joins the requests already in progress for a movie
-// or episode. The web player adds versions as they arrive. Moonfin needs
-// two in the initial response to show its selector. After a placeholder
-// it keeps only sources with tracks, often just the one prepared first.
-// Give it up to one second for a pair, within the configured wait when
-// enabled. After that only the first version can hold up the response.
+// or episode. The web player adds versions as they arrive. Give Moonfin
+// and Jellyfin for Android TV up to one second for a pair in the initial
+// response, within the configured wait when enabled. After that only the
+// first version can hold up the response.
 func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, item library.Item, versions []library.Version, complete bool) ([]library.Version, bool) {
 	if complete || item.Kind != library.KindMovie && item.Kind != library.KindEpisode {
 		return versions, complete
@@ -109,8 +108,9 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 	}
 	seconds := h.Accounts.Settings().FirstVersionWait
 	want := 1
-	client, _, _ := strings.Cut(cmp.Or(c.Client, c.Device.Client), " ")
-	if strings.EqualFold(client, "Moonfin") {
+	client := strings.TrimSpace(cmp.Or(c.Client, c.Device.Client))
+	name, _, _ := strings.Cut(client, " ")
+	if strings.EqualFold(name, "Moonfin") || strings.EqualFold(client, "Jellyfin for Android TV") || strings.EqualFold(client, "Android TV") {
 		want = 2
 	} else if seconds == 0 {
 		return versions, complete

@@ -3,11 +3,43 @@ package jellyfin
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/media"
 )
+
+// A controller asks for the tracks of the version playing, even when
+// the player reports the movie's own identifier as ItemId.
+func TestSessionTracksFollowTheSelectedVersion(t *testing.T) {
+	t.Parallel()
+	p := playing(t)
+	p.sized(t, 0, 3840, 2160)
+	p.sized(t, 1, 1920, 1080)
+	second := p.versions[1].ID.String()
+	var selected BaseItemDto
+	if status := p.get(t, "/Items/"+second, p.token, &selected); status != http.StatusOK || selected.MediaStreams == nil {
+		t.Fatalf("second version: %d", status)
+	}
+	if status, body := p.call(http.MethodPost, "/Sessions/Playing", app("tv", p.token), map[string]any{
+		"ItemId": p.movie, "MediaSourceId": second, "PlayMethod": "DirectPlay",
+	}); status != http.StatusNoContent {
+		t.Fatalf("start: %d %s", status, body)
+	}
+	sessions := p.sessions(t, p.token, "deviceId=tv-id")
+	if len(sessions) != 1 || sessions[0].NowPlayingItem == nil {
+		t.Fatalf("no matching session among %d", len(sessions))
+	}
+	got := sessions[0].NowPlayingItem
+	if got.Id != p.movie || sessions[0].PlayState.MediaSourceId != second || got.MediaSources != nil {
+		t.Fatal("the session changed the reported identifiers or sent the version list")
+	}
+	if got.Container != selected.Container || !reflect.DeepEqual(got.MediaStreams, selected.MediaStreams) ||
+		got.Height == nil || *got.Height != 1080 || got.Width == nil || *got.Width != 1920 {
+		t.Errorf("session describes %q, want the selected %q version and its 1080p tracks", got.Container, selected.Container)
+	}
+}
 
 // jellyfin-web, playing a title's first version as it is, reports the
 // title's own identifier as its media source and no play session. Under a

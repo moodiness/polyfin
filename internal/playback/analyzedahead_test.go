@@ -52,6 +52,7 @@ func TestAListingReadsItsVersionsAnalysesAtOnce(t *testing.T) {
 	s := newServiceOn(t, pool, &fakeSource{}, "ffprobe-not-installed", nil)
 	reads.n.Store(0)
 	listing := s.AnalyzedAhead(ctx, []accounts.ID{analyzed.ID, unanalyzed.ID})
+	listing = s.AnalyzedAhead(listing, []accounts.ID{unanalyzed.ID})
 	for range 3 {
 		if analysis, ok := s.Analyzed(listing, analyzed.ID); !ok || analysis.Format != "matroska" {
 			t.Errorf("the analyzed version: %+v, %v", analysis, ok)
@@ -64,6 +65,15 @@ func TestAListingReadsItsVersionsAnalysesAtOnce(t *testing.T) {
 	s.AnalyzedAhead(ctx, []accounts.ID{analyzed.ID})
 	if n := reads.n.Load(); n != 1 {
 		t.Errorf("%d reads of the analyses, want 1", n)
+	}
+	// A version arriving after the page was read needs one more query.
+	// Neither the old nor the new miss should be read again on this title.
+	later := accounts.ID{9}
+	title := s.AnalyzedAhead(listing, []accounts.ID{unanalyzed.ID, later})
+	s.Analyzed(title, unanalyzed.ID)
+	s.Analyzed(title, later)
+	if n := reads.n.Load(); n != 2 {
+		t.Errorf("%d reads after a version arrived, want 2", n)
 	}
 
 	other.keepAnalysis(ctx, unanalyzed, media.Analysis{Format: "mp4"}, time.Now())

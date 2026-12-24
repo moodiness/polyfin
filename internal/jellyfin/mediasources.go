@@ -3,6 +3,7 @@ package jellyfin
 import (
 	"cmp"
 	"context"
+	"math"
 	"net/http"
 	"net/url"
 	"path"
@@ -58,6 +59,27 @@ type MediaSourceInfo struct {
 	TranscodingContainer       string `json:",omitempty"`
 	DefaultAudioStreamIndex    *int   `json:",omitempty"`
 	DefaultSubtitleStreamIndex *int   `json:",omitempty"`
+}
+
+// fitBitrates keeps the response within Jellyfin's signed 32-bit bitrate
+// fields. A single larger value can prevent an app from decoding every
+// version. Change only the outgoing descriptions, after playback decisions
+// and user limits have used the original rates. Sizes and ticks are 64-bit.
+func fitBitrates(sources []MediaSourceInfo) {
+	for i := range sources {
+		if rate := sources[i].Bitrate; rate != nil && *rate > math.MaxInt32 {
+			sources[i].Bitrate = new(int64(math.MaxInt32))
+		}
+		fitTrackBitrates(sources[i].MediaStreams)
+	}
+}
+
+func fitTrackBitrates(streams []playback.MediaStream) {
+	for i := range streams {
+		if rate := streams[i].BitRate; rate != nil && *rate > math.MaxInt32 {
+			streams[i].BitRate = new(int64(math.MaxInt32))
+		}
+	}
 }
 
 // playable is a movie or an episode with its versions and the subtitle
@@ -139,19 +161,35 @@ func (h *Handler) knownPlayable(ctx context.Context, user accounts.User, item li
 	return p, complete, err
 }
 
-// cachedPlayable is what listings show of a title's versions: only what is
-// already known, stale lists included, as asking addons for every listed
-// title is too costly. Like playable, it offers them as the rules and the
-// user's group have them.
+// listedVersions keeps the same choices as item details while another
+// addon is still answering. KnownVersions never starts a request.
+func (h *Handler) listedVersions(ctx context.Context, user accounts.User, item library.Item) []library.Version {
+	versions, err := h.Library.KnownVersions(ctx, user, item.ID)
+	if err != nil {
+		return nil
+	}
+	return h.offered(ctx, user, item, versions)
+}
+
+// cachedPlayable is for callers that require every addon's list to be
+// known, such as preparing playback. Listings can show partial results.
 func (h *Handler) cachedPlayable(ctx context.Context, user accounts.User, item library.Item) playable {
-	p := playable{item: item, tracks: h.titleTracks(ctx, user, item)}
 	if item.Kind == library.KindRecording {
-		p.versions = h.recordingVersions(ctx, item)
-		return p
+		return playable{item: item, tracks: h.titleTracks(ctx, user, item), versions: h.recordingVersions(ctx, item)}
 	}
+	var offered []library.Version
 	if versions, ok := h.Library.CachedVersions(ctx, user, item.ID); ok {
-		h.offer(ctx, user, &p, versions)
+		offered = h.offered(ctx, user, item, versions)
 	}
+	return h.describeVersions(ctx, user, item, offered)
+}
+
+// describeVersions adds the names, subtitles and track preferences needed
+// to describe all the offered media sources.
+func (h *Handler) describeVersions(ctx context.Context, user accounts.User, item library.Item, offered []library.Version) playable {
+	p := playable{item: item, tracks: h.titleTracks(ctx, user, item), versions: offered}
+	p.names = h.versionNames(ctx, item, offered)
+	h.prefetchSyncs(ctx, offered)
 	p.subtitles, _ = h.keptSubtitles(user, item.ID)
 	return p
 }
@@ -476,6 +514,9 @@ func sourceID(opened accounts.ID, version library.Version, stands bool) accounts
 // first, which jellyfin-web's version menu, opening the version picked,
 // shows as the list reordering itself.
 func (h *Handler) mediaSources(r *http.Request, p playable, opened accounts.ID) []MediaSourceInfo {
+	if len(p.versions) > 1 {
+		r = r.WithContext(h.analysesOf(r.Context(), p.versions))
+	}
 	at := openedIndex(opened, p.versions)
 	n := h.detailsNamer(r, p.item)
 	sources := make([]MediaSourceInfo, len(p.versions))
@@ -573,7 +614,12 @@ func (h *Handler) baseSource(r *http.Request, p playable, version library.Versio
 	if runtime > 0 {
 		source.RunTimeTicks = new(int64(runtime / 100))
 		if source.Bitrate == nil && size > 0 {
-			source.Bitrate = new(int64(float64(size*8) / runtime.Seconds()))
+			rate := float64(size) * 8 / runtime.Seconds()
+			if rate >= math.MaxInt64 {
+				source.Bitrate = new(int64(math.MaxInt64))
+			} else {
+				source.Bitrate = new(int64(rate))
+			}
 		}
 	}
 	return source

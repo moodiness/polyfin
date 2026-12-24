@@ -277,7 +277,8 @@ func (h *Handler) describePlaying(r *http.Request, user accounts.User, info *Ses
 		RepeatMode:          playing.RepeatMode,
 		PlaybackOrder:       playing.PlaybackOrder,
 	}
-	if device, err := accounts.ParseID(info.Id); err == nil {
+	device, deviceErr := accounts.ParseID(info.Id)
+	if deviceErr == nil {
 		info.TranscodingInfo = h.transcodingInfo(r.Context(), device, playing)
 	}
 	item, err := h.played(r.Context(), user, playing.Item)
@@ -293,17 +294,25 @@ func (h *Handler) describePlaying(r *http.Request, user accounts.User, info *Ses
 		state.gains = h.gains(r.Context(), []library.Item{item})
 	}
 	dto := h.newItemDto(item, nil, true, state)
-	h.addMediaSources(r, user, &dto, item, playing.Item, false)
-	// The chapters are those of the version playing, which the app may
-	// have picked among the item's.
-	if source, err := accounts.ParseID(playing.MediaSourceID); err == nil && source != playing.Item {
-		h.setChapters(r.Context(), &dto, h.cachedPlayable(r.Context(), user, item).versions, source)
+	var versions []library.Version
+	if versioned(item.Kind) {
+		// The player may report the title's identifier while playing a
+		// different version. Keep its identifiers, but describe the tracks
+		// and chapters of the same version as the dashboard.
+		selected := playing.Item
+		if source, ok := h.playedVersion(device, playing); ok {
+			selected = source
+		}
+		dto.Id = playing.Item.String()
+		versions = h.addCachedStreams(r, user, &dto, item, selected)
+	} else {
+		versions = h.addMediaSources(r, user, &dto, item, playing.Item, false)
 	}
 	dto.MediaSources, dto.HasSubtitles, dto.People, dto.RemoteTrailers = nil, nil, nil, nil
 	dto.CanDelete, dto.CanDownload, dto.LockData, dto.LockedFields, dto.Tags = nil, nil, nil, nil, nil
 	dto.Etag, dto.SortName, dto.PlayAccess, dto.DisplayPreferencesId = "", "", "", ""
 	dto.UserData = UserItemData{}
-	dto.Trickplay = h.trickplayManifest(r.Context(), user, item, h.cachedPlayable(r.Context(), user, item).versions, playing.Item)
+	dto.Trickplay = h.trickplayManifest(r.Context(), user, item, versions, playing.Item)
 	info.NowPlayingItem = &dto
 }
 
@@ -790,7 +799,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// gets the version chosen alone, as from Jellyfin.
 	if request.MediaSourceId != "" {
 		request.trace.ready(session, chosen.decision)
-		writeJSON(w, http.StatusOK, playbackInfoResponse{MediaSources: []MediaSourceInfo{chosenSource}, PlaySessionId: session})
+		writePlaybackInfo(w, []MediaSourceInfo{chosenSource}, session)
 		return
 	}
 	// An app that asks for no version gets the versions, as from Jellyfin:
@@ -838,6 +847,11 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	request.trace.ready(session, chosen.decision)
+	writePlaybackInfo(w, sources, session)
+}
+
+func writePlaybackInfo(w http.ResponseWriter, sources []MediaSourceInfo, session string) {
+	fitBitrates(sources)
 	writeJSON(w, http.StatusOK, playbackInfoResponse{MediaSources: sources, PlaySessionId: session})
 }
 

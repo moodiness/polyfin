@@ -204,24 +204,25 @@ type BaseItemDto struct {
 // A channel's details describe its streams as a placeholder, as Jellyfin's
 // do: PlaybackInfo describes them once the channel plays. Its listings
 // give the same placeholder, never resolving the lineup.
-func (h *Handler) addMediaSources(r *http.Request, user accounts.User, dto *BaseItemDto, item library.Item, opened accounts.ID, detail bool) {
+// The returned video versions also supply the listing's other fields.
+func (h *Handler) addMediaSources(r *http.Request, user accounts.User, dto *BaseItemDto, item library.Item, opened accounts.ID, detail bool) []library.Version {
 	if item.Kind == library.KindChannel {
 		dto.MediaSources = &[]MediaSourceInfo{channelPlaceholder(item)}
 		dto.MediaStreams = &[]playback.MediaStream{}
 		if !detail {
-			return
+			return nil
 		}
 		if sources := h.lineupSources(r, user, item, opened); len(sources) > 0 {
 			dto.MediaSources = &sources
 		}
-		return
+		return nil
 	}
 	if audioItem(item.Kind) {
 		h.addAudioSources(r, user, dto, item, detail)
-		return
+		return nil
 	}
 	if !versioned(item.Kind) && item.Kind != library.KindRecording && item.Kind != library.KindReplay {
-		return
+		return nil
 	}
 	var sources []MediaSourceInfo
 	var p playable
@@ -250,13 +251,22 @@ func (h *Handler) addMediaSources(r *http.Request, user accounts.User, dto *Base
 		} else {
 			h.prepareListed(r, user, item, opened)
 		}
-	} else if p = h.cachedPlayable(r.Context(), user, item); len(p.versions) > 0 {
-		sources = h.mediaSources(r, p, opened)
 	} else {
-		sources = []MediaSourceInfo{h.placeholderSource(r, item)}
+		if versioned(item.Kind) {
+			versions := h.listedVersions(r.Context(), user, item)
+			p = h.describeVersions(r.Context(), user, item, versions)
+		} else {
+			p = h.cachedPlayable(r.Context(), user, item)
+		}
+		if len(p.versions) > 0 {
+			sources = h.mediaSources(r, p, opened)
+		} else {
+			sources = []MediaSourceInfo{h.placeholderSource(r, item)}
+		}
 	}
 	h.setChapters(r.Context(), dto, p.versions, opened)
 	dto.Id = opened.String()
+	fitBitrates(sources)
 	dto.MediaSources = &sources
 	// Recordings get no thumbnails (see queueImages): no Trickplay field.
 	if detail && item.Kind != library.KindRecording {
@@ -264,13 +274,43 @@ func (h *Handler) addMediaSources(r *http.Request, user accounts.User, dto *Base
 	}
 	if len(sources) == 0 {
 		dto.MediaStreams = &[]playback.MediaStream{}
-		return
+		return p.versions
 	}
 	// The item's streams are those of the version it was opened as.
-	opens := sources[openedIndex(opened, p.versions)]
-	dto.MediaStreams = &opens.MediaStreams
-	dto.Container = opens.Container
-	for _, stream := range opens.MediaStreams {
+	opens := &sources[openedIndex(opened, p.versions)]
+	dto.setStreams(opens.Container, opens.MediaStreams, detail)
+	return p.versions
+}
+
+// addCachedStreams describes only the version being shown or played.
+// A listing asking for tracks and a session both omit the version list,
+// so neither needs names, signed addresses or the other versions' tracks.
+func (h *Handler) addCachedStreams(r *http.Request, user accounts.User, dto *BaseItemDto, item library.Item, selected accounts.ID) []library.Version {
+	ctx := r.Context()
+	versions := h.listedVersions(ctx, user, item)
+	h.setChapters(ctx, dto, versions, selected)
+	if len(versions) == 0 {
+		source := h.placeholderSource(r, item)
+		dto.setStreams(source.Container, source.MediaStreams, false)
+		return nil
+	}
+	version := versions[openedIndex(selected, versions)]
+	files, _ := h.keptSubtitles(user, item.ID)
+	analysis, known, analyzed := h.knownAnalysis(ctx, version)
+	container := containerOfName(version.Filename)
+	if known {
+		container = playback.DisplayContainer(analysis, version.Filename)
+	}
+	streams := h.sourceStreams(ctx, playable{item: item, subtitles: files}, version, analysis, known, analyzed)
+	fitTrackBitrates(streams)
+	dto.setStreams(container, streams, false)
+	return versions
+}
+
+func (dto *BaseItemDto) setStreams(container string, streams []playback.MediaStream, detail bool) {
+	dto.MediaStreams = &streams
+	dto.Container = container
+	for _, stream := range streams {
 		switch stream.Type {
 		case "Subtitle":
 			// Jellyfin leaves the flag out for titles without subtitles.

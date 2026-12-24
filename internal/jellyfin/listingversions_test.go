@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -21,6 +22,60 @@ const versionedFields = "fields=PrimaryImageAspectRatio,DateCreated,Path,MediaSo
 var grants = regexp.MustCompile(`PolyfinGrant=[^\\"&]*`)
 
 func withoutGrants(answer string) string { return grants.ReplaceAllString(answer, "PolyfinGrant=") }
+
+// While a slow addon is still being asked, a list must not replace the
+// two versions already on the movie's page with a single placeholder.
+func TestListingKeepsVersionsWhileAnotherAddonIsPending(t *testing.T) {
+	t.Parallel()
+	first, slow := newHeldAddon(t, "First", false), newHeldAddon(t, "Slow", false)
+	h := coldOn(t, 30, time.Second, first.url, slow.url)
+	first.answer()
+	detail := h.sources(t)
+	if len(detail) != 2 || h.progress(t).Pending != 1 {
+		t.Fatal("expected two versions and a pending addon")
+	}
+	var page QueryResult
+	path := "/Items?Ids=" + h.movie + "&Fields=MediaSources,MediaStreams,Path"
+	if status := h.get(t, path, h.token, &page); status != http.StatusOK || len(page.Items) != 1 || page.Items[0].MediaSources == nil {
+		t.Fatalf("listing: %d", status)
+	}
+	got := *page.Items[0].MediaSources
+	if len(got) != 2 || got[0].ETag != detail[0].ETag || got[1].ETag != detail[1].ETag {
+		t.Fatalf("listed %d versions, placeholder %t", len(got), h.placeholder(got))
+	}
+	eventually(t, "the slow addon to receive the original request", func() bool { return slow.asked.Load() == 1 })
+	if first.asked.Load() != 1 || slow.asked.Load() != 1 {
+		t.Fatal("listing started another request")
+	}
+}
+
+// The cheaper track listing should differ only in the omitted field,
+// for a title with two versions and for one that has never been opened.
+func TestListingTracksWithoutTheSourceList(t *testing.T) {
+	t.Parallel()
+	p := playing(t)
+	p.sized(t, 0, 3840, 2160)
+	p.sized(t, 1, 1920, 1080)
+	list := func(extra string) []BaseItemDto {
+		t.Helper()
+		var page QueryResult
+		path := "/Items?Ids=" + p.movie + "," + p.remote + "&Fields=MediaStreams,Path,CanDownload,Chapters,Trickplay" + extra
+		if status := p.get(t, path, p.token, &page); status != http.StatusOK || len(page.Items) != 2 {
+			t.Fatalf("listing: status %d, %d items", status, len(page.Items))
+		}
+		return page.Items
+	}
+	full, tracks := list(",MediaSources"), list("")
+	for i := range full {
+		if full[i].MediaSources == nil || tracks[i].MediaSources != nil || tracks[i].MediaStreams == nil {
+			t.Fatalf("unexpected fields for %q", full[i].Name)
+		}
+		full[i].MediaSources = nil
+		if !reflect.DeepEqual(tracks[i], full[i]) {
+			t.Errorf("omitting MediaSources changed another field of %q", full[i].Name)
+		}
+	}
+}
 
 // nextUpOfEight is Next Up of eight series, of an Xtream source or an
 // addon, each with an episode played.

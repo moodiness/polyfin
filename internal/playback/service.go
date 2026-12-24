@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -755,7 +756,13 @@ type unanalyzedAheadKey struct{}
 // not look for again under it. A failure leaves each version to be read
 // on its own.
 func (s *Service) AnalyzedAhead(ctx context.Context, versions []accounts.ID) context.Context {
+	// A title can be described on its own or as part of a larger page.
+	// Reuse the page's misses as well as the analyses kept in memory.
+	missing, _ := ctx.Value(unanalyzedAheadKey{}).(map[accounts.ID]bool)
 	versions = slices.DeleteFunc(slices.Clone(versions), func(version accounts.ID) bool {
+		if missing[version] {
+			return true
+		}
 		_, kept := s.analyses.Get(version)
 		return kept
 	})
@@ -790,6 +797,7 @@ func (s *Service) AnalyzedAhead(ctx context.Context, versions []accounts.ID) con
 		}
 		return ctx
 	}
+	maps.Copy(unanalyzed, missing)
 	return context.WithValue(ctx, unanalyzedAheadKey{}, unanalyzed)
 }
 

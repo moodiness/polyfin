@@ -388,7 +388,7 @@ func (h *Handler) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, user
 		}
 	}
 	request.trace.save(session)
-	writeJSON(w, http.StatusOK, playbackInfoResponse{MediaSources: []MediaSourceInfo{source}, PlaySessionId: session})
+	writePlaybackInfo(w, []MediaSourceInfo{source}, session)
 }
 
 // audioTranscodingURL is a track's TranscodingUrl, with Jellyfin's
@@ -922,6 +922,7 @@ func (h *Handler) addAudioSources(r *http.Request, user accounts.User, dto *Base
 			dto.Chapters = &chapters
 		}
 	}
+	fitBitrates(sources)
 	dto.MediaSources, dto.MediaStreams = &sources, &streams
 	h.setAudioDownload(r.Context(), user, dto, versions)
 }
