@@ -272,37 +272,34 @@ func (c *smbShare) watchIn(ctx context.Context, share *smb2.Share, alive context
 			return nil
 		case notice = <-notices:
 		}
-		w := notice.watched
+		w, paths := notice.watched, notice.paths
 		switch {
-		case notice.err != nil && w.rel == "":
-			return notice.err
 		case notice.err != nil:
 			// A folder of the root that can no longer be watched, deleted
 			// (STATUS_DELETE_PENDING) or else, is let go, and the root
 			// listed again.
-			if brokenSession(notice.err) {
+			if w.rel == "" || brokenSession(notice.err) {
 				return notice.err
 			}
 			end(w)
-			how.changed([]string{w.rel})
-			if err := refresh(); err != nil {
-				return err
-			}
+			paths = []string{w.rel}
 		case notice.all:
-			how.changed(nil)
-		default:
-			paths := notice.paths
-			if w.rel != "" {
-				for i, p := range paths {
-					paths[i] = w.rel + "/" + p
-				}
+			paths = nil
+		case w.rel != "":
+			for i, p := range paths {
+				paths[i] = w.rel + "/" + p
 			}
-			how.changed(paths)
 		}
-		if how.split && w.rel == "" && notice.err == nil {
-			if err := refresh(); err != nil {
-				return err
-			}
+		// Watch a new folder before the change triggers a scan. Otherwise
+		// a file copied after the scan but before refresh can go unnoticed.
+		// Even a failed refresh must still report the original change.
+		var refreshErr error
+		if how.split && (w.rel == "" || notice.err != nil) {
+			refreshErr = refresh()
+		}
+		how.changed(paths)
+		if refreshErr != nil {
+			return refreshErr
 		}
 	}
 }

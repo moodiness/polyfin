@@ -8,6 +8,17 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 )
 
+// FreshVersions lists the viewer's current files without asking addons.
+// Neither a stale list nor an expired link confirms a previous choice.
+func (s *Service) FreshVersions(ctx context.Context, user accounts.User, id accounts.ID) []Version {
+	versions, _, err := s.versionsOf(ctx, user, id, freshOnly)
+	if err != nil {
+		return nil
+	}
+	now := s.now()
+	return slices.DeleteFunc(versions, func(v Version) bool { return !v.fresh(now) })
+}
+
 // WithRecords reads raw rows for one playback request or batch of posters.
 // Each caller decodes its own copy and checks access as usual. Unknown
 // IDs (including a version instead of its owner) use the regular lookup.

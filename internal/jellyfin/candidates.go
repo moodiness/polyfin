@@ -222,14 +222,24 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 	tries, stop := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer stop()
 	detached := r.WithContext(tries)
-	try := func(n int, analyze bool) tried {
+	try := func(req *http.Request, n int, analyze bool) tried {
+		ctx := req.Context()
 		i := c.order[n]
 		version := p.versions[i]
 		// The web client tells how the torrents analyzed for the play start
 		// (see startprogress.go).
-		start := playStartOf(r.Context())
+		start := playStartOf(ctx)
 		if analyze {
 			start.trying(version)
+		}
+		var analysis media.Analysis
+		var analysisTime time.Duration
+		if !analyze {
+			var known bool
+			if analysis, known = h.Playback.Analyzed(ctx, version.ID); !known {
+				outcomes.note(n, TryNotAnalyzed, nil)
+				return tried{n: n}
+			}
 		}
 		// A torrent that may not start, as many run as Torrents at once
 		// allows, is passed over as one that did not start in time. The
@@ -237,35 +247,26 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 		// start of this one would end (see leaveTorrents), make room for it
 		// first.
 		if err := h.Playback.TorrentAdmitted(version); err != nil {
-			ended := h.leaveTorrents(callerFrom(r.Context()).Device.ID, user.ID, h.titleOf(p.item.ID), version.Torrent.InfoHash)
+			ended := h.leaveTorrents(callerFrom(ctx).Device.ID, user.ID, h.titleOf(p.item.ID), version.Torrent.InfoHash)
 			wait := time.Duration(0)
 			if len(ended) > 0 {
 				// A torrent ended stops once its last read ends: the app's
 				// player, which stopped, may still read it for a moment.
 				wait = endedTorrentWait
 			}
-			if err := h.Playback.TorrentAdmittedWithin(detached.Context(), version, wait); err != nil {
+			if err := h.Playback.TorrentAdmittedWithin(ctx, version, wait); err != nil {
 				h.Logger.Info("A torrent version is passed over: as many torrents run as Torrents at once allows", "addon", version.AddonLog)
 				start.tried(version, err)
 				outcomes.note(n, TryTorrentCap, nil)
 				return tried{n: n, unreadable: true, unstarted: true}
 			}
 		}
-		var analysis media.Analysis
-		var analysisTime time.Duration
-		if !analyze {
-			var known bool
-			if analysis, known = h.Playback.Analyzed(detached.Context(), version.ID); !known {
-				outcomes.note(n, TryNotAnalyzed, nil)
-				return tried{n: n}
-			}
-		}
 		// A version that holds one of its source's connections takes it
 		// before its analysis, which joins it, and keeps it while it may be
 		// chosen.
-		release, err := h.Playback.Hold(playback.ForUser(detached.Context(), user.ID), version)
+		release, err := h.Playback.Hold(playback.ForUser(ctx, user.ID), version)
 		if err != nil {
-			if detached.Context().Err() != nil {
+			if ctx.Err() != nil {
 				return tried{n: n}
 			}
 			h.Logger.Info("A version is passed over: its provider's connections are all in use", "addon", version.AddonLog)
@@ -283,11 +284,11 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 		// were those of the version without them, as its page showed it,
 		// where it could pick no such file. They are not the version's
 		// tracks now, and the user's preferences choose instead.
-		files := len(h.Playback.TorrentSubtitles(detached.Context(), version))
+		files := len(h.Playback.TorrentSubtitles(ctx, version))
 		if analyze {
 			analyzing := time.Now()
-			if analysis, err = h.Playback.Analyze(detached.Context(), version); err != nil {
-				if detached.Context().Err() != nil {
+			if analysis, err = h.Playback.Analyze(ctx, version); err != nil {
+				if ctx.Err() != nil {
 					// The play is decided, or gave up: it waits no more.
 					return tried{n: n}
 				}
@@ -303,11 +304,11 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 			}
 			analysisTime = time.Since(analyzing)
 		}
-		listed := len(h.Playback.TorrentSubtitles(detached.Context(), version)) != files
+		listed := len(h.Playback.TorrentSubtitles(ctx, version)) != files
 		permits := h.convertible(allowed, user, version)
-		d, ok := h.decide(detached, p, i, version, sourceID(opened, version, i == at), analysis, request, permits, i == c.named && !listed)
+		d, ok := h.decide(req, p, i, version, sourceID(opened, version, i == at), analysis, request, permits, i == c.named && !listed)
 		if !ok {
-			if detached.Context().Err() != nil {
+			if ctx.Err() != nil {
 				return tried{n: n}
 			}
 			if d.unstarted {
@@ -361,7 +362,7 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 				}
 				results <- result
 			}()
-			result = try(n, true)
+			result = try(detached, n, true)
 		}()
 	}
 	if attempted > 0 {
@@ -476,13 +477,22 @@ func (h *Handler) choose(r *http.Request, user accounts.User, p playable, opened
 			return result
 		}
 	}
-	if result.decided != nil || result.late {
+	if result.decided != nil || result.late || r.Context().Err() != nil {
 		return result
 	}
 	// None of those analyzed now plays: the others are tried only when
-	// they were analyzed before.
-	for n := attempted; n < len(c.order); n++ {
-		t := try(n, false)
+	// they were analyzed before. These checks are synchronous, so the
+	// request itself can stop them. Only read the remaining candidates.
+	fallback := r
+	if rest := c.order[attempted:]; len(rest) > 1 {
+		ids := make([]accounts.ID, len(rest))
+		for j, i := range rest {
+			ids[j] = p.versions[i].ID
+		}
+		fallback = r.WithContext(h.Playback.AnalyzedAhead(r.Context(), ids))
+	}
+	for n := attempted; n < len(c.order) && r.Context().Err() == nil; n++ {
+		t := try(fallback, n, false)
 		if t.limited {
 			result.limited, result.unreadable[c.order[n]] = true, true
 		}
@@ -532,6 +542,31 @@ func pick(states []*tried, sides []int, prefer, patient bool) (int, bool) {
 	return best, true
 }
 
+// A file the viewer picked can start while other addons are answering.
+// If a filter would hide the file except when it hides every version,
+// wait as usual: another reply could change whether the file is offered.
+func (h *Handler) readyPick(ctx context.Context, user accounts.User, item, pick accounts.ID) []library.Version {
+	if pick == (accounts.ID{}) || pick == item || !h.Library.Asking(user, item) {
+		return nil
+	}
+	versions := h.Library.FreshVersions(ctx, user, item)
+	for _, v := range versions {
+		if v.ID != pick {
+			continue
+		}
+		rules := h.userRules(user)
+		if !elsewhere(v) && !rules.hides() && !rules.filters.hides() && user.QualityGroup == 0 {
+			return versions
+		}
+		facts := h.versionFacts(ctx, v)
+		if rules.hidden(v, facts) || rules.filters.hidden(v, facts) || !user.FitsGroup(facts.height) {
+			return nil
+		}
+		return versions
+	}
+	return nil
+}
+
 // playableToPlay gathers a title's versions and subtitles for a play. It
 // lists the versions as VersionsToPlay does: stale lists as they are, so
 // complete is false when one was, for the caller to wait for the addons'
@@ -558,7 +593,12 @@ func (h *Handler) playableToPlay(ctx context.Context, user accounts.User, item l
 		return p, false, err
 	}
 	title := h.listSubtitles(lists, library.SubtitleHints{})
-	versions, complete, err := lists.Versions()
+	pick, _ := parseGUID(mediaSource)
+	versions := h.readyPick(ctx, user, item.ID, pick)
+	complete := false
+	if versions == nil {
+		versions, complete, err = lists.Versions()
+	}
 	if ctx.Err() != nil {
 		return p, false, ctx.Err()
 	}

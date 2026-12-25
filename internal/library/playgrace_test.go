@@ -125,3 +125,37 @@ func TestAPlayWaitsForASlowAddonWhenTheOthersHaveNothingToPlay(t *testing.T) {
 		t.Errorf("kept: %d versions (%t)", len(versions), ok)
 	}
 }
+
+// An episode can already have a playable stream in the series description.
+// The play can use it while another addon is still answering.
+func TestAnEpisodesOwnStreamStartsThePlayGrace(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.SetPlayGrace(50 * time.Millisecond)
+	e.service.client.SetTimeouts(2*time.Second, 2*time.Second)
+	show := stremio.Meta{ID: "tt100", Type: "series", Name: "Show", Videos: []stremio.Video{{
+		ID: "tt100:1:1", Season: 1, Episode: 1,
+		Streams: []stremio.Stream{{Name: "Episode", URL: "https://cdn.example/episode.mkv"}},
+	}}}
+	e.install(addons.Shared(), catalogOf("series", "tt", show))
+	slow := streamsOnly("slow", "tt", "Slow")
+	let := make(chan struct{})
+	slow.reply = func(w http.ResponseWriter, r *http.Request, resource string) {
+		select {
+		case <-let:
+			answerNumbered(w, resource, []int{1})
+		case <-r.Context().Done():
+		}
+	}
+	e.install(addons.Shared(), slow)
+	id := e.episodeItem(1, 1).ID
+	versions, complete, err := e.service.VersionsToPlay(t.Context(), e.member, id)
+	close(let)
+	if err != nil || complete || len(versions) != 1 || versions[0].Name != "Episode" {
+		t.Fatalf("got %d versions, complete %v, error %v, want the episode alone with the addon pending", len(versions), complete, err)
+	}
+	all, err := e.service.Versions(t.Context(), e.member, id)
+	if err != nil || len(all) != 2 || all[0].ID != versions[0].ID || len(slow.streamRequests()) != 1 {
+		t.Fatalf("got %d versions after the reply, requests %v, error %v", len(all), slow.streamRequests(), err)
+	}
+}

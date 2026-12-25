@@ -88,6 +88,9 @@ func TestAnExpiredListIsListedWhileTheAddonIsAskedAgain(t *testing.T) {
 	if got := e.listed(); !slices.Equal(got, []string{"Source 1", "Source 2", "Source 3"}) {
 		t.Errorf("listed while asked again: %q", got)
 	}
+	if got := e.service.FreshVersions(t.Context(), e.member, e.movie); len(got) != 0 {
+		t.Errorf("the expired list confirmed %d choices", len(got))
+	}
 	// It answers with part of the streams: the others stay listed after
 	// them while it is followed up.
 	e.numbers <- []int{3}

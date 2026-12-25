@@ -421,6 +421,8 @@ type listing int
 const (
 	// knownOnly asks them nothing, and lists a stale list as it is.
 	knownOnly listing = iota
+	// freshOnly also asks nothing, but leaves stale replies out.
+	freshOnly
 	// askLater asks them in the background, for later requests (see
 	// VersionsNow), and lists a stale list meanwhile.
 	askLater
@@ -433,6 +435,8 @@ const (
 	// their answers.
 	waitAll
 )
+
+func (mode listing) cachedOnly() bool { return mode == knownOnly || mode == freshOnly }
 
 // versionsOf lists an item's versions, and reports whether every addon's
 // streams are in: known, and not asked again. A movie waiting for its
@@ -496,7 +500,7 @@ func (s *Service) resolvedVersions(ctx context.Context, user accounts.User, t ta
 		// not asked for them again, as Stremio apps do not ask it.
 		serving = slices.DeleteFunc(serving, func(source streamSource) bool { return source.addon.ID == t.embeddedBy.addon.ID })
 	}
-	if mode != knownOnly && !markOf(ctx).background {
+	if !mode.cachedOnly() && !markOf(ctx).background {
 		// A user opens or plays the title.
 		s.userListing(serving)
 	}
@@ -522,12 +526,11 @@ func (s *Service) resolvedVersions(ctx context.Context, user accounts.User, t ta
 
 // listVersions lists the versions serving list for t, as far as mode goes,
 // and returns the addons whose streams are not known, or are asked again:
-// for knownOnly, those whose lists are not remembered; for askLater, those
-// and those whose lists are stale, but those that failed lately (see
-// failedFor); for staleNow, those whose lists are stale, and those a play
-// went on without (see VersionsToPlay); for waitAll, none. Torrents' files
-// are listed only with torrents set, for a user who may play them (see
-// accounts.Settings.TorrentsAllowed).
+// knownOnly counts missing lists. freshOnly counts stale ones too.
+// askLater omits recent failures from those two groups (see failedFor).
+// staleNow counts stale lists and addons a play went on without (see
+// VersionsToPlay). waitAll leaves none pending. Torrents' files are listed
+// only for a user who may play them (see accounts.Settings.TorrentsAllowed).
 func (s *Service) listVersions(ctx context.Context, t target, serving []streamSource, mode listing, torrents bool) ([]Version, []streamSource) {
 	lists, unknown := s.gatherStreams(ctx, t, serving, mode, torrents)
 	return s.buildVersions(t, serving, lists, torrents, s.versionChoices(ctx), nil), unknown
@@ -552,7 +555,7 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 	// opens or plays it: an IPTV source then asks in the background the
 	// details its copies of the title need (see iptv.Opening).
 	ownCtx := ctx
-	if mode != knownOnly && !markOf(ctx).background {
+	if !mode.cachedOnly() && !markOf(ctx).background {
 		ownCtx = iptv.Opening(ctx)
 	}
 	for i, entry := range serving {
@@ -566,7 +569,7 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 				streams, err := s.fetchStreams(ownCtx, entry.installed, entry.contentType, entry.id)
 				// A failed folder or IPTV lookup is not evidence that
 				// a title is missing. Do not schedule an addon retry.
-				if err != nil && mode == knownOnly {
+				if err != nil && mode.cachedOnly() {
 					unknown = append(unknown, entry)
 				}
 				lists[i] = streams
@@ -581,6 +584,8 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 		switch {
 		case fresh || ok && mode == knownOnly:
 			lists[i] = l.items
+		case mode == freshOnly:
+			unknown = append(unknown, entry)
 		case mode == askLater && s.failed(entry.key()):
 			// An addon that failed lately is not asked again in the
 			// background: its stale list is listed meanwhile, if any.
@@ -612,8 +617,10 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 			return stream.Playable() || torrents && stream.Torrent()
 		})
 	}
+	// A series or folder can supply the video's first version in its
+	// description, without a separate stream answer (see embed).
 	var grace *time.Timer
-	if slices.ContainsFunc(lists, playable) {
+	if len(asked) > 0 && (playable(t.embedded) || slices.ContainsFunc(lists, playable)) {
 		grace = time.NewTimer(s.playGrace)
 	}
 	var late <-chan time.Time

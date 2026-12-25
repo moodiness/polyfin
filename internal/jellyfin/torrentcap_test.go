@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -202,6 +203,35 @@ func TestATorrentAtTheCapPlaysOnceAPlaceFrees(t *testing.T) {
 	}
 	if !p.running(t, "Signal Fire") {
 		t.Fatal("the torrent does not run once a place freed")
+	}
+}
+
+// Once the analysis limit is reached, a fallback without a saved analysis
+// cannot play. Checking it must leave the previous torrent available.
+func TestAnUnanalyzedFallbackKeepsThePreviousTorrent(t *testing.T) {
+	t.Parallel()
+	p := newCapTitles(t, 0)
+	p.cap(t, 1)
+	token := p.signIn("member", "web")
+	p.play(t, "web", token, "Iron Coast")
+	p.report(t, "web", token, "/Sessions/Playing/Stopped", "Iron Coast", nil)
+	if !p.running(t, "Iron Coast") {
+		t.Fatal("the previous torrent did not linger")
+	}
+
+	device, user, err := p.store.DeviceByToken(t.Context(), token, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(t.Context(), callerKey{}, caller{User: user, Device: device, Token: token})
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", nil)
+	v := p.versions["Signal Fire"]
+	v.ID = accounts.ID{0x51} // A new version with no saved analysis.
+	title := playable{item: library.Item{ID: v.Item}, versions: []library.Version{v}}
+	choice := p.handler.choose(r, user, title, v.Item, playbackInfoRequest{}, candidates{order: []int{0}, named: -1}, false)
+	defer choice.release()
+	if choice.decided != nil || !p.running(t, "Iron Coast") || p.running(t, "Signal Fire") {
+		t.Fatal("an unanalyzed fallback displaced the previous torrent")
 	}
 }
 
