@@ -57,7 +57,7 @@ func (s *Service) Channels(ctx context.Context, user accounts.User) ([]Item, err
 // numbered after all of them. It describes every channel: a request that
 // needs a few of them lists the lineup (see lineup.go).
 func (s *Service) channels(ctx context.Context, v view) ([]Item, []record) {
-	return s.lineup(ctx, v).all(ctx)
+	return s.lineup(ctx, v, false).all(ctx)
 }
 
 // channelItem describes a channel from its catalog entry. TV addons give a
@@ -310,7 +310,7 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 	// thousands. A listing of each programme once tells twins apart by
 	// their items, and one by channel reads the first channels' alone:
 	// both describe the channels first.
-	return s.guide(ctx, read, v, user, s.lineup(read, v), q)
+	return s.guide(ctx, read, v, user, s.lineup(read, v, false), q)
 }
 
 // guide lists the programmes of q among the channels of l, the lineup of

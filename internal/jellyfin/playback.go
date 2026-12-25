@@ -24,6 +24,7 @@ import (
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/plays"
 	"github.com/moodiness/polyfin/internal/relayed"
+	"github.com/moodiness/polyfin/internal/stremio"
 )
 
 func (h *Handler) playbackRoutes(rt *router) {
@@ -2287,10 +2288,7 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 			text, err = h.subtitleFile(r.Context(), current)
 		}
 		if err != nil {
-			if r.Context().Err() == nil {
-				h.Logger.Warn("A subtitle could not be read", "addon", file.Addon, "error", err)
-			}
-			processingError(w, http.StatusInternalServerError)
+			h.subtitleReadError(w, r, file, err)
 			return
 		}
 		// An addon's subtitle is synced to the version it is served for.
@@ -2425,6 +2423,17 @@ func (h *Handler) pgsFile(w http.ResponseWriter, r *http.Request, file library.E
 // maxSubtitleBytes bounds subtitle downloads.
 const maxSubtitleBytes = 8 << 20
 
+// Bound a subtitle file's wait as for a catalog page.
+const subtitleWaitMost = 15 * time.Minute
+
+func (h *Handler) subtitleReadError(w http.ResponseWriter, r *http.Request, file library.ExternalSubtitle, err error) {
+	// A local refusal during a wait is not another failure upstream.
+	if r.Context().Err() == nil && !errors.Is(err, stremio.ErrAskedToWait) {
+		h.Logger.Warn("A subtitle could not be read", "addon", file.Addon, "error", err)
+	}
+	processingError(w, http.StatusInternalServerError)
+}
+
 // readSubtitleFile reads a subtitle file, downloading an addon's. A file
 // inside a torrent is fetched from its swarm once, then kept (see
 // playback.Service.TorrentSubtitle); one a user added, or one made by
@@ -2451,6 +2460,13 @@ func (h *Handler) readSubtitleFile(ctx context.Context, file library.ExternalSub
 		}
 		return text, nil
 	}
+	// The file identifier includes the addon and URL. A renewed link or
+	// another track on the same host can be tried without waiting.
+	if until, ok := h.subtitleWaits.Get(file.ID); ok {
+		if left := until.Sub(h.now()); left > 0 {
+			return subtitleText{}, stremio.AskedToWait(left)
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	response, err := h.Stremio.Open(ctx, http.MethodGet, file.URL, nil, file.Confined)
@@ -2459,6 +2475,14 @@ func (h *Handler) readSubtitleFile(ctx context.Context, file library.ExternalSub
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
+		now := h.now()
+		wait, said := stremio.ResponseRetryAfter(response, now)
+		if !said && response.StatusCode == http.StatusTooManyRequests {
+			wait = 5 * time.Second
+		}
+		if wait > 0 {
+			h.subtitleWaits.Put(file.ID, now.Add(min(wait, subtitleWaitMost)))
+		}
 		return subtitleText{}, errors.New("subtitle unavailable: HTTP " + strconv.Itoa(response.StatusCode))
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxSubtitleBytes))

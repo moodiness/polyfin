@@ -255,11 +255,6 @@ func TestCatalogPageFollowsDisplayedOrderAndKeepsCopies(t *testing.T) {
 
 func sampleCatalog(t *testing.T, count int) (testServer, *waitingAddon, accounts.User, CatalogQuery) {
 	t.Helper()
-	s := newTestServer(t, 10)
-	a := newWaitingAddon(t)
-	if _, err := s.addons.Install(t.Context(), addons.Shared(), a.url, false); err != nil {
-		t.Fatal(err)
-	}
 	var shows []stremio.Meta
 	details := map[string]stremio.Meta{}
 	for i := range count {
@@ -271,6 +266,16 @@ func sampleCatalog(t *testing.T, count int) (testServer, *waitingAddon, accounts
 				Season: 1, Episode: stremio.Number(n), Released: "2010-01-01T00:00:00.000Z"})
 		}
 		details[id] = show
+	}
+	return seriesCatalog(t, shows, details)
+}
+
+func seriesCatalog(t *testing.T, shows []stremio.Meta, details map[string]stremio.Meta) (testServer, *waitingAddon, accounts.User, CatalogQuery) {
+	t.Helper()
+	s := newTestServer(t, 10)
+	a := newWaitingAddon(t)
+	if _, err := s.addons.Install(t.Context(), addons.Shared(), a.url, false); err != nil {
+		t.Fatal(err)
 	}
 	s.withLibrary(t, addons.Shared(), libraryAddon(t, "Shows", "series", shows, details), "series")
 	user := s.user("member", nil)
@@ -307,6 +312,99 @@ func TestCatalogSharesStreamRequestsAcrossSeries(t *testing.T) {
 	// when a worker starts the second episode of an earlier series.
 	if total != 8 || first < catalogPageSize-(CatalogCheckLimit-1) {
 		t.Fatalf("checked %d distinct series in %d stream requests", first, total)
+	}
+}
+
+// Two descriptions can claim the same video. If another listing moves
+// it during the preview, its streams no longer answer for this series.
+func TestCatalogDoesNotCreditAnEpisodeThatMovedToAnotherSeries(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const video = "tt8000:1:1"
+	shows := []stremio.Meta{{ID: "tt8000", Type: "series", Name: "One"}, {ID: "tt8001", Type: "series", Name: "Two"}}
+	details := map[string]stremio.Meta{}
+	for _, show := range shows {
+		show.Videos = []stremio.Video{{ID: video, Season: 1, Episode: 1, Released: "2010-01-01T00:00:00Z"}}
+		details[show.ID] = show
+	}
+	s, a, user, libraryPage := seriesCatalog(t, shows, details)
+	a.setStreams(video, stremio.Stream{Name: "1080p", URL: "http://127.0.0.1:9/file"})
+	page, err := s.library.AvailabilityTitles(ctx, user, "", libraryPage.Library, 0, 2)
+	if err != nil || len(page.Items) != 2 {
+		t.Fatalf("series: %+v, %v", page, err)
+	}
+	q := CatalogQuery{Series: page.Items[0].ID, Progress: func(CatalogPage) error {
+		_, err := s.library.CatalogEpisodes(ctx, user, page.Items[1].ID, func([]library.EpisodeOutline) []int { return []int{0} })
+		return err
+	}}
+	got, err := s.handler.CatalogAvailability(ctx, user, q)
+	if err != nil || len(got.Items) != 1 || got.Items[0].State != accounts.RequestUnknown || a.requests(video) != 0 {
+		t.Fatalf("moved episode: %+v, %v, stream requests %d", got, err, a.requests(video))
+	}
+	id, err := accounts.ParseID(got.Items[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if versions, ok, err := s.library.WatchlistVersions(ctx, user, id, q.Series); err != nil || ok || len(versions) != 0 || a.requests(video) != 0 {
+		t.Fatalf("watchlist credited the old series: %d versions, complete %v, %v", len(versions), ok, err)
+	}
+	if versions, ok, err := s.library.WatchlistVersions(ctx, user, id, page.Items[1].ID); err != nil || !ok || len(versions) != 1 {
+		t.Fatalf("new series lost its episode: %d versions, complete %v, %v", len(versions), ok, err)
+	}
+}
+
+// All three workers would be busy waiting for the earlier episodes if
+// the fourth had to wait in page order. Give only the first batch turns.
+func TestCatalogChecksAFreshEpisodeBeforeWaitingForTheOthers(t *testing.T) {
+	t.Parallel()
+	s, a, user, q := sampleCatalog(t, 1)
+	ctx := t.Context()
+	page, err := s.library.AvailabilityTitles(ctx, user, "", q.Library, 0, 1)
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("series: %+v, %v", page, err)
+	}
+	series := page.Items[0].ID
+	episodes, err := s.library.CatalogEpisodes(ctx, user, series, func([]library.EpisodeOutline) []int { return []int{3} })
+	if err != nil || len(episodes) != 1 {
+		t.Fatalf("episode: %+v, %v", episodes, err)
+	}
+	const last = "tt8000:1:4"
+	a.setStreams(last, stremio.Stream{Name: "1080p", URL: "http://127.0.0.1:9/file"})
+	if versions, ok, err := s.library.CatalogVersions(ctx, user, episodes[0].ID, series); err != nil || !ok || len(versions) != 1 {
+		t.Fatalf("priming the last episode: %d versions, complete %v, %v", len(versions), ok, err)
+	}
+	var turns atomic.Int32
+	ready := make(chan struct{})
+	q = CatalogQuery{Series: series}
+	q.TakeCheck = func(ctx context.Context) (func(), error) {
+		n := turns.Add(1)
+		if n > CatalogCheckLimit {
+			return nil, context.DeadlineExceeded
+		}
+		if n == CatalogCheckLimit {
+			close(ready)
+		}
+		select {
+		case <-ready:
+			return func() {}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	q.Progress = func(p CatalogPage) error {
+		for i, item := range p.Items {
+			if item.Episode != i+1 {
+				t.Errorf("progress changed the episode order: %+v", p.Items)
+			}
+		}
+		return nil
+	}
+	got, err := s.handler.CatalogAvailability(ctx, user, q)
+	if err != nil || len(got.Items) != 4 || got.Items[3].State != accounts.RequestAvailable || got.Items[2].State != accounts.RequestUnknown {
+		t.Fatalf("first batch: %+v, %v", got, err)
+	}
+	if turns.Load() != 4 || a.requests(last) != 1 || a.requests("tt8000:1:3") != 0 {
+		t.Fatalf("turns %d, requests to last episode %d", turns.Load(), a.requests(last))
 	}
 }
 
@@ -362,7 +460,7 @@ func TestCatalogReadsThePageAfterItsPreview(t *testing.T) {
 	opt.Library = library.New(db, s.addons, opt.Stremio, opt.Logger, s.store.Settings)
 	opt.Library.SetFollowUps()
 	handler := New(opt)
-	for range 2 {
+	for visit := range 2 {
 		previews := 0
 		q.Progress = func(page CatalogPage) error {
 			if previews == 0 {
@@ -385,8 +483,8 @@ func TestCatalogReadsThePageAfterItsPreview(t *testing.T) {
 				t.Fatalf("series %d: %s", i, item.State)
 			}
 		}
-		if reads := counter.matching("SELECT key, data FROM items WHERE id ="); reads > catalogPageSize {
-			t.Errorf("%d individual reads for %d series", reads, catalogPageSize)
+		if reads := counter.matching("SELECT key, data FROM items WHERE id ="); reads > catalogPageSize || visit > 0 && reads > 0 {
+			t.Errorf("%d individual reads for %d series on visit %d", reads, catalogPageSize, visit+1)
 		}
 		if reads := counter.matching("SELECT meta, fetched_at FROM metas WHERE"); reads > 0 {
 			t.Errorf("%d individual metadata reads", reads)

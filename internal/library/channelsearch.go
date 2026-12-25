@@ -32,12 +32,74 @@ func (l *lineup) number(e lineupEntry) string {
 	return strconv.Itoa(e.number)
 }
 
+// Some addons list every channel without a genre and expose membership
+// only through the catalog's optional genre filter. Keep the whole list
+// authoritative for numbering, visibility and order. A section can label
+// an existing channel of this source, never add one or change its group.
+func (l *lineup) readSectionGenres(ctx context.Context, complete []bool) {
+	sections := make(map[int][]string)
+catalogs:
+	for i, src := range l.v.channels {
+		if !complete[i] || len(l.lists[i]) == 0 {
+			continue
+		}
+		options := liveSections(src)
+		if len(options) == 0 || genreRequired(src.catalog) {
+			continue
+		}
+		for j := range l.lists[i] {
+			for _, g := range l.lists[i][j].Genres {
+				if strings.TrimSpace(g) != "" {
+					continue catalogs
+				}
+			}
+		}
+		sections[i] = options
+	}
+	if len(sections) == 0 {
+		return
+	}
+	visible := make(map[int]map[string]accounts.ID)
+	for _, e := range l.entries {
+		if sections[e.src] == nil {
+			continue
+		}
+		if visible[e.src] == nil {
+			visible[e.src] = make(map[string]accounts.ID)
+		}
+		visible[e.src][e.stremioID] = e.id
+	}
+	l.sections = make(map[accounts.ID][]string)
+	for i, src := range l.v.channels {
+		if len(visible[i]) == 0 || ctx.Err() != nil {
+			continue
+		}
+		lists, errs := l.s.sectionPages(ctx, l.v, src, sections[i], l.v.limit(src))
+		for j, list := range lists {
+			if errs[j] != nil {
+				continue
+			}
+			for k := range list {
+				if id, ok := visible[i][list[k].ID]; ok {
+					name := strings.TrimSpace(sections[i][j])
+					if !slices.Contains(l.sections[id], name) {
+						l.sections[id] = append(l.sections[id], name)
+					}
+				}
+			}
+		}
+	}
+}
+
 func (l *lineup) genres(e lineupEntry, set *overrideSet) []string {
 	if genres := set.fields[e.id].Genres; genres != nil {
 		return genres
 	}
 	if e.src < 0 {
 		return nil
+	}
+	if genres := l.sections[e.id]; genres != nil {
+		return genres
 	}
 	return l.lists[e.src][e.at].Genres
 }
@@ -132,7 +194,7 @@ func (c ChannelLineup) MatchingIDs(q ChannelQuery) []accounts.ID {
 
 // SearchChannels describes and records only the matches a search needs.
 func (s *Service) SearchChannels(ctx context.Context, user accounts.User, q ChannelQuery, limit int) ([]Item, error) {
-	c, err := s.ChannelLineup(ctx, user)
+	c, err := s.ChannelLineup(ctx, user, q.Genre != nil)
 	if err != nil {
 		return nil, err
 	}

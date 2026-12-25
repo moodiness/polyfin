@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/stremio"
 )
 
 func TestExactChannelNumberOnTheFirstPageOfMixedSearch(t *testing.T) {
@@ -69,6 +71,47 @@ func TestSearchChannelsByDisplayedNumber(t *testing.T) {
 		if page.TotalRecordCount != 1 || len(page.Items) != 1 || page.Items[0].Number != "50" || !page.Items[0].UserData.IsFavorite {
 			t.Errorf("%s favorite matches: %d %v", route, page.TotalRecordCount, programNames(page))
 		}
+	}
+}
+
+func TestChannelFiltersFromOptionalSections(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, 10)
+	s.user("member", nil)
+	token := s.signIn("member", "tv")
+	manifest := stremio.Manifest{ID: "tv", Name: "TV", Version: "1", Types: []string{"tv"},
+		Resources: []stremio.Resource{{Name: "catalog"}, {Name: "stream"}},
+		Catalogs: []stremio.Catalog{{Type: "tv", ID: "channels", Name: "Channels",
+			Extra: []stremio.Extra{{Name: "genre", Options: []string{"News", "Sport"}}}}}}
+	installServed(t, s, manifest, func(w http.ResponseWriter, r *http.Request) {
+		channels := []stremio.Meta{{ID: "tv:one", Type: "tv", Name: "One"}, {ID: "tv:two", Type: "tv", Name: "Two"}}
+		switch r.URL.Path {
+		case "/catalog/tv/channels.json":
+		case "/catalog/tv/channels/genre=News.json":
+			channels = channels[:1]
+		case "/catalog/tv/channels/genre=Sport.json":
+			channels = channels[1:]
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"metas": channels})
+	})
+	var menu struct{ Genres []NameGuidPair }
+	s.get(t, "/Items/Filters2?IncludeItemTypes=LiveTvChannel", token, &menu)
+	if len(menu.Genres) != 2 || menu.Genres[0].Name != "News" || menu.Genres[1].Name != "Sport" {
+		t.Fatalf("filters: %v", menu.Genres)
+	}
+	filter := "GenreIds=" + menu.Genres[1].Id
+	var page QueryResult
+	s.get(t, "/LiveTv/Channels?Fields=Genres&"+filter, token, &page)
+	if len(page.Items) != 1 || page.Items[0].Name != "Two" || page.Items[0].Genres == nil || !slices.Equal(*page.Items[0].Genres, []string{"Sport"}) {
+		t.Fatalf("filtered channels: %v", page.Items)
+	}
+	var ids []string
+	s.get(t, "/Polyfin/LiveTv/ChannelIds?"+filter, token, &ids)
+	if !slices.Equal(ids, []string{page.Items[0].Id}) {
+		t.Fatalf("web player matches: %v", ids)
 	}
 }
 

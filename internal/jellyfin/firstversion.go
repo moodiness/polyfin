@@ -145,6 +145,23 @@ func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, ite
 	})
 }
 
+// moonfinWindow gives a refresh the rest of the first second when a
+// source is still answering and this viewer saw more choices last time.
+// Only the count is a hint. Never restore links from an older response.
+func (h *Handler) moonfinWindow(user, item accounts.ID, offered int, second time.Duration) time.Duration {
+	menus, _ := h.menus.Get(versionPageKey{user, item})
+	for _, menu := range menus {
+		if menu.App != "Moonfin" || menu.Pending {
+			continue
+		}
+		if menu.Versions > offered {
+			return second
+		}
+		break
+	}
+	return second / 5
+}
+
 // awaitFirstVersion joins the requests already in progress for a movie
 // or episode. The web player adds versions as they arrive. Give Moonfin
 // and Jellyfin for Android TV up to one second for a pair in the initial
@@ -167,10 +184,13 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 	} else if seconds == 0 {
 		return versions, complete
 	}
-	ready := func() bool {
-		return len(versions) >= want && len(h.offered(ctx, user, item, slices.Clone(versions))) >= want
+	choices := func() int {
+		if len(versions) < want {
+			return 0
+		}
+		return len(h.offered(ctx, user, item, slices.Clone(versions)))
 	}
-	if !moonfin && ready() {
+	if !moonfin && choices() >= want {
 		return versions, complete
 	}
 	second, ok := h.firstVersions.enter(item.ID)
@@ -199,13 +219,21 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 		if !asking {
 			return versions, true
 		}
-		if batch == nil && ready() {
+		offered := 0
+		if batch == nil {
+			offered = choices()
+		}
+		if offered >= want {
 			if !moonfin || want == 1 {
 				return versions, false
 			}
 			// Moonfin keeps the first list until the viewer leaves the page.
 			// Collect nearby replies once, within the same one-second limit.
-			left, asking := h.Library.CollectFor(user, item.ID, second/5)
+			window := second / 5
+			if c.User.ID == user.ID {
+				window = h.moonfinWindow(user.ID, item.ID, offered, second)
+			}
+			left, asking := h.Library.CollectFor(user, item.ID, window)
 			if !asking {
 				// The last answer arrived while we counted the choices.
 				// Read it before reporting the list as complete.

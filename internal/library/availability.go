@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -11,6 +12,33 @@ import (
 // CatalogCheckLimit caps checks across a viewer's pages and stream
 // requests to a host serving only interactive catalog checks.
 const CatalogCheckLimit = 3
+
+// CatalogCheckReady is a scheduling hint for a page with more titles than
+// workers. Only consider fresh lists already in memory for the viewer's
+// addons and the title's own ID. Resolving other IDs, restoring saved
+// lists and deciding whether anything actually matches all need a turn.
+func (s *Service) CatalogCheckReady(ctx context.Context, user accounts.User, item Item) bool {
+	if item.Kind != KindMovie && item.Kind != KindEpisode {
+		return false
+	}
+	v, err := s.view(ctx, user)
+	if err != nil {
+		return false
+	}
+	ready := false
+	for _, entry := range v.addons {
+		if !entry.addon.Stremio() || !serves(entry, "stream", item.StremioType, item.StremioID) {
+			continue
+		}
+		key := streamKey{entry.addon.ID, item.StremioType, item.StremioID}
+		l, fresh, _ := listOf(s, s.streamLists, key)
+		if !fresh {
+			return false
+		}
+		ready = ready || len(l.items) > 0
+	}
+	return ready
+}
 
 func (l library) showsCatalogTitles() bool {
 	return !l.hideInMenus && (l.item.CollectionType == "movies" || l.item.CollectionType == "tvshows" || l.item.CollectionType == "")
@@ -64,6 +92,26 @@ func (s *Service) AvailabilityTitles(ctx context.Context, user accounts.User, te
 // catalog check as opening the series in Next Up. Only describe and
 // store the selected episodes, even for a series with thousands of them.
 func (s *Service) CatalogEpisodes(ctx context.Context, user accounts.User, series accounts.ID, pick func([]EpisodeOutline) []int) ([]Item, error) {
+	return s.catalogEpisodes(ctx, user, series, pick, nil)
+}
+
+// CatalogSample is for a series preview. The first selected episode is
+// checked on this turn. Keep its verified row alongside the page's rows
+// for that check only. Other workers continue to use the original page.
+func (s *Service) CatalogSample(ctx context.Context, user accounts.User, series accounts.ID, pick func([]EpisodeOutline) []int) ([]Item, context.Context, error) {
+	var first savedRow
+	items, err := s.catalogEpisodes(ctx, user, series, pick, &first)
+	if err != nil || first.data == nil {
+		return items, ctx, err
+	}
+	page, _ := ctx.Value(preloadedKey{}).(map[accounts.ID]preloadedRow)
+	rows := make(map[accounts.ID]preloadedRow, len(page)+1)
+	maps.Copy(rows, page)
+	rows[first.id] = first.preloadedRow
+	return items, context.WithValue(ctx, preloadedKey{}, rows), nil
+}
+
+func (s *Service) catalogEpisodes(ctx context.Context, user accounts.User, series accounts.ID, pick func([]EpisodeOutline) []int, first *savedRow) ([]Item, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
 		return nil, err
@@ -83,5 +131,8 @@ func (s *Service) CatalogEpisodes(ctx context.Context, user accounts.User, serie
 	for _, item := range items {
 		keep[item.ID] = true
 	}
-	return items, s.save(ctx, list.records(keep))
+	if first != nil {
+		first.id = items[0].ID
+	}
+	return items, s.saveAndRead(ctx, list.records(keep), first)
 }

@@ -64,7 +64,9 @@ func (h *Handler) findRequest(ctx context.Context, user accounts.User, m account
 	work, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	episodes := make(map[int]accounts.ID)
+	var seriesID accounts.ID
 	if series {
+		seriesID = id
 		list, err := h.Library.Episodes(work, user, id, nil)
 		if err != nil {
 			return title, result, ctx.Err()
@@ -89,7 +91,7 @@ func (h *Handler) findRequest(ctx context.Context, user accounts.User, m account
 			if work.Err() != nil || target == (accounts.ID{}) {
 				found = watchlist.Unknown
 			} else {
-				found, err = h.findVersions(work, user, target, &match, nil)
+				found, err = h.findVersions(work, user, target, seriesID, &match, nil)
 				if err != nil {
 					found = watchlist.Unknown
 				}

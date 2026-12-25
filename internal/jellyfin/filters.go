@@ -165,7 +165,7 @@ func (h *Handler) filterMenu(w http.ResponseWriter, r *http.Request, menu filter
 	if id == liveTvViewID || (!hasParent && channelsOnly) {
 		names := filterNames{}
 		if user.LiveTv && keep(library.Item{Kind: library.KindChannel}) {
-			lineup, err := h.Library.ChannelLineup(r.Context(), user)
+			lineup, err := h.Library.ChannelLineup(r.Context(), user, true)
 			if err != nil {
 				h.browseError(w, r, err)
 				return f, user, false

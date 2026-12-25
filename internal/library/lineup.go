@@ -31,6 +31,8 @@ type lineup struct {
 	// lists are the entries of each of v.channels' catalogs, as read.
 	lists   [][]stremio.Meta
 	entries []lineupEntry
+	// Optional section labels for visible channels, never access keys.
+	sections map[accounts.ID][]string
 }
 
 // lineupEntry is a channel of a lineup: the entry at of the catalog of
@@ -59,13 +61,20 @@ type placedEntry struct {
 // group or its source gives it, else its place. A channel whose Show in
 // apps is off is left out but keeps its place, as one the user's channel
 // rule hides, unless the listing is a recording's (see ForRecordings).
-func (s *Service) lineup(ctx context.Context, v view) *lineup {
+func (s *Service) lineup(ctx context.Context, v view, withGenres bool) *lineup {
 	l := &lineup{s: s, v: v, lists: make([][]stremio.Meta, len(v.channels))}
+	var complete []bool
+	if withGenres {
+		complete = make([]bool, len(v.channels))
+	}
 	var group errgroup.Group
 	group.SetLimit(catalogFetches)
 	for i, src := range v.channels {
 		group.Go(func() error {
-			metas, _, err := s.liveChannels(ctx, v, src)
+			metas, all, err := s.liveChannels(ctx, v, src)
+			if withGenres {
+				complete[i] = all
+			}
 			if err != nil && ctx.Err() == nil {
 				s.logger.Warn("A live TV catalog could not be listed", "addon", src.addon.addon.LogName(), "catalog", src.catalog.ID, "error", err)
 			}
@@ -160,6 +169,9 @@ func (s *Service) lineup(ctx context.Context, v view) *lineup {
 		l.entries = append(l.entries, lineupEntry{id: itemID(channelKey(c.StremioID())), src: -1, at: at, number: place,
 			stremioID: c.StremioID()})
 	}
+	if withGenres {
+		l.readSectionGenres(ctx, complete)
+	}
 	return l
 }
 
@@ -229,6 +241,9 @@ func (l *lineup) describe(ctx context.Context, indexes []int) ([]Item, []record)
 		}
 		addon := src.addon.addon.ID
 		item := l.s.channelItem(meta, e.number, l.v.country)
+		if genres := l.sections[e.id]; genres != nil {
+			item.Genres = genres
+		}
 		items = append(items, item)
 		records = append(records, record{ID: item.ID, Key: channelKey(meta.ID), Kind: KindChannel, Addon: &addon,
 			CatalogType: src.catalog.Type, CatalogID: src.catalog.ID, Meta: &meta, Number: e.number, GuideNumber: meta.GuideNumber,
@@ -305,13 +320,14 @@ type ChannelLineup struct{ l *lineup }
 
 // ChannelLineup lists the user's channels as Channels does, but describes
 // and records none of them: a guide lists hundreds of channels a page at
-// a time, out of thousands.
-func (s *Service) ChannelLineup(ctx context.Context, user accounts.User) (ChannelLineup, error) {
+// a time, out of thousands. Only a category picker or filter needs
+// optional sections from an addon that omitted the channels' genres.
+func (s *Service) ChannelLineup(ctx context.Context, user accounts.User, withGenres bool) (ChannelLineup, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
 		return ChannelLineup{}, err
 	}
-	return ChannelLineup{s.lineup(ctx, v)}, nil
+	return ChannelLineup{s.lineup(ctx, v, withGenres)}, nil
 }
 
 // IDs lists the identifiers of the channels, in order.

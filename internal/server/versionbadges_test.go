@@ -48,8 +48,8 @@ func TestVersionBadgesShowForTheVersionPickedAndPlayed(t *testing.T) {
 		// controls showing; "osd hide" and "osd show" hide and show them;
 		// "next" plays another video in the same element; "end" ends the
 		// video, back to the title's page when one was open; "wait <ms>"
-		// lets time pass; "row", "tooltip", "osd" and "asks" log the title
-		// page's row, the version menu's tooltip, the controls' row and the
+		// lets time pass; "row", "label", "tooltip", "osd" and "asks" log the title
+		// page's row, the version menu's label and tooltip, the controls' row and the
 		// asks so far.
 		steps []string
 		want  []string
@@ -62,6 +62,15 @@ func TestVersionBadgesShowForTheVersionPickedAndPlayed(t *testing.T) {
 		osdPlayed = "osd after the title: 1080p [Full HD] | Atmos [Dolby Atmos] | FR [Audio: French]"
 	)
 	scenarios := map[string]scenario{
+		"the label counts the choices on the page even with badges off": {
+			steps: []string{"items hidden", "route", "label", "list v2", "label", "redraw", "label", "asks"},
+			want:  []string{"Version (2)", "Version (3)", "Version (2)", "asks items 1, playback 0"}},
+		"a single version has no count": {
+			steps: []string{"items one", "route one", "label"},
+			want:  []string{"Version"}},
+		"the label keeps just one count through a pick and a redraw": {theme: "lumaaglaass",
+			steps: []string{"items full", "route", "pick v1", "blur", "label", "redraw", "label"},
+			want:  []string{"Version (2)", "Version (2)"}},
 		"pills for the version picked": {
 			steps: []string{"items full", "route", "row", "tooltip", "asks"},
 			want:  []string{rowTitle, tipTitle, "asks items 1, playback 0"}},
@@ -504,7 +513,8 @@ async function run(scenario) {
         : row.parentNode === form && !row.nextSibling ? 'after the track menus'
         : 'elsewhere'
       log.push(rows.length > 1 ? 'rows ' + rows.length : row ? 'row ' + where + ': ' + pills(row) : 'row none')
-    } else if (verb === 'tooltip') log.push('tooltip ' + (menu && menu.getAttribute('title') !== null ? menu.getAttribute('title') : 'none'))
+    } else if (verb === 'label') log.push(page.querySelector('.selectLabel').textContent)
+    else if (verb === 'tooltip') log.push('tooltip ' + (menu && menu.getAttribute('title') !== null ? menu.getAttribute('title') : 'none'))
     else if (verb === 'osd' && !args.length) {
       const rows = osdPage ? osdPage.querySelectorAll('.polyfinVersionBadges') : []
       const row = rows[0]

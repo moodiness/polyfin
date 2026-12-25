@@ -53,7 +53,7 @@ func (s *Service) NewKeptGuide(ctx context.Context, user accounts.User) (*KeptGu
 		return nil, err
 	}
 	read := withKeptOrLater(ctx)
-	l := s.lineup(read, v)
+	l := s.lineup(read, v, false)
 	listed, records := l.all(read)
 	if err := s.save(ctx, records); err != nil {
 		return nil, err

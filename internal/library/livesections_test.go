@@ -196,6 +196,58 @@ func TestALiveTVCatalogWithGenresIsReadWholeWhenItAnswers(t *testing.T) {
 	}
 }
 
+// Some TV addons advertise optional sections but leave genres off every
+// channel in the whole list. Sections can overlap or omit channels.
+func TestLiveCategoriesFromOptionalSectionsRespectTheVisibleLineup(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	kids, news := tvChannel("kids", "Kids One"), tvChannel("news", "News One")
+	both, other := tvChannel("both", "Family News"), tvChannel("other", "Other")
+	addon := newSectionsAddon([]string{"Kids", "News", "Extra", "Failed"}, false, map[string][]stremio.Meta{
+		wholeLive:                  {other, news, both, kids},
+		wholeLive + "/genre=Kids":  {kids, both},
+		wholeLive + "/genre=News":  {news, both},
+		wholeLive + "/genre=Extra": {tvChannel("outside", "Outside")},
+	})
+	addon.status[wholeLive+"/genre=Failed"] = http.StatusBadGateway
+	e.installServing(addons.Shared(), addon)
+	if got := channelsOf(t, e, e.member); !slices.Equal(got, []string{"1 Other", "2 News One", "3 Family News", "4 Kids One"}) {
+		t.Fatalf("whole list: %v", got)
+	}
+	if got := addon.asked(); !maps.Equal(got, map[string]int{wholeLive: 1}) {
+		t.Fatalf("opening channels read optional sections: %v", got)
+	}
+	lineup, err := e.service.ChannelLineup(ctx, e.member, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lineup.Groups(); !slices.Equal(got, []string{"News", "Kids"}) {
+		t.Fatalf("groups: %q", got)
+	}
+	kidsOnly := ChannelQuery{Genre: func(g string) bool { return g == "Kids" }}
+	if got := lineup.MatchingIDs(kidsOnly); !slices.Equal(got, lineup.IDs()[2:]) {
+		t.Fatalf("Kids lost a channel or changed the order: %v", got)
+	}
+	limited := e.member
+	limited.LiveTvChannels = accounts.ChannelRule{Mode: accounts.ChannelsOnly, Channels: []string{"news", "other"}}
+	allowed, err := e.service.ChannelLineup(ctx, limited, true)
+	if err != nil || !slices.Equal(allowed.Groups(), []string{"News"}) || len(allowed.MatchingIDs(kidsOnly)) != 0 {
+		t.Fatalf("a restricted channel or category escaped: %v", err)
+	}
+	kidsOnly.Term = "family"
+	items, err := e.service.SearchChannels(ctx, e.member, kidsOnly, 10)
+	if err != nil || len(items) != 1 || items[0].Name != "Family News" || items[0].Number != "3" {
+		t.Fatalf("search within Kids: %v, %v", names(items), err)
+	}
+	if !slices.Equal(items[0].Genres, []string{"Kids", "News"}) {
+		t.Fatalf("categories on the matching channel: %v", items[0].Genres)
+	}
+	if got := addon.asked(); got[wholeLive+"/genre=Kids"] != 1 || got[wholeLive+"/genre=News"] != 1 || got[wholeLive] != 1 {
+		t.Fatalf("successful section pages were not reused: %v", got)
+	}
+}
+
 func TestAWholeListTooLargeOrTooSlowIsReadBySection(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -233,7 +285,7 @@ func TestAWholeListTooLargeOrTooSlowIsReadBySection(t *testing.T) {
 			if want := []string{"News 1: News", "Both: News", "Sports 1: Football"}; !slices.Equal(channels, want) {
 				t.Errorf("channels' groups: %q, want %q", channels, want)
 			}
-			lineup, err := e.service.ChannelLineup(t.Context(), e.member)
+			lineup, err := e.service.ChannelLineup(t.Context(), e.member, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -419,7 +471,10 @@ func TestAWholeListFailingPastItsFirstPageIsNotReadBySection(t *testing.T) {
 			t.Fatalf("channels: %q, want %q", got, want)
 		}
 	}
-	if got, want := addon.asked(), map[string]int{wholeLive: 1, wholeLive + "/skip=2": 2}; !maps.Equal(got, want) {
+	if _, err := e.service.ChannelLineup(t.Context(), e.member, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := addon.asked(), map[string]int{wholeLive: 1, wholeLive + "/skip=2": 3}; !maps.Equal(got, want) {
 		t.Fatalf("catalog requests: %v, want %v", got, want)
 	}
 }

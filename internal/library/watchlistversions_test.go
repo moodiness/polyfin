@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
@@ -20,7 +21,7 @@ func TestLeavingACatalogPageKeepsTheTurnUntilTheAddonAnswers(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := e.service.CatalogVersions(ctx, e.member, e.movie)
+		_, _, err := e.service.CatalogVersions(ctx, e.member, e.movie, accounts.ID{})
 		done <- err
 	}()
 	e.eventually("the addon to receive the check", func() bool { return e.asked("stream") == 1 })
@@ -48,7 +49,7 @@ func TestLeavingACatalogPageKeepsTheTurnUntilTheAddonAnswers(t *testing.T) {
 		total, catalog := running()
 		return total == 0 && catalog == 0
 	})
-	versions, complete, err := e.service.WatchlistVersions(t.Context(), e.member, e.movie)
+	versions, complete, err := e.service.WatchlistVersions(t.Context(), e.member, e.movie, accounts.ID{})
 	if err != nil || !complete || len(versions) != 1 || e.asked("stream") != 1 {
 		t.Fatalf("reused %d versions, complete %v, %d requests, %v", len(versions), complete, e.asked("stream"), err)
 	}
@@ -70,12 +71,12 @@ func TestWatchlistChecksCanRetryAfterThePageDeadline(t *testing.T) {
 	e.service.pace.sent(stremio.HostOf(source.addon.ManifestURL), paceStreams)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	found, done, err := e.service.WatchlistVersions(ctx, e.member, e.movie)
+	found, done, err := e.service.WatchlistVersions(ctx, e.member, e.movie, accounts.ID{})
 	if err != nil || done || len(found) != 0 || e.asked("stream") != 0 || ctx.Err() != nil {
 		t.Fatalf("during quota: %d versions, complete %v, %d requests, %v", len(found), done, e.asked("stream"), err)
 	}
 	e.wait(time.Minute + time.Second)
-	found, done, err = e.service.WatchlistVersions(t.Context(), e.member, e.movie)
+	found, done, err = e.service.WatchlistVersions(t.Context(), e.member, e.movie, accounts.ID{})
 	if err != nil || !done || len(found) != 1 || e.asked("stream") != 1 {
 		t.Fatalf("after quota: %d versions, complete %v, %d requests, %v", len(found), done, e.asked("stream"), err)
 	}
@@ -103,7 +104,7 @@ func TestWatchlistChecksAskNoAddonThatAskedToWait(t *testing.T) {
 	})
 	check := func(what string, versions, asked int, complete bool) {
 		t.Helper()
-		found, done, err := e.service.WatchlistVersions(t.Context(), e.member, e.movie)
+		found, done, err := e.service.WatchlistVersions(t.Context(), e.member, e.movie, accounts.ID{})
 		if err != nil || len(found) != versions || done != complete || e.asked("stream") != asked {
 			t.Errorf("%s: %d versions, complete %v, %d requests, %v; want %d, %v, %d", what, len(found), done, e.asked("stream"), err,
 				versions, complete, asked)
@@ -144,7 +145,7 @@ func TestWatchlistChecksSettleOnNoticesThatRefuseNothing(t *testing.T) {
 	})
 	check := func(what string, versions, asked int, complete bool) {
 		t.Helper()
-		found, done, err := e.service.WatchlistVersions(t.Context(), e.member, e.movie)
+		found, done, err := e.service.WatchlistVersions(t.Context(), e.member, e.movie, accounts.ID{})
 		if err != nil || len(found) != versions || done != complete || e.asked("stream") != asked {
 			t.Errorf("%s: %d versions, complete %v, %d requests, %v; want %d, %v, %d", what, len(found), done, e.asked("stream"), err,
 				versions, complete, asked)
@@ -173,7 +174,7 @@ func TestAHostWaitKeepsFreshVersionsOfOtherTitles(t *testing.T) {
 	e := repliedEnv(t, func(w http.ResponseWriter, _ *http.Request, resource string) { answerNumbered(w, resource, []int{1}) })
 	check := func(want int, complete bool) {
 		t.Helper()
-		versions, done, err := e.service.WatchlistVersions(ctx, e.member, e.movie)
+		versions, done, err := e.service.WatchlistVersions(ctx, e.member, e.movie, accounts.ID{})
 		if err != nil || len(versions) != want || done != complete || e.asked("stream") != 1 {
 			t.Fatalf("versions %d, complete %v, requests %d (%v)", len(versions), done, e.asked("stream"), err)
 		}

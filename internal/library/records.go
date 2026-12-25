@@ -106,6 +106,18 @@ type record struct {
 // item as it is stored (see savedRecords), since this start or before it
 // (see fingerprinted).
 func (s *Service) save(ctx context.Context, records []record) error {
+	return s.saveAndRead(ctx, records, nil)
+}
+
+// savedRow asks for one row the caller is about to load. Reuse it only
+// when the version check proves the save will leave that row untouched.
+// The stored record may differ from the one supplied (see savedData).
+type savedRow struct {
+	id accounts.ID
+	preloadedRow
+}
+
+func (s *Service) saveAndRead(ctx context.Context, records []record, read *savedRow) error {
 	if len(records) == 0 {
 		return nil
 	}
@@ -122,7 +134,7 @@ func (s *Service) save(ctx context.Context, records []record) error {
 		hashes[i] = savedHash(data[i])
 	}
 	generation, versions := s.saved.lookUp(s.addons.Changes(), ids, kinds, hashes)
-	kept, err := s.stillStored(ctx, ids, versions)
+	kept, err := s.stillStored(ctx, ids, versions, read)
 	if err != nil {
 		return err
 	}
@@ -290,12 +302,15 @@ func (s *Service) keepFingerprints(ctx context.Context, records []*record, finge
 // stillStored).
 var storedVersions = database.Listing("SELECT id, xmin FROM items WHERE id = ANY($1::uuid[]) ORDER BY id")
 
+const storedVersionsWithRow = `SELECT id, xmin, key, CASE WHEN id = $2 THEN data END
+	FROM items WHERE id = ANY($1::uuid[]) ORDER BY id`
+
 // stillStored tells which of the items ids are stored at the version
 // versions gives each, -1 for none: those left out of a save, as what it
 // saves left them as they are (see savedRecords). One statement reads
 // them all; none is read when no version is given. A channel saved as it
 // is (savedAsIs) is left out without one.
-func (s *Service) stillStored(ctx context.Context, ids []accounts.ID, versions []int64) ([]bool, error) {
+func (s *Service) stillStored(ctx context.Context, ids []accounts.ID, versions []int64, read *savedRow) ([]bool, error) {
 	kept := make([]bool, len(ids))
 	known := make([]accounts.ID, 0, len(ids))
 	for i, id := range ids {
@@ -309,20 +324,30 @@ func (s *Service) stillStored(ctx context.Context, ids []accounts.ID, versions [
 	if len(known) == 0 {
 		return kept, nil
 	}
-	rows, err := s.db.Query(ctx, storedVersions, known)
+	var id accounts.ID
+	var version uint32
+	var row preloadedRow
+	query, args, dest := storedVersions, []any{known}, []any{&id, &version}
+	if read != nil {
+		query = storedVersionsWithRow
+		args = append(args, read.id)
+		dest = append(dest, &row.key, &row.data)
+	}
+	rows, err := s.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	// Both are in identifier order (see inLockOrder), the database's.
 	i := 0
-	var id accounts.ID
-	var version uint32
-	_, err = pgx.ForEachRow(rows, []any{&id, &version}, func() error {
+	_, err = pgx.ForEachRow(rows, dest, func() error {
 		for i < len(ids) && bytes.Compare(ids[i][:], id[:]) < 0 {
 			i++
 		}
 		if i < len(ids) && ids[i] == id && versions[i] == int64(version) {
 			kept[i] = true
+			if read != nil && read.id == id {
+				read.preloadedRow = preloadedRow{key: row.key, data: slices.Clone(row.data)}
+			}
 		}
 		return nil
 	})

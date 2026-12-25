@@ -151,9 +151,9 @@ func (s *Service) noteTooLarge(src source, err error) {
 	}
 }
 
-// sectionChannels lists the channels of src's catalog by section (see
-// liveChannels).
-func (s *Service) sectionChannels(ctx context.Context, v view, src source, sections []string, limit int) ([]stremio.Meta, bool, error) {
+// sectionPages reads the same bounded, cached pages whether the sections
+// supply the lineup itself or just its missing category labels.
+func (s *Service) sectionPages(ctx context.Context, v view, src source, sections []string, limit int) ([][]stremio.Meta, []error) {
 	lists := make([][]stremio.Meta, len(sections))
 	errs := make([]error, len(sections))
 	firsts := make([]int, len(sections))
@@ -185,8 +185,8 @@ func (s *Service) sectionChannels(ctx context.Context, v view, src source, secti
 			}
 		}
 	})
-	if err := ctx.Err(); err != nil {
-		return nil, false, err
+	if ctx.Err() != nil {
+		return nil, nil
 	}
 	full := slices.Max(firsts)
 	read(func(i int, narrowed source) {
@@ -195,6 +195,13 @@ func (s *Service) sectionChannels(ctx context.Context, v view, src source, secti
 			lists[i], _, errs[i] = s.window(ctx, v, narrowed, 0, limit)
 		}
 	})
+	return lists, errs
+}
+
+// sectionChannels lists the channels of src's catalog by section (see
+// liveChannels).
+func (s *Service) sectionChannels(ctx context.Context, v view, src source, sections []string, limit int) ([]stremio.Meta, bool, error) {
+	lists, errs := s.sectionPages(ctx, v, src, sections, limit)
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}

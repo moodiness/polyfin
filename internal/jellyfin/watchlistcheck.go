@@ -44,7 +44,7 @@ func (h *Handler) FindWatchlistVersions(ctx context.Context, user accounts.User,
 	if hidden.Hides(item) {
 		return watchlist.Unseen, nil
 	}
-	asked := title
+	asked, series := title, item.SeriesID
 	switch item.Kind {
 	case library.KindMovie:
 		if item.PremiereDate != nil && item.PremiereDate.After(h.now()) {
@@ -63,21 +63,21 @@ func (h *Handler) FindWatchlistVersions(ctx context.Context, user accounts.User,
 		if i < 0 {
 			return watchlist.Unreleased, nil
 		}
-		asked = episodes[i].ID
+		asked, series = episodes[i].ID, title
 	default:
 		return watchlist.Unseen, nil
 	}
-	return h.findVersions(ctx, user, asked, nil, nil)
+	return h.findVersions(ctx, user, asked, series, nil, nil)
 }
 
 // A request applies its extra conditions to each version that survives
 // the same visibility, filter and quality checks as the watchlist.
-func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked accounts.ID, match *versionMatch, catalog *catalogCheck) (watchlist.Found, error) {
+func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked, series accounts.ID, match *versionMatch, catalog *catalogCheck) (watchlist.Found, error) {
 	list := h.Library.WatchlistVersions
 	if catalog != nil {
 		list = h.Library.CatalogVersions
 	}
-	versions, complete, err := list(ctx, user, asked)
+	versions, complete, err := list(ctx, user, asked, series)
 	if errors.Is(err, library.ErrNotFound) {
 		return watchlist.Unseen, nil
 	}

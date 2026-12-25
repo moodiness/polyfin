@@ -187,7 +187,7 @@ A version keeps its identifier across its addon's answers, and with it its place
 
 In apps:
 
-- In the web player, versions join the version menu as each addon answers or lists more.
+- In the web player, versions join the version menu as each addon answers or lists more. The number beside the label counts the choices in that menu, even when version badges are off. A single version needs no menu or count.
   - They are added in place, without reload; a picked version keeps its audio and subtitle choices.
   - Details reload only when the picked version is gone or changed, as when the placeholder gives way to the first version.
   - The selected version (the first, or the user's pick) stays selected when a new one is listed first: the title's identifier passes to the new first version, and the page reselects by the version's own identifier, even if renamed or sized later.
@@ -210,7 +210,8 @@ In apps:
 - Other Jellyfin apps show the versions available when the page opens. To see versions that arrive later, reopen the title or press Play. A title can be played even before its versions are known (see [How Play waits for addons](#how-play-waits-for-addons)).
   - With **Wait for the first version** on under **Settings › Version choice**, a movie or episode page can wait up to **Longest wait (seconds)** for a version the user can choose. Versions hidden by rules, excluded by the user's quality group or unavailable after recent failures do not count.
   - For Jellyfin for Android TV and Moonfin, Polyfin gives addons already answering up to one second to supply two choices, even with **Wait for the first version** off. With the setting on, this second counts toward the limit. After that, the page waits only if it still has no version.
-  - Moonfin can keep the list from the first response until you leave the title. When two choices are ready and another addon is still answering, Polyfin collects nearby replies for up to 200 milliseconds within that same second. Reopening the title with the same account shares the remaining time. Once it runs out, the page can show the choices already available immediately. A new addon lookup gets a new window.
+  - Moonfin can keep the first list until you leave the title. Once two choices are ready, Polyfin normally allows up to 200 milliseconds for other replies. If the last complete Moonfin response among the five recent responses for this account and title had more choices, Polyfin can use the rest of the first second. Only the count affects the wait. An addon that now returns fewer files can still shorten the list.
+  - Reopening the title with the same account shares the time left for those lookups. A new addon lookup gets a new window.
   - The page opens as soon as the addons finish or the wait expires, even if they found nothing. Pages opening the same title share the requests. At most 8 pages wait at once on the server. Others open immediately.
   - Closing the page leaves the addon requests running. Their results are available next time.
   - Lists, home rows and search can show versions already found while another addon is still answering. They start no extra requests to fill a version list. Play keeps its own timing. The web player adds versions as they arrive.

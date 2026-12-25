@@ -407,7 +407,7 @@ type channelPage struct {
 // requested page needs descriptions, guide icons and saved records.
 func (h *Handler) channelPage(r *http.Request, user accounts.User, q library.ChannelQuery, filter stateFilter, start, limit int) (channelPage, error) {
 	ctx := r.Context()
-	lineup, err := h.Library.ChannelLineup(ctx, user)
+	lineup, err := h.Library.ChannelLineup(ctx, user, q.Genre != nil)
 	if err != nil {
 		return channelPage{}, err
 	}
@@ -438,12 +438,13 @@ func (h *Handler) channelPage(r *http.Request, user accounts.User, q library.Cha
 // It needs neither a second copy of the channels nor their guide.
 func (h *Handler) matchingChannels(w http.ResponseWriter, r *http.Request) {
 	user := callerFrom(r.Context()).User
-	lineup, err := h.Library.ChannelLineup(r.Context(), user)
+	q := h.channelQuery(r, strings.TrimSpace(query(r, "searchTerm")))
+	lineup, err := h.Library.ChannelLineup(r.Context(), user, q.Genre != nil)
 	if err != nil {
 		h.browseError(w, r, err)
 		return
 	}
-	ids := lineup.MatchingIDs(h.channelQuery(r, strings.TrimSpace(query(r, "searchTerm"))))
+	ids := lineup.MatchingIDs(q)
 	matches := make([]string, len(ids))
 	for i, id := range ids {
 		matches[i] = id.String()

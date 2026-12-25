@@ -20,6 +20,7 @@ Apps get eight kinds of subtitles:
 - Each app gets every kind in the format it takes.
 - A text subtitle of more than 200,000 cues is not served as a file: apps get the error Jellyfin gives for a subtitle it cannot serve, and an app cannot add such a file. The `Dialogue` lines of an ASS file count as its cues.
 - Polyfin keeps the text of the subtitle files it read lately, 32 MiB in all. A file whose text alone takes more is not served either.
+- If a text subtitle download receives HTTP 429 or 503 with `Retry-After`, Polyfin waits before requesting the same file again. The wait is capped at 15 minutes. HTTP 429 without a usable delay starts a five-second wait. Other tracks and renewed links remain available. A new request can try again once the wait ends.
 - Apps can save the user's subtitle language and subtitle mode, which choose the default track (see [Playback](playback.md#versions-and-analysis)).
 - A user who chose no language gets the server's **Default subtitle language**, under their own mode (see [Default audio and subtitle languages](audio-and-subtitle-tracks.md#default-audio-and-subtitle-languages)).
 - Between subtitle files in the same language, the default is one a user added, one beside a local file, one inside a torrent or one made by speech recognition, rather than an addon's file: those were made for the video. Among the addons' files, the best-timed one comes first, even before those listed with the version's stream (see [The best-timed subtitle](#the-best-timed-subtitle)).

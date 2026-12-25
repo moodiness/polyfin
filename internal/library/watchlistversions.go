@@ -27,26 +27,32 @@ import (
 // the streams its own filters left out, are an answer with nothing to
 // play, or the list it gave before when it has one (see
 // rememberedAnswer). A movie waiting for its digital release has none,
-// and its addons are not asked.
-func (s *Service) WatchlistVersions(ctx context.Context, user accounts.User, id accounts.ID) (versions []Version, complete bool, err error) {
-	return s.watchlistVersions(Background(ctx), user, id)
+// and its addons are not asked. For an episode, series identifies the
+// series the viewer is checking. For a movie it is zero.
+func (s *Service) WatchlistVersions(ctx context.Context, user accounts.User, id, series accounts.ID) (versions []Version, complete bool, err error) {
+	return s.watchlistVersions(Background(ctx), user, id, series)
 }
 
 // CatalogVersions uses the same visibility, freshness and refusal rules as
 // WatchlistVersions. Only the stream requests of a page the viewer opened
 // can use a third turn on an otherwise idle host.
-func (s *Service) CatalogVersions(ctx context.Context, user accounts.User, id accounts.ID) ([]Version, bool, error) {
+func (s *Service) CatalogVersions(ctx context.Context, user accounts.User, id, series accounts.ID) ([]Version, bool, error) {
 	ctx = context.WithValue(stremio.InBackground(ctx), paceKey{}, paceMark{background: true, catalog: true})
-	return s.watchlistVersions(ctx, user, id)
+	return s.watchlistVersions(ctx, user, id, series)
 }
 
-func (s *Service) watchlistVersions(ctx context.Context, user accounts.User, id accounts.ID) (versions []Version, complete bool, err error) {
+func (s *Service) watchlistVersions(ctx context.Context, user accounts.User, id, series accounts.ID) (versions []Version, complete bool, err error) {
 	t, v, err := s.target(ctx, user, id)
 	if err != nil {
 		return nil, false, err
 	}
 	if t.kind != KindMovie && t.kind != KindEpisode {
 		return nil, false, ErrNotFound
+	}
+	// Another description can claim the same video identifier (see
+	// movedAway). Its streams cannot confirm this series either way.
+	if series != (accounts.ID{}) && (t.holder == nil || t.holder.ID != series) {
+		return nil, false, nil
 	}
 	if t.kind == KindMovie {
 		if _, held, err := s.upcoming(ctx, v, id); err != nil || held {

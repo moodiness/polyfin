@@ -317,13 +317,12 @@ func (c *Client) get(ctx context.Context, manifestURL, target string, confined b
 	if response.StatusCode != http.StatusOK {
 		// An addon asks to wait with a 429, or with a 503 that says how
 		// long (Retry-After), as IPTV providers do (see iptv.RateLimited).
-		wait, waits := parseRetryAfter(response.Header.Get("Retry-After"), time.Now())
-		waits = waits && (response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusServiceUnavailable)
+		wait, waits := ResponseRetryAfter(response, time.Now())
 		failure := failureOfStatus(response.StatusCode)
 		if waits {
 			failure = FailureRateLimited
 		}
-		answer := answered{status: httpStatus(response.StatusCode), wait: wait, waits: waits}
+		answer := answered{status: httpStatus(response.StatusCode), wait: retryAfter(wait), waits: waits}
 		var refusal *answered
 		if answer.refused() {
 			answer.reason = refusalReason(response)
@@ -531,18 +530,22 @@ func AskedToWait(left time.Duration) error {
 	return fmt.Errorf("%w, %w", ErrAskedToWait, retryAfter(left))
 }
 
-// parseRetryAfter reads a Retry-After header, in seconds or as a date, as
-// of now: a date past is no wait.
-func parseRetryAfter(value string, now time.Time) (retryAfter, bool) {
-	value = strings.TrimSpace(value)
+// ResponseRetryAfter reads the wait a 429 or 503 requested, in seconds
+// or as a date. An explicit zero or a past date allows an immediate retry.
+func ResponseRetryAfter(response *http.Response, now time.Time) (time.Duration, bool) {
+	if response.StatusCode != http.StatusTooManyRequests && response.StatusCode != http.StatusServiceUnavailable {
+		return 0, false
+	}
+	value := strings.TrimSpace(response.Header.Get("Retry-After"))
 	if value == "" {
 		return 0, false
 	}
-	if seconds, err := strconv.Atoi(value); err == nil {
-		return retryAfter(time.Duration(max(seconds, 0)) * time.Second), true
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
+		const mostSeconds = (1<<63 - 1) / int64(time.Second)
+		return time.Duration(min(max(seconds, 0), mostSeconds)) * time.Second, true
 	}
 	if date, err := http.ParseTime(value); err == nil {
-		return retryAfter(max(date.Sub(now), 0)), true
+		return max(date.Sub(now), 0), true
 	}
 	return 0, false
 }
@@ -676,9 +679,8 @@ func (c *Client) ImageSince(ctx context.Context, target string, confined bool, k
 	}
 	contentType := response.Header.Get("Content-Type")
 	if response.StatusCode != http.StatusOK || !strings.HasPrefix(contentType, "image/") {
-		wait, waits := parseRetryAfter(response.Header.Get("Retry-After"), time.Now())
-		if waits && (response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusServiceUnavailable) {
-			return Picture{}, fmt.Errorf("%w: %w %s, %w", ErrUnreachable, httpStatus(response.StatusCode), contentType, wait)
+		if wait, ok := ResponseRetryAfter(response, time.Now()); ok {
+			return Picture{}, fmt.Errorf("%w: %w %s, %w", ErrUnreachable, httpStatus(response.StatusCode), contentType, retryAfter(wait))
 		}
 		return Picture{}, fmt.Errorf("%w: %w %s", ErrUnreachable, httpStatus(response.StatusCode), contentType)
 	}
