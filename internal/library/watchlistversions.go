@@ -79,7 +79,7 @@ func (s *Service) watchlistVersions(ctx context.Context, user accounts.User, id 
 		wg.Go(func() {
 			streams, err := s.streams(ctx, entry.installed, entry.contentType, entry.id)
 			switch {
-			case err == nil && len(streams) > 0 && streamKind.count(streams) == 0:
+			case err == nil && len(streams) > 0 && !slices.ContainsFunc(streams, listable):
 				// Notices alone, never stored.
 				answered[i] = !limitedNotices(streams)
 				nothing[i] = answered[i]

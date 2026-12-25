@@ -1189,7 +1189,7 @@ func (s *Service) askStreamsOf(ctx context.Context, entry installed, key streamK
 			return nil, err
 		}
 		s.failedLately.Delete(key)
-		if len(streams) > 0 && streamKind.count(streams) == 0 {
+		if len(streams) > 0 && !slices.ContainsFunc(streams, listable) {
 			return s.noticesAnswered(ctx, entry, key, asked, userWaited, streams)
 		}
 		listed, err := s.followStreams(ctx, entry, key, asked, streams)
@@ -1269,7 +1269,7 @@ func (s *Service) rememberedAnswer(ctx context.Context, entry installed, key str
 		notices = nothing.notices
 	}
 	kept, _, listed := s.streamListOf(ctx, key)
-	playable := listed && streamKind.count(kept.items) > 0
+	playable := listed && slices.ContainsFunc(kept.items, listable)
 	switch {
 	case notices == nil && (!listed || playable || !markOf(ctx).background):
 		return nil, false, nil
@@ -1369,7 +1369,7 @@ func (s *Service) fetchStreams(ctx context.Context, entry installed, contentType
 		streams, err := request(ctx, s, entry.addon, paceStreams, func(ctx context.Context) ([]stremio.Stream, error) {
 			return s.client.Streams(ctx, entry.addon.ManifestURL, contentType, id, entry.confined)
 		})
-		if len(streams) > 0 && streamKind.count(streams) == 0 && refusedNotices(streams) {
+		if len(streams) > 0 && !slices.ContainsFunc(streams, listable) && refusedNotices(streams) {
 			s.refusedFor(entry.addon, paceWait)
 		}
 		return streams, err

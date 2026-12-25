@@ -267,6 +267,7 @@ function Explained({
             ))}
         </div>
       </Block>
+      {explained.menus?.length ? <VersionMenus menus={explained.menus} /> : null}
       <PinBlock id={id} explained={explained} />
       <Block title={text.sources}>
         {explained.sources.length === 0 ? (
@@ -284,6 +285,38 @@ function Explained({
       <TitleBlocks id={id} user={user} blocks={explained.blocks} />
       <Decisions explained={explained} />
     </div>
+  )
+}
+
+function VersionMenus({ menus }: { menus: NonNullable<TitleVersions['menus']> }) {
+  const { t, language } = useI18n()
+  const text = t.versions
+  const clock = new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'medium' })
+  return (
+    <Block title={text.menus}>
+      <p className="mb-3 max-w-measure text-small text-ink-2">{text.menusHelp}</p>
+      <RowList compact aria-label={text.menus}>
+        {menus.map((menu, index) => (
+          <Row
+            key={`${menu.at}-${index}`}
+            title={menu.app}
+            titleAside={menu.pending ? <Badge tone="warn">{text.menuPending}</Badge> : undefined}
+            meta={
+              <>
+                <time dateTime={menu.at}>{clock.format(new Date(menu.at))}</time>
+                {' · '}
+                {text.menuCounts(menu.versions, menu.withTracks)}
+              </>
+            }
+            trailing={
+              <span className="whitespace-nowrap tabular-nums">
+                {menu.elapsedMs.toLocaleString(language)} ms
+              </span>
+            }
+          />
+        ))}
+      </RowList>
+    </Block>
   )
 }
 
@@ -591,6 +624,11 @@ function SourceSections({
                 <Row
                   key={`${source.id}-${source.embedded}`}
                   title={<span className="break-words">{name}</span>}
+                  meta={
+                    source.lookupMs != null
+                      ? text.lastLookup(source.lookupMs.toLocaleString(language))
+                      : undefined
+                  }
                   trailing={
                     <StatusPill tone={sourceTones[source.state]}>
                       {text.sourceStates[source.state]}
@@ -689,6 +727,11 @@ function SourceStreams({
         <h3 className="text-group text-ink">{source.name}</h3>
         {source.embedded && <Badge>{text.embedded}</Badge>}
         <StatusPill tone={sourceTones[source.state]}>{text.sourceStates[source.state]}</StatusPill>
+        {source.lookupMs != null && (
+          <span className="text-small tabular-nums text-ink-2">
+            {text.lastLookup(source.lookupMs.toLocaleString(language))}
+          </span>
+        )}
       </div>
       {source.streams.length === 0 ? (
         <p className="text-small text-ink-3">{text.noStreams}</p>

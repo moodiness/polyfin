@@ -71,6 +71,13 @@ const versions: typeof en = {
     pinDone: 'Versione fissata.',
     unpinDone: 'Versione non più fissata.',
     sources: 'Stream per fonte',
+    menus: 'Ultime risposte alle app TV',
+    menusHelp:
+      'Le ultime cinque schede di questo account, dalla più recente. Il tempo indica quanto ha impiegato Polyfin a preparare l’elenco delle versioni. L’app può applicare altri filtri.',
+    menuPending: 'Fonti in attesa',
+    menuCounts: (total: number, tracks: number) =>
+      `${total} ${total === 1 ? 'versione' : 'versioni'} · ${tracks} con tracce`,
+    lastLookup: (ms: string) => `Ultima ricerca in ${ms} ms`,
     sourceStates: {
       known: 'Ha risposto',
       stale: 'Scaduta, richiesta di nuovo',

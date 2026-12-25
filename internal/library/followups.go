@@ -96,13 +96,27 @@ func (k listKind[T]) carried(answer, before []T) []T {
 	return k.carry(answer, before)
 }
 
-// count is how many of items count.
+// count compares follow-ups as the title lists them. A gathering addon
+// may give the same file several links, which make only one version (see
+// buildVersions). Subtitles still count each usable entry.
 func (k listKind[T]) count(items []T) int {
+	var seen map[string]bool
+	if k.name == listStreams && len(items) > 1 {
+		seen = make(map[string]bool, len(items))
+	}
 	n := 0
 	for _, item := range items {
-		if k.usable(item) {
-			n++
+		if !k.usable(item) {
+			continue
 		}
+		if seen == nil {
+			n++
+		} else {
+			seen[k.identity(item)] = true
+		}
+	}
+	if seen != nil {
+		return len(seen)
 	}
 	return n
 }

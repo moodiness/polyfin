@@ -38,6 +38,7 @@ const (
 // VersionsExplanation explains a title's versions for a user.
 type VersionsExplanation struct {
 	Preview *PlaybackPreview
+	Menus   []VersionMenu
 	// Sources are the addons and folders asked, in order, with what each
 	// listed; Pending is how many addons are still asked.
 	Sources []SourceExplanation
@@ -76,6 +77,7 @@ type SourceExplanation struct {
 	Name     string
 	Embedded bool
 	State    string
+	Lookup   time.Duration
 	Streams  []StreamExplanation
 }
 
@@ -160,6 +162,8 @@ func (h *Handler) ExplainVersions(ctx context.Context, user accounts.User, id ac
 		if err != nil {
 			return VersionsExplanation{}, err
 		}
+	} else {
+		explanation.Menus, _ = h.menus.Get(versionPageKey{user.ID, id})
 	}
 	offered := h.offered(ctx, user, item, slices.Clone(versions))
 	place := make(map[accounts.ID]int, len(offered))
@@ -292,7 +296,7 @@ func (h *Handler) ExplainVersions(ctx context.Context, user accounts.User, id ac
 			}
 		}
 		explanation.Sources[i] = SourceExplanation{Addon: source.Addon, Name: source.Name, Embedded: source.Embedded, State: source.State,
-			Streams: streams}
+			Lookup: source.Lookup, Streams: streams}
 	}
 	if len(local) == 0 {
 		return explanation, nil

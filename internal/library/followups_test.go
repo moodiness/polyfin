@@ -240,6 +240,96 @@ func TestFollowUpsNeverShortenAList(t *testing.T) {
 	}
 }
 
+// A gathering addon may give more links on its second answer but fewer
+// files. A viewer who stops playback then sees only those files.
+func TestFollowUpsCompareDistinctVersions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		first, next []int
+		want        int
+	}{
+		{"more links but fewer versions", []int{1, 2, 3}, []int{1, 1, 1, 1}, 3},
+		{"fewer links but more versions", []int{1, 1, 1, 1}, []int{1, 2, 3}, 3},
+		{"same length with new versions", []int{1, 1, 0}, []int{1, 2, 0}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			e := repliedEnv(t, func(w http.ResponseWriter, _ *http.Request, resource string) {
+				if calls.Add(1) == 1 {
+					answerNumbered(w, resource, tc.first)
+				} else {
+					answerNumbered(w, resource, tc.next)
+				}
+			}, time.Hour)
+			if _, err := e.service.Versions(t.Context(), e.member, e.movie); err != nil {
+				t.Fatal(err)
+			}
+			e.hurry()
+			e.eventually("the follow-up to finish", func() bool { return e.scheduled() == 0 })
+			if n := e.known(); n != tc.want || calls.Load() != 2 {
+				t.Fatalf("got %d versions after %d requests, want %d after 2", n, calls.Load(), tc.want)
+			}
+		})
+	}
+}
+
+// The same addon may list a second link to a file on another host.
+// A different URL with the same filename and size is not a new version.
+func TestFollowUpIgnoresDuplicateFilesOnDifferentHosts(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	e := repliedEnv(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+		hints := stremio.StreamBehavior{Filename: "one.mkv", VideoSize: 1234}
+		streams := []stremio.Stream{{URL: "https://first.example/one", BehaviorHints: hints}}
+		if calls.Add(1) > 1 {
+			streams = append(streams, stremio.Stream{URL: "https://second.example/one", BehaviorHints: hints})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"streams": streams})
+	}, time.Hour, 0)
+	if _, err := e.service.Versions(t.Context(), e.member, e.movie); err != nil {
+		t.Fatal(err)
+	}
+	e.hurry()
+	e.eventually("the follow-up to finish", func() bool { return e.scheduled() == 0 })
+	if got := e.known(); got != 1 || calls.Load() != 2 {
+		t.Fatalf("got %d versions after %d requests, want one after two", got, calls.Load())
+	}
+}
+
+func TestVersionCollectionWindowResetsOnlyForANewRequest(t *testing.T) {
+	t.Parallel()
+	e := newFollowEnv(t)
+	ctx := t.Context()
+	if _, _, err := e.service.VersionsNow(ctx, e.member, e.movie); err != nil {
+		t.Fatal(err)
+	}
+	if left, asking := e.service.CollectFor(e.member, e.movie, 0); !asking || left != 0 {
+		t.Fatalf("first window: %v, asking %t", left, asking)
+	}
+	if _, _, err := e.service.VersionsNow(ctx, e.member, e.movie); err != nil {
+		t.Fatal(err)
+	}
+	if left, asking := e.service.CollectFor(e.member, e.movie, time.Minute); !asking || left != 0 {
+		t.Fatalf("joining an existing request restarted the window: %v, asking %t", left, asking)
+	}
+	e.replies <- 2
+	e.eventually("the first lookup", func() bool { return !e.service.Asking(e.member, e.movie) })
+	if err := e.service.AskAgain(ctx, e.member, e.movie); err != nil {
+		t.Fatal(err)
+	}
+	left, asking := e.service.CollectFor(e.member, e.movie, time.Minute)
+	e.replies <- 3
+	if !asking || left <= 0 {
+		t.Fatalf("a new request needs its own window: %v, asking %t", left, asking)
+	}
+	e.eventually("the new answer", func() bool { return e.known() == 3 && !e.service.Asking(e.member, e.movie) })
+	if e.asked("stream") != 2 {
+		t.Fatal("an extra request was made")
+	}
+}
+
 func TestAListServedFromTheCacheIsNotFollowedUp(t *testing.T) {
 	t.Parallel()
 	e := newFollowEnv(t, 20*time.Millisecond, 20*time.Millisecond)

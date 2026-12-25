@@ -4484,6 +4484,8 @@ export type TitleVersionSource = {
   embedded: boolean
   /** Whether its list is known, stale and asked again, being asked, or failed lately (not asked again for a few minutes). */
   state: 'known' | 'stale' | 'asked' | 'failed'
+  /** Last completed background lookup for this user and title, before follow-ups. */
+  lookupMs?: number
   streams: VersionStream[]
 }
 
@@ -4514,6 +4516,15 @@ export type PlayDecision = {
 /** A title's versions explained for a user, on Content › Versions. */
 export type TitleVersions = {
   preview?: { target: number; measured: number }
+  /** Recent TV app details for this user only, newest first. */
+  menus?: {
+    at: string
+    app: string
+    versions: number
+    withTracks: number
+    pending: boolean
+    elapsedMs: number
+  }[]
   sources: TitleVersionSource[]
   /** How many addons are still asked. */
   pending: number

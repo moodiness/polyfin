@@ -39,12 +39,20 @@ type askedKey struct {
 type asked struct {
 	mu     sync.Mutex
 	addons map[accounts.ID]bool
+	// elapsed is the last background lookup for each addon on this
+	// user's page. Follow-ups are separate from that initial lookup.
+	elapsed map[accounts.ID]time.Duration
+	// until is shared by pages collecting the same outstanding replies.
+	until time.Time
 }
 
 // asking returns a copy of the addons still asked.
 func (a *asked) asking() map[accounts.ID]bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if len(a.addons) == 0 {
+		return nil
+	}
 	asking := make(map[accounts.ID]bool, len(a.addons))
 	for addon := range a.addons {
 		asking[addon] = true
@@ -53,9 +61,14 @@ func (a *asked) asking() map[accounts.ID]bool {
 }
 
 // done records that an addon is no longer asked.
-func (a *asked) done(addon accounts.ID) {
+func (a *asked) done(addon accounts.ID, start time.Time) {
+	elapsed := time.Since(start)
 	a.mu.Lock()
 	delete(a.addons, addon)
+	if a.elapsed == nil {
+		a.elapsed = make(map[accounts.ID]time.Duration)
+	}
+	a.elapsed[addon] = elapsed
 	a.mu.Unlock()
 }
 
@@ -68,6 +81,8 @@ func (a *asked) add(sources []streamSource) []streamSource {
 	for _, entry := range sources {
 		if !a.addons[entry.addon.ID] {
 			a.addons[entry.addon.ID] = true
+			delete(a.elapsed, entry.addon.ID)
+			a.until = time.Time{}
 			added = append(added, entry)
 		}
 	}
@@ -109,7 +124,7 @@ func (s *Service) Pending(ctx context.Context, user accounts.User, id accounts.I
 	}
 	serving := s.streamServing(ctx, v, t)
 	s.tracked().pages.Put(askedKey{user.ID, t.item}, titlePage{t: t, serving: serving})
-	return s.pendingOf(user.ID, t, serving), nil
+	return s.pendingOf(user.ID, t, serving, nil), nil
 }
 
 // Asking reports whether addons are still asked in the background for a
@@ -127,12 +142,33 @@ func (s *Service) Asking(user accounts.User, title accounts.ID) bool {
 	return len(a.addons) > 0
 }
 
+// CollectFor starts a short window to collect more replies once a page
+// has enough choices. Other visits by this user get only the time left in
+// that window. Starting a new addon request resets it, joining one doesn't.
+// asking is false if all requests have already finished.
+func (s *Service) CollectFor(user accounts.User, title accounts.ID, window time.Duration) (left time.Duration, asking bool) {
+	a, ok := s.asked.Get(askedKey{user.ID, title})
+	if !ok {
+		return 0, false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.addons) == 0 {
+		return 0, false
+	}
+	if a.until.IsZero() {
+		a.until = time.Now().Add(window)
+	}
+	return max(0, time.Until(a.until)), true
+}
+
 // pendingOf counts the addons among serving still asked for a user's
 // title: for the first time, since their list expired, or again, their
 // follow-ups scheduled or running. Each counts once, whichever way it is
 // asked. Those asked are read first: one that answers meanwhile has its
 // follow-up scheduled before it stops being asked, so it is never missed.
-func (s *Service) pendingOf(user accounts.ID, t target, serving []streamSource) int {
+// missing includes lookups the current snapshot doesn't have yet.
+func (s *Service) pendingOf(user accounts.ID, t target, serving []streamSource, missing map[streamKey]bool) int {
 	var asking map[accounts.ID]bool
 	if a, ok := s.asked.Get(askedKey{user, t.item}); ok {
 		asking = a.asking()
@@ -142,7 +178,7 @@ func (s *Service) pendingOf(user accounts.ID, t target, serving []streamSource) 
 	n := 0
 	for _, entry := range serving {
 		_, following := s.followUps.running[followKey{listStreams, entry.key()}]
-		if asking[entry.addon.ID] || following {
+		if asking[entry.addon.ID] || following || missing[entry.key()] {
 			n++
 		}
 	}
@@ -197,16 +233,20 @@ func (s *Service) askStreams(ctx context.Context, user accounts.User, t target, 
 		return
 	}
 	key := askedKey{user.ID, t.item}
-	a, ok := s.asked.Get(key)
-	if !ok {
-		a = &asked{addons: make(map[accounts.ID]bool, len(unknown))}
-	}
-	// Put again, so that it is kept as long as its latest addons are asked.
-	s.asked.Put(key, a)
+	// Concurrent first visits must join the same set. Storing it again
+	// keeps it as long as its latest requests.
+	var a *asked
+	s.asked.Update(key, func(kept *asked, ok bool) (*asked, bool) {
+		if !ok {
+			kept = &asked{addons: make(map[accounts.ID]bool, len(unknown))}
+		}
+		a = kept
+		return kept, true
+	})
 	for _, entry := range a.add(unknown) {
 		go func() {
 			defer s.versionsChanged(t.item)
-			defer a.done(entry.addon.ID)
+			defer a.done(entry.addon.ID, time.Now())
 			// The request ending does not stop the addon being asked, the
 			// server stopping does (see detached).
 			detached, done := s.detached(ctx)
