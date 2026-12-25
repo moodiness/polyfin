@@ -58,6 +58,24 @@ const home = {
     home: 'Back to the home page',
   },
   dashboard: {
+    whatsNew: {
+      title: 'What’s new',
+      new: 'Unread',
+      installed: 'Installed',
+      all: 'All releases',
+      highlights: {
+        '0.153.0':
+          'Open this history from Home to catch up on updates. Each administrator can see which releases they have read in this browser.',
+        '0.152.0':
+          'If a source is busy, Polyfin can retry picture subtitles the next time you play the video after the wait. Other files stay available.',
+        '0.151.0':
+          'Start the version you picked while slower addons are still responding. Polyfin also finds files copied into new folders on SMB shares.',
+        '0.150.0':
+          'When you search or open a season, titles with recent stream lists get checked first. You can also browse live TV channels by category.',
+        '0.149.0':
+          'Menus with many versions open faster. When one addon is busy, Polyfin can still refresh sources on other hosts.',
+      },
+    },
     overview: {
       greeting: (hour: number, name: string) =>
         `${hour >= 18 || hour < 5 ? 'Good evening' : hour >= 12 ? 'Good afternoon' : 'Good morning'}, ${name}`,
