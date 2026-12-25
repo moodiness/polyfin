@@ -348,3 +348,48 @@ func TestCatalogReturnsTheFirstMatchingEpisodeAndCountsEachStageOnce(t *testing.
 		t.Fatalf("stage counts after disconnect: %v", got)
 	}
 }
+
+// Even a whole page of series may read the series and cached descriptions
+// together. Only the sampled episodes need their own item lookups.
+func TestCatalogReadsThePageAfterItsPreview(t *testing.T) {
+	t.Parallel()
+	s, a, user, q := sampleCatalog(t, catalogPageSize)
+	for i := range catalogPageSize {
+		a.setStreams(fmt.Sprintf("tt8%03d:1:1", i), stremio.Stream{Name: "1080p", URL: fmt.Sprintf("http://127.0.0.1:9/file-%d", i)})
+	}
+	db, counter := countedPool(t, s.pool)
+	opt := s.handler.Options
+	opt.Library = library.New(db, s.addons, opt.Stremio, opt.Logger, s.store.Settings)
+	opt.Library.SetFollowUps()
+	handler := New(opt)
+	for range 2 {
+		previews := 0
+		q.Progress = func(page CatalogPage) error {
+			if previews == 0 {
+				counter.reset()
+				for _, item := range page.Items {
+					if item.State != "checking" {
+						t.Fatalf("preview: %s", item.State)
+					}
+				}
+			}
+			previews++
+			return nil
+		}
+		page, err := handler.CatalogAvailability(t.Context(), user, q)
+		if err != nil || len(page.Items) != catalogPageSize || previews != catalogPageSize {
+			t.Fatalf("%d results, %d updates: %v", len(page.Items), previews, err)
+		}
+		for i, item := range page.Items {
+			if item.State != accounts.RequestAvailable || a.requests(fmt.Sprintf("tt8%03d:1:1", i)) != 1 {
+				t.Fatalf("series %d: %s", i, item.State)
+			}
+		}
+		if reads := counter.matching("SELECT key, data FROM items WHERE id ="); reads > catalogPageSize {
+			t.Errorf("%d individual reads for %d series", reads, catalogPageSize)
+		}
+		if reads := counter.matching("SELECT meta, fetched_at FROM metas WHERE"); reads > 0 {
+			t.Errorf("%d individual metadata reads", reads)
+		}
+	}
+}

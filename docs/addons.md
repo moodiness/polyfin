@@ -381,7 +381,7 @@ Removing the addon and adding it again is never needed to refresh it, and costs 
 
 Catalog pages are read again on their own, as **Refresh catalogs after (minutes)** says. An addon's manifest is not: a catalog its configuration adds, renames or removes shows only once the manifest is downloaded again. The scheduled task "Refresh the sources", under **Library** in **System › Schedule**, does that for every Stremio and Eclipse addon, daily at 3:30 by default, on new servers and on those upgraded alike. **Triggers** may change when it runs: every day or week at other times, or at an interval of 1 hour at least (see [Triggers](administration.md#triggers)).
 
-Each run does for each addon what **Refresh** on its page does, one addon at a time:
+The task contacts up to three hosts at once. It refreshes one addon at a time on each host, in installation order. A slow host leaves the others free to answer. If a host replies with HTTP 429 or sends `Retry-After` with HTTP 503, the remaining manifests on that host wait for the next run. A late reply cannot undo an address change or overwrite a newer refresh.
 
 - **Whose addons:** the server's, then each user's own under **My sources**. A user's own addons are skipped while **Allow users' own addons** or the user's **Can add their own addons** is off, or while parental control or blocked genres apply to the user, as their own **Refresh** would be refused (see [Users' own addons](sign-in-and-security.md#users-own-addons)).
 - **What each may reach:** as its owner's own **Refresh** would. A member's own addon is read from public addresses only (see [What an addon may reach](#what-an-addon-may-reach)).
@@ -389,7 +389,7 @@ Each run does for each addon what **Refresh** on its page does, one addon at a t
 - **Catalogs gone:** an addon having trouble for a moment may answer a manifest that lacks some catalogs, so one run never removes a library. A run that finds the catalog of a library missing keeps that manifest aside, the addon and its libraries as they were, new catalogs included. A later run, at least 30 minutes after the first that found it missing, removes the library if the catalog is still missing: with the default trigger, the next night's. A catalog back in between starts over. **Refresh** on the addon's page still removes such a library at once.
 - **Addons that fail:** an addon that does not answer, answers an error, or answers as another kind of addon is left as it is, and the run goes on with the next.
 
-The log tells what each run did. `Sources refreshed` gives how many addons were refreshed (`refreshed`), kept aside for a catalog missing (`held`), left after a failure (`failed`) and skipped as their owner's own addons are off (`skipped`). Each failure is logged once, with its addon and error, and each addon kept aside with the libraries whose catalog is missing.
+The log tells what each run did. `Sources refreshed` gives how many addons were refreshed (`refreshed`), kept aside for a catalog missing (`held`), left after a failure (`failed`) and skipped because of permissions, a concurrent change or a host asking to wait (`skipped`). Each failure is logged once, with its addon and error, and each addon kept aside with the libraries whose catalog is missing.
 
 ### A catalog with a new identifier
 

@@ -526,7 +526,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	request.convertSound = user.ConvertSound
 	request.viewer = user
 	request.progressive = h.downloadsConverted(user)
-	r = r.WithContext(h.Library.WithPlayRecord(r.Context(), opened))
+	r = r.WithContext(h.Library.WithRecords(r.Context(), opened))
 	item, err := h.played(r.Context(), user, opened)
 	// Jellyfin cannot process the request for an item without media
 	// sources, such as a folder (see errNoSources).

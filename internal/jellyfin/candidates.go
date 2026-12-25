@@ -559,6 +559,9 @@ func (h *Handler) playableToPlay(ctx context.Context, user accounts.User, item l
 	}
 	title := h.listSubtitles(lists, library.SubtitleHints{})
 	versions, complete, err := lists.Versions()
+	if ctx.Err() != nil {
+		return p, false, ctx.Err()
+	}
 	// Before offered, which leaves the failed out of versions in place.
 	p.unstarted = h.unstartedTorrent(versions)
 	h.offer(ctx, user, &p, versions)
@@ -571,7 +574,10 @@ func (h *Handler) playableToPlay(ctx context.Context, user accounts.User, item l
 	}
 	grace := time.NewTimer(subtitleGrace)
 	defer grace.Stop()
-	fromHints, fromTitle, titleCame := awaitSubtitles(grace.C, hinted, title)
+	fromHints, fromTitle, titleCame := awaitSubtitles(ctx, grace.C, hinted, title)
+	if ctx.Err() != nil {
+		return p, false, ctx.Err()
+	}
 	if !titleCame {
 		fromTitle, _, _ = h.Library.KnownSubtitles(ctx, user, item.ID)
 	}
@@ -580,9 +586,9 @@ func (h *Handler) playableToPlay(ctx context.Context, user accounts.User, item l
 }
 
 // awaitSubtitles waits until the lists hinted and title send, or until
-// grace, and returns them, and whether title came. A nil hinted is not
+// grace or cancellation, and reports whether title came. A nil hinted is not
 // waited for.
-func awaitSubtitles(grace <-chan time.Time, hinted, title <-chan []library.ExternalSubtitle) (fromHints, fromTitle []library.ExternalSubtitle,
+func awaitSubtitles(ctx context.Context, grace <-chan time.Time, hinted, title <-chan []library.ExternalSubtitle) (fromHints, fromTitle []library.ExternalSubtitle,
 	titleCame bool) {
 	for hinted != nil || title != nil {
 		select {
@@ -590,6 +596,8 @@ func awaitSubtitles(grace <-chan time.Time, hinted, title <-chan []library.Exter
 			hinted = nil
 		case fromTitle = <-title:
 			title, titleCame = nil, true
+		case <-ctx.Done():
+			return fromHints, fromTitle, titleCame
 		case <-grace:
 			hinted, title = nil, nil
 		}

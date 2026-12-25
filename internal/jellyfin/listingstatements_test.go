@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/library"
@@ -144,14 +142,7 @@ func TestListingStatementsStayWithinABudget(t *testing.T) {
 	}
 
 	// A restart, whose library and users' data count their statements.
-	counter := &statementCounter{}
-	config := s.pool.Config()
-	config.ConnConfig.Tracer = counter
-	counted, err := pgxpool.NewWithConfig(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(counted.Close)
+	counted, counter := countedPool(t, s.pool)
 	options := s.handler.Options
 	options.Library = library.New(counted, s.addons, options.Stremio, options.Logger, s.store.Settings)
 	options.Library.SetFollowUps()

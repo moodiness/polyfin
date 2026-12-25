@@ -34,6 +34,31 @@ type statementCounter struct {
 	sent map[string]int
 }
 
+func countedPool(t *testing.T, pool *pgxpool.Pool) (*pgxpool.Pool, *statementCounter) {
+	t.Helper()
+	counter := &statementCounter{}
+	config := pool.Config()
+	config.ConnConfig.Tracer = counter
+	counted, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(counted.Close)
+	return counted, counter
+}
+
+func (c *statementCounter) matching(fragment string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var count int
+	for sql, n := range c.sent {
+		if strings.Contains(sql, fragment) {
+			count += n
+		}
+	}
+	return count
+}
+
 // writesItems matches the statements that write or lock rows of items.
 var writesItems = regexp.MustCompile(`(?s)INSERT INTO items|UPDATE items|FROM items\b.*FOR UPDATE`)
 
@@ -161,14 +186,7 @@ func TestNextUpStatementsStayWithinABudget(t *testing.T) {
 	}
 
 	// A restart, whose library and users' data count their statements.
-	counter := &statementCounter{}
-	config := s.pool.Config()
-	config.ConnConfig.Tracer = counter
-	counted, err := pgxpool.NewWithConfig(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(counted.Close)
+	counted, counter := countedPool(t, s.pool)
 	options := s.handler.Options
 	options.Library = library.New(counted, s.addons, options.Stremio, options.Logger, s.store.Settings)
 	options.Library.SetFollowUps()

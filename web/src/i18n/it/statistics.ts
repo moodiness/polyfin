@@ -22,7 +22,7 @@ const statistics: typeof en = {
       firstByte: 'Primo byte multimediale inviato',
       report: 'Prima segnalazione dell’app',
       explanation:
-        'I tempi partono da PlaybackInfo, tranne l’attesa del contenuto che inizia alla richiesta del file o del segmento. Contano solo le fasi osservate. Il primo byte può precedere la prima immagine. P95 copre il 95% dei campioni.',
+        'Ogni fase di preparazione mostra la propria durata. La selezione include l’analisi. L’attesa del contenuto inizia alla richiesta del file o del segmento. Gli altri tempi partono da PlaybackInfo. Contano solo le fasi osservate. Il primo byte può precedere la prima immagine. P95 copre il 95% dei campioni.',
       changes: {
         title: 'Cambiamenti recenti nella riproduzione',
         compare: 'Confronta richieste',

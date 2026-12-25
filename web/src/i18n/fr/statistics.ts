@@ -22,7 +22,7 @@ const statistics: typeof en = {
       firstByte: 'Premier octet média envoyé',
       report: 'Premier signal de l’appli',
       explanation:
-        'Les délais partent de PlaybackInfo, sauf l’attente du média qui commence à la demande du fichier ou du segment. Seules les étapes observées comptent. Le premier octet peut précéder la première image. Le P95 couvre 95 % des mesures.',
+        'Chaque étape de préparation indique sa propre durée. La sélection inclut l’analyse. L’attente du média commence à la demande du fichier ou du segment. Les autres délais partent de PlaybackInfo. Seules les étapes observées comptent. Le premier octet peut précéder la première image. Le P95 couvre 95 % des mesures.',
       changes: {
         title: 'Évolution récente des lectures',
         compare: 'Comparer les requêtes',

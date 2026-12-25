@@ -12,3 +12,7 @@ web/dist/
 templates/
 assets/
 docs/
+# The server build uses no Go test sources or fixtures.
+cmd/**/*_test.go
+internal/**/*_test.go
+internal/**/testdata/

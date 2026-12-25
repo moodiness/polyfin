@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/stremio"
+	"github.com/moodiness/polyfin/internal/testdb/migrated"
 )
 
 // waitForEveryVersion has the server's plays wait for every version they
@@ -593,5 +595,57 @@ func TestOpeningATitlePreparesItsFirstVersionAlone(t *testing.T) {
 	}
 	if probe.runs() != 1 {
 		t.Errorf("%d analyses", probe.runs())
+	}
+}
+
+// Ordering and short names both use analyses. Misses are shared within
+// the request only, so a later play can pick up a newly analyzed file.
+func TestVersionMenuBatchesAnalyses(t *testing.T) {
+	t.Parallel()
+	db, counter := countedPool(t, migrated.New(t))
+	s := newServerFromPool(t, db, 10, "ffprobe-not-installed", "ffmpeg-not-installed", nil, nil)
+	user := s.user("member", nil)
+	settings := s.store.Settings()
+	settings.VersionNames = "short"
+	if _, err := s.store.UpdateSettings(t.Context(), settings); err != nil {
+		t.Fatal(err)
+	}
+	item := library.Item{ID: accounts.ID{171}, Kind: library.KindMovie, Name: "Example"}
+	versions := make([]library.Version, 64)
+	for i := range versions {
+		versions[i] = library.Version{ID: accounts.ID{byte(i + 1)}, Item: item.ID, Name: fmt.Sprintf("Example %d", i), Filename: fmt.Sprintf("example.%d.mkv", i), Height: 1080}
+	}
+	for _, localFirst := range []bool{false, true} {
+		user.LocalFirst = localFirst
+		p := playable{item: item}
+		counter.reset()
+		s.handler.offer(t.Context(), user, &p, slices.Clone(versions))
+		if len(p.versions) != len(versions) || len(p.names) != len(versions) {
+			t.Fatalf("got %d versions, %d names", len(p.versions), len(p.names))
+		}
+		for j, v := range p.versions {
+			if v.ID != versions[j].ID {
+				t.Fatal("order changed")
+			}
+		}
+		if n := counter.matching("FROM media_analyses WHERE"); n != 1 {
+			t.Errorf("local first %t: %d reads of media analyses", user.LocalFirst, n)
+		}
+	}
+}
+
+func TestSubtitleGraceEndsOnCancellation(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		awaitSubtitles(ctx, nil, nil, make(chan []library.ExternalSubtitle))
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled request still waiting for subtitles")
 	}
 }

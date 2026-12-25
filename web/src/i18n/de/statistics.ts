@@ -23,7 +23,7 @@ const statistics: typeof en = {
       firstByte: 'Erstes Medienbyte gesendet',
       report: 'Erste App-Meldung',
       explanation:
-        'Die Zeiten beginnen mit PlaybackInfo. Die Wartezeit auf Medien beginnt erst mit der Anfrage nach der Datei oder dem Segment. Nur beobachtete Schritte zählen. Das erste Byte kann vor dem ersten Bild eintreffen. P95 umfasst 95 % der Werte.',
+        'Jeder Vorbereitungsschritt zeigt seine eigene Dauer. Die Auswahl umfasst die Analyse. Die Wartezeit auf Medien beginnt mit der Anfrage nach der Datei oder dem Segment. Die übrigen Zeiten beginnen mit PlaybackInfo. Nur beobachtete Schritte zählen. Das erste Byte kann vor dem ersten Bild eintreffen. P95 umfasst 95 % der Werte.',
       changes: {
         title: 'Änderungen bei der Wiedergabe',
         compare: 'Anfragen vergleichen',

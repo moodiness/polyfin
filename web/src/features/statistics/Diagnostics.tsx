@@ -99,7 +99,7 @@ export default function Diagnostics({ scope, user }: { scope: StatisticsScope; u
         </Button>
       </div>
       {rows.length ? (
-        <AttemptList key={selected} rows={rows} />
+        <AttemptList key={JSON.stringify([scope, user, selected])} rows={rows} />
       ) : (
         <EmptyState icon={PulseIcon} title={text.empty}>
           {text.emptyHint}
@@ -119,8 +119,13 @@ function AttemptList({ rows }: { rows: PlaybackAttempt[] }) {
   const visible = filter === 'all' ? rows : failed
   const number = new Intl.NumberFormat(language)
   const reports = timings(rows.map((a) => a.reportedMs))
+  const prepared = rows.filter((a) => a.delivery)
   const stages = [
-    [text.preparation, timings(rows.filter((a) => a.delivery).map((a) => a.preparationMs))],
+    [text.preparation, timings(prepared.map((a) => a.preparationMs))],
+    [text.lookup, timings(prepared.map((a) => a.lookupMs))],
+    [text.sources, timings(prepared.map((a) => a.sourcesMs))],
+    [text.selection, timings(prepared.map((a) => a.selectionMs))],
+    [text.analysis, timings(prepared.map((a) => a.analysisMs))],
     [text.mediaWait, timings(rows.map((a) => a.mediaWaitMs))],
     [text.firstByte, timings(rows.map((a) => a.firstByteMs))],
     [text.report, reports],
@@ -288,7 +293,7 @@ function ChangeNotice({ change }: { change: PlaybackChange }) {
         }
       >
         <h3 id={id + '-title'} className="font-semibold wrap-anywhere">
-          {[label, first.app, delivery].filter(Boolean).join(' · ')}
+          {[label, first.user, first.app, delivery].filter(Boolean).join(' · ')}
         </h3>
         <p className="figures">
           {metric === 'failures'

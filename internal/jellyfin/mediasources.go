@@ -179,7 +179,7 @@ func (h *Handler) cachedPlayable(ctx context.Context, user accounts.User, item l
 	}
 	var offered []library.Version
 	if versions, ok := h.Library.CachedVersions(ctx, user, item.ID); ok {
-		offered = h.offered(ctx, user, item, versions)
+		ctx, offered = h.prepareOffer(ctx, user, item, versions)
 	}
 	return h.describeVersions(ctx, user, item, offered)
 }
@@ -203,18 +203,28 @@ func (h *Handler) describeVersions(ctx context.Context, user accounts.User, item
 // ordered), for the app asking (see appOrder). The version an
 // administrator pinned wins over the viewer's preference (see preferredFirst).
 func (h *Handler) offered(ctx context.Context, user accounts.User, item library.Item, versions []library.Version) []library.Version {
+	_, offered := h.prepareOffer(ctx, user, item, versions)
+	return offered
+}
+
+// prepareOffer keeps the analyses and the misses read for ordering within
+// this request. Short names can reuse both without probing a file.
+func (h *Handler) prepareOffer(ctx context.Context, user accounts.User, item library.Item, versions []library.Version) (context.Context, []library.Version) {
 	versions = slices.DeleteFunc(versions, func(v library.Version) bool { return h.Playback.Failed(v.ID) && !h.didNotStart(v) })
 	if h.reordered(ctx, user) || slices.ContainsFunc(versions, elsewhere) || slices.ContainsFunc(versions, uncached) {
+		if len(versions) > 1 {
+			ctx = h.analysesOf(ctx, versions)
+		}
 		versions = h.ordered(ctx, user, item, versions)
 	}
-	return h.preferredFirst(ctx, user, versions)
+	return ctx, h.preferredFirst(ctx, user, versions)
 }
 
 // offer has p offer its title's versions, of versions, to user (see
 // offered), named as the setting has them (see versionNames). Their
 // subtitle syncs are read at once, for the answer describing them.
 func (h *Handler) offer(ctx context.Context, user accounts.User, p *playable, versions []library.Version) {
-	p.versions = h.offered(ctx, user, p.item, versions)
+	ctx, p.versions = h.prepareOffer(ctx, user, p.item, versions)
 	p.names = h.versionNames(ctx, p.item, p.versions)
 	h.prefetchSyncs(ctx, p.versions)
 }

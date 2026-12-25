@@ -21,7 +21,7 @@ const statistics = {
       firstByte: 'First media byte sent',
       report: 'First app report',
       explanation:
-        'Times start at PlaybackInfo, except the wait for media, which starts when the app requests the file or segment. Only observed steps count. The first byte can precede the first picture. P95 covers 95% of samples.',
+        'The preparation steps show individual durations. Selection includes analysis. Media wait starts when the app requests the file or segment. Other milestones start at PlaybackInfo. Only observed steps count. The first byte can precede the first picture. P95 covers 95% of samples.',
       changes: {
         title: 'Recent playback changes',
         compare: 'Compare requests',

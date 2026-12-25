@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import puppeteer from 'puppeteer-core'
-import { endurance } from './endurance.mjs'
+import { checkDiagnostics, endurance } from './endurance.mjs'
 import { adminClient, atExit, log, query, repoDir, run, sleep, startPolyfin } from './lib.mjs'
 
 /** The users: one keeps the server's theme, LumaaGlaass, the other has jellyfin-web's own look. */
@@ -1154,6 +1154,12 @@ async function main() {
       media.files.direct,
       rounds,
     )
+    if (values['verify-diagnostics']) {
+      const member = adminClient(polyfin.url)
+      await member.signIn(viewers[0])
+      await checkDiagnostics(api, member, apps, rounds)
+      log('Verified playback diagnostics and member privacy across accounts')
+    }
     if (values.json) await writeFile(values.json, JSON.stringify(result, null, 2))
     return 0
   }

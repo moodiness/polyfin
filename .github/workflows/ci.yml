@@ -721,7 +721,11 @@ jobs:
       - name: Build the merge commit and its first parent
         run: |
           mkdir "$RUNNER_TEMP/base-src" "$RUNNER_TEMP/results"
-          git archive HEAD^1 | tar -x -C "$RUNNER_TEMP/base-src"
+          # This comparison builds the development server. Keep Go sources,
+          # embedded data and local modules. Tests run on the full checkout.
+          git archive HEAD^1 -- go.mod go.sum third_party cmd internal 'web/*.go' \
+            ':(exclude,glob)**/*_test.go' ':(exclude,glob)internal/**/testdata/**' |
+            tar -x -C "$RUNNER_TEMP/base-src"
           (cd "$RUNNER_TEMP/base-src" && go build -trimpath -o "$RUNNER_TEMP/base" ./cmd/polyfin)
           go build -trimpath -o "$RUNNER_TEMP/candidate" ./cmd/polyfin
       - name: Start an isolated PostgreSQL with statement counts
@@ -754,13 +758,14 @@ jobs:
       - name: Compare timings and resource use
         shell: bash
         run: node docs/scripts/bench/compare.mjs "$RUNNER_TEMP/results" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Verify independent seeks and resume points across accounts
+      - name: Verify independent seeks, resume points and diagnostics across accounts
         env:
           POLYFIN_FFMPEG: ${{ runner.temp }}/ffmpeg/bin/ffmpeg
           POLYFIN_FFPROBE: ${{ runner.temp }}/ffmpeg/bin/ffprobe
         run: |
           node docs/scripts/bench/fluidity.mjs --polyfin "$RUNNER_TEMP/candidate" \
-            --viewers 4 --runs 3 --latency 5 --stream-delay 30 --json "$RUNNER_TEMP/results/viewers.json"
+            --viewers 4 --runs 3 --latency 5 --stream-delay 30 --verify-diagnostics \
+            --json "$RUNNER_TEMP/results/viewers.json"
       - name: Keep the raw measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

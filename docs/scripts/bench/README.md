@@ -79,7 +79,7 @@ for build in base candidate; do
     --json "results/$build-play.json" "${extra[@]}"
 done
 node compare.mjs results
-node fluidity.mjs --polyfin "$CANDIDATE" --viewers 4 --runs 3 --latency 5 --stream-delay 30 \
+node fluidity.mjs --polyfin "$CANDIDATE" --viewers 4 --runs 3 --latency 5 --stream-delay 30 --verify-diagnostics \
   --json results/viewers.json
 ```
 
@@ -92,7 +92,7 @@ The comparison rejects different seeds, mismatched samples, missing counters and
 Run a longer check from this directory with the same `BENCH_DATABASE_URL` and a local Polyfin build. The following command runs at least five minutes.
 
 ```bash
-node fluidity.mjs --viewers 8 --runs 300 --latency 5 --stream-delay 30 --json viewers.json
+node fluidity.mjs --viewers 8 --runs 300 --latency 5 --stream-delay 30 --verify-diagnostics --json viewers.json
 ```
 
 `--viewers` accepts 2 to 32 accounts and runs 10 rounds by default. It creates a separate, randomly named PostgreSQL database and removes it on exit. The users share one six-minute H.264/AAC movie from a local fixture addon. Each round tests that the server can do all of the following at once.
@@ -101,6 +101,8 @@ node fluidity.mjs --viewers 8 --runs 300 --latency 5 --stream-delay 30 --json vi
 - Serve three 128 KiB ranges per viewer, at the beginning, after a forward seek and after a backward seek. Each response must match the requested offsets and the original file byte for byte.
 - Show a different paused position for each viewer even if a stop for the previous stream arrives late.
 - Resume, stop without sending a final position, and keep the last reported point in **Continue Watching**. A delayed progress message must leave every session stopped.
+
+With `--verify-diagnostics`, the bench then checks each account’s completed transfers against the administrator’s filtered view. It signs in as a member and checks that asking for another account still returns only the member’s requests, with private labels removed. This runs outside the timing window.
 
 A failed request or a mismatch fails the run. The JSON gives each round's elapsed milliseconds for the whole group to start, seek and stop, and the server's resident memory in MiB after the round. The one-second wait after starting is excluded from the three timings. This checks server delivery and account isolation. The clients do not decode video or measure frame drops.
 

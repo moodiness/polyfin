@@ -38,6 +38,9 @@ func (h *Handler) versionNames(ctx context.Context, item library.Item, versions 
 	if settings.VersionNames != "short" || item.Kind != library.KindMovie && item.Kind != library.KindEpisode || len(versions) == 0 {
 		return nil
 	}
+	if len(versions) > 1 {
+		ctx = h.analysesOf(ctx, versions)
+	}
 	names := make(map[accounts.ID]string, len(versions))
 	taken := make(map[string]bool, len(versions))
 	for _, version := range versions {
