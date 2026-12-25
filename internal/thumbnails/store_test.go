@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -210,90 +211,88 @@ func TestStorageCapEvictsTheOldest(t *testing.T) {
 // Keyframes are read through the index, a request each, within the
 // version's budget, paced per host, waiting while a playback reads the
 // same host.
-//
-//nolint:paralleltest // bounds another host's wait to 10 ms, which the CPU load of the package's parallel tests can exceed
 func TestPacedReads(t *testing.T) {
+	t.Parallel()
 	data := fixture(t, "forced.mkv")
-	src := &countingSource{data: data}
-	ctx := context.Background()
-	g := newGate(15*time.Millisecond, 100, time.Hour, time.Millisecond)
-	var busy atomic.Bool
-	p := &paced{src: src, host: "host.example", gate: g, busy: func(string) bool { return busy.Load() }, left: 6}
-	video, err := container.OpenVideo(ctx, p, int64(len(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	head := len(src.count())
-	var read []int
-	err = video.ReadFrames(ctx, p, []int{0, 4, 8, 10, 2, 6, 1}, func(index int, _ []byte) error {
-		read = append(read, index)
-		return nil
+	synctest.Test(t, func(t *testing.T) {
+		src := &countingSource{data: data}
+		ctx := context.Background()
+		g := newGate(15*time.Millisecond, 100, time.Hour, time.Millisecond)
+		var busy atomic.Bool
+		p := &paced{src: src, host: "host.example", gate: g, busy: func(string) bool { return busy.Load() }, left: 6}
+		video, err := container.OpenVideo(ctx, p, int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := len(src.count())
+		var read []int
+		err = video.ReadFrames(ctx, p, []int{0, 4, 8, 10, 2, 6, 1}, func(index int, _ []byte) error {
+			read = append(read, index)
+			return nil
+		})
+		// The budget runs out: the keyframes read so far are kept.
+		if !errors.Is(err, errBudget) || len(read) < 4 || p.requests != 6 || len(src.count()) != 6 || head != 1 {
+			t.Errorf("%v: read %v, %d requests, %d for the index", err, read, len(src.count()), head)
+		}
+		checkPaced(t, g, "host.example", len(src.count()), 15*time.Millisecond)
+		// A playback reading the host holds the next request back.
+		busy.Store(true)
+		q := &paced{src: src, host: "host.example", gate: g, busy: p.busy, left: 1}
+		done := make(chan error, 1)
+		go func() {
+			_, err := q.Fetch(ctx, 0, 10)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			t.Fatalf("read while the host is busy: %v", err)
+		case <-time.After(60 * time.Millisecond):
+		}
+		busy.Store(false)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		// Another host is not held up by this one.
+		start := time.Now()
+		other := &paced{src: src, host: "other.example", gate: g, left: 1}
+		if _, err := other.Fetch(ctx, 0, 10); err != nil || time.Since(start) != 0 {
+			t.Errorf("another host waited %v: %v", time.Since(start), err)
+		}
 	})
-	// The budget runs out: the keyframes read so far are kept.
-	if !errors.Is(err, errBudget) || len(read) < 4 || p.requests != 6 || len(src.count()) != 6 || head != 1 {
-		t.Errorf("%v: read %v, %d requests, %d for the index", err, read, len(src.count()), head)
-	}
-	checkPaced(t, g, "host.example", len(src.count()), 15*time.Millisecond)
-	// A playback reading the host holds the next request back.
-	busy.Store(true)
-	q := &paced{src: src, host: "host.example", gate: g, busy: p.busy, left: 1}
-	done := make(chan error, 1)
-	go func() {
-		_, err := q.Fetch(ctx, 0, 10)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		t.Fatalf("read while the host is busy: %v", err)
-	case <-time.After(60 * time.Millisecond):
-	}
-	busy.Store(false)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	// Another host is not held up by this one.
-	start := time.Now()
-	other := &paced{src: src, host: "other.example", gate: g, left: 1}
-	if _, err := other.Fetch(ctx, 0, 10); err != nil || time.Since(start) > 10*time.Millisecond {
-		t.Errorf("another host waited %v: %v", time.Since(start), err)
-	}
 }
 
 // A host gets a request every interval at most, and at most so many an
 // hour: past them, requests wait, they do not fail. A paused host gets
 // none; others are not held up.
-//
-//nolint:paralleltest // bounds another host's wait to 10 ms, which the CPU load of the package's parallel tests can exceed
 func TestGatePaceAndHourlyCap(t *testing.T) {
-	g := newGate(20*time.Millisecond, 3, 300*time.Millisecond, time.Millisecond)
-	ctx := context.Background()
-	var times []time.Time
-	for range 4 {
-		if err := g.wait(ctx, "host.example"); err != nil {
-			t.Fatal(err)
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const interval = 20 * time.Millisecond
+		g := newGate(interval, 3, time.Hour, time.Millisecond)
+		ctx := t.Context()
+		start := time.Now()
+		for i, want := range []time.Duration{0, interval, 2 * interval, time.Hour} {
+			if err := g.wait(ctx, "host.example"); err != nil {
+				t.Fatal(err)
+			}
+			if got := time.Since(start); got != want {
+				t.Errorf("request %d after %v, want %v", i+1, got, want)
+			}
+			// Only the first request ages out when the fourth gets its turn.
+			if i >= 2 && g.ready("host.example") {
+				t.Error("a host out of requests for the hour is ready")
+			}
 		}
-		times = append(times, time.Now())
-		if len(times) == 3 && g.ready("host.example") {
-			t.Error("a host out of requests for the hour is ready")
+		start = time.Now()
+		if err := g.wait(ctx, "other.example"); err != nil || time.Since(start) != 0 {
+			t.Errorf("another host waited %v: %v", time.Since(start), err)
 		}
-	}
-	for i := 1; i < 3; i++ {
-		if gap := times[i].Sub(times[i-1]); gap < 19*time.Millisecond {
-			t.Errorf("requests %d and %d %v apart", i-1, i, gap)
+		g.pause("host.example", time.Hour)
+		if err := g.wait(ctx, "host.example"); !errors.Is(err, errHostPaused) {
+			t.Errorf("a paused host: %v", err)
 		}
-	}
-	if waited := times[3].Sub(times[0]); waited < 290*time.Millisecond {
-		t.Errorf("the fourth request of the hour came %v after the first", waited)
-	}
-	start := time.Now()
-	if err := g.wait(ctx, "other.example"); err != nil || time.Since(start) > 10*time.Millisecond {
-		t.Errorf("another host waited %v: %v", time.Since(start), err)
-	}
-	g.pause("host.example", time.Hour)
-	if err := g.wait(ctx, "host.example"); !errors.Is(err, errHostPaused) {
-		t.Errorf("a paused host: %v", err)
-	}
-	if g.ready("host.example") || !g.ready("other.example") {
-		t.Error("the pause is not the paused host's alone")
-	}
+		if g.ready("host.example") || !g.ready("other.example") {
+			t.Error("the pause is not the paused host's alone")
+		}
+	})
 }

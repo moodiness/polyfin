@@ -8,7 +8,8 @@
 // wraps where it does not fit, and the TV layout gets larger pills.
 // Polyfin writes the pills, in the document's language, from the
 // version's analysis once it has one, else from the addon's labels.
-// On a title's page, as the route opens it, it asks
+// The version menu's label counts its actual choices, even with badges
+// off. On a title's page, as the route opens it, the script asks
 // /Polyfin/Items/{id}/Badges, every second until jellyfin-web made its
 // client, 10 times at most: Show, the setting, and the versions as item
 // details list them, each with its Id, its Name, the addon's own, and its
@@ -48,6 +49,7 @@
 //   selector: .selectSource
 //   selector: .trackSelections
 //   selector: .selectSourceContainer
+//   selector: .selectLabel
 //   selector: .videoOsdBottom
 //   selector: .osdTitle
 //   selector: .layout-mobile
@@ -114,6 +116,7 @@
   var osdRow = null
   var osdKey = ''
   var titled = null
+  var count = null
   var menus = marks('BadgeMenu')
   var heard = null
   var watching = false
@@ -142,6 +145,7 @@
     }
     if (!document.querySelector('.videoPlayerContainer')) {
       undraw()
+      countVersions(null, 0)
       if (titled) titled.removeAttribute('title')
       titled = null
     }
@@ -262,6 +266,21 @@
     }
     return null
   }
+  // Keep the translated label intact as the menu fills or is redrawn.
+  function countVersions(container, choices) {
+    var label = choices > 1 && container && !container.classList.contains('hide') && container.querySelector('.selectLabel')
+    if (count && count.parentNode !== label) {
+      if (count.parentNode) count.parentNode.removeChild(count)
+      count = null
+    }
+    if (!label) return
+    if (!count) {
+      count = document.createElement('span')
+      label.appendChild(count)
+    }
+    var text = ' (' + choices + ')'
+    if (count.textContent !== text) count.textContent = text
+  }
   // place writes the tooltip of the version menu and puts the row of the
   // version picked under it (see where), or in the track menus' block when
   // it is hidden. It changes nothing while the menu has focus, where it
@@ -288,6 +307,8 @@
       )
     }
     if (menu && !picking && document.activeElement === menu) return
+    var container = menu && menu.closest('.selectSourceContainer')
+    countVersions(container, menu && menu.options ? menu.options.length : 0)
     var version = picked(menu)
     if (menu) {
       var option = menu.options && menu.options[menu.selectedIndex]
@@ -298,7 +319,6 @@
     var form = page.querySelector('.trackSelections')
     var badges = answer.Show && version ? shown(version.Badges) : []
     if (!badges.length || !form || form.classList.contains('hide')) return undraw()
-    var container = menu && menu.closest('.selectSourceContainer')
     var mode = container && !container.classList.contains('hide') ? where(container) : 'tracks'
     var parent = mode === 'beside' ? container.parentNode : mode === 'inside' ? container : form
     var placed = pageRow && pageRow.parentNode === parent

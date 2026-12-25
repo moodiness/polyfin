@@ -563,7 +563,13 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 			if streams, read := ownAhead(ctx, entry.key()); read {
 				lists[i] = streams
 			} else {
-				lists[i], _ = s.fetchStreams(ownCtx, entry.installed, entry.contentType, entry.id)
+				streams, err := s.fetchStreams(ownCtx, entry.installed, entry.contentType, entry.id)
+				// A failed folder or IPTV lookup is not evidence that
+				// a title is missing. Do not schedule an addon retry.
+				if err != nil && mode == knownOnly {
+					unknown = append(unknown, entry)
+				}
+				lists[i] = streams
 			}
 			continue
 		}

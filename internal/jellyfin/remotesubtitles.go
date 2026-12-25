@@ -185,10 +185,7 @@ func (h *Handler) remoteSubtitleFile(w http.ResponseWriter, r *http.Request) {
 	}
 	text, err := h.subtitleFile(r.Context(), file)
 	if err != nil {
-		if r.Context().Err() == nil {
-			h.Logger.Warn("A subtitle could not be read", "addon", file.Addon, "error", err)
-		}
-		processingError(w, http.StatusInternalServerError)
+		h.subtitleReadError(w, r, file, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-subrip")

@@ -163,9 +163,8 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 	// reader disconnects, every worker can return its job to either
 	// channel without waiting for another worker or the reader.
 	pending := make([]accounts.ID, 0, len(items)+1)
-	jobs := make(chan *catalogJob, len(items))
+	queued := make([]*catalogJob, 0, len(items))
 	results := make(chan *catalogJob, len(items))
-	defer close(jobs)
 	for i, item := range items {
 		job := &catalogJob{index: i, title: catalogIdentity(item), pending: items[i : i+1], complete: true}
 		if q.Progress != nil {
@@ -183,7 +182,7 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 			if item.Kind == library.KindEpisode && len(pending) == 1 {
 				pending = append(pending, item.SeriesID)
 			}
-			jobs <- job
+			queued = append(queued, job)
 			continue
 		}
 		// These answers need no source or turn, even on a busy page.
@@ -196,6 +195,24 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 	}
 	if len(pending) > 0 {
 		work = h.Library.AvailabilityAhead(work, user, pending)
+	}
+	// A slow first batch should not hold up a result already in memory.
+	// Keep page order within each batch and check every title as usual.
+	jobs := make(chan *catalogJob, len(queued))
+	defer close(jobs)
+	if q.Progress != nil && len(queued) > CatalogCheckLimit {
+		later := queued[:0]
+		for _, job := range queued {
+			if h.Library.CatalogCheckReady(work, user, items[job.index]) {
+				jobs <- job
+			} else {
+				later = append(later, job)
+			}
+		}
+		queued = later
+	}
+	for _, job := range queued {
+		jobs <- job
 	}
 	var played map[accounts.ID]bool
 	if h.History != nil {
@@ -362,7 +379,7 @@ func (h *Handler) checkCatalogItem(ctx context.Context, user accounts.User, job 
 	defer func() { job.title.CheckedAt = new(h.now().UTC()) }()
 	if item := job.pending[0]; item.Kind == library.KindSeries {
 		var err error
-		job.pending, err = h.Library.CatalogEpisodes(ctx, user, item.ID, job.sample)
+		job.pending, ctx, err = h.Library.CatalogSample(ctx, user, item.ID, job.sample)
 		if err != nil || len(job.pending) == 0 {
 			if err == nil && job.complete {
 				job.title.State = "upcoming"
@@ -375,7 +392,7 @@ func (h *Handler) checkCatalogItem(ctx context.Context, user accounts.User, job 
 	}
 	e := job.pending[0]
 	job.pending = job.pending[1:]
-	found, err := h.findVersions(ctx, user, e.ID, &match, &catalogCheck{title: &job.title, played: played})
+	found, err := h.findVersions(ctx, user, e.ID, e.SeriesID, &match, &catalogCheck{title: &job.title, played: played})
 	if err == nil && found == watchlist.Available {
 		job.title.State = accounts.RequestAvailable
 		if e.Kind == library.KindEpisode {

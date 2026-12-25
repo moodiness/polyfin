@@ -425,6 +425,45 @@ func TestMoonfinDetailsCollectTheNextBatch(t *testing.T) {
 	}
 }
 
+// On a refresh four choices can be ready while the source that supplied
+// the other eight is still working. A TV app can keep that partial menu
+// until the next visit. Give the missing source the rest of the same turn.
+func TestMoonfinRefreshWaitsForTheRestOfThePreviousMenu(t *testing.T) {
+	t.Parallel()
+	first, more := newScriptedAddon(t, "First"), newScriptedAddon(t, "More")
+	const second = 3 * time.Second
+	h := coldOn(t, 0, second, first.url, more.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin", 1)
+	first.replies <- 4
+	more.replies <- 8
+	if got := <-h.askDetails(t.Context(), auth); got.err != nil || len(got.sources) != 12 {
+		t.Fatalf("initial menu: %d versions, %v", len(got.sources), got.err)
+	}
+	for _, n := range []int{8, 0} {
+		if _, err := h.library.ForgetVersionLists(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		first.replies <- 4
+		answer := h.askDetails(t.Context(), auth)
+		eventually(t, "four choices while the rest are pending", func() bool {
+			p := h.progress(t)
+			return p.Known == 4 && p.Pending > 0
+		})
+		select {
+		case got := <-answer:
+			t.Fatalf("the refresh stopped at %d versions while the other source was pending", len(got.sources))
+		case <-time.After(second / 3):
+		}
+		more.replies <- n
+		if got := <-answer; got.err != nil || len(got.sources) != 4+n {
+			t.Fatalf("refreshed menu: %d versions, want %d, %v", len(got.sources), 4+n, got.err)
+		}
+	}
+	if first.asked.Load() != 3 || more.asked.Load() != 3 || h.waiting() != 0 {
+		t.Fatal("duplicate requests or a wait left behind")
+	}
+}
+
 func TestMoonfinStopKeepsTheWholeVersionMenu(t *testing.T) {
 	t.Parallel()
 	addon := newScriptedAddon(t, "Batch")

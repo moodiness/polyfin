@@ -15,6 +15,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/speech"
+	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/subtitles"
 )
 
@@ -170,6 +171,64 @@ func TestASubtitleFileRefusedForItsSizeIsNotReadAgain(t *testing.T) {
 	}
 	if got := source.requests("/late.srt"); got != 2 {
 		t.Errorf("the file served late was asked for %d times, want one failure and one read", got)
+	}
+}
+
+func TestSubtitleRetriesRespectTheFilesWait(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, 10)
+	var clock atomic.Pointer[time.Time]
+	start := time.Now().UTC().Truncate(time.Second)
+	clock.Store(&start)
+	s.handler.now = func() time.Time { return *clock.Load() }
+	for i, tc := range []struct {
+		status int
+		header string
+		wait   time.Duration
+	}{
+		{429, "30", 30 * time.Second},
+		{429, "", 5 * time.Second},
+		{503, start.Add(time.Minute).Format(http.TimeFormat), time.Minute},
+		{429, "3600", 15 * time.Minute},
+		{429, "0", 0},
+		{503, "", 0},
+		{403, "30", 0},
+	} {
+		clock.Store(&start)
+		var reads atomic.Int32
+		source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/track.srt" && reads.Add(1) == 1 {
+				w.Header().Set("Retry-After", tc.header)
+				w.WriteHeader(tc.status)
+				return
+			}
+			_, _ = w.Write([]byte(smallSubtitle))
+		}))
+		t.Cleanup(source.Close)
+		file := library.ExternalSubtitle{ID: accounts.ID{byte(i + 1)}, URL: source.URL + "/track.srt"}
+		if _, err := s.handler.subtitleFile(t.Context(), file); err == nil {
+			t.Fatalf("HTTP %d: unexpected success", tc.status)
+		}
+		if tc.wait > 0 {
+			before := start.Add(tc.wait - time.Millisecond)
+			clock.Store(&before)
+			if _, err := s.handler.subtitleFile(t.Context(), file); !errors.Is(err, stremio.ErrAskedToWait) || reads.Load() != 1 {
+				t.Fatalf("HTTP %d, Retry-After %q: %v after %d reads", tc.status, tc.header, err, reads.Load())
+			}
+			// A renewed link has its own file identifier, even on the same host.
+			fresh := library.ExternalSubtitle{ID: accounts.ID{byte(i + 51)}, URL: source.URL + "/renewed.srt"}
+			if _, err := s.handler.subtitleFile(t.Context(), fresh); err != nil {
+				t.Fatal(err)
+			}
+		}
+		end := start.Add(tc.wait)
+		clock.Store(&end)
+		for range 2 {
+			text, err := s.handler.subtitleFile(t.Context(), file)
+			if err != nil || len(text.cues) != 1 || reads.Load() != 2 {
+				t.Fatalf("HTTP %d, Retry-After %q: recovery after %d reads: %v", tc.status, tc.header, reads.Load(), err)
+			}
+		}
 	}
 }
 
