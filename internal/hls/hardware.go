@@ -33,7 +33,8 @@ type Hardware struct {
 	// macOS; qsv for Intel GPUs and amf for AMD ones on Windows, which
 	// both decode through D3D11VA.
 	Method string
-	// Device is the render node VAAPI opens.
+	// Device is the render node VAAPI opens, or the NVIDIA model when
+	// Vulkan needs to open it by name on Windows.
 	Device string
 	// Encoders are those that encoded on it when timed, such as h264_nvenc.
 	Encoders []string
@@ -268,7 +269,7 @@ func (m *Manager) detect(want, device string) (*Hardware, []gpuFailure) {
 				}
 			}
 			if len(hw.Encoders) > 0 {
-				hw.ToneMapping = m.toneMaps(hw)
+				m.detectToneMapping(&hw)
 				hw.QVBR = hw.Method == "vaapi" && m.encodes(hw, hw.Encoders[0], "-rc_mode", "QVBR", "-global_quality", "25", "-b:v", "1000000", "-maxrate", "1500000") == nil
 				return &hw, failures
 			}
@@ -276,7 +277,7 @@ func (m *Manager) detect(want, device string) (*Hardware, []gpuFailure) {
 				if found := olderDriver.FindStringSubmatch(failure.err.Error()); found != nil && candidate.name == "nvenc" {
 					older, why := m.olderDriverHardware(hw, candidate, *failure, found[1])
 					if older != nil {
-						older.ToneMapping = m.toneMaps(*older)
+						m.detectToneMapping(older)
 						return older, failures
 					}
 					failure = &why
@@ -332,36 +333,98 @@ func linkerDirs() []string {
 	return append(dirs, "/lib/aarch64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/lib64", "/usr/lib64", "/lib", "/usr/lib", "/usr/local/lib")
 }
 
-// toneMaps reports whether hw tone maps HDR to SDR, as conversions would:
+// detectToneMapping checks whether hw tone maps HDR to SDR, as conversions would:
 // NVIDIA's GPU with libplacebo, Intel's with tonemap_vaapi or vpp_qsv,
 // and VideoToolbox with scale_vt. AMD's are never tried (see
 // Hardware.ToneMapping).
-func (m *Manager) toneMaps(hw Hardware) bool {
+func (m *Manager) detectToneMapping(hw *Hardware) {
 	x265 := slices.Contains(m.can.encoders, "libx265")
 	switch {
-	case hw.Method == "cuda":
-		return m.HasFilters("libplacebo") && m.placeboToneMaps(hw)
+	case hw.Method == "cuda" && m.HasFilters("libplacebo"):
+		hw.ToneMapping, hw.Device = m.placeboToneMapping(*hw)
 	case hw.Method == "vaapi" && m.vendorOf(hw.Device) == intelVendor:
-		return m.HasFilters("hwupload", "scale_vaapi", "tonemap_vaapi") && x265 && m.deviceToneMaps(hw)
+		hw.ToneMapping = m.HasFilters("hwupload", "scale_vaapi", "tonemap_vaapi") && x265 && m.deviceToneMaps(*hw)
 	case hw.Method == "videotoolbox":
-		return m.HasFilters("hwupload", "scale_vt") && x265 && m.deviceToneMaps(hw)
+		hw.ToneMapping = m.HasFilters("hwupload", "scale_vt") && x265 && m.deviceToneMaps(*hw)
 	case hw.Method == "qsv":
-		return m.HasFilters("hwupload", "hwmap", "vpp_qsv") && x265 && m.deviceToneMaps(hw)
+		hw.ToneMapping = m.HasFilters("hwupload", "hwmap", "vpp_qsv") && x265 && m.deviceToneMaps(*hw)
 	}
-	return false
 }
 
-// placeboToneMaps reports whether hw tone maps a quarter of a second of
-// test pattern, tagged as HDR10, on its Vulkan device: NVIDIA's Vulkan
-// driver may be missing from the container, or fail.
-func (m *Manager) placeboToneMaps(hw Hardware) bool {
-	hw.ToneMapping = true
-	v := VideoEncoding{Width: 160, Height: 90, ToneMap: true, Hardware: &hw}
-	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, toneMappingDevices...)
-	args = append(args, "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24", "-t", "0.25",
-		"-vf", "format=yuv420p10le,"+hdrTags+","+v.filters(),
-		"-c:v", hw.Encoders[0], "-f", "null", "-")
-	return m.succeeds(hw, args...)
+// placeboToneMapping reports whether hw tone maps a quarter of a second of
+// test pattern, tagged as HDR10, on its Vulkan device. On Windows the
+// same card can have different UUIDs in CUDA and Vulkan. Only then try
+// its name, keeping it for timings and playback if the same test passes.
+func (m *Manager) placeboToneMapping(hw Hardware) (ok bool, device string) {
+	ctx, cancel := context.WithTimeout(withFFmpeg(context.Background(), hw.FFmpeg), timingLimit)
+	defer cancel()
+	test := func(gpu Hardware) error {
+		gpu.ToneMapping = true
+		v := VideoEncoding{Width: 160, Height: 90, ToneMap: true, Hardware: &gpu}
+		level := "error"
+		if m.system == "windows" && gpu.Device == "" {
+			level = "verbose" // keep Vulkan's GPU listing if the UUID lookup fails
+		}
+		args := append([]string{"-hide_banner", "-nostdin", "-loglevel", level}, gpu.toneMappingDevices()...)
+		args = append(args, "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24", "-t", "0.25",
+			"-vf", "format=yuv420p10le,"+hdrTags+","+v.filters(),
+			"-c:v", gpu.Encoders[0], "-f", "null", "-")
+		_, err := m.timed(ctx, args)
+		return err
+	}
+	err := test(hw)
+	if err == nil {
+		return true, ""
+	}
+	if m.system != "windows" || ctx.Err() != nil {
+		return false, ""
+	}
+	_, list, found := strings.Cut(err.Error(), "GPU listing:")
+	if !found || !strings.Contains(list, "Unable to find device by given UUID") {
+		return false, ""
+	}
+	hw.Device = matchingNVIDIA(m.cudaDevices(ctx, hw), list)
+	if hw.Device == "" || test(hw) != nil {
+		return false, ""
+	}
+	return true, hw.Device
+}
+
+// cudaDevices asks the same NVENC encoder which GPUs it sees, including
+// when using the FFmpeg for older drivers. No other GPU tools are needed.
+func (m *Manager) cudaDevices(ctx context.Context, hw Hardware) string {
+	binary := hw.FFmpeg
+	if binary == "" {
+		binary = m.ffmpegPath()
+	}
+	cmd := exec.CommandContext(ctx, binary, "-hide_banner", "-nostdin", "-loglevel", "info",
+		"-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24", "-frames:v", "1",
+		"-c:v", hw.Encoders[0], "-gpu", "list", "-f", "null", "-")
+	stderr := &tail{limit: 16384}
+	cmd.Stderr = stderr
+	if cmd.Run() != nil {
+		return ""
+	}
+	return string(stderr.bytes())
+}
+
+// CUDA opens device zero. Vulkan can number the cards differently, for
+// example when an integrated GPU comes first. Accept model names without
+// FFmpeg option separators.
+var cudaZero = regexp.MustCompile(`\[ GPU #0 - < (NVIDIA [A-Za-z0-9][A-Za-z0-9 ._()-]*) >`)
+
+// FFmpeg matches a substring of the Vulkan name. Reject two identical
+// cards and a model that also matches a longer name (such as a Ti).
+func matchingNVIDIA(cuda, vulkan string) string {
+	found := cudaZero.FindStringSubmatch(cuda)
+	if found == nil {
+		return ""
+	}
+	model := found[1]
+	if strings.Count(cuda, model) != 1 || strings.Count(vulkan, model) != 1 || !strings.Contains(vulkan, ": "+model+" (discrete) (") {
+		return ""
+	}
+	return model
 }
 
 // deviceToneMaps reports whether hw, Intel's GPU or VideoToolbox, tone
@@ -775,10 +838,15 @@ func (m *Manager) succeeds(hw Hardware, args ...string) bool {
 	return err == nil
 }
 
-// toneMappingDevices open the NVIDIA GPU for CUDA and its Vulkan device
-// derived from it, for filters: libplacebo runs on the GPU that decodes and
-// encodes, whichever other GPUs Vulkan sees.
-var toneMappingDevices = []string{"-init_hw_device", "cuda=cu", "-init_hw_device", "vulkan=vk@cu", "-filter_hw_device", "vk"}
+// toneMappingDevices opens the same GPU for CUDA and libplacebo, by
+// derivation unless the Windows probe verified a unique model name.
+func (hw Hardware) toneMappingDevices() []string {
+	vulkan := "vulkan=vk@cu"
+	if hw.Device != "" {
+		vulkan = "vulkan=vk:" + hw.Device
+	}
+	return []string{"-init_hw_device", "cuda=cu", "-init_hw_device", vulkan, "-filter_hw_device", "vk"}
+}
 
 // Hardware is the GPU DetectHardware chose, nil for none.
 func (m *Manager) Hardware() *Hardware {
@@ -939,7 +1007,7 @@ func (v *VideoEncoding) inputs() []string {
 	case onGPU:
 		return hw.residentInputs()
 	case throughVulkan:
-		return append(slices.Clone(toneMappingDevices), "-hwaccel", "vulkan", "-hwaccel_device", "vk", "-hwaccel_output_format", "vulkan")
+		return append(hw.toneMappingDevices(), "-hwaccel", "vulkan", "-hwaccel_device", "vk", "-hwaccel_output_format", "vulkan")
 	case throughDevice:
 		switch {
 		case v.DecodeOnCPU:
@@ -955,9 +1023,9 @@ func (v *VideoEncoding) inputs() []string {
 	}
 	switch {
 	case hw.Method == "cuda" && v.toneMapsOnGPU() && v.DecodeOnCPU:
-		return slices.Clone(toneMappingDevices)
+		return hw.toneMappingDevices()
 	case hw.Method == "cuda" && v.toneMapsOnGPU():
-		return append(slices.Clone(toneMappingDevices), "-hwaccel", "cuda", "-hwaccel_device", "cu")
+		return append(hw.toneMappingDevices(), "-hwaccel", "cuda", "-hwaccel_device", "cu")
 	case hw.Method == "vaapi" && v.DecodeOnCPU:
 		// The upload before the encoder opens the render node.
 		return hw.devices()
