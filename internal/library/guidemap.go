@@ -287,7 +287,7 @@ func (s *Service) SetCatalogGuides(ctx context.Context, scope addons.Scope, key 
 	}
 	if c.Addon.Enabled {
 		fresh := slices.DeleteFunc(slices.Clone(c.Guides), func(g addons.Guide) bool { return !slices.Contains(added, g.ID) })
-		if err := s.refreshCatalog(ctx, c, fresh); err != nil {
+		if err := s.refreshCatalog(ctx, c, fresh, true); err != nil {
 			return CatalogGuides{}, err
 		}
 	}

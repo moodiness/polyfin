@@ -1722,6 +1722,8 @@ export type IptvSource = {
   checkedAt: string | null
   fetchedAt: string | null
   nextAt: string | null
+  /** Consecutive download failures, reset on success. */
+  failures: number
   /** Code of the last failure; empty after a success. */
   error: string
   /** The user agent its administrator set for its list and streams; empty for the default. */
@@ -2015,6 +2017,8 @@ export type CatalogGuide = {
   checkedAt: string | null
   fetchedAt: string | null
   nextAt: string | null
+  /** Consecutive download failures, reset on success. */
+  failures: number
   channels: number
   programmes: number
   error: string
@@ -2267,6 +2271,8 @@ type Guide = {
   error: string
   /** When the guide is fetched again; null without a guide or before its first fetch. */
   nextAt: string | null
+  /** Consecutive download failures, reset on success. */
+  failures: number
 }
 
 /** The most titles a library may be set to list; the least is 1. */

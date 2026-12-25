@@ -231,6 +231,7 @@ type sourceJSON struct {
 	CheckedAt    *time.Time `json:"checkedAt"`
 	FetchedAt    *time.Time `json:"fetchedAt"`
 	NextAt       *time.Time `json:"nextAt"`
+	Failures     int        `json:"failures"`
 	Error        string     `json:"error"`
 	// UserAgent is the one its administrator set for its list and
 	// streams, empty for the default.
@@ -386,7 +387,7 @@ func (h *handler) addonJSON(r *http.Request, scope addons.Scope, member bool, ad
 	o, n, vod := source.Options, source.Lineup, source.VOD
 	_, file := serverfile.Path(addon.ManifestURL)
 	result.Source = &sourceJSON{Address: result.ManifestURL, AddressWhole: addon.Tuner() || file, Channels: source.Channels, CheckedAt: source.CheckedAt, FetchedAt: source.FetchedAt,
-		NextAt: source.NextAt, Error: source.Error, UserAgent: source.UserAgent,
+		NextAt: source.NextAt, Failures: source.Failures, Error: source.Error, UserAgent: source.UserAgent,
 		Options: optionsJSON{Categories: o.Categories, Channels: o.Channels, Excluded: o.Excluded, NewChannels: o.NewChannels, Numbering: o.Numbering,
 			LiveTv: o.LiveTv, Movies: o.Movies, Series: o.Series, VODExcluded: o.VODExcluded, VODLibraries: o.VODLibraries, Enrichment: o.Enrichment,
 			MetadataNames: o.MetadataNames, DescribeAfterDownload: o.DescribeAfterDownload, TitleVersions: o.TitleVersions,
@@ -478,6 +479,7 @@ type libraryGuideJSON struct {
 	FetchedAt *time.Time `json:"fetchedAt"`
 	Channels  int        `json:"channels"`
 	Matched   int        `json:"matched"`
+	Failures  int        `json:"failures"`
 	Error     string     `json:"error"`
 	// NextAt is when the guide is fetched again: the settings'
 	// LiveTvRefreshHours after its last attempt, sooner after a failure,
@@ -496,15 +498,13 @@ type guideJSON struct {
 	NextAt     *time.Time `json:"nextAt"`
 	Channels   int        `json:"channels"`
 	Programmes int        `json:"programmes"`
+	Failures   int        `json:"failures"`
 	Error      string     `json:"error"`
 }
 
-func (h *handler) nextGuideFetch(guide addons.Guide, refreshHours int) *time.Time {
-	// A failed download is tried again sooner (see iptv.Backoff).
-	if h.Guides != nil {
-		if at, ok := h.Guides.GuideRetry(guide.ID); ok {
-			return &at
-		}
+func nextGuideFetch(guide addons.Guide, refreshHours int) *time.Time {
+	if guide.RetryAt != nil {
+		return guide.RetryAt
 	}
 	if guide.CheckedAt == nil {
 		return nil
@@ -514,8 +514,8 @@ func (h *handler) nextGuideFetch(guide addons.Guide, refreshHours int) *time.Tim
 
 func (h *handler) newGuideJSON(guide addons.Guide, refreshHours int) guideJSON {
 	return guideJSON{ID: guide.ID.String(), Position: guide.Position, URL: redactGuideURL(guide.URL), CheckedAt: guide.CheckedAt,
-		FetchedAt: guide.FetchedAt, NextAt: h.nextGuideFetch(guide, refreshHours), Channels: guide.Channels, Programmes: guide.Programmes,
-		Error: guide.Error}
+		FetchedAt: guide.FetchedAt, NextAt: nextGuideFetch(guide, refreshHours), Channels: guide.Channels, Programmes: guide.Programmes,
+		Failures: guide.Failures, Error: guide.Error}
 }
 
 func (h *handler) newGuidesJSON(guides []addons.Guide, refreshHours int) []guideJSON {
@@ -539,7 +539,8 @@ func (h *handler) newLibraryGuideJSON(l addons.Library, refreshHours int) *libra
 	if len(l.Guides) > 0 {
 		first := l.Guides[0]
 		result.URL, result.CheckedAt, result.FetchedAt, result.Error = redactGuideURL(first.URL), first.CheckedAt, first.FetchedAt, first.Error
-		result.NextAt = h.nextGuideFetch(first, refreshHours)
+		result.NextAt = nextGuideFetch(first, refreshHours)
+		result.Failures = first.Failures
 	}
 	return result
 }
@@ -1071,10 +1072,10 @@ func (h *handler) refreshAddon(w http.ResponseWriter, r *http.Request) {
 	}
 	// An IPTV source fetches its channel list again; how it went is in the
 	// answer.
-	if _, err := h.IPTV.Source(r.Context(), scope, id); err == nil {
+	if addon, err := h.Addons.Find(r.Context(), id); err == nil && addon.IPTV() {
 		err := h.IPTV.Refresh(context.WithoutCancel(r.Context()), scope, id, confined(r))
-		addon, findErr := h.Addons.Find(r.Context(), id)
-		h.answerAddon(w, r, scope, http.StatusOK, addon, errors.Join(err, findErr))
+		updated, findErr := h.Addons.InScope(r.Context(), scope, id)
+		h.answerAddon(w, r, scope, http.StatusOK, updated, errors.Join(err, findErr))
 		return
 	}
 	addon, changes, err := h.Addons.Refresh(r.Context(), scope, id, confined(r))

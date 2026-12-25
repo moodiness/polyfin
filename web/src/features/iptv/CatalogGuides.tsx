@@ -19,6 +19,7 @@ import {
   type CatalogTarget,
   type Scope,
 } from '@/api'
+import { DownloadFailures } from '@/features/iptv/DownloadFailures'
 import { useSessionUser } from '@/app/session'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
@@ -357,7 +358,10 @@ function GuideStatus({ guide }: { guide: CatalogGuide }) {
         )}
       </p>
       {guide.error !== '' && (
-        <p className="text-warn">{t.lineup.guideErrors[guide.error] ?? t.errors.generic}</p>
+        <p className="text-warn">
+          {t.lineup.guideErrors[guide.error] ?? t.errors.generic}
+          <DownloadFailures count={guide.failures} />
+        </p>
       )}
     </div>
   )

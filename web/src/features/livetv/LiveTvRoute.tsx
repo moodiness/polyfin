@@ -19,6 +19,7 @@ import {
   type Library,
   type Timer,
 } from '@/api'
+import { DownloadFailures } from '@/features/iptv/DownloadFailures'
 import { settingsPath } from '@/app/navigation'
 import { PageLayout } from '@/app/PageLayout'
 import { lineupPath } from '@/features/iptv/lineup'
@@ -202,10 +203,16 @@ function TvCatalogs({ libraries, addons }: { libraries: Library[]; addons: Addon
                           aria-hidden="true"
                           className="mt-px shrink-0"
                         />
-                        {t.livetv.guideLine(
-                          guide.position,
-                          t.lineup.guideErrors[guide.error] ?? t.errors.generic,
-                        )}
+                        <span>
+                          {t.livetv.guideLine(
+                            guide.position,
+                            t.lineup.guideErrors[guide.error] ?? t.errors.generic,
+                          )}
+                          <DownloadFailures
+                            count={guide.failures}
+                            nextAt={addon?.enabled ? guide.nextAt : null}
+                          />
+                        </span>
                       </p>
                     ))}
                   </div>
@@ -288,7 +295,7 @@ function IptvSourceBlock({ addon, source }: { addon: Addon; source: IptvSource }
                 ) : (
                   <RelativeTime iso={source.fetchedAt} />
                 )}
-                {source.nextAt !== null && (
+                {addon.enabled && source.nextAt !== null && (
                   <>
                     {', '}
                     {t.livetv.nextDownload} <RelativeTime iso={source.nextAt} />
@@ -308,7 +315,10 @@ function IptvSourceBlock({ addon, source }: { addon: Addon; source: IptvSource }
         />
       </RowList>
       {source.error !== '' && (
-        <Notice tone="warn">{t.iptv.errors[source.error] ?? t.errors.generic}</Notice>
+        <Notice tone="warn">
+          {t.iptv.errors[source.error] ?? t.errors.generic}
+          <DownloadFailures count={source.failures} />
+        </Notice>
       )}
       {source.options.liveTv ? (
         <>

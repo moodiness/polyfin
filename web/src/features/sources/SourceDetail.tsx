@@ -23,6 +23,7 @@ import {
   type LibraryChanges,
   type Scope,
 } from '@/api'
+import { DownloadFailures } from '@/features/iptv/DownloadFailures'
 import { computer, useServerSystem } from '@/app/serverSystem'
 import { docsUrl } from '@/app/Brand'
 import { useSessionUser } from '@/app/session'
@@ -371,6 +372,10 @@ export function SourceDetail({
         actions={fixes}
         className="mt-6"
       >
+        <DownloadFailures
+          count={addon.source.failures}
+          nextAt={addon.enabled ? addon.source.nextAt : null}
+        />
         {addon.source.checkedAt !== null && (
           <>
             {t.lineup.summary.lastAttempt}: <RelativeTime iso={addon.source.checkedAt} />
@@ -577,7 +582,7 @@ export function SourceDetail({
                       <RelativeTime iso={addon.source.fetchedAt} />
                     )}
                   </Fact>
-                  {addon.source.nextAt !== null && (
+                  {addon.enabled && addon.source.nextAt !== null && (
                     <Fact label={text.nextFetch}>
                       <RelativeTime iso={addon.source.nextAt} />
                     </Fact>

@@ -140,17 +140,13 @@ func (s *Service) RefreshGuides(ctx context.Context, all bool) error {
 		return err
 	}
 	interval := time.Duration(s.settings().LiveTvRefreshHours) * time.Hour
-	retries, err := s.guideRetries(ctx)
-	if err != nil {
-		return err
-	}
 	for _, c := range catalogs {
 		due := slices.DeleteFunc(slices.Clone(c.Guides), func(g addons.Guide) bool {
-			return !all && !iptv.Due(g.CheckedAt, retries[g.ID], interval, s.now()) &&
+			return !all && !iptv.Due(g.CheckedAt, g.RetryAt, interval, s.now()) &&
 				!serverfile.Changed(g.URL, g.CheckedAt, g.Error == guideFileUnreadable)
 		})
 		if len(due) > 0 {
-			if err := s.refreshCatalog(ctx, c, due); err != nil {
+			if err := s.refreshCatalog(ctx, c, due, false); err != nil && !errors.Is(err, addons.ErrInvalidLibrary) {
 				return err
 			}
 		}
@@ -166,38 +162,9 @@ func (s *Service) RefreshGuides(ctx context.Context, all bool) error {
 	return nil
 }
 
-// guideRetries maps the guides whose last download failed to their next
-// try, and remembers them for GuideRetry.
-func (s *Service) guideRetries(ctx context.Context) (map[accounts.ID]*time.Time, error) {
-	rows, err := s.db.Query(ctx, "SELECT id, next_try_at FROM live_guides WHERE next_try_at IS NOT NULL")
-	if err != nil {
-		return nil, err
-	}
-	retries := map[accounts.ID]*time.Time{}
-	var id accounts.ID
-	var at time.Time
-	_, err = pgx.ForEachRow(rows, []any{&id, &at}, func() error {
-		retries[id] = &at
-		return nil
-	})
-	if err == nil {
-		s.guides.mu.Lock()
-		s.guides.retries = map[accounts.ID]time.Time{}
-		for id, at := range retries {
-			s.guides.retries[id] = *at
-		}
-		s.guides.mu.Unlock()
-	}
-	return retries, err
-}
-
-// guideState is what the refreshes of the guides remember between runs:
-// when each guide whose last download failed is tried again, as known
-// since the guides were last looked for, and when past programmes were
-// last deleted.
+// guideState tracks when past programmes were last deleted.
 type guideState struct {
 	mu        sync.Mutex
-	retries   map[accounts.ID]time.Time
 	lastSweep time.Time
 }
 
@@ -213,29 +180,6 @@ func (s *Service) sweepDue(now time.Time) bool {
 	return true
 }
 
-// GuideRetry returns when a guide whose last download failed is tried
-// again, as known since the guides were last looked for.
-func (s *Service) GuideRetry(guide accounts.ID) (time.Time, bool) {
-	s.guides.mu.Lock()
-	defer s.guides.mu.Unlock()
-	at, ok := s.guides.retries[guide]
-	return at, ok
-}
-
-// rememberRetry records a guide's next try, the zero time after a success.
-func (s *Service) rememberRetry(guide accounts.ID, at time.Time) {
-	s.guides.mu.Lock()
-	defer s.guides.mu.Unlock()
-	if at.IsZero() {
-		delete(s.guides.retries, guide)
-		return
-	}
-	if s.guides.retries == nil {
-		s.guides.retries = map[accounts.ID]time.Time{}
-	}
-	s.guides.retries[guide] = at
-}
-
 // RefreshGuide fetches every XMLTV guide of one of the scope's live TV
 // catalogs now, then maps its channels again. How each download went is
 // stored with its guide; the error is only for an unknown catalog
@@ -246,21 +190,29 @@ func (s *Service) RefreshGuide(ctx context.Context, scope addons.Scope, key addo
 	if err != nil || !c.Addon.Enabled {
 		return err
 	}
-	return s.refreshCatalog(ctx, c, c.Guides)
+	return s.refreshCatalog(ctx, c, c.Guides, false)
 }
 
-// refreshCatalog fetches guides of a catalog, then maps its channels again.
-func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guides []addons.Guide) error {
+// refreshCatalog maps a catalog again after a successful download or
+// an edit to the list of guides (including a change of priority alone).
+// A failed retry leaves the channels and their mappings alone.
+func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guides []addons.Guide, edited bool) error {
 	ids := make([]accounts.ID, 0, len(guides))
 	for _, g := range guides {
-		if err := s.fetchGuide(ctx, c, g); err != nil {
+		stored, err := s.fetchGuide(ctx, c, g)
+		if err != nil {
 			return err
 		}
-		ids = append(ids, g.ID)
+		if stored {
+			ids = append(ids, g.ID)
+		}
+	}
+	if len(ids) == 0 && !edited {
+		return nil
 	}
 	// The downloads made new generations current.
 	c, err := s.addons.LiveCatalogOf(ctx, c.Scope, c.Key)
-	if err != nil {
+	if err != nil || !c.Addon.Enabled {
 		return err
 	}
 	_, err = s.automap(ctx, c, automapAutomatic, nil)
@@ -278,9 +230,10 @@ func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guid
 // They are written under the guide's next generation as the guide is
 // read, then made the current one, with the past programmes of the last
 // download that such archives still keep and the new one no longer gives;
-// a failure keeps the last download's and records why.
-func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons.Guide) error {
-	_, err, _ := s.flight.Do("guide "+g.ID.String(), func() (any, error) {
+// a failure keeps the last download's and records why. It reports
+// whether a new generation became current.
+func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons.Guide) (bool, error) {
+	stored, err, _ := s.flight.Do("guide "+g.ID.String(), func() (any, error) {
 		// A download waits for its place (see guideDownloadsAtOnce).
 		if c.Scope.Owner != nil {
 			select {
@@ -295,6 +248,17 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 			defer func() { <-s.guideDownloads }()
 		case <-ctx.Done():
 			return nil, ctx.Err()
+		}
+		// The catalog may have waited behind other downloads. Check inside
+		// the flight, before cleaning up, so a newer successful download
+		// cannot be mistaken for an interrupted one. A failure changes the
+		// retry schedule without changing the generation.
+		var current bool
+		err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM live_guides g JOIN addons a ON a.id = g.addon_id
+			WHERE g.id = $1 AND g.generation = $2 AND g.failures = $3 AND g.checked_at IS NOT DISTINCT FROM $4 AND a.enabled)`,
+			g.ID, g.Generation, g.Failures, g.CheckedAt).Scan(&current)
+		if err != nil || !current {
+			return nil, err
 		}
 		at := s.now()
 		generation := g.Generation + 1
@@ -335,6 +299,15 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 		default:
 			var pgErr interface{ SQLState() string }
 			if errors.As(err, &pgErr) {
+				// Deleting or replacing a guide while COPY is running
+				// removes the parent row. Only ignore that particular
+				// foreign key failure, so other catalogs still run.
+				if pgErr.SQLState() == "23503" {
+					var gone bool
+					if checkErr := s.db.QueryRow(ctx, "SELECT NOT EXISTS (SELECT 1 FROM live_guides WHERE id = $1)", g.ID).Scan(&gone); checkErr != nil || gone {
+						return nil, checkErr
+					}
+				}
 				return nil, err
 			}
 			code = guideUnreachable
@@ -350,19 +323,16 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 			if limited, ok := errors.AsType[*iptv.RateLimitError](err); ok {
 				after = limited.RetryAfter
 			}
-			var failures int
-			if err := s.db.QueryRow(ctx, "SELECT failures FROM live_guides WHERE id = $1", g.ID).Scan(&failures); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return nil, err
-			}
-			next := at.Add(iptv.Backoff(failures+1, time.Duration(s.settings().LiveTvRefreshHours)*time.Hour, after))
+			failed := s.now()
+			next := failed.Add(iptv.Backoff(g.Failures+1, time.Duration(s.settings().LiveTvRefreshHours)*time.Hour, after))
 			_, err := s.db.Exec(ctx, "UPDATE live_guides SET checked_at = $2, error = $3, failures = failures + 1, next_try_at = $4 WHERE id = $1",
-				g.ID, at, code, next)
-			s.rememberRetry(g.ID, next)
+				g.ID, failed, code, next)
 			return nil, err
 		}
 		// The programmes an archive keeps are copied without their folded
 		// titles: searches fold them before reading (see foldGuideTitles).
 		s.guideWrites.Add(1)
+		var updated bool
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 			kept, err := keepArchived(ctx, tx, g, generation, at, archives)
 			if err != nil {
@@ -373,7 +343,7 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
-			s.rememberRetry(g.ID, time.Time{})
+			updated = true
 			for _, table := range []string{"live_guide_programmes", "live_guide_channels"} {
 				if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE guide_id = $1 AND generation <> $2", g.ID, generation); err != nil {
 					return err
@@ -384,16 +354,16 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 		// Which download of each guide is current is read again (see
 		// longestProgrammes), whether the transaction ended stored or not.
 		s.guidesStored.Add(1)
-		if err != nil {
+		if err != nil || !updated {
 			return nil, err
 		}
 		s.analyzeGuides(ctx)
 		// The programmes an archive kept are copied without their folded
 		// titles, and those stored before Polyfin kept them may remain:
 		// they are folded now, as a download writes, not at each check.
-		return nil, s.foldGuideTitles(ctx)
+		return true, s.foldGuideTitles(ctx)
 	})
-	return err
+	return stored == true, err
 }
 
 // programmeRows feeds the programmes read from a guide to a COPY as they

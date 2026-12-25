@@ -129,7 +129,7 @@ func TestIPTVSources(t *testing.T) {
 	source, _ := body["source"].(map[string]any)
 	options, _ := source["options"].(map[string]any)
 	if body["kind"] != "m3u" || body["manifestUrl"] != provider+"/…" || source == nil || source["address"] != provider+"/…" || source["addressWhole"] != false ||
-		source["channels"] != 2.0 || source["error"] != "" || source["nextAt"] == nil || options["categories"] != "original" || options["newChannels"] != true {
+		source["channels"] != 2.0 || source["error"] != "" || source["failures"] != 0.0 || source["nextAt"] == nil || options["categories"] != "original" || options["newChannels"] != true {
 		t.Errorf("source: %v", body)
 	}
 	id := body["id"].(string)

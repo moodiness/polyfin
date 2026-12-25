@@ -210,7 +210,7 @@ func download(ctx context.Context, client requester, address string, confined bo
 	for attempt := 0; ; attempt++ {
 		err := downloadOnce(ctx, client, address, confined, limit, read)
 		var limited *RateLimitError
-		if !errors.As(err, &limited) {
+		if !errors.As(err, &limited) || limited.Status == 0 {
 			return err
 		}
 		wait := cmp.Or(limited.RetryAfter, RequestGap*2)

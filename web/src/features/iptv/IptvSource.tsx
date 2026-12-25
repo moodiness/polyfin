@@ -321,7 +321,7 @@ function Summary({
           {[
             { label: t.iptv.lastFetch, iso: source.fetchedAt, none: t.iptv.never },
             { label: text.lastAttempt, iso: source.checkedAt, none: t.iptv.never },
-            { label: t.iptv.nextFetch, iso: source.nextAt, none: '–' },
+            { label: t.iptv.nextFetch, iso: addon.enabled ? source.nextAt : null, none: '–' },
           ].map((item) => (
             <Fact key={item.label} label={item.label}>
               {item.iso ? <RelativeTime iso={item.iso} /> : item.none}

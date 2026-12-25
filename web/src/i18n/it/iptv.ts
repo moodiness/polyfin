@@ -3,8 +3,9 @@ import type en from '../en/iptv'
 const iptv: typeof en = {
   iptv: {
     address: 'Indirizzo',
-    lastFetch: 'Ultimo download',
-    nextFetch: 'Prossimo download',
+    lastFetch: 'Ultimo download riuscito',
+    nextFetch: 'Prossimo tentativo',
+    failures: 'Errori consecutivi',
     never: 'Mai',
     errors: {
       unreachable:
@@ -16,7 +17,7 @@ const iptv: typeof en = {
       malformed:
         'L’ultimo download non è riuscito: il server non ha restituito un elenco canali oppure ha rifiutato l’accesso. I canali precedenti vengono mantenuti.',
       rate_limited:
-        'L’ultimo download non è riuscito: il server ha chiesto a Polyfin di rallentare. Verrà ritentato tra qualche minuto; i canali precedenti vengono mantenuti.',
+        'Il fornitore ha chiesto di attendere prima di scaricare di nuovo la lista. I canali precedenti vengono mantenuti.',
       file_unreadable:
         'L’ultimo download non è riuscito: il file non c’è più, o Polyfin non può più leggerlo. I canali precedenti vengono mantenuti.',
       file_refused:
@@ -51,8 +52,7 @@ const iptv: typeof en = {
       malformed: 'L’ultimo recupero non è riuscito: questo file non è una guida XMLTV.',
       channels_unreachable:
         'L’ultimo recupero non è riuscito: l’add-on non ha elencato i canali di questo catalogo. Riprova più tardi.',
-      rate_limited:
-        'L’ultimo recupero non è riuscito: il server ha chiesto a Polyfin di rallentare. Verrà ritentato tra qualche minuto.',
+      rate_limited: 'Il fornitore ha chiesto di attendere prima di scaricare di nuovo la guida.',
       file_unreadable:
         'L’ultimo recupero non è riuscito: il file non c’è più, o Polyfin non può più leggerlo.',
       file_refused:
@@ -498,10 +498,10 @@ const iptv: typeof en = {
       ok: 'Scaricata',
       failing: 'Non riuscito',
       notYet: 'Non ancora scaricata',
-      fetched: 'Ultimo download',
+      fetched: 'Ultimo download riuscito',
       contents: (channels: string, programmes: string) =>
         `${channels} canali, ${programmes} programmi`,
-      next: 'Prossimo download',
+      next: 'Prossimo tentativo',
     },
     automap: {
       title: 'Associazione automatica',

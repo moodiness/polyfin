@@ -399,3 +399,46 @@ func TestUnwatchedStoreReadsTheDatabase(t *testing.T) {
 		t.Error("a change made elsewhere was not read")
 	}
 }
+
+// Looking for due guides reads each catalog's own list in priority
+// order, in a single query for all the catalogs together.
+func TestLiveCatalogsReadGuidesTogether(t *testing.T) {
+	t.Parallel()
+	store, counter, _ := countedStore(t)
+	ctx := t.Context()
+	tv := catalogs("tv", 4)
+	installed, err := store.Install(ctx, Shared(), newFakeAddon(t, tv).url("live"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range tv[:3] {
+		key := LibraryKey{AddonID: installed.ID, CatalogType: c.Type, CatalogID: c.ID}
+		if _, err := store.SetGuides(ctx, Shared(), key, []GuideAddress{{URL: "https://one.example/" + c.ID}, {URL: "https://two.example/" + c.ID}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, guided := range []bool{false, true} {
+		counter.queries.Store(0)
+		list, err := store.LiveCatalogs(ctx, guided)
+		want := len(tv)
+		if guided {
+			want--
+		}
+		if err != nil || len(list) != want {
+			t.Fatalf("got %d catalogs, want %d: %v", len(list), want, err)
+		}
+		if n := counter.queries.Load(); n > 2 {
+			t.Errorf("reading %d catalogs sent %d queries", len(list), n)
+		}
+		for _, c := range list {
+			g := c.Guides
+			if c.Key.CatalogID == tv[3].ID {
+				if g == nil || len(g) != 0 || guided {
+					t.Errorf("unexpected catalog without a guide: %+v", g)
+				}
+			} else if len(g) != 2 || g[0].URL != "https://one.example/"+c.Key.CatalogID || g[1].URL != "https://two.example/"+c.Key.CatalogID {
+				t.Errorf("catalog %s: guides %+v", c.Key.CatalogID, g)
+			}
+		}
+	}
+}

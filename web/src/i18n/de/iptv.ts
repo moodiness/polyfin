@@ -3,8 +3,9 @@ import type en from '../en/iptv'
 const iptv: typeof en = {
   iptv: {
     address: 'Adresse',
-    lastFetch: 'Letzter Download',
-    nextFetch: 'Nächster Download',
+    lastFetch: 'Letzter erfolgreicher Download',
+    nextFetch: 'Nächster Versuch',
+    failures: 'Fehlversuche in Folge',
     never: 'Nie',
     errors: {
       unreachable:
@@ -16,7 +17,7 @@ const iptv: typeof en = {
       malformed:
         'Der letzte Download ist fehlgeschlagen: Der Server hat keine Kanalliste zurückgegeben oder die Anmeldung abgelehnt. Die bisherigen Kanäle bleiben erhalten.',
       rate_limited:
-        'Der letzte Download ist fehlgeschlagen: Der Server hat Polyfin gebeten, langsamer zu werden. In einigen Minuten wird es erneut versucht; die bisherigen Kanäle bleiben erhalten.',
+        'Der Anbieter bittet um eine Pause vor dem nächsten Download der Liste. Die bisherigen Kanäle bleiben erhalten.',
       file_unreadable:
         'Der letzte Download ist fehlgeschlagen: Die Datei ist weg, oder Polyfin kann sie nicht mehr lesen. Die bisherigen Kanäle bleiben erhalten.',
       file_refused:
@@ -52,7 +53,7 @@ const iptv: typeof en = {
       channels_unreachable:
         'Der letzte Abruf ist fehlgeschlagen: Das Add-on hat die Kanäle dieses Katalogs nicht aufgelistet. Versuche es später erneut.',
       rate_limited:
-        'Der letzte Abruf ist fehlgeschlagen: Der Server hat Polyfin gebeten, langsamer zu werden. In einigen Minuten wird es erneut versucht.',
+        'Der Anbieter bittet um eine Pause vor dem nächsten Download des Programmführers.',
       file_unreadable:
         'Der letzte Abruf ist fehlgeschlagen: Die Datei ist weg, oder Polyfin kann sie nicht mehr lesen.',
       file_refused:
@@ -496,10 +497,10 @@ const iptv: typeof en = {
       ok: 'Heruntergeladen',
       failing: 'Fehlerhaft',
       notYet: 'Noch nicht heruntergeladen',
-      fetched: 'Letzter Download',
+      fetched: 'Letzter erfolgreicher Download',
       contents: (channels: string, programmes: string) =>
         `${channels} Kanäle, ${programmes} Sendungen`,
-      next: 'Nächster Download',
+      next: 'Nächster Versuch',
     },
     automap: {
       title: 'Automatische Zuordnung',
