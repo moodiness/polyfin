@@ -649,3 +649,72 @@ func TestSubtitleGraceEndsOnCancellation(t *testing.T) {
 		t.Fatal("cancelled request still waiting for subtitles")
 	}
 }
+
+// PlaybackInfo returns every version when the app asks for no particular
+// one. The descriptions of the others must not cost a query per file.
+func TestPlaybackInfoReadsTheRemainingAnalysesTogether(t *testing.T) {
+	t.Parallel()
+	db, counter := countedPool(t, migrated.New(t))
+	s := newServerFromPool(t, db, 10, "ffprobe-not-installed", "ffmpeg-not-installed", nil, nil)
+	p := manyOn(t, s, manyVersionsAddon(t, 32, nil))
+	p.analyzed(t, p.versions[0], "h264-aac-mp4")
+	profile := p.profile(t, "minimal")
+	ask := func() playbackAnswer {
+		t.Helper()
+		counter.reset()
+		a := p.ask(t, p.token, p.movie, profile, nil)
+		if len(a.MediaSources) != len(p.versions) || !a.MediaSources[0].SupportsDirectPlay {
+			t.Fatalf("got %d sources, want %d with direct play first", len(a.MediaSources), len(p.versions))
+		}
+		for i, source := range a.MediaSources {
+			if source.ETag != p.versions[i].ID.String() {
+				t.Fatalf("source %d changed position", i)
+			}
+		}
+		if n := counter.matching("FROM media_analyses WHERE"); n > 2 {
+			t.Errorf("%d reads of media analyses for %d sources", n, len(a.MediaSources))
+		}
+		return a
+	}
+	last := len(p.versions) - 1
+	if got := ask().MediaSources[last].MediaStreams; len(got) != 0 {
+		t.Fatalf("unexpected tracks before analysis: %v", got)
+	}
+	p.analyzed(t, p.versions[last], "h264-aac-mp4")
+	if got := ask().MediaSources[last].MediaStreams; len(got) == 0 {
+		t.Fatal("a later play missed the new analysis")
+	}
+}
+
+func TestPlaybackInfoBatchesFallbacksAfterTheAnalysisLimit(t *testing.T) {
+	t.Parallel()
+	db, counter := countedPool(t, migrated.New(t))
+	probe := newFakeProbe(t, true)
+	s := newServerFromPool(t, db, 10, probe.path, "ffmpeg-not-installed", nil, nil)
+	p := manyOn(t, s, manyVersionsAddon(t, 32, nil))
+	p.setting(t, func(settings *accounts.Settings) { settings.VersionAttempts = 1 })
+	p.switches(t, false)
+	p.remuxableVersion(t, p.versions[0], true)
+	last := p.versions[len(p.versions)-1]
+	p.analyzed(t, last, "h264-aac-mp4")
+	counter.reset()
+	source := firstSource(t, p.ask(t, p.token, p.movie, p.profile(t, "minimal"), nil))
+	if source.ETag != last.ID.String() || !source.SupportsDirectPlay || probe.runs() != 0 {
+		t.Fatalf("chose %s after %d probes, want the known direct play", source.ETag, probe.runs())
+	}
+	if n := counter.matching("FROM media_analyses WHERE"); n > 2 {
+		t.Errorf("%d reads of media analyses for %d candidates", n, len(p.versions))
+	}
+	// With the analysis budget exhausted a cancelled play must not
+	// continue on to the cached version or start any more queries.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	counter.reset()
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", nil)
+	choice := s.handler.choose(r, p.user, playable{item: library.Item{ID: last.Item}, versions: p.versions},
+		last.Item, playbackInfoRequest{}, candidates{order: []int{1, len(p.versions) - 1}, named: -1}, false)
+	defer choice.release()
+	if choice.decided != nil || counter.matching("FROM media_analyses WHERE") != 0 {
+		t.Fatal("a cancelled play still tried the remaining versions")
+	}
+}

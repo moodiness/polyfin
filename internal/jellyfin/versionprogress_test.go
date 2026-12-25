@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -371,6 +372,90 @@ func TestPlaybackInfoWaitsForTheAddonsAsked(t *testing.T) {
 	}
 	if got := h.progress(t); got != (VersionProgress{Pending: 0, Count: 4, Known: 4}) {
 		t.Errorf("once played: %+v", got)
+	}
+}
+
+// Picking an available file from an open page need not wait for another
+// addon, either in PlaybackInfo or when the player opens the file with
+// the title's identifier alone.
+func TestAPickedVersionStartsWhileAnotherAddonIsPending(t *testing.T) {
+	t.Parallel()
+	first, slow := newHeldAddon(t, "First", false), newHeldAddon(t, "Slow", false)
+	first.answer()
+	defer slow.answer()
+	probe := newFakeProbe(t, true)
+	h := heldOn(t, newProbingServer(t, 10, probe.path), first.url, slow.url)
+	h.library.SetPlayGrace(time.Minute)
+	h.sources(t)
+	h.reaches(t, VersionProgress{Pending: 1, Count: 2, Known: 2}, "First", "First")
+	picked := h.sources(t)[1].Id
+	select {
+	case a := <-h.askPlaybackInfo(t, picked):
+		if a.err != nil || a.status != http.StatusOK || len(a.info.MediaSources) != 1 || a.info.MediaSources[0].ETag != picked {
+			t.Fatalf("PlaybackInfo: %d %v %q, got %d versions", a.status, a.err, a.code, len(a.info.MediaSources))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the selected file waited for the other addon")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	r, _ := http.NewRequestWithContext(ctx, http.MethodGet, h.url+"/Videos/"+h.movie+"/stream?static=true", nil)
+	r.Header.Set("Authorization", app("tv", h.token))
+	r.Header.Set("Range", "bytes=0-3")
+	response, err := testClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusPartialContent || string(body) != "\x1a\x45\xdf\xa3" {
+		t.Fatalf("file: %d, %d bytes, %v", response.StatusCode, len(body), err)
+	}
+	slow.answer()
+	h.reaches(t, VersionProgress{Pending: 0, Count: 4, Known: 4}, "First", "First", "Slow", "Slow")
+	if first.asked.Load() != 1 || slow.asked.Load() != 1 {
+		t.Fatal("opening the chosen file repeated a stream request")
+	}
+}
+
+// A pending request is not permission to serve anything the device
+// remembers. The file still has to be available to this viewer now.
+func TestAPendingAddonDoesNotBypassVersionRestrictions(t *testing.T) {
+	t.Parallel()
+	first, slow := newHeldAddon(t, "First", false), newHeldAddon(t, "Slow", false)
+	first.answer()
+	defer slow.answer()
+	h := heldOn(t, newTestServer(t, 10), first.url, slow.url)
+	h.sources(t)
+	h.reaches(t, VersionProgress{Pending: 1, Count: 2, Known: 2}, "First", "First")
+	ctx := t.Context()
+	id, _ := accounts.ParseID(h.movie)
+	versions := h.library.FreshVersions(ctx, h.user, id)
+	if len(versions) != 2 {
+		t.Fatalf("got %d fresh versions", len(versions))
+	}
+	pick := versions[0]
+	ready := func(user accounts.User, selected accounts.ID) bool {
+		return len(h.handler.readyPick(ctx, user, id, selected)) > 0
+	}
+	if !ready(h.user, pick.ID) || ready(h.user, id) || ready(h.user, accounts.ID{42}) {
+		t.Fatal("only a particular file currently listed should start early")
+	}
+	restricted := h.user
+	restricted.QualityGroup = 720
+	if ready(restricted, pick.ID) {
+		t.Fatal("a 1080p choice passed the viewer's 720p limit")
+	}
+	restricted = h.user
+	restricted.VersionFilters.Words = []string{"First"}
+	if ready(restricted, pick.ID) {
+		t.Fatal("a hidden choice started early")
+	}
+	if _, err := h.library.BlockVersion(ctx, h.user.ID, pick, false, "wrong file"); err != nil {
+		t.Fatal(err)
+	}
+	if ready(h.user, pick.ID) || !ready(h.user, versions[1].ID) {
+		t.Fatal("the updated block was not respected")
 	}
 }
 

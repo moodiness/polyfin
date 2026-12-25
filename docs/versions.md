@@ -346,15 +346,19 @@ In **Content › Versions**, choose the user and a title, then **Simulate playba
 
 ### How Play waits for addons
 
-Play lists a title's versions as its details do, and asks the addons whose lists Polyfin does not keep (see [Title pages](#title-pages)):
+You can pick a version while the [title page](#title-pages) is still filling in. If the app sends that file's own identifier, Polyfin can start it while other addons answer. The file must still be available to your account and pass the server's rules and your filters.
 
-- **One version to play is enough:** once an addon gave one, Play waits at most 5 seconds for each next answer. An addon slower than that is left out of this play: one that no longer answers delays it 5 seconds, not the 30 seconds of its request.
-- **Its answer still counts:** it is kept when it comes, the request under way joined rather than sent again. The next plays and the title's page list its versions, and the web player adds them to an open page.
-- **No version to play yet:** while no addon gave one the user may play, torrents counted only for those who may, Play waits for every addon, 30 seconds each at most.
-- **None plays:** when none of the versions Play has plays, it waits for the addons it left out, then tries theirs.
-- **Expired lists:** they are played as they are, while their addons are asked again.
+Some apps send the title's identifier even when you pick the first version. Polyfin then chooses a version as it does when you press **Play** without picking one.
 
-Version order, pins, blocks and the 15 minutes a failed version is left out apply to the versions Play has.
+| What Polyfin knows | How long Play waits |
+|---|---|
+| No playable stream yet | Up to 30 seconds per addon. Torrents count only if your account can play them. |
+| At least one playable stream | Up to 5 seconds for each next answer. A stream in the episode or video's description counts too. |
+| None of the available versions works | Polyfin waits for the remaining answers and checks again. |
+
+Polyfin reuses requests already in progress. Late answers add versions to the open page in the web player and to future plays. Play can use an expired list while it refreshes, but that list alone cannot confirm a pick early.
+
+Version order, pins, blocks and the 15 minutes a failed version is left out still apply.
 
 ### Prefer versions the app plays without conversion
 

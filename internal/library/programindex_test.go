@@ -93,12 +93,12 @@ func lookups(seen []statement) (builds, programmes, scans int) {
 	return builds, programmes, scans
 }
 
-func (g indexedGuide) item(t *testing.T, id accounts.ID) (Item, error, []statement) {
+func (g indexedGuide) item(t *testing.T, id accounts.ID) (Item, []statement, error) {
 	t.Helper()
 	var item Item
 	var err error
 	seen := g.traced.run(func() { item, err = g.service.Item(t.Context(), g.member, id) })
-	return item, err, seen
+	return item, seen, err
 }
 
 // After a restart, a programme opened by its identifier is found in the
@@ -111,12 +111,12 @@ func TestProgrammesAreFoundInTheIndexAfterARestart(t *testing.T) {
 	g.download(t, programme("one", now.Add(-time.Hour), now.Add(time.Hour), "Now")+
 		programme("one", now.Add(time.Hour), now.Add(2*time.Hour), "Next")+
 		programme("two", now.Add(-30*time.Minute), now.Add(30*time.Minute), "Elsewhere"))
-	item, err, seen := g.item(t, g.id(0, now.Add(time.Hour)))
+	item, seen, err := g.item(t, g.id(0, now.Add(time.Hour)))
 	if builds, _, scans := lookups(seen); err != nil || item.Name != "Next" || item.Channel == nil || item.Channel.StremioID != g.channels[0] ||
 		builds != 1 || scans != 0 {
 		t.Fatalf("after a restart: %+v %v, %d builds, %d scans", item, err, builds, scans)
 	}
-	item, err, seen = g.item(t, g.id(1, now.Add(-30*time.Minute)))
+	item, seen, err = g.item(t, g.id(1, now.Add(-30*time.Minute)))
 	if builds, _, scans := lookups(seen); err != nil || item.Name != "Elsewhere" || builds != 0 || scans != 0 {
 		t.Errorf("another programme: %+v %v, %d builds, %d scans", item, err, builds, scans)
 	}
@@ -127,7 +127,7 @@ func TestProgrammesAreFoundInTheIndexAfterARestart(t *testing.T) {
 	}
 	for _, p := range listed {
 		g.service.programRefs.Delete(p.ID)
-		if found, err, _ := g.item(t, p.ID); err != nil || found.ID != p.ID || found.Name != p.Name || !found.StartDate.Equal(*p.StartDate) {
+		if found, _, err := g.item(t, p.ID); err != nil || found.ID != p.ID || found.Name != p.Name || !found.StartDate.Equal(*p.StartDate) {
 			t.Errorf("listed %+v, found %+v %v", p, found, err)
 		}
 	}
@@ -141,13 +141,13 @@ func TestMissesReadNoProgramme(t *testing.T) {
 	now := g.now
 	g.download(t, programme("one", now.Add(-time.Hour), now.Add(time.Hour), "Now"))
 	nothing := itemID("view|nothing-" + t.Name())
-	if _, err, seen := g.item(t, nothing); err != ErrNotFound {
+	if _, seen, err := g.item(t, nothing); err != ErrNotFound {
 		t.Fatalf("an identifier of nothing: %v", err)
 	} else if builds, _, scans := lookups(seen); builds != 1 || scans != 0 {
 		t.Errorf("the first miss: %d builds, %d scans", builds, scans)
 	}
 	for _, id := range []accounts.ID{nothing, itemID("view|other-" + t.Name()), g.id(0, now.Add(-2*time.Hour))} {
-		if _, err, seen := g.item(t, id); err != ErrNotFound {
+		if _, seen, err := g.item(t, id); err != ErrNotFound {
 			t.Errorf("a miss: %v", err)
 		} else if _, programmes, _ := lookups(seen); programmes != 0 {
 			t.Errorf("a miss read the programmes %d times: %v", programmes, seen)
@@ -163,15 +163,15 @@ func TestTheIndexFollowsTheGuides(t *testing.T) {
 	now := g.now
 	kept := programme("one", now.Add(-time.Hour), now.Add(time.Hour), "Kept")
 	g.download(t, kept+programme("one", now.Add(time.Hour), now.Add(2*time.Hour), "Removed"))
-	if item, err, _ := g.item(t, g.id(0, now.Add(time.Hour))); err != nil || item.Name != "Removed" {
+	if item, _, err := g.item(t, g.id(0, now.Add(time.Hour))); err != nil || item.Name != "Removed" {
 		t.Fatalf("before the download: %+v %v", item, err)
 	}
 	g.download(t, kept+programme("two", now.Add(time.Hour), now.Add(2*time.Hour), "Added"))
-	item, err, seen := g.item(t, g.id(1, now.Add(time.Hour)))
+	item, seen, err := g.item(t, g.id(1, now.Add(time.Hour)))
 	if builds, _, _ := lookups(seen); err != nil || item.Name != "Added" || builds != 1 {
 		t.Errorf("a programme added: %+v %v, %d builds", item, err, builds)
 	}
-	if _, err, seen := g.item(t, g.id(0, now.Add(time.Hour))); err != ErrNotFound {
+	if _, seen, err := g.item(t, g.id(0, now.Add(time.Hour))); err != ErrNotFound {
 		t.Errorf("a programme removed: %v", err)
 	} else if builds, _, _ := lookups(seen); builds != 0 {
 		t.Errorf("a programme removed: %d builds", builds)
@@ -180,7 +180,7 @@ func TestTheIndexFollowsTheGuides(t *testing.T) {
 	if _, err := g.service.db.Exec(t.Context(), "UPDATE live_guide_maps SET xmltv_id = xmltv_id"); err != nil {
 		t.Fatal(err)
 	}
-	item, err, seen = g.item(t, g.id(0, now.Add(-time.Hour)))
+	item, seen, err = g.item(t, g.id(0, now.Add(-time.Hour)))
 	if builds, _, _ := lookups(seen); err != nil || item.Name != "Kept" || builds != 1 {
 		t.Errorf("after a mapping: %+v %v, %d builds", item, err, builds)
 	}
@@ -237,7 +237,7 @@ func TestTheIndexHashesAsProgrammes(t *testing.T) {
 		t.Fatal("no programme")
 	}
 	g.service.programRefs.Delete(item.ID)
-	if found, err, _ := g.item(t, item.ID); err != nil || found.Name != "Zoned" || !found.StartDate.Equal(start) {
+	if found, _, err := g.item(t, item.ID); err != nil || found.Name != "Zoned" || !found.StartDate.Equal(start) {
 		t.Errorf("found %+v %v", found, err)
 	}
 }
@@ -256,7 +256,7 @@ func TestServersOpenTheProgrammesTheyListed(t *testing.T) {
 		guide indexedGuide
 		name  string
 	}{{first, "First"}, {second, "Second"}} {
-		item, err, seen := listed.guide.item(t, id)
+		item, seen, err := listed.guide.item(t, id)
 		if builds, _, _ := lookups(seen); err != nil || item.Name != listed.name || builds != 0 {
 			t.Errorf("the programme %s listed: %+v %v, %d builds", listed.name, item, err, builds)
 		}

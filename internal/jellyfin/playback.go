@@ -822,7 +822,18 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		}
 		passed[i] = true
 	}
-	sources := make([]MediaSourceInfo, 0, len(versions))
+	// The choice can take long enough for more analyses to arrive. Read
+	// the remaining descriptions together now, only for a full reply.
+	others := make([]accounts.ID, 0, len(versions)-1)
+	for j, other := range versions {
+		if j != chosen.index && !passed[j] && !unreadable[j] {
+			others = append(others, other.ID)
+		}
+	}
+	if len(others) > 0 {
+		r = r.WithContext(h.Playback.AnalyzedAhead(r.Context(), others))
+	}
+	sources := make([]MediaSourceInfo, 0, len(others)+1)
 	for j, other := range versions {
 		switch {
 		case j == chosen.index:
@@ -832,7 +843,8 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 			described := h.describedSource(r, p, other, id, namer)
 			// A version known to be above the user's limit, or taller than
 			// their quality group, is not offered as it is.
-			if described.Bitrate != nil && overUserLimit(request.userLimit, *described.Bitrate) || !user.FitsGroup(h.versionHeight(r.Context(), other)) {
+			if described.Bitrate != nil && overUserLimit(request.userLimit, *described.Bitrate) ||
+				user.QualityGroup > 0 && !user.FitsGroup(h.versionHeight(r.Context(), other)) {
 				described.SupportsDirectPlay, described.SupportsDirectStream = false, false
 			}
 			// An app may play a version it picks from this list as it is,
@@ -2054,8 +2066,15 @@ func (h *Handler) lastChosen(ctx context.Context, user accounts.User, grant play
 		return library.Version{}, false
 	}
 	if starting {
-		versions, err := h.Library.Versions(ctx, user, item.ID)
-		if err != nil || !slices.ContainsFunc(h.offered(ctx, user, item, versions), func(v library.Version) bool {
+		versions := h.readyPick(ctx, user, item.ID, chosen)
+		if versions == nil {
+			var err error
+			versions, err = h.Library.Versions(ctx, user, item.ID)
+			if err != nil {
+				return library.Version{}, false
+			}
+		}
+		if !slices.ContainsFunc(h.offered(ctx, user, item, versions), func(v library.Version) bool {
 			if v.ID != chosen || h.didNotStart(v) {
 				return false
 			}

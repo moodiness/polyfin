@@ -345,6 +345,49 @@ func watchSMB(t *testing.T, server *smbServer, changed func(paths []string)) err
 	return err
 }
 
+// A scan triggered by a new folder can finish before the first file is
+// copied into it. By then the split watch must cover that folder too.
+func TestASplitSMBWatchRefreshesBeforeReportingANewFolder(t *testing.T) {
+	t.Parallel()
+	const folder = "The General (1926)"
+	name := notifyName(folder, 0)
+	record := listRecord(0, uint32(len(name)), name)
+	binary.LittleEndian.PutUint32(record[56:], 0x10) // FILE_ATTRIBUTE_DIRECTORY
+	var pages atomic.Int32
+	server := serveSMBAs(t, &smbServer{
+		answers: [][]byte{notifyRecords(notifyRecord(0, uint32(len(name)), name))},
+		list: func() (uint32, []byte) {
+			// Initially empty. The next listing includes the new folder.
+			if pages.Add(1) == 2 {
+				return 0, listRecords(record)
+			}
+			return 0x80000006, []byte{9, 0, 0, 0, 0, 0, 0, 0, 0} // STATUS_NO_MORE_FILES
+		},
+	})
+	share := newSMB(server.url(), "", "", slog.New(slog.DiscardHandler))
+	defer share.close()
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	var refreshed, reported bool
+	err := share.watch(ctx, notifyHow{
+		split: true, armed: func() {},
+		skip: func(name string) bool {
+			refreshed = name == folder
+			return false
+		},
+		changed: func(paths []string) {
+			reported = slices.Contains(paths, folder)
+			if !refreshed {
+				t.Error("the new folder was reported before refreshing the split watch")
+			}
+			stop()
+		},
+	})
+	if err != nil || !reported {
+		t.Fatalf("new folder reported %t, error %v", reported, err)
+	}
+}
+
 // An answer to a folder's watch whose offsets and lengths do not hold in
 // it, or in the buffer asked for, ends the watch as a broken answer does:
 // nothing of it is read, and nothing is told.
