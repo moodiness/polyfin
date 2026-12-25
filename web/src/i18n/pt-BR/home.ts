@@ -57,6 +57,24 @@ const home: typeof en = {
     home: 'Voltar à página inicial',
   },
   dashboard: {
+    whatsNew: {
+      title: 'Novidades',
+      new: 'Não lida',
+      installed: 'Versão instalada',
+      all: 'Todas as versões',
+      highlights: {
+        '0.153.0':
+          'Confira as últimas atualizações na página inicial. Este navegador lembra quais versões cada administrador já leu.',
+        '0.152.0':
+          'Se uma fonte estiver ocupada, o Polyfin poderá tentar converter as legendas em imagem na próxima reprodução após a espera. Os outros arquivos continuam disponíveis.',
+        '0.151.0':
+          'A versão escolhida começa a tocar sem esperar pelos complementos mais lentos. O Polyfin também detecta arquivos copiados para novas pastas em um compartilhamento SMB.',
+        '0.150.0':
+          'Ao pesquisar ou abrir uma temporada, o Polyfin verifica primeiro os títulos com links recentes. Você também pode navegar pelos canais de TV ao vivo por categoria.',
+        '0.149.0':
+          'Os menus com muitas versões abrem mais rápido. Se um complemento estiver ocupado, o Polyfin continua atualizando as fontes em outros servidores.',
+      },
+    },
     overview: {
       greeting: (hour: number, name: string) =>
         `${hour >= 18 || hour < 5 ? 'Boa noite' : hour >= 12 ? 'Boa tarde' : 'Bom dia'}, ${name}`,

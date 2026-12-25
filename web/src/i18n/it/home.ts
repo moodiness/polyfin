@@ -57,6 +57,24 @@ const home: typeof en = {
     home: 'Torna alla Home',
   },
   dashboard: {
+    whatsNew: {
+      title: 'Novità',
+      new: 'Da leggere',
+      installed: 'Versione installata',
+      all: 'Tutte le versioni',
+      highlights: {
+        '0.153.0':
+          'Consulta gli ultimi aggiornamenti dalla pagina iniziale. Il browser ricorda quali versioni ha letto ciascun amministratore.',
+        '0.152.0':
+          'Se una fonte è occupata, Polyfin può riprovare a convertire i sottotitoli immagine alla prima riproduzione dopo l’attesa. Gli altri file restano disponibili.',
+        '0.151.0':
+          'La versione scelta si avvia senza aspettare le estensioni più lente. Polyfin rileva anche i file copiati nelle nuove cartelle di una condivisione SMB.',
+        '0.150.0':
+          'Nelle ricerche e nelle stagioni, Polyfin verifica prima i titoli con link recenti. Puoi anche sfogliare i canali TV in diretta per categoria.',
+        '0.149.0':
+          'I menu con molte versioni si aprono più velocemente. Se un’estensione è occupata, Polyfin continua ad aggiornare le fonti sugli altri server.',
+      },
+    },
     overview: {
       greeting: (hour: number, name: string) =>
         `${hour >= 18 || hour < 5 ? 'Buonasera' : hour >= 12 ? 'Buon pomeriggio' : 'Buongiorno'}, ${name}`,

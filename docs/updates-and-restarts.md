@@ -27,6 +27,14 @@ Polyfin becomes 1.0 once:
 
 From 1.0 on, no 1.x release removes or changes a setting, your data or an API (the Jellyfin API Polyfin answers, and the admin app's) without a migration and a note under **Upgrading**. A change that would break one waits for 2.0.
 
+## What changed on this server
+
+On **Home**, open **What’s new** to read short summaries of recent releases in the language of the admin app. The installed version comes first. If you skipped updates, **Unread** marks the releases since your last visit to the list. On your first visit, only the installed version has that mark.
+
+Closing the list clears the mark. The browser remembers the last version you read separately for each administrator and server. If the browser blocks storage, the mark may return when you leave Home and come back.
+
+The summaries ship with Polyfin and work with **Check for new versions** turned off. **Release notes** opens the full notes for that version on GitHub. **All releases** opens the complete history.
+
 ## New versions
 
 Polyfin tells administrators when a new version is out, while **Check for new versions** is on.

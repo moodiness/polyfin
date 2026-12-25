@@ -27,6 +27,7 @@ import { MemberHome } from './MemberHome'
 import { useLiveSessions } from './liveSessions'
 import { Bandwidth, PlayingNow } from './NowPlaying'
 import { RecentActivity } from './RecentActivity'
+import { ReleaseNotes } from './ReleaseNotes'
 import { RoomLight } from './RoomLight'
 import {
   ActionDialog,
@@ -86,6 +87,7 @@ function Overview({ name }: { name: string }) {
       <RoomLight posters={posters} lit={lit?.item?.posterId || null} />
       <PageLayout
         greeting
+        actions={<ReleaseNotes />}
         title={text.greeting(new Date().getHours(), name)}
         lede={
           sessions.data !== undefined && problems.data !== undefined

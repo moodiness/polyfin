@@ -57,6 +57,24 @@ const home: typeof en = {
     home: 'Zurück zur Startseite',
   },
   dashboard: {
+    whatsNew: {
+      title: 'Neuigkeiten',
+      new: 'Ungelesen',
+      installed: 'Installiert',
+      all: 'Alle Versionen',
+      highlights: {
+        '0.153.0':
+          'Auf der Startseite finden Sie die letzten Änderungen. Dieser Browser merkt sich für jedes Administratorkonto, welche Versionen Sie bereits gelesen haben.',
+        '0.152.0':
+          'Ist eine Quelle ausgelastet, kann Polyfin Bilduntertitel bei der nächsten Wiedergabe nach der Wartezeit erneut umwandeln. Andere Dateien bleiben verfügbar.',
+        '0.151.0':
+          'Die gewählte Version startet, während langsamere Erweiterungen noch antworten. Polyfin erkennt auch Dateien, die Sie in neue Ordner auf SMB-Freigaben kopieren.',
+        '0.150.0':
+          'Bei der Suche und beim Öffnen einer Staffel prüft Polyfin zuerst Titel mit aktuellen Streamlisten. Live-TV-Sender lassen sich auch nach Kategorie durchsuchen.',
+        '0.149.0':
+          'Menüs mit vielen Versionen öffnen sich schneller. Bei einer ausgelasteten Erweiterung kann Polyfin Quellen auf anderen Servern weiter aktualisieren.',
+      },
+    },
     overview: {
       greeting: (hour: number, name: string) =>
         `${hour >= 18 || hour < 5 ? 'Guten Abend' : hour >= 12 ? 'Guten Tag' : 'Guten Morgen'}, ${name}`,
