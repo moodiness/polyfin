@@ -236,6 +236,8 @@ func (s *Source) work(c *conn) {
 					return
 				}
 				continue
+			case err == errBlockDeferred:
+				continue
 			case errors.Is(err, io.EOF) && !errors.Is(err, ErrUnavailable):
 				// The file ends before the block (see unsatisfiable). A host
 				// closing the connection unanswered fails as any other: its
@@ -446,7 +448,8 @@ func (s *Source) pick(c *conn, fresh bool) (target, end int64, split *conn, ok b
 // waits for: not when another connection reaches it shortly. The source's
 // lock is held.
 func (s *Source) pickBlock(c *conn, block int64) (target, end int64, split *conn, ok bool) {
-	if !s.missing(block) {
+	// A deferred reader may not have woken to clear r.waiting yet.
+	if !s.missing(block) || s.wanted[block] == nil {
 		return 0, 0, nil, false
 	}
 	if c.connected && s.reaches(c, block) {
@@ -1181,6 +1184,9 @@ func (s *Source) connect(c *conn, block int64, skip int) error {
 				s.cache.press(c.slot)
 				go s.cache.limitHost(t.host, "HTTP "+strconv.Itoa(status))
 			}
+			if slowDown(status) && s.deferBlock(block, response) {
+				return errBlockDeferred
+			}
 			if !alone || attempt >= tries {
 				return statusError(response, kind)
 			}
@@ -1213,6 +1219,24 @@ func (s *Source) connect(c *conn, block int64, skip int) error {
 		}
 		_ = pause(c.slot.ctx, otherFileWait)
 	}
+}
+
+var errBlockDeferred = errors.New("the background readers yielded to a busy host")
+
+// deferBlock wakes the readers of block with the host's answer if
+// they can all yield and nothing else needs the block. The source
+// stays available to playback, including a reader arriving just now.
+func (s *Source) deferBlock(block int64, response *http.Response) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.wanted[block]
+	if w == nil || w.yielding != w.waiters || s.inWindow(block) || s.inWarm(block) {
+		return false
+	}
+	delete(s.wanted, block)
+	w.err = statusError(response, ErrSlowDown)
+	close(w.done)
+	return true
 }
 
 // answerHost is the host that answered a request sent to t: where the

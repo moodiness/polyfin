@@ -429,7 +429,10 @@ func (s *Source) exchange(ctx context.Context, ranges string, length int64, once
 	}
 	var held *slot
 	defer func() { s.cache.release(held) }()
-	cl := claim{state: func() (bool, bool) { return !once, ctx.Err() != nil }, done: ctx.Done(), firm: true}
+	// Like Once, a read that yields to a busy host waits for a slot.
+	// It still follows redirects and renews expired links normally.
+	background := once || yieldsOnBusy(ctx)
+	cl := claim{state: func() (bool, bool) { return !background, ctx.Err() != nil }, done: ctx.Done(), firm: true}
 	for attempt := 1; ; attempt++ {
 		s.cache.release(held)
 		held = nil
@@ -511,7 +514,7 @@ func (s *Source) exchange(ctx context.Context, ranges string, length int64, once
 			response.Body.Close()
 			cancel()
 			return statusError(response, ErrExpired)
-		case slowDown(status) && attempt < tries:
+		case slowDown(status) && !background && attempt < tries:
 			response.Body.Close()
 			cancel()
 			retryAfter = response.Header.Get("Retry-After")

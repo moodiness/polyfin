@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,7 @@ import (
 	"github.com/moodiness/polyfin/internal/localization"
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/ocr"
+	"github.com/moodiness/polyfin/internal/source"
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/subtitles"
 )
@@ -77,6 +79,8 @@ const (
 	// ocrFailureTTL is how long a track that could not be read is not
 	// queued again.
 	ocrFailureTTL = 6 * time.Hour
+	// Bound a busy file's wait as for external subtitles.
+	ocrWaitMost = 15 * time.Minute
 	// fetchRetry is how long after a failed download of a language's data
 	// it is not downloaded again by itself.
 	fetchRetry = time.Hour
@@ -120,6 +124,8 @@ type pictureTrack struct {
 // tracks to queue.
 type ocrJob struct {
 	track pictureTrack
+	// batch is shared only by the remote tracks of one queueTracks call.
+	batch *pictureBatch
 	// version is the version the track belongs to, analyzed, for a track
 	// queued as it plays.
 	version  library.Version
@@ -133,6 +139,22 @@ type ocrJob struct {
 	scanned *stremio.Stream
 }
 
+// ocrLink separates files on one host and lets a fresh link be tried
+// immediately. The wait cache keeps no signed URLs.
+type ocrLink struct {
+	version accounts.ID
+	url     [sha256.Size]byte
+}
+
+func pictureLink(version library.Version) ocrLink {
+	return ocrLink{version.ID, sha256.Sum256([]byte(version.URL))}
+}
+
+type pictureBatch struct {
+	link   ocrLink
+	tracks int
+}
+
 // pictureReader is the state of the reads of picture subtitles.
 type pictureReader struct {
 	mu     sync.Mutex
@@ -144,6 +166,11 @@ type pictureReader struct {
 	queue   []ocrJob
 	queued  map[ocrKey]bool
 	running int
+	// reading holds a remote file only while a track needs its bytes.
+	// Other files and the recognition of earlier tracks can run in parallel.
+	reading map[accounts.ID]ocrKey
+	waits   *cache.Cache[ocrLink, time.Time]
+	ranges  *cache.Cache[pictureRange, []byte]
 	// batchBytes bounds the pixels of the pictures of a track held at
 	// once: ocrBatchBytes, which tests lower.
 	batchBytes int
@@ -209,6 +236,9 @@ func (s *Service) UseTesseract(ffmpeg, dir string, reader TextReader) {
 	s.pictures.ffmpeg, s.pictures.dir, s.pictures.reader = ffmpeg, dir, reader
 	if s.pictures.queued == nil {
 		s.pictures.queued = map[ocrKey]bool{}
+		s.pictures.ranges = cache.New[pictureRange, []byte](256, 2*time.Minute).Sized(8<<20, func(data []byte) int { return cap(data) })
+		s.pictures.reading = map[accounts.ID]ocrKey{}
+		s.pictures.waits = cache.New[ocrLink, time.Time](2000, ocrWaitMost)
 		s.pictures.missing = map[string]bool{}
 		s.pictures.waiting = map[string][]ocrJob{}
 		s.pictures.fetching = map[string]bool{}
@@ -471,9 +501,18 @@ func (s *Service) queueTracks(ctx context.Context, version library.Version, anal
 			return
 		}
 	}
+	var batch *pictureBatch
 	jobs := make([]ocrJob, len(tracks))
+	zeroAt := s.zeroOf(version, analysis)
 	for i, track := range tracks {
-		jobs[i] = ocrJob{track: track, version: version, analysis: analysis, input: input, zeroAt: s.zeroOf(version, analysis)}
+		jobs[i] = ocrJob{track: track, version: version, analysis: analysis, input: input, zeroAt: zeroAt}
+		if track.key.kind == ocrVersion && version.Torrent == nil {
+			if batch == nil {
+				batch = &pictureBatch{link: pictureLink(version)}
+			}
+			batch.tracks++
+			jobs[i].batch = batch
+		}
 	}
 	s.enqueue(jobs...)
 }
@@ -526,6 +565,11 @@ func (s *Service) queueJobs(jobs []ocrJob) {
 		if _, failed := s.pictures.failed.Get(job.track.key); failed {
 			continue
 		}
+		if job.batch != nil {
+			if until, ok := s.pictures.waits.Get(job.batch.link); ok && s.pictures.now().Before(until) {
+				continue
+			}
+		}
 		s.pictures.queued[job.track.key] = true
 		s.pictures.queue = append(s.pictures.queue, job)
 	}
@@ -536,8 +580,10 @@ func (s *Service) queueJobs(jobs []ocrJob) {
 // allows. The caller holds s.pictures.mu.
 func (s *Service) startReads() {
 	for s.pictures.running < s.settings().SubtitleOCRTracks && len(s.pictures.queue) > 0 {
-		job := s.pictures.queue[0]
-		s.pictures.queue = s.pictures.queue[1:]
+		job, ok := s.pictures.nextJob()
+		if !ok {
+			return
+		}
 		s.pictures.running++
 		added := s.pictures.languagesAdded
 		go func() {
@@ -545,6 +591,11 @@ func (s *Service) startReads() {
 			s.pictures.mu.Lock()
 			s.pictures.running--
 			delete(s.pictures.queued, job.track.key)
+			// A saved copy, a missing language or an error can end the
+			// job before it releases the file in trackPictures.
+			if s.pictures.reading[job.version.ID] == job.track.key {
+				delete(s.pictures.reading, job.version.ID)
+			}
 			// A track left unread for want of its language's data waits
 			// for it in the same step as it stops counting as queued: the
 			// download ending with the data queues the tracks waiting, and
@@ -569,6 +620,50 @@ func (s *Service) startReads() {
 	}
 }
 
+// nextJob takes the first job free to start. A second track of the
+// same file waits in the queue, without taking a worker or a host slot.
+// The caller holds p.mu.
+func (p *pictureReader) nextJob() (ocrJob, bool) {
+	for i, job := range p.queue {
+		if job.batch != nil {
+			if _, reading := p.reading[job.version.ID]; reading {
+				continue
+			}
+			p.reading[job.version.ID] = job.track.key
+		}
+		copy(p.queue[1:i+1], p.queue[:i])
+		p.queue[0] = ocrJob{}
+		p.queue = p.queue[1:]
+		return job, true
+	}
+	return ocrJob{}, false
+}
+
+// pausePictures leaves the remaining tracks for a later play. Even a
+// zero delay is no reason to try each track in the same batch.
+func (s *Service) pausePictures(job ocrJob, status *source.StatusError) {
+	p := &s.pictures
+	p.mu.Lock()
+	now := p.now()
+	wait := 5 * time.Second
+	if !status.RetryAt.IsZero() {
+		wait = min(max(status.RetryAt.Sub(now), 0), ocrWaitMost)
+	}
+	if wait > 0 {
+		p.waits.Put(job.batch.link, now.Add(wait))
+	}
+	p.queue = slices.DeleteFunc(p.queue, func(other ocrJob) bool {
+		if other.batch != nil && other.batch.link == job.batch.link {
+			delete(p.queued, other.track.key)
+			return true
+		}
+		return false
+	})
+	p.mu.Unlock()
+	s.logger.Info("A busy source postponed reading picture subtitles into text", "addon", job.version.AddonLog,
+		"status", status.Status, "wait", wait.Round(time.Second))
+}
+
 // runJob reads a track, or queues those of a local file a scan found. It
 // returns the language of a track left unread for want of its data, empty
 // for any other.
@@ -584,6 +679,10 @@ func (s *Service) runJob(job ocrJob) string {
 	}
 	missing, err := s.readPictures(ctx, job)
 	if err != nil {
+		if status, ok := errors.AsType[*source.StatusError](err); ok && job.batch != nil && slowStatus(status.Status) {
+			s.pausePictures(job, status)
+			return ""
+		}
 		// A torrent that did not send in time is read again when the track
 		// is next queued (see passing).
 		if !passing(job.version, err) {
@@ -752,9 +851,18 @@ func (s *Service) trackPictures(ctx context.Context, job ocrJob, ffmpeg, dir str
 		}
 		return ocr.VobSub(ctx, data, sub, emit)
 	case track.key.kind == ocrVersion:
-		t, blocks, err := s.pictureBlocks(ctx, job.version, job.analysis, track.key.stream)
+		if job.batch != nil {
+			ctx = source.YieldOnBusy(ctx)
+		}
+		t, blocks, err := s.pictureBlocks(ctx, job)
 		if err != nil {
 			return err
+		}
+		if job.batch != nil {
+			s.pictures.mu.Lock()
+			delete(s.pictures.reading, job.version.ID)
+			s.startReads()
+			s.pictures.mu.Unlock()
 		}
 		return decodePictureBlocks(ctx, t, blocks, emit)
 	default:
@@ -802,7 +910,8 @@ func decodePictureBlocks(ctx context.Context, track container.Track, blocks []co
 // Matroska file through its index, as text and PGS tracks are read whole
 // (see readBlocks): within the same bounds of requests, and of reads at
 // once from its host and from every host.
-func (s *Service) pictureBlocks(ctx context.Context, version library.Version, analysis media.Analysis, stream int) (container.Track, []container.Block, error) {
+func (s *Service) pictureBlocks(ctx context.Context, job ocrJob) (container.Track, []container.Block, error) {
+	version, analysis, stream := job.version, job.analysis, job.track.key.stream
 	release, err := s.hostReads.acquire(ctx, hostOf(version.URL))
 	if err != nil {
 		return container.Track{}, nil, err
@@ -829,9 +938,40 @@ func (s *Service) pictureBlocks(ctx context.Context, version library.Version, an
 	if !ok || !track.Decodable {
 		return container.Track{}, nil, ErrNotLocated
 	}
-	blocks, err := m.SubtitleBlocks(ctx, newBoundedFetcher(src, s.trackShare), track.Number)
+	bounded := newBoundedFetcher(src, s.trackShare)
+	var fetcher container.Fetcher = bounded
+	if job.batch != nil && job.batch.tracks > 1 {
+		fetcher = pictureFetcher{bounded, job.batch, s.pictures.ranges}
+	}
+	blocks, err := m.SubtitleBlocks(ctx, fetcher, track.Number)
 	s.noteRanges(version, src)
 	return track, blocks, err
+}
+
+// A Matroska index check can read the same cluster for several tracks.
+// Share complete single ranges within that batch only. The batch pointer
+// keeps separate plays apart, even when the file has the same URL.
+type pictureRange struct {
+	batch *pictureBatch
+	span  container.Range
+}
+
+type pictureFetcher struct {
+	*boundedFetcher
+	batch  *pictureBatch
+	ranges *cache.Cache[pictureRange, []byte]
+}
+
+func (f pictureFetcher) Fetch(ctx context.Context, off int64, n int) ([]byte, error) {
+	key := pictureRange{f.batch, container.Range{Off: off, N: n}}
+	if data, ok := f.ranges.Get(key); ok {
+		return data, nil
+	}
+	data, err := f.boundedFetcher.Fetch(ctx, off, n)
+	if err == nil && len(data) == n {
+		f.ranges.Put(key, data)
+	}
+	return data, err
 }
 
 // copyPictures has FFmpeg copy a track, stream, out of a local file or
