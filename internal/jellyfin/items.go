@@ -237,11 +237,15 @@ func (h *Handler) addMediaSources(r *http.Request, user accounts.User, dto *Base
 	} else if detail {
 		var complete bool
 		var err error
+		start := time.Now()
 		p, complete, err = h.knownPlayable(r.Context(), user, item, opened)
 		if err != nil && r.Context().Err() == nil {
 			h.Logger.Warn("The versions of a title could not be listed", "error", err)
 		}
 		sources = h.mediaSources(r, p, opened)
+		if err == nil {
+			h.recordVersionMenu(r.Context(), user, item, sources, complete, start)
+		}
 		if len(sources) == 0 {
 			sources = []MediaSourceInfo{h.placeholderSource(r, item)}
 		}

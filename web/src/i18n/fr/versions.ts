@@ -72,6 +72,13 @@ const versions: typeof en = {
     pinDone: 'Version épinglée.',
     unpinDone: 'Version désépinglée.',
     sources: 'Flux par source',
+    menus: 'Dernières réponses aux applications TV',
+    menusHelp:
+      'Les cinq dernières fiches de ce compte, de la plus récente à la plus ancienne. Le temps indiqué correspond à la préparation de la liste des versions. L’application peut ensuite filtrer cette liste.',
+    menuPending: 'Sources en attente',
+    menuCounts: (total: number, tracks: number) =>
+      `${total} version${total > 1 ? 's' : ''} · ${tracks} avec pistes`,
+    lastLookup: (ms: string) => `Dernière recherche en ${ms} ms`,
     sourceStates: {
       known: 'A répondu',
       stale: 'Expirée, redemandée',

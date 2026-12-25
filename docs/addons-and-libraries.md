@@ -307,7 +307,7 @@ A library can have its own maximum instead, lower or higher, and list only one g
 A longer **Keep version lists for (minutes)** sends fewer requests to the stream addon. That helps with providers that refuse too many, but new versions show up later.
 
 - **Preparing playback ahead:** it readies the next episode a minute before that time ends, at most 9 minutes and at least 1 minute before the end of the episode.
-- **Follow-up requests:** whatever the setting, Polyfin asks an addon again 10 seconds after its first answer for a title. It asks once more 30 seconds later while the answers grow, for addons that gather other addons' streams (see [Title pages](versions.md#title-pages)).
+- **Follow-up requests** run 10 seconds after an addon's first answer for a title, whatever the setting. Polyfin asks once more 30 seconds later if the answer contains more distinct playable files (see [Title pages](versions.md#title-pages)).
 - **Old lists:** once that time has passed, a title opened again still shows the versions known before at once, even old ones, while Polyfin asks the addons again. Polyfin keeps the old lists 24 hours more for this.
 - **Partial answers:** versions missing from a new answer that lists only part of them stay listed, until Polyfin stops asking that addon again.
 

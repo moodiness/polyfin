@@ -200,6 +200,7 @@ func (h *handler) versionEpisodes(w http.ResponseWriter, r *http.Request) {
 // own.
 type versionsJSON struct {
 	Preview        *jellyfin.PlaybackPreview    `json:"preview,omitempty"`
+	Menus          []versionMenuJSON            `json:"menus,omitempty"`
 	Sources        []versionSourceExplainedJSON `json:"sources"`
 	Pending        int                          `json:"pending"`
 	Criteria       []string                     `json:"criteria"`
@@ -213,11 +214,21 @@ type versionsJSON struct {
 	Decisions      []playDecisionJSON           `json:"decisions"`
 }
 
+type versionMenuJSON struct {
+	At         time.Time `json:"at"`
+	App        string    `json:"app"`
+	Versions   int       `json:"versions"`
+	WithTracks int       `json:"withTracks"`
+	Pending    bool      `json:"pending"`
+	ElapsedMS  int64     `json:"elapsedMs"`
+}
+
 type versionSourceExplainedJSON struct {
 	ID       string              `json:"id"`
 	Name     string              `json:"name"`
 	Embedded bool                `json:"embedded"`
 	State    string              `json:"state"`
+	LookupMS int64               `json:"lookupMs,omitempty"`
 	Streams  []versionStreamJSON `json:"streams"`
 }
 
@@ -448,6 +459,10 @@ func (h *handler) titleVersions(w http.ResponseWriter, r *http.Request) {
 	if result.Criteria == nil {
 		result.Criteria = []string{}
 	}
+	for _, menu := range explained.Menus {
+		result.Menus = append(result.Menus, versionMenuJSON{At: menu.At, App: menu.App, Versions: menu.Versions,
+			WithTracks: menu.WithTracks, Pending: menu.Pending, ElapsedMS: menu.Elapsed.Milliseconds()})
+	}
 	for _, source := range explained.Sources {
 		streams := make([]versionStreamJSON, 0, len(source.Streams))
 		for _, stream := range source.Streams {
@@ -475,8 +490,12 @@ func (h *handler) titleVersions(w http.ResponseWriter, r *http.Request) {
 			}
 			streams = append(streams, listed)
 		}
-		result.Sources = append(result.Sources, versionSourceExplainedJSON{ID: source.Addon.String(), Name: source.Name,
-			Embedded: source.Embedded, State: source.State, Streams: streams})
+		listed := versionSourceExplainedJSON{ID: source.Addon.String(), Name: source.Name,
+			Embedded: source.Embedded, State: source.State, Streams: streams}
+		if source.Lookup > 0 {
+			listed.LookupMS = max(1, source.Lookup.Milliseconds())
+		}
+		result.Sources = append(result.Sources, listed)
 	}
 	if pin := explained.Pin; pin != nil {
 		result.Pin = &versionPinJSON{Version: pin.Version.String(), Name: pin.Name, Filename: pin.Filename, Size: pin.Size,

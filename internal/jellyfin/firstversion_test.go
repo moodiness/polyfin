@@ -163,8 +163,18 @@ func TestMoonfinDetailsListTwoVersionsBeforeAnalysis(t *testing.T) {
 		}
 	}
 	check(answer)
+	// If reopening started a new window, the same outstanding request
+	// would hold the second page for twelve seconds.
+	h.handler.firstVersions.mu.Lock()
+	h.handler.firstVersions.second = time.Minute
+	h.handler.firstVersions.mu.Unlock()
 	check(h.askDetails(t.Context(), auth))
-	slow.replies <- 0
+	slow.replies <- 3
+	eventually(t, "the late versions", func() bool { return h.progress(t).Known == 5 })
+	got := <-h.askDetails(t.Context(), auth)
+	if got.err != nil || len(got.sources) != 5 {
+		t.Fatalf("after the slow reply: %d versions, error %v", len(got.sources), got.err)
+	}
 	if first.asked.Load() != 1 || next.asked.Load() != 1 || slow.asked.Load() != 1 {
 		t.Fatal("reopening the title asked the addons again")
 	}
@@ -187,6 +197,11 @@ func TestAndroidTVDetailsWaitForTwoOfferedVersions(t *testing.T) {
 	if first.asked.Load() != 1 || next.asked.Load() != 1 || h.waiting() != 0 {
 		t.Fatal("duplicate requests or a wait left behind")
 	}
+	movie, _ := accounts.ParseID(h.movie)
+	explained, err := h.handler.ExplainVersions(t.Context(), h.user, movie)
+	if err != nil || len(explained.Menus) != 1 || explained.Menus[0].App != "Jellyfin for Android TV" || explained.Menus[0].Versions != 2 {
+		t.Fatalf("Android TV menu: %+v, %v", explained.Menus, err)
+	}
 }
 
 func TestMoonfinDetailsGiveUpAfterOneSecondByDefault(t *testing.T) {
@@ -205,6 +220,14 @@ func TestMoonfinDetailsGiveUpAfterOneSecondByDefault(t *testing.T) {
 	}
 	slow.answer()
 	h.reaches(t, VersionProgress{Count: 2, Known: 2}, "Slow", "Slow")
+	movie, _ := accounts.ParseID(h.movie)
+	explained, err := h.handler.ExplainVersions(t.Context(), h.user, movie)
+	if err != nil || len(explained.Menus) != 1 || explained.Menus[0].Versions != 0 || !explained.Menus[0].Pending {
+		t.Fatalf("a placeholder must not count as a version: %+v, %v", explained.Menus, err)
+	}
+	if len(explained.Sources) != 1 || explained.Sources[0].Lookup <= 0 {
+		t.Fatalf("missing time for the slow source: %+v", explained.Sources)
+	}
 	if slow.asked.Load() != 1 {
 		t.Fatal("the timeout started another request")
 	}
@@ -449,6 +472,20 @@ func TestMoonfinStopKeepsTheWholeVersionMenu(t *testing.T) {
 		t.Fatalf("refresh after stop: HTTP %d, %d items", code, len(page.Items))
 	}
 	check(*page.Items[0].MediaSources)
+	movie, _ := accounts.ParseID(h.movie)
+	explained, err := h.handler.ExplainVersions(t.Context(), h.user, movie)
+	if err != nil || len(explained.Menus) != 2 {
+		t.Fatalf("only the two detail responses count: %+v, %v", explained.Menus, err)
+	}
+	after, initial := explained.Menus[0], explained.Menus[1]
+	if after.App != "Moonfin" || after.Versions != 64 || after.WithTracks != 1 || after.Pending ||
+		initial.Versions != 64 || initial.WithTracks != 0 || initial.Pending || after.At.Before(initial.At) {
+		t.Fatalf("menu history after stop: %+v", explained.Menus)
+	}
+	other, err := h.handler.ExplainVersions(t.Context(), h.testServer.user("other", nil), movie)
+	if err != nil || len(other.Menus) != 0 || len(other.Sources) != 1 || other.Sources[0].Lookup != 0 {
+		t.Fatalf("another user's diagnostics: %+v, %v", other.Menus, err)
+	}
 	if n := addon.asked.Load(); n != 1 {
 		t.Fatalf("addon asked %d times", n)
 	}

@@ -87,7 +87,17 @@ Polyfin keeps no maximum of versions, and ignores seeders, source, size and lang
 - the ordering: **Order versions by** criteria, quality group, and whether hide rules, or the user's version filters, would hide every version, so they hide none;
 - the title's last 5 plays by any user, kept in memory for 24 hours after its last play and lost at a restart: user, device, app, whether the app picked from its version menu, the version chosen and how it plays, and each version tried with its result: plays, could not be read, did not start, torrent or conversion limit, conversion not allowed, not analyzed before, or still being read when the play went on with another.
 
-Actions:
+#### Comparing a TV app with the server
+
+Select the viewer under **As user** and open the same movie or episode. **Recent TV app responses** shows up to five details responses to Moonfin and Jellyfin for Android TV, newest first. Each row gives the time, the number of versions Polyfin offered, how many included tracks, and how long it took to prepare the list. A placeholder counts as zero. **Waiting for more sources** means a lookup for a new or expired list was still pending.
+
+If choices disappear after playback, compare the rows from before and after stopping. An app can filter the choices or keep a previous response. Playing one selected version does not replace the list in this history. A new row appears only when the app requests details again. Reload the admin page to see the latest responses.
+
+Under **Streams by source**, **Last lookup** gives the time from starting a background lookup for this account and title until it ended, including time spent waiting for a shared request. Scheduled follow-ups leave this time alone. A cached list can have no timing for the selected account.
+
+Polyfin keeps these diagnostics in memory. It tracks up to 2,000 account and title pairs for each feature. Response history expires 24 hours after the last recorded response and lookup times expire five minutes after the last lookup request. A restart clears both.
+
+#### Actions
 
 - **Pin** puts a version first for every user, in details and `PlaybackInfo`, ahead of the criteria; others keep their order. Play starts it, and fallbacks follow it.
   - A version picked in the version menu still plays.
@@ -158,10 +168,10 @@ After that, a reopened title shows old versions at once while addons are re-aske
   - Preloading, every 15 minutes all night, asked an addon answering only notices for an episode up to 96 times a day; it now asks it 5 times the first day, then once a day.
 - A failed request is remembered for 3 minutes: opening the title, and its versions page, list the addon's earlier versions, or none, without asking it again, and the page counts it as answered. Play, **Try again**, **Ask addons again** and [Refresh metadata](jellyfin-compatibility.md#refresh-metadata) ask at once.
 
-Gathering addons answer first with what arrived within their own time limit, and get the rest moments later. So Polyfin re-asks an addon 10 seconds after its first answer for a title, and again 30 seconds later if that answer listed more playable streams.
+Gathering addons answer first with what arrived within their own time limit, and get the rest moments later. Polyfin asks an addon again 10 seconds after its first answer for a title, and once more 30 seconds later if that answer listed more distinct playable files.
 
-- It keeps the longer list, from then on for **Keep version lists for (minutes)**, never a shorter one, comparing with the addon's previous answer, not old versions still listed.
-- It stops at an answer with no more streams, an error, or when the list is dropped, by [Refresh metadata](jellyfin-compatibility.md#refresh-metadata) or [forgetting the version lists](#forgetting-the-version-lists), or expires. Late answers never revive such lists.
+- Each file counts once in the comparison, even if the addon gives it several links. Polyfin uses the filename and size when both are available, otherwise the link. It compares with the addon's previous answer and excludes older files temporarily kept during a refresh.
+- Polyfin stops when an answer adds no more distinct files, an error occurs, or the list expires or is dropped by [Refresh metadata](jellyfin-compatibility.md#refresh-metadata) or [forgetting the version lists](#forgetting-the-version-lists). Late answers never revive such lists.
 - It re-asks only addons it asked itself, not kept lists, and never IPTV sources, whose streams are Polyfin's own.
 - Addon subtitles are re-asked alike, keeping the longer list.
 - Opening and playing never wait for these requests.
@@ -200,7 +210,7 @@ In apps:
 - Other Jellyfin apps show the versions available when the page opens. To see versions that arrive later, reopen the title or press Play. A title can be played even before its versions are known (see [How Play waits for addons](#how-play-waits-for-addons)).
   - With **Wait for the first version** on under **Settings › Version choice**, a movie or episode page can wait up to **Longest wait (seconds)** for a version the user can choose. Versions hidden by rules, excluded by the user's quality group or unavailable after recent failures do not count.
   - For Jellyfin for Android TV and Moonfin, Polyfin gives addons already answering up to one second to supply two choices, even with **Wait for the first version** off. With the setting on, this second counts toward the limit. After that, the page waits only if it still has no version.
-  - Moonfin can keep the list from the first response until you leave the title. When two choices are ready and another addon is still answering, Polyfin collects nearby replies for up to 200 milliseconds within that same second. The timer never restarts.
+  - Moonfin can keep the list from the first response until you leave the title. When two choices are ready and another addon is still answering, Polyfin collects nearby replies for up to 200 milliseconds within that same second. Reopening the title with the same account shares the remaining time. Once it runs out, the page can show the choices already available immediately. A new addon lookup gets a new window.
   - The page opens as soon as the addons finish or the wait expires, even if they found nothing. Pages opening the same title share the requests. At most 8 pages wait at once on the server. Others open immediately.
   - Closing the page leaves the addon requests running. Their results are available next time.
   - Lists, home rows and search can show versions already found while another addon is still answering. They start no extra requests to fill a version list. Play keeps its own timing. The web player adds versions as they arrive.

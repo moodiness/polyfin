@@ -121,7 +121,7 @@ func (s *Service) FollowedProgress(ctx context.Context, user accounts.User, id a
 	if !ok {
 		return 0, nil, false
 	}
-	pending = s.pendingOf(user.ID, page.t, page.serving)
+	pending = s.pendingOf(user.ID, page.t, page.serving, nil)
 	versions, _ = s.listVersions(ctx, page.t, page.serving, knownOnly, s.settings().TorrentsAllowed(user))
 	return pending, versions, true
 }

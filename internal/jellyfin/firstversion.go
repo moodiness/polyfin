@@ -93,6 +93,58 @@ func (w *firstVersionWaits) changed(title accounts.ID) {
 	}
 }
 
+// versionMenuApp is the app whose details need two choices to show a
+// version menu. Only the fixed app name is kept in diagnostics.
+func versionMenuApp(c caller) string {
+	if c.APIKey != nil || webClient(c.Device.Client) || webClient(c.Client) {
+		return ""
+	}
+	client := strings.TrimSpace(cmp.Or(c.Client, c.Device.Client))
+	name, _, _ := strings.Cut(client, " ")
+	switch {
+	case strings.EqualFold(name, "Moonfin"):
+		return "Moonfin"
+	case strings.EqualFold(client, "Jellyfin for Android TV"), strings.EqualFold(client, "Android TV"):
+		return "Jellyfin for Android TV"
+	}
+	return ""
+}
+
+// VersionMenu describes the versions in a TV app's item details before
+// any filtering by the app. A placeholder is never a version.
+type VersionMenu struct {
+	At         time.Time
+	App        string
+	Versions   int
+	WithTracks int
+	Pending    bool
+	Elapsed    time.Duration
+}
+
+// Keep only counts and timing for the last five detail responses. An
+// explicit PlaybackInfo request for one version is not a menu refresh.
+func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, item library.Item, sources []MediaSourceInfo, complete bool, start time.Time) {
+	if item.Kind != library.KindMovie && item.Kind != library.KindEpisode || ctx.Err() != nil {
+		return
+	}
+	c := callerFrom(ctx)
+	app := versionMenuApp(c)
+	if app == "" || c.User.ID != user.ID {
+		return
+	}
+	now := time.Now()
+	menu := VersionMenu{At: now, App: app, Versions: len(sources), Pending: !complete, Elapsed: now.Sub(start)}
+	for _, source := range sources {
+		if len(source.MediaStreams) != 0 {
+			menu.WithTracks++
+		}
+	}
+	h.menus.Update(versionPageKey{user.ID, item.ID}, func(kept []VersionMenu, _ bool) ([]VersionMenu, bool) {
+		// Readers may still be using the previous slice.
+		return append([]VersionMenu{menu}, kept[:min(4, len(kept))]...), true
+	})
+}
+
 // awaitFirstVersion joins the requests already in progress for a movie
 // or episode. The web player adds versions as they arrive. Give Moonfin
 // and Jellyfin for Android TV up to one second for a pair in the initial
@@ -108,10 +160,9 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 	}
 	seconds := h.Accounts.Settings().FirstVersionWait
 	want := 1
-	client := strings.TrimSpace(cmp.Or(c.Client, c.Device.Client))
-	name, _, _ := strings.Cut(client, " ")
-	moonfin := strings.EqualFold(name, "Moonfin")
-	if moonfin || strings.EqualFold(client, "Jellyfin for Android TV") || strings.EqualFold(client, "Android TV") {
+	app := versionMenuApp(c)
+	moonfin := app == "Moonfin"
+	if app != "" {
 		want = 2
 	} else if seconds == 0 {
 		return versions, complete
@@ -154,7 +205,16 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 			}
 			// Moonfin keeps the first list until the viewer leaves the page.
 			// Collect nearby replies once, within the same one-second limit.
-			batch = time.After(second / 5)
+			left, asking := h.Library.CollectFor(user, item.ID, second/5)
+			if !asking {
+				// The last answer arrived while we counted the choices.
+				// Read it before reporting the list as complete.
+				continue
+			}
+			if left == 0 {
+				return versions, false
+			}
+			batch = time.After(left)
 		}
 		select {
 		case <-changed:

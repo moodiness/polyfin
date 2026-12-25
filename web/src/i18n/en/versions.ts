@@ -70,6 +70,13 @@ const versions = {
     pinDone: 'Version pinned.',
     unpinDone: 'Version unpinned.',
     sources: 'Streams by source',
+    menus: 'Recent TV app responses',
+    menusHelp:
+      'Polyfin shows the last five detail responses for this account, newest first. Times cover preparing the version list. The app may filter it further.',
+    menuPending: 'Waiting for more sources',
+    menuCounts: (total: number, tracks: number) =>
+      `${total} ${total === 1 ? 'version' : 'versions'} · ${tracks} with tracks`,
+    lastLookup: (ms: string) => `Last lookup in ${ms} ms`,
     sourceStates: {
       known: 'Answered',
       stale: 'Expired, asked again',

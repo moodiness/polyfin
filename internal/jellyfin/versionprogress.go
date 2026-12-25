@@ -476,10 +476,10 @@ func (h *Handler) titleProgress(w http.ResponseWriter, r *http.Request, user acc
 // asked again. Its zero value is ready.
 type versionSearches struct {
 	mu   sync.Mutex
-	last map[searchKey]time.Time
+	last map[versionPageKey]time.Time
 }
 
-type searchKey struct {
+type versionPageKey struct {
 	user, title accounts.ID
 }
 
@@ -489,14 +489,14 @@ func (s *versionSearches) allow(user, title accounts.ID, now time.Time) (bool, t
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.last == nil {
-		s.last = map[searchKey]time.Time{}
+		s.last = map[versionPageKey]time.Time{}
 	}
 	for key, at := range s.last {
 		if now.Sub(at) >= searchInterval {
 			delete(s.last, key)
 		}
 	}
-	key := searchKey{user, title}
+	key := versionPageKey{user, title}
 	if at, ok := s.last[key]; ok {
 		return false, searchInterval - now.Sub(at)
 	}

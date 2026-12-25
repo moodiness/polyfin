@@ -360,6 +360,7 @@ type SourceExplained struct {
 	Name     string
 	Embedded bool
 	State    string
+	Lookup   time.Duration
 	Streams  []StreamExplained
 }
 
@@ -409,10 +410,16 @@ func (s *Service) ExplainVersions(ctx context.Context, user accounts.User, id ac
 		embedded = &SourceExplained{Addon: t.embeddedBy.addon.ID, Name: t.embeddedBy.addon.Name(), Embedded: true, State: ListKnown}
 	}
 	explained.Sources = make([]SourceExplained, len(serving))
+	// Use a single snapshot. A quick reply can finish between gathering
+	// the streams and counting the requests still outstanding.
+	missing := make(map[streamKey]bool, len(unknown))
+	for _, entry := range unknown {
+		missing[entry.key()] = true
+	}
 	for i, source := range serving {
 		state := ListKnown
 		switch {
-		case slices.ContainsFunc(unknown, func(other streamSource) bool { return other.key() == source.key() }):
+		case missing[source.key()]:
 			state = ListAsked
 			if lists[i] != nil {
 				state = ListStale
@@ -421,6 +428,15 @@ func (s *Service) ExplainVersions(ctx context.Context, user accounts.User, id ac
 			state = ListFailed
 		}
 		explained.Sources[i] = SourceExplained{Addon: source.addon.ID, Name: source.addon.Name(), State: state}
+	}
+	if a, ok := s.asked.Get(askedKey{user.ID, t.item}); ok {
+		a.mu.Lock()
+		for i, source := range serving {
+			if !missing[source.key()] {
+				explained.Sources[i].Lookup = a.elapsed[source.addon.ID]
+			}
+		}
+		a.mu.Unlock()
 	}
 	choices := s.versionChoices(ctx)
 	note := func(source int, stream stremio.Stream, version Version, step string) {
@@ -440,6 +456,8 @@ func (s *Service) ExplainVersions(ctx context.Context, user accounts.User, id ac
 		explained.Sources = slices.Insert(explained.Sources, 0, *embedded)
 	}
 	s.askStreams(ctx, user, t, unknown)
-	explained.Pending = s.pendingOf(user.ID, t, serving)
+	// The page must read again even if an addon finished since the
+	// snapshot. Its answer isn't in the list sent to the administrator.
+	explained.Pending = s.pendingOf(user.ID, t, serving, missing)
 	return explained, nil
 }
