@@ -404,6 +404,7 @@ In **Settings › Conversion (transcoding) › Picture subtitles**:
 What is read:
 
 - PGS and VobSub tracks inside an addon's Matroska file, read through the file's index as text tracks are, within the same request limits (see [Text tracks inside files](#text-tracks-inside-files)).
+- When several tracks need the same part of a remote file, Polyfin can reuse the bytes during that batch. The shared cache holds up to 8 MiB across all files.
 - The tracks of local files and discs, which FFmpeg copies out without conversion.
 - PGS files (`.sup`) and VobSub pairs (`.idx` and `.sub`) beside local files.
 - Of a `.idx` file listing several tracks, the first is read.
@@ -447,7 +448,10 @@ When it runs:
 | Inside an addon's file | Its version and stream |
 | A subtitle file beside a local file | Its path, size and modification time |
 
-- A track that could not be read is tried again after 6 hours.
+- If an addon's file returns HTTP 429, 502, 503 or 504, Polyfin pauses picture subtitle requests for that file. Other files and fresh links can still be read.
+- For HTTP 429 and 503, Polyfin follows `Retry-After` in seconds or as a date, up to 15 minutes. Without a usable delay, it waits 5 seconds.
+- The next play that needs a text copy after the wait tries again. Video playback keeps its usual retries, and saved copies stay available.
+- A track Polyfin cannot decode is tried again after 6 hours.
 - A track of a torrent version whose pieces did not come in time is tried again at the next play (see [Torrents](torrents.md#deadlines)).
 - A track in which Tesseract finds no text gets no copy.
 

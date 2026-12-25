@@ -28,6 +28,7 @@ import (
 	"github.com/moodiness/polyfin/internal/bandwidth"
 	"github.com/moodiness/polyfin/internal/diskspace"
 	"github.com/moodiness/polyfin/internal/relayed"
+	"github.com/moodiness/polyfin/internal/stremio"
 )
 
 const (
@@ -88,6 +89,9 @@ var ErrExpired = fmt.Errorf("%w: the link expired", ErrUnavailable)
 type StatusError struct {
 	Status int
 	Kind   error
+	// RetryAt is when a busy host asked to be tried again. Zero when
+	// it gave no usable delay. Never keep the raw response header.
+	RetryAt time.Time
 	// Reply tells what the answer was, by its headers (see Reply), when
 	// they tell its media type or size; nil otherwise.
 	Reply *Reply
@@ -105,6 +109,10 @@ func (e *StatusError) Error() string {
 // told by its headers, its body unread.
 func statusError(response *http.Response, kind error) *StatusError {
 	e := &StatusError{Status: response.StatusCode, Kind: kind}
+	now := time.Now()
+	if wait, ok := stremio.ResponseRetryAfter(response, now); ok {
+		e.RetryAt = now.Add(wait)
+	}
 	size, err := strconv.ParseInt(response.Header.Get("Content-Length"), 10, 64)
 	if err != nil || size < 0 {
 		size = -1
@@ -1059,13 +1067,27 @@ func (s *Source) nudgeConns() {
 	}
 }
 
+type yieldOnBusyKey struct{}
+
+// YieldOnBusy marks background reads that can wait for a later play.
+// A busy host is not asked again for these reads alone. A playback
+// waiting for the same block still gets its usual retries.
+func YieldOnBusy(ctx context.Context) context.Context {
+	return context.WithValue(ctx, yieldOnBusyKey{}, true)
+}
+
+func yieldsOnBusy(ctx context.Context) bool {
+	return ctx.Value(yieldOnBusyKey{}) != nil
+}
+
 type want struct {
 	done chan struct{}
 	more chan struct{} // the next part of this block arrived for a relay
 	err  error
 	// waiters counts the readers waiting, since when the first did.
-	waiters int
-	since   time.Time
+	waiters  int
+	yielding int // how many of the waiters can yield to a busy host
+	since    time.Time
 }
 
 // Release tells the cache a reader is done with the source. The last one
@@ -1286,6 +1308,10 @@ func (s *Source) waitRead(ctx context.Context, r *Reader, block int64, off int, 
 		s.wanted[block] = w
 	}
 	w.waiters++
+	yield := yieldsOnBusy(ctx)
+	if yield {
+		w.yielding++
+	}
 	r.waiting = block
 	closed := r.doneLocked()
 	s.kick()
@@ -1322,6 +1348,9 @@ func (s *Source) waitRead(ctx context.Context, r *Reader, block int64, off int, 
 		break
 	}
 	r.waiting = -1
+	if yield {
+		w.yielding--
+	}
 	if w.waiters--; w.waiters == 0 && s.wanted[block] == w {
 		delete(s.wanted, block)
 	}
@@ -1908,8 +1937,8 @@ func nearSize(size, announced int64) bool {
 // backoff is how long to wait before the next attempt: what the source
 // asks for, up to maxWait, or a growing delay, up to maxBackoff.
 func backoff(attempt int, retryAfter string) time.Duration {
-	if seconds, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && seconds >= 0 {
-		return min(time.Duration(seconds)*time.Second, maxWait)
+	if seconds, err := strconv.ParseInt(strings.TrimSpace(retryAfter), 10, 64); err == nil && seconds >= 0 {
+		return time.Duration(min(seconds, int64(maxWait/time.Second))) * time.Second
 	}
 	return min(time.Duration(1<<min(attempt, 8))*250*time.Millisecond, maxBackoff)
 }
