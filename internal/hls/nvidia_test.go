@@ -36,6 +36,7 @@ func TestMatchingNVIDIA(t *testing.T) {
 		{"option separator", strings.Replace(cudaList, "4090", "4090,x=1", 1), strings.Replace(vulkanList, "4090", "4090,x=1", 1), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if got := matchingNVIDIA(tc.cuda, tc.vulkan); got != tc.want {
 				t.Errorf("matched %q, want %q", got, tc.want)
 			}
@@ -61,6 +62,7 @@ func TestNVIDIAToneMappingRetry(t *testing.T) {
 		{"conversion still fails", "windows", uuidFailure, true, false, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ffmpeg := fixtureFFmpeg(t, "nvenc-list", cudaList)
 			hw := Hardware{Method: "cuda", Encoders: []string{"h264_nvenc"}}
 			m := &Manager{system: tc.system, ffmpeg: ffmpeg, can: capabilities{filters: []string{"libplacebo"}}}
