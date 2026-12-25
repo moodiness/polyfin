@@ -3,8 +3,9 @@ import type en from '../en/iptv'
 const iptv: typeof en = {
   iptv: {
     address: 'Adresse',
-    lastFetch: 'Dernier téléchargement',
-    nextFetch: 'Prochain téléchargement',
+    lastFetch: 'Dernier téléchargement réussi',
+    nextFetch: 'Prochaine tentative',
+    failures: 'Échecs consécutifs',
     never: 'Jamais',
     errors: {
       unreachable:
@@ -16,7 +17,7 @@ const iptv: typeof en = {
       malformed:
         'Le dernier téléchargement a échoué\u202f: le serveur n’a pas renvoyé de liste de chaînes, ou a refusé les identifiants. Les chaînes précédentes sont gardées.',
       rate_limited:
-        'Le dernier téléchargement a échoué\u202f: le serveur a demandé à Polyfin de ralentir. Il est réessayé dans quelques minutes\u202f; les chaînes précédentes sont gardées.',
+        'Le fournisseur demande de patienter avant de télécharger à nouveau la liste. Les chaînes précédentes sont conservées.',
       file_unreadable:
         'Le dernier téléchargement a échoué\u202f: le fichier a disparu, ou Polyfin ne peut plus le lire. Les chaînes précédentes sont gardées.',
       file_refused:
@@ -51,8 +52,7 @@ const iptv: typeof en = {
       malformed: 'La dernière récupération a échoué\u202f: ce fichier n’est pas un guide XMLTV.',
       channels_unreachable:
         'La dernière récupération a échoué\u202f: l’addon n’a pas donné les chaînes de ce catalogue. Réessayez plus tard.',
-      rate_limited:
-        'La dernière récupération a échoué\u202f: le serveur a demandé à Polyfin de ralentir. Elle est réessayée dans quelques minutes.',
+      rate_limited: 'Le fournisseur demande de patienter avant de télécharger à nouveau le guide.',
       file_unreadable:
         'La dernière récupération a échoué\u202f: le fichier a disparu, ou Polyfin ne peut plus le lire.',
       file_refused:
@@ -506,10 +506,10 @@ const iptv: typeof en = {
       ok: 'Téléchargé',
       failing: 'En échec',
       notYet: 'Pas encore téléchargé',
-      fetched: 'Dernier téléchargement',
+      fetched: 'Dernier téléchargement réussi',
       contents: (channels: string, programmes: string) =>
         `${channels} chaînes, ${programmes} programmes`,
-      next: 'Prochain téléchargement',
+      next: 'Prochaine tentative',
     },
     automap: {
       title: 'Correspondance automatique',

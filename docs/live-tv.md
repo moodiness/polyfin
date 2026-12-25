@@ -529,11 +529,15 @@ Some IPTV addons publish no Native EPG guide, while their provider publishes one
 |---|---|
 | Its address is saved | At once |
 | Its refresh is due | Once **Refresh Live TV lists and guides every (hours)** has passed. Polyfin looks for the guides due every 5 minutes. |
-| Its download failed | After 5 minutes, then 15 minutes, then every hour, never later than the setting. Later when the server asked to wait. |
+| Its download failed | 5 minutes after the first failure, 15 minutes after the second, then an hour after each further failure. A longer wait requested by the provider takes precedence. |
 | It is a file of the server that changed, or became unreadable | Within 5 minutes |
 | You press **Download the guides** on the **Guides** page | At once, with every guide of the catalog |
 
-The catalog's row then shows when its first guide was last fetched and will be fetched next. It also shows how many of its channels are mapped to a guide channel, and why the last fetch failed, if it did. The **Guides** page shows the same for each guide, with the channels and programmes it held.
+The **Guides** page shows each guide's last successful download, the channels and programmes it held and the next attempt. After a failure, it also shows the reason and the number of consecutive failures. Once a download succeeds, the count resets.
+
+Each guide keeps its own schedule across restarts. If one provider asks Polyfin to wait an hour, a guide from another provider can still retry after 5 minutes. The wait starts when the download fails. Polyfin checks for due guides every 5 minutes, so the actual download may start a little later.
+
+If you download a guide while an automatic refresh is waiting for its turn, Polyfin keeps the new programmes and skips the queued download.
 
 A guide that downloads without a programme from a day ago to 8 days ahead, such as an empty `<tv/>`, does not replace one that had programmes. The last guide downloaded stays, its fetch fails as **the guide answered with no programmes**, and it is tried again as after a failed download. A guide that never had programmes is fetched empty without failing.
 

@@ -3,8 +3,9 @@ import type en from '../en/iptv'
 const iptv: typeof en = {
   iptv: {
     address: 'Dirección',
-    lastFetch: 'Última descarga',
-    nextFetch: 'Próxima descarga',
+    lastFetch: 'Última descarga correcta',
+    nextFetch: 'Próximo intento',
+    failures: 'Fallos consecutivos',
     never: 'Nunca',
     errors: {
       unreachable:
@@ -16,7 +17,7 @@ const iptv: typeof en = {
       malformed:
         'La última descarga ha fallado: el servidor no devolvió una lista de canales o rechazó el inicio de sesión. Se conservan los canales anteriores.',
       rate_limited:
-        'La última descarga ha fallado: el servidor ha pedido a Polyfin que reduzca la frecuencia. Se volverá a intentar en unos minutos; se conservan los canales anteriores.',
+        'El proveedor ha pedido que se espere antes de volver a descargar la lista. Se conservan los canales anteriores.',
       file_unreadable:
         'La última descarga ha fallado: el archivo ya no está, o Polyfin ya no puede leerlo. Se conservan los canales anteriores.',
       file_refused:
@@ -51,8 +52,7 @@ const iptv: typeof en = {
       malformed: 'La última descarga falló: este archivo no es una guía XMLTV.',
       channels_unreachable:
         'La última descarga falló: la extensión no devolvió los canales de este catálogo. Inténtelo de nuevo más tarde.',
-      rate_limited:
-        'La última descarga falló: el servidor pidió a Polyfin que redujera el ritmo. Se volverá a intentar en unos minutos.',
+      rate_limited: 'El proveedor ha pedido que se espere antes de volver a descargar la guía.',
       file_unreadable:
         'La última descarga falló: el archivo ya no está, o Polyfin ya no puede leerlo.',
       file_refused:
@@ -506,10 +506,10 @@ const iptv: typeof en = {
       ok: 'Descargada',
       failing: 'Con errores',
       notYet: 'Aún no descargada',
-      fetched: 'Última descarga',
+      fetched: 'Última descarga correcta',
       contents: (channels: string, programmes: string) =>
         `${channels} canales, ${programmes} programas`,
-      next: 'Próxima descarga',
+      next: 'Próximo intento',
     },
     automap: {
       title: 'Asignación automática',

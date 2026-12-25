@@ -339,7 +339,7 @@ func (s *Service) Scan(ctx context.Context, scope addons.Scope, id accounts.ID) 
 			run.state = ScanState{Progress: min(max(status.Progress, 0), 100), Found: max(status.Found, 0)}
 			s.scans.mu.Unlock()
 		}
-		if err := s.refresh(ctx, addon, member); err != nil {
+		if err := s.refresh(ctx, addon, member, nil); err != nil {
 			s.logger.Warn("A tuner's line-up could not be read after its scan", "source", addon.LogName(), "error", err)
 		}
 	}()

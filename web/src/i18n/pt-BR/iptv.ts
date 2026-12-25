@@ -3,8 +3,9 @@ import type en from '../en/iptv'
 const iptv: typeof en = {
   iptv: {
     address: 'Endereço',
-    lastFetch: 'Último download',
-    nextFetch: 'Próximo download',
+    lastFetch: 'Último download bem-sucedido',
+    nextFetch: 'Próxima tentativa',
+    failures: 'Falhas consecutivas',
     never: 'Nunca',
     errors: {
       unreachable:
@@ -16,7 +17,7 @@ const iptv: typeof en = {
       malformed:
         'O último download falhou: o servidor não retornou uma lista de canais ou recusou o login. Os canais anteriores foram mantidos.',
       rate_limited:
-        'O último download falhou: o servidor pediu ao Polyfin para reduzir a frequência. Uma nova tentativa será feita em alguns minutos; os canais anteriores foram mantidos.',
+        'O provedor pediu para aguardar antes de baixar a lista novamente. Os canais anteriores foram mantidos.',
       file_unreadable:
         'O último download falhou: o arquivo sumiu, ou o Polyfin não consegue mais lê-lo. Os canais anteriores foram mantidos.',
       file_refused:
@@ -51,8 +52,7 @@ const iptv: typeof en = {
       malformed: 'A última busca falhou: este arquivo não é um guia XMLTV.',
       channels_unreachable:
         'A última busca falhou: o complemento não listou os canais deste catálogo. Tente novamente mais tarde.',
-      rate_limited:
-        'A última busca falhou: o servidor pediu ao Polyfin que diminuísse o ritmo. Uma nova tentativa será feita em alguns minutos.',
+      rate_limited: 'O provedor pediu para aguardar antes de baixar o guia novamente.',
       file_unreadable:
         'A última busca falhou: o arquivo sumiu, ou o Polyfin não consegue mais lê-lo.',
       file_refused: 'A última busca falhou: só administradores podem usar um arquivo do servidor.',
@@ -502,10 +502,10 @@ const iptv: typeof en = {
       ok: 'Baixado',
       failing: 'Com falha',
       notYet: 'Ainda não baixado',
-      fetched: 'Último download',
+      fetched: 'Último download bem-sucedido',
       contents: (channels: string, programmes: string) =>
         `${channels} canais, ${programmes} programas`,
-      next: 'Próximo download',
+      next: 'Próxima tentativa',
     },
     automap: {
       title: 'Mapeamento automático',

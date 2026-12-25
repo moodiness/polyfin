@@ -494,7 +494,8 @@ const MaxGuides = 10
 // and how its last download went. FetchedAt is the last
 // success, CheckedAt the last attempt; Channels and Programmes count what
 // the last success held, Generation names it; Error is the code of the last
-// failure, empty after a success.
+// failure, empty after a success. Failures counts consecutive download
+// failures and RetryAt is the next try after one.
 type Guide struct {
 	ID         accounts.ID
 	Position   int
@@ -505,13 +506,16 @@ type Guide struct {
 	Channels   int
 	Programmes int
 	Error      string
+	Failures   int
+	RetryAt    *time.Time
 }
 
-const guideColumns = "g.id, g.position, g.url, g.generation, g.checked_at, g.fetched_at, g.channels, g.programmes, g.error"
+const guideColumns = "g.id, g.position, g.url, g.generation, g.checked_at, g.fetched_at, g.channels, g.programmes, g.error, g.failures, g.next_try_at"
 
 func scanGuide(box *secrets.Box, row pgx.Row, extra ...any) (Guide, error) {
 	var g Guide
-	err := row.Scan(append(extra, &g.ID, &g.Position, &g.URL, &g.Generation, &g.CheckedAt, &g.FetchedAt, &g.Channels, &g.Programmes, &g.Error)...)
+	err := row.Scan(append(extra, &g.ID, &g.Position, &g.URL, &g.Generation, &g.CheckedAt, &g.FetchedAt, &g.Channels, &g.Programmes,
+		&g.Error, &g.Failures, &g.RetryAt)...)
 	g.URL = OpenAddress(box, g.URL)
 	return g, err
 }
@@ -2244,9 +2248,30 @@ func (s *Store) liveCatalogsOf(ctx context.Context, filter string, enabledOnly b
 	}); err != nil {
 		return nil, err
 	}
+	if len(result) == 0 {
+		return result, nil
+	}
+	if len(result) == 1 {
+		result[0].Guides, err = s.catalogGuides(ctx, s.db, result[0].Key)
+		return result, err
+	}
+	// A scheduled check reads every catalog. Fetch their guides together
+	// in position order, keeping an empty list for a catalog without any.
+	byKey := make(map[LibraryKey]*LiveCatalog, len(result))
+	ids := make([]accounts.ID, 0, len(result))
 	for i := range result {
-		if result[i].Guides, err = s.catalogGuides(ctx, s.db, result[i].Key); err != nil {
-			return nil, err
+		c := &result[i]
+		c.Guides = []Guide{}
+		byKey[c.Key] = c
+		ids = append(ids, c.Key.AddonID)
+	}
+	guides, err := s.guideRows(ctx, s.db, " WHERE g.addon_id = ANY($1)", ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range guides {
+		if c := byKey[g.key]; c != nil {
+			c.Guides = append(c.Guides, g.guide)
 		}
 	}
 	return result, nil

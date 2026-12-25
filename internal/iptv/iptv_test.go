@@ -392,3 +392,173 @@ func TestXtreamAccountsChange(t *testing.T) {
 		t.Errorf("the account changed: %+v", kept)
 	}
 }
+
+func TestPlaylistRetryStartsWithTheRefusal(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			_, _ = io.WriteString(w, groupsPlaylist)
+			return
+		}
+		e.later(20 * time.Second)
+		w.Header().Set("Retry-After", "3600")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(server.Close)
+	addon, err := e.service.Add(ctx, scope, NewSource{Name: "TV", Account: Account{Kind: addons.KindM3U, URL: server.URL + "/list.m3u"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.Refresh(ctx, scope, addon.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	source, err := e.service.Source(ctx, scope, addon.ID)
+	if err != nil || source.Error != errorRateLimited || source.NextAt == nil || !source.NextAt.Equal(e.now.Load().Add(time.Hour)) {
+		t.Errorf("refused at %v, retry %v, error %q: %v", e.now.Load(), source.NextAt, source.Error, err)
+	}
+}
+
+// A manual refresh needs the provider's account and import options, even
+// if it fails. It has no use for a count of the whole video library.
+func TestRefreshingAListSkipsTitleCounts(t *testing.T) {
+	t.Parallel()
+	statements := &sentStatements{}
+	e := tracedEnv(t, statements)
+	ctx, scope := t.Context(), addons.Shared()
+	list := newPlaylistServer(t, groupsPlaylist)
+	addon, err := e.service.Add(ctx, scope, NewSource{Name: "TV", Account: Account{Kind: addons.KindM3U, URL: list.url}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list.set("", http.StatusServiceUnavailable)
+	statements.take()
+	if err := e.service.Refresh(ctx, scope, addon.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(statements.take()); n != 0 || list.downloads.Load() != 2 {
+		t.Errorf("refresh sent %d title queries, downloads %d", n, list.downloads.Load())
+	}
+}
+
+// A manual refresh may have finished, with a new backoff, since a
+// scheduled run read the list of sources. A user of another scope cannot
+// override that delay by triggering the refresh themselves.
+func TestQueuedListRespectsNewerAttempt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	list := newPlaylistServer(t, groupsPlaylist)
+	addon, err := e.service.Add(ctx, scope, NewSource{Name: "TV", Account: Account{Kind: addons.KindM3U, URL: list.url}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued := listCheck{checked: e.now.Load()}
+	list.set("", http.StatusServiceUnavailable)
+	if err := e.service.Refresh(ctx, scope, addon.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.refresh(ctx, addon, false, &queued); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.Refresh(ctx, addons.Personal(accounts.ID{1}), addon.ID, true); !errors.Is(err, addons.ErrNotFound) {
+		t.Errorf("refresh in another scope: %v", err)
+	}
+	source := must(e.service.Source(ctx, scope, addon.ID))
+	if n := list.downloads.Load(); n != 2 || source.Failures != 1 || source.NextAt == nil || !source.NextAt.Equal(e.now.Load().Add(5*time.Minute)) {
+		t.Errorf("after %d downloads, failures %d, retry %v", n, source.Failures, source.NextAt)
+	}
+}
+
+// An old provider can still be sending its list when a replacement
+// account is saved. The old response must not replace the new channels
+// or put the new provider into backoff.
+func TestLateListCannotReplaceAnEditedAccount(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusOK, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			ctx, scope := t.Context(), addons.Shared()
+			started, resume := make(chan struct{}), make(chan struct{})
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if requests.Add(1) == 2 {
+					close(started)
+					<-resume
+					w.WriteHeader(status)
+				}
+				_, _ = io.WriteString(w, groupsPlaylist)
+			}))
+			t.Cleanup(server.Close)
+			addon, err := e.service.Add(ctx, scope, NewSource{Name: "TV", Account: Account{Kind: addons.KindM3U, URL: server.URL + "/list.m3u"}}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			newList := newPlaylistServer(t, "#EXTM3U\n#EXTINF:-1,New Channel\nhttps://live.example/new.ts\n")
+			done := make(chan error, 1)
+			go func() { done <- e.service.Refresh(ctx, scope, addon.ID, false) }()
+			select {
+			case <-started:
+			case err := <-done:
+				t.Fatalf("refresh ended before the request: %v", err)
+			}
+			err = e.service.Update(ctx, scope, addon.ID, Changes{Account: &Account{URL: newList.url}}, false)
+			close(resume)
+			if err := errors.Join(err, <-done); err != nil {
+				t.Fatal(err)
+			}
+			source := must(e.service.Source(ctx, scope, addon.ID))
+			channels := names(must(e.service.Channels(ctx, addon.ID)))
+			if source.Error != "" || source.Failures != 0 || !slices.Equal(channels, []string{"New Channel"}) {
+				t.Errorf("replacement account: channels %q, error %q, failures %d", channels, source.Error, source.Failures)
+			}
+		})
+	}
+}
+
+// A refresh can see the previous account up to the commit of Update.
+// An error being saved at that exact point must observe the edit too.
+func TestPlaylistFailureWaitsForAccountChange(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	list := newPlaylistServer(t, groupsPlaylist)
+	addon := must(e.service.Add(ctx, scope, NewSource{Name: "TV", Account: Account{Kind: addons.KindM3U, URL: list.url}}, false))
+	list.set("", http.StatusServiceUnavailable)
+	tx := must(e.service.db.Begin(ctx))
+	defer tx.Rollback(ctx)
+	// Update takes the addon first, then stores the new download.
+	if _, err := tx.Exec(ctx, "UPDATE addons SET refreshed_at = refreshed_at + interval '1 minute' WHERE id = $1", addon.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE iptv_sources SET checked_at = now(), fetched_at = now() WHERE addon_id = $1", addon.ID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- e.service.Refresh(ctx, scope, addon.ID, false) }()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		var waiting bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted
+			AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("refresh did not wait for the account change")
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if source := must(e.service.Source(ctx, scope, addon.ID)); source.Failures != 0 || source.Error != "" {
+		t.Errorf("the previous account left %d failures, error %q", source.Failures, source.Error)
+	}
+}

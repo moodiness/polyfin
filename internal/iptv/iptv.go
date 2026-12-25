@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -348,14 +347,16 @@ type LineupCounts struct {
 
 // Source describes an IPTV source: its addon, how many entries its list
 // has, how its last fetch went (FetchedAt is the last success, CheckedAt
-// the last attempt, Error the code of the last failure; NextAt is when it
-// is fetched again), its import options and its line-up's counts.
+// the last attempt, Error the code of the last failure, Failures the
+// number of consecutive failures and NextAt the next try), its import
+// options and its line-up's counts.
 type Source struct {
 	Addon     addons.Addon
 	Channels  int
 	CheckedAt *time.Time
 	FetchedAt *time.Time
 	NextAt    *time.Time
+	Failures  int
 	Error     string
 	// MaxConnections is how many streams the account may play at once,
 	// as an Xtream server says; nil when unknown, 0 for no limit.
@@ -644,11 +645,23 @@ func (s *Service) lineupChanged(ctx context.Context, source accounts.ID) {
 // How it went is stored with the source; the error is only for an
 // unknown source or the database.
 func (s *Service) Refresh(ctx context.Context, scope addons.Scope, id accounts.ID, confined bool) error {
-	current, err := s.source(ctx, scope, id)
+	// Check ownership before joining a download. The counts for the
+	// source page are only needed once the download has finished.
+	addon, err := s.addons.InScope(ctx, scope, id)
 	if err != nil {
 		return err
 	}
-	return s.refresh(ctx, current.Addon, confined)
+	if !addon.IPTV() {
+		return addons.ErrNotFound
+	}
+	return s.refresh(ctx, addon, confined, nil)
+}
+
+// listCheck identifies the last attempt seen by a scheduled check. While
+// it works through the list, another refresh may finish for this source.
+type listCheck struct {
+	checked  *time.Time
+	failures int
 }
 
 // RefreshDue fetches the lists not fetched for the settings'
@@ -659,44 +672,36 @@ func (s *Service) Refresh(ctx context.Context, scope addons.Scope, id accounts.I
 // source that does not tell yet where it is (see addons.Network) is due
 // too, unless its last fetch failed: its list tells it.
 func (s *Service) RefreshDue(ctx context.Context, all bool) error {
-	rows, err := s.db.Query(ctx, `SELECT a.id, a.kind, a.manifest_url, a.manifest, a.enabled, a.refreshed_at, coalesce(a.name, ''),
-		`+addons.MemberSQL("a")+`, coalesce(a.network, ''), i.checked_at, i.next_try_at, i.error
+	rows, err := s.db.Query(ctx, `SELECT a.id, a.kind, a.manifest_url, coalesce(a.manifest->>'name', ''), a.refreshed_at,
+		coalesce(a.name, ''), coalesce(a.network, ''), i.checked_at, i.failures, i.next_try_at, i.error
 		FROM iptv_sources i JOIN addons a ON a.id = i.addon_id WHERE a.enabled`)
 	if err != nil {
 		return err
 	}
 	type due struct {
-		addon    addons.Addon
-		confined bool
-		checked  *time.Time
-		failure  string
-		now      bool
+		addon   addons.Addon
+		check   listCheck
+		failure string
+		now     bool
 	}
 	var list []due
 	var d due
-	var manifestJSON []byte
-	var retry *time.Time
-	var checked *time.Time
-	if _, err := pgx.ForEachRow(rows, []any{&d.addon.ID, &d.addon.Kind, &d.addon.ManifestURL, &manifestJSON, &d.addon.Enabled,
-		&d.addon.RefreshedAt, &d.addon.ChosenName, &d.confined, &d.addon.Network, &checked, &retry, &d.failure}, func() error {
+	var retry, checked *time.Time
+	if _, err := pgx.ForEachRow(rows, []any{&d.addon.ID, &d.addon.Kind, &d.addon.ManifestURL, &d.addon.Manifest.Name,
+		&d.addon.RefreshedAt, &d.addon.ChosenName, &d.addon.Network, &checked, &d.check.failures, &retry, &d.failure}, func() error {
 		// A list whose address the key cannot decrypt is not fetched: it
 		// counts as not set (see addons.Sealing).
 		if d.addon.ManifestURL = s.addons.OpenAddress(d.addon.ManifestURL); d.addon.ManifestURL == "" {
 			return nil
 		}
 		d.now = all || Due(checked, retry, s.interval(), s.now()) || d.addon.Network == "" && retry == nil
-		// The time is copied: the next row is scanned where it is.
-		d.checked = nil
-		if checked != nil {
-			at := *checked
-			d.checked = &at
-		}
 		if _, file := serverfile.Path(d.addon.ManifestURL); !d.now && !file {
 			return nil
 		}
-		d.addon.Manifest = stremio.Manifest{}
-		if err := json.Unmarshal(manifestJSON, &d.addon.Manifest); err != nil {
-			return err
+		// The time is copied: the next row is scanned where it is.
+		d.check.checked = nil
+		if checked != nil {
+			d.check.checked = new(*checked)
 		}
 		list = append(list, d)
 		return nil
@@ -704,10 +709,10 @@ func (s *Service) RefreshDue(ctx context.Context, all bool) error {
 		return err
 	}
 	for _, d := range list {
-		if !d.now && !serverfile.Changed(d.addon.ManifestURL, d.checked, d.failure == errorFileUnreadable) {
+		if !d.now && !serverfile.Changed(d.addon.ManifestURL, d.check.checked, d.failure == errorFileUnreadable) {
 			continue
 		}
-		if err := s.refresh(ctx, d.addon, d.confined); err != nil {
+		if err := s.refresh(ctx, d.addon, false, &d.check); err != nil {
 			return err
 		}
 	}
@@ -718,18 +723,30 @@ func (s *Service) RefreshDue(ctx context.Context, all bool) error {
 // once at a time for each source; a failure keeps the last list. confined
 // tells a member's source; any other is read where it is, which the list
 // tells again (see located).
-func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool) error {
+func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool, queued *listCheck) error {
 	_, err, _ := s.flight.Do(addon.ID.String(), func() (any, error) {
+		// Read just the parts to import, the User-Agent and the current
+		// schedule. An edit changes refreshed_at, even on a new account
+		// with the same source ID.
+		account := accountOf(addon.Kind, addon.ManifestURL)
+		var want parts
+		var member, enabled bool
+		var last listCheck
+		err := s.db.QueryRow(ctx, `SELECT i.live_tv, i.movies, i.series, i.user_agent, i.checked_at, i.failures,
+			a.enabled, `+addons.MemberSQL("a")+` FROM iptv_sources i JOIN addons a ON a.id = i.addon_id
+			WHERE a.id = $1 AND a.refreshed_at = $2`, addon.ID, addon.RefreshedAt).
+			Scan(&want.live, &want.movies, &want.series, &account.UserAgent, &last.checked, &last.failures, &enabled, &member)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if queued != nil && (!enabled || queued.failures != last.failures || !sameCheck(queued.checked, last.checked)) {
+			return nil, nil
+		}
 		at := s.now()
-		options, err := loadOptions(ctx, s.db, addon.ID)
-		if err != nil {
-			return nil, err
-		}
-		account, err := s.storedAccount(ctx, addon)
-		if err != nil {
-			return nil, err
-		}
-		list, err := s.located(ctx, account, confined, addon.Network, partsOf(options))
+		list, err := s.located(ctx, account, confined || member, addon.Network, want)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -739,23 +756,33 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 			if limited, ok := errors.AsType[*RateLimitError](err); ok {
 				after = limited.RetryAfter
 			}
-			var failures int
-			if err := s.db.QueryRow(ctx, "SELECT failures FROM iptv_sources WHERE addon_id = $1", addon.ID).Scan(&failures); err != nil {
-				return nil, err
+			failed := s.now()
+			wait := Backoff(last.failures+1, s.interval(), after)
+			// Lock the addon first, as Update does. A plain join would
+			// still see the old account if its edit committed while this
+			// statement waited to write the source.
+			tag, err := s.db.Exec(ctx, `UPDATE iptv_sources SET checked_at = $2, error = $3, failures = failures + 1, next_try_at = $4
+				WHERE addon_id = (SELECT id FROM addons WHERE id = $1 AND refreshed_at = $5 FOR UPDATE)`,
+				addon.ID, failed, code, failed.Add(wait), addon.RefreshedAt)
+			if err == nil && tag.RowsAffected() != 0 {
+				s.logger.Warn("An IPTV channel list could not be fetched", "source", addon.LogName(), "reason", code, "retry", wait.Round(time.Second))
 			}
-			next := at.Add(Backoff(failures+1, s.interval(), after))
-			s.logger.Warn("An IPTV channel list could not be fetched", "source", addon.LogName(), "reason", code, "retry", next.Sub(at).Round(time.Second))
-			_, err := s.db.Exec(ctx, "UPDATE iptv_sources SET checked_at = $2, error = $3, failures = failures + 1, next_try_at = $4 WHERE addon_id = $1",
-				addon.ID, at, code, next)
 			return nil, err
 		}
+		// A provider may answer after the source has been edited. Lock
+		// in the same order as Update and keep the new account's list.
+		var current bool
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM addons WHERE id = $1 AND refreshed_at = $2 FOR UPDATE)",
+				addon.ID, addon.RefreshedAt).Scan(&current); err != nil || !current {
+				return err
+			}
 			if err := s.stored(ctx, tx, addon, list, at); err != nil {
 				return err
 			}
 			return s.reconcile(ctx, tx, addon.ID, at)
 		})
-		if err == nil {
+		if err == nil && current {
 			s.analyzeTitles(ctx)
 			s.lineupChanged(ctx, addon.ID)
 		}
@@ -764,12 +791,8 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 	return err
 }
 
-// storedAccount reads back a source's account: the one its address
-// stores (see accountOf), with its User-Agent.
-func (s *Service) storedAccount(ctx context.Context, addon addons.Addon) (Account, error) {
-	account := accountOf(addon.Kind, addon.ManifestURL)
-	err := s.db.QueryRow(ctx, "SELECT user_agent FROM iptv_sources WHERE addon_id = $1", addon.ID).Scan(&account.UserAgent)
-	return account, err
+func sameCheck(a, b *time.Time) bool {
+	return a == b || a != nil && b != nil && a.Equal(*b)
 }
 
 // storeDownload stores the parts a download brought: its list's entries,
@@ -965,9 +988,9 @@ func (s *Service) source(ctx context.Context, scope addons.Scope, id accounts.ID
 	source := Source{Addon: list[index]}
 	o := &source.Options
 	var retry *time.Time
-	err = s.db.QueryRow(ctx, `SELECT checked_at, fetched_at, error, next_try_at, max_connections, user_agent, `+optionColumns+`,
+	err = s.db.QueryRow(ctx, `SELECT checked_at, fetched_at, error, next_try_at, failures, max_connections, user_agent, `+optionColumns+`,
 		(SELECT count(*) FROM iptv_entries WHERE addon_id = $1) FROM iptv_sources WHERE addon_id = $1`, id).
-		Scan(append(append([]any{&source.CheckedAt, &source.FetchedAt, &source.Error, &retry, &source.MaxConnections, &source.UserAgent}, o.fields()...),
+		Scan(append(append([]any{&source.CheckedAt, &source.FetchedAt, &source.Error, &retry, &source.Failures, &source.MaxConnections, &source.UserAgent}, o.fields()...),
 			&source.Channels)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Source{}, addons.ErrNotFound

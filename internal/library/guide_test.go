@@ -241,6 +241,7 @@ func TestXMLTVGuidesAreRefreshed(t *testing.T) {
 	fetched := e.guideOf(addons.Shared(), key).FetchedAt
 
 	// The button fetches at once, due or not.
+	mappings := e.service.guideMapChanges.Load()
 	guide.set("", http.StatusInternalServerError)
 	if err := e.service.RefreshGuide(t.Context(), addons.Shared(), key); err != nil {
 		t.Fatal(err)
@@ -263,6 +264,9 @@ func TestXMLTVGuidesAreRefreshed(t *testing.T) {
 	}
 	if got := airing(); !slices.Equal(got, []string{"One: Second"}) {
 		t.Errorf("programmes after an empty guide: %q", got)
+	}
+	if e.service.guideMapChanges.Load() != mappings {
+		t.Error("failed downloads unnecessarily rebuilt channel mappings")
 	}
 }
 
@@ -314,8 +318,8 @@ func TestAnEmptyGuideKeepsTheLastOne(t *testing.T) {
 		if status.Error != "empty" || status.Programmes != 1 || !status.FetchedAt.Equal(*fetched) || !status.CheckedAt.Equal(at.Now()) {
 			t.Errorf("%s: %+v", empty, status)
 		}
-		if retry, ok := e.service.GuideRetry(status.ID); !ok || !retry.After(at.Now()) {
-			t.Errorf("%s: tried again at %v, %v", empty, retry, ok)
+		if retry := status.RetryAt; retry == nil || !retry.After(at.Now()) {
+			t.Errorf("%s: tried again at %v", empty, retry)
 		}
 		if got := airing(); !slices.Equal(got, []string{"One: First"}) {
 			t.Errorf("%s: programmes %q", empty, got)
@@ -380,8 +384,8 @@ func TestRateLimitedGuidesAreTriedAgainSooner(t *testing.T) {
 		}
 	}
 	status := e.guideOf(addons.Shared(), key)
-	if next, ok := e.service.GuideRetry(status.ID); status.Error != guideRateLimited || !ok || !next.Equal(at.Now().Add(time.Hour)) {
-		t.Errorf("a rate-limited guide: %q, next try %v %v", status.Error, next, ok)
+	if next := status.RetryAt; status.Error != guideRateLimited || status.Failures != 4 || next == nil || !next.Equal(at.Now().Add(time.Hour)) {
+		t.Errorf("a rate-limited guide: %q, failures %d, next try %v", status.Error, status.Failures, next)
 	}
 	guide.set(`<tv><channel id="1"><display-name>One</display-name></channel></tv>`, 0)
 	at.advance(time.Hour)
@@ -389,8 +393,8 @@ func TestRateLimitedGuidesAreTriedAgainSooner(t *testing.T) {
 		t.Fatal(err)
 	}
 	status = e.guideOf(addons.Shared(), key)
-	if _, ok := e.service.GuideRetry(status.ID); status.Error != "" || ok {
-		t.Errorf("after a success: %q, retry known %v", status.Error, ok)
+	if status.Error != "" || status.Failures != 0 || status.RetryAt != nil {
+		t.Errorf("after a success: %q, failures %d, retry %v", status.Error, status.Failures, status.RetryAt)
 	}
 }
 
@@ -526,5 +530,149 @@ func TestUsersGuidesStayOnPublicAddresses(t *testing.T) {
 	key := e.tvCatalog(addons.Personal(e.admin.ID), stremio.Meta{ID: "tv:x", Type: "tv", Name: "X"})
 	if _, err := e.addons.SetGuide(t.Context(), addons.Personal(e.member.ID), key, "https://guide.example/x.xml"); err != addons.ErrInvalidLibrary {
 		t.Errorf("a guide set on another user's catalog: %v", err)
+	}
+}
+
+// A second failure has a longer wait than a first failure, even when both
+// providers answered the same catalog at the same time.
+func TestGuidesRetryIndependently(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	at := &clock{now: time.Now().UTC().Truncate(time.Minute)}
+	e.service.SetClock(at.Now)
+	ctx, scope := t.Context(), addons.Shared()
+	key := e.tvCatalog(scope)
+	first, second := newGuideServer(t, ""), newGuideServer(t, "")
+	first.set("", http.StatusServiceUnavailable)
+	second.set("", http.StatusServiceUnavailable)
+	if _, err := e.addons.SetGuide(ctx, scope, key, first.url); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.RefreshGuide(ctx, scope, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.addons.SetGuides(ctx, scope, key, []addons.GuideAddress{{URL: first.url}, {URL: second.url}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.RefreshGuide(ctx, scope, key); err != nil {
+		t.Fatal(err)
+	}
+	second.set("<tv/>", 0)
+	for _, step := range []struct {
+		after         time.Duration
+		first, second int32
+	}{{5 * time.Minute, 2, 2}, {9 * time.Minute, 2, 2}, {time.Minute, 3, 2}} {
+		at.advance(step.after)
+		if err := e.service.RefreshGuides(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if a, b := first.downloads.Load(), second.downloads.Load(); a != step.first || b != step.second {
+			t.Fatalf("after %v more: downloads %d and %d, want %d and %d", step.after, a, b, step.first, step.second)
+		}
+	}
+}
+
+// A scheduled run may still be fetching an earlier catalog when an
+// administrator updates this one. Its old work list must never delete
+// the new programmes, even when the provider has since gone offline.
+func TestQueuedGuideKeepsNewerDownload(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	now := time.Now().UTC().Truncate(time.Minute)
+	key := e.tvCatalog(scope, stremio.Meta{ID: "tv:one", Type: "tv", Name: "One"})
+	guide := newGuideServer(t, `<tv><channel id="1"><display-name>One</display-name></channel>`+
+		programme("1", now.Add(-time.Hour), now.Add(time.Hour), "News")+"</tv>")
+	if _, err := e.addons.SetGuide(ctx, scope, key, guide.url); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := e.addons.LiveCatalogOf(ctx, scope, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.RefreshGuide(ctx, scope, key); err != nil {
+		t.Fatal(err)
+	}
+	guide.set("", http.StatusServiceUnavailable)
+	if err := e.service.refreshCatalog(ctx, queued, queued.Guides, false); err != nil {
+		t.Fatal(err)
+	}
+	programs, err := e.service.Programs(ctx, e.member, now, now.Add(time.Minute))
+	if err != nil || !slices.Equal(programTitles(programs), []string{"One: News"}) || guide.downloads.Load() != 1 {
+		t.Errorf("programmes %q after %d downloads: %v", programTitles(programs), guide.downloads.Load(), err)
+	}
+}
+
+func TestGuideRetryStartsWithTheRefusal(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	at := &clock{now: time.Now().UTC().Truncate(time.Minute)}
+	e.service.SetClock(at.Now)
+	ctx, scope := t.Context(), addons.Shared()
+	key := e.tvCatalog(scope)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		at.advance(20 * time.Second)
+		w.Header().Set("Retry-After", "3600")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(server.Close)
+	if _, err := e.addons.SetGuide(ctx, scope, key, server.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.RefreshGuide(ctx, scope, key); err != nil {
+		t.Fatal(err)
+	}
+	status := e.guideOf(scope, key)
+	if next := status.RetryAt; next == nil || !next.Equal(at.Now().Add(time.Hour)) {
+		t.Errorf("refused at %v, retry %v", at.Now(), next)
+	}
+}
+
+// Removing a catalog while the scheduler works through an earlier
+// provider must not stop downloads of the remaining catalogs.
+func TestQueuedGuideSkipsARemovedCatalog(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	key := e.tvCatalog(scope)
+	guide := newGuideServer(t, "<tv/>")
+	if _, err := e.addons.SetGuide(ctx, scope, key, guide.url); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := e.addons.LiveCatalogOf(ctx, scope, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.addons.Remove(ctx, scope, key.AddonID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.refreshCatalog(ctx, queued, queued.Guides, false); err != nil || guide.downloads.Load() != 0 {
+		t.Errorf("removed provider: %v, %d downloads", err, guide.downloads.Load())
+	}
+}
+
+// Saving a replacement guide deletes the old ID. Even a download
+// already sending its programmes cannot put the old guide back.
+func TestGuideRemovedDuringDownload(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	key := e.tvCatalog(scope)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := e.addons.SetGuide(ctx, scope, key, ""); err != nil {
+			t.Error(err)
+		}
+		now := time.Now()
+		_, _ = io.WriteString(w, "<tv>"+programme("1", now.Add(-time.Hour), now.Add(time.Hour), "News")+"</tv>")
+	}))
+	t.Cleanup(server.Close)
+	if _, err := e.addons.SetGuide(ctx, scope, key, server.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.RefreshGuides(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count("SELECT count(*) FROM live_guide_programmes"); n != 0 {
+		t.Errorf("the deleted guide left %d programmes", n)
 	}
 }

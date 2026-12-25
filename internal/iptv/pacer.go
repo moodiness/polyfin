@@ -29,13 +29,17 @@ const maxRetryAfter = 30 * time.Second
 var ErrRateLimited = errors.New("the IPTV server asked to slow down")
 
 // RateLimitError is ErrRateLimited with the delay the provider asked for,
-// zero when it gave none.
+// zero when it gave none. Status is zero if an earlier response still
+// prevents a request.
 type RateLimitError struct {
 	Status     int
 	RetryAfter time.Duration
 }
 
 func (e *RateLimitError) Error() string {
+	if e.Status == 0 {
+		return fmt.Sprintf("%v, retry after %s", ErrRateLimited, e.RetryAfter)
+	}
 	return fmt.Sprintf("%v: HTTP %d, retry after %s", ErrRateLimited, e.Status, e.RetryAfter)
 }
 
@@ -69,28 +73,35 @@ func hostOf(address string) string {
 	return strings.ToLower(parsed.Host)
 }
 
-// Wait waits for the turn of address's host, and takes it.
+// Wait takes the next turn for the host. A long Retry-After is handed
+// back to the scheduler so other providers can proceed. Claiming a turn
+// only when it starts respects a delay received while waiting and leaves
+// no reservations behind when a request is cancelled.
 func (p *Pacer) Wait(ctx context.Context, address string) error {
 	host := hostOf(address)
-	p.mu.Lock()
-	now := time.Now()
-	turn := now
-	if next := p.next[host]; next.After(now) {
-		turn = next
-	}
-	p.next[host] = turn.Add(p.gap)
-	p.mu.Unlock()
-	p.requests.Add(1)
-	if wait := turn.Sub(now); wait > 0 {
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		p.mu.Lock()
+		now := time.Now()
+		wait := p.next[host].Sub(now)
+		if wait <= 0 {
+			p.next[host] = now.Add(p.gap)
+			p.mu.Unlock()
+			p.requests.Add(1)
+			return nil
+		}
+		p.mu.Unlock()
+		if wait > maxRetryAfter {
+			return &RateLimitError{RetryAfter: wait}
+		}
 		select {
-		case <-timer.C:
+		case <-time.After(wait):
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
-	return nil
 }
 
 // Delay moves the next turn of address's host at least d from now, as a

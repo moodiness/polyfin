@@ -118,7 +118,7 @@ Polyfin paces its requests to a provider's server: its lists, its guide, and the
 |---|---|
 | Any request | Starts requests to the same server at least a second apart |
 | Answers "too many requests" for a list or a title's details | Asks again when the server says, or after 2 seconds. At most twice, and only for a wait of 30 seconds or less. |
-| Still refuses a list or a guide | Says the server asked Polyfin to slow down, and tries again after a few minutes (see [Refreshing](#refreshing)) |
+| Asks for a wait longer than 30 seconds | Defers downloads from that server and continues with other providers. See [Refreshing](#refreshing). |
 
 ## HDHomeRun tuners
 
@@ -255,7 +255,7 @@ Each source has its own page, titled with the source's name and kind: **M3U play
 
 ### Summary
 
-The **Summary** shows the counts, movies and series included, and the last and next download.
+The **Summary** shows the counts, including movies and series, the last successful download, the last attempt and the next attempt. If a download fails, the warning at the top of the page shows how many times it has failed in a row.
 
 - For an Xtream account that imports movies or series, **Metadata descriptions** counts its titles described with the metadata addons, those not found, those without a TMDB or IMDb id, and those that failed. For an administrator, **Describe titles now** describes the others in the background, one every 2 seconds, after a confirmation with their count and about how long it takes; **Stop describing** stops it (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)). A member sees the counts of their own source only.
 - When channels keep their past programmes, a notice counts those apps show.
@@ -411,8 +411,9 @@ The list is downloaded:
 |---|---|---|---|
 | **Refresh Live TV lists and guides every (hours)** | **Settings › Live TV** | 12 | How often lists and guides download again, from 1 to 168 hours. See [When guides are fetched](live-tv.md#when-guides-are-fetched). |
 
-- A download that fails keeps the previous channels, and tells why.
-- It is tried again as a guide is (see [When guides are fetched](live-tv.md#when-guides-are-fetched)).
+- If a download fails, Polyfin keeps the previous channels. The provider may still be unable to play them. Check the source's page or **System › Health** for the reason and the number of consecutive failures.
+- Each list follows its own [retry schedule](live-tv.md#when-guides-are-fetched). The first successful download clears the failure count.
+- If you change accounts during a download, Polyfin discards the old account's reply.
 - After every list refresh and change of options, channels are mapped to the guides again.
 - After every successful download and change of options, an Xtream account with **Describe new titles after each download** on describes its titles that need it (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)).
 

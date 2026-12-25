@@ -2,8 +2,9 @@
 const iptv = {
   iptv: {
     address: 'Address',
-    lastFetch: 'Last download',
-    nextFetch: 'Next download',
+    lastFetch: 'Last successful download',
+    nextFetch: 'Next attempt',
+    failures: 'Consecutive failures',
     never: 'Never',
     errors: {
       unreachable:
@@ -14,7 +15,7 @@ const iptv = {
       malformed:
         'The last download failed: the server did not return a channel list, or refused the login. The previous channels are kept.',
       rate_limited:
-        'The last download failed: the server asked Polyfin to slow down. It is tried again in a few minutes; the previous channels are kept.',
+        'The provider asked Polyfin to wait before downloading the list again. The previous channels are kept.',
       file_unreadable:
         'The last download failed: the file is gone, or Polyfin can no longer read it. The previous channels are kept.',
       file_refused:
@@ -49,8 +50,7 @@ const iptv = {
       malformed: 'The last fetch failed: this file is not an XMLTV guide.',
       channels_unreachable:
         'The last fetch failed: the addon did not list this catalog’s channels. Try again later.',
-      rate_limited:
-        'The last fetch failed: the server asked Polyfin to slow down. It is tried again in a few minutes.',
+      rate_limited: 'The provider asked Polyfin to wait before downloading the guide again.',
       file_unreadable: 'The last fetch failed: the file is gone, or Polyfin can no longer read it.',
       file_refused: 'The last fetch failed: only administrators can use a file of the server.',
       empty:
@@ -486,10 +486,10 @@ const iptv = {
       ok: 'Downloaded',
       failing: 'Failing',
       notYet: 'Not downloaded yet',
-      fetched: 'Last download',
+      fetched: 'Last successful download',
       contents: (channels: string, programmes: string) =>
         `${channels} channels, ${programmes} programmes`,
-      next: 'Next download',
+      next: 'Next attempt',
     },
     automap: {
       title: 'Automatic mapping',

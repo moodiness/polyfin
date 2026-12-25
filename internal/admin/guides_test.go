@@ -57,8 +57,13 @@ func TestTVCatalogGuides(t *testing.T) {
 	t.Cleanup(addon.Close)
 	now := time.Now().UTC()
 	var downloads atomic.Int32
+	var offline atomic.Bool
 	guide := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		downloads.Add(1)
+		if offline.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		_, _ = fmt.Fprintf(w, `<tv><channel id="1"><display-name>One</display-name></channel>
 			<programme channel="1" start="%s" stop="%s"><title>News</title></programme></tv>`,
 			now.Add(-time.Hour).Format("20060102150405 -0700"), now.Add(time.Hour).Format("20060102150405 -0700"))
@@ -93,8 +98,21 @@ func TestTVCatalogGuides(t *testing.T) {
 		}
 	}
 
+	offline.Store(true)
+	status, libraries, raw = administrator.guideCall(http.MethodPost, "/scopes/shared/guides/refresh", target)
+	failed := tvGuide(libraries)
+	checked, err := time.Parse(time.RFC3339Nano, fmt.Sprint(failed["checkedAt"]))
+	if status != http.StatusOK || err != nil || failed["failures"] != 1.0 || failed["fetchedAt"] != saved["fetchedAt"] ||
+		failed["error"] != "unreachable" || strings.Contains(raw, "secret-token") {
+		t.Fatalf("failed refresh: %d %v", status, failed)
+	}
+	next, err := time.Parse(time.RFC3339Nano, fmt.Sprint(failed["nextAt"]))
+	if err != nil || next.Sub(checked) != 5*time.Minute {
+		t.Errorf("guide retry: %v after %v", next, checked)
+	}
+	offline.Store(false)
 	if status, libraries, raw = administrator.guideCall(http.MethodPost, "/scopes/shared/guides/refresh", target); status != http.StatusOK ||
-		downloads.Load() != 2 || tvGuide(libraries)["matched"] != 1.0 {
+		downloads.Load() != 3 || tvGuide(libraries)["matched"] != 1.0 || tvGuide(libraries)["failures"] != 0.0 {
 		t.Errorf("refreshing: %d %s after %d downloads", status, raw, downloads.Load())
 	}
 	for name, bad := range map[string]map[string]any{
@@ -112,7 +130,7 @@ func TestTVCatalogGuides(t *testing.T) {
 
 	target["url"] = ""
 	if status, libraries, raw = administrator.guideCall(http.MethodPut, "/scopes/shared/guides", target); status != http.StatusOK ||
-		tvGuide(libraries)["url"] != "" || tvGuide(libraries)["fetchedAt"] != nil || downloads.Load() != 2 {
+		tvGuide(libraries)["url"] != "" || tvGuide(libraries)["fetchedAt"] != nil || downloads.Load() != 3 {
 		t.Errorf("removing the guide: %d %s", status, raw)
 	}
 }

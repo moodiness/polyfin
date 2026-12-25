@@ -24,6 +24,7 @@ import {
   type ShareHealth,
   type Sources,
 } from '@/api'
+import { DownloadFailures } from '@/features/iptv/DownloadFailures'
 import { DownloadButton } from '@/app/download'
 import { settingsPath } from '@/app/navigation'
 import {
@@ -609,7 +610,7 @@ function Iptv({ sources: all }: { sources: Sources | undefined }) {
                 {t.iptv.lastFetch}
                 {t.common.colon}{' '}
                 {source.fetchedAt ? <RelativeTime iso={source.fetchedAt} /> : t.iptv.never}
-                {source.nextAt && (
+                {addon.enabled && source.nextAt && (
                   <>
                     {' · '}
                     {t.iptv.nextFetch}
@@ -620,7 +621,10 @@ function Iptv({ sources: all }: { sources: Sources | undefined }) {
               {source.error !== '' && (
                 <p className="flex items-start gap-1.5 text-warn">
                   <WarningIcon size="1.125rem" aria-hidden="true" className="mt-0.5 shrink-0" />
-                  {t.iptv.errors[source.error] ?? source.error}
+                  <span>
+                    {t.iptv.errors[source.error] ?? source.error}
+                    <DownloadFailures count={source.failures} />
+                  </span>
                 </p>
               )}
               {addon.owner === null && (
@@ -696,6 +700,7 @@ function Guides({ sources }: { sources: Sources | undefined }) {
                   <span>
                     {t.lineup.picker.guideN(guide.position)}
                     {t.common.colon} {t.lineup.guideErrors[guide.error] ?? guide.error}
+                    <DownloadFailures count={guide.failures} nextAt={guide.nextAt} />
                   </span>
                 </p>
               ))}

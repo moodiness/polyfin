@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -190,7 +191,7 @@ func TestFailedListsAreTriedAgainSooner(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := must(e.service.Source(t.Context(), addons.Shared(), addon.ID))
-	if source.Error != errorRateLimited || source.NextAt == nil || !source.NextAt.Equal(e.now.Load().Add(5*time.Minute)) {
+	if source.Error != errorRateLimited || source.Failures != 1 || source.NextAt == nil || !source.NextAt.Equal(e.now.Load().Add(5*time.Minute)) {
 		t.Fatalf("after a 429: %q, next %v", source.Error, source.NextAt)
 	}
 	downloads := list.downloads.Load()
@@ -202,7 +203,7 @@ func TestFailedListsAreTriedAgainSooner(t *testing.T) {
 	if err := e.service.RefreshDue(t.Context(), false); err != nil || list.downloads.Load() == downloads {
 		t.Errorf("not tried again after its backoff: %v", err)
 	}
-	if source = must(e.service.Source(t.Context(), addons.Shared(), addon.ID)); !source.NextAt.Equal(e.now.Load().Add(15 * time.Minute)) {
+	if source = must(e.service.Source(t.Context(), addons.Shared(), addon.ID)); source.Failures != 2 || !source.NextAt.Equal(e.now.Load().Add(15*time.Minute)) {
 		t.Errorf("after a second failure: next %v", source.NextAt)
 	}
 	list.set("#EXTM3U\n#EXTINF:-1,Zeb One\nhttps://live.example/1.ts\n", 0)
@@ -211,7 +212,7 @@ func TestFailedListsAreTriedAgainSooner(t *testing.T) {
 		t.Fatal(err)
 	}
 	interval := time.Duration(e.users.Settings().LiveTvRefreshHours) * time.Hour
-	if source = must(e.service.Source(t.Context(), addons.Shared(), addon.ID)); source.Error != "" || !source.NextAt.Equal(e.now.Load().Add(interval)) {
+	if source = must(e.service.Source(t.Context(), addons.Shared(), addon.ID)); source.Error != "" || source.Failures != 0 || !source.NextAt.Equal(e.now.Load().Add(interval)) {
 		t.Errorf("after a success: %q, next %v", source.Error, source.NextAt)
 	}
 }
@@ -327,4 +328,37 @@ func TestStreamHealthOrdersAndHidesStreams(t *testing.T) {
 	if !slices.Equal(retried, [][2]accounts.ID{{addon.ID, channels[0].ID}}) {
 		t.Errorf("playback told to try again %v", retried)
 	}
+}
+
+// A list can be in the queue when the guide from the same host asks for
+// a long pause. Neither that list nor a later one should hold up other
+// providers or reserve an extra turn at the end of the pause.
+func TestQueuedRequestsRespectNewProviderDelay(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		p := NewPacer(RequestGap)
+		const host = "https://provider.example/"
+		ctx := t.Context()
+		start := time.Now()
+		if err := p.Wait(ctx, host+"guide"); err != nil {
+			t.Fatal(err)
+		}
+		waiting := make(chan error, 1)
+		go func() { waiting <- p.Wait(ctx, host+"list") }()
+		synctest.Wait()
+		p.Delay(host+"guide", time.Hour)
+		for _, err := range []error{<-waiting, p.Wait(ctx, host+"details")} {
+			var limited *RateLimitError
+			if !errors.As(err, &limited) || limited.RetryAfter < time.Hour-RequestGap {
+				t.Errorf("waiting for a paused provider: %v", err)
+			}
+		}
+		if err := p.Wait(ctx, "https://another.example/list"); err != nil || time.Since(start) > RequestGap {
+			t.Fatalf("another provider after %v: %v", time.Since(start), err)
+		}
+		time.Sleep(time.Until(start.Add(time.Hour)))
+		if err := p.Wait(ctx, host+"list"); err != nil || time.Since(start) != time.Hour {
+			t.Errorf("provider available after %v: %v", time.Since(start), err)
+		}
+	})
 }
