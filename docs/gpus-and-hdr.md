@@ -166,6 +166,10 @@ When HDR video is converted to SDR, Polyfin tone maps it. HDR tone mapped to SDR
 | VideoToolbox, on macOS | `scale_vt`, through the system's own tone mapping to BT.709 | 4K | HDR10 and HLG. No Dolby Vision profile 5. |
 | Processor, elsewhere | FFmpeg's tone mapping filter | **Maximum quality of HDR converted by the processor** | No Dolby Vision profile 5. |
 
+**NVIDIA on Windows.** NVENC can encode video even when FFmpeg cannot match the NVIDIA card to its Vulkan device. If the UUID lookup fails, Polyfin checks the card's model in both the CUDA and Vulkan device lists. It retries the HDR sample by name only when the match is unique. The GPU numbers can differ, for example when Vulkan lists an integrated GPU first.
+
+If that lookup is ambiguous or the sample fails, Polyfin leaves tone mapping to the processor. NVENC remains available for encoding. Check **HDR titles** under **System › Health › Transcoder** to see where Polyfin converts HDR.
+
 **The processor's cap with Automatic:** Polyfin measures the processor after startup when no timing of the last 7 days is kept, once the server has been quiet for a minute (on a new server, for 10 minutes), and again when the server is quiet, in the background, and keeps the best of the last 7 days (see [When Polyfin times again](#when-polyfin-times-again)). It converts 2 seconds of generated 4K HDR10 to 1080p the way conversions run on the server: decoded and encoded on the GPU when there is one.
 
 - 1080p when that runs at 1.5 times real time or faster.

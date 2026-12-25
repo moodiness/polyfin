@@ -53,6 +53,12 @@ func main() {
 		return
 	case "failure":
 		fail(input(), 1)
+	case "nvenc-list":
+		record(line)
+		if !strings.Contains(line, "-c:v h264_nvenc -gpu list") {
+			fail("expected the encoder's device list", 1)
+		}
+		fmt.Fprintln(os.Stderr, input())
 	case "nvenc", "vaapi":
 		if strings.Contains(line, "_"+mode) {
 			record(mode)
