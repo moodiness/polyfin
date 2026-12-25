@@ -115,3 +115,42 @@ export async function endurance(polyfin, api, apps, itemId, media, rounds) {
   }
   return { viewers: apps.length, rounds, elapsedMs: performance.now() - started, samples }
 }
+
+// Verify the same transfers via the server and member dashboards. Run
+// after timing, including when a long run has wrapped the history buffer.
+export async function checkDiagnostics(api, member, apps, rounds) {
+  const path = '/admin/api/statistics/attempts'
+  const { items, limit } = await api.get(path)
+  assert.equal(items.length, Math.min(rounds * apps.length, limit), 'retained transfers')
+  assert.equal(new Set(items.map((a) => a.userId)).size, apps.length, 'accounts in diagnostics')
+  for (const { userId } of apps) {
+    const own = items.filter((a) => a.userId === userId)
+    assert(
+      own.length > 0 &&
+        own.every(
+          (a) => !a.failure && a.firstByteMs != null && a.reportedMs != null && a.stoppedMs != null,
+        ),
+      'incomplete playback in diagnostics',
+    )
+    const filtered = await api.get(path + '?user=' + userId)
+    assert.deepEqual(
+      filtered.items.map((a) => a.id),
+      own.map((a) => a.id),
+      'administrator account filter',
+    )
+  }
+
+  // A member cannot use the administrator's filter to read another
+  // account, even though both watched the same title in the same app.
+  const own = items.filter((a) => a.userId === apps[0].userId)
+  const personal = await member.get('/admin/api/account/statistics/attempts?user=' + apps[1].userId)
+  assert.equal(personal.items.length, own.length, 'member transfer count')
+  for (const [i, row] of personal.items.entries()) {
+    assert.equal(row.started, own[i].started, 'member transfer belongs to another account')
+    assert.equal(row.id, i + 1, 'member request number')
+    assert(
+      !row.userId && !row.user && !row.titleId && !row.source && !row.device,
+      'private labels in member diagnostics',
+    )
+  }
+}

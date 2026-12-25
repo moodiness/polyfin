@@ -20,7 +20,7 @@ function measure(metric: Metric, rows: PlaybackAttempt[]) {
 }
 
 /** The API returns newest preparations first. Keep the two most recent
- * samples per app, separating delivery methods for timings. A request can
+ * samples per account and app, separating delivery methods for timings. A request can
  * fail before a delivery method is chosen. */
 export function playbackChanges(rows: PlaybackAttempt[]) {
   const observed = rows.filter((a) => {
@@ -36,7 +36,9 @@ export function playbackChanges(rows: PlaybackAttempt[]) {
         const ms = a[metric]
         if (a.failure || !a.delivery || ms === null || !Number.isSafeInteger(ms) || ms < 0) continue
       }
-      const key = metric === 'failures' ? a.app : JSON.stringify([a.app, a.delivery])
+      // Members get only their own rows with a blank user ID. Administrators
+      // may have several accounts using the same app or display name.
+      const key = JSON.stringify([a.userId, a.app, metric === 'failures' ? null : a.delivery])
       const group = groups.get(key)
       if (!group) groups.set(key, [a])
       else if (group.length < 2 * sampleSize) group.push(a)

@@ -22,7 +22,7 @@ const statistics: typeof en = {
       firstByte: 'Primer byte de contenido enviado',
       report: 'Primer informe de la aplicación',
       explanation:
-        'Los tiempos empiezan con PlaybackInfo, salvo la espera del contenido, que empieza al solicitar el archivo o segmento. Solo cuentan las etapas observadas. El primer byte puede preceder a la primera imagen. P95 abarca el 95 % de las muestras.',
+        'Cada paso de preparación muestra su propia duración. La selección incluye el análisis. La espera del contenido comienza al solicitar el archivo o segmento. Los demás tiempos empiezan con PlaybackInfo. Solo cuentan las etapas observadas. El primer byte puede preceder a la primera imagen. P95 abarca el 95 % de las muestras.',
       changes: {
         title: 'Cambios recientes en la reproducción',
         compare: 'Comparar solicitudes',

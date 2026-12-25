@@ -8,15 +8,14 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 )
 
-// WithPlayRecord shares the item's raw row between the opening, release
-// check and lists of one PlaybackInfo. Each decodes its own copy and
-// checks access as usual. An app may open a version instead of an item,
-// in which case the regular lookup still finds its owner.
-func (s *Service) WithPlayRecord(ctx context.Context, id accounts.ID) context.Context {
-	if s.db == nil || isPreloaded(ctx, id) {
+// WithRecords reads raw rows for one playback request or batch of posters.
+// Each caller decodes its own copy and checks access as usual. Unknown
+// IDs (including a version instead of its owner) use the regular lookup.
+func (s *Service) WithRecords(ctx context.Context, ids ...accounts.ID) context.Context {
+	if s.db == nil || len(ids) == 1 && isPreloaded(ctx, ids[0]) {
 		return ctx
 	}
-	ahead, err := s.withPreloaded(ctx, []accounts.ID{id})
+	ahead, err := s.withPreloaded(ctx, ids)
 	if err != nil {
 		return ctx
 	}

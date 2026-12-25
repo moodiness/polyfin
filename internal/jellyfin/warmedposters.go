@@ -80,7 +80,7 @@ func (h *Handler) warmPosters(ctx context.Context) {
 		return
 	}
 	seen := map[accounts.ID]bool{}
-	var posters []warmedPoster
+	var ids []accounts.ID
 	for _, user := range users {
 		if user.Refused(started) {
 			continue
@@ -98,7 +98,17 @@ func (h *Handler) warmPosters(ctx context.Context) {
 				continue
 			}
 			seen[id] = true
-			if poster, ok := h.posterOf(ctx, id); ok {
+			ids = append(ids, id)
+		}
+	}
+	var posters []warmedPoster
+	for batch := range slices.Chunk(ids, warmedTitles) {
+		if ctx.Err() != nil {
+			return
+		}
+		ahead := h.Library.WithRecords(ctx, batch...)
+		for _, id := range batch {
+			if poster, ok := h.posterOf(ahead, id); ok {
 				posters = append(posters, poster)
 			}
 		}
@@ -135,16 +145,22 @@ func (h *Handler) warmImages(ctx context.Context, posters []warmedPoster) int {
 	var group errgroup.Group
 	group.SetLimit(posterWarmers)
 	var mu sync.Mutex
+	seen := map[string]bool{}
 	warmed := map[string][]string{}
 	for _, poster := range posters {
 		if ctx.Err() != nil || !h.images.roomToWarm() {
 			break
 		}
+		key := artworkKey(pictureKey(poster.url), poster.confined)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		group.Go(func() (err error) {
 			defer recoverInto(h.Logger, &err, "Warming a poster ended on a panic")
 			if keys, ok := h.warmImage(ctx, poster); ok {
 				mu.Lock()
-				warmed[poster.url] = keys
+				warmed[key] = keys
 				mu.Unlock()
 			}
 			return nil
@@ -152,7 +168,9 @@ func (h *Handler) warmImages(ctx context.Context, posters []warmedPoster) int {
 	}
 	_ = group.Wait()
 	h.images.mu.Lock()
-	h.images.warmed = warmed
+	if ctx.Err() == nil {
+		h.images.warmed = warmed
+	}
 	h.images.mu.Unlock()
 	return len(warmed)
 }
@@ -161,7 +179,8 @@ func (h *Handler) warmImages(ctx context.Context, posters []warmedPoster) int {
 // they are kept already, and returns their keys once they all are.
 func (h *Handler) warmImage(ctx context.Context, poster warmedPoster) ([]string, bool) {
 	h.images.mu.Lock()
-	keys, ok := h.images.warmed[poster.url]
+	source := artworkKey(pictureKey(poster.url), poster.confined)
+	keys, ok := h.images.warmed[source]
 	h.images.mu.Unlock()
 	if ok && h.images.kept(keys) {
 		return keys, true
@@ -187,13 +206,13 @@ func (h *Handler) warmImage(ctx context.Context, poster warmedPoster) ([]string,
 		}
 		for _, size := range warmedSizes {
 			width, quality := resizedWidth(size, config.Width, config.Height), resizedQuality(size)
-			key := resizedKey(poster.url, width, quality)
+			key := resizedKey(source, width, quality)
 			if width == 0 || slices.Contains(keys, key) {
 				continue
 			}
 			keys = append(keys, key)
 			if !h.images.kept([]string{key}) && h.images.roomToWarm() && ctx.Err() == nil {
-				h.resizedFor(ctx, poster.url, original, width, quality, true)
+				h.resizedFor(ctx, source, original, width, quality, true)
 			}
 		}
 	}

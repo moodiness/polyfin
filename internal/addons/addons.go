@@ -1478,7 +1478,7 @@ func (s *Store) Replace(ctx context.Context, scope Scope, id accounts.ID, rawURL
 	if f.kind != addon.Kind {
 		return Addon{}, CatalogChanges{}, ErrKindChanged
 	}
-	return s.store(ctx, scope, id, f, 0)
+	return s.store(ctx, scope, id, f, nil, 0)
 }
 
 // Refresh downloads an addon's manifest again, and tells which libraries
@@ -1486,17 +1486,27 @@ func (s *Store) Replace(ctx context.Context, scope Scope, id accounts.ID, rawURL
 // Where the addon is is told again: one that no longer answers on the
 // network it was on is read from the other (see Locate).
 func (s *Store) Refresh(ctx context.Context, scope Scope, id accounts.ID, confined bool) (Addon, CatalogChanges, error) {
-	return s.refresh(ctx, scope, id, confined, 0)
-}
-
-// refresh is Refresh, but for confirmAfter: unless zero, the manifest is
-// held while it would remove a library whose catalog was first found
-// missing less than confirmAfter ago (see holdRemovals).
-func (s *Store) refresh(ctx context.Context, scope Scope, id accounts.ID, confined bool, confirmAfter time.Duration) (Addon, CatalogChanges, error) {
 	addon, err := s.addon(ctx, s.db, scope, id)
 	if err != nil {
 		return Addon{}, CatalogChanges{}, err
 	}
+	current, changes, err := s.refresh(ctx, scope, addon, confined, 0)
+	if errors.Is(err, errSuperseded) {
+		// The newer manifest is the one the caller should see.
+		return current, CatalogChanges{}, nil
+	}
+	return current, changes, err
+}
+
+var errSuperseded = errors.New("the addon changed during refresh")
+
+func (a Addon) sameManifest(b Addon) bool {
+	return a.Kind == b.Kind && a.ManifestURL == b.ManifestURL && a.RefreshedAt.Equal(b.RefreshedAt)
+}
+
+// refresh downloads the manifest outside the transaction. Recheck it
+// under the row lock before touching any library or removal confirmation.
+func (s *Store) refresh(ctx context.Context, scope Scope, addon Addon, confined bool, confirmAfter time.Duration) (Addon, CatalogChanges, error) {
 	if !addon.Stremio() && !addon.Eclipse() {
 		return Addon{}, CatalogChanges{}, ErrNotStremio
 	}
@@ -1507,7 +1517,7 @@ func (s *Store) refresh(ctx context.Context, scope Scope, id accounts.ID, confin
 	if f.kind != addon.Kind {
 		return Addon{}, CatalogChanges{}, ErrKindChanged
 	}
-	return s.store(ctx, scope, id, f, confirmAfter)
+	return s.store(ctx, scope, addon.ID, f, &addon, confirmAfter)
 }
 
 // store saves a manifest downloaded again: a new address, or a refresh.
@@ -1515,14 +1525,8 @@ func (s *Store) refresh(ctx context.Context, scope Scope, id accounts.ID, confin
 // own, and what names the catalog follows it too (see SetCarry); the
 // library of a catalog gone is removed, unless confirmAfter holds the
 // manifest (see refresh). Once stored, no catalog of the addon is missing.
-func (s *Store) store(ctx context.Context, scope Scope, id accounts.ID, f fetched, confirmAfter time.Duration) (Addon, CatalogChanges, error) {
+func (s *Store) store(ctx context.Context, scope Scope, id accounts.ID, f fetched, from *Addon, confirmAfter time.Duration) (Addon, CatalogChanges, error) {
 	var changes CatalogChanges
-	// A manifest held stores nothing apps see.
-	defer func() {
-		if len(changes.Held) == 0 {
-			s.changed()
-		}
-	}()
 	manifestURL, encoded, manifest := f.url, f.encoded, f.manifest
 	var addon Addon
 	var after func()
@@ -1531,6 +1535,10 @@ func (s *Store) store(ctx context.Context, scope Scope, id accounts.ID, f fetche
 			id, scope.Owner))
 		if err != nil {
 			return err
+		}
+		if from != nil && !old.sameManifest(*from) {
+			addon = old
+			return errSuperseded
 		}
 		renames := matchRenames(old.Manifest, manifest)
 		if confirmAfter > 0 {
@@ -1579,9 +1587,13 @@ func (s *Store) store(ctx context.Context, scope Scope, id accounts.ID, f fetche
 		after, err = s.carry(ctx, tx, addon, renames)
 		return err
 	})
+	if errors.Is(err, errSuperseded) || len(changes.Held) > 0 {
+		return addon, changes, err
+	}
 	if err != nil {
 		return Addon{}, CatalogChanges{}, err
 	}
+	defer s.changed()
 	if after != nil {
 		after()
 	}

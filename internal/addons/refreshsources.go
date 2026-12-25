@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -23,15 +26,15 @@ const RemovalConfirmation = 30 * time.Minute
 // SourcesRefreshed counts what RefreshSources did with the addons: those
 // whose manifest it stored, those it held while catalogs of their
 // libraries were missing, those it could not read or that answered as
-// another kind of addon, and those of users whose own addons are off.
+// another kind of addon, and those skipped by permissions, a concurrent
+// change or a host asking to wait.
 type SourcesRefreshed struct {
 	Refreshed, Held, Failed, Skipped int
 }
 
 // RefreshSources downloads again the manifest of every Stremio and Eclipse
-// addon, the server's, then each of users' own, as its Refresh button
-// does: with the same writes, libraries following renamed catalogs and
-// what Refresh has done once stored. The server's addons and the
+// addon, shared and personal, as its Refresh button does. Libraries
+// follow renamed catalogs. The server's addons and the
 // administrators' own are read as an administrator's Refresh reads them,
 // a member's own confined to public addresses, as their own Refresh is.
 // The addons of a user who may not refresh them, as their own addons are
@@ -53,44 +56,44 @@ func (s *Store) RefreshSources(ctx context.Context, users []accounts.User, setti
 		confined bool
 	}
 	var done SourcesRefreshed
-	var sources []source
-	add := func(scope Scope, confined, refused bool) error {
-		installed, err := s.Addons(ctx, scope)
-		if err != nil {
-			return err
-		}
-		for _, addon := range installed {
+	byHost := map[string][]source{}
+	var hosts []string
+	scopes, err := s.Scopes(ctx)
+	if err != nil {
+		return done, err
+	}
+	add := func(scope Scope, confined, refused bool) {
+		for _, addon := range scopes[ownerOf(scope)] {
 			switch {
 			case !addon.Stremio() && !addon.Eclipse():
 			case refused:
 				done.Skipped++
 			default:
-				sources = append(sources, source{scope, addon, confined})
+				host := stremio.HostOf(addon.ManifestURL)
+				if _, seen := byHost[host]; !seen {
+					hosts = append(hosts, host)
+				}
+				byHost[host] = append(byHost[host], source{scope, addon, confined})
 			}
 		}
-		return nil
 	}
-	if err := add(Shared(), false, false); err != nil {
-		return done, err
-	}
+	add(Shared(), false, false)
 	for _, user := range users {
 		refused := !settings.PersonalAddonsAllowed(user) || user.Restricted()
-		if err := add(Personal(user.ID), !user.IsAdministrator, refused); err != nil {
-			return done, err
-		}
+		add(Personal(user.ID), !user.IsAdministrator, refused)
 	}
-	for _, src := range sources {
-		if err := ctx.Err(); err != nil {
-			return done, err
-		}
-		_, changes, err := s.refresh(ctx, src.scope, src.addon.ID, src.confined, RemovalConfirmation)
+	// One worker per active host. Keep each host's installation order
+	// and leave room for other hosts while one is slow.
+	var mu sync.Mutex
+	record := func(src source, changes CatalogChanges, err error) {
+		mu.Lock()
+		defer mu.Unlock()
 		switch {
+		case errors.Is(err, errSuperseded):
+			done.Skipped++
 		case errors.Is(err, ErrNotFound):
 			// Removed since it was listed.
 		case err != nil:
-			if ctx.Err() != nil {
-				return done, ctx.Err()
-			}
 			done.Failed++
 			logger.Warn("An addon's manifest could not be downloaded again: the addon is left as it is", "addon", src.addon.LogName(),
 				"error", err)
@@ -106,7 +109,47 @@ func (s *Store) RefreshSources(ctx context.Context, users []accounts.User, setti
 			}
 		}
 	}
-	return done, nil
+	var group errgroup.Group
+	group.SetLimit(3)
+	for _, host := range hosts {
+		if ctx.Err() != nil {
+			break
+		}
+		group.Go(func() error {
+			for i, src := range byHost[host] {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				// An addon replaced while queued may now belong to another
+				// host. Never send a request to the old address.
+				addon, err := s.InScope(ctx, src.scope, src.addon.ID)
+				var changes CatalogChanges
+				if err == nil && !addon.sameManifest(src.addon) {
+					err = errSuperseded
+				}
+				if err == nil {
+					_, changes, err = s.refresh(ctx, src.scope, addon, src.confined, RemovalConfirmation)
+				}
+				if err != nil && ctx.Err() != nil {
+					return ctx.Err()
+				}
+				record(src, changes, err)
+				if wait, _ := stremio.RetryAfter(err); wait > 0 || stremio.StatusOf(err) == http.StatusTooManyRequests {
+					// Defer the rest of this host to the next run. Do not
+					// keep a worker asleep or mark these addons as failed.
+					mu.Lock()
+					done.Skipped += len(byHost[host]) - i - 1
+					mu.Unlock()
+					break
+				}
+			}
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return done, err
+	}
+	return done, ctx.Err()
 }
 
 // libraryNames lists the names of libraries, for the log.

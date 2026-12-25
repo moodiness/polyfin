@@ -86,11 +86,7 @@ func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked ac
 	}
 	rules := h.userRules(user)
 	if catalog != nil && len(versions) > 1 {
-		ids := make([]accounts.ID, len(versions))
-		for i, v := range versions {
-			ids[i] = v.ID
-		}
-		ctx = h.Playback.AnalyzedAhead(ctx, ids)
+		ctx = h.analysesOf(ctx, versions)
 	}
 	for _, v := range versions {
 		if ctx.Err() != nil {

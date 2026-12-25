@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -41,6 +42,7 @@ func serve(t *testing.T, catalogs ...stremio.Catalog) *served {
 				Resources: []stremio.Resource{{Name: "catalog"}}, Catalogs: *s.catalogs.Load()})
 		}
 	}))
+	t.Cleanup(server.Close)
 	s.base, s.url = server.URL, server.URL+"/manifest.json"
 	return s
 }
@@ -332,5 +334,107 @@ func TestRefreshSourcesRefreshesOwnAddonsAsTheirOwners(t *testing.T) {
 	}
 	if bobsLocal.hits.Load() != 0 {
 		t.Errorf("Bob's addon on the loopback was asked %d times", bobsLocal.hits.Load())
+	}
+}
+
+func TestLateRefreshKeepsTheReplacement(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	ctx := t.Context()
+	block := make(chan struct{})
+	arrived := make(chan struct{}, 1)
+	var busy atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if busy.Load() {
+			arrived <- struct{}{}
+			select {
+			case <-block:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		_ = json.NewEncoder(w).Encode(stremio.Manifest{ID: "first", Name: "First", Version: "1", Resources: []stremio.Resource{{Name: "catalog"}}, Catalogs: movies("a")})
+	}))
+	defer srv.Close()
+	installed, err := store.Install(ctx, Shared(), srv.URL+"/manifest.json", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy.Store(true)
+	finished := make(chan error, 1)
+	go func() {
+		_, _, err := store.Refresh(ctx, Shared(), installed.ID, false)
+		finished <- err
+	}()
+	select {
+	case <-arrived:
+	case <-time.After(5 * time.Second):
+		close(block)
+		t.Fatal("no refresh")
+	}
+	next := serve(t, movies("b")...)
+	_, _, err = store.Replace(ctx, Shared(), installed.ID, next.url, false)
+	close(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	current, err := store.Find(ctx, installed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.ManifestURL != next.url {
+		t.Fatal("late refresh restored the previous address")
+	}
+}
+
+// One host has two addons. Its first refresh waits for another host,
+// then asks for a pause. Only the next run should contact its second addon.
+func TestRefreshSourcesIsolatesSlowAndRateLimitedHosts(t *testing.T) {
+	t.Parallel()
+	store, users := newStore(t)
+	var pause atomic.Bool
+	var requests atomic.Int32
+	other := make(chan struct{}, 1)
+	manifest := stremio.Manifest{ID: "test", Name: "Test", Version: "1.0.0", Resources: []stremio.Resource{{Name: "catalog"}}, Catalogs: movies("a")}
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if pause.Load() {
+			select {
+			case <-other:
+			case <-r.Context().Done():
+				return
+			case <-time.After(5 * time.Second):
+				t.Error("another host waited behind the slow host")
+			}
+			w.Header().Set("Retry-After", "30")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(manifest)
+	}))
+	defer slow.Close()
+	fast := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if pause.Load() {
+			other <- struct{}{}
+		}
+		_ = json.NewEncoder(w).Encode(manifest)
+	}))
+	defer fast.Close()
+	for _, url := range []string{slow.URL + "/one", slow.URL + "/two", fast.URL} {
+		if _, err := store.Install(t.Context(), Shared(), url+"/manifest.json", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requests.Store(0)
+	pause.Store(true)
+	if got := refreshAll(t, store, users, true); got != (SourcesRefreshed{Refreshed: 1, Failed: 1, Skipped: 1}) || requests.Load() != 1 {
+		t.Fatalf("first run: %+v, %d requests", got, requests.Load())
+	}
+	pause.Store(false)
+	if got := refreshAll(t, store, users, true); got != (SourcesRefreshed{Refreshed: 3}) || requests.Load() != 3 {
+		t.Fatalf("next run: %+v, %d requests", got, requests.Load())
 	}
 }

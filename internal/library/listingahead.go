@@ -38,9 +38,6 @@ const aheadAtOnce = 4
 // keeps them. Nothing is read twice: a failure leaves each title to read
 // its own.
 func (s *Service) ListingAhead(ctx context.Context, user accounts.User, items []Item) context.Context {
-	if s.db == nil {
-		return ctx
-	}
 	titles := make([]accounts.ID, 0, len(items))
 	ids := make([]accounts.ID, 0, 2*len(items))
 	for _, item := range items {
@@ -56,30 +53,10 @@ func (s *Service) ListingAhead(ctx context.Context, user accounts.User, items []
 		titles = append(titles, item.ID)
 		ids = append(ids, item.ID)
 	}
-	ids = slices.DeleteFunc(ids, func(id accounts.ID) bool { return id == (accounts.ID{}) })
-	slices.SortFunc(ids, func(a, b accounts.ID) int { return bytes.Compare(a[:], b[:]) })
-	ids = slices.Compact(ids)
-	if len(titles) == 0 {
-		return ctx
-	}
-	ahead, err := s.withPreloaded(ctx, ids)
-	if err != nil {
-		if ctx.Err() == nil {
-			s.logger.Debug("A listing's records could not be read ahead", "error", err)
-		}
-		return ctx
-	}
-	v, err := s.view(ahead, user)
-	if err != nil {
+	ahead, ok := s.descriptionsAhead(ctx, user, ids)
+	if !ok {
 		return ahead
 	}
-	records := make([]record, 0, len(ids))
-	for _, id := range ids {
-		if r, ok, err := preloaded(ahead, id); ok && err == nil {
-			records = append(records, r)
-		}
-	}
-	ahead = s.metasAhead(ahead, describedAhead(v, records))
 	var (
 		g     errgroup.Group
 		mu    sync.Mutex
@@ -109,6 +86,43 @@ func (s *Service) ListingAhead(ctx context.Context, user accounts.User, items []
 	_ = g.Wait()
 	s.restoreStreams(ahead, keys)
 	return s.ownStreamsAhead(ahead, owned)
+}
+
+// AvailabilityAhead reads just the records and saved descriptions of the
+// titles about to be checked. Only an admitted worker may look up streams
+// or pick episodes. Episode pages also need the parent series.
+func (s *Service) AvailabilityAhead(ctx context.Context, user accounts.User, ids []accounts.ID) context.Context {
+	ahead, _ := s.descriptionsAhead(ctx, user, slices.Clone(ids))
+	return ahead
+}
+
+// descriptionsAhead takes ownership of ids. A failed batch leaves callers
+// free to read individual titles with the usual access checks.
+func (s *Service) descriptionsAhead(ctx context.Context, user accounts.User, ids []accounts.ID) (context.Context, bool) {
+	ids = slices.DeleteFunc(ids, func(id accounts.ID) bool { return id == (accounts.ID{}) })
+	slices.SortFunc(ids, func(a, b accounts.ID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	if s.db == nil || len(ids) == 0 {
+		return ctx, false
+	}
+	ahead, err := s.withPreloaded(ctx, ids)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.logger.Debug("A listing's records could not be read ahead", "error", err)
+		}
+		return ctx, false
+	}
+	v, err := s.view(ahead, user)
+	if err != nil {
+		return ahead, false
+	}
+	records := make([]record, 0, len(ids))
+	for _, id := range ids {
+		if r, ok, err := preloaded(ahead, id); ok && err == nil {
+			records = append(records, r)
+		}
+	}
+	return s.metasAhead(ahead, describedAhead(v, records)), true
 }
 
 // ownAheadKey holds the streams of Polyfin's own sources a listing read

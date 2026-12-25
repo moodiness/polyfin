@@ -122,3 +122,21 @@ test('the suggested preparation step needs evidence on both sides and never adds
   ])
   assert.equal(preparationCheck(sparse), 'preparation')
 })
+
+test('different accounts on the same app never create a timing or failure warning', () => {
+  const prior = sample(5, { userId: 'earlier', user: 'TV' })
+  const current = sample(5, { userId: 'newer', user: 'TV', preparationMs: 4000, mediaWaitMs: 5000 })
+  const failures = failed(5).map((a) => ({ ...a, userId: 'newer', user: 'TV' }))
+  assert.deepEqual(playbackChanges([...current, ...prior]), [])
+  assert.deepEqual(playbackChanges([...failures, ...prior]), [])
+
+  const previous = sample(5, { userId: 'newer', user: 'Renamed' })
+  for (const recent of [current, failures]) {
+    const changes = playbackChanges([...recent, ...prior, ...previous])
+    assert.equal(changes.length, recent === current ? 2 : 1)
+    for (const change of changes) {
+      assert.deepEqual(change.recent, recent)
+      assert.deepEqual(change.previous, previous)
+    }
+  }
+})

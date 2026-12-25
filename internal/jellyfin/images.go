@@ -1353,6 +1353,7 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 	// source is the address of the image downloaded: url, else its
 	// fallback, or TMDB's in place of a dead one.
 	source := url
+	confined := false
 	// Only an image Polyfin chose is drawn, whatever an artwork URL says.
 	if found.Generated != nil {
 		image, err = h.generatedArtwork(r.Context(), url, *found.Generated, found.Confined)
@@ -1361,13 +1362,14 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 	} else {
 		// The poster address template is an administrator's: its posters
 		// are not confined as the addons' may be (see URLConfined).
-		image, err = h.fetchArtwork(r.Context(), url, found.URLConfined(), h.iptvHost(r.Context(), url))
+		confined = found.URLConfined()
+		image, err = h.fetchArtwork(r.Context(), url, confined, h.iptvHost(r.Context(), url))
 		// The poster address template's poster that cannot be downloaded
 		// gives way to the addon's, which apps keep for a while only.
 		if err != nil && found.Fallback != "" && r.Context().Err() == nil {
 			h.Logger.Debug("The templated poster could not be downloaded", "item", id.String(), "error", err)
-			source = found.Fallback
-			image, err = h.fetchArtwork(r.Context(), source, found.Confined, h.iptvHost(r.Context(), source))
+			source, confined = found.Fallback, found.Confined
+			image, err = h.fetchArtwork(r.Context(), source, confined, h.iptvHost(r.Context(), source))
 			if !preview {
 				header.Set("Cache-Control", taggedImage)
 			}
@@ -1379,8 +1381,8 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 		if failed, ok := errors.AsType[failedDownload](err); ok && failed.dead() {
 			h.artworkDead(r.Context(), id, found, url, failed)
 			if replaced, ok := h.Library.TMDBArtwork(r.Context(), id, imageType); ok && replaced.URL != url && r.Context().Err() == nil {
-				source = replaced.URL
-				image, err = h.fetchArtwork(r.Context(), source, replaced.Confined, false)
+				source, confined = replaced.URL, replaced.Confined
+				image, err = h.fetchArtwork(r.Context(), source, confined, false)
 				if !preview {
 					header.Set("Cache-Control", taggedImage)
 				}
@@ -1412,6 +1414,11 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 		if config, _, err := image.decodeConfig(); err == nil {
 			width = resizedWidth(r.URL.Query(), config.Width, config.Height)
 		}
+	}
+	// Derived images must keep the original's network restrictions too.
+	// Resolve the stamp while the key is still the plain URL.
+	if confined {
+		source = artworkKey(pictureKey(source), true)
 	}
 	switch {
 	case drawn:

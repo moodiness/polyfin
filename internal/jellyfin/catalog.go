@@ -162,6 +162,7 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 	// One job per title, in exactly one place at a time. Even if the
 	// reader disconnects, every worker can return its job to either
 	// channel without waiting for another worker or the reader.
+	pending := make([]accounts.ID, 0, len(items)+1)
 	jobs := make(chan *catalogJob, len(items))
 	results := make(chan *catalogJob, len(items))
 	defer close(jobs)
@@ -178,6 +179,10 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 			item.Kind == library.KindEpisode && !item.Available:
 			job.title.State = "upcoming"
 		default:
+			pending = append(pending, item.ID)
+			if item.Kind == library.KindEpisode && len(pending) == 1 {
+				pending = append(pending, item.SeriesID)
+			}
 			jobs <- job
 			continue
 		}
@@ -188,6 +193,9 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 	metrics.CatalogAvailability(view, "titles", time.Since(started))
 	if err := progress(); err != nil {
 		return out, err
+	}
+	if len(pending) > 0 {
+		work = h.Library.AvailabilityAhead(work, user, pending)
 	}
 	var played map[accounts.ID]bool
 	if h.History != nil {

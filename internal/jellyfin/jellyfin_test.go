@@ -204,7 +204,12 @@ func newServerConverting(t *testing.T, failures int, ffprobe, ffmpeg string, rea
 func newServerSealing(t *testing.T, failures int, ffprobe, ffmpeg string, reach func(source.Opener) source.Opener, box *secrets.Box,
 	configure ...func(*Options, *pgxpool.Pool)) testServer {
 	t.Helper()
-	pool := migrated.New(t)
+	return newServerFromPool(t, migrated.New(t), failures, ffprobe, ffmpeg, reach, box, configure...)
+}
+
+func newServerFromPool(t *testing.T, pool *pgxpool.Pool, failures int, ffprobe, ffmpeg string, reach func(source.Opener) source.Opener, box *secrets.Box,
+	configure ...func(*Options, *pgxpool.Pool)) testServer {
+	t.Helper()
 	// Accounts slow down their wrong passwords from anywhere only in the
 	// tests that open their own store (see accounts.FreeGuesses): the
 	// others give many in a row to count each client's.

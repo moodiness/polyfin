@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -314,5 +315,28 @@ func TestPosterWarmingStopsAtTheCacheBound(t *testing.T) {
 		if !h.images.kept([]string{fmt.Sprintf("%s/app-%d.jpg", art.URL, i)}) {
 			t.Errorf("app image %d was deleted before the warmed ones", i)
 		}
+	}
+}
+
+func TestPosterWarmthIsConfinedAndSurvivesCancellation(t *testing.T) {
+	t.Parallel()
+	art := newArtServer(t, jpegOf(t, 40, 60))
+	h := imageHandler(t.TempDir())
+	poster := warmedPoster{url: art.URL + "/same.jpg"}
+	if n := h.warmImages(t.Context(), []warmedPoster{poster, poster}); n != 1 || art.requests.Load() != 1 {
+		t.Fatalf("warmed %d, downloads %d", n, art.requests.Load())
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	h.warmImages(cancelled, nil)
+	h.images.mu.Lock()
+	_, kept := h.images.warmed[poster.url]
+	h.images.mu.Unlock()
+	if !kept {
+		t.Error("cancelled pass discarded the previous posters")
+	}
+	poster.confined = true
+	if _, ok := h.warmImage(t.Context(), poster); ok {
+		t.Error("restricted poster reused an unrestricted download from loopback")
 	}
 }
