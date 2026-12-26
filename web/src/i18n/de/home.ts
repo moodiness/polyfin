@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.156.0':
+          'Der Katalog zeigt an, wann Sie die Prüfung wiederholen können. Wenn nach einem Serverneustart beim Stoppen die Position fehlt, bleibt der gespeicherte Wiedergabestand erhalten.',
         '0.155.0':
           'Der Katalog zeigt die erste passende Version an, während andere Quellen noch antworten. Fällt eine Quelle kurzzeitig aus, fragt Polyfin sie beim Aktualisieren nicht sofort wieder nach demselben Titel.',
         '0.154.0':

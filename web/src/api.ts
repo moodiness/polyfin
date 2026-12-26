@@ -3227,6 +3227,7 @@ export type CatalogTitle = {
 
 export type CatalogPage = {
   libraries?: { id: string; name: string }[]
+  limited?: boolean
   seasons?: number[]
   season: number
   items: CatalogTitle[]

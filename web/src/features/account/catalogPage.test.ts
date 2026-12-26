@@ -91,3 +91,19 @@ test('a provisional match passes the availability filter and only the final coun
   assert.deepEqual(seen, [[early]])
   assert.deepEqual(page.items, [final])
 })
+
+test('a request limit applies only to the finished page and clears on refresh', async () => {
+  const film = { id: 'm', name: 'Moon', kind: 'movie', season: 0, state: 'available' }
+  const other = { ...film, id: 'b', state: 'unknown' }
+  const page = { items: [film, other], season: 0, more: false }
+  const data = JSON.stringify({ ...page, done: true, limited: true }) + '\n'
+  const result = await readCatalog(
+    new Response(data, { headers: { 'Content-Type': 'application/x-ndjson' } }),
+    () => assert.fail(),
+  )
+  assert.equal(result.limited, true)
+  assert.deepEqual(catalogGroups(result.items, true), [[film]])
+  assert.deepEqual(catalogGroups(result.items, false), [[film], [other]])
+  const refreshed = await readCatalog(Response.json(page), () => assert.fail())
+  assert.equal(refreshed.limited, undefined)
+})

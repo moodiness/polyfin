@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.156.0':
+          'El catálogo indica cuándo volver a comprobar la disponibilidad. Tras reiniciar el servidor, si el reproductor se detiene sin enviar la posición, se conserva el punto de reanudación.',
         '0.155.0':
           'El catálogo muestra la primera versión compatible mientras responden las demás fuentes. Si una fuente falla temporalmente, actualizar la página evita repetir la misma consulta de inmediato.',
         '0.154.0':

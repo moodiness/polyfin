@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.156.0':
+          'Catalog availability tells you when to retry a check. After a server restart, a stop without a position can no longer erase a saved resume point.',
         '0.155.0':
           'Catalog availability shows the first matching version while other sources respond. A temporary outage no longer causes repeated checks of the same file when you refresh.',
         '0.154.0':

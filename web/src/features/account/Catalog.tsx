@@ -168,6 +168,11 @@ export default function Catalog({ userId }: { userId: string }) {
             </Button>
           </div>
           <Checkbox checked={only} onChange={setOnly} label={text.only} />
+          {page?.limited && !results.isFetching && !results.isError && (
+            <p role="status" className="text-small text-ink-2">
+              {text.limited}
+            </p>
+          )}
           {results.isPending && !page ? (
             <SkeletonRows rows={3} label={t.common.loading} />
           ) : results.isError ? (

@@ -41,7 +41,7 @@ const (
 // smbServer is an SMB server a test serves: it signs anyone in as a
 // guest, whose answers are not signed, so that a share with a user
 // refuses it, opens any folder, and answers the watches of a folder with
-// its answers, one each, then with nothing. With list set, what it opens
+// its answers, one each, then with a pending watch. With list set, what it opens
 // is a folder, whose listing it answers with list's answers, one each.
 // With challenge set, it signs in after the NTLM challenge, as servers
 // do, rather than at once, with the session flags flags: 0 for an
@@ -53,6 +53,7 @@ type smbServer struct {
 	challenge bool
 	flags     uint16
 
+	pending atomic.Int32
 	mu      sync.Mutex
 	answers [][]byte
 }
@@ -133,6 +134,10 @@ func (s *smbServer) serve(conn net.Conn) {
 		binary.LittleEndian.PutUint32(header[16:], 1)
 		copy(header[24:32], request[24:32])
 		binary.LittleEndian.PutUint32(header[36:], 1)
+		if status == 0x103 {
+			binary.LittleEndian.PutUint32(header[16:], 3) // Async response
+			binary.LittleEndian.PutUint64(header[32:], 1)
+		}
 		binary.LittleEndian.PutUint64(header[40:], 1)
 		if _, err := conn.Write(append(response, body...)); err != nil {
 			return
@@ -217,7 +222,8 @@ func (s *smbServer) answer(request []byte) (status uint32, body []byte, ok bool)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if len(s.answers) == 0 {
-			return 0, nil, false
+			s.pending.Add(1)
+			return 0x103, sized(9, 8), true // STATUS_PENDING
 		}
 		body := s.answers[0]
 		s.answers = s.answers[1:]
@@ -345,6 +351,51 @@ func watchSMB(t *testing.T, server *smbServer, changed func(paths []string)) err
 	return err
 }
 
+// Opening a directory does not yet subscribe to changes. The first file
+// written immediately after the watch reports ready must be covered.
+func TestSMBWatchWaitsForTheServerToHoldTheRequest(t *testing.T) {
+	t.Parallel()
+	server := serveSMB(t)
+	share := newSMB(server.url(), "", "", slog.New(slog.DiscardHandler))
+	defer share.close()
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	var armed bool
+	err := share.watch(ctx, notifyHow{
+		armed: func() {
+			armed = true
+			if server.pending.Load() != 1 {
+				t.Error("reported ready before the server held the watch")
+			}
+			stop()
+		},
+		changed: func([]string) { t.Error("a pending watch reported a change") },
+	})
+	if err != nil || !armed {
+		t.Fatalf("watch armed %t, error %v", armed, err)
+	}
+}
+
+func TestSMBWatchCanStopBeforeAcknowledgement(t *testing.T) {
+	t.Parallel()
+	share := newSMB(serveSMB(t).url(), "", "", slog.New(slog.DiscardHandler))
+	defer share.close()
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	err := share.watch(ctx, notifyHow{
+		armed:   func() { t.Error("an unacknowledged watch reported ready") },
+		changed: func([]string) { t.Error("a cancelled watch reported a change") },
+		notify: func(ctx context.Context, _ *smb2.File, _ smb2.NotifyOptions) ([]smb2.FileNotification, error) {
+			stop()
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	})
+	if err != nil || !errors.Is(ctx.Err(), context.Canceled) {
+		t.Fatalf("watch returned %v, context %v", err, ctx.Err())
+	}
+}
+
 // A scan triggered by a new folder can finish before the first file is
 // copied into it. By then the split watch must cover that folder too.
 func TestASplitSMBWatchRefreshesBeforeReportingANewFolder(t *testing.T) {
@@ -467,8 +518,21 @@ type panickingSMB struct {
 func (p *panickingSMB) splittable() bool { return p.smb.splittable() }
 
 func (p *panickingSMB) watch(ctx context.Context, how notifyHow) error {
-	how.notify = func(context.Context, *smb2.File, smb2.NotifyOptions) ([]smb2.FileNotification, error) {
-		panic("an answer read out of its bounds")
+	// Panic on a change after the server has acknowledged the watch.
+	armed := make(chan struct{})
+	ready := how.armed
+	how.armed = func() {
+		ready()
+		close(armed)
+	}
+	how.notify = func(ctx context.Context, _ *smb2.File, opts smb2.NotifyOptions) ([]smb2.FileNotification, error) {
+		opts.Pending <- struct{}{}
+		select {
+		case <-armed:
+			panic("an answer read out of its bounds")
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	err := p.smb.watch(ctx, how)
 	p.ended <- err

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.156.0':
+          'O catálogo indica quando repetir uma verificação. Após a reinicialização do servidor, se o player parar sem informar a posição, o ponto de retomada será mantido.',
         '0.155.0':
           'O catálogo mostra a primeira versão compatível enquanto as outras fontes respondem. Se uma fonte falhar temporariamente, atualizar a página evita repetir a mesma consulta de imediato.',
         '0.154.0':

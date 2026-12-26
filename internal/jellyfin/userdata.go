@@ -764,12 +764,23 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 				completed = d.ReachCredits(state.Position, runtime, credits, thresholds)
 				d.Reached(completed, now)
 			case event == playbackStopped:
+				// After a restart a stop can be the first report from
+				// this device. Without a position or a matching play,
+				// it cannot tell us the saved video was finished.
+				if playing.Item != id && d.Position > 0 && (item.Kind == library.KindMovie || item.Kind == library.KindEpisode) {
+					return
+				}
 				d.Finish(now)
 				completed = true
 			}
 		})
 		if err != nil {
 			h.Logger.Warn("A playback report could not be recorded", "error", err)
+			return item, false, true
+		}
+		if event == playbackStopped && !positionKnown && !completed {
+			// Nothing changed. Trackers would interpret a stop with
+			// no position as 100% played.
 			return item, false, true
 		}
 		// Like Jellyfin, apps are not told of every position a player

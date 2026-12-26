@@ -217,6 +217,9 @@ type Handler struct {
 	// fontsFor).
 	fonts    fontsFor
 	sessions *playback.Sessions
+	// Run cancels directPlays on shutdown to release blocked writers.
+	directPlays     context.Context
+	stopDirectPlays context.CancelFunc
 	// startingPlays covers the wait before a player reports its start.
 	startingPlays atomic.Int64
 	visits        *cache.Cache[accounts.ID, homeVisits]
@@ -445,6 +448,7 @@ func New(options Options) *Handler {
 	}
 	// Sessions read the handler's clock, which tests set.
 	h.sessions = playback.NewSessions(func() time.Time { return h.now() })
+	h.directPlays, h.stopDirectPlays = context.WithCancel(context.Background())
 	// So does the memory of the grants in use.
 	h.grantUses = cache.NewLasting[string, struct{}](2000, func() time.Duration { return grantIdle }, func() time.Time { return h.now() })
 	// So do the draws of listings at random, which hold the titles drawn,

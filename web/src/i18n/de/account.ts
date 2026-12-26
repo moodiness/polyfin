@@ -21,6 +21,8 @@ const account: typeof en = {
       unknown: 'Ungeprüft',
       missing: 'Keine passende Version',
       upcoming: 'Noch nicht erschienen',
+      limited:
+        'Einige Prüfungen wurden wegen des Anfragelimits einer Quelle verschoben. Wählen Sie in einigen Sekunden „Aktualisieren“, um es erneut zu versuchen.',
       incomplete: 'Einige Quellen haben ihre Versionen noch nicht bestätigt.',
       numbering: 'Jahr oder Folgennummern widersprechen sich. Prüfe den Titel vor der Wiedergabe.',
       versions: 'Versionen',

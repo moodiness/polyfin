@@ -19,6 +19,8 @@ const account = {
       unknown: 'Unverified',
       missing: 'No matching version',
       upcoming: 'Not yet released',
+      limited:
+        'Some checks were postponed to respect a source’s request limit. Select Refresh in a few seconds to try again.',
       incomplete: 'Some sources have not confirmed their versions yet.',
       numbering: 'Conflicting year or episode numbers. Check the title before playing.',
       versions: 'Versions',

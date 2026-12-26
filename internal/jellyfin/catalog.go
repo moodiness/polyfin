@@ -42,6 +42,7 @@ type CatalogPage struct {
 	Season    int              `json:"season"`
 	Items     []CatalogTitle   `json:"items"`
 	More      bool             `json:"more"`
+	Limited   bool             `json:"limited,omitempty"`
 }
 
 type CatalogLibrary struct {
@@ -146,6 +147,7 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 	}
 	work, cancel := context.WithTimeout(library.Background(ctx), 12*time.Second)
 	defer cancel()
+	work, limited := library.TrackCatalogLimit(work)
 	// Copies and their positions are fixed for the whole page, including
 	// every progress update. Each update still gets its own title slice.
 	var groups []int
@@ -279,6 +281,7 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 		return out, ctx.Err()
 	}
 	out.Items = groupCatalog(groups, titles)
+	out.Limited = limited()
 	metrics.CatalogAvailability(view, "complete", time.Since(started))
 	return out, nil
 }

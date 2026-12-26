@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -126,7 +127,22 @@ const (
 var errLookupPaused = errors.New("the addon's server asked to wait: the request is sent later")
 
 // No request was sent. In particular this is not a timeout of the addon.
-var errTurnTooLate = errors.New("the next addon request would start past its deadline")
+var errTurnTooLate = errors.New("the next addon request would start too late")
+
+// A repeat search can otherwise spend nearly the whole page deadline
+// waiting for the same host's next window. Allow a short wait at the
+// boundary. This does not limit the time a request has to answer.
+const catalogWindowWait = time.Second
+
+type catalogLimitKey struct{}
+
+// TrackCatalogLimit reports whether a stream check on this page had to
+// skip a turn because of the host's request limit. Several titles and
+// sources can hit the limit at once. Expose no host or account details.
+func TrackCatalogLimit(ctx context.Context) (context.Context, func() bool) {
+	var limited atomic.Bool
+	return context.WithValue(ctx, catalogLimitKey{}, &limited), limited.Load
+}
 
 // pacing holds each server's pace.
 type pacing struct {
@@ -249,6 +265,10 @@ func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later boo
 	}
 	k.queue = slices.Insert(k.queue, at, turn)
 	rate := p.rates[kind]
+	var latest time.Time
+	if catalog {
+		latest = p.now().Add(catalogWindowWait)
+	}
 	for {
 		now := p.now()
 		k.trim(now, rate.window)
@@ -263,13 +283,20 @@ func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later boo
 			}
 		}
 		err := ctx.Err()
-		if err == nil && bounded && next.After(now) && next.Sub(now) >= time.Until(deadline) {
-			err = errTurnTooLate
+		if err == nil && next.After(now) {
+			if catalog && next.After(latest) || bounded && next.Sub(now) >= time.Until(deadline) {
+				err = errTurnTooLate
+			}
 		}
 		if err != nil {
 			k.queue = slices.DeleteFunc(k.queue, func(t *paceTurn) bool { return t == turn })
 			h.change()
 			p.mu.Unlock()
+			if catalog && err == errTurnTooLate {
+				if limited, ok := ctx.Value(catalogLimitKey{}).(*atomic.Bool); ok {
+					limited.Store(true)
+				}
+			}
 			return nil, err
 		}
 		// Share the queue and rate window with all other work. Never

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.156.0':
+          'Il catalogo indica quando ripetere una verifica. Dopo il riavvio del server, se il lettore si ferma senza comunicare la posizione, il punto di ripresa rimane salvato.',
         '0.155.0':
           'Il catalogo mostra la prima versione compatibile mentre le altre fonti rispondono. Se una fonte è temporaneamente indisponibile, aggiornare la pagina evita di ripetere subito la stessa richiesta.',
         '0.154.0':

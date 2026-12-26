@@ -27,10 +27,11 @@ const (
 // of whose members is connected (see syncPlay.endUnattended), preloads
 // the next episodes of the series users watch while it is on (see
 // preloadNext), and logs how the artwork downloads fared every hour (see
-// summarizeArtwork). Once ctx is done, the server events' streams end, so
-// that the server's shutdown does not wait for them.
+// summarizeArtwork). Once ctx is done, server events and direct video
+// streams end so the server can shut down without waiting for a player.
 func (h *Handler) Run(ctx context.Context) {
 	defer h.events.close()
+	defer h.stopDirectPlays()
 	go h.preloadLoop(ctx)
 	go h.summarizeArtwork(ctx)
 	ticker := time.NewTicker(idleCheck)
