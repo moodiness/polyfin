@@ -19,6 +19,7 @@ func TestASearchGraceStartsAtTheFirstAddonInOrder(t *testing.T) {
 	t.Parallel()
 	for _, grace := range []time.Duration{0, searchGrace} {
 		t.Run(grace.String(), func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				s := &Service{searchPatience: searchPatience, searchBound: searchBound, searchEmptyWait: searchEmptyWait}
 				answers := make(chan searchAnswer, 2)
