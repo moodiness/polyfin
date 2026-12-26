@@ -93,7 +93,8 @@ Background reads wait for a free connection and yield theirs to playback: read-a
 
 ### How reads are served
 
-- For HTTPS video files, Android TV and Moonfin byte requests can stay on Polyfin so that seeking and resuming use the same byte offsets. If a source ignores a single range and returns a full file of known length, Polyfin can return the requested bytes. Reading past the beginning on such a host can take time, especially for a seek near the end of a large file.
+- By default Polyfin relays HTTPS video range requests from Android TV and Moonfin. If a source ignores a single range and returns a full file of known length, Polyfin can return the requested bytes. Reading past the beginning on such a host can take time, especially for a seek near the end of a large file.
+- [Allow redirects for Android TV and Moonfin](playback.md#who-is-sent-to-the-source) lets an eligible player request those bytes directly. The source must honor the range for a seek or resume to work reliably. If it sends the entire file instead, the player may restart at the beginning.
 - Each FFmpeg or app request is served on its own, newest first. A seek is not slowed by the request FFmpeg leaves; an ended request stops what it waited for.
 - Only a stream asks its host for the rest of the file: FFmpeg's, a relayed app's, and the analysis of the version a play tries first. Every other read asks for the bytes it needs and no more: an analysis ahead of a play or a keyframe index 1 MiB at first, twice as much each time it reads on in order, up to 16 MiB; a first segment to its end. A host sends what a request asks even once Polyfin stops reading it.
 - Read-ahead grows as playback goes on, up to 256 MiB (at most an eighth of the cache).

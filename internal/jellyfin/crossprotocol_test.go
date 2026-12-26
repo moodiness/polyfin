@@ -14,6 +14,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/source"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -65,9 +66,14 @@ func (o securelyReached) Open(ctx context.Context, method, target string, header
 // file. It returns the server and the stream's address.
 func httpsSourceServer(t *testing.T, file string) (s testServer, stream string) {
 	t.Helper()
-	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return httpsSourceWithHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(file))
 	}))
+}
+
+func httpsSourceWithHandler(t *testing.T, handler http.Handler) (s testServer, stream string) {
+	t.Helper()
+	secure := httptest.NewTLSServer(handler)
 	t.Cleanup(secure.Close)
 	stream = "https://" + publicSource + "/files/secure.mp4"
 	meta := stremio.Meta{ID: "tt1536", Type: "movie", Name: "Secure", Runtime: "2h", Year: "2010", Released: "2010-01-01T00:00:00.000Z"}
@@ -101,8 +107,8 @@ func httpsSourceServer(t *testing.T, file string) (s testServer, stream string) 
 // Players on Android's default HTTP stack never follow a redirect from
 // http to https (#1536): an Android TV Jellyfin client's video player
 // reaching Polyfin over http gets an https source through Polyfin, where
-// browsers, and every player reaching Polyfin over https, are still sent
-// to the source.
+// browsers and players reaching Polyfin over https can still be sent
+// to the source for a full file.
 func TestPlayersThatRefuseCrossProtocolRedirectsGetTheSourceThroughPolyfin(t *testing.T) {
 	t.Parallel()
 	const file = "\x00\x00\x00\x18ftypmp42 media bytes of the secure source"
@@ -211,7 +217,7 @@ func TestMustRelayOnlyPlayersThatRefuseCrossProtocolRedirects(t *testing.T) {
 func TestAndroidHTTPSSeekAndResume(t *testing.T) {
 	t.Parallel()
 	const file = "\x00\x00\x00\x18ftypmp42abcdefghijklmnopqrstuv"
-	s, _ := httpsSourceServer(t, file)
+	s, stream := httpsSourceServer(t, file)
 	for i, client := range []string{"Jellyfin Android TV", "Moonfin"} {
 		name := strings.ReplaceAll(client, " ", "")
 		u := s.user(name, func(c *accounts.UserChanges) { c.IsAdministrator = new(true) })
@@ -266,6 +272,18 @@ func TestAndroidHTTPSSeekAndResume(t *testing.T) {
 				if err != nil || resp.StatusCode != 206 || resp.Header.Get("Content-Range") == "" || string(got) != seek.want {
 					t.Errorf("%s %s start %v: code %d, range %s, len %d, error %v", client, seek.header, start, resp.StatusCode, resp.Header.Get("Content-Range"), len(got), err)
 				}
+				// The same signed URL now follows the owner's source policy,
+				// including on a fresh play session at the saved position.
+				s.setting(t, func(settings *accounts.Settings) { settings.RedirectAndroidRanges = true })
+				direct, err := noRedirects.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				direct.Body.Close()
+				if direct.StatusCode != http.StatusFound || direct.Header.Get("Location") != stream {
+					t.Errorf("%s %s start %v: expected a redirect, got %d", client, seek.header, start, direct.StatusCode)
+				}
+				s.setting(t, func(settings *accounts.Settings) { settings.RedirectAndroidRanges = false })
 			}
 			if attempt == 0 {
 				const stop = 7 * time.Minute
@@ -285,5 +303,92 @@ func TestAndroidHTTPSSeekAndResume(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// An origin that ignores Range is why this is opt-in. The default must
+// still supply the right bytes. Even with redirects enabled, the server
+// keeps enforcing the source policy, token handling and protocol checks.
+//
+//nolint:paralleltest,tparallel // subtests change one server's policy while reusing the same signed URLs
+func TestAndroidRangeRedirectsRespectSourcePolicy(t *testing.T) {
+	t.Parallel()
+	const file = "\x00\x00\x00\x18ftypmp42abcdefghijklmnopqrstuv"
+	s, stream := httpsSourceWithHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Del("Range")
+		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(file))
+	}))
+	owner := s.user("admin", func(c *accounts.UserChanges) { c.IsAdministrator = new(true) })
+	member := s.user("member", nil)
+	token := s.signInAs(t, "admin", androidTVClient(""))
+	var views, page QueryResult
+	s.get(t, "/UserViews", token, &views)
+	s.get(t, "/Items?ParentId="+views.Items[0].Id, token, &page)
+	movie := page.Items[0].Id
+	s.listed(t, owner, movie)
+	s.listed(t, member, movie)
+	id, _ := accounts.ParseID(movie)
+	versions, err := s.library.Versions(t.Context(), owner, id)
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("versions: %d, error %v", len(versions), err)
+	}
+	version := versions[0]
+	playbackSetup{testServer: s, user: owner}.analyzed(t, version, "h264-aac-mp4")
+	tvToken, auth, own := playedPath(t, s, "admin", "Jellyfin Android TV", "tv", movie, version.ID.String())
+	_, _, other := playedPath(t, s, "member", "Moonfin", "other", movie, version.ID.String())
+	device, err := accounts.ParseID(deviceOf(t, s, tvToken))
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := s.handler.grant(playback.Grant{Version: version.ID, User: owner.ID, Device: device, Relay: true})
+	forced := s.url + "/Videos/" + movie + "/stream.mp4?" + url.Values{grantParameter: {grant}}.Encode()
+	const ua = "AndroidXMedia3/1.5.0 (ExoPlayer)"
+	for _, tc := range []struct {
+		name, path, mode, agent            string
+		optIn, overHTTP, withToken, direct bool
+	}{
+		{name: "default even for everyone", path: own, mode: "everyone", agent: ua},
+		{name: "owner", path: own, mode: "owners", agent: ua, optIn: true, direct: true},
+		{name: "other viewer", path: other, mode: "owners", agent: "okhttp/4.12.0", optIn: true},
+		{name: "other viewer allowed", path: other, mode: "everyone", agent: "okhttp/4.12.0", optIn: true, direct: true},
+		{name: "no one", path: own, mode: "none", agent: "Moonfin", optIn: true},
+		{name: "header token", path: own, mode: "everyone", agent: ua, optIn: true, withToken: true},
+		{name: "relay grant", path: forced, mode: "everyone", agent: ua, optIn: true},
+		{name: "cross protocol", path: own, mode: "everyone", agent: dalvikAgent, optIn: true, overHTTP: true},
+		{name: "back to relay", path: own, mode: "owners", agent: "okhttp/4.12.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s.setting(t, func(settings *accounts.Settings) {
+				settings.SendToSource = tc.mode
+				settings.RedirectAndroidRanges = tc.optIn
+			})
+			r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Header.Set("Range", "bytes=21-24")
+			r.Header.Set("User-Agent", tc.agent)
+			if !tc.overHTTP {
+				r.Header.Set("X-Forwarded-Proto", "https")
+			}
+			if tc.withToken {
+				r.Header.Set("Authorization", auth)
+			}
+			resp, err := noRedirects.Do(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if tc.direct {
+				if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != stream {
+					t.Errorf("expected a direct redirect, got %d", resp.StatusCode)
+				}
+				return
+			}
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != http.StatusPartialContent || resp.Header.Get("Location") != "" || string(body) != file[21:25] {
+				t.Errorf("expected the requested bytes through Polyfin, got %d, %d bytes, error %v", resp.StatusCode, len(body), err)
+			}
+		})
 	}
 }

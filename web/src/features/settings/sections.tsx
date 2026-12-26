@@ -432,6 +432,15 @@ function Playback({
           saved={saved.sendToSource}
         />
         <SettingRow
+          kind="switch"
+          anchor="redirect-android-ranges"
+          label={s.redirectAndroidRanges}
+          help={s.redirectAndroidRangesHelp}
+          checked={form.redirectAndroidRanges}
+          onChange={(redirectAndroidRanges) => update({ redirectAndroidRanges })}
+          saved={saved.redirectAndroidRanges}
+        />
+        <SettingRow
           kind="choice"
           anchor="version-names"
           label={s.versionNames}

@@ -503,6 +503,9 @@ const settings = {
     sendAppsToSourceHelp:
       'When an app plays a version as it is and can reach its source, Polyfin can send the app to the source’s address instead of passing the stream through the server. Owners only: administrators are sent to the server’s addons, and users to their own addons; IPTV sources always pass through the server, and so do the server’s addons for users who are not administrators. Everyone: every user is sent to every source, IPTV included, which saves the server’s bandwidth, but users who play from a source then see its address, with any key, account name or password in it. Past programmes, and the movies and episodes of an Xtream account with a connection limit, still pass through the server, so that Polyfin counts the account’s connections. No one: every play passes through the server, administrators’ included, so that a provider account that may only be used from one address sees only the server’s. Each play that passes through the server uses its bandwidth, in and out. Owners only by default.',
     sendToSourceChoices: { owners: 'Owners only', everyone: 'Everyone', none: 'No one' },
+    redirectAndroidRanges: 'Allow redirects for Android TV and Moonfin',
+    redirectAndroidRangesHelp:
+      'By default Polyfin relays HTTPS video range requests. Turn this on to follow “Send apps to the source” and save upload bandwidth. If the source ignores byte ranges, seeking or resuming may restart the video from the beginning.',
     versionNames: 'Version names',
     versionNamesHelp:
       'Short names are written by Polyfin from what it knows of each version, the same in every app, such as “4K · DV · HEVC · Atmos 7.1 · IMAX · FR EN · 58 GB · Addon”: resolution, HDR, video codec, audio, edition, audio languages, size, “Cached” when the addon says its provider holds the file ready, and addon. Two versions never share a name.',

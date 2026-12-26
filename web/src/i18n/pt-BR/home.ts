@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.158.0':
+          'Android TV e Moonfin podem ler trechos de vídeos HTTPS diretamente de fontes compatíveis para economizar a banda do servidor. Ative essa opção nas configurações de reprodução.',
         '0.157.0':
           'As listas inteligentes agora mostram os gêneros, anos e etiquetas dos títulos que você pode ver. Combine os filtros para encontrar um filme em várias bibliotecas.',
         '0.156.0':

@@ -50,8 +50,12 @@ func TestSendToSourceMigrationKeepsTheSwitchAsAChoice(t *testing.T) {
 				t.Fatal(err)
 			}
 			var got string
-			if err := pool.QueryRow(ctx, "SELECT send_to_source FROM settings").Scan(&got); err != nil {
+			var redirectRanges bool
+			if err := pool.QueryRow(ctx, "SELECT send_to_source, redirect_android_ranges FROM settings").Scan(&got, &redirectRanges); err != nil {
 				t.Fatal(err)
+			}
+			if redirectRanges {
+				t.Error("Android HTTPS ranges must still be relayed after upgrading")
 			}
 			if got != tc.want {
 				t.Errorf("the setting became %q, want %q", got, tc.want)
