@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.154.0':
+          'Polyfin merkt sich die abgespielte Version auch bei einem erneuten Abruf der Details. Kurze TV-Programmübersichten werden früher aktualisiert. Moonfin kann beim erneuten Öffnen eines Titels auf fehlende Versionen warten.',
         '0.153.0':
           'Auf der Startseite finden Sie die letzten Änderungen. Dieser Browser merkt sich für jedes Administratorkonto, welche Versionen Sie bereits gelesen haben.',
         '0.152.0':

@@ -197,7 +197,7 @@ func TestXMLTVGuidesAreRefreshed(t *testing.T) {
 	at := &clock{now: time.Now().UTC().Truncate(time.Minute)}
 	e.service.SetClock(at.Now)
 	key := e.tvCatalog(addons.Shared(), stremio.Meta{ID: "tv:one", Type: "tv", Name: "One"})
-	first := `<tv><channel id="1"><display-name>One</display-name></channel>` + programme("1", at.Now().Add(-time.Hour), at.Now().Add(time.Hour), "First") + `</tv>`
+	first := `<tv><channel id="1"><display-name>One</display-name></channel>` + programme("1", at.Now().Add(-time.Hour), at.Now().Add(24*time.Hour), "First") + `</tv>`
 	guide := newGuideServer(t, first)
 	if _, err := e.addons.SetGuide(t.Context(), addons.Shared(), key, guide.url); err != nil {
 		t.Fatal(err)
@@ -312,6 +312,7 @@ func TestAnEmptyGuideKeepsTheLastOne(t *testing.T) {
 	}
 	fetched := e.guideOf(addons.Shared(), key).FetchedAt
 	for _, empty := range []string{"<tv/>", `<tv>` + channel + `</tv>`,
+		`<tv>` + channel + programme("1", at.Now().Add(-time.Hour), at.Now(), "Just ended") + `</tv>`,
 		`<tv>` + channel + programme("1", at.Now().Add(-72*time.Hour), at.Now().Add(-71*time.Hour), "Long gone") + `</tv>`} {
 		at.advance(time.Minute)
 		status := refresh(empty)
@@ -329,6 +330,114 @@ func TestAnEmptyGuideKeepsTheLastOne(t *testing.T) {
 	if status := refresh(second); status.Error != "" || !slices.Equal(airing(), []string{"One: Second"}) {
 		t.Errorf("a guide with programmes again: %+v, %q", status, airing())
 	}
+}
+
+// A short guide gets a chance to extend its listings before the last
+// programme ends. A longer guide in the same catalog keeps its own time.
+func TestShortGuideRefreshesBeforeItRunsOut(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	base := time.Now().UTC().Truncate(time.Hour)
+	at := &clock{now: base}
+	e.service.SetClock(at.Now)
+	e.setting(func(s *accounts.Settings) { s.LiveTvRefreshHours = 12 })
+	key := e.tvCatalog(scope, stremio.Meta{ID: "one", Type: "tv", Name: "One"})
+	listings := func(name string, end time.Time) string {
+		return "<tv>" + programme("one", base, end, name) + "</tv>"
+	}
+	short := newGuideServer(t, listings("First", base.Add(time.Hour)))
+	long := newGuideServer(t, listings("Second", base.Add(24*time.Hour)))
+	if _, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: short.url}, {URL: long.url}}); err != nil {
+		t.Fatal(err)
+	}
+	short.set(listings("Extended", base.Add(16*time.Hour)), 0)
+	for _, step := range []struct {
+		after time.Duration
+		want  int32
+	}{{45 * time.Minute, 1}, {5 * time.Minute, 2}, {time.Hour, 2}} {
+		at.advance(step.after)
+		if err := e.service.RefreshGuides(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if a, b := short.downloads.Load(), long.downloads.Load(); a != step.want || b != 1 {
+			t.Errorf("at %v: downloads %d and %d, want %d and 1", at.Now().Sub(base), a, b, step.want)
+		}
+	}
+	got, err := e.service.Programs(ctx, e.member, at.Now(), at.Now().Add(time.Hour))
+	if err != nil || !slices.Equal(programTitles(got), []string{"One: Extended"}) {
+		t.Fatalf("after the first hour: %v, %v", programTitles(got), err)
+	}
+}
+
+// After a short guide runs out, there need not be a download due for
+// the same channel in another guide to be on air. A manual mapping and
+// an unrelated channel with the same name must both stay put.
+func TestExpiredGuideUsesTheSameXMLTVChannel(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	base := time.Now().UTC().Truncate(time.Hour)
+	at := &clock{now: base}
+	e.service.SetClock(at.Now)
+	key := e.tvCatalog(scope, stremio.Meta{ID: "one", Type: "tv", Name: "One"},
+		stremio.Meta{ID: "two", Type: "tv", Name: "Two"}, stremio.Meta{ID: "three", Type: "tv", Name: "Three"})
+	listings := func(name string, end time.Time) string {
+		return "<tv>" + programme("one", base, end, name) + programme("two", base, end, name) +
+			programme("three", base, end, name) + "</tv>"
+	}
+	first := newGuideServer(t, listings("First", base.Add(time.Hour)))
+	later := base.Add(24 * time.Hour)
+	second := newGuideServer(t, `<tv><channel id="other"><display-name>Three</display-name></channel>`+
+		programme("one", base, later, "Second")+programme("two", base, later, "Manual")+
+		programme("other", base, later, "Unrelated")+"</tv>")
+	third := newGuideServer(t, "<tv>"+programme("one", base, later, "Third")+"</tv>")
+	info, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: first.url}, {URL: second.url}, {URL: third.url}})
+	if err != nil || len(info.Guides) != 3 || info.Mapped != 3 {
+		t.Fatalf("guides %d, mapped %d: %v", len(info.Guides), info.Mapped, err)
+	}
+	if _, err = e.service.SetMapping(ctx, scope, key, itemID(channelKey("two")), &info.Guides[0].ID, new("two")); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want ...string) {
+		t.Helper()
+		now := at.Now()
+		grid, err := e.service.Programs(ctx, e.member, now, now.Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		airing, err := e.service.Guide(ctx, e.member, GuideQuery{From: now, To: now.Add(time.Second), ByChannel: true, Limit: 12})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, titles := range map[string][]string{"grid": programTitles(grid), "on now": programTitles(airing)} {
+			slices.Sort(titles)
+			if !slices.Equal(titles, want) {
+				t.Errorf("%s at %s: %v, want %v", name, now.Sub(base), titles, want)
+			}
+		}
+	}
+	check("One: First", "Three: First", "Two: First")
+	for i := 1; i <= 25; i++ {
+		at.advance(GuideCheck)
+		if err := e.service.RefreshGuides(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		switch i {
+		case 11:
+			check("One: First", "Three: First", "Two: First")
+		case 12, 13, 25:
+			check("One: Second")
+		}
+	}
+	if second.downloads.Load() != 1 || third.downloads.Load() != 1 {
+		t.Error("switching guides downloaded the other guides again")
+	}
+	first.set(listings("Restored", later), 0)
+	if err := e.service.RefreshGuide(ctx, scope, key); err != nil {
+		t.Fatal(err)
+	}
+	check("One: Restored", "Three: Restored", "Two: Restored")
 }
 
 // Guides are due again after the hours the settings give.
@@ -674,5 +783,54 @@ func TestGuideRemovedDuringDownload(t *testing.T) {
 	}
 	if n := e.count("SELECT count(*) FROM live_guide_programmes"); n != 0 {
 		t.Errorf("the deleted guide left %d programmes", n)
+	}
+}
+
+func TestGuideRefreshHonorsIntervalAndRetryAfter(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	download := guideDownload{until: now.Add(3 * time.Hour)}
+	g := addons.Guide{CheckedAt: &now, RetryAt: download.refreshAt(now, 12)}
+	check := func(hours int, wait time.Duration) {
+		t.Helper()
+		if next := g.NextFetch(hours); next == nil || !next.Equal(now.Add(wait)) {
+			t.Errorf("refresh in %v, got %v", wait, next)
+		}
+	}
+	check(12, 3*time.Hour-2*GuideCheck)
+	check(1, time.Hour)
+	if download.refreshAt(now, 1) != nil {
+		t.Error("a full schedule stored a retry later than the normal fetch")
+	}
+	g.Failures = 1
+	check(1, 3*time.Hour-2*GuideCheck)
+	g.Failures = 0
+	download.until = now.Add(time.Minute)
+	g.RetryAt = download.refreshAt(now, 12)
+	check(12, 30*time.Minute)
+	download.until = now
+	g.RetryAt = download.refreshAt(now, 12)
+	check(12, 12*time.Hour)
+}
+
+func TestGuideGapKeepsUpcomingProgrammes(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	base := time.Now().UTC().Truncate(time.Hour)
+	e.service.SetClock(func() time.Time { return base })
+	key := e.tvCatalog(scope, stremio.Meta{ID: "one", Type: "tv", Name: "One"})
+	end := base.Add(2 * time.Hour)
+	first := newGuideServer(t, "<tv>"+programme("one", base.Add(time.Hour), end, "Next")+"</tv>")
+	second := newGuideServer(t, "<tv>"+programme("one", base, end, "Other")+"</tv>")
+	if _, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: first.url}, {URL: second.url}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.RefreshGuides(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	items, err := e.service.Programs(ctx, e.member, base, end)
+	if err != nil || !slices.Equal(programTitles(items), []string{"One: Next"}) {
+		t.Fatalf("future schedule replaced: %v, %v", programTitles(items), err)
 	}
 }

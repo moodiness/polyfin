@@ -536,7 +536,7 @@ const settings: typeof en = {
     firstVersionGroup: 'Pages des titres dans les applications',
     firstVersionWait: 'Attendre la première version',
     firstVersionWaitHelp:
-      'Les applications autres que le lecteur web peuvent attendre la première version d’un film ou d’un épisode. Par défaut, cette option est désactivée. Même dans ce cas, Moonfin et Jellyfin pour Android TV peuvent attendre jusqu’à une seconde pour afficher deux versions.',
+      'Les applications autres que le lecteur web peuvent attendre la première version d’un film ou d’un épisode. Par défaut, cette option est désactivée. Même dans ce cas, Moonfin et Jellyfin pour Android TV peuvent attendre jusqu’à une seconde pour afficher deux versions. Si des versions manquent à l’actualisation et qu’une source n’a pas fini de répondre, Moonfin peut attendre jusqu’à deux secondes au total.',
     firstVersionWaitSeconds: 'Attente maximale (secondes)',
     firstVersionWaitSecondsHelp: (r: RangeText) =>
       `Au-delà, la page s’ouvre sans version, comme lorsque c’est désactivé. De ${r.min} à ${r.max} secondes.`,
@@ -1356,7 +1356,7 @@ const settings: typeof en = {
       'Sans carte graphique qui encode le HEVC, les enregistrements sont convertis par le processeur avec x265, à sa priorité la plus basse. C’est lent, et le processeur reste occupé pendant les heures ci-dessus. Sans carte graphique et avec ce réglage désactivé, rien n’est converti. Désactivé par défaut.',
     liveTvRefreshHours: 'Actualiser les listes et les guides de TV toutes les (heures)',
     liveTvRefreshHoursHelp: (r: RangeText) =>
-      `À quelle fréquence les listes de chaînes IPTV et les guides des programmes XMLTV sont téléchargés à nouveau. Un téléchargement qui a échoué est réessayé plus tôt\u202f: après 5 minutes, 15 minutes, puis toutes les heures. De ${r.min} à ${r.max}\u202f; ${r.default} par défaut.`,
+      `Les listes IPTV et les guides XMLTV sont actualisés toutes les ${r.min} à ${r.max} heures (${r.default} par défaut). Les guides courts sont actualisés plus tôt. En cas d’échec, Polyfin réessaie après 5 minutes, puis 15 minutes, puis toutes les heures, sauf si le fournisseur demande un délai plus long.`,
     liveTvBufferMinutes: 'Mémoire de pause et de retour en arrière par chaîne (minutes)',
     liveTvBufferMinutesHelp: (r: RangeText) =>
       `Les utilisateurs peuvent mettre une chaîne en pause et revenir en arrière jusqu’au moment où ils ont commencé à la regarder, dans la limite de ce nombre de minutes, dans jellyfin-web et dans les applications dont le lecteur le permet. La mémoire est gardée sur le disque tant que quelqu’un regarde la chaîne et supprimée quelques minutes après le départ du dernier spectateur. 0 la désactive. De ${r.min} à ${r.max}\u202f; ${r.default} par défaut.`,

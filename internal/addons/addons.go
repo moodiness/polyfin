@@ -495,7 +495,8 @@ const MaxGuides = 10
 // success, CheckedAt the last attempt; Channels and Programmes count what
 // the last success held, Generation names it; Error is the code of the last
 // failure, empty after a success. Failures counts consecutive download
-// failures and RetryAt is the next try after one.
+// failures. RetryAt holds a provider's retry time or an early refresh
+// for a guide with only a short schedule.
 type Guide struct {
 	ID         accounts.ID
 	Position   int
@@ -508,6 +509,20 @@ type Guide struct {
 	Error      string
 	Failures   int
 	RetryAt    *time.Time
+}
+
+// NextFetch is the time to show and check for this guide. A change to
+// the normal interval can bring a successful download forward, but must
+// never shorten a provider's backoff.
+func (g Guide) NextFetch(refreshHours int) *time.Time {
+	if g.CheckedAt == nil || g.Failures > 0 && g.RetryAt != nil {
+		return g.RetryAt
+	}
+	next := g.CheckedAt.Add(time.Duration(refreshHours) * time.Hour)
+	if g.RetryAt != nil && g.RetryAt.Before(next) {
+		return g.RetryAt
+	}
+	return &next
 }
 
 const guideColumns = "g.id, g.position, g.url, g.generation, g.checked_at, g.fetched_at, g.channels, g.programmes, g.error, g.failures, g.next_try_at"

@@ -249,3 +249,34 @@ func TestReplaysPlayFromTheArchive(t *testing.T) {
 		t.Errorf("timeshift asked %q, want %s", paths, want)
 	}
 }
+
+// A second guide with a live listing must not take away the first
+// guide's archive when its last programme ends.
+func TestGuideFallbackKeepsReplay(t *testing.T) {
+	t.Parallel()
+	provider := newReplayProvider(t, "")
+	s := newTestServer(t, 10)
+	s.user("member", nil)
+	token := s.signIn("member", "tv")
+	addReplaySource(t, s, provider)
+	ctx, scope := t.Context(), addons.Shared()
+	catalogs, err := s.addons.LiveCatalogs(ctx, true)
+	if err != nil || len(catalogs) != 1 || len(catalogs[0].Guides) != 1 {
+		t.Fatalf("expected one catalog and guide: %v", err)
+	}
+	c := catalogs[0]
+	now := provider.now.Add(26 * time.Hour)
+	s.library.SetClock(func() time.Time { return now })
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `<tv><programme channel="zeb.zz" start="%s" stop="%s"><title>Live only</title></programme></tv>`,
+			now.Add(-time.Hour).Format("20060102150405 -0700"), now.Add(time.Hour).Format("20060102150405 -0700"))
+	}))
+	t.Cleanup(other.Close)
+	if _, err := s.library.SetCatalogGuides(ctx, scope, c.Key, []addons.GuideAddress{{ID: &c.Guides[0].ID}, {URL: other.URL}}); err != nil {
+		t.Fatal(err)
+	}
+	_, programmes := replayProgrammes(t, s, token)
+	if len(programmes) == 0 || programmes[0].Name != "Tomorrow" {
+		t.Fatal("the guide lost previously available recordings")
+	}
+}

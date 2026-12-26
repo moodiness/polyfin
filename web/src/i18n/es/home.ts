@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.154.0':
+          'Polyfin recuerda la versión reproducida aunque la aplicación vuelva a consultar la ficha. Las guías de TV cortas se actualizan antes y Moonfin puede esperar las versiones que faltan al volver a abrir un título.',
         '0.153.0':
           'Consulta los últimos cambios desde el inicio. Este navegador recuerda qué versiones ha leído cada administrador.',
         '0.152.0':

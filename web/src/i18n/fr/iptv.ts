@@ -58,7 +58,7 @@ const iptv: typeof en = {
       file_refused:
         'La dernière récupération a échoué\u202f: seuls les administrateurs peuvent utiliser un fichier du serveur.',
       empty:
-        'La dernière récupération a échoué\u202f: le guide n’a renvoyé aucun programme. Le dernier guide téléchargé est conservé.',
+        'Le nouveau guide ne contient aucun programme utilisable. Polyfin a conservé le guide précédent et réessaiera plus tard.',
     } as Record<string, string>,
     sectionsLabel: 'Sections',
     sections: {

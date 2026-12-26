@@ -58,7 +58,7 @@ const iptv: typeof en = {
       file_refused:
         'L’ultimo recupero non è riuscito: solo gli amministratori possono usare un file del server.',
       empty:
-        'L’ultimo recupero non è riuscito: la guida non conteneva alcun programma. Resta l’ultima guida scaricata.',
+        'La nuova guida non contiene programmi utilizzabili. Polyfin ha conservato la guida precedente e riproverà più tardi.',
     } as Record<string, string>,
     sectionsLabel: 'Sezioni',
     sections: {

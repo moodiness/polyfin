@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -12,12 +13,23 @@ import (
 	"github.com/moodiness/polyfin/internal/preferences"
 )
 
-// PlaybackInfo may only be a preview. Wait for the same device to report
-// progress on the requested version before changing anyone's order.
+const versionOfferLife = 30 * time.Minute
+
+// A player can fetch another PlaybackInfo for the same title before it
+// reports progress on the play it started. Keep explicit choices by play
+// session until a report confirms one. Only the latest offer can match a
+// player that sends a source without a session.
+type versionOffers struct {
+	user    accounts.ID
+	latest  string
+	choices []pendingVersion
+}
+
 type pendingVersion struct {
-	user, version accounts.ID
-	session       string
-	vote          preferences.SeriesGroup
+	version accounts.ID
+	session string
+	vote    preferences.SeriesGroup
+	expires time.Time
 }
 
 type versionMemory struct {
@@ -25,14 +37,14 @@ type versionMemory struct {
 	// reset. The listing path reads immutable snapshots without this lock.
 	mu      sync.Mutex
 	choices *cache.Cache[accounts.ID, preferences.VersionChoices]
-	pending *cache.Cache[chosenKey, pendingVersion]
+	pending *cache.Cache[chosenKey, versionOffers]
 }
 
 func newVersionMemory() *versionMemory {
 	return &versionMemory{
 		choices: cache.New[accounts.ID, preferences.VersionChoices](1000, 12*time.Hour).
 			Sized(16<<20, func(m preferences.VersionChoices) int { return 64 + (len(m.ByItem)+len(m.BySeries))*64 }),
-		pending: cache.New[chosenKey, pendingVersion](maxChosenVersions, 30*time.Minute),
+		pending: cache.New[chosenKey, versionOffers](maxChosenVersions, versionOfferLife),
 	}
 }
 
@@ -95,7 +107,7 @@ func (h *Handler) VersionSettings(ctx context.Context, user accounts.ID) (prefer
 
 func (m *versionMemory) forget(user accounts.ID) {
 	m.choices.Delete(user)
-	m.pending.DeleteFunc(func(_ chosenKey, p pendingVersion) bool { return p.user == user })
+	m.pending.DeleteFunc(func(_ chosenKey, p versionOffers) bool { return p.user == user })
 }
 
 // SetVersionSettings applies to the signed-in user's devices together.
@@ -114,9 +126,14 @@ func (h *Handler) SetVersionSettings(ctx context.Context, user accounts.ID, enab
 		if !settings.SeriesGroups {
 			// A pending play may still confirm an exact choice, but must
 			// never restore a vote if the viewer opts back in.
-			m.pending.ChangeFunc(func(_ chosenKey, p pendingVersion) (pendingVersion, bool) {
-				p.vote = preferences.SeriesGroup{}
-				return p, p.user == user
+			m.pending.ChangeFunc(func(_ chosenKey, p versionOffers) (versionOffers, bool) {
+				if p.user != user {
+					return p, false
+				}
+				for i := range p.choices {
+					p.choices[i].vote = preferences.SeriesGroup{}
+				}
+				return p, true
 			})
 		}
 	}
@@ -129,26 +146,57 @@ func (h *Handler) awaitVersion(ctx context.Context, item library.Item, grant pla
 	}
 	m := h.versionMemory
 	key := chosenKey{grant.Device, item.ID}
-	m.pending.Delete(key)
-	if selection == nil || h.Preferences == nil {
+	if h.Preferences == nil {
 		return
+	}
+	if selection == nil {
+		if _, ok := m.pending.Get(key); !ok {
+			return
+		}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if choices, err := h.lockedVersionChoices(ctx, grant.User); err == nil && choices.ByItem != nil {
-		p := pendingVersion{user: grant.User, version: grant.Version, session: session}
-		if choices.BySeries != nil && item.Kind == library.KindEpisode {
-			p.vote = preferences.SeriesGroup{Series: selection.SeriesID, Group: selection.ReleaseGroupID()}
-		}
-		m.pending.Put(key, p)
+	offers, ok := m.pending.Get(key)
+	if !ok || offers.user != grant.User {
+		offers = versionOffers{user: grant.User}
 	}
+	now := time.Now()
+	offers.latest = session
+	// A later offer must never extend an earlier choice's lifetime.
+	offers.choices = slices.DeleteFunc(offers.choices, func(p pendingVersion) bool {
+		return !now.Before(p.expires) || p.session == session
+	})
+	if selection != nil {
+		if choices, err := h.lockedVersionChoices(ctx, grant.User); err == nil && choices.ByItem != nil {
+			p := pendingVersion{version: grant.Version, session: session, expires: now.Add(versionOfferLife)}
+			if choices.BySeries != nil && item.Kind == library.KindEpisode {
+				p.vote = preferences.SeriesGroup{Series: selection.SeriesID, Group: selection.ReleaseGroupID()}
+			}
+			if len(offers.choices) == maxTitleSessions {
+				offers.choices = slices.Delete(offers.choices, 0, 1)
+			}
+			offers.choices = append(offers.choices, p)
+		}
+	}
+	m.keepOffers(key, offers)
+}
+
+// keepOffers is called with m.mu held, as are all accesses to the slice.
+func (m *versionMemory) keepOffers(key chosenKey, offers versionOffers) {
+	if len(offers.choices) == 0 {
+		m.pending.Delete(key)
+		return
+	}
+	m.pending.Put(key, offers)
 }
 
 func (h *Handler) confirmVersion(ctx context.Context, user, device, item accounts.ID, event playbackEvent, state playback.PlayState, playing playback.NowPlaying) {
 	m := h.versionMemory
 	key := chosenKey{device, item}
-	p, ok := m.pending.Get(key)
-	if !ok || p.user != user || event == playbackStarted {
+	if event == playbackStarted {
+		return
+	}
+	if _, ok := m.pending.Get(key); !ok {
 		return
 	}
 	// Some players identify the file only at start. Carry that identity
@@ -160,6 +208,24 @@ func (h *Handler) confirmVersion(ctx context.Context, user, device, item account
 			source = playing.MediaSourceID
 		}
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	offers, ok := m.pending.Get(key)
+	if !ok || offers.user != user {
+		return
+	}
+	match := session
+	if match == "" {
+		match = offers.latest
+	}
+	i := slices.IndexFunc(offers.choices, func(p pendingVersion) bool { return p.session == match })
+	if i < 0 {
+		return
+	}
+	p := offers.choices[i]
+	if !time.Now().Before(p.expires) {
+		return
+	}
 	// Some players omit the session when playing a file directly. Require
 	// the exact source in that case, never the first-version item alias.
 	id, err := accounts.ParseID(source)
@@ -167,27 +233,25 @@ func (h *Handler) confirmVersion(ctx context.Context, user, device, item account
 		if err != nil || id != p.version {
 			return
 		}
-	} else if session != p.session || (source != "" && id != p.version && id != item) {
-		return
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	current, ok := m.pending.Get(key)
-	if !ok || current.user != p.user || current.version != p.version || current.session != p.session {
+	} else if source != "" && id != p.version && id != item {
 		return
 	}
 	if state.Failed || state.Position <= 0 || state.Paused && event != playbackStopped {
 		if state.Failed || event == playbackStopped {
-			m.pending.Delete(key)
+			offers.choices = slices.Delete(offers.choices, i, i+1)
+			m.keepOffers(key, offers)
 		}
 		return
 	}
-	if err := h.Preferences.PutVersionChoice(ctx, user, item, p.version, current.vote); err != nil {
+	if err := h.Preferences.PutVersionChoice(ctx, user, item, p.version, p.vote); err != nil {
 		if ctx.Err() == nil {
 			h.Logger.Warn("A version choice could not be saved", "error", err)
 		}
 		return
 	}
 	m.choices.Delete(user)
-	m.pending.Delete(key)
+	// Older reports must not replace this choice. A newer preview may
+	// still become a genuine play and confirm its own version.
+	offers.choices = slices.Delete(offers.choices, 0, i+1)
+	m.keepOffers(key, offers)
 }

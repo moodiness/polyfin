@@ -163,7 +163,8 @@ func (h *Handler) ExplainVersions(ctx context.Context, user accounts.User, id ac
 			return VersionsExplanation{}, err
 		}
 	} else {
-		explanation.Menus, _ = h.menus.Get(versionPageKey{user.ID, id})
+		history, _ := h.menus.Get(versionPageKey{user.ID, id})
+		explanation.Menus = history.recent
 	}
 	offered := h.offered(ctx, user, item, slices.Clone(versions))
 	place := make(map[accounts.ID]int, len(offered))

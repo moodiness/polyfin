@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.154.0':
+          'Polyfin remembers the version you played even if your app checks the title again. Short TV guides refresh sooner, and Moonfin can wait for missing versions when you reopen a title.',
         '0.153.0':
           'Open this history from Home to catch up on updates. Each administrator can see which releases they have read in this browser.',
         '0.152.0':

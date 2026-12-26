@@ -531,7 +531,7 @@ const settings: typeof en = {
     firstVersionGroup: 'Titelseiten in Apps',
     firstVersionWait: 'Auf die erste Version warten',
     firstVersionWaitHelp:
-      'Apps außer dem Web-Player können auf die erste Version eines Films oder einer Folge warten. Die Option ist standardmäßig deaktiviert. Auch dann können Moonfin und Jellyfin für Android TV bis zu einer Sekunde auf zwei Versionen warten.',
+      'Apps außer dem Web-Player können auf die erste Version eines Films oder einer Folge warten. Die Option ist standardmäßig deaktiviert. Auch dann können Moonfin und Jellyfin für Android TV bis zu einer Sekunde auf zwei Versionen warten. Wenn beim Aktualisieren Versionen fehlen und eine Quelle noch antwortet, kann Moonfin insgesamt bis zu zwei Sekunden warten.',
     firstVersionWaitSeconds: 'Längste Wartezeit (Sekunden)',
     firstVersionWaitSecondsHelp: (r: RangeText) =>
       `Danach öffnet sich die Seite ohne Version, wie wenn die Einstellung aus ist. Von ${r.min} bis ${r.max} Sekunden.`,
@@ -1345,7 +1345,7 @@ const settings: typeof en = {
       'Ohne eine Grafikkarte, die HEVC kodiert, werden Aufnahmen auf dem Prozessor mit x265 umgewandelt, mit niedrigster Priorität. Das ist langsam und lastet den Prozessor in den oben angegebenen Stunden aus. Ohne Grafikkarte und mit deaktivierter Option wird nichts umgewandelt. Standardmäßig aus.',
     liveTvRefreshHours: 'Live-TV-Listen und Fernsehprogramme aktualisieren alle (Stunden)',
     liveTvRefreshHoursHelp: (r: RangeText) =>
-      `Wie oft die IPTV-Kanallisten und die XMLTV-Fernsehprogramme erneut heruntergeladen werden. Ein fehlgeschlagener Download wird früher wiederholt: nach 5 Minuten, nach 15 Minuten, dann stündlich. Von ${r.min} bis ${r.max}; standardmäßig ${r.default}.`,
+      `IPTV-Listen und XMLTV-Programmübersichten werden alle ${r.min} bis ${r.max} Stunden aktualisiert (standardmäßig alle ${r.default} Stunden). Kurze Programmübersichten werden früher aktualisiert. Bei Fehlern versucht es Polyfin nach 5 Minuten, nach 15 Minuten und dann stündlich erneut, sofern der Anbieter keine längere Wartezeit verlangt.`,
     liveTvBufferMinutes: 'Puffer zum Pausieren und Zurückspulen pro Kanal (Minuten)',
     liveTvBufferMinutesHelp: (r: RangeText) =>
       `Benutzer können einen Kanal pausieren und bis zu dem Moment zurückspringen, an dem sie ihn eingeschaltet haben, höchstens so viele Minuten, in jellyfin-web und in den Apps, deren Player das erlauben. Der Puffer wird auf der Festplatte gehalten, solange jemand den Kanal schaut, und einige Minuten nachdem der letzte Zuschauer gegangen ist gelöscht. 0 schaltet ihn aus. Von ${r.min} bis ${r.max}; standardmäßig ${r.default}.`,

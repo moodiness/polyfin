@@ -21,6 +21,11 @@ const archiveSQL = `(SELECT e.catchup_days FROM iptv_streams s JOIN iptv_entries
 	WHERE s.addon_id = l.addon_id AND s.channel_id = l.id AND s.enabled AND e.catchup <> '' AND e.catchup_days > 0
 	ORDER BY ` + streamOrder + ` LIMIT 1)`
 
+// MappedArchiveSQL reports whether the channel of live_guide_maps m
+// uses the guide's history for Replay.
+const MappedArchiveSQL = `EXISTS (SELECT FROM iptv_lineup l WHERE l.addon_id = m.addon_id
+	AND l.item_id = m.channel_id AND ` + archiveSQL + ` IS NOT NULL)`
+
 // Archives maps the Stremio identifiers of the channels a source shows
 // that have an archive, which their provider keeps past programmes in, to
 // the days it reaches back. The map is shared: callers do not change it.

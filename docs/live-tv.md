@@ -530,7 +530,8 @@ Some IPTV addons publish no Native EPG guide, while their provider publishes one
 | Polyfin fetches a guide | When |
 |---|---|
 | Its address is saved | At once |
-| Its refresh is due | Once **Refresh Live TV lists and guides every (hours)** has passed. Polyfin looks for the guides due every 5 minutes. |
+| Its refresh is due | After the interval set in **Refresh Live TV lists and guides every (hours)**. Polyfin checks every 5 minutes. |
+| A short guide is about to run out | Polyfin aims to download it again 10 minutes before its last programme ends. A successful download leaves at least 30 minutes before the next scheduled attempt. |
 | Its download failed | 5 minutes after the first failure, 15 minutes after the second, then an hour after each further failure. A longer wait requested by the provider takes precedence. |
 | It is a file of the server that changed, or became unreadable | Within 5 minutes |
 | You press **Download the guides** on the **Guides** page | At once, with every guide of the catalog |
@@ -541,7 +542,9 @@ Each guide keeps its own schedule across restarts. If one provider asks Polyfin 
 
 If you download a guide while an automatic refresh is waiting for its turn, Polyfin keeps the new programmes and skips the queued download.
 
-A guide that downloads without a programme from a day ago to 8 days ahead, such as an empty `<tv/>`, does not replace one that had programmes. The last guide downloaded stays, its fetch fails as **the guide answered with no programmes**, and it is tried again as after a failed download. A guide that never had programmes is fetched empty without failing.
+Polyfin keeps the previous guide if a new download has no programmes in the retained period or has only past programmes where the previous download covered live TV. It reports the failure and retries. A first download without programmes and a guide that only ever lists past programmes are still accepted.
+
+The early refresh uses the latest end time in each downloaded guide. For example, a guide downloaded at 10:00 that ends at 11:00 is due again at 10:50. A longer guide in the same catalog keeps its own schedule. A source must publish more programmes for an early download to extend the schedule.
 
 #### Guide files and limits
 
@@ -600,6 +603,10 @@ Many guides list the same channel for several countries, so the candidates are r
 3. **Guide order:** the catalog's guide listed first wins.
 4. **Programmes:** within a guide, the guide channel with the most distinct programme titles in the window kept wins. A placeholder repeating one title ("No Data", or "Name 4K" advertising itself) loses to a real guide.
 5. **List order:** the first one listed wins.
+
+When an automatically matched channel runs out of programmes, Polyfin checks the other downloaded guides in the same catalog. It uses the first one in guide order with a programme on air for the exact same XMLTV channel identifier. This happens after an automatic remap and at the five-minute checks, even when no download is due. A refresh that restores the preferred guide’s listings restores its priority.
+
+A gap before a future programme keeps the channel’s schedule. Manual mappings, including **No guide**, stay in place. Channels with Replay also keep their mapping so that their past programmes stay available.
 
 #### Channels that share a guide channel
 

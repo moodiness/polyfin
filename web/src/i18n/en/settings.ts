@@ -514,7 +514,7 @@ const settings = {
     firstVersionGroup: 'Title pages in apps',
     firstVersionWait: 'Wait for the first version',
     firstVersionWaitHelp:
-      'Apps other than the web player can wait for the first version of a movie or episode. Off by default. Even when this is off, Moonfin and Jellyfin for Android TV can wait up to one second for two versions.',
+      'Apps other than the web player can wait for the first version of a movie or episode. Off by default. Even when this is off, Moonfin and Jellyfin for Android TV can wait up to one second for two versions. Moonfin can wait up to two seconds in total when a refresh returns fewer choices and another source is still responding.',
     firstVersionWaitSeconds: 'Longest wait (seconds)',
     firstVersionWaitSecondsHelp: (r: RangeText) =>
       `Past it, the page opens without a version, as when off. From ${r.min} to ${r.max} seconds.`,
@@ -1323,7 +1323,7 @@ const settings = {
       'Without a graphics card that encodes HEVC, recordings are converted on the processor with x265, at its lowest priority. It is slow, and keeps the processor busy through the hours above. Without a graphics card and with this off, nothing is converted. Off by default.',
     liveTvRefreshHours: 'Refresh Live TV lists and guides every (hours)',
     liveTvRefreshHoursHelp: (r: RangeText) =>
-      `How often the IPTV channel lists and the XMLTV programme guides are downloaded again. A download that failed is tried again sooner: after 5 minutes, 15 minutes, then every hour. From ${r.min} to ${r.max}; ${r.default} by default.`,
+      `IPTV lists and XMLTV guides refresh every ${r.min} to ${r.max} hours (${r.default} by default). Short guides refresh sooner. Failed downloads retry after 5 minutes, 15 minutes, then every hour unless the provider asks for a longer wait.`,
     liveTvBufferMinutes: 'Pause and rewind buffer per channel (minutes)',
     liveTvBufferMinutesHelp: (r: RangeText) =>
       `Users can pause a channel and go back as far as when they started watching it, this many minutes at most, in jellyfin-web and in the apps whose players allow it. The buffer is kept on disk while someone watches the channel and removed a few minutes after the last viewer leaves. 0 turns it off. From ${r.min} to ${r.max}; ${r.default} by default.`,

@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.154.0':
+          'Polyfin retient la version lue même si le lecteur redemande la fiche. Les guides TV courts sont actualisés plus tôt. Moonfin peut attendre les versions manquantes à la réouverture d’un titre.',
         '0.153.0':
           'Retrouvez les dernières mises à jour depuis l’accueil. Chaque administrateur peut voir les versions qu’il a déjà consultées dans ce navigateur.',
         '0.152.0':
