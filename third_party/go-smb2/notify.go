@@ -80,6 +80,17 @@ type NotifyOptions struct {
 	// BufferSize is the output buffer requested from the server; zero means
 	// 32 KiB. Values above 64 KiB are rejected by Windows over the network.
 	BufferSize uint32
+	// Pending, when supplied, receives a nonblocking signal if the server
+	// holds the request for future changes (STATUS_PENDING). Use a buffered
+	// channel and leave it open. An immediate answer needs no such signal.
+	Pending chan<- struct{}
+}
+
+// Carry the signal with only this request, without adding a field to
+// every SMB request or running caller code on the connection's reader.
+type notifyContext struct {
+	context.Context
+	pending chan<- struct{}
 }
 
 // Notify waits for changes to a directory and returns them.
@@ -109,6 +120,9 @@ func (f *File) Notify(opts NotifyOptions) ([]FileNotification, error) {
 func (f *File) NotifyContext(ctx context.Context, opts NotifyOptions) ([]FileNotification, error) {
 	if ctx == nil {
 		panic("nil context")
+	}
+	if opts.Pending != nil {
+		ctx = notifyContext{ctx, opts.Pending}
 	}
 	ns, err := f.notify(f.fs.WithContext(ctx), opts)
 	if err != nil {

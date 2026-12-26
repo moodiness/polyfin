@@ -294,7 +294,7 @@ func TestCatalogSharesStreamRequestsAcrossSeries(t *testing.T) {
 	t.Parallel()
 	s, a, user, q := sampleCatalog(t, catalogPageSize)
 	page, err := s.handler.CatalogAvailability(t.Context(), user, q)
-	if err != nil || len(page.Items) != catalogPageSize {
+	if err != nil || len(page.Items) != catalogPageSize || !page.Limited {
 		t.Fatalf("page: %v, %v", page, err)
 	}
 	first, total := 0, 0
@@ -529,7 +529,7 @@ func TestCatalogShowsAnAllowedMatchWhileAnotherSourceIsPending(t *testing.T) {
 		}
 	}
 	p, err := h.handler.CatalogAvailability(ctx, limited, q)
-	if err != nil || len(p.Items) != 1 || len(snapshots) != 2 || snapshots[0].State != "checking" {
+	if err != nil || p.Limited || len(p.Items) != 1 || len(snapshots) != 2 || snapshots[0].State != "checking" {
 		t.Fatalf("catalog: %v, frames %+v, %v", p, snapshots, err)
 	}
 	check(snapshots[1], 1, true)

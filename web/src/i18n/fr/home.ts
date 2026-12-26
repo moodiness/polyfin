@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.156.0':
+          'Le catalogue vous indique quand relancer une vérification. Après un redémarrage du serveur, un arrêt sans position ne supprime plus le point de reprise enregistré.',
         '0.155.0':
           'Dans le catalogue, la première version compatible s’affiche pendant que les autres sources répondent. En cas de panne temporaire, actualiser la page évite de solliciter à nouveau la même source pour ce titre.',
         '0.154.0':

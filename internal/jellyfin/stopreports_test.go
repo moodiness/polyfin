@@ -42,3 +42,29 @@ func TestStopWithoutPositionKeepsTheLastProgress(t *testing.T) {
 		t.Errorf("stopped without a position nor progress: %+v", data)
 	}
 }
+
+func TestStopAfterRestartKeepsTheSavedPosition(t *testing.T) {
+	t.Parallel()
+	tr := newTracking(t)
+	for _, id := range []string{tr.movie, tr.episodes[0]} {
+		tr.report(t, "/Sessions/Playing", map[string]any{"ItemId": id})
+		tr.report(t, "/Sessions/Playing/Progress", map[string]any{"ItemId": id, "PositionTicks": movieAt40 / 2})
+		before := tr.userData(t, id)
+		if before.PlaybackPositionTicks == 0 || before.Played {
+			t.Fatalf("no position to resume: %+v", before)
+		}
+		// The player reconnects to the same file. The first report the
+		// new server receives is a stop, with no position.
+		tr.testServer = tr.restarted(t)
+		tr.report(t, "/Sessions/Playing/Stopped", map[string]any{"ItemId": id})
+		if after := tr.userData(t, id); after.Played || after.PlaybackPositionTicks != before.PlaybackPositionTicks || after.PlayCount != before.PlayCount {
+			t.Errorf("before restart: %+v, after stop: %+v", before, after)
+		}
+		// A rewind reported by the player is still authoritative.
+		tr.testServer = tr.restarted(t)
+		tr.report(t, "/Sessions/Playing/Stopped", map[string]any{"ItemId": id, "PositionTicks": movieAt40 / 4})
+		if after := tr.userData(t, id); after.Played || after.PlaybackPositionTicks != movieAt40/4 {
+			t.Errorf("after a rewind: %+v", after)
+		}
+	}
+}

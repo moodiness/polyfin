@@ -1187,6 +1187,12 @@ func (conn *conn) tryHandle(pkt []byte, e error, rb *recvBuf) error {
 		rr.claimLoan()
 		conn.outstandingRequests.set(msgId, rr)
 		conn.freePoolBuf(rb)
+		if watch, ok := rr.ctx.(notifyContext); ok {
+			select {
+			case watch.pending <- struct{}{}:
+			default:
+			}
+		}
 	default:
 		conn.account.settle(p.CreditResponse(), rr.creditRequest)
 		rr.claimLoan()

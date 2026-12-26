@@ -160,6 +160,8 @@ Folders mounted in the container are watched for changes, with inotify on Linux.
 
 ### SMB change notifications
 
+Polyfin waits for the server to acknowledge the watch before showing it as active. This also applies when reconnecting and when setting up a separate watch for a new folder.
+
 An SMB server tells Polyfin of changes on a share. Polyfin asks it to report each change in the share's folder and every folder under it. After a change, Polyfin waits until changes stop for a few seconds, then scans the share again, reading only what changed. A movie copied onto the share, renamed or removed shows within seconds of the copy's end. When the server had too many changes to tell one by one, the share is scanned all the same.
 
 - **Safety net:** the share's folders are still listed every 10 minutes, as for polled shares (below), in case a change goes untold.

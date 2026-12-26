@@ -18,6 +18,9 @@ Polyfin's go.mod replaces the module with. It is changed as follows:
   - Share.OpenNotify, which opens a folder to watch with the right to list
     it only, sharing read, write and delete access, so that watching a
     folder does not keep others from renaming or deleting it.
+- NotifyOptions.Pending (notify.go and conn.go) signals when the server
+  holds the change notification request. Opening the directory alone
+  does not establish a watch.
 - The decoders that pull request added check what a CHANGE_NOTIFY
   response says of itself before reading it, as the library's other
   decoders do (internal/smb2/response.go):

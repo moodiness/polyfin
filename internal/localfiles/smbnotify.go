@@ -182,14 +182,29 @@ func (c *smbShare) watchIn(ctx context.Context, share *smb2.Share, alive context
 		watchCtx, cancel := context.WithCancel(ctx)
 		w := &smbWatched{rel: rel, dir: dir, stop: cancel, done: make(chan struct{})}
 		watches[rel] = w
+		// The server buffers changes on the handle only after the first
+		// CHANGE_NOTIFY. Wait for its acknowledgement or an immediate
+		// answer before reporting the folder as watched.
+		pending := make(chan struct{}, 1)
+		first := make(chan error, 1)
 		go func() {
 			defer close(w.done)
+			opts := smb2.NotifyOptions{Recursive: recursive, Pending: pending}
+			send := func(notice smbNotice) bool {
+				if opts.Pending != nil {
+					first <- notice.err
+					opts.Pending = nil
+				}
+				select {
+				case notices <- notice:
+					return notice.err == nil
+				case <-watchCtx.Done():
+					return false
+				}
+			}
 			defer func() {
 				if cause := recover(); cause != nil {
-					select {
-					case notices <- smbNotice{watched: w, err: notifyPanicked(cause)}:
-					case <-watchCtx.Done():
-					}
+					send(smbNotice{watched: w, err: notifyPanicked(cause)})
 				}
 			}()
 			notify := dir.NotifyContext
@@ -199,7 +214,7 @@ func (c *smbShare) watchIn(ctx context.Context, share *smb2.Share, alive context
 				}
 			}
 			for {
-				found, err := notify(watchCtx, smb2.NotifyOptions{Recursive: recursive})
+				found, err := notify(watchCtx, opts)
 				notice := smbNotice{watched: w, err: err}
 				switch {
 				case errors.Is(err, smb2.ErrNotifyEnumDir), err == nil && len(found) == 0:
@@ -209,17 +224,26 @@ func (c *smbShare) watchIn(ctx context.Context, share *smb2.Share, alive context
 						notice.paths = append(notice.paths, strings.ReplaceAll(n.Name, `\`, "/"))
 					}
 				}
-				select {
-				case notices <- notice:
-				case <-watchCtx.Done():
-					return
-				}
-				if notice.err != nil {
+				if !send(notice) {
 					return
 				}
 			}
 		}()
-		return nil
+		select {
+		case <-pending:
+			return nil
+		case err := <-first:
+			if err != nil {
+				end(w)
+			}
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-held.Done():
+			return held.Err()
+		case <-time.After(listTimeout):
+			return context.DeadlineExceeded
+		}
 	}
 	// refresh watches each folder of the root, and no other, for a split
 	// watch.

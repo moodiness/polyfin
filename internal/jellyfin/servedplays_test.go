@@ -1,10 +1,12 @@
 package jellyfin
 
 import (
+	"context"
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -414,5 +416,59 @@ func TestAPlaceIsTakenByOneDeviceAtATime(t *testing.T) {
 	}
 	if n := plays.playing(user, accounts.ID{}, nil, now.Add(servedStale)); n != 0 || len(plays.places) != 0 {
 		t.Errorf("%d devices playing and %d places kept two minutes after the answer, want none", n, len(plays.places))
+	}
+}
+
+// A player with a full buffer stops reading. Cancelling a request alone
+// cannot interrupt the HTTP server's blocked write.
+type stalledPlayer struct {
+	*httptest.ResponseRecorder
+	writing   chan struct{}
+	release   chan struct{}
+	deadline  time.Time
+	cancelled <-chan struct{}
+}
+
+func (w *stalledPlayer) Write([]byte) (int, error) {
+	close(w.writing)
+	select {
+	case <-w.release:
+	case <-w.cancelled:
+	}
+	return 0, os.ErrDeadlineExceeded
+}
+
+func (w *stalledPlayer) SetWriteDeadline(when time.Time) error {
+	w.deadline = when
+	close(w.release)
+	return nil
+}
+
+func TestShutdownReleasesABlockedDirectPlay(t *testing.T) {
+	t.Parallel()
+	s := served(t)
+	req := httptest.NewRequest(http.MethodGet, "/Videos/"+s.movie+"/stream.mp4?static=true&mediaSourceId="+s.version+"&api_key="+s.token, nil)
+	req.Header.Set("Range", "bytes=0-")
+	w := &stalledPlayer{httptest.NewRecorder(), make(chan struct{}), make(chan struct{}), time.Time{}, t.Context().Done()}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.handler.ServeHTTP(w, req)
+	}()
+	select {
+	case <-w.writing:
+	case <-done:
+		t.Fatalf("no video sent, status %d", w.Code)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	s.handler.Run(ctx)
+	select {
+	case <-done:
+		if w.Code != http.StatusPartialContent || w.deadline.IsZero() || w.deadline.After(time.Now()) {
+			t.Errorf("stream returned %d, deadline %v", w.Code, w.deadline)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the direct play held up shutdown")
 	}
 }

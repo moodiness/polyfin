@@ -21,6 +21,8 @@ const account: typeof en = {
       unknown: 'À vérifier',
       missing: 'Aucune version compatible',
       upcoming: 'À venir',
+      limited:
+        'Certaines vérifications ont été reportées pour respecter la limite de requêtes d’une source. Cliquez sur Actualiser dans quelques secondes pour réessayer.',
       incomplete: 'Certaines sources n’ont pas encore confirmé leurs versions.',
       numbering: 'Année ou numérotation incohérente. Vérifiez le titre avant la lecture.',
       versions: 'Versions',

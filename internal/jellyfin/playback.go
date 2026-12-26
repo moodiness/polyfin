@@ -65,8 +65,9 @@ func (h *Handler) playbackRoutes(rt *router) {
 // user's data. A stop that gives no position was at the last position the
 // device's progress reports gave for the item, when they gave one: apps
 // that send no position on stopping keep their resume point, where
-// Jellyfin would mark the item played. An app that never reported its
-// progress keeps Jellyfin's rule.
+// Jellyfin would mark the item played. An active play without progress
+// keeps Jellyfin's rule. With no active play, track protects an existing
+// resume point even when the server has restarted.
 func (h *Handler) record(r *http.Request, event playbackEvent, state playback.PlayState, positionKnown bool) {
 	// The report is saved even if the app hangs up after sending it.
 	ctx := context.WithoutCancel(r.Context())
@@ -1689,6 +1690,24 @@ func (h *Handler) endWithAccess(w http.ResponseWriter, r *http.Request, user acc
 	return r.WithContext(ctx), cancel
 }
 
+// endOnShutdown lets a player reconnect promptly after a restart. Cancelling
+// the request stops reading from the source, but cannot unblock a write to
+// a player whose buffer is full. Interrupt that write too. The callback
+// must finish before the handler returns the writer to net/http.
+func (h *Handler) endOnShutdown(w http.ResponseWriter, cancel context.CancelFunc) func() {
+	done := make(chan struct{})
+	stop := context.AfterFunc(h.directPlays, func() {
+		defer close(done)
+		cancel()
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now())
+	})
+	return func() {
+		if !stop() {
+			<-done
+		}
+	}
+}
+
 // accessEnded reports whether what let user play under grant no longer
 // stands (see watchAccess). The server itself, as an API key that names
 // no user plays, has no account to end.
@@ -1984,6 +2003,9 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		return h.filesGrant(grant, user, version)
 	})
 	link := func(target, name string) string { return h.liveLink(r, item.ID, grantToken())(target, name) }
+	if r.Method == http.MethodGet && (item.Kind == library.KindMovie || item.Kind == library.KindEpisode) {
+		defer h.endOnShutdown(w, cancel)()
+	}
 	if err := h.Playback.Serve(w, r, version, playback.Delivery{Relay: relay, ContentType: contentType, Link: link}); err != nil && r.Context().Err() == nil {
 		h.Logger.Warn("A stream could not be served", "addon", version.AddonLog, "error", err)
 		h.streamFailed(r, user, item, query(r, "deviceId"))
