@@ -714,16 +714,17 @@ The web player's TV shows tab sorts a series library by "Date Episode Added" and
 
 ### Library genres without a genre filter for apps
 
-With `ParentId`, `/Genres`, `/Items/Filters` and `/Items/Filters2` describe one library. Omit it to combine the viewer's video libraries. The routes respect `UserId`, `IncludeItemTypes`, `ExcludeItemTypes`, hidden libraries and parental controls.
+With `ParentId`, `/Genres`, `/Items/Filters` and `/Items/Filters2` describe one library or smart list. For a smart list, the choices come from the titles visible to the viewer after the list applies its rules and maximum. Omit it to combine the viewer's video libraries. The routes respect `UserId`, `IncludeItemTypes`, `ExcludeItemTypes`, hidden libraries and parental controls.
 
 - `/Genres` returns each genre once, ignoring case. It accepts `SearchTerm`, the alphabet picker, `SortBy` (name or random), `SortOrder`, `StartIndex` and `Limit`. The total counts the matching genres before paging.
 - `/Items/Filters` returns genre names, tags, official ratings and production years. `Years` contains distinct positive integers in ascending order. `/Items/Filters2` returns the same genres as name and ID pairs, and the same tags.
 - When a catalog provides genre options, its addon handles those choices. Other catalogs supply the genres of the titles the viewer can see. A saved description can fill a genre or year missing from a preview. Opening a menu does not ask the metadata addon to describe every title.
-- `/Items` accepts a library's `Genres` or `GenreIds`, or a `Years` filter. If the catalog has no matching option, Polyfin checks the titles that supplied the menu. A request for years alone without a parent also uses these titles when no catalog returns results. Multiple choices within one filter match any of those choices.
+- For a smart list, `/Items` accepts `Genres` or `GenreIds` together with `Tags` and `Years`. A title must match at least one choice in each requested filter. Filtering comes before paging.
+- In an ordinary library without a matching catalog option, `/Items` checks one filter at a time against the titles that supplied the menu. A request for years alone without a parent also uses these titles when no catalog returns results. Multiple choices within one filter match any of those choices.
 
 **Coverage**
 
-[Jellyfin filters the library in its database](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/ItemsController.cs#L425-L429). Polyfin uses its stored listing for local and IPTV video libraries, up to 50,000 titles per library. For a remote catalog it reads up to 2,000 titles from saved pages, asking for the first page if none is available. A server-wide menu allows three seconds for those first pages. As more pages are browsed, more choices can appear. See [Genres within a library](addons-and-libraries.md#genres-within-a-library).
+[Jellyfin filters the library in its database](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/ItemsController.cs#L425-L429). Polyfin uses its stored listing for local and IPTV video libraries, up to 50,000 titles per library. The same bound applies to the results of a smart list. For a remote catalog it reads up to 2,000 titles from saved pages, asking for the first page if none is available. A server-wide menu allows three seconds for those first pages. As more pages are browsed, more choices can appear. See [Genres within a library](addons-and-libraries.md#genres-within-a-library).
 
 ### Live TV in item search
 

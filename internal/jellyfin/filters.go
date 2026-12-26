@@ -50,6 +50,7 @@ type filterPage struct {
 	options []string
 	items   []library.Item
 	more    bool
+	smart   *library.SmartFilter
 }
 
 func (h *Handler) filterTitles(ctx, first context.Context, user accounts.User, l library.FilterLibrary) (library.Page, error) {
@@ -70,10 +71,10 @@ func (h *Handler) filterTitles(ctx, first context.Context, user accounts.User, l
 // filterPages reads only the libraries the viewer can browse. A slow
 // catalog cannot hold up the whole server's filter menu. Preserve library
 // order so the first spelling of a name is stable regardless of timing.
-func (h *Handler) filterPages(r *http.Request, user accounts.User, parent *accounts.ID, genresOnly bool) ([]filterPage, error) {
+func (h *Handler) filterPages(r *http.Request, user accounts.User, parent *accounts.ID, request filterRequest) ([]filterPage, error) {
 	keep := itemTypeFilter(r)
 	ctx := library.WithTitlesThrough(listingContext(r, keep))
-	libs, err := h.Library.FilterLibraries(ctx, user, parent)
+	libs, err := h.Library.FilterLibraries(ctx, user, parent, request == filteredTitles)
 	if err != nil {
 		return nil, err
 	}
@@ -87,8 +88,14 @@ func (h *Handler) filterPages(r *http.Request, user accounts.User, parent *accou
 	var group errgroup.Group
 	group.SetLimit(4)
 	for i, l := range libs {
+		if l.Smart != nil {
+			// A smart list is requested by its own ID, never as part of
+			// a server-wide menu.
+			pages[i] = filterPage{items: l.Smart.Items, more: l.Smart.More, smart: l.Smart}
+			continue
+		}
 		pages[i].options = l.Genres
-		if genresOnly && len(l.Genres) > 0 {
+		if request == genresMenu && len(l.Genres) > 0 {
 			continue
 		}
 		group.Go(func() (err error) {
@@ -113,17 +120,17 @@ func (h *Handler) filterPages(r *http.Request, user accounts.User, parent *accou
 
 // A stored order is shared with concurrent listings. Copy only one
 // batch at a time before filling in details which its previews omit.
-func (h *Handler) visitFilterTitles(ctx context.Context, user accounts.User, items []library.Item,
+func (h *Handler) visitFilterTitles(ctx context.Context, user accounts.User, page filterPage,
 	keep func(library.Item) bool, fields library.FilterFields, visit func([]library.Item)) error {
-	batch := make([]library.Item, 0, min(len(items), scanLimit))
-	for chunk := range slices.Chunk(items, scanLimit) {
+	batch := make([]library.Item, 0, min(len(page.items), scanLimit))
+	for chunk := range slices.Chunk(page.items, scanLimit) {
 		batch = batch[:0]
 		for i := range chunk {
 			if keep(chunk[i]) {
 				batch = append(batch, chunk[i])
 			}
 		}
-		if err := h.Library.FillFilterDetails(ctx, user, batch, fields); err != nil {
+		if err := h.Library.FillFilterDetails(ctx, user, batch, fields, page.smart); err != nil {
 			return err
 		}
 		visit(batch)
@@ -137,6 +144,7 @@ const (
 	genresMenu filterRequest = iota
 	filtersMenu
 	filters2Menu
+	filteredTitles
 )
 
 // Keep each menu in step with the titles a listing can use. Catalog
@@ -175,7 +183,8 @@ func (h *Handler) filterMenu(w http.ResponseWriter, r *http.Request, menu filter
 		return videoFilters{Genres: names.sorted(), Tags: []string{}, Years: []int{}, OfficialRatings: []string{}}, user, true
 	}
 	var ratings []accounts.ID
-	pages, err := h.filterPages(r, user, parent, menu == genresMenu)
+	var list *library.SmartFilter
+	pages, err := h.filterPages(r, user, parent, menu)
 	if errors.Is(err, library.ErrNotFound) && hasParent {
 		// A series or collection can have rated children even though
 		// it has no catalog of its own. Preserve those ratings.
@@ -211,8 +220,12 @@ func (h *Handler) filterMenu(w http.ResponseWriter, r *http.Request, menu filter
 	for _, p := range pages {
 		names.add(p.options)
 		remaining := scanLimit
+		if p.smart != nil {
+			list = p.smart
+			remaining = len(p.items)
+		}
 		fields := library.FilterFields{Genres: len(p.options) == 0, Years: menu == filtersMenu}
-		err := h.visitFilterTitles(r.Context(), user, p.items, keep, fields, func(batch []library.Item) {
+		err := h.visitFilterTitles(r.Context(), user, p, keep, fields, func(batch []library.Item) {
 			for i := range batch {
 				it := &batch[i]
 				if fields.Genres {
@@ -248,7 +261,7 @@ func (h *Handler) filterMenu(w http.ResponseWriter, r *http.Request, menu filter
 	f.Genres, f.Tags = names.sorted(), tags.sorted()
 	if menu == filtersMenu {
 		slices.Sort(f.Years)
-		f.OfficialRatings, err = h.Library.OfficialRatings(r.Context(), user, ratings)
+		f.OfficialRatings, err = h.Library.OfficialRatings(r.Context(), user, ratings, list)
 		if err != nil {
 			h.browseError(w, r, err)
 			return f, user, false

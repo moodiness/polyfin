@@ -243,7 +243,7 @@ func (s *Service) ratingFiltered(ctx context.Context, v view, items []Item) ([]I
 // country. No rating is looked up: a title whose rating is not known yet
 // has none here. They are sorted by their score under the server's
 // rating country, then by name, those Polyfin cannot score last.
-func (s *Service) OfficialRatings(ctx context.Context, user accounts.User, ids []accounts.ID) ([]string, error) {
+func (s *Service) OfficialRatings(ctx context.Context, user accounts.User, ids []accounts.ID, list *SmartFilter) ([]string, error) {
 	result := []string{}
 	if len(ids) == 0 {
 		return result, nil
@@ -256,7 +256,7 @@ func (s *Service) OfficialRatings(ctx context.Context, user accounts.User, ids [
 	// only one batch in memory, and order the combined ratings once.
 	seen := map[string]bool{}
 	for batch := range slices.Chunk(ids, 2000) {
-		records, err := s.loadAll(ctx, batch)
+		records, err := s.filterRecords(ctx, list, batch)
 		if err != nil {
 			return nil, err
 		}

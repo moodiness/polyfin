@@ -766,7 +766,11 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 	}
 	genre, ok := h.genreFilter(r, user, parent)
 	if !ok {
-		if names.genresOnly() || names.tagsOnly() || names.yearsOnly() {
+		// A smart list resolves its own membership, so its genre, tag
+		// and year filters can be combined without picking one catalog
+		// option. Studios still need a matching option.
+		single := names.genresOnly() || names.tagsOnly() || names.yearsOnly()
+		if single || len(names.studios) == 0 && len(names.studioIDs) == 0 && h.smartList(r, user, parent) {
 			h.titleNameListing(w, r, user, &parent, names, fields, keep, start, limit)
 			return
 		}

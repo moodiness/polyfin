@@ -148,6 +148,11 @@ func TestAUsersOwnSmartListIsNotSeenByOthers(t *testing.T) {
 		t.Errorf("another user sees the Collections view of the member's list: %v", views)
 	}
 	for _, id := range []string{mine, shelf} {
+		for _, path := range []string{"/Genres", "/Items/Filters", "/Items/Filters2"} {
+			if status := s.get(t, path+"?ParentId="+id, otherToken, nil); status == http.StatusOK {
+				t.Errorf("another user reads %s for %s", path, id)
+			}
+		}
 		if status := s.get(t, "/Items/"+id, otherToken, nil); status != http.StatusNotFound {
 			t.Errorf("another user describes %s: %d", id, status)
 		}

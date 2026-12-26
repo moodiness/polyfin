@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.157.0':
+          'Les listes intelligentes affichent les genres, les années et les étiquettes des titres visibles sur votre profil. Combinez ces filtres pour retrouver un film dans plusieurs bibliothèques.',
         '0.156.0':
           'Le catalogue vous indique quand relancer une vérification. Après un redémarrage du serveur, un arrêt sans position ne supprime plus le point de reprise enregistré.',
         '0.155.0':

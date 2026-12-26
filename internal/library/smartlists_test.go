@@ -16,6 +16,58 @@ import (
 	"github.com/moodiness/polyfin/internal/userdata"
 )
 
+// The earliest rank wins. At equal ranks keep the first catalog's
+// preview, even when the catalogs differ in length.
+func TestSmartFactsKeepTheBestRankAndSource(t *testing.T) {
+	t.Parallel()
+	s := &Service{settings: func() accounts.Settings { return accounts.Settings{} }}
+	s.overrides.Store(&overrideSet{})
+	sources := []source{
+		{catalog: stremio.Catalog{Type: "movie", ID: "first"}},
+		{catalog: stremio.Catalog{Type: "movie", ID: "second"}},
+	}
+	lists := [][]stremio.Meta{
+		{{ID: "a", Name: "A"}, {ID: "b", Name: "B"}, {ID: "c", Name: "Later C"}},
+		{{ID: "c", Name: "C"}, {ID: "b", Name: "Other B"}, {ID: "d", Type: "other"}, {ID: "e", Name: "E", Type: "series"}},
+	}
+	got := s.smartFacts(sources, lists, "US")
+	var rows []string
+	for _, title := range got {
+		rows = append(rows, fmt.Sprintf("%s %s %d", title.item.Name, title.record.CatalogID, title.title.Rank))
+	}
+	if !slices.Equal(rows, []string{"A first 1", "C second 1", "B first 2", "E second 4"}) {
+		t.Fatal(rows)
+	}
+}
+
+// Two saved catalogs, with half the titles in common. Include merging
+// and preparing their facts, but no network or database access.
+func BenchmarkSmartFacts(b *testing.B) {
+	s := &Service{settings: func() accounts.Settings { return accounts.Settings{} }}
+	s.overrides.Store(&overrideSet{})
+	for _, n := range []int{20, 2000, 10000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			sources := make([]source, 2)
+			lists := make([][]stremio.Meta, len(sources))
+			for i := range sources {
+				sources[i].catalog = stremio.Catalog{Type: "movie", ID: fmt.Sprint(i)}
+				lists[i] = make([]stremio.Meta, n)
+				for j := range lists[i] {
+					id := i*n/2 + j
+					lists[i][j] = stremio.Meta{ID: fmt.Sprintf("tt%07d", id), Type: "movie", Name: fmt.Sprint(id), Year: "2019", Genres: []string{"Drama"}}
+				}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				got := s.smartFacts(sources, lists, "US")
+				if len(got) != n+n/2 || got[1].record.CatalogID != "1" || got[len(got)-1].title.Rank != n {
+					b.Fatal("unexpected smart list merge")
+				}
+			}
+		})
+	}
+}
+
 // Each listing selects a fresh ordering from the same catalog titles.
 func BenchmarkSmartOrder(b *testing.B) {
 	catalog := make([]smartTitle, 2000)
