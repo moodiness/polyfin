@@ -26,7 +26,7 @@ func (f nameFilter) hasGenre(item library.Item) bool {
 	return slices.ContainsFunc(item.Genres, func(genre string) bool {
 		genre = strings.TrimSpace(genre)
 		return slices.ContainsFunc(f.genres, func(name string) bool { return strings.EqualFold(name, genre) }) ||
-			slices.Contains(f.genreIDs, nameID(genreNamed.kind, genre))
+			len(f.genreIDs) > 0 && slices.Contains(f.genreIDs, nameID(genreNamed.kind, genre))
 	})
 }
 
@@ -34,45 +34,48 @@ func (f nameFilter) yearsOnly() bool {
 	return len(f.years) > 0 && len(f.names) == 0 && len(f.genreIDs) == 0 && len(f.studioIDs) == 0
 }
 
-// titleNameListing applies a filter not offered by a catalog to the
-// same visible titles and saved details that supplied the menu. A year
-// may be requested across libraries, where a title can appear more than once.
+// titleNameListing checks the visible titles and saved details that
+// supplied the menu. A title must match one choice in each requested
+// filter. A year may be requested across libraries, where a title can
+// appear more than once.
 func (h *Handler) titleNameListing(w http.ResponseWriter, r *http.Request, user accounts.User, parent *accounts.ID,
 	f nameFilter, fields fieldSet, keep func(library.Item) bool, start, limit int) {
 	start = max(start, 0)
-	pages, err := h.filterPages(r, user, parent, false)
+	pages, err := h.filterPages(r, user, parent, filteredTitles)
 	if err != nil && !errors.Is(err, library.ErrNotFound) {
 		h.browseError(w, r, err)
 		return
 	}
+	if wholeListing(r) && parent != nil {
+		limit = library.WholeListing
+	}
+	sortRequested := len(listQuery(r, "sortBy")) > 0
 	var kept []library.Item
 	seen := map[accounts.ID]bool{}
-	details := library.FilterFields{Genres: f.genresOnly(), Years: f.yearsOnly()}
+	details := library.FilterFields{Genres: len(f.genres) > 0 || len(f.genreIDs) > 0, Years: len(f.years) > 0}
 	more := false
 	for _, page := range pages {
 		more = more || page.more
-		err := h.visitFilterTitles(r.Context(), user, page.items, keep, details, func(items []library.Item) {
+		err := h.visitFilterTitles(r.Context(), user, page, keep, details, func(items []library.Item) {
 			var tags [][]string
 			if len(f.tags) > 0 {
 				tags = h.Library.TagsShown(r.Context(), items)
 			}
 			for i := range items {
 				item := &items[i]
-				if seen[item.ID] {
+				if seen[item.ID] || details.Genres && !f.hasGenre(*item) || len(f.tags) > 0 && !f.hasTag(tags[i]) {
 					continue
 				}
-				var matched bool
-				switch {
-				case len(f.years) > 0:
-					y := productionYear(item)
-					matched = y > 0 && slices.Contains(f.years, strconv.Itoa(y))
-				case len(f.tags) > 0:
-					matched = f.hasTag(tags[i])
-				default:
-					matched = f.hasGenre(*item)
+				if details.Years {
+					if y := productionYear(item); y <= 0 || !slices.Contains(f.years, strconv.Itoa(y)) {
+						continue
+					}
 				}
-				if matched {
-					seen[item.ID] = true
+				// Count every distinct match. With the list's own order
+				// only the requested page needs a copy of the full item.
+				index := len(seen)
+				seen[item.ID] = true
+				if sortRequested || index >= start && index < start+limit {
 					kept = append(kept, *item)
 				}
 			}
@@ -82,18 +85,22 @@ func (h *Handler) titleNameListing(w http.ResponseWriter, r *http.Request, user 
 			return
 		}
 	}
-	if wholeListing(r) && parent != nil {
-		limit = library.WholeListing
-	}
-	if len(listQuery(r, "sortBy")) > 0 {
+	if sortRequested {
 		state, err := h.userState(r.Context(), user, kept)
 		if err != nil {
 			h.internalError(w, r, err)
 			return
 		}
 		kept = h.sortListed(r, user, kept, state)
+		kept = kept[min(start, len(kept)):min(start+limit, len(kept))]
 	}
-	items, err := h.dtos(r, user, kept[min(start, len(kept)):min(start+limit, len(kept))], fields, keep)
+	if len(pages) == 1 && pages[0].smart != nil {
+		if err := h.Library.SaveFilterPage(r.Context(), pages[0].smart, kept); err != nil {
+			h.internalError(w, r, err)
+			return
+		}
+	}
+	items, err := h.dtos(r, user, kept, fields, keep)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -103,5 +110,5 @@ func (h *Handler) titleNameListing(w http.ResponseWriter, r *http.Request, user 
 		// at (see partialTotalHeader).
 		w.Header().Set(partialTotalHeader, "true")
 	}
-	writeJSON(w, http.StatusOK, QueryResult{Items: items, TotalRecordCount: len(kept), StartIndex: start})
+	writeJSON(w, http.StatusOK, QueryResult{Items: items, TotalRecordCount: len(seen), StartIndex: start})
 }

@@ -540,3 +540,34 @@ func TestIdentifyLinksPlainVideos(t *testing.T) {
 		t.Errorf("the first episode's versions, from both show folders: %+v", first.MediaSources)
 	}
 }
+
+// A list without rules can join movie folders on different drives. Its
+// filter menu and the listing reached through it use both folders.
+func TestSmartListYearsFromTwoLocalFolders(t *testing.T) {
+	t.Parallel()
+	p := newPlainSetup(t)
+	p.write(t, "More/Second (2019).mp4", p.video)
+	other, err := p.folders.Add(t.Context(), localfiles.NewFolder{Name: "More", Path: filepath.Join(p.dir, "More"), Kind: localfiles.KindMovies})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.folders.Scan(t.Context(), other.ID); err != nil {
+		t.Fatal(err)
+	}
+	list, err := smartlists.New(p.pool).Create(t.Context(), smartlists.List{
+		Name: "Movies together", ShownAs: smartlists.ShownAsLibrary, Sort: smartlists.SortName,
+		Catalogs: []smartlists.Catalog{{AddonID: p.movies, Type: "movie", ID: "local"}, {AddonID: other.ID, Type: "movie", ID: "local"}},
+		Rules:    smartlists.Rule{Field: smartlists.FieldGroup, Match: smartlists.MatchAll},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := "?ParentId=" + library.SmartListItemID(list.ID).String()
+	var f videoFilters
+	if status := p.get(t, "/Items/Filters"+q, p.token, &f); status != http.StatusOK || !slices.Equal(f.Years, []int{2011, 2019}) {
+		t.Errorf("years: %d %v", status, f.Years)
+	}
+	if got := p.listingNames(t, p.token, "/Items"+q+"&Years=2019"); !slices.Equal(got, []string{"Second"}) {
+		t.Errorf("2019: %v", got)
+	}
+}

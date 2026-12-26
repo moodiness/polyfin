@@ -458,6 +458,8 @@ In jellyfin-web, a library's **Genres** tab and filter menu show the choices its
 
 When the catalog has no genre filter, Polyfin uses the genres of the movies and series you can see. It can fill in missing genres and years from details it saved when a title was opened. Selecting a genre or year filters those titles.
 
+In a [smart list](smart-lists-and-search.md#smart-lists), the choices come from the titles you can see after the list applies its rules and maximum. If the list combines two movie folders, you can select **Comedy** and **2018** together to find comedies from that year in either folder.
+
 Local and IPTV video libraries use their stored listings. For remote catalogs, the menu uses pages Polyfin already has, or the first page of a new catalog. Browsing further can add more choices. See [Filter coverage and API parameters](jellyfin-api.md#library-genres-without-a-genre-filter-for-apps).
 
 ## Genre, studio and year pages

@@ -56,7 +56,7 @@ func (s *Service) recordArrivals(ctx context.Context, src source, skip int, meta
 	if LiveCatalog(src.catalog.Type) || src.catalog.Type == "collection" || src.search != "" || src.date != "" {
 		return nil
 	}
-	var records []record
+	records := make([]record, 0, len(metas))
 	for _, meta := range metas {
 		// Only the record is kept, which holds no rating: no country needed.
 		if _, r, err := s.titleItem(src.addon, src.catalog, meta, accounts.ID{}, ""); err == nil {
@@ -73,7 +73,7 @@ func (s *Service) recordArrivals(ctx context.Context, src source, skip int, meta
 	}
 	key := []any{src.addon.addon.ID, src.catalog.Type, src.catalog.ID, src.genre}
 	noted := seen.Add(-seenAgain)
-	var fresh []accounts.ID
+	fresh := make(map[accounts.ID]bool)
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		reach, readAt, err := lockReach(ctx, tx, key)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -111,7 +111,7 @@ func (s *Service) recordArrivals(ctx context.Context, src source, skip int, meta
 		var inserted bool
 		_, err = pgx.ForEachRow(rows, []any{&id, &inserted}, func() error {
 			if inserted {
-				fresh = append(fresh, id)
+				fresh[id] = true
 			}
 			return nil
 		})
@@ -120,7 +120,10 @@ func (s *Service) recordArrivals(ctx context.Context, src source, skip int, meta
 	if err != nil || len(fresh) == 0 {
 		return err
 	}
-	return s.saveNew(ctx, slices.DeleteFunc(records, func(r record) bool { return !slices.Contains(fresh, r.ID) }))
+	if len(fresh) < len(records) {
+		records = slices.DeleteFunc(records, func(r record) bool { return !fresh[r.ID] })
+	}
+	return s.saveNew(ctx, records)
 }
 
 // lockReach reads and locks the reach of the catalog of key, and when it

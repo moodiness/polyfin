@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.157.0':
+          'Intelligente Listen zeigen jetzt die Genres, Jahre und Tags der für Sie sichtbaren Titel. Kombinieren Sie diese Filter, um einen Film in mehreren Bibliotheken zu finden.',
         '0.156.0':
           'Der Katalog zeigt an, wann Sie die Prüfung wiederholen können. Wenn nach einem Serverneustart beim Stoppen die Position fehlt, bleibt der gespeicherte Wiedergabestand erhalten.',
         '0.155.0':

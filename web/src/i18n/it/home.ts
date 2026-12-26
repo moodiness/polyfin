@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.157.0':
+          'Le liste intelligenti ora mostrano generi, anni e tag dei titoli che puoi vedere. Combina i filtri per trovare un film in più librerie.',
         '0.156.0':
           'Il catalogo indica quando ripetere una verifica. Dopo il riavvio del server, se il lettore si ferma senza comunicare la posizione, il punto di ripresa rimane salvato.',
         '0.155.0':

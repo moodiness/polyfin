@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.157.0':
+          'Smart lists now show genres, years and tags for the titles you can see. Combine filters to find a film across several libraries.',
         '0.156.0':
           'Catalog availability tells you when to retry a check. After a server restart, a stop without a position can no longer erase a saved resume point.',
         '0.155.0':

@@ -13,6 +13,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/smartlists"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
@@ -143,10 +144,27 @@ func TestVideoFiltersUseListedAndDescribedTitles(t *testing.T) {
 			t.Errorf("%s lists %v of %d", q, got, total)
 		}
 	}
+	// The menu for a smart list follows its members. Selecting a choice
+	// must use the same set of titles as the menu.
+	both := s.makeSmartList(t, nil, "Both", smartlists.ShownAsLibrary, []string{"movie/one", "movie/two"}, smartlists.SortName)
+	parent := "ParentId=" + both
+	check(token, parent, []string{"Action", "Adventure", "Comedy", "Drama"}, []int{2005, 2018})
+	check(token, parent+"&IncludeItemTypes=Series", nil, nil)
+	for _, q := range []string{"Genres=Comedy", "GenreIds=" + nameID("genre", "Comedy"), "Years=2018", "Genres=Action|Comedy&Years=2018"} {
+		if got, total := listed(t, s, token, "/Items?"+parent+"&"+q); total != 2 || !slices.Equal(got, []string{"Second", "Third"}) {
+			t.Errorf("%s lists %v of %d", q, got, total)
+		}
+	}
+	if got := s.listingNames(t, token, "/Items?"+parent+"&GenreIds="+nameID("genre", "Drama")+"&Years=2005,2018&StartIndex=1&Limit=1"); !slices.Equal(got, []string{"Second"}) {
+		t.Errorf("page across saved and listed genres: %v", got)
+	}
+	if got := descriptions.Load(); got != calls {
+		t.Errorf("filtering fetched %d more descriptions", got-calls)
+	}
 }
 
-func TestGlobalFiltersRespectViewerAndEdits(t *testing.T) {
-	t.Parallel()
+func editedFilterTitles(t *testing.T) edited {
+	t.Helper()
 	e := newEdited(t)
 	e.waitForEveryLookup()
 	for _, name := range []string{"Allowed", "Restricted"} {
@@ -157,6 +175,12 @@ func TestGlobalFiltersRespectViewerAndEdits(t *testing.T) {
 		}
 	}
 	e.listed(t, e.child, "Top")
+	return e
+}
+
+func TestGlobalFiltersRespectViewerAndEdits(t *testing.T) {
+	t.Parallel()
+	e := editedFilterTitles(t)
 	for _, test := range []struct {
 		user  string
 		tags  []string
@@ -219,6 +243,117 @@ func TestVideoFiltersPageThroughMatchingTitles(t *testing.T) {
 	for _, filter := range []string{"&Years=2005", "&Genres=Drama"} {
 		if got, total := listed(t, s, token, query+filter); total != len(movies) || !slices.Equal(got, []string{movies[len(movies)-1].Name}) {
 			t.Errorf("%s lists %v of %d", filter, got, total)
+		}
+	}
+}
+
+// A smart list can draw from multiple sources yet include only a subset
+// of their titles. A menu must never reveal an excluded title's metadata.
+func TestSmartListFiltersFollowTheViewersMatches(t *testing.T) {
+	t.Parallel()
+	e := editedFilterTitles(t)
+	list := e.makeSmartList(t, nil, "All films", smartlists.ShownAsLibrary, []string{"movie/top"}, smartlists.SortName)
+	for _, test := range []struct {
+		token                 string
+		genres, tags, ratings []string
+	}{
+		{e.member, []string{"Crime", "Drama"}, []string{"Allowed", "Restricted"}, []string{"PG", "R"}},
+		{e.child, []string{"Drama"}, []string{"Allowed"}, []string{"PG"}},
+	} {
+		var f videoFilters
+		if status := e.get(t, "/Items/Filters?ParentId="+list, test.token, &f); status != http.StatusOK || !slices.Equal(f.Genres, test.genres) || !slices.Equal(f.Tags, test.tags) || !slices.Equal(f.OfficialRatings, test.ratings) {
+			t.Errorf("filters: %d %+v, want %v %v %v", status, f, test.genres, test.tags, test.ratings)
+		}
+		var f2 struct{ Tags []string }
+		if status := e.get(t, "/Items/Filters2?ParentId="+list, test.token, &f2); status != http.StatusOK || !slices.Equal(f2.Tags, test.tags) {
+			t.Errorf("filters2: %d %v", status, f2.Tags)
+		}
+		for _, q := range []string{"Tags=Allowed", "Tags=Allowed|Restricted&Genres=Drama&Years=2004"} {
+			if got := e.listingNames(t, test.token, "/Items?ParentId="+list+"&"+q); !slices.Equal(got, []string{"Allowed"}) {
+				t.Errorf("%s: %v", q, got)
+			}
+		}
+	}
+	if got := e.listingNames(t, e.member, "/Items?ParentId="+list+"&Tags=Restricted&Years=2004"); len(got) != 0 {
+		t.Errorf("a title must match both the tag and year: %v", got)
+	}
+	restricted := e.makeSmartList(t, nil, "Crime", smartlists.ShownAsLibrary, []string{"movie/top"}, smartlists.SortName,
+		smartlists.Rule{Field: smartlists.FieldGenre, Value: "Crime"})
+	var f videoFilters
+	if status := e.get(t, "/Items/Filters?ParentId="+restricted, e.member, &f); status != http.StatusOK || !slices.Equal(f.Tags, []string{"Restricted"}) || !slices.Equal(f.OfficialRatings, []string{"R"}) {
+		t.Errorf("by rule: %d %+v", status, f)
+	}
+	if got := e.listingNames(t, e.child, "/Genres?ParentId="+restricted); len(got) != 0 {
+		t.Errorf("genres of a list empty for this viewer: %v", got)
+	}
+}
+
+// The list chooses its two newest titles before the app asks for movies.
+// Neither the series nor an older movie should contribute any choices.
+func TestSmartListFiltersRespectTheMaximumBeforeTypeSelection(t *testing.T) {
+	t.Parallel()
+	s, token, _ := grouping(t)
+	a, err := s.addons.Addons(t.Context(), addons.Shared())
+	if err != nil || len(a) != 1 {
+		t.Fatalf("addons: %v %v", a, err)
+	}
+	list, err := smartlists.New(s.pool).Create(t.Context(), smartlists.List{
+		Name: "Latest", ShownAs: smartlists.ShownAsCollection, Sort: smartlists.SortPremiere, MaxItems: 2,
+		Catalogs: []smartlists.Catalog{{AddonID: a[0].ID, Type: "movie", ID: "top"}, {AddonID: a[0].ID, Type: "series", ID: "shows"}},
+		Rules:    smartlists.Rule{Field: smartlists.FieldGroup, Match: smartlists.MatchAll},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := "?ParentId=" + library.SmartListItemID(list.ID).String() + "&IncludeItemTypes=Movie"
+	var f videoFilters
+	if code := s.get(t, "/Items/Filters"+q, token, &f); code != http.StatusOK || !slices.Equal(f.Years, []int{2005}) || !slices.Equal(f.Genres, []string{"Drama"}) {
+		t.Errorf("movie filters: %d %+v", code, f)
+	}
+	if got := s.listingNames(t, token, "/Items"+q+"&Genres=Animation|Drama"); !slices.Equal(got, []string{"Adults"}) {
+		t.Errorf("movies in the top two: %v", got)
+	}
+}
+
+// A request for filters can be the first time any app opens a list.
+// The catalog records arrivals without a parent. Only the movies the
+// listing actually returns should be saved with the smart list as parent.
+func TestSmartListFiltersStoreOnlyReturnedTitles(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, 10)
+	s.user("member", nil)
+	movies := rowsMovies("Film", "553", 6, 2000)
+	catalog := rowsCatalog{kind: "movie", id: "movies", name: "Movies", titles: movies}
+	manifest := catalogsAddon(t, "fresh", []rowsCatalog{catalog}, new(atomic.Int32), 0)
+	if _, err := s.addons.Install(t.Context(), addons.Shared(), manifest, false); err != nil {
+		t.Fatal(err)
+	}
+	token := s.signIn("member", "tv")
+	id := s.makeSmartList(t, nil, "Fresh", smartlists.ShownAsLibrary, []string{"movie/movies"}, smartlists.SortName)
+	q := "?ParentId=" + id
+	listedMovies := func(want int) {
+		t.Helper()
+		var count int
+		if err := s.pool.QueryRow(t.Context(), "SELECT count(*) FROM items WHERE kind = 'movie' AND data ? 'parent'").Scan(&count); err != nil || count != want {
+			t.Fatalf("stored %d movies with a parent, want %d: %v", count, want, err)
+		}
+	}
+	var f videoFilters
+	if code := s.get(t, "/Items/Filters"+q, token, &f); code != http.StatusOK || len(f.Years) != len(movies) || !slices.Equal(f.OfficialRatings, []string{"PG"}) {
+		t.Fatalf("first menu: %d %+v", code, f)
+	}
+	listedMovies(0)
+	for i, sort := range []string{"", "&SortBy=SortName&SortOrder=Descending"} {
+		var page QueryResult
+		code := s.get(t, "/Items"+q+"&Genres=Drama&Limit=1&StartIndex=1"+sort, token, &page)
+		want := []string{"Film 02", "Film 05"}[i]
+		if code != http.StatusOK || page.TotalRecordCount != len(movies) || page.StartIndex != 1 || !slices.Equal(itemNames(page.Items), []string{want}) {
+			t.Fatalf("page %s: %d %v of %d", sort, code, itemNames(page.Items), page.TotalRecordCount)
+		}
+		listedMovies(i + 1)
+		var detail BaseItemDto
+		if code := s.get(t, "/Items/"+page.Items[0].Id, token, &detail); code != http.StatusOK || detail.Name != want {
+			t.Fatalf("open %s by ID: %d %q", want, code, detail.Name)
 		}
 	}
 }
