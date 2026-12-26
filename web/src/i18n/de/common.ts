@@ -862,6 +862,21 @@ const common: typeof en = {
     address: 'Adresse',
     browser: 'Browser',
   },
+  sourceReports: {
+    onGuide: 'Zugeordneter Programmführer',
+    onOtherGuide: 'Anderer Programmführer',
+    gapBeforeNext: 'Nur spätere Sendungen',
+    noNext: 'Keine weiteren Sendungen',
+    iptv: 'Dieser Bericht zeigt die heruntergeladene Senderliste, die in Apps sichtbaren Sender und deren Zuordnungen zum Programmführer.',
+    addon:
+      'Der Bericht zeigt die Antwortzeit, fehlgeschlagene Anfragen und Pausen dieses Add-ons. Für die letzte Stunde trennt er App-Anfragen von Hintergrundaufgaben.',
+    versions:
+      'Vergleiche die letzten fünf an TV-Apps gesendeten Listen, die neueste zuerst, mit den aktuellen Ergebnissen je Quelle. Eine App kann weniger Optionen anzeigen.',
+    snapshot:
+      'Namen, Adressen und Kontodaten bleiben außen vor. Schließe den Bericht und öffne ihn erneut, um ihn zu aktualisieren.',
+    unavailable:
+      'Polyfin konnte die gespeicherten Programmeinträge nicht prüfen. Versuche es erneut, ohne die Programmführer herunterzuladen.',
+  },
   time: {
     justNow: 'gerade eben',
   },

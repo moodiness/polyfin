@@ -30,6 +30,7 @@ import {
   type VersionThumbnails,
 } from '@/api'
 import { PageLayout } from '@/app/PageLayout'
+import { SourceReport } from '@/app/SourceReport'
 import { errorMessage, formatBytes, formatEpisode } from '@/format'
 import { useI18n, type Messages } from '@/i18n'
 import {
@@ -266,6 +267,7 @@ function Explained({
               </Notice>
             ))}
         </div>
+        <SourceReport key={JSON.stringify([id, user])} area="versions" data={explained} />
       </Block>
       {explained.menus?.length ? <VersionMenus menus={explained.menus} /> : null}
       <PinBlock id={id} explained={explained} />

@@ -16,6 +16,7 @@ import (
 type Guides interface {
 	RefreshGuide(ctx context.Context, scope addons.Scope, key addons.LibraryKey) error
 	CatalogGuides(ctx context.Context, scope addons.Scope, key addons.LibraryKey) (library.CatalogGuides, error)
+	GuideCoverage(ctx context.Context, scope addons.Scope, key addons.LibraryKey) (library.GuideCoverage, error)
 	SetCatalogGuides(ctx context.Context, scope addons.Scope, key addons.LibraryKey, list []addons.GuideAddress) (library.CatalogGuides, error)
 	Automap(ctx context.Context, scope addons.Scope, key addons.LibraryKey, mode string) (library.AutomapResult, error)
 	GuideChannels(ctx context.Context, scope addons.Scope, key addons.LibraryKey, q string, guide *accounts.ID, offset, limit int) (int, []library.GuideChannel, error)
@@ -60,6 +61,39 @@ func (h *handler) catalogGuides(w http.ResponseWriter, r *http.Request) {
 	}
 	guides, err := h.Guides.CatalogGuides(r.Context(), scope, key)
 	h.answerCatalogGuides(w, r, guides, err)
+}
+
+// guideCoverage omits even redacted addresses, channel names and IDs.
+// The order alone distinguishes guides in the report.
+func (h *handler) guideCoverage(w http.ResponseWriter, r *http.Request) {
+	scope, ok := h.scope(w, r)
+	if !ok {
+		return
+	}
+	key, ok := catalogQuery(w, r)
+	if !ok {
+		return
+	}
+	c, err := h.Guides.GuideCoverage(r.Context(), scope, key)
+	if h.answerFailure(w, r, err) {
+		return
+	}
+	type download struct {
+		Channels   int    `json:"channels"`
+		Programmes int    `json:"programmes"`
+		Fetched    bool   `json:"fetched"`
+		Failures   int    `json:"failures"`
+		Error      string `json:"error"`
+	}
+	guides := make([]download, len(c.Guides))
+	for i, g := range c.Guides {
+		guides[i] = download{Channels: g.Channels, Programmes: g.Programmes, Fetched: g.FetchedAt != nil, Failures: g.Failures, Error: g.Error}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"channels": c.Channels, "mapped": c.Mapped, "manual": c.Manual, "guides": guides,
+		"onGuide": c.OnGuide, "onOtherGuide": c.OnOtherGuide, "gapBeforeNext": c.GapBeforeNext, "noNext": c.NoNext,
+		"manualGaps": c.ManualGaps, "replayGaps": c.ReplayGaps,
+	})
 }
 
 // guideAddress is an entry of a guide list: a new address, or a guide of

@@ -843,6 +843,21 @@ const common: typeof en = {
     address: 'Dirección',
     browser: 'Navegador',
   },
+  sourceReports: {
+    onGuide: 'Guía asignada',
+    onOtherGuide: 'Otra guía',
+    gapBeforeNext: 'Solo programas futuros',
+    noNext: 'Sin más programas',
+    iptv: 'Este informe detalla la lista descargada, los canales visibles en las aplicaciones y sus asignaciones a las guías.',
+    addon:
+      'El informe muestra el tiempo de respuesta, los fallos y las pausas de esta extensión. En la última hora distingue las solicitudes de las aplicaciones de las que se hacen en segundo plano.',
+    versions:
+      'Compara las cinco últimas listas enviadas a las aplicaciones de TV, de la más reciente a la más antigua, con los resultados actuales de cada fuente. La aplicación puede mostrar menos opciones.',
+    snapshot:
+      'Se omiten nombres, direcciones y datos de la cuenta. Cierra y vuelve a abrir el informe para actualizarlo.',
+    unavailable:
+      'Polyfin no pudo comprobar la programación guardada. Vuelve a intentarlo sin descargar las guías.',
+  },
   time: {
     justNow: 'ahora mismo',
   },

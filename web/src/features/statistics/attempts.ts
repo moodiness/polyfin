@@ -1,4 +1,4 @@
-import { releaseNumber } from '../../app/report.ts'
+import { measurement, releaseNumber } from '../../app/report.ts'
 import type { PlaybackAttempt } from '@/api'
 
 /** These are observations. PlaybackInfo alone does not mean someone pressed Play. */
@@ -37,10 +37,6 @@ const failures = new Set([
 ])
 
 const deliveries = new Set(['directPlay', 'directStream', 'converted'])
-
-function measurement(value: number | null) {
-  return value !== null && Number.isSafeInteger(value) && value >= 0 ? value : null
-}
 
 /** Never serialize an attempt wholesale. In particular client and source
  * labels are free text, and absolute times can identify a viewing session. */

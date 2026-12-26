@@ -2033,6 +2033,22 @@ export type CatalogGuides = {
   manual: number
 }
 
+/** Counts across a single catalog, before any viewer's channel filters. */
+export type GuideCoverage = {
+  channels: number
+  mapped: number
+  manual: number
+  onGuide: number
+  onOtherGuide: number
+  gapBeforeNext: number
+  noNext: number
+  manualGaps: number
+  replayGaps: number
+  guides: (Pick<CatalogGuide, 'channels' | 'programmes' | 'failures' | 'error'> & {
+    fetched: boolean
+  })[]
+}
+
 /** A channel of one of a catalog's guides. */
 export type GuideChannel = {
   guideId: string
@@ -6459,6 +6475,14 @@ const guidesPath = (scope: Scope) => `${scopePath(scope)}/catalog-guides`
 
 export const fetchCatalogGuides = (scope: Scope, target: CatalogTarget, signal?: AbortSignal) =>
   request<CatalogGuides>('GET', `${guidesPath(scope)}?${params(target)}`, undefined, signal)
+
+export const fetchGuideCoverage = (scope: Scope, target: CatalogTarget, signal: AbortSignal) =>
+  request<GuideCoverage>(
+    'GET',
+    `${guidesPath(scope)}/coverage?${params(target)}`,
+    undefined,
+    signal,
+  )
 
 /** Replaces a catalog's guides, in order; a kept guide is sent as its id, its address being redacted. */
 export const saveCatalogGuides = (

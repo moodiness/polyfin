@@ -521,6 +521,16 @@ Some IPTV addons publish no Native EPG guide, while their provider publishes one
 - **Native EPG first:** a channel with Native EPG programmes keeps them. The XMLTV guide only fills the channels without.
 - **Removing a guide:** its mappings go with it.
 
+#### When On Now is empty
+
+Before downloading anything again, open **Guides** and choose **Report a problem**. Polyfin checks the saved programmes for the current time. A successful download can still leave gaps.
+
+- `onGuide` counts channels with a current programme in their assigned guide. `onOtherGuide` counts those another guide can cover.
+- Of the mapped channels still missing a programme, `gapBeforeNext` counts those with a later show and `noNext` those with no more listings.
+- `manualGaps` and `replayGaps` are part of those gaps. A manual assignment takes precedence over Replay. Neither can borrow a programme.
+
+The counts cover this catalog's XMLTV mappings before app and viewer filters. They exclude Native EPG listings. Each guide appears in saved order with its download result. Choose **Copy the details** to share the preview without addresses, names or channel identifiers. Close and reopen it to check a different moment.
+
 #### When guides are fetched
 
 | Setting | Where | Default | What it does |

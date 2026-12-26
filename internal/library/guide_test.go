@@ -437,6 +437,11 @@ func TestExpiredGuideUsesTheSameXMLTVChannel(t *testing.T) {
 		at.advance(GuideCheck)
 		if i == 12 {
 			// A viewer can open Home before the next scheduled check.
+			report, err := e.service.GuideCoverage(ctx, scope, key)
+			if err != nil || report.Mapped != 3 || report.OnGuide != 0 || report.OnOtherGuide != 1 ||
+				report.NoNext != 2 || report.GapBeforeNext != 0 || report.ManualGaps != 1 {
+				t.Fatalf("coverage at the end of the guide: %+v, %v", report, err)
+			}
 			check("One: Second")
 			checkSwitch()
 		}
@@ -854,6 +859,35 @@ func TestGuideGapKeepsUpcomingProgrammes(t *testing.T) {
 	if err != nil || !slices.Equal(programTitles(items), []string{"One: Other", "One: Next"}) ||
 		!items[0].EndDate.Equal(*items[1].StartDate) || !items[1].EndDate.Equal(end) {
 		t.Fatalf("future schedule replaced: %v, %v", programTitles(items), err)
+	}
+}
+
+func TestGuideCoverageFollowsTheClockWithoutRefreshing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	base := time.Now().UTC().Truncate(time.Hour)
+	at := &clock{now: base}
+	e.service.SetClock(at.Now)
+	key := e.tvCatalog(scope, stremio.Meta{ID: "one", Type: "tv", Name: "One"})
+	guide := newGuideServer(t, "<tv>"+programme("one", base.Add(time.Hour), base.Add(2*time.Hour), "Next")+"</tv>")
+	if _, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ current, gap, expired int }{{0, 1, 0}, {1, 0, 0}, {0, 0, 1}} {
+		c, err := e.service.GuideCoverage(ctx, scope, key)
+		if err != nil || c.OnGuide != step.current || c.GapBeforeNext != step.gap || c.NoNext != step.expired ||
+			c.Mapped != 1 || c.OnOtherGuide != 0 || c.ManualGaps != 0 || c.ReplayGaps != 0 {
+			t.Fatalf("at %v: %+v, %v", at.Now(), c, err)
+		}
+		at.advance(time.Hour)
+	}
+	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("one")), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	c, err := e.service.GuideCoverage(ctx, scope, key)
+	if err != nil || c.Manual != 1 || c.Mapped != 0 || c.ManualGaps != 0 || c.NoNext != 0 || guide.downloads.Load() != 1 {
+		t.Fatalf("explicit no guide: %+v, %v, downloads %d", c, err, guide.downloads.Load())
 	}
 }
 

@@ -841,6 +841,21 @@ const common: typeof en = {
     address: 'Indirizzo',
     browser: 'Browser',
   },
+  sourceReports: {
+    onGuide: 'Guida assegnata',
+    onOtherGuide: 'Altra guida',
+    gapBeforeNext: 'Solo programmi futuri',
+    noNext: 'Nessun altro programma',
+    iptv: 'Il rapporto mostra l’elenco scaricato, i canali visibili nelle app e le associazioni con le guide.',
+    addon:
+      'Il rapporto mostra il tempo di risposta, gli errori e le pause di questo add-on. Per l’ultima ora distingue le richieste delle app da quelle in background.',
+    versions:
+      'Confronta gli ultimi cinque elenchi inviati alle app TV, dal più recente, con i risultati attuali per fonte. L’app potrebbe mostrare meno opzioni.',
+    snapshot:
+      'Nomi, indirizzi e dati dell’account sono esclusi. Chiudi e riapri il rapporto per aggiornarlo.',
+    unavailable:
+      'Polyfin non ha potuto controllare i programmi salvati. Riprova senza scaricare le guide.',
+  },
   time: {
     justNow: 'proprio ora',
   },

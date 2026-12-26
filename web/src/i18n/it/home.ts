@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.160.0':
+          'Ora puoi vedere in anteprima e copiare rapporti anonimi sui vuoti nella guida TV, i canali IPTV, le versioni mancanti e le estensioni lente.',
         '0.159.0':
           'Se la guida TV ha un vuoto, la pagina iniziale e la griglia possono mostrare il programma in onda da un’altra guida dello stesso canale. Il programma successivo mantiene il suo orario.',
         '0.158.0':
