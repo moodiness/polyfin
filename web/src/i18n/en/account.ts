@@ -19,6 +19,7 @@ const account = {
       unknown: 'Unverified',
       missing: 'No matching version',
       upcoming: 'Not yet released',
+      incomplete: 'Some sources have not confirmed their versions yet.',
       numbering: 'Conflicting year or episode numbers. Check the title before playing.',
       versions: 'Versions',
       local: 'Local file',

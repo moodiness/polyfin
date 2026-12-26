@@ -106,7 +106,8 @@ export default function Catalog({ userId }: { userId: string }) {
               label: libraries.find((l) => l.id === library)?.name ?? term.trim(),
               page: 0,
             }
-            if (catalogParams(next) === catalogParams(browse)) void results.refetch()
+            if (catalogParams(next) === catalogParams(browse))
+              void results.refetch({ cancelRefetch: false })
             else setBrowse(next)
           }}
         >
@@ -159,7 +160,10 @@ export default function Catalog({ userId }: { userId: string }) {
                 onValue={(season) => setSeries({ ...series, season, page: 0 })}
               />
             ) : null}
-            <Button onClick={() => void results.refetch()} loading={results.isFetching}>
+            <Button
+              onClick={() => void results.refetch({ cancelRefetch: false })}
+              loading={results.isFetching}
+            >
               {requests.refresh}
             </Button>
           </div>
@@ -167,7 +171,10 @@ export default function Catalog({ userId }: { userId: string }) {
           {results.isPending && !page ? (
             <SkeletonRows rows={3} label={t.common.loading} />
           ) : results.isError ? (
-            <InlineError error={results.error} onRetry={() => void results.refetch()} />
+            <InlineError
+              error={results.error}
+              onRetry={() => void results.refetch({ cancelRefetch: false })}
+            />
           ) : (
             <>
               {groups.length === 0 ? (
@@ -284,6 +291,7 @@ function CatalogEntry({
             item.episode !== undefined &&
             ' · ' + formatEpisode(item.season, item.episode)}
         </p>
+        {item.incomplete && <p className="text-small text-ink-2">{text.incomplete}</p>}
         {item.numbering && <p className="text-small text-ink">{text.numbering}</p>}
         {count > 0 && (
           <details className="text-small">

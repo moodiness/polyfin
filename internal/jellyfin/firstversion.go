@@ -224,12 +224,11 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 		// are read wakes the wait.
 		changed := h.firstVersions.next(item.ID)
 		asking := h.Library.Asking(user, item.ID)
-		// The page followed may have been dropped, among many: the versions
-		// known are then listed again, asking no addon.
-		if _, known, followed := h.Library.FollowedProgress(ctx, user, item.ID); followed {
+		if known, fresh, err := h.Library.MenuVersions(ctx, user, item.ID); err == nil {
 			versions = known
-		} else if known, err := h.Library.KnownVersions(ctx, user, item.ID); err == nil {
-			versions = known
+			if fresh {
+				return versions, true
+			}
 		}
 		if !asking || expired {
 			return versions, !asking

@@ -165,7 +165,8 @@ type Service struct {
 	noticed *cache.Cache[streamKey, []stremio.Stream]
 	// failedLately are the addons' lists for titles they failed to give,
 	// kept failedFor (see gatherStreams).
-	failedLately *cache.Cache[streamKey, struct{}]
+	// The value is when catalog checks can retry a temporary failure.
+	failedLately *cache.Cache[streamKey, time.Time]
 	// asked counts, for each user's title, the addons still asked for its
 	// streams in the background (see VersionsNow).
 	asked *cache.Cache[askedKey, *asked]
@@ -624,7 +625,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 		Sized(subtitleListBytes, listSize[stremio.Subtitle])
 	s.noticed = cache.NewLasting[streamKey, []stremio.Stream](2000, func() time.Duration { return noticeLife }, clock).
 		Sized(subtitleListBytes, cache.MemorySize[[]stremio.Stream])
-	s.failedLately = cache.NewLasting[streamKey, struct{}](2000, func() time.Duration { return failedFor }, clock)
+	s.failedLately = cache.NewLasting[streamKey, time.Time](2000, func() time.Duration { return failedFor }, clock)
 	s.musicCache = newMusicCaches(s)
 	s.warmed.opened = cache.New[accounts.ID, struct{}](openedLibraries, openedFor)
 	s.releaseStatuses = cache.NewLasting[string, ReleaseStatus](20000, func() time.Duration { return releaseStatusLife }, clock)

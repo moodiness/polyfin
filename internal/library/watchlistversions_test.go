@@ -21,7 +21,7 @@ func TestLeavingACatalogPageKeepsTheTurnUntilTheAddonAnswers(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := e.service.CatalogVersions(ctx, e.member, e.movie, accounts.ID{})
+		_, _, err := e.service.CatalogVersions(ctx, e.member, e.movie, accounts.ID{}, nil)
 		done <- err
 	}()
 	e.eventually("the addon to receive the check", func() bool { return e.asked("stream") == 1 })
@@ -191,4 +191,119 @@ func TestAHostWaitKeepsFreshVersionsOfOtherTitles(t *testing.T) {
 	check(1, true)
 	e.wait(24 * time.Hour)
 	check(0, false)
+}
+
+func TestCatalogRetriesTemporaryFailuresWithoutLosingAWorkingList(t *testing.T) {
+	t.Parallel()
+	e := newFollowEnv(t)
+	ctx := t.Context()
+	check := func(want int, done bool, calls int) {
+		t.Helper()
+		versions, complete, err := e.service.CatalogVersions(ctx, e.member, e.movie, accounts.ID{}, nil)
+		if err != nil || complete != done || len(versions) != want || e.asked("stream") != calls {
+			t.Fatalf("got %d versions, complete %v, %d calls, error %v", len(versions), complete, e.asked("stream"), err)
+		}
+	}
+	e.replies <- 1
+	check(1, true, 1)
+	e.wait(e.service.listLife() + time.Second)
+	e.replies <- failing
+	check(0, false, 2)
+	e.replies <- 2
+	check(0, false, 2)
+	// A failed refresh must not replace the previous list or confirm it
+	// as currently available.
+	if old, err := e.service.KnownVersions(ctx, e.member, e.movie); err != nil || len(old) != 1 {
+		t.Fatalf("after the failed check: %d known versions, %v", len(old), err)
+	}
+	e.wait(15 * time.Second)
+	check(2, true, 3)
+	check(2, true, 3)
+	e.wait(e.service.listLife() + time.Second)
+	e.replies <- 0
+	check(0, true, 4)
+}
+
+func TestCatalogFailureDoesNotHoldUpPlaybackOrAnExplicitRetry(t *testing.T) {
+	t.Parallel()
+	e := newFollowEnv(t)
+	ctx := t.Context()
+	for i := range 2 {
+		e.replies <- failing
+		if got, done, err := e.service.CatalogVersions(ctx, e.member, e.movie, accounts.ID{}, nil); err != nil || done || len(got) != 0 {
+			t.Fatalf("failed source: %d versions, complete %v, %v", len(got), done, err)
+		}
+		e.replies <- 1
+		if i == 0 {
+			versions, err := e.service.Versions(ctx, e.member, e.movie)
+			if err != nil || len(versions) != 1 {
+				t.Fatalf("play: %d versions, %v", len(versions), err)
+			}
+		} else {
+			if err := e.service.AskAgain(ctx, e.member, e.movie); err != nil {
+				t.Fatal(err)
+			}
+			e.eventually("the explicit retry", func() bool { return e.known() == 1 })
+			versions, done, err := e.service.CatalogVersions(ctx, e.member, e.movie, accounts.ID{}, nil)
+			if err != nil || !done || len(versions) != 1 {
+				t.Fatalf("retry: %d versions, complete %v, %v", len(versions), done, err)
+			}
+		}
+		e.wait(e.service.listLife() + time.Second)
+	}
+	if e.asked("stream") != 4 {
+		t.Fatalf("got %d requests", e.asked("stream"))
+	}
+}
+
+func TestCatalogWaitUsesTheProvidersShorterRetryAfter(t *testing.T) {
+	t.Parallel()
+	var first atomic.Bool
+	e := repliedEnv(t, func(w http.ResponseWriter, _ *http.Request, resource string) {
+		if first.CompareAndSwap(false, true) {
+			w.Header().Set("Retry-After", "4")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		answerNumbered(w, resource, []int{1})
+	})
+	check := func(complete bool, want, calls int) {
+		t.Helper()
+		versions, done, err := e.service.CatalogVersions(t.Context(), e.member, e.movie, accounts.ID{}, nil)
+		if err != nil || done != complete || len(versions) != want || e.asked("stream") != calls {
+			t.Fatalf("got %d versions, complete %v, %d requests, error %v", len(versions), done, e.asked("stream"), err)
+		}
+	}
+	check(false, 0, 1)
+	e.wait(time.Second)
+	check(false, 0, 1)
+	e.wait(4 * time.Second)
+	check(true, 1, 2)
+}
+
+func TestCatalogDoesNotConfirmFilesCarriedDuringFollowUps(t *testing.T) {
+	t.Parallel()
+	e := newFollowEnv(t, time.Hour)
+	ctx := t.Context()
+	e.service.EndWith(ctx)
+	e.replies <- 2
+	if got, err := e.service.Versions(ctx, e.member, e.movie); err != nil || len(got) != 2 {
+		t.Fatalf("before: %d versions, %v", len(got), err)
+	}
+	e.wait(e.service.listLife() + time.Second)
+	e.replies <- 1
+	got, done, err := e.service.CatalogVersions(ctx, e.member, e.movie, accounts.ID{}, nil)
+	if err != nil || done || len(got) != 1 {
+		t.Fatalf("during follow-up: %d versions, complete %v, %v", len(got), done, err)
+	}
+	if old, err := e.service.KnownVersions(ctx, e.member, e.movie); err != nil || len(old) != 2 {
+		t.Fatalf("title page: %d versions, %v", len(old), err)
+	}
+	e.replies <- 1
+	e.hurry()
+	e.eventually("the last follow-up", func() bool { return e.scheduled() == 0 })
+	got, done, err = e.service.CatalogVersions(ctx, e.member, e.movie, accounts.ID{}, nil)
+	if err != nil || !done || len(got) != 1 || e.asked("stream") != 3 {
+		t.Fatalf("after follow-up: %d versions, complete %v, calls %d, %v", len(got), done, e.asked("stream"), err)
+	}
 }

@@ -370,7 +370,7 @@ func TestCatalogChecksAFreshEpisodeBeforeWaitingForTheOthers(t *testing.T) {
 	}
 	const last = "tt8000:1:4"
 	a.setStreams(last, stremio.Stream{Name: "1080p", URL: "http://127.0.0.1:9/file"})
-	if versions, ok, err := s.library.CatalogVersions(ctx, user, episodes[0].ID, series); err != nil || !ok || len(versions) != 1 {
+	if versions, ok, err := s.library.CatalogVersions(ctx, user, episodes[0].ID, series, nil); err != nil || !ok || len(versions) != 1 {
 		t.Fatalf("priming the last episode: %d versions, complete %v, %v", len(versions), ok, err)
 	}
 	var turns atomic.Int32
@@ -489,5 +489,120 @@ func TestCatalogReadsThePageAfterItsPreview(t *testing.T) {
 		if reads := counter.matching("SELECT meta, fetched_at FROM metas WHERE"); reads > 0 {
 			t.Errorf("%d individual metadata reads", reads)
 		}
+	}
+}
+
+// The second source cannot answer until the client sees the first
+// permitted version. No sleeps or assumptions about worker order.
+func TestCatalogShowsAnAllowedMatchWhileAnotherSourceIsPending(t *testing.T) {
+	t.Parallel()
+	slow, fast := newHeldAddon(t, "Slow", false), newHeldAddon(t, "Fast", false)
+	fast.answer()
+	defer slow.answer()
+	h := heldOn(t, newTestServer(t, 10), slow.url, fast.url)
+	ctx := t.Context()
+	libs, err := h.library.MovieCatalogs(ctx, h.user)
+	if err != nil || len(libs) != 1 {
+		t.Fatalf("libraries: %v, %v", libs, err)
+	}
+	limited := h.user
+	limited.QualityGroup = 720
+	var snapshots []CatalogTitle
+	q := CatalogQuery{Library: libs[0].ID, Progress: func(p CatalogPage) error {
+		if len(p.Items) != 1 {
+			return fmt.Errorf("got %d titles", len(p.Items))
+		}
+		item := p.Items[0]
+		snapshots = append(snapshots, item)
+		if item.State == accounts.RequestAvailable {
+			slow.answer()
+		}
+		return nil
+	}}
+	check := func(row CatalogTitle, want int, partial bool) {
+		t.Helper()
+		if row.State != accounts.RequestAvailable || row.CheckedAt == nil || row.Incomplete != partial || len(row.Versions) != 1 || row.Versions[0].Height != 720 || row.Versions[0].Count != want {
+			t.Fatalf("want %d permitted versions, partial %v, got %+v", want, partial, row)
+		}
+		if b, err := json.Marshal(row); err != nil || strings.Contains(string(b), "127.0.0.1") || strings.Contains(string(b), ".mkv") {
+			t.Fatal("exposed a private link")
+		}
+	}
+	p, err := h.handler.CatalogAvailability(ctx, limited, q)
+	if err != nil || len(p.Items) != 1 || len(snapshots) != 2 || snapshots[0].State != "checking" {
+		t.Fatalf("catalog: %v, frames %+v, %v", p, snapshots, err)
+	}
+	check(snapshots[1], 1, true)
+	check(p.Items[0], 2, false)
+	q.Progress = nil
+	p, err = h.handler.CatalogAvailability(ctx, limited, q)
+	if err != nil || len(p.Items) != 1 {
+		t.Fatalf("repeat: %+v, %v", p, err)
+	}
+	check(p.Items[0], 2, false)
+	p, err = h.handler.CatalogAvailability(ctx, h.user, q)
+	if err != nil || len(p.Items) != 1 || len(p.Items[0].Versions) != 2 || p.Items[0].Incomplete || slow.asked.Load() != 1 || fast.asked.Load() != 1 {
+		t.Fatalf("unrestricted: %+v, %v, calls %d %d", p, err, slow.asked.Load(), fast.asked.Load())
+	}
+}
+
+func TestCatalogDisconnectAfterAMatchKeepsTheSharedLookup(t *testing.T) {
+	t.Parallel()
+	slow, fast := newHeldAddon(t, "Slow", false), newHeldAddon(t, "Fast", false)
+	fast.answer()
+	defer slow.answer()
+	h := heldOn(t, newTestServer(t, 10), fast.url, slow.url)
+	ctx := t.Context()
+	libs, err := h.library.MovieCatalogs(ctx, h.user)
+	if err != nil || len(libs) != 1 {
+		t.Fatalf("libraries: %v, %v", libs, err)
+	}
+	q := CatalogQuery{Library: libs[0].ID}
+	q.Progress = func(page CatalogPage) error {
+		if page.Items[0].Incomplete {
+			return context.Canceled
+		}
+		return nil
+	}
+	if _, err := h.handler.CatalogAvailability(ctx, h.user, q); !errors.Is(err, context.Canceled) {
+		t.Fatalf("client left: %v", err)
+	}
+	slow.answer()
+	q.Progress = nil
+	p, err := h.handler.CatalogAvailability(ctx, h.user, q)
+	if err != nil || len(p.Items) != 1 || len(p.Items[0].Versions) != 2 || p.Items[0].Incomplete || slow.asked.Load() != 1 || fast.asked.Load() != 1 {
+		t.Fatalf("reopened: %+v, %v, calls %d %d", p, err, slow.asked.Load(), fast.asked.Load())
+	}
+}
+
+// Expire the page when its first match arrives, without spending the
+// whole page budget in a test. The browser itself is still connected.
+type catalogDeadline struct{ context.Context }
+
+func (c catalogDeadline) Err() error {
+	if c.Context.Err() != nil {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func TestCatalogDeadlineKeepsTheMatchFromThisCheck(t *testing.T) {
+	t.Parallel()
+	slow, fast := newHeldAddon(t, "Slow", false), newHeldAddon(t, "Fast", false)
+	fast.answer()
+	defer slow.answer()
+	h := heldOn(t, newTestServer(t, 10), fast.url, slow.url)
+	ctx, expire := context.WithCancel(t.Context())
+	defer expire()
+	id, _ := accounts.ParseID(h.movie)
+	item := library.Item{ID: id, Kind: library.KindMovie, Name: "Movie"}
+	job := &catalogJob{title: catalogIdentity(item), pending: []library.Item{item}, complete: true}
+	var seen CatalogTitle
+	more := h.handler.checkCatalogItem(catalogDeadline{ctx}, h.user, job, versionMatch{}, nil, func(title CatalogTitle) {
+		seen = title
+		expire()
+	})
+	if more || seen.CheckedAt == nil || !job.title.Incomplete || job.title.CheckedAt != seen.CheckedAt || job.title.State != accounts.RequestAvailable || len(job.title.Versions) != 2 {
+		t.Fatalf("after deadline: %+v, more %v", job.title, more)
 	}
 }
