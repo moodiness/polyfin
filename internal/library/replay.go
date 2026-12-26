@@ -250,7 +250,7 @@ func (s *Service) replayProgrammes(ctx context.Context, v view, folder record) (
 	// The thumbnails come from the guide the channel is mapped to, which
 	// may be a member's own catalog's: they are reached as it may.
 	guideConfined := true
-	mapped, _, err := s.guideMappings(ctx, v, channels, nil)
+	mapped, byID, err := s.guideMappings(ctx, v, channels, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +259,7 @@ func (s *Service) replayProgrammes(ctx context.Context, v view, folder record) (
 			return nil, err
 		}
 	}
-	programmes, err := s.guidePrograms(ctx, v, channels, nil,
+	programmes, err := s.guidePrograms(ctx, mapped, byID,
 		GuideQuery{From: now.Add(-time.Duration(c.days) * 24 * time.Hour), To: now}, func(Item) bool { return true })
 	if err != nil {
 		return nil, err

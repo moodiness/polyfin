@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.159.0':
+          'Se faltar um programa no guia de TV, a tela inicial e a grade podem mostrar o que está no ar em outro guia do mesmo canal. O próximo programa mantém seu horário.',
         '0.158.0':
           'Android TV e Moonfin podem ler trechos de vídeos HTTPS diretamente de fontes compatíveis para economizar a banda do servidor. Ative essa opção nas configurações de reprodução.',
         '0.157.0':

@@ -924,7 +924,7 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 				// A user without Live TV has no channels, so none of them,
 				// nor their programmes, can be reached.
 				if user.LiveTv {
-					v.channels = append(v.channels, source{addon: entry, catalog: l.Catalog, guide: len(l.Guides) > 0})
+					v.channels = append(v.channels, source{addon: entry, catalog: l.Catalog, guides: len(l.Guides)})
 				}
 			// The server's libraries the user does not see; their titles stay
 			// reachable through the addon.
@@ -1174,8 +1174,8 @@ type source struct {
 	// date asks a guide catalog for the programmes of a UTC day,
 	// YYYY-MM-DD.
 	date string
-	// guide is set for a live TV catalog with an XMLTV guide.
-	guide bool
+	// guides counts the XMLTV guides of a live TV catalog.
+	guides int
 	// first reads the catalog's first page only, as Stremio apps show
 	// searches and home rows.
 	first bool

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.159.0':
+          'Se la guida TV ha un vuoto, la pagina iniziale e la griglia possono mostrare il programma in onda da un’altra guida dello stesso canale. Il programma successivo mantiene il suo orario.',
         '0.158.0':
           'Android TV e Moonfin possono leggere parti dei video HTTPS direttamente da fonti compatibili per risparmiare banda sul server. Puoi attivare questa opzione nelle impostazioni di riproduzione.',
         '0.157.0':

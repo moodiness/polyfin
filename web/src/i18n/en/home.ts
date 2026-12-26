@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.159.0':
+          'If a TV guide has a gap, Home and the grid can show the current programme from another guide for the same channel. The next show keeps its place.',
         '0.158.0':
           'Android TV and Moonfin can read parts of HTTPS videos directly from compatible sources to save server bandwidth. You can enable this in Settings › Playback.',
         '0.157.0':

@@ -604,9 +604,11 @@ Many guides list the same channel for several countries, so the candidates are r
 4. **Programmes:** within a guide, the guide channel with the most distinct programme titles in the window kept wins. A placeholder repeating one title ("No Data", or "Name 4K" advertising itself) loses to a real guide.
 5. **List order:** the first one listed wins.
 
-When an automatically matched channel runs out of programmes, Polyfin checks the other downloaded guides in the same catalog. It uses the first one in guide order with a programme on air for the exact same XMLTV channel identifier. This happens after an automatic remap and at the five-minute checks, even when no download is due. A refresh that restores the preferred guide’s listings restores its priority.
+If the guide for an automatically matched channel has no programme on air, Polyfin checks the other downloaded guides in the same catalog when you open **On Now** or the grid. It uses the first one in guide order that has a current programme for the exact same XMLTV channel identifier. There is no need to download the guides again. If none covers the current time, the slot stays empty.
 
-A gap before a future programme keeps the channel’s schedule. Manual mappings, including **No guide**, stay in place. Channels with Replay also keep their mapping so that their past programmes stay available.
+Only the current gap is filled. For example, if the first guide has a break from 14:00 to 14:30 and a second guide lists a show from 13:45 to 15:00, the grid shows it from 14:00 to 14:30. The show at 14:30 keeps its place. The same times appear in the programme details and recording defaults.
+
+If the guide has run out of listings entirely, the current show uses its full times from the other guide. Its identifier stays the same when Polyfin switches the automatic mapping at the next five-minute check. A refresh that restores the preferred guide’s listings restores its priority. Manual mappings, including **No guide**, and channels with Replay keep their own guide throughout.
 
 #### Channels that share a guide channel
 

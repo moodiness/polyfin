@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.159.0':
+          'Si hay un hueco en la guía de TV, el inicio y la parrilla pueden mostrar el programa actual de otra guía del mismo canal. El siguiente programa conserva su horario.',
         '0.158.0':
           'Android TV y Moonfin pueden leer partes de vídeos HTTPS directamente desde fuentes compatibles para ahorrar ancho de banda del servidor. Puedes activar esta opción en los ajustes de reproducción.',
         '0.157.0':

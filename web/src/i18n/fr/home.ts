@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.159.0':
+          'Si le guide TV est incomplet, l’accueil et la grille peuvent afficher l’émission en cours depuis un autre guide de la même chaîne. L’émission suivante garde son horaire.',
         '0.158.0':
           'Android TV et Moonfin peuvent lire des portions de vidéos HTTPS directement depuis une source compatible pour économiser la bande passante du serveur. Activez cette option dans les réglages de lecture.',
         '0.157.0':

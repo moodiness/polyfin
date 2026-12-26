@@ -256,7 +256,7 @@ func TestGuideFallbackKeepsReplay(t *testing.T) {
 	t.Parallel()
 	provider := newReplayProvider(t, "")
 	s := newTestServer(t, 10)
-	s.user("member", nil)
+	member := s.user("member", nil)
 	token := s.signIn("member", "tv")
 	addReplaySource(t, s, provider)
 	ctx, scope := t.Context(), addons.Shared()
@@ -274,6 +274,9 @@ func TestGuideFallbackKeepsReplay(t *testing.T) {
 	t.Cleanup(other.Close)
 	if _, err := s.library.SetCatalogGuides(ctx, scope, c.Key, []addons.GuideAddress{{ID: &c.Guides[0].ID}, {URL: other.URL}}); err != nil {
 		t.Fatal(err)
+	}
+	if live, err := s.library.Programs(ctx, member, now, now.Add(time.Second)); err != nil || len(live) != 0 {
+		t.Fatalf("borrowed a programme for a channel with Replay: %d, %v", len(live), err)
 	}
 	_, programmes := replayProgrammes(t, s, token)
 	if len(programmes) == 0 || programmes[0].Name != "Tomorrow" {

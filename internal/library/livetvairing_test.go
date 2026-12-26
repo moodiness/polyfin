@@ -84,13 +84,17 @@ func TestAiringListsWhatTheWholeGuideLists(t *testing.T) {
 		for i := range all {
 			channels[all[i].StremioID] = &all[i]
 		}
+		mapped, byID, err := e.service.guideMappings(t.Context(), v, channels, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		keep := func(Item) bool { return true }
 		for _, w := range windows {
-			whole, err := e.service.guidePrograms(t.Context(), v, channels, nil, GuideQuery{From: w[0], To: w[1]}, keep)
+			whole, err := e.service.guidePrograms(t.Context(), mapped, byID, GuideQuery{From: w[0], To: w[1]}, keep)
 			if err != nil {
 				t.Fatal(err)
 			}
-			airing, err := e.service.airingGuidePrograms(t.Context(), v, channels, nil, w[0], w[1], keep)
+			airing, err := e.service.airingGuidePrograms(t.Context(), mapped, byID, w[0], w[1], keep)
 			if err != nil {
 				t.Fatal(err)
 			}

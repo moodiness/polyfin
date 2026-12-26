@@ -84,7 +84,7 @@ func channelImages(meta stremio.Meta) Images {
 // giving no logo. Those of many channels are read for the whole catalog
 // (see guideMappings).
 func (s *Service) guideIcons(ctx context.Context, src source, ids []accounts.ID) (map[accounts.ID]string, error) {
-	if !src.guide || len(ids) == 0 {
+	if src.guides == 0 || len(ids) == 0 {
 		return nil, nil
 	}
 	const query = `SELECT m.channel_id, gc.icon FROM live_guide_maps m JOIN live_guides g ON g.id = m.guide_id
@@ -349,7 +349,8 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 	}
 	keep := func(p Item) bool { return q.Keep == nil || q.Keep(p) }
 	from, to := q.From, q.To
-	today := s.now().UTC().Truncate(24 * time.Hour)
+	now := s.now()
+	today := now.UTC().Truncate(24 * time.Hour)
 	var guides []source
 	first, last := from.UTC().Truncate(24*time.Hour), to.UTC()
 	if earliest := today.AddDate(0, 0, -1); first.Before(earliest) {
@@ -416,7 +417,6 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 	// within the days the guide reads, as Native EPG programmes are: one
 	// long past, far ahead or misread shows nothing. They fill only the
 	// channels mapped to no XMLTV guide (see listed).
-	now := s.now()
 	daysEnd := last.Truncate(24 * time.Hour)
 	if daysEnd.Before(last) {
 		daysEnd = daysEnd.AddDate(0, 0, 1)
@@ -478,14 +478,24 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 		if err != nil {
 			return nil, err
 		}
+		mapped, byID, err := s.guideMappings(ctx, v, channels, skip)
+		if err != nil {
+			return nil, err
+		}
 		var guided []Item
 		if guideQuery.Limit <= 0 && to.Sub(from) <= airingSpan {
-			guided, err = s.airingGuidePrograms(ctx, v, channels, skip, from, to, keep)
+			guided, err = s.airingGuidePrograms(ctx, mapped, byID, from, to, keep)
 		} else {
-			guided, err = s.guidePrograms(ctx, v, channels, skip, guideQuery, keep)
+			guided, err = s.guidePrograms(ctx, mapped, byID, guideQuery, keep)
 		}
 		if err != nil {
 			return nil, err
+		}
+		if !from.After(now) && to.After(now) && slices.ContainsFunc(v.channels, func(src source) bool { return src.guides > 1 }) {
+			guided, err = s.fillGuideGaps(ctx, v, mapped, byID, guideQuery, guided, now, keep)
+			if err != nil {
+				return nil, err
+			}
 		}
 		// A guide lists a programme once per channel and start: without
 		// Native EPG programmes, a listing read in one go takes them as
@@ -503,10 +513,6 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 		if len(listings) > 0 {
 			// A channel mapped to an XMLTV guide shows that guide, whatever
 			// a limited read cut of it: its listing gives it no programme.
-			mapped, _, err := s.guideMappings(ctx, v, channels, skip)
-			if err != nil {
-				return nil, err
-			}
 			for _, program := range listings {
 				channel, ok := channels[program.Channel.StremioID]
 				if !ok {
@@ -643,6 +649,7 @@ type programRef struct {
 	guide   accounts.ID
 	xmltvID string
 	start   time.Time
+	gap     *guideGap
 }
 
 // rememberProgram keeps where the programme id listed is in its guide,
@@ -742,6 +749,9 @@ func (s *Service) guideProgramme(ctx context.Context, ref programRef) (xmltv.Pro
 		Scan(&p.Start, &p.Stop, &p.Title, &p.SubTitle, &p.Description, &p.Categories, &p.Season, &p.Episode, &p.Icon, &p.New, &p.PreviouslyShown)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return xmltv.Programme{}, ErrNotFound
+	}
+	if ref.gap != nil {
+		p.Start, p.Stop = ref.gap.start, ref.gap.end
 	}
 	return p, err
 }
