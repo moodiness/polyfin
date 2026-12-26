@@ -502,19 +502,9 @@ type guideJSON struct {
 	Error      string     `json:"error"`
 }
 
-func nextGuideFetch(guide addons.Guide, refreshHours int) *time.Time {
-	if guide.RetryAt != nil {
-		return guide.RetryAt
-	}
-	if guide.CheckedAt == nil {
-		return nil
-	}
-	return new(guide.CheckedAt.Add(time.Duration(refreshHours) * time.Hour))
-}
-
 func (h *handler) newGuideJSON(guide addons.Guide, refreshHours int) guideJSON {
 	return guideJSON{ID: guide.ID.String(), Position: guide.Position, URL: redactGuideURL(guide.URL), CheckedAt: guide.CheckedAt,
-		FetchedAt: guide.FetchedAt, NextAt: nextGuideFetch(guide, refreshHours), Channels: guide.Channels, Programmes: guide.Programmes,
+		FetchedAt: guide.FetchedAt, NextAt: guide.NextFetch(refreshHours), Channels: guide.Channels, Programmes: guide.Programmes,
 		Failures: guide.Failures, Error: guide.Error}
 }
 
@@ -539,7 +529,7 @@ func (h *handler) newLibraryGuideJSON(l addons.Library, refreshHours int) *libra
 	if len(l.Guides) > 0 {
 		first := l.Guides[0]
 		result.URL, result.CheckedAt, result.FetchedAt, result.Error = redactGuideURL(first.URL), first.CheckedAt, first.FetchedAt, first.Error
-		result.NextAt = nextGuideFetch(first, refreshHours)
+		result.NextAt = first.NextFetch(refreshHours)
 		result.Failures = first.Failures
 	}
 	return result

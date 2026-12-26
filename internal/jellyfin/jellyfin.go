@@ -262,7 +262,7 @@ type Handler struct {
 	// version (see awaitFirstVersion).
 	firstVersions firstVersionWaits
 	// menus keeps recent TV details for the selected user and title.
-	menus *cache.Cache[versionPageKey, []VersionMenu]
+	menus *cache.Cache[versionPageKey, menuHistory]
 	// uploads bounds how often each user's apps upload their logs (see
 	// clientLog).
 	uploads clientLogUploads
@@ -411,7 +411,7 @@ func New(options Options) *Handler {
 		invites:          newSyncPlayInvites(),
 		preparations:     newPreparations(options.Logger),
 		watched:          newWatchedPages(),
-		menus:            cache.New[versionPageKey, []VersionMenu](2000, 24*time.Hour),
+		menus:            cache.New[versionPageKey, menuHistory](2000, menuLife),
 		now:              time.Now,
 		patienceEnd:      time.After,
 		appLimitEnd:      time.After,

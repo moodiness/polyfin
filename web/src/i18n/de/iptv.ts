@@ -59,7 +59,7 @@ const iptv: typeof en = {
       file_refused:
         'Der letzte Abruf ist fehlgeschlagen: Nur Administratoren können eine Datei des Servers verwenden.',
       empty:
-        'Der letzte Abruf ist fehlgeschlagen: Das Fernsehprogramm enthielt keine Sendungen. Das zuletzt heruntergeladene Fernsehprogramm bleibt erhalten.',
+        'Die neue Programmübersicht enthält keine nutzbaren Sendungen. Polyfin behält die bisherige Übersicht bei und versucht es später erneut.',
     } as Record<string, string>,
     sectionsLabel: 'Abschnitte',
     sections: {

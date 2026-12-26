@@ -272,3 +272,78 @@ func TestSeriesGroupsFollowConfirmedSelectionsAcrossDevices(t *testing.T) {
 		t.Fatalf("a pending play restored a forgotten vote: %v, %v", choices, err)
 	}
 }
+
+// Another PlaybackInfo for the title can be a preview while the original
+// session is still playing. Only an actual play may change the order.
+func TestVersionChoiceSurvivesAnotherPlaybackInfo(t *testing.T) {
+	t.Parallel()
+	p := versionRulesOn(t, newTestServer(t, 10))
+	p.waitForEveryVersion()
+	for _, v := range p.versions {
+		p.analyzed(t, v, "h264-aac-mp4")
+	}
+	if _, err := p.handler.SetVersionSettings(t.Context(), p.user.ID, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	laptop := p.signIn("member", "laptop")
+	before := etags(p.detailed(t, p.user, laptop))
+	chrome := p.profile(t, "jellyfin-web-chrome")
+	pick := func(i int) string {
+		t.Helper()
+		a := p.ask(t, p.token, p.movie, chrome, map[string]any{"MediaSourceId": before[i]})
+		if firstSource(t, a).ETag != before[i] || a.PlaySessionId == "" {
+			t.Fatal("wrong version or missing session")
+		}
+		return a.PlaySessionId
+	}
+	check := func(i int) {
+		t.Helper()
+		want := slices.Clone(before)
+		copy(want[1:i+1], before[:i])
+		want[0] = before[i]
+		if got := etags(p.detailed(t, p.user, laptop)); !slices.Equal(got, want) {
+			t.Fatalf("second device got %v, want %v", got, want)
+		}
+	}
+	report := func(session, source string) {
+		t.Helper()
+		status, _ := p.call(http.MethodPost, "/Sessions/Playing/Progress", app("tv", p.token), map[string]any{
+			"ItemId": p.movie, "MediaSourceId": source, "PlaySessionId": session, "PositionTicks": 300000000,
+		})
+		if status != http.StatusNoContent {
+			t.Fatal(status)
+		}
+	}
+	first := pick(1)
+	p.ask(t, p.token, p.movie, chrome, nil)
+	// An automatic offer cannot make a sessionless report unambiguous.
+	report("", before[1])
+	check(0)
+	report(first, before[1])
+	check(1)
+
+	second := pick(2)
+	third := pick(3)
+	report(second, before[2])
+	check(2)
+	report(third, before[3])
+	check(3)
+
+	old := pick(1)
+	current := pick(4)
+	report(current, before[4])
+	report(old, before[1])
+	check(4)
+
+	// A device repeatedly opening details may leave sessions unplayed.
+	// Keep only the most recent explicit choices.
+	evicted := pick(1)
+	var last string
+	for range maxTitleSessions {
+		last = pick(2)
+	}
+	report(evicted, before[1])
+	check(4)
+	report(last, before[2])
+	check(2)
+}

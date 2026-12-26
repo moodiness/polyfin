@@ -27,9 +27,7 @@ import (
 
 const (
 	// GuideCheck is how often the lists and guides due are looked for
-	// (see RefreshGuides): they are due after the settings'
-	// LiveTvRefreshHours, or 5 minutes after a first failure (see
-	// iptv.Backoff).
+	// (see RefreshGuides).
 	GuideCheck = 5 * time.Minute
 	// programSweep is how often past programmes kept are deleted.
 	programSweep = time.Hour
@@ -106,8 +104,8 @@ const (
 	// is a member's (see iptv.ErrLocalFile).
 	guideFileUnreadable = "file_unreadable"
 	guideFileRefused    = "file_refused"
-	// guideEmpty is a guide downloaded without a programme in the window
-	// kept, while the guide held some.
+	// guideEmpty is a guide that would remove all programmes or leave
+	// only past ones in place of a usable schedule.
 	guideEmpty = "empty"
 )
 
@@ -127,8 +125,7 @@ func (s *Service) SpoolGuidesIn(dir string) error {
 	return nil
 }
 
-// RefreshGuides fetches the XMLTV guides not fetched for the settings'
-// LiveTvRefreshHours, or whose failure's backoff ended (see iptv.Backoff),
+// RefreshGuides fetches the XMLTV guides due (see addons.Guide.NextFetch),
 // or every guide when all is set, one after the other: each costs its
 // source a download. A catalog that fetched one maps its channels to its
 // guides again. The past programmes kept are deleted then (see
@@ -139,13 +136,14 @@ func (s *Service) RefreshGuides(ctx context.Context, all bool) error {
 	if err != nil {
 		return err
 	}
-	interval := time.Duration(s.settings().LiveTvRefreshHours) * time.Hour
+	hours := s.settings().LiveTvRefreshHours
 	for _, c := range catalogs {
 		due := slices.DeleteFunc(slices.Clone(c.Guides), func(g addons.Guide) bool {
-			return !all && !iptv.Due(g.CheckedAt, g.RetryAt, interval, s.now()) &&
+			next := g.NextFetch(hours)
+			return !all && next != nil && s.now().Before(*next) &&
 				!serverfile.Changed(g.URL, g.CheckedAt, g.Error == guideFileUnreadable)
 		})
-		if len(due) > 0 {
+		if len(due) > 0 || len(c.Guides) > 1 {
 			if err := s.refreshCatalog(ctx, c, due, false); err != nil && !errors.Is(err, addons.ErrInvalidLibrary) {
 				return err
 			}
@@ -195,7 +193,7 @@ func (s *Service) RefreshGuide(ctx context.Context, scope addons.Scope, key addo
 
 // refreshCatalog maps a catalog again after a successful download or
 // an edit to the list of guides (including a change of priority alone).
-// A failed retry leaves the channels and their mappings alone.
+// Even without a new download a channel can run out of programmes.
 func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guides []addons.Guide, edited bool) error {
 	ids := make([]accounts.ID, 0, len(guides))
 	for _, g := range guides {
@@ -208,7 +206,11 @@ func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guid
 		}
 	}
 	if len(ids) == 0 && !edited {
-		return nil
+		changed, err := useAvailableGuide(ctx, s.db, c, s.now())
+		if changed {
+			s.mappingsChanged()
+		}
+		return err
 	}
 	// The downloads made new generations current.
 	c, err := s.addons.LiveCatalogOf(ctx, c.Scope, c.Key)
@@ -272,17 +274,27 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 		if err != nil {
 			return nil, err
 		}
-		channels, programmes, err := s.downloadGuide(ctx, c, g, generation, at, archives)
+		download, err := s.downloadGuide(ctx, c, g, generation, at, archives)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		code := ""
 		switch {
-		case err == nil && programmes == 0 && g.Programmes > 0:
-			// A valid guide without a programme in the window, such as
-			// <tv/>, would leave the channels without any: the last
-			// guide that had some is kept, as for a failed download.
+		case err == nil && download.programmes == 0 && g.Programmes > 0:
 			code = guideEmpty
+		case err == nil && !download.until.After(at) && g.Programmes > 0:
+			// A replay-only guide can legitimately carry just the past.
+			// A feed that used to cover live TV should retry even if its
+			// previous schedule has just run out.
+			var live bool
+			if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT FROM live_guide_programmes
+				WHERE guide_id = $1 AND generation = $2 AND ends_at > least($3, $4::timestamptz))`,
+				g.ID, g.Generation, at, g.FetchedAt).Scan(&live); err != nil {
+				return nil, err
+			}
+			if live {
+				code = guideEmpty
+			}
 		case err == nil:
 		case errors.Is(err, stremio.ErrPrivateNetwork):
 			code = guidePrivateNetwork
@@ -339,7 +351,8 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 				return err
 			}
 			tag, err := tx.Exec(ctx, `UPDATE live_guides SET generation = $2, checked_at = $3, fetched_at = $3, error = '', channels = $4,
-				programmes = $5, failures = 0, next_try_at = NULL WHERE id = $1`, g.ID, generation, at, channels, programmes+kept)
+				programmes = $5, failures = 0, next_try_at = $6 WHERE id = $1`, g.ID, generation, at, download.channels,
+				download.programmes+kept, download.refreshAt(at, s.settings().LiveTvRefreshHours))
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
@@ -392,12 +405,33 @@ func (p *programmeRows) Values() ([]any, error) { return p.current.values, nil }
 
 func (p *programmeRows) Err() error { return nil }
 
+type guideDownload struct {
+	channels, programmes int
+	until                time.Time
+}
+
+// refreshAt leaves two scheduler checks before the last listing ends.
+// Space successful downloads by at least half an hour, even if the
+// provider still returns the same short schedule. Leave next_try_at
+// empty for normal schedules: older servers treat it as a retry that
+// takes precedence over the configured interval.
+func (d guideDownload) refreshAt(at time.Time, refreshHours int) *time.Time {
+	if !d.until.After(at) {
+		return nil
+	}
+	wait := max(30*time.Minute, d.until.Sub(at)-2*GuideCheck)
+	if wait >= time.Duration(refreshHours)*time.Hour {
+		return nil
+	}
+	return new(at.Add(wait))
+}
+
 // downloadGuide reads a guide and writes its channels and programmes under
 // generation: those from guidePast before at, and those of the guide
 // channels archives names as far back as the days it gives. It reports
 // how many it wrote.
 func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g addons.Guide, generation int, at time.Time,
-	archives map[string]time.Duration) (int, int, error) {
+	archives map[string]time.Duration) (guideDownload, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	from, to := at.Add(-guidePast), at.AddDate(0, 0, guideAhead)
@@ -408,7 +442,7 @@ func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g add
 	kept := 0
 	var readErr error
 	done := make(chan struct{})
-	count := 0
+	var download guideDownload
 	// Guides may give programmes for channels they do not describe: those
 	// are channels without names, which identifiers still match.
 	programmeChannels := map[string]bool{}
@@ -444,7 +478,10 @@ func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g add
 				if !p.Stop.After(from) && !p.Stop.After(at.Add(-archives[p.Channel])) || !p.Start.Before(to) {
 					return nil
 				}
-				if count++; count > maxGuideProgrammes {
+				if p.Stop.After(download.until) {
+					download.until = p.Stop
+				}
+				if download.programmes++; download.programmes > maxGuideProgrammes {
 					return errTooManyProgrammes
 				}
 				if !seen[p.Channel] && !programmeChannels[p.Channel] {
@@ -480,10 +517,10 @@ func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g add
 	}
 	<-done
 	if readErr != nil {
-		return 0, 0, readErr
+		return guideDownload{}, readErr
 	}
 	if copyErr != nil {
-		return 0, 0, copyErr
+		return guideDownload{}, copyErr
 	}
 	for id := range programmeChannels {
 		if !seen[id] {
@@ -492,9 +529,10 @@ func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g add
 	}
 	if _, err := s.db.CopyFrom(ctx, pgx.Identifier{"live_guide_channels"}, []string{"guide_id", "generation", "xmltv_id", "names", "icon", "search"},
 		pgx.CopyFromRows(channels)); err != nil {
-		return 0, 0, err
+		return guideDownload{}, err
 	}
-	return len(channels), int(written), nil
+	download.channels, download.programmes = len(channels), int(written)
+	return download, nil
 }
 
 func nonNilStrings(values []string) []string {

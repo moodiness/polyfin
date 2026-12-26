@@ -6,42 +6,49 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/addons"
 )
 
-// The grace of a search starts once the first addon in the order found
-// titles: a later addon that found its titles first does not start it,
-// and the search waits for the first one, its patience and bound being
-// long.
+// Deliver the answers directly. A page may already be cached while its
+// worker is still preparing the results for this search.
+// The third source does not answer, so the grace ends the search.
 func TestASearchGraceStartsAtTheFirstAddonInOrder(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
-	e.service.searchGrace, e.service.searchPatience, e.service.searchBound = 0, time.Hour, time.Hour
-	first := searchAddon("first", "First", false, "Lantern Point")
-	open := held(e, first)
-	second := searchAddon("second", "Second", false, "Lantern Harbor")
-	e.install(addons.Shared(), second)
-
-	answered := make(chan []string, 1)
-	go func() {
-		found, err := e.service.Search(t.Context(), e.member, "lantern", []Kind{KindMovie}, 100)
-		if err != nil {
-			t.Error(err)
-		}
-		answered <- names(found)
-	}()
-	// The second addon's page is kept before the first addon answers.
-	eventually(t, "the second addon's page kept", func() bool { return e.service.searchPages.Len() == 1 })
-	select {
-	case found := <-answered:
-		t.Fatalf("the search answered before the first addon: %v", found)
-	default:
-	}
-	open()
-	if found := <-answered; !slices.Equal(found, []string{"Lantern Point", "Lantern Harbor"}) {
-		t.Errorf("search: %v", found)
+	for _, grace := range []time.Duration{0, searchGrace} {
+		t.Run(grace.String(), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s := &Service{searchPatience: searchPatience, searchBound: searchBound, searchEmptyWait: searchEmptyWait}
+				answers := make(chan searchAnswer, 2)
+				type outcome struct {
+					all, late bool
+					end       time.Time
+				}
+				done := make(chan outcome, 1)
+				go func() {
+					all, late := s.awaitSearches(t.Context(), 3, answers, grace)
+					done <- outcome{all, late, time.Now()}
+				}()
+				answers <- searchAnswer{at: 1, answered: true, hit: true}
+				synctest.Wait()
+				time.Sleep(grace + time.Nanosecond)
+				synctest.Wait()
+				select {
+				case <-done:
+					t.Fatal("a later addon started the grace before the first answered")
+				default:
+				}
+				start := time.Now()
+				answers <- searchAnswer{at: 0, answered: true, hit: true}
+				answer := <-done
+				if got := answer.end.Sub(start); got != grace || answer.all || answer.late {
+					t.Fatalf("got %s, all=%t late=%t, want only the %s grace", got, answer.all, answer.late, grace)
+				}
+			})
+		})
 	}
 }
 

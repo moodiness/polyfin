@@ -527,7 +527,7 @@ const settings: typeof en = {
     firstVersionGroup: 'Páginas de títulos en las aplicaciones',
     firstVersionWait: 'Esperar la primera versión',
     firstVersionWaitHelp:
-      'Las aplicaciones, salvo el reproductor web, pueden esperar a que esté disponible la primera versión de una película o un episodio. Esta opción está desactivada de forma predeterminada. Incluso así, Moonfin y Jellyfin para Android TV pueden esperar hasta un segundo para mostrar dos versiones.',
+      'Las aplicaciones, salvo el reproductor web, pueden esperar a que esté disponible la primera versión de una película o un episodio. Esta opción está desactivada de forma predeterminada. Incluso así, Moonfin y Jellyfin para Android TV pueden esperar hasta un segundo para mostrar dos versiones. Si al actualizar faltan versiones y alguna fuente sigue respondiendo, Moonfin puede esperar hasta dos segundos en total.',
     firstVersionWaitSeconds: 'Espera máxima (segundos)',
     firstVersionWaitSecondsHelp: (r: RangeText) =>
       `Pasado ese tiempo, la página se abre sin versión, como si estuviera desactivado. De ${r.min} a ${r.max} segundos.`,
@@ -1347,7 +1347,7 @@ const settings: typeof en = {
       'Sin una tarjeta gráfica que codifique HEVC, las grabaciones se convierten en el procesador con x265, con su prioridad más baja. Es lento y mantiene ocupado el procesador durante el horario indicado arriba. Sin tarjeta gráfica y con esta opción desactivada, no se convierte nada. Desactivado de forma predeterminada.',
     liveTvRefreshHours: 'Actualizar las listas y guías de Televisión en vivo cada (horas)',
     liveTvRefreshHoursHelp: (r: RangeText) =>
-      `Con qué frecuencia se vuelven a descargar las listas de canales IPTV y las guías de programación XMLTV. Una descarga que ha fallado se reintenta antes: a los 5 minutos, a los 15 minutos y después cada hora. De ${r.min} a ${r.max}; ${r.default} de forma predeterminada.`,
+      `Las listas IPTV y las guías XMLTV se actualizan cada ${r.min} a ${r.max} horas (${r.default} de forma predeterminada). Las guías cortas se actualizan antes. Si la descarga falla, Polyfin lo intenta de nuevo a los 5 minutos, a los 15 minutos y luego cada hora, salvo que el proveedor pida esperar más.`,
     liveTvBufferMinutes: 'Búfer de pausa y retroceso por canal (minutos)',
     liveTvBufferMinutesHelp: (r: RangeText) =>
       `Los usuarios pueden pausar un canal y retroceder hasta el momento en que empezaron a verlo, como máximo este número de minutos, en jellyfin-web y en las aplicaciones cuyo reproductor lo permita. El búfer se guarda en el disco mientras alguien ve el canal y se borra unos minutos después de que se vaya el último espectador. 0 lo desactiva. De ${r.min} a ${r.max}; ${r.default} de forma predeterminada.`,

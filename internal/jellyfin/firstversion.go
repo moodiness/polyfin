@@ -121,6 +121,33 @@ type VersionMenu struct {
 	Elapsed    time.Duration
 }
 
+const menuLife = 24 * time.Hour
+
+// A burst of incomplete responses can fill all five diagnostic rows.
+// Remember the last complete Moonfin count separately until it expires.
+// Never keep or restore any file or address from a previous menu.
+type menuHistory struct {
+	recent []VersionMenu
+	count  int
+	until  time.Time
+}
+
+func (m menuHistory) add(menu VersionMenu) menuHistory {
+	// Readers may still be using the previous slice.
+	m.recent = append([]VersionMenu{menu}, m.recent[:min(4, len(m.recent))]...)
+	if menu.App == "Moonfin" && !menu.Pending {
+		m.count, m.until = menu.Versions, menu.At.Add(menuLife)
+	}
+	return m
+}
+
+func (m menuHistory) moonfinChoices(now time.Time) int {
+	if now.Before(m.until) {
+		return m.count
+	}
+	return 0
+}
+
 // Keep only counts and timing for the last five detail responses. An
 // explicit PlaybackInfo request for one version is not a menu refresh.
 func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, item library.Item, sources []MediaSourceInfo, complete bool, start time.Time) {
@@ -139,34 +166,15 @@ func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, ite
 			menu.WithTracks++
 		}
 	}
-	h.menus.Update(versionPageKey{user.ID, item.ID}, func(kept []VersionMenu, _ bool) ([]VersionMenu, bool) {
-		// Readers may still be using the previous slice.
-		return append([]VersionMenu{menu}, kept[:min(4, len(kept))]...), true
+	h.menus.Update(versionPageKey{user.ID, item.ID}, func(kept menuHistory, _ bool) (menuHistory, bool) {
+		return kept.add(menu), true
 	})
 }
 
-// moonfinWindow gives a refresh the rest of the first second when a
-// source is still answering and this viewer saw more choices last time.
-// Only the count is a hint. Never restore links from an older response.
-func (h *Handler) moonfinWindow(user, item accounts.ID, offered int, second time.Duration) time.Duration {
-	menus, _ := h.menus.Get(versionPageKey{user, item})
-	for _, menu := range menus {
-		if menu.App != "Moonfin" || menu.Pending {
-			continue
-		}
-		if menu.Versions > offered {
-			return second
-		}
-		break
-	}
-	return second / 5
-}
-
 // awaitFirstVersion joins the requests already in progress for a movie
-// or episode. The web player adds versions as they arrive. Give Moonfin
-// and Jellyfin for Android TV up to one second for a pair in the initial
-// response, within the configured wait when enabled. After that only the
-// first version can hold up the response.
+// or episode. Give Moonfin and Jellyfin for Android TV up to one second
+// for a pair. Only a partial Moonfin refresh with at least two choices
+// can wait up to two seconds in total for a previously larger menu.
 func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, item library.Item, versions []library.Version, complete bool) ([]library.Version, bool) {
 	if complete || item.Kind != library.KindMovie && item.Kind != library.KindEpisode {
 		return versions, complete
@@ -198,9 +206,16 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 		return versions, complete
 	}
 	defer h.firstVersions.leave(item.ID)
+	start := time.Now()
+	previous := 0
+	if moonfin && c.User.ID == user.ID {
+		history, _ := h.menus.Get(versionPageKey{user.ID, item.ID})
+		previous = history.moonfinChoices(start)
+	}
 	deadline := time.NewTimer(time.Duration(max(seconds, 1)) * second)
 	defer deadline.Stop()
-	var firstOnly, batch <-chan time.Time
+	var firstOnly <-chan time.Time
+	collecting, expired := false, false
 	if want == 2 && seconds > 1 {
 		firstOnly = time.After(second)
 	}
@@ -216,43 +231,49 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 		} else if known, err := h.Library.KnownVersions(ctx, user, item.ID); err == nil {
 			versions = known
 		}
-		if !asking {
-			return versions, true
+		if !asking || expired {
+			return versions, !asking
 		}
-		offered := 0
-		if batch == nil {
-			offered = choices()
-		}
-		if offered >= want {
+		if collecting {
+			// A third, slow addon need not delay the restored menu.
+			if previous > 0 && len(versions) >= previous && choices() >= previous {
+				return versions, false
+			}
+		} else if offered := choices(); offered >= want {
 			if !moonfin || want == 1 {
 				return versions, false
 			}
 			// Moonfin keeps the first list until the viewer leaves the page.
-			// Collect nearby replies once, within the same one-second limit.
-			window := second / 5
-			if c.User.ID == user.ID {
-				window = h.moonfinWindow(user.ID, item.ID, offered, second)
+			// Share one window across visits to the same pending lookup.
+			window, limit := second/5, second
+			if previous > offered {
+				window, limit = 2*second, 2*second
+			} else {
+				previous = 0
 			}
+			// Start the shared window with only the time still available
+			// on this page, including time spent waiting for the pair.
+			window = min(window, max(0, time.Until(start.Add(limit))))
 			left, asking := h.Library.CollectFor(user, item.ID, window)
 			if !asking {
 				// The last answer arrived while we counted the choices.
-				// Read it before reporting the list as complete.
 				continue
 			}
-			if left == 0 {
+			left = min(left, time.Until(start.Add(limit)))
+			if left <= 0 {
 				return versions, false
 			}
-			batch = time.After(left)
+			collecting = true
+			firstOnly = nil
+			deadline.Reset(left)
 		}
 		select {
 		case <-changed:
-		case <-batch:
-			return versions, false
 		case <-firstOnly:
 			want = 1
-			batch = nil
 		case <-deadline.C:
-			return versions, false
+			// Read once more in case the last answer raced the timer.
+			expired = true
 		case <-ctx.Done():
 			return versions, false
 		}

@@ -431,7 +431,7 @@ func TestMoonfinDetailsCollectTheNextBatch(t *testing.T) {
 func TestMoonfinRefreshWaitsForTheRestOfThePreviousMenu(t *testing.T) {
 	t.Parallel()
 	first, more := newScriptedAddon(t, "First"), newScriptedAddon(t, "More")
-	const second = 3 * time.Second
+	const second = 2 * time.Second
 	h := coldOn(t, 0, second, first.url, more.url)
 	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin", 1)
 	first.replies <- 4
@@ -449,10 +449,16 @@ func TestMoonfinRefreshWaitsForTheRestOfThePreviousMenu(t *testing.T) {
 			p := h.progress(t)
 			return p.Known == 4 && p.Pending > 0
 		})
+		// The first source returned a real menu. On refresh the second
+		// can take longer than the initial wait for two choices.
+		wait := second / 3
+		if n > 0 {
+			wait = second + second/4
+		}
 		select {
 		case got := <-answer:
 			t.Fatalf("the refresh stopped at %d versions while the other source was pending", len(got.sources))
-		case <-time.After(second / 3):
+		case <-time.After(wait):
 		}
 		more.replies <- n
 		if got := <-answer; got.err != nil || len(got.sources) != 4+n {
@@ -528,4 +534,60 @@ func TestMoonfinStopKeepsTheWholeVersionMenu(t *testing.T) {
 	if n := addon.asked.Load(); n != 1 {
 		t.Fatalf("addon asked %d times", n)
 	}
+}
+
+func TestOnlyACompleteMoonfinMenuChangesTheExpectedCount(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	history := menuHistory{}.add(VersionMenu{At: now, App: "Moonfin", Versions: 12})
+	for i := range 6 {
+		history = history.add(VersionMenu{At: now.Add(time.Duration(i+1) * time.Minute), App: "Moonfin", Versions: 4, Pending: true})
+	}
+	history = history.add(VersionMenu{At: now.Add(time.Hour), App: "Jellyfin for Android TV", Versions: 6})
+	if len(history.recent) != 5 || history.moonfinChoices(now.Add(time.Hour)) != 12 || history.moonfinChoices(now.Add(menuLife)) != 0 {
+		t.Errorf("the incomplete responses displaced or extended the previous count: %+v", history)
+	}
+	history = history.add(VersionMenu{At: now.Add(2 * time.Hour), App: "Moonfin", Versions: 4})
+	if history.moonfinChoices(now.Add(2*time.Hour)) != 4 {
+		t.Error("removed choices still count")
+	}
+}
+
+// A missing source can take longer than the refresh budget. A second
+// visit joins that same lookup without starting another wait.
+func TestMoonfinPartialRefreshSharesOneDeadline(t *testing.T) {
+	t.Parallel()
+	first, missing := newScriptedAddon(t, "First"), newScriptedAddon(t, "Missing")
+	const second = 500 * time.Millisecond
+	h := coldOn(t, 30, second, first.url, missing.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin", 1)
+	first.replies <- 4
+	missing.replies <- 8
+	// The initial menu must be complete regardless of the relative
+	// speed of the two test servers. Only the refresh is timed here.
+	eventually(t, "both initial lists", func() bool { return h.progress(t).Known == 12 })
+	if got := <-h.askDetails(t.Context(), auth); got.err != nil || len(got.sources) != 12 {
+		t.Fatalf("initial menu: %d versions, %v", len(got.sources), got.err)
+	}
+	if _, err := h.library.ForgetVersionLists(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	first.replies <- 4
+	for attempt := range 2 {
+		select {
+		case got := <-h.askDetails(t.Context(), auth):
+			if got.err != nil || len(got.sources) != 4 || attempt == 0 && got.took < 2*second {
+				t.Fatalf("refresh %d: %d versions after %s, %v", attempt, len(got.sources), got.took, got.err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a pending source held the page beyond the refresh window")
+		}
+		h.handler.firstVersions.mu.Lock()
+		h.handler.firstVersions.second = time.Minute
+		h.handler.firstVersions.mu.Unlock()
+	}
+	if first.asked.Load() != 2 || missing.asked.Load() != 2 || h.waiting() != 0 {
+		t.Fatal("the second visit asked for more streams or left a wait behind")
+	}
+	missing.replies <- 0
 }

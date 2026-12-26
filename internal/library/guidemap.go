@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
@@ -90,6 +91,40 @@ func (s *Service) catalogMaps(ctx context.Context, key addons.LibraryKey) (map[a
 	var m guideMap
 	_, err = pgx.ForEachRow(rows, []any{&id, &m.guide, &m.xmltv, &m.manual}, func() error { maps[id] = m; return nil })
 	return maps, err
+}
+
+// useAvailableGuide switches exhausted automatic mappings to the first
+// guide in the same catalog airing that exact XMLTV channel. A gap
+// before a future programme is not the end of a schedule. Check once
+// per guide channel, even if several streams share it. A later automap
+// restores the preferred guide when it has programmes again. Replacing
+// a guide used for Replay would also replace the viewer's archive.
+func useAvailableGuide(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, c addons.LiveCatalog, now time.Time) (bool, error) {
+	if len(c.Guides) < 2 {
+		return false, nil
+	}
+	tag, err := db.Exec(ctx, `WITH mapped AS (
+			SELECT DISTINCT m.guide_id, m.xmltv_id, g.generation FROM live_guide_maps m
+			JOIN live_guides g ON g.id = m.guide_id
+			WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND NOT m.manual
+		), expired AS MATERIALIZED (
+			SELECT * FROM mapped m WHERE NOT EXISTS (SELECT FROM live_guide_programmes p
+				WHERE p.guide_id = m.guide_id AND p.generation = m.generation AND p.xmltv_id = m.xmltv_id AND p.ends_at > $4)
+		)
+		UPDATE live_guide_maps m SET guide_id = replacement.id FROM expired e
+		CROSS JOIN LATERAL (
+			SELECT g.id FROM live_guides g
+			WHERE g.addon_id = $1 AND g.catalog_type = $2 AND g.catalog_id = $3 AND g.id <> e.guide_id
+			AND EXISTS (SELECT FROM live_guide_programmes p WHERE p.guide_id = g.id AND p.generation = g.generation
+				AND p.xmltv_id = e.xmltv_id AND p.starts_at <= $4 AND p.ends_at > $4)
+			ORDER BY g.position LIMIT 1
+		) replacement
+		WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND NOT m.manual
+			AND m.guide_id = e.guide_id AND m.xmltv_id = e.xmltv_id
+			AND NOT `+iptv.MappedArchiveSQL, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, now)
+	return tag.RowsAffected() > 0, err
 }
 
 // automap maps a catalog's channels to the channels of its guides (see
@@ -182,16 +217,17 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 	}
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM live_guide_maps WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3
-			AND channel_id = ANY($4)`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, clear); err != nil {
+			AND channel_id = ANY($4) AND (NOT manual OR $5)`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, clear, mode == AutomapRemap); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO live_guide_maps (addon_id, catalog_type, catalog_id, channel_id, guide_id, xmltv_id)
 			SELECT $1, $2, $3, c, g, x FROM unnest($4::uuid[], $5::uuid[], $6::text[]) AS t(c, g, x)
 			ON CONFLICT (addon_id, catalog_type, catalog_id, channel_id) DO UPDATE SET guide_id = excluded.guide_id,
 				xmltv_id = excluded.xmltv_id, manual = false
-			WHERE live_guide_maps.manual OR live_guide_maps.guide_id IS DISTINCT FROM excluded.guide_id
-				OR live_guide_maps.xmltv_id IS DISTINCT FROM excluded.xmltv_id`,
-			c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, setChannels, setGuides, setIDs); err != nil {
+			WHERE (NOT live_guide_maps.manual OR $7) AND (live_guide_maps.manual
+				OR live_guide_maps.guide_id IS DISTINCT FROM excluded.guide_id
+				OR live_guide_maps.xmltv_id IS DISTINCT FROM excluded.xmltv_id)`,
+			c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, setChannels, setGuides, setIDs, mode == AutomapRemap); err != nil {
 			return err
 		}
 		if only == nil && !c.Addon.IPTV() && complete {
@@ -200,6 +236,11 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 			// does not tell which those are.
 			if _, err := tx.Exec(ctx, `DELETE FROM live_guide_maps WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3
 				AND NOT manual AND NOT (channel_id = ANY($4))`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, ids); err != nil {
+				return err
+			}
+		}
+		if mode == automapAutomatic && only == nil {
+			if _, err := useAvailableGuide(ctx, tx, c, s.now()); err != nil {
 				return err
 			}
 		}

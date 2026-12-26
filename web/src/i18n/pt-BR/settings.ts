@@ -525,7 +525,7 @@ const settings: typeof en = {
     firstVersionGroup: 'Páginas de títulos nos aplicativos',
     firstVersionWait: 'Aguardar a primeira versão',
     firstVersionWaitHelp:
-      'Os aplicativos, exceto o player web, podem aguardar a primeira versão de um filme ou episódio. A opção vem desativada por padrão. Mesmo assim, o Moonfin e o Jellyfin para Android TV podem aguardar até um segundo para exibir duas versões.',
+      'Os aplicativos, exceto o player web, podem aguardar a primeira versão de um filme ou episódio. A opção vem desativada por padrão. Mesmo assim, o Moonfin e o Jellyfin para Android TV podem aguardar até um segundo para exibir duas versões. Se faltarem versões ao atualizar e uma fonte ainda estiver respondendo, o Moonfin pode aguardar até dois segundos no total.',
     firstVersionWaitSeconds: 'Espera máxima (segundos)',
     firstVersionWaitSecondsHelp: (r: RangeText) =>
       `Depois disso, a página abre sem versão, como quando desativado. De ${r.min} a ${r.max} segundos.`,
@@ -1336,7 +1336,7 @@ const settings: typeof en = {
       'Sem uma placa de vídeo que codifique HEVC, as gravações são convertidas no processador com x265, na prioridade mais baixa. É lento e mantém o processador ocupado durante os horários acima. Sem placa de vídeo e com esta opção desativada, nada é convertido. Desativado por padrão.',
     liveTvRefreshHours: 'Atualizar listas e guias da TV ao Vivo a cada (horas)',
     liveTvRefreshHoursHelp: (r: RangeText) =>
-      `Com que frequência as listas de canais IPTV e os guias de programação XMLTV são baixados novamente. Um download que falhou é tentado novamente antes: após 5 minutos, 15 minutos e depois a cada hora. De ${r.min} a ${r.max}; ${r.default} por padrão.`,
+      `As listas IPTV e os guias XMLTV são atualizados a cada ${r.min} a ${r.max} horas (${r.default} por padrão). Os guias curtos são atualizados mais cedo. Se o download falhar, o Polyfin tenta novamente após 5 minutos, 15 minutos e depois a cada hora, a menos que o provedor peça uma espera maior.`,
     liveTvBufferMinutes: 'Buffer de pausa e retrocesso por canal (minutos)',
     liveTvBufferMinutesHelp: (r: RangeText) =>
       `Os usuários podem pausar um canal e voltar até o momento em que começaram a assisti-lo, no máximo este número de minutos, no jellyfin-web e nos apps cujo player permite. O buffer fica no disco enquanto alguém assiste ao canal e é apagado alguns minutos depois que o último espectador sai. 0 o desativa. De ${r.min} a ${r.max}; ${r.default} por padrão.`,

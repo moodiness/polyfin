@@ -58,7 +58,7 @@ const iptv: typeof en = {
       file_refused:
         'La última descarga falló: solo los administradores pueden usar un archivo del servidor.',
       empty:
-        'La última descarga falló: la guía respondió sin ningún programa. Se conserva la última guía descargada.',
+        'La nueva guía no contiene programas utilizables. Polyfin ha conservado la guía anterior y volverá a intentarlo.',
     } as Record<string, string>,
     sectionsLabel: 'Secciones',
     sections: {
