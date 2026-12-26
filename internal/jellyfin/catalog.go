@@ -3,6 +3,7 @@ package jellyfin
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -59,6 +60,7 @@ type CatalogTitle struct {
 	Episode      int               `json:"episode,omitempty"`
 	State        string            `json:"state"`
 	CheckedAt    *time.Time        `json:"checkedAt,omitempty"`
+	Incomplete   bool              `json:"incomplete,omitempty"`
 	Numbering    bool              `json:"numbering,omitempty"`
 	Versions     []CatalogVersions `json:"versions,omitempty"`
 	Alternatives []CatalogTitle    `json:"alternatives,omitempty"`
@@ -159,12 +161,16 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 		page.Items = groupCatalog(groups, slices.Clone(titles))
 		return q.Progress(page)
 	}
-	// One job per title, in exactly one place at a time. Even if the
-	// reader disconnects, every worker can return its job to either
-	// channel without waiting for another worker or the reader.
+	// Every job can send one provisional match and one final result.
+	// The reader drains both even after a disconnect.
 	pending := make([]accounts.ID, 0, len(items)+1)
 	queued := make([]*catalogJob, 0, len(items))
-	results := make(chan *catalogJob, len(items))
+	type result struct {
+		index   int
+		title   CatalogTitle
+		preview bool
+	}
+	results := make(chan result, 2*len(items))
 	for i, item := range items {
 		job := &catalogJob{index: i, title: catalogIdentity(item), pending: items[i : i+1], complete: true}
 		if q.Progress != nil {
@@ -187,7 +193,7 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 		}
 		// These answers need no source or turn, even on a busy page.
 		job.title.CheckedAt = new(h.now().UTC())
-		results <- job
+		results <- result{index: job.index, title: job.title}
 	}
 	metrics.CatalogAvailability(view, "titles", time.Since(started))
 	if err := progress(); err != nil {
@@ -230,7 +236,11 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 			}
 			defer release()
 		}
-		return h.checkCatalogItem(work, user, job, match, played)
+		return h.checkCatalogItem(work, user, job, match, played, func(title CatalogTitle) {
+			if q.Progress != nil {
+				results <- result{index: job.index, title: title, preview: true}
+			}
+		})
 	}
 	for range min(CatalogCheckLimit, len(jobs)) {
 		go func() {
@@ -239,21 +249,24 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 					// Try another episode after the titles still in line.
 					jobs <- job
 				} else {
-					results <- job
+					results <- result{index: job.index, title: job.title}
 				}
 			}
 		}()
 	}
 	var sendErr error
 	available := false
-	for remaining := len(items); remaining > 0; remaining-- {
+	for remaining := len(items); remaining > 0; {
 		r := <-results
+		if !r.preview {
+			remaining--
+		}
 		titles[r.index] = r.title
 		if !available && r.title.State == accounts.RequestAvailable {
 			available = true
 			metrics.CatalogAvailability(view, "first_available", time.Since(started))
 		}
-		if sendErr == nil && remaining > 1 && ctx.Err() == nil {
+		if sendErr == nil && remaining > 0 && ctx.Err() == nil {
 			if sendErr = progress(); sendErr != nil {
 				cancel()
 			}
@@ -372,11 +385,15 @@ func (job *catalogJob) sample(episodes []library.EpisodeOutline) []int {
 // checkCatalogItem checks one movie or episode. It returns true if the
 // series needs another turn. Never report a partially checked series as
 // missing or sample a later episode once an earlier one matches.
-func (h *Handler) checkCatalogItem(ctx context.Context, user accounts.User, job *catalogJob, match versionMatch, played map[accounts.ID]bool) bool {
+func (h *Handler) checkCatalogItem(ctx context.Context, user accounts.User, job *catalogJob, match versionMatch, played map[accounts.ID]bool, report func(CatalogTitle)) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	defer func() { job.title.CheckedAt = new(h.now().UTC()) }()
+	defer func() {
+		if job.title.CheckedAt == nil {
+			job.title.CheckedAt = new(h.now().UTC())
+		}
+	}()
 	if item := job.pending[0]; item.Kind == library.KindSeries {
 		var err error
 		job.pending, ctx, err = h.Library.CatalogSample(ctx, user, item.ID, job.sample)
@@ -392,15 +409,46 @@ func (h *Handler) checkCatalogItem(ctx context.Context, user accounts.User, job 
 	}
 	e := job.pending[0]
 	job.pending = job.pending[1:]
-	found, err := h.findVersions(ctx, user, e.ID, e.SeriesID, &match, &catalogCheck{title: &job.title, played: played})
-	if err == nil && found == watchlist.Available {
-		job.title.State = accounts.RequestAvailable
-		if e.Kind == library.KindEpisode {
-			job.title.Season, job.title.Episode = catalogNumbers(e)
+	evaluate := func(versions []library.Version, complete bool) (CatalogTitle, watchlist.Found) {
+		title := job.title
+		title.CheckedAt = nil
+		found := h.matchVersions(ctx, user, versions, complete, &match, &catalogCheck{title: &title, played: played})
+		if found == watchlist.Available {
+			title.State = accounts.RequestAvailable
+			title.Incomplete = !complete
+			if e.Kind == library.KindEpisode {
+				title.Season, title.Episode = catalogNumbers(e)
+			}
 		}
+		return title, found
+	}
+	// Keep an independent snapshot. If the page deadline ends the wait
+	// for a different source, the match already checked is still useful.
+	var first CatalogTitle
+	versions, complete, err := h.Library.CatalogVersions(ctx, user, e.ID, e.SeriesID, func(versions []library.Version) bool {
+		title, found := evaluate(versions, false)
+		if found != watchlist.Available {
+			return false
+		}
+		title.CheckedAt = new(h.now().UTC())
+		first = title
+		report(title)
+		return true
+	})
+	if errors.Is(err, context.DeadlineExceeded) && first.State == accounts.RequestAvailable {
+		job.title = first
 		return false
 	}
-	if err != nil || found != watchlist.Missing {
+	if err == nil {
+		var found watchlist.Found
+		job.title, found = evaluate(versions, complete)
+		if found == watchlist.Available {
+			return false
+		}
+		if found != watchlist.Missing {
+			job.complete = false
+		}
+	} else {
 		job.complete = false
 	}
 	if len(job.pending) > 0 {

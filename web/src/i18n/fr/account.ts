@@ -21,6 +21,7 @@ const account: typeof en = {
       unknown: 'À vérifier',
       missing: 'Aucune version compatible',
       upcoming: 'À venir',
+      incomplete: 'Certaines sources n’ont pas encore confirmé leurs versions.',
       numbering: 'Année ou numérotation incohérente. Vérifiez le titre avant la lecture.',
       versions: 'Versions',
       local: 'Fichier local',

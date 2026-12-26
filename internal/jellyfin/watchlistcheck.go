@@ -67,23 +67,24 @@ func (h *Handler) FindWatchlistVersions(ctx context.Context, user accounts.User,
 	default:
 		return watchlist.Unseen, nil
 	}
-	return h.findVersions(ctx, user, asked, series, nil, nil)
+	return h.findVersions(ctx, user, asked, series, nil)
 }
 
 // A request applies its extra conditions to each version that survives
 // the same visibility, filter and quality checks as the watchlist.
-func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked, series accounts.ID, match *versionMatch, catalog *catalogCheck) (watchlist.Found, error) {
-	list := h.Library.WatchlistVersions
-	if catalog != nil {
-		list = h.Library.CatalogVersions
-	}
-	versions, complete, err := list(ctx, user, asked, series)
+func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked, series accounts.ID, match *versionMatch) (watchlist.Found, error) {
+	versions, complete, err := h.Library.WatchlistVersions(ctx, user, asked, series)
 	if errors.Is(err, library.ErrNotFound) {
 		return watchlist.Unseen, nil
 	}
 	if err != nil {
 		return watchlist.Unknown, err
 	}
+	return h.matchVersions(ctx, user, versions, complete, match, nil), nil
+}
+
+// Apply the same rules to a provisional catalog match and the final list.
+func (h *Handler) matchVersions(ctx context.Context, user accounts.User, versions []library.Version, complete bool, match *versionMatch, catalog *catalogCheck) watchlist.Found {
 	rules := h.userRules(user)
 	if catalog != nil && len(versions) > 1 {
 		ctx = h.analysesOf(ctx, versions)
@@ -112,12 +113,12 @@ func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked, s
 			continue
 		}
 		if match == nil {
-			return watchlist.Available, nil
+			return watchlist.Available
 		}
 		switch match.version(v, facts, known) {
 		case watchlist.Available:
 			if catalog == nil {
-				return watchlist.Available, nil
+				return watchlist.Available
 			}
 			catalog.add(v, facts, analyzed)
 		case watchlist.Unknown:
@@ -125,10 +126,10 @@ func (h *Handler) findVersions(ctx context.Context, user accounts.User, asked, s
 		}
 	}
 	if catalog != nil && len(catalog.title.Versions) != 0 {
-		return watchlist.Available, nil
+		return watchlist.Available
 	}
 	if !complete {
-		return watchlist.Unknown, nil
+		return watchlist.Unknown
 	}
-	return watchlist.Missing, nil
+	return watchlist.Missing
 }

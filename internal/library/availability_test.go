@@ -40,7 +40,7 @@ func TestFailedFolderReadDoesNotConfirmAMissingMovie(t *testing.T) {
 	}
 	check := func(wantComplete bool) {
 		t.Helper()
-		versions, complete, err := e.service.CatalogVersions(ctx, e.member, page.Items[0].ID, accounts.ID{})
+		versions, complete, err := e.service.CatalogVersions(ctx, e.member, page.Items[0].ID, accounts.ID{}, nil)
 		if err != nil || len(versions) != 0 || complete != wantComplete {
 			t.Fatalf("versions %d, complete %v, want %v, error %v", len(versions), complete, wantComplete, err)
 		}

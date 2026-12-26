@@ -271,11 +271,17 @@ Open **My account › Catalog availability**. Search by title or choose a librar
 
 The titles appear as soon as the library or search returns them. **Loading…** beside a title means its availability is still being checked. If Polyfin already knows a movie or episode is upcoming, it can show that straight away. It can also flag conflicting episode numbers without waiting for a source.
 
+A title can show **Available** as soon as one source lists a version your profile can use. Open **Versions** to see the current counts. The page tells you if some sources have yet to confirm their versions. The counts update when the check ends.
+
 You can open a title or a season during the checks. Going back to the list reuses the page already loading. The list and the season share up to three checks at a time. If an addon asks Polyfin to wait, a fresh stream list it already returned can still count.
 
 When only catalog checks are asking a server for streams, all three checks can run together. They share the [same request limits](addons.md#how-polyfin-paces-addons) with other accounts. If you leave the page, a request already under way can still supply the answer when you return.
 
 Polyfin allows up to 12 seconds for availability checks on each page. If a source cannot be asked before then, Polyfin checks the remaining sources without waiting for that turn. A title stays **Unverified** if a skipped check leaves its availability uncertain. Try **Refresh** after the source resumes.
+
+If a stream request fails temporarily, refreshing the catalog skips that lookup for 15 seconds. Other sources and titles can still answer. An addon’s own request to wait takes precedence. You can still start playback or use **Try again** on the title page.
+
+The catalog counts only versions a source still lists. Older versions can remain on the [title page](versions.md#title-pages) while an addon checks again. They cannot confirm availability on their own.
 
 **Show only available titles on this page** keeps matches for your profile. The filter applies to the current page of up to eight titles or twelve episodes. You can still go to the next page when the filter leaves this one empty. Copies with matching provider IDs appear together on the page. Each keeps its own link, versions and episode order.
 

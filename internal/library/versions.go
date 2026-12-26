@@ -421,6 +421,8 @@ type listing int
 const (
 	// knownOnly asks them nothing, and lists a stale list as it is.
 	knownOnly listing = iota
+	// menuOnly also lists stale replies, but counts them as outstanding.
+	menuOnly
 	// freshOnly also asks nothing, but leaves stale replies out.
 	freshOnly
 	// askLater asks them in the background, for later requests (see
@@ -436,7 +438,9 @@ const (
 	waitAll
 )
 
-func (mode listing) cachedOnly() bool { return mode == knownOnly || mode == freshOnly }
+func (mode listing) cachedOnly() bool {
+	return mode == knownOnly || mode == menuOnly || mode == freshOnly
+}
 
 // versionsOf lists an item's versions, and reports whether every addon's
 // streams are in: known, and not asked again. A movie waiting for its
@@ -526,14 +530,14 @@ func (s *Service) resolvedVersions(ctx context.Context, user accounts.User, t ta
 
 // listVersions lists the versions serving list for t, as far as mode goes,
 // and returns the addons whose streams are not known, or are asked again:
-// knownOnly counts missing lists. freshOnly counts stale ones too.
+// knownOnly counts missing lists. menuOnly and freshOnly count stale ones too.
 // askLater omits recent failures from those two groups (see failedFor).
 // staleNow counts stale lists and addons a play went on without (see
 // VersionsToPlay). waitAll leaves none pending. Torrents' files are listed
 // only for a user who may play them (see accounts.Settings.TorrentsAllowed).
 func (s *Service) listVersions(ctx context.Context, t target, serving []streamSource, mode listing, torrents bool) ([]Version, []streamSource) {
 	lists, unknown := s.gatherStreams(ctx, t, serving, mode, torrents)
-	return s.buildVersions(t, serving, lists, torrents, s.versionChoices(ctx), nil), unknown
+	return s.buildVersions(t, serving, lists, torrents, s.versionChoices(ctx), false, nil), unknown
 }
 
 // gatherStreams gathers the lists of streams serving give for t, as far as
@@ -688,10 +692,11 @@ const (
 // after it are its mirrors (see withMirror). The files administrators
 // blocked, for t or the server (see BlockVersion), are listed nowhere.
 //
+// A preview never changes the links, mirrors or owners kept for playback.
 // note, when set, is told of every stream in the order they come, those
 // t embeds first under the source -1: the version it makes, empty for a
 // stream with nothing to play, and what became of it (see StepVersion).
-func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stremio.Stream, torrents bool, choices choiceSet,
+func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stremio.Stream, torrents bool, choices choiceSet, preview bool,
 	note func(source int, stream stremio.Stream, version Version, step string)) []Version {
 	// A file one of the user's own addons lists is the user's: each of its
 	// links, the server's addons' too, is a version under the user's
@@ -722,24 +727,26 @@ func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stre
 	// remembered until now, from any user's listing: their links from
 	// addons this listing does not ask stay mirrors (see carryMirrors).
 	kept, listed, before := map[accounts.ID]Version{}, map[accounts.ID]int{}, map[accounts.ID]Version{}
-	add := func(version Version) string {
-		// A version naming another title is hidden as the version rules
-		// hide others; it is told once, when first listed.
-		if version.Labels.Elsewhere != "" && !remembered[version.ID] {
-			if _, known := s.versions.Get(version.ID); !known {
-				s.logger.Debug("A version names another title", "addon", version.AddonLog, "names", version.Labels.Elsewhere)
+	remember := func(version Version) {
+		if remembered[version.ID] {
+			if first, ok := withMirror(kept[version.ID], version); ok {
+				kept[version.ID] = first
+				s.versions.Put(version.ID, first)
 			}
+			return
 		}
-		if !remembered[version.ID] {
-			remembered[version.ID] = true
-			if known, ok := s.versions.Get(version.ID); ok && known.Item == version.Item {
-				before[version.ID] = known
-			}
-			kept[version.ID] = version
-			s.versions.Put(version.ID, version)
-		} else if first, ok := withMirror(kept[version.ID], version); ok {
-			kept[version.ID] = first
-			s.versions.Put(version.ID, first)
+		remembered[version.ID] = true
+		if known, ok := s.versions.Get(version.ID); ok && known.Item == version.Item {
+			before[version.ID] = known
+		} else if version.Labels.Elsewhere != "" && !ok {
+			s.logger.Debug("A version names another title", "addon", version.AddonLog, "names", version.Labels.Elsewhere)
+		}
+		kept[version.ID] = version
+		s.versions.Put(version.ID, version)
+	}
+	add := func(version Version) string {
+		if !preview {
+			remember(version)
 		}
 		if version.Torrent != nil && !torrents {
 			return StepTorrents
@@ -1198,7 +1205,7 @@ func (s *Service) askStreamsOf(ctx context.Context, entry installed, key streamK
 		userWaited := s.streamLogs.ended(flight)
 		if err != nil {
 			s.streamsFailed(ctx, entry, key, userWaited, err)
-			s.failedNow(key, asked)
+			s.failedNow(key, asked, err)
 			return nil, err
 		}
 		s.failedLately.Delete(key)
@@ -1216,11 +1223,18 @@ func (s *Service) askStreamsOf(ctx context.Context, entry installed, key streamK
 // failedNow remembers, for failedFor, that an addon failed to list a
 // title's streams to request asked (see ask), unless a refresh forgot the
 // request meanwhile: the addon is asked anew then.
-func (s *Service) failedNow(key streamKey, asked uint64) {
+func (s *Service) failedNow(key streamKey, asked uint64, err error) {
 	s.followUps.mu.Lock()
 	defer s.followUps.mu.Unlock()
 	if s.followUps.asking[followKey{listStreams, key}] == asked {
-		s.failedLately.Put(key, struct{}{})
+		// Do not spend another stream slot on the same failed lookup
+		// during one rate window. Explicit waits have their own deadline.
+		var retry time.Time
+		status := stremio.StatusOf(err)
+		if _, refused := refusal(err); !refused && (status >= 500 || status == 0 && errors.Is(err, stremio.ErrUnreachable)) {
+			retry = s.now().Add(paceRates[paceStreams].window)
+		}
+		s.failedLately.Put(key, retry)
 	}
 }
 

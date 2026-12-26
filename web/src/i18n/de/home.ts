@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.155.0':
+          'Der Katalog zeigt die erste passende Version an, während andere Quellen noch antworten. Fällt eine Quelle kurzzeitig aus, fragt Polyfin sie beim Aktualisieren nicht sofort wieder nach demselben Titel.',
         '0.154.0':
           'Polyfin merkt sich die abgespielte Version auch bei einem erneuten Abruf der Details. Kurze TV-Programmübersichten werden früher aktualisiert. Moonfin kann beim erneuten Öffnen eines Titels auf fehlende Versionen warten.',
         '0.153.0':

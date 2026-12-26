@@ -451,7 +451,7 @@ func (s *Service) ExplainVersions(ctx context.Context, user accounts.User, id ac
 		}
 		explained.Sources[source].Streams = append(explained.Sources[source].Streams, listed)
 	}
-	explained.Versions = s.buildVersions(t, serving, lists, torrents, choices, note)
+	explained.Versions = s.buildVersions(t, serving, lists, torrents, choices, false, note)
 	if embedded != nil {
 		explained.Sources = slices.Insert(explained.Sources, 0, *embedded)
 	}

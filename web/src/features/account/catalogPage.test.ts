@@ -67,3 +67,27 @@ test('interrupted catalog responses cannot become a completed page', async () =>
     /Incomplete catalog/,
   )
 })
+
+test('a provisional match passes the availability filter and only the final counts are cached', async () => {
+  const title: CatalogTitle = {
+    id: 'm',
+    name: 'Moon',
+    kind: 'movie',
+    season: 0,
+    state: 'available',
+  }
+  const version = { height: 720, hdr: false, local: false, evidence: 'listed' as const, count: 1 }
+  const early = { ...title, incomplete: true, versions: [version] }
+  const final = { ...title, versions: [{ ...version, count: 2 }] }
+  const data = [early, final].map(
+    (item, index) =>
+      JSON.stringify({ items: [item], season: 0, more: false, done: index === 1 }) + '\n',
+  )
+  const seen: CatalogTitle[][] = []
+  const page = await readCatalog(
+    new Response(data.join(''), { headers: { 'Content-Type': 'application/x-ndjson' } }),
+    (p) => seen.push(...catalogGroups(p.items, true)),
+  )
+  assert.deepEqual(seen, [[early]])
+  assert.deepEqual(page.items, [final])
+})

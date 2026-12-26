@@ -65,7 +65,7 @@ API details: [Metrics settings](jellyfin-api.md#metrics-settings-in-the-admin-ap
 Each stage measures elapsed time on the server from the same starting point. Read the stages separately.
 
 - `titles` measures when the list is ready, before Polyfin checks versions.
-- `first_available` measures when the first matching title or copy is ready. A page with no match contributes no sample here.
+- `first_available` measures when the first matching title or copy is ready. A progress update can report this match before all sources answer. A page with no match contributes no sample here. The check never starts playback.
 - `complete` measures when Polyfin finishes the page, including any titles left unverified. A canceled check contributes no completion sample.
 
 For example, if titles appear quickly but the first match takes several seconds, compare `polyfin_addon_request_duration_seconds` by addon and resource over the same period. Look at `catalog` for searches, `meta` for series descriptions and `stream` for version lists. Those requests can overlap and include other activity on the server. A cached answer may need no request at all.

@@ -107,6 +107,19 @@ func (s *Service) KnownVersions(ctx context.Context, user accounts.User, id acco
 	return versions, err
 }
 
+// MenuVersions reads the choices for an open movie or episode without
+// asking addons. It reports whether every list in this snapshot was fresh.
+// A reply can already be visible while its worker is still notifying pages.
+func (s *Service) MenuVersions(ctx context.Context, user accounts.User, item accounts.ID) ([]Version, bool, error) {
+	page, ok := s.tracked().pages.Get(askedKey{user.ID, item})
+	if !ok {
+		// Among many open pages this one may already have been dropped.
+		return s.versionsOf(ctx, user, item, menuOnly)
+	}
+	versions, missing := s.listVersions(ctx, page.t, page.serving, menuOnly, s.settings().TorrentsAllowed(user))
+	return versions, len(missing) == 0, nil
+}
+
 // Pending is how many addons are still asked, in the background, for the
 // streams of a user's title: for the first time, or since their list
 // expired (see VersionsNow), or again, their follow-ups scheduled or

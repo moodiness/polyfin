@@ -3213,6 +3213,7 @@ export type CatalogTitle = {
   episode?: number
   state: 'available' | 'unknown' | 'missing' | 'upcoming' | 'checking'
   checkedAt?: string
+  incomplete?: boolean
   numbering?: boolean
   versions?: {
     count: number

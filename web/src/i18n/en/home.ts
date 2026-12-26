@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.155.0':
+          'Catalog availability shows the first matching version while other sources respond. A temporary outage no longer causes repeated checks of the same file when you refresh.',
         '0.154.0':
           'Polyfin remembers the version you played even if your app checks the title again. Short TV guides refresh sooner, and Moonfin can wait for missing versions when you reopen a title.',
         '0.153.0':

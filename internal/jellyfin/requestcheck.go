@@ -91,7 +91,7 @@ func (h *Handler) findRequest(ctx context.Context, user accounts.User, m account
 			if work.Err() != nil || target == (accounts.ID{}) {
 				found = watchlist.Unknown
 			} else {
-				found, err = h.findVersions(work, user, target, seriesID, &match, nil)
+				found, err = h.findVersions(work, user, target, seriesID, &match)
 				if err != nil {
 					found = watchlist.Unknown
 				}

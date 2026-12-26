@@ -470,6 +470,35 @@ func TestMoonfinRefreshWaitsForTheRestOfThePreviousMenu(t *testing.T) {
 	}
 }
 
+func TestMoonfinMenuCountsTheLastReplyBeforeItsLookupReturns(t *testing.T) {
+	t.Parallel()
+	addon := newHeldAddon(t, "Last", false)
+	h := coldOn(t, 0, time.Second, addon.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin", 1)
+	movie, _ := accounts.ParseID(h.movie)
+
+	// The list is already visible when its change wakes the page. Hold
+	// the lookup there, before the background worker unregisters itself.
+	release := make(chan struct{})
+	defer close(release)
+	h.library.OnVersionsChanged(func(item accounts.ID) {
+		h.handler.versionsChanged(item)
+		if item == movie {
+			<-release
+		}
+	})
+	answer := h.askDetails(t.Context(), auth)
+	eventually(t, "the page to wait", func() bool { return h.waiting() == 1 })
+	addon.answer()
+	if got := <-answer; got.err != nil || len(got.sources) != 2 || !h.library.Asking(h.user, movie) {
+		t.Fatalf("menu during the last lookup: %d versions, %v", len(got.sources), got.err)
+	}
+	explained, err := h.handler.ExplainVersions(t.Context(), h.user, movie)
+	if err != nil || len(explained.Menus) != 1 || explained.Menus[0].Pending || explained.Menus[0].Versions != 2 {
+		t.Fatalf("all sources replied: %+v, %v", explained.Menus, err)
+	}
+}
+
 func TestMoonfinStopKeepsTheWholeVersionMenu(t *testing.T) {
 	t.Parallel()
 	addon := newScriptedAddon(t, "Batch")

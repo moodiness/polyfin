@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.155.0':
+          'El catálogo muestra la primera versión compatible mientras responden las demás fuentes. Si una fuente falla temporalmente, actualizar la página evita repetir la misma consulta de inmediato.',
         '0.154.0':
           'Polyfin recuerda la versión reproducida aunque la aplicación vuelva a consultar la ficha. Las guías de TV cortas se actualizan antes y Moonfin puede esperar las versiones que faltan al volver a abrir un título.',
         '0.153.0':

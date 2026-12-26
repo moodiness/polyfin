@@ -30,18 +30,20 @@ import (
 // and its addons are not asked. For an episode, series identifies the
 // series the viewer is checking. For a movie it is zero.
 func (s *Service) WatchlistVersions(ctx context.Context, user accounts.User, id, series accounts.ID) (versions []Version, complete bool, err error) {
-	return s.watchlistVersions(Background(ctx), user, id, series)
+	return s.watchlistVersions(Background(ctx), user, id, series, nil)
 }
 
-// CatalogVersions uses the same visibility, freshness and refusal rules as
+// CatalogVersions uses the same visibility and refusal rules as
 // WatchlistVersions. Only the stream requests of a page the viewer opened
-// can use a third turn on an otherwise idle host.
-func (s *Service) CatalogVersions(ctx context.Context, user accounts.User, id, series accounts.ID) ([]Version, bool, error) {
+// can use a third turn on an otherwise idle host. A preview may report a
+// match while other sources are still answering. Returning true stops
+// further previews. The final result always uses the normal source order.
+func (s *Service) CatalogVersions(ctx context.Context, user accounts.User, id, series accounts.ID, preview func([]Version) bool) ([]Version, bool, error) {
 	ctx = context.WithValue(stremio.InBackground(ctx), paceKey{}, paceMark{background: true, catalog: true})
-	return s.watchlistVersions(ctx, user, id, series)
+	return s.watchlistVersions(ctx, user, id, series, preview)
 }
 
-func (s *Service) watchlistVersions(ctx context.Context, user accounts.User, id, series accounts.ID) (versions []Version, complete bool, err error) {
+func (s *Service) watchlistVersions(ctx context.Context, user accounts.User, id, series accounts.ID, preview func([]Version) bool) (versions []Version, complete bool, err error) {
 	t, v, err := s.target(ctx, user, id)
 	if err != nil {
 		return nil, false, err
@@ -64,6 +66,9 @@ func (s *Service) watchlistVersions(ctx context.Context, user accounts.User, id,
 	if len(t.embedded) > 0 {
 		serving = slices.DeleteFunc(serving, func(source streamSource) bool { return source.addon.ID == t.embeddedBy.addon.ID })
 	}
+	if markOf(ctx).catalog {
+		return s.catalogAnswers(ctx, t, serving, s.settings().TorrentsAllowed(user), preview)
+	}
 	complete = true
 	// answered are the addons whose answers count; nothing those that
 	// answered notices alone, with no list.
@@ -83,21 +88,7 @@ func (s *Service) watchlistVersions(ctx context.Context, user accounts.User, id,
 			continue
 		}
 		wg.Go(func() {
-			streams, err := s.streams(ctx, entry.installed, entry.contentType, entry.id)
-			switch {
-			case err == nil && len(streams) > 0 && !slices.ContainsFunc(streams, listable):
-				// Notices alone, never stored.
-				answered[i] = !limitedNotices(streams)
-				nothing[i] = answered[i]
-			case err == nil:
-				answered[i] = true
-			case errors.Is(err, errOnlyNotices):
-				// Only a refusal for the rate is remembered as noticed.
-				_, refused := s.noticed.Get(entry.key())
-				answered[i] = !refused
-			case ctx.Err() == nil:
-				s.catalogRefused(entry.addon.ManifestURL, err)
-			}
+			answered[i], nothing[i] = s.checkStreamList(ctx, entry)
 		})
 	}
 	wg.Wait()
@@ -113,4 +104,25 @@ func (s *Service) watchlistVersions(ctx context.Context, user accounts.User, id,
 	}
 	versions, unknown := s.listVersions(ctx, t, asked, knownOnly, s.settings().TorrentsAllowed(user))
 	return versions, complete && len(unknown) == 0, ctx.Err()
+}
+
+// checkStreamList distinguishes a source with a list from an explicit
+// negative answer without a list. A failed request confirms neither.
+func (s *Service) checkStreamList(ctx context.Context, entry streamSource) (answered, nothing bool) {
+	streams, err := s.streams(ctx, entry.installed, entry.contentType, entry.id)
+	switch {
+	case err == nil && len(streams) > 0 && !slices.ContainsFunc(streams, listable):
+		// Notices alone, never stored.
+		answered = !limitedNotices(streams)
+		return answered, answered
+	case err == nil:
+		return true, false
+	case errors.Is(err, errOnlyNotices):
+		// A catalog needs a current confirmation before counting a file.
+		_, refused := s.noticed.Get(entry.key())
+		return !refused && !markOf(ctx).catalog, false
+	case ctx.Err() == nil:
+		s.catalogRefused(entry.addon.ManifestURL, err)
+	}
+	return false, false
 }
