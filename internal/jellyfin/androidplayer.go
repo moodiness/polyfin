@@ -81,11 +81,11 @@ func integratedPlayer(r *http.Request, request playbackInfoRequest) (integrated,
 	return false, false
 }
 
-// Keep Android's byte requests for HTTPS files on the same endpoint.
-// Redirecting the range hands seeking to the origin, which may ignore it.
-// A signed media URL often carries only the player's user agent.
+// androidRange keeps Android's HTTPS video ranges on Polyfin by default.
+// The source may ignore the requested offset. Opting in removes only
+// this reason to relay, leaving the normal direct play checks in force.
 func (h *Handler) androidRange(r *http.Request, version library.Version, device accounts.ID) bool {
-	if !strings.HasPrefix(version.URL, "https:") || r.Header.Get("Range") == "" {
+	if !strings.HasPrefix(version.URL, "https:") || r.Header.Get("Range") == "" || h.Accounts.Settings().RedirectAndroidRanges {
 		return false
 	}
 	agent := strings.ToLower(r.Header.Get("User-Agent"))

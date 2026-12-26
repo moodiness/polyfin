@@ -1903,6 +1903,10 @@ type Settings struct {
 	// source sees only the server's address. Each relayed play costs the
 	// server its bandwidth.
 	SendToSource string
+	// RedirectAndroidRanges lets Android TV and Moonfin follow SendToSource
+	// for HTTPS video ranges. By default Polyfin relays these requests so
+	// seeking works even when the source ignores the requested offset.
+	RedirectAndroidRanges bool
 	// VersionOrder are the criteria ordering a title's versions, of
 	// VersionCriteria, each grouping them and the next sorting within
 	// them; ties keep the addons' order, as does none, the default.
@@ -2631,7 +2635,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"import_memory_mib, remux_memory_mib, " +
 	"two_step_administrators, " +
 	"https_mode, https_port, https_redirect, https_certificate, https_private_key, acme_hosts, acme_email, acme_terms, acme_challenge, detailed_log, " +
-	"analysis_timeout, version_attempts, prefer_direct_play, send_to_source, " +
+	"analysis_timeout, version_attempts, prefer_direct_play, send_to_source, redirect_android_ranges, " +
 	"version_order, version_codec_order, version_source_order, hide_versions_larger_gb, hidden_version_codecs, hidden_version_words, name_how_versions_play, version_names, first_version_wait, " +
 	"hidden_releases, version_edition_order, version_mb_per_minute, version_label_rules, " +
 	"sync_addon_subtitles, max_conversions, max_conversion_height, converted_downloads, subtitle_ocr, subtitle_ocr_tracks, subtitle_ocr_download, " +
@@ -2697,7 +2701,7 @@ func (settings *Settings) fields() []any {
 		&settings.TwoStepAdministrators,
 		&settings.HTTPSMode, &settings.HTTPSPort, &settings.HTTPSRedirect, &settings.HTTPSCertificate, &settings.HTTPSPrivateKey,
 		&settings.ACMEHosts, &settings.ACMEEmail, &settings.ACMETerms, &settings.ACMEChallenge, &settings.DetailedLog,
-		&settings.AnalysisTimeout, &settings.VersionAttempts, &settings.PreferDirectPlay, &settings.SendToSource,
+		&settings.AnalysisTimeout, &settings.VersionAttempts, &settings.PreferDirectPlay, &settings.SendToSource, &settings.RedirectAndroidRanges,
 		&settings.VersionOrder, &settings.VersionCodecOrder, &settings.VersionSourceOrder, &settings.HideVersionsLargerGB, &settings.HiddenVersionCodecs,
 		&settings.HiddenVersionWords,
 		&settings.NameHowVersionsPlay, &settings.VersionNames, &settings.FirstVersionWait,

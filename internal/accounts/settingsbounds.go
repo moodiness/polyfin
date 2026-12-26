@@ -109,10 +109,12 @@ func DefaultSettings() Settings {
 		ACMEChallenge:      ACMEChallenges[0],
 		DetailedLog:        false,
 
-		AnalysisTimeout:     DefaultAnalysisTimeout,
-		VersionAttempts:     DefaultVersionAttempts,
-		PreferDirectPlay:    true,
-		SendToSource:        SendToSourceChoices[0],
+		AnalysisTimeout:       DefaultAnalysisTimeout,
+		VersionAttempts:       DefaultVersionAttempts,
+		PreferDirectPlay:      true,
+		SendToSource:          SendToSourceChoices[0],
+		RedirectAndroidRanges: false,
+
 		VersionOrder:        []string{},
 		VersionCodecOrder:   slices.Clone(VersionCodecs),
 		VersionSourceOrder:  []ID{},
@@ -379,10 +381,11 @@ func SettingsBounds() map[string]SettingBounds {
 		"acmeChallenge":      choice(d.ACMEChallenge, anys(ACMEChallenges)),
 		"detailedLog":        is(d.DetailedLog),
 
-		"analysisTimeout":  between(MinAnalysisTimeout, MaxAnalysisTimeout, d.AnalysisTimeout),
-		"versionAttempts":  between(MinVersionAttempts, MaxVersionAttempts, d.VersionAttempts),
-		"preferDirectPlay": is(d.PreferDirectPlay),
-		"sendToSource":     choice(d.SendToSource, anys(SendToSourceChoices)),
+		"analysisTimeout":       between(MinAnalysisTimeout, MaxAnalysisTimeout, d.AnalysisTimeout),
+		"versionAttempts":       between(MinVersionAttempts, MaxVersionAttempts, d.VersionAttempts),
+		"preferDirectPlay":      is(d.PreferDirectPlay),
+		"sendToSource":          choice(d.SendToSource, anys(SendToSourceChoices)),
+		"redirectAndroidRanges": is(d.RedirectAndroidRanges),
 		// Up to MaxVersionCriteria of them, one of each kind.
 		"versionOrder":      choice(d.VersionOrder, anys(VersionCriteria)),
 		"versionCodecOrder": choice(d.VersionCodecOrder, anys(VersionCodecs)),

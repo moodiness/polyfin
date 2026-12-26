@@ -8,6 +8,43 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 )
 
+func TestRedirectAndroidRangesIsOptIn(t *testing.T) {
+	t.Parallel()
+	var deps testDeps
+	api := newTestAPI(t, 10, func(_ *Options, d testDeps) { deps = d })
+	admin := api.signedIn("administrator", true)
+	member := api.signedIn("member", false)
+	check := func(want bool) {
+		t.Helper()
+		if status, body, _ := admin.call(http.MethodGet, "/settings", nil); status != http.StatusOK || body["redirectAndroidRanges"] != want {
+			t.Errorf("GET settings: %d, redirectAndroidRanges = %v, want %v", status, body["redirectAndroidRanges"], want)
+		}
+		var saved bool
+		if err := deps.pool.QueryRow(t.Context(), "SELECT redirect_android_ranges FROM settings").Scan(&saved); err != nil || saved != want {
+			t.Errorf("stored redirectAndroidRanges = %v, want %v, error %v", saved, want, err)
+		}
+	}
+	check(false)
+	base := map[string]any{"serverName": "Polyfin", "quickConnectEnabled": true, "language": "en"}
+	change := maps.Clone(base)
+	change["redirectAndroidRanges"] = true
+	if status, _, _ := member.call(http.MethodPut, "/settings", change); status != http.StatusForbidden {
+		t.Fatalf("member's save: %d", status)
+	}
+	check(false)
+	for _, enabled := range []bool{true, false} {
+		change["redirectAndroidRanges"] = enabled
+		for _, body := range []map[string]any{change, base} {
+			// A second save from an older app omits the switch.
+			status, got, _ := admin.call(http.MethodPut, "/settings", body)
+			if status != http.StatusOK || got["redirectAndroidRanges"] != enabled || got["sendToSource"] != accounts.SendToSourceOwners {
+				t.Fatalf("save: %d, redirectAndroidRanges = %v, sendToSource = %v", status, got["redirectAndroidRanges"], got["sendToSource"])
+			}
+			check(enabled)
+		}
+	}
+}
+
 // Send apps to the source is owners only on a new server: only an
 // administrator who saves another choice lets every app be sent to the
 // sources' addresses, or none. A save that leaves it out, as a page or

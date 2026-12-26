@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.158.0':
+          'Android TV and Moonfin can read parts of HTTPS videos directly from compatible sources to save server bandwidth. You can enable this in Settings › Playback.',
         '0.157.0':
           'Smart lists now show genres, years and tags for the titles you can see. Combine filters to find a film across several libraries.',
         '0.156.0':

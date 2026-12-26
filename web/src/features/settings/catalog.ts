@@ -268,6 +268,14 @@ export const settingEntries: readonly SettingEntry[] = [
   },
   {
     section: 'playback',
+    anchor: 'redirect-android-ranges',
+    setting: 'redirectAndroidRanges',
+    label: (t) => s(t).redirectAndroidRanges,
+    help: (t) => s(t).redirectAndroidRangesHelp,
+    keywords: ['range', 'https', 'seek', 'resume', 'redirect', 'exoplayer', 'dalvik'],
+  },
+  {
+    section: 'playback',
     anchor: 'version-names',
     label: (t) => s(t).versionNames,
     help: (t) => s(t).versionNamesHelp,

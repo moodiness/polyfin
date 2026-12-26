@@ -525,6 +525,9 @@ const settings: typeof en = {
       everyone: 'Tout le monde',
       none: 'Personne',
     },
+    redirectAndroidRanges: 'Autoriser les redirections pour Android TV et Moonfin',
+    redirectAndroidRangesHelp:
+      'Par défaut, Polyfin relaie les demandes de plages d’octets des vidéos HTTPS. Activez cette option pour appliquer «\u202fEnvoyer les applications vers la source\u202f» et réduire le débit sortant du serveur. Si la source ignore ces demandes, la vidéo peut repartir du début lors d’un saut ou d’une reprise.',
     versionNames: 'Nom des versions',
     versionNamesHelp:
       'Les noms courts sont écrits par Polyfin d’après ce qu’il sait de chaque version, les mêmes dans toutes les applis, comme «\u202f4K · DV · HEVC · Atmos 7.1 · IMAX · FR EN · 58 Go · Addon\u202f»\u202f: résolution, HDR, codec vidéo, audio, édition, langues audio, taille, «\u202fEn cache\u202f» quand l’addon dit que son fournisseur a le fichier prêt, et addon. Deux versions n’ont jamais le même nom.',

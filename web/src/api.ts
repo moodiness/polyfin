@@ -636,6 +636,8 @@ export type Settings = {
    * Everyone: every app, whose user then sees the source's address. None: every play relayed.
    */
   sendToSource: SendToSource
+  /** Apply sendToSource to Android TV and Moonfin HTTPS video ranges. Off by default. */
+  redirectAndroidRanges: boolean
   /**
    * Up to six criteria ordering a title's versions, each grouping them and the next sorting within
    * them; none keeps the addons' order.
