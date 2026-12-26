@@ -1,5 +1,5 @@
 import { CaretRightIcon, CheckIcon, CopyIcon } from '@phosphor-icons/react'
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { UpFrontMessages } from '@/i18n'
 import { Button } from '@/ui'
 
@@ -12,22 +12,11 @@ export function ProblemReport({
   content,
 }: {
   words: UpFrontMessages['appError']
-  content: string
+  /** Mount a more expensive report only while it is open. */
+  content: string | ReactElement
 }) {
   const [open, setOpen] = useState(false)
-  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const text = useRef<HTMLPreElement>(null)
   const id = useId()
-
-  async function copyReport() {
-    try {
-      await navigator.clipboard.writeText(content)
-      setCopy('copied')
-    } catch {
-      setCopy('failed')
-      if (text.current) window.getSelection()?.selectAllChildren(text.current)
-    }
-  }
 
   return (
     <div className="min-w-0">
@@ -42,26 +31,64 @@ export function ProblemReport({
         {words.details}
       </Button>
       <div id={id} hidden={!open} className="mt-3 max-w-[60rem] rounded-panel bg-s1 p-5 max-sm:p-4">
-        <p className="mb-3 max-w-measure text-small text-ink-2">{words.privacy}</p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button
-            size="sm"
-            icon={copy === 'copied' ? CheckIcon : CopyIcon}
-            onClick={() => void copyReport()}
-          >
-            {words.copy}
-          </Button>
-          <p role="status" className="text-small text-ink-2">
-            {copy === 'copied' ? words.copied : copy === 'failed' ? words.copyFailed : ''}
-          </p>
-        </div>
-        <pre
-          ref={text}
-          className="mt-4 max-h-[45dvh] overflow-y-auto font-mono text-micro leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-ink-2"
-        >
-          {content}
-        </pre>
+        {open &&
+          (typeof content === 'string' ? (
+            <ReportPreview key={content} words={words} content={content} />
+          ) : (
+            content
+          ))}
       </div>
     </div>
+  )
+}
+
+export function ReportPreview({
+  words,
+  content,
+  children,
+}: {
+  words: UpFrontMessages['appError']
+  content: string
+  children?: ReactNode
+}) {
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const text = useRef<HTMLPreElement>(null)
+
+  async function copyReport() {
+    try {
+      await navigator.clipboard.writeText(content)
+      setCopy('copied')
+    } catch {
+      setCopy('failed')
+      if (text.current) window.getSelection()?.selectAllChildren(text.current)
+    }
+  }
+
+  return (
+    <>
+      {children}
+      <p className="mb-3 max-w-measure text-small text-ink-2">{words.privacy}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button
+          size="sm"
+          icon={copy === 'copied' ? CheckIcon : CopyIcon}
+          onClick={() => void copyReport()}
+        >
+          {words.copy}
+        </Button>
+        <p role="status" className="text-small text-ink-2">
+          {copy === 'copied' ? words.copied : copy === 'failed' ? words.copyFailed : ''}
+        </p>
+      </div>
+      <pre
+        ref={text}
+        role="group"
+        aria-label={words.details}
+        tabIndex={0}
+        className="mt-4 max-h-[45dvh] overflow-y-auto rounded-control font-mono text-micro leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-ink-2 focus-visible:outline-offset-4"
+      >
+        {content}
+      </pre>
+    </>
   )
 }

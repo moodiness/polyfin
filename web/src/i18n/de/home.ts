@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.160.0':
+          'Du kannst jetzt anonyme Berichte zu Lücken im TV-Programm, IPTV-Sendern, fehlenden Versionen und langsamen Add-ons prüfen und kopieren.',
         '0.159.0':
           'Bei einer Lücke im TV-Programm können die Startseite und die Programmübersicht die laufende Sendung aus einem anderen Programmführer für denselben Sender anzeigen. Die nächste Sendung behält ihre Startzeit.',
         '0.158.0':

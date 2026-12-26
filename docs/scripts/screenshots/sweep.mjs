@@ -341,6 +341,35 @@ async function main() {
   })
   log('Seeding the demo')
   const seeded = await seed(stage)
+  // The guide report can be taller than its preview on a phone. Keep
+  // it open for the layout and accessibility checks as well.
+  steps.push({
+    name: 'guide coverage report',
+    url: `/sources/shared/${seeded.iptv}/guides`,
+    languages: ['en'],
+    widths: [390],
+    async act(page) {
+      const opened = await page.evaluate(() => {
+        const button = [...document.querySelectorAll('main button[aria-expanded]')].find(
+          (item) => item.textContent.trim() === 'Report a problem',
+        )
+        button?.click()
+        return button !== undefined
+      })
+      if (!opened) return [{ kind: 'step', detail: 'no report button on Guides' }]
+      const preview = await page.waitForSelector('main pre', { visible: true, timeout: 5000 })
+      return preview.evaluate((element) => {
+        element.focus()
+        if (element.tabIndex < 0 || document.activeElement !== element) {
+          return [{ kind: 'step', detail: 'the guide report cannot be read with the keyboard' }]
+        }
+        const report = JSON.parse(element.textContent)
+        if (report.area !== 'guide' || report.guides.length === 0) {
+          return [{ kind: 'step', detail: 'missing the saved guide in the report' }]
+        }
+      })
+    },
+  })
   const memberApi = client(stage.server.url)
   await memberApi.signIn(member)
   const roles = [

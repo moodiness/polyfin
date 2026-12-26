@@ -97,6 +97,10 @@ Under **Streams by source**, **Last lookup** gives the time from starting a back
 
 Polyfin keeps these diagnostics in memory. It tracks up to 2,000 account and title pairs for each feature. Response history expires 24 hours after the last recorded response and lookup times expire five minutes after the last lookup request. A restart clears both.
 
+On **Content › Versions**, open the title for the affected viewer and choose **Report a problem**. The preview keeps the last five TV responses in order, newest first. It also counts the streams offered, hidden, duplicated, blocked or failed by source. A missing lookup time appears as `null`. The current source counts can change after the app received its last list.
+
+Choose **Copy the details** to share the preview. It leaves out names, file paths, links, identifiers and timestamps. If you also tell the administrator how many choices the app showed, they can compare the two counts. Close and reopen the report after the page updates for a new preview.
+
 #### Actions
 
 - **Pin** puts a version first for every user, in details and `PlaybackInfo`, ahead of the criteria; others keep their order. Play starts it, and fallbacks follow it.

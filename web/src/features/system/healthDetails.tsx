@@ -26,6 +26,7 @@ import {
 } from '@/api'
 import { DownloadFailures } from '@/features/iptv/DownloadFailures'
 import { DownloadButton } from '@/app/download'
+import { SourceReport } from '@/app/SourceReport'
 import { settingsPath } from '@/app/navigation'
 import {
   Badge,
@@ -383,6 +384,7 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
                 )}
                 <AddonTraffic addon={addon} />
                 <AddonNotices addon={addon} />
+                <SourceReport area="addon" data={addon} />
               </Row>
             )
           })}
@@ -436,7 +438,7 @@ function AddonTraffic({ addon }: { addon: AddonHealth }) {
           <span className="bg-warn" style={{ width: `${(background / hour) * 100}%` }} />
         </div>
       )}
-      <table className="w-full text-small figures">
+      <table className="hyphenate w-full text-small figures [overflow-wrap:anywhere]">
         <caption className="sr-only">{text.trafficTitle}</caption>
         <thead>
           <tr className="text-ink-3">
@@ -634,6 +636,7 @@ function Iptv({ sources: all }: { sources: Sources | undefined }) {
                   </TextLink>
                 </p>
               )}
+              <SourceReport area="iptv" data={source} enabled={addon.enabled} />
             </div>
           </Row>
         )

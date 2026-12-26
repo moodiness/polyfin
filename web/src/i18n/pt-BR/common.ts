@@ -821,6 +821,21 @@ const common: typeof en = {
     address: 'Endereço',
     browser: 'Navegador',
   },
+  sourceReports: {
+    onGuide: 'Guia atribuído',
+    onOtherGuide: 'Outro guia',
+    gapBeforeNext: 'Só programas futuros',
+    noNext: 'Sem mais programas',
+    iptv: 'Este relatório mostra a lista baixada, os canais visíveis nos aplicativos e suas associações com os guias.',
+    addon:
+      'O relatório mostra o tempo de resposta, as falhas e as pausas deste complemento. Na última hora, distingue as solicitações dos aplicativos das que ocorrem em segundo plano.',
+    versions:
+      'Compare as cinco últimas listas enviadas aos aplicativos de TV, da mais recente à mais antiga, com os resultados atuais por fonte. O aplicativo pode exibir menos opções.',
+    snapshot:
+      'Nomes, endereços e dados da conta ficam de fora. Feche e reabra o relatório para atualizá-lo.',
+    unavailable:
+      'O Polyfin não conseguiu verificar a programação salva. Tente novamente sem baixar os guias.',
+  },
   time: {
     justNow: 'agora mesmo',
   },

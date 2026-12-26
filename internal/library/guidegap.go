@@ -94,6 +94,20 @@ func (c *guideCandidates) add(channel, guide accounts.ID) {
 	c.guides = append(c.guides, guide)
 }
 
+// otherGuideProgrammeSQL finds the first replacement for mapping m in
+// guide g at $3. The coverage report uses the same lookup as the grid.
+const otherGuideProgrammeSQL = `
+	SELECT a.* FROM live_guides other
+	CROSS JOIN LATERAL (
+		SELECT * FROM live_guide_programmes a
+		WHERE a.guide_id = other.id AND a.generation = other.generation AND a.xmltv_id = m.xmltv_id
+			AND a.starts_at <= $3 AND a.ends_at > $3
+		ORDER BY a.starts_at DESC LIMIT 1
+	) a
+	WHERE other.addon_id = g.addon_id AND other.catalog_type = g.catalog_type AND other.catalog_id = g.catalog_id
+		AND other.id <> g.id
+	ORDER BY other.position LIMIT 1`
+
 // readGuideGaps reads all the missing shows in one round trip. Only an
 // automatic match can borrow the same XMLTV ID from another guide in
 // this catalog. Read the neighbours even outside the requested window:
@@ -115,16 +129,7 @@ func (s *Service) readGuideGaps(ctx context.Context, candidates guideCandidates,
 			HAVING max(b.ends_at) IS NULL OR max(b.ends_at) <= $3
 		) previous
 		CROSS JOIN LATERAL (
-			SELECT a.* FROM live_guides other
-			CROSS JOIN LATERAL (
-				SELECT * FROM live_guide_programmes a
-				WHERE a.guide_id = other.id AND a.generation = other.generation AND a.xmltv_id = m.xmltv_id
-					AND a.starts_at <= $3 AND a.ends_at > $3
-				ORDER BY a.starts_at DESC LIMIT 1
-			) a
-			WHERE other.addon_id = g.addon_id AND other.catalog_type = g.catalog_type AND other.catalog_id = g.catalog_id
-				AND other.id <> g.id
-			ORDER BY other.position LIMIT 1
+			`+otherGuideProgrammeSQL+`
 		) p
 		WHERE NOT m.manual AND NOT `+iptv.MappedArchiveSQL+`
 		ORDER BY c.channel_id`, candidates.channels, candidates.guides, now)

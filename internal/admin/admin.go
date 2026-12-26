@@ -851,6 +851,7 @@ func New(options Options) http.Handler {
 	mux.Handle("GET /admin/api/scopes/{scope}/iptv/{id}/channels/{chid}/links/candidates", h.administrator(h.channelLinkCandidates))
 	mux.Handle("POST /admin/api/scopes/{scope}/iptv/{id}/channels/{chid}/links/{member}/test", h.administrator(h.testChannelLink))
 	mux.Handle("GET /admin/api/scopes/{scope}/catalog-guides", h.signedIn(h.catalogGuides))
+	mux.Handle("GET /admin/api/scopes/{scope}/catalog-guides/coverage", h.signedIn(h.guideCoverage))
 	mux.Handle("PUT /admin/api/scopes/{scope}/catalog-guides", h.signedIn(h.saveCatalogGuides))
 	mux.Handle("POST /admin/api/scopes/{scope}/catalog-guides/refresh", h.signedIn(h.refreshCatalogGuides))
 	mux.Handle("POST /admin/api/scopes/{scope}/catalog-guides/automap", h.signedIn(h.automapCatalog))

@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.160.0':
+          'You can now preview and copy anonymous reports about TV guide gaps, IPTV channels, missing versions and slow addons.',
         '0.159.0':
           'If a TV guide has a gap, Home and the grid can show the current programme from another guide for the same channel. The next show keeps its place.',
         '0.158.0':

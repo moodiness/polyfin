@@ -21,6 +21,7 @@ import {
 } from '@/api'
 import { DownloadFailures } from '@/features/iptv/DownloadFailures'
 import { useSessionUser } from '@/app/session'
+import { SourceReport } from '@/app/SourceReport'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
 import {
@@ -92,7 +93,15 @@ export default function CatalogGuides({
   }
   return (
     <div className="space-y-8 max-md:space-y-7">
-      <Counts guides={guides.data} mappingPath={mappingPath} />
+      <div className="space-y-2">
+        <Counts guides={guides.data} mappingPath={mappingPath} />
+        <SourceReport
+          key={JSON.stringify([scope, target])}
+          area="guide"
+          scope={scope}
+          target={target}
+        />
+      </div>
       <GuideList scope={scope} target={target} guides={guides.data} onChanged={onChanged} />
       <Automap scope={scope} target={target} onChanged={onChanged} />
     </div>

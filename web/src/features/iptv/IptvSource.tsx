@@ -49,6 +49,7 @@ import {
   useToast,
 } from '@/ui'
 import CatalogGuides from './CatalogGuides'
+import { SourceReport } from '@/app/SourceReport'
 import Categories from './Categories'
 import Channels from './Channels'
 import { optionsChanges, optionsValid, SourceOptions } from './ImportOptions'
@@ -333,6 +334,7 @@ function Summary({
           {network !== '' && <Fact label={t.sources.network}>{t.sources.networks[network]}</Fact>}
         </Facts>
         <p className="mt-4 max-w-measure px-2 text-small text-ink-3">{text.refreshHelp}</p>
+        <SourceReport key={addon.id} area="iptv" data={source} enabled={addon.enabled} />
       </Group>
     </div>
   )

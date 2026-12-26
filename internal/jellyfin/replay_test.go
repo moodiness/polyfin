@@ -278,6 +278,10 @@ func TestGuideFallbackKeepsReplay(t *testing.T) {
 	if live, err := s.library.Programs(ctx, member, now, now.Add(time.Second)); err != nil || len(live) != 0 {
 		t.Fatalf("borrowed a programme for a channel with Replay: %d, %v", len(live), err)
 	}
+	coverage, err := s.library.GuideCoverage(ctx, scope, c.Key)
+	if err != nil || coverage.OnOtherGuide != 0 || coverage.ReplayGaps != 2 || coverage.NoNext != 3 {
+		t.Fatalf("coverage: %d from another guide, %d Replay gaps, %d without a later show, %v", coverage.OnOtherGuide, coverage.ReplayGaps, coverage.NoNext, err)
+	}
 	_, programmes := replayProgrammes(t, s, token)
 	if len(programmes) == 0 || programmes[0].Name != "Tomorrow" {
 		t.Fatal("the guide lost previously available recordings")

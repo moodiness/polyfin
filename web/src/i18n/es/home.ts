@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.160.0':
+          'Ahora puedes revisar y copiar informes anónimos sobre los huecos en la guía de TV, los canales IPTV, las versiones que faltan y los complementos lentos.',
         '0.159.0':
           'Si hay un hueco en la guía de TV, el inicio y la parrilla pueden mostrar el programa actual de otra guía del mismo canal. El siguiente programa conserva su horario.',
         '0.158.0':

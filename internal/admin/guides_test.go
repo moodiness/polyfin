@@ -106,6 +106,28 @@ func TestTVCatalogGuides(t *testing.T) {
 		failed["error"] != "unreachable" || strings.Contains(raw, "secret-token") {
 		t.Fatalf("failed refresh: %d %v", status, failed)
 	}
+	// A failed refresh can still leave live listings. Asking for a report
+	// must neither retry the provider nor disclose the channel or account.
+	coverage := fmt.Sprintf("/catalog-guides/coverage?addonId=%s&catalogType=tv&catalogId=channels", addonID)
+	status, report, _ := administrator.call(http.MethodGet, "/scopes/shared"+coverage, nil)
+	if status != http.StatusOK || report["channels"] != 2.0 || report["onGuide"] != 1.0 || downloads.Load() != 2 {
+		t.Fatalf("guide coverage: %d %v after %d downloads", status, report, downloads.Load())
+	}
+	encoded, err := json.Marshal(report)
+	if err != nil || !bytes.Contains(encoded, []byte(`"error":"unreachable"`)) {
+		t.Errorf("missing download failure: %s, %v", encoded, err)
+	}
+	for _, secret := range []string{"secret-token", guide.URL, "One HD", "News", fmt.Sprint(addonID), "tv:one", fmt.Sprint(failed["checkedAt"])} {
+		if bytes.Contains(encoded, []byte(secret)) {
+			t.Errorf("guide report includes %q", secret)
+		}
+	}
+	if status, _, _ := member.call(http.MethodGet, "/scopes/shared"+coverage, nil); status != http.StatusForbidden {
+		t.Errorf("a member inspecting a shared catalog: %d", status)
+	}
+	if status, _, _ := member.call(http.MethodGet, "/scopes/me"+coverage, nil); status != http.StatusBadRequest {
+		t.Errorf("using another scope's key: %d", status)
+	}
 	next, err := time.Parse(time.RFC3339Nano, fmt.Sprint(failed["nextAt"]))
 	if err != nil || next.Sub(checked) != 5*time.Minute {
 		t.Errorf("guide retry: %v after %v", next, checked)

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.160.0':
+          'Agora você pode conferir e copiar relatórios anônimos sobre lacunas no guia de TV, canais IPTV, versões ausentes e complementos lentos.',
         '0.159.0':
           'Se faltar um programa no guia de TV, a tela inicial e a grade podem mostrar o que está no ar em outro guia do mesmo canal. O próximo programa mantém seu horário.',
         '0.158.0':

@@ -55,6 +55,12 @@ Under **Checks**, a tile for each main part tells its state at a glance: **Addon
 - It holds the paths of Polyfin's source files, but no address, token or password.
 - Only administrators may download it.
 
+### Sharing a report about a slow addon
+
+In **System › Health**, open **Addons** and choose **Report a problem** under the affected addon. The preview includes its response time, failures and any pause requested by its server. The last hour separates requests from apps from work in the background. Opening a report makes no request to the addon.
+
+**Copy the details** copies only the preview. The addon's name, address, account and messages stay out of it. Nothing is sent automatically. Close and reopen the report after the page updates to take a new reading. **IPTV sources** offers a [report about the channel list](iptv.md#summary) on each row.
+
 ## What Health covers
 
 Health sends no request outside the server, except to the SOCKS5 proxy and the WireGuard server of torrents. It checks them as their kill switch does.

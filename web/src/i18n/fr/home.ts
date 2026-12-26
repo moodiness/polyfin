@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.160.0':
+          'Vous pouvez prévisualiser et copier un rapport anonyme sur les créneaux vides du guide TV, les chaînes IPTV, les versions manquantes et les extensions lentes.',
         '0.159.0':
           'Si le guide TV est incomplet, l’accueil et la grille peuvent afficher l’émission en cours depuis un autre guide de la même chaîne. L’émission suivante garde son horaire.',
         '0.158.0':

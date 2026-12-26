@@ -797,6 +797,21 @@ const common = {
     address: 'Address',
     browser: 'Browser',
   },
+  sourceReports: {
+    onGuide: 'On the assigned guide',
+    onOtherGuide: 'From another guide',
+    gapBeforeNext: 'Next show only',
+    noNext: 'No more listings',
+    iptv: 'This report covers the downloaded channel list, the channels shown in apps and their guide mappings.',
+    addon:
+      'This report covers this addon’s response time, failed requests and pauses. The last hour separates app requests from background work.',
+    versions:
+      'Compare the last five lists sent to TV apps, newest first, with the current results by source. An app may display fewer choices.',
+    snapshot:
+      'Names, addresses and account details are left out. Close and reopen for a new snapshot.',
+    unavailable:
+      'Polyfin could not check the saved listings. Try again without downloading the guides.',
+  },
   time: {
     justNow: 'just now',
   },

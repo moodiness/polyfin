@@ -6,6 +6,11 @@ export function releaseNumber(version?: string) {
     : 'unknown'
 }
 
+/** A missing time is distinct from a measured zero. */
+export function measurement(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+}
+
 export function pageReport(
   version: string | undefined,
   error: unknown,
