@@ -418,8 +418,28 @@ func TestExpiredGuideUsesTheSameXMLTVChannel(t *testing.T) {
 		}
 	}
 	check("One: First", "Three: First", "Two: First")
+	checkSwitch := func() {
+		t.Helper()
+		// Both listings start at the same time. The current one must
+		// keep its identifier through the scheduled mapping change.
+		id := itemID(programKey("one", base.Format(time.RFC3339)))
+		items, err := e.service.Guide(ctx, e.member, GuideQuery{From: base, To: later, Channels: []accounts.ID{itemID(channelKey("one"))}})
+		if err != nil || len(items) != 1 || items[0].Name != "Second" || items[0].ID != id || !items[0].EndDate.Equal(later) {
+			t.Fatalf("switching guide: %q, %v", programTitles(items), err)
+		}
+		e.service.programRefs.Delete(id)
+		p, err := e.service.Item(ctx, e.member, id)
+		if err != nil || p.Name != "Second" || !p.StartDate.Equal(base) || !p.EndDate.Equal(later) {
+			t.Fatalf("opening the current programme by ID: %q, %v", p.Name, err)
+		}
+	}
 	for i := 1; i <= 25; i++ {
 		at.advance(GuideCheck)
+		if i == 12 {
+			// A viewer can open Home before the next scheduled check.
+			check("One: Second")
+			checkSwitch()
+		}
 		if err := e.service.RefreshGuides(ctx, false); err != nil {
 			t.Fatal(err)
 		}
@@ -428,6 +448,7 @@ func TestExpiredGuideUsesTheSameXMLTVChannel(t *testing.T) {
 			check("One: First", "Three: First", "Two: First")
 		case 12, 13, 25:
 			check("One: Second")
+			checkSwitch()
 		}
 	}
 	if second.downloads.Load() != 1 || third.downloads.Load() != 1 {
@@ -830,7 +851,134 @@ func TestGuideGapKeepsUpcomingProgrammes(t *testing.T) {
 		t.Fatal(err)
 	}
 	items, err := e.service.Programs(ctx, e.member, base, end)
-	if err != nil || !slices.Equal(programTitles(items), []string{"One: Next"}) {
+	if err != nil || !slices.Equal(programTitles(items), []string{"One: Other", "One: Next"}) ||
+		!items[0].EndDate.Equal(*items[1].StartDate) || !items[1].EndDate.Equal(end) {
 		t.Fatalf("future schedule replaced: %v, %v", programTitles(items), err)
 	}
+}
+
+// The other guide lists one long show over a break between two shows on
+// the preferred guide. Only the gap is available, even if the request
+// does not include either neighbour. No download or remap is needed.
+func TestGuideFillsOnlyTheCurrentGap(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	base := time.Now().UTC().Truncate(time.Hour)
+	at := &clock{now: base}
+	e.service.SetClock(at.Now)
+	key := e.tvCatalog(scope, stremio.Meta{ID: "one", Type: "tv", Name: "One"})
+	next := base.Add(20 * time.Minute)
+	last := base.Add(2 * time.Hour)
+	first := newGuideServer(t, "<tv>"+programme("one", base.Add(-time.Hour), base, "Before")+
+		programme("one", next, last, "Next")+"</tv>")
+	other := newGuideServer(t, "<tv>"+programme("one", base.Add(-time.Hour), last, "Backup")+"</tv>")
+	info, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: first.url}, {URL: other.url}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func(q GuideQuery, want ...string) []Item {
+		t.Helper()
+		items, err := e.service.Guide(ctx, e.member, q)
+		if err != nil || !slices.Equal(programTitles(items), want) {
+			t.Fatalf("got %q, %v, want %q", programTitles(items), err, want)
+		}
+		return items
+	}
+	all := GuideQuery{From: base.Add(-time.Hour), To: last}
+	grid := list(all, "One: Before", "One: Backup", "One: Next")
+	onNow := GuideQuery{From: base, To: base.Add(time.Second), ByChannel: true, Limit: 1, OneTwin: true}
+	current := list(onNow, "One: Backup")[0]
+	if current.ID != grid[1].ID || !current.StartDate.Equal(base) || !current.EndDate.Equal(next) || current.Runtime != next.Sub(base) {
+		t.Fatal("the current show must occupy the same gap in the grid and on Home")
+	}
+	for _, cold := range []bool{false, true} {
+		if cold {
+			e.service.programRefs.Delete(current.ID)
+		}
+		p, err := e.service.Item(ctx, e.member, current.ID)
+		if err != nil || p.Name != current.Name || !p.StartDate.Equal(base) || !p.EndDate.Equal(next) {
+			t.Fatalf("opened by ID (cold %t): %q, %v", cold, p.Name, err)
+		}
+	}
+	list(GuideQuery{From: base, To: last, Limit: 1}, "One: Backup")
+	list(GuideQuery{From: next, To: last}, "One: Next")
+	list(GuideQuery{From: all.From, To: base}, "One: Before")
+	at.advance(next.Sub(base))
+	list(GuideQuery{From: next, To: next.Add(time.Second)}, "One: Next")
+	list(all, "One: Before", "One: Next")
+	list(GuideQuery{From: next, To: last, Keep: func(p Item) bool { return p.Name == "Backup" }})
+	mapping, err := e.service.catalogMaps(ctx, key)
+	if err != nil || len(mapping) != 1 || mapping[current.Channel.ID].guide == nil || *mapping[current.Channel.ID].guide != info.Guides[0].ID ||
+		first.downloads.Load() != 1 || other.downloads.Load() != 1 {
+		t.Fatalf("reading the guide changed a mapping or downloaded a guide: %v", err)
+	}
+}
+
+// The first two results on a page can both be superseded by one long
+// show. The page must still include the next channel's programme.
+func TestGuideGapAcrossAPage(t *testing.T) {
+	t.Parallel()
+	g := newIndexedGuide(t, "")
+	ctx, now := t.Context(), g.now
+	start, end := now.Add(-time.Hour), now.Add(time.Hour)
+	next, last := now.Add(2*time.Hour), now.Add(3*time.Hour)
+	g.download(t, programme("one", start, now, "First")+programme("one", now, end, "Second")+programme("two", next, last, "Next"))
+	other := newGuideServer(t, g.xmltv(programme("one", start, last, "Long")))
+	if _, err := g.service.SetCatalogGuides(ctx, addons.Shared(), g.key, []addons.GuideAddress{{URL: g.guide.url}, {URL: other.url}}); err != nil {
+		t.Fatal(err)
+	}
+	g.service.SetClock(func() time.Time { return end })
+	for _, limit := range []int{0, 1, 2} {
+		items, err := g.service.Guide(ctx, g.member, GuideQuery{From: start, To: last, Limit: limit})
+		want := []string{"Index One: Long", "Index Two: Next"}
+		if limit > 0 {
+			want = want[:limit]
+		}
+		if err != nil || !slices.Equal(programTitles(items), want) {
+			t.Fatalf("limit %d: %q, %v, want %q", limit, programTitles(items), err, want)
+		}
+		p, err := g.service.Item(ctx, g.member, items[0].ID)
+		if err != nil || p.Name != "Long" {
+			t.Errorf("limit %d opened %q, %v", limit, p.Name, err)
+		}
+	}
+}
+
+// Several channels losing their listings at once take one extra query.
+// A complete schedule and a request outside the current slot take none.
+func TestGuideGapReadsOnlyMissingChannels(t *testing.T) {
+	t.Parallel()
+	g := newIndexedGuide(t, "")
+	ctx, scope := t.Context(), addons.Shared()
+	now := g.now
+	schedule := func(title string, end time.Time) string {
+		return programme("one", now.Add(-time.Hour), end, title) + programme("two", now.Add(-time.Hour), end, title)
+	}
+	g.download(t, schedule("First", now.Add(time.Hour)))
+	other := newGuideServer(t, g.xmltv(schedule("Other", now.Add(3*time.Hour))))
+	if _, err := g.service.SetCatalogGuides(ctx, scope, g.key, []addons.GuideAddress{{URL: g.guide.url}, {URL: other.url}}); err != nil {
+		t.Fatal(err)
+	}
+	at := &clock{now: now}
+	g.service.SetClock(at.Now)
+	check := func(from time.Time, gaps int, title string) {
+		t.Helper()
+		var items []Item
+		var err error
+		seen := g.traced.run(func() { items, err = g.service.Programs(ctx, g.member, from, from.Add(time.Second)) })
+		if err != nil || len(items) != 2 || items[0].Name != title || items[1].Name != title {
+			t.Fatalf("programmes: %q, %v", programTitles(items), err)
+		}
+		if _, reads, _ := lookups(seen); reads != 1+gaps {
+			t.Fatalf("read programmes %d times, want %d", reads, 1+gaps)
+		}
+	}
+	if _, err := g.service.Programs(ctx, g.member, now, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	check(now, 0, "First")
+	at.advance(time.Hour)
+	check(at.Now(), 1, "Other")
+	check(now, 0, "First")
 }

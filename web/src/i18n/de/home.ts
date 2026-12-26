@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.159.0':
+          'Bei einer Lücke im TV-Programm können die Startseite und die Programmübersicht die laufende Sendung aus einem anderen Programmführer für denselben Sender anzeigen. Die nächste Sendung behält ihre Startzeit.',
         '0.158.0':
           'Android TV und Moonfin können Teile von HTTPS-Videos direkt von geeigneten Quellen laden und so die Bandbreite des Servers schonen. Die Option finden Sie in den Wiedergabeeinstellungen.',
         '0.157.0':

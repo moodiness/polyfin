@@ -134,11 +134,10 @@ func (s *Service) keepCurrentGuides(stored, changes uint64, spans map[accounts.I
 // in it: those that started after the window's start, less the guide's
 // longest programme. A programme read otherwise from every one of the
 // channel's programmes since yesterday, to find the one airing now.
-func (s *Service) airingGuidePrograms(ctx context.Context, v view, channels map[string]*Item, skip map[string]bool, from, to time.Time,
+func (s *Service) airingGuidePrograms(ctx context.Context, mapped map[accounts.ID]guideMapping, byID map[accounts.ID]*Item, from, to time.Time,
 	keep func(Item) bool) ([]Item, error) {
-	mapped, byID, err := s.guideMappings(ctx, v, channels, skip)
-	if err != nil || len(mapped) == 0 {
-		return nil, err
+	if len(mapped) == 0 {
+		return nil, nil
 	}
 	channelIDs := slices.Collect(maps.Keys(mapped))
 	slices.SortFunc(channelIDs, func(a, b accounts.ID) int {

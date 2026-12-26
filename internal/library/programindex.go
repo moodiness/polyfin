@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/xmltv"
 )
 
 // programIndex finds the XMLTV programmes of the guides by their
@@ -41,6 +42,9 @@ type programTable struct {
 	starts   []int64
 	channels []uint32
 	maps     []programChannel
+	// Only the shows filling gaps at startup can have a different
+	// start in their source guide. Keep these out of the packed index.
+	gaps map[accounts.ID]programRef
 }
 
 // programChannel is a channel mapped to a guide channel: its Stremio
@@ -53,6 +57,10 @@ type programChannel struct {
 
 // find returns where the programme id is in its guide.
 func (t *programTable) find(id accounts.ID) (programRef, bool) {
+	// An expired listing can have the same start as the current show.
+	if ref, ok := t.gaps[id]; ok {
+		return ref, true
+	}
 	i, found := slices.BinarySearchFunc(t.ids, id, compareIDs)
 	if !found {
 		return programRef{}, false
@@ -66,6 +74,9 @@ func (t *programTable) size() int {
 	n := len(t.ids)*16 + len(t.starts)*8 + len(t.channels)*4
 	for _, c := range t.maps {
 		n += 48 + len(c.channel) + len(c.xmltvID)
+	}
+	for _, ref := range t.gaps {
+		n += 144 + len(ref.channel) + len(ref.xmltvID)
 	}
 	return n
 }
@@ -101,12 +112,17 @@ func (s *Service) programTable(ctx context.Context, state string) (*programTable
 // rows instead sorts them all, on disk past work_mem.
 func (s *Service) indexPrograms(ctx context.Context, state string) (*programTable, error) {
 	began := time.Now()
-	rows, err := s.db.Query(ctx, `SELECT c.data->'meta'->>'id', m.guide_id, m.xmltv_id,
+	now := s.now()
+	rows, err := s.db.Query(ctx, `SELECT c.data->'meta'->>'id', m.guide_id, m.xmltv_id, m.channel_id,
+		NOT m.manual AND EXISTS (SELECT FROM live_guides a WHERE a.addon_id = g.addon_id AND a.catalog_type = g.catalog_type
+			AND a.catalog_id = g.catalog_id AND a.id <> g.id)
+		AND NOT EXISTS (SELECT FROM live_guide_programmes p WHERE p.guide_id = g.id AND p.generation = g.generation
+			AND p.xmltv_id = m.xmltv_id AND p.starts_at <= $1 AND p.ends_at > $1),
 		coalesce((SELECT array_agg((extract(epoch FROM p.starts_at) * 1000000)::bigint) FROM live_guide_programmes p
 			WHERE p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = m.xmltv_id), '{}')
 		FROM live_guide_maps m JOIN items c ON c.id = m.channel_id AND c.kind = 'channel'
 		JOIN live_guides g ON g.id = m.guide_id
-		WHERE c.data->'meta'->>'id' IS NOT NULL`)
+		WHERE c.data->'meta'->>'id' IS NOT NULL`, now)
 	if err != nil {
 		return nil, err
 	}
@@ -118,12 +134,20 @@ func (s *Service) indexPrograms(ctx context.Context, state string) (*programTabl
 	}
 	var entries []entry
 	var maps []programChannel
+	var candidates guideCandidates
+	var channels []string
 	var key []byte
 	for rows.Next() {
 		var c programChannel
 		var starts []int64
-		if err := rows.Scan(&c.channel, &c.guide, &c.xmltvID, &starts); err != nil {
+		var id accounts.ID
+		var gap bool
+		if err := rows.Scan(&c.channel, &c.guide, &c.xmltvID, &id, &gap, &starts); err != nil {
 			return nil, err
+		}
+		if gap {
+			candidates.add(id, c.guide)
+			channels = append(channels, c.channel)
 		}
 		channel := uint32(len(maps))
 		maps = append(maps, c)
@@ -148,6 +172,16 @@ func (s *Service) indexPrograms(ctx context.Context, state string) (*programTabl
 		channels: make([]uint32, len(entries)), maps: maps}
 	for i, e := range entries {
 		t.ids[i], t.starts[i], t.channels[i] = e.id, e.start, e.channel
+	}
+	if len(channels) > 0 {
+		t.gaps = make(map[accounts.ID]programRef)
+		err = s.readGuideGaps(ctx, candidates, now, func(i int, ref programRef, p xmltv.Programme) {
+			ref.channel = channels[i]
+			t.gaps[itemID(programKey(ref.channel, p.Start.UTC().Format(time.RFC3339)))] = ref
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 	s.logger.Debug("The guides' programmes were indexed", "programmes", len(t.ids), "channels", len(maps), "bytes", t.size(),
 		"took", time.Since(began).Round(time.Millisecond))

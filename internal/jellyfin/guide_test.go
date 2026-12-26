@@ -140,3 +140,65 @@ func programNames(result QueryResult) []string {
 	}
 	return names
 }
+
+// The Home row, channel, grid and timer must agree on the show filling
+// the gap. A replacement that runs late must leave the next show alone.
+func TestGuideGapOnHomeAndInTheGrid(t *testing.T) {
+	t.Parallel()
+	ctx, scope := t.Context(), addons.Shared()
+	s, _ := recordingServer(t, "ffprobe-not-installed", t.TempDir())
+	token, _ := recordingMember(t, s, newTVAddon(t, false, "").url, true)
+	catalogs, err := s.addons.LiveCatalogs(ctx, false)
+	if err != nil || len(catalogs) != 1 {
+		t.Fatalf("TV catalog: %d, %v", len(catalogs), err)
+	}
+	now := time.Now().UTC().Truncate(time.Minute)
+	next := now.Add(30 * time.Minute)
+	guide := func(name string, start time.Time) string {
+		const layout = "20060102150405 -0700"
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprintf(w, `<tv><programme channel="tv:one" start="%s" stop="%s"><title>%s</title></programme></tv>`,
+				start.Format(layout), now.Add(time.Hour).Format(layout), name)
+		}))
+		t.Cleanup(server.Close)
+		return server.URL
+	}
+	if _, err := s.library.SetCatalogGuides(ctx, scope, catalogs[0].Key, []addons.GuideAddress{
+		{URL: guide("Later", next)}, {URL: guide("Live", now.Add(-time.Hour))},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var channels QueryResult
+	s.get(t, "/LiveTv/Channels", token, &channels)
+	if len(channels.Items) != 2 || channels.Items[0].CurrentProgram == nil {
+		t.Fatal("missing current programme on channel")
+	}
+	ch := channels.Items[0]
+	current := ch.CurrentProgram
+	if current.Name != "Live" || current.EndDate == nil || !time.Time(*current.EndDate).Equal(next) {
+		t.Fatalf("current programme %q ends at %v", current.Name, current.EndDate)
+	}
+	for _, path := range []string{
+		"/LiveTv/Programs/Recommended?IsAiring=true&Limit=12&EnableTotalRecordCount=false",
+		"/LiveTv/Programs?IsAiring=true&ChannelIds=" + ch.Id,
+		"/LiveTv/Programs?Limit=1&EnableTotalRecordCount=false",
+		"/Items?recursive=true&searchTerm=live&includeItemTypes=LiveTvProgram",
+	} {
+		var page QueryResult
+		s.get(t, path, token, &page)
+		if len(page.Items) != 1 || page.Items[0].Id != current.Id {
+			t.Errorf("%s returned %q", path, programNames(page))
+		}
+	}
+	var grid QueryResult
+	s.get(t, "/LiveTv/Programs?EnableImages=false&EnableUserData=false", token, &grid)
+	if !slices.Equal(programNames(grid), []string{"Live", "Later"}) || grid.Items[0].Id != current.Id ||
+		grid.Items[1].StartDate == nil || !time.Time(*grid.Items[1].StartDate).Equal(next) {
+		t.Fatalf("grid %q", programNames(grid))
+	}
+	defaults := timerDefaults(t, s, token, current.Id)
+	end, err := time.Parse(time.RFC3339, fmt.Sprint(defaults["EndDate"]))
+	if err != nil || !end.Equal(next) || defaults["Name"] != "Live" || defaults["ChannelId"] != ch.Id {
+		t.Fatalf("timer for the live programme: %v", defaults)
+	}
+}

@@ -616,6 +616,7 @@ func (r *stallReader) Read(p []byte) (int, error) {
 // from, and the place among the view's catalogs of the catalog whose
 // mapping it is.
 type guideMapping struct {
+	channel accounts.ID // The mapped channel, possibly a linked one.
 	guide   accounts.ID
 	xmltvID string
 	catalog int
@@ -710,7 +711,7 @@ func (s *Service) guideMappings(ctx context.Context, v view, channels map[string
 	map[accounts.ID]*Item, error) {
 	order := map[addons.LibraryKey]int{}
 	for i, src := range v.channels {
-		if src.guide {
+		if src.guides > 0 {
 			key := addons.LibraryKey{AddonID: src.addon.addon.ID, CatalogType: src.catalog.Type, CatalogID: src.catalog.ID}
 			if _, ok := order[key]; !ok {
 				order[key] = i
@@ -739,7 +740,7 @@ func (s *Service) guideMappings(ctx context.Context, v view, channels map[string
 		for id := range byID {
 			target, ok := catalog[id]
 			if current, seen := mapped[id]; ok && (!seen || index < current.catalog) {
-				mapped[id] = guideMapping{guide: target.guide, xmltvID: target.xmltvID, catalog: index}
+				mapped[id] = guideMapping{channel: id, guide: target.guide, xmltvID: target.xmltvID, catalog: index}
 			}
 		}
 	}
@@ -749,20 +750,17 @@ func (s *Service) guideMappings(ctx context.Context, v view, channels map[string
 
 // guidePrograms lists the programmes the XMLTV guides of the view's live
 // TV catalogs give the channels that overlap [q.From, q.To) and that keep
-// accepts, by start time then channel number, but those of skip, which
-// have Native EPG programmes or leave theirs to a twin (see livetwins.go):
-// those of the guide channel each channel is mapped to (see
-// guideMappings). A channel has one programme from each start. With a
+// accepts, by start time then channel number, among channels with a
+// mapping selected by guideMappings. Each start gives one programme. With a
 // limit, the guide is read a window at a time from q.From until enough
 // are kept. A listing marked by WithProgrammeNames reads only the
 // programmes whose folded title holds its text (see guidesearch.go).
-// Every programme read is remembered by its identifier (see
+// Every programme listed is remembered by its identifier (see
 // unsavedProgram).
-func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string]*Item, skip map[string]bool, q GuideQuery,
+func (s *Service) guidePrograms(ctx context.Context, mapped map[accounts.ID]guideMapping, byID map[accounts.ID]*Item, q GuideQuery,
 	keep func(Item) bool) ([]Item, error) {
-	mapped, byID, err := s.guideMappings(ctx, v, channels, skip)
-	if err != nil || len(mapped) == 0 {
-		return nil, err
+	if len(mapped) == 0 {
+		return nil, nil
 	}
 	// byNumber orders channels by their numbers ("104.5" after "104"),
 	// which programmes of the same start follow.
@@ -797,8 +795,8 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 		if !ok {
 			return
 		}
-		s.rememberProgram(program.ID, programRef{channel: byID[channel].StremioID, guide: guide, xmltvID: xmltvID, start: p.Start})
 		if keep(program) {
+			s.rememberProgram(program.ID, programRef{channel: byID[channel].StremioID, guide: guide, xmltvID: xmltvID, start: p.Start})
 			items = append(items, program)
 		}
 	}

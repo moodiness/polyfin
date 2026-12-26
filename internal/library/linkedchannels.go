@@ -84,7 +84,7 @@ func (s *Service) linkedGuides(ctx context.Context, v view, byID map[accounts.ID
 			if _, _, shown := s.linkedShown(ctx, v, other); !shown {
 				continue
 			}
-			mapped[id] = guideMapping{guide: target.guide, xmltvID: target.xmltvID, catalog: index}
+			mapped[id] = guideMapping{channel: itemID(channelKey(other)), guide: target.guide, xmltvID: target.xmltvID, catalog: index}
 			break
 		}
 	}
