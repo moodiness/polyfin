@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.161.0':
+          'Der Katalog kann einen Film oder eine bereits bekannte Serie prüfen, während er weitere Episodenlisten lädt. Erreicht eine Quelle ihr Anfragelimit, kannst du die Ergebnisse nach einigen Sekunden aktualisieren.',
         '0.160.0':
           'Du kannst jetzt anonyme Berichte zu Lücken im TV-Programm, IPTV-Sendern, fehlenden Versionen und langsamen Add-ons prüfen und kopieren.',
         '0.159.0':

@@ -557,7 +557,10 @@ func (s *Service) creditedTitles(ctx context.Context, v view, credited []record,
 // only when it came from one of the user's addons. The titles the user hid
 // are left out.
 func (s *Service) titleItems(ctx context.Context, v view, records []record, kinds []Kind) []Item {
-	var items []Item
+	return s.appendTitleItems(ctx, v, nil, records, kinds)
+}
+
+func (s *Service) appendTitleItems(ctx context.Context, v view, items []Item, records []record, kinds []Kind) []Item {
 	for _, r := range records {
 		if !slices.Contains(kinds, r.Kind) || v.hidden[r.ID] {
 			continue

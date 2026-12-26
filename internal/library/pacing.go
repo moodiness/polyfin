@@ -136,7 +136,7 @@ const catalogWindowWait = time.Second
 
 type catalogLimitKey struct{}
 
-// TrackCatalogLimit reports whether a stream check on this page had to
+// TrackCatalogLimit reports whether a check on this page had to
 // skip a turn because of the host's request limit. Several titles and
 // sources can hit the limit at once. Expose no host or account details.
 func TrackCatalogLimit(ctx context.Context) (context.Context, func() bool) {
@@ -253,7 +253,8 @@ func (k *kindPace) trim(now time.Time, window time.Duration) {
 // later request waits behind every other, and one not later goes before
 // the later ones waiting.
 func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later bool) (release func(), err error) {
-	catalog := kind == paceStreams && markOf(ctx).catalog
+	catalog := markOf(ctx).catalog
+	catalogStream := catalog && kind == paceStreams
 	deadline, bounded := ctx.Deadline()
 	turn := &paceTurn{later: later}
 	p.mu.Lock()
@@ -302,7 +303,7 @@ func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later boo
 		// Share the queue and rate window with all other work. Never
 		// add a third request to a mixed batch or after a timeout.
 		atOnce := paceAtOnce
-		if catalog && k.catalog == k.running && h.timeouts == 0 && h.slowPause == 0 {
+		if catalogStream && k.catalog == k.running && h.timeouts == 0 && h.slowPause == 0 {
 			atOnce = CatalogCheckLimit
 		}
 		var left time.Duration
@@ -322,7 +323,7 @@ func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later boo
 			k.queue = k.queue[1:]
 			k.sent = append(k.sent, now)
 			k.running++
-			if catalog {
+			if catalogStream {
 				k.catalog++
 			}
 			h.change()
@@ -332,7 +333,7 @@ func (p *pacing) wait(ctx context.Context, host string, kind paceKind, later boo
 				once.Do(func() {
 					p.mu.Lock()
 					k.running--
-					if catalog {
+					if catalogStream {
 						k.catalog--
 					}
 					h.change()
@@ -566,6 +567,13 @@ type paceKey struct{}
 // background work's (see stremio.InBackground).
 func Background(ctx context.Context) context.Context {
 	return context.WithValue(stremio.InBackground(ctx), paceKey{}, paceMark{background: true})
+}
+
+// A series preview needs its episode list before it can check a stream.
+// Both steps respect the page's wait budget. Only streams can take a
+// third turn, even when the same addon serves both.
+func catalogCheck(ctx context.Context) context.Context {
+	return context.WithValue(stremio.InBackground(ctx), paceKey{}, paceMark{background: true, catalog: true})
 }
 
 // laterBackground marks ctx as background work's that lets other

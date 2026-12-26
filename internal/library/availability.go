@@ -40,6 +40,36 @@ func (s *Service) CatalogCheckReady(ctx context.Context, user accounts.User, ite
 	return ready
 }
 
+// CatalogNeedsDescription predicts which checks may have to wait for an
+// episode list. This only orders the queue. Do not select any episodes,
+// fetch descriptions or bypass a worker's normal access checks here.
+func (s *Service) CatalogNeedsDescription(ctx context.Context, user accounts.User, item Item) bool {
+	if item.Kind != KindSeries {
+		return false
+	}
+	r, ok, err := preloaded(ctx, item.ID)
+	if !ok || err != nil {
+		return true
+	}
+	v, err := s.view(ctx, user)
+	if err != nil {
+		return true
+	}
+	for _, entry := range describers(v, r, false) {
+		if own(entry.addon) {
+			return false
+		}
+		key := metaKey{entry.addon.ID, r.Meta.Type, r.Meta.ID}
+		if s.absentFrom(entry, key) {
+			continue
+		}
+		_, cached := s.metas.Get(key)
+		_, _, saved := keptAhead(ctx, key)
+		return !cached && !saved
+	}
+	return true
+}
+
 func (l library) showsCatalogTitles() bool {
 	return !l.hideInMenus && (l.item.CollectionType == "movies" || l.item.CollectionType == "tvshows" || l.item.CollectionType == "")
 }
@@ -100,7 +130,7 @@ func (s *Service) CatalogEpisodes(ctx context.Context, user accounts.User, serie
 // for that check only. Other workers continue to use the original page.
 func (s *Service) CatalogSample(ctx context.Context, user accounts.User, series accounts.ID, pick func([]EpisodeOutline) []int) ([]Item, context.Context, error) {
 	var first savedRow
-	items, err := s.catalogEpisodes(ctx, user, series, pick, &first)
+	items, err := s.catalogEpisodes(catalogCheck(ctx), user, series, pick, &first)
 	if err != nil || first.data == nil {
 		return items, ctx, err
 	}

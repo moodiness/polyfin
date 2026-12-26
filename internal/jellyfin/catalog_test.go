@@ -255,6 +255,11 @@ func TestCatalogPageFollowsDisplayedOrderAndKeepsCopies(t *testing.T) {
 
 func sampleCatalog(t *testing.T, count int) (testServer, *waitingAddon, accounts.User, CatalogQuery) {
 	t.Helper()
+	shows, details := sampleSeries(count)
+	return seriesCatalog(t, shows, details)
+}
+
+func sampleSeries(count int) ([]stremio.Meta, map[string]stremio.Meta) {
 	var shows []stremio.Meta
 	details := map[string]stremio.Meta{}
 	for i := range count {
@@ -267,7 +272,7 @@ func sampleCatalog(t *testing.T, count int) (testServer, *waitingAddon, accounts
 		}
 		details[id] = show
 	}
-	return seriesCatalog(t, shows, details)
+	return shows, details
 }
 
 func seriesCatalog(t *testing.T, shows []stremio.Meta, details map[string]stremio.Meta) (testServer, *waitingAddon, accounts.User, CatalogQuery) {
@@ -285,6 +290,110 @@ func seriesCatalog(t *testing.T, shows []stremio.Meta, details map[string]stremi
 		t.Fatalf("libraries: %v, %v", libs, err)
 	}
 	return s, a, user, CatalogQuery{Library: libs[0].ID}
+}
+
+// Admit the first batch together, so no worker can get a second
+// turn while another worker is still starting.
+func firstCatalogChecks(q *CatalogQuery) *atomic.Int32 {
+	var turns atomic.Int32
+	ready := make(chan struct{})
+	q.TakeCheck = func(ctx context.Context) (func(), error) {
+		n := turns.Add(1)
+		if n > CatalogCheckLimit {
+			return nil, context.DeadlineExceeded
+		}
+		if n == CatalogCheckLimit {
+			close(ready)
+		}
+		select {
+		case <-ready:
+			return func() {}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return &turns
+}
+
+// A movie and a series whose episodes we already know can both
+// make progress while the first two series wait for descriptions.
+func TestCatalogStartsACheckAlongsideSeriesDescriptions(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"movie", "series"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			shows, details := sampleSeries(4)
+			last := "tt8003:1:1"
+			if kind == "movie" {
+				shows[3].Type, last = "movie", "tt8003"
+			}
+			s, a, user, q := seriesCatalog(t, shows, details)
+			ctx := t.Context()
+			page, err := s.library.AvailabilityTitles(ctx, user, "", q.Library, 0, 4)
+			if err != nil || len(page.Items) != 4 {
+				t.Fatalf("titles: %+v, %v", page, err)
+			}
+			if kind == "series" {
+				if _, err := s.library.CatalogEpisodes(ctx, user, page.Items[3].ID, func([]library.EpisodeOutline) []int { return nil }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, id := range []string{"tt8000:1:1", "tt8001:1:1", "tt8002:1:1", last} {
+				a.setStreams(id, stremio.Stream{Name: "1080p", URL: "http://127.0.0.1:9/file"})
+			}
+			firstCatalogChecks(&q)
+			q.Progress = func(p CatalogPage) error {
+				for i, item := range p.Items {
+					if item.Name != page.Items[i].Name {
+						t.Errorf("title moved at %d: %s", i, item.Name)
+					}
+				}
+				return nil
+			}
+			got, err := s.handler.CatalogAvailability(ctx, user, q)
+			if err != nil || len(got.Items) != 4 || got.Items[2].State != accounts.RequestUnknown || got.Items[3].State != accounts.RequestAvailable {
+				t.Fatalf("first checks: %+v, %v", got, err)
+			}
+			if a.requests("tt8002:1:1") != 0 || a.requests(last) != 1 {
+				t.Fatal("expected the fourth title to get the third turn")
+			}
+		})
+	}
+}
+
+func TestCatalogCanRetryASkippedSeriesDescription(t *testing.T) {
+	t.Parallel()
+	s, a, user, q := sampleCatalog(t, 2)
+	var elapsed atomic.Int64
+	start := time.Now()
+	s.library.SetClock(func() time.Time { return start.Add(time.Duration(elapsed.Load())) })
+	s.library.SetPacing(1, 15*time.Second)
+	for _, id := range []string{"tt8000:1:1", "tt8001:1:1"} {
+		a.setStreams(id, stremio.Stream{Name: "1080p", URL: "http://127.0.0.1:9/file"})
+	}
+	for _, wait := range []time.Duration{0, time.Second, 16 * time.Second} {
+		elapsed.Store(int64(wait))
+		page, err := s.handler.CatalogAvailability(t.Context(), user, q)
+		if err != nil || len(page.Items) != 2 {
+			t.Fatalf("page: %+v, %v", page, err)
+		}
+		want := 1
+		if wait > 15*time.Second {
+			want = 2
+		}
+		available := 0
+		for _, item := range page.Items {
+			if item.State == accounts.RequestAvailable {
+				available++
+			} else if item.State != accounts.RequestUnknown {
+				t.Fatalf("unverified series: %+v", item)
+			}
+		}
+		requests := a.requests("tt8000:1:1") + a.requests("tt8001:1:1")
+		if page.Limited != (want == 1) || available != want || requests != want {
+			t.Fatalf("at %v: limited %v, %d available, %d requests", wait, page.Limited, available, requests)
+		}
+	}
 }
 
 // A page has eight titles, enough for one request each under the usual
@@ -373,24 +482,8 @@ func TestCatalogChecksAFreshEpisodeBeforeWaitingForTheOthers(t *testing.T) {
 	if versions, ok, err := s.library.CatalogVersions(ctx, user, episodes[0].ID, series, nil); err != nil || !ok || len(versions) != 1 {
 		t.Fatalf("priming the last episode: %d versions, complete %v, %v", len(versions), ok, err)
 	}
-	var turns atomic.Int32
-	ready := make(chan struct{})
 	q = CatalogQuery{Series: series}
-	q.TakeCheck = func(ctx context.Context) (func(), error) {
-		n := turns.Add(1)
-		if n > CatalogCheckLimit {
-			return nil, context.DeadlineExceeded
-		}
-		if n == CatalogCheckLimit {
-			close(ready)
-		}
-		select {
-		case <-ready:
-			return func() {}, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
+	turns := firstCatalogChecks(&q)
 	q.Progress = func(p CatalogPage) error {
 		for i, item := range p.Items {
 			if item.Episode != i+1 {

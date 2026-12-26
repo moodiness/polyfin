@@ -277,7 +277,9 @@ You can open a title or a season during the checks. Going back to the list reuse
 
 When only catalog checks are asking a server for streams, all three checks can run together. They share the [same request limits](addons.md#how-polyfin-paces-addons) with other accounts. If you leave the page, a request already under way can still supply the answer when you return.
 
-Polyfin allows up to 12 seconds for availability checks on each page. If a source's request limit would delay the start of a stream check by more than one second or leave it no time to answer, Polyfin skips that check and tells you on the page. Other sources can still answer. Requests already in progress keep their usual time to finish within the page limit.
+When the first results are series, Polyfin can check a movie or a series whose episodes it already knows while it waits for the other episode lists. Titles keep their positions in the results.
+
+Polyfin allows up to 12 seconds for availability checks on each page. A source may limit how often Polyfin can ask for series descriptions or streams. Polyfin skips a request if the limit would delay its start by more than a second or leave no time for an answer. The page tells you when this happens. Other sources can still answer. Requests already in progress keep their usual time to finish within the page limit.
 
 A confirmed match stays **Available** even if another check was skipped. A title with no confirmed match stays **Unverified** while a check is incomplete. Select **Refresh** after a few seconds to try again. A source may ask Polyfin to wait longer.
 

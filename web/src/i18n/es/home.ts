@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.161.0':
+          'El catálogo puede comprobar una película o una serie que ya conoce mientras carga las demás listas de episodios. Si una fuente alcanza su límite de solicitudes, puedes actualizar los resultados unos segundos después.',
         '0.160.0':
           'Ahora puedes revisar y copiar informes anónimos sobre los huecos en la guía de TV, los canales IPTV, las versiones que faltan y los complementos lentos.',
         '0.159.0':

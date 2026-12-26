@@ -218,6 +218,20 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 			}
 		}
 		queued = later
+		// Three series can tie up every worker while a host serves just
+		// two descriptions at a time. Let a movie or a series whose
+		// episodes we already know use the third turn in that case.
+		if len(jobs) == 0 {
+			i := slices.IndexFunc(queued, func(job *catalogJob) bool {
+				return !h.Library.CatalogNeedsDescription(work, user, items[job.index])
+			})
+			if i >= CatalogCheckLimit {
+				at := CatalogCheckLimit - 1
+				job := queued[i]
+				copy(queued[at+1:i+1], queued[at:i])
+				queued[at] = job
+			}
+		}
 	}
 	for _, job := range queued {
 		jobs <- job

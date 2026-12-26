@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.161.0':
+          'Catalog availability can now check a movie or a series it already knows while waiting for other episode lists. If a source reaches its request limit, you can refresh the page a few seconds later.',
         '0.160.0':
           'You can now preview and copy anonymous reports about TV guide gaps, IPTV channels, missing versions and slow addons.',
         '0.159.0':

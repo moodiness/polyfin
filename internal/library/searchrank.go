@@ -111,9 +111,12 @@ func (t searchTerm) otherScript(name string) bool {
 // match is how the best of names matches t.
 func (t searchTerm) match(names ...string) match {
 	best := matchNone
-	for _, name := range names {
-		if name != "" {
+	for i, name := range names {
+		if name != "" && (i == 0 || name != names[0]) {
 			best = min(best, t.matchFolded(iptv.FoldName(name)))
+			if best == matchExact {
+				break
+			}
 		}
 	}
 	return best
