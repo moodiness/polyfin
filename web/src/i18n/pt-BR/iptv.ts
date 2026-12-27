@@ -51,7 +51,7 @@ const iptv: typeof en = {
       too_large: 'A última busca falhou: o guia tem mais de 300 MB.',
       malformed: 'A última busca falhou: este arquivo não é um guia XMLTV.',
       channels_unreachable:
-        'A última busca falhou: o complemento não listou os canais deste catálogo. Tente novamente mais tarde.',
+        'O Polyfin salvou o guia, mas a lista de canais estava indisponível. Quando a lista voltar, você poderá associar os canais ao guia salvo.',
       rate_limited: 'O provedor pediu para aguardar antes de baixar o guia novamente.',
       file_unreadable:
         'A última busca falhou: o arquivo sumiu, ou o Polyfin não consegue mais lê-lo.',

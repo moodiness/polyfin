@@ -36,6 +36,7 @@ const livetv = {
       notShown: 'Not in Live TV',
       addonOff: 'Addon turned off',
       missing: 'No longer available',
+      channelsUnavailable: 'Channel list unavailable',
       failed: 'Guide download failed',
       noGuide: 'No guide',
       notFetched: 'Not fetched yet',

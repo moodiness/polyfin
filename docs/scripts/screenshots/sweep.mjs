@@ -132,42 +132,76 @@ const steps = [
       await page.locator(picker).click()
       await page.waitForSelector('dialog[open] nav a[aria-current="page"][href$="/general"]')
       await page.locator('dialog[open] nav a[href$="/tracking"]').click()
-      await page.waitForSelector('main nav a[aria-current="page"][href$="/tracking"]')
+      // The new tab can be current before the old form finishes scrolling back to the top.
+      // The sticky picker moves down the screen as that scroll ends.
+      const tab = 'main nav a[aria-current="page"][href$="/tracking"]'
+      await page.waitForSelector(tab)
+      await page.waitForFunction(
+        () => window.scrollY === 0 && !document.querySelector('dialog[open]'),
+      )
       const viewport = page.viewport()
       try {
         await page.setViewport({ ...viewport, width: 320 })
-        await page.waitForFunction(
-          () => {
-            const tab = document.querySelector('main nav a[aria-current="page"]')
-            const { left, right } = tab.getBoundingClientRect()
-            return left >= 0 && right <= innerWidth
-          },
-          { timeout: 5000 },
-        )
+        await page.waitForFunction(inView, { timeout: 5000 }, tab, 320)
       } finally {
         await page.setViewport(viewport)
       }
-      await page.locator(picker).click()
-      await page.waitForSelector('dialog[open] nav a[aria-current="page"][href$="/tracking"]')
+      await page.waitForFunction(inView, { timeout: 5000 }, tab, viewport.width)
+      await rest(page)
+      const current = 'dialog[open] nav a[aria-current="page"][href$="/tracking"]:focus'
+      await reopenSections(page, picker, current)
+      try {
+        await page.setViewport({ ...viewport, width: 667, height: 320 })
+        await page.waitForFunction(inView, { timeout: 5000 }, current, 667)
+      } finally {
+        await page.setViewport(viewport)
+      }
+      await page.waitForFunction(inView, { timeout: 5000 }, current, viewport.width)
     },
     check: settingsGroupsShown,
+  },
+  {
+    name: 'phone menu on the last settings section',
+    url: '/settings/tracking',
+    widths: [390],
+    async act(page) {
+      await page.locator('header button[aria-haspopup="dialog"]').click()
+      const current = 'dialog[open] nav a[aria-current="page"][href$="/tracking"]:focus'
+      await page.waitForFunction(inView, { timeout: 5000 }, current, 390)
+      await page.keyboard.press('Escape')
+      await page.waitForSelector('dialog[open]', { hidden: true })
+      await page.waitForSelector('header button[aria-haspopup="dialog"]:focus')
+    },
   },
   {
     name: 'search settings with unsaved edits',
     url: '/settings/general',
     widths: [390, 1440],
-    languages: ['en'],
     async act(page) {
       const field = '#server-name input'
       const search = 'main input[type="search"]'
       const target = 'a[href$="/playback#redirect-android-ranges"]'
+      const save = 'main button[type="submit"][form]:enabled'
       await page.locator(field).fill('Unsaved name')
+      await page.waitForSelector(save, { visible: true })
       await page.focus(search)
       const position = await page.evaluate(() => {
         window.scrollTo({ top: 500, behavior: 'instant' })
         return window.scrollY
       })
       await page.keyboard.sendCharacter('Moonfin Android')
+      await page.waitForSelector(target)
+      await page.waitForSelector(save, { hidden: true })
+      const viewport = page.viewport()
+      if (viewport.width === 390) {
+        try {
+          await page.setViewport({ ...viewport, width: 320, height: 320 })
+          await page.waitForFunction(inView, { timeout: 5000 }, target, 320)
+          await page.waitForFunction(inView, { timeout: 5000 }, search + ':focus', 320)
+        } finally {
+          await page.setViewport(viewport)
+        }
+      }
       await page.locator(target).click()
       await page.waitForSelector('dialog[open][aria-describedby]')
       await page.keyboard.press('Escape')
@@ -175,6 +209,7 @@ const steps = [
       await page.focus(search)
       await page.keyboard.press('Escape')
       await page.waitForSelector(field, { visible: true })
+      await page.waitForSelector(save, { visible: true })
       if ((await page.$eval(field, (input) => input.value)) !== 'Unsaved name') {
         return [{ kind: 'step', detail: 'leaving the search lost an unsaved setting' }]
       }
@@ -911,9 +946,51 @@ async function rest(page) {
   )
 }
 
-/**
- * Settings shows the same four groups in the phone menu and the section picker.
- */
+// A locator would scroll a clipped link into view, hiding a broken menu or a covered result.
+function inView(selector, width) {
+  const element = document.querySelector(selector)
+  if (!element || innerWidth !== width) return false
+  const { top, bottom, left, right } = element.getBoundingClientRect()
+  return (
+    left >= 0 &&
+    right <= innerWidth &&
+    top >= 0 &&
+    bottom <= innerHeight &&
+    element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+  )
+}
+
+// Keep the actual hit and the button's position for intermittent failures after resizing.
+async function reopenSections(page, picker, current) {
+  const hit = await page.evaluateHandle((selector) => {
+    const trace = {}
+    document.addEventListener(
+      'click',
+      (event) => {
+        const button = document.querySelector(selector)
+        const { x, y, width, height } = button.getBoundingClientRect()
+        trace.button = [x, y, width, height].map(Math.round)
+        trace.click = [event.clientX, event.clientY]
+        trace.target = button.contains(event.target) ? 'picker' : event.target.tagName
+        trace.scrollY = window.scrollY
+      },
+      { capture: true, once: true },
+    )
+    return trace
+  }, picker)
+  try {
+    await page.locator(picker).click()
+    await page.waitForSelector(current)
+  } catch (error) {
+    throw new Error(
+      `${error.message} on reopening Sections: ${JSON.stringify(await hit.jsonValue())}`,
+    )
+  } finally {
+    await hit.dispose()
+  }
+}
+
+/** Settings shows the same four groups in the phone menu and the section picker. */
 function settingsGroupsShown() {
   const groups = [...document.querySelectorAll('dialog[open] nav [role="group"]')].filter(
     (group) =>

@@ -29,6 +29,7 @@ import {
   Badge,
   Block,
   ButtonLink,
+  cx,
   EmptyState,
   FigureTile,
   IconTile,
@@ -45,7 +46,7 @@ import {
 } from '@/ui'
 import {
   catalogState,
-  failingGuides,
+  guideProblems,
   guideSummary,
   guidesLink,
   isIptv,
@@ -146,8 +147,8 @@ function TvCatalogs({ libraries, addons }: { libraries: Library[]; addons: Addon
         const addon = byId.get(library.addonId)
         const iptv = addon !== undefined && isIptv(addon)
         const name = library.name ?? library.catalogName
-        const state = catalogState(t, library, addon?.enabled === false)
-        const failing = failingGuides(library)
+        const problems = guideProblems(library)
+        const state = catalogState(t, library, addon?.enabled === false, problems)
         const open = library.enabled && library.browsable
         const kind =
           addon?.kind === 'hdhomerun'
@@ -183,7 +184,7 @@ function TvCatalogs({ libraries, addons }: { libraries: Library[]; addons: Addon
                 </PhoneState>
                 {/* Under the second line, as a TV library's guides on Libraries: one more line,
                     not a block of its own. */}
-                {(!library.enabled || failing.length > 0) && (
+                {(!library.enabled || problems.guides.length > 0) && (
                   <div className="mt-0.5 basis-full space-y-0.5 text-ink-2">
                     {!library.enabled && (
                       <p>
@@ -196,8 +197,14 @@ function TvCatalogs({ libraries, addons }: { libraries: Library[]; addons: Addon
                         </Link>
                       </p>
                     )}
-                    {failing.map((guide) => (
-                      <p key={guide.id} className="flex items-start gap-1.5 text-danger">
+                    {problems.guides.map((guide) => (
+                      <p
+                        key={guide.id}
+                        className={cx(
+                          'flex items-start gap-1.5',
+                          guide.error === 'channels_unreachable' ? 'text-warn' : 'text-danger',
+                        )}
+                      >
                         <WarningCircleIcon
                           size="1rem"
                           aria-hidden="true"

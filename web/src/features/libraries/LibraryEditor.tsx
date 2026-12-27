@@ -35,7 +35,7 @@ import {
 } from '@/api'
 import { lineupPath } from '@/features/iptv/lineup'
 import {
-  failingGuides,
+  guideProblems,
   guideSummary,
   guidesLink,
   isIptv,
@@ -1106,14 +1106,16 @@ function TvSummary({
       </div>
     )
   }
-  const failing = failingGuides(library).length
+  const problems = guideProblems(library)
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
       <span className="text-ink-2">{guideSummary(t, language, library)}</span>
-      {failing > 0 && (
+      {problems.guides.length > 0 && (
         <span className="flex items-center gap-1.5 text-warn">
           <WarningIcon size="1rem" aria-hidden="true" className="shrink-0" />
-          {t.livetv.failing(failing)}
+          {problems.downloads > 0
+            ? t.livetv.failing(problems.downloads)
+            : t.livetv.states.channelsUnavailable}
         </span>
       )}
       <Link

@@ -35,6 +35,125 @@ func (e env) mappingsOf(key addons.LibraryKey, guides []addons.Guide) []string {
 	return result
 }
 
+func TestGuideMappingRecoversWithoutAnotherDownload(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	now := time.Now().UTC().Truncate(time.Minute)
+	channels := []stremio.Meta{tvChannel("news", "News")}
+	addon := newSectionsAddon(nil, false, map[string][]stremio.Meta{wholeLive: channels})
+	addon.status[wholeLive] = 503
+	e.installServing(scope, addon)
+	key := addons.LibraryKey{AddonID: e.installedID(scope, "sections"), CatalogType: "tv", CatalogID: "live"}
+	guide := newGuideServer(t, `<tv><channel id="local"><display-name>News</display-name></channel>`+
+		programme("local", now.Add(-time.Hour), now.Add(time.Hour), "Local")+`</tv>`)
+	other := newGuideServer(t, "")
+	other.set("", 503)
+	before, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}, {URL: other.url}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := before.Guides[0]; g.Error != GuideChannelsUnreachable || g.FetchedAt == nil || g.Programmes != 1 || g.Failures != 0 {
+		t.Fatalf("guide saved while the channels were unavailable: %q, %d programmes, %d failures", g.Error, g.Programmes, g.Failures)
+	}
+	c, err := e.service.addons.LiveCatalogOf(ctx, scope, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.mapChannels(ctx, c, automapAutomatic, nil, channels, false); err != nil {
+		t.Fatal(err)
+	}
+	partial, err := e.service.CatalogGuides(ctx, scope, key)
+	if err != nil || partial.Guides[0].Error != GuideChannelsUnreachable {
+		t.Fatalf("a partial list cleared the warning: %v", err)
+	}
+	addon.set(func(a *sectionsAddon) { delete(a.status, wholeLive) })
+	if _, err := e.service.MarkAddonStale(ctx, key.AddonID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.Automap(withRefreshing(ctx), scope, key, AutomapUnmapped); err != nil {
+		t.Fatal(err)
+	}
+	after, err := e.service.CatalogGuides(ctx, scope, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := after.Guides[0]; g.Error != "" || after.Mapped != 1 || g.Generation != before.Guides[0].Generation || guide.downloads.Load() != 1 {
+		t.Errorf("recovered guide: %q, %d mapped, %d downloads", g.Error, after.Mapped, guide.downloads.Load())
+	}
+	if g := after.Guides[1]; g.Error != guideUnreachable || g.Failures != 1 || g.RetryAt == nil ||
+		before.Guides[1].RetryAt == nil || !g.RetryAt.Equal(*before.Guides[1].RetryAt) {
+		t.Errorf("failed guide: %q, %d failures, next attempt %v", g.Error, g.Failures, g.RetryAt)
+	}
+}
+
+func TestReturningChannelsUseTheGuideSavedDuringAnOutage(t *testing.T) {
+	t.Parallel()
+	t.Run("viewer", func(t *testing.T) { checkReturningChannels(t, false) })
+	t.Run("map missing first", func(t *testing.T) { checkReturningChannels(t, true) })
+}
+
+func checkReturningChannels(t *testing.T, mapFirst bool) {
+	t.Helper()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	now := time.Now().UTC().Truncate(time.Minute)
+	addon := newSectionsAddon(nil, false, map[string][]stremio.Meta{wholeLive: {
+		tvChannel("news", "News"), tvChannel("pinned", "Regional"), tvChannel("off", "Other"),
+	}})
+	e.installServing(scope, addon)
+	key := addons.LibraryKey{AddonID: e.installedID(scope, "sections"), CatalogType: "tv", CatalogID: "live"}
+	listings := func(id string) string {
+		return `<tv><channel id="` + id + `"><display-name>News</display-name></channel>` +
+			programme(id, now.Add(-time.Hour), now.Add(time.Hour), id) + `</tv>`
+	}
+	guide := newGuideServer(t, listings("old"))
+	saved, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}})
+	if err != nil || saved.Mapped != 1 {
+		t.Fatalf("initial mapping: %d, %v", saved.Mapped, err)
+	}
+	pinned, off := itemID(channelKey("pinned")), itemID(channelKey("off"))
+	if _, err := e.service.SetMapping(ctx, scope, key, pinned, &saved.Guides[0].ID, new("old")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.SetMapping(ctx, scope, key, off, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	// No retained catalog page can answer while the addon is down.
+	e.service.pages.DeleteFunc(func(pageKey, fetched[[]stremio.Meta]) bool { return true })
+	if _, err := e.service.db.Exec(ctx, "DELETE FROM catalog_pages WHERE addon_id = $1", key.AddonID); err != nil {
+		t.Fatal(err)
+	}
+	addon.set(func(a *sectionsAddon) { a.status[wholeLive] = 503 })
+	guide.set(listings("new"), 0)
+	if err := e.service.RefreshGuide(ctx, scope, key); err != nil {
+		t.Fatal(err)
+	}
+	down, err := e.service.CatalogGuides(ctx, scope, key)
+	if err != nil || down.Guides[0].Error != GuideChannelsUnreachable {
+		t.Fatalf("expected the new guide to await its channels: %v", err)
+	}
+	addon.set(func(a *sectionsAddon) { delete(a.status, wholeLive) })
+	if mapFirst {
+		if got, err := e.service.Automap(withRefreshing(ctx), scope, key, AutomapUnmapped); err != nil || got.Changed != 1 {
+			t.Fatalf("expected just the obsolete automatic mapping to change: %+v, %v", got, err)
+		}
+	}
+	programs, err := e.service.Programs(withRefreshing(ctx), e.member, now, now.Add(time.Second))
+	if got := programTitles(programs); err != nil || !slices.Equal(got, []string{"News: new"}) {
+		t.Fatalf("programmes after recovery: %v, %v", got, err)
+	}
+	after, err := e.service.CatalogGuides(ctx, scope, key)
+	if err != nil || after.Guides[0].Error != "" || guide.downloads.Load() != 2 {
+		t.Errorf("expected a recovered guide without a third download: %v", err)
+	}
+	maps, err := e.service.catalogMaps(ctx, key)
+	if err != nil || !maps[pinned].manual || maps[pinned].xmltv == nil || *maps[pinned].xmltv != "old" ||
+		!maps[off].manual || maps[off].guide != nil {
+		t.Errorf("manual choices changed during recovery: %v", err)
+	}
+}
+
 func TestAddonGuideFollowsNewChannelIDsWithoutDownloading(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

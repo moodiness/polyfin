@@ -38,6 +38,7 @@ const livetv: typeof en = {
       notShown: 'Hors de la TV en direct',
       addonOff: 'Addon désactivé',
       missing: 'Plus disponible',
+      channelsUnavailable: 'Liste des chaînes indisponible',
       failed: 'Échec du guide',
       noGuide: 'Sans guide',
       notFetched: 'Pas encore récupéré',

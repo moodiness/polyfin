@@ -51,7 +51,7 @@ const iptv: typeof en = {
       too_large: 'La dernière récupération a échoué\u202f: le guide dépasse 300 Mo.',
       malformed: 'La dernière récupération a échoué\u202f: ce fichier n’est pas un guide XMLTV.',
       channels_unreachable:
-        'La dernière récupération a échoué\u202f: l’addon n’a pas donné les chaînes de ce catalogue. Réessayez plus tard.',
+        'Polyfin a enregistré le guide, mais la liste des chaînes était indisponible. Dès son retour, vous pouvez associer les chaînes au guide enregistré.',
       rate_limited: 'Le fournisseur demande de patienter avant de télécharger à nouveau le guide.',
       file_unreadable:
         'La dernière récupération a échoué\u202f: le fichier a disparu, ou Polyfin ne peut plus le lire.',

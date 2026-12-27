@@ -27,9 +27,11 @@ export function guidesLink(scope: Scope, library: Library, iptv: boolean): strin
       })
 }
 
-/** The guides of a saved TV catalog whose last download failed. */
-export function failingGuides(library: Library) {
-  return (library.guides ?? []).filter((guide) => guide.error !== '')
+/** A saved guide awaiting its channels needs attention, but its download succeeded. */
+export function guideProblems(library: Library) {
+  const guides = (library.guides ?? []).filter((guide) => guide.error !== '')
+  const downloads = guides.filter((guide) => guide.error !== 'channels_unreachable').length
+  return { guides, downloads }
 }
 
 /**
@@ -40,13 +42,15 @@ export function catalogState(
   t: Messages,
   library: Library,
   addonOff: boolean,
+  problems: ReturnType<typeof guideProblems>,
 ): { tone: StatusTone; label: string } {
   const states = t.livetv.states
   if (addonOff) return { tone: 'danger', label: states.addonOff }
   if (!library.browsable) return { tone: 'danger', label: states.missing }
   if (!library.enabled) return { tone: 'muted', label: states.notShown }
   const guides = library.guides ?? []
-  if (failingGuides(library).length > 0) return { tone: 'danger', label: states.failed }
+  if (problems.downloads > 0) return { tone: 'danger', label: states.failed }
+  if (problems.guides.length > 0) return { tone: 'warn', label: states.channelsUnavailable }
   if (guides.length === 0) return { tone: 'warn', label: states.noGuide }
   if (guides.every((guide) => guide.fetchedAt === null)) {
     return { tone: 'muted', label: states.notFetched }

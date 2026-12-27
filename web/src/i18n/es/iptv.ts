@@ -51,7 +51,7 @@ const iptv: typeof en = {
       too_large: 'La última descarga falló: la guía supera los 300 MB.',
       malformed: 'La última descarga falló: este archivo no es una guía XMLTV.',
       channels_unreachable:
-        'La última descarga falló: la extensión no devolvió los canales de este catálogo. Inténtelo de nuevo más tarde.',
+        'Polyfin guardó la guía, pero la lista de canales no estaba disponible. Cuando vuelva a estarlo, podrá asociar los canales a la guía guardada.',
       rate_limited: 'El proveedor ha pedido que se espere antes de volver a descargar la guía.',
       file_unreadable:
         'La última descarga falló: el archivo ya no está, o Polyfin ya no puede leerlo.',

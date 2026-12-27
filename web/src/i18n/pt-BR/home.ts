@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.167.0':
+          'No celular, os menus abrem na página atual. Limpe a busca nas configurações para voltar às suas alterações. A TV ao vivo pode reutilizar o guia salvo assim que a lista de canais voltar a ficar disponível.',
         '0.166.0':
           'No celular, abra Seções ao lado do campo de busca para acessar qualquer seção das configurações. A busca nas configurações aceita palavras em qualquer ordem.',
         '0.165.0':

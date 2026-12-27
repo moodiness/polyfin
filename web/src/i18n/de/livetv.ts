@@ -39,6 +39,7 @@ const livetv: typeof en = {
       notShown: 'Nicht im Live-TV',
       addonOff: 'Add-on deaktiviert',
       missing: 'Nicht mehr verfügbar',
+      channelsUnavailable: 'Senderliste nicht verfügbar',
       failed: 'Download des Fernsehprogramms fehlgeschlagen',
       noGuide: 'Kein Fernsehprogramm',
       notFetched: 'Noch nicht abgerufen',

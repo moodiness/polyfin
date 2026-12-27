@@ -41,6 +41,52 @@ func tvGuide(libraries []map[string]any) map[string]any {
 	return nil
 }
 
+func TestHealthDistinguishesMissingChannelsFromAFailedGuideDownload(t *testing.T) {
+	t.Parallel()
+	api := newTestAPI(t, 10)
+	admin := api.signedIn("root", true)
+	var offline atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/manifest.json":
+			_, _ = io.WriteString(w, `{"id":"tv","name":"TV","version":"1.0.0","resources":["catalog"],
+				"catalogs":[{"type":"tv","id":"channels","name":"News"}]}`)
+		case r.URL.Path == "/guide.xml" && !offline.Load():
+			_, _ = io.WriteString(w, `<tv><channel id="1"><display-name>News</display-name></channel></tv>`)
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	t.Cleanup(server.Close)
+	status, body, _ := admin.call(http.MethodPost, "/scopes/shared/addons", map[string]string{"manifestUrl": server.URL + "/manifest.json"})
+	if status != http.StatusCreated {
+		t.Fatalf("installing: %d", status)
+	}
+	target := map[string]any{"addonId": body["id"], "catalogType": "tv", "catalogId": "channels", "url": server.URL + "/guide.xml"}
+	check := func(method, path, failure, message string) {
+		t.Helper()
+		if status, _, _ := admin.guideCall(method, path, target); status != http.StatusOK {
+			t.Fatalf("guide request: %d", status)
+		}
+		var answer struct{ Problems []healthProblemJSON }
+		if status := admin.raw(http.MethodGet, "/health/problems", "", &answer); status != http.StatusOK {
+			t.Fatalf("health problems: %d", status)
+		}
+		for _, p := range answer.Problems {
+			if p.Code == problemGuide {
+				if p.Failure != failure || !strings.Contains(p.text("en"), message) {
+					t.Errorf("guide warning: %q, %q", p.Failure, p.text("en"))
+				}
+				return
+			}
+		}
+		t.Error("missing guide warning")
+	}
+	check(http.MethodPut, "/scopes/shared/guides", "channels_unreachable", "channel list was unavailable")
+	offline.Store(true)
+	check(http.MethodPost, "/scopes/shared/guides/refresh", "", "guide fetch failed")
+}
+
 // The Libraries page sets a TV catalog's guide, which is fetched at once
 // and shown redacted with how the fetch went, and refreshes it on demand.
 func TestTVCatalogGuides(t *testing.T) {

@@ -237,6 +237,8 @@ const system = {
             : `${owner}’s smart list ${name} lists nothing: the catalogs it drew from are gone. Other catalogs are to be chosen for it.`,
         virtualChannelSource: (name: string) =>
           `The channel ${name} airs a source that no longer exists. Choose another source for it.`,
+        guideChannels: (name: string) =>
+          `The guide for ${name} was saved, but the channel list was unavailable.`,
         guide: (name: string) => `${name}: the last programme guide fetch failed.`,
         paused: (host: string) => `Thumbnails paused for ${host}: it asked to slow down.`,
         hostErrorFile: (host: string, since: string) =>

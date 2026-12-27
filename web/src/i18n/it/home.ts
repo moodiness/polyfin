@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.167.0':
+          'Sul telefono, i menu si aprono sulla pagina corrente. Cancella la ricerca nelle impostazioni per ritrovare le tue modifiche. Quando torna disponibile la lista dei canali, la TV in diretta può riutilizzare la guida salvata.',
         '0.166.0':
           'Sul telefono, apri Sezioni accanto al campo di ricerca per passare a qualsiasi sezione delle impostazioni. Puoi cercare le impostazioni digitando le parole in qualsiasi ordine.',
         '0.165.0':

@@ -51,7 +51,7 @@ const iptv: typeof en = {
       too_large: 'Der letzte Abruf ist fehlgeschlagen: Das Fernsehprogramm ist größer als 300 MB.',
       malformed: 'Der letzte Abruf ist fehlgeschlagen: Diese Datei ist kein XMLTV-Fernsehprogramm.',
       channels_unreachable:
-        'Der letzte Abruf ist fehlgeschlagen: Das Add-on hat die Kanäle dieses Katalogs nicht aufgelistet. Versuche es später erneut.',
+        'Polyfin hat das Fernsehprogramm gespeichert, aber die Senderliste war nicht verfügbar. Sobald sie wieder verfügbar ist, kannst du die Sender dem gespeicherten Programm zuordnen.',
       rate_limited:
         'Der Anbieter bittet um eine Pause vor dem nächsten Download des Programmführers.',
       file_unreadable:

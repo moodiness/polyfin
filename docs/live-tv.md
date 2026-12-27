@@ -525,6 +525,8 @@ Some IPTV addons publish no Native EPG guide, while their provider publishes one
 
 Before downloading anything again, open **Guides** and choose **Report a problem**. Polyfin checks the saved programmes for the current time. A successful download can still leave gaps.
 
+**Channel list unavailable** means Polyfin saved the XMLTV guide but could not list the channels to match them. When a TV addon returns a complete, non-empty channel list, Polyfin can finish matching with the saved guide. Manual choices stay in place. A partial list keeps the warning. A failed guide download has its own retry schedule.
+
 - `onGuide` counts channels with a current programme in their assigned guide. `onOtherGuide` counts those another guide can cover.
 - Of the mapped channels still missing a programme, `gapBeforeNext` counts those with a later show and `noNext` those with no more listings.
 - `manualGaps` and `replayGaps` are part of those gaps. A manual assignment takes precedence over Replay. Neither can borrow a programme.
@@ -653,7 +655,7 @@ Channels are mapped again from what is kept, without downloading:
 
 - after every download, list refresh and change of an IPTV source's options;
 - when a TV addon lists new channel IDs. Polyfin matches the new channels against the saved guides. A missing page or failed section cannot remove the mappings of channels it leaves out.
-- from **Automatic mapping**, on the **Guides** page. **Map channels without a guide**, its main button, maps only the channels without a mapping. **Remap every channel**, a secondary button, remaps every channel, after asking.
+- from **Automatic mapping**, on the **Guides** page. **Map channels without a guide** fills missing matches. When the channel list returns after an outage, this includes automatic matches whose XMLTV ID has disappeared from the new guide. The page updates without discarding unsaved changes to the guide list. **Remap every channel** remaps every channel after asking.
 
 The **Guide mapping** page lists the catalog's channels. You can show all channels, channels with or without a guide, manual assignments, or channels with **No programme now**.
 
