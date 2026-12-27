@@ -228,6 +228,8 @@ type Service struct {
 	catalogWaits    catalogWaits
 	catalogSlots    *addonSlots[string]
 	failedRefreshes *cache.Cache[pageKey, time.Time]
+	// failedPages holds retry times for catalog availability, never results.
+	failedPages *cache.Cache[pageKey, pageFailure]
 	// tooLarge are the live TV catalogs whose whole list was too large or
 	// too slow lately, read by section meanwhile, and tooLargeMu notes
 	// each once (see livesections.go).
@@ -611,6 +613,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 	s.libraryImages = cache.NewLasting[pageKey, fetched[foundImage]](1000, s.keptCatalogLife, clock)
 	s.catalogIndexes = cache.NewLasting[indexKey, *catalogIndex](1000, s.keptCatalogLife, clock).Sized(indexBytes, indexSize)
 	s.catalogSlots = newAddonSlots[string](catalogHostFetches)
+	s.failedPages = cache.NewLasting[pageKey, pageFailure](500, func() time.Duration { return catalogWaitMost }, clock)
 	s.failedRefreshes = cache.NewLasting[pageKey, time.Time](4000, func() time.Duration { return failedRefreshWait }, clock)
 	s.tooLarge = cache.NewLasting[catalogRef, time.Time](1000, func() time.Duration { return tooLargeWait }, clock)
 	s.unplayable = cache.NewLasting[unplayableKey, struct{}](10_000, func() time.Duration { return unplayableFor }, clock)
@@ -1690,6 +1693,9 @@ type Page struct {
 	// read so far of a catalog that may list more. An IPTV source's stored
 	// lists are counted whole, so their pages are never partial.
 	Partial bool
+	// SourcesIncomplete reports an interrupted listing or search. A page
+	// with no items in that case is not a confirmed empty result.
+	SourcesIncomplete bool
 }
 
 // Children lists a folder's children: a library's titles or collections, a
@@ -1866,7 +1872,8 @@ func (s *Service) libraryChildren(ctx context.Context, v view, l library, start,
 		return s.narrowedLibraryTitles(ctx, v, l, src, start, count)
 	}
 	metas, total, err := s.window(ctx, v, src, start, count)
-	if cutShort(err, len(metas)) {
+	incomplete := cutShort(err, len(metas))
+	if incomplete {
 		s.logger.Debug("A listing ends at a catalog page the addon could not give", "catalog", src.catalog.ID, "error", err)
 	} else if err != nil {
 		return Page{}, err
@@ -1889,6 +1896,7 @@ func (s *Service) libraryChildren(ctx context.Context, v view, l library, start,
 		s.addGenerated(ctx, v, items, records)
 	}
 	result := page(items, start, totalWithinMax(total, l.maxItems))
+	result.SourcesIncomplete = incomplete
 	// A catalog without pages is read whole, and an IPTV source's stored
 	// lists are counted whole: only a paged catalog's total can be short.
 	result.Partial = result.More && src.paged() && !s.storedWindow(v, src)
@@ -3849,7 +3857,8 @@ func listEpisodes(series Item, shown, meta stremio.Meta, recorded seriesRecords,
 // among the titles Polyfin keeps (see search), for titles of the given
 // kinds, then among the titles administrators renamed.
 func (s *Service) Search(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int) ([]Item, error) {
-	return s.searchFor(ctx, user, term, kinds, limit, searchOptions{})
+	items, _, err := s.searchFor(ctx, user, term, kinds, limit, searchOptions{})
+	return items, err
 }
 
 type searchOptions struct {
@@ -3857,17 +3866,17 @@ type searchOptions struct {
 	copies bool // keep separately playable IDs for the availability catalog
 }
 
-func (s *Service) searchFor(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int, options searchOptions) ([]Item, error) {
+func (s *Service) searchFor(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int, options searchOptions) ([]Item, bool, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	items, err := s.search(ctx, v, term, kinds, limit, options)
+	items, incomplete, err := s.search(ctx, v, term, kinds, limit, options)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	items = append(items, s.renamed(ctx, v, term, kinds, items, limit)...)
-	return s.overridden(items), nil
+	return s.overridden(items), incomplete, nil
 }
 
 // renamed returns the items of the given kinds an administrator renamed so
@@ -3917,7 +3926,7 @@ const peopleGrace = 300 * time.Millisecond
 // title (see oneEach), ranked by how its name matches the term (see
 // searchrank.go), the addons' titles before the kept ones of the same
 // match, and limit at most are kept.
-func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind, limit int, options searchOptions) ([]Item, error) {
+func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind, limit int, options searchOptions) ([]Item, bool, error) {
 	limit = min(limit, searchLimit)
 	var stored []record
 	var storedErr error
@@ -3934,16 +3943,16 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 	sources := standInCatalogs(v, catalogKinds, true, func(entry installed, catalog stremio.Catalog) (source, bool) {
 		return source{addon: entry, catalog: catalog, search: term, first: true}, searchable(catalog)
 	})
-	titles := s.searched(ctx, v, sources, limit, func() bool {
+	titles, incomplete := s.searched(ctx, v, sources, limit, func() bool {
 		<-storing
 		return len(stored) > 0
 	})
 	<-storing
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if storedErr != nil {
-		return nil, storedErr
+		return nil, false, storedErr
 	}
 	t := newSearchTerm(term)
 	// Sorting positions avoids copying whole descriptions and manifests.
@@ -4019,7 +4028,7 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 	for _, i := range order[:min(len(order), limit)] {
 		result = append(result, items[i])
 	}
-	return result, errors.Join(s.save(ctx, records), s.saveNew(ctx, translated))
+	return result, incomplete, errors.Join(s.save(ctx, records), s.saveNew(ctx, translated))
 }
 
 // searched reads the first page of each search catalog, together, and
@@ -4038,7 +4047,8 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 // the deadline as an addon's search would, one that found none starts
 // none. A search that only the kept titles answered before its patience
 // leaves no addon out: the addons are merely slower than the database.
-func (s *Service) searched(ctx context.Context, v view, sources []source, need int, stored func() bool) []listed {
+func (s *Service) searched(ctx context.Context, v view, sources []source, need int, stored func() bool) ([]listed, bool) {
+	expected := len(sources)
 	sources = slices.DeleteFunc(slices.Clone(sources), s.skipsSearch)
 	lists := make([][]stremio.Meta, len(sources))
 	asked, answered := make([]bool, len(sources)), make([]bool, len(sources))
@@ -4086,7 +4096,7 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 			mu.Unlock()
 			metas, _, err := s.window(ctx, v, src, 0, need)
 			// An app that stops waiting cancels ctx: nothing failed.
-			if err != nil && ctx.Err() == nil {
+			if err != nil && ctx.Err() == nil && !errors.Is(err, errPageRetry) {
 				s.logger.Warn("A search catalog could not be read", "addon", src.addon.addon.LogName(), "catalog", src.catalog.ID, "error", err)
 			}
 			mu.Lock()
@@ -4139,7 +4149,10 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 			result = append(result, l)
 		}
 	}
-	return result
+	// Snapshot the same answers as the titles above. A late reply can
+	// supply the next request, but cannot change this one's status.
+	incomplete := len(sources) != expected || slices.Contains(succeeded, false)
+	return result, incomplete
 }
 
 // done is closed once group is done.

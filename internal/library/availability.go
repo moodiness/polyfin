@@ -2,11 +2,13 @@ package library
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/stremio"
 )
 
 // CatalogCheckLimit caps checks across a viewer's pages and stream
@@ -97,12 +99,15 @@ func (s *Service) AvailabilityTitles(ctx context.Context, user accounts.User, te
 	if err != nil {
 		return Page{}, err
 	}
+	ctx = context.WithValue(ctx, availabilityKey{}, true)
 	if term = strings.TrimSpace(term); term != "" {
-		items, err := s.searchFor(ctx, user, term, []Kind{KindMovie, KindSeries}, searchLimit, searchOptions{within: true, copies: true})
+		items, incomplete, err := s.searchFor(ctx, user, term, []Kind{KindMovie, KindSeries}, searchLimit, searchOptions{within: true, copies: true})
 		if err != nil {
 			return Page{}, err
 		}
-		return slicePage(v.hidden.Without(items), start, count), nil
+		page := slicePage(v.hidden.Without(items), start, count)
+		page.SourcesIncomplete = incomplete
+		return page, nil
 	}
 	l, ok := v.library(parent)
 	if !ok || !l.showsCatalogTitles() {
@@ -110,6 +115,12 @@ func (s *Service) AvailabilityTitles(ctx context.Context, user accounts.User, te
 	}
 	p, err := s.libraryChildren(ctx, v, l, start, count, "", false)
 	if err != nil {
+		// Do not turn a storage, authorization or cancellation error into
+		// a successful page. Only the remote source can be unavailable.
+		if ctx.Err() == nil && errors.Is(err, errCutShort) && l.addon.addon.Stremio() &&
+			(errors.Is(err, errPageRetry) || stremio.FailureOf(err) != "") {
+			return Page{SourcesIncomplete: true}, nil
+		}
 		return Page{}, err
 	}
 	p.Items = slices.DeleteFunc(slices.Clone(s.overridden(p.Items)), func(i Item) bool {

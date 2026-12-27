@@ -110,6 +110,9 @@ func newAskingEnv(t *testing.T, addon *fakeAddon) askingEnv {
 	// The libraries find no image of their own: an image looked up as they
 	// are listed would read their pages too.
 	for _, catalog := range addon.manifest.Catalogs {
+		if !catalog.Browsable() {
+			continue
+		}
 		key := addons.LibraryKey{AddonID: e.addonID(addon.manifest.ID), CatalogType: catalog.Type, CatalogID: catalog.ID}
 		if err := e.addons.SetLibraryImage(t.Context(), addons.Shared(), key, addons.LibraryImageNone); err != nil {
 			t.Fatal(err)

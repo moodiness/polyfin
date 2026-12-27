@@ -29,7 +29,7 @@ const (
 	FailureServerError = "server_error"
 	// FailureHTTPError: the addon refused the request (another HTTP error).
 	FailureHTTPError = "http_error"
-	// FailureInvalidResponse: the answer was too large to be read.
+	// FailureInvalidResponse: the resource was too large or could not be decoded.
 	FailureInvalidResponse = "invalid_response"
 )
 

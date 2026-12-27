@@ -11,6 +11,10 @@ const account = {
       only: 'Show only available titles on this page',
       noneAvailable: 'No confirmed matches on this page. Clear the filter to see all results.',
       empty: 'No titles found on this page.',
+      sourcesUnavailable:
+        'A source could not return its titles. If the page stays empty, select Refresh to try again.',
+      partialResults:
+        'Some titles may be missing because a source did not respond. Select Refresh to try again.',
       alternative: 'Another catalog entry',
       page: 'Page',
       evidence:

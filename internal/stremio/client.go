@@ -292,12 +292,20 @@ func send(client *http.Client, request *http.Request) (*http.Response, error) {
 // request timeout ended fails as the addon not answering within it (see
 // timedOut).
 func (c *Client) get(ctx context.Context, manifestURL, target string, confined bool, timeout time.Duration) ([]byte, error) {
+	return readResource(ctx, c, manifestURL, target, confined, timeout, func(body []byte) ([]byte, error) { return body, nil })
+}
+
+// readResource counts the request once, after decoding the resource. Some
+// addons return an error document with HTTP 200. It must neither clear a
+// run of failures nor become an empty page in the caller's cache.
+func readResource[T any](ctx context.Context, c *Client, manifestURL, target string, confined bool, timeout time.Duration, decode func([]byte) (T, error)) (T, error) {
+	var zero T
 	parent := toSource(ctx)
 	ctx, cancel := c.bound(parent, timeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid URL", ErrUnreachable)
+		return zero, fmt.Errorf("%w: invalid URL", ErrUnreachable)
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", c.userAgent)
@@ -311,7 +319,7 @@ func (c *Client) get(ctx context.Context, manifestURL, target string, confined b
 		if !offNetwork(ctx, err) {
 			c.health.record(ctx, manifestURL, target, confined, started, failureOf(ctx, err), nil)
 		}
-		return nil, limitEnded(parent, ctx, timeout, err)
+		return zero, limitEnded(parent, ctx, timeout, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
@@ -329,19 +337,24 @@ func (c *Client) get(ctx context.Context, manifestURL, target string, confined b
 			refusal = &answer
 		}
 		c.health.record(ctx, manifestURL, target, confined, started, failure, refusal)
-		return nil, answer
+		return zero, answer
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
 		c.health.record(ctx, manifestURL, target, confined, started, failureOf(ctx, err), nil)
-		return nil, limitEnded(parent, ctx, timeout, fmt.Errorf("%w: %w", ErrUnreachable, err))
+		return zero, limitEnded(parent, ctx, timeout, fmt.Errorf("%w: %w", ErrUnreachable, err))
 	}
 	if len(body) > maxResponseBytes {
 		c.health.record(ctx, manifestURL, target, confined, started, FailureInvalidResponse, nil)
-		return nil, fmt.Errorf("%w: %w", ErrInvalidResponse, ErrTooLarge)
+		return zero, fmt.Errorf("%w: %w", ErrInvalidResponse, ErrTooLarge)
+	}
+	value, err := decode(body)
+	if err != nil {
+		c.health.record(ctx, manifestURL, target, confined, started, FailureInvalidResponse, nil)
+		return zero, err
 	}
 	c.health.record(ctx, manifestURL, target, confined, started, "", nil)
-	return body, nil
+	return value, nil
 }
 
 // timedOut is the error of a request the addon did not answer within the
