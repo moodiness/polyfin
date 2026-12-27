@@ -1,13 +1,96 @@
 package library
 
 import (
+	"context"
+	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 )
+
+// Pause a reader at the cancellation check before joining a shared read.
+// The other reader can finish after the cache miss, without a timer.
+type delayedPageReader struct {
+	context.Context
+	once       sync.Once
+	beforeJoin func()
+}
+
+func (c *delayedPageReader) Err() error {
+	c.once.Do(c.beforeJoin)
+	return c.Context.Err()
+}
+
+func TestSearchRecoverySharesTheAnswerAcrossACacheMiss(t *testing.T) {
+	t.Parallel()
+	for _, movies := range [][]string{{"Harbor Lights"}, {}} {
+		a := searchAddon("one", "First", false, movies...)
+		e := newAskingEnv(t, a)
+		src := source{addon: installed{addon: e.env.addon(t), shared: true}, catalog: a.manifest.Catalogs[0], search: "Harbor"}
+		ctx := context.WithValue(t.Context(), availabilityKey{}, true)
+		e.addon.mu.Lock()
+		e.addon.failing = "search="
+		e.addon.mu.Unlock()
+		if _, err := e.service.readPage(ctx, src, 0); err == nil {
+			t.Fatal("expected the first search to fail")
+		}
+		e.addon.mu.Lock()
+		e.addon.failing = ""
+		e.addon.mu.Unlock()
+		e.wait(catalogWaitFirst)
+		ask := func(c context.Context) {
+			t.Helper()
+			page, err := e.service.readPage(c, src, 0)
+			if err != nil || len(page) != len(movies) || len(page) > 0 && page[0].Name != movies[0] {
+				t.Fatalf("search for %v: %v, %v", movies, page, err)
+			}
+		}
+		ask(&delayedPageReader{Context: ctx, beforeJoin: func() { ask(ctx) }})
+		ask(ctx)
+		if calls, _, _ := e.addon.counts(); calls != 2 {
+			t.Errorf("search for %v: %d calls, want one failure and one retry", movies, calls)
+		}
+		if len(movies) == 0 {
+			e.wait(emptySearchLife + time.Second)
+			ask(ctx)
+			if calls, _, _ := e.addon.counts(); calls != 3 {
+				t.Errorf("after the empty page expired: %d calls, want 3", calls)
+			}
+		}
+	}
+}
+
+func TestConcurrentCatalogSearchHonoursANewRetryAfter(t *testing.T) {
+	t.Parallel()
+	a := searchAddon("find", "Find", false, "Bay")
+	e := newAskingEnv(t, a)
+	src := source{addon: installed{addon: e.env.addon(t), shared: true}, catalog: a.manifest.Catalogs[0], search: "Bay"}
+	ctx := context.WithValue(t.Context(), availabilityKey{}, true)
+	e.addon.mu.Lock()
+	e.addon.refusing, e.addon.retryAfter = true, "60"
+	e.addon.mu.Unlock()
+	delayed := &delayedPageReader{Context: ctx, beforeJoin: func() {
+		if _, err := e.service.readPage(ctx, src, 0); err == nil {
+			t.Fatal("expected a refusal")
+		}
+	}}
+	if _, err := e.service.readPage(delayed, src, 0); !errors.Is(err, errPageRetry) {
+		t.Errorf("delayed catalog reader: %v", err)
+	}
+	if calls, _, _ := e.addon.counts(); calls != 1 {
+		t.Errorf("during Retry-After: %d calls, want 1", calls)
+	}
+	e.addon.mu.Lock()
+	e.addon.refusing = false
+	e.addon.mu.Unlock()
+	if page, err := e.service.readPage(t.Context(), src, 0); err != nil || len(page) != 1 {
+		t.Fatalf("ordinary search: %v, %v", page, err)
+	}
+}
 
 func TestAvailabilityKeepsTheOtherSourcesDuringFailure(t *testing.T) {
 	t.Parallel()

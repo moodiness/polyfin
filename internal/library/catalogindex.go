@@ -97,8 +97,8 @@ var printSeed = maphash.MakeSeed()
 func printOf(metas []stremio.Meta) uint64 {
 	var h maphash.Hash
 	h.SetSeed(printSeed)
-	for _, meta := range metas {
-		h.WriteString(meta.ID)
+	for i := range metas {
+		h.WriteString(metas[i].ID)
 		h.WriteByte(0)
 	}
 	return h.Sum64()

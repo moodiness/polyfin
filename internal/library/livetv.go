@@ -89,7 +89,7 @@ func (s *Service) guideIcons(ctx context.Context, src source, ids []accounts.ID)
 	}
 	const query = `SELECT m.channel_id, gc.icon FROM live_guide_maps m JOIN live_guides g ON g.id = m.guide_id
 		JOIN live_guide_channels gc ON gc.guide_id = g.id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
-		WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND gc.icon <> ''`
+		WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND m.listed AND gc.icon <> ''`
 	var asked map[accounts.ID]bool
 	var rows pgx.Rows
 	var err error
@@ -128,7 +128,7 @@ func (s *Service) guideIcon(ctx context.Context, channel accounts.ID) (string, b
 	err := s.db.QueryRow(ctx, `SELECT gc.icon, `+addons.ConfinedSQL("a")+` FROM live_guide_maps m JOIN live_guides g ON g.id = m.guide_id
 		JOIN live_guide_channels gc ON gc.guide_id = g.id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
 		JOIN addons a ON a.id = m.addon_id
-		WHERE m.channel_id = $1 AND gc.icon <> '' ORDER BY m.addon_id, m.catalog_type, m.catalog_id LIMIT 1`, channel).Scan(&icon, &confined)
+		WHERE m.channel_id = $1 AND m.listed AND gc.icon <> '' ORDER BY m.addon_id, m.catalog_type, m.catalog_id LIMIT 1`, channel).Scan(&icon, &confined)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}

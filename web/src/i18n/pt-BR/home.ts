@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.165.0':
+          'Quando um complemento de TV muda os IDs dos canais, o Polyfin os associa à programação já salva. Após uma falha, buscas simultâneas compartilham a primeira resposta.',
         '0.164.0':
           'O relatório do guia de IPTV mostra quantos canais seu perfil pode ver e quantos têm um programa no ar. A tela inicial pode usar um segundo guia mesmo quando os canais demoram para carregar.',
         '0.163.0':

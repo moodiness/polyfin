@@ -2191,7 +2191,7 @@ func (s *Store) SetGuides(ctx context.Context, scope Scope, key LibraryKey, list
 // channel, once guides went away with their mappings.
 func recountMapped(ctx context.Context, tx pgx.Tx, key LibraryKey) error {
 	_, err := tx.Exec(ctx, `UPDATE libraries l SET guide_matched = least(guide_channels, (SELECT count(*) FROM live_guide_maps m
-		WHERE m.addon_id = l.addon_id AND m.catalog_type = l.catalog_type AND m.catalog_id = l.catalog_id AND m.guide_id IS NOT NULL))
+		WHERE m.addon_id = l.addon_id AND m.catalog_type = l.catalog_type AND m.catalog_id = l.catalog_id AND m.listed AND m.guide_id IS NOT NULL))
 		WHERE l.addon_id = $1 AND l.catalog_type = $2 AND l.catalog_id = $3`, key.AddonID, key.CatalogType, key.CatalogID)
 	return err
 }

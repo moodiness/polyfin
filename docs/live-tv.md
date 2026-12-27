@@ -531,6 +531,8 @@ Before downloading anything again, open **Guides** and choose **Report a problem
 
 These totals cover this catalog's XMLTV mappings before app and viewer filters. They exclude Native EPG listings. Each guide appears in saved order with its download result.
 
+For a TV addon, open **Content › Live TV › Guides and mapping** on the affected catalog. If the channels still play but the grid and **On Now** are empty, reopen the channel list after the addon refreshes. Polyfin checks for changed channel IDs when it reads the complete list. You can also choose **Map channels without a guide** to retry with the saved listings. If a channel still has no match, check its name and XMLTV ID in **Guide mapping**.
+
 For IPTV, **Your profile** shows the same source through the signed-in account's channel rules. Opening a shared source as an administrator shows the administrator's own counts. The report never looks up another viewer.
 
 - `profile.channels` counts visible channels. If it is zero, check Live TV access, the source and its categories, channel rules and **Show in apps**.
@@ -650,6 +652,7 @@ A channel whose catalog or line-up gives no logo, such as a tuner's, shows the i
 Channels are mapped again from what is kept, without downloading:
 
 - after every download, list refresh and change of an IPTV source's options;
+- when a TV addon lists new channel IDs. Polyfin matches the new channels against the saved guides. A missing page or failed section cannot remove the mappings of channels it leaves out.
 - from **Automatic mapping**, on the **Guides** page. **Map channels without a guide**, its main button, maps only the channels without a mapping. **Remap every channel**, a secondary button, remaps every channel, after asking.
 
 The **Guide mapping** page lists the catalog's channels. You can show all channels, channels with or without a guide, manual assignments, or channels with **No programme now**.
@@ -659,6 +662,7 @@ The **Guide mapping** page lists the catalog's channels. You can show all channe
 - **Searching:** it searches the guides' channels by name or identifier, showing what each airs now.
 - **By hand:** **Change**, on a channel's row, opens the search and maps the channel by hand to a guide channel, or with **No guide** to no guide at all.
 - **Keeping it:** a choice made by hand survives downloads, refreshes and **Map channels without a guide**. Only **Remap every channel**, or **Back to automatic**, returns the channel to automatic mapping.
+- **Changing IDs:** a manual choice, including **No guide**, stays with the original channel ID. If the addon removes that ID, the choice drops out of the report and takes effect again if the ID returns. A new channel with the same name can have a different schedule. Check any regional or custom assignments on the new channel.
 
 #### Where XMLTV programmes appear
 
