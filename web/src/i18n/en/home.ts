@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.164.0':
+          'The IPTV guide report shows how many channels your profile can see and how many have a show on now. On Now can use a second guide even when the channel list loads slowly.',
         '0.163.0':
           'TV menus can include late replies with your saved version or missing choices. Guides refresh earlier when a channel runs short. Find gaps under Guide mapping.',
         '0.162.0':

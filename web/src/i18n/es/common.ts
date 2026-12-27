@@ -844,6 +844,11 @@ const common: typeof en = {
     browser: 'Navegador',
   },
   sourceReports: {
+    wholeSource: 'Todos los canales de esta fuente',
+    yourProfile: 'Tu perfil',
+    visibleChannels: 'Canales visibles',
+    mappedChannels: 'Con guía',
+    airingChannels: 'Con programa en emisión',
     onGuide: 'Guía asignada',
     onOtherGuide: 'Otra guía',
     gapBeforeNext: 'Solo programas futuros',

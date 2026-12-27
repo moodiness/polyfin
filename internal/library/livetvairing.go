@@ -6,7 +6,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,72 +19,50 @@ import (
 // channel, which channel listings, On Now and players ask for.
 const airingSpan = time.Hour
 
-// guideSpan is how long the longest programme of a guide's download
-// lasts, by download.
+// A guideSpan belongs to one download. Its generation is still current
+// until another download is stored here or an addon changes elsewhere.
 type guideSpan struct {
-	generation int
-	longest    time.Duration
-}
-
-// guideSpans remembers the longest programme of each guide's current
-// download (see airingGuidePrograms): a download never changes once
-// current, and a new one has its own generation.
-var guideSpans = struct {
-	sync.Mutex
-	byGuide map[accounts.ID]guideSpan
-}{byGuide: map[accounts.ID]guideSpan{}}
-
-// currentGuides keeps the span of the current download of each guide read
-// while guidesStored counted stored and the addons' changes changes (see
-// longestProgrammes).
-type currentGuides struct {
-	mu              sync.Mutex
+	generation      int
+	longest         time.Duration
 	stored, changes uint64
-	spans           map[accounts.ID]guideSpan
 }
 
-// longestProgrammes returns the guide span of each of guides' current
-// downloads, read once per download. Which download is current is read
-// once too, until a guide download is stored here, or the addons change,
-// as a download another server stores moves them: a span kept of a
-// download no longer current, between that write and its notice, only
-// has airingGuidePrograms read the guide whole.
+// longestProgrammes uses the spans measured during download. Recheck
+// generations together after a change, and scan programmes only for
+// downloads we did not measure, e.g. after a restart. A concurrent change
+// makes airingGuidePrograms read the whole guide, never skip a show.
 func (s *Service) longestProgrammes(ctx context.Context, guides []accounts.ID) (map[accounts.ID]guideSpan, error) {
 	stored, changes := s.guidesStored.Load(), s.addons.Changes()
 	spans := make(map[accounts.ID]guideSpan, len(guides))
-	current := &s.currentGuides
-	current.mu.Lock()
-	if current.stored == stored && current.changes == changes {
-		for _, id := range guides {
-			if span, ok := current.spans[id]; ok {
-				spans[id] = span
-			}
+	var check []accounts.ID
+	for _, id := range guides {
+		if span, ok := s.guideSpans.Get(id); ok && span.stored == stored && span.changes == changes {
+			spans[id] = span
+		} else {
+			check = append(check, id)
 		}
 	}
-	current.mu.Unlock()
-	if len(spans) == len(guides) {
+	if len(check) == 0 {
 		return spans, nil
 	}
-	clear(spans)
-	rows, err := s.db.Query(ctx, "SELECT id, generation FROM live_guides WHERE id = ANY($1::uuid[])", guides)
+	rows, err := s.db.Query(ctx, "SELECT id, generation FROM live_guides WHERE id = ANY($1::uuid[])", check)
 	if err != nil {
 		return nil, err
 	}
-	defer s.keepCurrentGuides(stored, changes, spans)
 	var missing []accounts.ID
 	var generations []int
 	var id accounts.ID
 	var generation int
-	guideSpans.Lock()
 	_, err = pgx.ForEachRow(rows, []any{&id, &generation}, func() error {
-		if span, ok := guideSpans.byGuide[id]; ok && span.generation == generation {
+		if span, ok := s.guideSpans.Get(id); ok && span.generation == generation {
+			span.stored, span.changes = stored, changes
+			s.guideSpans.Put(id, span)
 			spans[id] = span
 		} else {
 			missing, generations = append(missing, id), append(generations, generation)
 		}
 		return nil
 	})
-	guideSpans.Unlock()
 	if err != nil || len(missing) == 0 {
 		return spans, err
 	}
@@ -97,36 +74,13 @@ func (s *Service) longestProgrammes(ctx context.Context, guides []accounts.ID) (
 		return nil, err
 	}
 	var seconds int64
-	read := map[accounts.ID]guideSpan{}
-	if _, err := pgx.ForEachRow(rows, []any{&id, &generation, &seconds}, func() error {
-		read[id] = guideSpan{generation: generation, longest: time.Duration(seconds) * time.Second}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	guideSpans.Lock()
-	defer guideSpans.Unlock()
-	for id, span := range read {
-		guideSpans.byGuide[id] = span
+	_, err = pgx.ForEachRow(rows, []any{&id, &generation, &seconds}, func() error {
+		span := guideSpan{generation: generation, longest: time.Duration(seconds) * time.Second, stored: stored, changes: changes}
+		s.guideSpans.Put(id, span)
 		spans[id] = span
-	}
-	return spans, nil
-}
-
-// keepCurrentGuides keeps spans, read while guidesStored counted stored
-// and the addons' changes changes, as the current downloads' (see
-// longestProgrammes), unless either moved since.
-func (s *Service) keepCurrentGuides(stored, changes uint64, spans map[accounts.ID]guideSpan) {
-	current := &s.currentGuides
-	current.mu.Lock()
-	defer current.mu.Unlock()
-	if s.guidesStored.Load() != stored || s.addons.Changes() != changes {
-		return
-	}
-	if current.stored != stored || current.changes != changes || current.spans == nil {
-		current.stored, current.changes, current.spans = stored, changes, map[accounts.ID]guideSpan{}
-	}
-	maps.Copy(current.spans, spans)
+		return nil
+	})
+	return spans, err
 }
 
 // airingGuidePrograms lists what guidePrograms lists for a window of at

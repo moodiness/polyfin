@@ -137,6 +137,31 @@ func TestCatalogGuideRoutesValidate(t *testing.T) {
 	if status != http.StatusOK || len(list) != 1 || guides["channels"] != 1.0 || guides["mapped"] != 1.0 || guides["manual"] != 0.0 {
 		t.Fatalf("catalog guides: %d %v", status, guides)
 	}
+	// Hiding a channel from apps changes the viewer counts without
+	// discarding its mapping or the programme a recording may still use.
+	checkCoverage := func(want float64) {
+		t.Helper()
+		status, report, _ := administrator.call(http.MethodGet, "/scopes/shared/catalog-guides/coverage"+query, nil)
+		profile, _ := report["profile"].(map[string]any)
+		if status != http.StatusOK || report["onGuide"] != 1.0 || report["mapped"] != 1.0 || len(profile) != 3 ||
+			profile["channels"] != want || profile["mapped"] != want || profile["onNow"] != want {
+			t.Fatalf("guide coverage: %d %v", status, report)
+		}
+	}
+	checkCoverage(1)
+	path := "/scopes/shared/iptv/" + body["id"].(string) + "/channels"
+	_, lineup, _ := administrator.call(http.MethodGet, path, nil)
+	channel := lineup["items"].([]any)[0].(map[string]any)["id"].(string)
+	for _, show := range []bool{false, true} {
+		if status, _, _ := administrator.call(http.MethodPatch, path+"/"+channel, map[string]any{"showInApps": show}); status != http.StatusOK {
+			t.Fatal(status)
+		}
+		if show {
+			checkCoverage(1)
+		} else {
+			checkCoverage(0)
+		}
+	}
 	guide := list[0].(map[string]any)
 	if guide["url"] != provider+"/…" || guide["channels"] != 1.0 || guide["programmes"] != 1.0 || guide["position"] != 1.0 {
 		t.Errorf("guide JSON: %v", guide)

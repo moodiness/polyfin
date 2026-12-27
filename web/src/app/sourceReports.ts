@@ -39,6 +39,13 @@ function details(input: ReportData) {
         noNext: measurement(c.noNext),
         manualGaps: measurement(c.manualGaps),
         replayGaps: measurement(c.replayGaps),
+        profile: c.profile
+          ? {
+              channels: measurement(c.profile.channels),
+              mapped: measurement(c.profile.mapped),
+              onNow: measurement(c.profile.onNow),
+            }
+          : undefined,
         guides: c.guides.map((g) => ({
           channels: measurement(g.channels),
           programmes: measurement(g.programmes),

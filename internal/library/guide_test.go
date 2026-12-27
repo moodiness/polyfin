@@ -405,7 +405,7 @@ func TestGuideRefreshFollowsMappedChannels(t *testing.T) {
 			t.Errorf("at %v: downloads %d, want %d", at.Now().Sub(base), n, step.want)
 		}
 	}
-	got, err := e.service.GuideCoverage(ctx, scope, key)
+	got, err := e.service.GuideCoverage(ctx, scope, key, e.member)
 	if err != nil || got.OnGuide != 2 {
 		t.Fatalf("after the first hour: %+v, %v", got, err)
 	}
@@ -477,8 +477,24 @@ func TestExpiredGuideUsesTheSameXMLTVChannel(t *testing.T) {
 	for i := 1; i <= 25; i++ {
 		at.advance(GuideCheck)
 		if i == 12 {
+			// Even if loading channels takes longer than the one-second
+			// window, On Now and the channel list use the request's instant.
+			now := at.Now()
+			at.advance(2 * time.Second)
+			for _, byChannel := range []bool{false, true} {
+				q := GuideQuery{Now: now, From: now, To: now.Add(time.Second), ByChannel: byChannel, Limit: 12}
+				items, err := e.service.Guide(ctx, e.member, q)
+				if err != nil || len(items) != 1 || items[0].Name != "Second" {
+					t.Errorf("delayed listing by channel %t: %v, %v", byChannel, programTitles(items), err)
+				}
+				// An explicitly past window must not borrow a current show.
+				q.Now = time.Time{}
+				if past, err := e.service.Guide(ctx, e.member, q); err != nil || len(past) != 0 {
+					t.Errorf("past listing: %v, %v", programTitles(past), err)
+				}
+			}
 			// A viewer can open Home before the next scheduled check.
-			report, err := e.service.GuideCoverage(ctx, scope, key)
+			report, err := e.service.GuideCoverage(ctx, scope, key, e.member)
 			if err != nil || report.Mapped != 3 || report.OnGuide != 0 || report.OnOtherGuide != 1 ||
 				report.NoNext != 2 || report.GapBeforeNext != 0 || report.ManualGaps != 1 {
 				t.Fatalf("coverage at the end of the guide: %+v, %v", report, err)
@@ -926,8 +942,8 @@ func TestGuideCoverageFollowsTheClockWithoutRefreshing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, step := range []struct{ current, gap, expired int }{{0, 1, 0}, {1, 0, 0}, {0, 0, 1}} {
-		c, err := e.service.GuideCoverage(ctx, scope, key)
-		if err != nil || c.OnGuide != step.current || c.GapBeforeNext != step.gap || c.NoNext != step.expired ||
+		c, err := e.service.GuideCoverage(ctx, scope, key, e.member)
+		if err != nil || c.Profile != nil || c.OnGuide != step.current || c.GapBeforeNext != step.gap || c.NoNext != step.expired ||
 			c.Mapped != 1 || c.OnOtherGuide != 0 || c.ManualGaps != 0 || c.ReplayGaps != 0 {
 			t.Fatalf("at %v: %+v, %v", at.Now(), c, err)
 		}
@@ -943,7 +959,7 @@ func TestGuideCoverageFollowsTheClockWithoutRefreshing(t *testing.T) {
 	if total, _, err := e.service.Mappings(ctx, scope, key, "missing", "", 0, 100); err != nil || total != 0 {
 		t.Fatalf("explicit no guide counted as missing: %d, %v", total, err)
 	}
-	c, err := e.service.GuideCoverage(ctx, scope, key)
+	c, err := e.service.GuideCoverage(ctx, scope, key, e.member)
 	if err != nil || c.Manual != 1 || c.Mapped != 0 || c.ManualGaps != 0 || c.NoNext != 0 || guide.downloads.Load() != 1 {
 		t.Fatalf("explicit no guide: %+v, %v, downloads %d", c, err, guide.downloads.Load())
 	}

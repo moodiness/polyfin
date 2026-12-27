@@ -5,6 +5,7 @@ import {
   queryClient,
   queryKeys,
   type CatalogTarget,
+  type GuideCoverage,
   type Scope,
   type Status,
 } from '@/api'
@@ -57,7 +58,7 @@ function GuideReport({ scope, target }: Catalog) {
 
 /** Polls can finish while the user is reading. Copy exactly what they reviewed. */
 function Snapshot({ input }: { input: ReportData }) {
-  const { t, language } = useI18n()
+  const { t } = useI18n()
   const [content] = useState(() =>
     sourceReport(queryClient.getQueryData<Status>(queryKeys.status)?.version, input),
   )
@@ -65,20 +66,45 @@ function Snapshot({ input }: { input: ReportData }) {
   return (
     <ReportPreview words={t.appError} content={content}>
       {input.area === 'guide' ? (
-        <dl className="mb-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-          {(['onGuide', 'onOtherGuide', 'gapBeforeNext', 'noNext'] as const).map((field) => (
-            <div key={field}>
-              <dt className="hyphenate text-small text-ink-2">{words[field]}</dt>
-              <dd className="text-group figures text-ink">
-                {input.data[field].toLocaleString(language)}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        <GuideCounts data={input.data} />
       ) : (
         <p className="mb-2 max-w-measure text-control text-ink">{words[input.area]}</p>
       )}
       <p className="mb-2 max-w-measure text-small text-ink-2">{words.snapshot}</p>
     </ReportPreview>
+  )
+}
+
+function GuideCounts({ data }: { data: GuideCoverage }) {
+  const { t, language } = useI18n()
+  const words = t.sourceReports
+  const { profile } = data
+  function count(label: string, value: number) {
+    return (
+      <div key={label}>
+        <dt className="hyphenate text-small text-ink-2">{label}</dt>
+        <dd className="text-group figures text-ink">{value.toLocaleString(language)}</dd>
+      </div>
+    )
+  }
+  return (
+    <>
+      {profile && <h3 className="mb-2 text-control text-ink">{words.wholeSource}</h3>}
+      <dl className="mb-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+        {(['onGuide', 'onOtherGuide', 'gapBeforeNext', 'noNext'] as const).map((field) =>
+          count(words[field], data[field]),
+        )}
+      </dl>
+      {profile && (
+        <>
+          <h3 className="mb-2 text-control text-ink">{words.yourProfile}</h3>
+          <dl className="mb-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+            {count(words.visibleChannels, profile.channels)}
+            {count(words.mappedChannels, profile.mapped)}
+            {count(words.airingChannels, profile.onNow)}
+          </dl>
+        </>
+      )}
+    </>
   )
 }

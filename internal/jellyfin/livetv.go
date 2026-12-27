@@ -369,7 +369,7 @@ func (h *Handler) searchLiveTv(r *http.Request, user accounts.User, term string,
 		now := time.Now()
 		// The guides are read for the programmes whose title holds the
 		// term alone (see library.WithProgrammeNames).
-		guide, err := h.Library.Guide(library.WithProgrammeNames(r.Context(), folded), user, library.GuideQuery{From: now,
+		guide, err := h.Library.Guide(library.WithProgrammeNames(r.Context(), folded), user, library.GuideQuery{Now: now, From: now,
 			To: now.AddDate(0, 0, guideDays), Keep: func(p library.Item) bool { return holds(p.Name) && categories.keeps(p, now) },
 			Limit: max(limit, 0), Categories: categories.guideCategories()})
 		if err != nil {
@@ -527,7 +527,7 @@ func (h *Handler) addCurrentPrograms(r *http.Request, user accounts.User, dtos [
 // for every channel.
 func (h *Handler) airing(r *http.Request, user accounts.User, channels []accounts.ID) (map[accounts.ID]library.Item, error) {
 	now := time.Now()
-	programs, err := h.Library.Guide(r.Context(), user, library.GuideQuery{From: now, To: now.Add(time.Second), Channels: channels})
+	programs, err := h.Library.Guide(r.Context(), user, library.GuideQuery{Now: now, From: now, To: now.Add(time.Second), Channels: channels})
 	airing := map[accounts.ID]library.Item{}
 	for _, program := range programs {
 		if !program.StartDate.After(now) {
@@ -759,7 +759,7 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 		airing := q.IsAiring != nil && *q.IsAiring
 		byName := slices.ContainsFunc(q.SortBy, func(s string) bool { return strings.EqualFold(s, "SortName") })
 		descending := slices.ContainsFunc(q.SortOrder, func(s string) bool { return strings.EqualFold(s, "Descending") })
-		guide := library.GuideQuery{From: from, To: to, Keep: func(p library.Item) bool { return q.keeps(p, now) }}
+		guide := library.GuideQuery{Now: now, From: from, To: to, Keep: func(p library.Item) bool { return q.keeps(p, now) }}
 		// What airs now, as recommended (On Now), is read from the pages
 		// Polyfin keeps, those missing fetched for the next time:
 		// jellyfin-web's home waits for this request before it fills any

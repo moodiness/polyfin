@@ -6,15 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/cache"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/source"
@@ -253,22 +256,16 @@ func TestAnalysesOutOfTimeBeforeTheHeadersAreSlow(t *testing.T) {
 // stoppingHost answers a file's first request, then no other: a host that
 // stops answering while the file plays.
 type stoppingHost struct {
-	data     []byte
 	answered atomic.Bool
 }
 
-func (h *stoppingHost) Open(ctx context.Context, method, target string, header http.Header, _ bool) (*http.Response, error) {
-	if h.answered.Swap(true) {
-		<-ctx.Done()
-		return nil, ctx.Err()
+func (h *stoppingHost) Open(ctx context.Context, method, target string, header http.Header, local bool) (*http.Response, error) {
+	if !h.answered.Swap(true) {
+		file := fileSource{data: make([]byte, 32<<20)}
+		return file.Open(ctx, method, target, header, local)
 	}
-	request := httptest.NewRequestWithContext(ctx, method, target, nil)
-	request.Header = header.Clone()
-	recorder := httptest.NewRecorder()
-	http.ServeContent(recorder, request, "", time.Time{}, bytes.NewReader(h.data))
-	response := recorder.Result()
-	response.Request = request
-	return response, nil
+	<-ctx.Done()
+	return nil, ctx.Err()
 }
 
 // A host that answered the file, then sends no headers for it as a play
@@ -276,27 +273,39 @@ func (h *stoppingHost) Open(ctx context.Context, method, target string, header h
 // version stays failed for 15 minutes, as before.
 func TestHostsThatStopAnsweringAreKeptAsLongAsBefore(t *testing.T) {
 	t.Parallel()
-	host := &stoppingHost{data: make([]byte, 32<<20)}
-	s := newService(t, host, "ffprobe-not-installed", nil)
-	s.sources.SetHeaderTimeout(200 * time.Millisecond)
-	var clock clockAhead
-	s.now = clock.now
-	version := library.Version{ID: accounts.ID{65}, URL: "https://93.184.216.34/movie.mkv", Origin: library.Origin{Addon: accounts.ID{9}}}
-	src := s.OpenSource(version)
-	defer src.Release()
-	if _, err := src.ReadAt(t.Context(), make([]byte, 10), 0); err != nil {
-		t.Fatal(err)
-	}
-	// Further on, as a seek: a new request, which gets no headers.
-	if _, err := src.ReadAt(t.Context(), make([]byte, 10), 24<<20); !errors.Is(err, source.ErrNoAnswer) {
-		t.Fatalf("the read further on: %v", err)
-	}
-	// As the play's watch keeps it.
-	s.watchSource(version, src, make(chan struct{}))
-	clock.advance(slowFailureTTL)
-	if !s.Failed(version.ID) {
-		t.Error("forgotten after a minute")
-	}
+	// Preparing the first range in memory can take longer on a busy
+	// builder than the timeout we want to exercise on the second range.
+	// Advance time only when the source is actually waiting.
+	synctest.Test(t, func(t *testing.T) {
+		host := &stoppingHost{}
+		logger := slog.New(slog.DiscardHandler)
+		sources, err := source.New(t.TempDir(), func() source.Policy { return source.Policy{Limit: 1 << 30} }, host, logger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sources.Close()
+		sources.SetHeaderTimeout(200 * time.Millisecond)
+		s := &Service{sources: sources, logger: logger, now: time.Now, failures: cache.New[accounts.ID, versionFailure](1, failureTTL)}
+		version := library.Version{ID: accounts.ID{65}, URL: "https://93.184.216.34/movie.mkv", Origin: library.Origin{Addon: accounts.ID{9}}}
+		src := sources.Open(version.ID, locationOf(version, 0), nil)
+		defer src.Release()
+		if _, err := src.ReadAt(t.Context(), make([]byte, 10), 0); err != nil {
+			t.Fatal(err)
+		}
+		// Further on, as a seek: a new request, which gets no headers.
+		if _, err := src.ReadAt(t.Context(), make([]byte, 10), 24<<20); !errors.Is(err, source.ErrNoAnswer) {
+			t.Fatalf("the read further on: %v", err)
+		}
+		s.watchSource(version, src, make(chan struct{}))
+		time.Sleep(slowFailureTTL)
+		if err := s.Failure(version.ID); !errors.Is(err, source.ErrNoAnswer) {
+			t.Fatalf("after a minute: %v", err)
+		}
+		time.Sleep(failureTTL - slowFailureTTL + time.Second)
+		if s.Failed(version.ID) {
+			t.Error("still failed after the full retry interval")
+		}
+	})
 }
 
 // A version relayed to a player, whose host takes the request and sends no

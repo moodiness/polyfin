@@ -117,6 +117,10 @@ func TestAiringListsWhatTheWholeGuideLists(t *testing.T) {
 			}
 		}
 	}
+	g := e.guideOf(addons.Shared(), key)
+	if span, ok := e.service.guideSpans.Get(g.ID); !ok || span.longest != 30*time.Hour {
+		t.Fatalf("span at download: %+v, present %t", span, ok)
+	}
 	compare("first download")
 	// Downloaded anew, with a longer marathon: the span read for the last
 	// download no longer bounds the read.
@@ -125,6 +129,12 @@ func TestAiringListsWhatTheWholeGuideLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	compare("second download")
+	// After eviction the fallback must rediscover the full duration.
+	e.service.guideSpans.Delete(g.ID)
+	compare("cold cache")
+	if span, ok := e.service.guideSpans.Get(g.ID); !ok || span.longest != 50*time.Hour {
+		t.Fatalf("recovered span: %+v, present %t", span, ok)
+	}
 }
 
 // A listing by channel number with a limit reads the first channels a

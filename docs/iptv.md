@@ -257,7 +257,7 @@ Each source has its own page, titled with the source's name and kind: **M3U play
 
 The **Summary** shows the counts, including movies and series, the last successful download, the last attempt and the next attempt. If a download fails, the warning at the top of the page shows how many times it has failed in a row.
 
-Choose **Report a problem** to compare the number of entries in the downloaded list with the channels shown in apps and those matched to a guide. **Copy the details** leaves out the address, account and channel names. If only the programmes are missing, use the [report on the Guides page](live-tv.md#when-on-now-is-empty) instead.
+Choose **Report a problem** to compare the number of entries in the downloaded list with the channels shown in apps and those matched to a guide. **Copy the details** leaves out the address, account and channel names. If programmes are missing, open the [report on the Guides page](live-tv.md#when-on-now-is-empty) before refreshing. Compare the whole source with the visible channels and current listings under **Your profile**.
 
 - For an Xtream account that imports movies or series, **Metadata descriptions** counts its titles described with the metadata addons, those not found, those without a TMDB or IMDb id, and those that failed. For an administrator, **Describe titles now** describes the others in the background, one every 2 seconds, after a confirmation with their count and about how long it takes; **Stop describing** stops it (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)). A member sees the counts of their own source only.
 - When channels keep their past programmes, a notice counts those apps show.

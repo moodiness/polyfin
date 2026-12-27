@@ -380,7 +380,7 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 		// The programmes an archive keeps are copied without their folded
 		// titles: searches fold them before reading (see foldGuideTitles).
 		s.guideWrites.Add(1)
-		var updated bool
+		var updated, copied bool
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 			kept, err := keepArchived(ctx, tx, g, generation, at, archives)
 			if err != nil {
@@ -392,7 +392,7 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
-			updated = true
+			updated, copied = true, kept > 0
 			for _, table := range []string{"live_guide_programmes", "live_guide_channels"} {
 				if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE guide_id = $1 AND generation <> $2", g.ID, generation); err != nil {
 					return err
@@ -402,9 +402,14 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 		})
 		// Which download of each guide is current is read again (see
 		// longestProgrammes), whether the transaction ended stored or not.
-		s.guidesStored.Add(1)
+		stored := s.guidesStored.Add(1)
 		if err != nil || !updated {
 			return nil, err
+		}
+		// A replay copied from the old download may be longer than
+		// anything in the new XMLTV file. Measure those in the database.
+		if !copied {
+			s.guideSpans.Put(g.ID, guideSpan{generation: generation, longest: download.longest, stored: stored, changes: s.addons.Changes()})
 		}
 		s.analyzeGuides(ctx)
 		// The programmes an archive kept are copied without their folded
@@ -442,6 +447,7 @@ func (p *programmeRows) Values() ([]any, error) { return p.current.values, nil }
 func (p *programmeRows) Err() error { return nil }
 
 type guideDownload struct {
+	longest              time.Duration
 	channels, programmes int
 	until                time.Time
 }
@@ -514,6 +520,7 @@ func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g add
 				if !p.Stop.After(from) && !p.Stop.After(at.Add(-archives[p.Channel])) || !p.Start.Before(to) {
 					return nil
 				}
+				download.longest = max(download.longest, p.Stop.Sub(p.Start))
 				if p.Stop.After(download.until) {
 					download.until = p.Stop
 				}

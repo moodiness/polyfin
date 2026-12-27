@@ -16,7 +16,7 @@ import (
 type Guides interface {
 	RefreshGuide(ctx context.Context, scope addons.Scope, key addons.LibraryKey) error
 	CatalogGuides(ctx context.Context, scope addons.Scope, key addons.LibraryKey) (library.CatalogGuides, error)
-	GuideCoverage(ctx context.Context, scope addons.Scope, key addons.LibraryKey) (library.GuideCoverage, error)
+	GuideCoverage(ctx context.Context, scope addons.Scope, key addons.LibraryKey, user accounts.User) (library.GuideCoverage, error)
 	SetCatalogGuides(ctx context.Context, scope addons.Scope, key addons.LibraryKey, list []addons.GuideAddress) (library.CatalogGuides, error)
 	Automap(ctx context.Context, scope addons.Scope, key addons.LibraryKey, mode string) (library.AutomapResult, error)
 	GuideChannels(ctx context.Context, scope addons.Scope, key addons.LibraryKey, q string, guide *accounts.ID, offset, limit int) (int, []library.GuideChannel, error)
@@ -74,7 +74,7 @@ func (h *handler) guideCoverage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c, err := h.Guides.GuideCoverage(r.Context(), scope, key)
+	c, err := h.Guides.GuideCoverage(r.Context(), scope, key, sessionFrom(r.Context()).User)
 	if h.answerFailure(w, r, err) {
 		return
 	}
@@ -89,11 +89,15 @@ func (h *handler) guideCoverage(w http.ResponseWriter, r *http.Request) {
 	for i, g := range c.Guides {
 		guides[i] = download{Channels: g.Channels, Programmes: g.Programmes, Fetched: g.FetchedAt != nil, Failures: g.Failures, Error: g.Error}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	report := map[string]any{
 		"channels": c.Channels, "mapped": c.Mapped, "manual": c.Manual, "guides": guides,
 		"onGuide": c.OnGuide, "onOtherGuide": c.OnOtherGuide, "gapBeforeNext": c.GapBeforeNext, "noNext": c.NoNext,
 		"manualGaps": c.ManualGaps, "replayGaps": c.ReplayGaps,
-	})
+	}
+	if p := c.Profile; p != nil {
+		report["profile"] = map[string]int{"channels": p.Channels, "mapped": p.Mapped, "onNow": p.OnNow}
+	}
+	writeJSON(w, http.StatusOK, report)
 }
 
 // guideAddress is an entry of a guide list: a new address, or a guide of
