@@ -83,11 +83,21 @@ func (s *Service) lineup(ctx context.Context, v view, withGenres bool) *lineup {
 		})
 	}
 	_ = group.Wait()
+	l.order(!forRecordings(ctx))
+	if withGenres {
+		l.readSectionGenres(ctx, complete)
+	}
+	return l
+}
+
+// order applies the viewer's channel rules, removes duplicates and
+// numbers the channels, using only the supplied catalogs.
+func (l *lineup) order(hiding bool) {
+	v := l.v
 	total := len(v.virtual)
 	for _, metas := range l.lists {
 		total += len(metas)
 	}
-	hiding := !forRecordings(ctx)
 	// Ranks are dense from 1 among the channels the groups place.
 	maxRank := 0
 	for _, metas := range l.lists {
@@ -169,10 +179,6 @@ func (s *Service) lineup(ctx context.Context, v view, withGenres bool) *lineup {
 		l.entries = append(l.entries, lineupEntry{id: itemID(channelKey(c.StremioID())), src: -1, at: at, number: place,
 			stremioID: c.StremioID()})
 	}
-	if withGenres {
-		l.readSectionGenres(ctx, complete)
-	}
-	return l
 }
 
 // recordingsKey marks the context of the recordings' listings and plays.

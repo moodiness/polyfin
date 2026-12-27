@@ -64,7 +64,7 @@ func (s *Service) NewKeptGuide(ctx context.Context, user accounts.User) (*KeptGu
 // Programs lists the programmes of channels, some of g.Channels, that
 // overlap [from, to), as Guide lists them, from what is kept.
 func (g *KeptGuide) Programs(ctx context.Context, channels []accounts.ID, from, to time.Time) ([]Item, error) {
-	return g.s.guide(ctx, g.read, g.v, g.user, g.lineup, GuideQuery{From: from, To: to, Channels: channels, Kept: true})
+	return g.s.guide(ctx, g.read, g.v, g.user, g.lineup, GuideQuery{Now: g.s.now(), From: from, To: to, Channels: channels, Kept: true})
 }
 
 // GuideVersion sums up what the programmes Guide lists user, beyond their

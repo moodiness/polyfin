@@ -822,6 +822,11 @@ const common: typeof en = {
     browser: 'Navegador',
   },
   sourceReports: {
+    wholeSource: 'Todos os canais desta fonte',
+    yourProfile: 'Seu perfil',
+    visibleChannels: 'Canais visíveis',
+    mappedChannels: 'Com guia',
+    airingChannels: 'Com programa no ar',
     onGuide: 'Guia atribuído',
     onOtherGuide: 'Outro guia',
     gapBeforeNext: 'Só programas futuros',

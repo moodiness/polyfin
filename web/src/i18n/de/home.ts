@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.164.0':
+          'Der Bericht zum IPTV-Programmführer zeigt, wie viele Sender dein Profil sehen kann und auf wie vielen gerade eine Sendung läuft. Auch bei langsamer Senderliste kann die Startseite einen zweiten Programmführer nutzen.',
         '0.163.0':
           'TV-Apps können verspätete Versionen und deine gespeicherte Auswahl gleich beim Öffnen anzeigen. Der Programmführer wird bei kurzen Sendeplänen früher aktualisiert. Ein neuer Filter zeigt Sender ohne aktuelle Sendung.',
         '0.162.0':

@@ -2033,8 +2033,9 @@ export type CatalogGuides = {
   manual: number
 }
 
-/** Counts across a single catalog, before any viewer's channel filters. */
+/** Catalog totals before viewer filters, plus this account's IPTV channels when available. */
 export type GuideCoverage = {
+  profile?: { channels: number; mapped: number; onNow: number }
   channels: number
   mapped: number
   manual: number

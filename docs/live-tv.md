@@ -529,7 +529,15 @@ Before downloading anything again, open **Guides** and choose **Report a problem
 - Of the mapped channels still missing a programme, `gapBeforeNext` counts those with a later show and `noNext` those with no more listings.
 - `manualGaps` and `replayGaps` are part of those gaps. A manual assignment takes precedence over Replay. Neither can borrow a programme.
 
-The counts cover this catalog's XMLTV mappings before app and viewer filters. They exclude Native EPG listings. Each guide appears in saved order with its download result. Choose **Copy the details** to share the preview without addresses, names or channel identifiers. Close and reopen it to check a different moment.
+These totals cover this catalog's XMLTV mappings before app and viewer filters. They exclude Native EPG listings. Each guide appears in saved order with its download result.
+
+For IPTV, **Your profile** shows the same source through the signed-in account's channel rules. Opening a shared source as an administrator shows the administrator's own counts. The report never looks up another viewer.
+
+- `profile.channels` counts visible channels. If it is zero, check Live TV access, the source and its categories, channel rules and **Show in apps**.
+- `profile.mapped` counts visible channels assigned to a guide in this source. If it is zero, check the guide mappings.
+- `profile.onNow` counts visible channels with a current XMLTV listing, including eligible replacements. Home can combine identical shows into one card or show only the first few. If this count is positive and the grid is empty, compare **Live TV › Channels** and **On Now** in the affected app and the web player with the same account.
+
+Choose **Copy the details** to share the preview without addresses, names or channel identifiers. Close and reopen it to check a different moment.
 
 To find the channels behind these gaps, open **Guide mapping › No programme now**. Channels with the same name can carry different regional broadcasts. If the XMLTV identifiers differ, check the listings before choosing a guide by hand.
 

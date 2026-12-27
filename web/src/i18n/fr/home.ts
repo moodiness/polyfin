@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.164.0':
+          'Le rapport du guide IPTV indique combien de chaînes votre profil peut voir et combien ont un programme en cours. L’accueil peut utiliser un second guide même si les chaînes tardent à charger.',
         '0.163.0':
           'Sur TV, les versions qui arrivent tard peuvent désormais apparaître dès l’ouverture, y compris votre choix mémorisé. Le guide s’actualise plus tôt. Repérez les chaînes sans programme dans Correspondance des guides.',
         '0.162.0':

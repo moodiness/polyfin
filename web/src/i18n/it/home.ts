@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.164.0':
+          'Il report della guida IPTV mostra quanti canali sono visibili per il tuo profilo e quanti hanno un programma in onda. La pagina iniziale può usare una seconda guida anche se i canali tardano a caricarsi.',
         '0.163.0':
           'Le app TV possono mostrare fin da subito le versioni che arrivano in ritardo, compresa quella salvata. La guida si aggiorna prima e un filtro mostra i canali senza un programma in onda.',
         '0.162.0':

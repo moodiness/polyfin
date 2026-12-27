@@ -115,12 +115,11 @@ type Service struct {
 	guideMaps       guideMaps
 	guideMapChanges atomic.Uint64
 	// guidesStored counts the guide downloads stored, once stored, and
-	// currentGuides keeps the current download of the guides read since
-	// it last moved (see longestProgrammes), bareGuides the guides found
-	// without categories (see searchedRead).
-	guidesStored  atomic.Uint64
-	currentGuides currentGuides
-	bareGuides    bareGuides
+	// guideSpans keeps their longest programmes (see longestProgrammes),
+	// bareGuides the guides found without categories (see searchedRead).
+	guidesStored atomic.Uint64
+	guideSpans   *cache.Cache[accounts.ID, guideSpan]
+	bareGuides   bareGuides
 	// joined, when tests set it, is called with the key of each call to
 	// shared once it waits on the key's fetch: the one it started, or the
 	// one under way it shares.
@@ -603,6 +602,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 		hintSpacing:          hintSpacing,
 		personLookups:        personLookups{slots: make(chan struct{}, personLookupsAtOnce)},
 		programs:             newProgramIndex(),
+		guideSpans:           cache.New[accounts.ID, guideSpan](512, 24*time.Hour),
 		programRefs:          cache.New[accounts.ID, programRef](200_000, 24*time.Hour),
 	}
 	clock := func() time.Time { return s.now() }

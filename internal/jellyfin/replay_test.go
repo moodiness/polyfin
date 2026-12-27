@@ -17,6 +17,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/library"
 )
 
 // replayProvider is an Xtream account (user / secret) whose server keeps
@@ -278,12 +279,61 @@ func TestGuideFallbackKeepsReplay(t *testing.T) {
 	if live, err := s.library.Programs(ctx, member, now, now.Add(time.Second)); err != nil || len(live) != 0 {
 		t.Fatalf("borrowed a programme for a channel with Replay: %d, %v", len(live), err)
 	}
-	coverage, err := s.library.GuideCoverage(ctx, scope, c.Key)
-	if err != nil || coverage.OnOtherGuide != 0 || coverage.ReplayGaps != 2 || coverage.NoNext != 3 {
+	coverage, err := s.library.GuideCoverage(ctx, scope, c.Key, member)
+	if err != nil || coverage.Profile == nil || coverage.Profile.OnNow != 0 || coverage.OnOtherGuide != 0 || coverage.ReplayGaps != 2 || coverage.NoNext != 3 {
 		t.Fatalf("coverage: %d from another guide, %d Replay gaps, %d without a later show, %v", coverage.OnOtherGuide, coverage.ReplayGaps, coverage.NoNext, err)
 	}
 	_, programmes := replayProgrammes(t, s, token)
 	if len(programmes) == 0 || programmes[0].Name != "Tomorrow" {
 		t.Fatal("the guide lost previously available recordings")
 	}
+}
+
+// Two channels share a listing, the third has only past shows. The
+// report counts channels even when Home combines identical cards.
+func TestIPTVGuideCoverageFollowsTheViewerAndClock(t *testing.T) {
+	t.Parallel()
+	provider := newReplayProvider(t, "")
+	s := newTestServer(t, 10)
+	member := s.user("member", nil)
+	addReplaySource(t, s, provider)
+	ctx, scope := t.Context(), addons.Shared()
+	catalogs, err := s.addons.LiveCatalogs(ctx, true)
+	if err != nil || len(catalogs) != 1 {
+		t.Fatalf("expected one catalog: %v", err)
+	}
+	key := catalogs[0].Key
+	channels, err := s.iptv.Channels(ctx, key.AddonID)
+	if err != nil || len(channels) != 3 {
+		t.Fatalf("channels: %d, %v", len(channels), err)
+	}
+	check := func(viewer accounts.User, elapsed time.Duration, current, visible, airing int) {
+		t.Helper()
+		now := provider.now.Add(elapsed)
+		s.library.SetClock(func() time.Time { return now })
+		report, err := s.library.GuideCoverage(ctx, scope, key, viewer)
+		p := report.Profile
+		if err != nil || report.Mapped != 3 || report.OnGuide != current || p == nil || p.Channels != visible || p.Mapped != visible || p.OnNow != airing {
+			t.Fatalf("at %s: profile %+v, mapped %d, current %d, %v", elapsed, p, report.Mapped, report.OnGuide, err)
+		}
+		q := library.GuideQuery{Now: now, From: now, To: now.Add(time.Second)}
+		grid, err := s.library.Guide(ctx, viewer, q)
+		if err != nil || len(grid) != airing {
+			t.Fatalf("at %s: grid %d, %v", elapsed, len(grid), err)
+		}
+		q.ByChannel, q.OneTwin, q.Kept, q.Limit = true, true, true, 12
+		home, err := s.library.Guide(ctx, viewer, q)
+		if err != nil || len(home) != min(1, airing) {
+			t.Fatalf("at %s: home %d, %v", elapsed, len(home), err)
+		}
+	}
+	check(member, 0, 2, 3, 2)
+	restricted := member
+	restricted.LiveTvChannels = accounts.ChannelRule{Mode: accounts.ChannelsOnly, Channels: []string{channels[0].ID}}
+	check(restricted, 0, 2, 1, 1)
+	restricted.LiveTv = false
+	check(restricted, 0, 2, 0, 0)
+	check(member, 45*time.Minute, 0, 3, 0)
+	check(member, 24*time.Hour, 2, 3, 2)
+	check(member, 25*time.Hour, 0, 3, 0)
 }

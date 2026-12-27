@@ -6,26 +6,75 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/stremio"
 )
 
-// GuideCoverage counts mappings in a catalog, before any viewer's channel
-// filters. Manual includes an explicit "no guide". ManualGaps and ReplayGaps
-// describe why a channel with no current programme cannot use a second guide.
+// GuideCoverage counts mappings across the catalog and, for IPTV,
+// separately for the requesting profile. Manual includes an explicit
+// "no guide". ManualGaps and ReplayGaps count channels that cannot
+// borrow a current programme from a second guide.
 type GuideCoverage struct {
 	Guides                                       []addons.Guide
+	Profile                                      *GuideProfile
 	Channels, Mapped, Manual                     int
 	OnGuide, OnOtherGuide, GapBeforeNext, NoNext int
 	ManualGaps, ReplayGaps                       int
 }
 
+// GuideProfile counts visible channels of this source, those mapped to
+// a guide, and those with a current listing, including a fallback.
+// Home may combine identical programmes or limit how many it displays.
+type GuideProfile struct {
+	Channels, Mapped, OnNow int
+}
+
+// profileChannels applies the same limits and rules as the grid to just
+// this stored IPTV catalog. Do not fetch other catalogs for a report.
+func (s *Service) profileChannels(ctx context.Context, user accounts.User, key addons.LibraryKey) ([]accounts.ID, error) {
+	v, err := s.view(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	for _, src := range v.channels {
+		if src.addon.addon.ID != key.AddonID || src.catalog.Type != key.CatalogType || src.catalog.ID != key.CatalogID {
+			continue
+		}
+		metas, _, err := s.liveChannels(ctx, v, src)
+		if err != nil {
+			return nil, err
+		}
+		v.channels, v.virtual = []source{src}, nil
+		l := lineup{v: v, lists: [][]stremio.Meta{metas}}
+		l.order(true)
+		ids := make([]accounts.ID, len(l.entries))
+		for i, e := range l.entries {
+			ids[i] = e.id
+		}
+		return ids, nil
+	}
+	// No Live TV access or this source isn't enabled for the viewer.
+	return nil, nil
+}
+
 // GuideCoverage reads only stored listings, at one instant and only when
 // someone requests a report. A successful download can hold no current shows.
-func (s *Service) GuideCoverage(ctx context.Context, scope addons.Scope, key addons.LibraryKey) (GuideCoverage, error) {
+func (s *Service) GuideCoverage(ctx context.Context, scope addons.Scope, key addons.LibraryKey, user accounts.User) (GuideCoverage, error) {
 	c, err := s.addons.LiveCatalogOf(ctx, scope, key)
 	if err != nil {
 		return GuideCoverage{}, err
 	}
+	now := s.now()
 	result := GuideCoverage{Guides: c.Guides}
+	var profile GuideProfile
+	var visible []accounts.ID
+	if c.Addon.IPTV() && s.iptv != nil {
+		visible, err = s.profileChannels(ctx, user, key)
+		if err != nil {
+			return GuideCoverage{}, err
+		}
+		profile.Channels = len(visible)
+		result.Profile = &profile
+	}
 	// Only look ahead for holes that remain after any fallback.
 	err = s.db.QueryRow(ctx, `WITH coverage AS MATERIALIZED (`+guideCoverageSQL+`
 	)
@@ -35,10 +84,12 @@ func (s *Service) GuideCoverage(ctx context.Context, scope addons.Scope, key add
 		count(*) FILTER (WHERE state IN ('manual', 'replay', 'empty') AND EXISTS (
 			SELECT FROM live_guide_programmes p WHERE p.guide_id = coverage.id AND p.generation = coverage.generation
 				AND p.xmltv_id = coverage.xmltv_id AND p.starts_at > $3)),
-		count(*) FILTER (WHERE state = 'manual'), count(*) FILTER (WHERE state = 'replay')
-	FROM coverage`, key.AddonID, key.CatalogType, s.now(), key.CatalogID).
+		count(*) FILTER (WHERE state = 'manual'), count(*) FILTER (WHERE state = 'replay'),
+		count(visible_id) FILTER (WHERE id IS NOT NULL), count(visible_id) FILTER (WHERE state IN ('current', 'other'))
+	FROM coverage LEFT JOIN unnest($5::uuid[]) AS v(visible_id) ON visible_id = coverage.channel_id`,
+		key.AddonID, key.CatalogType, now, key.CatalogID, visible).
 		Scan(&result.Channels, &result.Mapped, &result.Manual, &result.OnGuide, &result.OnOtherGuide,
-			&result.GapBeforeNext, &result.ManualGaps, &result.ReplayGaps)
+			&result.GapBeforeNext, &result.ManualGaps, &result.ReplayGaps, &profile.Mapped, &profile.OnNow)
 	result.NoNext = result.Mapped - result.OnGuide - result.OnOtherGuide - result.GapBeforeNext
 	return result, err
 }

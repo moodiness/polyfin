@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.164.0':
+          'El informe de la guía IPTV muestra cuántos canales puede ver tu perfil y cuántos tienen un programa en emisión. Inicio puede usar otra guía aunque los canales tarden en cargar.',
         '0.163.0':
           'Las apps de TV pueden mostrar desde el principio las versiones que tardan en llegar, incluida la que guardaste. La guía se actualiza antes y un filtro permite localizar canales sin programa en curso.',
         '0.162.0':

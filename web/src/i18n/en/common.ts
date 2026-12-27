@@ -798,6 +798,11 @@ const common = {
     browser: 'Browser',
   },
   sourceReports: {
+    wholeSource: 'All channels in this source',
+    yourProfile: 'Your profile',
+    visibleChannels: 'Visible channels',
+    mappedChannels: 'With a guide',
+    airingChannels: 'With a show on now',
     onGuide: 'On the assigned guide',
     onOtherGuide: 'From another guide',
     gapBeforeNext: 'Next show only',

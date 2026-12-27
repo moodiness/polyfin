@@ -39,6 +39,16 @@ test('a current TV listing is distinct from a successful guide download', () => 
     checkedAt: at,
   }
   const report = read({ area: 'guide', data })
+  assert.equal(Object.hasOwn(report, 'profile'), false)
+  const profile = { channels: 3, mapped: 2, onNow: 0, name: privateText, id: privateText }
+  const visible = read({ area: 'guide', data: { ...data, profile } })
+  assert.deepEqual(visible.profile, { channels: 3, mapped: 2, onNow: 0 })
+  const invalid = { ...profile, channels: -1, mapped: NaN, onNow: Infinity }
+  assert.deepEqual(read({ area: 'guide', data: { ...data, profile: invalid } }).profile, {
+    channels: null,
+    mapped: null,
+    onNow: null,
+  })
   assert.equal(report.onOtherGuide, 2)
   assert.equal(report.gapBeforeNext, 1)
   assert.equal(report.noNext, 2)

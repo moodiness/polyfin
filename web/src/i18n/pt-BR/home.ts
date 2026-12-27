@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.164.0':
+          'O relatório do guia de IPTV mostra quantos canais seu perfil pode ver e quantos têm um programa no ar. A tela inicial pode usar um segundo guia mesmo quando os canais demoram para carregar.',
         '0.163.0':
           'Os apps de TV podem exibir logo ao abrir as versões que demoram a chegar, inclusive a que você salvou. O guia é atualizado mais cedo e um filtro mostra os canais sem programa no ar.',
         '0.162.0':

@@ -234,6 +234,9 @@ func (s *Service) Programs(ctx context.Context, user accounts.User, from, to tim
 
 // GuideQuery narrows a listing of programmes.
 type GuideQuery struct {
+	// Now is the instant the caller used to select current programmes.
+	// A zero time uses the start of the listing.
+	Now time.Time
 	// From and To bound the programmes listed: those overlapping them.
 	From, To time.Time
 	// Channels keeps the programmes of these channels; nil keeps every
@@ -295,6 +298,9 @@ type GuideQuery struct {
 // A listing waits for the addons to give the pages of the catalogs and
 // days Polyfin does not keep yet, unless q.Kept.
 func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) ([]Item, error) {
+	if q.Now.IsZero() {
+		q.Now = s.now()
+	}
 	v, err := s.view(ctx, user)
 	if err != nil {
 		return nil, err
@@ -348,8 +354,7 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 		byStremioID[described[i].StremioID] = &described[i]
 	}
 	keep := func(p Item) bool { return q.Keep == nil || q.Keep(p) }
-	from, to := q.From, q.To
-	now := s.now()
+	from, to, now := q.From, q.To, q.Now
 	today := now.UTC().Truncate(24 * time.Hour)
 	var guides []source
 	first, last := from.UTC().Truncate(24*time.Hour), to.UTC()
