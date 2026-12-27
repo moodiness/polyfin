@@ -72,6 +72,9 @@ func (s *Service) lineup(ctx context.Context, v view, withGenres bool) *lineup {
 	for i, src := range v.channels {
 		group.Go(func() error {
 			metas, all, err := s.liveChannels(ctx, v, src)
+			if all && err == nil && src.guides > 0 && !own(src.addon.addon) {
+				s.checkGuideLineup(ctx, src, metas)
+			}
 			if withGenres {
 				complete[i] = all
 			}

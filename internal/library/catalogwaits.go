@@ -52,6 +52,11 @@ type pageFailure struct {
 
 var errPageRetry = errors.New("waiting to retry this catalog page")
 
+func (s *Service) waitingForPage(src source, key pageKey) bool {
+	failed, ok := s.failedPages.Get(key)
+	return ok && failed.addon == absenceOf(src.addon) && s.now().Before(failed.until)
+}
+
 func (s *Service) pageFailed(ctx context.Context, src source, key pageKey, err error) {
 	if ctx.Err() != nil || ctx.Value(availabilityKey{}) == nil {
 		return

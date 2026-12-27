@@ -35,6 +35,116 @@ func (e env) mappingsOf(key addons.LibraryKey, guides []addons.Guide) []string {
 	return result
 }
 
+func TestAddonGuideFollowsNewChannelIDsWithoutDownloading(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	now := time.Now().UTC().Truncate(time.Minute)
+	e.service.now = func() time.Time { return now }
+	channels := func(id string) []stremio.Meta {
+		return []stremio.Meta{tvChannel(id, "News"), tvChannel("sport", "Sport"), tvChannel("off", "Other")}
+	}
+	addon := newSectionsAddon(nil, false, map[string][]stremio.Meta{wholeLive: channels("old")})
+	e.installServing(scope, addon)
+	key := addons.LibraryKey{AddonID: e.installedID(scope, "sections"), CatalogType: "tv", CatalogID: "live"}
+	guide := newGuideServer(t, `<tv><channel id="local"><display-name>News</display-name></channel>
+		<channel id="national"><display-name>National</display-name></channel>
+		<channel id="other"><display-name>Other</display-name></channel>
+		<channel id="sport"><display-name>Sport</display-name></channel>`+
+		programme("local", now.Add(-time.Hour), now.Add(time.Hour), "Local")+
+		programme("national", now.Add(-time.Hour), now.Add(time.Hour), "National")+
+		programme("sport", now.Add(-time.Hour), now.Add(time.Hour), "Match")+`</tv>`)
+	g, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("old")), &g.Guides[0].ID, new("national")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("off")), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	check := func(title string, manual int) {
+		t.Helper()
+		programs, err := e.service.Programs(withRefreshing(ctx), e.member, now, now.Add(time.Second))
+		if got := programTitles(programs); err != nil || !slices.Equal(got, []string{"News: " + title, "Sport: Match"}) {
+			t.Errorf("programmes: %v, %v", got, err)
+		}
+		report, err := e.service.GuideCoverage(ctx, scope, key, e.member)
+		if err != nil || report.Channels != 3 || report.Mapped != 2 || report.Manual != manual || report.OnGuide != 2 {
+			t.Errorf("coverage: %d channels, %d mapped, %d manual, %d current, %v",
+				report.Channels, report.Mapped, report.Manual, report.OnGuide, err)
+		}
+		status, err := e.service.CatalogGuides(ctx, scope, key)
+		if err != nil || status.Channels != 3 || status.Mapped != 2 || status.Manual != manual {
+			t.Errorf("mapping counts: %d channels, %d mapped, %d manual, %v", status.Channels, status.Mapped, status.Manual, err)
+		}
+	}
+	refresh := func(id string) {
+		t.Helper()
+		addon.set(func(a *sectionsAddon) { a.pages[wholeLive] = channels(id) })
+		if _, err := e.service.MarkAddonStale(ctx, key.AddonID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("National", 2)
+	refresh("new")
+	check("Local", 1)
+	writes := e.service.guideMapChanges.Load()
+	refresh("new")
+	check("Local", 1)
+	if e.service.guideMapChanges.Load() != writes {
+		t.Error("unchanged channels rebuilt the mappings")
+	}
+	e = e.restarted()
+	check("Local", 1)
+	refresh("old")
+	check("National", 2)
+	if guide.downloads.Load() != 1 || addon.asked()[wholeLive] != 4 {
+		t.Errorf("guide downloads: %d, catalog requests: %v", guide.downloads.Load(), addon.asked())
+	}
+}
+
+// A kept-only read can end on a page missing from the cache. It must
+// neither ask the addon for that page nor retire the channels on it.
+func TestAddonGuideWaitsForTheWholeKeptList(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Personal(e.admin.ID)
+	addon := newSectionsAddon(nil, true, map[string][]stremio.Meta{
+		wholeLive:             {tvChannel("a", "One")},
+		wholeLive + "/skip=1": {tvChannel("b", "Two")},
+	})
+	e.installServing(scope, addon)
+	key := addons.LibraryKey{AddonID: e.installedID(scope, "sections"), CatalogType: "tv", CatalogID: "live"}
+	guide := newGuideServer(t, `<tv><channel id="one"><display-name>One</display-name></channel>
+		<channel id="two"><display-name>Two</display-name></channel></tv>`)
+	if _, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.db.Exec(ctx, "DELETE FROM catalog_pages WHERE addon_id = $1 AND skip > 0", key.AddonID); err != nil {
+		t.Fatal(err)
+	}
+	e = e.restarted()
+	if got := addon.asked()[wholeLive+"/skip=1"]; got != 1 {
+		t.Fatalf("second page requested %d times", got)
+	}
+	if channels, err := e.service.Channels(withKeptOnly(ctx), e.admin); err != nil || len(channels) != 1 {
+		t.Fatalf("kept channels: %d, %v", len(channels), err)
+	}
+	if got := addon.asked()[wholeLive+"/skip=1"]; got != 1 || e.service.guideMapChanges.Load() != 0 {
+		t.Fatalf("partial read: %d requests, %d writes", got, e.service.guideMapChanges.Load())
+	}
+	addon.set(func(a *sectionsAddon) { a.pages[wholeLive+"/skip=1"] = []stremio.Meta{tvChannel("new", "Two")} })
+	if channels, err := e.service.Channels(ctx, e.admin); err != nil || len(channels) != 2 {
+		t.Fatalf("full channels: %d, %v", len(channels), err)
+	}
+	maps, err := e.service.catalogMaps(ctx, key)
+	if err != nil || len(maps) != 2 || maps[itemID(channelKey("new"))].guide == nil || maps[itemID(channelKey("b"))].guide != nil {
+		t.Fatalf("mappings after the new page arrived: %v, %v", maps, err)
+	}
+}
+
 func TestAutomapBreaksTiesByDistinctProgrammeTitles(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

@@ -359,8 +359,8 @@ func (s *Service) readPage(ctx context.Context, src source, skip int) ([]stremio
 		return s.local.Catalog(ctx, src.addon.addon.ID, src.catalog.Type, src.catalog.ID, skip, src.search)
 	}
 	key := src.key(skip)
-	if kept, ok := s.pagesOf(key).Get(key); ok && !emptySearchSpent(key, kept, s.now()) {
-		if key.search == "" && !kept.fresh(s.now(), s.catalogLife()) {
+	if kept, ok := s.memoryPage(key); ok {
+		if !src.snapshot && key.search == "" && !kept.fresh(s.now(), s.catalogLife()) {
 			if refreshing(ctx) {
 				return s.refetchPage(ctx, src, key, kept.value)
 			}
@@ -377,30 +377,34 @@ func (s *Service) readPage(ctx context.Context, src source, skip int) ([]stremio
 	if keptOnly(ctx) {
 		kept, ok := s.loadPage(ctx, src, key)
 		if !ok {
-			if keptOrLater(ctx) {
+			if !src.snapshot && keptOrLater(ctx) {
 				s.fetchPageLater(ctx, src, key)
 			}
 			return nil, errNotKept
 		}
-		if !kept.fresh(s.now(), s.catalogLife()) {
+		if !src.snapshot && !kept.fresh(s.now(), s.catalogLife()) {
 			s.refreshPage(ctx, src, key, kept.at)
 		}
 		return kept.value, nil
 	}
-	// Check before joining a shared read so an ordinary request cannot
-	// inherit a catalog viewer's wait. Cached answers above always win.
-	if ctx.Value(availabilityKey{}) != nil {
-		if failed, ok := s.failedPages.Get(key); ok && failed.addon == absenceOf(src.addon) && s.now().Before(failed.until) {
-			return nil, errPageRetry
+	availability := ctx.Value(availabilityKey{}) != nil
+	if availability && s.waitingForPage(src, key) {
+		return nil, errPageRetry
+	}
+	for {
+		result, err := s.shared(ctx, pageFlight(key), func(ctx context.Context) (any, error) {
+			return s.keptOrFetchedPage(ctx, src, key)
+		})
+		// If we joined a catalog reader that learned of a wait after
+		// its cache miss, an ordinary search still gets its own turn.
+		if err == errPageRetry && !availability {
+			continue
 		}
+		if err != nil {
+			return nil, err
+		}
+		return result.([]stremio.Meta), nil
 	}
-	result, err := s.shared(ctx, pageFlight(key), func(ctx context.Context) (any, error) {
-		return s.keptOrFetchedPage(ctx, src, key)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return result.([]stremio.Meta), nil
 }
 
 // pageFlight names the fetch of key's page, which the reads that need it
@@ -410,6 +414,16 @@ func pageFlight(key pageKey) string { return fmt.Sprintf("page %v", key) }
 // keptOrFetchedPage returns the page of key kept in the database, asked for
 // again past its refresh age as readPage tells, else the addon's answer.
 func (s *Service) keptOrFetchedPage(ctx context.Context, src source, key pageKey) ([]stremio.Meta, error) {
+	// Another reader may have finished between the cache miss and this
+	// shared read. Search pages have no database copy to catch that race.
+	if key.search != "" {
+		if kept, ok := s.memoryPage(key); ok {
+			return kept.value, nil
+		}
+		if ctx.Value(availabilityKey{}) != nil && s.waitingForPage(src, key) {
+			return nil, errPageRetry
+		}
+	}
 	if kept, ok := s.loadPage(ctx, src, key); ok {
 		if !kept.fresh(s.now(), s.catalogLife()) {
 			if refreshing(ctx) {
@@ -452,10 +466,10 @@ func (s *Service) fetchPageLater(ctx context.Context, src source, key pageKey) {
 	})
 }
 
-// emptySearchSpent reports whether kept, the page of key, is a search's
-// empty page older than emptySearchLife at now: the addon is asked again.
-func emptySearchSpent(key pageKey, kept fetched[[]stremio.Meta], now time.Time) bool {
-	return key.search != "" && len(kept.value) == 0 && !kept.fresh(now, emptySearchLife)
+// An empty search answer expires sooner than other pages in memory.
+func (s *Service) memoryPage(key pageKey) (fetched[[]stremio.Meta], bool) {
+	kept, ok := s.pagesOf(key).Get(key)
+	return kept, ok && (key.search == "" || len(kept.value) > 0 || kept.fresh(s.now(), emptySearchLife))
 }
 
 // pagesOf returns the cache that keeps the page of key.
@@ -468,7 +482,7 @@ func (s *Service) pagesOf(key pageKey) *cache.Cache[pageKey, fetched[[]stremio.M
 
 // cachedPage returns the page of key if it is kept in memory.
 func (s *Service) cachedPage(key pageKey) ([]stremio.Meta, bool) {
-	kept, ok := s.pagesOf(key).Get(key)
+	kept, ok := s.memoryPage(key)
 	return kept.value, ok
 }
 
@@ -476,7 +490,7 @@ func (s *Service) cachedPage(key pageKey) ([]stremio.Meta, bool) {
 // ctx takes it without asking the addon: any kept page, but only a fresh
 // one for a read that refreshes.
 func (s *Service) readyPage(ctx context.Context, key pageKey) ([]stremio.Meta, bool) {
-	kept, ok := s.pagesOf(key).Get(key)
+	kept, ok := s.memoryPage(key)
 	if !ok || refreshing(ctx) && key.search == "" && !kept.fresh(s.now(), s.catalogLife()) {
 		return nil, false
 	}

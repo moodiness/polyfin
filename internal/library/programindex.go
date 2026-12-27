@@ -122,7 +122,7 @@ func (s *Service) indexPrograms(ctx context.Context, state string) (*programTabl
 			WHERE p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = m.xmltv_id), '{}')
 		FROM live_guide_maps m JOIN items c ON c.id = m.channel_id AND c.kind = 'channel'
 		JOIN live_guides g ON g.id = m.guide_id
-		WHERE c.data->'meta'->>'id' IS NOT NULL`, now)
+		WHERE m.listed AND c.data->'meta'->>'id' IS NOT NULL`, now)
 	if err != nil {
 		return nil, err
 	}

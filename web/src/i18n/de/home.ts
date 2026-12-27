@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.165.0':
+          'Ändert ein TV-Addon seine Sender-IDs, ordnet Polyfin die neuen Sender den gespeicherten Programmdaten zu. Gleichzeitige Suchen nutzen nach einem Ausfall die erste Antwort gemeinsam.',
         '0.164.0':
           'Der Bericht zum IPTV-Programmführer zeigt, wie viele Sender dein Profil sehen kann und auf wie vielen gerade eine Sendung läuft. Auch bei langsamer Senderliste kann die Startseite einen zweiten Programmführer nutzen.',
         '0.163.0':

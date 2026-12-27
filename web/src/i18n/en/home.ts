@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.165.0':
+          'When a TV addon changes its channel IDs, Polyfin matches the new channels to saved listings. Concurrent searches can reuse the first answer after an outage.',
         '0.164.0':
           'The IPTV guide report shows how many channels your profile can see and how many have a show on now. On Now can use a second guide even when the channel list loads slowly.',
         '0.163.0':

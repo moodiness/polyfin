@@ -107,7 +107,7 @@ const guideCoverageSQL = `
 			WHEN EXISTS (` + otherGuideProgrammeSQL + `) THEN 'other'
 			ELSE 'empty' END AS state
 	FROM live_guide_maps m LEFT JOIN live_guides g ON g.id = m.guide_id
-	WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $4`
+	WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $4 AND m.listed`
 
 // missingGuideMaps includes only mapped channels still lacking a current
 // programme. The administrator can then compare other XMLTV IDs by hand.

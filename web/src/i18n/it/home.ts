@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.165.0':
+          'Quando un addon TV cambia gli identificativi dei canali, Polyfin li associa ai programmi già salvati. Dopo un’interruzione, le ricerche simultanee condividono la prima risposta.',
         '0.164.0':
           'Il report della guida IPTV mostra quanti canali sono visibili per il tuo profilo e quanti hanno un programma in onda. La pagina iniziale può usare una seconda guida anche se i canali tardano a caricarsi.',
         '0.163.0':

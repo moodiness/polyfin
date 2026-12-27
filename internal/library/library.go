@@ -114,6 +114,7 @@ type Service struct {
 	// guideMapChanges, which counts the writes of mappings, moves.
 	guideMaps       guideMaps
 	guideMapChanges atomic.Uint64
+	guideLineups    *cache.Cache[addons.LibraryKey, uint64]
 	// guidesStored counts the guide downloads stored, once stored, and
 	// guideSpans keeps their longest programmes (see longestProgrammes),
 	// bareGuides the guides found without categories (see searchedRead).
@@ -603,6 +604,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 		personLookups:        personLookups{slots: make(chan struct{}, personLookupsAtOnce)},
 		programs:             newProgramIndex(),
 		guideSpans:           cache.New[accounts.ID, guideSpan](512, 24*time.Hour),
+		guideLineups:         cache.New[addons.LibraryKey, uint64](1024, 24*time.Hour),
 		programRefs:          cache.New[accounts.ID, programRef](200_000, 24*time.Hour),
 	}
 	clock := func() time.Time { return s.now() }
@@ -1179,6 +1181,8 @@ type source struct {
 	date string
 	// guides counts the XMLTV guides of a live TV catalog.
 	guides int
+	// A guide snapshot needs every kept page and starts no refresh.
+	snapshot bool
 	// first reads the catalog's first page only, as Stremio apps show
 	// searches and home rows.
 	first bool
@@ -1576,7 +1580,7 @@ func (s *Service) pagesAt(ctx context.Context, src source, offsets []int) (pages
 	for i, offset := range offsets {
 		wg.Go(func() {
 			pages[i], errs[i] = s.page(ctx, src, offset)
-			if errors.Is(errs[i], errNotKept) {
+			if !src.snapshot && errors.Is(errs[i], errNotKept) {
 				missing[i], errs[i] = true, nil
 			}
 		})

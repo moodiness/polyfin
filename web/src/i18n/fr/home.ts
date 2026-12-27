@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.165.0':
+          'Quand une extension TV change les identifiants de ses chaînes, Polyfin les associe aux programmes déjà enregistrés. Après une panne, les recherches simultanées partagent la première réponse.',
         '0.164.0':
           'Le rapport du guide IPTV indique combien de chaînes votre profil peut voir et combien ont un programme en cours. L’accueil peut utiliser un second guide même si les chaînes tardent à charger.',
         '0.163.0':

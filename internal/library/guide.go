@@ -240,7 +240,7 @@ func (s *Service) scheduleMappedGuides(ctx context.Context, key addons.LibraryKe
 	interval := time.Duration(s.settings().LiveTvRefreshHours) * time.Hour
 	_, err := s.db.Exec(ctx, `WITH mapped AS (
 		SELECT DISTINCT guide_id, xmltv_id FROM live_guide_maps
-		WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3 AND guide_id = ANY($4)
+		WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3 AND listed AND guide_id = ANY($4)
 	), schedules AS (
 		SELECT g.id, g.generation, greatest(g.fetched_at + $5::interval, min(last_show.until) - $6::interval) AS due
 		FROM mapped m JOIN live_guides g ON g.id = m.guide_id
@@ -719,7 +719,7 @@ func (s *Service) catalogMappings(ctx context.Context, keys map[addons.LibraryKe
 	rows, err := s.db.Query(ctx, `SELECT m.channel_id, m.addon_id, m.catalog_type, m.catalog_id, m.guide_id, m.xmltv_id FROM live_guide_maps m
 		JOIN unnest($1::uuid[], $2::text[], $3::text[]) AS c (addon_id, catalog_type, catalog_id)
 			ON c.addon_id = m.addon_id AND c.catalog_type = m.catalog_type AND c.catalog_id = m.catalog_id
-		WHERE m.guide_id IS NOT NULL`, addonIDs, types, catalogIDs)
+		WHERE m.listed AND m.guide_id IS NOT NULL`, addonIDs, types, catalogIDs)
 	if err != nil {
 		return nil, err
 	}

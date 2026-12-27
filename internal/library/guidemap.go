@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
@@ -61,7 +62,8 @@ func (s *Service) catalogChannels(ctx context.Context, c addons.LiveCatalog) ([]
 	settings := s.settings()
 	v := view{deadline: s.now(), lookups: new(atomic.Int32), held: new(atomic.Bool),
 		catalogLimit: settings.CatalogLimit, channelLimit: settings.ChannelLimit, country: settings.RatingCountry}
-	src := source{addon: installed{addon: c.Addon, confined: c.Confined, shared: c.Scope.Owner == nil, owner: ownerOf(c.Scope)}, catalog: c.Catalog}
+	src := source{addon: installed{addon: c.Addon, confined: c.Confined, shared: c.Scope.Owner == nil, owner: ownerOf(c.Scope)}, catalog: c.Catalog,
+		snapshot: keptOnly(ctx)}
 	metas, complete, err := s.liveChannels(ctx, v, src)
 	if err != nil {
 		return nil, false, err
@@ -72,6 +74,38 @@ func (s *Service) catalogChannels(ctx context.Context, c addons.LiveCatalog) ([]
 		seen[m.ID] = true
 		return duplicate
 	}), complete, nil
+}
+
+// Unlike an IPTV line-up, an addon's list can change between guide
+// downloads. Check the IDs before the viewer's channel rules apply. When
+// they differ, read the current kept pages without viewer filters: a slow
+// reader may still be showing the list from before a background refresh.
+func (s *Service) checkGuideLineup(ctx context.Context, src source, metas []stremio.Meta) {
+	key := addons.LibraryKey{AddonID: src.addon.addon.ID, CatalogType: src.catalog.Type, CatalogID: src.catalog.ID}
+	if last, ok := s.guideLineups.Get(key); ok && last == printOf(metas) {
+		return
+	}
+	_, err := s.shared(ctx, fmt.Sprintf("guide lineup %v", key), func(ctx context.Context) (any, error) {
+		scope := addons.Shared()
+		if !src.addon.shared {
+			scope = addons.Personal(src.addon.owner)
+		}
+		c, err := s.addons.LiveCatalogOf(ctx, scope, key)
+		if err != nil || len(c.Guides) == 0 || !c.Addon.Enabled {
+			return nil, err
+		}
+		current, complete, err := s.catalogChannels(withKeptOnly(ctx), c)
+		if err != nil || !complete {
+			return nil, err
+		}
+		if last, ok := s.guideLineups.Get(key); ok && last == printOf(current) {
+			return nil, nil
+		}
+		return s.mapChannels(ctx, c, AutomapUnmapped, nil, current, true)
+	})
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errNotKept) {
+		s.logger.Warn("The guide could not follow a live TV catalog's channels", "catalog", src.catalog.ID, "error", err)
+	}
 }
 
 type guideMap struct {
@@ -145,6 +179,10 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 		s.logger.Warn("A live TV catalog could not be listed to map its guides", "catalog", c.Catalog.ID, "error", err)
 		return AutomapResult{}, errChannelsUnreachable
 	}
+	return s.mapChannels(ctx, c, mode, only, metas, complete)
+}
+
+func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, mode string, only map[accounts.ID]bool, metas []stremio.Meta, complete bool) (AutomapResult, error) {
 	existing, err := s.catalogMaps(ctx, c.Key)
 	if err != nil {
 		return AutomapResult{}, err
@@ -226,7 +264,7 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 		if _, err := tx.Exec(ctx, `INSERT INTO live_guide_maps (addon_id, catalog_type, catalog_id, channel_id, guide_id, xmltv_id)
 			SELECT $1, $2, $3, c, g, x FROM unnest($4::uuid[], $5::uuid[], $6::text[]) AS t(c, g, x)
 			ON CONFLICT (addon_id, catalog_type, catalog_id, channel_id) DO UPDATE SET guide_id = excluded.guide_id,
-				xmltv_id = excluded.xmltv_id, manual = false
+				xmltv_id = excluded.xmltv_id, manual = false, listed = true
 			WHERE (NOT live_guide_maps.manual OR $7) AND (live_guide_maps.manual
 				OR live_guide_maps.guide_id IS DISTINCT FROM excluded.guide_id
 				OR live_guide_maps.xmltv_id IS DISTINCT FROM excluded.xmltv_id)`,
@@ -239,6 +277,13 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 			// does not tell which those are.
 			if _, err := tx.Exec(ctx, `DELETE FROM live_guide_maps WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3
 				AND NOT manual AND NOT (channel_id = ANY($4))`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, ids); err != nil {
+				return err
+			}
+			// A manual choice, including "no guide", belongs only to its
+			// original ID. Count it again if that channel returns.
+			if _, err := tx.Exec(ctx, `UPDATE live_guide_maps SET listed = channel_id = ANY($4)
+				WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3
+				AND manual AND listed <> (channel_id = ANY($4))`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, ids); err != nil {
 				return err
 			}
 		}
@@ -257,6 +302,13 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 		return err
 	})
 	s.mappingsChanged()
+	if err == nil && only == nil && !c.Addon.IPTV() {
+		if complete {
+			s.guideLineups.Put(c.Key, printOf(metas))
+		} else {
+			s.guideLineups.Delete(c.Key)
+		}
+	}
 	return result, err
 }
 
@@ -297,8 +349,8 @@ func (s *Service) CatalogGuides(ctx context.Context, scope addons.Scope, key add
 	}
 	result := CatalogGuides{Guides: c.Guides}
 	err = s.db.QueryRow(ctx, `SELECT l.guide_channels,
-		(SELECT count(*) FROM live_guide_maps m WHERE m.addon_id = l.addon_id AND m.catalog_type = l.catalog_type AND m.catalog_id = l.catalog_id AND m.guide_id IS NOT NULL),
-		(SELECT count(*) FROM live_guide_maps m WHERE m.addon_id = l.addon_id AND m.catalog_type = l.catalog_type AND m.catalog_id = l.catalog_id AND m.manual)
+		(SELECT count(*) FROM live_guide_maps m WHERE m.addon_id = l.addon_id AND m.catalog_type = l.catalog_type AND m.catalog_id = l.catalog_id AND m.listed AND m.guide_id IS NOT NULL),
+		(SELECT count(*) FROM live_guide_maps m WHERE m.addon_id = l.addon_id AND m.catalog_type = l.catalog_type AND m.catalog_id = l.catalog_id AND m.listed AND m.manual)
 		FROM libraries l WHERE l.addon_id = $1 AND l.catalog_type = $2 AND l.catalog_id = $3`, key.AddonID, key.CatalogType, key.CatalogID).
 		Scan(&result.Channels, &result.Mapped, &result.Manual)
 	return result, err
@@ -594,7 +646,7 @@ func (s *Service) SetMapping(ctx context.Context, scope addons.Scope, key addons
 	}
 	if _, err := s.db.Exec(ctx, `INSERT INTO live_guide_maps (addon_id, catalog_type, catalog_id, channel_id, guide_id, xmltv_id, manual)
 		VALUES ($1, $2, $3, $4, $5, $6, true) ON CONFLICT (addon_id, catalog_type, catalog_id, channel_id)
-		DO UPDATE SET guide_id = excluded.guide_id, xmltv_id = excluded.xmltv_id, manual = true`,
+		DO UPDATE SET guide_id = excluded.guide_id, xmltv_id = excluded.xmltv_id, manual = true, listed = true`,
 		key.AddonID, key.CatalogType, key.CatalogID, channel, guide, xmltvID); err != nil {
 		return ChannelMapping{}, err
 	}
@@ -630,7 +682,7 @@ func (s *Service) ClearMapping(ctx context.Context, scope addons.Scope, key addo
 // countMapped updates how many of a catalog's channels are mapped.
 func (s *Service) countMapped(ctx context.Context, key addons.LibraryKey) error {
 	_, err := s.db.Exec(ctx, `UPDATE libraries l SET guide_matched = least(guide_channels, (SELECT count(*) FROM live_guide_maps m
-		WHERE m.addon_id = l.addon_id AND m.catalog_type = l.catalog_type AND m.catalog_id = l.catalog_id AND m.guide_id IS NOT NULL))
+		WHERE m.addon_id = l.addon_id AND m.catalog_type = l.catalog_type AND m.catalog_id = l.catalog_id AND m.listed AND m.guide_id IS NOT NULL))
 		WHERE l.addon_id = $1 AND l.catalog_type = $2 AND l.catalog_id = $3`, key.AddonID, key.CatalogType, key.CatalogID)
 	return err
 }
