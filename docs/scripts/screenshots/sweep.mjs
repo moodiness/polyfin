@@ -115,6 +115,83 @@ const steps = [
     check: settingsGroupsShown,
   },
   {
+    name: 'phone settings sections',
+    url: '/settings/general',
+    widths: [390],
+    async act(page) {
+      // Start at the end of the form. A locator would scroll the button back into view.
+      await page.evaluate(() =>
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }),
+      )
+      const picker = 'main button[aria-haspopup="dialog"][aria-expanded]'
+      const reachable = await page.$eval(picker, (button) => {
+        const { top, bottom } = button.getBoundingClientRect()
+        return top >= 0 && bottom <= window.innerHeight
+      })
+      if (!reachable) return [{ kind: 'step', detail: 'section picker scrolled away' }]
+      await page.locator(picker).click()
+      await page.waitForSelector('dialog[open] nav a[aria-current="page"][href$="/general"]')
+      await page.locator('dialog[open] nav a[href$="/tracking"]').click()
+      await page.waitForSelector('main nav a[aria-current="page"][href$="/tracking"]')
+      const viewport = page.viewport()
+      try {
+        await page.setViewport({ ...viewport, width: 320 })
+        await page.waitForFunction(
+          () => {
+            const tab = document.querySelector('main nav a[aria-current="page"]')
+            const { left, right } = tab.getBoundingClientRect()
+            return left >= 0 && right <= innerWidth
+          },
+          { timeout: 5000 },
+        )
+      } finally {
+        await page.setViewport(viewport)
+      }
+      await page.locator(picker).click()
+      await page.waitForSelector('dialog[open] nav a[aria-current="page"][href$="/tracking"]')
+    },
+    check: settingsGroupsShown,
+  },
+  {
+    name: 'search settings with unsaved edits',
+    url: '/settings/general',
+    widths: [390, 1440],
+    languages: ['en'],
+    async act(page) {
+      const field = '#server-name input'
+      const search = 'main input[type="search"]'
+      const target = 'a[href$="/playback#redirect-android-ranges"]'
+      await page.locator(field).fill('Unsaved name')
+      await page.focus(search)
+      const position = await page.evaluate(() => {
+        window.scrollTo({ top: 500, behavior: 'instant' })
+        return window.scrollY
+      })
+      await page.keyboard.sendCharacter('Moonfin Android')
+      await page.locator(target).click()
+      await page.waitForSelector('dialog[open][aria-describedby]')
+      await page.keyboard.press('Escape')
+      await page.waitForSelector('dialog[open]', { hidden: true })
+      await page.focus(search)
+      await page.keyboard.press('Escape')
+      await page.waitForSelector(field, { visible: true })
+      if ((await page.$eval(field, (input) => input.value)) !== 'Unsaved name') {
+        return [{ kind: 'step', detail: 'leaving the search lost an unsaved setting' }]
+      }
+      if (Math.abs((await page.evaluate(() => window.scrollY)) - position) > 1) {
+        return [{ kind: 'step', detail: 'clearing search lost the position in the form' }]
+      }
+      await page.locator(search).fill('Moonfin Android')
+      await page.locator(target).click()
+      await page.locator('dialog[open] button:last-child').click()
+      await page.waitForSelector('#expert-settings[aria-checked="true"]')
+      await page.waitForSelector('#redirect-android-ranges', { visible: true })
+      if (await page.$eval(search, (input) => input.value)) {
+        return [{ kind: 'step', detail: 'opening a result left the search active' }]
+      }
+    },
+  },
+  {
     // Exercise scrolling even when the bundled theme's script fits in its editor.
     name: 'code editor line numbers',
     url: '/settings/web-player',
@@ -835,8 +912,7 @@ async function rest(page) {
 }
 
 /**
- * Runs in the page with the phone menu open: Settings' sections show under their four group
- * headings, each with words and with links to its sections.
+ * Settings shows the same four groups in the phone menu and the section picker.
  */
 function settingsGroupsShown() {
   const groups = [...document.querySelectorAll('dialog[open] nav [role="group"]')].filter(

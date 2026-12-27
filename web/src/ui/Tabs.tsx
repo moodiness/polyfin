@@ -1,7 +1,7 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { cx } from './cx'
-import { keepCurrentInView, useScrollFade } from './scroll'
+import { useScrollFade } from './scroll'
 
 export type TabItem = {
   /** A stable key; for buttons, the value `onChange` receives. */
@@ -62,9 +62,7 @@ const railStyles = {
 export function Tabs({ label, items, variant = 'words', value, onChange, className }: TabsProps) {
   const rail = useRef<HTMLDivElement>(null)
   const navigation = items.some((item) => item.to !== undefined)
-  // The current word stays in view when the row scrolls.
-  useEffect(() => keepCurrentInView(rail.current))
-  useScrollFade(rail)
+  useScrollFade(rail, { followCurrent: true })
 
   const railClass = cx(
     'flex gap-1 overflow-x-auto py-1 scroll-fade scrollbar-none',

@@ -37,7 +37,7 @@ The pages of Content and System show as smaller words under the page's title. Th
 
 - **Members** see shorter words: **Home**, **My sources**, **My account** and **Quick Connect**. The other pages tell them they may not open them.
 - Below 1280 px, **Search** and **Web player** show their icons alone. The areas keep their words in the row down to 768 px.
-- Below 768 px, on a phone, the row keeps the logo, search, the web player, the account and a menu button, which carries Health's count. The menu fills the screen: the account, search, the web player, the areas with their pages, then the account's pages, the language and **Sign out**.
+- Below 768 px, the top row keeps the logo, search, the web player, the account and a menu button. The button carries Health's count. Open the menu to see the areas and their pages, account pages, language and **Sign out**. On a tall phone screen, search and the close button stay in view as you scroll.
 
 ### The web player link
 
@@ -460,12 +460,14 @@ API details: [Server logs](jellyfin-api.md#server-logs-in-the-jellyfin-api).
 
 ## Settings
 
-**Settings** has one page per section, listed on its left, with a search box over all of them (**Search a setting**).
+**Settings** has one page per section. On a computer, choose a section on the left. On a phone, tap **Sections** beside the search box to see all four groups. You can also swipe the row of section names under the search box.
+
+**Search a setting** looks across all sections. Type words from the name, section, choices or description in any order. For example, `Moonfin Android` finds **Allow redirects for Android TV and Moonfin** under **Playback**. Names that match all the words appear first. You can also search for an environment variable by name.
 
 - **Expert mode** reveals advanced controls in **General**, **Playback**, **Version choice**, **Conversion (transcoding)**, **Content** and **Catalogs**. These sections start with common settings. The tab remembers your choice.
-- Search includes all settings. Opening a direct link displays the full section without changing your preference. Save or discard edits before leaving expert mode.
+- Opening a search result or direct link displays the full section without changing your preference. Save or discard edits before leaving expert mode.
 - Each section page saves only its own changes.
-- Leaving a page with unsaved changes asks first.
+- Clearing a search keeps your edits and returns you to the same place in the form. Leaving a section with unsaved changes asks first.
 - **Settings › Diagnostics** ends with the `POLYFIN_*` variables in effect, read only. Secrets are hidden, and the database URL shows its host and database only.
 
 See [Configuration](configuration.md) for the variables, and [Web player](web-client.md) for **Settings › Web player**. The identity provider, in **Settings › Security**, is on [Sign-in and security](sign-in-and-security.md#signing-in-with-an-identity-provider). **Rating country**, in **Settings › General**, is on [User limits](user-limits.md#rating-country). **Settings › Pre-rolls** is on [Pre-rolls](pre-rolls.md).

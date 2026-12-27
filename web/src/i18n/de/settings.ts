@@ -1671,7 +1671,8 @@ const settings: typeof en = {
       'Du siehst die häufigsten Einstellungen. Die Suche findet auch erweiterte Optionen.',
     allOptions: 'Alle Einstellungen dieses Abschnitts sind sichtbar.',
     finishEditing: 'Speichere oder verwirf deine Änderungen, bevor du den Expertenmodus verlässt.',
-    searchHint: 'Nach Name oder Beschreibung.',
+    browseSections: 'Bereiche',
+    searchHint: 'Namen, Bereiche, Optionen und Beschreibungen in beliebiger Wortfolge durchsuchen.',
     noMatch: 'Keine Einstellung entspricht dieser Suche.',
     sections: {
       variables: 'Umgebungsvariablen',

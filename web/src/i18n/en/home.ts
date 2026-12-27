@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.166.0':
+          'On a phone, open Sections beside the search box to jump to any group of settings. Settings search now finds words in any order.',
         '0.165.0':
           'When a TV addon changes its channel IDs, Polyfin matches the new channels to saved listings. Concurrent searches can reuse the first answer after an outage.',
         '0.164.0':

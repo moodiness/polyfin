@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.166.0':
+          'Auf dem Smartphone öffnet „Bereiche“ neben dem Suchfeld alle Einstellungsbereiche. Die Reihenfolge der Suchbegriffe spielt in den Einstellungen keine Rolle mehr.',
         '0.165.0':
           'Ändert ein TV-Addon seine Sender-IDs, ordnet Polyfin die neuen Sender den gespeicherten Programmdaten zu. Gleichzeitige Suchen nutzen nach einem Ausfall die erste Antwort gemeinsam.',
         '0.164.0':

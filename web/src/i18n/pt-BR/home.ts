@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.166.0':
+          'No celular, abra Seções ao lado do campo de busca para acessar qualquer seção das configurações. A busca nas configurações aceita palavras em qualquer ordem.',
         '0.165.0':
           'Quando um complemento de TV muda os IDs dos canais, o Polyfin os associa à programação já salva. Após uma falha, buscas simultâneas compartilham a primeira resposta.',
         '0.164.0':

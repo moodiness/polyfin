@@ -1640,7 +1640,8 @@ const settings = {
     commonOptions: 'Showing common settings. Search also finds advanced options.',
     allOptions: 'All settings in this section are visible.',
     finishEditing: 'Save or discard your changes before leaving expert mode.',
-    searchHint: 'By name or description.',
+    browseSections: 'Sections',
+    searchHint: 'Search names, sections, choices and descriptions. Enter words in any order.',
     noMatch: 'No setting matches this search.',
     sections: {
       variables: 'Environment variables',

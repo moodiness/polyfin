@@ -1688,7 +1688,9 @@ const settings: typeof en = {
       'Les réglages courants sont affichés. La recherche inclut aussi les options avancées.',
     allOptions: 'Tous les réglages de cette section sont affichés.',
     finishEditing: 'Enregistrez ou annulez vos modifications avant de quitter le mode expert.',
-    searchHint: 'Par nom ou par description.',
+    browseSections: 'Sections',
+    searchHint:
+      'Recherchez dans les noms, les sections, les options et les descriptions. L’ordre des mots est libre.',
     noMatch: 'Aucun paramètre ne correspond à cette recherche.',
     sections: {
       variables: 'Variables d’environnement',

@@ -1665,7 +1665,9 @@ const settings: typeof en = {
       'Você vê as configurações mais usadas. A busca também inclui as opções avançadas.',
     allOptions: 'Todas as configurações desta seção estão visíveis.',
     finishEditing: 'Salve ou descarte as alterações antes de sair do modo especialista.',
-    searchHint: 'Por nome ou descrição.',
+    browseSections: 'Seções',
+    searchHint:
+      'Pesquise em nomes, seções, opções e descrições. Digite as palavras em qualquer ordem.',
     noMatch: 'Nenhuma configuração corresponde a esta pesquisa.',
     sections: {
       variables: 'Variáveis de ambiente',
@@ -1678,7 +1680,7 @@ const settings: typeof en = {
     hidden: 'Oculto',
     empty: 'Vazio',
     notRead: 'Não lida pelo Polyfin',
-    searchPlaceholder: 'Pesquisar uma configuração',
+    searchPlaceholder: 'Buscar configuração',
     results: (count: number) =>
       count === 1 ? '1 configuração encontrada' : `${count} configurações encontradas`,
     noMatchHelp: 'Tente outra palavra, como o nome de uma variável ou de um serviço.',
