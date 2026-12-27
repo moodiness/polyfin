@@ -39,8 +39,7 @@ func (s *Service) WatchlistVersions(ctx context.Context, user accounts.User, id,
 // match while other sources are still answering. Returning true stops
 // further previews. The final result always uses the normal source order.
 func (s *Service) CatalogVersions(ctx context.Context, user accounts.User, id, series accounts.ID, preview func([]Version) bool) ([]Version, bool, error) {
-	ctx = context.WithValue(stremio.InBackground(ctx), paceKey{}, paceMark{background: true, catalog: true})
-	return s.watchlistVersions(ctx, user, id, series, preview)
+	return s.watchlistVersions(catalogCheck(ctx), user, id, series, preview)
 }
 
 func (s *Service) watchlistVersions(ctx context.Context, user accounts.User, id, series accounts.ID, preview func([]Version) bool) (versions []Version, complete bool, err error) {

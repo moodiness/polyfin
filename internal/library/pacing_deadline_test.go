@@ -220,6 +220,42 @@ func TestCatalogDoesNotQueueForTheNextStreamWindow(t *testing.T) {
 	})
 }
 
+func TestCatalogPreviewDoesNotQueueForTheNextDescriptionWindow(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		p := newPacing(time.Now)
+		rate := p.rates[paceMetas]
+		for range rate.most {
+			p.sent("busy", paceMetas)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		page, limited := TrackCatalogLimit(catalogCheck(ctx))
+		start := time.Now()
+		if release, err := p.wait(page, "busy", paceMetas, false); !errors.Is(err, errTurnTooLate) || !limited() || time.Since(start) != 0 {
+			if release != nil {
+				release()
+			}
+			t.Fatalf("description waited %v, limited %v, error %v", time.Since(start), limited(), err)
+		}
+		// Streams on this host have their own budget. A background
+		// description still waits its turn and can fill the cache.
+		check := func(ctx context.Context, kind paceKind, want time.Duration) {
+			t.Helper()
+			release, err := p.wait(ctx, "busy", kind, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			release()
+			if got := time.Since(start); got != want {
+				t.Fatalf("kind %d waited %v, want %v", kind, got, want)
+			}
+		}
+		check(page, paceStreams, 0)
+		check(Background(ctx), paceMetas, rate.window)
+	})
+}
+
 // An interactive play can use another slot while a check is waiting.
 // Moving the window must not restart the check's wait budget.
 func TestCatalogWaitDoesNotRestartWhenAnotherPlayTakesTheTurn(t *testing.T) {

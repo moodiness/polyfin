@@ -3946,42 +3946,48 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 		return nil, storedErr
 	}
 	t := newSearchTerm(term)
-	// Those named least like the term are the ones left out.
-	ranked(titles, func(l listed) match { return t.match(l.meta.Name) })
-	titles = titles[:min(len(titles), limit)]
-	found := make([]Item, 0, len(titles))
-	listed := make([]record, 0, len(titles))
-	var translators []bool
-	// sourced are the places of the titles' addons in the user's order,
-	// and owns tells the titles of IPTV sources and local folders.
-	var sourced []int
-	var owns []bool
-	for _, title := range titles {
+	// Sorting positions avoids copying whole descriptions and manifests.
+	// Keep the match of the listed name even if the viewer sees a translation.
+	order := make([]int, len(titles))
+	for i := range order {
+		order[i] = i
+	}
+	ranks := ranked(order, func(i int) match { return t.match(titles[i].meta.Name) })
+	order = order[:min(len(order), limit)]
+	size := len(order) + len(stored)
+	found := make([]Item, 0, size)
+	listed := make([]record, 0, len(order))
+	type hit struct {
+		addon *installed
+		rank  match
+	}
+	hits := make([]hit, 0, len(order))
+	for i, at := range order {
+		title := &titles[at]
 		item, r, err := title.title(s, accounts.ID{}, v.country)
 		if err != nil {
 			continue
 		}
 		r.Parent = nil
 		found, listed = append(found, item), append(listed, r)
-		translators = append(translators, translator(title.src.addon) && !v.standIn(r.Meta.Type, r.Meta.ID, false))
-		sourced = append(sourced, slices.IndexFunc(v.addons, func(entry installed) bool { return entry.addon.ID == title.src.addon.addon.ID }))
-		owns = append(owns, own(title.src.addon.addon))
+		hits = append(hits, hit{&title.src.addon, ranks[i]})
 	}
 	s.shapeOthers(ctx, v, found, listed)
-	var items []Item
-	// matches are how the names the addons listed match the term: a
-	// title keeps its rank when the user's language names it otherwise.
-	var matches []match
-	var places []int
-	var owned []bool
-	var records, translated []record
+	// Compact in place before appending the titles found in the database.
+	items, records := found[:0], listed[:0]
+	matches := make([]match, 0, size)
+	places := make([]int, 0, size)
+	owned := make([]bool, 0, size)
+	var translated []record
 	for i, r := range listed {
 		if r.shapedTitle() && !slices.Contains(kinds, found[i].Kind) {
 			continue
 		}
-		items, matches, places = append(items, found[i]), append(matches, t.match(r.Meta.Name)), append(places, sourced[i])
-		owned = append(owned, owns[i] || options.copies)
-		if translators[i] {
+		src := hits[i].addon
+		items, matches = append(items, found[i]), append(matches, hits[i].rank)
+		places = append(places, slices.IndexFunc(v.addons, func(entry installed) bool { return entry.addon.ID == src.addon.ID }))
+		owned = append(owned, options.copies || own(src.addon))
+		if translator(*src) && !v.standIn(r.Meta.Type, r.Meta.ID, false) {
 			// What a translator found is described in its language: it
 			// stands for the title only until another addon lists it, and
 			// never replaces what another addon listed.
@@ -3995,20 +4001,20 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 	}
 	// A kept title keeps the rank of the name it was found by too; the
 	// kept titles come last in the order of sources.
-	for _, item := range s.titleItems(ctx, v, stored, kinds) {
-		items, matches, places = append(items, item), append(matches, t.match(item.Name, item.OriginalTitle)), append(places, len(v.addons))
+	offset := len(items)
+	items = s.appendTitleItems(ctx, v, items, stored, kinds)
+	for _, item := range items[offset:] {
+		matches, places = append(matches, t.match(item.Name, item.OriginalTitle)), append(places, len(v.addons))
 		owned = append(owned, options.copies)
 	}
 	items, matches = oneEach(items, matches, places, owned)
 	s.translate(ctx, v, items)
+	order = order[:0]
 	for i, item := range items {
 		matches[i] = min(matches[i], t.match(item.Name, item.OriginalTitle))
+		order = append(order, i)
 	}
-	order := make([]int, len(items))
-	for i := range order {
-		order[i] = i
-	}
-	ranked(order, func(i int) match { return matches[i] })
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(matches[a], matches[b]) })
 	result := make([]Item, 0, min(len(items), limit))
 	for _, i := range order[:min(len(order), limit)] {
 		result = append(result, items[i])
