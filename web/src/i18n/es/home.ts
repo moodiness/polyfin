@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.163.0':
+          'Las apps de TV pueden mostrar desde el principio las versiones que tardan en llegar, incluida la que guardaste. La guía se actualiza antes y un filtro permite localizar canales sin programa en curso.',
         '0.162.0':
           'La disponibilidad del catálogo avisa cuando falla una fuente y conserva los títulos de las demás. Si un fallo deja la página vacía, Polyfin vuelve a intentarlo una vez al cabo de cinco segundos.',
         '0.161.0':

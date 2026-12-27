@@ -518,11 +518,14 @@ const iptv: typeof en = {
       title: 'Associazione della guida',
       help: 'Il canale della guida da cui ogni canale prende i programmi. Impostalo manualmente quando l’associazione automatica è errata o assente.',
       show: 'Mostra',
+      missingHelp:
+        'Questi canali hanno una guida, ma manca il programma in onda. Seleziona Cambia per confrontare gli ID XMLTV e le trasmissioni in corso. Controlla la regione prima di scegliere.',
       states: {
         all: 'Tutti',
         mapped: 'Con guida',
         unmapped: 'Senza guida',
         manual: 'Impostati manualmente',
+        missing: 'Nessun programma in onda',
       },
       search: 'Cerca nei canali',
       empty: 'Nessun canale corrispondente.',

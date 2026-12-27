@@ -506,11 +506,14 @@ const iptv = {
       title: 'Guide mapping',
       help: 'The guide channel each channel takes its programmes from. Set one by hand when the automatic match is wrong or missing.',
       show: 'Show',
+      missingHelp:
+        'These channels have a guide but no current programme. Select Change to compare XMLTV IDs and see what each guide lists now. Check the region before choosing a match.',
       states: {
         all: 'All',
         mapped: 'With a guide',
         unmapped: 'Without a guide',
         manual: 'Set by hand',
+        missing: 'No programme now',
       },
       search: 'Search the channels',
       empty: 'No channel matches.',

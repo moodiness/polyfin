@@ -370,6 +370,23 @@ async function main() {
       })
     },
   })
+  // Every channel in the demo has a current programme. On a phone the
+  // extra filter needs to stay reachable alongside the mapping controls.
+  steps.push({
+    name: 'channels missing a current programme',
+    url: `/sources/shared/${seeded.iptv}/mapping`,
+    languages: ['en'],
+    widths: [390],
+    async act(page) {
+      await page.waitForSelector('main ul[aria-label="Guide mapping"] li', { visible: true })
+      await page.locator('::-p-aria(No programme now)').click()
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('main [role="status"]')].some(
+          (element) => element.textContent.trim() === 'No channel matches.',
+        ),
+      )
+    },
+  })
   const memberApi = client(stage.server.url)
   await memberApi.signIn(member)
   const roles = [

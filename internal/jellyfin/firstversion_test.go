@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/preferences"
 )
 
 // coldOn is heldOn with the details of a title an app opens waiting
@@ -470,6 +472,119 @@ func TestMoonfinRefreshWaitsForTheRestOfThePreviousMenu(t *testing.T) {
 	}
 }
 
+func TestTVRefreshIncludesLateChoicesFromThePreviousMenu(t *testing.T) {
+	t.Parallel()
+	for _, client := range []string{"Moonfin", "Jellyfin for Android TV"} {
+		t.Run(client, func(t *testing.T) {
+			t.Parallel()
+			a, b := newScriptedAddon(t, "Quick"), newScriptedAddon(t, "Late")
+			const second = time.Second
+			h := coldOn(t, 0, second, a.url, b.url)
+			auth := strings.Replace(app("tv", h.token), "Test App", client, 1)
+			a.replies <- 24
+			b.replies <- 34
+			eventually(t, "both lists", func() bool { return h.progress(t).Known == 58 })
+			if got := <-h.askDetails(t.Context(), auth); got.err != nil || len(got.sources) != 58 {
+				t.Fatalf("initial menu: %d, %v", len(got.sources), got.err)
+			}
+			if _, err := h.library.ForgetVersionLists(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			a.replies <- 24
+			answer := h.askDetails(t.Context(), auth)
+			eventually(t, "partial list", func() bool { return h.progress(t).Known == 24 })
+			select {
+			case got := <-answer:
+				t.Fatalf("returned %d choices before the late reply: %v", len(got.sources), got.err)
+			case <-time.After(2*second + second/5):
+			}
+			b.replies <- 34
+			if got := <-answer; got.err != nil || len(got.sources) != 58 || a.asked.Load() != 2 || b.asked.Load() != 2 {
+				t.Fatalf("refresh: %d versions, requests %d/%d, %v", len(got.sources), a.asked.Load(), b.asked.Load(), got.err)
+			}
+		})
+	}
+}
+
+// A choice made on another device can be missing on the TV's first visit.
+// The preferred file can also disappear for good.
+func TestTVFirstVisitWaitsForRememberedVersion(t *testing.T) {
+	t.Parallel()
+	for _, client := range []string{"Moonfin", "Jellyfin for Android TV"} {
+		t.Run(client, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			a, b := newScriptedAddon(t, "Quick"), newScriptedAddon(t, "Preferred")
+			h := coldOn(t, 0, time.Second, a.url, b.url)
+			a.replies <- 0
+			b.replies <- 1
+			eventually(t, "chosen version", func() bool { return h.progress(t).Known == 1 })
+			item, _ := accounts.ParseID(h.movie)
+			first := h.details(t)
+			if len(first.sources) != 1 {
+				t.Fatalf("want one version to remember, got %d", len(first.sources))
+			}
+			chosen, err := accounts.ParseID(first.sources[0].ETag)
+			if err != nil || chosen == item {
+				t.Fatalf("missing source ID: %v", err)
+			}
+			if _, err := h.handler.SetVersionSettings(ctx, h.user.ID, true, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.handler.Preferences.PutVersionChoice(ctx, h.user.ID, item, chosen, preferences.SeriesGroup{}); err != nil {
+				t.Fatal(err)
+			}
+			h.handler.versionMemory.choices.Delete(h.user.ID)
+			auth := strings.Replace(app("tv", h.token), "Test App", client, 1)
+			for _, n := range []int{1, 0} {
+				if _, err := h.library.ForgetVersionLists(ctx); err != nil {
+					t.Fatal(err)
+				}
+				a.replies <- 4
+				answer := h.askDetails(ctx, auth)
+				eventually(t, "four other choices", func() bool { return h.progress(t).Known == 4 })
+				select {
+				case got := <-answer:
+					t.Fatalf("early response: %d versions, %v", len(got.sources), got.err)
+				case <-time.After(350 * time.Millisecond):
+				}
+				b.replies <- n
+				got := <-answer
+				if got.err != nil || len(got.sources) != 4+n || (got.sources[0].ETag == chosen.String()) != (n == 1) {
+					t.Fatalf("%d preferred results: got %d choices, %v", n, len(got.sources), got.err)
+				}
+			}
+		})
+	}
+}
+
+func TestTVMenuWaitRespectsHigherPrioritiesAndFilters(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := versionRulesOn(t, newTestServer(t, 10))
+	h.waitForEveryVersion()
+	target := menuTarget{count: 2, chosen: h.versions[2].ID}
+	item := h.versions[0].Item
+	offered := slices.Clone(h.versions[:2])
+	missing := func(known []library.Version) bool {
+		return h.handler.missingFromMenu(ctx, h.user, item, target, known, offered)
+	}
+	if !missing(offered) || missing(h.versions) {
+		t.Fatal("only a choice that has not arrived can justify a longer wait")
+	}
+	h.user.LocalFirst, offered[0].LocalFolder = true, true
+	if missing(offered) {
+		t.Fatal("a remote choice delayed a preferred local file")
+	}
+	h.user.LocalFirst, offered[0].LocalFolder = false, false
+	if err := h.handler.Library.PinVersion(ctx, h.user.ID, offered[0]); err != nil {
+		t.Fatal(err)
+	}
+	if missing(offered) {
+		t.Fatal("a personal choice delayed a server pin")
+	}
+}
+
 func TestMoonfinMenuCountsTheLastReplyBeforeItsLookupReturns(t *testing.T) {
 	t.Parallel()
 	addon := newHeldAddon(t, "Last", false)
@@ -565,7 +680,7 @@ func TestMoonfinStopKeepsTheWholeVersionMenu(t *testing.T) {
 	}
 }
 
-func TestOnlyACompleteMoonfinMenuChangesTheExpectedCount(t *testing.T) {
+func TestOnlyACompleteMenuForTheSameAppChangesTheExpectedCount(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
 	history := menuHistory{}.add(VersionMenu{At: now, App: "Moonfin", Versions: 12})
@@ -573,11 +688,12 @@ func TestOnlyACompleteMoonfinMenuChangesTheExpectedCount(t *testing.T) {
 		history = history.add(VersionMenu{At: now.Add(time.Duration(i+1) * time.Minute), App: "Moonfin", Versions: 4, Pending: true})
 	}
 	history = history.add(VersionMenu{At: now.Add(time.Hour), App: "Jellyfin for Android TV", Versions: 6})
-	if len(history.recent) != 5 || history.moonfinChoices(now.Add(time.Hour)) != 12 || history.moonfinChoices(now.Add(menuLife)) != 0 {
+	if len(history.recent) != 5 || history.expected("Moonfin", now.Add(time.Hour)) != 12 || history.expected("Moonfin", now.Add(menuLife)) != 0 ||
+		history.expected("Jellyfin for Android TV", now.Add(menuLife)) != 6 {
 		t.Errorf("the incomplete responses displaced or extended the previous count: %+v", history)
 	}
 	history = history.add(VersionMenu{At: now.Add(2 * time.Hour), App: "Moonfin", Versions: 4})
-	if history.moonfinChoices(now.Add(2*time.Hour)) != 4 {
+	if history.expected("Moonfin", now.Add(2*time.Hour)) != 4 {
 		t.Error("removed choices still count")
 	}
 }
@@ -605,7 +721,7 @@ func TestMoonfinPartialRefreshSharesOneDeadline(t *testing.T) {
 	for attempt := range 2 {
 		select {
 		case got := <-h.askDetails(t.Context(), auth):
-			if got.err != nil || len(got.sources) != 4 || attempt == 0 && got.took < 2*second {
+			if got.err != nil || len(got.sources) != 4 || attempt == 0 && got.took < 3*second {
 				t.Fatalf("refresh %d: %d versions after %s, %v", attempt, len(got.sources), got.took, got.err)
 			}
 		case <-time.After(5 * time.Second):

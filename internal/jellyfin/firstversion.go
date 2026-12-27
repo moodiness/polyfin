@@ -123,27 +123,43 @@ type VersionMenu struct {
 
 const menuLife = 24 * time.Hour
 
-// A burst of incomplete responses can fill all five diagnostic rows.
-// Remember the last complete Moonfin count separately until it expires.
-// Never keep or restore any file or address from a previous menu.
+type menuSize struct {
+	count int
+	until time.Time
+}
+
+// Keep a complete count per app even if five partial responses displace
+// it from the diagnostics. Never keep files or URLs from an earlier menu.
 type menuHistory struct {
-	recent []VersionMenu
-	count  int
-	until  time.Time
+	recent             []VersionMenu
+	moonfin, androidTV menuSize
 }
 
 func (m menuHistory) add(menu VersionMenu) menuHistory {
 	// Readers may still be using the previous slice.
 	m.recent = append([]VersionMenu{menu}, m.recent[:min(4, len(m.recent))]...)
-	if menu.App == "Moonfin" && !menu.Pending {
-		m.count, m.until = menu.Versions, menu.At.Add(menuLife)
+	if !menu.Pending {
+		size := menuSize{menu.Versions, menu.At.Add(menuLife)}
+		switch menu.App {
+		case "Moonfin":
+			m.moonfin = size
+		case "Jellyfin for Android TV":
+			m.androidTV = size
+		}
 	}
 	return m
 }
 
-func (m menuHistory) moonfinChoices(now time.Time) int {
-	if now.Before(m.until) {
-		return m.count
+func (m menuHistory) expected(app string, now time.Time) int {
+	var size menuSize
+	switch app {
+	case "Moonfin":
+		size = m.moonfin
+	case "Jellyfin for Android TV":
+		size = m.androidTV
+	}
+	if now.Before(size.until) {
+		return size.count
 	}
 	return 0
 }
@@ -171,10 +187,42 @@ func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, ite
 	})
 }
 
-// awaitFirstVersion joins the requests already in progress for a movie
-// or episode. Give Moonfin and Jellyfin for Android TV up to one second
-// for a pair. Only a partial Moonfin refresh with at least two choices
-// can wait up to two seconds in total for a previously larger menu.
+// A remembered file can be missing even when a different source supplied
+// enough new choices to match the old count. A file already returned but
+// filtered out won't become eligible by waiting for another source.
+type menuTarget struct {
+	count  int
+	chosen accounts.ID
+}
+
+func (h *Handler) previousMenu(ctx context.Context, user, item accounts.ID, app string) menuTarget {
+	history, _ := h.menus.Get(versionPageKey{user, item})
+	target := menuTarget{count: history.expected(app, time.Now())}
+	if choices, err := h.versionChoices(ctx, user); err == nil {
+		target.chosen = choices.ByItem[item]
+	}
+	return target
+}
+
+// Check the same priorities as preferredFirst. Only an exact personal
+// choice can justify waiting, never a guess about a series.
+func (h *Handler) missingFromMenu(ctx context.Context, user accounts.User, item accounts.ID, target menuTarget, known, offered []library.Version) bool {
+	if len(offered) < target.count {
+		return true
+	}
+	if target.chosen == (accounts.ID{}) || len(offered) == 0 || user.LocalFirst && offered[0].LocalFolder {
+		return false
+	}
+	if slices.ContainsFunc(known, func(v library.Version) bool { return v.ID == target.chosen }) {
+		return false
+	}
+	pin, pinned := h.Library.PinnedVersion(ctx, item)
+	return !pinned || !pin.Pins(offered[0])
+}
+
+// awaitFirstVersion joins only requests already in progress. Give TV apps
+// a second for a pair. A partial menu can wait longer for a known choice
+// or a previously larger menu, sharing the deadline across repeat visits.
 func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, item library.Item, versions []library.Version, complete bool) ([]library.Version, bool) {
 	if complete || item.Kind != library.KindMovie && item.Kind != library.KindEpisode {
 		return versions, complete
@@ -186,19 +234,22 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 	seconds := h.Accounts.Settings().FirstVersionWait
 	want := 1
 	app := versionMenuApp(c)
-	moonfin := app == "Moonfin"
+	var target menuTarget
 	if app != "" {
 		want = 2
+		if c.User.ID == user.ID {
+			target = h.previousMenu(ctx, user.ID, item.ID, app)
+		}
 	} else if seconds == 0 {
 		return versions, complete
 	}
-	choices := func() int {
-		if len(versions) < want {
-			return 0
+	choices := func() []library.Version {
+		if len(versions) < want && target == (menuTarget{}) {
+			return nil
 		}
-		return len(h.offered(ctx, user, item, slices.Clone(versions)))
+		return h.offered(ctx, user, item, slices.Clone(versions))
 	}
-	if !moonfin && choices() >= want {
+	if app != "Moonfin" && target == (menuTarget{}) && len(choices()) >= want {
 		return versions, complete
 	}
 	second, ok := h.firstVersions.enter(item.ID)
@@ -207,11 +258,6 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 	}
 	defer h.firstVersions.leave(item.ID)
 	start := time.Now()
-	previous := 0
-	if moonfin && c.User.ID == user.ID {
-		history, _ := h.menus.Get(versionPageKey{user.ID, item.ID})
-		previous = history.moonfinChoices(start)
-	}
 	deadline := time.NewTimer(time.Duration(max(seconds, 1)) * second)
 	defer deadline.Stop()
 	var firstOnly <-chan time.Time
@@ -233,22 +279,27 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 		if !asking || expired {
 			return versions, !asking
 		}
+		var offered []library.Version
+		if !collecting || target != (menuTarget{}) && len(versions) >= target.count {
+			offered = choices()
+		}
+		restore := len(offered) > 0 && h.missingFromMenu(ctx, user, item.ID, target, versions, offered)
 		if collecting {
 			// A third, slow addon need not delay the restored menu.
-			if previous > 0 && len(versions) >= previous && choices() >= previous {
+			if len(offered) > 0 && !restore {
 				return versions, false
 			}
-		} else if offered := choices(); offered >= want {
-			if !moonfin || want == 1 {
+		} else if restore || len(offered) >= want {
+			if !restore && (app != "Moonfin" || want == 1) {
 				return versions, false
 			}
 			// Moonfin keeps the first list until the viewer leaves the page.
 			// Share one window across visits to the same pending lookup.
 			window, limit := second/5, second
-			if previous > offered {
-				window, limit = 2*second, 2*second
+			if restore {
+				window, limit = 3*second, 3*second
 			} else {
-				previous = 0
+				target = menuTarget{}
 			}
 			// Start the shared window with only the time still available
 			// on this page, including time spent waiting for the pair.

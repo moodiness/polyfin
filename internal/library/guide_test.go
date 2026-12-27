@@ -370,6 +370,47 @@ func TestShortGuideRefreshesBeforeItRunsOut(t *testing.T) {
 	}
 }
 
+// A provider can publish a week for some channels but only an hour for
+// another. Check the mapped schedules, ignoring short unrelated listings.
+func TestGuideRefreshFollowsMappedChannels(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	base := time.Now().UTC().Truncate(time.Hour)
+	at := &clock{now: base}
+	e.service.SetClock(at.Now)
+	e.setting(func(s *accounts.Settings) { s.LiveTvRefreshHours = 12 })
+	key := e.tvCatalog(scope, stremio.Meta{ID: "one", Type: "tv", Name: "One"}, stremio.Meta{ID: "two", Type: "tv", Name: "Two"})
+	listings := func(end time.Time) string {
+		return "<tv>" + programme("one", base, base.Add(24*time.Hour), "Long") +
+			programme("two", base.Add(20*time.Minute), end, "Next") +
+			programme("two", base, base.Add(20*time.Minute), "First") +
+			programme("unused", base, base.Add(35*time.Minute), "Other") + "</tv>"
+	}
+	guide := newGuideServer(t, listings(base.Add(time.Hour)))
+	info, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}})
+	if err != nil || info.Mapped != 2 {
+		t.Fatalf("mapped %d: %v", info.Mapped, err)
+	}
+	guide.set(listings(base.Add(24*time.Hour)), 0)
+	for _, step := range []struct {
+		after time.Duration
+		want  int32
+	}{{45 * time.Minute, 1}, {5 * time.Minute, 2}, {time.Hour, 2}} {
+		at.advance(step.after)
+		if err := e.service.RefreshGuides(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if n := guide.downloads.Load(); n != step.want {
+			t.Errorf("at %v: downloads %d, want %d", at.Now().Sub(base), n, step.want)
+		}
+	}
+	got, err := e.service.GuideCoverage(ctx, scope, key)
+	if err != nil || got.OnGuide != 2 {
+		t.Fatalf("after the first hour: %+v, %v", got, err)
+	}
+}
+
 // After a short guide runs out, there need not be a download due for
 // the same channel in another guide to be on air. A manual mapping and
 // an unrelated channel with the same name must both stay put.
@@ -441,6 +482,16 @@ func TestExpiredGuideUsesTheSameXMLTVChannel(t *testing.T) {
 			if err != nil || report.Mapped != 3 || report.OnGuide != 0 || report.OnOtherGuide != 1 ||
 				report.NoNext != 2 || report.GapBeforeNext != 0 || report.ManualGaps != 1 {
 				t.Fatalf("coverage at the end of the guide: %+v, %v", report, err)
+			}
+			// Only the two holes still visible after fallback need attention.
+			// A manual mapping remains selectable, in catalog order.
+			total, page, err := e.service.Mappings(ctx, scope, key, "missing", "", 1, 1)
+			if err != nil || total != 2 || len(page) != 1 || page[0].Name != "Three" {
+				t.Fatalf("missing page: %d %v %v", total, page, err)
+			}
+			total, page, err = e.service.Mappings(ctx, scope, key, "missing", "tWo", 0, 1)
+			if err != nil || total != 1 || len(page) != 1 || page[0].Name != "Two" || !page[0].Mapping.Manual {
+				t.Fatalf("manual gap: %d %v %v", total, page, err)
 			}
 			check("One: Second")
 			checkSwitch()
@@ -880,10 +931,17 @@ func TestGuideCoverageFollowsTheClockWithoutRefreshing(t *testing.T) {
 			c.Mapped != 1 || c.OnOtherGuide != 0 || c.ManualGaps != 0 || c.ReplayGaps != 0 {
 			t.Fatalf("at %v: %+v, %v", at.Now(), c, err)
 		}
+		total, page, err := e.service.Mappings(ctx, scope, key, "missing", "", 0, 100)
+		if err != nil || total != step.gap+step.expired || len(page) != total {
+			t.Fatalf("missing at %v: %d %v %v", at.Now(), total, page, err)
+		}
 		at.advance(time.Hour)
 	}
 	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("one")), nil, nil); err != nil {
 		t.Fatal(err)
+	}
+	if total, _, err := e.service.Mappings(ctx, scope, key, "missing", "", 0, 100); err != nil || total != 0 {
+		t.Fatalf("explicit no guide counted as missing: %d, %v", total, err)
 	}
 	c, err := e.service.GuideCoverage(ctx, scope, key)
 	if err != nil || c.Manual != 1 || c.Mapped != 0 || c.ManualGaps != 0 || c.NoNext != 0 || guide.downloads.Load() != 1 {

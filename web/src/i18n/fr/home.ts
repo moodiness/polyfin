@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.163.0':
+          'Sur TV, les versions qui arrivent tard peuvent désormais apparaître dès l’ouverture, y compris votre choix mémorisé. Le guide s’actualise plus tôt. Repérez les chaînes sans programme dans Correspondance des guides.',
         '0.162.0':
           'La disponibilité du catalogue signale les pannes et conserve les titres des autres sources. Si une panne laisse la page vide, Polyfin réessaie une fois après cinq secondes.',
         '0.161.0':

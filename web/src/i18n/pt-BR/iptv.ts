@@ -522,11 +522,14 @@ const iptv: typeof en = {
       title: 'Mapeamento do guia',
       help: 'O canal do guia de onde cada canal obtém sua programação. Defina um manualmente quando a correspondência automática estiver errada ou ausente.',
       show: 'Mostrar',
+      missingHelp:
+        'Esses canais têm guia, mas não há programa no ar. Selecione Alterar para comparar os IDs XMLTV e a programação atual de cada guia. Confira a região antes de escolher.',
       states: {
         all: 'Todos',
         mapped: 'Com guia',
         unmapped: 'Sem guia',
         manual: 'Definidos manualmente',
+        missing: 'Sem programa no ar',
       },
       search: 'Pesquisar canais',
       empty: 'Nenhum canal corresponde.',

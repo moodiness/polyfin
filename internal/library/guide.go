@@ -29,6 +29,10 @@ const (
 	// GuideCheck is how often the lists and guides due are looked for
 	// (see RefreshGuides).
 	GuideCheck = 5 * time.Minute
+	// Leave two checks to extend short schedules, but never repeatedly
+	// fetch a successful guide on every tick.
+	guideLead       = 2 * GuideCheck
+	guideMinRefresh = 30 * time.Minute
 	// programSweep is how often past programmes kept are deleted.
 	programSweep = time.Hour
 	// A guide download must answer within guideAnswer, send something at
@@ -222,6 +226,38 @@ func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guid
 		// The guides fetched are kept, but tell they map nothing.
 		_, err = s.db.Exec(ctx, "UPDATE live_guides SET error = $2 WHERE id = ANY($1) AND error = ''", ids, guideChannelsUnreachable)
 	}
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	return s.scheduleMappedGuides(ctx, c.Key, ids)
+}
+
+// A long listing elsewhere in the file must not hide a short schedule on
+// a mapped channel. After mapping a successful download, check each XMLTV
+// ID once. The channel index rules out long schedules before we read the
+// end times of short ones (which may overlap or arrive out of order).
+func (s *Service) scheduleMappedGuides(ctx context.Context, key addons.LibraryKey, ids []accounts.ID) error {
+	interval := time.Duration(s.settings().LiveTvRefreshHours) * time.Hour
+	_, err := s.db.Exec(ctx, `WITH mapped AS (
+		SELECT DISTINCT guide_id, xmltv_id FROM live_guide_maps
+		WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3 AND guide_id = ANY($4)
+	), schedules AS (
+		SELECT g.id, g.generation, greatest(g.fetched_at + $5::interval, min(last_show.until) - $6::interval) AS due
+		FROM mapped m JOIN live_guides g ON g.id = m.guide_id
+		CROSS JOIN LATERAL (
+			SELECT max(p.ends_at) AS until FROM live_guide_programmes p
+			WHERE p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = m.xmltv_id
+				AND NOT EXISTS (SELECT FROM live_guide_programmes later
+					WHERE later.guide_id = g.id AND later.generation = g.generation AND later.xmltv_id = m.xmltv_id
+						AND later.starts_at >= g.fetched_at + $7::interval)
+		) last_show
+		WHERE last_show.until > g.fetched_at
+		GROUP BY g.id
+	)
+	UPDATE live_guides g SET next_try_at = s.due FROM schedules s
+	WHERE g.id = s.id AND g.generation = s.generation AND g.failures = 0
+		AND s.due < least(g.next_try_at, g.fetched_at + $8::interval)`,
+		key.AddonID, key.CatalogType, key.CatalogID, ids, guideMinRefresh, guideLead, interval+guideLead, interval)
 	return err
 }
 
@@ -419,7 +455,7 @@ func (d guideDownload) refreshAt(at time.Time, refreshHours int) *time.Time {
 	if !d.until.After(at) {
 		return nil
 	}
-	wait := max(30*time.Minute, d.until.Sub(at)-2*GuideCheck)
+	wait := max(guideMinRefresh, d.until.Sub(at)-guideLead)
 	if wait >= time.Duration(refreshHours)*time.Hour {
 		return nil
 	}

@@ -2060,7 +2060,7 @@ export type GuideChannel = {
   now: { title: string; start: string; end: string } | null
 }
 
-export type MappingState = 'all' | 'mapped' | 'unmapped' | 'manual'
+export type MappingState = 'all' | 'mapped' | 'unmapped' | 'manual' | 'missing'
 
 export type MappingItem = {
   channelId: string

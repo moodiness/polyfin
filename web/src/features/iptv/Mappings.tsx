@@ -36,11 +36,13 @@ export default function Mappings({
   const [offset, setOffset] = useState(0)
   const [announcement, setAnnouncement] = useState('')
   const q = useDebounced(search.trim())
-  const key = [...queryKeys.catalogGuides(scope, target), 'mappings', state, q, offset]
+  const catalogKey = queryKeys.catalogGuides(scope, target)
+  const key = [...catalogKey, 'mappings', state, q, offset]
   const mappings = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => fetchMappings(scope, target, { state, q }, offset, pageSize, signal),
     placeholderData: keepPreviousData,
+    ...(state === 'missing' ? { staleTime: 0 } : {}),
   })
   const filtered = state !== 'all' || q !== ''
   const changing = search.trim() !== q || mappings.isPlaceholderData
@@ -52,10 +54,12 @@ export default function Mappings({
         ? { ...page, items: page.items.map((i) => (i.channelId === item.channelId ? item : i)) }
         : page,
     )
-    // The counts and the line-up follow; this page keeps the row until the next read.
+    // A new mapping can fill a gap immediately. Recheck that filter
+    // against the stored programmes, keeping other lists in place.
     void queryClient.invalidateQueries({
-      queryKey: queryKeys.catalogGuides(scope, target),
-      predicate: (query) => !query.queryKey.includes('mappings'),
+      queryKey: catalogKey,
+      predicate: ({ queryKey }) =>
+        queryKey[catalogKey.length] !== 'mappings' || queryKey[catalogKey.length + 1] === 'missing',
     })
     onChanged?.()
   }
@@ -72,7 +76,9 @@ export default function Mappings({
 
   return (
     <Block title={text.title} count={mappings.data?.total}>
-      <p className="mb-3 max-w-measure text-small text-ink-2">{text.help}</p>
+      <p className="mb-3 max-w-measure text-small text-ink-2">
+        {state === 'missing' ? text.missingHelp : text.help}
+      </p>
       <div className="flex flex-wrap items-center gap-2.5">
         <Segmented
           label={text.show}
@@ -83,6 +89,7 @@ export default function Mappings({
             { value: 'mapped', label: text.states.mapped },
             { value: 'unmapped', label: text.states.unmapped },
             { value: 'manual', label: text.states.manual },
+            { value: 'missing', label: text.states.missing },
           ]}
           onChange={(value) => {
             setState(value)
