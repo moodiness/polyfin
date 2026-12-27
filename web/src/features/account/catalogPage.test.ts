@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CatalogTitle } from '../../api.ts'
-import { catalogGroups, catalogParams, readCatalog } from './catalogPage.ts'
+import {
+  catalogGroups,
+  catalogNotice,
+  catalogParams,
+  catalogRetryDelay,
+  readCatalog,
+} from './catalogPage.ts'
 
 test('availability applies to each playable copy and does not change the page', () => {
   const film: CatalogTitle = { id: 'a', kind: 'movie', name: 'Moon', season: 0, state: 'missing' }
@@ -33,7 +39,12 @@ test('browsing is explicit and keeps a search or a season, including specials', 
 })
 
 test('catalog updates survive split characters and multiple frames in a chunk', async () => {
-  const page = { season: 0, more: false, items: [{ name: 'Étoile', state: 'checking' }] }
+  const page = {
+    season: 0,
+    more: false,
+    sourcesIncomplete: true,
+    items: [{ name: 'Étoile', state: 'checking' }],
+  }
   const finalPage = { ...page, items: [{ name: 'Étoile', state: 'available' }] }
   const data = new TextEncoder().encode(
     [page, page, finalPage].map((p, i) => JSON.stringify({ ...p, done: i === 2 }) + '\n').join(''),
@@ -106,4 +117,28 @@ test('a request limit applies only to the finished page and clears on refresh', 
   assert.deepEqual(catalogGroups(result.items, false), [[film], [other]])
   const refreshed = await readCatalog(Response.json(page), () => assert.fail())
   assert.equal(refreshed.limited, undefined)
+})
+
+test('an incomplete catalog never claims that no titles matched', () => {
+  const film: CatalogTitle = { id: 'a', name: 'Moon', kind: 'movie', season: 0, state: 'unknown' }
+  const empty = { season: 0, more: false, items: [] }
+  const page = { ...empty, items: [film] }
+  assert.equal(catalogNotice({ ...empty, sourcesIncomplete: true }, 0), 'sourcesUnavailable')
+  assert.equal(catalogNotice({ ...page, sourcesIncomplete: true }, 1), 'partialResults')
+  assert.equal(catalogNotice({ ...page, sourcesIncomplete: true }, 0), 'partialResults')
+  assert.equal(catalogNotice(empty, 0), 'empty')
+  assert.equal(catalogNotice(page, 0), 'noneAvailable')
+  assert.equal(catalogNotice(page, 1), undefined)
+})
+
+test('only the first empty, incomplete answer gets an automatic retry', () => {
+  const empty = { season: 0, more: false, items: [] }
+  const incomplete = { ...empty, sourcesIncomplete: true }
+  const film: CatalogTitle = { id: 'a', name: 'Moon', kind: 'movie', season: 0, state: 'unknown' }
+  assert.equal(catalogRetryDelay(undefined, 0), false)
+  assert.equal(catalogRetryDelay(empty, 1), false)
+  assert.equal(catalogRetryDelay(incomplete, 1), 5000)
+  assert.equal(catalogRetryDelay(incomplete, 2), false)
+  assert.equal(catalogRetryDelay({ ...incomplete, limited: true }, 1), false)
+  assert.equal(catalogRetryDelay({ ...incomplete, items: [film] }, 1), false)
 })

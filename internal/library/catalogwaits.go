@@ -38,6 +38,35 @@ const (
 	failedRefreshWait = time.Minute
 )
 
+// availabilityKey marks page reads from My account. A rapid Refresh
+// should not repeat a failed fetch. Ordinary browsing, playback and an
+// administrator checking a source must still be able to reach it.
+type availabilityKey struct{}
+
+// pageFailure is scoped to the exact page (including the search term)
+// and installation. It contains neither an answer nor an error message.
+type pageFailure struct {
+	addon absence
+	until time.Time
+}
+
+var errPageRetry = errors.New("waiting to retry this catalog page")
+
+func (s *Service) pageFailed(ctx context.Context, src source, key pageKey, err error) {
+	if ctx.Err() != nil || ctx.Value(availabilityKey{}) == nil {
+		return
+	}
+	wait := catalogWaitFirst
+	if requested, ok := stremio.RetryAfter(err); ok {
+		wait = min(requested, catalogWaitMost)
+	} else if stremio.StatusOf(err) == http.StatusTooManyRequests {
+		wait, _ = s.catalogWaitLeft(stremio.HostOf(src.addon.addon.ManifestURL))
+	}
+	if wait > 0 {
+		s.failedPages.Put(key, pageFailure{absenceOf(src.addon), s.now().Add(wait)})
+	}
+}
+
 // yieldingKey marks the context of a read no request may wait behind: its
 // catalog pages take a place among their host's after every page a request
 // waits for (see addonSlots), such as a genre's page's catalogs read on

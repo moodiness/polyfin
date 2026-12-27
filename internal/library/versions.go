@@ -1231,7 +1231,9 @@ func (s *Service) failedNow(key streamKey, asked uint64, err error) {
 		// during one rate window. Explicit waits have their own deadline.
 		var retry time.Time
 		status := stremio.StatusOf(err)
-		if _, refused := refusal(err); !refused && (status >= 500 || status == 0 && errors.Is(err, stremio.ErrUnreachable)) {
+		temporary := status >= 500 || errors.Is(err, stremio.ErrInvalidResponse) ||
+			status == 0 && errors.Is(err, stremio.ErrUnreachable)
+		if _, refused := refusal(err); !refused && temporary {
 			retry = s.now().Add(paceRates[paceStreams].window)
 		}
 		s.failedLately.Put(key, retry)

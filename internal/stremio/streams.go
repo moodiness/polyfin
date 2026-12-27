@@ -280,11 +280,17 @@ func (m Manifest) ServesType(resource, contentType string) bool {
 // nothing, as an empty object, are left out (see tells). The notices it
 // lists, with streams or without, are recorded for Health.
 func (c *Client) Streams(ctx context.Context, manifestURL, streamType, id string, confined bool) ([]Stream, error) {
-	body, err := c.get(ctx, manifestURL, ResourceURL(manifestURL, "/stream/"+encodeComponent(streamType)+"/"+encodeComponent(id)+".json"), confined, c.streamTimeout)
-	if err != nil {
-		return nil, err
+	target := ResourceURL(manifestURL, "/stream/"+encodeComponent(streamType)+"/"+encodeComponent(id)+".json")
+	streams, err := readResource(ctx, c, manifestURL, target, confined, c.streamTimeout, readStreams)
+	if err == nil {
+		c.health.noticed(ctx, manifestURL, confined, noticesOf(streams))
 	}
+	return streams, err
+}
+
+func readStreams(body []byte) ([]Stream, error) {
 	var response struct {
+		resourceStatus
 		Streams json.RawMessage `json:"streams"`
 	}
 	if err := json.Unmarshal(body, &response); err != nil {
@@ -294,7 +300,9 @@ func (c *Client) Streams(ctx context.Context, manifestURL, streamType, id string
 	if err != nil {
 		return nil, fmt.Errorf("%w: streams: %v", ErrInvalidResponse, err)
 	}
-	c.health.noticed(ctx, manifestURL, confined, noticesOf(streams))
+	if len(streams) == 0 && response.failed() {
+		return nil, ErrInvalidResponse
+	}
 	return streams, nil
 }
 
@@ -305,11 +313,12 @@ func (c *Client) Streams(ctx context.Context, manifestURL, streamType, id string
 // are left out.
 func (c *Client) Subtitles(ctx context.Context, manifestURL, subtitlesType, id string, extra []ExtraValue, confined bool) ([]Subtitle, error) {
 	target := ResourceURL(manifestURL, "/subtitles/"+encodeComponent(subtitlesType)+"/"+encodeComponent(id)+extraPath(extra)+".json")
-	body, err := c.get(ctx, manifestURL, target, confined, c.timeout)
-	if err != nil {
-		return nil, err
-	}
+	return readResource(ctx, c, manifestURL, target, confined, c.timeout, readSubtitles)
+}
+
+func readSubtitles(body []byte) ([]Subtitle, error) {
 	var response struct {
+		resourceStatus
 		Subtitles json.RawMessage `json:"subtitles"`
 	}
 	if err := json.Unmarshal(body, &response); err != nil {
@@ -318,6 +327,9 @@ func (c *Client) Subtitles(ctx context.Context, manifestURL, subtitlesType, id s
 	subtitles, err := decodeList(response.Subtitles, MaxListed, &room{left: listedRoom}, whole[Subtitle], downloadable)
 	if err != nil {
 		return nil, fmt.Errorf("%w: subtitles: %v", ErrInvalidResponse, err)
+	}
+	if len(subtitles) == 0 && response.failed() {
+		return nil, ErrInvalidResponse
 	}
 	return subtitles, nil
 }

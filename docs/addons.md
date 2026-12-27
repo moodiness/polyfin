@@ -533,6 +533,8 @@ curl -i -A "Polyfin/<version>" "<address>/catalog/movie/top.json"
 
 A `200` with results means Polyfin gets them too. A `401` or `403` shows the addon's reason in its body.
 
+An addon can also return HTTP `200` with an error in the response. For Stremio catalogs, descriptions, streams and subtitles, Polyfin checks for a top-level `error`, `errors` or `success: false`. If the addon returned no results and reported an error, **System › Health** counts a failed request. Polyfin keeps usable results sent alongside a warning. A normal empty list still counts as an answer.
+
 ## Addon request limits
 
 Public addons limit how many requests one server may send them. Polyfin keeps to their limits when it reads catalogs, and paces the requests it sends on its own.
@@ -559,7 +561,7 @@ While Polyfin waits:
 - A page never read, such as another genre or a page further down, cannot be listed. A listing shows the titles before it as the whole listing, and its total counts them only.
 - A listing that would start past them fails as before, and so does a library whose first page was never read. Apps show their error.
 - Once the wait ends, the next visit reads the rest.
-- Searches are still asked, one request a term. [Local folders](unmatched-files.md#failed-searches) wait as the addon asks.
+- Searches can still run. In [Catalog availability](tracking-imports.md#catalog-availability), repeating the same search respects the wait that source requested for it. [Local folders](unmatched-files.md#failed-searches) wait as the addon asks.
 - **Watchlist checks:** they ask no stream of an addon whose server waits. A check the addon answers "too many requests" starts its server's wait too (see [Now available and Still waiting](tracking-imports.md#now-available-and-still-waiting)). Title pages and playback ask for streams as before.
 
 What the log and Health say:

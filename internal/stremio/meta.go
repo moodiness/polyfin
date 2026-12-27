@@ -698,13 +698,14 @@ func extraPath(extra []ExtraValue) string {
 // Catalog lists one page of a catalog.
 func (c *Client) Catalog(ctx context.Context, manifestURL, catalogType, catalogID string, extra []ExtraValue, confined bool) ([]Meta, error) {
 	target := ResourceURL(manifestURL, "/catalog/"+encodeComponent(catalogType)+"/"+encodeComponent(catalogID)+extraPath(extra)+".json")
-	body, err := c.get(ctx, manifestURL, target, confined, c.timeout)
-	if err != nil {
-		return nil, err
-	}
+	return readResource(ctx, c, manifestURL, target, confined, c.timeout, readCatalog)
+}
+
+func readCatalog(body []byte) ([]Meta, error) {
 	// Guide pages, those of live TV catalogs asked for a date, list their
 	// channels with their programmes as metasDetailed.
 	var response struct {
+		resourceStatus
 		Metas         json.RawMessage `json:"metas"`
 		MetasDetailed json.RawMessage `json:"metasDetailed"`
 	}
@@ -720,6 +721,9 @@ func (c *Client) Catalog(ctx context.Context, manifestURL, catalogType, catalogI
 	metas, err := decodeList(response.Metas, MaxMetas, &room{left: metaRoom}, pageMeta, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: catalog: %v", ErrInvalidResponse, err)
+	}
+	if len(metas) == 0 && response.failed() {
+		return nil, ErrInvalidResponse
 	}
 	if metas == nil {
 		metas = []Meta{}
@@ -748,32 +752,41 @@ func unmarshal(data []byte, v any) error {
 // returned under the one asked, which its title is recorded by: what is
 // recorded from it, its seasons among it, names that title and no other.
 func (c *Client) Meta(ctx context.Context, manifestURL, metaType, id string, confined bool) (Meta, error) {
-	body, err := c.get(ctx, manifestURL, ResourceURL(manifestURL, "/meta/"+encodeComponent(metaType)+"/"+encodeComponent(id)+".json"), confined, c.timeout)
+	target := ResourceURL(manifestURL, "/meta/"+encodeComponent(metaType)+"/"+encodeComponent(id)+".json")
+	meta, err := readResource(ctx, c, manifestURL, target, confined, c.timeout, readDescription)
 	if err != nil {
 		return Meta{}, err
 	}
-	var response struct {
-		Meta *described `json:"meta"`
-	}
-	if err := unmarshal(body, &response); err != nil {
-		return Meta{}, fmt.Errorf("%w: meta: %w", ErrInvalidResponse, err)
-	}
-	if response.Meta == nil || response.Meta.ID == "" {
+	if meta == nil || meta.ID == "" {
 		return Meta{}, ErrNotFound
 	}
 	noticed := func() {
-		c.health.noticed(ctx, manifestURL, confined, []string{keptNotice(joinTexts(response.Meta.Name, response.Meta.Description))})
+		c.health.noticed(ctx, manifestURL, confined, []string{keptNotice(joinTexts(meta.Name, meta.Description))})
 	}
-	if response.Meta.ID != id && SaysRateLimited(response.Meta.Name, response.Meta.Description) {
+	if meta.ID != id && SaysRateLimited(meta.Name, meta.Description) {
 		noticed()
 		return Meta{}, fmt.Errorf("%w: %w: meta: asked for %s %q", ErrInvalidResponse, ErrRateLimited, metaType, id)
 	}
-	if !response.Meta.Describes(metaType, id) {
+	if !meta.Describes(metaType, id) {
 		noticed()
 		return Meta{}, fmt.Errorf("%w: meta: asked for %s %q, the addon described %s %q", ErrInvalidResponse, metaType, id,
-			response.Meta.Type, response.Meta.Name)
+			meta.Type, meta.Name)
 	}
-	return response.Meta.as(id), nil
+	return meta.as(id), nil
+}
+
+func readDescription(body []byte) (*described, error) {
+	var response struct {
+		resourceStatus
+		Meta *described `json:"meta"`
+	}
+	if err := unmarshal(body, &response); err != nil {
+		return nil, fmt.Errorf("%w: meta: %w", ErrInvalidResponse, err)
+	}
+	if (response.Meta == nil || response.Meta.ID == "") && response.failed() {
+		return nil, ErrInvalidResponse
+	}
+	return response.Meta, nil
 }
 
 // Describes reports whether m may describe the title of type metaType

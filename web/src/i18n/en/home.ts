@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.162.0':
+          'Catalog availability warns you when a source fails and keeps results from other sources visible. If the failure leaves the page empty, Polyfin checks it again once after five seconds.',
         '0.161.0':
           'Catalog availability can now check a movie or a series it already knows while waiting for other episode lists. If a source reaches its request limit, you can refresh the page a few seconds later.',
         '0.160.0':

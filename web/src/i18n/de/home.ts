@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.162.0':
+          'Die Katalogverfügbarkeit weist auf ausgefallene Quellen hin. Ergebnisse anderer Quellen bleiben sichtbar. Bleibt die Seite wegen eines Fehlers leer, prüft Polyfin sie nach fünf Sekunden noch einmal.',
         '0.161.0':
           'Der Katalog kann einen Film oder eine bereits bekannte Serie prüfen, während er weitere Episodenlisten lädt. Erreicht eine Quelle ihr Anfragelimit, kannst du die Ergebnisse nach einigen Sekunden aktualisieren.',
         '0.160.0':

@@ -57,3 +57,18 @@ export function catalogGroups(items: CatalogTitle[], onlyAvailable: boolean) {
     })
     .filter((group) => group.length > 0)
 }
+
+// A failed source can leave this page empty, even when it has matches.
+// Keep the warning alongside results from the sources that answered.
+export function catalogNotice(page: CatalogPage, visibleGroups: number) {
+  if (page.sourcesIncomplete) return page.items.length ? 'partialResults' : 'sourcesUnavailable'
+  if (!visibleGroups) return page.items.length ? 'noneAvailable' : 'empty'
+}
+
+// Give a failed page one more chance after the usual catalog wait.
+// Never move visible titles, repeat a manual refresh or poll a quota.
+export function catalogRetryDelay(page: CatalogPage | undefined, answers: number) {
+  return answers === 1 && page?.sourcesIncomplete && !page.limited && page.items.length === 0
+    ? 5000
+    : false
+}

@@ -13,6 +13,10 @@ const account: typeof en = {
       noneAvailable:
         'Nenhum título com disponibilidade confirmada nesta página. Desative o filtro para ver todos os resultados.',
       empty: 'Nenhum título encontrado nesta página.',
+      sourcesUnavailable:
+        'Uma fonte não conseguiu fornecer os títulos. Se a página continuar vazia, selecione Atualizar para tentar de novo.',
+      partialResults:
+        'Alguns títulos podem estar faltando porque uma fonte não respondeu. Selecione Atualizar para tentar de novo.',
       alternative: 'Outra entrada do catálogo',
       page: 'Página',
       evidence:

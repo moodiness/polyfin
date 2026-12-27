@@ -269,6 +269,10 @@ The first time versions are found for a title that earlier checks found none for
 
 Open **My account › Catalog availability**. Search by title or choose a library and select **Browse library**. The check uses your files, addons, parental controls, hidden titles, version filters and quality group. Opening the account page alone does not start a check.
 
+If a source fails or misses the search deadline, Polyfin warns that titles may be missing. You can still open results from other sources and saved titles. An empty page shows the warning in place of **No titles found on this page**. If the first response is incomplete and empty, the app checks the page once more after five seconds while you have it open. It leaves visible results in place. Select **Refresh** to check again.
+
+After a failed request, refreshing the same search or library page normally waits five seconds before asking that source again. A different search can still run. A source can [ask for a different wait](addons.md#addons-that-ask-to-wait), and a slow search catalog can be left out for longer. If a late answer arrives, the next refresh can use it right away.
+
 The titles appear as soon as the library or search returns them. **Loading…** beside a title means its availability is still being checked. If Polyfin already knows a movie or episode is upcoming, it can show that straight away. It can also flag conflicting episode numbers without waiting for a source.
 
 A title can show **Available** as soon as one source lists a version your profile can use. Open **Versions** to see the current counts. The page tells you if some sources have yet to confirm their versions. The counts update when the check ends.

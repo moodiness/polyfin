@@ -390,7 +390,7 @@ const system = {
         rate_limited: 'asked to slow down (too many requests)',
         server_error: 'answered with a server error',
         http_error: 'refused the request',
-        invalid_response: 'sent an answer too large',
+        invalid_response: 'sent an answer Polyfin cannot read',
       } as Record<string, string>,
       lastSuccess: 'Last answer',
       lastFailure: 'Last failure',

@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.162.0':
+          'La disponibilité du catalogue signale les pannes et conserve les titres des autres sources. Si une panne laisse la page vide, Polyfin réessaie une fois après cinq secondes.',
         '0.161.0':
           'Le catalogue peut vérifier un film ou une série déjà connue pendant le chargement des autres listes d’épisodes. Si une source atteint sa limite de requêtes, vous pouvez actualiser les résultats quelques secondes plus tard.',
         '0.160.0':

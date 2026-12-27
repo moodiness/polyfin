@@ -307,3 +307,36 @@ func TestCatalogDoesNotConfirmFilesCarriedDuringFollowUps(t *testing.T) {
 		t.Fatalf("after follow-up: %d versions, complete %v, calls %d, %v", len(got), done, e.asked("stream"), err)
 	}
 }
+
+func TestCatalogDoesNotRememberAnAddonErrorAsNoVersions(t *testing.T) {
+	t.Parallel()
+	var mode atomic.Int32
+	e := repliedEnv(t, func(w http.ResponseWriter, _ *http.Request, resource string) {
+		switch mode.Load() {
+		case 0:
+			_, _ = w.Write([]byte(`{"streams":[],"error":"temporary failure"}`))
+		case 1:
+			answerNumbered(w, resource, []int{1})
+		default:
+			_, _ = w.Write([]byte(`{"streams":[]}`))
+		}
+	})
+	check := func(want int, done bool, calls int) {
+		t.Helper()
+		versions, complete, err := e.service.CatalogVersions(t.Context(), e.member, e.movie, accounts.ID{}, nil)
+		if err != nil || len(versions) != want || complete != done || e.asked("stream") != calls {
+			t.Fatalf("got %d versions, complete %v, %d calls, error %v; want %d, %v, %d", len(versions), complete, e.asked("stream"), err, want, done, calls)
+		}
+	}
+	check(0, false, 1)
+	mode.Store(1)
+	for range 8 {
+		check(0, false, 1)
+	}
+	e.wait(15 * time.Second)
+	check(1, true, 2)
+	e.wait(e.service.listLife() + time.Second)
+	mode.Store(2)
+	check(0, true, 3)
+	check(0, true, 3)
+}

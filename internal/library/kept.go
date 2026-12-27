@@ -387,6 +387,13 @@ func (s *Service) readPage(ctx context.Context, src source, skip int) ([]stremio
 		}
 		return kept.value, nil
 	}
+	// Check before joining a shared read so an ordinary request cannot
+	// inherit a catalog viewer's wait. Cached answers above always win.
+	if ctx.Value(availabilityKey{}) != nil {
+		if failed, ok := s.failedPages.Get(key); ok && failed.addon == absenceOf(src.addon) && s.now().Before(failed.until) {
+			return nil, errPageRetry
+		}
+	}
 	result, err := s.shared(ctx, pageFlight(key), func(ctx context.Context) (any, error) {
 		return s.keptOrFetchedPage(ctx, src, key)
 	})
@@ -528,6 +535,7 @@ func (s *Service) fetchPage(ctx context.Context, src source, key pageKey) ([]str
 	// waiting for it finds the wait.
 	if err != nil {
 		wait, started := s.catalogRefused(manifest, err)
+		s.pageFailed(ctx, src, key, err)
 		release()
 		if started {
 			s.logger.Info("An addon asked to wait: no catalog page is asked of its server until the wait ends", "addon",
@@ -557,6 +565,7 @@ func (s *Service) fetchPage(ctx context.Context, src source, key pageKey) ([]str
 		changed = !ok || !reflect.DeepEqual(before.value, metas)
 	}
 	s.pagesOf(key).Put(key, kept)
+	s.failedPages.Delete(key)
 	if changed {
 		s.catalogVersions.changed(catalogRef{key.addon, key.catalogType, key.catalogID, key.genre})
 	}

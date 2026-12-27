@@ -37,12 +37,13 @@ type CatalogQuery struct {
 }
 
 type CatalogPage struct {
-	Libraries []CatalogLibrary `json:"libraries,omitempty"`
-	Seasons   []int            `json:"seasons,omitempty"`
-	Season    int              `json:"season"`
-	Items     []CatalogTitle   `json:"items"`
-	More      bool             `json:"more"`
-	Limited   bool             `json:"limited,omitempty"`
+	Libraries         []CatalogLibrary `json:"libraries,omitempty"`
+	Seasons           []int            `json:"seasons,omitempty"`
+	Season            int              `json:"season"`
+	Items             []CatalogTitle   `json:"items"`
+	More              bool             `json:"more"`
+	Limited           bool             `json:"limited,omitempty"`
+	SourcesIncomplete bool             `json:"sourcesIncomplete,omitempty"`
 }
 
 type CatalogLibrary struct {
@@ -131,6 +132,7 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 			return out, err
 		}
 		items = page.Items
+		out.SourcesIncomplete = page.SourcesIncomplete
 		out.More = page.More || start+catalogPageSize < page.Total
 	default:
 		libs, err := h.Library.MovieCatalogs(ctx, user)

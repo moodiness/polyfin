@@ -405,7 +405,7 @@ const system: typeof en = {
         rate_limited: 'pediu para diminuir o ritmo (requisições demais)',
         server_error: 'respondeu com um erro do servidor',
         http_error: 'recusou a requisição',
-        invalid_response: 'enviou uma resposta grande demais',
+        invalid_response: 'enviou uma resposta que o Polyfin não consegue ler',
       } as Record<string, string>,
       lastSuccess: 'Última resposta',
       lastFailure: 'Última falha',

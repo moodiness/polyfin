@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.162.0':
+          'La disponibilità del catalogo segnala i problemi delle fonti e mantiene visibili i titoli delle altre fonti. Se un errore lascia la pagina vuota, Polyfin riprova una volta dopo cinque secondi.',
         '0.161.0':
           'Il catalogo può verificare un film o una serie già nota mentre carica gli altri elenchi di episodi. Se una fonte raggiunge il limite di richieste, puoi aggiornare i risultati dopo qualche secondo.',
         '0.160.0':

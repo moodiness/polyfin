@@ -21,7 +21,14 @@ import {
   TextInput,
 } from '@/ui'
 import { TitlePoster } from './WatchingLists'
-import { catalogGroups, catalogParams, readCatalog, type CatalogSelection } from './catalogPage'
+import {
+  catalogGroups,
+  catalogNotice,
+  catalogParams,
+  catalogRetryDelay,
+  readCatalog,
+  type CatalogSelection,
+} from './catalogPage'
 
 function useCatalog(userId: string, selection?: CatalogSelection | null) {
   const params = catalogParams(selection ?? null)
@@ -43,7 +50,11 @@ function useCatalog(userId: string, selection?: CatalogSelection | null) {
         setPreview((old) => (old?.signal === signal ? undefined : old))
       }
     },
-    staleTime: 60_000,
+    staleTime: (query) => (query.state.data?.sourcesIncomplete ? 0 : 60_000),
+    refetchInterval: ({ state }) =>
+      selection && state.status === 'success'
+        ? catalogRetryDelay(state.data, state.dataUpdateCount)
+        : false,
     gcTime: 120_000,
     retry: false,
     refetchOnWindowFocus: false,
@@ -81,6 +92,7 @@ export default function Catalog({ userId }: { userId: string }) {
   const value = library || term.trim()
   const page = results.data
   const groups = catalogGroups(page?.items ?? [], only)
+  const notice = page && !results.isFetching ? catalogNotice(page, groups.length) : undefined
   const status = useQuery({
     queryKey: queryKeys.status,
     queryFn: ({ signal }) => fetchStatus(signal),
@@ -182,15 +194,17 @@ export default function Catalog({ userId }: { userId: string }) {
             />
           ) : (
             <>
-              {groups.length === 0 ? (
+              {notice && (
                 <p role="status" className="text-small text-ink-2">
-                  {results.isFetching
-                    ? t.common.loading
-                    : page?.items.length
-                      ? text.noneAvailable
-                      : text.empty}
+                  {text[notice]}
                 </p>
-              ) : (
+              )}
+              {groups.length === 0 && results.isFetching && (
+                <p role="status" className="text-small text-ink-2">
+                  {t.common.loading}
+                </p>
+              )}
+              {groups.length > 0 && (
                 <ul className={series ? 'grid gap-3 sm:grid-cols-2 xl:grid-cols-3' : 'space-y-2'}>
                   {groups.map((group) => (
                     <li key={group[0].id} className="min-w-0 space-y-3 rounded-row bg-s1 p-3">

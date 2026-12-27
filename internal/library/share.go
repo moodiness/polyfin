@@ -51,7 +51,8 @@ func (s *Service) ShareTitles(ctx context.Context, user accounts.User, term stri
 	if term == "" || limit <= 0 {
 		return nil, nil
 	}
-	return s.searchFor(ctx, user, term, []Kind{KindMovie, KindSeries}, limit, searchOptions{within: true})
+	items, _, err := s.searchFor(ctx, user, term, []Kind{KindMovie, KindSeries}, limit, searchOptions{within: true})
+	return items, err
 }
 
 // ShareTitle names a title as share links list it: a movie with its year,

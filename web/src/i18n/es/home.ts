@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.162.0':
+          'La disponibilidad del catálogo avisa cuando falla una fuente y conserva los títulos de las demás. Si un fallo deja la página vacía, Polyfin vuelve a intentarlo una vez al cabo de cinco segundos.',
         '0.161.0':
           'El catálogo puede comprobar una película o una serie que ya conoce mientras carga las demás listas de episodios. Si una fuente alcanza su límite de solicitudes, puedes actualizar los resultados unos segundos después.',
         '0.160.0':
