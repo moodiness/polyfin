@@ -517,7 +517,7 @@ const settings = {
     firstVersionGroup: 'Title pages in apps',
     firstVersionWait: 'Wait for the first version',
     firstVersionWaitHelp:
-      'Apps other than the web player can wait for the first version of a movie or episode. Off by default. Even when this is off, Moonfin and Jellyfin for Android TV can wait up to one second for two versions. Moonfin can wait up to two seconds in total when a refresh returns fewer choices and another source is still responding.',
+      'Apps other than the web player can wait for the first version of a movie or episode. This is off by default. Even with it off, Moonfin and Jellyfin for Android TV can wait one second for two choices. If a source is still answering and the list is shorter than before or your saved version is missing, both apps can wait up to three seconds in total.',
     firstVersionWaitSeconds: 'Longest wait (seconds)',
     firstVersionWaitSecondsHelp: (r: RangeText) =>
       `Past it, the page opens without a version, as when off. From ${r.min} to ${r.max} seconds.`,

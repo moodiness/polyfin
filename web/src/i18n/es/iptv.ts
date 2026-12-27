@@ -526,11 +526,14 @@ const iptv: typeof en = {
       title: 'Asignación de guías',
       help: 'El canal de la guía del que cada canal toma su programación. Asígnelo manualmente cuando la coincidencia automática sea incorrecta o no exista.',
       show: 'Mostrar',
+      missingHelp:
+        'Estos canales tienen guía, pero no hay ningún programa en curso. Selecciona Cambiar para comparar los identificadores XMLTV y las emisiones actuales. Comprueba la región antes de elegir.',
       states: {
         all: 'Todos',
         mapped: 'Con guía',
         unmapped: 'Sin guía',
         manual: 'Asignados manualmente',
+        missing: 'Sin programa ahora',
       },
       search: 'Buscar en los canales',
       empty: 'Ningún canal coincide.',

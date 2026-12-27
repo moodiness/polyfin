@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.163.0':
+          'TV menus can include late replies with your saved version or missing choices. Guides refresh earlier when a channel runs short. Find gaps under Guide mapping.',
         '0.162.0':
           'Catalog availability warns you when a source fails and keeps results from other sources visible. If the failure leaves the page empty, Polyfin checks it again once after five seconds.',
         '0.161.0':

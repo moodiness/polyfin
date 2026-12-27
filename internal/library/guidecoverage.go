@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/iptv"
 )
@@ -25,20 +26,8 @@ func (s *Service) GuideCoverage(ctx context.Context, scope addons.Scope, key add
 		return GuideCoverage{}, err
 	}
 	result := GuideCoverage{Guides: c.Guides}
-	// Classify each mapping once. Probe other guides only for holes that
-	// can take a replacement, and look ahead only for holes that remain.
-	err = s.db.QueryRow(ctx, `WITH coverage AS MATERIALIZED (
-		SELECT m.manual, m.xmltv_id, g.id, g.generation,
-			CASE WHEN m.guide_id IS NULL THEN 'none'
-				WHEN EXISTS (SELECT FROM live_guide_programmes p
-					WHERE p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = m.xmltv_id
-						AND p.starts_at <= $3 AND p.ends_at > $3) THEN 'current'
-				WHEN m.manual THEN 'manual'
-				WHEN `+iptv.MappedArchiveSQL+` THEN 'replay'
-				WHEN EXISTS (`+otherGuideProgrammeSQL+`) THEN 'other'
-				ELSE 'empty' END AS state
-		FROM live_guide_maps m LEFT JOIN live_guides g ON g.id = m.guide_id
-		WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $4
+	// Only look ahead for holes that remain after any fallback.
+	err = s.db.QueryRow(ctx, `WITH coverage AS MATERIALIZED (`+guideCoverageSQL+`
 	)
 	SELECT (SELECT guide_channels FROM libraries WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $4),
 		count(id), count(*) FILTER (WHERE manual),
@@ -52,4 +41,26 @@ func (s *Service) GuideCoverage(ctx context.Context, scope addons.Scope, key add
 			&result.GapBeforeNext, &result.ManualGaps, &result.ReplayGaps)
 	result.NoNext = result.Mapped - result.OnGuide - result.OnOtherGuide - result.GapBeforeNext
 	return result, err
+}
+
+// Classify each mapping once for the report and the channel filter alike.
+// Probe other guides only for holes that can take a replacement.
+const guideCoverageSQL = `
+	SELECT m.channel_id, m.manual, m.xmltv_id, g.id, g.generation,
+		CASE WHEN m.guide_id IS NULL THEN 'none'
+			WHEN EXISTS (SELECT FROM live_guide_programmes p
+				WHERE p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = m.xmltv_id
+					AND p.starts_at <= $3 AND p.ends_at > $3) THEN 'current'
+			WHEN m.manual THEN 'manual'
+			WHEN ` + iptv.MappedArchiveSQL + ` THEN 'replay'
+			WHEN EXISTS (` + otherGuideProgrammeSQL + `) THEN 'other'
+			ELSE 'empty' END AS state
+	FROM live_guide_maps m LEFT JOIN live_guides g ON g.id = m.guide_id
+	WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $4`
+
+// missingGuideMaps includes only mapped channels still lacking a current
+// programme. The administrator can then compare other XMLTV IDs by hand.
+func (s *Service) missingGuideMaps(ctx context.Context, key addons.LibraryKey) (map[accounts.ID]guideMap, error) {
+	return scanGuideMaps(s.db.Query(ctx, `SELECT channel_id, id, xmltv_id, manual FROM (`+guideCoverageSQL+`) coverage
+		WHERE state IN ('manual', 'replay', 'empty')`, key.AddonID, key.CatalogType, s.now(), key.CatalogID))
 }

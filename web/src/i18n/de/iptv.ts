@@ -517,11 +517,14 @@ const iptv: typeof en = {
       title: 'Programmzuordnung',
       help: 'Der Programmkanal, aus dem jeder Kanal seine Sendungen bezieht. Lege ihn manuell fest, wenn die automatische Zuordnung falsch ist oder fehlt.',
       show: 'Anzeigen',
+      missingHelp:
+        'Für diese Sender ist ein Programmführer zugeordnet, aber die aktuelle Sendung fehlt. Wähle Ändern, um XMLTV-IDs und aktuelle Sendungen zu vergleichen. Prüfe vor der Auswahl die Region.',
       states: {
         all: 'Alle',
         mapped: 'Mit Fernsehprogramm',
         unmapped: 'Ohne Fernsehprogramm',
         manual: 'Manuell festgelegt',
+        missing: 'Jetzt ohne Sendung',
       },
       search: 'Kanäle durchsuchen',
       empty: 'Kein Kanal entspricht der Suche.',

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.163.0':
+          'TV-Apps können verspätete Versionen und deine gespeicherte Auswahl gleich beim Öffnen anzeigen. Der Programmführer wird bei kurzen Sendeplänen früher aktualisiert. Ein neuer Filter zeigt Sender ohne aktuelle Sendung.',
         '0.162.0':
           'Die Katalogverfügbarkeit weist auf ausgefallene Quellen hin. Ergebnisse anderer Quellen bleiben sichtbar. Bleibt die Seite wegen eines Fehlers leer, prüft Polyfin sie nach fünf Sekunden noch einmal.',
         '0.161.0':

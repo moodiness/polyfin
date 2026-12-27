@@ -531,6 +531,8 @@ Before downloading anything again, open **Guides** and choose **Report a problem
 
 The counts cover this catalog's XMLTV mappings before app and viewer filters. They exclude Native EPG listings. Each guide appears in saved order with its download result. Choose **Copy the details** to share the preview without addresses, names or channel identifiers. Close and reopen it to check a different moment.
 
+To find the channels behind these gaps, open **Guide mapping › No programme now**. Channels with the same name can carry different regional broadcasts. If the XMLTV identifiers differ, check the listings before choosing a guide by hand.
+
 #### When guides are fetched
 
 | Setting | Where | Default | What it does |
@@ -541,7 +543,7 @@ The counts cover this catalog's XMLTV mappings before app and viewer filters. Th
 |---|---|
 | Its address is saved | At once |
 | Its refresh is due | After the interval set in **Refresh Live TV lists and guides every (hours)**. Polyfin checks every 5 minutes. |
-| A short guide is about to run out | Polyfin aims to download it again 10 minutes before its last programme ends. A successful download leaves at least 30 minutes before the next scheduled attempt. |
+| A short guide or a mapped channel is about to run out | After a successful download, Polyfin checks the schedules of the mapped XMLTV channels. It aims to refresh the guide 10 minutes before the first of those schedules ends, even if other channels have days left. Successful downloads still leave at least 30 minutes before the next scheduled attempt. |
 | Its download failed | 5 minutes after the first failure, 15 minutes after the second, then an hour after each further failure. A longer wait requested by the provider takes precedence. |
 | It is a file of the server that changed, or became unreadable | Within 5 minutes |
 | You press **Download the guides** on the **Guides** page | At once, with every guide of the catalog |
@@ -642,7 +644,9 @@ Channels are mapped again from what is kept, without downloading:
 - after every download, list refresh and change of an IPTV source's options;
 - from **Automatic mapping**, on the **Guides** page. **Map channels without a guide**, its main button, maps only the channels without a mapping. **Remap every channel**, a secondary button, remaps every channel, after asking.
 
-The **Guide mapping** page lists the catalog's channels with their mapping: all, with a guide, without a guide, or set by hand.
+The **Guide mapping** page lists the catalog's channels. You can show all channels, channels with or without a guide, manual assignments, or channels with **No programme now**.
+
+**No programme now** shows mapped channels still missing a current XMLTV programme after checking eligible alternative guides. It includes gaps before a later show and schedules that have ended. It excludes channels with no assigned guide. It uses the saved listings and leaves your assignments alone. Choose **Change** to compare the XMLTV IDs, region and current show before assigning a different feed.
 
 - **Searching:** it searches the guides' channels by name or identifier, showing what each airs now.
 - **By hand:** **Change**, on a channel's row, opens the search and maps the channel by hand to a guide channel, or with **No guide** to no guide at all.

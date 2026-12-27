@@ -526,11 +526,14 @@ const iptv: typeof en = {
       title: 'Correspondance des guides',
       help: 'La chaîne de guide dont chaque chaîne prend ses programmes. Choisissez-la à la main quand l’association automatique se trompe ou ne trouve rien.',
       show: 'Afficher',
+      missingHelp:
+        'Ces chaînes ont un guide, mais aucun programme en cours. Sélectionnez Changer pour comparer les identifiants XMLTV et les émissions proposées à cette heure. Vérifiez la région avant de choisir.',
       states: {
         all: 'Toutes',
         mapped: 'Avec un guide',
         unmapped: 'Sans guide',
         manual: 'Choisies à la main',
+        missing: 'Sans programme en cours',
       },
       search: 'Chercher une chaîne',
       empty: 'Aucune chaîne ne correspond.',

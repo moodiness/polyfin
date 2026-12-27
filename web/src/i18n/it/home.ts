@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.163.0':
+          'Le app TV possono mostrare fin da subito le versioni che arrivano in ritardo, compresa quella salvata. La guida si aggiorna prima e un filtro mostra i canali senza un programma in onda.',
         '0.162.0':
           'La disponibilità del catalogo segnala i problemi delle fonti e mantiene visibili i titoli delle altre fonti. Se un errore lascia la pagina vuota, Polyfin riprova una volta dopo cinque secondi.',
         '0.161.0':

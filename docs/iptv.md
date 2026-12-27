@@ -322,7 +322,7 @@ The catalog's XMLTV guides in order, with their status and the automatic mapping
 
 ### Guide mapping
 
-The guide channel each channel takes its programmes from. Each row has one **Change** button, which opens a search across the guides, showing what airs now, with **No guide** and **Back to automatic** beside **Cancel**. See [Remapping and mapping by hand](live-tv.md#remapping-and-mapping-by-hand).
+Use **No programme now** to find channels with a guide but no current XMLTV programme. **Without a guide** lists channels without an assignment. Each row has one **Change** button, which opens a search across the guides, showing what airs now, with **No guide** and **Back to automatic** beside **Cancel**. See [Remapping and mapping by hand](live-tv.md#remapping-and-mapping-by-hand).
 
 A Stremio addon's Live TV catalog has the same **Guides** and **Guide mapping** views. Open them with **Guides and mapping** on its row in **Content › Live TV** (see [Live TV](live-tv.md)).
 

@@ -81,8 +81,11 @@ type guideMap struct {
 }
 
 func (s *Service) catalogMaps(ctx context.Context, key addons.LibraryKey) (map[accounts.ID]guideMap, error) {
-	rows, err := s.db.Query(ctx, `SELECT channel_id, guide_id, xmltv_id, manual FROM live_guide_maps
-		WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3`, key.AddonID, key.CatalogType, key.CatalogID)
+	return scanGuideMaps(s.db.Query(ctx, `SELECT channel_id, guide_id, xmltv_id, manual FROM live_guide_maps
+		WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3`, key.AddonID, key.CatalogType, key.CatalogID))
+}
+
+func scanGuideMaps(rows pgx.Rows, err error) (map[accounts.ID]guideMap, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -438,6 +441,7 @@ const (
 	MappingMapped   = "mapped"
 	MappingUnmapped = "unmapped"
 	MappingManual   = "manual"
+	MappingMissing  = "missing"
 )
 
 // mappingNames finds the first names of guide channels.
@@ -475,11 +479,11 @@ func describeMapping(m guideMap, mapped bool, names map[string]string) *Mapping 
 
 // Mappings lists one of the scope's live TV catalogs' channels with their
 // mapping, in the catalog's order: all of them, or those mapped, unmapped
-// or mapped by hand, those whose name or guide identifier holds q. It
-// reports how many match.
+// mapped by hand or missing a current programme. The search q matches
+// the name or guide identifier. It reports how many match.
 func (s *Service) Mappings(ctx context.Context, scope addons.Scope, key addons.LibraryKey, state, q string, offset, limit int) (int, []ChannelMapping, error) {
 	state = cmp.Or(state, MappingAll)
-	if !slices.Contains([]string{MappingAll, MappingMapped, MappingUnmapped, MappingManual}, state) {
+	if !slices.Contains([]string{MappingAll, MappingMapped, MappingUnmapped, MappingManual, MappingMissing}, state) {
 		return 0, nil, ErrInvalidMode
 	}
 	c, err := s.addons.LiveCatalogOf(ctx, scope, key)
@@ -490,7 +494,11 @@ func (s *Service) Mappings(ctx context.Context, scope addons.Scope, key addons.L
 	if err != nil {
 		return 0, nil, err
 	}
-	maps, err := s.catalogMaps(ctx, key)
+	readMaps := s.catalogMaps
+	if state == MappingMissing {
+		readMaps = s.missingGuideMaps
+	}
+	maps, err := readMaps(ctx, key)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -500,7 +508,7 @@ func (s *Service) Mappings(ctx context.Context, scope addons.Scope, key addons.L
 		id := itemID(channelKey(meta.ID))
 		m, mapped := maps[id]
 		switch {
-		case state == MappingMapped && (!mapped || m.guide == nil),
+		case (state == MappingMapped || state == MappingMissing) && (!mapped || m.guide == nil),
 			state == MappingUnmapped && mapped && m.guide != nil,
 			state == MappingManual && (!mapped || !m.manual),
 			needle != "" && !strings.Contains(iptv.Fold(meta.Name+"\n"+meta.GuideID), needle):
