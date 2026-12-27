@@ -1683,7 +1683,9 @@ const settings: typeof en = {
       'Sono visibili le impostazioni più comuni. La ricerca include anche le opzioni avanzate.',
     allOptions: 'Sono visibili tutte le impostazioni di questa sezione.',
     finishEditing: 'Salva o annulla le modifiche prima di uscire dalla modalità esperto.',
-    searchHint: 'Per nome o descrizione.',
+    browseSections: 'Sezioni',
+    searchHint:
+      'Cerca nei nomi, nelle sezioni, nelle opzioni e nelle descrizioni. Digita le parole in qualsiasi ordine.',
     noMatch: 'Nessuna impostazione corrisponde a questa ricerca.',
     sections: {
       variables: 'Variabili d’ambiente',

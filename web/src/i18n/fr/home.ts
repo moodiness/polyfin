@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.166.0':
+          'Sur téléphone, ouvrez Sections à côté du champ de recherche pour accéder à tous les réglages. La recherche dans les paramètres accepte les mots dans n’importe quel ordre.',
         '0.165.0':
           'Quand une extension TV change les identifiants de ses chaînes, Polyfin les associe aux programmes déjà enregistrés. Après une panne, les recherches simultanées partagent la première réponse.',
         '0.164.0':

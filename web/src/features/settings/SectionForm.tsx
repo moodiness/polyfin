@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useBlocker, useLocation } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
 import { ApiError, queryClient, queryKeys, saveSettings, type Settings } from '@/api'
@@ -87,9 +87,10 @@ function preferredMode() {
 
 /**
  * The form of one settings section: its fields, one save bar that saves them, and a guard
- * (in-app navigation and closing the tab) while changes are not saved.
+ * (in-app navigation and closing the tab) while changes are not saved. Keep the form mounted
+ * behind search results without redrawing all its fields on every keystroke.
  */
-export default function SectionForm({
+const SectionForm = memo(function SectionForm({
   section,
   initial,
   children,
@@ -310,7 +311,9 @@ export default function SectionForm({
       </ConfirmDialog>
     </form>
   )
-}
+})
+
+export default SectionForm
 
 /**
  * How many settings the form changes: each setting that differs from the saved one, and each

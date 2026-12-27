@@ -1678,7 +1678,9 @@ const settings: typeof en = {
       'Se muestran los ajustes habituales. La búsqueda también incluye las opciones avanzadas.',
     allOptions: 'Se muestran todos los ajustes de esta sección.',
     finishEditing: 'Guarde o descarte los cambios antes de salir del modo experto.',
-    searchHint: 'Por nombre o descripción.',
+    browseSections: 'Secciones',
+    searchHint:
+      'Busque en nombres, secciones, opciones y descripciones. Escriba las palabras en cualquier orden.',
     noMatch: 'Ningún ajuste coincide con esta búsqueda.',
     sections: {
       variables: 'Variables de entorno',

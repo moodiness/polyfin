@@ -22,9 +22,7 @@ import {
   adminSections,
   isCurrent,
   memberSections,
-  settingsGroups,
-  settingsPath,
-  settingsSections,
+  settingsNavigation,
   type NavPage,
   type NavSection,
 } from './navigation'
@@ -40,7 +38,7 @@ function RowIcon({ icon: Glyph }: { icon: Icon }) {
   return <Glyph size="1.25rem" aria-hidden="true" className="shrink-0 text-ink-2" />
 }
 
-type PageGroup = { id: string; label?: string; pages: readonly { to: string; label: string }[] }
+type PageGroup = { id: string; label?: string; items: readonly { to: string; label: string }[] }
 
 /**
  * The pages under an area, as the menu lists them: Content's and System's in one group, Settings'
@@ -51,20 +49,11 @@ function areaPages(section: NavSection, t: UpFrontMessages): readonly PageGroup[
     return [
       {
         id: section.id,
-        pages: section.pages.map((page) => ({ to: page.to, label: page.label(t) })),
+        items: section.pages.map((page) => ({ to: page.to, label: page.label(t) })),
       },
     ]
   }
-  if (section.id === 'settings') {
-    return settingsGroups.map((group) => ({
-      id: group,
-      label: t.nav.settingsGroups[group],
-      pages: settingsSections
-        .filter((each) => each.group === group)
-        .map((each) => ({ to: settingsPath(each.id), label: t.nav.settingsSections[each.key] })),
-    }))
-  }
-  return []
+  return section.id === 'settings' ? settingsNavigation(t) : []
 }
 
 function isCurrentPage(page: { to: string }, pathname: string): boolean {
@@ -144,8 +133,8 @@ export function MobileMenu({
         className="m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto overscroll-contain bg-bg bg-[radial-gradient(600px_400px_at_0%_0%,rgb(76_63_217/0.22),transparent_70%)] p-0 text-ink backdrop:bg-bg open:animate-fade"
       >
         {open && (
-          <div className="px-4 pt-3 pb-8">
-            <div className="mb-3 flex h-14 items-center justify-between gap-3">
+          <div className="flex h-full flex-col pt-3">
+            <div className="mb-3 flex min-h-14 items-center justify-between gap-3 px-4">
               <div className="flex min-w-0 items-center gap-3">
                 <Avatar name={user.name} image={userImageUrl(user)} size="md" />
                 <div className="min-w-0">
@@ -173,7 +162,7 @@ export function MobileMenu({
               }}
               className={cx(
                 topControl,
-                'mb-2.5 h-11 w-full gap-2.5 px-4 text-control text-ink-3 [--lift:1.02]',
+                'mx-4 mb-2.5 h-11 shrink-0 gap-2.5 px-4 text-control text-ink-3 [--lift:1.02]',
               )}
             >
               <MagnifyingGlassIcon
@@ -184,76 +173,78 @@ export function MobileMenu({
               <span className="truncate">{t.palette.placeholder}</span>
               <span className="sr-only">{t.nav.search}</span>
             </button>
-            {webClient && (
-              <div className="mb-2.5 flex flex-col">
-                <a {...webPlayerLink(inPlace)} className={rowClass}>
-                  {inPlace ? (
-                    <>
-                      <RowIcon icon={ArrowLeftIcon} />
-                      {t.nav.backToWebPlayer}
-                    </>
-                  ) : (
-                    <>
-                      <RowIcon icon={MonitorPlayIcon} />
-                      {t.nav.webPlayer}
-                      <span className="sr-only">{t.nav.webPlayerHint}</span>
-                      <ArrowSquareOutIcon
-                        size="1.125rem"
-                        aria-hidden="true"
-                        className="ml-auto shrink-0 text-ink-3"
-                      />
-                    </>
-                  )}
-                </a>
-              </div>
-            )}
-            <nav aria-label={t.nav.label}>
-              {sections.map((section) => (
-                <Area
-                  key={section.id}
-                  section={section}
-                  current={isCurrent(section, pathname)}
-                  groups={areaPages(section, t)}
-                  pathname={pathname}
-                />
-              ))}
-            </nav>
-            <div className="mt-3 flex flex-col pt-3 shadow-[inset_0_1px_0] shadow-line-2">
-              {user.isAdministrator &&
-                accountPages.map((page: NavPage) => (
-                  <Link
-                    key={page.id}
-                    to={page.to}
-                    aria-current={isCurrentPage(page, pathname) ? 'page' : undefined}
-                    className={cx(rowClass, 'aria-[current=page]:bg-s2')}
-                  >
-                    <RowIcon icon={page.icon} />
-                    {page.label(t)}
-                  </Link>
+            <div className="overflow-y-auto overscroll-contain px-4 pb-8 [@media(max-height:25rem)]:overflow-visible">
+              {webClient && (
+                <div className="mb-2.5 flex flex-col">
+                  <a {...webPlayerLink(inPlace)} className={rowClass}>
+                    {inPlace ? (
+                      <>
+                        <RowIcon icon={ArrowLeftIcon} />
+                        {t.nav.backToWebPlayer}
+                      </>
+                    ) : (
+                      <>
+                        <RowIcon icon={MonitorPlayIcon} />
+                        {t.nav.webPlayer}
+                        <span className="sr-only">{t.nav.webPlayerHint}</span>
+                        <ArrowSquareOutIcon
+                          size="1.125rem"
+                          aria-hidden="true"
+                          className="ml-auto shrink-0 text-ink-3"
+                        />
+                      </>
+                    )}
+                  </a>
+                </div>
+              )}
+              <nav aria-label={t.nav.label}>
+                {sections.map((section) => (
+                  <Area
+                    key={section.id}
+                    section={section}
+                    current={isCurrent(section, pathname)}
+                    groups={areaPages(section, t)}
+                    pathname={pathname}
+                  />
                 ))}
-              <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-1 text-lead">
-                <RowIcon icon={GlobeIcon} />
-                <span className="mr-auto">{t.nav.language}</span>
-                <LanguageSwitch className="w-[11.5rem]" />
+              </nav>
+              <div className="mt-3 flex flex-col pt-3 shadow-[inset_0_1px_0] shadow-line-2">
+                {user.isAdministrator &&
+                  accountPages.map((page: NavPage) => (
+                    <Link
+                      key={page.id}
+                      to={page.to}
+                      aria-current={isCurrentPage(page, pathname) ? 'page' : undefined}
+                      className={cx(rowClass, 'aria-[current=page]:bg-s2')}
+                    >
+                      <RowIcon icon={page.icon} />
+                      {page.label(t)}
+                    </Link>
+                  ))}
+                <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-1 text-lead">
+                  <RowIcon icon={GlobeIcon} />
+                  <span className="mr-auto">{t.nav.language}</span>
+                  <LanguageSwitch className="w-[11.5rem]" />
+                </div>
+                <a href={repositoryUrl} target="_blank" rel="noopener" className={rowClass}>
+                  <RowIcon icon={GithubLogoIcon} />
+                  GitHub
+                  <ArrowSquareOutIcon
+                    size="1.125rem"
+                    aria-hidden="true"
+                    className="ml-auto shrink-0 text-ink-3"
+                  />
+                </a>
+                <button
+                  type="button"
+                  className={rowClass}
+                  disabled={signOut.isPending}
+                  onClick={() => signOut.mutate()}
+                >
+                  <RowIcon icon={SignOutIcon} />
+                  {signOut.isPending ? t.nav.signingOut : t.nav.signOut}
+                </button>
               </div>
-              <a href={repositoryUrl} target="_blank" rel="noopener" className={rowClass}>
-                <RowIcon icon={GithubLogoIcon} />
-                GitHub
-                <ArrowSquareOutIcon
-                  size="1.125rem"
-                  aria-hidden="true"
-                  className="ml-auto shrink-0 text-ink-3"
-                />
-              </a>
-              <button
-                type="button"
-                className={rowClass}
-                disabled={signOut.isPending}
-                onClick={() => signOut.mutate()}
-              >
-                <RowIcon icon={SignOutIcon} />
-                {signOut.isPending ? t.nav.signingOut : t.nav.signOut}
-              </button>
             </div>
           </div>
         )}
@@ -314,7 +305,7 @@ function Area({
               </div>
             )}
             <div className="flex flex-wrap gap-x-1 gap-y-0.5 px-0.5">
-              {group.pages.map((page) => (
+              {group.items.map((page) => (
                 <Link
                   key={page.to}
                   to={page.to}

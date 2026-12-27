@@ -74,7 +74,7 @@ export const systemPages: readonly NavPage[] = [
 ]
 
 /** The groups of the Settings list, in order, each under a heading word. */
-export const settingsGroups = ['server', 'streaming', 'library', 'apps'] as const
+const settingsGroups = ['server', 'streaming', 'library', 'apps'] as const
 
 /** The sections of Settings, in order, as `/settings/:section`, each in its group of the list. */
 export const settingsSections = [
@@ -113,6 +113,17 @@ export function isSettingsSection(value: string | undefined): value is SettingsS
 /** The address of a settings section, or of one setting in it (`#anchor`). */
 export function settingsPath(section: SettingsSectionId, anchor?: string): string {
   return `/settings/${section}${anchor ? `#${anchor}` : ''}`
+}
+
+/** The phone menu and Settings share the same groups, labels and destinations. */
+export function settingsNavigation(t: UpFrontMessages) {
+  return settingsGroups.map((group) => ({
+    id: group,
+    label: t.nav.settingsGroups[group],
+    items: settingsSections
+      .filter((section) => section.group === group)
+      .map(({ id, key }) => ({ id, label: t.nav.settingsSections[key], to: settingsPath(id) })),
+  }))
 }
 
 /** What an administrator's TopBar shows, in order. */

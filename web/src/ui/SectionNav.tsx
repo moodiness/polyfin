@@ -1,9 +1,9 @@
 import { CaretRightIcon, MagnifyingGlassIcon, type Icon } from '@phosphor-icons/react'
-import { useEffect, useId, useRef } from 'react'
+import { useId, useRef, type ReactNode, type Ref } from 'react'
 import { Link, NavLink } from 'react-router'
 import { cx } from './cx'
 import { TextInput } from './Input'
-import { keepCurrentInView, useScrollFade } from './scroll'
+import { useScrollFade } from './scroll'
 
 export type SectionNavItem = {
   id: string
@@ -37,11 +37,14 @@ export type SectionNavProps = {
   current?: string | null
   /** A search field above the list (Settings). It filters what the page shows, not the list. */
   search?: {
+    ref?: Ref<HTMLInputElement>
     value: string
     onChange: (value: string) => void
     placeholder: string
     /** Explains what the search does, for screen readers. */
     hint?: string
+    /** A shortcut next to the search field on a phone. */
+    mobileAction?: ReactNode
   }
   className?: string
 }
@@ -61,14 +64,14 @@ const linkClass = cx(
  * optional search and optional groups under a heading. Place it in the first column of
  * `PageLayout`'s `nav`; it stays in view while the page scrolls. Below 768 px it becomes a strip
  * of words under the title that scrolls sideways, with the current one underlined and kept
- * in view. On short screens the strip scrolls away so it cannot cover the form controls.
+ * in view. When there's a search field, it stays in view instead of the strip. On short screens
+ * both scroll away so they cannot cover the form controls.
  */
 export function SectionNav({ label, items, current, search, className }: SectionNavProps) {
   const row = useRef<HTMLDivElement>(null)
   const id = useId()
   const hintId = `${id}-hint`
-  useEffect(() => keepCurrentInView(row.current))
-  useScrollFade(row)
+  useScrollFade(row, { followCurrent: true })
 
   const link = (item: SectionNavItem) => {
     const content = (
@@ -110,21 +113,31 @@ export function SectionNav({ label, items, current, search, className }: Section
     )
   }
 
+  const pinned =
+    'max-md:[@media(min-height:26rem)]:sticky max-md:top-0 max-md:z-10 max-md:bg-bg/85 max-md:backdrop-blur-[14px]'
   return (
-    // On a phone the wrapper steps aside (`contents`), so that the strip sticks along the page.
+    // The wrapper steps aside on a phone so just one row sticks along the page.
     <div className={cx('max-md:contents md:sticky md:top-6', className)}>
       {search && (
-        <div className="mb-3">
+        <div
+          className={cx(
+            pinned,
+            'md:mb-3 max-md:-mx-5 max-md:flex max-md:items-center max-md:gap-2 max-md:px-5 max-md:py-2',
+          )}
+        >
           <TextInput
+            ref={search.ref}
             type="search"
             size="sm"
             icon={MagnifyingGlassIcon}
+            className="max-md:h-11! max-md:min-w-0 max-md:flex-1 [&_input:focus]:scheme-light"
             value={search.value}
             onValue={search.onChange}
             placeholder={search.placeholder}
             aria-label={search.placeholder}
             aria-describedby={search.hint ? hintId : undefined}
           />
+          {search.mobileAction}
           {search.hint && (
             <p id={hintId} className="sr-only">
               {search.hint}
@@ -132,10 +145,7 @@ export function SectionNav({ label, items, current, search, className }: Section
           )}
         </div>
       )}
-      <nav
-        aria-label={label}
-        className="max-md:[@media(min-height:26rem)]:sticky max-md:top-0 max-md:z-10 max-md:-mx-5 max-md:bg-bg/85 max-md:backdrop-blur-[14px]"
-      >
+      <nav aria-label={label} className={cx('max-md:-mx-5', !search && pinned)}>
         <div
           ref={row}
           className="flex flex-col gap-0.5 max-md:scroll-fade max-md:scrollbar-none max-md:flex-row max-md:gap-1 max-md:overflow-x-auto max-md:px-5 max-md:py-2"

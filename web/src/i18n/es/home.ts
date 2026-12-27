@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.166.0':
+          'En el teléfono, abra Secciones junto al buscador para ir a cualquier sección de los ajustes. Puede buscar un ajuste con las palabras en cualquier orden.',
         '0.165.0':
           'Si un complemento de TV cambia los identificadores de sus canales, Polyfin los vincula con la guía guardada. Tras una interrupción, las búsquedas simultáneas comparten la primera respuesta.',
         '0.164.0':

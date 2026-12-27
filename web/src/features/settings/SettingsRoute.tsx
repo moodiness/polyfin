@@ -1,12 +1,12 @@
-import { MagnifyingGlassIcon, TerminalIcon } from '@phosphor-icons/react'
+import { ListBulletsIcon, MagnifyingGlassIcon, TerminalIcon } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState, type ReactNode } from 'react'
-import { Navigate, useLocation, useParams } from 'react-router'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { fetchSettings, fetchVariables, queryKeys, type Settings } from '@/api'
 import { PageLayout } from '@/app/PageLayout'
 import {
   isSettingsSection,
-  settingsGroups,
+  settingsNavigation,
   settingsPath,
   settingsSections,
   type SettingsSectionId,
@@ -15,10 +15,13 @@ import NotFoundRoute from '@/features/home/NotFoundRoute'
 import { errorMessage } from '@/format'
 import { useI18n, type Messages } from '@/i18n'
 import {
+  Button,
   EmptyState,
   InlineError,
+  Modal,
   Row,
   RowList,
+  scaledPx,
   searchable,
   SectionNav,
   SettingHelp,
@@ -26,7 +29,8 @@ import {
   SkeletonText,
 } from '@/ui'
 import { rangeText } from './bounds'
-import { settingEntries, variableAnchor, type RangeOf, type SettingEntry } from './catalog'
+import { settingEntries, variableAnchor, type SettingEntry } from './catalog'
+import { matchesIn, searchTerms, settingsSearch } from './search'
 import SectionForm from './SectionForm'
 import { sectionFields } from './sections'
 
@@ -48,6 +52,7 @@ export default function SettingsRoute() {
 
 /** How long a setting opened by its anchor stays highlighted. */
 const flashFor = 2_000
+const sections = new Map(settingsSections.map((item) => [item.id, item]))
 
 function settingAnchor(hash: string) {
   try {
@@ -68,10 +73,27 @@ function SettingsPage({ section }: { section: SettingsSectionId }) {
   const location = useLocation()
   const searching = search.trim() !== ''
 
+  // Browsers can scroll a focused field into view between beforeinput and input. Record the
+  // position before typing, and restore it only when clearing the search on this same page.
+  const searchField = useRef<HTMLInputElement>(null)
+  const origin = useRef<{ location: typeof location; top: number } | null>(null)
+  useLayoutEffect(() => {
+    const field = searchField.current
+    if (searching || !field) return
+    const saved = origin.current
+    origin.current = null
+    if (saved?.location === location) window.scrollTo({ top: saved.top, behavior: 'instant' })
+    const remember = () => {
+      origin.current = { location, top: window.scrollY }
+    }
+    field.addEventListener('beforeinput', remember)
+    return () => field.removeEventListener('beforeinput', remember)
+  }, [location, searching])
+
   // Opening a setting (from the search, the palette or a link) ends the search.
-  const [openedKey, setOpenedKey] = useState(location.key)
-  if (openedKey !== location.key) {
-    setOpenedKey(location.key)
+  const [opened, setOpened] = useState(location)
+  if (opened !== location) {
+    setOpened(location)
     setSearch('')
   }
 
@@ -96,7 +118,8 @@ function SettingsPage({ section }: { section: SettingsSectionId }) {
     }
   }, [loaded, location.hash, location.key])
 
-  const current = settingsSections.find((item) => item.id === section)!
+  const current = sections.get(section)!
+  const groups = settingsNavigation(t)
   const lede = sectionLede(t, section, settings.data)
 
   return (
@@ -106,24 +129,16 @@ function SettingsPage({ section }: { section: SettingsSectionId }) {
       nav={
         <SectionNav
           label={t.nav.settingsSectionsLabel}
-          items={settingsGroups.map((group) => ({
-            id: group,
-            label: t.nav.settingsGroups[group],
-            items: settingsSections
-              .filter((item) => item.group === group)
-              .map((item) => ({
-                id: item.id,
-                label: t.nav.settingsSections[item.key],
-                to: settingsPath(item.id),
-              })),
-          }))}
+          items={groups}
           // While the results show, no section is the one shown.
           current={searching ? null : undefined}
           search={{
+            ref: searchField,
             value: search,
             onChange: setSearch,
             placeholder: text.searchPlaceholder,
             hint: text.searchHint,
+            mobileAction: <SectionPicker groups={groups} current={searching ? null : section} />,
           }}
         />
       }
@@ -165,6 +180,68 @@ function SettingsPage({ section }: { section: SettingsSectionId }) {
         )}
       </div>
     </PageLayout>
+  )
+}
+
+/** A direct route to every section, even from the bottom of a long form on a phone. */
+function SectionPicker({
+  groups,
+  current,
+}: {
+  groups: ReturnType<typeof settingsNavigation>
+  current: SettingsSectionId | null
+}) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const location = useLocation()
+  useEffect(() => setOpen(false), [location])
+  return (
+    <>
+      <Button
+        icon={ListBulletsIcon}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title={t.nav.settingsSectionsLabel}
+        onClick={() => setOpen(true)}
+        className="min-h-11 md:hidden max-[23rem]:w-11"
+      >
+        <span className="max-[23rem]:sr-only">{t.settingsPage.browseSections}</span>
+      </Button>
+      <Modal open={open} onClose={() => setOpen(false)} title={t.nav.settingsSectionsLabel}>
+        {open && (
+          <nav aria-label={t.nav.settingsSectionsLabel} className="space-y-2.5 px-3 pb-3">
+            {groups.map((group) => (
+              <div key={group.id} role="group" aria-labelledby={`${id}-${group.id}`}>
+                <h3
+                  id={`${id}-${group.id}`}
+                  className="mb-1 px-2 text-micro font-semibold text-ink-3"
+                >
+                  {group.label}
+                </h3>
+                <div className="flex flex-wrap gap-1">
+                  {group.items.map(({ id, to, label }) => {
+                    const Icon = sections.get(id)!.icon
+                    return (
+                      <Link
+                        key={id}
+                        to={to}
+                        aria-current={id === current ? 'page' : undefined}
+                        onClick={() => setOpen(false)}
+                        className="flex min-h-11 max-w-full flex-[1_1_45%] items-center gap-2 rounded-chip bg-s1 px-2.5 py-1 text-control leading-snug font-medium text-ink-2 focus-lit-row hover:bg-s2 hover:text-ink aria-[current]:font-semibold aria-[current]:text-ink aria-[current]:current-row max-[23rem]:flex-auto"
+                      >
+                        <Icon size="1.125rem" className="shrink-0" aria-hidden="true" />
+                        <span className="min-w-0 hyphenate">{label}</span>
+                      </Link>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
+        )}
+      </Modal>
+    </>
   )
 }
 
@@ -232,59 +309,57 @@ function sectionLede(
   }
 }
 
-/** Where each section comes in the list: results follow that order. */
-const sectionOrder = new Map(settingsSections.map((item, index) => [item.id, index]))
+// Within each kind of match, keep the order of the sections and the fields on their pages.
+const orderedEntries = settingsSections.flatMap(({ id }) =>
+  settingEntries.filter((entry) => entry.section === id),
+)
 
-/**
- * The settings of every section that match the search, in the order of the list, each opening at
- * its anchor: its name, where it is, the words of its help that matched, and its value. Their
- * help texts give the bounds once the settings are loaded.
- */
 function SearchResults({ query, settings }: { query: string; settings: Settings | undefined }) {
   const { t, language } = useI18n()
-  const range: RangeOf = (name, scale) => rangeText(settings?.bounds[name], language, scale)
+  const bounds = settings?.bounds
+  const find = useMemo(
+    () =>
+      settingsSearch(
+        orderedEntries,
+        t,
+        (name, scale) => rangeText(bounds?.[name], language, scale),
+        (id) => t.nav.settingsSections[sections.get(id)!.key],
+      ),
+    [t, language, bounds],
+  )
+  // Search stays within reach on a long page. Bring the first result back into view
+  // when typing from further down, without moving a page already at the top.
+  const heading = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => {
+    const title = heading.current
+    if (title && title.getBoundingClientRect().top < scaledPx(64)) {
+      title.scrollIntoView({ block: 'start', behavior: 'instant' })
+    }
+  }, [query])
   const text = t.settingsPage
   const variables = useQuery({
     queryKey: queryKeys.variables,
     queryFn: ({ signal }) => fetchVariables(signal),
     staleTime: Infinity,
   })
-  const words = searchable(query)
-  const sectionOf = (id: SettingsSectionId) => settingsSections.find((item) => item.id === id)!
+  const words = searchTerms(query)
   const trail = (id: SettingsSectionId) =>
-    `${t.nav.settings} › ${t.nav.settingsSections[sectionOf(id).key]}`
+    t.nav.trail(t.nav.settings, t.nav.settingsSections[sections.get(id)!.key])
   const matches = [
-    ...settingEntries
-      .map((entry) => ({
-        entry,
-        label: entry.label(t),
-        help: entry.help?.(t, range) ?? '',
-        choice: entry.choices?.(t).find((name) => searchable(name).includes(words)),
-      }))
-      .filter(
-        ({ entry, label, help, choice }) =>
-          choice !== undefined ||
-          searchable(
-            [
-              label,
-              help,
-              ...(entry.keywords ?? []),
-              t.nav.settingsSections[sectionOf(entry.section).key],
-            ].join(' '),
-          ).includes(words),
-      )
-      .sort((a, b) => sectionOrder.get(a.entry.section)! - sectionOrder.get(b.entry.section)!)
-      .map(({ entry, label, help, choice }) => ({
-        key: `${entry.section}:${entry.anchor}`,
-        title: <Marked text={label} words={words} />,
-        trail: trail(entry.section),
-        excerpt: choice ?? excerpt(help, words),
-        value: settingValue(entry, settings, t, language),
-        icon: sectionOf(entry.section).icon,
-        to: settingsPath(entry.section, entry.anchor),
-      })),
+    ...find(words).map(({ entry, label, excerpt }) => ({
+      key: `${entry.section}:${entry.anchor}`,
+      title: <Marked text={label} words={words} />,
+      trail: trail(entry.section),
+      excerpt,
+      value: settingValue(entry, settings, t, language),
+      icon: sections.get(entry.section)!.icon,
+      to: settingsPath(entry.section, entry.anchor),
+    })),
     ...(variables.data ?? [])
-      .filter((variable) => searchable(variable.name).includes(words))
+      .filter(({ name }) => {
+        const key = searchable(name)
+        return words.length > 0 && words.every((word) => key.includes(word))
+      })
       .map((variable) => ({
         key: `variable:${variable.name}`,
         title: <Marked text={variable.name} words={words} />,
@@ -298,7 +373,12 @@ function SearchResults({ query, settings }: { query: string; settings: Settings 
 
   return (
     <section aria-labelledby="settings-search-title" className="max-md:pt-6">
-      <h2 id="settings-search-title" role="status" className="mb-4 text-h3 text-ink">
+      <h2
+        ref={heading}
+        id="settings-search-title"
+        role="status"
+        className="mb-4 scroll-mt-12 text-h3 text-ink"
+      >
         {text.results(matches.length)}
       </h2>
       {matches.length === 0 ? (
@@ -314,7 +394,7 @@ function SearchResults({ query, settings }: { query: string; settings: Settings 
               title={match.title}
               meta={
                 <>
-                  <span>{match.trail}</span>
+                  <span className="min-w-0 hyphenate">{match.trail}</span>
                   {match.excerpt !== undefined && (
                     <span className="line-clamp-1 basis-full text-ink-2">
                       <Marked text={match.excerpt} words={words} />
@@ -324,7 +404,7 @@ function SearchResults({ query, settings }: { query: string; settings: Settings 
               }
               trailing={
                 match.value === undefined ? undefined : (
-                  <span className="block max-w-[14rem] truncate">{match.value}</span>
+                  <span className="block max-w-[min(14rem,24vw)] truncate">{match.value}</span>
                 )
               }
               to={match.to}
@@ -336,30 +416,8 @@ function SearchResults({ query, settings }: { query: string; settings: Settings 
   )
 }
 
-/**
- * A text and where, accents and case aside, it holds the searched words: the start and end of
- * each match in the text as written.
- */
-function matchesIn(text: string, words: string): [start: number, end: number][] {
-  // Each character folded on its own, so that a place in the folded text maps back to the text.
-  let folded = ''
-  const at: number[] = []
-  for (let index = 0; index < text.length; index++) {
-    const piece = searchable(text[index])
-    folded += piece
-    for (let count = 0; count < piece.length; count++) at.push(index)
-  }
-  const found: [number, number][] = []
-  if (words === '') return found
-  for (let from = folded.indexOf(words); from !== -1; from = folded.indexOf(words, from + 1)) {
-    found.push([at[from], at[from + words.length - 1] + 1])
-    from += words.length - 1
-  }
-  return found
-}
-
 /** The words of a text that matched the search, marked. */
-function Marked({ text, words }: { text: string; words: string }) {
+function Marked({ text, words }: { text: string; words: readonly string[] }) {
   const parts: ReactNode[] = []
   let last = 0
   for (const [start, end] of matchesIn(text, words)) {
@@ -373,18 +431,6 @@ function Marked({ text, words }: { text: string; words: string }) {
   }
   parts.push(text.slice(last))
   return <>{parts}</>
-}
-
-/** How many characters of a help come before its first match, at most, in a result. */
-const leadIn = 48
-
-/** The part of a help around its first match, or nothing when it does not match. */
-function excerpt(help: string, words: string): string | undefined {
-  const first = matchesIn(help, words)[0]
-  if (first === undefined) return undefined
-  if (first[0] <= leadIn) return help
-  const space = help.indexOf(' ', first[0] - leadIn)
-  return `…${help.slice(space === -1 || space >= first[0] ? first[0] - leadIn : space + 1)}`
 }
 
 /** A setting's value as a result shows it: On or Off, a number, a text; nothing while empty. */

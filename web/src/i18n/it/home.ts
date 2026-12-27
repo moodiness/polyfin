@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.166.0':
+          'Sul telefono, apri Sezioni accanto al campo di ricerca per passare a qualsiasi sezione delle impostazioni. Puoi cercare le impostazioni digitando le parole in qualsiasi ordine.',
         '0.165.0':
           'Quando un addon TV cambia gli identificativi dei canali, Polyfin li associa ai programmi già salvati. Dopo un’interruzione, le ricerche simultanee condividono la prima risposta.',
         '0.164.0':
