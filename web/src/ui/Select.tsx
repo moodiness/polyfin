@@ -3,6 +3,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FocusEvent,
@@ -14,6 +15,7 @@ import { createPortal } from 'react-dom'
 import { useI18n } from '@/i18n'
 import { cx, rem, scaledPx, searchable } from './cx'
 import { useField } from './Field'
+import { matchingSuggestions, optionSearch } from './listSearch'
 import { useActiveInView } from './scroll'
 import { watchViewport } from './viewport'
 import {
@@ -300,12 +302,16 @@ export function Select<T extends string | number>({
   const byTouch = useRef(false)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(-1)
+  const [cursor, setActive] = useState<number | 'best' | 'last'>(-1)
 
   const withSearch = options.length > searchAbove
   const chosen = options.findIndex((option) => String(option.value) === String(value))
-  const shown = matching(query)
-  const usable = shown.filter((index) => !options[index].disabled)
+  const filter = useMemo(() => optionSearch(open ? options : []), [open, options])
+  const { shown, usable, best } = useMemo(
+    () => filter(withSearch ? query : ''),
+    [filter, withSearch, query],
+  )
+  const active = cursor === 'best' ? best : cursor === 'last' ? (usable.at(-1) ?? -1) : cursor
   const activeId = open && shown.includes(active) ? optionId(active) : undefined
 
   useActiveInView(listbox, activeId)
@@ -313,14 +319,7 @@ export function Select<T extends string | number>({
     if (open && withSearch && !byTouch.current) search.current?.focus()
   }, [open, withSearch])
 
-  function matching(text: string): number[] {
-    const needle = searchable(text.trim())
-    const all = options.map((_, index) => index)
-    if (!withSearch || needle === '') return all
-    return all.filter((index) => searchable(options[index].label).includes(needle))
-  }
-
-  function show(at: number, text = '') {
+  function show(at: number | 'best' | 'last', text = '') {
     setQuery(text)
     setActive(at)
     setOpen(true)
@@ -367,33 +366,19 @@ export function Select<T extends string | number>({
     return -1
   }
 
-  function firstUsable(among: number[]): number {
-    return among.find((index) => !options[index].disabled) ?? -1
-  }
-
-  /** The option to highlight for a search: the first starting with it, else the first found. */
-  function bestMatch(text: string): number {
-    const found = matching(text).filter((index) => !options[index].disabled)
-    const needle = searchable(text.trim())
-    return (
-      found.find((index) => searchable(options[index].label).startsWith(needle)) ?? found[0] ?? -1
-    )
-  }
-
   function onKeyDown(event: KeyboardEvent<HTMLElement>, inSearch: boolean) {
     const { key } = event
     const letter = key.length === 1 && key !== ' ' && !event.ctrlKey && !event.metaKey
     if (!open) {
-      const all = options.map((_, index) => index)
       if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(key)) {
         event.preventDefault()
-        show(chosen >= 0 ? chosen : firstUsable(all))
+        show(chosen >= 0 ? chosen : 'best')
       } else if (key === 'Home' || key === 'End') {
         event.preventDefault()
-        show(firstUsable(key === 'Home' ? all : all.reverse()))
+        show(key === 'Home' ? 'best' : 'last')
       } else if (letter && !event.altKey) {
         event.preventDefault()
-        if (withSearch) show(bestMatch(key), key)
+        if (withSearch) show('best', key)
         else {
           const found = typeahead(key, chosen)
           show(found >= 0 ? found : chosen)
@@ -426,9 +411,8 @@ export function Select<T extends string | number>({
       if (withSearch) {
         // Opened by touch, the focus stayed on the button: the letters go to the search.
         event.preventDefault()
-        const text = query + key
-        setQuery(text)
-        setActive(bestMatch(text))
+        setQuery(query + key)
+        setActive('best')
         search.current?.focus()
         return
       }
@@ -466,7 +450,7 @@ export function Select<T extends string | number>({
         }}
         onClick={() => {
           if (open) close(true)
-          else show(chosen >= 0 ? chosen : firstUsable(options.map((_, index) => index)))
+          else show(chosen >= 0 ? chosen : 'best')
         }}
         onKeyDown={(event) => {
           byTouch.current = false
@@ -521,9 +505,8 @@ export function Select<T extends string | number>({
                   spellCheck={false}
                   value={query}
                   onChange={(event) => {
-                    const text = event.target.value
-                    setQuery(text)
-                    setActive(bestMatch(text))
+                    setQuery(event.target.value)
+                    setActive('best')
                   }}
                   onKeyDown={(event) => onKeyDown(event, true)}
                   onBlur={onBlur}
@@ -605,12 +588,10 @@ export function SuggestInput({
   const [active, setActive] = useState(-1)
 
   const text = typeof value === 'string' ? value : ''
-  const needle = searchable(text.trim())
-  const shown = suggestions
-    .map((suggestion) => ({ suggestion, key: searchable(suggestion) }))
-    .filter(({ key }) => key.includes(needle))
-    .sort((a, b) => Number(b.key.startsWith(needle)) - Number(a.key.startsWith(needle)))
-    .map(({ suggestion }) => suggestion)
+  const shown = useMemo(
+    () => (wanted ? matchingSuggestions(suggestions, text) : []),
+    [wanted, suggestions, text],
+  )
   const open = wanted && shown.length > 0
   const activeId = open && active >= 0 && active < shown.length ? optionId(active) : undefined
 

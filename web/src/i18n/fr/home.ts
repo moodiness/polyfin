@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.174.0':
+          'Polyfin lit plus vite les noms des artistes dans les catalogues et réutilise l’ordre des versions quand il est encore valable. La recherche dans les guides TV s’arrête dès que chaque chaîne a une correspondance exacte. Le filtrage des longues listes est aussi plus rapide.',
         '0.173.0':
           'Sur téléphone, les boutons d’enregistrement et d’annulation restent au-dessus du clavier. Vous pouvez filtrer les longues listes et garder le résultat sélectionné en vue en tournant le téléphone. Si le serveur refuse une valeur, le formulaire revient au champ à corriger.',
         '0.172.0':

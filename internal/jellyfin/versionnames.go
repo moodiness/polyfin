@@ -42,7 +42,7 @@ func (h *Handler) versionNames(ctx context.Context, item library.Item, versions 
 		ctx = h.analysesOf(ctx, versions)
 	}
 	names := make(map[accounts.ID]string, len(versions))
-	taken := make(map[string]bool, len(versions))
+	taken := make(map[string]int, len(versions))
 	for _, version := range versions {
 		known := h.playedAnalyses(ctx, version)
 		size := version.Size
@@ -51,14 +51,27 @@ func (h *Handler) versionNames(ctx context.Context, item library.Item, versions 
 		}
 		name := shortVersionName(library.VersionBadges(version, settings.Language, known...), size, cacheRank(version.Cached) == cacheReady,
 			version.Addon, settings.Language)
-		unique := name
-		for n := 2; taken[unique]; n++ {
-			unique = name + " · " + strconv.Itoa(n)
-		}
-		taken[unique] = true
-		names[version.ID] = unique
+		names[version.ID] = uniqueVersionName(name, taken)
 	}
 	return names
+}
+
+// Remember the last suffix for each name instead of trying every number
+// again. A numbered name may itself be an addon's original name.
+func uniqueVersionName(name string, taken map[string]int) string {
+	n := taken[name]
+	if n == 0 {
+		taken[name] = 1
+		return name
+	}
+	for {
+		n++
+		unique := name + " · " + strconv.Itoa(n)
+		if taken[unique] == 0 {
+			taken[name], taken[unique] = n, 1
+			return unique
+		}
+	}
 }
 
 // shortVersionName writes a version's short name from its badges, its size in

@@ -47,6 +47,7 @@ type Matcher struct {
 	country  string
 	channels []matchChannel
 	pending  []int // channels considered by the current declaration
+	matched  int   // channels with a final, exact identifier match
 	// byID, exact and loose index the channels by Stremio ID and guide
 	// identifier, and by names; folded, base and foldedBase by their guide
 	// identifier in lower case, before its last "@", and both; numbers by
@@ -172,15 +173,28 @@ func (m *Matcher) consider(channels []int, kind, tier uint8) {
 	}
 }
 
+// AllByID reports whether every channel has an exact identifier match.
+// Only these matches cannot be improved by another guide.
+func (m *Matcher) AllByID() bool {
+	return m.matched == len(m.channels)
+}
+
 // Declare ranks a channel of the guide at position guide against the
 // channels whose guide identifiers or names it shares. Guides are declared
 // in their order, and a guide's channels in its order.
 func (m *Matcher) Declare(guide int, channel Channel) {
 	match := Match{Guide: guide, ID: channel.ID}
-	for _, i := range m.byID[channel.ID] {
-		if c := &m.channels[i]; c.byID == nil {
-			c.byID, c.candidates = &match, nil
+	if channels := m.byID[channel.ID]; len(channels) > 0 {
+		exact := match
+		for _, i := range channels {
+			if c := &m.channels[i]; c.byID == nil {
+				c.byID, c.candidates = &exact, nil
+				m.matched++
+			}
 		}
+	}
+	if m.AllByID() {
+		return
 	}
 	m.consider(m.exact[IDName(channel.ID)], 0, byIDName)
 	if len(m.folded) > 0 {
@@ -215,7 +229,11 @@ func (m *Matcher) Declare(guide int, channel Channel) {
 		switch {
 		case rank > c.rank || rank == c.rank && guide < c.candidates[0].Guide:
 			c.rank, c.candidates = rank, []Match{match}
-		case rank == c.rank && guide == c.candidates[0].Guide && !slices.Contains(c.candidates, match):
+		case rank == c.rank && guide == c.candidates[0].Guide && match != c.candidates[len(c.candidates)-1]:
+			// Stored guide channels are unique by generation and ID.
+			// Ignore adjacent repeats so one ID cannot create a tie.
+			// Ties and Choose count each ID once even if declared
+			// again. Scanning the whole list here would be quadratic.
 			c.candidates = append(c.candidates, match)
 		}
 	}

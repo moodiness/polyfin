@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.174.0':
+          'O Polyfin lê os créditos dos catálogos mais rápido e reaproveita a ordem das versões quando ela ainda é válida. Se todos os canais já tiverem correspondência pelo identificador, a busca nos demais guias de TV termina. As listas longas também ficaram mais rápidas de filtrar.',
         '0.173.0':
           'No celular, os botões para salvar e descartar alterações ficam acima do teclado. Você pode filtrar listas longas e continuar vendo o resultado selecionado ao girar o celular. Se o servidor rejeitar um valor, o formulário volta ao campo que precisa de correção.',
         '0.172.0':

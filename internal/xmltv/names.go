@@ -68,17 +68,28 @@ func foldName(name string) Name {
 	}, name)
 	var exact, loose strings.Builder
 	exact.Grow(len(name))
-	// The current word is already in Exact. Copy only words that also
-	// belong to Loose, without allocating a temporary string per word.
-	start := 0
+	// Most Loose names are Exact or a prefix of it (a trailing HD,
+	// for example). Only copy words if a tag or "+" split the name.
+	start, prefix := 0, 0
 	flush := func() {
-		if start < exact.Len() {
-			word := exact.String()[start:]
-			if !qualityTags[word] {
-				loose.WriteString(word)
-			}
-			start = exact.Len()
+		if start == exact.Len() {
+			return
 		}
+		at := start
+		start = exact.Len()
+		word := exact.String()[at:]
+		if qualityTags[word] {
+			return
+		}
+		if at == prefix {
+			prefix = start
+			return
+		}
+		if loose.Len() == 0 {
+			loose.Grow(len(name))
+			loose.WriteString(exact.String()[:prefix])
+		}
+		loose.WriteString(word)
 	}
 	for _, r := range norm.NFKD.String(name) {
 		switch {
@@ -94,6 +105,9 @@ func foldName(name string) Name {
 		}
 	}
 	flush()
+	if loose.Len() == 0 {
+		return Name{Exact: exact.String(), Loose: exact.String()[:prefix]}
+	}
 	return Name{Exact: exact.String(), Loose: loose.String()}
 }
 

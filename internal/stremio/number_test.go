@@ -7,6 +7,25 @@ import (
 	"testing"
 )
 
+func TestTextKeepsNumbersAsWrittenAndClearsPreviousValues(t *testing.T) {
+	t.Parallel()
+	for written, want := range map[string]Text{
+		`-1.20e+03`:        "-1.20e+03",
+		`9007199254740993`: "9007199254740993",
+		`"2\u0030"`:        "20",
+		`"01"`:             "01",
+		`01`:               "",
+		`true`:             "",
+		`null`:             "",
+		`{}`:               "",
+	} {
+		got := Text("previous")
+		if err := got.UnmarshalJSON([]byte(written)); err != nil || got != want {
+			t.Errorf("text %s: got %q, want %q (%v)", written, got, want, err)
+		}
+	}
+}
+
 // An addon's videoSize is decoded into 64 bits on every target, exactly,
 // whether it is written as a whole number, in exponent form or as a
 // string: past 2 GiB it overflowed an int on 32-bit targets, where Go

@@ -43,6 +43,35 @@ func ids(matches []*Match) []string {
 
 func one(Match) int { return 1 }
 
+// A guide can name several streams by the same ID. Repeated matches
+// must not stop the search for an exact match for another channel.
+func TestOnlyExactIdentifiersFinishGuideMatching(t *testing.T) {
+	t.Parallel()
+	m := NewMatcher("en")
+	if !m.AllByID() {
+		t.Fatal("an empty catalog needs no guide")
+	}
+	m.Add("first", "shared", "One")
+	m.Add("second", "shared", "One")
+	m.Add("third", "Local", "News")
+	m.Declare(0, Channel{ID: "shared"})
+	m.Declare(0, Channel{ID: "first"})
+	m.Declare(0, Channel{ID: "local", Names: []string{"News"}})
+	if m.AllByID() {
+		t.Fatal("a folded identifier can still lose to a later guide")
+	}
+	m.Declare(1, Channel{ID: "Local"})
+	if !m.AllByID() {
+		t.Fatal("all channels have exact identifiers")
+	}
+	m.Declare(2, Channel{ID: "Local"})
+	chosen := m.Choose(one)
+	expect(t, "identifiers", ids(chosen), "shared", "shared", "Local")
+	if chosen[2] == nil || chosen[2].Guide != 1 {
+		t.Errorf("last channel took %v, want guide 1", chosen[2])
+	}
+}
+
 func TestTitleCountsAreLimitedToTheWinningGuideAndRank(t *testing.T) {
 	t.Parallel()
 	m := NewMatcher("fr")
@@ -50,8 +79,11 @@ func TestTitleCountsAreLimitedToTheWinningGuideAndRank(t *testing.T) {
 	m.Add("", "", "Sport HD")
 	m.Add("direct", "", "Sport")
 	m.Add("", "", "News")
-	for _, id := range []string{"a", "b", "b"} {
+	for i, id := range []string{"a", "a", "b", "b", "a"} {
 		m.Declare(0, Channel{ID: id, Names: []string{"Sport", "Sport HD", "News"}})
+		if i == 1 && len(m.Ties()) != 0 {
+			t.Fatal("a repeated declaration of the same ID created a tie")
+		}
 	}
 	m.Declare(1, Channel{ID: "later", Names: []string{"Sport", "Sport HD"}})
 	m.Declare(1, Channel{ID: "direct"})

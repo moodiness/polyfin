@@ -477,14 +477,58 @@ func TestKeptInPlace(t *testing.T) {
 	a, b, c, d, e := version("a"), version("b"), version("c"), version("d"), version("e")
 	rank := map[string]int{"a": 1, "b": 2, "c": 3, "d": 0, "e": 4}
 	compare := func(x, y library.Version) int { return rank[x.Name] - rank[y.Name] }
-	// The page lists c, a, b; d ranks before them all, e after.
-	got := keptInPlace([]library.Version{d, a, b, c, e}, []accounts.ID{c.ID, a.ID, b.ID}, compare)
-	var names []string
-	for _, v := range got {
-		names = append(names, v.Name)
+	for _, tc := range []struct {
+		shown []accounts.ID
+		want  string
+	}{
+		{[]accounts.ID{d.ID, a.ID, b.ID, c.ID, e.ID}, "dabce"},
+		{[]accounts.ID{a.ID, c.ID}, "dabce"}, // A late choice between two already shown.
+		{[]accounts.ID{c.ID, a.ID, b.ID}, "dcabe"},
+		{[]accounts.ID{c.ID, version("gone").ID, b.ID}, "dacbe"}, // A withdrawn file stays out.
+	} {
+		got := keptInPlace([]library.Version{d, a, b, c, e}, tc.shown, compare)
+		var names string
+		for _, v := range got {
+			names += v.Name
+		}
+		if names != tc.want {
+			t.Errorf("kept in place: %q, want %q", names, tc.want)
+		}
 	}
-	if !slices.Equal(names, []string{"d", "c", "a", "b", "e"}) {
-		t.Errorf("kept in place: %v", names)
+	// A late choice with the same rank as an old one goes after it.
+	rank["a"] = rank["b"]
+	got := keptInPlace([]library.Version{a, b, c}, []accounts.ID{b.ID, c.ID}, compare)
+	if len(got) != 3 || got[0].ID != b.ID || got[1].ID != a.ID || got[2].ID != c.ID {
+		t.Errorf("tie with a late choice: %v", got)
+	}
+}
+
+// A refreshed page may return all the same sources, or a late addon may
+// fill the gaps in the original menu. Analyses can change their ranks.
+func BenchmarkKeptInPlace(b *testing.B) {
+	versions := make([]library.Version, 58)
+	shown := make([]accounts.ID, len(versions))
+	for i := range versions {
+		shown[i] = accounts.ID{byte(i + 1)}
+		versions[i] = library.Version{ID: shown[i], Height: i + 1}
+	}
+	compare := func(a, b library.Version) int { return a.Height - b.Height }
+	partial := make([]accounts.ID, 24)
+	for i := range partial {
+		partial[i] = shown[i*2]
+	}
+	changed := slices.Clone(partial)
+	slices.Reverse(changed)
+	for _, tc := range []struct {
+		name string
+		menu []accounts.ID
+	}{{"Unchanged", shown}, {"Late", partial}, {"Reranked", changed}} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				keptInPlace(versions, tc.menu, compare)
+			}
+		})
 	}
 }
 
