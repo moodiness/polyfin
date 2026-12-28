@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.168.0':
+          'Opening a title in Moonfin no longer cuts short a refresh in Android TV. In Versions, check whether the TV app received your saved choice and where it appeared in the list.',
         '0.167.0':
           'On a phone, menus open at your current page. Clear a Settings search to return to your edits. Live TV can match a saved guide when the channel list returns.',
         '0.166.0':

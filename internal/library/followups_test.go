@@ -305,24 +305,30 @@ func TestVersionCollectionWindowResetsOnlyForANewRequest(t *testing.T) {
 	if _, _, err := e.service.VersionsNow(ctx, e.member, e.movie); err != nil {
 		t.Fatal(err)
 	}
-	if left, asking := e.service.CollectFor(e.member, e.movie, 0); !asking || left != 0 {
-		t.Fatalf("first window: %v, asking %t", left, asking)
+	now := time.Now()
+	first := MenuDeadlines{Batch: now, Restore: now.Add(time.Second)}
+	next := MenuDeadlines{Batch: now.Add(time.Minute), Restore: now.Add(2 * time.Minute)}
+	if got, asking := e.service.CollectUntil(e.member, e.movie, first); !asking || got != first {
+		t.Fatalf("first deadlines: %v, asking %t", got, asking)
 	}
 	if _, _, err := e.service.VersionsNow(ctx, e.member, e.movie); err != nil {
 		t.Fatal(err)
 	}
-	if left, asking := e.service.CollectFor(e.member, e.movie, time.Minute); !asking || left != 0 {
-		t.Fatalf("joining an existing request restarted the window: %v, asking %t", left, asking)
+	if got, asking := e.service.CollectUntil(e.member, e.movie, next); !asking || got != first {
+		t.Fatalf("joining an existing request changed its deadlines: %v, asking %t", got, asking)
 	}
 	e.replies <- 2
 	e.eventually("the first lookup", func() bool { return !e.service.Asking(e.member, e.movie) })
+	if _, asking := e.service.CollectUntil(e.member, e.movie, next); asking {
+		t.Fatal("a completed lookup kept the page waiting")
+	}
 	if err := e.service.AskAgain(ctx, e.member, e.movie); err != nil {
 		t.Fatal(err)
 	}
-	left, asking := e.service.CollectFor(e.member, e.movie, time.Minute)
+	got, asking := e.service.CollectUntil(e.member, e.movie, next)
 	e.replies <- 3
-	if !asking || left <= 0 {
-		t.Fatalf("a new request needs its own window: %v, asking %t", left, asking)
+	if !asking || got != next {
+		t.Fatalf("a new request needs its own deadlines: %v, asking %t", got, asking)
 	}
 	e.eventually("the new answer", func() bool { return e.known() == 3 && !e.service.Asking(e.member, e.movie) })
 	if e.asked("stream") != 2 {

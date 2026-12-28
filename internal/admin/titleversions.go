@@ -215,12 +215,14 @@ type versionsJSON struct {
 }
 
 type versionMenuJSON struct {
-	At         time.Time `json:"at"`
-	App        string    `json:"app"`
-	Versions   int       `json:"versions"`
-	WithTracks int       `json:"withTracks"`
-	Pending    bool      `json:"pending"`
-	ElapsedMS  int64     `json:"elapsedMs"`
+	At               time.Time `json:"at"`
+	App              string    `json:"app"`
+	Versions         int       `json:"versions"`
+	WithTracks       int       `json:"withTracks"`
+	Pending          bool      `json:"pending"`
+	ElapsedMS        int64     `json:"elapsedMs"`
+	PreviousVersions int       `json:"previousVersions,omitempty"`
+	Remembered       string    `json:"remembered,omitempty"`
 }
 
 type versionSourceExplainedJSON struct {
@@ -461,7 +463,8 @@ func (h *handler) titleVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, menu := range explained.Menus {
 		result.Menus = append(result.Menus, versionMenuJSON{At: menu.At, App: menu.App, Versions: menu.Versions,
-			WithTracks: menu.WithTracks, Pending: menu.Pending, ElapsedMS: menu.Elapsed.Milliseconds()})
+			WithTracks: menu.WithTracks, Pending: menu.Pending, ElapsedMS: menu.Elapsed.Milliseconds(),
+			PreviousVersions: menu.PreviousVersions, Remembered: menu.Remembered})
 	}
 	for _, source := range explained.Sources {
 		streams := make([]versionStreamJSON, 0, len(source.Streams))

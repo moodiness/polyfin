@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.168.0':
+          'Das Öffnen eines Titels in Moonfin verkürzt nicht mehr die Wartezeit beim Aktualisieren auf Android TV. Unter „Versionen“ siehst du, ob und an welcher Stelle deine gespeicherte Wahl an die TV-App gesendet wurde.',
         '0.167.0':
           'Auf dem Smartphone öffnen sich die Menüs bei der aktuellen Seite. Leere die Suche in den Einstellungen, um zu deinen Änderungen zurückzukehren. Sobald die Senderliste wieder da ist, kann Live-TV das gespeicherte Programm zuordnen.',
         '0.166.0':

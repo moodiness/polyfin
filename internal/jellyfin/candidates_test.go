@@ -536,6 +536,13 @@ func newListsAddon(t *testing.T) *listsAddon {
 	return a
 }
 
+// These ordering tests use a probe that answers. On a busy machine even
+// that probe can take longer than silentFor. The test in prepareinturn_test
+// triggers the silence timer explicitly to check the fallback.
+func (s testServer) waitForPreparationProbe() {
+	s.handler.preparations.after = func(time.Duration) <-chan time.Time { return nil }
+}
+
 // Opening a title prepares the version a play would read first; an addon
 // asked again that puts another version first has that one prepared too.
 func TestPreparationFollowsTheVersionThatComesFirst(t *testing.T) {
@@ -543,6 +550,7 @@ func TestPreparationFollowsTheVersionThatComesFirst(t *testing.T) {
 	probe := newFakeProbe(t, true)
 	addon := newListsAddon(t)
 	s := newProbingServer(t, 10, probe.path)
+	s.waitForPreparationProbe()
 	s.library.SetFollowUps(300*time.Millisecond, 300*time.Millisecond)
 	h := heldOn(t, s, addon.url)
 	t.Cleanup(func() { h.settle(t) })
@@ -583,6 +591,7 @@ func TestOpeningATitlePreparesItsFirstVersionAlone(t *testing.T) {
 	t.Parallel()
 	probe := newFakeProbe(t, true)
 	p := playingOn(t, newProbingServer(t, 10, probe.path))
+	p.waitForPreparationProbe()
 	t.Cleanup(func() { p.settle(t) })
 	p.setting(t, func(settings *accounts.Settings) { settings.PrepareAhead = true })
 	versions := p.versionsOf(t, p.remote)

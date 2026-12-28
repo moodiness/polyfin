@@ -77,6 +77,12 @@ const versions: typeof en = {
     menuPending: 'Fonti in attesa',
     menuCounts: (total: number, tracks: number) =>
       `${total} ${total === 1 ? 'versione' : 'versioni'} · ${tracks} con tracce`,
+    menuPrevious: (count: number) => `Elenco completo precedente · ${count}`,
+    menuRemembered: {
+      first: 'Scelta salvata al primo posto',
+      later: 'Scelta salvata più in basso',
+      missing: 'Scelta salvata assente',
+    },
     lastLookup: (ms: string) => `Ultima ricerca in ${ms} ms`,
     sourceStates: {
       known: 'Ha risposto',

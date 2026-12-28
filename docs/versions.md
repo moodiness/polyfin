@@ -91,13 +91,25 @@ Polyfin keeps no maximum of versions, and ignores seeders, source, size and lang
 
 Select the viewer under **As user** and open the same movie or episode. **Recent TV app responses** shows up to five details responses to Moonfin and Jellyfin for Android TV, newest first. Each row gives the time, the number of versions Polyfin offered, how many included tracks, and how long it took to prepare the list. A placeholder counts as zero. **Waiting for more sources** means a lookup for a new or expired list was still pending.
 
+**Previous complete list** shows the last complete count for the same app, viewer and title. It appears when that count was positive and differs from the current count. A partial response leaves the comparison unchanged. Polyfin uses the count for up to 24 hours after the complete response.
+
+If the viewer saved a version for this movie or episode, look for the following labels.
+
+| Label | What Polyfin sent |
+|---|---|
+| **Saved choice first** | The saved version came first in the list. |
+| **Saved choice further down** | Another version came first. Check for a pin or a preferred local file. |
+| **Saved choice missing** | The list did not include that version. A pending source may still return it. |
+
+If there is no saved choice to compare, the row omits this label.
+
 If choices disappear after playback, compare the rows from before and after stopping. An app can filter the choices or keep a previous response. Playing one selected version does not replace the list in this history. A new row appears only when the app requests details again. Reload the admin page to see the latest responses.
 
 Under **Streams by source**, **Last lookup** gives the time from starting a background lookup for this account and title until it ended, including time spent waiting for a shared request. Scheduled follow-ups leave this time alone. A cached list can have no timing for the selected account.
 
 Polyfin keeps these diagnostics in memory. It tracks up to 2,000 account and title pairs for each feature. Response history expires 24 hours after the last recorded response and lookup times expire five minutes after the last lookup request. A restart clears both.
 
-On **Content › Versions**, open the title for the affected viewer and choose **Report a problem**. The preview keeps the last five TV responses in order, newest first. It also counts the streams offered, hidden, duplicated, blocked or failed by source. A missing lookup time appears as `null`. The current source counts can change after the app received its last list.
+On **Content › Versions**, open the title for the affected viewer and choose **Report a problem**. The preview keeps the last five TV responses in order, newest first. Each can include the previous complete count and the saved choice's position (`first`, `later` or `missing`). It also counts the streams offered, hidden, duplicated, blocked or failed by source. A missing lookup time appears as `null`. The current source counts can change after the app received its last list.
 
 Choose **Copy the details** to share the preview. It leaves out names, file paths, links, identifiers and timestamps. If you also tell the administrator how many choices the app showed, they can compare the two counts. Close and reopen the report after the page updates for a new preview.
 
@@ -217,7 +229,7 @@ In apps:
   - Moonfin can keep the first list until you leave the title. Once two choices are ready, Polyfin normally allows up to 200 milliseconds for other replies within the first second.
   - When a source is still answering and at least one choice is ready, Moonfin and Jellyfin for Android TV can wait up to three seconds in total if the list is shorter than before or your remembered version has yet to arrive. The extra wait ends when the missing choices arrive or all sources answer.
   - Polyfin keeps the last complete count separately for each app, account and title for up to 24 hours. If you enabled version memory, your exact choice can also help on the first visit from another device. A server pin or a preferred local file still takes priority. The wait never restores a withdrawn or hidden file.
-  - Reopening the title with the same account shares the time left for those lookups. A new addon lookup gets a new window.
+  - Moonfin's short wait for a first list and the longer wait for missing choices have separate deadlines. Opening the title in one app cannot replace the other deadline. Reopening it with the same account uses only the time left for those lookups. A new addon lookup resets both deadlines.
   - The page opens as soon as the addons finish or the wait expires, even if they found nothing. Pages opening the same title share the requests. At most 8 pages wait at once on the server. Others open immediately.
   - Closing the page leaves the addon requests running. Their results are available next time.
   - Lists, home rows and search can show versions already found while another addon is still answering. They start no extra requests to fill a version list. Play keeps its own timing. The web player adds versions as they arrive.

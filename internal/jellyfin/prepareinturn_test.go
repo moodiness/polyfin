@@ -28,7 +28,10 @@ func TestPreparationsAnalyzeTheNextVersionOnlyWhenTheFirstFails(t *testing.T) {
 	p := playingOn(t, newProbingServer(t, 10, probe.path))
 	t.Cleanup(func() { p.settle(t) })
 	silences := make(chan chan time.Time, 3)
-	p.handler.preparations.after = func(time.Duration) <-chan time.Time {
+	p.handler.preparations.after = func(delay time.Duration) <-chan time.Time {
+		if delay != versionPatience {
+			t.Errorf("preparation waits %v before trying another version, playback waits %v", delay, versionPatience)
+		}
 		silence := make(chan time.Time, 1)
 		silences <- silence
 		return silence

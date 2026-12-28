@@ -77,6 +77,12 @@ const versions: typeof en = {
     menuPending: 'Quellen stehen noch aus',
     menuCounts: (total: number, tracks: number) =>
       `${total} ${total === 1 ? 'Version' : 'Versionen'} · ${tracks} mit Spuren`,
+    menuPrevious: (count: number) => `Vorherige vollständige Liste · ${count}`,
+    menuRemembered: {
+      first: 'Gespeicherte Wahl an erster Stelle',
+      later: 'Gespeicherte Wahl weiter unten',
+      missing: 'Gespeicherte Wahl fehlt',
+    },
     lastLookup: (ms: string) => `Letzte Abfrage in ${ms} ms`,
     sourceStates: {
       known: 'Beantwortet',
