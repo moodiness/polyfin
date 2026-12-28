@@ -142,21 +142,21 @@ const steps = [
       const viewport = page.viewport()
       try {
         await page.setViewport({ ...viewport, width: 320 })
-        await page.waitForFunction(inView, { timeout: 5000 }, tab, 320)
+        await page.waitForFunction(inView, { timeout: 5000 }, 320, tab)
       } finally {
         await page.setViewport(viewport)
       }
-      await page.waitForFunction(inView, { timeout: 5000 }, tab, viewport.width)
+      await page.waitForFunction(inView, { timeout: 5000 }, viewport.width, tab)
       await rest(page)
       const current = 'dialog[open] nav a[aria-current="page"][href$="/tracking"]:focus'
       await reopenSections(page, picker, current)
       try {
         await page.setViewport({ ...viewport, width: 667, height: 320 })
-        await page.waitForFunction(inView, { timeout: 5000 }, current, 667)
+        await page.waitForFunction(inView, { timeout: 5000 }, 667, current)
       } finally {
         await page.setViewport(viewport)
       }
-      await page.waitForFunction(inView, { timeout: 5000 }, current, viewport.width)
+      await page.waitForFunction(inView, { timeout: 5000 }, viewport.width, current)
     },
     check: settingsGroupsShown,
   },
@@ -167,7 +167,7 @@ const steps = [
     async act(page) {
       await page.locator('header button[aria-haspopup="dialog"]').click()
       const current = 'dialog[open] nav a[aria-current="page"][href$="/tracking"]:focus'
-      await page.waitForFunction(inView, { timeout: 5000 }, current, 390)
+      await page.waitForFunction(inView, { timeout: 5000 }, 390, current)
       await page.keyboard.press('Escape')
       await page.waitForSelector('dialog[open]', { hidden: true })
       await page.waitForSelector('header button[aria-haspopup="dialog"]:focus')
@@ -196,8 +196,8 @@ const steps = [
       if (viewport.width === 390) {
         try {
           await page.setViewport({ ...viewport, width: 320, height: 320 })
-          await page.waitForFunction(inView, { timeout: 5000 }, target, 320)
-          await page.waitForFunction(inView, { timeout: 5000 }, search + ':focus', 320)
+          await rest(page)
+          await page.waitForFunction(inView, { timeout: 5000 }, 320, target, search + ':focus')
         } finally {
           await page.setViewport(viewport)
         }
@@ -213,8 +213,15 @@ const steps = [
       if ((await page.$eval(field, (input) => input.value)) !== 'Unsaved name') {
         return [{ kind: 'step', detail: 'leaving the search lost an unsaved setting' }]
       }
-      if (Math.abs((await page.evaluate(() => window.scrollY)) - position) > 1) {
-        return [{ kind: 'step', detail: 'clearing search lost the position in the form' }]
+      await rest(page)
+      const restored = await page.evaluate(() => window.scrollY)
+      if (Math.abs(restored - position) > 1) {
+        return [
+          {
+            kind: 'step',
+            detail: `clearing search moved the form from ${position} to ${restored} px`,
+          },
+        ]
       }
       await page.locator(search).fill('Moonfin Android')
       await page.locator(target).click()
@@ -409,12 +416,32 @@ const steps = [
 ]
 /** Statistics' own file, which the step `page file gone` answers with a 404. */
 const goneFile = /\/admin\/assets\/StatisticsRoute-[^/]+\.js$/
-/**
- * The GETs of the admin API a page may send more than once while it loads, each with its reason:
- * `path` matches the address, without the server, query included. Keep it short: a page asks
- * each address once, its components sharing the answer.
- */
-const repeatsAllowed = []
+// A slow request can keep a page loading across several live updates. Check every interval
+// on Chrome's clock, in seconds, so two components asking at once still fail the sweep.
+function scheduledPolls(page, address, requests) {
+  const path = new URL(page.url()).pathname
+  let interval
+  if (
+    (path === '/admin' || path === '/admin/') &&
+    (address === '/admin/api/sessions' || address === '/admin/api/bandwidth')
+  ) {
+    interval = 3 // Home during playback (playingPoll).
+  } else if (
+    path === '/admin/system/logs' &&
+    /^\/admin\/api\/logs\?after=\d+&limit=\d+&instance=\d+$/.test(address)
+  ) {
+    interval = 2 // LogsRoute reuses its cursor until another line arrives.
+  } else return false
+  let previous
+  for (const request of requests) {
+    const response = request.response()
+    const start = response?.timing()?.requestTime
+    if (!response?.ok() || !Number.isFinite(start)) return false
+    if (previous !== undefined && start - previous < interval) return false
+    previous = start
+  }
+  return true
+}
 /** The member the sweep signs in as: Alex, whose tracking services are connected. */
 const member = members[2]
 /** The most addresses of one route the sweep visits, of those the pages link to. */
@@ -699,6 +726,8 @@ class Sweep {
     const context = await this.stage.browser.createBrowserContext()
     try {
       const page = await this.newPage(context, role, width, language)
+      // Exercise focus animations and smooth scrolling even on hosts that reduce motion.
+      await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }])
       // Leaving a page with unsaved changes asks first.
       page.on('dialog', (dialog) => dialog.accept())
       for (const step of steps) {
@@ -765,7 +794,8 @@ class Sweep {
         ['fetch', 'xhr'].includes(request.resourceType()) &&
         address.startsWith('/admin/api/')
       ) {
-        sent.set(address, (sent.get(address) ?? 0) + 1)
+        if (!sent.has(address)) sent.set(address, [])
+        sent.get(address).push(request)
       }
     }
     const onDone = (request) => pending.delete(request)
@@ -819,9 +849,12 @@ class Sweep {
         detail: `${error.text}${error.source ? ` (${error.source.replace(this.stage.server.url, '')})` : ''}`,
       })
     }
-    for (const [address, times] of sent) {
-      if (times < 2 || repeatsAllowed.some((allowed) => allowed.path.test(address))) continue
-      found.push({ kind: 'requests', detail: `GET ${address} sent ${times} times while loading` })
+    for (const [address, requests] of sent) {
+      if (requests.length < 2 || scheduledPolls(page, address, requests)) continue
+      found.push({
+        kind: 'requests',
+        detail: `GET ${address} sent ${requests.length} times while loading`,
+      })
     }
     // A step's findings are those of its state, named after it.
     const at = step ? `${url} (${step.name})` : url
@@ -924,9 +957,7 @@ class Sweep {
 
 /**
  * Waits for the page to be still: the fonts loaded, the entrances and transitions under way ended
- * (5 seconds at most), so boxes are measured where they rest. Mid-rise, a 1 px box reads 1.00003
- * px tall, and its text, left to screen readers, would count as seen. Endless ones (a spinner) are
- * not waited for.
+ * (5 seconds at most), so boxes are measured where they rest. Ignore endless ones (a spinner).
  */
 async function rest(page) {
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
@@ -947,17 +978,20 @@ async function rest(page) {
 }
 
 // A locator would scroll a clipped link into view, hiding a broken menu or a covered result.
-function inView(selector, width) {
-  const element = document.querySelector(selector)
-  if (!element || innerWidth !== width) return false
-  const { top, bottom, left, right } = element.getBoundingClientRect()
-  return (
-    left >= 0 &&
-    right <= innerWidth &&
-    top >= 0 &&
-    bottom <= innerHeight &&
-    element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
-  )
+function inView(width, ...selectors) {
+  if (innerWidth !== width) return false
+  return selectors.every((selector) => {
+    const element = document.querySelector(selector)
+    if (!element) return false
+    const { top, bottom, left, right } = element.getBoundingClientRect()
+    return (
+      left >= 0 &&
+      right <= innerWidth &&
+      top >= 0 &&
+      bottom <= innerHeight &&
+      element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+    )
+  })
 }
 
 // Keep the actual hit and the button's position for intermittent failures after resizing.
@@ -1089,17 +1123,18 @@ function inspect(language) {
     const tag = element.tagName.toLowerCase()
     return `<${tag}>${text ? ` "${text.length > 60 ? `${text.slice(0, 57)}…` : text}"` : ''}${heading ? ` in « ${heading} »` : ''}`
   }
-  // Seen: neither hidden nor left to screen readers (a box of a pixel, as `sr-only` makes).
+  // Measure screen-reader boxes before transforms. Keyboard focus can scale a menu button
+  // and its 1 px labels to 1.05 px, even after the transition has finished.
   const unseen = new Map()
   const forReaders = (element) => {
     if (!element || element === document.body) return false
     if (!unseen.has(element)) {
-      const box = element.getBoundingClientRect()
-      const absolute = getComputedStyle(element).position === 'absolute'
-      unseen.set(
-        element,
-        (absolute && box.width <= 1 && box.height <= 1) || forReaders(element.parentElement),
-      )
+      const style = getComputedStyle(element)
+      const tiny =
+        style.position === 'absolute' &&
+        parseFloat(style.width) <= 1 &&
+        parseFloat(style.height) <= 1
+      unseen.set(element, tiny || forReaders(element.parentElement))
     }
     return unseen.get(element)
   }

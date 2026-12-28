@@ -8496,9 +8496,8 @@ export const queryClient: QueryClient = new QueryClient({
   }),
   defaultOptions: {
     queries: {
-      // An answer is read again on a component's mount only once 5 seconds old: the components of
-      // a page that load after its first answer, such as the nine that read the status, share it,
-      // and a page load asks each address once. Polls and invalidations read again regardless.
+      // Components mounted during a page load share each answer for at least 5 seconds.
+      // Polls and invalidations read again regardless.
       staleTime: 5_000,
       // Fail fast so an unreachable server is reported within seconds, not after long backoff.
       // Client errors (401, 403, 404) are answers, not transient failures.
@@ -8507,6 +8506,10 @@ export const queryClient: QueryClient = new QueryClient({
     },
   },
 })
+
+// SessionGate polls status every 10 seconds. Keep the answer fresh until then so Home can
+// share it even when the session took more than 5 seconds to load.
+queryClient.setQueryDefaults(queryKeys.status, { staleTime: 10_000 })
 
 /** The admin app's tabs in this browser, which share one session, tell each other it changed. */
 const sessionChannel =

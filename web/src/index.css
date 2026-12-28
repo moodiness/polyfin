@@ -550,6 +550,12 @@
     scroll-behavior: smooth;
     scroll-padding-top: calc(var(--spacing-topbar) + 1.5rem);
     scrollbar-color: var(--color-s4) transparent;
+
+    /* A smooth scroll to the focused field can outlast the switch between the form and
+       its search results, moving the page again after Settings restores its position. */
+    &:has([data-section-search]:focus) {
+      scroll-behavior: auto;
+    }
   }
 
   /*
