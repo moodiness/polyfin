@@ -419,15 +419,14 @@ jobs:
         # actionlint comes from the Go module proxy, its version checked by
         # the Go checksum database, rather than from Docker Hub.
         run: |
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 \
-            .github/workflows/ci.yml .github/workflows/desktop-package.yml .github/workflows/pages.yml \
-            .github/workflows/desktop-manifests.yml .github/workflows/ffmpeg-nvenc13.yml \
-            .github/workflows/silo-follow.yml .github/workflows/upgrade.yml
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/*.yml
           docker run --rm -i \
             ghcr.io/hadolint/hadolint@sha256:27086352fd5e1907ea2b934eb1023f217c5ae087992eb59fde121dce9c9ff21e \
             < Dockerfile
       - name: Test macOS artifact retries and integrity checks
         run: scripts/ci-macos-dmg-test.sh
+      - name: Test macOS runner retries offline
+        run: python3 -B scripts/ci_macos_retry_test.py
       - name: Test pull request build selection
         run: scripts/ci-pr-scope-test.sh
       - name: Look for Go functions nothing reaches, on Linux, Windows and macOS

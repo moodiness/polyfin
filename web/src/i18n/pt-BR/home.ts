@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.170.0':
+          'Se o GitHub não encontrar um Mac disponível para compilar o Polyfin Desktop, a compilação será repetida automaticamente. Todas as verificações dos instaladores continuam em vigor.',
         '0.169.0':
           'Quando uma seção do complemento de TV volta a ficar disponível, o Polyfin confere os canais no guia salvo. O relatório mostra quantos canais seu perfil pode ver e quantos têm um programa no ar.',
         '0.168.0':

@@ -314,6 +314,18 @@ How the jobs are set up:
 - **The browser script:** `npm --prefix web test` runs its tests (see [The browser script](#the-browser-script)).
 - **Updates from older releases:** `.github/workflows/upgrade.yml` builds the native image and runs `make upgrade-check` (see [Updates from older releases](#updates-from-older-releases)). It runs on ready pull requests that change migrations, the Dockerfile, FFmpeg archive preparation or the check itself. It also runs on pushes to `main` beyond documentation changes and by hand, with an optional list of releases to update from.
 
+### When GitHub cannot assign a Mac
+
+Open **Actions › Retry an unassigned Mac** to see the decision and a link to the original CI run. The workflow checks failed runs on `main` and pushes of release tags. It reads its script from the default branch.
+
+- Exactly one Apple silicon or Intel job must have been canceled before GitHub assigned a runner or started a step. GitHub must report the assignment failure on that job. A warning about queue times alone is insufficient.
+- All other jobs must have passed or been skipped. A test failure, a manual cancellation or a second problem needs review.
+- The workflow checks that the branch or tag still points to the same commit and that the attempt is still current. It requests one [job rerun](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs#re-running-a-specific-job) per eligible completion. GitHub also runs dependent jobs, including the final release step for Desktop on a tag.
+
+Automatic requests stop after five retries. Manual attempts count toward that limit. If a Mac is still unavailable, inspect the latest attempt before rerunning the affected job by hand. If the API request timed out, check whether GitHub already started another attempt.
+
+Run `python3 -B scripts/ci_macos_retry_test.py` to test the decisions offline.
+
 ## Following Silo
 
 Polyfin answers Silo's apps from Silo's contract, and from the rules its apps apply, at the commits [`internal/silo/followed.json`](../internal/silo/followed.json) records (see [Silo's apps](silo-apps.md#the-contract-followed)).
