@@ -187,20 +187,33 @@ func LibraryNames(libraries []addons.Library, language string) []string {
 		}
 	}
 	names := make([]string, len(libraries))
-	current := func() map[string]int {
-		counts := map[string]int{}
-		for i := range libraries {
-			names[i] = name(i)
-			counts[nameKey(names[i])]++
-		}
-		return counts
+	keys := make([]string, len(libraries))
+	used := make(map[string]int, len(libraries))
+	for i := range libraries {
+		names[i] = name(i)
+		keys[i] = nameKey(names[i])
+		used[keys[i]]++
 	}
 	// raise adds the next suffix to the colliding libraries that qualify.
+	// All names in a pass see the same collisions. Only rename those
+	// affected, then count again before deciding the next suffix.
 	raise := func(qualifies func(i int) bool) {
-		counts := current()
-		for i := range libraries {
-			if counts[nameKey(names[i])] > 1 && qualifies(i) {
+		if len(used) == len(names) {
+			return
+		}
+		changed := false
+		for i, key := range keys {
+			if used[key] > 1 && qualifies(i) {
 				level[i]++
+				names[i] = name(i)
+				keys[i] = nameKey(names[i])
+				changed = true
+			}
+		}
+		if changed {
+			clear(used)
+			for _, key := range keys {
+				used[key]++
 			}
 		}
 	}
@@ -208,18 +221,26 @@ func LibraryNames(libraries []addons.Library, language string) []string {
 	raise(func(i int) bool { return level[i] == 0 })
 	raise(func(i int) bool { return level[i] == 1 })
 
-	used := current()
-	taken := map[string]bool{}
+	if len(used) == len(names) {
+		return names
+	}
+	// Resume numbering each base where its last duplicate left off.
+	next := map[string]int{}
 	for i, base := range names {
-		if key := nameKey(base); !taken[key] {
-			taken[key] = true
+		key := keys[i]
+		if used[key] == 1 {
 			continue
 		}
-		for n := 2; ; n++ {
+		if next[key] == 0 {
+			next[key] = 2
+			continue
+		}
+		for n := next[key]; ; n++ {
 			candidate := base + " (" + strconv.Itoa(n) + ")"
-			if key := nameKey(candidate); used[key] == 0 && !taken[key] {
+			if candidateKey := nameKey(candidate); used[candidateKey] == 0 {
 				names[i] = candidate
-				taken[key] = true
+				used[candidateKey] = 1
+				next[key] = n + 1
 				break
 			}
 		}

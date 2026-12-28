@@ -124,6 +124,173 @@ func TestWatchedStoreAnswersFromMemory(t *testing.T) {
 	}
 }
 
+func TestBrowseKeepsOneScopeAndSnapshot(t *testing.T) {
+	t.Parallel()
+	store, counter, other := countedStore(t)
+	ctx := t.Context()
+	addon := newFakeAddon(t, catalogs("movie", 2))
+	first, err := store.Install(ctx, Shared(), addon.url("a"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.Install(ctx, Shared(), addon.url("b"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without Watch, both lists together should cost one read.
+	counter.queries.Store(0)
+	if _, err := store.Addons(ctx, Shared()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Libraries(ctx, Shared()); err != nil {
+		t.Fatal(err)
+	}
+	separate := counter.queries.Swap(0)
+	view, err := store.Browse(ctx, Shared())
+	if err != nil {
+		t.Fatal(err)
+	}
+	together := counter.queries.Load()
+	t.Logf("without Watch: %d statements separately, %d together", separate, together)
+	if together == 0 || separate != 2*together {
+		t.Error("browsing both lists should read one snapshot")
+	}
+	if _, err := other.Exec(ctx, "UPDATE addons SET enabled = false"); err != nil {
+		t.Fatal(err)
+	}
+	// Each loop can stop early, and yields copies of the entries.
+	for a := range view.Addons {
+		a.Enabled = false
+		break
+	}
+	for l := range view.Libraries {
+		l.AddonActive = false
+		break
+	}
+	list := slices.Collect(view.Addons)
+	libraries := slices.Collect(view.Libraries)
+	if len(list) != 2 || !list[0].Enabled || list[0].ID != first.ID || list[1].ID != second.ID ||
+		len(libraries) != 4 || !libraries[0].AddonActive || libraries[0].AddonID != first.ID || libraries[2].AddonID != second.ID {
+		t.Fatal("the view lost the original entries or their order")
+	}
+	next, err := store.Browse(ctx, Shared())
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, libraries = slices.Collect(next.Addons), slices.Collect(next.Libraries)
+	if len(list) != 2 || list[0].Enabled || len(libraries) != 4 || libraries[0].AddonActive {
+		t.Fatal("new view missed a change")
+	}
+	mine, err := store.Browse(ctx, Personal(accounts.ID{1}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, empty := range []View{{}, mine} {
+		if len(slices.Collect(empty.Addons)) != 0 || len(slices.Collect(empty.Libraries)) != 0 {
+			t.Error("an empty view listed the server's addons or libraries")
+		}
+	}
+}
+
+// A caller that no longer needs the lists can leave while the caller
+// reading them is still waiting for the database.
+func TestSnapshotWaiterCanCancel(t *testing.T) {
+	t.Parallel()
+	store, counter, other := countedStore(t)
+	store.watching.Store(true)
+	ctx := t.Context()
+	tx, err := other.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "LOCK TABLE addons IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	reading := make(chan error, 1)
+	go func() {
+		_, err := store.current(ctx)
+		reading <- err
+	}()
+	eventually(t, "the first read waits on the table after BEGIN", func() bool { return counter.queries.Load() >= 2 })
+	wait, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	waiting := make(chan error, 1)
+	go func() {
+		_, err := store.current(wait)
+		waiting <- err
+	}()
+	select {
+	case err := <-waiting:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("waiting for the snapshot: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Error("waiter did not return before the first read finished")
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reading; err != nil {
+		t.Fatal(err)
+	}
+	counter.queries.Store(0)
+	if _, err := store.current(ctx); err != nil || counter.queries.Load() != 0 {
+		t.Errorf("snapshot not kept after the other request ended: %v", err)
+	}
+}
+
+// A request building the user's view reads both lists, including the
+// catalogs it then skips because they are off.
+func BenchmarkBrowseWatched(b *testing.B) {
+	store := New(nil, nil)
+	store.watching.Store(true)
+	for _, bench := range []struct {
+		name             string
+		addons, catalogs int
+	}{
+		{"4-catalogs", 1, 4},
+		{"96-catalogs", 8, 12},
+	} {
+		b.Run(bench.name, func(b *testing.B) {
+			installed := make([]Addon, bench.addons)
+			for i := range installed {
+				installed[i] = Addon{ID: accounts.ID{byte(i + 1)}, Enabled: true,
+					Manifest: stremio.Manifest{Catalogs: catalogs("movie", bench.catalogs)}}
+			}
+			libraries := listLibraries(installed, nil, nil)
+			for i := range min(DefaultLibraries, len(libraries)) {
+				libraries[i].Enabled = true
+			}
+			store.snapshot.Store(&snapshot{scopes: map[accounts.ID]View{
+				{}: {addons: installed, libraries: libraries},
+			}})
+			ctx := b.Context()
+			b.ReportAllocs()
+			for b.Loop() {
+				view, err := store.Browse(ctx, Shared())
+				if err != nil {
+					b.Fatal(err)
+				}
+				active, enabled := 0, 0
+				for addon := range view.Addons {
+					if addon.Enabled {
+						active++
+					}
+				}
+				for library := range view.Libraries {
+					if library.Enabled {
+						enabled++
+					}
+				}
+				if active != len(installed) || enabled != min(DefaultLibraries, len(libraries)) {
+					b.Fatalf("read %d active addons, %d enabled catalogs", active, enabled)
+				}
+			}
+		})
+	}
+}
+
 // Servers, or tests, sharing a database keep their tables in schemas of
 // their own, and the database notifies every change on one channel: a
 // change in another schema never has the store read its own again.

@@ -551,20 +551,22 @@ func (h *Handler) readyPick(ctx context.Context, user accounts.User, item, pick 
 	}
 	versions := h.Library.FreshVersions(ctx, user, item)
 	for _, v := range versions {
-		if v.ID != pick {
-			continue
-		}
-		rules := h.userRules(user)
-		if !elsewhere(v) && !rules.hides() && !rules.filters.hides() && user.QualityGroup == 0 {
+		if v.ID == pick && h.pickEligible(ctx, user, v) {
 			return versions
 		}
-		facts := h.versionFacts(ctx, v)
-		if rules.hidden(v, facts) || rules.filters.hidden(v, facts) || !user.FitsGroup(facts.height) {
-			return nil
-		}
-		return versions
 	}
 	return nil
+}
+
+// Apply the same restrictions whether the file was already listed at
+// the start of PlaybackInfo or arrived while the player was waiting.
+func (h *Handler) pickEligible(ctx context.Context, user accounts.User, v library.Version) bool {
+	rules := h.userRules(user)
+	if !elsewhere(v) && !rules.hides() && !rules.filters.hides() && user.QualityGroup == 0 {
+		return true
+	}
+	facts := h.versionFacts(ctx, v)
+	return !rules.hidden(v, facts) && !rules.filters.hidden(v, facts) && user.FitsGroup(facts.height)
 }
 
 // playableToPlay gathers a title's versions and subtitles for a play. It
@@ -597,7 +599,9 @@ func (h *Handler) playableToPlay(ctx context.Context, user accounts.User, item l
 	versions := h.readyPick(ctx, user, item.ID, pick)
 	complete := false
 	if versions == nil {
-		versions, complete, err = lists.Versions()
+		versions, complete, err = lists.Versions(pick, func(v library.Version) bool {
+			return h.pickEligible(ctx, user, v)
+		})
 	}
 	if ctx.Err() != nil {
 		return p, false, ctx.Err()

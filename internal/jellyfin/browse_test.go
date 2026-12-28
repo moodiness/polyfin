@@ -17,6 +17,7 @@ import (
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/stremio"
+	"github.com/moodiness/polyfin/internal/testdb/migrated"
 )
 
 // catalogAddon serves a manifest, a searchable movie catalog with genres, a
@@ -363,6 +364,62 @@ func TestEpisodeListsStartAtTheItemAsked(t *testing.T) {
 	}
 	if page := list(strings.Repeat("ab", 16)); len(page.Items) != 0 {
 		t.Errorf("from an item the list does not have: %v", ids(page))
+	}
+}
+
+// Only the second episode has versions. A page that leaves it out
+// should never look for their analyses, even when it asks for streams.
+func TestEpisodePagesDescribeOnlyTheEpisodesShown(t *testing.T) {
+	t.Parallel()
+	db, counter := countedPool(t, migrated.New(t))
+	tr := trackingOn(t, newServerFromPool(t, db, 10, "ffprobe-not-installed", "ffmpeg-not-installed", nil, nil))
+	if _, err := tr.addons.Install(t.Context(), addons.Shared(), episodeStreams(t), false); err != nil {
+		t.Fatal(err)
+	}
+	member, err := tr.store.Authenticate(t.Context(), "member", "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions, err := tr.library.Versions(t.Context(), member, mustID(t, tr.episodes[1]))
+	if err != nil || len(versions) != 2 {
+		t.Fatalf("second episode: %d versions, %v", len(versions), err)
+	}
+	page := func(query string, start, total int) []json.RawMessage {
+		t.Helper()
+		var reply struct {
+			Items                        []json.RawMessage
+			StartIndex, TotalRecordCount int
+		}
+		counter.reset()
+		path := "/Shows/" + tr.series + "/Episodes?" + versionedFields + query
+		if status := tr.get(t, path, tr.token, &reply); status != http.StatusOK || reply.StartIndex != start || reply.TotalRecordCount != total || reply.Items == nil {
+			t.Fatalf("%q: %d, start %d, total %d, items %d", query, status, reply.StartIndex, reply.TotalRecordCount, len(reply.Items))
+		}
+		return reply.Items
+	}
+	all := page("", 0, 3)
+	if len(all) != 3 || counter.matching("FROM media_analyses WHERE") == 0 {
+		t.Fatal("expected all three episodes and a lookup of the second episode's analyses")
+	}
+	for _, tc := range []struct {
+		query                  string
+		start, total, from, to int
+	}{
+		{"&Season=1&StartIndex=-1&Limit=1", -1, 2, 0, 1},
+		{"&SeasonId=" + tr.seasons[0] + "&StartIndex=1", 1, 2, 1, 2},
+		{"&StartItemId=" + versions[1].ID.String() + "&StartIndex=1&Limit=2", 1, 2, 2, 3},
+		{"&StartItemId=" + tr.episodes[1] + "&Limit=-1", 0, 2, 1, 3},
+		{"&Limit=0", 0, 3, 0, 0},
+		{"&StartIndex=4", 4, 3, 3, 3},
+	} {
+		got := page(tc.query, tc.start, tc.total)
+		same := func(a, b json.RawMessage) bool { return withoutGrants(string(a)) == withoutGrants(string(b)) }
+		if !slices.EqualFunc(got, all[tc.from:tc.to], same) {
+			t.Errorf("%s: expected episodes [%d:%d] of the full response", tc.query, tc.from, tc.to)
+		}
+		if (tc.from > 1 || tc.to <= 1) && counter.matching("FROM media_analyses WHERE") != 0 {
+			t.Errorf("%s: read analyses of an episode outside the page", tc.query)
+		}
 	}
 }
 

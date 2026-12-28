@@ -418,6 +418,87 @@ func TestAPickedVersionStartsWhileAnotherAddonIsPending(t *testing.T) {
 	}
 }
 
+// A player can name a file from its last menu while the server is
+// fetching the lists again. The file may arrive after PlaybackInfo
+// started. Another addon still answering must not delay that pick.
+func TestAPickedVersionStartsAsItsAddonAnswers(t *testing.T) {
+	t.Parallel()
+	first, slow := newScriptedAddon(t, "First"), newScriptedAddon(t, "Slow")
+	h := heldOn(t, newProbingServer(t, 10, newFakeProbe(t, true).path), first.url, slow.url)
+	h.library.SetPlayGrace(time.Minute)
+	first.replies <- 4
+	slow.replies <- 8
+	eventually(t, "the initial menu", func() bool {
+		return h.progress(t) == (VersionProgress{Known: 12, Count: 12})
+	})
+	menu := h.sources(t)
+	picked := menu[2].ETag
+	broken := newHeldAddon(t, "Broken", true)
+	if _, err := h.addons.Install(t.Context(), addons.Shared(), broken.url, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.library.ForgetVersionLists(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	answered := h.askPlaybackInfo(t, picked)
+	eventually(t, "the play to ask all three addons", func() bool {
+		return first.asked.Load() == 2 && slow.asked.Load() == 2 && broken.asked.Load() == 1
+	})
+	first.replies <- 4
+	broken.answer()
+	select {
+	case a := <-answered:
+		if a.err != nil || a.status != http.StatusOK || len(a.info.MediaSources) != 1 || a.info.MediaSources[0].ETag != picked {
+			t.Fatalf("PlaybackInfo: %d %v %q, got %d versions", a.status, a.err, a.code, len(a.info.MediaSources))
+		}
+	case <-time.After(5 * time.Second):
+		slow.replies <- 8
+		t.Fatal("the selected file waited for another addon after its own answered")
+	}
+	eventually(t, "only the slow addon to remain", func() bool {
+		return h.progress(t) == (VersionProgress{Pending: 1, Known: 4, Count: 4})
+	})
+	slow.replies <- 8
+	eventually(t, "the complete menu", func() bool {
+		return h.progress(t) == (VersionProgress{Known: 12, Count: 12})
+	})
+	if !slices.EqualFunc(menu, h.sources(t), func(a, b MediaSourceInfo) bool { return a.ETag == b.ETag }) {
+		t.Error("the reopened title lost or reordered a version")
+	}
+	if first.asked.Load() != 2 || slow.asked.Load() != 2 || broken.asked.Load() != 1 {
+		t.Errorf("the addons were asked %d, %d and %d times", first.asked.Load(), slow.asked.Load(), broken.asked.Load())
+	}
+}
+
+// A hidden file would pass the filter on its own. Another reply can
+// supply an alternative and make the filter take effect.
+func TestAFilteredPickWaitsForOtherVersions(t *testing.T) {
+	t.Parallel()
+	first, slow := newScriptedAddon(t, "First"), newScriptedAddon(t, "Slow")
+	probe := newFakeProbe(t, true)
+	h := heldOn(t, newProbingServer(t, 10, probe.path), first.url, slow.url)
+	first.replies <- 2
+	slow.replies <- 1
+	h.reaches(t, VersionProgress{Known: 3, Count: 3}, "First", "First", "Slow")
+	picked := h.sources(t)[1].ETag
+	if _, err := h.library.ForgetVersionLists(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.setting(t, func(s *accounts.Settings) { s.HiddenVersionWords = []string{"First"} })
+	answered := h.askPlaybackInfo(t, picked)
+	eventually(t, "both lookups", func() bool { return first.asked.Load() == 2 && slow.asked.Load() == 2 })
+	first.replies <- 2
+	select {
+	case a := <-answered:
+		t.Fatalf("a filtered pick started early: %d %v %q", a.status, a.err, a.code)
+	case <-time.After(250 * time.Millisecond):
+	}
+	slow.replies <- 1
+	if a := <-answered; a.err != nil || a.status != http.StatusOK || a.code != "NoCompatibleStream" || probe.runs() != 0 {
+		t.Fatalf("filtered pick: %d %v %q, %d analyses", a.status, a.err, a.code, probe.runs())
+	}
+}
+
 // A pending request is not permission to serve anything the device
 // remembers. The file still has to be available to this viewer now.
 func TestAPendingAddonDoesNotBypassVersionRestrictions(t *testing.T) {

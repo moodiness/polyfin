@@ -32,17 +32,47 @@ type snapshot struct {
 	changes uint64
 	// scopes are the addons and libraries of each scope, by owner, the
 	// zero ID for the server's.
-	scopes map[accounts.ID]scoped
+	scopes map[accounts.ID]View
 	// addons are the addons of every scope, by identifier, and owners the
 	// key of the scope of each (see ownerOf).
 	addons map[accounts.ID]Addon
 	owners map[accounts.ID]accounts.ID
 }
 
-// scoped is what Addons and Libraries list for a scope.
-type scoped struct {
+// View lists a scope's addons and libraries from the same snapshot. Its
+// zero value lists neither. As with Store.Addons and Store.Libraries,
+// the data the values refer to is shared and must not be changed.
+type View struct {
 	addons    []Addon
 	libraries []Library
+}
+
+// Browse reads both lists together for callers that only traverse them,
+// without having to copy either list on each request.
+func (s *Store) Browse(ctx context.Context, scope Scope) (View, error) {
+	snap, err := s.current(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	return snap.scopes[ownerOf(scope)], nil
+}
+
+// Addons yields the scope's addons in Store.Addons order.
+func (v View) Addons(yield func(Addon) bool) {
+	for _, addon := range v.addons {
+		if !yield(addon) {
+			return
+		}
+	}
+}
+
+// Libraries yields the scope's libraries in Store.Libraries order.
+func (v View) Libraries(yield func(Library) bool) {
+	for _, library := range v.libraries {
+		if !yield(library) {
+			return
+		}
+	}
 }
 
 // ownerOf is the key of scope in snapshot.scopes.
@@ -96,11 +126,21 @@ func (s *Store) current(ctx context.Context) (*snapshot, error) {
 	if snap := s.snapshot.Load(); snap != nil && snap.changes == changes {
 		return snap, nil
 	}
-	s.loading.Lock()
-	defer s.loading.Unlock()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case s.loading <- struct{}{}:
+	}
+	defer func() { <-s.loading }()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// The count is read before the database: a change stored meanwhile
 	// counts after it, so the snapshot read now is not served for it.
 	changes = s.changes.Load()
+	if !s.watching.Load() { // Watch lost its connection while we waited.
+		return s.load(ctx)
+	}
 	if snap := s.snapshot.Load(); snap != nil && snap.changes == changes {
 		return snap, nil
 	}
@@ -156,7 +196,7 @@ func (s *Store) load(ctx context.Context) (*snapshot, error) {
 		}
 	}
 	byScope := map[accounts.ID][]Addon{}
-	snap := &snapshot{scopes: map[accounts.ID]scoped{}, addons: make(map[accounts.ID]Addon, len(installed)),
+	snap := &snapshot{scopes: map[accounts.ID]View{}, addons: make(map[accounts.ID]Addon, len(installed)),
 		owners: make(map[accounts.ID]accounts.ID, len(installed))}
 	for _, owned := range installed {
 		owned.addon.titleCatalogs = slices.DeleteFunc(titled[owned.addon.ID], func(ref catalogRef) bool {
@@ -177,7 +217,7 @@ func (s *Store) load(ctx context.Context) (*snapshot, error) {
 		guidesOf[owner(guide.owner)] = append(guidesOf[owner(guide.owner)], guide)
 	}
 	for key, list := range byScope {
-		snap.scopes[key] = scoped{addons: list, libraries: listLibraries(list, rowsOf[key], guidesOf[key])}
+		snap.scopes[key] = View{addons: list, libraries: listLibraries(list, rowsOf[key], guidesOf[key])}
 	}
 	return snap, nil
 }

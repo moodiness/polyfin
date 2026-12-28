@@ -270,6 +270,8 @@ type target struct {
 	// linked are, for a channel leading a link, the identifiers of the
 	// channels of other sources that play it too (see linkedServing).
 	linked []string
+	// pick belongs to the stream lookup of a single play (see ListsToPlay).
+	pick *playPick
 }
 
 type streamKey struct {
@@ -523,6 +525,7 @@ func (s *Service) resolvedVersions(ctx context.Context, user accounts.User, t ta
 	}
 	versions, unknown := s.listVersions(ctx, t, serving, mode, s.settings().TorrentsAllowed(user))
 	if mode == askLater || mode == staleNow {
+		t.pick = nil
 		s.askStreams(ctx, user, t, unknown)
 	}
 	return versions, len(unknown) == 0, nil
@@ -552,6 +555,7 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 	type answer struct {
 		source  int
 		streams []stremio.Stream
+		fresh   bool
 	}
 	answers := make(chan answer, len(serving))
 	asked := map[int]bool{}
@@ -607,8 +611,8 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 				if own(entry.addon) {
 					asking = ownCtx
 				}
-				streams, _ := s.streams(asking, entry.installed, entry.contentType, entry.id)
-				answers <- answer{i, streams}
+				streams, err := s.streams(asking, entry.installed, entry.contentType, entry.id)
+				answers <- answer{i, streams, err == nil}
 			}()
 		default:
 			unknown = append(unknown, entry)
@@ -621,14 +625,44 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 			return stream.Playable() || torrents && stream.Torrent()
 		})
 	}
+	// A picked file can already be in the lists above, or arrive while
+	// the play waits. A stale list or an error cannot confirm a pick.
+	checkPick := t.pick != nil && len(asked) > 0 && len(unknown) == 0
+	ready := func(i int) bool {
+		if !s.pickReady(ctx, t, serving, lists, torrents, i) {
+			return false
+		}
+		// Other answers can arrive while we check the file. Count
+		// failures so they are not retried. A mirror or a personal
+		// source can change which file the identifier names.
+		if len(answers) == 0 {
+			return true
+		}
+		for len(answers) > 0 {
+			a := <-answers
+			delete(asked, a.source)
+			lists[a.source] = a.streams
+		}
+		return len(asked) == 0 || s.pickReady(ctx, t, serving, lists, torrents, i)
+	}
+	picked := false
+	if checkPick {
+		for i := range lists {
+			if ready(i) {
+				picked = true
+				break
+			}
+		}
+	}
 	// A series or folder can supply the video's first version in its
 	// description, without a separate stream answer (see embed).
 	var grace *time.Timer
-	if len(asked) > 0 && (playable(t.embedded) || slices.ContainsFunc(lists, playable)) {
+	if !picked && len(asked) > 0 && (playable(t.embedded) || slices.ContainsFunc(lists, playable)) {
 		grace = time.NewTimer(s.playGrace)
 	}
 	var late <-chan time.Time
-	for len(asked) > 0 {
+waiting:
+	for len(asked) > 0 && !picked {
 		if grace != nil {
 			late = grace.C
 		}
@@ -636,6 +670,9 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 		case a := <-answers:
 			delete(asked, a.source)
 			lists[a.source] = a.streams
+			if checkPick && a.fresh && len(asked) > 0 && ready(a.source) {
+				break waiting
+			}
 			switch {
 			case grace != nil:
 				grace.Reset(s.playGrace)
@@ -643,18 +680,17 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 				grace = time.NewTimer(s.playGrace)
 			}
 		case <-late:
-			// The addons still asked are left out of this play: their
-			// answers are kept for the next ones, and told to the title's
-			// page (see askStreams).
-			for i := range asked {
-				unknown = append(unknown, serving[i])
-			}
 			s.logger.Debug("A play goes on without the addons that did not answer yet", "addons", len(asked), "grace", s.playGrace)
-			clear(asked)
+			break waiting
 		}
 	}
 	if grace != nil {
 		grace.Stop()
+	}
+	// Keep the other answers for the next play and tell the title's
+	// page as they arrive (see askStreams).
+	for i := range asked {
+		unknown = append(unknown, serving[i])
 	}
 	return lists, unknown
 }
