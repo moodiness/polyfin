@@ -1348,15 +1348,15 @@ func (h *Handler) episodes(w http.ResponseWriter, r *http.Request) {
 		}
 		episodes = episodes[at:]
 	}
-	items, err := h.dtos(r, user, episodes, requestedFields(r), nil)
+	// Count after the season and start item filters, but read the
+	// viewer's progress and known versions only for the page returned.
+	page := pageOfItems(episodes, start, limit)
+	items, err := h.dtos(r, user, page.Items, requestedFields(r), nil)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
 	}
-	if limit < 0 {
-		limit = len(items)
-	}
-	writeJSON(w, http.StatusOK, pageOf(items, start, limit, len(items)))
+	writeJSON(w, http.StatusOK, QueryResult{Items: items, TotalRecordCount: page.Total, StartIndex: start})
 }
 
 // CatalogGenres returns the genres a library's catalog offers, as

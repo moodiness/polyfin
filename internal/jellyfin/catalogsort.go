@@ -61,7 +61,7 @@ func (h *Handler) catalogListing(w http.ResponseWriter, r *http.Request, user ac
 		return true
 	}
 	found, total := order.page(keep, start, limit, sort.descending)
-	items, err := h.dtos(r, user, found, fields, keep)
+	items, err := h.dtos(r, user, found, fields, nil)
 	if err != nil {
 		h.internalError(w, r, err)
 		return true
@@ -113,8 +113,10 @@ func (h *Handler) sortCatalog(version string, need int) orderBuild {
 // order, whole when they are the whole library.
 func sortedByName(pool []library.Item, whole bool) nameOrder {
 	keys := make([]string, len(pool))
+	counts := make(map[library.Kind]int)
 	for i := range pool {
 		keys[i] = library.NameKey(pool[i])
+		counts[pool[i].Kind]++
 	}
 	// The places of the titles in the catalog, in their order by name.
 	ranks := make([]int32, len(pool))
@@ -122,7 +124,7 @@ func sortedByName(pool []library.Item, whole bool) nameOrder {
 		ranks[i] = int32(i)
 	}
 	slices.SortFunc(ranks, func(a, b int32) int { return library.CompareNames(&pool[a], &pool[b], keys[a], keys[b]) })
-	order := nameOrder{items: make([]library.Item, len(pool)), keys: make([]string, len(pool)), ranks: ranks, whole: whole}
+	order := nameOrder{items: make([]library.Item, len(pool)), keys: make([]string, len(pool)), ranks: ranks, counts: counts, whole: whole}
 	for i, rank := range ranks {
 		order.items[i], order.keys[i] = pool[rank], keys[rank]
 	}

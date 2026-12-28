@@ -86,16 +86,37 @@ type nameOrder struct {
 	keys   []string
 	ranks  []int32
 	places []int32
+	// All sorts of the same visible titles share these totals. A listing
+	// applies its own kind filter each time it reads a page.
+	counts map[library.Kind]int
 	whole  bool
 	added  bool
 	sorted time.Time
+}
+
+func (o nameOrder) total(keeps func(library.Kind) bool) int {
+	total := 0
+	for kind, count := range o.counts {
+		if keeps(kind) {
+			total += count
+		}
+	}
+	return total
 }
 
 // keptKeys are the keys of the titles of the order by name that keep
 // keeps, in ascending order.
 func (o nameOrder) keptKeys(keep func(library.Item) bool) []string {
 	keeps := byKind(keep)
-	keys := make([]string, 0, len(o.keys))
+	total := o.total(keeps)
+	if total == len(o.keys) {
+		// The caller may reverse them.
+		return slices.Clone(o.keys)
+	}
+	keys := make([]string, 0, total)
+	if total == 0 {
+		return keys
+	}
 	for i := range o.items {
 		if keeps(o.items[i].Kind) {
 			keys = append(keys, o.keys[i])
@@ -108,17 +129,45 @@ func (o nameOrder) keptKeys(keep func(library.Item) bool) []string {
 // asked, from start, up to limit of them, and how many it keeps in all.
 func (o nameOrder) page(keep func(library.Item) bool, start, limit int, descending bool) ([]library.Item, int) {
 	keeps := byKind(keep)
-	found := make([]library.Item, 0, max(0, min(limit, len(o.items)-start)))
-	total := 0
+	total := o.total(keeps)
+	start = max(start, 0)
+	size := max(0, min(limit, total-start))
+	if size > 0 && total == len(o.items) && !descending && o.places == nil {
+		return slices.Clone(o.items[start : start+size]), total
+	}
+	found := make([]library.Item, 0, size)
+	if size == 0 {
+		return found, total
+	}
+	// When every kind is visible, jump directly to the page even when
+	// the sort uses a different order than the one the titles are in.
+	if total == len(o.items) {
+		for i := range size {
+			found = append(found, o.items[o.at(start+i, descending)])
+		}
+		return found, total
+	}
+	// For a filtered page, count from the closer end of the order.
+	backwards := total-start-size < start
+	if backwards {
+		start = total - start - size
+	}
 	for position := range o.items {
-		item := &o.items[o.at(position, descending)]
+		item := &o.items[o.at(position, descending != backwards)]
 		if !keeps(item.Kind) {
 			continue
 		}
-		if total >= start && len(found) < limit {
-			found = append(found, *item)
+		if start > 0 {
+			start--
+			continue
 		}
-		total++
+		found = append(found, *item)
+		if len(found) == size {
+			break
+		}
+	}
+	if backwards {
+		slices.Reverse(found)
 	}
 	return found, total
 }
@@ -425,7 +474,7 @@ func (h *Handler) storedListing(w http.ResponseWriter, r *http.Request, user acc
 	}
 	start = max(start, 0)
 	found, total := order.page(keep, start, limit, sort.descending)
-	items, err := h.dtos(r, user, found, fields, keep)
+	items, err := h.dtos(r, user, found, fields, nil)
 	if err != nil {
 		h.internalError(w, r, err)
 		return true
@@ -574,10 +623,12 @@ func (h *Handler) orderKeys(ctx context.Context, user accounts.User, parent acco
 	// One order holds every kind; hiding a title sorts again, so that
 	// positions follow at once. The ratings a listing narrows to are its
 	// own text, which the keys hold by its print (see drawPrint).
-	byName = drawKey{limits: alike, parent: parent, genre: genre,
-		order: drawPrint(version + "name|" + hiddenFingerprint(hidden) + "|" + string(narrowed))}
+	suffix := "|" + hiddenFingerprint(hidden) + "|" + string(narrowed)
+	byName = drawKey{limits: alike, parent: parent, genre: genre, order: drawPrint(version + "name" + suffix)}
 	key = byName
-	key.order = drawPrint(version + sort.name() + "|" + hiddenFingerprint(hidden) + "|" + string(narrowed))
+	if sort.key != "SortName" {
+		key.order = drawPrint(version + sort.name() + suffix)
+	}
 	return byName, key, hidden, nil
 }
 
@@ -809,7 +860,7 @@ func (h *Handler) nameOrderPage(w http.ResponseWriter, r *http.Request) {
 	}
 	keep := itemTypeFilter(r)
 	found, total := order.page(keep, start, limit, descendingOrder(r))
-	items, err := h.dtos(r, user, found, requestedFields(r), keep)
+	items, err := h.dtos(r, user, found, requestedFields(r), nil)
 	if err != nil {
 		h.internalError(w, r, err)
 		return

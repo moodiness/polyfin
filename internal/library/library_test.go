@@ -516,6 +516,44 @@ func TestSeriesSeasonsAndEpisodes(t *testing.T) {
 	}
 }
 
+// An episode opens from the series' current description. When the addon
+// repeats an identifier, the first match in aired order wins, including
+// the order of the addon's videos at the same place.
+func TestEpisodeDetailsFollowTheFirstAiredMatchAfterRefresh(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	e := newEnv(t)
+	addon := watchlistAddon()
+	e.install(addons.Shared(), addon)
+	e.children(e.member, "Shows", 0, 10)
+	series := seriesID("tt31")
+	if _, err := e.service.Episodes(ctx, e.member, series, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	addon.mu.Lock()
+	show := addon.metas["series/tt31"]
+	show.Videos = []stremio.Video{{ID: "tt31:1:1", Title: "Later", Season: 12, Episode: 1}}
+	for i := range 300 {
+		show.Videos = append(show.Videos, episode("tt31", 1+i/30, 3+i%30, "2024-02-01"))
+	}
+	show.Videos = append(show.Videos,
+		stremio.Video{ID: "tt31:1:1", Title: "First", Season: 11, Episode: 7, Runtime: "42min"},
+		stremio.Video{ID: "tt31:1:1", Title: "Repeated", Season: 11, Episode: 7})
+	addon.metas["series/tt31"] = show
+	addon.mu.Unlock()
+	if err := e.service.Refresh(ctx, e.admin, series); err != nil {
+		t.Fatal(err)
+	}
+	item, err := e.service.Item(ctx, e.member, showEpisode(1, 1))
+	if err != nil || item.Name != "First" || item.ParentIndexNumber != 11 || item.IndexNumber != 7 || item.Runtime != 42*time.Minute {
+		t.Errorf("reopened %q S%dE%d (%v): %v", item.Name, item.ParentIndexNumber, item.IndexNumber, item.Runtime, err)
+	}
+	if _, err := e.service.Item(ctx, e.member, showEpisode(1, 2)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("episode no longer listed: %v", err)
+	}
+}
+
 func TestSearchQueriesOnlySearchCatalogs(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -714,6 +752,10 @@ func TestLibraryNamesTellCollisionsApart(t *testing.T) {
 		{"counters skip names in use", "en",
 			[]addons.Library{catalog("A", "movie", "Top"), catalog("A", "movie", "Top"), custom("B", "series", "X", "Top (Movies, A) (2)")},
 			[]string{"Top (Movies, A)", "Top (Movies, A) (3)", "Top (Movies, A) (2)"}},
+		{"counters skip reserved numbers even after a change of case", "en",
+			[]addons.Library{catalog("A", "movie", "Top"), catalog("A", "movie", "top"), catalog("A", "movie", "TOP"),
+				custom("B", "series", "X", "TOP (Movies, A) (2)"), custom("B", "series", "Y", "Top (Movies, A) (4)")},
+			[]string{"Top (Movies, A)", "top (Movies, A) (3)", "TOP (Movies, A) (5)", "TOP (Movies, A) (2)", "Top (Movies, A) (4)"}},
 		{"a custom name is kept and the catalog names are suffixed", "en",
 			[]addons.Library{catalog("A", "movie", "Classics"), custom("A", "series", "Shows", "classics"), catalog("A", "series", "Classics")},
 			[]string{"Classics (Movies)", "classics", "Classics (Shows)"}},

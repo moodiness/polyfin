@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.171.0':
+          'Episode lists and sorted catalogs load faster. When you select a file, playback can start as soon as its source confirms it, even if other sources are still responding.',
         '0.170.0':
           'If GitHub cannot assign a Mac to build Polyfin Desktop, the build retries automatically. All installer checks still apply.',
         '0.169.0':

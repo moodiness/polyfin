@@ -895,33 +895,31 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 		v.hidden = hidden
 	}
 	var visible []addons.Library
-	var entries []installed
+	// Keep the index of the installed addon for each visible library.
+	// One addon can supply many catalogs.
+	var entries []int
 	for _, scope := range scopes {
 		// A member's own addons stay on public addresses, and so does any
 		// other that is not on a local network itself (see
 		// addons.Addon.Confined).
 		member := addons.Member(scope, user.IsAdministrator)
-		list, err := s.addons.Addons(ctx, scope)
+		sources, err := s.addons.Browse(ctx, scope)
 		if err != nil {
 			return view{}, err
 		}
-		byID := map[accounts.ID]installed{}
-		for _, addon := range list {
+		byID := map[accounts.ID]int{}
+		for addon := range sources.Addons {
 			switch {
 			case !addon.Enabled:
 			case scope.Owner == nil && !addon.UsedBy.Uses(user):
 				v.withheld = append(v.withheld, addon.ID)
 			default:
 				entry := installed{addon: addon, confined: addon.Confined(member), shared: scope.Owner == nil, owner: ownerOf(scope)}
+				byID[addon.ID] = len(v.addons)
 				v.addons = append(v.addons, entry)
-				byID[addon.ID] = entry
 			}
 		}
-		libraries, err := s.addons.Libraries(ctx, scope)
-		if err != nil {
-			return view{}, err
-		}
-		for _, l := range libraries {
+		for l := range sources.Libraries {
 			entry, active := byID[l.AddonID]
 			switch {
 			case !l.Enabled || !active:
@@ -929,7 +927,7 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 				// A user without Live TV has no channels, so none of them,
 				// nor their programmes, can be reached.
 				if user.LiveTv {
-					v.channels = append(v.channels, source{addon: entry, catalog: l.Catalog, guides: len(l.Guides)})
+					v.channels = append(v.channels, source{addon: v.addons[entry], catalog: l.Catalog, guides: len(l.Guides)})
 				}
 			// The server's libraries the user does not see; their titles stay
 			// reachable through the addon.
@@ -943,11 +941,11 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 	if !shared {
 		// The server's addons the user does not use withhold their titles
 		// as well when the user browses their own addons only.
-		list, err := s.addons.Addons(ctx, addons.Shared())
+		sources, err := s.addons.Browse(ctx, addons.Shared())
 		if err != nil {
 			return view{}, err
 		}
-		for _, addon := range list {
+		for addon := range sources.Addons {
 			if addon.Enabled && !addon.UsedBy.Uses(user) {
 				v.withheld = append(v.withheld, addon.ID)
 			}
@@ -956,23 +954,29 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 	v.useLanguage(user.MetadataLanguage, settings.Language)
 	v.peopleLanguage = peopleLanguage(user, settings)
 	serverNames := LibraryNames(visible, settings.Language)
-	for i, name := range LibraryNames(visible, v.words.language) {
+	names := serverNames
+	if v.words.language != settings.Language {
+		names = LibraryNames(visible, v.words.language)
+	}
+	v.libraries = make([]library, len(visible))
+	for i, name := range names {
 		l := visible[i]
+		entry := &v.addons[entries[i]]
 		collection := libraryCollectionType(l)
-		if music := entries[i].addon.Music; music != nil && music.ContentType == eclipse.ContentAudiobook {
+		if music := entry.addon.Music; music != nil && music.ContentType == eclipse.ContentAudiobook {
 			// Jellyfin keeps audiobooks in books libraries.
 			collection = "books"
 		}
-		v.libraries = append(v.libraries, library{
+		v.libraries[i] = library{
 			item: Item{
 				ID:             LibraryID(l),
 				Kind:           KindLibrary,
 				Name:           name,
 				CollectionType: collection,
-				LocalFolder:    entries[i].addon.Local(),
+				LocalFolder:    entry.addon.Local(),
 			},
 			serverName:  serverNames[i],
-			addon:       entries[i],
+			addon:       *entry,
 			catalog:     l.Catalog,
 			genre:       l.Genre,
 			maxItems:    l.MaxItems,
@@ -980,7 +984,7 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 			hideInMenus: l.HideInMenus,
 			skipLocal:   l.SkipLocal,
 			mixed:       l.ShowAs == addons.ShowAsMoviesAndShows,
-		})
+		}
 	}
 	v.listedFolders = listedFolders(v.libraries)
 	read := <-seen
@@ -996,18 +1000,18 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 }
 
 func (v view) addon(id accounts.ID) (installed, bool) {
-	for _, entry := range v.addons {
-		if entry.addon.ID == id {
-			return entry, true
+	for i := range v.addons {
+		if v.addons[i].addon.ID == id {
+			return v.addons[i], true
 		}
 	}
 	return installed{}, false
 }
 
 func (v view) library(id accounts.ID) (library, bool) {
-	for _, l := range v.libraries {
-		if l.item.ID == id {
-			return l, true
+	for i := range v.libraries {
+		if v.libraries[i].item.ID == id {
+			return v.libraries[i], true
 		}
 	}
 	return library{}, false
@@ -1122,21 +1126,13 @@ type ServerLibrary struct {
 // lists shown as libraries, which offer no genre. A user's apps show those
 // the user does not hide, when the user uses the server's addons.
 func ServerLibraries(ctx context.Context, store *addons.Store, lists *smartlists.Store, language string) ([]ServerLibrary, error) {
-	list, err := store.Addons(ctx, addons.Shared())
-	if err != nil {
-		return nil, err
-	}
-	enabled := map[accounts.ID]bool{}
-	for _, addon := range list {
-		enabled[addon.ID] = addon.Enabled
-	}
-	libraries, err := store.Libraries(ctx, addons.Shared())
+	sources, err := store.Browse(ctx, addons.Shared())
 	if err != nil {
 		return nil, err
 	}
 	var shown []addons.Library
-	for _, l := range libraries {
-		if l.Enabled && enabled[l.AddonID] && !LiveCatalog(l.Catalog.Type) {
+	for l := range sources.Libraries {
+		if l.Enabled && l.AddonActive && !LiveCatalog(l.Catalog.Type) {
 			shown = append(shown, l)
 		}
 	}
@@ -3315,16 +3311,19 @@ func (s *Service) described(ctx context.Context, v view, r record) (Item, error)
 				}
 			}
 		default:
-			for _, episode := range episodes(series, meta, seasonPosters(meta), nil, v.words, s.now()) {
-				if episode.ID == id {
-					found := []Item{episode}
-					s.episodeLengthsOf(ctx, meta.ID, found)
-					episode = found[0]
-					if layout := s.layoutOf(ctx, series.ID, full, v.words); layout != nil {
-						layout.place(&episode)
-					}
-					return episode, nil
+			// Describe only the requested episode. Keep the first match
+			// in aired order if the addon repeats a video identifier.
+			for _, i := range episodeOrder(meta, nil) {
+				video := meta.Videos[i]
+				if EpisodeItemID(video.ID) != id {
+					continue
 				}
+				found := []Item{episodeItem(series, meta, seasonPosters(meta), v.words, s.now(), video)}
+				s.episodeLengthsOf(ctx, meta.ID, found)
+				if layout := s.layoutOf(ctx, series.ID, full, v.words); layout != nil {
+					layout.place(&found[0])
+				}
+				return found[0], nil
 			}
 		}
 		return Item{}, ErrNotFound

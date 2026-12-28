@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -573,10 +572,10 @@ type Store struct {
 	// watching is set while Watch listens to the database's notifications;
 	// snapshots are only kept then, as no change would be missed.
 	watching atomic.Bool
-	// snapshot is the last snapshot read; loading serializes reads of the
-	// database, so that a burst of requests reads one snapshot.
+	// snapshot is the last snapshot read. The caller reading the next
+	// one holds the only slot in loading, so others can wait or leave.
 	snapshot atomic.Pointer[snapshot]
-	loading  sync.Mutex
+	loading  chan struct{}
 	// cleanup runs with each removal (see SetCleanup), carry with each
 	// manifest that renames catalogs (see SetCarry), reconfine when where
 	// a source is changes (see SetReconfine).
@@ -605,7 +604,7 @@ func Sealing(box *secrets.Box) Option {
 }
 
 func New(db *pgxpool.Pool, client *stremio.Client, options ...Option) *Store {
-	s := &Store{db: db, client: client}
+	s := &Store{db: db, client: client, loading: make(chan struct{}, 1)}
 	for _, option := range options {
 		option(s)
 	}
@@ -715,15 +714,14 @@ const addonColumns = `id, kind, manifest_url, manifest, settings, enabled, refre
 // Addons lists the scope's addons in order. The addons, their manifests
 // and settings are shared with other callers: they must not be changed.
 func (s *Store) Addons(ctx context.Context, scope Scope) ([]Addon, error) {
-	snap, err := s.current(ctx)
+	view, err := s.Browse(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
-	list := snap.scopes[ownerOf(scope)].addons
-	if list == nil {
+	if view.addons == nil {
 		return []Addon{}, nil
 	}
-	return slices.Clone(list), nil
+	return slices.Clone(view.addons), nil
 }
 
 func (s *Store) addons(ctx context.Context, db queryer, scope Scope) ([]Addon, error) {
@@ -1707,11 +1705,11 @@ func (s *Store) Reorder(ctx context.Context, scope Scope, ids []accounts.ID) err
 // Libraries lists every catalog of the scope's addons: enabled libraries
 // first in their order, then the other catalogs by addon and manifest order.
 func (s *Store) Libraries(ctx context.Context, scope Scope) ([]Library, error) {
-	snap, err := s.current(ctx)
+	view, err := s.Browse(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
-	return slices.Clone(snap.scopes[ownerOf(scope)].libraries), nil
+	return slices.Clone(view.libraries), nil
 }
 
 // libraries reads a scope's libraries, in db (see Libraries).

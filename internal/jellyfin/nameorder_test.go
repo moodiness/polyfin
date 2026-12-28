@@ -3,11 +3,93 @@ package jellyfin
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/moodiness/polyfin/internal/library"
 )
+
+func TestNameOrderPagesOfMixedLibraries(t *testing.T) {
+	t.Parallel()
+	order := sortedByName([]library.Item{
+		{Name: "Golf", Kind: library.KindMovie, ProductionYear: 2008},
+		{Name: "Bravo", Kind: library.KindSeries, ProductionYear: 2012},
+		{Name: "Charlie", Kind: library.KindMovie, ProductionYear: 2003},
+		{Name: "Delta", Kind: library.KindVideo, ProductionYear: 2004},
+		{Name: "Echo", Kind: library.KindMovie, ProductionYear: 1998},
+		{Name: "Foxtrot", Kind: library.KindSeries, ProductionYear: 2012},
+		{Name: "Alpha", Kind: library.KindMovie, ProductionYear: 2004},
+	}, true)
+	year := order.sortedBy(titleSort{key: "ProductionYear"})
+	for _, tc := range []struct {
+		order nameOrder
+		kind  library.Kind
+		want  string // First letters in ascending order.
+	}{
+		{order, "", "ABCDEFG"}, {order, library.KindMovie, "ACEG"},
+		{year, "", "ECADGBF"}, {year, library.KindMovie, "ECAG"},
+		{year, library.KindSeries, "BF"}, {year, library.KindFolder, ""},
+	} {
+		keep := func(item library.Item) bool { return tc.kind == "" || tc.kind == item.Kind }
+		want := []byte(tc.want)
+		for _, descending := range []bool{false, true} {
+			if descending {
+				slices.Reverse(want)
+			}
+			for start := -1; start <= len(want)+1; start++ {
+				for _, limit := range []int{0, 1, 2, 10} {
+					page, total := tc.order.page(keep, start, limit, descending)
+					var got []byte
+					for i := range page {
+						got = append(got, page[i].Name[0])
+						page[i].Name = "Changed" // Must not change a later page.
+					}
+					from, to := bounds(len(want), start, limit)
+					if total != len(want) || string(got) != string(want[from:to]) {
+						t.Fatalf("order %s at %d limit %d: got %s of %d, want %s of %d", want, start, limit, got, total, want[from:to], len(want))
+					}
+				}
+			}
+		}
+		keys := order.keptKeys(keep)
+		if len(keys) != len(want) {
+			t.Fatalf("%s: got %d keys, want %d", tc.kind, len(keys), len(want))
+		}
+		slices.Reverse(keys)
+		if !slices.IsSorted(order.keys) {
+			t.Fatal("reading letters in reverse changed the cached order")
+		}
+	}
+}
+
+func BenchmarkNameOrderPage(b *testing.B) {
+	pool := make([]library.Item, 50_000)
+	for i := range pool {
+		pool[i].Name = fmt.Sprintf("Title %05d", i)
+		pool[i].Kind = library.KindMovie
+		if i%4 == 0 {
+			pool[i].Kind = library.KindSeries
+		}
+	}
+	order := sortedByName(pool, true)
+	for _, tc := range []struct {
+		name         string
+		start, limit int
+		movies       bool
+	}{{"Count", 0, 0, true}, {"Page", 30_000, 40, false}, {"Filtered", 30_000, 40, true}} {
+		b.Run(tc.name, func(b *testing.B) {
+			keep := func(item library.Item) bool { return !tc.movies || item.Kind == library.KindMovie }
+			b.ReportAllocs()
+			for b.Loop() {
+				order.page(keep, tc.start, tc.limit, true)
+			}
+		})
+	}
+}
 
 // nameOrderShelf is a member's IPTV library of five movies, with the
 // path of its order by name.

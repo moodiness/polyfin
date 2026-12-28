@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.171.0':
+          'Gli elenchi degli episodi e i cataloghi ordinati si caricano più velocemente. Se scegli un file, la riproduzione può iniziare appena la fonte lo conferma, anche se altre fonti devono ancora rispondere.',
         '0.170.0':
           'Se GitHub non trova un Mac disponibile per compilare Polyfin Desktop, la compilazione riparte in automatico. Restano attivi tutti i controlli sui pacchetti di installazione.',
         '0.169.0':
