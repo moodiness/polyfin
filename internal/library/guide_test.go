@@ -943,7 +943,8 @@ func TestGuideCoverageFollowsTheClockWithoutRefreshing(t *testing.T) {
 	}
 	for _, step := range []struct{ current, gap, expired int }{{0, 1, 0}, {1, 0, 0}, {0, 0, 1}} {
 		c, err := e.service.GuideCoverage(ctx, scope, key, e.member)
-		if err != nil || c.Profile != nil || c.OnGuide != step.current || c.GapBeforeNext != step.gap || c.NoNext != step.expired ||
+		if err != nil || c.Profile == nil || *c.Profile != (GuideProfile{Channels: 1, Mapped: 1, OnNow: step.current}) ||
+			c.OnGuide != step.current || c.GapBeforeNext != step.gap || c.NoNext != step.expired ||
 			c.Mapped != 1 || c.OnOtherGuide != 0 || c.ManualGaps != 0 || c.ReplayGaps != 0 {
 			t.Fatalf("at %v: %+v, %v", at.Now(), c, err)
 		}

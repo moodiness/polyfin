@@ -89,12 +89,17 @@ function GuideCounts({ data }: { data: GuideCoverage }) {
   }
   return (
     <>
-      {profile && <h3 className="mb-2 text-control text-ink">{words.wholeSource}</h3>}
+      {(profile || data.channelListIncomplete) && (
+        <h3 className="mb-2 text-control text-ink">{words.wholeSource}</h3>
+      )}
       <dl className="mb-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
         {(['onGuide', 'onOtherGuide', 'gapBeforeNext', 'noNext'] as const).map((field) =>
           count(words[field], data[field]),
         )}
       </dl>
+      {data.channelListIncomplete && (
+        <p className="mb-4 max-w-measure text-control text-ink">{words.channelListIncomplete}</p>
+      )}
       {profile && (
         <>
           <h3 className="mb-2 text-control text-ink">{words.yourProfile}</h3>

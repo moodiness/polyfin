@@ -210,7 +210,7 @@ func (s *Service) sectionChannels(ctx context.Context, v view, src source, secti
 	answered := 0
 	for i, list := range lists {
 		if errs[i] != nil {
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !(src.snapshot && errors.Is(errs[i], errNotKept)) {
 				s.logger.Warn("A section of a live TV catalog could not be listed", "addon", src.addon.addon.LogName(),
 					"catalog", src.catalog.ID, "section", sections[i], "error", errs[i])
 			}

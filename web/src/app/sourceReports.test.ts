@@ -40,6 +40,11 @@ test('a current TV listing is distinct from a successful guide download', () => 
   }
   const report = read({ area: 'guide', data })
   assert.equal(Object.hasOwn(report, 'profile'), false)
+  assert.equal(Object.hasOwn(report, 'channelListIncomplete'), false)
+  const partial = read({ area: 'guide', data: { ...data, channelListIncomplete: true } })
+  assert.equal(partial.channelListIncomplete, true)
+  assert.equal(Object.hasOwn(partial, 'profile'), false)
+  assert.equal(partial.onGuide, 1)
   const profile = { channels: 3, mapped: 2, onNow: 0, name: privateText, id: privateText }
   const visible = read({ area: 'guide', data: { ...data, profile } })
   assert.deepEqual(visible.profile, { channels: 3, mapped: 2, onNow: 0 })

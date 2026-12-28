@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.169.0':
+          'Quando uma seção do complemento de TV volta a ficar disponível, o Polyfin confere os canais no guia salvo. O relatório mostra quantos canais seu perfil pode ver e quantos têm um programa no ar.',
         '0.168.0':
           'Abrir um título no Moonfin não reduz mais o tempo de espera ao atualizar a lista no Android TV. Em Versões, confira se a escolha salva foi enviada ao aplicativo de TV e em qual posição.',
         '0.167.0':

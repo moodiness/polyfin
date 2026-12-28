@@ -107,7 +107,7 @@ func (s *Service) checkGuideLineup(ctx context.Context, src source, metas []stre
 			// Its channel IDs may have changed even if the addon's did not.
 			mode = automapAutomatic
 		}
-		return s.mapChannels(ctx, c, mode, nil, current, true)
+		return s.mapChannels(ctx, c, mappingPlan{mode: mode}, current, true)
 	})
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errNotKept) {
 		s.logger.Warn("The guide could not follow a live TV catalog's channels", "catalog", src.catalog.ID, "error", err)
@@ -140,15 +140,17 @@ func scanGuideMaps(rows pgx.Rows, err error) (map[accounts.ID]guideMap, error) {
 	return maps, err
 }
 
+type guideUpdater interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
 // useAvailableGuide switches exhausted automatic mappings to the first
 // guide in the same catalog airing that exact XMLTV channel. A gap
 // before a future programme is not the end of a schedule. Check once
 // per guide channel, even if several streams share it. A later automap
 // restores the preferred guide when it has programmes again. Replacing
 // a guide used for Replay would also replace the viewer's archive.
-func useAvailableGuide(ctx context.Context, db interface {
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-}, c addons.LiveCatalog, now time.Time) (bool, error) {
+func useAvailableGuide(ctx context.Context, db guideUpdater, c addons.LiveCatalog, now time.Time) (bool, error) {
 	if len(c.Guides) < 2 {
 		return false, nil
 	}
@@ -174,9 +176,14 @@ func useAvailableGuide(ctx context.Context, db interface {
 	return tag.RowsAffected() > 0, err
 }
 
-// automap maps a catalog's channels to the channels of its guides (see
-// xmltv.Matcher), every channel or those of only, in mode.
-func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string, only map[accounts.ID]bool) (AutomapResult, error) {
+type mappingPlan struct {
+	mode       string
+	only       map[accounts.ID]bool // nil for the entire catalog
+	downloaded []accounts.ID        // check these schedules even if no mappings change
+}
+
+// automap maps a catalog's channels to the channels of its guides (see xmltv.Matcher).
+func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, plan mappingPlan) (AutomapResult, error) {
 	metas, complete, err := s.catalogChannels(ctx, c)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -189,19 +196,19 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 		s.logger.Warn("A live TV catalog could not be listed to map its guides", "catalog", c.Catalog.ID, "error", err)
 		return AutomapResult{}, errChannelsUnreachable
 	}
-	return s.mapChannels(ctx, c, mode, only, metas, complete)
+	return s.mapChannels(ctx, c, plan, metas, complete)
 }
 
-// A saved guide can have new XMLTV IDs before we can list its
-// channels. An automatic assignment to an ID it no longer has is
-// missing. Keep valid assignments and manual choices, even "no guide".
+// A section may have been absent when a guide changed its XMLTV IDs.
+// Check the saved generation, even if the latest download succeeded or
+// a later failure replaced the warning. Manual choices always stand.
 func (s *Service) missingGuideIDs(ctx context.Context, key addons.LibraryKey) (map[accounts.ID]bool, error) {
 	rows, err := s.db.Query(ctx, `SELECT m.channel_id FROM live_guide_maps m
 		JOIN live_guides g ON g.id = m.guide_id
-		WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND NOT m.manual AND g.error = $4
+		WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND NOT m.manual
 			AND NOT EXISTS (SELECT FROM live_guide_channels ch
 				WHERE ch.guide_id = g.id AND ch.generation = g.generation AND ch.xmltv_id = m.xmltv_id)`,
-		key.AddonID, key.CatalogType, key.CatalogID, GuideChannelsUnreachable)
+		key.AddonID, key.CatalogType, key.CatalogID)
 	if err != nil {
 		return nil, err
 	}
@@ -213,14 +220,14 @@ func (s *Service) missingGuideIDs(ctx context.Context, key addons.LibraryKey) (m
 	return missing, nil
 }
 
-func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, mode string, only map[accounts.ID]bool, metas []stremio.Meta, complete bool) (AutomapResult, error) {
+func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, plan mappingPlan, metas []stremio.Meta, complete bool) (AutomapResult, error) {
+	mode, only := plan.mode, plan.only
 	existing, err := s.catalogMaps(ctx, c.Key)
 	if err != nil {
 		return AutomapResult{}, err
 	}
-	// The button to fill missing mappings can be the first list after an outage.
 	var missing map[accounts.ID]bool
-	if mode == AutomapUnmapped && len(existing) > 0 && awaitingChannels(c.Guides) {
+	if mode == AutomapUnmapped && len(existing) > 0 {
 		missing, err = s.missingGuideIDs(ctx, c.Key)
 		if err != nil {
 			return AutomapResult{}, err
@@ -282,7 +289,8 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, mode st
 	var setChannels, setGuides []accounts.ID
 	var setIDs []string
 	var clear []accounts.ID
-	result := AutomapResult{Channels: len(metas)}
+	var result AutomapResult
+	schedules := plan.downloaded
 	for i, id := range targets {
 		current, mapped := existing[id]
 		if chosen[i] == nil {
@@ -293,8 +301,14 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, mode st
 			continue
 		}
 		guide, xmltvID := c.Guides[chosen[i].Guide].ID, chosen[i].ID
-		if !mapped || current.manual || current.guide == nil || *current.guide != guide || *current.xmltv != xmltvID {
-			result.Changed++
+		if mapped && !current.manual && current.guide != nil && *current.guide == guide && *current.xmltv == xmltvID {
+			continue
+		}
+		result.Changed++
+		// A returning channel can have a much shorter schedule than the
+		// rest of the same download. Check each affected guide only once.
+		if !slices.Contains(schedules, guide) {
+			schedules = append(schedules, guide)
 		}
 		setChannels, setGuides, setIDs = append(setChannels, id), append(setGuides, guide), append(setIDs, xmltvID)
 	}
@@ -347,14 +361,22 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, mode st
 				}
 			}
 		}
-		err := tx.QueryRow(ctx, `SELECT count(*) FROM live_guide_maps WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3
-			AND guide_id IS NOT NULL AND channel_id = ANY($4)`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, ids).Scan(&result.Mapped)
-		if err != nil {
+		if err := s.scheduleMappedGuides(ctx, tx, c.Key, schedules); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE libraries SET guide_channels = $4, guide_matched = $5 WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3`,
-			c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, result.Channels, result.Mapped)
-		return err
+		// Count the same listed assignments as the guide report, including
+		// those retained for missing sections. Only a full list can shrink
+		// the catalog. A manual "no guide" still counts as a channel.
+		return tx.QueryRow(ctx, `WITH counts AS (
+			SELECT count(*) AS known, count(guide_id) AS matched FROM live_guide_maps
+			WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3 AND listed
+		)
+		UPDATE libraries SET guide_channels = greatest($4::int, known, CASE WHEN $5 THEN 0 ELSE guide_channels END),
+			guide_matched = matched FROM counts
+		WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3
+		RETURNING guide_channels, guide_matched`,
+			c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, len(metas), complete && only == nil).
+			Scan(&result.Channels, &result.Mapped)
 	})
 	s.mappingsChanged()
 	if err == nil && only == nil && !c.Addon.IPTV() {
@@ -381,7 +403,7 @@ func (s *Service) LineupChanged(ctx context.Context, source accounts.ID) {
 	}
 	for _, c := range catalogs {
 		if c.Addon.ID == source {
-			if _, err := s.automap(ctx, c, automapAutomatic, nil); err != nil && ctx.Err() == nil && !errors.Is(err, errChannelsUnreachable) {
+			if _, err := s.automap(ctx, c, mappingPlan{mode: automapAutomatic}); err != nil && ctx.Err() == nil && !errors.Is(err, errChannelsUnreachable) {
 				s.logger.Warn("An IPTV source's channels could not be mapped to its guides", "error", err)
 			}
 		}
@@ -455,7 +477,7 @@ func (s *Service) Automap(ctx context.Context, scope addons.Scope, key addons.Li
 	if err != nil {
 		return AutomapResult{}, err
 	}
-	result, err := s.automap(ctx, c, mode, nil)
+	result, err := s.automap(ctx, c, mappingPlan{mode: mode})
 	if errors.Is(err, errChannelsUnreachable) {
 		err = stremio.ErrUnreachable
 	}
@@ -728,7 +750,8 @@ func (s *Service) ClearMapping(ctx context.Context, scope addons.Scope, key addo
 		return ChannelMapping{}, err
 	}
 	s.mappingsChanged()
-	if _, err := s.automap(ctx, c, automapAutomatic, map[accounts.ID]bool{channel: true}); err != nil && !errors.Is(err, errChannelsUnreachable) {
+	plan := mappingPlan{mode: automapAutomatic, only: map[accounts.ID]bool{channel: true}}
+	if _, err := s.automap(ctx, c, plan); err != nil && !errors.Is(err, errChannelsUnreachable) {
 		return ChannelMapping{}, err
 	}
 	return s.describedMapping(ctx, key, described)

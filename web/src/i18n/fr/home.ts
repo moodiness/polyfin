@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.169.0':
+          'Quand une rubrique de l’extension TV redevient disponible, Polyfin vérifie ses chaînes dans le guide enregistré. Le rapport indique combien de chaînes votre profil peut voir et combien ont un programme en cours.',
         '0.168.0':
           'Ouvrir un titre dans Moonfin ne raccourcit plus le délai de rafraîchissement sur Android TV. Dans Versions, vérifiez si le choix mémorisé a été envoyé à l’application TV et à quelle place.',
         '0.167.0':
