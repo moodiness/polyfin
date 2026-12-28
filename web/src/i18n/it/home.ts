@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.172.0':
+          'Lo stato di salute mostra quali richieste agli add-on sono fallite anche dopo un controllo della connessione riuscito. Se la pagina del catalogo è vuota, Polyfin rispetta l’attesa richiesta dalla fonte. Quando Silo salva i progressi sul dispositivo, il punto di ripresa nella libreria resta invariato.',
         '0.171.0':
           'Gli elenchi degli episodi e i cataloghi ordinati si caricano più velocemente. Se scegli un file, la riproduzione può iniziare appena la fonte lo conferma, anche se altre fonti devono ancora rispondere.',
         '0.170.0':

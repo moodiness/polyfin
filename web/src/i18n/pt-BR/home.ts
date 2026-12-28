@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.172.0':
+          'A seção Integridade mostra quais solicitações aos complementos falharam mesmo após um teste de conexão bem-sucedido. Se a página do catálogo estiver vazia, o Polyfin respeita a espera pedida pela fonte. Quando o Silo salva o progresso no dispositivo, o ponto de retomada na biblioteca é preservado.',
         '0.171.0':
           'As listas de episódios e os catálogos ordenados carregam mais rápido. Se você escolher um arquivo, a reprodução pode começar assim que a fonte confirmar a disponibilidade, mesmo que outras ainda não tenham respondido.',
         '0.170.0':

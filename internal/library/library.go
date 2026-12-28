@@ -1696,6 +1696,9 @@ type Page struct {
 	// SourcesIncomplete reports an interrupted listing or search. A page
 	// with no items in that case is not a confirmed empty result.
 	SourcesIncomplete bool
+	// RetryAfter is the remaining source wait for an empty, incomplete
+	// catalog check. A zero value leaves the app's normal delay in place.
+	RetryAfter time.Duration
 }
 
 // Children lists a folder's children: a library's titles or collections, a

@@ -252,6 +252,28 @@ func planID(t *testing.T, w *httptest.ResponseRecorder) string {
 	return d.Plan.PlanID
 }
 
+func TestPlaybackOriginAndPersistenceAreCheckedBeforePlanning(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, playable)
+	for _, tc := range []struct {
+		body  map[string]any
+		field string
+	}{
+		{map[string]any{"origin": "tv"}, "progress_persistence"},
+		{map[string]any{"origin": "tv", "progress_persistence": "server"}, "progress_persistence"},
+		{map[string]any{"origin": "unknown"}, "origin"},
+		{map[string]any{"progress_persistence": "unknown"}, "progress_persistence"},
+	} {
+		w := h.startAnswer(tc.body)
+		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "body."+tc.field) {
+			t.Errorf("start %v: %d %s", tc.body, w.Code, w.Body)
+		}
+	}
+	if n := len(h.jellyfin.called(http.MethodPost, "/Sessions/Playing")); n != 0 {
+		t.Errorf("invalid requests started %d playbacks", n)
+	}
+}
+
 // Replans name the session and its media: no cache keeps them, the replay
 // of a replan included.
 func TestReplansAreNotStored(t *testing.T) {

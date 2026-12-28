@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.172.0':
+          'Health shows which addon requests failed, even after a successful connection check. Empty catalog checks respect longer waits requested by a source. Silo sessions that save progress on the device leave your library progress intact.',
         '0.171.0':
           'Episode lists and sorted catalogs load faster. When you select a file, playback can start as soon as its source confirms it, even if other sources are still responding.',
         '0.170.0':

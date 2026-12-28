@@ -34,7 +34,7 @@ Outside their allowed hours, a user's apps are refused, except an administrator'
 A signed-in app is one of the user's devices. It is listed with the others, and signed out the same ways.
 
 - Its playbacks show in the web player's dashboard and in the statistics.
-- Its watch state is the user's, shared with Jellyfin apps: played titles and resume points alike.
+- Library playback shares played titles and resume points with Jellyfin apps by default. A player that keeps its own progress leaves those values alone.
 
 How Polyfin answers the apps' requests:
 
@@ -228,7 +228,7 @@ During and after a playback:
 - **Skip buttons:** for the intro, recap and credits, and in the Android apps for previews, those Jellyfin apps get (see [Skip markers](#skip-markers)).
 - **Seek-bar previews:** the scrubbing thumbnails Jellyfin apps get (see [Seek-bar previews](#seek-bar-previews)).
 - **Remembered audio and subtitles:** the track choices Polyfin remembers on a series or a movie, which the apps read and keep (see [Remembered audio and subtitles](#remembered-audio-and-subtitles)).
-- **Progress and stop:** these reports, numbered per installation, keep the resume point.
+- **Progress and stop.** By default, these reports keep the resume point. With `progress_persistence: client`, the dashboard still follows the session while the library keeps its previous resume point, play count and watched state. A start with `origin: tv` requires client progress. The origin never grants access to a file.
 - **Playbacks kept:** each user keeps their 16 most recent playbacks, and the server 1,024 in all. One more ends a stopped playback first, then the one unused the longest. A playback nobody used for a day is forgotten too. A playback no longer kept answers as unknown (404), and its resume point stays.
 - **What the app sends:** each list of containers or codecs holds up to 64 names of 64 bytes, and the identifiers of an attempt, a new plan and a stop, like the quality asked, 128 bytes. A request past that is refused (422).
 - **Marking:** a title played or unplayed.
@@ -263,7 +263,7 @@ During and after a playback:
   - a direct path to the server: the media comes from the address the app saved.
 
   Their plans still play: the app keeps to what Polyfin announces.
-- **Music, audiobooks, books and Live TV:** Silo's apps have no Live TV, and Polyfin lists its libraries of movies and series only.
+- **Music, audiobooks, books and Live TV.** Polyfin lists movie and series libraries in Silo. It does not offer channel browsing or tuning through the Silo API.
 - **Anything else:** operations not listed here answer 404.
   - Polyfin logs each, as it does for Jellyfin apps: "A Silo app asked for something Polyfin does not serve", with its method and path.
   - It logs each at most once an hour.

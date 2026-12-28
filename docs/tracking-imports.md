@@ -269,7 +269,7 @@ The first time versions are found for a title that earlier checks found none for
 
 Open **My account › Catalog availability**. Search by title or choose a library and select **Browse library**. The check uses your files, addons, parental controls, hidden titles, version filters and quality group. Opening the account page alone does not start a check.
 
-If a source fails or misses the search deadline, Polyfin warns that titles may be missing. You can still open results from other sources and saved titles. An empty page shows the warning in place of **No titles found on this page**. If the first response is incomplete and empty, the app checks the page once more after five seconds while you have it open. It leaves visible results in place. Select **Refresh** to check again.
+If a source fails or misses the search deadline, Polyfin warns that titles may be missing. You can still open results from other sources and saved titles. An empty page shows the warning in place of **No titles found on this page**. If the first response is incomplete and empty, the app checks the page once more while you have it open. It waits at least five seconds. When several affected sources ask for more time, the app waits for the longest pause, up to 15 minutes. It leaves visible results in place. Select **Refresh** to check again.
 
 After a failed request, refreshing the same search or library page normally waits five seconds before asking that source again. A different search can still run. A source can [ask for a different wait](addons.md#addons-that-ask-to-wait), and a slow search catalog can be left out for longer. If a late answer arrives, the next refresh can use it right away.
 

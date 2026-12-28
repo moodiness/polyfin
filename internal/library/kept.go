@@ -387,9 +387,12 @@ func (s *Service) readPage(ctx context.Context, src source, skip int) ([]stremio
 		}
 		return kept.value, nil
 	}
-	availability := ctx.Value(availabilityKey{}) != nil
-	if availability && s.waitingForPage(src, key) {
-		return nil, errPageRetry
+	retry, _ := ctx.Value(availabilityKey{}).(*catalogRetry)
+	if retry != nil {
+		if until := s.pageRetryAt(src, key); s.now().Before(until) {
+			retry.include(until)
+			return nil, errPageRetry
+		}
 	}
 	for {
 		result, err := s.shared(ctx, pageFlight(key), func(ctx context.Context) (any, error) {
@@ -397,10 +400,19 @@ func (s *Service) readPage(ctx context.Context, src source, skip int) ([]stremio
 		})
 		// If we joined a catalog reader that learned of a wait after
 		// its cache miss, an ordinary search still gets its own turn.
-		if err == errPageRetry && !availability {
+		if err == errPageRetry && retry == nil {
 			continue
 		}
 		if err != nil {
+			if retry != nil {
+				// Each reader needs the deadline, even when a different
+				// request fetched the page or the host was already waiting.
+				until := s.pageRetryAt(src, key)
+				if now := s.now(); !now.Before(until) && err != errPageRetry {
+					until = now.Add(s.pageWait(src, err))
+				}
+				retry.include(until)
+			}
 			return nil, err
 		}
 		return result.([]stremio.Meta), nil
@@ -420,9 +432,6 @@ func (s *Service) keptOrFetchedPage(ctx context.Context, src source, key pageKey
 		if kept, ok := s.memoryPage(key); ok {
 			return kept.value, nil
 		}
-		if ctx.Value(availabilityKey{}) != nil && s.waitingForPage(src, key) {
-			return nil, errPageRetry
-		}
 	}
 	if kept, ok := s.loadPage(ctx, src, key); ok {
 		if !kept.fresh(s.now(), s.catalogLife()) {
@@ -432,6 +441,11 @@ func (s *Service) keptOrFetchedPage(ctx context.Context, src source, key pageKey
 			s.refreshPage(ctx, src, key, kept.at)
 		}
 		return kept.value, nil
+	}
+	// A check may have failed between our cache miss and joining the
+	// shared read. A regular catalog page needs the same check as a search.
+	if ctx.Value(availabilityKey{}) != nil && s.now().Before(s.pageRetryAt(src, key)) {
+		return nil, errPageRetry
 	}
 	return s.fetchPage(ctx, src, key)
 }

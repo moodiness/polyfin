@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.172.0':
+          'El estado del sistema muestra qué solicitudes a las extensiones fallaron aunque la conexión vuelva a funcionar. Si la página del catálogo está vacía, Polyfin respeta la espera que pide la fuente. Cuando Silo guarda el progreso en el dispositivo, se conserva el punto de reanudación de la biblioteca.',
         '0.171.0':
           'Las listas de episodios y los catálogos ordenados se cargan más rápido. Si eliges un archivo, la reproducción puede empezar en cuanto su fuente lo confirme, aunque otras fuentes tarden en responder.',
         '0.170.0':

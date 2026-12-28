@@ -54,6 +54,7 @@ import type { Messages } from '@/i18n'
 import BackupStatus from './BackupStatus'
 import OwnerChip from './OwnerChip'
 import { Facts, Meter } from './parts'
+import { addonState } from './addonHealth'
 
 /**
  * The parts of Health a check tile or a row opens, by the `#anchor` that opens them: the same
@@ -177,30 +178,6 @@ function Unknown() {
   return <Help>{t.system.health.checks.unknown}</Help>
 }
 
-/** How long after its last failure an addon is shown failing, as Health's problems show it. */
-const failureShown = 60 * 60 * 1000
-
-/**
- * Whether the addon is failing, by the rule of Health's problems: two of its requests failed in a
- * row, the last within the hour, or a check by hand failed; or its server asked to wait, refusing
- * it, and the wait runs. A single failure is an addon answering, with when it failed.
- */
-function addonFailing(addon: AddonHealth, now: number): boolean {
-  if (addon.failure === '') return false
-  if (addon.failure === 'rate_limited' && addon.catalogsWaitUntil !== null) return true
-  if (addon.failuresInRow < 2 && !addon.byHand) return false
-  return addon.lastFailureAt !== null && now - Date.parse(addon.lastFailureAt) <= failureShown
-}
-
-export function addonTone(
-  addon: AddonHealth,
-  now = Date.now(),
-): [StatusTone, keyof Messages['system']['health']['addonStatus']] {
-  if (!addon.enabled) return ['muted', 'off']
-  if (addon.requests === 0) return ['muted', 'unknown']
-  return addonFailing(addon, now) ? ['warn', 'failing'] : ['ok', 'ok']
-}
-
 /** How long the reasons of a Check all that ended show on the rows it left: its minute. */
 const checkAllShown = 60 * 1000
 
@@ -273,7 +250,7 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
       ) : (
         <RowList aria-label={text.addonsTitle}>
           {health.addons.map((addon) => {
-            const [tone, status] = addonTone(addon, now)
+            const { tone, status, failures } = addonState(addon, now)
             const isEclipse = eclipse.has(addon.id)
             const row = rows.get(addon.id)
             const inRun = running && (row?.state === 'queued' || row?.state === 'checking')
@@ -304,7 +281,7 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
                     <StatusPill tone={tone}>{text.addonStatus[status]}</StatusPill>
                     {addon.failure !== '' &&
                       addon.enabled &&
-                      (tone === 'warn' ? (
+                      (status === 'failing' ? (
                         <span>{text.failures[addon.failure] ?? addon.failure}</span>
                       ) : (
                         addon.lastFailureAt && (
@@ -353,6 +330,19 @@ function Addons({ health, sources }: { health: Health; sources: Sources | undefi
                     <dd className="text-ink-3">{text.requests(addon.requests, addon.failures)}</dd>
                   </div>
                 </dl>
+                {failures.length > 0 && (
+                  <div className="mt-4 text-small">
+                    <p className="font-medium text-ink">{text.failedRequests}</p>
+                    <ul className="mt-1 space-y-1 text-ink-2">
+                      {failures.map((entry) => (
+                        <li key={entry.request}>
+                          {t.addonRefusals.requests[entry.request]} · {text.failures[entry.failure]}{' '}
+                          · {text.failuresAgo(entry.count)} <RelativeTime iso={entry.at} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {addon.backgroundPause && (
                   <Notice tone="warn" nested className="mt-4">
                     {text.backgroundPaused(

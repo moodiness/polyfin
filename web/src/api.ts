@@ -3249,6 +3249,7 @@ export type CatalogPage = {
   libraries?: { id: string; name: string }[]
   limited?: boolean
   sourcesIncomplete?: boolean
+  retryAfterSeconds?: number
   seasons?: number[]
   season: number
   items: CatalogTitle[]
@@ -6997,6 +6998,8 @@ export type AddonHealth = {
    * failing once two failed in a row within the hour, or a check by hand failed (see addonFailing).
    */
   failuresInRow: number
+  /** Recent failures awaiting an answer to the same kind of request. */
+  requestFailures?: { request: AddonRequest; failure: string; count: number; at: string }[]
   byHand: boolean
   /** Milliseconds, of the last answer. */
   responseTime: number

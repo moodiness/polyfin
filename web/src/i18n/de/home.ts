@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.172.0':
+          'Der Systemzustand zeigt auch nach erfolgreicher Verbindungsprüfung, welche Add-on-Anfragen fehlgeschlagen sind. Bei leeren Katalogseiten berücksichtigt Polyfin die Wartezeit der Quelle. Speichert Silo den Fortschritt auf dem Gerät, bleibt der Fortschritt in der Mediathek erhalten.',
         '0.171.0':
           'Episodenlisten und sortierte Kataloge laden schneller. Wenn Sie eine Datei auswählen, kann die Wiedergabe beginnen, sobald die Quelle sie bestätigt, auch wenn andere Quellen noch nicht geantwortet haben.',
         '0.170.0':

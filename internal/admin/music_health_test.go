@@ -50,13 +50,16 @@ func TestMusicAddonsHaveTheirHealth(t *testing.T) {
 		t.Fatalf("health: %d", status)
 	}
 	if len(health.Addons) != 1 || health.Addons[0].ID != installed["id"] || health.Addons[0].Requests != 3 || health.Addons[0].Failures != 1 ||
-		health.Addons[0].Failure != "http_5xx" && health.Addons[0].Failure == "" {
+		health.Addons[0].Failure != stremio.FailureServerError {
 		t.Fatalf("addons: %+v", health.Addons)
 	}
 	var checked addonHealthJSON
 	if status := admin.raw(http.MethodPost, "/health/addons/"+health.Addons[0].ID+"/check", "", &checked); status != http.StatusOK ||
 		checked.Requests != 4 || checked.Failure != "" {
 		t.Errorf("check: %d %+v", status, checked)
+	}
+	if f := checked.RequestFailures; len(f) != 1 || f[0].Request != "stream" || f[0].Failure != stremio.FailureServerError || f[0].Count != 1 {
+		t.Errorf("checking the manifest lost the stream failure: %+v", f)
 	}
 }
 

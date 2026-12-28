@@ -141,4 +141,11 @@ test('only the first empty, incomplete answer gets an automatic retry', () => {
   assert.equal(catalogRetryDelay(incomplete, 2), false)
   assert.equal(catalogRetryDelay({ ...incomplete, limited: true }, 1), false)
   assert.equal(catalogRetryDelay({ ...incomplete, items: [film] }, 1), false)
+  const waiting = { ...incomplete, retryAfterSeconds: 60 }
+  assert.equal(catalogRetryDelay(waiting, 1), 60_000)
+  assert.equal(catalogRetryDelay(waiting, 2), false)
+  assert.equal(catalogRetryDelay({ ...waiting, items: [film] }, 1), false)
+  assert.equal(catalogRetryDelay({ ...waiting, limited: true }, 1), false)
+  assert.equal(catalogRetryDelay({ ...waiting, retryAfterSeconds: 1 }, 1), 5000)
+  assert.equal(catalogRetryDelay({ ...waiting, retryAfterSeconds: -2 }, 1), 5000)
 })

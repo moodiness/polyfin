@@ -130,6 +130,11 @@ type startBody struct {
 	BandwidthEstimate  *int64             `json:"bandwidth_estimate_kbps"`
 	Capabilities       clientCapabilities `json:"client_capabilities"`
 	Context            playbackContext    `json:"client_playback_context"`
+
+	// PlaybackSessionBridge.channelStartFields in the Apple app sends
+	// both for TV and omits both for the library.
+	Origin              string `json:"origin"`
+	ProgressPersistence string `json:"progress_persistence"`
 }
 
 type replanBody struct {
@@ -179,6 +184,8 @@ type session struct {
 	attempt      string
 	file         string
 	version      string
+	// A replan changes the delivery, never who keeps progress.
+	clientProgress bool
 	playState
 	// replans are the answers of the last replans, by their identifier,
 	// in the order of replanOrder; replanSize is their size in all.
@@ -1008,9 +1015,12 @@ func subtitleRefused() decision {
 }
 
 // report tells the Jellyfin API of the session's playback, as a Jellyfin
-// app reports its own: the dashboard shows it, and its position becomes
-// the user's resume point or played state.
+// app reports its own. The dashboard follows even a play whose position
+// the app keeps itself.
 func (s *Server) report(r *http.Request, found *session, path string, position float64, paused bool) error {
+	if found.clientProgress {
+		r = r.WithContext(playback.WithClientProgress(r.Context()))
+	}
 	body := map[string]any{"ItemId": found.version, "MediaSourceId": found.source.Id, "PlaySessionId": found.playSession,
 		"PositionTicks": int64(position * 1e7), "IsPaused": paused, "PlayMethod": found.method, "CanSeek": true}
 	if found.audio != nil {
@@ -1028,7 +1038,7 @@ func (s *Server) report(r *http.Request, found *session, path string, position f
 // startPlayback starts a playback of a file for the client the body
 // describes, and answers its plan.
 func (s *Server) startPlayback(w http.ResponseWriter, r *http.Request, v viewer) {
-	var body startBody
+	body := startBody{Origin: "library", ProgressPersistence: "server"}
 	if !decode(w, r, &body) {
 		return
 	}
@@ -1046,6 +1056,15 @@ func (s *Server) startPlayback(w http.ResponseWriter, r *http.Request, v viewer)
 	case body.InstallationID != v.device.ID.String():
 		problem(w, http.StatusConflict, "installation_changed", "This installation is not the session's.")
 		return
+	case body.Origin != "library" && body.Origin != "tv":
+		validationProblem(w, "body.origin", "invalid", "A playback starts in the library or on TV.")
+		return
+	case body.ProgressPersistence != "client" && body.ProgressPersistence != "server":
+		validationProblem(w, "body.progress_persistence", "invalid", "The client or the server keeps progress.")
+		return
+	case body.Origin == "tv" && body.ProgressPersistence != "client":
+		validationProblem(w, "body.progress_persistence", "invalid", "The client must keep progress for a TV playback.")
+		return
 	}
 	version, err := s.numbers.id(r.Context(), body.FileID)
 	if err == errUnknownNumber {
@@ -1057,7 +1076,8 @@ func (s *Server) startPlayback(w http.ResponseWriter, r *http.Request, v viewer)
 		return
 	}
 	found := &session{id: newSessionID(), user: v.user.ID, device: v.device.DeviceInfo, token: v.token, installation: body.InstallationID,
-		attempt: body.PlaybackAttemptID, file: body.FileID, version: version.String(), replans: map[string][]byte{}, seen: s.options.now(),
+		clientProgress: body.ProgressPersistence == "client",
+		attempt:        body.PlaybackAttemptID, file: body.FileID, version: version.String(), replans: map[string][]byte{}, seen: s.options.now(),
 		playState: playState{choice: choice{client: clientOf(body.Capabilities, body.Context), quality: body.QualityPreference, original: true,
 			bitrateKbps: bitrateOf(body.BandwidthCapKbps, body.BandwidthEstimate), renditions: negotiated(body.ClientFeatures),
 			audio:    trackPlace(body.AudioTrackID, body.AudioTrackIndex, "audio"),

@@ -65,10 +65,10 @@ export function catalogNotice(page: CatalogPage, visibleGroups: number) {
   if (!visibleGroups) return page.items.length ? 'noneAvailable' : 'empty'
 }
 
-// Give a failed page one more chance after the usual catalog wait.
+// Give a failed page one more chance once the sources can answer.
 // Never move visible titles, repeat a manual refresh or poll a quota.
 export function catalogRetryDelay(page: CatalogPage | undefined, answers: number) {
   return answers === 1 && page?.sourcesIncomplete && !page.limited && page.items.length === 0
-    ? 5000
+    ? Math.max(5, page.retryAfterSeconds ?? 0) * 1000
     : false
 }

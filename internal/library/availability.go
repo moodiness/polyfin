@@ -99,7 +99,8 @@ func (s *Service) AvailabilityTitles(ctx context.Context, user accounts.User, te
 	if err != nil {
 		return Page{}, err
 	}
-	ctx = context.WithValue(ctx, availabilityKey{}, true)
+	retry := &catalogRetry{}
+	ctx = context.WithValue(ctx, availabilityKey{}, retry)
 	if term = strings.TrimSpace(term); term != "" {
 		items, incomplete, err := s.searchFor(ctx, user, term, []Kind{KindMovie, KindSeries}, searchLimit, searchOptions{within: true, copies: true})
 		if err != nil {
@@ -107,6 +108,9 @@ func (s *Service) AvailabilityTitles(ctx context.Context, user accounts.User, te
 		}
 		page := slicePage(v.hidden.Without(items), start, count)
 		page.SourcesIncomplete = incomplete
+		if incomplete && len(page.Items) == 0 {
+			page.RetryAfter = retry.remaining(s.now())
+		}
 		return page, nil
 	}
 	l, ok := v.library(parent)
@@ -119,13 +123,16 @@ func (s *Service) AvailabilityTitles(ctx context.Context, user accounts.User, te
 		// a successful page. Only the remote source can be unavailable.
 		if ctx.Err() == nil && errors.Is(err, errCutShort) && l.addon.addon.Stremio() &&
 			(errors.Is(err, errPageRetry) || stremio.FailureOf(err) != "") {
-			return Page{SourcesIncomplete: true}, nil
+			return Page{SourcesIncomplete: true, RetryAfter: retry.remaining(s.now())}, nil
 		}
 		return Page{}, err
 	}
 	p.Items = slices.DeleteFunc(slices.Clone(s.overridden(p.Items)), func(i Item) bool {
 		return i.Kind != KindMovie && i.Kind != KindSeries || v.hidden.Hides(i)
 	})
+	if p.SourcesIncomplete && len(p.Items) == 0 {
+		p.RetryAfter = retry.remaining(s.now())
+	}
 	return p, nil
 }
 

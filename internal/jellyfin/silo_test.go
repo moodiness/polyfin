@@ -952,6 +952,91 @@ func TestSiloAppsPlayAMovieAsItIs(t *testing.T) {
 	}
 }
 
+// A channel may play the very file the viewer was watching in the
+// library. Its progress and final sample belong to the client.
+func TestSiloClientProgressKeepsTheLibraryResumePoint(t *testing.T) {
+	t.Parallel()
+	p := playing(t)
+	advance := idleClock(p.testServer)
+	analysis := clipAnalysis(t, "h264-aac-mp4")
+	analysis.Duration = 2 * time.Hour
+	p.storeAnalysis(t, p.versions[1], analysis)
+	allowSilo(t, p.testServer)
+	a := servingSilo(t, p.testServer)
+	token, profile := a.signIn(t, "member")
+	installation := a.installation(t, token, profile)
+	file := a.fileOf(t, p.movie, token, profile, 1)
+	device, err := accounts.ParseID(installation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	for _, tc := range []struct {
+		origin, persistence string
+		stop, resume        int
+		idle                bool
+	}{
+		{"library", "server", 600, 600, false},
+		{"tv", "client", 7199, 600, false},
+		{"tv", "client", 1300, 600, true},
+		{"library", "client", 900, 600, false},
+		{"library", "server", 1200, 1200, false},
+	} {
+		body := siloStart(file, profile, installation, []string{"mp4"}, []string{"h264"}, []string{"aac"},
+			map[string]any{"playback_attempt_id": strconv.Itoa(tc.stop), "origin": tc.origin, "progress_persistence": tc.persistence})
+		d := a.start(t, token, profile, body)
+		path := "/api/v2/playback/" + d.SessionID
+		if tc.idle {
+			// A change of tracks must not change who keeps progress.
+			replan := map[string]any{"installation_id": installation, "playback_attempt_id": body["playback_attempt_id"], "replan_request_id": "tracks",
+				"operation": "track_change", "quality_preference": "auto", "position_seconds": 200, "selected_tracks": map[string]any{},
+				"client_capabilities": body["client_capabilities"], "client_playback_context": body["client_playback_context"]}
+			status, data := a.do(t, http.MethodPost, path+"/replan", token, profile, replan)
+			if err := silotest.CheckDecision(data, []string{file}); status != http.StatusOK || err != nil {
+				t.Fatalf("replan: %d %v %s", status, err, data)
+			}
+		}
+		status, data := a.do(t, http.MethodPost, path+"/progress", token, profile,
+			map[string]any{"installation_id": installation, "sequence": 1, "position": 400})
+		if status != http.StatusOK || !strings.Contains(string(data), "applied") {
+			t.Fatalf("progress: %d %s", status, data)
+		}
+		check := func(want int) {
+			t.Helper()
+			var movie BaseItemDto
+			p.get(t, "/Items/"+p.movie, p.token, &movie)
+			state := movie.UserData
+			if state.Played || state.PlaybackPositionTicks != int64(want)*10_000_000 || int(state.PlayCount) != count {
+				t.Fatalf("%s/%s: want %d seconds and %d plays, got %+v", tc.origin, tc.persistence, want, count, state)
+			}
+		}
+		if tc.persistence == "server" {
+			count++
+			check(400)
+		} else {
+			check(tc.resume)
+		}
+		if current, ok := p.handler.sessions.Playing(device); !ok || current.Reported != 400*time.Second {
+			t.Fatalf("live session missing or stale, playing %t at %v", ok, current.Reported)
+		}
+		if tc.idle {
+			advance(idlePlayback + time.Second)
+			p.handler.endIdlePlayback(t.Context())
+			if _, ok := p.handler.sessions.Playing(device); ok {
+				t.Fatal("abandoned TV session still active")
+			}
+			check(tc.resume)
+			continue
+		}
+		status, data = a.do(t, http.MethodDelete, path, token, profile, map[string]any{
+			"installation_id": installation, "stop_id": "end", "sequence": 2, "position": tc.stop})
+		if status != http.StatusOK || !strings.Contains(string(data), "stopped") {
+			t.Fatalf("stop: %d %s", status, data)
+		}
+		check(tc.resume)
+	}
+}
+
 // A client that cannot take the file's container gets it repackaged to
 // HLS; one that cannot take its video gets it converted, unless the user
 // may not have video converted.

@@ -61,8 +61,8 @@ import {
 import { errorMessage, formatBytes } from '@/format'
 import { useI18n } from '@/i18n'
 import type { Messages } from '@/i18n'
+import { addonState } from './addonHealth'
 import {
-  addonTone,
   DetailBody,
   detailOpened,
   detailTitle,
@@ -410,7 +410,7 @@ function Checks({ health, sources }: { health: Health; sources: Sources | undefi
   const checks: Check[] = []
 
   const addons = health.addons
-  const addonTones = addons.map((addon) => addonTone(addon)[0])
+  const addonStatuses = addons.map((addon) => addonState(addon).status)
   // An addon answering again after a failure in the last hour is not quite fine yet.
   const failedLately = addons.some(
     (addon) => addon.enabled && addon.hour.some((origin) => origin.failures > 0),
@@ -425,15 +425,17 @@ function Checks({ health, sources }: { health: Health; sources: Sources | undefi
     state:
       addons.length === 0
         ? { tone: 'muted', word: words.none }
-        : addonTones.includes('warn')
+        : addonStatuses.includes('failing')
           ? { tone: 'warn', word: text.addonStatus.failing }
-          : failedLately
-            ? { tone: 'warn', word: words.failedLately }
-            : addonTones.includes('ok')
-              ? { tone: 'ok', word: text.ok }
-              : addons.every((addon) => !addon.enabled)
-                ? { tone: 'muted', word: text.addonStatus.off }
-                : { tone: 'muted', word: text.addonStatus.unknown },
+          : addonStatuses.includes('partial')
+            ? { tone: 'warn', word: text.addonStatus.partial }
+            : failedLately
+              ? { tone: 'warn', word: words.failedLately }
+              : addonStatuses.includes('ok')
+                ? { tone: 'ok', word: text.ok }
+                : addons.every((addon) => !addon.enabled)
+                  ? { tone: 'muted', word: text.addonStatus.off }
+                  : { tone: 'muted', word: text.addonStatus.unknown },
     title: one ? one.name : addons.length === 0 ? words.none : words.addons(addons.length),
     body:
       addons.length === 0 ? (

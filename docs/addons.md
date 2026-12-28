@@ -487,6 +487,8 @@ An addon that answers with an error was reached. The log and **System › Health
 | Cannot be reached | could not be reached | `addon unreachable: ...` |
 | Does not answer in time, or does not finish setting up its secure connection in that time: 30 seconds for streams, 15 for anything else | did not answer in time | `addon did not answer within 30s`, or `within 15s` |
 
+If an addon lists titles but cannot return their streams, open **System › Health › Addons**. The details show which requests failed recently and how often. A successful **Check** confirms that the manifest is available. To verify that streams have recovered, open a title that asks that addon for streams again. An answer with no matches counts as a successful response.
+
 The reason of a refusal is the `error` or `message` of the addon's JSON answer, else the title and message of the `notice` an Eclipse addon may put in any answer. A short plain-text answer is the reason too. Polyfin puts it on one line and cuts it at 120 characters. It replaces with `<redacted>` anything that looks like an address, a token or a key.
 
 Other places that tell of a failure:

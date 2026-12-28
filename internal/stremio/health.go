@@ -88,6 +88,18 @@ type Health struct {
 	// A kind leaves at the next answer to one of its requests, even "not
 	// found": a manifest answered leaves refused searches as they were.
 	Refusals []Refusal
+	// RequestFailures keeps recent failures by operation. An answer to
+	// the manifest alone cannot confirm that streams are working again.
+	RequestFailures []RequestFailure
+}
+
+// RequestFailure describes one kind of request, never its address,
+// the title asked for or the body of the answer.
+type RequestFailure struct {
+	Request string
+	Failure string
+	Count   int
+	At      time.Time
 }
 
 // Refusal is an addon's last refusal of a kind of request (see
@@ -162,8 +174,9 @@ func (h *healthRecords) record(ctx context.Context, manifestURL, target string, 
 	}
 	health := &record.health
 	health.Requests++
+	backgroundLimit := failure == FailureRateLimited && originOf(ctx) != OriginApps
 	switch {
-	case failure == FailureRateLimited && originOf(ctx) != OriginApps:
+	case backgroundLimit:
 		health.Failures++
 	case failure != "":
 		// Check all's refusal for its rate is told as any request's, at
@@ -184,17 +197,36 @@ func (h *healthRecords) record(ctx context.Context, manifestURL, target string, 
 		health.LastSuccess = now
 		health.ResponseTime = took
 	}
-	// At most one refusal per kind. Keep the order of the answers even
-	// when the clock gives consecutive requests the same timestamp.
-	if refusal != nil || failure == "" && len(health.Refusals) > 0 {
-		request := requestOf(manifestURL, target)
-		health.Refusals = slices.DeleteFunc(health.Refusals, func(r Refusal) bool { return r.Request == request })
-		if refusal != nil {
-			health.Refusals = slices.Insert(health.Refusals, 0, Refusal{Request: request, Status: int(refusal.status), Reason: refusal.reason, At: now})
-		}
+	if !backgroundLimit && (failure != "" || len(health.Refusals) > 0 || len(health.RequestFailures) > 0) {
+		health.recordRequest(requestOf(manifestURL, target), failure, refusal, now)
 	}
 	h.mu.Unlock()
 	record.traffic.count(now, originOf(ctx), failure != "")
+}
+
+// Keep at most one failure per kind, newest first even when answers
+// share a timestamp. Only another answer of the same kind clears it.
+// An HTTP refusal already has its own detail, including the status.
+func (h *Health) recordRequest(request, failure string, refusal *answered, now time.Time) {
+	if refusal != nil || failure == "" {
+		h.Refusals = slices.DeleteFunc(h.Refusals, func(r Refusal) bool { return r.Request == request })
+	}
+	count := 1
+	h.RequestFailures = slices.DeleteFunc(h.RequestFailures, func(f RequestFailure) bool {
+		if now.Sub(f.At) > FailureRun {
+			return true
+		}
+		if f.Request == request {
+			count += f.Count
+			return true
+		}
+		return false
+	})
+	if refusal != nil {
+		h.Refusals = slices.Insert(h.Refusals, 0, Refusal{Request: request, Status: int(refusal.status), Reason: refusal.reason, At: now})
+	} else if failure != "" {
+		h.RequestFailures = slices.Insert(h.RequestFailures, 0, RequestFailure{request, failure, count, now})
+	}
 }
 
 // noticed records the notices an answer of the addon manifestURL installs,
@@ -292,6 +324,12 @@ func (c *Client) Health(manifestURL string, confined bool) (Health, bool) {
 	result := record.health
 	result.Traffic, result.Notices = record.traffic.totals(now), recent(record.notices, now)
 	result.Refusals = slices.Clone(result.Refusals)
+	if len(result.RequestFailures) != 0 {
+		at := c.health.now()
+		result.RequestFailures = slices.DeleteFunc(slices.Clone(result.RequestFailures), func(f RequestFailure) bool {
+			return at.Sub(f.At) > FailureRun
+		})
+	}
 	if until := c.health.waits[HostOf(manifestURL)]; now.Before(until) {
 		result.CatalogsWaitUntil = until
 	}

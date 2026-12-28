@@ -25,6 +25,9 @@ import (
 // before the apps start a playback: the Apple app's requireAvailable
 // (Networking/APIv2/APIv2PlaybackModels.swift) asks all four, the Android
 // app's sequenced playback (repository/SequencedPlayback.kt) the last.
+// Android's gatedForHeaderAuthenticatedMedia (model/playback/
+// PlaybackProtocolV3.kt) negotiates header authentication independently
+// of authorized_media_origins_v1. Polyfin serves media on its own origin.
 var RequiredFeatures = []string{"playback_plan_v3", "neutral_playback_v3_contract_v1", "header_authenticated_media_v1",
 	"sequenced_progress_v1"}
 
@@ -127,9 +130,9 @@ var sessionID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 var deliveries = map[string]string{"original_http": "http_progressive", "server_remux_progressive": "http_progressive",
 	"server_remux_hls": "hls", "server_transcode_hls": "hls"}
 
-// mediaPath reports whether a media address is one the Apple app fetches
-// with its bearer token (StreamRequest.swift): a path of the API's
-// streams, without a query but the seek, nor a step out of it.
+// mediaPath checks Polyfin's single-origin plans. Without negotiated
+// proxy origins, StreamRequest.swift and Android's withNegotiatedMediaOrigins
+// (repository/SequencedPlayback.kt) keep the bearer on the API server.
 func mediaPath(address string) bool {
 	path, query, _ := strings.Cut(address, "?")
 	lower := strings.ToLower(path)

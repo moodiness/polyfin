@@ -9,7 +9,7 @@ import "fmt"
 //     profile and a support flag for each on the list. An empty list of
 //     excluded tags is an array, even when the server offers no tags.
 //   - max_profiles is no more than the profiles listed. With one profile,
-//     the apps' profile menu offers Add Profile unless max_profiles is 1
+//     the TV apps' profile menu offers Add Profile unless max_profiles is 1
 //     or less, absent included: Apple ProfileMenuRow.row
 //     (Components/ProfileMenuRow.swift), Android profileMenuRow (shared
 //     model/server/ProfileMenuRow.kt). Add Profile opens the creation of a
