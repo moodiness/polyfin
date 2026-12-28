@@ -506,6 +506,77 @@ func TestTVRefreshIncludesLateChoicesFromThePreviousMenu(t *testing.T) {
 	}
 }
 
+// The same account can open a title in two apps during one lookup. A
+// first visit from Moonfin only collects a short batch, while Android TV
+// has already seen the complete menu.
+func TestTVRefreshAfterMoonfinCollectedItsFirstBatch(t *testing.T) {
+	t.Parallel()
+	quick, late := newScriptedAddon(t, "Quick"), newScriptedAddon(t, "Late")
+	h := coldOn(t, 0, time.Second, quick.url, late.url)
+	android := strings.Replace(app("tv", h.token), "Test App", "Jellyfin for Android TV", 1)
+	moonfin := strings.Replace(app("tv", h.token), "Test App", "Moonfin", 1)
+	quick.replies <- 24
+	late.replies <- 34
+	eventually(t, "both lists", func() bool { return h.progress(t).Known == 58 })
+	if got := <-h.askDetails(t.Context(), android); got.err != nil || len(got.sources) != 58 {
+		t.Fatalf("initial Android TV menu: %d versions, %v", len(got.sources), got.err)
+	}
+	if _, err := h.library.ForgetVersionLists(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	quick.replies <- 24
+	if got := <-h.askDetails(t.Context(), moonfin); got.err != nil || len(got.sources) != 24 {
+		t.Fatalf("first Moonfin menu: %d versions, %v", len(got.sources), got.err)
+	}
+	answer := h.askDetails(t.Context(), android)
+	select {
+	case got := <-answer:
+		t.Fatalf("Android TV lost its wait after Moonfin returned: %d versions after %s, %v", len(got.sources), got.took, got.err)
+	case <-time.After(350 * time.Millisecond):
+	}
+	late.replies <- 34
+	if got := <-answer; got.err != nil || len(got.sources) != 58 {
+		t.Fatalf("Android TV refresh: %d versions, %v", len(got.sources), got.err)
+	}
+	if quick.asked.Load() != 2 || late.asked.Load() != 2 || h.waiting() != 0 {
+		t.Fatal("the two apps should share both lookups without leaving a wait behind")
+	}
+	item, _ := accounts.ParseID(h.movie)
+	explained, err := h.handler.ExplainVersions(t.Context(), h.user, item)
+	if err != nil || len(explained.Menus) != 3 || explained.Menus[0].PreviousVersions != 58 ||
+		explained.Menus[1].PreviousVersions != 0 || !explained.Menus[1].Pending {
+		t.Fatalf("the apps shared a previous count: %+v, %v", explained.Menus, err)
+	}
+}
+
+func TestMoonfinFirstBatchDoesNotInheritTheLongerRefreshDeadline(t *testing.T) {
+	t.Parallel()
+	quick, late := newScriptedAddon(t, "Quick"), newScriptedAddon(t, "Late")
+	h := coldOn(t, 0, time.Minute, quick.url, late.url)
+	quick.replies <- 2
+	eventually(t, "a partial menu", func() bool {
+		p := h.progress(t)
+		return p.Known == 2 && p.Pending > 0
+	})
+	item, _ := accounts.ParseID(h.movie)
+	// Another page is waiting for missing choices. Its short window
+	// already elapsed. Using the long one would hold this page a minute.
+	now := time.Now()
+	if _, asking := h.library.CollectUntil(h.user, item, library.MenuDeadlines{Batch: now, Restore: now.Add(time.Minute)}); !asking {
+		t.Fatal("the second source should still be pending")
+	}
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin", 1)
+	select {
+	case got := <-h.askDetails(t.Context(), auth):
+		if got.err != nil || len(got.sources) != 2 || h.waiting() != 0 {
+			t.Fatalf("first batch: %d versions, %v", len(got.sources), got.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first batch inherited the refresh deadline")
+	}
+	late.replies <- 1
+}
+
 // A choice made on another device can be missing on the TV's first visit.
 // The preferred file can also disappear for good.
 func TestTVFirstVisitWaitsForRememberedVersion(t *testing.T) {
@@ -553,6 +624,14 @@ func TestTVFirstVisitWaitsForRememberedVersion(t *testing.T) {
 				if got.err != nil || len(got.sources) != 4+n || (got.sources[0].ETag == chosen.String()) != (n == 1) {
 					t.Fatalf("%d preferred results: got %d choices, %v", n, len(got.sources), got.err)
 				}
+				explained, err := h.handler.ExplainVersions(ctx, h.user, item)
+				if err != nil || len(explained.Menus) == 0 {
+					t.Fatalf("missing menu history: %v", err)
+				}
+				menu := explained.Menus[0]
+				if n == 1 && menu.Remembered != "first" || n == 0 && (menu.Remembered != "missing" || menu.PreviousVersions != 5) {
+					t.Fatalf("remembered choice with %d preferred results: %+v", n, menu)
+				}
 			}
 		})
 	}
@@ -582,6 +661,37 @@ func TestTVMenuWaitRespectsHigherPrioritiesAndFilters(t *testing.T) {
 	}
 	if missing(offered) {
 		t.Fatal("a personal choice delayed a server pin")
+	}
+}
+
+func TestTVMenuReportsTheRememberedFileBehindAPin(t *testing.T) {
+	t.Parallel()
+	p := versionRulesOn(t, newTestServer(t, 10))
+	p.waitForEveryVersion()
+	ctx := t.Context()
+	h := p.handler
+	item := p.versions[0].Item
+	if _, err := h.SetVersionSettings(ctx, p.user.ID, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Preferences.PutVersionChoice(ctx, p.user.ID, item, p.versions[1].ID, preferences.SeriesGroup{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.PinVersion(ctx, p.user, p.user, item, p.versions[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	auth := strings.Replace(app("tv", p.token), "Test App", "Moonfin", 1)
+	var page BaseItemDto
+	status, body := p.call(http.MethodGet, "/Users/"+p.user.ID.String()+"/Items/"+p.movie, auth, nil)
+	if status != http.StatusOK || json.Unmarshal(body, &page) != nil {
+		t.Fatalf("TV details: HTTP %d", status)
+	}
+	if page.MediaSources == nil || len(*page.MediaSources) < 2 || (*page.MediaSources)[0].ETag != p.versions[2].ID.String() {
+		t.Fatal("the pinned version should come first")
+	}
+	history, err := h.ExplainVersions(ctx, p.user, item)
+	if err != nil || len(history.Menus) != 1 || history.Menus[0].Remembered != "later" {
+		t.Fatalf("remembered version behind a pin: %+v, %v", history.Menus, err)
 	}
 }
 
@@ -693,8 +803,12 @@ func TestOnlyACompleteMenuForTheSameAppChangesTheExpectedCount(t *testing.T) {
 		t.Errorf("the incomplete responses displaced or extended the previous count: %+v", history)
 	}
 	history = history.add(VersionMenu{At: now.Add(2 * time.Hour), App: "Moonfin", Versions: 4})
-	if history.expected("Moonfin", now.Add(2*time.Hour)) != 4 {
+	if history.expected("Moonfin", now.Add(2*time.Hour)) != 4 || history.recent[0].PreviousVersions != 12 {
 		t.Error("removed choices still count")
+	}
+	history = history.add(VersionMenu{At: now.Add(2*time.Hour + menuLife), App: "Moonfin", Versions: 1})
+	if history.recent[0].PreviousVersions != 0 {
+		t.Error("the comparison used an expired menu")
 	}
 }
 

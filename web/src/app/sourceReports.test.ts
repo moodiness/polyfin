@@ -99,9 +99,14 @@ test('a partial refresh keeps the previous server count separate from the curren
     pending: 1,
     pin: { name: privateText, missing: true },
     menus: [
-      { ...menu, versions: 4, pending: true },
-      menu,
-      ...Array(5).fill({ ...menu, app: privateText }),
+      { ...menu, versions: 4, pending: true, previousVersions: 12, remembered: 'missing' },
+      { ...menu, remembered: 'first' },
+      ...Array(5).fill({
+        ...menu,
+        app: privateText,
+        previousVersions: privateText,
+        remembered: privateText,
+      }),
     ],
     sources: [
       {
@@ -132,11 +137,17 @@ test('a partial refresh keeps the previous server count separate from the curren
     app: 'Moonfin',
     versions: 4,
     withTracks: 3,
+    previousVersions: 12,
+    remembered: 'missing',
     pending: true,
     elapsedMs: 42,
   })
   assert.equal(report.menusNewestFirst[1].versions, 12)
+  assert.equal(report.menusNewestFirst[1].previousVersions, null)
+  assert.equal(report.menusNewestFirst[1].remembered, 'first')
   assert.equal(report.menusNewestFirst[2].app, null)
+  assert.equal(report.menusNewestFirst[2].previousVersions, null)
+  assert.equal(report.menusNewestFirst[2].remembered, null)
   assert.deepEqual(report.sources[0], {
     state: 'known',
     lookupMs: 0,

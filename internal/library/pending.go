@@ -41,9 +41,8 @@ type asked struct {
 	addons map[accounts.ID]bool
 	// elapsed is the last background lookup for each addon on this
 	// user's page. Follow-ups are separate from that initial lookup.
-	elapsed map[accounts.ID]time.Duration
-	// until is shared by pages collecting the same outstanding replies.
-	until time.Time
+	elapsed   map[accounts.ID]time.Duration
+	deadlines MenuDeadlines
 }
 
 // asking returns a copy of the addons still asked.
@@ -82,7 +81,7 @@ func (a *asked) add(sources []streamSource) []streamSource {
 		if !a.addons[entry.addon.ID] {
 			a.addons[entry.addon.ID] = true
 			delete(a.elapsed, entry.addon.ID)
-			a.until = time.Time{}
+			a.deadlines = MenuDeadlines{}
 			added = append(added, entry)
 		}
 	}
@@ -155,24 +154,30 @@ func (s *Service) Asking(user accounts.User, title accounts.ID) bool {
 	return len(a.addons) > 0
 }
 
-// CollectFor starts a short window to collect more replies once a page
-// has enough choices. Other visits by this user get only the time left in
-// that window. Starting a new addon request resets it, joining one doesn't.
-// asking is false if all requests have already finished.
-func (s *Service) CollectFor(user accounts.User, title accounts.ID, window time.Duration) (left time.Duration, asking bool) {
+// MenuDeadlines bounds collecting a first batch of versions and waiting
+// for missing choices from an earlier menu. Both start with the first
+// page to collect replies, whichever deadline that page uses.
+type MenuDeadlines struct {
+	Batch, Restore time.Time
+}
+
+// CollectUntil shares both deadlines across visits to the same lookup.
+// Only a new addon request resets them. When no request remains, the
+// caller should read the final set of versions.
+func (s *Service) CollectUntil(user accounts.User, title accounts.ID, deadlines MenuDeadlines) (MenuDeadlines, bool) {
 	a, ok := s.asked.Get(askedKey{user.ID, title})
 	if !ok {
-		return 0, false
+		return MenuDeadlines{}, false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if len(a.addons) == 0 {
-		return 0, false
+		return MenuDeadlines{}, false
 	}
-	if a.until.IsZero() {
-		a.until = time.Now().Add(window)
+	if a.deadlines == (MenuDeadlines{}) {
+		a.deadlines = deadlines
 	}
-	return max(0, time.Until(a.until)), true
+	return a.deadlines, true
 }
 
 // pendingOf counts the addons among serving still asked for a user's

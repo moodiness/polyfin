@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.168.0':
+          'Ouvrir un titre dans Moonfin ne raccourcit plus le délai de rafraîchissement sur Android TV. Dans Versions, vérifiez si le choix mémorisé a été envoyé à l’application TV et à quelle place.',
         '0.167.0':
           'Sur téléphone, les menus s’ouvrent sur la page en cours. Effacez la recherche dans les paramètres pour retrouver vos modifications. La TV en direct peut réutiliser le guide enregistré dès que la liste des chaînes revient.',
         '0.166.0':

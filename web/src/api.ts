@@ -4550,6 +4550,8 @@ export type TitleVersions = {
     app: string
     versions: number
     withTracks: number
+    previousVersions?: number
+    remembered?: 'first' | 'later' | 'missing'
     pending: boolean
     elapsedMs: number
   }[]

@@ -76,6 +76,12 @@ const versions = {
     menuPending: 'Waiting for more sources',
     menuCounts: (total: number, tracks: number) =>
       `${total} ${total === 1 ? 'version' : 'versions'} · ${tracks} with tracks`,
+    menuPrevious: (count: number) => `Previous complete list · ${count}`,
+    menuRemembered: {
+      first: 'Saved choice first',
+      later: 'Saved choice further down',
+      missing: 'Saved choice missing',
+    },
     lastLookup: (ms: string) => `Last lookup in ${ms} ms`,
     sourceStates: {
       known: 'Answered',

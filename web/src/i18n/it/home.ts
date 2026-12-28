@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.168.0':
+          'Aprire un titolo in Moonfin non riduce più il tempo di attesa durante l’aggiornamento su Android TV. In Versioni puoi verificare se la scelta salvata è stata inviata all’app TV e in quale posizione.',
         '0.167.0':
           'Sul telefono, i menu si aprono sulla pagina corrente. Cancella la ricerca nelle impostazioni per ritrovare le tue modifiche. Quando torna disponibile la lista dei canali, la TV in diretta può riutilizzare la guida salvata.',
         '0.166.0':

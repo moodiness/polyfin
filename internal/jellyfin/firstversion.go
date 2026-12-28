@@ -113,12 +113,14 @@ func versionMenuApp(c caller) string {
 // VersionMenu describes the versions in a TV app's item details before
 // any filtering by the app. A placeholder is never a version.
 type VersionMenu struct {
-	At         time.Time
-	App        string
-	Versions   int
-	WithTracks int
-	Pending    bool
-	Elapsed    time.Duration
+	At               time.Time
+	App              string
+	Versions         int
+	WithTracks       int
+	Pending          bool
+	Elapsed          time.Duration
+	PreviousVersions int    // Last complete count for this app, if any.
+	Remembered       string // Position of the saved choice, without its identity.
 }
 
 const menuLife = 24 * time.Hour
@@ -136,6 +138,7 @@ type menuHistory struct {
 }
 
 func (m menuHistory) add(menu VersionMenu) menuHistory {
+	menu.PreviousVersions = m.expected(menu.App, menu.At)
 	// Readers may still be using the previous slice.
 	m.recent = append([]VersionMenu{menu}, m.recent[:min(4, len(m.recent))]...)
 	if !menu.Pending {
@@ -164,8 +167,8 @@ func (m menuHistory) expected(app string, now time.Time) int {
 	return 0
 }
 
-// Keep only counts and timing for the last five detail responses. An
-// explicit PlaybackInfo request for one version is not a menu refresh.
+// Keep a summary of the last five detail responses. A PlaybackInfo
+// request for one version is not a menu refresh.
 func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, item library.Item, sources []MediaSourceInfo, complete bool, start time.Time) {
 	if item.Kind != library.KindMovie && item.Kind != library.KindEpisode || ctx.Err() != nil {
 		return
@@ -175,11 +178,27 @@ func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, ite
 	if app == "" || c.User.ID != user.ID {
 		return
 	}
+	choices, err := h.versionChoices(ctx, user.ID)
+	if ctx.Err() != nil {
+		return
+	}
 	now := time.Now()
 	menu := VersionMenu{At: now, App: app, Versions: len(sources), Pending: !complete, Elapsed: now.Sub(start)}
-	for _, source := range sources {
-		if len(source.MediaStreams) != 0 {
+	var remembered string
+	if id, ok := choices.ByItem[item.ID]; err == nil && ok {
+		remembered = id.String()
+		menu.Remembered = "missing"
+	}
+	for i := range sources {
+		if len(sources[i].MediaStreams) != 0 {
 			menu.WithTracks++
+		}
+		// Id can be the title alias. ETag always identifies the file.
+		if menu.Remembered == "missing" && sources[i].ETag == remembered {
+			menu.Remembered = "later"
+			if i == 0 {
+				menu.Remembered = "first"
+			}
 		}
 	}
 	h.menus.Update(versionPageKey{user.ID, item.ID}, func(kept menuHistory, _ bool) (menuHistory, bool) {
@@ -293,23 +312,23 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 			if !restore && (app != "Moonfin" || want == 1) {
 				return versions, false
 			}
-			// Moonfin keeps the first list until the viewer leaves the page.
-			// Share one window across visits to the same pending lookup.
-			window, limit := second/5, second
-			if restore {
-				window, limit = 3*second, 3*second
-			} else {
-				target = menuTarget{}
+			// A short first visit in Moonfin can overlap a refresh on
+			// Android TV. Share the lookups but keep both time limits.
+			// Time already spent waiting for a pair counts toward each.
+			limits := library.MenuDeadlines{Batch: start.Add(second), Restore: start.Add(3 * second)}
+			if batch := time.Now().Add(second / 5); batch.Before(limits.Batch) {
+				limits.Batch = batch
 			}
-			// Start the shared window with only the time still available
-			// on this page, including time spent waiting for the pair.
-			window = min(window, max(0, time.Until(start.Add(limit))))
-			left, asking := h.Library.CollectFor(user, item.ID, window)
+			shared, asking := h.Library.CollectUntil(user, item.ID, limits)
 			if !asking {
 				// The last answer arrived while we counted the choices.
 				continue
 			}
-			left = min(left, time.Until(start.Add(limit)))
+			left := min(time.Until(limits.Restore), time.Until(shared.Restore))
+			if !restore {
+				target = menuTarget{}
+				left = min(time.Until(limits.Batch), time.Until(shared.Batch))
+			}
 			if left <= 0 {
 				return versions, false
 			}

@@ -117,6 +117,8 @@ function details(input: ReportData) {
           app: code(menu.app, ['Moonfin', 'Jellyfin for Android TV']),
           versions: measurement(menu.versions),
           withTracks: measurement(menu.withTracks),
+          previousVersions: measurement(menu.previousVersions),
+          remembered: code(menu.remembered, ['first', 'later', 'missing']),
           pending: menu.pending === true,
           elapsedMs: measurement(menu.elapsedMs),
         })),

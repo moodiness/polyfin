@@ -80,6 +80,12 @@ const versions: typeof en = {
     menuPending: 'Fuentes pendientes',
     menuCounts: (total: number, tracks: number) =>
       `${total} ${total === 1 ? 'versión' : 'versiones'} · ${tracks} con pistas`,
+    menuPrevious: (count: number) => `Lista completa anterior · ${count}`,
+    menuRemembered: {
+      first: 'Elección guardada en primer lugar',
+      later: 'Elección guardada más abajo',
+      missing: 'Falta la elección guardada',
+    },
     lastLookup: (ms: string) => `Última consulta en ${ms} ms`,
     sourceStates: {
       known: 'Respondió',

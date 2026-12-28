@@ -306,8 +306,11 @@ function VersionMenus({ menus }: { menus: NonNullable<TitleVersions['menus']> })
             meta={
               <>
                 <time dateTime={menu.at}>{clock.format(new Date(menu.at))}</time>
-                {' · '}
-                {text.menuCounts(menu.versions, menu.withTracks)}
+                <span>{text.menuCounts(menu.versions, menu.withTracks)}</span>
+                {menu.previousVersions !== undefined && menu.previousVersions !== menu.versions && (
+                  <span>{text.menuPrevious(menu.previousVersions)}</span>
+                )}
+                {menu.remembered && <span>{text.menuRemembered[menu.remembered]}</span>}
               </>
             }
             trailing={
