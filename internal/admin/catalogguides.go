@@ -96,6 +96,8 @@ func (h *handler) guideCoverage(w http.ResponseWriter, r *http.Request) {
 	}
 	if p := c.Profile; p != nil {
 		report["profile"] = map[string]int{"channels": p.Channels, "mapped": p.Mapped, "onNow": p.OnNow}
+	} else {
+		report["channelListIncomplete"] = true
 	}
 	writeJSON(w, http.StatusOK, report)
 }

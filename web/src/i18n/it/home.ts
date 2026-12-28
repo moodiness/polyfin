@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.169.0':
+          'Quando una sezione del componente aggiuntivo TV torna disponibile, Polyfin confronta i canali con la guida salvata. Il rapporto indica quanti canali sono visibili per il tuo profilo e quanti hanno un programma in onda.',
         '0.168.0':
           'Aprire un titolo in Moonfin non riduce più il tempo di attesa durante l’aggiornamento su Android TV. In Versioni puoi verificare se la scelta salvata è stata inviata all’app TV e in quale posizione.',
         '0.167.0':

@@ -221,26 +221,30 @@ func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guid
 	if err != nil || !c.Addon.Enabled {
 		return err
 	}
-	_, err = s.automap(ctx, c, automapAutomatic, nil)
-	if errors.Is(err, errChannelsUnreachable) {
-		// The download succeeded. Try mapping again when the list returns,
-		// even if the channel IDs are the same as before the outage.
-		_, err = s.db.Exec(ctx, "UPDATE live_guides SET error = $2 WHERE id = ANY($1) AND error = ''", ids, GuideChannelsUnreachable)
-		s.guideLineups.Delete(c.Key)
-	}
-	if err != nil || len(ids) == 0 {
+	_, err = s.automap(ctx, c, mappingPlan{mode: automapAutomatic, downloaded: ids})
+	if !errors.Is(err, errChannelsUnreachable) {
 		return err
 	}
-	return s.scheduleMappedGuides(ctx, c.Key, ids)
+	// The download succeeded. Check the existing schedules now and
+	// finish matching when the channel list returns.
+	_, err = s.db.Exec(ctx, "UPDATE live_guides SET error = $2 WHERE id = ANY($1) AND error = ''", ids, GuideChannelsUnreachable)
+	s.guideLineups.Delete(c.Key)
+	if err != nil {
+		return err
+	}
+	return s.scheduleMappedGuides(ctx, s.db, c.Key, ids)
 }
 
 // A long listing elsewhere in the file must not hide a short schedule on
 // a mapped channel. After mapping a successful download, check each XMLTV
 // ID once. The channel index rules out long schedules before we read the
 // end times of short ones (which may overlap or arrive out of order).
-func (s *Service) scheduleMappedGuides(ctx context.Context, key addons.LibraryKey, ids []accounts.ID) error {
+func (s *Service) scheduleMappedGuides(ctx context.Context, db guideUpdater, key addons.LibraryKey, ids []accounts.ID) error {
+	if len(ids) == 0 {
+		return nil
+	}
 	interval := time.Duration(s.settings().LiveTvRefreshHours) * time.Hour
-	_, err := s.db.Exec(ctx, `WITH mapped AS (
+	_, err := db.Exec(ctx, `WITH mapped AS (
 		SELECT DISTINCT guide_id, xmltv_id FROM live_guide_maps
 		WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3 AND listed AND guide_id = ANY($4)
 	), schedules AS (

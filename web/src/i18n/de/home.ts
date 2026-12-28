@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.169.0':
+          'Sobald ein Bereich eines TV-Add-ons wieder verfügbar ist, gleicht Polyfin die Sender mit dem gespeicherten Programmführer ab. Im Bericht siehst du, wie viele Sender für dein Profil sichtbar sind und wie viele eine laufende Sendung anzeigen.',
         '0.168.0':
           'Das Öffnen eines Titels in Moonfin verkürzt nicht mehr die Wartezeit beim Aktualisieren auf Android TV. Unter „Versionen“ siehst du, ob und an welcher Stelle deine gespeicherte Wahl an die TV-App gesendet wurde.',
         '0.167.0':

@@ -865,6 +865,8 @@ const common: typeof en = {
   sourceReports: {
     wholeSource: 'Alle Sender dieser Quelle',
     yourProfile: 'Dein Profil',
+    channelListIncomplete:
+      'Die gespeicherte Senderliste ist unvollständig. Öffne Live-TV, sobald das Add-on wieder erreichbar ist, und dann diesen Bericht erneut, um die Zahlen für dein Profil zu sehen.',
     visibleChannels: 'Sichtbare Sender',
     mappedChannels: 'Mit Programmführer',
     airingChannels: 'Mit laufender Sendung',

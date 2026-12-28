@@ -844,6 +844,8 @@ const common: typeof en = {
   sourceReports: {
     wholeSource: 'Tutti i canali della sorgente',
     yourProfile: 'Il tuo profilo',
+    channelListIncomplete:
+      'L’elenco dei canali salvato è incompleto. Per vedere i dati del tuo profilo, apri la TV in diretta quando il componente aggiuntivo torna disponibile, poi riapri questo rapporto.',
     visibleChannels: 'Canali visibili',
     mappedChannels: 'Con guida',
     airingChannels: 'Con un programma in onda',

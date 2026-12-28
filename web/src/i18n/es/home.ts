@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.169.0':
+          'Cuando vuelve a estar disponible una sección del complemento de TV, Polyfin coteja sus canales con la guía guardada. El informe indica cuántos canales puede ver tu perfil y cuántos tienen un programa en emisión.',
         '0.168.0':
           'Abrir un título en Moonfin ya no acorta la espera al actualizar la lista en Android TV. En Versiones, compruebe si se envió la opción guardada a la aplicación de TV y en qué posición.',
         '0.167.0':

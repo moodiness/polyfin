@@ -2,6 +2,7 @@ package library
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -60,7 +61,7 @@ func TestGuideMappingRecoversWithoutAnotherDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.service.mapChannels(ctx, c, automapAutomatic, nil, channels, false); err != nil {
+	if _, err := e.service.mapChannels(ctx, c, mappingPlan{mode: automapAutomatic}, channels, false); err != nil {
 		t.Fatal(err)
 	}
 	partial, err := e.service.CatalogGuides(ctx, scope, key)
@@ -87,19 +88,114 @@ func TestGuideMappingRecoversWithoutAnotherDownload(t *testing.T) {
 	}
 }
 
-func TestReturningChannelsUseTheGuideSavedDuringAnOutage(t *testing.T) {
+// A guide can change the XMLTV IDs of channels in a section the addon
+// temporarily cannot list. The addon IDs themselves never change.
+func TestGuideFollowsReturningSectionWithoutAnotherDownload(t *testing.T) {
 	t.Parallel()
-	t.Run("viewer", func(t *testing.T) {
-		t.Parallel()
-		checkReturningChannels(t, false)
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	now := time.Now().UTC().Truncate(time.Minute)
+	e.service.SetClock(func() time.Time { return now })
+	e.setting(func(s *accounts.Settings) { s.LiveTvRefreshHours = 12 })
+	const sports = wholeLive + "/genre=Sports"
+	addon := newSectionsAddon([]string{"News", "Sports"}, false, map[string][]stremio.Meta{
+		wholeLive + "/genre=News": {tvChannel("n", "News")},
+		sports:                    {tvChannel("s", "Sport")},
 	})
-	t.Run("map missing first", func(t *testing.T) {
-		t.Parallel()
-		checkReturningChannels(t, true)
-	})
+	addon.manifest.Catalogs[0].Extra[0].IsRequired = true
+	e.installServing(scope, addon)
+	key := addons.LibraryKey{AddonID: e.installedID(scope, "sections"), CatalogType: "tv", CatalogID: "live"}
+	listings := func(id string) string {
+		return `<tv><channel id="local"><display-name>News</display-name></channel>` +
+			`<channel id="` + id + `"><display-name>Sport</display-name></channel>` +
+			programme("local", now.Add(-time.Hour), now.Add(24*time.Hour), "Local") +
+			programme(id, now.Add(-time.Hour), now.Add(time.Hour), "Match") + `</tv>`
+	}
+	guide := newGuideServer(t, listings("old"))
+	saved, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}})
+	if err != nil || saved.Mapped != 2 {
+		t.Fatalf("initial mapping: %d, %v", saved.Mapped, err)
+	}
+	// Only News has a usable page while the next guide arrives.
+	e.service.pages.DeleteFunc(func(pageKey, fetched[[]stremio.Meta]) bool { return true })
+	if _, err := e.service.db.Exec(ctx, "DELETE FROM catalog_pages WHERE addon_id = $1 AND genre = 'Sports'", key.AddonID); err != nil {
+		t.Fatal(err)
+	}
+	addon.set(func(a *sectionsAddon) { a.status[sports] = 503 })
+	guide.set(listings("new"), 0)
+	if err := e.service.RefreshGuide(ctx, scope, key); err != nil {
+		t.Fatal(err)
+	}
+	partial, err := e.service.CatalogGuides(ctx, scope, key)
+	if err != nil || partial.Channels != 2 || partial.Mapped != 2 {
+		t.Errorf("while Sports is missing: %d mapped of %d, %v", partial.Mapped, partial.Channels, err)
+	}
+	addon.set(func(a *sectionsAddon) { delete(a.status, sports) })
+	asked := addon.asked()
+	coverage, err := e.service.GuideCoverage(ctx, scope, key, e.member)
+	if err != nil || coverage.Profile != nil || coverage.Mapped != 2 || coverage.OnGuide != 1 || !maps.Equal(asked, addon.asked()) {
+		t.Errorf("partial report: profile %+v, %d mapped, %d airing, requests %v -> %v, %v",
+			coverage.Profile, coverage.Mapped, coverage.OnGuide, asked, addon.asked(), err)
+	}
+	programs, err := e.service.Programs(withRefreshing(ctx), e.member, now, now.Add(time.Second))
+	if got := programTitles(programs); err != nil || !slices.Equal(got, []string{"News: Local", "Sport: Match"}) {
+		t.Errorf("after Sports returned: %v, %v", got, err)
+	}
+	// The long News schedule must not hide the returning channel's
+	// one-hour schedule until the next regular download.
+	restored, err := e.service.CatalogGuides(ctx, scope, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next := restored.Guides[0].NextFetch(12); next == nil || !next.Equal(now.Add(50*time.Minute)) {
+		t.Errorf("after Sports returned, next refresh at %v, want %v", next, now.Add(50*time.Minute))
+	}
+	if _, err := e.service.MarkAddonStale(ctx, key.AddonID); err != nil {
+		t.Fatal(err)
+	}
+	asked = addon.asked()
+	writes := e.service.guideMapChanges.Load()
+	limited := e.member
+	limited.LiveTvChannels = accounts.ChannelRule{Mode: accounts.ChannelsOnly, Channels: []string{"s"}}
+	denied := e.member
+	denied.LiveTv = false
+	for _, step := range []struct {
+		user accounts.User
+		want int
+	}{{e.member, 2}, {limited, 1}, {denied, 0}} {
+		report, err := e.service.GuideCoverage(withRefreshing(ctx), scope, key, step.user)
+		want := GuideProfile{Channels: step.want, Mapped: step.want, OnNow: step.want}
+		if err != nil || report.Profile == nil || *report.Profile != want || report.Channels != 2 || report.OnGuide != 2 {
+			t.Errorf("profile %+v, want %+v, whole catalog %d current of %d, %v",
+				report.Profile, want, report.OnGuide, report.Channels, err)
+		}
+	}
+	if e.service.guideMapChanges.Load() != writes {
+		t.Error("reading profile coverage changed the mappings")
+	}
+	if guide.downloads.Load() != 2 || !maps.Equal(asked, addon.asked()) {
+		t.Errorf("XMLTV downloads: %d, catalog requests: %v -> %v", guide.downloads.Load(), asked, addon.asked())
+	}
 }
 
-func checkReturningChannels(t *testing.T, mapFirst bool) {
+func TestReturningChannelsUseTheGuideSavedDuringAnOutage(t *testing.T) {
+	t.Parallel()
+	for _, step := range []struct {
+		name                  string
+		mapFirst, failedRetry bool
+	}{
+		{name: "viewer"},
+		{name: "map missing first", mapFirst: true},
+		{name: "guide retry failed", mapFirst: true, failedRetry: true},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			t.Parallel()
+			checkReturningChannels(t, step.mapFirst, step.failedRetry)
+		})
+	}
+}
+
+func checkReturningChannels(t *testing.T, mapFirst, failedRetry bool) {
 	t.Helper()
 	e := newEnv(t)
 	ctx, scope := t.Context(), addons.Shared()
@@ -139,6 +235,20 @@ func checkReturningChannels(t *testing.T, mapFirst bool) {
 	if err != nil || down.Guides[0].Error != GuideChannelsUnreachable {
 		t.Fatalf("expected the new guide to await its channels: %v", err)
 	}
+	downloads := int32(2)
+	if failedRetry {
+		// A later download error replaces the channel error. The saved
+		// generation still needs mapping and its retry must be preserved.
+		guide.set("", 503)
+		if err := e.service.RefreshGuide(ctx, scope, key); err != nil {
+			t.Fatal(err)
+		}
+		downloads++
+		down, err = e.service.CatalogGuides(ctx, scope, key)
+		if err != nil || down.Guides[0].Error != guideUnreachable || down.Guides[0].RetryAt == nil {
+			t.Fatalf("expected a pending guide retry: %v", err)
+		}
+	}
 	addon.set(func(a *sectionsAddon) { delete(a.status, wholeLive) })
 	if mapFirst {
 		if got, err := e.service.Automap(withRefreshing(ctx), scope, key, AutomapUnmapped); err != nil || got.Changed != 1 {
@@ -150,8 +260,16 @@ func checkReturningChannels(t *testing.T, mapFirst bool) {
 		t.Fatalf("programmes after recovery: %v, %v", got, err)
 	}
 	after, err := e.service.CatalogGuides(ctx, scope, key)
-	if err != nil || after.Guides[0].Error != "" || guide.downloads.Load() != 2 {
-		t.Errorf("expected a recovered guide without a third download: %v", err)
+	if err != nil || guide.downloads.Load() != downloads {
+		t.Fatalf("expected recovery without a new download, got %d downloads, %v", guide.downloads.Load(), err)
+	}
+	g := after.Guides[0]
+	if failedRetry {
+		if g.Error != guideUnreachable || g.Failures != 1 || g.RetryAt == nil || !g.RetryAt.Equal(*down.Guides[0].RetryAt) {
+			t.Errorf("retry changed: %q, %d failures, next attempt %v", g.Error, g.Failures, g.RetryAt)
+		}
+	} else if g.Error != "" {
+		t.Errorf("guide error after recovery: %q", g.Error)
 	}
 	maps, err := e.service.catalogMaps(ctx, key)
 	if err != nil || !maps[pinned].manual || maps[pinned].xmltv == nil || *maps[pinned].xmltv != "old" ||
@@ -253,6 +371,10 @@ func TestAddonGuideWaitsForTheWholeKeptList(t *testing.T) {
 	e = e.restarted()
 	if got := addon.asked()[wholeLive+"/skip=1"]; got != 1 {
 		t.Fatalf("second page requested %d times", got)
+	}
+	report, err := e.service.GuideCoverage(ctx, scope, key, e.admin)
+	if err != nil || report.Profile != nil || report.Mapped != 2 || addon.asked()[wholeLive+"/skip=1"] != 1 {
+		t.Fatalf("partial paged report: profile %+v, %d mapped, requests %v, %v", report.Profile, report.Mapped, addon.asked(), err)
 	}
 	if channels, err := e.service.Channels(withKeptOnly(ctx), e.admin); err != nil || len(channels) != 1 {
 		t.Fatalf("kept channels: %d, %v", len(channels), err)

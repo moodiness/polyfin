@@ -39,6 +39,7 @@ function details(input: ReportData) {
         noNext: measurement(c.noNext),
         manualGaps: measurement(c.manualGaps),
         replayGaps: measurement(c.replayGaps),
+        channelListIncomplete: c.channelListIncomplete === true ? true : undefined,
         profile: c.profile
           ? {
               channels: measurement(c.profile.channels),

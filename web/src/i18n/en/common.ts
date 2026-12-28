@@ -800,6 +800,8 @@ const common = {
   sourceReports: {
     wholeSource: 'All channels in this source',
     yourProfile: 'Your profile',
+    channelListIncomplete:
+      'The saved channel list is incomplete. To see counts for your profile, open Live TV when the addon is available, then reopen this report.',
     visibleChannels: 'Visible channels',
     mappedChannels: 'With a guide',
     airingChannels: 'With a show on now',

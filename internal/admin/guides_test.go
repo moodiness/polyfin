@@ -83,6 +83,11 @@ func TestHealthDistinguishesMissingChannelsFromAFailedGuideDownload(t *testing.T
 		t.Error("missing guide warning")
 	}
 	check(http.MethodPut, "/scopes/shared/guides", "channels_unreachable", "channel list was unavailable")
+	coverage := fmt.Sprintf("/scopes/shared/catalog-guides/coverage?addonId=%s&catalogType=tv&catalogId=channels", body["id"])
+	status, report, _ := admin.call(http.MethodGet, coverage, nil)
+	if status != http.StatusOK || report["profile"] != nil || report["channelListIncomplete"] != true {
+		t.Errorf("missing saved channel list: %d %v", status, report)
+	}
 	offline.Store(true)
 	check(http.MethodPost, "/scopes/shared/guides/refresh", "", "guide fetch failed")
 }
@@ -156,6 +161,10 @@ func TestTVCatalogGuides(t *testing.T) {
 	// must neither retry the provider nor disclose the channel or account.
 	coverage := fmt.Sprintf("/catalog-guides/coverage?addonId=%s&catalogType=tv&catalogId=channels", addonID)
 	status, report, _ := administrator.call(http.MethodGet, "/scopes/shared"+coverage, nil)
+	profile, ok := report["profile"].(map[string]any)
+	if !ok || profile["channels"] != 2.0 || profile["mapped"] != 1.0 || profile["onNow"] != 1.0 || report["channelListIncomplete"] != nil {
+		t.Errorf("the administrator's TV addon coverage: %v", report)
+	}
 	if status != http.StatusOK || report["channels"] != 2.0 || report["onGuide"] != 1.0 || downloads.Load() != 2 {
 		t.Fatalf("guide coverage: %d %v after %d downloads", status, report, downloads.Load())
 	}

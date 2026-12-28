@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"errors"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
@@ -9,8 +10,8 @@ import (
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
-// GuideCoverage counts mappings across the catalog and, for IPTV,
-// separately for the requesting profile. Manual includes an explicit
+// GuideCoverage counts mappings across the catalog and separately for
+// the requesting profile when its list is complete. Manual includes an explicit
 // "no guide". ManualGaps and ReplayGaps count channels that cannot
 // borrow a current programme from a second guide.
 type GuideCoverage struct {
@@ -28,20 +29,25 @@ type GuideProfile struct {
 	Channels, Mapped, OnNow int
 }
 
-// profileChannels applies the same limits and rules as the grid to just
-// this stored IPTV catalog. Do not fetch other catalogs for a report.
-func (s *Service) profileChannels(ctx context.Context, user accounts.User, key addons.LibraryKey) ([]accounts.ID, error) {
+// profileChannels applies the grid's limits and rules to this source alone.
+// The report must not ask the addon for a missing page, refresh an old
+// one in the background or repair the very mappings being inspected.
+func (s *Service) profileChannels(ctx context.Context, user accounts.User, key addons.LibraryKey) ([]accounts.ID, bool, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	for _, src := range v.channels {
 		if src.addon.addon.ID != key.AddonID || src.catalog.Type != key.CatalogType || src.catalog.ID != key.CatalogID {
 			continue
 		}
-		metas, _, err := s.liveChannels(ctx, v, src)
-		if err != nil {
-			return nil, err
+		src.snapshot = true
+		metas, complete, err := s.liveChannels(withKeptOnly(ctx), v, src)
+		if errors.Is(err, errNotKept) {
+			return nil, false, nil
+		}
+		if err != nil || !complete {
+			return nil, false, err
 		}
 		v.channels, v.virtual = []source{src}, nil
 		l := lineup{v: v, lists: [][]stremio.Meta{metas}}
@@ -50,10 +56,10 @@ func (s *Service) profileChannels(ctx context.Context, user accounts.User, key a
 		for i, e := range l.entries {
 			ids[i] = e.id
 		}
-		return ids, nil
+		return ids, true, nil
 	}
 	// No Live TV access or this source isn't enabled for the viewer.
-	return nil, nil
+	return nil, true, nil
 }
 
 // GuideCoverage reads only stored listings, at one instant and only when
@@ -66,12 +72,11 @@ func (s *Service) GuideCoverage(ctx context.Context, scope addons.Scope, key add
 	now := s.now()
 	result := GuideCoverage{Guides: c.Guides}
 	var profile GuideProfile
-	var visible []accounts.ID
-	if c.Addon.IPTV() && s.iptv != nil {
-		visible, err = s.profileChannels(ctx, user, key)
-		if err != nil {
-			return GuideCoverage{}, err
-		}
+	visible, complete, err := s.profileChannels(ctx, user, key)
+	if err != nil {
+		return GuideCoverage{}, err
+	}
+	if complete {
 		profile.Channels = len(visible)
 		result.Profile = &profile
 	}

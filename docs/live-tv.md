@@ -533,9 +533,11 @@ Before downloading anything again, open **Guides** and choose **Report a problem
 
 These totals cover this catalog's XMLTV mappings before app and viewer filters. They exclude Native EPG listings. Each guide appears in saved order with its download result.
 
-For a TV addon, open **Content › Live TV › Guides and mapping** on the affected catalog. If the channels still play but the grid and **On Now** are empty, reopen the channel list after the addon refreshes. Polyfin checks for changed channel IDs when it reads the complete list. You can also choose **Map channels without a guide** to retry with the saved listings. If a channel still has no match, check its name and XMLTV ID in **Guide mapping**.
+For a TV addon, open **Content › Live TV › Guides and mapping** on the affected catalog. If the channels still play but the grid and **On Now** are empty, reopen the channel list after the addon refreshes. A section may have been unavailable when a guide changed its XMLTV IDs. Polyfin checks for missing automatic matches when it reads the complete list again. You can also choose **Map channels without a guide** to retry with the saved listings. If a channel still has no match, check its name and XMLTV ID in **Guide mapping**.
 
-For IPTV, **Your profile** shows the same source through the signed-in account's channel rules. Opening a shared source as an administrator shows the administrator's own counts. The report never looks up another viewer.
+For TV addons and IPTV, **Your profile** shows the same source through the signed-in account's channel rules. Opening a shared source as an administrator shows the administrator's own counts. The report never looks up another viewer.
+
+The report uses the saved channel list. If an addon page or section is missing, the report explains why the profile counts are unavailable. The copied details include `channelListIncomplete` and omit `profile`. Open **Live TV** when the addon is available, then reopen the report. Reading the report itself never refreshes the source or changes a match.
 
 - `profile.channels` counts visible channels. If it is zero, check Live TV access, the source and its categories, channel rules and **Show in apps**.
 - `profile.mapped` counts visible channels assigned to a guide in this source. If it is zero, check the guide mappings.
@@ -555,7 +557,7 @@ To find the channels behind these gaps, open **Guide mapping › No programme no
 |---|---|
 | Its address is saved | At once |
 | Its refresh is due | After the interval set in **Refresh Live TV lists and guides every (hours)**. Polyfin checks every 5 minutes. |
-| A short guide or a mapped channel is about to run out | After a successful download, Polyfin checks the schedules of the mapped XMLTV channels. It aims to refresh the guide 10 minutes before the first of those schedules ends, even if other channels have days left. Successful downloads still leave at least 30 minutes before the next scheduled attempt. |
+| A short guide or a mapped channel is about to run out | Polyfin checks the schedules after a successful download and when automatic mapping finds a new match. It aims to refresh the guide 10 minutes before the first of those schedules ends, even if other channels have days left. Successful downloads still leave at least 30 minutes before the next scheduled attempt. |
 | Its download failed | 5 minutes after the first failure, 15 minutes after the second, then an hour after each further failure. A longer wait requested by the provider takes precedence. |
 | It is a file of the server that changed, or became unreadable | Within 5 minutes |
 | You press **Download the guides** on the **Guides** page | At once, with every guide of the catalog |
@@ -654,7 +656,7 @@ A channel whose catalog or line-up gives no logo, such as a tuner's, shows the i
 Channels are mapped again from what is kept, without downloading:
 
 - after every download, list refresh and change of an IPTV source's options;
-- when a TV addon lists new channel IDs. Polyfin matches the new channels against the saved guides. A missing page or failed section cannot remove the mappings of channels it leaves out.
+- when a TV addon lists new channel IDs or a missing section returns. Polyfin checks new channels and automatic matches whose XMLTV ID disappeared from the saved guide. A missing page or failed section keeps its previous mappings. The channel total can grow during a partial refresh but only a complete list can reduce it.
 - from **Automatic mapping**, on the **Guides** page. **Map channels without a guide** fills missing matches. When the channel list returns after an outage, this includes automatic matches whose XMLTV ID has disappeared from the new guide. The page updates without discarding unsaved changes to the guide list. **Remap every channel** remaps every channel after asking.
 
 The **Guide mapping** page lists the catalog's channels. You can show all channels, channels with or without a guide, manual assignments, or channels with **No programme now**.

@@ -2033,9 +2033,10 @@ export type CatalogGuides = {
   manual: number
 }
 
-/** Catalog totals before viewer filters, plus this account's IPTV channels when available. */
+/** Catalog totals before viewer filters, plus this account's channels when the saved list is complete. */
 export type GuideCoverage = {
   profile?: { channels: number; mapped: number; onNow: number }
+  channelListIncomplete?: boolean
   channels: number
   mapped: number
   manual: number

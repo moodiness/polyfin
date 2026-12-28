@@ -854,6 +854,8 @@ const common: typeof en = {
   sourceReports: {
     wholeSource: 'Toutes les chaînes de la source',
     yourProfile: 'Votre profil',
+    channelListIncomplete:
+      'La liste des chaînes enregistrée est incomplète. Pour voir les chiffres de votre profil, ouvrez la TV en direct quand l’extension sera disponible, puis rouvrez ce rapport.',
     visibleChannels: 'Chaînes visibles',
     mappedChannels: 'Avec un guide',
     airingChannels: 'Avec un programme en cours',
