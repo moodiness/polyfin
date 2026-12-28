@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.170.0':
+          'Wenn GitHub keinen Mac für den Build von Polyfin Desktop bereitstellen kann, startet automatisch ein neuer Versuch. Alle Prüfungen der Installationspakete bleiben bestehen.',
         '0.169.0':
           'Sobald ein Bereich eines TV-Add-ons wieder verfügbar ist, gleicht Polyfin die Sender mit dem gespeicherten Programmführer ab. Im Bericht siehst du, wie viele Sender für dein Profil sichtbar sind und wie viele eine laufende Sendung anzeigen.',
         '0.168.0':

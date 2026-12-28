@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.170.0':
+          'If GitHub cannot assign a Mac to build Polyfin Desktop, the build retries automatically. All installer checks still apply.',
         '0.169.0':
           'When a TV addon section returns, Polyfin checks its channels against the saved guide. The guide report now shows how many channels your profile can see and how many have a show on now.',
         '0.168.0':

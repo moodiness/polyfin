@@ -1,0 +1,41 @@
+name: Retry an unassigned Mac
+run-name: "Mac availability for CI #${{ github.event.workflow_run.run_number }}, attempt ${{ github.event.workflow_run.run_attempt }}"
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' ||
+       (github.event.workflow_run.head_branch == 'main' &&
+        (github.event.workflow_run.event == 'schedule' ||
+         github.event.workflow_run.event == 'workflow_dispatch')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    concurrency: retry-macos-${{ github.event.workflow_run.id }}
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      # For workflow_run, github.sha belongs to the default branch. Never
+      # execute the triggering revision or download anything it produced.
+      - name: Read the retry policy from the default branch
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/ci_macos_retry.py
+      - name: Check why the Mac job stopped
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci_macos_retry.py
