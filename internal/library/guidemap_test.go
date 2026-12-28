@@ -89,8 +89,14 @@ func TestGuideMappingRecoversWithoutAnotherDownload(t *testing.T) {
 
 func TestReturningChannelsUseTheGuideSavedDuringAnOutage(t *testing.T) {
 	t.Parallel()
-	t.Run("viewer", func(t *testing.T) { checkReturningChannels(t, false) })
-	t.Run("map missing first", func(t *testing.T) { checkReturningChannels(t, true) })
+	t.Run("viewer", func(t *testing.T) {
+		t.Parallel()
+		checkReturningChannels(t, false)
+	})
+	t.Run("map missing first", func(t *testing.T) {
+		t.Parallel()
+		checkReturningChannels(t, true)
+	})
 }
 
 func checkReturningChannels(t *testing.T, mapFirst bool) {
