@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.173.0':
+          'No celular, os botões para salvar e descartar alterações ficam acima do teclado. Você pode filtrar listas longas e continuar vendo o resultado selecionado ao girar o celular. Se o servidor rejeitar um valor, o formulário volta ao campo que precisa de correção.',
         '0.172.0':
           'A seção Integridade mostra quais solicitações aos complementos falharam mesmo após um teste de conexão bem-sucedido. Se a página do catálogo estiver vazia, o Polyfin respeita a espera pedida pela fonte. Quando o Silo salva o progresso no dispositivo, o ponto de retomada na biblioteca é preservado.',
         '0.171.0':

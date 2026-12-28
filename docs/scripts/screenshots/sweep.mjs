@@ -174,6 +174,118 @@ const steps = [
     },
   },
   {
+    name: 'phone save bar with the keyboard open',
+    url: '/settings/general',
+    widths: [390],
+    async act(page) {
+      const field = '#server-name input'
+      const save = 'main button[type="submit"][form]:enabled'
+      const viewport = page.viewport()
+      await page.locator(field).fill('Unsaved name')
+      await page.waitForSelector(save)
+      await rest(page)
+      try {
+        await keyboardSpace(page, 330, 24)
+        await page.waitForFunction(inView, { timeout: 5000 }, 390, field + ':focus', save)
+        const position = await page.evaluate(() => {
+          window.scrollBy({ top: 420, behavior: 'instant' })
+          return window.scrollY
+        })
+        await keyboardSpace(page, 342, 24)
+        if (Math.abs((await page.evaluate(() => scrollY)) - position) > 1) {
+          return [{ kind: 'step', detail: 'resizing a toolbar returned to a field scrolled past' }]
+        }
+        await keyboardSpace(page, null)
+        for (const [width, height] of [
+          [667, 320],
+          [320, 568],
+        ]) {
+          await page.setViewport({ ...viewport, width, height })
+          await page.waitForFunction(inView, { timeout: 5000 }, width, field + ':focus', save)
+        }
+        const aligned = await page.$eval(save, (button) => {
+          const discard = button.parentElement.querySelector('button[type="button"]')
+          const a = discard.getBoundingClientRect()
+          const b = button.getBoundingClientRect()
+          return a.height >= 44 && b.height >= 44 && Math.abs(a.top - b.top) < 1
+        })
+        if (!aligned) return [{ kind: 'step', detail: 'phone save actions wrap or are too small' }]
+      } finally {
+        await keyboardSpace(page, null)
+        await page.setViewport(viewport)
+      }
+    },
+  },
+  {
+    name: 'filter a long list on a phone',
+    url: '/settings/general',
+    widths: [390],
+    async act(page) {
+      const country = '#rating-country button[role="combobox"]'
+      const search = '[popover] input[role="combobox"]:focus'
+      const option = '[popover] [role="option"][data-active]'
+      await page.$eval(country, (field) =>
+        field.scrollIntoView({ block: 'center', behavior: 'instant' }),
+      )
+      await page.locator(country).click()
+      await page.waitForSelector(search)
+      await rest(page)
+      await page.waitForFunction(inView, { timeout: 5000 }, 390, search, option)
+      try {
+        await keyboardSpace(page, 327, 16)
+        await page.keyboard.sendCharacter('Fran')
+        await page.waitForFunction(inView, { timeout: 5000 }, 390, search, option)
+        await page.keyboard.press('Escape')
+        await page.waitForSelector(country + ':focus')
+      } finally {
+        await keyboardSpace(page, null)
+      }
+    },
+  },
+  {
+    name: 'phone search keeps the current result',
+    url: '/users',
+    widths: [390],
+    async act(page) {
+      const field = 'dialog[open] input[role="combobox"]:focus'
+      const match = 'dialog[open] [role="option"][aria-selected="true"]'
+      await page.locator('header button[aria-keyshortcuts]').click()
+      await page.waitForSelector(field)
+      await page.waitForSelector(match)
+      await rest(page)
+      for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown')
+      const current = await page.$eval(match, (item) => item.id)
+      try {
+        await keyboardSpace(page, 305, 24)
+        await page.waitForFunction(inView, { timeout: 5000 }, 390, field, match)
+        if ((await page.$eval(match, (item) => item.id)) !== current) {
+          return [{ kind: 'step', detail: 'opening the keyboard changed the selected result' }]
+        }
+      } finally {
+        await keyboardSpace(page, null)
+      }
+    },
+  },
+  {
+    name: 'phone user form with the keyboard open',
+    url: '/users',
+    widths: [390],
+    async act(page) {
+      await page.locator('main header button:last-child').click()
+      const field = 'dialog[open] input[type="password"]'
+      const submit = 'dialog[open] button[type="submit"]'
+      await page.waitForSelector(field)
+      await page.focus(field)
+      await rest(page)
+      try {
+        await keyboardSpace(page, 315, 32)
+        await page.waitForFunction(inView, { timeout: 5000 }, 390, field + ':focus', submit)
+      } finally {
+        await keyboardSpace(page, null)
+      }
+    },
+  },
+  {
     name: 'search settings with unsaved edits',
     url: '/settings/general',
     widths: [390, 1440],
@@ -480,6 +592,37 @@ async function main() {
   })
   log('Seeding the demo')
   const seeded = await seed(stage)
+  // The dock saves across sections. A name already in use must take the administrator
+  // back to the hidden input, without changing either record in the shared demo.
+  for (const [kind, id, section, taken] of [
+    ['users', seeded.users.Sam, 'profile', 'Robin'],
+    ['groups', seeded.groups.Family, 'name', 'Weekend movie club'],
+  ]) {
+    steps.push({
+      name: `rejected name in another section (${kind})`,
+      url: (kind === 'users' ? '/users/' : '/users/groups/') + id,
+      widths: [390],
+      async act(page) {
+        const link = `main nav a[href$="#${section}"]`
+        const field = `#${section} input:not([type="hidden"])`
+        const issue = `#${section} [role="alert"]`
+        const save = 'main button[type="submit"][form]:enabled'
+        await page.locator(link).click()
+        await page.locator(field).fill(taken)
+        await page.waitForSelector(save)
+        await page.locator('main header a').click()
+        await page.waitForSelector(link, { visible: true })
+        await page.waitForSelector(field, { hidden: true })
+        await page.locator(save).click()
+        await page.waitForFunction(inView, { timeout: 5000 }, 390, field + ':focus', issue, save)
+        // The rejected draft must not trap the administrator in that section.
+        await page.locator('main header a').click()
+        await page.waitForSelector(link, { visible: true, timeout: 5000 })
+      },
+      expected: (error) =>
+        error.source.endsWith(`/admin/api/${kind}/${id}`) && /\b409\b/.test(error.text),
+    })
+  }
   // The guide report can be taller than its preview on a phone. Keep
   // it open for the layout and accessibility checks as well.
   steps.push({
@@ -977,9 +1120,27 @@ async function rest(page) {
   )
 }
 
+// The keyboard can shrink and pan the visible area without resizing the page. Restore the
+// browser's own getters afterwards, including when a check fails.
+async function keyboardSpace(page, height, offsetTop = 0) {
+  await page.evaluate(
+    (height, offsetTop) => {
+      const view = window.visualViewport
+      for (const [key, value] of Object.entries({ height, offsetTop })) {
+        if (height === null) delete view[key]
+        else Object.defineProperty(view, key, { value, configurable: true })
+      }
+      view.dispatchEvent(new Event('resize'))
+    },
+    height,
+    offsetTop,
+  )
+}
+
 // A locator would scroll a clipped link into view, hiding a broken menu or a covered result.
 function inView(width, ...selectors) {
   if (innerWidth !== width) return false
+  const view = window.visualViewport
   return selectors.every((selector) => {
     const element = document.querySelector(selector)
     if (!element) return false
@@ -987,8 +1148,8 @@ function inView(width, ...selectors) {
     return (
       left >= 0 &&
       right <= innerWidth &&
-      top >= 0 &&
-      bottom <= innerHeight &&
+      top >= view.offsetTop &&
+      bottom <= view.offsetTop + view.height &&
       element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
     )
   })

@@ -27,6 +27,7 @@ import {
   Select,
   SkeletonRows,
   TextInput,
+  useFormError,
   useToast,
 } from '@/ui'
 import { UsersArea } from './shared'
@@ -131,6 +132,7 @@ function CreateGroupModal({
     mutation.mutate({ name: name.trim(), ...(copyFrom === '' ? {} : { copyFrom }) })
   }
 
+  const form = useFormError(mutation.error)
   const code = mutation.error instanceof ApiError ? mutation.error.code : null
   // The shared name codes speak of a user and of the user name rule: a group's name has its own.
   const nameError =
@@ -159,7 +161,7 @@ function CreateGroupModal({
         </>
       }
     >
-      <form id={formId} onSubmit={submit} noValidate className="space-y-4 p-5">
+      <form ref={form} id={formId} onSubmit={submit} noValidate className="space-y-4 p-5">
         <Field label={t.groups.name} help={t.groups.nameRule} error={nameError}>
           <TextInput
             value={name}

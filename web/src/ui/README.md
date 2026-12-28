@@ -97,7 +97,9 @@ A page that fails as it draws, or whose file does not load, needs nothing of its
 | An API key, a client secret               | `SecretField` (masked typing, reveal, replace, remove)                                 |
 | Saving a whole page of settings           | `SaveBar`, inside the `<form>`, once per page: the unsaved dock                        |
 
-`SaveBar` is the unsaved dock: "2 changes" (pass `changes`), Discard changes and Save. It shows only while there are changes. On a split page it docks under the section list (`DockSlotContext`, which `PageLayout` provides), elsewhere it sticks to the end of the form, and on a phone it is a bar along the bottom with room kept under the last row: it never covers a row for good. Its Save button submits its form, even from the dock.
+`SaveBar` shows the number of changes (pass `changes`), Discard changes and Save. On a split page it docks under the section list (`DockSlotContext`, which `PageLayout` provides). Elsewhere it sticks to the end of the form. On a phone, including short touch screens in landscape, it follows the bottom of the visual viewport and reserves its measured height under the last row. Its Save button submits its form even from outside the form.
+
+For a form with server validation, pass the mutation error to `useFormError` and attach the returned ref to the form. When a save fails, the first invalid control takes focus. Associate the message with the control through `Field` or `aria-describedby` so it can scroll into view too.
 
 ## Actions
 

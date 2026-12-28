@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.173.0':
+          'Auf dem Smartphone bleiben Speichern und Änderungen verwerfen über der Tastatur. Lange Listen lassen sich filtern und der ausgewählte Treffer bleibt beim Drehen sichtbar. Lehnt der Server einen Wert ab, springt das Formular zum betroffenen Feld.',
         '0.172.0':
           'Der Systemzustand zeigt auch nach erfolgreicher Verbindungsprüfung, welche Add-on-Anfragen fehlgeschlagen sind. Bei leeren Katalogseiten berücksichtigt Polyfin die Wartezeit der Quelle. Speichert Silo den Fortschritt auf dem Gerät, bleibt der Fortschritt in der Mediathek erhalten.',
         '0.171.0':

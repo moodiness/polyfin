@@ -4,20 +4,38 @@ import { createPortal } from 'react-dom'
 import { useI18n } from '@/i18n'
 import { Button, IconButton } from './Button'
 import { cx, rem } from './cx'
-import { FieldError } from './Field'
+import { FieldError, fieldError } from './Field'
+import { watchViewport } from './viewport'
 
 /**
  * Opens a native `<dialog>` as a modal while `open` is true: the page behind is inert, the focus
  * stays inside, and Escape or a click on the backdrop calls `onClose`. The focus returns to where
  * it was when it closes.
  */
-function useModal(open: boolean, onClose?: () => void): RefObject<HTMLDialogElement | null> {
+export function useModal(open: boolean, onClose?: () => void): RefObject<HTMLDialogElement | null> {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = dialog.current
     if (!element) return
     if (open && !element.open) element.showModal()
     if (!open && element.open) element.close()
+    if (!open) return
+    return watchViewport(({ top, bottom, height }, change) => {
+      element.style.insetBlock = `${top}px ${bottom}px`
+      element.style.setProperty('--visible-height', `${height}px`)
+      // When the header and footer would squeeze the form out, scroll the whole panel.
+      element.toggleAttribute('data-short', height < 256)
+      const field = document.activeElement
+      if (
+        change !== 'pan' &&
+        field &&
+        element.contains(field) &&
+        field.matches('input, textarea, select')
+      ) {
+        field.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+        fieldError(field)?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+      }
+    })
   }, [open])
   useEffect(() => {
     const element = dialog.current
@@ -88,7 +106,7 @@ export function ConfirmDialog({
       ref={dialog}
       aria-labelledby={titleId}
       aria-describedby={children ? bodyId : undefined}
-      className="m-auto w-[min(27.5rem,calc(100vw-1.5rem))] rounded-panel p-0 text-ink raised backdrop:bg-scrim backdrop:backdrop-blur-[6px] open:animate-modal"
+      className="m-auto max-h-[calc(var(--visible-height,100dvh)-1.5rem)] w-[min(27.5rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-panel p-0 text-ink raised backdrop:bg-scrim backdrop:backdrop-blur-[6px] open:animate-modal"
     >
       <div className="px-5 pt-5 pb-4">
         <h2 id={titleId} className="text-group text-ink">
@@ -179,7 +197,7 @@ export function Modal({
       aria-labelledby={titleId}
       style={{ width: `min(${rem(width)}, calc(100vw - 1.5rem))` }}
       className={cx(
-        'm-auto max-h-[min(85dvh,calc(100dvh-1.5rem))] max-w-none flex-col overflow-hidden rounded-panel p-0 text-ink raised outline-none open:flex open:animate-modal',
+        'm-auto max-h-[min(85dvh,calc(var(--visible-height,100dvh)-1.5rem))] max-w-none scroll-py-3 flex-col overflow-y-auto overscroll-contain rounded-panel p-0 text-ink raised outline-none open:not-data-short:flex open:animate-modal',
         'backdrop:bg-scrim backdrop:backdrop-blur-[6px]',
       )}
     >
@@ -191,11 +209,11 @@ export function Modal({
           <IconButton label={t.ui.close} icon={XIcon} onClick={onClose} className="ml-auto" />
         )}
       </div>
-      <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div ref={body} className="min-h-0 flex-1 scroll-py-3 overflow-y-auto overscroll-contain">
         {children}
       </div>
       {footer && (
-        <div className="flex shrink-0 flex-wrap justify-end gap-2 px-5 py-3.5 shadow-[inset_0_1px_0_var(--color-line-2)]">
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 px-5 py-3.5 shadow-[inset_0_1px_0_var(--color-line-2)] max-[24rem]:gap-1 max-[24rem]:p-2.5 max-[24rem]:[&>button]:px-2.5">
           {footer}
         </div>
       )}

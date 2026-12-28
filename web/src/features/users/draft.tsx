@@ -9,6 +9,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
+import { useNavigate } from 'react-router'
 import {
   ApiError,
   groupSections,
@@ -20,7 +21,7 @@ import {
 import { useSessionUser } from '@/app/session'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
-import { SaveBar, useToast } from '@/ui'
+import { SaveBar, useFormError, useToast } from '@/ui'
 import { groupSaved, refreshGroupIfGone, refreshIfGone, userSaved } from './shared'
 import type { LimitsTarget } from './UserForms'
 
@@ -87,6 +88,7 @@ export function DraftForm({
 }) {
   const { t } = useI18n()
   const toast = useToast()
+  const navigate = useNavigate()
   const self = useSessionUser()
   const [counts, setCounts] = useState<Record<string, number>>({})
   const patches = useRef(new Map<string, () => DraftPatch | null>())
@@ -133,6 +135,15 @@ export function DraftForm({
           : t.groups.nameRule
         : errorMessage(t, save.error)
 
+  // On a phone the dock can submit a section that is no longer on screen. Return to it
+  // once per failure, leaving the user free to move away with the draft still intact.
+  const form = useFormError(aboutName ? save.error : null)
+  useEffect(() => {
+    if (!aboutName) return
+    const section = target.kind === 'group' ? 'name' : 'profile'
+    if (document.getElementById(section)?.hidden) void navigate(`#${section}`)
+  }, [aboutName, save.error, target.kind, navigate])
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     // A form in a dialog opened from a section submits through the page in React's tree only.
@@ -144,6 +155,7 @@ export function DraftForm({
       const own = part()
       if (own === null) {
         setInvalid(true)
+        if (document.getElementById(id)?.hidden) void navigate(`#${id}`)
         return
       }
       const { ownSections: chosen, ...values } = own
@@ -166,6 +178,7 @@ export function DraftForm({
 
   return (
     <form
+      ref={form}
       noValidate
       onSubmit={submit}
       onChange={() => {

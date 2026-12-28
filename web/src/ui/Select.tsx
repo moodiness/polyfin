@@ -14,6 +14,8 @@ import { createPortal } from 'react-dom'
 import { useI18n } from '@/i18n'
 import { cx, rem, scaledPx, searchable } from './cx'
 import { useField } from './Field'
+import { useActiveInView } from './scroll'
+import { watchViewport } from './viewport'
 import {
   control,
   fieldBox,
@@ -71,11 +73,13 @@ function ListPopover({
     if (typeof list.showPopover === 'function' && !list.matches(':popover-open')) {
       list.showPopover()
     }
+    let visibleTop = 0
+    let visibleEnd = 0
     function place() {
       const field = anchor.current
       if (!field || !list) return
       const box = field.getBoundingClientRect()
-      const top = topBarBottom(host)
+      const top = Math.max(0, topBarBottom(host))
       if (box.bottom <= top) {
         dismiss.current()
         return
@@ -90,20 +94,35 @@ function ListPopover({
       list.style.minWidth = `${Math.min(box.width, width - 2 * listEdge)}px`
       list.style.maxWidth = `${Math.min(width - 2 * listEdge, Math.max(box.width, listWidth))}px`
       list.style.maxHeight = `${listHeight}px`
-      const below = height - box.bottom - listGap - listEdge
-      const above = box.top - listGap - top - listEdge
+      // The keyboard may cover the trigger while the search in its list still has focus.
+      // Keep both ends of the list in the visible area, even after the top bar scrolls away.
+      const start = Math.max(top, visibleTop) + listEdge
+      const end = visibleEnd - listEdge
+      const belowStart = Math.max(start, box.bottom + listGap)
+      const aboveEnd = Math.min(end, box.top - listGap)
+      const below = end - belowStart
+      const above = aboveEnd - start
       const up = list.offsetHeight > below && above > below
-      list.style.maxHeight = `${Math.max(0, Math.min(listHeight, up ? above : below))}px`
-      list.style.top = up ? 'auto' : `${box.bottom + listGap}px`
-      list.style.bottom = up ? `${height - box.top + listGap}px` : 'auto'
+      // In landscape there may be room for the search and a result only over the trigger.
+      const cover = Math.max(above, below) < scaledPx(104) && list.contains(document.activeElement)
+      const space = cover ? end - start : up ? above : below
+      list.style.maxHeight = `${Math.max(0, Math.min(listHeight, space))}px`
+      list.style.top = cover ? `${start}px` : up ? 'auto' : `${belowStart}px`
+      list.style.bottom = up && !cover ? `${height - aboveEnd}px` : 'auto'
       list.style.left = `${Math.max(listEdge, Math.min(box.left, width - listEdge - list.offsetWidth))}px`
     }
-    place()
+    const stop = watchViewport(({ top, height }) => {
+      visibleTop = top
+      visibleEnd = top + height
+      place()
+    })
     const resized = new ResizeObserver(place)
     resized.observe(list)
     if (anchor.current) resized.observe(anchor.current)
-    window.addEventListener('scroll', place, true)
-    window.addEventListener('resize', place)
+    function onScroll(event: Event) {
+      if (event.target instanceof Node && !list?.contains(event.target)) place()
+    }
+    window.addEventListener('scroll', onScroll, true)
     function onPointerDown(event: PointerEvent) {
       const target = event.target as Node
       if (!list?.contains(target) && !anchor.current?.contains(target)) dismiss.current()
@@ -111,8 +130,8 @@ function ListPopover({
     document.addEventListener('pointerdown', onPointerDown, true)
     return () => {
       resized.disconnect()
-      window.removeEventListener('scroll', place, true)
-      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', onScroll, true)
+      stop()
       document.removeEventListener('pointerdown', onPointerDown, true)
     }
   }, [anchor, ref, host])
@@ -131,20 +150,6 @@ function ListPopover({
     </div>,
     host,
   )
-}
-
-/** Scrolls the list so the option with this id shows. */
-function useActiveInView(list: RefObject<HTMLElement | null>, activeId: string | undefined) {
-  useLayoutEffect(() => {
-    const scroller = list.current
-    const item = activeId === undefined ? null : document.getElementById(activeId)
-    if (!scroller || !item) return
-    if (item.offsetTop < scroller.scrollTop) scroller.scrollTop = item.offsetTop - scaledPx(gap)
-    else if (item.offsetTop + item.offsetHeight > scroller.scrollTop + scroller.clientHeight) {
-      scroller.scrollTop =
-        item.offsetTop + item.offsetHeight - scroller.clientHeight + scaledPx(gap)
-    }
-  }, [list, activeId])
 }
 
 const listboxClass = 'relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5'

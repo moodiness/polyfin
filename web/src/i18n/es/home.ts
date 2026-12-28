@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.173.0':
+          'En el teléfono, Guardar y Descartar cambios permanecen encima del teclado. Puedes filtrar listas largas sin perder de vista el resultado seleccionado al girar el teléfono. Si el servidor rechaza un valor, el formulario vuelve al campo que debes corregir.',
         '0.172.0':
           'El estado del sistema muestra qué solicitudes a las extensiones fallaron aunque la conexión vuelva a funcionar. Si la página del catálogo está vacía, Polyfin respeta la espera que pide la fuente. Cuando Silo guarda el progreso en el dispositivo, se conserva el punto de reanudación de la biblioteca.',
         '0.171.0':

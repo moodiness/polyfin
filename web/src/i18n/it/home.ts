@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.173.0':
+          'Sul telefono, i pulsanti per salvare e annullare le modifiche restano sopra la tastiera. Puoi filtrare gli elenchi lunghi e vedere il risultato selezionato anche quando ruoti il telefono. Se il server rifiuta un valore, il modulo torna al campo da correggere.',
         '0.172.0':
           'Lo stato di salute mostra quali richieste agli add-on sono fallite anche dopo un controllo della connessione riuscito. Se la pagina del catalogo è vuota, Polyfin rispetta l’attesa richiesta dalla fonte. Quando Silo salva i progressi sul dispositivo, il punto di ripresa nella libreria resta invariato.',
         '0.171.0':

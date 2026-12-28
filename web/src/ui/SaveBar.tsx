@@ -13,21 +13,71 @@ import { createPortal } from 'react-dom'
 import { useI18n } from '@/i18n'
 import { Button } from './Button'
 import { cx } from './cx'
-import { FieldError } from './Field'
+import { FieldError, revealPhoneField } from './Field'
+import { watchViewport } from './viewport'
 
 /**
  * The place of the unsaved dock on a split page: an element under the section list, which
- * `PageLayout` provides. From 768 px up, a SaveBar moves into it; without it, the SaveBar draws
+ * `PageLayout` provides. On a wide screen a SaveBar moves into it; without it, the SaveBar draws
  * itself where it is, and on a phone it is a bar along the bottom (see SaveBar).
  */
 export const DockSlotContext = createContext<HTMLElement | null>(null)
 
-const wide = '(min-width: 48rem)'
+// A phone on its side can be wide enough for a sidebar with little height for the dock.
+const phone = '(width < 48rem), (pointer: coarse) and (height < 30rem)'
 
-function subscribeWide(onChange: () => void) {
-  const query = matchMedia(wide)
+function subscribePhone(onChange: () => void) {
+  const query = matchMedia(phone)
   query.addEventListener('change', onChange)
   return () => query.removeEventListener('change', onChange)
+}
+
+// Keep the last control reachable even when a translated label wraps or a save error appears.
+// Only move the page on focus and layout changes, never while the user scrolls past a field.
+function fitPhoneForm(anchor: HTMLElement, bar: HTMLElement, shown: boolean) {
+  const form = anchor.closest('form')
+  if (!form) return
+  let visibleTop = 0
+  let visibleBottom = 0
+
+  const reveal = () => {
+    const field = document.activeElement
+    if (
+      !field ||
+      !form.contains(field) ||
+      !field.matches('input, textarea, select, :focus-visible')
+    )
+      return
+    revealPhoneField(field, anchor)
+  }
+
+  const reserve = (bottom: number) => {
+    visibleBottom = bottom
+    anchor.style.height = `${window.innerHeight - bottom + visibleTop}px`
+  }
+  const stop = watchViewport(({ top, bottom, height }, change) => {
+    // If the user scrolled away, a browser toolbar opening or closing should not pull them back.
+    const rect = change === 'height' ? document.activeElement?.getBoundingClientRect() : null
+    const inView = rect && rect.top < visibleBottom && rect.bottom > visibleTop
+    bar.style.setProperty('--keyboard', `${bottom}px`)
+    bar.style.setProperty('--visible-height', `${height}px`)
+    visibleTop = top
+    reserve(shown ? bar.offsetTop : top + height)
+    if (change === 'layout' || inView) reveal()
+  })
+  const observer = new ResizeObserver(() => {
+    if (!shown || visibleBottom === bar.offsetTop) return
+    reserve(bar.offsetTop)
+    reveal()
+  })
+  if (shown) observer.observe(bar)
+  form.addEventListener('focusin', reveal)
+  return () => {
+    stop()
+    observer.disconnect()
+    form.removeEventListener('focusin', reveal)
+    anchor.style.removeProperty('height')
+  }
 }
 
 /**
@@ -72,13 +122,14 @@ export function SaveBar({
   const { t } = useI18n()
   const slot = use(DockSlotContext)
   const anchor = useRef<HTMLDivElement>(null)
-  const isWide = useSyncExternalStore(subscribeWide, () => matchMedia(wide).matches)
+  const bar = useRef<HTMLDivElement>(null)
+  const isPhone = useSyncExternalStore(subscribePhone, () => matchMedia(phone).matches)
   const ownId = useId()
   const [formId, setFormId] = useState<string | undefined>(undefined)
   const [phoneHost, setPhoneHost] = useState<HTMLElement | null>(null)
   const shown = dirty || saving
-  const docked = slot !== null && isWide
-  const host = docked ? slot : isWide ? null : phoneHost
+  const docked = slot !== null && !isPhone
+  const host = isPhone ? phoneHost : slot
 
   // The dock may leave the form's DOM: its Save button names the form by id.
   useLayoutEffect(() => {
@@ -90,14 +141,24 @@ export function SaveBar({
     setFormId(form.id)
   }, [ownId])
 
+  useLayoutEffect(() => {
+    if (!isPhone || !host || !anchor.current || !bar.current) return
+    return fitPhoneForm(anchor.current, bar.current, shown)
+  }, [host, isPhone, shown])
+
   const count = changes === undefined ? t.ui.unsaved : t.ui.changes(changes)
+  const action = isPhone
+    ? 'min-h-[44px]! min-w-0 whitespace-normal! text-balance max-[24rem]:px-2!'
+    : docked
+      ? 'w-full'
+      : ''
 
   const discard = onDiscard && (
     <Button
       size="sm"
       onClick={onDiscard}
       disabled={saving}
-      className={cx('max-md:ml-auto', docked ? 'md:w-full' : 'md:justify-self-start')}
+      className={cx(action, !isPhone && !docked && 'justify-self-start')}
     >
       {t.ui.discard}
     </Button>
@@ -112,8 +173,7 @@ export function SaveBar({
       icon={CheckIcon}
       loading={saving}
       disabled={!shown}
-      // When the bar wraps on a narrow phone, Save stays at the right.
-      className={cx('max-md:ml-auto', docked && 'md:w-full')}
+      className={cx(action, isPhone && !onDiscard && 'col-end-[-1]')}
     >
       {saving ? (savingLabel ?? t.common.saving) : (saveLabel ?? t.common.save)}
     </Button>
@@ -121,6 +181,7 @@ export function SaveBar({
 
   const dock = (
     <div
+      ref={bar}
       inert={!shown}
       className={cx(
         'z-30 rounded-panel raised transition-[translate,opacity] duration-500 ease-nuit motion-reduce:transition-none',
@@ -129,24 +190,33 @@ export function SaveBar({
           ? 'pointer-events-auto translate-y-0 opacity-100'
           : 'pointer-events-none translate-y-8 opacity-0',
         // A bar along the bottom of a phone.
-        'max-md:fixed max-md:inset-x-2.5 max-md:bottom-2.5 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-1.5 max-md:rounded-panel max-md:py-1.5 max-md:pr-1.5 max-md:pl-3.5',
+        isPhone
+          ? 'fixed inset-x-2.5 bottom-[calc(var(--keyboard,0px)+max(0.625rem,env(safe-area-inset-bottom)))] grid grid-cols-2 gap-1.5 p-1.5 min-[24rem]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] min-[32rem]:grid-cols-[minmax(0,1fr)_auto_auto]'
+          : 'gap-x-2 gap-y-2.5 px-2.5 pt-3 pb-2.5',
         // A card at the end of the form: Discard and Save side by side. Docked under the section
         // list, the column is too narrow for both in most languages: one column, Save first and
         // full width, Discard under it.
-        'md:gap-x-2 md:gap-y-2.5 md:px-2.5 md:pt-3 md:pb-2.5',
-        docked ? 'md:grid-cols-1' : 'md:grid-cols-[1fr_auto]',
-        docked || shown ? 'md:grid' : 'md:hidden',
-        docked ? 'md:w-full' : 'md:sticky md:bottom-7 md:mt-8 md:ml-auto md:w-max md:min-w-[16rem]',
+        docked && 'grid w-full grid-cols-1',
+        !isPhone &&
+          !docked &&
+          (shown
+            ? 'sticky bottom-7 mt-8 ml-auto grid w-max min-w-[16rem] grid-cols-[1fr_auto]'
+            : 'hidden'),
       )}
     >
-      <div className="flex min-w-0 items-center gap-2.5 font-semibold text-control text-ink max-md:mr-auto max-md:gap-2 md:col-span-full md:pl-2">
+      <div
+        className={cx(
+          'flex min-w-0 items-center pl-2 font-semibold text-ink',
+          isPhone
+            ? 'gap-2 text-small max-[32rem]:col-span-full'
+            : 'col-span-full gap-2.5 text-control',
+        )}
+      >
         <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-link" />
-        <span className="min-w-0 max-md:whitespace-nowrap">{count}</span>
+        <span className="min-w-0">{count}</span>
       </div>
-      {note !== undefined && (
-        <p className="text-small text-ink-2 max-md:hidden md:col-span-full md:-mt-1.5 md:pl-6.5">
-          {note}
-        </p>
+      {!isPhone && note !== undefined && (
+        <p className="col-span-full -mt-1.5 pl-6.5 text-small text-ink-2">{note}</p>
       )}
       {docked ? (
         <>
@@ -155,12 +225,17 @@ export function SaveBar({
         </>
       ) : (
         <>
-          {discard ?? <span className="max-md:hidden" />}
+          {discard ?? (!isPhone && <span />)}
           {save}
         </>
       )}
       {error && (
-        <div className="basis-full pt-1 md:col-span-full md:px-2">
+        <div
+          className={cx(
+            'col-span-full min-w-0 px-2 pt-1 wrap-anywhere',
+            isPhone && 'max-h-[calc(var(--visible-height,100dvh)/4)] overflow-y-auto',
+          )}
+        >
           <FieldError>{error}</FieldError>
         </div>
       )}
@@ -169,7 +244,7 @@ export function SaveBar({
 
   return (
     <>
-      <div ref={anchor} aria-hidden="true" className={cx(shown && 'max-md:h-[4.5rem]')} />
+      <div ref={anchor} data-phone-space={isPhone || undefined} aria-hidden="true" />
       {/* Says the count as it changes, and "All changes saved" once a save went through. */}
       <p aria-live="polite" className="sr-only">
         {shown ? count : t.ui.allSaved}

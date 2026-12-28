@@ -39,6 +39,8 @@ The pages of Content and System show as smaller words under the page's title. Th
 - Below 1280 px, **Search** and **Web player** show their icons alone. The areas keep their words in the row down to 768 px.
 - Below 768 px, the top row keeps the logo, search, the web player, the account and a menu button. The button carries Health's count. Open the menu to see the areas and their pages, account pages, language and **Sign out**. On a tall phone screen, search and the close button stay in view as you scroll.
 
+On a phone, **Search** keeps the highlighted result in view when the keyboard opens. Long lists with a search box, such as **Rating country** in **Settings › General**, also adjust to the space above the keyboard. In a short landscape window, scroll the whole dialog to reach the buttons.
+
 ### The web player link
 
 When the server serves a web player, the bar has a link to it (see [Back to the web player](web-client.md#back-to-the-web-player)):
@@ -467,6 +469,7 @@ API details: [Server logs](jellyfin-api.md#server-logs-in-the-jellyfin-api).
 - **Expert mode** reveals advanced controls in **General**, **Playback**, **Version choice**, **Conversion (transcoding)**, **Content** and **Catalogs**. These sections start with common settings. The tab remembers your choice.
 - Opening a search result or direct link displays the full section without changing your preference. Save or discard edits before leaving expert mode.
 - Each section page saves only its own changes.
+- On a phone, **Discard changes** and **Save** stay together above the keyboard. Scroll to the end of the form to bring its last row above the buttons. If the server rejects a field, the form returns to it and keeps your other edits.
 - While results are open, the form keeps your edits. Clear the search to return to the same place in the form and see **Save** and **Discard changes** again. Leaving a section with unsaved changes asks first.
 - **Settings › Diagnostics** ends with the `POLYFIN_*` variables in effect, read only. Secrets are hidden, and the database URL shows its host and database only.
 

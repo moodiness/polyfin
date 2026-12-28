@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.173.0':
+          'Sur téléphone, les boutons d’enregistrement et d’annulation restent au-dessus du clavier. Vous pouvez filtrer les longues listes et garder le résultat sélectionné en vue en tournant le téléphone. Si le serveur refuse une valeur, le formulaire revient au champ à corriger.',
         '0.172.0':
           'Dans Santé, les requêtes en échec restent visibles même si l’addon répond au test de connexion. Si une page du catalogue est vide, Polyfin respecte le délai demandé par la source. Quand Silo enregistre la progression sur l’appareil, la reprise dans la bibliothèque reste intacte.',
         '0.171.0':
