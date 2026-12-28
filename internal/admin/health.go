@@ -699,6 +699,15 @@ type addonHealthJSON struct {
 	// Refusals are the kinds of requests the addon refused when last
 	// asked for them, the latest first (see stremio.Health.Refusals).
 	Refusals []refusalJSON `json:"refusals"`
+	// The last hour's unanswered operations, newest first. No provider text.
+	RequestFailures []requestFailureJSON `json:"requestFailures,omitempty"`
+}
+
+type requestFailureJSON struct {
+	Request string    `json:"request"`
+	Failure string    `json:"failure"`
+	Count   int       `json:"count"`
+	At      time.Time `json:"at"`
 }
 
 // refusalJSON is an addon's last refusal of a kind of request (see
@@ -1020,6 +1029,9 @@ func (h *handler) addonHealth(addon addons.Addon, scope ownedScope) addonHealthJ
 			Answers: notice.Answers, Background: notice.Background, FirstAt: notice.First, LastAt: notice.Last})
 	}
 	result.Refusals = newRefusalsJSON(health.Refusals)
+	for _, f := range health.RequestFailures {
+		result.RequestFailures = append(result.RequestFailures, requestFailureJSON{f.Request, f.Failure, f.Count, f.At})
+	}
 	return result
 }
 

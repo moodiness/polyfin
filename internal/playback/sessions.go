@@ -2,11 +2,25 @@ package playback
 
 import (
 	"cmp"
+	"context"
 	"sync"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 )
+
+type clientProgressKey struct{}
+
+// WithClientProgress marks an internal playback report whose position
+// belongs to the player. The server still follows the live session.
+func WithClientProgress(ctx context.Context) context.Context {
+	return context.WithValue(ctx, clientProgressKey{}, true)
+}
+
+// ClientKeepsProgress reports whether the player keeps the resume point.
+func ClientKeepsProgress(ctx context.Context) bool {
+	return ctx.Value(clientProgressKey{}) == true
+}
 
 // PlayState is what a player reports about the item it plays.
 type PlayState struct {
@@ -30,6 +44,9 @@ type PlayState struct {
 	Next   accounts.ID
 	// Failed is set on a stop the app reports as failed.
 	Failed bool
+	// ClientProgress stays with the play so an idle stop without a
+	// request also leaves the library's resume point alone.
+	ClientProgress bool
 }
 
 // NowPlaying is what one device plays, as last reported.

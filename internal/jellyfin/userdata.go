@@ -688,6 +688,12 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 		runtime = h.playedRuntime(ctx, user, item, mediaSource, starts)
 	}
 	h.followPlayback(ctx, user, device, event, state, positionKnown, playing, item, runtime)
+	// Silo's player can keep its own progress, including when a channel
+	// plays a library movie. Keep the session visible without changing
+	// the movie's play count, watch state or resume point.
+	if state.ClientProgress {
+		return item, false, true
+	}
 	// Channels, and videos that play live, have no user data; nothing is
 	// read from their streams for thumbnails or speech.
 	if item.Kind == library.KindChannel || h.reportedLive(ctx, user, item, mediaSource) {

@@ -394,7 +394,9 @@ const system: typeof en = {
       addonsHelp:
         'Com base nas requisições feitas a cada complemento desde que o servidor foi iniciado, para os aplicativos e em segundo plano. “Verificar” solicita o manifesto a um complemento uma vez, no máximo uma vez por minuto. “Verificar tudo” faz isso com cada complemento, os de um mesmo servidor um após o outro.',
       noAddons: 'O servidor não tem nenhum complemento.',
+      failedRequests: 'Solicitações da última hora ainda sem sucesso',
       addonStatus: {
+        partial: 'Disponibilidade parcial',
         ok: 'Respondendo',
         failing: 'Com falha',
         unknown: 'Nenhuma requisição desde o início',

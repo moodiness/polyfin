@@ -397,7 +397,9 @@ const system: typeof en = {
       addonsHelp:
         'Según las solicitudes hechas a cada extensión desde que se inició el servidor, para las aplicaciones y en segundo plano. «Comprobar» pide su manifiesto a una extensión una vez, como máximo una vez por minuto. «Comprobar todo» lo hace con cada extensión, las de un mismo servidor una tras otra.',
       noAddons: 'El servidor no tiene ninguna extensión.',
+      failedRequests: 'Solicitudes de la última hora que aún no han tenido éxito',
       addonStatus: {
+        partial: 'Disponibilidad parcial',
         ok: 'Responde',
         failing: 'Con errores',
         unknown: 'Ninguna solicitud desde el inicio',

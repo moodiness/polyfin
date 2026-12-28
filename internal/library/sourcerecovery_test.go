@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"slices"
 	"sync"
 	"testing"
@@ -31,7 +32,7 @@ func TestSearchRecoverySharesTheAnswerAcrossACacheMiss(t *testing.T) {
 		a := searchAddon("one", "First", false, movies...)
 		e := newAskingEnv(t, a)
 		src := source{addon: installed{addon: e.env.addon(t), shared: true}, catalog: a.manifest.Catalogs[0], search: "Harbor"}
-		ctx := context.WithValue(t.Context(), availabilityKey{}, true)
+		ctx := context.WithValue(t.Context(), availabilityKey{}, &catalogRetry{})
 		e.addon.mu.Lock()
 		e.addon.failing = "search="
 		e.addon.mu.Unlock()
@@ -69,7 +70,7 @@ func TestConcurrentCatalogSearchHonoursANewRetryAfter(t *testing.T) {
 	a := searchAddon("find", "Find", false, "Bay")
 	e := newAskingEnv(t, a)
 	src := source{addon: installed{addon: e.env.addon(t), shared: true}, catalog: a.manifest.Catalogs[0], search: "Bay"}
-	ctx := context.WithValue(t.Context(), availabilityKey{}, true)
+	ctx := context.WithValue(t.Context(), availabilityKey{}, &catalogRetry{})
 	e.addon.mu.Lock()
 	e.addon.refusing, e.addon.retryAfter = true, "60"
 	e.addon.mu.Unlock()
@@ -89,6 +90,35 @@ func TestConcurrentCatalogSearchHonoursANewRetryAfter(t *testing.T) {
 	e.addon.mu.Unlock()
 	if page, err := e.service.readPage(t.Context(), src, 0); err != nil || len(page) != 1 {
 		t.Fatalf("ordinary search: %v, %v", page, err)
+	}
+}
+
+func TestConcurrentCatalogPageSharesThePauseAfterAFailure(t *testing.T) {
+	t.Parallel()
+	a := pagedAddon(30, 10)
+	e := newAskingEnv(t, a)
+	src := source{addon: installed{addon: e.env.addon(t), shared: true}, catalog: a.manifest.Catalogs[0]}
+	ctx := context.WithValue(t.Context(), availabilityKey{}, &catalogRetry{})
+	e.addon.mu.Lock()
+	e.addon.failing = "skip=10"
+	e.addon.mu.Unlock()
+	delayed := &delayedPageReader{Context: ctx, beforeJoin: func() {
+		if _, err := e.service.readPage(ctx, src, 10); err == nil {
+			t.Fatal("expected a failed page")
+		}
+	}}
+	if _, err := e.service.readPage(delayed, src, 10); !errors.Is(err, errPageRetry) {
+		t.Errorf("delayed reader: %v", err)
+	}
+	if calls, _, _ := e.addon.counts(); calls != 1 {
+		t.Errorf("%d requests during a single failure, want 1", calls)
+	}
+	e.addon.mu.Lock()
+	e.addon.failing = ""
+	e.addon.mu.Unlock()
+	e.wait(catalogWaitFirst)
+	if items, err := e.service.readPage(ctx, src, 10); err != nil || len(items) != 10 {
+		t.Fatalf("recovered page: %d titles, %v", len(items), err)
 	}
 }
 
@@ -153,6 +183,48 @@ func TestAvailabilityRespectsTheSearchRetryAfter(t *testing.T) {
 			}
 			check(1, false, 2)
 		})
+	}
+}
+
+func TestAvailabilityWaitsForBothUnavailableSources(t *testing.T) {
+	t.Parallel()
+	e := newAskingEnv(t, searchAddon("first", "First", false, "Bay"))
+	e.addon.mu.Lock()
+	e.addon.refusing, e.addon.retryAfter = true, "90"
+	e.addon.mu.Unlock()
+	second := &askingAddon{fakeAddon: searchAddon("second", "Second", false, "Bay View"), refusing: true, retryAfter: "20"}
+	server := httptest.NewServer(second)
+	t.Cleanup(server.Close)
+	if _, err := e.addons.Install(t.Context(), addons.Shared(), server.URL+"/manifest.json", false); err != nil {
+		t.Fatal(err)
+	}
+	check := func() Page {
+		t.Helper()
+		p, err := e.service.AvailabilityTitles(t.Context(), e.member, "Bay", accounts.ID{}, 0, 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, seconds := range []int{90, 80} {
+		p := check()
+		want := time.Duration(seconds) * time.Second
+		if len(p.Items) != 0 || !p.SourcesIncomplete || p.RetryAfter > want || p.RetryAfter < want-5*time.Second {
+			t.Fatalf("after two refusals: %d titles, incomplete %t, retry after %v, want about %v", len(p.Items), p.SourcesIncomplete, p.RetryAfter, want)
+		}
+		e.wait(10 * time.Second)
+	}
+	for _, a := range []*askingAddon{e.addon, second} {
+		if asked, _, _ := a.counts(); asked != 1 {
+			t.Fatalf("got %d requests during the pause, want 1", asked)
+		}
+		a.mu.Lock()
+		a.refusing = false
+		a.mu.Unlock()
+	}
+	e.wait(70 * time.Second)
+	if p := check(); len(p.Items) != 2 || p.SourcesIncomplete || p.RetryAfter != 0 {
+		t.Fatalf("after recovery: %d titles, incomplete %t, retry after %v", len(p.Items), p.SourcesIncomplete, p.RetryAfter)
 	}
 }
 

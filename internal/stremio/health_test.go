@@ -15,6 +15,67 @@ import (
 	"github.com/moodiness/polyfin/internal/metrics"
 )
 
+func TestHealthWaitsForTheSameKindOfRequestToRecover(t *testing.T) {
+	t.Parallel()
+	var status atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write([]byte(`{"metas":[],"streams":[]}`))
+	}))
+	defer server.Close()
+	client := NewClient("test")
+	now := time.Now()
+	client.health.now = func() time.Time { return now }
+	url := server.URL + "/secret/manifest.json"
+	ask := func(code int, search bool) {
+		status.Store(int32(code))
+		var extra []ExtraValue
+		if search {
+			extra = []ExtraValue{{Name: "search", Value: "private title"}}
+		}
+		_, _ = client.Catalog(t.Context(), url, "movie", "top", extra, false)
+	}
+	health := func() Health {
+		h, _ := client.Health(url, false)
+		return h
+	}
+	ask(503, true)
+	ask(200, false)
+	ask(500, true)
+	ask(200, false)
+	h := health()
+	want := RequestFailure{"search", FailureServerError, 2, now}
+	if h.Failure != "" || h.FailuresInRow != 0 || len(h.RequestFailures) != 1 || h.RequestFailures[0] != want {
+		t.Fatalf("after a catalog answer: %+v", h)
+	}
+	h.RequestFailures[0].Request = "changed"
+	status.Store(429)
+	_, _ = client.Catalog(WithOrigin(t.Context(), OriginPreload), url, "movie", "top", []ExtraValue{{Name: "search", Value: "test"}}, false)
+	status.Store(503)
+	_, _ = client.Streams(t.Context(), url, "movie", "tt1", false)
+	if f := health().RequestFailures; len(f) != 2 || f[0].Request != "stream" || f[1] != want {
+		t.Fatalf("independent failures: %+v", f)
+	}
+	ask(200, true)
+	if f := health().RequestFailures; len(f) != 1 || f[0].Request != "stream" {
+		t.Fatalf("successful empty search: %+v", f)
+	}
+	status.Store(404)
+	_, _ = client.Streams(t.Context(), url, "movie", "tt1", false)
+	if f := health().RequestFailures; len(f) != 0 {
+		t.Fatalf("answered with no file: %+v", f)
+	}
+	ask(500, false)
+	now = now.Add(FailureRun + time.Second)
+	if f := health().RequestFailures; len(f) != 0 {
+		t.Fatalf("expired failure: %+v", f)
+	}
+	ask(503, false)
+	if f := health().RequestFailures; len(f) != 1 || f[0].Count != 1 || f[0].Request != "catalog" {
+		t.Fatalf("new run: %+v", f)
+	}
+}
+
 func TestHealthFollowsTheRequestsMadeToAnAddon(t *testing.T) {
 	t.Parallel()
 	var status atomic.Int32

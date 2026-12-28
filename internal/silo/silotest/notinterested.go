@@ -17,6 +17,10 @@ import (
 // (APIv2Client.setNotInterested and setMembership,
 // Networking/APIv2/APIv2Client.swift).
 //
+// The Apple app checks the list separately. offersNotInterested
+// (Networking/APIv2/APIv2Client+PersonalLists.swift) requires state
+// available and allowed other than false.
+//
 // Android also reads user_state.not_interested on cards and details
 // (shared model/catalog/CatalogModels.kt and network/apiv2/
 // CatalogDetailReadV2Models.kt). MembershipV2Api.notInterestedAvailable

@@ -179,6 +179,10 @@ test('addon reports drop free text and unknown codes and do not invent a respons
     requests: 9,
     failures: 2,
     failuresInRow: 2,
+    requestFailures: [
+      { request: 'stream', failure: 'timeout', count: 2, at },
+      { request: privateText, failure: 'fictional', count: -1, at },
+    ],
     failure: 'timeout',
     lastSuccessAt: at,
     catalogsWaitUntil: at,
@@ -199,6 +203,10 @@ test('addon reports drop free text and unknown codes and do not invent a respons
     requests: 9,
     failures: 2,
     consecutiveFailures: 2,
+    requestFailures: [
+      { request: 'stream', failure: 'timeout', count: 2 },
+      { request: null, failure: null, count: null },
+    ],
     failure: 'timeout',
     responseMs: 1400,
     catalogsWaiting: true,
@@ -209,9 +217,16 @@ test('addon reports drop free text and unknown codes and do not invent a respons
       { origin: null, requests: 6, failures: 2 },
     ],
   })
-  const bad = { ...data, lastSuccessAt: null, failure: privateText, failures: -1 }
+  const bad = {
+    ...data,
+    requestFailures: undefined,
+    lastSuccessAt: null,
+    failure: privateText,
+    failures: -1,
+  }
   const unknown = read({ area: 'addon', data: bad })
   assert.equal(unknown.failure, null)
+  assert.deepEqual(unknown.requestFailures, [])
   assert.equal(unknown.responseMs, null)
   assert.equal(unknown.failures, null)
 })

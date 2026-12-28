@@ -400,7 +400,9 @@ const system: typeof en = {
       addonsHelp:
         'D’après les requêtes faites à chaque addon depuis le démarrage du serveur, pour les applis comme en arrière-plan. «\u202fVérifier\u202f» demande une fois son manifeste à l’addon, au plus une fois par minute. «\u202fTout vérifier\u202f» le fait pour chaque addon, ceux d’un même serveur l’un après l’autre.',
       noAddons: 'Le serveur n’a aucun addon.',
+      failedRequests: 'Requêtes en échec au cours de la dernière heure',
       addonStatus: {
+        partial: 'Disponibilité partielle',
         ok: 'Répond',
         failing: 'En échec',
         unknown: 'Aucune requête depuis le démarrage',

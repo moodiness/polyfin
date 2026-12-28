@@ -403,7 +403,9 @@ const system: typeof en = {
       addonsHelp:
         'In base alle richieste fatte a ogni add-on dall’avvio del server, per le applicazioni e in background. «Verifica» chiede una volta il manifest a un add-on, al massimo una volta al minuto. «Verifica tutti» lo fa per ogni add-on, quelli di uno stesso server uno dopo l’altro.',
       noAddons: 'Il server non ha alcun add-on.',
+      failedRequests: 'Richieste dell’ultima ora ancora senza esito positivo',
       addonStatus: {
+        partial: 'Disponibilità parziale',
         ok: 'Risponde',
         failing: 'Non funzionante',
         unknown: 'Nessuna richiesta dall’avvio',

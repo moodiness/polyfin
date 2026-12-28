@@ -402,7 +402,9 @@ const system: typeof en = {
       addonsHelp:
         'Basierend auf den Anfragen an jedes Add-on seit dem Serverstart, für Apps und im Hintergrund. „Prüfen“ fragt ein Add-on einmalig nach seinem Manifest, höchstens einmal pro Minute. „Alle prüfen“ tut das für jedes Add-on, die Add-ons eines Servers nacheinander.',
       noAddons: 'Der Server hat kein Add-on.',
+      failedRequests: 'Anfragen der letzten Stunde ohne erneuten Erfolg',
       addonStatus: {
+        partial: 'Teilweise verfügbar',
         ok: 'Antwortet',
         failing: 'Fehlerhaft',
         unknown: 'Keine Anfrage seit dem Start',

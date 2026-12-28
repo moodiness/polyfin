@@ -36,10 +36,10 @@ func CheckMembershipEntry(data []byte, id string) error {
 	return c.err()
 }
 
-// CheckPersonalList checks a page of favorites or of the watchlist
-// (GET /api/v2/favorites, /api/v2/watchlist): Apple
-// APIv2PersonalListPage wants a page, and personalListItems a cursor
-// exactly when more follows.
+// CheckPersonalList checks favorites, watchlist and Not Interested.
+// Apple APIv2PersonalListPage wants a page, and personalListItems
+// (Networking/APIv2/APIv2Client+PersonalLists.swift) a cursor exactly
+// when more follows.
 func CheckPersonalList(data []byte) error {
 	doc, err := decode(data)
 	if err != nil {

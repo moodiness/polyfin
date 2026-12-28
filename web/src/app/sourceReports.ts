@@ -7,6 +7,16 @@ function code(value: string | undefined, allowed: readonly string[]) {
   return value && allowed.includes(value) ? value : null
 }
 
+const addonFailures = [
+  'unreachable',
+  'timeout',
+  'private_network',
+  'rate_limited',
+  'server_error',
+  'http_error',
+  'invalid_response',
+]
+
 const downloadErrors = [
   'unreachable',
   'private_network',
@@ -78,15 +88,23 @@ function details(input: ReportData) {
         requests: measurement(a.requests),
         failures: measurement(a.failures),
         consecutiveFailures: measurement(a.failuresInRow),
-        failure: code(a.failure, [
-          'unreachable',
-          'timeout',
-          'private_network',
-          'rate_limited',
-          'server_error',
-          'http_error',
-          'invalid_response',
-        ]),
+        failure: code(a.failure, addonFailures),
+        requestFailures: (a.requestFailures ?? []).map((f) => ({
+          request: code(f.request, [
+            'manifest',
+            'search',
+            'catalog',
+            'meta',
+            'stream',
+            'subtitles',
+            'album',
+            'artist',
+            'playlist',
+            'other',
+          ]),
+          failure: code(f.failure, addonFailures),
+          count: measurement(f.count),
+        })),
         responseMs: a.requests > 0 && a.lastSuccessAt ? measurement(a.responseTime) : null,
         catalogsWaiting: a.catalogsWaitUntil != null,
         backgroundPause: code(a.backgroundPause?.reason, ['rate_limited', 'timeout']),

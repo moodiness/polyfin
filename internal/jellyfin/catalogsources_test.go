@@ -59,3 +59,42 @@ func TestCatalogReportsUnavailableSourcesAndRecovers(t *testing.T) {
 	check("Harbor", false, 1, 3)
 	check("Empty", false, 0, 3)
 }
+
+func TestCatalogPassesTheRemainingSourceWaitToTheApp(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, 10)
+	start := time.Now()
+	var elapsed atomic.Int64
+	s.library.SetClock(func() time.Time { return start.Add(time.Duration(elapsed.Load())) })
+	var calls atomic.Int32
+	installServed(t, s, stremio.Manifest{ID: "wait", Name: "Wait", Version: "1", Types: []string{"movie"},
+		Resources: []stremio.Resource{{Name: "catalog"}}, Catalogs: []stremio.Catalog{searchCatalog("movie", "search")}},
+		func(w http.ResponseWriter, _ *http.Request) {
+			if calls.Add(1) == 1 {
+				w.Header().Set("Retry-After", "60")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			fmt.Fprint(w, `{"metas":[]}`)
+		})
+	user := s.user("member", nil)
+	check := func(at time.Duration, want int, requests int32) {
+		t.Helper()
+		elapsed.Store(int64(at))
+		page, err := s.handler.CatalogAvailability(t.Context(), user, CatalogQuery{Search: "Bay"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(page)
+		var reply struct {
+			Retry int `json:"retryAfterSeconds"`
+		}
+		if err != nil || json.Unmarshal(data, &reply) != nil || reply.Retry != want ||
+			page.SourcesIncomplete != (want > 0) || calls.Load() != requests || want == 0 && strings.Contains(string(data), "retryAfterSeconds") {
+			t.Errorf("at %v: got %s and %d requests, want a wait of %ds and %d requests", at, data, calls.Load(), want, requests)
+		}
+	}
+	check(0, 60, 1)
+	check(5100*time.Millisecond, 55, 1)
+	check(time.Minute, 0, 2)
+}

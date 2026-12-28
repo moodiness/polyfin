@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.172.0':
+          'Dans Santé, les requêtes en échec restent visibles même si l’addon répond au test de connexion. Si une page du catalogue est vide, Polyfin respecte le délai demandé par la source. Quand Silo enregistre la progression sur l’appareil, la reprise dans la bibliothèque reste intacte.',
         '0.171.0':
           'Les listes d’épisodes et les catalogues triés se chargent plus vite. Si vous choisissez un fichier, la lecture peut démarrer dès que sa source le confirme, même si d’autres sources tardent à répondre.',
         '0.170.0':

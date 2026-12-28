@@ -71,6 +71,7 @@ func (h *Handler) playbackRoutes(rt *router) {
 func (h *Handler) record(r *http.Request, event playbackEvent, state playback.PlayState, positionKnown bool) {
 	// The report is saved even if the app hangs up after sending it.
 	ctx := context.WithoutCancel(r.Context())
+	state.ClientProgress = playback.ClientKeepsProgress(ctx)
 	c := callerFrom(ctx)
 	played := h.titles.device(c.Device.ID)
 	played.mu.Lock()

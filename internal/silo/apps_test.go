@@ -573,6 +573,7 @@ func TestDocumentsSayWhatPolyfinDoesNotOffer(t *testing.T) {
 		{"/api/v2/capabilities/downloads", "batch_version"}, {"/api/v2/diagnostics/capabilities", "accepted_crash_sources"},
 		{"/api/v2/requests/status", "remove_failed_supported"},
 		{"/api/v2/notifications/push/devices/capabilities", "binds_login_session"},
+		{"/api/v2/notifications/push/devices/capabilities", "installation_reset_available"},
 		{"/api/v2/settings/contract/capabilities", "supports_overlay_images"}, {"/api/v2/settings/overlay-config", "images"},
 		{"/api/v2/settings/contract/capabilities", "supports_batched_writes"}, {"/api/v2/settings/contract/capabilities", "supports_custom_overlays"},
 		{"/api/v2/settings/overlay-config", "custom_overlays"}, {"/api/v2/notifications/capabilities", "batch_read"},

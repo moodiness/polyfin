@@ -44,6 +44,7 @@ type CatalogPage struct {
 	More              bool             `json:"more"`
 	Limited           bool             `json:"limited,omitempty"`
 	SourcesIncomplete bool             `json:"sourcesIncomplete,omitempty"`
+	RetryAfterSeconds int              `json:"retryAfterSeconds,omitempty"`
 }
 
 type CatalogLibrary struct {
@@ -133,6 +134,7 @@ func (h *Handler) CatalogAvailability(ctx context.Context, user accounts.User, q
 		}
 		items = page.Items
 		out.SourcesIncomplete = page.SourcesIncomplete
+		out.RetryAfterSeconds = int((page.RetryAfter + time.Second - 1) / time.Second)
 		out.More = page.More || start+catalogPageSize < page.Total
 	default:
 		libs, err := h.Library.MovieCatalogs(ctx, user)

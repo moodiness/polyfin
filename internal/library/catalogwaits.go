@@ -43,6 +43,28 @@ const (
 // administrator checking a source must still be able to reach it.
 type availabilityKey struct{}
 
+// A catalog check can ask several sources at once. Its one automatic
+// retry should reach all of them, including the last one allowed to
+// answer. Keep only the deadline, never a search term or an addon URL.
+type catalogRetry struct {
+	mu    sync.Mutex
+	until time.Time
+}
+
+func (r *catalogRetry) include(until time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if until.After(r.until) {
+		r.until = until
+	}
+}
+
+func (r *catalogRetry) remaining(now time.Time) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return max(0, r.until.Sub(now))
+}
+
 // pageFailure is scoped to the exact page (including the search term)
 // and installation. It contains neither an answer nor an error message.
 type pageFailure struct {
@@ -52,24 +74,32 @@ type pageFailure struct {
 
 var errPageRetry = errors.New("waiting to retry this catalog page")
 
-func (s *Service) waitingForPage(src source, key pageKey) bool {
+func (s *Service) pageRetryAt(src source, key pageKey) time.Time {
 	failed, ok := s.failedPages.Get(key)
-	return ok && failed.addon == absenceOf(src.addon) && s.now().Before(failed.until)
+	if !ok || failed.addon != absenceOf(src.addon) {
+		return time.Time{}
+	}
+	return failed.until
 }
 
 func (s *Service) pageFailed(ctx context.Context, src source, key pageKey, err error) {
 	if ctx.Err() != nil || ctx.Value(availabilityKey{}) == nil {
 		return
 	}
-	wait := catalogWaitFirst
-	if requested, ok := stremio.RetryAfter(err); ok {
-		wait = min(requested, catalogWaitMost)
-	} else if stremio.StatusOf(err) == http.StatusTooManyRequests {
-		wait, _ = s.catalogWaitLeft(stremio.HostOf(src.addon.addon.ManifestURL))
-	}
-	if wait > 0 {
+	if wait := s.pageWait(src, err); wait > 0 {
 		s.failedPages.Put(key, pageFailure{absenceOf(src.addon), s.now().Add(wait)})
 	}
+}
+
+func (s *Service) pageWait(src source, err error) time.Duration {
+	if requested, ok := stremio.RetryAfter(err); ok {
+		return min(requested, catalogWaitMost)
+	}
+	if stremio.StatusOf(err) == http.StatusTooManyRequests {
+		left, _ := s.catalogWaitLeft(stremio.HostOf(src.addon.addon.ManifestURL))
+		return left
+	}
+	return catalogWaitFirst
 }
 
 // yieldingKey marks the context of a read no request may wait behind: its

@@ -379,7 +379,9 @@ const system = {
       addonsHelp:
         'From the requests Polyfin made to each addon since the server started, for apps and in the background. “Check” asks an addon for its manifest once, at most once a minute. “Check all” does so for every addon, a server’s addons one after the other.',
       noAddons: 'The server has no addon.',
+      failedRequests: 'Failed requests in the last hour',
       addonStatus: {
+        partial: 'Partly available',
         ok: 'Answering',
         failing: 'Failing',
         unknown: 'No request since start',
