@@ -101,9 +101,9 @@ const (
 	guideTooLarge       = "too_large"
 	guideMalformed      = "malformed"
 	guideRateLimited    = "rate_limited"
-	// guideChannelsUnreachable is a guide fetched for a catalog whose
+	// GuideChannelsUnreachable is a guide fetched for a catalog whose
 	// channels could not be listed to map them.
-	guideChannelsUnreachable = "channels_unreachable"
+	GuideChannelsUnreachable = "channels_unreachable"
 	// A guide that is a file of the server is missing or unreadable, or
 	// is a member's (see iptv.ErrLocalFile).
 	guideFileUnreadable = "file_unreadable"
@@ -223,8 +223,10 @@ func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guid
 	}
 	_, err = s.automap(ctx, c, automapAutomatic, nil)
 	if errors.Is(err, errChannelsUnreachable) {
-		// The guides fetched are kept, but tell they map nothing.
-		_, err = s.db.Exec(ctx, "UPDATE live_guides SET error = $2 WHERE id = ANY($1) AND error = ''", ids, guideChannelsUnreachable)
+		// The download succeeded. Try mapping again when the list returns,
+		// even if the channel IDs are the same as before the outage.
+		_, err = s.db.Exec(ctx, "UPDATE live_guides SET error = $2 WHERE id = ANY($1) AND error = ''", ids, GuideChannelsUnreachable)
+		s.guideLineups.Delete(c.Key)
 	}
 	if err != nil || len(ids) == 0 {
 		return err

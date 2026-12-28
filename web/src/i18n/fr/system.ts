@@ -250,6 +250,8 @@ const system: typeof en = {
             : `La liste intelligente ${name} de ${owner} ne liste rien\u202f: les catalogues dont elle tirait ses titres ont disparu. Il faut lui en choisir d’autres.`,
         virtualChannelSource: (name: string) =>
           `La chaîne ${name} diffuse une source qui n’existe plus. Choisissez-lui une autre source.`,
+        guideChannels: (name: string) =>
+          `Le guide de ${name} a été enregistré, mais la liste des chaînes était indisponible.`,
         guide: (name: string) => `${name}\u202f: la dernière récupération du guide a échoué.`,
         paused: (host: string) =>
           `Miniatures en pause pour ${host}\u202f: la source a demandé de ralentir.`,

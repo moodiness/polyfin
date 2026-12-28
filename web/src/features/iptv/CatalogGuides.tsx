@@ -49,7 +49,7 @@ import { Figures, useNumber } from './shared'
 const maxGuides = 10
 
 /** A guide of the list being edited: one kept, sent by its id, or an address added. */
-type Entry = { kind: 'kept'; guide: CatalogGuide } | { kind: 'new'; url: string; key: string }
+type Entry = { kind: 'kept'; id: string; url: string } | { kind: 'new'; url: string; key: string }
 
 /**
  * A Live TV catalog's XMLTV guides, in the order channels take them, with how each was last
@@ -64,14 +64,18 @@ export default function CatalogGuides({
 }: {
   scope: Scope
   target: CatalogTarget
-  onChanged?: () => void
+  onChanged: () => void
   mappingPath?: string
 }) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const guides = useQuery({
     queryKey: queryKeys.catalogGuides(scope, target),
     queryFn: ({ signal }) => fetchCatalogGuides(scope, target, signal),
   })
+  const changed = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.healthProblems(language) })
+    onChanged()
+  }
   if (guides.isPending) {
     return (
       <div role="status" aria-label={t.common.loading} className="space-y-8">
@@ -102,8 +106,14 @@ export default function CatalogGuides({
           target={target}
         />
       </div>
-      <GuideList scope={scope} target={target} guides={guides.data} onChanged={onChanged} />
-      <Automap scope={scope} target={target} onChanged={onChanged} />
+      <GuideList
+        key={JSON.stringify([scope, target])}
+        scope={scope}
+        target={target}
+        guides={guides.data}
+        onChanged={changed}
+      />
+      <Automap scope={scope} target={target} onChanged={changed} />
     </div>
   )
 }
@@ -139,34 +149,38 @@ function GuideList({
   scope: Scope
   target: CatalogTarget
   guides: Guides
-  onChanged?: () => void
+  onChanged: () => void
 }) {
   const { t } = useI18n()
   const toast = useToast()
   const text = t.lineup.guides
   // An administrator may give a file of the server instead of an address.
   const files = useSessionUser().isAdministrator
-  const initial: Entry[] = guides.guides.map((guide) => ({ kind: 'kept', guide }))
-  const [entries, setEntries] = useState<Entry[]>(initial)
+  // Only the order and new addresses belong to the draft. Mapping can update a saved guide
+  // while this form is open, so always read its status from the current response.
+  const [draft, setDraft] = useState<Entry[] | null>(null)
+  const entries = draft ?? guides.guides.map(({ id, url }): Entry => ({ kind: 'kept', id, url }))
   const [url, setUrl] = useState('')
   const [counter, setCounter] = useState(0)
-  const dirty =
-    entries.length !== initial.length ||
-    entries.some((entry, i) => entry.kind === 'new' || entry.guide.id !== guides.guides[i].id)
+  const dirty = draft !== null
+  function edit(next: Entry[]) {
+    save.reset()
+    const unchanged =
+      next.length === guides.guides.length &&
+      next.every((entry, i) => entry.kind === 'kept' && entry.id === guides.guides[i].id)
+    setDraft(unchanged ? null : next)
+  }
   const settle = (answer: Guides) => {
-    // The list follows what the server answered: its downloads and the ids of new guides.
-    setEntries(answer.guides.map((guide) => ({ kind: 'kept', guide })))
+    setDraft(null)
     queryClient.setQueryData(queryKeys.catalogGuides(scope, target), answer)
-    void queryClient.invalidateQueries({ queryKey: queryKeys.catalogGuides(scope, target) })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.scope(scope) })
-    onChanged?.()
+    onChanged()
   }
   const save = useMutation({
     mutationFn: () =>
       saveCatalogGuides(
         scope,
         target,
-        entries.map((entry) => (entry.kind === 'kept' ? { id: entry.guide.id } : entry.url)),
+        entries.map((entry) => (entry.kind === 'kept' ? { id: entry.id } : entry.url)),
       ),
     onSuccess: (answer) => {
       settle(answer)
@@ -191,20 +205,16 @@ function GuideList({
 
   function add() {
     if (url.trim() === '' || full) return
-    save.reset()
-    setEntries((current) => [...current, { kind: 'new', url: url.trim(), key: `new-${counter}` }])
+    edit([...entries, { kind: 'new', url: url.trim(), key: `new-${counter}` }])
     setCounter((n) => n + 1)
     setUrl('')
   }
 
   function move(from: number, to: number) {
-    save.reset()
-    setEntries((current) => {
-      const next = [...current]
-      const [moved] = next.splice(from, 1)
-      next.splice(to, 0, moved)
-      return next
-    })
+    const next = [...entries]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    edit(next)
   }
 
   return (
@@ -241,10 +251,12 @@ function GuideList({
         ) : (
           <ol aria-label={text.title} className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
             {entries.map((entry, index) => {
-              const label = entry.kind === 'kept' ? entry.guide.url : entry.url
+              const guide =
+                entry.kind === 'kept' ? guides.guides.find((g) => g.id === entry.id) : undefined
+              const label = guide?.url ?? entry.url
               return (
                 <li
-                  key={entry.kind === 'kept' ? entry.guide.id : entry.key}
+                  key={entry.kind === 'kept' ? entry.id : entry.key}
                   className="flex min-h-12 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-control bg-s1 py-1.5 pr-1.5 pl-3.5 max-sm:pl-3"
                 >
                   <span className="figures w-5 shrink-0 text-right text-small text-ink-3">
@@ -252,10 +264,10 @@ function GuideList({
                   </span>
                   <div className="min-w-0 flex-1 basis-56 space-y-1">
                     <p className="figures text-small font-semibold break-all text-ink">{label}</p>
-                    {entry.kind === 'new' ? (
-                      <Badge tone="warn">{text.notSaved}</Badge>
+                    {guide ? (
+                      <GuideStatus guide={guide} />
                     ) : (
-                      <GuideStatus guide={entry.guide} />
+                      <Badge tone="warn">{text.notSaved}</Badge>
                     )}
                   </div>
                   <span className="ml-auto flex items-center">
@@ -270,10 +282,7 @@ function GuideList({
                       danger
                       icon={TrashIcon}
                       label={text.removeLabel(label)}
-                      onClick={() => {
-                        save.reset()
-                        setEntries((current) => current.filter((_, i) => i !== index))
-                      }}
+                      onClick={() => edit(entries.filter((_, i) => i !== index))}
                     />
                   </span>
                 </li>
@@ -326,7 +335,7 @@ function GuideList({
           saving={save.isPending}
           onDiscard={() => {
             save.reset()
-            setEntries(initial)
+            setDraft(null)
           }}
           error={save.isError ? errorMessage(t, save.error) : undefined}
           saveLabel={text.save}
@@ -345,7 +354,9 @@ function GuideStatus({ guide }: { guide: CatalogGuide }) {
   return (
     <div className="space-y-1 text-micro">
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-3">
-        {guide.error !== '' ? (
+        {guide.error === 'channels_unreachable' ? (
+          <StatusPill tone="warn">{t.livetv.states.channelsUnavailable}</StatusPill>
+        ) : guide.error !== '' ? (
           <StatusPill tone="warn">{text.failing}</StatusPill>
         ) : guide.fetchedAt ? (
           <StatusPill tone="ok">{text.ok}</StatusPill>
@@ -383,7 +394,7 @@ function Automap({
 }: {
   scope: Scope
   target: CatalogTarget
-  onChanged?: () => void
+  onChanged: () => void
 }) {
   const { t } = useI18n()
   const number = useNumber()
@@ -394,10 +405,7 @@ function Automap({
     onSuccess: () => {
       setConfirming(false)
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.catalogGuides(scope, target) })
-      onChanged?.()
-    },
+    onSettled: onChanged,
   })
   return (
     <Block title={text.title}>

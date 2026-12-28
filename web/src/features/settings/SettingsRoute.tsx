@@ -1,6 +1,15 @@
 import { ListBulletsIcon, MagnifyingGlassIcon, TerminalIcon } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { fetchSettings, fetchVariables, queryKeys, type Settings } from '@/api'
 import { PageLayout } from '@/app/PageLayout'
@@ -27,6 +36,7 @@ import {
   SettingHelp,
   Skeleton,
   SkeletonText,
+  useMenuFocus,
 } from '@/ui'
 import { rangeText } from './bounds'
 import { settingEntries, variableAnchor, type SettingEntry } from './catalog'
@@ -143,7 +153,9 @@ function SettingsPage({ section }: { section: SettingsSectionId }) {
         />
       }
     >
-      {searching && <SearchResults query={search.trim()} settings={settings.data} />}
+      {searching && (
+        <SearchResults query={search.trim()} settings={settings.data} field={searchField} />
+      )}
       <div hidden={searching}>
         <header className="max-md:pt-4">
           <h2 className="text-h2 text-ink">{t.nav.settingsSections[current.key]}</h2>
@@ -174,7 +186,12 @@ function SettingsPage({ section }: { section: SettingsSectionId }) {
             {errorMessage(t, settings.error)}
           </InlineError>
         ) : (
-          <SectionForm key={section} section={section} initial={settings.data}>
+          <SectionForm
+            key={section}
+            section={section}
+            initial={settings.data}
+            searching={searching}
+          >
             {sectionFields[section]}
           </SectionForm>
         )}
@@ -195,7 +212,9 @@ function SectionPicker({
   const [open, setOpen] = useState(false)
   const id = useId()
   const location = useLocation()
+  const menu = useRef<HTMLElement>(null)
   useEffect(() => setOpen(false), [location])
+  useMenuFocus(menu, open)
   return (
     <>
       <Button
@@ -210,7 +229,11 @@ function SectionPicker({
       </Button>
       <Modal open={open} onClose={() => setOpen(false)} title={t.nav.settingsSectionsLabel}>
         {open && (
-          <nav aria-label={t.nav.settingsSectionsLabel} className="space-y-2.5 px-3 pb-3">
+          <nav
+            ref={menu}
+            aria-label={t.nav.settingsSectionsLabel}
+            className="space-y-2.5 px-3 pb-3"
+          >
             {groups.map((group) => (
               <div key={group.id} role="group" aria-labelledby={`${id}-${group.id}`}>
                 <h3
@@ -314,7 +337,15 @@ const orderedEntries = settingsSections.flatMap(({ id }) =>
   settingEntries.filter((entry) => entry.section === id),
 )
 
-function SearchResults({ query, settings }: { query: string; settings: Settings | undefined }) {
+function SearchResults({
+  query,
+  settings,
+  field,
+}: {
+  query: string
+  settings: Settings | undefined
+  field: RefObject<HTMLInputElement | null>
+}) {
   const { t, language } = useI18n()
   const bounds = settings?.bounds
   const find = useMemo(
@@ -327,15 +358,30 @@ function SearchResults({ query, settings }: { query: string; settings: Settings 
       ),
     [t, language, bounds],
   )
-  // Search stays within reach on a long page. Bring the first result back into view
-  // when typing from further down, without moving a page already at the top.
+  // Typing can start far down a form. The keyboard can also shrink the visible part of the
+  // page after results appear. Leave the page alone if the first match already fits.
   const heading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
     const title = heading.current
-    if (title && title.getBoundingClientRect().top < scaledPx(64)) {
-      title.scrollIntoView({ block: 'start', behavior: 'instant' })
+    if (!title) return
+    const viewport = window.visualViewport
+    const reveal = () => title.scrollIntoView({ block: 'start', behavior: 'instant' })
+    const resize = () => {
+      if (document.activeElement !== field.current) return
+      // A toolbar can resize the viewport while scrolling through matches. Don't jump back.
+      const top = viewport?.offsetTop ?? 0
+      if (title.getBoundingClientRect().top < top) return
+      const first = title.parentElement?.querySelector('a') ?? title
+      if (first.getBoundingClientRect().bottom > top + (viewport?.height ?? window.innerHeight)) {
+        reveal()
+      }
     }
-  }, [query])
+    if (title.getBoundingClientRect().top < (viewport?.offsetTop ?? 0) + scaledPx(64)) reveal()
+    else resize()
+    const view = viewport ?? window
+    view.addEventListener('resize', resize)
+    return () => view.removeEventListener('resize', resize)
+  }, [query, field])
   const text = t.settingsPage
   const variables = useQuery({
     queryKey: queryKeys.variables,
@@ -372,12 +418,17 @@ function SearchResults({ query, settings }: { query: string; settings: Settings 
   ]
 
   return (
-    <section aria-labelledby="settings-search-title" className="max-md:pt-6">
+    // Even a single result needs room to scroll above an overlay keyboard. The search, strip
+    // and page padding already take up about 12rem. Keep the field above the heading in view.
+    <section
+      aria-labelledby="settings-search-title"
+      className="max-md:min-h-[calc(100dvh-12rem)] max-md:pt-2"
+    >
       <h2
         ref={heading}
         id="settings-search-title"
         role="status"
-        className="mb-4 scroll-mt-12 text-h3 text-ink"
+        className="mb-4 scroll-mt-12 text-h3 text-ink max-md:mb-2 max-md:scroll-mt-24"
       >
         {text.results(matches.length)}
       </h2>

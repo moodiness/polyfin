@@ -18,6 +18,7 @@ import (
 	"github.com/moodiness/polyfin/internal/diskspace"
 	"github.com/moodiness/polyfin/internal/https"
 	"github.com/moodiness/polyfin/internal/i18n"
+	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/localization"
 	"github.com/moodiness/polyfin/internal/notifications"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -168,7 +169,7 @@ const (
 // guide, Name alone for a host name of Known proxies that resolves to
 // nothing, for the server's metadata addon whose language should be None,
 // or for the NVIDIA driver version NVENC needs, with Failure, the
-// failure's code, for an addon or a local folder, or why a local folder
+// failure's code, for an addon, guide mapping or a local folder, or why a local folder
 // is not watched, and Share, the kind of network share a folder is
 // ("smb", "webdav"); Copies, for an addon, the other copies told with it,
 // those of its address whose requests it shares (see addonGroup); Until,
@@ -473,6 +474,13 @@ func (h *handler) healthProblems(ctx context.Context, language string, hold bool
 				continue
 			}
 			p := warning("guide:"+l.AddonID.String()+":"+l.Catalog.Type+":"+l.Catalog.ID, problemGuide, "guides")
+			// A catalog has one warning. A failed download takes precedence
+			// over a saved guide waiting for a channel list.
+			if !slices.ContainsFunc(l.Guides, func(g addons.Guide) bool {
+				return g.Error != "" && g.Error != library.GuideChannelsUnreachable
+			}) {
+				p.Failure = library.GuideChannelsUnreachable
+			}
 			p.Name, p.Owner = l.Catalog.Name, scope.Owner
 			if l.Name != nil && *l.Name != "" {
 				p.Name = *l.Name
@@ -1123,6 +1131,14 @@ func (p healthProblemJSON) text(language string) string {
 			"%s: nessun add-on del server descrive e cerca i titoli dei suoi file, che quindi restano non associati. Aggiungine uno in Contenuti › Origini: gli add-on personali degli utenti, in Le mie origini, non contano.",
 			"%s: nenhum complemento do servidor descreve e pesquisa os títulos dos arquivos, então eles continuam sem associação. Adicione um em Conteúdo › Fontes: os complementos próprios dos usuários, em Minhas fontes, não contam."}, name)
 	case problemGuide:
+		if p.Failure == library.GuideChannelsUnreachable {
+			return say(i18n.Text{"The guide for %s was saved, but the channel list was unavailable.",
+				"Le guide de %s a été enregistré, mais la liste des chaînes était indisponible.",
+				"Das Fernsehprogramm für %s wurde gespeichert, aber die Senderliste war nicht verfügbar.",
+				"Se guardó la guía de %s, pero la lista de canales no estaba disponible.",
+				"La guida di %s è stata salvata, ma l’elenco dei canali non era disponibile.",
+				"O guia de %s foi salvo, mas a lista de canais estava indisponível."}, name)
+		}
 		return say(i18n.Text{"%s: the last programme guide fetch failed.", "%s\u202f: la dernière récupération du guide a échoué.", "%s: Der letzte Abruf des Fernsehprogramms ist fehlgeschlagen.", "%s: ha fallado la última obtención de la guía de programación.", "%s: l’ultimo recupero della guida TV non è riuscito.", "%s: a última obtenção do guia de programação falhou."}, name)
 	case problemSecretsUnreadable:
 		if len(p.Secrets) == 1 {

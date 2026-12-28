@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.167.0':
+          'Sur téléphone, les menus s’ouvrent sur la page en cours. Effacez la recherche dans les paramètres pour retrouver vos modifications. La TV en direct peut réutiliser le guide enregistré dès que la liste des chaînes revient.',
         '0.166.0':
           'Sur téléphone, ouvrez Sections à côté du champ de recherche pour accéder à tous les réglages. La recherche dans les paramètres accepte les mots dans n’importe quel ordre.',
         '0.165.0':

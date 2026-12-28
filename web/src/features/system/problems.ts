@@ -227,8 +227,12 @@ export function problemText(t: Messages, language: string, problem: HealthProble
       return problem.failure === 'unreachable'
         ? text.tunerUnreachable(problem.name)
         : text.tuner(problem.name)
-    case 'guide':
-      return text.guide(ownedName(t, problem.name, problem.owner ?? null))
+    case 'guide': {
+      const name = ownedName(t, problem.name, problem.owner ?? null)
+      return problem.failure === 'channels_unreachable'
+        ? text.guideChannels(name)
+        : text.guide(name)
+    }
     case 'folder':
       if (problem.failure === 'unreachable') return text.shareUnreachable(problem.name)
       if (problem.failure === 'refused') return text.shareRefused(problem.name)

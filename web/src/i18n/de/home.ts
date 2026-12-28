@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.167.0':
+          'Auf dem Smartphone öffnen sich die Menüs bei der aktuellen Seite. Leere die Suche in den Einstellungen, um zu deinen Änderungen zurückzukehren. Sobald die Senderliste wieder da ist, kann Live-TV das gespeicherte Programm zuordnen.',
         '0.166.0':
           'Auf dem Smartphone öffnet „Bereiche“ neben dem Suchfeld alle Einstellungsbereiche. Die Reihenfolge der Suchbegriffe spielt in den Einstellungen keine Rolle mehr.',
         '0.165.0':

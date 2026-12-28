@@ -128,6 +128,7 @@ export function SectionNav({ label, items, current, search, className }: Section
           <TextInput
             ref={search.ref}
             type="search"
+            data-section-search
             size="sm"
             icon={MagnifyingGlassIcon}
             className="max-md:h-11! max-md:min-w-0 max-md:flex-1 [&_input:focus]:scheme-light"

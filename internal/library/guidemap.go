@@ -101,11 +101,21 @@ func (s *Service) checkGuideLineup(ctx context.Context, src source, metas []stre
 		if last, ok := s.guideLineups.Get(key); ok && last == printOf(current) {
 			return nil, nil
 		}
-		return s.mapChannels(ctx, c, AutomapUnmapped, nil, current, true)
+		mode := AutomapUnmapped
+		if awaitingChannels(c.Guides) {
+			// Finish the interrupted mapping of the new XMLTV download.
+			// Its channel IDs may have changed even if the addon's did not.
+			mode = automapAutomatic
+		}
+		return s.mapChannels(ctx, c, mode, nil, current, true)
 	})
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errNotKept) {
 		s.logger.Warn("The guide could not follow a live TV catalog's channels", "catalog", src.catalog.ID, "error", err)
 	}
+}
+
+func awaitingChannels(guides []addons.Guide) bool {
+	return slices.ContainsFunc(guides, func(g addons.Guide) bool { return g.Error == GuideChannelsUnreachable })
 }
 
 type guideMap struct {
@@ -182,10 +192,39 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 	return s.mapChannels(ctx, c, mode, only, metas, complete)
 }
 
+// A saved guide can have new XMLTV IDs before we can list its
+// channels. An automatic assignment to an ID it no longer has is
+// missing. Keep valid assignments and manual choices, even "no guide".
+func (s *Service) missingGuideIDs(ctx context.Context, key addons.LibraryKey) (map[accounts.ID]bool, error) {
+	rows, err := s.db.Query(ctx, `SELECT m.channel_id FROM live_guide_maps m
+		JOIN live_guides g ON g.id = m.guide_id
+		WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND NOT m.manual AND g.error = $4
+			AND NOT EXISTS (SELECT FROM live_guide_channels ch
+				WHERE ch.guide_id = g.id AND ch.generation = g.generation AND ch.xmltv_id = m.xmltv_id)`,
+		key.AddonID, key.CatalogType, key.CatalogID, GuideChannelsUnreachable)
+	if err != nil {
+		return nil, err
+	}
+	missing := make(map[accounts.ID]bool)
+	var id accounts.ID
+	if _, err := pgx.ForEachRow(rows, []any{&id}, func() error { missing[id] = true; return nil }); err != nil {
+		return nil, err
+	}
+	return missing, nil
+}
+
 func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, mode string, only map[accounts.ID]bool, metas []stremio.Meta, complete bool) (AutomapResult, error) {
 	existing, err := s.catalogMaps(ctx, c.Key)
 	if err != nil {
 		return AutomapResult{}, err
+	}
+	// The button to fill missing mappings can be the first list after an outage.
+	var missing map[accounts.ID]bool
+	if mode == AutomapUnmapped && len(existing) > 0 && awaitingChannels(c.Guides) {
+		missing, err = s.missingGuideIDs(ctx, c.Key)
+		if err != nil {
+			return AutomapResult{}, err
+		}
 	}
 	matcher := xmltv.NewMatcher(s.settings().Language)
 	ids := make([]accounts.ID, len(metas))
@@ -194,7 +233,10 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, mode st
 		id := itemID(channelKey(meta.ID))
 		ids[i] = id
 		current, mapped := existing[id]
-		if only != nil && !only[id] || mode == AutomapUnmapped && mapped || mode == automapAutomatic && current.manual {
+		if only != nil && !only[id] || mode == automapAutomatic && current.manual {
+			continue
+		}
+		if mode == AutomapUnmapped && mapped && !missing[id] {
 			continue
 		}
 		targets = append(targets, id)
@@ -290,6 +332,19 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, mode st
 		if mode == automapAutomatic && only == nil {
 			if _, err := useAvailableGuide(ctx, tx, c, s.now()); err != nil {
 				return err
+			}
+		}
+		// A full list resolves a mapping warning without downloading XMLTV
+		// again. Leave newer generations and download failures alone.
+		if complete && only == nil && len(ids) > 0 {
+			for _, g := range c.Guides {
+				if g.Error != GuideChannelsUnreachable {
+					continue
+				}
+				if _, err := tx.Exec(ctx, "UPDATE live_guides SET error = '' WHERE id = $1 AND generation = $2 AND error = $3",
+					g.ID, g.Generation, GuideChannelsUnreachable); err != nil {
+					return err
+				}
 			}
 		}
 		err := tx.QueryRow(ctx, `SELECT count(*) FROM live_guide_maps WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3

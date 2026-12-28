@@ -70,7 +70,12 @@ export default function CatalogGuidesRoute() {
           <CatalogGuides
             scope={scope}
             target={target}
-            onChanged={changed}
+            onChanged={() => {
+              changed()
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.catalogGuides(scope, target),
+              })
+            }}
             mappingPath={catalogGuidesPath(scope, target, true)}
           />
         ) : (

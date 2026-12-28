@@ -247,6 +247,8 @@ const system: typeof en = {
             : `La lista inteligente ${name} de ${owner} no lista nada: los catálogos de los que tomaba sus títulos han desaparecido. Hay que elegirle otros.`,
         virtualChannelSource: (name: string) =>
           `El canal ${name} emite una fuente que ya no existe. Elija otra fuente para él.`,
+        guideChannels: (name: string) =>
+          `Se guardó la guía de ${name}, pero la lista de canales no estaba disponible.`,
         guide: (name: string) =>
           `${name}: ha fallado la última obtención de la guía de programación.`,
         paused: (host: string) =>

@@ -2,6 +2,28 @@ import { useCallback, useEffect, useState, type RefCallback, type RefObject } fr
 import { scaledPx } from './cx'
 
 /**
+ * Once a phone menu opens, start at the current page. In the main menu its area comes first,
+ * followed by the more specific link. After a rotation follow the link the user has focused.
+ */
+export function useMenuFocus(ref: RefObject<HTMLElement | null>, open: boolean) {
+  useEffect(() => {
+    const menu = ref.current
+    if (!open || !menu) return
+    const links = menu.querySelectorAll<HTMLAnchorElement>('a[aria-current="page"]')
+    links[links.length - 1]?.focus({ preventScroll: true })
+    const reveal = () => {
+      const link = document.activeElement
+      if (link instanceof HTMLAnchorElement && menu.contains(link)) {
+        link.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+      }
+    }
+    reveal()
+    window.addEventListener('resize', reveal)
+    return () => window.removeEventListener('resize', reveal)
+  }, [ref, open])
+}
+
+/**
  * Scrolls a sideways row (tabs on a phone) so that its current item shows, without ever scrolling
  * the page vertically as `scrollIntoView` would.
  */

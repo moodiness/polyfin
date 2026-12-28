@@ -108,7 +108,7 @@ export function SessionGate() {
     )
   }
   return (
-    <AppShell key={session.data.id} user={session.data}>
+    <AppShell key={session.data.id} user={session.data} webClient={server.webClient === true}>
       <ScrollRestoration />
       <Outlet />
     </AppShell>

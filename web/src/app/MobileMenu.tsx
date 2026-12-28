@@ -15,7 +15,7 @@ import { Link, useLocation } from 'react-router'
 import { userImageUrl, type SessionUser } from '@/api'
 import { useI18n, type UpFrontMessages } from '@/i18n'
 import { webPlayerLink } from '@/jellyfinApps'
-import { Avatar, cx } from '@/ui'
+import { Avatar, cx, useMenuFocus } from '@/ui'
 import { LanguageSwitch, repositoryUrl } from './Brand'
 import {
   accountPages,
@@ -90,14 +90,10 @@ export function MobileMenu({
   useEffect(() => {
     const element = dialog.current
     if (!element) return
-    if (open && !element.open) {
-      element.showModal()
-      // Focus starts on the current area, as the menu opens. It lights only when the menu was
-      // opened from the keyboard: the browser shows no focus after a tap or a click.
-      element.querySelector<HTMLElement>('[data-area][aria-current="page"]')?.focus()
-    }
+    if (open && !element.open) element.showModal()
     if (!open && element.open) element.close()
   }, [open])
+  useMenuFocus(dialog, open)
 
   return (
     <>
@@ -274,7 +270,6 @@ function Area({
     <div className="pt-1 pb-2">
       <Link
         to={section.to}
-        data-area
         aria-current={current ? 'page' : undefined}
         className="focus-lit relative -mx-1 flex min-h-12 items-center justify-between gap-3 rounded-row px-3 text-h2 text-ink-2 hover:bg-s1 hover:text-ink [--lift:1.02] aria-[current=page]:text-ink"
       >

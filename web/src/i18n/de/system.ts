@@ -247,6 +247,8 @@ const system: typeof en = {
             : `Die intelligente Liste ${name} von ${owner} listet nichts: Die Kataloge, aus denen sie ihre Titel nahm, sind verschwunden. Für sie sind andere Kataloge zu wählen.`,
         virtualChannelSource: (name: string) =>
           `Der Kanal ${name} sendet eine Quelle, die es nicht mehr gibt. Wähle eine andere Quelle für ihn.`,
+        guideChannels: (name: string) =>
+          `Das Fernsehprogramm für ${name} wurde gespeichert, aber die Senderliste war nicht verfügbar.`,
         guide: (name: string) =>
           `${name}: Der letzte Abruf des Fernsehprogramms ist fehlgeschlagen.`,
         paused: (host: string) =>

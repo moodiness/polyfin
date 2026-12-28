@@ -5,9 +5,8 @@ import {
   MonitorPlayIcon,
   SignOutIcon,
 } from '@phosphor-icons/react'
-import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
-import { fetchStatus, queryKeys, userImageUrl, type SessionUser } from '@/api'
+import { userImageUrl, type SessionUser } from '@/api'
 import { languages, useI18n } from '@/i18n'
 import { webPlayerInPlace, webPlayerLink } from '@/jellyfinApps'
 import {
@@ -34,16 +33,6 @@ import {
 import { useOpenPalette } from './palette/CommandPalette'
 import { useSignOut } from './session'
 
-/** Whether the server serves the web player at /web/, from the public status. */
-function useWebClient(): boolean {
-  const status = useQuery({
-    queryKey: queryKeys.status,
-    queryFn: ({ signal }) => fetchStatus(signal),
-    refetchInterval: 10_000,
-  })
-  return status.data?.webClient === true
-}
-
 /**
  * The top row of every signed-in page, which scrolls away with it: the logo, the five area words
  * (a member's own pages instead), then Search with ⌘K, the web player and the account. Search and
@@ -59,11 +48,10 @@ function useWebClient(): boolean {
  * Opened from the web player or inside a Jellyfin app, the web player opens in place, and a
  * phone shows a back arrow to it before the logo, where jellyfin-web's dashboard has its own.
  */
-export function TopBar({ user }: { user: SessionUser }) {
+export function TopBar({ user, webClient }: { user: SessionUser; webClient: boolean }) {
   const { t } = useI18n()
   const { pathname } = useLocation()
   const openPalette = useOpenPalette()
-  const webClient = useWebClient()
   const inPlace = webPlayerInPlace()
   const sections = user.isAdministrator ? adminSections : memberSections
 

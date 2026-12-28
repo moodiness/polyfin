@@ -24,12 +24,20 @@ function SkipLink() {
  * The signed-in frame: the top row, the page in the 1280 px column, and the command palette. It
  * provides the session to `useSessionUser`.
  */
-export function AppShell({ user, children }: { user: SessionUser; children: ReactNode }) {
+export function AppShell({
+  user,
+  webClient,
+  children,
+}: {
+  user: SessionUser
+  webClient: boolean
+  children: ReactNode
+}) {
   return (
     <SessionContext value={user}>
       <CommandPaletteProvider>
         <SkipLink />
-        <TopBar user={user} />
+        <TopBar user={user} webClient={webClient} />
         <main
           id="main"
           tabIndex={-1}

@@ -93,10 +93,12 @@ function preferredMode() {
 const SectionForm = memo(function SectionForm({
   section,
   initial,
+  searching,
   children,
 }: {
   section: SettingsSectionId
   initial: Settings
+  searching: boolean
   children: (api: SectionFormApi) => ReactNode
 }) {
   const { t, language } = useI18n()
@@ -285,19 +287,22 @@ const SectionForm = memo(function SectionForm({
         },
         side: setSide,
       })}
-      <SaveBar
-        dirty={dirty}
-        changes={changes}
-        saving={mutation.isPending}
-        onDiscard={() => {
-          mutation.reset()
-          setEmpty(new Set())
-          before.current.clear()
-          setForm(saved)
-          side?.discard()
-        }}
-        error={failedEntry === undefined ? failureText : undefined}
-      />
+      {/* The dock lives outside the hidden form. Keep the edits and guard while searching. */}
+      {!searching && (
+        <SaveBar
+          dirty={dirty}
+          changes={changes}
+          saving={mutation.isPending}
+          onDiscard={() => {
+            mutation.reset()
+            setEmpty(new Set())
+            before.current.clear()
+            setForm(saved)
+            side?.discard()
+          }}
+          error={failedEntry === undefined ? failureText : undefined}
+        />
+      )}
       <ConfirmDialog
         open={blocker.state === 'blocked'}
         onClose={() => blocker.reset?.()}

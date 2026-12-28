@@ -249,6 +249,8 @@ const system: typeof en = {
             : `La lista intelligente ${name} di ${owner} non elenca nulla: i cataloghi da cui prendeva i titoli sono spariti. Bisogna sceglierne altri.`,
         virtualChannelSource: (name: string) =>
           `Il canale ${name} trasmette una fonte che non esiste più. Scegli un’altra fonte per lui.`,
+        guideChannels: (name: string) =>
+          `La guida di ${name} è stata salvata, ma l’elenco dei canali non era disponibile.`,
         guide: (name: string) => `${name}: l’ultimo recupero della guida TV non è riuscito.`,
         paused: (host: string) => `Miniature in pausa per ${host}: ha chiesto di rallentare.`,
         hostErrorFile: (host: string, since: string) =>

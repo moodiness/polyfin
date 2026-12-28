@@ -7380,7 +7380,8 @@ export type HealthProblem = {
   | { code: 'backup_failed' }
   | { code: 'backup_stale' }
   | { code: 'backup_destination_failed' | 'backup_destination_stale'; name: string }
-  | { code: 'iptv' | 'guide'; name: string; owner?: NonNullable<Owner> }
+  | { code: 'iptv'; name: string; owner?: NonNullable<Owner> }
+  | { code: 'guide'; name: string; owner?: NonNullable<Owner>; failure?: 'channels_unreachable' }
   /**
    * The metadata addons failed to describe `titles` of an IPTV source's movies and series more than
    * once in a row, while it describes its titles: they are tried again at a later description.
@@ -8495,9 +8496,8 @@ export const queryClient: QueryClient = new QueryClient({
   }),
   defaultOptions: {
     queries: {
-      // An answer is read again on a component's mount only once 5 seconds old: the components of
-      // a page that load after its first answer, such as the nine that read the status, share it,
-      // and a page load asks each address once. Polls and invalidations read again regardless.
+      // Components mounted during a page load share each answer for at least 5 seconds.
+      // Polls and invalidations read again regardless.
       staleTime: 5_000,
       // Fail fast so an unreachable server is reported within seconds, not after long backoff.
       // Client errors (401, 403, 404) are answers, not transient failures.
@@ -8506,6 +8506,10 @@ export const queryClient: QueryClient = new QueryClient({
     },
   },
 })
+
+// SessionGate polls status every 10 seconds. Keep the answer fresh until then so Home can
+// share it even when the session took more than 5 seconds to load.
+queryClient.setQueryDefaults(queryKeys.status, { staleTime: 10_000 })
 
 /** The admin app's tabs in this browser, which share one session, tell each other it changed. */
 const sessionChannel =
