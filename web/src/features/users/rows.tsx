@@ -106,9 +106,17 @@ export function useSectionPages({
   // The content arrives after the first render: a #section address scrolls once it is drawn. On
   // a phone each section is a page, which opens at its top.
   useEffect(() => {
-    if (phone) window.scrollTo(0, 0)
-    else if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
-  }, [hash, phone])
+    if (phone) {
+      // Saving from another section can bring us back to a rejected name. Its input was
+      // hidden when the error arrived and can take focus only now.
+      const invalid =
+        open && document.getElementById(open)?.querySelector<HTMLElement>('[aria-invalid="true"]')
+      if (invalid) {
+        window.scrollTo({ top: 0, behavior: 'instant' })
+        invalid.focus()
+      } else window.scrollTo(0, 0)
+    } else if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
+  }, [hash, open, phone])
 
   if (!phone) {
     return {

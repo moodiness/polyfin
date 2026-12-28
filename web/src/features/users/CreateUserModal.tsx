@@ -5,7 +5,17 @@ import { useNavigate } from 'react-router'
 import { ApiError, createUser, queryClient, queryKeys, type GroupSummary, type User } from '@/api'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
-import { Button, Modal, Field, Notice, Select, SettingRow, TextInput, useToast } from '@/ui'
+import {
+  Button,
+  Modal,
+  Field,
+  Notice,
+  Select,
+  SettingRow,
+  TextInput,
+  useFormError,
+  useToast,
+} from '@/ui'
 
 /** Codes about one field, shown under it rather than above the buttons. */
 const nameCodes = ['invalid_name', 'name_taken']
@@ -62,6 +72,7 @@ export default function CreateUserModal({
     },
   })
 
+  const form = useFormError(mutation.error)
   const code = mutation.error instanceof ApiError ? mutation.error.code : null
   const message = mutation.isError ? errorMessage(t, mutation.error) : undefined
   const nameError = code !== null && nameCodes.includes(code) ? message : undefined
@@ -100,7 +111,7 @@ export default function CreateUserModal({
         </>
       }
     >
-      <form id={formId} onSubmit={submit} noValidate className="space-y-4 p-5">
+      <form ref={form} id={formId} onSubmit={submit} noValidate className="space-y-4 p-5">
         <Field label={t.users.name} help={t.common.nameRule} error={nameError}>
           <TextInput
             value={name}

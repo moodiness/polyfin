@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.173.0':
+          'On a phone, Save and Discard changes stay above the keyboard. You can filter long lists and see the selected result as you turn the phone. If the server rejects a field, the form takes you back to it.',
         '0.172.0':
           'Health shows which addon requests failed, even after a successful connection check. Empty catalog checks respect longer waits requested by a source. Silo sessions that save progress on the device leave your library progress intact.',
         '0.171.0':

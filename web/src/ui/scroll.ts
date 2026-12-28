@@ -1,5 +1,37 @@
-import { useCallback, useEffect, useState, type RefCallback, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type RefCallback,
+  type RefObject,
+} from 'react'
 import { scaledPx } from './cx'
+
+/**
+ * Keep the active option in view when moving through a list or when the keyboard shrinks it.
+ * The list is positioned so its options' offsets are local. Only scroll the list itself.
+ */
+export function useActiveInView(list: RefObject<HTMLElement | null>, activeId: string | undefined) {
+  useLayoutEffect(() => {
+    const scroller = list.current
+    if (!scroller || !activeId) return
+    const reveal = () => {
+      const item = document.getElementById(activeId)
+      if (!item) return
+      const end = item.offsetTop + item.offsetHeight
+      if (item.offsetTop < scroller.scrollTop) {
+        scroller.scrollTop = item.offsetTop - scaledPx(10)
+      } else if (end > scroller.scrollTop + scroller.clientHeight) {
+        scroller.scrollTop = end - scroller.clientHeight + scaledPx(10)
+      }
+    }
+    reveal()
+    const resized = new ResizeObserver(reveal)
+    resized.observe(scroller)
+    return () => resized.disconnect()
+  }, [list, activeId])
+}
 
 /**
  * Once a phone menu opens, start at the current page. In the main menu its area comes first,

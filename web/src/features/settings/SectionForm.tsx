@@ -6,7 +6,7 @@ import type { SettingsSectionId } from '@/app/navigation'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
 import type { RangeText } from '@/i18n/en/settings'
-import { ConfirmDialog, SaveBar, Switch, useToast } from '@/ui'
+import { ConfirmDialog, SaveBar, Switch, useFormError, useToast } from '@/ui'
 import { numberLimits, rangeText } from './bounds'
 import { settingEntries } from './catalog'
 
@@ -188,6 +188,7 @@ const SectionForm = memo(function SectionForm({
         )
       : undefined
   const failureText = failure === null ? undefined : errorMessage(t, failure)
+  const fields = useFormError(failedEntry && failure)
 
   // Keep the failed setting visible even if the server rejects an
   // advanced field while the common settings are open.
@@ -218,7 +219,7 @@ const SectionForm = memo(function SectionForm({
   }
 
   return (
-    <form onSubmit={submit} noValidate>
+    <form ref={fields} onSubmit={submit} noValidate>
       {switchable && (
         <div className="mt-4 flex items-center justify-between gap-4">
           <div className="min-w-0">

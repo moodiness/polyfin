@@ -13,7 +13,7 @@ import {
 import { useNavigate } from 'react-router'
 import { useSessionUser } from '@/app/session'
 import { loadSettingsMessages, useI18n } from '@/i18n'
-import { cx, Kbd, useToast } from '@/ui'
+import { cx, Kbd, useActiveInView, useModal, useToast } from '@/ui'
 import './navigationEntries'
 import { paletteSources, type PaletteEntry } from './registry'
 import { paletteSearch } from './search'
@@ -110,27 +110,16 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
 
 function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useI18n()
-  const dialog = useRef<HTMLDialogElement>(null)
-
-  useEffect(() => {
-    const element = dialog.current
-    if (!element) return
-    if (open && !element.open) element.showModal()
-    if (!open && element.open) element.close()
-  }, [open])
+  const dialog = useModal(open, onClose)
 
   return (
     <dialog
       ref={dialog}
       aria-label={t.palette.label}
-      onCancel={(event) => {
-        event.preventDefault()
-        onClose()
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-      className="raised mx-auto mt-[14vh] w-[42.5rem] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-panel p-0 text-ink backdrop:bg-scrim backdrop:backdrop-blur-[6px] open:animate-pop max-md:mt-3"
+      className={cx(
+        'raised mx-auto w-[42.5rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-panel p-0 text-ink backdrop:bg-scrim backdrop:backdrop-blur-[6px] open:flex open:animate-pop',
+        'mt-3 max-h-[calc(var(--visible-height,100dvh)-1.5rem)] md:not-data-short:mt-[calc(var(--visible-height,100dvh)*0.14)] md:not-data-short:max-h-[calc(var(--visible-height,100dvh)*0.86-0.75rem)]',
+      )}
     >
       {open && <PaletteBody onClose={onClose} />}
     </dialog>
@@ -158,11 +147,8 @@ function PaletteResults({ entries, onClose }: { entries: PaletteEntry[]; onClose
   const flat = useMemo(() => groups.flatMap((group) => group.entries), [groups])
   const current = Math.min(selected, Math.max(0, flat.length - 1))
   const optionId = (index: number) => `${id}-option-${index}`
-
-  // The selected entry stays in view as the arrows move through the list.
-  useEffect(() => {
-    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [current])
+  const activeId = flat.length > 0 ? optionId(current) : undefined
+  useActiveInView(list, activeId)
 
   function go(entry: PaletteEntry | undefined) {
     if (!entry) return
@@ -185,7 +171,7 @@ function PaletteResults({ entries, onClose }: { entries: PaletteEntry[]; onClose
   let index = -1
   return (
     <>
-      <div className="m-3 flex h-16 items-center gap-3.5 rounded-field bg-s2 px-5">
+      <div className="m-3 flex h-16 shrink-0 items-center gap-3.5 rounded-field bg-s2 px-5 max-md:h-12">
         <MagnifyingGlassIcon size="1.375rem" aria-hidden="true" className="shrink-0 text-ink-2" />
         <input
           autoFocus
@@ -193,7 +179,7 @@ function PaletteResults({ entries, onClose }: { entries: PaletteEntry[]; onClose
           role="combobox"
           aria-expanded="true"
           aria-controls={`${id}-list`}
-          aria-activedescendant={flat.length > 0 ? optionId(current) : undefined}
+          aria-activedescendant={activeId}
           aria-autocomplete="list"
           aria-label={t.palette.input}
           placeholder={t.palette.placeholder}
@@ -214,7 +200,7 @@ function PaletteResults({ entries, onClose }: { entries: PaletteEntry[]; onClose
         id={`${id}-list`}
         role="listbox"
         aria-label={t.palette.label}
-        className="max-h-[min(28.75rem,60dvh)] overflow-y-auto px-3 pb-3"
+        className="relative max-h-[min(28.75rem,60dvh)] overflow-y-auto overscroll-contain px-3 pb-3"
       >
         {flat.length === 0 ? (
           <p className="px-4 py-10 text-center text-body text-ink-2">

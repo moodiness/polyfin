@@ -1,6 +1,7 @@
 import { WarningCircleIcon } from '@phosphor-icons/react'
-import { createContext, use, useId, type ReactNode } from 'react'
+import { createContext, use, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cx } from './cx'
+import { visibleArea } from './viewport'
 
 type FieldContextValue = {
   /** The id of the control, which the label points to. */
@@ -18,6 +19,52 @@ const FieldContext = createContext<FieldContextValue | null>(null)
  */
 export function useField(): FieldContextValue | null {
   return use(FieldContext)
+}
+
+/** Find the error associated with this control among its help and previous value. */
+export function fieldError(field: Element) {
+  if (!field.matches('[aria-invalid="true"]')) return
+  return field
+    .getAttribute('aria-describedby')
+    ?.split(' ')
+    .map((id) => document.getElementById(id))
+    .find((element) => element?.getAttribute('role') === 'alert')
+}
+
+/** The space at the end of a phone form includes its save bar and keyboard. */
+export function revealPhoneField(field: Element, space: HTMLElement) {
+  const sections = space.closest('main')?.querySelector<HTMLElement>('[data-section-bar]')
+  const pinned =
+    sections && getComputedStyle(sections).position === 'sticky' ? sections.offsetHeight : 0
+  const view = visibleArea(window.innerHeight, window.visualViewport)
+  const top = Math.max(view.top, pinned) + 8
+  const bottom = view.top + window.innerHeight - space.offsetHeight - 16
+  const rect = field.getBoundingClientRect()
+  // Let the browser track the caret in an editor taller than the space left.
+  if (rect.height > bottom - top && rect.bottom > top && rect.top < bottom) return
+  const message = fieldError(field)?.getBoundingClientRect()
+  const end = message && message.bottom - rect.top <= bottom - top ? message.bottom : rect.bottom
+  const delta = rect.top < top ? rect.top - top : Math.max(0, end - bottom)
+  if (delta) window.scrollBy({ top: delta, behavior: 'instant' })
+}
+
+/** Return to the first field rejected by a save, even when the submit button is outside the form. */
+export function useFormError(error: unknown) {
+  const form = useRef<HTMLFormElement>(null)
+  useLayoutEffect(() => {
+    if (!error) return
+    const field = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+    if (!field?.getClientRects().length) return
+    // Enter submits without moving focus. The error still needs to fit above the save bar.
+    const space = form.current?.querySelector<HTMLElement>('[data-phone-space]')
+    field.focus({ preventScroll: true })
+    if (space) return revealPhoneField(field, space)
+    field.scrollIntoView({ block: 'center', behavior: 'instant' })
+    if (field.closest('dialog')) {
+      fieldError(field)?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    }
+  }, [error])
+  return form
 }
 
 /** Joins `aria-describedby` ids, dropping empty ones. */

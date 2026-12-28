@@ -120,6 +120,7 @@ export function SectionNav({ label, items, current, search, className }: Section
     <div className={cx('max-md:contents md:sticky md:top-6', className)}>
       {search && (
         <div
+          data-section-bar
           className={cx(
             pinned,
             'md:mb-3 max-md:-mx-5 max-md:flex max-md:items-center max-md:gap-2 max-md:px-5 max-md:py-2',
@@ -146,7 +147,11 @@ export function SectionNav({ label, items, current, search, className }: Section
           )}
         </div>
       )}
-      <nav aria-label={label} className={cx('max-md:-mx-5', !search && pinned)}>
+      <nav
+        data-section-bar={!search || undefined}
+        aria-label={label}
+        className={cx('max-md:-mx-5', !search && pinned)}
+      >
         <div
           ref={row}
           className="flex flex-col gap-0.5 max-md:scroll-fade max-md:scrollbar-none max-md:flex-row max-md:gap-1 max-md:overflow-x-auto max-md:px-5 max-md:py-2"

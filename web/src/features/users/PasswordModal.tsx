@@ -4,7 +4,7 @@ import { ApiError, type User } from '@/api'
 import { useSessionUser } from '@/app/session'
 import { errorMessage } from '@/format'
 import { useI18n } from '@/i18n'
-import { Button, Field, Modal, TextInput, useToast } from '@/ui'
+import { Button, Field, Modal, TextInput, useFormError, useToast } from '@/ui'
 import { useUserPatch } from './shared'
 
 /** The refusals of the current password, shown under its field. */
@@ -32,6 +32,7 @@ export default function PasswordModal({
   const [password, setPassword] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
   const resetPassword = useUserPatch(user)
+  const form = useFormError(resetPassword.error)
   const failure = resetPassword.isError ? errorMessage(t, resetPassword.error) : undefined
   const currentError =
     resetPassword.error instanceof ApiError &&
@@ -71,6 +72,7 @@ export default function PasswordModal({
       }
     >
       <form
+        ref={form}
         id={formId}
         noValidate
         className="space-y-4 p-5"
