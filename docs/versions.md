@@ -89,11 +89,11 @@ Polyfin keeps no maximum of versions, and ignores seeders, source, size and lang
 
 #### Comparing a TV app with the server
 
-Select the viewer under **As user** and open the same movie or episode. **Recent TV app responses** shows up to five details responses to Moonfin and Jellyfin for Android TV, newest first. Each row gives the time, the number of versions Polyfin offered, how many included tracks, and how long it took to prepare the list. A placeholder counts as zero. **Waiting for more sources** means a lookup for a new or expired list was still pending.
+Select the viewer under **As user** and open the same movie or episode. **Recent TV app responses** shows up to five details responses to Moonfin and Jellyfin for Android TV, newest first. Each row gives the time, the number of versions Polyfin offered, how many included tracks, and how long it took to prepare the list. A placeholder counts as zero.
 
 **Previous complete list** shows the last complete count for the same app, viewer and title. It appears when that count was positive and differs from the current count. Polyfin uses the count for up to 24 hours after the complete response.
 
-Polyfin keeps that count while a source is still answering and during the retry delay after a failure. A failure ends the wait for that source, so **Waiting for more sources** can disappear while choices are still missing. Once every source answers successfully, the new count replaces the old one even if a source now lists no files.
+**Waiting for more sources** means at least one lookup was still running when the app received the list. **Source lookup failed** means the lookups ended but a source could not provide a fresh list. Polyfin can still offer that source's earlier files during the retry delay. Both cases preserve the last complete count. Once every source answers successfully, the new count replaces the old one even if a source now lists no files.
 
 If the viewer saved a version for this movie or episode, look for the following labels.
 
@@ -111,7 +111,7 @@ Under **Streams by source**, **Last lookup** gives the time from starting a back
 
 Polyfin keeps these diagnostics in memory. It tracks up to 2,000 account and title pairs for each feature. Response history expires 24 hours after the last recorded response and lookup times expire five minutes after the last lookup request. A restart clears both.
 
-On **Content › Versions**, open the title for the affected viewer and choose **Report a problem**. The preview keeps the last five TV responses in order, newest first. Each can include the previous complete count and the saved choice's position (`first`, `later` or `missing`). It also counts the streams offered, hidden, duplicated, blocked or failed by source. A missing lookup time appears as `null`. The current source counts can change after the app received its last list.
+On **Content › Versions**, open the title for the affected viewer and choose **Report a problem**. The preview keeps the last five TV responses in order, newest first. It distinguishes lookups still running (`pending`) from those that ended without every list (`incomplete`). Each response can include the previous complete count and the saved choice's position (`first`, `later` or `missing`). It also counts the streams offered, hidden, duplicated, blocked or failed by source. A missing lookup time appears as `null`. The current source counts can change after the app received its last list.
 
 Choose **Copy the details** to share the preview. It leaves out names, file paths, links, identifiers and timestamps. If you also tell the administrator how many choices the app showed, they can compare the two counts. Close and reopen the report after the page updates for a new preview.
 
@@ -337,7 +337,7 @@ Three more settings change how Polyfin picks a version; two more, about converte
 In **My account › Tracks and versions**, turn on **Remember my last version** to share your choice across your devices. It starts off. Choose a version of a movie or episode and start watching it. The next time you open that title, the chosen version appears first if it is still offered. Each episode has its own choice.
 
 - The app must request a specific version and report progress or a successful stop past the beginning for that file. Opening a menu, starting a preview without progress or letting the server choose a version saves nothing. If the player goes idle at a resume point or stops another version without reporting a position, your previous choice stays in place. A player that sends only the title identifier cannot tell Polyfin which version you picked.
-- A player may request playback information again before sending its first progress report. Polyfin keeps up to eight pending choices per device and title for up to 30 minutes each. A report for the matching session can still confirm your choice. Without a session, the player must identify the exact file from the latest request. An older report cannot override a newer confirmed choice.
+- A player may request playback information again before sending its first progress report. Polyfin keeps up to eight pending choices per device and title for up to 30 minutes each. A report for the matching session can still confirm your choice. Without a session, the player must identify the exact file from its own latest request. Once you play a newer choice, a late report from an earlier request cannot replace it, even on another device.
 - A server pin takes priority. **Play local files first** keeps local files ahead of a remembered remote file. The choice cannot restore a file that disappeared, failed, was blocked or fell outside the viewer's filters. All other versions keep their relative order.
 - Your choice changes the list. An app can still request another version, and playback still follows the app's capabilities and the server's conversion and fallback rules.
 - Turning the option off asks you to confirm, then forgets every version choice for your account. Your [audio and subtitle choices](watch-state.md#track-choices) stay in place. **Reset my preferences** clears both.

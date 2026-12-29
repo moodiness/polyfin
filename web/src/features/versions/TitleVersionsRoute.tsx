@@ -302,7 +302,13 @@ function VersionMenus({ menus }: { menus: NonNullable<TitleVersions['menus']> })
           <Row
             key={`${menu.at}-${index}`}
             title={menu.app}
-            titleAside={menu.pending ? <Badge tone="warn">{text.menuPending}</Badge> : undefined}
+            titleAside={
+              menu.pending || menu.incomplete ? (
+                <Badge tone="warn" wrap>
+                  {menu.pending ? text.menuPending : text.menuIncomplete}
+                </Badge>
+              ) : undefined
+            }
             meta={
               <>
                 <time dateTime={menu.at}>{clock.format(new Date(menu.at))}</time>

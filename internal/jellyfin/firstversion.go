@@ -118,6 +118,7 @@ type VersionMenu struct {
 	Versions         int
 	WithTracks       int
 	Pending          bool
+	Incomplete       bool // A source did not return a fresh list and none is still answering.
 	Elapsed          time.Duration
 	PreviousVersions int    // Last complete count for this app, if any.
 	Remembered       string // Position of the saved choice, without its identity.
@@ -139,6 +140,7 @@ type menuHistory struct {
 
 func (m menuHistory) add(menu VersionMenu, state library.VersionState) menuHistory {
 	menu.Pending = state == library.VersionsPending
+	menu.Incomplete = state == library.VersionsIncomplete
 	menu.PreviousVersions = m.expected(menu.App, menu.At)
 	// Readers may still be using the previous slice.
 	m.recent = append([]VersionMenu{menu}, m.recent[:min(4, len(m.recent))]...)

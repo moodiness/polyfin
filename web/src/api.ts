@@ -2045,6 +2045,7 @@ export type GuideCoverage = {
   gapBeforeNext: number
   noNext: number
   manualGaps: number
+  manualMissingIds: number
   replayGaps: number
   guides: (Pick<CatalogGuide, 'channels' | 'programmes' | 'failures' | 'error'> & {
     fetched: boolean
@@ -4555,6 +4556,8 @@ export type TitleVersions = {
     previousVersions?: number
     remembered?: 'first' | 'later' | 'missing'
     pending: boolean
+    /** Lookups ended without a fresh list from every source. */
+    incomplete?: boolean
     elapsedMs: number
   }[]
   sources: TitleVersionSource[]

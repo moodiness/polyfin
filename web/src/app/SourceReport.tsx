@@ -78,6 +78,7 @@ function Snapshot({ input }: { input: ReportData }) {
 function GuideCounts({ data }: { data: GuideCoverage }) {
   const { t, language } = useI18n()
   const words = t.sourceReports
+  const { mapping } = t.lineup
   const { profile } = data
   function count(label: string, value: number) {
     return (
@@ -97,6 +98,11 @@ function GuideCounts({ data }: { data: GuideCoverage }) {
           count(words[field], data[field]),
         )}
       </dl>
+      {data.manualMissingIds > 0 && (
+        <p className="mb-4 max-w-measure text-control text-ink">
+          {words.manualMissingIds(`${mapping.title} › ${mapping.states.missing}`)}
+        </p>
+      )}
       {data.channelListIncomplete && (
         <p className="mb-4 max-w-measure text-control text-ink">{words.channelListIncomplete}</p>
       )}

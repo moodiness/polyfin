@@ -518,29 +518,29 @@ func TestTVMenuKeepsItsCountThroughAnAddonFailure(t *testing.T) {
 			h := coldOn(t, 0, time.Second, quick.url, late.url)
 			auth := strings.Replace(app("tv", h.token), "Test App", client, 1)
 			item, _ := accounts.ParseID(h.movie)
-			check := func(got detailsAnswer, count, previous, expected int) {
+			check := func(got detailsAnswer, count, previous, expected int, incomplete bool) {
 				t.Helper()
 				if got.err != nil || len(got.sources) != count {
 					t.Fatalf("menu: %d versions, want %d, %v", len(got.sources), count, got.err)
 				}
 				history, _ := h.handler.menus.Get(versionPageKey{h.user.ID, item})
-				if len(history.recent) == 0 || history.recent[0].Pending || history.recent[0].PreviousVersions != previous ||
+				if len(history.recent) == 0 || history.recent[0].Pending || history.recent[0].Incomplete != incomplete || history.recent[0].PreviousVersions != previous ||
 					history.expected(client, time.Now()) != expected {
-					t.Fatalf("want a finished response, previous count %d and next target %d, got %+v", previous, expected, history)
+					t.Fatalf("want incomplete %t, previous count %d and next target %d, got %+v", incomplete, previous, expected, history)
 				}
 			}
 			quick.replies <- 4
 			late.replies <- 8
 			eventually(t, "both initial lists", func() bool { return h.progress(t).Known == 12 })
-			check(<-h.askDetails(ctx, auth), 12, 0, 12)
+			check(<-h.askDetails(ctx, auth), 12, 0, 12, false)
 
 			if _, err := h.library.ForgetVersionLists(ctx); err != nil {
 				t.Fatal(err)
 			}
 			quick.replies <- 4
 			late.replies <- -1
-			check(<-h.askDetails(ctx, auth), 4, 12, 12)
-			check(<-h.askDetails(ctx, auth), 4, 12, 12)
+			check(<-h.askDetails(ctx, auth), 4, 12, 12, true)
+			check(<-h.askDetails(ctx, auth), 4, 12, 12, true)
 			if quick.asked.Load() != 2 || late.asked.Load() != 2 || h.waiting() != 0 {
 				t.Fatal("a new wait or request during the retry delay")
 			}
@@ -558,7 +558,7 @@ func TestTVMenuKeepsItsCountThroughAnAddonFailure(t *testing.T) {
 				case <-time.After(350 * time.Millisecond):
 				}
 				late.replies <- n
-				check(<-answer, 4+n, 12, 4+n)
+				check(<-answer, 4+n, 12, 4+n, false)
 			}
 			if quick.asked.Load() != 4 || late.asked.Load() != 4 || h.waiting() != 0 {
 				t.Fatal("unexpected lookups or a wait left behind")
@@ -605,7 +605,7 @@ func TestTVRefreshAfterMoonfinCollectedItsFirstBatch(t *testing.T) {
 	item, _ := accounts.ParseID(h.movie)
 	explained, err := h.handler.ExplainVersions(t.Context(), h.user, item)
 	if err != nil || len(explained.Menus) != 3 || explained.Menus[0].PreviousVersions != 58 ||
-		explained.Menus[1].PreviousVersions != 0 || !explained.Menus[1].Pending {
+		explained.Menus[1].PreviousVersions != 0 || !explained.Menus[1].Pending || explained.Menus[1].Incomplete {
 		t.Fatalf("the apps shared a previous count: %+v, %v", explained.Menus, err)
 	}
 }

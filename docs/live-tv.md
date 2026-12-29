@@ -531,6 +531,7 @@ Before downloading anything again, open **Guides** and choose **Report a problem
 - `onGuide` counts channels with a current programme in their assigned guide. `onOtherGuide` counts those another guide can cover.
 - Of the mapped channels still missing a programme, `gapBeforeNext` counts those with a later show and `noNext` those with no more listings.
 - `manualGaps` and `replayGaps` are part of those gaps. A manual assignment takes precedence over Replay. Neither can borrow a programme.
+- `manualMissingIds` counts channels in `manualGaps` whose assigned XMLTV ID is missing from the saved guide. Check those assignments under **Guide mapping › No programme now**. Polyfin keeps your choices if the IDs return.
 
 These totals cover this catalog's XMLTV mappings before app and viewer filters. They exclude Native EPG listings. Each guide appears in saved order with its download result.
 
@@ -558,7 +559,7 @@ To find the channels behind these gaps, open **Guide mapping › No programme no
 |---|---|
 | Its address is saved | At once |
 | Its refresh is due | After the interval set in **Refresh Live TV lists and guides every (hours)**. Polyfin checks every 5 minutes. |
-| A short guide or a mapped channel is about to run out | Polyfin checks the schedules after a successful download and when automatic mapping finds a new match. It aims to refresh the guide 10 minutes before the first of those schedules ends, even if other channels have days left. Successful downloads still leave at least 30 minutes before the next scheduled attempt. |
+| A short guide or a mapped channel is about to run out | Polyfin checks the schedules after a successful download and when a channel starts using a guide. It aims to refresh the guide 10 minutes before the first of those schedules ends, even if other channels have days left. Successful downloads still leave at least 30 minutes before the next scheduled attempt. |
 | Its download failed | 5 minutes after the first failure, 15 minutes after the second, then an hour after each further failure. A longer wait requested by the provider takes precedence. |
 | It is a file of the server that changed, or became unreadable | Within 5 minutes |
 | You press **Download the guides** on the **Guides** page | At once, with every guide of the catalog |
@@ -571,7 +572,7 @@ If you download a guide while an automatic refresh is waiting for its turn, Poly
 
 Polyfin keeps the previous guide if a new download has no programmes in the retained period or has only past programmes where the previous download covered live TV. It reports the failure and retries. A first download without programmes and a guide that only ever lists past programmes are still accepted.
 
-The early refresh uses the latest end time in each downloaded guide. For example, a guide downloaded at 10:00 that ends at 11:00 is due again at 10:50. A longer guide in the same catalog keeps its own schedule. A source must publish more programmes for an early download to extend the schedule.
+Polyfin checks the last programme in the file and the last programme of each mapped channel. For example, a guide downloaded at 10:00 with one mapped channel ending at 11:00 is due again at 10:50. This also applies when you assign that channel by hand, when it returns to the list or when Polyfin switches guides. A longer guide in the same catalog keeps its own schedule. A source must publish more programmes for an early download to extend the schedule.
 
 #### Guide files and limits
 

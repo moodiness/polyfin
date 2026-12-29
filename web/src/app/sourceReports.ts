@@ -48,6 +48,7 @@ function details(input: ReportData) {
         gapBeforeNext: measurement(c.gapBeforeNext),
         noNext: measurement(c.noNext),
         manualGaps: measurement(c.manualGaps),
+        manualMissingIds: measurement(c.manualMissingIds),
         replayGaps: measurement(c.replayGaps),
         channelListIncomplete: c.channelListIncomplete === true ? true : undefined,
         profile: c.profile
@@ -139,6 +140,7 @@ function details(input: ReportData) {
           previousVersions: measurement(menu.previousVersions),
           remembered: code(menu.remembered, ['first', 'later', 'missing']),
           pending: menu.pending === true,
+          incomplete: menu.incomplete === true,
           elapsedMs: measurement(menu.elapsedMs),
         })),
         sources: v.sources.map((s) => {

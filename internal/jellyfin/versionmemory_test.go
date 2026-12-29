@@ -139,6 +139,82 @@ func TestAutomaticVersionIsNeverLearned(t *testing.T) {
 	}
 }
 
+// A TV can send its first progress report after the viewer has already
+// chosen and played another version on a second device.
+func TestVersionChoiceRejectsOlderReportsAcrossDevices(t *testing.T) {
+	t.Parallel()
+	p := versionRulesOn(t, newTestServer(t, 10))
+	p.waitForEveryVersion()
+	for _, v := range p.versions {
+		p.analyzed(t, v, "h264-aac-mp4")
+	}
+	if _, err := p.handler.SetVersionSettings(t.Context(), p.user.ID, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	tv, laptop := p.token, p.signIn("member", "laptop")
+	profile := p.profile(t, "jellyfin-web-chrome")
+	ids := etags(p.detailed(t, p.user, tv))
+	pick := func(token, id string) string {
+		t.Helper()
+		answer := p.ask(t, token, p.movie, profile, map[string]any{"MediaSourceId": id})
+		if firstSource(t, answer).ETag != id || answer.PlaySessionId == "" {
+			t.Fatal("wrong version or missing session")
+		}
+		return answer.PlaySessionId
+	}
+	report := func(token, session, id string) {
+		t.Helper()
+		status, _ := p.call(http.MethodPost, "/Sessions/Playing/Progress", app("tv", token), map[string]any{
+			"ItemId": p.movie, "MediaSourceId": id, "PlaySessionId": session, "PositionTicks": 300000000,
+		})
+		if status != http.StatusNoContent {
+			t.Fatal(status)
+		}
+	}
+	check := func(id string) {
+		t.Helper()
+		p.handler.versionMemory.choices.Delete(p.user.ID)
+		if got := etags(p.detailed(t, p.user, tv)); len(got) == 0 || got[0] != id {
+			t.Fatalf("TV menu %v, want %s first", got, id)
+		}
+	}
+
+	old := pick(tv, ids[1])
+	current := pick(laptop, ids[2])
+	next := pick(tv, ids[3])
+	report(tv, current, ids[2])
+	check(ids[0])
+	report(laptop, current, ids[2])
+	check(ids[2])
+	report(tv, old, ids[1])
+	check(ids[2])
+	report(tv, next, ids[3])
+	check(ids[3])
+
+	// Another preview of the same file does not turn progress on an
+	// existing play into confirmation of the preview.
+	pick(laptop, ids[2])
+	report(laptop, "", ids[2])
+	check(ids[3])
+
+	// Each device switches files without sending a start. Only its
+	// latest offer can match a progress report without a session.
+	pick(tv, ids[1])
+	pick(laptop, ids[4])
+	report(tv, "", ids[1])
+	check(ids[1])
+	report(laptop, "", ids[4])
+	check(ids[4])
+
+	// A full queue of previews on the TV cannot evict the laptop's pick.
+	session := pick(laptop, ids[5])
+	for range maxTitleSessions + 1 {
+		pick(tv, ids[1])
+	}
+	report(laptop, session, ids[5])
+	check(ids[5])
+}
+
 // A position from an earlier play or a start is useful for resuming.
 // Neither proves the viewer watched the version they just requested.
 func TestVersionChoiceNeedsProgressOnThatPlay(t *testing.T) {

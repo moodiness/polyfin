@@ -78,6 +78,7 @@ const versions: typeof en = {
     menusHelp:
       'Las cinco últimas fichas de esta cuenta, de la más reciente a la más antigua. El tiempo indica cuánto tardó Polyfin en preparar la lista de versiones. La aplicación puede aplicar otros filtros.',
     menuPending: 'Fuentes pendientes',
+    menuIncomplete: 'Error al consultar una fuente',
     menuCounts: (total: number, tracks: number) =>
       `${total} ${total === 1 ? 'versión' : 'versiones'} · ${tracks} con pistas`,
     menuPrevious: (count: number) => `Lista completa anterior · ${count}`,

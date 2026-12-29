@@ -92,7 +92,7 @@ func (h *handler) guideCoverage(w http.ResponseWriter, r *http.Request) {
 	report := map[string]any{
 		"channels": c.Channels, "mapped": c.Mapped, "manual": c.Manual, "guides": guides,
 		"onGuide": c.OnGuide, "onOtherGuide": c.OnOtherGuide, "gapBeforeNext": c.GapBeforeNext, "noNext": c.NoNext,
-		"manualGaps": c.ManualGaps, "replayGaps": c.ReplayGaps,
+		"manualGaps": c.ManualGaps, "manualMissingIds": c.ManualMissingIDs, "replayGaps": c.ReplayGaps,
 	}
 	if p := c.Profile; p != nil {
 		report["profile"] = map[string]int{"channels": p.Channels, "mapped": p.Mapped, "onNow": p.OnNow}

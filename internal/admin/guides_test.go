@@ -165,7 +165,7 @@ func TestTVCatalogGuides(t *testing.T) {
 	if !ok || profile["channels"] != 2.0 || profile["mapped"] != 1.0 || profile["onNow"] != 1.0 || report["channelListIncomplete"] != nil {
 		t.Errorf("the administrator's TV addon coverage: %v", report)
 	}
-	if status != http.StatusOK || report["channels"] != 2.0 || report["onGuide"] != 1.0 || downloads.Load() != 2 {
+	if status != http.StatusOK || report["channels"] != 2.0 || report["onGuide"] != 1.0 || report["manualMissingIds"] != 0.0 || downloads.Load() != 2 {
 		t.Fatalf("guide coverage: %d %v after %d downloads", status, report, downloads.Load())
 	}
 	encoded, err := json.Marshal(report)

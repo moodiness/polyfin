@@ -798,6 +798,8 @@ const common = {
     browser: 'Browser',
   },
   sourceReports: {
+    manualMissingIds: (path: string) =>
+      `A guide no longer lists an XMLTV ID you chose by hand. Check your manual assignments under ${path}.`,
     wholeSource: 'All channels in this source',
     yourProfile: 'Your profile',
     channelListIncomplete:

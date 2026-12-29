@@ -220,6 +220,7 @@ type versionMenuJSON struct {
 	Versions         int       `json:"versions"`
 	WithTracks       int       `json:"withTracks"`
 	Pending          bool      `json:"pending"`
+	Incomplete       bool      `json:"incomplete,omitempty"`
 	ElapsedMS        int64     `json:"elapsedMs"`
 	PreviousVersions int       `json:"previousVersions,omitempty"`
 	Remembered       string    `json:"remembered,omitempty"`
@@ -463,7 +464,7 @@ func (h *handler) titleVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, menu := range explained.Menus {
 		result.Menus = append(result.Menus, versionMenuJSON{At: menu.At, App: menu.App, Versions: menu.Versions,
-			WithTracks: menu.WithTracks, Pending: menu.Pending, ElapsedMS: menu.Elapsed.Milliseconds(),
+			WithTracks: menu.WithTracks, Pending: menu.Pending, Incomplete: menu.Incomplete, ElapsedMS: menu.Elapsed.Milliseconds(),
 			PreviousVersions: menu.PreviousVersions, Remembered: menu.Remembered})
 	}
 	for _, source := range explained.Sources {
