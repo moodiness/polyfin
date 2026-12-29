@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.175.0':
+          'Le guide TV suit les changements de nom des chaînes et affiche aussi les programmes des autres sections. Après une panne, les applis TV peuvent retrouver les versions qui tardaient à arriver. Ouvrir un aperçu sans le regarder conserve votre choix sur les autres appareils.',
         '0.174.0':
           'Polyfin lit plus vite les noms des artistes dans les catalogues et réutilise l’ordre des versions quand il est encore valable. La recherche dans les guides TV s’arrête dès que chaque chaîne a une correspondance exacte. Le filtrage des longues listes est aussi plus rapide.',
         '0.173.0':

@@ -68,7 +68,8 @@ func (s *Service) ListsToPlay(ctx context.Context, user accounts.User, id accoun
 			if pick != (accounts.ID{}) && pick != id && eligible != nil {
 				playing.pick = &playPick{pick, eligible}
 			}
-			return s.resolvedVersions(ctx, user, playing, v, staleNow)
+			versions, state, err := s.resolvedVersions(ctx, user, playing, v, staleNow)
+			return versions, err == nil && state == VersionsReady, err
 		},
 		Subtitles: func(hints SubtitleHints) ([]ExternalSubtitle, error) {
 			result, _, err := s.resolvedSubtitles(ctx, t, serving, hints, waitAll, func() ([]ExternalSubtitle, error) {

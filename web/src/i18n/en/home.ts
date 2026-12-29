@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.175.0':
+          'The TV guide follows renamed channels and reads schedules beyond the first section. After an addon outage, TV apps get another chance to show late versions. Opening a preview without watching it keeps your previous choice on other devices.',
         '0.174.0':
           'Polyfin reads catalog credits faster, reuses the order of your versions when possible and skips extra TV guides once every channel has an exact match. Long lists in the admin app take less work to filter as you type.',
         '0.173.0':

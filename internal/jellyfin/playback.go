@@ -110,6 +110,7 @@ func (h *Handler) record(r *http.Request, event playbackEvent, state playback.Pl
 		h.served.stopped(c.User.ID, c.Device.ID)
 		if !positionKnown && had && before.Progressed && (state.Item == (accounts.ID{}) || state.Item == before.Item) {
 			state.Position, positionKnown = before.Reported, true
+			state.InferredPosition = true
 		}
 	}
 	h.followTorrents(c.Device.ID, c.User.ID, event, current, switched, had)

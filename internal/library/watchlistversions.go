@@ -101,8 +101,8 @@ func (s *Service) watchlistVersions(ctx context.Context, user accounts.User, id,
 			complete = false
 		}
 	}
-	versions, unknown := s.listVersions(ctx, t, asked, knownOnly, s.settings().TorrentsAllowed(user))
-	return versions, complete && len(unknown) == 0, ctx.Err()
+	versions, missing := s.listVersions(ctx, t, asked, knownOnly, s.settings().TorrentsAllowed(user))
+	return versions, complete && len(missing.ask) == 0, ctx.Err()
 }
 
 // checkStreamList distinguishes a source with a list from an explicit

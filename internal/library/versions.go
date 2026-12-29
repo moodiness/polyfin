@@ -385,8 +385,8 @@ func (s *Service) Versions(ctx context.Context, user accounts.User, id accounts.
 // asking the addons: listings must not ask addons for the streams of every
 // title they show.
 func (s *Service) CachedVersions(ctx context.Context, user accounts.User, id accounts.ID) ([]Version, bool) {
-	versions, complete, err := s.versionsOf(ctx, user, id, knownOnly)
-	return versions, err == nil && complete
+	versions, state, err := s.versionsOf(ctx, user, id, knownOnly)
+	return versions, err == nil && state == VersionsReady
 }
 
 // VersionsToPlay lists the versions of a movie or an episode for a play:
@@ -401,7 +401,8 @@ func (s *Service) CachedVersions(ctx context.Context, user accounts.User, id acc
 // left out; when none of the versions plays, the caller waits for the new
 // answers with Versions, which joins the requests under way.
 func (s *Service) VersionsToPlay(ctx context.Context, user accounts.User, id accounts.ID) (versions []Version, complete bool, err error) {
-	return s.versionsOf(ctx, user, id, staleNow)
+	versions, state, err := s.versionsOf(ctx, user, id, staleNow)
+	return versions, err == nil && state == VersionsReady, err
 }
 
 // defaultPlayGrace is how long a play that has a version to play waits for
@@ -444,16 +445,34 @@ func (mode listing) cachedOnly() bool {
 	return mode == knownOnly || mode == menuOnly || mode == freshOnly
 }
 
-// versionsOf lists an item's versions, and reports whether every addon's
-// streams are in: known, and not asked again. A movie waiting for its
+// VersionState distinguishes a complete menu from one that cannot
+// improve until the next retry. Both have finished waiting for replies.
+type VersionState uint8
+
+const (
+	VersionsReady      VersionState = iota
+	VersionsPending                 // A lookup can still add choices.
+	VersionsIncomplete              // Lookups ended without every list.
+)
+
+// missingLists separates sources to ask from ones whose last lookup
+// failed. Read both with the versions, before any background reply.
+type missingLists struct {
+	ask    []streamSource
+	failed bool
+}
+
+// versionsOf lists an item's versions. A movie waiting for its
 // digital release has none, and its addons are not asked.
-func (s *Service) versionsOf(ctx context.Context, user accounts.User, id accounts.ID, mode listing) ([]Version, bool, error) {
-	if versions, ok, err := s.fixedVersions(ctx, user, id); ok || err != nil {
-		return versions, err == nil, err
+func (s *Service) versionsOf(ctx context.Context, user accounts.User, id accounts.ID, mode listing) ([]Version, VersionState, error) {
+	if versions, ok, err := s.fixedVersions(ctx, user, id); err != nil {
+		return nil, VersionsIncomplete, err
+	} else if ok {
+		return versions, VersionsReady, nil
 	}
 	t, v, err := s.target(ctx, user, id)
 	if err != nil {
-		return nil, false, err
+		return nil, VersionsIncomplete, err
 	}
 	return s.resolvedVersions(ctx, user, t, v, mode)
 }
@@ -469,30 +488,32 @@ func (s *Service) fixedVersions(ctx context.Context, user accounts.User, id acco
 	return s.prerollVersions(ctx, id)
 }
 
-func (s *Service) resolvedVersions(ctx context.Context, user accounts.User, t target, v view, mode listing) ([]Version, bool, error) {
+func (s *Service) resolvedVersions(ctx context.Context, user accounts.User, t target, v view, mode listing) ([]Version, VersionState, error) {
 	id := t.item
 	if t.kind == KindMovie {
-		if _, held, err := s.upcoming(ctx, v, id); err != nil || held {
-			return nil, err == nil, err
+		if _, held, err := s.upcoming(ctx, v, id); err != nil {
+			return nil, VersionsIncomplete, err
+		} else if held {
+			return nil, VersionsReady, nil
 		}
 	}
 	if AudioKind(t.kind) {
 		// A track has one version: where its addon streams it.
 		if version, ok := s.versions.Get(trackVersionID(id)); ok && version.fresh(s.now()) {
-			return []Version{version}, true, nil
+			return []Version{version}, VersionsReady, nil
 		}
 		if mode != waitAll && mode != staleNow {
-			return nil, false, nil
+			return nil, VersionsPending, nil
 		}
 		r, err := s.load(ctx, id)
 		if err != nil {
-			return nil, false, err
+			return nil, VersionsIncomplete, err
 		}
 		version, err := s.trackVersion(ctx, v, r, false)
 		if err != nil {
-			return nil, false, err
+			return nil, VersionsIncomplete, err
 		}
-		return []Version{version}, true, nil
+		return []Version{version}, VersionsReady, nil
 	}
 	if mode == waitAll || mode == staleNow {
 		s.embed(ctx, v, &t, true)
@@ -523,24 +544,30 @@ func (s *Service) resolvedVersions(ctx context.Context, user accounts.User, t ta
 		// (see FollowedProgress).
 		tracked.pages.Put(askedKey{user.ID, t.item}, titlePage{t: t, serving: serving})
 	}
-	versions, unknown := s.listVersions(ctx, t, serving, mode, s.settings().TorrentsAllowed(user))
+	versions, missing := s.listVersions(ctx, t, serving, mode, s.settings().TorrentsAllowed(user))
 	if mode == askLater || mode == staleNow {
 		t.pick = nil
-		s.askStreams(ctx, user, t, unknown)
+		s.askStreams(ctx, user, t, missing.ask)
 	}
-	return versions, len(unknown) == 0, nil
+	if len(missing.ask) > 0 {
+		return versions, VersionsPending, nil
+	}
+	if missing.failed {
+		return versions, VersionsIncomplete, nil
+	}
+	return versions, VersionsReady, nil
 }
 
 // listVersions lists the versions serving list for t, as far as mode goes,
 // and returns the addons whose streams are not known, or are asked again:
 // knownOnly counts missing lists. menuOnly and freshOnly count stale ones too.
-// askLater omits recent failures from those two groups (see failedFor).
+// askLater sets failed for a recent failure and skips its retry (see failedFor).
 // staleNow counts stale lists and addons a play went on without (see
 // VersionsToPlay). waitAll leaves none pending. Torrents' files are listed
 // only for a user who may play them (see accounts.Settings.TorrentsAllowed).
-func (s *Service) listVersions(ctx context.Context, t target, serving []streamSource, mode listing, torrents bool) ([]Version, []streamSource) {
-	lists, unknown := s.gatherStreams(ctx, t, serving, mode, torrents)
-	return s.buildVersions(t, serving, lists, torrents, s.versionChoices(ctx), false, nil), unknown
+func (s *Service) listVersions(ctx context.Context, t target, serving []streamSource, mode listing, torrents bool) ([]Version, missingLists) {
+	lists, missing := s.gatherStreams(ctx, t, serving, mode, torrents)
+	return s.buildVersions(t, serving, lists, torrents, s.versionChoices(ctx), false, nil), missing
 }
 
 // gatherStreams gathers the lists of streams serving give for t, as far as
@@ -548,9 +575,9 @@ func (s *Service) listVersions(ctx context.Context, t target, serving []streamSo
 // a source whose list is not known. torrents tells whether the user may
 // play torrents' files, for a play to tell whether it has a version to
 // play (see VersionsToPlay).
-func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamSource, mode listing, torrents bool) ([][]stremio.Stream, []streamSource) {
+func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamSource, mode listing, torrents bool) ([][]stremio.Stream, missingLists) {
 	lists := make([][]stremio.Stream, len(serving))
-	var unknown []streamSource
+	var missing missingLists
 	// asked holds the sources asked, whose answers come on answers.
 	type answer struct {
 		source  int
@@ -578,7 +605,9 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 				// A failed folder or IPTV lookup is not evidence that
 				// a title is missing. Do not schedule an addon retry.
 				if err != nil && mode.cachedOnly() {
-					unknown = append(unknown, entry)
+					missing.ask = append(missing.ask, entry)
+				} else if err != nil && mode == askLater {
+					missing.failed = true
 				}
 				lists[i] = streams
 			}
@@ -593,15 +622,16 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 		case fresh || ok && mode == knownOnly:
 			lists[i] = l.items
 		case mode == freshOnly:
-			unknown = append(unknown, entry)
+			missing.ask = append(missing.ask, entry)
 		case mode == askLater && s.failed(entry.key()):
 			// An addon that failed lately is not asked again in the
 			// background: its stale list is listed meanwhile, if any.
+			missing.failed = true
 			lists[i] = l.items
 		case ok:
 			// A stale list is listed until the addon answers again.
 			lists[i] = l.items
-			unknown = append(unknown, entry)
+			missing.ask = append(missing.ask, entry)
 		case mode == waitAll || mode == staleNow:
 			asked[i] = true
 			go func() {
@@ -615,7 +645,7 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 				answers <- answer{i, streams, err == nil}
 			}()
 		default:
-			unknown = append(unknown, entry)
+			missing.ask = append(missing.ask, entry)
 		}
 	}
 	// A play waits for the next answer a grace at most once it has a
@@ -627,7 +657,7 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 	}
 	// A picked file can already be in the lists above, or arrive while
 	// the play waits. A stale list or an error cannot confirm a pick.
-	checkPick := t.pick != nil && len(asked) > 0 && len(unknown) == 0
+	checkPick := t.pick != nil && len(asked) > 0 && len(missing.ask) == 0
 	ready := func(i int) bool {
 		if !s.pickReady(ctx, t, serving, lists, torrents, i) {
 			return false
@@ -690,9 +720,9 @@ waiting:
 	// Keep the other answers for the next play and tell the title's
 	// page as they arrive (see askStreams).
 	for i := range asked {
-		unknown = append(unknown, serving[i])
+		missing.ask = append(missing.ask, serving[i])
 	}
-	return lists, unknown
+	return lists, missing
 }
 
 // What became of a stream an addon listed for a title, as buildVersions

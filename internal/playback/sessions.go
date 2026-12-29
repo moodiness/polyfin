@@ -44,6 +44,9 @@ type PlayState struct {
 	Next   accounts.ID
 	// Failed is set on a stop the app reports as failed.
 	Failed bool
+	// InferredPosition marks a stop that reuses a previous position for
+	// the resume point. The player did not report it on this stop.
+	InferredPosition bool
 	// ClientProgress stays with the play so an idle stop without a
 	// request also leaves the library's resume point alone.
 	ClientProgress bool
@@ -225,7 +228,11 @@ func withDefaults(state, previous PlayState) PlayState {
 	if state.Item == (accounts.ID{}) {
 		state.Item = previous.Item
 	}
-	state.MediaSourceID = cmp.Or(state.MediaSourceID, previous.MediaSourceID)
+	// A player can skip the start report when switching files. An old
+	// source would contradict the new session on later progress reports.
+	if state.PlaySessionID == "" || state.PlaySessionID == previous.PlaySessionID {
+		state.MediaSourceID = cmp.Or(state.MediaSourceID, previous.MediaSourceID)
+	}
 	state.PlaySessionID = cmp.Or(state.PlaySessionID, previous.PlaySessionID)
 	state.PlayMethod = cmp.Or(state.PlayMethod, previous.PlayMethod)
 	if state.AudioStreamIndex == nil {

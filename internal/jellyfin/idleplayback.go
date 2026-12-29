@@ -82,5 +82,6 @@ func (h *Handler) stopIdle(ctx context.Context, c caller, playing playback.NowPl
 	played.latest, played.offered = "", ""
 	h.stopConversion(played, h.ownedSession(ctx, playing.PlaySessionID))
 	h.followTorrents(c.Device.ID, c.User.ID, playbackStopped, true, false, true)
+	playing.InferredPosition = true
 	h.recorded(ctx, playbackStopped, playing.PlayState, true, playing, true)
 }
