@@ -59,6 +59,7 @@ func TestNextUpVerifiesTheWholeSeason(t *testing.T) {
 		{"overlapping IDs", func(l *outlinedEpisodes) { l.outlines[2].ID = original.outlines[0].ID }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			l := other()
 			c.change(l)
 			if got := nextUpPairs([]*outlinedEpisodes{original, l}, nil); len(got) != 0 {

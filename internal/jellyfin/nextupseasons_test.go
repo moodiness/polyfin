@@ -42,6 +42,7 @@ func TestNextUpRecognizesASeasonWatchedAsASeparateSeries(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ season, count int }{{2, 8}, {7, 6}} {
 		t.Run(fmt.Sprintf("season%d", c.season), func(t *testing.T) {
+			t.Parallel()
 			x, f := splitSeason(t, c.season, c.count, false)
 			prev := fmt.Sprintf("S%dE2", c.season-1)
 			first := fmt.Sprintf("S%dE1", c.season)
