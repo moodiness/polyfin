@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.176.0':
+          'Quando uma temporada também aparece como uma série separada, “A seguir” pula os episódios que você já assistiu na outra ficha. Seu histórico e os pontos de retomada são preservados.',
         '0.175.0':
           'O guia de TV acompanha as mudanças nos nomes dos canais e mostra a programação das demais seções. Após uma falha no complemento, os apps de TV podem recuperar as versões que demoram a chegar. Abrir uma prévia sem assistir mantém sua escolha nos outros dispositivos.',
         '0.174.0':

@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.176.0':
+          'When a season also appears as a separate series, Next Up skips episodes you already watched under the other listing. Your history and resume points stay where you saved them.',
         '0.175.0':
           'The TV guide follows renamed channels and reads schedules beyond the first section. After an addon outage, TV apps get another chance to show late versions. Opening a preview without watching it keeps your previous choice on other devices.',
         '0.174.0':

@@ -62,6 +62,17 @@ Other apps see the change at their next refresh.
 - **My account › Next Up** lists the first 100 episodes, and tells how many more the apps show.
 - "Remove from Continue Watching" on an episode only clears its resume point. If it is next, it still shows in Next Up, web player included.
 
+**A season listed as a separate series**
+
+Next Up can recognize a season you watched under another series title. If you watched the first three episodes there, the original series can offer episode four.
+
+- Polyfin compares the two season lists in order. Both must have the same number of consecutively numbered episodes, starting at one.
+- Titles must match apart from case and punctuation. Each pair of air dates must fall within one calendar day of each other.
+- A match needs at least two distinct, descriptive episode titles. Specials, missing dates, ambiguous matches and custom episode groups stay out of the comparison.
+- Only episodes you marked played or watched count. Next Up stops at the first gap or saved position. If both entries suggest the same episode, the home row favors the one you started.
+
+The played marks stay on the original entries. Continue Watching, rewatches, play counts and tracking services keep their own history.
+
 The web player's Display settings page has two Next Up settings:
 
 | Setting | Default | What it does |
@@ -123,7 +134,7 @@ The web player's home keeps its rows for a minute.
 
 ### How Polyfin keeps Next Up
 
-Polyfin keeps, for each user and each series they watched or marked favorite, the episode Next Up offers, the rewatch's, the one coming next, and the coming episodes Upcoming lists. Next Up describes the episodes of the page only; Upcoming those of the series it lists, from the descriptions Polyfin keeps.
+For each series you watched or marked favorite, Polyfin keeps the next episode, the rewatch pick and the coming episodes. It also keeps a short identifier derived from each season's episode titles. When two identifiers match, Next Up checks the seasons against the descriptions already on the server. It only prepares full episode details for the requested page.
 
 - **Updated when:** a play or a played mark is recorded, a series or season is marked played, a series is marked favorite, an import from a tracking service or app changes the watch state, the user opens a series' episodes, an administrator changes a series' episode order or dates, or an addon that describes titles is added, removed, turned on or off, reordered or set up again. Addons of streams or subtitles only change nothing here.
 - **Episodes that come out:** an episode whose date Polyfin knows comes into Next Up at its date. Polyfin also reads again, in the background, the episodes of the series watched: every 12 hours for a series with an episode out in the last year or coming, weekly for the others, daily for a series no addon lists any more, which stays out of Next Up meanwhile. Each series comes due up to a tenth of that sooner, at random, so that the series worked out together are read again apart.

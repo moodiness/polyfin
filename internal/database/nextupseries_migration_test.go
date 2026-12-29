@@ -72,3 +72,46 @@ func TestNextUpSeriesMigration(t *testing.T) {
 		t.Errorf("%d rows left after alice went: %v", count, err)
 	}
 }
+
+// Upgrading from 0.175.0 leaves the current suggestion available while
+// Next Up builds its season keys. An unrelated restart must not ask for
+// another refresh or change the viewer's plays.
+func TestNextUpSeasonsUpgradeKeepsExistingPicks(t *testing.T) {
+	t.Parallel()
+	files, err := fs.Sub(embedded, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrations, err := loadMigrations(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(migrations, func(m migration) bool { return m.name == "next_up_seasons" })
+	if at < 0 {
+		t.Fatal("no next_up_seasons migration")
+	}
+	pool := testdb.Empty(t)
+	ctx := t.Context()
+	if err := migrate(ctx, pool, migrations[:at]); err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO users (name, password_hash) VALUES ('viewer', 'x');
+		INSERT INTO next_up_series (user_id, series_id, stale, listed, next_id, check_at, changes)
+		SELECT id, gen_random_uuid(), false, true, gen_random_uuid(), now(), 3 FROM users WHERE name = 'viewer';
+		INSERT INTO user_data (user_id, series_id, item_id, played, play_count)
+		SELECT user_id, series_id, gen_random_uuid(), true, 2 FROM next_up_series`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := migrate(ctx, pool, migrations); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var kept bool
+	if err := pool.QueryRow(ctx, `SELECT stale AND changes = 4 AND check_at IS NULL AND next_id IS NOT NULL
+		AND season_keys IS NULL AND u.played AND u.play_count = 2
+		FROM next_up_series JOIN user_data u USING (user_id, series_id)`).Scan(&kept); err != nil || !kept {
+		t.Fatalf("previous pick and plays kept for one refresh: %v, %v", kept, err)
+	}
+}

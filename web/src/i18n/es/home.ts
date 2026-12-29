@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.176.0':
+          'Si una temporada también aparece como serie independiente, «A continuación» omite los episodios que ya viste en la otra ficha. Se conservan el historial y los puntos de reanudación.',
         '0.175.0':
           'La guía de TV sigue los cambios de nombre de los canales y muestra la programación de las demás secciones. Tras un fallo del complemento, las aplicaciones de TV pueden recuperar las versiones que tardan en llegar. Abrir una vista previa sin verla conserva tu elección en los demás dispositivos.',
         '0.174.0':

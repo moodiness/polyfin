@@ -19,8 +19,8 @@ import (
 // regular episodes last came out, and its coming episodes, worked out
 // from the series' episodes and the user's data of them (see nextUpOf).
 // Next Up and Upcoming read those rows, and describe only the episodes
-// they answer (see NextUpEpisodes): they ask no addon and list no other
-// series' episodes, however many series the user watches.
+// they answer (see NextUpEpisodes). NextUpChoices also compares the kept
+// outlines of series with matching seasons. Neither asks an addon.
 //
 // A row is stale once what it is made of may have changed: the user's
 // data of the series' episodes or of the series (see userdata.Store.
@@ -71,6 +71,12 @@ func isDescribedOnly(ctx context.Context) bool {
 // favorite, for Next Up and Upcoming, as of now.
 type NextUpSeries struct {
 	Series accounts.ID
+	// seasonKeys narrow the search for the same season under another
+	// series ID. A key alone never establishes a match.
+	seasonKeys []int64
+	// Alternate names the same next episode under a second series ID
+	// when NextUpChoices verified the two seasons.
+	Alternate accounts.ID
 	// Watched is the latest date the user played or started one of its
 	// episodes, nil when they did neither; Played tells whether they
 	// played one.
@@ -338,14 +344,14 @@ type nextUpRow struct {
 }
 
 const nextUpColumns = `user_id, series_id, stale, check_at IS NOT NULL, changes, watched_at, played, next_id, next_date, back_at,
-	rewatch_id, rewatch_date, coming_id, coming_at, released_at, upcoming_ids, upcoming_at`
+	rewatch_id, rewatch_date, coming_id, coming_at, released_at, upcoming_ids, upcoming_at, season_keys`
 
 func scanNextUp(row pgx.CollectableRow) (nextUpRow, error) {
 	var r nextUpRow
 	var ids []accounts.ID
 	var at []time.Time
 	if err := row.Scan(&r.user, &r.Series, &r.stale, &r.tried, &r.changes, &r.Watched, &r.Played, &r.Next, &r.NextDate, &r.Back,
-		&r.Rewatch, &r.RewatchDate, &r.Coming, &r.ComingAt, &r.Released, &ids, &at); err != nil {
+		&r.Rewatch, &r.RewatchDate, &r.Coming, &r.ComingAt, &r.Released, &ids, &at, &r.seasonKeys); err != nil {
 		return nextUpRow{}, err
 	}
 	for _, t := range []**time.Time{&r.Watched, &r.NextDate, &r.Back, &r.RewatchDate, &r.ComingAt, &r.Released} {
@@ -497,10 +503,10 @@ func (s *Service) workOut(ctx context.Context, user accounts.User, rows []nextUp
 		batch.Queue(`UPDATE next_up_series SET stale = changes <> $3, watched_at = $4, played = $5, next_id = $6, next_date = $7,
 				back_at = $8, rewatch_id = $9, rewatch_date = $10, coming_id = $11, coming_at = $12, released_at = $13,
 				upcoming_ids = $14, upcoming_at = $15, listed = $16, worked_at = $17,
-				check_at = CASE WHEN changes = $3 THEN $18::timestamptz END
+				check_at = CASE WHEN changes = $3 THEN $18::timestamptz END, season_keys = $19
 			WHERE user_id = $1 AND series_id = $2`,
 			user.ID, id, r.changes, n.Watched, n.Played, n.Next, n.NextDate, n.Back, n.Rewatch, n.RewatchDate, n.Coming,
-			n.ComingAt, n.Released, ids, at, len(outlines) > 0, now, check)
+			n.ComingAt, n.Released, ids, at, len(outlines) > 0, now, check, l.seasonKeys())
 	}
 	// The episodes the rows name are recorded, so that Next Up and
 	// Upcoming describe them at once, and the others after the request,
