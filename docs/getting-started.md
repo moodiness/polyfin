@@ -57,9 +57,10 @@ Once the administrator exists, the admin app's **Home** shows **Get started**: h
 The next sections follow the first two steps. Do the others when you are ready:
 
 - Discovery asks for **Address on the local network** because, without it, a container on a bridge network announces an address apps cannot reach. See [Local network discovery](https-and-networking.md#local-network-discovery).
-- The card goes away once every step is done.
+- If you use local files, watch alone or connect by address, choose **Skip this step** when the card suggests a metadata addon, sharing or network discovery. The count leaves out skipped steps. **Restore skipped steps** puts them back. Neither action changes any server settings or Health warnings.
+- The card goes away once every step is done. If you skipped steps, you can still restore them or dismiss the card.
 - It comes back if a step is undone later, such as backups turned off.
-- **Dismiss** hides it for good in this browser. The steps still show their state on their pages.
+- **Dismiss** hides the card. Choose **Show setup steps** on Home to bring it back. This browser remembers your choices separately for each administrator and server.
 
 ## Add a metadata addon and a stream addon
 

@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.177.0':
+          'Un rapport de lecture reçu en retard depuis un autre appareil ne remplace plus votre dernier choix de version. Les grilles TV courtes se mettent à jour plus tôt après un changement de guide. Les grands catalogues utilisent moins de mémoire. Vous pouvez rouvrir les étapes de configuration depuis l’accueil.',
         '0.176.0':
           'Quand une saison figure aussi au catalogue comme série à part entière, «\u202fÀ suivre\u202f» ignore les épisodes déjà vus sur l’autre fiche. Votre historique et vos points de reprise restent inchangés.',
         '0.175.0':
@@ -204,6 +206,9 @@ const home: typeof en = {
       next: 'Ensuite',
       showSteps: (count: number) => `Les ${count} étapes`,
       hideSteps: 'Masquer les étapes',
+      reopen: 'Afficher les étapes de configuration',
+      skip: 'Passer cette étape',
+      restore: 'Rétablir les étapes ignorées',
       dismiss: 'Masquer',
       done: 'Fait',
       todo: 'À faire',

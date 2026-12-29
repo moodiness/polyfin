@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.177.0':
+          'Un aggiornamento tardivo da un altro dispositivo non sostituisce più la tua ultima scelta di versione. I palinsesti brevi si aggiornano prima quando cambi guida. I cataloghi grandi usano meno memoria e puoi riaprire la configurazione dalla pagina iniziale.',
         '0.176.0':
           'Se una stagione compare anche come serie a sé, «Prossimo» salta gli episodi che hai già visto nell’altra scheda. La cronologia e i punti di ripresa restano invariati.',
         '0.175.0':
@@ -201,6 +203,9 @@ const home: typeof en = {
       next: 'Prossimo',
       showSteps: (count: number) => `Tutti i ${count} passaggi`,
       hideSteps: 'Nascondi i passaggi',
+      reopen: 'Mostra i passaggi di configurazione',
+      skip: 'Salta questo passaggio',
+      restore: 'Ripristina i passaggi saltati',
       dismiss: 'Nascondi',
       done: 'Fatto',
       todo: 'Da fare',

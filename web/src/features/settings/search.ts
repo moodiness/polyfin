@@ -1,8 +1,16 @@
 import { searchable } from '../../ui/cx.ts'
 import type { RangeOf, SettingEntry } from './catalog.ts'
 
-export function searchTerms(query: string) {
-  return [...new Set(searchable(query).split(/\s+/).filter(Boolean))]
+export function searchTerms(query: string, root?: string) {
+  const folded = searchable(query).trim()
+  // A pasted address is only a way to name a row. Never follow its host or path.
+  const link = folded.match(
+    /^(?:(?:https?:\/\/[^/?#\s]+)?(?:\/admin)?\/settings\/[\w-]+)?(#[\w-]+)$/,
+  )
+  if (link) return [link[1]!]
+  const parts = folded.split(/[›→>]|(?<!\S)\/(?!\S)/).map((part) => part.trim())
+  if (parts.length > 1 && root && parts[0] === searchable(root)) parts.shift()
+  return [...new Set(parts.join(' ').split(/\s+/).filter(Boolean))]
 }
 
 /** Index translated descriptions and choices once. Saved values never enter the index. */
@@ -34,7 +42,9 @@ export function settingsSearch(
     const phrase = words.join(' ')
     const containsAll = (value: string) => words.every((word) => value.includes(word))
     return index
-      .filter(({ all }) => containsAll(all))
+      .filter(({ entry, all }) =>
+        phrase.startsWith('#') ? phrase === '#' + entry.anchor : containsAll(all),
+      )
       .map(({ entry, label, name, help, choices, terms }) => {
         // A common word may occur in several choices. Show the closest match even
         // when part of the query refers to the section.

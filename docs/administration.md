@@ -466,6 +466,7 @@ API details: [Server logs](jellyfin-api.md#server-logs-in-the-jellyfin-api).
 
 **Search a setting** looks across all sections. Type words from the name, section, choices or description in any order. For example, `Moonfin Android` finds **Allow redirects for Android TV and Moonfin** under **Playback**. Names that match all the words appear first. You can also search for an environment variable by name.
 
+- Paste a path such as `Settings › General › Server name` in the language of your admin app. A row link such as `/admin/settings/general#server-name` or just `#server-name` finds the same setting in any language.
 - **Expert mode** reveals advanced controls in **General**, **Playback**, **Version choice**, **Conversion (transcoding)**, **Content** and **Catalogs**. These sections start with common settings. The tab remembers your choice.
 - Opening a search result or direct link displays the full section without changing your preference. Save or discard edits before leaving expert mode.
 - Each section page saves only its own changes.

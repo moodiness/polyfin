@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.177.0':
+          'A late report from another device no longer replaces your latest version choice. Short TV schedules refresh sooner after a channel changes guides. Large catalogs use less memory, and you can reopen setup on Home.',
         '0.176.0':
           'When a season also appears as a separate series, Next Up skips episodes you already watched under the other listing. Your history and resume points stay where you saved them.',
         '0.175.0':
@@ -206,6 +208,9 @@ const home = {
       next: 'Next',
       showSteps: (count: number) => `All ${count} steps`,
       hideSteps: 'Hide the steps',
+      reopen: 'Show setup steps',
+      skip: 'Skip this step',
+      restore: 'Restore skipped steps',
       dismiss: 'Dismiss',
       done: 'Done',
       todo: 'To do',
