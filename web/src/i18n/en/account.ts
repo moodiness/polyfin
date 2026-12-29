@@ -426,6 +426,12 @@ const account = {
       nextUpDroppedOn: (service: string) => `Dropped on ${service}`,
       nextUpShowLabel: (name: string) => `Show ${name} in Next Up again`,
       nextUpShown: (name: string) => `${name} is back in Next Up.`,
+      combineContinueWatching: 'Combine Continue Watching and Next Up',
+      combineHelp:
+        'On the web player’s home screen, show movies and episodes you started first, then the next episodes of your other series. Keep both sections enabled in Settings › Home. Other apps control their own layout.',
+      combineOn:
+        'Continue Watching and Next Up will share one row when you reopen the web player’s home screen.',
+      combineOff: 'Continue Watching and Next Up will appear separately again.',
       withResume: 'Remove from Continue Watching also takes the series off Next Up',
       withResumeHelp:
         'Taking an episode off Continue Watching then takes its series off Next Up too, the same way, until you play one of its episodes or a new one comes out.',
@@ -1173,6 +1179,7 @@ const account = {
     webTheme: 'Web player theme: The server’s, unless your administrator chose yours',
     audioRegion: 'Audio region: None',
     homeRows: 'Home rows: every row is shown again',
+    separateWatchingRows: 'Show Continue Watching and Next Up separately',
     nextUpWithResume: 'Remove from Continue Watching: leaves Next Up as it is',
     onNowFavoritesOnly:
       'Favorite channels only: off, On Now lists every channel, your favorites first',

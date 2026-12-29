@@ -2599,6 +2599,8 @@ func TestItemMenusGetPolyfinsEntries(t *testing.T) {
 		"another click before the menu":                        "",
 		"a menu too late":                                      "",
 	}
+	scenarios["a movie in the combined row"] = scenarios["a card of Continue Watching"]
+	scenarios["a Next Up episode in the combined row"] = scenarios["a Next Up card of an episode"]
 	const harness = scriptRunner + `
 const { script, scenarios } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))
 const settle = () => new Promise((resolve) => setImmediate(resolve))
@@ -2730,6 +2732,12 @@ const settle = () => new Promise((resolve) => setImmediate(resolve))
       addEventListener: (type, listener) => { (listeners[type] ||= []).push(listener) },
     })
     row.fetchData = () => Promise.resolve(kept)
+    if (name.includes('combined row')) {
+      // Unlike the original Next Up row, the mixed row has no Next Up
+      // section title. The source of the card decides the menu entry.
+      section.querySelector = () => null
+      row.polyfinWatching = { resume: row, viewer: 'srv/u1', resuming: name.includes('episode') ? {m2: true} : {m1: true} }
+    }
     const fire = (type, event) => { for (const listener of listeners[type] || []) listener(event) }
     fire(name.includes('right-clicked') ? 'contextmenu' : 'click', { type: name.includes('right-clicked') ? 'contextmenu' : 'click', target })
     if (name.includes('another click')) fire('click', { type: 'click', target: { closest: () => null } })
@@ -2744,6 +2752,11 @@ const settle = () => new Promise((resolve) => setImmediate(resolve))
       for (let i = 0; i < 5; i++) await settle()
     }
     const pressed = did.concat(toasts.map((t) => 'toast ' + t)).join(', ')
+    if (name.includes('combined row')) {
+      // Refresh each original list after the action.
+      row.polyfinWatching = null
+      if (name.includes('episode')) section.querySelector = s => s.includes('type=nextup') ? {} : null
+    }
     let refreshed = ''
     if (entries.length) {
       const answer = await row.fetchData()

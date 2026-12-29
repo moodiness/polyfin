@@ -424,6 +424,12 @@ const account: typeof en = {
       nextUpDroppedOn: (service: string) => `Auf ${service} abgebrochen`,
       nextUpShowLabel: (name: string) => `${name} wieder in „Als Nächstes“ anzeigen`,
       nextUpShown: (name: string) => `${name} ist wieder in „Als Nächstes“.`,
+      combineContinueWatching: '„Weiterschauen“ und „Als Nächstes“ zusammenfassen',
+      combineHelp:
+        'Auf der Startseite des Webplayers erscheinen zuerst angefangene Filme und Folgen, dann die nächsten Folgen der anderen Serien. Lass unter Einstellungen › Startseite beide Bereiche aktiviert. Andere Apps gestalten ihre Startseite selbst.',
+      combineOn:
+        'Beim nächsten Öffnen der Startseite des Webplayers erscheinen beide Listen in einer Reihe.',
+      combineOff: 'Beide Listen erscheinen wieder getrennt.',
       withResume: 'Aus Weiterschauen entfernen nimmt die Serie auch aus „Als Nächstes“',
       withResumeHelp:
         'Eine Folge aus Weiterschauen zu entfernen nimmt dann auch ihre Serie aus „Als Nächstes“, auf dieselbe Weise, bis du eine ihrer Folgen abspielst oder eine neue erscheint.',
@@ -1184,6 +1190,7 @@ const account: typeof en = {
     webTheme: 'Theme des Web-Players: Das des Servers, außer Ihr Administrator hat Ihres gewählt',
     audioRegion: 'Audioregion: Keine',
     homeRows: 'Startseitenzeilen: Alle Zeilen werden wieder angezeigt',
+    separateWatchingRows: '„Weiterschauen“ und „Als Nächstes“ getrennt anzeigen',
     nextUpWithResume: 'Aus Weiterschauen entfernen: lässt „Als Nächstes“ unverändert',
     onNowFavoritesOnly:
       'Nur Lieblingssender: aus, „Gerade läuft“ zeigt alle Sender, Ihre Lieblingssender zuerst',

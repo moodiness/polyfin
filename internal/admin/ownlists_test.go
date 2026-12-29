@@ -215,7 +215,7 @@ func TestMyAccountListsAndChangesTheUsersNextUp(t *testing.T) {
 	member := api.signedIn("member", false)
 	status, got := nextUp(member)
 	if status != http.StatusOK || len(got.Items) != 1 || got.Total != 1 || got.Items[0].ID != episode.String() || got.Items[0].SeriesName != "Show" ||
-		len(got.Removed) != 1 || got.Removed[0].Item.ID != other.String() || !got.Removed[0].RemovedAt.Equal(removedAt) || got.WithResume {
+		len(got.Removed) != 1 || got.Removed[0].Item.ID != other.String() || !got.Removed[0].RemovedAt.Equal(removedAt) || got.WithResume || got.CombineContinueWatching {
 		t.Fatalf("next up: %d %+v", status, got)
 	}
 	// The series dropped on a tracking service come along, read-only.
@@ -248,25 +248,41 @@ func TestMyAccountListsAndChangesTheUsersNextUp(t *testing.T) {
 		t.Errorf("changes: %q", watching.changes)
 	}
 
-	// Remove from Continue Watching taking the series off Next Up is the
-	// user's own choice, kept with their account.
+	// Either switch can change on its own. In particular an older client
+	// sending only withResume must preserve the layout.
+	layout := func(on bool) {
+		t.Helper()
+		if status, body, _ := member.call(http.MethodPut, "/account/next-up/settings", map[string]bool{"combineContinueWatching": on}); status != http.StatusOK ||
+			body["combineContinueWatching"] != on {
+			t.Fatalf("changing layout: %d %v", status, body)
+		}
+	}
+	layout(true)
+	if _, got := nextUp(member); !got.CombineContinueWatching || got.WithResume {
+		t.Fatalf("changing the layout alone: %+v", got)
+	}
 	if status, body, _ := member.call(http.MethodPut, "/account/next-up/settings", map[string]bool{"withResume": true}); status != http.StatusOK ||
 		body["withResume"] != true {
 		t.Fatalf("turning it on: %d %v", status, body)
 	}
-	if _, got := nextUp(member); !got.WithResume {
+	if _, got := nextUp(member); !got.WithResume || !got.CombineContinueWatching {
 		t.Errorf("after turning it on: %+v", got)
 	}
-	if _, got := nextUp(stranger); got.WithResume {
+	if _, got := nextUp(stranger); got.WithResume || got.CombineContinueWatching {
 		t.Errorf("another user after turning it on: %+v", got)
 	}
+	layout(false)
+	if _, got := nextUp(member); got.CombineContinueWatching || !got.WithResume {
+		t.Fatalf("separating the rows changed the removal setting: %+v", got)
+	}
+	layout(true)
 	if status, _, _ := member.call(http.MethodPut, "/account/next-up/settings", map[string]any{}); status != http.StatusBadRequest {
 		t.Errorf("without a value: %d", status)
 	}
 	if status, _, _ := member.call(http.MethodPost, "/account/preferences/reset", nil); status != http.StatusNoContent {
 		t.Fatalf("reset: %d", status)
 	}
-	if _, got := nextUp(member); got.WithResume {
+	if _, got := nextUp(member); got.WithResume || got.CombineContinueWatching {
 		t.Errorf("after a reset: %+v", got)
 	}
 }

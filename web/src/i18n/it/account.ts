@@ -423,6 +423,12 @@ const account: typeof en = {
       nextUpDroppedOn: (service: string) => `Abbandonata su ${service}`,
       nextUpShowLabel: (name: string) => `Mostra di nuovo ${name} in «Prossimo»`,
       nextUpShown: (name: string) => `${name} è di nuovo in «Prossimo».`,
+      combineContinueWatching: 'Unisci «Continua a guardare» e «Prossimo»',
+      combineHelp:
+        'Nella home del lettore web vedrai prima i film e gli episodi già iniziati, poi i prossimi episodi delle altre serie. Lascia attive entrambe le sezioni in Impostazioni › Home. Le altre app gestiscono la propria schermata iniziale.',
+      combineOn:
+        'Le due liste appariranno in una sola riga al prossimo accesso alla home del lettore web.',
+      combineOff: 'Le due liste torneranno a essere separate.',
       withResume: 'Rimuovere da «Continua a guardare» toglie anche la serie da «Prossimo»',
       withResumeHelp:
         'Rimuovere un episodio da «Continua a guardare» toglie allora anche la sua serie da «Prossimo», allo stesso modo, finché non ne riproduci un episodio o ne esce uno nuovo.',
@@ -1181,6 +1187,7 @@ const account: typeof en = {
       'Tema del lettore web: Quello del server, se il tuo amministratore non ha scelto il tuo',
     audioRegion: 'Regione audio: Nessuna',
     homeRows: 'Righe della Home: tutte le righe tornano visibili',
+    separateWatchingRows: 'Mostra «Continua a guardare» e «Prossimo» separatamente',
     nextUpWithResume: 'Rimuovi da «Continua a guardare»: lascia «Prossimo» com’è',
     onNowFavoritesOnly:
       'Solo canali preferiti: disattivato, «In onda ora» mostra tutti i canali, prima i tuoi preferiti',

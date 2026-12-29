@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.178.0':
+          'Em Minha conta › A seguir, você pode reunir na mesma fileira os filmes e episódios que começou e os próximos episódios das outras séries. Por padrão, o reprodutor web exibe duas fileiras separadas.',
         '0.177.0':
           'Um aviso atrasado de outro aparelho não substitui mais sua última escolha de versão. As grades de TV curtas são atualizadas mais cedo após uma troca de guia. Catálogos grandes usam menos memória e você pode reabrir a configuração na página inicial.',
         '0.176.0':

@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.178.0':
+          'En Mi cuenta › A continuación puedes reunir en una fila las películas y los episodios que empezaste y los siguientes episodios de tus otras series. El reproductor web mantiene las dos filas separadas de forma predeterminada.',
         '0.177.0':
           'Un aviso tardío de otro dispositivo ya no sustituye tu última elección de versión. Las guías de TV cortas se actualizan antes al cambiar de guía. Los catálogos grandes usan menos memoria y puedes volver a abrir la configuración desde Inicio.',
         '0.176.0':

@@ -428,6 +428,13 @@ const account: typeof en = {
       nextUpDroppedOn: (service: string) => `Abandonnée sur ${service}`,
       nextUpShowLabel: (name: string) => `Afficher de nouveau ${name} dans «\u202fÀ suivre\u202f»`,
       nextUpShown: (name: string) => `${name} est de retour dans «\u202fÀ suivre\u202f».`,
+      combineContinueWatching:
+        'Regrouper «\u202fContinuer de regarder\u202f» et «\u202fÀ suivre\u202f»',
+      combineHelp:
+        'Sur l’accueil du lecteur web, retrouvez d’abord les films et épisodes en cours, puis les prochains épisodes de vos autres séries. Gardez les deux sections activées dans Paramètres › Accueil. Les autres applis gèrent leur propre accueil.',
+      combineOn:
+        'Les deux listes seront regroupées à la prochaine ouverture de l’accueil du lecteur web.',
+      combineOff: 'Les deux listes s’afficheront de nouveau séparément.',
       withResume:
         'Retirer de «\u202fContinuer de regarder\u202f» retire aussi la série de «\u202fÀ suivre\u202f»',
       withResumeHelp:
@@ -1196,6 +1203,8 @@ const account: typeof en = {
       'Thème du lecteur web\u202f: Celui du serveur, sauf si votre administrateur a choisi le vôtre',
     audioRegion: 'Région audio\u202f: Aucune',
     homeRows: 'Rangées d’accueil\u202f: toutes les rangées s’affichent de nouveau',
+    separateWatchingRows:
+      'Afficher «\u202fContinuer de regarder\u202f» et «\u202fÀ suivre\u202f» séparément',
     nextUpWithResume:
       'Retirer de «\u202fContinuer de regarder\u202f»\u202f: laisse «\u202fÀ suivre\u202f» tel quel',
     onNowFavoritesOnly:

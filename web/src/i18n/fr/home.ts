@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.178.0':
+          'Dans Mon compte › À suivre, vous pouvez regrouper les films et épisodes en cours et les prochains épisodes de vos autres séries sur une seule ligne. Par défaut, le lecteur web conserve les deux lignes.',
         '0.177.0':
           'Un rapport de lecture reçu en retard depuis un autre appareil ne remplace plus votre dernier choix de version. Les grilles TV courtes se mettent à jour plus tôt après un changement de guide. Les grands catalogues utilisent moins de mémoire. Vous pouvez rouvrir les étapes de configuration depuis l’accueil.',
         '0.176.0':

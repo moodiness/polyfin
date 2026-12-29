@@ -7,11 +7,11 @@
 // on a touch screen, where cards of the home's rows have no ⋮ and a long
 // press opens no menu; acting leaves the selection:
 //   "Remove from Continue Watching", for a card of a Continue Watching row:
-//     a row whose cards all have a resume point, as /UserItems/Resume
-//     lists them, the libraries' own rows included. It deletes
+//     a row whose cards all have a resume point, or a card from that
+//     list in the combined row (see part 11). It deletes
 //     /Polyfin/UserItems/{id}/Resume and takes the card off the row;
 //   "Remove from Next Up", for an episode's card in a Next Up list: the
-//     home's section whose title links to the Next Up page
+//     combined row's suggestions, the home's section linking to Next Up
 //     (#/list?type=nextup), that page, the Next Up of a TV library's
 //     tab (#nextUpItems), or the Next Up of a series' page
 //     (.nextUpSection). It deletes /Polyfin/UserItems/{id}/NextUp, takes
@@ -238,8 +238,13 @@
   // and, on a title's page, whether the user may watch it together.
   function askFacts(api, id, card) {
     var user = api.getCurrentUserId()
-    var row = card && card.getAttribute('data-positionticks') ? card.closest('.itemsContainer') : null
-    var nextUp = nextUpRow(card)
+    var container = card && card.closest('.itemsContainer')
+    var pair = container && container.polyfinWatching
+    // A mixed row has both kinds of cards. Only a card from the first
+    // list can clear a resume point, only a suggestion can remove a series.
+    var mixed = pair && pair.viewer === viewerKey() && pair.resume === container && pair.resuming
+    var row = !mixed && card && card.getAttribute('data-positionticks') ? container : null
+    var nextUp = mixed ? (mixed[id] ? '' : 'list') : nextUpRow(card)
     var resume = row
       ? api.getJSON(api.getUrl('UserItems/Resume', { userId: user, Limit: 100, MediaTypes: 'Video', EnableImages: false }))
       : null
@@ -308,11 +313,12 @@
             })
           ),
         },
-        resume:
-          cards.length > 0 &&
-          Array.prototype.every.call(cards, function (other) {
-            return resumable[plainId(other.getAttribute('data-id'))]
-          }),
+        resume: mixed
+          ? !!mixed[id]
+          : cards.length > 0 &&
+            Array.prototype.every.call(cards, function (other) {
+              return resumable[plainId(other.getAttribute('data-id'))]
+            }),
         nextUp: item.Type === 'Episode' && series ? nextUp : '',
         // A movie or an episode, for a user who may start a SyncPlay group
         // where jellyfin-web offers SyncPlay (see the header).
@@ -1080,6 +1086,7 @@
   // (series); or elsewhere (empty).
   function nextUpRow(element) {
     if (!element || !element.closest) return ''
+    if (element.polyfinWatching && element.polyfinWatching.next === element) return 'list'
     if (element.closest('.nextUpSection')) return 'series'
     if (element.closest('#nextUpItems')) return 'list'
     var section = element.closest('.verticalSection')
@@ -1128,7 +1135,8 @@
     Object.defineProperty(HTMLDivElement.prototype, 'fetchData', {
       configurable: true,
       get: function () {
-        return fetchers.get(this)
+        var fetch = fetchers.get(this)
+        return fetch && this.polyfinWatching ? fetchWatching : fetch
       },
       set: function (fetch) {
         if (typeof fetch !== 'function') return fetchers.set(this, fetch)
@@ -1150,6 +1158,60 @@
         })
       },
     })
+  }
+  // Part 11 pairs the two video sections on the signed-in user's home.
+  // Use their original fetchers so the player's filters, dates, rewatch
+  // choices and cache keys still apply. The two refreshes share one read
+  // of each row. Neither the cached responses nor other pages are changed.
+  function fetchWatching() {
+    var row = this
+    var pair = row.polyfinWatching
+    var resume = fetchers.get(pair.resume)
+    var next = fetchers.get(pair.next)
+    if (!resume || !next || pair.viewer !== viewerKey()) return fetchers.get(row).call(row)
+    if (!pair.pending) {
+      var first = resume.call(pair.resume)
+      var second = next.call(pair.next)
+      var both = Promise.all([first, second]).then(function (answers) {
+        return combineWatching(answers[0], answers[1])
+      }).catch(function () {
+        // A failed section must not hide the one that did load.
+        return null
+      })
+      pair.pending = { resume: first, next: second, both: both }
+      both.then(function () { pair.pending = null })
+    }
+    var pending = pair.pending
+    return pending.both.then(function (combined) {
+      if (pair.viewer !== viewerKey()) return { Items: [] }
+      if (!combined || row.polyfinWatching !== pair) {
+        pair.resuming = null
+        return row === pair.resume ? pending.resume : pending.next
+      }
+      pair.resuming = combined.resuming
+      return row === pair.resume ? combined.answer : { Items: [] }
+    })
+  }
+  function combineWatching(resume, next) {
+    if (!resume || !next || !Array.isArray(resume.Items) || !Array.isArray(next.Items)) return null
+    var resuming = Object.create(null)
+    var series = Object.create(null)
+    var shown = Object.create(null)
+    var items = []
+    resume.Items.forEach(function (item) {
+      var id = plainId(item.Id)
+      if (!id || shown[id]) return
+      resuming[id] = shown[id] = true
+      if (item.SeriesId) series[plainId(item.SeriesId)] = true
+      items.push(item)
+    })
+    next.Items.forEach(function (item) {
+      var id = plainId(item.Id)
+      if (!id || shown[id] || (item.SeriesId && series[plainId(item.SeriesId)])) return
+      shown[id] = true
+      items.push(item)
+    })
+    return { resuming: resuming, answer: { Items: items, TotalRecordCount: items.length, StartIndex: 0 } }
   }
   // The home rows jellyfin-web refreshes on a played mark ask Polyfin until
   // freshUntil (see the header). seen keeps, for each, what the user did

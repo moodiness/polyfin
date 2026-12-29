@@ -218,6 +218,9 @@ type User struct {
 	// take its series off Next Up, as Remove from Next Up does. The
 	// user's own choice, off until they turn it on.
 	NextUpWithResume bool
+	// CombineContinueWatching puts Next Up in the web player's Continue
+	// Watching row. It changes neither list nor how removals work.
+	CombineContinueWatching bool
 	// OnNowFavoritesOnly has On Now, and the Live TV pages' programmes on
 	// now, list only the user's favorite channels, or every channel when
 	// those air nothing; without it, the favorites come first. The user's
@@ -356,6 +359,8 @@ type UserChanges struct {
 	VersionFilters *VersionFilters
 	// NextUpWithResume, see User.
 	NextUpWithResume *bool
+	// CombineContinueWatching, see User.
+	CombineContinueWatching *bool
 	// OnNowFavoritesOnly, see User.
 	OnNowFavoritesOnly *bool
 	// PrerollsOff, see User.
@@ -523,7 +528,7 @@ const userColumns = "id, name, is_administrator, is_hidden, is_disabled, created
 	"provider_issuer, provider_link_email, " +
 	"provider_only, web_theme, web_theme_locked, audio_region, remote_access, live_tv_channels, local_first, next_up_with_resume, " +
 	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked, on_now_favorites_only, iptv_playlists, prerolls_off, " +
-	"speech_subtitles, stremio_addon, subsonic_apps, version_filters"
+	"speech_subtitles, stremio_addon, subsonic_apps, version_filters, combine_continue_watching"
 
 // fields lists where the userColumns of a row go.
 func (user *User) fields() []any {
@@ -540,7 +545,7 @@ func (user *User) fields() []any {
 		&user.ProviderOnly, &user.WebTheme, &user.WebThemeLocked, &user.AudioRegion, &user.RemoteAccess, &user.LiveTvChannels, &user.LocalFirst,
 		&user.NextUpWithResume, &user.BoostVolume, &user.ConvertSound, &user.InterfaceSize, &user.PreferencesResetAt,
 		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly, &user.IptvPlaylists, &user.PrerollsOff, &user.SpeechSubtitles, &user.StremioAddon,
-		&user.SubsonicApps, &user.VersionFilters}
+		&user.SubsonicApps, &user.VersionFilters, &user.CombineContinueWatching}
 }
 
 func scanUser(row pgx.Row) (User, error) {
@@ -1143,7 +1148,8 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 			speech_subtitles = coalesce($51, speech_subtitles),
 			stremio_addon = coalesce($52, stremio_addon),
 			subsonic_apps = coalesce($53, subsonic_apps),
-			version_filters = coalesce($54::jsonb, version_filters)
+			version_filters = coalesce($54::jsonb, version_filters),
+			combine_continue_watching = coalesce($55, combine_continue_watching)
 		WHERE id = $1 RETURNING `+userColumns,
 		id, u.name, u.hash, changes.IsAdministrator, changes.IsHidden, changes.IsDisabled,
 		changes.Parental != nil, u.parental.MaxRating, u.parental.MaxSubRating, u.parental.BlockUnrated,
@@ -1156,7 +1162,7 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 		changes.WebTheme, changes.WebThemeLocked, changes.AudioRegion, changes.RemoteAccess, u.channels, changes.LocalFirst,
 		changes.NextUpWithResume, changes.BoostVolume, changes.ConvertSound, changes.InterfaceSize, endsAt,
 		changes.Moonfin, changes.MoonfinLocked, changes.OnNowFavoritesOnly, changes.IptvPlaylists, changes.PrerollsOff, changes.SpeechSubtitles, changes.StremioAddon,
-		changes.SubsonicApps, u.versions))
+		changes.SubsonicApps, u.versions, changes.CombineContinueWatching))
 	if uniqueViolation(err) {
 		return User{}, nil, ErrNameTaken
 	}

@@ -66,6 +66,7 @@ export default function ResetPreferences() {
               <li>{text.webTheme}</li>
               <li>{text.audioRegion}</li>
               <li>{text.homeRows}</li>
+              <li>{text.separateWatchingRows}</li>
               <li>{text.nextUpWithResume}</li>
               <li>{text.onNowFavoritesOnly}</li>
               <li>{text.trackChoices}</li>

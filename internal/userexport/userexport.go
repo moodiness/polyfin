@@ -234,14 +234,15 @@ type versionChoice struct {
 }
 
 type preferenceValues struct {
-	RememberVersions   bool   `json:"rememberVersions"`
-	SeriesGroups       bool   `json:"seriesGroups"`
-	MetadataLanguage   string `json:"metadataLanguage"`
-	WebTheme           string `json:"webTheme"`
-	AudioRegion        string `json:"audioRegion"`
-	InterfaceSize      string `json:"interfaceSize"`
-	NextUpWithResume   bool   `json:"nextUpWithResume"`
-	OnNowFavoritesOnly bool   `json:"onNowFavoritesOnly"`
+	RememberVersions        bool   `json:"rememberVersions"`
+	SeriesGroups            bool   `json:"seriesGroups"`
+	MetadataLanguage        string `json:"metadataLanguage"`
+	WebTheme                string `json:"webTheme"`
+	AudioRegion             string `json:"audioRegion"`
+	InterfaceSize           string `json:"interfaceSize"`
+	NextUpWithResume        bool   `json:"nextUpWithResume"`
+	CombineContinueWatching bool   `json:"combineContinueWatching"`
+	OnNowFavoritesOnly      bool   `json:"onNowFavoritesOnly"`
 	// AppConfiguration is the configuration Jellyfin apps saved in the
 	// account: audio and subtitle languages, subtitle mode, library order.
 	AppConfiguration json.RawMessage `json:"appConfiguration"`
@@ -277,12 +278,12 @@ func preferences(ctx context.Context, tx pgx.Tx, o *writer, user accounts.ID) er
 	var before *int
 	var onApps *bool
 	err := tx.QueryRow(ctx, `SELECT u.metadata_language, u.web_theme, u.audio_region, u.interface_size, u.next_up_with_resume,
-			u.on_now_favorites_only, c.value, r.before_minutes, r.on_apps,
+			u.combine_continue_watching, u.on_now_favorites_only, c.value, r.before_minutes, r.on_apps,
 			v.user_id IS NOT NULL, COALESCE(v.series_groups, false)
 		FROM users u LEFT JOIN user_configurations c ON c.user_id = u.id LEFT JOIN reminder_settings r ON r.user_id = u.id
 		LEFT JOIN version_choice_users v ON v.user_id = u.id
 		WHERE u.id = $1`, user).
-		Scan(&p.MetadataLanguage, &p.WebTheme, &p.AudioRegion, &p.InterfaceSize, &p.NextUpWithResume, &p.OnNowFavoritesOnly,
+		Scan(&p.MetadataLanguage, &p.WebTheme, &p.AudioRegion, &p.InterfaceSize, &p.NextUpWithResume, &p.CombineContinueWatching, &p.OnNowFavoritesOnly,
 			&p.AppConfiguration, &before, &onApps, &p.RememberVersions, &p.SeriesGroups)
 	if err != nil {
 		return err
