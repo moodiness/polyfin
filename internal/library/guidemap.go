@@ -250,7 +250,7 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, plan ma
 		matcher.AddNumbered(meta.ID, meta.GuideID, meta.Name, meta.GuideNumber)
 	}
 	for position, g := range c.Guides {
-		if len(targets) == 0 {
+		if matcher.AllByID() {
 			break
 		}
 		rows, err := s.db.Query(ctx, `SELECT xmltv_id, names FROM live_guide_channels WHERE guide_id = $1 AND generation = $2 ORDER BY xmltv_id`,
@@ -261,6 +261,10 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, plan ma
 		var channel xmltv.Channel
 		if _, err := pgx.ForEachRow(rows, []any{&channel.ID, &channel.Names}, func() error {
 			matcher.Declare(position, channel)
+			if matcher.AllByID() {
+				// Skip decoding the rest of this guide's display names.
+				rows.Close()
+			}
 			return nil
 		}); err != nil {
 			return AutomapResult{}, err

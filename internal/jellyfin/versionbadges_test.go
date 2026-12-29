@@ -196,6 +196,25 @@ func TestShortVersionNamesNeverRepeat(t *testing.T) {
 	}
 }
 
+// The addon itself may end in a number already used to distinguish two
+// otherwise identical names. Either can come first.
+func TestShortVersionNamesSkipTakenSuffixes(t *testing.T) {
+	t.Parallel()
+	taken := make(map[string]int)
+	for _, tc := range []struct{ name, want string }{
+		{"A", "A"},
+		{"A · 2", "A · 2"},
+		{"A", "A · 3"},
+		{"A · 3", "A · 3 · 2"},
+		{"A · 2", "A · 2 · 2"},
+		{"A", "A · 4"},
+	} {
+		if got := uniqueVersionName(tc.name, taken); got != tc.want {
+			t.Errorf("name %q: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 // Short names put the audio format with its channels and the languages
 // together, then the size, Cached for a version ready on its debrid
 // service, and the addon, those unknown left out; sizes, stereo, mono and

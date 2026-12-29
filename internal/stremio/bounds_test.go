@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"unsafe"
@@ -362,5 +363,46 @@ func TestOddAnswersAreReadAsBefore(t *testing.T) {
 		len(meta.Videos[2].Streams) != 1 || !meta.Videos[2].Streams[0].Playable() || meta.Trailers != nil ||
 		meta.Collection == nil || meta.Collection.Items != nil || len(meta.Collection.Sources) != 1 {
 		t.Errorf("the odd description: %+v, %v", meta, err)
+	}
+}
+
+func TestInvalidCatalogCreditsStillCountTowardTheBound(t *testing.T) {
+	t.Parallel()
+	genres := `["Dram\u0061",false,{"name":"Comedy"},"Action, adventure"]`
+	credits := `[{"name":"A","category":"Cast"},{"category":"Cast","name":7},{"name":"B","category":"Actor"}]`
+	// Once the first maxNested elements have been read, even a valid
+	// name or credit must not be added to the title.
+	padding := strings.Repeat("0,", maxNested-1)
+	page := `{"metas":[{"id":"one","genres":` + genres + `,"links":` + credits + `},
+		{"id":"two","genres":["A",` + padding + `"B"],"links":[` + padding + `
+		{"category":"Cast","name":"A"},{"category":"Cast","name":"B"}]}]}`
+	metas, err := readCatalog([]byte(page))
+	if err != nil || len(metas) != 2 {
+		t.Fatalf("read %d titles, error %v", len(metas), err)
+	}
+	if !slices.Equal(metas[0].Genres, Names{"Drama", "Action, adventure"}) || !slices.Equal(metas[0].Cast, Names{"A", "B"}) ||
+		!slices.Equal(metas[1].Genres, Names{"A"}) || !slices.Equal(metas[1].Cast, Names{"A"}) {
+		t.Errorf("genres and cast: %v %v, %v %v", metas[0].Genres, metas[0].Cast, metas[1].Genres, metas[1].Cast)
+	}
+}
+
+// Measure decoding just the page, without the addon's response time.
+func BenchmarkReadCatalog(b *testing.B) {
+	for _, field := range []struct{ name, credits string }{
+		{"names", `"cast":["A","B","C","D","E"],"director":["F"],"writer":["G","H"]`},
+		{"links", `"links":[{"category":"Cast","name":"A"},{"category":"Actor","name":"B"},{"category":"Director","name":"F"}]`},
+	} {
+		b.Run(field.name, func(b *testing.B) {
+			page := []byte(`{"metas":` + listOf(100, func(i int) string {
+				return fmt.Sprintf(`{"id":"tt%07d","type":"movie","name":"Movie %d","year":2024,"imdbRating":7.5,"genres":["Drama","Comedy"],%s}`, i, i, field.credits)
+			}) + `}`)
+			b.ReportAllocs()
+			for b.Loop() {
+				metas, err := readCatalog(page)
+				if err != nil || len(metas) != 100 || len(metas[99].Cast) < 2 {
+					b.Fatalf("read %d titles, error %v", len(metas), err)
+				}
+			}
+		})
 	}
 }

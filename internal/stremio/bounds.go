@@ -12,13 +12,14 @@ import (
 //
 // An answer is bounded in bytes (maxResponseBytes), which bounds its texts
 // but not its lists: an element written in three bytes takes hundreds once
-// decoded. So the lists of an answer are decoded one element at a time
-// (see decodeList), each up to a number of elements, and all of them
-// together up to a size in memory, whatever their elements hold (see
-// room). A list is cut there, never refused: the titles, episodes or
-// streams read until then are still shown. The numbers are well above what
-// addons answer, a hundred titles a page or so, and no lower than what the
-// bytes of an answer hold of real titles.
+// decoded. So each list has an element limit. Short lists of names and
+// links can be checked before decoding (see metadataList). Other lists
+// are read one element at a time (see decodeList), with a shared memory
+// budget for nested answers (see room). A list is cut there, never
+// refused: the titles, episodes or streams read until then are still
+// shown. The numbers are well above what addons answer, a hundred titles
+// a page or so, and no lower than what the bytes of an answer hold of
+// real titles.
 const (
 	// MaxListed is how many streams, or subtitles, are read of an answer.
 	MaxListed = 5000

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.174.0':
+          'Polyfin legge più velocemente i nomi del cast nei cataloghi e riutilizza l’ordine delle versioni quando è ancora valido. Se tutti i canali corrispondono per identificativo, la ricerca nelle altre guide TV si ferma. Anche i filtri degli elenchi lunghi sono più rapidi.',
         '0.173.0':
           'Sul telefono, i pulsanti per salvare e annullare le modifiche restano sopra la tastiera. Puoi filtrare gli elenchi lunghi e vedere il risultato selezionato anche quando ruoti il telefono. Se il server rifiuta un valore, il modulo torna al campo da correggere.',
         '0.172.0':

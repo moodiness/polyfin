@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.174.0':
+          'Polyfin reads catalog credits faster, reuses the order of your versions when possible and skips extra TV guides once every channel has an exact match. Long lists in the admin app take less work to filter as you type.',
         '0.173.0':
           'On a phone, Save and Discard changes stay above the keyboard. You can filter long lists and see the selected result as you turn the phone. If the server rejects a field, the form takes you back to it.',
         '0.172.0':

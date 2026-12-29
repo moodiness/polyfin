@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.174.0':
+          'Polyfin liest die Besetzung aus Katalogen schneller und übernimmt die Reihenfolge der Versionen, wenn sie noch passt. Sobald alle Sender eindeutig über ihre Kennung zugeordnet sind, entfällt die Suche in weiteren Programmführern. Lange Listen lassen sich schneller filtern.',
         '0.173.0':
           'Auf dem Smartphone bleiben Speichern und Änderungen verwerfen über der Tastatur. Lange Listen lassen sich filtern und der ausgewählte Treffer bleibt beim Drehen sichtbar. Lehnt der Server einen Wert ab, springt das Formular zum betroffenen Feld.',
         '0.172.0':

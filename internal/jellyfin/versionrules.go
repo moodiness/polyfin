@@ -933,27 +933,47 @@ func costRank(costs map[accounts.ID]playCost, id accounts.ID) playCost {
 // whose analysis tells more than its labels would otherwise move on the
 // page.
 func keptInPlace(sorted []library.Version, shown []accounts.ID, compare func(a, b library.Version) int) []library.Version {
+	// Most refreshes keep the same order, even when a late addon
+	// inserts new choices. In that case the merge is already done.
+	matched, last := 0, -1
+	for i := range sorted {
+		if matched < len(shown) && sorted[i].ID == shown[matched] {
+			// A choice already shown wins ties over a new one.
+			if i > last+1 && compare(sorted[i-1], sorted[i]) >= 0 {
+				break
+			}
+			matched++
+			last = i
+		}
+	}
+	if matched == len(shown) {
+		return sorted
+	}
+
 	at := make(map[accounts.ID]int, len(shown))
 	for i, id := range shown {
 		at[id] = i
 	}
-	var listed, coming []library.Version
-	for _, version := range sorted {
-		if _, ok := at[version.ID]; ok {
-			listed = append(listed, version)
+	// Sort positions so the versions themselves need copying only once.
+	listed := make([]int, 0, min(len(sorted), len(shown)))
+	coming := make([]int, 0, len(sorted)-cap(listed))
+	for i := range sorted {
+		if _, ok := at[sorted[i].ID]; ok {
+			listed = append(listed, i)
 		} else {
-			coming = append(coming, version)
+			coming = append(coming, i)
 		}
 	}
-	slices.SortFunc(listed, func(a, b library.Version) int { return cmp.Compare(at[a.ID], at[b.ID]) })
+	slices.SortFunc(listed, func(a, b int) int { return cmp.Compare(at[sorted[a].ID], at[sorted[b].ID]) })
 	merged := make([]library.Version, 0, len(sorted))
-	for len(listed) > 0 && len(coming) > 0 {
-		if compare(coming[0], listed[0]) < 0 {
-			merged, coming = append(merged, coming[0]), coming[1:]
-		} else {
-			merged, listed = append(merged, listed[0]), listed[1:]
+	for _, i := range coming {
+		for len(listed) > 0 && compare(sorted[i], sorted[listed[0]]) >= 0 {
+			merged, listed = append(merged, sorted[listed[0]]), listed[1:]
 		}
+		merged = append(merged, sorted[i])
 	}
-	merged = append(merged, listed...)
-	return append(merged, coming...)
+	for _, i := range listed {
+		merged = append(merged, sorted[i])
+	}
+	return merged
 }

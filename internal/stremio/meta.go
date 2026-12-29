@@ -1,6 +1,7 @@
 package stremio
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -19,17 +20,21 @@ import (
 type Text string
 
 func (t *Text) UnmarshalJSON(data []byte) error {
-	var text string
-	if json.Unmarshal(data, &text) == nil {
-		*t = Text(text)
-		return nil
-	}
-	var number json.Number
-	if json.Unmarshal(data, &number) == nil {
-		*t = Text(number.String())
-		return nil
-	}
 	*t = ""
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 {
+		return nil
+	}
+	// Keep a number exactly as written, without trying to decode it as
+	// a string first.
+	switch {
+	case data[0] == '"':
+		_ = json.Unmarshal(data, (*string)(t))
+	case data[0] == '-' || '0' <= data[0] && data[0] <= '9':
+		if json.Valid(data) {
+			*t = Text(data)
+		}
+	}
 	return nil
 }
 
@@ -97,16 +102,16 @@ func decodeWhole(data []byte, low, high int64) (int64, error) {
 type Names []string
 
 func (n *Names) UnmarshalJSON(data []byte) error {
-	*n = nil
-	if elements, err := decodeList(data, maxNested, nil, whole[json.RawMessage], nil); err == nil {
-		for _, element := range elements {
-			var name string
-			if json.Unmarshal(element, &name) == nil {
-				*n = append(*n, Cut(name, MaxName))
-			}
+	data = bytes.TrimSpace(data)
+	if len(data) > 0 && data[0] == '[' {
+		names := metadataList[string](data)
+		for i, name := range names {
+			names[i] = Cut(name, MaxName)
 		}
+		*n = names
 		return nil
 	}
+	*n = nil
 	var text string
 	if json.Unmarshal(data, &text) == nil {
 		for name := range strings.SplitSeq(text, ",") {
@@ -605,45 +610,68 @@ type link struct {
 type links []link
 
 func (l *links) UnmarshalJSON(data []byte) error {
-	*l = nil
-	elements, err := decodeList(data, maxNested, nil, whole[json.RawMessage], nil)
-	if err != nil {
-		return nil
-	}
-	for _, element := range elements {
-		var entry link
-		if json.Unmarshal(element, &entry) == nil {
-			*l = append(*l, entry)
-		}
-	}
+	*l = metadataList[link](bytes.TrimSpace(data))
 	return nil
 }
 
-// The categories of links that credit people, in lower case: the plural
-// ones Stremio apps show, such as "Cast" and "Directors", and the singular
-// ones the addon SDK's documentation recommends, such as "actor".
-var (
-	castCategories     = []string{"cast", "actor", "actors"}
-	directorCategories = []string{"director", "directors"}
-	writerCategories   = []string{"writer", "writers"}
-)
+// metadataList reads names or links, leaving out elements of another
+// type. An array with fewer than maxNested commas fits the bound, even
+// counting commas inside strings and objects. Decode such lists directly,
+// without copying each element into a RawMessage and decoding it again.
+func metadataList[T string | link](data []byte) []T {
+	if len(data) == 0 || data[0] != '[' {
+		return nil
+	}
+	var list []T
+	if bytes.Count(data, []byte{','}) >= maxNested || json.Unmarshal(data, &list) != nil {
+		// Stop at the bound even if some elements are skipped. A mixed
+		// list needs each element checked separately, since decoding
+		// the entire list leaves zero values in invalid positions.
+		var valid bool
+		read := func(d *json.Decoder, entry *T, _ *room) error {
+			err := d.Decode(entry)
+			valid = err == nil
+			return err
+		}
+		list, _ = decodeList(data, maxNested, nil, read, func(*T) bool { return valid })
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	return list
+}
 
 // credit fills each of meta's cast, director and writer lists that is
 // empty with the names of the links of its categories, in any letter case,
 // in their order.
 func (l links) credit(meta *Meta) {
-	for _, list := range []struct {
-		names      *Names
-		categories []string
-	}{{&meta.Cast, castCategories}, {&meta.Director, directorCategories}, {&meta.Writer, writerCategories}} {
-		if len(*list.names) > 0 {
+	// Decide which lists to fill before adding the first name.
+	empty := func(names *Names) *Names {
+		if len(*names) != 0 {
+			return nil
+		}
+		return names
+	}
+	cast, director, writer := empty(&meta.Cast), empty(&meta.Director), empty(&meta.Writer)
+	if cast == nil && director == nil && writer == nil {
+		return
+	}
+	for _, entry := range l {
+		name := strings.TrimSpace(entry.Name)
+		if name == "" {
 			continue
 		}
-		for _, entry := range l {
-			name := strings.TrimSpace(entry.Name)
-			if name != "" && slices.Contains(list.categories, strings.ToLower(strings.TrimSpace(entry.Category))) {
-				*list.names = append(*list.names, Cut(name, MaxName))
-			}
+		var names *Names
+		switch strings.ToLower(strings.TrimSpace(entry.Category)) {
+		case "cast", "actor", "actors":
+			names = cast
+		case "director", "directors":
+			names = director
+		case "writer", "writers":
+			names = writer
+		}
+		if names != nil {
+			*names = append(*names, Cut(name, MaxName))
 		}
 	}
 }

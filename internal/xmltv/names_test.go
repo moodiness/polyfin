@@ -56,6 +56,21 @@ func TestExactNamesKeepQualityTags(t *testing.T) {
 	}
 }
 
+func TestLooseNamesKeepEveryWordAroundQualityTags(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]Name{
+		"Zéb One HD UHD":     {Exact: "zebonehduhd", Loose: "zebone"},
+		"Zéb HD One 4K News": {Exact: "zebhdone4knews", Loose: "zebonenews"},
+		"HD 4K Zéb+ One":     {Exact: "hd4kzebplusone", Loose: "zebone"},
+		"日本 + HD 放送 UHD":     {Exact: "日本plushd放送uhd", Loose: "日本放送"},
+		"HD+ UHD":            {Exact: "hdplusuhd"},
+	} {
+		if got := ParseName(name); got != want {
+			t.Errorf("%q: got %+v, want %+v", name, got, want)
+		}
+	}
+}
+
 func TestCountries(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]string{"FR| ZEB1": "fr", "[UK] Quill": "gb", "de: Lumo": "de", "SP| Zeb": "", "ENF| Zeb": "", "Zeb": ""} {
