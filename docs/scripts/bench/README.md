@@ -106,6 +106,14 @@ With `--verify-diagnostics`, the bench then checks each account’s completed tr
 
 A failed request or a mismatch fails the run. The JSON gives each round's elapsed milliseconds for the whole group to start, seek and stop, and the server's resident memory in MiB after the round. The one-second wait after starting is excluded from the three timings. This checks server delivery and account isolation. The clients do not decode video or measure frame drops.
 
+For at least two days of playback and idle periods, use a fresh journal path and leave the machine awake.
+
+```sh
+node fluidity.mjs --viewers 8 --runs 2881 --interval 60 --latency 5 --stream-delay 30 --verify-diagnostics --journal endurance.ndjson
+```
+
+`--interval` waits 0 to 300 whole seconds between rounds, in addition to the time spent playing. The default is zero. Use `--journal` in place of `--json` to write each verified round immediately without keeping previous samples in memory. The file starts with the run settings. Each round includes elapsed time and resident memory. Only a final `complete` line confirms the whole run passed, including any requested diagnostic checks. An interrupted run leaves its measurements in place. The bench refuses to overwrite an existing journal.
+
 ## The library
 
 `POLYFIN_SYNTHETIC_XTREAM=library` makes the synthetic Xtream Codes provider of `internal/iptv/synthetic_test.go` serve the size of a large library a user reported, the same at each run (seed 1):

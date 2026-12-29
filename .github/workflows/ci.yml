@@ -429,6 +429,8 @@ jobs:
         run: python3 -B scripts/ci_macos_retry_test.py
       - name: Test pull request build selection
         run: scripts/ci-pr-scope-test.sh
+      - name: Test multi-platform image validation offline
+        run: scripts/ci-image-test.sh
       - name: Look for Go functions nothing reaches, on Linux, Windows and macOS
         # deadcode -test: functions neither a program nor a test calls. Each
         # GOOS is analyzed without cgo, as a Linux runner can build no other
@@ -712,7 +714,7 @@ jobs:
           package-manager-cache: false
       - name: Check the comparison and install the bench
         run: |
-          node --test docs/scripts/bench/compare.test.mjs
+          node --test docs/scripts/bench/compare.test.mjs docs/scripts/bench/endurance.test.mjs
           npm --prefix docs/scripts/bench ci --no-audit --no-fund
       # Use the same tools as the image and the playback tests. Ubuntu
       # 24.04's ffprobe lacks the HTTP request limits Polyfin uses.

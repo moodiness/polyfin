@@ -21,7 +21,7 @@ type upgrade struct {
 	media    string
 	// name prefixes the upgrade's containers, volume and network.
 	name    string
-	shipped map[int]migration
+	shipped []migration
 
 	containers []string
 	networks   []string
@@ -112,7 +112,7 @@ func (u *upgrade) run(ctx context.Context) {
 		if err != nil {
 			return err
 		}
-		return compareMigrations(parseApplied(applied), u.shipped)
+		return compareMigrations(applied, u.shipped)
 	})
 	step("check the data after the upgrade", func() error {
 		after, err := u.observe(ctx, candidate)
