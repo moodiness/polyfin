@@ -3,6 +3,8 @@ package library
 import (
 	"errors"
 	"fmt"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,117 @@ import (
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
+
+// A catalog that requires a genre also requires it for a guide day. A
+// channel's own genres need not name the section that listed it.
+func TestNativeGuideReadsTheRequestedChannelsSections(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	now := time.Now().UTC().Truncate(time.Minute)
+	e.service.now = func() time.Time { return now }
+	addon := requiredGenreAddon("North", "South", "East")
+	addon.manifest.BehaviorHints.EpgProvider = true
+	catalog := &addon.manifest.Catalogs[0]
+	catalog.Extra = append(catalog.Extra, stremio.Extra{Name: "date"})
+	north, south, east := wholeLive+"/genre=North", wholeLive+"/genre=South", wholeLive+"/genre=East"
+	day := "&date=" + now.Format(time.DateOnly)
+	shared := tvChannel("shared", "Both")
+	addon.pages[south][0].Genres = []string{"Sport"}
+	for _, path := range []string{north, south} {
+		addon.pages[path] = append(addon.pages[path], shared, tvChannel("extra", "Extra"))
+		for _, channel := range addon.pages[path] {
+			channel.Videos = []stremio.Video{{ID: "now", Title: channel.Name + " live",
+				StartTime: now.Add(-time.Hour).Format(time.RFC3339), EndTime: now.Add(time.Hour).Format(time.RFC3339)}}
+			addon.pages[path+day] = append(addon.pages[path+day], channel)
+		}
+	}
+	addon.status[east] = http.StatusBadGateway
+	addon.status[north+day] = http.StatusBadGateway
+	e.installServing(addons.Shared(), addon)
+
+	read := func(user accounts.User, ids []accounts.ID, kept bool, want ...string) {
+		t.Helper()
+		programs, err := e.service.Guide(t.Context(), user, GuideQuery{From: now, To: now.Add(time.Second), Channels: ids,
+			Kept: kept, ByChannel: kept, OneTwin: kept, Limit: 24})
+		if got := programTitles(programs); err != nil || !slices.Equal(got, want) {
+			t.Errorf("programmes: %q, want %q (%v)", got, want, err)
+		}
+	}
+	limited := e.member
+	limited.LiveTvChannels = accounts.ChannelRule{Mode: accounts.ChannelsOnly, Channels: []string{"ch-South"}}
+	read(limited, []accounts.ID{itemID(channelKey("ch-North"))}, false)
+	if got := addon.asked(); got[north+day]+got[south+day]+got[east+day] != 0 {
+		t.Errorf("dated request without a visible channel: %v", got)
+	}
+	const first, second = "Channel North: Channel North live", "Channel South: Channel South live"
+	const both, extra = "Both: Both live", "Extra: Extra live"
+	read(limited, nil, false, second)
+	read(e.admin, []accounts.ID{itemID(channelKey("ch-South"))}, false, second)
+	read(limited, nil, true, second)
+	if got := addon.asked(); got[north+day] != 0 || got[south+day] != 1 || got[east+day] != 0 {
+		t.Errorf("the selected channel's guide: %v", got)
+	}
+	// With the first section's guide unavailable, the second section
+	// still supplies the shared channel's programme on its original row.
+	read(e.admin, nil, false, both, extra, second)
+	addon.set(func(a *sectionsAddon) {
+		delete(a.status, north+day)
+		// Its guide returns the shared channel but still lacks its shows.
+		a.pages[north+day][1].Videos = nil
+		// The same show can have a different ID in each section.
+		a.pages[north+day][2].Videos[0].ID = "northern"
+	})
+	read(e.admin, nil, false, first, both, extra, second)
+	read(e.admin, nil, true, first, both, extra, second)
+	if got := addon.asked(); got[north+day] != 2 || got[south+day] != 1 || got[east+day] != 0 {
+		t.Errorf("guide requests after recovery: %v", got)
+	}
+}
+
+// On Now prefetches both the channels and today's programmes on the
+// first visit. The next one uses those pages without asking again.
+func TestOnNowPrefetchesRequiredGuideSections(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	now := time.Now().UTC().Truncate(time.Minute)
+	e.service.now = func() time.Time { return now }
+	addon := requiredGenreAddon("North", "South")
+	addon.manifest.BehaviorHints.EpgProvider = true
+	catalog := &addon.manifest.Catalogs[0]
+	catalog.Extra = append([]stremio.Extra{{Name: "date"}}, catalog.Extra...)
+	day := now.Format(time.DateOnly)
+	for _, genre := range []string{"North", "South"} {
+		channel := addon.pages[wholeLive+"/genre="+genre][0]
+		channel.Videos = []stremio.Video{{ID: "now", Title: genre,
+			StartTime: now.Add(-time.Hour).Format(time.RFC3339), EndTime: now.Add(time.Hour).Format(time.RFC3339)}}
+		addon.pages[wholeLive+"/date="+day+"&genre="+genre] = []stremio.Meta{channel}
+	}
+	e.installServing(addons.Shared(), addon)
+	id := e.installedID(addons.Shared(), "sections")
+	q := GuideQuery{From: now, To: now.Add(time.Second), Kept: true, ByChannel: true, OneTwin: true, Limit: 24}
+	if programs, err := e.service.Guide(t.Context(), e.member, q); err != nil || len(programs) != 0 {
+		t.Fatalf("first visit: %q, %v", programTitles(programs), err)
+	}
+	eventually(t, "both sections and their guide pages", func() bool {
+		for _, genre := range []string{"North", "South"} {
+			for _, date := range []string{"", day} {
+				if _, ok := e.service.cachedPage(pageKey{addon: id, catalogType: "tv", catalogID: "live", genre: genre, date: date}); !ok {
+					return false
+				}
+			}
+		}
+		return true
+	})
+	programs, err := e.service.Guide(t.Context(), e.member, q)
+	if got := programTitles(programs); err != nil || !slices.Equal(got, []string{"Channel North: North", "Channel South: South"}) {
+		t.Errorf("second visit: %q, %v", got, err)
+	}
+	for path, n := range addon.asked() {
+		if n != 1 {
+			t.Errorf("%d requests for %s", n, path)
+		}
+	}
+}
 
 // A guide from a user's own addon, which may only reach public addresses,
 // can describe a programme of a channel the server's addon lists: its

@@ -31,6 +31,8 @@ type lineup struct {
 	// lists are the entries of each of v.channels' catalogs, as read.
 	lists   [][]stremio.Meta
 	entries []lineupEntry
+	// The sections required to ask for a day of Native EPG, by catalog.
+	guideSections [][]guideSection
 	// Optional section labels for visible channels, never access keys.
 	sections map[accounts.ID][]string
 }
@@ -62,7 +64,7 @@ type placedEntry struct {
 // apps is off is left out but keeps its place, as one the user's channel
 // rule hides, unless the listing is a recording's (see ForRecordings).
 func (s *Service) lineup(ctx context.Context, v view, withGenres bool) *lineup {
-	l := &lineup{s: s, v: v, lists: make([][]stremio.Meta, len(v.channels))}
+	l := &lineup{s: s, v: v, lists: make([][]stremio.Meta, len(v.channels)), guideSections: make([][]guideSection, len(v.channels))}
 	var complete []bool
 	if withGenres {
 		complete = make([]bool, len(v.channels))
@@ -71,7 +73,7 @@ func (s *Service) lineup(ctx context.Context, v view, withGenres bool) *lineup {
 	group.SetLimit(catalogFetches)
 	for i, src := range v.channels {
 		group.Go(func() error {
-			metas, all, err := s.liveChannels(ctx, v, src)
+			metas, all, err := s.liveChannelList(ctx, v, src, &l.guideSections[i])
 			if all && err == nil && src.guides > 0 && !own(src.addon.addon) {
 				s.checkGuideLineup(ctx, src, metas)
 			}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"net/url"
 	"slices"
 	"strconv"
@@ -76,13 +77,26 @@ func (s *Service) catalogChannels(ctx context.Context, c addons.LiveCatalog) ([]
 	}), complete, nil
 }
 
+// The addon can rename a station without changing its ID. The order of
+// the channels does not affect matching. Both whole and section reads
+// keep the first occurrence of each ID.
+func guideLineupPrint(metas []stremio.Meta) uint64 {
+	var print uint64
+	for i := range metas {
+		if m := &metas[i]; m.ID != "" {
+			print += maphash.Comparable(printSeed, [2]string{m.ID, m.Name})
+		}
+	}
+	return print
+}
+
 // Unlike an IPTV line-up, an addon's list can change between guide
-// downloads. Check the IDs before the viewer's channel rules apply. When
-// they differ, read the current kept pages without viewer filters: a slow
-// reader may still be showing the list from before a background refresh.
+// downloads. Check the IDs and names before the viewer's channel rules
+// apply. When they differ, read the current kept pages without viewer
+// filters. A slow reader may still see the list before a refresh.
 func (s *Service) checkGuideLineup(ctx context.Context, src source, metas []stremio.Meta) {
 	key := addons.LibraryKey{AddonID: src.addon.addon.ID, CatalogType: src.catalog.Type, CatalogID: src.catalog.ID}
-	if last, ok := s.guideLineups.Get(key); ok && last == printOf(metas) {
+	if last, ok := s.guideLineups.Get(key); ok && last == guideLineupPrint(metas) {
 		return
 	}
 	_, err := s.shared(ctx, fmt.Sprintf("guide lineup %v", key), func(ctx context.Context) (any, error) {
@@ -98,24 +112,16 @@ func (s *Service) checkGuideLineup(ctx context.Context, src source, metas []stre
 		if err != nil || !complete {
 			return nil, err
 		}
-		if last, ok := s.guideLineups.Get(key); ok && last == printOf(current) {
+		if last, ok := s.guideLineups.Get(key); ok && last == guideLineupPrint(current) {
 			return nil, nil
 		}
-		mode := AutomapUnmapped
-		if awaitingChannels(c.Guides) {
-			// Finish the interrupted mapping of the new XMLTV download.
-			// Its channel IDs may have changed even if the addon's did not.
-			mode = automapAutomatic
-		}
-		return s.mapChannels(ctx, c, mappingPlan{mode: mode}, current, true)
+		// The old XMLTV ID may still exist but belong to another station.
+		// Check existing automatic matches too, keeping manual choices.
+		return s.mapChannels(ctx, c, mappingPlan{mode: automapAutomatic}, current, true)
 	})
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errNotKept) {
 		s.logger.Warn("The guide could not follow a live TV catalog's channels", "catalog", src.catalog.ID, "error", err)
 	}
-}
-
-func awaitingChannels(guides []addons.Guide) bool {
-	return slices.ContainsFunc(guides, func(g addons.Guide) bool { return g.Error == GuideChannelsUnreachable })
 }
 
 type guideMap struct {
@@ -154,24 +160,30 @@ func useAvailableGuide(ctx context.Context, db guideUpdater, c addons.LiveCatalo
 	if len(c.Guides) < 2 {
 		return false, nil
 	}
+	// Keep the channel IDs together through the guide lookup, then update
+	// by the full mapping key. Joining on the XMLTV ID alone can compare
+	// every mapping with every expired channel on a fresh catalog.
 	tag, err := db.Exec(ctx, `WITH mapped AS (
-			SELECT DISTINCT m.guide_id, m.xmltv_id, g.generation FROM live_guide_maps m
+			SELECT m.guide_id, m.xmltv_id, g.generation, array_agg(m.channel_id) AS channels FROM live_guide_maps m
 			JOIN live_guides g ON g.id = m.guide_id
 			WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND NOT m.manual
+			GROUP BY m.guide_id, m.xmltv_id, g.generation
 		), expired AS MATERIALIZED (
 			SELECT * FROM mapped m WHERE NOT EXISTS (SELECT FROM live_guide_programmes p
 				WHERE p.guide_id = m.guide_id AND p.generation = m.generation AND p.xmltv_id = m.xmltv_id AND p.ends_at > $4)
+		), replacements AS MATERIALIZED (
+			SELECT e.guide_id, e.xmltv_id, unnest(e.channels) AS channel_id, replacement.* FROM expired e
+			CROSS JOIN LATERAL (
+				SELECT g.id, g.addon_id, g.catalog_type, g.catalog_id FROM live_guides g
+				WHERE g.addon_id = $1 AND g.catalog_type = $2 AND g.catalog_id = $3 AND g.id <> e.guide_id
+				AND EXISTS (SELECT FROM live_guide_programmes p WHERE p.guide_id = g.id AND p.generation = g.generation
+					AND p.xmltv_id = e.xmltv_id AND p.starts_at <= $4 AND p.ends_at > $4)
+				ORDER BY g.position LIMIT 1
+			) replacement
 		)
-		UPDATE live_guide_maps m SET guide_id = replacement.id FROM expired e
-		CROSS JOIN LATERAL (
-			SELECT g.id FROM live_guides g
-			WHERE g.addon_id = $1 AND g.catalog_type = $2 AND g.catalog_id = $3 AND g.id <> e.guide_id
-			AND EXISTS (SELECT FROM live_guide_programmes p WHERE p.guide_id = g.id AND p.generation = g.generation
-				AND p.xmltv_id = e.xmltv_id AND p.starts_at <= $4 AND p.ends_at > $4)
-			ORDER BY g.position LIMIT 1
-		) replacement
-		WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND NOT m.manual
-			AND m.guide_id = e.guide_id AND m.xmltv_id = e.xmltv_id
+		UPDATE live_guide_maps m SET guide_id = r.id FROM replacements r
+		WHERE m.addon_id = r.addon_id AND m.catalog_type = r.catalog_type AND m.catalog_id = r.catalog_id
+			AND m.channel_id = r.channel_id AND m.guide_id = r.guide_id AND m.xmltv_id = r.xmltv_id AND NOT m.manual
 			AND NOT `+iptv.MappedArchiveSQL, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, now)
 	return tag.RowsAffected() > 0, err
 }
@@ -335,15 +347,17 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, plan ma
 			// Channels the catalog no longer lists lose their automatic
 			// mappings; a list lacking sections that could not be read
 			// does not tell which those are.
+			// Give PostgreSQL a set of IDs to hash. A generic plan for
+			// ANY(array) can scan all 50,000 IDs for each channel.
 			if _, err := tx.Exec(ctx, `DELETE FROM live_guide_maps WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3
-				AND NOT manual AND NOT (channel_id = ANY($4))`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, ids); err != nil {
+				AND NOT manual AND channel_id NOT IN (SELECT unnest($4::uuid[]))`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, ids); err != nil {
 				return err
 			}
 			// A manual choice, including "no guide", belongs only to its
 			// original ID. Count it again if that channel returns.
-			if _, err := tx.Exec(ctx, `UPDATE live_guide_maps SET listed = channel_id = ANY($4)
+			if _, err := tx.Exec(ctx, `UPDATE live_guide_maps SET listed = NOT listed
 				WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3
-				AND manual AND listed <> (channel_id = ANY($4))`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, ids); err != nil {
+				AND manual AND listed <> (channel_id IN (SELECT unnest($4::uuid[])))`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, ids); err != nil {
 				return err
 			}
 		}
@@ -384,10 +398,16 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, plan ma
 	})
 	s.mappingsChanged()
 	if err == nil && only == nil && !c.Addon.IPTV() {
-		if complete {
-			s.guideLineups.Put(c.Key, printOf(metas))
-		} else {
+		switch {
+		case !complete:
 			s.guideLineups.Delete(c.Key)
+		case mode == AutomapUnmapped:
+			// Filling gaps did not check existing matches for renames.
+			if last, ok := s.guideLineups.Get(c.Key); ok && last != guideLineupPrint(metas) {
+				s.guideLineups.Delete(c.Key)
+			}
+		default:
+			s.guideLineups.Put(c.Key, guideLineupPrint(metas))
 		}
 	}
 	return result, err

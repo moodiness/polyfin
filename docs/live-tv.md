@@ -491,6 +491,7 @@ Without a guide, the programme guide is empty and the channels play all the same
 Addons that publish a guide fill the programme guide. Stremio calls it Native EPG: a TV catalog that takes a date.
 
 - **Days read:** Polyfin reads the guide a day at a time, from yesterday to 7 days ahead.
+- If an addon requires a section, such as a country or language, Polyfin reads the guide for the sections that contain your channels. If one section fails, the others can still show their programmes.
 - **Refresh:** a day's guide is read again once it is older than **Refresh catalogs after (minutes)**, in **Settings › Catalogs** (60 by default, 1 to 1,440). Apps never wait: the older guide shows meanwhile, and is kept a day more.
 
 ### Programmes from addon listings
@@ -533,7 +534,7 @@ Before downloading anything again, open **Guides** and choose **Report a problem
 
 These totals cover this catalog's XMLTV mappings before app and viewer filters. They exclude Native EPG listings. Each guide appears in saved order with its download result.
 
-For a TV addon, open **Content › Live TV › Guides and mapping** on the affected catalog. If the channels still play but the grid and **On Now** are empty, reopen the channel list after the addon refreshes. A section may have been unavailable when a guide changed its XMLTV IDs. Polyfin checks for missing automatic matches when it reads the complete list again. You can also choose **Map channels without a guide** to retry with the saved listings. If a channel still has no match, check its name and XMLTV ID in **Guide mapping**.
+For a TV addon, open **Content › Live TV › Guides and mapping** on the affected catalog. If channels still play but the grid or **On Now** shows missing or incorrect programmes, reopen the channel list after the addon refreshes. A section may have been unavailable when a guide changed its XMLTV IDs, or the addon may have renamed a station. Polyfin checks automatic matches when it reads the complete updated list. You can also choose **Map channels without a guide** to retry missing matches with the saved listings. If a channel still has no match, check its name and XMLTV ID in **Guide mapping**.
 
 For TV addons and IPTV, **Your profile** shows the same source through the signed-in account's channel rules. Opening a shared source as an administrator shows the administrator's own counts. The report never looks up another viewer.
 
@@ -641,7 +642,7 @@ If the guide has run out of listings entirely, the current show uses its full ti
 Several channels can take their programmes from one guide channel, such as a list's quality variants that share a `tvg-id` in categories by quality, which **Merge quality variants** keeps apart (see [Merged channels](iptv.md#merged-channels)), or a channel two catalogs, or two sections of one, list under identifiers of their own.
 
 - **Guide:** each of these channels shows the programmes on its own row.
-- **On Now and other recommendations** show the programme once. The card plays the first of these channels that works. On Now prefers favorites, then goes by channel number. The guide shows the same programme on that channel's row.
+- **On Now and other recommendations** show the programme once, even when the addon also labels a channel as live. The card plays the first of these channels that works. On Now prefers favorites, then goes by channel number. The guide shows the same programme on that channel's row.
 - **Channels passed over:** an IPTV channel whose streams were all found dead or silent, while they are left out (see [Stream health](iptv.md#stream-health)). Also a channel whose last play found no stream that plays, for 6 hours or until it plays. A refusal by the provider, a silence, a start another stream replaced or the server converting as many videos as it may does not count, as for stream health. A play that failed only for what one user may play, such as a conversion, their quality group, or a server addon listing the channel's streams that they do not use, passes the channel over for that user alone.
 - **Before any play:** a channel counts as playing. The first play of a dead one fails once, then the programme moves to the next one. What plays found is kept in memory: after a restart, only IPTV stream health is known.
 - **None plays:** the first one keeps the programme.
@@ -656,7 +657,7 @@ A channel whose catalog or line-up gives no logo, such as a tuner's, shows the i
 Channels are mapped again from what is kept, without downloading:
 
 - after every download, list refresh and change of an IPTV source's options;
-- when a TV addon lists new channel IDs or a missing section returns. Polyfin checks new channels and automatic matches whose XMLTV ID disappeared from the saved guide. A missing page or failed section keeps its previous mappings. The channel total can grow during a partial refresh but only a complete list can reduce it.
+- when a TV addon changes channel IDs or names, or a missing section returns. Polyfin checks automatic matches against the saved guides even when a station keeps its channel ID. If the new name and ID have no match, the old station’s programmes disappear. Manual choices stay with the channel ID. A missing page or failed section keeps its previous mappings. The channel total can grow during a partial refresh but only a complete list can reduce it.
 - from **Automatic mapping**, on the **Guides** page. **Map channels without a guide** fills missing matches. When the channel list returns after an outage, this includes automatic matches whose XMLTV ID has disappeared from the new guide. The page updates without discarding unsaved changes to the guide list. **Remap every channel** remaps every channel after asking.
 
 The **Guide mapping** page lists the catalog's channels. You can show all channels, channels with or without a guide, manual assignments, or channels with **No programme now**.
