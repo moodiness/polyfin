@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.177.0':
+          'Verspätete Meldungen anderer Geräte überschreiben deine letzte Versionswahl nicht mehr. Kurze TV-Programme werden nach einem Wechsel der Programmquelle früher aktualisiert. Große Kataloge brauchen weniger Speicher. Die Einrichtung lässt sich auf der Startseite erneut öffnen.',
         '0.176.0':
           'Wenn eine Staffel auch als eigene Serie auftaucht, überspringt „Als Nächstes“ die Folgen, die du im anderen Eintrag schon gesehen hast. Dein Verlauf und deine Wiedergabepositionen bleiben erhalten.',
         '0.175.0':
@@ -201,6 +203,9 @@ const home: typeof en = {
       next: 'Als Nächstes',
       showSteps: (count: number) => `Alle ${count} Schritte`,
       hideSteps: 'Schritte ausblenden',
+      reopen: 'Einrichtungsschritte anzeigen',
+      skip: 'Diesen Schritt überspringen',
+      restore: 'Übersprungene Schritte wiederherstellen',
       dismiss: 'Ausblenden',
       done: 'Erledigt',
       todo: 'Offen',

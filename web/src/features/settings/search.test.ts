@@ -85,3 +85,27 @@ test('highlighting respects decomposed accents, literal punctuation and overlapp
   assert.deepEqual(matchesIn('Déjà', searchTerms('dé déjà éjà')), [[0, 4]])
   assert.deepEqual(matchesIn('👀 e\u0301', ['e']), [[3, 5]])
 })
+
+test('pasted paths and row links find translated controls without indexing their values', () => {
+  for (const language of [de, en, es, fr, it, ptBR]) {
+    const find = settingsSearch(settingEntries, language, range, () => 'General')
+    const root = language.settings.title
+    for (const separator of [' › ', '→', ' / ', ' > ']) {
+      const trail = [root, 'General', language.settings.serverName].join(separator)
+      assert.equal(find(searchTerms(trail, root))[0].entry.anchor, 'server-name')
+    }
+    for (const query of [
+      '#server-name',
+      '/settings/general#server-name',
+      'https://home.example/admin/settings/general#server-name',
+    ]) {
+      assert.deepEqual(
+        find(searchTerms(query, root)).map((r) => r.entry.anchor),
+        ['server-name'],
+      )
+    }
+    assert.deepEqual(find(searchTerms('#server')), [])
+    assert.deepEqual(searchTerms(' / › ', root), [])
+    assert.deepEqual(searchTerms('api_key X-Emby video/mp4'), ['api_key', 'x-emby', 'video/mp4'])
+  }
+})

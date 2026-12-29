@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.177.0':
+          'Um aviso atrasado de outro aparelho não substitui mais sua última escolha de versão. As grades de TV curtas são atualizadas mais cedo após uma troca de guia. Catálogos grandes usam menos memória e você pode reabrir a configuração na página inicial.',
         '0.176.0':
           'Quando uma temporada também aparece como uma série separada, “A seguir” pula os episódios que você já assistiu na outra ficha. Seu histórico e os pontos de retomada são preservados.',
         '0.175.0':
@@ -201,6 +203,9 @@ const home: typeof en = {
       next: 'Próxima',
       showSteps: (count: number) => `Todas as ${count} etapas`,
       hideSteps: 'Ocultar as etapas',
+      reopen: 'Mostrar etapas de configuração',
+      skip: 'Pular esta etapa',
+      restore: 'Restaurar etapas puladas',
       dismiss: 'Ocultar',
       done: 'Concluído',
       todo: 'A fazer',

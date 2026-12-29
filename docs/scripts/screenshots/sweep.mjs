@@ -115,6 +115,22 @@ const steps = [
     check: settingsGroupsShown,
   },
   {
+    name: 'reopen a dismissed setup checklist',
+    url: '/',
+    widths: [390, 1440],
+    languages: ['en'],
+    async act(page) {
+      const reopen = '::-p-aria(Show setup steps)'
+      const expanded = '::-p-aria(Hide the steps)'
+      await page.locator(reopen).click()
+      await page.waitForSelector(expanded, { visible: true })
+      await page.locator('::-p-aria(Dismiss)').click()
+      await page.waitForSelector(reopen, { visible: true })
+      await page.locator(reopen).click()
+      await page.waitForSelector(expanded, { visible: true })
+    },
+  },
+  {
     name: 'phone settings sections',
     url: '/settings/general',
     widths: [390],
@@ -335,7 +351,7 @@ const steps = [
           },
         ]
       }
-      await page.locator(search).fill('Moonfin Android')
+      await page.locator(search).fill('/admin/settings/playback#redirect-android-ranges')
       await page.locator(target).click()
       await page.locator('dialog[open] button:last-child').click()
       await page.waitForSelector('#expert-settings[aria-checked="true"]')

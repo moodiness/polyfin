@@ -388,7 +388,7 @@ function SearchResults({
     queryFn: ({ signal }) => fetchVariables(signal),
     staleTime: Infinity,
   })
-  const words = searchTerms(query)
+  const words = searchTerms(query, t.nav.settings)
   const trail = (id: SettingsSectionId) =>
     t.nav.trail(t.nav.settings, t.nav.settingsSections[sections.get(id)!.key])
   const matches = [
@@ -403,6 +403,7 @@ function SearchResults({
     })),
     ...(variables.data ?? [])
       .filter(({ name }) => {
+        if (words.length === 1 && words[0] === '#' + variableAnchor(name)) return true
         const key = searchable(name)
         return words.length > 0 && words.every((word) => key.includes(word))
       })

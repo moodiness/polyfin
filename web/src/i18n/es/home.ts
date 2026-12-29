@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.177.0':
+          'Un aviso tardío de otro dispositivo ya no sustituye tu última elección de versión. Las guías de TV cortas se actualizan antes al cambiar de guía. Los catálogos grandes usan menos memoria y puedes volver a abrir la configuración desde Inicio.',
         '0.176.0':
           'Si una temporada también aparece como serie independiente, «A continuación» omite los episodios que ya viste en la otra ficha. Se conservan el historial y los puntos de reanudación.',
         '0.175.0':
@@ -203,6 +205,9 @@ const home: typeof en = {
       next: 'Siguiente',
       showSteps: (count: number) => `Los ${count} pasos`,
       hideSteps: 'Ocultar los pasos',
+      reopen: 'Mostrar los pasos de configuración',
+      skip: 'Omitir este paso',
+      restore: 'Restaurar los pasos omitidos',
       dismiss: 'Ocultar',
       done: 'Hecho',
       todo: 'Pendiente',

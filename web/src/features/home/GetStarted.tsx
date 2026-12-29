@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import {
   BooksIcon,
   BroadcastIcon,
@@ -12,12 +12,13 @@ import {
   UsersIcon,
   type Icon,
 } from '@phosphor-icons/react'
-import { useQueries } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import {
   fetchAddons,
   fetchInvites,
   fetchLibraries,
   fetchSettings,
+  fetchStatus,
   fetchUsers,
   queryKeys,
   type Addon,
@@ -29,9 +30,11 @@ import {
   type User,
 } from '@/api'
 import { settingsPath } from '@/app/navigation'
+import { useSessionUser } from '@/app/session'
 import { useHealth, useHealthProblems } from '@/features/system/problems'
 import { useI18n } from '@/i18n'
-import { Block, Button, cx, IconTile, Panel, Row, RowList, StatusPill } from '@/ui'
+import { Block, Button, cx, IconTile, InlineError, Panel, Row, RowList, StatusPill } from '@/ui'
+import { canSkip, migrateDismissal, readSetup, saveSetup, setupKey, type Setup } from './setup'
 
 /** The steps of a good setup, in the order the card lists them. */
 type StepId = 'metadata' | 'library' | 'users' | 'backups' | 'secretKey' | 'address' | 'discovery'
@@ -119,43 +122,66 @@ const icons: Record<StepId, Icon> = {
   discovery: BroadcastIcon,
 }
 
-/** Remembers in this browser that the card was dismissed. */
-const dismissedKey = 'polyfin.getStarted.dismissed'
-
-function readDismissed(): boolean {
-  try {
-    return window.localStorage.getItem(dismissedKey) === '1'
-  } catch {
-    return false
-  }
-}
-
-/**
- * Home's Get started panel: how many steps of a good setup are done, the next one to do, and all
- * of them, each done or not and linking to its page, on demand. It shows once every signal is
- * read, and goes away once every step is done, or once dismissed.
- */
+/** Share the identity already read by the shell. A hidden panel needs no setup queries. */
 export function GetStarted() {
-  const [dismissed, setDismissed] = useState(readDismissed)
-  if (dismissed) return null
-  return (
-    <Steps
-      onDismiss={() => {
-        try {
-          window.localStorage.setItem(dismissedKey, '1')
-        } catch {
-          // Without storage, the card goes away until the page is loaded again.
-        }
-        setDismissed(true)
-      }}
-    />
-  )
+  const user = useSessionUser()
+  const { data } = useQuery({
+    queryKey: queryKeys.status,
+    queryFn: ({ signal }) => fetchStatus(signal),
+    enabled: false,
+  })
+  if (!data?.serverId) return null
+  const storageKey = setupKey(data.serverId, user.id)
+  return <Checklist key={storageKey} storageKey={storageKey} />
 }
 
-function Steps({ onDismiss }: { onDismiss: () => void }) {
+function Checklist({ storageKey }: { storageKey: string }) {
+  const { t } = useI18n()
+  const [setup, setSetup] = useState(() => readSetup(storageKey))
+  const [review, setReview] = useState(false)
+  useEffect(() => {
+    migrateDismissal(storageKey)
+    function changed(event: StorageEvent) {
+      if (event.key === storageKey || event.key === null) setSetup(readSetup(storageKey))
+    }
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
+  }, [storageKey])
+
+  function update(next: Setup) {
+    saveSetup(storageKey, next)
+    setSetup(next)
+  }
+  if (setup.dismissed)
+    return (
+      <Button
+        className="self-start"
+        variant="ghost"
+        size="sm"
+        icon={CaretDownIcon}
+        onClick={() => {
+          setReview(true)
+          update({ ...setup, dismissed: false })
+        }}
+      >
+        {t.dashboard.getStarted.reopen}
+      </Button>
+    )
+  return <Steps setup={setup} update={update} review={review} />
+}
+
+function Steps({
+  setup,
+  update,
+  review,
+}: {
+  setup: Setup
+  update: (next: Setup) => void
+  review: boolean
+}) {
   const { t } = useI18n()
   const text = t.dashboard.getStarted
-  const [all, setAll] = useState(false)
+  const [all, setAll] = useState(review)
   const listId = useId()
   const health = useHealth()
   const problems = useHealthProblems()
@@ -174,7 +200,24 @@ function Steps({ onDismiss }: { onDismiss: () => void }) {
       { queryKey: queryKeys.invites, queryFn: ({ signal }) => fetchInvites(signal) },
     ],
   })
-  // Until every signal is read, nothing: a step is never told open while it is only unknown.
+  const failed = [health, problems, settings, addons, libraries, users, invites].filter(
+    (part) => part.isError && part.data === undefined,
+  )
+  const dismiss = (
+    <Button variant="ghost" size="sm" onClick={() => update({ ...setup, dismissed: true })}>
+      {text.dismiss}
+    </Button>
+  )
+  if (failed.length)
+    return (
+      <Block title={text.title} aside={dismiss}>
+        <InlineError
+          error={failed[0]!.error}
+          onRetry={() => failed.forEach((part) => void part.refetch())}
+        />
+      </Block>
+    )
+  // Never mark an unknown step as unfinished.
   if (
     health.data === undefined ||
     problems.data === undefined ||
@@ -195,51 +238,47 @@ function Steps({ onDismiss }: { onDismiss: () => void }) {
     users: users.data,
     invites: invites.data,
   })
-  const open = steps.filter((step) => !step.done)
-  if (open.length === 0) return null
-  const next = open[0]!
+  const active = steps.filter(({ id }) => !canSkip(id) || !setup.skipped.includes(id))
+  const open = active.filter((step) => !step.done)
+  if (!open.length && !setup.skipped.length && !review) return null
+  const next = open[0]
+  const skip = next?.id
   return (
-    <Block
-      title={text.title}
-      count={open.length}
-      aside={
-        <Button variant="ghost" size="sm" onClick={onDismiss}>
-          {text.dismiss}
-        </Button>
-      }
-    >
+    <Block title={text.title} count={open.length} aside={dismiss}>
       <Panel as="div">
         <p className="text-h3 text-ink">
-          {text.progress(steps.length - open.length, steps.length)}
+          {text.progress(active.length - open.length, active.length)}
         </p>
         {/* A count filling from the left, as the words above say it ("4 of 7 steps done"). */}
         <div aria-hidden="true" className="mt-3 grid grid-flow-col gap-1">
-          {steps.map((step, index) => (
+          {active.map((step, index) => (
             <i
               key={step.id}
               className={cx(
                 'h-1.5 rounded-full',
-                index < steps.length - open.length ? 'bg-focus' : 'bg-s3',
+                index < active.length - open.length ? 'bg-focus' : 'bg-s3',
               )}
             />
           ))}
         </div>
         {/* The next step is a tile of its own, inside the panel's padding. */}
-        <RowList aria-label={text.next} className="mx-0! mt-3.5">
-          <Row
-            to={next.to}
-            leading={<IconTile icon={icons[next.id]} />}
-            title={
-              <span className="block whitespace-normal">
-                <small className="block text-micro font-normal text-ink-3">{text.next}</small>
-                {text.steps[next.id].title}
-              </span>
-            }
-            meta={<span className="min-w-0 whitespace-normal">{text.steps[next.id].help}</span>}
-            className="bg-s2"
-          />
-        </RowList>
-        <div className="mt-3">
+        {next && (
+          <RowList aria-label={text.next} className="mx-0! mt-3.5">
+            <Row
+              to={next.to}
+              leading={<IconTile icon={icons[next.id]} />}
+              title={
+                <span className="block whitespace-normal">
+                  <small className="block text-micro font-normal text-ink-3">{text.next}</small>
+                  {text.steps[next.id].title}
+                </span>
+              }
+              meta={<span className="min-w-0 whitespace-normal">{text.steps[next.id].help}</span>}
+              className="bg-s2"
+            />
+          </RowList>
+        )}
+        <div className="mt-3 -ml-3 flex flex-wrap items-center gap-x-1">
           <Button
             variant="ghost"
             size="sm"
@@ -247,15 +286,28 @@ function Steps({ onDismiss }: { onDismiss: () => void }) {
             aria-expanded={all}
             aria-controls={listId}
             onClick={() => setAll(!all)}
-            className="-ml-3"
           >
-            {all ? text.hideSteps : text.showSteps(steps.length)}
+            {all ? text.hideSteps : text.showSteps(active.length)}
           </Button>
+          {skip && canSkip(skip) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => update({ ...setup, skipped: [...setup.skipped, skip] })}
+            >
+              {text.skip}
+            </Button>
+          )}
+          {setup.skipped.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => update({ ...setup, skipped: [] })}>
+              {text.restore}
+            </Button>
+          )}
         </div>
         {all && (
           <div id={listId} className="mt-3">
             <RowList compact aria-label={text.title}>
-              {steps.map((step) => (
+              {active.map((step) => (
                 <Row
                   key={step.id}
                   to={step.to}
