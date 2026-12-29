@@ -718,7 +718,12 @@ func (h *Handler) customRowsAnswer(w http.ResponseWriter, r *http.Request) {
 		}
 		result = append(result, dto)
 	}
-	writeJSON(w, http.StatusOK, struct{ Items []CustomRowDto }{result})
+	// The player combines the two sections it already requested. Keep the
+	// standard listings intact for apps that use them elsewhere.
+	writeJSON(w, http.StatusOK, struct {
+		Items                   []CustomRowDto
+		CombineContinueWatching bool `json:",omitempty"`
+	}{result, user.CombineContinueWatching})
 	for _, items := range titles {
 		h.listRowAhead(r.Context(), user, items)
 	}

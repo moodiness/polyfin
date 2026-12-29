@@ -85,7 +85,15 @@ The web player's Display settings page has two Next Up settings:
 - A rewatch episode under way is left out.
 - The rewatching setting is saved per user in the browser only, as jellyfin-web does. The home and Next Up page send it; other apps may have their own.
 
-To keep Continue Watching alone, in the web player, open **Settings › Home** and set the section showing **Next Up** (the sixth by default) to **None**.
+**One row on the web player's home screen**
+
+In **My account › Next Up**, turn on **Combine Continue Watching and Next Up**. In the web player's **Settings › Home**, keep both sections enabled. Reopen the home screen to see the change.
+
+- Movies and episodes you can resume come first. The next episodes of your other series follow in their usual order. If you stopped halfway through an episode, you see that episode instead of a suggestion for the same series.
+- Each card keeps its own menu. Removing a suggestion takes the series off Next Up. Removing a title you started clears its resume point. The separate setting for removing the series too still applies.
+- The choice belongs to your account and starts off. Turn it off to restore both rows in their original places. Your history stays the same. Other apps choose how to display the two lists.
+
+To keep Continue Watching alone without suggestions, in the web player, open **Settings › Home** and set the section showing **Next Up** (the sixth by default) to **None**.
 
 - This is saved in the account, so it follows the user across browsers. Other apps have their own home settings.
 - Rows the administrator placed **After Next Up** move up into its place (see [Home rows](home-rows.md#home-rows)).

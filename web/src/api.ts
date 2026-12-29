@@ -3395,8 +3395,7 @@ type NextUpDropped = { item: AccountTitle; services: TrackingServiceName[]; drop
 
 /**
  * The user's Next Up: its first 100 episodes and how many it has, the series taken off it, those
- * dropped on a tracking service, and whether Remove from Continue Watching also takes a series off
- * Next Up.
+ * dropped on a tracking service, and their home layout and removal settings.
  */
 export type OwnNextUp = {
   items: AccountTitle[]
@@ -3404,6 +3403,7 @@ export type OwnNextUp = {
   removed: NextUpRemoval[]
   dropped: NextUpDropped[]
   withResume: boolean
+  combineContinueWatching: boolean
 }
 
 export const fetchOwnNextUp = (signal?: AbortSignal) =>
@@ -3415,8 +3415,10 @@ export const removeOwnNextUp = (id: string) =>
 export const putBackOwnNextUp = (id: string) =>
   request<void>('DELETE', `/account/next-up/removed/${seg(id)}`)
 
-export const setOwnNextUpWithResume = (withResume: boolean) =>
-  request<{ withResume: boolean }>('PUT', '/account/next-up/settings', { withResume })
+type NextUpSettings = Pick<OwnNextUp, 'withResume' | 'combineContinueWatching'>
+
+export const setOwnNextUpSettings = (change: Partial<NextUpSettings>) =>
+  request<NextUpSettings>('PUT', '/account/next-up/settings', change)
 
 /**
  * Whether On Now lists only the user's favorite channels, falling back to every channel when those

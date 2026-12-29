@@ -41,6 +41,9 @@
 // badge, which goes, with a post of /Polyfin/HomeRows/{RowId}/Seen, once
 // the user opens the row's list or one of its titles from the page. Its
 // words follow jellyfin-web's language, as the third's.
+// When the viewer asks to combine Continue Watching and Next Up, pair
+// their video lists for part 10. Either section can be moved or turned
+// off. Leave a lone section, audio, books and library pages alone.
 // Any error just stops it.
 //
 // Anchors in jellyfin-web:
@@ -48,6 +51,12 @@
 //   route: details
 //   route: list
 //   selector: .homeSectionsContainer
+//   selector: .itemsContainer[data-monitor="videoplayback,markplayed"]
+//   selector: .sectionTitleContainer .sectionTitle
+//   selector: .sectionTitleContainer a[href*="type=nextup"]
+//   property: notifyRefreshNeeded
+//   property: fetchData
+//   text: videoplayback,markplayed
 //   selector: .page
 //   selector: .card
 //   selector: .itemAction
@@ -149,11 +158,11 @@
   var placeSections = { Top: '', AfterResume: 'resume', AfterNextUp: 'nextup' }
   var placeOrder = ['Top', 'AfterResume', 'AfterNextUp']
   // The home page's container of sections the rows were last asked for,
-  // the answer for it, as {user, container, rows, sections}, and the
-  // container being asked for.
+  // the answer for it and the request in flight.
   var shown = null
   var answer = null
   var asking = null
+  var watching = null
   // The words of the rows shown to chosen users, in jellyfin-web's
   // language: the note's signature, the badge of a row not seen yet, and
   // its Hide button.
@@ -222,14 +231,21 @@
     var container = homeContainer()
     if (!container) {
       shown = null
+      asking = null
       return
     }
-    if (container !== shown) {
+    var api = window.ApiClient
+    var user = api && api.getCurrentUserId()
+    var current = asking || answer
+    if (container !== shown || (current && (api !== current.api || user !== current.user))) {
       shown = container
       ask(container)
       return
     }
-    if (answer && answer.container === container && !drawn(container)) draw(container)
+    if (!asking && answer && answer.container === container) {
+      pairWatching(container)
+      if (!drawn(container)) draw(container)
+    }
   }
   // ask asks for the rows and the user's home sections, and draws them
   // once both answered, unless the home page was left meanwhile.
@@ -240,22 +256,78 @@
       shown = null
       return
     }
-    asking = container
+    var request = { api: api, user: user }
+    asking = request
     var rows = api.getJSON(api.getUrl('Polyfin/HomeRows', { Fields: 'PrimaryImageAspectRatio' }))
     var preferences = api.getDisplayPreferences('usersettings', user, 'emby')
     Promise.all([rows, preferences])
       .then(function (answers) {
-        if (asking !== container || shown !== container || api.getCurrentUserId() !== user) return
+        if (asking !== request || shown !== container) return
         asking = null
+        if (api !== window.ApiClient || api.getCurrentUserId() !== user) return ask(container)
         answer = {
+          api: api,
           user: user,
           container: container,
+          combine: !!(answers[0] && answers[0].CombineContinueWatching),
           rows: (answers[0] && answers[0].Items) || [],
           sections: sectionsOf((answers[1] && answers[1].CustomPrefs) || {}),
         }
+        pairWatching(container)
         draw(container)
       })
-      .catch(function () {})
+      .catch(function () {
+        if (asking !== request) return
+        asking = answer = null
+        unpairWatching(container)
+      })
+  }
+  function unpairWatching(container) {
+    var old = watching
+    if (!old) return
+    watching = null
+    old.resume.polyfinWatching = old.next.polyfinWatching = null
+    if (old.link && old.link.parentNode) old.link.parentNode.removeChild(old.link)
+    if (container.contains(old.resume)) old.resume.notifyRefreshNeeded(true)
+    if (container.contains(old.next)) old.next.notifyRefreshNeeded(true)
+  }
+  // The player can rebuild its sections while retaining the home page.
+  // Its cached order may differ from the server's display preferences.
+  // Both video sections have the same monitor. Only Next Up wraps the
+  // heading in a title container, even on TV where it has no link.
+  function pairWatching(container) {
+    if (!answer.combine) return unpairWatching(container)
+    var viewer = (typeof answer.api.serverId === 'function' ? answer.api.serverId() : '') + '/' + answer.user
+    if (watching && watching.viewer === viewer && container.contains(watching.resume) && container.contains(watching.next)) return
+    unpairWatching(container)
+    var videos = container.querySelectorAll('.itemsContainer[data-monitor="videoplayback,markplayed"]')
+    if (videos.length !== 2) return
+    var resume, next
+    for (var i = 0; i < videos.length; i++) {
+      var row = videos[i]
+      var section = row.closest('.verticalSection')
+      if (!section || typeof row.fetchData !== 'function' || typeof row.notifyRefreshNeeded !== 'function') return
+      if (section.querySelector('.sectionTitleContainer .sectionTitle')) next = row
+      else if (section.querySelector('.sectionTitle')) resume = row
+    }
+    if (!resume || !next) return
+    watching = { resume: resume, next: next, viewer: viewer }
+    resume.polyfinWatching = next.polyfinWatching = watching
+    // Keep the link to the full list wherever the original row had one.
+    // The TV layout has only a heading.
+    var title = resume.closest('.verticalSection').querySelector('.sectionTitle')
+    var more = next.closest('.verticalSection').querySelector('.sectionTitleContainer a[href*="type=nextup"]')
+    var label = more && more.querySelector('.sectionTitle')
+    if (title && label) {
+      watching.link = made('a', 'button-flat button-flat-mini emby-button', {
+        href: more.getAttribute('href'),
+        is: 'emby-linkbutton',
+      }, [label.textContent, icon('chevron_right')])
+      watching.link.style.cssText = 'margin-inline-start:.6em;font-size:.75em'
+      title.appendChild(watching.link)
+    }
+    resume.notifyRefreshNeeded(true)
+    next.notifyRefreshNeeded(true)
   }
   // sectionsOf lists the user's home sections, in order, as jellyfin-web
   // reads them.

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.178.0':
+          'In Il mio account › Prossimo puoi riunire in una sola riga i film e gli episodi iniziati e i prossimi episodi delle altre serie. Per impostazione predefinita il lettore web mantiene le due righe separate.',
         '0.177.0':
           'Un aggiornamento tardivo da un altro dispositivo non sostituisce più la tua ultima scelta di versione. I palinsesti brevi si aggiornano prima quando cambi guida. I cataloghi grandi usano meno memoria e puoi riaprire la configurazione dalla pagina iniziale.',
         '0.176.0':

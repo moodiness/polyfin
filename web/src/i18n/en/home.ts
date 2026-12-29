@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.178.0':
+          'Want one row for movies in progress and upcoming episodes of your series? In My account › Next Up, turn on Combine Continue Watching and Next Up. The web player keeps the two rows separate by default.',
         '0.177.0':
           'A late report from another device no longer replaces your latest version choice. Short TV schedules refresh sooner after a channel changes guides. Large catalogs use less memory, and you can reopen setup on Home.',
         '0.176.0':

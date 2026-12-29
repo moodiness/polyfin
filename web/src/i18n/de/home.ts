@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.178.0':
+          'Unter Mein Konto › Als Nächstes kannst du angefangene Filme und Folgen sowie die nächsten Folgen anderer Serien in einer Reihe anzeigen. Standardmäßig zeigt der Webplayer zwei Reihen.',
         '0.177.0':
           'Verspätete Meldungen anderer Geräte überschreiben deine letzte Versionswahl nicht mehr. Kurze TV-Programme werden nach einem Wechsel der Programmquelle früher aktualisiert. Große Kataloge brauchen weniger Speicher. Die Einrichtung lässt sich auf der Startseite erneut öffnen.',
         '0.176.0':

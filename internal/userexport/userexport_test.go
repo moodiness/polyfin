@@ -81,7 +81,7 @@ func TestSeriesGroupsExportOnlyTheViewersChoices(t *testing.T) {
 	for _, name := range []string{"kim", "alex"} {
 		var user accounts.ID
 		if err := pool.QueryRow(ctx, `WITH person AS (
-			INSERT INTO users (name, password_hash) VALUES ($1, 'x') RETURNING id
+			INSERT INTO users (name, password_hash, combine_continue_watching) VALUES ($1, 'x', $1 = 'alex') RETURNING id
 		), enabled AS (
 			INSERT INTO version_choice_users (user_id, series_groups) SELECT id, true FROM person RETURNING user_id
 		) INSERT INTO version_choices (user_id, item_id, version_id, series_id, group_id)
@@ -96,15 +96,15 @@ func TestSeriesGroupsExportOnlyTheViewersChoices(t *testing.T) {
 	}
 	var got struct {
 		Preferences struct {
-			RememberVersions, SeriesGroups bool
-			VersionChoices                 []struct{ VersionID, SeriesID, ReleaseGroupID string }
+			RememberVersions, SeriesGroups, CombineContinueWatching bool
+			VersionChoices                                          []struct{ VersionID, SeriesID, ReleaseGroupID string }
 		}
 	}
 	if err := json.Unmarshal(out.data, &got); err != nil {
 		t.Fatal(err)
 	}
 	p := got.Preferences
-	if !p.RememberVersions || !p.SeriesGroups || len(p.VersionChoices) != 1 {
+	if !p.RememberVersions || !p.SeriesGroups || !p.CombineContinueWatching || len(p.VersionChoices) != 1 {
 		t.Fatalf("unexpected preferences %+v", p)
 	}
 	if c := p.VersionChoices[0]; c.VersionID == "" || c.SeriesID == "" || c.ReleaseGroupID != viewer.String() {

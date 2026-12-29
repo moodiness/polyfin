@@ -425,6 +425,12 @@ const account: typeof en = {
       nextUpDroppedOn: (service: string) => `Abandonada en ${service}`,
       nextUpShowLabel: (name: string) => `Volver a mostrar ${name} en «A continuación»`,
       nextUpShown: (name: string) => `${name} vuelve a estar en «A continuación».`,
+      combineContinueWatching: 'Combinar «Seguir viendo» y «A continuación»',
+      combineHelp:
+        'En el inicio del reproductor web verás primero las películas y los episodios que empezaste y después los siguientes episodios de tus otras series. Mantén activas ambas secciones en Ajustes › Inicio. Las demás aplicaciones organizan su propio inicio.',
+      combineOn:
+        'Las dos listas se mostrarán en una fila cuando vuelvas al inicio del reproductor web.',
+      combineOff: 'Las dos listas volverán a mostrarse por separado.',
       withResume: 'Eliminar de «Seguir viendo» también quita la serie de «A continuación»',
       withResumeHelp:
         'Quitar un episodio de «Seguir viendo» quita entonces también su serie de «A continuación», de la misma manera, hasta que reproduzca uno de sus episodios o salga uno nuevo.',
@@ -1187,6 +1193,7 @@ const account: typeof en = {
     webTheme: 'Tema del reproductor web: El del servidor, salvo si tu administrador eligió el tuyo',
     audioRegion: 'Región de audio: Ninguna',
     homeRows: 'Filas de inicio: todas las filas vuelven a mostrarse',
+    separateWatchingRows: 'Mostrar «Seguir viendo» y «A continuación» por separado',
     nextUpWithResume: 'Eliminar de «Seguir viendo»: deja «A continuación» como está',
     onNowFavoritesOnly:
       'Solo canales favoritos: desactivado, «Transmitiendo ahora» muestra todos los canales, sus favoritos primero',

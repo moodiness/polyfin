@@ -20,7 +20,7 @@ import {
   queryKeys,
   removeOwnNextUp,
   removeOwnResume,
-  setOwnNextUpWithResume,
+  setOwnNextUpSettings,
   setOwnHomeRow,
   showOwnHidden,
   type AccountTitle,
@@ -177,9 +177,15 @@ export function NextUpList() {
     onSuccess: (_data, title) => toast(text.nextUpShown(title.name)),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.ownNextUp }),
   })
-  const withResume = useMutation({
-    mutationFn: (on: boolean) => setOwnNextUpWithResume(on),
-    onSuccess: (data) => toast(data.withResume ? text.withResumeOn : text.withResumeOff),
+  const settings = useMutation({
+    mutationFn: setOwnNextUpSettings,
+    onSuccess: (data, change) => {
+      if (change.combineContinueWatching !== undefined) {
+        toast(data.combineContinueWatching ? text.combineOn : text.combineOff)
+      } else {
+        toast(data.withResume ? text.withResumeOn : text.withResumeOff)
+      }
+    },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.ownNextUp }),
   })
 
@@ -191,10 +197,19 @@ export function NextUpList() {
       </InlineError>
     )
   }
-  const error = removal.error ?? putBack.error ?? withResume.error
+  const error = removal.error ?? putBack.error ?? settings.error
   return (
     <div className="space-y-3">
       {error && <Notice tone="danger">{errorMessage(t, error)}</Notice>}
+      <SettingRow
+        kind="switch"
+        label={text.combineContinueWatching}
+        help={text.combineHelp}
+        checked={nextUp.data.combineContinueWatching}
+        disabled={settings.isPending}
+        onChange={(on) => settings.mutate({ combineContinueWatching: on })}
+        className="mb-4"
+      />
       {nextUp.data.items.length === 0 ? (
         <EmptyState icon={ListPlusIcon} title={text.nextUpEmpty}>
           {text.nextUpEmptyHelp}
@@ -302,8 +317,8 @@ export function NextUpList() {
         label={text.withResume}
         help={text.withResumeHelp}
         checked={nextUp.data.withResume}
-        disabled={withResume.isPending}
-        onChange={(on) => withResume.mutate(on)}
+        disabled={settings.isPending}
+        onChange={(on) => settings.mutate({ withResume: on })}
         className="mt-4"
       />
     </div>

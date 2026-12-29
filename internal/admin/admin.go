@@ -526,7 +526,7 @@ func New(options Options) http.Handler {
 	mux.Handle("GET /admin/api/account/next-up", h.signedIn(h.ownNextUp))
 	mux.Handle("DELETE /admin/api/account/next-up/{id}", h.signedIn(h.removeOwnNextUp))
 	mux.Handle("DELETE /admin/api/account/next-up/removed/{id}", h.signedIn(h.putBackOwnNextUp))
-	mux.Handle("PUT /admin/api/account/next-up/settings", h.signedIn(h.setOwnNextUpWithResume))
+	mux.Handle("PUT /admin/api/account/next-up/settings", h.signedIn(h.setOwnNextUpSettings))
 	mux.Handle("GET /admin/api/account/on-now", h.signedIn(h.ownOnNow))
 	mux.Handle("PUT /admin/api/account/on-now", h.signedIn(h.setOwnOnNow))
 	mux.Handle("GET /admin/api/account/hidden", h.signedIn(h.ownHidden))
