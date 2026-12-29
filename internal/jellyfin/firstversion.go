@@ -137,11 +137,12 @@ type menuHistory struct {
 	moonfin, androidTV menuSize
 }
 
-func (m menuHistory) add(menu VersionMenu) menuHistory {
+func (m menuHistory) add(menu VersionMenu, state library.VersionState) menuHistory {
+	menu.Pending = state == library.VersionsPending
 	menu.PreviousVersions = m.expected(menu.App, menu.At)
 	// Readers may still be using the previous slice.
 	m.recent = append([]VersionMenu{menu}, m.recent[:min(4, len(m.recent))]...)
-	if !menu.Pending {
+	if state == library.VersionsReady {
 		size := menuSize{menu.Versions, menu.At.Add(menuLife)}
 		switch menu.App {
 		case "Moonfin":
@@ -169,7 +170,7 @@ func (m menuHistory) expected(app string, now time.Time) int {
 
 // Keep a summary of the last five detail responses. A PlaybackInfo
 // request for one version is not a menu refresh.
-func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, item library.Item, sources []MediaSourceInfo, complete bool, start time.Time) {
+func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, item library.Item, sources []MediaSourceInfo, state library.VersionState, start time.Time) {
 	if item.Kind != library.KindMovie && item.Kind != library.KindEpisode || ctx.Err() != nil {
 		return
 	}
@@ -183,7 +184,7 @@ func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, ite
 		return
 	}
 	now := time.Now()
-	menu := VersionMenu{At: now, App: app, Versions: len(sources), Pending: !complete, Elapsed: now.Sub(start)}
+	menu := VersionMenu{At: now, App: app, Versions: len(sources), Elapsed: now.Sub(start)}
 	var remembered string
 	if id, ok := choices.ByItem[item.ID]; err == nil && ok {
 		remembered = id.String()
@@ -202,7 +203,7 @@ func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, ite
 		}
 	}
 	h.menus.Update(versionPageKey{user.ID, item.ID}, func(kept menuHistory, _ bool) (menuHistory, bool) {
-		return kept.add(menu), true
+		return kept.add(menu, state), true
 	})
 }
 
@@ -242,13 +243,13 @@ func (h *Handler) missingFromMenu(ctx context.Context, user accounts.User, item 
 // awaitFirstVersion joins only requests already in progress. Give TV apps
 // a second for a pair. A partial menu can wait longer for a known choice
 // or a previously larger menu, sharing the deadline across repeat visits.
-func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, item library.Item, versions []library.Version, complete bool) ([]library.Version, bool) {
-	if complete || item.Kind != library.KindMovie && item.Kind != library.KindEpisode {
-		return versions, complete
+func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, item library.Item, versions []library.Version, state library.VersionState) ([]library.Version, library.VersionState) {
+	if state != library.VersionsPending || item.Kind != library.KindMovie && item.Kind != library.KindEpisode {
+		return versions, state
 	}
 	c := callerFrom(ctx)
 	if c.APIKey != nil || webClient(c.Device.Client) || webClient(c.Client) {
-		return versions, complete
+		return versions, state
 	}
 	seconds := h.Accounts.Settings().FirstVersionWait
 	want := 1
@@ -260,7 +261,7 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 			target = h.previousMenu(ctx, user.ID, item.ID, app)
 		}
 	} else if seconds == 0 {
-		return versions, complete
+		return versions, state
 	}
 	choices := func() []library.Version {
 		if len(versions) < want && target == (menuTarget{}) {
@@ -269,11 +270,11 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 		return h.offered(ctx, user, item, slices.Clone(versions))
 	}
 	if app != "Moonfin" && target == (menuTarget{}) && len(choices()) >= want {
-		return versions, complete
+		return versions, state
 	}
 	second, ok := h.firstVersions.enter(item.ID)
 	if !ok {
-		return versions, complete
+		return versions, state
 	}
 	defer h.firstVersions.leave(item.ID)
 	start := time.Now()
@@ -292,11 +293,15 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 		if known, fresh, err := h.Library.MenuVersions(ctx, user, item.ID); err == nil {
 			versions = known
 			if fresh {
-				return versions, true
+				return versions, library.VersionsReady
 			}
 		}
-		if !asking || expired {
-			return versions, !asking
+		if !asking {
+			// A failure ends this wait without confirming a smaller menu.
+			return versions, library.VersionsIncomplete
+		}
+		if expired {
+			return versions, state
 		}
 		var offered []library.Version
 		if !collecting || target != (menuTarget{}) && len(versions) >= target.count {
@@ -306,11 +311,11 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 		if collecting {
 			// A third, slow addon need not delay the restored menu.
 			if len(offered) > 0 && !restore {
-				return versions, false
+				return versions, state
 			}
 		} else if restore || len(offered) >= want {
 			if !restore && (app != "Moonfin" || want == 1) {
-				return versions, false
+				return versions, state
 			}
 			// A short first visit in Moonfin can overlap a refresh on
 			// Android TV. Share the lookups but keep both time limits.
@@ -330,7 +335,7 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 				left = min(time.Until(limits.Batch), time.Until(shared.Batch))
 			}
 			if left <= 0 {
-				return versions, false
+				return versions, state
 			}
 			collecting = true
 			firstOnly = nil
@@ -344,7 +349,7 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 			// Read once more in case the last answer raced the timer.
 			expired = true
 		case <-ctx.Done():
-			return versions, false
+			return versions, state
 		}
 	}
 }

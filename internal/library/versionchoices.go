@@ -403,7 +403,7 @@ func (s *Service) ExplainVersions(ctx context.Context, user accounts.User, id ac
 		}
 	}
 	torrents := s.settings().TorrentsAllowed(user)
-	lists, unknown := s.gatherStreams(ctx, t, serving, askLater, torrents)
+	lists, lookups := s.gatherStreams(ctx, t, serving, askLater, torrents)
 	var explained VersionsExplained
 	var embedded *SourceExplained
 	if len(t.embedded) > 0 {
@@ -412,8 +412,8 @@ func (s *Service) ExplainVersions(ctx context.Context, user accounts.User, id ac
 	explained.Sources = make([]SourceExplained, len(serving))
 	// Use a single snapshot. A quick reply can finish between gathering
 	// the streams and counting the requests still outstanding.
-	missing := make(map[streamKey]bool, len(unknown))
-	for _, entry := range unknown {
+	missing := make(map[streamKey]bool, len(lookups.ask))
+	for _, entry := range lookups.ask {
 		missing[entry.key()] = true
 	}
 	for i, source := range serving {
@@ -455,7 +455,7 @@ func (s *Service) ExplainVersions(ctx context.Context, user accounts.User, id ac
 	if embedded != nil {
 		explained.Sources = slices.Insert(explained.Sources, 0, *embedded)
 	}
-	s.askStreams(ctx, user, t, unknown)
+	s.askStreams(ctx, user, t, lookups.ask)
 	// The page must read again even if an addon finished since the
 	// snapshot. Its answer isn't in the list sent to the administrator.
 	explained.Pending = s.pendingOf(user.ID, t, serving, missing)

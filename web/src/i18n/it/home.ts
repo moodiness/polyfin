@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.175.0':
+          'La guida TV riconosce i canali rinominati e mostra i programmi anche nelle altre sezioni. Dopo un guasto di un addon, le app TV possono recuperare le versioni che arrivano in ritardo. Se apri un’anteprima senza guardarla, la tua scelta resta invariata sugli altri dispositivi.',
         '0.174.0':
           'Polyfin legge più velocemente i nomi del cast nei cataloghi e riutilizza l’ordine delle versioni quando è ancora valido. Se tutti i canali corrispondono per identificativo, la ricerca nelle altre guide TV si ferma. Anche i filtri degli elenchi lunghi sono più rapidi.',
         '0.173.0':

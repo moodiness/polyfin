@@ -93,9 +93,16 @@ func (a *asked) add(sources []streamSource) []streamSource {
 // streams are remembered, stale ones included (see staleLists), and of
 // IPTV sources. It asks the other addons, and those whose list is stale,
 // in the background, for later requests, which share their answers (see
-// Pending). complete reports whether every addon's streams were known, and
-// none asked again.
+// Pending). complete reports whether no further lookup is pending, even
+// during the retry delay after a failure.
 func (s *Service) VersionsNow(ctx context.Context, user accounts.User, id accounts.ID) (versions []Version, complete bool, err error) {
+	versions, state, err := s.VersionsForDetails(ctx, user, id)
+	return versions, err == nil && state != VersionsPending, err
+}
+
+// VersionsForDetails lists the same versions as VersionsNow. A finished
+// lookup that failed cannot establish a new complete menu size.
+func (s *Service) VersionsForDetails(ctx context.Context, user accounts.User, id accounts.ID) ([]Version, VersionState, error) {
 	return s.versionsOf(ctx, user, id, askLater)
 }
 
@@ -113,10 +120,11 @@ func (s *Service) MenuVersions(ctx context.Context, user accounts.User, item acc
 	page, ok := s.tracked().pages.Get(askedKey{user.ID, item})
 	if !ok {
 		// Among many open pages this one may already have been dropped.
-		return s.versionsOf(ctx, user, item, menuOnly)
+		versions, state, err := s.versionsOf(ctx, user, item, menuOnly)
+		return versions, err == nil && state == VersionsReady, err
 	}
 	versions, missing := s.listVersions(ctx, page.t, page.serving, menuOnly, s.settings().TorrentsAllowed(user))
-	return versions, len(missing) == 0, nil
+	return versions, len(missing.ask) == 0, nil
 }
 
 // Pending is how many addons are still asked, in the background, for the

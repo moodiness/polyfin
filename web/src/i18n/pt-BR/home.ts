@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.175.0':
+          'O guia de TV acompanha as mudanças nos nomes dos canais e mostra a programação das demais seções. Após uma falha no complemento, os apps de TV podem recuperar as versões que demoram a chegar. Abrir uma prévia sem assistir mantém sua escolha nos outros dispositivos.',
         '0.174.0':
           'O Polyfin lê os créditos dos catálogos mais rápido e reaproveita a ordem das versões quando ela ainda é válida. Se todos os canais já tiverem correspondência pelo identificador, a busca nos demais guias de TV termina. As listas longas também ficaram mais rápidas de filtrar.',
         '0.173.0':

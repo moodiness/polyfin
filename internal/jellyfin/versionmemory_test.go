@@ -1,9 +1,11 @@
 package jellyfin
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
@@ -135,6 +137,85 @@ func TestAutomaticVersionIsNeverLearned(t *testing.T) {
 	if choices, err := p.handler.Preferences.VersionChoices(ctx, p.user.ID); err != nil || len(choices.ByItem) != 0 {
 		t.Fatalf("automatic selection: %v %v", choices, err)
 	}
+}
+
+// A position from an earlier play or a start is useful for resuming.
+// Neither proves the viewer watched the version they just requested.
+func TestVersionChoiceNeedsProgressOnThatPlay(t *testing.T) {
+	t.Parallel()
+	p := versionRulesOn(t, newTestServer(t, 10))
+	p.waitForEveryVersion()
+	advance := idleClock(p.testServer)
+	if _, err := p.handler.SetVersionSettings(t.Context(), p.user.ID, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	analysis := clipAnalysis(t, "h264-aac-mp4")
+	analysis.Duration = 90 * time.Minute
+	data, _ := json.Marshal(analysis)
+	for _, v := range p.versions {
+		if _, err := p.pool.Exec(t.Context(), "INSERT INTO media_analyses (version_id, analysis) VALUES ($1, $2)", v.ID, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	profile := p.profile(t, "jellyfin-web-chrome")
+	other := p.signIn("member", "laptop")
+	order := etags(p.detailed(t, p.user, other))
+	pick := func(i int) string {
+		t.Helper()
+		a := p.ask(t, p.token, p.movie, profile, map[string]any{"MediaSourceId": order[i]})
+		if firstSource(t, a).ETag != order[i] || a.PlaySessionId == "" {
+			t.Fatal("wrong selection")
+		}
+		return a.PlaySessionId
+	}
+	check := func(when string, i int) {
+		t.Helper()
+		if got := etags(p.detailed(t, p.user, other)); len(got) != len(order) || got[0] != order[i] {
+			t.Errorf("%s: second device got %v, want %s first", when, got, order[i])
+		}
+		if got := p.resumePoint(t); got != 36*time.Minute {
+			t.Errorf("%s: resume point %v, want 36m", when, got)
+		}
+	}
+	tr := tracking{testServer: p.testServer, token: p.token}
+	first := pick(1)
+	tr.report(t, "/Sessions/Playing/Progress", map[string]any{
+		"ItemId": p.movie, "PlaySessionId": first, "MediaSourceId": order[1], "PositionTicks": movieAt40,
+	})
+	check("confirmed play", 1)
+	tr.report(t, "/Sessions/Playing/Stopped", map[string]any{
+		"ItemId": p.movie, "PlaySessionId": pick(2), "MediaSourceId": order[2],
+	})
+	check("another session stopped without a position", 1)
+	tr.report(t, "/Sessions/Playing", map[string]any{
+		"ItemId": p.movie, "PlaySessionId": pick(3), "MediaSourceId": order[3], "PositionTicks": movieAt40,
+	})
+	advance(idlePlayback + time.Minute)
+	p.handler.endIdlePlayback(t.Context())
+	if len(p.playingDevices(t)) != 0 {
+		t.Fatal("the idle play did not expire")
+	}
+	check("resume without progress timed out", 1)
+	mismatched := pick(2)
+	tr.report(t, "/Sessions/Playing", map[string]any{
+		"ItemId": p.movie, "PlaySessionId": mismatched, "MediaSourceId": order[3],
+	})
+	tr.report(t, "/Sessions/Playing/Progress", map[string]any{
+		"ItemId": p.movie, "PlaySessionId": mismatched, "PositionTicks": movieAt40,
+	})
+	check("the same session started another file", 1)
+	// A new play can skip the start report. The previous session's
+	// conflicting file must not follow it into the new session.
+	next := pick(5)
+	tr.report(t, "/Sessions/Playing/Progress", map[string]any{"ItemId": p.movie, "PlaySessionId": next})
+	tr.report(t, "/Sessions/Playing/Progress", map[string]any{
+		"ItemId": p.movie, "PlaySessionId": next, "PositionTicks": movieAt40,
+	})
+	check("progress on a new session", 5)
+	tr.report(t, "/Sessions/Playing/Stopped", map[string]any{
+		"ItemId": p.movie, "PlaySessionId": pick(4), "MediaSourceId": order[4], "PositionTicks": movieAt40,
+	})
+	check("a stop with its own position", 4)
 }
 
 // A player can name the file at start and report progress without

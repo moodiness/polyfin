@@ -506,6 +506,67 @@ func TestTVRefreshIncludesLateChoicesFromThePreviousMenu(t *testing.T) {
 	}
 }
 
+// A failed lookup ends the wait, but says nothing about whether the
+// addon withdrew its files. The same holds while retries are paused.
+func TestTVMenuKeepsItsCountThroughAnAddonFailure(t *testing.T) {
+	t.Parallel()
+	for _, client := range []string{"Moonfin", "Jellyfin for Android TV"} {
+		t.Run(client, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			quick, late := newScriptedAddon(t, "Quick"), newScriptedAddon(t, "Late")
+			h := coldOn(t, 0, time.Second, quick.url, late.url)
+			auth := strings.Replace(app("tv", h.token), "Test App", client, 1)
+			item, _ := accounts.ParseID(h.movie)
+			check := func(got detailsAnswer, count, previous, expected int) {
+				t.Helper()
+				if got.err != nil || len(got.sources) != count {
+					t.Fatalf("menu: %d versions, want %d, %v", len(got.sources), count, got.err)
+				}
+				history, _ := h.handler.menus.Get(versionPageKey{h.user.ID, item})
+				if len(history.recent) == 0 || history.recent[0].Pending || history.recent[0].PreviousVersions != previous ||
+					history.expected(client, time.Now()) != expected {
+					t.Fatalf("want a finished response, previous count %d and next target %d, got %+v", previous, expected, history)
+				}
+			}
+			quick.replies <- 4
+			late.replies <- 8
+			eventually(t, "both initial lists", func() bool { return h.progress(t).Known == 12 })
+			check(<-h.askDetails(ctx, auth), 12, 0, 12)
+
+			if _, err := h.library.ForgetVersionLists(ctx); err != nil {
+				t.Fatal(err)
+			}
+			quick.replies <- 4
+			late.replies <- -1
+			check(<-h.askDetails(ctx, auth), 4, 12, 12)
+			check(<-h.askDetails(ctx, auth), 4, 12, 12)
+			if quick.asked.Load() != 2 || late.asked.Load() != 2 || h.waiting() != 0 {
+				t.Fatal("a new wait or request during the retry delay")
+			}
+
+			for _, n := range []int{8, 0} {
+				if _, err := h.library.ForgetVersionLists(ctx); err != nil {
+					t.Fatal(err)
+				}
+				quick.replies <- 4
+				answer := h.askDetails(ctx, auth)
+				eventually(t, "four choices", func() bool { return h.progress(t).Known == 4 })
+				select {
+				case got := <-answer:
+					t.Fatalf("returned %d versions before the missing list arrived", len(got.sources))
+				case <-time.After(350 * time.Millisecond):
+				}
+				late.replies <- n
+				check(<-answer, 4+n, 12, 4+n)
+			}
+			if quick.asked.Load() != 4 || late.asked.Load() != 4 || h.waiting() != 0 {
+				t.Fatal("unexpected lookups or a wait left behind")
+			}
+		})
+	}
+}
+
 // The same account can open a title in two apps during one lookup. A
 // first visit from Moonfin only collects a short batch, while Android TV
 // has already seen the complete menu.
@@ -793,20 +854,20 @@ func TestMoonfinStopKeepsTheWholeVersionMenu(t *testing.T) {
 func TestOnlyACompleteMenuForTheSameAppChangesTheExpectedCount(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	history := menuHistory{}.add(VersionMenu{At: now, App: "Moonfin", Versions: 12})
+	history := menuHistory{}.add(VersionMenu{At: now, App: "Moonfin", Versions: 12}, library.VersionsReady)
 	for i := range 6 {
-		history = history.add(VersionMenu{At: now.Add(time.Duration(i+1) * time.Minute), App: "Moonfin", Versions: 4, Pending: true})
+		history = history.add(VersionMenu{At: now.Add(time.Duration(i+1) * time.Minute), App: "Moonfin", Versions: 4}, library.VersionsPending)
 	}
-	history = history.add(VersionMenu{At: now.Add(time.Hour), App: "Jellyfin for Android TV", Versions: 6})
+	history = history.add(VersionMenu{At: now.Add(time.Hour), App: "Jellyfin for Android TV", Versions: 6}, library.VersionsReady)
 	if len(history.recent) != 5 || history.expected("Moonfin", now.Add(time.Hour)) != 12 || history.expected("Moonfin", now.Add(menuLife)) != 0 ||
 		history.expected("Jellyfin for Android TV", now.Add(menuLife)) != 6 {
 		t.Errorf("the incomplete responses displaced or extended the previous count: %+v", history)
 	}
-	history = history.add(VersionMenu{At: now.Add(2 * time.Hour), App: "Moonfin", Versions: 4})
+	history = history.add(VersionMenu{At: now.Add(2 * time.Hour), App: "Moonfin", Versions: 4}, library.VersionsReady)
 	if history.expected("Moonfin", now.Add(2*time.Hour)) != 4 || history.recent[0].PreviousVersions != 12 {
 		t.Error("removed choices still count")
 	}
-	history = history.add(VersionMenu{At: now.Add(2*time.Hour + menuLife), App: "Moonfin", Versions: 1})
+	history = history.add(VersionMenu{At: now.Add(2*time.Hour + menuLife), App: "Moonfin", Versions: 1}, library.VersionsReady)
 	if history.recent[0].PreviousVersions != 0 {
 		t.Error("the comparison used an expired menu")
 	}

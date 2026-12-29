@@ -543,7 +543,8 @@ func TestAPendingAddonDoesNotBypassVersionRestrictions(t *testing.T) {
 // scriptedAddon lists, for every movie, as many streams named after it as
 // the next count sent on replies, holding each request until it comes, as
 // an addon that gathers other addons' streams answers with more of them
-// once they came into its cache. askedAt are the times it was asked.
+// once they came into its cache. A negative count fails the request.
+// askedAt are the times it was asked.
 type scriptedAddon struct {
 	url     string
 	asked   atomic.Int32
@@ -574,6 +575,10 @@ func newScriptedAddon(t *testing.T, name string) *scriptedAddon {
 			case <-r.Context().Done():
 				return
 			case <-closing:
+				return
+			}
+			if n < 0 {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
 				return
 			}
 			// Its files announce no size: announced far larger than the one

@@ -235,22 +235,22 @@ func (h *Handler) addMediaSources(r *http.Request, user accounts.User, dto *Base
 		sources = h.mediaSources(r, p, opened)
 		h.prepareDetails(r, user, item, p.versions, opened)
 	} else if detail {
-		var complete bool
+		var state library.VersionState
 		var err error
 		start := time.Now()
-		p, complete, err = h.knownPlayable(r.Context(), user, item, opened)
+		p, state, err = h.knownPlayable(r.Context(), user, item, opened)
 		if err != nil && r.Context().Err() == nil {
 			h.Logger.Warn("The versions of a title could not be listed", "error", err)
 		}
 		sources = h.mediaSources(r, p, opened)
 		if err == nil {
-			h.recordVersionMenu(r.Context(), user, item, sources, complete, start)
+			h.recordVersionMenu(r.Context(), user, item, sources, state, start)
 		}
 		if len(sources) == 0 {
 			sources = []MediaSourceInfo{h.placeholderSource(r, item)}
 		}
 		h.setDownload(r, user, dto, item, p.versions, opened, true)
-		if complete {
+		if err == nil && state != library.VersionsPending {
 			h.prepareDetails(r, user, item, p.versions, opened)
 		} else {
 			h.prepareListed(r, user, item, opened)

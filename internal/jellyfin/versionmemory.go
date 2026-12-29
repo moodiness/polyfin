@@ -202,7 +202,7 @@ func (h *Handler) confirmVersion(ctx context.Context, user, device, item account
 	// Some players identify the file only at start. Carry that identity
 	// forward for reports on the same play from the same user and device.
 	session, source := state.PlaySessionID, state.MediaSourceID
-	if session == "" && playing.User == user && playing.Item == item {
+	if playing.User == user && playing.Item == item && (session == "" || session == playing.PlaySessionID) {
 		session = playing.PlaySessionID
 		if source == "" {
 			source = playing.MediaSourceID
@@ -236,7 +236,10 @@ func (h *Handler) confirmVersion(ctx context.Context, user, device, item account
 	} else if source != "" && id != p.version && id != item {
 		return
 	}
-	if state.Failed || state.Position <= 0 || state.Paused && event != playbackStopped {
+	// A stop can reuse progress from another session of this title, or
+	// the starting position of a player that went idle. Neither confirms
+	// that this file played.
+	if state.Failed || state.InferredPosition || state.Position <= 0 || state.Paused && event != playbackStopped {
 		if state.Failed || event == playbackStopped {
 			offers.choices = slices.Delete(offers.choices, i, i+1)
 			m.keepOffers(key, offers)

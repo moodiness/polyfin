@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.175.0':
+          'Der TV-Guide erkennt umbenannte Sender und zeigt auch das Programm weiterer Rubriken. Nach einem Addon-Ausfall können TV-Apps verspätete Versionen wieder anzeigen. Wenn du eine Vorschau nur öffnest, bleibt deine Auswahl auf anderen Geräten erhalten.',
         '0.174.0':
           'Polyfin liest die Besetzung aus Katalogen schneller und übernimmt die Reihenfolge der Versionen, wenn sie noch passt. Sobald alle Sender eindeutig über ihre Kennung zugeordnet sind, entfällt die Suche in weiteren Programmführern. Lange Listen lassen sich schneller filtern.',
         '0.173.0':

@@ -91,7 +91,9 @@ Polyfin keeps no maximum of versions, and ignores seeders, source, size and lang
 
 Select the viewer under **As user** and open the same movie or episode. **Recent TV app responses** shows up to five details responses to Moonfin and Jellyfin for Android TV, newest first. Each row gives the time, the number of versions Polyfin offered, how many included tracks, and how long it took to prepare the list. A placeholder counts as zero. **Waiting for more sources** means a lookup for a new or expired list was still pending.
 
-**Previous complete list** shows the last complete count for the same app, viewer and title. It appears when that count was positive and differs from the current count. A partial response leaves the comparison unchanged. Polyfin uses the count for up to 24 hours after the complete response.
+**Previous complete list** shows the last complete count for the same app, viewer and title. It appears when that count was positive and differs from the current count. Polyfin uses the count for up to 24 hours after the complete response.
+
+Polyfin keeps that count while a source is still answering and during the retry delay after a failure. A failure ends the wait for that source, so **Waiting for more sources** can disappear while choices are still missing. Once every source answers successfully, the new count replaces the old one even if a source now lists no files.
 
 If the viewer saved a version for this movie or episode, look for the following labels.
 
@@ -334,7 +336,7 @@ Three more settings change how Polyfin picks a version; two more, about converte
 
 In **My account › Tracks and versions**, turn on **Remember my last version** to share your choice across your devices. It starts off. Choose a version of a movie or episode and start watching it. The next time you open that title, the chosen version appears first if it is still offered. Each episode has its own choice.
 
-- The app must request a specific version and report progress or a successful stop past the beginning. Opening a menu, starting a preview without progress or letting the server choose a version saves nothing. A player that sends only the title identifier cannot tell Polyfin which version you picked.
+- The app must request a specific version and report progress or a successful stop past the beginning for that file. Opening a menu, starting a preview without progress or letting the server choose a version saves nothing. If the player goes idle at a resume point or stops another version without reporting a position, your previous choice stays in place. A player that sends only the title identifier cannot tell Polyfin which version you picked.
 - A player may request playback information again before sending its first progress report. Polyfin keeps up to eight pending choices per device and title for up to 30 minutes each. A report for the matching session can still confirm your choice. Without a session, the player must identify the exact file from the latest request. An older report cannot override a newer confirmed choice.
 - A server pin takes priority. **Play local files first** keeps local files ahead of a remembered remote file. The choice cannot restore a file that disappeared, failed, was blocked or fell outside the viewer's filters. All other versions keep their relative order.
 - Your choice changes the list. An app can still request another version, and playback still follows the app's capabilities and the server's conversion and fallback rules.

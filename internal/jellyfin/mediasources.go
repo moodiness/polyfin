@@ -134,8 +134,8 @@ func (h *Handler) playable(ctx context.Context, user accounts.User, item library
 // knownPlayable is what item details show of a movie or an episode: the
 // versions and subtitles known now, stale lists' included, without waiting
 // for addons, which are asked for the others in the background (see
-// library.Service.VersionsNow). complete reports whether every addon's
-// versions were known, and none asked again. Like playable, it offers the
+// library.Service.VersionsForDetails). The state distinguishes a complete
+// menu, a pending request and a failed lookup. Like playable, it offers the
 // versions as the rules and the user's group have them, and the page keeps
 // the versions it lists in place (see keptInPlace).
 // The page, opened as opened, is told of the versions as they come (see
@@ -143,12 +143,12 @@ func (h *Handler) playable(ctx context.Context, user accounts.User, item library
 // for the first version (see awaitFirstVersion). RemuxDB, when on, is
 // asked about the versions it was not asked about lately, for a moment at
 // most (see remuxdb.Describe).
-func (h *Handler) knownPlayable(ctx context.Context, user accounts.User, item library.Item, opened accounts.ID) (playable, bool, error) {
+func (h *Handler) knownPlayable(ctx context.Context, user accounts.User, item library.Item, opened accounts.ID) (playable, library.VersionState, error) {
 	p := playable{item: item, tracks: h.titleTracks(ctx, user, item)}
-	versions, complete, err := h.Library.VersionsNow(ctx, user, item.ID)
+	versions, state, err := h.Library.VersionsForDetails(ctx, user, item.ID)
 	if err == nil {
 		h.watch(user, item.ID, opened)
-		versions, complete = h.awaitFirstVersion(ctx, user, item, versions, complete)
+		versions, state = h.awaitFirstVersion(ctx, user, item, versions, state)
 	}
 	h.RemuxDB.Describe(ctx, versions)
 	h.offer(ctx, user, &p, versions)
@@ -158,7 +158,7 @@ func (h *Handler) knownPlayable(ctx context.Context, user accounts.User, item li
 	if subtitles, listed, err := h.Library.SubtitlesNow(ctx, user, item.ID); err == nil {
 		p.subtitles = h.shownSubtitles(user, item.ID, subtitles, listed)
 	}
-	return p, complete, err
+	return p, state, err
 }
 
 // listedVersions keeps the same choices as item details while another
