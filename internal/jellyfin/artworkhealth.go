@@ -137,6 +137,12 @@ func (c *imageCache) status() ArtworkStatus {
 		return cmp.Or(cmp.Compare(b.Failed, a.Failed), strings.Compare(a.Host, b.Host))
 	})
 	for host, fetches := range c.hosts {
+		// The hourly summary also drops expired limits on hosts that
+		// have not seen another request.
+		if fetches.idle(now) {
+			delete(c.hosts, host)
+			continue
+		}
 		if now.Before(fetches.waitUntil) {
 			status.Waiting = append(status.Waiting, ArtworkHostWait{Host: host, Until: fetches.waitUntil})
 		}

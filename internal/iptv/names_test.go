@@ -23,3 +23,18 @@ func TestMergedNamesKeepTheirOwnBrackets(t *testing.T) {
 		}
 	}
 }
+
+func TestFoldNameKeepsStoredSearchKeys(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		" Œil & CÆSAR · Straße ":    "oeil and caesar strasse",
+		"VÉLO, e\u0301cole & l’été": "velo ecole and lete",
+		"Fluﬀy ＆ Ｆｉｌｍ ②":            "fluffy film 2",
+		"O'Neil\tМОРЕ / 海の声":        "oneil море 海の声",
+		"  — ' \u0301 ":             "",
+	} {
+		if got := FoldName(name); got != want {
+			t.Errorf("FoldName(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

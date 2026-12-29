@@ -93,6 +93,62 @@ func status(code int, retryAfter string) func(http.ResponseWriter) {
 	}
 }
 
+// Neither a successful download nor an ordinary failure needs a host
+// entry after the last download ends. A status check must leave an
+// active download's slot in place.
+func TestArtworkDownloadsReleaseIdleHosts(t *testing.T) {
+	t.Parallel()
+	h := clockedImageHandler(t, &artClock{now: time.Now()})
+	art := newCountingArt(t)
+	release, err := h.images.host(t.Context(), art.URL+"/one.jpg", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask(t, h, art.URL+"/two.jpg")
+	h.ArtworkStatus()
+	if len(h.images.hosts) != 1 {
+		t.Fatal("lost an active host")
+	}
+	release()
+	if len(h.images.hosts) != 0 {
+		t.Fatal("kept the host after its last download")
+	}
+	art.answer("/gone.jpg", status(http.StatusNotFound, ""))
+	if _, err := h.fetchArtwork(t.Context(), art.URL+"/gone.jpg", false, false); err == nil {
+		t.Fatal("the missing picture was returned")
+	}
+	if len(h.images.hosts) != 0 || h.ArtworkStatus().Failed != 1 {
+		t.Fatal("a missing picture should keep its failure but no host slot")
+	}
+}
+
+// A revalidation can ask us to wait longer than the slowdown for an
+// overloaded host. Keep both limits, then forget even an unvisited host.
+func TestArtworkRevalidationKeepsHostLimitsUntilTheyExpire(t *testing.T) {
+	t.Parallel()
+	clock := &artClock{now: time.Now()}
+	h := clockedImageHandler(t, clock)
+	art := newCountingArt(t)
+	ask(t, h, art.URL+"/poster.jpg")
+	art.answer("/poster.jpg", status(http.StatusServiceUnavailable, "7200"))
+	clock.advance(imageMaxAge + time.Second)
+	ask(t, h, art.URL+"/poster.jpg")
+	if got := h.ArtworkStatus(); len(got.Waiting) != 1 || len(got.Spared) != 1 {
+		t.Fatalf("revalidation lost a host limit: %+v", got)
+	}
+	clock.advance(imageSlowDown)
+	if got := h.ArtworkStatus(); len(got.Waiting) != 1 || len(got.Spared) != 0 {
+		t.Fatalf("after the slowdown: %+v", got)
+	}
+	if _, err := h.fetchArtwork(t.Context(), art.URL+"/other.jpg", false, false); err == nil || art.requests("/other.jpg") != 0 {
+		t.Fatal("asked a host still waiting")
+	}
+	clock.advance(imageHostWaitMost - imageSlowDown)
+	if got := h.ArtworkStatus(); len(got.Waiting) != 0 || len(h.images.hosts) != 0 {
+		t.Fatalf("kept an expired host: %+v", got)
+	}
+}
+
 // A host that asks to wait with a 429 is asked nothing until then, 15
 // minutes at most: its other images answer 503 at once, telling how long.
 func TestAnArtworkHostThatAsksToWaitIsAskedNothing(t *testing.T) {

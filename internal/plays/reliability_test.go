@@ -45,6 +45,12 @@ func TestSourceHistory(t *testing.T) {
 	if want := (SourceStats{Samples: 1, DeviceSamples: 1, Timed: 1, StartTotal: 100 * time.Millisecond, Measured: 1, PeakBytesPerSecond: 2000}); got[key] != want || reads != 2 || got[failed].Failures != 1 || got[slow].Slow != 1 || len(got) != 3 {
 		t.Fatalf("stats %+v, %d meter reads", got, reads)
 	}
+	if pair := h.SourceHistory(u, d, key, failed); len(pair) != 2 || pair[key] != got[key] || pair[failed] != got[failed] {
+		t.Fatalf("fallback pair: %+v", pair)
+	}
+	if one := h.SourceHistory(u, d, slow); len(one) != 1 || one[slow] != got[slow] {
+		t.Fatalf("missed source alone: %+v", one)
+	}
 	h.RecordSourceAttempt(a, "app", src)
 	h.ReportAttempt("app", u, d, i, ReportFailedStop, false, nil)
 	h.RecordSourceAttempt(a, "switch", src)
@@ -82,16 +88,34 @@ func TestSourceHistoryRecovers(t *testing.T) {
 	}
 }
 
-func BenchmarkSourceHistory(b *testing.B) {
+func sourceHistoryFixture() (*History, Attempt) {
 	h := NewHistory(nil, func() accounts.Settings { return accounts.Settings{PlaybackHistory: true} }, nil)
 	a := Attempt{Started: time.Now(), User: accounts.ID{1}, Device: accounts.ID{2}, Reported: time.Now()}
 	for i := range AttemptLimit {
 		h.RecordSourceAttempt(a, strconv.Itoa(i), AttemptSources{Chosen: SourceKey{byte(1 + i%16)}})
 	}
+	return h, a
+}
+
+func BenchmarkSourceHistory(b *testing.B) {
+	h, a := sourceHistoryFixture()
 	b.ReportAllocs()
 	for b.Loop() {
 		if len(h.SourceHistory(a.User, a.Device)) != 16 {
 			b.Fatal("missing sources")
+		}
+	}
+}
+
+// An automatic play deciding how long to wait only needs two hosts.
+func BenchmarkSourceHistoryFallback(b *testing.B) {
+	h, a := sourceHistoryFixture()
+	first, next := SourceKey{1}, SourceKey{2}
+	b.ReportAllocs()
+	for b.Loop() {
+		stats := h.SourceHistory(a.User, a.Device, first, next)
+		if stats[first].Samples != sourceWindow || stats[next].Samples != sourceWindow {
+			b.Fatal("missing history for a candidate")
 		}
 	}
 }

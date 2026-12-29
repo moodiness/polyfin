@@ -41,6 +41,9 @@ func (t *Text) UnmarshalJSON(data []byte) error {
 // ID is the positive whole number t holds, as addons write identifiers
 // either way, and 0 when it holds none.
 func (t Text) ID() int {
+	if t == "" {
+		return 0
+	}
 	id, err := strconv.Atoi(strings.TrimSpace(string(t)))
 	if err != nil || id < 0 {
 		return 0
@@ -746,7 +749,7 @@ func readCatalog(body []byte) ([]Meta, error) {
 	// Every title keeps its place in the page, whose length tells where the
 	// next page starts: none is left out, and a page past MaxMetas, or the
 	// room of an answer, is cut there.
-	metas, err := decodeList(response.Metas, MaxMetas, &room{left: metaRoom}, pageMeta, nil)
+	metas, err := decodeList(response.Metas, MaxMetas, &room{left: metaRoom}, new(described).pageMeta, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: catalog: %v", ErrInvalidResponse, err)
 	}

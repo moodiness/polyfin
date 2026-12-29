@@ -79,6 +79,8 @@ func reliability(v plays.SourceStats, bitrate int64) *SourceReliability {
 	return r
 }
 
+const sourceRateSamples = 3
+
 // Compare broad bands, never single events or small differences between
 // times. A low rate may simply reflect a player's demand, so compare even
 // the fastest observed transfer and only after several measured plays.
@@ -92,7 +94,7 @@ func reliabilityReason(v plays.SourceStats, bitrate int64) string {
 		return "device"
 	case bad >= 2 && 3*bad >= v.Samples:
 		return "failures"
-	case v.Measured >= 3 && bitrate > 0 && v.PeakBytesPerSecond < bitrate/8:
+	case v.Measured >= sourceRateSamples && bitrate > 0 && v.PeakBytesPerSecond <= (bitrate-1)/8:
 		return "bitrate"
 	case v.Slow >= 2 && 3*v.Slow >= v.Samples, v.Timed >= 3 && mean >= 2*time.Second:
 		return "slow"
@@ -132,8 +134,14 @@ func (h *Handler) firstPatience(ctx context.Context, p playable, c candidates, r
 	if firstHost == "" || secondHost == "" || firstHost == secondHost {
 		return versionPatience
 	}
-	stats := t.history.SourceHistory(t.User, t.Device)
-	if reliabilityRank(stats[a], 0) <= 0 || reliabilityRank(stats[b], 0) > 0 {
+	stats := t.history.SourceHistory(t.User, t.Device, a, b)
+	// Use the same bitrate as the version order, but only look it up
+	// when there is enough throughput evidence to change the decision.
+	warning := func(s plays.SourceStats, v library.Version) bool {
+		return reliabilityRank(s, 0) > 0 ||
+			s.Measured >= sourceRateSamples && reliabilityRank(s, h.versionFacts(ctx, v).bitrate) > 0
+	}
+	if !warning(stats[a], first) || warning(stats[b], second) {
 		return versionPatience
 	}
 	if pin, ok := h.Library.PinnedVersion(ctx, first.Item); ok && pin.Pins(first) {

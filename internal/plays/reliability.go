@@ -1,6 +1,7 @@
 package plays
 
 import (
+	"slices"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -44,7 +45,8 @@ const sourceWindow = 12
 // SourceHistory uses the diagnostic ring as its only storage. Reading it
 // newest first lets retries replace stale evidence and gives the same
 // lifetime and privacy controls to diagnostics and version selection.
-func (h *History) SourceHistory(user, device accounts.ID) map[SourceKey]SourceStats {
+// When only specific sources are needed, stop once their windows are full.
+func (h *History) SourceHistory(user, device accounts.ID, only ...SourceKey) map[SourceKey]SourceStats {
 	if user == (accounts.ID{}) || !h.settings().PlaybackHistory {
 		return nil
 	}
@@ -53,31 +55,46 @@ func (h *History) SourceHistory(user, device accounts.ID) map[SourceKey]SourceSt
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var stats map[SourceKey]SourceStats
+	full := 0
+	filtered := len(only) > 0
+	keep := func(key SourceKey, v SourceStats) {
+		if stats == nil {
+			stats = make(map[SourceKey]SourceStats)
+		}
+		stats[key] = v
+		if v.Samples == sourceWindow {
+			full++
+		}
+	}
 	for i := uint64(0); i < min(s.next, AttemptLimit); i++ {
+		if filtered && full == len(only) {
+			break
+		}
 		e := s.ring[(s.next-1-i)%AttemptLimit]
 		if e == nil || e.User != user || e.Started.Before(cutoff) || e.sources == nil {
 			continue
 		}
-		if stats == nil {
-			stats = make(map[SourceKey]SourceStats)
-		}
-		for k, miss := range e.sources.Missed {
-			if k == e.sources.Chosen {
-				continue
-			}
-			v := stats[k]
-			if v.Samples < sourceWindow {
-				v.Samples++
-				if miss == SourceSlow {
-					v.Slow++
-				} else {
-					v.Failures++
+		// Most plays chose their first candidate. Skip setting up a map
+		// iterator for each of those requests while holding the lock.
+		if len(e.sources.Missed) > 0 {
+			for k, miss := range e.sources.Missed {
+				if k == e.sources.Chosen || filtered && !slices.Contains(only, k) {
+					continue
 				}
-				stats[k] = v
+				v := stats[k]
+				if v.Samples < sourceWindow {
+					v.Samples++
+					if miss == SourceSlow {
+						v.Slow++
+					} else {
+						v.Failures++
+					}
+					keep(k, v)
+				}
 			}
 		}
 		key := e.sources.Chosen
-		if key == (SourceKey{}) {
+		if key == (SourceKey{}) || filtered && !slices.Contains(only, key) {
 			continue
 		}
 		v := stats[key]
@@ -119,7 +136,7 @@ func (h *History) SourceHistory(user, device accounts.ID) map[SourceKey]SourceSt
 			v.Measured++
 			v.PeakBytesPerSecond = max(v.PeakBytesPerSecond, e.peak)
 		}
-		stats[key] = v
+		keep(key, v)
 	}
 	return stats
 }

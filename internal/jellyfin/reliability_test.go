@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -65,6 +66,9 @@ func TestReliabilityReasons(t *testing.T) {
 		if got := reliabilityReason(tc.v, 8_000_000); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.v, got, tc.want)
 		}
+	}
+	if got := reliabilityReason(plays.SourceStats{Measured: 3, PeakBytesPerSecond: 1_000_000}, 8_000_001); got != "bitrate" {
+		t.Errorf("rounded the required bitrate down: %s", got)
 	}
 	r := reliability(plays.SourceStats{Samples: 3, Timed: 3, StartTotal: 750 * time.Millisecond, Measured: 3, PeakBytesPerSecond: 1_500_000}, 0)
 	if r == nil || *r.MeanStartMS != 250 || *r.PeakMbps != 12 || r.Reason != "reliable" || reliability(plays.SourceStats{}, 0) != nil {
@@ -214,6 +218,48 @@ func TestReliabilityFasterFallback(t *testing.T) {
 			checkSilentHost(t, tc.misses, tc.want)
 		})
 	}
+}
+
+func TestReliabilityFallbackChecksBothBitrates(t *testing.T) {
+	t.Parallel()
+	p := playbackSetup{testServer: newTestServer(t, 10)}
+	first := library.Version{ID: accounts.ID{1}, Item: accounts.ID{2}, URL: "https://a.example/movie",
+		Origin: library.Origin{Addon: accounts.ID{3}}, Size: 60_000_000, Runtime: time.Minute} // 8 Mb/s, from the addon.
+	second := library.Version{ID: accounts.ID{4}, Item: first.Item, Origin: first.Origin, URL: "https://b.example/movie"}
+	p.analyzed(t, second, "h264-aac-mp4")
+	play := playable{item: library.Item{ID: first.Item, Kind: library.KindMovie}, versions: []library.Version{first, second}}
+	history := plays.NewHistory(nil, func() accounts.Settings { return accounts.Settings{PlaybackHistory: true} }, nil)
+	attempt := plays.Attempt{Started: time.Now(), User: accounts.ID{5}, Item: first.Item, Device: accounts.ID{6}}
+	request := playbackInfoRequest{trace: &playTrace{history: history, learn: true, Attempt: attempt}}
+	check := func(stage string, want time.Duration) {
+		t.Helper()
+		if got := p.handler.firstPatience(t.Context(), play, candidates{order: []int{0, 1}}, request, first.Item); got != want {
+			t.Errorf("%s: wait %s, want %s", stage, got, want)
+		}
+	}
+	sample := func(v library.Version, n int, bytesPerSecond float64) {
+		session := fmt.Sprintf("%s-%d", v.ID, n)
+		history.RecordSourceAttempt(attempt, session, plays.AttemptSources{Chosen: sourceKey(v), Version: v.ID})
+		history.ReportAttempt(session, attempt.User, attempt.Device, attempt.Item, plays.ReportProgress, false,
+			func(accounts.ID) float64 { return bytesPerSecond })
+	}
+	for i := range 2 {
+		sample(first, i, 500_000)
+	}
+	check("two measurements", versionPatience)
+	sample(first, 2, 500_000)
+	check("insufficient rate for first", 750*time.Millisecond)
+	play.versions[0].Size /= 2
+	check("same host, smaller file", versionPatience)
+	for range 2 {
+		history.RecordSourceAttempt(attempt, "", plays.AttemptSources{Missed: map[plays.SourceKey]plays.SourceMiss{sourceKey(first): plays.SourceSlow}})
+	}
+	check("repeated stalls", 750*time.Millisecond)
+	// The second version's bitrate comes from its stored analysis.
+	for i := range 3 {
+		sample(second, i, 10_000)
+	}
+	check("insufficient rate for alternative", versionPatience)
 }
 
 func checkSilentHost(t *testing.T, misses int, expected time.Duration) {
