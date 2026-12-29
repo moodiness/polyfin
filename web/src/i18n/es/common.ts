@@ -844,6 +844,8 @@ const common: typeof en = {
     browser: 'Navegador',
   },
   sourceReports: {
+    manualMissingIds: (path: string) =>
+      `Un identificador XMLTV elegido manualmente ya no aparece en la guía. Revisa las asignaciones en ${path}.`,
     wholeSource: 'Todos los canales de esta fuente',
     yourProfile: 'Tu perfil',
     channelListIncomplete:

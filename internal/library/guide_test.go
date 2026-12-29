@@ -496,7 +496,7 @@ func TestExpiredGuideUsesTheSameXMLTVChannel(t *testing.T) {
 			// A viewer can open Home before the next scheduled check.
 			report, err := e.service.GuideCoverage(ctx, scope, key, e.member)
 			if err != nil || report.Mapped != 3 || report.OnGuide != 0 || report.OnOtherGuide != 1 ||
-				report.NoNext != 2 || report.GapBeforeNext != 0 || report.ManualGaps != 1 {
+				report.NoNext != 2 || report.GapBeforeNext != 0 || report.ManualGaps != 1 || report.ManualMissingIDs != 0 {
 				t.Fatalf("coverage at the end of the guide: %+v, %v", report, err)
 			}
 			// Only the two holes still visible after fallback need attention.

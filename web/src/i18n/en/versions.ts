@@ -74,6 +74,7 @@ const versions = {
     menusHelp:
       'Polyfin shows the last five detail responses for this account, newest first. Times cover preparing the version list. The app may filter it further.',
     menuPending: 'Waiting for more sources',
+    menuIncomplete: 'Source lookup failed',
     menuCounts: (total: number, tracks: number) =>
       `${total} ${total === 1 ? 'version' : 'versions'} · ${tracks} with tracks`,
     menuPrevious: (count: number) => `Previous complete list · ${count}`,

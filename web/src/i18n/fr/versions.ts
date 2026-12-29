@@ -76,6 +76,7 @@ const versions: typeof en = {
     menusHelp:
       'Les cinq dernières fiches de ce compte, de la plus récente à la plus ancienne. Le temps indiqué correspond à la préparation de la liste des versions. L’application peut ensuite filtrer cette liste.',
     menuPending: 'Sources en attente',
+    menuIncomplete: 'Échec de la requête à une source',
     menuCounts: (total: number, tracks: number) =>
       `${total} version${total > 1 ? 's' : ''} · ${tracks} avec pistes`,
     menuPrevious: (count: number) => `Liste complète précédente · ${count}`,

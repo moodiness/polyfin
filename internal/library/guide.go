@@ -210,11 +210,14 @@ func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guid
 		}
 	}
 	if len(ids) == 0 && !edited {
-		changed, err := useAvailableGuide(ctx, s.db, c, s.now())
-		if changed {
+		replacements, err := useAvailableGuide(ctx, s.db, c, s.now())
+		if err != nil {
+			return err
+		}
+		if len(replacements) > 0 {
 			s.mappingsChanged()
 		}
-		return err
+		return s.scheduleMappedGuides(ctx, s.db, c.Key, replacements, nil)
 	}
 	// The downloads made new generations current.
 	c, err := s.addons.LiveCatalogOf(ctx, c.Scope, c.Key)
@@ -232,14 +235,15 @@ func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guid
 	if err != nil {
 		return err
 	}
-	return s.scheduleMappedGuides(ctx, s.db, c.Key, ids)
+	return s.scheduleMappedGuides(ctx, s.db, c.Key, ids, nil)
 }
 
 // A long listing elsewhere in the file must not hide a short schedule on
-// a mapped channel. After mapping a successful download, check each XMLTV
-// ID once. The channel index rules out long schedules before we read the
+// a mapped channel. After a download or a change of mapping, check each
+// affected XMLTV ID once. A manual edit needs only the channel just set.
+// The channel index rules out long schedules before we read the
 // end times of short ones (which may overlap or arrive out of order).
-func (s *Service) scheduleMappedGuides(ctx context.Context, db guideUpdater, key addons.LibraryKey, ids []accounts.ID) error {
+func (s *Service) scheduleMappedGuides(ctx context.Context, db guideUpdater, key addons.LibraryKey, ids []accounts.ID, channel *accounts.ID) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -247,6 +251,7 @@ func (s *Service) scheduleMappedGuides(ctx context.Context, db guideUpdater, key
 	_, err := db.Exec(ctx, `WITH mapped AS (
 		SELECT DISTINCT guide_id, xmltv_id FROM live_guide_maps
 		WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3 AND listed AND guide_id = ANY($4)
+			AND ($9::uuid IS NULL OR channel_id = $9)
 	), schedules AS (
 		SELECT g.id, g.generation, greatest(g.fetched_at + $5::interval, min(last_show.until) - $6::interval) AS due
 		FROM mapped m JOIN live_guides g ON g.id = m.guide_id
@@ -263,7 +268,7 @@ func (s *Service) scheduleMappedGuides(ctx context.Context, db guideUpdater, key
 	UPDATE live_guides g SET next_try_at = s.due FROM schedules s
 	WHERE g.id = s.id AND g.generation = s.generation AND g.failures = 0
 		AND s.due < least(g.next_try_at, g.fetched_at + $8::interval)`,
-		key.AddonID, key.CatalogType, key.CatalogID, ids, guideMinRefresh, guideLead, interval+guideLead, interval)
+		key.AddonID, key.CatalogType, key.CatalogID, ids, guideMinRefresh, guideLead, interval+guideLead, interval, channel)
 	return err
 }
 

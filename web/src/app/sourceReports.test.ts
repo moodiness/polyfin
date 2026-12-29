@@ -33,6 +33,8 @@ test('a current TV listing is distinct from a successful guide download', () => 
     gapBeforeNext: 1,
     noNext: 2,
     manualGaps: 1,
+    manualMissingIds: 1,
+    xmltvId: privateText,
     replayGaps: 1,
     guides: [guide, { ...guide, error: privateText, failures: NaN }],
     title: privateText,
@@ -57,6 +59,11 @@ test('a current TV listing is distinct from a successful guide download', () => 
   assert.equal(report.onOtherGuide, 2)
   assert.equal(report.gapBeforeNext, 1)
   assert.equal(report.noNext, 2)
+  assert.equal(report.manualMissingIds, 1)
+  assert.equal(
+    read({ area: 'guide', data: { ...data, manualMissingIds: NaN } }).manualMissingIds,
+    null,
+  )
   assert.deepEqual(report.guides[0], {
     channels: 10,
     programmes: 70,
@@ -106,9 +113,11 @@ test('a partial refresh keeps the previous server count separate from the curren
     menus: [
       { ...menu, versions: 4, pending: true, previousVersions: 12, remembered: 'missing' },
       { ...menu, remembered: 'first' },
+      { ...menu, versions: 4, incomplete: true, previousVersions: 12 },
       ...Array(5).fill({
         ...menu,
         app: privateText,
+        incomplete: privateText,
         previousVersions: privateText,
         remembered: privateText,
       }),
@@ -145,14 +154,20 @@ test('a partial refresh keeps the previous server count separate from the curren
     previousVersions: 12,
     remembered: 'missing',
     pending: true,
+    incomplete: false,
     elapsedMs: 42,
   })
   assert.equal(report.menusNewestFirst[1].versions, 12)
   assert.equal(report.menusNewestFirst[1].previousVersions, null)
   assert.equal(report.menusNewestFirst[1].remembered, 'first')
-  assert.equal(report.menusNewestFirst[2].app, null)
-  assert.equal(report.menusNewestFirst[2].previousVersions, null)
-  assert.equal(report.menusNewestFirst[2].remembered, null)
+  assert.equal(report.menusNewestFirst[1].incomplete, false)
+  assert.equal(report.menusNewestFirst[2].pending, false)
+  assert.equal(report.menusNewestFirst[2].incomplete, true)
+  assert.equal(report.menusNewestFirst[2].previousVersions, 12)
+  assert.equal(report.menusNewestFirst[3].app, null)
+  assert.equal(report.menusNewestFirst[3].incomplete, false)
+  assert.equal(report.menusNewestFirst[3].previousVersions, null)
+  assert.equal(report.menusNewestFirst[3].remembered, null)
   assert.deepEqual(report.sources[0], {
     state: 'known',
     lookupMs: 0,

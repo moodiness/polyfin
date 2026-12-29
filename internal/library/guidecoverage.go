@@ -13,13 +13,14 @@ import (
 // GuideCoverage counts mappings across the catalog and separately for
 // the requesting profile when its list is complete. Manual includes an explicit
 // "no guide". ManualGaps and ReplayGaps count channels that cannot
-// borrow a current programme from a second guide.
+// borrow a current programme from a second guide. ManualMissingIDs counts
+// the manual gaps whose XMLTV channel is absent from the saved guide.
 type GuideCoverage struct {
 	Guides                                       []addons.Guide
 	Profile                                      *GuideProfile
 	Channels, Mapped, Manual                     int
 	OnGuide, OnOtherGuide, GapBeforeNext, NoNext int
-	ManualGaps, ReplayGaps                       int
+	ManualGaps, ManualMissingIDs, ReplayGaps     int
 }
 
 // GuideProfile counts visible channels of this source, those mapped to
@@ -89,12 +90,16 @@ func (s *Service) GuideCoverage(ctx context.Context, scope addons.Scope, key add
 		count(*) FILTER (WHERE state IN ('manual', 'replay', 'empty') AND EXISTS (
 			SELECT FROM live_guide_programmes p WHERE p.guide_id = coverage.id AND p.generation = coverage.generation
 				AND p.xmltv_id = coverage.xmltv_id AND p.starts_at > $3)),
-		count(*) FILTER (WHERE state = 'manual'), count(*) FILTER (WHERE state = 'replay'),
+		count(*) FILTER (WHERE state = 'manual'),
+		count(*) FILTER (WHERE state = 'manual' AND NOT EXISTS (
+			SELECT FROM live_guide_channels c WHERE c.guide_id = coverage.id AND c.generation = coverage.generation
+				AND c.xmltv_id = coverage.xmltv_id)),
+		count(*) FILTER (WHERE state = 'replay'),
 		count(visible_id) FILTER (WHERE id IS NOT NULL), count(visible_id) FILTER (WHERE state IN ('current', 'other'))
 	FROM coverage LEFT JOIN unnest($5::uuid[]) AS v(visible_id) ON visible_id = coverage.channel_id`,
 		key.AddonID, key.CatalogType, now, key.CatalogID, visible).
 		Scan(&result.Channels, &result.Mapped, &result.Manual, &result.OnGuide, &result.OnOtherGuide,
-			&result.GapBeforeNext, &result.ManualGaps, &result.ReplayGaps, &profile.Mapped, &profile.OnNow)
+			&result.GapBeforeNext, &result.ManualGaps, &result.ManualMissingIDs, &result.ReplayGaps, &profile.Mapped, &profile.OnNow)
 	result.NoNext = result.Mapped - result.OnGuide - result.OnOtherGuide - result.GapBeforeNext
 	return result, err
 }

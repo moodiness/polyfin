@@ -863,6 +863,8 @@ const common: typeof en = {
     browser: 'Browser',
   },
   sourceReports: {
+    manualMissingIds: (path: string) =>
+      `Eine manuell gewählte XMLTV-ID fehlt im Programmführer. Prüfe die Zuordnungen unter ${path}.`,
     wholeSource: 'Alle Sender dieser Quelle',
     yourProfile: 'Dein Profil',
     channelListIncomplete:

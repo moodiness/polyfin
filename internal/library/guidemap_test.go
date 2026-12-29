@@ -276,6 +276,11 @@ func checkReturningChannels(t *testing.T, mapFirst, failedRetry bool) {
 		!maps[off].manual || maps[off].guide != nil {
 		t.Errorf("manual choices changed during recovery: %v", err)
 	}
+	report, err := e.service.GuideCoverage(ctx, scope, key, e.member)
+	if err != nil || report.Manual != 2 || report.ManualGaps != 1 || report.ManualMissingIDs != 1 || guide.downloads.Load() != downloads {
+		t.Errorf("manual assignments after the XMLTV ID changed: %d kept, %d gaps, %d missing IDs, %d downloads, %v",
+			report.Manual, report.ManualGaps, report.ManualMissingIDs, guide.downloads.Load(), err)
+	}
 }
 
 func TestAddonGuideFollowsNewChannelIDsWithoutDownloading(t *testing.T) {
@@ -346,6 +351,71 @@ func TestAddonGuideFollowsNewChannelIDsWithoutDownloading(t *testing.T) {
 	if guide.downloads.Load() != 1 || addon.asked()[wholeLive] != 4 {
 		t.Errorf("guide downloads: %d, catalog requests: %v", guide.downloads.Load(), addon.asked())
 	}
+}
+
+// A manual mapping can start using a short schedule between downloads,
+// both when it is first saved and when the addon lists the channel again.
+func TestManualGuideRefreshFollowsTheListedChannel(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	now := time.Now().UTC().Truncate(time.Minute)
+	at := &clock{now: now}
+	e.service.SetClock(at.Now)
+	e.setting(func(s *accounts.Settings) { s.LiveTvRefreshHours = 12 })
+	channels := []stremio.Meta{tvChannel("one", "News"), tvChannel("two", "Regional")}
+	addon := newSectionsAddon(nil, false, map[string][]stremio.Meta{wholeLive: channels})
+	e.installServing(scope, addon)
+	key := addons.LibraryKey{AddonID: e.installedID(scope, "sections"), CatalogType: "tv", CatalogID: "live"}
+	guide := newGuideServer(t, "<tv>"+programme("one", now, now.Add(24*time.Hour), "News")+
+		programme("local", now, now.Add(time.Hour), "Local")+"</tv>")
+	saved, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}})
+	if err != nil || saved.Mapped != 1 {
+		t.Fatalf("initial matches: %d, %v", saved.Mapped, err)
+	}
+	check := func(stage string, delay time.Duration, downloads int32) {
+		t.Helper()
+		c, err := e.service.CatalogGuides(ctx, scope, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next := c.Guides[0].NextFetch(12); next == nil || !next.Equal(now.Add(delay)) || guide.downloads.Load() != downloads {
+			t.Errorf("%s: next download %v, want %v, downloads %d, want %d", stage, next, now.Add(delay), guide.downloads.Load(), downloads)
+		}
+	}
+	check("before assignment", 12*time.Hour, 1)
+	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("two")), &saved.Guides[0].ID, new("local")); err != nil {
+		t.Fatal(err)
+	}
+	check("assigned", 50*time.Minute, 1)
+	list := func(n int) {
+		t.Helper()
+		addon.set(func(a *sectionsAddon) { a.pages[wholeLive] = channels[:n] })
+		if _, err := e.service.MarkAddonStale(ctx, key.AddonID); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.service.Programs(withRefreshing(ctx), e.member, now, now.Add(time.Second)); err != nil || len(got) != n {
+			t.Fatalf("programmes: %v, %v", programTitles(got), err)
+		}
+	}
+	list(1)
+	if err := e.service.RefreshGuide(ctx, scope, key); err != nil {
+		t.Fatal(err)
+	}
+	check("absent on download", 12*time.Hour, 2)
+	list(2)
+	check("returned", 50*time.Minute, 2)
+
+	// A failed refresh takes precedence over the stored schedule.
+	at.advance(48 * time.Minute)
+	guide.set("", 503)
+	if err := e.service.RefreshGuide(ctx, scope, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("two")), &saved.Guides[0].ID, new("local")); err != nil {
+		t.Fatal(err)
+	}
+	check("waiting to retry", 53*time.Minute, 3)
 }
 
 // An addon can correct a placeholder or replace the station behind an
@@ -438,12 +508,15 @@ func TestExpiredGuideSwitchesAllAutomaticStreamsOfAStation(t *testing.T) {
 	e := newEnv(t)
 	ctx, scope := t.Context(), addons.Shared()
 	now := time.Now().UTC().Truncate(time.Minute)
-	e.service.SetClock(func() time.Time { return now })
+	at := &clock{now: now}
+	e.service.SetClock(at.Now)
+	e.setting(func(s *accounts.Settings) { s.LiveTvRefreshHours = 12 })
 	key := e.tvCatalog(scope, tvChannel("one", "News"), tvChannel("two", "News HD"), tvChannel("pin", "News"))
 	first := newGuideServer(t, `<tv><channel id="local"><display-name>News</display-name></channel>`+
 		programme("local", now.Add(-time.Hour), now.Add(time.Hour), "Local")+`</tv>`)
 	second := newGuideServer(t, `<tv><channel id="local"><display-name>News</display-name></channel>`+
-		programme("local", now, now.Add(3*time.Hour), "Afternoon")+`</tv>`)
+		programme("local", now, now.Add(3*time.Hour), "Afternoon")+
+		programme("other", now, now.Add(24*time.Hour), "Other")+`</tv>`)
 	saved, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: first.url}, {URL: second.url}})
 	if err != nil || saved.Mapped != 3 {
 		t.Fatalf("initial matches: %d, %v", saved.Mapped, err)
@@ -451,16 +524,24 @@ func TestExpiredGuideSwitchesAllAutomaticStreamsOfAStation(t *testing.T) {
 	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("pin")), &saved.Guides[0].ID, new("local")); err != nil {
 		t.Fatal(err)
 	}
-	c, err := e.addons.LiveCatalogOf(ctx, scope, key)
+	at.advance(2 * time.Hour)
+	for _, want := range []bool{true, false} {
+		before := e.service.guideMapChanges.Load()
+		if err := e.service.RefreshGuides(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if changed := e.service.guideMapChanges.Load() != before; changed != want {
+			t.Fatalf("guide changed: %t, want %t", changed, want)
+		}
+	}
+	after, err := e.service.CatalogGuides(ctx, scope, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []bool{true, false} {
-		if changed, err := useAvailableGuide(ctx, e.service.db, c, now.Add(2*time.Hour)); err != nil || changed != want {
-			t.Fatalf("guide changed: %t, want %t, %v", changed, want, err)
-		}
+	if next := after.Guides[1].NextFetch(12); next == nil || !next.Equal(now.Add(170*time.Minute)) || second.downloads.Load() != 1 {
+		t.Errorf("replacement guide: next download %v, downloads %d", next, second.downloads.Load())
 	}
-	if got := e.mappingsOf(key, c.Guides); !slices.Equal(got, []string{"News=2:local", "News HD=2:local", "News=1:local*"}) {
+	if got := e.mappingsOf(key, after.Guides); !slices.Equal(got, []string{"News=2:local", "News HD=2:local", "News=1:local*"}) {
 		t.Errorf("replacement guide: %v", got)
 	}
 }

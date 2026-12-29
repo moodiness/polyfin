@@ -75,6 +75,7 @@ const versions: typeof en = {
     menusHelp:
       'Le ultime cinque schede di questo account, dalla più recente. Il tempo indica quanto ha impiegato Polyfin a preparare l’elenco delle versioni. L’app può applicare altri filtri.',
     menuPending: 'Fonti in attesa',
+    menuIncomplete: 'Richiesta a una fonte non riuscita',
     menuCounts: (total: number, tracks: number) =>
       `${total} ${total === 1 ? 'versione' : 'versioni'} · ${tracks} con tracce`,
     menuPrevious: (count: number) => `Elenco completo precedente · ${count}`,

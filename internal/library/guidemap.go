@@ -148,6 +148,7 @@ func scanGuideMaps(rows pgx.Rows, err error) (map[accounts.ID]guideMap, error) {
 
 type guideUpdater interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
 // useAvailableGuide switches exhausted automatic mappings to the first
@@ -155,15 +156,17 @@ type guideUpdater interface {
 // before a future programme is not the end of a schedule. Check once
 // per guide channel, even if several streams share it. A later automap
 // restores the preferred guide when it has programmes again. Replacing
-// a guide used for Replay would also replace the viewer's archive.
-func useAvailableGuide(ctx context.Context, db guideUpdater, c addons.LiveCatalog, now time.Time) (bool, error) {
+// a guide used for Replay would also replace the viewer's archive. Return
+// only guides that gained channels, to check their refresh times.
+func useAvailableGuide(ctx context.Context, db guideUpdater, c addons.LiveCatalog, now time.Time) ([]accounts.ID, error) {
 	if len(c.Guides) < 2 {
-		return false, nil
+		return nil, nil
 	}
 	// Keep the channel IDs together through the guide lookup, then update
 	// by the full mapping key. Joining on the XMLTV ID alone can compare
 	// every mapping with every expired channel on a fresh catalog.
-	tag, err := db.Exec(ctx, `WITH mapped AS (
+	var guides []accounts.ID
+	err := db.QueryRow(ctx, `WITH mapped AS (
 			SELECT m.guide_id, m.xmltv_id, g.generation, array_agg(m.channel_id) AS channels FROM live_guide_maps m
 			JOIN live_guides g ON g.id = m.guide_id
 			WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND NOT m.manual
@@ -180,12 +183,15 @@ func useAvailableGuide(ctx context.Context, db guideUpdater, c addons.LiveCatalo
 					AND p.xmltv_id = e.xmltv_id AND p.starts_at <= $4 AND p.ends_at > $4)
 				ORDER BY g.position LIMIT 1
 			) replacement
+		), changed AS (
+			UPDATE live_guide_maps m SET guide_id = r.id FROM replacements r
+			WHERE m.addon_id = r.addon_id AND m.catalog_type = r.catalog_type AND m.catalog_id = r.catalog_id
+				AND m.channel_id = r.channel_id AND m.guide_id = r.guide_id AND m.xmltv_id = r.xmltv_id AND NOT m.manual
+				AND NOT `+iptv.MappedArchiveSQL+`
+			RETURNING m.guide_id
 		)
-		UPDATE live_guide_maps m SET guide_id = r.id FROM replacements r
-		WHERE m.addon_id = r.addon_id AND m.catalog_type = r.catalog_type AND m.catalog_id = r.catalog_id
-			AND m.channel_id = r.channel_id AND m.guide_id = r.guide_id AND m.xmltv_id = r.xmltv_id AND NOT m.manual
-			AND NOT `+iptv.MappedArchiveSQL, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, now)
-	return tag.RowsAffected() > 0, err
+		SELECT array_agg(DISTINCT guide_id) FROM changed`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, now).Scan(&guides)
+	return guides, err
 }
 
 type mappingPlan struct {
@@ -354,17 +360,27 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, plan ma
 				return err
 			}
 			// A manual choice, including "no guide", belongs only to its
-			// original ID. Count it again if that channel returns.
-			if _, err := tx.Exec(ctx, `UPDATE live_guide_maps SET listed = NOT listed
+			// original ID. A download while it was absent did not have
+			// to account for its schedule. Check it when it returns.
+			var returning []accounts.ID
+			if err := tx.QueryRow(ctx, `WITH changed AS (
+				UPDATE live_guide_maps SET listed = NOT listed
 				WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3
-				AND manual AND listed <> (channel_id IN (SELECT unnest($4::uuid[])))`, c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, ids); err != nil {
+					AND manual AND listed <> (channel_id IN (SELECT unnest($4::uuid[])))
+				RETURNING guide_id, listed
+			)
+			SELECT array_agg(DISTINCT guide_id) FROM changed WHERE listed AND guide_id IS NOT NULL`,
+				c.Key.AddonID, c.Key.CatalogType, c.Key.CatalogID, ids).Scan(&returning); err != nil {
 				return err
 			}
+			schedules = append(schedules, returning...)
 		}
 		if mode == automapAutomatic && only == nil {
-			if _, err := useAvailableGuide(ctx, tx, c, s.now()); err != nil {
+			replacements, err := useAvailableGuide(ctx, tx, c, s.now())
+			if err != nil {
 				return err
 			}
+			schedules = append(schedules, replacements...)
 		}
 		// A full list resolves a mapping warning without downloading XMLTV
 		// again. Leave newer generations and download failures alone.
@@ -379,7 +395,7 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, plan ma
 				}
 			}
 		}
-		if err := s.scheduleMappedGuides(ctx, tx, c.Key, schedules); err != nil {
+		if err := s.scheduleMappedGuides(ctx, tx, c.Key, schedules, nil); err != nil {
 			return err
 		}
 		// Count the same listed assignments as the guide report, including
@@ -745,16 +761,26 @@ func (s *Service) SetMapping(ctx context.Context, scope addons.Scope, key addons
 			return ChannelMapping{}, ErrInvalidMapping
 		}
 	}
-	if _, err := s.db.Exec(ctx, `INSERT INTO live_guide_maps (addon_id, catalog_type, catalog_id, channel_id, guide_id, xmltv_id, manual)
-		VALUES ($1, $2, $3, $4, $5, $6, true) ON CONFLICT (addon_id, catalog_type, catalog_id, channel_id)
-		DO UPDATE SET guide_id = excluded.guide_id, xmltv_id = excluded.xmltv_id, manual = true, listed = true`,
-		key.AddonID, key.CatalogType, key.CatalogID, channel, guide, xmltvID); err != nil {
+	if err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO live_guide_maps (addon_id, catalog_type, catalog_id, channel_id, guide_id, xmltv_id, manual)
+			VALUES ($1, $2, $3, $4, $5, $6, true) ON CONFLICT (addon_id, catalog_type, catalog_id, channel_id)
+			DO UPDATE SET guide_id = excluded.guide_id, xmltv_id = excluded.xmltv_id, manual = true, listed = true`,
+			key.AddonID, key.CatalogType, key.CatalogID, channel, guide, xmltvID); err != nil {
+			return err
+		}
+		if guide != nil {
+			if err := s.scheduleMappedGuides(ctx, tx, key, []accounts.ID{*guide}, &channel); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `UPDATE libraries l SET guide_matched = least(guide_channels, (SELECT count(*) FROM live_guide_maps m
+			WHERE m.addon_id = l.addon_id AND m.catalog_type = l.catalog_type AND m.catalog_id = l.catalog_id AND m.listed AND m.guide_id IS NOT NULL))
+			WHERE l.addon_id = $1 AND l.catalog_type = $2 AND l.catalog_id = $3`, key.AddonID, key.CatalogType, key.CatalogID)
+		return err
+	}); err != nil {
 		return ChannelMapping{}, err
 	}
 	s.mappingsChanged()
-	if err := s.countMapped(ctx, key); err != nil {
-		return ChannelMapping{}, err
-	}
 	return s.describedMapping(ctx, key, described)
 }
 
@@ -779,12 +805,4 @@ func (s *Service) ClearMapping(ctx context.Context, scope addons.Scope, key addo
 		return ChannelMapping{}, err
 	}
 	return s.describedMapping(ctx, key, described)
-}
-
-// countMapped updates how many of a catalog's channels are mapped.
-func (s *Service) countMapped(ctx context.Context, key addons.LibraryKey) error {
-	_, err := s.db.Exec(ctx, `UPDATE libraries l SET guide_matched = least(guide_channels, (SELECT count(*) FROM live_guide_maps m
-		WHERE m.addon_id = l.addon_id AND m.catalog_type = l.catalog_type AND m.catalog_id = l.catalog_id AND m.listed AND m.guide_id IS NOT NULL))
-		WHERE l.addon_id = $1 AND l.catalog_type = $2 AND l.catalog_id = $3`, key.AddonID, key.CatalogType, key.CatalogID)
-	return err
 }
