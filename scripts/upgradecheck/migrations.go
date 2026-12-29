@@ -25,25 +25,33 @@ func (m migration) String() string { return fmt.Sprintf("%04d_%s", m.version, m.
 
 var migrationFile = regexp.MustCompile(`^([0-9]{4})_([a-z0-9_]+)\.sql$`)
 
-// shippedMigrations reads the migrations of folder, by version.
-func shippedMigrations(folder string) (map[int]migration, error) {
+// shippedMigrations checks the same sequence of *.sql files as the
+// server before the first image starts. ReadDir sorts the four-digit
+// versions in order, so a duplicate cannot replace an earlier file.
+func shippedMigrations(folder string) ([]migration, error) {
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return nil, err
 	}
-	shipped := map[int]migration{}
+	var shipped []migration
 	for _, entry := range entries {
-		match := migrationFile.FindStringSubmatch(entry.Name())
-		if match == nil {
+		if !strings.HasSuffix(entry.Name(), ".sql") {
 			continue
+		}
+		match := migrationFile.FindStringSubmatch(entry.Name())
+		if match == nil || entry.IsDir() {
+			return nil, fmt.Errorf("migration %q is not named NNNN_name.sql", entry.Name())
+		}
+		version, _ := strconv.Atoi(match[1])
+		if version != len(shipped)+1 {
+			return nil, fmt.Errorf("expected migration %04d, found %s", len(shipped)+1, entry.Name())
 		}
 		body, err := os.ReadFile(filepath.Join(folder, entry.Name()))
 		if err != nil {
 			return nil, err
 		}
-		version, _ := strconv.Atoi(match[1])
 		sum := sha256.Sum256(body)
-		shipped[version] = migration{version: version, name: match[2], checksum: hex.EncodeToString(sum[:])}
+		shipped = append(shipped, migration{version: version, name: match[2], checksum: hex.EncodeToString(sum[:])})
 	}
 	if len(shipped) == 0 {
 		return nil, fmt.Errorf("%s holds no migration", folder)
@@ -51,50 +59,47 @@ func shippedMigrations(folder string) (map[int]migration, error) {
 	return shipped, nil
 }
 
-// parseApplied reads schema_migrations as psql prints it: version, name
-// and checksum, separated by |, a row a line.
-func parseApplied(rows string) map[int]migration {
-	applied := map[int]migration{}
-	for line := range strings.Lines(rows) {
-		fields := strings.Split(strings.TrimSpace(line), "|")
-		if len(fields) != 3 {
-			continue
-		}
-		version, err := strconv.Atoi(fields[0])
-		if err != nil {
-			continue
-		}
-		applied[version] = migration{version: version, name: fields[1], checksum: fields[2]}
-	}
-	return applied
-}
-
-// compareMigrations fails with each migration the candidate ships that
-// the database did not apply, applied under another name or checksum, and
-// each it applied that the candidate does not ship.
-func compareMigrations(applied, shipped map[int]migration) error {
+// compareMigrations reads schema_migrations in version order, one row
+// per line. Report every difference. A stray high version must not
+// make the check visit every integer between it and the last file.
+func compareMigrations(rows string, shipped []migration) error {
 	var lines []string
 	last := 0
-	for version := range applied {
-		last = max(last, version)
+	missingThrough := func(version int) {
+		for last < min(version, len(shipped)) {
+			lines = append(lines, fmt.Sprintf("%s: shipped, not applied", shipped[last]))
+			last++
+		}
 	}
-	for version := range shipped {
-		last = max(last, version)
-	}
-	for version := 1; version <= last; version++ {
-		a, wasApplied := applied[version]
-		s, isShipped := shipped[version]
-		switch {
-		case isShipped && !wasApplied:
-			lines = append(lines, fmt.Sprintf("%s: shipped, not applied", s))
-		case wasApplied && !isShipped:
+	row := 0
+	for line := range strings.Lines(rows) {
+		row++
+		number, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), "|")
+		name, checksum, ok := strings.Cut(rest, "|")
+		version, err := strconv.Atoi(number)
+		if err != nil || !ok || name == "" || checksum == "" || strings.Contains(checksum, "|") {
+			lines = append(lines, fmt.Sprintf("row %d: expected version, name and checksum", row))
+			continue
+		}
+		if version <= last {
+			lines = append(lines, fmt.Sprintf("row %d: version %d must follow %d", row, version, last))
+			continue
+		}
+		missingThrough(version - 1)
+		last = version
+		a := migration{version: version, name: name, checksum: checksum}
+		if version > len(shipped) {
 			lines = append(lines, fmt.Sprintf("%s: applied, not shipped", a))
-		case wasApplied && a.name != s.name:
+			continue
+		}
+		s := shipped[version-1]
+		if a.name != s.name {
 			lines = append(lines, fmt.Sprintf("%s: applied as %s", s, a))
-		case wasApplied && a.checksum != s.checksum:
+		} else if a.checksum != s.checksum {
 			lines = append(lines, fmt.Sprintf("%s: applied with checksum %s, shipped with %s", s, a.checksum, s.checksum))
 		}
 	}
+	missingThrough(len(shipped))
 	if len(lines) == 0 {
 		return nil
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -82,15 +83,44 @@ func TestReleaseImageRunsTheEmbeddedDatabaseOfEarlyReleasesFromTheirAioTags(t *t
 	}
 }
 
+func TestShippedMigrationsRequireTheServerSequence(t *testing.T) {
+	t.Parallel()
+	for _, file := range []string{"0000_zero.sql", "0001_duplicate.sql", "0003_gap.sql", "2_bad.sql"} {
+		folder := t.TempDir()
+		for _, name := range []string{"0001_accounts.sql", file} {
+			if err := os.WriteFile(filepath.Join(folder, name), []byte("SELECT 1;"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := shippedMigrations(folder); err == nil {
+			t.Errorf("accepted %s beside 0001_accounts.sql", file)
+		}
+	}
+}
+
+func TestMigrationRowsCannotBeSilentlyIgnored(t *testing.T) {
+	t.Parallel()
+	shipped := []migration{{1, "accounts", "aa"}}
+	for _, row := range []string{"0|zero|cc", "-1|negative|dd", "1|duplicate|ee", "oops|broken|ff", "2|truncated", "2|newer|aa|extra"} {
+		if err := compareMigrations(row+"\n1|accounts|aa\n", shipped); err == nil {
+			t.Errorf("accepted an extra migration row %q", row)
+		}
+	}
+	err := compareMigrations("1|accounts|aa\n2147483647|newer|ff", shipped)
+	if err == nil || !strings.Contains(err.Error(), "2147483647_newer: applied, not shipped") {
+		t.Errorf("unexpected migration with a high version: %v", err)
+	}
+}
+
 func TestCompareMigrationsNamesEachDifference(t *testing.T) {
 	t.Parallel()
-	shipped := map[int]migration{
-		1: {1, "accounts", "aa"}, 2: {2, "items", "bb"}, 3: {3, "playlists", "cc"}, 4: {4, "rows", "dd"},
+	shipped := []migration{
+		{1, "accounts", "aa"}, {2, "items", "bb"}, {3, "playlists", "cc"}, {4, "rows", "dd"},
 	}
-	if err := compareMigrations(parseApplied("1|accounts|aa\n2|items|bb\n3|playlists|cc\n4|rows|dd\n"), shipped); err != nil {
+	if err := compareMigrations("1|accounts|aa\n2|items|bb\n3|playlists|cc\n4|rows|dd\n", shipped); err != nil {
 		t.Fatalf("the same migrations differ: %v", err)
 	}
-	err := compareMigrations(parseApplied("1|accounts|aa\n2|items|b0\n3|lists|cc\n5|newer|ee\n"), shipped)
+	err := compareMigrations("1|accounts|aa\n2|items|b0\n3|lists|cc\n5|newer|ee\n", shipped)
 	var failed *stepError
 	if !errors.As(err, &failed) || failed.check != "schema_migrations" {
 		t.Fatalf("compareMigrations = %v, want a failed check of schema_migrations", err)

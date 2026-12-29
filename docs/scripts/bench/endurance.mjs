@@ -36,7 +36,23 @@ async function checkSessions(api, viewers, itemId) {
   }
 }
 
-export async function endurance(polyfin, api, apps, itemId, media, rounds) {
+// A long run can outlive a terminal or a CI job. Keep every verified round
+// on disk and mark success only after the final diagnostics also passed.
+export async function withJournal(path, options, run) {
+  if (path === undefined) return run()
+  const file = await open(path, 'wx', 0o600)
+  const write = (event) => file.writeFile(JSON.stringify(event) + '\n')
+  try {
+    await write({ event: 'start', ...options, at: new Date().toISOString() })
+    const result = await run((sample) => write({ event: 'round', ...sample }))
+    await write({ event: 'complete', at: new Date().toISOString() })
+    return result
+  } finally {
+    await file.close()
+  }
+}
+
+export async function endurance(polyfin, api, apps, itemId, media, rounds, intervalMs = 0, record) {
   const viewers = apps.map((app) => ({ app, position: 0 }))
   assert.equal(new Set(apps.map((app) => app.userId)).size, apps.length)
   const file = await open(media.path)
@@ -49,6 +65,7 @@ export async function endurance(polyfin, api, apps, itemId, media, rounds) {
   const started = performance.now()
   try {
     for (let round = 0; round < rounds; round++) {
+      if (round && intervalMs > 0) await sleep(intervalMs)
       const began = performance.now()
       await each(async (viewer) => {
         const { app, position } = viewer
@@ -106,7 +123,10 @@ export async function endurance(polyfin, api, apps, itemId, media, rounds) {
       })
       await checkSessions(api, [])
       const stopMs = performance.now() - stopping
-      samples.push({ startMs, seekMs, stopMs, rssMiB: polyfin.usage().rss })
+      const sample = { startMs, seekMs, stopMs, rssMiB: polyfin.usage().rss }
+      if (record)
+        await record({ round: round + 1, elapsedMs: performance.now() - started, ...sample })
+      else samples.push(sample)
       if ((round + 1) % 10 === 0 || round + 1 === rounds)
         console.log(`Verified ${round + 1}/${rounds} rounds with ${apps.length} accounts`)
     }

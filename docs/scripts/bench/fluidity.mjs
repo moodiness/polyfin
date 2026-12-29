@@ -9,10 +9,10 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import puppeteer from 'puppeteer-core'
-import { checkDiagnostics, endurance } from './endurance.mjs'
+import { checkDiagnostics, endurance, withJournal } from './endurance.mjs'
 import { adminClient, atExit, log, query, repoDir, run, sleep, startPolyfin } from './lib.mjs'
 
 /** The users: one keeps the server's theme, LumaaGlaass, the other has jellyfin-web's own look. */
@@ -129,6 +129,8 @@ const values = parseArgs({
     runs: { type: 'string', default: '10' },
     parallel: { type: 'string' },
     viewers: { type: 'string' },
+    journal: { type: 'string' },
+    interval: { type: 'string' },
     'verify-diagnostics': { type: 'boolean', default: false },
     'verify-reliability': { type: 'boolean', default: false },
     modes: { type: 'string', default: 'warm,cold' },
@@ -1115,6 +1117,18 @@ async function concurrentStarts() {
 }
 
 async function main() {
+  if (values.interval !== undefined || values.journal !== undefined) {
+    if (values.viewers === undefined || values.from !== undefined)
+      throw new Error('--interval and --journal require a --viewers run')
+    if (values.journal !== undefined && values.json !== undefined)
+      throw new Error('choose --journal or --json')
+    if (
+      values.journal !== undefined &&
+      values.log &&
+      resolve(values.log) === resolve(values.journal)
+    )
+      throw new Error('give --log and --journal different paths')
+  }
   if (values.from) {
     // The report of earlier runs, from their --json files, measuring nothing.
     const results = []
@@ -1133,6 +1147,11 @@ async function main() {
     if (values.parallel !== undefined) throw new Error('choose --viewers or --parallel')
     const count = Number(values.viewers)
     const rounds = Number(values.runs)
+    const interval = Number(values.interval ?? 0)
+    // With just two viewers, keep the last 256 rounds inside the
+    // 24 hours retained by playback diagnostics.
+    if (!Number.isInteger(interval) || interval < 0 || interval > 300)
+      throw new Error('give --interval a whole number of seconds from 0 to 300')
     if (!Number.isInteger(count) || count < 2 || count > 32)
       throw new Error('give --viewers an account count from 2 to 32')
     if (!Number.isSafeInteger(rounds) || rounds < 1)
@@ -1141,26 +1160,35 @@ async function main() {
       name: `Viewer${i}`,
       password: randomUUID(),
     }))
-    const media = await makeMedia()
-    const { polyfin, fixture, api } = await startStage(media, 0, viewers)
-    const apps = []
-    for (const [i, user] of viewers.entries())
-      apps.push(await nativeApp(polyfin.url, user, `viewer-${i}`))
-    const result = await endurance(
-      polyfin,
-      api,
-      apps,
-      fixture.titles[0].itemId,
-      media.files.direct,
-      rounds,
+    const diagnostics = values['verify-diagnostics']
+    await withJournal(
+      values.journal,
+      { viewers: count, rounds, interval, diagnostics },
+      async (record) => {
+        const media = await makeMedia()
+        const { polyfin, fixture, api } = await startStage(media, 0, viewers)
+        const apps = []
+        for (const [i, user] of viewers.entries())
+          apps.push(await nativeApp(polyfin.url, user, `viewer-${i}`))
+        const result = await endurance(
+          polyfin,
+          api,
+          apps,
+          fixture.titles[0].itemId,
+          media.files.direct,
+          rounds,
+          interval * 1000,
+          record,
+        )
+        if (diagnostics) {
+          const member = adminClient(polyfin.url)
+          await member.signIn(viewers[0])
+          await checkDiagnostics(api, member, apps, rounds)
+          log('Verified playback diagnostics and member privacy across accounts')
+        }
+        if (values.json) await writeFile(values.json, JSON.stringify(result, null, 2))
+      },
     )
-    if (values['verify-diagnostics']) {
-      const member = adminClient(polyfin.url)
-      await member.signIn(viewers[0])
-      await checkDiagnostics(api, member, apps, rounds)
-      log('Verified playback diagnostics and member privacy across accounts')
-    }
-    if (values.json) await writeFile(values.json, JSON.stringify(result, null, 2))
     return 0
   }
   if (values.parallel !== undefined) return concurrentStarts()
