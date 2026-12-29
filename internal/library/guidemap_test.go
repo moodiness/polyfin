@@ -348,6 +348,123 @@ func TestAddonGuideFollowsNewChannelIDsWithoutDownloading(t *testing.T) {
 	}
 }
 
+// An addon can correct a placeholder or replace the station behind an
+// existing ID while both the old and new stations still have listings.
+func TestAddonGuideFollowsRenamedChannelsWithoutDownloading(t *testing.T) {
+	t.Parallel()
+	for _, step := range []string{"viewer", "map missing first", "restart"} {
+		t.Run(step, func(t *testing.T) {
+			t.Parallel()
+			checkRenamedChannels(t, step)
+		})
+	}
+}
+
+func checkRenamedChannels(t *testing.T, step string) {
+	t.Helper()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	now := time.Now().UTC().Truncate(time.Minute)
+	addon := newSectionsAddon(nil, false, map[string][]stremio.Meta{wholeLive: {
+		tvChannel("a", "Unknown"), tvChannel("b", "News"), tvChannel("c", "Sport"),
+		tvChannel("pin", "Regional"), tvChannel("off", "Other"),
+	}})
+	e.installServing(scope, addon)
+	key := addons.LibraryKey{AddonID: e.installedID(scope, "sections"), CatalogType: "tv", CatalogID: "live"}
+	guide := newGuideServer(t, `<tv><channel id="local"><display-name>News</display-name></channel>
+		<channel id="stadium"><display-name>Sport</display-name></channel>`+
+		programme("local", now.Add(-time.Hour), now.Add(time.Hour), "Local")+
+		programme("stadium", now.Add(-time.Hour), now.Add(time.Hour), "Match")+`</tv>`)
+	g, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}})
+	if err != nil || g.Mapped != 2 {
+		t.Fatalf("initial matches: %d, %v", g.Mapped, err)
+	}
+	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("pin")), &g.Guides[0].ID, new("local")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("off")), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	refresh := func(channels ...stremio.Meta) {
+		t.Helper()
+		addon.set(func(a *sectionsAddon) { a.pages[wholeLive] = channels })
+		if _, err := e.service.MarkAddonStale(ctx, key.AddonID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refresh(tvChannel("a", "News"), tvChannel("b", "Sport"), tvChannel("c", "Cinema"),
+		tvChannel("pin", "Indie"), tvChannel("off", "News HD"), tvChannel("b", "News"))
+	switch step {
+	case "map missing first":
+		if got, err := e.service.Automap(withRefreshing(ctx), scope, key, AutomapUnmapped); err != nil || got.Changed != 1 {
+			t.Fatalf("map missing: %+v, %v", got, err)
+		}
+	case "restart":
+		e = e.restarted()
+	}
+	check := func() {
+		t.Helper()
+		programs, err := e.service.Programs(withRefreshing(ctx), e.member, now, now.Add(time.Second))
+		got := programTitles(programs)
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, []string{"Indie: Local", "News: Local", "Sport: Match"}) {
+			t.Errorf("programmes: %v, %v", got, err)
+		}
+		status, err := e.service.CatalogGuides(ctx, scope, key)
+		if err != nil || status.Channels != 5 || status.Mapped != 3 || status.Manual != 2 {
+			t.Errorf("mapping counts: %d channels, %d mapped, %d manual, %v", status.Channels, status.Mapped, status.Manual, err)
+		}
+	}
+	check()
+	if step == "map missing first" {
+		if got, err := e.service.Automap(ctx, scope, key, AutomapUnmapped); err != nil || got.Changed != 0 {
+			t.Fatalf("map missing after rename: %+v, %v", got, err)
+		}
+	}
+	writes := e.service.guideMapChanges.Load()
+	// A new order and a change to an ignored duplicate have no effect.
+	refresh(tvChannel("b", "Sport"), tvChannel("c", "Cinema"), tvChannel("a", "News"),
+		tvChannel("pin", "Indie"), tvChannel("off", "News HD"), tvChannel("b", "Other"))
+	check()
+	if e.service.guideMapChanges.Load() != writes || guide.downloads.Load() != 1 || addon.asked()[wholeLive] != 3 {
+		t.Errorf("writes %d -> %d, guide downloads %d, catalog requests %v", writes, e.service.guideMapChanges.Load(), guide.downloads.Load(), addon.asked())
+	}
+}
+
+// Channels sharing a station can follow the same replacement, except
+// those the administrator assigned by hand.
+func TestExpiredGuideSwitchesAllAutomaticStreamsOfAStation(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	now := time.Now().UTC().Truncate(time.Minute)
+	e.service.SetClock(func() time.Time { return now })
+	key := e.tvCatalog(scope, tvChannel("one", "News"), tvChannel("two", "News HD"), tvChannel("pin", "News"))
+	first := newGuideServer(t, `<tv><channel id="local"><display-name>News</display-name></channel>`+
+		programme("local", now.Add(-time.Hour), now.Add(time.Hour), "Local")+`</tv>`)
+	second := newGuideServer(t, `<tv><channel id="local"><display-name>News</display-name></channel>`+
+		programme("local", now, now.Add(3*time.Hour), "Afternoon")+`</tv>`)
+	saved, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: first.url}, {URL: second.url}})
+	if err != nil || saved.Mapped != 3 {
+		t.Fatalf("initial matches: %d, %v", saved.Mapped, err)
+	}
+	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("pin")), &saved.Guides[0].ID, new("local")); err != nil {
+		t.Fatal(err)
+	}
+	c, err := e.addons.LiveCatalogOf(ctx, scope, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []bool{true, false} {
+		if changed, err := useAvailableGuide(ctx, e.service.db, c, now.Add(2*time.Hour)); err != nil || changed != want {
+			t.Fatalf("guide changed: %t, want %t, %v", changed, want, err)
+		}
+	}
+	if got := e.mappingsOf(key, c.Guides); !slices.Equal(got, []string{"News=2:local", "News HD=2:local", "News=1:local*"}) {
+		t.Errorf("replacement guide: %v", got)
+	}
+}
+
 // A kept-only read can end on a page missing from the cache. It must
 // neither ask the addon for that page nor retire the channels on it.
 func TestAddonGuideWaitsForTheWholeKeptList(t *testing.T) {

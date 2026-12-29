@@ -106,6 +106,18 @@ func genreRequired(catalog stremio.Catalog) bool {
 // fails only when no section could be read, and logs the sections that
 // could not be.
 func (s *Service) liveChannels(ctx context.Context, v view, src source) ([]stremio.Meta, bool, error) {
+	return s.liveChannelList(ctx, v, src, nil)
+}
+
+// A guideSection keeps the membership of a required genre before channels
+// are combined. A channel can appear in more than one section and may
+// have its own, unrelated genres.
+type guideSection struct {
+	genre string
+	ids   []string
+}
+
+func (s *Service) liveChannelList(ctx context.Context, v view, src source, guide *[]guideSection) ([]stremio.Meta, bool, error) {
 	limit := v.limit(src)
 	sections := liveSections(src)
 	if len(sections) == 0 || !genreRequired(src.catalog) && !s.readsBySection(src) {
@@ -115,7 +127,11 @@ func (s *Service) liveChannels(ctx context.Context, v view, src source) ([]strem
 		}
 		s.noteTooLarge(src, err)
 	}
-	return s.sectionChannels(ctx, v, src, sections, limit)
+	if guide != nil && genreRequired(src.catalog) && nativeEPG(src) {
+		*guide = make([]guideSection, len(sections))
+		return s.sectionChannels(ctx, v, src, sections, limit, *guide)
+	}
+	return s.sectionChannels(ctx, v, src, sections, limit, nil)
 }
 
 // tooLargeOrSlow reports whether err is a page larger than Polyfin reads,
@@ -200,7 +216,7 @@ func (s *Service) sectionPages(ctx context.Context, v view, src source, sections
 
 // sectionChannels lists the channels of src's catalog by section (see
 // liveChannels).
-func (s *Service) sectionChannels(ctx context.Context, v view, src source, sections []string, limit int) ([]stremio.Meta, bool, error) {
+func (s *Service) sectionChannels(ctx context.Context, v view, src source, sections []string, limit int, guide []guideSection) ([]stremio.Meta, bool, error) {
 	lists, errs := s.sectionPages(ctx, v, src, sections, limit)
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
@@ -209,6 +225,13 @@ func (s *Service) sectionChannels(ctx context.Context, v view, src source, secti
 	seen := map[string]bool{}
 	answered := 0
 	for i, list := range lists {
+		if guide != nil {
+			guide[i].genre = sections[i]
+			guide[i].ids = make([]string, len(list))
+			for j := range list {
+				guide[i].ids[j] = list[j].ID
+			}
+		}
 		if errs[i] != nil {
 			if ctx.Err() == nil && !(src.snapshot && errors.Is(errs[i], errNotKept)) {
 				s.logger.Warn("A section of a live TV catalog could not be listed", "addon", src.addon.addon.LogName(),
@@ -224,8 +247,14 @@ func (s *Service) sectionChannels(ctx context.Context, v view, src source, secti
 			if meta.ID != "" && seen[meta.ID] {
 				continue
 			}
+			if src.date == "" {
+				meta = inSection(meta, sections[i])
+			} else if len(meta.Videos) == 0 {
+				// Another section may still have this channel's programmes.
+				continue
+			}
 			seen[meta.ID] = true
-			metas = append(metas, inSection(meta, sections[i]))
+			metas = append(metas, meta)
 		}
 	}
 	complete := answered == len(sections)

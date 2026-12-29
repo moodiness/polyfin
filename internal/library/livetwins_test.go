@@ -16,7 +16,8 @@ import (
 // the channel for them only, one that found its streams at fault for
 // everyone; when none plays, the first carries it. A channel that plays
 // again carries it back, and what a play found is forgotten after
-// unplayableFor. Listings by channel still give each its programmes.
+// unplayableFor. A twin passed over must not reappear with its own LIVE
+// listing. Listings by channel still give each its programmes.
 func TestOneTwinCarriesAProgrammeThatPlays(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -24,9 +25,10 @@ func TestOneTwinCarriesAProgrammeThatPlays(t *testing.T) {
 	clock := now
 	e.service.now = func() time.Time { return clock }
 	key := e.tvCatalog(addons.Shared(),
-		stremio.Meta{ID: "tv:zeb-news", Type: "tv", Name: "Zeb"},
+		stremio.Meta{ID: "tv:zeb-news", Type: "tv", Name: "Zeb", ReleaseInfo: "LIVE"},
 		stremio.Meta{ID: "tv:info", Type: "tv", Name: "Info"},
-		stremio.Meta{ID: "tv:zeb-sport", Type: "tv", Name: "Zeb"},
+		stremio.Meta{ID: "tv:zeb-sport", Type: "tv", Name: "Zeb", ReleaseInfo: "LIVE"},
+		stremio.Meta{ID: "tv:event", Type: "tv", Name: "Event", ReleaseInfo: "LIVE"},
 	)
 	guide := newGuideServer(t, `<?xml version="1.0" encoding="UTF-8"?><tv>
 		<channel id="zeb.zz"><display-name>Zeb</display-name></channel>
@@ -40,7 +42,7 @@ func TestOneTwinCarriesAProgrammeThatPlays(t *testing.T) {
 		t.Fatal(err)
 	}
 	channels, err := e.service.Channels(t.Context(), e.member)
-	if err != nil || len(channels) != 3 {
+	if err != nil || len(channels) != 4 {
 		t.Fatalf("channels: %+v %v", channels, err)
 	}
 	news, sport := channels[0], channels[2]
@@ -61,11 +63,11 @@ func TestOneTwinCarriesAProgrammeThatPlays(t *testing.T) {
 		}
 		return got
 	}
-	const onNews, onSport = "1 tv:zeb-news", "3 tv:zeb-sport"
+	const onNews, onSport, event = "1 tv:zeb-news", "3 tv:zeb-sport", "Event on 4 tv:event"
 	// check tells which channel carries Zeb Live, listed by channel number.
 	check := func(when, who, zeb string) {
 		t.Helper()
-		want := []string{"Zeb Live on " + zeb, "Info Live on 2 tv:info"}
+		want := []string{"Zeb Live on " + zeb, "Info Live on 2 tv:info", event}
 		if zeb == onSport {
 			want[0], want[1] = want[1], want[0]
 		}
@@ -74,7 +76,7 @@ func TestOneTwinCarriesAProgrammeThatPlays(t *testing.T) {
 		}
 	}
 	check("at first", "member", onNews)
-	all := []string{"Zeb Live on " + onNews, "Info Live on 2 tv:info", "Zeb Live on " + onSport}
+	all := []string{"Zeb Live on " + onNews, "Info Live on 2 tv:info", "Zeb Live on " + onSport, event}
 	if got := listing("member", false); !slices.Equal(got, all) {
 		t.Errorf("every channel's programmes: %q", got)
 	}

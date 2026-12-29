@@ -319,6 +319,11 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 	return s.guide(ctx, read, v, user, s.lineup(read, v, false), q)
 }
 
+func nativeEPG(src source) bool {
+	return src.addon.addon.Manifest.BehaviorHints.EpgProvider &&
+		slices.ContainsFunc(src.catalog.Extra, func(extra stremio.Extra) bool { return extra.Name == "date" })
+}
+
 // guide lists the programmes of q among the channels of l, the lineup of
 // v, read on read (see Guide).
 func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l *lineup, q GuideQuery) ([]Item, error) {
@@ -356,7 +361,11 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 	keep := func(p Item) bool { return q.Keep == nil || q.Keep(p) }
 	from, to, now := q.From, q.To, q.Now
 	today := now.UTC().Truncate(24 * time.Hour)
-	var guides []source
+	type guideDay struct {
+		src      source
+		sections []string
+	}
+	var guides []guideDay
 	first, last := from.UTC().Truncate(24*time.Hour), to.UTC()
 	if earliest := today.AddDate(0, 0, -1); first.Before(earliest) {
 		first = earliest
@@ -367,15 +376,26 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 	// epg marks the catalogs of v.channels with Native EPG.
 	epg := make([]bool, len(v.channels))
 	for i, src := range v.channels {
-		if !src.addon.addon.Manifest.BehaviorHints.EpgProvider ||
-			!slices.ContainsFunc(src.catalog.Extra, func(extra stremio.Extra) bool { return extra.Name == "date" }) {
+		if !nativeEPG(src) {
 			continue
 		}
 		epg[i] = true
+		// On a cold home request, prefetch the guide alongside the channel
+		// list. Once known, only ask sections listing a requested channel.
+		cold := q.Kept && q.Channels == nil && len(l.lists[i]) == 0
+		var sections []string
+		for _, section := range l.guideSections[i] {
+			if cold || slices.ContainsFunc(section.ids, func(id string) bool { return byStremioID[id] != nil }) {
+				sections = append(sections, section.genre)
+			}
+		}
+		if !cold && len(byStremioID) == 0 || len(l.guideSections[i]) > 0 && len(sections) == 0 {
+			continue
+		}
 		for day := first; day.Before(last); day = day.AddDate(0, 0, 1) {
 			dated := src
 			dated.date = day.Format(time.DateOnly)
-			guides = append(guides, dated)
+			guides = append(guides, guideDay{dated, sections})
 		}
 	}
 	var mu sync.Mutex
@@ -386,9 +406,16 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 	native := map[string]bool{}
 	var group errgroup.Group
 	group.SetLimit(catalogFetches)
-	for _, src := range guides {
+	for _, day := range guides {
 		group.Go(func() error {
-			metas, _, err := s.window(read, v, src, 0, v.limit(src))
+			src := day.src
+			var metas []stremio.Meta
+			var err error
+			if len(day.sections) > 0 {
+				metas, _, err = s.sectionChannels(read, v, src, day.sections, v.limit(src), nil)
+			} else {
+				metas, _, err = s.window(read, v, src, 0, v.limit(src))
+			}
 			if err != nil && ctx.Err() == nil {
 				s.logger.Warn("A live TV guide could not be read", "addon", src.addon.addon.LogName(), "catalog", src.catalog.ID, "date", src.date, "error", err)
 			}
@@ -520,7 +547,7 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 			// a limited read cut of it: its listing gives it no programme.
 			for _, program := range listings {
 				channel, ok := channels[program.Channel.StremioID]
-				if !ok {
+				if !ok || skip[program.Channel.StremioID] {
 					continue
 				}
 				if _, guided := mapped[channel.ID]; !guided {
