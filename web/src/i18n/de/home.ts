@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.176.0':
+          'Wenn eine Staffel auch als eigene Serie auftaucht, überspringt „Als Nächstes“ die Folgen, die du im anderen Eintrag schon gesehen hast. Dein Verlauf und deine Wiedergabepositionen bleiben erhalten.',
         '0.175.0':
           'Der TV-Guide erkennt umbenannte Sender und zeigt auch das Programm weiterer Rubriken. Nach einem Addon-Ausfall können TV-Apps verspätete Versionen wieder anzeigen. Wenn du eine Vorschau nur öffnest, bleibt deine Auswahl auf anderen Geräten erhalten.',
         '0.174.0':

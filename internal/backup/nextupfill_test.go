@@ -19,7 +19,7 @@ func TestARestoreOfABackupBeforeNextUpWasKeptLeavesItsFillPending(t *testing.T) 
 	r := newRestoring(t)
 	ctx := t.Context()
 	if _, err := r.pool.Exec(ctx, `DROP TABLE next_up_fill, next_up_series;
-		DELETE FROM schema_migrations WHERE name = 'next_up_series'`); err != nil {
+		DELETE FROM schema_migrations WHERE name IN ('next_up_series', 'next_up_seasons')`); err != nil {
 		t.Fatal(err)
 	}
 	older := r.backUp(t, time.Date(2026, 10, 1, 4, 0, 0, 0, time.Local))
@@ -43,6 +43,9 @@ func TestARestoreOfABackupBeforeNextUpWasKeptLeavesItsFillPending(t *testing.T) 
 		r.restore(t, plan, false)
 		if n := r.count(t, "SELECT count(*) FROM next_up_fill WHERE pending"); n != c.pending {
 			t.Errorf("%s restored: %d fills pending, want %d", c.name, n, c.pending)
+		}
+		if n := r.count(t, "SELECT count(season_keys) FROM next_up_series"); n != 0 {
+			t.Errorf("%s restored: unexpected season keys", c.name)
 		}
 	}
 }

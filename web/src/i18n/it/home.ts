@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.176.0':
+          'Se una stagione compare anche come serie a sé, «Prossimo» salta gli episodi che hai già visto nell’altra scheda. La cronologia e i punti di ripresa restano invariati.',
         '0.175.0':
           'La guida TV riconosce i canali rinominati e mostra i programmi anche nelle altre sezioni. Dopo un guasto di un addon, le app TV possono recuperare le versioni che arrivano in ritardo. Se apri un’anteprima senza guardarla, la tua scelta resta invariata sugli altri dispositivi.',
         '0.174.0':

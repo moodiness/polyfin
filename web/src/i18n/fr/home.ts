@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.176.0':
+          'Quand une saison figure aussi au catalogue comme série à part entière, «\u202fÀ suivre\u202f» ignore les épisodes déjà vus sur l’autre fiche. Votre historique et vos points de reprise restent inchangés.',
         '0.175.0':
           'Le guide TV suit les changements de nom des chaînes et affiche aussi les programmes des autres sections. Après une panne, les applis TV peuvent retrouver les versions qui tardaient à arriver. Ouvrir un aperçu sans le regarder conserve votre choix sur les autres appareils.',
         '0.174.0':

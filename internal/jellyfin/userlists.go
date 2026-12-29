@@ -406,26 +406,13 @@ func (h *Handler) seriesNextUp(ctx context.Context, user accounts.User, series a
 		data[e.Item] = e.Data
 		played = played || e.Played
 	}
-	var dates []*time.Time
-	listed, err := h.Library.PickedEpisodes(ctx, user, []accounts.ID{series}, func(_ accounts.ID, episodes []library.EpisodeOutline) []int {
-		var picked []int
-		if place, date, ok := library.NextEpisode(episodes, data, q.resumable); ok && (!q.noFirst || date != nil || played) {
-			picked, dates = append(picked, place), append(dates, date)
-		}
-		if q.rewatching {
-			if place, date, ok := library.RewatchEpisode(episodes, data); ok {
-				picked, dates = append(picked, place), append(dates, date)
-			}
-		}
-		return picked
-	})
+	if q.noFirst && !played {
+		return nil, nil
+	}
+	items, err := h.Library.SeriesNextUp(ctx, user, series, data, q.resumable, q.rewatching)
 	if err != nil {
 		// A series whose episodes could not be recorded has none.
 		return nil, nil
-	}
-	items := listed[series]
-	if len(items) == 2 && before(dates[0], dates[1]) {
-		items[0], items[1] = items[1], items[0]
 	}
 	return items, nil
 }
@@ -435,6 +422,7 @@ func (h *Handler) seriesNextUp(ctx context.Context, user accounts.User, series a
 // series that came back. rewatch tells a rewatch's.
 type nextUpEntry struct {
 	series, episode accounts.ID
+	alternate       accounts.ID
 	date            *time.Time
 	rewatch         bool
 }
@@ -458,7 +446,7 @@ type nextUpEntry struct {
 // the user's latest play or start of it is within the cutoff, or within
 // library.NextUpWindow without one.
 func (h *Handler) nextUpEntries(ctx context.Context, user accounts.User, q nextUpQuery) ([]nextUpEntry, error) {
-	states, err := h.Library.NextUp(ctx, user)
+	states, err := h.Library.NextUpChoices(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -512,10 +500,10 @@ func (h *Handler) nextUpEntries(ctx context.Context, user accounts.User, q nextU
 			switch {
 			case s.Back != nil:
 				if (!s.Back.Before(window) || !s.Watched.Before(window)) && (!q.played || recent) {
-					entries = append(entries, nextUpEntry{series: s.Series, episode: *s.Next, date: s.Back})
+					entries = append(entries, nextUpEntry{series: s.Series, episode: *s.Next, alternate: s.Alternate, date: s.Back})
 				}
 			case recent:
-				entries = append(entries, nextUpEntry{series: s.Series, episode: *s.Next, date: s.NextDate})
+				entries = append(entries, nextUpEntry{series: s.Series, episode: *s.Next, alternate: s.Alternate, date: s.NextDate})
 			}
 		}
 		if q.rewatching && s.Rewatch != nil && recent {
@@ -547,6 +535,23 @@ func (h *Handler) nextUpEntries(ctx context.Context, user accounts.User, q nextU
 			return 1
 		}
 		return 0
+	})
+	// If both series lead to the same unwatched episode, prefer the
+	// resume point, then the more recent series. Do this after visibility
+	// and parent filters and before counting or paging.
+	var shown map[accounts.ID]bool
+	entries = slices.DeleteFunc(entries, func(e nextUpEntry) bool {
+		if e.alternate == (accounts.ID{}) {
+			return false
+		}
+		if shown[e.alternate] || data[e.alternate].Position > 0 && data[e.episode].Position == 0 {
+			return true
+		}
+		if shown == nil {
+			shown = make(map[accounts.ID]bool)
+		}
+		shown[e.episode] = true
+		return false
 	})
 	return entries, nil
 }

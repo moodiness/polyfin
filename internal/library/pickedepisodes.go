@@ -249,6 +249,13 @@ func outAt(video stremio.Video, date *time.Time) *time.Time {
 // recorded.
 func (s *Service) PickedEpisodes(ctx context.Context, user accounts.User, series []accounts.ID,
 	pick func(series accounts.ID, episodes []EpisodeOutline) []int) (map[accounts.ID][]Item, error) {
+	return s.pickedEpisodes(ctx, user, series, func(l *outlinedEpisodes) []int {
+		return pick(l.series.ID, l.outlines)
+	})
+}
+
+func (s *Service) pickedEpisodes(ctx context.Context, user accounts.User, series []accounts.ID,
+	pick func(*outlinedEpisodes) []int) (map[accounts.ID][]Item, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
 		return nil, err
@@ -260,7 +267,7 @@ func (s *Service) PickedEpisodes(ctx context.Context, user accounts.User, series
 	result := make(map[accounts.ID][]Item, len(series))
 	for i, id := range series {
 		if l := found[i]; l != nil {
-			result[id] = s.listedItems(ctx, l, pick(id, l.outlines))
+			result[id] = s.listedItems(ctx, l, pick(l))
 		}
 	}
 	return result, s.recordPicked(ctx, series, found, func(i int) []accounts.ID {
