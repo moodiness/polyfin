@@ -122,8 +122,9 @@ func (h *Handler) revalidate(ctx context.Context, target string, confined, iptv 
 	if err != nil {
 		return
 	}
+	// Apply any host limit before releasing the slot and waking waiters.
+	defer release()
 	picture, err := h.Stremio.ImageSince(ctx, target, confined, kept.Validators)
-	release()
 	checked := kept
 	checked.checked = c.now()
 	switch {

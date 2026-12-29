@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 )
 
 // What Polyfin reads of the lists of an addon's answer.
@@ -70,6 +71,8 @@ func (r *room) take(size int) bool {
 // first most elements are read, the elements holds tells empty are left
 // out, unless holds is nil, and the list is cut where within has no room
 // left for an element: an element takes its room before its own lists do.
+// decode and holds must not retain the pointer to the element. The list
+// keeps a copy and the decoder reuses the same space for the next one.
 func decodeList[T any](data []byte, most int, within *room, decode func(*json.Decoder, *T, *room) error, holds func(*T) bool) ([]T, error) {
 	if len(data) == 0 {
 		return nil, nil
@@ -95,9 +98,13 @@ func decodeList[T any](data []byte, most int, within *room, decode func(*json.De
 	}
 	list := []T{}
 	size := int(reflect.TypeFor[T]().Size())
+	// Reserve ahead only for the first list of a page or description.
+	// Doing so in nested lists could leave unused capacity in each title.
+	reserve := within != nil && within.left == metaRoom && holds == nil && size > 0
 	var mismatch error
+	var element, zero T
 	for read := 0; read < most && decoder.More() && within.take(size); read++ {
-		var element T
+		element = zero
 		if err := decode(decoder, &element, within); err != nil {
 			if _, mismatched := errors.AsType[*json.UnmarshalTypeError](err); !mismatched {
 				return list, err
@@ -108,6 +115,18 @@ func decodeList[T any](data []byte, most int, within *room, decode func(*json.De
 			// Its room is given back.
 			within.take(-size)
 			continue
+		}
+		// Copying a page of large titles or videos on every small growth
+		// is costly. Once we have a sample, estimate how many more fit in
+		// the unread bytes. A few short entries can overstate that, so at
+		// most quadruple capacity and never ask for more than the bounds
+		// allow. Only the elements actually read take room.
+		if reserve && len(list) == cap(list) && len(list) >= 8 {
+			used := decoder.InputOffset()
+			remaining := int64(len(data)) - used
+			extra := int(remaining * int64(read+1) / used)
+			extra = min(extra, len(list)*3, most-read-1, within.left/size)
+			list = slices.Grow(list, extra+1)
 		}
 		list = append(list, element)
 	}
@@ -258,10 +277,12 @@ func decodeItem(decoder *json.Decoder, item *Meta, within *room) error {
 }
 
 // pageMeta decodes a meta of a catalog page, as decodeMeta does, its
-// lists within the bounds of the page.
-func pageMeta(decoder *json.Decoder, meta *Meta, within *room) error {
-	var decoded described
-	err := decoded.decode(decoder, within)
-	*meta = decoded.meta()
+// lists within the bounds of the page. A page needs just one described.
+// Clear even its slices before reading the next title, as the previous
+// title keeps their contents.
+func (d *described) pageMeta(decoder *json.Decoder, meta *Meta, within *room) error {
+	*d = described{}
+	err := d.decode(decoder, within)
+	*meta = d.meta()
 	return err
 }

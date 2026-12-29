@@ -200,20 +200,23 @@ func Fold(text string) string {
 	return folded.String()
 }
 
-// ligatures are the letters FoldName writes as the letters they stand
-// for, which NFKD leaves whole.
-var ligatures = strings.NewReplacer("ß", "ss", "æ", "ae", "œ", "oe")
-
 // FoldName is a title as matching and searches compare it: folded (see
 // Fold), "ß", "æ" and "œ" written "ss", "ae" and "oe", "&" read as "and",
 // its words apart with single spaces. Words are letters, numbers and
 // marks: any other character, such as punctuation in any script, parts
 // them, but apostrophes, which join them.
 func FoldName(title string) string {
-	folded := ligatures.Replace(Fold(strings.ReplaceAll(title, "&", " and ")))
+	// Fold and separate words in one pass. Keep the literal ampersand
+	// expansion before normalization, as in the stored search keys.
+	folded := norm.NFKD.String(strings.ReplaceAll(title, "&", " and "))
 	var b strings.Builder
+	b.Grow(min(len(folded), 256))
 	space := false
 	for _, r := range folded {
+		if r >= unicode.MaxASCII && unicode.Is(unicode.Mn, r) {
+			continue
+		}
+		r = unicode.ToLower(r)
 		switch {
 		case r == '\'' || r == '’':
 		case unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r):
@@ -221,7 +224,16 @@ func FoldName(title string) string {
 				b.WriteByte(' ')
 			}
 			space = false
-			b.WriteRune(r)
+			switch r {
+			case 'ß':
+				b.WriteString("ss")
+			case 'æ':
+				b.WriteString("ae")
+			case 'œ':
+				b.WriteString("oe")
+			default:
+				b.WriteRune(r)
+			}
 		default:
 			space = true
 		}

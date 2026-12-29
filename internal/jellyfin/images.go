@@ -187,7 +187,7 @@ type imageCache struct {
 	// warmed holds the keys of each poster warmed, its original's then its
 	// sizes' (see warmImage).
 	warmed map[string][]string
-	// hosts are the downloads under way from each host.
+	// hosts keeps only active downloads and hosts with a recent limit.
 	hosts map[string]*hostFetches
 	// events are the downloads that failed in the last
 	// imageFailureWindow, the oldest first.
@@ -699,6 +699,11 @@ type hostFetches struct {
 	ended     chan struct{}
 }
 
+// idle reports that neither a download nor a limit needs this entry.
+func (f *hostFetches) idle(now time.Time) bool {
+	return f.active == 0 && !now.Before(f.slowUntil) && !now.Before(f.waitUntil)
+}
+
 // host waits for a place among the downloads from target's host, and
 // returns what gives it back: imageHostFetches places, imageSlowHostFetches
 // for a host to spare, iptv telling a host that serves an IPTV source. A
@@ -710,12 +715,13 @@ func (c *imageCache) host(ctx context.Context, target string, iptv, warming bool
 	if err != nil {
 		return func() {}, nil
 	}
+	host := parsed.Host
 	for {
 		c.mu.Lock()
-		fetches, ok := c.hosts[parsed.Host]
+		fetches, ok := c.hosts[host]
 		if !ok {
-			fetches = &hostFetches{ended: make(chan struct{})}
-			c.hosts[parsed.Host] = fetches
+			fetches = &hostFetches{}
+			c.hosts[host] = fetches
 		}
 		now := c.now()
 		if left := fetches.waitUntil.Sub(now); left > 0 {
@@ -739,9 +745,18 @@ func (c *imageCache) host(ctx context.Context, target string, iptv, warming bool
 				if warming {
 					fetches.warming--
 				}
-				close(fetches.ended)
-				fetches.ended = make(chan struct{})
+				if fetches.ended != nil {
+					close(fetches.ended)
+					fetches.ended = nil
+				}
+				if fetches.idle(c.now()) {
+					delete(c.hosts, host)
+				}
 			}, nil
+		}
+		// Only callers that wait for a place need a wakeup channel.
+		if fetches.ended == nil {
+			fetches.ended = make(chan struct{})
 		}
 		ended := fetches.ended
 		c.mu.Unlock()

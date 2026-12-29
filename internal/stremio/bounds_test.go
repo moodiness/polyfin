@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -366,6 +367,37 @@ func TestOddAnswersAreReadAsBefore(t *testing.T) {
 	}
 }
 
+func TestCatalogTitlesKeepTheirOwnFields(t *testing.T) {
+	t.Parallel()
+	titles := []string{
+		`{"id":"one","type":"series","language":"fr","name":"Été","moviedb_id":"11","tvdb_id":12,
+			"genres":["Drama"],"links":[{"category":"Actor","name":"A"}],"behaviorHints":{"defaultVideoId":"v1"},
+			"videos":[{"id":"v1","title":"First","streams":[{"name":"Source"}]},null,{"id":"v2"}],
+			"trailers":[{"source":"s1","name":"First"},null,{"source":"s2"}],"collection":{"items":[{"id":"i1"}]}}`,
+		`null`, `{}`, `7`, `{"id":"two","type":"series","name":false}`,
+		`{}`, `{}`, `{}`, `{}`,
+		`{"id":"three","language":"ja","genres":["Comedy"],"links":[{"category":"Cast","name":"B"}],
+			"behaviorHints":{"defaultVideoId":"other"},"videos":[{"id":"v3"}],"trailers":[{"source":"s3"}]}`,
+	}
+	metas, err := readCatalog([]byte(`{"metas":[` + strings.Join(titles, ",") + `]}`))
+	if err != nil || len(metas) != len(titles) {
+		t.Fatalf("read %d titles, error %v", len(metas), err)
+	}
+	wantTrailers := []Trailer{{Source: "s1", Name: "First"}, {}, {Source: "s2"}}
+	if !slices.Equal(metas[0].Trailers, wantTrailers) {
+		t.Errorf("first title's trailers: got %+v, want %+v", metas[0].Trailers, wantTrailers)
+	}
+	for i, title := range titles {
+		var want Meta
+		if err := decodeMeta([]byte(title), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(metas[i], want) {
+			t.Errorf("title %d differs from its own description: got %+v, want %+v", i, metas[i], want)
+		}
+	}
+}
+
 func TestInvalidCatalogCreditsStillCountTowardTheBound(t *testing.T) {
 	t.Parallel()
 	genres := `["Dram\u0061",false,{"name":"Comedy"},"Action, adventure"]`
@@ -400,6 +432,24 @@ func BenchmarkReadCatalog(b *testing.B) {
 			for b.Loop() {
 				metas, err := readCatalog(page)
 				if err != nil || len(metas) != 100 || len(metas[99].Cast) < 2 {
+					b.Fatalf("read %d titles, error %v", len(metas), err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkLargeCatalog(b *testing.B) {
+	for _, count := range []int{1000, 10000} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			page := []byte(`{"metas":` + listOf(count, func(i int) string {
+				return fmt.Sprintf(`{"id":"tt%07d","type":"series","name":"Series %d","year":"2024","imdbRating":"7.5","language":"fr","genres":["Drama","Comedy"],"poster":"https://f.example/%d.jpg"}`, i, i, i)
+			}) + `}`)
+			last := fmt.Sprintf("tt%07d", count-1)
+			b.ReportAllocs()
+			for b.Loop() {
+				metas, err := readCatalog(page)
+				if err != nil || len(metas) != count || metas[count-1].ID != last {
 					b.Fatalf("read %d titles, error %v", len(metas), err)
 				}
 			}

@@ -1,7 +1,6 @@
 package library
 
 import (
-	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -61,6 +60,7 @@ type searchTerm struct {
 	// nearable tells, for each of words, whether a name may hold it
 	// nearly (see nearable).
 	nearable []bool
+	unspaced []bool
 }
 
 func newSearchTerm(term string) searchTerm {
@@ -72,8 +72,10 @@ func newSearchTerm(term string) searchTerm {
 		}
 	}
 	t.nearable = make([]bool, len(t.words))
+	t.unspaced = make([]bool, len(t.words))
 	for i, word := range t.words {
 		t.nearable[i] = nearable(word)
+		t.unspaced[i] = strings.ContainsFunc(word, unspaced)
 	}
 	return t
 }
@@ -191,7 +193,7 @@ func (t searchTerm) wordsMatch(name string) match {
 func (t searchTerm) holds(i int, name string, nameWords []string) match {
 	word := t.words[i]
 	switch {
-	case strings.ContainsFunc(word, unspaced) && strings.Contains(name, word) ||
+	case t.unspaced[i] && strings.Contains(name, word) ||
 		slices.ContainsFunc(nameWords, func(w string) bool { return strings.HasPrefix(w, word) }):
 		return matchAllWords
 	case t.nearable[i] && slices.ContainsFunc(nameWords, func(w string) bool { return near(word, w) }):
@@ -244,8 +246,12 @@ const minNearWord = 5
 // that only starts with word is held as typed, not nearly. Only the words
 // of a term that are nearable are asked (see searchTerm).
 func near(word, nameWord string) bool {
+	// Most pairs differ at the first letter. Avoid decoding the rest.
+	if word == "" || nameWord == "" || word[0] != nameWord[0] {
+		return false
+	}
 	a, b := []rune(word), []rune(nameWord)
-	if len(a) < minNearWord || len(b) == 0 || a[0] != b[0] {
+	if len(a) < minNearWord || a[0] != b[0] {
 		return false
 	}
 	most := 1
@@ -255,35 +261,39 @@ func near(word, nameWord string) bool {
 	if len(a)-len(b) > most || len(b)-len(a) > most {
 		return false
 	}
-	return editDistance(a, b) <= most
+	return withinEdits(a, b, most)
 }
 
-// editDistance is how many letters added, left out or changed, or pairs
-// of letters next to each other swapped, make a of b (the optimal string
-// alignment distance).
-func editDistance(a, b []rune) int {
-	// rows holds the distances of the two rows before the current one, and
-	// the current one.
-	rows := make([]int, 3*(len(b)+1))
-	before, previous, current := rows[:len(b)+1], rows[len(b)+1:2*(len(b)+1)], rows[2*(len(b)+1):]
-	for j := range previous {
-		previous[j] = j
+// withinEdits checks the optimal string alignment distance for a budget
+// of one or two edits. Only the diagonals with |j-i| <= most can lead to
+// a match. Keep those, with an out-of-budget cell on either side, for
+// three rows so adjacent letters can still trade places.
+func withinEdits(a, b []rune, most int) bool {
+	const center = 3
+	outside := [7]int{3, 3, 3, 3, 3, 3, 3}
+	before, previous := outside, outside
+	for j := 0; j <= min(most, len(b)); j++ {
+		previous[center+j] = j
 	}
 	for i := 1; i <= len(a); i++ {
-		current[0] = i
-		for j := 1; j <= len(b); j++ {
+		current := outside
+		if i <= most {
+			current[center-i] = i
+		}
+		for j := max(1, i-most); j <= min(len(b), i+most); j++ {
+			k := center + j - i
 			changed := 1
 			if a[i-1] == b[j-1] {
 				changed = 0
 			}
-			current[j] = min(previous[j]+1, current[j-1]+1, previous[j-1]+changed)
+			current[k] = min(previous[k+1]+1, current[k-1]+1, previous[k]+changed)
 			if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
-				current[j] = min(current[j], before[j-2]+1)
+				current[k] = min(current[k], before[k]+1)
 			}
 		}
-		before, previous, current = previous, current, before
+		before, previous = previous, current
 	}
-	return previous[len(b)]
+	return previous[center+len(b)-len(a)] <= most
 }
 
 // unspaced reports whether r is of a script often written without spaces
@@ -296,18 +306,39 @@ func unspaced(r rune) bool {
 // ranked sorts list by the match of each element, those of a match
 // keeping their order, and returns the match of each, in the new order.
 func ranked[T any](list []T, matchOf func(T) match) []match {
-	type ranking struct {
-		m match
-		v T
-	}
-	rankings := make([]ranking, len(list))
-	for i, v := range list {
-		rankings[i] = ranking{matchOf(v), v}
-	}
-	slices.SortStableFunc(rankings, func(a, b ranking) int { return cmp.Compare(a.m, b.m) })
+	// There are only seven ranks. Count their sizes, then place each
+	// result in its rank in source order. A preordered page needs no copy.
+	var next [matchNone + 1]int
 	matches := make([]match, len(list))
-	for i, r := range rankings {
-		list[i], matches[i] = r.v, r.m
+	ordered := true
+	for i, v := range list {
+		m := matchOf(v)
+		next[m]++
+		matches[i] = m
+		if i > 0 && m < matches[i-1] {
+			ordered = false
+		}
+	}
+	if ordered {
+		return matches
+	}
+	start := 0
+	for i, count := range next {
+		next[i] = start
+		start += count
+	}
+	original := slices.Clone(list)
+	for i, m := range matches {
+		list[next[m]] = original[i]
+		next[m]++
+	}
+	// The next positions are now the ends of the ranks.
+	at := 0
+	for rank, end := range next {
+		for at < end {
+			matches[at] = match(rank)
+			at++
+		}
 	}
 	return matches
 }
