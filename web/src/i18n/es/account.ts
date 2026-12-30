@@ -425,9 +425,14 @@ const account: typeof en = {
       nextUpDroppedOn: (service: string) => `Abandonada en ${service}`,
       nextUpShowLabel: (name: string) => `Volver a mostrar ${name} en «A continuación»`,
       nextUpShown: (name: string) => `${name} vuelve a estar en «A continuación».`,
-      combineContinueWatching: 'Combinar «Seguir viendo» y «A continuación»',
+      watchingApps: 'Combinar «Seguir viendo» y «A continuación» en todas las aplicaciones',
+      watchingAppsHelp:
+        'Mantén «Seguir viendo» en el inicio. Primero verás las películas y los episodios que empezaste y después los siguientes episodios de tus otras series. Algunas aplicaciones pueden seguir mostrando el título «A continuación» sin contenido.',
+      appsDefault: (state: string) => `Ajuste del servidor (${state})`,
+      appsSaved: 'Preferencia guardada. Actualiza el inicio de tus aplicaciones.',
+      combineContinueWatching: 'Combinar las dos filas solo en el reproductor web',
       combineHelp:
-        'En el inicio del reproductor web verás primero las películas y los episodios que empezaste y después los siguientes episodios de tus otras series. Mantén activas ambas secciones en Ajustes › Inicio. Las demás aplicaciones organizan su propio inicio.',
+        'Mantén ambas secciones activas en Ajustes › Inicio del reproductor web. Las demás aplicaciones reciben las listas por separado.',
       combineOn:
         'Las dos listas se mostrarán en una fila cuando vuelvas al inicio del reproductor web.',
       combineOff: 'Las dos listas volverán a mostrarse por separado.',
@@ -1193,7 +1198,8 @@ const account: typeof en = {
     webTheme: 'Tema del reproductor web: El del servidor, salvo si tu administrador eligió el tuyo',
     audioRegion: 'Región de audio: Ninguna',
     homeRows: 'Filas de inicio: todas las filas vuelven a mostrarse',
-    separateWatchingRows: 'Mostrar «Seguir viendo» y «A continuación» por separado',
+    separateWatchingRows:
+      'Usar el ajuste del servidor para ambas filas y restablecer la opción del reproductor web',
     nextUpWithResume: 'Eliminar de «Seguir viendo»: deja «A continuación» como está',
     onNowFavoritesOnly:
       'Solo canales favoritos: desactivado, «Transmitiendo ahora» muestra todos los canales, sus favoritos primero',

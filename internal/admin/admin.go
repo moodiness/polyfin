@@ -1074,6 +1074,7 @@ func accountError(w http.ResponseWriter, err error) bool {
 		{accounts.ErrInvalidWatchlistCheckHours, http.StatusBadRequest, "invalid_watchlist_check_hours"},
 		{accounts.ErrInvalidWebTheme, http.StatusBadRequest, "invalid_web_theme"},
 		{accounts.ErrWebThemeLocked, http.StatusForbidden, "web_theme_locked"},
+		{accounts.ErrInvalidWatchingApps, http.StatusBadRequest, "invalid_request"},
 		{accounts.ErrInvalidMoonfin, http.StatusBadRequest, "invalid_moonfin"},
 		{accounts.ErrMoonfinLocked, http.StatusForbidden, "moonfin_locked"},
 		{accounts.ErrInvalidCustomCss, http.StatusBadRequest, "invalid_custom_css"},

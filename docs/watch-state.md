@@ -85,15 +85,23 @@ The web player's Display settings page has two Next Up settings:
 - A rewatch episode under way is left out.
 - The rewatching setting is saved per user in the browser only, as jellyfin-web does. The home and Next Up page send it; other apps may have their own.
 
-**One row on the web player's home screen**
+**One row across apps**
 
-In **My account › Next Up**, turn on **Combine Continue Watching and Next Up**. In the web player's **Settings › Home**, keep both sections enabled. Reopen the home screen to see the change.
+In **My account › Next Up**, set **Combine Continue Watching and Next Up in all apps** to **On**. Keep Continue Watching visible, then refresh Home on each device. In the web player, leave both sections enabled in **Settings › Home**.
 
-- Movies and episodes you can resume come first. The next episodes of your other series follow in their usual order. If you stopped halfway through an episode, you see that episode instead of a suggestion for the same series.
-- Each card keeps its own menu. Removing a suggestion takes the series off Next Up. Removing a title you started clears its resume point. The separate setting for removing the series too still applies.
-- The choice belongs to your account and starts off. Turn it off to restore both rows in their original places. Your history stays the same. Other apps choose how to display the two lists.
+- Continue Watching starts with the titles you paused. If several episodes of a series have saved positions, the most recent one represents the series. All positions remain available in **My account › Continue Watching**.
+- The next episodes of your other series follow in Next Up order. There is one card per series, even on a rewatch. A series page and a library page keep their own Next Up lists.
+- Removing a suggestion takes the series off Next Up. Removing a title you started clears its saved position. The separate option to take the series off Next Up at the same time still applies. Use **My account › Next Up** to restore a removed series.
 
-To keep Continue Watching alone without suggestions, in the web player, open **Settings › Home** and set the section showing **Next Up** (the sixth by default) to **None**.
+The **Server default** choice follows **Settings › General › Combine Continue Watching and Next Up by default**. This starts off. **On** and **Off** override the administrator’s choice for your account, including after a change to the default. Resetting your preferences restores **Server default**.
+
+An app that arranges its own home screen can still show an empty Next Up heading, hide episodes with no saved position or omit Continue Watching entirely. If you prefer the app’s layout, set the all-apps choice to **Off**. This sends both lists separately again.
+
+**One row in the web player only**
+
+When the all-apps choice is off, **Combine the two rows in the web player only** keeps your previous web preference. With both sections enabled, the web player shows your saved positions first, followed by suggestions for the other series. A rewatch and the next unplayed episode of the same series can both appear. Other apps still get separate lists.
+
+To keep Continue Watching alone without suggestions, turn off combining across apps. In the web player, open **Settings › Home** and set the section showing **Next Up** (the sixth by default) to **None**.
 
 - This is saved in the account, so it follows the user across browsers. Other apps have their own home settings.
 - Rows the administrator placed **After Next Up** move up into its place (see [Home rows](home-rows.md#home-rows)).

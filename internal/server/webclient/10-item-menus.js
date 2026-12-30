@@ -1173,7 +1173,7 @@
       var first = resume.call(pair.resume)
       var second = next.call(pair.next)
       var both = Promise.all([first, second]).then(function (answers) {
-        return combineWatching(answers[0], answers[1])
+        return combineWatching(answers[0], answers[1], pair.allApps)
       }).catch(function () {
         // A failed section must not hide the one that did load.
         return null
@@ -1192,7 +1192,7 @@
       return row === pair.resume ? combined.answer : { Items: [] }
     })
   }
-  function combineWatching(resume, next) {
+  function combineWatching(resume, next, allApps) {
     if (!resume || !next || !Array.isArray(resume.Items) || !Array.isArray(next.Items)) return null
     var resuming = Object.create(null)
     var series = Object.create(null)
@@ -1200,14 +1200,18 @@
     var items = []
     resume.Items.forEach(function (item) {
       var id = plainId(item.Id)
-      if (!id || shown[id]) return
-      resuming[id] = shown[id] = true
+      if (!id || shown[id] || (allApps && item.SeriesId && series[plainId(item.SeriesId)])) return
+      // An app embedding the web player may already have the merged
+      // response. A suggestion must still offer Remove from Next Up.
+      shown[id] = true
+      if (!(allApps && item.SeriesId && item.UserData && item.UserData.PlaybackPositionTicks === 0)) resuming[id] = true
       if (item.SeriesId) series[plainId(item.SeriesId)] = true
       items.push(item)
     })
     next.Items.forEach(function (item) {
       var id = plainId(item.Id)
       if (!id || shown[id] || (item.SeriesId && series[plainId(item.SeriesId)])) return
+      if (allApps && item.SeriesId) series[plainId(item.SeriesId)] = true
       shown[id] = true
       items.push(item)
     })

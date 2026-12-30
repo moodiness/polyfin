@@ -248,6 +248,22 @@ func TestMyAccountListsAndChangesTheUsersNextUp(t *testing.T) {
 		t.Errorf("changes: %q", watching.changes)
 	}
 
+	if got.WatchingApps != "" || got.CombineWatchingAppsDefault {
+		t.Errorf("initial layout: %+v", got)
+	}
+	setApps := func(choice string, want int) {
+		t.Helper()
+		status, body, _ := member.call(http.MethodPut, "/account/next-up/settings", map[string]string{"watchingApps": choice})
+		if status != want || status == http.StatusOK && body["watchingApps"] != choice {
+			t.Fatalf("app layout %q: %d %v", choice, status, body)
+		}
+	}
+	setApps("combined", http.StatusOK)
+	setApps("unknown", http.StatusBadRequest)
+	if _, got := nextUp(member); got.WatchingApps != "combined" || got.CombineContinueWatching || got.WithResume {
+		t.Fatalf("changing only apps: %+v", got)
+	}
+
 	// Either switch can change on its own. In particular an older client
 	// sending only withResume must preserve the layout.
 	layout := func(on bool) {
@@ -265,10 +281,10 @@ func TestMyAccountListsAndChangesTheUsersNextUp(t *testing.T) {
 		body["withResume"] != true {
 		t.Fatalf("turning it on: %d %v", status, body)
 	}
-	if _, got := nextUp(member); !got.WithResume || !got.CombineContinueWatching {
+	if _, got := nextUp(member); !got.WithResume || !got.CombineContinueWatching || got.WatchingApps != "combined" {
 		t.Errorf("after turning it on: %+v", got)
 	}
-	if _, got := nextUp(stranger); got.WithResume || got.CombineContinueWatching {
+	if _, got := nextUp(stranger); got.WithResume || got.CombineContinueWatching || got.WatchingApps != "" {
 		t.Errorf("another user after turning it on: %+v", got)
 	}
 	layout(false)
@@ -276,13 +292,28 @@ func TestMyAccountListsAndChangesTheUsersNextUp(t *testing.T) {
 		t.Fatalf("separating the rows changed the removal setting: %+v", got)
 	}
 	layout(true)
+	admin := api.signedIn("administrator", true)
+	base := map[string]any{"serverName": "Polyfin", "quickConnectEnabled": true, "language": "en", "combineWatchingApps": true}
+	if status, body, _ := admin.call(http.MethodPut, "/settings", base); status != http.StatusOK || body["combineWatchingApps"] != true {
+		t.Fatalf("setting the server default: %d %v", status, body)
+	}
+	delete(base, "combineWatchingApps")
+	if status, body, _ := admin.call(http.MethodPut, "/settings", base); status != http.StatusOK || body["combineWatchingApps"] != true {
+		t.Errorf("older client changed the default: %d %v", status, body)
+	}
+	setApps("separate", http.StatusOK)
+	if _, got := nextUp(member); got.WatchingApps != "separate" || !got.CombineWatchingAppsDefault {
+		t.Fatalf("override: %+v", got)
+	}
+	setApps("", http.StatusOK)
+	setApps("separate", http.StatusOK)
 	if status, _, _ := member.call(http.MethodPut, "/account/next-up/settings", map[string]any{}); status != http.StatusBadRequest {
 		t.Errorf("without a value: %d", status)
 	}
 	if status, _, _ := member.call(http.MethodPost, "/account/preferences/reset", nil); status != http.StatusNoContent {
 		t.Fatalf("reset: %d", status)
 	}
-	if _, got := nextUp(member); got.WithResume || got.CombineContinueWatching {
+	if _, got := nextUp(member); got.WithResume || got.CombineContinueWatching || got.WatchingApps != "" || !got.CombineWatchingAppsDefault {
 		t.Errorf("after a reset: %+v", got)
 	}
 }

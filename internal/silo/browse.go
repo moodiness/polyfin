@@ -494,7 +494,8 @@ func (s *Server) sectionOf(r *http.Request, v viewer, id, title string, library 
 	sec.Items = sectionCards(r, result.Items)
 	for i := range sec.Items {
 		sec.Items[i].ItemSource = "in_progress"
-		if sec.Type == nextUpSection {
+		// A combined Continue Watching can include an unstarted episode.
+		if sec.Type == nextUpSection || sec.Items[i].Type == "episode" && sec.Items[i].PositionSeconds == 0 {
 			sec.Items[i].ItemSource = "next_up"
 		}
 	}

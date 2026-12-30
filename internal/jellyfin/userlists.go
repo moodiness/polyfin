@@ -188,6 +188,18 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	term := strings.ToLower(strings.TrimSpace(query(r, "searchTerm")))
+	combined := !hasParent && term == "" && strings.TrimSpace(query(r, "seriesId")) == "" &&
+		slices.Contains(kinds, library.KindEpisode) && h.combineHome(r, user)
+	var suggestions nextUpQuery
+	if combined {
+		entries = oneResumePerSeries(entries)
+		b.nextUpOptions(r, &suggestions)
+		if len(b) != 0 {
+			validationProblem(w, b)
+			return
+		}
+		r = r.WithContext(iptv.CheckOnce(r.Context()))
+	}
 	var playing map[accounts.ID]bool
 	if excludeActive {
 		playing = h.playingItems(r, user)
@@ -224,6 +236,13 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 	}
 	page := window(items, start, limit)
 	total := len(items)
+	if combined && (need < 0 || total < need) {
+		page, total, err = h.combinedPage(r.Context(), user, entries, items, suggestions, playing, start, limit)
+		if err != nil {
+			h.internalError(w, r, err)
+			return
+		}
+	}
 	if !countAll {
 		// Jellyfin then counts what it returns.
 		total = len(page)
@@ -266,6 +285,25 @@ type nextUpQuery struct {
 	resumable, rewatching, noFirst, played bool
 }
 
+// nextUpOptions applies the same episode and date filters to either row.
+func (b bindErrors) nextUpOptions(r *http.Request, q *nextUpQuery) {
+	// As in Jellyfin 12.4, rewatching is off unless asked for
+	// (TvShowsController.GetNextUp, enableRewatching = false).
+	if value, set := b.bool(r, "enableRewatching"); set {
+		q.rewatching = value
+	}
+	if value, set := b.bool(r, "disableFirstEpisode"); set {
+		q.noFirst = value
+	}
+	if raw := strings.TrimSpace(query(r, "nextUpDateCutoff")); raw != "" {
+		if parsed, ok := parseTime(raw); ok {
+			q.cutoff = &parsed
+		} else {
+			b.add("nextUpDateCutoff", notValid(raw))
+		}
+	}
+}
+
 // nextUp lists, for each series the user is watching, the episode to watch
 // next: the first unplayed one after the furthest episode played, or the
 // first one when the user only started episodes of it. Series come in the
@@ -292,28 +330,18 @@ func (h *Handler) nextUp(w http.ResponseWriter, r *http.Request) {
 	if value, set := b.bool(r, "enableResumable"); set {
 		q.resumable = value
 	}
-	// As in Jellyfin 12.4, rewatching is off unless asked for
-	// (TvShowsController.GetNextUp, enableRewatching = false).
-	if value, set := b.bool(r, "enableRewatching"); set {
-		q.rewatching = value
-	}
-	if value, set := b.bool(r, "disableFirstEpisode"); set {
-		q.noFirst = value
-	}
+	b.nextUpOptions(r, &q)
 	countAll := true
 	if value, set := b.bool(r, "enableTotalRecordCount"); set {
 		countAll = value
 	}
-	if raw := strings.TrimSpace(query(r, "nextUpDateCutoff")); raw != "" {
-		if parsed, ok := parseTime(raw); ok {
-			q.cutoff = &parsed
-		} else {
-			b.add("nextUpDateCutoff", notValid(raw))
-		}
-	}
 	options := dtoOptionsOf(r, b)
 	user, ok := h.viewer(w, r, b, notFoundProblem)
 	if !ok {
+		return
+	}
+	if q.series == nil && q.parent == nil && h.combineHome(r, user) {
+		h.writeListed(w, r, user, nil, start, 0, options)
 		return
 	}
 	// The answer's items read the IPTV sources as Next Up did.
@@ -357,6 +385,10 @@ func (h *Handler) nextUpPage(ctx context.Context, user accounts.User, q nextUpQu
 	if err != nil {
 		return nil, 0, err
 	}
+	return h.describeNextUp(ctx, user, entries, start, limit)
+}
+
+func (h *Handler) describeNextUp(ctx context.Context, user accounts.User, entries []nextUpEntry, start, limit int) ([]library.Item, int, error) {
 	// Only the episodes of the page are described, in order, more as some
 	// are left out: those of a series the user can no longer reach, as
 	// parental control tells, or that Polyfin can no longer list. The

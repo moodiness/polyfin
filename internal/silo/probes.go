@@ -226,36 +226,38 @@ func (s *Server) authProviders(w http.ResponseWriter, _ *http.Request) {
 	}{[]struct{}{}, true})
 }
 
-// dismiss takes a card off Continue Watching: its resume point goes, as
-// the web player's "Remove from Continue Watching" takes it off. Polyfin
-// keeps no way to take a series off Next Up but playing it.
+// A combined row can contain both resume points and Next Up suggestions.
+// Apps can dismiss by the row's name or by the card's item_source.
 func (s *Server) dismiss(w http.ResponseWriter, r *http.Request, v viewer) {
+	var action string
 	switch r.PathValue("surface") {
 	case resumeSection:
-		var body struct{}
-		if r.ContentLength != 0 && !decode(w, r, &body) {
-			return
-		}
-		i, ok := s.itemOf(w, r, v, r.PathValue("id"))
-		if !ok {
-			return
-		}
-		a, err := s.call(r, v, http.MethodDelete, "/Polyfin/UserItems/"+i.Id+"/Resume", nil, nil)
-		switch {
-		case err != nil:
-			s.internalError(w, r, err)
-		case a.status == http.StatusBadRequest:
-			// Nothing to resume: the card is gone already.
-			w.WriteHeader(http.StatusNoContent)
-		case !a.ok():
-			s.jellyfinRefusal(w, r, a)
-		default:
-			w.WriteHeader(http.StatusNoContent)
-		}
+		action = "Resume"
 	case nextUpSection:
-		problem(w, http.StatusNotImplemented, "capability_unsupported", "This server takes series off Next Up only once they are played.")
+		action = "NextUp"
 	default:
 		validationProblem(w, "path.surface", "unsupported", "surface is continue_watching or next_up.")
+		return
+	}
+	var body struct{}
+	if r.ContentLength != 0 && !decode(w, r, &body) {
+		return
+	}
+	i, ok := s.itemOf(w, r, v, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	a, err := s.call(r, v, http.MethodDelete, "/Polyfin/UserItems/"+i.Id+"/"+action, nil, nil)
+	switch {
+	case err != nil:
+		s.internalError(w, r, err)
+	case action == "Resume" && a.status == http.StatusBadRequest:
+		// Nothing to resume: the card is gone already.
+		w.WriteHeader(http.StatusNoContent)
+	case !a.ok():
+		s.jellyfinRefusal(w, r, a)
+	default:
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

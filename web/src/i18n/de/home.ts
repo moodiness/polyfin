@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.181.0':
+          'Unter Mein Konto › Als Nächstes kannst du „Weiterschauen“ und „Als Nächstes“ jetzt in allen Apps zusammenfassen. Die Servervorgabe findest du unter Einstellungen › Allgemein.',
         '0.180.0':
           'Kann deine App eine Untertitelspur nicht anzeigen, behält Polyfin deine Auswahl für die nächste Folge bei. Ist eine Serie bereits betroffen, wähle die Spur einmal in einer kompatiblen App aus.',
         '0.179.0':

@@ -424,9 +424,14 @@ const account: typeof en = {
       nextUpDroppedOn: (service: string) => `Abandonada no ${service}`,
       nextUpShowLabel: (name: string) => `Mostrar ${name} em A seguir novamente`,
       nextUpShown: (name: string) => `${name} voltou para A seguir.`,
-      combineContinueWatching: 'Combinar Continuar assistindo e A seguir',
+      watchingApps: 'Combinar “Continuar assistindo” e “A seguir” em todos os aplicativos',
+      watchingAppsHelp:
+        'Mantenha “Continuar assistindo” na tela inicial. Primeiro aparecem os filmes e episódios em andamento, depois os próximos episódios das outras séries. Alguns aplicativos podem manter o título “A seguir” sem conteúdo.',
+      appsDefault: (state: string) => `Padrão do servidor (${state})`,
+      appsSaved: 'Preferência salva. Atualize a tela inicial dos aplicativos.',
+      combineContinueWatching: 'Combinar as duas fileiras apenas no reprodutor web',
       combineHelp:
-        'Na tela inicial do reprodutor web, veja primeiro os filmes e episódios que você começou e depois os próximos episódios das outras séries. Mantenha as duas seções ativas em Configurações › Início. Os outros aplicativos organizam a própria tela inicial.',
+        'Mantenha as duas seções ativas em Configurações › Início do reprodutor web. Os outros aplicativos recebem as listas separadas.',
       combineOn:
         'As duas listas aparecerão em uma única fileira quando você voltar ao início do reprodutor web.',
       combineOff: 'As duas listas voltarão a aparecer separadamente.',
@@ -1187,7 +1192,8 @@ const account: typeof en = {
       'Tema do player web: O do servidor, a menos que seu administrador tenha escolhido o seu',
     audioRegion: 'Região do áudio: Nenhuma',
     homeRows: 'Fileiras do início: todas as fileiras voltam a aparecer',
-    separateWatchingRows: 'Mostrar Continuar assistindo e A seguir separadamente',
+    separateWatchingRows:
+      'Usar o padrão do servidor para as duas fileiras e redefinir a opção do reprodutor web',
     nextUpWithResume: 'Remover de Continuar assistindo: deixa A seguir como está',
     onNowFavoritesOnly:
       'Somente canais favoritos: desativado, Em Exibição mostra todos os canais, seus favoritos primeiro',

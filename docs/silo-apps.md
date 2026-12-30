@@ -69,7 +69,8 @@ Home shows these rows:
 Library rows follow the order the user set for their libraries, without those they left out of their latest titles.
 
 - The apps may ask for each row's first titles only (`item_limit`), and open the rest on the row's own page.
-- Removing a card from Continue Watching takes off its resume point, as in the web player.
+- With [one row across apps](watch-state.md#continue-watching-and-next-up), Continue Watching holds both kinds of cards. The layout omits the empty Next Up row. Cards keep their source, `in_progress` or `next_up`.
+- Removing a title in progress clears its resume point. Removing a suggestion takes its series off Next Up and keeps its history. A series can be restored in **My account › Next Up**.
 - Home's layout names the same rows without their titles. From it, the Android TV app fills the TV's Watch Next row, and the Apple TV app its Top Shelf, with Continue Watching and Next Up (see [Home layout](#home-layout)).
 
 ### Libraries
@@ -252,7 +253,6 @@ During and after a playback:
   - A title's page shows no row of the collections it is in.
   - Lists of a user's own MDBList account are not offered.
 - **Customizing rows in the Apple apps:** the Customize Home button, and Customize Rows on a library's page or in the Apple TV app's settings, open an editor that does not load, as Polyfin does not serve the rows a profile chose. Home shows the rows the administrator sets (see [Home layout](#home-layout)).
-- **Taking a series off Next Up:** refused as not supported. Playing the series moves it on.
 - **Hiding watches from the history:** mark a title unplayed instead.
 - **Other features:** refreshing a person's details, trending or popular titles, and episodes labeled by their air date instead of their numbers, as Silo labels a sports league's episodes.
 - **Playback features the apps can use but Polyfin does not offer, and so does not announce:**

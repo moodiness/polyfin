@@ -74,6 +74,9 @@ const settings = {
     legacyAuthorization: 'Allow legacy authorization',
     legacyAuthorizationHelp:
       'Accepts the old X-Emby-* headers, the api_key parameter and the Emby scheme for apps that still need them. Off by default, like Jellyfin 12.4.',
+    combineWatchingApps: 'Combine Continue Watching and Next Up by default',
+    combineWatchingAppsHelp:
+      'Show one row in all apps for accounts that follow the server default. Each viewer can choose their own layout in My account › Next Up.',
     siloApps: 'Allow Silo’s apps',
     siloAppsHelp:
       'Lets Silo’s apps for iPhone, iPad, Apple TV, Mac and Android sign in and play, under Silo’s API at /api/v2, as Jellyfin apps do, within each user’s limits. Off, that API answers nothing.',

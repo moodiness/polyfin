@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.181.0':
+          'In My account › Next Up, you can now combine Continue Watching and Next Up across apps. Administrators can set the default in Settings › General.',
         '0.180.0':
           'If your app cannot play a subtitle track, Polyfin keeps your preference for the next episode. For a series already affected, select the track once in an app that can display it.',
         '0.179.0':

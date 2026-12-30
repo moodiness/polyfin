@@ -718,12 +718,14 @@ func (h *Handler) customRowsAnswer(w http.ResponseWriter, r *http.Request) {
 		}
 		result = append(result, dto)
 	}
-	// The player combines the two sections it already requested. Keep the
-	// standard listings intact for apps that use them elsewhere.
+	// The web player pairs the two sections itself, keeping its full
+	// Next Up link, local filters and separate actions for each card.
+	allApps := h.Accounts.Settings().CombineWatchingFor(user)
 	writeJSON(w, http.StatusOK, struct {
 		Items                   []CustomRowDto
 		CombineContinueWatching bool `json:",omitempty"`
-	}{result, user.CombineContinueWatching})
+		CombineWatchingApps     bool `json:",omitempty"`
+	}{result, user.CombineContinueWatching || allApps, allApps})
 	for _, items := range titles {
 		h.listRowAhead(r.Context(), user, items)
 	}

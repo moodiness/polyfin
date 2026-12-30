@@ -221,6 +221,9 @@ type User struct {
 	// CombineContinueWatching puts Next Up in the web player's Continue
 	// Watching row. It changes neither list nor how removals work.
 	CombineContinueWatching bool
+	// WatchingApps overrides the server's home layout for this account.
+	// An empty choice follows Settings.CombineWatchingApps.
+	WatchingApps string
 	// OnNowFavoritesOnly has On Now, and the Live TV pages' programmes on
 	// now, list only the user's favorite channels, or every channel when
 	// those air nothing; without it, the favorites come first. The user's
@@ -263,6 +266,9 @@ type NewUser struct {
 	// only; it then needs no password.
 	ProviderOnly bool
 }
+
+// ErrInvalidWatchingApps reports an unknown choice for the home lists.
+var ErrInvalidWatchingApps = errors.New("invalid home list layout")
 
 // UserChanges lists the fields to update; nil fields are kept.
 type UserChanges struct {
@@ -361,6 +367,8 @@ type UserChanges struct {
 	NextUpWithResume *bool
 	// CombineContinueWatching, see User.
 	CombineContinueWatching *bool
+	// WatchingApps, see User.
+	WatchingApps *string
 	// OnNowFavoritesOnly, see User.
 	OnNowFavoritesOnly *bool
 	// PrerollsOff, see User.
@@ -528,7 +536,7 @@ const userColumns = "id, name, is_administrator, is_hidden, is_disabled, created
 	"provider_issuer, provider_link_email, " +
 	"provider_only, web_theme, web_theme_locked, audio_region, remote_access, live_tv_channels, local_first, next_up_with_resume, " +
 	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked, on_now_favorites_only, iptv_playlists, prerolls_off, " +
-	"speech_subtitles, stremio_addon, subsonic_apps, version_filters, combine_continue_watching"
+	"speech_subtitles, stremio_addon, subsonic_apps, version_filters, combine_continue_watching, watching_apps"
 
 // fields lists where the userColumns of a row go.
 func (user *User) fields() []any {
@@ -545,7 +553,7 @@ func (user *User) fields() []any {
 		&user.ProviderOnly, &user.WebTheme, &user.WebThemeLocked, &user.AudioRegion, &user.RemoteAccess, &user.LiveTvChannels, &user.LocalFirst,
 		&user.NextUpWithResume, &user.BoostVolume, &user.ConvertSound, &user.InterfaceSize, &user.PreferencesResetAt,
 		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly, &user.IptvPlaylists, &user.PrerollsOff, &user.SpeechSubtitles, &user.StremioAddon,
-		&user.SubsonicApps, &user.VersionFilters, &user.CombineContinueWatching}
+		&user.SubsonicApps, &user.VersionFilters, &user.CombineContinueWatching, &user.WatchingApps}
 }
 
 func scanUser(row pgx.Row) (User, error) {
@@ -989,6 +997,9 @@ func (changes UserChanges) prepare() (userUpdate, error) {
 	if changes.Moonfin != nil && !slices.Contains(MoonfinChoices, *changes.Moonfin) {
 		return u, ErrInvalidMoonfin
 	}
+	if choice := changes.WatchingApps; choice != nil && *choice != "" && *choice != "combined" && *choice != "separate" {
+		return u, ErrInvalidWatchingApps
+	}
 	if changes.AudioRegion != nil && *changes.AudioRegion != "" && !localization.AudioVariantOffered(*changes.AudioRegion) {
 		return u, ErrInvalidAudioRegion
 	}
@@ -1149,7 +1160,8 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 			stremio_addon = coalesce($52, stremio_addon),
 			subsonic_apps = coalesce($53, subsonic_apps),
 			version_filters = coalesce($54::jsonb, version_filters),
-			combine_continue_watching = coalesce($55, combine_continue_watching)
+			combine_continue_watching = coalesce($55, combine_continue_watching),
+			watching_apps = coalesce($56, watching_apps)
 		WHERE id = $1 RETURNING `+userColumns,
 		id, u.name, u.hash, changes.IsAdministrator, changes.IsHidden, changes.IsDisabled,
 		changes.Parental != nil, u.parental.MaxRating, u.parental.MaxSubRating, u.parental.BlockUnrated,
@@ -1162,7 +1174,7 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 		changes.WebTheme, changes.WebThemeLocked, changes.AudioRegion, changes.RemoteAccess, u.channels, changes.LocalFirst,
 		changes.NextUpWithResume, changes.BoostVolume, changes.ConvertSound, changes.InterfaceSize, endsAt,
 		changes.Moonfin, changes.MoonfinLocked, changes.OnNowFavoritesOnly, changes.IptvPlaylists, changes.PrerollsOff, changes.SpeechSubtitles, changes.StremioAddon,
-		changes.SubsonicApps, u.versions, changes.CombineContinueWatching))
+		changes.SubsonicApps, u.versions, changes.CombineContinueWatching, changes.WatchingApps))
 	if uniqueViolation(err) {
 		return User{}, nil, ErrNameTaken
 	}

@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.181.0':
+          'En Mi cuenta › A continuación ya puedes combinar «Seguir viendo» y «A continuación» en todas tus aplicaciones. El administrador puede elegir el valor predeterminado en Ajustes › General.',
         '0.180.0':
           'Si tu aplicación no puede mostrar una pista de subtítulos, Polyfin conserva tu elección para el siguiente episodio. Si ya te ocurrió con una serie, vuelve a elegir la pista en una aplicación compatible.',
         '0.179.0':

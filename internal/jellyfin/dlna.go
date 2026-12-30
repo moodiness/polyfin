@@ -271,7 +271,20 @@ func (h *Handler) ContinueWatching(ctx context.Context, user accounts.User) ([]l
 	if err != nil {
 		return nil, err
 	}
-	return h.resumeItems(ctx, user, entries, resumeKinds)
+	combined := h.Accounts.Settings().CombineWatchingFor(user)
+	if combined {
+		entries = oneResumePerSeries(entries)
+	}
+	items, err := h.resumeItems(ctx, user, entries, resumeKinds)
+	if err != nil || !combined {
+		return items, err
+	}
+	items, err = h.withoutHomeExcludes(ctx, user, items)
+	if err != nil {
+		return nil, err
+	}
+	page, _, err := h.combinedPage(ctx, user, entries, items, nextUpQuery{}, nil, 0, -1)
+	return page, err
 }
 
 // NextUp lists the page of what Next Up lists user from start, count

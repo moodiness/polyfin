@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.181.0':
+          'Dans Mon compte › À suivre, vous pouvez désormais regrouper «\u202fContinuer de regarder\u202f» et «\u202fÀ suivre\u202f» dans toutes vos applications. L’administrateur peut choisir le réglage par défaut dans Paramètres › Général.',
         '0.180.0':
           'Si votre application ne peut pas afficher les sous-titres, Polyfin conserve votre choix pour le prochain épisode. Pour une série déjà touchée, sélectionnez à nouveau la piste dans une application compatible.',
         '0.179.0':

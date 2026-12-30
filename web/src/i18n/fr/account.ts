@@ -428,10 +428,15 @@ const account: typeof en = {
       nextUpDroppedOn: (service: string) => `Abandonnée sur ${service}`,
       nextUpShowLabel: (name: string) => `Afficher de nouveau ${name} dans «\u202fÀ suivre\u202f»`,
       nextUpShown: (name: string) => `${name} est de retour dans «\u202fÀ suivre\u202f».`,
-      combineContinueWatching:
-        'Regrouper «\u202fContinuer de regarder\u202f» et «\u202fÀ suivre\u202f»',
+      watchingApps:
+        'Regrouper «\u202fContinuer de regarder\u202f» et «\u202fÀ suivre\u202f» dans toutes les applications',
+      watchingAppsHelp:
+        'Gardez «\u202fContinuer de regarder\u202f» sur l’accueil. Les films et épisodes en cours apparaissent en premier, suivis des prochains épisodes de vos autres séries. Certaines applications peuvent garder un titre «\u202fÀ suivre\u202f» vide.',
+      appsDefault: (state: string) => `Réglage du serveur (${state})`,
+      appsSaved: 'Préférence enregistrée. Actualisez l’accueil de vos applications.',
+      combineContinueWatching: 'Regrouper les deux rangées dans le lecteur web uniquement',
       combineHelp:
-        'Sur l’accueil du lecteur web, retrouvez d’abord les films et épisodes en cours, puis les prochains épisodes de vos autres séries. Gardez les deux sections activées dans Paramètres › Accueil. Les autres applis gèrent leur propre accueil.',
+        'Gardez les deux sections activées dans Paramètres › Accueil du lecteur web. Les autres applications reçoivent les deux listes séparément.',
       combineOn:
         'Les deux listes seront regroupées à la prochaine ouverture de l’accueil du lecteur web.',
       combineOff: 'Les deux listes s’afficheront de nouveau séparément.',
@@ -1204,7 +1209,7 @@ const account: typeof en = {
     audioRegion: 'Région audio\u202f: Aucune',
     homeRows: 'Rangées d’accueil\u202f: toutes les rangées s’affichent de nouveau',
     separateWatchingRows:
-      'Afficher «\u202fContinuer de regarder\u202f» et «\u202fÀ suivre\u202f» séparément',
+      'Reprendre le réglage du serveur pour les deux rangées et désactiver le regroupement propre au lecteur web',
     nextUpWithResume:
       'Retirer de «\u202fContinuer de regarder\u202f»\u202f: laisse «\u202fÀ suivre\u202f» tel quel',
     onNowFavoritesOnly:

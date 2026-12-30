@@ -159,6 +159,8 @@ const SectionForm = memo(function SectionForm({
     // The themes users are given follow the server's and its Custom texts.
     void queryClient.invalidateQueries({ queryKey: queryKeys.webThemes })
     void queryClient.invalidateQueries({ queryKey: queryKeys.ownWebTheme })
+    // My account shows whether the server combines the two home lists.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.ownNextUp })
     // A user's age limit is picked among the rating country's ratings.
     void queryClient.invalidateQueries({ queryKey: queryKeys.parentalRatings })
   }
