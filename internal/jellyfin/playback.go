@@ -94,6 +94,7 @@ func (h *Handler) record(r *http.Request, event playbackEvent, state playback.Pl
 	if event != playbackStopped {
 		current, switched = h.leaveTitle(played, title, event, session)
 	}
+	state.SubtitleFallback = h.trackChoices.fallbackFor(c.User.ID, c.Device.ID, title, event, state, before)
 	switch event {
 	case playbackStarted:
 		h.sessions.Start(c.Device.ID, c.User.ID, state)
@@ -775,6 +776,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		selection = &chosen.version
 	}
 	h.awaitVersion(r.Context(), item, grant, session, selection)
+	h.trackChoices.offered(grant, item.ID, chosen.id, session, chosen.decision.SubtitleOmitted)
 	h.titles.offered(grant.Device, session)
 	request.trace.Source = chosen.version.Addon
 	request.trace.sources.Version = chosen.version.ID
@@ -1203,6 +1205,7 @@ func (h *Handler) decideTracks(p playable, version library.Version, streams []pl
 			without.SubtitleStreamIndex = new(-1)
 			if retry := playback.Decide(profile, described, without); retry.DirectPlay {
 				decision, options = retry, without
+				decision.SubtitleOmitted = true
 			}
 		}
 		if decision.DirectPlay {
@@ -1245,6 +1248,7 @@ func (h *Handler) decideTracks(p playable, version library.Version, streams []pl
 			without.SubtitleStreamIndex = new(-1)
 			if retry := playback.Decide(request.DeviceProfile, described, without); retry.DirectPlay || (retry.Streamed() && !decision.Streamed()) {
 				decision = retry
+				decision.SubtitleOmitted = true
 			}
 		}
 	}

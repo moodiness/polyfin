@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.180.0':
+          'Se la tua app non può mostrare i sottotitoli, Polyfin conserva la tua scelta per il prossimo episodio. Se il problema si è già verificato per una serie, seleziona di nuovo la traccia in un’app compatibile.',
         '0.179.0':
           'In Versioni puoi confrontare la lista inviata da Polyfin con ciò che la TV mostra e riproduce. Una lista Xtream chiusa male non elimina più canali. Attivare un altro catalogo mantiene i tentativi programmati.',
         '0.178.0':

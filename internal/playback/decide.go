@@ -91,6 +91,9 @@ type Decision struct {
 	AudioStreamIndex int
 	// SubtitleStreamIndex is the chosen subtitle track, -1 if none.
 	SubtitleStreamIndex int
+	// SubtitleOmitted means the server retried without a selected
+	// subtitle so the app could play the video.
+	SubtitleOmitted bool
 	// Subtitles gives each subtitle stream's delivery, keyed by stream
 	// index.
 	Subtitles map[int]SubtitleDelivery

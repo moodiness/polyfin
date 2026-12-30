@@ -108,6 +108,10 @@ type speechState struct {
 	mu      sync.Mutex
 	jobs    []library.Version
 	running bool
+	// Close cancels the read in progress and waits for FFmpeg to exit.
+	ctx    context.Context
+	cancel context.CancelFunc
+	loops  sync.WaitGroup
 	// found are the versions whose speech was looked for, unknown those
 	// it was not lately, and failed those it could not be found for, for
 	// a while.
@@ -137,7 +141,10 @@ type speechState struct {
 }
 
 func newSpeechState() speechState {
+	ctx, cancel := context.WithCancel(Background(context.Background()))
 	return speechState{
+		ctx:         ctx,
+		cancel:      cancel,
 		found:       cache.New[accounts.ID, storedSpeech](2000, time.Hour),
 		unknown:     cache.New[accounts.ID, struct{}](2000, time.Minute),
 		failed:      cache.New[accounts.ID, error](2000, failureTTL),
@@ -174,14 +181,27 @@ func (s *Service) FindSpeech(version library.Version) {
 	}
 	s.speech.mu.Lock()
 	defer s.speech.mu.Unlock()
+	if s.speech.ctx.Err() != nil {
+		return
+	}
 	if len(s.speech.jobs) == speechQueue || slices.ContainsFunc(s.speech.jobs, func(v library.Version) bool { return v.ID == version.ID }) {
 		return
 	}
 	s.speech.jobs = append(s.speech.jobs, version)
 	if !s.speech.running {
 		s.speech.running = true
-		go s.findQueuedSpeech()
+		s.speech.loops.Go(s.findQueuedSpeech)
 	}
+}
+
+// stopSpeech drops queued reads. A version still needing a reference
+// will be queued again on its first play after the restart.
+func (s *Service) stopSpeech() {
+	s.speech.mu.Lock()
+	s.speech.cancel()
+	s.speech.jobs = nil
+	s.speech.mu.Unlock()
+	s.speech.loops.Wait()
 }
 
 // findQueuedSpeech finds the speech of the versions queued, one at a time,
@@ -206,7 +226,7 @@ func (s *Service) findQueuedSpeech() {
 // not tried again for a while, as one whose speech could not be found;
 // the queue goes on.
 func (s *Service) findQueued(version library.Version) {
-	ctx, cancel := context.WithTimeout(Background(context.Background()), speechTime)
+	ctx, cancel := context.WithTimeout(s.speech.ctx, speechTime)
 	defer cancel()
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -222,11 +242,14 @@ func (s *Service) findQueued(version library.Version) {
 // before. A version whose speech cannot be found for now is not tried
 // again for a while.
 func (s *Service) findSpeech(ctx context.Context, version library.Version) {
-	if _, found := s.storedSpeech(ctx, version.ID); found {
+	if _, found := s.storedSpeech(ctx, version.ID); found || ctx.Err() != nil {
 		return
 	}
 	started := time.Now()
 	kind, reference, err := s.speechReference(ctx, version)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return
+	}
 	if err != nil {
 		s.speech.failed.Put(version.ID, err)
 		s.logger.Info("The speech of a version could not be found", "addon", version.AddonLog, "error", err)

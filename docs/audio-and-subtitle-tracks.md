@@ -108,6 +108,7 @@ When a user picks audio or subtitles other than the default, Polyfin remembers i
 - A choice is the language, never the track number, which differs across versions and episodes; untagged tracks are not remembered. Subtitles keep forced and hearing-impaired flags; "no subtitles" counts.
 - A regional variant is remembered only when it differs from the user's **Audio region** in that language, such as France against **French (Quebec)** (see [Regional audio](#regional-audio)).
 - Polyfin learns choices from track changes in `POST /Sessions/Playing` and `POST /Sessions/Playing/Progress`: a non-default track becomes the choice, the one the user's languages play anyway forgets it. A picture subtitle's text copy counts as the original.
+- When Polyfin leaves out a subtitle to let an app play the video, the app may report the resulting `-1` (off). Polyfin keeps the previous subtitle choice for the movie or series. The same report can still change the preferred audio language. Selecting a subtitle during playback and then turning it off saves the new choice.
 - Later, the choice outranks the user's languages and server defaults in a title's details and `PlaybackInfo`, but a track the app names there wins.
 - Audio in the chosen language ranks: the remembered variant, else the **Audio region** of that language; no known region; another region. The flagged track breaks ties, or leads with neither.
 - Subtitles equally forced come first; hearing-impaired first if chosen so.

@@ -18,6 +18,10 @@ import (
 // subtitles.
 func (p skipSetup) tracksOf(t *testing.T, version library.Version, audio, subtitles []string) {
 	t.Helper()
+	p.storeTracks(t, version, testTracks(audio, subtitles))
+}
+
+func testTracks(audio, subtitles []string) []media.Stream {
 	streams := []media.Stream{{Index: 0, Type: "video", Codec: "h264", Profile: "High", Level: 40, Width: 1920, Height: 1080,
 		FrameRate: 24, AverageRate: 24, PixelFormat: "yuv420p", BitDepth: 8}}
 	for i, language := range audio {
@@ -27,10 +31,31 @@ func (p skipSetup) tracksOf(t *testing.T, version library.Version, audio, subtit
 	for _, language := range subtitles {
 		streams = append(streams, media.Stream{Index: len(streams), Type: "subtitle", Codec: "subrip", Language: language})
 	}
-	data, _ := json.Marshal(media.Analysis{Format: "matroska,webm", Duration: 45 * time.Minute, Remote: true, Streams: streams})
+	return streams
+}
+
+func (p skipSetup) storeTracks(t *testing.T, version library.Version, streams []media.Stream) {
+	t.Helper()
+	data, err := json.Marshal(media.Analysis{Format: "matroska,webm", Duration: 45 * time.Minute, Remote: true, Streams: streams})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := p.pool.Exec(t.Context(), "INSERT INTO media_analyses (version_id, analysis) VALUES ($1, $2)", version.ID, data); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (p skipSetup) pilot(t *testing.T) string {
+	t.Helper()
+	var episodes QueryResult
+	p.get(t, "/Shows/"+p.series+"/Episodes", p.token, &episodes)
+	for _, item := range episodes.Items {
+		if item.Name == "Pilot" {
+			return item.Id
+		}
+	}
+	t.Fatal("no pilot in series")
+	return ""
 }
 
 // A track picked on an episode is chosen by default on the next ones, in
@@ -41,14 +66,7 @@ func (p skipSetup) tracksOf(t *testing.T, version library.Version, audio, subtit
 func TestTracksChosenOnAnEpisodeAreTheDefaultOnTheNext(t *testing.T) {
 	t.Parallel()
 	p := skipping(t)
-	var episodes QueryResult
-	p.get(t, "/Shows/"+p.series+"/Episodes", p.token, &episodes)
-	pilot := ""
-	for _, item := range episodes.Items {
-		if item.Name == "Pilot" {
-			pilot = item.Id
-		}
-	}
+	pilot := p.pilot(t)
 	first, second := p.versions(t, pilot), p.versions(t, p.episode)
 	// S01E01's first cut: English (flagged) and Japanese audio, English
 	// subtitles. S01E02's second cut numbers its tracks otherwise, and its
