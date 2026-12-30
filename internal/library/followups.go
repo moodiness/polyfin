@@ -603,6 +603,7 @@ func (s *Service) forgetVersionLists(ctx context.Context, addon *accounts.ID) (i
 	dropAll(s.noticed, of)
 	dropAll(tracked.nothing, of)
 	dropAll(s.failedLately, of)
+	s.parsedLabels.DeleteFunc(func(key labelInput, _ parsedLabels) bool { return of(key.addon) })
 	s.versions.DeleteFunc(func(_ accounts.ID, version Version) bool {
 		return of(version.Origin.Addon) || slices.ContainsFunc(version.Mirrors, func(mirror Version) bool { return of(mirror.Origin.Addon) })
 	})

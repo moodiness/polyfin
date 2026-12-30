@@ -2,12 +2,53 @@ package jellyfin
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/testdb/migrated"
 )
+
+// Ordering, naming, tracks, downloads and chapters share the details
+// request's read. A missing analysis can appear before the next request.
+func TestItemDetailsReadAnalysesOncePerOpening(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{1, 58} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			t.Parallel()
+			db, c := countedPool(t, migrated.New(t))
+			s := newServerFromPool(t, db, 10, "ffprobe-not-installed", "ffmpeg-not-installed", nil, nil)
+			p := manyOn(t, s, manyVersionsAddon(t, n, nil))
+			p.setting(t, func(settings *accounts.Settings) {
+				settings.PrepareAhead = false
+				settings.VersionNames = "short"
+				settings.VersionOrder = []string{"size-small"}
+			})
+			details := func() MediaSourceInfo {
+				t.Helper()
+				c.reset()
+				var dto BaseItemDto
+				if code := p.get(t, "/Items/"+p.movie, p.token, &dto); code != http.StatusOK || dto.MediaSources == nil || len(*dto.MediaSources) != n {
+					t.Fatalf("details: %d, sources %v", code, dto.MediaSources)
+				}
+				if reads := sentWith(c, "FROM media_analyses WHERE"); reads != 1 {
+					t.Errorf("%d reads of media analyses, want one\n%s", reads, c.mostSent(12))
+				}
+				return (*dto.MediaSources)[0]
+			}
+			if first := details(); first.Id != p.movie || len(first.MediaStreams) != 0 {
+				t.Fatalf("before analysis: %+v", first)
+			}
+			p.analyzed(t, p.versions[0], "h264-aac-mp4")
+			if first := details(); first.Id != p.movie || len(first.MediaStreams) < 2 || first.MediaStreams[0].Codec != "h264" {
+				t.Fatalf("after analysis: %s, tracks %+v", first.Id, first.MediaStreams)
+			}
+		})
+	}
+}
 
 // A title and its hinted subtitle search share the reads of one request.
 // A second playback, even on the same device, must read its own files.

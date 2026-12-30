@@ -391,8 +391,11 @@ func (h *Handler) prepareVersionsThen(ctx context.Context, key preparationKey, v
 // preparedVersions at most.
 func preparedOrder(settings accounts.Settings, versions []library.Version, opened accounts.ID) []library.Version {
 	at := openedIndex(opened, versions)
-	order := append([]library.Version{versions[at]}, slices.Delete(slices.Clone(versions), at, at+1)...)
-	return order[:min(len(order), preparedVersions, max(settings.VersionAttempts, 1))]
+	order := make([]library.Version, min(len(versions), preparedVersions, max(settings.VersionAttempts, 1)))
+	order[0] = versions[at]
+	n := copy(order[1:], versions[:at])
+	copy(order[1+n:], versions[at+1:])
+	return order
 }
 
 // preparable is versions without those a preparation leaves out: those
