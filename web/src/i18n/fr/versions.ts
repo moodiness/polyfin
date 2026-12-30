@@ -85,6 +85,23 @@ const versions: typeof en = {
       later: 'Choix mémorisé plus bas',
       missing: 'Choix mémorisé absent',
     },
+    tvReport: {
+      app: 'Application TV (facultatif)',
+      omit: 'Ne pas inclure les observations sur la TV',
+      unknown: 'Non vérifié',
+      sent: (count: number) =>
+        `Dernière liste envoyée par Polyfin à cette application · ${count} version${count > 1 ? 's' : ''}`,
+      noResponse: 'Aucune liste envoyée récemment à cette application.',
+      counter: 'Compteur de versions sur la TV',
+      visible: 'Versions visibles dans le menu TV',
+      remembered: 'Choix mémorisé dans le menu TV',
+      play: 'Avec le bouton Lecture sur la TV',
+      played: {
+        saved: 'La version mémorisée démarre',
+        other: 'Une autre version démarre',
+        none: 'La lecture ne démarre pas',
+      },
+    },
     lastLookup: (ms: string) => `Dernière recherche en ${ms} ms`,
     sourceStates: {
       known: 'A répondu',

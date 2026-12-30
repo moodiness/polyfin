@@ -3,8 +3,36 @@ import { measurement, releaseNumber } from './report.ts'
 
 // Only known codes can leave the page. A provider can put an address,
 // a token or a file name even in the text of a refusal or a label.
-function code(value: string | undefined, allowed: readonly string[]) {
-  return value && allowed.includes(value) ? value : null
+function code<const T extends string>(value: string | undefined, allowed: readonly T[]) {
+  return allowed.find((known) => known === value) ?? null
+}
+
+export const tvApps = ['Moonfin', 'Jellyfin for Android TV'] as const
+const positions = ['first', 'later', 'missing'] as const
+
+export type TVObservation = {
+  app: string
+  counter?: string
+  visible?: string
+  remembered?: string
+  play?: string
+}
+
+// Reject the whole input, including a pasted link that happens to contain digits.
+export function tvCount(value?: string) {
+  return typeof value === 'string' && /^\d{1,6}$/.test(value) ? Number(value) : null
+}
+
+function observation(tv: TVObservation) {
+  const app = code(tv.app, tvApps)
+  if (!app) return undefined
+  return {
+    app,
+    counter: tvCount(tv.counter),
+    visible: tvCount(tv.visible),
+    remembered: code(tv.remembered, positions),
+    play: code(tv.play, ['saved', 'other', 'none']),
+  }
 }
 
 const addonFailures = [
@@ -33,7 +61,7 @@ export type ReportData =
   | { area: 'guide'; data: GuideCoverage }
   | { area: 'iptv'; data: IptvSource; enabled: boolean }
   | { area: 'addon'; data: AddonHealth }
-  | { area: 'versions'; data: TitleVersions }
+  | { area: 'versions'; data: Pick<TitleVersions, 'pending' | 'pin' | 'menus' | 'sources'> }
 
 function details(input: ReportData) {
   switch (input.area) {
@@ -134,11 +162,11 @@ function details(input: ReportData) {
         pin: v.pin ? (v.pin.missing ? 'missing' : 'active') : null,
         // A TV response records what the server sent, before app filtering.
         menusNewestFirst: (v.menus ?? []).slice(0, 5).map((menu) => ({
-          app: code(menu.app, ['Moonfin', 'Jellyfin for Android TV']),
+          app: code(menu.app, tvApps),
           versions: measurement(menu.versions),
           withTracks: measurement(menu.withTracks),
           previousVersions: measurement(menu.previousVersions),
-          remembered: code(menu.remembered, ['first', 'later', 'missing']),
+          remembered: code(menu.remembered, positions),
           pending: menu.pending === true,
           incomplete: menu.incomplete === true,
           elapsedMs: measurement(menu.elapsedMs),
@@ -181,9 +209,15 @@ function details(input: ReportData) {
 }
 
 export function sourceReport(version: string | undefined, input: ReportData) {
-  return JSON.stringify(
-    { polyfin: releaseNumber(version), area: input.area, ...details(input) },
-    null,
-    2,
-  )
+  // Freeze the counts once, before a poll or an edit changes what is on screen.
+  const polyfin = releaseNumber(version)
+  const { area } = input
+  const snapshot = details(input)
+  return {
+    menus: snapshot.menusNewestFirst ?? [],
+    text(tv?: TVObservation) {
+      const observedTV = area === 'versions' && tv ? observation(tv) : undefined
+      return JSON.stringify({ polyfin, area, observedTV, ...snapshot }, null, 2)
+    },
+  }
 }

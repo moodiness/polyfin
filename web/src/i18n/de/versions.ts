@@ -84,6 +84,23 @@ const versions: typeof en = {
       later: 'Gespeicherte Wahl weiter unten',
       missing: 'Gespeicherte Wahl fehlt',
     },
+    tvReport: {
+      app: 'TV-App (optional)',
+      omit: 'Beobachtungen am Fernseher weglassen',
+      unknown: 'Nicht geprüft',
+      sent: (count: number) =>
+        `Zuletzt von Polyfin an diese App gesendet · ${count} ${count === 1 ? 'Version' : 'Versionen'}`,
+      noResponse: 'In letzter Zeit wurde keine Liste an diese App gesendet.',
+      counter: 'Versionszähler am Fernseher',
+      visible: 'Sichtbare Versionen im TV-Menü',
+      remembered: 'Gespeicherte Wahl im TV-Menü',
+      play: 'Beim Drücken der Wiedergabetaste',
+      played: {
+        saved: 'Die gespeicherte Version startet',
+        other: 'Eine andere Version startet',
+        none: 'Die Wiedergabe startet nicht',
+      },
+    },
     lastLookup: (ms: string) => `Letzte Abfrage in ${ms} ms`,
     sourceStates: {
       known: 'Beantwortet',

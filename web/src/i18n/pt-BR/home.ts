@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.179.0':
+          'Em Versões, compare a lista que o Polyfin enviou com o que a TV mostra e reproduz. Uma lista Xtream com fechamento inválido não remove mais canais. Ativar outro catálogo mantém as novas tentativas agendadas.',
         '0.178.0':
           'Em Minha conta › A seguir, você pode reunir na mesma fileira os filmes e episódios que começou e os próximos episódios das outras séries. Por padrão, o reprodutor web exibe duas fileiras separadas.',
         '0.177.0':

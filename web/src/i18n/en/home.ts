@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.179.0':
+          'In Versions, you can compare the list Polyfin sent with what the TV showed and played. A malformed Xtream list no longer removes channels, and turning on another catalog keeps scheduled retries.',
         '0.178.0':
           'Want one row for movies in progress and upcoming episodes of your series? In My account › Next Up, turn on Combine Continue Watching and Next Up. The web player keeps the two rows separate by default.',
         '0.177.0':
