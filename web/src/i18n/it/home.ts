@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.182.0':
+          'Se ieri hai finito un episodio, in «Continua a guardare» il prossimo viene prima di un film messo in pausa il mese scorso.',
         '0.181.0':
           'In Il mio account › Prossimo ora puoi unire «Continua a guardare» e «Prossimo» in tutte le app. Gli amministratori possono scegliere l’impostazione predefinita in Impostazioni › Generali.',
         '0.180.0':

@@ -91,10 +91,35 @@ async function reopen() {
   draw(); draw(); await settle()
   assert.equal(requests, 2)
   assert.equal(resume.reads, 2)
+  // The merged row compares the previous episode's play to real resume
+  // dates. Cached rows retain their own order and user data.
+  const paused = Object.freeze({ Id: 'paused', UserData: { LastPlayedDate: '2026-03-19T21:15:12.1234Z' } })
+  const old = Object.freeze({ Id: 'old', UserData: { LastPlayedDate: '2025-12-19T21:15:12.0000000Z' } })
+  const recent = Object.freeze({ Id: 'recent', SeriesId: 'aa', PolyfinPreviousPlayDate: '2026-03-19T21:15:12.12345Z' })
+  const tied = Object.freeze({ Id: 'tied', SeriesId: 'bb', PolyfinPreviousPlayDate: '2026-03-19T21:15:12.1234Z' })
+  const undated = Object.freeze({ Id: 'undated', SeriesId: 'cc', UserData: { LastPlayedDate: '2026-12-10T12:00:00Z' } })
+  resume.result = { Items: Object.freeze([paused, old, film]) }
+  next.result = { Items: Object.freeze([undated, recent, tied]) }
+  for (const apps of [false, true]) {
+    allApps = apps
+    await reopen()
+    resume.notifyRefreshNeeded(true); next.notifyRefreshNeeded(true)
+    await settle()
+    assert.equal(resume.ids, 'recent paused tied old film undated')
+    assert.equal(next.ids, '')
+    assert.equal(resume.polyfinWatching.resuming.recent, undefined)
+    assert.equal(resume.polyfinWatching.resuming.paused, true)
+    assert.equal(recent.UserData, undefined)
+    assert.equal(next.result.Items[0], undated)
+  }
+  resume.result = progress
+  next.result = suggestions
   // All apps keep one card per series, including rewatches. An embedded
   // player can receive a suggestion directly in the first response.
   allApps = true
   await reopen()
+  resume.notifyRefreshNeeded(true); next.notifyRefreshNeeded(true)
+  await settle()
   assert.equal(resume.ids, 'film ep-1 other')
   resume.result = { Items: [episode, { Id: 'older', SeriesId: 'aa-bb' },
     { Id: 'other', SeriesId: 'cc', UserData: { PlaybackPositionTicks: 0 } }] }

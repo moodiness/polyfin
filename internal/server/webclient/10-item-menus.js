@@ -1197,7 +1197,13 @@
     var resuming = Object.create(null)
     var series = Object.create(null)
     var shown = Object.create(null)
+    var dates = Object.create(null)
     var items = []
+    // Polyfin sends UTC times. Compare the full fractional part instead
+    // of rounding close plays to the same millisecond in Date.parse.
+    function dateKey(date) {
+      return typeof date === 'string' ? date.replace(/Z$/, '') : ''
+    }
     resume.Items.forEach(function (item) {
       var id = plainId(item.Id)
       if (!id || shown[id] || (allApps && item.SeriesId && series[plainId(item.SeriesId)])) return
@@ -1206,6 +1212,7 @@
       shown[id] = true
       if (!(allApps && item.SeriesId && item.UserData && item.UserData.PlaybackPositionTicks === 0)) resuming[id] = true
       if (item.SeriesId) series[plainId(item.SeriesId)] = true
+      dates[item.Id] = dateKey(item.UserData && item.UserData.LastPlayedDate)
       items.push(item)
     })
     next.Items.forEach(function (item) {
@@ -1213,7 +1220,15 @@
       if (!id || shown[id] || (item.SeriesId && series[plainId(item.SeriesId)])) return
       if (allApps && item.SeriesId) series[plainId(item.SeriesId)] = true
       shown[id] = true
+      dates[item.Id] = dateKey(item.PolyfinPreviousPlayDate)
       items.push(item)
+    })
+    // Sort only our copy. Stable ties keep resume points first, then
+    // the order of the original rows. Undated titles come last.
+    items.sort(function (a, b) {
+      var left = dates[a.Id]
+      var right = dates[b.Id]
+      return left > right ? -1 : left < right ? 1 : 0
     })
     return { resuming: resuming, answer: { Items: items, TotalRecordCount: items.length, StartIndex: 0 } }
   }

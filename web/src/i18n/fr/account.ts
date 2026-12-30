@@ -431,12 +431,12 @@ const account: typeof en = {
       watchingApps:
         'Regrouper «\u202fContinuer de regarder\u202f» et «\u202fÀ suivre\u202f» dans toutes les applications',
       watchingAppsHelp:
-        'Gardez «\u202fContinuer de regarder\u202f» sur l’accueil. Les films et épisodes en cours apparaissent en premier, suivis des prochains épisodes de vos autres séries. Certaines applications peuvent garder un titre «\u202fÀ suivre\u202f» vide.',
+        'Gardez «\u202fContinuer de regarder\u202f» sur l’accueil. La rangée suit vos visionnages du plus récent au plus ancien. Chaque prochain épisode prend la date de visionnage du précédent. Certaines applications peuvent garder un titre «\u202fÀ suivre\u202f» vide.',
       appsDefault: (state: string) => `Réglage du serveur (${state})`,
       appsSaved: 'Préférence enregistrée. Actualisez l’accueil de vos applications.',
       combineContinueWatching: 'Regrouper les deux rangées dans le lecteur web uniquement',
       combineHelp:
-        'Gardez les deux sections activées dans Paramètres › Accueil du lecteur web. Les autres applications reçoivent les deux listes séparément.',
+        'Gardez les deux sections activées dans Paramètres › Accueil du lecteur web. Les autres applications reçoivent les deux listes séparément. La rangée commune affiche vos visionnages les plus récents en premier.',
       combineOn:
         'Les deux listes seront regroupées à la prochaine ouverture de l’accueil du lecteur web.',
       combineOff: 'Les deux listes s’afficheront de nouveau séparément.',

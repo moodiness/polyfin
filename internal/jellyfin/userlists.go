@@ -83,12 +83,7 @@ func window[T any](items []T, start, limit int) []T {
 
 // writeItems answers items as a page, whose TotalRecordCount is total.
 func (h *Handler) writeItems(w http.ResponseWriter, r *http.Request, user accounts.User, items []library.Item, start, total int) {
-	dtos, err := h.dtos(r, user, items, requestedFields(r), nil)
-	if err != nil {
-		h.internalError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: total, StartIndex: start})
+	h.writeListed(w, r, user, items, start, total, defaultDTOOptions())
 }
 
 // resumeKinds are the kinds Continue Watching lists: movies, home videos,
@@ -193,6 +188,7 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 	var suggestions nextUpQuery
 	if combined {
 		entries = oneResumePerSeries(entries)
+		suggestions.dates = make(watchingDates)
 		b.nextUpOptions(r, &suggestions)
 		if len(b) != 0 {
 			validationProblem(w, b)
@@ -236,7 +232,8 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 	}
 	page := window(items, start, limit)
 	total := len(items)
-	if combined && (need < 0 || total < need) {
+	// Even a full page of resume points may be older than a suggestion.
+	if combined && (countAll || limit != 0) {
 		page, total, err = h.combinedPage(r.Context(), user, entries, items, suggestions, playing, start, limit)
 		if err != nil {
 			h.internalError(w, r, err)
@@ -247,7 +244,9 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 		// Jellyfin then counts what it returns.
 		total = len(page)
 	}
-	h.writeItems(w, r, user, page, start, total)
+	options := defaultDTOOptions()
+	options.watching = suggestions.dates
+	h.writeListed(w, r, user, page, start, total, options)
 	// The titles are queued once the answer is written (see listAhead).
 	h.listAhead(r.Context(), user, page, continueRow)
 }
@@ -283,6 +282,10 @@ type nextUpQuery struct {
 	series, parent                         *accounts.ID
 	cutoff                                 *time.Time
 	resumable, rewatching, noFirst, played bool
+	// A combined row ranks suggestions by the play they follow.
+	// Only the HTTP responses need to collect those dates.
+	byPlayDate bool
+	dates      watchingDates
 }
 
 // nextUpOptions applies the same episode and date filters to either row.
@@ -340,9 +343,16 @@ func (h *Handler) nextUp(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if q.series == nil && q.parent == nil && h.combineHome(r, user) {
-		h.writeListed(w, r, user, nil, start, 0, options)
-		return
+	if q.series == nil && q.parent == nil {
+		if h.combineHome(r, user) {
+			h.writeListed(w, r, user, nil, start, 0, options)
+			return
+		}
+		if webApp(r) && options.userData && (user.CombineContinueWatching || h.Accounts.Settings().CombineWatchingFor(user)) {
+			q.byPlayDate = true
+			q.dates = make(watchingDates)
+			options.watching = q.dates
+		}
 	}
 	// The answer's items read the IPTV sources as Next Up did.
 	r = r.WithContext(iptv.CheckOnce(r.Context()))
@@ -385,10 +395,10 @@ func (h *Handler) nextUpPage(ctx context.Context, user accounts.User, q nextUpQu
 	if err != nil {
 		return nil, 0, err
 	}
-	return h.describeNextUp(ctx, user, entries, start, limit)
+	return h.describeNextUp(ctx, user, entries, start, limit, q.dates)
 }
 
-func (h *Handler) describeNextUp(ctx context.Context, user accounts.User, entries []nextUpEntry, start, limit int) ([]library.Item, int, error) {
+func (h *Handler) describeNextUp(ctx context.Context, user accounts.User, entries []nextUpEntry, start, limit int, dates watchingDates) ([]library.Item, int, error) {
 	// Only the episodes of the page are described, in order, more as some
 	// are left out: those of a series the user can no longer reach, as
 	// parental control tells, or that Polyfin can no longer list. The
@@ -401,17 +411,24 @@ func (h *Handler) describeNextUp(ctx context.Context, user accounts.User, entrie
 			batch = batch[:min(len(batch), limit-len(page))]
 		}
 		next += len(batch)
-		picks := make([]library.SeriesEpisode, len(batch))
-		for i, e := range batch {
-			picks[i] = library.SeriesEpisode{Series: e.series, Episode: e.episode}
+		picks := make([]library.SeriesEpisode, 0, len(batch))
+		for _, e := range batch {
+			if e.resume == nil {
+				picks = append(picks, library.SeriesEpisode{Series: e.series, Episode: e.episode})
+			}
 		}
 		described, err := h.Library.NextUpEpisodes(ctx, user, picks)
 		if err != nil {
 			return nil, 0, err
 		}
 		for _, e := range batch {
-			if item, ok := described[e.episode]; ok {
+			if e.resume != nil {
+				page = append(page, *e.resume)
+			} else if item, ok := described[e.episode]; ok {
 				page = append(page, item)
+				if dates != nil && e.date != nil {
+					dates[item.ID] = new(Time(*e.date))
+				}
 			} else {
 				total--
 			}
@@ -457,6 +474,8 @@ type nextUpEntry struct {
 	alternate       accounts.ID
 	date            *time.Time
 	rewatch         bool
+	// In the combined row a resume point is already described.
+	resume *library.Item
 }
 
 // nextUpEntries lists the episodes Next Up offers user, in order, from
@@ -478,7 +497,7 @@ type nextUpEntry struct {
 // the user's latest play or start of it is within the cutoff, or within
 // library.NextUpWindow without one.
 func (h *Handler) nextUpEntries(ctx context.Context, user accounts.User, q nextUpQuery) ([]nextUpEntry, error) {
-	states, err := h.Library.NextUpChoices(ctx, user)
+	states, err := h.Library.NextUpChoices(ctx, user, q.byPlayDate)
 	if err != nil {
 		return nil, err
 	}
@@ -529,13 +548,18 @@ func (h *Handler) nextUpEntries(ctx context.Context, user accounts.User, q nextU
 	for _, s := range watched {
 		recent := q.cutoff == nil || !s.Watched.Before(*q.cutoff)
 		if s.Next != nil && (!q.noFirst || s.NextDate != nil || s.Played) {
-			switch {
-			case s.Back != nil:
-				if (!s.Back.Before(window) || !s.Watched.Before(window)) && (!q.played || recent) {
-					entries = append(entries, nextUpEntry{series: s.Series, episode: *s.Next, alternate: s.Alternate, date: s.Back})
+			include := recent
+			date := s.NextDate
+			if s.Back != nil {
+				// A new release can bring the series back, but it is
+				// not a play in the combined row.
+				include = (!s.Back.Before(window) || !s.Watched.Before(window)) && (!q.played || recent)
+				if !q.byPlayDate {
+					date = s.Back
 				}
-			case recent:
-				entries = append(entries, nextUpEntry{series: s.Series, episode: *s.Next, alternate: s.Alternate, date: s.NextDate})
+			}
+			if include {
+				entries = append(entries, nextUpEntry{series: s.Series, episode: *s.Next, alternate: s.Alternate, date: date})
 			}
 		}
 		if q.rewatching && s.Rewatch != nil && recent {

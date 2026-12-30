@@ -69,7 +69,7 @@ Home shows these rows:
 Library rows follow the order the user set for their libraries, without those they left out of their latest titles.
 
 - The apps may ask for each row's first titles only (`item_limit`), and open the rest on the row's own page.
-- With [one row across apps](watch-state.md#continue-watching-and-next-up), Continue Watching holds both kinds of cards. The layout omits the empty Next Up row. Cards keep their source, `in_progress` or `next_up`.
+- With [one row across apps](watch-state.md#continue-watching-and-next-up), Continue Watching sorts both kinds of cards together by the latest play, using the previous episode’s play for a suggestion. The layout omits the empty Next Up row. Cards keep their source, `in_progress` or `next_up`.
 - Removing a title in progress clears its resume point. Removing a suggestion takes its series off Next Up and keeps its history. A series can be restored in **My account › Next Up**.
 - Home's layout names the same rows without their titles. From it, the Android TV app fills the TV's Watch Next row, and the Apple TV app its Top Shelf, with Continue Watching and Next Up (see [Home layout](#home-layout)).
 

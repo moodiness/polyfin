@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.182.0':
+          'Wenn du gestern eine Folge zu Ende geschaut hast, steht die nächste unter „Weiterschauen“ vor einem Film, den du letzten Monat pausiert hast.',
         '0.181.0':
           'Unter Mein Konto › Als Nächstes kannst du „Weiterschauen“ und „Als Nächstes“ jetzt in allen Apps zusammenfassen. Die Servervorgabe findest du unter Einstellungen › Allgemein.',
         '0.180.0':

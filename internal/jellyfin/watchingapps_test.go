@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 )
@@ -30,6 +31,7 @@ func TestCombinedWatchingInApps(t *testing.T) {
 		check func(*testing.T, tracking)
 	}{
 		{"pages and dismissal", combinedAppPages},
+		{"activity before paging", combinedActivity},
 		{"server default and web", appDefaultsAndWeb},
 		{"Silo and DLNA", siloAndDLNAWatching},
 		{"multiple saved positions", newestResumeInSeries},
@@ -94,6 +96,65 @@ func combinedAppPages(t *testing.T, tr tracking) {
 	check("/Shows/NextUp", 0, 0)
 }
 
+func combinedActivity(t *testing.T, tr tracking) {
+	tr.watchingApps(t, "combined")
+	const played = "2026-03-19T21:15:12.123456Z"
+	next := tr.episodes[1]
+	tr.mark(t, http.MethodPost, "/UserPlayedItems/"+tr.episodes[0]+"?datePlayed="+played)
+	pause := func(date any) {
+		t.Helper()
+		status, _ := tr.call(http.MethodPost, "/UserItems/"+tr.movie+"/UserData", app("tv", tr.token),
+			map[string]any{"PlaybackPositionTicks": int64(12_000_000_000), "LastPlayedDate": date})
+		if status != http.StatusOK {
+			t.Fatalf("pause: %d", status)
+		}
+	}
+	const resume = "/UserItems/Resume"
+	pause(nil)
+	if got := tr.list(t, resume); !slices.Equal(got, []string{next, tr.movie}) {
+		t.Errorf("undated resume: %v", got)
+	}
+	pause("2025-12-19T21:00:00Z")
+	for _, tc := range []struct {
+		path  string
+		want  []string
+		total int
+	}{
+		{resume, []string{next, tr.movie}, 2},
+		{"/Users/" + tr.user + "/Items/Resume?Limit=1", []string{next}, 2},
+		{resume + "?Limit=1&EnableTotalRecordCount=false", []string{next}, 1},
+		{resume + "?StartIndex=1&Limit=1&EnableTotalRecordCount=false", []string{tr.movie}, 1},
+	} {
+		var page QueryResult
+		if status := tr.get(t, tc.path, tr.token, &page); status != http.StatusOK || !slices.Equal(itemIDs(page.Items), tc.want) || page.TotalRecordCount != tc.total {
+			t.Errorf("%s: %d, %v total %d, want %v total %d", tc.path, status, itemIDs(page.Items), page.TotalRecordCount, tc.want, tc.total)
+		}
+		for _, item := range page.Items {
+			d := item.UserData
+			if item.Id == next && (d.LastPlayedDate == nil || time.Time(*d.LastPlayedDate).UTC().Format(time.RFC3339Nano) != played || d.Played || d.PlayCount != 0 || d.PlaybackPositionTicks != 0) {
+				t.Errorf("suggestion: %+v", d)
+			}
+			if item.Id == tr.movie && (d.LastPlayedDate == nil || time.Time(*d.LastPlayedDate).UTC().Format(time.RFC3339Nano) != "2025-12-19T21:00:00Z") {
+				t.Errorf("movie: %+v", d)
+			}
+		}
+	}
+	if d := tr.userData(t, next); d.LastPlayedDate != nil || d.Played || d.PlayCount != 0 || d.PlaybackPositionTicks != 0 {
+		t.Errorf("suggestion changed stored user data: %+v", d)
+	}
+	for _, path := range []string{"/Shows/NextUp?seriesId=" + tr.series, "/Shows/NextUp?parentId=" + tr.views["Shows"]} {
+		var page QueryResult
+		if status := tr.get(t, path, tr.token, &page); status != http.StatusOK || len(page.Items) != 1 || page.Items[0].UserData.LastPlayedDate != nil {
+			t.Errorf("%s: expected one undated episode, got %d %v", path, status, itemIDs(page.Items))
+		}
+	}
+	pause(played)
+	if got := tr.list(t, resume); !slices.Equal(got, []string{tr.movie, next}) {
+		t.Errorf("tied dates: %v", got)
+	}
+
+}
+
 func appDefaultsAndWeb(t *testing.T, tr tracking) {
 	tr.mark(t, http.MethodPost, "/UserPlayedItems/"+tr.episodes[0])
 	tr.setting(t, func(s *accounts.Settings) { s.CombineWatchingApps = true })
@@ -126,19 +187,42 @@ func appDefaultsAndWeb(t *testing.T, tr tracking) {
 	if status != http.StatusOK || json.Unmarshal(body, &signed) != nil || signed.AccessToken == "" {
 		t.Fatalf("web sign-in: %d", status)
 	}
-	if status := tr.get(t, "/Shows/NextUp", signed.AccessToken, &page); status != http.StatusOK || !slices.Equal(itemIDs(page.Items), tr.episodes[1:2]) {
-		t.Errorf("web Next Up: %d %v", status, itemIDs(page.Items))
+	previous := tr.userData(t, tr.episodes[0]).LastPlayedDate
+	webNext := func(query string, dated bool) {
+		t.Helper()
+		var result QueryResult
+		if status := tr.get(t, "/Shows/NextUp"+query, signed.AccessToken, &result); status != http.StatusOK || !slices.Equal(itemIDs(result.Items), tr.episodes[1:2]) {
+			t.Fatalf("web Next Up %s: %d %v", query, status, itemIDs(result.Items))
+		}
+		item := result.Items[0]
+		date := item.PolyfinPreviousPlayDate
+		if item.UserData.LastPlayedDate != nil || dated != (date != nil) || dated && (previous == nil || !time.Time(*date).Equal(time.Time(*previous))) {
+			t.Errorf("web Next Up %s: previous play %v, user data %+v", query, date, item.UserData)
+		}
 	}
+	webNext("", true)
+	webNext("?enableUserData=false", false)
+	webNext("?seriesId="+tr.series, false)
+	webNext("?parentId="+tr.views["Shows"], false)
 	if status := tr.get(t, "/UserItems/Resume", signed.AccessToken, &page); status != http.StatusOK || len(page.Items) != 0 {
 		t.Errorf("web resume: %d %v", status, itemIDs(page.Items))
 	}
 	tr.setting(t, func(s *accounts.Settings) { s.CombineWatchingApps = false })
 	check(false)
+	webNext("", false)
+	id, err := accounts.ParseID(tr.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tr.store.UpdateUser(t.Context(), id, accounts.UserChanges{CombineContinueWatching: new(true)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	webNext("", true)
 }
 
 func siloAndDLNAWatching(t *testing.T, tr tracking) {
 	user := tr.watchingApps(t, "combined")
-	tr.mark(t, http.MethodPost, "/UserPlayedItems/"+tr.episodes[0])
+	tr.mark(t, http.MethodPost, "/UserPlayedItems/"+tr.episodes[0]+"?datePlayed=2026-03-19T21:15:12Z")
 	d := shareOverDLNA(t, tr.testServer)
 	d.browse(t, "0", "BrowseDirectChildren", 0, 0)
 	d.show(t, user)
@@ -182,6 +266,25 @@ func siloAndDLNAWatching(t *testing.T, tr tracking) {
 		if got := tr.list(t, "/UserItems/Resume"); !slices.Equal(got, tr.episodes[1:2]) {
 			t.Errorf("%s: %v after restore", surface, got)
 		}
+	}
+	// A paused movie must not displace a more recent suggestion in
+	// either adapter. Silo still identifies it as an unstarted episode.
+	if status, _ := tr.call(http.MethodPost, "/UserItems/"+tr.movie+"/UserData", app("tv", tr.token),
+		map[string]any{"PlaybackPositionTicks": int64(12_000_000_000), "LastPlayedDate": "2025-12-19T21:00:00Z"}); status != http.StatusOK {
+		t.Fatalf("pause: %d", status)
+	}
+	_, mixed := parseDIDL(t, d.browse(t, views[len(views)-1].ID, "BrowseDirectChildren", 0, 0).didl)
+	if len(mixed) != 2 || len(items) != 1 || mixed[0].ID != items[0].ID {
+		t.Errorf("DLNA order: %v, originally %v", titles(mixed), titles(items))
+	}
+	a.get(t, "/api/v2/home/sections", token, profile, &home)
+	if len(home.Sections) == 0 || len(home.Sections[0].Items) != 2 {
+		t.Fatalf("Silo mixed row: %+v", home.Sections)
+	}
+	cards := home.Sections[0].Items
+	if cards[0].ContentID != tr.episodes[1] || cards[0].ItemSource != "next_up" || cards[0].PositionSeconds != 0 ||
+		cards[0].ProgressUpdatedAt != "2026-03-19T21:15:12.000Z" || cards[1].ContentID != tr.movie || cards[1].ItemSource != "in_progress" {
+		t.Errorf("Silo order or activity: %+v", cards)
 	}
 }
 
@@ -243,8 +346,17 @@ func dismissRewatch(t *testing.T, tr tracking) {
 	tr.mark(t, http.MethodPost, "/UserPlayedItems/"+first+"?datePlayed=2026-01-03T20:00:00Z")
 	for _, tc := range []struct{ query, episode string }{{"", third}, {"?enableRewatching=true", second}} {
 		row := "/UserItems/Resume" + tc.query
-		if got := tr.list(t, row); !slices.Equal(got, []string{tc.episode}) {
-			t.Fatalf("want %s in %s, got %v", tc.episode, row, got)
+		var page QueryResult
+		if status := tr.get(t, row, tr.token, &page); status != http.StatusOK || !slices.Equal(itemIDs(page.Items), []string{tc.episode}) {
+			t.Fatalf("want %s in %s, got %d %v", tc.episode, row, status, itemIDs(page.Items))
+		}
+		previous := second
+		if tc.episode == second {
+			previous = first
+		}
+		date, want := page.Items[0].UserData.LastPlayedDate, tr.userData(t, previous).LastPlayedDate
+		if date == nil || want == nil || !time.Time(*date).Equal(time.Time(*want)) {
+			t.Errorf("%s: wrong prior date %v, want %v", row, date, want)
 		}
 		tr.mark(t, http.MethodDelete, "/Polyfin/UserItems/"+tc.episode+"/Resume")
 		if got := tr.list(t, row); len(got) != 0 {

@@ -171,7 +171,9 @@ type nextUpPlays struct {
 
 // advance only skips a consecutive run of confirmed plays. A later play
 // in the other series cannot jump over a gap or a resume point here.
-func (p nextUpPlays) advance(episodes []EpisodeOutline, place int) (int, bool) {
+// When it advances, the last play on the other listing dates the pick.
+func (p nextUpPlays) advance(episodes []EpisodeOutline, place int) (int, *time.Time, bool) {
+	var previous *time.Time
 	for i := place; i < len(episodes); i++ {
 		e := episodes[i]
 		if e.Place.Season == 0 {
@@ -182,10 +184,11 @@ func (p nextUpPlays) advance(episodes []EpisodeOutline, place int) (int, bool) {
 		}
 		other, ok := p.other[e.ID]
 		if !ok || !p.data[other].Played || p.data[e.ID].Position > 0 {
-			return i, true
+			return i, previous, true
 		}
+		previous = p.data[other].LastPlayed
 	}
-	return 0, false
+	return 0, nil, false
 }
 
 // compareNextUp loads only possible matches, in the viewer's own view,
@@ -234,7 +237,9 @@ func (s *Service) compareNextUp(ctx context.Context, user accounts.User, ids []a
 
 // NextUpChoices applies cross-series plays only to Next Up. Upcoming,
 // rewatch picks, actual played marks and the saved rows are unchanged.
-func (s *Service) NextUpChoices(ctx context.Context, user accounts.User) ([]NextUpSeries, error) {
+// With byPlayDate the combined row also follows the other listing's
+// last consecutive play. Standalone Next Up keeps its original ranking.
+func (s *Service) NextUpChoices(ctx context.Context, user accounts.User, byPlayDate bool) ([]NextUpSeries, error) {
 	states, err := s.NextUp(ctx, user)
 	if err != nil {
 		return nil, err
@@ -263,7 +268,10 @@ func (s *Service) NextUpChoices(ctx context.Context, user accounts.User) ([]Next
 		if at < 0 {
 			continue
 		}
-		if j, ok := plays.advance(l.outlines, at); ok {
+		if j, previous, ok := plays.advance(l.outlines, at); ok {
+			if byPlayDate && j > at {
+				n.NextDate = previous
+			}
 			n.Next = &l.outlines[j].ID
 			n.Alternate = plays.other[*n.Next]
 		} else {
@@ -303,7 +311,7 @@ func (s *Service) SeriesNextUp(ctx context.Context, user accounts.User, id accou
 		place, date, ok := NextEpisode(l.outlines, data, resumable)
 		if ok {
 			plays := s.seriesPlays(ctx, user, l)
-			if next, found := plays.advance(l.outlines, place); found && (resumable || data[l.outlines[next].ID].Position == 0) {
+			if next, _, found := plays.advance(l.outlines, place); found && (resumable || data[l.outlines[next].ID].Position == 0) {
 				picked = append(picked, next)
 			}
 		}

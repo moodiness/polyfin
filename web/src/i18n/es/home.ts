@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.182.0':
+          'Si terminaste un episodio ayer, en «Seguir viendo» el siguiente aparece antes que una película que pausaste el mes pasado.',
         '0.181.0':
           'En Mi cuenta › A continuación ya puedes combinar «Seguir viendo» y «A continuación» en todas tus aplicaciones. El administrador puede elegir el valor predeterminado en Ajustes › General.',
         '0.180.0':

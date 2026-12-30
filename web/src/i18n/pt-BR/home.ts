@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.182.0':
+          'Se você terminou um episódio ontem, o próximo aparece em “Continuar assistindo” antes de um filme que você pausou no mês passado.',
         '0.181.0':
           'Em Minha conta › A seguir, agora você pode combinar “Continuar assistindo” e “A seguir” em todos os aplicativos. O administrador pode definir o padrão em Configurações › Geral.',
         '0.180.0':

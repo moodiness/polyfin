@@ -2,11 +2,13 @@ package jellyfin
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/userdata"
 )
@@ -121,6 +123,37 @@ func TestNextUpPairsBeforePagingAndKeepsResumePoints(t *testing.T) {
 	check(series, 1, "Show 0 S3E1")
 	x.played(t, "Show 1", "S1E1", now.Add(time.Minute))
 	check("?enableRewatching=true", 3, "Show 1 S1E2", "Show 0 S3E1", "Show 2 S1E2")
+}
+
+// Finishing a season through its separate listing makes the next
+// season follow the last play there, without copying any played marks.
+func TestCombinedWatchingFollowsThePlayOnTheOtherListing(t *testing.T) {
+	t.Parallel()
+	x, _ := splitSeason(t, 2, 6, true)
+	now := time.Now().UTC().Truncate(time.Second)
+	x.played(t, "Show 0", "S1E2", now.Add(-96*time.Hour))
+	x.played(t, "Show 2", "S1E1", now.Add(-24*time.Hour))
+	for i := 1; i <= 6; i++ {
+		x.played(t, "Show 1", fmt.Sprintf("S1E%d", i), now.Add(time.Duration(i-7)*time.Hour))
+	}
+	if got, _ := x.list(t, "/Shows/NextUp"); !slices.Equal(got, []string{"Show 2 S1E2", "Show 0 S3E1"}) {
+		t.Fatalf("standalone Next Up: %v", got)
+	}
+	if _, err := x.store.UpdateUser(t.Context(), x.member.ID, accounts.UserChanges{WatchingApps: new("combined")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var row QueryResult
+	if status := x.get(t, "/UserItems/Resume?limit=1", x.token, &row); status != http.StatusOK || len(row.Items) != 1 || row.TotalRecordCount != 2 {
+		t.Fatalf("combined: %d %v total %d", status, itemIDs(row.Items), row.TotalRecordCount)
+	}
+	first := row.Items[0]
+	date := first.UserData.LastPlayedDate
+	if first.Id != x.episode(t, "Show 0", "S3E1").Id || date == nil || !time.Time(*date).Equal(now.Add(-time.Hour)) {
+		t.Errorf("first card: %s %v, want Show 0 S3E1 at %v", first.SeriesName, date, now.Add(-time.Hour))
+	}
+	if data := x.episode(t, "Show 0", "S2E6").UserData; data.Played || data.LastPlayedDate != nil {
+		t.Errorf("copied the play: %+v", data)
+	}
 }
 
 // The two longer series share a season with each other and a different
