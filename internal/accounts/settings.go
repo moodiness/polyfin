@@ -898,6 +898,18 @@ func (settings Settings) WebThemeOf(user User) string {
 	return settings.WebTheme
 }
 
+// CombineWatchingFor reports whether the user wants a single home row
+// across apps. The web-only switch remains independent of this choice.
+func (settings Settings) CombineWatchingFor(user User) bool {
+	switch user.WatchingApps {
+	case "combined":
+		return true
+	case "separate":
+		return false
+	}
+	return settings.CombineWatchingApps
+}
+
 // MoonfinFor reports whether Moonfin's companion is served to user (see
 // package moonfin): as the user is set apart, on or off, else as the
 // server's Moonfin.
@@ -2319,6 +2331,10 @@ type Settings struct {
 	ReadingFolder    string
 	CacheFolder      string
 
+	// CombineWatchingApps puts Next Up after resume points in one home
+	// row for accounts that have not chosen a layout of their own.
+	CombineWatchingApps bool
+
 	// SiloApps lets Silo's apps sign in and play through Silo's API under
 	// /api/v2 (see package silo); off, the API answers nothing.
 	SiloApps bool
@@ -2661,7 +2677,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"torrent_trackers, " +
 	"restart_confirmed, update_tool_url, update_tool_token, " +
 	"conversion_folder, reading_folder, cache_folder, " +
-	"silo_apps, moonfin, " +
+	"combine_watching_apps, silo_apps, moonfin, " +
 	"poster_ratings, poster_badges, poster_badge_size, poster_template, poster_quality, poster_quality_place, poster_quality_style, " +
 	"provider_issuer, provider_name, provider_client_id, provider_client_secret, provider_allow_http, provider_user_claim, provider_create_accounts, " +
 	"provider_admin_claim, provider_admin_value, " +
@@ -2739,7 +2755,7 @@ func (settings *Settings) fields() []any {
 		&settings.TorrentTrackers,
 		&settings.RestartConfirmed, &settings.UpdateToolURL, &settings.UpdateToolToken,
 		&settings.ConversionFolder, &settings.ReadingFolder, &settings.CacheFolder,
-		&settings.SiloApps, &settings.Moonfin,
+		&settings.CombineWatchingApps, &settings.SiloApps, &settings.Moonfin,
 		&settings.PosterRatings, &settings.PosterBadges, &settings.PosterBadgeSize, &settings.PosterTemplate,
 		&settings.PosterQuality, &settings.PosterQualityPlace, &settings.PosterQualityStyle,
 		&settings.ProviderIssuer, &settings.ProviderName, &settings.ProviderClientID, &settings.ProviderClientSecret, &settings.ProviderAllowHTTP,

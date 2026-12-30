@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.181.0':
+          'In Il mio account › Prossimo ora puoi unire «Continua a guardare» e «Prossimo» in tutte le app. Gli amministratori possono scegliere l’impostazione predefinita in Impostazioni › Generali.',
         '0.180.0':
           'Se la tua app non può mostrare i sottotitoli, Polyfin conserva la tua scelta per il prossimo episodio. Se il problema si è già verificato per una serie, seleziona di nuovo la traccia in un’app compatibile.',
         '0.179.0':

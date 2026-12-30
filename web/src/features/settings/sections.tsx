@@ -236,6 +236,15 @@ function General({ expert, form, update, error, range, limits, saved }: SectionF
       )}
       <SettingRow
         kind="switch"
+        anchor="combine-watching-apps"
+        label={s.combineWatchingApps}
+        help={s.combineWatchingAppsHelp}
+        checked={form.combineWatchingApps}
+        onChange={(combineWatchingApps) => update({ combineWatchingApps })}
+        saved={saved.combineWatchingApps}
+      />
+      <SettingRow
+        kind="switch"
         anchor="silo-apps"
         label={s.siloApps}
         help={s.siloAppsHelp}

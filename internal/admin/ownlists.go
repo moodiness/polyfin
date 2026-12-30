@@ -49,12 +49,14 @@ type hiddenJSON struct {
 // it, those they dropped on a tracking service, and their choices for
 // the home screen and for removing a title from Continue Watching.
 type nextUpJSON struct {
-	Items                   []*liveItemJSON `json:"items"`
-	Total                   int             `json:"total"`
-	Removed                 []removedJSON   `json:"removed"`
-	Dropped                 []droppedJSON   `json:"dropped"`
-	WithResume              bool            `json:"withResume"`
-	CombineContinueWatching bool            `json:"combineContinueWatching"`
+	Items                      []*liveItemJSON `json:"items"`
+	Total                      int             `json:"total"`
+	Removed                    []removedJSON   `json:"removed"`
+	Dropped                    []droppedJSON   `json:"dropped"`
+	WithResume                 bool            `json:"withResume"`
+	CombineContinueWatching    bool            `json:"combineContinueWatching"`
+	WatchingApps               string          `json:"watchingApps"`
+	CombineWatchingAppsDefault bool            `json:"combineWatchingAppsDefault"`
 }
 
 // ownNextUpShown is how many episodes of their Next Up My account shows a
@@ -153,7 +155,8 @@ func (h *handler) showOwnHidden(w http.ResponseWriter, r *http.Request) {
 func (h *handler) ownNextUp(w http.ResponseWriter, r *http.Request) {
 	user := sessionFrom(r.Context()).User
 	result := nextUpJSON{Items: []*liveItemJSON{}, Removed: []removedJSON{}, Dropped: []droppedJSON{},
-		WithResume: user.NextUpWithResume, CombineContinueWatching: user.CombineContinueWatching}
+		WithResume: user.NextUpWithResume, CombineContinueWatching: user.CombineContinueWatching,
+		WatchingApps: user.WatchingApps, CombineWatchingAppsDefault: h.Accounts.Settings().CombineWatchingApps}
 	if h.Watching == nil {
 		writeJSON(w, http.StatusOK, result)
 		return
@@ -228,19 +231,20 @@ func (h *handler) putBackOwnNextUp(w http.ResponseWriter, r *http.Request) {
 // predate the combined row.
 func (h *handler) setOwnNextUpSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		WithResume              *bool `json:"withResume"`
-		CombineContinueWatching *bool `json:"combineContinueWatching"`
+		WithResume              *bool   `json:"withResume"`
+		CombineContinueWatching *bool   `json:"combineContinueWatching"`
+		WatchingApps            *string `json:"watchingApps"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	if body.WithResume == nil && body.CombineContinueWatching == nil {
+	if body.WithResume == nil && body.CombineContinueWatching == nil && body.WatchingApps == nil {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	session := sessionFrom(r.Context())
 	user, err := h.Accounts.UpdateUser(r.Context(), session.User.ID, accounts.UserChanges{
-		NextUpWithResume: body.WithResume, CombineContinueWatching: body.CombineContinueWatching,
+		NextUpWithResume: body.WithResume, CombineContinueWatching: body.CombineContinueWatching, WatchingApps: body.WatchingApps,
 	}, session.TokenHash)
 	if accountError(w, err) {
 		return
@@ -249,7 +253,7 @@ func (h *handler) setOwnNextUpSettings(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{
-		"withResume": user.NextUpWithResume, "combineContinueWatching": user.CombineContinueWatching,
+	writeJSON(w, http.StatusOK, map[string]any{
+		"withResume": user.NextUpWithResume, "combineContinueWatching": user.CombineContinueWatching, "watchingApps": user.WatchingApps,
 	})
 }

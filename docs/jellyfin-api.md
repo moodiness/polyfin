@@ -859,6 +859,15 @@ Polyfin adds routes for what Jellyfin 12.4 has no route for: taking a title off 
 
 ### Continue Watching, Next Up and hidden titles for apps
 
+With **Combine Continue Watching and Next Up in all apps** enabled, the home lists change for the selected account.
+
+- `GET /UserItems/Resume` and `GET /Users/{userId}/Items/Resume` list the most recent saved position for each series alongside the other titles in progress. The next episodes of other series follow. The combined list uses one offset, limit and total. A page with `enableTotalRecordCount=false` reports its own size. Queries that exclude episodes, search by name or name a parent or series keep the original resume list.
+- `GET /Shows/NextUp` without a series or parent returns an empty page. Apps that combine the two responses themselves can concatenate them without extra suggestions. A series or library request still returns its own list. The bundled Jellyfin Web player receives the original lists and combines them itself.
+- A combined resume request can send `nextUpDateCutoff`, `disableFirstEpisode` and `enableRewatching` for its suggestions. A filter sent only on a separate Next Up request cannot affect a resume request.
+- Dismissing an unstarted suggestion through the Resume route removes its series from Next Up without altering watch history. A progress report with position zero does not dismiss a series.
+
+The following actions also work with separate lists.
+
 - `DELETE /Polyfin/UserItems/{id}/Resume` takes the item off Continue Watching, a series or a season its episodes, a folder of videos its videos, and answers its `UserItemData`.
 - `POST /Polyfin/UserItems/{id}/Hidden` hides a movie, a home video, a series or a folder of videos (see [Folders of videos](addons-and-libraries.md#folders-of-videos)), a season or an episode standing for its series and a video for its folder, and `DELETE` shows it again; both answer 204.
 - `GET /Polyfin/UserItems/Hidden` lists the hidden titles, the latest hidden first, as a listing describes them.
@@ -888,7 +897,7 @@ Polyfin adds routes for what Jellyfin 12.4 has no route for: taking a title off 
 
 ### Home rows for apps
 
-- When the user chooses a [single row](watch-state.md#continue-watching-and-next-up), `GET /Polyfin/HomeRows` includes `CombineContinueWatching: true` alongside `Items`, even when `Items` is empty. The field is absent by default. The web player keeps the videos from `/UserItems/Resume` first, then appends `/Shows/NextUp` episodes, omitting duplicate item IDs and series already in progress. Both endpoints still return their own lists, with their original filters and paging.
+- `GET /Polyfin/HomeRows` includes `CombineContinueWatching: true` for a [single row](watch-state.md#continue-watching-and-next-up) and `CombineWatchingApps: true` when that choice extends to other apps. Both flags are omitted by default. The bundled web player requests both lists to preserve its section settings, date filter, menus and link to the full Next Up page.
 - `GET /Polyfin/HomeRows` answers the user's rows, in order, as `{"Items": [...]}`: each with its `Id`, its `Name`, its `Place` (`Top`, `AfterResume`, `AfterNextUp` or `Bottom`), its `Kind` (`Catalog`, `Collection`, `BecauseYouWatched`, `New`, `NowAvailable`, `StillWaiting`, `Trakt`, `TopPicks`, `Watchlist`, `FavoritePlaylists` or `Playlist`) and its first `Items`, as `BaseItemDto`, 20 unless `Limit` asks for up to 100. `Fields` asks for their fields, as listings do.
 - Each row also gives its `RowId`, the row's identifier in the admin API, which a Because you watched or My playlists row's folders share; its `Note`, and `NoteBy`, the name of the administrator who signs it, both left out without a note; `Suggested`, true for a row shown to chosen users, and `New`, true while such a row's user did not see it.
 - `POST /Polyfin/HomeRows/{RowId}/Seen` records that the user saw a row shown to chosen users; `POST /Polyfin/HomeRows/{RowId}/Hidden` turns a row off for the user, as **My account › Home rows** does, and `DELETE` turns it on again. They answer 204, and 404 for a row not shown to the user, or, for `Seen`, shown to everyone (see [Suggesting titles to users](home-rows.md#suggesting-titles-to-users)).

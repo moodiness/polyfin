@@ -86,6 +86,13 @@ export const settingEntries: readonly SettingEntry[] = [
   },
   {
     section: 'general',
+    anchor: 'combine-watching-apps',
+    setting: 'combineWatchingApps',
+    label: (t) => s(t).combineWatchingApps,
+    help: (t) => s(t).combineWatchingAppsHelp,
+  },
+  {
+    section: 'general',
     anchor: 'silo-apps',
     setting: 'siloApps',
     label: (t) => s(t).siloApps,

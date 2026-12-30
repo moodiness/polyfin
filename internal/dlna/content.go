@@ -152,7 +152,11 @@ func (s *Service) roots(ctx context.Context, user accounts.User) ([]object, erro
 	if err != nil {
 		return nil, err
 	}
-	return append(objects, watchlist, s.list(resumeID), s.list(nextUpID)), nil
+	objects = append(objects, watchlist, s.list(resumeID))
+	if !s.options.Settings().CombineWatchingFor(user) {
+		objects = append(objects, s.list(nextUpID))
+	}
+	return objects, nil
 }
 
 func (s *Service) watchlist(ctx context.Context, user accounts.User) (object, error) {

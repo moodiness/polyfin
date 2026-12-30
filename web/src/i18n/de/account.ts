@@ -424,9 +424,14 @@ const account: typeof en = {
       nextUpDroppedOn: (service: string) => `Auf ${service} abgebrochen`,
       nextUpShowLabel: (name: string) => `${name} wieder in „Als Nächstes“ anzeigen`,
       nextUpShown: (name: string) => `${name} ist wieder in „Als Nächstes“.`,
-      combineContinueWatching: '„Weiterschauen“ und „Als Nächstes“ zusammenfassen',
+      watchingApps: '„Weiterschauen“ und „Als Nächstes“ in allen Apps zusammenfassen',
+      watchingAppsHelp:
+        'Lass „Weiterschauen“ auf der Startseite aktiviert. Zuerst siehst du angefangene Filme und Folgen, dann die nächsten Folgen deiner anderen Serien. Einige Apps zeigen weiterhin eine leere Überschrift „Als Nächstes“.',
+      appsDefault: (state: string) => `Servervorgabe (${state})`,
+      appsSaved: 'Einstellung gespeichert. Aktualisiere die Startseite deiner Apps.',
+      combineContinueWatching: 'Beide Zeilen nur im Webplayer zusammenfassen',
       combineHelp:
-        'Auf der Startseite des Webplayers erscheinen zuerst angefangene Filme und Folgen, dann die nächsten Folgen der anderen Serien. Lass unter Einstellungen › Startseite beide Bereiche aktiviert. Andere Apps gestalten ihre Startseite selbst.',
+        'Lass unter Einstellungen › Startseite im Webplayer beide Bereiche aktiviert. Andere Apps erhalten die Listen getrennt.',
       combineOn:
         'Beim nächsten Öffnen der Startseite des Webplayers erscheinen beide Listen in einer Reihe.',
       combineOff: 'Beide Listen erscheinen wieder getrennt.',
@@ -1190,7 +1195,8 @@ const account: typeof en = {
     webTheme: 'Theme des Web-Players: Das des Servers, außer Ihr Administrator hat Ihres gewählt',
     audioRegion: 'Audioregion: Keine',
     homeRows: 'Startseitenzeilen: Alle Zeilen werden wieder angezeigt',
-    separateWatchingRows: '„Weiterschauen“ und „Als Nächstes“ getrennt anzeigen',
+    separateWatchingRows:
+      'Servervorgabe für beide Zeilen übernehmen und die eigene Einstellung für den Webplayer zurücksetzen',
     nextUpWithResume: 'Aus Weiterschauen entfernen: lässt „Als Nächstes“ unverändert',
     onNowFavoritesOnly:
       'Nur Lieblingssender: aus, „Gerade läuft“ zeigt alle Sender, Ihre Lieblingssender zuerst',

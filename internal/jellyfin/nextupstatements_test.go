@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -214,4 +215,25 @@ func TestNextUpStatementsStayWithinABudget(t *testing.T) {
 	if n := counter.itemWrites.Load(); n != 0 {
 		t.Errorf("%d statements wrote or locked items", n)
 	}
+
+	// Combining the lists should cost one read of the resume points,
+	// not one query per series or a duplicate index read for the empty row.
+	s.setting(t, func(settings *accounts.Settings) { settings.CombineWatchingApps = true })
+	counter.reset()
+	var combined, empty QueryResult
+	if status := restarted.get(t, "/UserItems/Resume?limit=2&startIndex=2", token, &combined); status != http.StatusOK || len(combined.Items) != 2 || combined.TotalRecordCount != series {
+		t.Fatalf("combined: %d, %d items of %d", status, len(combined.Items), combined.TotalRecordCount)
+	}
+	episodesRecorded(t, options.Library)
+	n := counter.statements.Load()
+	if n > 11 || counter.itemWrites.Load() != 0 {
+		t.Errorf("combined: %d statements, %d writing or locking items", n, counter.itemWrites.Load())
+	}
+	if status := restarted.get(t, "/Shows/NextUp", token, &empty); status != http.StatusOK || len(empty.Items) != 0 || empty.TotalRecordCount != 0 {
+		t.Fatalf("second row: %d, %d items of %d", status, len(empty.Items), empty.TotalRecordCount)
+	}
+	if extra := counter.statements.Load() - n; extra != 0 {
+		t.Errorf("empty Next Up ran %d extra statements", extra)
+	}
+	t.Logf("combined: %d statements for %d series", n, series)
 }

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.181.0':
+          'Em Minha conta › A seguir, agora você pode combinar “Continuar assistindo” e “A seguir” em todos os aplicativos. O administrador pode definir o padrão em Configurações › Geral.',
         '0.180.0':
           'Se o aplicativo não conseguir exibir uma faixa de legendas, o Polyfin mantém sua escolha para o próximo episódio. Se isso já aconteceu com uma série, selecione a faixa novamente em um aplicativo compatível.',
         '0.179.0':

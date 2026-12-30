@@ -242,6 +242,7 @@ type preferenceValues struct {
 	InterfaceSize           string `json:"interfaceSize"`
 	NextUpWithResume        bool   `json:"nextUpWithResume"`
 	CombineContinueWatching bool   `json:"combineContinueWatching"`
+	WatchingApps            string `json:"watchingApps"`
 	OnNowFavoritesOnly      bool   `json:"onNowFavoritesOnly"`
 	// AppConfiguration is the configuration Jellyfin apps saved in the
 	// account: audio and subtitle languages, subtitle mode, library order.
@@ -278,12 +279,12 @@ func preferences(ctx context.Context, tx pgx.Tx, o *writer, user accounts.ID) er
 	var before *int
 	var onApps *bool
 	err := tx.QueryRow(ctx, `SELECT u.metadata_language, u.web_theme, u.audio_region, u.interface_size, u.next_up_with_resume,
-			u.combine_continue_watching, u.on_now_favorites_only, c.value, r.before_minutes, r.on_apps,
+			u.combine_continue_watching, u.watching_apps, u.on_now_favorites_only, c.value, r.before_minutes, r.on_apps,
 			v.user_id IS NOT NULL, COALESCE(v.series_groups, false)
 		FROM users u LEFT JOIN user_configurations c ON c.user_id = u.id LEFT JOIN reminder_settings r ON r.user_id = u.id
 		LEFT JOIN version_choice_users v ON v.user_id = u.id
 		WHERE u.id = $1`, user).
-		Scan(&p.MetadataLanguage, &p.WebTheme, &p.AudioRegion, &p.InterfaceSize, &p.NextUpWithResume, &p.CombineContinueWatching, &p.OnNowFavoritesOnly,
+		Scan(&p.MetadataLanguage, &p.WebTheme, &p.AudioRegion, &p.InterfaceSize, &p.NextUpWithResume, &p.CombineContinueWatching, &p.WatchingApps, &p.OnNowFavoritesOnly,
 			&p.AppConfiguration, &before, &onApps, &p.RememberVersions, &p.SeriesGroups)
 	if err != nil {
 		return err

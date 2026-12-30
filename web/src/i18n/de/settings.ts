@@ -77,6 +77,9 @@ const settings: typeof en = {
     legacyAuthorization: 'Veraltete Autorisierung erlauben',
     legacyAuthorizationHelp:
       'Akzeptiert die alten X-Emby-*-Header, den Parameter api_key und das Emby-Schema für Apps, die sie noch brauchen. Standardmäßig aus, wie in Jellyfin 12.4.',
+    combineWatchingApps: '„Weiterschauen“ und „Als Nächstes“ standardmäßig zusammenfassen',
+    combineWatchingAppsHelp:
+      'Konten mit Servervorgabe sehen in allen Apps eine Zeile. Unter Mein Konto › Als Nächstes kann jeder die Ansicht selbst wählen.',
     siloApps: 'Silo-Apps erlauben',
     siloAppsHelp:
       'Lässt die Apps von Silo für iPhone, iPad, Apple TV, Mac und Android sich anmelden und abspielen, über die API von Silo unter /api/v2, wie Jellyfin-Apps, in den Grenzen jedes Benutzers. Aus, antwortet diese API nicht.',

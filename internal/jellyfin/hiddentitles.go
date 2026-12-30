@@ -121,6 +121,15 @@ func (h *Handler) removeResumeOf(ctx context.Context, user accounts.User, item l
 	series := accounts.ID{}
 	switch {
 	case !user.NextUpWithResume:
+		if len(targets) == 0 && item.Kind == library.KindEpisode && h.Accounts.Settings().CombineWatchingFor(user) {
+			suggested, err := h.isWatchingSuggestion(ctx, user, item)
+			if err != nil {
+				return err
+			}
+			if suggested {
+				series = item.SeriesID
+			}
+		}
 	case item.Kind == library.KindSeries:
 		series = item.ID
 	case item.Kind == library.KindSeason || item.Kind == library.KindEpisode:

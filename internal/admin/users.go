@@ -969,10 +969,11 @@ type settingsJSON struct {
 	// values when a PUT leaves them out; empty is the cache in the data
 	// folder, CacheFolderDefault, which a PUT ignores. Each applies at the
 	// next start.
-	ConversionFolder   *string `json:"conversionFolder"`
-	ReadingFolder      *string `json:"readingFolder"`
-	CacheFolder        *string `json:"cacheFolder"`
-	CacheFolderDefault string  `json:"cacheFolderDefault"`
+	ConversionFolder    *string `json:"conversionFolder"`
+	ReadingFolder       *string `json:"readingFolder"`
+	CacheFolder         *string `json:"cacheFolder"`
+	CacheFolderDefault  string  `json:"cacheFolderDefault"`
+	CombineWatchingApps *bool   `json:"combineWatchingApps"`
 	// SiloApps keeps its current value when a PUT leaves it out.
 	SiloApps *bool `json:"siloApps"`
 	// Moonfin keeps its current value when a PUT leaves it out.
@@ -1286,6 +1287,7 @@ func newSettingsJSON(settings accounts.Settings) settingsJSON {
 		ReadingFolder:           &settings.ReadingFolder,
 		CacheFolder:             &settings.CacheFolder,
 		InterfaceRoutes:         accounts.InterfaceRoutes,
+		CombineWatchingApps:     &settings.CombineWatchingApps,
 		SiloApps:                &settings.SiloApps,
 		Moonfin:                 &settings.Moonfin,
 		PosterRatings:           &settings.PosterRatings,
@@ -2267,6 +2269,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		ConversionFolder:     valueOr(body.ConversionFolder, current.ConversionFolder),
 		ReadingFolder:        valueOr(body.ReadingFolder, current.ReadingFolder),
 		CacheFolder:          valueOr(body.CacheFolder, current.CacheFolder),
+		CombineWatchingApps:  valueOr(body.CombineWatchingApps, current.CombineWatchingApps),
 		SiloApps:             valueOr(body.SiloApps, current.SiloApps),
 		Moonfin:              valueOr(body.Moonfin, current.Moonfin),
 		PosterRatings:        valueOr(body.PosterRatings, current.PosterRatings),

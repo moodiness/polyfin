@@ -20,7 +20,7 @@ const script = require('node:fs').readFileSync(0, 'utf8')
 const settle = () => new Promise(resolve => setImmediate(resolve))
 const noop = () => {}
 const location = { href: 'http://polyfin.test/web/#/home', hash: '#/home' }
-let user = 'one', combine = false, preferences = {}, tv = false
+let user = 'one', combine = false, allApps = false, preferences = {}, tv = false
 let rows = {}, requests = 0
 const home = {
   closest: () => null, children: [],
@@ -40,7 +40,7 @@ const api = {
   getJSON: async path => {
     if (path !== 'Polyfin/HomeRows') return {}
     requests++
-    return { Items: [], CombineContinueWatching: combine }
+    return { Items: [], CombineContinueWatching: combine, CombineWatchingApps: allApps }
   },
 }
 class HTMLDivElement {}
@@ -91,6 +91,21 @@ async function reopen() {
   draw(); draw(); await settle()
   assert.equal(requests, 2)
   assert.equal(resume.reads, 2)
+  // All apps keep one card per series, including rewatches. An embedded
+  // player can receive a suggestion directly in the first response.
+  allApps = true
+  await reopen()
+  assert.equal(resume.ids, 'film ep-1 other')
+  resume.result = { Items: [episode, { Id: 'older', SeriesId: 'aa-bb' },
+    { Id: 'other', SeriesId: 'cc', UserData: { PlaybackPositionTicks: 0 } }] }
+  next.result = { Items: [] }
+  resume.notifyRefreshNeeded(true); next.notifyRefreshNeeded(true)
+  await settle()
+  assert.equal(resume.ids, 'ep-1 other')
+  assert.equal(resume.polyfinWatching.resuming.ep1, true)
+  assert.equal(resume.polyfinWatching.resuming.other, undefined)
+  allApps = false
+  await reopen()
   // Playback ended. The next episode can now appear in the first row.
   resume.result = { Items: [] }
   next.result = { Items: [{ Id: 'ep2', SeriesId: 'aabb' }] }

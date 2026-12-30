@@ -24,6 +24,7 @@ import {
   setOwnHomeRow,
   showOwnHidden,
   type AccountTitle,
+  type OwnNextUp,
   type OwnHomeRow,
 } from '@/api'
 import { errorMessage, formatClock, formatEpisode } from '@/format'
@@ -180,7 +181,9 @@ export function NextUpList() {
   const settings = useMutation({
     mutationFn: setOwnNextUpSettings,
     onSuccess: (data, change) => {
-      if (change.combineContinueWatching !== undefined) {
+      if (change.watchingApps !== undefined) {
+        toast(text.appsSaved)
+      } else if (change.combineContinueWatching !== undefined) {
         toast(data.combineContinueWatching ? text.combineOn : text.combineOff)
       } else {
         toast(data.withResume ? text.withResumeOn : text.withResumeOff)
@@ -197,19 +200,36 @@ export function NextUpList() {
       </InlineError>
     )
   }
+  const { watchingApps, combineWatchingAppsDefault, combineContinueWatching } = nextUp.data
+  const allApps = watchingApps === 'combined' || (watchingApps === '' && combineWatchingAppsDefault)
   const error = removal.error ?? putBack.error ?? settings.error
   return (
     <div className="space-y-3">
       {error && <Notice tone="danger">{errorMessage(t, error)}</Notice>}
-      <SettingRow
-        kind="switch"
-        label={text.combineContinueWatching}
-        help={text.combineHelp}
-        checked={nextUp.data.combineContinueWatching}
+      <SettingRow<OwnNextUp['watchingApps']>
+        kind="choice"
+        label={text.watchingApps}
+        help={text.watchingAppsHelp}
+        value={watchingApps}
+        options={[
+          { value: '', label: text.appsDefault(combineWatchingAppsDefault ? t.ui.on : t.ui.off) },
+          { value: 'combined', label: t.ui.on },
+          { value: 'separate', label: t.ui.off },
+        ]}
         disabled={settings.isPending}
-        onChange={(on) => settings.mutate({ combineContinueWatching: on })}
-        className="mb-4"
+        onChange={(choice) => settings.mutate({ watchingApps: choice })}
       />
+      {!allApps && (
+        <SettingRow
+          kind="switch"
+          label={text.combineContinueWatching}
+          help={text.combineHelp}
+          checked={combineContinueWatching}
+          disabled={settings.isPending}
+          onChange={(on) => settings.mutate({ combineContinueWatching: on })}
+          className="mb-4"
+        />
+      )}
       {nextUp.data.items.length === 0 ? (
         <EmptyState icon={ListPlusIcon} title={text.nextUpEmpty}>
           {text.nextUpEmptyHelp}

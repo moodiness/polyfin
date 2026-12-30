@@ -118,7 +118,7 @@ func (h *handler) resetOwnPreferences(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err := h.Accounts.UpdateUser(r.Context(), session.User.ID,
 		accounts.UserChanges{MetadataLanguage: new(""), AudioRegion: new(""), NextUpWithResume: new(false), OnNowFavoritesOnly: new(false),
-			CombineContinueWatching: new(false), PrerollsOff: new(false)},
+			CombineContinueWatching: new(false), WatchingApps: new(""), PrerollsOff: new(false)},
 		session.TokenHash)
 	if accountError(w, err) {
 		return

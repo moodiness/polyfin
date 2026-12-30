@@ -535,11 +535,12 @@ func SettingsBounds() map[string]SettingBounds {
 		"torrentsAtOnce":       between(0, MaxTorrentsAtOnce, d.TorrentsAtOnce),
 		"torrentTrackers":      between(0, MaxTorrentTrackers, d.TorrentTrackers),
 
-		"conversionFolder": text(MaxFolderBytes, d.ConversionFolder),
-		"readingFolder":    text(MaxFolderBytes, d.ReadingFolder),
-		"cacheFolder":      text(MaxFolderBytes, d.CacheFolder),
-		"siloApps":         is(d.SiloApps),
-		"moonfin":          is(d.Moonfin),
+		"conversionFolder":    text(MaxFolderBytes, d.ConversionFolder),
+		"readingFolder":       text(MaxFolderBytes, d.ReadingFolder),
+		"cacheFolder":         text(MaxFolderBytes, d.CacheFolder),
+		"combineWatchingApps": is(d.CombineWatchingApps),
+		"siloApps":            is(d.SiloApps),
+		"moonfin":             is(d.Moonfin),
 
 		"posterRatings":          is(d.PosterRatings),
 		"posterBadges":           is(d.PosterBadges),

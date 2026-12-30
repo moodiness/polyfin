@@ -270,6 +270,7 @@
           user: user,
           container: container,
           combine: !!(answers[0] && answers[0].CombineContinueWatching),
+          allApps: !!(answers[0] && answers[0].CombineWatchingApps),
           rows: (answers[0] && answers[0].Items) || [],
           sections: sectionsOf((answers[1] && answers[1].CustomPrefs) || {}),
         }
@@ -298,7 +299,8 @@
   function pairWatching(container) {
     if (!answer.combine) return unpairWatching(container)
     var viewer = (typeof answer.api.serverId === 'function' ? answer.api.serverId() : '') + '/' + answer.user
-    if (watching && watching.viewer === viewer && container.contains(watching.resume) && container.contains(watching.next)) return
+    if (watching && watching.viewer === viewer && watching.allApps === answer.allApps &&
+        container.contains(watching.resume) && container.contains(watching.next)) return
     unpairWatching(container)
     var videos = container.querySelectorAll('.itemsContainer[data-monitor="videoplayback,markplayed"]')
     if (videos.length !== 2) return
@@ -311,7 +313,7 @@
       else if (section.querySelector('.sectionTitle')) resume = row
     }
     if (!resume || !next) return
-    watching = { resume: resume, next: next, viewer: viewer }
+    watching = { resume: resume, next: next, viewer: viewer, allApps: answer.allApps }
     resume.polyfinWatching = next.polyfinWatching = watching
     // Keep the link to the full list wherever the original row had one.
     // The TV layout has only a heading.

@@ -194,12 +194,14 @@ func newFakeLists(t *testing.T, h harness) *fakeLists {
 	return l
 }
 
-// markPlayed marks titles played, as an app does, and waits until what it
-// sends is sent.
+// markPlayed marks titles played, as an app does, and waits for delivery
+// and any notification that a connection stopped.
 func (h harness) markPlayed(t *testing.T, user accounts.ID, played bool, list ...Title) {
 	t.Helper()
 	h.Mark(user, Mark{Played: played, Titles: titles(list...)})
 	h.idle(t)
+	// refusedToken clears its lane before the worker calls the listener.
+	h.wg.Wait()
 }
 
 // animeUser is a user connected to AniList and MyAnimeList only.

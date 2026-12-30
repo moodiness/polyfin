@@ -1002,6 +1002,7 @@ export type Settings = {
   interfaceRoutes: boolean
   /** Whether Silo's apps may sign in and play through Silo's API under /api/v2. */
   siloApps: boolean
+  combineWatchingApps: boolean
   /**
    * Whether Moonfin's apps find Polyfin's companion: settings synced across a user's devices,
    * MDBList ratings and TMDB extras. The default of users who keep the server's.
@@ -3404,6 +3405,8 @@ export type OwnNextUp = {
   dropped: NextUpDropped[]
   withResume: boolean
   combineContinueWatching: boolean
+  watchingApps: '' | 'combined' | 'separate'
+  combineWatchingAppsDefault: boolean
 }
 
 export const fetchOwnNextUp = (signal?: AbortSignal) =>
@@ -3415,7 +3418,7 @@ export const removeOwnNextUp = (id: string) =>
 export const putBackOwnNextUp = (id: string) =>
   request<void>('DELETE', `/account/next-up/removed/${seg(id)}`)
 
-type NextUpSettings = Pick<OwnNextUp, 'withResume' | 'combineContinueWatching'>
+type NextUpSettings = Pick<OwnNextUp, 'withResume' | 'combineContinueWatching' | 'watchingApps'>
 
 export const setOwnNextUpSettings = (change: Partial<NextUpSettings>) =>
   request<NextUpSettings>('PUT', '/account/next-up/settings', change)
