@@ -395,7 +395,7 @@ func xtreamCategories(ctx context.Context, client requester, account Account, co
 			}
 			names[category.ID] = strings.TrimSpace(category.Name)
 		}
-		return nil
+		return endArray(decoder)
 	})
 	if err != nil {
 		return nil, err
@@ -418,7 +418,14 @@ func eachItem[T any](body io.Reader, item func(T) error) error {
 			return err
 		}
 	}
-	return nil
+	return endArray(decoder)
+}
+
+// More also stops at a closing brace. Read the token so the decoder
+// checks that the array actually ended before we replace the old list.
+func endArray(decoder *json.Decoder) error {
+	_, err := decoder.Token()
+	return jsonError(err)
 }
 
 // fetchXtreamLive lists an Xtream account's live channels, with the days

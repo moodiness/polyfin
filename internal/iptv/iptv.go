@@ -799,12 +799,17 @@ func sameCheck(a, b *time.Time) bool {
 // an Xtream account's movies and series.
 func storeDownload(ctx context.Context, tx pgx.Tx, source accounts.ID, list downloaded, at time.Time) error {
 	if list.got.live {
-		if err := storeList(ctx, tx, source, list.entries, at); err != nil {
+		if err := storeList(ctx, tx, source, list.entries); err != nil {
 			return err
 		}
 	}
 	if list.got.any() {
-		if _, err := tx.Exec(ctx, "UPDATE iptv_sources SET checked_at = $2, fetched_at = $2, error = '', failures = 0, next_try_at = NULL WHERE addon_id = $1", source, at); err != nil {
+		// Enabling another part of an Xtream account can fetch just that
+		// part. Only a download covering all enabled lists can clear a
+		// pending retry or postpone their next refresh.
+		if _, err := tx.Exec(ctx, `UPDATE iptv_sources SET checked_at = $2, fetched_at = $2, error = '', failures = 0, next_try_at = NULL
+			WHERE addon_id = $1 AND (NOT live_tv OR $3) AND (NOT movies OR $4) AND (NOT series OR $5)`,
+			source, at, list.got.live, list.got.movies, list.got.series); err != nil {
 			return err
 		}
 	}
@@ -837,10 +842,10 @@ func storeDownload(ctx context.Context, tx pgx.Tx, source accounts.ID, list down
 	return nil
 }
 
-// storeList stores a source's list fetched at at in place of the last,
+// storeList stores a source's list in place of the last,
 // writing only the entries that changed (see writeChanged), each keeping
 // its place among the others when it can (see keptOrder).
-func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Entry, at time.Time) error {
+func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Entry) error {
 	stored, err := formerPositions(ctx, tx, "SELECT key, position FROM iptv_entries WHERE addon_id = $1", source)
 	if err != nil {
 		return err
@@ -871,13 +876,9 @@ func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Ent
 		rows = append(rows, []any{source, keys[i], positions[i], e.Name, number, e.Logo, e.Group, e.GuideID, e.URL, headers, kind, e.Series, season, episode,
 			e.Catchup.Type, e.Catchup.Days, e.Catchup.Source, e.GuideNumber, e.Favorite, e.Protection})
 	}
-	if err := writeChanged(ctx, tx, "iptv_entries", 2, []string{"addon_id", "key", "position", "name", "number", "logo", "group_title", "guide_id", "url",
+	return writeChanged(ctx, tx, "iptv_entries", 2, []string{"addon_id", "key", "position", "name", "number", "logo", "group_title", "guide_id", "url",
 		"headers", "kind", "series_name", "season", "episode", "catchup", "catchup_days", "catchup_source", "guide_number", "favorite", "protection"},
-		rows, "t.addon_id = $1", source); err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, "UPDATE iptv_sources SET checked_at = $2, fetched_at = $2, error = '', failures = 0, next_try_at = NULL WHERE addon_id = $1", source, at)
-	return err
+		rows, "t.addon_id = $1", source)
 }
 
 // entryKeys remembers the last suffix assigned to each key. A provider
