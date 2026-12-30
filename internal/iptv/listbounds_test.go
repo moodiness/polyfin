@@ -56,6 +56,8 @@ func TestAnXtreamCategoryListIsBoundedInCategories(t *testing.T) {
 		"null":    "null",
 		"object":  `{"category_id":"1"}`,
 		"number":  `[5]`,
+		"cut":     `[{"category_id":"1"}`,
+		"wrong":   `[{} }`,
 	})
 	names, err := xtreamCategories(t.Context(), client, account, false, "at")
 	if err != nil || len(names) != maxCategories || names["1"] != "Group 1" || names[text(fmt.Sprint(maxCategories))] != fmt.Sprintf("Group %d", maxCategories) {
@@ -69,9 +71,24 @@ func TestAnXtreamCategoryListIsBoundedInCategories(t *testing.T) {
 	if names, err := xtreamCategories(t.Context(), client, account, false, "null"); err != nil || names == nil || len(names) != 0 {
 		t.Errorf("null: %v, %v; want no category", names, err)
 	}
-	for _, action := range []string{"object", "number"} {
+	for _, action := range []string{"object", "number", "cut", "wrong"} {
 		if _, err := xtreamCategories(t.Context(), client, account, false, action); !errors.Is(err, ErrInvalidList) {
 			t.Errorf("%s: %v, want ErrInvalidList", action, err)
+		}
+	}
+}
+
+func TestAnXtreamTitleListMustEnd(t *testing.T) {
+	t.Parallel()
+	client, account := answeringXtream(t, map[string]string{
+		"get_vod_categories":    `null`,
+		"get_vod_streams":       `[{"name":"Movie","stream_id":1}}`,
+		"get_series_categories": `[]`,
+		"get_series":            `[`,
+	})
+	for _, typ := range []string{typeMovie, typeSeries} {
+		if _, err := fetchXtreamTitles(t.Context(), client, account, false, typ); !errors.Is(err, ErrInvalidList) {
+			t.Errorf("%s: %v, want ErrInvalidList", typ, err)
 		}
 	}
 }
