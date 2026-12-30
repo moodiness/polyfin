@@ -15,6 +15,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/cache"
 	"github.com/moodiness/polyfin/internal/drm"
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/logs"
@@ -773,7 +774,9 @@ func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stre
 			owned[streamIdentity(stream)] = t.embeddedBy.owner
 		}
 	}
+	count := len(t.embedded)
 	for i, streams := range lists {
+		count += len(streams)
 		if owner := serving[i].owner; owner != (accounts.ID{}) {
 			for _, stream := range streams {
 				owned[streamIdentity(stream)] = owner
@@ -786,26 +789,36 @@ func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stre
 		}
 		return version
 	}
+	// Most streams give one version. Bound the initial reservation for
+	// large answers with repeated or unplayable entries.
+	count = min(count, 256)
 	var versions []Version
-	seen, remembered := map[accounts.ID]bool{}, map[accounts.ID]bool{}
+	var added []accounts.ID
 	// kept are the versions remembered, and listed where each is among
 	// versions, which take their mirrors as these come. before are those
 	// remembered until now, from any user's listing: their links from
 	// addons this listing does not ask stay mirrors (see carryMirrors).
-	kept, listed, before := map[accounts.ID]Version{}, map[accounts.ID]int{}, map[accounts.ID]Version{}
+	kept, listed := make(map[accounts.ID]Version, count), make(map[accounts.ID]int, count)
+	before := map[accounts.ID]Version{}
 	remember := func(version Version) {
-		if remembered[version.ID] {
-			if first, ok := withMirror(kept[version.ID], version); ok {
+		if first, ok := kept[version.ID]; ok {
+			if first, ok := withMirror(first, version); ok {
 				kept[version.ID] = first
 				s.versions.Put(version.ID, first)
 			}
 			return
 		}
-		remembered[version.ID] = true
 		if known, ok := s.versions.Get(version.ID); ok && known.Item == version.Item {
-			before[version.ID] = known
-		} else if version.Labels.Elsewhere != "" && !ok {
-			s.logger.Debug("A version names another title", "addon", version.AddonLog, "names", version.Labels.Elsewhere)
+			// A single link from the very addon answering now cannot
+			// supply a mirror from another addon.
+			if known.Origin.Addon != version.Origin.Addon || len(known.Mirrors) > 0 {
+				before[version.ID] = known
+			}
+		} else {
+			added = append(added, version.ID)
+			if version.Labels.Elsewhere != "" && !ok {
+				s.logger.Debug("A version names another title", "addon", version.AddonLog, "names", version.Labels.Elsewhere)
+			}
 		}
 		kept[version.ID] = version
 		s.versions.Put(version.ID, version)
@@ -820,14 +833,16 @@ func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stre
 		if _, blocked := choices.blocked(version); blocked {
 			return StepBlocked
 		}
-		if seen[version.ID] {
-			if first, ok := withMirror(versions[listed[version.ID]], version); ok {
-				versions[listed[version.ID]] = first
+		if at, ok := listed[version.ID]; ok {
+			if first, ok := withMirror(versions[at], version); ok {
+				versions[at] = first
 				return StepMirror
 			}
 			return StepDuplicate
 		}
-		seen[version.ID] = true
+		if versions == nil {
+			versions = make([]Version, 0, count)
+		}
 		listed[version.ID] = len(versions)
 		versions = append(versions, version)
 		return StepVersion
@@ -841,7 +856,7 @@ func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stre
 			note(-1, stream, Version{}, StepNothing)
 			continue
 		}
-		version := ownedBy(embeddedVersion(t, stream))
+		version := ownedBy(s.embeddedVersion(t, stream))
 		note(-1, stream, version, add(version))
 	}
 	for i, streams := range lists {
@@ -850,7 +865,7 @@ func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stre
 				note(i, stream, Version{}, StepNothing)
 				continue
 			}
-			version := ownedBy(newVersion(t, serving[i], stream))
+			version := ownedBy(s.newVersion(t, serving[i], stream))
 			note(i, stream, version, add(version))
 		}
 	}
@@ -868,7 +883,7 @@ func (s *Service) buildVersions(t target, serving []streamSource, lists [][]stre
 			}
 		}
 	}
-	s.keepOwners(kept, before)
+	s.keepOwners(t.item, added)
 	return versions
 }
 
@@ -1050,7 +1065,7 @@ func (s *Service) renewed(t target, entry installed, streams []stremio.Stream, o
 		if !listable(stream) && !tunerChannel(entry, stream) || streamIdentity(stream) != old.identity {
 			continue
 		}
-		version := newVersion(t, streamSource{entry, t.metaType, t.id}, stream)
+		version := s.newVersion(t, streamSource{entry, t.metaType, t.id}, stream)
 		version.ID, version.owner, version.Labels, version.SeriesID = old.ID, old.owner, old.Labels, old.SeriesID
 		if version.Torrent != nil && old.Torrent != nil {
 			version.Torrent.Title, version.Torrent.Year = old.Torrent.Title, old.Torrent.Year
@@ -1062,11 +1077,62 @@ func (s *Service) renewed(t target, entry installed, streams []stremio.Stream, o
 	return Version{}, false
 }
 
+// labelInput is everything the label readers use. A stream can keep its
+// identity while changing its description, or be listed for a different
+// episode. The addon lets ForgetVersionLists discard its labels too.
+type labelInput struct {
+	addon                 accounts.ID
+	local                 bool
+	name, videoName       string
+	season, episode, year int
+	text                  [4]string
+}
+
+type parsedLabels struct {
+	labels          Labels
+	height, seeders int
+	inputBytes      int
+}
+
+// streamLabels reads the same text once for a title's details and play.
+// The link, rules and live data like the service's seeder count are read
+// from each answer in newVersion. Give each version its own slices.
+func (s *Service) streamLabels(t target, addon addons.Addon, stream stremio.Stream) parsedLabels {
+	key := labelInput{
+		addon: addon.ID, local: addon.Local(), name: t.name, videoName: t.videoName,
+		season: t.season, episode: t.episode, year: t.year,
+		text: [4]string{stream.Name, stream.Title, stream.Description, stream.BehaviorHints.Filename},
+	}
+	p, ok := s.parsedLabels.Get(key)
+	if !ok {
+		text, titles := key.text[:], []string{key.name, key.videoName}
+		p.inputBytes = cache.MemorySize(key)
+		p.height, p.seeders = LabelHeight(text...), LabelSeeders(text...)
+		p.labels = ReadLabels(key.name, text...)
+		p.labels.Releases = ReleaseKinds(titles, text...)
+		p.labels.Tier, p.labels.Audio, p.labels.Edition = ReadRelease(titles, text...)
+		p.labels.AudioCodecs = ReadAudioCodecs(titles, text...)
+		// A local folder's numbering may differ from the filename's
+		// (see localfiles' numbering.go).
+		if !key.local {
+			p.labels.Elsewhere = OtherTitle(key.name, key.season, key.episode, key.year, text...)
+		}
+		s.parsedLabels.Put(key, p)
+	}
+	p.labels.Languages = slices.Clone(p.labels.Languages)
+	p.labels.SubtitleLanguages = slices.Clone(p.labels.SubtitleLanguages)
+	p.labels.Regions = slices.Clone(p.labels.Regions)
+	p.labels.Releases = slices.Clone(p.labels.Releases)
+	p.labels.AudioCodecs = slices.Clone(p.labels.AudioCodecs)
+	return p
+}
+
 // newVersion describes a stream an addon listed for a target, asked as
 // source tells (see streamServing): a version is renewed by asking the
 // addon the same again.
-func newVersion(t target, source streamSource, stream stremio.Stream) Version {
+func (s *Service) newVersion(t target, source streamSource, stream stremio.Stream) Version {
 	entry := source.installed
+	parsed := s.streamLabels(t, entry.addon, stream)
 	version := Version{
 		Item:    t.item,
 		Name:    versionName(stream),
@@ -1082,11 +1148,10 @@ func newVersion(t target, source streamSource, stream stremio.Stream) Version {
 		Origin:     Origin{Addon: entry.addon.ID, Type: source.contentType, ID: source.id},
 		Confined:   entry.confined,
 		Runtime:    t.runtime,
-		Height:     LabelHeight(stream.Name, stream.Title, stream.Description, stream.BehaviorHints.Filename),
-		Labels:     ReadLabels(t.name, stream.Name, stream.Title, stream.Description, stream.BehaviorHints.Filename),
+		Height:     parsed.height,
+		Labels:     parsed.labels,
 		Cached:     stream.Data.Service.Cached,
-		Seeders: cmp.Or(int(stream.Data.Torrent.Seeders), LabelSeeders(stream.Name, stream.Title, stream.Description,
-			stream.BehaviorHints.Filename)),
+		Seeders:    cmp.Or(int(stream.Data.Torrent.Seeders), parsed.seeders),
 		// A replay holds one of its provider's connections, as a channel
 		// does, and so does a movie's or an episode's file its IPTV source
 		// counts against the account's connections.
@@ -1095,18 +1160,6 @@ func newVersion(t target, source streamSource, stream stremio.Stream) Version {
 	}
 	if t.kind == KindEpisode && t.holder != nil {
 		version.SeriesID = t.holder.ID
-	}
-	version.Labels.Releases = ReleaseKinds([]string{t.name, t.videoName}, stream.Name, stream.Title, stream.Description, stream.BehaviorHints.Filename)
-	version.Labels.Tier, version.Labels.Audio, version.Labels.Edition = ReadRelease([]string{t.name, t.videoName}, stream.Name, stream.Title,
-		stream.Description, stream.BehaviorHints.Filename)
-	version.Labels.AudioCodecs = ReadAudioCodecs([]string{t.name, t.videoName}, stream.Name, stream.Title, stream.Description,
-		stream.BehaviorHints.Filename)
-	// A local folder's file is the episode its folder placed it at, which
-	// its show's numbering may map from the numbers its name tells (see
-	// localfiles' numbering.go): its name names no other title.
-	if !entry.addon.Local() {
-		version.Labels.Elsewhere = OtherTitle(t.name, t.season, t.episode, t.year, stream.Name, stream.Title, stream.Description,
-			stream.BehaviorHints.Filename)
 	}
 	if stream.Torrent() {
 		version.URL = torrentLink(stream)

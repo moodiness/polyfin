@@ -17,6 +17,45 @@ import (
 	"github.com/moodiness/polyfin/internal/library"
 )
 
+func TestPreparedOrderStartsWithTheOpenedVersion(t *testing.T) {
+	t.Parallel()
+	versions := make([]library.Version, 58)
+	for i := range versions {
+		versions[i].ID = accounts.ID{byte(i + 1)}
+	}
+	for _, tc := range []struct {
+		attempts int
+		opened   byte
+		want     []byte
+	}{
+		{0, 58, []byte{58}},
+		{2, 1, []byte{1, 2}},
+		{3, 2, []byte{2, 1, 3}},
+		{5, 58, []byte{58, 1, 2}},
+		{5, 99, []byte{1, 2, 3}},
+	} {
+		order := preparedOrder(accounts.Settings{VersionAttempts: tc.attempts}, versions, accounts.ID{tc.opened})
+		var got []byte
+		for i := range order {
+			got = append(got, order[i].ID[0])
+			order[i].ID = accounts.ID{}
+		}
+		if !slices.Equal(got, tc.want) || versions[0].ID[0] != 1 || versions[57].ID[0] != 58 {
+			t.Fatalf("opening %d with %d attempts gave %v; want %v without modifying the list", tc.opened, tc.attempts, got, tc.want)
+		}
+	}
+}
+
+func BenchmarkPrepareOpenedVersion(b *testing.B) {
+	versions := make([]library.Version, 58)
+	versions[57].ID = accounts.ID{58}
+	settings := accounts.Settings{VersionAttempts: 3}
+	b.ReportAllocs()
+	for b.Loop() {
+		preparedOrder(settings, versions, versions[57].ID)
+	}
+}
+
 // fakeProbe is an ffprobe that counts its runs and, once released, answers
 // a recorded analysis two hours long, which no test title takes for a
 // stand-in.

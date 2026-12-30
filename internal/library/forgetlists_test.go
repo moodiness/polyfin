@@ -59,7 +59,7 @@ func TestForgettingTheVersionListsForgetsThemInMemoryAndSaved(t *testing.T) {
 	if subtitles, _, err := e.service.KnownSubtitles(ctx, e.member, e.movie); err != nil || len(subtitles) != 0 {
 		t.Errorf("subtitles known once forgotten: %v %v", subtitles, err)
 	}
-	if n := e.service.streamLists.Len() + e.service.subtitleLists.Len() + e.service.versions.Len(); n != 0 {
+	if n := e.service.streamLists.Len() + e.service.subtitleLists.Len() + e.service.versions.Len() + e.service.parsedLabels.Len(); n != 0 {
 		t.Errorf("%d lists and versions kept in memory", n)
 	}
 	if got := e.savedLists(); got != 0 {

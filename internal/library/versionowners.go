@@ -38,22 +38,19 @@ type ownerSaves struct {
 	due     bool
 }
 
-// keepOwners notes the owners of the versions of kept that before does
-// not hold, those remembered until now, and has them saved.
-func (s *Service) keepOwners(kept, before map[accounts.ID]Version) {
-	if s.db == nil || len(kept) == len(before) {
+// keepOwners records item as the owner of the newly remembered versions.
+func (s *Service) keepOwners(item accounts.ID, added []accounts.ID) {
+	if s.db == nil || len(added) == 0 {
 		return
 	}
 	saves := &s.tracked().owners
 	saves.mu.Lock()
 	defer saves.mu.Unlock()
 	if saves.pending == nil {
-		saves.pending = make(map[accounts.ID]accounts.ID, len(kept)-len(before))
+		saves.pending = make(map[accounts.ID]accounts.ID, len(added))
 	}
-	for id, version := range kept {
-		if _, known := before[id]; !known {
-			saves.pending[id] = version.Item
-		}
+	for _, id := range added {
+		saves.pending[id] = item
 	}
 	if !saves.due {
 		saves.due = true

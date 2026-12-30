@@ -235,10 +235,12 @@ func (h *Handler) addMediaSources(r *http.Request, user accounts.User, dto *Base
 		sources = h.mediaSources(r, p, opened)
 		h.prepareDetails(r, user, item, p.versions, opened)
 	} else if detail {
+		var ctx context.Context
 		var state library.VersionState
 		var err error
 		start := time.Now()
-		p, state, err = h.knownPlayable(r.Context(), user, item, opened)
+		ctx, p, state, err = h.knownPlayable(r.Context(), user, item, opened)
+		r = r.WithContext(ctx)
 		if err != nil && r.Context().Err() == nil {
 			h.Logger.Warn("The versions of a title could not be listed", "error", err)
 		}

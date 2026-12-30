@@ -142,8 +142,9 @@ func (h *Handler) playable(ctx context.Context, user accounts.User, item library
 // versionsChanged); an app that cannot be told may have the details wait
 // for the first version (see awaitFirstVersion). RemuxDB, when on, is
 // asked about the versions it was not asked about lately, for a moment at
-// most (see remuxdb.Describe).
-func (h *Handler) knownPlayable(ctx context.Context, user accounts.User, item library.Item, opened accounts.ID) (playable, library.VersionState, error) {
+// most (see remuxdb.Describe). The context returned carries the misses
+// from reading the analyses through the rest of this opening only.
+func (h *Handler) knownPlayable(ctx context.Context, user accounts.User, item library.Item, opened accounts.ID) (context.Context, playable, library.VersionState, error) {
 	p := playable{item: item, tracks: h.titleTracks(ctx, user, item)}
 	versions, state, err := h.Library.VersionsForDetails(ctx, user, item.ID)
 	if err == nil {
@@ -151,6 +152,7 @@ func (h *Handler) knownPlayable(ctx context.Context, user accounts.User, item li
 		versions, state = h.awaitFirstVersion(ctx, user, item, versions, state)
 	}
 	h.RemuxDB.Describe(ctx, versions)
+	ctx = h.analysesOf(ctx, versions)
 	h.offer(ctx, user, &p, versions)
 	if err == nil {
 		h.watched.show(user.ID, item.ID, p.versions, h.pageKey(ctx, user))
@@ -158,7 +160,7 @@ func (h *Handler) knownPlayable(ctx context.Context, user accounts.User, item li
 	if subtitles, listed, err := h.Library.SubtitlesNow(ctx, user, item.ID); err == nil {
 		p.subtitles = h.shownSubtitles(user, item.ID, subtitles, listed)
 	}
-	return p, state, err
+	return ctx, p, state, err
 }
 
 // listedVersions keeps the same choices as item details while another
@@ -500,7 +502,12 @@ func externalStreams(files []library.ExternalSubtitle) []playback.ExternalSubtit
 // as opened stands for: the version of that identifier, else the first,
 // for the title's own identifier or a version no longer listed.
 func openedIndex(opened accounts.ID, versions []library.Version) int {
-	return max(slices.IndexFunc(versions, func(v library.Version) bool { return v.ID == opened }), 0)
+	for i := range versions {
+		if versions[i].ID == opened {
+			return i
+		}
+	}
+	return 0
 }
 
 // sourceID names a version as a media source: the version the item was

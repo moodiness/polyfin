@@ -160,6 +160,7 @@ type Service struct {
 	streamLists   *cache.Cache[streamKey, list[stremio.Stream]]
 	subtitleLists *cache.Cache[streamKey, list[stremio.Subtitle]]
 	versions      *cache.Cache[accounts.ID, Version]
+	parsedLabels  *cache.Cache[labelInput, parsedLabels]
 	// noticed are the addons' answers of notices alone refusing requests
 	// for their rate, kept noticeLife (see rememberedAnswer).
 	noticed *cache.Cache[streamKey, []stremio.Stream]
@@ -626,6 +627,8 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 	s.translations = make(chan struct{}, translationReaders)
 	s.readAhead = true
 	s.streamLists = cache.NewLasting[streamKey, list[stremio.Stream]](2000, s.keptListLife, clock).Sized(streamListBytes, listSize[stremio.Stream])
+	s.parsedLabels = cache.NewLasting[labelInput, parsedLabels](4096, func() time.Duration { return 5 * time.Minute }, clock).
+		Sized(4<<20, func(p parsedLabels) int { return p.inputBytes + cache.MemorySize(p) })
 	s.subtitleLists = cache.NewLasting[streamKey, list[stremio.Subtitle]](2000, s.keptListLife, clock).
 		Sized(subtitleListBytes, listSize[stremio.Subtitle])
 	s.noticed = cache.NewLasting[streamKey, []stremio.Stream](2000, func() time.Duration { return noticeLife }, clock).

@@ -376,8 +376,8 @@ func (s *Service) embed(ctx context.Context, v view, t *target, ask bool) {
 }
 
 // embeddedVersion describes a stream t's holder embeds for its video.
-func embeddedVersion(t target, stream stremio.Stream) Version {
-	version := newVersion(t, streamSource{*t.embeddedBy, t.metaType, t.id}, stream)
+func (s *Service) embeddedVersion(t target, stream stremio.Stream) Version {
+	version := s.newVersion(t, streamSource{*t.embeddedBy, t.metaType, t.id}, stream)
 	version.Origin.Title = t.embeddedIn
 	return version
 }
@@ -402,7 +402,7 @@ func (s *Service) renewEmbedded(ctx context.Context, entry installed, old Versio
 		if !listable(stream) {
 			continue
 		}
-		if version := embeddedVersion(t, stream); version.identity == old.identity {
+		if version := s.embeddedVersion(t, stream); version.identity == old.identity {
 			// The version keeps its identifier (see renewed).
 			version.ID, version.owner, version.Labels, version.SeriesID = old.ID, old.owner, old.Labels, old.SeriesID
 			s.versions.Put(version.ID, version)
