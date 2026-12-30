@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.180.0':
+          'If your app cannot play a subtitle track, Polyfin keeps your preference for the next episode. For a series already affected, select the track once in an app that can display it.',
         '0.179.0':
           'In Versions, you can compare the list Polyfin sent with what the TV showed and played. A malformed Xtream list no longer removes channels, and turning on another catalog keeps scheduled retries.',
         '0.178.0':

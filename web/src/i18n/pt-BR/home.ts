@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.180.0':
+          'Se o aplicativo não conseguir exibir uma faixa de legendas, o Polyfin mantém sua escolha para o próximo episódio. Se isso já aconteceu com uma série, selecione a faixa novamente em um aplicativo compatível.',
         '0.179.0':
           'Em Versões, compare a lista que o Polyfin enviou com o que a TV mostra e reproduz. Uma lista Xtream com fechamento inválido não remove mais canais. Ativar outro catálogo mantém as novas tentativas agendadas.',
         '0.178.0':

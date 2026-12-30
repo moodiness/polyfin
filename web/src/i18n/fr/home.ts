@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.180.0':
+          'Si votre application ne peut pas afficher les sous-titres, Polyfin conserve votre choix pour le prochain épisode. Pour une série déjà touchée, sélectionnez à nouveau la piste dans une application compatible.',
         '0.179.0':
           'Dans Versions, comparez la liste envoyée par Polyfin avec ce que la TV affiche et lit. Une liste Xtream mal fermée ne supprime plus de chaînes. Activer un autre catalogue préserve les nouvelles tentatives prévues.',
         '0.178.0':

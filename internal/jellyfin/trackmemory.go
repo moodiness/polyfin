@@ -30,13 +30,95 @@ import (
 // after a change.
 type trackChoices struct {
 	cache *cache.Cache[accounts.ID, map[accounts.ID]preferences.TrackChoice]
+	// Pending fallbacks by session, with a second lookup for players
+	// that report only the device, title and media source.
+	omitted *cache.Cache[string, *omittedSubtitle]
+	latest  *cache.Cache[chosenKey, string]
 	// mu orders the reads of the store with its changes, so that a read
 	// made before a change is never kept after it.
 	mu sync.Mutex
 }
 
 func newTrackChoices() *trackChoices {
-	return &trackChoices{cache: cache.New[accounts.ID, map[accounts.ID]preferences.TrackChoice](1000, 12*time.Hour)}
+	return &trackChoices{
+		cache:   cache.New[accounts.ID, map[accounts.ID]preferences.TrackChoice](1000, 12*time.Hour),
+		omitted: cache.New[string, *omittedSubtitle](maxChosenVersions, versionOfferLife),
+		latest:  cache.New[chosenKey, string](maxChosenVersions, versionOfferLife),
+	}
+}
+
+type omittedSubtitle struct {
+	user, device, item accounts.ID
+	fallback           playback.SubtitleFallback
+}
+
+// Keep only fallbacks. A newer PlaybackInfo supersedes the offer for an
+// app that reports no session, but a named session can still start.
+func (t *trackChoices) offered(grant playback.Grant, item, source accounts.ID, session string, omitted bool) {
+	if grant.Device == (accounts.ID{}) || session == "" {
+		return
+	}
+	key := chosenKey{grant.Device, item}
+	if !omitted {
+		t.latest.Delete(key)
+		return
+	}
+	t.omitted.Put(session, &omittedSubtitle{
+		user: grant.User, device: grant.Device, item: item,
+		fallback: playback.SubtitleFallback{Session: session, Source: source, Version: grant.Version},
+	})
+	t.latest.Put(key, session)
+}
+
+// A player can switch between the source ID and the version ID in
+// consecutive reports, or send only the session.
+func matchesSubtitleSource(f *playback.SubtitleFallback, source string) bool {
+	if source == "" {
+		return true
+	}
+	id, ok := parseGUID(source)
+	return ok && (id == f.Version || id == f.Source)
+}
+
+// Transfer the fallback to the play that takes the offer. Progress may
+// omit both IDs, and a movie may outlast the offer. Once a subtitle has
+// played, switching it off is the viewer's choice again.
+func (t *trackChoices) fallbackFor(user, device, item accounts.ID, event playbackEvent, state playback.PlayState, before playback.NowPlaying) *playback.SubtitleFallback {
+	session, source := state.PlaySessionID, state.MediaSourceID
+	off := state.SubtitleStreamIndex == nil || *state.SubtitleStreamIndex == -1
+	sameItem := before.User == user && (state.Item == before.Item || state.Item == (accounts.ID{}))
+	if sameItem && (event != playbackStarted || session != "") {
+		f := before.SubtitleFallback
+		if f != nil && (session == "" || session == f.Session) && matchesSubtitleSource(f, source) {
+			if off {
+				return f
+			}
+			return nil
+		}
+		// No new play. A preview must not change the active session.
+		if (session == "" || session == before.PlaySessionID) && (source == "" || source == before.MediaSourceID) {
+			return nil
+		}
+	}
+	if session == "" {
+		if source == "" {
+			return nil
+		}
+		var ok bool
+		session, ok = t.latest.Get(chosenKey{device, item})
+		if !ok {
+			return nil
+		}
+	}
+	o, ok := t.omitted.Get(session)
+	if !ok || o.user != user || o.device != device || o.item != item || !matchesSubtitleSource(&o.fallback, source) {
+		return nil
+	}
+	t.omitted.Delete(session)
+	if !off {
+		return nil
+	}
+	return &o.fallback
 }
 
 // choiceTitle is the title whose tracks an item's plays remember: its
@@ -146,6 +228,9 @@ func (h *Handler) titleTracks(ctx context.Context, user accounts.User, item libr
 // kind of selection the configuration does not remember is forgotten, as
 // Jellyfin forgets it. mediaSource is the version that plays.
 func (h *Handler) rememberTracks(ctx context.Context, user accounts.User, item library.Item, state playback.PlayState, mediaSource string) {
+	if state.SubtitleFallback != nil {
+		state.SubtitleStreamIndex = nil
+	}
 	title, ok := choiceTitle(item)
 	if !ok || state.AudioStreamIndex == nil && state.SubtitleStreamIndex == nil {
 		return

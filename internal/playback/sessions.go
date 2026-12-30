@@ -22,6 +22,14 @@ func ClientKeepsProgress(ctx context.Context) bool {
 	return ctx.Value(clientProgressKey{}) == true
 }
 
+// SubtitleFallback identifies the play for which the server had to
+// omit a subtitle. The app can name the file by its version or the
+// source ID it was offered, and can supply the session ID later.
+type SubtitleFallback struct {
+	Session         string
+	Source, Version accounts.ID
+}
+
 // PlayState is what a player reports about the item it plays.
 type PlayState struct {
 	Item          accounts.ID
@@ -38,6 +46,8 @@ type PlayState struct {
 	AudioStreamIndex    *int
 	SubtitleStreamIndex *int
 	VolumeLevel         *int
+	// SubtitleFallback lasts until the viewer selects a subtitle.
+	SubtitleFallback *SubtitleFallback `json:"-"`
 	// Queued reports whether the report gave the player's queue, and Next
 	// is the item it plays after Item, zero when nothing follows.
 	Queued bool

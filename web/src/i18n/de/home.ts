@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.180.0':
+          'Kann deine App eine Untertitelspur nicht anzeigen, behält Polyfin deine Auswahl für die nächste Folge bei. Ist eine Serie bereits betroffen, wähle die Spur einmal in einer kompatiblen App aus.',
         '0.179.0':
           'Unter Versionen kannst du vergleichen, was Polyfin gesendet hat und was der Fernseher anzeigt und abspielt. Eine fehlerhaft geschlossene Xtream-Liste löscht keine Sender mehr. Geplante Wiederholungsversuche bleiben beim Aktivieren eines weiteren Katalogs erhalten.',
         '0.178.0':
