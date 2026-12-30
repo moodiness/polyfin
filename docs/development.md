@@ -194,7 +194,7 @@ The SMB share tests run when `POLYFIN_TEST_SMB` names a share holding video file
 
 `make image-check` builds the image and checks the version it prints.
 
-CI exports both platforms in one OCI archive. It checks the index digest before loading the runner's platform and running the version and health checks below. Only a tag build passes the archive to the publishing job. That job checks the digest again, copies the index with all its platforms and attestations to GHCR, then sets the version tag and, for stable releases, `latest`.
+CI exports both platforms in one OCI archive. Before loading the runner's platform, it checks the index digest and reads both image configurations. Each must match its Linux architecture, the version and the Git commit. Only a tag build passes the archive to the publishing job. That job repeats these checks, copies the index with all its platforms and attestations to GHCR, then sets the version tag and, for stable releases, `latest`.
 
 The Dockerfile keeps the Polyfin executable in its own layer. It fixes the timestamps of generated files and directories so that rebuilding with the same dependencies lets Docker reuse their layers. To measure an update, build twice with different `VERSION` values and compare the compressed layer digests for the same platform. Count only the blobs missing from the first build.
 
@@ -231,6 +231,8 @@ The FFmpeg for NVIDIA drivers older than 610 is built from the same archive's bu
 
 Before starting any image, the check verifies that migration files follow the server's naming rules and run from `0001` without gaps or duplicates. It also rejects malformed, repeated or out-of-order rows when reading `schema_migrations` after the update.
 
+The running server must report the version printed by the candidate image. The web player's page must link the script built from this checkout, and the bytes at that URL must match.
+
 A failure names the release, the database, the step and the check. Then it lists each fact that differs, with what the release answered and what the candidate answers. When a check cannot read its facts, the end of the server's log follows.
 
 ```sh
@@ -245,6 +247,19 @@ go run ./scripts/upgradecheck -help             # every option, such as -databas
 - **Before a release:** `make image-check upgrade-check VERSION=<version>` builds the release's image, then updates to it from the releases above, the latest being the one before it.
 - **A change on purpose:** when the candidate answers a fact otherwise on purpose, such as a route's status, change what the check reads in `scripts/upgradecheck/checks.go`, in the same pull request, and say so in the release notes under **Upgrading**.
 - **Left out:** movies and shows folders, whose titles the metadata addons would have to match online; addons, IPTV sources and torrents; Polyfin Desktop; and the other platform, as the check runs the images of the machine's own.
+
+### Checking a running installation
+
+From the root of the deployed tag, pass the server's base URL and expected version to `verify`. Set `PGHOST`, `PGDATABASE` and `PGUSER` for that server's database, using an account that can read `schema_migrations`.
+
+```sh
+psql -XAt -v ON_ERROR_STOP=1 -c 'SELECT version, name, checksum FROM schema_migrations ORDER BY version' |
+  go run ./scripts/upgradecheck verify http://127.0.0.1:8096 "$VERSION"
+```
+
+Set `VERSION` to the release number without the leading `v`. Include the base path in the URL if you use one. Leave out credentials, query strings and fragments.
+
+The command reads the migration rows from standard input and checks them against the local SQL files. It sends only public GET requests for the server status, the web player's page and its script. It runs no containers and sends no database information to the server.
 
 ### A synthetic Xtream Codes provider
 

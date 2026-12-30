@@ -8,9 +8,11 @@
 // answer as they did before (see checks.go).
 //
 //	go run ./scripts/upgradecheck [-candidate image] [-from versions] [-databases kinds]
+//	go run ./scripts/upgradecheck verify URL VERSION < migrations.txt
 //
-// It needs Docker, and runs from the repository's root, whose migrations
-// the candidate must ship. It prints, for each release and database, each
+// Run from the repository's root. The verify command checks an existing
+// installation using only GET requests and migration rows on standard input.
+// The upgrade test needs Docker. It prints, for each release and database, each
 // step it takes, then a report; a failure names the release, the database,
 // the step, the check and what differed. It exits with 0 when every
 // upgrade passed, 1 when one failed, and 2 on an error before any started.
@@ -90,9 +92,24 @@ func main() {
 	flag.StringVar(&opts.postgres, "postgres", postgresImage, "the PostgreSQL `image` of the external database")
 	flag.StringVar(&opts.migrations, "migrations", "internal/database/migrations", "the `folder` of the migrations the candidate ships")
 	flag.BoolVar(&opts.keep, "keep", false, "keep the containers, volumes and networks of each upgrade, for a look after")
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage: upgradecheck [flags]\n       upgradecheck verify URL VERSION < migrations.txt")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if flag.NArg() != 0 {
+		if flag.Arg(0) != "verify" || flag.NArg() != 3 || flag.NFlag() != 0 {
+			flag.Usage()
+			os.Exit(2)
+		}
+		if err := verifyInstalled(ctx, flag.Arg(1), flag.Arg(2), opts.migrations, os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, "upgradecheck:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	os.Exit(run(ctx, opts, from, databases, parallel))
 }
 
@@ -108,9 +125,9 @@ func run(ctx context.Context, opts options, from, databases string, parallel int
 	if parallel < 1 {
 		return fail("-parallel must be at least 1")
 	}
-	shipped, err := shippedMigrations(opts.migrations)
+	shipped, err := readRelease(opts.migrations)
 	if err != nil {
-		return fail("read the candidate's migrations: %v", err)
+		return fail("read the candidate's files: %v", err)
 	}
 	candidateVersion, err := docker(ctx, "run", "--rm", "--network", "none", opts.candidate, "version")
 	if err != nil {
@@ -121,7 +138,7 @@ func run(ctx context.Context, opts options, from, databases string, parallel int
 		return fail("%v", err)
 	}
 	fmt.Printf("Upgrading to %s (version %s, %d migrations) from %s, with the %s database\n",
-		opts.candidate, candidateVersion, len(shipped), strings.Join(versions, ", "), strings.Join(kinds, " and the "))
+		opts.candidate, candidateVersion, len(shipped.migrations), strings.Join(versions, ", "), strings.Join(kinds, " and the "))
 
 	id := make([]byte, 3)
 	_, _ = rand.Read(id)
@@ -132,7 +149,7 @@ func run(ctx context.Context, opts options, from, databases string, parallel int
 		for _, kind := range kinds {
 			upgrades = append(upgrades, &upgrade{
 				options: opts, from: version, oldImage: releaseImage(opts.releases, version, kind), database: kind, media: media,
-				name: prefix + "-" + strings.ReplaceAll(version, ".", "-") + "-" + kind, shipped: shipped,
+				name: prefix + "-" + strings.ReplaceAll(version, ".", "-") + "-" + kind, shipped: shipped, version: candidateVersion,
 			})
 		}
 	}

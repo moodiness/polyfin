@@ -21,7 +21,8 @@ type upgrade struct {
 	media    string
 	// name prefixes the upgrade's containers, volume and network.
 	name    string
-	shipped []migration
+	shipped releaseFiles
+	version string
 
 	containers []string
 	networks   []string
@@ -47,6 +48,9 @@ type stepError struct {
 }
 
 func (e *stepError) Error() string {
+	if e.step == "" {
+		return fmt.Sprintf("check %q:\n%s", e.check, indent(e.err.Error()))
+	}
 	where := fmt.Sprintf("step %q", e.step)
 	if e.check != "" {
 		where += fmt.Sprintf(", check %q", e.check)
@@ -107,12 +111,12 @@ func (u *upgrade) run(ctx context.Context) {
 		candidate, err = u.startServer(ctx, u.candidate, u.name+"-candidate")
 		return err
 	})
-	step("check the migrations", func() error {
+	step("check the migrations and web player", func() error {
 		applied, err := u.query(ctx, candidate.name, "SELECT version, name, checksum FROM schema_migrations ORDER BY version")
 		if err != nil {
 			return err
 		}
-		return compareMigrations(applied, u.shipped)
+		return u.shipped.verify(ctx, candidate.api, u.version, applied)
 	})
 	step("check the data after the upgrade", func() error {
 		after, err := u.observe(ctx, candidate)

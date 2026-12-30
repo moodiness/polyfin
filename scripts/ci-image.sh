@@ -29,6 +29,20 @@ if ! jq -e '
 	exit 1
 fi
 
+# A platform entry can point to an image from a different build. Read
+# each image's own configuration, including the one the runner cannot run.
+for arch in amd64 arm64; do
+	if ! skopeo --override-os linux --override-arch "$arch" inspect --config "$archive" |
+		jq -e --arg arch "$arch" --arg version "$VERSION" --arg revision "$GITHUB_SHA" '
+			.os == "linux" and .architecture == $arch
+			and .config.Labels["org.opencontainers.image.version"] == $version
+			and .config.Labels["org.opencontainers.image.revision"] == $revision
+		' > /dev/null; then
+		echo "Expected linux/$arch image for $VERSION at $GITHUB_SHA" >&2
+		exit 1
+	fi
+done
+
 case "$1" in
 load)
 	# Docker's classic image store needs a single-platform image. The

@@ -9,6 +9,19 @@ cat > "$work/skopeo" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 case "$1" in
+--override-os)
+	test "$2" = linux
+	test "$3" = --override-arch
+	test "$5" = inspect && test "$6" = --config
+	test "$7" = "oci-archive:$RUNNER_TEMP/image/polyfin.tar"
+	arch=$4 version=$VERSION revision=$GITHUB_SHA
+	case "$arch-$BROKEN" in
+		arm64-platform) arch=amd64 ;;
+		arm64-version) version=older ;;
+		amd64-revision) revision=other ;;
+	esac
+	printf '{"architecture":"%s","os":"linux","config":{"Labels":{"org.opencontainers.image.version":"%s","org.opencontainers.image.revision":"%s"}}}\n' "$arch" "$version" "$revision"
+	;;
 inspect)
 	test "$2" = --raw
 	test "$3" = "oci-archive:$RUNNER_TEMP/image/polyfin.tar"
@@ -35,6 +48,7 @@ attestation='{"platform":{"os":"unknown","architecture":"unknown"},"annotations"
 
 check() {
 	local want=$1 manifests=$2 digest mode got copies
+	export BROKEN=${4:-}
 	printf '{"schemaVersion":2,"manifests":[%s]}\n' "$manifests" > "$work/index"
 	digest=$(sha256sum < "$work/index" | cut -d' ' -f1)
 	for mode in load publish; do
@@ -62,3 +76,6 @@ check reject "$amd64,${arm64/linux/windows}"
 check reject "$amd64,${amd64/amd64/arm64}"
 check reject "$amd64,${arm64/sha256:/invalid:}"
 check reject "$amd64,$arm64" "$(printf '%064d' 0)"
+check reject "$amd64,$arm64" "" platform
+check reject "$amd64,$arm64" "" version
+check reject "$amd64,$arm64" "" revision
