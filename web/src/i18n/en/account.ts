@@ -428,12 +428,12 @@ const account = {
       nextUpShown: (name: string) => `${name} is back in Next Up.`,
       watchingApps: 'Combine Continue Watching and Next Up in all apps',
       watchingAppsHelp:
-        'Keep Continue Watching visible on Home. Movies and episodes in progress come first, then the next episodes of your other series. Some apps may still show an empty Next Up heading.',
+        'Keep Continue Watching visible on Home. The row follows your most recent viewing activity. Each next episode uses the date you watched the previous one. Some apps may still show an empty Next Up heading.',
       appsDefault: (state: string) => `Server default (${state})`,
       appsSaved: 'Home layout saved. Refresh Home in your apps.',
       combineContinueWatching: 'Combine the two rows in the web player only',
       combineHelp:
-        'Keep both sections enabled in the web player’s Settings › Home. Other apps receive the two lists separately.',
+        'Keep both sections enabled in the web player’s Settings › Home. Other apps receive the two lists separately. The combined row shows your most recent activity first.',
       combineOn:
         'Continue Watching and Next Up will share one row when you reopen the web player’s home screen.',
       combineOff: 'Continue Watching and Next Up will appear separately again.',

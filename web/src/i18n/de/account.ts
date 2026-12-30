@@ -426,12 +426,12 @@ const account: typeof en = {
       nextUpShown: (name: string) => `${name} ist wieder in „Als Nächstes“.`,
       watchingApps: '„Weiterschauen“ und „Als Nächstes“ in allen Apps zusammenfassen',
       watchingAppsHelp:
-        'Lass „Weiterschauen“ auf der Startseite aktiviert. Zuerst siehst du angefangene Filme und Folgen, dann die nächsten Folgen deiner anderen Serien. Einige Apps zeigen weiterhin eine leere Überschrift „Als Nächstes“.',
+        'Lass „Weiterschauen“ auf der Startseite aktiviert. Die zuletzt angesehenen Titel stehen vorn. Für die nächste Folge zählt, wann du die vorherige gesehen hast. Einige Apps zeigen weiterhin eine leere Überschrift „Als Nächstes“.',
       appsDefault: (state: string) => `Servervorgabe (${state})`,
       appsSaved: 'Einstellung gespeichert. Aktualisiere die Startseite deiner Apps.',
       combineContinueWatching: 'Beide Zeilen nur im Webplayer zusammenfassen',
       combineHelp:
-        'Lass unter Einstellungen › Startseite im Webplayer beide Bereiche aktiviert. Andere Apps erhalten die Listen getrennt.',
+        'Lass unter Einstellungen › Startseite im Webplayer beide Bereiche aktiviert. Andere Apps erhalten die Listen getrennt. In der gemeinsamen Reihe stehen die zuletzt angesehenen Titel vorn.',
       combineOn:
         'Beim nächsten Öffnen der Startseite des Webplayers erscheinen beide Listen in einer Reihe.',
       combineOff: 'Beide Listen erscheinen wieder getrennt.',

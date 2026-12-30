@@ -166,6 +166,49 @@ func upgraded(t *testing.T, s testServer) {
 	}
 }
 
+// A release can bring a series back to Next Up, but the combined row
+// ranks that episode at the play it follows, even across a page boundary.
+func TestCombinedWatchingUsesPlayNotRelease(t *testing.T) {
+	t.Parallel()
+	clock := &testClock{}
+	now := clock.now().UTC().Truncate(time.Second)
+	day := 24 * time.Hour
+	x, _ := newFollowedShows(t, 4, clock.now, func(f *followedShows) {
+		for i := range 4 {
+			f.episodes[i] = []stremio.Video{episode(i, 1, now.Add(-30*day)), episode(i, 2, now.Add(-20*day))}
+		}
+		f.episodes[0][1] = episode(0, 2, now.Add(-time.Hour))
+	})
+	x.played(t, "Show 0", "S1E1", now.Add(-4*day))
+	x.started(t, "Show 1", "S1E1", now.Add(-3*day))
+	x.played(t, "Show 2", "S1E1", now.Add(-2*day))
+	x.started(t, "Show 3", "S1E1", now.Add(-day))
+	if got, _ := x.list(t, "/Shows/NextUp?limit=1"); !slices.Equal(got, []string{"Show 0 S1E2"}) {
+		t.Fatalf("standalone Next Up: %v", got)
+	}
+	if _, err := x.store.UpdateUser(t.Context(), x.member.ID, accounts.UserChanges{WatchingApps: new("combined")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	const resume = "/UserItems/Resume"
+	want := []string{"Show 3 S1E1", "Show 2 S1E2", "Show 1 S1E1", "Show 0 S1E2"}
+	if got, total := x.list(t, resume); total != len(want) || !slices.Equal(got, want) {
+		t.Errorf("combined: %v total %d", got, total)
+	}
+	for i := range want {
+		path := resume + "?enableTotalRecordCount=false&limit=1&startIndex=" + strconv.Itoa(i)
+		if got, total := x.list(t, path); total != 1 || !slices.Equal(got, want[i:i+1]) {
+			t.Errorf("%s: %v total %d", path, got, total)
+		}
+	}
+	var page QueryResult
+	if status := x.get(t, resume+"?nextUpDateCutoff="+now.Add(-2*time.Hour).Format(time.RFC3339), x.token, &page); status != http.StatusOK || len(page.Items) != 3 {
+		t.Fatalf("recent release: %d %v", status, itemIDs(page.Items))
+	}
+	if date := page.Items[2].UserData.LastPlayedDate; date == nil || !time.Time(*date).Equal(now.Add(-4*day)) {
+		t.Errorf("recent release used the wrong date: %v", date)
+	}
+}
+
 // A series watched to its last episode out comes back to Next Up once a
 // new episode is out, placed at its release, while that release is within
 // the 60 days after it, or after the app's nextUpDateCutoff when it sends

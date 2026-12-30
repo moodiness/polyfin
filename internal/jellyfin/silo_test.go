@@ -386,13 +386,14 @@ func TestSiloAppsSessionsEndWithTheirAccount(t *testing.T) {
 }
 
 type siloCard struct {
-	ContentID       string   `json:"content_id"`
-	Title           string   `json:"title"`
-	Type            string   `json:"type"`
-	Genres          []string `json:"genres"`
-	PositionSeconds float64  `json:"position_seconds"`
-	ItemSource      string   `json:"item_source"`
-	UserState       *struct {
+	ContentID         string   `json:"content_id"`
+	Title             string   `json:"title"`
+	Type              string   `json:"type"`
+	Genres            []string `json:"genres"`
+	PositionSeconds   float64  `json:"position_seconds"`
+	ProgressUpdatedAt string   `json:"progress_updated_at"`
+	ItemSource        string   `json:"item_source"`
+	UserState         *struct {
 		Played bool `json:"played"`
 	} `json:"user_state"`
 }

@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.182.0':
+          'Continue Watching now puts your latest activity first. If you finished an episode yesterday, the next one appears ahead of a movie you paused last month.',
         '0.181.0':
           'In My account › Next Up, you can now combine Continue Watching and Next Up across apps. Administrators can set the default in Settings › General.',
         '0.180.0':

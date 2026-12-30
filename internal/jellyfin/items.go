@@ -105,6 +105,7 @@ type BaseItemDto struct {
 	ParentBackdropImageTags  []string          `json:",omitempty"`
 	LocalTrailerCount        *int              `json:",omitempty"`
 	UserData                 UserItemData      `json:",omitzero"`
+	PolyfinPreviousPlayDate  *Time             `json:",omitempty"`
 	RecursiveItemCount       *int              `json:",omitempty"`
 	ChildCount               *int              `json:",omitempty"`
 	SeriesName               string            `json:",omitempty"`

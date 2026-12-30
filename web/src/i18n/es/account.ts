@@ -427,12 +427,12 @@ const account: typeof en = {
       nextUpShown: (name: string) => `${name} vuelve a estar en «A continuación».`,
       watchingApps: 'Combinar «Seguir viendo» y «A continuación» en todas las aplicaciones',
       watchingAppsHelp:
-        'Mantén «Seguir viendo» en el inicio. Primero verás las películas y los episodios que empezaste y después los siguientes episodios de tus otras series. Algunas aplicaciones pueden seguir mostrando el título «A continuación» sin contenido.',
+        'Mantén «Seguir viendo» en el inicio. La fila muestra primero lo que viste más recientemente. Para el siguiente episodio cuenta la fecha en que viste el anterior. Algunas aplicaciones pueden seguir mostrando el título «A continuación» sin contenido.',
       appsDefault: (state: string) => `Ajuste del servidor (${state})`,
       appsSaved: 'Preferencia guardada. Actualiza el inicio de tus aplicaciones.',
       combineContinueWatching: 'Combinar las dos filas solo en el reproductor web',
       combineHelp:
-        'Mantén ambas secciones activas en Ajustes › Inicio del reproductor web. Las demás aplicaciones reciben las listas por separado.',
+        'Mantén ambas secciones activas en Ajustes › Inicio del reproductor web. Las demás aplicaciones reciben las listas por separado. La fila combinada muestra primero lo que viste más recientemente.',
       combineOn:
         'Las dos listas se mostrarán en una fila cuando vuelvas al inicio del reproductor web.',
       combineOff: 'Las dos listas volverán a mostrarse por separado.',

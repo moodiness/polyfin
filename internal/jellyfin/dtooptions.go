@@ -23,13 +23,18 @@ type dtoOptions struct {
 	// types are the image types given, lower case; nil gives every type.
 	types map[string]bool
 	// limit bounds the images of a type, -1 none.
-	limit int
+	limit    int
+	watching watchingDates
+}
+
+func defaultDTOOptions() dtoOptions {
+	return dtoOptions{images: true, userData: true, limit: -1}
 }
 
 // dtoOptionsOf reads the item options of r (see dtoOptions); b collects
 // the values that are not valid.
 func dtoOptionsOf(r *http.Request, b bindErrors) dtoOptions {
-	o := dtoOptions{images: true, userData: true, limit: -1}
+	o := defaultDTOOptions()
 	if value, set := b.bool(r, "enableImages"); set {
 		o.images = value
 	}
@@ -101,5 +106,20 @@ func (h *Handler) writeListed(w http.ResponseWriter, r *http.Request, user accou
 		return
 	}
 	options.apply(dtos)
+	if options.userData && len(options.watching) > 0 {
+		// Apps can sort the combined response by LastPlayedDate. The
+		// web player still needs the two independent lists and the real
+		// user data for the episode on its full Next Up page.
+		web := webApp(r)
+		for i := range dtos {
+			if date := options.watching[items[i].ID]; date != nil {
+				if web {
+					dtos[i].PolyfinPreviousPlayDate = date
+				} else {
+					dtos[i].UserData.LastPlayedDate = date
+				}
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, QueryResult{Items: dtos, TotalRecordCount: total, StartIndex: start})
 }

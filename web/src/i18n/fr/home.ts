@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.182.0':
+          'Dans «\u202fContinuer de regarder\u202f», si vous avez fini un épisode hier, le suivant apparaît avant un film mis en pause le mois dernier.',
         '0.181.0':
           'Dans Mon compte › À suivre, vous pouvez désormais regrouper «\u202fContinuer de regarder\u202f» et «\u202fÀ suivre\u202f» dans toutes vos applications. L’administrateur peut choisir le réglage par défaut dans Paramètres › Général.',
         '0.180.0':

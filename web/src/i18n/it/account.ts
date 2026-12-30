@@ -425,12 +425,12 @@ const account: typeof en = {
       nextUpShown: (name: string) => `${name} è di nuovo in «Prossimo».`,
       watchingApps: 'Unisci «Continua a guardare» e «Prossimo» in tutte le app',
       watchingAppsHelp:
-        'Lascia «Continua a guardare» nella Home. Vedrai prima i film e gli episodi già iniziati, poi i prossimi episodi delle altre serie. Alcune app potrebbero mostrare ancora il titolo «Prossimo» senza contenuti.',
+        'Lascia «Continua a guardare» nella Home. La riga mostra prima i titoli visti più di recente. Per il prossimo episodio conta la data in cui hai visto il precedente. Alcune app potrebbero mostrare ancora il titolo «Prossimo» senza contenuti.',
       appsDefault: (state: string) => `Impostazione del server (${state})`,
       appsSaved: 'Preferenza salvata. Aggiorna la Home delle tue app.',
       combineContinueWatching: 'Unisci le due righe solo nel lettore web',
       combineHelp:
-        'Lascia attive entrambe le sezioni in Impostazioni › Home del lettore web. Le altre app ricevono gli elenchi separati.',
+        'Lascia attive entrambe le sezioni in Impostazioni › Home del lettore web. Le altre app ricevono gli elenchi separati. La riga unificata mostra prima i titoli visti più di recente.',
       combineOn:
         'Le due liste appariranno in una sola riga al prossimo accesso alla home del lettore web.',
       combineOff: 'Le due liste torneranno a essere separate.',

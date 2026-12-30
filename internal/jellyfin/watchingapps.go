@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
@@ -32,31 +33,46 @@ func oneResumePerSeries(entries []userdata.Entry) []userdata.Entry {
 	})
 }
 
-// combinedPage fills the part of the page past the last resume point
-// from the Next Up index. Only describe episodes that fit on the page.
+// watchingDates contains the previous play for suggestions on a single
+// response. These dates never enter the episode's stored user data.
+type watchingDates map[accounts.ID]*Time
+
+// combinedPage merges the two newest-first lists before paging. Prefer
+// resume points on ties and describe only the suggestions on this page.
 func (h *Handler) combinedPage(ctx context.Context, user accounts.User, resumes []userdata.Entry, items []library.Item, q nextUpQuery, playing map[accounts.ID]bool, start, limit int) ([]library.Item, int, error) {
+	q.byPlayDate = true
 	next, err := h.nextUpEntries(ctx, user, q)
 	if err != nil {
 		return nil, 0, err
 	}
-	// Remove series already represented, even on a different page.
+	if len(next) == 0 {
+		return window(items, start, limit), len(items), nil
+	}
+	// The visibility filters can leave gaps between resume points. Keep
+	// every resumed series out of Next Up, even on a different page.
 	seen := make(map[accounts.ID]bool, len(resumes))
+	played := make(map[accounts.ID]*time.Time, len(resumes))
 	for _, e := range resumes {
 		seen[e.Series] = true
+		played[e.Item] = e.LastPlayed
 	}
-	next = slices.DeleteFunc(next, func(e nextUpEntry) bool {
+	row := make([]nextUpEntry, 0, len(items)+len(next))
+	i := 0
+	for _, e := range next {
 		if seen[e.series] || playing[e.episode] {
-			return true
+			continue
 		}
 		seen[e.series] = true
-		return false
-	})
-	page := window(items, start, limit)
-	if limit >= 0 {
-		limit -= len(page)
+		for i < len(items) && !before(played[items[i].ID], e.date) {
+			row = append(row, nextUpEntry{resume: &items[i]})
+			i++
+		}
+		row = append(row, e)
 	}
-	episodes, total, err := h.describeNextUp(ctx, user, next, max(0, start-len(items)), limit)
-	return append(page, episodes...), len(items) + total, err
+	for ; i < len(items); i++ {
+		row = append(row, nextUpEntry{resume: &items[i]})
+	}
+	return h.describeNextUp(ctx, user, row, start, limit, q.dates)
 }
 
 // A stale card should not hide a different episode or a series in
@@ -67,6 +83,6 @@ func (h *Handler) isWatchingSuggestion(ctx context.Context, user accounts.User, 
 	if err != nil || counts[item.SeriesID].Resumable > 0 {
 		return false, err
 	}
-	entries, err := h.nextUpEntries(ctx, user, nextUpQuery{rewatching: true})
+	entries, err := h.nextUpEntries(ctx, user, nextUpQuery{rewatching: true, byPlayDate: true})
 	return slices.ContainsFunc(entries, func(e nextUpEntry) bool { return e.series == item.SeriesID && e.episode == item.ID }), err
 }
