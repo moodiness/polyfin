@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.179.0':
+          'In Versioni puoi confrontare la lista inviata da Polyfin con ciò che la TV mostra e riproduce. Una lista Xtream chiusa male non elimina più canali. Attivare un altro catalogo mantiene i tentativi programmati.',
         '0.178.0':
           'In Il mio account › Prossimo puoi riunire in una sola riga i film e gli episodi iniziati e i prossimi episodi delle altre serie. Per impostazione predefinita il lettore web mantiene le due righe separate.',
         '0.177.0':

@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.179.0':
+          'Dans Versions, comparez la liste envoyée par Polyfin avec ce que la TV affiche et lit. Une liste Xtream mal fermée ne supprime plus de chaînes. Activer un autre catalogue préserve les nouvelles tentatives prévues.',
         '0.178.0':
           'Dans Mon compte › À suivre, vous pouvez regrouper les films et épisodes en cours et les prochains épisodes de vos autres séries sur une seule ligne. Par défaut, le lecteur web conserve les deux lignes.',
         '0.177.0':

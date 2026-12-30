@@ -113,7 +113,12 @@ Polyfin keeps these diagnostics in memory. It tracks up to 2,000 account and tit
 
 On **Content › Versions**, open the title for the affected viewer and choose **Report a problem**. The preview keeps the last five TV responses in order, newest first. It distinguishes lookups still running (`pending`) from those that ended without every list (`incomplete`). Each response can include the previous complete count and the saved choice's position (`first`, `later` or `missing`). It also counts the streams offered, hidden, duplicated, blocked or failed by source. A missing lookup time appears as `null`. The current source counts can change after the app received its last list.
 
-Choose **Copy the details** to share the preview. It leaves out names, file paths, links, identifiers and timestamps. If you also tell the administrator how many choices the app showed, they can compare the two counts. Close and reopen the report after the page updates for a new preview.
+To include what you saw, choose the **TV app (optional)**. The preview shows the latest list Polyfin sent to that app for this viewer and title, if available. The TV can still be showing an older list.
+
+- Enter the number on the app's counter and the number of choices you can see in its menu. Leave either count blank if you did not check it. Enter zero for an empty list.
+- Choose where the saved version appeared and what played when you pressed Play. Leave either answer at **Not checked** if you are unsure.
+
+The preview keeps your observations under `observedTV`, separate from the server responses. Changing the app, viewer or title, or closing the report clears your answers. Choose **Copy the details** to copy the preview without names, file paths, links, identifiers or timestamps. Nothing is sent automatically. Close and reopen the report after the page updates for a new preview.
 
 #### Actions
 

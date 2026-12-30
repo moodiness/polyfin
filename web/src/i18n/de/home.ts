@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.179.0':
+          'Unter Versionen kannst du vergleichen, was Polyfin gesendet hat und was der Fernseher anzeigt und abspielt. Eine fehlerhaft geschlossene Xtream-Liste löscht keine Sender mehr. Geplante Wiederholungsversuche bleiben beim Aktivieren eines weiteren Katalogs erhalten.',
         '0.178.0':
           'Unter Mein Konto › Als Nächstes kannst du angefangene Filme und Folgen sowie die nächsten Folgen anderer Serien in einer Reihe anzeigen. Standardmäßig zeigt der Webplayer zwei Reihen.',
         '0.177.0':

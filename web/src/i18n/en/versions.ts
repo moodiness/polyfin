@@ -83,6 +83,23 @@ const versions = {
       later: 'Saved choice further down',
       missing: 'Saved choice missing',
     },
+    tvReport: {
+      app: 'TV app (optional)',
+      omit: 'Leave out TV observations',
+      unknown: 'Not checked',
+      sent: (count: number) =>
+        `Polyfin last sent this app ${count} ${count === 1 ? 'version' : 'versions'}`,
+      noResponse: 'No recent list sent to this app.',
+      counter: 'Version counter on TV',
+      visible: 'Versions visible in the TV menu',
+      remembered: 'Saved choice in the TV menu',
+      play: 'When you press Play on TV',
+      played: {
+        saved: 'The saved version plays',
+        other: 'A different version plays',
+        none: 'Nothing plays',
+      },
+    },
     lastLookup: (ms: string) => `Last lookup in ${ms} ms`,
     sourceStates: {
       known: 'Answered',

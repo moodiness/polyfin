@@ -1,5 +1,5 @@
 import { CaretRightIcon, CheckIcon, CopyIcon } from '@phosphor-icons/react'
-import { useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactElement } from 'react'
 import type { UpFrontMessages } from '@/i18n'
 import { Button } from '@/ui'
 
@@ -45,11 +45,9 @@ export function ProblemReport({
 export function ReportPreview({
   words,
   content,
-  children,
 }: {
   words: UpFrontMessages['appError']
   content: string
-  children?: ReactNode
 }) {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const text = useRef<HTMLPreElement>(null)
@@ -66,7 +64,6 @@ export function ReportPreview({
 
   return (
     <>
-      {children}
       <p className="mb-3 max-w-measure text-small text-ink-2">{words.privacy}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button
