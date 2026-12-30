@@ -18,6 +18,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/source"
 	"github.com/moodiness/polyfin/internal/speech"
 	"github.com/moodiness/polyfin/internal/subtitles"
@@ -387,6 +388,53 @@ func speechLookedFor(t *testing.T, s *Service) {
 		if time.Now().After(deadline) {
 			t.Fatal("the speech queued is still looked for after 5 minutes")
 		}
+	}
+}
+
+// Close must stop FFmpeg even while it waits for the first bytes of a
+// file. A later report of playback must not start another read.
+func TestCloseStopsSpeechReads(t *testing.T) {
+	t.Parallel()
+	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
+	if ffmpeg == "" {
+		t.Skip("POLYFIN_TEST_FFMPEG is not set")
+	}
+	asked := make(chan struct{}, 1)
+	release := make(chan struct{})
+	host := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case asked <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer host.Close()
+	defer close(release)
+	s := speechService(t, ffmpeg, newSmallBuffers(t))
+	version := library.Version{ID: accounts.ID{1}, URL: host.URL + "/playing.mkv"}
+	s.analyses.Put(version.ID, media.Analysis{Duration: time.Hour, Streams: []media.Stream{{Type: "audio"}}})
+	s.FindSpeech(version)
+	select {
+	case <-asked:
+	case <-time.After(15 * time.Second):
+		t.Fatal("FFmpeg did not ask for the file")
+	}
+	next := library.Version{ID: accounts.ID{2}, URL: host.URL + "/next.mkv"}
+	s.FindSpeech(next)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s.FindSpeech(next)
+	s.speech.mu.Lock()
+	defer s.speech.mu.Unlock()
+	if s.speech.running || len(s.speech.jobs) > 0 {
+		t.Errorf("after Close, running = %v, queued = %d", s.speech.running, len(s.speech.jobs))
+	}
+	if _, failed := s.speech.failed.Get(version.ID); failed {
+		t.Error("closing the service counted as a failed speech read")
 	}
 }
 

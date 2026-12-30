@@ -290,8 +290,9 @@ func New(db *pgxpool.Pool, opener source.Opener, ffprobePath string, signer Sign
 	return s, nil
 }
 
-// Close stops the source server, and the fills under way.
+// Close stops speech reads and subtitle fills before the source server.
 func (s *Service) Close() error {
+	s.stopSpeech()
 	s.stopFills()
 	return s.loopback.Close()
 }
