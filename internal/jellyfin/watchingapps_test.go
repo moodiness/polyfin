@@ -25,15 +25,27 @@ func (tr tracking) watchingApps(t *testing.T, choice string) accounts.User {
 
 func TestCombinedWatchingInApps(t *testing.T) {
 	t.Parallel()
-	t.Run("pages and dismissal", combinedAppPages)
-	t.Run("server default and web", appDefaultsAndWeb)
-	t.Run("Silo and DLNA", siloAndDLNAWatching)
-	t.Run("multiple saved positions", newestResumeInSeries)
-	t.Run("dismiss with or without rewatching", dismissRewatch)
+	for _, tc := range []struct {
+		name  string
+		check func(*testing.T, tracking)
+	}{
+		{"pages and dismissal", combinedAppPages},
+		{"server default and web", appDefaultsAndWeb},
+		{"Silo and DLNA", siloAndDLNAWatching},
+		{"multiple saved positions", newestResumeInSeries},
+		{"dismiss with or without rewatching", dismissRewatch},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Each server signs in from the same loopback address. Stagger
+			// those sign-ins to stay within the per-client limit.
+			tr := newTracking(t)
+			t.Parallel()
+			tc.check(t, tr)
+		})
+	}
 }
 
-func combinedAppPages(t *testing.T) {
-	tr := newTracking(t)
+func combinedAppPages(t *testing.T, tr tracking) {
 	tr.mark(t, http.MethodPost, "/UserPlayedItems/"+tr.episodes[0])
 	tr.report(t, "/Sessions/Playing", map[string]any{"ItemId": tr.movie})
 	tr.report(t, "/Sessions/Playing/Stopped", map[string]any{"ItemId": tr.movie, "PositionTicks": int64(12_000_000_000)})
@@ -82,8 +94,7 @@ func combinedAppPages(t *testing.T) {
 	check("/Shows/NextUp", 0, 0)
 }
 
-func appDefaultsAndWeb(t *testing.T) {
-	tr := newTracking(t)
+func appDefaultsAndWeb(t *testing.T, tr tracking) {
 	tr.mark(t, http.MethodPost, "/UserPlayedItems/"+tr.episodes[0])
 	tr.setting(t, func(s *accounts.Settings) { s.CombineWatchingApps = true })
 	tr.testServer.user("other", nil)
@@ -125,8 +136,7 @@ func appDefaultsAndWeb(t *testing.T) {
 	check(false)
 }
 
-func siloAndDLNAWatching(t *testing.T) {
-	tr := newTracking(t)
+func siloAndDLNAWatching(t *testing.T, tr tracking) {
 	user := tr.watchingApps(t, "combined")
 	tr.mark(t, http.MethodPost, "/UserPlayedItems/"+tr.episodes[0])
 	d := shareOverDLNA(t, tr.testServer)
@@ -177,8 +187,7 @@ func siloAndDLNAWatching(t *testing.T) {
 
 // A card can be stale by the time the app dismisses it. Verify the current
 // suggestion and the saved positions, even if they were on an earlier page.
-func newestResumeInSeries(t *testing.T) {
-	tr := newTracking(t)
+func newestResumeInSeries(t *testing.T, tr tracking) {
 	user := tr.watchingApps(t, "combined")
 	first, next, last := tr.episodes[0], tr.episodes[1], tr.episodes[2]
 	tr.mark(t, http.MethodPost, "/UserPlayedItems/"+first)
@@ -226,8 +235,7 @@ func newestResumeInSeries(t *testing.T) {
 	}
 }
 
-func dismissRewatch(t *testing.T) {
-	tr := newTracking(t)
+func dismissRewatch(t *testing.T, tr tracking) {
 	tr.watchingApps(t, "combined")
 	first, second, third := tr.episodes[0], tr.episodes[1], tr.episodes[2]
 	tr.mark(t, http.MethodPost, "/UserPlayedItems/"+first+"?datePlayed=2026-01-01T20:00:00Z")
