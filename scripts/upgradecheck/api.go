@@ -132,11 +132,23 @@ func (a *api) exchange(ctx context.Context, who caller, method, path string, bod
 		return nil, 0, nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
-	answer, err := io.ReadAll(resp.Body)
+	answer, err := readLimited(resp.Body)
 	if err != nil {
 		return nil, 0, nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	return answer, resp.StatusCode, resp.Cookies(), nil
+}
+
+// Neither the small test library nor the deployed server's public files
+// need unbounded reads. Reject an oversized response even if its prefix
+// would pass the check.
+func readLimited(r io.Reader) ([]byte, error) {
+	const limit = 4 << 20
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if len(data) > limit {
+		return nil, fmt.Errorf("input exceeds %d bytes", limit)
+	}
+	return data, err
 }
 
 // excerpt is the start of an answer, for an error to quote.
