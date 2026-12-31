@@ -81,7 +81,7 @@ func (s *Service) Similar(ctx context.Context, user accounts.User, id accounts.I
 				continue
 			}
 			added = true
-			item, r, err := listed{metas[rank], sources[i]}.title(s, accounts.ID{}, v.country)
+			item, r, err := listed{meta: metas[rank], src: sources[i]}.title(s, accounts.ID{}, v.country)
 			if err != nil || item.Kind != title.Kind || seen[item.ID] || sameTitle(title, item) {
 				continue
 			}

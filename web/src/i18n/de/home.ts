@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.186.0':
+          'Die Suche, zusammengeführte Kataloge und intelligente Listen fassen gleiche Filme und Serien zusammen. Verknüpft ein Katalog IMDb und TMDB, findest du die Versionen beider Kennungen beim selben Titel.',
         '0.185.0':
           'Die Sortierung nach Hinzufügedatum bleibt beim Laden stabil. DLNA-Player laden Videodetails gebündelt. Nach dem Zusammenlegen der Reihen zeigt ein gespeicherter Ordner „Als Nächstes“ die Folgen nicht mehr doppelt an.',
         '0.184.0':

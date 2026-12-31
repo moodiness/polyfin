@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.186.0':
+          'Search, combined catalogs and smart lists group matching movies and shows. When a catalog links IMDb and TMDB, you can find versions under both identifiers on the same title.',
         '0.185.0':
           'Sorting by date added stays consistent as new pages load. DLNA players load video details in batches. After you combine the rows, a saved Next Up folder no longer repeats those episodes.',
         '0.184.0':

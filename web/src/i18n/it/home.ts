@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.186.0':
+          'La ricerca, i cataloghi combinati e gli elenchi intelligenti raggruppano le schede dello stesso film o della stessa serie. Se un catalogo collega IMDb e TMDB, trovi le versioni di entrambi gli identificativi in una sola scheda.',
         '0.185.0':
           'L’ordine per data di aggiunta resta stabile mentre il catalogo si carica. I lettori DLNA caricano le schede in gruppo. Dopo aver unito le righe, la cartella «Prossimo» salvata dal lettore non mostra più gli episodi due volte.',
         '0.184.0':

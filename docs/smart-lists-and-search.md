@@ -106,6 +106,7 @@ The list's page shows a preview of its titles as they stand now, before you save
 
 - The rules are applied each time the list is listed.
 - The rules on what the user did are applied for each user, so a movie leaves "not watched yet" once played.
+- After filtering and sorting, Polyfin [groups matching catalog entries](addons-and-libraries.md#each-title-once) before applying the item limit. The first matching entry keeps its place. A copy excluded by a rule cannot displace it.
 - A title the user hid leaves their lists at once, and comes back as soon as they show it again. Other users still see it.
 
 **Filling in what titles lack:**

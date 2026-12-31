@@ -1,8 +1,11 @@
 package library
 
 import (
+	"context"
 	"testing"
 	"time"
+
+	"github.com/moodiness/polyfin/internal/stremio"
 )
 
 // oneStream is an addon's answer listing one stream.
@@ -108,5 +111,73 @@ func TestAFailedListIsAskedAtOnceForAPlayOrWhenAskedAgain(t *testing.T) {
 	})
 	if got := e.asked("stream"); got != 4 {
 		t.Errorf("the addon was asked %d times for streams, want 4: opening, the play and each Ask addons again", got)
+	}
+}
+
+// A play can return its chosen file before another addon answers.
+// Force that answer into the gap between the play and the menu taking
+// over. A failure there must not start a second request.
+func TestAPlayHandsOffTheOriginalStreamLookup(t *testing.T) {
+	t.Parallel()
+	e := newLogEnv(t)
+	ctx := t.Context()
+	e.service.SetPlayGrace(time.Millisecond)
+	title, v, err := e.service.target(ctx, e.member, e.movie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	title.embedded = []stremio.Stream{{URL: "https://cdn.example/ready.mkv"}}
+	serving := e.service.streamServing(ctx, v, title)
+	_, missing := e.service.gatherStreams(ctx, title, serving, staleNow, false)
+	if len(missing.ask) != 1 {
+		t.Fatalf("got %d pending requests", len(missing.ask))
+	}
+	key := missing.ask[0].key()
+	e.bodies <- ""
+	e.eventually("the addon to fail before the menu takes over", func() bool {
+		return e.service.failed(key) && !e.service.askingFor(followKey{listStreams, key})
+	})
+	e.bodies <- oneStream
+	e.service.askStreams(ctx, e.member, title, missing)
+	e.eventually("the menu to settle", func() bool { return !e.service.Asking(e.member, e.movie) })
+	if n := e.asked("stream"); n != 1 || !e.service.failed(key) {
+		t.Fatalf("the menu retried a failed request: %d calls", n)
+	}
+	// A new, explicit play is still allowed to retry immediately.
+	versions, complete, err := e.service.VersionsToPlay(ctx, e.member, e.movie)
+	if err != nil || !complete || len(versions) != 1 || e.asked("stream") != 2 {
+		t.Fatalf("retry: %d versions, complete %v, %v", len(versions), complete, err)
+	}
+}
+
+// Disconnecting the player releases its wait. The open menu still gets
+// the addon's original reply, without having to send another request.
+func TestEndingAPlayLeavesItsLookupWithTheMenu(t *testing.T) {
+	t.Parallel()
+	e := newLogEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		_, _, _ = e.service.VersionsToPlay(ctx, e.member, e.movie)
+	}()
+	e.eventually("the addon to receive the play", func() bool { return e.asked("stream") == 1 })
+	cancel()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the disconnected player still waited for the addon")
+	}
+	if !e.service.Asking(e.member, e.movie) {
+		t.Fatal("the menu stopped following the pending request")
+	}
+	e.bodies <- oneStream
+	e.eventually("the menu to get the reply", func() bool {
+		versions, ok := e.service.CachedVersions(t.Context(), e.member, e.movie)
+		return ok && len(versions) == 1 && !e.service.Asking(e.member, e.movie)
+	})
+	if n := e.asked("stream"); n != 1 {
+		t.Fatalf("the menu sent %d requests", n)
 	}
 }

@@ -673,26 +673,37 @@ func (t knownTitle) matches(ref TitleRef) bool {
 // false, and false lets any partial index of items stand for it, read
 // whole (items_person_tmdb, for one).
 func knownTitlesQuery(keys, imdbs, tmdbs, tvdbs []string, edited []accounts.ID) (string, []any) {
+	condition, args := titleCondition(keys, imdbs, tmdbs, tvdbs, edited)
+	return `SELECT id, kind, key, data->'meta', data->'addon' FROM items WHERE ` + condition, args
+}
+
+// titleCondition is shared by imports and stream lookups. Each nonempty
+// set uses its own index, including the items edited by an administrator.
+func titleCondition(keys, imdbs, tmdbs, tvdbs []string, edited []accounts.ID) (string, []any) {
 	var query strings.Builder
-	query.Grow(256)
-	query.WriteString(`SELECT id, kind, key, data->'meta', data->'addon' FROM items WHERE kind IN ('movie', 'series') AND (key = ANY($1)`)
-	args := make([]any, 1, 5)
-	args[0] = keys
+	query.Grow(192)
+	query.WriteString(`kind IN ('movie', 'series') AND (`)
+	args := make([]any, 0, 5)
 	for _, by := range [...]struct {
 		expression string
 		ids        any
 		count      int
-	}{{`data->'meta'->>'imdb_id'`, imdbs, len(imdbs)}, {`data->'meta'->>'_tmdbId'`, tmdbs, len(tmdbs)},
+	}{{`key`, keys, len(keys)}, {`data->'meta'->>'imdb_id'`, imdbs, len(imdbs)}, {`data->'meta'->>'_tmdbId'`, tmdbs, len(tmdbs)},
 		{`data->'meta'->>'_tvdbId'`, tvdbs, len(tvdbs)}, {`id`, edited, len(edited)}} {
 		if by.count == 0 {
 			continue
 		}
+		if len(args) > 0 {
+			query.WriteString(" OR ")
+		}
 		args = append(args, by.ids)
-		query.WriteString(" OR ")
 		query.WriteString(by.expression)
 		query.WriteString(" = ANY($")
 		query.WriteString(strconv.Itoa(len(args)))
 		query.WriteString(")")
+	}
+	if len(args) == 0 {
+		return "false", nil
 	}
 	query.WriteString(")")
 	return query.String(), args

@@ -57,6 +57,8 @@ const streamPinsHeld = 4096
 // zero, alike, when nothing tells otherwise; made when it was made.
 type streamPin struct {
 	imdb, tmdb EpisodeNumbering
+	imdbID     string
+	tmdbID     int
 	made       time.Time
 }
 
@@ -120,7 +122,8 @@ func (s *Service) streamNumbering(ctx context.Context, t target, imdb, tmdbID st
 	if number <= 0 && (!imdbID.MatchString(imdb) || imdb == id) {
 		return streamPin{}
 	}
-	if pin, ok := s.streamNumberings.get(id, s.now()); ok {
+	// The same series may have a different cross-reference for another viewer.
+	if pin, ok := s.streamNumberings.get(id, s.now()); ok && pin.imdbID == imdb && pin.tmdbID == number {
 		return pin
 	}
 	pin, ok := s.makeStreamPin(ctx, id, imdb, number, series)
@@ -141,7 +144,7 @@ func (s *Service) makeStreamPin(ctx context.Context, series, imdb string, tmdbID
 		return streamPin{}, false
 	}
 	listed := known[series]
-	pin := streamPin{made: s.now()}
+	pin := streamPin{made: s.now(), imdbID: imdb, tmdbID: tmdbID}
 	if tmdbID > 0 {
 		n, exact := exactNumbering(series, listed)
 		fresh := exact

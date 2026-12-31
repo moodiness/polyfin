@@ -1593,13 +1593,26 @@ func (s *Service) pagesAt(ctx context.Context, src source, offsets []int) (pages
 type listed struct {
 	meta stremio.Meta
 	src  source
+	link *record // a second catalog's record that gives both stream identifiers
 }
 
 // title describes a listed title as an item under parent, with the record
 // that finds it again through the catalog that listed it, rated as
 // country rates it.
 func (l listed) title(s *Service, parent accounts.ID, country string) (Item, record, error) {
-	return s.titleItem(l.src.addon, l.src.catalog, l.meta, parent, country)
+	item, r, err := s.titleItem(l.src.addon, l.src.catalog, l.meta, parent, country)
+	if err == nil && l.link != nil && l.link.ID == r.ID {
+		// The two previews share one storage key. Show the preferred
+		// catalog's title, but keep the complete preview under the addon
+		// that actually supplied it, with its own artwork and permissions.
+		item.ProviderIDs = withMissing(item.ProviderIDs, s.providerIDs(r.ID, *l.link.Meta))
+		if item.ProductionYear == 0 {
+			item.ProductionYear, _ = releaseYears(*l.link.Meta)
+		}
+		r = *l.link
+		r.Parent = &parent
+	}
+	return item, r, err
 }
 
 // merged interleaves several catalogs, one item of each in turn, without
@@ -1616,7 +1629,7 @@ func (s *Service) merged(ctx context.Context, v view, sources []source, start, c
 		}
 		result := make([]listed, 0, len(metas))
 		for _, meta := range metas {
-			result = append(result, listed{meta, sources[0]})
+			result = append(result, listed{meta: meta, src: sources[0]})
 		}
 		return result, total, err
 	}
@@ -1647,7 +1660,7 @@ func (s *Service) merged(ctx context.Context, v view, sources []source, start, c
 			})
 		}
 		_ = group.Wait()
-		result := interleave(sources, lists)
+		result := s.mergedTitles(sources, lists)
 		anyMore := slices.Contains(mores, true)
 		// Reading further would not show the titles a restricted listing
 		// stopped at (see window).
@@ -1665,26 +1678,26 @@ func (s *Service) merged(ctx context.Context, v view, sources []source, start, c
 	}
 }
 
-// interleave merges the lists of sources, one item of each in turn,
-// without duplicates.
-func interleave(sources []source, lists [][]stremio.Meta) []listed {
-	var result []listed
-	seen := map[string]bool{}
-	for rank := 0; ; rank++ {
-		added := false
-		for i, list := range lists {
-			if rank < len(list) {
-				added = true
-				if !seen[list[rank].ID] {
-					seen[list[rank].ID] = true
-					result = append(result, listed{list[rank], sources[i]})
-				}
-			}
-		}
-		if !added {
-			return result
-		}
+// A movie and a series may have the same numeric TMDB identifier.
+// Keep the type in the key just as titleItem does.
+type listedKey struct {
+	kind Kind
+	id   string
+}
+
+func (src *source) listedKey(meta *stremio.Meta) listedKey {
+	kind, _ := catalogTitleKind(src.addon, src.catalog, cmp.Or(meta.Type, src.catalog.Type))
+	return listedKey{kind, meta.ID}
+}
+
+// interleave merges the lists of sources, one item of each in turn.
+func (s *Service) interleave(sources []source, lists [][]stremio.Meta) []listed {
+	order := s.catalogPositions(sources, lists, false)
+	result := make([]listed, len(order))
+	for i, p := range order {
+		result[i] = listed{meta: lists[p.source][p.rank], src: sources[p.source], link: p.link}
 	}
+	return result
 }
 
 // Page is a window of a folder's children.
@@ -2168,7 +2181,7 @@ func (s *Service) collectionLibraryTitles(ctx context.Context, v view, l library
 	if result.More && !src.first {
 		s.prefetch(ctx, v, l.addon, func(ctx context.Context) { _, _, _ = s.merged(ctx, v, sources, start+count, count) })
 	}
-	return result, s.save(ctx, records)
+	return result, s.save(ctx, withLinks(records, titles))
 }
 
 func (s *Service) collectionItem(addon accounts.ID, meta stremio.Meta, parent accounts.ID, confined bool, country string) (Item, record) {
@@ -2263,7 +2276,7 @@ func (s *Service) collectionChildren(ctx context.Context, v view, r record, star
 	if result.More && !first {
 		s.prefetch(ctx, v, addon, func(ctx context.Context) { _, _, _ = s.merged(ctx, v, sources, start+count, count) })
 	}
-	return result, s.save(ctx, records)
+	return result, s.save(ctx, withLinks(records, titles))
 }
 
 // releaseOf is when a title came out, as Jellyfin orders a collection: its
@@ -3972,7 +3985,13 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 		order[i] = i
 	}
 	ranks := ranked(order, func(i int) match { return t.match(titles[i].meta.Name) })
-	order = order[:min(len(order), limit)]
+	if len(order) > limit && !options.copies {
+		// Different catalogs may have supplied different IDs for one of
+		// the first hits. Keep the evidence before applying a small limit.
+		order, ranks = s.searchWindow(titles, order, ranks, limit)
+	} else {
+		order = order[:min(len(order), limit)]
+	}
 	size := len(order) + len(stored)
 	found := make([]Item, 0, size)
 	listed := make([]record, 0, len(order))
@@ -4149,13 +4168,13 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 			bySearch, titleLists = append(bySearch, src), append(titleLists, lists[i])
 		}
 	}
-	result := interleave(bySearch, titleLists)
-	seen := make(map[string]bool, len(result))
+	result := s.interleave(bySearch, titleLists)
+	seen := make(map[listedKey]bool, len(result))
 	for _, l := range result {
-		seen[l.meta.ID] = true
+		seen[l.src.listedKey(&l.meta)] = true
 	}
-	for _, l := range interleave(byPeople, peopleLists) {
-		if !seen[l.meta.ID] {
+	for _, l := range s.interleave(byPeople, peopleLists) {
+		if !seen[l.src.listedKey(&l.meta)] {
 			result = append(result, l)
 		}
 	}

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.186.0':
+          'A busca, os catálogos combinados e as listas inteligentes agrupam os resultados do mesmo filme ou da mesma série. Quando um catálogo vincula o IMDb ao TMDB, você encontra as versões dos dois identificadores na mesma página.',
         '0.185.0':
           'A ordem por data de inclusão se mantém durante o carregamento do catálogo. Os players DLNA carregam as fichas em lotes. Ao combinar as fileiras, a pasta “A seguir” salva no aparelho deixa de repetir os episódios.',
         '0.184.0':

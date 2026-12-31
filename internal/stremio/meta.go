@@ -526,8 +526,9 @@ func (m CastMember) PersonTMDB() string {
 type described struct {
 	Meta
 	Links links `json:"links"`
-	// MoviedbID and TVDBID are the TMDB and TVDB identifiers a metadata
+	// TMDBID, MoviedbID and TVDBID are the identifiers a metadata
 	// addon may give in place of _tmdbId and _tvdbId (see ids).
+	TMDBID    Text `json:"tmdb_id"`
 	MoviedbID Text `json:"moviedb_id"`
 	TVDBID    Text `json:"tvdb_id"`
 	// Videos, Trailers, TrailerStreams, Collection and Extras are read
@@ -572,8 +573,8 @@ func (d described) as(id string) Meta {
 	return d.meta()
 }
 
-// ids fills meta's TMDB identifier from moviedb_id, and a series' TVDB
-// one from tvdb_id, when neither its Stremio identifier ("tmdb:<id>",
+// ids fills meta's TMDB identifier from tmdb_id or moviedb_id, and the TVDB
+// identifier of a series from tvdb_id, when neither its own ID ("tmdb:<id>",
 // "tvdb:<id>") nor _tmdbId or _tvdbId gives it: these win, as an addon
 // that writes them means them. A moviedb_id that is not a positive number
 // is left out, and so is one equal to a TVDB identifier the description
@@ -586,7 +587,13 @@ func (d described) ids(meta *Meta) {
 	if meta.Type == "series" && tvdb > 0 && meta.TvdbID == "" && !strings.HasPrefix(meta.ID, "tvdb:") {
 		meta.TvdbID = Text(strconv.Itoa(tvdb))
 	}
-	tmdb := d.MoviedbID.ID()
+	tmdb, moviedb := d.TMDBID.ID(), d.MoviedbID.ID()
+	if tmdb != 0 && moviedb != 0 && tmdb != moviedb {
+		return
+	}
+	if tmdb == 0 {
+		tmdb = moviedb
+	}
 	if tmdb == 0 || meta.TmdbID != "" || strings.HasPrefix(meta.ID, "tmdb:") {
 		return
 	}
@@ -598,7 +605,7 @@ func (d described) ids(meta *Meta) {
 	if slices.Contains(tvdbs[:], tmdb) {
 		return
 	}
-	meta.TmdbID, meta.TmdbFromMoviedb = Text(strconv.Itoa(tmdb)), true
+	meta.TmdbID, meta.TmdbFromMoviedb = Text(strconv.Itoa(tmdb)), moviedb != 0
 }
 
 // link is one of a meta's links, which Stremio apps list by category.
